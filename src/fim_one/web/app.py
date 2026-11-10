@@ -344,6 +344,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
     subscription_lifecycle_task = start_lifecycle_loop()
     logger.info("Subscription lifecycle background task created")
 
+    # API-key usage stats: authentication only counts in memory; this loop
+    # writes the counts every few seconds (see ``api_key_usage``).
+    from fim_one.web import api_key_usage
+
+    api_key_usage_task = asyncio.create_task(api_key_usage.run())
+
     # Alert webhooks: which categories anyone receives (reloaded every
     # minute while alerts come in), and an alert when a loop above ends
     # while the service is running.
@@ -360,6 +366,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
         (run_supervisor_task, "workflow_run_supervisor"),
         (confirmation_expirer_task, "confirmation_request_expirer"),
         (subscription_lifecycle_task, "subscription_lifecycle"),
+        (api_key_usage_task, "api_key_usage_writer"),
     ):
         alerts.watch_background_loop(loop_task, loop_name)
 
@@ -424,6 +431,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
     from fim_one.core.usage.meter import flush_all as flush_usage
 
     await flush_usage()
+    # Key uses counted and not yet written. Asked, not cancelled
+    # (a cancel could interrupt the write); stopped this late so that
+    # requests ending during the stops above are still counted.
+    api_key_usage.stop()
+    if not await stop_background(
+        api_key_usage_task, timeout=10, name="API key usage writer", cancel=False
+    ):
+        await stop_background(api_key_usage_task, timeout=5, name="API key usage writer")
     await shutdown_db()
 
 
