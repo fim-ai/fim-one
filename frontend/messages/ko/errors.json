@@ -48,6 +48,7 @@
   "invalid_filename": "잘못된 파일명: {filename}.",
   "unsupported_file_type": "지원하지 않는 파일 유형: {ext}.",
   "file_too_large": "파일이 너무 큽니다(최대 {max_mb} MB).",
+  "document_archive_limit": "이 문서는 압축을 풀면 허용된 크기, 파일 수 또는 중첩 깊이를 초과합니다.",
   "file_not_found": "파일을 찾을 수 없습니다.",
   "file_not_found_disk": "디스크에서 파일을 찾을 수 없습니다.",
   "kb_not_found": "지식 베이스를 찾을 수 없습니다.",

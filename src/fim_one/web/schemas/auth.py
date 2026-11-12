@@ -68,7 +68,11 @@ class UserInfo(BaseModel):
 
 
 class SecurityNoticeRestoreRequest(BaseModel):
-    item: Literal["system_instructions", "default_agent"]
+    item: Literal["system_instructions", "default_agent", "shared", "subscription"]
+    # For ``shared`` and ``subscription``: which one (``type`` and ``id``
+    # of the resource, as the notice lists it).
+    resource_type: str | None = Field(default=None, max_length=30)
+    resource_id: str | None = Field(default=None, max_length=36)
 
 
 class RegisterRequest(BaseModel):

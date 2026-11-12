@@ -10,6 +10,7 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Loader2, PanelRightOpen, PanelRightClose, ArrowDown, Zap, GitBranch, Bot, Paperclip, X, Plus, ChevronsUpDown, Check, Undo2, RotateCcw, Download, FileText, ChevronDown, ChevronUp, Sparkles, AlertTriangle } from "lucide-react"
 import { UserAvatar } from "@/components/shared/user-avatar"
 import { toast } from "sonner"
+import { uploadFailure } from "@/lib/upload-errors"
 import { getErrorMessage } from "@/lib/error-utils"
 import { useSSE } from "@/hooks/use-sse"
 import { useSseResume } from "@/hooks/use-sse-resume"
@@ -107,6 +108,8 @@ interface PendingFile {
   previewUrl?: string
   status: "uploading" | "uploaded" | "failed"
   uploadResult?: FileUploadResponse
+  /** Why the upload failed, as the server put it, and whether another try can help. */
+  error?: { message: string; retryable: boolean }
 }
 
 interface PlaygroundPageProps {
@@ -1625,6 +1628,15 @@ function PlaygroundContent({
     return valid
   }, [t])
 
+  // A failed upload keeps the server's reason on the attachment and shows it once.
+  const markUploadFailed = useCallback((fileId: string, name: string, err: unknown) => {
+    const error = uploadFailure(err, tError)
+    setPendingFiles((prev) =>
+      prev.map((f) => f.id === fileId ? { ...f, status: "failed" as const, error } : f)
+    )
+    toast.error(`${name}: ${error.message}`)
+  }, [setPendingFiles, tError])
+
   // Add files and start uploading immediately (eager upload)
   const addFiles = useCallback((files: File[]) => {
     const validFiles = validateFiles(files)
@@ -1647,15 +1659,13 @@ function PlaygroundContent({
         )
         uploadPromisesRef.current.delete(pf.id)
         return result
-      }).catch(() => {
-        setPendingFiles((prev) =>
-          prev.map((f) => f.id === pf.id ? { ...f, status: "failed" as const } : f)
-        )
+      }).catch((err: unknown) => {
+        markUploadFailed(pf.id, pf.name, err)
         uploadPromisesRef.current.delete(pf.id)
       })
       uploadPromisesRef.current.set(pf.id, promise)
     }
-  }, [validateFiles, setPendingFiles])
+  }, [validateFiles, setPendingFiles, markUploadFailed])
 
   // File input handler
   const handleFileUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1750,8 +1760,10 @@ function PlaygroundContent({
     // uploaded — there is nothing to retry.
     if (!file?.file) return
     const localFile = file.file
+    // A refusal answers the same file the same way: not sent again.
+    if (file.error && !file.error.retryable) return
     setPendingFiles((prev) =>
-      prev.map((f) => f.id === fileId ? { ...f, status: "uploading" as const } : f)
+      prev.map((f) => f.id === fileId ? { ...f, status: "uploading" as const, error: undefined } : f)
     )
     const promise = fileApi.upload(localFile).then((result) => {
       setPendingFiles((prev) =>
@@ -1759,14 +1771,12 @@ function PlaygroundContent({
       )
       uploadPromisesRef.current.delete(fileId)
       return result
-    }).catch(() => {
-      setPendingFiles((prev) =>
-        prev.map((f) => f.id === fileId ? { ...f, status: "failed" as const } : f)
-      )
+    }).catch((err: unknown) => {
+      markUploadFailed(fileId, file.name, err)
       uploadPromisesRef.current.delete(fileId)
     })
     uploadPromisesRef.current.set(fileId, promise)
-  }, [setPendingFiles, pendingFilesRef])
+  }, [setPendingFiles, pendingFilesRef, markUploadFailed])
 
   const removeClip = useCallback((clipId: string) => {
     setClips((prev) => prev.filter((c) => c.id !== clipId))
@@ -2063,7 +2073,16 @@ function PlaygroundContent({
                 {pf.status === "uploaded" && (
                   <Check className="h-3 w-3 text-green-500" />
                 )}
-                {pf.status === "failed" && (
+                {pf.status === "failed" && pf.error && (
+                  <span
+                    className="max-w-[220px] truncate text-destructive"
+                    title={pf.error.message}
+                    data-testid="attachment-error"
+                  >
+                    {pf.error.message}
+                  </span>
+                )}
+                {pf.status === "failed" && (pf.error?.retryable ?? true) && (
                   <button
                     onClick={() => retryFileUpload(pf.id)}
                     className="text-destructive hover:text-destructive/80"

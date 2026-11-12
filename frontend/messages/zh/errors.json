@@ -48,6 +48,7 @@
   "invalid_filename": "无效的文件名：{filename}。",
   "unsupported_file_type": "不支持的文件类型：{ext}。",
   "file_too_large": "文件过大（最大{max_mb} MB）。",
+  "document_archive_limit": "此文档解压后超出允许的大小、文件数量或嵌套深度。",
   "file_not_found": "文件未找到。",
   "file_not_found_disk": "磁盘上未找到文件。",
   "kb_not_found": "知识库未找到。",

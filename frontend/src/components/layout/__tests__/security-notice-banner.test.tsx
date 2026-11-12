@@ -29,14 +29,34 @@ const notice: SecurityNotice = {
     { kind: "connectors", count: 1, items: [{ id: "cn1", name: "CRM" }] },
     { kind: "credentials_removed", count: 1, items: [{ id: "cn2", name: "Shared" }] },
     { kind: "memberships", count: 1, items: [{ id: "o1", name: "Team", role: "admin" }] },
+    { kind: "skills", count: 1, items: [{ id: "sk1", name: "Tone" }] },
+    { kind: "workflows_inline", count: 1, items: [{ id: "wf2", name: "Report" }] },
+    {
+      kind: "shared",
+      count: 2,
+      items: [
+        { id: "ag1", name: "Helper", type: "agent", org_name: "Team" },
+        { id: "kb1", name: "Docs", type: "knowledge_base", org_name: "Team" },
+      ],
+    },
+    {
+      kind: "subscriptions",
+      count: 2,
+      items: [
+        { id: "mcp1", name: "Search", type: "mcp_server", org_name: "Market" },
+        { id: "cn9", name: "Gone", type: "connector", org_name: "Team" },
+      ],
+    },
   ],
   restorable: ["system_instructions"],
+  restorable_shared: ["agent:ag1"],
+  restorable_subscriptions: ["mcp_server:mcp1", "connector:cn9"],
 }
 
-function renderNotice(onDismissed = vi.fn()) {
+function renderNotice(onDismissed = vi.fn(), shown: SecurityNotice = notice) {
   render(
     <NextIntlClientProvider locale="en" messages={{ securityNotice, layout }} timeZone="UTC">
-      <NoticeBody notice={notice} onDismissed={onDismissed} />
+      <NoticeBody notice={shown} onDismissed={onDismissed} />
     </NextIntlClientProvider>,
   )
   return onDismissed
@@ -79,5 +99,50 @@ describe("security notice", () => {
     await waitFor(() => expect(api.restore).toHaveBeenCalledWith("system_instructions"))
     fireEvent.click(screen.getByLabelText("Dismiss"))
     await waitFor(() => expect(onDismissed).toHaveBeenCalled())
+  })
+
+  it("says so when the default agent can no longer be restored", async () => {
+    api.restore.mockResolvedValueOnce({
+      data: { restored: null, skipped: [{ item: "default_agent", id: "a1", reason: "resource_not_found" }] },
+    } as never)
+    renderNotice(vi.fn(), { ...notice, restorable: ["default_agent"] })
+    fireEvent.click(screen.getByText("Restore default agent"))
+    await waitFor(() => expect(screen.getByText(/default agent was not restored/)).toBeTruthy())
+    expect(screen.getByText("Restore default agent")).toBeTruthy()
+  })
+
+  it("turns skills and inline workflows back on, shares again and subscribes again", async () => {
+    renderNotice()
+    fireEvent.click(screen.getByText("Details"))
+    fireEvent.click(screen.getByText(/Tone: Turn back on/))
+    await waitFor(() =>
+      expect(api.apiFetch).toHaveBeenCalledWith("/api/skills/sk1", {
+        method: "PUT",
+        body: JSON.stringify({ is_active: true }),
+      }),
+    )
+    fireEvent.click(screen.getByText(/Report: Turn back on/))
+    await waitFor(() =>
+      expect(api.apiFetch).toHaveBeenCalledWith("/api/workflows/wf2", {
+        method: "PUT",
+        body: JSON.stringify({ status: "active" }),
+      }),
+    )
+    // A knowledge base is listed but not offered back.
+    expect(screen.getByText(/Helper \(Team\), Docs \(Team\)/)).toBeTruthy()
+    expect(screen.queryByText(/Docs: Share again/)).toBeNull()
+    fireEvent.click(screen.getByText(/Helper: Share again/))
+    await waitFor(() =>
+      expect(api.restore).toHaveBeenCalledWith("shared", { resource_type: "agent", resource_id: "ag1" }),
+    )
+    fireEvent.click(screen.getByText(/Search: Subscribe again/))
+    await waitFor(() =>
+      expect(api.restore).toHaveBeenCalledWith("subscription", { resource_type: "mcp_server", resource_id: "mcp1" }),
+    )
+    api.restore.mockResolvedValueOnce({
+      data: { restored: null, skipped: [{ item: "subscription", id: "connector:cn9", reason: "resource_not_found" }] },
+    } as never)
+    fireEvent.click(screen.getByText(/Gone: Subscribe again/))
+    await waitFor(() => expect(screen.getByText(/Not put back, as it is no longer available to you: Gone/)).toBeTruthy())
   })
 })

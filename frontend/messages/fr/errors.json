@@ -48,6 +48,7 @@
   "invalid_filename": "Nom de fichier invalide : {filename}.",
   "unsupported_file_type": "Type de fichier non supporté : {ext}.",
   "file_too_large": "Fichier trop volumineux (max {max_mb} Mo).",
+  "document_archive_limit": "Une fois décompressé, ce document dépasse la taille, le nombre de fichiers ou la profondeur d'imbrication autorisés.",
   "file_not_found": "Fichier non trouvé.",
   "file_not_found_disk": "Fichier non trouvé sur le disque.",
   "kb_not_found": "Base de connaissances non trouvée.",

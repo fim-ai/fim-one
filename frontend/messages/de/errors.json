@@ -48,6 +48,7 @@
   "invalid_filename": "Ungültiger Dateiname: {filename}.",
   "unsupported_file_type": "Nicht unterstützter Dateityp: {ext}.",
   "file_too_large": "Datei zu groß (max. {max_mb} MB).",
+  "document_archive_limit": "Dieses Dokument wird beim Entpacken größer als erlaubt oder enthält zu viele Dateien oder zu tiefe Verschachtelung.",
   "file_not_found": "Datei nicht gefunden.",
   "file_not_found_disk": "Datei nicht auf der Festplatte gefunden.",
   "kb_not_found": "Wissensdatenbank nicht gefunden.",

@@ -48,6 +48,7 @@
   "invalid_filename": "無効なファイル名: {filename}。",
   "unsupported_file_type": "サポートされていないファイルタイプ: {ext}。",
   "file_too_large": "ファイルが大きすぎます(最大 {max_mb} MB)。",
+  "document_archive_limit": "このドキュメントは展開すると、許可されたサイズ、ファイル数、または入れ子の深さを超えます。",
   "file_not_found": "ファイルが見つかりません。",
   "file_not_found_disk": "ディスク上にファイルが見つかりません。",
   "kb_not_found": "ナレッジベースが見つかりません。",

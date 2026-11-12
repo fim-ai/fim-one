@@ -29,7 +29,8 @@ export interface UserInfo {
 export interface SecurityNoticeItem {
   kind: string
   count: number
-  items: { id: string; name: string; role?: string }[]
+  /** `type` and `org_name` are set for shared items and subscriptions. */
+  items: { id: string; name: string; role?: string; type?: string; org_name?: string | null }[]
 }
 
 /**
@@ -46,6 +47,10 @@ export interface SecurityNotice {
   }
   items: SecurityNoticeItem[]
   restorable: ("system_instructions" | "default_agent")[]
+  /** `type:id` of the shared items that can be shared again from the notice. */
+  restorable_shared?: string[]
+  /** `type:id` of the subscriptions that can be taken out again from the notice. */
+  restorable_subscriptions?: string[]
 }
 
 export interface ChangePasswordRequest {

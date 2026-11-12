@@ -867,7 +867,14 @@ async def _resolve_trigger_workflow(raw_key: str | None, db: AsyncSession) -> Wo
                 source=meta.ip if meta else None,
                 detail=f"key={_presented_key_hint(raw_key)}",
             )
-        raise AppError(exc.error_code, status_code=401, detail=exc.detail) from None
+        if exc.public_code != exc.error_code:
+            logger.info(
+                "Trigger key of workflow %s refused (%s), answered as %s",
+                exc.workflow.id if exc.workflow is not None else "-",
+                exc.error_code,
+                exc.public_code,
+            )
+        raise AppError(exc.public_code, status_code=401, detail=exc.public_detail) from None
 
 
 @router.post("/trigger", response_model=ApiResponse)

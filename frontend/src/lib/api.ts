@@ -259,10 +259,18 @@ export const authApi = {
       method: "POST",
     }),
 
-  restoreFromSecurityNotice: (item: "system_instructions" | "default_agent") =>
-    apiFetch<ApiResponse<{ restored: string }>>("/api/auth/me/security-notice/restore", {
+  restoreFromSecurityNotice: (
+    item: "system_instructions" | "default_agent" | "shared" | "subscription",
+    resource?: { resource_type: string; resource_id: string },
+  ) =>
+    apiFetch<
+      ApiResponse<{
+        restored: string | null
+        skipped: { item: string; id: string; reason: string }[]
+      }>
+    >("/api/auth/me/security-notice/restore", {
       method: "POST",
-      body: JSON.stringify({ item }),
+      body: JSON.stringify({ item, ...resource }),
     }),
 
   login: (body: LoginRequest) =>

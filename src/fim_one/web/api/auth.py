@@ -397,14 +397,23 @@ async def _first_proof_of_address(
     * completion notifications of the account's agents
       (``notifications.on_complete.enabled``);
     * the personal system instructions and the default agent, which are
-      kept in the notice and restored from it.
+      kept in the notice and restored from it;
+    * the account's skills (``is_active``), and its workflows that agents
+      could run inline, which are set back to draft (``status``);
+    * agents, knowledge bases, skills and workflows shared with an
+      organization or the Market, set back to personal; where each was
+      shared is kept in the notice, and it can be shared there again from
+      it.
 
     Ended: the account's workflow runs and confirmation requests still
     open are cancelled or closed.
 
     Deleted: the account's stored credentials on connectors and MCP
     servers of other users or of organizations (third-party tokens of the
-    earlier holder). The holder authorises those tools again.
+    earlier holder), and its subscriptions to resources others published,
+    which are offered to the model in a chat without an agent. The holder
+    authorises those tools again; subscriptions are kept in the notice and
+    can be taken out again from it.
 
     Unchanged: the account's content and its organization memberships and
     roles, which the notice lists.
@@ -722,6 +731,27 @@ async def register(
     return _build_token_response(user, access, refresh)
 
 
+async def _count_wrong_passwords(
+    db: AsyncSession,
+    request: Request,
+    accounts: list[User],
+    limit: int,
+    lock: timedelta,
+) -> None:
+    """Record a wrong password at each of *accounts*; lock those at the limit."""
+    for account in accounts:
+        await _record_login(db, request, account, method="password", success=False, failure_reason="wrong_password")
+        if not limit:
+            continue
+        until = await record_password_failure(db, user_id=account.id, limit=limit, lock=lock)
+        if until is not None:
+            logger.warning(
+                "Password sign-in locked for account %s until %s after %d failed attempts",
+                account.id, until.isoformat(), limit,
+            )
+            await _record_login(db, request, account, method="password", success=False, failure_reason="account_locked_now")
+
+
 @router.post("/login", response_model=None)
 async def login(
     body: LoginRequest,
@@ -747,7 +777,11 @@ async def login(
     # Where two accounts hold the address, a password signs in to the
     # account it was set on, and to no other.  Each account with a password
     # spends one of its attempts before its password is compared; a locked
-    # account is skipped as if its password were wrong.
+    # account is skipped as if its password were wrong.  A comparison that
+    # failed counts at that account even when another account matched, and
+    # the client address keeps the attempt: otherwise whoever holds one of
+    # the accounts could sign in to it with each guess at the other's
+    # password and never be counted.
     account_limit, account_window = _account_password_rule()
     matched: User | None = None
     tried: list[User] = []
@@ -774,24 +808,15 @@ async def login(
             await _record_login(db, request, candidates[0], method="password", success=False, failure_reason="wrong_password")
         for candidate in locked:
             await _record_login(db, request, candidate, method="password", success=False, failure_reason="account_locked")
-        for candidate in tried:
-            await _record_login(db, request, candidate, method="password", success=False, failure_reason="wrong_password")
-            if not account_limit:
-                continue
-            until = await record_password_failure(
-                db, user_id=candidate.id, limit=account_limit, lock=account_window
-            )
-            if until is not None:
-                logger.warning(
-                    "Password sign-in locked for account %s until %s after %d failed attempts",
-                    candidate.id, until.isoformat(), account_limit,
-                )
-                await _record_login(db, request, candidate, method="password", success=False, failure_reason="account_locked_now")
+        await _count_wrong_passwords(db, request, tried, account_limit, account_window)
         raise AppError("invalid_credentials", status_code=401)
 
     user = matched
-    # The password is right: this attempt is not a failure.
-    if ip_unit is not None:
+    failed = [candidate for candidate in tried if candidate is not user]
+    await _count_wrong_passwords(db, request, failed, account_limit, account_window)
+    # The password is right and no other password was compared: this
+    # attempt is not a failure.
+    if ip_unit is not None and not failed:
         await release_to_window(db, ip_unit)
     await clear_password_failures(db, user_id=user.id)
     await db.commit()
@@ -1049,21 +1074,89 @@ async def restore_from_security_notice(
     current_user: User = Depends(get_current_user),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> ApiResponse:
-    """Put back the system instructions or default agent the notice kept."""
-    user = await db.get(User, current_user.id)
-    assert user is not None
-    notice = user.security_notice if isinstance(user.security_notice, dict) else {}
-    saved = dict(notice.get("saved") or {})
-    value = saved.pop(body.item, None)
+    """Put back what the notice kept.
+
+    ``system_instructions`` and ``default_agent``; ``shared`` (share one item
+    again where it was shared) and ``subscription`` (subscribe again), each
+    named by ``resource_type`` and ``resource_id``.
+
+    The default agent is put back only while the agent exists, is visible to
+    the user and is switched on. Sharing and subscribing again take the
+    ordinary publish and subscribe steps with the checks they make now.
+    When one of these is refused nothing changes, the answer names the
+    reason under ``skipped`` and the item stays restorable.
+    """
+    from fim_one.core.assembly.errors import AssemblyRefusal
+    from fim_one.core.assembly.principal import AuthMethod, resolve_principal
+    from fim_one.core.assembly.visibility import ResourceKind, authorize_entry
+    from fim_one.web.services.address_claim import put_back, saved_key
+
+    async def _locked() -> tuple[User, dict[str, Any], dict[str, Any]]:
+        # The notice as it is now, its row locked until the commit (no-op on
+        # SQLite): restores running together each change what the other
+        # left instead of writing back an older copy.
+        row = (
+            await db.execute(
+                select(User)
+                .where(User.id == current_user.id)
+                .with_for_update(of=User)
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one()
+        current = row.security_notice if isinstance(row.security_notice, dict) else {}
+        return row, current, dict(current.get("saved") or {})
+
+    if body.item in ("shared", "subscription"):
+        group = "shared" if body.item == "shared" else "subscriptions"
+        key = saved_key(body.resource_type or "", body.resource_id or "")
+        user = await db.get(User, current_user.id)
+        assert user is not None
+        notice = user.security_notice if isinstance(user.security_notice, dict) else {}
+        entry = dict((notice.get("saved") or {}).get(group) or {}).get(key)
+        if not entry:
+            raise AppError("security_notice_nothing_to_restore", status_code=404)
+        # Publishing and subscribing commit; the notice is read again after.
+        reason = await put_back(db, user, body.item, entry)
+        if reason is not None:
+            return ApiResponse(
+                data={
+                    "restored": None,
+                    "skipped": [{"item": body.item, "id": key, "reason": reason}],
+                }
+            )
+        user, notice, saved = await _locked()
+        kept = dict(saved.get(group) or {})
+        kept.pop(key, None)
+        saved[group] = kept
+        user.security_notice = {**notice, "saved": saved}
+        await db.commit()
+        return ApiResponse(data={"restored": body.item, "skipped": []})
+    user, notice, saved = await _locked()
+    value = saved.get(body.item)
     if not value:
+        await db.rollback()
         raise AppError("security_notice_nothing_to_restore", status_code=404)
     if body.item == "system_instructions":
         user.system_instructions = value
     else:
+        try:
+            principal = await resolve_principal(
+                db, user_id=user.id, auth=AuthMethod.SESSION, user=user
+            )
+            await authorize_entry(db, principal, ResourceKind.AGENT, value)
+        except AssemblyRefusal as refusal:
+            await db.rollback()
+            return ApiResponse(
+                data={
+                    "restored": None,
+                    "skipped": [{"item": body.item, "id": value, "reason": refusal.error_code}],
+                }
+            )
         user.default_agent_id = value
+    saved.pop(body.item, None)
     user.security_notice = {**notice, "saved": saved}
     await db.commit()
-    return ApiResponse(data={"restored": body.item})
+    return ApiResponse(data={"restored": body.item, "skipped": []})
 
 
 def _dt(v: datetime | None) -> str | None:
