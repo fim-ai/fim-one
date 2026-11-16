@@ -82,6 +82,32 @@ class TestSigningOutHere:
         assert row.detail == "signed out; provider=Keycloak"
         stage.world.assert_absent(row, id_token)
 
+    async def test_an_id_token_from_the_issuer_before_is_not_handed_to_the_one_after(
+        self, stage: Stage
+    ) -> None:
+        """The provider was pointed at another issuer since the sign-in. The
+        new one gets the logout request, without the old one's ID token."""
+        from fim_one.web import sso
+        from tests.sso_fakes import FakeOIDC, serving
+
+        tokens = _signed_in(await stage.oidc_sign_in())
+        id_token = (await _link(stage)).id_token_hint
+        assert id_token
+        other = FakeOIDC("https://other-idp.example.test/realms/x")
+        await stage.set(stage.oidc, config={"issuer": other.issuer, "client_id": other.client_id})
+
+        with serving(other):
+            result = (
+                await stage.world.call("POST", f"{_SSO}/logout", headers=_bearer(tokens))
+            ).json()
+        sso.clear_discovery_cache()
+
+        url = urlparse(result["logout_url"])
+        assert f"{url.scheme}://{url.netloc}{url.path}" == f"{other.issuer}/logout"
+        assert "id_token_hint" not in parse_qs(url.query)
+        assert id_token not in result["logout_url"]
+        await _me(stage.world, tokens, expect=401)
+
     async def test_cas_the_browser_is_sent_to_the_servers_logout(self, stage: Stage) -> None:
         tokens = _signed_in(await stage.cas_sign_in())
 
@@ -190,6 +216,57 @@ class TestTheProviderSaysSignedOut:
         )
         await _me(stage.world, tokens)
         assert await stage.world.events("auth.sso_logout") == []
+
+    async def test_a_logout_token_is_acted_on_once(self, stage: Stage) -> None:
+        """Whoever captured a logout notice cannot sign the person out again
+        after they have signed back in."""
+        _signed_in(await stage.oidc_sign_in())
+        notice = stage.idp.logout_token(sub="kc-1001")
+        await self._notify(stage, notice)
+        # Token times are whole seconds: see the last test of this class.
+        await asyncio.sleep(1.1)
+
+        tokens = _signed_in(await stage.oidc_sign_in())
+        await self._notify(stage, notice, expect=400)
+
+        await _me(stage.world, tokens)
+        assert len(await stage.world.events("auth.sso_logout")) == 1
+        # Another notice for the same person is a new one.
+        await self._notify(stage, stage.idp.logout_token(sub="kc-1001"))
+        await _me(stage.world, tokens, expect=401)
+
+    async def test_a_logout_token_needs_an_id_of_its_own(self, stage: Stage) -> None:
+        tokens = _signed_in(await stage.oidc_sign_in())
+
+        await self._notify(stage, stage.idp.logout_token(sub="kc-1001", jti=None), expect=400)
+        await self._notify(stage, stage.idp.logout_token(sub="kc-1001", jti=""), expect=400)
+
+        await _me(stage.world, tokens)
+
+    @pytest.mark.parametrize(
+        ("typ", "taken"),
+        [
+            ("logout+jwt", True),
+            ("LOGOUT+JWT", True),
+            ("application/logout+jwt", True),
+            # Unnamed, or the generic stamp of a signing library.
+            (None, True),
+            ("JWT", True),
+            ("at+jwt", False),
+            ("id_token+jwt", False),
+            ("secevent+jwt", False),
+        ],
+    )
+    async def test_a_token_typed_as_another_kind_is_not_a_logout_token(
+        self, stage: Stage, typ: str | None, taken: bool
+    ) -> None:
+        tokens = _signed_in(await stage.oidc_sign_in())
+
+        await self._notify(
+            stage, stage.idp.logout_token(typ=typ, sub="kc-1001"), expect=200 if taken else 400
+        )
+
+        await _me(stage.world, tokens, expect=401 if taken else 200)
 
     async def test_a_logout_token_in_an_algorithm_the_key_is_not_for_is_refused(
         self, stage: Stage

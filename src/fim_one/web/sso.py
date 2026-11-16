@@ -290,6 +290,7 @@ def clear_discovery_cache() -> None:
     _discovery_cache.clear()
     _jwks_cache.clear()
     _failures.clear()
+    _seen_logout_tokens.clear()
 
 
 def _cache_key(address: str, internal_ok: bool) -> str:
@@ -488,8 +489,12 @@ async def _verify_id_token(
         # does not expect. Whatever a caller sends, the answer is a refusal.
         raise SSOError("sso_failed", f"ID token rejected: {exc!r}") from exc
 
+    # The authorized party, when the token names one, is this client; and a
+    # token for several audiences has to name it (OIDC Core 3.1.3.7).
     audience = claims.get("aud")
-    if isinstance(audience, list) and len(audience) > 1 and claims.get("azp") != client_id:
+    authorized_party = claims.get("azp")
+    several = isinstance(audience, list) and len(audience) > 1
+    if (authorized_party is not None or several) and authorized_party != client_id:
         raise SSOError("sso_failed", "ID token issued to another party (azp)")
     if nonce is not None and not secrets.compare_digest(str(claims.get("nonce", "")), nonce):
         raise SSOError("sso_failed", "ID token nonce does not match this sign-in")
@@ -582,13 +587,54 @@ async def oidc_exchange(
     return _oidc_identity(config, claims, id_token)
 
 
+# Logout tokens already acted on: ``issuer`` + ``jti`` -> when the token expires.
+# Kept in this process only. With several worker processes each has its own,
+# so a replayed token is refused by the worker that saw it and may be taken
+# once by each of the others while it is valid (two minutes is usual). What a
+# replay can do is end the same account's sessions again.
+_seen_logout_tokens: dict[str, float] = {}
+_MAX_SEEN_LOGOUT_TOKENS = 10_000
+# ``JWT`` is what signing libraries stamp on every token unless told
+# otherwise: it names no kind, so it is taken like a missing ``typ`` and the
+# token is told apart by its ``events`` claim. Any other explicit type
+# (``at+jwt``, say) is some other kind of token.
+_LOGOUT_TOKEN_TYPES = ("logout+jwt", "application/logout+jwt", "jwt")
+
+
+def _first_use_of_logout_token(issuer: str, token_id: str, expires_at: float) -> bool:
+    """Record a logout token as used; ``False`` when it was used before."""
+    now = time.time()
+    if len(_seen_logout_tokens) >= _MAX_SEEN_LOGOUT_TOKENS:
+        for key in [k for k, until in _seen_logout_tokens.items() if until <= now]:
+            del _seen_logout_tokens[key]
+        if len(_seen_logout_tokens) >= _MAX_SEEN_LOGOUT_TOKENS:
+            # Only a provider's own signed tokens get here; forget the oldest.
+            del _seen_logout_tokens[next(iter(_seen_logout_tokens))]
+    key = f"{issuer}\n{token_id}"
+    until = _seen_logout_tokens.get(key)
+    if until is not None and until > now:
+        return False
+    # Thirty seconds past ``exp``: the leeway the expiry check itself allows.
+    _seen_logout_tokens[key] = expires_at + 30
+    return True
+
+
 async def oidc_verify_logout_token(
     meta: dict[str, Any], config: dict[str, Any], logout_token: str, *, internal_ok: bool = False
 ) -> tuple[str | None, str | None]:
     """Verify a back-channel logout token; return ``(sub, sid)``.
 
-    OpenID Connect Back-Channel Logout 1.0, section 2.6.
+    OpenID Connect Back-Channel Logout 1.0, section 2.6. Beyond the
+    signature, issuer, audience and expiry: a ``typ`` header that names a
+    kind of token names ``logout+jwt``; the token has a ``jti`` and is
+    acted on once.
     """
+    try:
+        token_type = jwt.get_unverified_header(logout_token).get("typ")
+    except jwt.PyJWTError as exc:
+        raise SSOError("sso_failed", f"logout token unreadable: {exc}") from exc
+    if token_type is not None and str(token_type).lower() not in _LOGOUT_TOKEN_TYPES:
+        raise SSOError("sso_failed", f"not a logout token (typ={token_type!r})")
     # A logout token names the subject, the session, or both.
     claims = await _verify_id_token(
         meta,
@@ -605,7 +651,26 @@ async def oidc_verify_logout_token(
         raise SSOError("sso_failed", "not a logout token")
     if "nonce" in claims:
         raise SSOError("sso_failed", "a logout token carries no nonce")
+    token_id = _text(claims.get("jti"))
+    if not token_id:
+        raise SSOError("sso_failed", "a logout token has a jti")
+    if not _first_use_of_logout_token(str(meta["issuer"]), token_id, float(claims["exp"])):
+        raise SSOError("sso_failed", "logout token already used")
     return _text(claims.get("sub")), _text(claims.get("sid"))
+
+
+def _hint_is_from(meta: dict[str, Any], id_token_hint: str) -> bool:
+    """Whether a stored ID token was issued by the provider as it is configured now.
+
+    The token is only read, not verified: the question is whom it would be
+    handed to. One issued by the issuer the provider pointed at before its
+    configuration changed is not sent to the new one.
+    """
+    try:
+        claims = jwt.decode(id_token_hint, options={"verify_signature": False})
+    except (jwt.PyJWTError, TypeError, ValueError):
+        return False
+    return str(claims.get("iss", "")).rstrip("/") == str(meta.get("issuer", "")).rstrip("/")
 
 
 def oidc_end_session_url(
@@ -623,7 +688,7 @@ def oidc_end_session_url(
         "client_id": str(config.get("client_id", "")),
         "post_logout_redirect_uri": post_logout_redirect_uri,
     }
-    if id_token_hint:
+    if id_token_hint and _hint_is_from(meta, id_token_hint):
         params["id_token_hint"] = id_token_hint
     return f"{endpoint}{'&' if '?' in endpoint else '?'}{urlencode(params)}"
 

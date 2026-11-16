@@ -550,6 +550,21 @@ class TestIdTokenChecks:
         stage.idp.token_overrides.update(aud=["fim-one", "other"], azp="other")
         await self._expect_refused(stage)
 
+    async def test_one_audience_and_another_authorized_party(self, stage: Stage) -> None:
+        stage.idp.token_overrides["azp"] = "another-client"
+        await self._expect_refused(stage)
+
+    async def test_this_client_as_the_authorized_party_signs_in(self, stage: Stage) -> None:
+        stage.idp.token_overrides["azp"] = "fim-one"
+        _signed_in(await stage.oidc_sign_in())
+
+        stage.idp.token_overrides.update(aud=["fim-one", "other"], azp="fim-one")
+        _signed_in(await stage.oidc_sign_in())
+
+    async def test_several_audiences_and_no_authorized_party(self, stage: Stage) -> None:
+        stage.idp.token_overrides["aud"] = ["fim-one", "other"]
+        await self._expect_refused(stage)
+
     async def test_expired(self, stage: Stage) -> None:
         stage.idp.token_overrides["exp"] = int(time.time()) - 3600
         await self._expect_refused(stage)

@@ -118,8 +118,11 @@ class FakeOIDC:
             payload, self.signed_with or self.key, algorithm=self.algorithm, headers={"kid": self.kid}
         )
 
-    def logout_token(self, **claims: Any) -> str:
-        """A back-channel logout token (OIDC Back-Channel Logout 1.0, 2.4)."""
+    def logout_token(self, typ: str | None = "logout+jwt", **claims: Any) -> str:
+        """A back-channel logout token (OIDC Back-Channel Logout 1.0, 2.4).
+
+        *typ* is the header's token type; ``None`` leaves the header out.
+        """
         now = int(time.time())
         payload = {
             "iss": self.issuer,
@@ -132,7 +135,10 @@ class FakeOIDC:
         }
         payload = {k: v for k, v in payload.items() if v is not None}
         return jwt.encode(
-            payload, self.signed_with or self.key, algorithm=self.algorithm, headers={"kid": self.kid}
+            payload,
+            self.signed_with or self.key,
+            algorithm=self.algorithm,
+            headers={"kid": self.kid, "typ": typ},
         )
 
     def handle(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
