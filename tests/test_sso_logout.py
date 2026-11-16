@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -12,6 +13,7 @@ from sqlalchemy import select
 
 from fim_one.db.models import User
 from fim_one.db.models.identity import ExternalIdentity
+from fim_one.web import sso
 from tests.audit.harness import World, backends, world  # noqa: F401
 from tests.test_sso_sign_in import Stage, _signed_in, stage  # noqa: F401
 
@@ -329,3 +331,48 @@ class TestTheProviderSaysSignedOut:
 
         tokens = _signed_in(await stage.oidc_sign_in())
         await _me(stage.world, tokens)
+
+
+class TestReplayMemoryIsPerIssuer:
+    """One provider signing many logout tokens does not make another
+    provider's used token usable again."""
+
+    def test_a_full_bucket_does_not_push_out_another_issuers_tokens(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        sso.clear_discovery_cache()
+        monkeypatch.setattr(sso, "_MAX_SEEN_LOGOUT_TOKENS_PER_ISSUER", 3)
+        later = time.time() + 3600
+        assert sso._first_use_of_logout_token("https://good.example.test", "j-1", later)
+
+        for n in range(50):
+            assert sso._first_use_of_logout_token("https://noisy.example.test", f"n-{n}", later)
+
+        assert not sso._first_use_of_logout_token("https://good.example.test", "j-1", later)
+        assert len(sso._seen_logout_tokens["https://noisy.example.test"]) == 3
+        sso.clear_discovery_cache()
+
+    def test_within_one_issuer_the_oldest_goes_first_once_full(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        sso.clear_discovery_cache()
+        monkeypatch.setattr(sso, "_MAX_SEEN_LOGOUT_TOKENS_PER_ISSUER", 2)
+        later = time.time() + 3600
+        issuer = "https://idp.example.test"
+        for token_id in ("a", "b", "c"):
+            assert sso._first_use_of_logout_token(issuer, token_id, later)
+
+        assert not sso._first_use_of_logout_token(issuer, "c", later)
+        assert sso._first_use_of_logout_token(issuer, "a", later)
+        sso.clear_discovery_cache()
+
+    def test_an_expired_entry_makes_room_first(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        sso.clear_discovery_cache()
+        monkeypatch.setattr(sso, "_MAX_SEEN_LOGOUT_TOKENS_PER_ISSUER", 2)
+        issuer = "https://idp.example.test"
+        assert sso._first_use_of_logout_token(issuer, "old", time.time() - 3600)
+        assert sso._first_use_of_logout_token(issuer, "kept", time.time() + 3600)
+        assert sso._first_use_of_logout_token(issuer, "new", time.time() + 3600)
+
+        assert not sso._first_use_of_logout_token(issuer, "kept", time.time() + 3600)
+        sso.clear_discovery_cache()

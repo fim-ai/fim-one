@@ -618,13 +618,15 @@ async def oidc_exchange(
     return _oidc_identity(config, claims, id_token)
 
 
-# Logout tokens already acted on: ``issuer`` + ``jti`` -> when the token expires.
+# Logout tokens already acted on, per issuer: ``jti`` -> when the token
+# expires. Each issuer has a bucket of its own with its own limit, so one
+# provider's tokens, however many it signs, never push out another's.
 # Kept in this process only. With several worker processes each has its own,
 # so a replayed token is refused by the worker that saw it and may be taken
 # once by each of the others while it is valid (two minutes is usual). What a
 # replay can do is end the same account's sessions again.
-_seen_logout_tokens: dict[str, float] = {}
-_MAX_SEEN_LOGOUT_TOKENS = 10_000
+_seen_logout_tokens: dict[str, dict[str, float]] = {}
+_MAX_SEEN_LOGOUT_TOKENS_PER_ISSUER = 2_000
 # ``JWT`` is what signing libraries stamp on every token unless told
 # otherwise: it names no kind, so it is taken like a missing ``typ`` and the
 # token is told apart by its ``events`` claim. Any other explicit type
@@ -635,18 +637,18 @@ _LOGOUT_TOKEN_TYPES = ("logout+jwt", "application/logout+jwt", "jwt")
 def _first_use_of_logout_token(issuer: str, token_id: str, expires_at: float) -> bool:
     """Record a logout token as used; ``False`` when it was used before."""
     now = time.time()
-    if len(_seen_logout_tokens) >= _MAX_SEEN_LOGOUT_TOKENS:
-        for key in [k for k, until in _seen_logout_tokens.items() if until <= now]:
-            del _seen_logout_tokens[key]
-        if len(_seen_logout_tokens) >= _MAX_SEEN_LOGOUT_TOKENS:
-            # Only a provider's own signed tokens get here; forget the oldest.
-            del _seen_logout_tokens[next(iter(_seen_logout_tokens))]
-    key = f"{issuer}\n{token_id}"
-    until = _seen_logout_tokens.get(key)
+    seen = _seen_logout_tokens.setdefault(issuer, {})
+    until = seen.get(token_id)
     if until is not None and until > now:
         return False
+    if len(seen) >= _MAX_SEEN_LOGOUT_TOKENS_PER_ISSUER:
+        for key in [k for k, until in seen.items() if until <= now]:
+            del seen[key]
+        if len(seen) >= _MAX_SEEN_LOGOUT_TOKENS_PER_ISSUER:
+            # Only this issuer's own signed tokens fill its bucket; forget its oldest.
+            del seen[next(iter(seen))]
     # Thirty seconds past ``exp``: the leeway the expiry check itself allows.
-    _seen_logout_tokens[key] = expires_at + 30
+    seen[token_id] = expires_at + 30
     return True
 
 
