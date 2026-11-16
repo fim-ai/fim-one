@@ -177,6 +177,25 @@ _SCHEME_VALUE = re.compile(r"[ \t]*[^\s\"',;&})\]]*")
 _SEARCHED_CHARS = MAX_FIELD_CHARS + 1_000
 # How deep JSON carried inside a string is opened.
 _MAX_NESTED_JSON = 4
+# Deepest nesting of lists and dicts that is walked. JSON text nested deeper
+# is kept as a string; a payload nested deeper is not stored.
+_MAX_NESTING = 32
+
+
+def _nesting(value: Any, limit: int) -> int:
+    """How deep *value* nests lists and dicts, counted up to ``limit + 1``."""
+    deepest = 0
+    stack: list[tuple[Any, int]] = [(value, 1)]
+    while stack:
+        item, level = stack.pop()
+        if not isinstance(item, dict | list):
+            continue
+        deepest = max(deepest, level)
+        if deepest > limit:
+            return deepest
+        children = item.values() if isinstance(item, dict) else item
+        stack.extend((child, level + 1) for child in children)
+    return deepest
 
 
 def _end_of(pattern: re.Pattern[str], text: str, start: int) -> int:
@@ -227,9 +246,10 @@ class _Redaction:
         if depth < _MAX_NESTED_JSON and text.lstrip()[:1] in ("{", "["):
             try:
                 parsed = json.loads(text)
-            except ValueError:
+            except (ValueError, RecursionError):
                 parsed = None
-            if isinstance(parsed, dict | list):
+            # Nested too deep to walk: searched as the text it is.
+            if isinstance(parsed, dict | list) and _nesting(parsed, _MAX_NESTING) <= _MAX_NESTING:
                 cleaned = self.value(redact_secrets(parsed), depth + 1)
                 # Unchanged: the text stays as it was written.
                 return text if cleaned == parsed else json.dumps(cleaned, ensure_ascii=False)
@@ -256,6 +276,8 @@ class _Redaction:
 
 
 def _redact(payload: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    if _nesting(payload, _MAX_NESTING) > _MAX_NESTING:
+        raise ValueError(f"payload nests deeper than {_MAX_NESTING} levels")
     redaction = _Redaction()
     cleaned: dict[str, Any] = redaction.value(redact_secrets(payload), 0)
     return cleaned, redaction.cut
@@ -324,7 +346,9 @@ def clamp_payload(
     it, the metadata goes first, then the end of the content. Any other
     event goes through :func:`redact_payload`, then has each string cut to
     :data:`MAX_FIELD_CHARS`; if it is still over the cap, only the names
-    of its fields are kept.
+    of its fields are kept. Raises ``ValueError`` for an event other than a
+    message nested deeper than ``_MAX_NESTING`` levels; where events are
+    written, such an event keeps only the names of its fields.
     """
     if payload is None:
         return None, False
@@ -372,13 +396,21 @@ async def _stored_payload(draft: EventDraft) -> tuple[dict[str, Any] | None, boo
     """The payload of *draft* as it goes into its row, and whether it was cut."""
     if draft.payload is None:
         return None, False
-    if draft.snapshot_chars is None:
-        data, chars = _snapshot(draft.payload)
-    else:
-        data, chars = dict(draft.payload), draft.snapshot_chars
-    if chars > _PREPARE_INLINE_CHARS:
-        return await asyncio.to_thread(_finish_payload, draft.type, data)
-    return _finish_payload(draft.type, data)
+    try:
+        if draft.snapshot_chars is None:
+            data, chars = _snapshot(draft.payload)
+        else:
+            data, chars = dict(draft.payload), draft.snapshot_chars
+        if chars > _PREPARE_INLINE_CHARS:
+            return await asyncio.to_thread(_finish_payload, draft.type, data)
+        return _finish_payload(draft.type, data)
+    except Exception:
+        # The event is kept, without what could not be stored; the rest of
+        # its batch does not depend on it.
+        logger.warning(
+            "Storing %s without its payload: it could not be prepared", draft.type, exc_info=True
+        )
+        return {"dropped": True, "keys": sorted(str(key) for key in draft.payload)[:50]}, True
 
 
 async def append_events(
@@ -518,6 +550,10 @@ async def _drain(conversation_id: str, queue: _Queue) -> None:
             batch, queue.pending = queue.pending, []
             try:
                 await append_events(conversation_id, batch)
+            except LookupError:
+                logger.info(
+                    "Conversation %s is gone; dropping %d event(s)", conversation_id, len(batch)
+                )
             except Exception:
                 logger.warning(
                     "Failed to write %d event(s) of conversation %s",
@@ -529,10 +565,32 @@ async def _drain(conversation_id: str, queue: _Queue) -> None:
                     # The process is stopping: a cancellation can come out
                     # of the database driver as an ordinary error.
                     return
+                if len(batch) > 1 and not await _append_one_by_one(conversation_id, batch):
+                    return
     finally:
         # Whatever is left when the task is stopped goes with the process.
         if _QUEUES.get(conversation_id) is queue and queue.task is asyncio.current_task():
             del _QUEUES[conversation_id]
+
+
+async def _append_one_by_one(conversation_id: str, batch: Sequence[EventDraft]) -> bool:
+    """Write a batch that failed as a whole, one event at a time.
+
+    One event that cannot be written does not take the rest of its batch
+    with it. Returns ``False`` when the writer is being stopped.
+    """
+    for draft in batch:
+        try:
+            await append_events(conversation_id, [draft])
+        except LookupError:
+            return True
+        except Exception:
+            logger.warning(
+                "Failed to write %s of conversation %s", draft.type, conversation_id, exc_info=True
+            )
+            if cancel_requested():
+                return False
+    return True
 
 
 async def drain(conversation_id: str, *, timeout: float | None = None) -> bool:

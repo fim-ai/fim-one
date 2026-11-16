@@ -1284,6 +1284,72 @@ class TestSecrets:
 
 
 # ---------------------------------------------------------------------------
+# One event that cannot be stored does not take its batch with it
+# ---------------------------------------------------------------------------
+
+_DEEP = "[" * 500 + "]" * 500
+
+
+class TestABadEventAlone:
+    def test_json_nested_too_deep_is_kept_as_text(self) -> None:
+        payload, _cut = clamp_payload(
+            ce.TOOL_FINISHED, {"observation": '[{"password": "hunter2"}, ' + _DEEP + "]"}
+        )
+        assert payload is not None and payload["observation"].endswith("]]")
+        assert "hunter2" not in json.dumps(payload)
+        payload, _cut = clamp_payload(ce.TOOL_FINISHED, {"observation": _DEEP})
+        assert payload is not None and payload["observation"] == _DEEP
+        # Shallow JSON is still opened.
+        nested = json.dumps({"a": [{"b": {"token": "tok_1"}}]})
+        payload, _cut = clamp_payload(ce.TOOL_FINISHED, {"observation": nested})
+        assert payload is not None and "tok_1" not in payload["observation"]
+
+    async def test_a_deep_tool_output_leaves_the_rest_of_the_turn(self, world: World) -> None:
+        recorder = TurnEventRecorder(world.conversation)
+        recorder.record(ce.TURN_STARTED, {})
+        recorder.message("user", message_id="u", content="fetch it", message_type="text")
+        recorder.record(ce.TOOL_FINISHED, {"tool_name": "web_fetch", "observation": _DEEP})
+        recorder.message("assistant", message_id="a", content="done", message_type="text")
+        recorder.end()
+        assert await recorder.flush(timeout=30)
+        rows = await _log(world.conversation)
+        assert [r.type for r in rows] == [
+            ce.TURN_STARTED,
+            ce.MESSAGE_USER,
+            ce.TOOL_FINISHED,
+            ce.MESSAGE_ASSISTANT,
+            ce.TURN_ENDED,
+        ]
+        assert rows[2].payload["observation"] == _DEEP
+
+    async def test_a_payload_nested_too_deep_is_stored_without_it(self, world: World) -> None:
+        deep: Any = "x"
+        for _ in range(40):
+            deep = [deep]
+        await append_events(world.conversation, [EventDraft(ce.TOOL_FINISHED, {"rows": deep})])
+        (row,) = await _log(world.conversation)
+        assert row.truncated and row.payload == {"dropped": True, "keys": ["rows"]}
+
+    async def test_a_batch_that_fails_is_written_one_event_at_a_time(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        real_append = ce.append_events
+
+        async def _refuses_bad(conversation_id: str, drafts: Any, **kwargs: Any) -> Any:
+            if any((d.payload or {}).get("bad") for d in drafts):
+                raise RuntimeError("cannot store this one")
+            return await real_append(conversation_id, drafts, **kwargs)
+
+        monkeypatch.setattr(ce, "append_events", _refuses_bad)
+        recorder = TurnEventRecorder(world.conversation)
+        recorder.record("a")
+        recorder.record("b", {"bad": True})
+        recorder.record("c")
+        assert await recorder.flush(timeout=30)
+        assert [r.type for r in await _log(world.conversation)] == ["a", "c"]
+
+
+# ---------------------------------------------------------------------------
 # A slow log does not hold up a turn, nor the shutdown
 # ---------------------------------------------------------------------------
 
