@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "fim-one.fullname" . }}-config
+  labels:
+    {{- include "fim-one.labels" . | nindent 4 }}
+data:
+  {{- range $name, $value := .Values.config }}
+  {{ $name }}: {{ $value | toString | quote }}
+  {{- end }}
+  # Next.js listens on the pod's host name otherwise (Kubernetes sets
+  # HOSTNAME to the pod name), which port-forwarding cannot reach.
+  HOSTNAME: "0.0.0.0"
+  PORT: "3000"
+  {{- if eq .Values.codeExecution.mode "local" }}
+  CODE_EXEC_BACKEND: "local"
+  {{- else }}
+  # "disabled" and "proxy" both use the sandboxed backend; without a proxy
+  # endpoint (disabled) it has no daemon to reach and refuses every run.
+  CODE_EXEC_BACKEND: "docker"
+  DOCKER_PYTHON_IMAGE: "fim-sandbox:python"
+  DOCKER_SHELL_IMAGE: "fim-sandbox:python"
+  {{- end }}
+  {{- if eq .Values.codeExecution.mode "proxy" }}
+  DOCKER_HOST: {{ .Values.codeExecution.proxy.endpoint | quote }}
+  DOCKER_HOST_DATA_DIR: {{ .Values.codeExecution.proxy.hostDataDir | quote }}
+  {{- end }}

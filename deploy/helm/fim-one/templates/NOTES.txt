@@ -1,0 +1,30 @@
+FIM One {{ .Chart.AppVersion }} is being installed as {{ include "fim-one.fullname" . }} in namespace {{ .Release.Namespace }}.
+
+Wait for the application (the first start runs every database migration):
+  kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ include "fim-one.fullname" . }} --timeout=10m
+
+{{- if .Values.ingress.enabled }}
+Open: http{{ if .Values.ingress.tls }}s{{ end }}://{{ first .Values.ingress.hosts }}/
+{{- else }}
+Reach it without an Ingress:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "fim-one.fullname" . }} 3000:{{ .Values.service.webPort }}
+  then open http://localhost:3000/
+{{- end }}
+
+The first account registered becomes the administrator.
+{{- if not .Values.secrets.existingSecret }}
+
+Keys were generated into Secret {{ include "fim-one.secretName" . }} (kept on uninstall). Back it up:
+  kubectl -n {{ .Release.Namespace }} get secret {{ include "fim-one.secretName" . }} -o yaml > fim-one-secrets.yaml
+{{- end }}
+{{- if eq .Values.codeExecution.mode "disabled" }}
+
+Code execution is off (codeExecution.mode=disabled). Switch off python_exec, node_exec and shell_exec under Admin -> Tools (/admin?tab=tools) so agents do not try them; see the chart README, "Code execution".
+{{- else if eq .Values.codeExecution.mode "local" }}
+
+WARNING: codeExecution.mode=local runs user code inside the application pod, next to every user's files. Single-user or trial installs only.
+{{- end }}
+{{- if gt (int .Values.replicaCount) 1 }}
+
+WARNING: replicaCount={{ .Values.replicaCount }}. Read "Replicas" in the chart README: scale to 1 before upgrades that bring migrations; cron workflows can fire once per pod.
+{{- end }}

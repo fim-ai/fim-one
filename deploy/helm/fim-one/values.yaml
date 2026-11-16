@@ -1,0 +1,355 @@
+# Default values for the fim-one chart. Every key is documented here; see
+# README.md for installation, upgrades, an external database and offline
+# installs.
+
+global:
+  # Registry prefix put in front of every image of this chart (application,
+  # PostgreSQL, Redis), e.g. "registry.example.local/fim". Leave empty to use
+  # each image's own `registry` below. Set it for an offline install after
+  # pushing the images of the offline bundle to an internal registry.
+  imageRegistry: ""
+  # Image pull secrets (names of existing `kubernetes.io/dockerconfigjson`
+  # Secrets in the release namespace) for every pod of the chart.
+  imagePullSecrets: []
+
+# Overrides the "fim-one" part of resource names.
+nameOverride: ""
+# Overrides the full resource name prefix (default: <release>-fim-one).
+fullnameOverride: ""
+
+image:
+  # Registry of the application image. Ignored when global.imageRegistry is set.
+  # The image is built by scripts/build-images.sh (or comes from the offline
+  # bundle) and is not published to a public registry.
+  registry: ""
+  # Repository of the application image (API on :8000 + web portal on :3000).
+  repository: fim-one
+  # Tag. Empty means the chart's appVersion (Chart.yaml).
+  tag: ""
+  # IfNotPresent, Always or Never.
+  pullPolicy: IfNotPresent
+
+# Number of application pods. Keep 1 unless you have read "Replicas" in
+# README.md. With more than 1:
+#   - every pod runs `alembic upgrade head` when it starts (the image's
+#     entrypoint does it), so pods that start together migrate concurrently.
+#     Before an upgrade that brings new migrations, scale to 1
+#     (`--set replicaCount=1`), upgrade, then scale up again;
+#   - persistence.data and persistence.uploads must be ReadWriteMany volumes
+#     shared by all pods;
+#   - background jobs (cron workflows, retention sweeps) run in every pod,
+#     and per-process rate limits apply per pod. README.md lists what does
+#     not hold.
+replicaCount: 1
+
+# Deployment update strategy. Recreate stops the old pod before the new one
+# starts, so two versions never run against the database at once and a
+# ReadWriteOnce volume is never needed by two pods. Use RollingUpdate only
+# with replicaCount > 1 and ReadWriteMany volumes.
+updateStrategy:
+  type: Recreate
+
+# Extra labels and annotations on the application pods.
+podLabels: {}
+podAnnotations: {}
+
+# Pod-level security context of the application. The image's users are
+# fim (10001) and fimweb (10002). Running as 10001 makes the entrypoint run
+# the API and the portal as that user without switching users (no root step);
+# fsGroup makes the volumes writable by it.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+
+# Container-level security context of the application. The root filesystem
+# is read-only; the paths the application writes besides its volumes
+# (/tmp, /app/tmp, /home/fim, the portal's cache) are emptyDir volumes.
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  privileged: false
+  capabilities:
+    drop: ["ALL"]
+
+# Resources of the application container (API + portal in one container).
+# The requests match the docker-compose reservation (512 MiB); the memory
+# limit leaves room above the compose limit (1400 MiB) for document parsing.
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: "2"
+    memory: 2Gi
+
+# Size limits of the emptyDir scratch volumes (/tmp and /app/tmp).
+scratch:
+  sizeLimit: 2Gi
+
+# Probes. Liveness checks that the API port accepts connections; readiness
+# calls the public /api/version through the portal (portal + API +
+# database). The startup probe allows 10 minutes for the first start, which
+# runs every migration.
+probes:
+  startup:
+    periodSeconds: 10
+    failureThreshold: 60
+  liveness:
+    periodSeconds: 20
+    timeoutSeconds: 5
+    failureThreshold: 6
+  readiness:
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+
+# Seconds the pod gets to stop (the application bounds each shutdown step
+# to 10 seconds).
+terminationGracePeriodSeconds: 60
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+service:
+  # Service type of the application (ClusterIP, NodePort or LoadBalancer).
+  type: ClusterIP
+  # Port of the web portal (it proxies /api/* to the API in the same pod).
+  webPort: 3000
+  # Port of the API. Exposed so an Ingress can send /api (SSE streams) to
+  # the API directly.
+  apiPort: 8000
+  annotations: {}
+
+ingress:
+  # Create an Ingress for the application.
+  enabled: false
+  # IngressClass name (e.g. "nginx"). Empty uses the cluster default.
+  className: ""
+  # Annotations. For ingress-nginx, chat streams need buffering off and long
+  # timeouts, e.g.:
+  #   nginx.ingress.kubernetes.io/proxy-buffering: "off"
+  #   nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+  #   nginx.ingress.kubernetes.io/proxy-body-size: "100m"
+  annotations: {}
+  # Host names served. Each gets "/" to the portal and, with apiDirect,
+  # "/api" and "/uploads" to the API.
+  hosts:
+    - fim-one.example.local
+  # Send /api and /uploads to the API port directly instead of through the
+  # portal's proxy (one hop less for chat streams).
+  apiDirect: true
+  # TLS sections, e.g. [{secretName: fim-one-tls, hosts: [fim-one.example.local]}]
+  tls: []
+
+# Keys and other secret settings of the application.
+secrets:
+  # Name of an existing Secret that holds JWT_SECRET_KEY and
+  # CREDENTIAL_ENCRYPTION_KEY (and may hold any other setting, e.g.
+  # LLM_API_KEY). It is loaded with envFrom. When set, the chart generates
+  # no keys. Recommended for production: keep the keys outside the release.
+  existingSecret: ""
+  # Without existingSecret the chart generates both keys on the first
+  # install, keeps them on upgrades (read back from the cluster) and keeps
+  # the Secret on `helm uninstall`. Stored credentials can only be decrypted
+  # with the CREDENTIAL_ENCRYPTION_KEY they were written with: back the
+  # Secret up. `helm template` cannot read the cluster and renders new keys
+  # every time; do not apply its output over a running release.
+  # Explicit values, used instead of generated ones when set:
+  jwtSecretKey: ""
+  credentialEncryptionKey: ""
+  # More secret settings, as NAME: value (e.g. LLM_API_KEY: sk-...). Stored
+  # in the chart's Secret. Prefer existingSecret for real keys.
+  env: {}
+
+# Names of further existing Secrets loaded with envFrom (all their keys
+# become environment variables), after the chart's own.
+extraEnvFromSecrets: []
+
+# Non-secret settings of the application (see example.env and
+# docs/configuration/environment-variables.mdx), as NAME: "value". Stored
+# in a ConfigMap. Values must be strings.
+config:
+  # Read litellm's model price table from the copy bundled in the image
+  # instead of downloading it from GitHub at startup.
+  LITELLM_LOCAL_MODEL_COST_MAP: "True"
+  # One uvicorn worker per pod. Scale with replicaCount, not here.
+  WORKERS: "1"
+  LOG_LEVEL: "INFO"
+  # The pod's address range is not known in advance; the Ingress controller
+  # connects from inside the cluster. Narrow this to the controller's pod
+  # network if you can.
+  FORWARDED_ALLOW_IPS: "*"
+
+# Extra environment entries for the application container (Kubernetes
+# EnvVar syntax). Applied last.
+extraEnv: []
+
+# Code execution (python_exec, node_exec, shell_exec). The image's
+# sandboxed backend starts a container per run through a Docker daemon,
+# which a Kubernetes pod does not have, and this chart never mounts the
+# host's Docker socket.
+codeExecution:
+  # disabled  CODE_EXEC_BACKEND=docker with no daemon to reach: every code
+  #           run is refused with an error, nothing executes. Also switch
+  #           the three tools off in Admin -> Tools (/admin?tab=tools) so
+  #           agents do not try them.
+  # local     CODE_EXEC_BACKEND=local: code runs inside the application
+  #           pod, as the application's user, next to every user's files.
+  #           Not a security boundary; single-user or trial installs only.
+  # proxy     CODE_EXEC_BACKEND=docker through a sandbox proxy
+  #           (docker_proxy.py) running on a Docker host outside the
+  #           cluster. See README.md "Code execution" for what that host
+  #           needs; set the fields below.
+  mode: disabled
+  proxy:
+    # tcp://host:port of the sandbox proxy.
+    endpoint: ""
+    # Existing Secret holding the proxy's token, and its key.
+    tokenSecret: ""
+    tokenSecretKey: SANDBOX_PROXY_TOKEN
+    # Path of the application's data directory as the Docker host sees it
+    # (DOCKER_HOST_DATA_DIR); the same files must be visible there.
+    hostDataDir: ""
+
+persistence:
+  data:
+    # Volume for /app/data (vector store, sandbox workspaces, misc data).
+    enabled: true
+    # Use an existing PVC instead of creating one.
+    existingClaim: ""
+    # StorageClass. Empty uses the cluster default.
+    storageClass: ""
+    # ReadWriteOnce for one replica; ReadWriteMany for more.
+    accessModes: ["ReadWriteOnce"]
+    size: 20Gi
+    # Keep the PVC on `helm uninstall`.
+    keep: true
+  uploads:
+    # Volume for /app/uploads (files users upload).
+    enabled: true
+    existingClaim: ""
+    storageClass: ""
+    accessModes: ["ReadWriteOnce"]
+    size: 20Gi
+    keep: true
+
+# Bundled PostgreSQL (single replica, one PVC). Set enabled: false and fill
+# externalDatabase to use your own.
+postgresql:
+  enabled: true
+  image:
+    registry: ""
+    repository: postgres
+    # Same tag as docker-compose.yml.
+    tag: 16-alpine
+    pullPolicy: IfNotPresent
+  auth:
+    username: fim
+    database: fim_one
+    # Password. Empty: generated on the first install and kept. Use letters
+    # and digits only: it is put into the database URL unescaped.
+    password: ""
+    # Or an existing Secret with the password, and its key.
+    existingSecret: ""
+    secretKey: POSTGRES_PASSWORD
+  persistence:
+    storageClass: ""
+    size: 10Gi
+  # Matches docker-compose.yml (reservation 128 MiB, limit 350 MiB), with
+  # more headroom for the limit.
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  # postgres in the alpine image is uid/gid 70.
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 70
+    runAsGroup: 70
+    fsGroup: 70
+    fsGroupChangePolicy: OnRootMismatch
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    privileged: false
+    capabilities:
+      drop: ["ALL"]
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Your own PostgreSQL (used when postgresql.enabled is false).
+externalDatabase:
+  # Full SQLAlchemy URL, e.g.
+  # postgresql+asyncpg://fim:secret@db.example.local:5432/fim_one
+  # Stored in the chart's Secret.
+  url: ""
+  # Or an existing Secret holding the URL, and its key.
+  existingSecret: ""
+  existingSecretKey: DATABASE_URL
+
+# Bundled Redis (single replica, one PVC). The application uses it to relay
+# stop / inject messages between processes. Set enabled: false and fill
+# externalRedis to use your own.
+redis:
+  enabled: true
+  image:
+    registry: ""
+    repository: redis
+    # Same tag as docker-compose.yml.
+    tag: 7-alpine
+    pullPolicy: IfNotPresent
+  auth:
+    # Password. Empty: generated on the first install and kept. Letters and
+    # digits only (it is put into the URL unescaped).
+    password: ""
+  persistence:
+    enabled: true
+    storageClass: ""
+    size: 1Gi
+  # Matches docker-compose.yml (reservation 64 MiB, limit 200 MiB).
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  # redis in the alpine image is uid/gid 999.
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 999
+    fsGroup: 999
+    fsGroupChangePolicy: OnRootMismatch
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    privileged: false
+    capabilities:
+      drop: ["ALL"]
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Your own Redis (used when redis.enabled is false). Empty url: no Redis;
+# the application then relays stop / inject messages in-process only, which
+# is correct for replicaCount 1 with WORKERS 1.
+externalRedis:
+  # e.g. redis://:password@redis.example.local:6379/0
+  url: ""
+  existingSecret: ""
+  existingSecretKey: REDIS_URL

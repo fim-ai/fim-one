@@ -1,0 +1,12 @@
+apiVersion: v2
+name: fim-one
+description: FIM One (API + web portal) with an optional bundled PostgreSQL and Redis. No chart dependencies, so it installs without network access.
+type: application
+# Chart version. Bump when anything under deploy/helm/fim-one changes.
+version: 0.1.0
+# The FIM One release these templates were written against (pyproject.toml).
+appVersion: "0.9.4"
+kubeVersion: ">=1.24.0-0"
+home: https://github.com/fim-ai/fim-one
+sources:
+  - https://github.com/fim-ai/fim-one
