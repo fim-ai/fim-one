@@ -496,7 +496,12 @@ async def _verify_id_token(
     several = isinstance(audience, list) and len(audience) > 1
     if (authorized_party is not None or several) and authorized_party != client_id:
         raise SSOError("sso_failed", "ID token issued to another party (azp)")
-    if nonce is not None and not secrets.compare_digest(str(claims.get("nonce", "")), nonce):
+    # ``nonce`` is ``None`` only for a logout token. A sign-in always has
+    # one, and an empty one matches nothing: a token without a nonce must
+    # not pass for the lack of one on both sides.
+    if nonce is not None and (
+        not nonce or not secrets.compare_digest(str(claims.get("nonce", "")), nonce)
+    ):
         raise SSOError("sso_failed", "ID token nonce does not match this sign-in")
     return claims
 

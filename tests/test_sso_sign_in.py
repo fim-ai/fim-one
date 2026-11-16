@@ -574,6 +574,16 @@ class TestIdTokenChecks:
         stage.idp.token_overrides["nonce"] = "replayed-from-elsewhere"
         await self._expect_refused(stage)
 
+    async def test_a_sign_in_without_a_nonce_matches_no_token(self, stage: Stage) -> None:
+        """A token with no nonce is not a match for a flow that lost its own."""
+        meta = await sso.oidc_discover(stage.idp.issuer, internal_ok=True)
+        token = stage.idp.token(nonce=None)
+
+        with pytest.raises(sso.SSOError, match="nonce"):
+            await sso._verify_id_token(meta, "fim-one", token, nonce="", internal_ok=True)
+        claims = await sso._verify_id_token(meta, "fim-one", token, nonce=None, internal_ok=True)
+        assert claims["sub"] == "kc-1001"
+
     async def test_no_subject(self, stage: Stage) -> None:
         stage.idp.token_overrides["sub"] = None
         await self._expect_refused(stage)
