@@ -14,6 +14,7 @@ import { Loader2, Globe, Sun, Moon, Check, KeyRound } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { APP_NAME, OAUTH_2FA_TOKEN_KEY, getApiBaseUrl, getApiDirectUrl } from "@/lib/constants"
+import { safeRedirectPath } from "@/lib/safe-redirect"
 import { startSsoSignIn } from "@/lib/sso"
 import { authApi, ApiError, type SignInProvider } from "@/lib/api"
 import { getErrorMessage } from "@/lib/error-utils"
@@ -139,11 +140,7 @@ function LoginPageInner() {
     if (!authLoading && user) {
       // Redirect to the original page if ?redirect= is present, otherwise go home
       const redirect = searchParams.get("redirect")
-      const target = !user.onboarding_completed
-        ? "/onboarding"
-        : redirect && redirect.startsWith("/")
-          ? redirect
-          : "/"
+      const target = !user.onboarding_completed ? "/onboarding" : safeRedirectPath(redirect)
       const preferred = user.preferred_language
       if (preferred && preferred !== "auto" && preferred !== locale) {
         // Account locale differs from the one this page was server-rendered with.

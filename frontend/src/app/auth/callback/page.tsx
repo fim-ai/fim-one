@@ -4,6 +4,7 @@ import { useEffect } from "react"
 import { useSearchParams } from "next/navigation"
 import { Suspense } from "react"
 import { ACCESS_TOKEN_KEY, OAUTH_2FA_TOKEN_KEY, REFRESH_TOKEN_KEY, USER_KEY } from "@/lib/constants"
+import { safeRedirectPath } from "@/lib/safe-redirect"
 import { Loader2 } from "lucide-react"
 
 function CallbackHandler() {
@@ -52,7 +53,7 @@ function CallbackHandler() {
         // Restore redirect URL saved before OAuth navigation, then clean up
         const redirect = sessionStorage.getItem("fim_oauth_redirect")
         sessionStorage.removeItem("fim_oauth_redirect")
-        const target = redirect && redirect.startsWith("/") ? redirect : "/"
+        const target = safeRedirectPath(redirect)
         // Full page reload to re-initialize AuthProvider
         window.location.href = target
       } catch {
