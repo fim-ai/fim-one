@@ -532,8 +532,14 @@ class TestImport:
             {"type": "connector", "name": "Rex shared billing"},
             {"type": "connector", "name": None},
         ]
-        assert any("Rex shared billing" in w for w in result["warnings"])
-        assert any("connector" in w and "Refunds" in w for w in result["warnings"])
+        # Codes and arguments, for the client to word. What the exporter
+        # left out is in ``omitted`` alone.
+        assert result["warnings"] == [
+            {
+                "code": "skill_reference_missing",
+                "args": {"skill": "Refunds", "type": "connector", "name": ""},
+            }
+        ]
 
     async def test_a_name_in_use_is_kept_and_the_copy_renamed(
         self, world: World, scene: Scene  # noqa: F811
@@ -792,7 +798,7 @@ class TestAModuleThatIsSwitchedOff:
         await self._switch_off(world, "workflows")
         refused = await _import(world, bundle, scene.gus, expect=400)
         assert refused["error_code"] == "bundle_module_disabled"
-        assert refused["error_args"] == {"module": "Workflows"}
+        assert refused["error_args"] == {"module": "workflows"}
         assert await _count_all(world) == before
 
         # Without them it goes in.

@@ -55,10 +55,12 @@ endpoints do not exist then either.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import re
 import shlex
 import uuid
+import weakref
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -105,11 +107,15 @@ from fim_one.web.services.feature_flags import (
 __all__ = [
     "BUNDLE_FORMAT",
     "BUNDLE_VERSION",
+    "MAX_ACTIONS",
+    "MAX_ACTIONS_PER_CONNECTOR",
+    "MAX_ASSETS",
     "MAX_BUNDLE_BYTES",
     "MAX_ITEMS",
     "REMOVED",
     "ImportedAsset",
     "ImportResult",
+    "ImportWarning",
     "export_agent_bundle",
     "import_bundle",
 ]
@@ -125,7 +131,11 @@ MAX_ITEMS: dict[str, int] = {
     "mcp_servers": 50,
     "knowledge_bases": 50,
 }
-MAX_ACTIONS_PER_CONNECTOR = 200
+MAX_ACTIONS_PER_CONNECTOR = 100
+# The whole file: the agent and everything it carries, and the actions of
+# all its connectors together. One import writes at most this many rows.
+MAX_ASSETS = 100
+MAX_ACTIONS = 1000
 MAX_OMITTED = 500
 
 # The keys of an agent's model settings that travel: how tools are offered,
@@ -205,7 +215,7 @@ class BundleSkill(_Part):
 class BundleWorkflow(_Part):
     ref: str = _Ref
     name: str = _Name
-    icon: str | None = None
+    icon: str | None = Field(default=None, max_length=100)
     description: str | None = None
     blueprint: dict[str, Any]
     input_schema: dict[str, Any] | None = None
@@ -232,7 +242,7 @@ class BundleConnector(_Part):
     ref: str = _Ref
     name: str = _Name
     description: str | None = None
-    icon: str | None = None
+    icon: str | None = Field(default=None, max_length=100)
     connector_type: str = Field(pattern=r"^(api|database)$")
     base_url: str | None = Field(default=None, max_length=500)
     auth_type: str = Field(default="none", max_length=20)
@@ -259,26 +269,26 @@ class BundleKnowledgeBase(_Part):
     ref: str = _Ref
     name: str = _Name
     description: str | None = None
-    chunk_strategy: str = "recursive"
+    chunk_strategy: str = Field(default="recursive", max_length=20)
     chunk_size: int = 1000
     chunk_overlap: int = 200
-    retrieval_mode: str = "hybrid"
+    retrieval_mode: str = Field(default="hybrid", max_length=20)
 
 
 class BundleAgent(_Part):
     ref: str = Field(default="agent:1", min_length=1, max_length=64)
     name: str = _Name
-    icon: str | None = None
+    icon: str | None = Field(default=None, max_length=100)
     description: str | None = None
     instructions: str | None = None
-    execution_mode: str = "react"
+    execution_mode: str = Field(default="react", max_length=20)
     model_config_json: dict[str, Any] | None = None
     tool_categories: list[str] | None = Field(default=None, max_length=100)
     suggested_prompts: list[str] | None = Field(default=None, max_length=50)
     compact_instructions: str | None = None
     grounding_config: dict[str, Any] | None = None
-    confirmation_mode: str = "auto"
-    confirmation_approver_scope: str = "initiator"
+    confirmation_mode: str = Field(default="auto", max_length=20)
+    confirmation_approver_scope: str = Field(default="initiator", max_length=20)
     require_confirmation_for_all: bool = False
     suggest_followups: bool = False
     skill_refs: list[str] = Field(default_factory=list, max_length=MAX_ITEMS["skills"])
@@ -1338,10 +1348,24 @@ class ImportedAsset:
 
 
 @dataclass
+class ImportWarning:
+    """Something the importer should know, as a code and what it is about.
+
+    ``skill_reference_missing`` (``skill``, ``type``, ``name``): a skill
+    names an asset that is not in the file. ``workflow_reference_unresolved``
+    (``workflow``, ``node``, ``type``): a step names an asset that could
+    not be resolved.
+    """
+
+    code: str
+    args: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
 class ImportResult:
     agent_id: str
     created: list[ImportedAsset]
-    warnings: list[str]
+    warnings: list[ImportWarning]
     omitted: list[dict[str, Any]]
 
 
@@ -1376,7 +1400,38 @@ def _parse(raw: Any) -> BundleFile:
         first = exc.errors()[0]
         where = ".".join(str(part) for part in first["loc"])
         raise _invalid(f"{where}: {first['msg']}") from None
+    assets = 1 + sum(
+        len(items)
+        for items in (
+            bundle.skills,
+            bundle.workflows,
+            bundle.connectors,
+            bundle.mcp_servers,
+            bundle.knowledge_bases,
+        )
+    )
+    if assets > MAX_ASSETS:
+        raise _invalid(f"the bundle holds {assets} assets; the limit is {MAX_ASSETS}")
+    action_count = sum(len(connector.actions) for connector in bundle.connectors)
+    if action_count > MAX_ACTIONS:
+        raise _invalid(
+            f"the bundle holds {action_count} connector actions; the limit is {MAX_ACTIONS}"
+        )
     return bundle
+
+
+# One import at a time per importer in this process: the second reads the
+# names the first has taken. Across processes the row lock taken inside
+# :func:`import_bundle` does the same on PostgreSQL.
+_import_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
+
+
+def _import_lock(user_id: str) -> asyncio.Lock:
+    lock = _import_locks.get(user_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _import_locks[user_id] = lock
+    return lock
 
 
 class _Names:
@@ -1401,7 +1456,25 @@ class _Names:
 
 
 async def import_bundle(db: AsyncSession, user: User, raw: Any) -> ImportResult:
-    """Create what the bundle *raw* holds as *user*'s own. Commits once, or not at all."""
+    """Create what the bundle *raw* holds as *user*'s own. Commits once, or not at all.
+
+    Imports of one user run one after another, so that a name the first
+    took is seen by the second and gets ``(imported)`` appended: by a lock
+    in this process, and on PostgreSQL by a lock on the importer's row
+    that holds until the commit, which also covers several server
+    processes. On SQLite with several processes two imports that arrive
+    together can still both keep a name.
+    """
+    bundle = _parse(raw)
+    async with _import_lock(user.id):
+        if db.get_bind().dialect.name == "postgresql":
+            await db.execute(
+                select(User.id).where(User.id == user.id).with_for_update(key_share=True)
+            )
+        return await _import_parsed(db, user, bundle)
+
+
+async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> ImportResult:
     from fim_one.core.security.encryption import encrypt_credential
     from fim_one.core.security.mcp import validate_stdio_command
     from fim_one.core.workflow import parse_blueprint, resolve_blueprint_references
@@ -1409,7 +1482,6 @@ async def import_bundle(db: AsyncSession, user: User, raw: Any) -> ImportResult:
     from fim_one.web.api.mcp_servers import _enforce_stdio_policy, _validate_mcp_url
     from fim_one.web.api.workflows import ensure_assignees_valid, normalize_blueprint
 
-    bundle = _parse(raw)
     for held, setting, module in (
         (bundle.skills, SETTING_FEATURE_SKILLS, "Skills"),
         (bundle.workflows, SETTING_FEATURE_WORKFLOWS, "Workflows"),
@@ -1422,7 +1494,7 @@ async def import_bundle(db: AsyncSession, user: User, raw: Any) -> ImportResult:
                     f"This bundle holds {module.lower()} and the {module} module is switched "
                     "off on this instance. Ask an administrator to switch it on."
                 ),
-                detail_args={"module": module},
+                detail_args={"module": module.lower()},
             )
 
     # Every reference is local to the file: unique, and pointing at a part of it.
@@ -1470,7 +1542,7 @@ async def import_bundle(db: AsyncSession, user: User, raw: Any) -> ImportResult:
         await names.load(db, kind, model, user.id)
 
     created: list[ImportedAsset] = []
-    warnings: list[str] = []
+    warnings: list[ImportWarning] = []
 
     async def add(
         kind: str, action: str, audit_type: str, row: Any, original: str, needs: list[str]
@@ -1586,8 +1658,14 @@ async def import_bundle(db: AsyncSession, user: User, raw: Any) -> ImportResult:
 
     # -- MCP servers: the create endpoint's rules, and no env or header value -----
     for srv in bundle.mcp_servers:
+        stdio = srv.transport == "stdio"
+        # A row holds what its transport uses: no command line on a URL
+        # server, where only the stdio rule would stand between it and a
+        # process, and no URL on a stdio server.
         clean_url, clean_args, clean_command, address_cut = _clean_mcp_address(
-            srv.url, srv.args, srv.command
+            None if stdio else srv.url,
+            srv.args if stdio else None,
+            srv.command if stdio else None,
         )
         env_keys, env_cut = _clean_names(srv.env_keys)
         header_keys, headers_cut = _clean_names(srv.header_keys)
@@ -1648,6 +1726,19 @@ async def import_bundle(db: AsyncSession, user: User, raw: Any) -> ImportResult:
 
     # -- the agent ----------------------------------------------------------------
     model_config = bundle.agent.model_config_json or {}
+    for mode_key, mode_values in _AGENT_MODES.items():
+        if mode_key in model_config and model_config[mode_key] not in mode_values:
+            raise _invalid(
+                f"agent.model_config_json.{mode_key}: must be one of {', '.join(mode_values)}"
+            )
+    unknown_categories = [
+        c for c in bundle.agent.tool_categories or [] if c not in _TOOL_CATEGORIES
+    ]
+    if unknown_categories:
+        raise _invalid(
+            "agent.tool_categories: not a tool category: "
+            + ", ".join(repr(c)[:60] for c in unknown_categories[:5])
+        )
     grounding_config, grounding_cut = _scrub(bundle.agent.grounding_config)
     agent_body = checked(
         AgentCreate,
@@ -1733,8 +1824,10 @@ async def import_bundle(db: AsyncSession, user: User, raw: Any) -> ImportResult:
                 entry["id"] = new_ids[ref.ref]
             else:
                 warnings.append(
-                    f"Skill '{sk.name}' names {ref.type} '{ref.name or ''}', which is not "
-                    "in the bundle."
+                    ImportWarning(
+                        "skill_reference_missing",
+                        {"skill": sk.name, "type": ref.type, "name": ref.name or ""},
+                    )
                 )
             stored_refs.append(entry)
         skill_body = checked(
@@ -1791,7 +1884,13 @@ async def import_bundle(db: AsyncSession, user: User, raw: Any) -> ImportResult:
                 detail=f"Workflow '{wf.name}' has a blueprint that cannot be read.",
             ) from None
         resolution = await resolve_blueprint_references(parsed, db, user.id)
-        warnings.extend(f"Workflow '{wf.name}': {w}" for w in resolution.warnings)
+        warnings.extend(
+            ImportWarning(
+                "workflow_reference_unresolved",
+                {"workflow": wf.name, "node": missing.node_id, "type": missing.resource_type},
+            )
+            for missing in resolution.unresolved
+        )
         input_schema, hit_input = _scrub(wf.input_schema)
         output_schema, hit_output = _scrub(wf.output_schema)
         needs = (["env"] if wf.env_keys else []) + (
@@ -1813,13 +1912,6 @@ async def import_bundle(db: AsyncSession, user: User, raw: Any) -> ImportResult:
         if wf.env_keys:
             workflow.env_vars_blob = encrypt_credential(dict.fromkeys(wf.env_keys, ""))
         await add("workflow", actions.WORKFLOW_CREATE, "workflow", workflow, wf.name, needs)
-
-    for item in bundle.omitted:
-        warnings.append(
-            f"The bundle was exported without a {item.type}"
-            + (f" named '{item.name}'" if item.name else "")
-            + " that its owner could not include."
-        )
 
     await db.commit()
     return ImportResult(

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import time
+from collections import deque
 from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Any
@@ -29,6 +31,65 @@ router = APIRouter(tags=["asset-bundles"])
 # How deep the JSON of a bundle may nest. A workflow blueprint is a few
 # levels; a file nested by the thousand is not a bundle.
 _MAX_DEPTH = 64
+
+# How many imports one user may start in a minute. One import writes up to
+# ``MAX_ASSETS`` assets and ``MAX_ACTIONS`` connector actions; this bounds
+# what a loop of them writes. Counted in this process: with several server
+# processes the bound is this many per process.
+IMPORTS_PER_MINUTE = 10
+_WINDOW_SECONDS = 60.0
+_recent_imports: dict[str, deque[float]] = {}
+
+
+def _now() -> float:
+    return time.monotonic()
+
+
+def _check_import_rate(user_id: str) -> None:
+    """Count one import for *user_id*, or refuse it (429) when the minute is used up."""
+    now = _now()
+    recent = _recent_imports.setdefault(user_id, deque())
+    while recent and now - recent[0] >= _WINDOW_SECONDS:
+        recent.popleft()
+    if len(recent) >= IMPORTS_PER_MINUTE:
+        wait = max(1, int(_WINDOW_SECONDS - (now - recent[0])) + 1)
+        raise AppError(
+            "bundle_import_rate_limited",
+            status_code=429,
+            detail=(
+                f"At most {IMPORTS_PER_MINUTE} bundles can be imported per minute. "
+                f"Try again in {wait} seconds."
+            ),
+            detail_args={"limit": str(IMPORTS_PER_MINUTE), "seconds": str(wait)},
+        )
+    recent.append(now)
+    # Users who have not imported for a minute are dropped, so the table
+    # holds only those importing now.
+    if len(_recent_imports) > 1024:
+        idle = [k for k, v in _recent_imports.items() if not v or now - v[-1] >= _WINDOW_SECONDS]
+        for key in idle:
+            del _recent_imports[key]
+
+
+def _not_json_constant(name: str) -> Any:
+    """``NaN`` and ``Infinity`` are not JSON, and PostgreSQL does not store them."""
+    raise ValueError(f"{name} is not a JSON value")
+
+
+def _holds_nul(value: Any) -> bool:
+    """Whether a string or a key anywhere in *value* holds a NUL, which no text column stores."""
+    stack: list[Any] = [value]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, str):
+            if "\x00" in node:
+                return True
+        elif isinstance(node, dict):
+            stack.extend(node.keys())
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+    return False
 
 
 def _too_large() -> AppError:
@@ -87,8 +148,11 @@ async def export_bundle(
     Only the agent's owner may export it, and only what the owner owns is
     written: a referenced asset of somebody else's is listed under
     ``omitted``. No credential, env or header value, database connection or
-    document is in the file. ``workflow_ids`` adds workflows of the owner's
-    to carry along.
+    document is in the file. The agent's instructions and each skill's
+    content and script are written as they are; ``review`` lists those of
+    them that hold something shaped like a secret, for the owner to look
+    at before sharing the file. ``workflow_ids`` adds workflows of the
+    owner's to carry along.
     """
     bundle = await export_agent_bundle(db, current_user, agent_id, workflow_ids=workflow_ids)
 
@@ -136,11 +200,14 @@ async def import_asset_bundle(
     ``(imported)`` appended and nothing existing is replaced. Each asset is
     checked as its own create endpoint checks it (a stdio MCP server needs
     a platform administrator), and a bundle that fails creates nothing.
-    ``created`` lists what was made with what still needs configuring.
+    ``created`` lists what was made with what still needs configuring,
+    ``warnings`` what the importer should know, each as a code with its
+    arguments. One user can start ``IMPORTS_PER_MINUTE`` imports a minute.
     """
+    _check_import_rate(current_user.id)
     body = await _read_body(request)
     try:
-        raw = json.loads(body)
+        raw = json.loads(body, parse_constant=_not_json_constant)
     except (ValueError, RecursionError):
         raise AppError(
             "bundle_invalid_format",
@@ -155,12 +222,20 @@ async def import_asset_bundle(
             detail_args={"reason": "The bundle is nested too deeply."},
         )
 
+    if _holds_nul(raw):
+        raise AppError(
+            "bundle_invalid",
+            status_code=422,
+            detail="The bundle holds a NUL character.",
+            detail_args={"reason": "The bundle holds a NUL character."},
+        )
+
     result = await import_bundle(db, current_user, raw)
     return ApiResponse(
         data={
             "agent_id": result.agent_id,
             "created": [asdict(asset) for asset in result.created],
-            "warnings": result.warnings,
+            "warnings": [asdict(warning) for warning in result.warnings],
             "omitted": result.omitted,
         }
     )
