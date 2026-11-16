@@ -181,7 +181,12 @@ async def list_sign_in_providers(
             IdentityProvider.is_active.is_(True),
             IdentityProvider.provider_type.notin_(BUILTIN_PROVIDER_TYPES),
         )
-        .order_by(IdentityProvider.created_at.asc(), IdentityProvider.id.asc())
+        # Instance-wide providers first, then by name: the same order on every load.
+        .order_by(
+            IdentityProvider.org_id.isnot(None),
+            IdentityProvider.name.asc(),
+            IdentityProvider.id.asc(),
+        )
     )
     org_id: str | None = None
     if org:

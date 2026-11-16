@@ -10,12 +10,18 @@ import pytest
 from fim_one.db.models import User
 from fim_one.db.models.identity import ExternalIdentity, IdentityProvider
 from fim_one.db.models.organization import Organization
-from tests.audit.harness import World, world  # noqa: F401
+from tests.audit.harness import World, backends, world  # noqa: F401
 from tests.identity_links import link_external
 from tests.sso_fakes import FakeCAS, FakeOIDC, serving
 
 _BASE = "/api/identity-providers"
 _SECRET = "s3cret-of-the-client"
+
+
+@pytest.fixture(params=backends())
+def audit_backend(request: pytest.FixtureRequest) -> str:
+    """These run on SQLite and, when a database is named, on PostgreSQL."""
+    return str(request.param)
 
 
 def _oidc(org_id: str | None, **extra: Any) -> dict[str, Any]:

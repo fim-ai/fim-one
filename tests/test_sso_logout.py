@@ -6,15 +6,22 @@ import asyncio
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+import pytest
 from httpx import Response
 from sqlalchemy import select
 
 from fim_one.db.models import User
 from fim_one.db.models.identity import ExternalIdentity
-from tests.audit.harness import World, world  # noqa: F401
+from tests.audit.harness import World, backends, world  # noqa: F401
 from tests.test_sso_sign_in import Stage, _signed_in, stage  # noqa: F401
 
 _SSO = "/api/auth/sso"
+
+
+@pytest.fixture(params=backends())
+def audit_backend(request: pytest.FixtureRequest) -> str:
+    """These run on SQLite and, when a database is named, on PostgreSQL."""
+    return str(request.param)
 
 
 def _bearer(tokens: dict[str, str]) -> dict[str, str]:
