@@ -1387,7 +1387,16 @@
     "updated": "Webhook updated",
     "deleted": "Webhook deleted",
     "testOk": "Test alert delivered (HTTP {status})",
-    "testFailed": "Test alert not delivered: {error}",
+    "testFailed": "Test alert not delivered: {reason}",
+    "deliveryErrors": {
+      "timed_out": "no complete answer within the time limit",
+      "address_not_allowed": "the address is internal or does not resolve",
+      "invalid_address": "the address cannot be used; edit it",
+      "connection_failed": "could not connect",
+      "http_status": "the receiver answered HTTP {status}",
+      "redirect_not_followed": "the receiver redirected (HTTP {status}); redirects are not followed",
+      "unexpected_error": "unexpected error; see the server log"
+    },
     "deleteTitle": "Delete webhook?",
     "deleteDescription": "\"{name}\" will stop receiving alerts. This cannot be undone.",
     "detailsTitle": "Webhook Details",

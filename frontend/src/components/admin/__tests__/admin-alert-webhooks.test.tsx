@@ -42,7 +42,8 @@ const HOOK = {
   is_active: true,
   last_delivery_at: "2026-11-17T05:00:00Z",
   last_delivery_ok: false,
-  last_delivery_error: "HTTP 500",
+  last_delivery_error_code: "http_status",
+  last_delivery_status_code: 500,
   created_at: "2026-11-17T04:00:00Z",
   updated_at: null,
 }
@@ -94,6 +95,22 @@ describe("AdminAlertWebhooks", () => {
     const separator = document.querySelector('[role="separator"]')
     expect(separator).not.toBeNull()
     expect(separator!.nextElementSibling?.textContent).toBe(a.delete)
+  })
+
+  it("words delivery errors from their codes", async () => {
+    api.testAlertWebhook.mockResolvedValue({ ok: false, status_code: null, error_code: "timed_out" })
+    renderIt()
+    await screen.findByText("Ops pager")
+    expect(screen.getByText(admin.alertWebhooks.failed).getAttribute("title")).toBe(
+      "the receiver answered HTTP 500",
+    )
+    openRowMenu()
+    fireEvent.click(await screen.findByText(admin.alertWebhooks.actions.test))
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        `Test alert not delivered: ${admin.alertWebhooks.deliveryErrors.timed_out}`,
+      ),
+    )
   })
 
   it("shows a refused address under the URL field, not as a toast", async () => {

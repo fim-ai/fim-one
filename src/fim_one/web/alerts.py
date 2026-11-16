@@ -363,12 +363,24 @@ def build_payload(alert: Alert, *, subject_name: str | None = None, test: bool =
 # ---------------------------------------------------------------------------
 
 
+# Why a delivery failed: codes, shown through the portal's translations
+# (``admin.alertWebhooks.deliveryErrors``) and written to the audit detail.
+ERROR_TIMED_OUT = "timed_out"
+ERROR_ADDRESS_NOT_ALLOWED = "address_not_allowed"
+ERROR_INVALID_ADDRESS = "invalid_address"
+ERROR_CONNECTION_FAILED = "connection_failed"
+ERROR_HTTP_STATUS = "http_status"
+ERROR_REDIRECT = "redirect_not_followed"
+ERROR_UNEXPECTED = "unexpected_error"
+
+
 @dataclass(frozen=True)
 class DeliveryResult:
     ok: bool
     attempts: int
     status_code: int | None = None
-    # A short reason, never the response body.
+    # One of the ERROR_* codes; the status code says more for http_status
+    # and redirect_not_followed. Never the response body.
     error: str | None = None
 
 
@@ -468,30 +480,30 @@ async def deliver(
                 async with client_factory() as client:
                     response = await client.post(url, content=body, headers=headers)
         except TimeoutError:
-            status, error, retry = None, "timed out", True
+            status, error, retry = None, ERROR_TIMED_OUT, True
         except httpx.InvalidURL:
-            return DeliveryResult(False, attempt + 1, None, "invalid address")
+            return DeliveryResult(False, attempt + 1, None, ERROR_INVALID_ADDRESS)
         except ValueError:
             # The SSRF transport refused the address (or a redirect target).
-            return DeliveryResult(False, attempt + 1, None, "address not allowed")
+            return DeliveryResult(False, attempt + 1, None, ERROR_ADDRESS_NOT_ALLOWED)
         except httpx.TimeoutException:
-            status, error, retry = None, "timed out", True
+            status, error, retry = None, ERROR_TIMED_OUT, True
         except httpx.HTTPError as exc:
-            status, error, retry = None, f"connection failed ({type(exc).__name__})", True
+            logger.info("Alert delivery connection failed: %s", type(exc).__name__)
+            status, error, retry = None, ERROR_CONNECTION_FAILED, True
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             # Anything else is a failed delivery too, recorded like one.
             logger.warning("Alert delivery failed unexpectedly: %s", type(exc).__name__)
-            return DeliveryResult(False, attempt + 1, None, "unexpected error")
+            return DeliveryResult(False, attempt + 1, None, ERROR_UNEXPECTED)
         else:
             status = response.status_code
             if 200 <= status < 300:
                 return DeliveryResult(True, attempt + 1, status, None)
             if 300 <= status < 400:
-                reason = f"redirect not followed (HTTP {status})"
-                return DeliveryResult(False, attempt + 1, status, reason)
-            error = f"HTTP {status}"
+                return DeliveryResult(False, attempt + 1, status, ERROR_REDIRECT)
+            error = ERROR_HTTP_STATUS
             retry = status == 429 or status >= 500
         if not retry:
             return DeliveryResult(False, attempt + 1, status, error)
@@ -523,7 +535,14 @@ async def record_delivery(
                 .values(
                     last_delivery_at=datetime.now(UTC),
                     last_delivery_ok=result.ok,
-                    last_delivery_error=(result.error or None) and str(result.error)[:300],
+                    # "<code>" or "<code>:<status>" (the API splits it).
+                    last_delivery_error=(
+                        None
+                        if not result.error
+                        else result.error
+                        if result.status_code is None
+                        else f"{result.error}:{result.status_code}"
+                    ),
                 )
                 .execution_options(synchronize_session=False)
             )
@@ -553,7 +572,7 @@ async def _deliver_and_record(
         result = await deliver(url, secret, body, alert_id=alert.id, category=alert.category)
     except Exception as exc:  # deliver catches what it expects; this is the rest
         logger.warning("Alert delivery failed unexpectedly: %s", type(exc).__name__)
-        result = DeliveryResult(False, 1, None, "unexpected error")
+        result = DeliveryResult(False, 1, None, ERROR_UNEXPECTED)
     if not result.ok:
         logger.warning(
             "Alert %s to webhook %s failed after %d attempt(s): %s",

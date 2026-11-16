@@ -384,7 +384,7 @@ class TestTestAction:
         result = (
             await world.call("POST", f"/api/admin/alert-webhooks/{item['id']}/test", by=root)
         ).json()
-        assert result == {"ok": True, "status_code": 200, "error": None}
+        assert result == {"ok": True, "status_code": 200, "error_code": None}
 
         (request,) = receiver.requests
         assert str(request.url) == URL
@@ -409,13 +409,14 @@ class TestTestAction:
         result = (
             await world.call("POST", f"/api/admin/alert-webhooks/{item['id']}/test", by=root)
         ).json()
-        assert result == {"ok": False, "status_code": 503, "error": "HTTP 503"}
+        assert result == {"ok": False, "status_code": 503, "error_code": "http_status"}
         assert len(receiver.requests) == 1
         assert alerts.SIGNATURE_HEADER not in receiver.requests[0].headers
         (row,) = await _audit(world, "alert_webhook.test")
         assert row.outcome == "failed"
         listed = (await world.call("GET", "/api/admin/alert-webhooks", by=root)).json()
-        assert listed["items"][0]["last_delivery_error"] == "HTTP 503"
+        assert listed["items"][0]["last_delivery_error_code"] == "http_status"
+        assert listed["items"][0]["last_delivery_status_code"] == 503
 
 
 class TestDeliver:
@@ -432,7 +433,7 @@ class TestDeliver:
     async def test_retries_are_limited(self, receiver: Receiver) -> None:
         receiver.answers = [httpx.ConnectError("x"), httpx.ReadTimeout("x"), 502, 200]
         result = await self._deliver()
-        assert (result.ok, result.attempts, result.error) == (False, 3, "HTTP 502")
+        assert (result.ok, result.attempts, result.error) == (False, 3, "http_status")
         assert len(receiver.requests) == 3
 
     @pytest.mark.parametrize("status", [400, 401, 404])
@@ -445,7 +446,7 @@ class TestDeliver:
         receiver.answers = [302]
         result = await self._deliver()
         assert (result.ok, result.attempts) == (False, 1)
-        assert result.error == "redirect not followed (HTTP 302)"
+        assert (result.error, result.status_code) == ("redirect_not_followed", 302)
         assert len(receiver.requests) == 1
 
     async def test_the_real_client_refuses_an_internal_address(self) -> None:
@@ -453,7 +454,7 @@ class TestDeliver:
         result = await alerts.deliver(
             "https://internal.example.com/x", None, b"{}", alert_id="a", category="test"
         )
-        assert (result.ok, result.attempts, result.error) == (False, 1, "address not allowed")
+        assert (result.ok, result.attempts, result.error) == (False, 1, "address_not_allowed")
 
     def test_the_signature(self) -> None:
         assert alerts.sign("k" * 16, "1700000000", b'{"a":1}') == (
@@ -538,7 +539,7 @@ class TestDispatch:
         assert row.outcome == "failed" and "attempts=3" in (row.detail or "")
         async with world.factory() as db:
             (hook,) = (await db.scalars(select(AlertWebhook))).all()
-            assert (hook.last_delivery_ok, hook.last_delivery_error) == (False, "HTTP 500")
+            assert (hook.last_delivery_ok, hook.last_delivery_error) == (False, "http_status:500")
 
     async def test_raising_does_not_wait_for_the_delivery(
         self, world: World, receiver: Receiver  # noqa: F811
@@ -847,7 +848,7 @@ class TestTimeLimits:
             "https://slow.example.com/x", None, b"{}", alert_id="a", category="test",
             attempts=1,
         )  # fmt: skip
-        assert (result.ok, result.error) == (False, "timed out")
+        assert (result.ok, result.error) == (False, "timed_out")
         assert time.monotonic() - started < 2.5
         lookups = [t for t in threading.enumerate() if t.name == "alert-dns"]
         assert lookups and all(t.daemon for t in lookups)
@@ -859,7 +860,7 @@ class TestTimeLimits:
         receiver.delay = 3.0
         started = time.monotonic()
         result = await alerts.deliver(URL, None, b"{}", alert_id="a", category="test")
-        assert (result.ok, result.attempts, result.error) == (False, 3, "timed out")
+        assert (result.ok, result.attempts, result.error) == (False, 3, "timed_out")
         assert time.monotonic() - started < 2.5 + 3 * 0.5
 
     async def test_send_test_answers_within_the_limit(
@@ -874,7 +875,7 @@ class TestTimeLimits:
             await world.call("POST", f"/api/admin/alert-webhooks/{item['id']}/test", by=root)
         ).json()
         assert time.monotonic() - started < 2.5
-        assert result["ok"] is False and result["error"] == "timed out"
+        assert result["ok"] is False and result["error_code"] == "timed_out"
 
     async def test_saving_an_address_whose_lookup_hangs_is_refused_in_time(
         self, world: World, slow_dns: None  # noqa: F811
@@ -940,7 +941,7 @@ class TestMalformedAddresses:
         result = (
             await world.call("POST", f"/api/admin/alert-webhooks/{hook_id}/test", by=root)
         ).json()
-        assert result["ok"] is False
+        assert (result["ok"], result["error_code"]) == (False, "invalid_address")
         (row,) = await _audit(world, "alert_webhook.test")
         assert row.outcome == "failed"
 

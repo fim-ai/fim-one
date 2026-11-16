@@ -1539,7 +1539,8 @@ export interface AdminAlertWebhook {
   is_active: boolean
   last_delivery_at: string | null
   last_delivery_ok: boolean | null
-  last_delivery_error: string | null
+  last_delivery_error_code: AlertDeliveryErrorCode | null
+  last_delivery_status_code: number | null
   created_at: string | null
   updated_at: string | null
 }
@@ -1563,10 +1564,18 @@ export interface AdminAlertWebhookUpdate {
   categories?: AlertCategory[]
   is_active?: boolean
 }
+export type AlertDeliveryErrorCode =
+  | "timed_out"
+  | "address_not_allowed"
+  | "invalid_address"
+  | "connection_failed"
+  | "http_status"
+  | "redirect_not_followed"
+  | "unexpected_error"
 export interface AdminAlertWebhookTestResult {
   ok: boolean
   status_code: number | null
-  error: string | null
+  error_code: AlertDeliveryErrorCode | null
 }
 export interface AdminNotificationEvent {
   id: string; type: string; description: string; user: string | null

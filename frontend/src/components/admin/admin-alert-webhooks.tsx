@@ -289,7 +289,7 @@ export function AdminAlertWebhooks() {
     try {
       const result = await adminApi.testAlertWebhook(hook.id)
       if (result.ok) toast.success(t("testOk", { status: result.status_code ?? "-" }))
-      else toast.error(t("testFailed", { error: result.error ?? "-" }))
+      else toast.error(t("testFailed", { reason: deliveryReason(result.error_code, result.status_code) }))
       await load()
     } catch (err) {
       toast.error(getErrorMessage(err, tError))
@@ -312,6 +312,13 @@ export function AdminAlertWebhooks() {
     }
   }
 
+  /** A delivery error code in words; the status is shown when the code carries one. */
+  const deliveryReason = (code: string | null, status: number | null): string => {
+    if (!code) return "-"
+    const key = `deliveryErrors.${code}`
+    return t.has(key) ? t(key, { status: status ?? "-" }) : code
+  }
+
   const deliveryBadge = (hook: AdminAlertWebhook) => {
     if (!hook.last_delivery_at) return <span className="text-muted-foreground">{t("never")}</span>
     return (
@@ -323,7 +330,7 @@ export function AdminAlertWebhooks() {
               ? "border-green-500/40 text-green-600 dark:text-green-400"
               : "border-red-500/40 text-red-600 dark:text-red-400"
           }
-          title={hook.last_delivery_error ?? undefined}
+          title={hook.last_delivery_error_code ? deliveryReason(hook.last_delivery_error_code, hook.last_delivery_status_code) : undefined}
         >
           {hook.last_delivery_ok ? t("delivered") : t("failed")}
         </Badge>
@@ -629,10 +636,12 @@ export function AdminAlertWebhooks() {
               <dd>{viewTarget.is_active ? tc("enabled") : tc("disabled")}</dd>
               <dt className="text-muted-foreground">{t("columns.lastDelivery")}</dt>
               <dd>{deliveryBadge(viewTarget)}</dd>
-              {viewTarget.last_delivery_error && (
+              {viewTarget.last_delivery_error_code && (
                 <>
                   <dt className="text-muted-foreground">{t("lastError")}</dt>
-                  <dd className="text-destructive">{viewTarget.last_delivery_error}</dd>
+                  <dd className="text-destructive">
+                    {deliveryReason(viewTarget.last_delivery_error_code, viewTarget.last_delivery_status_code)}
+                  </dd>
                 </>
               )}
               {viewTarget.created_at && (

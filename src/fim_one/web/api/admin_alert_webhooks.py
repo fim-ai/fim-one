@@ -102,7 +102,8 @@ class AlertWebhookItem(BaseModel):
     is_active: bool
     last_delivery_at: datetime | None
     last_delivery_ok: bool | None
-    last_delivery_error: str | None
+    last_delivery_error_code: str | None
+    last_delivery_status_code: int | None
     created_at: datetime | None
     updated_at: datetime | None
 
@@ -121,7 +122,8 @@ class AlertWebhookList(BaseModel):
 class AlertWebhookTestResult(BaseModel):
     ok: bool
     status_code: int | None = None
-    error: str | None = None
+    # An alerts.ERROR_* code.
+    error_code: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -139,7 +141,16 @@ def _url_preview(url: str) -> str:
     return f"{parts.scheme}://{host}{port}/…"
 
 
+def _split_error(stored: str | None) -> tuple[str | None, int | None]:
+    """``"http_status:503"`` is ``("http_status", 503)``; ``"timed_out"`` has no status."""
+    if not stored:
+        return None, None
+    code, _, status = stored.partition(":")
+    return code, int(status) if status.isdigit() else None
+
+
 def _item(hook: AlertWebhook) -> AlertWebhookItem:
+    error_code, status_code = _split_error(hook.last_delivery_error)
     return AlertWebhookItem(
         id=hook.id,
         name=hook.name,
@@ -149,7 +160,8 @@ def _item(hook: AlertWebhook) -> AlertWebhookItem:
         is_active=hook.is_active,
         last_delivery_at=hook.last_delivery_at,
         last_delivery_ok=hook.last_delivery_ok,
-        last_delivery_error=hook.last_delivery_error,
+        last_delivery_error_code=error_code,
+        last_delivery_status_code=status_code,
         created_at=hook.created_at,
         updated_at=hook.updated_at,
     )
@@ -381,4 +393,6 @@ async def test_alert_webhook(
         action=actions.ALERT_WEBHOOK_TEST,
         actor=audit.actor_of(admin),
     )
-    return AlertWebhookTestResult(ok=result.ok, status_code=result.status_code, error=result.error)
+    return AlertWebhookTestResult(
+        ok=result.ok, status_code=result.status_code, error_code=result.error
+    )
