@@ -109,11 +109,12 @@ Each alert is one `POST` with a JSON body:
   "source": "FIM One",
   "test": false,
   "subject": {"type": "user", "id": "<user id>", "name": "<username>"},
-  "details": {"used": 1000000, "cap": 1000000}
+  "details": {"used": 1000000, "cap": 1000000},
+  "dropped_alerts": 0
 }
 ```
 
-`subject.type` is `user`, `connector`, `mcp_server`, `system` or `background_task`. `details` depends on the category: `used` and `cap`; `kind`, `consecutive_failures` and `last_status`; `locked_until` and `failed_attempts`; `outcome`, `removed` (rows per table) and `failed_tables`; `error` (the exception type, or `null`). The body never carries an email address, a token, a secret, a call's arguments or its error text. **Send Test Alert** in the row menu sends `"category": "test"` with `"test": true`, once and without retries, and shows the result.
+`subject.type` is `user`, `connector`, `mcp_server`, `system` or `background_task`. `details` depends on the category: `used` and `cap`; `kind`, `consecutive_failures` and `last_status`; `locked_until` and `failed_attempts`; `outcome`, `removed` (rows per table) and `failed_tables`; `error` (the exception type, or `null`). `dropped_alerts` is the number of alerts to this webhook dropped by the rate limit (below) since the previous one that was sent. The body never carries an email address, a token, a secret, a call's arguments or its error text. **Send Test Alert** in the row menu sends `"category": "test"` with `"test": true`, once and without retries, and shows the result.
 
 Headers:
 
@@ -140,6 +141,7 @@ def verify(secret: str, timestamp: str, body: bytes, signature: str) -> bool:
 
 - The URL must be https, without a user name or password, and resolve to public addresses only. The address is checked again on every connection, and redirects are not followed.
 - Each attempt has 8 seconds in all, from resolving the host name to reading the whole answer; past that it counts as failed. A failure of that kind, a network error, a 429 or a 5xx is retried twice, after 2 and 8 seconds; any other answer ends the delivery. A 2xx counts as delivered. **Send Test Alert** makes one attempt, so it answers within 8 seconds.
+- One webhook gets at most 30 alerts per clock minute from each server process; further alerts in that minute are dropped, and the next one sent carries their number in `dropped_alerts`.
 - At most 4 host names are resolved at once for alerts, outside the thread pool the rest of the service uses: a slow DNS server delays alerts, not sign-ins or other requests.
 - Delivery runs in the background: the request or job that raised the alert does not wait for it. Each delivery's outcome is shown in the webhook's row and recorded in the audit log as **Deliver Alert**, with the category, the number of attempts and the response status.
 - A failed delivery is recorded with a reason code: `timed_out`, `address_not_allowed`, `invalid_address`, `connection_failed`, `http_status` (with the status), `redirect_not_followed` or `unexpected_error`. The webhook's row shows it in words, and **Send Test Alert** answers `{"ok", "status_code", "error_code"}`.

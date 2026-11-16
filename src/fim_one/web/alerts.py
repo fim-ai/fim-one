@@ -119,6 +119,9 @@ SUBSCRIPTIONS_TTL_SECONDS = 60.0
 MAX_PENDING = 100
 #: Subjects this process remembers having alerted about; older ones are dropped past it.
 MAX_REMEMBERED = 5000
+#: Alerts one webhook gets per clock minute from one process; more are dropped
+#: and the next alert sent says how many (``dropped_alerts``).
+MAX_ALERTS_PER_MINUTE = 30
 #: Webhooks a deployment may have.
 MAX_WEBHOOKS = 20
 #: Tries per delivery, and the pause before each retry.
@@ -155,6 +158,8 @@ class _Subscriptions:
 
 
 _subscriptions = _Subscriptions()
+# hook id -> [minute, alerts sent in that minute, alerts dropped since the last sent]
+_rate: dict[str, list[int]] = {}
 # (category, subject id) -> monotonic time this process last let one through.
 _recent: dict[tuple[str, str], float] = {}
 _pending = 0
@@ -186,6 +191,7 @@ def _reset_for_tests() -> None:
     _subscriptions.categories = frozenset()
     _subscriptions.loaded_at = None
     _recent.clear()
+    _rate.clear()
     _pending = 0
 
 
@@ -323,13 +329,17 @@ async def _dispatch(alert: Alert, *, refresh: bool) -> None:
             if name is None and alert.subject_type == "user":
                 name = await db.scalar(select(User.username).where(User.id == alert.subject_id))
             targets = [(hook.id, hook.name, hook.url, hook.secret) for hook in hooks]
-        body = build_payload(alert, subject_name=name)
-        await asyncio.gather(
-            *(
-                _deliver_and_record(hook_id, hook_name, url, secret, body, alert)
-                for hook_id, hook_name, url, secret in targets
-            )
-        )
+        sends = []
+        for hook_id, hook_name, url, secret in targets:
+            dropped = _take_rate_slot(hook_id)
+            if dropped is None:
+                logger.warning(
+                    "Alert %s to webhook %s dropped: rate limit", alert.category, hook_id
+                )
+                continue
+            body = build_payload(alert, subject_name=name, dropped=dropped)
+            sends.append(_deliver_and_record(hook_id, hook_name, url, secret, body, alert))
+        await asyncio.gather(*sends)
     except asyncio.CancelledError:
         raise
     except Exception as exc:
@@ -338,7 +348,36 @@ async def _dispatch(alert: Alert, *, refresh: bool) -> None:
         _pending = max(0, _pending - 1)
 
 
-def build_payload(alert: Alert, *, subject_name: str | None = None, test: bool = False) -> bytes:
+def _current_minute() -> int:
+    return int(time.time() // 60)
+
+
+def _take_rate_slot(hook_id: str) -> int | None:
+    """Count one alert to *hook_id* against this minute's limit.
+
+    ``None`` when the limit (:data:`MAX_ALERTS_PER_MINUTE`) is reached: the
+    alert is dropped and counted. Otherwise the number of alerts dropped
+    since the last one that went out, which the payload carries.
+    """
+    minute = _current_minute()
+    window = _rate.setdefault(hook_id, [minute, 0, 0])
+    if window[0] != minute:
+        window[0], window[1] = minute, 0
+    if window[1] >= MAX_ALERTS_PER_MINUTE:
+        window[2] += 1
+        return None
+    window[1] += 1
+    dropped, window[2] = window[2], 0
+    return dropped
+
+
+def build_payload(
+    alert: Alert,
+    *,
+    subject_name: str | None = None,
+    test: bool = False,
+    dropped: int = 0,
+) -> bytes:
     """The JSON body of *alert*, as the bytes that are signed and sent."""
     spec = CATEGORIES.get(alert.category)
     payload = {
@@ -354,6 +393,9 @@ def build_payload(alert: Alert, *, subject_name: str | None = None, test: bool =
             "name": subject_name if subject_name is not None else alert.subject_name,
         },
         "details": alert.details,
+        # Alerts to this webhook dropped by the per-minute limit since the
+        # previous one that was sent.
+        "dropped_alerts": dropped,
     }
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 

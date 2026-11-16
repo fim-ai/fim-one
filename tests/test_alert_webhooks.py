@@ -970,3 +970,30 @@ class TestMalformedAddresses:
         await _settle()
         (row,) = await _audit(world, "alert_webhook.delivery")
         assert row.outcome == "failed"
+
+
+class TestRateLimit:
+    async def test_alerts_past_the_minute_limit_are_dropped_and_counted(
+        self, world: World, receiver: Receiver, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+    ) -> None:
+        root = await world.user("root", admin=True)
+        await _create(world, root)
+        await _create(world, root, name="Other")
+        monkeypatch.setattr(alerts, "MAX_ALERTS_PER_MINUTE", 2)
+        minute = [1000]
+        monkeypatch.setattr(alerts, "_current_minute", lambda: minute[0])
+
+        for i in range(5):
+            alerts.emit_alert(alerts.QUOTA_EXHAUSTED, subject_type="user", subject_id=f"u{i}")
+            await _settle()
+        bodies = receiver.bodies()
+        assert len(bodies) == 4  # 2 per webhook
+        assert {b["dropped_alerts"] for b in bodies} == {0}
+
+        minute[0] += 1
+        alerts.emit_alert(alerts.QUOTA_EXHAUSTED, subject_type="user", subject_id="u9")
+        await _settle()
+        late = receiver.bodies()[4:]
+        assert [b["subject"]["id"] for b in late] == ["u9", "u9"]
+        assert [b["dropped_alerts"] for b in late] == [3, 3]
+        assert len(await _audit(world, "alert_webhook.delivery")) == 6
