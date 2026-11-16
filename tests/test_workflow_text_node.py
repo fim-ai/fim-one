@@ -152,6 +152,15 @@ class TestLimits:
             {"a.output": "x" * (TEXT_MAX_CHARS // 2)},
         )
         assert result.status == NodeStatus.FAILED
+        assert "after replacing" in (result.error or "")
+
+    async def test_replace_is_refused_before_a_huge_text_is_built(self) -> None:
+        result, _ = await _run(
+            {"operation": "replace", "input": "{{a.output}}", "search": "a",
+             "replacement": "{{b.output}}"},
+            {"a.output": "a" * TEXT_MAX_CHARS, "b.output": "b" * 20_000},
+        )
+        assert result.status == NodeStatus.FAILED
 
     async def test_too_many_parts(self) -> None:
         result, _ = await _run(

@@ -15,12 +15,16 @@ export const INTENT_MAX_NAME_CHARS = 100
 export const INTENT_MAX_DESCRIPTION_CHARS = 500
 export const INTENT_MAX_INSTRUCTIONS_CHARS = 2000
 
-/** An id no intent in *intents* has yet. Edges are attached to it, so it never changes. */
-export function newIntentId(intents: Intent[]): string {
+/**
+ * An id for a new intent. Edges are attached to an intent by its id, so an
+ * id is never one that was used before: an edge left behind by a removed
+ * intent must not come to life on the next one added.
+ */
+export function newIntentId(intents: Intent[], now: number = Date.now()): string {
   const taken = new Set(intents.map((intent) => intent.id))
-  let number = intents.length + 1
-  while (taken.has(`intent_${number}`)) number += 1
-  return `intent_${number}`
+  let stamp = now
+  while (taken.has(`intent_${stamp.toString(36)}`)) stamp += 1
+  return `intent_${stamp.toString(36)}`
 }
 
 export function IntentClassifierForm({

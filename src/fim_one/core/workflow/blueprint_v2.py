@@ -196,6 +196,11 @@ class MCPNodeData(NodeDataBase):
 # (``{{env.API_TOKEN}}``, an input), so the secret is stored encrypted with
 # the workflow's environment variables, or supplied by whoever runs it.
 _SECRET_HEADER_NAME = re.compile(
+    r"(?:^|[-_])(?:auth|authorization|cookie|token|secret|password|passwd|credentials?"
+    r"|signature|apikey)(?:$|[-_])|api[-_]?key|access[-_]?key|auth[-_]?key|secret[-_]?key",
+    re.IGNORECASE,
+)
+_HEADER_NAME = re.compile(
     r"auth|cookie|key|token|secret|password|passwd|credential|signature", re.IGNORECASE
 )
 _HEADER_NAME = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")
@@ -386,7 +391,9 @@ class LoopNodeData(NodeDataBase):
 
 def sub_step_of(raw_node: Any) -> tuple[NodeType, dict[str, Any]] | None:
     """The step a v2 node dict holds: its engine type and data, or ``None``."""
-    data = raw_node.get("data") if isinstance(raw_node, dict) else None
+    if node_type_of(raw_node) not in (NodeType.ITERATION, NodeType.LOOP):
+        return None
+    data = raw_node.get("data")
     step = data.get("step") if isinstance(data, dict) else None
     if not isinstance(step, dict):
         return None

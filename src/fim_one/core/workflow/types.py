@@ -68,7 +68,7 @@ _NODE_TIMEOUT_DEFAULTS_MS: dict[NodeType, int] = {
     NodeType.MCP: 60_000,
     # Longer than the longest request timeout the step accepts (120 s).
     NodeType.HTTP_REQUEST: 130_000,
-    # The whole list; each item has its step's own timeout on top.
+    # For the whole list. Each item is also held to its own step's timeout.
     NodeType.ITERATION: 600_000,
     NodeType.INTENT_CLASSIFIER: 60_000,
     NodeType.LOOP: 600_000,

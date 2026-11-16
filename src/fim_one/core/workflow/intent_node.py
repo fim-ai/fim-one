@@ -35,13 +35,15 @@ def intent_handle(intent_id: str) -> str:
 def _chosen(answer: str, intents: list[dict[str, Any]]) -> dict[str, Any] | None:
     """The intent the model's *answer* names, or ``None``."""
     answer = answer.strip()
+    lowered = answer.lower()
+    named = [intent for intent in intents if str(intent["name"]).strip().lower() == lowered]
+    if len(named) == 1:
+        return named[0]
     number = _NUMBER.match(answer)
     if number is not None:
         index = int(number.group(1))
         return intents[index - 1] if 1 <= index <= len(intents) else None
-    lowered = answer.lower()
-    named = [intent for intent in intents if str(intent["name"]).lower() == lowered]
-    return named[0] if len(named) == 1 else None
+    return None
 
 
 class IntentClassifierExecutor:

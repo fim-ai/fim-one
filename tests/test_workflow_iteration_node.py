@@ -463,6 +463,36 @@ class TestSecretsOfTheAuthor:
         assert sent == []
 
 
+class TestRetries:
+    async def test_the_steps_retry_count_does_not_run_the_list_again(self, step: FakeStep) -> None:
+        """A retry would run again the items that already went through."""
+        blueprint = _blueprint(
+            {
+                "items": "{{input.rows}}",
+                "retry_count": 3,
+                "retry_delay_ms": 0,
+                "step": {"type": "llm", "data": {"prompt_template": "{{item}}"}},
+            }
+        )
+        engine = WorkflowEngine(run_id="r", user_id="runner", workflow_id="wf")
+        events = [
+            event
+            async for event in engine.execute_streaming(
+                parse_blueprint(blueprint), inputs={"rows": ["a", "bad", "c"]}
+            )
+        ]
+        assert events[-1][0] == "run_failed"
+        assert not [name for name, _ in events if name == "node_retrying"]
+        assert step.seen == ["a", "bad"]
+
+    def test_a_step_field_on_another_step_type_is_not_a_held_step(self) -> None:
+        from fim_one.core.workflow.blueprint_v2 import sub_step_of
+
+        node = {"type": "connector", "data": {"connector_id": "c-1", "step": {"type": "llm"}}}
+        assert sub_step_of(node) is None
+        assert sub_step_of({"type": "loop", "data": {"step": {"type": "llm", "data": {}}}})
+
+
 class TestInARun:
     async def test_the_engine_runs_it_between_start_and_end(self, step: FakeStep) -> None:
         blueprint = _blueprint(

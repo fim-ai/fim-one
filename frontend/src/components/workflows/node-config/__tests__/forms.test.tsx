@@ -9,6 +9,7 @@ import { defaultNodeData } from "@/lib/workflow-blueprint"
 import { WORKFLOW_NODE_V2_TYPES } from "@/types/workflow-blueprint.generated"
 import { HELD_STEP_TYPES, newHeldStep } from "../held-step"
 import { newIntentId } from "../intent-classifier-form"
+import { isPlainTextSecret } from "../http-request-form"
 import { formForNodeType, NODE_FORMS } from "../registry"
 
 /**
@@ -287,6 +288,9 @@ describe("node settings forms", () => {
       ],
     })
     expect(screen.queryByText(shown(workflows.configHttpSecretHeaderError))).toBeNull()
+    expect(isPlainTextSecret({ name: "Idempotency-Key", value: "abc" })).toBe(false)
+    expect(isPlainTextSecret({ name: "X-Author", value: "abc" })).toBe(false)
+    expect(isPlainTextSecret({ name: "X-Api-Key", value: "abc" })).toBe(true)
   })
 
   it("HTTP Request: limits are capped at the step's maximum", () => {
@@ -409,10 +413,10 @@ describe("node settings forms", () => {
     })
     expect(setField).toHaveBeenLastCalledWith("query_template", "{{start_1.question}}")
     fireEvent.click(screen.getByRole("button", { name: workflows.configIntentAdd }))
-    expect(setField).toHaveBeenLastCalledWith("intents", [
-      { id: "intent_1", name: "Refund", description: "" },
-      { id: "intent_2", name: "", description: "" },
-    ])
+    const added = setField.mock.calls.at(-1)?.[1] as Array<{ id: string; name: string }>
+    expect(added[0]).toEqual({ id: "intent_1", name: "Refund", description: "" })
+    expect(added[1]).toMatchObject({ name: "", description: "" })
+    expect(added[1].id).not.toBe("intent_1")
     fireEvent.change(screen.getByLabelText(workflows.configIntentDescription), {
       target: { value: "Wants money back" },
     })
@@ -425,9 +429,10 @@ describe("node settings forms", () => {
   })
 
   it("Intent: a new intent never reuses an id, and no more than the maximum can be added", () => {
-    expect(newIntentId([])).toBe("intent_1")
-    expect(newIntentId([{ id: "intent_2" }])).toBe("intent_3")
-    expect(newIntentId([{ id: "intent_3" }, { id: "x" }])).toBe("intent_4")
+    // Not a running number: removing "intent_2" and adding one must not give "intent_2" again.
+    expect(newIntentId([{ id: "intent_1" }], 1000)).toBe("intent_rs")
+    expect(newIntentId([{ id: "intent_rs" }], 1000)).toBe("intent_rt")
+    expect(newIntentId([], 1000)).not.toBe(newIntentId([], 2000))
     renderForm("intentClassifier", {
       intents: Array.from({ length: 20 }, (_, i) => ({ id: `i${i}`, name: "n" })),
     })

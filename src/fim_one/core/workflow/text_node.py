@@ -111,7 +111,14 @@ class TextProcessExecutor:
             if not search:
                 raise _StepFailed("Replace has no text to search for")
             replacement = await store.interpolate(str(data.get("replacement") or ""))
-            return _within_limit(text.replace(search, replacement))
+            # Judged before the text is built: it can be far longer than both.
+            grown = len(text) + text.count(search) * (len(replacement) - len(search))
+            if grown > TEXT_MAX_CHARS:
+                raise _StepFailed(
+                    f"The text would be {grown} characters long after replacing; a Text "
+                    f"step handles at most {TEXT_MAX_CHARS}"
+                )
+            return text.replace(search, replacement)
         if operation == "truncate":
             try:
                 max_length = int(data.get("max_length") or 0)

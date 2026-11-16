@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from .blueprint_v2 import sub_step_of
+from .blueprint_v2 import NODE_TYPE_NAMES, sub_step_of
 from .types import NodeType, WorkflowBlueprint
 
 if TYPE_CHECKING:
@@ -80,7 +80,7 @@ def _extract_references(blueprint: WorkflowBlueprint) -> list[_ExtractedRef]:
     for node in blueprint.nodes:
         node_type, data = node.type, node.data
         # A step that runs another step refers to what that step refers to.
-        held = sub_step_of({"data": data})
+        held = sub_step_of({"type": NODE_TYPE_NAMES[node.type], "data": data})
         if held is not None:
             node_type, data = held
         field_specs = _REFERENCE_FIELDS.get(node_type)

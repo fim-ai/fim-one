@@ -14,7 +14,7 @@ import json
 import logging
 import time
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -39,6 +39,7 @@ _USER_AGENT = "FIM-One/1.0 (workflow HTTP request step)"
 _METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"})
 _NO_VALUE = object()
 _ERROR_BODY_PREVIEW = 300
+_REDIRECTS = frozenset({301, 302, 303, 307, 308})
 
 
 def _client(timeout: float) -> httpx.AsyncClient:
@@ -75,6 +76,29 @@ async def _filled_text(store: VariableStore, written: str, what: str) -> str:
     return await store.interpolate(written)
 
 
+async def _filled_url(store: VariableStore, written: str) -> str:
+    """The URL with its references filled in.
+
+    A reference the URL starts with is taken as written (it holds an
+    address, or its beginning). Any other is one value in a path or a
+    query and is percent-encoded, so it cannot add a path segment, a
+    query parameter or a fragment of its own.
+    """
+    out: list[str] = []
+    at = 0
+    for reference in VARIABLE_REFERENCE.finditer(written):
+        name = reference.group(1)
+        value = await store.resolve(name, _NO_VALUE)
+        if value is _NO_VALUE or value is None:
+            raise _StepFailed(f"The URL refers to {{{{{name}}}}}, which has no value in this run")
+        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+        out.append(written[at : reference.start()])
+        out.append(text if reference.start() == 0 else quote(text, safe=""))
+        at = reference.end()
+    out.append(written[at:])
+    return "".join(out)
+
+
 async def _filled_body(store: VariableStore, written: str) -> str:
     for reference in VARIABLE_REFERENCE.finditer(written):
         name = reference.group(1)
@@ -88,7 +112,7 @@ async def _filled_body(store: VariableStore, written: str) -> str:
 
 
 def _origin(url: httpx.URL) -> tuple[str, str, int | None]:
-    return (url.scheme, url.host, url.port)
+    return (url.scheme, url.host.lower(), url.port)
 
 
 def _decoded(raw: bytes, response: httpx.Response) -> Any:
@@ -202,9 +226,11 @@ class HttpRequestExecutor:
         )
         follow = bool(data.get("follow_redirects", True))
 
-        url = await _filled_text(store, written_url, "The URL")
-        headers: dict[str, str] = {"User-Agent": _USER_AGENT}
-        secret_names: list[str] = []
+        url = await _filled_url(store, written_url)
+        # No compression unless the author asks for it: the size limit is
+        # then a limit on what is received, not on what it expands to.
+        headers: dict[str, str] = {"User-Agent": _USER_AGENT, "Accept-Encoding": "identity"}
+        secret_names: set[str] = set()
         for header in data.get("headers") or []:
             if not isinstance(header, dict) or not header.get("name"):
                 continue
@@ -216,7 +242,7 @@ class HttpRequestExecutor:
                 raise _StepFailed(f"The '{name}' header may not contain a line break")
             headers[name] = value
             if is_secret_header(name):
-                secret_names.append(name)
+                secret_names.add(name)
 
         content: bytes | None = None
         written_body = str(data.get("body") or "")
@@ -239,16 +265,26 @@ class HttpRequestExecutor:
         async with asyncio.timeout(timeout):
             async with _client(timeout) as client:
                 try:
-                    request = client.build_request(method, url, headers=headers, content=content)
-                except (httpx.InvalidURL, httpx.UnsupportedProtocol):
+                    target = httpx.URL(url)
+                except httpx.InvalidURL:
                     raise _StepFailed("The URL is not a valid http(s) address") from None
-                first_origin = _origin(request.url)
+                first_origin = _origin(target)
                 for _hop in range(HTTP_MAX_REDIRECTS + 1):
-                    await _check_address(request.url)
+                    await _check_address(target)
+                    # A request of its own for every hop: the transport
+                    # rewrites the one it sends (it pins the address), so
+                    # the next address is worked out from *target*, never
+                    # from a request that was sent.
+                    try:
+                        request = client.build_request(
+                            method, target, headers=headers, content=content
+                        )
+                    except (httpx.InvalidURL, httpx.UnsupportedProtocol):
+                        raise _StepFailed("The URL is not a valid http(s) address") from None
                     response = await client.send(request, stream=True)
                     try:
-                        following = response.next_request if follow else None
-                        if following is None:
+                        location = response.headers.get("location")
+                        if not (follow and location and response.status_code in _REDIRECTS):
                             raw = (
                                 b""
                                 if method == "HEAD"
@@ -259,12 +295,31 @@ class HttpRequestExecutor:
                                 {k.lower(): v for k, v in response.headers.items()},
                                 _decoded(raw, response),
                             )
-                        if _origin(following.url) != first_origin:
+                        try:
+                            target = target.join(location)
+                        except httpx.InvalidURL:
+                            raise _StepFailed("The redirect leads to an invalid address") from None
+                        if response.status_code == 303 or (
+                            response.status_code in (301, 302) and method == "POST"
+                        ):
+                            # As browsers do: the answer is fetched with GET.
+                            if method != "HEAD":
+                                method = "GET"
+                            content = None
+                            headers = {
+                                k: v for k, v in headers.items() if k.lower() != "content-type"
+                            }
+                        if _origin(target) != first_origin:
+                            if content is not None:
+                                raise _StepFailed(
+                                    "The request was redirected to another site and has a body; "
+                                    "the body is not sent on. Use the final address in the step."
+                                )
                             # A secret goes to the address its author wrote,
                             # not to wherever that address points next.
-                            for name in secret_names:
-                                following.headers.pop(name, None)
-                        request = following
+                            headers = {
+                                k: v for k, v in headers.items() if k not in secret_names
+                            }
                     finally:
                         await response.aclose()
         raise _StepFailed(f"Too many redirects (more than {HTTP_MAX_REDIRECTS})")

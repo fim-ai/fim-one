@@ -151,6 +151,11 @@ class TestChoosing:
         assert await store.get("intent_1.intent_id") == intent_id
         assert await store.get("intent_1.active_handle") == handle
 
+    async def test_an_intent_named_with_a_number_is_matched_by_name(self) -> None:
+        intents = [{"id": "nf", "name": "404 error"}, {"id": "ok", "name": "Other question"}]
+        result, _, _, _ = await _run(_data(intents=intents), "404 error")
+        assert result.active_handles == ["intent-nf"]
+
     async def test_what_the_model_is_sent(self) -> None:
         _, _, llm, usage = await _run(_data(instructions="Prefer Refund when in doubt."), "2")
         system, user = (message.content for message in llm.chat.await_args.args[0])

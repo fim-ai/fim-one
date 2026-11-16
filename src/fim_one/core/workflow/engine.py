@@ -62,6 +62,9 @@ _SIDE_EFFECT_STEPS = frozenset(
     }
 )
 
+# Steps whose ``retry_count`` is not applied.
+_NOT_RETRIED_STEPS = frozenset({NodeType.ITERATION, NodeType.LOOP})
+
 # Version of the state a suspended run is continued from (``run_suspended``).
 SUSPEND_STATE_VERSION = 1
 
@@ -511,6 +514,10 @@ class WorkflowEngine:
 
             # Retry config from node data (default: no retry)
             retry_count = max(int(node.data.get("retry_count", 0)), 0)
+            if node.type in _NOT_RETRIED_STEPS:
+                # Running the step again would run again the items (or
+                # rounds) that already went through.
+                retry_count = 0
             retry_delay_ms = max(int(node.data.get("retry_delay_ms", 1000)), 0)
 
             # Capture inputs from predecessor nodes for debugging

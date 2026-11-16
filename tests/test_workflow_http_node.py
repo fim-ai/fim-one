@@ -154,6 +154,21 @@ class TestSaving:
             ("http_1", f"nodes.1.data.{field}")
         ]
 
+    @pytest.mark.parametrize(
+        "name", ["Idempotency-Key", "Keep-Alive", "X-Author", "Accept", "X-Request-Id"]
+    )
+    def test_headers_that_only_sound_secret_take_plain_text(self, name: str) -> None:
+        normalize_for_save(_blueprint({"headers": [{"name": name, "value": "plain"}]}))
+
+    @pytest.mark.parametrize(
+        "name",
+        ["authorization", "Proxy-Authorization", "X-Auth-Token", "X-API-Key", "apikey",
+         "X-Secret", "Set-Cookie", "X-Signature", "X-Access-Key", "Private-Token"],
+    )
+    def test_secret_header_names(self, name: str) -> None:
+        with pytest.raises(BlueprintSchemaError):
+            normalize_for_save(_blueprint({"headers": [{"name": name, "value": "plain"}]}))
+
     def test_the_api_answers_422(self) -> None:
         from fim_one.web.api.workflows import normalize_blueprint
         from fim_one.web.exceptions import AppError
@@ -237,6 +252,27 @@ class TestRequest:
         assert result.status == NodeStatus.COMPLETED
         assert await store.get("http_1.status_code") == 404
         assert await store.get("http_1.body") == {"error": "gone"}
+
+    async def test_a_value_filled_into_the_url_stays_one_value(
+        self, monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]
+    ) -> None:
+        _serve(monkeypatch, sent, lambda r: httpx.Response(200, text="ok"))
+        store = VariableStore()
+        await store.set("input.id", "../admin/export?x=1#frag")
+        await store.set("input.base", "https://api.example.com/v2")
+        await _run(_node(url="https://api.example.com/users/{{input.id}}?full=1"), store)
+        await _run(_node(url="{{input.base}}/users/{{input.id}}"), store)
+        encoded = "..%2Fadmin%2Fexport%3Fx%3D1%23frag"
+        assert sent[0].url.raw_path == f"/users/{encoded}?full=1".encode()
+        # A reference the URL starts with holds the address and is taken as written.
+        assert sent[1].url.raw_path == f"/v2/users/{encoded}".encode()
+
+    async def test_compression_is_not_asked_for(
+        self, monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]
+    ) -> None:
+        _serve(monkeypatch, sent, lambda r: httpx.Response(200, text="ok"))
+        await _run(_node(url="https://api.example.com/"))
+        assert sent[0].headers["accept-encoding"] == "identity"
 
     async def test_no_url(self, sent: list[httpx.Request]) -> None:
         result, _ = await _run(_node())
@@ -408,6 +444,67 @@ class TestOutboundAddress:
         assert "x-api-key" not in sent[1].headers
         assert "authorization" not in sent[1].headers
         assert sent[1].headers["accept"] == "text/plain"
+
+    async def test_same_site_redirect_keeps_the_secret_when_the_transport_pins_the_address(
+        self, monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]
+    ) -> None:
+        """The real transport rewrites the request it sends to the resolved
+        address. The next hop is still worked out from the address as written."""
+        seen: list[tuple[str, str | None]] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append((str(request.url), request.headers.get("authorization")))
+            # What SSRFSafeTransport does to the request it was given.
+            request.url = request.url.copy_with(host="93.184.216.34")
+            if request.url.path == "/v1/users":
+                return httpx.Response(301, headers={"location": "/v1/users/"})
+            return httpx.Response(200, text="ok")
+
+        _serve(monkeypatch, sent, handler)
+        result, _ = await _run(
+            _node(
+                url="https://api.example.com/v1/users",
+                headers=[{"name": "Authorization", "value": "Bearer {{env.KEY}}"}],
+            ),
+            VariableStore(env_vars={"KEY": "s3cret"}),
+        )
+        assert result.status == NodeStatus.COMPLETED, result.error
+        assert seen == [
+            ("https://api.example.com/v1/users", "Bearer s3cret"),
+            ("https://api.example.com/v1/users/", "Bearer s3cret"),
+        ]
+
+    async def test_a_body_is_not_sent_on_to_another_site(
+        self, monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]
+    ) -> None:
+        _serve(
+            monkeypatch,
+            sent,
+            lambda r: httpx.Response(307, headers={"location": "https://other.example.net/x"}),
+        )
+        result, _ = await _run(
+            _node(method="POST", url="https://api.example.com/", body='{"token": "{{env.KEY}}"}'),
+            VariableStore(env_vars={"KEY": "s3cret"}),
+        )
+        assert result.status == NodeStatus.FAILED
+        assert "another site" in (result.error or "")
+        assert len(sent) == 1
+
+    async def test_see_other_is_fetched_with_get_and_no_body(
+        self, monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]
+    ) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.method == "POST":
+                return httpx.Response(303, headers={"location": "/done"})
+            return httpx.Response(200, text="done")
+
+        _serve(monkeypatch, sent, handler)
+        result, _ = await _run(
+            _node(method="POST", url="https://api.example.com/make", body='{"a": 1}')
+        )
+        assert result.status == NodeStatus.COMPLETED, result.error
+        assert (sent[1].method, sent[1].content, sent[1].url.path) == ("GET", b"", "/done")
+        assert "content-type" not in sent[1].headers
 
     async def test_redirects_can_be_switched_off(
         self, monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]

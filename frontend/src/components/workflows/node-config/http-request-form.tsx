@@ -22,7 +22,8 @@ const HTTP_DEFAULT_RESPONSE_KB = 1024
 
 // Mirrors `_SECRET_HEADER_NAME` in core/workflow/blueprint_v2.py: the server
 // refuses to save such a header with a value that is not a variable.
-const SECRET_HEADER_NAME = /auth|cookie|key|token|secret|password|passwd|credential|signature/i
+const SECRET_HEADER_NAME =
+  /(?:^|[-_])(?:auth|authorization|cookie|token|secret|password|passwd|credentials?|signature|apikey)(?:$|[-_])|api[-_]?key|access[-_]?key|auth[-_]?key|secret[-_]?key/i
 const VARIABLE_REFERENCE = /\{\{\s*[a-zA-Z_][a-zA-Z0-9_.]*\s*\}\}/
 
 /** Whether the server would refuse this header as a secret written in plain text. */
