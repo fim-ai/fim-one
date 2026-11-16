@@ -232,6 +232,46 @@ class TestGeneration:
                 fake, kb_name="kb", kb_description=None, excerpts=_excerpts(1)  # type: ignore[arg-type]
             )
 
+    async def test_before_call_runs_before_every_model_call_and_can_stop_the_work(
+        self, model: _Model, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen: list[tuple[int, int]] = []
+
+        async def _before() -> None:
+            seen.append((len(model.index_calls), len(model.summary_calls)))
+
+        await generate_overview(
+            model,  # type: ignore[arg-type]
+            kb_name="kb",
+            kb_description=None,
+            excerpts=_excerpts(BATCH_SIZE * 2),
+            before_call=_before,
+        )
+        assert len(seen) == 3 and seen[-1] == (2, 0)
+
+        class _Stop(Exception):
+            pass
+
+        calls = 0
+
+        async def _stop_after_two() -> None:
+            nonlocal calls
+            calls += 1
+            if calls > 2:
+                raise _Stop
+
+        fresh = _Model()
+        monkeypatch.setattr(overview_mod, "structured_llm_call", fresh.structured)
+        with pytest.raises(_Stop):
+            await generate_overview(
+                fresh,  # type: ignore[arg-type]
+                kb_name="kb",
+                kb_description=None,
+                excerpts=_excerpts(MAX_DOCUMENTS),
+                before_call=_stop_after_two,
+            )
+        assert len(fresh.index_calls) == 2 and fresh.summary_calls == []
+
     async def test_a_failed_model_call_fails_the_generation(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -424,6 +464,53 @@ class TestEndpoints:
         # The overview made earlier is still there and can still be read.
         after = (await usage.call("GET", _path(kb_id), by=alice)).json()["data"]["overview"]
         assert after == before
+
+    async def test_a_quota_that_runs_out_on_the_way_stops_the_generation(
+        self, usage: Usage, provider: Provider, chunks: _Chunks  # noqa: F811
+    ) -> None:
+        provider.text = _ANSWER
+        alice = await usage.user("alice")
+        kb_id = await _kb_with_documents(usage, alice, ready=2)
+        before = (await usage.call("POST", _path(kb_id, generate=True), by=alice)).json()["data"]
+        spent = provider.calls  # 2
+        # Now 50 documents: ten index calls and a summary, with room for three.
+        await usage.add(
+            *[
+                KBDocument(
+                    id=f"more-{i}", kb_id=kb_id, filename=f"more-{i}.md", file_path="/x",
+                    file_type="md", status="ready",
+                )
+                for i in range(48)
+            ]
+        )  # fmt: skip
+        await usage.cap((spent + 3) * UNIT)
+
+        response = await usage.call("POST", _path(kb_id, generate=True), by=alice, expect=429)
+
+        assert response.json()["error_code"] == "token_quota_exceeded"
+        # Three calls run at once; the fourth was not started.
+        assert provider.calls == spent + 3
+        # What was spent is recorded, all of it.
+        assert await usage.recorded() == provider.calls * UNIT
+        assert await usage.quota_used(alice) == (spent + 3) * UNIT
+        after = (await usage.call("GET", _path(kb_id), by=alice)).json()["data"]
+        assert after["overview"] == before["overview"]
+        assert len(await _stored(kb_id)) == 1
+
+    async def test_a_quota_that_runs_out_before_the_summary_stores_nothing(
+        self, usage: Usage, provider: Provider, chunks: _Chunks  # noqa: F811
+    ) -> None:
+        provider.text = _ANSWER
+        alice = await usage.user("alice")
+        kb_id = await _kb_with_documents(usage, alice, ready=2)  # one index call, one summary
+        await usage.cap(UNIT)
+
+        response = await usage.call("POST", _path(kb_id, generate=True), by=alice, expect=429)
+
+        assert response.json()["error_code"] == "token_quota_exceeded"
+        assert provider.calls == 1
+        assert await usage.recorded() == UNIT
+        assert await _stored(kb_id) == []
 
     async def test_a_model_failure_keeps_the_previous_overview(
         self, usage: Usage, provider: Provider, chunks: _Chunks  # noqa: F811

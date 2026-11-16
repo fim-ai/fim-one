@@ -18,7 +18,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from fim_one.core.assembly.errors import TOKEN_QUOTA_EXCEEDED, AssemblyRefusal
+from fim_one.core.assembly.principal import provisional_principal
+from fim_one.core.assembly.quota import check_quota
 from fim_one.core.audit import actions
+from fim_one.core.model.usage import current_meter
 from fim_one.db import get_session
 from fim_one.core.utils import spawn_background
 from fim_one.web.audit_events import record_resource, record_resource_change, snapshot
@@ -1181,15 +1185,17 @@ async def generate_kb_overview(
     """Generate the overview (summary, document index, links) and store it.
 
     Owner only. The quota is checked before anything is read
-    (:func:`get_metered_user`), and the model calls are recorded as the
-    caller's under the ``kb_overview`` entry. The stored overview is
-    replaced only when the generation succeeds.
+    (:func:`get_metered_user`) and again before each model call, and the
+    model calls are recorded as the caller's under the ``kb_overview``
+    entry. The stored overview is replaced only when the generation
+    succeeds.
     """
     from fim_one.core.utils import get_language_directive
     from fim_one.web.deps import get_effective_fast_llm
 
     kb = await _get_owned_kb(kb_id, current_user.id, db)
     kb_name, kb_description, owner_id = kb.name, kb.description, kb.user_id
+    caller_id = current_user.id
     documents = (
         await db.execute(
             select(KBDocument.id, KBDocument.filename)
@@ -1227,6 +1233,18 @@ async def generate_kb_overview(
             )
         )
 
+    # The quota was checked when the request came in. A generation is up
+    # to eleven model calls, so it is checked again before each of them:
+    # what the user had used then, plus what this request has consumed
+    # since by its own meter (the chat turn's arithmetic).
+    quota = await check_quota(provisional_principal(caller_id))
+    meter = current_meter.get()
+
+    async def _still_within_quota() -> None:
+        consumed = meter.total() + meter.in_flight() if meter is not None else 0
+        if quota.exhausted_after(consumed):
+            raise AssemblyRefusal(TOKEN_QUOTA_EXCEEDED, 429)
+
     try:
         generated = await kb_overview.generate_overview(
             llm,
@@ -1234,7 +1252,12 @@ async def generate_kb_overview(
             kb_description=kb_description,
             excerpts=excerpts,
             lang_directive=lang_directive,
+            before_call=_still_within_quota,
         )
+    except AssemblyRefusal:
+        # The quota ran out on the way: the calls made are recorded, the
+        # overview made earlier stays.
+        raise
     except Exception:
         logger.warning("Overview of knowledge base %s was not generated", kb_id, exc_info=True)
         raise AppError("kb_overview_failed", status_code=502) from None

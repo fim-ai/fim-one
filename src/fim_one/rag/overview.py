@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -267,31 +267,51 @@ async def generate_overview(
     kb_description: str | None,
     excerpts: Sequence[DocumentExcerpt],
     lang_directive: str | None = None,
+    before_call: Callable[[], Awaitable[None]] | None = None,
 ) -> Overview:
     """Make an overview from *excerpts* (at most :data:`MAX_DOCUMENTS` are used).
 
+    *before_call* is awaited before each index call and before the summary
+    call: the caller's chance to stop the work (a quota that ran out on the
+    way) by raising. Once it, or a model call, raises, no further call is
+    started; the calls already under way finish and are paid for.
+
     Raises:
         OverviewError: there is no document, or the model returned no summary.
-        Exception: whatever a model call raised.
+        Exception: whatever *before_call* or a model call raised.
     """
     used = list(excerpts)[:MAX_DOCUMENTS]
     if not used:
         raise OverviewError("no documents")
 
     gate = asyncio.Semaphore(_CONCURRENCY)
+    # The first thing that went wrong: once set, no further model call starts.
+    stopped: list[BaseException] = []
 
     async def _one(batch: Sequence[DocumentExcerpt]) -> list[dict[str, Any]]:
         async with gate:
-            return await _index_batch(llm, batch, lang_directive)
+            if stopped:
+                return []
+            try:
+                if before_call is not None:
+                    await before_call()
+                return await _index_batch(llm, batch, lang_directive)
+            except Exception as exc:
+                stopped.append(exc)
+                raise
 
     batches = [used[i : i + BATCH_SIZE] for i in range(0, len(used), BATCH_SIZE)]
     results = await asyncio.gather(*(_one(batch) for batch in batches), return_exceptions=True)
+    if stopped:
+        raise stopped[0]
     documents: list[dict[str, Any]] = []
     for result in results:
         if isinstance(result, BaseException):
             raise result
         documents.extend(result)
 
+    if before_call is not None:
+        await before_call()
     summary = await _summarize(llm, kb_name, kb_description, documents, lang_directive)
     if not summary:
         raise OverviewError("empty summary")
