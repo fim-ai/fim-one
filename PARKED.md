@@ -251,6 +251,29 @@ Extensions to shipped subsystems. None has a requester.
 - **DB connectors Phase 4** — Oracle, SQL Server and GBase drivers. Dameng and
   KingbaseES already ship.
 - **MCP connection pooling** and **sandbox hardening v2**.
+- **Per-conversation sandbox and the ask/work mode split** — one long-lived
+  sandbox per conversation (idle suspend, persistent working directory and
+  installed packages, egress allowlist, gVisor or Kata isolation), with "ask"
+  conversations running without one and upgrading on demand. Today every code
+  call gets a fresh throwaway container with no network. Comes back when a
+  deployment needs files and packages to survive between calls and can
+  provide a host with a sandboxed container runtime to verify on.
+- **Evaluation beyond agent runs** — prompt and model evaluation, pluggable
+  evaluators (exact / regex / code / RAG / judge), trajectory scoring of tool
+  choice and order, sampled online evaluation with intent grouping, scheduled
+  regression and run-to-run comparison. Agent offline evaluation with datasets
+  and an LLM grader ships. Comes back when someone runs the existing
+  evaluation regularly and names the evaluator they are missing.
+- **Standalone memory stores** — per-user and per-agent memory kept as
+  Markdown documents, with an evolution policy and draft / publish / history /
+  rollback. Conversation memory and compaction ship. Comes back when a
+  deployment needs facts to carry across conversations and has said who
+  curates them.
+- **A2A publishing** — exposing an agent as an Agent2Agent service. Publishing
+  as an API and as an MCP server stay planned. Comes back when a named
+  counterpart system speaks A2A and nothing else.
+- **Video import for knowledge bases** — mp4 / mov ingestion through ASR with
+  time-coded chunks. Comes back with a real corpus of recordings to index.
 - **Batch execution** — 1000+ items through the DAG engine.
 - **KB Advanced Editor** — a builder-mode agent for large knowledge bases:
   bulk URL ingestion, duplicate detection, gap analysis, document lifecycle.
