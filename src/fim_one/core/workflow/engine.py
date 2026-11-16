@@ -58,6 +58,7 @@ _SIDE_EFFECT_STEPS = frozenset(
         NodeType.HTTP_REQUEST,
         NodeType.ITERATION,
         NodeType.INTENT_CLASSIFIER,
+        NodeType.LOOP,
     }
 )
 

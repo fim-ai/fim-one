@@ -14,6 +14,7 @@ import { IterationForm } from "./iteration-form"
 import { VariableAggregatorForm } from "./variable-aggregator-form"
 import { TextProcessForm } from "./text-process-form"
 import { IntentClassifierForm } from "./intent-classifier-form"
+import { LoopForm } from "./loop-form"
 import type { NodeFormProps } from "./types"
 
 /**
@@ -36,6 +37,7 @@ export const NODE_FORMS: { [K in WorkflowNodeV2Type]: ComponentType<NodeFormProp
   variableAggregator: VariableAggregatorForm,
   textProcess: TextProcessForm,
   intentClassifier: IntentClassifierForm,
+  loop: LoopForm,
 }
 
 /** The form for a node type, or `null` for a type this editor does not know. */

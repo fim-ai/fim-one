@@ -65,6 +65,7 @@ describe("getNodeOutputVariables", () => {
       variableAggregator: ["{{variableAggregator_1.aggregated}}"],
       textProcess: ["{{textProcess_1.text_result}}"],
       intentClassifier: ["{{intentClassifier_1.intent}}"],
+      loop: ["{{loop_1.loop_result}}"],
     })
   })
 })

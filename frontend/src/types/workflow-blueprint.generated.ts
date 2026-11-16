@@ -255,6 +255,31 @@ export interface LLMSubStep {
   data?: LLMNodeData
 }
 
+export interface LoopCondition {
+  variable?: string
+  operator?: "==" | "!=" | ">" | "<" | ">=" | "<=" | "contains" | "not_contains" | "is_empty" | "is_not_empty"
+  value?: unknown
+}
+
+export interface LoopNode {
+  id: string
+  position?: Position
+  type: "loop"
+  data?: LoopNodeData
+}
+
+export interface LoopNodeData {
+  label?: string | null
+  output_variable?: string | null
+  error_strategy?: "stop_workflow" | "continue" | "fail_branch"
+  timeout_ms?: number | null
+  retry_count?: number
+  retry_delay_ms?: number
+  step?: LLMSubStep | AgentSubStep | KnowledgeRetrievalSubStep | ConnectorSubStep | MCPSubStep | HttpRequestSubStep | null
+  max_iterations?: number
+  until?: LoopCondition | null
+}
+
 export interface MCPNode {
   id: string
   position?: Position
@@ -367,7 +392,7 @@ export interface WorkflowEdgeV2 {
 
 export interface BlueprintV2 {
   schema_version?: 2
-  nodes?: Array<StartNode | EndNode | LLMNode | ConditionBranchNode | AgentNode | KnowledgeRetrievalNode | ConnectorNode | HumanInterventionNode | MCPNode | HttpRequestNode | IterationNode | VariableAggregatorNode | TextProcessNode | IntentClassifierNode>
+  nodes?: Array<StartNode | EndNode | LLMNode | ConditionBranchNode | AgentNode | KnowledgeRetrievalNode | ConnectorNode | HumanInterventionNode | MCPNode | HttpRequestNode | IterationNode | VariableAggregatorNode | TextProcessNode | IntentClassifierNode | LoopNode>
   edges?: Array<WorkflowEdgeV2>
   viewport?: Viewport
   variables?: Array<Record<string, unknown>> | null
@@ -388,6 +413,7 @@ export type WorkflowNodeV2 =
   | VariableAggregatorNode
   | TextProcessNode
   | IntentClassifierNode
+  | LoopNode
 
 export type WorkflowNodeV2Type = WorkflowNodeV2["type"]
 
@@ -407,6 +433,7 @@ export interface NodeDataByType {
   variableAggregator: VariableAggregatorNodeData
   textProcess: TextProcessNodeData
   intentClassifier: IntentClassifierNodeData
+  loop: LoopNodeData
 }
 
 export const WORKFLOW_NODE_V2_TYPES: readonly WorkflowNodeV2Type[] = [
@@ -424,4 +451,5 @@ export const WORKFLOW_NODE_V2_TYPES: readonly WorkflowNodeV2Type[] = [
   "variableAggregator",
   "textProcess",
   "intentClassifier",
+  "loop",
 ] as const

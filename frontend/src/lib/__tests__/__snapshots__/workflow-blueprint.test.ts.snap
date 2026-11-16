@@ -69,6 +69,11 @@ exports[`serializeBlueprint > produces a v2 blueprint (snapshot) 1`] = `
       "source": "textProcess_1",
       "target": "intentClassifier_1",
     },
+    {
+      "id": "e13",
+      "source": "intentClassifier_1",
+      "target": "loop_1",
+    },
   ],
   "nodes": [
     {
@@ -285,6 +290,22 @@ exports[`serializeBlueprint > produces a v2 blueprint (snapshot) 1`] = `
         "y": 0,
       },
       "type": "intentClassifier",
+    },
+    {
+      "data": {
+        "label": "loop step",
+        "max_iterations": 5,
+        "note": "editor note",
+        "output_variable": "loop_result",
+        "step": null,
+        "until": null,
+      },
+      "id": "loop_1",
+      "position": {
+        "x": 2800,
+        "y": 0,
+      },
+      "type": "loop",
     },
   ],
   "schema_version": 2,

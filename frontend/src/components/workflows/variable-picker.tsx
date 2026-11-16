@@ -18,6 +18,7 @@ import {
   Combine,
   Type,
   Signpost,
+  RefreshCw,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -50,6 +51,7 @@ const nodeTypeIcons: Record<WorkflowNodeType, React.ReactNode> = {
   variableAggregator: <Combine className="h-3 w-3" />,
   textProcess: <Type className="h-3 w-3" />,
   intentClassifier: <Signpost className="h-3 w-3" />,
+  loop: <RefreshCw className="h-3 w-3" />,
 }
 
 const nodeTypeColors: Record<WorkflowNodeType, string> = {
@@ -67,6 +69,7 @@ const nodeTypeColors: Record<WorkflowNodeType, string> = {
   variableAggregator: "text-lime-500",
   textProcess: "text-slate-500",
   intentClassifier: "text-pink-500",
+  loop: "text-rose-500",
 }
 
 // --- Helper: extract output variables from a node ---
@@ -115,6 +118,7 @@ export function getNodeOutputVariables(node: Node): NodeVariable[] {
     case "variableAggregator":
     case "textProcess":
     case "intentClassifier":
+    case "loop":
     case "humanIntervention": {
       const outputVar = (data.output_variable ?? "") as string
       if (outputVar) {

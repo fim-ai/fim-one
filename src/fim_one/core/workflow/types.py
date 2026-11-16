@@ -28,6 +28,7 @@ class NodeType(str, Enum):
     VARIABLE_AGGREGATOR = "VARIABLE_AGGREGATOR"
     TEXT_PROCESS = "TEXT_PROCESS"
     INTENT_CLASSIFIER = "INTENT_CLASSIFIER"
+    LOOP = "LOOP"
 
 
 class NodeStatus(str, Enum):
@@ -70,6 +71,7 @@ _NODE_TIMEOUT_DEFAULTS_MS: dict[NodeType, int] = {
     # The whole list; each item has its step's own timeout on top.
     NodeType.ITERATION: 600_000,
     NodeType.INTENT_CLASSIFIER: 60_000,
+    NodeType.LOOP: 600_000,
 }
 
 

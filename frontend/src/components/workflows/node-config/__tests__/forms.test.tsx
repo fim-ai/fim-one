@@ -435,4 +435,51 @@ describe("node settings forms", () => {
       (screen.getByRole("button", { name: workflows.configIntentAdd }) as HTMLButtonElement).disabled,
     ).toBe(true)
   })
+
+  it("Loop: writes the rounds (capped) and holds a step like Batch does", () => {
+    const { setField } = renderForm("loop", {
+      ...defaultNodeData("loop"),
+      step: { type: "llm", data: { prompt_template: "Improve {{previous}}" } },
+    })
+    fireEvent.change(screen.getByPlaceholderText("5"), { target: { value: "300" } })
+    expect(setField).toHaveBeenLastCalledWith("max_iterations", 20)
+    const held = screen.getByTestId("held-step-form")
+    fireEvent.change(within(held).getByPlaceholderText(shown(workflows.configPromptHint)), {
+      target: { value: "Shorten {{previous}}" },
+    })
+    expect(setField).toHaveBeenLastCalledWith("step", {
+      type: "llm",
+      data: { prompt_template: "Shorten {{previous}}" },
+    })
+    // No condition yet: nothing to fill in for one.
+    expect(screen.queryByLabelText(workflows.configLoopUntilVariable)).toBeNull()
+  })
+
+  it("Loop: the stop condition writes variable, operator and value", () => {
+    const { setField } = renderForm("loop", {
+      ...defaultNodeData("loop"),
+      until: { variable: "output", operator: "contains", value: "" },
+    })
+    fireEvent.change(screen.getByLabelText(workflows.configLoopUntilValue), {
+      target: { value: "DONE" },
+    })
+    expect(setField).toHaveBeenLastCalledWith("until", {
+      variable: "output",
+      operator: "contains",
+      value: "DONE",
+    })
+    fireEvent.change(screen.getByLabelText(workflows.configLoopUntilVariable), {
+      target: { value: "output.done" },
+    })
+    expect(setField).toHaveBeenLastCalledWith("until", {
+      variable: "output.done",
+      operator: "contains",
+      value: "",
+    })
+    cleanup()
+
+    // "is empty" compares with nothing.
+    renderForm("loop", { until: { variable: "output", operator: "is_empty", value: "" } })
+    expect(screen.queryByLabelText(workflows.configLoopUntilValue)).toBeNull()
+  })
 })

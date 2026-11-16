@@ -41,6 +41,7 @@ export const DEFAULT_NODE_DATA: { [K in WorkflowNodeV2Type]: NodeDataByType[K] }
   variableAggregator: {"mode": "first", "sources": [], "output_variable": "aggregated"},
   textProcess: {"operation": "template", "input": "", "output_variable": "text_result"},
   intentClassifier: {"query_template": "", "intents": [], "instructions": "", "output_variable": "intent"},
+  loop: {"step": null, "max_iterations": 5, "until": null, "output_variable": "loop_result"},
 }
 
 /** Fresh, mutable copy of a node type's default data. */

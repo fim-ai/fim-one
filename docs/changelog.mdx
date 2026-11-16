@@ -12,6 +12,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 ### Added
 
+- **Workflows have a Loop step.** It runs one step (the same kinds a Batch step can hold) up to 20 rounds, with `{{previous}}` holding what the round before returned, and can stop early once the round's output meets a condition. A loop that uses up its rounds completes and reports `condition_met` as false, so the workflow can branch on it; a failed round fails the step.
 - **Workflows have an Intent step.** The author lists up to 20 intents with a name and a description; the model says which one a text expresses and the run continues along that intent's outlet, or along Other when none fits. The chosen intent's name and id are available to later steps.
 - **Workflows have a Text step.** It fills in a template, splits text into a list, joins a list into text, replaces plain text, truncates, or parses JSON, without calling a model. It handles up to 1,000,000 characters and a split returns at most 10,000 parts.
 - **Workflows have a Variable Aggregator step.** It gives what follows a branch one variable to read: the first listed variable that has a value, the list of those that have one, or an object with each under a name.

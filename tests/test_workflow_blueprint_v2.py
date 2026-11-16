@@ -82,6 +82,11 @@ _SAMPLE_DATA: dict[str, dict[str, Any]] = {
         "query_template": "{{input.q}}",
         "intents": [{"id": "refund", "name": "Refund", "description": "Wants money back"}],
     },
+    "loop": {
+        "max_iterations": 3,
+        "until": {"variable": "output", "operator": "contains", "value": "DONE"},
+        "step": {"type": "llm", "data": {"prompt_template": "Improve: {{previous}}"}},
+    },
 }
 
 

@@ -24,6 +24,8 @@ export function defaultTimeoutMs(nodeType: WorkflowNodeType): number {
       return 600000
     case "intentClassifier":
       return 60000
+    case "loop":
+      return 600000
     default:
       return 30000
   }

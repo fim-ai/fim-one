@@ -401,6 +401,13 @@ def validate_blueprint(blueprint: WorkflowBlueprint) -> list[BlueprintWarning]:
                     code="empty_query",
                     message="Intent node has no text to classify",
                 ))
+        elif node.type == NodeType.LOOP:
+            if not isinstance(node.data.get("step"), dict):
+                warnings.append(BlueprintWarning(
+                    node_id=node.id,
+                    code="missing_step",
+                    message="Loop node has no step to run",
+                ))
         elif node.type == NodeType.MCP:
             if not node.data.get("server_id"):
                 warnings.append(BlueprintWarning(

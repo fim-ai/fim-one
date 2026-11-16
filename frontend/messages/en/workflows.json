@@ -976,5 +976,27 @@
   "configIntentInstructions": "Guidance for the model (optional)",
   "configIntentInstructionsPlaceholder": "Prefer Refund when a message mentions both.",
   "configIntentOther": "Other",
-  "configIntentUnnamed": "Intent {number}"
+  "configIntentUnnamed": "Intent {number}",
+
+  "nodeType_loop": "Loop",
+  "nodeDesc_loop": "Repeat a step until a condition is met",
+  "configSectionLoop": "Loop",
+  "configLoopRounds": "Rounds at most",
+  "configLoopRoundsHint": "Up to {max} rounds. The loop ends after this many even when its condition was never met.",
+  "configLoopUntil": "Stop early when",
+  "configLoopUntilNone": "Never (run every round)",
+  "configLoopUntilVariable": "Variable",
+  "configLoopUntilValue": "Value",
+  "configLoopUntilHint": "Checked after each round. 'output' is what the step returned in that round; 'output.done' reads one of its fields.",
+  "configLoopOperator_==": "equals",
+  "configLoopOperator_!=": "does not equal",
+  "configLoopOperator_>": "is greater than",
+  "configLoopOperator_<": "is less than",
+  "configLoopOperator_>=": "is at least",
+  "configLoopOperator_<=": "is at most",
+  "configLoopOperator_contains": "contains",
+  "configLoopOperator_not_contains": "does not contain",
+  "configLoopOperator_is_empty": "is empty",
+  "configLoopOperator_is_not_empty": "is not empty",
+  "configLoopStepHint": "Runs once per round. Use '{{previous}}' for what the step returned in the round before (empty in the first) and '{{index}}' for the round, from 0. The step cannot wait for a person: an action that requires confirmation fails the loop."
 }

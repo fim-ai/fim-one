@@ -73,6 +73,7 @@ import { IterationNode } from "./nodes/iteration-node"
 import { VariableAggregatorNode } from "./nodes/variable-aggregator-node"
 import { TextProcessNode } from "./nodes/text-process-node"
 import { IntentClassifierNode } from "./nodes/intent-classifier-node"
+import { LoopNode } from "./nodes/loop-node"
 
 // MUST be defined outside the component to prevent ReactFlow infinite re-renders
 const nodeTypes = {
@@ -90,6 +91,7 @@ const nodeTypes = {
   variableAggregator: VariableAggregatorNode,
   textProcess: TextProcessNode,
   intentClassifier: IntentClassifierNode,
+  loop: LoopNode,
 }
 
 // Custom edge types - defined outside component for stability
@@ -113,6 +115,7 @@ const minimapNodeColor: Record<string, string> = {
   variableAggregator: "#84cc16",
   textProcess: "#64748b",
   intentClassifier: "#ec4899",
+  loop: "#f43f5e",
 }
 
 const getMinimapNodeColor = (node: Node) => minimapNodeColor[node.type ?? ""] ?? "#6b7280"

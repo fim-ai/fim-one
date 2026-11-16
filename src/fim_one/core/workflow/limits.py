@@ -48,3 +48,9 @@ INTENT_MAX_DESCRIPTION_CHARS: Final = 500
 INTENT_MAX_INSTRUCTIONS_CHARS: Final = 2000
 # The text to classify, as sent to the model; longer text is cut here.
 INTENT_MAX_QUERY_CHARS: Final = 8000
+
+# -- Loop step ----------------------------------------------------------------
+
+# Times one Loop step runs its step, whatever its condition says.
+LOOP_MAX_ITERATIONS: Final = 20
+LOOP_DEFAULT_ITERATIONS: Final = 5

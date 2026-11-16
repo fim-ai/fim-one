@@ -33,6 +33,8 @@ from pydantic import (
 )
 
 from .limits import (
+    LOOP_DEFAULT_ITERATIONS,
+    LOOP_MAX_ITERATIONS,
     INTENT_MAX_DESCRIPTION_CHARS,
     INTENT_MAX_INSTRUCTIONS_CHARS,
     INTENT_MAX_INTENTS,
@@ -67,6 +69,7 @@ NODE_TYPE_NAMES: dict[NodeType, str] = {
     NodeType.VARIABLE_AGGREGATOR: "variableAggregator",
     NodeType.TEXT_PROCESS: "textProcess",
     NodeType.INTENT_CLASSIFIER: "intentClassifier",
+    NodeType.LOOP: "loop",
 }
 NODE_TYPES_BY_NAME: dict[str, NodeType] = {v: k for k, v in NODE_TYPE_NAMES.items()}
 
@@ -351,6 +354,36 @@ class IterationNodeData(NodeDataBase):
     on_item_error: Literal["stop", "skip"] = "stop"
 
 
+class LoopCondition(BaseModel):
+    """When a Loop step stops before its last round.
+
+    ``variable`` is ``output`` (what the step returned this round), a path
+    into it (``output.done``) or any variable of the run.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    variable: str = "output"
+    operator: Literal[
+        "==", "!=", ">", "<", ">=", "<=", "contains", "not_contains", "is_empty", "is_not_empty"
+    ] = "=="
+    value: Any = ""
+
+
+class LoopNodeData(NodeDataBase):
+    """Run ``step`` again and again, at most ``max_iterations`` times.
+
+    Inside the step, ``{{index}}`` is the round, from 0, and
+    ``{{previous}}`` what the step returned the round before (empty in the
+    first). With ``until``, the loop stops after the first round whose
+    output meets the condition.
+    """
+
+    step: SubStep | None = None
+    max_iterations: int = Field(default=LOOP_DEFAULT_ITERATIONS, ge=1, le=LOOP_MAX_ITERATIONS)
+    until: LoopCondition | None = None
+
+
 def sub_step_of(raw_node: Any) -> tuple[NodeType, dict[str, Any]] | None:
     """The step a v2 node dict holds: its engine type and data, or ``None``."""
     data = raw_node.get("data") if isinstance(raw_node, dict) else None
@@ -543,6 +576,11 @@ class IntentClassifierNode(_NodeBase):
     data: IntentClassifierNodeData = Field(default_factory=IntentClassifierNodeData)
 
 
+class LoopNode(_NodeBase):
+    type: Literal["loop"]
+    data: LoopNodeData = Field(default_factory=LoopNodeData)
+
+
 class VariableAggregatorNode(_NodeBase):
     type: Literal["variableAggregator"]
     data: VariableAggregatorNodeData = Field(default_factory=VariableAggregatorNodeData)
@@ -562,7 +600,8 @@ WorkflowNodeV2 = Annotated[
     | IterationNode
     | VariableAggregatorNode
     | TextProcessNode
-    | IntentClassifierNode,
+    | IntentClassifierNode
+    | LoopNode,
     Field(discriminator="type"),
 ]
 
@@ -582,6 +621,7 @@ NODE_MODELS: dict[str, type[_NodeBase]] = {
     "variableAggregator": VariableAggregatorNode,
     "textProcess": TextProcessNode,
     "intentClassifier": IntentClassifierNode,
+    "loop": LoopNode,
 }
 
 

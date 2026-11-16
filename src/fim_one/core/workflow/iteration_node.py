@@ -24,8 +24,21 @@ import time
 from typing import Any
 
 from .blueprint_v2 import NODE_TYPES_BY_NAME, SUB_STEP_TYPES
-from .limits import BATCH_MAX_CONCURRENCY, BATCH_MAX_ITEMS, BATCH_MAX_OUTPUT_BYTES
-from .nodes import NodeExecutor, _missing_identity, _ms_since, _store_output
+from .limits import (
+    BATCH_MAX_CONCURRENCY,
+    BATCH_MAX_ITEMS,
+    BATCH_MAX_OUTPUT_BYTES,
+    LOOP_DEFAULT_ITERATIONS,
+    LOOP_MAX_ITERATIONS,
+)
+from .nodes import (
+    NodeExecutor,
+    _compare,
+    _lookup_variable,
+    _missing_identity,
+    _ms_since,
+    _store_output,
+)
 from .parser import parse_timeout_ms
 from .types import ExecutionContext, NodeResult, NodeStatus, NodeType, WorkflowNodeDef
 from .variable_store import VARIABLE_REFERENCE, VariableStore
@@ -264,6 +277,122 @@ class IterationExecutor:
         summary = f"Ran {len(items)} items"
         if errors:
             summary += f", {len(errors)} failed and were skipped"
+        return NodeResult(
+            node_id=node.id,
+            status=NodeStatus.COMPLETED,
+            output=summary,
+            duration_ms=_ms_since(t0),
+        )
+
+
+def round_variables(node_id: str, index: int, previous: Any) -> dict[str, Any]:
+    """What the held step can refer to in one round of a loop."""
+    variables: dict[str, Any] = {
+        "index": index,
+        "previous": previous,
+        f"{node_id}.index": index,
+        f"{node_id}.previous": previous,
+    }
+    if isinstance(previous, dict):
+        for key, value in previous.items():
+            if isinstance(key, str) and _IDENTIFIER.fullmatch(key):
+                variables[f"previous.{key}"] = value
+    return variables
+
+
+class LoopExecutor:
+    """Run the held step round after round.
+
+    Node data: ``step`` (``{type, data}``), ``max_iterations`` and
+    ``until`` (``{variable, operator, value}`` or nothing). Output: what
+    the last round returned. ``outputs`` lists every round's output,
+    ``iterations`` counts the rounds, and ``condition_met`` says whether
+    ``until`` was met (always false without one): a loop that used up its
+    rounds without meeting it completes, and what follows can branch on
+    that.
+
+    A round that fails fails the step. Like in a Batch step, the held step
+    cannot wait for a person.
+    """
+
+    @staticmethod
+    def output_schema() -> list[dict[str, str]]:
+        return [
+            {"name": "output", "type": "object", "description": "The last round's output"},
+            {"name": "outputs", "type": "array", "description": "Every round's output"},
+            {"name": "iterations", "type": "number", "description": "Rounds run"},
+            {"name": "condition_met", "type": "boolean", "description": "Whether the stop condition was met"},
+        ]
+
+    async def execute(
+        self,
+        node: WorkflowNodeDef,
+        store: VariableStore,
+        context: ExecutionContext,
+    ) -> NodeResult:
+        t0 = time.time()
+        if (failed := _missing_identity(node, context, t0)) is not None:
+            return failed
+
+        def failure(error: str) -> NodeResult:
+            return NodeResult(
+                node_id=node.id, status=NodeStatus.FAILED, error=error, duration_ms=_ms_since(t0)
+            )
+
+        held = held_step(node)
+        if held is None:
+            return failure("Loop step has no step to run")
+        step_type, step_data = held
+        try:
+            rounds = int(node.data.get("max_iterations") or LOOP_DEFAULT_ITERATIONS)
+        except (TypeError, ValueError):
+            rounds = LOOP_DEFAULT_ITERATIONS
+        rounds = max(1, min(rounds, LOOP_MAX_ITERATIONS))
+        until = node.data.get("until")
+        until = until if isinstance(until, dict) else None
+
+        shared = await store.snapshot()
+        # What the condition may read: the run's variables, without the
+        # author's environment variables.
+        readable = {key: value for key, value in shared.items() if not key.startswith("env.")}
+        outputs: list[Any] = []
+        output_bytes = 0
+        previous: Any = ""
+        met = False
+        for index in range(rounds):
+            if (over := await run_is_over(context)) is not None:
+                return failure(over)
+            variables = {**shared, **round_variables(node.id, index, previous)}
+            try:
+                output = await run_held_step(node, step_type, step_data, variables, context)
+            except SubStepError as round_failed:
+                return failure(f"Round {index} failed: {round_failed.detail}")
+            output_bytes += len(json.dumps(output, ensure_ascii=False, default=str))
+            if output_bytes > BATCH_MAX_OUTPUT_BYTES:
+                return failure(
+                    f"The rounds' outputs together are larger than {BATCH_MAX_OUTPUT_BYTES} bytes"
+                )
+            outputs.append(output)
+            previous = output
+            if until is not None:
+                actual = _lookup_variable(
+                    {**readable, "output": output, "index": index},
+                    str(until.get("variable") or "output"),
+                )
+                try:
+                    met = _compare(actual, str(until.get("operator") or "=="), until.get("value"))
+                except ValueError as problem:
+                    return failure(f"Loop condition error: {problem}")
+                if met:
+                    break
+
+        await _store_output(node, store, previous)
+        await store.set(f"{node.id}.outputs", outputs)
+        await store.set(f"{node.id}.iterations", len(outputs))
+        await store.set(f"{node.id}.condition_met", met)
+        summary = f"Ran {len(outputs)} rounds"
+        if until is not None:
+            summary += "; the stop condition was met" if met else "; the stop condition was not met"
         return NodeResult(
             node_id=node.id,
             status=NodeStatus.COMPLETED,
