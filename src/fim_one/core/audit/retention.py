@@ -139,6 +139,23 @@ def _aware(moment: datetime) -> datetime:
 _RETRY_AFTER_FAILURE = timedelta(hours=1)
 
 
+def _alert_sweep_finished(counts: dict[str, int], failed: list[str]) -> None:
+    """Raise the ``retention_sweep`` alert with what the sweep removed."""
+    from fim_one.core.alerts import RETENTION_SWEEP, emit_alert
+
+    emit_alert(
+        RETENTION_SWEEP,
+        subject_type="system",
+        subject_id="audit_retention",
+        subject_name="audit retention sweep",
+        details={
+            "outcome": "failed" if failed else "success",
+            "removed": dict(counts),
+            "failed_tables": list(failed),
+        },
+    )
+
+
 class AuditRetentionSweeper:
     """Removes audit records older than their retention period, once a day.
 
@@ -202,6 +219,7 @@ class AuditRetentionSweeper:
             self._not_before = moment + self._wait
             counts, failed, ran = await self._remove_expired(moment)
             recorded = await self._leave_a_record(counts, failed)
+            _alert_sweep_finished(counts, failed)
             if not recorded and set(failed) >= set(ran):
                 # Nothing was swept and nothing says so: the database went
                 # away during the sweep. Try again at the next check

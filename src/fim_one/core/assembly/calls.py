@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable, Mapping
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 from .mcp_address import strip_url_secrets
@@ -121,9 +122,22 @@ def call_recorder(
                         success=call.get("success", False),
                         error_message=strip_url_secrets(call.get("error_message")),
                         scope_rules_applied=call.get("scope_rules_applied"),
+                        # Set here, to the microsecond: SQLite's server default
+                        # has whole seconds, and the failure-streak check
+                        # orders a resource's calls by this column.
+                        created_at=datetime.now(UTC),
                     )
                 )
                 await session.commit()
+                if not call.get("success", False):
+                    await _alert_on_repeated_failures(
+                        session,
+                        kind=kind,
+                        connector_id=connector_id,
+                        mcp_server_id=mcp_server_id,
+                        name=_fit(call.get("connector_name"), 200),
+                        status=call.get("response_status"),
+                    )
         except Exception as exc:
             # WARNING, so that an audit write that fails every time is seen.
             # Only the error's type: its text can echo the row (the URL
@@ -131,3 +145,55 @@ def call_recorder(
             logger.warning("Failed to record a %s call: %s", kind, type(exc).__name__)
 
     return _record
+
+
+async def _alert_on_repeated_failures(
+    session: Any,
+    *,
+    kind: RecordKind,
+    connector_id: str | None,
+    mcp_server_id: str | None,
+    name: str,
+    status: Any,
+) -> None:
+    """Raise ``call_failures`` when the resource's last N recorded calls all failed.
+
+    N is :data:`fim_one.core.alerts.CONSECUTIVE_CALL_FAILURES`; the alert
+    names the resource, never the call's arguments or error text.
+    """
+    from sqlalchemy import select
+
+    from fim_one.core.alerts import CALL_FAILURES, CONSECUTIVE_CALL_FAILURES, emit_alert
+    from fim_one.db.models.connector_call_log import ConnectorCallLog
+
+    resource_id = mcp_server_id if kind == "mcp" else connector_id
+    if not resource_id:
+        return
+    column = (
+        ConnectorCallLog.mcp_server_id if kind == "mcp" else ConnectorCallLog.connector_id
+    )
+    try:
+        recent = (
+            await session.scalars(
+                select(ConnectorCallLog.success)
+                .where(column == resource_id)
+                .order_by(ConnectorCallLog.created_at.desc(), ConnectorCallLog.id.desc())
+                .limit(CONSECUTIVE_CALL_FAILURES)
+            )
+        ).all()
+    except Exception as exc:
+        logger.warning("Call failure alert check failed: %s", type(exc).__name__)
+        return
+    if len(recent) < CONSECUTIVE_CALL_FAILURES or any(recent):
+        return
+    emit_alert(
+        CALL_FAILURES,
+        subject_type="mcp_server" if kind == "mcp" else "connector",
+        subject_id=resource_id,
+        subject_name=name or None,
+        details={
+            "kind": kind,
+            "consecutive_failures": CONSECUTIVE_CALL_FAILURES,
+            "last_status": status if isinstance(status, int) else None,
+        },
+    )

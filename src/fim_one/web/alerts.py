@@ -1,0 +1,511 @@
+"""Platform alerts, POSTed to the alert webhooks platform administrators configure.
+
+A signal source calls :func:`emit_alert` (or, from the core packages that
+may not import the web layer, :func:`fim_one.core.alerts.emit_alert`, which
+forwards here). It returns at once: the alert is
+de-duplicated, looked up against the webhooks subscribed to its category
+and delivered in a background task, so the request or loop that raised it
+is never held up and never fails because of it.
+
+Categories (:data:`CATEGORIES`) and when they fire:
+
+- ``quota_exhausted``: a model call was refused because the user's token
+  quota is used up (``core.assembly.quota.check_quota``).
+- ``call_failures``: the last :data:`CONSECUTIVE_CALL_FAILURES` recorded
+  calls to one connector, database connector or MCP server all failed
+  (``core.assembly.calls``).
+- ``login_locked``: an account's password sign-in was locked after too many
+  wrong passwords (``web.api.auth``).
+- ``retention_sweep``: the daily audit retention sweep finished
+  (``core.audit.retention``), with what it removed and what failed.
+- ``background_task_exited``: one of the service's background loops ended
+  while the service was running (:func:`watch_background_loop`).
+
+The same category and subject alert at most once per window
+(:attr:`Category.window`), across processes: the window is a row of the
+shared rate-window table. Windows are aligned to the clock (a 24-hour
+window is a UTC day).
+
+Requests are JSON, signed when the webhook has a secret::
+
+    X-FIM-Alert-Id: <alert id, the same on every retry>
+    X-FIM-Alert-Category: <category>
+    X-FIM-Timestamp: <unix seconds of this attempt>
+    X-FIM-Signature: sha256=<hex HMAC-SHA256(secret, "<timestamp>." + raw body)>
+
+Delivery goes through the SSRF-safe client (every connection's address is
+checked, DNS pinned), follows no redirect, and is tried
+:data:`DELIVERY_ATTEMPTS` times with :data:`RETRY_DELAYS` in between on a
+network error, a 429 or a 5xx. Each delivery updates the webhook's
+``last_delivery_*`` columns and writes an ``alert_webhook.delivery`` audit
+event.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import json
+import logging
+import os
+import time
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import httpx
+
+from fim_one.core.alerts import (
+    BACKGROUND_TASK_EXITED,
+    CALL_FAILURES,
+    CONSECUTIVE_CALL_FAILURES,
+    LOGIN_LOCKED,
+    QUOTA_EXHAUSTED,
+    RETENTION_SWEEP,
+    set_alert_sink,
+)
+
+__all__ = [
+    "BACKGROUND_TASK_EXITED",
+    "CALL_FAILURES",
+    "CATEGORIES",
+    "CONSECUTIVE_CALL_FAILURES",
+    "LOGIN_LOCKED",
+    "QUOTA_EXHAUSTED",
+    "RETENTION_SWEEP",
+    "TEST",
+    "DeliveryResult",
+    "build_payload",
+    "deliver",
+    "emit_alert",
+    "refresh_subscriptions",
+    "sign",
+    "stop_watching",
+    "watch_background_loop",
+]
+
+logger = logging.getLogger(__name__)
+
+TEST = "test"
+
+
+@dataclass(frozen=True)
+class Category:
+    key: str
+    title: str
+    # The same category and subject alert at most once per window.
+    window: timedelta
+
+
+CATEGORIES: dict[str, Category] = {
+    c.key: c
+    for c in (
+        Category(QUOTA_EXHAUSTED, "Token quota used up", timedelta(hours=24)),
+        Category(CALL_FAILURES, "Repeated call failures", timedelta(hours=1)),
+        Category(LOGIN_LOCKED, "Account locked after failed sign-ins", timedelta(hours=1)),
+        Category(RETENTION_SWEEP, "Retention sweep finished", timedelta(hours=20)),
+        Category(BACKGROUND_TASK_EXITED, "Background task stopped", timedelta(hours=1)),
+    )
+}
+
+#: How long this process trusts its list of subscribed categories.
+SUBSCRIPTIONS_TTL_SECONDS = 60.0
+#: Alerts waiting to be delivered in this process; more are dropped and logged.
+MAX_PENDING = 100
+#: Subjects this process remembers having alerted about; older ones are dropped past it.
+MAX_REMEMBERED = 5000
+#: Webhooks a deployment may have.
+MAX_WEBHOOKS = 20
+#: Tries per delivery, and the pause before each retry.
+DELIVERY_ATTEMPTS = 3
+RETRY_DELAYS: tuple[float, ...] = (2.0, 8.0)
+#: Seconds one request may take (connect, send, read).
+DELIVERY_TIMEOUT_SECONDS = 5.0
+
+ALERT_ID_HEADER = "X-FIM-Alert-Id"
+CATEGORY_HEADER = "X-FIM-Alert-Category"
+TIMESTAMP_HEADER = "X-FIM-Timestamp"
+SIGNATURE_HEADER = "X-FIM-Signature"
+
+
+# ---------------------------------------------------------------------------
+# Which categories anyone listens to
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class _Subscriptions:
+    categories: frozenset[str] = frozenset()
+    # ``None`` until loaded: a process that never loads (a script, a test
+    # without the app's startup) raises no alerts.
+    loaded_at: float | None = None
+
+
+_subscriptions = _Subscriptions()
+# (category, subject id) -> monotonic time this process last let one through.
+_recent: dict[tuple[str, str], float] = {}
+_pending = 0
+
+
+async def refresh_subscriptions() -> None:
+    """Reload the categories the active webhooks receive."""
+    from sqlalchemy import select
+
+    from fim_one.db import create_session
+    from fim_one.db.models import AlertWebhook
+
+    async with create_session() as db:
+        rows = (
+            await db.scalars(
+                select(AlertWebhook.categories).where(AlertWebhook.is_active == True)  # noqa: E712
+            )
+        ).all()
+    found: set[str] = set()
+    for categories in rows:
+        if isinstance(categories, list):
+            found.update(str(c) for c in categories)
+    _subscriptions.categories = frozenset(found)
+    _subscriptions.loaded_at = time.monotonic()
+
+
+def _reset_for_tests() -> None:
+    global _pending
+    _subscriptions.categories = frozenset()
+    _subscriptions.loaded_at = None
+    _recent.clear()
+    _pending = 0
+
+
+# ---------------------------------------------------------------------------
+# Raising an alert
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Alert:
+    category: str
+    subject_type: str
+    subject_id: str
+    subject_name: str | None
+    details: dict[str, Any]
+    id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    occurred_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
+def emit_alert(
+    category: str,
+    *,
+    subject_type: str,
+    subject_id: str,
+    subject_name: str | None = None,
+    details: dict[str, Any] | None = None,
+) -> None:
+    """Raise an alert; returns at once and never raises for a known category.
+
+    *details* must hold no secret, token, tool argument or personal data
+    beyond a user's id and username (the payload goes to a third party).
+    """
+    global _pending
+    spec = CATEGORIES.get(category)
+    if spec is None:
+        raise ValueError(f"unknown alert category {category!r}")
+    try:
+        loaded_at = _subscriptions.loaded_at
+        if loaded_at is None:
+            return
+        now = time.monotonic()
+        stale = now - loaded_at > SUBSCRIPTIONS_TTL_SECONDS
+        if not stale and category not in _subscriptions.categories:
+            return
+        key = (category, subject_id)
+        last = _recent.get(key)
+        if last is not None and now - last < spec.window.total_seconds():
+            return
+        if _pending >= MAX_PENDING:
+            logger.warning("Alert %s dropped: %d alerts already waiting", category, _pending)
+            return
+        if len(_recent) >= MAX_REMEMBERED:
+            _forget_old(now)
+        _recent[key] = now
+        _pending += 1
+        from fim_one.core.utils import spawn_background
+
+        alert = Alert(
+            category=category,
+            subject_type=subject_type,
+            subject_id=subject_id,
+            subject_name=subject_name,
+            details=dict(details or {}),
+        )
+        spawn_background(_dispatch(alert, refresh=stale), name=f"alert:{category}")
+    except Exception as exc:
+        logger.warning("Alert %s not raised: %s", category, type(exc).__name__)
+
+
+def _forget_old(now: float) -> None:
+    """Drop remembered subjects whose window is over (the database still de-duplicates)."""
+    longest = max(c.window.total_seconds() for c in CATEGORIES.values())
+    for key, seen in list(_recent.items()):
+        if now - seen >= longest:
+            del _recent[key]
+    if len(_recent) >= MAX_REMEMBERED:
+        _recent.clear()
+
+
+async def _dispatch(alert: Alert, *, refresh: bool) -> None:
+    """De-duplicate across processes, then deliver to every subscribed webhook."""
+    global _pending
+    try:
+        from sqlalchemy import select
+
+        from fim_one.db import create_session
+        from fim_one.db.models import AlertWebhook, User
+        from fim_one.web.services.verification_codes import take_from_window
+
+        if refresh:
+            await refresh_subscriptions()
+        spec = CATEGORIES[alert.category]
+        async with create_session() as db:
+            hooks = [
+                hook
+                for hook in (
+                    await db.scalars(
+                        select(AlertWebhook).where(AlertWebhook.is_active == True)  # noqa: E712
+                    )
+                ).all()
+                if alert.category in (hook.categories or [])
+            ]
+            if not hooks:
+                _recent.pop((alert.category, alert.subject_id), None)
+                return
+            if not await take_from_window(
+                db,
+                scope="alert",
+                key=f"{alert.category}:{alert.subject_id}",
+                limit=1,
+                window=spec.window,
+            ):
+                return
+            name = alert.subject_name
+            if name is None and alert.subject_type == "user":
+                name = await db.scalar(select(User.username).where(User.id == alert.subject_id))
+            targets = [(hook.id, hook.name, hook.url, hook.secret) for hook in hooks]
+        body = build_payload(alert, subject_name=name)
+        await asyncio.gather(
+            *(
+                _deliver_and_record(hook_id, hook_name, url, secret, body, alert)
+                for hook_id, hook_name, url, secret in targets
+            )
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.warning("Alert %s not delivered: %s", alert.category, type(exc).__name__)
+    finally:
+        _pending = max(0, _pending - 1)
+
+
+def build_payload(alert: Alert, *, subject_name: str | None = None, test: bool = False) -> bytes:
+    """The JSON body of *alert*, as the bytes that are signed and sent."""
+    spec = CATEGORIES.get(alert.category)
+    payload = {
+        "id": alert.id,
+        "category": alert.category,
+        "title": spec.title if spec else "Test alert",
+        "occurred_at": alert.occurred_at.isoformat().replace("+00:00", "Z"),
+        "source": os.getenv("APP_NAME", "FIM One"),
+        "test": test,
+        "subject": {
+            "type": alert.subject_type,
+            "id": alert.subject_id,
+            "name": subject_name if subject_name is not None else alert.subject_name,
+        },
+        "details": alert.details,
+    }
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+# ---------------------------------------------------------------------------
+# Delivery
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class DeliveryResult:
+    ok: bool
+    attempts: int
+    status_code: int | None = None
+    # A short reason, never the response body.
+    error: str | None = None
+
+
+def sign(secret: str, timestamp: str, body: bytes) -> str:
+    """The ``X-FIM-Signature`` value: ``sha256=`` + hex HMAC of ``"<timestamp>." + body``."""
+    mac = hmac.new(secret.encode("utf-8"), timestamp.encode("ascii") + b"." + body, hashlib.sha256)
+    return "sha256=" + mac.hexdigest()
+
+
+def _default_client() -> httpx.AsyncClient:
+    from fim_one.core.security import get_safe_async_client
+
+    return get_safe_async_client(timeout=DELIVERY_TIMEOUT_SECONDS, follow_redirects=False)
+
+
+#: Builds the HTTP client of one attempt; tests swap in a mock transport.
+client_factory: Callable[[], httpx.AsyncClient] = _default_client
+
+
+async def deliver(
+    url: str,
+    secret: str | None,
+    body: bytes,
+    *,
+    alert_id: str,
+    category: str,
+    attempts: int = DELIVERY_ATTEMPTS,
+) -> DeliveryResult:
+    """POST *body* to *url*, retrying a network error, a 429 or a 5xx."""
+    error: str | None = None
+    status: int | None = None
+    tries = max(1, attempts)
+    for attempt in range(tries):
+        if attempt:
+            await asyncio.sleep(RETRY_DELAYS[min(attempt - 1, len(RETRY_DELAYS) - 1)])
+        timestamp = str(int(time.time()))
+        headers = {
+            "Content-Type": "application/json",
+            "User-Agent": "FIM-One-Alerts/1",
+            ALERT_ID_HEADER: alert_id,
+            CATEGORY_HEADER: category,
+            TIMESTAMP_HEADER: timestamp,
+        }
+        if secret:
+            headers[SIGNATURE_HEADER] = sign(secret, timestamp, body)
+        retry = False
+        try:
+            async with client_factory() as client:
+                response = await client.post(url, content=body, headers=headers)
+        except ValueError:
+            # The SSRF transport refused the address (or a redirect target).
+            return DeliveryResult(False, attempt + 1, None, "address not allowed")
+        except httpx.TimeoutException:
+            status, error, retry = None, "timed out", True
+        except httpx.HTTPError as exc:
+            status, error, retry = None, f"connection failed ({type(exc).__name__})", True
+        else:
+            status = response.status_code
+            if 200 <= status < 300:
+                return DeliveryResult(True, attempt + 1, status, None)
+            if 300 <= status < 400:
+                reason = f"redirect not followed (HTTP {status})"
+                return DeliveryResult(False, attempt + 1, status, reason)
+            error = f"HTTP {status}"
+            retry = status == 429 or status >= 500
+        if not retry:
+            return DeliveryResult(False, attempt + 1, status, error)
+    return DeliveryResult(False, tries, status, error)
+
+
+async def record_delivery(
+    hook_id: str,
+    hook_name: str,
+    category: str,
+    result: DeliveryResult,
+    *,
+    action: str | None = None,
+    actor: Any = None,
+) -> None:
+    """Store how a delivery went: on the webhook row and as an audit event."""
+    from sqlalchemy import update
+
+    from fim_one.core.audit import actions
+    from fim_one.core.audit import writer as audit
+    from fim_one.db import create_session
+    from fim_one.db.models import AlertWebhook
+
+    try:
+        async with create_session() as db:
+            await db.execute(
+                update(AlertWebhook)
+                .where(AlertWebhook.id == hook_id)
+                .values(
+                    last_delivery_at=datetime.now(UTC),
+                    last_delivery_ok=result.ok,
+                    last_delivery_error=(result.error or None) and str(result.error)[:300],
+                )
+                .execution_options(synchronize_session=False)
+            )
+            await audit.record(
+                action or actions.ALERT_WEBHOOK_DELIVERY,
+                actor=actor or audit.system_actor("alerts"),
+                target_type="alert_webhook",
+                target_id=hook_id,
+                target_label=hook_name,
+                outcome="success" if result.ok else "failed",
+                detail=(
+                    f"category={category}; attempts={result.attempts}; "
+                    f"status={result.status_code if result.status_code is not None else '-'}"
+                    + (f"; error={result.error}" if result.error else "")
+                ),
+                db=db,
+            )
+            await db.commit()
+    except Exception as exc:
+        logger.warning("Alert delivery not recorded: %s", type(exc).__name__)
+
+
+async def _deliver_and_record(
+    hook_id: str, hook_name: str, url: str, secret: str | None, body: bytes, alert: Alert
+) -> None:
+    result = await deliver(url, secret, body, alert_id=alert.id, category=alert.category)
+    if not result.ok:
+        logger.warning(
+            "Alert %s to webhook %s failed after %d attempt(s): %s",
+            alert.category, hook_id, result.attempts, result.error,
+        )
+    await record_delivery(hook_id, hook_name, alert.category, result)
+
+
+# ---------------------------------------------------------------------------
+# Background loops that stop
+# ---------------------------------------------------------------------------
+
+_watched: set[asyncio.Task[Any]] = set()
+
+
+def watch_background_loop(task: asyncio.Task[Any], name: str) -> None:
+    """Raise ``background_task_exited`` if *task* ends before :func:`stop_watching`."""
+    _watched.add(task)
+
+    def _on_done(t: asyncio.Task[Any]) -> None:
+        if t not in _watched:
+            return
+        _watched.discard(t)
+        if t.cancelled():
+            error: str | None = "cancelled"
+        else:
+            exc = t.exception()
+            error = type(exc).__name__ if exc is not None else None
+        emit_alert(
+            BACKGROUND_TASK_EXITED,
+            subject_type="background_task",
+            subject_id=name,
+            subject_name=name,
+            details={"error": error},
+        )
+
+    task.add_done_callback(_on_done)
+
+
+def stop_watching() -> None:
+    """The service is shutting down: loops that end now are not alerts."""
+    _watched.clear()
+
+
+# Code that may not import the web layer raises alerts through
+# ``fim_one.core.alerts``; looked up at call time, so a test can replace
+# :func:`emit_alert`.
+set_alert_sink(lambda category, **fields: emit_alert(category, **fields))

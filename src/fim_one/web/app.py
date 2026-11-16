@@ -64,6 +64,7 @@ from .api.admin_schedules import router as admin_schedules_router
 from .api.admin_analytics import router as admin_analytics_router
 from .api.admin_resources_overview import router as admin_resources_overview_router
 from .api.admin_notifications import router as admin_notifications_router
+from .api.admin_alert_webhooks import router as admin_alert_webhooks_router
 from .api.admin_batch import router as admin_batch_router
 from .api.admin_market import router as admin_market_router
 from .api.agents import router as agents_router
@@ -308,6 +309,25 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
     subscription_lifecycle_task = start_lifecycle_loop()
     logger.info("Subscription lifecycle background task created")
 
+    # Alert webhooks: which categories anyone receives (reloaded every
+    # minute while alerts come in), and an alert when a loop above ends
+    # while the service is running.
+    from fim_one.web import alerts
+
+    try:
+        await alerts.refresh_subscriptions()
+    except Exception:
+        logger.exception("Alert webhooks could not be loaded (non-fatal)")
+    for loop_task, loop_name in (
+        (scheduler_task, "workflow_scheduler"),
+        (cleanup_task, "workflow_run_cleaner"),
+        (audit_retention_task, "audit_retention_sweeper"),
+        (run_supervisor_task, "workflow_run_supervisor"),
+        (confirmation_expirer_task, "confirmation_request_expirer"),
+        (subscription_lifecycle_task, "subscription_lifecycle"),
+    ):
+        alerts.watch_background_loop(loop_task, loop_name)
+
     yield
 
     # Graceful shutdown: stop sweepers, scheduler, then dispose the DB.
@@ -315,6 +335,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
     # and the shutdown goes on (core.utils.stop_background).
     from fim_one.core.tool.sandbox.docker_backend import finish_cleanups
     from fim_one.core.utils import stop_background
+
+    # Loops stopped from here on are not alerts.
+    alerts.stop_watching()
 
     # First: sandbox containers whose run ended early and whose removal is
     # still under way are not left behind by the exit. Done before the other
@@ -614,6 +637,7 @@ def create_app() -> FastAPI:
     app.include_router(admin_analytics_router)
     app.include_router(admin_resources_overview_router)
     app.include_router(admin_notifications_router)
+    app.include_router(admin_alert_webhooks_router)
     app.include_router(admin_batch_router)
     app.include_router(admin_market_router)
     app.include_router(chat_router)
