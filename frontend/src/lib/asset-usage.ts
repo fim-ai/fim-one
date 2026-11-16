@@ -1,5 +1,7 @@
 /** Asset reuse statistics: the shapes the three endpoints answer with. */
 
+import { type QueryReader, parseEnumParam, parsePageParam, withFilterParams } from "@/lib/url-filters"
+
 export const ASSET_USAGE_TYPES = ["agent", "skill", "workflow", "mcp_server", "connector"] as const
 export type AssetUsageType = (typeof ASSET_USAGE_TYPES)[number]
 
@@ -30,6 +32,11 @@ export interface AssetUsageItem {
   users: number | null
   last_used_at: string | null
   orgs: AssetUsageOrg[]
+  /**
+   * Owner view only: the organizations the owner is not a member of, merged
+   * into one total. Null in the admin and organization views.
+   */
+  other_orgs: { count: number; subscribers: number; calls: number } | null
 }
 
 export interface AssetUsagePage {
@@ -77,4 +84,51 @@ export function assetUsageQuery(params: {
   if (q) query.set("q", q)
   if (params.resourceId) query.set("resource_id", params.resourceId)
   return query.toString()
+}
+
+/** What the reuse panel is filtered by. */
+export interface AssetUsageFilters {
+  type: AssetUsageType
+  period: AssetUsagePeriod
+  q: string
+  page: number
+}
+
+export const DEFAULT_ASSET_USAGE_FILTERS: AssetUsageFilters = { type: "agent", period: "30d", q: "", page: 1 }
+
+/** Query parameter names when the filters live in the URL. */
+export const ASSET_USAGE_URL_KEYS = {
+  type: "usageType",
+  period: "usagePeriod",
+  q: "usageQ",
+  page: "usagePage",
+} as const
+
+export function readAssetUsageFilters(params: QueryReader): AssetUsageFilters {
+  const d = DEFAULT_ASSET_USAGE_FILTERS
+  return {
+    type: parseEnumParam(params.get(ASSET_USAGE_URL_KEYS.type), ASSET_USAGE_TYPES, d.type),
+    period: parseEnumParam(params.get(ASSET_USAGE_URL_KEYS.period), ASSET_USAGE_PERIODS, d.period),
+    q: params.get(ASSET_USAGE_URL_KEYS.q) ?? d.q,
+    page: parsePageParam(params.get(ASSET_USAGE_URL_KEYS.page)),
+  }
+}
+
+export function writeAssetUsageFilters(
+  current: QueryReader & { toString(): string },
+  filters: AssetUsageFilters,
+): URLSearchParams {
+  const d = DEFAULT_ASSET_USAGE_FILTERS
+  const k = ASSET_USAGE_URL_KEYS
+  return withFilterParams(current, [
+    { key: k.type, value: filters.type, defaultValue: d.type },
+    { key: k.period, value: filters.period, defaultValue: d.period },
+    { key: k.q, value: filters.q, defaultValue: d.q },
+    { key: k.page, value: filters.page, defaultValue: d.page },
+  ])
+}
+
+/** The combined row of other organizations, or null when there is none to show. */
+export function otherOrgsRow(item: Pick<AssetUsageItem, "other_orgs">): AssetUsageItem["other_orgs"] {
+  return item.other_orgs && item.other_orgs.count > 0 ? item.other_orgs : null
 }

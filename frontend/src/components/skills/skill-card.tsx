@@ -105,6 +105,10 @@ export function SkillCard({
                   {t("forkSkill")}
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem onClick={() => setUsageOpen(true)}>
+                <BarChart3 className="h-4 w-4" />
+                {tu("menuItem")}
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={() => isPublished ? onUnpublish(skill.id) : onPublish(skill.id)}>
                 {isPublished ? <GlobeLock className="h-4 w-4" /> : <Globe className="h-4 w-4" />}
                 {isPublished ? tc("unpublish") : tc("publish")}
@@ -115,10 +119,6 @@ export function SkillCard({
                   {to("resubmit")}
                 </DropdownMenuItem>
               )}
-              <DropdownMenuItem onClick={() => setUsageOpen(true)}>
-                <BarChart3 className="h-4 w-4" />
-                {tu("menuItem")}
-              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onClick={() => onDelete(skill.id)}>
                 <Trash2 className="h-4 w-4" />

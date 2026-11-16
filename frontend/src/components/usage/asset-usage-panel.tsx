@@ -1,8 +1,9 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useTranslations } from "next-intl"
-import { Building2, Loader2, MoreHorizontal, Search } from "lucide-react"
+import { Building2, Loader2, MoreHorizontal, RefreshCw, Search } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -32,13 +33,17 @@ import { apiFetch } from "@/lib/api"
 import {
   ASSET_USAGE_PERIODS,
   ASSET_USAGE_TYPES,
+  DEFAULT_ASSET_USAGE_FILTERS,
+  type AssetUsageFilters,
   type AssetUsageItem,
   type AssetUsagePage,
   type AssetUsagePeriod,
-  type AssetUsageType,
   assetUsageQuery,
   assetUsageTypeLabelKey,
   callsHintKey,
+  otherOrgsRow,
+  readAssetUsageFilters,
+  writeAssetUsageFilters,
 } from "@/lib/asset-usage"
 import { getErrorMessage } from "@/lib/error-utils"
 import { cn } from "@/lib/utils"
@@ -48,6 +53,11 @@ const PAGE_SIZE = 20
 interface AssetUsagePanelProps {
   /** ``/api/admin/asset-usage`` or ``/api/orgs/{id}/asset-usage``. */
   endpoint: string
+  /**
+   * Keep type, period, search and page in the URL query. For a page; leave
+   * off inside an overlay. Needs a ``<Suspense>`` boundary above it.
+   */
+  syncToUrl?: boolean
 }
 
 /**
@@ -55,41 +65,83 @@ interface AssetUsagePanelProps {
  * Which assets and which numbers is the server's decision; this renders
  * what comes back.
  */
-export function AssetUsagePanel({ endpoint }: AssetUsagePanelProps) {
+export function AssetUsagePanel({ endpoint, syncToUrl = false }: AssetUsagePanelProps) {
+  return syncToUrl ? <UrlAssetUsagePanel endpoint={endpoint} /> : <LocalAssetUsagePanel endpoint={endpoint} />
+}
+
+function LocalAssetUsagePanel({ endpoint }: { endpoint: string }) {
+  const [filters, setFilters] = useState<AssetUsageFilters>(DEFAULT_ASSET_USAGE_FILTERS)
+  return <AssetUsagePanelView endpoint={endpoint} filters={filters} onFiltersChange={setFilters} />
+}
+
+function UrlAssetUsagePanel({ endpoint }: { endpoint: string }) {
+  const searchParams = useSearchParams()
+  const router = useRouter()
+  const pathname = usePathname()
+  const filters = useMemo(() => readAssetUsageFilters(searchParams), [searchParams])
+  const onFiltersChange = useCallback(
+    (next: AssetUsageFilters) => {
+      const query = writeAssetUsageFilters(searchParams, next).toString()
+      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false })
+    },
+    [searchParams, router, pathname],
+  )
+  return <AssetUsagePanelView endpoint={endpoint} filters={filters} onFiltersChange={onFiltersChange} />
+}
+
+interface AssetUsagePanelViewProps {
+  endpoint: string
+  filters: AssetUsageFilters
+  onFiltersChange: (filters: AssetUsageFilters) => void
+}
+
+function AssetUsagePanelView({ endpoint, filters, onFiltersChange }: AssetUsagePanelViewProps) {
   const t = useTranslations("assetUsage")
   const tc = useTranslations("common")
   const tError = useTranslations("errors")
   const { formatDate } = useDateFormatter()
 
-  const [type, setType] = useState<AssetUsageType>("agent")
-  const [period, setPeriod] = useState<AssetUsagePeriod>("30d")
-  const [search, setSearch] = useState("")
-  const [page, setPage] = useState(1)
+  const { type, period, q: search, page } = filters
   const [data, setData] = useState<AssetUsagePage | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [orgsOf, setOrgsOf] = useState<AssetUsageItem | null>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Only the latest request may set the state; an older answer is dropped.
+  const requestSeq = useRef(0)
+  // The debounced search applies to the filters current when it fires.
+  const filtersRef = useRef(filters)
+  useEffect(() => { filtersRef.current = filters }, [filters])
 
   const load = useCallback(async () => {
+    const seq = ++requestSeq.current
     setIsLoading(true)
+    setLoadFailed(false)
     try {
       const query = assetUsageQuery({ type, period, page, size: PAGE_SIZE, q: search })
-      setData(await apiFetch<AssetUsagePage>(`${endpoint}?${query}`))
+      const result = await apiFetch<AssetUsagePage>(`${endpoint}?${query}`)
+      if (seq !== requestSeq.current) return
+      setData(result)
     } catch (err) {
+      if (seq !== requestSeq.current) return
+      setData(null)
+      setLoadFailed(true)
       toast.error(getErrorMessage(err, tError))
     } finally {
-      setIsLoading(false)
+      if (seq === requestSeq.current) setIsLoading(false)
     }
   }, [endpoint, type, period, page, search, tError])
 
   useEffect(() => { load() }, [load])
-  useEffect(() => () => { if (debounceRef.current) clearTimeout(debounceRef.current) }, [])
+  useEffect(() => () => {
+    requestSeq.current++
+    if (debounceRef.current) clearTimeout(debounceRef.current)
+  }, [])
 
   const handleSearchChange = (value: string) => {
     if (debounceRef.current) clearTimeout(debounceRef.current)
     debounceRef.current = setTimeout(() => {
-      setSearch(value)
-      setPage(1)
+      onFiltersChange({ ...filtersRef.current, q: value, page: 1 })
     }, 300)
   }
 
@@ -103,7 +155,7 @@ export function AssetUsagePanel({ endpoint }: AssetUsagePanelProps) {
           <button
             key={name}
             type="button"
-            onClick={() => { setType(name); setPage(1) }}
+            onClick={() => onFiltersChange({ ...filters, type: name, page: 1 })}
             className={cn(
               "px-3 py-1.5 text-sm rounded-sm transition-colors font-medium",
               type === name
@@ -123,10 +175,11 @@ export function AssetUsagePanel({ endpoint }: AssetUsagePanelProps) {
             placeholder={t("searchPlaceholder")}
             aria-label={t("searchPlaceholder")}
             className="pl-9"
+            defaultValue={search}
             onChange={(e) => handleSearchChange(e.target.value)}
           />
         </div>
-        <Select value={period} onValueChange={(v) => { setPeriod(v as AssetUsagePeriod); setPage(1) }}>
+        <Select value={period} onValueChange={(v) => onFiltersChange({ ...filters, period: v as AssetUsagePeriod, page: 1 })}>
           <SelectTrigger className="w-40" aria-label={t("period")}>
             <SelectValue />
           </SelectTrigger>
@@ -142,6 +195,8 @@ export function AssetUsagePanel({ endpoint }: AssetUsagePanelProps) {
         <div className="flex items-center justify-center py-16">
           <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
         </div>
+      ) : loadFailed ? (
+        <LoadFailed message={t("loadFailed")} retryLabel={tc("retry")} onRetry={load} />
       ) : items.length === 0 ? (
         <div className="rounded-md border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
           {t("noAssets")}
@@ -207,11 +262,11 @@ export function AssetUsagePanel({ endpoint }: AssetUsagePanelProps) {
         <div className="flex items-center justify-between text-sm text-muted-foreground">
           <span>{t("totalItems", { count: data?.total ?? 0 })}</span>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+            <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => onFiltersChange({ ...filters, page: Math.max(1, page - 1) })}>
               {tc("previous")}
             </Button>
             <span>{t("pageOf", { page, pages })}</span>
-            <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => setPage((p) => Math.min(pages, p + 1))}>
+            <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => onFiltersChange({ ...filters, page: Math.min(pages, page + 1) })}>
               {tc("next")}
             </Button>
           </div>
@@ -231,11 +286,25 @@ export function AssetUsagePanel({ endpoint }: AssetUsagePanelProps) {
   )
 }
 
+/** A failed load: says so and offers to try again, in place of stale numbers. */
+export function LoadFailed({ message, retryLabel, onRetry }: { message: string; retryLabel: string; onRetry: () => void }) {
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/5 p-4 text-sm">
+      <span className="text-destructive">{message}</span>
+      <Button variant="outline" size="sm" onClick={onRetry}>
+        <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+        {retryLabel}
+      </Button>
+    </div>
+  )
+}
+
 /** The organizations that subscribe to or call one asset. */
 export function AssetUsageOrgTable({ item }: { item: AssetUsageItem }) {
   const t = useTranslations("assetUsage")
+  const others = otherOrgsRow(item)
 
-  if (item.orgs.length === 0) {
+  if (item.orgs.length === 0 && !others) {
     return <p className="text-sm text-muted-foreground">{t("noOrganizations")}</p>
   }
   return (
@@ -256,6 +325,13 @@ export function AssetUsageOrgTable({ item }: { item: AssetUsageItem }) {
               <td className="px-4 py-2 text-right tabular-nums">{item.calls === null ? "--" : org.calls}</td>
             </tr>
           ))}
+          {others && (
+            <tr>
+              <td className="px-4 py-2 text-muted-foreground">{t("otherOrganizations", { count: others.count })}</td>
+              <td className="px-4 py-2 text-right tabular-nums">{others.subscribers}</td>
+              <td className="px-4 py-2 text-right tabular-nums">{item.calls === null ? "--" : others.calls}</td>
+            </tr>
+          )}
         </tbody>
       </table>
     </div>

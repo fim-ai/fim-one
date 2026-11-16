@@ -124,6 +124,10 @@ export function WorkflowCard({
                 <Copy className="h-4 w-4" />
                 {t("editorDuplicate")}
               </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setUsageOpen(true)}>
+                <BarChart3 className="h-4 w-4" />
+                {tu("menuItem")}
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={() => isPublished ? onUnpublish(workflow.id) : onPublish(workflow.id)}>
                 {isPublished ? <GlobeLock className="h-4 w-4" /> : <Globe className="h-4 w-4" />}
                 {isPublished ? tc("unpublish") : tc("publish")}
@@ -134,10 +138,6 @@ export function WorkflowCard({
                   {to("resubmit")}
                 </DropdownMenuItem>
               )}
-              <DropdownMenuItem onClick={() => setUsageOpen(true)}>
-                <BarChart3 className="h-4 w-4" />
-                {tu("menuItem")}
-              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onClick={() => onDelete(workflow.id)}>
                 <Trash2 className="h-4 w-4" />

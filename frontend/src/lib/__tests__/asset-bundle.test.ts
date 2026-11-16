@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  type AssetBundleFile,
   MAX_BUNDLE_MB,
   bundleFileName,
+  bundleForDownload,
   bundleNeedsLabelKey,
   bundleTypeLabelKey,
+  bundleWarningKey,
   importedAssetHref,
   isBundleTooLarge,
+  reviewFieldLabelKey,
 } from "@/lib/asset-bundle"
 import messages from "../../../messages/en/assetBundle.json"
 
@@ -56,5 +60,56 @@ describe("importedAssetHref", () => {
     expect(importedAssetHref({ type: "connector", id: "c1" })).toBe("/connectors/c1")
     expect(importedAssetHref({ type: "knowledge_base", id: "k1" })).toBe("/kb/k1")
     expect(importedAssetHref({ type: "mcp_server", id: "m1" })).toBe("/tools")
+  })
+})
+
+describe("bundleForDownload", () => {
+  it("leaves the review list out of the saved file and keeps everything else", () => {
+    const bundle: AssetBundleFile = {
+      format: "fim-one-asset-bundle",
+      version: 1,
+      agent: { name: "Helper" },
+      omitted: [],
+      skills: [{ name: "SK" }],
+      review: [{ type: "skill", name: "SK", field: "script" }],
+    }
+    const file = bundleForDownload(bundle)
+    expect(file).not.toHaveProperty("review")
+    expect(file).toEqual({
+      format: "fim-one-asset-bundle",
+      version: 1,
+      agent: { name: "Helper" },
+      omitted: [],
+      skills: [{ name: "SK" }],
+    })
+    expect(bundle).toHaveProperty("review")
+  })
+})
+
+describe("import notes", () => {
+  it("each known code has a message, and a missing name picks the nameless one", () => {
+    const named = bundleWarningKey({ code: "skill_reference_missing", args: { skill: "s", type: "agent", name: "A" } })
+    const nameless = bundleWarningKey({ code: "skill_reference_missing", args: { skill: "s", type: "agent", name: "" } })
+    const workflow = bundleWarningKey({ code: "workflow_reference_unresolved", args: { workflow: "w", node: "n", type: "connector" } })
+    expect(named).toBe("warningSkillReferenceMissing")
+    expect(nameless).toBe("warningSkillReferenceMissingUnnamed")
+    expect(workflow).toBe("warningWorkflowReferenceUnresolved")
+    for (const key of [named, nameless, workflow]) expect(messages).toHaveProperty(key)
+  })
+
+  it("an unknown code falls back to the generic message", () => {
+    expect(bundleWarningKey({ code: "something_new", args: {} })).toBe("warningOther")
+    expect(messages).toHaveProperty("warningOther")
+  })
+})
+
+describe("review fields", () => {
+  it("every field the server names has a label", () => {
+    for (const field of ["instructions", "content", "script"]) {
+      const key = reviewFieldLabelKey(field)
+      expect(key).not.toBeNull()
+      expect(messages).toHaveProperty(key as string)
+    }
+    expect(reviewFieldLabelKey("other")).toBeNull()
   })
 })

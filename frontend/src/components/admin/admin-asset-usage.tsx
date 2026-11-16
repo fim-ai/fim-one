@@ -14,7 +14,7 @@ export function AdminAssetUsage() {
         <h2 className="text-base font-semibold">{t("title")}</h2>
         <p className="text-sm text-muted-foreground">{t("subtitle")}</p>
       </div>
-      <AssetUsagePanel endpoint="/api/admin/asset-usage" />
+      <AssetUsagePanel endpoint="/api/admin/asset-usage" syncToUrl />
     </div>
   )
 }

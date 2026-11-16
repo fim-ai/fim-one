@@ -1,6 +1,7 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useTranslations } from "next-intl"
 import { Eye, Loader2, MoreHorizontal, RefreshCw, Search } from "lucide-react"
 import { toast } from "sonner"
@@ -29,19 +30,25 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { useDateFormatter } from "@/hooks/use-date-formatter"
+import { LoadFailed } from "@/components/usage/asset-usage-panel"
 import { apiFetch } from "@/lib/api"
 import { getErrorMessage } from "@/lib/error-utils"
 import {
+  DEFAULT_MCP_HUB_FILTERS,
   MCP_HUB_PERIODS,
+  type McpHubFilters,
   type McpHubItem,
+  type McpHubNumberMessage,
   type McpHubPage,
   type McpHubPeriod,
-  formatDuration,
-  formatFailureRate,
+  durationMessage,
+  failureRateMessage,
   healthBadgeClass,
   healthHintKey,
   healthLabelKey,
   mcpHubQuery,
+  readMcpHubFilters,
+  writeMcpHubFilters,
 } from "@/lib/mcp-hub"
 import { cn } from "@/lib/utils"
 
@@ -50,51 +57,102 @@ const PAGE_SIZE = 20
 interface McpHubPanelProps {
   /** ``/api/admin/mcp-hub`` or ``/api/orgs/{id}/mcp-hub``. */
   endpoint: string
+  /**
+   * Keep period, search and page in the URL query. For a page; leave off
+   * inside an overlay. Needs a ``<Suspense>`` boundary above it.
+   */
+  syncToUrl?: boolean
 }
 
 /** MCP servers with their state and call numbers; the server decides which. */
-export function McpHubPanel({ endpoint }: McpHubPanelProps) {
+export function McpHubPanel({ endpoint, syncToUrl = false }: McpHubPanelProps) {
+  return syncToUrl ? <UrlMcpHubPanel endpoint={endpoint} /> : <LocalMcpHubPanel endpoint={endpoint} />
+}
+
+function LocalMcpHubPanel({ endpoint }: { endpoint: string }) {
+  const [filters, setFilters] = useState<McpHubFilters>(DEFAULT_MCP_HUB_FILTERS)
+  return <McpHubPanelView endpoint={endpoint} filters={filters} onFiltersChange={setFilters} />
+}
+
+function UrlMcpHubPanel({ endpoint }: { endpoint: string }) {
+  const searchParams = useSearchParams()
+  const router = useRouter()
+  const pathname = usePathname()
+  const filters = useMemo(() => readMcpHubFilters(searchParams), [searchParams])
+  const onFiltersChange = useCallback(
+    (next: McpHubFilters) => {
+      const query = writeMcpHubFilters(searchParams, next).toString()
+      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false })
+    },
+    [searchParams, router, pathname],
+  )
+  return <McpHubPanelView endpoint={endpoint} filters={filters} onFiltersChange={onFiltersChange} />
+}
+
+interface McpHubPanelViewProps {
+  endpoint: string
+  filters: McpHubFilters
+  onFiltersChange: (filters: McpHubFilters) => void
+}
+
+function McpHubPanelView({ endpoint, filters, onFiltersChange }: McpHubPanelViewProps) {
   const t = useTranslations("mcpHub")
   const tc = useTranslations("common")
   const tError = useTranslations("errors")
   const { formatDateTime } = useDateFormatter()
 
-  const [period, setPeriod] = useState<McpHubPeriod>("30d")
-  const [search, setSearch] = useState("")
-  const [page, setPage] = useState(1)
+  const { period, q: search, page } = filters
   const [data, setData] = useState<McpHubPage | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [detail, setDetail] = useState<McpHubItem | null>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Only the latest request may set the state; an older answer is dropped.
+  const requestSeq = useRef(0)
+  // The debounced search applies to the filters current when it fires.
+  const filtersRef = useRef(filters)
+  useEffect(() => { filtersRef.current = filters }, [filters])
 
   const load = useCallback(async () => {
+    const seq = ++requestSeq.current
     setIsLoading(true)
+    setLoadFailed(false)
     try {
       const query = mcpHubQuery({ period, page, size: PAGE_SIZE, q: search })
-      setData(await apiFetch<McpHubPage>(`${endpoint}?${query}`))
+      const result = await apiFetch<McpHubPage>(`${endpoint}?${query}`)
+      if (seq !== requestSeq.current) return
+      setData(result)
     } catch (err) {
+      if (seq !== requestSeq.current) return
+      setData(null)
+      setLoadFailed(true)
       toast.error(getErrorMessage(err, tError))
     } finally {
-      setIsLoading(false)
+      if (seq === requestSeq.current) setIsLoading(false)
     }
   }, [endpoint, period, page, search, tError])
 
   useEffect(() => { load() }, [load])
-  useEffect(() => () => { if (debounceRef.current) clearTimeout(debounceRef.current) }, [])
+  useEffect(() => () => {
+    requestSeq.current++
+    if (debounceRef.current) clearTimeout(debounceRef.current)
+  }, [])
 
   const handleSearchChange = (value: string) => {
     if (debounceRef.current) clearTimeout(debounceRef.current)
     debounceRef.current = setTimeout(() => {
-      setSearch(value)
-      setPage(1)
+      onFiltersChange({ ...filtersRef.current, q: value, page: 1 })
     }, 300)
   }
+
+  const numberText = (message: McpHubNumberMessage | null): string =>
+    message ? t(message.key, message.values) : "--"
 
   const publishedTo = (item: McpHubItem): string => {
     if (!item.org_id) return t("notPublished")
     const name = item.org_name || item.org_id
-    if (item.publish_status === "pending_review") return `${name} · ${t("pendingReview")}`
-    if (item.publish_status === "rejected") return `${name} · ${t("rejected")}`
+    if (item.publish_status === "pending_review") return t("publishedPendingReview", { name })
+    if (item.publish_status === "rejected") return t("publishedRejected", { name })
     return name
   }
 
@@ -110,10 +168,11 @@ export function McpHubPanel({ endpoint }: McpHubPanelProps) {
             placeholder={t("searchPlaceholder")}
             aria-label={t("searchPlaceholder")}
             className="pl-9"
+            defaultValue={search}
             onChange={(e) => handleSearchChange(e.target.value)}
           />
         </div>
-        <Select value={period} onValueChange={(v) => { setPeriod(v as McpHubPeriod); setPage(1) }}>
+        <Select value={period} onValueChange={(v) => onFiltersChange({ ...filters, period: v as McpHubPeriod, page: 1 })}>
           <SelectTrigger className="w-40" aria-label={t("period")}>
             <SelectValue />
           </SelectTrigger>
@@ -133,6 +192,8 @@ export function McpHubPanel({ endpoint }: McpHubPanelProps) {
         <div className="flex items-center justify-center py-16">
           <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
         </div>
+      ) : loadFailed ? (
+        <LoadFailed message={t("loadFailed")} retryLabel={tc("retry")} onRetry={load} />
       ) : items.length === 0 ? (
         <div className="rounded-md border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
           {t("noServers")}
@@ -172,8 +233,8 @@ export function McpHubPanel({ endpoint }: McpHubPanelProps) {
                     </Badge>
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums">{item.calls}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{formatFailureRate(item.failure_rate)}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{formatDuration(item.avg_response_time_ms)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{numberText(failureRateMessage(item.failure_rate))}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{numberText(durationMessage(item.avg_response_time_ms))}</td>
                   <td className="px-4 py-3 text-muted-foreground text-xs">
                     {formatDateTime(item.last_call_at, t("never"))}
                   </td>
@@ -203,11 +264,11 @@ export function McpHubPanel({ endpoint }: McpHubPanelProps) {
         <div className="flex items-center justify-between text-sm text-muted-foreground">
           <span>{t("totalItems", { count: data?.total ?? 0 })}</span>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+            <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => onFiltersChange({ ...filters, page: Math.max(1, page - 1) })}>
               {tc("previous")}
             </Button>
             <span>{t("pageOf", { page, pages })}</span>
-            <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => setPage((p) => Math.min(pages, p + 1))}>
+            <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => onFiltersChange({ ...filters, page: Math.min(pages, page + 1) })}>
               {tc("next")}
             </Button>
           </div>
@@ -246,10 +307,13 @@ export function McpHubPanel({ endpoint }: McpHubPanelProps) {
               <dd className="tabular-nums">{detail.calls}</dd>
               <dt className="text-muted-foreground">{t("detailFailures")}</dt>
               <dd className="tabular-nums">
-                {detail.failures} ({formatFailureRate(detail.failure_rate)})
+                {t("detailFailuresValue", {
+                  count: detail.failures,
+                  rate: numberText(failureRateMessage(detail.failure_rate)),
+                })}
               </dd>
               <dt className="text-muted-foreground">{t("colAvgDuration")}</dt>
-              <dd className="tabular-nums">{formatDuration(detail.avg_response_time_ms)}</dd>
+              <dd className="tabular-nums">{numberText(durationMessage(detail.avg_response_time_ms))}</dd>
               <dt className="text-muted-foreground">{t("colLastCall")}</dt>
               <dd>{formatDateTime(detail.last_call_at, t("never"))}</dd>
               {detail.last_call_ok !== null && (

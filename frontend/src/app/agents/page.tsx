@@ -44,9 +44,12 @@ import {
   MAX_BUNDLE_MB,
   type BundleImportResult,
   bundleFileName,
+  bundleForDownload,
+  bundleTypeLabelKey,
   exportAgentBundle,
   importAssetBundle,
   isBundleTooLarge,
+  reviewFieldLabelKey,
 } from "@/lib/asset-bundle"
 import { getErrorMessage } from "@/lib/error-utils"
 
@@ -83,13 +86,16 @@ function AgentsPageInner() {
     }
   }, [authLoading, user, router])
 
-  const loadAgents = useCallback(async () => {
+  /** Resolves to whether the list was loaded; a failure is logged, not thrown. */
+  const loadAgents = useCallback(async (): Promise<boolean> => {
     try {
       setIsLoading(true)
       const data = await agentApi.list()
       setAgents((data.items as AgentResponse[]).filter((a) => !a.is_builder))
+      return true
     } catch (err) {
       console.error("Failed to load agents:", err)
+      return false
     } finally {
       setIsLoading(false)
     }
@@ -137,7 +143,7 @@ function AgentsPageInner() {
   const handleExportBundle = async (id: string) => {
     try {
       const bundle = await exportAgentBundle(id)
-      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" })
+      const blob = new Blob([JSON.stringify(bundleForDownload(bundle), null, 2)], { type: "application/json" })
       const url = URL.createObjectURL(blob)
       const a = document.createElement("a")
       a.href = url
@@ -146,6 +152,30 @@ function AgentsPageInner() {
       URL.revokeObjectURL(url)
       const omitted = bundle.omitted.length
       toast.success(omitted > 0 ? tb("exportedWithOmitted", { count: omitted }) : tb("exported"))
+      const review = bundle.review ?? []
+      if (review.length > 0) {
+        toast.warning(tb("reviewTitle"), {
+          duration: 30_000,
+          closeButton: true,
+          description: (
+            <ul className="mt-1 space-y-0.5">
+              {review.map((entry, index) => {
+                const typeKey = bundleTypeLabelKey(entry.type)
+                const fieldKey = reviewFieldLabelKey(entry.field)
+                return (
+                  <li key={index}>
+                    {tb("reviewLine", {
+                      type: typeKey ? tb(typeKey) : entry.type,
+                      name: entry.name,
+                      field: fieldKey ? tb(fieldKey) : entry.field,
+                    })}
+                  </li>
+                )
+              })}
+            </ul>
+          ),
+        })
+      }
     } catch (err) {
       toast.error(getErrorMessage(err, tError))
     }
@@ -164,7 +194,7 @@ function AgentsPageInner() {
     try {
       const result = await importAssetBundle(await file.text())
       setBundleResult(result)
-      await loadAgents()
+      if (!(await loadAgents())) toast.error(tb("listRefreshFailed"))
     } catch (err) {
       toast.error(getErrorMessage(err, tError))
     } finally {

@@ -5,12 +5,27 @@ import { apiFetch } from "@/lib/api"
 /** The server refuses anything larger; checked here first to spare the upload. */
 export const MAX_BUNDLE_MB = 2
 
+/** An author-written text exported unchanged that holds something shaped like a secret. */
+export interface BundleReviewEntry {
+  type: "agent" | "skill"
+  name: string
+  field: "instructions" | "content" | "script"
+}
+
 export interface AssetBundleFile {
   format: string
   version: number
   agent: { name: string }
   omitted: { type: string; name: string | null }[]
+  /** For the exporter only; not written into the saved file. */
+  review?: BundleReviewEntry[]
   [key: string]: unknown
+}
+
+/** A note about the import, as a code and its arguments. */
+export interface BundleImportWarning {
+  code: string
+  args: Record<string, string>
 }
 
 export interface ImportedAsset {
@@ -24,7 +39,7 @@ export interface ImportedAsset {
 export interface BundleImportResult {
   agent_id: string
   created: ImportedAsset[]
-  warnings: string[]
+  warnings: BundleImportWarning[]
   omitted: { type: string; name: string | null }[]
 }
 
@@ -38,6 +53,13 @@ export function importAssetBundle(text: string): Promise<BundleImportResult> {
     method: "POST",
     body: text,
   }).then((r) => r.data)
+}
+
+/** The bundle as it is saved: the review list stays with the exporter. */
+export function bundleForDownload(bundle: AssetBundleFile): Omit<AssetBundleFile, "review"> {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { review, ...file } = bundle
+  return file
 }
 
 export function bundleFileName(agentName: string, now: Date = new Date()): string {
@@ -84,6 +106,8 @@ const NEEDS_LABEL_KEYS = {
   model: "needsModel",
   sandbox: "needsSandbox",
   channels: "needsChannels",
+  grounding: "needsGrounding",
+  command: "needsCommand",
 } as const
 
 export type BundleNeedsLabelKey = (typeof NEEDS_LABEL_KEYS)[keyof typeof NEEDS_LABEL_KEYS]
@@ -109,4 +133,34 @@ export function importedAssetHref(asset: Pick<ImportedAsset, "type" | "id">): st
     default:
       return "/tools"
   }
+}
+
+export type BundleWarningKey =
+  | "warningSkillReferenceMissing"
+  | "warningSkillReferenceMissingUnnamed"
+  | "warningWorkflowReferenceUnresolved"
+  | "warningOther"
+
+/** Which message renders an import note; an unknown code gets the generic one. */
+export function bundleWarningKey(warning: BundleImportWarning): BundleWarningKey {
+  switch (warning.code) {
+    case "skill_reference_missing":
+      return warning.args?.name ? "warningSkillReferenceMissing" : "warningSkillReferenceMissingUnnamed"
+    case "workflow_reference_unresolved":
+      return "warningWorkflowReferenceUnresolved"
+    default:
+      return "warningOther"
+  }
+}
+
+const REVIEW_FIELD_LABEL_KEYS = {
+  instructions: "reviewFieldInstructions",
+  content: "reviewFieldContent",
+  script: "reviewFieldScript",
+} as const
+
+export type BundleReviewFieldLabelKey = (typeof REVIEW_FIELD_LABEL_KEYS)[keyof typeof REVIEW_FIELD_LABEL_KEYS]
+
+export function reviewFieldLabelKey(field: string): BundleReviewFieldLabelKey | null {
+  return (REVIEW_FIELD_LABEL_KEYS as Record<string, BundleReviewFieldLabelKey>)[field] ?? null
 }

@@ -272,6 +272,10 @@ export function MCPServerCard({
                   {t("forkMcpServer")}
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem onClick={() => setUsageOpen(true)}>
+                <BarChart3 className="mr-2 h-4 w-4" />
+                {tu("menuItem")}
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={() => onToggleActive(!server.is_active)}>
                 <Power className="mr-2 h-4 w-4" />
                 {server.is_active ? tc("disable") : tc("enable")}
@@ -296,10 +300,6 @@ export function MCPServerCard({
                   {t("resubmit")}
                 </DropdownMenuItem>
               )}
-              <DropdownMenuItem onClick={() => setUsageOpen(true)}>
-                <BarChart3 className="h-4 w-4" />
-                {tu("menuItem")}
-              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onClick={() => setDeleteOpen(true)}>
                 <Trash2 className="mr-2 h-4 w-4" />

@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest"
 
 import {
   type McpHubHealth,
-  formatDuration,
-  formatFailureRate,
+  DEFAULT_MCP_HUB_FILTERS,
+  durationMessage,
+  failureRateMessage,
   healthHintKey,
   healthLabelKey,
   mcpHubQuery,
+  readMcpHubFilters,
+  writeMcpHubFilters,
 } from "@/lib/mcp-hub"
 import messages from "../../../messages/en/mcpHub.json"
 
@@ -30,15 +33,22 @@ describe("state of a server", () => {
 
 describe("numbers", () => {
   it("no calls is a dash, not zero percent", () => {
-    expect(formatFailureRate(null)).toBe("--")
-    expect(formatFailureRate(0)).toBe("0%")
-    expect(formatFailureRate(12.5)).toBe("12.5%")
+    expect(failureRateMessage(null)).toBeNull()
+    expect(failureRateMessage(0)).toEqual({ key: "failureRateValue", values: { rate: 0 } })
+    expect(failureRateMessage(12.5)).toEqual({ key: "failureRateValue", values: { rate: 12.5 } })
   })
 
   it("durations read in ms below a second and in seconds above", () => {
-    expect(formatDuration(null)).toBe("--")
-    expect(formatDuration(320.4)).toBe("320 ms")
-    expect(formatDuration(1500)).toBe("1.5 s")
+    expect(durationMessage(null)).toBeNull()
+    expect(durationMessage(320.4)).toEqual({ key: "durationMilliseconds", values: { ms: 320 } })
+    expect(durationMessage(1500)).toEqual({ key: "durationSeconds", values: { seconds: 1.5 } })
+    expect(durationMessage(1049)).toEqual({ key: "durationSeconds", values: { seconds: 1 } })
+  })
+
+  it("every number message exists", () => {
+    for (const key of ["failureRateValue", "durationSeconds", "durationMilliseconds"]) {
+      expect(messages).toHaveProperty(key)
+    }
   })
 })
 
@@ -46,5 +56,23 @@ describe("mcpHubQuery", () => {
   it("sends the search only when there is one", () => {
     expect(mcpHubQuery({ period: "30d", page: 1, size: 20, q: " " })).toBe("period=30d&page=1&size=20")
     expect(mcpHubQuery({ period: "7d", page: 2, size: 20, q: " crm " })).toBe("period=7d&page=2&size=20&q=crm")
+  })
+})
+
+describe("filters in the URL", () => {
+  it("no parameters read as the defaults", () => {
+    expect(readMcpHubFilters(new URLSearchParams())).toEqual(DEFAULT_MCP_HUB_FILTERS)
+  })
+
+  it("an unknown period or a bad page reads as the default", () => {
+    const params = new URLSearchParams({ hubPeriod: "1y", hubPage: "0", hubQ: "crm" })
+    expect(readMcpHubFilters(params)).toEqual({ period: "30d", q: "crm", page: 1 })
+  })
+
+  it("writes only what differs from the defaults and keeps the tab", () => {
+    const current = new URLSearchParams({ tab: "mcpHub", hubPage: "3" })
+    const next = writeMcpHubFilters(current, { period: "7d", q: "", page: 1 })
+    expect(Object.fromEntries(next)).toEqual({ tab: "mcpHub", hubPeriod: "7d" })
+    expect(readMcpHubFilters(next)).toEqual({ period: "7d", q: "", page: 1 })
   })
 })

@@ -14,7 +14,7 @@ export function AdminMcpHub() {
         <h2 className="text-base font-semibold">{t("title")}</h2>
         <p className="text-sm text-muted-foreground">{t("subtitle")}</p>
       </div>
-      <McpHubPanel endpoint="/api/admin/mcp-hub" />
+      <McpHubPanel endpoint="/api/admin/mcp-hub" syncToUrl />
     </div>
   )
 }

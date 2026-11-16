@@ -114,6 +114,10 @@ export function ConnectorCard({
                   {t("forkConnector")}
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem onClick={() => setUsageOpen(true)}>
+                <BarChart3 className="h-4 w-4" />
+                {tu("menuItem")}
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
               {/* Publish / Unpublish */}
               {onPublish && onUnpublish && (
@@ -134,10 +138,6 @@ export function ConnectorCard({
                   {t("resubmit")}
                 </DropdownMenuItem>
               )}
-              <DropdownMenuItem onClick={() => setUsageOpen(true)}>
-                <BarChart3 className="h-4 w-4" />
-                {tu("menuItem")}
-              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onClick={() => onDelete(connector.id)}>
                 <Trash2 className="h-4 w-4" />

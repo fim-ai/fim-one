@@ -97,12 +97,22 @@ export function AgentCard({
                   {tc("edit")}
                 </Link>
               </DropdownMenuItem>
+              {onExportBundle && (
+                <DropdownMenuItem onClick={() => onExportBundle(agent.id)}>
+                  <Download className="h-4 w-4" />
+                  {tb("exportMenuItem")}
+                </DropdownMenuItem>
+              )}
               {onFork && (
                 <DropdownMenuItem onClick={() => onFork(agent.id)}>
                   <Copy className="h-4 w-4" />
                   {t("forkAgent")}
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem onClick={() => setUsageOpen(true)}>
+                <BarChart3 className="h-4 w-4" />
+                {tu("menuItem")}
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={() => isOrgResource ? onUnpublish(agent.id) : onPublish(agent.id)}>
                 {isOrgResource ? <GlobeLock className="h-4 w-4" /> : <Globe className="h-4 w-4" />}
                 {isOrgResource ? tc("unpublish") : tc("publish")}
@@ -113,16 +123,6 @@ export function AgentCard({
                   {to("resubmit")}
                 </DropdownMenuItem>
               )}
-              {onExportBundle && (
-                <DropdownMenuItem onClick={() => onExportBundle(agent.id)}>
-                  <Download className="h-4 w-4" />
-                  {tb("exportMenuItem")}
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuItem onClick={() => setUsageOpen(true)}>
-                <BarChart3 className="h-4 w-4" />
-                {tu("menuItem")}
-              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onClick={() => onDelete(agent.id)}>
                 <Trash2 className="h-4 w-4" />

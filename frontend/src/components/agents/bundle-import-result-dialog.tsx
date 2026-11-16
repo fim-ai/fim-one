@@ -15,8 +15,10 @@ import {
 } from "@/components/ui/dialog"
 import {
   type BundleImportResult,
+  type BundleImportWarning,
   bundleNeedsLabelKey,
   bundleTypeLabelKey,
+  bundleWarningKey,
   importedAssetHref,
 } from "@/lib/asset-bundle"
 
@@ -37,6 +39,18 @@ export function BundleImportResultDialog({ result, onClose }: BundleImportResult
   const needsLabel = (name: string): string => {
     const key = bundleNeedsLabelKey(name)
     return key ? t(key) : t("needsOther", { name })
+  }
+  const warningText = (warning: BundleImportWarning): string => {
+    const key = bundleWarningKey(warning)
+    if (key === "warningOther") return t(key, { code: warning.code })
+    const args = warning.args ?? {}
+    return t(key, {
+      skill: args.skill ?? "",
+      workflow: args.workflow ?? "",
+      node: args.node ?? "",
+      name: args.name ?? "",
+      type: typeLabel(args.type ?? ""),
+    })
   }
 
   return (
@@ -104,7 +118,23 @@ export function BundleImportResultDialog({ result, onClose }: BundleImportResult
                 <p className="text-sm font-medium">{t("warningsTitle")}</p>
                 <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
                   {result.warnings.map((warning, index) => (
-                    <li key={index}>{warning}</li>
+                    <li key={index}>{warningText(warning)}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {result.omitted.length > 0 && (
+              <div className="space-y-1">
+                <p className="text-sm font-medium">{t("omittedTitle")}</p>
+                <p className="text-xs text-muted-foreground">{t("omittedDescription")}</p>
+                <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                  {result.omitted.map((asset, index) => (
+                    <li key={index}>
+                      {asset.name
+                        ? t("omittedNamed", { type: typeLabel(asset.type), name: asset.name })
+                        : t("omittedUnnamed", { type: typeLabel(asset.type) })}
+                    </li>
                   ))}
                 </ul>
               </div>

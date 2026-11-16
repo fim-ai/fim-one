@@ -1,5 +1,7 @@
 /** The MCP hub: the shape both endpoints answer with, and how a row reads. */
 
+import { type QueryReader, parseEnumParam, parsePageParam, withFilterParams } from "@/lib/url-filters"
+
 export const MCP_HUB_PERIODS = ["7d", "30d", "90d"] as const
 export type McpHubPeriod = (typeof MCP_HUB_PERIODS)[number]
 
@@ -89,13 +91,21 @@ export function healthBadgeClass(health: McpHubHealth): string {
   }
 }
 
-export function formatFailureRate(rate: number | null): string {
-  return rate === null ? "--" : `${rate}%`
+/** A number shown through a message, or `null` when there is none (shown as a dash). */
+export interface McpHubNumberMessage {
+  key: "failureRateValue" | "durationSeconds" | "durationMilliseconds"
+  values: Record<string, number>
 }
 
-export function formatDuration(ms: number | null): string {
-  if (ms === null) return "--"
-  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`
+export function failureRateMessage(rate: number | null): McpHubNumberMessage | null {
+  return rate === null ? null : { key: "failureRateValue", values: { rate } }
+}
+
+export function durationMessage(ms: number | null): McpHubNumberMessage | null {
+  if (ms === null) return null
+  return ms >= 1000
+    ? { key: "durationSeconds", values: { seconds: Math.round(ms / 100) / 10 } }
+    : { key: "durationMilliseconds", values: { ms: Math.round(ms) } }
 }
 
 export function mcpHubQuery(params: { period: McpHubPeriod; page: number; size: number; q?: string }): string {
@@ -107,4 +117,38 @@ export function mcpHubQuery(params: { period: McpHubPeriod; page: number; size: 
   const q = params.q?.trim()
   if (q) query.set("q", q)
   return query.toString()
+}
+
+/** What the hub panel is filtered by. */
+export interface McpHubFilters {
+  period: McpHubPeriod
+  q: string
+  page: number
+}
+
+export const DEFAULT_MCP_HUB_FILTERS: McpHubFilters = { period: "30d", q: "", page: 1 }
+
+/** Query parameter names when the filters live in the URL. */
+export const MCP_HUB_URL_KEYS = { period: "hubPeriod", q: "hubQ", page: "hubPage" } as const
+
+export function readMcpHubFilters(params: QueryReader): McpHubFilters {
+  const d = DEFAULT_MCP_HUB_FILTERS
+  return {
+    period: parseEnumParam(params.get(MCP_HUB_URL_KEYS.period), MCP_HUB_PERIODS, d.period),
+    q: params.get(MCP_HUB_URL_KEYS.q) ?? d.q,
+    page: parsePageParam(params.get(MCP_HUB_URL_KEYS.page)),
+  }
+}
+
+export function writeMcpHubFilters(
+  current: QueryReader & { toString(): string },
+  filters: McpHubFilters,
+): URLSearchParams {
+  const d = DEFAULT_MCP_HUB_FILTERS
+  const k = MCP_HUB_URL_KEYS
+  return withFilterParams(current, [
+    { key: k.period, value: filters.period, defaultValue: d.period },
+    { key: k.q, value: filters.q, defaultValue: d.q },
+    { key: k.page, value: filters.page, defaultValue: d.page },
+  ])
 }

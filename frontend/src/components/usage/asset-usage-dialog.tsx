@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl"
 import { Loader2 } from "lucide-react"
 import { toast } from "sonner"
 
-import { AssetUsageOrgTable } from "@/components/usage/asset-usage-panel"
+import { AssetUsageOrgTable, LoadFailed } from "@/components/usage/asset-usage-panel"
 import {
   Dialog,
   DialogContent,
@@ -44,24 +44,33 @@ interface AssetUsageDialogProps {
 /** The reuse numbers of one asset, for its owner. */
 export function AssetUsageDialog({ open, onOpenChange, resourceType, resourceId, name }: AssetUsageDialogProps) {
   const t = useTranslations("assetUsage")
+  const tc = useTranslations("common")
   const tError = useTranslations("errors")
   const { formatDate } = useDateFormatter()
 
   const [period, setPeriod] = useState<AssetUsagePeriod>("30d")
   const [item, setItem] = useState<AssetUsageItem | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     if (!open) return
     let cancelled = false
     setIsLoading(true)
+    setLoadFailed(false)
     const query = assetUsageQuery({ type: resourceType, period, resourceId })
     apiFetch<AssetUsagePage>(`/api/asset-usage/mine?${query}`)
       .then((page) => { if (!cancelled) setItem(page.items[0] ?? null) })
-      .catch((err) => { if (!cancelled) toast.error(getErrorMessage(err, tError)) })
+      .catch((err) => {
+        if (cancelled) return
+        setItem(null)
+        setLoadFailed(true)
+        toast.error(getErrorMessage(err, tError))
+      })
       .finally(() => { if (!cancelled) setIsLoading(false) })
     return () => { cancelled = true }
-  }, [open, resourceType, resourceId, period, tError])
+  }, [open, resourceType, resourceId, period, attempt, tError])
 
   const stats: { label: string; value: string | number; hint?: string }[] = item
     ? [
@@ -100,6 +109,8 @@ export function AssetUsageDialog({ open, onOpenChange, resourceType, resourceId,
             <div className="flex items-center justify-center py-10">
               <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
             </div>
+          ) : loadFailed ? (
+            <LoadFailed message={t("loadFailed")} retryLabel={tc("retry")} onRetry={() => setAttempt((n) => n + 1)} />
           ) : item ? (
             <>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -112,7 +123,7 @@ export function AssetUsageDialog({ open, onOpenChange, resourceType, resourceId,
               </div>
               {item.calls !== null && (
                 <p className="text-xs text-muted-foreground">
-                  {t("colLastUsed")}: {formatDate(item.last_used_at, t("never"))}
+                  {t("lastUsedLine", { date: formatDate(item.last_used_at, t("never")) })}
                 </p>
               )}
               <AssetUsageOrgTable item={item} />
