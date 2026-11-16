@@ -41,7 +41,8 @@
     "market": "Market",
     "billingPlans": "Plans",
     "billingSubscriptions": "Subscriptions",
-    "assetUsage": "Asset Reuse"
+    "assetUsage": "Asset Reuse",
+    "mcpHub": "MCP Hub"
   },
   "overview": {
     "title": "Overview",
