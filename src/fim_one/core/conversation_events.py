@@ -839,6 +839,16 @@ def record_after_commit(
     nothing is logged. *db* is a session, async or not, with the change
     already made in it. The write is queued at the commit and happens in
     the background.
+
+    What this relies on, and the callers keep to:
+
+    - no SAVEPOINT in *db* between this call and the commit. Releasing one
+      counts as a commit and writes the event even if the outer
+      transaction then rolls back; rolling one back drops every event
+      recorded in *db* so far, the outer transaction's included;
+    - the transaction ends in a commit or a rollback, not in ``close()``.
+      A session closed with the event still held and then used again
+      writes it at its next commit.
     """
     if not conversation_id:
         return
