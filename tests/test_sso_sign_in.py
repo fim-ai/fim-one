@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -750,6 +751,76 @@ class TestCasSignIn:
             "POST", f"{_SSO}/{stage.campus.id}/authorize", headers=from_sign_in_page(), expect=303
         )
         assert _refused(response) == "sso_provider_unavailable"
+
+
+class TestAnAddressProvenLaterByAnEmailedCode:
+    """An account a provider created holds an address nobody proved. The first
+    emailed code accepted for it hands the account to whoever holds the
+    address, and removes every way in that was set up before, the provider
+    link included: the provider is not trusted for addresses, so the person
+    behind the link need not be the person behind the address."""
+
+    async def _prove_by_code(self, stage: Stage, email: str) -> dict[str, Any]:
+        from datetime import UTC, datetime, timedelta
+
+        from fim_one.db.models import EmailVerification
+
+        await stage.world.add(
+            EmailVerification(
+                email=email,
+                code="424242",
+                purpose="login",
+                expires_at=datetime.now(UTC) + timedelta(minutes=5),
+            )
+        )
+        response = await stage.world.call(
+            "POST", "/api/auth/login-with-code", json={"email": email, "code": "424242"}
+        )
+        body = response.json()
+        assert isinstance(body, dict)
+        return body
+
+    async def test_the_link_is_removed_with_the_other_ways_in(self, stage: Stage) -> None:
+        _signed_in(await stage.oidc_sign_in())
+        ((_, _, created),) = await stage.links()
+
+        proven = await self._prove_by_code(stage, "ada@example.test")
+
+        assert proven["user"]["id"] == created
+        assert await stage.links() == []
+        user = next(u for u in await stage.users() if u.id == created)
+        assert user.email_verified is True
+
+    async def test_whoever_made_the_account_through_the_provider_no_longer_reaches_it(
+        self, stage: Stage
+    ) -> None:
+        """Someone signs up through the provider under another person's
+        address. That person proves the address; the provider's subject must
+        not open the account any more."""
+        _signed_in(await stage.oidc_sign_in())
+        ((_, _, created),) = await stage.links()
+        await self._prove_by_code(stage, "ada@example.test")
+
+        again = _signed_in(await stage.oidc_sign_in())
+
+        # An instance-wide provider that is not trusted for addresses gives
+        # the subject an account of its own, apart from the proven one.
+        ((_, subject, other),) = await stage.links()
+        assert subject == "kc-1001" and other != created
+        assert json.loads(again["user"])["id"] == other
+        mine = next(u for u in await stage.users() if u.id == other)
+        assert mine.email_verified is False
+
+    async def test_an_organizations_provider_is_refused_instead(self, stage: Stage) -> None:
+        """No second account: the address now belongs to the proven one."""
+        _signed_in(await stage.cas_sign_in())
+        ((_, _, created),) = await stage.links()
+        await self._prove_by_code(stage, "ada@example.test")
+
+        assert _refused(await stage.cas_sign_in()) == "sso_email_taken"
+
+        assert await stage.links() == []
+        assert [u.id for u in await stage.users() if u.email == "ada@example.test"] == [created]
 
 
 class TestTheOperatorsListIsForInstanceWideProviders:
