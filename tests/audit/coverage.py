@@ -250,11 +250,10 @@ AUDITED: dict[Route, tuple[str, ...]] = {
         "identity_provider.sync",
         "user.disable",
     ),
-    ("POST", "/api/auth/sso/{provider_id}/ldap"): (
-        LOGIN,
-        "auth.sso_signup",
-        "auth.sso_signup_limited",
-    ),
+    # Also writes auth.sso_signup_limited, on a 403 that the route proofs do
+    # not count; it is proven at the OIDC and CAS callback below and by
+    # tests/test_sso_ldap.py.
+    ("POST", "/api/auth/sso/{provider_id}/ldap"): (LOGIN, "auth.sso_signup"),
     ("POST", "/api/auth/register"): ("auth.register",),
     ("POST", "/api/auth/reset-password"): ("auth.password_reset",),
     ("POST", "/api/auth/set-password"): ("auth.password_set",),
