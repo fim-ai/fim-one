@@ -403,3 +403,14 @@ class TestInstall:
     def test_unknown_argument(self, built: tuple[Path, list[str]], tmp_path: Path) -> None:
         result, _, _ = _install(built, tmp_path, "--bogus")
         assert result.returncode == 2
+
+
+class TestComposePassesAllowPull:
+    """SANDBOX_PROXY_ALLOW_PULL reaches the sandbox proxy, which has no env_file."""
+
+    @pytest.mark.parametrize("name", ["docker-compose.yml", "docker-compose.prod.yml"])
+    def test_proxy_gets_the_setting(self, name: str) -> None:
+        compose = yaml.safe_load((REPO / name).read_text())
+        env = compose["services"]["docker-socket-proxy"]["environment"]
+        # Empty when unset: the proxy then keeps its default (pulls allowed).
+        assert env["SANDBOX_PROXY_ALLOW_PULL"] == "${SANDBOX_PROXY_ALLOW_PULL:-}"
