@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field, field_validator, model_validator
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.core.audit import actions
@@ -204,6 +204,14 @@ def _audited(hook: AlertWebhook) -> dict[str, Any]:
     }
 
 
+#: The transaction lock creations take on PostgreSQL (an arbitrary constant).
+_LIMIT_LOCK_KEY = 0x41_4C_45_52_54  # "ALERT"
+
+
+async def _count(db: AsyncSession) -> int:
+    return int(await db.scalar(select(func.count()).select_from(AlertWebhook)) or 0)
+
+
 async def _get(db: AsyncSession, hook_id: str) -> AlertWebhook:
     hook = await db.get(AlertWebhook, hook_id)
     if hook is None:
@@ -244,13 +252,13 @@ async def create_alert_webhook(
     admin: User = Depends(require_admin_session),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> AlertWebhookItem:
-    count = await db.scalar(select(func.count()).select_from(AlertWebhook)) or 0
-    if count >= alerts.MAX_WEBHOOKS:
-        raise AppError(
-            "alert_webhook_limit_reached",
-            status_code=400,
-            detail_args={"max": alerts.MAX_WEBHOOKS},
-        )
+    limit_reached = AppError(
+        "alert_webhook_limit_reached",
+        status_code=400,
+        detail_args={"max": alerts.MAX_WEBHOOKS},
+    )
+    if await _count(db) >= alerts.MAX_WEBHOOKS:
+        raise limit_reached
     hook = AlertWebhook(
         id=str(uuid.uuid4()),
         name=body.name.strip() or body.name,
@@ -259,7 +267,17 @@ async def create_alert_webhook(
         categories=body.categories,
         is_active=body.is_active,
     )
+    # The limit holds for requests arriving together: on PostgreSQL they
+    # queue on a transaction lock; on SQLite the insert takes the database's
+    # single write lock. The count is taken after the insert, so the second
+    # of two simultaneous requests sees the first and is rolled back.
+    if db.get_bind().dialect.name == "postgresql":
+        await db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _LIMIT_LOCK_KEY})
     db.add(hook)
+    await db.flush()
+    if await _count(db) > alerts.MAX_WEBHOOKS:
+        await db.rollback()
+        raise limit_reached
     await audit.record(
         actions.ALERT_WEBHOOK_CREATE,
         actor=audit.actor_of(admin),

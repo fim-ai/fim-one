@@ -319,6 +319,27 @@ class TestConfiguration:
             assert hook is not None and hook.secret == SECRET
         assert await _audit(world, "alert_webhook.update") == []
 
+    async def test_the_limit_holds_for_requests_arriving_together(
+        self, world: World, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+    ) -> None:
+        monkeypatch.setattr(alerts, "MAX_WEBHOOKS", 3)
+        root = await world.user("root", admin=True)
+        await _create(world, root)
+        body = {"name": "x", "url": URL, "categories": ["quota_exhausted"]}
+        responses = await asyncio.gather(
+            *(
+                world.call("POST", "/api/admin/alert-webhooks", by=root, json=body,
+                           expect=(201, 400))
+                for _ in range(6)
+            )
+        )  # fmt: skip
+        codes = sorted(r.status_code for r in responses)
+        async with world.factory() as db:
+            stored = len((await db.scalars(select(AlertWebhook))).all())
+        assert stored == 3, codes
+        assert codes.count(201) == 2
+        assert len(await _audit(world, "alert_webhook.create")) == 3
+
     async def test_delete_is_recorded(self, world: World) -> None:  # noqa: F811
         root = await world.user("root", admin=True)
         item = await _create(world, root)
