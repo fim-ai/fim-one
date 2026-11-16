@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
+from collections import deque
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -23,6 +25,36 @@ if TYPE_CHECKING:
     from fim_one.core.model.openai_compatible import OpenAICompatibleLLM
 
 logger = logging.getLogger(__name__)
+
+#: Retrieval records waiting to be written. One task writes them in turn, so
+#: a slow database costs one pooled connection however many searches run;
+#: past the limit a search goes unrecorded.
+_MAX_PENDING_RECORDS = 500
+_pending_records: deque[dict[str, Any]] = deque()
+_record_writer: asyncio.Task[Any] | None = None
+
+
+async def _write_pending_records() -> None:
+    try:
+        while _pending_records:
+            await record_retrieval(**_pending_records.popleft())
+    except asyncio.CancelledError:
+        # Shutting down: what is still waiting is not written later by
+        # another loop.
+        _pending_records.clear()
+        raise
+
+
+def _queue_record(**record: Any) -> None:
+    global _record_writer
+    if len(_pending_records) >= _MAX_PENDING_RECORDS:
+        logger.debug("Retrieval record dropped: %d already waiting", len(_pending_records))
+        return
+    _pending_records.append(record)
+    if _record_writer is None or _record_writer.done():
+        _record_writer = spawn_background(
+            _write_pending_records(), name="kb-retrieval-events"
+        )
 
 
 class KnowledgeBaseManager:
@@ -228,15 +260,12 @@ class KnowledgeBaseManager:
         # Recorded in the background: the caller may be inside a write
         # transaction of its own (SQLite then makes any other writer wait),
         # and a search does not wait for its record.
-        spawn_background(
-            record_retrieval(
-                kb_id=kb_id,
-                entry=entry,
-                query=query,
-                documents=documents,
-                score_source=self._score_source(mode, documents),
-            ),
-            name="kb-retrieval-event",
+        _queue_record(
+            kb_id=kb_id,
+            entry=entry,
+            query=query,
+            documents=documents,
+            score_source=self._score_source(mode, documents),
         )
         return documents
 
@@ -249,6 +278,9 @@ class KnowledgeBaseManager:
         """
         if mode in ("dense", "fts"):
             return mode
+        if not documents:
+            # Nothing came back, so nothing was reranked.
+            return "hybrid"
         if self._reranker is None or any(doc.rank_fused for doc in documents):
             return "hybrid"
         return "rerank"

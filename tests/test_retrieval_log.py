@@ -360,7 +360,8 @@ class TestRecording:
             ("dense", object(), "dense"),
             ("fts", None, "fts"),
             ("hybrid", None, "hybrid"),
-            ("hybrid", object(), "rerank"),
+            # Nothing came back, so nothing was reranked.
+            ("hybrid", object(), "hybrid"),
         ],
     )
     async def test_no_result_is_a_zero_hit_from_any_source(
@@ -1111,3 +1112,38 @@ def test_it_is_on_the_single_line_after_c2p5() -> None:
     assert revision is not None and revision.down_revision == "c2p5a1b2c3d4"
     later = script.get_revision("t04m2e1b2c3d")
     assert later is not None and later.down_revision == "t04m2d1b2c3d"
+
+
+class TestTheRecordQueue:
+    """Records are written by one task, and the queue behind it is bounded."""
+
+    async def test_a_full_queue_drops_the_record_and_keeps_the_search(
+        self, db_env: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.rag import manager as manager_module
+
+        owner, _ = await _user()
+        kb_id = await _kb(owner)
+        manager = _manager(monkeypatch, [_doc(0.9)])
+        monkeypatch.setattr(manager_module, "_MAX_PENDING_RECORDS", 0)
+        found = await manager.retrieve("q", kb_id=kb_id, user_id=owner.id)
+        assert len(found) == 1
+        assert await _events(kb_id) == []
+        assert not manager_module._pending_records
+
+    async def test_a_burst_is_written_by_one_task(
+        self, db_env: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.core import utils
+        from fim_one.rag import manager as manager_module
+
+        owner, _ = await _user()
+        kb_id = await _kb(owner)
+        manager = _manager(monkeypatch, [_doc(0.9)])
+        await asyncio.gather(
+            *(manager.retrieve(f"q{i}", kb_id=kb_id, user_id=owner.id) for i in range(30))
+        )
+        writers = [t for t in utils._BACKGROUND_TASKS if t.get_name() == "kb-retrieval-events"]
+        assert len(writers) <= 1
+        assert len(await _events(kb_id)) == 30
+        assert not manager_module._pending_records
