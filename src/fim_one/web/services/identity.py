@@ -1,0 +1,130 @@
+"""Linking outside identities to local users.
+
+One table, ``external_identities``, answers "which local user is this
+subject of that source" for sign-in, for chat-platform callbacks and for
+directory sync. This module is the only place that reads or writes it.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from fim_one.db.models.identity import (
+    BUILTIN_PROVIDER_TYPES,
+    ExternalIdentity,
+    IdentityProvider,
+    builtin_provider_id,
+)
+from fim_one.db.models.oauth_binding import UserOAuthBinding
+
+_BUILTIN_NAMES = {
+    "github": "GitHub",
+    "google": "Google",
+    "discord": "Discord",
+    "feishu": "Feishu",
+}
+
+
+async def ensure_builtin_provider(db: AsyncSession, provider_type: str) -> IdentityProvider:
+    """The instance-wide row of a provider configured through the environment.
+
+    Created on first use. Two requests creating it at once end with the one
+    row: its id is fixed, so the second insert is refused and re-read.
+    """
+    if provider_type not in BUILTIN_PROVIDER_TYPES:
+        raise ValueError(f"Not a built-in identity provider: {provider_type}")
+    provider_id = builtin_provider_id(provider_type)
+    provider = await db.get(IdentityProvider, provider_id)
+    if provider is not None:
+        return provider
+    try:
+        async with db.begin_nested():
+            provider = IdentityProvider(
+                id=provider_id,
+                org_id=None,
+                name=_BUILTIN_NAMES[provider_type],
+                provider_type=provider_type,
+                # Sign-up through these follows the instance's registration
+                # mode; an address counts only when the provider vouches for it.
+                allow_signup=True,
+                email_trusted=True,
+            )
+            db.add(provider)
+    except IntegrityError:
+        provider = await db.get(IdentityProvider, provider_id)
+        if provider is None:
+            raise
+    return provider
+
+
+async def find_identity(
+    db: AsyncSession, provider_id: str, subject: str
+) -> ExternalIdentity | None:
+    """The link of *subject* at *provider_id*, if one exists."""
+    return (
+        await db.execute(
+            select(ExternalIdentity).where(
+                ExternalIdentity.provider_id == provider_id,
+                ExternalIdentity.subject == subject,
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def identity_of_user(
+    db: AsyncSession, user_id: str, provider_id: str
+) -> ExternalIdentity | None:
+    """The link *user_id* has at *provider_id*, if one exists."""
+    return (
+        await db.execute(
+            select(ExternalIdentity).where(
+                ExternalIdentity.user_id == user_id,
+                ExternalIdentity.provider_id == provider_id,
+            )
+        )
+    ).scalar_one_or_none()
+
+
+def link_identity(
+    db: AsyncSession,
+    *,
+    user_id: str,
+    provider: IdentityProvider,
+    subject: str,
+    source: str,
+    email: str | None = None,
+    display_name: str | None = None,
+    alt_subject: str | None = None,
+) -> ExternalIdentity:
+    """Add a link to the session; the caller flushes or commits."""
+    identity = ExternalIdentity(
+        user_id=user_id,
+        provider_id=provider.id,
+        subject=subject,
+        alt_subject=alt_subject,
+        email=email,
+        display_name=(display_name or None) and str(display_name)[:100],
+        source=source,
+        linked_at=datetime.now(UTC),
+    )
+    identity.identity_provider = provider
+    db.add(identity)
+    return identity
+
+
+async def remove_legacy_bindings(
+    db: AsyncSession, user_id: str, provider_type: str | None = None
+) -> None:
+    """Drop the user's rows of the superseded ``user_oauth_bindings`` table.
+
+    Called wherever a link is removed, so that a re-run of the copy from the
+    old table cannot bring the link back.
+    """
+    stmt = delete(UserOAuthBinding).where(UserOAuthBinding.user_id == user_id)
+    if provider_type is not None:
+        stmt = stmt.where(UserOAuthBinding.provider == provider_type)
+    await db.execute(stmt.execution_options(synchronize_session=False))

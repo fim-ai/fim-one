@@ -19,6 +19,7 @@ from fim_one.web.auth import create_access_token
 from fim_one.db.models.channel import Channel, ConfirmationRequest
 from fim_one.db.models.organization import Organization, OrgMembership
 from fim_one.db.models.user import User
+from tests.identity_links import link_external
 
 
 # ---------------------------------------------------------------------------
@@ -1367,7 +1368,6 @@ class TestFeishuCallback:
         optionally a feishu OAuth binding mapping ``bind_open_id`` to
         ``bind_to_user_id`` (default: the seed user)."""
         from fim_one.db.models.agent import Agent
-        from fim_one.db.models.oauth_binding import UserOAuthBinding
 
         async with session_factory() as db:
             ch = Channel(
@@ -1403,12 +1403,11 @@ class TestFeishuCallback:
             )
             db.add(req)
             if bind_open_id:
-                db.add(
-                    UserOAuthBinding(
-                        user_id=bind_to_user_id or seed["user_id"],
-                        provider="feishu",
-                        oauth_id=bind_open_id,
-                    )
+                await link_external(
+                    db,
+                    user_id=bind_to_user_id or seed["user_id"],
+                    provider="feishu",
+                    subject=bind_open_id,
                 )
             await db.commit()
         return ch, req

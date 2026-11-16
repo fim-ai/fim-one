@@ -66,6 +66,7 @@ from fim_one.db.models.email_verification import EmailVerification
 from fim_one.db.models.eval import EvalCase, EvalCaseResult, EvalDataset, EvalRun
 from fim_one.db.models.knowledge_base import KnowledgeBase
 from fim_one.db.models.login_history import LoginHistory
+from fim_one.db.models.oauth_binding import UserOAuthBinding
 from fim_one.db.models.organization import Organization, OrgMembership
 from fim_one.db.models.resource_subscription import ResourceSubscription
 from fim_one.db.models.review_log import ReviewLog
@@ -512,6 +513,9 @@ async def purge_user_data(db: AsyncSession, user_id: str) -> PurgedUser:
     # Org memberships: drop this user's memberships; null out the "invited_by"
     # back-reference on memberships they created for others.
     await db.execute(delete(OrgMembership).where(OrgMembership.user_id == user_id))
+    # The superseded bindings table still has a plain FK to users; its ORM
+    # relationship went with the move to ``external_identities``.
+    await db.execute(delete(UserOAuthBinding).where(UserOAuthBinding.user_id == user_id))
     await db.execute(
         update(OrgMembership)
         .where(OrgMembership.invited_by == user_id)

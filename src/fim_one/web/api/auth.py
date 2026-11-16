@@ -85,7 +85,11 @@ from fim_one.db.models.conversation import Conversation
 from fim_one.db.models.eval import EvalCase, EvalDataset, EvalRun
 from fim_one.db.models.knowledge_base import KnowledgeBase
 from fim_one.db.models.model_config import ModelConfig
-from fim_one.db.models.oauth_binding import UserOAuthBinding
+from fim_one.db.models.identity import (
+    ExternalIdentity,
+    IdentityProvider,
+    builtin_provider_id,
+)
 from fim_one.db.models.organization import OrgMembership
 from fim_one.db.models.skill import Skill
 from fim_one.db.models.workflow import Workflow
@@ -131,6 +135,7 @@ def _build_user_info(
     bindings = [
         OAuthBindingInfo(
             provider=b.provider,
+            name=b.provider_name,
             email=b.email,
             display_name=b.display_name,
             bound_at=b.bound_at,
@@ -422,7 +427,8 @@ async def _first_proof_of_address(
     listing all of this until they dismiss it. Not committed here; the
     caller commits with the rest of its work.
     """
-    from fim_one.db.models import ApiKey, UserOAuthBinding
+    from fim_one.db.models import ApiKey
+    from fim_one.web.services.identity import remove_legacy_bindings
     from fim_one.web.services.address_claim import switch_off_earlier_setup
 
     now = datetime.now(UTC)
@@ -460,20 +466,29 @@ async def _first_proof_of_address(
             .values(is_active=False)
             .execution_options(synchronize_session=False)
         )
-    providers = list(
-        (
-            await db.scalars(
-                select(UserOAuthBinding.provider).where(
-                    UserOAuthBinding.user_id == user.id, UserOAuthBinding.bound_at <= now
-                )
+    linked = (
+        await db.execute(
+            select(
+                ExternalIdentity.id,
+                IdentityProvider.id,
+                IdentityProvider.provider_type,
+                IdentityProvider.name,
             )
-        ).all()
-    )
-    await db.execute(
-        delete(UserOAuthBinding)
-        .where(UserOAuthBinding.user_id == user.id, UserOAuthBinding.bound_at <= now)
-        .execution_options(synchronize_session=False)
-    )
+            .join(IdentityProvider, IdentityProvider.id == ExternalIdentity.provider_id)
+            .where(ExternalIdentity.user_id == user.id, ExternalIdentity.linked_at <= now)
+        )
+    ).all()
+    # A built-in provider is named by its type, a configured one by its name.
+    providers = [
+        ptype if pid == builtin_provider_id(ptype) else name for _, pid, ptype, name in linked
+    ]
+    if linked:
+        await db.execute(
+            delete(ExternalIdentity)
+            .where(ExternalIdentity.id.in_([row[0] for row in linked]))
+            .execution_options(synchronize_session=False)
+        )
+    await remove_legacy_bindings(db, user.id)
     notice = await switch_off_earlier_setup(
         db,
         user,
@@ -1910,12 +1925,9 @@ async def unbind_oauth(
     """Unbind an OAuth provider from the current user."""
     # Find the binding for this user + provider
     result = await db.execute(
-        select(UserOAuthBinding).where(
-            UserOAuthBinding.user_id == current_user.id,
-            UserOAuthBinding.provider == provider,
-        )
+        select(ExternalIdentity).where(ExternalIdentity.user_id == current_user.id)
     )
-    binding = result.scalar_one_or_none()
+    binding = next((b for b in result.scalars().all() if b.provider == provider), None)
     if binding is None:
         raise AppError(
             "oauth_binding_not_found",
@@ -1930,8 +1942,8 @@ async def unbind_oauth(
 
     binding_count_result = await db.execute(
         select(func.count())
-        .select_from(UserOAuthBinding)
-        .where(UserOAuthBinding.user_id == user.id)
+        .select_from(ExternalIdentity)
+        .where(ExternalIdentity.user_id == user.id)
     )
     binding_count = binding_count_result.scalar_one()
 
@@ -1940,7 +1952,10 @@ async def unbind_oauth(
         raise AppError("cannot_unbind_only_login")
 
     # Delete the binding
+    from fim_one.web.services.identity import remove_legacy_bindings
+
     await db.delete(binding)
+    await remove_legacy_bindings(db, user.id, binding.provider_type)
 
     # Clear legacy columns if the unbound provider matches
     if user.oauth_provider == provider:

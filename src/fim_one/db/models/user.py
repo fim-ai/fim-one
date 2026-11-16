@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from .mcp_server import MCPServer
     from .model_config import ModelConfig
     from .notification_preference import NotificationPreference
-    from .oauth_binding import UserOAuthBinding
+    from .identity import ExternalIdentity
     from .skill import Skill
     from .workflow import Workflow
 
@@ -114,7 +114,7 @@ class User(UUIDPKMixin, TimestampMixin, Base):
     mcp_servers: Mapped[list[MCPServer]] = relationship(
         back_populates="user", lazy="raise", cascade="all, delete-orphan"
     )
-    oauth_bindings: Mapped[list[UserOAuthBinding]] = relationship(
+    oauth_bindings: Mapped[list[ExternalIdentity]] = relationship(
         back_populates="user", lazy="raise", cascade="all, delete-orphan"
     )
     workflows: Mapped[list[Workflow]] = relationship(

@@ -34,6 +34,9 @@ def valid_email(value: str) -> str:
 
 class OAuthBindingInfo(BaseModel):
     provider: str
+    # The provider's display name; ``provider`` is its type for a built-in
+    # provider and its id for a configured one.
+    name: str | None = None
     email: str | None = None
     display_name: str | None = None
     bound_at: datetime

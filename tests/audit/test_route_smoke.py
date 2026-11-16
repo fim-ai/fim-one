@@ -26,6 +26,7 @@ from fim_one.db.models.knowledge_base import KnowledgeBase
 from fim_one.db.models.mcp_server import MCPServer
 from fim_one.db.models.skill import Skill
 from fim_one.db.models.workflow import Workflow
+from tests.identity_links import link_external
 from tests.audit.harness import World, world  # noqa: F401
 
 pytestmark = pytest.mark.timeout(120)
@@ -529,15 +530,17 @@ class TestOtherWaysIn:
         """The callback route itself, with the carrier's parsing stubbed."""
         from fim_one.core.channels import CarrierDecision
         from fim_one.core.channels.feishu import FeishuChannel
-        from fim_one.db.models import UserOAuthBinding
         from fim_one.db.models.channel import Channel, ConfirmationRequest
 
         acme = await world.org("Acme", root)
         await world.add(
             Channel(id="chan-1", name="approvals", type="feishu", org_id=acme.id, config={},
                     created_by=root.id),
-            UserOAuthBinding(user_id=root.id, provider="feishu", oauth_id="ou_root"),
         )
+        async with world.factory() as db:
+            await link_external(
+                db, user_id=root.id, provider="feishu", subject="ou_root", commit=True
+            )
         await world.add(
             ConfirmationRequest(
                 id="cnf-1", kind="confirmation", mode="channel", user_id=root.id,

@@ -37,7 +37,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 import fim_one.db.models  # noqa: F401 — register all models with metadata
 from fim_one.db.base import Base
-from fim_one.db.models import ApiKey, SystemSetting, User, UserOAuthBinding
+from fim_one.db.models import ApiKey, SystemSetting, User
+from fim_one.db.models.identity import ExternalIdentity
 from fim_one.web.api.admin import (
     SETTING_REGISTRATION_ENABLED,
     SETTING_REGISTRATION_MODE,
@@ -61,6 +62,7 @@ from fim_one.web.oauth import (
     fetch_user_info,
     get_provider,
 )
+from tests.identity_links import external_link_for, link_external
 
 
 @pytest_asyncio.fixture()
@@ -95,14 +97,8 @@ async def _seed_user(
     return user
 
 
-async def _binding_for(session: AsyncSession, provider: str, oauth_id: str) -> UserOAuthBinding | None:
-    result = await session.execute(
-        select(UserOAuthBinding).where(
-            UserOAuthBinding.provider == provider,
-            UserOAuthBinding.oauth_id == oauth_id,
-        )
-    )
-    return result.scalar_one_or_none()
+async def _binding_for(session: AsyncSession, provider: str, oauth_id: str) -> ExternalIdentity | None:
+    return await external_link_for(session, provider, oauth_id)
 
 
 # ---------------------------------------------------------------------------
@@ -817,14 +813,13 @@ class TestBindFlow:
     ) -> None:
         # The (provider, oauth_id) identity is already bound to ANOTHER user.
         other = await _seed_user(session, "other@example.com")
-        session.add(
-            UserOAuthBinding(
-                user_id=other.id,
-                provider="github",
-                oauth_id="gh-shared",
-                email="shared@example.com",
-                display_name="Shared",
-            )
+        await link_external(
+            session,
+            user_id=other.id,
+            provider="github",
+            subject="gh-shared",
+            email="shared@example.com",
+            display_name="Shared",
         )
         await session.commit()
 
@@ -847,14 +842,13 @@ class TestBindFlow:
     ) -> None:
         # This user already has a binding for this provider (different oauth_id).
         user = await _seed_user(session, "me@example.com")
-        session.add(
-            UserOAuthBinding(
-                user_id=user.id,
-                provider="github",
-                oauth_id="gh-old",
-                email="me@example.com",
-                display_name="Me",
-            )
+        await link_external(
+            session,
+            user_id=user.id,
+            provider="github",
+            subject="gh-old",
+            email="me@example.com",
+            display_name="Me",
         )
         await session.commit()
 

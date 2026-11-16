@@ -154,20 +154,24 @@ async def resolve_external_actor(
 ) -> Principal | None:
     """The local user an outside system's actor is linked to, if any.
 
-    Looks the actor up in ``user_oauth_bindings``; ``None`` when no account
-    is linked. A linked account that is missing or switched off raises
+    Looks the actor up in ``external_identities`` among the providers of
+    type *provider*; ``None`` when no account is linked. A linked account that is missing or switched off raises
     ``account_disabled`` like any other principal.
     """
     from sqlalchemy import select
 
-    from fim_one.db.models.oauth_binding import UserOAuthBinding
+    from fim_one.db.models.identity import ExternalIdentity, IdentityProvider
 
     linked_user_id = (
         await db.execute(
-            select(UserOAuthBinding.user_id).where(
-                UserOAuthBinding.provider == provider,
-                UserOAuthBinding.oauth_id == subject,
+            select(ExternalIdentity.user_id)
+            .join(IdentityProvider, IdentityProvider.id == ExternalIdentity.provider_id)
+            .where(
+                IdentityProvider.provider_type == provider,
+                ExternalIdentity.subject == subject,
             )
+            .order_by(ExternalIdentity.linked_at.asc(), ExternalIdentity.id.asc())
+            .limit(1)
         )
     ).scalar_one_or_none()
     if linked_user_id is None:
