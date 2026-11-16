@@ -1041,6 +1041,252 @@ class TestOrderAcrossWriters:
 
 
 # ---------------------------------------------------------------------------
+# Secrets stay out of the log
+# ---------------------------------------------------------------------------
+
+_SECRET_ARGS: dict[str, Any] = {
+    "url": "https://admin:Pa55w0rd@db.example.com/x?access_token=tok_LIVE_123",
+    "headers": {"Authorization": "Bearer sk-live-AAAA", "X-Api-Key": "key-BBBB"},
+    "api_key": "sk-CCCC",
+    "password": "hunter2",
+}
+_SECRET_RESULT = '{"set-cookie": "session=COOKIE_DDDD", "token": "resp_EEEE", "rows": 3}'
+_NEEDLES = (
+    "Pa55w0rd",
+    "tok_LIVE_123",
+    "sk-live-AAAA",
+    "key-BBBB",
+    "sk-CCCC",
+    "hunter2",
+    "COOKIE_DDDD",
+    "resp_EEEE",
+)
+
+
+class TestSecrets:
+    def test_a_tool_call_is_stored_without_what_authenticated_it(self) -> None:
+        payload, cut = clamp_payload(
+            ce.TOOL_FINISHED,
+            {"tool_name": "http_request", "tool_args": _SECRET_ARGS, "observation": _SECRET_RESULT},
+        )
+        assert payload is not None and not cut
+        text = json.dumps(payload)
+        assert not [needle for needle in _NEEDLES if needle in text]
+        # Where the call went and what came back is still there.
+        assert payload["tool_args"]["url"] == "https://db.example.com/x"
+        assert payload["tool_args"]["headers"] == {"Authorization": "****", "X-Api-Key": "****"}
+        assert json.loads(payload["observation"]) == {
+            "set-cookie": "****",
+            "token": "****",
+            "rows": 3,
+        }
+
+    @pytest.mark.parametrize(
+        ("event_type", "field"),
+        [
+            (ce.TOOL_STARTED, "tool_args"),
+            (ce.TOOL_FINISHED, "error"),
+            (ce.CONFIRMATION_REQUESTED, "arguments"),
+            (ce.TURN_ERROR, "error"),
+            (ce.OTHER, "data"),
+        ],
+    )
+    def test_every_event_that_is_not_a_message_is_redacted(
+        self, event_type: str, field: str
+    ) -> None:
+        payload, _ = clamp_payload(event_type, {field: _SECRET_ARGS})
+        text = json.dumps(payload)
+        assert not [needle for needle in _NEEDLES if needle in text]
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            (
+                "GET /x failed\nAuthorization: Bearer sk-live-AAAA\nAccept: */*",
+                "GET /x failed\nAuthorization: ****\nAccept: */*",
+            ),
+            ("Set-Cookie: session=COOKIE_DDDD; Path=/", "Set-Cookie: ****"),
+            ("retry with password=hunter2&page=2 later", "retry with password=****&page=2 later"),
+            ("{'api_key': 'sk-CCCC', 'rows': 3}", "{'api_key': '****', 'rows': 3}"),
+            ('{"token": "resp_EEEE", "rows": [1, 2', '{"token": "****", "rows": [1, 2'),
+            ("token: Bearer resp_EEEE.", "token: ****"),
+            ("curl -H 'X-Api-Key: key-BBBB' https://h/x", "curl -H 'X-Api-Key: ****' https://h/x"),
+            ("mysql --password=hunter2 -u root", "mysql --password=**** -u root"),
+            ("login(user=root, password=hunter2)", "login(user=root, password=****)"),
+            ("url=https://h/x?password=hunter2 done", "url=https://h/x done"),
+        ],
+    )
+    def test_named_values_in_running_text_lose_the_value(self, text: str, expected: str) -> None:
+        payload, _ = clamp_payload(ce.TOOL_FINISHED, {"observation": text})
+        assert payload == {"observation": expected}
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "found 3 rows in 0.2s; max_tokens: 4096, keyboard: us",
+            '{"rows": [{"id": 1, "name": "a"}], "total_tokens": 12}',
+            '{\n  "pretty": true,\n  "rows": 3\n}',
+            "see https://example.com/docs/page for the rest",
+        ],
+    )
+    def test_text_without_a_secret_is_stored_as_it_was(self, text: str) -> None:
+        payload, cut = clamp_payload(ce.TOOL_FINISHED, {"observation": text})
+        assert payload == {"observation": text} and not cut
+
+    def test_json_inside_json_is_opened(self) -> None:
+        inner = json.dumps({"password": "hunter2", "note": "kept"})
+        payload, _ = clamp_payload(ce.TOOL_FINISHED, {"observation": json.dumps({"body": inner})})
+        assert payload is not None and "hunter2" not in json.dumps(payload)
+        assert json.loads(json.loads(payload["observation"])["body"]) == {
+            "password": "****",
+            "note": "kept",
+        }
+
+    def test_a_secret_past_the_cut_is_redacted_before_the_cut(self) -> None:
+        # The document is valid only whole: cut first, the field name that
+        # says "secret" could be on one side and its value on the other.
+        document = json.dumps({"api_key": "sk-CCCC " + "k" * 100, "rows": "x" * MAX_FIELD_CHARS})
+        payload, cut = clamp_payload(ce.TOOL_FINISHED, {"observation": document})
+        assert payload is not None and cut
+        assert "sk-CCCC" not in payload["observation"]
+        assert payload["observation"].startswith('{"api_key": "****"')
+
+    def test_a_megabyte_without_white_space_is_not_searched_whole(self) -> None:
+        import time
+
+        blob = "https://h/" + "ab12" * 500_000 + "?password=hunter2"
+        started = time.monotonic()
+        payload, cut = clamp_payload(ce.TOOL_FINISHED, {"observation": blob})
+        assert time.monotonic() - started < 2
+        assert payload is not None and cut and "hunter2" not in payload["observation"]
+        assert payload["observation"].endswith("[truncated]")
+
+    @pytest.mark.parametrize(
+        "document",
+        [
+            json.dumps({"rows": ["x" * 1000] * 3000}),
+            json.dumps({"rows": ["k=" + "y" * 998] * 3000}),
+            "name=value " * 300_000,
+        ],
+        ids=["long words", "long values", "many pairs"],
+    )
+    def test_megabytes_of_tool_output_are_redacted_quickly(self, document: str) -> None:
+        import time
+
+        started = time.monotonic()
+        payload, cut = clamp_payload(ce.TOOL_FINISHED, {"observation": document})
+        assert time.monotonic() - started < 2
+        assert payload is not None and cut
+
+    def test_a_message_is_stored_as_it_was_written(self) -> None:
+        content = "connect to https://admin:Pa55w0rd@db.example.com/x?a=1 with password=hunter2"
+        metadata = {"token": "resp_EEEE", "images": [{"file_id": "f"}]}
+        payload, cut = clamp_payload(
+            ce.MESSAGE_USER,
+            ce.message_payload(
+                message_id="m", content=content, message_type="text", metadata=metadata
+            ),
+        )
+        assert payload is not None and not cut
+        assert payload["content"] == content and payload["metadata"] == metadata
+
+    def test_suggestions_are_stored_as_they_were_written(self) -> None:
+        # They become part of a message when the log is projected.
+        items = ["What does https://h/x?page=2 return?", "Is token: abc a placeholder?"]
+        payload, _ = clamp_payload(ce.SUGGESTIONS_GENERATED, {"items": items})
+        assert payload == {"items": items}
+
+    async def test_a_large_payload_is_redacted_off_the_event_loop(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        offloaded: list[str] = []
+        real = asyncio.to_thread
+
+        async def _to_thread(func: Any, *args: Any, **kwargs: Any) -> Any:
+            offloaded.append(func.__name__)
+            return await real(func, *args, **kwargs)
+
+        monkeypatch.setattr(asyncio, "to_thread", _to_thread)
+        recorder = TurnEventRecorder(world.conversation)
+        recorder.record(ce.TOOL_FINISHED, {"observation": "password=hunter2"})
+        await recorder.flush()
+        assert offloaded == []
+        recorder.record(
+            ce.TOOL_FINISHED,
+            {"observation": "password=hunter2 " + "x " * ce._PREPARE_INLINE_CHARS},
+        )
+        await recorder.flush()
+        assert offloaded == ["_finish_payload"]
+        rows = await _log(world.conversation)
+        assert [r.payload["observation"][:13] for r in rows] == ["password=****"] * 2
+        assert [r.truncated for r in rows] == [False, True]
+
+    async def test_recording_does_not_redact(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The cost is on the side of the background write, not of the caller."""
+        gate = asyncio.Event()
+        real_append = ce.append_events
+        calls: list[str] = []
+
+        async def _held(*args: Any, **kwargs: Any) -> Any:
+            await gate.wait()
+            return await real_append(*args, **kwargs)
+
+        def _spy(payload: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+            calls.append("redact")
+            return real_redact(payload)
+
+        real_redact = ce._redact
+        monkeypatch.setattr(ce, "append_events", _held)
+        monkeypatch.setattr(ce, "_redact", _spy)
+        recorder = TurnEventRecorder(world.conversation)
+        recorder.record(ce.TOOL_STARTED, {"tool_args": _SECRET_ARGS})
+        await asyncio.sleep(0.05)
+        assert calls == []
+        gate.set()
+        await recorder.flush()
+        assert calls == ["redact"]
+
+    async def test_a_turn_with_a_tool_call_leaves_no_secret_in_the_log(
+        self, app: FastAPI, world: World, script: list[Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from types import SimpleNamespace
+
+        real_run = ReActAgent.run
+
+        async def _run(self: Any, query: str, **kwargs: Any) -> Any:
+            report = kwargs["on_iteration"]
+            action = SimpleNamespace(
+                type="tool_call", tool_name="http_request", tool_args=_SECRET_ARGS, reasoning="r"
+            )
+            report(1, action, None, None)
+            report(1, action, _SECRET_RESULT, None, None)
+            return await real_run(self, query, **kwargs)
+
+        monkeypatch.setattr(ReActAgent, "run", _run)
+        await _turn(app, "/api/react", world)
+
+        events = await _assert_log_rebuilds_messages(world.conversation)
+        logged = json.dumps(
+            [e.payload for e in events if not e.type.startswith("message.")]
+        )
+        assert not [needle for needle in _NEEDLES if needle in logged]
+        (started,) = [e for e in events if e.type == ce.TOOL_STARTED]
+        assert started.payload["tool_name"] == "http_request"
+        assert started.payload["tool_args"]["url"] == "https://db.example.com/x"
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
+            resp = await client.get(
+                f"/api/conversations/{world.conversation}/events",
+                headers=world.headers(world.owner),
+            )
+        served = json.dumps(
+            [e["payload"] for e in resp.json()["data"]["events"] if e["type"].startswith("tool.")]
+        )
+        assert not [needle for needle in _NEEDLES if needle in served]
+
+
+# ---------------------------------------------------------------------------
 # Projection on its own
 # ---------------------------------------------------------------------------
 

@@ -22,8 +22,9 @@ Four parts:
   is synchronous (the agent loop's callbacks are).
 - :func:`project_history` turns events back into messages.
 
-A payload is cut to :data:`MAX_PAYLOAD_BYTES`; the row says so in
-``truncated``.
+Outside messages a payload is stored without the secrets it carried
+(:func:`redact_payload`). A payload is cut to :data:`MAX_PAYLOAD_BYTES`;
+the row says so in ``truncated``.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ import contextvars
 import json
 import logging
 import random
+import re
 import time
 import uuid
 import weakref
@@ -41,6 +43,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+from fim_one.core.security.redact import MASK, is_secret_key, redact_secrets
 from fim_one.core.utils import cancel_requested, spawn_background
 
 logger = logging.getLogger(__name__)
@@ -142,6 +145,141 @@ def _fit_content(payload: dict[str, Any]) -> dict[str, Any]:
     return {**payload, "content": content[:low] + _CUT_MARK}
 
 
+# ---------------------------------------------------------------------------
+# Secrets
+# ---------------------------------------------------------------------------
+
+# Events stored as they were recorded: a message is the row of ``messages``
+# and the suggestions are part of one (:func:`project_history`).
+_VERBATIM_TYPES = frozenset({"suggestions.generated"})
+
+# ``name: value`` and ``name=value`` in running text (a header dump, a
+# command line, the ``repr`` of a dict, JSON that was cut short). The name
+# decides (:func:`is_secret_key`); the value is what follows in quotes, or
+# up to the next separator.
+_NAMED_VALUE = re.compile(
+    # A name starts where a word starts: tried at every character of a long
+    # run of letters, the pattern costs the run's length times 64.
+    r"""(?<![A-Za-z0-9_])(?P<name>[A-Za-z][A-Za-z0-9_.\-]{1,63})(?P<close>["']?)"""
+    r"""(?P<sep>\s*[:=]\s*)"""
+    r"""(?:(?P<quote>["'])(?P<quoted>[^"'\n]*)(?P=quote)|(?P<bare>[^\s"',;&})\]]+))"""
+)
+# Headers whose value runs to the end of the line (``Bearer <token>``,
+# ``a=1; b=2``).
+_LINE_HEADERS = frozenset({"authorization", "proxy-authorization", "cookie", "set-cookie"})
+_REST_OF_LINE = re.compile(r"[^\n\r\"']*")
+# ``token: Bearer <value>``: the scheme is not the secret, what follows is.
+_AUTH_SCHEMES = frozenset({"bearer", "basic", "token"})
+_SCHEME_VALUE = re.compile(r"[ \t]*[^\s\"',;&})\]]*")
+# How much of a string is searched for URLs and named values: what is
+# kept of it, and room for a secret that straddles the cut to end.
+_SEARCHED_CHARS = MAX_FIELD_CHARS + 1_000
+# How deep JSON carried inside a string is opened.
+_MAX_NESTED_JSON = 4
+
+
+def _end_of(pattern: re.Pattern[str], text: str, start: int) -> int:
+    match = pattern.match(text, start)
+    return match.end() if match is not None else start
+
+
+def _mask_named_values(text: str) -> str:
+    if ":" not in text and "=" not in text:
+        return text
+    out: list[str] = []
+    copied = 0
+    position = 0
+    while (match := _NAMED_VALUE.search(text, position)) is not None:
+        name = match.group("name")
+        if not is_secret_key(name):
+            # The value may itself be ``name=value``: look again after the name.
+            position = match.end("name")
+            continue
+        end = match.end()
+        if match.group("quoted") is not None:
+            quote = match.group("quote")
+            masked = f"{quote}{MASK}{quote}"
+        else:
+            masked = MASK
+            if name.lower() in _LINE_HEADERS and ":" in match.group("sep"):
+                end = _end_of(_REST_OF_LINE, text, end)
+            elif match.group("bare").lower() in _AUTH_SCHEMES:
+                end = _end_of(_SCHEME_VALUE, text, end)
+        out.append(text[copied : match.start()])
+        out.append(f"{name}{match.group('close')}{match.group('sep')}{masked}")
+        copied = position = end
+    if not out:
+        return text
+    out.append(text[copied:])
+    return "".join(out)
+
+
+class _Redaction:
+    """One pass over a payload; ``cut`` says whether text was dropped on the way."""
+
+    def __init__(self) -> None:
+        self.cut = False
+
+    def text(self, text: str, depth: int) -> str:
+        from fim_one.core.assembly.mcp_address import strip_url_secrets
+
+        if depth < _MAX_NESTED_JSON and text.lstrip()[:1] in ("{", "["):
+            try:
+                parsed = json.loads(text)
+            except ValueError:
+                parsed = None
+            if isinstance(parsed, dict | list):
+                cleaned = self.value(redact_secrets(parsed), depth + 1)
+                # Unchanged: the text stays as it was written.
+                return text if cleaned == parsed else json.dumps(cleaned, ensure_ascii=False)
+        # What is kept of a string is its first MAX_FIELD_CHARS characters,
+        # so only that much is searched: the patterns are slow on megabytes
+        # of text without white space (an encoded file).
+        dropped = len(text) > _SEARCHED_CHARS
+        if dropped:
+            text = text[:_SEARCHED_CHARS]
+            self.cut = True
+        if "//" in text or "?" in text:
+            text = strip_url_secrets(text) or ""
+        text = _mask_named_values(text)
+        return text + _CUT_MARK if dropped else text
+
+    def value(self, value: Any, depth: int) -> Any:
+        if isinstance(value, str):
+            return self.text(value, depth)
+        if isinstance(value, list):
+            return [self.value(item, depth) for item in value]
+        if isinstance(value, dict):
+            return {key: self.value(item, depth) for key, item in value.items()}
+        return value
+
+
+def _redact(payload: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    redaction = _Redaction()
+    cleaned: dict[str, Any] = redaction.value(redact_secrets(payload), 0)
+    return cleaned, redaction.cut
+
+
+def redact_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """A copy of *payload* without the secrets a tool call or an error carries.
+
+    - The value of a field named like a secret (``api_key``, ``password``,
+      ``Authorization``, ``set-cookie``, ``token``) becomes ``****``
+      (:func:`fim_one.core.security.redact.redact_secrets`).
+    - A URL in a string loses its user-info, query string, fragment and
+      token-shaped path segments
+      (:func:`fim_one.core.assembly.mcp_address.strip_url_secrets`).
+    - A string that is JSON (a tool's output usually is) is opened and
+      treated the same way; in other text, ``name: value`` and
+      ``name=value`` lose the value when the name is a secret's.
+
+    A secret under a name that does not say so, or loose in a sentence, is
+    not recognised. Text that is not JSON is searched, and kept, up to
+    ``_SEARCHED_CHARS`` characters.
+    """
+    return _redact(payload)[0]
+
+
 def _snapshot(payload: Mapping[str, Any]) -> tuple[dict[str, Any], int]:
     """A copy of *payload* in plain JSON types, and its length as JSON text.
 
@@ -154,11 +292,16 @@ def _snapshot(payload: Mapping[str, Any]) -> tuple[dict[str, Any], int]:
 
 
 def _finish_payload(event_type: str, data: dict[str, Any]) -> tuple[dict[str, Any], bool]:
-    """Cut a payload that is already a plain copy."""
+    """Redact and cut a payload that is already a plain copy."""
     truncated = False
     is_message = event_type.startswith("message.")
     if not is_message:
-        data, truncated = _clip_strings(data)
+        if event_type not in _VERBATIM_TYPES:
+            # Before the cut: half a URL or half a JSON document is not
+            # recognised for what it is.
+            data, truncated = _redact(data)
+        data, clipped = _clip_strings(data)
+        truncated = truncated or clipped
     if _size(data) <= MAX_PAYLOAD_BYTES:
         return data, truncated
     if is_message:
@@ -176,10 +319,11 @@ def clamp_payload(
 ) -> tuple[dict[str, Any] | None, bool]:
     """Return *payload* as it is stored, and whether it was cut.
 
-    A message keeps its text whole up to the hard cap: over it, the
-    metadata goes first, then the end of the content. Any other event has
-    each string cut to :data:`MAX_FIELD_CHARS`; if it is still over the
-    cap, only the names of its fields are kept.
+    A message keeps its text whole and unchanged up to the hard cap: over
+    it, the metadata goes first, then the end of the content. Any other
+    event goes through :func:`redact_payload`, then has each string cut to
+    :data:`MAX_FIELD_CHARS`; if it is still over the cap, only the names
+    of its fields are kept.
     """
     if payload is None:
         return None, False
@@ -218,8 +362,8 @@ _MAX_APPEND_ATTEMPTS = 64
 # One lock per conversation being written to in this process.
 _APPEND_LOCKS: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
 
-# A payload longer than this as JSON text is cut in a worker thread, off
-# the event loop.
+# A payload longer than this as JSON text is redacted and cut in a worker
+# thread, off the event loop.
 _PREPARE_INLINE_CHARS = 64_000
 
 
@@ -631,7 +775,7 @@ class TurnEventRecorder:
             return
         try:
             # Copied here, while the caller's dict is what it was at the
-            # time; cut where it is written.
+            # time; redacted and cut where it is written.
             data, chars = (None, None) if payload is None else _snapshot(payload)
         except Exception:
             logger.warning(
