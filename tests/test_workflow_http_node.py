@@ -148,6 +148,10 @@ class TestSaving:
             ({"headers": [{"name": "content-length", "value": "5"}]}, "headers.0.name"),
             ({"headers": [{"name": "Transfer-Encoding", "value": "chunked"}]}, "headers.0.name"),
             ({"headers": [{"name": "Connection", "value": "keep-alive"}]}, "headers.0.name"),
+            (
+                {"headers": [{"name": "X-Tag", "value": "a"}, {"name": "x-tag", "value": "b"}]},
+                "headers",
+            ),
             ({"method": "TRACE"}, "method"),
             ({"timeout_seconds": 121}, "timeout_seconds"),
             ({"timeout_seconds": 0}, "timeout_seconds"),
@@ -196,6 +200,20 @@ class TestSaving:
         # No password, and a colon that is a port or part of the path.
         normalize_for_save(_blueprint({"url": "https://user@example.com:8443/a:b@c"}))
         normalize_for_save(_blueprint({"url": "https://example.com/?next=http://a:b@c"}))
+
+    def test_a_header_given_twice_is_named(self) -> None:
+        with pytest.raises(BlueprintSchemaError) as refused:
+            normalize_for_save(
+                _blueprint(
+                    {
+                        "headers": [
+                            {"name": "Accept", "value": "a"},
+                            {"name": "accept", "value": "b"},
+                        ]
+                    }
+                )
+            )
+        assert "'accept' header is given more than once" in refused.value.errors[0]["message"]
 
     def test_a_refused_reserved_header_says_why(self) -> None:
         with pytest.raises(BlueprintSchemaError) as refused:
@@ -282,6 +300,29 @@ class TestRequest:
         assert sent[0].url.raw_path == f"/users/{encoded}?full=1".encode()
         # A reference the URL starts with holds the address and is taken as written.
         assert sent[1].url.raw_path == f"/v2/users/{encoded}".encode()
+
+    async def test_a_header_name_in_another_case_replaces_the_earlier_one(
+        self, monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]
+    ) -> None:
+        """The step's own headers and one stored twice (saving refuses
+        that) go out once: the author's, the later one."""
+        _serve(monkeypatch, sent, lambda r: httpx.Response(200, text="ok"))
+        result, _ = await _run(
+            _node(
+                url="https://api.example.com/x",
+                headers=[
+                    {"name": "user-agent", "value": "mine/1"},
+                    {"name": "accept-encoding", "value": "gzip"},
+                    {"name": "X-Tag", "value": "first"},
+                    {"name": "x-tag", "value": "second"},
+                ],
+            )
+        )
+        assert result.status == NodeStatus.COMPLETED, result.error
+        raw = sent[0].headers.raw
+        assert [v for k, v in raw if k.lower() == b"user-agent"] == [b"mine/1"]
+        assert [v for k, v in raw if k.lower() == b"accept-encoding"] == [b"gzip"]
+        assert [v for k, v in raw if k.lower() == b"x-tag"] == [b"second"]
 
     async def test_compression_is_not_asked_for(
         self, monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]
@@ -645,6 +686,31 @@ class TestOutboundAddress:
         assert sent[1].headers["accept"] == "text/plain"
         # The step's own again, not the author's.
         assert sent[1].headers["accept-encoding"] == "identity"
+
+    async def test_a_header_given_again_from_a_variable_does_not_go_to_another_origin(
+        self, monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]
+    ) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.host == "api.example.com":
+                return httpx.Response(302, headers={"location": "https://other.example.net/x"})
+            return httpx.Response(200, text="ok")
+
+        _serve(monkeypatch, sent, handler)
+        result, _ = await _run(
+            _node(
+                url="https://api.example.com/",
+                headers=[
+                    {"name": "Accept", "value": "text/plain"},
+                    {"name": "accept", "value": "{{env.KEY}}"},
+                    {"name": "user-agent", "value": "{{env.KEY}}"},
+                ],
+            ),
+            VariableStore(env_vars={"KEY": "s3cret"}),
+        )
+        assert result.status == NodeStatus.COMPLETED, result.error
+        assert sent[0].headers["accept"] == "s3cret"
+        assert not [name for name, value in sent[1].headers.items() if "s3cret" in value]
+        assert sent[1].headers["user-agent"].startswith("FIM-One/")
 
     async def test_same_site_redirect_keeps_the_secret_when_the_transport_pins_the_address(
         self, monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]

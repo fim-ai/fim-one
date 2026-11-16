@@ -386,9 +386,20 @@ class HttpRequestExecutor:
             value = await _filled_text(store, written, f"The '{name}' header", filled)
             if "\r" in value or "\n" in value:
                 raise _StepFailed(f"The '{name}' header may not contain a line break")
+            # Header names are not case-sensitive: one given again in
+            # another case (refused when the workflow is saved) or one of
+            # the step's own replaces the earlier one.
+            _drop_header(headers, name)
             headers[name] = value
-            if name.lower() in _CROSS_ORIGIN_HEADERS and not VARIABLE_REFERENCE.search(written):
-                cross_origin_headers[name] = value
+            if name.lower() in _CROSS_ORIGIN_HEADERS:
+                _drop_header(cross_origin_headers, name)
+                if not VARIABLE_REFERENCE.search(written):
+                    cross_origin_headers[name] = value
+                else:
+                    # The step's own value goes on in its place.
+                    cross_origin_headers.update(
+                        (own, v) for own, v in _OWN_HEADERS.items() if own.lower() == name.lower()
+                    )
 
         content: bytes | None = None
         written_body = str(data.get("body") or "")
@@ -510,6 +521,11 @@ class HttpRequestExecutor:
                         calls.append(call)
                         await response.aclose()
         raise _StepFailed(f"Too many redirects (more than {HTTP_MAX_REDIRECTS})")
+
+
+def _drop_header(headers: dict[str, str], name: str) -> None:
+    for given in [given for given in headers if given.lower() == name.lower()]:
+        del headers[given]
 
 
 def _ms_between(started: float) -> int:

@@ -268,6 +268,19 @@ class HttpRequestNodeData(NodeDataBase):
     # apply). Off: the answer is the step's output whatever its status.
     fail_on_error_status: bool = True
 
+    @field_validator("headers")
+    @classmethod
+    def _each_header_once(cls, headers: list[HttpHeader]) -> list[HttpHeader]:
+        seen: set[str] = set()
+        for header in headers:
+            if header.name.lower() in seen:
+                raise ValueError(
+                    f"the '{header.name}' header is given more than once (header names "
+                    "are not case-sensitive)"
+                )
+            seen.add(header.name.lower())
+        return headers
+
     @field_validator("url")
     @classmethod
     def _url_is_http(cls, url: str) -> str:
