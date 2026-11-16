@@ -73,6 +73,7 @@ QUESTION_ASKED = "question.asked"
 QUESTION_ANSWERED = "question.answered"
 CONTEXT_COMPACTED = "context.compacted"
 INJECT_ABSORBED = "inject.absorbed"
+INJECT_RECALLED = "inject.recalled"
 SUGGESTIONS_GENERATED = "suggestions.generated"
 OTHER = "other"
 

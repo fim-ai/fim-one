@@ -51,7 +51,7 @@ import logging
 import os
 import time
 import uuid
-from collections.abc import AsyncGenerator, Coroutine, Sequence
+from collections.abc import AsyncGenerator, Callable, Coroutine, Sequence
 from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
@@ -91,9 +91,11 @@ from fim_one.core.assembly.errors import AGENT_UNAVAILABLE, AssemblyRefusal
 from fim_one.core.assembly.visibility import ResourceKind, authorize_use, list_usable
 from fim_one.core.agent.workspace import AgentWorkspace
 from fim_one.core.conversation_events import (
+    INJECT_RECALLED,
     MESSAGE_USER,
     TURN_STARTED,
     TurnEventRecorder,
+    enter_turn,
     message_payload,
     record_event,
 )
@@ -283,6 +285,9 @@ def _open_turn_events(
         events.recorder.record(
             TURN_STARTED, {"mode": mode, "agent_id": (agent_cfg or {}).get("agent_id")}
         )
+        # What the turn's tasks log on their own (a confirmation being
+        # requested) names this turn.
+        enter_turn(events.recorder.turn_id)
     return events
 
 
@@ -316,6 +321,39 @@ async def _flush_turn_events(sse_events: list[dict[str, Any]]) -> None:
             )
     except Exception:
         logger.warning("Failed to flush the event log of a turn", exc_info=True)
+
+
+async def _logged_turn(
+    turn: Callable[[list[dict[str, Any]]], AsyncGenerator[str, None]],
+    conversation_id: str | None,
+    mode: str,
+    agent_cfg: dict[str, Any] | None,
+) -> AsyncGenerator[str, None]:
+    """A turn's stream, with the turn's start and end in the conversation's log.
+
+    The turn's own clean-up logs the end. It is logged here when the turn
+    never got that far: it failed before its first step (an MCP server
+    that could not be reached) or was closed there. Every ``turn.started``
+    has its ``turn.ended``.
+    """
+    sse_events = _open_turn_events(conversation_id, mode, agent_cfg)
+    recorder = _turn_recorder(sse_events)
+    stream = turn(sse_events)
+    try:
+        async for frame in stream:
+            yield frame
+    except Exception as exc:
+        if recorder is not None and not recorder.ended:
+            recorder.error({"code": "turn_failed", "error": f"{type(exc).__name__}: {exc}"})
+        raise
+    finally:
+        try:
+            await stream.aclose()
+        finally:
+            enter_turn(None)
+            if recorder is not None and not recorder.ended:
+                recorder.end()
+                await _flush_turn_events(sse_events)
 
 
 def _emit(sse_events: list[dict[str, Any]], event: str, data: Any) -> str:
@@ -2904,6 +2942,9 @@ async def recall_inject(
         raise AppError("forbidden", status_code=403)
 
     recalled = await get_broker().recall(body.conversation_id, body.inject_id)
+    if recalled:
+        # The row of ``messages`` stays; the log says it never reached the agent.
+        await record_event(body.conversation_id, INJECT_RECALLED, {"inject_id": body.inject_id})
     return {"success": recalled}
 
 
@@ -3318,9 +3359,8 @@ async def _react_turn_metered(
                 "read_uploaded_file to access content:\n" + "\n".join(unhandled) + "]"
             )
 
-    async def generate() -> AsyncGenerator[str, None]:
+    async def generate(sse_events: list[dict[str, Any]]) -> AsyncGenerator[str, None]:
         t0 = time.time()
-        sse_events: list[dict[str, Any]] = _open_turn_events(conversation_id, "react", agent_cfg)
         yield _emit(sse_events, "step", {"type": "thinking", "status": "start", "iteration": 1})
 
         # -- MCP connection (must happen inside generator for anyio cancel scope) --
@@ -4364,7 +4404,7 @@ async def _react_turn_metered(
                         await _flush_turn_events(sse_events)
 
     return StreamingResponse(
-        _metered_body(generate(), turn_meter),
+        _metered_body(_logged_turn(generate, conversation_id, "react", agent_cfg), turn_meter),
         media_type="text/event-stream",
         headers={
             "X-Accel-Buffering": "no",
@@ -4565,9 +4605,8 @@ async def _dag_turn_metered(
             model_supports_vision=dag_model_supports_vision,
         )
 
-    async def generate() -> AsyncGenerator[str, None]:
+    async def generate(sse_events: list[dict[str, Any]]) -> AsyncGenerator[str, None]:
         t0 = time.time()
-        sse_events: list[dict[str, Any]] = _open_turn_events(conversation_id, "dag", agent_cfg)
 
         # -- MCP connection (must happen inside generator for anyio cancel scope) --
         dag_user_mcp_client = await agent_runtime.connect_mcp(tools, agent_cfg)
@@ -5722,7 +5761,7 @@ async def _dag_turn_metered(
                         await _flush_turn_events(sse_events)
 
     return StreamingResponse(
-        _metered_body(generate(), turn_meter),
+        _metered_body(_logged_turn(generate, conversation_id, "dag", agent_cfg), turn_meter),
         media_type="text/event-stream",
         headers={
             "X-Accel-Buffering": "no",

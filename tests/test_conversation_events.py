@@ -18,7 +18,7 @@ import asyncio
 import json
 import os
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from pathlib import Path
 from typing import Any
 
@@ -1380,6 +1380,274 @@ class TestSlowLog:
         # The second batch was not started, and nothing is left behind.
         assert batches == [1]
         assert world.conversation not in ce._QUEUES
+
+
+# ---------------------------------------------------------------------------
+# Requests that expire, injects that are recalled, turns that never start
+# ---------------------------------------------------------------------------
+
+
+async def _pending_request(
+    world: World,
+    *,
+    kind: str = "confirmation",
+    expires_in: float = -1.0,
+    workflow_run_id: str | None = None,
+) -> str:
+    """A pending request of the conversation, past its deadline by default."""
+    from datetime import UTC, datetime, timedelta
+
+    request_id = str(uuid.uuid4())
+    async with create_session() as db:
+        db.add(
+            ConfirmationRequest(
+                id=request_id,
+                user_id=world.owner,
+                mode="inline",
+                kind=kind,
+                status="pending",
+                conversation_id=world.conversation,
+                workflow_run_id=workflow_run_id,
+                expires_at=datetime.now(UTC) + timedelta(seconds=expires_in),
+                payload={"tool_name": "t", "questions": [{"question": "Which?"}]},
+            )
+        )
+        await db.commit()
+    return request_id
+
+
+def _expired(request_id: str, kind: str = "confirmation") -> tuple[str, dict[str, Any]]:
+    if kind == "user_question":
+        return (
+            ce.QUESTION_ANSWERED,
+            {"question_id": request_id, "status": "expired", "answers": {}, "notes": {}},
+        )
+    return (
+        ce.CONFIRMATION_RESOLVED,
+        {"confirmation_id": request_id, "status": "expired", "decided_by": None, "kind": kind},
+    )
+
+
+async def _logged(conversation_id: str) -> list[tuple[str, Any]]:
+    assert await ce.drain(conversation_id, timeout=10)
+    return [(e.type, e.payload) for e in await _log(conversation_id)]
+
+
+class TestExpiredRequestsAreLogged:
+    """Every place that closes a request nobody decided reports it to the log."""
+
+    async def test_the_wait_of_the_request(self, world: World) -> None:
+        from fim_one.core.assembly.confirmation import ConfirmationService
+
+        request_id = await _pending_request(world)
+        outcome = await ConfirmationService(create_session).wait(request_id, poll_seconds=0.01)
+        assert outcome == "expired"
+        assert await _logged(world.conversation) == [_expired(request_id)]
+        # Closed once, logged once.
+        await ConfirmationService(create_session)._mark_expired(request_id)
+        assert await _logged(world.conversation) == [_expired(request_id)]
+
+    async def test_a_decision_that_comes_too_late(self, world: World) -> None:
+        from fim_one.core.assembly.confirmation import record_decision
+
+        request_id = await _pending_request(world)
+        async with create_session() as db:
+            status, applied, _ = await record_decision(
+                db, confirmation_id=request_id, decision="approve", decided_by=world.owner
+            )
+        assert (status, applied) == ("expired", False)
+        assert await _logged(world.conversation) == [_expired(request_id)]
+
+    async def test_the_sweep(self, world: World) -> None:
+        from fim_one.core.channels.expiry import ConfirmationRequestExpirer
+
+        late = await _pending_request(world)
+        question = await _pending_request(world, kind="user_question")
+        open_still = await _pending_request(world, expires_in=600)
+        async with create_session() as db:
+            assert await ConfirmationRequestExpirer().sweep(db) == 2
+        logged = await _logged(world.conversation)
+        assert sorted(logged, key=repr) == sorted(
+            [_expired(late), _expired(question, "user_question")], key=repr
+        )
+        assert open_still not in json.dumps(logged)
+
+    async def test_the_requests_of_a_deleted_workflow_run(self, world: World) -> None:
+        from fim_one.core.assembly.confirmation import close_requests_of_runs
+
+        run = str(uuid.uuid4())
+        request_id = await _pending_request(
+            world, kind="workflow_approval", expires_in=600, workflow_run_id=run
+        )
+        async with create_session() as db:
+            assert await close_requests_of_runs(db, [run]) == 1
+            # Not before the caller commits.
+            assert await _logged(world.conversation) == []
+            await db.commit()
+        assert await _logged(world.conversation) == [_expired(request_id, "workflow_approval")]
+
+    async def test_the_question_tool_giving_up(self, world: World) -> None:
+        from fim_one.core.tool.builtin.ask_user_question import AskUserQuestionTool
+
+        question = await _pending_request(world, kind="user_question", expires_in=600)
+        tool = AskUserQuestionTool(
+            session_factory=create_session,
+            user_id=world.owner,
+            conversation_id=world.conversation,
+        )
+        await tool._mark_expired(question)
+        await tool._mark_expired(question)
+        assert await _logged(world.conversation) == [_expired(question, "user_question")]
+
+    async def test_the_approval_playground_giving_up(self, world: World) -> None:
+        from fim_one.web.api.channels import _expire_now
+
+        request_id = await _pending_request(world, expires_in=600)
+        async with create_session() as db:
+            await _expire_now(db, request_id)
+        assert await _logged(world.conversation) == [_expired(request_id)]
+
+    async def test_a_status_set_and_rolled_back_is_not_logged(self, world: World) -> None:
+        request_id = await _pending_request(world, expires_in=600)
+        async with create_session() as db:
+            row = await db.get(ConfirmationRequest, request_id)
+            assert row is not None
+            row.status = "expired"
+            await db.rollback()
+        assert await _logged(world.conversation) == []
+
+    async def test_a_request_outside_a_conversation_logs_nothing(self, world: World) -> None:
+        from fim_one.core.assembly.confirmation import ConfirmationService
+
+        request_id = str(uuid.uuid4())
+        async with create_session() as db:
+            db.add(
+                ConfirmationRequest(
+                    id=request_id,
+                    user_id=world.owner,
+                    mode="inline",
+                    kind="confirmation",
+                    status="pending",
+                    payload={"tool_name": "t"},
+                )
+            )
+            await db.commit()
+        await ConfirmationService(create_session)._mark_expired(request_id)
+        async with create_session() as db:
+            count = (await db.execute(select(func.count()).select_from(ConversationEvent))).scalar()
+        assert count == 0
+
+
+class TestRecalledInject:
+    async def test_a_recalled_inject_is_logged_and_its_message_stays(
+        self, app: FastAPI, world: World
+    ) -> None:
+        from fim_one.web.interrupt import get_broker
+
+        await get_broker().register(world.conversation)
+        try:
+            async with AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://t"
+            ) as client:
+                injected = await client.post(
+                    "/api/chat/inject",
+                    json={"conversation_id": world.conversation, "content": "one more thing"},
+                    headers=world.headers(world.owner),
+                )
+                inject_id = injected.json()["id"]
+                recall = {"conversation_id": world.conversation, "inject_id": inject_id}
+                first = await client.post(
+                    "/api/chat/inject/recall", json=recall, headers=world.headers(world.owner)
+                )
+                second = await client.post(
+                    "/api/chat/inject/recall", json=recall, headers=world.headers(world.owner)
+                )
+                stranger = await client.post(
+                    "/api/chat/inject/recall", json=recall, headers=world.headers(world.stranger)
+                )
+        finally:
+            await get_broker().unregister(world.conversation)
+        assert first.json() == {"success": True} and second.json() == {"success": False}
+        assert stranger.status_code == 403
+
+        events = await _log(world.conversation)
+        assert [(e.type, e.turn_id) for e in events] == [
+            (ce.MESSAGE_USER, None),
+            (ce.INJECT_RECALLED, None),
+        ]
+        assert events[0].payload["inject_id"] == inject_id
+        assert events[1].payload == {"inject_id": inject_id}
+        # The row of ``messages`` is kept, and so is the projected message.
+        assert list(map(_projected, project_history(events))) == list(
+            map(_stored, await _messages(world.conversation))
+        )
+
+
+class TestEveryTurnEnds:
+    @pytest.mark.parametrize("endpoint", ["/api/react", "/api/dag"])
+    async def test_a_turn_that_fails_before_its_first_step_is_ended_as_failed(
+        self,
+        app: FastAPI,
+        world: World,
+        script: list[Any],
+        monkeypatch: pytest.MonkeyPatch,
+        endpoint: str,
+    ) -> None:
+        from fim_one.web.services import agent_runtime
+
+        async def _unreachable(*_args: Any, **_kwargs: Any) -> Any:
+            raise ConnectionError(
+                "cannot reach https://user:Pa55w0rd@mcp.example.com/sse?token=tok_LIVE_123"
+            )
+
+        monkeypatch.setattr(agent_runtime, "connect_mcp", _unreachable)
+        with pytest.raises(ConnectionError):
+            await _turn(app, endpoint, world)
+
+        events = await _settled_log(world.conversation)
+        assert [e.type for e in events][0] == ce.TURN_STARTED
+        assert [e.type for e in events][-2:] == [ce.TURN_ERROR, ce.TURN_ENDED]
+        assert events[-1].payload == {"reason": "failed"}
+        assert len({e.turn_id for e in events}) == 1
+        error = events[-2].payload
+        assert error["code"] == "turn_failed" and error["error"].startswith("ConnectionError")
+        assert "Pa55w0rd" not in error["error"] and "tok_LIVE_123" not in error["error"]
+        # Nothing of the turn is left open in this process.
+        assert world.conversation not in ce._QUEUES
+
+    async def test_a_turn_closed_before_its_first_step_is_ended_as_interrupted(
+        self, world: World
+    ) -> None:
+        from fim_one.web.api import chat as chat_mod
+
+        async def _body(sse_events: list[dict[str, Any]]) -> AsyncGenerator[str, None]:
+            yield chat_mod._emit(sse_events, "step", {"type": "thinking", "status": "start"})
+            raise AssertionError("not reached")
+
+        stream = chat_mod._logged_turn(_body, world.conversation, "react", None)
+        assert (await anext(stream)).startswith("event: step")
+        await stream.aclose()
+        events = await _settled_log(world.conversation)
+        assert [e.type for e in events] == [ce.TURN_STARTED, ce.MODEL_STARTED, ce.TURN_ENDED]
+        assert events[-1].payload == {"reason": "interrupted"}
+
+    async def test_a_turn_that_ended_itself_is_ended_once(self, world: World) -> None:
+        from fim_one.web.api import chat as chat_mod
+
+        async def _body(sse_events: list[dict[str, Any]]) -> AsyncGenerator[str, None]:
+            try:
+                yield chat_mod._emit(sse_events, "done", {"answer": "x"})
+            finally:
+                chat_mod._end_turn_events(sse_events)
+            raise RuntimeError("the clean-up failed after the turn was over")
+
+        stream = chat_mod._logged_turn(_body, world.conversation, "react", None)
+        with pytest.raises(RuntimeError):
+            async for _frame in stream:
+                pass
+        events = await _settled_log(world.conversation)
+        assert [e.type for e in events] == [ce.TURN_STARTED, ce.TURN_ENDED]
+        assert events[-1].payload == {"reason": "completed"}
 
 
 # ---------------------------------------------------------------------------

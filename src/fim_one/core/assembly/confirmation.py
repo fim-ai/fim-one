@@ -52,6 +52,9 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, cast
 
+from sqlalchemy import event as sa_event
+from sqlalchemy.orm import object_session
+
 from fim_one.core.agent.hooks import HookContext, HookResult
 from fim_one.core.audit import actions
 from fim_one.core.audit import writer as audit
@@ -59,9 +62,15 @@ from fim_one.core.audit.events import Actor, EventContext
 from fim_one.core.audit.refusals import record_refusal
 from fim_one.core.channels import ApprovalCarrier, ApprovalRequestSummary, build_channel
 from fim_one.core.channels.resolve import resolve_org_channel
-from fim_one.core.conversation_events import CONFIRMATION_RESOLVED, record_event
+from fim_one.core.conversation_events import (
+    CONFIRMATION_RESOLVED,
+    QUESTION_ANSWERED,
+    record_after_commit,
+    record_event,
+)
 from fim_one.core.hooks.base import PreToolUseHook
 from fim_one.core.hooks.inline_confirmation import emit_inline_confirmation
+from fim_one.db.models.channel import ConfirmationRequest
 
 from .errors import (
     APPROVAL_ASSIGNEE_NOT_IN_ORG,
@@ -712,12 +721,9 @@ async def close_requests_of_runs(db: Any, run_ids: Any) -> int:
     ``select`` of them. Called before the delete, in the caller's
     transaction (the caller commits). Returns how many were closed.
     """
-    from sqlalchemy import CursorResult, update
+    from sqlalchemy import update
 
-    from fim_one.db.models.channel import ConfirmationRequest
-
-    result = cast(
-        CursorResult[Any],
+    closed = (
         await db.execute(
             update(ConfirmationRequest)
             .where(
@@ -725,10 +731,74 @@ async def close_requests_of_runs(db: Any, run_ids: Any) -> int:
                 ConfirmationRequest.status == "pending",
             )
             .values(status="expired", responded_at=datetime.now(UTC))
+            .returning(
+                ConfirmationRequest.id,
+                ConfirmationRequest.kind,
+                ConfirmationRequest.conversation_id,
+            )
             .execution_options(synchronize_session=False)
-        ),
+        )
+    ).all()
+    for confirmation_id, kind, conversation_id in closed:
+        _log_expired(db, str(confirmation_id), str(kind), conversation_id)
+    return len(closed)
+
+
+# ---------------------------------------------------------------------------
+# The conversation's event log
+# ---------------------------------------------------------------------------
+
+
+def _conversation_of(row: Any) -> str | None:
+    """The conversation a request was raised in, if it was raised in one."""
+    payload = row.payload if isinstance(row.payload, dict) else {}
+    found = row.conversation_id or payload.get("conversation_id")
+    return str(found) if found else None
+
+
+def _log_expired(db: Any, confirmation_id: str, kind: str, conversation_id: str | None) -> None:
+    """Log, once *db* commits, that a request was closed with nobody deciding it.
+
+    The one place every way of expiring a request reports to: the audit
+    record of an expiry (:func:`record_expired`), the requests of a
+    deleted workflow run (:func:`close_requests_of_runs`), and a row whose
+    ``status`` is set on the object (:func:`_status_set`).
+    """
+    if kind == "user_question":
+        record_after_commit(
+            db,
+            conversation_id,
+            QUESTION_ANSWERED,
+            {"question_id": confirmation_id, "status": "expired", "answers": {}, "notes": {}},
+        )
+        return
+    record_after_commit(
+        db,
+        conversation_id,
+        CONFIRMATION_RESOLVED,
+        {
+            "confirmation_id": confirmation_id,
+            "status": "expired",
+            "decided_by": None,
+            "kind": kind,
+        },
     )
-    return int(result.rowcount or 0)
+
+
+def _status_set(target: Any, value: Any, oldvalue: Any, _initiator: Any) -> None:
+    """A pending request set to ``expired`` on its object, not by an ``UPDATE``.
+
+    The ask_user_question tool and the Approval Playground close their own
+    request this way when its time is up.
+    """
+    if value != "expired" or oldvalue != "pending":
+        return
+    session = object_session(target)
+    if session is not None:
+        _log_expired(session, str(target.id), str(target.kind), _conversation_of(target))
+
+
+sa_event.listen(ConfirmationRequest.status, "set", _status_set)
 
 
 # ---------------------------------------------------------------------------
@@ -829,6 +899,7 @@ async def record_expired(db: Any, confirmation_ids: Any) -> None:
             actor=audit.system_actor("confirmation expiry"),
             via="timeout",
         )
+        _log_expired(db, str(row.id), str(row.kind), _conversation_of(row))
 
 
 async def _notify_decided(row: Any) -> None:
@@ -954,7 +1025,7 @@ async def record_decision(
         # After the commit, in a transaction of its own: the decision
         # stands whether or not the conversation's log takes the entry.
         await record_event(
-            row.conversation_id or (payload or {}).get("conversation_id"),
+            _conversation_of(row),
             CONFIRMATION_RESOLVED,
             {
                 "confirmation_id": confirmation_id,
