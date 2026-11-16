@@ -36,6 +36,7 @@ export const DEFAULT_NODE_DATA: { [K in WorkflowNodeV2Type]: NodeDataByType[K] }
     output_variable: "approval_result",
   },
   mcp: { server_id: "", tool_name: "", parameters: {}, output_variable: "mcp_result" },
+  httpRequest: {"method": "GET", "url": "", "headers": [], "body": "", "output_variable": "http_result"},
 }
 
 /** Fresh, mutable copy of a node type's default data. */

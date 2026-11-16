@@ -61,6 +61,12 @@ _SAMPLE_DATA: dict[str, dict[str, Any]] = {
     "connector": {"connector_id": "c-1", "action_id": "a-1", "parameters": {"id": "{{input.q}}"}},
     "humanIntervention": {"title": "Approve", "assignee": "u-1", "timeout_hours": 2},
     "mcp": {"server_id": "s-1", "tool_name": "search", "parameters": {"q": "x"}},
+    "httpRequest": {
+        "method": "POST",
+        "url": "https://api.example.com/items",
+        "headers": [{"name": "Authorization", "value": "Bearer {{env.API_TOKEN}}"}],
+        "body": '{"q": "{{input.q}}"}',
+    },
 }
 
 

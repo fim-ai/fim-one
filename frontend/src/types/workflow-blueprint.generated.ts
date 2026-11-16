@@ -90,6 +90,35 @@ export interface EndNodeData {
   output_schema?: Record<string, unknown> | null
 }
 
+export interface HttpHeader {
+  name: string
+  value?: string
+}
+
+export interface HttpRequestNode {
+  id: string
+  position?: Position
+  type: "httpRequest"
+  data?: HttpRequestNodeData
+}
+
+export interface HttpRequestNodeData {
+  label?: string | null
+  output_variable?: string | null
+  error_strategy?: "stop_workflow" | "continue" | "fail_branch"
+  timeout_ms?: number | null
+  retry_count?: number
+  retry_delay_ms?: number
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD"
+  url?: string
+  headers?: Array<HttpHeader>
+  body?: string
+  timeout_seconds?: number
+  max_response_bytes?: number
+  follow_redirects?: boolean
+  fail_on_error_status?: boolean
+}
+
 export interface HumanInterventionNode {
   id: string
   position?: Position
@@ -218,7 +247,7 @@ export interface WorkflowEdgeV2 {
 
 export interface BlueprintV2 {
   schema_version?: 2
-  nodes?: Array<StartNode | EndNode | LLMNode | ConditionBranchNode | AgentNode | KnowledgeRetrievalNode | ConnectorNode | HumanInterventionNode | MCPNode>
+  nodes?: Array<StartNode | EndNode | LLMNode | ConditionBranchNode | AgentNode | KnowledgeRetrievalNode | ConnectorNode | HumanInterventionNode | MCPNode | HttpRequestNode>
   edges?: Array<WorkflowEdgeV2>
   viewport?: Viewport
   variables?: Array<Record<string, unknown>> | null
@@ -234,6 +263,7 @@ export type WorkflowNodeV2 =
   | ConnectorNode
   | HumanInterventionNode
   | MCPNode
+  | HttpRequestNode
 
 export type WorkflowNodeV2Type = WorkflowNodeV2["type"]
 
@@ -248,6 +278,7 @@ export interface NodeDataByType {
   connector: ConnectorNodeData
   humanIntervention: HumanInterventionNodeData
   mcp: MCPNodeData
+  httpRequest: HttpRequestNodeData
 }
 
 export const WORKFLOW_NODE_V2_TYPES: readonly WorkflowNodeV2Type[] = [
@@ -260,4 +291,5 @@ export const WORKFLOW_NODE_V2_TYPES: readonly WorkflowNodeV2Type[] = [
   "connector",
   "humanIntervention",
   "mcp",
+  "httpRequest",
 ] as const

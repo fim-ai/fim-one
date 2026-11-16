@@ -13,6 +13,7 @@ import {
   Braces,
   UserCheck,
   Cable,
+  Globe,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -40,6 +41,7 @@ const nodeTypeIcons: Record<WorkflowNodeType, React.ReactNode> = {
   connector: <Plug className="h-3 w-3" />,
   humanIntervention: <UserCheck className="h-3 w-3" />,
   mcp: <Cable className="h-3 w-3" />,
+  httpRequest: <Globe className="h-3 w-3" />,
 }
 
 const nodeTypeColors: Record<WorkflowNodeType, string> = {
@@ -52,6 +54,7 @@ const nodeTypeColors: Record<WorkflowNodeType, string> = {
   connector: "text-purple-500",
   humanIntervention: "text-sky-500",
   mcp: "text-violet-500",
+  httpRequest: "text-cyan-500",
 }
 
 // --- Helper: extract output variables from a node ---
@@ -95,6 +98,7 @@ export function getNodeOutputVariables(node: Node): NodeVariable[] {
     case "knowledgeRetrieval":
     case "connector":
     case "mcp":
+    case "httpRequest":
     case "humanIntervention": {
       const outputVar = (data.output_variable ?? "") as string
       if (outputVar) {

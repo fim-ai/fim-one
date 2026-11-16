@@ -68,6 +68,7 @@ import { KnowledgeRetrievalNode } from "./nodes/knowledge-retrieval-node"
 import { ConnectorNode } from "./nodes/connector-node"
 import { HumanInterventionNode } from "./nodes/human-intervention-node"
 import { MCPNode } from "./nodes/mcp-node"
+import { HttpRequestNode } from "./nodes/http-request-node"
 
 // MUST be defined outside the component to prevent ReactFlow infinite re-renders
 const nodeTypes = {
@@ -80,6 +81,7 @@ const nodeTypes = {
   connector: ConnectorNode,
   humanIntervention: HumanInterventionNode,
   mcp: MCPNode,
+  httpRequest: HttpRequestNode,
 }
 
 // Custom edge types - defined outside component for stability
@@ -98,6 +100,7 @@ const minimapNodeColor: Record<string, string> = {
   connector: "#a855f7",
   humanIntervention: "#0ea5e9",
   mcp: "#8b5cf6",
+  httpRequest: "#06b6d4",
 }
 
 const getMinimapNodeColor = (node: Node) => minimapNodeColor[node.type ?? ""] ?? "#6b7280"

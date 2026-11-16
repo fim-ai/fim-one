@@ -354,6 +354,13 @@ def validate_blueprint(blueprint: WorkflowBlueprint) -> list[BlueprintWarning]:
                     code="empty_prompt_message",
                     message="Human intervention node has no review prompt",
                 ))
+        elif node.type == NodeType.HTTP_REQUEST:
+            if not str(node.data.get("url") or "").strip():
+                warnings.append(BlueprintWarning(
+                    node_id=node.id,
+                    code="missing_url",
+                    message="HTTP Request node has no URL",
+                ))
         elif node.type == NodeType.MCP:
             if not node.data.get("server_id"):
                 warnings.append(BlueprintWarning(

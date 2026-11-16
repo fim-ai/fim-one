@@ -59,6 +59,9 @@ function renderWithMessages(ui: ReactElement) {
   )
 }
 
+/** A message as it is shown: ICU quoting ('{{x}}') leaves no quote marks. */
+const shown = (message: string) => message.replaceAll("'", "")
+
 function renderForm(type: (typeof WORKFLOW_NODE_V2_TYPES)[number], data = defaultNodeData(type)) {
   const Form = formForNodeType(type)
   if (!Form) throw new Error(`no form for ${type}`)
@@ -225,5 +228,70 @@ describe("node settings forms", () => {
     })
     fireEvent.click(screen.getByRole("button", { name: workflows.configAddParam }))
     expect(setField).toHaveBeenLastCalledWith("parameters", { q: "{{start_1.topic}}", "": "" })
+  })
+
+  it("HTTP Request: writes the URL, and a body only for methods that send one", () => {
+    const { setField } = renderForm("httpRequest")
+    fireEvent.change(screen.getByPlaceholderText(workflows.configHttpUrlPlaceholder), {
+      target: { value: "https://api.example.com/items" },
+    })
+    expect(setField).toHaveBeenLastCalledWith("url", "https://api.example.com/items")
+    expect(screen.queryByText(workflows.configHttpBody)).toBeNull()
+    cleanup()
+
+    const post = renderForm("httpRequest", { ...defaultNodeData("httpRequest"), method: "POST" })
+    fireEvent.change(screen.getByPlaceholderText(shown(workflows.configHttpBodyPlaceholder)), {
+      target: { value: '{"q": 1}' },
+    })
+    expect(post.setField).toHaveBeenLastCalledWith("body", '{"q": 1}')
+  })
+
+  it("HTTP Request: adds, edits and removes headers", () => {
+    const { setField } = renderForm("httpRequest", {
+      ...defaultNodeData("httpRequest"),
+      headers: [{ name: "Accept", value: "text/plain" }],
+    })
+    fireEvent.click(screen.getByRole("button", { name: workflows.configHttpAddHeader }))
+    expect(setField).toHaveBeenLastCalledWith("headers", [
+      { name: "Accept", value: "text/plain" },
+      { name: "", value: "" },
+    ])
+    fireEvent.change(screen.getByLabelText(workflows.configHttpHeaderValue), {
+      target: { value: "application/json" },
+    })
+    expect(setField).toHaveBeenLastCalledWith("headers", [
+      { name: "Accept", value: "application/json" },
+    ])
+    fireEvent.click(screen.getByRole("button", { name: workflows.configHttpRemoveHeader }))
+    expect(setField).toHaveBeenLastCalledWith("headers", [])
+  })
+
+  it("HTTP Request: a secret header written as plain text is flagged in place", () => {
+    renderForm("httpRequest", {
+      ...defaultNodeData("httpRequest"),
+      headers: [{ name: "Authorization", value: "Bearer abc123" }],
+    })
+    expect(screen.getByText(shown(workflows.configHttpSecretHeaderError))).toBeTruthy()
+    expect(screen.getByLabelText(workflows.configHttpHeaderValue).getAttribute("aria-invalid")).toBe(
+      "true",
+    )
+    cleanup()
+
+    renderForm("httpRequest", {
+      ...defaultNodeData("httpRequest"),
+      headers: [
+        { name: "Authorization", value: "Bearer {{env.API_TOKEN}}" },
+        { name: "Accept", value: "text/plain" },
+      ],
+    })
+    expect(screen.queryByText(shown(workflows.configHttpSecretHeaderError))).toBeNull()
+  })
+
+  it("HTTP Request: limits are capped at the step's maximum", () => {
+    const { setField } = renderForm("httpRequest")
+    fireEvent.change(screen.getByPlaceholderText("30"), { target: { value: "500" } })
+    expect(setField).toHaveBeenLastCalledWith("timeout_seconds", 120)
+    fireEvent.change(screen.getByPlaceholderText("1024"), { target: { value: "2" } })
+    expect(setField).toHaveBeenLastCalledWith("max_response_bytes", 2048)
   })
 })

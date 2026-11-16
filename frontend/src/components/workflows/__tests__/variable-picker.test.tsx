@@ -60,6 +60,7 @@ describe("getNodeOutputVariables", () => {
       connector: ["{{connector_1.connector_result}}"],
       humanIntervention: ["{{humanIntervention_1.approval_result}}"],
       mcp: ["{{mcp_1.mcp_result}}"],
+      httpRequest: ["{{httpRequest_1.http_result}}"],
     })
   })
 })

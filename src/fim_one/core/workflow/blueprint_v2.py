@@ -23,9 +23,24 @@ import copy
 import re
 from typing import Annotated, Any, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+)
 
+from .limits import (
+    HTTP_DEFAULT_RESPONSE_BYTES,
+    HTTP_DEFAULT_TIMEOUT_SECONDS,
+    HTTP_MAX_HEADERS,
+    HTTP_MAX_RESPONSE_BYTES,
+    HTTP_MAX_TIMEOUT_SECONDS,
+)
 from .types import NodeType
+from .variable_store import VARIABLE_REFERENCE
 
 SCHEMA_VERSION: Final = 2
 
@@ -40,6 +55,7 @@ NODE_TYPE_NAMES: dict[NodeType, str] = {
     NodeType.CONNECTOR: "connector",
     NodeType.HUMAN_INTERVENTION: "humanIntervention",
     NodeType.MCP: "mcp",
+    NodeType.HTTP_REQUEST: "httpRequest",
 }
 NODE_TYPES_BY_NAME: dict[str, NodeType] = {v: k for k, v in NODE_TYPE_NAMES.items()}
 
@@ -161,6 +177,91 @@ class MCPNodeData(NodeDataBase):
     parameters: dict[str, Any] = Field(default_factory=dict)
 
 
+# A header whose name says it carries a secret. Its value may not be
+# written into the blueprint as plain text: it has to come from a variable
+# (``{{env.API_TOKEN}}``, an input), so the secret is stored encrypted with
+# the workflow's environment variables, or supplied by whoever runs it.
+_SECRET_HEADER_NAME = re.compile(
+    r"auth|cookie|key|token|secret|password|passwd|credential|signature", re.IGNORECASE
+)
+_HEADER_NAME = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")
+_URL_WITH_PASSWORD = re.compile(r"^[a-z][a-z0-9+.-]*://[^/?#@]*:[^/?#@]*@", re.IGNORECASE)
+
+
+def is_secret_header(name: str) -> bool:
+    """Whether a header of this name is taken to carry a secret."""
+    return bool(_SECRET_HEADER_NAME.search(name))
+
+
+class HttpHeader(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    value: str = ""
+
+    @field_validator("name")
+    @classmethod
+    def _name_is_a_header_name(cls, name: str) -> str:
+        if not _HEADER_NAME.fullmatch(name):
+            raise ValueError("is not a valid HTTP header name")
+        return name
+
+    @field_validator("value")
+    @classmethod
+    def _secret_comes_from_a_variable(cls, value: str, info: ValidationInfo) -> str:
+        if "\r" in value or "\n" in value:
+            raise ValueError("may not contain a line break")
+        name = info.data.get("name")
+        if (
+            isinstance(name, str)
+            and is_secret_header(name)
+            and value.strip()
+            and not VARIABLE_REFERENCE.search(value)
+        ):
+            raise ValueError(
+                f"the '{name}' header carries a secret and may not be saved as plain "
+                "text: store the secret as a workflow environment variable and refer "
+                "to it, for example {{env.API_TOKEN}}"
+            )
+        return value
+
+
+class HttpRequestNodeData(NodeDataBase):
+    """One HTTP request. ``url``, header values and ``body`` are templates."""
+
+    method: Literal["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"] = "GET"
+    url: str = ""
+    headers: list[HttpHeader] = Field(default_factory=list, max_length=HTTP_MAX_HEADERS)
+    body: str = ""
+    timeout_seconds: float = Field(
+        default=HTTP_DEFAULT_TIMEOUT_SECONDS, gt=0, le=HTTP_MAX_TIMEOUT_SECONDS
+    )
+    max_response_bytes: int = Field(
+        default=HTTP_DEFAULT_RESPONSE_BYTES, gt=0, le=HTTP_MAX_RESPONSE_BYTES
+    )
+    follow_redirects: bool = True
+    # A 4xx or 5xx answer fails the step (so its retries and error strategy
+    # apply). Off: the answer is the step's output whatever its status.
+    fail_on_error_status: bool = True
+
+    @field_validator("url")
+    @classmethod
+    def _url_is_http(cls, url: str) -> str:
+        written = url.strip()
+        if not written or written.startswith("{{"):
+            return url
+        if not written.lower().startswith(("http://", "https://")):
+            raise ValueError("must start with http:// or https://")
+        if _URL_WITH_PASSWORD.match(written) and not VARIABLE_REFERENCE.search(
+            written.split("@", 1)[0]
+        ):
+            raise ValueError(
+                "may not contain a password as plain text: store it as a workflow "
+                "environment variable and refer to it, for example {{env.API_PASSWORD}}"
+            )
+        return url
+
+
 class Position(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -220,6 +321,11 @@ class MCPNode(_NodeBase):
     data: MCPNodeData = Field(default_factory=MCPNodeData)
 
 
+class HttpRequestNode(_NodeBase):
+    type: Literal["httpRequest"]
+    data: HttpRequestNodeData = Field(default_factory=HttpRequestNodeData)
+
+
 WorkflowNodeV2 = Annotated[
     StartNode
     | EndNode
@@ -229,7 +335,8 @@ WorkflowNodeV2 = Annotated[
     | KnowledgeRetrievalNode
     | ConnectorNode
     | HumanInterventionNode
-    | MCPNode,
+    | MCPNode
+    | HttpRequestNode,
     Field(discriminator="type"),
 ]
 
@@ -244,6 +351,7 @@ NODE_MODELS: dict[str, type[_NodeBase]] = {
     "connector": ConnectorNode,
     "humanIntervention": HumanInterventionNode,
     "mcp": MCPNode,
+    "httpRequest": HttpRequestNode,
 }
 
 

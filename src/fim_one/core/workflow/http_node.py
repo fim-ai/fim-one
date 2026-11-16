@@ -1,0 +1,297 @@
+"""HTTP Request step: one outbound HTTP call.
+
+Every address the step connects to is checked against the outbound policy
+(``core.security.ssrf``): the one it is given and each one a redirect
+leads to. Headers that carry a secret are filled in from variables (the
+blueprint schema refuses them as plain text) and are not sent on to
+another origin by a redirect.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from typing import Any
+from urllib.parse import urlsplit
+
+import httpx
+
+from fim_one.core.security import get_safe_async_client, resolve_and_check
+
+from .blueprint_v2 import is_secret_header
+from .limits import (
+    HTTP_DEFAULT_RESPONSE_BYTES,
+    HTTP_DEFAULT_TIMEOUT_SECONDS,
+    HTTP_MAX_REDIRECTS,
+    HTTP_MAX_REQUEST_BODY_BYTES,
+    HTTP_MAX_RESPONSE_BYTES,
+    HTTP_MAX_TIMEOUT_SECONDS,
+)
+from .nodes import _filled_json_text, _missing_identity, _ms_since, _StepFailed, _store_output
+from .types import ExecutionContext, NodeResult, NodeStatus, WorkflowNodeDef
+from .variable_store import VARIABLE_REFERENCE, VariableStore
+
+logger = logging.getLogger(__name__)
+
+_USER_AGENT = "FIM-One/1.0 (workflow HTTP request step)"
+_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"})
+_NO_VALUE = object()
+_ERROR_BODY_PREVIEW = 300
+
+
+def _client(timeout: float) -> httpx.AsyncClient:
+    """The client a request is sent with. Redirects are followed by the
+    step itself, one checked hop at a time."""
+    return get_safe_async_client(timeout=timeout, follow_redirects=False)
+
+
+async def _check_address(url: httpx.URL) -> None:
+    """Refuse *url* unless it is http(s) to a public address."""
+    if url.scheme not in ("http", "https"):
+        raise _StepFailed(f"Blocked URL scheme '{url.scheme}': only http and https are allowed")
+    if not url.host:
+        raise _StepFailed("The URL has no host")
+    try:
+        # getaddrinfo blocks; keep it off the event loop.
+        await asyncio.to_thread(resolve_and_check, url.host)
+    except ValueError as refused:
+        raise _StepFailed(str(refused)) from None
+
+
+async def _filled_text(store: VariableStore, written: str, what: str) -> str:
+    """*written* with its ``{{variable}}`` references filled in.
+
+    A reference nothing has set fails the step: the text ``{{env.API_TOKEN}}``
+    is never what a request should carry. That is the case of a secret kept
+    in the author's environment variables when someone else runs the
+    workflow: the run does not have it, and the request is not sent.
+    """
+    for reference in VARIABLE_REFERENCE.finditer(written):
+        name = reference.group(1)
+        if await store.resolve(name, _NO_VALUE) in (_NO_VALUE, None):
+            raise _StepFailed(f"{what} refers to {{{{{name}}}}}, which has no value in this run")
+    return await store.interpolate(written)
+
+
+async def _filled_body(store: VariableStore, written: str) -> str:
+    for reference in VARIABLE_REFERENCE.finditer(written):
+        name = reference.group(1)
+        if await store.resolve(name, _NO_VALUE) in (_NO_VALUE, None):
+            raise _StepFailed(
+                f"The body refers to {{{{{name}}}}}, which has no value in this run"
+            )
+    # A JSON body keeps its shape: a value cannot end a string or add a key.
+    as_json = await _filled_json_text(store, written)
+    return as_json if as_json is not None else await store.interpolate(written)
+
+
+def _origin(url: httpx.URL) -> tuple[str, str, int | None]:
+    return (url.scheme, url.host, url.port)
+
+
+def _decoded(raw: bytes, response: httpx.Response) -> Any:
+    """The response body: parsed when it is JSON, text otherwise."""
+    try:
+        text = raw.decode(response.encoding or "utf-8", errors="replace")
+    except LookupError:
+        text = raw.decode("utf-8", errors="replace")
+    if "json" in response.headers.get("content-type", "").lower():
+        try:
+            return json.loads(text)
+        except ValueError:
+            return text
+    return text
+
+
+class HttpRequestExecutor:
+    """Send one HTTP request and store the answer.
+
+    Node data: ``method``, ``url``, ``headers`` (``[{name, value}]``),
+    ``body``, ``timeout_seconds``, ``max_response_bytes``,
+    ``follow_redirects``, ``fail_on_error_status``. The output is
+    ``{status_code, headers, body}``; ``status_code``, ``headers`` and
+    ``body`` are also readable as variables of their own.
+    """
+
+    @staticmethod
+    def output_schema() -> list[dict[str, str]]:
+        return [
+            {"name": "output", "type": "object", "description": "Status code, headers and body"},
+            {"name": "status_code", "type": "number", "description": "HTTP status code"},
+            {"name": "body", "type": "object", "description": "Response body (parsed if JSON)"},
+            {"name": "headers", "type": "object", "description": "Response headers"},
+        ]
+
+    async def execute(
+        self,
+        node: WorkflowNodeDef,
+        store: VariableStore,
+        context: ExecutionContext,
+    ) -> NodeResult:
+        t0 = time.time()
+        if (failed := _missing_identity(node, context, t0)) is not None:
+            return failed
+
+        def failure(error: str) -> NodeResult:
+            return NodeResult(
+                node_id=node.id,
+                status=NodeStatus.FAILED,
+                error=error,
+                duration_ms=_ms_since(t0),
+            )
+
+        try:
+            status_code, headers, body = await self._send(node, store)
+        except _StepFailed as step_failed:
+            return failure(step_failed.detail)
+        except TimeoutError:
+            return failure("The request timed out")
+        except httpx.TimeoutException:
+            return failure("The request timed out")
+        except httpx.HTTPError as exc:
+            # The exception's text can hold the URL, which may hold a
+            # secret filled in from a variable: only its kind is reported.
+            logger.info("HTTP request step %s failed: %s", node.id, type(exc).__name__)
+            return failure(f"The request failed ({type(exc).__name__})")
+        except ValueError as refused:
+            # The transport's own address check (``SSRFSafeTransport``).
+            return failure(str(refused))
+        except Exception as exc:
+            logger.exception("HTTP request step %s failed", node.id)
+            return failure(f"HTTP request error: {type(exc).__name__}")
+
+        output = {"status_code": status_code, "headers": headers, "body": body}
+        if status_code >= 400 and node.data.get("fail_on_error_status", True):
+            preview = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)
+            return failure(f"HTTP {status_code}: {preview[:_ERROR_BODY_PREVIEW]}")
+
+        await _store_output(node, store, output)
+        await store.set(f"{node.id}.status_code", status_code)
+        await store.set(f"{node.id}.headers", headers)
+        await store.set(f"{node.id}.body", body)
+        preview = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)
+        return NodeResult(
+            node_id=node.id,
+            status=NodeStatus.COMPLETED,
+            output=f"HTTP {status_code}\n{preview}"[:500],
+            duration_ms=_ms_since(t0),
+        )
+
+    async def _send(
+        self, node: WorkflowNodeDef, store: VariableStore
+    ) -> tuple[int, dict[str, str], Any]:
+        data = node.data
+        method = str(data.get("method") or "GET").upper()
+        if method not in _METHODS:
+            raise _StepFailed(f"Unsupported HTTP method: {method}")
+        written_url = str(data.get("url") or "").strip()
+        if not written_url:
+            raise _StepFailed("HTTP Request step has no URL")
+
+        timeout = _bounded(
+            data.get("timeout_seconds"), HTTP_DEFAULT_TIMEOUT_SECONDS, HTTP_MAX_TIMEOUT_SECONDS
+        )
+        max_bytes = int(
+            _bounded(
+                data.get("max_response_bytes"),
+                HTTP_DEFAULT_RESPONSE_BYTES,
+                HTTP_MAX_RESPONSE_BYTES,
+            )
+        )
+        follow = bool(data.get("follow_redirects", True))
+
+        url = await _filled_text(store, written_url, "The URL")
+        headers: dict[str, str] = {"User-Agent": _USER_AGENT}
+        secret_names: list[str] = []
+        for header in data.get("headers") or []:
+            if not isinstance(header, dict) or not header.get("name"):
+                continue
+            name = str(header["name"])
+            value = await _filled_text(
+                store, str(header.get("value") or ""), f"The '{name}' header"
+            )
+            if "\r" in value or "\n" in value:
+                raise _StepFailed(f"The '{name}' header may not contain a line break")
+            headers[name] = value
+            if is_secret_header(name):
+                secret_names.append(name)
+
+        content: bytes | None = None
+        written_body = str(data.get("body") or "")
+        if written_body and method not in ("GET", "HEAD"):
+            body_text = await _filled_body(store, written_body)
+            content = body_text.encode("utf-8")
+            if len(content) > HTTP_MAX_REQUEST_BODY_BYTES:
+                raise _StepFailed(
+                    f"The request body is larger than {HTTP_MAX_REQUEST_BODY_BYTES} bytes"
+                )
+            if not any(name.lower() == "content-type" for name in headers):
+                stripped = body_text.strip()
+                if stripped[:1] in ("{", "[") and stripped[-1:] in ("}", "]"):
+                    headers["Content-Type"] = "application/json"
+
+        if urlsplit(url).scheme.lower() not in ("http", "https"):
+            raise _StepFailed("The URL must start with http:// or https://")
+
+        # One limit for the whole exchange, redirects included.
+        async with asyncio.timeout(timeout):
+            async with _client(timeout) as client:
+                try:
+                    request = client.build_request(method, url, headers=headers, content=content)
+                except (httpx.InvalidURL, httpx.UnsupportedProtocol):
+                    raise _StepFailed("The URL is not a valid http(s) address") from None
+                first_origin = _origin(request.url)
+                for _hop in range(HTTP_MAX_REDIRECTS + 1):
+                    await _check_address(request.url)
+                    response = await client.send(request, stream=True)
+                    try:
+                        following = response.next_request if follow else None
+                        if following is None:
+                            raw = (
+                                b""
+                                if method == "HEAD"
+                                else await _read_capped(response, max_bytes)
+                            )
+                            return (
+                                response.status_code,
+                                {k.lower(): v for k, v in response.headers.items()},
+                                _decoded(raw, response),
+                            )
+                        if _origin(following.url) != first_origin:
+                            # A secret goes to the address its author wrote,
+                            # not to wherever that address points next.
+                            for name in secret_names:
+                                following.headers.pop(name, None)
+                        request = following
+                    finally:
+                        await response.aclose()
+        raise _StepFailed(f"Too many redirects (more than {HTTP_MAX_REDIRECTS})")
+
+
+def _bounded(raw: Any, default: float, maximum: float) -> float:
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return default
+    if value <= 0:
+        return default
+    return min(value, maximum)
+
+
+async def _read_capped(response: httpx.Response, max_bytes: int) -> bytes:
+    """The response body, or a failure once it is longer than *max_bytes*."""
+    declared = response.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > max_bytes:
+        raise _StepFailed(f"The response is larger than the step's limit of {max_bytes} bytes")
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in response.aiter_bytes():
+        size += len(chunk)
+        if size > max_bytes:
+            raise _StepFailed(
+                f"The response is larger than the step's limit of {max_bytes} bytes"
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)

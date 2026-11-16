@@ -9,6 +9,7 @@ import { KnowledgeRetrievalForm } from "./knowledge-retrieval-form"
 import { LLMForm } from "./llm-form"
 import { MCPForm } from "./mcp-form"
 import { StartForm } from "./start-form"
+import { HttpRequestForm } from "./http-request-form"
 import type { NodeFormProps } from "./types"
 
 /**
@@ -26,6 +27,7 @@ export const NODE_FORMS: { [K in WorkflowNodeV2Type]: ComponentType<NodeFormProp
   connector: ConnectorForm,
   humanIntervention: HumanInterventionForm,
   mcp: MCPForm,
+  httpRequest: HttpRequestForm,
 }
 
 /** The form for a node type, or `null` for a type this editor does not know. */

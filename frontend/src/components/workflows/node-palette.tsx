@@ -15,6 +15,7 @@ import {
   PanelLeftOpen,
   UserCheck,
   Cable,
+  Globe,
 } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
@@ -62,6 +63,7 @@ export const categories: NodePaletteCategory[] = [
     items: [
       { type: "connector", icon: <Plug className="h-3.5 w-3.5" />, color: "text-purple-500" },
       { type: "mcp", icon: <Cable className="h-3.5 w-3.5" />, color: "text-violet-500" },
+      { type: "httpRequest", icon: <Globe className="h-3.5 w-3.5" />, color: "text-cyan-500" },
     ],
   },
 ]

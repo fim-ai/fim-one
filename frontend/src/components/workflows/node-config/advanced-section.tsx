@@ -18,6 +18,8 @@ export function defaultTimeoutMs(nodeType: WorkflowNodeType): number {
       return 120000
     case "mcp":
       return 60000
+    case "httpRequest":
+      return 130000
     default:
       return 30000
   }

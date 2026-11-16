@@ -44,6 +44,11 @@ exports[`serializeBlueprint > produces a v2 blueprint (snapshot) 1`] = `
       "source": "humanIntervention_1",
       "target": "mcp_1",
     },
+    {
+      "id": "e8",
+      "source": "mcp_1",
+      "target": "httpRequest_1",
+    },
   ],
   "nodes": [
     {
@@ -180,6 +185,23 @@ exports[`serializeBlueprint > produces a v2 blueprint (snapshot) 1`] = `
         "y": 0,
       },
       "type": "mcp",
+    },
+    {
+      "data": {
+        "body": "",
+        "headers": [],
+        "label": "httpRequest step",
+        "method": "GET",
+        "note": "editor note",
+        "output_variable": "http_result",
+        "url": "",
+      },
+      "id": "httpRequest_1",
+      "position": {
+        "x": 1800,
+        "y": 0,
+      },
+      "type": "httpRequest",
     },
   ],
   "schema_version": 2,
