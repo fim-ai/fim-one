@@ -1070,7 +1070,7 @@ class TestSecrets:
         text = json.dumps(payload)
         assert not [needle for needle in _NEEDLES if needle in text]
         # Where the call went and what came back is still there.
-        assert payload["tool_args"]["url"] == "https://db.example.com/x"
+        assert payload["tool_args"]["url"] == "https://db.example.com/x?access_token=****"
         assert payload["tool_args"]["headers"] == {"Authorization": "****", "X-Api-Key": "****"}
         assert json.loads(payload["observation"]) == {
             "set-cookie": "****",
@@ -1110,7 +1110,7 @@ class TestSecrets:
             ("curl -H 'X-Api-Key: key-BBBB' https://h/x", "curl -H 'X-Api-Key: ****' https://h/x"),
             ("mysql --password=hunter2 -u root", "mysql --password=**** -u root"),
             ("login(user=root, password=hunter2)", "login(user=root, password=****)"),
-            ("url=https://h/x?password=hunter2 done", "url=https://h/x done"),
+            ("url=https://h/x?password=hunter2 done", "url=https://h/x?password=**** done"),
         ],
     )
     def test_named_values_in_running_text_lose_the_value(self, text: str, expected: str) -> None:
@@ -1147,6 +1147,76 @@ class TestSecrets:
         assert payload is not None and cut
         assert "sk-CCCC" not in payload["observation"]
         assert payload["observation"].startswith('{"api_key": "****"')
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            # A URL keeps its query; only the values named like a secret go.
+            (
+                "GET https://api.x.com/v2/search?q=hello+world&access_token=tok_1&page=2 ok",
+                "GET https://api.x.com/v2/search?q=hello+world&access_token=****&page=2 ok",
+            ),
+            ("https://u:pw@h.io/a#access_token=abc&state=1", "https://h.io/a#access_token=****&state=1"),
+            ("https://u:p/ss@h.io/a", "https://h.io/a"),
+            ("https://medium.com/@someone/post", "https://medium.com/@someone/post"),
+            # A UUID in the path is the resource, not a secret.
+            (
+                "https://api.x.com/v1/orders/3fa85f64-5717-4562-b3fc-2c963f66afa6?page=2",
+                "https://api.x.com/v1/orders/3fa85f64-5717-4562-b3fc-2c963f66afa6?page=2",
+            ),
+            # An opaque path segment or a known token prefix is.
+            (
+                "https://hooks.x.com/s/aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3/run",
+                "https://hooks.x.com/s/****/run",
+            ),
+            ("https://api.x.com/bot/sk-live-ABCDEFGH12/send", "https://api.x.com/bot/****/send"),
+            # Tokens loose in a sentence.
+            ("the key sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWX leaked", "the key **** leaked"),
+            (
+                "sent Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl to it",
+                "sent Bearer **** to it",
+            ),
+            ("got ghp_ABCDEFGH12345678 from env", "got **** from env"),
+            ("try Bearer abcdefghijklmnop1234 now", "try Bearer **** now"),
+            ("next_page_token: abc123, token_count=5", "next_page_token: abc123, token_count=5"),
+        ],
+    )
+    def test_urls_and_loose_tokens(self, text: str, expected: str) -> None:
+        payload, _ = clamp_payload(ce.TOOL_FINISHED, {"observation": text})
+        assert payload == {"observation": expected}
+
+    @pytest.mark.parametrize(
+        ("field", "masked"),
+        [
+            ("api_key", True),
+            ("secret_key", True),
+            ("access_key", True),
+            ("X-Api-Key", True),
+            ("password", True),
+            ("refresh_token", True),
+            ("Authorization", True),
+            ("key", False),
+            ("authorization_url", False),
+            ("token_url", False),
+            ("token_count", False),
+            ("api_key_id", False),
+            ("token_type", False),
+            ("key_name", False),
+            ("next_page_token", False),
+            ("continuation_token", False),
+            ("max_tokens", False),
+        ],
+    )
+    def test_which_field_names_are_secrets(self, field: str, masked: bool) -> None:
+        payload, _ = clamp_payload(ce.TOOL_STARTED, {"tool_args": {field: "v-123"}})
+        assert payload == {"tool_args": {field: "****" if masked else "v-123"}}
+
+    def test_messages_keep_tokens_as_written(self) -> None:
+        text = "my key is sk-live-ABCDEFGH12 at https://u:p@h.io/x?token=t"
+        payload, _ = clamp_payload(
+            ce.MESSAGE_USER, {"message_id": "m", "content": text, "message_type": "text"}
+        )
+        assert payload is not None and payload["content"] == text
 
     def test_a_megabyte_without_white_space_is_not_searched_whole(self) -> None:
         import time
@@ -1271,7 +1341,7 @@ class TestSecrets:
         assert not [needle for needle in _NEEDLES if needle in logged]
         (started,) = [e for e in events if e.type == ce.TOOL_STARTED]
         assert started.payload["tool_name"] == "http_request"
-        assert started.payload["tool_args"]["url"] == "https://db.example.com/x"
+        assert started.payload["tool_args"]["url"] == "https://db.example.com/x?access_token=****"
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
             resp = await client.get(
                 f"/api/conversations/{world.conversation}/events",

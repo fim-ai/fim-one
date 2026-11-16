@@ -43,7 +43,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
-from fim_one.core.security.redact import MASK, is_secret_key, redact_secrets
+from fim_one.core.assembly.mcp_address import TOKEN_IN_TEXT
+from fim_one.core.security.redact import MASK, is_secret_key
 from fim_one.core.utils import cancel_requested, spawn_background
 
 logger = logging.getLogger(__name__)
@@ -154,10 +155,138 @@ def _fit_content(payload: dict[str, Any]) -> dict[str, Any]:
 # and the suggestions are part of one (:func:`project_history`).
 _VERBATIM_TYPES = frozenset({"suggestions.generated"})
 
+# The words of a field's name: split on ``_``, ``-``, ``.``, white space and
+# camelCase, as :func:`fim_one.core.security.redact.is_secret_key` splits them.
+_NAME_WORDS = re.compile(r"[_\-.\s]+|(?<=[a-z0-9])(?=[A-Z])")
+# A name that ends in one of these says what kind of value it holds, not a
+# secret: ``token_url``, ``authorization_url``, ``token_count``,
+# ``api_key_id``, ``token_type``, ``key_name``.
+_DESCRIBING_LAST_WORDS = frozenset(
+    {
+        "url",
+        "uri",
+        "endpoint",
+        "count",
+        "id",
+        "ids",
+        "type",
+        "name",
+        "file",
+        "path",
+        "size",
+        "length",
+        "limit",
+        "ttl",
+        "expiry",
+        "expires",
+    }
+)
+# A token named after paging (``next_page_token``, ``continuation_token``,
+# ``pagination_token``, ``cursor_token``) is a position in a result list.
+_PAGING_WORDS = frozenset({"page", "next", "continuation", "pagination", "cursor"})
+
+
+def _names_a_secret(name: str) -> bool:
+    """Whether a field called *name* holds a secret, as the event log reads names.
+
+    :func:`is_secret_key`, except that a field called just ``key`` (an
+    object key, a cache key), a name ending in a word of
+    :data:`_DESCRIBING_LAST_WORDS` and a paging token are not secrets.
+    ``api_key``, ``secret_key`` and ``access_key`` still are.
+    """
+    words = [word.lower() for word in _NAME_WORDS.split(name) if word]
+    if not words or words == ["key"]:
+        return False
+    if words[-1] in _DESCRIBING_LAST_WORDS:
+        return False
+    if "token" in words and _PAGING_WORDS.intersection(words):
+        return False
+    return is_secret_key(name)
+
+
+def _mask_named_fields(value: Any) -> Any:
+    """A copy of *value* with the values of fields named like a secret masked.
+
+    The walk of :func:`fim_one.core.security.redact.redact_secrets`, with
+    the event log's reading of a name (:func:`_names_a_secret`). The caller
+    has checked the nesting (:data:`_MAX_NESTING`).
+    """
+    if isinstance(value, dict):
+        return {
+            key: MASK
+            if isinstance(key, str) and _names_a_secret(key) and item not in (None, "")
+            else _mask_named_fields(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_mask_named_fields(item) for item in value]
+    return value
+
+
+# A URL in running text: scheme://… up to white space.
+_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*://\S+")
+# A host with an optional port, as the authority of a URL is written.
+_PLAIN_AUTHORITY = re.compile(r"[^:]*(:\d*)?|\[[^\]]*\](:\d*)?")
+# ``//user:pass@`` without a scheme in front.
+_STRAY_USER_INFO = re.compile(r"//[^/\s@]*@")
+_UUID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+_LONG_SEGMENT = re.compile(r"[A-Za-z0-9_\-]{32,}")
+# A credential by its shape wherever it stands: the known token prefixes of
+# :data:`fim_one.core.assembly.mcp_address.TOKEN_IN_TEXT`, a JWT with its
+# signature, and the value after ``Bearer``.
+_TOKEN = re.compile(TOKEN_IN_TEXT.pattern + r"(?:\.[A-Za-z0-9_\-]+)*")
+_BEARER_VALUE = re.compile(r"(?i)(?<![A-Za-z0-9_\-])(bearer\s+)[A-Za-z0-9._~+/=\-]{16,}")
+
+
+def _opaque_segment(segment: str) -> bool:
+    """A path segment of 32 or more characters mixing letters and digits, not a UUID."""
+    if not _LONG_SEGMENT.fullmatch(segment) or _UUID.fullmatch(segment):
+        return False
+    return any(
+        len(run) >= 8 and re.search(r"[A-Za-z]", run) and re.search(r"[0-9]", run)
+        for run in re.split(r"[-_]", segment)
+    )
+
+
+def _mask_url(match: re.Match[str]) -> str:
+    """A URL without its user-info and with opaque path segments masked.
+
+    The query string and the fragment stay: the values in them named like a
+    secret, or shaped like a token, are masked by the passes over the text
+    that follow (:func:`_mask_named_values`, :data:`_TOKEN`).
+    """
+    url = match.group(0)
+    scheme, _, rest = url.partition("://")
+    slash_at = rest.find("/")
+    authority_end = len(rest) if slash_at < 0 else slash_at
+    candidate = rest[:authority_end]
+    if "@" in candidate:
+        before = candidate.rsplit("@", 1)[0]
+        if not re.search(r"[?#]", before) or ":" in re.split(r"[?#]", before, maxsplit=1)[0]:
+            rest = rest[len(before) + 1 :]
+    cut = re.search(r"[?#]", rest)
+    head, tail = (rest[: cut.start()], rest[cut.start() :]) if cut else (rest, "")
+    authority, slash, path = head.partition("/")
+    if "@" in path and not _PLAIN_AUTHORITY.fullmatch(authority):
+        # ``user:p/ss@host/x``: a password with a slash in it.
+        authority, slash, path = path.rsplit("@", 1)[1].partition("/")
+    path = "/".join(MASK if _opaque_segment(segment) else segment for segment in path.split("/"))
+    return f"{scheme}://{authority}{slash}{path}{tail}"
+
+
+def _mask_urls(text: str) -> str:
+    return _STRAY_USER_INFO.sub("//", _URL.sub(_mask_url, text))
+
+
+def _mask_tokens(text: str) -> str:
+    text = _TOKEN.sub(MASK, text)
+    return _BEARER_VALUE.sub(lambda match: match.group(1) + MASK, text)
+
+
 # ``name: value`` and ``name=value`` in running text (a header dump, a
-# command line, the ``repr`` of a dict, JSON that was cut short). The name
-# decides (:func:`is_secret_key`); the value is what follows in quotes, or
-# up to the next separator.
+# command line, the ``repr`` of a dict, JSON that was cut short, a query
+# string). The name decides (:func:`_names_a_secret`); the value is what
+# follows in quotes, or up to the next separator.
 _NAMED_VALUE = re.compile(
     # A name starts where a word starts: tried at every character of a long
     # run of letters, the pattern costs the run's length times 64.
@@ -211,7 +340,7 @@ def _mask_named_values(text: str) -> str:
     position = 0
     while (match := _NAMED_VALUE.search(text, position)) is not None:
         name = match.group("name")
-        if not is_secret_key(name):
+        if not _names_a_secret(name):
             # The value may itself be ``name=value``: look again after the name.
             position = match.end("name")
             continue
@@ -241,8 +370,6 @@ class _Redaction:
         self.cut = False
 
     def text(self, text: str, depth: int) -> str:
-        from fim_one.core.assembly.mcp_address import strip_url_secrets
-
         if depth < _MAX_NESTED_JSON and text.lstrip()[:1] in ("{", "["):
             try:
                 parsed = json.loads(text)
@@ -250,7 +377,7 @@ class _Redaction:
                 parsed = None
             # Nested too deep to walk: searched as the text it is.
             if isinstance(parsed, dict | list) and _nesting(parsed, _MAX_NESTING) <= _MAX_NESTING:
-                cleaned = self.value(redact_secrets(parsed), depth + 1)
+                cleaned = self.value(_mask_named_fields(parsed), depth + 1)
                 # Unchanged: the text stays as it was written.
                 return text if cleaned == parsed else json.dumps(cleaned, ensure_ascii=False)
         # What is kept of a string is its first MAX_FIELD_CHARS characters,
@@ -260,9 +387,9 @@ class _Redaction:
         if dropped:
             text = text[:_SEARCHED_CHARS]
             self.cut = True
-        if "//" in text or "?" in text:
-            text = strip_url_secrets(text) or ""
-        text = _mask_named_values(text)
+        if "//" in text:
+            text = _mask_urls(text)
+        text = _mask_tokens(_mask_named_values(text))
         return text + _CUT_MARK if dropped else text
 
     def value(self, value: Any, depth: int) -> Any:
@@ -279,7 +406,7 @@ def _redact(payload: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     if _nesting(payload, _MAX_NESTING) > _MAX_NESTING:
         raise ValueError(f"payload nests deeper than {_MAX_NESTING} levels")
     redaction = _Redaction()
-    cleaned: dict[str, Any] = redaction.value(redact_secrets(payload), 0)
+    cleaned: dict[str, Any] = redaction.value(_mask_named_fields(payload), 0)
     return cleaned, redaction.cut
 
 
@@ -288,13 +415,17 @@ def redact_payload(payload: dict[str, Any]) -> dict[str, Any]:
 
     - The value of a field named like a secret (``api_key``, ``password``,
       ``Authorization``, ``set-cookie``, ``token``) becomes ``****``
-      (:func:`fim_one.core.security.redact.redact_secrets`).
-    - A URL in a string loses its user-info, query string, fragment and
-      token-shaped path segments
-      (:func:`fim_one.core.assembly.mcp_address.strip_url_secrets`).
+      (:func:`_names_a_secret`: not a field called just ``key``, not a
+      name ending in ``_url``, ``_count``, ``_id``, ``_type``, ``_name``
+      and the like, not a paging token).
+    - A URL in a string loses its user-info; a path segment of 32 or more
+      characters mixing letters and digits becomes ``****`` (a UUID stays).
+      The query string stays, with the values named like a secret masked.
     - A string that is JSON (a tool's output usually is) is opened and
       treated the same way; in other text, ``name: value`` and
       ``name=value`` lose the value when the name is a secret's.
+    - A known token prefix (``sk-``, ``ghp_``, ``xoxb-``, ``AIza``, a JWT)
+      and the value after ``Bearer`` are masked wherever they stand.
 
     A secret under a name that does not say so, or loose in a sentence, is
     not recognised. Text that is not JSON is searched, and kept, up to
