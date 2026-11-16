@@ -250,6 +250,8 @@ function ProviderFormDialog({
       body.allow_signup = form.allowSignup
       // An organization's provider has no such switch: the server refuses it.
       if (instanceWide) body.email_trusted = form.emailTrusted
+      // Trust is switched on for the configuration this dialog was opened with.
+      if (initial) body.config_fingerprint = initial.config_fingerprint
     }
 
     setSaving(true)
@@ -280,6 +282,14 @@ function ProviderFormDialog({
           [field]:
             err.errorCode === "identity_provider_url_blocked" ? t("urlBlocked") : t("configInvalid"),
         })
+      } else if (
+        err instanceof ApiError &&
+        err.errorCode === "identity_provider_config_changed"
+      ) {
+        // Someone changed the provider since this dialog read it: show it again.
+        toast.error(t("configChanged"))
+        setDirty(false)
+        onSaved()
       } else {
         toast.error(getErrorMessage(err, tError))
       }

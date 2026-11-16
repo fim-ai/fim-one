@@ -35,6 +35,7 @@ const provider = (over: Partial<IdentityProvider> = {}): IdentityProvider => ({
   is_active: true,
   allow_signup: false,
   email_trusted: false,
+  config_fingerprint: "fp-1",
   callback_url: "https://api.example.test/api/auth/sso/idp1/callback",
   linked_users: 3,
   created_at: "2026-01-01T00:00:00Z",
@@ -146,10 +147,15 @@ describe("IdentityProvidersManager", () => {
     expect(toast.success).toHaveBeenCalledWith("Identity provider added.")
   })
 
-  it("lets a platform administrator set the trust switches", async () => {
-    show({ platformAdmin: true })
+  const edit = async () => {
     fireEvent.pointerDown(await screen.findByRole("button", { name: "Actions" }), { button: 0 })
     fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }))
+  }
+
+  it("lets a platform administrator set the trust switches of an instance-wide provider", async () => {
+    api.list.mockResolvedValue([provider({ org_id: null, org_name: null })])
+    show({ orgId: null, platformAdmin: true })
+    await edit()
 
     // Editing shows the callback address and never the stored secret.
     expect(await screen.findByText("https://api.example.test/api/auth/sso/idp1/callback")).toBeTruthy()
@@ -158,13 +164,53 @@ describe("IdentityProvidersManager", () => {
     save()
 
     await waitFor(() => expect(api.update).toHaveBeenCalledTimes(1))
+    // The fingerprint of the provider as it was read goes with the switches.
     expect(api.update).toHaveBeenCalledWith("idp1", {
       name: "Acme Keycloak",
       config: { issuer: "https://idp.example.test/realms/acme", client_id: "fim-one" },
       is_active: true,
       allow_signup: false,
       email_trusted: true,
+      config_fingerprint: "fp-1",
     })
+  })
+
+  it("offers no email matching for an organization's provider", async () => {
+    show({ platformAdmin: true })
+    await edit()
+
+    await screen.findByLabelText("Create an account on first sign-in")
+    expect(screen.queryByLabelText("Match existing accounts by verified email")).toBeNull()
+    expect(screen.getByText(/never matched to an existing account by email/)).toBeTruthy()
+    fireEvent.click(screen.getByLabelText("Create an account on first sign-in"))
+    save()
+
+    await waitFor(() => expect(api.update).toHaveBeenCalledTimes(1))
+    expect(api.update).toHaveBeenCalledWith("idp1", {
+      name: "Acme Keycloak",
+      config: { issuer: "https://idp.example.test/realms/acme", client_id: "fim-one" },
+      is_active: true,
+      allow_signup: true,
+      config_fingerprint: "fp-1",
+    })
+  })
+
+  it("says so and reloads when the provider changed while it was open", async () => {
+    api.update.mockRejectedValue(
+      new ApiError(409, "changed", "identity_provider_config_changed", {}),
+    )
+    show({ platformAdmin: true })
+    await edit()
+    fireEvent.click(await screen.findByLabelText("Create an account on first sign-in"))
+    save()
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringMatching(/configuration was changed while you had it open/),
+      ),
+    )
+    await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2))
+    expect(screen.queryByLabelText("Create an account on first sign-in")).toBeNull()
   })
 
   it("puts a refused address under its field", async () => {

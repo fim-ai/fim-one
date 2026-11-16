@@ -73,6 +73,7 @@
   "fieldAllowSignupHint": "Off: only people whose account is already linked can sign in through this provider.",
   "fieldEmailTrusted": "Match existing accounts by verified email",
   "fieldEmailTrustedHint": "On: a person the provider reports with a verified email signs in to the existing account with that email.",
+  "configChanged": "This provider's configuration was changed while you had it open, so nothing was switched on. The list has been reloaded: review the provider and save again.",
   "orgNoEmailMatch": "An organization's provider signs in the accounts it created. It is never matched to an existing account by email; a person whose email already belongs to another account is refused.",
   "adminOnlySwitch": "Only a platform administrator can turn this on. It is switched off again when the provider's address, client or secret is changed by anyone else.",
   "required": "This field is required.",

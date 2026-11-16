@@ -18,6 +18,9 @@ The stored secret is never returned; a response says only whether one is set.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
+import json
 import os
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -30,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fim_one.core.audit import actions
 from fim_one.core.audit import writer as audit
 from fim_one.core.audit.redact import diff_changes
+from fim_one.core.security.encryption import get_credential_key
 from fim_one.db import get_session
 from fim_one.db.models.identity import (
     BUILTIN_PROVIDER_TYPES,
@@ -101,12 +105,37 @@ class IdentityProviderUpdate(BaseModel):
     is_active: bool | None = None
     allow_signup: bool | None = None
     email_trusted: bool | None = None
+    # The ``config_fingerprint`` of the provider as the caller read it.
+    # Required to switch ``allow_signup`` or ``email_trusted`` on.
+    config_fingerprint: str | None = Field(None, max_length=128)
 
 
 def callback_url(provider_id: str) -> str:
     """The address the provider sends the browser back to."""
     base = os.environ.get("API_BASE_URL", "http://localhost:8000")
     return f"{base}/api/auth/sso/{provider_id}/callback"
+
+
+def config_fingerprint(provider: IdentityProvider) -> str:
+    """A digest of everything that decides whom the provider vouches for.
+
+    The protocol, every configured address, the client id, the attribute
+    mapping and the secret. Whoever switches trust on sends back the digest
+    of the provider they looked at; a provider changed since then has
+    another one. Keyed with the instance's own key, so the digest says
+    nothing about the secret to someone who reads it.
+    """
+    material = json.dumps(
+        {
+            "id": provider.id,
+            "type": provider.provider_type,
+            "config": dict(provider.config or {}),
+            "secret": provider.secret or None,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hmac.new(get_credential_key(), material.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def _clean_config(provider_type: str, config: dict[str, Any]) -> dict[str, str]:
@@ -242,6 +271,7 @@ def _out(
         "is_active": provider.is_active,
         "allow_signup": provider.allow_signup,
         "email_trusted": provider.email_trusted,
+        "config_fingerprint": config_fingerprint(provider),
         "callback_url": callback_url(provider.id),
         "linked_users": linked,
         "created_at": provider.created_at.isoformat() if provider.created_at else None,
@@ -370,6 +400,24 @@ async def update_identity_provider(
     is_admin = bool(current_user.is_admin)
     if is_admin:
         _refuse_org_email_trust(provider.org_id, body.email_trusted)
+        switching_on = any(
+            getattr(body, flag) and not getattr(provider, flag)
+            for flag in ("allow_signup", "email_trusted")
+        )
+        # Trust is given to the provider the administrator looked at. If
+        # someone changed where it points since, the request says so and
+        # nothing is switched on.
+        if switching_on and not hmac.compare_digest(
+            body.config_fingerprint or "", config_fingerprint(provider)
+        ):
+            raise AppError(
+                "identity_provider_config_changed",
+                status_code=409,
+                detail=(
+                    "The provider's configuration is not the one this request was made for. "
+                    "Read it again before switching this on."
+                ),
+            )
 
     repointed = False
     if body.config is not None:

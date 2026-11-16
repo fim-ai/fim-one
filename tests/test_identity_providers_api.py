@@ -216,7 +216,12 @@ class TestTrustSwitches:
     ) -> None:
         created = await _create(world, cast.ann, _oidc(cast.acme.id))
         path = f"{_BASE}/{created['id']}"
-        await world.call("PATCH", path, by=cast.root, json={"allow_signup": True})
+        await world.call(
+            "PATCH",
+            path,
+            by=cast.root,
+            json={"allow_signup": True, "config_fingerprint": created["config_fingerprint"]},
+        )
 
         # A change that does not move where the provider points keeps it.
         kept = (await world.call("PATCH", path, by=cast.ann, json={"name": "Renamed"})).json()
@@ -242,7 +247,12 @@ class TestTrustSwitches:
     ) -> None:
         created = await _create(world, cast.ann, _oidc(cast.acme.id))
         path = f"{_BASE}/{created['id']}"
-        await world.call("PATCH", path, by=cast.root, json={"allow_signup": True})
+        await world.call(
+            "PATCH",
+            path,
+            by=cast.root,
+            json={"allow_signup": True, "config_fingerprint": created["config_fingerprint"]},
+        )
 
         moved = (await world.call("PATCH", path, by=cast.ann, json={"secret": "other"})).json()
         assert moved["data"]["allow_signup"] is False
@@ -284,6 +294,112 @@ class TestTrustSwitches:
         provider = await world.get(IdentityProvider, created["id"])
         assert provider is not None
         assert (provider.allow_signup, provider.email_trusted) == (True, False)
+
+
+class TestTrustIsForTheProviderThatWasRead:
+    """Switching trust on names the configuration it is given to."""
+
+    _ROGUE = {"issuer": "https://rogue.example.test/realms/x", "client_id": "fim-one"}
+
+    async def test_a_provider_repointed_since_it_was_read_is_not_trusted(
+        self, world: World, cast: Cast
+    ) -> None:
+        """The organization's administrator swaps the issuer while the switches
+        are off; the platform administrator then approves what they read."""
+        created = await _create(world, cast.ann, _oidc(cast.acme.id))
+        path = f"{_BASE}/{created['id']}"
+        await world.call("PATCH", path, by=cast.ann, json={"config": self._ROGUE})
+
+        refused = await world.call(
+            "PATCH",
+            path,
+            by=cast.root,
+            json={"allow_signup": True, "config_fingerprint": created["config_fingerprint"]},
+            expect=409,
+        )
+
+        assert refused.json()["error_code"] == "identity_provider_config_changed"
+        provider = await world.get(IdentityProvider, created["id"])
+        assert provider is not None and provider.allow_signup is False
+
+    async def test_a_new_secret_alone_changes_the_fingerprint(
+        self, world: World, cast: Cast
+    ) -> None:
+        created = await _create(world, cast.ann, _oidc(cast.acme.id))
+        path = f"{_BASE}/{created['id']}"
+        swapped = (
+            await world.call("PATCH", path, by=cast.ann, json={"secret": "another-secret"})
+        ).json()["data"]
+
+        assert swapped["config_fingerprint"] != created["config_fingerprint"]
+        assert "another-secret" not in swapped["config_fingerprint"]
+        await world.call(
+            "PATCH",
+            path,
+            by=cast.root,
+            json={"allow_signup": True, "config_fingerprint": created["config_fingerprint"]},
+            expect=409,
+        )
+
+    async def test_no_fingerprint_no_trust(self, world: World, cast: Cast) -> None:
+        created = await _create(world, cast.root, _oidc(None))
+        path = f"{_BASE}/{created['id']}"
+
+        for flag in ("allow_signup", "email_trusted"):
+            await world.call("PATCH", path, by=cast.root, json={flag: True}, expect=409)
+        provider = await world.get(IdentityProvider, created["id"])
+        assert provider is not None
+        assert (provider.allow_signup, provider.email_trusted) == (False, False)
+
+    async def test_the_fingerprint_that_was_read_switches_it_on(
+        self, world: World, cast: Cast
+    ) -> None:
+        created = await _create(world, cast.ann, _oidc(cast.acme.id))
+        path = f"{_BASE}/{created['id']}"
+        listed = (
+            await world.call("GET", f"{_BASE}?org_id={cast.acme.id}", by=cast.root)
+        ).json()["data"]
+        assert listed[0]["config_fingerprint"] == created["config_fingerprint"]
+
+        on = (
+            await world.call(
+                "PATCH",
+                path,
+                by=cast.root,
+                json={"allow_signup": True, "config_fingerprint": listed[0]["config_fingerprint"]},
+            )
+        ).json()["data"]
+        assert on["allow_signup"] is True
+
+        # Already on: saving it again, or switching it off, needs none.
+        await world.call("PATCH", path, by=cast.root, json={"allow_signup": True})
+        await world.call("PATCH", path, by=cast.root, json={"allow_signup": False})
+
+    async def test_an_administrator_who_sets_the_configuration_in_the_same_request(
+        self, world: World, cast: Cast
+    ) -> None:
+        """The fingerprint is of the provider as it was read; what the request
+        itself writes over it is the administrator's own."""
+        created = await _create(world, cast.root, _oidc(None))
+        path = f"{_BASE}/{created['id']}"
+        saved = (
+            await world.call(
+                "PATCH",
+                path,
+                by=cast.root,
+                json={
+                    "config": {
+                        "issuer": "https://idp2.example.test/realms/acme",
+                        "client_id": "fim-one",
+                    },
+                    "email_trusted": True,
+                    "config_fingerprint": created["config_fingerprint"],
+                },
+            )
+        ).json()["data"]
+
+        assert saved["email_trusted"] is True
+        assert saved["config_fingerprint"] != created["config_fingerprint"]
 
 
 class TestConfig:

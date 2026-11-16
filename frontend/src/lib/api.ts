@@ -2611,6 +2611,8 @@ export interface IdentityProvider {
   is_active: boolean
   allow_signup: boolean
   email_trusted: boolean
+  /** A digest of the configuration and secret; sent back to switch trust on. */
+  config_fingerprint: string
   callback_url: string
   linked_users: number
   created_at: string | null
@@ -2624,6 +2626,8 @@ export interface IdentityProviderInput {
   is_active?: boolean
   allow_signup?: boolean
   email_trusted?: boolean
+  /** The fingerprint of the provider as it was read: required to switch a trust flag on. */
+  config_fingerprint?: string
 }
 
 export interface IdentityProviderTestResult {
