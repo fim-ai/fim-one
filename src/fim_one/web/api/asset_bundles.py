@@ -154,7 +154,8 @@ async def export_bundle(
     values left in other fields by their path, for the owner to look at
     before sharing the file. Each asset's ``cut`` lists the paths of the
     values removed. ``workflow_ids`` adds workflows of the owner's to
-    carry along.
+    carry along. An agent with more than a file holds is refused with
+    ``bundle_export_too_large``, naming the part that does not fit.
     """
     bundle = await export_agent_bundle(db, current_user, agent_id, workflow_ids=workflow_ids)
 

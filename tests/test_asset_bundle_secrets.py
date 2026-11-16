@@ -1154,6 +1154,46 @@ class TestAnIdOfTheSourceInstance:
         ]
 
 
+class TestAnAgentTooLargeForOneFile:
+    async def test_the_export_names_what_does_not_fit(self, world: World) -> None:  # noqa: F811
+        from fim_one.web.services.asset_bundle import MAX_ACTIONS_PER_CONNECTOR
+
+        olive = await world.user("olive")
+        connector = Connector(id=_id(), user_id=olive.id, name="Big API", type="api")
+        actions = [
+            ConnectorAction(connector_id=connector.id, name=f"op{i}", method="GET", path=f"/{i}")
+            for i in range(MAX_ACTIONS_PER_CONNECTOR + 1)
+        ]
+        agent = Agent(id=_id(), user_id=olive.id, name="A", connector_ids=[connector.id])
+        await world.add(connector, *actions, agent)
+
+        refused = await world.call(
+            "GET", f"/api/agents/{agent.id}/export-bundle", by=olive, expect=422
+        )
+
+        body = refused.json()
+        assert body["error_code"] == "bundle_export_too_large"
+        assert body["error_args"] == {
+            "part": "actions",
+            "name": "Big API",
+            "count": str(MAX_ACTIONS_PER_CONNECTOR + 1),
+            "limit": str(MAX_ACTIONS_PER_CONNECTOR),
+        }
+        assert "imported" not in body["detail"]
+
+    async def test_too_many_of_one_kind(self, world: World) -> None:  # noqa: F811
+        olive = await world.user("olive")
+        kbs = [KnowledgeBase(id=_id(), user_id=olive.id, name=f"K{i}") for i in range(51)]
+        agent = Agent(id=_id(), user_id=olive.id, name="A", kb_ids=[k.id for k in kbs])
+        await world.add(*kbs, agent)
+
+        refused = await world.call(
+            "GET", f"/api/agents/{agent.id}/export-bundle", by=olive, expect=422
+        )
+
+        assert refused.json()["error_args"]["part"] == "knowledge_bases"
+
+
 class TestAnImportWithSecretsWrittenIn:
     async def test_none_is_stored(self, world: World) -> None:  # noqa: F811
         gus = await world.user("gus")

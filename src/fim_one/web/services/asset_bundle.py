@@ -140,7 +140,7 @@ MAX_ITEMS: dict[str, int] = {
     "mcp_servers": 50,
     "knowledge_bases": 50,
 }
-MAX_ACTIONS_PER_CONNECTOR = 100
+MAX_ACTIONS_PER_CONNECTOR = 300
 # The whole file: the agent and everything it carries, and the actions of
 # all its connectors together. One import writes at most this many rows.
 MAX_ASSETS = 100
@@ -1371,6 +1371,36 @@ async def _drop_instance_ids(db: AsyncSession, bundle: dict[str, Any]) -> None:
                 part[name] = drop(part[name], name, part["cut"])
 
 
+def _check_export_size(bundle: dict[str, Any]) -> None:
+    """Refuse an agent too large for one file, saying which part does not fit."""
+
+    def too_large(part: str, count: int, limit: int, name: str = "") -> AppError:
+        what = f"connector {name!r} has {count} actions" if part == "actions" else (
+            f"it holds {count} {part.replace('_', ' ')}"
+        )
+        return AppError(
+            "bundle_export_too_large",
+            status_code=422,
+            detail=f"This agent is too large for one bundle: {what}; the limit is {limit}.",
+            detail_args={"part": part, "name": name, "count": str(count), "limit": str(limit)},
+        )
+
+    for kind, limit in MAX_ITEMS.items():
+        if len(bundle[kind]) > limit:
+            raise too_large(kind, len(bundle[kind]), limit)
+    for connector in bundle["connectors"]:
+        if len(connector["actions"]) > MAX_ACTIONS_PER_CONNECTOR:
+            raise too_large(
+                "actions", len(connector["actions"]), MAX_ACTIONS_PER_CONNECTOR, connector["name"]
+            )
+    assets = 1 + sum(len(bundle[kind]) for kind in MAX_ITEMS)
+    if assets > MAX_ASSETS:
+        raise too_large("assets", assets, MAX_ASSETS)
+    actions_count = sum(len(c["actions"]) for c in bundle["connectors"])
+    if actions_count > MAX_ACTIONS:
+        raise too_large("all_actions", actions_count, MAX_ACTIONS)
+
+
 async def export_agent_bundle(
     db: AsyncSession,
     user: User,
@@ -1719,8 +1749,17 @@ async def export_agent_bundle(
     # Values left as they are that look like a key: listed for the owner.
     for kind, name, part_found in found_by_part:
         review.extend({"type": kind, "name": name, "field": p} for p in part_found.review)
-    # A file an import would refuse is not handed out.
-    _parse(bundle)
+    _check_export_size(bundle)
+    try:
+        _parse(bundle)
+    except AppError as exc:
+        # Not the exporter's file to fix: say what of the agent does not fit.
+        raise AppError(
+            "bundle_export_invalid",
+            status_code=422,
+            detail=f"This agent cannot be written as a bundle: {exc.detail}",
+            detail_args={"reason": str(exc.detail)},
+        ) from None
     return bundle
 
 

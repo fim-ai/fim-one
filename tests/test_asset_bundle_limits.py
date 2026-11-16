@@ -165,7 +165,8 @@ class TestHowMuchOneFileCreates:
 
     async def test_more_actions_than_the_file_may_hold(self, world: World) -> None:  # noqa: F811
         gus = await world.user("gus")
-        connectors = [self._connector(n, MAX_ACTIONS_PER_CONNECTOR) for n in range(11)]
+        count = MAX_ACTIONS // MAX_ACTIONS_PER_CONNECTOR + 1
+        connectors = [self._connector(n, MAX_ACTIONS_PER_CONNECTOR) for n in range(count)]
         assert sum(len(c["actions"]) for c in connectors) > MAX_ACTIONS
 
         refused = await _send(world, gus, _bundle(connectors=connectors), expect=422)
@@ -176,7 +177,11 @@ class TestHowMuchOneFileCreates:
 
     async def test_a_file_at_the_action_limit_goes_in(self, world: World) -> None:  # noqa: F811
         gus = await world.user("gus")
-        connectors = [self._connector(n, MAX_ACTIONS_PER_CONNECTOR) for n in range(10)]
+        # The whole file's limit, reached with connectors at the limit of one.
+        full, rest = divmod(MAX_ACTIONS, MAX_ACTIONS_PER_CONNECTOR)
+        connectors = [self._connector(n, MAX_ACTIONS_PER_CONNECTOR) for n in range(full)]
+        if rest:
+            connectors.append(self._connector(full, rest))
 
         await _send(world, gus, _bundle(connectors=connectors))
 
