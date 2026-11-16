@@ -4,7 +4,8 @@ Nothing is stored for this. The numbers are read from what the platform
 already records:
 
 - subscribers: ``resource_subscriptions``;
-- references: the agents and skills that name the asset;
+- references: the agents and skills that name the asset, and the
+  workflows with a step that does;
 - calls of an agent: the conversations and runs the usage ledger metered
   through it; of a workflow: its runs; of a connector or an MCP server: the
   call log. A skill leaves no record when it is read, so it has no call
@@ -19,7 +20,11 @@ Three readers, and what each is given is decided here:
   its agents and skills. A workflow run carries no organization, so a
   workflow's runs are counted when one of the organization's members
   started them.
-- ``owner``: any user, their own assets, every number.
+- ``owner``: any user, their own assets, every number. The numbers are
+  split by organization only for the organizations the owner is a member
+  of; every other organization is merged into one share
+  (:class:`OtherOrgs`) that says how many there are and what they add up
+  to, not which they are.
 
 Only counts, names and times leave this module; no request, response or
 error text of a call does.
@@ -31,7 +36,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 
-from sqlalchemy import distinct, func, select
+from sqlalchemy import String, cast, distinct, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.db.models.agent import Agent
@@ -50,6 +55,7 @@ __all__ = [
     "AssetUsage",
     "AssetUsagePage",
     "OrgUsage",
+    "OtherOrgs",
     "UsageScope",
     "list_asset_usage",
 ]
@@ -71,6 +77,12 @@ _AGENT_REF_COLUMNS: dict[str, str] = {
     "connector": "connector_ids",
     "mcp_server": "mcp_server_ids",
     "skill": "skill_ids",
+}
+# The field of a workflow step that names an asset of each type.
+_STEP_REF_FIELDS: dict[str, str] = {
+    "connector": "connector_id",
+    "mcp_server": "server_id",
+    "agent": "agent_id",
 }
 
 
@@ -94,6 +106,15 @@ class OrgUsage:
 
 
 @dataclass
+class OtherOrgs:
+    """The organizations an owner is not a member of, as one share."""
+
+    count: int = 0
+    subscribers: int = 0
+    calls: int = 0
+
+
+@dataclass
 class AssetUsage:
     resource_type: str
     id: str
@@ -111,6 +132,8 @@ class AssetUsage:
     users: int | None = None
     last_used_at: datetime | None = None
     orgs: list[OrgUsage] = field(default_factory=list)
+    # Owner scope only: see :class:`OtherOrgs`.
+    other_orgs: OtherOrgs | None = None
 
 
 @dataclass
@@ -124,11 +147,15 @@ def _member_ids(scope: UsageScope) -> Any:
     return select(OrgMembership.user_id).where(OrgMembership.org_id == scope.org_id)
 
 
-def _calls_by_org_query(resource_type: str, since: datetime, scope: UsageScope) -> Any | None:
+def _calls_by_org_query(
+    resource_type: str, since: datetime, scope: UsageScope, only: Any | None = None
+) -> Any | None:
     """``(resource_id, org_id, calls, users, last_used_at)`` per asset and organization.
 
     ``org_id`` is empty for what ran with no organization. ``None`` for a
-    type that leaves no call record.
+    type that leaves no call record. *only* (a subquery of asset ids)
+    limits the records read to those assets: an owner's handful, not every
+    record of the period.
     """
     if resource_type == "agent":
         query: Any = (
@@ -148,6 +175,8 @@ def _calls_by_org_query(resource_type: str, since: datetime, scope: UsageScope) 
         )
         if scope.kind == "org":
             query = query.where(UsageLedger.org_id == scope.org_id)
+        if only is not None:
+            query = query.where(UsageLedger.agent_id.in_(only))
         return query
     if resource_type == "workflow":
         # A run does not name an organization; its workflow does. For an
@@ -168,6 +197,8 @@ def _calls_by_org_query(resource_type: str, since: datetime, scope: UsageScope) 
         )
         if scope.kind == "org":
             query = query.where(WorkflowRun.user_id.in_(_member_ids(scope)))
+        if only is not None:
+            query = query.where(WorkflowRun.workflow_id.in_(only))
         return query
     if resource_type in ("connector", "mcp_server"):
         column = (
@@ -188,11 +219,15 @@ def _calls_by_org_query(resource_type: str, since: datetime, scope: UsageScope) 
         )
         if scope.kind == "org":
             query = query.where(ConnectorCallLog.org_id == scope.org_id)
+        if only is not None:
+            query = query.where(column.in_(only))
         return query
     return None
 
 
-def _users_query(resource_type: str, since: datetime, scope: UsageScope) -> Any | None:
+def _users_query(
+    resource_type: str, since: datetime, scope: UsageScope, only: Any | None = None
+) -> Any | None:
     """``(resource_id, users)``: distinct callers of each asset over all organizations."""
     if resource_type == "agent":
         query: Any = (
@@ -209,6 +244,8 @@ def _users_query(resource_type: str, since: datetime, scope: UsageScope) -> Any 
         )
         if scope.kind == "org":
             query = query.where(UsageLedger.org_id == scope.org_id)
+        if only is not None:
+            query = query.where(UsageLedger.agent_id.in_(only))
         return query
     if resource_type == "workflow":
         query = (
@@ -221,6 +258,8 @@ def _users_query(resource_type: str, since: datetime, scope: UsageScope) -> Any 
         )
         if scope.kind == "org":
             query = query.where(WorkflowRun.user_id.in_(_member_ids(scope)))
+        if only is not None:
+            query = query.where(WorkflowRun.workflow_id.in_(only))
         return query
     if resource_type in ("connector", "mcp_server"):
         column = (
@@ -238,11 +277,13 @@ def _users_query(resource_type: str, since: datetime, scope: UsageScope) -> Any 
         )
         if scope.kind == "org":
             query = query.where(ConnectorCallLog.org_id == scope.org_id)
+        if only is not None:
+            query = query.where(column.in_(only))
         return query
     return None
 
 
-def _subscriptions_query(resource_type: str, scope: UsageScope) -> Any:
+def _subscriptions_query(resource_type: str, scope: UsageScope, only: Any | None = None) -> Any:
     """``(resource_id, org_id, subscribers)`` per asset and organization."""
     query = (
         select(
@@ -255,6 +296,8 @@ def _subscriptions_query(resource_type: str, scope: UsageScope) -> Any:
     )
     if scope.kind == "org":
         query = query.where(ResourceSubscription.org_id == scope.org_id)
+    if only is not None:
+        query = query.where(ResourceSubscription.resource_id.in_(only))
     return query
 
 
@@ -262,26 +305,56 @@ def _id_list(value: Any) -> list[str]:
     return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
 
 
+def _mentions(column: Any, ids: set[str]) -> Any:
+    """Rows whose JSON *column* has one of *ids* in its text: a filter the database applies.
+
+    Coarse on purpose (``c1`` is in ``c10``); the caller reads the rows it
+    returns and counts exactly. It keeps the rows read to those that can
+    name a listed asset instead of every agent, skill or workflow there is.
+    """
+    text = cast(column, String)
+    return or_(*(text.contains(i, autoescape=True) for i in sorted(ids)))
+
+
+def _step_names(blueprint: Any, field_name: str) -> set[str]:
+    """The ids the steps of *blueprint* hold in *field_name*."""
+    nodes = blueprint.get("nodes") if isinstance(blueprint, dict) else None
+    named: set[str] = set()
+    for node in nodes if isinstance(nodes, list) else []:
+        data = node.get("data") if isinstance(node, dict) else None
+        value = data.get(field_name) if isinstance(data, dict) else None
+        if isinstance(value, str) and value:
+            named.add(value)
+    return named
+
+
 async def _references(
     db: AsyncSession, resource_type: str, ids: set[str], scope: UsageScope
 ) -> dict[str, int]:
-    """How many agents and skills name each asset of *ids*."""
+    """How many agents, skills and workflows name each asset of *ids*.
+
+    An agent names connectors, MCP servers and skills in its lists; a skill
+    names any asset in its references; a workflow names a connector, an
+    MCP server or an agent in a step, and counts once however many of its
+    steps do. For an organization, only what is published to it counts.
+    """
     counts: dict[str, int] = dict.fromkeys(ids, 0)
     if not ids:
         return counts
 
     agent_column = _AGENT_REF_COLUMNS.get(resource_type)
     if agent_column is not None:
-        agents = select(getattr(Agent, agent_column)).where(
-            getattr(Agent, agent_column).is_not(None)
-        )
+        column = getattr(Agent, agent_column)
+        agents = select(column).where(column.is_not(None), _mentions(column, ids))
         if scope.kind == "org":
             agents = agents.where(Agent.org_id == scope.org_id)
         for (value,) in (await db.execute(agents)).all():
             for ref in set(_id_list(value)) & ids:
                 counts[ref] += 1
 
-    skills = select(Skill.id, Skill.resource_refs).where(Skill.resource_refs.is_not(None))
+    skills = select(Skill.id, Skill.resource_refs).where(
+        Skill.resource_refs.is_not(None), _mentions(Skill.resource_refs, ids)
+    )
     if scope.kind == "org":
         skills = skills.where(Skill.org_id == scope.org_id)
     for skill_id, refs in (await db.execute(skills)).all():
@@ -292,6 +365,17 @@ async def _references(
         }
         for named_id in named & ids:
             if named_id != skill_id:
+                counts[named_id] += 1
+
+    step_field = _STEP_REF_FIELDS.get(resource_type)
+    if step_field is not None:
+        workflows = select(Workflow.blueprint).where(
+            Workflow.blueprint.is_not(None), _mentions(Workflow.blueprint, ids)
+        )
+        if scope.kind == "org":
+            workflows = workflows.where(Workflow.org_id == scope.org_id)
+        for (blueprint,) in (await db.execute(workflows)).all():
+            for named_id in _step_names(blueprint, step_field) & ids:
                 counts[named_id] += 1
     return counts
 
@@ -331,7 +415,13 @@ async def list_asset_usage(
         await db.execute(select(func.count()).select_from(model).where(*conditions))
     ).scalar_one()
 
-    subs_by_org = _subscriptions_query(resource_type, scope).subquery()
+    # An owner reads a handful of assets, and a single asset is asked for
+    # by id: the records are read for those, not for the whole period.
+    only: Any | None = None
+    if scope.kind == "owner" or resource_id:
+        only = select(model.id).where(*conditions)
+
+    subs_by_org = _subscriptions_query(resource_type, scope, only).subquery()
     subs = (
         select(
             subs_by_org.c.resource_id,
@@ -342,7 +432,7 @@ async def list_asset_usage(
     )
     subscribers = func.coalesce(subs.c.subscribers, 0)
 
-    calls_query = _calls_by_org_query(resource_type, since, scope)
+    calls_query = _calls_by_org_query(resource_type, since, scope, only)
     stmt = select(
         model.id,
         model.name,
@@ -421,7 +511,7 @@ async def list_asset_usage(
             )
         ).all():
             share(asset_id, org_id).calls = int(count)
-        users_query = _users_query(resource_type, since, scope)
+        users_query = _users_query(resource_type, since, scope, only)
         if users_query is not None:
             users = users_query.subquery()
             for asset_id, count in (
@@ -436,9 +526,30 @@ async def list_asset_usage(
     for asset_id, count in (await _references(db, resource_type, ids, scope)).items():
         items[asset_id].references = count
 
-    # Names. An owner is not told who else there is; organizations are named
-    # to every reader, since which organizations use an asset is the answer.
-    org_ids = {i.org_id for i in items.values() if i.org_id} | {o for _, o in shares}
+    # An owner is told which organizations use an asset only for those the
+    # owner is a member of. Anybody can create an organization, and one
+    # with a single member names its caller; the rest are one share.
+    if scope.kind == "owner":
+        own_orgs = set(
+            (
+                await db.execute(
+                    select(OrgMembership.org_id).where(OrgMembership.user_id == scope.user_id)
+                )
+            ).scalars()
+        )
+        for item in items.values():
+            others = [o for o in item.orgs if o.org_id not in own_orgs]
+            item.orgs = [o for o in item.orgs if o.org_id in own_orgs]
+            item.other_orgs = OtherOrgs(
+                count=len(others),
+                subscribers=sum(o.subscribers for o in others),
+                calls=sum(o.calls for o in others),
+            )
+
+    # Names. An owner is not told who else there is.
+    org_ids = {i.org_id for i in items.values() if i.org_id} | {
+        o.org_id for i in items.values() for o in i.orgs
+    }
     org_names: dict[str, str] = {}
     if org_ids:
         org_names = {

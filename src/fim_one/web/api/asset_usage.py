@@ -30,6 +30,8 @@ router = APIRouter(tags=["asset-usage"])
 _TYPE_PATTERN = "^(" + "|".join(RESOURCE_TYPES) + ")$"
 _PERIOD_PATTERN = "^(7d|30d|90d)$"
 _PERIOD_DAYS = {"7d": 7, "30d": 30, "90d": 90}
+# A NUL is in no name and no id, and PostgreSQL refuses it in a parameter.
+NO_NUL_PATTERN = r"^[^\x00]*$"
 
 
 def period_cutoff(period: str) -> datetime:
@@ -40,6 +42,14 @@ def period_cutoff(period: str) -> datetime:
 class OrgUsageItem(BaseModel):
     org_id: str
     org_name: str | None = None
+    subscribers: int = 0
+    calls: int = 0
+
+
+class OtherOrgsItem(BaseModel):
+    """The organizations the reader is not a member of, added up."""
+
+    count: int = 0
     subscribers: int = 0
     calls: int = 0
 
@@ -61,6 +71,8 @@ class AssetUsageItem(BaseModel):
     users: int | None = None
     last_used_at: str | None = None
     orgs: list[OrgUsageItem] = Field(default_factory=list)
+    # The owner's view only; null for administrators.
+    other_orgs: OtherOrgsItem | None = None
 
 
 def _item(row: AssetUsage) -> AssetUsageItem:
@@ -85,6 +97,15 @@ def _item(row: AssetUsage) -> AssetUsageItem:
             )
             for o in row.orgs
         ],
+        other_orgs=(
+            OtherOrgsItem(
+                count=row.other_orgs.count,
+                subscribers=row.other_orgs.subscribers,
+                calls=row.other_orgs.calls,
+            )
+            if row.other_orgs is not None
+            else None
+        ),
     )
 
 
@@ -122,7 +143,7 @@ async def _page(
 async def admin_asset_usage(
     resource_type: str = Query("agent", pattern=_TYPE_PATTERN),
     period: str = Query("30d", pattern=_PERIOD_PATTERN),
-    q: str | None = Query(None, max_length=200),
+    q: str | None = Query(None, max_length=200, pattern=NO_NUL_PATTERN),
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_admin),  # noqa: B008
@@ -146,7 +167,7 @@ async def org_asset_usage(
     org_id: str,
     resource_type: str = Query("agent", pattern=_TYPE_PATTERN),
     period: str = Query("30d", pattern=_PERIOD_PATTERN),
-    q: str | None = Query(None, max_length=200),
+    q: str | None = Query(None, max_length=200, pattern=NO_NUL_PATTERN),
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_user),  # noqa: B008
@@ -176,7 +197,7 @@ async def org_asset_usage(
 async def my_asset_usage(
     resource_type: str = Query("agent", pattern=_TYPE_PATTERN),
     period: str = Query("30d", pattern=_PERIOD_PATTERN),
-    resource_id: str | None = Query(None, max_length=36),
+    resource_id: str | None = Query(None, max_length=36, pattern=NO_NUL_PATTERN),
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_user),  # noqa: B008
@@ -184,8 +205,10 @@ async def my_asset_usage(
 ) -> PaginatedResponse:
     """The caller's own assets with their reuse numbers.
 
-    Counts and organization names only: not who the callers are, and
-    nothing a call carried. Somebody else's asset is simply not listed.
+    Counts only: not who the callers are, and nothing a call carried. The
+    numbers are split by organization for the organizations the caller is
+    a member of; the others are added up under ``other_orgs``, unnamed.
+    Somebody else's asset is simply not listed.
     """
     return await _page(
         db,

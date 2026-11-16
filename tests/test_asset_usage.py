@@ -306,9 +306,43 @@ class TestOwner:
     async def test_own_assets_with_every_number(self, world: World, scene: Scene) -> None:  # noqa: F811
         (helper,) = await _items(world, "/api/asset-usage/mine", scene.olive, resource_type="agent")
         assert (helper["calls"], helper["users"], helper["subscribers"]) == (3, 2, 3)
-        assert _orgs(helper) == {"Acme": (2, 3), "Globex": (1, 0)}
+        # By name for the organization Olive is a member of; the rest as one
+        # share that says how many they are and what they add up to.
+        assert _orgs(helper) == {"Acme": (2, 3)}
+        assert helper["other_orgs"] == {"count": 1, "subscribers": 1, "calls": 0}
         # Who else there is is not said.
         assert helper["owner_name"] is None
+
+    async def test_an_organization_the_owner_is_not_in_is_not_named(
+        self, world: World, scene: Scene  # noqa: F811
+    ) -> None:
+        (crm,) = await _items(
+            world, "/api/asset-usage/mine", scene.olive, resource_type="connector"
+        )
+        assert _orgs(crm) == {"Acme": (1, 2)}
+        assert crm["other_orgs"] == {"count": 1, "subscribers": 1, "calls": 1}
+        # The totals still count every organization.
+        assert (crm["calls"], crm["subscribers"]) == (4, 2)
+
+        for kind in ("agent", "connector", "mcp_server", "workflow", "skill"):
+            response = await world.call(
+                "GET", "/api/asset-usage/mine", by=scene.olive, params={"resource_type": kind}
+            )
+            assert "Globex" not in response.text
+            assert scene.globex.id not in response.text
+
+    async def test_administrators_are_given_no_merged_share(
+        self, world: World, scene: Scene  # noqa: F811
+    ) -> None:
+        (crm,) = await _items(
+            world, "/api/admin/asset-usage", scene.root, resource_type="connector"
+        )
+        assert crm["other_orgs"] is None
+        assert _orgs(crm) == {"Acme": (1, 2), "Globex": (1, 1)}
+        (crm,) = await _items(
+            world, f"/api/orgs/{scene.acme.id}/asset-usage", scene.ada, resource_type="connector"
+        )
+        assert crm["other_orgs"] is None
 
     async def test_somebody_elses_asset_is_not_listed(self, world: World, scene: Scene) -> None:  # noqa: F811
         assert not await _items(
@@ -352,4 +386,71 @@ async def test_an_unknown_type_or_period_is_a_422(world: World, scene: Scene) ->
     )
     await world.call(
         "GET", "/api/admin/asset-usage", by=scene.root, params={"period": "1y"}, expect=422
+    )
+
+
+def _flow(*steps: dict[str, Any], **fields: Any) -> Workflow:
+    nodes = [{"id": f"n{i}", "type": "x", "data": data} for i, data in enumerate(steps)]
+    return Workflow(id=str(uuid.uuid4()), name="Flow", blueprint={"nodes": nodes}, **fields)
+
+
+class TestReferencesFromWorkflowSteps:
+    async def test_a_workflow_that_names_an_asset_in_a_step_counts_once(
+        self, world: World, scene: Scene  # noqa: F811
+    ) -> None:
+        await world.add(
+            # Two steps on the connector: one workflow, one reference.
+            _flow(
+                {"connector_id": scene.connector.id},
+                {"connector_id": scene.connector.id},
+                {"server_id": scene.mcp.id},
+                {"agent_id": scene.agent.id},
+                user_id=scene.olive.id,
+                visibility="org",
+                org_id=scene.acme.id,
+            ),
+            # Gus's own, published nowhere near Acme.
+            _flow({"connector_id": scene.connector.id}, user_id=scene.gus.id),
+            # An id that only starts like the connector's is not it.
+            _flow({"connector_id": scene.connector.id + "0"}, user_id=scene.gus.id),
+        )
+
+        admin = "/api/admin/asset-usage"
+        (crm,) = await _items(world, admin, scene.root, resource_type="connector")
+        # Two agents, as before, and two workflows.
+        assert crm["references"] == 4
+        (mcp,) = await _items(world, admin, scene.root, resource_type="mcp_server")
+        assert mcp["references"] == 2
+        agents = _by_id(await _items(world, admin, scene.root, resource_type="agent"))
+        assert agents[scene.agent.id]["references"] == 1
+
+        # An organization counts what is published to it.
+        org = f"/api/orgs/{scene.acme.id}/asset-usage"
+        (crm,) = await _items(world, org, scene.ada, resource_type="connector")
+        assert crm["references"] == 2
+
+        # The owner is given every reference.
+        (crm,) = await _items(
+            world, "/api/asset-usage/mine", scene.olive, resource_type="connector"
+        )
+        assert crm["references"] == 4
+
+
+async def test_a_nul_in_a_search_is_a_422(world: World, scene: Scene) -> None:  # noqa: F811
+    """PostgreSQL refuses a NUL in a parameter; it never reaches a query."""
+    for path, user in (
+        ("/api/admin/asset-usage", scene.root),
+        (f"/api/orgs/{scene.acme.id}/asset-usage", scene.ada),
+        ("/api/admin/mcp-hub", scene.root),
+        (f"/api/orgs/{scene.acme.id}/mcp-hub", scene.ada),
+    ):
+        await world.call("GET", path, by=user, params={"q": "a\x00b"}, expect=422)
+    await world.call(
+        "GET", "/api/asset-usage/mine", by=scene.olive, params={"resource_id": "\x00"}, expect=422
+    )
+    await world.call(
+        "GET",
+        f"/api/agents/{scene.agent.id}/export-bundle",
+        by=scene.olive,
+        params={"workflow_ids": ["\x00"]},
     )

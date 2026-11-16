@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.db import get_session
 from fim_one.db.models import User
-from fim_one.web.api.asset_usage import period_cutoff
+from fim_one.web.api.asset_usage import NO_NUL_PATTERN, period_cutoff
 from fim_one.web.auth import get_current_admin, get_current_user, require_org_admin
 from fim_one.web.schemas.common import PaginatedResponse
 from fim_one.web.services.mcp_hub import McpHubPage, list_mcp_hub
@@ -64,7 +64,7 @@ def _response(found: McpHubPage, page: int, size: int) -> PaginatedResponse:
 @router.get("/api/admin/mcp-hub", response_model=PaginatedResponse)
 async def admin_mcp_hub(
     period: str = Query("30d", pattern=_PERIOD_PATTERN),
-    q: str | None = Query(None, max_length=200),
+    q: str | None = Query(None, max_length=200, pattern=NO_NUL_PATTERN),
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_admin),  # noqa: B008
@@ -89,7 +89,7 @@ async def admin_mcp_hub(
 async def org_mcp_hub(
     org_id: str,
     period: str = Query("30d", pattern=_PERIOD_PATTERN),
-    q: str | None = Query(None, max_length=200),
+    q: str | None = Query(None, max_length=200, pattern=NO_NUL_PATTERN),
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_user),  # noqa: B008
