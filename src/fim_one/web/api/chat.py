@@ -298,17 +298,22 @@ def _end_turn_events(sse_events: list[dict[str, Any]]) -> None:
 
 
 async def _flush_turn_events(sse_events: list[dict[str, Any]]) -> None:
-    """Wait for the turn's log to be written.
+    """Wait for the turn's log to be written, at most ``_TURN_STOP_GRACE`` seconds.
 
-    The last step of a turn's clean-up: when the stream's task is being
-    cancelled the wait is cut short and the cancellation goes on to the
-    caller, while the write, a task of its own, finishes by itself.
+    The last step of a turn's clean-up, so that a client reading the log
+    when its stream closes finds the turn in it. The write is a task of
+    its own: when the database is slow, or the stream's task is being
+    cancelled, the wait ends and the write finishes by itself.
     """
     recorder = _turn_recorder(sse_events)
     if recorder is None:
         return
     try:
-        await recorder.flush()
+        if not await recorder.flush(timeout=_TURN_STOP_GRACE):
+            logger.info(
+                "The event log of conversation %s is still being written; not waiting for it",
+                recorder.conversation_id,
+            )
     except Exception:
         logger.warning("Failed to flush the event log of a turn", exc_info=True)
 

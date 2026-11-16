@@ -1287,6 +1287,102 @@ class TestSecrets:
 
 
 # ---------------------------------------------------------------------------
+# A slow log does not hold up a turn, nor the shutdown
+# ---------------------------------------------------------------------------
+
+
+class TestSlowLog:
+    @staticmethod
+    def _held_log(monkeypatch: pytest.MonkeyPatch) -> asyncio.Event:
+        """Writes to the log wait until the returned gate is opened."""
+        gate = asyncio.Event()
+        real_append = ce.append_events
+
+        async def _held(*args: Any, **kwargs: Any) -> Any:
+            await gate.wait()
+            return await real_append(*args, **kwargs)
+
+        monkeypatch.setattr(ce, "append_events", _held)
+        return gate
+
+    async def test_a_flush_gives_up_after_its_time_and_the_write_goes_on(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        gate = self._held_log(monkeypatch)
+        recorder = TurnEventRecorder(world.conversation)
+        recorder.record("a")
+        recorder.end()
+        assert await asyncio.wait_for(recorder.flush(timeout=0.1), 10) is False
+        assert await _log(world.conversation) == []
+        # Not cancelled: it lands by itself once the database answers.
+        gate.set()
+        assert await recorder.flush(timeout=30) is True
+        assert [r.type for r in await _log(world.conversation)] == ["a", ce.TURN_ENDED]
+
+    async def test_a_turn_closes_without_waiting_for_a_slow_log(
+        self, app: FastAPI, world: World, script: list[Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.web.api import chat as chat_mod
+
+        gate = self._held_log(monkeypatch)
+        monkeypatch.setattr(chat_mod, "_TURN_STOP_GRACE", 0.2)
+        # The response closes while not one event has been written.
+        body = await asyncio.wait_for(_turn(app, "/api/react", world), 60)
+        assert "event: done" in body
+        assert await _log(world.conversation) == []
+        # The log is whole once the write has caught up.
+        gate.set()
+        assert await ce.drain(world.conversation, timeout=30)
+        events = await _assert_log_rebuilds_messages(world.conversation)
+        assert events[-1].payload == {"reason": "completed"}
+
+    async def test_a_direct_writer_does_not_wait_for_a_slow_log_for_ever(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        gate = self._held_log(monkeypatch)
+        monkeypatch.setattr(ce, "DIRECT_WRITE_WAIT_SECONDS", 0.1)
+        await asyncio.wait_for(ce.record_event(world.conversation, "a"), 10)
+        assert await _log(world.conversation) == []
+        gate.set()
+        assert await ce.drain(world.conversation, timeout=30)
+        assert [r.type for r in await _log(world.conversation)] == ["a"]
+
+    async def test_the_writer_stops_when_cancelled_mid_write(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A cancellation that the database driver turns into an ordinary error still stops it.
+
+        The shutdown cancels what is still running and waits for it; a
+        writer that logged the error and went on to the next batch would
+        keep it waiting (``tests/test_background_loops_stop.py``).
+        """
+        entered = asyncio.Event()
+        batches: list[int] = []
+
+        async def _losing_the_cancellation(_conversation: str, batch: Any, **_kwargs: Any) -> Any:
+            batches.append(len(batch))
+            entered.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                raise ValueError("no active connection") from None
+
+        monkeypatch.setattr(ce, "append_events", _losing_the_cancellation)
+        recorder = TurnEventRecorder(world.conversation)
+        recorder.record("a")
+        await asyncio.wait_for(entered.wait(), 5)
+        recorder.record("b")
+        task = ce._QUEUES[world.conversation].task
+        assert task is not None
+        task.cancel()
+        await asyncio.wait({task}, timeout=5)
+        assert task.done()
+        # The second batch was not started, and nothing is left behind.
+        assert batches == [1]
+        assert world.conversation not in ce._QUEUES
+
+
+# ---------------------------------------------------------------------------
 # Projection on its own
 # ---------------------------------------------------------------------------
 
