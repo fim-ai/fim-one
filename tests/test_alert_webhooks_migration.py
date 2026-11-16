@@ -114,9 +114,9 @@ def test_the_model_and_the_migration_agree() -> None:
     assert migrated["nullable"] == {c.name for c in table.columns if c.nullable}
 
 
-def test_it_follows_the_knowledge_base_line_on_the_single_head() -> None:
+def test_it_follows_the_previous_head_on_the_single_head() -> None:
     script = ScriptDirectory(str(Path(fim_one.__file__).parent / "migrations"))
     (head,) = script.get_heads()
     assert head == "t04m5a1b2c3d"
     revision = script.get_revision("t04m5a1b2c3d")
-    assert revision is not None and revision.down_revision == "t04m2e1b2c3d"
+    assert revision is not None and revision.down_revision == "d3q6b2c3d4e5"

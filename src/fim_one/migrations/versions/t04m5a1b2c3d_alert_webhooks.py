@@ -9,7 +9,7 @@ delivery went. No column refers to a user.
 Safe to run again. Downgrade drops the table and its rows.
 
 Revision ID: t04m5a1b2c3d
-Revises: t04m2e1b2c3d
+Revises: d3q6b2c3d4e5
 Create Date: 2026-11-17
 """
 
@@ -23,7 +23,7 @@ from alembic import op
 from fim_one.migrations.helpers import table_exists
 
 revision: str = "t04m5a1b2c3d"
-down_revision: str | None = "t04m2e1b2c3d"
+down_revision: str | None = "d3q6b2c3d4e5"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
