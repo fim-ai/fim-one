@@ -295,6 +295,14 @@ class WorkflowEngine:
         # The last ownership question got no answer after all its tries.
         unanswered = {"run": False}
 
+        # Steps that ended as failed after the run was asked to stop (a
+        # Batch or Loop step that stopped starting items, a call that was
+        # cut short). They end the run as cancelled, not as failed.
+        stopped_by_cancel: set[str] = set()
+
+        def _cancel_requested() -> bool:
+            return self._cancel_event is not None and self._cancel_event.is_set()
+
         # Failed nodes whose error strategy (CONTINUE / FAIL_BRANCH) says the
         # run should carry on.  They don't fail the run by themselves.
         tolerated_failures: set[str] = set(resumed.get("tolerated_failures") or [])
@@ -637,6 +645,8 @@ class WorkflowEngine:
                         },
                     )
                 else:
+                    if _cancel_requested():
+                        stopped_by_cancel.add(nid)
                     await _handle_node_failure(nid, result)
 
             except asyncio.CancelledError:
@@ -848,8 +858,10 @@ class WorkflowEngine:
 
                     # After processing completed tasks, check if a
                     # STOP_WORKFLOW failure has occurred.  If so, skip all
-                    # remaining pending nodes immediately.
-                    if _has_stop_workflow_failure() and pending:
+                    # remaining pending nodes immediately. Not when the run
+                    # was asked to stop: the check at the top of the loop
+                    # then ends it as cancelled.
+                    if _has_stop_workflow_failure() and pending and not _cancel_requested():
                         for remaining_nid in sorted(pending):
                             node_status[remaining_nid] = NodeStatus.SKIPPED
                             completed.add(remaining_nid)
@@ -883,6 +895,11 @@ class WorkflowEngine:
                     return
 
                 elapsed_ms = _active_elapsed_ms()
+                if stopped_by_cancel and _cancel_requested() and not _cancelled:
+                    # The step the run was cancelled in was its last one to
+                    # end: the loop above was over before it looked again.
+                    await _drop_waiting("Execution cancelled")
+                    _cancelled = True
                 if _cancelled:
                     await _emit(
                         "run_completed",
