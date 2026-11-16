@@ -17,7 +17,15 @@ What a bundle never holds:
   it, by type alone when not) and its definition is not written.
 - a knowledge base's documents, a workflow's runs, keys and schedule, or
   an id of the instance it came from: assets name each other by a
-  reference local to the file.
+  reference local to the file, and a workflow step that named something
+  that does not travel (or a person, as a Human Intervention assignee) is
+  left empty and listed.
+
+What is not looked into: the text its author wrote, that is an agent's
+instructions and a skill's content and script. They travel as written.
+Recognising a secret elsewhere is by the name of the field and the shape
+of the value (:mod:`fim_one.core.assembly.mcp_address`); a short secret
+under a neutral name is not recognised.
 
 What an import does: every asset is checked by the rule its own create
 endpoint applies (the workflow blueprint schema, the stdio rule for MCP
@@ -40,6 +48,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
+from urllib.parse import parse_qsl, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
@@ -47,11 +56,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from fim_one.core.assembly.mcp_address import (
+    URL_FRAGMENT,
+    URL_QUERY,
     launch_args_carry_secret,
     names_a_secret,
     strip_path_secrets,
     strip_url_secrets,
     url_carries_secret,
+    url_secret_reasons,
     value_is_secret_shaped,
 )
 from fim_one.core.assembly.visibility import resolve_visibility
@@ -228,6 +240,7 @@ class BundleAgent(_Part):
     connector_refs: list[str] = Field(default_factory=list, max_length=MAX_ITEMS["connectors"])
     mcp_server_refs: list[str] = Field(default_factory=list, max_length=MAX_ITEMS["mcp_servers"])
     kb_refs: list[str] = Field(default_factory=list, max_length=MAX_ITEMS["knowledge_bases"])
+    needs_configuration: list[str] = Field(default_factory=list, max_length=20)
 
 
 class BundleOmitted(_Part):
@@ -259,54 +272,108 @@ class BundleFile(_Part):
 # ---------------------------------------------------------------------------
 
 
-_UUID = re.compile(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
-# The keys a list of name/value pairs (headers, form fields) names an entry by.
+# The keys a list of name/value pairs (headers, form fields, variables) names
+# an entry by, and the keys that hold what the entry or a schema property is set to.
 _PAIR_NAME_KEYS = ("key", "name")
+_VALUE_KEYS = ("value", "default", "default_value", "example", "const")
+_TEMPLATE = re.compile(r"\{\{.*?\}\}", re.DOTALL)
+_URL_IN_TEXT = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*://[^\s\"'<>]+")
 
 
-def _scrub(value: Any, *, keep_ids: bool = False) -> tuple[Any, bool]:
-    """*value* with the strings that hold a secret emptied; whether any was.
+def _plain(text: str) -> str:
+    """*text* with every ``{{variable}}`` reduced to a letter: what is literally written."""
+    return _TEMPLATE.sub("v", text)
 
-    A string is emptied when the key it sits under is named after a secret
-    (``api_key``, ``Authorization``), when it is the ``value`` of a
-    name/value pair so named (``{"key": "Authorization", "value": …}``),
-    when it is a URL that carries a credential, or when it is shaped like a
-    token. A ``{{variable}}`` is a reference, not a value, and stays. With
-    *keep_ids* a bare UUID stays as well: in a workflow blueprint that is
-    how a step names the resource it uses.
+
+def _url_has_secret(url: str) -> bool:
+    """Whether *url* carries a credential.
+
+    The address rule (:func:`url_secret_reasons`) takes any query string
+    for one, which is right for an MCP address and would cut every
+    ``?page=2`` out of a connector. Here a query string counts when one of
+    its parameters is named after a secret or holds a value shaped like one.
     """
+    reasons = set(url_secret_reasons(url))
+    if reasons - {URL_QUERY, URL_FRAGMENT}:
+        return True
+    parts = urlsplit(url)
+    for name, value in parse_qsl(parts.query, keep_blank_values=True):
+        literal = _plain(value)
+        if value and not _TEMPLATE.fullmatch(value.strip()) and names_a_secret(name):
+            return True
+        if value_is_secret_shaped(literal):
+            return True
+    return value_is_secret_shaped(_plain(parts.fragment))
 
-    def is_secret(key: str | None, text: str) -> bool:
-        if not text or "{{" in text:
-            return False
-        if keep_ids and _UUID.fullmatch(text):
-            return False
-        if key is not None and names_a_secret(key):
-            return True
-        if "://" in text and url_carries_secret(text):
-            return True
-        return value_is_secret_shaped(text)
+
+def _clean_text(key: str | None, text: str) -> tuple[str, bool]:
+    """*text* without the secret it holds; whether it held one.
+
+    Emptied when the key it sits under is named after a secret or when it
+    is shaped like a token; a URL in it that carries a credential is cut
+    back to its address and the rest of the text stays. A string that is
+    one ``{{variable}}`` is a reference and stays; a literal written next
+    to a variable is judged like any other.
+    """
+    if not text or _TEMPLATE.fullmatch(text.strip()):
+        return text, False
+    if key is not None and names_a_secret(key):
+        return "", True
+
+    changed = False
+
+    def bare(match: re.Match[str]) -> str:
+        nonlocal changed
+        url = match.group(0)
+        if not _url_has_secret(_plain(url)):
+            return url
+        changed = True
+        # Cut from what is literally written: a variable in the part that
+        # goes would leave its braces behind.
+        return strip_url_secrets(_plain(url)) or ""
+
+    cleaned = _URL_IN_TEXT.sub(bare, text)
+    if value_is_secret_shaped(_URL_IN_TEXT.sub(" ", _plain(cleaned))):
+        return "", True
+    return cleaned, changed
+
+
+def _scrub(value: Any) -> tuple[Any, bool]:
+    """*value* (JSON) with the secrets in its strings removed; whether any was.
+
+    Each string goes through :func:`_clean_text` under the key that names
+    it. Three shapes name a value from somewhere else than its own key: the
+    ``value`` of a pair (``{"key": "Authorization", "value": …}``), the
+    default of a variable (``{"name": "api_key", "default_value": …}``) and
+    the default of a schema property (``{"api_key": {"default": …}}``). The
+    field that holds an entry's name (``key`` / ``name``) is a name, never
+    a secret by being called ``key``.
+    """
 
     def walk(node: Any, key: str | None) -> tuple[Any, bool]:
         if isinstance(node, str):
-            return ("", True) if is_secret(key, node) else (node, False)
+            return _clean_text(key, node)
         if isinstance(node, dict):
-            # ``{"key": "Authorization", "value": …}``: the entry is named by
-            # one field and holds its value in another.
-            pair_name = (
-                next((node[k] for k in _PAIR_NAME_KEYS if isinstance(node.get(k), str)), None)
-                if "value" in node
+            pair_name = next(
+                (node[k] for k in _PAIR_NAME_KEYS if isinstance(node.get(k), str)), None
+            )
+            # What the values of this object are named by: the entry's own
+            # name, or the secret-named key the object sits under.
+            named_by = (
+                pair_name
+                if pair_name is not None and names_a_secret(pair_name)
+                else key
+                if key is not None and names_a_secret(key)
                 else None
             )
             changed = False
             out: dict[Any, Any] = {}
             for k, v in node.items():
                 under = k if isinstance(k, str) else None
-                if pair_name is not None and k in _PAIR_NAME_KEYS:
-                    # The name of the entry, not a value kept under ``key``.
+                if k in _PAIR_NAME_KEYS:
                     under = None
-                elif pair_name is not None and k == "value" and names_a_secret(pair_name):
-                    under = pair_name
+                elif k in _VALUE_KEYS and named_by is not None:
+                    under = named_by
                 out[k], hit = walk(v, under)
                 changed = changed or hit
             return out, changed
@@ -316,6 +383,98 @@ def _scrub(value: Any, *, keep_ids: bool = False) -> tuple[Any, bool]:
         return node, False
 
     return walk(value, None)
+
+
+def _clean_base_url(url: str | None) -> tuple[str | None, bool]:
+    if url and _url_has_secret(_plain(url)):
+        return strip_url_secrets(_plain(url)), True
+    return url, False
+
+
+def _clean_action(action: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    """A connector action without the secrets in its path, schema and body template."""
+    path = str(action.get("path") or "")
+    changed = False
+    if _url_has_secret(_plain(f"https://host/{path.lstrip('/')}")):
+        path, changed = strip_path_secrets(path) or "", True
+    schema, hit_schema = _scrub(action.get("parameters_schema"))
+    template, hit_template = _scrub(action.get("request_body_template"))
+    cleaned = {
+        **action,
+        "path": path,
+        "parameters_schema": schema,
+        "request_body_template": template,
+    }
+    return cleaned, changed or hit_schema or hit_template
+
+
+def _clean_mcp_address(
+    url: str | None, args: list[str] | None
+) -> tuple[str | None, list[str] | None, list[str]]:
+    """An MCP server's URL and launch arguments without credentials, and which were cut.
+
+    The strict address rule: any query string, user-info or token-shaped
+    segment of the URL goes, and arguments that carry a secret go as a whole.
+    """
+    needs: list[str] = []
+    if url and url_carries_secret(url):
+        url = strip_url_secrets(url)
+        needs.append("url")
+    if args and launch_args_carry_secret(args):
+        args = None
+        needs.append("args")
+    return url, args, needs
+
+
+# The fields of a workflow step that name another resource by id.
+_STEP_ID_FIELDS: dict[str, str] = {
+    "agent_id": "agent",
+    "connector_id": "connector",
+    "server_id": "mcp_server",
+    "kb_ids": "knowledge_base",
+}
+
+
+def _step_references(blueprint: Any) -> list[tuple[str, str]]:
+    """``(kind, id)`` for every resource a step of *blueprint* names."""
+    found: list[tuple[str, str]] = []
+    nodes = blueprint.get("nodes") if isinstance(blueprint, dict) else None
+    for node in nodes if isinstance(nodes, list) else []:
+        data = node.get("data") if isinstance(node, dict) else None
+        if not isinstance(data, dict):
+            continue
+        for field_name, kind in _STEP_ID_FIELDS.items():
+            value = data.get(field_name)
+            for item in value if isinstance(value, list) else [value]:
+                if isinstance(item, str) and item.strip():
+                    found.append((kind, item.strip()))
+    return found
+
+
+def _clean_blueprint(blueprint: Any) -> tuple[Any, bool]:
+    """A blueprint without secrets, ids of this instance and named people.
+
+    Called once the ids of what travels have been replaced by references of
+    the file. What is still a bare id then names something that does not
+    travel; it is emptied like any opaque value (:func:`_scrub`), so a step
+    that used it is left to be pointed at something. A Human Intervention
+    step's assignee written out (a user id, a name, an email) is a person
+    of the source and is emptied too; a ``{{variable}}`` stays.
+    """
+    cleaned, changed = _scrub(copy.deepcopy(blueprint))
+    nodes = cleaned.get("nodes") if isinstance(cleaned, dict) else None
+    for node in nodes if isinstance(nodes, list) else []:
+        data = node.get("data") if isinstance(node, dict) else None
+        if not isinstance(data, dict):
+            continue
+        assignee = data.get("assignee")
+        if isinstance(assignee, str) and assignee.strip() and "{{" not in assignee:
+            data["assignee"] = ""
+            changed = True
+        kb_ids = data.get("kb_ids")
+        if isinstance(kb_ids, list):
+            data["kb_ids"] = [i for i in kb_ids if i]
+    return cleaned, changed
 
 
 def _replace_ids(value: Any, mapping: dict[str, str]) -> Any:
@@ -359,9 +518,8 @@ def _connector_part(connector: Connector, ref: str) -> dict[str, Any]:
     if connector.type == "database":
         needs.append("db_config")
 
-    base_url = connector.base_url
-    if base_url and url_carries_secret(base_url):
-        base_url = strip_url_secrets(base_url)
+    base_url, hit = _clean_base_url(connector.base_url)
+    if hit:
         needs.append("base_url")
     auth_config, scrubbed = _scrub(
         _strip_sensitive_auth_config(connector.auth_type, connector.auth_config)
@@ -372,26 +530,21 @@ def _connector_part(connector: Connector, ref: str) -> dict[str, Any]:
     action_parts: list[dict[str, Any]] = []
     actions_scrubbed = False
     for position, action in enumerate(connector.actions or [], start=1):
-        path = action.path
-        if url_carries_secret(f"https://host{path if path.startswith('/') else '/' + path}"):
-            path = strip_path_secrets(path) or ""
-            actions_scrubbed = True
-        schema, hit_schema = _scrub(action.parameters_schema)
-        template, hit_template = _scrub(action.request_body_template)
-        actions_scrubbed = actions_scrubbed or hit_schema or hit_template
-        action_parts.append(
+        part, hit = _clean_action(
             {
                 "ref": f"{ref}:action:{position}",
                 "name": action.name,
                 "description": action.description,
                 "method": action.method,
-                "path": path,
-                "parameters_schema": schema,
-                "request_body_template": template,
+                "path": action.path,
+                "parameters_schema": action.parameters_schema,
+                "request_body_template": action.request_body_template,
                 "response_extract": action.response_extract,
                 "requires_confirmation": bool(action.requires_confirmation),
             }
         )
+        actions_scrubbed = actions_scrubbed or hit
+        action_parts.append(part)
     if actions_scrubbed:
         needs.append("actions")
 
@@ -417,14 +570,13 @@ def _mcp_part(server: MCPServer, ref: str) -> dict[str, Any]:
         needs.append("env")
     if header_keys:
         needs.append("headers")
-    url = server.url
-    if url and url_carries_secret(url):
-        url = strip_url_secrets(url)
-        needs.append("url")
-    args: list[str] | None = [str(a) for a in server.args] if isinstance(server.args, list) else None
-    if args and launch_args_carry_secret(args):
-        args = None
-        needs.append("args")
+    url, args, cut = _clean_mcp_address(
+        server.url, [str(a) for a in server.args] if isinstance(server.args, list) else None
+    )
+    needs.extend(cut)
+    if server.working_dir:
+        # A path of the source machine: not written, and said to be missing.
+        needs.append("working_dir")
     return {
         "ref": ref,
         "name": server.name,
@@ -454,7 +606,6 @@ async def export_agent_bundle(
     own, 404 ``agent_not_found`` for one they cannot.
     """
     from fim_one.core.workflow.run_service import decrypt_workflow_env
-    from fim_one.web.dependency_analyzer import resolve_solution_dependencies
 
     agent = (await db.execute(select(Agent).where(Agent.id == agent_id))).scalar_one_or_none()
     if agent is not None and agent.user_id != user.id:
@@ -525,12 +676,15 @@ async def export_agent_bundle(
             if isinstance(ref, dict) and (workflows_on or ref.get("type") != "workflow"):
                 found.add(str(ref.get("type")), ref.get("id"))
     workflows = await owned("workflow")
+    # What the steps name themselves. An agent other than the exported one
+    # does not travel, and neither does what that agent uses.
+    other_agents: list[str] = []
     for workflow in workflows.values():
-        manifest = await resolve_solution_dependencies("workflow", workflow.id, db)
-        for connection in manifest.connection_deps:
-            found.add(connection.resource_type, connection.resource_id)
-        for content in manifest.content_deps:
-            found.add(content.resource_type, content.resource_id)
+        for kind, resource_id in _step_references(workflow.blueprint):
+            if kind != "agent":
+                found.add(kind, resource_id)
+            elif resource_id != agent.id and resource_id not in other_agents:
+                other_agents.append(resource_id)
     connectors = await owned("connector", (selectinload(Connector.actions),))
     servers = await owned("mcp_server")
     kbs = await owned("knowledge_base")
@@ -555,6 +709,18 @@ async def export_agent_bundle(
             .all()
         )
         omitted.extend({"type": kind, "name": names.get(i)} for i in missing)
+    if other_agents:
+        clause, _, _ = await resolve_visibility(Agent, user.id, "agent", db)
+        agent_names = dict(
+            (
+                await db.execute(
+                    select(Agent.id, Agent.name).where(Agent.id.in_(other_agents), clause)
+                )
+            )
+            .tuples()
+            .all()
+        )
+        omitted.extend({"type": "agent", "name": agent_names.get(i)} for i in other_agents)
 
     # A reference local to the file for everything that travels.
     refs: dict[str, str] = {agent.id: "agent:1"}
@@ -572,6 +738,14 @@ async def export_agent_bundle(
         return [refs[i] for i in _str_ids(ids) if i in included[kind]]
 
     model_config = agent.model_config_json if isinstance(agent.model_config_json, dict) else {}
+    # What the agent had that is the source's own and does not travel.
+    agent_needs: list[str] = []
+    if any(k for k in model_config if k not in _AGENT_MODEL_KEYS and k != "notifications"):
+        agent_needs.append("model")
+    if agent.sandbox_config:
+        agent_needs.append("sandbox")
+    if agent.approval_channel_id or model_config.get("notifications"):
+        agent_needs.append("channels")
     agent_part = {
         "ref": refs[agent.id],
         "name": agent.name,
@@ -593,6 +767,7 @@ async def export_agent_bundle(
         "connector_refs": carried("connector", agent.connector_ids),
         "mcp_server_refs": carried("mcp_server", agent.mcp_server_ids),
         "kb_refs": carried("knowledge_base", agent.kb_ids),
+        "needs_configuration": agent_needs,
     }
 
     skill_parts: list[dict[str, Any]] = []
@@ -629,20 +804,24 @@ async def export_agent_bundle(
         workflow = workflows.get(workflow_id)
         if workflow is None:
             continue
-        blueprint, blueprint_scrubbed = _scrub(
-            copy.deepcopy(workflow.blueprint or {}), keep_ids=True
+        blueprint, blueprint_scrubbed = _clean_blueprint(
+            _replace_ids(workflow.blueprint or {}, refs)
         )
+        input_schema, hit_input = _scrub(workflow.input_schema)
+        output_schema, hit_output = _scrub(workflow.output_schema)
         env_keys = sorted(decrypt_workflow_env(workflow))
-        workflow_needs = (["env"] if env_keys else []) + (["steps"] if blueprint_scrubbed else [])
+        workflow_needs = (["env"] if env_keys else []) + (
+            ["steps"] if blueprint_scrubbed or hit_input or hit_output else []
+        )
         workflow_parts.append(
             {
                 "ref": refs[workflow.id],
                 "name": workflow.name,
                 "icon": workflow.icon,
                 "description": workflow.description,
-                "blueprint": _replace_ids(blueprint, refs),
-                "input_schema": workflow.input_schema,
-                "output_schema": workflow.output_schema,
+                "blueprint": blueprint,
+                "input_schema": input_schema,
+                "output_schema": output_schema,
                 "env_keys": env_keys,
                 "needs_configuration": workflow_needs,
             }
@@ -900,12 +1079,18 @@ async def import_bundle(db: AsyncSession, user: User, raw: Any) -> ImportResult:
         )
         # No credential comes in with a bundle, whatever was written into the file.
         clean_auth_config, _ = _scrub(_split_auth_config(body.auth_type, body.auth_config)[0])
+        base_url, base_url_cut = _clean_base_url(body.base_url)
+        cleaned_actions = [_clean_action(a.model_dump()) for a in body.actions]
         needs = [n for n in conn.needs_configuration if n in ("base_url", "actions")]
+        if base_url_cut and "base_url" not in needs:
+            needs.append("base_url")
+        if any(hit for _, hit in cleaned_actions) and "actions" not in needs:
+            needs.append("actions")
         if body.auth_type and body.auth_type != "none":
             needs.append("credentials")
         if body.connector_type == "database":
             needs.append("db_config")
-        elif not body.base_url and "base_url" not in needs:
+        elif not base_url and "base_url" not in needs:
             needs.append("base_url")
         connector = Connector(
             id=new_ids[conn.ref],
@@ -914,30 +1099,31 @@ async def import_bundle(db: AsyncSession, user: User, raw: Any) -> ImportResult:
             description=body.description,
             icon=body.icon,
             type=body.connector_type,
-            base_url=body.base_url,
+            base_url=base_url,
             auth_type=body.auth_type,
             auth_config=clean_auth_config or None,
             status="draft",
         )
         await add("connector", actions.CONNECTOR_CREATE, "connector", connector, conn.name, needs)
-        for action, source in zip(body.actions, conn.actions, strict=True):
+        for (action, _), source in zip(cleaned_actions, conn.actions, strict=True):
             db.add(
                 ConnectorAction(
                     id=new_ids[source.ref] if source.ref is not None else str(uuid.uuid4()),
                     connector_id=connector.id,
-                    name=action.name,
-                    description=action.description,
-                    method=action.method,
-                    path=action.path,
-                    parameters_schema=action.parameters_schema,
-                    request_body_template=action.request_body_template,
-                    response_extract=action.response_extract,
-                    requires_confirmation=action.requires_confirmation,
+                    name=action["name"],
+                    description=action["description"],
+                    method=action["method"],
+                    path=action["path"],
+                    parameters_schema=action["parameters_schema"],
+                    request_body_template=action["request_body_template"],
+                    response_extract=action["response_extract"],
+                    requires_confirmation=action["requires_confirmation"],
                 )
             )
 
     # -- MCP servers: the create endpoint's rules, and no env or header value -----
     for srv in bundle.mcp_servers:
+        clean_url, clean_args, address_cut = _clean_mcp_address(srv.url, srv.args)
         body = checked(
             MCPServerCreate,
             f"MCP server {srv.name!r}",
@@ -945,8 +1131,8 @@ async def import_bundle(db: AsyncSession, user: User, raw: Any) -> ImportResult:
             description=srv.description,
             transport=srv.transport,
             command=srv.command,
-            args=srv.args,
-            url=srv.url,
+            args=clean_args,
+            url=clean_url,
             env=dict.fromkeys(srv.env_keys, "") or None,
             headers=dict.fromkeys(srv.header_keys, "") or None,
         )
@@ -959,7 +1145,8 @@ async def import_bundle(db: AsyncSession, user: User, raw: Any) -> ImportResult:
                 raise AppError(
                     "stdio_command_not_allowed", status_code=400, detail=str(exc)
                 ) from exc
-        needs = [n for n in srv.needs_configuration if n in ("url", "args")]
+        needs = [n for n in srv.needs_configuration if n in ("url", "args", "working_dir")]
+        needs.extend(n for n in address_cut if n not in needs)
         if body.env:
             needs.append("env")
         if body.headers:
@@ -1038,7 +1225,14 @@ async def import_bundle(db: AsyncSession, user: User, raw: Any) -> ImportResult:
         suggest_followups=agent_body.suggest_followups,
         status="draft",
     )
-    await add("agent", actions.AGENT_CREATE, "agent", agent, bundle.agent.name, [])
+    await add(
+        "agent",
+        actions.AGENT_CREATE,
+        "agent",
+        agent,
+        bundle.agent.name,
+        [n for n in bundle.agent.needs_configuration if n in ("model", "sandbox", "channels")],
+    )
 
     # -- skills ---------------------------------------------------------------------
     for sk in bundle.skills:
@@ -1097,7 +1291,11 @@ async def import_bundle(db: AsyncSession, user: User, raw: Any) -> ImportResult:
                 status_code=400,
                 detail=f"Workflow '{wf.name}' has no steps.",
             )
-        blueprint = normalize_blueprint(_replace_ids(wf.blueprint, new_ids))
+        # Cleaned as an export cleans it, before the references of the file
+        # become ids: an id or a credential written into the file by hand
+        # does not come in.
+        clean_blueprint, blueprint_cut = _clean_blueprint(wf.blueprint)
+        blueprint = normalize_blueprint(_replace_ids(clean_blueprint, new_ids))
         await ensure_assignees_valid(db, blueprint, user=user, org_id=None)
         try:
             parsed = parse_blueprint(blueprint)
@@ -1109,8 +1307,12 @@ async def import_bundle(db: AsyncSession, user: User, raw: Any) -> ImportResult:
             ) from None
         resolution = await resolve_blueprint_references(parsed, db, user.id)
         warnings.extend(f"Workflow '{wf.name}': {w}" for w in resolution.warnings)
+        input_schema, hit_input = _scrub(wf.input_schema)
+        output_schema, hit_output = _scrub(wf.output_schema)
         needs = (["env"] if wf.env_keys else []) + (
-            ["steps"] if "steps" in wf.needs_configuration else []
+            ["steps"]
+            if "steps" in wf.needs_configuration or blueprint_cut or hit_input or hit_output
+            else []
         )
         workflow = Workflow(
             id=new_ids[wf.ref],
@@ -1119,8 +1321,8 @@ async def import_bundle(db: AsyncSession, user: User, raw: Any) -> ImportResult:
             icon=wf.icon,
             description=wf.description,
             blueprint=blueprint,
-            input_schema=wf.input_schema,
-            output_schema=wf.output_schema,
+            input_schema=input_schema,
+            output_schema=output_schema,
             status="draft",
         )
         if wf.env_keys:

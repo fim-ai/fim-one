@@ -29,6 +29,10 @@
   "needsArgs": "Launch arguments",
   "needsDocuments": "Documents",
   "needsSteps": "Step values that were removed",
+  "needsWorkingDir": "Working directory",
+  "needsModel": "Model",
+  "needsSandbox": "Sandbox settings",
+  "needsChannels": "Notification and approval channels",
   "needsOther": "{name}",
   "warningsTitle": "Notes",
   "openAgent": "Open agent"

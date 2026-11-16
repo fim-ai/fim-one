@@ -80,6 +80,10 @@ const NEEDS_LABEL_KEYS = {
   args: "needsArgs",
   documents: "needsDocuments",
   steps: "needsSteps",
+  working_dir: "needsWorkingDir",
+  model: "needsModel",
+  sandbox: "needsSandbox",
+  channels: "needsChannels",
 } as const
 
 export type BundleNeedsLabelKey = (typeof NEEDS_LABEL_KEYS)[keyof typeof NEEDS_LABEL_KEYS]

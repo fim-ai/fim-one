@@ -824,3 +824,238 @@ async def test_a_bundle_too_large_to_import_is_not_handed_out(world: World, scen
 
     assert refused.json()["error_code"] == "bundle_too_large"
     assert await world.events("export.asset_bundle") == []
+
+
+UUID_KEY = "550e8400-e29b-41d4-a716-446655440000"
+NEXT_TO_A_VARIABLE = "sk-live-NEXTTOVARIABLE0123456789abcdef"
+IN_A_QUERY = "sk-live-INAQUERY0123456789abcdefghij"
+SCHEMA_DEFAULT = "short-default-key"
+VARIABLE_DEFAULT = "short-variable-key"
+DOCS = "See https://docs.example.test/guide?page=2 for the fields."
+
+
+class TestWhatTheCleaningLeavesAndTakes:
+    """A second workflow of Olive's with the shapes a secret hides in, and the ones it does not."""
+
+    async def _bundle(self, world: World, scene: Scene) -> tuple[dict[str, Any], Agent]:  # noqa: F811
+        other = Agent(
+            id=_id(),
+            user_id=scene.olive.id,
+            name="Second agent",
+            connector_ids=[scene.database.id],
+        )
+        flow = Workflow(
+            id=_id(),
+            user_id=scene.olive.id,
+            name="Shapes",
+            input_schema={"properties": {"api_key": {"type": "string", "default": SCHEMA_DEFAULT}}},
+            blueprint=_blueprint(
+                _step(
+                    "call_1",
+                    "connector",
+                    connector_id=scene.shared.id,  # Rex's, subscribed: does not travel
+                    action_id="",
+                    parameters={
+                        "api_key": UUID_KEY,
+                        "auth": f"Bearer {NEXT_TO_A_VARIABLE} {{{{input.q}}}}",
+                        "url": f"https://api.example.test/v1?api_key={IN_A_QUERY}&q={{{{input.q}}}}",
+                        "variables": [{"name": "api_key", "default_value": VARIABLE_DEFAULT}],
+                        "fields": [{"key": "city", "type": "string"}],
+                        "help": DOCS,
+                        "only_a_variable": "{{env.CRM_TOKEN}}",
+                    },
+                ),
+                _step("ask_1", "agent", agent_id=other.id, prompt="{{input.q}}"),
+                _step("wait_1", "humanIntervention", title="Approve", assignee="rex@example.test"),
+            ),
+        )
+        async with world.factory() as db:
+            db.add_all([other, flow])
+            crm_action = await db.get(ConnectorAction, scene.action.id)
+            assert crm_action is not None
+            crm_action.path = "/customers/search?limit=10&q={q}"
+            crm_action.parameters_schema = {
+                "properties": {"api_key": {"type": "string", "default": SCHEMA_DEFAULT}}
+            }
+            server = await db.get(MCPServer, scene.mcp.id)
+            assert server is not None
+            server.working_dir = "/srv/olive/search"
+            await db.commit()
+        response = await world.call(
+            "GET",
+            f"/api/agents/{scene.agent.id}/export-bundle",
+            by=scene.olive,
+            params={"workflow_ids": [flow.id]},
+        )
+        return dict(response.json()), other
+
+    async def test_secrets_in_every_shape_are_taken(self, world: World, scene: Scene) -> None:  # noqa: F811
+        bundle, _ = await self._bundle(world, scene)
+        text = json.dumps(bundle)
+
+        for secret in (UUID_KEY, NEXT_TO_A_VARIABLE, IN_A_QUERY, SCHEMA_DEFAULT, VARIABLE_DEFAULT):
+            assert secret not in text
+        shapes = next(w for w in bundle["workflows"] if w["name"] == "Shapes")
+        assert "steps" in shapes["needs_configuration"]
+        parameters = shapes["blueprint"]["nodes"][1]["data"]["parameters"]
+        # The address stays where the credential was cut from it.
+        assert parameters["url"] == "https://api.example.test/v1"
+
+    async def test_what_is_not_a_secret_is_left(self, world: World, scene: Scene) -> None:  # noqa: F811
+        bundle, _ = await self._bundle(world, scene)
+
+        shapes = next(w for w in bundle["workflows"] if w["name"] == "Shapes")
+        parameters = shapes["blueprint"]["nodes"][1]["data"]["parameters"]
+        assert parameters["help"] == DOCS
+        assert parameters["fields"] == [{"key": "city", "type": "string"}]
+        assert parameters["only_a_variable"] == "{{env.CRM_TOKEN}}"
+        assert parameters["variables"][0]["name"] == "api_key"
+        # A query string that carries no credential is part of the action.
+        assert bundle["connectors"][0]["actions"][0]["path"] == "/customers/search?limit=10&q={q}"
+
+    async def test_nothing_of_what_does_not_travel_is_in_a_step(
+        self, world: World, scene: Scene  # noqa: F811
+    ) -> None:
+        bundle, other = await self._bundle(world, scene)
+        text = json.dumps(bundle)
+
+        # Neither the id of Rex's connector, nor of Olive's other agent, nor a person.
+        assert scene.shared.id not in text and other.id not in text
+        assert "rex@example.test" not in text
+        shapes = next(w for w in bundle["workflows"] if w["name"] == "Shapes")
+        steps = {n["id"]: n["data"] for n in shapes["blueprint"]["nodes"]}
+        assert (steps["call_1"]["connector_id"], steps["ask_1"]["agent_id"]) == ("", "")
+        assert steps["wait_1"]["assignee"] == ""
+        assert "steps" in shapes["needs_configuration"]
+        # The other agent is said to be missing; what only it uses is not carried.
+        assert {"type": "agent", "name": "Second agent"} in bundle["omitted"]
+        assert bundle["omitted"].count({"type": "connector", "name": "Rex shared billing"}) == 1
+        assert [c["name"] for c in bundle["connectors"]] == ["CRM", "Warehouse"]
+
+    async def test_what_stays_behind_is_named(self, world: World, scene: Scene) -> None:  # noqa: F811
+        bundle, _ = await self._bundle(world, scene)
+
+        assert "working_dir" in bundle["mcp_servers"][0]["needs_configuration"]
+        assert "/srv/olive/search" not in json.dumps(bundle)
+        assert bundle["agent"]["needs_configuration"] == ["model"]
+        assert "actions" in bundle["connectors"][0]["needs_configuration"]
+
+    async def test_it_goes_in_on_another_account(
+        self, world: World, scene: Scene, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+    ) -> None:
+        bundle, _ = await self._bundle(world, scene)
+
+        # A Human Intervention step is refused where those are switched off,
+        # as saving it would be.
+        refused = await _import(world, bundle, scene.gus, expect=422)
+        assert refused["error_code"] == "human_intervention_disabled"
+
+        monkeypatch.setenv("WORKFLOW_HUMAN_INTERVENTION_ENABLED", "true")
+        result = (await _import(world, bundle, scene.gus))["data"]
+
+        needs = {a["name"]: set(a["needs_configuration"]) for a in result["created"]}
+        assert needs["Helper"] == {"model"}
+        assert "steps" in needs["Shapes"] and "working_dir" in needs["Search"]
+        for model in (Agent, Skill, Workflow, Connector, MCPServer, KnowledgeBase):
+            rows = await _owned(world, model, scene.gus)
+            assert rows
+            for row in rows:
+                assert (row.visibility, row.org_id, row.publish_status) == ("personal", None, None)
+
+
+class TestCredentialsWrittenIntoTheFileByHand:
+    async def test_none_is_stored(self, world: World, scene: Scene) -> None:  # noqa: F811
+        bundle = await _export(world, scene)
+        crm = bundle["connectors"][0]
+        crm["base_url"] = "https://user:hunter2pass@crm.example.test/v1"
+        crm["actions"][0]["path"] = f"/customers/search?api_key={IN_A_QUERY}"
+        crm["actions"][0]["request_body_template"] = {"token": NEXT_TO_A_VARIABLE}
+        bundle["mcp_servers"].append(
+            {"ref": "mcp_server:8", "name": "Remote", "transport": "sse",
+             "url": f"https://mcp.example.test/sse?token={IN_A_QUERY}"}
+        )
+        step = bundle["workflows"][0]["blueprint"]["nodes"][1]["data"]
+        step["parameters"]["authorization"] = f"Bearer {NEXT_TO_A_VARIABLE}"
+
+        result = (await _import(world, bundle, scene.gus))["data"]
+
+        needs = {a["name"]: set(a["needs_configuration"]) for a in result["created"]}
+        assert {"base_url", "actions"} <= needs["CRM"]
+        assert needs["Remote"] == {"url"} and "steps" in needs["Intake"]
+        connectors = {c.name: c for c in await _owned(world, Connector, scene.gus)}
+        servers = {m.name: m for m in await _owned(world, MCPServer, scene.gus)}
+        (workflow,) = await _owned(world, Workflow, scene.gus)
+        async with world.factory() as db:
+            (action,) = (
+                await db.execute(
+                    select(ConnectorAction).where(
+                        ConnectorAction.connector_id == connectors["CRM"].id
+                    )
+                )
+            ).scalars()
+        stored = json.dumps(
+            [
+                connectors["CRM"].base_url,
+                action.path,
+                action.request_body_template,
+                servers["Remote"].url,
+                workflow.blueprint,
+            ]
+        )
+        for secret in ("hunter2pass", IN_A_QUERY, NEXT_TO_A_VARIABLE):
+            assert secret not in stored
+        assert connectors["CRM"].base_url == "https://crm.example.test/v1"
+        assert (servers["Remote"].url, servers["Remote"].is_active) == (
+            "https://mcp.example.test/sse",
+            False,
+        )
+
+    async def test_launch_arguments_with_a_key_are_dropped(
+        self, world: World, scene: Scene, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+    ) -> None:
+        monkeypatch.setenv("ALLOW_STDIO_MCP", "true")
+        bundle = await _export(world, scene)
+        bundle["mcp_servers"].append(
+            {"ref": "mcp_server:9", "name": "Local", "transport": "stdio", "command": "npx",
+             "args": ["-y", "some-server", "--api-key", NEXT_TO_A_VARIABLE]}
+        )
+
+        await _import(world, bundle, scene.root)
+
+        local = {m.name: m for m in await _owned(world, MCPServer, scene.root)}["Local"]
+        assert (local.args, local.is_active) == (None, False)
+
+    async def test_an_id_of_this_instance_in_a_step_does_not_come_in(
+        self, world: World, scene: Scene  # noqa: F811
+    ) -> None:
+        bundle = await _export(world, scene)
+        bundle["workflows"][0]["blueprint"]["nodes"][1]["data"]["connector_id"] = scene.private.id
+
+        await _import(world, bundle, scene.gus)
+
+        (workflow,) = await _owned(world, Workflow, scene.gus)
+        assert scene.private.id not in json.dumps(workflow.blueprint)
+        assert workflow.blueprint["nodes"][1]["data"]["connector_id"] == ""
+
+
+async def test_too_large_without_a_declared_length(world: World, scene: Scene) -> None:  # noqa: F811
+    """A body sent in pieces is cut off when it passes the limit."""
+
+    async def pieces() -> Any:
+        yield b'{"format": "fim_asset_bundle", "version": 1, "agent": {"name": "'
+        for _ in range(MAX_BUNDLE_BYTES // 65536 + 2):
+            yield b"x" * 65536
+        yield b'"}}'
+
+    before = await _count_all(world)
+    response = await world.call(
+        "POST",
+        "/api/asset-bundles/import",
+        by=scene.gus,
+        content=pieces(),
+        headers={"Content-Type": "application/json"},
+        expect=413,
+    )
+    assert "content-length" not in {k.lower() for k in response.request.headers}
+    assert response.json()["error_code"] == "bundle_too_large"
+    assert await _count_all(world) == before

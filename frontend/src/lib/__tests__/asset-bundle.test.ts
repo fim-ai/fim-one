@@ -37,7 +37,7 @@ describe("labels", () => {
       expect(key).not.toBeNull()
       expect(messages).toHaveProperty(key as string)
     }
-    for (const name of ["credentials", "db_config", "base_url", "actions", "env", "headers", "url", "args", "documents", "steps"]) {
+    for (const name of ["credentials", "db_config", "base_url", "actions", "env", "headers", "url", "args", "documents", "steps", "working_dir", "model", "sandbox", "channels"]) {
       const key = bundleNeedsLabelKey(name)
       expect(key).not.toBeNull()
       expect(messages).toHaveProperty(key as string)
