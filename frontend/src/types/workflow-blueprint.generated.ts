@@ -22,6 +22,16 @@ export interface AgentNodeData {
   prompt_template?: string
 }
 
+export interface AgentSubStep {
+  type: "agent"
+  data?: AgentNodeData
+}
+
+export interface AggregatorSource {
+  name?: string
+  variable?: string
+}
+
 export interface BranchCondition {
   id: string
   label?: string
@@ -72,6 +82,11 @@ export interface ConnectorNodeData {
   parameters?: Record<string, unknown>
 }
 
+export interface ConnectorSubStep {
+  type: "connector"
+  data?: ConnectorNodeData
+}
+
 export interface EndNode {
   id: string
   position?: Position
@@ -88,6 +103,40 @@ export interface EndNodeData {
   retry_delay_ms?: number
   output_mapping?: Record<string, string>
   output_schema?: Record<string, unknown> | null
+}
+
+export interface HttpHeader {
+  name: string
+  value?: string
+}
+
+export interface HttpRequestNode {
+  id: string
+  position?: Position
+  type: "httpRequest"
+  data?: HttpRequestNodeData
+}
+
+export interface HttpRequestNodeData {
+  label?: string | null
+  output_variable?: string | null
+  error_strategy?: "stop_workflow" | "continue" | "fail_branch"
+  timeout_ms?: number | null
+  retry_count?: number
+  retry_delay_ms?: number
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD"
+  url?: string
+  headers?: Array<HttpHeader>
+  body?: string
+  timeout_seconds?: number
+  max_response_bytes?: number
+  follow_redirects?: boolean
+  fail_on_error_status?: boolean
+}
+
+export interface HttpRequestSubStep {
+  type: "httpRequest"
+  data?: HttpRequestNodeData
 }
 
 export interface HumanInterventionNode {
@@ -112,6 +161,51 @@ export interface HumanInterventionNodeData {
   poll_interval_seconds?: number
 }
 
+export interface Intent {
+  id: string
+  name?: string
+  description?: string
+}
+
+export interface IntentClassifierNode {
+  id: string
+  position?: Position
+  type: "intentClassifier"
+  data?: IntentClassifierNodeData
+}
+
+export interface IntentClassifierNodeData {
+  label?: string | null
+  output_variable?: string | null
+  error_strategy?: "stop_workflow" | "continue" | "fail_branch"
+  timeout_ms?: number | null
+  retry_count?: number
+  retry_delay_ms?: number
+  query_template?: string
+  intents?: Array<Intent>
+  instructions?: string
+}
+
+export interface IterationNode {
+  id: string
+  position?: Position
+  type: "iteration"
+  data?: IterationNodeData
+}
+
+export interface IterationNodeData {
+  label?: string | null
+  output_variable?: string | null
+  error_strategy?: "stop_workflow" | "continue" | "fail_branch"
+  timeout_ms?: number | null
+  retry_count?: number
+  retry_delay_ms?: number
+  items?: string
+  step?: LLMSubStep | AgentSubStep | KnowledgeRetrievalSubStep | ConnectorSubStep | MCPSubStep | HttpRequestSubStep | null
+  concurrency?: number
+  on_item_error?: "stop" | "skip"
+}
+
 export interface KnowledgeRetrievalNode {
   id: string
   position?: Position
@@ -129,6 +223,11 @@ export interface KnowledgeRetrievalNodeData {
   kb_ids?: Array<string>
   query_template?: string
   top_k?: number
+}
+
+export interface KnowledgeRetrievalSubStep {
+  type: "knowledgeRetrieval"
+  data?: KnowledgeRetrievalNodeData
 }
 
 export interface LLMNode {
@@ -151,6 +250,36 @@ export interface LLMNodeData {
   max_tokens?: number | null
 }
 
+export interface LLMSubStep {
+  type: "llm"
+  data?: LLMNodeData
+}
+
+export interface LoopCondition {
+  variable?: string
+  operator?: "==" | "!=" | ">" | "<" | ">=" | "<=" | "contains" | "not_contains" | "is_empty" | "is_not_empty"
+  value?: unknown
+}
+
+export interface LoopNode {
+  id: string
+  position?: Position
+  type: "loop"
+  data?: LoopNodeData
+}
+
+export interface LoopNodeData {
+  label?: string | null
+  output_variable?: string | null
+  error_strategy?: "stop_workflow" | "continue" | "fail_branch"
+  timeout_ms?: number | null
+  retry_count?: number
+  retry_delay_ms?: number
+  step?: LLMSubStep | AgentSubStep | KnowledgeRetrievalSubStep | ConnectorSubStep | MCPSubStep | HttpRequestSubStep | null
+  max_iterations?: number
+  until?: LoopCondition | null
+}
+
 export interface MCPNode {
   id: string
   position?: Position
@@ -168,6 +297,11 @@ export interface MCPNodeData {
   server_id?: string
   tool_name?: string
   parameters?: Record<string, unknown>
+}
+
+export interface MCPSubStep {
+  type: "mcp"
+  data?: MCPNodeData
 }
 
 export interface Position {
@@ -202,6 +336,46 @@ export interface StartVariable {
   description?: string | null
 }
 
+export interface TextProcessNode {
+  id: string
+  position?: Position
+  type: "textProcess"
+  data?: TextProcessNodeData
+}
+
+export interface TextProcessNodeData {
+  label?: string | null
+  output_variable?: string | null
+  error_strategy?: "stop_workflow" | "continue" | "fail_branch"
+  timeout_ms?: number | null
+  retry_count?: number
+  retry_delay_ms?: number
+  operation?: "template" | "split" | "join" | "replace" | "truncate" | "json_parse"
+  input?: string
+  separator?: string
+  search?: string
+  replacement?: string
+  max_length?: number | null
+}
+
+export interface VariableAggregatorNode {
+  id: string
+  position?: Position
+  type: "variableAggregator"
+  data?: VariableAggregatorNodeData
+}
+
+export interface VariableAggregatorNodeData {
+  label?: string | null
+  output_variable?: string | null
+  error_strategy?: "stop_workflow" | "continue" | "fail_branch"
+  timeout_ms?: number | null
+  retry_count?: number
+  retry_delay_ms?: number
+  mode?: "first" | "list" | "object"
+  sources?: Array<AggregatorSource>
+}
+
 export interface Viewport {
   x?: number
   y?: number
@@ -218,7 +392,7 @@ export interface WorkflowEdgeV2 {
 
 export interface BlueprintV2 {
   schema_version?: 2
-  nodes?: Array<StartNode | EndNode | LLMNode | ConditionBranchNode | AgentNode | KnowledgeRetrievalNode | ConnectorNode | HumanInterventionNode | MCPNode>
+  nodes?: Array<StartNode | EndNode | LLMNode | ConditionBranchNode | AgentNode | KnowledgeRetrievalNode | ConnectorNode | HumanInterventionNode | MCPNode | HttpRequestNode | IterationNode | VariableAggregatorNode | TextProcessNode | IntentClassifierNode | LoopNode>
   edges?: Array<WorkflowEdgeV2>
   viewport?: Viewport
   variables?: Array<Record<string, unknown>> | null
@@ -234,6 +408,12 @@ export type WorkflowNodeV2 =
   | ConnectorNode
   | HumanInterventionNode
   | MCPNode
+  | HttpRequestNode
+  | IterationNode
+  | VariableAggregatorNode
+  | TextProcessNode
+  | IntentClassifierNode
+  | LoopNode
 
 export type WorkflowNodeV2Type = WorkflowNodeV2["type"]
 
@@ -248,6 +428,12 @@ export interface NodeDataByType {
   connector: ConnectorNodeData
   humanIntervention: HumanInterventionNodeData
   mcp: MCPNodeData
+  httpRequest: HttpRequestNodeData
+  iteration: IterationNodeData
+  variableAggregator: VariableAggregatorNodeData
+  textProcess: TextProcessNodeData
+  intentClassifier: IntentClassifierNodeData
+  loop: LoopNodeData
 }
 
 export const WORKFLOW_NODE_V2_TYPES: readonly WorkflowNodeV2Type[] = [
@@ -260,4 +446,10 @@ export const WORKFLOW_NODE_V2_TYPES: readonly WorkflowNodeV2Type[] = [
   "connector",
   "humanIntervention",
   "mcp",
+  "httpRequest",
+  "iteration",
+  "variableAggregator",
+  "textProcess",
+  "intentClassifier",
+  "loop",
 ] as const

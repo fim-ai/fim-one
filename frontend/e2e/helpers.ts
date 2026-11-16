@@ -177,6 +177,23 @@ export async function createEmptyWorkflow(
   return created.data.id
 }
 
+/** Create a workflow from a blueprint and return its id. */
+export async function createWorkflow(
+  request: APIRequestContext,
+  session: Session,
+  name: string,
+  blueprint: Record<string, unknown>,
+): Promise<string> {
+  const created = await api<{ data: { id: string } }>(
+    request,
+    "POST",
+    "/api/workflows",
+    session.accessToken,
+    { name, blueprint },
+  )
+  return created.data.id
+}
+
 /** Create a saved Start -> LLM -> End workflow and return its id. */
 export async function createLinearWorkflow(
   request: APIRequestContext,

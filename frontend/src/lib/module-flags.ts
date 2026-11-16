@@ -21,17 +21,25 @@ export interface ModuleFlags {
    * admin toggle; off by default.
    */
   humanIntervention: boolean
+  /**
+   * Whether the workflow editor offers the HTTP Request step. Set by the
+   * server's ``WORKFLOW_HTTP_REQUEST_ENABLED`` env var; on unless the
+   * server says otherwise (it refuses the step itself when it is off).
+   */
+  httpRequest: boolean
 }
 
 const DEFAULT_FLAGS: ModuleFlags = {
   skills: false,
   workflows: false,
   humanIntervention: false,
+  httpRequest: true,
 }
 
 interface VersionEnvelope {
   modules?: Partial<Pick<ModuleFlags, "skills" | "workflows">>
   workflow_human_intervention?: boolean
+  workflow_http_request?: boolean
 }
 
 /**
@@ -48,6 +56,7 @@ export async function fetchModuleFlags(): Promise<ModuleFlags> {
       skills: env.modules?.skills === true,
       workflows: env.modules?.workflows === true,
       humanIntervention: env.workflow_human_intervention === true,
+      httpRequest: env.workflow_http_request !== false,
     }
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) return DEFAULT_FLAGS

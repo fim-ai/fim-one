@@ -405,8 +405,9 @@ def ensure_nodes_enabled(blueprint: Any) -> None:
     Called for every blueprint that is about to be written, including the
     copies made by fork, version restore and create-from-template, which
     do not pass through :func:`normalize_blueprint`. Answers 422
-    ``human_intervention_disabled``; ``error_args.errors`` lists
-    ``{loc, node_id, label, message}`` per node (the shape
+    ``human_intervention_disabled`` or ``http_request_disabled`` (the first
+    switched-off step decides which); ``error_args.errors`` lists
+    ``{loc, node_id, label, code, message}`` per node (the shape
     ``blueprint_schema_invalid`` uses) and ``error_args.nodes`` their labels.
     """
     from fim_one.core.workflow.node_gates import (
@@ -416,12 +417,15 @@ def ensure_nodes_enabled(blueprint: Any) -> None:
 
     errors = disabled_node_errors(blueprint)
     if errors:
+        code = errors[0]["code"]
+        errors = [e for e in errors if e["code"] == code]
         nodes = ", ".join(str(e["label"]) for e in errors)
+        what = "Human Intervention" if code == HUMAN_INTERVENTION_DISABLED else "HTTP Request"
         raise AppError(
-            HUMAN_INTERVENTION_DISABLED,
+            code,
             status_code=422,
             detail=(
-                "Human Intervention steps are switched off on this instance. "
+                f"{what} steps are switched off on this instance. "
                 f"Remove these steps to continue: {nodes}"
             ),
             detail_args={"errors": errors, "nodes": nodes},
@@ -470,15 +474,10 @@ async def ensure_assignees_valid(
 
 def _disabled_node_items(blueprint: Any) -> list[BlueprintWarningItem]:
     """One validation item per switched-off node in *blueprint*."""
-    from fim_one.core.workflow.node_gates import (
-        HUMAN_INTERVENTION_DISABLED,
-        disabled_node_errors,
-    )
+    from fim_one.core.workflow.node_gates import disabled_node_errors
 
     return [
-        BlueprintWarningItem(
-            node_id=e["node_id"], code=HUMAN_INTERVENTION_DISABLED, message=e["message"]
-        )
+        BlueprintWarningItem(node_id=e["node_id"], code=e["code"], message=e["message"])
         for e in disabled_node_errors(blueprint)
     ]
 

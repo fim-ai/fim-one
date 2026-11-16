@@ -2175,6 +2175,15 @@ class MCPExecutor:
                         node.id,
                         exc_info=True,
                     )
+
+
+# The executors below live in their own modules and use the helpers above.
+from .aggregator_node import VariableAggregatorExecutor  # noqa: E402
+from .http_node import HttpRequestExecutor  # noqa: E402
+from .intent_node import IntentClassifierExecutor  # noqa: E402
+from .iteration_node import IterationExecutor, LoopExecutor  # noqa: E402
+from .text_node import TextProcessExecutor  # noqa: E402
+
 EXECUTOR_REGISTRY: dict[NodeType, type[NodeExecutor]] = {
     NodeType.START: StartExecutor,
     NodeType.END: EndExecutor,
@@ -2185,6 +2194,12 @@ EXECUTOR_REGISTRY: dict[NodeType, type[NodeExecutor]] = {
     NodeType.CONNECTOR: ConnectorExecutor,
     NodeType.HUMAN_INTERVENTION: HumanInterventionExecutor,
     NodeType.MCP: MCPExecutor,
+    NodeType.HTTP_REQUEST: HttpRequestExecutor,
+    NodeType.ITERATION: IterationExecutor,
+    NodeType.VARIABLE_AGGREGATOR: VariableAggregatorExecutor,
+    NodeType.TEXT_PROCESS: TextProcessExecutor,
+    NodeType.INTENT_CLASSIFIER: IntentClassifierExecutor,
+    NodeType.LOOP: LoopExecutor,
 }
 
 

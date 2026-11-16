@@ -1,6 +1,9 @@
 """Grouping the call log by what was called.
 
-A call record's ``resource_kind`` is ``connector``, ``database`` or ``mcp``.
+A call record's ``resource_kind`` is ``connector``, ``database``, ``mcp`` or
+``http`` (a request of a workflow's HTTP Request step, which names no
+resource). The statistics here are about the resources people set up:
+every reader leaves the ``http`` rows out with :func:`not_http`.
 Readers that list calls per resource group by *whether the row is an MCP
 call* and by the resource's id, not by the kind itself: one database
 connector can have rows of two kinds (records written before the kind
@@ -12,11 +15,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import case, func, literal_column
+from sqlalchemy import case, func, literal_column, or_
 
 from fim_one.db.models.connector_call_log import ConnectorCallLog
 
-__all__ = ["any_database", "is_mcp", "kind_of"]
+__all__ = ["any_database", "is_mcp", "kind_of", "not_http"]
 
 # Literals, not bound parameters: PostgreSQL only accepts an expression in
 # the select list as "the one grouped by" when the two are textually equal,
@@ -30,6 +33,11 @@ _ZERO: Any = literal_column("0")
 def is_mcp() -> Any:
     """Group key: 1 for an MCP call, 0 for a connector or database call."""
     return case((ConnectorCallLog.resource_kind == _MCP, _ONE), else_=_ZERO)
+
+
+def not_http() -> Any:
+    """Filter: the calls to connectors, databases and MCP servers only."""
+    return or_(ConnectorCallLog.resource_kind.is_(None), ConnectorCallLog.resource_kind != "http")
 
 
 def any_database() -> Any:

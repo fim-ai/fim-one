@@ -43,7 +43,7 @@ from fim_one.web.schemas.metrics import (
     WorkflowPerformanceResponse,
     WorkflowRunMetrics,
 )
-from fim_one.web.services.call_log_stats import any_database, is_mcp, kind_of
+from fim_one.web.services.call_log_stats import any_database, is_mcp, kind_of, not_http
 
 logger = logging.getLogger(__name__)
 
@@ -151,7 +151,7 @@ async def get_metrics_overview(
         await db.execute(
             select(func.count())
             .select_from(ConnectorCallLog)
-            .where(ConnectorCallLog.created_at >= cutoff)
+            .where(ConnectorCallLog.created_at >= cutoff, not_http())
         )
     ).scalar_one()
 
@@ -162,6 +162,7 @@ async def get_metrics_overview(
             .where(
                 ConnectorCallLog.created_at >= cutoff,
                 ConnectorCallLog.success == False,  # noqa: E712
+                not_http(),
             )
         )
     ).scalar_one()
@@ -309,7 +310,7 @@ async def get_connector_usage(
                 ).label("avg_latency"),
                 func.max(ConnectorCallLog.created_at).label("last_called"),
             )
-            .where(ConnectorCallLog.created_at >= cutoff)
+            .where(ConnectorCallLog.created_at >= cutoff, not_http())
             .group_by(
                 is_mcp(),
                 ConnectorCallLog.connector_id,

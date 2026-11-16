@@ -572,6 +572,7 @@ A Human Intervention (approval) step stops the run until someone decides. The ru
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `WORKFLOW_HUMAN_INTERVENTION_ENABLED` | No | `false` | Accept Human Intervention steps in workflows. While `false`, the editor does not offer the step, saving or importing a workflow that contains one is refused with `human_intervention_disabled` naming the steps, and a workflow that already contains one still opens for editing but is refused at run start |
+| `WORKFLOW_HTTP_REQUEST_ENABLED` | No | `true` | Accept HTTP Request steps in workflows. When `false`, the editor does not offer the step, saving or importing a workflow that contains one (on the canvas or inside a Batch or Loop step) is refused with `http_request_disabled` naming the steps, and a workflow that already contains one still runs but fails at that step without sending the request |
 
 ## Workflow Run Recovery
 

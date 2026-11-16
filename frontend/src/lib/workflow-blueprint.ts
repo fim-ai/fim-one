@@ -36,6 +36,12 @@ export const DEFAULT_NODE_DATA: { [K in WorkflowNodeV2Type]: NodeDataByType[K] }
     output_variable: "approval_result",
   },
   mcp: { server_id: "", tool_name: "", parameters: {}, output_variable: "mcp_result" },
+  httpRequest: {"method": "GET", "url": "", "headers": [], "body": "", "output_variable": "http_result"},
+  iteration: {"items": "", "step": null, "concurrency": 1, "on_item_error": "stop", "output_variable": "batch_result"},
+  variableAggregator: {"mode": "first", "sources": [], "output_variable": "aggregated"},
+  textProcess: {"operation": "template", "input": "", "output_variable": "text_result"},
+  intentClassifier: {"query_template": "", "intents": [], "instructions": "", "output_variable": "intent"},
+  loop: {"step": null, "max_iterations": 5, "until": null, "output_variable": "loop_result"},
 }
 
 /** Fresh, mutable copy of a node type's default data. */

@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
 import { VariablePicker } from "../variable-picker"
+import { useInsideHeldStep } from "./held-step-context"
 import type { SelectOption } from "./resource-options"
 
 /** Reusable section header */
@@ -29,6 +30,10 @@ export function OutputVariableField({
   onChange: (value: string) => void
 }) {
   const t = useTranslations("workflows")
+  // A held step has no output name of its own: the step holding it collects
+  // what it returns.
+  const held = useInsideHeldStep()
+  if (held) return null
   return (
     <>
       <SectionHeader label={t("configSectionOutput")} />

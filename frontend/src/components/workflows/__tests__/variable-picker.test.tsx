@@ -60,6 +60,12 @@ describe("getNodeOutputVariables", () => {
       connector: ["{{connector_1.connector_result}}"],
       humanIntervention: ["{{humanIntervention_1.approval_result}}"],
       mcp: ["{{mcp_1.mcp_result}}"],
+      httpRequest: ["{{httpRequest_1.http_result}}"],
+      iteration: ["{{iteration_1.batch_result}}"],
+      variableAggregator: ["{{variableAggregator_1.aggregated}}"],
+      textProcess: ["{{textProcess_1.text_result}}"],
+      intentClassifier: ["{{intentClassifier_1.intent}}"],
+      loop: ["{{loop_1.loop_result}}"],
     })
   })
 })

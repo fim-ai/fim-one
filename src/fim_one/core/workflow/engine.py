@@ -12,10 +12,11 @@ import json
 import logging
 import time
 from collections import defaultdict
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from datetime import datetime, timezone
 from typing import Any, Literal
 
+from .masking import masked
 from .nodes import EXECUTOR_REGISTRY, get_executor
 from .parser import topological_sort
 from .types import (
@@ -55,8 +56,15 @@ _SIDE_EFFECT_STEPS = frozenset(
         NodeType.LLM,
         NodeType.KNOWLEDGE_RETRIEVAL,
         NodeType.HUMAN_INTERVENTION,
+        NodeType.HTTP_REQUEST,
+        NodeType.ITERATION,
+        NodeType.INTENT_CLASSIFIER,
+        NodeType.LOOP,
     }
 )
+
+# Steps whose ``retry_count`` is not applied.
+_NOT_RETRIED_STEPS = frozenset({NodeType.ITERATION, NodeType.LOOP})
 
 # Version of the state a suspended run is continued from (``run_suspended``).
 SUSPEND_STATE_VERSION = 1
@@ -288,6 +296,14 @@ class WorkflowEngine:
         # The last ownership question got no answer after all its tries.
         unanswered = {"run": False}
 
+        # Steps that ended as failed after the run was asked to stop (a
+        # Batch or Loop step that stopped starting items, a call that was
+        # cut short). They end the run as cancelled, not as failed.
+        stopped_by_cancel: set[str] = set()
+
+        def _cancel_requested() -> bool:
+            return self._cancel_event is not None and self._cancel_event.is_set()
+
         # Failed nodes whose error strategy (CONTINUE / FAIL_BRANCH) says the
         # run should carry on.  They don't fail the run by themselves.
         tolerated_failures: set[str] = set(resumed.get("tolerated_failures") or [])
@@ -507,11 +523,17 @@ class WorkflowEngine:
 
             # Retry config from node data (default: no retry)
             retry_count = max(int(node.data.get("retry_count", 0)), 0)
+            if node.type in _NOT_RETRIED_STEPS:
+                # Running the step again would run again the items (or
+                # rounds) that already went through.
+                retry_count = 0
             retry_delay_ms = max(int(node.data.get("retry_delay_ms", 1000)), 0)
 
             # Capture inputs from predecessor nodes for debugging
             pred_ids = predecessors.get(nid, set())
-            input_preview = await _capture_input_preview(store, pred_ids)
+            input_preview = await _capture_input_preview(
+                store, pred_ids, masked_values=ctx.masked_values
+            )
 
             await _emit(
                 # A step run again after its decision came in has started before.
@@ -620,12 +642,16 @@ class WorkflowEngine:
                             "node_type": node.type.value,
                             "status": "completed",
                             "input_preview": input_preview,
-                            "output_preview": _preview(result.output),
+                            "output_preview": _preview(
+                                result.output, masked_values=ctx.masked_values
+                            ),
                             "duration_ms": result.duration_ms,
                             "retries_used": attempt if retry_count > 0 else 0,
                         },
                     )
                 else:
+                    if _cancel_requested():
+                        stopped_by_cancel.add(nid)
                     await _handle_node_failure(nid, result)
 
             except asyncio.CancelledError:
@@ -837,8 +863,10 @@ class WorkflowEngine:
 
                     # After processing completed tasks, check if a
                     # STOP_WORKFLOW failure has occurred.  If so, skip all
-                    # remaining pending nodes immediately.
-                    if _has_stop_workflow_failure() and pending:
+                    # remaining pending nodes immediately. Not when the run
+                    # was asked to stop: the check at the top of the loop
+                    # then ends it as cancelled.
+                    if _has_stop_workflow_failure() and pending and not _cancel_requested():
                         for remaining_nid in sorted(pending):
                             node_status[remaining_nid] = NodeStatus.SKIPPED
                             completed.add(remaining_nid)
@@ -872,6 +900,11 @@ class WorkflowEngine:
                     return
 
                 elapsed_ms = _active_elapsed_ms()
+                if stopped_by_cancel and _cancel_requested() and not _cancelled:
+                    # The step the run was cancelled in was its last one to
+                    # end: the loop above was over before it looked again.
+                    await _drop_waiting("Execution cancelled")
+                    _cancelled = True
                 if _cancelled:
                     await _emit(
                         "run_completed",
@@ -1024,28 +1057,36 @@ def _result_from_state(node_id: str, saved: dict[str, Any]) -> NodeResult:
     )
 
 
-def _preview(value: Any, max_len: int = 200) -> str:
-    """Create a short preview string from an output value."""
+def _preview(value: Any, max_len: int = 200, *, masked_values: Iterable[str] = ()) -> str:
+    """Create a short preview string from an output value.
+
+    *masked_values* (what HTTP Request steps of the run were filled in
+    with) are written ``***``, before the text is cut.
+    """
     if value is None:
         return ""
     if isinstance(value, str):
-        return value[:max_len]
-    try:
-        s = json.dumps(value, ensure_ascii=False, default=str)
-        return s[:max_len]
-    except Exception:
-        return str(value)[:max_len]
+        s = value
+    else:
+        try:
+            s = json.dumps(value, ensure_ascii=False, default=str)
+        except Exception:
+            s = str(value)
+    return masked(s, masked_values)[:max_len]
 
 
 async def _capture_input_preview(
     store: VariableStore,
     predecessor_ids: set[str],
     max_len: int = 500,
+    *,
+    masked_values: Iterable[str] = (),
 ) -> str:
     """Snapshot the predecessor outputs from the variable store for debugging.
 
     Collects all variables under each predecessor's namespace (``{node_id}.*``)
-    and returns a truncated JSON string.  Environment variables are excluded.
+    and returns a truncated JSON string.  Environment variables are excluded,
+    and *masked_values* are written ``***`` (see :func:`_preview`).
     """
     if not predecessor_ids:
         return "{}"
@@ -1061,6 +1102,6 @@ async def _capture_input_preview(
         inputs["__input__"] = input_vars
     try:
         s = json.dumps(inputs, ensure_ascii=False, default=str)
-        return s[:max_len]
     except Exception:
-        return str(inputs)[:max_len]
+        s = str(inputs)
+    return masked(s, masked_values)[:max_len]

@@ -1309,3 +1309,78 @@ class TestTheFirstCancellerIsRecorded:
 
         (row,) = await world.events("workflow.run_cancelled")
         assert (row.actor_id, row.actor_kind) == (alice.id, "user")
+
+
+class TestARunCancelledInsideABatchOrLoop:
+    """A Batch or Loop step stops starting items once the run is asked to
+    stop and ends as failed. The run is then cancelled, as it is when it is
+    cancelled in any other step: stored as cancelled, with the record of
+    who asked, and not reported to the webhook as a failure."""
+
+    @pytest.mark.parametrize(
+        "holder",
+        [
+            _node("batch_1", "iteration", "ITERATION", items="{{input.rows}}", concurrency=2),
+            _node("batch_1", "loop", "LOOP", max_iterations=5),
+        ],
+        ids=["batch", "loop"],
+    )
+    @pytest.mark.parametrize("last", [True, False], ids=["last-step", "a-step-follows"])
+    async def test_the_run_ends_cancelled(
+        self,
+        world: World,
+        service: Any,
+        monkeypatch: pytest.MonkeyPatch,
+        holder: dict[str, Any],
+        last: bool,
+    ) -> None:
+        from fim_one.core.audit.writer import actor_of
+        from fim_one.core.workflow import iteration_node
+        from fim_one.core.workflow import run_service as rs
+        from fim_one.core.workflow.types import NodeResult, NodeStatus
+
+        reached = asyncio.Event()
+        calls: list[str] = []
+
+        class Held:
+            async def execute(self, node: Any, store: Any, context: Any) -> NodeResult:
+                calls.append(node.id)
+                reached.set()
+                await asyncio.sleep(0.3)
+                await store.set(f"{node.id}.output", "done")
+                return NodeResult(node_id=node.id, status=NodeStatus.COMPLETED)
+
+        webhooks: list[dict[str, Any]] = []
+
+        async def deliver(url: str, payload: dict[str, Any]) -> None:
+            webhooks.append(payload)
+
+        monkeypatch.setattr(iteration_node, "get_executor", lambda node_type: Held())
+        monkeypatch.setattr(rs, "deliver_webhook", deliver)
+        step = {**holder, "data": {**holder["data"], "step": {"type": "llm", "data": {}}}}
+        steps = [step] if last else [step, WITH_A_BRANCH["nodes"][1]]
+        alice = await world.user("alice")
+        workflow = await _workflow(
+            world, alice, _blueprint(*steps), webhook_url="https://hooks.example.com/x"
+        )
+        started = await service.start_run(
+            workflow,
+            caller_id=alice.id,
+            inputs={"rows": list(range(20))},
+            mode=rs.RunMode.INTERACTIVE,
+        )
+        await asyncio.wait_for(reached.wait(), timeout=5)
+
+        assert service.cancel_run(started.run_id, by=actor_of(alice))
+        outcome = await asyncio.wait_for(started.wait(), timeout=10)
+        await asyncio.sleep(0.05)
+
+        assert (outcome.status, outcome.error_code) == ("cancelled", "workflow_run_cancelled")
+        (run,) = await _runs(world)
+        assert run.status == "cancelled"
+        assert run.node_results["batch_1"]["error"] == "The run was cancelled"
+        # The items in progress finished; no further one started.
+        assert len(calls) <= 2
+        (row,) = await world.events("workflow.run_cancelled")
+        assert (row.actor_id, row.workflow_run_id, row.detail) == (alice.id, run.id, "was running")
+        assert webhooks == []

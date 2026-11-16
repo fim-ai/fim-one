@@ -104,6 +104,8 @@ def _human_intervention_default(monkeypatch: pytest.MonkeyPatch) -> None:
     workflow tests see.
     """
     monkeypatch.delenv("WORKFLOW_HUMAN_INTERVENTION_ENABLED", raising=False)
+    # The HTTP Request switch likewise (on by default).
+    monkeypatch.delenv("WORKFLOW_HTTP_REQUEST_ENABLED", raising=False)
 
 
 @pytest.fixture(autouse=True)
