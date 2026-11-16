@@ -11,6 +11,12 @@ continued between steps of the canvas, and a list that is half done is not
 a place it can be continued from: a connector action flagged "requires
 confirmation" therefore fails its item, and the Human Review step cannot
 be held at all (the blueprint schema refuses it).
+
+The engine cuts a step off at its timeout and the step then has no output
+at all. A Batch or Loop step therefore keeps a time limit of its own, a
+little before that timeout (:func:`own_time_limit`): when it is reached no
+further item starts and the ones in progress are cancelled, and the step
+ends by its own rules, with the items it finished.
 """
 
 from __future__ import annotations
@@ -30,6 +36,8 @@ from .limits import (
     BATCH_MAX_CONCURRENCY,
     BATCH_MAX_ITEMS,
     BATCH_MAX_OUTPUT_BYTES,
+    HELD_STEPS_TIMEOUT_MARGIN_FRACTION,
+    HELD_STEPS_TIMEOUT_MARGIN_SECONDS,
     LOOP_DEFAULT_ITERATIONS,
     LOOP_MAX_ITERATIONS,
 )
@@ -219,6 +227,18 @@ def quota_used_up(done: int, total: int, what: str) -> str:
     )
 
 
+def own_time_limit(node: WorkflowNodeDef) -> float:
+    """Seconds a Batch or Loop step gives its items: the step's timeout
+    less a margin, so that the step ends itself before the engine does."""
+    timeout = node.timeout_ms / 1000
+    margin = min(HELD_STEPS_TIMEOUT_MARGIN_SECONDS, timeout * HELD_STEPS_TIMEOUT_MARGIN_FRACTION)
+    return timeout - margin
+
+
+def _timeout_text(node: WorkflowNodeDef) -> str:
+    return f"the step's timeout of {node.timeout_ms / 1000:g}s"
+
+
 async def run_is_over(context: ExecutionContext) -> str | None:
     """Why no further item should start, or ``None`` to go on."""
     if context.cancel_event is not None and context.cancel_event.is_set():
@@ -242,6 +262,10 @@ class IterationExecutor:
     Output: the items' outputs in the list's order (``None`` for an item
     that was skipped). ``errors`` lists ``{index, error}`` for the items
     that failed, ``count`` the items and ``failed_count`` the failures.
+
+    When the step's time limit is reached: with ``skip`` the step completes
+    and the items not finished are in ``errors`` as timed out; with
+    ``stop`` it fails, and the error says how many items completed.
     """
 
     @staticmethod
@@ -260,6 +284,7 @@ class IterationExecutor:
         context: ExecutionContext,
     ) -> NodeResult:
         t0 = time.time()
+        deadline = asyncio.get_running_loop().time() + own_time_limit(node)
         if (failed := _missing_identity(node, context, t0)) is not None:
             return failed
 
@@ -298,6 +323,10 @@ class IterationExecutor:
         stopped: dict[str, str] = {}
         output_bytes = 0
         completed = 0
+        # Items whose held step was started (it may still be running).
+        started: set[int] = set()
+        # Items whose output was taken.
+        finished: set[int] = set()
         next_index = iter(range(len(items)))
         budget = await TokenBudget.at_start(context)
 
@@ -313,6 +342,7 @@ class IterationExecutor:
                     stopped.setdefault("reason", quota_used_up(completed, len(items), "items"))
                     return
                 variables = {**shared, **item_variables(node.id, items[index], index)}
+                started.add(index)
                 try:
                     output = await run_held_step(node, step_type, step_data, variables, context)
                 except SubStepError as item_failed:
@@ -330,21 +360,45 @@ class IterationExecutor:
                     )
                     return
                 outputs[index] = output
+                finished.add(index)
                 completed += 1
 
         # Cancelling this step cancels the items in progress with it, and so
         # does a held step's executor that raises (an item that fails
         # returns a failure; raising is the executor breaking): the items
         # running beside it are not left to go on behind a failed step.
+        # When the step's own time limit is reached they are cancelled too,
+        # and the step ends below with what it has.
+        timed_out = False
         try:
-            async with asyncio.TaskGroup() as group:
-                for _ in range(min(concurrency, len(items))):
-                    group.create_task(worker())
+            async with asyncio.timeout_at(deadline):
+                async with asyncio.TaskGroup() as group:
+                    for _ in range(min(concurrency, len(items))):
+                        group.create_task(worker())
+        except TimeoutError:
+            timed_out = True
         except BaseExceptionGroup as broke:
             raise broke.exceptions[0] from None
 
         if stopped:
             return failure(stopped["reason"])
+        unfinished = 0
+        if timed_out:
+            if not skip_failures:
+                return failure(
+                    f"{_timeout_text(node).capitalize()} was reached after {completed} of "
+                    f"{len(items)} items completed; the rest were cancelled or not started. "
+                    "Raise the timeout, split the list, or skip failed items to keep "
+                    "the outputs of the items that finish."
+                )
+            for index in range(len(items)):
+                if index not in finished and index not in errors:
+                    unfinished += 1
+                    errors[index] = (
+                        f"Timed out: cancelled when {_timeout_text(node)} was reached"
+                        if index in started
+                        else f"Timed out: not started before {_timeout_text(node)} was reached"
+                    )
         if items and len(errors) == len(items):
             return failure(f"All {len(items)} items failed. Item 0: {errors[0]}")
 
@@ -354,8 +408,13 @@ class IterationExecutor:
         await store.set(f"{node.id}.count", len(items))
         await store.set(f"{node.id}.failed_count", len(errors))
         summary = f"Ran {len(items)} items"
-        if errors:
-            summary += f", {len(errors)} failed and were skipped"
+        if unfinished:
+            summary = (
+                f"Ran {len(items) - unfinished} of {len(items)} items; {unfinished} were not "
+                f"finished when {_timeout_text(node)} was reached"
+            )
+        if len(errors) > unfinished:
+            summary += f", {len(errors) - unfinished} failed and were skipped"
         return NodeResult(
             node_id=node.id,
             status=NodeStatus.COMPLETED,
@@ -390,8 +449,9 @@ class LoopExecutor:
     rounds without meeting it completes, and what follows can branch on
     that.
 
-    A round that fails fails the step. Like in a Batch step, the held step
-    cannot wait for a person.
+    A round that fails fails the step, and so does reaching the step's
+    time limit; the error says how many rounds completed. Like in a Batch
+    step, the held step cannot wait for a person.
     """
 
     @staticmethod
@@ -410,6 +470,7 @@ class LoopExecutor:
         context: ExecutionContext,
     ) -> NodeResult:
         t0 = time.time()
+        deadline = asyncio.get_running_loop().time() + own_time_limit(node)
         if (failed := _missing_identity(node, context, t0)) is not None:
             return failed
 
@@ -446,9 +507,17 @@ class LoopExecutor:
                 return failure(quota_used_up(index, rounds, "rounds"))
             variables = {**shared, **round_variables(node.id, index, previous)}
             try:
-                output = await run_held_step(node, step_type, step_data, variables, context)
+                # The held step's own timeout is a failed round (below);
+                # this one is the Loop step's.
+                async with asyncio.timeout_at(deadline):
+                    output = await run_held_step(node, step_type, step_data, variables, context)
             except SubStepError as round_failed:
                 return failure(f"Round {index} failed: {round_failed.detail}")
+            except TimeoutError:
+                return failure(
+                    f"{_timeout_text(node).capitalize()} was reached after {len(outputs)} of "
+                    f"{rounds} rounds completed; round {index} was cancelled."
+                )
             output_bytes += len(json.dumps(output, ensure_ascii=False, default=str))
             if output_bytes > BATCH_MAX_OUTPUT_BYTES:
                 return failure(

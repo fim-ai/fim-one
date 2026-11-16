@@ -29,6 +29,12 @@ BATCH_MAX_CONCURRENCY: Final = 5
 # variables, which a suspended run stores.
 BATCH_MAX_OUTPUT_BYTES: Final = 2 * 1024 * 1024  # 2 MB
 
+# A Batch or Loop step ends its own work this long before the step's
+# timeout: 5 seconds, or a tenth of the timeout when that is less. It then
+# ends with the items it finished, instead of being cut off with nothing.
+HELD_STEPS_TIMEOUT_MARGIN_SECONDS: Final = 5.0
+HELD_STEPS_TIMEOUT_MARGIN_FRACTION: Final = 0.1
+
 # -- Variable Aggregator step -------------------------------------------------
 
 AGGREGATOR_MAX_SOURCES: Final = 50

@@ -362,6 +362,127 @@ class TestCancellation:
         assert step.seen == ["a"]
 
 
+class TestTheStepsOwnTimeLimit:
+    """The engine cuts a step off at its timeout, and the step then has no
+    output: every item that ran was paid for and none is kept. The step
+    ends itself a little earlier, by its own rules."""
+
+    @staticmethod
+    def _timed(timeout_ms: int, **data: Any) -> WorkflowNodeDef:
+        node = _node(**data)
+        node.timeout_ms = timeout_ms
+        return node
+
+    def test_the_limit_is_a_little_before_the_timeout(self) -> None:
+        assert iteration_node.own_time_limit(self._timed(600_000)) == 595.0
+        assert iteration_node.own_time_limit(self._timed(1000)) == 0.9
+
+    async def test_skip_completes_with_the_unfinished_items_as_timed_out(
+        self, step: FakeStep
+    ) -> None:
+        step.delay = 0.1
+        rows = list("abcdefghij")
+        result, store, context = await _run(self._timed(600, on_item_error="skip"), rows)
+        assert result.status == NodeStatus.COMPLETED, result.error
+        outputs = await store.get("batch_1.output")
+        errors = await store.get("batch_1.errors")
+        done = [index for index, output in enumerate(outputs) if output is not None]
+        # About five of the ten fit (fewer on a busy machine), in order.
+        assert done == list(range(len(done))) and 1 <= len(done) <= 6
+        # The item in progress was cancelled, the ones after it never started.
+        assert errors[0] == {
+            "index": len(done),
+            "error": "Timed out: cancelled when the step's timeout of 0.6s was reached",
+        }
+        assert [e["index"] for e in errors] == list(range(len(done), 10))
+        assert {e["error"] for e in errors[1:]} == {
+            "Timed out: not started before the step's timeout of 0.6s was reached"
+        }
+        assert await store.get("batch_1.count") == 10
+        assert await store.get("batch_1.failed_count") == len(errors)
+        assert f"Ran {len(done)} of 10 items" in str(result.output)
+        assert step.in_flight == 0
+        # Usage is what ran.
+        assert context.usage_tracker.tokens == 10 * len(done)
+
+    async def test_an_item_that_failed_before_the_limit_keeps_its_own_error(
+        self, step: FakeStep
+    ) -> None:
+        step.delay = 0.1
+        result, store, _ = await _run(
+            self._timed(600, on_item_error="skip"), ["a", "bad", *"cdefghij"]
+        )
+        assert result.status == NodeStatus.COMPLETED, result.error
+        errors = {e["index"]: e["error"] for e in await store.get("batch_1.errors")}
+        assert errors[1] == "no good"
+        assert errors[9].startswith("Timed out: not started")
+        assert "1 failed and were skipped" in str(result.output)
+
+    async def test_stop_fails_and_says_how_many_items_completed(self, step: FakeStep) -> None:
+        step.delay = 0.1
+        result, store, _ = await _run(self._timed(600), list("abcdefghij"))
+        assert result.status == NodeStatus.FAILED
+        assert result.error is not None
+        assert result.error.startswith("The step's timeout of 0.6s was reached after ")
+        assert " of 10 items completed" in result.error
+        assert len(step.seen) < 10
+        assert not await store.has("batch_1.output")
+        assert step.in_flight == 0
+
+    async def test_skip_with_nothing_finished_fails(self, step: FakeStep) -> None:
+        result, _, _ = await _run(self._timed(100, on_item_error="skip"), ["slow", "slow"])
+        assert result.status == NodeStatus.FAILED
+        assert result.error is not None
+        assert result.error.startswith("All 2 items failed. Item 0: Timed out: cancelled")
+
+    async def test_the_engine_keeps_the_finished_items(self, step: FakeStep) -> None:
+        """Through the engine, whose own timeout would have left nothing."""
+        step.delay = 0.1
+        blueprint = _blueprint(
+            {
+                "items": "{{input.rows}}",
+                "on_item_error": "skip",
+                "timeout_ms": 600,
+                "step": {"type": "llm", "data": {"prompt_template": "{{item}}"}},
+            }
+        )
+        blueprint["nodes"][2]["data"] = {"output_mapping": {"answers": "batch_1.output"}}
+        engine = WorkflowEngine(run_id="r", user_id="runner", workflow_id="wf")
+        events = [
+            event
+            async for event in engine.execute_streaming(
+                parse_blueprint(blueprint), inputs={"rows": list("abcdefghij")}
+            )
+        ]
+        name, data = events[-1]
+        assert name == "run_completed", data
+        assert data["outputs"]["answers"][0] == "a"
+        assert data["outputs"]["answers"][-1] is None
+
+    async def test_a_loop_fails_and_says_how_many_rounds_completed(self, step: FakeStep) -> None:
+        from fim_one.core.workflow.iteration_node import LoopExecutor
+
+        step.delay = 0.1
+        node = WorkflowNodeDef(
+            id="loop_1",
+            type=NodeType.LOOP,
+            data={"max_iterations": 10, "step": {"type": "llm", "data": {}}},
+            timeout_ms=600,
+        )
+        result = await LoopExecutor().execute(node, VariableStore(), _context())
+        assert result.status == NodeStatus.FAILED
+        import re
+
+        told = re.fullmatch(
+            r"The step's timeout of 0\.6s was reached after (\d) of 10 rounds completed; "
+            r"round (\d) was cancelled\.",
+            result.error or "",
+        )
+        assert told is not None, result.error
+        assert told.group(1) == told.group(2) and 1 <= int(told.group(1)) <= 6
+        assert step.in_flight == 0
+
+
 class TestAnExecutorThatRaises:
     """An item that fails returns a failure. An executor that raises has
     broken: the step fails, and the items beside it are cancelled, not
