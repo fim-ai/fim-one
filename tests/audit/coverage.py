@@ -240,6 +240,9 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("POST", "/api/auth/login-with-code"): (LOGIN,),
     ("POST", "/api/auth/login/verify-2fa"): (LOGIN,),
     ("DELETE", "/api/auth/oauth-bindings/{provider}"): ("auth.oauth_unbind",),
+    ("POST", "/api/auth/sso/logout"): ("auth.sessions_revoke",),
+    ("POST", "/api/auth/sso/{provider_id}/backchannel-logout"): ("auth.sso_logout",),
+    ("POST", "/api/auth/sso/{provider_id}/callback"): ("auth.sso_logout",),
     ("POST", "/api/identity-providers"): ("identity_provider.create",),
     ("PATCH", "/api/identity-providers/{provider_id}"): ("identity_provider.update",),
     ("DELETE", "/api/identity-providers/{provider_id}"): ("identity_provider.delete",),
@@ -724,6 +727,7 @@ PROOF_TESTS = (
     "tests/test_csv_safe.py",
     "tests/test_identity_providers_api.py",
     "tests/test_sso_sign_in.py",
+    "tests/test_sso_logout.py",
     "tests/audit/test_route_smoke.py",
 )
 # The plain smoke requests, as opposed to the tests written for a group of

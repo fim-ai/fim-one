@@ -13,9 +13,12 @@ that follows Keycloak's login form.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
+import threading
 import uuid
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from html import unescape
@@ -39,6 +42,43 @@ pytestmark = [
 
 _SSO = "/api/auth/sso"
 _PASSWORD = "correct horse battery staple"
+_CAPTURE_PORT = int(os.environ.get("FIM_TEST_KEYCLOAK_CAPTURE_PORT", "55464"))
+
+
+class _Capture:
+    """Catches the back-channel logout notices Keycloak posts."""
+
+    def __init__(self) -> None:
+        self.bodies: list[str] = []
+        capture = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:  # noqa: N802
+                length = int(self.headers.get("Content-Length", "0"))
+                capture.bodies.append(self.rfile.read(length).decode("utf-8"))
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *args: Any) -> None:
+                return
+
+        self.server = HTTPServer(("0.0.0.0", _CAPTURE_PORT), Handler)  # noqa: S104
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+
+    def __enter__(self) -> _Capture:
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+    async def wait(self) -> str:
+        for _ in range(100):
+            if self.bodies:
+                return self.bodies[0]
+            await asyncio.sleep(0.1)
+        raise AssertionError("Keycloak sent no back-channel logout notice")
 
 
 @dataclass
@@ -96,6 +136,12 @@ async def realm(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Realm]:
                         "attributes": {
                             "pkce.code.challenge.method": "S256",
                             "post.logout.redirect.uris": "http://localhost:3000/*",
+                            # Keycloak runs in a container; the notice is
+                            # caught on the host and handed to the app.
+                            "backchannel.logout.url": (
+                                f"http://host.docker.internal:{_CAPTURE_PORT}/logout"
+                            ),
+                            "backchannel.logout.session.required": "true",
                         },
                     }
                 ],
@@ -233,3 +279,53 @@ class TestKeycloak:
 
         # Keycloak shows its login page again instead of sending a code back.
         assert back.status_code != 302 or "code=" not in back.headers.get("location", "")
+
+
+class TestKeycloakLogout:
+    async def test_signing_out_here_ends_the_keycloak_session(
+        self, world: World, realm: Realm
+    ) -> None:
+        provider = await _provider(world, realm)
+        signed_in = urlparse((await _sign_in(world, provider)).headers["location"])
+        access = parse_qs(signed_in.fragment)["access_token"][0]
+        bearer = {"Authorization": f"Bearer {access}"}
+        assert len(await realm.sessions()) == 1
+
+        result = (await world.call("POST", f"{_SSO}/logout", headers=bearer)).json()
+
+        assert result["logout_url"].startswith(f"{realm.issuer}/protocol/openid-connect/logout?")
+        async with httpx.AsyncClient(timeout=30) as browser:
+            left = await browser.get(result["logout_url"])
+        # With the ID token as a hint Keycloak asks nothing and sends the
+        # browser back to the sign-in page.
+        assert left.status_code == 302, left.text[:500]
+        assert left.headers["location"].startswith("http://localhost:3000/login")
+        assert await realm.sessions() == []
+        await world.call("GET", "/api/auth/me", headers=bearer, expect=401)
+
+    async def test_keycloak_ending_the_session_ends_it_here(
+        self, world: World, realm: Realm
+    ) -> None:
+        provider = await _provider(world, realm)
+        with _Capture() as capture:
+            signed_in = urlparse((await _sign_in(world, provider)).headers["location"])
+            access = parse_qs(signed_in.fragment)["access_token"][0]
+            bearer = {"Authorization": f"Bearer {access}"}
+            await world.call("GET", "/api/auth/me", headers=bearer)
+
+            # An administrator signs the user out of every session in Keycloak.
+            ended = await realm.admin.post(
+                f"/admin/realms/{realm.name}/users/{realm.user_id}/logout"
+            )
+            ended.raise_for_status()
+            notice = await capture.wait()
+
+        relayed = await world.client.post(
+            f"{_SSO}/{provider.id}/backchannel-logout",
+            content=notice,
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+        assert relayed.status_code == 200, relayed.text
+        await world.call("GET", "/api/auth/me", headers=bearer, expect=401)
+        (row,) = await world.events("auth.sso_logout")
+        assert row.actor_kind == "system"

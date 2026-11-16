@@ -110,6 +110,23 @@ class FakeOIDC:
             payload, self.signed_with or self.key, algorithm="RS256", headers={"kid": self.kid}
         )
 
+    def logout_token(self, **claims: Any) -> str:
+        """A back-channel logout token (OIDC Back-Channel Logout 1.0, 2.4)."""
+        now = int(time.time())
+        payload = {
+            "iss": self.issuer,
+            "aud": self.client_id,
+            "iat": now,
+            "exp": now + 120,
+            "jti": uuid.uuid4().hex,
+            "events": {"http://schemas.openid.net/event/backchannel-logout": {}},
+            **claims,
+        }
+        payload = {k: v for k, v in payload.items() if v is not None}
+        return jwt.encode(
+            payload, self.signed_with or self.key, algorithm="RS256", headers={"kid": self.kid}
+        )
+
     def handle(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
         self.requests.append((method, url))
         if url == f"{self.issuer}/.well-known/openid-configuration":

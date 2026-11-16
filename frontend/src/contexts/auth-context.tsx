@@ -16,7 +16,9 @@ import {
   ACCESS_TOKEN_KEY,
   REFRESH_TOKEN_KEY,
   USER_KEY,
+  getApiBaseUrl,
 } from "@/lib/constants"
+import { providerLogoutUrl, usesIdentityProvider } from "@/lib/sso"
 import type { UserInfo, TokenResponse, LoginRequest, LoginWithCodeRequest, RegisterRequest } from "@/types/auth"
 
 /** Decode JWT payload and return the `exp` field in milliseconds, or null on failure. */
@@ -223,9 +225,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   )
 
   const logout = useCallback(() => {
-    clearAuth()
-    router.replace("/login")
-  }, [clearAuth, router])
+    if (!usesIdentityProvider(user)) {
+      clearAuth()
+      router.replace("/login")
+      return
+    }
+    // The account signs in through an identity provider: the server ends
+    // the session and says where the provider's own session ends. A plain
+    // fetch, so that a session that is already gone still signs out here.
+    const token = localStorage.getItem(ACCESS_TOKEN_KEY)
+    fetch(`${getApiBaseUrl()}/api/auth/sso/logout`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null)
+      .then((answer) => {
+        const url = providerLogoutUrl(answer)
+        clearAuth()
+        if (url) window.location.href = url
+        else router.replace("/login")
+      })
+  }, [clearAuth, router, user])
 
   return (
     <AuthContext.Provider value={{ user, isLoading, meLoaded, login, loginWithCode, register, verify2fa, logout, updateUser }}>

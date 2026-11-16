@@ -137,6 +137,10 @@ ACCOUNT_SELF_DELETE = "account.self_delete"
 AUTH_OAUTH_SIGNUP = "auth.oauth_signup"
 # A first sign-in through a configured identity provider created the account.
 AUTH_SSO_SIGNUP = "auth.sso_signup"
+# The identity provider said the person signed out there (OIDC back-channel
+# logout, CAS single logout): the account's sessions here were ended. The
+# actor is the system.
+AUTH_SSO_LOGOUT = "auth.sso_logout"
 
 # -- A user's own account -----------------------------------------------------
 # The target is the user; the record never holds a password, a code or a key.

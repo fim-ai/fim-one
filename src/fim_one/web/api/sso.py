@@ -18,11 +18,11 @@ import re
 import secrets
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode
 
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,11 +34,13 @@ from fim_one.db import get_session
 from fim_one.db.models import User
 from fim_one.db.models.identity import (
     BUILTIN_PROVIDER_TYPES,
+    ExternalIdentity,
     IdentityProvider,
 )
 from fim_one.db.models.organization import Organization, OrgMembership
 from fim_one.web.api.identity_providers import callback_url
-from fim_one.web.api.oauth import _finish_sign_in, _get_frontend_url
+from fim_one.web.api.oauth import _finish_sign_in, _get_frontend_url, _require_session_user
+from fim_one.web.audit_events import label_of, record_account
 from fim_one.web.services.default_plan import get_default_plan_id
 from fim_one.web.services.identity import find_identity, identity_of_user, link_identity
 from fim_one.web.services.user_deletion import is_reserved_username
@@ -46,11 +48,15 @@ from fim_one.web.sso import (
     SSOError,
     SSOIdentity,
     cas_login_url,
+    cas_logout_url,
     cas_validate,
     new_pkce_pair,
     oidc_authorize_url,
     oidc_discover,
+    oidc_end_session_url,
     oidc_exchange,
+    oidc_verify_logout_token,
+    parse_cas_logout_request,
 )
 
 logger = logging.getLogger(__name__)
@@ -64,6 +70,8 @@ _FLOW_COOKIE = "fim_sso_flow"
 _FLOW_TTL_SECONDS = 600
 _COOKIE_PATH = "/api/auth/sso"
 _USERNAME_UNSAFE = re.compile(r"[^A-Za-z0-9_.-]+")
+# The largest body an upstream logout notice may have.
+_MAX_LOGOUT_BODY = 64 * 1024
 
 
 class SignInRefused(Exception):
@@ -452,3 +460,197 @@ async def sign_in_with_identity(
         await db.commit()
         return _failed(refused.code)
     return await _finish_sign_in(db, user, method, _get_frontend_url())
+
+
+# ---------------------------------------------------------------------------
+# Signing out
+# ---------------------------------------------------------------------------
+
+
+def _end_local_sessions(user: User) -> None:
+    """Every session of *user* stops working: access tokens and the refresh token."""
+    user.refresh_token = None
+    user.refresh_token_expires_at = None
+    user.tokens_invalidated_at = datetime.now(UTC)
+
+
+@router.post("/logout")
+async def logout(
+    current_user: User = Depends(_require_session_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> dict[str, Any]:
+    """Sign out here and say where the provider's own session ends.
+
+    The account's sessions here are ended. If the account signed in through
+    a provider that has a logout address (an OIDC ``end_session_endpoint``,
+    a CAS ``/logout``), ``logout_url`` is where the browser goes next; the
+    provider sends it back to the sign-in page.
+    """
+    user = (await db.execute(select(User).where(User.id == current_user.id))).scalar_one()
+    rows = (
+        await db.execute(
+            select(ExternalIdentity, IdentityProvider)
+            .join(IdentityProvider, IdentityProvider.id == ExternalIdentity.provider_id)
+            .where(
+                ExternalIdentity.user_id == user.id,
+                IdentityProvider.provider_type.notin_(BUILTIN_PROVIDER_TYPES),
+                ExternalIdentity.session_ref.isnot(None)
+                | ExternalIdentity.id_token_hint.isnot(None),
+            )
+            .order_by(ExternalIdentity.last_login_at.desc())
+        )
+    ).all()
+
+    back_to = f"{_get_frontend_url()}/login"
+    logout_url: str | None = None
+    signed_out_of: list[str] = []
+    for link, provider in rows:
+        if logout_url is None:
+            config = dict(provider.config or {})
+            try:
+                if provider.provider_type == "oidc":
+                    meta = await oidc_discover(str(config.get("issuer", "")))
+                    logout_url = oidc_end_session_url(
+                        meta,
+                        config,
+                        id_token_hint=link.id_token_hint,
+                        post_logout_redirect_uri=back_to,
+                    )
+                elif provider.provider_type == "cas":
+                    logout_url = cas_logout_url(str(config.get("server_url", "")), back_to)
+            except SSOError as exc:
+                # The provider cannot be asked; signing out here still happens.
+                logger.warning("SSO logout: provider %s unavailable: %s", provider.id, exc.detail)
+        link.session_ref = None
+        link.id_token_hint = None
+        signed_out_of.append(provider.name)
+
+    _end_local_sessions(user)
+    await record_account(
+        db,
+        user,
+        actions.AUTH_SESSIONS_REVOKE,
+        detail="signed out" + (f"; provider={', '.join(signed_out_of)}" if signed_out_of else ""),
+    )
+    await db.commit()
+    return {"logout_url": logout_url}
+
+
+async def _upstream_logout(
+    db: AsyncSession, provider: IdentityProvider, links: list[ExternalIdentity], how: str
+) -> int:
+    """End the sessions of the accounts behind *links*; return how many accounts."""
+    ended = 0
+    for link in links:
+        user = await db.get(User, link.user_id)
+        link.session_ref = None
+        link.id_token_hint = None
+        if user is None:
+            continue
+        _end_local_sessions(user)
+        ended += 1
+        await audit.record(
+            actions.AUTH_SSO_LOGOUT,
+            actor=audit.system_actor("identity-provider"),
+            org_id=provider.org_id,
+            target_type="user",
+            target_id=user.id,
+            target_label=label_of(user),
+            detail=f"{how}; provider={provider.name} ({provider.provider_type})",
+            db=db,
+        )
+    await db.commit()
+    return ended
+
+
+async def _form_field(request: Request, name: str) -> str | None:
+    """One field of a small ``application/x-www-form-urlencoded`` body."""
+    body = await request.body()
+    if len(body) > _MAX_LOGOUT_BODY:
+        return None
+    try:
+        values = parse_qs(body.decode("utf-8")).get(name)
+    except UnicodeDecodeError:
+        return None
+    return values[0] if values else None
+
+
+@router.post("/{provider_id}/backchannel-logout")
+async def backchannel_logout(
+    provider_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> JSONResponse:
+    """OpenID Connect Back-Channel Logout: the provider says a session ended.
+
+    The caller is not signed in; what it says counts because the logout
+    token is signed by the provider's keys for this client.
+    """
+    no_store = {"Cache-Control": "no-store"}
+    refused = JSONResponse({"error": "invalid_request"}, status_code=400, headers=no_store)
+    provider = await db.get(IdentityProvider, provider_id)
+    logout_token = await _form_field(request, "logout_token")
+    if provider is None or provider.provider_type != "oidc" or not logout_token:
+        return refused
+    config = dict(provider.config or {})
+    try:
+        meta = await oidc_discover(str(config.get("issuer", "")))
+        subject, session = await oidc_verify_logout_token(meta, config, logout_token)
+    except SSOError as exc:
+        logger.warning("Back-channel logout refused for provider %s: %s", provider.id, exc.detail)
+        return refused
+
+    links: list[ExternalIdentity] = []
+    if subject:
+        link = await find_identity(db, provider.id, subject)
+        if link is not None:
+            links.append(link)
+    elif session:
+        links = list(
+            (
+                await db.execute(
+                    select(ExternalIdentity).where(
+                        ExternalIdentity.provider_id == provider.id,
+                        ExternalIdentity.session_ref == session,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    else:
+        return refused
+    await _upstream_logout(db, provider, links, "back-channel logout")
+    return JSONResponse({}, headers=no_store)
+
+
+@router.post("/{provider_id}/callback")
+async def cas_single_logout(
+    provider_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> JSONResponse:
+    """CAS single logout: the server posts the service ticket whose session ended.
+
+    The ticket is the proof: it was issued to one browser for one sign-in
+    here and is known only to the CAS server and this instance.
+    """
+    provider = await db.get(IdentityProvider, provider_id)
+    document = await _form_field(request, "logoutRequest")
+    ticket = parse_cas_logout_request(document) if document else None
+    if provider is None or provider.provider_type != "cas" or not ticket:
+        return JSONResponse({})
+    links = list(
+        (
+            await db.execute(
+                select(ExternalIdentity).where(
+                    ExternalIdentity.provider_id == provider.id,
+                    ExternalIdentity.session_ref == ticket[:255],
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    await _upstream_logout(db, provider, links, "CAS single logout")
+    return JSONResponse({})

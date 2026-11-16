@@ -629,6 +629,7 @@
       "workflow_template__update": "Update Workflow Template",
       "auth__oauth_signup": "Sign Up via OAuth",
       "auth__sso_signup": "Sign Up via Single Sign-On",
+      "auth__sso_logout": "Signed Out by Identity Provider",
       "identity_provider__create": "Create Identity Provider",
       "identity_provider__update": "Update Identity Provider",
       "identity_provider__delete": "Delete Identity Provider",

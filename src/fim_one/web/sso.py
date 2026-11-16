@@ -192,6 +192,10 @@ def _text(value: Any) -> str | None:
 # ---------------------------------------------------------------------------
 
 _discovery_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+_jwks_cache: dict[str, tuple[float, list[Any]]] = {}
+_JWKS_TTL_SECONDS = 300
+# How soon after reading the keys an unknown key id may trigger another read.
+_JWKS_MIN_REFETCH = 30
 
 
 def new_pkce_pair() -> tuple[str, str]:
@@ -203,6 +207,7 @@ def new_pkce_pair() -> tuple[str, str]:
 
 def clear_discovery_cache() -> None:
     _discovery_cache.clear()
+    _jwks_cache.clear()
 
 
 async def oidc_discover(issuer: str, *, fresh: bool = False) -> dict[str, Any]:
@@ -269,8 +274,37 @@ def oidc_authorize_url(
     return f"{endpoint}{'&' if '?' in endpoint else '?'}{urlencode(params)}"
 
 
+async def _jwks(jwks_uri: str, *, fresh: bool = False) -> list[Any]:
+    """The provider's signing keys, read at most once per TTL unless *fresh*."""
+    cached = _jwks_cache.get(jwks_uri)
+    now = time.monotonic()
+    if cached is not None and cached[0] > now and not fresh:
+        return cached[1]
+    if cached is not None and fresh and cached[0] - _JWKS_TTL_SECONDS + _JWKS_MIN_REFETCH > now:
+        # Just read: an unknown key id is not worth another request yet.
+        return cached[1]
+    resp = await _request("GET", jwks_uri)
+    if resp.status_code != 200:
+        raise SSOError("sso_provider_error", f"JWKS: HTTP {resp.status_code}")
+    try:
+        keys = list(jwt.PyJWKSet.from_dict(_json_object(resp, "JWKS")).keys)
+    except jwt.PyJWTError as exc:
+        raise SSOError("sso_provider_error", f"JWKS unusable: {exc}") from exc
+    _jwks_cache[jwks_uri] = (now + _JWKS_TTL_SECONDS, keys)
+    return keys
+
+
+def _matching_keys(keys: list[Any], kid: Any) -> list[Any]:
+    return [k for k in keys if kid is None or k.key_id == kid]
+
+
 async def _verify_id_token(
-    meta: dict[str, Any], client_id: str, id_token: str, *, nonce: str | None
+    meta: dict[str, Any],
+    client_id: str,
+    id_token: str,
+    *,
+    nonce: str | None,
+    require_subject: bool = True,
 ) -> dict[str, Any]:
     """Check signature, issuer, audience, expiry and nonce; return the claims."""
     try:
@@ -281,15 +315,12 @@ async def _verify_id_token(
     if algorithm not in _ID_TOKEN_ALGORITHMS:
         raise SSOError("sso_failed", f"ID token algorithm not accepted: {algorithm!r}")
 
-    resp = await _request("GET", str(meta["jwks_uri"]))
-    if resp.status_code != 200:
-        raise SSOError("sso_provider_error", f"JWKS: HTTP {resp.status_code}")
-    try:
-        keys = jwt.PyJWKSet.from_dict(_json_object(resp, "JWKS")).keys
-    except jwt.PyJWTError as exc:
-        raise SSOError("sso_provider_error", f"JWKS unusable: {exc}") from exc
     kid = header.get("kid")
-    candidates = [k for k in keys if kid is None or k.key_id == kid]
+    jwks_uri = str(meta["jwks_uri"])
+    candidates = _matching_keys(await _jwks(jwks_uri), kid)
+    if not candidates and kid is not None:
+        # The provider may have rotated its keys since they were last read.
+        candidates = _matching_keys(await _jwks(jwks_uri, fresh=True), kid)
     if not candidates or (kid is None and len(candidates) > 1):
         raise SSOError("sso_failed", f"no signing key for ID token (kid={kid!r})")
 
@@ -301,7 +332,9 @@ async def _verify_id_token(
             audience=client_id,
             issuer=str(meta["issuer"]),
             leeway=30,
-            options={"require": ["exp", "iat", "iss", "aud", "sub"]},
+            options={
+                "require": ["exp", "iat", "iss", "aud", *(["sub"] if require_subject else [])]
+            },
         )
     except jwt.PyJWTError as exc:
         raise SSOError("sso_failed", f"ID token rejected: {exc}") from exc
@@ -400,8 +433,9 @@ async def oidc_verify_logout_token(
 
     OpenID Connect Back-Channel Logout 1.0, section 2.6.
     """
+    # A logout token names the subject, the session, or both.
     claims = await _verify_id_token(
-        meta, str(config.get("client_id", "")), logout_token, nonce=None
+        meta, str(config.get("client_id", "")), logout_token, nonce=None, require_subject=False
     )
     events = claims.get("events")
     if not isinstance(events, dict) or (
