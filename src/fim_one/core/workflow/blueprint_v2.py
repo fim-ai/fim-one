@@ -201,9 +201,6 @@ _SECRET_HEADER_NAME = re.compile(
     r"|signature|apikey)(?:$|[-_])|api[-_]?key|access[-_]?key|auth[-_]?key|secret[-_]?key",
     re.IGNORECASE,
 )
-_HEADER_NAME = re.compile(
-    r"auth|cookie|key|token|secret|password|passwd|credential|signature", re.IGNORECASE
-)
 _HEADER_NAME = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")
 # The password of a URL's user-info (``//user:password@host``). Only in the
 # address itself: a URL quoted in the path or the query is not looked at.

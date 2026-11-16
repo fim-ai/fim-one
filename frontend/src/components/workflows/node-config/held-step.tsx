@@ -26,7 +26,8 @@ export const HELD_STEP_TYPES: readonly HeldStepType[] = [
 
 /** A new held step of *type*: that type's defaults, without an output name of its own. */
 export function newHeldStep(type: HeldStepType): HeldStep {
-  const { output_variable: _unused, ...data } = defaultNodeData(type)
+  const data: Record<string, unknown> = { ...defaultNodeData(type) }
+  delete data.output_variable
   return { type, data } as HeldStep
 }
 

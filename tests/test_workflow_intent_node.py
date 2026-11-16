@@ -131,12 +131,20 @@ class TestChoosing:
         ("answer", "handle", "name", "intent_id"),
         [
             ("2", "intent-ship", "Shipping", "ship"),
-            (" 1. Refund", "intent-refund", "Refund", "refund"),
+            (" 1 \n", "intent-refund", "Refund", "refund"),
             ("shipping", "intent-ship", "Shipping", "ship"),
             ("0", "source-default", "", ""),
             ("7", "source-default", "", ""),
             ("I am not sure", "source-default", "", ""),
-            ("#2 Shipping", "intent-ship", "Shipping", "ship"),
+            # Only an answer that is a whole positive number is read as one.
+            ("-1", "source-default", "", ""),
+            ("+1", "source-default", "", ""),
+            ("1.5", "source-default", "", ""),
+            ("1, 2", "source-default", "", ""),
+            ("1 or 2?", "source-default", "", ""),
+            ("1. Refund", "source-default", "", ""),
+            ("#2 Shipping", "source-default", "", ""),
+            ("\uff12", "source-default", "", ""),
             # Digits further in are not an answer (a model repeating the text).
             ("The customer ordered 2 items", "source-default", "", ""),
             ("", "source-default", "", ""),
