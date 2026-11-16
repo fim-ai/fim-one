@@ -157,6 +157,14 @@ async def scene(world: World) -> Scene:  # noqa: F811
             blueprint_snapshot={},
             status="failed",
         ),
+        # Gus is not a member of Acme: his run is not Acme's number.
+        WorkflowRun(
+            id=str(uuid.uuid4()),
+            workflow_id=workflow.id,
+            user_id=gus.id,
+            blueprint_snapshot={},
+            status="completed",
+        ),
     )
     return Scene(
         root=root,
@@ -235,7 +243,7 @@ class TestPlatformAdministrator:
         (flow,) = await _items(
             world, "/api/admin/asset-usage", scene.root, resource_type="workflow"
         )
-        assert (flow["calls"], flow["users"]) == (2, 2)
+        assert (flow["calls"], flow["users"]) == (3, 3)
 
         # A skill leaves no call record: no count, not a zero.
         (skill,) = await _items(world, "/api/admin/asset-usage", scene.root, resource_type="skill")
@@ -272,6 +280,10 @@ class TestOrganizationAdministrator:
         (crm,) = await _items(world, path, scene.ada, resource_type="connector")
         assert (crm["calls"], crm["users"], crm["subscribers"], crm["references"]) == (2, 2, 1, 1)
         assert _orgs(crm) == {"Acme": (1, 2)}
+
+        # A workflow's runs: the ones Acme's members started.
+        (flow,) = await _items(world, path, scene.ada, resource_type="workflow")
+        assert (flow["calls"], flow["users"]) == (2, 2)
 
     async def test_another_organization_sees_none_of_it(
         self, world: World, scene: Scene  # noqa: F811

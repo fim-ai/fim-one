@@ -16,7 +16,9 @@ Three readers, and what each is given is decided here:
 - ``org``: an administrator of one organization. The assets published to
   that organization, and only the numbers that carry its id: subscriptions
   made in it, calls made through its agents and workflows, references from
-  its agents and skills.
+  its agents and skills. A workflow run carries no organization, so a
+  workflow's runs are counted when one of the organization's members
+  started them.
 - ``owner``: any user, their own assets, every number.
 
 Only counts, names and times leave this module; no request, response or
@@ -36,7 +38,7 @@ from fim_one.db.models.agent import Agent
 from fim_one.db.models.connector import Connector
 from fim_one.db.models.connector_call_log import ConnectorCallLog
 from fim_one.db.models.mcp_server import MCPServer
-from fim_one.db.models.organization import Organization
+from fim_one.db.models.organization import Organization, OrgMembership
 from fim_one.db.models.resource_subscription import ResourceSubscription
 from fim_one.db.models.skill import Skill
 from fim_one.db.models.usage_ledger import UsageLedger
@@ -117,6 +119,11 @@ class AssetUsagePage:
     total: int
 
 
+def _member_ids(scope: UsageScope) -> Any:
+    """Subquery: the users who are members of the scope's organization."""
+    return select(OrgMembership.user_id).where(OrgMembership.org_id == scope.org_id)
+
+
 def _calls_by_org_query(resource_type: str, since: datetime, scope: UsageScope) -> Any | None:
     """``(resource_id, org_id, calls, users, last_used_at)`` per asset and organization.
 
@@ -124,7 +131,7 @@ def _calls_by_org_query(resource_type: str, since: datetime, scope: UsageScope) 
     type that leaves no call record.
     """
     if resource_type == "agent":
-        query = (
+        query: Any = (
             select(
                 UsageLedger.agent_id.label("resource_id"),
                 UsageLedger.org_id.label("org_id"),
@@ -143,9 +150,11 @@ def _calls_by_org_query(resource_type: str, since: datetime, scope: UsageScope) 
             query = query.where(UsageLedger.org_id == scope.org_id)
         return query
     if resource_type == "workflow":
-        # A run does not name an organization; its workflow does, and an
-        # organization is only listed the workflows published to it.
-        return (
+        # A run does not name an organization; its workflow does. For an
+        # organization, the runs counted are those its members started: a
+        # workflow run by its owner before it was published there, or by
+        # subscribers of another organization, is not this one's number.
+        query = (
             select(
                 WorkflowRun.workflow_id.label("resource_id"),
                 Workflow.org_id.label("org_id"),
@@ -157,6 +166,9 @@ def _calls_by_org_query(resource_type: str, since: datetime, scope: UsageScope) 
             .where(WorkflowRun.created_at >= since, history_run_clause())
             .group_by(WorkflowRun.workflow_id, Workflow.org_id)
         )
+        if scope.kind == "org":
+            query = query.where(WorkflowRun.user_id.in_(_member_ids(scope)))
+        return query
     if resource_type in ("connector", "mcp_server"):
         column = (
             ConnectorCallLog.connector_id
@@ -183,7 +195,7 @@ def _calls_by_org_query(resource_type: str, since: datetime, scope: UsageScope) 
 def _users_query(resource_type: str, since: datetime, scope: UsageScope) -> Any | None:
     """``(resource_id, users)``: distinct callers of each asset over all organizations."""
     if resource_type == "agent":
-        query = (
+        query: Any = (
             select(
                 UsageLedger.agent_id.label("resource_id"),
                 func.count(distinct(UsageLedger.user_id)).label("users"),
@@ -199,7 +211,7 @@ def _users_query(resource_type: str, since: datetime, scope: UsageScope) -> Any 
             query = query.where(UsageLedger.org_id == scope.org_id)
         return query
     if resource_type == "workflow":
-        return (
+        query = (
             select(
                 WorkflowRun.workflow_id.label("resource_id"),
                 func.count(distinct(WorkflowRun.user_id)).label("users"),
@@ -207,6 +219,9 @@ def _users_query(resource_type: str, since: datetime, scope: UsageScope) -> Any 
             .where(WorkflowRun.created_at >= since, history_run_clause())
             .group_by(WorkflowRun.workflow_id)
         )
+        if scope.kind == "org":
+            query = query.where(WorkflowRun.user_id.in_(_member_ids(scope)))
+        return query
     if resource_type in ("connector", "mcp_server"):
         column = (
             ConnectorCallLog.connector_id
