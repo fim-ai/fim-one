@@ -949,20 +949,16 @@ async def ldap_sign_in(
         await _hand_back()
         await db.commit()
         raise AppError("sso_provider_error", status_code=502) from exc
-    if located is None:
-        # As long as a known name with a wrong password takes.
-        await asyncio.to_thread(
-            sso_ldap.decoy_bind, config, body.password, internal_ok=internal_ok(provider)
-        )
-        raise await _refuse("wrong_password")
-
     if limit:
         # Per entry: the limit that holds however the name was spelled, and
-        # whichever attribute of the entry the filter matched it by.
+        # whichever attribute of the entry the filter matched it by. A name
+        # that finds nobody gets a count of its own in the same place, so
+        # that it costs the same work as one that finds somebody.
+        counted = located.dn if located is not None else f"nobody:{_folded(username)}"
         entry_unit = await claim_from_window(
             db,
             scope="sso-ldap-entry",
-            key=f"{provider.id}:{hashlib.sha256(_folded(located.dn).encode('utf-8')).hexdigest()}",
+            key=f"{provider.id}:{hashlib.sha256(_folded(counted).encode('utf-8')).hexdigest()}",
             limit=limit,
             window=window,
         )
@@ -970,10 +966,21 @@ async def ldap_sign_in(
         if entry_unit is None:
             # Not told apart from an unknown name by how long it takes.
             await asyncio.to_thread(
-                sso_ldap.decoy_bind, config, body.password, server=located.server
+                sso_ldap.decoy_bind,
+                config,
+                body.password,
+                server=located.server if located is not None else None,
+                internal_ok=internal_ok(provider),
             )
             raise await _refuse("account_locked")
         units.append(entry_unit)
+
+    if located is None:
+        # As long as a known name with a wrong password takes.
+        await asyncio.to_thread(
+            sso_ldap.decoy_bind, config, body.password, internal_ok=internal_ok(provider)
+        )
+        raise await _refuse("wrong_password")
 
     if not await asyncio.to_thread(sso_ldap.verify, config, located, body.password):
         raise await _refuse("wrong_password")
