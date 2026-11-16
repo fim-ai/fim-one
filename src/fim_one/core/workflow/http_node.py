@@ -386,6 +386,12 @@ class HttpRequestExecutor:
             value = await _filled_text(store, written, f"The '{name}' header", filled)
             if "\r" in value or "\n" in value:
                 raise _StepFailed(f"The '{name}' header may not contain a line break")
+            if not value.isascii():
+                # The client would refuse it with an encoding error.
+                raise _StepFailed(
+                    f"The '{name}' header may only contain ASCII characters; "
+                    "percent-encode or Base64-encode the value"
+                )
             # Header names are not case-sensitive: one given again in
             # another case (refused when the workflow is saved) or one of
             # the step's own replaces the earlier one.

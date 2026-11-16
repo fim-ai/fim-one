@@ -326,6 +326,24 @@ class TestRequest:
         assert [v for k, v in raw if k.lower() == b"accept-encoding"] == [b"gzip"]
         assert [v for k, v in raw if k.lower() == b"x-tag"] == [b"second"]
 
+    async def test_a_header_value_that_is_not_ascii_fails_before_sending(
+        self, monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]
+    ) -> None:
+        _serve(monkeypatch, sent, lambda r: httpx.Response(200, text="ok"))
+        result, _ = await _run(
+            _node(
+                url="https://api.example.com/x",
+                headers=[{"name": "X-Name", "value": "{{input.name}}"}],
+            ),
+            await _store_with({"input.name": "Zoë"}),
+        )
+        assert result.status == NodeStatus.FAILED
+        assert result.error == (
+            "The 'X-Name' header may only contain ASCII characters; "
+            "percent-encode or Base64-encode the value"
+        )
+        assert sent == []
+
     async def test_compression_is_not_asked_for(
         self, monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]
     ) -> None:
