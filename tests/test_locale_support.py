@@ -62,7 +62,7 @@ class TestLocaleSchemas:
     def test_accepts_every_supported_locale(
         self, model: type[BaseModel], base: dict[str, Any], locale: str
     ) -> None:
-        assert getattr(model(**base, locale=locale), "locale") == locale
+        assert getattr(model(**base, locale=locale), "locale") == locale  # noqa: B009
 
     @pytest.mark.parametrize(("model", "base"), _LOCALE_SCHEMAS)
     @pytest.mark.parametrize("value", BAD_VALUES)
@@ -79,7 +79,8 @@ class TestLocaleSchemas:
 class TestPreferredLanguage:
     @pytest.mark.parametrize("value", ["auto", *SUPPORTED_LOCALES])
     def test_accepts(self, value: str) -> None:
-        assert UpdateProfileRequest.model_validate({"preferred_language": value}).preferred_language == value
+        parsed = UpdateProfileRequest.model_validate({"preferred_language": value})
+        assert parsed.preferred_language == value
 
     @pytest.mark.parametrize("value", BAD_VALUES)
     def test_rejects(self, value: str) -> None:
