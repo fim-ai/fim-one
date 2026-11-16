@@ -137,26 +137,30 @@ async def list_mcp_hub(
         return McpHubPage(items=[], total=total)
     ids = [s.id for s in servers]
 
-    # The latest call of each listed server, whenever it was.
-    ranked = (
-        select(
-            ConnectorCallLog.mcp_server_id.label("server_id"),
-            ConnectorCallLog.created_at.label("created_at"),
-            ConnectorCallLog.success.label("success"),
-            ConnectorCallLog.error_message.label("error_message"),
-            func.row_number()
-            .over(
-                partition_by=ConnectorCallLog.mcp_server_id,
-                order_by=(ConnectorCallLog.created_at.desc(), ConnectorCallLog.id.desc()),
-            )
-            .label("position"),
-        )
-        .where(*call_conditions, ConnectorCallLog.mcp_server_id.in_(ids))
-        .subquery()
+    # The latest call of each listed server, whenever it was: one row
+    # looked up per server, not every call of the listed servers ranked.
+    latest_id = (
+        select(ConnectorCallLog.id)
+        .where(*call_conditions, ConnectorCallLog.mcp_server_id == MCPServer.id)
+        .order_by(ConnectorCallLog.created_at.desc(), ConnectorCallLog.id.desc())
+        .limit(1)
+        .correlate(MCPServer)
+        .scalar_subquery()
     )
     latest: dict[str, Any] = {
         row.server_id: row
-        for row in (await db.execute(select(ranked).where(ranked.c.position == 1))).all()
+        for row in (
+            await db.execute(
+                select(
+                    MCPServer.id.label("server_id"),
+                    ConnectorCallLog.created_at.label("created_at"),
+                    ConnectorCallLog.success.label("success"),
+                    ConnectorCallLog.error_message.label("error_message"),
+                )
+                .join(ConnectorCallLog, ConnectorCallLog.id == latest_id)
+                .where(MCPServer.id.in_(ids))
+            )
+        ).all()
     }
 
     refusals = await stdio_refusals(db, servers)
