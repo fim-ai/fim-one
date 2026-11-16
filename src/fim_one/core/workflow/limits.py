@@ -17,6 +17,15 @@ HTTP_MAX_RESPONSE_BYTES: Final = 5 * 1024 * 1024  # 5 MB
 HTTP_MAX_REQUEST_BODY_BYTES: Final = 1024 * 1024  # 1 MB, after variables are filled in
 HTTP_MAX_REDIRECTS: Final = 5
 HTTP_MAX_HEADERS: Final = 50
+# Headers the step sets itself (from the address and the body). An author's
+# value for one would contradict what is actually sent.
+HTTP_RESERVED_HEADERS: Final = frozenset(
+    {"host", "content-length", "transfer-encoding", "connection"}
+)
+# A value filled in from a variable is masked in the step's error text when
+# it is at least this long; shorter ones ("1", "en") are not secrets and
+# masking them would leave the text unreadable.
+HTTP_MASKED_VALUE_MIN_CHARS: Final = 4
 
 # -- Batch step ---------------------------------------------------------------
 

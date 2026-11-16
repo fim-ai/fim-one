@@ -30,10 +30,12 @@ from fim_one.core.security import get_safe_async_client, resolve_and_check
 from .limits import (
     HTTP_DEFAULT_RESPONSE_BYTES,
     HTTP_DEFAULT_TIMEOUT_SECONDS,
+    HTTP_MASKED_VALUE_MIN_CHARS,
     HTTP_MAX_REDIRECTS,
     HTTP_MAX_REQUEST_BODY_BYTES,
     HTTP_MAX_RESPONSE_BYTES,
     HTTP_MAX_TIMEOUT_SECONDS,
+    HTTP_RESERVED_HEADERS,
 )
 from .node_gates import HTTP_REQUEST_DISABLED_DETAIL, http_request_enabled
 from .nodes import (
@@ -99,8 +101,34 @@ async def _check_address(url: httpx.URL) -> None:
         raise _Refused(str(refused), "blocked_address") from None
 
 
-async def _filled_text(store: VariableStore, written: str, what: str) -> str:
+def _as_filled(value: Any) -> str:
+    """A variable's value as the text a reference to it is filled in with."""
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+
+
+def _masked(text: str, filled: set[str]) -> str:
+    """*text* with the values this request was filled in with written ``***``.
+
+    The other side may answer with what it was sent (an error page that
+    quotes the request, an echo of a header), and the step's error text is
+    stored with the run. A value is looked for as it is, as it stands in
+    JSON and as it was percent-encoded into the address.
+    """
+    forms: set[str] = set()
+    for value in filled:
+        if len(value) < HTTP_MASKED_VALUE_MIN_CHARS:
+            continue
+        forms.update((value, json.dumps(value, ensure_ascii=False)[1:-1], quote(value, safe="")))
+    # Longest first: a value that contains another is masked whole.
+    for form in sorted(forms, key=len, reverse=True):
+        text = text.replace(form, "***")
+    return text
+
+
+async def _filled_text(store: VariableStore, written: str, what: str, filled: set[str]) -> str:
     """*written* with its ``{{variable}}`` references filled in.
+
+    The values are added to *filled*.
 
     A reference nothing has set fails the step: the text ``{{env.API_TOKEN}}``
     is never what a request should carry. That is the case of a secret kept
@@ -109,12 +137,14 @@ async def _filled_text(store: VariableStore, written: str, what: str) -> str:
     """
     for reference in VARIABLE_REFERENCE.finditer(written):
         name = reference.group(1)
-        if await store.resolve(name, _NO_VALUE) in (_NO_VALUE, None):
+        value = await store.resolve(name, _NO_VALUE)
+        if value is _NO_VALUE or value is None:
             raise _StepFailed(f"{what} refers to {{{{{name}}}}}, which has no value in this run")
+        filled.add(_as_filled(value))
     return await store.interpolate(written)
 
 
-async def _filled_url(store: VariableStore, written: str) -> str:
+async def _filled_url(store: VariableStore, written: str, filled: set[str]) -> str:
     """The URL with its references filled in.
 
     A reference the URL starts with is taken as written (it holds an
@@ -129,7 +159,8 @@ async def _filled_url(store: VariableStore, written: str) -> str:
         value = await store.resolve(name, _NO_VALUE)
         if value is _NO_VALUE or value is None:
             raise _StepFailed(f"The URL refers to {{{{{name}}}}}, which has no value in this run")
-        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+        text = _as_filled(value)
+        filled.add(text)
         out.append(written[at : reference.start()])
         out.append(text if reference.start() == 0 else quote(text, safe=""))
         at = reference.end()
@@ -137,13 +168,15 @@ async def _filled_url(store: VariableStore, written: str) -> str:
     return "".join(out)
 
 
-async def _filled_body(store: VariableStore, written: str) -> str:
+async def _filled_body(store: VariableStore, written: str, filled: set[str]) -> str:
     for reference in VARIABLE_REFERENCE.finditer(written):
         name = reference.group(1)
-        if await store.resolve(name, _NO_VALUE) in (_NO_VALUE, None):
+        value = await store.resolve(name, _NO_VALUE)
+        if value is _NO_VALUE or value is None:
             raise _StepFailed(
                 f"The body refers to {{{{{name}}}}}, which has no value in this run"
             )
+        filled.add(_as_filled(value))
     # A JSON body keeps its shape: a value cannot end a string or add a key.
     as_json = await _filled_json_text(store, written)
     return as_json if as_json is not None else await store.interpolate(written)
@@ -230,8 +263,10 @@ class HttpRequestExecutor:
             return failure(HTTP_REQUEST_DISABLED_DETAIL)
 
         calls: list[dict[str, Any]] = []
+        # The values the request was filled in with, for the error text.
+        filled: set[str] = set()
         try:
-            status_code, headers, body = await self._send(node, store, calls)
+            status_code, headers, body = await self._send(node, store, calls, filled)
         except _StepFailed as step_failed:
             return failure(step_failed.detail)
         except TimeoutError:
@@ -256,7 +291,8 @@ class HttpRequestExecutor:
         output = {"status_code": status_code, "headers": headers, "body": body}
         if status_code >= 400 and node.data.get("fail_on_error_status", True):
             preview = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)
-            return failure(f"HTTP {status_code}: {preview[:_ERROR_BODY_PREVIEW]}")
+            # Masked before it is cut: a value cut in half would not match.
+            return failure(f"HTTP {status_code}: {_masked(preview, filled)[:_ERROR_BODY_PREVIEW]}")
 
         await _store_output(node, store, output)
         await store.set(f"{node.id}.status_code", status_code)
@@ -271,11 +307,17 @@ class HttpRequestExecutor:
         )
 
     async def _send(
-        self, node: WorkflowNodeDef, store: VariableStore, calls: list[dict[str, Any]]
+        self,
+        node: WorkflowNodeDef,
+        store: VariableStore,
+        calls: list[dict[str, Any]],
+        filled: set[str],
     ) -> tuple[int, dict[str, str], Any]:
         """Send the request; return ``(status, headers, body)``.
 
-        Each request that is attempted adds its call record to *calls*.
+        Each request that is attempted adds its call record to *calls*, and
+        each variable value the request is filled in with is added to
+        *filled*.
         """
         data = node.data
         method = str(data.get("method") or "GET").upper()
@@ -297,7 +339,7 @@ class HttpRequestExecutor:
         )
         follow = bool(data.get("follow_redirects", True))
 
-        url = await _filled_url(store, written_url)
+        url = await _filled_url(store, written_url, filled)
         headers: dict[str, str] = dict(_OWN_HEADERS)
         # What is left of them once a redirect leaves the first origin.
         cross_origin_headers: dict[str, str] = dict(_OWN_HEADERS)
@@ -305,8 +347,12 @@ class HttpRequestExecutor:
             if not isinstance(header, dict) or not header.get("name"):
                 continue
             name = str(header["name"])
+            if name.lower() in HTTP_RESERVED_HEADERS:
+                # Refused when the workflow is saved; one stored anyway is
+                # not sent. The step sets these from the address and body.
+                continue
             written = str(header.get("value") or "")
-            value = await _filled_text(store, written, f"The '{name}' header")
+            value = await _filled_text(store, written, f"The '{name}' header", filled)
             if "\r" in value or "\n" in value:
                 raise _StepFailed(f"The '{name}' header may not contain a line break")
             headers[name] = value
@@ -316,7 +362,7 @@ class HttpRequestExecutor:
         content: bytes | None = None
         written_body = str(data.get("body") or "")
         if written_body and method not in ("GET", "HEAD"):
-            body_text = await _filled_body(store, written_body)
+            body_text = await _filled_body(store, written_body, filled)
             content = body_text.encode("utf-8")
             if len(content) > HTTP_MAX_REQUEST_BODY_BYTES:
                 raise _StepFailed(
@@ -377,7 +423,14 @@ class HttpRequestExecutor:
                             call["success"] = response.status_code < 400
                             return (
                                 response.status_code,
-                                {k.lower(): v for k, v in response.headers.items()},
+                                # Without the cookies the other side set:
+                                # they are session secrets, and the step's
+                                # headers are a variable of the run.
+                                {
+                                    k.lower(): v
+                                    for k, v in response.headers.items()
+                                    if k.lower() not in ("set-cookie", "set-cookie2")
+                                },
                                 _decoded(raw, response),
                             )
                         call["success"] = True

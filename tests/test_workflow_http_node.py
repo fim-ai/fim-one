@@ -141,6 +141,13 @@ class TestSaving:
             ({"headers": [{"name": "Accept", "value": "a\r\nX: y"}]}, "headers.0.value"),
             ({"url": "ftp://example.com/file"}, "url"),
             ({"url": "https://user:hunter2@example.com/"}, "url"),
+            # A variable for the user name does not make the password one.
+            ({"url": "https://{{env.USER}}:hunter2@example.com/"}, "url"),
+            ({"url": "{{env.SCHEME}}://user:hunter2@example.com/"}, "url"),
+            ({"headers": [{"name": "Host", "value": "other.example.com"}]}, "headers.0.name"),
+            ({"headers": [{"name": "content-length", "value": "5"}]}, "headers.0.name"),
+            ({"headers": [{"name": "Transfer-Encoding", "value": "chunked"}]}, "headers.0.name"),
+            ({"headers": [{"name": "Connection", "value": "keep-alive"}]}, "headers.0.name"),
             ({"method": "TRACE"}, "method"),
             ({"timeout_seconds": 121}, "timeout_seconds"),
             ({"timeout_seconds": 0}, "timeout_seconds"),
@@ -185,6 +192,15 @@ class TestSaving:
 
     def test_a_password_in_the_url_may_come_from_a_variable(self) -> None:
         normalize_for_save(_blueprint({"url": "https://user:{{env.PASSWORD}}@example.com/"}))
+        normalize_for_save(_blueprint({"url": "https://{{env.U}}:{{env.P}}@example.com/"}))
+        # No password, and a colon that is a port or part of the path.
+        normalize_for_save(_blueprint({"url": "https://user@example.com:8443/a:b@c"}))
+        normalize_for_save(_blueprint({"url": "https://example.com/?next=http://a:b@c"}))
+
+    def test_a_refused_reserved_header_says_why(self) -> None:
+        with pytest.raises(BlueprintSchemaError) as refused:
+            normalize_for_save(_blueprint({"headers": [{"name": "Host", "value": "x"}]}))
+        assert "'Host' header is set by the step itself" in refused.value.errors[0]["message"]
 
 
 # ---------------------------------------------------------------------------
@@ -345,6 +361,138 @@ class TestLimits:
         result, _ = await _run(_node(url="https://api.example.com/?key={{env.KEY}}"), store)
         assert result.status == NodeStatus.FAILED
         assert "s3cret" not in (result.error or "")
+
+
+class TestWhatTheStepKeepsToItself:
+    async def test_reserved_headers_stored_anyway_are_not_sent(
+        self, monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]
+    ) -> None:
+        """A blueprint stored without passing the save check."""
+        _serve(monkeypatch, sent, lambda r: httpx.Response(200, text="ok"))
+        result, _ = await _run(
+            _node(
+                method="POST",
+                url="https://api.example.com/x",
+                body="hello",
+                headers=[
+                    {"name": "Host", "value": "internal.example.net"},
+                    {"name": "Content-Length", "value": "9999"},
+                    {"name": "Transfer-Encoding", "value": "chunked"},
+                    {"name": "connection", "value": "upgrade"},
+                    {"name": "X-Kept", "value": "yes"},
+                ],
+            )
+        )
+        assert result.status == NodeStatus.COMPLETED, result.error
+        (request,) = sent
+        assert request.headers["host"] == "api.example.com"
+        assert request.headers["content-length"] == "5"
+        assert "transfer-encoding" not in request.headers
+        assert request.headers.get("connection") != "upgrade"
+        assert request.headers["x-kept"] == "yes"
+
+    async def test_the_cookies_the_other_side_sets_are_not_stored(
+        self, monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]
+    ) -> None:
+        _serve(
+            monkeypatch,
+            sent,
+            lambda r: httpx.Response(
+                200,
+                headers=[("Set-Cookie", "sid=abc123; HttpOnly"), ("X-Trace", "t-1")],
+                text="ok",
+            ),
+        )
+        result, store = await _run(_node(url="https://api.example.com/x"))
+        assert result.status == NodeStatus.COMPLETED, result.error
+        headers = await store.get("http_1.headers")
+        assert "set-cookie" not in headers
+        assert headers["x-trace"] == "t-1"
+        assert "set-cookie" not in (await store.get("http_1.output"))["headers"]
+
+    async def test_an_error_answer_that_quotes_the_request_is_masked(
+        self, monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]
+    ) -> None:
+        """The first 300 characters of a 4xx/5xx body go into the step's
+        error, which is stored with the run. Whatever the request was
+        filled in with is written ``***`` there, in each form it was sent."""
+
+        def echo(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                500,
+                json={
+                    "auth": request.headers["authorization"],
+                    "custom": request.headers["x-anything"],
+                    "url": str(request.url),
+                    "body": request.content.decode(),
+                },
+            )
+
+        _serve(monkeypatch, sent, echo)
+        store = VariableStore(env_vars={"TOKEN": "tok-s3cret", "KEY": 'k"e y/1'})
+        await store.set("input.q", "ordinary words")
+        await store.set("input.n", 7)
+        result, _ = await _run(
+            _node(
+                method="POST",
+                url="https://api.example.com/find?key={{env.KEY}}&n={{input.n}}",
+                headers=[
+                    {"name": "Authorization", "value": "Bearer {{env.TOKEN}}"},
+                    {"name": "X-Anything", "value": "{{env.KEY}}"},
+                ],
+                body='{"q": "{{input.q}}", "key": "{{env.KEY}}"}',
+            ),
+            store,
+        )
+        assert result.status == NodeStatus.FAILED
+        error = result.error or ""
+        assert error.startswith("HTTP 500: ")
+        assert "Bearer ***" in error
+        for secret in ("tok-s3cret", 'k"e y/1', 'k\\"e y/1', "k%22e%20y%2F1", "ordinary words"):
+            assert secret not in error
+        # A short value ("7") is left alone: it is not a secret.
+        assert "n=7" in error
+
+    async def test_a_value_cut_by_the_300_characters_is_still_masked(
+        self, monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]
+    ) -> None:
+        _serve(
+            monkeypatch,
+            sent,
+            lambda r: httpx.Response(403, text="x" * 295 + r.headers["x-token"]),
+        )
+        result, _ = await _run(
+            _node(
+                url="https://api.example.com/x",
+                headers=[{"name": "X-Token", "value": "{{env.TOKEN}}"}],
+            ),
+            VariableStore(env_vars={"TOKEN": "tok-s3cret-long-value"}),
+        )
+        assert result.status == NodeStatus.FAILED
+        assert result.error == "HTTP 403: " + "x" * 295 + "***"
+
+    async def test_an_answer_stored_as_output_is_not_masked(
+        self, monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]
+    ) -> None:
+        """Only the error text is. With the failure switched off the answer
+        is the step's output, as the other side gave it."""
+        _serve(monkeypatch, sent, lambda r: httpx.Response(500, text="got " + r.headers["x-k"]))
+        result, store = await _run(
+            _node(
+                url="https://api.example.com/x",
+                fail_on_error_status=False,
+                headers=[{"name": "X-K", "value": "{{input.k}}"}],
+            ),
+            await _store_with({"input.k": "value-1"}),
+        )
+        assert result.status == NodeStatus.COMPLETED
+        assert await store.get("http_1.body") == "got value-1"
+
+
+async def _store_with(variables: dict[str, Any]) -> VariableStore:
+    store = VariableStore()
+    await store.set_many(variables)
+    return store
 
 
 class TestOutboundAddress:

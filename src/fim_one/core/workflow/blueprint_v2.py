@@ -46,6 +46,7 @@ from .limits import (
     HTTP_DEFAULT_TIMEOUT_SECONDS,
     HTTP_MAX_HEADERS,
     HTTP_MAX_RESPONSE_BYTES,
+    HTTP_RESERVED_HEADERS,
     HTTP_MAX_TIMEOUT_SECONDS,
 )
 from .types import NodeType
@@ -204,7 +205,9 @@ _HEADER_NAME = re.compile(
     r"auth|cookie|key|token|secret|password|passwd|credential|signature", re.IGNORECASE
 )
 _HEADER_NAME = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")
-_URL_WITH_PASSWORD = re.compile(r"^[a-z][a-z0-9+.-]*://[^/?#@]*:[^/?#@]*@", re.IGNORECASE)
+# The password of a URL's user-info (``//user:password@host``). Only in the
+# address itself: a URL quoted in the path or the query is not looked at.
+_URL_PASSWORD = re.compile(r"^[^/?#]*://[^/?#@]*:([^/?#@]*)@")
 
 
 def is_secret_header(name: str) -> bool:
@@ -223,6 +226,11 @@ class HttpHeader(BaseModel):
     def _name_is_a_header_name(cls, name: str) -> str:
         if not _HEADER_NAME.fullmatch(name):
             raise ValueError("is not a valid HTTP header name")
+        if name.lower() in HTTP_RESERVED_HEADERS:
+            raise ValueError(
+                f"the '{name}' header is set by the step itself (from the address and "
+                "the body) and may not be given"
+            )
         return name
 
     @field_validator("value")
@@ -267,17 +275,18 @@ class HttpRequestNodeData(NodeDataBase):
     @classmethod
     def _url_is_http(cls, url: str) -> str:
         written = url.strip()
-        if not written or written.startswith("{{"):
-            return url
-        if not written.lower().startswith(("http://", "https://")):
-            raise ValueError("must start with http:// or https://")
-        if _URL_WITH_PASSWORD.match(written) and not VARIABLE_REFERENCE.search(
-            written.split("@", 1)[0]
-        ):
+        # The password itself has to come from a variable: a variable for
+        # the user name beside a password typed in does not make it one.
+        password = _URL_PASSWORD.match(written)
+        if password and password.group(1) and not VARIABLE_REFERENCE.search(password.group(1)):
             raise ValueError(
                 "may not contain a password as plain text: store it as a workflow "
                 "environment variable and refer to it, for example {{env.API_PASSWORD}}"
             )
+        if not written or written.startswith("{{"):
+            return url
+        if not written.lower().startswith(("http://", "https://")):
+            raise ValueError("must start with http:// or https://")
         return url
 
 
