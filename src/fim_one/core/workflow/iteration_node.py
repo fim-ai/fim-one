@@ -23,6 +23,8 @@ import re
 import time
 from typing import Any
 
+from fim_one.core.assembly.errors import TOKEN_QUOTA_EXCEEDED
+
 from .blueprint_v2 import NODE_TYPES_BY_NAME, SUB_STEP_TYPES
 from .limits import (
     BATCH_MAX_CONCURRENCY,
@@ -155,6 +157,68 @@ async def _items(store: VariableStore, written: str) -> list[Any]:
     return value
 
 
+def _tokens_spent(context: ExecutionContext) -> int:
+    """Tokens the run's steps have used so far, by the run's own count."""
+    tracker = context.usage_tracker
+    if tracker is None:
+        return 0
+    try:
+        return int(tracker.get_summary().total_tokens or 0)
+    except Exception:
+        return 0
+
+
+class TokenBudget:
+    """The quota of whoever the run executes as, watched from inside a step.
+
+    The run was admitted once, before its first step. A Batch or Loop step
+    can spend many times what one step does, so it reads the user's usage
+    and cap when it starts and then, before each item, adds what the run
+    has used since by its own count: no further query. An item in progress
+    when the cap is reached finishes; no further one starts.
+    """
+
+    def __init__(self, quota: Any, context: ExecutionContext) -> None:
+        self._quota = quota
+        self._context = context
+        self._spent_at_start = _tokens_spent(context)
+
+    @classmethod
+    async def at_start(cls, context: ExecutionContext) -> TokenBudget:
+        from fim_one.core.assembly.quota import quota_status
+
+        principal = context.call_context.principal if context.call_context else None
+        user_id = (principal.user_id if principal is not None else None) or context.user_id
+        try:
+            quota: Any = await quota_status(user_id)
+        except Exception as unreadable:
+            # The run was admitted; without the numbers it goes on unchecked
+            # (as a batch of runs does). A context built by hand has no
+            # quota backend at all.
+            logger.info(
+                "Quota of user %s not read (%s); run %s is not checked between items",
+                user_id,
+                type(unreadable).__name__,
+                context.run_id,
+            )
+            quota = None
+        return cls(quota, context)
+
+    def used_up(self) -> bool:
+        if self._quota is None:
+            return False
+        spent = _tokens_spent(self._context) - self._spent_at_start
+        return bool(self._quota.exhausted_after(max(spent, 0)))
+
+
+def quota_used_up(done: int, total: int, what: str) -> str:
+    """The failure of a step that stopped because the quota was used up."""
+    return (
+        f"The token quota was used up ({TOKEN_QUOTA_EXCEEDED}) after {done} of {total} "
+        f"{what} completed; the rest were not run."
+    )
+
+
 async def run_is_over(context: ExecutionContext) -> str | None:
     """Why no further item should start, or ``None`` to go on."""
     if context.cancel_event is not None and context.cancel_event.is_set():
@@ -229,18 +293,24 @@ class IterationExecutor:
         outputs: list[Any] = [None] * len(items)
         errors: dict[int, str] = {}
         # Set once no further item should start: a failure in "stop" mode,
-        # a cancelled or closed run, or outputs over the size limit.
+        # a cancelled or closed run, a used-up quota, or outputs over the
+        # size limit.
         stopped: dict[str, str] = {}
         output_bytes = 0
+        completed = 0
         next_index = iter(range(len(items)))
+        budget = await TokenBudget.at_start(context)
 
         async def worker() -> None:
-            nonlocal output_bytes
+            nonlocal output_bytes, completed
             for index in next_index:
                 if stopped:
                     return
                 if (over := await run_is_over(context)) is not None:
                     stopped.setdefault("reason", over)
+                    return
+                if budget.used_up():
+                    stopped.setdefault("reason", quota_used_up(completed, len(items), "items"))
                     return
                 variables = {**shared, **item_variables(node.id, items[index], index)}
                 try:
@@ -260,6 +330,7 @@ class IterationExecutor:
                     )
                     return
                 outputs[index] = output
+                completed += 1
 
         # Cancelling this step cancels the items in progress with it.
         await asyncio.gather(*(worker() for _ in range(min(concurrency, len(items)) or 1)))
@@ -359,9 +430,12 @@ class LoopExecutor:
         output_bytes = 0
         previous: Any = ""
         met = False
+        budget = await TokenBudget.at_start(context)
         for index in range(rounds):
             if (over := await run_is_over(context)) is not None:
                 return failure(over)
+            if budget.used_up():
+                return failure(quota_used_up(index, rounds, "rounds"))
             variables = {**shared, **round_variables(node.id, index, previous)}
             try:
                 output = await run_held_step(node, step_type, step_data, variables, context)

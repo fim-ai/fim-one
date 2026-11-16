@@ -514,3 +514,127 @@ class TestInARun:
         name, data = events[-1]
         assert name == "run_completed", data
         assert data["outputs"] == {"answers": ["a!", "b!"]}
+
+
+class _Spending:
+    """A held step that uses 50 tokens per item, on the run's own tracker."""
+
+    def __init__(self) -> None:
+        self.seen: list[Any] = []
+
+    async def execute(
+        self, node: WorkflowNodeDef, store: VariableStore, context: ExecutionContext
+    ) -> NodeResult:
+        self.seen.append(await store.get("index"))
+        await asyncio.sleep(0.01)
+        await context.usage_tracker.record(
+            {"prompt_tokens": 50, "completion_tokens": 0, "total_tokens": 50}
+        )
+        await store.set(f"{node.id}.output", "ok")
+        return NodeResult(node_id=node.id, status=NodeStatus.COMPLETED)
+
+
+class TestQuotaBetweenItems:
+    """The run was admitted once. A list of 100 items can spend many times
+    what was left of the quota then, so it is looked at before each item."""
+
+    @pytest.fixture
+    def spending(self, monkeypatch: pytest.MonkeyPatch) -> _Spending:
+        held = _Spending()
+        monkeypatch.setattr(iteration_node, "get_executor", lambda node_type: held)
+        return held
+
+    @staticmethod
+    def _quota(monkeypatch: pytest.MonkeyPatch, used: int, cap: int) -> list[str]:
+        from fim_one.core.assembly import quota
+        from fim_one.core.assembly.quota import QuotaStatus
+
+        readings: list[str] = []
+
+        async def status(user_id: str, **_: Any) -> QuotaStatus:
+            readings.append(user_id)
+            return QuotaStatus(used=used, cap=cap)
+
+        monkeypatch.setattr(quota, "quota_status", status)
+        return readings
+
+    @staticmethod
+    def _tracked() -> ExecutionContext:
+        from fim_one.core.model.usage import UsageTracker
+
+        return _context(usage_tracker=UsageTracker())
+
+    @pytest.mark.parametrize("mode", ["stop", "skip"])
+    async def test_no_item_starts_once_the_quota_is_used_up(
+        self, spending: _Spending, monkeypatch: pytest.MonkeyPatch, mode: str
+    ) -> None:
+        readings = self._quota(monkeypatch, used=900, cap=1000)
+        context = self._tracked()
+        result, store, _ = await _run(_node(on_item_error=mode), list(range(100)), context)
+        assert result.status == NodeStatus.FAILED
+        assert result.error == (
+            "The token quota was used up (token_quota_exceeded) after 2 of 100 items "
+            "completed; the rest were not run."
+        )
+        # 100 tokens were left: two items of 50, not a hundred.
+        assert spending.seen == [0, 1]
+        assert context.usage_tracker.get_summary().total_tokens == 100
+        # Read once, when the step started.
+        assert readings == ["runner"]
+        assert not await store.has("batch_1.output")
+
+    async def test_items_in_progress_finish(
+        self, spending: _Spending, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._quota(monkeypatch, used=900, cap=1000)
+        context = self._tracked()
+        result, _, _ = await _run(_node(concurrency=5), list(range(100)), context)
+        assert result.status == NodeStatus.FAILED
+        assert "token_quota_exceeded" in (result.error or "")
+        # The first five started together; none after them.
+        assert sorted(spending.seen) == [0, 1, 2, 3, 4]
+
+    async def test_a_quota_already_used_up_runs_nothing(
+        self, spending: _Spending, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._quota(monkeypatch, used=1000, cap=1000)
+        result, _, _ = await _run(_node(), [1, 2, 3], self._tracked())
+        assert result.status == NodeStatus.FAILED
+        assert "after 0 of 3 items" in (result.error or "")
+        assert spending.seen == []
+
+    async def test_no_cap_and_an_unreadable_quota_do_not_stop_the_list(
+        self, spending: _Spending, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.core.assembly import quota
+
+        self._quota(monkeypatch, used=10**9, cap=0)
+        result, _, _ = await _run(_node(), [1, 2, 3], self._tracked())
+        assert result.status == NodeStatus.COMPLETED
+
+        async def unreadable(user_id: str, **_: Any) -> Any:
+            raise RuntimeError("no backend")
+
+        monkeypatch.setattr(quota, "quota_status", unreadable)
+        result, _, _ = await _run(_node(), [1, 2, 3], self._tracked())
+        assert result.status == NodeStatus.COMPLETED
+
+    async def test_a_loop_stops_between_rounds(
+        self, spending: _Spending, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.core.workflow.iteration_node import LoopExecutor
+
+        self._quota(monkeypatch, used=900, cap=1000)
+        context = self._tracked()
+        node = WorkflowNodeDef(
+            id="loop_1",
+            type=NodeType.LOOP,
+            data={"max_iterations": 10, "step": {"type": "llm", "data": {}}},
+        )
+        result = await LoopExecutor().execute(node, VariableStore(), context)
+        assert result.status == NodeStatus.FAILED
+        assert result.error == (
+            "The token quota was used up (token_quota_exceeded) after 2 of 10 rounds "
+            "completed; the rest were not run."
+        )
+        assert spending.seen == [0, 1]
