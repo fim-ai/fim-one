@@ -6,6 +6,7 @@ What the directory itself does (bind, search, escaping on the wire) is in
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -39,6 +40,9 @@ class Directory:
 
     people: dict[str, tuple[str, SSOIdentity]] = field(default_factory=dict)
     down: bool = False
+    # Other names an entry answers to (its address, say), by the entry's uid.
+    aliases: dict[str, str] = field(default_factory=dict)
+    looked_up: list[str] = field(default_factory=list)
     asked: list[tuple[str, str]] = field(default_factory=list)
 
     def add(self, username: str, password: str = "pw-of-" + "x", **fields: Any) -> None:
@@ -53,15 +57,25 @@ class Directory:
             ),
         )
 
-    def authenticate(
-        self, config: dict[str, Any], secret: str | None, username: str, password: str
-    ) -> SSOIdentity | None:
-        self.asked.append((username, password))
+    def locate(
+        self, config: dict[str, Any], secret: str | None, username: str
+    ) -> sso_ldap.Located | None:
+        self.looked_up.append(username)
         assert config["user_base_dn"] == _CONFIG["user_base_dn"] and secret == _BIND_PASSWORD
         if self.down:
             raise SSOError("sso_provider_error", "directory unreachable")
-        entry = self.people.get(username)
-        return entry[1] if entry is not None and entry[0] == password else None
+        # A directory matches names the way it prepares strings: full-width
+        # letters and case are the same name.
+        name = unicodedata.normalize("NFKC", username).casefold()
+        name = self.aliases.get(name, name)
+        entry = self.people.get(name)
+        if entry is None:
+            return None
+        return sso_ldap.Located(dn=f"uid={name},{_CONFIG['user_base_dn']}", identity=entry[1])
+
+    def verify(self, config: dict[str, Any], located: sso_ldap.Located, password: str) -> bool:
+        self.asked.append((located.identity.subject, password))
+        return self.people[located.identity.subject][0] == password
 
     def lookup_subjects(
         self, config: dict[str, Any], secret: str | None, subjects: list[str]
@@ -84,7 +98,8 @@ def directory() -> Iterator[Directory]:
     d.add("ada", "ada-password")
     d.add("bob", "bob-password")
     with (
-        patch.object(sso_ldap, "authenticate", d.authenticate),
+        patch.object(sso_ldap, "locate", d.locate),
+        patch.object(sso_ldap, "verify", d.verify),
         patch.object(sso_ldap, "lookup_subjects", d.lookup_subjects),
         patch.object(sso_ldap, "probe", d.probe),
     ):
@@ -194,6 +209,56 @@ class TestSignIn:
         # Another name is not affected.
         await stage.sign_in("bob", "bob-password")
 
+    async def test_another_spelling_of_the_name_is_the_same_name(
+        self, stage: Stage, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Full-width letters and capitals reach the same entry in the
+        directory, so they share the entry's attempts."""
+        monkeypatch.setenv("AUTH_LOGIN_FAILURES_PER_ACCOUNT", "3")
+        for name in ("bob", "BOB", "\uff42\uff4f\uff42"):
+            await stage.sign_in(name, "guess", expect=401)
+        looked_up = len(stage.directory.looked_up)
+
+        for name in ("\uff42\uff4f\uff42", "Bob", " bob "):
+            locked = await stage.sign_in(name, "bob-password", expect=401)
+            assert locked.json()["error_code"] == "invalid_credentials"
+
+        # Refused on the name alone: the directory was not asked again.
+        assert len(stage.directory.looked_up) == looked_up
+        assert _login((await stage.world.logins())[-1])[4] == "account_locked"
+
+    async def test_an_entry_is_locked_whichever_name_reached_it(
+        self, stage: Stage, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A filter that matches by uid or by address gives one entry two
+        names. The attempts are the entry's."""
+        monkeypatch.setenv("AUTH_LOGIN_FAILURES_PER_ACCOUNT", "3")
+        stage.directory.aliases["bob@example.test"] = "bob"
+        await stage.sign_in("bob", "guess", expect=401)
+        await stage.sign_in("bob", "guess", expect=401)
+        await stage.sign_in("bob@example.test", "guess", expect=401)
+        asked = len(stage.directory.asked)
+
+        locked = await stage.sign_in("bob@example.test", "bob-password", expect=401)
+
+        assert locked.json()["error_code"] == "invalid_credentials"
+        # The entry was found, and no password was tried against it.
+        assert stage.directory.looked_up[-1] == "bob@example.test"
+        assert len(stage.directory.asked) == asked
+        assert _login((await stage.world.logins())[-1])[4] == "account_locked"
+        await stage.sign_in("ada", "ada-password")
+
+    async def test_an_unknown_name_and_a_wrong_password_count_alike(
+        self, stage: Stage, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("AUTH_LOGIN_FAILURES_PER_ACCOUNT", "2")
+        for name in ("ada", "nobody"):
+            answers = [await stage.sign_in(name, "guess", expect=401) for _ in range(3)]
+            assert {a.text for a in answers} == {answers[0].text}
+
+        reasons = [_login(r)[4] for r in await stage.world.logins()]
+        assert reasons == ["wrong_password", "wrong_password", "account_locked"] * 2
+
     async def test_a_right_password_does_not_use_up_the_attempts(
         self, stage: Stage, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -263,6 +328,21 @@ class TestSignIn:
         refused = await stage.sign_in("ada", "ada-password", expect=502)
         assert refused.json()["error_code"] == "sso_provider_error"
         assert await stage.world.logins() == []
+
+    async def test_the_directory_being_down_answers_the_same_for_every_name(
+        self, stage: Stage, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("AUTH_LOGIN_FAILURES_PER_ACCOUNT", "2")
+        stage.directory.down = True
+        answers = [
+            await stage.sign_in(name, "guess", expect=502)
+            for name in ("ada", "nobody", "ada", "ada", "ada")
+        ]
+        assert {a.text for a in answers} == {answers[0].text}
+
+        # None of it counted against the name.
+        stage.directory.down = False
+        await stage.sign_in("ada", "ada-password")
 
     async def test_only_an_active_ldap_provider_takes_a_password(self, stage: Stage) -> None:
         oidc = IdentityProvider(

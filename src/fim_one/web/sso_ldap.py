@@ -245,6 +245,73 @@ def user_search_filter(config: dict[str, Any], username: str) -> str:
     )
 
 
+@dataclass
+class Located:
+    """The one entry a username names, before any password was tried."""
+
+    dn: str
+    identity: SSOIdentity
+    # The directory as resolved for the search; the bind goes to the same.
+    server: Any = None
+
+
+def locate(config: dict[str, Any], secret: str | None, username: str) -> Located | None:
+    """The entry *username* names, or ``None`` when it names none or several.
+
+    Raises :class:`SSOError` only when the directory itself cannot be asked:
+    its address is refused, it does not answer, or it refuses the service
+    account. Nothing that depends on the username raises: a search the
+    directory rejects, or an entry without the subject attribute, is
+    ``None`` like an unknown name.
+    """
+    if not username:
+        return None
+    search_filter = user_search_filter(config, username)
+    server = _server(config)
+    service = _service_connection(server, config, secret)
+    try:
+        entries = _search(service, config, search_filter, limit=2)
+    except SSOError as exc:
+        logger.warning("LDAP search for a sign-in failed: %s", exc.detail)
+        return None
+    finally:
+        _close(service)
+    # No entry, or a filter that does not single one out: nobody signs in.
+    if len(entries) != 1:
+        return None
+    entry = entries[0]
+    dn = str(entry.get("dn", ""))
+    if not dn:
+        return None
+    try:
+        identity = _identity(config, entry)
+    except SSOError as exc:
+        logger.warning("LDAP entry cannot sign in: %s", exc.detail)
+        return None
+    return Located(dn=dn, identity=identity, server=server)
+
+
+def verify(config: dict[str, Any], located: Located, password: str) -> bool:
+    """Whether the directory accepts *password* for the located entry.
+
+    Never raises: anything that goes wrong while binding as the entry (a
+    password the client library will not send, a connection that drops) is
+    a failed attempt, the same as a wrong password. Telling them apart
+    would tell a caller that the name exists.
+    """
+    if not password:
+        return False
+    try:
+        as_user = _connect(located.server or _server(config), config, located.dn, password)
+    except SSOError as exc:
+        logger.warning("LDAP bind as a located entry failed: %s", exc.detail)
+        return False
+    if as_user is None:
+        return False
+    _close(as_user)
+    return True
+
+
 def authenticate(
     config: dict[str, Any], secret: str | None, username: str, password: str
 ) -> SSOIdentity | None:
@@ -254,22 +321,10 @@ def authenticate(
     """
     if not username or not password:
         return None
-    search_filter = user_search_filter(config, username)
-    server = _server(config)
-    service = _service_connection(server, config, secret)
-    try:
-        entries = _search(service, config, search_filter, limit=2)
-    finally:
-        _close(service)
-    # No entry, or a filter that does not single one out: nobody signs in.
-    if len(entries) != 1:
+    located = locate(config, secret, username)
+    if located is None or not verify(config, located, password):
         return None
-    entry = entries[0]
-    as_user = _connect(server, config, str(entry.get("dn", "")), password)
-    if as_user is None:
-        return None
-    _close(as_user)
-    return _identity(config, entry)
+    return located.identity
 
 
 def probe(config: dict[str, Any], secret: str | None) -> int:

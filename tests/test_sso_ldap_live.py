@@ -140,6 +140,23 @@ class TestDirectory:
         with pytest.raises(SSOError):
             sso_ldap.probe(unit.config, "not-the-password")
 
+    @pytest.mark.parametrize("password", ["\x01", "\x00", "a\x7fb"])
+    def test_a_password_the_client_will_not_send_is_a_wrong_password(
+        self, unit: Unit, password: str
+    ) -> None:
+        """Binding fails before anything is sent. For a name that exists that
+        must read exactly like a name that does not."""
+        assert sso_ldap.authenticate(unit.config, _BIND_PASSWORD, "ada", password) is None
+        assert sso_ldap.authenticate(unit.config, _BIND_PASSWORD, "nobody", password) is None
+
+    def test_locate_then_verify(self, unit: Unit) -> None:
+        located = sso_ldap.locate(unit.config, _BIND_PASSWORD, "ada")
+        assert located is not None and located.dn == f"uid=ada,{unit.dn}"
+        assert sso_ldap.verify(unit.config, located, "ada-password") is True
+        assert sso_ldap.verify(unit.config, located, "nope") is False
+        assert sso_ldap.verify(unit.config, located, "") is False
+        assert sso_ldap.locate(unit.config, _BIND_PASSWORD, "nobody") is None
+
     def test_an_unreachable_directory_is_an_error(
         self, unit: Unit, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -196,6 +213,17 @@ class TestThroughTheApi:
             json={"username": "ada", "password": "nope"},
             expect=401,
         )
+        # Existing or not, a password that cannot be sent is one answer.
+        answers = [
+            await world.call(
+                "POST",
+                f"/api/auth/sso/{provider.id}/ldap",
+                json={"username": name, "password": "\x01"},
+                expect=401,
+            )
+            for name in ("ada", "nobody")
+        ]
+        assert answers[0].text == answers[1].text
         tokens = (
             await world.call(
                 "POST",

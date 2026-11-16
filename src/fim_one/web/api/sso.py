@@ -12,11 +12,13 @@ return without the cookie, or with another state, signs nobody in.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
 import re
 import secrets
+import unicodedata
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlencode
@@ -698,6 +700,11 @@ async def cas_single_logout(
 # ---------------------------------------------------------------------------
 
 
+def _folded(text: str) -> str:
+    """*text* as an attempt counter keys it: compatibility forms and case folded."""
+    return unicodedata.normalize("NFKC", text).casefold().strip()
+
+
 class LdapSignInRequest(BaseModel):
     username: str = Field(..., min_length=1, max_length=255)
     password: str = Field(..., min_length=1, max_length=1000)
@@ -714,8 +721,12 @@ async def ldap_sign_in(
 
     Answers like the password sign-in: tokens, or the 2FA hand-off for an
     account with a second factor. Failed attempts are limited per client
-    address (shared with the password sign-in) and per username at this
-    provider; a username over its limit is answered like a wrong password.
+    address (shared with the password sign-in), per username at this
+    provider and per directory entry; over a limit the answer is the one
+    for a wrong password. So is every other attempt that does not sign in,
+    whether the name is unknown, the password wrong, or the bind failed for
+    another reason. Only a directory that cannot be asked at all answers
+    differently (502), and that says nothing about the name.
     """
     from fim_one.web.api.auth import (
         _account_password_rule,
@@ -731,60 +742,68 @@ async def ldap_sign_in(
         raise AppError("sso_provider_unavailable", status_code=404)
     method = sign_in_method(provider)
     username = body.username.strip()
+    config = dict(provider.config or {})
+
+    async def _refuse(reason: str) -> AppError:
+        """One answer for every attempt that does not sign in."""
+        await _record_login(
+            db, request, None, success=False, method=method, failure_reason=reason, email=username
+        )
+        return AppError("invalid_credentials", status_code=401)
 
     limit, window = _account_password_rule()
-    name_unit: str | None = None
+    units: list[str | None] = [ip_unit]
     if limit:
+        # Before the directory is asked: per name as typed, with the forms
+        # the directory treats as the same name folded together.
         name_unit = await claim_from_window(
             db,
             scope="sso-ldap",
-            key=f"{provider.id}:{username.casefold()}",
+            key=f"{provider.id}:{_folded(username)}",
             limit=limit,
             window=window,
         )
         await db.commit()
         if name_unit is None:
-            await _record_login(
-                db,
-                request,
-                None,
-                success=False,
-                method=method,
-                failure_reason="account_locked",
-                email=username,
-            )
-            raise AppError("invalid_credentials", status_code=401)
+            raise await _refuse("account_locked")
+        units.append(name_unit)
 
     async def _hand_back() -> None:
-        """The attempt did not fail: it does not count against either limit."""
-        for unit in (ip_unit, name_unit):
+        """The attempt did not fail: it does not count against any limit."""
+        for unit in units:
             if unit is not None:
                 await release_to_window(db, unit)
 
     try:
-        identity = await asyncio.to_thread(
-            sso_ldap.authenticate,
-            dict(provider.config or {}),
-            provider.secret,
-            username,
-            body.password,
-        )
+        located = await asyncio.to_thread(sso_ldap.locate, config, provider.secret, username)
     except SSOError as exc:
+        # The directory could not be asked at all; nothing was learned about
+        # the name, and the answer is the same for every name.
         logger.warning("LDAP sign-in: provider %s unavailable: %s", provider.id, exc.detail)
         await _hand_back()
         await db.commit()
         raise AppError("sso_provider_error", status_code=502) from exc
-    if identity is None:
-        await _record_login(
+    if located is None:
+        raise await _refuse("wrong_password")
+
+    if limit:
+        # Per entry: the limit that holds however the name was spelled, and
+        # whichever attribute of the entry the filter matched it by.
+        entry_unit = await claim_from_window(
             db,
-            request,
-            None,
-            success=False,
-            method=method,
-            failure_reason="wrong_password",
-            email=username,
+            scope="sso-ldap-entry",
+            key=f"{provider.id}:{hashlib.sha256(_folded(located.dn).encode('utf-8')).hexdigest()}",
+            limit=limit,
+            window=window,
         )
-        raise AppError("invalid_credentials", status_code=401)
+        await db.commit()
+        if entry_unit is None:
+            raise await _refuse("account_locked")
+        units.append(entry_unit)
+
+    if not await asyncio.to_thread(sso_ldap.verify, config, located, body.password):
+        raise await _refuse("wrong_password")
+    identity = located.identity
 
     await _hand_back()
     try:
