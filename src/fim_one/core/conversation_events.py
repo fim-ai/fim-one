@@ -35,6 +35,7 @@ import logging
 import random
 import time
 import uuid
+import weakref
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -210,7 +211,12 @@ class EventDraft:
 
 # A writer that loses the race for a number tries again with the next one;
 # with N writers on one conversation the unluckiest needs N attempts.
+# Writers of one process take turns (:data:`_APPEND_LOCKS`), so N is the
+# number of processes writing to the conversation at that moment.
 _MAX_APPEND_ATTEMPTS = 64
+
+# One lock per conversation being written to in this process.
+_APPEND_LOCKS: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
 
 # A payload longer than this as JSON text is cut in a worker thread, off
 # the event loop.
@@ -279,35 +285,39 @@ async def append_events(
         )
     ids = [row["id"] for row in rows]
 
-    for attempt in range(_MAX_APPEND_ATTEMPTS):
-        async with create_session() as db:
-            try:
-                for row in rows:
-                    await db.execute(insert(ConversationEvent).values(seq=next_seq, **row))
-                found = (
-                    await db.execute(
-                        select(ConversationEvent.id, ConversationEvent.seq).where(
-                            ConversationEvent.id.in_(ids)
+    lock = _APPEND_LOCKS.get(conversation_id)
+    if lock is None:
+        lock = _APPEND_LOCKS[conversation_id] = asyncio.Lock()
+    async with lock:
+        for attempt in range(_MAX_APPEND_ATTEMPTS):
+            async with create_session() as db:
+                try:
+                    for row in rows:
+                        await db.execute(insert(ConversationEvent).values(seq=next_seq, **row))
+                    found = (
+                        await db.execute(
+                            select(ConversationEvent.id, ConversationEvent.seq).where(
+                                ConversationEvent.id.in_(ids)
+                            )
                         )
-                    )
-                ).all()
-                await db.commit()
-            except IntegrityError:
-                await db.rollback()
-                exists = (
-                    await db.execute(
-                        select(Conversation.id).where(Conversation.id == conversation_id)
-                    )
-                ).scalar_one_or_none()
-                if exists is None:
-                    raise LookupError(
-                        f"conversation {conversation_id} does not exist"
-                    ) from None
-            else:
-                seq_of = {str(row_id): int(seq) for row_id, seq in found}
-                return [seq_of[row_id] for row_id in ids]
-        # Lost the number to another writer: let it finish, then retry.
-        await asyncio.sleep(random.uniform(0, 0.005 * min(attempt + 1, 8)))
+                    ).all()
+                    await db.commit()
+                except IntegrityError:
+                    await db.rollback()
+                    exists = (
+                        await db.execute(
+                            select(Conversation.id).where(Conversation.id == conversation_id)
+                        )
+                    ).scalar_one_or_none()
+                    if exists is None:
+                        raise LookupError(
+                            f"conversation {conversation_id} does not exist"
+                        ) from None
+                else:
+                    seq_of = {str(row_id): int(seq) for row_id, seq in found}
+                    return [seq_of[row_id] for row_id in ids]
+            # Lost the number to another writer: let it finish, then retry.
+            await asyncio.sleep(random.uniform(0, 0.005 * min(attempt + 1, 8)))
     raise RuntimeError(
         f"could not append to the event log of conversation {conversation_id} "
         f"after {_MAX_APPEND_ATTEMPTS} attempts"
