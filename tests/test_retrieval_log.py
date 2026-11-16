@@ -12,9 +12,12 @@ again, down and up on both.
 
 from __future__ import annotations
 
+import asyncio
 import importlib
+import logging
 import os
 import tempfile
+import time
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, date, datetime, timedelta
@@ -33,6 +36,7 @@ from sqlalchemy import make_url, select, text
 
 import fim_one
 import fim_one.db.models  # register all models with metadata
+from fim_one.core import utils as core_utils
 from fim_one.db import create_session, init_db, shutdown_db
 from fim_one.db.base import Base
 from fim_one.db.models import KBRetrievalEvent, KnowledgeBase, Organization, OrgMembership, User
@@ -168,7 +172,17 @@ async def _org(owner: User, *members: User) -> str:
         return org.id
 
 
+async def _settle() -> None:
+    """Let the records of the searches made so far be written."""
+    for _ in range(50):
+        pending = [task for task in core_utils._BACKGROUND_TASKS if not task.done()]
+        if not pending:
+            return
+        await asyncio.wait(pending, timeout=5)
+
+
 async def _events(kb_id: str) -> list[KBRetrievalEvent]:
+    await _settle()
     async with create_session() as session:
         rows = await session.execute(
             select(KBRetrievalEvent)
@@ -458,6 +472,85 @@ class TestRecording:
             await manager.retrieve("q", kb_id=kb_id, user_id=owner.id)
         assert await _events(kb_id) == []
 
+    async def test_a_slow_record_does_not_hold_the_search_back(
+        self, db_env: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        owner, _ = await _user()
+        kb_id = await _kb(owner)
+        manager = _manager(monkeypatch, [_doc(0.9)])
+        release = asyncio.Event()
+        started = asyncio.Event()
+
+        async def _slow(**_: Any) -> None:
+            started.set()
+            await release.wait()
+
+        monkeypatch.setattr(manager_mod, "record_retrieval", _slow)
+        began = time.monotonic()
+        found = await manager.retrieve("q", kb_id=kb_id, user_id=owner.id)
+        took = time.monotonic() - began
+
+        assert len(found) == 1 and took < 1.0
+        await asyncio.wait_for(started.wait(), 5)  # the record is being written meanwhile
+        release.set()
+        await _settle()
+
+    async def test_a_record_that_raises_is_logged_and_the_search_is_unaffected(
+        self, db_env: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        owner, _ = await _user()
+        kb_id = await _kb(owner)
+        manager = _manager(monkeypatch, [_doc(0.9)])
+
+        async def _broken(**_: Any) -> None:
+            raise RuntimeError("the record store is gone")
+
+        monkeypatch.setattr(manager_mod, "record_retrieval", _broken)
+        with caplog.at_level(logging.ERROR, logger="fim_one.core.utils"):
+            found = await manager.retrieve("q", kb_id=kb_id, user_id=owner.id)
+            await _settle()
+
+        assert len(found) == 1
+        assert any("kb-retrieval-event" in record.getMessage() for record in caplog.records)
+
+    @pytest.mark.timeout(60)
+    async def test_a_caller_inside_a_write_transaction_is_not_made_to_wait(
+        self, db_env: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """On SQLite a second writer waits for the first: the record used to
+        wait 30 seconds for the caller's own transaction, inside the search."""
+        owner, _ = await _user()
+        kb_id = await _kb(owner)
+        manager = _manager(monkeypatch, [_doc(0.9)])
+        async with create_session() as caller:
+            await caller.execute(
+                sa.update(KnowledgeBase).where(KnowledgeBase.id == kb_id).values(name="renamed")
+            )
+            await caller.flush()  # the caller now holds the write lock on SQLite
+            began = time.monotonic()
+            found = await manager.retrieve("who holds the lock", kb_id=kb_id, user_id=owner.id)
+            took = time.monotonic() - began
+            await caller.commit()
+
+        assert len(found) == 1 and took < 2.0
+        (event,) = await _events(kb_id)  # written once the caller's transaction ended
+        assert event.result_count == 1
+        async with create_session() as db:
+            name = await db.scalar(select(KnowledgeBase.name).where(KnowledgeBase.id == kb_id))
+        assert name == "renamed"
+
+    async def test_many_searches_at_once_are_all_recorded(
+        self, db_env: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        owner, _ = await _user()
+        kb_id = await _kb(owner)
+        manager = _manager(monkeypatch, [_doc(0.9)])
+        results = await asyncio.gather(
+            *(manager.retrieve(f"q{i}", kb_id=kb_id, user_id=owner.id) for i in range(50))
+        )
+        assert all(len(found) == 1 for found in results)
+        assert len(await _events(kb_id)) == 50
+
     async def test_a_record_that_cannot_be_written_does_not_fail_the_search(
         self, db_env: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -724,6 +817,7 @@ class TestEndpoint:
             f"/api/knowledge-bases/{kb_id}/retrieve", headers=headers, json={"query": "parking"}
         )
         assert resp.status_code == 200, resp.text
+        await _settle()
 
         data = (await client.get(_url(kb_id), headers=headers)).json()["data"]
         assert data["by_entry"] == [{"entry": "kb_test", "total": 1, "zero_hits": 1}]

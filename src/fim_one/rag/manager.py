@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from fim_one.core.embedding.base import BaseEmbedding
 from fim_one.core.reranker.base import BaseReranker
+from fim_one.core.utils import spawn_background
 from fim_one.rag.base import BaseRetriever, Document
 from fim_one.rag.chunking import MAX_CHUNK_SIZE, get_chunker
 from fim_one.rag.loaders import loader_for_extension
@@ -179,8 +180,9 @@ class KnowledgeBaseManager:
         """Retrieve documents from a knowledge base.
 
         Each search that reads the knowledge base leaves one retrieval
-        event (:mod:`fim_one.rag.retrieval_log`); a search that fails, or
-        that the caller may not make, leaves none.
+        event (:mod:`fim_one.rag.retrieval_log`), written by a background
+        task after the results are returned; a search that fails, or that
+        the caller may not make, leaves none.
 
         Args:
             query: Search query.
@@ -223,12 +225,18 @@ class KnowledgeBaseManager:
             )
 
         documents = await retriever.retrieve(query, top_k=top_k)
-        await record_retrieval(
-            kb_id=kb_id,
-            entry=entry,
-            query=query,
-            documents=documents,
-            score_source=self._score_source(mode, documents),
+        # Recorded in the background: the caller may be inside a write
+        # transaction of its own (SQLite then makes any other writer wait),
+        # and a search does not wait for its record.
+        spawn_background(
+            record_retrieval(
+                kb_id=kb_id,
+                entry=entry,
+                query=query,
+                documents=documents,
+                score_source=self._score_source(mode, documents),
+            ),
+            name="kb-retrieval-event",
         )
         return documents
 
