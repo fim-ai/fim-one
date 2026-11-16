@@ -57,7 +57,9 @@ case "$1" in
       echo "${FAKE_COMPOSE_VERSION:-2.29.7}"
     fi ;;
   buildx)
-    printf '%s' "${FAKE_DIGEST}" ;;
+    # imagetools inspect --format: one "<os>/<arch>[/<variant>] <digest>" per image.
+    printf 'linux/amd64 %s\nunknown/unknown sha256:%s\nlinux/arm64/v8 %s\n' \
+      "${FAKE_DIGEST}" "$(printf 'cd%.0s' {1..32})" "${FAKE_DIGEST_ARM64:-${FAKE_DIGEST}}" ;;
   volume)
     [[ -n "${FAKE_VOLUMES:-}" ]] && printf '%s\n' ${FAKE_VOLUMES} ;;
   image)
@@ -183,11 +185,20 @@ class TestBuildBundle:
         assert _touches_floating(calls) == []
         pulls = [c for c in calls if c.startswith("pull")]
         assert pulls == [
-            f"pull --platform linux/amd64 {src.split(':')[0]}@{DIGEST}"
+            f"pull {src.split(':')[0]}@{DIGEST}"
             for src in _third_party_images()
         ]
         tags = [c.split()[2] for c in calls if c.startswith("tag")]
         assert tags and all(t.startswith("fim-offline/") for t in tags)
+
+    def test_pulls_the_digest_of_the_target_architecture(self, tmp_path: Path) -> None:
+        arm = "sha256:" + "ef" * 32
+        result, out, log = _build(tmp_path, "--platform", "arm64", "--skip-build",
+                                  FAKE_IMAGE_ARCH="arm64", FAKE_DIGEST_ARM64=arm)
+        assert result.returncode == 0, result.stderr
+        pulls = [c for c in _calls(log) if c.startswith("pull")]
+        assert pulls == [f"pull {src.split(':')[0]}@{arm}" for src in _third_party_images()]
+        assert _touches_floating(_calls(log)) == []
 
     def test_bundle_contents(self, built: tuple[Path, list[str]]) -> None:
         bundle = _bundle_dir(built)

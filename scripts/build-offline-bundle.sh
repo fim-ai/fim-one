@@ -29,8 +29,9 @@
 # Image names. Every image goes into the bundle under a name of its own,
 # fim-offline/<name>:<version>-<arch>, so that neither this host nor the
 # target host has an existing tag changed:
-#   - third-party images are pulled by digest (the digest the floating tag,
-#     e.g. postgres:16-alpine, points at now, resolved with
+#   - third-party images are pulled by digest (the digest of the target
+#     architecture's image in the manifest list the floating tag, e.g.
+#     postgres:16-alpine, points at now, resolved with
 #     `docker buildx imagetools inspect`), which leaves the local
 #     postgres:16-alpine etc. alone, and tagged fim-offline/postgres:16.9-<arch>;
 #   - the application and sandbox images (fim-one:<TAG>-<arch>,
@@ -65,7 +66,7 @@ skip_build=0
 archive=1
 dry_run=0
 
-usage() { sed -n '2,44p' "${script}"; }
+usage() { sed -n '2,45p' "${script}"; }
 
 need_value() {
   if [[ $# -lt 2 || -z "$2" ]]; then
@@ -167,16 +168,20 @@ for arch in "${arches[@]}"; do
     image_repo="$(repo_of "${src}")"
     if [[ "${dry_run}" == "1" ]]; then
       printf '  would run: docker buildx imagetools inspect %s (digest)\n' "${src}"
-      printf '  would run: docker pull --platform linux/%s %s@<digest>\n' "${arch}" "${image_repo}"
+      printf '  would run: docker pull %s@<linux/%s digest>\n' "${image_repo}" "${arch}"
       entries+=("fim-offline/${image_repo}:<version>-${arch} ${image_repo}-<version>-${arch}.tar <version> ${src} <digest>")
       continue
     fi
-    digest="$(docker buildx imagetools inspect "${src}" --format '{{.Manifest.Digest}}')" \
+    # The digest of this architecture's image in the manifest list ${src}
+    # points at now. Pulled by that digest, nothing is tagged, so the local
+    # ${src} (whatever architecture it is) is left as it was.
+    manifests="$(docker buildx imagetools inspect "${src}" --format \
+      '{{range .Manifest.Manifests}}{{.Platform.OS}}/{{.Platform.Architecture}}{{with .Platform.Variant}}/{{.}}{{end}} {{.Digest}}{{"\n"}}{{end}}')" \
       || die "cannot resolve the digest of ${src} (needs network access and docker buildx)"
-    [[ "${digest}" == sha256:* ]] || die "unexpected digest for ${src}: ${digest}"
+    digest="$(awk -v want="linux/${arch}" '$1 == want || index($1, want "/") == 1 { print $2; exit }' <<<"${manifests}")"
+    [[ "${digest}" == sha256:* ]] || die "${src} has no linux/${arch} image"
     pinned="${image_repo}@${digest}"
-    # By digest: the local tag ${src} is not touched.
-    docker pull --platform "linux/${arch}" "${pinned}"
+    docker pull "${pinned}"
     version="$(image_version "${pinned}" "${src}")"
     [[ "${version}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || die "cannot read the version of ${src}"
     ref="fim-offline/${image_repo}:${version}-${arch}"
