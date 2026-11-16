@@ -23,6 +23,7 @@ const categoryColorMap: Record<string, string> = {
   humanIntervention: "bg-sky-500",
   mcp: "bg-violet-500",
   httpRequest: "bg-cyan-500",
+  iteration: "bg-amber-500",
 }
 
 const runStatusStyles: Record<NodeRunStatus, { ring: string; extra: string }> = {

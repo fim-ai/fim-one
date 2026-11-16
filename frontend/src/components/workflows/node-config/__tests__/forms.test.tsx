@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { NextIntlClientProvider } from "next-intl"
 import type { ReactElement } from "react"
 
@@ -7,6 +7,7 @@ import workflows from "../../../../../messages/en/workflows.json"
 import errors from "../../../../../messages/en/errors.json"
 import { defaultNodeData } from "@/lib/workflow-blueprint"
 import { WORKFLOW_NODE_V2_TYPES } from "@/types/workflow-blueprint.generated"
+import { HELD_STEP_TYPES, newHeldStep } from "../held-step"
 import { formForNodeType, NODE_FORMS } from "../registry"
 
 /**
@@ -293,5 +294,44 @@ describe("node settings forms", () => {
     expect(setField).toHaveBeenLastCalledWith("timeout_seconds", 120)
     fireEvent.change(screen.getByPlaceholderText("1024"), { target: { value: "2" } })
     expect(setField).toHaveBeenLastCalledWith("max_response_bytes", 2048)
+  })
+
+  it("Batch: writes the list, the concurrency (capped) and what a failed item does", () => {
+    const { setField } = renderForm("iteration")
+    fireEvent.change(screen.getByPlaceholderText(shown(workflows.configBatchItemsPlaceholder)), {
+      target: { value: "{{start_1.rows}}" },
+    })
+    expect(setField).toHaveBeenLastCalledWith("items", "{{start_1.rows}}")
+    fireEvent.change(screen.getByPlaceholderText("1"), { target: { value: "40" } })
+    expect(setField).toHaveBeenLastCalledWith("concurrency", 5)
+    // No step chosen yet: no step form.
+    expect(screen.queryByTestId("held-step-form")).toBeNull()
+  })
+
+  it("Batch: the held step is edited with its own type's form and has no output name", () => {
+    const { setField } = renderForm("iteration", {
+      ...defaultNodeData("iteration"),
+      step: { type: "llm", data: { prompt_template: "Summarise {{item}}" } },
+    })
+    const held = screen.getByTestId("held-step-form")
+    const prompt = within(held).getByPlaceholderText(shown(workflows.configPromptHint))
+    fireEvent.change(prompt, { target: { value: "Translate {{item}}" } })
+    expect(setField).toHaveBeenLastCalledWith("step", {
+      type: "llm",
+      data: { prompt_template: "Translate {{item}}" },
+    })
+    // One output field: the Batch step's own.
+    expect(screen.getAllByText(workflows.configOutputVariable)).toHaveLength(1)
+    expect(within(held).queryByText(workflows.configOutputVariable)).toBeNull()
+  })
+
+  it("Batch: only steps that can be held are offered, and a new one starts from its defaults", () => {
+    expect([...HELD_STEP_TYPES].sort()).toEqual(
+      ["agent", "connector", "httpRequest", "knowledgeRetrieval", "llm", "mcp"].sort(),
+    )
+    expect(newHeldStep("httpRequest")).toEqual({
+      type: "httpRequest",
+      data: { method: "GET", url: "", headers: [], body: "" },
+    })
   })
 })

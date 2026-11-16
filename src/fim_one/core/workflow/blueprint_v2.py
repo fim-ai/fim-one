@@ -33,6 +33,7 @@ from pydantic import (
 )
 
 from .limits import (
+    BATCH_MAX_CONCURRENCY,
     HTTP_DEFAULT_RESPONSE_BYTES,
     HTTP_DEFAULT_TIMEOUT_SECONDS,
     HTTP_MAX_HEADERS,
@@ -56,6 +57,7 @@ NODE_TYPE_NAMES: dict[NodeType, str] = {
     NodeType.HUMAN_INTERVENTION: "humanIntervention",
     NodeType.MCP: "mcp",
     NodeType.HTTP_REQUEST: "httpRequest",
+    NodeType.ITERATION: "iteration",
 }
 NODE_TYPES_BY_NAME: dict[str, NodeType] = {v: k for k, v in NODE_TYPE_NAMES.items()}
 
@@ -262,6 +264,97 @@ class HttpRequestNodeData(NodeDataBase):
         return url
 
 
+# -- Steps that run another step ----------------------------------------------
+#
+# A Batch step holds the one step it runs for each item, as ``{type, data}``
+# with the data model of that step type. Steps that wait for a person, that
+# branch, or that hold a step themselves cannot be held.
+
+
+class _SubStepBase(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class LLMSubStep(_SubStepBase):
+    type: Literal["llm"]
+    data: LLMNodeData = Field(default_factory=LLMNodeData)
+
+
+class AgentSubStep(_SubStepBase):
+    type: Literal["agent"]
+    data: AgentNodeData = Field(default_factory=AgentNodeData)
+
+
+class KnowledgeRetrievalSubStep(_SubStepBase):
+    type: Literal["knowledgeRetrieval"]
+    data: KnowledgeRetrievalNodeData = Field(default_factory=KnowledgeRetrievalNodeData)
+
+
+class ConnectorSubStep(_SubStepBase):
+    type: Literal["connector"]
+    data: ConnectorNodeData = Field(default_factory=ConnectorNodeData)
+
+
+class MCPSubStep(_SubStepBase):
+    type: Literal["mcp"]
+    data: MCPNodeData = Field(default_factory=MCPNodeData)
+
+
+class HttpRequestSubStep(_SubStepBase):
+    type: Literal["httpRequest"]
+    data: HttpRequestNodeData = Field(default_factory=HttpRequestNodeData)
+
+
+SubStep = Annotated[
+    LLMSubStep
+    | AgentSubStep
+    | KnowledgeRetrievalSubStep
+    | ConnectorSubStep
+    | MCPSubStep
+    | HttpRequestSubStep,
+    Field(discriminator="type"),
+]
+
+# v2 type names a step that runs another step may hold.
+SUB_STEP_TYPES: Final = (
+    "llm",
+    "agent",
+    "knowledgeRetrieval",
+    "connector",
+    "mcp",
+    "httpRequest",
+)
+
+
+class IterationNodeData(NodeDataBase):
+    """Run ``step`` once for each item of a list.
+
+    ``items`` is a reference to the list (``{{start_1.rows}}``). Inside the
+    step, ``{{item}}`` is the current item (``{{item.name}}`` a field of
+    it) and ``{{index}}`` its position, from 0.
+    """
+
+    items: str = ""
+    step: SubStep | None = None
+    concurrency: int = Field(default=1, ge=1, le=BATCH_MAX_CONCURRENCY)
+    # ``stop``: the first item that fails fails the step. ``skip``: the
+    # item is left out, its error recorded, and the rest go on.
+    on_item_error: Literal["stop", "skip"] = "stop"
+
+
+def sub_step_of(raw_node: Any) -> tuple[NodeType, dict[str, Any]] | None:
+    """The step a v2 node dict holds: its engine type and data, or ``None``."""
+    data = raw_node.get("data") if isinstance(raw_node, dict) else None
+    step = data.get("step") if isinstance(data, dict) else None
+    if not isinstance(step, dict):
+        return None
+    step_type = NODE_TYPES_BY_NAME.get(step.get("type") or "")
+    step_data = step.get("data")
+    if step_type is None or step.get("type") not in SUB_STEP_TYPES:
+        return None
+    return step_type, step_data if isinstance(step_data, dict) else {}
+
+
 class Position(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -326,6 +419,11 @@ class HttpRequestNode(_NodeBase):
     data: HttpRequestNodeData = Field(default_factory=HttpRequestNodeData)
 
 
+class IterationNode(_NodeBase):
+    type: Literal["iteration"]
+    data: IterationNodeData = Field(default_factory=IterationNodeData)
+
+
 WorkflowNodeV2 = Annotated[
     StartNode
     | EndNode
@@ -336,7 +434,8 @@ WorkflowNodeV2 = Annotated[
     | ConnectorNode
     | HumanInterventionNode
     | MCPNode
-    | HttpRequestNode,
+    | HttpRequestNode
+    | IterationNode,
     Field(discriminator="type"),
 ]
 
@@ -352,6 +451,7 @@ NODE_MODELS: dict[str, type[_NodeBase]] = {
     "humanIntervention": HumanInterventionNode,
     "mcp": MCPNode,
     "httpRequest": HttpRequestNode,
+    "iteration": IterationNode,
 }
 
 
@@ -420,6 +520,10 @@ def _field_errors(raw: dict[str, Any], exc: ValidationError) -> list[dict[str, A
         # Drop the discriminator tag pydantic inserts after the list index.
         if len(loc) > 2 and loc[0] == "nodes" and loc[2] in NODE_MODELS:
             loc.pop(2)
+        # And the one after a held step: ``data.step.llm.data`` -> ``data.step.data``.
+        for at in range(len(loc) - 1, 0, -1):
+            if loc[at - 1] == "step" and loc[at] in SUB_STEP_TYPES:
+                loc.pop(at)
         node_id: str | None = None
         index = loc[1] if len(loc) > 1 and loc[0] == "nodes" else None
         if (

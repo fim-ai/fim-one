@@ -2175,6 +2175,7 @@ class MCPExecutor:
 
 # The executors below live in their own modules and use the helpers above.
 from .http_node import HttpRequestExecutor  # noqa: E402
+from .iteration_node import IterationExecutor  # noqa: E402
 
 EXECUTOR_REGISTRY: dict[NodeType, type[NodeExecutor]] = {
     NodeType.START: StartExecutor,
@@ -2187,6 +2188,7 @@ EXECUTOR_REGISTRY: dict[NodeType, type[NodeExecutor]] = {
     NodeType.HUMAN_INTERVENTION: HumanInterventionExecutor,
     NodeType.MCP: MCPExecutor,
     NodeType.HTTP_REQUEST: HttpRequestExecutor,
+    NodeType.ITERATION: IterationExecutor,
 }
 
 

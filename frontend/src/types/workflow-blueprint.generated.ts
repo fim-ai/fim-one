@@ -22,6 +22,11 @@ export interface AgentNodeData {
   prompt_template?: string
 }
 
+export interface AgentSubStep {
+  type: "agent"
+  data?: AgentNodeData
+}
+
 export interface BranchCondition {
   id: string
   label?: string
@@ -72,6 +77,11 @@ export interface ConnectorNodeData {
   parameters?: Record<string, unknown>
 }
 
+export interface ConnectorSubStep {
+  type: "connector"
+  data?: ConnectorNodeData
+}
+
 export interface EndNode {
   id: string
   position?: Position
@@ -119,6 +129,11 @@ export interface HttpRequestNodeData {
   fail_on_error_status?: boolean
 }
 
+export interface HttpRequestSubStep {
+  type: "httpRequest"
+  data?: HttpRequestNodeData
+}
+
 export interface HumanInterventionNode {
   id: string
   position?: Position
@@ -141,6 +156,26 @@ export interface HumanInterventionNodeData {
   poll_interval_seconds?: number
 }
 
+export interface IterationNode {
+  id: string
+  position?: Position
+  type: "iteration"
+  data?: IterationNodeData
+}
+
+export interface IterationNodeData {
+  label?: string | null
+  output_variable?: string | null
+  error_strategy?: "stop_workflow" | "continue" | "fail_branch"
+  timeout_ms?: number | null
+  retry_count?: number
+  retry_delay_ms?: number
+  items?: string
+  step?: LLMSubStep | AgentSubStep | KnowledgeRetrievalSubStep | ConnectorSubStep | MCPSubStep | HttpRequestSubStep | null
+  concurrency?: number
+  on_item_error?: "stop" | "skip"
+}
+
 export interface KnowledgeRetrievalNode {
   id: string
   position?: Position
@@ -158,6 +193,11 @@ export interface KnowledgeRetrievalNodeData {
   kb_ids?: Array<string>
   query_template?: string
   top_k?: number
+}
+
+export interface KnowledgeRetrievalSubStep {
+  type: "knowledgeRetrieval"
+  data?: KnowledgeRetrievalNodeData
 }
 
 export interface LLMNode {
@@ -180,6 +220,11 @@ export interface LLMNodeData {
   max_tokens?: number | null
 }
 
+export interface LLMSubStep {
+  type: "llm"
+  data?: LLMNodeData
+}
+
 export interface MCPNode {
   id: string
   position?: Position
@@ -197,6 +242,11 @@ export interface MCPNodeData {
   server_id?: string
   tool_name?: string
   parameters?: Record<string, unknown>
+}
+
+export interface MCPSubStep {
+  type: "mcp"
+  data?: MCPNodeData
 }
 
 export interface Position {
@@ -247,7 +297,7 @@ export interface WorkflowEdgeV2 {
 
 export interface BlueprintV2 {
   schema_version?: 2
-  nodes?: Array<StartNode | EndNode | LLMNode | ConditionBranchNode | AgentNode | KnowledgeRetrievalNode | ConnectorNode | HumanInterventionNode | MCPNode | HttpRequestNode>
+  nodes?: Array<StartNode | EndNode | LLMNode | ConditionBranchNode | AgentNode | KnowledgeRetrievalNode | ConnectorNode | HumanInterventionNode | MCPNode | HttpRequestNode | IterationNode>
   edges?: Array<WorkflowEdgeV2>
   viewport?: Viewport
   variables?: Array<Record<string, unknown>> | null
@@ -264,6 +314,7 @@ export type WorkflowNodeV2 =
   | HumanInterventionNode
   | MCPNode
   | HttpRequestNode
+  | IterationNode
 
 export type WorkflowNodeV2Type = WorkflowNodeV2["type"]
 
@@ -279,6 +330,7 @@ export interface NodeDataByType {
   humanIntervention: HumanInterventionNodeData
   mcp: MCPNodeData
   httpRequest: HttpRequestNodeData
+  iteration: IterationNodeData
 }
 
 export const WORKFLOW_NODE_V2_TYPES: readonly WorkflowNodeV2Type[] = [
@@ -292,4 +344,5 @@ export const WORKFLOW_NODE_V2_TYPES: readonly WorkflowNodeV2Type[] = [
   "humanIntervention",
   "mcp",
   "httpRequest",
+  "iteration",
 ] as const

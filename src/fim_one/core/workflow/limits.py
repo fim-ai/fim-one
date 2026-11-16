@@ -17,3 +17,14 @@ HTTP_MAX_RESPONSE_BYTES: Final = 5 * 1024 * 1024  # 5 MB
 HTTP_MAX_REQUEST_BODY_BYTES: Final = 1024 * 1024  # 1 MB, after variables are filled in
 HTTP_MAX_REDIRECTS: Final = 5
 HTTP_MAX_HEADERS: Final = 50
+
+# -- Batch step ---------------------------------------------------------------
+
+# Items one Batch step works through. A longer list fails the step: it is
+# not cut short, so nothing is silently left out.
+BATCH_MAX_ITEMS: Final = 100
+# Items of one Batch step in progress at the same time.
+BATCH_MAX_CONCURRENCY: Final = 5
+# All the items' outputs together, as JSON. They are kept in the run's
+# variables, which a suspended run stores.
+BATCH_MAX_OUTPUT_BYTES: Final = 2 * 1024 * 1024  # 2 MB

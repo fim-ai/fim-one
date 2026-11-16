@@ -361,6 +361,19 @@ def validate_blueprint(blueprint: WorkflowBlueprint) -> list[BlueprintWarning]:
                     code="missing_url",
                     message="HTTP Request node has no URL",
                 ))
+        elif node.type == NodeType.ITERATION:
+            if not str(node.data.get("items") or "").strip():
+                warnings.append(BlueprintWarning(
+                    node_id=node.id,
+                    code="missing_items",
+                    message="Batch node has no list to work through",
+                ))
+            if not isinstance(node.data.get("step"), dict):
+                warnings.append(BlueprintWarning(
+                    node_id=node.id,
+                    code="missing_step",
+                    message="Batch node has no step to run for each item",
+                ))
         elif node.type == NodeType.MCP:
             if not node.data.get("server_id"):
                 warnings.append(BlueprintWarning(

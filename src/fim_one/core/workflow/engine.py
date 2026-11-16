@@ -56,6 +56,7 @@ _SIDE_EFFECT_STEPS = frozenset(
         NodeType.KNOWLEDGE_RETRIEVAL,
         NodeType.HUMAN_INTERVENTION,
         NodeType.HTTP_REQUEST,
+        NodeType.ITERATION,
     }
 )
 

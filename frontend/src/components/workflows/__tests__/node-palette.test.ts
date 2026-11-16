@@ -28,9 +28,10 @@ describe("offeredCategories", () => {
   })
 
   it("drops a category whose every node type is hidden", () => {
-    const keys = offeredCategories(new Set<WorkflowNodeType>(["conditionBranch"])).map(
-      (cat) => cat.key,
-    )
+    const logic = categories.find((cat) => cat.key === "categoryLogic")!
+    const keys = offeredCategories(
+      new Set<WorkflowNodeType>(logic.items.map((item) => item.type)),
+    ).map((cat) => cat.key)
     expect(keys).not.toContain("categoryLogic")
   })
 

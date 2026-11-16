@@ -902,5 +902,21 @@
   "configHttpLimitsHint": "At most {seconds} seconds and {megabytes} MB. A larger or slower response fails the step.",
   "configHttpFollowRedirects": "Follow redirects",
   "configHttpFailOnError": "Fail on 4xx / 5xx",
-  "configHttpFailOnErrorHint": "Off: an error response becomes the step's output and the workflow goes on."
+  "configHttpFailOnErrorHint": "Off: an error response becomes the step's output and the workflow goes on.",
+
+  "nodeType_iteration": "Batch",
+  "nodeDesc_iteration": "Run a step for each item of a list",
+  "configSectionBatchList": "List",
+  "configBatchItems": "Items",
+  "configBatchItemsPlaceholder": "'{{start_1.rows}}'",
+  "configBatchItemsHint": "A variable that holds a list, at most {max} items. A longer list fails the step and nothing is run.",
+  "configBatchConcurrency": "At the same time",
+  "configBatchConcurrencyHint": "Up to {max} items are run at the same time. Their outputs are kept in the list's order.",
+  "configBatchOnItemError": "When an item fails",
+  "configBatchOnItemError_stop": "Stop the step",
+  "configBatchOnItemError_skip": "Skip the item",
+  "configSectionHeldStep": "Step to run",
+  "configHeldStepType": "Step type",
+  "configHeldStepTypePlaceholder": "Choose a step...",
+  "configBatchStepHint": "Runs once per item. Use '{{item}}' for the current item ('{{item.name}}' for one of its fields) and '{{index}}' for its position, from 0. The step cannot wait for a person: an action that requires confirmation fails its item."
 }

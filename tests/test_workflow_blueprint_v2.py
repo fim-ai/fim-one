@@ -67,6 +67,12 @@ _SAMPLE_DATA: dict[str, dict[str, Any]] = {
         "headers": [{"name": "Authorization", "value": "Bearer {{env.API_TOKEN}}"}],
         "body": '{"q": "{{input.q}}"}',
     },
+    "iteration": {
+        "items": "{{input.rows}}",
+        "concurrency": 2,
+        "on_item_error": "skip",
+        "step": {"type": "llm", "data": {"prompt_template": "Summarise {{item}}"}},
+    },
 }
 
 

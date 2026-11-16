@@ -24,6 +24,7 @@ class NodeType(str, Enum):
     HUMAN_INTERVENTION = "HUMAN_INTERVENTION"
     MCP = "MCP"
     HTTP_REQUEST = "HTTP_REQUEST"
+    ITERATION = "ITERATION"
 
 
 class NodeStatus(str, Enum):
@@ -63,6 +64,8 @@ _NODE_TIMEOUT_DEFAULTS_MS: dict[NodeType, int] = {
     NodeType.MCP: 60_000,
     # Longer than the longest request timeout the step accepts (120 s).
     NodeType.HTTP_REQUEST: 130_000,
+    # The whole list; each item has its step's own timeout on top.
+    NodeType.ITERATION: 600_000,
 }
 
 
