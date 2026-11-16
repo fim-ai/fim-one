@@ -712,6 +712,7 @@ UNRECORDED_SCRIPTS = ("scripts/seed_workflow_examples.py", "scripts/smoke_feishu
 # reach the route with a request that succeeds and writes a row of each
 # listed action (``test_route_proofs.py``).
 PROOF_TESTS = (
+    "tests/test_asset_bundle.py",
     "tests/test_audit_account.py",
     "tests/test_audit_admin.py",
     "tests/test_audit_admin_transaction.py",
