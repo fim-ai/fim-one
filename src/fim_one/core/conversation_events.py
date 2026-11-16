@@ -7,14 +7,19 @@ place of it: :func:`project_history` rebuilds the message history from the
 events alone, which is what makes the log usable for replay, for picking a
 stream up after a disconnect and for tracing.
 
-Three parts:
+Four parts:
 
 - :func:`append_events` is the only writer. It hands out sequence numbers
   so that two writers on one conversation never share one and a reader
   never sees a number below one it has already read.
+- One queue per conversation in this process. Everything the application
+  logs goes through it (:class:`TurnEventRecorder`, :func:`record_event`,
+  :func:`record_event_soon`, :func:`record_after_commit`), so events are
+  numbered in the order they were recorded, whoever recorded them. A
+  background task writes the queue. Another process has its own queue:
+  between processes the order is the order of the writes.
 - :class:`TurnEventRecorder` is what a chat turn writes through. Recording
-  is synchronous (the agent loop's callbacks are); the database write
-  happens in a background task, in order.
+  is synchronous (the agent loop's callbacks are).
 - :func:`project_history` turns events back into messages.
 
 A payload is cut to :data:`MAX_PAYLOAD_BYTES`; the row says so in
@@ -24,16 +29,18 @@ A payload is cut to :data:`MAX_PAYLOAD_BYTES`; the row says so in
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import logging
 import random
+import time
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
-from fim_one.core.utils import spawn_background
+from fim_one.core.utils import cancel_requested, spawn_background
 
 logger = logging.getLogger(__name__)
 
@@ -134,21 +141,19 @@ def _fit_content(payload: dict[str, Any]) -> dict[str, Any]:
     return {**payload, "content": content[:low] + _CUT_MARK}
 
 
-def clamp_payload(
-    event_type: str, payload: Mapping[str, Any] | None
-) -> tuple[dict[str, Any] | None, bool]:
-    """Return *payload* as plain JSON data within the size limit, and whether it was cut.
+def _snapshot(payload: Mapping[str, Any]) -> tuple[dict[str, Any], int]:
+    """A copy of *payload* in plain JSON types, and its length as JSON text.
 
-    A message keeps its text whole up to the hard cap: over it, the
-    metadata goes first, then the end of the content. Any other event has
-    each string cut to :data:`MAX_FIELD_CHARS`; if it is still over the
-    cap, only the names of its fields are kept.
+    The caller may go on changing its dict, and what is stored must be
+    what was recorded.
     """
-    if payload is None:
-        return None, False
-    # A copy in plain JSON types: the caller may go on changing its dict,
-    # and what is stored must be what was recorded.
-    data: dict[str, Any] = json.loads(json.dumps(dict(payload), ensure_ascii=False, default=str))
+    text = json.dumps(dict(payload), ensure_ascii=False, default=str)
+    data: dict[str, Any] = json.loads(text)
+    return data, len(text)
+
+
+def _finish_payload(event_type: str, data: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    """Cut a payload that is already a plain copy."""
     truncated = False
     is_message = event_type.startswith("message.")
     if not is_message:
@@ -163,6 +168,22 @@ def clamp_payload(
         if _size(data) <= MAX_PAYLOAD_BYTES:
             return data, True
     return {"dropped": True, "keys": sorted(data)[:50]}, True
+
+
+def clamp_payload(
+    event_type: str, payload: Mapping[str, Any] | None
+) -> tuple[dict[str, Any] | None, bool]:
+    """Return *payload* as it is stored, and whether it was cut.
+
+    A message keeps its text whole up to the hard cap: over it, the
+    metadata goes first, then the end of the content. Any other event has
+    each string cut to :data:`MAX_FIELD_CHARS`; if it is still over the
+    cap, only the names of its fields are kept.
+    """
+    if payload is None:
+        return None, False
+    data, _chars = _snapshot(payload)
+    return _finish_payload(event_type, data)
 
 
 # ---------------------------------------------------------------------------
@@ -180,11 +201,33 @@ class EventDraft:
     truncated: bool = False
     # When it happened, if that is earlier than when it is written.
     at: datetime | None = None
+    # The turn it belongs to; ``None`` takes the turn of the batch.
+    turn_id: str | None = field(default=None, compare=False)
+    # Set when the payload is already a plain copy the log owns
+    # (:func:`_snapshot`): its length as JSON text.
+    snapshot_chars: int | None = field(default=None, compare=False)
 
 
 # A writer that loses the race for a number tries again with the next one;
 # with N writers on one conversation the unluckiest needs N attempts.
 _MAX_APPEND_ATTEMPTS = 64
+
+# A payload longer than this as JSON text is cut in a worker thread, off
+# the event loop.
+_PREPARE_INLINE_CHARS = 64_000
+
+
+async def _stored_payload(draft: EventDraft) -> tuple[dict[str, Any] | None, bool]:
+    """The payload of *draft* as it goes into its row, and whether it was cut."""
+    if draft.payload is None:
+        return None, False
+    if draft.snapshot_chars is None:
+        data, chars = _snapshot(draft.payload)
+    else:
+        data, chars = dict(draft.payload), draft.snapshot_chars
+    if chars > _PREPARE_INLINE_CHARS:
+        return await asyncio.to_thread(_finish_payload, draft.type, data)
+    return _finish_payload(draft.type, data)
 
 
 async def append_events(
@@ -220,13 +263,13 @@ async def append_events(
     now = datetime.now(UTC)
     rows: list[dict[str, Any]] = []
     for draft in drafts:
-        payload, truncated = clamp_payload(draft.type, draft.payload)
+        payload, truncated = await _stored_payload(draft)
         rows.append(
             {
                 "id": str(uuid.uuid4()),
                 "conversation_id": conversation_id,
                 "type": draft.type,
-                "turn_id": turn_id,
+                "turn_id": draft.turn_id if draft.turn_id is not None else turn_id,
                 "payload": payload,
                 "truncated": truncated or draft.truncated,
                 # Set here, not by the database: SQLite's clock has whole
@@ -257,7 +300,9 @@ async def append_events(
                     )
                 ).scalar_one_or_none()
                 if exists is None:
-                    raise LookupError(f"conversation {conversation_id} does not exist") from None
+                    raise LookupError(
+                        f"conversation {conversation_id} does not exist"
+                    ) from None
             else:
                 seq_of = {str(row_id): int(seq) for row_id, seq in found}
                 return [seq_of[row_id] for row_id in ids]
@@ -269,22 +314,122 @@ async def append_events(
     )
 
 
-async def record_event(
+# ---------------------------------------------------------------------------
+# The queue of a conversation
+# ---------------------------------------------------------------------------
+
+# The turn whose task is running, for events recorded from inside it by
+# something other than its recorder (a confirmation being requested).
+_CURRENT_TURN: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "conversation_events_turn", default=None
+)
+
+# Longest a writer outside a turn waits for its own event to be written.
+DIRECT_WRITE_WAIT_SECONDS = 5.0
+
+
+class _Queue:
+    """What this process has recorded for one conversation and not written yet."""
+
+    def __init__(self) -> None:
+        self.pending: list[EventDraft] = []
+        self.task: asyncio.Task[Any] | None = None
+
+
+_QUEUES: dict[str, _Queue] = {}
+
+
+def _enqueue(conversation_id: str, drafts: Sequence[EventDraft]) -> None:
+    """Queue *drafts* behind everything already recorded for the conversation.
+
+    Synchronous: the place in the queue is taken when the event is
+    recorded, not when a task gets to run. Raises ``RuntimeError`` when
+    there is no event loop to write on.
+    """
+    loop = asyncio.get_running_loop()
+    queue = _QUEUES.get(conversation_id)
+    if queue is None:
+        queue = _QUEUES[conversation_id] = _Queue()
+    queue.pending.extend(drafts)
+    task = queue.task
+    if task is None or task.done() or task.get_loop() is not loop:
+        queue.task = spawn_background(_drain(conversation_id, queue), name="conversation-events")
+
+
+async def _drain(conversation_id: str, queue: _Queue) -> None:
+    """Write the queue, oldest first, one batch at a time, until it is empty."""
+    try:
+        while queue.pending:
+            batch, queue.pending = queue.pending, []
+            try:
+                await append_events(conversation_id, batch)
+            except Exception:
+                logger.warning(
+                    "Failed to write %d event(s) of conversation %s",
+                    len(batch),
+                    conversation_id,
+                    exc_info=True,
+                )
+                if cancel_requested():
+                    # The process is stopping: a cancellation can come out
+                    # of the database driver as an ordinary error.
+                    return
+    finally:
+        # Whatever is left when the task is stopped goes with the process.
+        if _QUEUES.get(conversation_id) is queue and queue.task is asyncio.current_task():
+            del _QUEUES[conversation_id]
+
+
+async def drain(conversation_id: str, *, timeout: float | None = None) -> bool:
+    """Wait until what this process recorded for the conversation is written.
+
+    At most *timeout* seconds; returns whether it is. The write is a task
+    of its own: it goes on when the wait gives up or is cancelled.
+    """
+    deadline = None if timeout is None else time.monotonic() + timeout
+    while True:
+        queue = _QUEUES.get(conversation_id)
+        task = queue.task if queue is not None else None
+        if task is None or task.done() or task.get_loop() is not asyncio.get_running_loop():
+            return True
+        remaining = None if deadline is None else deadline - time.monotonic()
+        if remaining is not None and remaining <= 0:
+            return False
+        # ``asyncio.wait`` leaves the task alone on a timeout and when the
+        # waiter is cancelled.
+        await asyncio.wait({task}, timeout=remaining)
+
+
+def record_event_soon(
     conversation_id: str | None,
     event_type: str,
     payload: Mapping[str, Any] | None = None,
     *,
     turn_id: str | None = None,
 ) -> None:
-    """Append one event; a failure is logged, never raised.
+    """Queue one event and return; a failure is logged, never raised.
 
-    For writers outside a turn's own stream (the inject endpoint, a
-    confirmation being decided): the log must not break what it observes.
+    For a writer that holds a database connection, or must not wait for
+    the log: the write happens in the background, in the order recorded.
+    The event belongs to *turn_id*, or to the turn it is recorded from
+    inside, or to none.
     """
     if not conversation_id:
         return
     try:
-        await append_events(conversation_id, [EventDraft(event_type, payload)], turn_id=turn_id)
+        data, chars = (None, None) if payload is None else _snapshot(payload)
+        _enqueue(
+            conversation_id,
+            [
+                EventDraft(
+                    event_type,
+                    data,
+                    at=datetime.now(UTC),
+                    turn_id=turn_id or _CURRENT_TURN.get(),
+                    snapshot_chars=chars,
+                )
+            ],
+        )
     except Exception:
         logger.warning(
             "Failed to record %s for conversation %s",
@@ -292,6 +437,73 @@ async def record_event(
             conversation_id,
             exc_info=True,
         )
+
+
+async def record_event(
+    conversation_id: str | None,
+    event_type: str,
+    payload: Mapping[str, Any] | None = None,
+    *,
+    turn_id: str | None = None,
+) -> None:
+    """Record one event and wait for it to be written; a failure is logged, never raised.
+
+    For writers outside a turn's own stream (the inject endpoint, a
+    question being answered): the log must not break what it observes,
+    nor hold it up for more than :data:`DIRECT_WRITE_WAIT_SECONDS`.
+    """
+    if not conversation_id:
+        return
+    record_event_soon(conversation_id, event_type, payload, turn_id=turn_id)
+    await drain(conversation_id, timeout=DIRECT_WRITE_WAIT_SECONDS)
+
+
+# -- After the caller's transaction ------------------------------------------
+
+_AFTER_COMMIT = "conversation_events_after_commit"
+_session_hooks_installed = False
+
+
+def _install_session_hooks() -> None:
+    global _session_hooks_installed
+    if _session_hooks_installed:
+        return
+    from sqlalchemy import event
+    from sqlalchemy.orm import Session
+
+    def _committed(session: Session) -> None:
+        for conversation_id, event_type, payload, turn_id in session.info.pop(_AFTER_COMMIT, ()):
+            record_event_soon(conversation_id, event_type, payload, turn_id=turn_id)
+
+    def _rolled_back(session: Session, *_args: Any) -> None:
+        session.info.pop(_AFTER_COMMIT, None)
+
+    event.listen(Session, "after_commit", _committed)
+    event.listen(Session, "after_soft_rollback", _rolled_back)
+    _session_hooks_installed = True
+
+
+def record_after_commit(
+    db: Any,
+    conversation_id: str | None,
+    event_type: str,
+    payload: Mapping[str, Any] | None = None,
+) -> None:
+    """Record one event if and when *db*'s transaction commits.
+
+    For a change the event reports that is not durable yet: rolled back,
+    nothing is logged. *db* is a session, async or not, with the change
+    already made in it. The write is queued at the commit and happens in
+    the background.
+    """
+    if not conversation_id:
+        return
+    _install_session_hooks()
+    session = getattr(db, "sync_session", db)
+    kept = None if payload is None else dict(payload)
+    session.info.setdefault(_AFTER_COMMIT, []).append(
+        (conversation_id, event_type, kept, _CURRENT_TURN.get())
+    )
 
 
 def message_payload(
@@ -387,25 +599,30 @@ class TurnEventRecorder:
     """What one chat turn writes its events through.
 
     :meth:`record` and :meth:`observe_sse` are synchronous and never raise:
-    they queue the event and a background task writes the queue in order,
-    one batch at a time. The task is not part of the request, so a turn
+    they put the event on the conversation's queue, which a background
+    task writes in order. The task is not part of the request, so a turn
     whose client went away still gets its ``turn.ended`` written.
     """
 
     def __init__(self, conversation_id: str, *, turn_id: str | None = None) -> None:
         self.conversation_id = conversation_id
         self.turn_id = turn_id or str(uuid.uuid4())
-        self._pending: list[EventDraft] = []
-        self._task: asyncio.Task[Any] | None = None
         self._outcome: str | None = None
         self._closed = False
+
+    @property
+    def ended(self) -> bool:
+        """Whether :meth:`end` was called."""
+        return self._closed
 
     def record(self, event_type: str, payload: Mapping[str, Any] | None = None) -> None:
         """Queue one event for writing. After :meth:`end` nothing more is taken."""
         if self._closed:
             return
         try:
-            data, truncated = clamp_payload(event_type, payload)
+            # Copied here, while the caller's dict is what it was at the
+            # time; cut where it is written.
+            data, chars = (None, None) if payload is None else _snapshot(payload)
         except Exception:
             logger.warning(
                 "Dropping %s of conversation %s: payload is not JSON data",
@@ -414,14 +631,14 @@ class TurnEventRecorder:
                 exc_info=True,
             )
             return
-        # Clamped here, while the caller's dict is what it was at the time.
-        self._pending.append(EventDraft(event_type, data, truncated, datetime.now(UTC)))
-        if self._task is None or self._task.done():
-            try:
-                self._task = spawn_background(self._drain(), name="conversation-events")
-            except RuntimeError:
-                # No running loop: nothing can write it.
-                logger.warning("No event loop to record %s on", event_type)
+        draft = EventDraft(
+            event_type, data, at=datetime.now(UTC), turn_id=self.turn_id, snapshot_chars=chars
+        )
+        try:
+            _enqueue(self.conversation_id, [draft])
+        except RuntimeError:
+            # No running loop: nothing can write it.
+            logger.warning("No event loop to record %s on", event_type)
 
     def message(
         self,
@@ -478,24 +695,23 @@ class TurnEventRecorder:
         # stays the turn's last event.
         self._closed = True
 
-    async def flush(self) -> None:
-        """Wait until everything recorded so far is written."""
-        while (task := self._task) is not None and not task.done():
-            # Shielded: the write goes on when the waiter is cancelled.
-            await asyncio.shield(task)
+    async def flush(self, *, timeout: float | None = None) -> bool:
+        """Wait until everything recorded so far is written, at most *timeout* seconds.
 
-    async def _drain(self) -> None:
-        while self._pending:
-            batch, self._pending = self._pending, []
-            try:
-                await append_events(self.conversation_id, batch, turn_id=self.turn_id)
-            except Exception:
-                logger.warning(
-                    "Failed to write %d event(s) of conversation %s",
-                    len(batch),
-                    self.conversation_id,
-                    exc_info=True,
-                )
+        Returns whether it is. The write goes on in the background when
+        the wait gives up or the waiter is cancelled.
+        """
+        return await drain(self.conversation_id, timeout=timeout)
+
+
+def enter_turn(turn_id: str | None) -> None:
+    """Say which turn the current task is running (``None``: none).
+
+    Tasks started from here on inherit it, so an event recorded from
+    inside the turn by :func:`record_event_soon` or
+    :func:`record_after_commit` names its turn.
+    """
+    _CURRENT_TURN.set(turn_id)
 
 
 # ---------------------------------------------------------------------------

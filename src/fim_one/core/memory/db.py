@@ -41,10 +41,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from fim_one.core.conversation_events import (
+    DIRECT_WRITE_WAIT_SECONDS,
     MESSAGE_TOOL,
-    EventDraft,
-    append_events,
+    drain,
     message_payload,
+    record_event_soon,
 )
 from fim_one.core.model.types import ChatMessage
 
@@ -230,7 +231,7 @@ async def _persist_synthetic_tool_results(
             existing: set[str] = {str(row[0]) for row in result.all() if row[0] is not None}
 
             inserted = 0
-            drafts: list[EventDraft] = []
+            logged: list[dict[str, Any]] = []
             for synth in synthesized:
                 tc_id = synth.tool_call_id
                 if not tc_id or tc_id in existing:
@@ -241,15 +242,12 @@ async def _persist_synthetic_tool_results(
                     "reason": "interrupted",
                     "tool_call_id": tc_id,
                 }
-                drafts.append(
-                    EventDraft(
-                        MESSAGE_TOOL,
-                        message_payload(
-                            message_id=row_id,
-                            content=_INTERRUPTED_TOOL_RESULT,
-                            message_type="tool_result",
-                            metadata=row_metadata,
-                        ),
+                logged.append(
+                    message_payload(
+                        message_id=row_id,
+                        content=_INTERRUPTED_TOOL_RESULT,
+                        message_type="tool_result",
+                        metadata=row_metadata,
                     )
                 )
                 row = MessageModel(
@@ -266,15 +264,11 @@ async def _persist_synthetic_tool_results(
 
             if inserted:
                 await session.commit()
-                try:
-                    await append_events(conversation_id, drafts)
-                except Exception:
-                    logger.warning(
-                        "DbMemory: failed to log synthetic tool_result rows of "
-                        "conversation %s as events",
-                        conversation_id,
-                        exc_info=True,
-                    )
+                # Behind what the conversation's turn has recorded so far;
+                # a failure is logged there and does not reach this caller.
+                for payload in logged:
+                    record_event_soon(conversation_id, MESSAGE_TOOL, payload)
+                await drain(conversation_id, timeout=DIRECT_WRITE_WAIT_SECONDS)
                 logger.info(
                     "DbMemory: persisted %d synthetic tool_result row(s) for conversation %s",
                     inserted,

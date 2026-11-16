@@ -919,6 +919,128 @@ class TestOtherWriters:
 
 
 # ---------------------------------------------------------------------------
+# One order for every writer of this process
+# ---------------------------------------------------------------------------
+
+
+async def _messages_in_table_order(conversation_id: str) -> list[Message]:
+    """The rows of ``messages`` as the application reads them back."""
+    async with create_session() as db:
+        return list(
+            (
+                await db.execute(
+                    select(Message)
+                    .where(Message.conversation_id == conversation_id)
+                    .order_by(Message.created_at)
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+
+class TestOrderAcrossWriters:
+    async def test_a_direct_write_goes_behind_what_a_recorder_recorded(
+        self, world: World
+    ) -> None:
+        for i in range(20):
+            recorder = TurnEventRecorder(world.conversation)
+            recorder.record("other", {"who": "recorder", "i": i})
+            await ce.record_event(world.conversation, "other", {"who": "direct", "i": i})
+            await recorder.flush()
+        rows = await _log(world.conversation)
+        assert [(r.payload["i"], r.payload["who"]) for r in rows] == [
+            (i, who) for i in range(20) for who in ("recorder", "direct")
+        ]
+        assert [r.seq for r in rows] == list(range(1, 41))
+        # Time runs with the numbers.
+        assert [r.created_at for r in rows] == sorted(r.created_at for r in rows)
+
+    async def test_every_way_of_recording_shares_the_order(self, world: World) -> None:
+        recorder = TurnEventRecorder(world.conversation)
+        recorder.record("a")
+        ce.record_event_soon(world.conversation, "b")
+        async with create_session() as db:
+            ce.record_after_commit(db, world.conversation, "c")
+            recorder.record("d")
+            await db.commit()
+        recorder.record("e")
+        await ce.record_event(world.conversation, "f")
+        rows = await _log(world.conversation)
+        # "c" takes its place when its transaction commits, not before.
+        assert [r.type for r in rows] == ["a", "b", "d", "c", "e", "f"]
+        assert [r.turn_id for r in rows] == [
+            recorder.turn_id, None, recorder.turn_id, None, recorder.turn_id, None
+        ]
+
+    async def test_nothing_is_logged_for_a_transaction_rolled_back(self, world: World) -> None:
+        async with create_session() as db:
+            await db.execute(select(func.count()).select_from(Message))
+            ce.record_after_commit(db, world.conversation, "never")
+            await db.rollback()
+            await db.commit()
+        assert await ce.drain(world.conversation, timeout=10)
+        assert await _log(world.conversation) == []
+
+    async def test_an_event_recorded_inside_a_turn_names_the_turn(self, world: World) -> None:
+        async def _inside() -> None:
+            ce.enter_turn("turn-7")
+            # A task the turn starts inherits it.
+            await asyncio.create_task(ce.record_event(world.conversation, "inside"))
+
+        await asyncio.create_task(_inside())
+        await ce.record_event(world.conversation, "outside")
+        rows = await _log(world.conversation)
+        assert [(r.type, r.turn_id) for r in rows] == [("inside", "turn-7"), ("outside", None)]
+
+    async def test_the_queue_of_a_conversation_is_gone_once_written(self, world: World) -> None:
+        await ce.record_event(world.conversation, "a")
+        assert world.conversation not in ce._QUEUES
+
+    async def test_the_messages_of_turns_with_an_inject_are_in_table_order(
+        self, app: FastAPI, world: World, script: list[Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Projected from the log, the messages come in the order the table gives them.
+
+        ``messages.created_at`` has whole seconds, so the turns and the
+        inject are a second apart: the table's order is then defined.
+        """
+        gate = asyncio.Event()
+        entered = asyncio.Event()
+        real_run = ReActAgent.run
+
+        async def _run(self: Any, query: str, **kwargs: Any) -> Any:
+            if query.startswith("long job"):
+                entered.set()
+                await gate.wait()
+            return await real_run(self, query, **kwargs)
+
+        monkeypatch.setattr(ReActAgent, "run", _run)
+        await _turn(app, "/api/react", world, "first")
+        await asyncio.sleep(1.1)
+        turn = asyncio.create_task(_turn(app, "/api/react", world, "long job"))
+        await asyncio.wait_for(entered.wait(), 20)
+        await asyncio.sleep(1.1)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
+            resp = await client.post(
+                "/api/chat/inject",
+                json={"conversation_id": world.conversation, "content": "one more thing"},
+                headers=world.headers(world.owner),
+            )
+        assert resp.status_code == 200, resp.text
+        await asyncio.sleep(1.1)
+        gate.set()
+        await turn
+
+        events = await _settled_log(world.conversation)
+        history = project_history(events)
+        stored = await _messages_in_table_order(world.conversation)
+        assert [m.message_type for m in stored] == ["text", "done", "text", "inject", "done"]
+        assert list(map(_projected, history)) == list(map(_stored, stored))
+        assert [e.created_at for e in events] == sorted(e.created_at for e in events)
+
+
+# ---------------------------------------------------------------------------
 # Projection on its own
 # ---------------------------------------------------------------------------
 
