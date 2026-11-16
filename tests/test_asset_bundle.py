@@ -371,10 +371,10 @@ class TestExport:
         ]
         assert PRIVATE_NAME not in text
         assert scene.shared.id not in text and scene.private.id not in text
-        # The skill keeps the alias it wrote itself, without a reference.
-        assert {"type": "connector", "name": "ledger", "alias": "@ledger"} in (
-            bundle["skills"][0]["resource_refs"]
-        )
+        # The skill's reference to what the exporter cannot see travels by
+        # type alone: the name and alias kept on the skill are a snapshot of it.
+        assert {"type": "connector"} in bundle["skills"][0]["resource_refs"]
+        assert '"ledger"' not in text and "@ledger" not in text
 
     async def test_workflows_can_be_added_but_only_the_exporters(
         self, world: World, scene: Scene  # noqa: F811
@@ -477,7 +477,7 @@ class TestImport:
         assert by_alias["@helper"]["id"] == agent.id
         assert by_alias["@crm"]["id"] == connectors["CRM"].id
         assert by_alias["@intake"]["id"] == workflow.id
-        assert "id" not in by_alias["@ledger"]
+        assert by_alias[None] == {"type": "connector", "name": None, "alias": None}
 
         async with world.factory() as db:
             (action,) = (
@@ -533,7 +533,7 @@ class TestImport:
             {"type": "connector", "name": None},
         ]
         assert any("Rex shared billing" in w for w in result["warnings"])
-        assert any("@ledger" in w or "ledger" in w for w in result["warnings"])
+        assert any("connector" in w and "Refunds" in w for w in result["warnings"])
 
     async def test_a_name_in_use_is_kept_and_the_copy_renamed(
         self, world: World, scene: Scene  # noqa: F811
@@ -595,7 +595,7 @@ class TestAHandEditedBundle:
         await _import(world, bundle, scene.gus)
 
         connectors = {c.name: c for c in await _owned(world, Connector, scene.gus)}
-        assert connectors["CRM"].auth_config == {"token_prefix": "Bearer", "client_secret": ""}
+        assert connectors["CRM"].auth_config == {"token_prefix": "Bearer"}
         (agent,) = await _owned(world, Agent, scene.gus)
         assert agent.model_config_json == {"skill_tool_mode": "inline"}
         assert agent.approval_channel_id is None
