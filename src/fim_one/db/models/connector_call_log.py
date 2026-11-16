@@ -25,7 +25,11 @@ class ConnectorCallLog(UUIDPKMixin, TimestampMixin, Base):
     __tablename__ = "connector_call_logs"
     # Created by migration b2d4e6f8a901; declared so that a database built
     # with ``create_all`` has it too. The retention sweep reads by age.
-    __table_args__ = (Index("ix_connector_call_logs_created_at", "created_at"),)
+    __table_args__ = (
+        Index("ix_connector_call_logs_created_at", "created_at"),
+        # The latest call of an MCP server: one row read from the index's end.
+        Index("ix_connector_call_logs_mcp_created", "mcp_server_id", "created_at"),
+    )
 
     # ``connector_id``, ``conversation_id`` and ``user_id`` are plain ids, not
     # foreign keys: a call record is an activity record, and it stays when

@@ -1,7 +1,10 @@
 "use client"
 
+import { useState } from "react"
 import Link from "next/link"
 import { useTranslations } from "next-intl"
+import { BarChart3, Download } from "lucide-react"
+import { AssetUsageDialog } from "@/components/usage/asset-usage-dialog"
 import { Bot, Building2, Clock, Copy, MoreHorizontal, PackageMinus, Pencil, Trash2, Globe, GlobeLock, MessageSquare, RotateCw, ShoppingBag, XCircle } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -30,6 +33,7 @@ interface AgentCardProps {
   onFork?: (id: string) => void
   onUninstall?: (id: string) => void
   onResubmit?: (id: string) => void
+  onExportBundle?: (id: string) => void
 }
 
 export function AgentCard({
@@ -41,11 +45,15 @@ export function AgentCard({
   onFork,
   onUninstall,
   onResubmit,
+  onExportBundle,
 }: AgentCardProps) {
   const t = useTranslations("agents")
   const to = useTranslations("organizations")
   const tc = useTranslations("common")
   const isOwner = !currentUserId || agent.user_id === currentUserId
+  const tu = useTranslations("assetUsage")
+  const tb = useTranslations("assetBundle")
+  const [usageOpen, setUsageOpen] = useState(false)
   const isOrgResource = agent.visibility !== "personal"
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const source = (agent as any).source as string | undefined
@@ -89,12 +97,22 @@ export function AgentCard({
                   {tc("edit")}
                 </Link>
               </DropdownMenuItem>
+              {onExportBundle && (
+                <DropdownMenuItem onClick={() => onExportBundle(agent.id)}>
+                  <Download className="h-4 w-4" />
+                  {tb("exportMenuItem")}
+                </DropdownMenuItem>
+              )}
               {onFork && (
                 <DropdownMenuItem onClick={() => onFork(agent.id)}>
                   <Copy className="h-4 w-4" />
                   {t("forkAgent")}
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem onClick={() => setUsageOpen(true)}>
+                <BarChart3 className="h-4 w-4" />
+                {tu("menuItem")}
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={() => isOrgResource ? onUnpublish(agent.id) : onPublish(agent.id)}>
                 {isOrgResource ? <GlobeLock className="h-4 w-4" /> : <Globe className="h-4 w-4" />}
                 {isOrgResource ? tc("unpublish") : tc("publish")}
@@ -220,6 +238,15 @@ export function AgentCard({
         {agent.description || t("noDescription")}
       </p>
 
+      {isOwner && (
+        <AssetUsageDialog
+          open={usageOpen}
+          onOpenChange={setUsageOpen}
+          resourceType="agent"
+          resourceId={agent.id}
+          name={agent.name}
+        />
+      )}
     </div>
   )
 }

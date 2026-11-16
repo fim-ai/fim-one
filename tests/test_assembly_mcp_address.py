@@ -10,6 +10,7 @@ from fim_one.core.assembly.mcp_address import (
     SECRET_NAME_WORDS,
     address_carries_secret,
     address_secret_reasons,
+    has_token_shape,
     launch_arg_reasons,
     launch_args_carry_secret,
     strip_url_secrets,
@@ -483,3 +484,31 @@ class TestStripUrlSecrets:
         ):
             assert url_carries_secret(url) is True
             assert url_carries_secret(strip_url_secrets(url)) is False
+
+
+class TestTokenShape:
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "sk-live-0123456789abcdef",
+            "key ghp_0123456789abcdefABCD here",
+            "AKIAIOSFODNN7EXAMPLE",
+            "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0",
+        ],
+    )
+    def test_a_known_token_prefix(self, text: str) -> None:
+        assert has_token_shape(text)
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "",
+            None,
+            "7c9e6679-7425-40de-944b-e07fc1b10ae6",
+            "a8aec43384f447ed84390e8e42c2e089",
+            "task-list-of-the-day",
+            "aB3dE5gH7jK9mN1pQ3sT5uV7wX9yZ1bC3d",
+        ],
+    )
+    def test_not_an_id_or_a_long_value(self, text: str | None) -> None:
+        assert not has_token_shape(text)

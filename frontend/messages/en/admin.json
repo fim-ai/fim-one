@@ -40,7 +40,9 @@
     "packages": "Packages",
     "market": "Market",
     "billingPlans": "Plans",
-    "billingSubscriptions": "Subscriptions"
+    "billingSubscriptions": "Subscriptions",
+    "assetUsage": "Asset Reuse",
+    "mcpHub": "MCP Hub"
   },
   "overview": {
     "title": "Overview",
@@ -698,6 +700,7 @@
       "export__own_data": "Export Own Data",
       "export__conversation": "Export Conversation",
       "export__workflow_runs": "Export Workflow Runs",
+      "export__asset_bundle": "Export Asset Bundle",
       "export__audit_log": "Export Audit Log",
       "system_logs__read": "Read System Logs",
       "database__query": "Run SQL on Database Connector",

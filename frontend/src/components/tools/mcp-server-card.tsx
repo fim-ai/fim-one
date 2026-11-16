@@ -2,6 +2,8 @@
 
 import { useState } from "react"
 import { useTranslations } from "next-intl"
+import { BarChart3 } from "lucide-react"
+import { AssetUsageDialog } from "@/components/usage/asset-usage-dialog"
 import {
   Building2, Clock, Copy, MoreHorizontal, PackageMinus, Pencil, Trash2, Terminal, Globe, GlobeLock, FlaskConical,
   Loader2, CheckCircle2, XCircle, Key, AlertTriangle, RotateCw, Power, ShoppingBag,
@@ -91,6 +93,8 @@ export function MCPServerCard({
   const [myKeysLoading, setMyKeysLoading] = useState(false)
 
   const isOwner = !currentUserId || server.user_id === currentUserId
+  const tu = useTranslations("assetUsage")
+  const [usageOpen, setUsageOpen] = useState(false)
   // true for any org-visibility state (pending_review, approved, rejected — visibility already set to "org")
   const isOrgResource = server.visibility === "org" || server.visibility === "global"
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -268,6 +272,10 @@ export function MCPServerCard({
                   {t("forkMcpServer")}
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem onClick={() => setUsageOpen(true)}>
+                <BarChart3 className="mr-2 h-4 w-4" />
+                {tu("menuItem")}
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={() => onToggleActive(!server.is_active)}>
                 <Power className="mr-2 h-4 w-4" />
                 {server.is_active ? tc("disable") : tc("enable")}
@@ -625,6 +633,15 @@ export function MCPServerCard({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {isOwner && (
+        <AssetUsageDialog
+          open={usageOpen}
+          onOpenChange={setUsageOpen}
+          resourceType="mcp_server"
+          resourceId={server.id}
+          name={server.name}
+        />
+      )}
     </div>
   )
 }

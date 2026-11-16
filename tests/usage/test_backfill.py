@@ -27,6 +27,11 @@ from tests.test_audit_migrations import _migrate, _shape, current_db  # noqa: F4
 
 _C2P3 = "fim_one.migrations.versions.c2p3a1b2c3d4_usage_ledger"
 _LEDGER = "usage_ledger"
+# The migrations after ``c2p3a1b2c3d4`` that change ``usage_ledger``, in order.
+_LATER_LEDGER_MIGRATIONS = (
+    # ix_usage_ledger_agent_created
+    "fim_one.migrations.versions.d3q6b2c3d4e5_asset_usage_indexes",
+)
 NOW = datetime(2026, 11, 11, 12, 0, tzinfo=UTC)
 THIS_MONTH = datetime(2026, 11, 1, tzinfo=UTC)
 
@@ -149,10 +154,17 @@ class TestTheTable:
         )
 
     def test_it_matches_the_model(self, before: sa.Engine, current_db: sa.Engine) -> None:  # noqa: F811
-        """What the migration builds is what ``create_all`` builds from the model."""
+        """What the migrations build is what ``create_all`` builds from the model.
+
+        ``c2p3a1b2c3d4`` creates the table; every later migration that changes
+        it is applied too (:data:`_LATER_LEDGER_MIGRATIONS`), so a column or
+        index added to the model without a migration still fails here.
+        """
         from fim_one.db.models.usage_ledger import UsageLedger
 
         _migrate(before, _C2P3, "upgrade")
+        for later in _LATER_LEDGER_MIGRATIONS:
+            _migrate(before, later, "upgrade")
         migrated = _shape(before, _LEDGER)
         with before.begin() as conn:
             conn.execute(text(f"DROP TABLE {_LEDGER}"))
