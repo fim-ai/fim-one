@@ -701,3 +701,33 @@ class TestTheAddressThatWasCheckedIsTheOneDialled:
         assert connection.server.host == dns.public
         assert tls.validate == ssl.CERT_REQUIRED
         assert tls.valid_names == [dns.host] and tls.sni == dns.host
+
+
+class TestWhatAnEntrySaysIsHeldToWhatIsStored:
+    @staticmethod
+    def _entry(**attributes: Any) -> dict[str, Any]:
+        return {
+            "dn": "uid=ada,ou=people,dc=acme,dc=test",
+            "attributes": {"uid": ["ada"], "mail": ["ada@example.test"], "cn": ["Ada"], **attributes},
+        }
+
+    def test_a_subject_too_long_to_store_is_not_cut_short(self) -> None:
+        with pytest.raises(SSOError, match="too long"):
+            sso_ldap._identity({}, self._entry(uid=["u" * 256]))
+
+    def test_an_attribute_that_is_not_an_address_counts_as_none(self) -> None:
+        identity = sso_ldap._identity({}, self._entry(mail=["Ada Lovelace <ada>"]))
+
+        assert identity.email is None and identity.email_verified is False
+
+    def test_an_address_is_normalised(self) -> None:
+        identity = sso_ldap._identity({}, self._entry(mail=[b"Ada@Example.Test"]))
+
+        assert identity.email == "ada@example.test" and identity.email_verified is True
+
+    async def test_a_directory_name_that_reads_as_the_instances_own(self, stage: Stage) -> None:
+        stage.directory.add("admin", "admin-password")
+
+        body = (await stage.sign_in("admin", "admin-password")).json()
+
+        assert body["user"]["username"] == "ldap_user"

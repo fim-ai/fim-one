@@ -248,6 +248,67 @@ class TestOidcSignIn:
         assert _login((await stage.world.logins())[-1])[2:] == ("sso:oidc", True, None)
 
 
+class TestWhatAProviderSaysIsHeldToWhatIsStored:
+    @pytest.mark.parametrize("claim", ["sub", "sid"])
+    async def test_a_subject_or_session_too_long_to_store_is_refused(
+        self, stage: Stage, claim: str
+    ) -> None:
+        stage.idp.claims[claim] = "x" * 256
+
+        assert _refused(await stage.oidc_sign_in()) == "sso_failed"
+        assert await stage.links() == []
+        assert [u.username for u in await stage.users()] == ["root"]
+
+    async def test_the_longest_subject_that_fits_signs_in(self, stage: Stage) -> None:
+        stage.idp.claims.update(sub="s" * 255, sid="t" * 255)
+
+        _signed_in(await stage.oidc_sign_in())
+
+        ((_, subject, _),) = await stage.links()
+        assert subject == "s" * 255
+
+    @pytest.mark.parametrize(
+        "address", ["not an email <script>", "ada@", "@example.test", "a@b", "x" * 250 + "@e.test"]
+    )
+    async def test_an_address_that_is_not_one_counts_as_none(
+        self, stage: Stage, address: str
+    ) -> None:
+        stage.idp.claims["email"] = address
+
+        assert _refused(await stage.oidc_sign_in()) == "sso_email_required"
+        assert [u.username for u in await stage.users()] == ["root"]
+
+    async def test_an_address_is_stored_the_way_every_other_is(self, stage: Stage) -> None:
+        stage.idp.claims["email"] = "  Ada.L@Example.Test. "
+
+        _signed_in(await stage.oidc_sign_in())
+
+        created = next(u for u in await stage.users() if u.username == "ada")
+        assert created.email == "ada.l@example.test"
+
+    @pytest.mark.parametrize("wanted", ["admin", "Administrator", "ROOT", "system", "support"])
+    async def test_a_name_that_reads_as_the_instances_own_is_not_given(
+        self, stage: Stage, wanted: str
+    ) -> None:
+        stage.idp.claims["preferred_username"] = wanted
+
+        _signed_in(await stage.oidc_sign_in())
+
+        assert sorted(u.username for u in await stage.users()) == ["oidc_user", "root"]
+
+    async def test_cas_attributes_are_held_to_the_same(self, stage: Stage) -> None:
+        stage.cas.attributes["mail"] = "nobody home"
+        assert _refused(await stage.cas_sign_in()) == "sso_email_required"
+
+        stage.cas.attributes["mail"] = "ada@example.test"
+        stage.cas.user = "u" * 256
+        assert _refused(await stage.cas_sign_in()) == "sso_failed"
+
+        stage.cas.user = "admin"
+        _signed_in(await stage.cas_sign_in())
+        assert sorted(u.username for u in await stage.users()) == ["cas_user", "root"]
+
+
 class TestAddressMatching:
     """An address links a sign-in to an existing account only when the provider
     says it is verified and a platform administrator trusts the provider for it."""

@@ -19,7 +19,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from fim_one.core.security.ssrf import resolve_public_address
-from fim_one.web.sso import SSOError, SSOIdentity, host_is_allowed_internal
+from fim_one.web.sso import SSOError, SSOIdentity, checked_identity, host_is_allowed_internal
 
 logger = logging.getLogger(__name__)
 
@@ -224,14 +224,16 @@ def _identity(config: dict[str, Any], entry: Any) -> SSOIdentity:
     subject = _first(entry, str(config.get("subject_attr") or DEFAULT_SUBJECT_ATTR))
     if not subject:
         raise SSOError("sso_provider_error", "the entry has no value for the subject attribute")
-    return SSOIdentity(
-        subject=subject[:255],
-        username=_first(entry, str(config.get("username_attr") or DEFAULT_USERNAME_ATTR)),
-        email=_first(entry, str(config.get("email_attr") or DEFAULT_EMAIL_ATTR)),
-        # The directory is the organization's own record of the address.
-        # Whether that counts is the provider's ``email_trusted`` setting.
-        email_verified=True,
-        display_name=_first(entry, str(config.get("name_attr") or DEFAULT_NAME_ATTR)),
+    return checked_identity(
+        SSOIdentity(
+            subject=subject,
+            username=_first(entry, str(config.get("username_attr") or DEFAULT_USERNAME_ATTR)),
+            email=_first(entry, str(config.get("email_attr") or DEFAULT_EMAIL_ATTR)),
+            # The directory is the organization's own record of the address.
+            # Whether that counts is the provider's ``email_trusted`` setting.
+            email_verified=True,
+            display_name=_first(entry, str(config.get("name_attr") or DEFAULT_NAME_ATTR)),
+        )
     )
 
 

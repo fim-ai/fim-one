@@ -91,6 +91,33 @@ class SSOIdentity:
     attributes: dict[str, Any] = field(default_factory=dict)
 
 
+# The widest subject and session reference that are stored.
+MAX_SUBJECT_LENGTH = 255
+
+
+def checked_identity(identity: SSOIdentity) -> SSOIdentity:
+    """*identity* with what a provider may say held to what is stored.
+
+    A subject or session reference too long to store is a refusal: cut
+    short, two subjects could become one. An address that is not an
+    address counts as none.
+    """
+    from fim_one.web.schemas.auth import valid_email
+
+    if not identity.subject or len(identity.subject) > MAX_SUBJECT_LENGTH:
+        raise SSOError("sso_failed", "the subject is empty or too long to store")
+    if identity.session_ref is not None and len(identity.session_ref) > MAX_SUBJECT_LENGTH:
+        raise SSOError("sso_failed", "the session reference is too long to store")
+    if identity.email is not None:
+        try:
+            identity.email = valid_email(identity.email) if len(identity.email) <= 255 else None
+        except ValueError:
+            identity.email = None
+    if identity.email is None:
+        identity.email_verified = False
+    return identity
+
+
 # ---------------------------------------------------------------------------
 # Outbound addresses
 # ---------------------------------------------------------------------------
@@ -453,15 +480,17 @@ def _oidc_identity(
     if not subject:
         raise SSOError("sso_failed", "provider returned no subject")
     email = _text(claims.get(str(config.get("email_claim") or "email")))
-    return SSOIdentity(
-        subject=subject,
-        username=_text(claims.get(str(config.get("username_claim") or "preferred_username"))),
-        email=email,
-        email_verified=bool(email) and claims.get("email_verified") is True,
-        display_name=_text(claims.get(str(config.get("name_claim") or "name"))),
-        session_ref=_text(claims.get("sid")),
-        id_token=id_token,
-        attributes=claims,
+    return checked_identity(
+        SSOIdentity(
+            subject=subject,
+            username=_text(claims.get(str(config.get("username_claim") or "preferred_username"))),
+            email=email,
+            email_verified=bool(email) and claims.get("email_verified") is True,
+            display_name=_text(claims.get(str(config.get("name_claim") or "name"))),
+            session_ref=_text(claims.get("sid")),
+            id_token=id_token,
+            attributes=claims,
+        )
     )
 
 
@@ -612,17 +641,19 @@ def parse_cas_validation(body: str, config: dict[str, Any], ticket: str) -> SSOI
     if not subject:
         raise SSOError("sso_failed", "CAS returned no user")
     attributes = _cas_attributes(success)
-    return SSOIdentity(
-        subject=subject,
-        username=subject,
-        email=_text(attributes.get(str(config.get("email_attr") or "mail"))),
-        # CAS has no notion of a verified address; the directory behind it is
-        # the organization's own. Whether that counts is the provider's
-        # ``email_trusted`` setting, decided by the instance administrator.
-        email_verified=True,
-        display_name=_text(attributes.get(str(config.get("name_attr") or "displayName"))),
-        session_ref=ticket[:255],
-        attributes=attributes,
+    return checked_identity(
+        SSOIdentity(
+            subject=subject,
+            username=subject,
+            email=_text(attributes.get(str(config.get("email_attr") or "mail"))),
+            # CAS has no notion of a verified address; the directory behind it is
+            # the organization's own. Whether that counts is the provider's
+            # ``email_trusted`` setting, decided by the instance administrator.
+            email_verified=True,
+            display_name=_text(attributes.get(str(config.get("name_attr") or "displayName"))),
+            session_ref=ticket[:MAX_SUBJECT_LENGTH],
+            attributes=attributes,
+        )
     )
 
 

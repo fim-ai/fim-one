@@ -62,6 +62,7 @@ from fim_one.web.services.verification_codes import claim_from_window, release_t
 from fim_one.web.sso import (
     SSOError,
     SSOIdentity,
+    checked_identity,
     cas_login_url,
     cas_logout_url,
     cas_validate,
@@ -85,6 +86,33 @@ _FLOW_COOKIE = "fim_sso_flow"
 _FLOW_TTL_SECONDS = 600
 _COOKIE_PATH = "/api/auth/sso"
 _USERNAME_UNSAFE = re.compile(r"[^A-Za-z0-9_.-]+")
+# Names a provider may not give an account it creates: they read as the
+# instance's own. Compared with case folded.
+_RESERVED_USERNAMES = frozenset(
+    {
+        "admin",
+        "administrator",
+        "root",
+        "system",
+        "sysadmin",
+        "superuser",
+        "support",
+        "security",
+        "operator",
+        "owner",
+        "moderator",
+        "staff",
+        "official",
+        "postmaster",
+        "webmaster",
+        "noreply",
+        "no-reply",
+        "fim",
+        "fimone",
+        "fim-one",
+        "fim_one",
+    }
+)
 # The largest body an upstream logout notice may have.
 _MAX_LOGOUT_BODY = 64 * 1024
 
@@ -333,7 +361,7 @@ async def callback(
 
 async def _free_username(db: AsyncSession, wanted: str | None, provider: IdentityProvider) -> str:
     base = _USERNAME_UNSAFE.sub("_", wanted or "").strip("_.-")[:40]
-    if len(base) < 2 or is_reserved_username(base):
+    if len(base) < 2 or is_reserved_username(base) or base.casefold() in _RESERVED_USERNAMES:
         base = f"{provider.provider_type}_user"
     username, suffix = base, 0
     while (
@@ -377,6 +405,12 @@ async def resolve_user(
     refused, not merged and not given a second account.
     Otherwise :class:`SignInRefused`. Nothing is committed here.
     """
+    try:
+        # Each protocol client checks what it returns; this is for an
+        # identity that reached here another way.
+        identity = checked_identity(identity)
+    except SSOError as exc:
+        raise SignInRefused(exc.code) from exc
     now = datetime.now(UTC)
     link = await find_identity(db, provider.id, identity.subject)
     if link is not None:
