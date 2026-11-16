@@ -305,6 +305,20 @@ class TestConfiguration:
             "PATCH", path, by=root, json={"url": "https://internal.example.com/x"}, expect=400
         )
 
+    async def test_a_new_secret_and_clearing_it_at_once_is_refused(
+        self, world: World  # noqa: F811
+    ) -> None:
+        root = await world.user("root", admin=True)
+        item = await _create(world, root)
+        await world.call(
+            "PATCH", f"/api/admin/alert-webhooks/{item['id']}", by=root,
+            json={"clear_secret": True, "secret": "another-secret-0123456789"}, expect=422,
+        )  # fmt: skip
+        async with world.factory() as db:
+            hook = await db.get(AlertWebhook, item["id"])
+            assert hook is not None and hook.secret == SECRET
+        assert await _audit(world, "alert_webhook.update") == []
+
     async def test_delete_is_recorded(self, world: World) -> None:  # noqa: F811
         root = await world.user("root", admin=True)
         item = await _create(world, root)

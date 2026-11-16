@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -85,6 +85,12 @@ class AlertWebhookUpdate(BaseModel):
     @classmethod
     def _categories(cls, value: list[str] | None) -> list[str] | None:
         return None if value is None else _check_categories(value)
+
+    @model_validator(mode="after")
+    def _one_secret_instruction(self) -> AlertWebhookUpdate:
+        if self.clear_secret and self.secret:
+            raise ValueError("send either secret or clear_secret, not both")
+        return self
 
 
 class AlertWebhookItem(BaseModel):
