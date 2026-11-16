@@ -47,6 +47,9 @@ _ID_TOKEN_ALGORITHMS = (
     "EdDSA",
 )  # fmt: skip
 
+# The key type (JWK ``kty``) each accepted algorithm is verified with.
+_KEY_TYPE_OF_ALGORITHM = {"RS": "RSA", "PS": "RSA", "ES": "EC", "Ed": "OKP"}
+
 _DISCOVERY_TTL_SECONDS = 600
 _MAX_RESPONSE_BYTES = 512 * 1024
 # How long a failed read of a discovery document or key set is remembered.
@@ -378,8 +381,18 @@ async def _jwks(jwks_uri: str, *, fresh: bool = False) -> list[Any]:
     return keys
 
 
-def _matching_keys(keys: list[Any], kid: Any) -> list[Any]:
-    return [k for k in keys if kid is None or k.key_id == kid]
+def _matching_keys(keys: list[Any], kid: Any, algorithm: str) -> list[Any]:
+    """The keys a token with this key id and algorithm may be verified with.
+
+    A key of another type than the algorithm needs is not a candidate: a
+    token that claims ES256 is not checked against an RSA key.
+    """
+    key_type = _KEY_TYPE_OF_ALGORITHM.get(algorithm[:2])
+    return [
+        k
+        for k in keys
+        if (kid is None or k.key_id == kid) and getattr(k, "key_type", None) == key_type
+    ]
 
 
 async def _verify_id_token(
@@ -401,10 +414,10 @@ async def _verify_id_token(
 
     kid = header.get("kid")
     jwks_uri = str(meta["jwks_uri"])
-    candidates = _matching_keys(await _jwks(jwks_uri), kid)
+    candidates = _matching_keys(await _jwks(jwks_uri), kid, algorithm)
     if not candidates and kid is not None:
         # The provider may have rotated its keys since they were last read.
-        candidates = _matching_keys(await _jwks(jwks_uri, fresh=True), kid)
+        candidates = _matching_keys(await _jwks(jwks_uri, fresh=True), kid, algorithm)
     if not candidates or (kid is None and len(candidates) > 1):
         raise SSOError("sso_failed", f"no signing key for ID token (kid={kid!r})")
 
@@ -420,8 +433,10 @@ async def _verify_id_token(
                 "require": ["exp", "iat", "iss", "aud", *(["sub"] if require_subject else [])]
             },
         )
-    except jwt.PyJWTError as exc:
-        raise SSOError("sso_failed", f"ID token rejected: {exc}") from exc
+    except (jwt.PyJWTError, TypeError, ValueError) as exc:
+        # TypeError and ValueError: a key or a claim of a shape the library
+        # does not expect. Whatever a caller sends, the answer is a refusal.
+        raise SSOError("sso_failed", f"ID token rejected: {exc!r}") from exc
 
     audience = claims.get("aud")
     if isinstance(audience, list) and len(audience) > 1 and claims.get("azp") != client_id:

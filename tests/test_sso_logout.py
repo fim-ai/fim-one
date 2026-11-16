@@ -191,6 +191,20 @@ class TestTheProviderSaysSignedOut:
         await _me(stage.world, tokens)
         assert await stage.world.events("auth.sso_logout") == []
 
+    async def test_a_logout_token_in_an_algorithm_the_key_is_not_for_is_refused(
+        self, stage: Stage
+    ) -> None:
+        """Anyone can post here. A token that names the provider's RSA key
+        and claims an elliptic-curve signature is a refusal, not a 500."""
+        from cryptography.hazmat.primitives.asymmetric import ec
+
+        tokens = _signed_in(await stage.oidc_sign_in())
+        stage.idp.signed_with = ec.generate_private_key(ec.SECP256R1())
+        stage.idp.algorithm = "ES256"
+
+        await self._notify(stage, stage.idp.logout_token(sub="kc-1001"), expect=400)
+        await _me(stage.world, tokens)
+
     async def test_cas_single_logout_by_ticket(self, stage: Stage) -> None:
         tokens = _signed_in(await stage.cas_sign_in())
         ticket = (await _link(stage)).session_ref

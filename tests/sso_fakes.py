@@ -61,7 +61,7 @@ class FakeOIDC:
         self.requests: list[tuple[str, str]] = []
         self.metadata_overrides: dict[str, Any] = {}
         self.token_overrides: dict[str, Any] = {}
-        self.signed_with: rsa.RSAPrivateKey | None = None
+        self.signed_with: Any = None
         self.algorithm = "RS256"
 
     # -- what the browser would do -------------------------------------------
@@ -107,7 +107,7 @@ class FakeOIDC:
         if self.algorithm == "HS256":
             return jwt.encode(payload, self.client_secret, algorithm="HS256")
         return jwt.encode(
-            payload, self.signed_with or self.key, algorithm="RS256", headers={"kid": self.kid}
+            payload, self.signed_with or self.key, algorithm=self.algorithm, headers={"kid": self.kid}
         )
 
     def logout_token(self, **claims: Any) -> str:
@@ -124,7 +124,7 @@ class FakeOIDC:
         }
         payload = {k: v for k, v in payload.items() if v is not None}
         return jwt.encode(
-            payload, self.signed_with or self.key, algorithm="RS256", headers={"kid": self.kid}
+            payload, self.signed_with or self.key, algorithm=self.algorithm, headers={"kid": self.kid}
         )
 
     def handle(self, method: str, url: str, **kwargs: Any) -> httpx.Response:

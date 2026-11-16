@@ -397,6 +397,14 @@ class TestIdTokenChecks:
         stage.idp.algorithm = "HS256"
         await self._expect_refused(stage)
 
+    async def test_an_algorithm_the_providers_key_is_not_for(self, stage: Stage) -> None:
+        """ES256 under the key id of the provider's RSA key: refused, not an error."""
+        from cryptography.hazmat.primitives.asymmetric import ec
+
+        stage.idp.signed_with = ec.generate_private_key(ec.SECP256R1())
+        stage.idp.algorithm = "ES256"
+        await self._expect_refused(stage)
+
     async def test_another_issuer(self, stage: Stage) -> None:
         stage.idp.token_overrides["iss"] = "https://someone-else.example.test"
         await self._expect_refused(stage)
