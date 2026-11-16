@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
 import { InputOTP, InputOTPGroup, InputOTPSlot, InputOTPSeparator } from "@/components/ui/input-otp"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Loader2, Globe, Sun, Moon, Check, KeyRound } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -48,7 +49,7 @@ function LoginPageInner() {
   const tc = useTranslations("common")
   const tError = useTranslations("errors")
   const locale = useLocale()
-  const { user, isLoading: authLoading, login, loginWithCode, register, verify2fa } = useAuth()
+  const { user, isLoading: authLoading, login, loginWithCode, loginWithDirectory, register, verify2fa } = useAuth()
   const { resolvedTheme, setTheme } = useTheme()
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -125,6 +126,10 @@ function LoginPageInner() {
   // OAuth state
   const [oauthProviders, setOauthProviders] = useState<string[]>([])
   const [ssoProviders, setSsoProviders] = useState<SignInProvider[]>([])
+  const [directoryProvider, setDirectoryProvider] = useState<SignInProvider | null>(null)
+  const [directoryUsername, setDirectoryUsername] = useState("")
+  const [directoryPassword, setDirectoryPassword] = useState("")
+  const [directoryLoading, setDirectoryLoading] = useState(false)
 
   // Redirect if already logged in (also fires after login/register when user state updates)
   useEffect(() => {
@@ -333,6 +338,38 @@ function LoginPageInner() {
       }
     } finally {
       setLoginLoading(false)
+    }
+  }
+
+  const handleDirectoryLogin = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!directoryProvider) return
+    setDirectoryLoading(true)
+    try {
+      const result = await loginWithDirectory(
+        directoryProvider.id,
+        directoryUsername.trim(),
+        directoryPassword,
+      )
+      if (result?.requires2fa) {
+        setDirectoryProvider(null)
+        setTwoFactorTempToken(result.tempToken)
+        setTwoFactorMode(true)
+        setTwoFactorCode("")
+        return
+      }
+      // Redirect is handled by the useEffect that watches user state
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        const key = err.errorCode ? SSO_ERROR_KEYS[err.errorCode] : undefined
+        setFieldErrors(prev => ({ ...prev, directory: key ? t(key) : getErrorMessage(err, tError) }))
+      } else if (err instanceof ApiError && err.errorCode && err.errorCode in SSO_ERROR_KEYS) {
+        toast.error(t(SSO_ERROR_KEYS[err.errorCode]))
+      } else {
+        toast.error(getErrorMessage(err, tError))
+      }
+    } finally {
+      setDirectoryLoading(false)
     }
   }
 
@@ -649,6 +686,15 @@ function LoginPageInner() {
                     variant="outline"
                     className="w-full"
                     onClick={() => {
+                      if (provider.type === "ldap") {
+                        // A directory takes a username and a password here;
+                        // there is no provider page to go to.
+                        setDirectoryProvider(provider)
+                        setDirectoryUsername("")
+                        setDirectoryPassword("")
+                        clearFieldError("directory")
+                        return
+                      }
                       const redirect = searchParams.get("redirect")
                       if (redirect) sessionStorage.setItem("fim_oauth_redirect", redirect)
                       window.location.href = `${getApiDirectUrl()}/api/auth/sso/${provider.id}/authorize`
@@ -1344,6 +1390,54 @@ function LoginPageInner() {
           </a>
         </div>
       </div>
+
+      {/* Directory (LDAP) sign-in: the username and password go to the directory */}
+      <Dialog
+        open={directoryProvider !== null}
+        onOpenChange={(open) => { if (!open && !directoryLoading) setDirectoryProvider(null) }}
+      >
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{t("continueWithSso", { name: directoryProvider?.name ?? "" })}</DialogTitle>
+            <DialogDescription>{t("directorySignInDescription")}</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleDirectoryLogin} className="space-y-4">
+            <div className="space-y-2">
+              <Input
+                id="directory-username"
+                name="username"
+                placeholder={t("directoryUsernamePlaceholder")}
+                aria-label={t("directoryUsernamePlaceholder")}
+                value={directoryUsername}
+                onChange={(e) => { setDirectoryUsername(e.target.value); clearFieldError("directory") }}
+                required
+                autoFocus
+                autoComplete="username"
+                aria-invalid={!!fieldErrors.directory}
+              />
+              <Input
+                id="directory-password"
+                name="password"
+                type="password"
+                placeholder={t("passwordPlaceholder")}
+                aria-label={t("passwordPlaceholder")}
+                value={directoryPassword}
+                onChange={(e) => { setDirectoryPassword(e.target.value); clearFieldError("directory") }}
+                required
+                autoComplete="current-password"
+                aria-invalid={!!fieldErrors.directory}
+              />
+              {fieldErrors.directory && (
+                <p className="text-sm text-destructive">{fieldErrors.directory}</p>
+              )}
+            </div>
+            <Button type="submit" className="w-full" disabled={directoryLoading}>
+              {directoryLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {t("signIn")}
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

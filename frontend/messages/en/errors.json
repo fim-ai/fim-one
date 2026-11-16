@@ -108,6 +108,13 @@
   "openapi_url_missing": "OpenAPI spec URL is required.",
 
   "identity_provider_not_found": "Identity provider not found.",
+  "identity_provider_sync_unsupported": "Only LDAP providers can be synced.",
+  "identity_provider_unreachable": "The directory could not be asked. Nothing was changed.",
+  "sso_provider_error": "The identity provider could not be reached or answered unexpectedly.",
+  "sso_provider_unavailable": "This sign-in method is not available.",
+  "sso_account_not_found": "No account here is linked to this identity.",
+  "sso_email_required": "The identity provider did not share an email address.",
+  "sso_account_conflict": "The account with this email is already linked to another identity of this provider.",
   "identity_provider_config_invalid": "A setting of the identity provider is not accepted.",
   "identity_provider_url_blocked": "The provider address is not allowed.",
   "identity_provider_flag_requires_admin": "Only a platform administrator can turn this on.",

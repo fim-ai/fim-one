@@ -279,6 +279,13 @@ export const authApi = {
       body: JSON.stringify(body),
     }),
 
+  /** Sign in with a directory (LDAP) username and password. */
+  loginWithDirectory: (providerId: string, body: { username: string; password: string }) =>
+    apiFetch<TokenResponse>(`/api/auth/sso/${providerId}/ldap`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
   register: (body: RegisterRequest) =>
     apiFetch<TokenResponse>("/api/auth/register", {
       method: "POST",
@@ -2591,7 +2598,7 @@ export const api = {
 // Identity providers (single sign-on)
 // ---------------------------------------------------------------------------
 
-export type IdentityProviderType = "oidc" | "cas"
+export type IdentityProviderType = "oidc" | "cas" | "ldap"
 
 export interface IdentityProvider {
   id: string
@@ -2625,6 +2632,14 @@ export interface IdentityProviderTestResult {
   detail?: string
   issuer?: string
   single_logout?: boolean
+  /** LDAP: how many user entries the service account found (up to 5). */
+  entries?: number
+}
+
+export interface IdentityProviderSyncResult {
+  checked: number
+  missing: number
+  disabled: number
 }
 
 /** A provider the sign-in page offers. */
@@ -2664,6 +2679,12 @@ export const identityProviderApi = {
 
   test: (id: string) =>
     apiFetch<{ data: IdentityProviderTestResult }>(`/api/identity-providers/${id}/test`, {
+      method: "POST",
+    }).then((r) => r.data),
+
+  /** LDAP, platform administrators: disable the accounts whose entry is gone. */
+  sync: (id: string) =>
+    apiFetch<{ data: IdentityProviderSyncResult }>(`/api/identity-providers/${id}/sync`, {
       method: "POST",
     }).then((r) => r.data),
 }

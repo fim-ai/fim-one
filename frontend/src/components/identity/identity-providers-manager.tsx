@@ -11,6 +11,7 @@ import {
   Plus,
   Power,
   PowerOff,
+  RefreshCw,
   Trash2,
 } from "lucide-react"
 import { toast } from "sonner"
@@ -88,14 +89,39 @@ const FIELDS: Record<
       { key: "name_attr", label: "fieldNameAttr" },
     ],
   },
+  ldap: {
+    main: [
+      { key: "server_url", label: "fieldLdapUrl", hint: "fieldLdapUrlHint", required: true },
+      { key: "bind_dn", label: "fieldBindDn", hint: "fieldBindDnHint", required: true },
+      { key: "user_base_dn", label: "fieldUserBaseDn", required: true },
+      { key: "user_filter", label: "fieldUserFilter", hint: "fieldUserFilterHint", required: false },
+      { key: "active_filter", label: "fieldActiveFilter", hint: "fieldActiveFilterHint", required: false },
+      { key: "start_tls", label: "fieldStartTls", hint: "fieldStartTlsHint", required: false },
+    ],
+    mapping: [
+      { key: "subject_attr", label: "fieldSubjectAttr" },
+      { key: "username_attr", label: "fieldUsernameAttr" },
+      { key: "email_attr", label: "fieldEmailAttr" },
+      { key: "name_attr", label: "fieldNameAttr" },
+    ],
+  },
 }
 
-/** Protocols whose provider is given a client secret. */
-const HAS_SECRET: Record<IdentityProviderType, boolean> = { oidc: true, cas: false }
+/** The secret each protocol stores, by the label of its field; `null` for none. */
+const SECRET_LABEL: Record<IdentityProviderType, string | null> = {
+  oidc: "fieldSecret",
+  cas: null,
+  // The service account's password: required, there is no lookup without it.
+  ldap: "fieldBindPassword",
+}
 
-const TYPE_LABEL: Record<IdentityProviderType, "typeOidc" | "typeCas"> = {
+/** Protocols whose sign-in sends the browser to the provider and back. */
+const USES_CALLBACK: Record<IdentityProviderType, boolean> = { oidc: true, cas: true, ldap: false }
+
+const TYPE_LABEL: Record<IdentityProviderType, "typeOidc" | "typeCas" | "typeLdap"> = {
   oidc: "typeOidc",
   cas: "typeCas",
+  ldap: "typeLdap",
 }
 
 interface FormState {
@@ -197,6 +223,9 @@ function ProviderFormDialog({
       if (field.required && !(form.config[field.key] ?? "").trim()) {
         errors[field.key] = t("required")
       }
+    }
+    if (form.type === "ldap" && !form.secret && !initial?.has_secret) {
+      errors.secret = t("required")
     }
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors)
@@ -343,11 +372,12 @@ function ProviderFormDialog({
                 <SelectContent>
                   <SelectItem value="oidc">{t("typeOidc")}</SelectItem>
                   <SelectItem value="cas">{t("typeCas")}</SelectItem>
+                  <SelectItem value="ldap">{t("typeLdap")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
 
-            {initial && (
+            {initial && USES_CALLBACK[form.type] && (
               <div className="space-y-1.5">
                 <Label>{t("fieldCallback")}</Label>
                 <div className="flex items-center gap-2">
@@ -369,12 +399,21 @@ function ProviderFormDialog({
               ),
             )}
 
-            {HAS_SECRET[form.type] &&
-              textField("secret", t("fieldSecret"), form.secret, (value) => change({ secret: value }), {
-                type: "password",
-                hint: initial?.has_secret ? t("fieldSecretKeep") : undefined,
-                placeholder: initial?.has_secret ? "••••••••" : undefined,
-              })}
+            {SECRET_LABEL[form.type] &&
+              textField(
+                "secret",
+                t(SECRET_LABEL[form.type] as string),
+                form.secret,
+                (value) => {
+                  change({ secret: value })
+                  clearFieldError("secret")
+                },
+                {
+                  type: "password",
+                  hint: initial?.has_secret ? t("fieldSecretKeep") : undefined,
+                  placeholder: initial?.has_secret ? "••••••••" : undefined,
+                },
+              )}
 
             <div className="space-y-3 rounded-md border border-border p-3">
               <div>
@@ -478,6 +517,7 @@ export function IdentityProvidersManager({
   const [editTarget, setEditTarget] = useState<IdentityProvider | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<IdentityProvider | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [syncTarget, setSyncTarget] = useState<IdentityProvider | null>(null)
 
   const load = useCallback(async () => {
     setIsLoading(true)
@@ -509,10 +549,38 @@ export function IdentityProvidersManager({
     try {
       const result = await identityProviderApi.test(provider.id)
       if (result.ok) {
-        toast.success(result.issuer ? t("testOkOidc", { issuer: result.issuer }) : t("testOk"))
+        toast.success(
+          result.issuer
+            ? t("testOkOidc", { issuer: result.issuer })
+            : typeof result.entries === "number"
+              ? t("testOkLdap", { count: result.entries })
+              : t("testOk"),
+        )
       } else {
         toast.error(t("testFailed", { detail: result.detail || result.error || "" }))
       }
+    } catch (err) {
+      toast.error(getErrorMessage(err, tError))
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const handleSync = async () => {
+    if (!syncTarget) return
+    const target = syncTarget
+    setSyncTarget(null)
+    setBusyId(target.id)
+    try {
+      const result = await identityProviderApi.sync(target.id)
+      toast.success(
+        t("syncDone", {
+          checked: result.checked,
+          missing: result.missing,
+          disabled: result.disabled,
+        }),
+      )
+      load()
     } catch (err) {
       toast.error(getErrorMessage(err, tError))
     } finally {
@@ -655,10 +723,18 @@ export function IdentityProvidersManager({
                           <PlugZap className="mr-2 h-4 w-4" />
                           {t("testConnection")}
                         </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => handleCopyCallback(provider)}>
-                          <Copy className="mr-2 h-4 w-4" />
-                          {t("copyCallback")}
-                        </DropdownMenuItem>
+                        {USES_CALLBACK[provider.provider_type] && (
+                          <DropdownMenuItem onClick={() => handleCopyCallback(provider)}>
+                            <Copy className="mr-2 h-4 w-4" />
+                            {t("copyCallback")}
+                          </DropdownMenuItem>
+                        )}
+                        {provider.provider_type === "ldap" && platformAdmin && (
+                          <DropdownMenuItem onClick={() => setSyncTarget(provider)}>
+                            <RefreshCw className="mr-2 h-4 w-4" />
+                            {t("sync")}
+                          </DropdownMenuItem>
+                        )}
                         <DropdownMenuItem onClick={() => handleToggle(provider)}>
                           {provider.is_active ? (
                             <PowerOff className="mr-2 h-4 w-4" />
@@ -693,6 +769,21 @@ export function IdentityProvidersManager({
           load()
         }}
       />
+
+      <AlertDialog open={!!syncTarget} onOpenChange={(open) => !open && setSyncTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("syncTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("syncDescription", { name: syncTarget?.name ?? "" })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction onClick={handleSync}>{t("syncConfirm")}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
         <AlertDialogContent>

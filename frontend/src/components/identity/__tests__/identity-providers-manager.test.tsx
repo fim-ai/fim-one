@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   update: vi.fn(),
   delete: vi.fn(),
   test: vi.fn(),
+  sync: vi.fn(),
 }))
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 
@@ -65,6 +66,10 @@ beforeAll(() => {
     disconnect() {}
   }
   vi.stubGlobal("ResizeObserver", ResizeObserverStub)
+  // What the select's popover calls and jsdom does not have.
+  Element.prototype.scrollIntoView = vi.fn()
+  Element.prototype.hasPointerCapture = vi.fn(() => false)
+  Element.prototype.releasePointerCapture = vi.fn()
 })
 
 beforeEach(() => {
@@ -176,6 +181,77 @@ describe("IdentityProvidersManager", () => {
 
     expect(await screen.findByText(/This address is not allowed/)).toBeTruthy()
     expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  const ldap = () =>
+    provider({
+      id: "idp3",
+      name: "Directory",
+      provider_type: "ldap",
+      config: {
+        server_url: "ldaps://ldap.example.test",
+        bind_dn: "cn=svc,dc=acme,dc=test",
+        user_base_dn: "ou=people,dc=acme,dc=test",
+      },
+    })
+
+  const openMenu = async () =>
+    fireEvent.pointerDown(await screen.findByRole("button", { name: "Actions" }), { button: 0 })
+
+  it("requires the service account password for a new LDAP provider", async () => {
+    api.list.mockResolvedValue([])
+    show()
+    fireEvent.click(await screen.findByRole("button", { name: "Add provider" }))
+    fireEvent.change(field("Name"), { target: { value: "Directory" } })
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowDown" })
+    fireEvent.click(await screen.findByRole("option", { name: "LDAP" }))
+
+    fireEvent.change(field("Directory server"), { target: { value: "ldaps://ldap.example.test" } })
+    fireEvent.change(field("Service account DN"), { target: { value: "cn=svc,dc=acme,dc=test" } })
+    fireEvent.change(field("User base DN"), { target: { value: "ou=people,dc=acme,dc=test" } })
+    save()
+
+    expect(await screen.findByText("This field is required.")).toBeTruthy()
+    expect(field("Service account password").getAttribute("aria-invalid")).toBe("true")
+    expect(api.create).not.toHaveBeenCalled()
+
+    fireEvent.change(field("Service account password"), { target: { value: "pw" } })
+    save()
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1))
+    expect(api.create.mock.calls[0][0]).toMatchObject({
+      provider_type: "ldap",
+      secret: "pw",
+      config: {
+        server_url: "ldaps://ldap.example.test",
+        bind_dn: "cn=svc,dc=acme,dc=test",
+        user_base_dn: "ou=people,dc=acme,dc=test",
+      },
+    })
+  })
+
+  it("offers the directory sync to a platform administrator, after a confirmation", async () => {
+    api.list.mockResolvedValue([ldap()])
+    api.sync.mockResolvedValue({ checked: 4, missing: 1, disabled: 1 })
+    show({ platformAdmin: true })
+    await openMenu()
+
+    // An LDAP provider has no callback address to copy.
+    expect(screen.queryByRole("menuitem", { name: "Copy callback URL" })).toBeNull()
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Sync with directory" }))
+    expect(api.sync).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole("button", { name: "Sync" }))
+
+    await waitFor(() => expect(api.sync).toHaveBeenCalledWith("idp3"))
+    expect(toast.success).toHaveBeenCalledWith("Checked 4, not in the directory 1, disabled 1.")
+  })
+
+  it("does not offer the directory sync to an organization administrator", async () => {
+    api.list.mockResolvedValue([ldap()])
+    show({ platformAdmin: false })
+    await openMenu()
+
+    expect(await screen.findByRole("menuitem", { name: "Test connection" })).toBeTruthy()
+    expect(screen.queryByRole("menuitem", { name: "Sync with directory" })).toBeNull()
   })
 
   it("asks before throwing away an edited form", async () => {
