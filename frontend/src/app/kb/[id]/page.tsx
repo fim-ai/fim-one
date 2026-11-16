@@ -1,7 +1,7 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
-import { useParams, useRouter } from "next/navigation"
+import { Suspense, useState, useEffect, useCallback } from "react"
+import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { useTranslations } from "next-intl"
 import Link from "next/link"
 import {
@@ -15,6 +15,8 @@ import {
   FlaskConical,
   Library,
   Sparkles,
+  BarChart3,
+  BookOpenText,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -37,13 +39,19 @@ import { KBUploadDialog } from "@/components/kb/kb-upload-dialog"
 import { MdCreateDialog } from "@/components/kb/md-create-dialog"
 import { Pagination } from "@/components/kb/pagination"
 import { KBAIPanel } from "@/components/kb/kb-ai-panel"
+import { KBRetrievalStatsPanel } from "@/components/kb/kb-retrieval-stats"
+import { KBOverviewPanel } from "@/components/kb/kb-overview"
 import type { KBResponse, KBDocumentResponse, KBRetrieveResult } from "@/types/kb"
 import { usePageTitle } from "@/hooks/use-page-title"
 
-export default function KBDetailPage() {
+const TABS = ["documents", "search", "ai", "stats", "overview"] as const
+type TabKey = (typeof TABS)[number]
+
+function KBDetailPageInner() {
   const params = useParams<{ id: string }>()
   const kbId = params.id
   const router = useRouter()
+  const searchParams = useSearchParams()
   const { user, isLoading: authLoading } = useAuth()
   const t = useTranslations("kb")
   const tc = useTranslations("common")
@@ -54,7 +62,10 @@ export default function KBDetailPage() {
 
   const [documents, setDocuments] = useState<KBDocumentResponse[]>([])
   const [isLoading, setIsLoading] = useState(true)
-  const [activeTab, setActiveTab] = useState<"documents" | "search" | "ai">("documents")
+  // The tab lives in the URL (?tab=); the documents tab is the default and has no param.
+  const tabParam = searchParams.get("tab") as TabKey | null
+  const activeTab: TabKey = tabParam && TABS.includes(tabParam) ? tabParam : "documents"
+  const tabHref = (tab: TabKey) => (tab === "documents" ? `/kb/${kbId}` : `/kb/${kbId}?tab=${tab}`)
 
   // Document pagination
   const DOC_PAGE_SIZE = 20
@@ -303,29 +314,57 @@ export default function KBDetailPage() {
             <Button
               variant={activeTab === "documents" ? "secondary" : "ghost"}
               size="sm"
-              onClick={() => setActiveTab("documents")}
               className="text-xs h-7 px-2.5 gap-1"
+              asChild
             >
-              <Files className="h-3 w-3" />
-              {t("documentsTab")}
+              <Link href={tabHref("documents")} replace>
+                <Files className="h-3 w-3" />
+                {t("documentsTab")}
+              </Link>
             </Button>
             <Button
               variant={activeTab === "search" ? "secondary" : "ghost"}
               size="sm"
-              onClick={() => setActiveTab("search")}
               className="text-xs h-7 px-2.5 gap-1"
+              asChild
             >
-              <FlaskConical className="h-3 w-3" />
-              {t("retrieveTest")}
+              <Link href={tabHref("search")} replace>
+                <FlaskConical className="h-3 w-3" />
+                {t("retrieveTest")}
+              </Link>
             </Button>
             <Button
               variant={activeTab === "ai" ? "secondary" : "ghost"}
               size="sm"
-              onClick={() => setActiveTab("ai")}
               className="text-xs h-7 px-2.5 gap-1"
+              asChild
             >
-              <Sparkles className="h-3 w-3" />
-              {t("aiAssistant")}
+              <Link href={tabHref("ai")} replace>
+                <Sparkles className="h-3 w-3" />
+                {t("aiAssistant")}
+              </Link>
+            </Button>
+            <Button
+              variant={activeTab === "stats" ? "secondary" : "ghost"}
+              size="sm"
+              className="text-xs h-7 px-2.5 gap-1"
+              asChild
+            >
+              <Link href={tabHref("stats")} replace>
+                <BarChart3 className="h-3 w-3" />
+                {t("statsTab")}
+              </Link>
+            </Button>
+            <Button
+              variant={activeTab === "overview" ? "secondary" : "ghost"}
+              size="sm"
+              className="text-xs h-7 px-2.5 gap-1"
+              asChild
+            >
+              <Link href={tabHref("overview")} replace>
+                <BookOpenText className="h-3 w-3" />
+                {t("overviewTab")}
+              </Link>
             </Button>
           </div>
         </div>
@@ -425,6 +464,10 @@ export default function KBDetailPage() {
           {activeTab === "ai" && (
             <KBAIPanel kbId={kbId} onKbChanged={handleKbChanged} />
           )}
+
+          {activeTab === "stats" && <KBRetrievalStatsPanel kbId={kbId} />}
+
+          {activeTab === "overview" && <KBOverviewPanel kbId={kbId} />}
         </div>
       </div>
 
@@ -460,5 +503,13 @@ export default function KBDetailPage() {
         </DialogContent>
       </Dialog>
     </div>
+  )
+}
+
+export default function KBDetailPage() {
+  return (
+    <Suspense>
+      <KBDetailPageInner />
+    </Suspense>
   )
 }

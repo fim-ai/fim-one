@@ -17,6 +17,8 @@ import type {
   KBUpdate,
   KBDocumentResponse,
   KBRetrieveResult,
+  KBRetrievalStats,
+  KBOverviewState,
   ChunkResponse,
   PaginatedChunks,
   PaginatedDocuments,
@@ -737,6 +739,23 @@ export const kbApi = {
         method: "POST",
         body: JSON.stringify({ query, top_k: topK }),
       },
+    ).then((r) => r.data),
+
+  // Retrieval statistics (owner only)
+  retrievalStats: (kbId: string, days = 30) =>
+    apiFetch<ApiResponse<KBRetrievalStats>>(
+      `/api/knowledge-bases/${kbId}/retrieval-stats?days=${days}`,
+    ).then((r) => r.data),
+
+  // Overview (owner only): the stored one, and generating a new one
+  getOverview: (kbId: string) =>
+    apiFetch<ApiResponse<KBOverviewState>>(
+      `/api/knowledge-bases/${kbId}/overview`,
+    ).then((r) => r.data),
+  generateOverview: (kbId: string) =>
+    apiFetch<ApiResponse<KBOverviewState>>(
+      `/api/knowledge-bases/${kbId}/overview/generate`,
+      { method: "POST", body: JSON.stringify({}) },
     ).then((r) => r.data),
 
   // AI Chat

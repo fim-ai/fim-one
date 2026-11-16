@@ -125,10 +125,11 @@ def test_up_again_down_and_up(database_url: str) -> None:
     assert _columns(database_url) == _ADDED
 
 
-def test_it_is_the_single_head() -> None:
+def test_it_is_on_the_single_line() -> None:
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory(str(Path(fim_one.__file__).parent / "migrations"))
-    assert script.get_heads() == [_REVISION]
+    (head,) = script.get_heads()
+    assert _REVISION in {r.revision for r in script.iterate_revisions(head, "base")}
     revision = script.get_revision(_REVISION)
     assert revision is not None and revision.down_revision == _BEFORE

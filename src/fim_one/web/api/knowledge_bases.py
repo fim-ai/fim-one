@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 import os
 import shutil
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
 from uuid import uuid4
@@ -13,10 +15,15 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, File, Query, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from fim_one.core.assembly.errors import TOKEN_QUOTA_EXCEEDED, AssemblyRefusal
+from fim_one.core.assembly.principal import provisional_principal
+from fim_one.core.assembly.quota import check_quota
 from fim_one.core.audit import actions
+from fim_one.core.model.usage import current_meter
 from fim_one.db import get_session
 from fim_one.core.utils import spawn_background
 from fim_one.web.audit_events import record_resource, record_resource_change, snapshot
@@ -24,7 +31,9 @@ from fim_one.web.auth import get_current_user
 from fim_one.web.services.quota_enforcer import get_metered_user
 from fim_one.web.exceptions import AppError
 from fim_one.web.deps import get_embedding, get_kb_manager
-from fim_one.db.models import KBDocument, KnowledgeBase, User
+from fim_one.db.models import KBDocument, KBOverview, KnowledgeBase, User
+from fim_one.rag import overview as kb_overview
+from fim_one.rag.retrieval_log import MAX_WINDOW_DAYS, retrieval_stats
 from fim_one.web.schemas.common import ApiResponse, PaginatedResponse
 from fim_one.web.schemas.knowledge_base import (
     ChunkResponse,
@@ -1080,6 +1089,7 @@ async def retrieve_from_kb(
         user_id=current_user.id,
         top_k=body.top_k,
         mode=kb.retrieval_mode,
+        entry="kb_test",
     )
 
     results = [
@@ -1092,6 +1102,225 @@ async def retrieve_from_kb(
     ]
 
     return ApiResponse(data=results)
+
+
+@router.get("/{kb_id}/retrieval-stats", response_model=ApiResponse)
+async def kb_retrieval_stats(
+    kb_id: str,
+    days: int = Query(default=30, ge=1, le=MAX_WINDOW_DAYS),
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """How often the knowledge base was searched and how often nothing matched.
+
+    For whoever manages the knowledge base, which is its owner; anyone
+    else gets the same 404 as for one that does not exist.
+    """
+    await _get_owned_kb(kb_id, current_user.id, db)
+    stats = await retrieval_stats(db, kb_id, days)
+    return ApiResponse(data=stats.as_dict())
+
+
+# ── Overview ──────────────────────────────────────────────────────
+
+# How many chunks are read from the start of a document for its excerpt.
+_OVERVIEW_CHUNKS_PER_DOCUMENT = 5
+# The knowledge bases an overview is being generated for in this process.
+# A second request for one of them is refused instead of paying for the
+# same model calls twice. Another process of the same deployment does not
+# see this set: there the two generations both run and the one that
+# finishes last is the one stored (the row is unique per knowledge base).
+_generating_overviews: set[str] = set()
+
+
+async def _ready_document_count(db: AsyncSession, kb_id: str) -> int:
+    count = await db.execute(
+        select(func.count())
+        .select_from(KBDocument)
+        .where(KBDocument.kb_id == kb_id, KBDocument.status == "ready")
+    )
+    return int(count.scalar_one())
+
+
+def _overview_to_dict(row: KBOverview | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    generated_at = row.generated_at
+    if generated_at.tzinfo is None:
+        generated_at = generated_at.replace(tzinfo=UTC)
+    return {
+        "summary": row.summary,
+        "documents": row.documents,
+        "links": row.links,
+        "documents_used": row.documents_used,
+        "documents_total": row.documents_total,
+        "model": row.model,
+        "generated_at": generated_at.isoformat(),
+    }
+
+
+async def _overview_response(db: AsyncSession, kb_id: str) -> ApiResponse:
+    row = (
+        await db.execute(select(KBOverview).where(KBOverview.kb_id == kb_id))
+    ).scalar_one_or_none()
+    return ApiResponse(
+        data={
+            "overview": _overview_to_dict(row),
+            "ready_documents": await _ready_document_count(db, kb_id),
+            "generating": kb_id in _generating_overviews,
+            "limits": kb_overview.limits(),
+        }
+    )
+
+
+@router.get("/{kb_id}/overview", response_model=ApiResponse)
+async def get_kb_overview(
+    kb_id: str,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """The overview last generated for the knowledge base, if any. Owner only."""
+    await _get_owned_kb(kb_id, current_user.id, db)
+    return await _overview_response(db, kb_id)
+
+
+@router.post("/{kb_id}/overview/generate", response_model=ApiResponse)
+async def generate_kb_overview(
+    kb_id: str,
+    current_user: User = Depends(get_metered_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Generate the overview (summary, document index, links) and store it.
+
+    Owner only. The quota is checked before anything is read
+    (:func:`get_metered_user`) and again before each model call, and the
+    model calls are recorded as the caller's under the ``kb_overview``
+    entry. The stored overview is replaced only when the generation
+    succeeds. While one generation for the knowledge base is under way
+    in this process, another is refused (409 ``kb_overview_in_progress``)
+    before it reads anything or calls a model.
+    """
+    kb = await _get_owned_kb(kb_id, current_user.id, db)
+    if kb_id in _generating_overviews:
+        raise AppError("kb_overview_in_progress", status_code=409)
+    _generating_overviews.add(kb_id)
+    try:
+        await _generate_and_store_overview(kb, current_user, db)
+    finally:
+        # Also when the client went away and the request was cancelled.
+        _generating_overviews.discard(kb_id)
+    return await _overview_response(db, kb_id)
+
+
+async def _generate_and_store_overview(
+    kb: KnowledgeBase, current_user: User, db: AsyncSession
+) -> None:
+    from fim_one.core.utils import get_language_directive
+    from fim_one.web.deps import get_effective_fast_llm
+
+    kb_id = kb.id
+    kb_name, kb_description, owner_id = kb.name, kb.description, kb.user_id
+    caller_id = current_user.id
+    documents = (
+        await db.execute(
+            select(KBDocument.id, KBDocument.filename)
+            .where(KBDocument.kb_id == kb_id, KBDocument.status == "ready")
+            .order_by(KBDocument.created_at.asc(), KBDocument.id.asc())
+            .limit(kb_overview.MAX_DOCUMENTS)
+        )
+    ).all()
+    if not documents:
+        raise AppError("kb_overview_no_documents", status_code=400)
+    ready_total = await _ready_document_count(db, kb_id)
+    lang_directive = get_language_directive(current_user.preferred_language)
+    llm = await get_effective_fast_llm(db)
+    # Nothing is held on the database while the model works.
+    await db.rollback()
+
+    manager = get_kb_manager()
+    excerpts: list[kb_overview.DocumentExcerpt] = []
+    for doc_id, filename in documents:
+        try:
+            chunks, _ = await manager.get_chunks_by_document(
+                kb_id=kb_id,
+                user_id=owner_id,
+                document_id=doc_id,
+                page=1,
+                size=_OVERVIEW_CHUNKS_PER_DOCUMENT,
+            )
+        except Exception:
+            logger.warning("Chunks of document %s could not be read", doc_id, exc_info=True)
+            chunks = []
+        text = "\n".join(str(chunk.get("text") or "") for chunk in chunks)
+        excerpts.append(
+            kb_overview.DocumentExcerpt(
+                id=doc_id, filename=filename, text=text[: kb_overview.CHARS_PER_DOCUMENT]
+            )
+        )
+
+    # The quota was checked when the request came in. A generation is up
+    # to eleven model calls, so it is checked again before each of them:
+    # what the user had used then, plus what this request has consumed
+    # since by its own meter (the chat turn's arithmetic).
+    quota = await check_quota(provisional_principal(caller_id))
+    meter = current_meter.get()
+
+    async def _still_within_quota() -> None:
+        consumed = meter.total() + meter.in_flight() if meter is not None else 0
+        if quota.exhausted_after(consumed):
+            raise AssemblyRefusal(TOKEN_QUOTA_EXCEEDED, 429)
+
+    try:
+        # One deadline for the whole generation: a model call that never
+        # answers ends the request instead of holding it, and the knowledge
+        # base's in-progress mark, for ever. The calls under way are
+        # cancelled; the ones that finished are recorded.
+        generated = await asyncio.wait_for(
+            kb_overview.generate_overview(
+                llm,
+                kb_name=kb_name,
+                kb_description=kb_description,
+                excerpts=excerpts,
+                lang_directive=lang_directive,
+                before_call=_still_within_quota,
+            ),
+            timeout=kb_overview.GENERATION_TIMEOUT_SECONDS,
+        )
+    except TimeoutError:
+        logger.warning(
+            "Overview of knowledge base %s was not generated within %.0f seconds",
+            kb_id,
+            kb_overview.GENERATION_TIMEOUT_SECONDS,
+        )
+        raise AppError("kb_overview_timed_out", status_code=502) from None
+    except AssemblyRefusal:
+        # The quota ran out on the way: the calls made are recorded, the
+        # overview made earlier stays.
+        raise
+    except Exception:
+        logger.warning("Overview of knowledge base %s was not generated", kb_id, exc_info=True)
+        raise AppError("kb_overview_failed", status_code=502) from None
+
+    row = (
+        await db.execute(select(KBOverview).where(KBOverview.kb_id == kb_id))
+    ).scalar_one_or_none()
+    if row is None:
+        row = KBOverview(kb_id=kb_id)
+        db.add(row)
+    row.summary = generated.summary
+    row.documents = generated.documents
+    row.links = generated.links
+    row.documents_used = len(generated.documents)
+    row.documents_total = ready_total
+    row.model = (llm.model_id or "")[:100] or None
+    row.generated_at = datetime.now(UTC)
+    try:
+        await db.commit()
+    except IntegrityError:
+        # Another request stored one in the meantime, or the knowledge base
+        # was deleted while the model worked.
+        await db.rollback()
+        raise AppError("kb_overview_failed", status_code=409) from None
 
 
 # ── KB AI Chat ────────────────────────────────────────────────────
@@ -1204,6 +1433,7 @@ async def kb_ai_chat(
                 user_id=current_user.id,
                 top_k=5,
                 mode=kb.retrieval_mode,
+                entry="kb_chat",
             )
             if not documents:
                 return {

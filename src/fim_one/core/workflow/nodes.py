@@ -1505,7 +1505,11 @@ class KnowledgeRetrievalExecutor:
             for kb_id in kb_ids:
                 try:
                     results = await kb_manager.retrieve(
-                        query, kb_id=kb_id, user_id=kb_owners[kb_id], top_k=top_k
+                        query,
+                        kb_id=kb_id,
+                        user_id=kb_owners[kb_id],
+                        top_k=top_k,
+                        entry="workflow",
                     )
                     for r in results:
                         all_results.append({

@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
+from collections import deque
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fim_one.core.embedding.base import BaseEmbedding
 from fim_one.core.reranker.base import BaseReranker
+from fim_one.core.utils import spawn_background
 from fim_one.rag.base import BaseRetriever, Document
 from fim_one.rag.chunking import MAX_CHUNK_SIZE, get_chunker
 from fim_one.rag.loaders import loader_for_extension
+from fim_one.rag.retrieval_log import record_retrieval
 from fim_one.rag.retriever.dense import DenseRetriever
 from fim_one.rag.retriever.hybrid import HybridRetriever
 from fim_one.rag.retriever.sparse import FTSRetriever
@@ -21,6 +25,36 @@ if TYPE_CHECKING:
     from fim_one.core.model.openai_compatible import OpenAICompatibleLLM
 
 logger = logging.getLogger(__name__)
+
+#: Retrieval records waiting to be written. One task writes them in turn, so
+#: a slow database costs one pooled connection however many searches run;
+#: past the limit a search goes unrecorded.
+_MAX_PENDING_RECORDS = 500
+_pending_records: deque[dict[str, Any]] = deque()
+_record_writer: asyncio.Task[Any] | None = None
+
+
+async def _write_pending_records() -> None:
+    try:
+        while _pending_records:
+            await record_retrieval(**_pending_records.popleft())
+    except asyncio.CancelledError:
+        # Shutting down: what is still waiting is not written later by
+        # another loop.
+        _pending_records.clear()
+        raise
+
+
+def _queue_record(**record: Any) -> None:
+    global _record_writer
+    if len(_pending_records) >= _MAX_PENDING_RECORDS:
+        logger.debug("Retrieval record dropped: %d already waiting", len(_pending_records))
+        return
+    _pending_records.append(record)
+    if _record_writer is None or _record_writer.done():
+        _record_writer = spawn_background(
+            _write_pending_records(), name="kb-retrieval-events"
+        )
 
 
 class KnowledgeBaseManager:
@@ -173,8 +207,14 @@ class KnowledgeBaseManager:
         user_id: str,
         top_k: int = 5,
         mode: str = "hybrid",
+        entry: str = "agent",
     ) -> list[Document]:
         """Retrieve documents from a knowledge base.
+
+        Each search that reads the knowledge base leaves one retrieval
+        event (:mod:`fim_one.rag.retrieval_log`), written by a background
+        task after the results are returned; a search that fails, or that
+        the caller may not make, leaves none.
 
         Args:
             query: Search query.
@@ -184,6 +224,9 @@ class KnowledgeBaseManager:
                 caller's access (owner only — KBs are not shareable).
             top_k: Number of results.
             mode: Retrieval mode ("hybrid", "dense", or "fts").
+            entry: Where the search came from, for the retrieval event:
+                ``agent`` (a retrieval tool), ``workflow``, ``kb_test`` or
+                ``kb_chat``.
 
         Returns:
             List of relevant Document objects (empty if the caller cannot see
@@ -213,7 +256,34 @@ class KnowledgeBaseManager:
                 dense, sparse, reranker=self._reranker
             )
 
-        return await retriever.retrieve(query, top_k=top_k)
+        documents = await retriever.retrieve(query, top_k=top_k)
+        # Recorded in the background: the caller may be inside a write
+        # transaction of its own (SQLite then makes any other writer wait),
+        # and a search does not wait for its record.
+        _queue_record(
+            kb_id=kb_id,
+            entry=entry,
+            query=query,
+            documents=documents,
+            score_source=self._score_source(mode, documents),
+        )
+        return documents
+
+    def _score_source(self, mode: str, documents: list[Document]) -> str:
+        """What kind of score *documents* carry, for the retrieval event.
+
+        A hybrid search is reranked when a reranker is set and did not
+        fail; a reranker that failed leaves the rank-fusion scores on the
+        results.
+        """
+        if mode in ("dense", "fts"):
+            return mode
+        if not documents:
+            # Nothing came back, so nothing was reranked.
+            return "hybrid"
+        if self._reranker is None or any(doc.rank_fused for doc in documents):
+            return "hybrid"
+        return "rerank"
 
     async def delete_document(
         self, *, kb_id: str, user_id: str, document_id: str

@@ -17,6 +17,7 @@ from fim_one.core.model.types import ChatMessage
 from fim_one.core.utils import extract_json
 from fim_one.rag.base import Document
 from fim_one.rag.manager import KnowledgeBaseManager
+from fim_one.rag.retrieval_log import relevance as _relevance
 
 if TYPE_CHECKING:
     from fim_one.core.model.usage import UsageTracker
@@ -67,20 +68,6 @@ class GroundedResult:
 # ---------------------------------------------------------------------------
 # Pipeline
 # ---------------------------------------------------------------------------
-
-def _relevance(doc: Document) -> float | None:
-    """Return a score for *doc* that ``min_score`` can be compared against.
-
-    Reranked, dense and FTS scores are absolute relevances. A hybrid result
-    that was never reranked carries an RRF value instead, which tops out
-    near 0.033 and would fail any sensible threshold, so fall back to the
-    better of its dense and FTS scores.
-    """
-    if not doc.rank_fused:
-        return doc.score
-    known = [s for s in (doc.vector_score, doc.fts_score) if s is not None]
-    return max(known) if known else None
-
 
 _DEFAULT_CONFIG: dict[str, Any] = {
     "top_k": 10,
