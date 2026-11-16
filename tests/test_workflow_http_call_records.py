@@ -3,7 +3,8 @@
 
 Every request the step sends, each hop of a redirect included, leaves one
 row in ``connector_call_logs`` (kind ``http``): the run, the step, the
-method, where it went without query string or user-info, the status or
+method, where it went without query string or user-info (a path segment
+a variable fills in is written ``***``), the status or
 the kind of error, how long it took and who ran it. Administrators read
 them in the call records list; the connector statistics leave them out.
 A record that cannot be written does not fail the request.
@@ -89,7 +90,13 @@ def _http(**data: Any) -> dict[str, Any]:
     return {"id": "http_1", "type": "httpRequest", "position": {"x": 0, "y": 0}, "data": data}
 
 
-async def _run(world: World, service: Any, owner: User, blueprint: dict[str, Any]) -> Any:
+async def _run(
+    world: World,
+    service: Any,
+    owner: User,
+    blueprint: dict[str, Any],
+    env: dict[str, str] | None = None,
+) -> Any:
     from fim_one.core.security.encryption import encrypt_credential
     from fim_one.core.workflow.run_service import RunMode
 
@@ -100,7 +107,7 @@ async def _run(world: World, service: Any, owner: User, blueprint: dict[str, Any
         blueprint=blueprint,
         status="active",
         is_active=True,
-        env_vars_blob=encrypt_credential({"T": "s3cret"}),
+        env_vars_blob=encrypt_credential(env or {"T": "s3cret"}),
     )
     await world.add(workflow)
     return await service.run_to_completion(
@@ -188,6 +195,73 @@ class TestWhatIsRecorded:
         assert (row.request_method, row.response_status, row.success) == ("POST", 503, False)
 
     @pytest.mark.parametrize(
+        ("url", "recorded"),
+        [
+            # A value that does not look like a token is written *** all the
+            # same: it is where a variable stands that counts.
+            ("https://api.example.com/hooks/{{env.T}}/send", "https://api.example.com/hooks/***/send"),
+            ("https://api.example.com/t/pre-{{env.T}}", "https://api.example.com/t/***"),
+            # The host a variable fills in is kept; its path segments are not.
+            ("{{env.HOST}}/hooks/{{env.T}}", "https://api.example.com/hooks/***"),
+            ("{{env.BASE}}/send", "https://api.example.com/***/***/send"),
+            ("https://{{env.LABEL}}.example.com/x", "https://eu.example.com/x"),
+        ],
+    )
+    async def test_a_path_segment_a_variable_fills_in_is_recorded_masked(
+        self,
+        world: World,
+        service: Any,
+        monkeypatch: pytest.MonkeyPatch,
+        url: str,
+        recorded: str,
+    ) -> None:
+        sent: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            sent.append(str(request.url))
+            return httpx.Response(200, json={})
+
+        _serve(monkeypatch, handler)
+        env = {
+            "T": "hunter2",
+            "HOST": "https://api.example.com",
+            "BASE": "https://api.example.com/v1/hunter2",
+            "LABEL": "eu",
+        }
+        outcome = await _run(
+            world, service, await world.user("alice"), _blueprint(_http(url=url)), env
+        )
+        assert outcome.status == "completed", outcome.error
+        assert "hunter2" in sent[0] or "eu.example.com" in sent[0]
+        (row,) = await _records(world, 1)
+        assert row.request_url == recorded
+
+    async def test_a_redirect_that_keeps_the_path_does_not_record_the_value(
+        self, world: World, service: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A relative ``Location`` is joined to the path the variable is in."""
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path.endswith("/send"):
+                return httpx.Response(302, headers={"location": "done"})
+            return httpx.Response(200, json={})
+
+        _serve(monkeypatch, handler)
+        outcome = await _run(
+            world,
+            service,
+            await world.user("alice"),
+            _blueprint(_http(url="https://api.example.com/hooks/{{env.T}}/send")),
+            {"T": "hunter2"},
+        )
+        assert outcome.status == "completed", outcome.error
+        rows = await _records(world, 2)
+        assert sorted(row.request_url for row in rows) == [
+            "https://api.example.com/hooks/***/done",
+            "https://api.example.com/hooks/***/send",
+        ]
+
+    @pytest.mark.parametrize(
         ("url", "handler", "kind"),
         [
             ("https://db.internal/x", lambda r: httpx.Response(200), "blocked_address"),
@@ -264,9 +338,10 @@ class TestWhatIsRecorded:
         assert outcome.status == "completed", outcome.error
         rows = await _records(world, 2)
         assert {row.action_name for row in rows} == {"batch_1"}
-        assert sorted(row.request_url for row in rows) == [
-            "https://api.example.com/items/a",
-            "https://api.example.com/items/b",
+        # The item fills in a path segment, so the records do not show it.
+        assert [row.request_url for row in rows] == [
+            "https://api.example.com/items/***",
+            "https://api.example.com/items/***",
         ]
 
 

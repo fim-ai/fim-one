@@ -9,8 +9,9 @@ carries none of the author's headers except the few in
 
 Every request the step sends, each hop of a redirect included, leaves a
 call record (``connector_call_logs``, kind ``http``): the run, the step,
-the method, where it went (scheme, host and path), the status or the kind
-of error, how long it took and who ran it. The records are written after
+the method, where it went (scheme, host and path, with each path segment
+a variable fills in written ``***``), the status or the kind of error, how
+long it took and who ran it. The records are written after
 the exchange, in a task of their own.
 """
 
@@ -19,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import secrets
 import time
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -36,7 +38,7 @@ from .limits import (
     HTTP_MAX_TIMEOUT_SECONDS,
     HTTP_RESERVED_HEADERS,
 )
-from .masking import basic_credentials, masked
+from .masking import MASK, basic_credentials, masked
 from .node_gates import HTTP_REQUEST_DISABLED_DETAIL, http_request_enabled
 from .nodes import (
     _filled_json_text,
@@ -125,8 +127,9 @@ async def _filled_text(store: VariableStore, written: str, what: str, filled: se
     return await store.interpolate(written)
 
 
-async def _filled_url(store: VariableStore, written: str, filled: set[str]) -> str:
-    """The URL with its references filled in.
+async def _filled_url(store: VariableStore, written: str, filled: set[str]) -> tuple[str, str | None]:
+    """The URL with its references filled in, and the path its call
+    record keeps (:func:`_recorded_path`).
 
     A reference the URL starts with is taken as written (it holds an
     address, or its beginning). Any other is one value in a path or a
@@ -134,6 +137,10 @@ async def _filled_url(store: VariableStore, written: str, filled: set[str]) -> s
     query parameter or a fragment of its own.
     """
     out: list[str] = []
+    # The same URL with a marker where a variable fills in a path or a
+    # query, and in each path segment of a leading value.
+    shape: list[str] = []
+    marker = f"fimvar{secrets.token_hex(8)}"
     at = 0
     for reference in VARIABLE_REFERENCE.finditer(written):
         name = reference.group(1)
@@ -143,10 +150,45 @@ async def _filled_url(store: VariableStore, written: str, filled: set[str]) -> s
         text = _as_filled(value)
         filled.add(text)
         out.append(written[at : reference.start()])
-        out.append(text if reference.start() == 0 else quote(text, safe=""))
+        shape.append(written[at : reference.start()])
+        if reference.start() == 0:
+            out.append(text)
+            shape.append(_leading_shape(text, marker))
+        else:
+            out.append(quote(text, safe=""))
+            shape.append(marker)
         at = reference.end()
     out.append(written[at:])
-    return "".join(out)
+    shape.append(written[at:])
+    return "".join(out), _recorded_path("".join(shape), marker)
+
+
+def _leading_shape(value: str, marker: str) -> str:
+    """A leading value with each of its path segments written *marker*.
+
+    Its scheme and host stay: where a request went is no secret, and
+    administrators need it.
+    """
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return marker
+    if not parts.scheme or not parts.netloc:
+        # Not an address of its own: the written URL goes on with it.
+        return value if "/" not in value else marker
+    path = "/".join(marker if segment else "" for segment in parts.path.split("/"))
+    rest = value[len(f"{parts.scheme}://{parts.netloc}{parts.path}") :]
+    return f"{parts.scheme}://{parts.netloc}{path}{rest}"
+
+
+def _recorded_path(shape: str, marker: str) -> str | None:
+    """The path of *shape*, each segment a variable filled in (one that
+    holds *marker*) written ``***``. ``None`` when it does not parse."""
+    try:
+        path = httpx.URL(shape).path
+    except (httpx.InvalidURL, ValueError, TypeError):
+        return None
+    return "/".join(MASK if marker in segment else segment for segment in path.split("/"))
 
 
 async def _filled_body(store: VariableStore, written: str, filled: set[str]) -> str:
@@ -167,12 +209,12 @@ def _origin(url: httpx.URL) -> tuple[str, str, int | None]:
     return (url.scheme, url.host.lower(), url.port)
 
 
-def _record_target(url: httpx.URL) -> str:
+def _record_target(url: httpx.URL, path: str) -> str:
     """Where a request went, as its call record keeps it: scheme, host,
-    port and path. No user-info, no query string, no fragment."""
+    port and *path*. No user-info, no query string, no fragment."""
     host = f"[{url.host}]" if ":" in url.host else url.host
     port = f":{url.port}" if url.port is not None else ""
-    return f"{url.scheme}://{host}{port}{url.path}"
+    return f"{url.scheme}://{host}{port}{path}"
 
 
 def _error_kind(exc: BaseException, timed_out: bool) -> str:
@@ -323,7 +365,7 @@ class HttpRequestExecutor:
         )
         follow = bool(data.get("follow_redirects", True))
 
-        url = await _filled_url(store, written_url, filled)
+        url, first_path = await _filled_url(store, written_url, filled)
         headers: dict[str, str] = dict(_OWN_HEADERS)
         # What is left of them once a redirect leaves the first origin.
         cross_origin_headers: dict[str, str] = dict(_OWN_HEADERS)
@@ -372,10 +414,18 @@ class HttpRequestExecutor:
                     # Basic``, which an answer can quote back.
                     filled.add(basic_credentials(target.username, target.password))
                 first_origin = _origin(target)
-                for _hop in range(HTTP_MAX_REDIRECTS + 1):
+                for hop in range(HTTP_MAX_REDIRECTS + 1):
+                    if hop == 0 and first_path is not None:
+                        # By where the author's variables stand in the URL.
+                        path = first_path
+                    else:
+                        # The other side's ``Location``. A relative one keeps
+                        # the path it is joined to, so the values are
+                        # looked for in it.
+                        path = masked(target.path, filled)
                     call: dict[str, Any] = {
                         "request_method": method,
-                        "request_url": _record_target(target),
+                        "request_url": _record_target(target, path),
                         "success": False,
                     }
                     hop_started = time.monotonic()
