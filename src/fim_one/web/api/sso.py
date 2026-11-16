@@ -314,8 +314,8 @@ async def authorize(
     try:
         if provider.provider_type == "oidc":
             meta = await oidc_discover(
-            str(config.get("issuer", "")), internal_ok=internal_ok(provider)
-        )
+                str(config.get("issuer", "")), internal_ok=internal_ok(provider)
+            )
             verifier, challenge = new_pkce_pair()
             nonce = secrets.token_urlsafe(32)
             flow.update(nonce=nonce, verifier=verifier)
@@ -387,8 +387,8 @@ async def callback(
             if not code:
                 return _failed()
             meta = await oidc_discover(
-            str(config.get("issuer", "")), internal_ok=internal_ok(provider)
-        )
+                str(config.get("issuer", "")), internal_ok=internal_ok(provider)
+            )
             identity = await oidc_exchange(
                 meta,
                 config,
