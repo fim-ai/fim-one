@@ -36,9 +36,16 @@ from __future__ import annotations
 import base64
 import logging
 import os
+import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+from fim_one.core.conversation_events import (
+    MESSAGE_TOOL,
+    EventDraft,
+    append_events,
+    message_payload,
+)
 from fim_one.core.model.types import ChatMessage
 
 from .base import BaseMemory
@@ -223,20 +230,35 @@ async def _persist_synthetic_tool_results(
             existing: set[str] = {str(row[0]) for row in result.all() if row[0] is not None}
 
             inserted = 0
+            drafts: list[EventDraft] = []
             for synth in synthesized:
                 tc_id = synth.tool_call_id
                 if not tc_id or tc_id in existing:
                     continue
+                row_id = str(uuid.uuid4())
+                row_metadata = {
+                    "synthetic": True,
+                    "reason": "interrupted",
+                    "tool_call_id": tc_id,
+                }
+                drafts.append(
+                    EventDraft(
+                        MESSAGE_TOOL,
+                        message_payload(
+                            message_id=row_id,
+                            content=_INTERRUPTED_TOOL_RESULT,
+                            message_type="tool_result",
+                            metadata=row_metadata,
+                        ),
+                    )
+                )
                 row = MessageModel(
+                    id=row_id,
                     conversation_id=conversation_id,
                     role="tool",
                     content=_INTERRUPTED_TOOL_RESULT,
                     message_type="tool_result",
-                    metadata_={
-                        "synthetic": True,
-                        "reason": "interrupted",
-                        "tool_call_id": tc_id,
-                    },
+                    metadata_=row_metadata,
                 )
                 session.add(row)
                 existing.add(tc_id)
@@ -244,6 +266,15 @@ async def _persist_synthetic_tool_results(
 
             if inserted:
                 await session.commit()
+                try:
+                    await append_events(conversation_id, drafts)
+                except Exception:
+                    logger.warning(
+                        "DbMemory: failed to log synthetic tool_result rows of "
+                        "conversation %s as events",
+                        conversation_id,
+                        exc_info=True,
+                    )
                 logger.info(
                     "DbMemory: persisted %d synthetic tool_result row(s) for conversation %s",
                     inserted,

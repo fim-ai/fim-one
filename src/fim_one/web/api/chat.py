@@ -90,6 +90,13 @@ from fim_one.core.assembly.toolset import (
 from fim_one.core.assembly.errors import AGENT_UNAVAILABLE, AssemblyRefusal
 from fim_one.core.assembly.visibility import ResourceKind, authorize_use, list_usable
 from fim_one.core.agent.workspace import AgentWorkspace
+from fim_one.core.conversation_events import (
+    MESSAGE_USER,
+    TURN_STARTED,
+    TurnEventRecorder,
+    message_payload,
+    record_event,
+)
 from fim_one.core.agent.guardrail import (
     InputGuardrailResult,
     InputGuardrailTripwireTriggered,
@@ -250,7 +257,60 @@ def _append_event(
     """
     entry = {"event": event, "data": data, "cursor": _next_cursor(sse_events)}
     sse_events.append(entry)
+    recorder = _turn_recorder(sse_events)
+    if recorder is not None:
+        recorder.observe_sse(event, data)
     return entry
+
+
+class _TurnEvents(list[dict[str, Any]]):
+    """A turn's stream events, with the conversation's event log behind them.
+
+    Everything appended through :func:`_append_event` is also offered to
+    the recorder, which keeps what belongs in the log.
+    """
+
+    recorder: TurnEventRecorder | None = None
+
+
+def _open_turn_events(
+    conversation_id: str | None, mode: str, agent_cfg: dict[str, Any] | None
+) -> _TurnEvents:
+    """The event list of a turn that is starting; logged when it has a conversation."""
+    events = _TurnEvents()
+    if conversation_id:
+        events.recorder = TurnEventRecorder(conversation_id)
+        events.recorder.record(
+            TURN_STARTED, {"mode": mode, "agent_id": (agent_cfg or {}).get("agent_id")}
+        )
+    return events
+
+
+def _turn_recorder(sse_events: list[dict[str, Any]]) -> TurnEventRecorder | None:
+    return getattr(sse_events, "recorder", None)
+
+
+def _end_turn_events(sse_events: list[dict[str, Any]]) -> None:
+    """Log how the turn ended. Does not wait for the write."""
+    recorder = _turn_recorder(sse_events)
+    if recorder is not None:
+        recorder.end()
+
+
+async def _flush_turn_events(sse_events: list[dict[str, Any]]) -> None:
+    """Wait for the turn's log to be written.
+
+    The last step of a turn's clean-up: when the stream's task is being
+    cancelled the wait is cut short and the cancellation goes on to the
+    caller, while the write, a task of its own, finishes by itself.
+    """
+    recorder = _turn_recorder(sse_events)
+    if recorder is None:
+        return
+    try:
+        await recorder.flush()
+    except Exception:
+        logger.warning("Failed to flush the event log of a turn", exc_info=True)
 
 
 def _emit(sse_events: list[dict[str, Any]], event: str, data: Any) -> str:
@@ -2781,7 +2841,9 @@ async def inject_message(
     try:
         from fim_one.db.models import Message as MessageModel
 
+        inject_row_id = str(uuid.uuid4())
         msg = MessageModel(
+            id=inject_row_id,
             conversation_id=body.conversation_id,
             role="user",
             content=body.content,
@@ -2789,6 +2851,16 @@ async def inject_message(
         )
         db.add(msg)
         await db.commit()
+        await record_event(
+            body.conversation_id,
+            MESSAGE_USER,
+            message_payload(
+                message_id=inject_row_id,
+                content=body.content,
+                message_type="inject",
+                metadata={"inject_id": msg_id},
+            ),
+        )
     except Exception:
         logger.warning(
             "Failed to persist injected message for conversation %s",
@@ -3240,7 +3312,7 @@ async def _react_turn_metered(
 
     async def generate() -> AsyncGenerator[str, None]:
         t0 = time.time()
-        sse_events: list[dict[str, Any]] = []
+        sse_events: list[dict[str, Any]] = _open_turn_events(conversation_id, "react", agent_cfg)
         yield _emit(sse_events, "step", {"type": "thinking", "status": "start", "iteration": 1})
 
         # -- MCP connection (must happen inside generator for anyio cancel scope) --
@@ -3300,7 +3372,9 @@ async def _react_turn_metered(
                     final_metadata["images"] = all_images
                 if extra_meta:
                     final_metadata.update(extra_meta)
+                user_msg_id = str(uuid.uuid4())
                 user_msg = MessageModel(
+                    id=user_msg_id,
                     conversation_id=conversation_id,
                     role="user",
                     content=q,
@@ -3309,6 +3383,15 @@ async def _react_turn_metered(
                 )
                 db_session.add(user_msg)
                 await db_session.commit()
+                _recorder = _turn_recorder(sse_events)
+                if _recorder is not None:
+                    _recorder.message(
+                        "user",
+                        message_id=user_msg_id,
+                        content=q,
+                        message_type="text",
+                        metadata=final_metadata or None,
+                    )
                 # Release connection back to pool immediately — the session
                 # is not needed during the long-running LLM execution phase.
                 await db_session.close()
@@ -3968,7 +4051,9 @@ async def _react_turn_metered(
                     }
                     if react_thinking is not None:
                         react_metadata["thinking"] = react_thinking
+                    assistant_msg_id = str(uuid.uuid4())
                     assistant_msg = MessageModel(
+                        id=assistant_msg_id,
                         conversation_id=conversation_id,
                         role="assistant",
                         content=answer,
@@ -3986,6 +4071,15 @@ async def _react_turn_metered(
                             if conv.model_name is None and llm.model_id:
                                 conv.model_name = llm.model_id
                     await db_session.commit()
+                    _recorder = _turn_recorder(sse_events)
+                    if _recorder is not None:
+                        _recorder.message(
+                            "assistant",
+                            message_id=assistant_msg_id,
+                            content=answer,
+                            message_type="done",
+                            metadata=react_metadata,
+                        )
                 except Exception:
                     logger.warning(
                         "Failed to persist assistant message for conversation %s",
@@ -4244,6 +4338,7 @@ async def _react_turn_metered(
                 _confirmation_pump_task.cancel()
                 with suppress(asyncio.CancelledError, Exception):
                     await _confirmation_pump_task
+            _end_turn_events(sse_events)
             # Each step runs whatever the one before it raised: closing the
             # connections of a turn that is being cancelled raises.
             try:
@@ -4254,8 +4349,11 @@ async def _react_turn_metered(
                     if conversation_id:
                         await get_broker().unregister(conversation_id)
                 finally:
-                    if db_session:
-                        await db_session.close()
+                    try:
+                        if db_session:
+                            await db_session.close()
+                    finally:
+                        await _flush_turn_events(sse_events)
 
     return StreamingResponse(
         _metered_body(generate(), turn_meter),
@@ -4461,7 +4559,7 @@ async def _dag_turn_metered(
 
     async def generate() -> AsyncGenerator[str, None]:
         t0 = time.time()
-        sse_events: list[dict[str, Any]] = []
+        sse_events: list[dict[str, Any]] = _open_turn_events(conversation_id, "dag", agent_cfg)
 
         # -- MCP connection (must happen inside generator for anyio cancel scope) --
         dag_user_mcp_client = await agent_runtime.connect_mcp(tools, agent_cfg)
@@ -4518,7 +4616,9 @@ async def _dag_turn_metered(
                     dag_final_metadata["images"] = dag_all_images
                 if dag_extra_meta:
                     dag_final_metadata.update(dag_extra_meta)
+                user_msg_id = str(uuid.uuid4())
                 user_msg = MessageModel(
+                    id=user_msg_id,
                     conversation_id=conversation_id,
                     role="user",
                     content=q,
@@ -4527,6 +4627,15 @@ async def _dag_turn_metered(
                 )
                 db_session.add(user_msg)
                 await db_session.commit()
+                _recorder = _turn_recorder(sse_events)
+                if _recorder is not None:
+                    _recorder.message(
+                        "user",
+                        message_id=user_msg_id,
+                        content=q,
+                        message_type="text",
+                        metadata=dag_final_metadata or None,
+                    )
                 # Release connection back to pool immediately — the session
                 # is not needed during the long-running LLM/DAG execution.
                 await db_session.close()
@@ -5288,7 +5397,9 @@ async def _dag_turn_metered(
                     }
                     if dag_thinking is not None:
                         dag_metadata["thinking"] = dag_thinking
+                    assistant_msg_id = str(uuid.uuid4())
                     assistant_msg = MessageModel(
+                        id=assistant_msg_id,
                         conversation_id=conversation_id,
                         role="assistant",
                         content=answer,
@@ -5306,6 +5417,15 @@ async def _dag_turn_metered(
                             if conv.model_name is None and llm.model_id:
                                 conv.model_name = llm.model_id
                     await db_session.commit()
+                    _recorder = _turn_recorder(sse_events)
+                    if _recorder is not None:
+                        _recorder.message(
+                            "assistant",
+                            message_id=assistant_msg_id,
+                            content=answer,
+                            message_type="done",
+                            metadata=dag_metadata,
+                        )
                 except Exception:
                     logger.warning(
                         "Failed to persist assistant message for conversation %s",
@@ -5545,6 +5665,9 @@ async def _dag_turn_metered(
             logger.warning(
                 "Structured output failed for model %s: %s", getattr(llm, "model_id", "?"), exc
             )
+            _recorder = _turn_recorder(sse_events)
+            if _recorder is not None:
+                _recorder.error({"code": "structured_output_failed", "error": str(exc)})
             elapsed = round(time.time() - t0, 2)
             yield _sse(
                 "done",
@@ -5573,6 +5696,7 @@ async def _dag_turn_metered(
                 _dag_confirmation_pump_task.cancel()
                 with suppress(asyncio.CancelledError, Exception):
                     await _dag_confirmation_pump_task
+            _end_turn_events(sse_events)
             # Each step runs whatever the one before it raised: closing the
             # connections of a turn that is being cancelled raises.
             try:
@@ -5583,8 +5707,11 @@ async def _dag_turn_metered(
                     if conversation_id:
                         await get_broker().unregister(conversation_id)
                 finally:
-                    if db_session:
-                        await db_session.close()
+                    try:
+                        if db_session:
+                            await db_session.close()
+                    finally:
+                        await _flush_turn_events(sse_events)
 
     return StreamingResponse(
         _metered_body(generate(), turn_meter),

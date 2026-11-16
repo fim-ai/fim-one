@@ -61,6 +61,7 @@ from fim_one.db.models.api_key import ApiKey
 from fim_one.db.models.audit_log import AuditLog
 from fim_one.db.models.connector import Connector
 from fim_one.db.models.conversation import Conversation
+from fim_one.db.models.conversation_event import ConversationEvent
 from fim_one.db.models.database_schema import DatabaseSchema
 from fim_one.db.models.email_verification import EmailVerification
 from fim_one.db.models.eval import EvalCase, EvalCaseResult, EvalDataset, EvalRun
@@ -469,6 +470,16 @@ async def purge_user_data(db: AsyncSession, user_id: str) -> PurgedUser:
     # 4. Explicit, FK-safe deletes for tables that have a FK to users but no
     #    cascade relationship on the User model (so the ORM cascade in step 5
     #    won't touch them).  Order matters where these tables FK each other.
+
+    # The event log of each conversation goes with it. The FK cascades, but
+    # only where the database enforces foreign keys; this does not rely on it.
+    await db.execute(
+        delete(ConversationEvent).where(
+            ConversationEvent.conversation_id.in_(
+                select(Conversation.id).where(Conversation.user_id == user_id)
+            )
+        )
+    )
 
     # Eval chain: results -> runs -> cases -> datasets.  (EvalRun also FKs
     # agents/datasets with no ondelete, so it MUST be cleared before the ORM

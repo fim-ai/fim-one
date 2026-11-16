@@ -59,6 +59,7 @@ from fim_one.core.audit.events import Actor, EventContext
 from fim_one.core.audit.refusals import record_refusal
 from fim_one.core.channels import ApprovalCarrier, ApprovalRequestSummary, build_channel
 from fim_one.core.channels.resolve import resolve_org_channel
+from fim_one.core.conversation_events import CONFIRMATION_RESOLVED, record_event
 from fim_one.core.hooks.base import PreToolUseHook
 from fim_one.core.hooks.inline_confirmation import emit_inline_confirmation
 
@@ -949,6 +950,19 @@ async def record_decision(
     if row is None:
         return (None, False, None)
     payload = dict(row.payload) if isinstance(row.payload, dict) else None
+    if newly_applied:
+        # After the commit, in a transaction of its own: the decision
+        # stands whether or not the conversation's log takes the entry.
+        await record_event(
+            row.conversation_id or (payload or {}).get("conversation_id"),
+            CONFIRMATION_RESOLVED,
+            {
+                "confirmation_id": confirmation_id,
+                "status": str(row.status),
+                "decided_by": decided_by,
+                "kind": str(row.kind),
+            },
+        )
     return (str(row.status), newly_applied, payload)
 
 

@@ -1,0 +1,1128 @@
+"""The conversation event log.
+
+What is checked here:
+
+- sequence numbers under concurrent writers (SQLite file as the application
+  opens it; PostgreSQL as well when ``FIM_TEST_PG_URL`` is set);
+- the size limit of a payload;
+- which stream events of a turn become log events;
+- real turns through ``/api/react`` and ``/api/dag`` with a scripted model:
+  the messages rebuilt from the log equal the rows of ``messages``;
+- the read endpoint and who may call it;
+- that the log goes with its conversation.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import uuid
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import func, select
+from sqlalchemy.engine import make_url
+
+import fim_one.db.models  # noqa: F401
+from fim_one.core import conversation_events as ce
+from fim_one.core.agent import ReActAgent
+from fim_one.core.conversation_events import (
+    MAX_FIELD_CHARS,
+    MAX_PAYLOAD_BYTES,
+    MESSAGE_METADATA_OMITTED,
+    EventDraft,
+    TurnEventRecorder,
+    append_events,
+    clamp_payload,
+    event_from_sse,
+    load_events,
+    project_history,
+)
+from fim_one.core.planner.checkpoint import DAGCheckpoint
+from fim_one.db import create_session, init_db, shutdown_db
+from fim_one.db.base import Base
+from fim_one.db.models import Conversation, ConversationEvent, Message, User
+from fim_one.db.models.channel import ConfirmationRequest
+from fim_one.db.models.organization import Organization, OrgMembership
+from fim_one.web import create_app
+from fim_one.web.auth import create_access_token
+
+from .fake_llm import NO_NATIVE_TOOLS, FakeLLM, FakeResponse, json_answer
+
+pytestmark = pytest.mark.timeout(120)
+
+_PG = os.environ.get("FIM_TEST_PG_URL")
+_BACKENDS = [
+    pytest.param("sqlite", id="sqlite"),
+    pytest.param(
+        "postgresql",
+        id="postgresql",
+        marks=pytest.mark.skipif(not _PG, reason="FIM_TEST_PG_URL not set"),
+    ),
+]
+
+_EVERY_ANSWER: dict[str, Any] = {
+    "steps": [{"id": "step_1", "task": "say pong", "dependencies": []}],
+    "type": "final_answer",
+    "reasoning": "finished",
+    "answer": "pong",
+    "achieved": True,
+    "confidence": 1.0,
+}
+
+
+# ---------------------------------------------------------------------------
+# Fixtures
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(params=_BACKENDS)
+async def db_env(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> AsyncIterator[str]:
+    """The application's own engine on an empty database."""
+    if request.param == "sqlite":
+        url = f"sqlite+aiosqlite:///{tmp_path / 'app.db'}"
+    else:
+        url = (
+            make_url(_PG or "")
+            .set(drivername="postgresql+asyncpg")
+            .render_as_string(hide_password=False)
+        )
+    monkeypatch.setenv("DATABASE_URL", url)
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-jwt-secret-conversation-events-long-enough")
+    monkeypatch.setenv("UPLOADS_DIR", str(tmp_path / "uploads"))
+    await init_db()
+    from fim_one.db import engine as engine_mod
+
+    assert engine_mod._engine is not None
+    async with engine_mod._engine.begin() as conn:
+        if request.param == "postgresql":
+            await conn.run_sync(Base.metadata.drop_all)
+        await conn.run_sync(Base.metadata.create_all)
+    try:
+        yield str(request.param)
+    finally:
+        await shutdown_db()
+
+
+class World:
+    """An owner with a conversation, a stranger, and a user of another organization."""
+
+    def __init__(self) -> None:
+        self.owner = str(uuid.uuid4())
+        self.stranger = str(uuid.uuid4())
+        self.outsider = str(uuid.uuid4())
+        self.conversation = str(uuid.uuid4())
+        self.tokens: dict[str, str] = {}
+
+    def headers(self, user_id: str) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.tokens[user_id]}"}
+
+
+@pytest.fixture()
+async def world(db_env: str) -> World:
+    w = World()
+    org_a, org_b = str(uuid.uuid4()), str(uuid.uuid4())
+    async with create_session() as db:
+        for user_id, name in ((w.owner, "owner"), (w.stranger, "stranger"), (w.outsider, "out")):
+            db.add(User(id=user_id, email=f"{name}@x.io", username=name, password_hash="x"))
+            w.tokens[user_id] = create_access_token(user_id, f"{name}@x.io")
+        db.add(Organization(id=org_a, name="A", slug=f"a-{org_a[:6]}", owner_id=w.owner))
+        db.add(Organization(id=org_b, name="B", slug=f"b-{org_b[:6]}", owner_id=w.outsider))
+        await db.flush()
+        for org, user_id in ((org_a, w.owner), (org_a, w.stranger), (org_b, w.outsider)):
+            db.add(OrgMembership(id=str(uuid.uuid4()), org_id=org, user_id=user_id, role="member"))
+        db.add(Conversation(id=w.conversation, user_id=w.owner, title="t", mode="react"))
+        await db.commit()
+    return w
+
+
+@pytest.fixture()
+def app(db_env: str) -> FastAPI:
+    return create_app()
+
+
+@pytest.fixture()
+def script(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[FakeResponse]:
+    """The scripted model behind every chat turn; a test may replace its replies."""
+    from fim_one.web.api import chat as chat_mod
+
+    replies: list[FakeResponse] = [json_answer(_EVERY_ANSWER)]
+
+    def _fake() -> FakeLLM:
+        return FakeLLM(list(replies), abilities=NO_NATIVE_TOOLS)
+
+    async def _llm(_cfg: Any, _db: Any) -> FakeLLM:
+        return _fake()
+
+    class _Registry:
+        def get_default(self) -> FakeLLM:
+            return _fake()
+
+        def get_by_role(self, _role: str) -> FakeLLM:
+            return _fake()
+
+    async def _registry(_db: Any) -> _Registry:
+        return _Registry()
+
+    async def _no_network(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("a chat turn under test reached for a real model")
+
+    monkeypatch.setattr(
+        chat_mod,
+        "_conversation_sandbox_root",
+        lambda conversation_id: tmp_path / "sandbox" / conversation_id if conversation_id else None,
+    )
+    monkeypatch.setattr(
+        chat_mod, "DAGCheckpoint", lambda: DAGCheckpoint(str(tmp_path / "dag_checkpoints"))
+    )
+    monkeypatch.setattr(chat_mod, "ReActAgent", ReActAgent)
+    monkeypatch.setattr(chat_mod, "_resolve_llm", _llm)
+    monkeypatch.setattr(chat_mod, "_resolve_fast_llm", _llm)
+    monkeypatch.setattr(chat_mod, "get_model_registry_with_group", _registry)
+    monkeypatch.setattr("fim_one.web.deps.get_model_registry_with_group", _registry)
+    monkeypatch.setattr("litellm.acompletion", _no_network)
+    monkeypatch.setattr("litellm.aresponses", _no_network)
+    return replies
+
+
+async def _turn(app: FastAPI, endpoint: str, world: World, q: str = "say pong") -> str:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
+        resp = await client.post(
+            endpoint,
+            json={
+                "q": q,
+                "conversation_id": world.conversation,
+                "token": world.tokens[world.owner],
+            },
+        )
+    assert resp.status_code == 200, resp.text
+    return resp.text
+
+
+async def _log(conversation_id: str) -> list[ConversationEvent]:
+    async with create_session() as db:
+        rows: list[ConversationEvent] = await load_events(db, conversation_id)
+        return rows
+
+
+async def _settled_log(conversation_id: str) -> list[ConversationEvent]:
+    """The log once the turns' background writes have landed."""
+    rows: list[ConversationEvent] = []
+    for _ in range(100):
+        rows = await _log(conversation_id)
+        started = sum(1 for r in rows if r.type == ce.TURN_STARTED)
+        ended = sum(1 for r in rows if r.type == ce.TURN_ENDED)
+        if started and started == ended:
+            return rows
+        await asyncio.sleep(0.05)
+    return rows
+
+
+async def _messages(conversation_id: str) -> list[Message]:
+    async with create_session() as db:
+        return list(
+            (
+                await db.execute(select(Message).where(Message.conversation_id == conversation_id))
+            )
+            .scalars()
+            .all()
+        )
+
+
+def _stored(message: Message) -> tuple[str, str, str | None, str, dict[str, Any] | None]:
+    metadata = message.metadata_ if isinstance(message.metadata_, dict) else None
+    kept = (
+        {k: v for k, v in metadata.items() if k not in MESSAGE_METADATA_OMITTED}
+        if metadata
+        else None
+    )
+    return (message.id, message.role, message.content, message.message_type, kept or None)
+
+
+def _projected(message: ce.ProjectedMessage) -> tuple[Any, ...]:
+    return (message.id, message.role, message.content, message.message_type, message.metadata)
+
+
+async def _assert_log_rebuilds_messages(conversation_id: str) -> list[ConversationEvent]:
+    events = await _settled_log(conversation_id)
+    history = project_history(events)
+    stored = await _messages(conversation_id)
+    assert stored, "the turn stored no message"
+    assert not any(m.truncated for m in history)
+    # ``messages.created_at`` has one-second resolution, so the table has no
+    # reliable order of its own; the log's order is checked on its own terms.
+    assert sorted(map(_projected, history)) == sorted(map(_stored, stored))
+    assert [e.seq for e in events] == list(range(1, len(events) + 1))
+    return events
+
+
+# ---------------------------------------------------------------------------
+# Payload size
+# ---------------------------------------------------------------------------
+
+
+class TestPayloadLimit:
+    def test_a_small_payload_is_stored_as_it_is(self) -> None:
+        assert clamp_payload(ce.TOOL_STARTED, {"tool_name": "x", "tool_args": {"a": 1}}) == (
+            {"tool_name": "x", "tool_args": {"a": 1}},
+            False,
+        )
+
+    def test_none_stays_none(self) -> None:
+        assert clamp_payload(ce.TURN_STARTED, None) == (None, False)
+
+    def test_a_long_string_outside_a_message_is_cut_and_marked(self) -> None:
+        payload, truncated = clamp_payload(
+            ce.TOOL_FINISHED, {"observation": "x" * (MAX_FIELD_CHARS * 3), "nested": [{"a": "ok"}]}
+        )
+        assert truncated and payload is not None
+        assert len(payload["observation"]) < MAX_FIELD_CHARS + 50
+        assert payload["nested"] == [{"a": "ok"}]
+
+    def test_file_sized_tool_output_does_not_reach_the_log(self) -> None:
+        payload, truncated = clamp_payload(
+            ce.TOOL_FINISHED, {"observation": "A" * 5_000_000, "tool_args": {"data": "B" * 900_000}}
+        )
+        assert truncated
+        assert len(json.dumps(payload).encode()) < 3 * MAX_FIELD_CHARS
+
+    def test_many_fields_over_the_cap_leave_only_their_names(self) -> None:
+        payload, truncated = clamp_payload(
+            ce.TOOL_FINISHED, {f"k{i}": "y" * MAX_FIELD_CHARS for i in range(60)}
+        )
+        assert truncated and payload is not None and payload["dropped"] is True
+        assert len(json.dumps(payload).encode()) <= MAX_PAYLOAD_BYTES
+
+    def test_a_message_keeps_long_text_whole_under_the_cap(self) -> None:
+        text = "字" * 50_000
+        payload, truncated = clamp_payload(
+            ce.MESSAGE_ASSISTANT,
+            {"message_id": "m", "content": text, "message_type": "done", "metadata": None},
+        )
+        assert not truncated and payload is not None and payload["content"] == text
+
+    def test_a_message_over_the_cap_loses_metadata_then_the_end_of_its_text(self) -> None:
+        payload, truncated = clamp_payload(
+            ce.MESSAGE_USER,
+            {
+                "message_id": "m",
+                "content": "字\n" * 300_000,
+                "message_type": "text",
+                "metadata": {"images": ["i"]},
+            },
+        )
+        assert truncated and payload is not None
+        assert payload["message_id"] == "m" and payload["metadata"] is None
+        assert payload["content"].startswith("字\n字\n")
+        assert len(json.dumps(payload, ensure_ascii=False).encode()) <= MAX_PAYLOAD_BYTES
+
+    def test_values_that_are_not_json_are_stored_as_text(self) -> None:
+        payload, _ = clamp_payload(ce.TOOL_STARTED, {"tool_args": {"path": Path("/tmp/x")}})
+        assert payload == {"tool_args": {"path": "/tmp/x"}}
+
+    def test_the_stored_payload_is_a_copy(self) -> None:
+        args = {"a": [1]}
+        payload, _ = clamp_payload(ce.TOOL_STARTED, {"tool_args": args})
+        args["a"].append(2)
+        assert payload == {"tool_args": {"a": [1]}}
+
+
+# ---------------------------------------------------------------------------
+# Stream events -> log events
+# ---------------------------------------------------------------------------
+
+
+class TestEventFromSse:
+    @pytest.mark.parametrize(
+        ("event", "data"),
+        [
+            ("step", {"type": "thinking", "status": "delta", "content": "to"}),
+            ("step", {"type": "answer", "status": "start"}),
+            ("answer", {"status": "delta", "content": "to"}),
+            ("answer", {"status": "done"}),
+            ("done", {"answer": "x"}),
+            ("step_title", {"iteration": 1, "title": "t"}),
+            ("post_processing", {}),
+            ("step_progress", {"step_id": "s", "event": "thinking_delta", "content": "t"}),
+            ("step_progress", {"step_id": "s", "event": "iteration", "type": "thinking"}),
+        ],
+    )
+    def test_tokens_and_decoration_are_not_logged(self, event: str, data: Any) -> None:
+        assert event_from_sse(event, data) is None
+
+    def test_a_react_tool_call(self) -> None:
+        start = event_from_sse(
+            "step",
+            {
+                "type": "iteration",
+                "status": "start",
+                "iteration": 2,
+                "tool_name": "t",
+                "tool_args": {"a": 1},
+                "reasoning": "r",
+            },
+        )
+        assert start == EventDraft(
+            ce.TOOL_STARTED, {"iteration": 2, "tool_name": "t", "tool_args": {"a": 1}}
+        )
+        done = event_from_sse(
+            "step",
+            {
+                "type": "iteration",
+                "status": "done",
+                "iteration": 2,
+                "tool_name": "t",
+                "tool_args": {"a": 1},
+                "reasoning": "r",
+                "observation": "o",
+                "error": None,
+                "iter_elapsed": 0.1,
+            },
+        )
+        assert done is not None and done.type == ce.TOOL_FINISHED
+        assert done.payload is not None and done.payload["observation"] == "o"
+        assert "reasoning" not in done.payload
+
+    def test_model_output_is_logged_once_per_iteration(self) -> None:
+        assert event_from_sse("step", {"type": "thinking", "status": "start", "iteration": 1}) == (
+            EventDraft(ce.MODEL_STARTED, {"iteration": 1})
+        )
+        assert event_from_sse(
+            "step", {"type": "thinking", "status": "done", "iteration": 1, "reasoning": "r"}
+        ) == EventDraft(ce.MODEL_FINISHED, {"iteration": 1, "reasoning": "r"})
+
+    def test_a_plan_step_and_its_tool_call(self) -> None:
+        assert event_from_sse("step_progress", {"step_id": "s1", "event": "started"}) == (
+            EventDraft(ce.STEP_STARTED, {"step_id": "s1"})
+        )
+        tool = event_from_sse(
+            "step_progress",
+            {
+                "step_id": "s1",
+                "event": "iteration",
+                "type": "tool_call",
+                "status": "start",
+                "iteration": 1,
+                "tool_name": "t",
+                "tool_args": {},
+                "reasoning": "r",
+                "observation": None,
+                "error": None,
+            },
+        )
+        assert tool == EventDraft(
+            ce.TOOL_STARTED, {"step_id": "s1", "iteration": 1, "tool_name": "t", "tool_args": {}}
+        )
+        finished = event_from_sse(
+            "step_progress", {"step_id": "s1", "event": "completed", "result": "ok"}
+        )
+        assert finished == EventDraft(ce.STEP_FINISHED, {"step_id": "s1", "result": "ok"})
+        check = event_from_sse("step_progress", {"step_id": "s1", "event": "verification"})
+        assert check is not None and check.type == ce.STEP_VERIFICATION
+
+    @pytest.mark.parametrize(
+        ("event", "data", "expected"),
+        [
+            ("awaiting_confirmation", {"type": "awaiting_confirmation", "confirmation_id": "c"},
+             EventDraft(ce.CONFIRMATION_REQUESTED, {"confirmation_id": "c"})),
+            ("awaiting_user_question", {"type": "awaiting_user_question", "question_id": "q"},
+             EventDraft(ce.QUESTION_ASKED, {"question_id": "q"})),
+            ("compact", {"original_messages": 9, "kept_messages": 3},
+             EventDraft(ce.CONTEXT_COMPACTED, {"original_messages": 9, "kept_messages": 3})),
+            ("inject", {"type": "inject", "content": "more", "id": "i1"},
+             EventDraft(ce.INJECT_ABSORBED, {"content": "more", "id": "i1"})),
+            ("error", {"code": "run_failed"}, EventDraft(ce.TURN_ERROR, {"code": "run_failed"})),
+            ("guardrail_tripwired", {"reason": "no"}, EventDraft(ce.TURN_BLOCKED, {"reason": "no"})),
+            ("phase", {"name": "planning", "status": "start"},
+             EventDraft(ce.PHASE_CHANGED, {"name": "planning", "status": "start"})),
+            ("suggestions", {"items": ["a"]}, EventDraft(ce.SUGGESTIONS_GENERATED, {"items": ["a"]})),
+        ],
+    )
+    def test_the_rest_of_the_vocabulary(self, event: str, data: Any, expected: EventDraft) -> None:
+        assert event_from_sse(event, data) == expected
+
+    def test_an_unknown_stream_event_is_kept(self) -> None:
+        assert event_from_sse("brand_new", {"a": 1}) == EventDraft(
+            ce.OTHER, {"event": "brand_new", "data": {"a": 1}}
+        )
+
+
+# ---------------------------------------------------------------------------
+# Sequence numbers
+# ---------------------------------------------------------------------------
+
+
+class TestSequence:
+    async def test_numbers_start_at_one_and_follow_the_order_given(self, world: World) -> None:
+        first = await append_events(world.conversation, [EventDraft("a"), EventDraft("b")])
+        second = await append_events(world.conversation, [EventDraft("c")], turn_id="t1")
+        assert (first, second) == ([1, 2], [3])
+        rows = await _log(world.conversation)
+        assert [(r.seq, r.type, r.turn_id) for r in rows] == [
+            (1, "a", None),
+            (2, "b", None),
+            (3, "c", "t1"),
+        ]
+        assert all(r.created_at is not None for r in rows)
+
+    async def test_each_conversation_counts_on_its_own(self, world: World) -> None:
+        other = str(uuid.uuid4())
+        async with create_session() as db:
+            db.add(Conversation(id=other, user_id=world.owner, title="o", mode="react"))
+            await db.commit()
+        await append_events(world.conversation, [EventDraft("a"), EventDraft("b")])
+        assert await append_events(other, [EventDraft("a")]) == [1]
+
+    async def test_concurrent_writers_never_share_or_skip_a_number(self, world: World) -> None:
+        writers, per_batch = 24, 3
+        start = asyncio.Event()
+
+        async def _one(n: int) -> list[int]:
+            await start.wait()
+            return await append_events(
+                world.conversation,
+                [EventDraft("w", {"writer": n, "i": i}) for i in range(per_batch)],
+                turn_id=f"w{n}",
+            )
+
+        tasks = [asyncio.create_task(_one(n)) for n in range(writers)]
+        await asyncio.sleep(0)
+        start.set()
+        batches = await asyncio.gather(*tasks)
+
+        numbers = sorted(n for batch in batches for n in batch)
+        assert numbers == list(range(1, writers * per_batch + 1))
+        # A batch is written whole: its numbers are consecutive, in order.
+        for batch in batches:
+            assert batch == list(range(batch[0], batch[0] + per_batch))
+        rows = await _log(world.conversation)
+        assert [r.seq for r in rows] == numbers
+        for row in rows:
+            assert row.turn_id == f"w{row.payload['writer']}"
+
+    async def test_a_reader_never_sees_a_number_below_one_it_has_read(self, world: World) -> None:
+        """Numbers appear in commit order: polling by ``after_seq`` misses nothing."""
+        stop = asyncio.Event()
+        seen: list[int] = []
+
+        async def _reader() -> None:
+            last = 0
+            while not stop.is_set():
+                async with create_session() as db:
+                    rows = await load_events(db, world.conversation, after_seq=last)
+                seen.extend(r.seq for r in rows)
+                if rows:
+                    last = rows[-1].seq
+                await asyncio.sleep(0)
+            async with create_session() as db:
+                seen.extend(
+                    r.seq for r in await load_events(db, world.conversation, after_seq=last)
+                )
+
+        reader = asyncio.create_task(_reader())
+        await asyncio.gather(
+            *(append_events(world.conversation, [EventDraft("w")]) for _ in range(40))
+        )
+        stop.set()
+        await reader
+        assert seen == list(range(1, 41))
+
+    async def test_a_conversation_that_does_not_exist_is_refused(self, db_env: str) -> None:
+        with pytest.raises(LookupError):
+            await append_events(str(uuid.uuid4()), [EventDraft("a")])
+
+    async def test_the_unique_constraint_is_on_the_table(self, db_env: str) -> None:
+        from sqlalchemy.exc import IntegrityError
+
+        conv = str(uuid.uuid4())
+        async with create_session() as db:
+            db.add(User(id="u", email="u@x.io", username="u", password_hash="x"))
+            db.add(Conversation(id=conv, user_id="u", title="t", mode="react"))
+            await db.flush()
+            db.add(ConversationEvent(conversation_id=conv, seq=1, type="a"))
+            db.add(ConversationEvent(conversation_id=conv, seq=1, type="b"))
+            with pytest.raises(IntegrityError):
+                await db.commit()
+
+
+# ---------------------------------------------------------------------------
+# The recorder
+# ---------------------------------------------------------------------------
+
+
+class TestRecorder:
+    async def test_events_are_written_in_the_order_recorded(self, world: World) -> None:
+        recorder = TurnEventRecorder(world.conversation)
+        for i in range(30):
+            recorder.record("n", {"i": i})
+            if i % 7 == 0:
+                await asyncio.sleep(0)
+        await recorder.flush()
+        rows = await _log(world.conversation)
+        assert [r.payload["i"] for r in rows] == list(range(30))
+        assert {r.turn_id for r in rows} == {recorder.turn_id}
+
+    async def test_a_turn_nobody_finished_ends_as_interrupted(self, world: World) -> None:
+        recorder = TurnEventRecorder(world.conversation)
+        recorder.observe_sse("step", {"type": "thinking", "status": "start", "iteration": 1})
+        recorder.end()
+        recorder.end()
+        # A task that is slow to stop reports after the end: not taken.
+        recorder.observe_sse("step", {"type": "thinking", "status": "start", "iteration": 2})
+        await recorder.flush()
+        rows = await _log(world.conversation)
+        assert [(r.type, r.payload) for r in rows] == [
+            (ce.MODEL_STARTED, {"iteration": 1}),
+            (ce.TURN_ENDED, {"reason": "interrupted"}),
+        ]
+
+    async def test_an_event_is_timed_when_it_is_recorded(self, world: World) -> None:
+        recorder = TurnEventRecorder(world.conversation)
+        recorder.record("first")
+        await asyncio.sleep(0.05)
+        recorder.record("second")
+        await recorder.flush()
+        first, second = await _log(world.conversation)
+        assert 0.04 <= (second.created_at - first.created_at).total_seconds() < 1
+
+    @pytest.mark.parametrize(
+        ("stream", "reason"),
+        [
+            ([("done", {})], "completed"),
+            ([("error", {"code": "x"})], "failed"),
+            ([("error", {"code": "quota"}), ("done", {})], "completed"),
+            ([("guardrail_tripwired", {"reason": "r"})], "blocked"),
+        ],
+    )
+    async def test_the_end_says_how_the_turn_went(
+        self, world: World, stream: list[tuple[str, Any]], reason: str
+    ) -> None:
+        recorder = TurnEventRecorder(world.conversation)
+        for event, data in stream:
+            recorder.observe_sse(event, data)
+        recorder.end()
+        await recorder.flush()
+        assert (await _log(world.conversation))[-1].payload == {"reason": reason}
+
+    async def test_an_error_outside_the_stream_fails_the_turn(self, world: World) -> None:
+        recorder = TurnEventRecorder(world.conversation)
+        recorder.error({"code": "structured_output_failed"})
+        recorder.end()
+        await recorder.flush()
+        assert [r.type for r in await _log(world.conversation)] == [ce.TURN_ERROR, ce.TURN_ENDED]
+        assert (await _log(world.conversation))[-1].payload == {"reason": "failed"}
+
+    async def test_a_cut_payload_is_marked_on_the_row(self, world: World) -> None:
+        recorder = TurnEventRecorder(world.conversation)
+        recorder.record(ce.TOOL_FINISHED, {"observation": "x" * (MAX_FIELD_CHARS + 1)})
+        recorder.message("user", message_id="m", content="字" * 200_000, message_type="text")
+        recorder.record(ce.TOOL_STARTED, {"tool_name": "t"})
+        await recorder.flush()
+        rows = await _log(world.conversation)
+        assert [r.truncated for r in rows] == [True, True, False]
+        (message,) = project_history(rows)
+        assert message.truncated and message.id == "m"
+
+    async def test_a_failed_write_does_not_reach_the_caller(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def _broken(*_args: Any, **_kwargs: Any) -> list[int]:
+            raise RuntimeError("database is down")
+
+        monkeypatch.setattr(ce, "append_events", _broken)
+        recorder = TurnEventRecorder(world.conversation)
+        recorder.record("a")
+        recorder.end()
+        await recorder.flush()
+        await ce.record_event(world.conversation, "b")
+        assert await _log(world.conversation) == []
+
+    async def test_a_conversation_deleted_mid_turn_does_not_reach_the_caller(
+        self, db_env: str
+    ) -> None:
+        recorder = TurnEventRecorder(str(uuid.uuid4()))
+        recorder.record("a")
+        await recorder.flush()
+
+
+# ---------------------------------------------------------------------------
+# Whole turns: the log rebuilds the messages
+# ---------------------------------------------------------------------------
+
+
+class TestTurnsAreLogged:
+    async def test_a_react_turn(self, app: FastAPI, world: World, script: list[Any]) -> None:
+        body = await _turn(app, "/api/react", world)
+        assert "event: done" in body, body[-2000:]
+
+        events = await _assert_log_rebuilds_messages(world.conversation)
+        types = [e.type for e in events]
+        assert types[0] == ce.TURN_STARTED and types[-1] == ce.TURN_ENDED
+        assert events[0].payload == {"mode": "react", "agent_id": None}
+        assert events[-1].payload == {"reason": "completed"}
+        assert types.index(ce.MESSAGE_USER) < types.index(ce.MESSAGE_ASSISTANT)
+        assert len({e.turn_id for e in events}) == 1 and events[0].turn_id
+        # Tokens are not logged: the answer is there once, in the message.
+        assert ce.OTHER not in types
+        assistant = next(e for e in events if e.type == ce.MESSAGE_ASSISTANT)
+        assert assistant.payload["content"] == "pong"
+        assert "sse_events" not in (assistant.payload["metadata"] or {})
+
+    async def test_a_react_turn_with_a_tool_call(
+        self, app: FastAPI, world: World, script: list[Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from types import SimpleNamespace
+
+        real_run = ReActAgent.run
+
+        async def _run_with_a_call(self: Any, query: str, **kwargs: Any) -> Any:
+            # What the loop reports for one tool call, then the real loop.
+            report = kwargs["on_iteration"]
+            action = SimpleNamespace(
+                type="tool_call", tool_name="lookup", tool_args={"text": "hello"}, reasoning="r"
+            )
+            report(1, action, None, None)
+            report(1, action, "found: " + "x" * (MAX_FIELD_CHARS * 2), None, None)
+            return await real_run(self, query, **kwargs)
+
+        monkeypatch.setattr(ReActAgent, "run", _run_with_a_call)
+        body = await _turn(app, "/api/react", world)
+        assert "event: done" in body, body[-2000:]
+
+        events = await _assert_log_rebuilds_messages(world.conversation)
+        (started,) = [e for e in events if e.type == ce.TOOL_STARTED]
+        (finished,) = [e for e in events if e.type == ce.TOOL_FINISHED]
+        assert started.payload == {
+            "iteration": 1,
+            "tool_name": "lookup",
+            "tool_args": {"text": "hello"},
+        }
+        assert started.seq < finished.seq and not started.truncated
+        # A long tool result is in the log as a preview, marked as cut.
+        assert finished.truncated
+        assert finished.payload["observation"].startswith("found: xxx")
+        assert len(finished.payload["observation"]) < MAX_FIELD_CHARS + 50
+        assert finished.payload["error"] is None
+
+    async def test_a_plan_turn(self, app: FastAPI, world: World, script: list[Any]) -> None:
+        body = await _turn(app, "/api/dag", world)
+        assert "event: done" in body and "event: error" not in body, body[-2000:]
+
+        events = await _assert_log_rebuilds_messages(world.conversation)
+        types = [e.type for e in events]
+        assert events[0].payload == {"mode": "dag", "agent_id": None}
+        assert ce.PHASE_CHANGED in types and ce.STEP_STARTED in types and ce.STEP_FINISHED in types
+        assert events[-1].type == ce.TURN_ENDED and events[-1].payload == {"reason": "completed"}
+
+    async def test_several_turns_in_one_conversation(
+        self, app: FastAPI, world: World, script: list[Any]
+    ) -> None:
+        await _turn(app, "/api/react", world, "first")
+        await _turn(app, "/api/dag", world, "second")
+        await _turn(app, "/api/auto", world, "third")
+
+        events = await _assert_log_rebuilds_messages(world.conversation)
+        history = project_history(events)
+        assert [m.role for m in history] == ["user", "assistant"] * 3
+        assert [m.content for m in history if m.role == "user"] == ["first", "second", "third"]
+        assert len({e.turn_id for e in events}) == 3
+
+    async def test_two_requests_on_one_conversation_at_once(
+        self, app: FastAPI, world: World, script: list[Any]
+    ) -> None:
+        await asyncio.gather(
+            _turn(app, "/api/react", world, "left"),
+            _turn(app, "/api/react", world, "right"),
+        )
+
+        events = await _assert_log_rebuilds_messages(world.conversation)
+        turns = {e.turn_id for e in events}
+        assert len(turns) == 2
+        for turn in turns:
+            own = [e for e in events if e.turn_id == turn]
+            assert own[0].type == ce.TURN_STARTED and own[-1].type == ce.TURN_ENDED
+            assert [e.seq for e in own] == sorted(e.seq for e in own)
+
+    async def test_a_turn_that_fails_is_logged_as_failed(
+        self, app: FastAPI, world: World, script: list[Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def _boom(self: Any, *_args: Any, **_kwargs: Any) -> Any:
+            raise RuntimeError("the model fell over")
+
+        monkeypatch.setattr(ReActAgent, "run", _boom)
+        body = await _turn(app, "/api/react", world)
+        assert "event: error" in body
+
+        events = await _assert_log_rebuilds_messages(world.conversation)
+        types = [e.type for e in events]
+        assert ce.TURN_ERROR in types and ce.MESSAGE_ASSISTANT not in types
+        assert events[-1].payload == {"reason": "failed"}
+        assert [m.role for m in project_history(events)] == ["user"]
+
+    async def test_a_turn_without_a_conversation_logs_nothing(
+        self, app: FastAPI, world: World, script: list[Any]
+    ) -> None:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
+            resp = await client.post(
+                "/api/react", json={"q": "say pong", "token": world.tokens[world.owner]}
+            )
+        assert resp.status_code == 200 and "event: done" in resp.text
+        async with create_session() as db:
+            count = (await db.execute(select(func.count()).select_from(ConversationEvent))).scalar()
+        assert count == 0
+
+    async def test_the_stream_of_a_turn_is_what_it_was(
+        self, app: FastAPI, world: World, script: list[Any]
+    ) -> None:
+        """The log is beside the stream: the stored stream events are untouched."""
+        body = await _turn(app, "/api/react", world)
+        names = [
+            line[6:].strip() for line in body.splitlines() if line.startswith("event:")
+        ]
+        assert names[0] == "step" and names[-1] == "end" and "done" in names
+        (assistant,) = [m for m in await _messages(world.conversation) if m.role == "assistant"]
+        stored = assistant.metadata_["sse_events"]
+        assert [e["cursor"] for e in stored] == list(range(len(stored)))
+
+
+class TestOtherWriters:
+    async def test_an_injected_message_is_logged(
+        self, app: FastAPI, world: World
+    ) -> None:
+        from fim_one.web.interrupt import get_broker
+
+        await get_broker().register(world.conversation)
+        try:
+            async with AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://t"
+            ) as client:
+                resp = await client.post(
+                    "/api/chat/inject",
+                    json={"conversation_id": world.conversation, "content": "one more thing"},
+                    headers=world.headers(world.owner),
+                )
+        finally:
+            await get_broker().unregister(world.conversation)
+        assert resp.status_code == 200, resp.text
+
+        events = await _log(world.conversation)
+        assert [e.type for e in events] == [ce.MESSAGE_USER]
+        assert events[0].turn_id is None
+        history = project_history(events)
+        assert sorted(map(_projected, history)) == sorted(
+            (m.id, m.role, m.content, m.message_type, {"inject_id": resp.json()["id"]})
+            for m in await _messages(world.conversation)
+        )
+        assert history[0].message_type == "inject"
+
+    async def test_a_synthetic_tool_result_is_logged(self, world: World) -> None:
+        from fim_one.core.memory.db import _persist_synthetic_tool_results
+        from fim_one.core.model.types import ChatMessage
+
+        inserted = await _persist_synthetic_tool_results(
+            world.conversation,
+            [ChatMessage(role="tool", content="x", tool_call_id="call_1")],
+        )
+        assert inserted == 1
+        events = await _log(world.conversation)
+        assert [e.type for e in events] == [ce.MESSAGE_TOOL]
+        (message,) = project_history(events)
+        (row,) = await _messages(world.conversation)
+        assert _projected(message) == _stored(row)
+        assert message.role == "tool" and message.metadata == row.metadata_
+
+    async def test_a_decided_confirmation_is_logged(self, world: World) -> None:
+        from fim_one.core.assembly.confirmation import record_decision
+
+        confirmation = str(uuid.uuid4())
+        async with create_session() as db:
+            db.add(
+                ConfirmationRequest(
+                    id=confirmation,
+                    user_id=world.owner,
+                    mode="inline",
+                    kind="confirmation",
+                    status="pending",
+                    conversation_id=world.conversation,
+                    payload={"tool_name": "t", "conversation_id": world.conversation},
+                )
+            )
+            await db.commit()
+        async with create_session() as db:
+            status, applied, _ = await record_decision(
+                db, confirmation_id=confirmation, decision="approve", decided_by=world.owner
+            )
+            again = await record_decision(
+                db, confirmation_id=confirmation, decision="reject", decided_by=world.owner
+            )
+        assert (status, applied) == ("approved", True) and again[1] is False
+
+        events = await _log(world.conversation)
+        assert [(e.type, e.payload) for e in events] == [
+            (
+                ce.CONFIRMATION_RESOLVED,
+                {
+                    "confirmation_id": confirmation,
+                    "status": "approved",
+                    "decided_by": world.owner,
+                    "kind": "confirmation",
+                },
+            )
+        ]
+
+    async def test_an_answered_question_is_logged(self, app: FastAPI, world: World) -> None:
+        question = str(uuid.uuid4())
+        async with create_session() as db:
+            db.add(
+                ConfirmationRequest(
+                    id=question,
+                    user_id=world.owner,
+                    mode="inline",
+                    kind="user_question",
+                    status="pending",
+                    payload={
+                        "conversation_id": world.conversation,
+                        "questions": [{"question": "Which?", "options": ["a", "b"]}],
+                    },
+                )
+            )
+            await db.commit()
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
+            resp = await client.post(
+                f"/api/confirmations/{question}/answer",
+                json={"answers": {"Which?": "a"}},
+                headers=world.headers(world.owner),
+            )
+        assert resp.status_code == 200, resp.text
+        events = await _log(world.conversation)
+        assert [(e.type, e.payload) for e in events] == [
+            (
+                ce.QUESTION_ANSWERED,
+                {
+                    "question_id": question,
+                    "status": "answered",
+                    "answers": {"Which?": "a"},
+                    "notes": {},
+                },
+            )
+        ]
+
+
+# ---------------------------------------------------------------------------
+# Projection on its own
+# ---------------------------------------------------------------------------
+
+
+class TestProjection:
+    @staticmethod
+    def _event(seq: int, event_type: str, payload: dict[str, Any] | None) -> ConversationEvent:
+        return ConversationEvent(
+            conversation_id="c", seq=seq, type=event_type, payload=payload, truncated=False
+        )
+
+    def test_only_messages_become_history_in_seq_order(self) -> None:
+        events = [
+            self._event(4, ce.MESSAGE_ASSISTANT, {"message_id": "b", "content": "hi",
+                                                  "message_type": "done", "metadata": {"mode": "react"}}),
+            self._event(1, ce.TURN_STARTED, {"mode": "react"}),
+            self._event(2, ce.MESSAGE_USER, {"message_id": "a", "content": "hello",
+                                             "message_type": "text", "metadata": None}),
+            self._event(3, ce.TOOL_STARTED, {"tool_name": "t"}),
+        ]
+        assert project_history(events) == [
+            ce.ProjectedMessage("a", "user", "hello", "text", None, seq=2),
+            ce.ProjectedMessage("b", "assistant", "hi", "done", {"mode": "react"}, seq=4),
+        ]
+
+    def test_suggestions_land_on_the_assistant_message_before_them(self) -> None:
+        events = [
+            self._event(1, ce.MESSAGE_ASSISTANT, {"message_id": "a", "content": "one",
+                                                  "message_type": "done", "metadata": {"mode": "react"}}),
+            self._event(2, ce.SUGGESTIONS_GENERATED, {"items": []}),
+            self._event(3, ce.MESSAGE_ASSISTANT, {"message_id": "b", "content": "two",
+                                                  "message_type": "done", "metadata": None}),
+            self._event(4, ce.SUGGESTIONS_GENERATED, {"items": ["next?"]}),
+        ]
+        first, second = project_history(events)
+        assert first.metadata == {"mode": "react"}
+        assert second.metadata == {"suggestions": ["next?"]}
+
+    def test_an_empty_log_is_an_empty_history(self) -> None:
+        assert project_history([]) == []
+
+
+# ---------------------------------------------------------------------------
+# The read endpoint
+# ---------------------------------------------------------------------------
+
+
+class TestReadEndpoint:
+    async def _get(
+        self, app: FastAPI, world: World, user_id: str, conversation_id: str, **params: Any
+    ) -> Any:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
+            return await client.get(
+                f"/api/conversations/{conversation_id}/events",
+                params=params,
+                headers=world.headers(user_id),
+            )
+
+    async def test_the_owner_reads_the_log_in_pages(self, app: FastAPI, world: World) -> None:
+        await append_events(
+            world.conversation,
+            [EventDraft("n", {"i": i}) for i in range(5)],
+            turn_id="turn-1",
+        )
+        resp = await self._get(app, world, world.owner, world.conversation, limit=2)
+        assert resp.status_code == 200, resp.text
+        data = resp.json()["data"]
+        assert [e["seq"] for e in data["events"]] == [1, 2]
+        assert data["has_more"] is True and data["next_after_seq"] == 2
+        first = data["events"][0]
+        assert first["type"] == "n" and first["payload"] == {"i": 0}
+        assert first["turn_id"] == "turn-1" and first["truncated"] is False
+        assert first["created_at"]
+
+        resp = await self._get(app, world, world.owner, world.conversation, after_seq=2)
+        data = resp.json()["data"]
+        assert [e["seq"] for e in data["events"]] == [3, 4, 5]
+        assert data["has_more"] is False and data["next_after_seq"] == 5
+
+        resp = await self._get(app, world, world.owner, world.conversation, after_seq=5)
+        assert resp.json()["data"] == {"events": [], "next_after_seq": 5, "has_more": False}
+
+    async def test_reading_writes_nothing(self, app: FastAPI, world: World) -> None:
+        await append_events(world.conversation, [EventDraft("n")])
+        for _ in range(3):
+            await self._get(app, world, world.owner, world.conversation)
+        assert len(await _log(world.conversation)) == 1
+
+    async def test_another_user_of_the_same_organization_cannot_read_it(
+        self, app: FastAPI, world: World
+    ) -> None:
+        await append_events(world.conversation, [EventDraft("n")])
+        resp = await self._get(app, world, world.stranger, world.conversation)
+        assert resp.status_code == 404 and "events" not in resp.text
+
+    async def test_a_user_of_another_organization_cannot_read_it(
+        self, app: FastAPI, world: World
+    ) -> None:
+        await append_events(world.conversation, [EventDraft("n")])
+        resp = await self._get(app, world, world.outsider, world.conversation)
+        assert resp.status_code == 404 and "events" not in resp.text
+
+    async def test_without_a_session_it_is_refused(self, app: FastAPI, world: World) -> None:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
+            resp = await client.get(f"/api/conversations/{world.conversation}/events")
+        assert resp.status_code == 401
+
+    async def test_a_conversation_that_does_not_exist_is_not_found(
+        self, app: FastAPI, world: World
+    ) -> None:
+        resp = await self._get(app, world, world.owner, str(uuid.uuid4()))
+        assert resp.status_code == 404
+
+    @pytest.mark.parametrize("params", [{"after_seq": -1}, {"limit": 0}, {"limit": 501}])
+    async def test_bad_paging_is_refused(
+        self, app: FastAPI, world: World, params: dict[str, int]
+    ) -> None:
+        resp = await self._get(app, world, world.owner, world.conversation, **params)
+        assert resp.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# The log goes with its conversation
+# ---------------------------------------------------------------------------
+
+
+class TestDeletion:
+    async def _count(self) -> int:
+        async with create_session() as db:
+            return int(
+                (await db.execute(select(func.count()).select_from(ConversationEvent))).scalar()
+                or 0
+            )
+
+    async def test_deleting_the_conversation_deletes_its_log(
+        self, app: FastAPI, world: World
+    ) -> None:
+        await append_events(world.conversation, [EventDraft("a"), EventDraft("b")])
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
+            resp = await client.delete(
+                f"/api/conversations/{world.conversation}", headers=world.headers(world.owner)
+            )
+        assert resp.status_code == 200, resp.text
+        assert await self._count() == 0
+
+    async def test_a_batch_delete_deletes_the_logs_of_what_it_deleted(
+        self, app: FastAPI, world: World
+    ) -> None:
+        kept = str(uuid.uuid4())
+        async with create_session() as db:
+            db.add(Conversation(id=kept, user_id=world.owner, title="k", mode="react"))
+            await db.commit()
+        await append_events(world.conversation, [EventDraft("a")])
+        await append_events(kept, [EventDraft("b")])
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
+            resp = await client.request(
+                "DELETE",
+                "/api/conversations/batch",
+                json={"ids": [world.conversation]},
+                headers=world.headers(world.owner),
+            )
+        assert resp.status_code == 200, resp.text
+        assert [e.type for e in await _log(kept)] == ["b"]
+        assert await self._count() == 1
+
+    async def test_the_foreign_key_cascades_on_its_own(self, world: World) -> None:
+        """A conversation removed by plain SQL takes its log with it."""
+        from sqlalchemy import delete
+
+        await append_events(world.conversation, [EventDraft("a")])
+        async with create_session() as db:
+            await db.execute(delete(Conversation).where(Conversation.id == world.conversation))
+            await db.commit()
+        assert await self._count() == 0
+
+
+def test_the_model_and_the_migration_agree() -> None:
+    import importlib
+
+    import sqlalchemy as sa
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    migration = importlib.import_module(
+        "fim_one.migrations.versions.d3r0e1v2n3t4_conversation_events"
+    )
+    engine = sa.create_engine("sqlite://")
+    with engine.begin() as conn:
+        conn.execute(sa.text("CREATE TABLE conversations (id VARCHAR(36) PRIMARY KEY)"))
+        with Operations.context(MigrationContext.configure(conn)):
+            migration.upgrade()
+            migration.upgrade()  # safe to run again
+        built = {c["name"]: c for c in sa.inspect(conn).get_columns("conversation_events")}
+        uniques = sa.inspect(conn).get_unique_constraints("conversation_events")
+        fks = sa.inspect(conn).get_foreign_keys("conversation_events")
+        with Operations.context(MigrationContext.configure(conn)):
+            migration.downgrade()
+            migration.downgrade()
+        assert "conversation_events" not in sa.inspect(conn).get_table_names()
+
+    model = Base.metadata.tables["conversation_events"]
+    assert set(built) == {c.name for c in model.columns}
+    for column in model.columns:
+        assert built[column.name]["nullable"] == column.nullable, column.name
+    assert [u["column_names"] for u in uniques] == [["conversation_id", "seq"]]
+    assert fks[0]["referred_table"] == "conversations"
+    assert fks[0]["options"].get("ondelete") == "CASCADE"
+    (model_fk,) = model.c.conversation_id.foreign_keys
+    assert model_fk.ondelete == "CASCADE"
+    assert migration.down_revision == "c2p5a1b2c3d4"
