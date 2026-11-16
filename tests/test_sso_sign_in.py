@@ -479,40 +479,86 @@ class TestCasSignIn:
         assert _refused(response) == "sso_failed"
         assert await stage.links() == []
 
-    async def test_a_trusted_cas_matches_a_member_of_its_organization_by_address(
+    async def test_an_organizations_provider_never_matches_an_account_by_address(
         self, stage: Stage
     ) -> None:
+        """Not a member's, not with the trust flag stored on the row: the
+        account with that address is not the organization's to sign in to."""
         ada = await stage.world.user("ada")
         await stage.world.add(OrgMembership(org_id=stage.acme.id, user_id=ada.id, role="member"))
-        stage.cas.attributes["mail"] = ada.email
-        await stage.set(stage.campus, email_trusted=True, allow_signup=False)
-
-        _signed_in(await stage.cas_sign_in())
-
-        assert await stage.links() == [(stage.campus.id, "ada", ada.id)]
-
-    async def test_an_organizations_provider_does_not_reach_an_account_outside_it(
-        self, stage: Stage
-    ) -> None:
-        """Trusted for addresses and allowed to create accounts, and still:
-        the account with that address is not the organization's to sign in to."""
-        ada = await stage.world.user("ada")
-        stage.cas.attributes["mail"] = ada.email
+        stage.cas.attributes["mail"] = ada.email.upper()
         await stage.set(stage.campus, email_trusted=True, allow_signup=True)
 
-        assert _refused(await stage.cas_sign_in()) == "sso_account_not_member"
+        assert _refused(await stage.cas_sign_in()) == "sso_email_taken"
         assert await stage.links() == []
         assert len(await stage.users()) == 2
 
-    async def test_an_organizations_provider_never_signs_in_a_platform_administrator_by_address(
+        await stage.set(stage.campus, allow_signup=False)
+        assert _refused(await stage.cas_sign_in()) == "sso_account_not_found"
+        assert await stage.links() == []
+
+    async def test_a_member_added_without_consent_is_not_signed_in_to(
         self, stage: Stage
     ) -> None:
-        # root owns Acme and is a platform administrator.
-        stage.cas.attributes["mail"] = stage.root.email
-        await stage.set(stage.campus, email_trusted=True)
+        """The organization's administrator adds someone as a member, then
+        has the provider assert their address: nobody is signed in."""
+        owner = await stage.world.user("mallory")
+        evil = await stage.world.org("Evil", owner)
+        bob = await stage.world.user("bob")
+        provider = IdentityProvider(
+            org_id=evil.id,
+            name="Evil CAS",
+            provider_type="cas",
+            config={"server_url": stage.cas.server_url},
+            allow_signup=True,
+            email_trusted=True,
+        )
+        await stage.world.add(provider)
+        await stage.world.call(
+            "POST",
+            f"/api/orgs/{evil.id}/members",
+            by=owner,
+            json={"email": bob.email, "role": "member"},
+        )
+        stage.cas.attributes["mail"] = bob.email
 
-        assert _refused(await stage.cas_sign_in()) == "sso_account_not_member"
+        service, ticket = stage.cas.login(await stage.leave(provider))
+        state = parse_qs(urlparse(service).query)["state"][0]
+        response = await stage.world.call(
+            "GET",
+            f"{_SSO}/{provider.id}/callback",
+            params={"ticket": ticket, "state": state},
+            expect=302,
+        )
+
+        assert _refused(response) == "sso_email_taken"
         assert await stage.links() == []
+
+    async def test_an_organizations_provider_refuses_an_address_held_unproven(
+        self, stage: Stage
+    ) -> None:
+        ada = await stage.world.user("ada")
+        async with stage.world.factory() as db:
+            row = await db.get(User, ada.id)
+            assert row is not None
+            row.email_verified = False
+            await db.commit()
+        stage.cas.attributes["mail"] = ada.email
+
+        assert _refused(await stage.cas_sign_in()) == "sso_email_taken"
+        assert len(await stage.users()) == 2
+
+    async def test_an_organizations_provider_signs_in_the_account_it_created(
+        self, stage: Stage
+    ) -> None:
+        first = _signed_in(await stage.cas_sign_in())
+        again = _signed_in(await stage.cas_sign_in())
+
+        assert first["access_token"] and again["access_token"]
+        ((_, subject, user_id),) = await stage.links()
+        assert subject == "ada"
+        created = next(u for u in await stage.users() if u.id == user_id)
+        assert created.email_verified is False
 
     async def test_an_instance_provider_may_match_a_platform_administrator(
         self, stage: Stage

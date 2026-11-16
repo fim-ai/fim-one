@@ -216,13 +216,11 @@ class TestTrustSwitches:
     ) -> None:
         created = await _create(world, cast.ann, _oidc(cast.acme.id))
         path = f"{_BASE}/{created['id']}"
-        await world.call(
-            "PATCH", path, by=cast.root, json={"allow_signup": True, "email_trusted": True}
-        )
+        await world.call("PATCH", path, by=cast.root, json={"allow_signup": True})
 
-        # A change that does not move where the provider points keeps them.
+        # A change that does not move where the provider points keeps it.
         kept = (await world.call("PATCH", path, by=cast.ann, json={"name": "Renamed"})).json()
-        assert (kept["data"]["allow_signup"], kept["data"]["email_trusted"]) == (True, True)
+        assert kept["data"]["allow_signup"] is True
 
         moved = (
             await world.call(
@@ -237,22 +235,22 @@ class TestTrustSwitches:
                 },
             )
         ).json()["data"]
-        assert (moved["allow_signup"], moved["email_trusted"]) == (False, False)
+        assert moved["allow_signup"] is False
 
     async def test_a_new_secret_from_an_org_admin_switches_them_off(
         self, world: World, cast: Cast
     ) -> None:
         created = await _create(world, cast.ann, _oidc(cast.acme.id))
         path = f"{_BASE}/{created['id']}"
-        await world.call("PATCH", path, by=cast.root, json={"email_trusted": True})
+        await world.call("PATCH", path, by=cast.root, json={"allow_signup": True})
 
         moved = (await world.call("PATCH", path, by=cast.ann, json={"secret": "other"})).json()
-        assert moved["data"]["email_trusted"] is False
+        assert moved["data"]["allow_signup"] is False
 
     async def test_a_platform_administrator_repoints_and_keeps_them(
         self, world: World, cast: Cast
     ) -> None:
-        created = await _create(world, cast.root, _oidc(cast.acme.id, email_trusted=True))
+        created = await _create(world, cast.root, _oidc(None, email_trusted=True))
         moved = (
             await world.call(
                 "PATCH",
@@ -267,6 +265,25 @@ class TestTrustSwitches:
             )
         ).json()["data"]
         assert moved["email_trusted"] is True
+
+    async def test_an_organizations_provider_cannot_be_trusted_for_addresses(
+        self, world: World, cast: Cast
+    ) -> None:
+        """Not by a platform administrator either: the switch is the instance's."""
+        refused = await world.call(
+            "POST", _BASE, by=cast.root, json=_oidc(cast.acme.id, email_trusted=True), expect=422
+        )
+        assert refused.json()["error_code"] == "identity_provider_email_trust_instance_only"
+
+        created = await _create(world, cast.root, _oidc(cast.acme.id, allow_signup=True))
+        path = f"{_BASE}/{created['id']}"
+        await world.call("PATCH", path, by=cast.root, json={"email_trusted": True}, expect=422)
+        # Switching it "off" is not an error.
+        await world.call("PATCH", path, by=cast.root, json={"email_trusted": False})
+
+        provider = await world.get(IdentityProvider, created["id"])
+        assert provider is not None
+        assert (provider.allow_signup, provider.email_trusted) == (True, False)
 
 
 class TestConfig:

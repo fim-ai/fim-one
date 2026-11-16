@@ -215,6 +215,9 @@ function ProviderFormDialog({
     else onOpenChange(false)
   }
 
+  // Matching accounts by email exists for instance-wide providers only.
+  const instanceWide = (initial ? initial.org_id : orgId) === null
+
   const handleSave = async () => {
     const fields = FIELDS[form.type]
     const errors: Record<string, string> = {}
@@ -245,7 +248,8 @@ function ProviderFormDialog({
     if (form.secret) body.secret = form.secret
     if (platformAdmin) {
       body.allow_signup = form.allowSignup
-      body.email_trusted = form.emailTrusted
+      // An organization's provider has no such switch: the server refuses it.
+      if (instanceWide) body.email_trusted = form.emailTrusted
     }
 
     setSaving(true)
@@ -439,13 +443,17 @@ function ProviderFormDialog({
                 (checked) => change({ allowSignup: checked }),
                 !platformAdmin,
               )}
-              {switchField(
-                "idp-trusted",
-                t("fieldEmailTrusted"),
-                t("fieldEmailTrustedHint"),
-                form.emailTrusted,
-                (checked) => change({ emailTrusted: checked }),
-                !platformAdmin,
+              {instanceWide &&
+                switchField(
+                  "idp-trusted",
+                  t("fieldEmailTrusted"),
+                  t("fieldEmailTrustedHint"),
+                  form.emailTrusted,
+                  (checked) => change({ emailTrusted: checked }),
+                  !platformAdmin,
+                )}
+              {!instanceWide && (
+                <p className="text-xs text-muted-foreground">{t("orgNoEmailMatch")}</p>
               )}
               {!platformAdmin && (
                 <p className="text-xs text-muted-foreground">{t("adminOnlySwitch")}</p>

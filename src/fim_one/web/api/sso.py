@@ -362,12 +362,17 @@ async def resolve_user(
 ) -> User:
     """The local user *identity* is, linking or creating one where allowed.
 
-    In order: the existing (provider, subject) link; an existing account with
-    the same address, only when the provider says the address is verified
-    and a platform administrator marked the provider as trusted for that
-    (an organization's provider matches members of that organization only,
-    and no platform administrator); a new account, only when the provider
-    is allowed to create accounts.
+    In order: the existing (provider, subject) link; then, for an
+    instance-wide provider only, an existing account with the same address,
+    when the provider says the address is verified and a platform
+    administrator marked the provider as trusted for that; a new account,
+    only when the provider is allowed to create accounts.
+
+    An organization's provider is never matched to an existing account by
+    address: what it says about an address is the word of the organization's
+    administrator, and anyone can be one. It signs in the accounts it
+    created and nothing else; an address another account already holds is
+    refused, not merged and not given a second account.
     Otherwise :class:`SignInRefused`. Nothing is committed here.
     """
     now = datetime.now(UTC)
@@ -381,7 +386,12 @@ async def resolve_user(
         _stamp(link, identity, now, source)
         return user
 
-    address_counts = bool(identity.email) and identity.email_verified and provider.email_trusted
+    address_counts = (
+        provider.org_id is None
+        and bool(identity.email)
+        and identity.email_verified
+        and provider.email_trusted
+    )
     user_or_none: User | None = None
     if address_counts and identity.email:
         user_or_none = (
@@ -400,26 +410,19 @@ async def resolve_user(
         ):
             # The account is already another subject of this provider.
             raise SignInRefused("sso_account_conflict")
-        if user_or_none is not None and provider.org_id is not None:
-            # An organization's provider speaks for the organization's own
-            # people. Its word about an address does not reach an account
-            # outside the organization, and never a platform administrator.
-            member = (
-                await db.execute(
-                    select(OrgMembership.id).where(
-                        OrgMembership.org_id == provider.org_id,
-                        OrgMembership.user_id == user_or_none.id,
-                    )
-                )
-            ).scalar_one_or_none()
-            if member is None or user_or_none.is_admin:
-                raise SignInRefused("sso_account_not_member")
 
     if user_or_none is None:
         if not provider.allow_signup:
             raise SignInRefused("sso_account_not_found")
         if not identity.email:
             raise SignInRefused("sso_email_required")
+        if provider.org_id is not None and (
+            await db.execute(
+                select(User.id).where(func.lower(User.email) == identity.email.lower()).limit(1)
+            )
+        ).scalar_one_or_none() is not None:
+            # Proven or not, the address is another account's.
+            raise SignInRefused("sso_email_taken")
         user_or_none = User(
             username=await _free_username(db, identity.username, provider),
             display_name=(identity.display_name or None) and str(identity.display_name)[:50],

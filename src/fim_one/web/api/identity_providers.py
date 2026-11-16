@@ -9,6 +9,8 @@ instance, so only a platform administrator may turn them on:
 ``allow_signup`` (a first sign-in creates an account) and ``email_trusted``
 (a verified address is matched to an existing account). When anyone else
 changes where the provider points, both are switched off again.
+``email_trusted`` exists for instance-wide providers only: an organization's
+provider is never matched to an existing account by address.
 
 The stored secret is never returned; a response says only whether one is set.
 """
@@ -189,6 +191,17 @@ def _check_ldap_config(cleaned: dict[str, str]) -> None:
         raise refuse("start_tls", "start_tls is true or false")
 
 
+def _refuse_org_email_trust(org_id: str | None, email_trusted: bool | None) -> None:
+    """An organization's provider cannot be trusted for addresses, by anyone."""
+    if org_id is not None and email_trusted:
+        raise AppError(
+            "identity_provider_email_trust_instance_only",
+            status_code=422,
+            detail="Only an instance-wide provider can be trusted for email addresses",
+            detail_args={"field": "email_trusted"},
+        )
+
+
 async def _authorize(org_id: str | None, user: User, db: AsyncSession) -> None:
     """*user* may manage the providers of *org_id* (``None``: the instance's)."""
     if user.is_admin:
@@ -309,6 +322,7 @@ async def create_identity_provider(
         raise AppError("org_not_found", status_code=404)
     if (body.allow_signup or body.email_trusted) and not current_user.is_admin:
         raise AppError("identity_provider_flag_requires_admin", status_code=403)
+    _refuse_org_email_trust(body.org_id, body.email_trusted)
 
     config = _clean_config(body.provider_type, body.config)
     if body.provider_type == "ldap" and not body.secret:
@@ -354,6 +368,8 @@ async def update_identity_provider(
     provider = await _load(provider_id, current_user, db)
     before = _audited(provider)
     is_admin = bool(current_user.is_admin)
+    if is_admin:
+        _refuse_org_email_trust(provider.org_id, body.email_trusted)
 
     repointed = False
     if body.config is not None:
