@@ -204,3 +204,10 @@ class TestChartRenders:
                                "forwardedFor.trustedProxies[1]=fd00::/16",
                                "forwardedFor.trustedProxies[2]=192.168.1.10"))
         assert _app_env(docs)["FORWARDED_ALLOW_IPS"] == "127.0.0.1,10.0.0.0/8,fd00::/16,192.168.1.10"
+
+
+def test_notes_warn_when_the_service_is_exposed() -> None:
+    """NOTES are only rendered by `helm install`, which needs a cluster here; read the template."""
+    notes = (CHART / "templates" / "NOTES.txt").read_text()
+    assert '{{- if ne .Values.service.type "ClusterIP" }}' in notes
+    assert "WARNING: service.type={{ .Values.service.type }} exposes the portal port (3000)" in notes

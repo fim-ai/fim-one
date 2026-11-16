@@ -16,6 +16,10 @@ Reach it without an Ingress:
 {{- end }}
 
 The first account registered becomes the administrator.
+{{- if ne .Values.service.type "ClusterIP" }}
+
+WARNING: service.type={{ .Values.service.type }} exposes the portal port (3000) outside the cluster. A request sent there directly sets its own client address (X-Forwarded-For is passed on to the API unchecked), so IP rules, the sign-in history and per-address limits do not hold for it. Use ClusterIP behind the Ingress (README.md "Client addresses").
+{{- end }}
 {{- if .Values.secrets.generate }}
 
 WARNING: secrets.generate=true. The keys and passwords were generated into Secret {{ include "fim-one.secretName" . }} (kept on uninstall). This is for trial installs: `helm template` and GitOps tools that render without the cluster produce new values every time, and a new CREDENTIAL_ENCRYPTION_KEY makes every stored credential unreadable. Copy the values out before switching to secrets.existingSecret:

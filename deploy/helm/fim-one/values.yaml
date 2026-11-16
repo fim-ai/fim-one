@@ -103,7 +103,9 @@ tolerations: []
 affinity: {}
 
 service:
-  # Service type of the application (ClusterIP, NodePort or LoadBalancer).
+  # Service type of the application. Keep ClusterIP and reach it through
+  # the Ingress: a request sent to the portal port (3000) directly can set
+  # its own client address (README.md "Client addresses").
   type: ClusterIP
   # Port of the web portal (it proxies /api/* to the API in the same pod).
   webPort: 3000

@@ -127,8 +127,32 @@ from `X-Forwarded-For` only when the request comes from a trusted proxy
   users at once.
 - A range that is too wide (one that includes the nodes or other workloads)
   lets anything in it claim any address: it can pass IP rules and spread
-  sign-in attempts over invented addresses. `*` or `0.0.0.0/0` is refused;
-  `forwardedFor.allowAny=true` allows it on purpose.
+  sign-in attempts over invented addresses. `*` and ranges wider than `/8`
+  (IPv4) or `/16` (IPv6) are refused; `forwardedFor.allowAny=true` allows
+  any source on purpose.
+
+`FORWARDED_ALLOW_IPS`, `WORKERS`, `CODE_EXEC_BACKEND`, `HOSTNAME`, `PORT`,
+`DOCKER_HOST`, `DATABASE_URL`, `REDIS_URL`, `POSTGRES_PASSWORD` and
+`REDIS_PASSWORD` are set by the chart in the container's `env`, which
+takes precedence over every Secret loaded with `envFrom`; `config`,
+`secrets.env` and `extraEnv` may not name them.
+
+**Limitation: requests to the portal port (3000) can set their own
+address.** The portal proxies `/api` to the API without adding the
+caller's address to `X-Forwarded-For`; it passes on whatever header the
+caller sent, and the API trusts the portal (`127.0.0.1`). A request that
+reaches port 3000 directly therefore decides its own client address: IP
+rules, the sign-in history, the audit log's addresses and per-address
+sign-in limits do not hold for it. This is a limitation of the
+application, not of the chart, and the Docker Compose base layout (port
+3000 published on the host) has it too. What to do:
+
+- Keep `service.type: ClusterIP` and reach FIM One only through the
+  Ingress. With `ingress.apiDirect` (default), `/api` goes to port 8000
+  directly and is not affected; only the pages go through port 3000.
+- Restrict port 3000 with a NetworkPolicy to the Ingress controller's pods.
+- Do not expose the Service as NodePort or LoadBalancer (NOTES warns when
+  it is not ClusterIP).
 
 ## Upgrade
 
@@ -260,7 +284,8 @@ that.
   API later runs; with `codeExecution.mode=local`, user code can tamper
   with the portal process. The Docker Compose deployment starts the
   entrypoint as root and does not have this difference: the portal runs as
-  `fimweb` (uid 10002) without access to the API's files.
+  `fimweb` (uid 10002), which can read the API's files (uploads, the vector
+  store) but cannot change them.
 - PostgreSQL runs as uid 70 and Redis as uid 999 (the alpine images' users),
   read-only root filesystems, all capabilities dropped. Redis requires a
   password.

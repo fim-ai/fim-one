@@ -60,7 +60,7 @@ An existing `.env` is never changed. Then set `LLM_BASE_URL`, `LLM_API_KEY`, `LL
 
 The bundle directory is the installation directory: `./data`, `./uploads` and `.env` are created next to `install.sh`. Do not use `./deploy.sh` on an offline host: it rebuilds the images, which needs the network.
 
-**Ports.** This is the layout of the default `docker-compose.yml`: ports 3000 (portal) and 8000 (API) are published on every network interface of the host. For production, put a reverse proxy with HTTPS in front and stop publishing them, as described in [Production Compose File](/deployment/production-compose).
+**Ports.** This is the layout of the default `docker-compose.yml`: ports 3000 (portal) and 8000 (API) are published on every network interface of the host. For production, put a reverse proxy with HTTPS in front and stop publishing them, as described in [Production Compose File](/deployment/production-compose). A request sent to port 3000 directly can set its own client address with an `X-Forwarded-For` header (the portal passes the header on to the API unchecked), so IP rules, the sign-in history and per-address sign-in limits do not hold for such requests; behind the reverse proxy of the production layout they do.
 
 ### Upgrade
 
