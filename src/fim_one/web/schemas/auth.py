@@ -9,6 +9,15 @@ import re
 
 from pydantic import BaseModel, Field, field_validator
 
+#: UI locales, kept in step with ``SUPPORTED_LOCALES`` in
+#: ``frontend/src/i18n/locales.ts``.
+SUPPORTED_LOCALES: tuple[str, ...] = ("en", "zh", "zh-TW", "ja", "ko", "de", "fr")
+_LOCALE_ALTERNATION = "|".join(SUPPORTED_LOCALES)
+#: A locale sent with a request (verification and reset emails).
+LOCALE_PATTERN = rf"^({_LOCALE_ALTERNATION})$"
+#: A stored UI language preference; "auto" follows the browser.
+PREFERRED_LANGUAGE_PATTERN = rf"^(auto|{_LOCALE_ALTERNATION})$"
+
 # Not whitespace, "@", NUL or a lone surrogate (neither can be stored).
 _EMAIL_RE = re.compile(r"^[^\s@\x00\ud800-\udfff]+@[^\s@\x00\ud800-\udfff]+\.[^\s@\x00\ud800-\udfff]+$")
 
@@ -90,7 +99,7 @@ class RegisterRequest(BaseModel):
 
 class SendVerificationCodeRequest(BaseModel):
     email: str = Field(..., max_length=255)
-    locale: str | None = Field(None, pattern=r"^(en|zh|ja|ko|de|fr)$")
+    locale: str | None = Field(None, pattern=LOCALE_PATTERN)
 
     @field_validator("email")
     @classmethod
@@ -101,7 +110,7 @@ class SendVerificationCodeRequest(BaseModel):
 
 class SendLoginCodeRequest(BaseModel):
     email: str = Field(..., max_length=255)
-    locale: str | None = Field(None, pattern=r"^(en|zh|ja|ko|de|fr)$")
+    locale: str | None = Field(None, pattern=LOCALE_PATTERN)
 
     @field_validator("email")
     @classmethod
@@ -146,7 +155,7 @@ class TokenResponse(BaseModel):
 class UpdateProfileRequest(BaseModel):
     display_name: str | None = Field(None, max_length=50)
     system_instructions: str | None = Field(None, max_length=2000)
-    preferred_language: str | None = Field(None, pattern=r"^(auto|en|zh|ja|ko|de|fr)$")
+    preferred_language: str | None = Field(None, pattern=PREFERRED_LANGUAGE_PATTERN)
     onboarding_completed: bool | None = None
     # A built-in avatar token ("builtin:cat", "builtin:cat:blue") or "" to
     # remove.  Uploaded images are set by POST /api/auth/avatar only, so this
@@ -182,13 +191,13 @@ class ResetPasswordRequest(BaseModel):
 
 
 class SendResetCodeRequest(BaseModel):
-    locale: str | None = Field(None, pattern=r"^(en|zh|ja|ko|de|fr)$")
+    locale: str | None = Field(None, pattern=LOCALE_PATTERN)
 
 
 class SendForgotCodeRequest(BaseModel):
     """Unauthenticated: send OTP to reset a forgotten password."""
     email: str = Field(..., max_length=255)
-    locale: str | None = Field(None, pattern=r"^(en|zh|ja|ko|de|fr)$")
+    locale: str | None = Field(None, pattern=LOCALE_PATTERN)
 
     @field_validator("email")
     @classmethod

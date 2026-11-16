@@ -17,16 +17,7 @@ import { authApi, ApiError } from "@/lib/api"
 import { getErrorMessage } from "@/lib/error-utils"
 import { toast } from "sonner"
 import { useTheme } from "next-themes"
-
-const LANGUAGE_OPTIONS = [
-  { value: "auto", label: "Auto" },
-  { value: "en", label: "English" },
-  { value: "zh", label: "中文" },
-  { value: "ja", label: "日本語" },
-  { value: "ko", label: "한국어" },
-  { value: "de", label: "Deutsch" },
-  { value: "fr", label: "Français" },
-]
+import { LANGUAGE_OPTIONS, siteLocale } from "@/i18n/locales"
 
 function LoginPageInner() {
   const t = useTranslations("auth")
@@ -1256,7 +1247,7 @@ function LoginPageInner() {
         {/* Footer links — locale-aware */}
         <div className="absolute bottom-10 left-0 right-0 flex justify-center gap-4">
           <a
-            href={`https://one.fim.ai/${locale}/privacy`}
+            href={`https://one.fim.ai/${siteLocale(locale)}/privacy`}
             target="_blank"
             rel="noopener noreferrer"
             className="text-xs text-muted-foreground hover:text-foreground transition-colors"
@@ -1264,7 +1255,7 @@ function LoginPageInner() {
             {t("privacyPolicy")}
           </a>
           <a
-            href={`https://one.fim.ai/${locale}/terms`}
+            href={`https://one.fim.ai/${siteLocale(locale)}/terms`}
             target="_blank"
             rel="noopener noreferrer"
             className="text-xs text-muted-foreground hover:text-foreground transition-colors"

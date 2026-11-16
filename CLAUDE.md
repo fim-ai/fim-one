@@ -76,9 +76,10 @@ All UI text via `next-intl` — **never hardcode English**. `useTranslations("{n
 - Pre-commit hook runs `scripts/translate.py` (incremental). Full retrans: `uv run scripts/translate.py --all`. Setup: `bash scripts/setup-hooks.sh`.
 
 **Adding a new locale:**
-- Frontend: `SUPPORTED_LOCALES` in `frontend/src/i18n/request.ts`.
-- Backend: all locale regex in `src/fim_one/web/schemas/auth.py` — `preferred_language` (`UpdateProfileRequest`) + `locale` (`Send{Verification,Login,Reset,Forgot}CodeRequest`). Miss this = silent 400 + locale won't persist.
-- Docs nav: add to `LOCALES` in `scripts/build-docs-nav.py`, fill glossary, create empty `docs/nav-overrides/{locale}.json`.
+- Frontend: `SUPPORTED_LOCALES` + `LANGUAGE_OPTIONS` in `frontend/src/i18n/locales.ts`.
+- Backend: `SUPPORTED_LOCALES` in `src/fim_one/web/schemas/auth.py` (feeds every `locale` / `preferred_language` pattern; `tests/test_locale_support.py` checks the two lists match). Miss this = silent 400 + locale won't persist.
+- Translation: `TARGET_LOCALES` in `scripts/translate.py`, a section in `scripts/translation-glossary.md`, then backfill with `uv run scripts/translate.py --all --locale <code>`. Until the backfill runs the UI shows English.
+- Docs nav: add to `LOCALES` in `scripts/build-docs-nav.py`, fill glossary, create empty `docs/nav-overrides/{locale}.json` — only once `docs/{locale}/` has content (the nav points at those pages). Until then keep the locale in `UI_ONLY_LOCALES` in `scripts/translate.py` (currently `zh-TW`).
 
 **`docs/docs.json` is generated** — edit `docs/nav.template.json` / `scripts/docs-nav-glossary.json` / `docs/nav-overrides/*.json`. Pre-commit + `i18n-sync.yml` regenerate it.
 
