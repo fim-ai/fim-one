@@ -508,4 +508,125 @@ describe("useSseResume", () => {
     expect(step?.cursor).toBe(7)
     expect(result.current.messages.some((m) => m.event === "message")).toBe(false)
   })
+
+  describe("following a turn by its id", () => {
+    it("follow() replays the turn from its start, then shows what comes next", async () => {
+      const replay = makeSseStream()
+      const fetchMock = vi.fn().mockResolvedValueOnce(replay.response)
+      global.fetch = fetchMock as unknown as typeof fetch
+
+      const { result } = renderHook(() =>
+        useSseResume({
+          conversationId: "conv-f",
+          apiBaseUrl: "http://test",
+          getAccessToken: () => "tok",
+        }),
+      )
+
+      act(() => {
+        result.current.follow("turn-1")
+      })
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+      const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string)
+      expect(body).toEqual({ conversation_id: "conv-f", cursor: -1, turn_id: "turn-1" })
+      expect(result.current.isRunning).toBe(true)
+
+      act(() => {
+        replay.push(frame("step", { cursor: 0, data: { type: "thinking", status: "start" } }))
+        replay.push(frame("step", { cursor: 1, data: { type: "thinking", status: "done" } }))
+        replay.push(frame("resume_caught_up", { turn_id: "turn-1", replayed: 2, live: true }))
+      })
+      await waitFor(() => expect(result.current.messages).toHaveLength(2))
+      expect(result.current.resumeState).toBe("following")
+      expect(result.current.isRunning).toBe(true)
+
+      act(() => {
+        replay.push(frame("done", { cursor: 2, data: { answer: "pong" } }))
+        replay.push(frame("end", {}))
+        replay.push(frame("resume_done", { replayed: 3, last_cursor: 2, turn_id: "turn-1", status: "completed" }))
+        replay.close()
+      })
+      await waitFor(() => expect(result.current.resumeState).toBe("idle"))
+      expect(result.current.isRunning).toBe(false)
+      expect(result.current.messages.map((m) => m.cursor).filter((c) => c !== undefined)).toEqual([0, 1, 2])
+      expect(result.current.messages.some((m) => m.event === "end")).toBe(true)
+    })
+
+    it("a lost stream of a turn with an id is replaced by its replay, nothing shown twice", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+      const live = makeSseStream({ "X-Turn-Id": "turn-9" })
+      const replay = makeSseStream()
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(live.response)
+        .mockResolvedValueOnce(replay.response)
+      global.fetch = fetchMock as unknown as typeof fetch
+
+      const { result } = renderHook(() =>
+        useSseResume({
+          conversationId: "conv-9",
+          apiBaseUrl: "http://test",
+          getAccessToken: () => "tok",
+        }),
+      )
+
+      act(() => {
+        result.current.start("http://test/api/react", { body: { q: "x" } })
+      })
+      await act(async () => {
+        await flush()
+        // A step frame of the live stream carries no cursor.
+        live.push(frame("step", { type: "thinking", status: "start" }))
+        live.push(frame("answer", { cursor: 1, data: { status: "start" } }))
+        await flush()
+      })
+      act(() => {
+        live.error(new Error("ECONNRESET"))
+      })
+      await act(async () => {
+        await flush()
+        await vi.advanceTimersByTimeAsync(400)
+        await flush()
+      })
+
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      const body = JSON.parse((fetchMock.mock.calls[1][1] as RequestInit).body as string)
+      expect(body).toEqual({ conversation_id: "conv-9", cursor: -1, turn_id: "turn-9" })
+
+      await act(async () => {
+        replay.push(frame("step", { cursor: 0, data: { type: "thinking", status: "start" } }))
+        replay.push(frame("answer", { cursor: 1, data: { status: "start" } }))
+        replay.push(frame("resume_caught_up", { turn_id: "turn-9", replayed: 2, live: true }))
+        replay.push(frame("answer", { cursor: 2, data: { status: "done" } }))
+        replay.push(frame("resume_done", { replayed: 3, last_cursor: 2, turn_id: "turn-9", status: "completed" }))
+        replay.close()
+        await flush()
+      })
+
+      const steps = result.current.messages.filter((m) => m.event === "step")
+      expect(steps).toHaveLength(1)
+      expect(result.current.messages.filter((m) => m.event === "answer").map((m) => m.cursor)).toEqual([1, 2])
+    })
+
+    it("a turn that left nothing to replay keeps what is shown", async () => {
+      const replay = makeSseStream()
+      global.fetch = vi.fn().mockResolvedValueOnce(replay.response) as unknown as typeof fetch
+      const { result } = renderHook(() =>
+        useSseResume({ conversationId: "conv-e", apiBaseUrl: "http://test", getAccessToken: () => null }),
+      )
+
+      act(() => {
+        result.current.follow("turn-e")
+      })
+      await act(async () => {
+        await flush()
+        replay.push(frame("resume_caught_up", { turn_id: "turn-e", replayed: 0, live: false }))
+        replay.push(frame("resume_done", { replayed: 0, last_cursor: -1, turn_id: "turn-e", status: "interrupted" }))
+        replay.close()
+        await flush()
+      })
+      await waitFor(() => expect(result.current.resumeState).toBe("idle"))
+      expect(result.current.messages.map((m) => m.event)).toEqual(["resume_done"])
+    })
+  })
 })

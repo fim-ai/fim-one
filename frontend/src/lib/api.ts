@@ -1365,6 +1365,19 @@ export const skillApi = {
 }
 
 // --- Chat API ---
+export interface ActiveTurnResponse {
+  running: boolean
+  turn: {
+    turn_id: string
+    mode: string
+    keep_running: boolean
+    status: string
+    error_code: string | null
+    started_at: string | null
+    ended_at: string | null
+  } | null
+}
+
 export const chatApi = {
   inject: (conversationId: string, content: string) =>
     apiFetch<{ success: boolean; id: string }>("/api/chat/inject", {
@@ -1376,6 +1389,19 @@ export const chatApi = {
       method: "POST",
       body: JSON.stringify({ conversation_id: conversationId, inject_id: injectId }),
     }),
+  /** Stop the running turn of a conversation, whichever server runs it. */
+  stopTurn: (conversationId: string) =>
+    apiFetch<{ stopped: boolean; turn_id: string }>("/api/chat/stop", {
+      method: "POST",
+      body: JSON.stringify({ conversation_id: conversationId }),
+    }),
+  /** Whether a turn of the conversation is running now, and which. */
+  activeTurn: async (conversationId: string): Promise<ActiveTurnResponse> =>
+    (
+      await apiFetch<ApiResponse<ActiveTurnResponse>>(
+        `/api/conversations/${conversationId}/active-turn`,
+      )
+    ).data,
 }
 
 // --- Admin extended types (v0.8) ---

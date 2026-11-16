@@ -11,9 +11,11 @@ import { createSseParser, unwrapPayload, type SseFrame } from "@/lib/sse-parser"
  * - ``idle``         — no stream has started yet (or we finished cleanly)
  * - ``running``      — a live stream is in progress
  * - ``reconnecting`` — stream disconnected, attempting ``/chat/resume``
+ * - ``following``    — caught up with a running turn through ``/chat/resume``
+ *                      and receiving what it produces next
  * - ``failed``       — exhausted ``maxRetries`` without a successful resume
  */
-export type ResumeState = "idle" | "running" | "reconnecting" | "failed"
+export type ResumeState = "idle" | "running" | "reconnecting" | "following" | "failed"
 
 export interface UseSseResumeOptions {
   /**
@@ -49,11 +51,36 @@ export interface UseSseResumeReturn {
   resumeState: ResumeState
   resumeAttempt: number
   start: (url: string, options?: StartOptions) => void
+  /**
+   * Show a turn that is running (or has just run) without starting it:
+   * everything it has produced so far, then what it produces next.
+   */
+  follow: (turnId: string) => void
   abort: () => void
   reset: () => void
 }
 
 const DEFAULT_BACKOFF = [300, 1000, 3000]
+
+/** Parsed frames as messages; a malformed frame is left out. */
+function toMessages(frames: SseFrame[]): SSEMessage[] {
+  const out: SSEMessage[] = []
+  for (const { event, data } of frames) {
+    let unwrapped
+    try {
+      unwrapped = unwrapPayload(data)
+    } catch {
+      continue // ignore malformed frames
+    }
+    out.push({
+      event,
+      data: unwrapped.data,
+      timestamp: Date.now(),
+      cursor: unwrapped.cursor,
+    })
+  }
+  return out
+}
 
 /**
  * Wraps ``useSSE`` with cursor-aware automatic resume.
@@ -80,7 +107,15 @@ export function useSseResume(
   } = opts
 
   const sse = useSSE()
-  const { start: startInner, abort: abortInner, reset: resetInner, appendMessages, lastCursorRef } = sse
+  const {
+    start: startInner,
+    abort: abortInner,
+    reset: resetInner,
+    appendMessages,
+    replaceMessages,
+    lastCursorRef,
+    turnIdRef,
+  } = sse
 
   const [resumeState, setResumeState] = useState<ResumeState>("idle")
   const [resumeAttempt, setResumeAttempt] = useState(0)
@@ -126,28 +161,9 @@ export function useSseResume(
    */
   const appendFrames = useCallback(
     (frames: SseFrame[]): boolean => {
-      const appended: SSEMessage[] = []
-      let sawResumeDone = false
-
-      for (const { event, data } of frames) {
-        let unwrapped
-        try {
-          unwrapped = unwrapPayload(data)
-        } catch {
-          continue // ignore malformed frames
-        }
-        if (event === "resume_done") {
-          // Surfaced too, so consumers may inspect it (e.g. telemetry).
-          sawResumeDone = true
-        }
-        appended.push({
-          event,
-          data: unwrapped.data,
-          timestamp: Date.now(),
-          cursor: unwrapped.cursor,
-        })
-      }
-
+      const appended = toMessages(frames)
+      // Surfaced too, so consumers may inspect it (e.g. telemetry).
+      const sawResumeDone = appended.some((m) => m.event === "resume_done")
       if (appended.length > 0) {
         appendMessages(appended)
       }
@@ -160,6 +176,11 @@ export function useSseResume(
     async (): Promise<"ok" | "retry" | "aborted"> => {
       if (!conversationId) return "aborted"
       if (abortedRef.current) return "aborted"
+      // A turn known by its id is replayed from its first frame and then
+      // followed: the replay replaces what is shown, so nothing is lost
+      // and nothing shows twice. Without one, the frames after the last
+      // cursor seen are appended.
+      const turnId = turnIdRef.current
 
       const controller = new AbortController()
       resumeAbortRef.current = controller
@@ -179,12 +200,16 @@ export function useSseResume(
             "Content-Type": "application/json",
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
           },
-          body: JSON.stringify({
-            conversation_id: conversationId,
-            cursor: lastCursorRef.current,
-          }),
+          body: JSON.stringify(
+            turnId
+              ? { conversation_id: conversationId, cursor: -1, turn_id: turnId }
+              : { conversation_id: conversationId, cursor: lastCursorRef.current },
+          ),
         })
 
+        // The turn is not there (deleted with its conversation): asking
+        // again will not find it.
+        if (turnId && res.status === 404) return "ok"
         if (!res.ok || !res.body) {
           return "retry"
         }
@@ -193,6 +218,27 @@ export function useSseResume(
         const decoder = new TextDecoder()
         const parser = createSseParser()
         let sawResumeDone = false
+        // Frames of a followed turn, held until the replay is complete.
+        let replay: SSEMessage[] | null = turnId ? [] : null
+        const take = (frames: SseFrame[]): boolean => {
+          if (replay === null) return appendFrames(frames)
+          const msgs = toMessages(frames)
+          const at = msgs.findIndex((m) => m.event === "resume_caught_up")
+          if (at < 0) {
+            replay.push(...msgs)
+            return false
+          }
+          replay.push(...msgs.slice(0, at))
+          const replayed = (msgs[at].data as { replayed?: number } | null)?.replayed ?? 0
+          // A turn with nothing to replay (it ended before producing
+          // anything kept) leaves what is shown alone.
+          if (replayed > 0) replaceMessages(replay)
+          replay = null
+          setResumeState("following")
+          const rest = msgs.slice(at + 1)
+          if (rest.length > 0) appendMessages(rest)
+          return rest.some((m) => m.event === "resume_done")
+        }
 
         while (true) {
           if (abortedRef.current) {
@@ -206,16 +252,18 @@ export function useSseResume(
           const { done, value } = await reader.read()
           if (done) break
           const chunk = decoder.decode(value, { stream: true })
-          if (appendFrames(parser.push(chunk))) {
+          if (take(parser.push(chunk))) {
             sawResumeDone = true
           }
         }
 
         // Complete a trailing frame that never got its blank line
         // (shouldn't happen on a well-formed stream, but be defensive).
-        if (appendFrames(parser.flush())) {
+        if (take(parser.flush())) {
           sawResumeDone = true
         }
+        // The stream broke off before the follow caught up or finished.
+        if (turnId && !sawResumeDone) return "retry"
 
         // If the server produced no events and no resume_done marker
         // (shouldn't happen — the endpoint always closes with one) we
@@ -231,7 +279,17 @@ export function useSseResume(
         }
       }
     },
-    [apiBaseUrl, conversationId, fetchFn, getAccessToken, lastCursorRef, appendFrames],
+    [
+      apiBaseUrl,
+      conversationId,
+      fetchFn,
+      getAccessToken,
+      lastCursorRef,
+      turnIdRef,
+      appendFrames,
+      appendMessages,
+      replaceMessages,
+    ],
   )
 
   const scheduleResume = useCallback(
@@ -293,6 +351,25 @@ export function useSseResume(
     [cancelResume, conversationId, scheduleResume, startInner],
   )
 
+  const follow = useCallback(
+    (turnId: string) => {
+      abortedRef.current = false
+      cancelResume()
+      turnIdRef.current = turnId
+      setResumeState("following")
+      setResumeAttempt(0)
+      void performResume().then((outcome) => {
+        if (outcome === "ok") {
+          setResumeState("idle")
+          setResumeAttempt(0)
+        } else if (outcome === "retry") {
+          scheduleResume(1)
+        }
+      })
+    },
+    [cancelResume, performResume, scheduleResume, turnIdRef],
+  )
+
   const abort = useCallback(() => {
     abortedRef.current = true
     cancelResume()
@@ -321,11 +398,12 @@ export function useSseResume(
 
   return {
     messages: sse.messages,
-    isRunning: sse.isRunning || resumeState === "reconnecting",
+    isRunning: sse.isRunning || resumeState === "reconnecting" || resumeState === "following",
     isError,
     resumeState,
     resumeAttempt,
     start,
+    follow,
     abort,
     reset,
   }
