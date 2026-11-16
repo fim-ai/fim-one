@@ -960,5 +960,21 @@
   "configTextSeparatorHint": "Leave empty for a line break. Type \\n for a line break or \\t for a tab.",
   "configTextSearch": "Search for",
   "configTextReplacement": "Replace with",
-  "configTextMaxLength": "Maximum length (characters)"
+  "configTextMaxLength": "Maximum length (characters)",
+
+  "nodeType_intentClassifier": "Intent",
+  "nodeDesc_intentClassifier": "Route by what the text is about",
+  "configSectionIntentText": "Text",
+  "configIntentQuery": "Text to classify",
+  "configIntentQueryPlaceholder": "'{{start_1.question}}'",
+  "configSectionIntents": "Intents",
+  "configIntentName": "Name",
+  "configIntentDescription": "When does a text have this intent?",
+  "configIntentAdd": "Add intent",
+  "configIntentRemove": "Remove intent",
+  "configIntentsHint": "Up to {max} intents. Each has its own outlet on the step; a text that fits none of them leaves by Other.",
+  "configIntentInstructions": "Guidance for the model (optional)",
+  "configIntentInstructionsPlaceholder": "Prefer Refund when a message mentions both.",
+  "configIntentOther": "Other",
+  "configIntentUnnamed": "Intent {number}"
 }

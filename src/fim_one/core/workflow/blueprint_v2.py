@@ -33,6 +33,10 @@ from pydantic import (
 )
 
 from .limits import (
+    INTENT_MAX_DESCRIPTION_CHARS,
+    INTENT_MAX_INSTRUCTIONS_CHARS,
+    INTENT_MAX_INTENTS,
+    INTENT_MAX_NAME_CHARS,
     TEXT_MAX_CHARS,
     AGGREGATOR_MAX_SOURCES,
     BATCH_MAX_CONCURRENCY,
@@ -62,6 +66,7 @@ NODE_TYPE_NAMES: dict[NodeType, str] = {
     NodeType.ITERATION: "iteration",
     NodeType.VARIABLE_AGGREGATOR: "variableAggregator",
     NodeType.TEXT_PROCESS: "textProcess",
+    NodeType.INTENT_CLASSIFIER: "intentClassifier",
 }
 NODE_TYPES_BY_NAME: dict[str, NodeType] = {v: k for k, v in NODE_TYPE_NAMES.items()}
 
@@ -427,6 +432,38 @@ class TextProcessNodeData(NodeDataBase):
     max_length: int | None = Field(default=None, gt=0, le=TEXT_MAX_CHARS)
 
 
+class Intent(BaseModel):
+    """One intent. Its edge leaves the node on handle ``intent-{id}``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    name: str = Field(default="", max_length=INTENT_MAX_NAME_CHARS)
+    description: str = Field(default="", max_length=INTENT_MAX_DESCRIPTION_CHARS)
+
+
+class IntentClassifierNodeData(NodeDataBase):
+    """Have the model say which of the listed intents a text expresses.
+
+    The run goes on along the chosen intent's handle, or along
+    ``source-default`` when the model names none of them.
+    """
+
+    query_template: str = ""
+    intents: list[Intent] = Field(default_factory=list, max_length=INTENT_MAX_INTENTS)
+    instructions: str = Field(default="", max_length=INTENT_MAX_INSTRUCTIONS_CHARS)
+
+    @field_validator("intents")
+    @classmethod
+    def _ids_are_unique(cls, intents: list[Intent]) -> list[Intent]:
+        seen: set[str] = set()
+        for intent in intents:
+            if intent.id in seen:
+                raise ValueError(f"the intent id '{intent.id}' is used twice")
+            seen.add(intent.id)
+        return intents
+
+
 class Position(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -501,6 +538,11 @@ class TextProcessNode(_NodeBase):
     data: TextProcessNodeData = Field(default_factory=TextProcessNodeData)
 
 
+class IntentClassifierNode(_NodeBase):
+    type: Literal["intentClassifier"]
+    data: IntentClassifierNodeData = Field(default_factory=IntentClassifierNodeData)
+
+
 class VariableAggregatorNode(_NodeBase):
     type: Literal["variableAggregator"]
     data: VariableAggregatorNodeData = Field(default_factory=VariableAggregatorNodeData)
@@ -519,7 +561,8 @@ WorkflowNodeV2 = Annotated[
     | HttpRequestNode
     | IterationNode
     | VariableAggregatorNode
-    | TextProcessNode,
+    | TextProcessNode
+    | IntentClassifierNode,
     Field(discriminator="type"),
 ]
 
@@ -538,6 +581,7 @@ NODE_MODELS: dict[str, type[_NodeBase]] = {
     "iteration": IterationNode,
     "variableAggregator": VariableAggregatorNode,
     "textProcess": TextProcessNode,
+    "intentClassifier": IntentClassifierNode,
 }
 
 

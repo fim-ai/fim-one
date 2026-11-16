@@ -388,6 +388,19 @@ def validate_blueprint(blueprint: WorkflowBlueprint) -> list[BlueprintWarning]:
                     code="missing_input",
                     message="Text node has no input",
                 ))
+        elif node.type == NodeType.INTENT_CLASSIFIER:
+            if not node.data.get("intents"):
+                warnings.append(BlueprintWarning(
+                    node_id=node.id,
+                    code="empty_intents",
+                    message="Intent node has no intents defined",
+                ))
+            if not str(node.data.get("query_template") or "").strip():
+                warnings.append(BlueprintWarning(
+                    node_id=node.id,
+                    code="empty_query",
+                    message="Intent node has no text to classify",
+                ))
         elif node.type == NodeType.MCP:
             if not node.data.get("server_id"):
                 warnings.append(BlueprintWarning(

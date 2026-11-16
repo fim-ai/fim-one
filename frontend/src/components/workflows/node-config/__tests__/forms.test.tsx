@@ -8,6 +8,7 @@ import errors from "../../../../../messages/en/errors.json"
 import { defaultNodeData } from "@/lib/workflow-blueprint"
 import { WORKFLOW_NODE_V2_TYPES } from "@/types/workflow-blueprint.generated"
 import { HELD_STEP_TYPES, newHeldStep } from "../held-step"
+import { newIntentId } from "../intent-classifier-form"
 import { formForNodeType, NODE_FORMS } from "../registry"
 
 /**
@@ -396,5 +397,42 @@ describe("node settings forms", () => {
     const truncate = renderForm("textProcess", { operation: "truncate", input: "abc" })
     fireEvent.change(screen.getByPlaceholderText("1000"), { target: { value: "99999999" } })
     expect(truncate.setField).toHaveBeenLastCalledWith("max_length", 1_000_000)
+  })
+
+  it("Intent: writes the text, and adds, edits and removes intents", () => {
+    const { setField } = renderForm("intentClassifier", {
+      ...defaultNodeData("intentClassifier"),
+      intents: [{ id: "intent_1", name: "Refund", description: "" }],
+    })
+    fireEvent.change(screen.getByPlaceholderText(shown(workflows.configIntentQueryPlaceholder)), {
+      target: { value: "{{start_1.question}}" },
+    })
+    expect(setField).toHaveBeenLastCalledWith("query_template", "{{start_1.question}}")
+    fireEvent.click(screen.getByRole("button", { name: workflows.configIntentAdd }))
+    expect(setField).toHaveBeenLastCalledWith("intents", [
+      { id: "intent_1", name: "Refund", description: "" },
+      { id: "intent_2", name: "", description: "" },
+    ])
+    fireEvent.change(screen.getByLabelText(workflows.configIntentDescription), {
+      target: { value: "Wants money back" },
+    })
+    // The id stays: edges are attached to it.
+    expect(setField).toHaveBeenLastCalledWith("intents", [
+      { id: "intent_1", name: "Refund", description: "Wants money back" },
+    ])
+    fireEvent.click(screen.getByRole("button", { name: workflows.configIntentRemove }))
+    expect(setField).toHaveBeenLastCalledWith("intents", [])
+  })
+
+  it("Intent: a new intent never reuses an id, and no more than the maximum can be added", () => {
+    expect(newIntentId([])).toBe("intent_1")
+    expect(newIntentId([{ id: "intent_2" }])).toBe("intent_3")
+    expect(newIntentId([{ id: "intent_3" }, { id: "x" }])).toBe("intent_4")
+    renderForm("intentClassifier", {
+      intents: Array.from({ length: 20 }, (_, i) => ({ id: `i${i}`, name: "n" })),
+    })
+    expect(
+      (screen.getByRole("button", { name: workflows.configIntentAdd }) as HTMLButtonElement).disabled,
+    ).toBe(true)
   })
 })

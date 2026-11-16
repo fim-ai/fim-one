@@ -78,6 +78,10 @@ _SAMPLE_DATA: dict[str, dict[str, Any]] = {
         "sources": [{"name": "answer", "variable": "{{llm_1.output}}"}],
     },
     "textProcess": {"operation": "split", "input": "{{input.q}}", "separator": ","},
+    "intentClassifier": {
+        "query_template": "{{input.q}}",
+        "intents": [{"id": "refund", "name": "Refund", "description": "Wants money back"}],
+    },
 }
 
 

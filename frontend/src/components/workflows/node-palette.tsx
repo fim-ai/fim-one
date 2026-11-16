@@ -19,6 +19,7 @@ import {
   Repeat,
   Combine,
   Type,
+  Signpost,
 } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
@@ -53,6 +54,7 @@ export const categories: NodePaletteCategory[] = [
       { type: "llm", icon: <Brain className="h-3.5 w-3.5" />, color: "text-blue-500" },
       { type: "agent", icon: <Bot className="h-3.5 w-3.5" />, color: "text-indigo-500" },
       { type: "knowledgeRetrieval", icon: <Library className="h-3.5 w-3.5" />, color: "text-teal-500" },
+      { type: "intentClassifier", icon: <Signpost className="h-3.5 w-3.5" />, color: "text-pink-500" },
     ],
   },
   {

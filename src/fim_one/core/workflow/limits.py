@@ -39,3 +39,12 @@ AGGREGATOR_MAX_SOURCES: Final = 50
 TEXT_MAX_CHARS: Final = 1_000_000
 # Parts a split may produce.
 TEXT_MAX_PARTS: Final = 10_000
+
+# -- Intent step --------------------------------------------------------------
+
+INTENT_MAX_INTENTS: Final = 20
+INTENT_MAX_NAME_CHARS: Final = 100
+INTENT_MAX_DESCRIPTION_CHARS: Final = 500
+INTENT_MAX_INSTRUCTIONS_CHARS: Final = 2000
+# The text to classify, as sent to the model; longer text is cut here.
+INTENT_MAX_QUERY_CHARS: Final = 8000

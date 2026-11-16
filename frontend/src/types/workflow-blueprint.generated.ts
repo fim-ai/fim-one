@@ -161,6 +161,31 @@ export interface HumanInterventionNodeData {
   poll_interval_seconds?: number
 }
 
+export interface Intent {
+  id: string
+  name?: string
+  description?: string
+}
+
+export interface IntentClassifierNode {
+  id: string
+  position?: Position
+  type: "intentClassifier"
+  data?: IntentClassifierNodeData
+}
+
+export interface IntentClassifierNodeData {
+  label?: string | null
+  output_variable?: string | null
+  error_strategy?: "stop_workflow" | "continue" | "fail_branch"
+  timeout_ms?: number | null
+  retry_count?: number
+  retry_delay_ms?: number
+  query_template?: string
+  intents?: Array<Intent>
+  instructions?: string
+}
+
 export interface IterationNode {
   id: string
   position?: Position
@@ -342,7 +367,7 @@ export interface WorkflowEdgeV2 {
 
 export interface BlueprintV2 {
   schema_version?: 2
-  nodes?: Array<StartNode | EndNode | LLMNode | ConditionBranchNode | AgentNode | KnowledgeRetrievalNode | ConnectorNode | HumanInterventionNode | MCPNode | HttpRequestNode | IterationNode | VariableAggregatorNode | TextProcessNode>
+  nodes?: Array<StartNode | EndNode | LLMNode | ConditionBranchNode | AgentNode | KnowledgeRetrievalNode | ConnectorNode | HumanInterventionNode | MCPNode | HttpRequestNode | IterationNode | VariableAggregatorNode | TextProcessNode | IntentClassifierNode>
   edges?: Array<WorkflowEdgeV2>
   viewport?: Viewport
   variables?: Array<Record<string, unknown>> | null
@@ -362,6 +387,7 @@ export type WorkflowNodeV2 =
   | IterationNode
   | VariableAggregatorNode
   | TextProcessNode
+  | IntentClassifierNode
 
 export type WorkflowNodeV2Type = WorkflowNodeV2["type"]
 
@@ -380,6 +406,7 @@ export interface NodeDataByType {
   iteration: IterationNodeData
   variableAggregator: VariableAggregatorNodeData
   textProcess: TextProcessNodeData
+  intentClassifier: IntentClassifierNodeData
 }
 
 export const WORKFLOW_NODE_V2_TYPES: readonly WorkflowNodeV2Type[] = [
@@ -396,4 +423,5 @@ export const WORKFLOW_NODE_V2_TYPES: readonly WorkflowNodeV2Type[] = [
   "iteration",
   "variableAggregator",
   "textProcess",
+  "intentClassifier",
 ] as const

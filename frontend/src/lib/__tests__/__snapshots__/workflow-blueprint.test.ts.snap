@@ -64,6 +64,11 @@ exports[`serializeBlueprint > produces a v2 blueprint (snapshot) 1`] = `
       "source": "variableAggregator_1",
       "target": "textProcess_1",
     },
+    {
+      "id": "e12",
+      "source": "textProcess_1",
+      "target": "intentClassifier_1",
+    },
   ],
   "nodes": [
     {
@@ -264,6 +269,22 @@ exports[`serializeBlueprint > produces a v2 blueprint (snapshot) 1`] = `
         "y": 0,
       },
       "type": "textProcess",
+    },
+    {
+      "data": {
+        "instructions": "",
+        "intents": [],
+        "label": "intentClassifier step",
+        "note": "editor note",
+        "output_variable": "intent",
+        "query_template": "",
+      },
+      "id": "intentClassifier_1",
+      "position": {
+        "x": 2600,
+        "y": 0,
+      },
+      "type": "intentClassifier",
     },
   ],
   "schema_version": 2,
