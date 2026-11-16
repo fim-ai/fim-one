@@ -40,7 +40,9 @@
     "packages": "Packages",
     "market": "Market",
     "billingPlans": "Plans",
-    "billingSubscriptions": "Subscriptions"
+    "billingSubscriptions": "Subscriptions",
+    "assetUsage": "Asset Reuse",
+    "mcpHub": "MCP Hub"
   },
   "overview": {
     "title": "Overview",
@@ -699,6 +701,7 @@
       "export__own_data": "Export Own Data",
       "export__conversation": "Export Conversation",
       "export__workflow_runs": "Export Workflow Runs",
+      "export__asset_bundle": "Export Asset Bundle",
       "export__audit_log": "Export Audit Log",
       "system_logs__read": "Read System Logs",
       "database__query": "Run SQL on Database Connector",
@@ -751,13 +754,15 @@
     "callKinds": {
       "connector": "Connector",
       "database": "Database",
-      "mcp": "MCP Server"
+      "mcp": "MCP Server",
+      "http": "Workflow Step"
     },
     "sourceActionLabels": {
       "auth__login": "Sign-In",
       "call__connector": "Connector Call",
       "call__database": "Database Call",
-      "call__mcp": "MCP Server Call"
+      "call__mcp": "MCP Server Call",
+      "call__http": "Workflow HTTP Request"
     }
   },
   "storage": {

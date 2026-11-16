@@ -1,0 +1,47 @@
+# Offline install: run docker-compose.yml from the images of the offline
+# bundle instead of building or pulling them. Used on top of
+# docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.offline.yml up -d --no-build
+#
+# install.sh puts COMPOSE_FILE=docker-compose.yml:docker-compose.offline.yml
+# into a new .env, so plain `docker compose ...` commands use both files.
+#
+# Every image is referenced by the bundle's own name
+# (fim-offline/<name>:<version>-<arch>), so loading a bundle changes no
+# existing tag on the host. scripts/build-offline-bundle.sh fills in the
+# __*_IMAGE__ placeholders when it copies this file.
+
+services:
+  sandbox:
+    image: __SANDBOX_IMAGE__
+    pull_policy: never
+
+  docker-socket-proxy:
+    # The proxy runs from the application image.
+    image: __APP_IMAGE__
+    pull_policy: never
+    environment:
+      # The only images the proxy starts sandboxes from.
+      DOCKER_PYTHON_IMAGE: __SANDBOX_IMAGE__
+      DOCKER_SHELL_IMAGE: __SANDBOX_IMAGE__
+      DOCKER_NODE_IMAGE: __NODE_IMAGE__
+      # A missing sandbox image is refused at once instead of attempting a
+      # pull that cannot succeed without network access.
+      SANDBOX_PROXY_ALLOW_PULL: "false"
+
+  fim-one:
+    image: __APP_IMAGE__
+    pull_policy: never
+    environment:
+      DOCKER_PYTHON_IMAGE: __SANDBOX_IMAGE__
+      DOCKER_SHELL_IMAGE: __SANDBOX_IMAGE__
+      DOCKER_NODE_IMAGE: __NODE_IMAGE__
+
+  postgres:
+    image: __POSTGRES_IMAGE__
+    pull_policy: never
+
+  redis:
+    image: __REDIS_IMAGE__
+    pull_policy: never

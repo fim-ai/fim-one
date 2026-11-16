@@ -354,6 +354,60 @@ def validate_blueprint(blueprint: WorkflowBlueprint) -> list[BlueprintWarning]:
                     code="empty_prompt_message",
                     message="Human intervention node has no review prompt",
                 ))
+        elif node.type == NodeType.HTTP_REQUEST:
+            if not str(node.data.get("url") or "").strip():
+                warnings.append(BlueprintWarning(
+                    node_id=node.id,
+                    code="missing_url",
+                    message="HTTP Request node has no URL",
+                ))
+        elif node.type == NodeType.ITERATION:
+            if not str(node.data.get("items") or "").strip():
+                warnings.append(BlueprintWarning(
+                    node_id=node.id,
+                    code="missing_items",
+                    message="Batch node has no list to work through",
+                ))
+            if not isinstance(node.data.get("step"), dict):
+                warnings.append(BlueprintWarning(
+                    node_id=node.id,
+                    code="missing_step",
+                    message="Batch node has no step to run for each item",
+                ))
+        elif node.type == NodeType.VARIABLE_AGGREGATOR:
+            if not node.data.get("sources"):
+                warnings.append(BlueprintWarning(
+                    node_id=node.id,
+                    code="missing_sources",
+                    message="Variable Aggregator node has no variables to read",
+                ))
+        elif node.type == NodeType.TEXT_PROCESS:
+            if not str(node.data.get("input") or "").strip():
+                warnings.append(BlueprintWarning(
+                    node_id=node.id,
+                    code="missing_input",
+                    message="Text node has no input",
+                ))
+        elif node.type == NodeType.INTENT_CLASSIFIER:
+            if not node.data.get("intents"):
+                warnings.append(BlueprintWarning(
+                    node_id=node.id,
+                    code="empty_intents",
+                    message="Intent node has no intents defined",
+                ))
+            if not str(node.data.get("query_template") or "").strip():
+                warnings.append(BlueprintWarning(
+                    node_id=node.id,
+                    code="empty_query",
+                    message="Intent node has no text to classify",
+                ))
+        elif node.type == NodeType.LOOP:
+            if not isinstance(node.data.get("step"), dict):
+                warnings.append(BlueprintWarning(
+                    node_id=node.id,
+                    code="missing_step",
+                    message="Loop node has no step to run",
+                ))
         elif node.type == NodeType.MCP:
             if not node.data.get("server_id"):
                 warnings.append(BlueprintWarning(

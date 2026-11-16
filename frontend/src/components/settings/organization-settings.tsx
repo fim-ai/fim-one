@@ -22,8 +22,12 @@ import {
   Loader2,
   RefreshCw,
   ScrollText,
+  BarChart3,
+  Server,
 } from "lucide-react"
 import { OrgAuditSheet } from "@/components/settings/org-audit-sheet"
+import { OrgAssetUsageSheet } from "@/components/settings/org-asset-usage-sheet"
+import { OrgMcpHubSheet } from "@/components/settings/org-mcp-hub-sheet"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -1131,9 +1135,11 @@ interface OrgCardProps {
   onManageReviews: (org: UserOrg) => void
   onViewReviewHistory: (org: UserOrg) => void
   onViewAuditLog: (org: UserOrg) => void
+  onViewAssetUsage: (org: UserOrg) => void
+  onViewMcpHub: (org: UserOrg) => void
 }
 
-function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageReviews, onViewReviewHistory, onViewAuditLog }: OrgCardProps) {
+function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageReviews, onViewReviewHistory, onViewAuditLog, onViewAssetUsage, onViewMcpHub }: OrgCardProps) {
   const t = useTranslations("organizations")
   const tc = useTranslations("common")
 
@@ -1265,6 +1271,18 @@ function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageRevi
             </DropdownMenuItem>
           )}
           {isAdminOrOwner && (
+            <DropdownMenuItem onClick={() => onViewAssetUsage(org)}>
+              <BarChart3 className="mr-2 h-4 w-4" />
+              {t("assetUsage")}
+            </DropdownMenuItem>
+          )}
+          {isAdminOrOwner && (
+            <DropdownMenuItem onClick={() => onViewMcpHub(org)}>
+              <Server className="mr-2 h-4 w-4" />
+              {t("mcpHub")}
+            </DropdownMenuItem>
+          )}
+          {isAdminOrOwner && (
             <DropdownMenuItem onClick={() => onEdit(org)}>
               <Settings className="mr-2 h-4 w-4" />
               {tc("edit")}
@@ -1325,6 +1343,8 @@ export function OrganizationSettings() {
   const [reviewHistoryTarget, setReviewHistoryTarget] = useState<UserOrg | null>(null)
   const [reviewHistoryOpen, setReviewHistoryOpen] = useState(false)
   const [auditTarget, setAuditTarget] = useState<UserOrg | null>(null)
+  const [usageTarget, setUsageTarget] = useState<UserOrg | null>(null)
+  const [mcpHubTarget, setMcpHubTarget] = useState<UserOrg | null>(null)
 
   const loadOrgs = useCallback(async () => {
     setLoading(true)
@@ -1434,6 +1454,8 @@ export function OrganizationSettings() {
               onManageReviews={handleManageReviews}
               onViewReviewHistory={handleViewReviewHistory}
               onViewAuditLog={setAuditTarget}
+              onViewAssetUsage={setUsageTarget}
+              onViewMcpHub={setMcpHubTarget}
             />
           ))}
         </div>
@@ -1525,6 +1547,20 @@ export function OrganizationSettings() {
         open={auditTarget !== null}
         onClose={() => setAuditTarget(null)}
         org={auditTarget}
+      />
+
+      {/* Asset reuse sheet */}
+      <OrgAssetUsageSheet
+        open={usageTarget !== null}
+        onClose={() => setUsageTarget(null)}
+        org={usageTarget}
+      />
+
+      {/* MCP hub sheet */}
+      <OrgMcpHubSheet
+        open={mcpHubTarget !== null}
+        onClose={() => setMcpHubTarget(null)}
+        org={mcpHubTarget}
       />
     </div>
   )

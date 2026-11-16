@@ -68,6 +68,12 @@ import { KnowledgeRetrievalNode } from "./nodes/knowledge-retrieval-node"
 import { ConnectorNode } from "./nodes/connector-node"
 import { HumanInterventionNode } from "./nodes/human-intervention-node"
 import { MCPNode } from "./nodes/mcp-node"
+import { HttpRequestNode } from "./nodes/http-request-node"
+import { IterationNode } from "./nodes/iteration-node"
+import { VariableAggregatorNode } from "./nodes/variable-aggregator-node"
+import { TextProcessNode } from "./nodes/text-process-node"
+import { IntentClassifierNode } from "./nodes/intent-classifier-node"
+import { LoopNode } from "./nodes/loop-node"
 
 // MUST be defined outside the component to prevent ReactFlow infinite re-renders
 const nodeTypes = {
@@ -80,6 +86,12 @@ const nodeTypes = {
   connector: ConnectorNode,
   humanIntervention: HumanInterventionNode,
   mcp: MCPNode,
+  httpRequest: HttpRequestNode,
+  iteration: IterationNode,
+  variableAggregator: VariableAggregatorNode,
+  textProcess: TextProcessNode,
+  intentClassifier: IntentClassifierNode,
+  loop: LoopNode,
 }
 
 // Custom edge types - defined outside component for stability
@@ -98,6 +110,12 @@ const minimapNodeColor: Record<string, string> = {
   connector: "#a855f7",
   humanIntervention: "#0ea5e9",
   mcp: "#8b5cf6",
+  httpRequest: "#06b6d4",
+  iteration: "#f59e0b",
+  variableAggregator: "#84cc16",
+  textProcess: "#64748b",
+  intentClassifier: "#ec4899",
+  loop: "#f43f5e",
 }
 
 const getMinimapNodeColor = (node: Node) => minimapNodeColor[node.type ?? ""] ?? "#6b7280"
@@ -188,10 +206,14 @@ export const WorkflowEditor = forwardRef<WorkflowEditorHandle, WorkflowEditorPro
 
   // Node types the instance does not offer for adding. Existing nodes of a
   // hidden type still render, so their author can remove them.
-  const { humanIntervention } = useModuleFlags()
+  const { humanIntervention, httpRequest } = useModuleFlags()
   const hiddenNodeTypes = useMemo(
-    () => new Set<WorkflowNodeType>(humanIntervention ? [] : ["humanIntervention"]),
-    [humanIntervention],
+    () =>
+      new Set<WorkflowNodeType>([
+        ...(humanIntervention ? [] : (["humanIntervention"] as const)),
+        ...(httpRequest ? [] : (["httpRequest"] as const)),
+      ]),
+    [humanIntervention, httpRequest],
   )
 
   // --- The graph: the canvas as loaded, then React Flow's node and edge state ---

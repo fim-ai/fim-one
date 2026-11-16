@@ -1,0 +1,192 @@
+{{- $fullname := include "fim-one.fullname" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "fim-one.labels" . | nindent 4 }}
+    app.kubernetes.io/component: app
+spec:
+  # One pod, replaced with Recreate: two pods never run migrations at
+  # once, and the ReadWriteOnce volumes are never needed by two pods.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "fim-one.selectorLabels" (dict "ctx" . "component" "app") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "fim-one.selectorLabels" (dict "ctx" . "component" "app") | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        # Restart the pods when settings change.
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        # And when the chart's own Secret changes (keys, passwords, secrets.env).
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- include "fim-one.imagePullSecrets" . | nindent 6 }}
+      # The application never talks to the Kubernetes API.
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      containers:
+        - name: fim-one
+          image: {{ include "fim-one.image" (dict "ctx" . "image" .Values.image "defaultTag" .Chart.AppVersion) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # The image's entrypoint: runs `alembic upgrade head`, then the API
+          # (:8000) and the portal (:3000), all as the pod's user.
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - name: web
+              containerPort: 3000
+              protocol: TCP
+            - name: api
+              containerPort: 8000
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: {{ $fullname }}-config
+            - secretRef:
+                name: {{ include "fim-one.secretName" . }}
+            {{- with .Values.secrets.existingSecret }}
+            - secretRef:
+                name: {{ . }}
+            {{- end }}
+            {{- range .Values.extraEnvFromSecrets }}
+            - secretRef:
+                name: {{ . }}
+            {{- end }}
+          # Settings the chart decides. `env` takes precedence over every
+          # envFrom source above, so no Secret can change them; config,
+          # secrets.env and extraEnv may not name them (fim-one.validate).
+          env:
+            # One API process: more than one is not supported (README.md "Replicas").
+            - name: WORKERS
+              value: "1"
+            # Proxies whose X-Forwarded-For is believed (values.yaml forwardedFor).
+            - name: FORWARDED_ALLOW_IPS
+              value: {{ include "fim-one.forwardedAllowIps" . | quote }}
+            # Next.js listens on the pod's host name otherwise (Kubernetes sets
+            # HOSTNAME to the pod name), which port-forwarding cannot reach.
+            - name: HOSTNAME
+              value: "0.0.0.0"
+            - name: PORT
+              value: "3000"
+            # disabled: the sandboxed backend with no Docker daemon to reach,
+            # so every code run is refused. local: in the pod (values.yaml).
+            - name: CODE_EXEC_BACKEND
+              value: {{ ternary "local" "docker" (eq .Values.codeExecution.mode "local") | quote }}
+            # No container runtime, whatever a Secret says.
+            - name: DOCKER_HOST
+              value: ""
+            {{- if .Values.postgresql.enabled }}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "fim-one.passwordSecret" (dict "ctx" . "auth" .Values.postgresql.auth) }}
+                  key: {{ include "fim-one.passwordKey" (dict "auth" .Values.postgresql.auth "key" "POSTGRES_PASSWORD") }}
+            - name: DATABASE_URL
+              value: "postgresql+asyncpg://{{ .Values.postgresql.auth.username }}:$(POSTGRES_PASSWORD)@{{ include "fim-one.postgresql.fullname" . }}:5432/{{ .Values.postgresql.auth.database }}"
+            {{- else if .Values.externalDatabase.existingSecret }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.externalDatabase.existingSecret }}
+                  key: {{ .Values.externalDatabase.existingSecretKey }}
+            {{- end }}
+            {{- if .Values.redis.enabled }}
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "fim-one.passwordSecret" (dict "ctx" . "auth" .Values.redis.auth) }}
+                  key: {{ include "fim-one.passwordKey" (dict "auth" .Values.redis.auth "key" "REDIS_PASSWORD") }}
+            - name: REDIS_URL
+              value: "redis://:$(REDIS_PASSWORD)@{{ include "fim-one.redis.fullname" . }}:6379/0"
+            {{- else if .Values.externalRedis.existingSecret }}
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.externalRedis.existingSecret }}
+                  key: {{ .Values.externalRedis.existingSecretKey }}
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          startupProbe:
+            tcpSocket:
+              port: web
+            periodSeconds: {{ .Values.probes.startup.periodSeconds }}
+            failureThreshold: {{ .Values.probes.startup.failureThreshold }}
+          livenessProbe:
+            tcpSocket:
+              port: api
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+          readinessProbe:
+            httpGet:
+              path: /api/version
+              port: web
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+            - name: uploads
+              mountPath: /app/uploads
+            # Writable paths on a read-only root filesystem.
+            - name: scratch
+              mountPath: /tmp
+              subPath: tmp
+            - name: scratch
+              mountPath: /app/tmp
+              subPath: app-tmp
+            - name: scratch
+              mountPath: /home/fim
+              subPath: home
+            - name: scratch
+              mountPath: /app/frontend/.next-build/cache
+              subPath: next-cache
+      volumes:
+        - name: data
+          {{- if .Values.persistence.data.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.data.existingClaim | default (printf "%s-data" $fullname) }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: uploads
+          {{- if .Values.persistence.uploads.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.uploads.existingClaim | default (printf "%s-uploads" $fullname) }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: scratch
+          emptyDir:
+            sizeLimit: {{ .Values.scratch.sizeLimit }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

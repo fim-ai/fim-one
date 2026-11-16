@@ -61,6 +61,32 @@ _SAMPLE_DATA: dict[str, dict[str, Any]] = {
     "connector": {"connector_id": "c-1", "action_id": "a-1", "parameters": {"id": "{{input.q}}"}},
     "humanIntervention": {"title": "Approve", "assignee": "u-1", "timeout_hours": 2},
     "mcp": {"server_id": "s-1", "tool_name": "search", "parameters": {"q": "x"}},
+    "httpRequest": {
+        "method": "POST",
+        "url": "https://api.example.com/items",
+        "headers": [{"name": "Authorization", "value": "Bearer {{env.API_TOKEN}}"}],
+        "body": '{"q": "{{input.q}}"}',
+    },
+    "iteration": {
+        "items": "{{input.rows}}",
+        "concurrency": 2,
+        "on_item_error": "skip",
+        "step": {"type": "llm", "data": {"prompt_template": "Summarise {{item}}"}},
+    },
+    "variableAggregator": {
+        "mode": "object",
+        "sources": [{"name": "answer", "variable": "{{llm_1.output}}"}],
+    },
+    "textProcess": {"operation": "split", "input": "{{input.q}}", "separator": ","},
+    "intentClassifier": {
+        "query_template": "{{input.q}}",
+        "intents": [{"id": "refund", "name": "Refund", "description": "Wants money back"}],
+    },
+    "loop": {
+        "max_iterations": 3,
+        "until": {"variable": "output", "operator": "contains", "value": "DONE"},
+        "step": {"type": "llm", "data": {"prompt_template": "Improve: {{previous}}"}},
+    },
 }
 
 

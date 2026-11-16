@@ -42,6 +42,8 @@ class UsageLedger(Base):
         ),
         Index("ix_usage_ledger_org_created", "org_id", "created_at"),
         Index("ix_usage_ledger_source", "source_type", "source_id"),
+        # What an agent's owner reads: the ledger rows of their agents in a period.
+        Index("ix_usage_ledger_agent_created", "agent_id", "created_at"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))

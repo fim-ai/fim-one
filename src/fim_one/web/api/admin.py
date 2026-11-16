@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from fim_one.web.email import _smtp_configured
 from fim_one.web.exceptions import AppError
-from sqlalchemy import func, literal_column, or_, select, text, update as sa_update
+from sqlalchemy import delete as sa_delete, func, literal_column, or_, select, text, update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -31,7 +31,7 @@ from fim_one.core.usage import ledger as usage_ledger
 from fim_one.web.csv_safe import safe_writer
 from fim_one.db import get_session
 from fim_one.web.auth import get_current_admin, hash_password, hash_password_async
-from fim_one.db.models import Agent, Connector, ConnectorCallLog, Conversation, InviteCode, KnowledgeBase, MCPServer as MCPServerModel, Message, ModelConfig, Organization, SystemSetting, User
+from fim_one.db.models import Agent, Connector, ConnectorCallLog, Conversation, ConversationEvent, InviteCode, KnowledgeBase, MCPServer as MCPServerModel, Message, ModelConfig, Organization, SystemSetting, User
 from fim_one.db.models.billing import BillingPlan, Subscription
 from fim_one.db.models.review_log import ReviewLog
 from fim_one.web.schemas.billing import (
@@ -43,7 +43,7 @@ from fim_one.web.schemas.billing import (
 )
 from fim_one.web.schemas.common import ApiResponse, PaginatedResponse
 from fim_one.web.schemas.model_config import ModelConfigResponse
-from fim_one.web.services.call_log_stats import any_database, is_mcp, kind_of
+from fim_one.web.services.call_log_stats import any_database, is_mcp, kind_of, not_http
 from fim_one.web.services.user_deletion import is_reserved_username, purge_user_data
 from fim_one.web.services.verification_codes import clear_password_failures
 
@@ -491,7 +491,7 @@ async def get_connector_stats(
     """
     # Total calls
     total_result = await db.execute(
-        select(func.count()).select_from(ConnectorCallLog)
+        select(func.count()).select_from(ConnectorCallLog).where(not_http())
     )
     total_calls: int = total_result.scalar_one()
 
@@ -499,7 +499,7 @@ async def get_connector_stats(
     today = datetime.now(timezone.utc).date()
     today_result = await db.execute(
         select(func.count()).select_from(ConnectorCallLog).where(
-            func.date(ConnectorCallLog.created_at) == today
+            func.date(ConnectorCallLog.created_at) == today, not_http()
         )
     )
     today_calls: int = today_result.scalar_one()
@@ -508,7 +508,8 @@ async def get_connector_stats(
     if total_calls > 0:
         success_result = await db.execute(
             select(func.count()).select_from(ConnectorCallLog).where(
-                ConnectorCallLog.success == True  # noqa: E712
+                ConnectorCallLog.success == True,  # noqa: E712
+                not_http(),
             )
         )
         success_count: int = success_result.scalar_one()
@@ -519,7 +520,7 @@ async def get_connector_stats(
     # Average response time
     avg_result = await db.execute(
         select(func.avg(ConnectorCallLog.response_time_ms)).where(
-            ConnectorCallLog.response_time_ms.isnot(None)
+            ConnectorCallLog.response_time_ms.isnot(None), not_http()
         )
     )
     avg_response_time_ms = avg_result.scalar_one() or 0.0
@@ -534,6 +535,7 @@ async def get_connector_stats(
             ConnectorCallLog.connector_name,
             func.count().label("cnt"),
         )
+        .where(not_http())
         .group_by(
             is_mcp(),
             ConnectorCallLog.connector_id,
@@ -562,6 +564,7 @@ async def get_connector_stats(
             ConnectorCallLog.connector_name,
             func.count().label("cnt"),
         )
+        .where(not_http())
         .group_by(
             is_mcp(),
             ConnectorCallLog.action_name,
@@ -584,7 +587,7 @@ async def get_connector_stats(
             func.date(ConnectorCallLog.created_at).label("day"),
             func.count().label("cnt"),
         )
-        .where(ConnectorCallLog.created_at >= cutoff)
+        .where(ConnectorCallLog.created_at >= cutoff, not_http())
         .group_by(func.date(ConnectorCallLog.created_at))
         .order_by(func.date(ConnectorCallLog.created_at))
     )
@@ -1502,7 +1505,7 @@ async def list_call_log(
     size: int = Query(50, ge=1, le=200),
     user_id: str | None = None,
     org_id: str | None = None,
-    kind: str | None = Query(None, pattern="^(connector|database|mcp)$"),
+    kind: str | None = Query(None, pattern="^(connector|database|mcp|http)$"),
     resource_id: str | None = None,
     outcome: str | None = Query(None, pattern="^(success|failed)$"),
     date_from: str | None = None,
@@ -1510,7 +1513,8 @@ async def list_call_log(
     current_user: User = Depends(get_current_admin),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> PaginatedResponse:
-    """The calls tools made to connectors, databases and MCP servers, one row each.
+    """The calls tools made to connectors, databases and MCP servers, and the
+    requests of workflow HTTP Request steps (``http``), one row each.
 
     Newest first. A row says who, through which organization, what was
     called, the request line (no query string), the status and how long it
@@ -1989,6 +1993,9 @@ async def admin_delete_conversation(
     if conv is None:
         raise AppError("conversation_not_found", status_code=404)
 
+    await db.execute(
+        sa_delete(ConversationEvent).where(ConversationEvent.conversation_id == conv_id)
+    )
     await db.delete(conv)
     await db.commit()
 

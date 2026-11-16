@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import select
 
 from fim_one.core.assembly.credentials import address_is_private
-from fim_one.core.workflow.blueprint_v2 import node_type_of
+from fim_one.core.workflow.blueprint_v2 import node_type_of, sub_step_of
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -438,6 +438,10 @@ async def _resolve_workflow(
         resolved_type = node_type_of(node)
         if resolved_type is None:
             continue
+        # A step that runs another step depends on what that step uses.
+        held = sub_step_of(node)
+        if held is not None:
+            resolved_type, data = held
 
         field_specs = _WORKFLOW_NODE_REFS.get(resolved_type.value)
         if not field_specs:

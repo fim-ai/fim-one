@@ -22,6 +22,12 @@ const categoryColorMap: Record<string, string> = {
   connector: "bg-purple-500",
   humanIntervention: "bg-sky-500",
   mcp: "bg-violet-500",
+  httpRequest: "bg-cyan-500",
+  iteration: "bg-amber-500",
+  variableAggregator: "bg-lime-500",
+  textProcess: "bg-slate-500",
+  intentClassifier: "bg-pink-500",
+  loop: "bg-rose-500",
 }
 
 const runStatusStyles: Record<NodeRunStatus, { ring: string; extra: string }> = {

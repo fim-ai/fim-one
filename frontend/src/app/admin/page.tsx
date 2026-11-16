@@ -13,7 +13,7 @@ import {
   LayoutDashboard, Activity, Plug, Settings, Shield, Users, MessageSquare,
   HardDrive, Cpu, Lock, Key, Bot, BookOpen, FileText, BarChart3, Wrench,
   Building2, GitBranch, Sparkles, FlaskConical, KeyRound, ClipboardCheck,
-  Calendar, Bell, Scan, Webhook, Package, Store, Receipt, CreditCard,
+  Calendar, Bell, Scan, Webhook, Package, Store, Receipt, CreditCard, Repeat2, Server,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/contexts/auth-context"
@@ -33,6 +33,8 @@ import { AdminAgents } from "@/components/admin/admin-agents"
 import { AdminKnowledgeBases } from "@/components/admin/admin-knowledge-bases"
 import { AdminContent } from "@/components/admin/admin-content"
 import { AdminAnalytics } from "@/components/admin/admin-analytics"
+import { AdminAssetUsage } from "@/components/admin/admin-asset-usage"
+import { AdminMcpHub } from "@/components/admin/admin-mcp-hub"
 import { AdminTools } from "@/components/admin/admin-tools"
 import { AdminWorkflows } from "@/components/admin/admin-workflows"
 import { AdminOrganizations } from "@/components/admin/admin-organizations"
@@ -88,6 +90,7 @@ const NAV_GROUPS: NavGroup[] = [
       { key: "agents", icon: Bot },
       { key: "knowledgeBases", icon: BookOpen },
       { key: "connectors", icon: Plug },
+      { key: "mcpHub", icon: Server },
       { key: "skills", icon: Sparkles },
       { key: "workflows", icon: GitBranch },
       { key: "market", icon: Store },
@@ -109,6 +112,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: "operations",
     items: [
       { key: "analytics", icon: BarChart3 },
+      { key: "assetUsage", icon: Repeat2 },
       { key: "notifications", icon: Bell },
       { key: "audit", icon: Shield },
       { key: "storage", icon: HardDrive },
@@ -269,6 +273,8 @@ function AdminPanelContent() {
           {activeTab === "knowledgeBases" && <AdminKnowledgeBases />}
           {activeTab === "content" && <AdminContent />}
           {activeTab === "analytics" && <AdminAnalytics />}
+          {activeTab === "assetUsage" && <AdminAssetUsage />}
+          {activeTab === "mcpHub" && <AdminMcpHub />}
           {activeTab === "notifications" && <AdminNotifications />}
           {activeTab === "settings" && <AdminSettings />}
           {activeTab === "traces" && <AdminTraces />}

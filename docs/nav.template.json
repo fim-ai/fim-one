@@ -18,6 +18,7 @@
             "why",
             "quickstart",
             "deployment/production-compose",
+            "deployment/offline-install",
             "faq"
           ]
         },

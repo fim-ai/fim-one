@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from .blueprint_v2 import NODE_TYPE_NAMES, sub_step_of
 from .types import NodeType, WorkflowBlueprint
 
 if TYPE_CHECKING:
@@ -77,12 +78,17 @@ def _extract_references(blueprint: WorkflowBlueprint) -> list[_ExtractedRef]:
     refs: list[_ExtractedRef] = []
 
     for node in blueprint.nodes:
-        field_specs = _REFERENCE_FIELDS.get(node.type)
+        node_type, data = node.type, node.data
+        # A step that runs another step refers to what that step refers to.
+        held = sub_step_of({"type": NODE_TYPE_NAMES[node.type], "data": data})
+        if held is not None:
+            node_type, data = held
+        field_specs = _REFERENCE_FIELDS.get(node_type)
         if not field_specs:
             continue
 
         for field_name, resource_type in field_specs:
-            value = node.data.get(field_name)
+            value = data.get(field_name)
             # A field holds one id (``agent_id``) or a list (``kb_ids``).
             values = value if isinstance(value, list) else [value]
             for ref_id in values:
@@ -90,8 +96,8 @@ def _extract_references(blueprint: WorkflowBlueprint) -> list[_ExtractedRef]:
                     refs.append(
                         _ExtractedRef(
                             node_id=node.id,
-                            node_type=node.type.value,
-                            field_name=field_name,
+                            node_type=node_type.value,
+                            field_name=field_name if held is None else f"step.data.{field_name}",
                             referenced_id=ref_id.strip(),
                             resource_type=resource_type,
                         )

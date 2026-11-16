@@ -30,6 +30,7 @@ from typing import cast as _cast
 
 from fim_one.core.assembly.confirmation import ConfirmationService, record_decision
 from fim_one.core.assembly.errors import AssemblyRefusal
+from fim_one.core.conversation_events import QUESTION_ANSWERED, record_event
 from fim_one.core.assembly.principal import AuthMethod, Principal, resolve_principal
 from fim_one.db import get_session
 from fim_one.web.auth import get_current_user
@@ -306,6 +307,17 @@ async def answer_user_question(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Question is already {refreshed_status or 'gone'}.",
         )
+
+    await record_event(
+        row.conversation_id or payload.get("conversation_id"),
+        QUESTION_ANSWERED,
+        {
+            "question_id": confirmation_id,
+            "status": new_status,
+            "answers": answers,
+            "notes": notes,
+        },
+    )
 
     return QuestionAnswerResponse(
         status=new_status,

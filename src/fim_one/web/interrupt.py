@@ -43,16 +43,24 @@ class InterruptQueue:
     def __init__(self) -> None:
         self._queue: asyncio.Queue[InjectedMessage] = asyncio.Queue()
         self._recalled: set[str] = set()
+        # Ids put on the queue and neither drained nor recalled yet.
+        self._waiting: set[str] = set()
         self._lock = asyncio.Lock()
 
     def put(self, msg: InjectedMessage) -> None:
         self._queue.put_nowait(msg)
+        self._waiting.add(msg.id)
 
     async def recall(self, msg_id: str) -> bool:
-        """Mark a message as recalled. Returns True if the id was not already recalled."""
+        """Recall a message still waiting on the queue.
+
+        Returns True only when *msg_id* was put on this queue and has been
+        neither drained (the agent took it) nor recalled before.
+        """
         async with self._lock:
-            if msg_id in self._recalled:
+            if msg_id not in self._waiting:
                 return False
+            self._waiting.discard(msg_id)
             self._recalled.add(msg_id)
             return True
 
@@ -65,6 +73,7 @@ class InterruptQueue:
                     msg = self._queue.get_nowait()
                 except asyncio.QueueEmpty:
                     break
+                self._waiting.discard(msg.id)
                 if msg.id not in self._recalled:
                     result.append(msg)
             return result
@@ -99,7 +108,13 @@ class InterruptBroker(ABC):
 
     @abstractmethod
     async def recall(self, conversation_id: str, msg_id: str) -> bool:
-        """Recall a pending message. Returns True if delivered."""
+        """Recall a pending message.
+
+        True when the message was still waiting and is now recalled. A
+        broker that hands the recall to another process returns True when
+        that process was reached, without knowing whether the message was
+        still waiting there.
+        """
 
     @abstractmethod
     async def close(self) -> None:
