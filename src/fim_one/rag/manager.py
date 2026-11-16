@@ -12,6 +12,7 @@ from fim_one.core.reranker.base import BaseReranker
 from fim_one.rag.base import BaseRetriever, Document
 from fim_one.rag.chunking import MAX_CHUNK_SIZE, get_chunker
 from fim_one.rag.loaders import loader_for_extension
+from fim_one.rag.retrieval_log import record_retrieval
 from fim_one.rag.retriever.dense import DenseRetriever
 from fim_one.rag.retriever.hybrid import HybridRetriever
 from fim_one.rag.retriever.sparse import FTSRetriever
@@ -173,8 +174,13 @@ class KnowledgeBaseManager:
         user_id: str,
         top_k: int = 5,
         mode: str = "hybrid",
+        entry: str = "agent",
     ) -> list[Document]:
         """Retrieve documents from a knowledge base.
+
+        Each search that reads the knowledge base leaves one retrieval
+        event (:mod:`fim_one.rag.retrieval_log`); a search that fails, or
+        that the caller may not make, leaves none.
 
         Args:
             query: Search query.
@@ -184,6 +190,9 @@ class KnowledgeBaseManager:
                 caller's access (owner only — KBs are not shareable).
             top_k: Number of results.
             mode: Retrieval mode ("hybrid", "dense", or "fts").
+            entry: Where the search came from, for the retrieval event:
+                ``agent`` (a retrieval tool), ``workflow``, ``kb_test`` or
+                ``kb_chat``.
 
         Returns:
             List of relevant Document objects (empty if the caller cannot see
@@ -213,7 +222,9 @@ class KnowledgeBaseManager:
                 dense, sparse, reranker=self._reranker
             )
 
-        return await retriever.retrieve(query, top_k=top_k)
+        documents = await retriever.retrieve(query, top_k=top_k)
+        await record_retrieval(kb_id=kb_id, entry=entry, query=query, documents=documents)
+        return documents
 
     async def delete_document(
         self, *, kb_id: str, user_id: str, document_id: str

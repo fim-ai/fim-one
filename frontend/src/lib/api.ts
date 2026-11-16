@@ -17,6 +17,7 @@ import type {
   KBUpdate,
   KBDocumentResponse,
   KBRetrieveResult,
+  KBRetrievalStats,
   ChunkResponse,
   PaginatedChunks,
   PaginatedDocuments,
@@ -737,6 +738,12 @@ export const kbApi = {
         method: "POST",
         body: JSON.stringify({ query, top_k: topK }),
       },
+    ).then((r) => r.data),
+
+  // Retrieval statistics (owner only)
+  retrievalStats: (kbId: string, days = 30) =>
+    apiFetch<ApiResponse<KBRetrievalStats>>(
+      `/api/knowledge-bases/${kbId}/retrieval-stats?days=${days}`,
     ).then((r) => r.data),
 
   // AI Chat

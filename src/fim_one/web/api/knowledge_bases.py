@@ -25,6 +25,7 @@ from fim_one.web.services.quota_enforcer import get_metered_user
 from fim_one.web.exceptions import AppError
 from fim_one.web.deps import get_embedding, get_kb_manager
 from fim_one.db.models import KBDocument, KnowledgeBase, User
+from fim_one.rag.retrieval_log import MAX_WINDOW_DAYS, retrieval_stats
 from fim_one.web.schemas.common import ApiResponse, PaginatedResponse
 from fim_one.web.schemas.knowledge_base import (
     ChunkResponse,
@@ -1080,6 +1081,7 @@ async def retrieve_from_kb(
         user_id=current_user.id,
         top_k=body.top_k,
         mode=kb.retrieval_mode,
+        entry="kb_test",
     )
 
     results = [
@@ -1092,6 +1094,23 @@ async def retrieve_from_kb(
     ]
 
     return ApiResponse(data=results)
+
+
+@router.get("/{kb_id}/retrieval-stats", response_model=ApiResponse)
+async def kb_retrieval_stats(
+    kb_id: str,
+    days: int = Query(default=30, ge=1, le=MAX_WINDOW_DAYS),
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """How often the knowledge base was searched and how often nothing matched.
+
+    For whoever manages the knowledge base, which is its owner; anyone
+    else gets the same 404 as for one that does not exist.
+    """
+    await _get_owned_kb(kb_id, current_user.id, db)
+    stats = await retrieval_stats(db, kb_id, days)
+    return ApiResponse(data=stats.as_dict())
 
 
 # ── KB AI Chat ────────────────────────────────────────────────────
@@ -1204,6 +1223,7 @@ async def kb_ai_chat(
                 user_id=current_user.id,
                 top_k=5,
                 mode=kb.retrieval_mode,
+                entry="kb_chat",
             )
             if not documents:
                 return {

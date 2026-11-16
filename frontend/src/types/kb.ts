@@ -91,3 +91,18 @@ export interface DocumentCreate {
   filename: string
   content: string
 }
+
+export type KBRetrievalEntry = "agent" | "workflow" | "kb_test" | "kb_chat"
+
+export interface KBRetrievalStats {
+  days: number
+  total: number
+  zero_hits: number
+  zero_hit_rate: number
+  zero_hit_min_score: number
+  query_max_chars: number
+  zero_hit_queries_limit: number
+  daily: { date: string; total: number; zero_hits: number }[]
+  by_entry: { entry: KBRetrievalEntry; total: number; zero_hits: number }[]
+  zero_hit_queries: { query: string; count: number; last_at: string | null }[]
+}

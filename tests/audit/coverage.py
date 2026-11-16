@@ -650,6 +650,9 @@ OTHER_WRITERS: dict[str, str] = {
     "core/channels/expiry.py": "the expiry sweep; records confirmation.expire",
     "core/memory/db.py": "conversation messages: content",
     "core/usage/ledger.py": "the usage ledger (usage_ledger), its own table",
+    "rag/retrieval_log.py": (
+        "the knowledge base search record (kb_retrieval_events), its own table"
+    ),
     "core/tool/builtin/agent_builder.py": "builder tools, see TOOL_WRITERS",
     "core/tool/builtin/connector_builder.py": "builder tools, see TOOL_WRITERS",
     "core/tool/builtin/db_builder.py": "builder tools, see TOOL_WRITERS",

@@ -64,6 +64,7 @@ from fim_one.db.models.conversation import Conversation
 from fim_one.db.models.database_schema import DatabaseSchema
 from fim_one.db.models.email_verification import EmailVerification
 from fim_one.db.models.eval import EvalCase, EvalCaseResult, EvalDataset, EvalRun
+from fim_one.db.models.kb_retrieval_event import KBRetrievalEvent
 from fim_one.db.models.knowledge_base import KnowledgeBase
 from fim_one.db.models.login_history import LoginHistory
 from fim_one.db.models.organization import Organization, OrgMembership
@@ -480,6 +481,16 @@ async def purge_user_data(db: AsyncSession, user_id: str) -> PurgedUser:
     await db.execute(delete(EvalRun).where(EvalRun.user_id == user_id))
     await db.execute(delete(EvalCase).where(EvalCase.user_id == user_id))
     await db.execute(delete(EvalDataset).where(EvalDataset.user_id == user_id))
+
+    # Search records of the user's knowledge bases (they hold search text).
+    # The foreign key cascades too; this does not depend on it.
+    await db.execute(
+        delete(KBRetrievalEvent).where(
+            KBRetrievalEvent.kb_id.in_(
+                select(KnowledgeBase.id).where(KnowledgeBase.user_id == user_id)
+            )
+        )
+    )
 
     await db.execute(delete(ApiKey).where(ApiKey.user_id == user_id))
     await db.execute(
