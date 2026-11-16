@@ -204,7 +204,9 @@ _SECRET_HEADER_NAME = re.compile(
 _HEADER_NAME = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")
 # The password of a URL's user-info (``//user:password@host``). Only in the
 # address itself: a URL quoted in the path or the query is not looked at.
-_URL_PASSWORD = re.compile(r"^[^/?#]*://[^/?#@]*:([^/?#@]*)@")
+# The user-info runs to the last ``@`` before the path, as HTTP clients
+# read it, and the password from its first ``:``.
+_URL_PASSWORD = re.compile(r"^[^/?#]*://[^/?#:]*:([^/?#]*)@")
 
 
 def is_secret_header(name: str) -> bool:

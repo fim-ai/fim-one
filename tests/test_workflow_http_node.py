@@ -144,6 +144,8 @@ class TestSaving:
             # A variable for the user name does not make the password one.
             ({"url": "https://{{env.USER}}:hunter2@example.com/"}, "url"),
             ({"url": "{{env.SCHEME}}://user:hunter2@example.com/"}, "url"),
+            # An "@" in the user name does not hide the password after it.
+            ({"url": "http://a@u:hunter2@example.com/"}, "url"),
             ({"headers": [{"name": "Host", "value": "other.example.com"}]}, "headers.0.name"),
             ({"headers": [{"name": "content-length", "value": "5"}]}, "headers.0.name"),
             ({"headers": [{"name": "Transfer-Encoding", "value": "chunked"}]}, "headers.0.name"),
