@@ -47,6 +47,7 @@
   "warningSkillReferenceMissing": "Skill \"{skill}\" names an asset that is not in the bundle ({type} \"{name}\").",
   "warningSkillReferenceMissingUnnamed": "Skill \"{skill}\" names an asset that is not in the bundle ({type}).",
   "warningWorkflowReferenceUnresolved": "Workflow \"{workflow}\", step \"{node}\", names an asset that could not be found ({type}).",
+  "warningWorkflowReferenceNotEnabled": "Workflow \"{workflow}\", step \"{node}\", uses an imported {type} that is switched off until it is configured. Configure it, then switch it on.",
   "warningOther": "Note with code {code}.",
   "omittedTitle": "Left out by the exporter",
   "omittedDescription": "The bundle does not hold these assets.",

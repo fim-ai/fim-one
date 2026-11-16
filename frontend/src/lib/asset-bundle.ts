@@ -146,6 +146,7 @@ export type BundleWarningKey =
   | "warningSkillReferenceMissing"
   | "warningSkillReferenceMissingUnnamed"
   | "warningWorkflowReferenceUnresolved"
+  | "warningWorkflowReferenceNotEnabled"
   | "warningOther"
 
 /** Which message renders an import note; an unknown code gets the generic one. */
@@ -155,6 +156,8 @@ export function bundleWarningKey(warning: BundleImportWarning): BundleWarningKey
       return warning.args?.name ? "warningSkillReferenceMissing" : "warningSkillReferenceMissingUnnamed"
     case "workflow_reference_unresolved":
       return "warningWorkflowReferenceUnresolved"
+    case "workflow_reference_not_enabled":
+      return "warningWorkflowReferenceNotEnabled"
     default:
       return "warningOther"
   }

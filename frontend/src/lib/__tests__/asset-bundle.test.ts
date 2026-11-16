@@ -93,8 +93,10 @@ describe("import notes", () => {
     const workflow = bundleWarningKey({ code: "workflow_reference_unresolved", args: { workflow: "w", node: "n", type: "connector" } })
     expect(named).toBe("warningSkillReferenceMissing")
     expect(nameless).toBe("warningSkillReferenceMissingUnnamed")
+    const switchedOff = bundleWarningKey({ code: "workflow_reference_not_enabled", args: { workflow: "w", node: "n", type: "mcp_server" } })
     expect(workflow).toBe("warningWorkflowReferenceUnresolved")
-    for (const key of [named, nameless, workflow]) expect(messages).toHaveProperty(key)
+    expect(switchedOff).toBe("warningWorkflowReferenceNotEnabled")
+    for (const key of [named, nameless, workflow, switchedOff]) expect(messages).toHaveProperty(key)
   })
 
   it("an unknown code falls back to the generic message", () => {

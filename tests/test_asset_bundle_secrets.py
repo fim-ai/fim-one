@@ -1075,10 +1075,10 @@ class TestABundleWithNoSecretGoesOutAndComesBack:
             {"type": "connector", "name": "Helpdesk",
              "field": "actions[append_row].request_body_template.database_id"},
         ]
-        # The step that names the imported server, switched off, is noted.
+        # The step that names the imported server is told it is switched off.
         assert result["warnings"] == [
             {
-                "code": "workflow_reference_unresolved",
+                "code": "workflow_reference_not_enabled",
                 "args": {"workflow": "Daily triage", "node": "m1", "type": "mcp_server"},
             }
         ]

@@ -1787,7 +1787,9 @@ class ImportWarning:
     ``skill_reference_missing`` (``skill``, ``type``, ``name``): a skill
     names an asset that is not in the file. ``workflow_reference_unresolved``
     (``workflow``, ``node``, ``type``): a step names an asset that could
-    not be resolved.
+    not be resolved. ``workflow_reference_not_enabled`` (the same): a step
+    names an asset of the file that was imported switched off, until what
+    it needs is configured.
     """
 
     code: str
@@ -2359,9 +2361,14 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
                 detail=f"Workflow '{wf.name}' has a blueprint that cannot be read.",
             ) from None
         resolution = await resolve_blueprint_references(parsed, db, user.id)
+        imported_ids = set(new_ids.values())
         warnings.extend(
             ImportWarning(
-                "workflow_reference_unresolved",
+                # An asset of this file that is switched off until configured
+                # (an MCP server with values to fill in) is not missing.
+                "workflow_reference_not_enabled"
+                if missing.referenced_id in imported_ids
+                else "workflow_reference_unresolved",
                 {"workflow": wf.name, "node": missing.node_id, "type": missing.resource_type},
             )
             for missing in resolution.unresolved
