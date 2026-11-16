@@ -132,6 +132,7 @@
   "reviewSkillsLabel": "Skill Review",
   "reviewManagement": "Review Management",
   "auditLog": "Audit Log",
+  "identityProviders": "Identity Providers",
   "auditLogTitle": "Audit Log: {name}",
   "auditLogDescription": "Events that belong to this organization and the calls made through its agents and workflows. IP addresses and browsers are not shown here.",
   "auditEvents": "Events",

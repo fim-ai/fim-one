@@ -1,5 +1,7 @@
 export interface OAuthBindingInfo {
   provider: string
+  /** The provider's display name; `provider` is the id of a configured one. */
+  name?: string | null
   email?: string | null
   display_name?: string | null
   bound_at: string

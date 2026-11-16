@@ -107,6 +107,10 @@
   "llm_unknown_mode": "Unknown mode: {mode}.",
   "openapi_url_missing": "OpenAPI spec URL is required.",
 
+  "identity_provider_not_found": "Identity provider not found.",
+  "identity_provider_config_invalid": "A setting of the identity provider is not accepted.",
+  "identity_provider_url_blocked": "The provider address is not allowed.",
+  "identity_provider_flag_requires_admin": "Only a platform administrator can turn this on.",
   "oauth_provider_not_configured": "OAuth provider \"{provider}\" is not configured.",
   "oauth_bind_credentials_required": "Credentials required for OAuth binding.",
 

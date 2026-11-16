@@ -9,14 +9,29 @@ import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
 import { InputOTP, InputOTPGroup, InputOTPSlot, InputOTPSeparator } from "@/components/ui/input-otp"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Loader2, Globe, Sun, Moon, Check } from "lucide-react"
+import { Loader2, Globe, Sun, Moon, Check, KeyRound } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { APP_NAME, OAUTH_2FA_TOKEN_KEY, getApiBaseUrl, getApiDirectUrl } from "@/lib/constants"
-import { authApi, ApiError } from "@/lib/api"
+import { authApi, ApiError, type SignInProvider } from "@/lib/api"
 import { getErrorMessage } from "@/lib/error-utils"
 import { toast } from "sonner"
 import { useTheme } from "next-themes"
+
+/** Where the organization slug of `/login?org=` is kept for the tab. */
+const SSO_ORG_KEY = "fim_sso_org"
+
+/** Error codes a single sign-on attempt comes back with, and their messages. */
+const SSO_ERROR_KEYS: Record<string, string> = {
+  sso_failed: "ssoFailed",
+  sso_timeout: "oauthTimeout",
+  sso_provider_error: "ssoProviderError",
+  sso_provider_unavailable: "ssoProviderUnavailable",
+  sso_account_not_found: "ssoAccountNotFound",
+  sso_email_required: "ssoEmailRequired",
+  sso_account_conflict: "ssoAccountConflict",
+  account_disabled: "accountDisabled",
+}
 
 const LANGUAGE_OPTIONS = [
   { value: "auto", label: "Auto" },
@@ -109,6 +124,7 @@ function LoginPageInner() {
 
   // OAuth state
   const [oauthProviders, setOauthProviders] = useState<string[]>([])
+  const [ssoProviders, setSsoProviders] = useState<SignInProvider[]>([])
 
   // Redirect if already logged in (also fires after login/register when user state updates)
   useEffect(() => {
@@ -202,6 +218,8 @@ function LoginPageInner() {
       toast.error(t("oauthRegistrationDisabled"))
     } else if (error === "feishu_email_required") {
       toast.error(t("feishuEmailRequired"))
+    } else if (error in SSO_ERROR_KEYS) {
+      toast.error(t(SSO_ERROR_KEYS[error]))
     } else {
       toast.error(error)
     }
@@ -225,6 +243,30 @@ function LoginPageInner() {
       .catch(() => {
         // Silently ignore — OAuth buttons simply won't appear
       })
+  }, [])
+
+  // Fetch the single sign-on providers. An organization's own providers are
+  // offered when the page was opened for it (/login?org=<slug>); the slug is
+  // kept for the tab, so a failed sign-in that comes back without it still
+  // shows them.
+  useEffect(() => {
+    let org = searchParams.get("org")
+    try {
+      if (org) sessionStorage.setItem(SSO_ORG_KEY, org)
+      else org = sessionStorage.getItem(SSO_ORG_KEY)
+    } catch {
+      // No session storage: the instance-wide providers are still offered.
+    }
+    const query = org ? `?org=${encodeURIComponent(org)}` : ""
+    fetch(`${getApiBaseUrl()}/api/auth/sso/providers${query}`)
+      .then((res) => (res.ok ? res.json() : { providers: [] }))
+      .then((data) => {
+        if (Array.isArray(data.providers)) setSsoProviders(data.providers)
+      })
+      .catch(() => {
+        // Silently ignore: the buttons simply won't appear
+      })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // Resend countdown timer (registration)
@@ -595,6 +637,35 @@ function LoginPageInner() {
               {t("loginSubtitle")}
             </p>
           </div>
+
+          {/* Single sign-on: offered whatever the registration mode; whether a
+              first sign-in creates an account is the provider's own setting */}
+          {ssoProviders.length > 0 && (
+            <>
+              <div className="space-y-2">
+                {ssoProviders.map((provider) => (
+                  <Button
+                    key={provider.id}
+                    variant="outline"
+                    className="w-full"
+                    onClick={() => {
+                      const redirect = searchParams.get("redirect")
+                      if (redirect) sessionStorage.setItem("fim_oauth_redirect", redirect)
+                      window.location.href = `${getApiDirectUrl()}/api/auth/sso/${provider.id}/authorize`
+                    }}
+                  >
+                    <KeyRound className="mr-2 h-4 w-4" />
+                    {t("continueWithSso", { name: provider.name })}
+                  </Button>
+                ))}
+              </div>
+              <div className="flex items-center gap-3 my-3">
+                <span className="h-px flex-1 bg-border" />
+                <span className="text-xs text-muted-foreground uppercase">{t("orDivider")}</span>
+                <span className="h-px flex-1 bg-border" />
+              </div>
+            </>
+          )}
 
           {/* OAuth Buttons — only in open registration mode; invite/disabled hides them to prevent bypassing invite codes */}
           {oauthProviders.length > 0 && registrationMode === "open" && (

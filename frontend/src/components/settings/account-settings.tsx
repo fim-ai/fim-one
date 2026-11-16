@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useTranslations, useLocale } from "next-intl"
 import { SecurityEventsSection } from "@/components/settings/security-events-section"
-import { Copy, Check, Download, Loader2, Monitor, ShieldCheck, ShieldOff } from "lucide-react"
+import { Copy, Check, Download, Loader2, Monitor, ShieldCheck, ShieldOff, KeyRound } from "lucide-react"
 import { useDateFormatter } from "@/hooks/use-date-formatter"
 import { QRCodeSVG } from "qrcode.react"
 import { Input } from "@/components/ui/input"
@@ -208,6 +208,36 @@ function OAuthBindingsSection({ user, onUnbind, onConnect }: { user: UserInfo; o
             </div>
           )
         })}
+        {/* Links made by signing in through a configured identity provider.
+            They are managed by whoever administers that provider. */}
+        {bindings
+          .filter((b) => !(SUPPORTED_PROVIDERS as readonly string[]).includes(b.provider))
+          .map((binding) => (
+            <div key={binding.provider} className="flex items-center gap-3 rounded-md border p-3">
+              <KeyRound className="h-5 w-5 text-muted-foreground" />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-medium truncate">
+                    {binding.name ?? binding.provider}
+                  </span>
+                  <Badge
+                    variant="secondary"
+                    className="text-[10px] bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
+                  >
+                    {t("connected")}
+                  </Badge>
+                </div>
+                {binding.email && (
+                  <p className="text-xs text-muted-foreground truncate">{binding.email}</p>
+                )}
+                {binding.bound_at && (
+                  <p className="text-xs text-muted-foreground">
+                    {t("bound", { date: formatDate(binding.bound_at) })}
+                  </p>
+                )}
+              </div>
+            </div>
+          ))}
       </div>
     </div>
   )

@@ -22,8 +22,10 @@ import {
   Loader2,
   RefreshCw,
   ScrollText,
+  Fingerprint,
 } from "lucide-react"
 import { OrgAuditSheet } from "@/components/settings/org-audit-sheet"
+import { OrgIdentityProvidersSheet } from "@/components/settings/org-identity-providers-sheet"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -1131,9 +1133,10 @@ interface OrgCardProps {
   onManageReviews: (org: UserOrg) => void
   onViewReviewHistory: (org: UserOrg) => void
   onViewAuditLog: (org: UserOrg) => void
+  onManageIdentityProviders: (org: UserOrg) => void
 }
 
-function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageReviews, onViewReviewHistory, onViewAuditLog }: OrgCardProps) {
+function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageReviews, onViewReviewHistory, onViewAuditLog, onManageIdentityProviders }: OrgCardProps) {
   const t = useTranslations("organizations")
   const tc = useTranslations("common")
 
@@ -1265,6 +1268,12 @@ function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageRevi
             </DropdownMenuItem>
           )}
           {isAdminOrOwner && (
+            <DropdownMenuItem onClick={() => onManageIdentityProviders(org)}>
+              <Fingerprint className="mr-2 h-4 w-4" />
+              {t("identityProviders")}
+            </DropdownMenuItem>
+          )}
+          {isAdminOrOwner && (
             <DropdownMenuItem onClick={() => onEdit(org)}>
               <Settings className="mr-2 h-4 w-4" />
               {tc("edit")}
@@ -1325,6 +1334,7 @@ export function OrganizationSettings() {
   const [reviewHistoryTarget, setReviewHistoryTarget] = useState<UserOrg | null>(null)
   const [reviewHistoryOpen, setReviewHistoryOpen] = useState(false)
   const [auditTarget, setAuditTarget] = useState<UserOrg | null>(null)
+  const [identityTarget, setIdentityTarget] = useState<UserOrg | null>(null)
 
   const loadOrgs = useCallback(async () => {
     setLoading(true)
@@ -1434,6 +1444,7 @@ export function OrganizationSettings() {
               onManageReviews={handleManageReviews}
               onViewReviewHistory={handleViewReviewHistory}
               onViewAuditLog={setAuditTarget}
+              onManageIdentityProviders={setIdentityTarget}
             />
           ))}
         </div>
@@ -1525,6 +1536,13 @@ export function OrganizationSettings() {
         open={auditTarget !== null}
         onClose={() => setAuditTarget(null)}
         org={auditTarget}
+      />
+
+      {/* Identity providers sheet */}
+      <OrgIdentityProvidersSheet
+        open={identityTarget !== null}
+        onClose={() => setIdentityTarget(null)}
+        org={identityTarget}
       />
     </div>
   )
