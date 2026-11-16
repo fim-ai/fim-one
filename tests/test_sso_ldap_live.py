@@ -157,6 +157,21 @@ class TestDirectory:
         assert sso_ldap.verify(unit.config, located, "") is False
         assert sso_ldap.locate(unit.config, _BIND_PASSWORD, "nobody", internal_ok=True) is None
 
+    def test_the_decoy_bind_reaches_the_directory_and_is_refused(
+        self, unit: Unit, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        answers: list[Any] = []
+        real = sso_ldap._connect
+
+        def connect(server: Any, config: dict[str, Any], user: str, password: str) -> Any:
+            answers.append((user, real(server, config, user, password)))
+            return answers[-1][1]
+
+        monkeypatch.setattr(sso_ldap, "_connect", connect)
+        sso_ldap.decoy_bind(unit.config, "some-password", internal_ok=True)
+
+        assert answers == [(f"{sso_ldap.DECOY_RDN},{unit.dn}", None)]
+
     def test_an_unreachable_directory_is_an_error(
         self, unit: Unit, monkeypatch: pytest.MonkeyPatch
     ) -> None:

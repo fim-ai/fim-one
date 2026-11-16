@@ -950,6 +950,10 @@ async def ldap_sign_in(
         await db.commit()
         raise AppError("sso_provider_error", status_code=502) from exc
     if located is None:
+        # As long as a known name with a wrong password takes.
+        await asyncio.to_thread(
+            sso_ldap.decoy_bind, config, body.password, internal_ok=internal_ok(provider)
+        )
         raise await _refuse("wrong_password")
 
     if limit:
@@ -964,6 +968,10 @@ async def ldap_sign_in(
         )
         await db.commit()
         if entry_unit is None:
+            # Not told apart from an unknown name by how long it takes.
+            await asyncio.to_thread(
+                sso_ldap.decoy_bind, config, body.password, server=located.server
+            )
             raise await _refuse("account_locked")
         units.append(entry_unit)
 

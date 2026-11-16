@@ -336,6 +336,39 @@ def verify(config: dict[str, Any], located: Located, password: str) -> bool:
     return True
 
 
+# The entry bound as when a name finds nobody. No directory holds it, so the
+# bind fails; it is there so that an unknown name costs the directory the
+# same round trip as a known one with a wrong password.
+DECOY_RDN = "cn=fim-one-no-such-entry"
+
+
+def decoy_bind(
+    config: dict[str, Any],
+    password: str,
+    *,
+    server: Any = None,
+    internal_ok: bool = False,
+) -> None:
+    """Bind once as an entry that does not exist, and forget the answer.
+
+    For a sign-in that will be refused without asking the directory about
+    the password (the name found nobody, or its entry is over its limit):
+    the attempt takes as long as one that did ask. Never raises.
+    """
+    if not password:
+        return
+    base = str(config.get("user_base_dn", "")).strip()
+    decoy = f"{DECOY_RDN},{base}" if base else DECOY_RDN
+    try:
+        target = server if server is not None else _server(config, internal_ok)
+        connection = _connect(target, config, decoy, password)
+    except Exception:  # noqa: BLE001 - the answer is never used
+        logger.debug("LDAP decoy bind failed", exc_info=True)
+        return
+    if connection is not None:
+        _close(connection)
+
+
 def authenticate(
     config: dict[str, Any],
     secret: str | None,

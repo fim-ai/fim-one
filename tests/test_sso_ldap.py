@@ -46,6 +46,8 @@ class Directory:
     # Whether each call was made for a provider that may be internal.
     internal_ok: list[bool] = field(default_factory=list)
     asked: list[tuple[str, str]] = field(default_factory=list)
+    # Passwords sent in a bind as the entry that does not exist.
+    decoys: list[str] = field(default_factory=list)
 
     def add(self, username: str, password: str = "pw-of-" + "x", **fields: Any) -> None:
         self.people[username] = (
@@ -75,6 +77,9 @@ class Directory:
         if entry is None:
             return None
         return sso_ldap.Located(dn=f"uid={name},{_CONFIG['user_base_dn']}", identity=entry[1])
+
+    def decoy_bind(self, config: dict[str, Any], password: str, **_: Any) -> None:
+        self.decoys.append(password)
 
     def verify(self, config: dict[str, Any], located: sso_ldap.Located, password: str) -> bool:
         self.asked.append((located.identity.subject, password))
@@ -108,6 +113,7 @@ def directory() -> Iterator[Directory]:
         patch.object(sso_ldap, "available", lambda: True),
         patch.object(sso_ldap, "locate", d.locate),
         patch.object(sso_ldap, "verify", d.verify),
+        patch.object(sso_ldap, "decoy_bind", d.decoy_bind),
         patch.object(sso_ldap, "lookup_subjects", d.lookup_subjects),
         patch.object(sso_ldap, "probe", d.probe),
     ):
@@ -178,6 +184,30 @@ class TestSignIn:
         await stage.sign_in("ada", "ada-password")
         (row,) = await stage.world.events("auth.sso_signup_limited")
         assert row.target_id == stage.provider.id
+
+    async def test_an_unknown_name_still_costs_the_directory_a_bind(
+        self, stage: Stage, directory: Directory
+    ) -> None:
+        """So that it takes as long as a known name with a wrong password."""
+        await stage.sign_in("nobody", "guess-1", expect=401)
+        await stage.sign_in("ada", "guess-2", expect=401)
+
+        assert directory.decoys == ["guess-1"]
+        assert directory.asked == [("ada", "guess-2")]
+
+    async def test_an_entry_over_its_limit_costs_a_bind_too(
+        self, stage: Stage, directory: Directory
+    ) -> None:
+        for n in range(5):
+            await stage.sign_in("ada", f"wrong-{n}", expect=401)
+        directory.asked.clear()
+        directory.aliases["ada@example.test"] = "ada"
+
+        # Another name of the entry: past the per-name count, stopped by the entry's.
+        await stage.sign_in("ada@example.test", "ada-password", expect=401)
+
+        assert directory.asked == []
+        assert directory.decoys == ["ada-password"]
 
     async def test_the_right_password_creates_the_account_and_signs_in(
         self, stage: Stage
