@@ -62,6 +62,7 @@ describe("getNodeOutputVariables", () => {
       mcp: ["{{mcp_1.mcp_result}}"],
       httpRequest: ["{{httpRequest_1.http_result}}"],
       iteration: ["{{iteration_1.batch_result}}"],
+      variableAggregator: ["{{variableAggregator_1.aggregated}}"],
     })
   })
 })

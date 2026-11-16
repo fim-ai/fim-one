@@ -54,6 +54,11 @@ exports[`serializeBlueprint > produces a v2 blueprint (snapshot) 1`] = `
       "source": "httpRequest_1",
       "target": "iteration_1",
     },
+    {
+      "id": "e10",
+      "source": "iteration_1",
+      "target": "variableAggregator_1",
+    },
   ],
   "nodes": [
     {
@@ -224,6 +229,21 @@ exports[`serializeBlueprint > produces a v2 blueprint (snapshot) 1`] = `
         "y": 0,
       },
       "type": "iteration",
+    },
+    {
+      "data": {
+        "label": "variableAggregator step",
+        "mode": "first",
+        "note": "editor note",
+        "output_variable": "aggregated",
+        "sources": [],
+      },
+      "id": "variableAggregator_1",
+      "position": {
+        "x": 2200,
+        "y": 0,
+      },
+      "type": "variableAggregator",
     },
   ],
   "schema_version": 2,

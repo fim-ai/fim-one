@@ -28,3 +28,7 @@ BATCH_MAX_CONCURRENCY: Final = 5
 # All the items' outputs together, as JSON. They are kept in the run's
 # variables, which a suspended run stores.
 BATCH_MAX_OUTPUT_BYTES: Final = 2 * 1024 * 1024  # 2 MB
+
+# -- Variable Aggregator step -------------------------------------------------
+
+AGGREGATOR_MAX_SOURCES: Final = 50

@@ -334,4 +334,37 @@ describe("node settings forms", () => {
       data: { method: "GET", url: "", headers: [], body: "" },
     })
   })
+
+  it("Variable Aggregator: adds, edits and removes variables", () => {
+    const { setField } = renderForm("variableAggregator", {
+      ...defaultNodeData("variableAggregator"),
+      sources: [{ name: "", variable: "{{llm_1.output}}" }],
+    })
+    fireEvent.click(screen.getByRole("button", { name: workflows.configAggregatorAddSource }))
+    expect(setField).toHaveBeenLastCalledWith("sources", [
+      { name: "", variable: "{{llm_1.output}}" },
+      { name: "", variable: "" },
+    ])
+    fireEvent.change(screen.getByLabelText(shown(workflows.configAggregatorSourceVariable)), {
+      target: { value: "{{llm_2.output}}" },
+    })
+    expect(setField).toHaveBeenLastCalledWith("sources", [{ name: "", variable: "{{llm_2.output}}" }])
+    // Names are asked for in object mode only.
+    expect(screen.queryByLabelText(workflows.configAggregatorSourceName)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: workflows.configAggregatorRemoveSource }))
+    expect(setField).toHaveBeenLastCalledWith("sources", [])
+  })
+
+  it("Variable Aggregator: object mode flags a missing or repeated name in place", () => {
+    renderForm("variableAggregator", {
+      mode: "object",
+      sources: [
+        { name: "a", variable: "{{llm_1.output}}" },
+        { name: "a", variable: "{{llm_2.output}}" },
+        { name: "", variable: "{{llm_3.output}}" },
+      ],
+    })
+    expect(screen.getAllByText(workflows.configAggregatorNameError_duplicate)).toHaveLength(2)
+    expect(screen.getAllByText(workflows.configAggregatorNameError_invalid)).toHaveLength(1)
+  })
 })

@@ -25,6 +25,7 @@ class NodeType(str, Enum):
     MCP = "MCP"
     HTTP_REQUEST = "HTTP_REQUEST"
     ITERATION = "ITERATION"
+    VARIABLE_AGGREGATOR = "VARIABLE_AGGREGATOR"
 
 
 class NodeStatus(str, Enum):

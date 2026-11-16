@@ -33,6 +33,7 @@ from pydantic import (
 )
 
 from .limits import (
+    AGGREGATOR_MAX_SOURCES,
     BATCH_MAX_CONCURRENCY,
     HTTP_DEFAULT_RESPONSE_BYTES,
     HTTP_DEFAULT_TIMEOUT_SECONDS,
@@ -58,6 +59,7 @@ NODE_TYPE_NAMES: dict[NodeType, str] = {
     NodeType.MCP: "mcp",
     NodeType.HTTP_REQUEST: "httpRequest",
     NodeType.ITERATION: "iteration",
+    NodeType.VARIABLE_AGGREGATOR: "variableAggregator",
 }
 NODE_TYPES_BY_NAME: dict[str, NodeType] = {v: k for k, v in NODE_TYPE_NAMES.items()}
 
@@ -355,6 +357,53 @@ def sub_step_of(raw_node: Any) -> tuple[NodeType, dict[str, Any]] | None:
     return step_type, step_data if isinstance(step_data, dict) else {}
 
 
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+class AggregatorSource(BaseModel):
+    """One variable to take: a reference (``{{llm_1.output}}``) and, for
+    ``object`` mode, the key its value is put under."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = ""
+    variable: str = ""
+
+
+class VariableAggregatorNodeData(NodeDataBase):
+    """Bring the outputs of several branches together.
+
+    - ``first``: the first source that has a value (after a branch, the
+      variable of whichever branch ran);
+    - ``list``: the values of the sources that have one, in order;
+    - ``object``: every source under its ``name`` (``None`` without a value).
+    """
+
+    mode: Literal["first", "list", "object"] = "first"
+    sources: list[AggregatorSource] = Field(
+        default_factory=list, max_length=AGGREGATOR_MAX_SOURCES
+    )
+
+    @field_validator("sources")
+    @classmethod
+    def _object_keys_are_names(
+        cls, sources: list[AggregatorSource], info: ValidationInfo
+    ) -> list[AggregatorSource]:
+        if info.data.get("mode") != "object":
+            return sources
+        seen: set[str] = set()
+        for source in sources:
+            if not _NAME.fullmatch(source.name):
+                raise ValueError(
+                    "in object mode every variable needs a name of letters, digits and "
+                    f"underscores, not starting with a digit (got '{source.name}')"
+                )
+            if source.name in seen:
+                raise ValueError(f"the name '{source.name}' is used twice")
+            seen.add(source.name)
+        return sources
+
+
 class Position(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -424,6 +473,11 @@ class IterationNode(_NodeBase):
     data: IterationNodeData = Field(default_factory=IterationNodeData)
 
 
+class VariableAggregatorNode(_NodeBase):
+    type: Literal["variableAggregator"]
+    data: VariableAggregatorNodeData = Field(default_factory=VariableAggregatorNodeData)
+
+
 WorkflowNodeV2 = Annotated[
     StartNode
     | EndNode
@@ -435,7 +489,8 @@ WorkflowNodeV2 = Annotated[
     | HumanInterventionNode
     | MCPNode
     | HttpRequestNode
-    | IterationNode,
+    | IterationNode
+    | VariableAggregatorNode,
     Field(discriminator="type"),
 ]
 
@@ -452,6 +507,7 @@ NODE_MODELS: dict[str, type[_NodeBase]] = {
     "mcp": MCPNode,
     "httpRequest": HttpRequestNode,
     "iteration": IterationNode,
+    "variableAggregator": VariableAggregatorNode,
 }
 
 

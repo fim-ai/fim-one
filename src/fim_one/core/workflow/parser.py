@@ -374,6 +374,13 @@ def validate_blueprint(blueprint: WorkflowBlueprint) -> list[BlueprintWarning]:
                     code="missing_step",
                     message="Batch node has no step to run for each item",
                 ))
+        elif node.type == NodeType.VARIABLE_AGGREGATOR:
+            if not node.data.get("sources"):
+                warnings.append(BlueprintWarning(
+                    node_id=node.id,
+                    code="missing_sources",
+                    message="Variable Aggregator node has no variables to read",
+                ))
         elif node.type == NodeType.MCP:
             if not node.data.get("server_id"):
                 warnings.append(BlueprintWarning(

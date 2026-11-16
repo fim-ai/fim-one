@@ -73,6 +73,10 @@ _SAMPLE_DATA: dict[str, dict[str, Any]] = {
         "on_item_error": "skip",
         "step": {"type": "llm", "data": {"prompt_template": "Summarise {{item}}"}},
     },
+    "variableAggregator": {
+        "mode": "object",
+        "sources": [{"name": "answer", "variable": "{{llm_1.output}}"}],
+    },
 }
 
 

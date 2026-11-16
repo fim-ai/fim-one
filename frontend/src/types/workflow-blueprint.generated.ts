@@ -27,6 +27,11 @@ export interface AgentSubStep {
   data?: AgentNodeData
 }
 
+export interface AggregatorSource {
+  name?: string
+  variable?: string
+}
+
 export interface BranchCondition {
   id: string
   label?: string
@@ -281,6 +286,24 @@ export interface StartVariable {
   description?: string | null
 }
 
+export interface VariableAggregatorNode {
+  id: string
+  position?: Position
+  type: "variableAggregator"
+  data?: VariableAggregatorNodeData
+}
+
+export interface VariableAggregatorNodeData {
+  label?: string | null
+  output_variable?: string | null
+  error_strategy?: "stop_workflow" | "continue" | "fail_branch"
+  timeout_ms?: number | null
+  retry_count?: number
+  retry_delay_ms?: number
+  mode?: "first" | "list" | "object"
+  sources?: Array<AggregatorSource>
+}
+
 export interface Viewport {
   x?: number
   y?: number
@@ -297,7 +320,7 @@ export interface WorkflowEdgeV2 {
 
 export interface BlueprintV2 {
   schema_version?: 2
-  nodes?: Array<StartNode | EndNode | LLMNode | ConditionBranchNode | AgentNode | KnowledgeRetrievalNode | ConnectorNode | HumanInterventionNode | MCPNode | HttpRequestNode | IterationNode>
+  nodes?: Array<StartNode | EndNode | LLMNode | ConditionBranchNode | AgentNode | KnowledgeRetrievalNode | ConnectorNode | HumanInterventionNode | MCPNode | HttpRequestNode | IterationNode | VariableAggregatorNode>
   edges?: Array<WorkflowEdgeV2>
   viewport?: Viewport
   variables?: Array<Record<string, unknown>> | null
@@ -315,6 +338,7 @@ export type WorkflowNodeV2 =
   | MCPNode
   | HttpRequestNode
   | IterationNode
+  | VariableAggregatorNode
 
 export type WorkflowNodeV2Type = WorkflowNodeV2["type"]
 
@@ -331,6 +355,7 @@ export interface NodeDataByType {
   mcp: MCPNodeData
   httpRequest: HttpRequestNodeData
   iteration: IterationNodeData
+  variableAggregator: VariableAggregatorNodeData
 }
 
 export const WORKFLOW_NODE_V2_TYPES: readonly WorkflowNodeV2Type[] = [
@@ -345,4 +370,5 @@ export const WORKFLOW_NODE_V2_TYPES: readonly WorkflowNodeV2Type[] = [
   "mcp",
   "httpRequest",
   "iteration",
+  "variableAggregator",
 ] as const

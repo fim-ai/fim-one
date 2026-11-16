@@ -38,6 +38,7 @@ export const DEFAULT_NODE_DATA: { [K in WorkflowNodeV2Type]: NodeDataByType[K] }
   mcp: { server_id: "", tool_name: "", parameters: {}, output_variable: "mcp_result" },
   httpRequest: {"method": "GET", "url": "", "headers": [], "body": "", "output_variable": "http_result"},
   iteration: {"items": "", "step": null, "concurrency": 1, "on_item_error": "stop", "output_variable": "batch_result"},
+  variableAggregator: {"mode": "first", "sources": [], "output_variable": "aggregated"},
 }
 
 /** Fresh, mutable copy of a node type's default data. */

@@ -17,6 +17,7 @@ import {
   Cable,
   Globe,
   Repeat,
+  Combine,
 } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
@@ -58,6 +59,7 @@ export const categories: NodePaletteCategory[] = [
     items: [
       { type: "conditionBranch", icon: <GitBranch className="h-3.5 w-3.5" />, color: "text-orange-500" },
       { type: "iteration", icon: <Repeat className="h-3.5 w-3.5" />, color: "text-amber-500" },
+      { type: "variableAggregator", icon: <Combine className="h-3.5 w-3.5" />, color: "text-lime-500" },
     ],
   },
   {

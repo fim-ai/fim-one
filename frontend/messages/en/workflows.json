@@ -918,5 +918,23 @@
   "configSectionHeldStep": "Step to run",
   "configHeldStepType": "Step type",
   "configHeldStepTypePlaceholder": "Choose a step...",
-  "configBatchStepHint": "Runs once per item. Use '{{item}}' for the current item ('{{item.name}}' for one of its fields) and '{{index}}' for its position, from 0. The step cannot wait for a person: an action that requires confirmation fails its item."
+  "configBatchStepHint": "Runs once per item. Use '{{item}}' for the current item ('{{item.name}}' for one of its fields) and '{{index}}' for its position, from 0. The step cannot wait for a person: an action that requires confirmation fails its item.",
+
+  "nodeType_variableAggregator": "Variable Aggregator",
+  "nodeDesc_variableAggregator": "Merge the outputs of several branches",
+  "configSectionAggregate": "Aggregate",
+  "configAggregatorMode": "Mode",
+  "configAggregatorMode_first": "First with a value",
+  "configAggregatorMode_list": "List of values",
+  "configAggregatorMode_object": "Named values",
+  "configAggregatorModeHint_first": "The first variable below that has a value. After a branch, list the output of each path here.",
+  "configAggregatorModeHint_list": "The values of the variables below that have one, in order.",
+  "configAggregatorModeHint_object": "An object with each variable under its name; a variable without a value is null.",
+  "configAggregatorSources": "Variables",
+  "configAggregatorAddSource": "Add variable",
+  "configAggregatorRemoveSource": "Remove variable",
+  "configAggregatorSourceName": "Name",
+  "configAggregatorSourceVariable": "'{{node_id.output}}'",
+  "configAggregatorNameError_invalid": "Use letters, digits and underscores; do not start with a digit.",
+  "configAggregatorNameError_duplicate": "This name is used twice."
 }

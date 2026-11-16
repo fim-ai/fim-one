@@ -2174,6 +2174,7 @@ class MCPExecutor:
 
 
 # The executors below live in their own modules and use the helpers above.
+from .aggregator_node import VariableAggregatorExecutor  # noqa: E402
 from .http_node import HttpRequestExecutor  # noqa: E402
 from .iteration_node import IterationExecutor  # noqa: E402
 
@@ -2189,6 +2190,7 @@ EXECUTOR_REGISTRY: dict[NodeType, type[NodeExecutor]] = {
     NodeType.MCP: MCPExecutor,
     NodeType.HTTP_REQUEST: HttpRequestExecutor,
     NodeType.ITERATION: IterationExecutor,
+    NodeType.VARIABLE_AGGREGATOR: VariableAggregatorExecutor,
 }
 
 
