@@ -1,0 +1,34 @@
+# Offline install: run docker-compose.yml from the images of the offline
+# bundle instead of building them, and never pull. Used on top of
+# docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.offline.yml up -d --no-build
+#
+# install.sh puts COMPOSE_FILE=docker-compose.yml:docker-compose.offline.yml
+# into a new .env, so plain `docker compose ...` commands use both files.
+# scripts/build-offline-bundle.sh replaces __FIM_ONE_TAG__ with the bundle's
+# image tag when it copies this file.
+
+services:
+  sandbox:
+    image: fim-sandbox:python
+    pull_policy: never
+
+  docker-socket-proxy:
+    # The proxy runs from the application image.
+    image: fim-one:__FIM_ONE_TAG__
+    pull_policy: never
+    environment:
+      # A missing sandbox image is refused at once instead of attempting a
+      # pull that cannot succeed without network access.
+      SANDBOX_PROXY_ALLOW_PULL: "false"
+
+  fim-one:
+    image: fim-one:__FIM_ONE_TAG__
+    pull_policy: never
+
+  postgres:
+    pull_policy: never
+
+  redis:
+    pull_policy: never
