@@ -12,6 +12,7 @@ provider sits on the internal network names its hosts in
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import logging
@@ -32,6 +33,9 @@ from fim_one.core.security.ssrf import get_safe_async_client, validate_url
 logger = logging.getLogger(__name__)
 
 _HTTP_TIMEOUT = httpx.Timeout(8.0, connect=3.0)
+# How long one request to a provider may take in all, however slowly the
+# answer trickles in. The per-read timeout above restarts with every byte.
+_REQUEST_DEADLINE_SECONDS = 10.0
 
 # Signature algorithms accepted on an ID token. Asymmetric only: an HMAC
 # token would be "signed" with the client secret, and ``none`` is no
@@ -45,6 +49,12 @@ _ID_TOKEN_ALGORITHMS = (
 
 _DISCOVERY_TTL_SECONDS = 600
 _MAX_RESPONSE_BYTES = 512 * 1024
+# How long a failed read of a discovery document or key set is remembered.
+# Until then the same failure is answered without asking the provider again:
+# sign-in and logout endpoints are open to anyone, and each call would
+# otherwise be an outbound request.
+_FAILURE_TTL_SECONDS = 60
+_MAX_REMEMBERED_FAILURES = 1000
 
 _CAS_NS = "{http://www.yale.edu/tp/cas}"
 _XML_DTD = re.compile(r"<!\s*(DOCTYPE|ENTITY)", re.IGNORECASE)
@@ -137,23 +147,56 @@ async def _request(
     headers: dict[str, str] | None = None,
     auth: tuple[str, str] | None = None,
 ) -> httpx.Response:
+    """One request to a provider, with its answer read under two limits.
+
+    The body is read as it arrives and the connection is dropped at the
+    first byte past ``_MAX_RESPONSE_BYTES``; the whole exchange is given
+    ``_REQUEST_DEADLINE_SECONDS``. Compressed answers are not asked for and
+    not accepted, so the size that is counted is the size that is kept.
+    """
+    sent_headers = {**(headers or {}), "Accept-Encoding": "identity"}
     try:
-        async with _client_for(url) as client:
-            resp = await client.request(
-                method,
-                url,
-                data=data,
-                params=params,
-                headers=headers,
-                auth=auth if auth is not None else httpx.USE_CLIENT_DEFAULT,
-            )
-    except httpx.TimeoutException as exc:
+        async with asyncio.timeout(_REQUEST_DEADLINE_SECONDS):
+            async with _client_for(url) as client:
+                async with client.stream(
+                    method,
+                    url,
+                    data=data,
+                    params=params,
+                    headers=sent_headers,
+                    auth=auth if auth is not None else httpx.USE_CLIENT_DEFAULT,
+                ) as upstream:
+                    body = await _read_limited(upstream, f"{method} {url}")
+                    kept = {
+                        k: v
+                        for k, v in upstream.headers.items()
+                        if k.lower() in ("content-type", "location", "www-authenticate")
+                    }
+                    return httpx.Response(
+                        upstream.status_code,
+                        headers=kept,
+                        content=body,
+                        request=upstream.request,
+                    )
+    except (TimeoutError, httpx.TimeoutException) as exc:
         raise SSOError("sso_timeout", f"{method} {url}: {exc!r}") from exc
     except (httpx.HTTPError, ValueError) as exc:
         raise SSOError("sso_provider_error", f"{method} {url}: {exc!r}") from exc
-    if len(resp.content) > _MAX_RESPONSE_BYTES:
-        raise SSOError("sso_provider_error", f"{method} {url}: response too large")
-    return resp
+
+
+async def _read_limited(upstream: httpx.Response, what: str) -> bytes:
+    """The body of *upstream*, or :class:`SSOError` as soon as it is too large."""
+    if upstream.headers.get("content-encoding", "identity").lower() not in ("", "identity"):
+        raise SSOError("sso_provider_error", f"{what}: compressed response")
+    declared = upstream.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > _MAX_RESPONSE_BYTES:
+        raise SSOError("sso_provider_error", f"{what}: response too large")
+    body = bytearray()
+    async for chunk in upstream.aiter_raw():
+        body += chunk
+        if len(body) > _MAX_RESPONSE_BYTES:
+            raise SSOError("sso_provider_error", f"{what}: response too large")
+    return bytes(body)
 
 
 def _json_object(resp: httpx.Response, what: str) -> dict[str, Any]:
@@ -193,6 +236,8 @@ def _text(value: Any) -> str | None:
 
 _discovery_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 _jwks_cache: dict[str, tuple[float, list[Any]]] = {}
+# Address of a discovery document or key set -> (until when, the failure).
+_failures: dict[str, tuple[float, SSOError]] = {}
 _JWKS_TTL_SECONDS = 300
 # How soon after reading the keys an unknown key id may trigger another read.
 _JWKS_MIN_REFETCH = 30
@@ -208,6 +253,28 @@ def new_pkce_pair() -> tuple[str, str]:
 def clear_discovery_cache() -> None:
     _discovery_cache.clear()
     _jwks_cache.clear()
+    _failures.clear()
+
+
+def _raise_remembered_failure(address: str) -> None:
+    """Fail the way the last read of *address* failed, while that is remembered."""
+    remembered = _failures.get(address)
+    if remembered is None:
+        return
+    if remembered[0] <= time.monotonic():
+        del _failures[address]
+        return
+    raise SSOError(remembered[1].code, f"{remembered[1].detail} (not asked again yet)")
+
+
+def _remember_failure(address: str, failure: SSOError) -> None:
+    now = time.monotonic()
+    if len(_failures) >= _MAX_REMEMBERED_FAILURES:
+        for key in [k for k, (until, _) in _failures.items() if until <= now]:
+            del _failures[key]
+        if len(_failures) >= _MAX_REMEMBERED_FAILURES:
+            _failures.clear()
+    _failures[address] = (now + _FAILURE_TTL_SECONDS, failure)
 
 
 async def oidc_discover(issuer: str, *, fresh: bool = False) -> dict[str, Any]:
@@ -220,7 +287,19 @@ async def oidc_discover(issuer: str, *, fresh: bool = False) -> dict[str, Any]:
     cached = _discovery_cache.get(issuer)
     if cached is not None and not fresh and cached[0] > time.monotonic():
         return cached[1]
+    if not fresh:
+        _raise_remembered_failure(issuer)
+    try:
+        meta = await _read_discovery(issuer)
+    except SSOError as exc:
+        _remember_failure(issuer, exc)
+        raise
+    _failures.pop(issuer, None)
+    _discovery_cache[issuer] = (time.monotonic() + _DISCOVERY_TTL_SECONDS, meta)
+    return meta
 
+
+async def _read_discovery(issuer: str) -> dict[str, Any]:
     resp = await _request("GET", f"{issuer}/.well-known/openid-configuration")
     if resp.status_code != 200:
         raise SSOError("sso_provider_error", f"discovery of {issuer}: HTTP {resp.status_code}")
@@ -247,7 +326,6 @@ async def oidc_discover(issuer: str, *, fresh: bool = False) -> dict[str, Any]:
             check_provider_url(str(value))
         except ValueError as exc:
             raise SSOError("sso_provider_error", f"discovery of {issuer}: {key}: {exc}") from exc
-    _discovery_cache[issuer] = (time.monotonic() + _DISCOVERY_TTL_SECONDS, meta)
     return meta
 
 
@@ -283,13 +361,19 @@ async def _jwks(jwks_uri: str, *, fresh: bool = False) -> list[Any]:
     if cached is not None and fresh and cached[0] - _JWKS_TTL_SECONDS + _JWKS_MIN_REFETCH > now:
         # Just read: an unknown key id is not worth another request yet.
         return cached[1]
-    resp = await _request("GET", jwks_uri)
-    if resp.status_code != 200:
-        raise SSOError("sso_provider_error", f"JWKS: HTTP {resp.status_code}")
+    # A failed read is not repeated for a while, whoever asks and why.
+    _raise_remembered_failure(jwks_uri)
     try:
-        keys = list(jwt.PyJWKSet.from_dict(_json_object(resp, "JWKS")).keys)
-    except jwt.PyJWTError as exc:
-        raise SSOError("sso_provider_error", f"JWKS unusable: {exc}") from exc
+        resp = await _request("GET", jwks_uri)
+        if resp.status_code != 200:
+            raise SSOError("sso_provider_error", f"JWKS: HTTP {resp.status_code}")
+        try:
+            keys = list(jwt.PyJWKSet.from_dict(_json_object(resp, "JWKS")).keys)
+        except jwt.PyJWTError as exc:
+            raise SSOError("sso_provider_error", f"JWKS unusable: {exc}") from exc
+    except SSOError as exc:
+        _remember_failure(jwks_uri, exc)
+        raise
     _jwks_cache[jwks_uri] = (now + _JWKS_TTL_SECONDS, keys)
     return keys
 
