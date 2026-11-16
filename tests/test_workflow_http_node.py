@@ -4,7 +4,7 @@
   from a variable; the refusal names the step and the field (422).
 - What runs: the request, its limits (time, response size, redirects), the
   outbound address check on the first address and on every redirect, and
-  the secret headers a redirect to another origin does not get.
+  the headers a redirect to another origin does not get.
 - Who runs it: someone other than the workflow's author has none of the
   author's environment variables, and the request is then not sent.
 """
@@ -418,32 +418,54 @@ class TestOutboundAddress:
         # Same origin: the secret header goes along.
         assert sent[1].headers["x-api-key"] == "s3cret"
 
-    async def test_redirect_to_another_origin_gets_no_secret_headers(
+    async def test_redirect_to_another_origin_gets_none_of_the_authors_headers(
         self, monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]
     ) -> None:
+        """Whatever a header is called, its value may be a secret: only
+        User-Agent, Accept and Accept-Language written as plain text go on."""
+
         def handler(request: httpx.Request) -> httpx.Response:
             if request.url.host == "api.example.com":
                 return httpx.Response(307, headers={"location": "https://other.example.net/x"})
             return httpx.Response(200, text="ok")
 
         _serve(monkeypatch, sent, handler)
+        secret_names = [
+            "Authorization",
+            "Cookie",
+            "X-Api-Key",
+            "X-Custom",
+            "Authentication",
+            "X-AccessToken",
+            "Ocp-Apim-Subscription-Key",
+            "X-Session",
+            # An allowed name does not carry a value that came from a variable.
+            "Accept-Language",
+        ]
         result, _ = await _run(
             _node(
                 url="https://api.example.com/",
                 headers=[
-                    {"name": "Authorization", "value": "Bearer {{env.KEY}}"},
-                    {"name": "X-Api-Key", "value": "{{env.KEY}}"},
+                    *({"name": name, "value": "{{env.KEY}}"} for name in secret_names),
                     {"name": "Accept", "value": "text/plain"},
+                    {"name": "Accept-Encoding", "value": "gzip"},
                 ],
             ),
             VariableStore(env_vars={"KEY": "s3cret"}),
         )
         assert result.status == NodeStatus.COMPLETED, result.error
-        assert sent[0].headers["x-api-key"] == "s3cret"
+        assert all(sent[0].headers[name] == "s3cret" for name in secret_names)
         assert sent[1].url.host == "other.example.net"
-        assert "x-api-key" not in sent[1].headers
-        assert "authorization" not in sent[1].headers
+        assert not [name for name, value in sent[1].headers.items() if "s3cret" in value]
+        # Besides what the HTTP client adds itself.
+        assert sorted(set(sent[1].headers) - {"host", "connection"}) == [
+            "accept",
+            "accept-encoding",
+            "user-agent",
+        ]
         assert sent[1].headers["accept"] == "text/plain"
+        # The step's own again, not the author's.
+        assert sent[1].headers["accept-encoding"] == "identity"
 
     async def test_same_site_redirect_keeps_the_secret_when_the_transport_pins_the_address(
         self, monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]

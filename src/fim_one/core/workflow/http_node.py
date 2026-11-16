@@ -3,8 +3,9 @@
 Every address the step connects to is checked against the outbound policy
 (``core.security.ssrf``): the one it is given and each one a redirect
 leads to. Headers that carry a secret are filled in from variables (the
-blueprint schema refuses them as plain text) and are not sent on to
-another origin by a redirect.
+blueprint schema refuses them as plain text). A redirect to another origin
+carries none of the author's headers except the few in
+:data:`_CROSS_ORIGIN_HEADERS`.
 """
 
 from __future__ import annotations
@@ -20,7 +21,6 @@ import httpx
 
 from fim_one.core.security import get_safe_async_client, resolve_and_check
 
-from .blueprint_v2 import is_secret_header
 from .limits import (
     HTTP_DEFAULT_RESPONSE_BYTES,
     HTTP_DEFAULT_TIMEOUT_SECONDS,
@@ -40,6 +40,14 @@ _METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"})
 _NO_VALUE = object()
 _ERROR_BODY_PREVIEW = 300
 _REDIRECTS = frozenset({301, 302, 303, 307, 308})
+# What the step itself sends. No compression unless the author asks for it:
+# the size limit is then a limit on what is received, not on what it
+# expands to.
+_OWN_HEADERS = {"User-Agent": _USER_AGENT, "Accept-Encoding": "identity"}
+# The author's headers a redirect to another origin still carries, and only
+# with a value written as plain text. Any header can hold a secret, whatever
+# its name, so every other one stays with the origin its author wrote.
+_CROSS_ORIGIN_HEADERS = frozenset({"user-agent", "accept", "accept-language"})
 
 
 def _client(timeout: float) -> httpx.AsyncClient:
@@ -227,22 +235,20 @@ class HttpRequestExecutor:
         follow = bool(data.get("follow_redirects", True))
 
         url = await _filled_url(store, written_url)
-        # No compression unless the author asks for it: the size limit is
-        # then a limit on what is received, not on what it expands to.
-        headers: dict[str, str] = {"User-Agent": _USER_AGENT, "Accept-Encoding": "identity"}
-        secret_names: set[str] = set()
+        headers: dict[str, str] = dict(_OWN_HEADERS)
+        # What is left of them once a redirect leaves the first origin.
+        cross_origin_headers: dict[str, str] = dict(_OWN_HEADERS)
         for header in data.get("headers") or []:
             if not isinstance(header, dict) or not header.get("name"):
                 continue
             name = str(header["name"])
-            value = await _filled_text(
-                store, str(header.get("value") or ""), f"The '{name}' header"
-            )
+            written = str(header.get("value") or "")
+            value = await _filled_text(store, written, f"The '{name}' header")
             if "\r" in value or "\n" in value:
                 raise _StepFailed(f"The '{name}' header may not contain a line break")
             headers[name] = value
-            if is_secret_header(name):
-                secret_names.add(name)
+            if name.lower() in _CROSS_ORIGIN_HEADERS and not VARIABLE_REFERENCE.search(written):
+                cross_origin_headers[name] = value
 
         content: bytes | None = None
         written_body = str(data.get("body") or "")
@@ -315,11 +321,9 @@ class HttpRequestExecutor:
                                     "The request was redirected to another site and has a body; "
                                     "the body is not sent on. Use the final address in the step."
                                 )
-                            # A secret goes to the address its author wrote,
-                            # not to wherever that address points next.
-                            headers = {
-                                k: v for k, v in headers.items() if k not in secret_names
-                            }
+                            # What the author wrote goes to the address the
+                            # author wrote, not to wherever it points next.
+                            headers = dict(cross_origin_headers)
                     finally:
                         await response.aclose()
         raise _StepFailed(f"Too many redirects (more than {HTTP_MAX_REDIRECTS})")
