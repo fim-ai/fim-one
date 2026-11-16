@@ -45,6 +45,10 @@ const stats = (over: Partial<KBRetrievalStats> = {}): KBRetrievalStats => ({
     { entry: "agent", total: 3, zero_hits: 2 },
     { entry: "kb_test", total: 1, zero_hits: 1 },
   ],
+  by_score_source: [
+    { score_source: "rerank", total: 3 },
+    { score_source: "hybrid", total: 1 },
+  ],
   zero_hit_queries: [
     { query: "parking permit", count: 2, last_at: "2026-11-17T12:00:00+00:00" },
     { query: "canteen hours", count: 1, last_at: "2026-11-16T08:00:00+00:00" },
@@ -100,9 +104,21 @@ describe("KBRetrievalStatsPanel", () => {
     expect(screen.getByText("Retrieval test")).toBeTruthy()
     expect(screen.getByText("parking permit")).toBeTruthy()
     expect(screen.getByText("canteen hours")).toBeTruthy()
-    expect(screen.getByText(/scores below 0.3/)).toBeTruthy()
+    expect(screen.getByText(/a reranker scored the results and the best one is below 0.3/)).toBeTruthy()
+    expect(screen.queryByTestId("kb-stats-no-reranker")).toBeNull()
     expect(screen.getByText(/cut at 500 characters/)).toBeTruthy()
     expect(screen.getByTestId("kb-stats-trend")).toBeTruthy()
+  })
+
+  it("explains the zero-hit count when no search was scored by a reranker", async () => {
+    api.retrievalStats.mockResolvedValue(
+      stats({ by_score_source: [{ score_source: "hybrid", total: 3 }, { score_source: "fts", total: 1 }] }),
+    )
+    renderPanel()
+
+    expect((await screen.findByTestId("kb-stats-no-reranker")).textContent).toMatch(
+      /only searches that returned nothing count as zero-hits/,
+    )
   })
 
   it("reads the period from the URL", async () => {
@@ -113,7 +129,14 @@ describe("KBRetrievalStatsPanel", () => {
 
   it("says so when nothing was searched, without a rate", async () => {
     api.retrievalStats.mockResolvedValue(
-      stats({ total: 0, zero_hits: 0, zero_hit_rate: 0, by_entry: [], zero_hit_queries: [] }),
+      stats({
+        total: 0,
+        zero_hits: 0,
+        zero_hit_rate: 0,
+        by_entry: [],
+        by_score_source: [],
+        zero_hit_queries: [],
+      }),
     )
     renderPanel()
 
@@ -121,6 +144,7 @@ describe("KBRetrievalStatsPanel", () => {
     expect(screen.getByText("No zero-hit searches in this period.")).toBeTruthy()
     expect(screen.getByText("Zero-hit rate").nextElementSibling?.textContent).toBe("–")
     expect(screen.queryByTestId("kb-stats-trend")).toBeNull()
+    expect(screen.queryByTestId("kb-stats-no-reranker")).toBeNull()
   })
 
   it("reports a failed load with a toast and lets the user retry", async () => {

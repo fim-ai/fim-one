@@ -7,10 +7,13 @@ covered in one place. :func:`retrieval_stats` reads the rows back for the
 knowledge base's owner.
 
 Zero-hit rule: a search is a zero-hit when it returned no chunk, or when
-its best chunk's relevance is below :data:`ZERO_HIT_MIN_SCORE`. Relevance
-is the score a threshold can be compared against (:func:`relevance`): the
-reranker's, the dense or the full-text score; for a rank-fused hybrid
-result, the better of its dense and full-text scores.
+a reranker scored its results and the best of them is below
+:data:`ZERO_HIT_MIN_SCORE`. Only a reranker's score is an absolute
+relevance: a vector similarity is ``1 / (1 + distance)``, whose value for
+unrelated text depends on the distance metric (0.2 to 0.33 in practice),
+and a full-text score is small for a common word that matches well. Those searches are zero-hits only when
+they return nothing; their best score is still recorded, with what kind of
+score it is (``score_source``).
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "ENTRIES",
+    "SCORE_SOURCES",
     "MAX_WINDOW_DAYS",
     "QUERY_MAX_CHARS",
     "TOP_ZERO_HIT_QUERIES",
@@ -47,6 +51,8 @@ QUERY_MAX_CHARS = 500
 ZERO_HIT_MIN_SCORE = 0.3
 # The entry points a row can name; anything else is stored as ``agent``.
 ENTRIES = ("agent", "workflow", "kb_test", "kb_chat")
+# What kind of score a row's best score is; anything else is stored as ``hybrid``.
+SCORE_SOURCES = ("rerank", "dense", "fts", "hybrid")
 # The longest period the statistics cover, and how many zero-hit search
 # texts they list.
 MAX_WINDOW_DAYS = 90
@@ -72,15 +78,24 @@ def _top_score(documents: Sequence[Document]) -> float | None:
     return max(scores) if scores else None
 
 
-def is_zero_hit(result_count: int, top_score: float | None) -> bool:
-    """Whether a search with these results counts as a zero-hit."""
+def is_zero_hit(result_count: int, top_score: float | None, score_source: str) -> bool:
+    """Whether a search with these results counts as a zero-hit.
+
+    No result always does. A best score below the threshold does only when
+    it is a reranker's (see the module docstring).
+    """
     if result_count == 0:
         return True
-    return top_score is not None and top_score < ZERO_HIT_MIN_SCORE
+    return score_source == "rerank" and top_score is not None and top_score < ZERO_HIT_MIN_SCORE
 
 
 async def record_retrieval(
-    *, kb_id: str, entry: str, query: str, documents: Sequence[Document]
+    *,
+    kb_id: str,
+    entry: str,
+    query: str,
+    documents: Sequence[Document],
+    score_source: str = "hybrid",
 ) -> None:
     """Record one search of *kb_id*, in a session and transaction of its own.
 
@@ -91,6 +106,7 @@ async def record_retrieval(
     if not text:
         return
     top = _top_score(documents)
+    source = score_source if score_source in SCORE_SOURCES else "hybrid"
     try:
         from fim_one.db import create_session
         from fim_one.db.models.kb_retrieval_event import KBRetrievalEvent
@@ -103,7 +119,8 @@ async def record_retrieval(
                     query=text,
                     result_count=len(documents),
                     top_score=top,
-                    zero_hit=is_zero_hit(len(documents), top),
+                    score_source=source,
+                    zero_hit=is_zero_hit(len(documents), top, source),
                 )
             )
             await db.commit()
@@ -125,6 +142,9 @@ class RetrievalStats:
     by_entry: list[dict[str, Any]]
     # ``{"query": text, "count": n, "last_at": iso}``, most frequent first.
     zero_hit_queries: list[dict[str, Any]]
+    # ``{"score_source": name, "total": n}``, most searches first. With no
+    # ``rerank`` row, only searches that returned nothing were zero-hits.
+    by_score_source: list[dict[str, Any]]
 
     @property
     def zero_hit_rate(self) -> float:
@@ -141,6 +161,7 @@ class RetrievalStats:
             "zero_hit_queries_limit": TOP_ZERO_HIT_QUERIES,
             "daily": self.daily,
             "by_entry": self.by_entry,
+            "by_score_source": self.by_score_source,
             "zero_hit_queries": self.zero_hit_queries,
         }
 
@@ -197,6 +218,18 @@ async def retrieval_stats(
         ).all()
     ]
 
+    by_score_source = [
+        {"score_source": str(name), "total": int(total)}
+        for name, total in (
+            await db.execute(
+                select(Event.score_source, func.count())
+                .where(*window)
+                .group_by(Event.score_source)
+                .order_by(func.count().desc(), Event.score_source)
+            )
+        ).all()
+    ]
+
     latest = func.max(Event.created_at)
     zero_hit_queries = [
         {"query": str(text), "count": int(count), "last_at": _iso(last_at)}
@@ -218,4 +251,5 @@ async def retrieval_stats(
         daily=daily,
         by_entry=by_entry,
         zero_hit_queries=zero_hit_queries,
+        by_score_source=by_score_source,
     )

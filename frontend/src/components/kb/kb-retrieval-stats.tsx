@@ -175,6 +175,12 @@ export function KBRetrievalStatsPanel({ kbId }: { kbId: string }) {
         </p>
       </div>
 
+      {stats.total > 0 && !stats.by_score_source.some((row) => row.score_source === "rerank") && (
+        <p className="text-xs text-muted-foreground" data-testid="kb-stats-no-reranker">
+          {t("statsNoReranker")}
+        </p>
+      )}
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StatTile label={t("statsSearches")} value={String(stats.total)} />
         <StatTile label={t("statsZeroHits")} value={String(stats.zero_hits)} />

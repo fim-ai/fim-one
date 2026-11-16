@@ -104,6 +104,7 @@ export interface KBRetrievalStats {
   zero_hit_queries_limit: number
   daily: { date: string; total: number; zero_hits: number }[]
   by_entry: { entry: KBRetrievalEntry; total: number; zero_hits: number }[]
+  by_score_source: { score_source: "rerank" | "dense" | "fts" | "hybrid"; total: number }[]
   zero_hit_queries: { query: string; count: number; last_at: string | null }[]
 }
 

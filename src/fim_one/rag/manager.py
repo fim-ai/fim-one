@@ -223,8 +223,27 @@ class KnowledgeBaseManager:
             )
 
         documents = await retriever.retrieve(query, top_k=top_k)
-        await record_retrieval(kb_id=kb_id, entry=entry, query=query, documents=documents)
+        await record_retrieval(
+            kb_id=kb_id,
+            entry=entry,
+            query=query,
+            documents=documents,
+            score_source=self._score_source(mode, documents),
+        )
         return documents
+
+    def _score_source(self, mode: str, documents: list[Document]) -> str:
+        """What kind of score *documents* carry, for the retrieval event.
+
+        A hybrid search is reranked when a reranker is set and did not
+        fail; a reranker that failed leaves the rank-fusion scores on the
+        results.
+        """
+        if mode in ("dense", "fts"):
+            return mode
+        if self._reranker is None or any(doc.rank_fused for doc in documents):
+            return "hybrid"
+        return "rerank"
 
     async def delete_document(
         self, *, kb_id: str, user_id: str, document_id: str

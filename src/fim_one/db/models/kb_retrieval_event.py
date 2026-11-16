@@ -49,6 +49,14 @@ class KBRetrievalEvent(Base):
     result_count: Mapped[int] = mapped_column(Integer, nullable=False)
     # The best result's relevance on the 0-1 scale; empty with no results.
     top_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # What kind of score ``top_score`` is: ``rerank`` (a reranker's
+    # relevance), ``dense`` (vector similarity), ``fts`` (full-text) or
+    # ``hybrid`` (fused, not reranked: the better of the dense and
+    # full-text scores). Only a ``rerank`` score is compared to the
+    # zero-hit threshold.
+    score_source: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="hybrid", server_default="hybrid"
+    )
     zero_hit: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("FALSE")
     )
