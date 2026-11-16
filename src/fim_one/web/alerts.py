@@ -44,11 +44,13 @@ event.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import hmac
 import json
 import logging
 import os
+import threading
 import time
 import uuid
 from collections.abc import Callable
@@ -122,8 +124,16 @@ MAX_WEBHOOKS = 20
 #: Tries per delivery, and the pause before each retry.
 DELIVERY_ATTEMPTS = 3
 RETRY_DELAYS: tuple[float, ...] = (2.0, 8.0)
-#: Seconds one request may take (connect, send, read).
+#: Seconds one request may take (connect, send, read), per httpx phase.
 DELIVERY_TIMEOUT_SECONDS = 5.0
+#: Seconds one attempt may take in all: resolving the host name, connecting,
+#: sending and reading the whole answer. Past it the attempt has failed.
+ATTEMPT_TIMEOUT_SECONDS = 8.0
+#: Host names resolved at once for alerts. Each lookup runs in a daemon thread
+#: of its own (not the event loop's default pool, which sign-ins and other
+#: requests share), so a hung lookup holds one of these and never the service
+#: or its shutdown.
+MAX_CONCURRENT_RESOLUTIONS = 4
 
 ALERT_ID_HEADER = "X-FIM-Alert-Id"
 CATEGORY_HEADER = "X-FIM-Alert-Category"
@@ -368,10 +378,58 @@ def sign(secret: str, timestamp: str, body: bytes) -> str:
     return "sha256=" + mac.hexdigest()
 
 
+_resolutions = threading.BoundedSemaphore(MAX_CONCURRENT_RESOLUTIONS)
+
+
+async def resolve_host(host: str) -> str:
+    """Resolve and check *host* (:func:`resolve_and_pin`) in a daemon thread.
+
+    Waits for one of :data:`MAX_CONCURRENT_RESOLUTIONS` slots; the caller
+    bounds the wait (:data:`ATTEMPT_TIMEOUT_SECONDS`). A lookup that is
+    abandoned keeps its slot until it returns, so hung lookups cannot pile up.
+    Raises ``ValueError`` for an internal or unresolvable host.
+    """
+    from fim_one.core.security.ssrf import resolve_and_pin
+
+    loop = asyncio.get_running_loop()
+    while not _resolutions.acquire(blocking=False):
+        await asyncio.sleep(0.05)
+    future: asyncio.Future[str] = loop.create_future()
+
+    def _settle(ip: str | None, error: BaseException | None) -> None:
+        if future.done():
+            return
+        if error is not None:
+            future.set_exception(error)
+        else:
+            future.set_result(str(ip))
+
+    def _run() -> None:
+        ip: str | None = None
+        error: BaseException | None = None
+        try:
+            ip = resolve_and_pin(host)
+        except BaseException as exc:  # handed to the awaiting task
+            error = exc
+        finally:
+            _resolutions.release()
+        # RuntimeError: the loop has closed, and nobody is waiting.
+        with contextlib.suppress(RuntimeError):
+            loop.call_soon_threadsafe(_settle, ip, error)
+
+    threading.Thread(target=_run, name="alert-dns", daemon=True).start()
+    return await future
+
+
 def _default_client() -> httpx.AsyncClient:
     from fim_one.core.security import get_safe_async_client
+    from fim_one.core.security.ssrf import SSRFSafeTransport
 
-    return get_safe_async_client(timeout=DELIVERY_TIMEOUT_SECONDS, follow_redirects=False)
+    return get_safe_async_client(
+        timeout=DELIVERY_TIMEOUT_SECONDS,
+        follow_redirects=False,
+        transport=SSRFSafeTransport(resolver=resolve_host),
+    )
 
 
 #: Builds the HTTP client of one attempt; tests swap in a mock transport.
@@ -406,8 +464,11 @@ async def deliver(
             headers[SIGNATURE_HEADER] = sign(secret, timestamp, body)
         retry = False
         try:
-            async with client_factory() as client:
-                response = await client.post(url, content=body, headers=headers)
+            async with asyncio.timeout(ATTEMPT_TIMEOUT_SECONDS):
+                async with client_factory() as client:
+                    response = await client.post(url, content=body, headers=headers)
+        except TimeoutError:
+            status, error, retry = None, "timed out", True
         except ValueError:
             # The SSRF transport refused the address (or a redirect target).
             return DeliveryResult(False, attempt + 1, None, "address not allowed")

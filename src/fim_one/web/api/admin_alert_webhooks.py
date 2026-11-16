@@ -155,8 +155,6 @@ async def _validated_url(url: str) -> str:
     only. Each delivery checks the address again (the SSRF-safe transport),
     so a host that later resolves inward is refused at send time.
     """
-    from fim_one.core.security.ssrf import validate_url
-
     url = url.strip()
     try:
         parts = urlsplit(url)
@@ -166,8 +164,9 @@ async def _validated_url(url: str) -> str:
     if parts.scheme != "https" or not parts.hostname or "@" in parts.netloc:
         raise AppError("alert_webhook_url_invalid", status_code=400)
     try:
-        await asyncio.to_thread(validate_url, url)
-    except ValueError:
+        async with asyncio.timeout(alerts.ATTEMPT_TIMEOUT_SECONDS):
+            await alerts.resolve_host(parts.hostname)
+    except (ValueError, TimeoutError):
         # Internal, or does not resolve; which one is not said.
         raise AppError("alert_webhook_url_not_allowed", status_code=400) from None
     return url

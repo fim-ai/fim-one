@@ -139,6 +139,7 @@ def verify(secret: str, timestamp: str, body: bytes, signature: str) -> bool:
 ### Delivery
 
 - The URL must be https, without a user name or password, and resolve to public addresses only. The address is checked again on every connection, and redirects are not followed.
-- A request has 5 seconds. A network error, a 429 or a 5xx is retried twice, after 2 and 8 seconds; any other answer ends the delivery. A 2xx counts as delivered.
+- Each attempt has 8 seconds in all, from resolving the host name to reading the whole answer; past that it counts as failed. A failure of that kind, a network error, a 429 or a 5xx is retried twice, after 2 and 8 seconds; any other answer ends the delivery. A 2xx counts as delivered. **Send Test Alert** makes one attempt, so it answers within 8 seconds.
+- At most 4 host names are resolved at once for alerts, outside the thread pool the rest of the service uses: a slow DNS server delays alerts, not sign-ins or other requests.
 - Delivery runs in the background: the request or job that raised the alert does not wait for it. Each delivery's outcome is shown in the webhook's row and recorded in the audit log as **Deliver Alert**, with the category, the number of attempts and the response status.
 - The URL and the secret are stored encrypted with `CREDENTIAL_ENCRYPTION_KEY` and are not shown again after saving; the list shows the scheme and host only.

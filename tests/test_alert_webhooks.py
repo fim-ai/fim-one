@@ -8,6 +8,7 @@ import hmac
 import ipaddress
 import json
 import socket
+import threading
 import time
 import uuid
 from collections.abc import Iterator
@@ -776,3 +777,80 @@ def test_the_memory_of_recent_alerts_is_bounded(monkeypatch: pytest.MonkeyPatch)
     alerts.emit_alert(alerts.QUOTA_EXHAUSTED, subject_type="user", subject_id="new")
     assert list(alerts._recent) == [("quota_exhausted", "new")]
     assert len(spawned) == 1
+
+
+# ---------------------------------------------------------------------------
+# Time limits
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def slow_dns(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``slow.example.com`` takes 3 s to resolve; the default thread pool is off limits."""
+
+    def _getaddrinfo(*args: Any, **kwargs: Any) -> list[Any]:
+        if str(args[0]).startswith("slow."):
+            time.sleep(3)
+        return _fake_getaddrinfo(*args, **kwargs)
+
+    async def _no_default_pool(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("an alert lookup used the default thread pool")
+
+    monkeypatch.setattr("fim_one.core.security.ssrf.socket.getaddrinfo", _getaddrinfo)
+    monkeypatch.setattr("fim_one.core.security.ssrf.asyncio.to_thread", _no_default_pool)
+    monkeypatch.setattr(alerts, "ATTEMPT_TIMEOUT_SECONDS", 0.5)
+
+
+class TestTimeLimits:
+    """Each attempt is bounded as a whole (0.5 s here); 3 s of slowness never gets through."""
+
+    async def test_a_slow_lookup_fails_the_attempt_without_the_default_pool(
+        self, slow_dns: None
+    ) -> None:
+        started = time.monotonic()
+        result = await alerts.deliver(
+            "https://slow.example.com/x", None, b"{}", alert_id="a", category="test",
+            attempts=1,
+        )  # fmt: skip
+        assert (result.ok, result.error) == (False, "timed out")
+        assert time.monotonic() - started < 2.5
+        lookups = [t for t in threading.enumerate() if t.name == "alert-dns"]
+        assert lookups and all(t.daemon for t in lookups)
+
+    async def test_a_slow_answer_fails_the_attempt(
+        self, receiver: Receiver, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(alerts, "ATTEMPT_TIMEOUT_SECONDS", 0.5)
+        receiver.delay = 3.0
+        started = time.monotonic()
+        result = await alerts.deliver(URL, None, b"{}", alert_id="a", category="test")
+        assert (result.ok, result.attempts, result.error) == (False, 3, "timed out")
+        assert time.monotonic() - started < 2.5 + 3 * 0.5
+
+    async def test_send_test_answers_within_the_limit(
+        self, world: World, receiver: Receiver, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+    ) -> None:
+        root = await world.user("root", admin=True)
+        item = await _create(world, root)
+        monkeypatch.setattr(alerts, "ATTEMPT_TIMEOUT_SECONDS", 0.5)
+        receiver.delay = 3.0
+        started = time.monotonic()
+        result = (
+            await world.call("POST", f"/api/admin/alert-webhooks/{item['id']}/test", by=root)
+        ).json()
+        assert time.monotonic() - started < 2.5
+        assert result["ok"] is False and result["error"] == "timed out"
+
+    async def test_saving_an_address_whose_lookup_hangs_is_refused_in_time(
+        self, world: World, slow_dns: None  # noqa: F811
+    ) -> None:
+        root = await world.user("root", admin=True)
+        started = time.monotonic()
+        response = await world.call(
+            "POST", "/api/admin/alert-webhooks", by=root,
+            json={"name": "x", "url": "https://slow.example.com/x",
+                  "categories": ["quota_exhausted"]},
+            expect=400,
+        )  # fmt: skip
+        assert time.monotonic() - started < 2.5
+        assert response.json()["error_code"] == "alert_webhook_url_not_allowed"
