@@ -47,3 +47,8 @@ The V4A diff parser at src/fim_one/core/tool/patch/v4a.py is vendored from
 OpenAI Agents SDK Python (https://github.com/openai/openai-agents-python),
 licensed under the MIT License, Copyright (c) 2025 OpenAI. The full license
 text is included as a header in that source file.
+
+The emoji data at frontend/public/emojibase/ is emojibase-data
+(https://github.com/milesj/emojibase), licensed under the MIT License,
+Copyright (c) 2017-2019 Miles Johnson. The license text is included as
+frontend/public/emojibase/18.0.0/LICENSE.
