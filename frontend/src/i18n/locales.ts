@@ -66,6 +66,18 @@ export function detectFromAcceptLanguage(header: string): Locale | null {
   return null
 }
 
+/** What stands in for a locale's missing text, before English. */
+const FALLBACKS: Partial<Record<Locale, Locale[]>> = { "zh-TW": ["zh"] }
+
+/**
+ * The locales whose messages make up *locale*'s, most specific first:
+ * "zh-TW" → ["zh-TW", "zh", "en"], "ja" → ["ja", "en"], "en" → ["en"].
+ * Mirrors ``fim_one.web.locales.fallback_chain``.
+ */
+export function fallbackChain(locale: Locale): Locale[] {
+  return [...new Set<Locale>([locale, ...(FALLBACKS[locale] ?? []), DEFAULT_LOCALE])]
+}
+
 /** Locale segment for one.fim.ai legal pages, which have no zh-TW variant. */
 export function siteLocale(locale: string): string {
   return locale === "zh-TW" ? "zh" : locale

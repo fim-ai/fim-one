@@ -6,6 +6,7 @@ import {
   LANGUAGE_OPTIONS,
   SUPPORTED_LOCALES,
   detectFromAcceptLanguage,
+  fallbackChain,
   isSupportedLocale,
   matchLocaleTag,
   siteLocale,
@@ -74,36 +75,65 @@ describe("siteLocale", () => {
   })
 })
 
+describe("fallbackChain", () => {
+  it("puts Simplified Chinese between Traditional Chinese and English", () => {
+    expect(fallbackChain("zh-TW")).toEqual(["zh-TW", "zh", "en"])
+    expect(fallbackChain("ja")).toEqual(["ja", "en"])
+    expect(fallbackChain("en")).toEqual(["en"])
+  })
+})
+
 describe("buildMessages fallback", () => {
   let root: string
 
+  function write(locale: string, ns: string, body: unknown) {
+    fs.mkdirSync(path.join(root, locale), { recursive: true })
+    fs.writeFileSync(path.join(root, locale, `${ns}.json`), JSON.stringify(body))
+  }
+
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "fim-i18n-"))
-    fs.mkdirSync(path.join(root, "en"))
-    fs.writeFileSync(
-      path.join(root, "en", "common.json"),
-      JSON.stringify({ save: "Save", cancel: "Cancel" }),
-    )
-    fs.writeFileSync(path.join(root, "en", "auth.json"), JSON.stringify({ login: "Log in" }))
+    write("en", "common", { save: "Save", cancel: "Cancel", menu: { open: "Open", close: "Close" } })
+    write("en", "auth", { login: "Log in", logout: "Log out" })
+    write("zh", "common", { save: "保存", cancel: "取消", menu: { open: "打开", close: "关闭" } })
+    write("zh", "auth", { login: "登录" })
   })
 
   afterEach(() => {
     fs.rmSync(root, { recursive: true, force: true })
   })
 
-  it("falls back to English when the locale has no directory", () => {
-    const messages = buildMessages("zh-TW", root)
-    expect(messages).toEqual({
-      common: { save: "Save", cancel: "Cancel" },
-      auth: { login: "Log in" },
+  it("shows Simplified Chinese, then English, when zh-TW has no directory", () => {
+    expect(buildMessages("zh-TW", root)).toEqual({
+      common: { save: "保存", cancel: "取消", menu: { open: "打开", close: "关闭" } },
+      auth: { login: "登录", logout: "Log out" },
     })
   })
 
-  it("overlays translated keys and keeps English for the rest", () => {
-    fs.mkdirSync(path.join(root, "zh-TW"))
-    fs.writeFileSync(path.join(root, "zh-TW", "common.json"), JSON.stringify({ save: "儲存" }))
+  it("uses zh-TW for the namespaces it has and zh for the others", () => {
+    write("zh-TW", "auth", { login: "登入", logout: "登出" })
     const messages = buildMessages("zh-TW", root)
-    expect(messages.common).toEqual({ save: "儲存", cancel: "Cancel" })
-    expect(messages.auth).toEqual({ login: "Log in" })
+    expect(messages.auth).toEqual({ login: "登入", logout: "登出" })
+    expect(messages.common).toEqual({
+      save: "保存", cancel: "取消", menu: { open: "打开", close: "关闭" },
+    })
+  })
+
+  it("falls back key by key inside nested objects", () => {
+    write("zh-TW", "common", { save: "儲存", menu: { open: "開啟" } })
+    expect(buildMessages("zh-TW", root).common).toEqual({
+      save: "儲存", cancel: "取消", menu: { open: "開啟", close: "关闭" },
+    })
+  })
+
+  it("other locales fall back to English only, also inside nested objects", () => {
+    write("ja", "common", { menu: { open: "開く" } })
+    expect(buildMessages("ja", root).common).toEqual({
+      save: "Save", cancel: "Cancel", menu: { open: "開く", close: "Close" },
+    })
+  })
+
+  it("English is English", () => {
+    expect(buildMessages("en", root).auth).toEqual({ login: "Log in", logout: "Log out" })
   })
 })

@@ -169,3 +169,33 @@ async def test_verification_email_receives_zh_tw(world: World) -> None:  # noqa:
         )
     assert sender.await_args is not None
     assert sender.await_args.kwargs["locale"] == "zh-TW"
+
+
+class TestTraditionalChineseFallsBackToSimplified:
+    def test_the_chain(self) -> None:
+        from fim_one.web.locales import fallback_chain, pick_locale
+
+        assert fallback_chain("zh-TW") == ["zh-TW", "zh", "en"]
+        assert fallback_chain("ja") == ["ja", "en"]
+        assert fallback_chain(None) == ["en"]
+        assert pick_locale("zh-TW", {"en", "zh"}) == "zh"
+        assert pick_locale("zh-TW", {"en", "zh", "zh-TW"}) == "zh-TW"
+        assert pick_locale("ko", {"en", "zh"}) == "en"
+
+    @pytest.mark.parametrize(
+        ("locale", "simplified"), [("zh-TW", True), ("zh", True), ("ja", False)]
+    )
+    async def test_verification_email(self, locale: str, simplified: bool) -> None:
+        from fim_one.web import email
+
+        sent: list[tuple[str, str, str]] = []
+        with patch.object(email, "_send_email", lambda *a: sent.append(a)):
+            await email.send_verification_email("a@example.test", "123456", locale=locale)
+        ((_, subject, _),) = sent
+        assert ("验证码" in subject) is simplified
+
+    def test_conversation_export_labels(self) -> None:
+        from fim_one.web.api.export import _t
+
+        assert _t("untitled", "zh-TW") == _t("untitled", "zh") != _t("untitled", "en")
+        assert _t("untitled", "ja") == _t("untitled", "en")
