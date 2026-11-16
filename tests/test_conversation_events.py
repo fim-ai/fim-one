@@ -1510,6 +1510,26 @@ class TestExpiredRequestsAreLogged:
         await ConfirmationService(create_session)._mark_expired(request_id)
         assert await _logged(world.conversation) == [_expired(request_id)]
 
+    async def test_a_failure_to_log_does_not_stop_the_status_being_set(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.core.assembly import confirmation as confirmation_mod
+
+        def _broken(*_args: Any, **_kwargs: Any) -> None:
+            raise RuntimeError("the log is broken")
+
+        monkeypatch.setattr(confirmation_mod, "record_after_commit", _broken)
+        request_id = await _pending_request(world)
+        async with create_session() as db:
+            row = await db.get(ConfirmationRequest, request_id)
+            assert row is not None
+            row.status = "expired"
+            await db.commit()
+        async with create_session() as db:
+            row = await db.get(ConfirmationRequest, request_id)
+            assert row is not None and row.status == "expired"
+        assert await _logged(world.conversation) == []
+
     async def test_a_decision_that_comes_too_late(self, world: World) -> None:
         from fim_one.core.assembly.confirmation import record_decision
 

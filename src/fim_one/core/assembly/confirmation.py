@@ -830,13 +830,21 @@ def _status_set(target: Any, value: Any, oldvalue: Any, _initiator: Any) -> None
     """A pending request set to ``expired`` on its object, not by an ``UPDATE``.
 
     The ask_user_question tool and the Approval Playground close their own
-    request this way when its time is up.
+    request this way when its time is up. Runs inside the assignment: a
+    failure here is logged and never stops the status from being set.
     """
     if value != "expired" or oldvalue != "pending":
         return
-    session = object_session(target)
-    if session is not None:
-        _log_expired(session, str(target.id), str(target.kind), _conversation_of(target))
+    try:
+        session = object_session(target)
+        if session is not None:
+            _log_expired(session, str(target.id), str(target.kind), _conversation_of(target))
+    except Exception:
+        logger.warning(
+            "Could not log the expiry of confirmation request %s",
+            getattr(target, "id", None),
+            exc_info=True,
+        )
 
 
 sa_event.listen(ConfirmationRequest.status, "set", _status_set)
