@@ -1400,12 +1400,35 @@ class TestReadEndpoint:
         resp = await self._get(app, world, world.owner, str(uuid.uuid4()))
         assert resp.status_code == 404
 
-    @pytest.mark.parametrize("params", [{"after_seq": -1}, {"limit": 0}, {"limit": 501}])
+    @pytest.mark.parametrize(
+        "params",
+        [
+            {"after_seq": -1},
+            {"limit": 0},
+            {"limit": 501},
+            # Past what the column holds: refused, not handed to the database.
+            {"after_seq": 2**31},
+            {"after_seq": 2**63},
+            {"after_seq": 10**20},
+        ],
+    )
     async def test_bad_paging_is_refused(
         self, app: FastAPI, world: World, params: dict[str, int]
     ) -> None:
         resp = await self._get(app, world, world.owner, world.conversation, **params)
         assert resp.status_code == 422
+
+    async def test_the_largest_sequence_number_is_a_valid_place_to_read_from(
+        self, app: FastAPI, world: World
+    ) -> None:
+        await append_events(world.conversation, [EventDraft("n")])
+        resp = await self._get(app, world, world.owner, world.conversation, after_seq=2**31 - 1)
+        assert resp.status_code == 200
+        assert resp.json()["data"] == {
+            "events": [],
+            "next_after_seq": 2**31 - 1,
+            "has_more": False,
+        }
 
 
 # ---------------------------------------------------------------------------
