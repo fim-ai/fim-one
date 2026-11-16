@@ -524,10 +524,6 @@ export function AdminAlertWebhooks() {
                           <Pencil className="mr-2 h-4 w-4" />
                           {t("actions.edit")}
                         </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => handleTest(hook)}>
-                          <Send className="mr-2 h-4 w-4" />
-                          {t("actions.test")}
-                        </DropdownMenuItem>
                         <DropdownMenuItem onClick={() => handleToggle(hook)}>
                           {hook.is_active ? (
                             <>
@@ -540,6 +536,10 @@ export function AdminAlertWebhooks() {
                               {t("actions.enable")}
                             </>
                           )}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handleTest(hook)}>
+                          <Send className="mr-2 h-4 w-4" />
+                          {t("actions.test")}
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem variant="destructive" onClick={() => setDeleteTarget(hook)}>

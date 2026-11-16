@@ -83,13 +83,13 @@ describe("AdminAlertWebhooks", () => {
     ).toBeTruthy()
   })
 
-  it("keeps row actions in a menu: view, edit, test, disable, then delete after a separator", async () => {
+  it("keeps row actions in a menu: view, edit, disable, test, then delete after a separator", async () => {
     renderIt()
     await screen.findByText("Ops pager")
     openRowMenu()
     const items = await screen.findAllByRole("menuitem")
     const a = admin.alertWebhooks.actions
-    expect(items.map((i) => i.textContent)).toEqual([a.view, a.edit, a.test, a.disable, a.delete])
+    expect(items.map((i) => i.textContent)).toEqual([a.view, a.edit, a.disable, a.test, a.delete])
     for (const item of items) expect(item.querySelector("svg")).not.toBeNull()
     const separator = document.querySelector('[role="separator"]')
     expect(separator).not.toBeNull()
