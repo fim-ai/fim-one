@@ -157,6 +157,12 @@ class TestChoosing:
             ("2.", "source-default", "", ""),
             ("\uff11. Refund", "source-default", "", ""),
             ("\uff12", "source-default", "", ""),
+            # Leading zeros are read through; a number of any length is
+            # read without an error.
+            ("002", "intent-ship", "Shipping", "ship"),
+            ("0" * 5000 + "1", "intent-refund", "Refund", "refund"),
+            ("9" * 5000, "source-default", "", ""),
+            ("9" * 5000 + " Refund", "source-default", "", ""),
             # Digits further in are not an answer (a model repeating the text).
             ("The customer ordered 2 items", "source-default", "", ""),
             ("", "source-default", "", ""),

@@ -7,7 +7,7 @@ import re
 import time
 from typing import Any
 
-from .limits import INTENT_MAX_QUERY_CHARS
+from .limits import INTENT_MAX_INTENTS, INTENT_MAX_QUERY_CHARS
 from .nodes import _ms_since, _store_output
 from .types import ExecutionContext, NodeResult, NodeStatus, WorkflowNodeDef
 from .variable_store import VariableStore
@@ -24,6 +24,7 @@ DEFAULT_HANDLE = "source-default"
 # else takes the default outlet.
 _NUMBER = re.compile(r"[0-9]+")
 _NUMBER_AND_NAME = re.compile(r"#?([0-9]+)(?:[.):\-]\s*|\s+)(.+)", re.DOTALL)
+_MAX_INDEX_DIGITS = len(str(INTENT_MAX_INTENTS))
 
 _SYSTEM_PROMPT = (
     "You classify a text by intent. Below is a numbered list of intents. Decide which ONE "
@@ -37,6 +38,13 @@ def intent_handle(intent_id: str) -> str:
     return f"intent-{intent_id}"
 
 
+def _index(digits: str) -> int:
+    """The number *digits* write, or 0 when it is longer than any intent's
+    (``int`` refuses a very long one)."""
+    significant = digits.lstrip("0") or "0"
+    return int(significant) if len(significant) <= _MAX_INDEX_DIGITS else 0
+
+
 def _chosen(answer: str, intents: list[dict[str, Any]]) -> dict[str, Any] | None:
     """The intent the model's *answer* names, or ``None``."""
     answer = answer.strip()
@@ -45,11 +53,11 @@ def _chosen(answer: str, intents: list[dict[str, Any]]) -> dict[str, Any] | None
     if len(named) == 1:
         return named[0]
     if _NUMBER.fullmatch(answer):
-        index = int(answer)
+        index = _index(answer)
         return intents[index - 1] if 1 <= index <= len(intents) else None
     labelled = _NUMBER_AND_NAME.fullmatch(answer)
     if labelled is not None:
-        index = int(labelled.group(1))
+        index = _index(labelled.group(1))
         if 1 <= index <= len(intents):
             intent = intents[index - 1]
             if str(intent["name"]).strip().lower() == labelled.group(2).strip().lower():
