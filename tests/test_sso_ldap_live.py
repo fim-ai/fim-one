@@ -99,7 +99,7 @@ def unit(monkeypatch: pytest.MonkeyPatch) -> Iterator[Unit]:
 
 class TestDirectory:
     def test_the_right_password_is_who_the_directory_says(self, unit: Unit) -> None:
-        identity = sso_ldap.authenticate(unit.config, _BIND_PASSWORD, "ada", "ada-password")
+        identity = sso_ldap.authenticate(unit.config, _BIND_PASSWORD, "ada", "ada-password", internal_ok=True)
 
         assert identity is not None
         assert (identity.subject, identity.username, identity.email, identity.display_name) == (
@@ -123,22 +123,22 @@ class TestDirectory:
         ],
     )
     def test_anything_else_is_nobody(self, unit: Unit, username: str, password: str) -> None:
-        assert sso_ldap.authenticate(unit.config, _BIND_PASSWORD, username, password) is None
+        assert sso_ldap.authenticate(unit.config, _BIND_PASSWORD, username, password, internal_ok=True) is None
 
     def test_a_filter_matching_several_entries_signs_nobody_in(self, unit: Unit) -> None:
         config = {**unit.config, "user_filter": "(|(uid={username})(objectClass=inetOrgPerson))"}
-        assert sso_ldap.authenticate(config, _BIND_PASSWORD, "ada", "ada-password") is None
+        assert sso_ldap.authenticate(config, _BIND_PASSWORD, "ada", "ada-password", internal_ok=True) is None
 
     def test_the_active_filter_keeps_people_out(self, unit: Unit) -> None:
         config = {**unit.config, "active_filter": "(!(cn=Bob*))"}
-        assert sso_ldap.authenticate(config, _BIND_PASSWORD, "bob", "bob-password") is None
-        assert sso_ldap.authenticate(config, _BIND_PASSWORD, "ada", "ada-password") is not None
+        assert sso_ldap.authenticate(config, _BIND_PASSWORD, "bob", "bob-password", internal_ok=True) is None
+        assert sso_ldap.authenticate(config, _BIND_PASSWORD, "ada", "ada-password", internal_ok=True) is not None
 
     def test_a_wrong_service_password_is_an_error_not_a_refusal(self, unit: Unit) -> None:
         with pytest.raises(SSOError):
-            sso_ldap.authenticate(unit.config, "not-the-password", "ada", "ada-password")
+            sso_ldap.authenticate(unit.config, "not-the-password", "ada", "ada-password", internal_ok=True)
         with pytest.raises(SSOError):
-            sso_ldap.probe(unit.config, "not-the-password")
+            sso_ldap.probe(unit.config, "not-the-password", internal_ok=True)
 
     @pytest.mark.parametrize("password", ["\x01", "\x00", "a\x7fb"])
     def test_a_password_the_client_will_not_send_is_a_wrong_password(
@@ -146,16 +146,16 @@ class TestDirectory:
     ) -> None:
         """Binding fails before anything is sent. For a name that exists that
         must read exactly like a name that does not."""
-        assert sso_ldap.authenticate(unit.config, _BIND_PASSWORD, "ada", password) is None
-        assert sso_ldap.authenticate(unit.config, _BIND_PASSWORD, "nobody", password) is None
+        assert sso_ldap.authenticate(unit.config, _BIND_PASSWORD, "ada", password, internal_ok=True) is None
+        assert sso_ldap.authenticate(unit.config, _BIND_PASSWORD, "nobody", password, internal_ok=True) is None
 
     def test_locate_then_verify(self, unit: Unit) -> None:
-        located = sso_ldap.locate(unit.config, _BIND_PASSWORD, "ada")
+        located = sso_ldap.locate(unit.config, _BIND_PASSWORD, "ada", internal_ok=True)
         assert located is not None and located.dn == f"uid=ada,{unit.dn}"
         assert sso_ldap.verify(unit.config, located, "ada-password") is True
         assert sso_ldap.verify(unit.config, located, "nope") is False
         assert sso_ldap.verify(unit.config, located, "") is False
-        assert sso_ldap.locate(unit.config, _BIND_PASSWORD, "nobody") is None
+        assert sso_ldap.locate(unit.config, _BIND_PASSWORD, "nobody", internal_ok=True) is None
 
     def test_an_unreachable_directory_is_an_error(
         self, unit: Unit, monkeypatch: pytest.MonkeyPatch
@@ -163,20 +163,34 @@ class TestDirectory:
         monkeypatch.setenv("SSO_INTERNAL_HOSTS", "127.0.0.1:1")
         config = {**unit.config, "server_url": "ldap://127.0.0.1:1"}
         with pytest.raises(SSOError):
-            sso_ldap.authenticate(config, _BIND_PASSWORD, "ada", "ada-password")
+            sso_ldap.authenticate(config, _BIND_PASSWORD, "ada", "ada-password", internal_ok=True)
+
+    def test_the_operators_list_does_not_count_for_an_organizations_provider(
+        self, unit: Unit
+    ) -> None:
+        """The host is on the list; a call made without ``internal_ok`` is refused."""
+        for attempt in (
+            lambda: sso_ldap.authenticate(unit.config, _BIND_PASSWORD, "ada", "ada-password"),
+            lambda: sso_ldap.probe(unit.config, _BIND_PASSWORD),
+            lambda: sso_ldap.lookup_subjects(unit.config, _BIND_PASSWORD, ["ada"]),
+        ):
+            with pytest.raises(SSOError, match="address refused"):
+                attempt()
 
     def test_an_internal_address_that_was_not_named_is_never_dialled(
         self, unit: Unit, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv("SSO_INTERNAL_HOSTS")
         with pytest.raises(SSOError, match="address refused"):
-            sso_ldap.authenticate(unit.config, _BIND_PASSWORD, "ada", "ada-password")
+            sso_ldap.authenticate(unit.config, _BIND_PASSWORD, "ada", "ada-password", internal_ok=True)
 
     def test_probe_and_lookup(self, unit: Unit) -> None:
-        assert sso_ldap.probe(unit.config, _BIND_PASSWORD) == 2
+        assert sso_ldap.probe(unit.config, _BIND_PASSWORD, internal_ok=True) == 2
 
         unit.remove("ada")
-        found = sso_ldap.lookup_subjects(unit.config, _BIND_PASSWORD, ["ada", "bob", "x)(uid=*"])
+        found = sso_ldap.lookup_subjects(
+            unit.config, _BIND_PASSWORD, ["ada", "bob", "x)(uid=*"], internal_ok=True
+        )
 
         assert found["ada"] is None and found["x)(uid=*"] is None
         assert found["bob"] is not None and found["bob"].display_name == "Bob (Ops)"
@@ -185,7 +199,7 @@ class TestDirectory:
         unit.remove("ada")
         unit.remove("bob")
         with pytest.raises(SSOError, match="no user entry"):
-            sso_ldap.lookup_subjects(unit.config, _BIND_PASSWORD, ["ada"])
+            sso_ldap.lookup_subjects(unit.config, _BIND_PASSWORD, ["ada"], internal_ok=True)
 
 
 class TestThroughTheApi:

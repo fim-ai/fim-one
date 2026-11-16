@@ -7,7 +7,11 @@ person is) or raises :class:`SSOError`.
 Every address in a provider's configuration is fetched through the SSRF-safe
 client, which refuses private and internal addresses. A deployment whose
 provider sits on the internal network names its hosts in
-``SSO_INTERNAL_HOSTS``; only the operator of the instance can set that.
+``SSO_INTERNAL_HOSTS``; only the operator of the instance can set that, and
+it counts for instance-wide providers only. Every function that makes a
+request takes ``internal_ok``: whether the provider it is called for may use
+that list. It is off unless the caller says otherwise, and the caller says
+so only for a provider that belongs to no organization.
 """
 
 from __future__ import annotations
@@ -138,23 +142,24 @@ def host_is_allowed_internal(host: str | None, port: int | None) -> bool:
     return host in allowed or (port is not None and f"{host}:{port}" in allowed)
 
 
-def check_provider_url(url: str) -> None:
+def check_provider_url(url: str, *, internal_ok: bool = False) -> None:
     """Refuse a provider address that is not http(s) or points inside.
 
-    Raises :class:`ValueError`. A host named in ``SSO_INTERNAL_HOSTS`` is
-    let through without the address check.
+    Raises :class:`ValueError`. With *internal_ok* (an instance-wide
+    provider), a host named in ``SSO_INTERNAL_HOSTS`` is let through
+    without the address check.
     """
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ValueError("Only http and https addresses with a host are allowed.")
     if parsed.username or parsed.password:
         raise ValueError("Addresses with embedded credentials are not allowed.")
-    if host_is_allowed_internal(parsed.hostname, parsed.port):
+    if internal_ok and host_is_allowed_internal(parsed.hostname, parsed.port):
         return
     validate_url(url)
 
 
-def _client_for(url: str) -> httpx.AsyncClient:
+def _client_for(url: str, internal_ok: bool) -> httpx.AsyncClient:
     """An HTTP client for *url*: pinned and checked unless the host is allowed inside.
 
     Redirects are never followed: a provider endpoint that answers with one
@@ -163,7 +168,7 @@ def _client_for(url: str) -> httpx.AsyncClient:
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise SSOError("sso_provider_error", f"bad provider address: {url!r}")
-    if host_is_allowed_internal(parsed.hostname, parsed.port):
+    if internal_ok and host_is_allowed_internal(parsed.hostname, parsed.port):
         return httpx.AsyncClient(timeout=_HTTP_TIMEOUT, trust_env=False, follow_redirects=False)
     return get_safe_async_client(timeout=_HTTP_TIMEOUT, follow_redirects=False)
 
@@ -176,6 +181,7 @@ async def _request(
     params: dict[str, str] | None = None,
     headers: dict[str, str] | None = None,
     auth: tuple[str, str] | None = None,
+    internal_ok: bool = False,
 ) -> httpx.Response:
     """One request to a provider, with its answer read under two limits.
 
@@ -187,7 +193,7 @@ async def _request(
     sent_headers = {**(headers or {}), "Accept-Encoding": "identity"}
     try:
         async with asyncio.timeout(_REQUEST_DEADLINE_SECONDS):
-            async with _client_for(url) as client:
+            async with _client_for(url, internal_ok) as client:
                 async with client.stream(
                     method,
                     url,
@@ -286,6 +292,12 @@ def clear_discovery_cache() -> None:
     _failures.clear()
 
 
+def _cache_key(address: str, internal_ok: bool) -> str:
+    """What was read for a provider that may be internal is kept apart from
+    what was read for one that may not: the second never sees the first."""
+    return f"{'internal' if internal_ok else 'public'} {address}"
+
+
 def _raise_remembered_failure(address: str) -> None:
     """Fail the way the last read of *address* failed, while that is remembered."""
     remembered = _failures.get(address)
@@ -307,30 +319,35 @@ def _remember_failure(address: str, failure: SSOError) -> None:
     _failures[address] = (now + _FAILURE_TTL_SECONDS, failure)
 
 
-async def oidc_discover(issuer: str, *, fresh: bool = False) -> dict[str, Any]:
+async def oidc_discover(
+    issuer: str, *, fresh: bool = False, internal_ok: bool = False
+) -> dict[str, Any]:
     """The provider metadata of *issuer*, from its discovery document.
 
     The document must name the same issuer it was fetched for, and every
     endpoint in it is held to the same address rules as the issuer itself.
     """
     issuer = issuer.rstrip("/")
-    cached = _discovery_cache.get(issuer)
+    key = _cache_key(issuer, internal_ok)
+    cached = _discovery_cache.get(key)
     if cached is not None and not fresh and cached[0] > time.monotonic():
         return cached[1]
     if not fresh:
-        _raise_remembered_failure(issuer)
+        _raise_remembered_failure(key)
     try:
-        meta = await _read_discovery(issuer)
+        meta = await _read_discovery(issuer, internal_ok)
     except SSOError as exc:
-        _remember_failure(issuer, exc)
+        _remember_failure(key, exc)
         raise
-    _failures.pop(issuer, None)
-    _discovery_cache[issuer] = (time.monotonic() + _DISCOVERY_TTL_SECONDS, meta)
+    _failures.pop(key, None)
+    _discovery_cache[key] = (time.monotonic() + _DISCOVERY_TTL_SECONDS, meta)
     return meta
 
 
-async def _read_discovery(issuer: str) -> dict[str, Any]:
-    resp = await _request("GET", f"{issuer}/.well-known/openid-configuration")
+async def _read_discovery(issuer: str, internal_ok: bool) -> dict[str, Any]:
+    resp = await _request(
+        "GET", f"{issuer}/.well-known/openid-configuration", internal_ok=internal_ok
+    )
     if resp.status_code != 200:
         raise SSOError("sso_provider_error", f"discovery of {issuer}: HTTP {resp.status_code}")
     meta = _json_object(resp, "discovery")
@@ -353,7 +370,7 @@ async def _read_discovery(issuer: str) -> dict[str, Any]:
         if value is None:
             continue
         try:
-            check_provider_url(str(value))
+            check_provider_url(str(value), internal_ok=internal_ok)
         except ValueError as exc:
             raise SSOError("sso_provider_error", f"discovery of {issuer}: {key}: {exc}") from exc
     return meta
@@ -382,9 +399,10 @@ def oidc_authorize_url(
     return f"{endpoint}{'&' if '?' in endpoint else '?'}{urlencode(params)}"
 
 
-async def _jwks(jwks_uri: str, *, fresh: bool = False) -> list[Any]:
+async def _jwks(jwks_uri: str, *, fresh: bool = False, internal_ok: bool = False) -> list[Any]:
     """The provider's signing keys, read at most once per TTL unless *fresh*."""
-    cached = _jwks_cache.get(jwks_uri)
+    key = _cache_key(jwks_uri, internal_ok)
+    cached = _jwks_cache.get(key)
     now = time.monotonic()
     if cached is not None and cached[0] > now and not fresh:
         return cached[1]
@@ -392,9 +410,9 @@ async def _jwks(jwks_uri: str, *, fresh: bool = False) -> list[Any]:
         # Just read: an unknown key id is not worth another request yet.
         return cached[1]
     # A failed read is not repeated for a while, whoever asks and why.
-    _raise_remembered_failure(jwks_uri)
+    _raise_remembered_failure(key)
     try:
-        resp = await _request("GET", jwks_uri)
+        resp = await _request("GET", jwks_uri, internal_ok=internal_ok)
         if resp.status_code != 200:
             raise SSOError("sso_provider_error", f"JWKS: HTTP {resp.status_code}")
         try:
@@ -402,9 +420,9 @@ async def _jwks(jwks_uri: str, *, fresh: bool = False) -> list[Any]:
         except jwt.PyJWTError as exc:
             raise SSOError("sso_provider_error", f"JWKS unusable: {exc}") from exc
     except SSOError as exc:
-        _remember_failure(jwks_uri, exc)
+        _remember_failure(key, exc)
         raise
-    _jwks_cache[jwks_uri] = (now + _JWKS_TTL_SECONDS, keys)
+    _jwks_cache[key] = (now + _JWKS_TTL_SECONDS, keys)
     return keys
 
 
@@ -429,6 +447,7 @@ async def _verify_id_token(
     *,
     nonce: str | None,
     require_subject: bool = True,
+    internal_ok: bool = False,
 ) -> dict[str, Any]:
     """Check signature, issuer, audience, expiry and nonce; return the claims."""
     try:
@@ -441,10 +460,14 @@ async def _verify_id_token(
 
     kid = header.get("kid")
     jwks_uri = str(meta["jwks_uri"])
-    candidates = _matching_keys(await _jwks(jwks_uri), kid, algorithm)
+    candidates = _matching_keys(
+        await _jwks(jwks_uri, internal_ok=internal_ok), kid, algorithm
+    )
     if not candidates and kid is not None:
         # The provider may have rotated its keys since they were last read.
-        candidates = _matching_keys(await _jwks(jwks_uri, fresh=True), kid, algorithm)
+        candidates = _matching_keys(
+            await _jwks(jwks_uri, fresh=True, internal_ok=internal_ok), kid, algorithm
+        )
     if not candidates or (kid is None and len(candidates) > 1):
         raise SSOError("sso_failed", f"no signing key for ID token (kid={kid!r})")
 
@@ -503,6 +526,7 @@ async def oidc_exchange(
     redirect_uri: str,
     code_verifier: str,
     nonce: str,
+    internal_ok: bool = False,
 ) -> SSOIdentity:
     """Trade the authorization code for tokens and return who signed in."""
     client_id = str(config.get("client_id", ""))
@@ -528,6 +552,7 @@ async def oidc_exchange(
         data=data,
         headers={"Accept": "application/json"},
         auth=auth,
+        internal_ok=internal_ok,
     )
     if resp.status_code != 200:
         raise SSOError("sso_failed", f"token endpoint: HTTP {resp.status_code}")
@@ -535,7 +560,9 @@ async def oidc_exchange(
     id_token = tokens.get("id_token")
     if not isinstance(id_token, str) or not id_token:
         raise SSOError("sso_failed", "token response has no id_token")
-    claims = await _verify_id_token(meta, client_id, id_token, nonce=nonce)
+    claims = await _verify_id_token(
+        meta, client_id, id_token, nonce=nonce, internal_ok=internal_ok
+    )
 
     # Claims the ID token leaves out may be at the userinfo endpoint; what it
     # says counts only when it is about the same subject.
@@ -546,6 +573,7 @@ async def oidc_exchange(
             "GET",
             userinfo_endpoint,
             headers={"Authorization": f"Bearer {access_token}", "Accept": "application/json"},
+            internal_ok=internal_ok,
         )
         if info_resp.status_code == 200:
             info = _json_object(info_resp, "userinfo")
@@ -555,7 +583,7 @@ async def oidc_exchange(
 
 
 async def oidc_verify_logout_token(
-    meta: dict[str, Any], config: dict[str, Any], logout_token: str
+    meta: dict[str, Any], config: dict[str, Any], logout_token: str, *, internal_ok: bool = False
 ) -> tuple[str | None, str | None]:
     """Verify a back-channel logout token; return ``(sub, sid)``.
 
@@ -563,7 +591,12 @@ async def oidc_verify_logout_token(
     """
     # A logout token names the subject, the session, or both.
     claims = await _verify_id_token(
-        meta, str(config.get("client_id", "")), logout_token, nonce=None, require_subject=False
+        meta,
+        str(config.get("client_id", "")),
+        logout_token,
+        nonce=None,
+        require_subject=False,
+        internal_ok=internal_ok,
     )
     events = claims.get("events")
     if not isinstance(events, dict) or (
@@ -657,20 +690,23 @@ def parse_cas_validation(body: str, config: dict[str, Any], ticket: str) -> SSOI
     )
 
 
-async def cas_validate(config: dict[str, Any], *, service: str, ticket: str) -> SSOIdentity:
+async def cas_validate(
+    config: dict[str, Any], *, service: str, ticket: str, internal_ok: bool = False
+) -> SSOIdentity:
     """Validate a service ticket at ``/p3/serviceValidate`` and return who it is for."""
     server_url = str(config.get("server_url", "")).rstrip("/")
     resp = await _request(
         "GET",
         f"{server_url}/p3/serviceValidate",
         params={"service": service, "ticket": ticket},
+        internal_ok=internal_ok,
     )
     if resp.status_code != 200:
         raise SSOError("sso_provider_error", f"CAS validation: HTTP {resp.status_code}")
     return parse_cas_validation(resp.text, config, ticket)
 
 
-async def cas_probe(config: dict[str, Any]) -> None:
+async def cas_probe(config: dict[str, Any], *, internal_ok: bool = False) -> None:
     """Check that a CAS server answers at the configured address.
 
     A validation request for a ticket that does not exist: a CAS server
@@ -681,6 +717,7 @@ async def cas_probe(config: dict[str, Any]) -> None:
         "GET",
         f"{server_url}/p3/serviceValidate",
         params={"service": "https://probe.invalid/", "ticket": "ST-probe"},
+        internal_ok=internal_ok,
     )
     if resp.status_code != 200:
         raise SSOError("sso_provider_error", f"CAS validation: HTTP {resp.status_code}")

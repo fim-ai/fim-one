@@ -89,7 +89,7 @@ def upstream(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Upstream]:
 
 class TestSize:
     async def test_a_small_answer_is_read(self, upstream: _Upstream) -> None:
-        response = await sso._request("GET", f"{upstream.base}/small")
+        response = await sso._request("GET", f"{upstream.base}/small", internal_ok=True)
 
         assert response.status_code == 200 and response.json() == {"ok": True}
 
@@ -97,7 +97,7 @@ class TestSize:
         tracemalloc.start()
         try:
             with pytest.raises(sso.SSOError, match="response too large"):
-                await sso._request("GET", f"{upstream.base}/big")
+                await sso._request("GET", f"{upstream.base}/big", internal_ok=True)
             peak = tracemalloc.get_traced_memory()[1]
         finally:
             tracemalloc.stop()
@@ -111,11 +111,11 @@ class TestSize:
         self, upstream: _Upstream
     ) -> None:
         with pytest.raises(sso.SSOError, match="response too large"):
-            await sso._request("GET", f"{upstream.base}/declared")
+            await sso._request("GET", f"{upstream.base}/declared", internal_ok=True)
 
     async def test_a_compressed_answer_is_refused_unopened(self, upstream: _Upstream) -> None:
         with pytest.raises(sso.SSOError, match="compressed response"):
-            await sso._request("GET", f"{upstream.base}/gzip")
+            await sso._request("GET", f"{upstream.base}/gzip", internal_ok=True)
 
 
 class TestTime:
@@ -127,7 +127,7 @@ class TestTime:
         started = time.monotonic()
 
         with pytest.raises(sso.SSOError) as refused:
-            await sso._request("GET", f"{upstream.base}/drip")
+            await sso._request("GET", f"{upstream.base}/drip", internal_ok=True)
 
         assert refused.value.code == "sso_timeout"
         assert time.monotonic() - started < 3
@@ -145,16 +145,16 @@ class TestAFailureIsNotAskedForAgainAtOnce:
         issuer = f"{upstream.base}/down"
         for _ in range(5):
             with pytest.raises(sso.SSOError):
-                await sso.oidc_discover(issuer)
+                await sso.oidc_discover(issuer, internal_ok=True)
 
         assert len(upstream.hits) == 1
 
     async def test_the_connection_test_asks_anyway(self, upstream: _Upstream) -> None:
         issuer = f"{upstream.base}/down"
         with pytest.raises(sso.SSOError):
-            await sso.oidc_discover(issuer)
+            await sso.oidc_discover(issuer, internal_ok=True)
         with pytest.raises(sso.SSOError):
-            await sso.oidc_discover(issuer, fresh=True)
+            await sso.oidc_discover(issuer, fresh=True, internal_ok=True)
 
         assert len(upstream.hits) == 2
 
@@ -164,11 +164,11 @@ class TestAFailureIsNotAskedForAgainAtOnce:
         assert sso._FAILURE_TTL_SECONDS == 60
         issuer = f"{upstream.base}/down"
         with pytest.raises(sso.SSOError):
-            await sso.oidc_discover(issuer)
+            await sso.oidc_discover(issuer, internal_ok=True)
         later = time.monotonic() + 61
         monkeypatch.setattr(sso.time, "monotonic", lambda: later)
         with pytest.raises(sso.SSOError):
-            await sso.oidc_discover(issuer)
+            await sso.oidc_discover(issuer, internal_ok=True)
 
         assert len(upstream.hits) == 2
 
@@ -176,7 +176,7 @@ class TestAFailureIsNotAskedForAgainAtOnce:
         jwks_uri = f"{upstream.base}/down/certs"
         for fresh in (False, True, False, True):
             with pytest.raises(sso.SSOError):
-                await sso._jwks(jwks_uri, fresh=fresh)
+                await sso._jwks(jwks_uri, fresh=fresh, internal_ok=True)
 
         assert len(upstream.hits) == 1
 
@@ -197,3 +197,52 @@ class TestAFailureIsNotAskedForAgainAtOnce:
         sso.clear_discovery_cache()
 
         assert len(asked) == 1
+
+
+class TestTheOperatorsListIsForInstanceWideProviders:
+    """``SSO_INTERNAL_HOSTS`` is consulted only when the caller says the
+    provider may be internal, which it says for a provider of no organization."""
+
+    async def test_a_listed_host_is_refused_without_it(self, upstream: _Upstream) -> None:
+        with pytest.raises(sso.SSOError) as refused:
+            await sso._request("GET", f"{upstream.base}/small")
+
+        assert refused.value.code == "sso_provider_error"
+        assert upstream.hits == []
+
+    def test_address_checks(self, upstream: _Upstream) -> None:
+        sso.check_provider_url(f"{upstream.base}/realm", internal_ok=True)
+        with pytest.raises(ValueError):
+            sso.check_provider_url(f"{upstream.base}/realm")
+        with pytest.raises(ValueError):
+            sso.check_provider_url(f"{upstream.base}/realm", internal_ok=False)
+
+    async def test_what_was_read_for_one_is_not_served_to_the_other(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        issuer = "https://idp.example.test/realms/acme"
+        asked: list[bool] = []
+
+        async def answer(method: str, url: str, **kwargs: Any) -> httpx.Response:
+            asked.append(kwargs["internal_ok"])
+            if not kwargs["internal_ok"]:
+                raise sso.SSOError("sso_provider_error", "refused")
+            return httpx.Response(
+                200,
+                json={
+                    "issuer": issuer,
+                    "authorization_endpoint": f"{issuer}/auth",
+                    "token_endpoint": f"{issuer}/token",
+                    "jwks_uri": f"{issuer}/certs",
+                },
+            )
+
+        monkeypatch.setattr(sso, "_request", answer)
+        monkeypatch.setattr(sso, "check_provider_url", lambda url, **_: None)
+        sso.clear_discovery_cache()
+        await sso.oidc_discover(issuer, internal_ok=True)
+        with pytest.raises(sso.SSOError):
+            await sso.oidc_discover(issuer)
+        sso.clear_discovery_cache()
+
+        assert asked == [True, False]

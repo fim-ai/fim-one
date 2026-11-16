@@ -43,6 +43,8 @@ class Directory:
     # Other names an entry answers to (its address, say), by the entry's uid.
     aliases: dict[str, str] = field(default_factory=dict)
     looked_up: list[str] = field(default_factory=list)
+    # Whether each call was made for a provider that may be internal.
+    internal_ok: list[bool] = field(default_factory=list)
     asked: list[tuple[str, str]] = field(default_factory=list)
 
     def add(self, username: str, password: str = "pw-of-" + "x", **fields: Any) -> None:
@@ -58,9 +60,10 @@ class Directory:
         )
 
     def locate(
-        self, config: dict[str, Any], secret: str | None, username: str
+        self, config: dict[str, Any], secret: str | None, username: str, *, internal_ok: bool
     ) -> sso_ldap.Located | None:
         self.looked_up.append(username)
+        self.internal_ok.append(internal_ok)
         assert config["user_base_dn"] == _CONFIG["user_base_dn"] and secret == _BIND_PASSWORD
         if self.down:
             raise SSOError("sso_provider_error", "directory unreachable")
@@ -78,15 +81,17 @@ class Directory:
         return self.people[located.identity.subject][0] == password
 
     def lookup_subjects(
-        self, config: dict[str, Any], secret: str | None, subjects: list[str]
+        self, config: dict[str, Any], secret: str | None, subjects: list[str], *, internal_ok: bool
     ) -> dict[str, SSOIdentity | None]:
+        self.internal_ok.append(internal_ok)
         if self.down:
             raise SSOError("sso_provider_error", "directory unreachable")
         if not self.people:
             raise SSOError("sso_provider_error", "the directory returned no user entry at all")
         return {s: (self.people[s][1] if s in self.people else None) for s in subjects}
 
-    def probe(self, config: dict[str, Any], secret: str | None) -> int:
+    def probe(self, config: dict[str, Any], secret: str | None, *, internal_ok: bool) -> int:
+        self.internal_ok.append(internal_ok)
         if self.down:
             raise SSOError("sso_provider_error", "directory unreachable")
         return len(self.people)
@@ -550,6 +555,29 @@ class TestConfiguration:
             json=self._body(None, server_url="ldaps://10.1.2.3"),
             expect=400,
         )
+        # The list is the instance's: an organization's directory stays public.
+        await stage.world.call(
+            "POST",
+            _IDP,
+            by=stage.root,
+            json=self._body(stage.acme.id, server_url="ldap://10.1.2.3"),
+            expect=400,
+        )
+
+    async def test_only_an_instance_wide_directory_is_asked_as_one_that_may_be_internal(
+        self, stage: Stage
+    ) -> None:
+        await stage.sign_in("ada", "ada-password")
+        await stage.world.call("POST", f"{_IDP}/{stage.provider.id}/test", by=stage.root)
+        await stage.world.call("POST", f"{_IDP}/{stage.provider.id}/sync", by=stage.root)
+        assert stage.directory.internal_ok == [True, True, True]
+
+        stage.directory.internal_ok.clear()
+        await stage.set(org_id=stage.acme.id)
+        await stage.sign_in("ada", "ada-password")
+        await stage.world.call("POST", f"{_IDP}/{stage.provider.id}/test", by=stage.root)
+        await stage.world.call("POST", f"{_IDP}/{stage.provider.id}/sync", by=stage.root)
+        assert stage.directory.internal_ok == [False, False, False]
 
 
 class TestFilter:
@@ -642,9 +670,22 @@ class TestTheAddressThatWasCheckedIsTheOneDialled:
     ) -> None:
         monkeypatch.setenv("SSO_INTERNAL_HOSTS", "ldap.internal:636")
 
-        target = sso_ldap.directory_address("ldaps://ldap.internal")
+        target = sso_ldap.directory_address("ldaps://ldap.internal", internal_ok=True)
 
         assert (target.address, target.name) == ("ldap.internal", "ldap.internal")
+
+    def test_the_operators_list_is_for_instance_wide_providers(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Without ``internal_ok`` the list is not consulted at all."""
+        monkeypatch.setenv("SSO_INTERNAL_HOSTS", "127.0.0.1:636,127.0.0.1:389")
+
+        for url in ("ldaps://127.0.0.1", "ldap://127.0.0.1"):
+            with pytest.raises(ValueError):
+                sso_ldap.directory_address(url)
+        assert sso_ldap.directory_address("ldap://127.0.0.1", internal_ok=True).address == (
+            "127.0.0.1"
+        )
 
     def test_an_unencrypted_connection_is_refused_before_the_name_is_resolved(
         self, monkeypatch: pytest.MonkeyPatch

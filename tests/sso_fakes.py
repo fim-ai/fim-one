@@ -59,6 +59,8 @@ class FakeOIDC:
         }
         self.codes: dict[str, dict[str, Any]] = {}
         self.requests: list[tuple[str, str]] = []
+        # For each request: whether it was made for a provider that may be internal.
+        self.internal_ok: list[bool] = []
         self.metadata_overrides: dict[str, Any] = {}
         self.token_overrides: dict[str, Any] = {}
         self.signed_with: Any = None
@@ -129,6 +131,7 @@ class FakeOIDC:
 
     def handle(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
         self.requests.append((method, url))
+        self.internal_ok.append(bool(kwargs.get("internal_ok")))
         if url == f"{self.issuer}/.well-known/openid-configuration":
             return httpx.Response(200, json=self.metadata)
         if url == f"{self.issuer}/certs":
@@ -166,6 +169,7 @@ class FakeCAS:
         self.attributes: dict[str, str] = {"mail": "ada@example.test", "displayName": "Ada L"}
         self.tickets: dict[str, str] = {}
         self.requests: list[tuple[str, str]] = []
+        self.internal_ok: list[bool] = []
 
     def login(self, location: str) -> tuple[str, str]:
         """Follow the redirect to ``/login``; return ``(service, ticket)``."""
@@ -178,6 +182,7 @@ class FakeCAS:
 
     def handle(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
         self.requests.append((method, url))
+        self.internal_ok.append(bool(kwargs.get("internal_ok")))
         if url != f"{self.server_url}/p3/serviceValidate":
             return httpx.Response(404)
         params = kwargs.get("params") or {}

@@ -43,7 +43,7 @@ from fim_one.db.models.identity import (
     IdentityProvider,
 )
 from fim_one.db.models.organization import Organization, OrgMembership
-from fim_one.web.api.identity_providers import callback_url
+from fim_one.web.api.identity_providers import callback_url, internal_ok
 from fim_one.web.api.oauth import _finish_sign_in, _get_frontend_url, _require_session_user
 from fim_one.web import sso_ldap
 from fim_one.web.audit_events import label_of, record_account
@@ -260,7 +260,9 @@ async def authorize(
 
     try:
         if provider.provider_type == "oidc":
-            meta = await oidc_discover(str(config.get("issuer", "")))
+            meta = await oidc_discover(
+            str(config.get("issuer", "")), internal_ok=internal_ok(provider)
+        )
             verifier, challenge = new_pkce_pair()
             nonce = secrets.token_urlsafe(32)
             flow.update(nonce=nonce, verifier=verifier)
@@ -331,7 +333,9 @@ async def callback(
         if provider.provider_type == "oidc":
             if not code:
                 return _failed()
-            meta = await oidc_discover(str(config.get("issuer", "")))
+            meta = await oidc_discover(
+            str(config.get("issuer", "")), internal_ok=internal_ok(provider)
+        )
             identity = await oidc_exchange(
                 meta,
                 config,
@@ -340,12 +344,16 @@ async def callback(
                 redirect_uri=callback_url(provider.id),
                 code_verifier=flow.get("verifier", ""),
                 nonce=flow.get("nonce", ""),
+                internal_ok=internal_ok(provider),
             )
         else:
             if not ticket:
                 return _failed()
             identity = await cas_validate(
-                config, service=_cas_service(provider, flow["state"]), ticket=ticket
+                config,
+                service=_cas_service(provider, flow["state"]),
+                ticket=ticket,
+                internal_ok=internal_ok(provider),
             )
     except SSOError as exc:
         logger.warning("SSO sign-in failed at provider %s: %s", provider.id, exc.detail)
@@ -582,7 +590,9 @@ async def logout(
             config = dict(provider.config or {})
             try:
                 if provider.provider_type == "oidc":
-                    meta = await oidc_discover(str(config.get("issuer", "")))
+                    meta = await oidc_discover(
+                        str(config.get("issuer", "")), internal_ok=internal_ok(provider)
+                    )
                     logout_url = oidc_end_session_url(
                         meta,
                         config,
@@ -667,8 +677,12 @@ async def backchannel_logout(
         return refused
     config = dict(provider.config or {})
     try:
-        meta = await oidc_discover(str(config.get("issuer", "")))
-        subject, session = await oidc_verify_logout_token(meta, config, logout_token)
+        meta = await oidc_discover(
+            str(config.get("issuer", "")), internal_ok=internal_ok(provider)
+        )
+        subject, session = await oidc_verify_logout_token(
+            meta, config, logout_token, internal_ok=internal_ok(provider)
+        )
     except SSOError as exc:
         logger.warning("Back-channel logout refused for provider %s: %s", provider.id, exc.detail)
         return refused
@@ -809,7 +823,9 @@ async def ldap_sign_in(
                 await release_to_window(db, unit)
 
     try:
-        located = await asyncio.to_thread(sso_ldap.locate, config, provider.secret, username)
+        located = await asyncio.to_thread(
+            sso_ldap.locate, config, provider.secret, username, internal_ok=internal_ok(provider)
+        )
     except SSOError as exc:
         # The directory could not be asked at all; nothing was learned about
         # the name, and the answer is the same for every name.

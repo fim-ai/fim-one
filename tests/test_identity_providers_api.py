@@ -420,18 +420,43 @@ class TestConfig:
         response = await world.call("POST", _BASE, by=cast.ann, json=body, expect=400)
         assert response.json()["error_code"] == "identity_provider_url_blocked"
 
-    async def test_an_internal_host_the_operator_named_is_accepted(
+    async def test_an_internal_host_the_operator_named_is_accepted_for_the_instance(
         self, world: World, cast: Cast, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("SSO_INTERNAL_HOSTS", "keycloak.internal, 127.0.0.1:8080")
         for issuer in ("http://127.0.0.1:8080/realms/x", "https://keycloak.internal/realms/x"):
-            body = _oidc(cast.acme.id, config={"issuer": issuer, "client_id": "fim-one"})
-            await world.call("POST", _BASE, by=cast.ann, json=body)
+            body = _oidc(None, config={"issuer": issuer, "client_id": "fim-one"})
+            await world.call("POST", _BASE, by=cast.root, json=body)
         # Another port of the same address was not named.
-        body = _oidc(
-            cast.acme.id, config={"issuer": "http://127.0.0.1:9090/x", "client_id": "fim-one"}
-        )
-        await world.call("POST", _BASE, by=cast.ann, json=body, expect=400)
+        body = _oidc(None, config={"issuer": "http://127.0.0.1:9090/x", "client_id": "fim-one"})
+        await world.call("POST", _BASE, by=cast.root, json=body, expect=400)
+
+    async def test_the_operators_list_does_not_count_for_an_organizations_provider(
+        self, world: World, cast: Cast, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Not for its administrator and not for a platform administrator:
+        an organization's provider stays on public addresses."""
+        monkeypatch.setenv("SSO_INTERNAL_HOSTS", "keycloak.internal, 127.0.0.1:8080")
+        inside = {"issuer": "http://127.0.0.1:8080/realms/x", "client_id": "fim-one"}
+        for by in (cast.ann, cast.root):
+            refused = await world.call(
+                "POST", _BASE, by=by, json=_oidc(cast.acme.id, config=inside), expect=400
+            )
+            assert refused.json()["error_code"] == "identity_provider_url_blocked"
+
+        created = await _create(world, cast.ann, _oidc(cast.acme.id))
+        for by in (cast.ann, cast.root):
+            await world.call(
+                "PATCH", f"{_BASE}/{created['id']}", by=by, json={"config": inside}, expect=400
+            )
+        cas = {
+            "org_id": cast.acme.id,
+            "name": "Campus",
+            "provider_type": "cas",
+            "config": {"server_url": "https://keycloak.internal/cas"},
+        }
+        await world.call("POST", _BASE, by=cast.root, json=cas, expect=400)
+        await world.call("POST", _BASE, by=cast.root, json={**cas, "org_id": None})
 
     @pytest.mark.parametrize(
         "config",

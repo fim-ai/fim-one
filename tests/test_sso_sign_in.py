@@ -665,6 +665,27 @@ class TestCasSignIn:
         assert _refused(response) == "sso_provider_unavailable"
 
 
+class TestTheOperatorsListIsForInstanceWideProviders:
+    async def test_every_request_says_whose_provider_it_is_for(self, stage: Stage) -> None:
+        _signed_in(await stage.oidc_sign_in())
+        stage.cas.attributes["mail"] = "ada@campus.example.test"
+        _signed_in(await stage.cas_sign_in())
+
+        # Discovery, token, keys, userinfo for the instance's provider;
+        # ticket validation for the organization's.
+        assert stage.idp.internal_ok and all(stage.idp.internal_ok)
+        assert stage.cas.internal_ok and not any(stage.cas.internal_ok)
+
+    async def test_an_organizations_oidc_provider_is_asked_as_a_public_one(
+        self, stage: Stage
+    ) -> None:
+        await stage.set(stage.oidc, org_id=stage.acme.id)
+
+        _signed_in(await stage.oidc_sign_in())
+
+        assert stage.idp.internal_ok and not any(stage.idp.internal_ok)
+
+
 class TestProtocolPieces:
     def test_a_cas_answer_with_an_entity_is_refused(self) -> None:
         body = (

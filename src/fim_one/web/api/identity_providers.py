@@ -110,6 +110,16 @@ class IdentityProviderUpdate(BaseModel):
     config_fingerprint: str | None = Field(None, max_length=128)
 
 
+def internal_ok(provider: IdentityProvider) -> bool:
+    """Whether *provider* may be reached on a host named in ``SSO_INTERNAL_HOSTS``.
+
+    The list is the operator's word about the instance's own network. An
+    organization's provider is configured by the organization's
+    administrator, who is not the operator: it stays on public addresses.
+    """
+    return provider.org_id is None
+
+
 def callback_url(provider_id: str) -> str:
     """The address the provider sends the browser back to."""
     base = os.environ.get("API_BASE_URL", "http://localhost:8000")
@@ -138,8 +148,14 @@ def config_fingerprint(provider: IdentityProvider) -> str:
     return hmac.new(get_credential_key(), material.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def _clean_config(provider_type: str, config: dict[str, Any]) -> dict[str, str]:
-    """Validate *config* for *provider_type*; return it with empty values dropped."""
+def _clean_config(
+    provider_type: str, config: dict[str, Any], *, instance_wide: bool
+) -> dict[str, str]:
+    """Validate *config* for *provider_type*; return it with empty values dropped.
+
+    *instance_wide*: the provider belongs to no organization, so its
+    addresses may be hosts the operator named in ``SSO_INTERNAL_HOSTS``.
+    """
     keys = _CONFIG_KEYS[provider_type]
     unknown = sorted(set(config) - set(keys))
     if unknown:
@@ -180,10 +196,12 @@ def _clean_config(provider_type: str, config: dict[str, Any]) -> dict[str, str]:
         try:
             if provider_type == "ldap":
                 sso_ldap.check_ldap_url(
-                    cleaned[key], start_tls=cleaned.get("start_tls") == "true"
+                    cleaned[key],
+                    start_tls=cleaned.get("start_tls") == "true",
+                    internal_ok=instance_wide,
                 )
             else:
-                check_provider_url(cleaned[key])
+                check_provider_url(cleaned[key], internal_ok=instance_wide)
         except ValueError as exc:
             raise AppError(
                 "identity_provider_url_blocked",
@@ -356,7 +374,7 @@ async def create_identity_provider(
         raise AppError("identity_provider_flag_requires_admin", status_code=403)
     _refuse_org_email_trust(body.org_id, body.email_trusted)
 
-    config = _clean_config(body.provider_type, body.config)
+    config = _clean_config(body.provider_type, body.config, instance_wide=body.org_id is None)
     if body.provider_type == "ldap" and not body.secret:
         # The service account's password: without it nobody can be looked up.
         raise AppError(
@@ -423,7 +441,9 @@ async def update_identity_provider(
 
     repointed = False
     if body.config is not None:
-        cleaned = _clean_config(provider.provider_type, body.config)
+        cleaned = _clean_config(
+            provider.provider_type, body.config, instance_wide=internal_ok(provider)
+        )
         if cleaned != (provider.config or {}):
             provider.config = cleaned
             repointed = True
@@ -514,17 +534,21 @@ async def test_identity_provider(
     config = dict(provider.config or {})
     try:
         if provider.provider_type == "oidc":
-            meta = await oidc_discover(str(config.get("issuer", "")), fresh=True)
+            meta = await oidc_discover(
+                str(config.get("issuer", "")), fresh=True, internal_ok=internal_ok(provider)
+            )
             result: dict[str, Any] = {
                 "ok": True,
                 "issuer": meta.get("issuer"),
                 "single_logout": bool(meta.get("end_session_endpoint")),
             }
         elif provider.provider_type == "ldap":
-            entries = await asyncio.to_thread(sso_ldap.probe, config, provider.secret)
+            entries = await asyncio.to_thread(
+                sso_ldap.probe, config, provider.secret, internal_ok=internal_ok(provider)
+            )
             result = {"ok": True, "entries": entries}
         else:
-            await cas_probe(config)
+            await cas_probe(config, internal_ok=internal_ok(provider))
             result = {"ok": True}
     except SSOError as exc:
         result = {"ok": False, "error": exc.code, "detail": exc.detail[:300]}
@@ -570,6 +594,7 @@ async def sync_identity_provider(
             dict(provider.config or {}),
             provider.secret,
             [link.subject for link in links],
+            internal_ok=internal_ok(provider),
         )
     except SSOError as exc:
         raise AppError(

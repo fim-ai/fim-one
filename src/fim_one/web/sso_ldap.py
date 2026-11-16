@@ -46,14 +46,17 @@ class DirectoryAddress:
     secure: bool
 
 
-def directory_address(url: str, *, start_tls: bool = False) -> DirectoryAddress:
+def directory_address(
+    url: str, *, start_tls: bool = False, internal_ok: bool = False
+) -> DirectoryAddress:
     """Check a directory address and resolve it, once.
 
     Raises :class:`ValueError` for an address that is not ldap(s) or points
     inside, and for one that would carry passwords in the clear: a
-    directory is reached over ``ldaps://`` or with StartTLS. A host named
-    in ``SSO_INTERNAL_HOSTS`` is let through without either check and
-    dialled by its name; the operator vouches for that network.
+    directory is reached over ``ldaps://`` or with StartTLS. With
+    *internal_ok* (an instance-wide provider), a host named in
+    ``SSO_INTERNAL_HOSTS`` is let through without either check and dialled
+    by its name; the operator vouches for that network.
     """
     parsed = urlparse(url)
     if parsed.scheme not in ("ldap", "ldaps") or not parsed.hostname:
@@ -62,7 +65,7 @@ def directory_address(url: str, *, start_tls: bool = False) -> DirectoryAddress:
         raise ValueError("The address is the server only: scheme, host and port.")
     secure = parsed.scheme == "ldaps"
     port = parsed.port or (636 if secure else 389)
-    if host_is_allowed_internal(parsed.hostname, port):
+    if internal_ok and host_is_allowed_internal(parsed.hostname, port):
         address = parsed.hostname
     else:
         if not secure and not start_tls:
@@ -74,12 +77,12 @@ def directory_address(url: str, *, start_tls: bool = False) -> DirectoryAddress:
     return DirectoryAddress(address=address, name=parsed.hostname, port=port, secure=secure)
 
 
-def check_ldap_url(url: str, *, start_tls: bool = False) -> None:
+def check_ldap_url(url: str, *, start_tls: bool = False, internal_ok: bool = False) -> None:
     """Refuse a directory address that is not ldap(s), points inside or is unencrypted.
 
     Raises :class:`ValueError`.
     """
-    directory_address(url, start_tls=start_tls)
+    directory_address(url, start_tls=start_tls, internal_ok=internal_ok)
 
 
 def check_filter_template(template: str) -> None:
@@ -109,7 +112,7 @@ def _is_true(value: Any) -> bool:
     return str(value or "").strip().lower() == "true"
 
 
-def _server(config: dict[str, Any]) -> Any:
+def _server(config: dict[str, Any], internal_ok: bool) -> Any:
     """The directory of *config*, resolved and checked now.
 
     Every connection of one operation is opened to this object, so the
@@ -120,7 +123,9 @@ def _server(config: dict[str, Any]) -> Any:
 
     try:
         target = directory_address(
-            str(config.get("server_url", "")), start_tls=_is_true(config.get("start_tls"))
+            str(config.get("server_url", "")),
+            start_tls=_is_true(config.get("start_tls")),
+            internal_ok=internal_ok,
         )
     except ValueError as exc:
         raise SSOError("sso_provider_error", f"directory address refused: {exc}") from exc
@@ -266,7 +271,9 @@ class Located:
     server: Any = None
 
 
-def locate(config: dict[str, Any], secret: str | None, username: str) -> Located | None:
+def locate(
+    config: dict[str, Any], secret: str | None, username: str, *, internal_ok: bool = False
+) -> Located | None:
     """The entry *username* names, or ``None`` when it names none or several.
 
     Raises :class:`SSOError` only when the directory itself cannot be asked:
@@ -278,7 +285,7 @@ def locate(config: dict[str, Any], secret: str | None, username: str) -> Located
     if not username:
         return None
     search_filter = user_search_filter(config, username)
-    server = _server(config)
+    server = _server(config, internal_ok)
     service = _service_connection(server, config, secret)
     try:
         entries = _search(service, config, search_filter, limit=2)
@@ -310,10 +317,10 @@ def verify(config: dict[str, Any], located: Located, password: str) -> bool:
     a failed attempt, the same as a wrong password. Telling them apart
     would tell a caller that the name exists.
     """
-    if not password:
+    if not password or located.server is None:
         return False
     try:
-        as_user = _connect(located.server or _server(config), config, located.dn, password)
+        as_user = _connect(located.server, config, located.dn, password)
     except SSOError as exc:
         logger.warning("LDAP bind as a located entry failed: %s", exc.detail)
         return False
@@ -324,7 +331,12 @@ def verify(config: dict[str, Any], located: Located, password: str) -> bool:
 
 
 def authenticate(
-    config: dict[str, Any], secret: str | None, username: str, password: str
+    config: dict[str, Any],
+    secret: str | None,
+    username: str,
+    password: str,
+    *,
+    internal_ok: bool = False,
 ) -> SSOIdentity | None:
     """Who *username* is in the directory, if *password* is theirs; else ``None``.
 
@@ -332,15 +344,15 @@ def authenticate(
     """
     if not username or not password:
         return None
-    located = locate(config, secret, username)
+    located = locate(config, secret, username, internal_ok=internal_ok)
     if located is None or not verify(config, located, password):
         return None
     return located.identity
 
 
-def probe(config: dict[str, Any], secret: str | None) -> int:
+def probe(config: dict[str, Any], secret: str | None, *, internal_ok: bool = False) -> int:
     """Bind as the service account and count the entries under the base (up to 5)."""
-    service = _service_connection(_server(config), config, secret)
+    service = _service_connection(_server(config, internal_ok), config, secret)
     try:
         template = str(config.get("user_filter") or DEFAULT_USER_FILTER)
         return len(_search(service, config, template.replace("{username}", "*"), limit=5))
@@ -349,7 +361,7 @@ def probe(config: dict[str, Any], secret: str | None) -> int:
 
 
 def lookup_subjects(
-    config: dict[str, Any], secret: str | None, subjects: list[str]
+    config: dict[str, Any], secret: str | None, subjects: list[str], *, internal_ok: bool = False
 ) -> dict[str, SSOIdentity | None]:
     """For each subject: its entry as the directory has it now, or ``None``.
 
@@ -361,7 +373,7 @@ def lookup_subjects(
     from ldap3.utils.conv import escape_filter_chars
 
     attribute = str(config.get("subject_attr") or DEFAULT_SUBJECT_ATTR)
-    service = _service_connection(_server(config), config, secret)
+    service = _service_connection(_server(config, internal_ok), config, secret)
     try:
         template = str(config.get("user_filter") or DEFAULT_USER_FILTER)
         if not _search(service, config, template.replace("{username}", "*"), limit=1):
