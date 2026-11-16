@@ -362,6 +362,14 @@ async def update_identity_provider(
             provider.config = cleaned
             repointed = True
     secret_changed = False
+    if body.secret == "" and provider.provider_type == "ldap":
+        # Without the service account's password the directory would be
+        # searched anonymously, if it answered at all.
+        raise AppError(
+            "identity_provider_config_invalid",
+            detail="The bind password is required",
+            detail_args={"field": "secret"},
+        )
     if body.secret is not None and (body.secret or None) != provider.secret:
         provider.secret = body.secret or None
         secret_changed = True

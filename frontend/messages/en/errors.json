@@ -114,6 +114,7 @@
   "sso_provider_unavailable": "This sign-in method is not available.",
   "sso_account_not_found": "No account here is linked to this identity.",
   "sso_email_required": "The identity provider did not share an email address.",
+  "sso_account_not_member": "An account with this email already exists but is not a member of this organization.",
   "sso_account_conflict": "The account with this email is already linked to another identity of this provider.",
   "identity_provider_config_invalid": "A setting of the identity provider is not accepted.",
   "identity_provider_url_blocked": "The provider address is not allowed.",

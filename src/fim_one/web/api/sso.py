@@ -364,8 +364,10 @@ async def resolve_user(
 
     In order: the existing (provider, subject) link; an existing account with
     the same address, only when the provider says the address is verified
-    and a platform administrator marked the provider as trusted for that;
-    a new account, only when the provider is allowed to create accounts.
+    and a platform administrator marked the provider as trusted for that
+    (an organization's provider matches members of that organization only,
+    and no platform administrator); a new account, only when the provider
+    is allowed to create accounts.
     Otherwise :class:`SignInRefused`. Nothing is committed here.
     """
     now = datetime.now(UTC)
@@ -398,6 +400,20 @@ async def resolve_user(
         ):
             # The account is already another subject of this provider.
             raise SignInRefused("sso_account_conflict")
+        if user_or_none is not None and provider.org_id is not None:
+            # An organization's provider speaks for the organization's own
+            # people. Its word about an address does not reach an account
+            # outside the organization, and never a platform administrator.
+            member = (
+                await db.execute(
+                    select(OrgMembership.id).where(
+                        OrgMembership.org_id == provider.org_id,
+                        OrgMembership.user_id == user_or_none.id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if member is None or user_or_none.is_admin:
+                raise SignInRefused("sso_account_not_member")
 
     if user_or_none is None:
         if not provider.allow_signup:

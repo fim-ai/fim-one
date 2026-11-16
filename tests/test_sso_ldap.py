@@ -425,6 +425,18 @@ class TestConfiguration:
         refused = await stage.world.call("POST", _IDP, by=stage.root, json=body, expect=400)
         assert refused.json()["error_args"] == {"field": "secret"}
 
+    async def test_the_bind_password_cannot_be_removed(self, stage: Stage) -> None:
+        refused = await stage.world.call(
+            "PATCH",
+            f"{_IDP}/{stage.provider.id}",
+            by=stage.root,
+            json={"secret": ""},
+            expect=400,
+        )
+        assert refused.json()["error_args"] == {"field": "secret"}
+        provider = await stage.world.get(IdentityProvider, stage.provider.id)
+        assert provider.secret == _BIND_PASSWORD
+
     async def test_an_internal_directory_the_operator_named_is_accepted(
         self, stage: Stage, monkeypatch: pytest.MonkeyPatch
     ) -> None:

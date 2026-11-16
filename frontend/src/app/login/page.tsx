@@ -31,6 +31,7 @@ const SSO_ERROR_KEYS: Record<string, string> = {
   sso_account_not_found: "ssoAccountNotFound",
   sso_email_required: "ssoEmailRequired",
   sso_account_conflict: "ssoAccountConflict",
+  sso_account_not_member: "ssoAccountNotMember",
   account_disabled: "accountDisabled",
 }
 

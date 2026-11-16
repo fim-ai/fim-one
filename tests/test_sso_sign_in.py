@@ -479,16 +479,62 @@ class TestCasSignIn:
         assert _refused(response) == "sso_failed"
         assert await stage.links() == []
 
-    async def test_a_trusted_cas_matches_an_existing_account_by_address(
+    async def test_a_trusted_cas_matches_a_member_of_its_organization_by_address(
         self, stage: Stage
     ) -> None:
         ada = await stage.world.user("ada")
+        await stage.world.add(OrgMembership(org_id=stage.acme.id, user_id=ada.id, role="member"))
         stage.cas.attributes["mail"] = ada.email
         await stage.set(stage.campus, email_trusted=True, allow_signup=False)
 
         _signed_in(await stage.cas_sign_in())
 
         assert await stage.links() == [(stage.campus.id, "ada", ada.id)]
+
+    async def test_an_organizations_provider_does_not_reach_an_account_outside_it(
+        self, stage: Stage
+    ) -> None:
+        """Trusted for addresses and allowed to create accounts, and still:
+        the account with that address is not the organization's to sign in to."""
+        ada = await stage.world.user("ada")
+        stage.cas.attributes["mail"] = ada.email
+        await stage.set(stage.campus, email_trusted=True, allow_signup=True)
+
+        assert _refused(await stage.cas_sign_in()) == "sso_account_not_member"
+        assert await stage.links() == []
+        assert len(await stage.users()) == 2
+
+    async def test_an_organizations_provider_never_signs_in_a_platform_administrator_by_address(
+        self, stage: Stage
+    ) -> None:
+        # root owns Acme and is a platform administrator.
+        stage.cas.attributes["mail"] = stage.root.email
+        await stage.set(stage.campus, email_trusted=True)
+
+        assert _refused(await stage.cas_sign_in()) == "sso_account_not_member"
+        assert await stage.links() == []
+
+    async def test_an_instance_provider_may_match_a_platform_administrator(
+        self, stage: Stage
+    ) -> None:
+        stage.idp.claims["email"] = stage.root.email
+        await stage.set(stage.oidc, email_trusted=True, allow_signup=False)
+
+        _signed_in(await stage.oidc_sign_in())
+
+        assert await stage.links() == [(stage.oidc.id, "kc-1001", stage.root.id)]
+
+    async def test_deleting_the_organization_removes_its_providers_and_links(
+        self, stage: Stage
+    ) -> None:
+        _signed_in(await stage.cas_sign_in())
+        assert len(await stage.links()) == 1
+
+        await stage.world.call("DELETE", f"/api/orgs/{stage.acme.id}", by=stage.root)
+
+        assert await stage.links() == []
+        assert await stage.world.get(IdentityProvider, stage.campus.id) is None
+        assert await stage.world.get(IdentityProvider, stage.oidc.id) is not None
 
     async def test_an_organization_switched_off_takes_its_providers_with_it(
         self, stage: Stage
