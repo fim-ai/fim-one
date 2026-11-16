@@ -137,6 +137,10 @@ ACCOUNT_SELF_DELETE = "account.self_delete"
 AUTH_OAUTH_SIGNUP = "auth.oauth_signup"
 # A first sign-in through a configured identity provider created the account.
 AUTH_SSO_SIGNUP = "auth.sso_signup"
+# A first sign-in through a configured identity provider was refused because
+# the provider had created its hourly number of accounts. The actor is the
+# system; the target is the provider.
+AUTH_SSO_SIGNUP_LIMITED = "auth.sso_signup_limited"
 # The identity provider said the person signed out there (OIDC back-channel
 # logout, CAS single logout): the account's sessions here were ended. The
 # actor is the system.

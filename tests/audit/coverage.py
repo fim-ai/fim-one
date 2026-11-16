@@ -250,7 +250,11 @@ AUDITED: dict[Route, tuple[str, ...]] = {
         "identity_provider.sync",
         "user.disable",
     ),
-    ("POST", "/api/auth/sso/{provider_id}/ldap"): (LOGIN, "auth.sso_signup"),
+    ("POST", "/api/auth/sso/{provider_id}/ldap"): (
+        LOGIN,
+        "auth.sso_signup",
+        "auth.sso_signup_limited",
+    ),
     ("POST", "/api/auth/register"): ("auth.register",),
     ("POST", "/api/auth/reset-password"): ("auth.password_reset",),
     ("POST", "/api/auth/set-password"): ("auth.password_set",),
@@ -478,7 +482,11 @@ AUDITED_READS: dict[Route, tuple[str, ...]] = {
     ),
     # A sign-in through a configured identity provider, and the account it
     # may create.
-    ("GET", "/api/auth/sso/{provider_id}/callback"): (LOGIN, "auth.sso_signup"),
+    ("GET", "/api/auth/sso/{provider_id}/callback"): (
+        LOGIN,
+        "auth.sso_signup",
+        "auth.sso_signup_limited",
+    ),
 }
 
 # Read routes and other entry points that should leave a record and do not yet.

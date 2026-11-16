@@ -889,3 +889,63 @@ class TestProtocolPieces:
     def test_provider_addresses_refused(self, url: str) -> None:
         with pytest.raises(ValueError):
             sso.check_provider_url(url)
+
+
+class TestAccountsCreatedPerHourAreLimited:
+    """A provider creates at most so many accounts an hour; people already
+    linked keep signing in."""
+
+    async def _as(self, stage: Stage, n: int) -> Response:
+        stage.idp.claims = {
+            **stage.idp.claims,
+            "sub": f"kc-{n}",
+            "email": f"person{n}@example.test",
+            "preferred_username": f"person{n}",
+        }
+        return await stage.oidc_sign_in()
+
+    async def test_past_the_limit_a_first_sign_in_is_refused_and_recorded(
+        self, stage: Stage, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.web.api import sso as sso_api
+
+        monkeypatch.setattr(sso_api, "SIGNUPS_PER_PROVIDER_HOUR", 2)
+        _signed_in(await self._as(stage, 1))
+        _signed_in(await self._as(stage, 2))
+
+        assert _refused(await self._as(stage, 3)) == "sso_signup_limited"
+        # Already linked: unaffected.
+        _signed_in(await self._as(stage, 1))
+
+        assert len(await stage.links()) == 2
+        assert not [u for u in await stage.users() if u.email == "person3@example.test"]
+        (row,) = await stage.world.events("auth.sso_signup_limited")
+        assert row.target_id == stage.oidc.id and row.actor_id is None
+
+    async def test_accounts_created_over_an_hour_ago_do_not_count(
+        self, stage: Stage, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from datetime import UTC, datetime, timedelta
+
+        from fim_one.web.api import sso as sso_api
+
+        monkeypatch.setattr(sso_api, "SIGNUPS_PER_PROVIDER_HOUR", 1)
+        _signed_in(await self._as(stage, 1))
+        assert _refused(await self._as(stage, 2)) == "sso_signup_limited"
+        async with stage.world.factory() as db:
+            for user in (await db.execute(select(User))).scalars():
+                if user.email == "person1@example.test":
+                    user.created_at = datetime.now(UTC) - timedelta(hours=2)
+            await db.commit()
+
+        _signed_in(await self._as(stage, 2))
+
+    async def test_the_limit_is_per_provider(
+        self, stage: Stage, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.web.api import sso as sso_api
+
+        monkeypatch.setattr(sso_api, "SIGNUPS_PER_PROVIDER_HOUR", 1)
+        _signed_in(await self._as(stage, 1))
+
+        _signed_in(await stage.cas_sign_in())

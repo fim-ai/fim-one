@@ -164,6 +164,21 @@ def _login(row: Any) -> tuple[Any, ...]:
 
 
 class TestSignIn:
+    async def test_past_the_hourly_number_of_new_accounts_a_first_sign_in_is_refused(
+        self, stage: Stage, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.web.api import sso as sso_api
+
+        monkeypatch.setattr(sso_api, "SIGNUPS_PER_PROVIDER_HOUR", 1)
+        await stage.sign_in("ada", "ada-password")
+
+        refused = await stage.sign_in("bob", "bob-password", expect=403)
+
+        assert refused.json()["error_code"] == "sso_signup_limited"
+        await stage.sign_in("ada", "ada-password")
+        (row,) = await stage.world.events("auth.sso_signup_limited")
+        assert row.target_id == stage.provider.id
+
     async def test_the_right_password_creates_the_account_and_signs_in(
         self, stage: Stage
     ) -> None:

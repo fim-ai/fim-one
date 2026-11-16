@@ -37,6 +37,7 @@ const SSO_ERROR_KEYS: Record<string, string> = {
   sso_email_taken: "ssoEmailTaken",
   sso_origin_refused: "ssoOriginRefused",
   sign_in_not_started: "signInNotStarted",
+  sso_signup_limited: "ssoSignupLimited",
   account_disabled: "accountDisabled",
 }
 

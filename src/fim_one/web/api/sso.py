@@ -118,6 +118,10 @@ _RESERVED_USERNAMES = frozenset(
         "fim_one",
     }
 )
+# How many accounts one provider may create in an hour. Past it, a first
+# sign-in through that provider is refused until the hour has moved on;
+# people whose accounts are already linked sign in as before.
+SIGNUPS_PER_PROVIDER_HOUR = 30
 # The largest body an upstream logout notice may have.
 _MAX_LOGOUT_BODY = 64 * 1024
 
@@ -520,6 +524,8 @@ async def resolve_user(
         ).scalar_one_or_none() is not None:
             # Proven or not, the address is another account's.
             raise SignInRefused("sso_email_taken")
+        if await _signups_in_the_last_hour(db, provider, now) >= SIGNUPS_PER_PROVIDER_HOUR:
+            raise SignInRefused("sso_signup_limited")
         user_or_none = User(
             username=await _free_username(db, identity.username, provider),
             display_name=(identity.display_name or None) and str(identity.display_name)[:50],
@@ -563,6 +569,52 @@ async def resolve_user(
     return user
 
 
+async def _signups_in_the_last_hour(
+    db: AsyncSession, provider: IdentityProvider, now: datetime
+) -> int:
+    """Accounts created in the last hour that are linked to *provider*.
+
+    Counted, not reserved: sign-ins that arrive together may each see the
+    same count, so the limit can be passed by as many as arrive at once.
+    """
+    return int(
+        await db.scalar(
+            select(func.count())
+            .select_from(ExternalIdentity)
+            .join(User, User.id == ExternalIdentity.user_id)
+            .where(
+                ExternalIdentity.provider_id == provider.id,
+                User.created_at >= now - timedelta(hours=1),
+            )
+        )
+        or 0
+    )
+
+
+async def record_refusal(
+    db: AsyncSession, code: str, *, provider_id: str, provider_name: str, org_id: str | None
+) -> None:
+    """What a refused sign-in leaves in the audit log, beyond the sign-in history.
+
+    Only a provider over its hourly number of new accounts is recorded:
+    that is for the administrators to see. Called after the rollback, with
+    what was read of the provider before it. Committed here.
+    """
+    if code != "sso_signup_limited":
+        return
+    await audit.record(
+        actions.AUTH_SSO_SIGNUP_LIMITED,
+        actor=audit.system_actor("identity-provider"),
+        org_id=org_id,
+        target_type="identity_provider",
+        target_id=provider_id,
+        target_label=provider_name,
+        detail=f"more than {SIGNUPS_PER_PROVIDER_HOUR} accounts in an hour; first sign-in refused",
+        db=db,
+    )
+    await db.commit()
+
+
 def _stamp(link: Any, identity: SSOIdentity, now: datetime, source: str) -> None:
     if source == "sync":
         link.last_synced_at = now
@@ -577,6 +629,8 @@ async def sign_in_with_identity(
 ) -> RedirectResponse:
     """Sign the browser in as whoever *identity* is here, or say why not."""
     method = sign_in_method(provider)
+    # Read now: after a rollback the provider's attributes are expired.
+    provider_id, provider_name, org_id = provider.id, provider.name, provider.org_id
     try:
         user = await resolve_user(db, provider, identity)
     except SignInRefused as refused:
@@ -592,6 +646,9 @@ async def sign_in_with_identity(
             db=db,
         )
         await db.commit()
+        await record_refusal(
+            db, refused.code, provider_id=provider_id, provider_name=provider_name, org_id=org_id
+        )
         return _failed(refused.code)
     return await _finish_sign_in(db, user, method, _get_frontend_url())
 
@@ -915,6 +972,8 @@ async def ldap_sign_in(
     identity = located.identity
 
     await _hand_back()
+    # Read now: after a rollback the provider's attributes are expired.
+    provider_id, provider_name, org_id = provider.id, provider.name, provider.org_id
     try:
         user = await resolve_user(db, provider, identity)
     except SignInRefused as refused:
@@ -927,6 +986,9 @@ async def ldap_sign_in(
             method=method,
             failure_reason=refused.code,
             email=identity.email or username,
+        )
+        await record_refusal(
+            db, refused.code, provider_id=provider_id, provider_name=provider_name, org_id=org_id
         )
         raise AppError(refused.code, status_code=403) from refused
 
