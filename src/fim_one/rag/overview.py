@@ -35,6 +35,7 @@ __all__ = [
     "LINKS_PER_DOCUMENT",
     "MAX_DOCUMENTS",
     "SUMMARY_MAX_CHARS",
+    "GENERATION_TIMEOUT_SECONDS",
     "DocumentExcerpt",
     "Overview",
     "OverviewError",
@@ -55,6 +56,8 @@ KEYWORDS_PER_DOCUMENT = 8
 _KEYWORD_MAX_CHARS = 60
 _DOCUMENT_SUMMARY_MAX_CHARS = 200
 SUMMARY_MAX_CHARS = 4000
+# How long a whole generation may take, in seconds; the caller enforces it.
+GENERATION_TIMEOUT_SECONDS = 180.0
 # The links a document keeps (those with the most shared terms).
 LINKS_PER_DOCUMENT = 5
 

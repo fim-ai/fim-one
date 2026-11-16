@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 import os
@@ -1270,14 +1271,28 @@ async def _generate_and_store_overview(
             raise AssemblyRefusal(TOKEN_QUOTA_EXCEEDED, 429)
 
     try:
-        generated = await kb_overview.generate_overview(
-            llm,
-            kb_name=kb_name,
-            kb_description=kb_description,
-            excerpts=excerpts,
-            lang_directive=lang_directive,
-            before_call=_still_within_quota,
+        # One deadline for the whole generation: a model call that never
+        # answers ends the request instead of holding it, and the knowledge
+        # base's in-progress mark, for ever. The calls under way are
+        # cancelled; the ones that finished are recorded.
+        generated = await asyncio.wait_for(
+            kb_overview.generate_overview(
+                llm,
+                kb_name=kb_name,
+                kb_description=kb_description,
+                excerpts=excerpts,
+                lang_directive=lang_directive,
+                before_call=_still_within_quota,
+            ),
+            timeout=kb_overview.GENERATION_TIMEOUT_SECONDS,
         )
+    except TimeoutError:
+        logger.warning(
+            "Overview of knowledge base %s was not generated within %.0f seconds",
+            kb_id,
+            kb_overview.GENERATION_TIMEOUT_SECONDS,
+        )
+        raise AppError("kb_overview_timed_out", status_code=502) from None
     except AssemblyRefusal:
         # The quota ran out on the way: the calls made are recorded, the
         # overview made earlier stays.

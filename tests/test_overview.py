@@ -15,6 +15,7 @@ import asyncio
 import importlib
 import json
 import os
+import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -565,6 +566,57 @@ class TestEndpoints:
         assert again.json()["data"]["overview"]["documents_used"] == 2
         assert again.json()["data"]["generating"] is False
         assert len(await _stored(kb_id)) == 1
+
+    @pytest.mark.timeout(60)
+    async def test_a_generation_that_takes_too_long_is_stopped(
+        self, usage: Usage, provider: Provider, chunks: _Chunks, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+    ) -> None:
+        provider.text = _ANSWER
+        alice = await usage.user("alice")
+        kb_id = await _kb_with_documents(usage, alice)
+        before = (await usage.call("POST", _path(kb_id, generate=True), by=alice)).json()["data"]
+        spent = provider.calls
+        monkeypatch.setattr(overview_mod, "GENERATION_TIMEOUT_SECONDS", 0.5)
+        provider.hang_at = spent + 2  # the index call answers, the summary call never does
+
+        began = time.monotonic()
+        response = await usage.call("POST", _path(kb_id, generate=True), by=alice, expect=502)
+        took = time.monotonic() - began
+
+        assert response.json()["error_code"] == "kb_overview_timed_out"
+        assert 0.4 < took < 10
+        # The calls that finished are recorded as billed. The one that was
+        # cut off never reported: the model client records an estimate of
+        # what was sent, marked as one.
+        rows = await usage.rows()
+        assert sum(r.total_tokens for r in rows if not r.estimated) == (spent + 1) * UNIT
+        cut_off = [r for r in rows if r.estimated]
+        assert len(cut_off) == 1 and cut_off[0].total_tokens > 0
+        assert {r.entry for r in rows} == {"kb_overview"}
+        after = (await usage.call("GET", _path(kb_id), by=alice)).json()["data"]
+        assert after["overview"] == before["overview"] and after["generating"] is False
+        assert len(await _stored(kb_id)) == 1
+        provider.hang_at = 0
+        await usage.call("POST", _path(kb_id, generate=True), by=alice)
+
+    @pytest.mark.timeout(60)
+    async def test_a_first_generation_that_times_out_leaves_no_row(
+        self, usage: Usage, provider: Provider, chunks: _Chunks, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+    ) -> None:
+        provider.text = _ANSWER
+        alice = await usage.user("alice")
+        kb_id = await _kb_with_documents(usage, alice)
+        monkeypatch.setattr(overview_mod, "GENERATION_TIMEOUT_SECONDS", 0.5)
+        provider.hang_at = 1
+
+        await usage.call("POST", _path(kb_id, generate=True), by=alice, expect=502)
+
+        assert await _stored(kb_id) == []
+        state = (await usage.call("GET", _path(kb_id), by=alice)).json()["data"]
+        assert state["overview"] is None and state["generating"] is False
+
+    def test_the_deadline_is_three_minutes(self) -> None:
+        assert overview_mod.GENERATION_TIMEOUT_SECONDS == 180
 
     async def test_a_failed_generation_frees_the_knowledge_base(
         self, usage: Usage, provider: Provider, chunks: _Chunks  # noqa: F811
