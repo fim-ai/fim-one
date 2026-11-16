@@ -894,6 +894,7 @@
   "configHttpHeaderValue": "Value",
   "configHttpRemoveHeader": "Remove header",
   "configHttpHeadersHint": "Keep secrets out of the workflow: store them as environment variables and refer to them, for example Bearer '{{env.API_TOKEN}}'.",
+  "configHttpEchoHint": "If the other side echoes the request, the response carries the values you sent. The run's previews show them as ***, but the step's output keeps them, and an End step that maps it puts them in the run's output.",
   "configHttpSecretHeaderError": "This header carries a secret. Refer to a variable such as '{{env.API_TOKEN}}' instead of writing the value here.",
   "configHttpBody": "Body",
   "configHttpBodyPlaceholder": "'{\"query\": \"{{start_1.query}}\"}'",

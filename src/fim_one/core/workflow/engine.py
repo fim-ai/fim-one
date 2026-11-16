@@ -12,10 +12,11 @@ import json
 import logging
 import time
 from collections import defaultdict
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from datetime import datetime, timezone
 from typing import Any, Literal
 
+from .masking import masked
 from .nodes import EXECUTOR_REGISTRY, get_executor
 from .parser import topological_sort
 from .types import (
@@ -530,7 +531,9 @@ class WorkflowEngine:
 
             # Capture inputs from predecessor nodes for debugging
             pred_ids = predecessors.get(nid, set())
-            input_preview = await _capture_input_preview(store, pred_ids)
+            input_preview = await _capture_input_preview(
+                store, pred_ids, masked_values=ctx.masked_values
+            )
 
             await _emit(
                 # A step run again after its decision came in has started before.
@@ -639,7 +642,9 @@ class WorkflowEngine:
                             "node_type": node.type.value,
                             "status": "completed",
                             "input_preview": input_preview,
-                            "output_preview": _preview(result.output),
+                            "output_preview": _preview(
+                                result.output, masked_values=ctx.masked_values
+                            ),
                             "duration_ms": result.duration_ms,
                             "retries_used": attempt if retry_count > 0 else 0,
                         },
@@ -1052,28 +1057,36 @@ def _result_from_state(node_id: str, saved: dict[str, Any]) -> NodeResult:
     )
 
 
-def _preview(value: Any, max_len: int = 200) -> str:
-    """Create a short preview string from an output value."""
+def _preview(value: Any, max_len: int = 200, *, masked_values: Iterable[str] = ()) -> str:
+    """Create a short preview string from an output value.
+
+    *masked_values* (what HTTP Request steps of the run were filled in
+    with) are written ``***``, before the text is cut.
+    """
     if value is None:
         return ""
     if isinstance(value, str):
-        return value[:max_len]
-    try:
-        s = json.dumps(value, ensure_ascii=False, default=str)
-        return s[:max_len]
-    except Exception:
-        return str(value)[:max_len]
+        s = value
+    else:
+        try:
+            s = json.dumps(value, ensure_ascii=False, default=str)
+        except Exception:
+            s = str(value)
+    return masked(s, masked_values)[:max_len]
 
 
 async def _capture_input_preview(
     store: VariableStore,
     predecessor_ids: set[str],
     max_len: int = 500,
+    *,
+    masked_values: Iterable[str] = (),
 ) -> str:
     """Snapshot the predecessor outputs from the variable store for debugging.
 
     Collects all variables under each predecessor's namespace (``{node_id}.*``)
-    and returns a truncated JSON string.  Environment variables are excluded.
+    and returns a truncated JSON string.  Environment variables are excluded,
+    and *masked_values* are written ``***`` (see :func:`_preview`).
     """
     if not predecessor_ids:
         return "{}"
@@ -1089,6 +1102,6 @@ async def _capture_input_preview(
         inputs["__input__"] = input_vars
     try:
         s = json.dumps(inputs, ensure_ascii=False, default=str)
-        return s[:max_len]
     except Exception:
-        return str(inputs)[:max_len]
+        s = str(inputs)
+    return masked(s, masked_values)[:max_len]

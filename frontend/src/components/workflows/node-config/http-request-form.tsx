@@ -141,6 +141,7 @@ export function HttpRequestForm({ data, setField, otherNodes }: NodeFormProps<"h
           )
         })}
         <p className="text-[10px] text-muted-foreground/60">{t("configHttpHeadersHint")}</p>
+        <p className="text-[10px] text-muted-foreground/60">{t("configHttpEchoHint")}</p>
       </div>
 
       {sendsBody && (

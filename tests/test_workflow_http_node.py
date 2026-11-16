@@ -800,3 +800,56 @@ class TestSecretsOfTheAuthor:
         )
         assert result.status == NodeStatus.COMPLETED
         assert sent[0].headers["authorization"] == "Bearer mine"
+
+
+class TestEchoedValuesInThePreviews:
+    """The other side answers with what it was sent. The previews the run
+    keeps (of the step and of the steps after it) show ``***``; the step's
+    output, and the run's outputs mapped from it, keep the value."""
+
+    async def test_an_echo_is_masked_in_the_previews_only(
+        self, monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]
+    ) -> None:
+        from fim_one.core.workflow.engine import WorkflowEngine
+        from fim_one.core.workflow.parser import parse_blueprint
+
+        _serve(
+            monkeypatch,
+            sent,
+            lambda r: httpx.Response(200, json={"echo": r.headers["authorization"]}),
+        )
+        blueprint = _blueprint(
+            {
+                "url": "https://api.example.com/echo",
+                "headers": [{"name": "Authorization", "value": "Bearer {{env.TOKEN}}"}],
+            }
+        )
+        blueprint["nodes"][2]["data"] = {"output_mapping": {"echo": "{{http_1.body}}"}}
+        engine = WorkflowEngine(
+            run_id="r", user_id="runner", workflow_id="wf", env_vars={"TOKEN": "tok-s3cret"}
+        )
+        events = [e async for e in engine.execute_streaming(parse_blueprint(blueprint), {})]
+        previews = json.dumps(
+            [data for name, data in events if name.startswith("node_")], ensure_ascii=False
+        )
+        assert "Bearer ***" in previews
+        assert "tok-s3cret" not in previews
+        name, data = events[-1]
+        assert name == "run_completed", data
+        assert "tok-s3cret" in json.dumps(data["outputs"])
+
+    async def test_an_error_answer_kept_as_output_is_masked_in_its_preview(
+        self, monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]
+    ) -> None:
+        _serve(monkeypatch, sent, lambda r: httpx.Response(404, text="no " + r.headers["x-k"]))
+        result, store = await _run(
+            _node(
+                url="https://api.example.com/x",
+                fail_on_error_status=False,
+                headers=[{"name": "X-K", "value": "{{env.K}}"}],
+            ),
+            VariableStore(env_vars={"K": "key-value-1"}),
+        )
+        assert result.status == NodeStatus.COMPLETED
+        assert result.output == "HTTP 404\nno ***"
+        assert await store.get("http_1.body") == "no key-value-1"

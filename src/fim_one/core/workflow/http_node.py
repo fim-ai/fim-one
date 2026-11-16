@@ -313,6 +313,9 @@ class HttpRequestExecutor:
         finally:
             # Also when the step is cancelled or runs out of time.
             _record_calls(calls, node, context)
+            # The previews the run keeps of this step and of the steps
+            # after it do not show them either.
+            context.masked_values.update(filled)
 
         output = {"status_code": status_code, "headers": headers, "body": body}
         if status_code >= 400 and node.data.get("fail_on_error_status", True):
@@ -328,7 +331,9 @@ class HttpRequestExecutor:
         return NodeResult(
             node_id=node.id,
             status=NodeStatus.COMPLETED,
-            output=f"HTTP {status_code}\n{preview}"[:500],
+            # A preview, kept with the run: masked like the error text. The
+            # body itself, the step's output, is as the other side sent it.
+            output=masked(f"HTTP {status_code}\n{preview}", filled)[:500],
             duration_ms=_ms_since(t0),
         )
 

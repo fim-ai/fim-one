@@ -173,3 +173,8 @@ class ExecutionContext:
     # another process, or taken for dead). The step is then not run.
     # ``None`` for a context built by hand: always ours.
     still_owned: Callable[[], Any] | None = None
+    # What the run's HTTP Request steps were filled in with (header,
+    # address and body values): written ``***`` in the previews the run
+    # keeps of each step, in case the other side answered with them. The
+    # steps' outputs keep them.
+    masked_values: set[str] = field(default_factory=set)
