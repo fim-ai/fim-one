@@ -102,6 +102,14 @@ function AssetUsagePanelView({ endpoint, filters, onFiltersChange }: AssetUsageP
   const { formatDate } = useDateFormatter()
 
   const { type, period, q: search, page } = filters
+  // The box shows what is typed; a search set from outside (the URL, going
+  // back) replaces it.
+  const [searchText, setSearchText] = useState(search)
+  const [shownSearch, setShownSearch] = useState(search)
+  if (search !== shownSearch) {
+    setShownSearch(search)
+    setSearchText(search)
+  }
   const [data, setData] = useState<AssetUsagePage | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [loadFailed, setLoadFailed] = useState(false)
@@ -139,6 +147,7 @@ function AssetUsagePanelView({ endpoint, filters, onFiltersChange }: AssetUsageP
   }, [])
 
   const handleSearchChange = (value: string) => {
+    setSearchText(value)
     if (debounceRef.current) clearTimeout(debounceRef.current)
     debounceRef.current = setTimeout(() => {
       onFiltersChange({ ...filtersRef.current, q: value, page: 1 })
@@ -175,7 +184,7 @@ function AssetUsagePanelView({ endpoint, filters, onFiltersChange }: AssetUsageP
             placeholder={t("searchPlaceholder")}
             aria-label={t("searchPlaceholder")}
             className="pl-9"
-            defaultValue={search}
+            value={searchText}
             onChange={(e) => handleSearchChange(e.target.value)}
           />
         </div>
