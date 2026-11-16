@@ -150,9 +150,11 @@ async def export_bundle(
     ``omitted``. No credential, env or header value, database connection or
     document is in the file. The agent's instructions and each skill's
     content and script are written as they are; ``review`` lists those of
-    them that hold something shaped like a secret, for the owner to look
-    at before sharing the file. ``workflow_ids`` adds workflows of the
-    owner's to carry along.
+    them that hold something shaped like a secret, and the long opaque
+    values left in other fields by their path, for the owner to look at
+    before sharing the file. Each asset's ``cut`` lists the paths of the
+    values removed. ``workflow_ids`` adds workflows of the owner's to
+    carry along.
     """
     bundle = await export_agent_bundle(db, current_user, agent_id, workflow_ids=workflow_ids)
 

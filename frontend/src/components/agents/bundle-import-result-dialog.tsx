@@ -113,6 +113,28 @@ export function BundleImportResultDialog({ result, onClose }: BundleImportResult
               </table>
             </div>
 
+            {result.created.some((asset) => (asset.cut ?? []).length > 0) && (
+              <div className="space-y-1">
+                <p className="text-sm font-medium">{t("cutTitle")}</p>
+                <p className="text-xs text-muted-foreground">{t("cutDescription")}</p>
+                <ul className="space-y-2 text-sm">
+                  {result.created
+                    .filter((asset) => (asset.cut ?? []).length > 0)
+                    .map((asset) => (
+                      <li key={`cut:${asset.type}:${asset.id}`}>
+                        <span className="font-medium">{asset.name}</span>
+                        <span className="text-muted-foreground"> · {typeLabel(asset.type)}</span>
+                        <ul className="mt-0.5 list-disc pl-5 font-mono text-xs text-muted-foreground break-all">
+                          {(asset.cut ?? []).map((path) => (
+                            <li key={path}>{path}</li>
+                          ))}
+                        </ul>
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            )}
+
             {result.warnings.length > 0 && (
               <div className="space-y-1">
                 <p className="text-sm font-medium">{t("warningsTitle")}</p>

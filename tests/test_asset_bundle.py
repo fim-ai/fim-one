@@ -904,8 +904,8 @@ class TestWhatTheCleaningLeavesAndTakes:
         shapes = next(w for w in bundle["workflows"] if w["name"] == "Shapes")
         assert "steps" in shapes["needs_configuration"]
         parameters = shapes["blueprint"]["nodes"][1]["data"]["parameters"]
-        # The address stays where the credential was cut from it.
-        assert parameters["url"] == "https://api.example.test/v1"
+        # The address and its other parameters stay where the credential was cut.
+        assert parameters["url"] == "https://api.example.test/v1?q={{input.q}}"
 
     async def test_what_is_not_a_secret_is_left(self, world: World, scene: Scene) -> None:  # noqa: F811
         bundle, _ = await self._bundle(world, scene)

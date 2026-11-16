@@ -5,11 +5,16 @@ import { apiFetch } from "@/lib/api"
 /** The server refuses anything larger; checked here first to spare the upload. */
 export const MAX_BUNDLE_MB = 2
 
-/** An author-written text exported unchanged that holds something shaped like a secret. */
+/**
+ * Something to look at before sharing the file: an author-written text
+ * exported unchanged that holds something shaped like a secret (`field` is
+ * `instructions`, `content` or `script`), or a long opaque value left as it
+ * is (`field` is its JSON path in the asset).
+ */
 export interface BundleReviewEntry {
-  type: "agent" | "skill"
+  type: string
   name: string
-  field: "instructions" | "content" | "script"
+  field: string
 }
 
 export interface AssetBundleFile {
@@ -34,6 +39,8 @@ export interface ImportedAsset {
   name: string
   renamed_from: string | null
   needs_configuration: string[]
+  /** JSON paths of the values removed by the export or the import: to fill in again. */
+  cut?: string[]
 }
 
 export interface BundleImportResult {

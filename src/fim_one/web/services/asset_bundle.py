@@ -25,14 +25,25 @@ What a bundle never holds:
   left empty and listed.
 
 How a secret is recognised in the free-form parts (a step's parameters, an
-action's schema and body, ``grounding_config``, a launch command): by the
-name of the field and by the shape of the value (:func:`_names_secret`,
-:func:`_secret_shaped`). A string or a number under a secret's name is
-emptied; a string shaped like a credential is emptied; in a description,
-a label or a prompt only the recognised part is replaced by
-:data:`REMOVED`. A short secret with no shape under a neutral name
-(``"note": "hunter2"``, a bare word among launch arguments) is not
-recognised and travels.
+action's path, schema and body, ``grounding_config``, a launch command):
+by the name of the field and by the shape of the value. A *strong* name
+(``password``, ``token``, ``api_key``, ``client_secret``, ``Authorization``
+…, :func:`_name_tier`) empties whatever is under it, a number included. A
+*weak* name (``signature``, ``cert``, ``pin``, ``pass``, ``webhook_url``
+…) and a neutral one keep the value unless it has the shape of a
+credential (:func:`_secret_shaped`: a known token prefix or a JWT, a PEM
+private key, ``Basic`` / ``Bearer`` with a credential, a connection string
+with a password, user-info in a URL, a webhook whose path holds its token,
+a query parameter named after a secret). In a description, a label or a
+prompt only the recognised part is replaced by :data:`REMOVED`. A UUID, a
+hex or other long id, an inline image and a short secret with no shape
+under a neutral or weak name are not recognised and travel; a long opaque
+value of them is listed under ``review`` with its path (:func:`_suspicious`).
+Every value emptied or replaced is listed per asset under ``cut``, as its
+JSON path, and the import result repeats it; nothing keeps it after that,
+so exporting the imported asset again does not list the fields still
+empty. An id of a row of the source
+instance is taken out wherever it is written (:func:`_drop_instance_ids`).
 
 What travels as written: an agent's instructions and a skill's content
 and script. They are the author's text and are not changed; the export
@@ -61,10 +72,12 @@ import re
 import shlex
 import uuid
 import weakref
+from itertools import pairwise
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Literal
-from urllib.parse import parse_qsl, urlsplit
+from collections.abc import Callable
+from typing import Annotated, Any, Literal
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
@@ -72,15 +85,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from fim_one.core.assembly.mcp_address import (
-    URL_FRAGMENT,
-    URL_QUERY,
+    has_token_shape,
     launch_args_carry_secret,
     names_a_secret,
-    strip_path_secrets,
     strip_url_secrets,
     url_carries_secret,
-    url_secret_reasons,
-    value_is_secret_shaped,
 )
 from fim_one.core.assembly.visibility import resolve_visibility
 from fim_one.core.audit import actions
@@ -193,6 +202,19 @@ class _Part(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
 
+# The longest JSON path recorded for a cut or a value to review, and how
+# many an asset lists.
+_MAX_PATH = 300
+_MAX_CUTS = 5000
+
+
+class _Asset(_Part):
+    # Where the export emptied or replaced a value: the fields to fill again.
+    cut: list[Annotated[str, Field(max_length=_MAX_PATH)]] = Field(
+        default_factory=list, max_length=_MAX_CUTS
+    )
+
+
 class BundleSkillRef(_Part):
     """A resource a skill names: by ``ref`` when it is in the file, by name alone when not."""
 
@@ -202,7 +224,7 @@ class BundleSkillRef(_Part):
     alias: str | None = Field(default=None, max_length=200)
 
 
-class BundleSkill(_Part):
+class BundleSkill(_Asset):
     ref: str = _Ref
     name: str = _Name
     description: str | None = None
@@ -212,7 +234,7 @@ class BundleSkill(_Part):
     resource_refs: list[BundleSkillRef] = Field(default_factory=list, max_length=200)
 
 
-class BundleWorkflow(_Part):
+class BundleWorkflow(_Asset):
     ref: str = _Ref
     name: str = _Name
     icon: str | None = Field(default=None, max_length=100)
@@ -238,7 +260,7 @@ class BundleAction(_Part):
     requires_confirmation: bool = False
 
 
-class BundleConnector(_Part):
+class BundleConnector(_Asset):
     ref: str = _Ref
     name: str = _Name
     description: str | None = None
@@ -251,7 +273,7 @@ class BundleConnector(_Part):
     needs_configuration: list[str] = Field(default_factory=list, max_length=20)
 
 
-class BundleMCPServer(_Part):
+class BundleMCPServer(_Asset):
     ref: str = _Ref
     name: str = _Name
     description: str | None = None
@@ -265,7 +287,7 @@ class BundleMCPServer(_Part):
     needs_configuration: list[str] = Field(default_factory=list, max_length=20)
 
 
-class BundleKnowledgeBase(_Part):
+class BundleKnowledgeBase(_Asset):
     ref: str = _Ref
     name: str = _Name
     description: str | None = None
@@ -275,7 +297,7 @@ class BundleKnowledgeBase(_Part):
     retrieval_mode: str = Field(default="hybrid", max_length=20)
 
 
-class BundleAgent(_Part):
+class BundleAgent(_Asset):
     ref: str = Field(default="agent:1", min_length=1, max_length=64)
     name: str = _Name
     icon: str | None = Field(default=None, max_length=100)
@@ -329,12 +351,66 @@ class BundleFile(_Part):
 # What a recognised secret inside a description or a prompt is replaced by.
 REMOVED = "[removed]"
 
-# Field names read as secrets here on top of the address rule's vocabulary
-# (:data:`fim_one.core.assembly.mcp_address.SECRET_NAME_WORDS`). The wider
-# list is this module's alone: a false positive here empties a field of an
-# exported file, there it would stop a shared MCP server from connecting.
-_EXTRA_SECRET_WORDS = (
-    "passphrase",
+
+@dataclass
+class _Found:
+    """Where cleaning one asset cut something, and what it left that looks odd.
+
+    ``cut``: the JSON path of every value emptied or replaced, written into
+    the file so the importer knows which fields to fill again. ``review``:
+    the paths of values left as they are that look like a key without
+    being recognised as one (:func:`_suspicious`).
+    """
+
+    cut: list[str] = field(default_factory=list)
+    review: list[str] = field(default_factory=list)
+
+    def add_cut(self, path: str) -> None:
+        path = path[:_MAX_PATH] or "(value)"
+        if path not in self.cut and len(self.cut) < _MAX_CUTS:
+            self.cut.append(path)
+
+    def add_review(self, path: str) -> None:
+        path = path[:_MAX_PATH] or "(value)"
+        if path not in self.review and path not in self.cut and len(self.review) < _MAX_CUTS:
+            self.review.append(path)
+
+
+def _at(path: str, key: Any) -> str:
+    return f"{path}.{key}" if path else str(key)
+
+
+# Two strengths of name. A value under a *strong* name is a secret whatever
+# it holds: a string or a number there is emptied. A *weak* name is one a
+# secret is often kept under and an ordinary value as often
+# (``signature``: a key or "Best regards"); the value goes only when it has
+# the shape of a credential itself (:func:`_secret_shaped`). A whole word
+# of the name counts, joined words too (``api_key`` holds ``apikey``); a
+# name ending in a word that only says where a secret is (``token_url``,
+# ``key_file``, ``header_name``) is not a secret's name.
+_STRONG_WORDS = frozenset(
+    {
+        "password",
+        "passwd",
+        "pwd",
+        "pw",
+        "secret",
+        "token",
+        "apikey",
+        "accesskey",
+        "secretkey",
+        "privatekey",
+        "authtoken",
+        "accesstoken",
+        "authorization",
+        "cookie",
+        "passphrase",
+        "credential",
+        "credentials",
+        "bearer",
+    }
+)
+_WEAK_WORDS = (
     "signature",
     "sig",
     "jwt",
@@ -348,9 +424,11 @@ _EXTRA_SECRET_WORDS = (
     "otp",
     "pin",
     "webhook",
+    "passphrase",
+    "credential",
 )
 # Names that end in a word that elsewhere only says where a secret is
-# (``…_url``), and whose value is one all the same.
+# (``…_url``), and that hold one as often: weak.
 _SECRET_WHOLE_NAMES = frozenset(
     {
         "webhookurl",
@@ -367,9 +445,35 @@ _SECRET_WHOLE_NAMES = frozenset(
         "connectionuri",
     }
 )
+_NAME_WORDS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+")
 
-# The keys a list of name/value pairs (headers, form fields, variables) names
-# an entry by, and the keys that hold what the entry or a schema property is set to.
+STRONG = "strong"
+WEAK = "weak"
+
+
+def _name_tier(name: str | None) -> str | None:
+    """``"strong"``, ``"weak"`` or ``None``: how far the name *name* says its value is a secret."""
+    if not name:
+        return None
+    if names_a_secret(name, _WEAK_WORDS):
+        words = [w.lower() for w in _NAME_WORDS.findall(name)]
+        joined = [a + b for a, b in pairwise(words)]
+        if any(w in _STRONG_WORDS for w in (*words, *joined)):
+            return STRONG
+        return WEAK
+    if re.sub(r"[^a-z0-9]", "", name.lower()) in _SECRET_WHOLE_NAMES:
+        return WEAK
+    return None
+
+
+def _names_secret(name: str) -> bool:
+    """Whether a field called *name* is a secret's name, strong or weak."""
+    return _name_tier(name) is not None
+
+
+# The pairs a list of name/value entries (headers, form fields, variables)
+# is written as: the keys an entry is named by, and those that hold what
+# the entry or a schema property is set to.
 _PAIR_NAME_KEYS = ("key", "name", "header", "field", "param", "parameter")
 _VALUE_KEYS = (
     "value",
@@ -420,16 +524,20 @@ _SCHEME_CREDENTIAL = re.compile(
     r"(?i)(?<![A-Za-z0-9_\-])(?:basic|bearer)\s+([A-Za-z0-9._~+/\-]{8,}={0,2})"
 )
 _NOT_A_WORD = re.compile(r"[a-z][A-Z]|[0-9]|[+/=]")
-# A run of the base64 alphabet long enough to be a key (an AWS secret access
-# key is forty of them), with ``/`` or ``+`` in it.
-_BASE64_RUN = re.compile(r"(?<![A-Za-z0-9+/_\-.])[A-Za-z0-9+/]{32,}={0,2}(?![A-Za-z0-9+/_\-])")
-_WORD_LIKE = re.compile(r"[A-Z]?[a-z]+(?:[A-Z][a-z]+)*[0-9]*|[0-9]+")
+# ``Password=…`` inside a connection string, and ``user:pass@host`` written
+# without a scheme (``mailto:`` aside, which is an address).
+_CONNECTION_PASSWORD = re.compile(r"(?i)(?<![A-Za-z])(?:password|pwd)\s*=\s*[^;\s]")
+_DSN_USER_INFO = re.compile(r"^[^\s:@/=]+:[^\s@/]+@\S")
 # Path words after which the rest of a URL is the secret of a webhook.
 _WEBHOOK_SEGMENTS = frozenset({"webhook", "webhooks", "hook", "hooks"})
 _WEBHOOK_TOKEN = re.compile(r"[A-Za-z0-9_\-]{12,}")
-# An unbroken piece of text longer than this is data, not a word, and is
-# treated as a secret without being looked into.
-_LONGEST_WORD = 4096
+
+# What looks like a key without being recognised as one.
+_UUID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+_DATA_URI = re.compile(r"data:[\w.+\-/]+;base64,[A-Za-z0-9+/=]+")
+_OPAQUE_RUN = re.compile(r"(?<![A-Za-z0-9_\-+=])[A-Za-z0-9_\-+=]{32,}")
+_BASE64_RUN = re.compile(r"(?<![A-Za-z0-9+/_\-.])[A-Za-z0-9+/]{32,}={0,2}(?![A-Za-z0-9+/_\-])")
+_WORD_LIKE = re.compile(r"[A-Z]?[a-z]+(?:[A-Z][a-z]+)*[0-9]*|[0-9]+")
 
 
 def _plain(text: str, filler: str = "v") -> str:
@@ -437,22 +545,16 @@ def _plain(text: str, filler: str = "v") -> str:
     return _TEMPLATE.sub(filler, text)
 
 
-def _names_secret(name: str) -> bool:
-    """Whether a field called *name* holds a secret, by this module's wider vocabulary."""
-    if names_a_secret(name, _EXTRA_SECRET_WORDS):
-        return True
-    return re.sub(r"[^a-z0-9]", "", name.lower()) in _SECRET_WHOLE_NAMES
+def _mixed(text: str) -> bool:
+    """Letters and digits mixed in one run of eight or more (a digest, a key, an id)."""
+    return any(
+        len(run) >= 8 and re.search(r"[A-Za-z]", run) and re.search(r"[0-9]", run)
+        for run in re.split(r"[-_.+=/]", text)
+    )
 
 
-def _is_base64_secret(text: str) -> bool:
-    """Whether *text* holds a base64 run that reads as a key and not as a path.
-
-    Thirty-two or more characters of ``[A-Za-z0-9+/]`` with a ``/`` or a
-    ``+``, an upper-case letter, a lower-case letter and a digit, in which
-    fewer than half of the pieces between ``/`` and ``+`` are plain words
-    (``src``, ``AgentCard2``, ``2024``). A long path of odd directory
-    names and a base64 payload (an inline image) are taken for keys too.
-    """
+def _is_base64_key(text: str) -> bool:
+    """A base64 run with ``/`` or ``+`` that reads as a key and not as a path."""
     for match in _BASE64_RUN.finditer(text):
         run = match.group(0).rstrip("=")
         if not re.search(r"[/+]", run):
@@ -466,42 +568,77 @@ def _is_base64_secret(text: str) -> bool:
     return False
 
 
+def _suspicious(text: str | None) -> bool:
+    """Whether *text* holds a long opaque value that is not recognised as a secret.
+
+    Thirty-two or more characters of an id or key alphabet with letters and
+    digits mixed, or a base64 key (``…/…+…``). A UUID and a ``data:`` URI
+    (an inline image) are not counted. Such a value travels; the export
+    lists where it is under ``review``.
+    """
+    if not text or len(text) < 32:
+        return False
+    rest = _UUID.sub(" ", _DATA_URI.sub(" ", _plain(text, " ")))
+    if any(_mixed(m.group(0)) for m in _OPAQUE_RUN.finditer(rest)):
+        return True
+    return _is_base64_key(rest)
+
+
 def _secret_shaped(text: str | None) -> bool:
     """Whether *text* is a credential by its shape.
 
-    What the address rule recognises (:func:`value_is_secret_shaped`: a
-    known token prefix, a long opaque value, a UUID, a connection string, a
-    URL with a credential), and also a PEM private key, ``Basic <base64>``
-    / ``Bearer <token>`` anywhere in the text, and a base64 key
-    (:func:`_is_base64_secret`).
+    A known token prefix or a JWT (:func:`has_token_shape`), a PEM private
+    key, ``Basic`` / ``Bearer`` with a credential after it, a connection
+    string with a password, ``user:pass@host``, or a URL that carries a
+    credential (:func:`_url_has_secret`). A UUID, a hex id, any other long
+    opaque value and an inline image are not: see :func:`_suspicious`.
     """
     if not text:
         return False
-    if len(text) > _LONGEST_WORD and not re.search(r"\s", text):
-        return True
     if "://" in text:
-        # A URL is judged by this module's rule (a plain query string is
-        # not a secret), the text around it by its shape.
         if any(
             _url_has_secret(m.group(0).rstrip(_URL_TRAILING)) for m in _URL_IN_TEXT.finditer(text)
         ):
             return True
         text = _URL_IN_TEXT.sub(" ", text)
-    if value_is_secret_shaped(text) or _PEM_PRIVATE.search(text) or _is_base64_secret(text):
+    stripped = text.strip()
+    if (
+        has_token_shape(text)
+        or _PEM_PRIVATE.search(text)
+        or _CONNECTION_PASSWORD.search(text)
+        or (_DSN_USER_INFO.match(stripped) and not stripped.lower().startswith("mailto:"))
+    ):
         return True
     return any(_NOT_A_WORD.search(m.group(1)) for m in _SCHEME_CREDENTIAL.finditer(text))
 
 
-def _webhook_cut(url: str) -> str | None:
-    """*url* without the part of its path that is a webhook's secret, or ``None``.
+def _webhook_marker(host: str, segments: list[str]) -> int | None:
+    """The index of the path segment after which a webhook's secret starts, or ``None``.
 
-    A webhook address authenticates by its path
-    (``https://hooks.slack.com/services/T…/B…/…``,
-    ``…/api/webhooks/<id>/<token>``, ``…/bot/v2/hook/<token>``). On a host
-    named ``hooks.…`` everything after the first path segment goes; on any
-    host, what follows a ``webhook(s)`` / ``hook(s)`` segment goes when it
-    ends in twelve or more token characters.
+    On a host named ``hooks.…`` everything after the first segment
+    (``hooks.slack.com/services/T…/B…/…``); on any host, what follows a
+    ``webhook(s)`` / ``hook(s)`` segment when the last segment is twelve or
+    more token characters with letters and digits mixed
+    (``…/api/webhooks/<id>/<token>``, ``…/bot/v2/hook/<uuid>``), not a
+    word (``/webhooks/subscriptions``).
     """
+    if host.startswith("hooks.") and len(segments) > 2 and any(segments[2:]):
+        return 1
+    for index, segment in enumerate(segments):
+        if segment.lower() in _WEBHOOK_SEGMENTS:
+            last = next((s for s in reversed(segments[index + 1 :]) if s), "")
+            literal = _plain(unquote(last))
+            if _WEBHOOK_TOKEN.fullmatch(literal) and (
+                _UUID.fullmatch(literal)
+                or (re.search(r"[A-Za-z]", literal) and re.search(r"[0-9]", literal))
+            ):
+                return index
+            return None
+    return None
+
+
+def _webhook_cut(url: str) -> str | None:
+    """*url* without the part of its path that is a webhook's secret, or ``None``."""
     try:
         parts = urlsplit(url)
         host = (parts.hostname or "").lower()
@@ -509,51 +646,73 @@ def _webhook_cut(url: str) -> str | None:
     except ValueError:
         return None
     segments = parts.path.split("/")
-    marker: int | None = None
-    if host.startswith("hooks.") and len(segments) > 2 and any(segments[2:]):
-        marker = 1
-    else:
-        for index, segment in enumerate(segments):
-            if segment.lower() in _WEBHOOK_SEGMENTS:
-                last = next((s for s in reversed(segments[index + 1 :]) if s), "")
-                if _WEBHOOK_TOKEN.fullmatch(last):
-                    marker = index
-                break
+    marker = _webhook_marker(host, segments)
     if marker is None:
         return None
     return f"{parts.scheme}://{host}{port}{'/'.join(segments[: marker + 1])}/***"
 
 
-def _url_has_secret(url: str) -> bool:
-    """Whether *url* carries a credential.
+def _query_value_is_secret(name: str, value: str) -> bool:
+    """Whether the query parameter ``name=value`` carries a credential."""
+    literal = _plain(unquote(value)).strip()
+    if not value or _TEMPLATE.fullmatch(unquote(value).strip()):
+        return False
+    return _name_tier(unquote(name)) is not None or _secret_shaped(literal)
 
-    The address rule (:func:`url_secret_reasons`) takes any query string
-    for one, which is right for an MCP address and would cut every
-    ``?page=2`` out of a connector. Here a query string counts when one of
-    its parameters is named after a secret or holds a value shaped like
-    one. A webhook address (:func:`_webhook_cut`) carries one in its path.
+
+def _cut_url(url: str) -> tuple[str, bool]:
+    """*url* without the credential it carries, and whether it carried one.
+
+    User-info goes; a webhook's secret path goes (:func:`_webhook_cut`); a
+    query parameter named after a secret or holding a credential goes, the
+    others stay; a path segment with a known token shape is written
+    ``***``; a fragment shaped like a credential goes. A ``{{variable}}``
+    anywhere is kept as written. A UUID or an id in the path is not a
+    credential and stays.
     """
-    reasons = set(url_secret_reasons(url))
-    if reasons - {URL_QUERY, URL_FRAGMENT}:
-        return True
-    if _webhook_cut(url) is not None:
-        return True
-    parts = urlsplit(url)
-    for name, value in parse_qsl(parts.query, keep_blank_values=True):
-        if value and not _TEMPLATE.fullmatch(value.strip()) and _names_secret(name):
-            return True
-        if _secret_shaped(_plain(value)):
-            return True
-    return _secret_shaped(_plain(parts.fragment))
+    try:
+        parts = urlsplit(url)
+        _ = parts.port
+    except ValueError:
+        return strip_url_secrets(url) or "", True
+    changed = False
+    netloc = parts.netloc
+    if "@" in netloc:
+        netloc = netloc.rsplit("@", 1)[1]
+        changed = True
+    segments = parts.path.split("/")
+    marker = _webhook_marker((parts.hostname or "").lower(), segments)
+    if marker is not None:
+        segments = [*segments[: marker + 1], "***"]
+        changed = True
+    else:
+        for index, segment in enumerate(segments):
+            if segment and has_token_shape(_plain(unquote(segment))):
+                segments[index] = "***"
+                changed = True
+    kept: list[str] = []
+    for piece in parts.query.split("&") if parts.query else []:
+        name, _, value = piece.partition("=")
+        if _query_value_is_secret(name, value):
+            changed = True
+            continue
+        kept.append(piece)
+    fragment = parts.fragment
+    if fragment and _secret_shaped(_plain(unquote(fragment))):
+        fragment = ""
+        changed = True
+    if not changed:
+        return url, False
+    return urlunsplit((parts.scheme, netloc, "/".join(segments), "&".join(kept), fragment)), True
 
 
-def _bare_url(url: str) -> str:
-    """*url* (literal, variables reduced) cut back to its address."""
-    return _webhook_cut(url) or strip_url_secrets(url) or ""
+def _url_has_secret(url: str) -> bool:
+    """Whether *url* carries a credential (:func:`_cut_url`)."""
+    return _cut_url(url)[1]
 
 
 def _cut_urls(text: str) -> tuple[str, bool]:
-    """*text* with every URL that carries a credential cut back to its address."""
+    """*text* with every URL that carries a credential cut back (:func:`_cut_url`)."""
     changed = False
     if "://" not in text:
         return text, False
@@ -561,15 +720,13 @@ def _cut_urls(text: str) -> tuple[str, bool]:
     def bare(match: re.Match[str]) -> str:
         nonlocal changed
         url = match.group(0)
-        # Judged and cut as literally written: a variable in the part that
-        # goes would leave its braces behind. Closing punctuation after
-        # the URL belongs to the sentence.
-        literal = _plain(url)
-        core = literal.rstrip(_URL_TRAILING)
-        if not _url_has_secret(core):
+        # Closing punctuation after the URL belongs to the sentence.
+        core = url.rstrip(_URL_TRAILING)
+        cut, hit = _cut_url(core)
+        if not hit:
             return url
         changed = True
-        return _bare_url(core) + literal[len(core) :]
+        return cut + url[len(core) :]
 
     return _URL_IN_TEXT.sub(bare, text), changed
 
@@ -626,6 +783,16 @@ def _redact(text: str | None) -> tuple[str | None, bool]:
     return redacted, url_hit or token_hit
 
 
+def _prose(text: str | None, found: _Found, path: str) -> str | None:
+    """:func:`_redact` for one field of an asset, recording what it did at *path*."""
+    redacted, hit = _redact(text)
+    if hit:
+        found.add_cut(path)
+    elif _suspicious(redacted):
+        found.add_review(path)
+    return redacted
+
+
 def _holds_secret(text: str | None) -> bool:
     """Whether :func:`_redact` would change *text*: for text that travels as written."""
     return _redact(text)[1]
@@ -637,17 +804,16 @@ def _clean_text(key: str | None, text: str) -> tuple[str, bool]:
     A string that is one ``{{variable}}`` is a reference and stays; a
     literal written next to a variable is judged like any other. Text
     under a prose key (:data:`_PROSE_KEYS`) keeps everything but the
-    secret (:func:`_redact`). Any other string is emptied when the key it
-    sits under is named after a secret or when something in it is shaped
-    like a token; a URL in it that carries a credential is cut back to its
-    address and the rest of the text stays.
+    secret (:func:`_redact`). Under a strong secret name a string is
+    emptied; under a weak one, or a neutral one, it is emptied when it is
+    shaped like a credential, and a URL in it that carries one is cut back.
     """
     if not text or _TEMPLATE.fullmatch(text.strip()):
         return text, False
     if key is not None and key.lower() in _PROSE_KEYS:
         redacted, hit = _redact(text)
         return redacted or "", hit
-    if key is not None and _names_secret(key):
+    if _name_tier(key) == STRONG:
         return "", True
     cleaned, changed = _cut_urls(text)
     if _redact_tokens(cleaned)[1]:
@@ -655,24 +821,37 @@ def _clean_text(key: str | None, text: str) -> tuple[str, bool]:
     return cleaned, changed
 
 
-def _scrub(value: Any) -> tuple[Any, bool]:
+def _scrub(
+    value: Any, found: _Found | None = None, path: str = ""
+) -> tuple[Any, bool]:
     """*value* (JSON) with the secrets in it removed; whether any was.
 
     Each string goes through :func:`_clean_text` under the key that names
-    it, and a number under a key named after a secret becomes ``null``
-    (``true`` / ``false`` switch something and stay). Three shapes name a
-    value from somewhere else than its own key: the ``value`` of a pair
+    it, and a number under a strong secret name becomes ``null``
+    (``true`` / ``false`` switch something and stay; a number under a weak
+    name, ``pin`` or ``sig_figs``, stays). Three shapes name a value from
+    somewhere else than its own key: the ``value`` of a pair
     (``{"key": "Authorization", "value": …}``, ``{"header": …, "val":
     …}``), the default of a variable (``{"name": "api_key",
     "default_value": …}``) and the default, examples and allowed values of
     a schema property (``{"api_key": {"default": …}}``). The field that
     holds an entry's name (``key`` / ``name`` / ``header``) is a name,
     never a secret by being called ``key``.
-    """
 
-    def walk(node: Any, key: str | None) -> tuple[Any, bool]:
+    With *found*, every path cut and every value left that looks like a
+    key (:func:`_suspicious`) is recorded under *path*.
+    """
+    record = found if found is not None else _Found()
+    before = len(record.cut)
+
+    def walk(node: Any, key: str | None, where: str) -> Any:
         if isinstance(node, str):
-            return _clean_text(key, node)
+            cleaned, hit = _clean_text(key, node)
+            if hit:
+                record.add_cut(where)
+            elif _suspicious(cleaned):
+                record.add_review(where)
+            return cleaned
         if isinstance(node, dict):
             pair_name = next(
                 (node[k] for k in _PAIR_NAME_KEYS if isinstance(node.get(k), str)), None
@@ -681,12 +860,11 @@ def _scrub(value: Any) -> tuple[Any, bool]:
             # name, or the secret-named key the object sits under.
             named_by = (
                 pair_name
-                if pair_name is not None and _names_secret(pair_name)
+                if pair_name is not None and _name_tier(pair_name) is not None
                 else key
-                if key is not None and _names_secret(key)
+                if _name_tier(key) is not None
                 else None
             )
-            changed = False
             out: dict[Any, Any] = {}
             for k, v in node.items():
                 under = k if isinstance(k, str) else None
@@ -694,28 +872,28 @@ def _scrub(value: Any) -> tuple[Any, bool]:
                     under = None
                 elif k in _VALUE_KEYS and named_by is not None:
                     under = named_by
-                out[k], hit = walk(v, under)
-                changed = changed or hit
-            return out, changed
+                out[k] = walk(v, under, _at(where, k))
+            return out
         if isinstance(node, list):
-            items = [walk(v, key) for v in node]
-            return [v for v, _ in items], any(hit for _, hit in items)
+            return [walk(v, key, f"{where}[{i}]") for i, v in enumerate(node)]
         if (
             isinstance(node, (int, float))
             and not isinstance(node, bool)
-            and key is not None
-            and _names_secret(key)
+            and _name_tier(key) == STRONG
         ):
-            return None, True
-        return node, False
+            record.add_cut(where)
+            return None
+        return node
 
-    return walk(value, None)
+    cleaned = walk(value, None, path)
+    return cleaned, len(record.cut) > before
 
 
 def _clean_base_url(url: str | None) -> tuple[str | None, bool]:
-    if url and _url_has_secret(_plain(url)):
-        return _bare_url(_plain(url)) or None, True
-    return url, False
+    if not url:
+        return url, False
+    cut, hit = _cut_url(url)
+    return (cut or None, True) if hit else (url, False)
 
 
 # What of a connector's ``auth_config`` travels, per ``auth_type``: the
@@ -753,23 +931,42 @@ def _carried_auth_config(auth_type: str | None, auth_config: Any) -> tuple[dict[
     return kept, left
 
 
-def _clean_action(action: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+def _clean_path(path: str) -> tuple[str, bool]:
+    """An action's request path without the credential it carries (:func:`_cut_url`)."""
+    if not path:
+        return path, False
+    prefix = "https://host"
+    cut, hit = _cut_url(prefix + ("" if path.startswith("/") else "/") + path)
+    if not hit:
+        return path, False
+    rest = cut[len(prefix) :]
+    return (rest if path.startswith("/") else rest.lstrip("/")), True
+
+
+def _clean_action(
+    action: dict[str, Any], found: _Found | None = None, path: str = ""
+) -> tuple[dict[str, Any], bool]:
     """A connector action without the secrets in its path, description, schema and body."""
-    path = str(action.get("path") or "")
-    changed = False
-    if _url_has_secret(_plain(f"https://host/{path.lstrip('/')}")):
-        path, changed = strip_path_secrets(path) or "", True
-    description, hit_description = _redact(action.get("description"))
-    schema, hit_schema = _scrub(action.get("parameters_schema"))
-    template, hit_template = _scrub(action.get("request_body_template"))
+    record = found if found is not None else _Found()
+    before = len(record.cut)
+    action_path, path_cut = _clean_path(str(action.get("path") or ""))
+    if path_cut:
+        record.add_cut(_at(path, "path"))
+    elif _suspicious(action_path):
+        record.add_review(_at(path, "path"))
+    description = _prose(action.get("description"), record, _at(path, "description"))
+    schema, _ = _scrub(action.get("parameters_schema"), record, _at(path, "parameters_schema"))
+    template, _ = _scrub(
+        action.get("request_body_template"), record, _at(path, "request_body_template")
+    )
     cleaned = {
         **action,
-        "path": path,
+        "path": action_path,
         "description": description,
         "parameters_schema": schema,
         "request_body_template": template,
     }
-    return cleaned, changed or hit_description or hit_schema or hit_template
+    return cleaned, len(record.cut) > before
 
 
 def _args_carry_secret(args: list[str]) -> bool:
@@ -777,7 +974,8 @@ def _args_carry_secret(args: list[str]) -> bool:
     if launch_args_carry_secret(args):
         return True
     for index, arg in enumerate(args):
-        if _secret_shaped(arg):
+        # A launch line is read strictly: a base64 key there is taken for one.
+        if _secret_shaped(arg) or _is_base64_key(arg):
             return True
         name, has_value, value = arg.lstrip("-").partition("=")
         if not has_value:
@@ -867,30 +1065,67 @@ def _step_references(blueprint: Any) -> list[tuple[str, str]]:
     return found
 
 
-def _clean_blueprint(blueprint: Any) -> tuple[Any, bool]:
-    """A blueprint without secrets, ids of this instance and named people.
+# The fields of a step that name an asset of the file, ``action_id`` included.
+_STEP_REF_FIELDS = (*_STEP_ID_FIELDS, "action_id")
 
-    Called once the ids of what travels have been replaced by references of
-    the file. What is still a bare id then names something that does not
-    travel; it is emptied like any opaque value (:func:`_scrub`), so a step
-    that used it is left to be pointed at something. A Human Intervention
-    step's assignee written out (a user id, a name, an email) is a person
-    of the source and is emptied too; a ``{{variable}}`` stays.
+
+def _clean_blueprint(
+    blueprint: Any,
+    is_ref: Callable[[str], bool],
+    found: _Found | None = None,
+    path: str = "blueprint",
+) -> tuple[Any, bool]:
+    """A blueprint without secrets, ids of other assets and named people.
+
+    A step field that names an asset (:data:`_STEP_REF_FIELDS`) keeps only
+    a reference of the file (*is_ref*); anything else there names
+    something that does not travel, or an id of the source instance, and
+    is emptied. A Human Intervention step's assignee written out (a user
+    id, a name, an email) is a person of the source and is emptied too; a
+    ``{{variable}}`` stays. The rest goes through :func:`_scrub`.
     """
-    cleaned, changed = _scrub(copy.deepcopy(blueprint))
+    record = found if found is not None else _Found()
+    before = len(record.cut)
+    if isinstance(blueprint, dict) and isinstance(blueprint.get("nodes"), list):
+        # A step is named by its id in what is recorded, not by its position.
+        cleaned = {
+            key: (
+                [
+                    _scrub(
+                        node,
+                        record,
+                        f"{path}.nodes[{node.get('id', index) if isinstance(node, dict) else index}]",
+                    )[0]
+                    for index, node in enumerate(value)
+                ]
+                if key == "nodes"
+                else _scrub(value, record, _at(path, key))[0]
+            )
+            for key, value in blueprint.items()
+        }
+    else:
+        cleaned, _ = _scrub(copy.deepcopy(blueprint), record, path)
     nodes = cleaned.get("nodes") if isinstance(cleaned, dict) else None
-    for node in nodes if isinstance(nodes, list) else []:
+    for index, node in enumerate(nodes if isinstance(nodes, list) else []):
         data = node.get("data") if isinstance(node, dict) else None
         if not isinstance(data, dict):
             continue
+        where = f"{path}.nodes[{node.get('id', index)}].data"
+        for field_name in _STEP_REF_FIELDS:
+            value = data.get(field_name)
+            if isinstance(value, list):
+                kept = [v for v in value if isinstance(v, str) and is_ref(v)]
+                if len(kept) != len([v for v in value if v]):
+                    record.add_cut(_at(where, field_name))
+                data[field_name] = kept
+            elif isinstance(value, str) and value.strip() and not is_ref(value):
+                data[field_name] = ""
+                record.add_cut(_at(where, field_name))
         assignee = data.get("assignee")
         if isinstance(assignee, str) and assignee.strip() and "{{" not in assignee:
             data["assignee"] = ""
-            changed = True
-        kb_ids = data.get("kb_ids")
-        if isinstance(kb_ids, list):
-            data["kb_ids"] = [i for i in kb_ids if i]
-    return cleaned, changed
+            record.add_cut(_at(where, "assignee"))
+    return cleaned, len(record.cut) > before
 
 
 def _carried_modes(model_config: Any) -> dict[str, str]:
@@ -936,7 +1171,7 @@ class _Collected:
                 self.ids[kind].append(resource_id)
 
 
-def _connector_part(connector: Connector, ref: str) -> dict[str, Any]:
+def _connector_part(connector: Connector, ref: str, found: _Found) -> dict[str, Any]:
     needs: list[str] = []
     if connector.auth_type and connector.auth_type != "none":
         needs.append("credentials")
@@ -946,6 +1181,9 @@ def _connector_part(connector: Connector, ref: str) -> dict[str, Any]:
     base_url, hit = _clean_base_url(connector.base_url)
     if hit:
         needs.append("base_url")
+        found.add_cut("base_url")
+    elif _suspicious(base_url):
+        found.add_review("base_url")
     auth_config, left_behind = _carried_auth_config(connector.auth_type, connector.auth_config)
     if left_behind and "credentials" not in needs:
         needs.append("credentials")
@@ -964,7 +1202,9 @@ def _connector_part(connector: Connector, ref: str) -> dict[str, Any]:
                 "request_body_template": action.request_body_template,
                 "response_extract": action.response_extract,
                 "requires_confirmation": bool(action.requires_confirmation),
-            }
+            },
+            found,
+            f"actions[{action.name}]",
         )
         actions_scrubbed = actions_scrubbed or hit
         action_parts.append(part)
@@ -974,7 +1214,7 @@ def _connector_part(connector: Connector, ref: str) -> dict[str, Any]:
     return {
         "ref": ref,
         "name": connector.name,
-        "description": _redact(connector.description)[0],
+        "description": _prose(connector.description, found, "description"),
         "icon": connector.icon,
         "connector_type": connector.type,
         "base_url": base_url,
@@ -982,10 +1222,11 @@ def _connector_part(connector: Connector, ref: str) -> dict[str, Any]:
         "auth_config": auth_config or None,
         "actions": action_parts,
         "needs_configuration": needs,
+        "cut": found.cut,
     }
 
 
-def _mcp_part(server: MCPServer, ref: str) -> dict[str, Any]:
+def _mcp_part(server: MCPServer, ref: str, found: _Found) -> dict[str, Any]:
     needs: list[str] = []
     stdio = server.transport == "stdio"
     # A name that is itself shaped like a secret is not a name to pass on.
@@ -1005,13 +1246,15 @@ def _mcp_part(server: MCPServer, ref: str) -> dict[str, Any]:
         server.command if stdio else None,
     )
     needs.extend(cut)
+    for name in cut:
+        found.add_cut(name)
     if server.working_dir:
         # A path of the source machine: not written, and said to be missing.
         needs.append("working_dir")
     return {
         "ref": ref,
         "name": server.name,
-        "description": _redact(server.description)[0],
+        "description": _prose(server.description, found, "description"),
         "transport": server.transport,
         "command": command,
         "args": args,
@@ -1019,7 +1262,113 @@ def _mcp_part(server: MCPServer, ref: str) -> dict[str, Any]:
         "env_keys": env_keys,
         "header_keys": header_keys,
         "needs_configuration": needs,
+        "cut": found.cut,
     }
+
+
+# Where an id of the source instance can still be written once the
+# references are in: the free-form fields of each kind of part.
+_ID_FIELDS: dict[str, tuple[str, ...]] = {
+    "agent": ("description", "compact_instructions", "suggested_prompts", "grounding_config"),
+    "skills": ("description", "resource_refs"),
+    "workflows": ("description", "blueprint", "input_schema", "output_schema"),
+    "connectors": ("description", "base_url", "actions"),
+    "mcp_servers": ("description", "url", "args"),
+    "knowledge_bases": ("description",),
+}
+_ID_CANDIDATE = re.compile(
+    r"[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}"
+)
+_ID_TABLES: tuple[Any, ...] = (
+    Agent,
+    Connector,
+    ConnectorAction,
+    MCPServer,
+    KnowledgeBase,
+    Workflow,
+    Skill,
+    User,
+)
+
+
+def _label(where: str, index: int, item: Any) -> Any:
+    """A workflow step by its id in a recorded path, anything else in a list by position."""
+    if where.endswith("nodes") and isinstance(item, dict) and isinstance(item.get("id"), str):
+        return item["id"]
+    return index
+
+
+def _canonical_id(text: str) -> str:
+    raw = text.replace("-", "").lower()
+    return f"{raw[:8]}-{raw[8:12]}-{raw[12:16]}-{raw[16:20]}-{raw[20:]}"
+
+
+async def _drop_instance_ids(db: AsyncSession, bundle: dict[str, Any]) -> None:
+    """Take out of *bundle* every id of a row of this instance, in any spelling.
+
+    A UUID is not a secret and is otherwise kept (an account or a record id
+    of an external system); one that is the id of an agent, connector,
+    action, MCP server, knowledge base, workflow, skill or user here names
+    the source instance and does not travel. A string that is such an id
+    is emptied; one that holds it has it replaced by :data:`REMOVED`.
+    Each place is recorded under the part's ``cut``.
+    """
+    parts: list[dict[str, Any]] = [bundle["agent"]]
+    kinds: list[str] = ["agent"]
+    for kind in ("skills", "workflows", "connectors", "mcp_servers", "knowledge_bases"):
+        parts.extend(bundle[kind])
+        kinds.extend([kind] * len(bundle[kind]))
+
+    def strings(node: Any) -> list[str]:
+        if isinstance(node, str):
+            return [node]
+        if isinstance(node, dict):
+            return [t for v in node.values() for t in strings(v)]
+        if isinstance(node, list):
+            return [t for v in node for t in strings(v)]
+        return []
+
+    candidates: set[str] = set()
+    for kind, part in zip(kinds, parts, strict=True):
+        for name in _ID_FIELDS[kind]:
+            for text in strings(part.get(name)):
+                candidates.update(_canonical_id(m.group(0)) for m in _ID_CANDIDATE.finditer(text))
+    if not candidates:
+        return
+    local: set[str] = set()
+    ordered = sorted(candidates)
+    for model in _ID_TABLES:
+        for start in range(0, len(ordered), 500):
+            chunk = ordered[start : start + 500]
+            rows = await db.execute(select(model.id).where(model.id.in_(chunk)))
+            local.update(str(row) for row in rows.scalars())
+    if not local:
+        return
+
+    def drop(node: Any, where: str, cut: list[str]) -> Any:
+        if isinstance(node, str):
+            matches = [
+                m for m in _ID_CANDIDATE.finditer(node) if _canonical_id(m.group(0)) in local
+            ]
+            if not matches:
+                return node
+            if where not in cut:
+                cut.append(where[:_MAX_PATH])
+            if len(matches) == 1 and node.strip(" {}") == matches[0].group(0):
+                return ""
+            return _ID_CANDIDATE.sub(
+                lambda m: REMOVED if _canonical_id(m.group(0)) in local else m.group(0), node
+            )
+        if isinstance(node, dict):
+            return {k: drop(v, _at(where, k), cut) for k, v in node.items()}
+        if isinstance(node, list):
+            return [drop(v, f"{where}[{_label(where, i, v)}]", cut) for i, v in enumerate(node)]
+        return node
+
+    for kind, part in zip(kinds, parts, strict=True):
+        for name in _ID_FIELDS[kind]:
+            if name in part:
+                part[name] = drop(part[name], name, part["cut"])
 
 
 async def export_agent_bundle(
@@ -1182,6 +1531,9 @@ async def export_agent_bundle(
     def carried(kind: str, ids: Any) -> list[str]:
         return [refs[i] for i in _str_ids(ids) if i in included[kind]]
 
+    # What a step of a workflow that travels may name: a reference of the file.
+    travelling_refs = set(refs.values())
+
     model_config = agent.model_config_json if isinstance(agent.model_config_json, dict) else {}
     # What the agent had that is the source's own and does not travel.
     agent_needs: list[str] = []
@@ -1191,7 +1543,10 @@ async def export_agent_bundle(
         agent_needs.append("sandbox")
     if agent.approval_channel_id or model_config.get("notifications"):
         agent_needs.append("channels")
-    grounding_config, grounding_cut = _scrub(agent.grounding_config)
+    agent_found = _Found()
+    grounding_config, grounding_cut = _scrub(
+        agent.grounding_config, agent_found, "grounding_config"
+    )
     if grounding_cut:
         agent_needs.append("grounding")
     # Text the author wrote travels as written. Where it holds something
@@ -1203,7 +1558,7 @@ async def export_agent_bundle(
         "ref": refs[agent.id],
         "name": agent.name,
         "icon": agent.icon,
-        "description": _redact(agent.description)[0],
+        "description": _prose(agent.description, agent_found, "description"),
         "instructions": agent.instructions,
         "execution_mode": agent.execution_mode,
         "model_config_json": _carried_modes(model_config) or None,
@@ -1213,11 +1568,17 @@ async def export_agent_bundle(
             else None
         ),
         "suggested_prompts": (
-            [_redact(prompt)[0] for prompt in agent.suggested_prompts if isinstance(prompt, str)]
+            [
+                _prose(prompt, agent_found, f"suggested_prompts[{index}]")
+                for index, prompt in enumerate(agent.suggested_prompts)
+                if isinstance(prompt, str)
+            ]
             if isinstance(agent.suggested_prompts, list)
             else None
         ),
-        "compact_instructions": _redact(agent.compact_instructions)[0],
+        "compact_instructions": _prose(
+            agent.compact_instructions, agent_found, "compact_instructions"
+        ),
         "grounding_config": grounding_config,
         "confirmation_mode": agent.confirmation_mode,
         "confirmation_approver_scope": agent.confirmation_approver_scope,
@@ -1228,13 +1589,17 @@ async def export_agent_bundle(
         "mcp_server_refs": carried("mcp_server", agent.mcp_server_ids),
         "kb_refs": carried("knowledge_base", agent.kb_ids),
         "needs_configuration": agent_needs,
+        "cut": agent_found.cut,
     }
+    found_by_part: list[tuple[str, str, _Found]] = [("agent", agent.name, agent_found)]
 
     skill_parts: list[dict[str, Any]] = []
     for skill_id in found.ids["skill"]:
         skill = skills.get(skill_id)
         if skill is None:
             continue
+        skill_found = _Found()
+        found_by_part.append(("skill", skill.name, skill_found))
         skill_refs: list[dict[str, Any]] = []
         for ref in skill.resource_refs or []:
             if not isinstance(ref, dict) or not isinstance(ref.get("type"), str):
@@ -1242,14 +1607,19 @@ async def export_agent_bundle(
             ref_id = ref.get("id")
             entry: dict[str, Any] = {"type": ref["type"]}
             alias = ref.get("alias")
+            alias_path = f"resource_refs[{len(skill_refs)}].alias"
             if ref_id in refs:
                 entry["ref"] = refs[ref_id]
                 entry["name"] = ref.get("name")
-                entry["alias"] = _redact(alias)[0] if isinstance(alias, str) else None
+                entry["alias"] = (
+                    _prose(alias, skill_found, alias_path) if isinstance(alias, str) else None
+                )
             elif ref_id in visible_names:
                 # Not travelling, and the exporter can see it: by its name.
                 entry["name"] = visible_names[ref_id]
-                entry["alias"] = _redact(alias)[0] if isinstance(alias, str) else None
+                entry["alias"] = (
+                    _prose(alias, skill_found, alias_path) if isinstance(alias, str) else None
+                )
             # Otherwise the name kept on the skill is a snapshot of an asset
             # the exporter cannot see (any longer): the type alone travels.
             skill_refs.append(entry)
@@ -1260,11 +1630,12 @@ async def export_agent_bundle(
             {
                 "ref": refs[skill.id],
                 "name": skill.name,
-                "description": _redact(skill.description)[0],
+                "description": _prose(skill.description, skill_found, "description"),
                 "content": skill.content,
                 "script": skill.script,
                 "script_type": skill.script_type,
                 "resource_refs": skill_refs,
+                "cut": skill_found.cut,
             }
         )
 
@@ -1273,11 +1644,15 @@ async def export_agent_bundle(
         workflow = workflows.get(workflow_id)
         if workflow is None:
             continue
+        workflow_found = _Found()
+        found_by_part.append(("workflow", workflow.name, workflow_found))
         blueprint, blueprint_scrubbed = _clean_blueprint(
-            _replace_ids(workflow.blueprint or {}, refs)
+            _replace_ids(workflow.blueprint or {}, refs),
+            lambda value: value in travelling_refs,
+            workflow_found,
         )
-        input_schema, hit_input = _scrub(workflow.input_schema)
-        output_schema, hit_output = _scrub(workflow.output_schema)
+        input_schema, hit_input = _scrub(workflow.input_schema, workflow_found, "input_schema")
+        output_schema, hit_output = _scrub(workflow.output_schema, workflow_found, "output_schema")
         env_keys = sorted(decrypt_workflow_env(workflow))
         workflow_needs = (["env"] if env_keys else []) + (
             ["steps"] if blueprint_scrubbed or hit_input or hit_output else []
@@ -1287,14 +1662,45 @@ async def export_agent_bundle(
                 "ref": refs[workflow.id],
                 "name": workflow.name,
                 "icon": workflow.icon,
-                "description": _redact(workflow.description)[0],
+                "description": _prose(workflow.description, workflow_found, "description"),
                 "blueprint": blueprint,
                 "input_schema": input_schema,
                 "output_schema": output_schema,
                 "env_keys": env_keys,
                 "needs_configuration": workflow_needs,
+                "cut": workflow_found.cut,
             }
         )
+
+    connector_parts: list[dict[str, Any]] = []
+    for i in found.ids["connector"]:
+        if i in connectors:
+            connector_found = _Found()
+            found_by_part.append(("connector", connectors[i].name, connector_found))
+            connector_parts.append(_connector_part(connectors[i], refs[i], connector_found))
+    mcp_parts: list[dict[str, Any]] = []
+    for i in found.ids["mcp_server"]:
+        if i in servers:
+            server_found = _Found()
+            found_by_part.append(("mcp_server", servers[i].name, server_found))
+            mcp_parts.append(_mcp_part(servers[i], refs[i], server_found))
+    kb_parts: list[dict[str, Any]] = []
+    for i in found.ids["knowledge_base"]:
+        if i in kbs:
+            kb_found = _Found()
+            found_by_part.append(("knowledge_base", kbs[i].name, kb_found))
+            kb_parts.append(
+                {
+                    "ref": refs[i],
+                    "name": kbs[i].name,
+                    "description": _prose(kbs[i].description, kb_found, "description"),
+                    "chunk_strategy": kbs[i].chunk_strategy,
+                    "chunk_size": kbs[i].chunk_size,
+                    "chunk_overlap": kbs[i].chunk_overlap,
+                    "retrieval_mode": kbs[i].retrieval_mode,
+                    "cut": kb_found.cut,
+                }
+            )
 
     bundle = {
         "format": BUNDLE_FORMAT,
@@ -1303,30 +1709,16 @@ async def export_agent_bundle(
         "agent": agent_part,
         "skills": skill_parts,
         "workflows": workflow_parts,
-        "connectors": [
-            _connector_part(connectors[i], refs[i])
-            for i in found.ids["connector"]
-            if i in connectors
-        ],
-        "mcp_servers": [
-            _mcp_part(servers[i], refs[i]) for i in found.ids["mcp_server"] if i in servers
-        ],
-        "knowledge_bases": [
-            {
-                "ref": refs[i],
-                "name": kbs[i].name,
-                "description": _redact(kbs[i].description)[0],
-                "chunk_strategy": kbs[i].chunk_strategy,
-                "chunk_size": kbs[i].chunk_size,
-                "chunk_overlap": kbs[i].chunk_overlap,
-                "retrieval_mode": kbs[i].retrieval_mode,
-            }
-            for i in found.ids["knowledge_base"]
-            if i in kbs
-        ],
+        "connectors": connector_parts,
+        "mcp_servers": mcp_parts,
+        "knowledge_bases": kb_parts,
         "omitted": omitted,
         "review": review,
     }
+    await _drop_instance_ids(db, bundle)
+    # Values left as they are that look like a key: listed for the owner.
+    for kind, name, part_found in found_by_part:
+        review.extend({"type": kind, "name": name, "field": p} for p in part_found.review)
     # A file an import would refuse is not handed out.
     _parse(bundle)
     return bundle
@@ -1345,6 +1737,8 @@ class ImportedAsset:
     # The name in the file, when the importer already had one by that name.
     renamed_from: str | None = None
     needs_configuration: list[str] = field(default_factory=list)
+    # The fields emptied or replaced, by the export or by this import: to fill again.
+    cut: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -1545,7 +1939,13 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
     warnings: list[ImportWarning] = []
 
     async def add(
-        kind: str, action: str, audit_type: str, row: Any, original: str, needs: list[str]
+        kind: str,
+        action: str,
+        audit_type: str,
+        row: Any,
+        original: str,
+        needs: list[str],
+        cut: tuple[list[str], _Found],
     ) -> None:
         db.add(row)
         await record_resource(db, user, action, audit_type, row, detail="imported from a bundle")
@@ -1556,6 +1956,7 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
                 name=row.name,
                 renamed_from=original if row.name != original else None,
                 needs_configuration=needs,
+                cut=list(dict.fromkeys([*cut[0], *cut[1].cut])),
             )
         )
 
@@ -1569,11 +1970,12 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
 
     # -- knowledge bases: the definition, no documents ---------------------------
     for kb in bundle.knowledge_bases:
+        kb_found = _Found()
         body = checked(
             KBCreate,
             f"knowledge base {kb.name!r}",
             name=names.free("knowledge_base", kb.name),
-            description=_redact(kb.description)[0],
+            description=_prose(kb.description, kb_found, "description"),
             chunk_strategy=kb.chunk_strategy,
             chunk_size=kb.chunk_size,
             chunk_overlap=kb.chunk_overlap,
@@ -1596,15 +1998,17 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
             ),
             kb.name,
             ["documents"],
+            (kb.cut, kb_found),
         )
 
     # -- connectors: no credential, whatever the file says -----------------------
     for conn in bundle.connectors:
+        conn_found = _Found()
         body = checked(
             ConnectorImportRequest,
             f"connector {conn.name!r}",
             name=names.free("connector", conn.name),
-            description=_redact(conn.description)[0],
+            description=_prose(conn.description, conn_found, "description"),
             icon=conn.icon,
             connector_type=conn.connector_type,
             base_url=conn.base_url,
@@ -1615,7 +2019,11 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
         # No credential comes in with a bundle, whatever was written into the file.
         clean_auth_config, _ = _carried_auth_config(body.auth_type, body.auth_config)
         base_url, base_url_cut = _clean_base_url(body.base_url)
-        cleaned_actions = [_clean_action(a.model_dump()) for a in body.actions]
+        if base_url_cut:
+            conn_found.add_cut("base_url")
+        cleaned_actions = [
+            _clean_action(a.model_dump(), conn_found, f"actions[{a.name}]") for a in body.actions
+        ]
         needs = [n for n in conn.needs_configuration if n in ("base_url", "actions")]
         if base_url_cut and "base_url" not in needs:
             needs.append("base_url")
@@ -1639,7 +2047,15 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
             auth_config=clean_auth_config or None,
             status="draft",
         )
-        await add("connector", actions.CONNECTOR_CREATE, "connector", connector, conn.name, needs)
+        await add(
+            "connector",
+            actions.CONNECTOR_CREATE,
+            "connector",
+            connector,
+            conn.name,
+            needs,
+            (conn.cut, conn_found),
+        )
         for (action, _), source in zip(cleaned_actions, conn.actions, strict=True):
             db.add(
                 ConnectorAction(
@@ -1658,6 +2074,7 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
 
     # -- MCP servers: the create endpoint's rules, and no env or header value -----
     for srv in bundle.mcp_servers:
+        srv_found = _Found()
         stdio = srv.transport == "stdio"
         # A row holds what its transport uses: no command line on a URL
         # server, where only the stdio rule would stand between it and a
@@ -1673,7 +2090,7 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
             MCPServerCreate,
             f"MCP server {srv.name!r}",
             name=names.free("mcp_server", srv.name),
-            description=_redact(srv.description)[0],
+            description=_prose(srv.description, srv_found, "description"),
             transport=srv.transport,
             command=clean_command,
             args=clean_args,
@@ -1721,6 +2138,7 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
             ),
             srv.name,
             needs,
+            (srv.cut, srv_found),
         )
     await db.flush()
 
@@ -1739,18 +2157,24 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
             "agent.tool_categories: not a tool category: "
             + ", ".join(repr(c)[:60] for c in unknown_categories[:5])
         )
-    grounding_config, grounding_cut = _scrub(bundle.agent.grounding_config)
+    agent_found = _Found()
+    grounding_config, grounding_cut = _scrub(
+        bundle.agent.grounding_config, agent_found, "grounding_config"
+    )
     agent_body = checked(
         AgentCreate,
         "agent",
         name=names.free("agent", bundle.agent.name),
         icon=bundle.agent.icon,
-        description=_redact(bundle.agent.description)[0],
+        description=_prose(bundle.agent.description, agent_found, "description"),
         instructions=bundle.agent.instructions,
         model_config_json=_carried_modes(model_config) or None,
         tool_categories=bundle.agent.tool_categories,
         suggested_prompts=(
-            [_redact(prompt)[0] for prompt in bundle.agent.suggested_prompts]
+            [
+                _prose(prompt, agent_found, f"suggested_prompts[{index}]") or ""
+                for index, prompt in enumerate(bundle.agent.suggested_prompts)
+            ]
             if bundle.agent.suggested_prompts is not None
             else None
         ),
@@ -1759,7 +2183,9 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
         mcp_server_ids=mcp_server_ids or None,
         grounding_config=grounding_config,
         execution_mode=bundle.agent.execution_mode,
-        compact_instructions=_redact(bundle.agent.compact_instructions)[0],
+        compact_instructions=_prose(
+            bundle.agent.compact_instructions, agent_found, "compact_instructions"
+        ),
         confirmation_mode=bundle.agent.confirmation_mode,
         confirmation_approver_scope=bundle.agent.confirmation_approver_scope,
         require_confirmation_for_all=bundle.agent.require_confirmation_for_all,
@@ -1804,16 +2230,18 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
             )
             if n in ("model", "sandbox", "channels", "grounding")
         ],
+        (bundle.agent.cut, agent_found),
     )
 
     # -- skills ---------------------------------------------------------------------
     for sk in bundle.skills:
+        skill_found = _Found()
         stored_refs: list[dict[str, Any]] = []
-        for ref in sk.resource_refs:
+        for ref_index, ref in enumerate(sk.resource_refs):
             entry: dict[str, Any] = {
                 "type": ref.type,
                 "name": ref.name,
-                "alias": _redact(ref.alias)[0],
+                "alias": _prose(ref.alias, skill_found, f"resource_refs[{ref_index}].alias"),
             }
             if ref.ref is not None:
                 if kind_of.get(ref.ref) != ref.type:
@@ -1834,7 +2262,7 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
             SkillCreate,
             f"skill {sk.name!r}",
             name=names.free("skill", sk.name),
-            description=_redact(sk.description)[0],
+            description=_prose(sk.description, skill_found, "description"),
             content=sk.content,
             script=sk.script,
             script_type=sk.script_type,
@@ -1858,6 +2286,7 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
             ),
             sk.name,
             [],
+            (sk.cut, skill_found),
         )
     await db.flush()
 
@@ -1872,7 +2301,10 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
         # Cleaned as an export cleans it, before the references of the file
         # become ids: an id or a credential written into the file by hand
         # does not come in.
-        clean_blueprint, blueprint_cut = _clean_blueprint(wf.blueprint)
+        wf_found = _Found()
+        clean_blueprint, blueprint_cut = _clean_blueprint(
+            wf.blueprint, lambda value: value in new_ids, wf_found
+        )
         blueprint = normalize_blueprint(_replace_ids(clean_blueprint, new_ids))
         await ensure_assignees_valid(db, blueprint, user=user, org_id=None)
         try:
@@ -1891,8 +2323,8 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
             )
             for missing in resolution.unresolved
         )
-        input_schema, hit_input = _scrub(wf.input_schema)
-        output_schema, hit_output = _scrub(wf.output_schema)
+        input_schema, hit_input = _scrub(wf.input_schema, wf_found, "input_schema")
+        output_schema, hit_output = _scrub(wf.output_schema, wf_found, "output_schema")
         needs = (["env"] if wf.env_keys else []) + (
             ["steps"]
             if "steps" in wf.needs_configuration or blueprint_cut or hit_input or hit_output
@@ -1903,7 +2335,7 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
             user_id=user.id,
             name=names.free("workflow", wf.name),
             icon=wf.icon,
-            description=_redact(wf.description)[0],
+            description=_prose(wf.description, wf_found, "description"),
             blueprint=blueprint,
             input_schema=input_schema,
             output_schema=output_schema,
@@ -1911,7 +2343,15 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
         )
         if wf.env_keys:
             workflow.env_vars_blob = encrypt_credential(dict.fromkeys(wf.env_keys, ""))
-        await add("workflow", actions.WORKFLOW_CREATE, "workflow", workflow, wf.name, needs)
+        await add(
+            "workflow",
+            actions.WORKFLOW_CREATE,
+            "workflow",
+            workflow,
+            wf.name,
+            needs,
+            (wf.cut, wf_found),
+        )
 
     await db.commit()
     return ImportResult(

@@ -47,6 +47,7 @@ __all__ = [
     "address_carries_secret",
     "address_secret_reasons",
     "error_without_url_secrets",
+    "has_token_shape",
     "launch_arg_reasons",
     "launch_args_carry_secret",
     "names_a_secret",
@@ -430,6 +431,16 @@ def value_is_secret_shaped(text: str | None) -> bool:
     connection string with a password, or a URL that carries a secret.
     """
     return bool(text) and bool(_value_reasons(str(text)))
+
+
+def has_token_shape(text: str | None) -> bool:
+    """Whether *text* holds a known token shape (:data:`_TOKEN_BODY`) anywhere.
+
+    Only the shapes that are a credential by their prefix (``sk-…``,
+    ``ghp_…``, ``xoxb-…``, ``AKIA…``, a JWT); unlike
+    :func:`value_is_secret_shaped`, not a UUID or any long opaque string.
+    """
+    return bool(text) and bool(_TOKEN_SHAPES.search(str(text)))
 
 
 def _holds_a_secret(name: str, value: str) -> bool:
