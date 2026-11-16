@@ -1,4 +1,5 @@
 import type { UserInfo } from "@/types/auth"
+import { markSignInStarted } from "@/lib/sign-in-marker"
 
 /** Sign-in providers configured through the environment; every other one is a configured identity provider. */
 export const BUILT_IN_PROVIDERS: readonly string[] = ["github", "google", "discord", "feishu"]
@@ -34,6 +35,7 @@ export function providerLogoutUrl(answer: unknown): string | null {
  * top-level navigation to be there when the provider sends the browser back.
  */
 export function startSsoSignIn(apiBaseUrl: string, providerId: string): void {
+  markSignInStarted()
   const form = document.createElement("form")
   form.method = "POST"
   form.action = `${apiBaseUrl}/api/auth/sso/${encodeURIComponent(providerId)}/authorize`

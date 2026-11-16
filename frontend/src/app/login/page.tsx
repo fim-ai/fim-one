@@ -15,6 +15,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { APP_NAME, OAUTH_2FA_TOKEN_KEY, getApiBaseUrl, getApiDirectUrl } from "@/lib/constants"
 import { safeRedirectPath } from "@/lib/safe-redirect"
+import { markSignInStarted } from "@/lib/sign-in-marker"
 import { startSsoSignIn } from "@/lib/sso"
 import { authApi, ApiError, type SignInProvider } from "@/lib/api"
 import { getErrorMessage } from "@/lib/error-utils"
@@ -35,6 +36,7 @@ const SSO_ERROR_KEYS: Record<string, string> = {
   sso_account_conflict: "ssoAccountConflict",
   sso_email_taken: "ssoEmailTaken",
   sso_origin_refused: "ssoOriginRefused",
+  sign_in_not_started: "signInNotStarted",
   account_disabled: "accountDisabled",
 }
 
@@ -728,6 +730,7 @@ function LoginPageInner() {
                           onClick={() => {
                             const redirect = searchParams.get("redirect")
                             if (redirect) sessionStorage.setItem("fim_oauth_redirect", redirect)
+                            markSignInStarted()
                             window.location.href = `${getApiDirectUrl()}/api/auth/oauth/github/authorize`
                           }}
                         >
@@ -749,6 +752,7 @@ function LoginPageInner() {
                           onClick={() => {
                             const redirect = searchParams.get("redirect")
                             if (redirect) sessionStorage.setItem("fim_oauth_redirect", redirect)
+                            markSignInStarted()
                             window.location.href = `${getApiDirectUrl()}/api/auth/oauth/google/authorize`
                           }}
                         >
@@ -773,6 +777,7 @@ function LoginPageInner() {
                           onClick={() => {
                             const redirect = searchParams.get("redirect")
                             if (redirect) sessionStorage.setItem("fim_oauth_redirect", redirect)
+                            markSignInStarted()
                             window.location.href = `${getApiDirectUrl()}/api/auth/oauth/discord/authorize`
                           }}
                         >
@@ -794,6 +799,7 @@ function LoginPageInner() {
                           onClick={() => {
                             const redirect = searchParams.get("redirect")
                             if (redirect) sessionStorage.setItem("fim_oauth_redirect", redirect)
+                            markSignInStarted()
                             window.location.href = `${getApiDirectUrl()}/api/auth/oauth/feishu/authorize`
                           }}
                         >

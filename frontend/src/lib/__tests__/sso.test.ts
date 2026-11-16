@@ -50,6 +50,8 @@ describe("startSsoSignIn", () => {
       "https://api.example.test/api/auth/sso/0b5e6c1e-7f8e-4b62-9f0e-2f2f2f2f2f2f/authorize",
     )
     expect(submit).toHaveBeenCalledTimes(1)
+    // The callback page takes the tokens of this sign-in only.
+    expect(sessionStorage.getItem("fim_sign_in_pending")).toMatch(/^[0-9a-f]{32}\.\d+$/)
   })
 
   it("keeps a provider id inside its path segment", () => {

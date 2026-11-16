@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation"
 import { Suspense } from "react"
 import { ACCESS_TOKEN_KEY, OAUTH_2FA_TOKEN_KEY, REFRESH_TOKEN_KEY, USER_KEY } from "@/lib/constants"
 import { safeRedirectPath } from "@/lib/safe-redirect"
+import { takeSignInMarker } from "@/lib/sign-in-marker"
 import { Loader2 } from "lucide-react"
 
 function CallbackHandler() {
@@ -12,6 +13,10 @@ function CallbackHandler() {
 
   useEffect(() => {
     // Errors still arrive as query params (server can't set fragments on error redirects easily)
+    // Whether this tab started the sign-in that is coming back. Taken once,
+    // whatever the outcome.
+    const expected = takeSignInMarker()
+
     const error = searchParams.get("error")
     if (error) {
       window.location.href = `/login?error=${encodeURIComponent(error)}`
@@ -22,6 +27,15 @@ function CallbackHandler() {
     // logs, nginx access logs, or Referer headers.
     const hash = window.location.hash.substring(1) // remove leading #
     const params = new URLSearchParams(hash)
+
+    // Tokens this tab did not ask for (a link from elsewhere carrying someone
+    // else's session) are not stored: the fragment is dropped and the person
+    // is asked to sign in.
+    if (!expected && (params.get("access_token") || params.get("temp_token"))) {
+      window.history.replaceState(null, "", window.location.pathname)
+      window.location.href = "/login?error=sign_in_not_started"
+      return
+    }
 
     // Account has 2FA: the provider sign-in is the first factor only. Hand the
     // short-lived 2FA token to the login page, which asks for the TOTP code.
