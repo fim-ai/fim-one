@@ -17,24 +17,24 @@ scripts/build-offline-bundle.sh --platform amd64      # or arm64, or all
 #   dist/offline/fim-one-offline-<version>-amd64.tar.sha256
 ```
 
-The script builds the application and sandbox images with `scripts/build-images.sh` (`--skip-build` uses images built earlier), pulls the third-party images for the target architecture, and writes one bundle per architecture. `--dry-run` prints the image list and the commands and changes nothing. A non-native architecture is built under QEMU emulation; see [Quickstart → ARM64 hosts](/quickstart#arm64-hosts).
+The script builds the application and sandbox images with `scripts/build-images.sh` (`--skip-build` uses images built earlier), pulls the third-party images for the target architecture by digest (the digest their tag points at at that moment), and writes one bundle per architecture. Every image goes into the bundle under a name of its own, `fim-offline/<name>:<version>-<arch>`: neither the build machine's nor the target host's existing tags (`postgres:16-alpine`, `fim-sandbox:python`, ...) are pulled, moved or overwritten. `--dry-run` prints the image list and the commands and changes nothing. A non-native architecture is built under QEMU emulation; see [Quickstart → ARM64 hosts](/quickstart#arm64-hosts).
 
 Contents of a bundle:
 
 | File | What it is |
 |---|---|
-| `images/fim-one-<version>-<arch>.tar` | `fim-one:<version>-<arch>` (application and sandbox proxy) and `fim-sandbox:python-<arch>` (code sandbox) |
-| `images/postgres-16-alpine.tar` | `postgres:16-alpine` |
-| `images/redis-7-alpine.tar` | `redis:7-alpine` |
-| `images/node-20-slim.tar` | `node:20-slim` (JavaScript code execution) |
-| `images.txt` | each image with its architecture, version and image id |
-| `docker-compose.yml`, `docker-compose.offline.yml` | the default compose file, and an override that uses the loaded images and never pulls |
+| `images/fim-one-<version>-<arch>.tar` | `fim-offline/fim-one:<version>-<arch>` (application and sandbox proxy) and `fim-offline/fim-sandbox:<version>-<arch>` (code sandbox) |
+| `images/postgres-<pg version>-<arch>.tar` | `fim-offline/postgres:<pg version>-<arch>`, from `postgres:16-alpine` |
+| `images/redis-<redis version>-<arch>.tar` | `fim-offline/redis:<redis version>-<arch>`, from `redis:7-alpine` |
+| `images/node-<node version>-<arch>.tar` | `fim-offline/node:<node version>-<arch>`, from `node:20-slim` (JavaScript code execution) |
+| `images.txt` | each image with its architecture, version, image id, source tag and digest |
+| `docker-compose.yml`, `docker-compose.offline.yml` | the default compose file, and an override that runs every service from the bundle's images and never pulls |
 | `example.env` | every setting, documented |
 | `helm/fim-one/` | the Helm chart |
 | `install.sh` | the installer |
 | `bundle.env`, `SHA256SUMS` | the bundle's version and architecture; checksums of every file |
 
-`postgres:16-alpine`, `redis:7-alpine` and `node:20-slim` are floating tags: `images.txt` records which version was pulled (PostgreSQL 16.x, Redis 7.x, Node.js 20.x).
+`postgres:16-alpine`, `redis:7-alpine` and `node:20-slim` are floating tags: the version in the image name and `images.txt` say which one was pulled (PostgreSQL 16.x, Redis 7.x, Node.js 20.x).
 
 ## Install with Docker Compose
 
@@ -48,19 +48,30 @@ cd fim-one-offline-<version>-<arch>
 sudo ./install.sh
 ```
 
-`install.sh` checks the Docker and Compose versions and the architecture, verifies `SHA256SUMS`, loads every image, tags `fim-one:<version>` and `fim-sandbox:python`, and starts the services with `docker compose up -d --no-build`. Nothing is pulled or downloaded. Options: `--no-start` (load and prepare only), `--skip-load` (images already loaded).
+`install.sh` checks the Docker and Compose versions, verifies `SHA256SUMS` (before it reads anything else from the bundle), checks the architecture, loads every image under its `fim-offline/…` name, and starts the services with `docker compose up -d --no-build`. Nothing is pulled or downloaded, and no existing image tag on the host is changed. Options: `--no-start` (load and prepare only), `--skip-load` (images already loaded).
 
 On the first install it copies `example.env` to `.env` and appends:
 
 - new random `JWT_SECRET_KEY`, `CREDENTIAL_ENCRYPTION_KEY` and `POSTGRES_PASSWORD`. Back `.env` up: stored credentials can only be decrypted with this `CREDENTIAL_ENCRYPTION_KEY`;
-- `COMPOSE_FILE=docker-compose.yml:docker-compose.offline.yml`, so plain `docker compose …` commands in this directory use both files;
+- `COMPOSE_PROJECT_NAME=fim-one` (the database volume is `fim-one_postgres_data`, whatever the directory is called) and `COMPOSE_FILE=docker-compose.yml:docker-compose.offline.yml`, so plain `docker compose …` commands in this directory use both files;
 - `LITELLM_LOCAL_MODEL_COST_MAP=True` and `WEB_FETCH_PROVIDER=httpx` (see the table below).
 
 An existing `.env` is never changed. Then set `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` and the `EMBEDDING_*` settings to your internal model endpoints in `.env` and run `docker compose up -d --no-build`. The portal listens on port 3000; the first account registered becomes the administrator.
 
 The bundle directory is the installation directory: `./data`, `./uploads` and `.env` are created next to `install.sh`. Do not use `./deploy.sh` on an offline host: it rebuilds the images, which needs the network.
 
-**Upgrade**: unpack the new bundle, copy `.env`, `data/` and `uploads/` from the old directory into it (or unpack it over the old one), and run `./install.sh` there with the same Compose project name (`COMPOSE_PROJECT_NAME`, by default the directory name; the database volume is named after it). Back up the database first.
+**Ports.** This is the layout of the default `docker-compose.yml`: ports 3000 (portal) and 8000 (API) are published on every network interface of the host. For production, put a reverse proxy with HTTPS in front and stop publishing them, as described in [Production Compose File](/deployment/production-compose).
+
+### Upgrade
+
+1. Back up the database: `docker exec fim-one-postgres-1 pg_dump -U fim -d fim_one -Fc > fim_one.dump` (and `.env`).
+2. Unpack the new bundle into a **new** directory; do not unpack it over the old one.
+3. Copy `.env`, `data/` and `uploads/` from the old directory into the new one. `.env` holds the keys that decrypt stored credentials and the database password.
+4. Check that `.env` says `COMPOSE_PROJECT_NAME=fim-one` (an installation whose `.env` has no such line used the old directory's name: add `COMPOSE_PROJECT_NAME=<that name>`). The project name decides which database volume is used.
+5. Stop the old installation: `docker compose down` in the old directory (without `-v`, which would delete the database).
+6. Run `./install.sh` in the new directory. It keeps the copied `.env`, loads the new images and recreates the services; the new application runs the database migrations on start.
+
+If the new directory has no `.env` while volumes of the project `fim-one` exist, `install.sh` stops instead of starting with new keys against the old database.
 
 ## Install on Kubernetes
 
@@ -68,12 +79,24 @@ Load the images on a machine that can reach your internal registry and push them
 
 ```bash
 ./install.sh push registry.example.local/fim
-helm install fim-one ./helm/fim-one -n fim-one --create-namespace \
-  --set global.imageRegistry=registry.example.local/fim \
-  --set image.tag=<version>
 ```
 
-`push` verifies the checksums, loads the images and pushes them as `registry.example.local/fim/fim-one:<version>`, `…/postgres:16-alpine`, `…/redis:7-alpine` (and the sandbox images). The chart has no dependencies on other charts, so it installs from the bundle without network access. It runs one application replica with a bundled PostgreSQL and Redis by default; installation, upgrades, external databases, keys, code execution and why the default is one replica are described in the chart's [README](https://github.com/fim-ai/fim-one/blob/master/deploy/helm/fim-one/README.md).
+`push` verifies the checksums, loads the images and pushes the three the chart runs as `registry.example.local/fim/fim-one:<version>`, `…/postgres:16-alpine` and `…/redis:7-alpine`. Then create the keys and passwords (the chart does not generate them) and install:
+
+```bash
+kubectl create namespace fim-one
+kubectl -n fim-one create secret generic fim-one-keys \
+  --from-literal=JWT_SECRET_KEY=$(openssl rand -hex 32) \
+  --from-literal=CREDENTIAL_ENCRYPTION_KEY=$(openssl rand -hex 32)
+kubectl -n fim-one create secret generic fim-one-db --from-literal=POSTGRES_PASSWORD=$(openssl rand -hex 24)
+kubectl -n fim-one create secret generic fim-one-redis --from-literal=REDIS_PASSWORD=$(openssl rand -hex 24)
+helm install fim-one ./helm/fim-one -n fim-one \
+  --set global.imageRegistry=registry.example.local/fim --set image.tag=<version> \
+  --set secrets.existingSecret=fim-one-keys \
+  --set postgresql.auth.existingSecret=fim-one-db --set redis.auth.existingSecret=fim-one-redis
+```
+
+The chart has no dependencies on other charts, so it installs from the bundle without network access. It runs exactly one application pod (more are not supported) with a bundled PostgreSQL and Redis; an upgrade stops the old pod before the new one starts, so FIM One is unavailable until the new pod is ready. Keys, client addresses behind an Ingress, upgrades, external databases, code execution and why there is one pod are described in the chart's [README](https://github.com/fim-ai/fim-one/blob/master/deploy/helm/fim-one/README.md).
 
 In the cluster, code execution (`python_exec`, `node_exec`, `shell_exec`) is off by default: its sandbox needs a Docker daemon, and the chart does not mount the node's Docker socket. Switch the three tools off under **Admin → Tools** so agents do not try them.
 
@@ -91,9 +114,10 @@ With the bundle's `.env`, FIM One makes no request to the internet on startup. T
 | `web_fetch` tool | when an agent fetches a page | Jina reader only with `JINA_API_KEY`; otherwise fetches the URL directly | `WEB_FETCH_PROVIDER=httpx` (set by the bundle) |
 | Image generation (default Google) | when an agent generates an image | fails | `IMAGE_GEN_BASE_URL` to an internal endpoint, or leave `IMAGE_GEN_*` unset |
 | Audio and YouTube transcription in document conversion | uploading an audio file or a YouTube link | no transcript | no setting; do not rely on it offline |
-| Sandbox image pull | first code run, if an image is missing | refused at once | the bundle loads `fim-sandbox:python` and `node:20-slim` and sets `SANDBOX_PROXY_ALLOW_PULL=false` for the proxy |
+| Sandbox image pull | first code run, if an image is missing | refused at once | the bundle loads the sandbox and Node.js images, points `DOCKER_*_IMAGE` at them and sets `SANDBOX_PROXY_ALLOW_PULL=false` for the proxy |
 | stdio MCP servers started with `npx` / `uvx` | connecting the server | fails or times out (package download) | install the package on the host image and start it with `node` / `python`; narrow `ALLOWED_STDIO_COMMANDS` |
 | Sign-in with GitHub, Google, Discord, Feishu | only when their client ids are set | fails | leave the `*_CLIENT_ID` settings unset; `FEISHU_ALLOWED_BASE_URLS` for a private Feishu deployment |
+| Emoji picker data (icon pickers) | — | served by the portal (`/emojibase/…`), no CDN | — |
 | Analytics in the portal (Google Analytics, Umami, Plausible) | only when `NEXT_PUBLIC_*` analytics settings are set | — | leave them unset (default) |
 
 Building the images (`uv sync`, `pnpm install`, the base images, the web fonts and the CJK font for PDF export) needs the network; that happens on the build machine, not on the offline host.
