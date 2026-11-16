@@ -3,7 +3,7 @@
 import { useState } from "react"
 import Link from "next/link"
 import { useTranslations } from "next-intl"
-import { BarChart3 } from "lucide-react"
+import { BarChart3, Download } from "lucide-react"
 import { AssetUsageDialog } from "@/components/usage/asset-usage-dialog"
 import { Bot, Building2, Clock, Copy, MoreHorizontal, PackageMinus, Pencil, Trash2, Globe, GlobeLock, MessageSquare, RotateCw, ShoppingBag, XCircle } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
@@ -33,6 +33,7 @@ interface AgentCardProps {
   onFork?: (id: string) => void
   onUninstall?: (id: string) => void
   onResubmit?: (id: string) => void
+  onExportBundle?: (id: string) => void
 }
 
 export function AgentCard({
@@ -44,12 +45,14 @@ export function AgentCard({
   onFork,
   onUninstall,
   onResubmit,
+  onExportBundle,
 }: AgentCardProps) {
   const t = useTranslations("agents")
   const to = useTranslations("organizations")
   const tc = useTranslations("common")
   const isOwner = !currentUserId || agent.user_id === currentUserId
   const tu = useTranslations("assetUsage")
+  const tb = useTranslations("assetBundle")
   const [usageOpen, setUsageOpen] = useState(false)
   const isOrgResource = agent.visibility !== "personal"
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -108,6 +111,12 @@ export function AgentCard({
                 <DropdownMenuItem onClick={() => onResubmit(agent.id)}>
                   <RotateCw className="h-4 w-4" />
                   {to("resubmit")}
+                </DropdownMenuItem>
+              )}
+              {onExportBundle && (
+                <DropdownMenuItem onClick={() => onExportBundle(agent.id)}>
+                  <Download className="h-4 w-4" />
+                  {tb("exportMenuItem")}
                 </DropdownMenuItem>
               )}
               <DropdownMenuItem onClick={() => setUsageOpen(true)}>

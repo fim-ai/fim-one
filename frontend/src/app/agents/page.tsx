@@ -1,11 +1,11 @@
 "use client"
 
-import { useState, useEffect, useCallback, Suspense, useMemo } from "react"
+import { useState, useEffect, useCallback, useRef, Suspense, useMemo } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { useTranslations } from "next-intl"
 import { toast } from "sonner"
-import { Plus, Bot, Trash2, Search, LayoutTemplate } from "lucide-react"
+import { Plus, Bot, Trash2, Search, LayoutTemplate, Loader2, Upload } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -39,11 +39,26 @@ import type { AgentResponse } from "@/types/agent"
 import { useScopeFilter } from "@/hooks/use-scope-filter"
 import { ScopeFilter } from "@/components/shared/scope-filter"
 import { AgentTemplateGallery } from "@/components/agents/agent-template-gallery"
+import { BundleImportResultDialog } from "@/components/agents/bundle-import-result-dialog"
+import {
+  MAX_BUNDLE_MB,
+  type BundleImportResult,
+  bundleFileName,
+  exportAgentBundle,
+  importAssetBundle,
+  isBundleTooLarge,
+} from "@/lib/asset-bundle"
+import { getErrorMessage } from "@/lib/error-utils"
 
 function AgentsPageInner() {
   const t = useTranslations("agents")
   const to = useTranslations("organizations")
   const tc = useTranslations("common")
+  const tb = useTranslations("assetBundle")
+  const tError = useTranslations("errors")
+  const bundleInputRef = useRef<HTMLInputElement>(null)
+  const [isImportingBundle, setIsImportingBundle] = useState(false)
+  const [bundleResult, setBundleResult] = useState<BundleImportResult | null>(null)
   const { user, isLoading: authLoading } = useAuth()
   const router = useRouter()
   const { scope, setScope, filterByScope } = useScopeFilter()
@@ -118,6 +133,44 @@ function AgentsPageInner() {
   }
 
   const handleUninstall = (id: string) => setPendingUninstallId(id)
+
+  const handleExportBundle = async (id: string) => {
+    try {
+      const bundle = await exportAgentBundle(id)
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement("a")
+      a.href = url
+      a.download = bundleFileName(bundle.agent.name)
+      a.click()
+      URL.revokeObjectURL(url)
+      const omitted = bundle.omitted.length
+      toast.success(omitted > 0 ? tb("exportedWithOmitted", { count: omitted }) : tb("exported"))
+    } catch (err) {
+      toast.error(getErrorMessage(err, tError))
+    }
+  }
+
+  const onBundleFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    // The same file can be chosen again after a failed attempt.
+    event.target.value = ""
+    if (!file) return
+    if (isBundleTooLarge(file.size)) {
+      toast.error(tb("fileTooLarge", { limit: MAX_BUNDLE_MB }))
+      return
+    }
+    setIsImportingBundle(true)
+    try {
+      const result = await importAssetBundle(await file.text())
+      setBundleResult(result)
+      await loadAgents()
+    } catch (err) {
+      toast.error(getErrorMessage(err, tError))
+    } finally {
+      setIsImportingBundle(false)
+    }
+  }
 
   const confirmUninstall = async () => {
     if (!pendingUninstallId) return
@@ -221,6 +274,24 @@ function AgentsPageInner() {
             size="sm"
             variant="outline"
             className="gap-1.5"
+            disabled={isImportingBundle}
+            onClick={() => bundleInputRef.current?.click()}
+          >
+            {isImportingBundle ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+            {isImportingBundle ? tb("importing") : tb("importButton")}
+          </Button>
+          <input
+            ref={bundleInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            aria-label={tb("importButton")}
+            onChange={onBundleFile}
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            className="gap-1.5"
             onClick={() => setTemplateGalleryOpen(true)}
           >
             <LayoutTemplate className="h-4 w-4" />
@@ -291,6 +362,7 @@ function AgentsPageInner() {
                     onFork={handleFork}
                     onUninstall={handleUninstall}
                     onResubmit={handleResubmit}
+                    onExportBundle={handleExportBundle}
                   />
                 </StaggerItem>
               ))}
@@ -383,6 +455,7 @@ function AgentsPageInner() {
         open={templateGalleryOpen}
         onOpenChange={setTemplateGalleryOpen}
       />
+      <BundleImportResultDialog result={bundleResult} onClose={() => setBundleResult(null)} />
     </div>
   )
 }

@@ -1,0 +1,108 @@
+/** Asset bundles: exporting an agent with what it uses, and importing the file. */
+
+import { apiFetch } from "@/lib/api"
+
+/** The server refuses anything larger; checked here first to spare the upload. */
+export const MAX_BUNDLE_MB = 2
+
+export interface AssetBundleFile {
+  format: string
+  version: number
+  agent: { name: string }
+  omitted: { type: string; name: string | null }[]
+  [key: string]: unknown
+}
+
+export interface ImportedAsset {
+  type: string
+  id: string
+  name: string
+  renamed_from: string | null
+  needs_configuration: string[]
+}
+
+export interface BundleImportResult {
+  agent_id: string
+  created: ImportedAsset[]
+  warnings: string[]
+  omitted: { type: string; name: string | null }[]
+}
+
+export function exportAgentBundle(agentId: string): Promise<AssetBundleFile> {
+  return apiFetch<AssetBundleFile>(`/api/agents/${agentId}/export-bundle`)
+}
+
+/** Send the text of a bundle file as it is: the server reads and checks it. */
+export function importAssetBundle(text: string): Promise<BundleImportResult> {
+  return apiFetch<{ data: BundleImportResult }>("/api/asset-bundles/import", {
+    method: "POST",
+    body: text,
+  }).then((r) => r.data)
+}
+
+export function bundleFileName(agentName: string, now: Date = new Date()): string {
+  const slug =
+    agentName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "agent"
+  const stamp = now.toISOString().slice(0, 10).replace(/-/g, "")
+  return `agent-bundle-${slug}-${stamp}.json`
+}
+
+export function isBundleTooLarge(sizeInBytes: number): boolean {
+  return sizeInBytes > MAX_BUNDLE_MB * 1024 * 1024
+}
+
+const TYPE_LABEL_KEYS = {
+  agent: "typeAgent",
+  skill: "typeSkill",
+  workflow: "typeWorkflow",
+  connector: "typeConnector",
+  mcp_server: "typeMcpServer",
+  knowledge_base: "typeKnowledgeBase",
+} as const
+
+export type BundleTypeLabelKey = (typeof TYPE_LABEL_KEYS)[keyof typeof TYPE_LABEL_KEYS]
+
+export function bundleTypeLabelKey(type: string): BundleTypeLabelKey | null {
+  return (TYPE_LABEL_KEYS as Record<string, BundleTypeLabelKey>)[type] ?? null
+}
+
+const NEEDS_LABEL_KEYS = {
+  credentials: "needsCredentials",
+  db_config: "needsDbConfig",
+  base_url: "needsBaseUrl",
+  actions: "needsActions",
+  env: "needsEnv",
+  headers: "needsHeaders",
+  url: "needsUrl",
+  args: "needsArgs",
+  documents: "needsDocuments",
+  steps: "needsSteps",
+} as const
+
+export type BundleNeedsLabelKey = (typeof NEEDS_LABEL_KEYS)[keyof typeof NEEDS_LABEL_KEYS]
+
+/** The label of one thing left to configure, or `null` for a name this build does not know. */
+export function bundleNeedsLabelKey(name: string): BundleNeedsLabelKey | null {
+  return (NEEDS_LABEL_KEYS as Record<string, BundleNeedsLabelKey>)[name] ?? null
+}
+
+/** Where an imported asset is opened to finish configuring it. */
+export function importedAssetHref(asset: Pick<ImportedAsset, "type" | "id">): string {
+  switch (asset.type) {
+    case "agent":
+      return `/agents/${asset.id}`
+    case "skill":
+      return `/skills/${asset.id}`
+    case "workflow":
+      return `/workflows/${asset.id}`
+    case "connector":
+      return `/connectors/${asset.id}`
+    case "knowledge_base":
+      return `/kb/${asset.id}`
+    default:
+      return "/tools"
+  }
+}

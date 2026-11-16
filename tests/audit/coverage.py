@@ -252,6 +252,14 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("POST", "/api/connectors"): ("connector.create",),
     ("POST", "/api/connectors/ai/create"): ("connector.create",),
     ("POST", "/api/connectors/from-config"): ("connector.create",),
+    ("POST", "/api/asset-bundles/import"): (
+        "agent.create",
+        "connector.create",
+        "kb.create",
+        "mcp_server.create",
+        "skill.create",
+        "workflow.create",
+    ),
     ("POST", "/api/connectors/import"): ("connector.create",),
     ("POST", "/api/connectors/import-openapi"): ("connector.create",),
     ("DELETE", "/api/connectors/{connector_id}"): ("connector.delete",),
@@ -453,6 +461,7 @@ AUDITED_READS: dict[Route, tuple[str, ...]] = {
     ("GET", "/api/admin/system-logs"): ("system_logs.read",),
     ("GET", "/api/auth/me/export"): ("export.own_data",),
     ("GET", "/api/conversations/{conversation_id}/export"): ("export.conversation",),
+    ("GET", "/api/agents/{agent_id}/export-bundle"): ("export.asset_bundle",),
     ("GET", "/api/workflows/{workflow_id}/runs/export"): ("export.workflow_runs",),
     # A sign-in through a provider's redirect, the account it may create,
     # and the linking of a provider to a signed-in account.
@@ -537,6 +546,8 @@ NON_ROUTE_ACTIONS: dict[str, str] = {
 # Where a route's record is written when not in the module of its endpoint
 # (a shared service): route -> the modules that hold the call.
 RECORDED_IN: dict[Route, tuple[str, ...]] = {
+    # The bundle service creates the assets and records each one.
+    ("POST", "/api/asset-bundles/import"): ("fim_one.web.services.asset_bundle",),
     # Every surface decides through the one service, which writes the record.
     ("POST", "/api/confirmations/{confirmation_id}/respond"): (
         "fim_one.core.assembly.confirmation",
@@ -672,6 +683,9 @@ OTHER_WRITERS: dict[str, str] = {
         "starts scheduled runs through the run service, which records workflow.run_started"
     ),
     "web/audit_events.py": "helpers that record",
+    "web/services/asset_bundle.py": (
+        "creates the assets of an imported bundle and records the create action of each"
+    ),
     "web/auth.py": "an API key's last-used time and request count: a counter, by design",
     "web/services/billing_flag.py": (
         "the billing switch, called from the administration routes that record "

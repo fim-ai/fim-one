@@ -288,6 +288,8 @@ BILLING_PLAN_CHANGE = "billing.plan_change"
 EXPORT_OWN_DATA = "export.own_data"
 EXPORT_CONVERSATION = "export.conversation"
 EXPORT_WORKFLOW_RUNS = "export.workflow_runs"
+# An agent and the assets it uses, downloaded as one file.
+EXPORT_ASSET_BUNDLE = "export.asset_bundle"
 # An administrator reading the tail of the application log.
 SYSTEM_LOGS_READ = "system_logs.read"
 # The owner running SQL against a database connector from the portal. The
