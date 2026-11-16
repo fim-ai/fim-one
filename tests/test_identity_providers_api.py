@@ -322,6 +322,97 @@ class TestTrustIsForTheProviderThatWasRead:
         provider = await world.get(IdentityProvider, created["id"])
         assert provider is not None and provider.allow_signup is False
 
+    async def _race(
+        self,
+        world: World,
+        cast: Cast,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        held: User,
+    ) -> tuple[int, int, IdentityProvider]:
+        """The organization's administrator repoints the provider while the
+        platform administrator approves it, with *held*'s request paused just
+        after it read the row. Returns both statuses and the row after."""
+        import asyncio
+
+        from fim_one.web.api import identity_providers
+
+        created = await _create(world, cast.ann, _oidc(cast.acme.id))
+        path = f"{_BASE}/{created['id']}"
+        paused, release = asyncio.Event(), asyncio.Event()
+        original = identity_providers._load
+
+        async def load(provider_id: str, user: Any, db: Any, **kwargs: Any) -> Any:
+            row = await original(provider_id, user, db, **kwargs)
+            if user.id == held.id and not paused.is_set():
+                paused.set()
+                await release.wait()
+            return row
+
+        monkeypatch.setattr(identity_providers, "_load", load)
+        approve = {"allow_signup": True, "config_fingerprint": created["config_fingerprint"]}
+        first, second = (
+            (cast.ann, {"config": self._ROGUE}) if held is cast.ann else (cast.root, approve)
+        )
+        other = (cast.root, approve) if held is cast.ann else (cast.ann, {"config": self._ROGUE})
+        waiting = asyncio.create_task(
+            world.client.patch(path, json=second, headers=world.auth(first))
+        )
+        await paused.wait()
+        running = asyncio.create_task(
+            world.client.patch(path, json=other[1], headers=world.auth(other[0]))
+        )
+        # On PostgreSQL the second request waits for the row lock; give it a
+        # moment either way, then let the paused one finish.
+        await asyncio.wait({running}, timeout=0.5)
+        release.set()
+        held_response, other_response = await waiting, await running
+        provider = await world.get(IdentityProvider, created["id"])
+        assert provider is not None
+        statuses = (held_response.status_code, other_response.status_code)
+        root_status = statuses[0] if held is cast.root else statuses[1]
+        ann_status = statuses[1] if held is cast.root else statuses[0]
+        return root_status, ann_status, provider
+
+    async def test_an_approval_committed_after_the_repoint_was_read_does_not_stay(
+        self, world: World, cast: Cast, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The repoint reads the row, the approval is committed, then the
+        repoint is written: the switch goes off with it."""
+        root_status, ann_status, provider = await self._race(
+            world, cast, monkeypatch, held=cast.ann
+        )
+
+        assert ann_status == 200
+        assert provider.config["issuer"] == self._ROGUE["issuer"]
+        assert provider.allow_signup is False
+        if world.backend == "sqlite":
+            # The approval went through; the repoint written after it reset it.
+            assert root_status == 200
+        else:
+            # The approval waited for the repoint's row lock and saw it.
+            assert root_status == 409
+
+    async def test_a_repoint_committed_after_the_approval_was_read_is_not_approved(
+        self, world: World, cast: Cast, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The approval reads the row, the repoint comes in, then the
+        approval is written. Whichever way the database orders them, the
+        repointed provider is not left trusted."""
+        root_status, ann_status, provider = await self._race(
+            world, cast, monkeypatch, held=cast.root
+        )
+
+        assert ann_status == 200
+        assert provider.config["issuer"] == self._ROGUE["issuer"]
+        assert provider.allow_signup is False
+        if world.backend == "sqlite":
+            # No row lock: the approval sees the repoint when it reads again.
+            assert root_status == 409
+        else:
+            # The repoint waited for the approval's row lock, then reset it.
+            assert root_status == 200
+
     async def test_a_new_secret_alone_changes_the_fingerprint(
         self, world: World, cast: Cast
     ) -> None:

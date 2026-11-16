@@ -27,7 +27,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.core.audit import actions
@@ -297,8 +297,14 @@ async def _authorize(org_id: str | None, user: User, db: AsyncSession) -> None:
     await require_org_admin(org_id, user, db)
 
 
-async def _load(provider_id: str, user: User, db: AsyncSession) -> IdentityProvider:
-    provider = await db.get(IdentityProvider, provider_id)
+async def _load(
+    provider_id: str, user: User, db: AsyncSession, *, for_update: bool = False
+) -> IdentityProvider:
+    """The provider *user* may manage; with *for_update*, its row locked
+    until the transaction ends (PostgreSQL; SQLite takes no row locks)."""
+    provider = await db.get(
+        IdentityProvider, provider_id, with_for_update=for_update, populate_existing=for_update
+    )
     # A built-in provider is configured through the environment, not here.
     if provider is None or provider.provider_type in BUILTIN_PROVIDER_TYPES:
         raise AppError("identity_provider_not_found", status_code=404)
@@ -452,9 +458,13 @@ async def update_identity_provider(
     current_user: User = Depends(_require_session_user),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> ApiResponse:
-    provider = await _load(provider_id, current_user, db)
+    # Locked while the request decides: an approval and a change of where
+    # the provider points cannot interleave (PostgreSQL). SQLite takes no
+    # row lock; there the approval is checked again after it is written.
+    provider = await _load(provider_id, current_user, db, for_update=True)
     before = _audited(provider)
     is_admin = bool(current_user.is_admin)
+    switching_on = False
     if is_admin:
         _refuse_org_email_trust(provider.org_id, body.email_trusted)
         switching_on = any(
@@ -502,6 +512,7 @@ async def update_identity_provider(
     if body.is_active is not None:
         provider.is_active = body.is_active
 
+    switched_off: dict[str, bool] = {}
     for flag in ("allow_signup", "email_trusted"):
         wanted = getattr(body, flag)
         if is_admin:
@@ -514,6 +525,34 @@ async def update_identity_provider(
             # Anyone may switch these off; and what a platform administrator
             # approved was the provider as it pointed then.
             setattr(provider, flag, False)
+            switched_off[flag] = False
+    if switched_off:
+        # Written whatever this request read: an approval that was committed
+        # after the row was read does not survive the change.
+        await db.flush()
+        await db.execute(
+            update(IdentityProvider)
+            .where(IdentityProvider.id == provider.id)
+            .values(**switched_off)
+            .execution_options(synchronize_session=False)
+        )
+    if switching_on:
+        # The approval is written; read the row again inside this
+        # transaction. A change of where it points that was committed since
+        # the row was first read shows here, and nothing is switched on.
+        approved = config_fingerprint(provider)
+        await db.flush()
+        await db.refresh(provider)
+        if not hmac.compare_digest(config_fingerprint(provider), approved):
+            await db.rollback()
+            raise AppError(
+                "identity_provider_config_changed",
+                status_code=409,
+                detail=(
+                    "The provider's configuration is not the one this request was made for. "
+                    "Read it again before switching this on."
+                ),
+            )
 
     changes = diff_changes(before, _audited(provider)) or {}
     if secret_changed:
