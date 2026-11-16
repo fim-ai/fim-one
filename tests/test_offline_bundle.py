@@ -61,6 +61,7 @@ case "$1" in
     printf 'linux/amd64 %s\nunknown/unknown sha256:%s\nlinux/arm64/v8 %s\n' \
       "${FAKE_DIGEST}" "$(printf 'cd%.0s' {1..32})" "${FAKE_DIGEST_ARM64:-${FAKE_DIGEST}}" ;;
   volume)
+    [[ "${FAKE_VOLUME_LS_FAILS:-0}" == "1" ]] && exit 1
     [[ -n "${FAKE_VOLUMES:-}" ]] && printf '%s\n' ${FAKE_VOLUMES} ;;
   image)
     case "$*" in
@@ -329,6 +330,13 @@ class TestInstall:
         assert not (bundle / ".env").exists()
         assert not any(c.startswith("compose -f") for c in _calls(log))
         assert "volume ls -q --filter label=com.docker.compose.project=fim-one" in _calls(log)
+
+    def test_stops_when_volumes_cannot_be_listed(self, built: tuple[Path, list[str]], tmp_path: Path) -> None:
+        result, bundle, log = _install(built, tmp_path, FAKE_VOLUME_LS_FAILS="1")
+        assert result.returncode != 0
+        assert "cannot list Docker volumes" in result.stderr
+        assert not (bundle / ".env").exists()
+        assert not any(c.startswith("compose -f") for c in _calls(log))
 
     def test_dry_run_changes_nothing(self, built: tuple[Path, list[str]], tmp_path: Path) -> None:
         result, bundle, log = _install(built, tmp_path, "--dry-run")

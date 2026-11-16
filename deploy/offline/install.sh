@@ -210,7 +210,8 @@ if [[ -f .env ]]; then
 else
   # An earlier installation's database, but not its .env: starting now would
   # put new keys and a new database password in front of the old data.
-  existing="$(docker volume ls -q --filter label=com.docker.compose.project=fim-one 2>/dev/null || true)"
+  existing="$(docker volume ls -q --filter label=com.docker.compose.project=fim-one)" \
+    || die "cannot list Docker volumes, so it is unknown whether an earlier installation's database exists; nothing was started"
   if [[ -n "${existing}" ]]; then
     die "Docker already has volumes of the compose project fim-one ($(tr '\n' ' ' <<<"${existing}")) but this directory has no .env.
        Copy the .env of that installation here (and its data/ and uploads/), then run ./install.sh again.
