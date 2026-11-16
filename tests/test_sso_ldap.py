@@ -362,7 +362,10 @@ class TestSignIn:
         # And an LDAP provider has no redirect to follow.
         await stage.set(is_active=True)
         response = await stage.world.call(
-            "GET", f"{_SSO}/{stage.provider.id}/authorize", expect=302
+            "POST",
+            f"{_SSO}/{stage.provider.id}/authorize",
+            headers={"Origin": "http://localhost:3000"},
+            expect=303,
         )
         assert "error=sso_provider_unavailable" in response.headers["location"]
 

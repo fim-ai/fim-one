@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { providerLogoutUrl, usesIdentityProvider } from "@/lib/sso"
+import { providerLogoutUrl, startSsoSignIn, usesIdentityProvider } from "@/lib/sso"
 
 const binding = (provider: string) => ({ provider, bound_at: "2026-01-01T00:00:00Z" })
 
@@ -30,5 +30,35 @@ describe("providerLogoutUrl", () => {
     expect(providerLogoutUrl({ logout_url: null })).toBeNull()
     expect(providerLogoutUrl({ logout_url: "javascript:alert(1)" })).toBeNull()
     expect(providerLogoutUrl({ logout_url: "/relative" })).toBeNull()
+  })
+})
+
+describe("startSsoSignIn", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    document.body.innerHTML = ""
+  })
+
+  it("posts a form to the provider's authorize address", () => {
+    const submit = vi.spyOn(HTMLFormElement.prototype, "submit").mockImplementation(() => {})
+
+    startSsoSignIn("https://api.example.test", "0b5e6c1e-7f8e-4b62-9f0e-2f2f2f2f2f2f")
+
+    const form = document.querySelector("form")
+    expect(form?.method).toBe("post")
+    expect(form?.action).toBe(
+      "https://api.example.test/api/auth/sso/0b5e6c1e-7f8e-4b62-9f0e-2f2f2f2f2f2f/authorize",
+    )
+    expect(submit).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps a provider id inside its path segment", () => {
+    vi.spyOn(HTMLFormElement.prototype, "submit").mockImplementation(() => {})
+
+    startSsoSignIn("https://api.example.test", "../../evil?x=1")
+
+    expect(document.querySelector("form")?.action).toBe(
+      "https://api.example.test/api/auth/sso/..%2F..%2Fevil%3Fx%3D1/authorize",
+    )
   })
 })

@@ -18,7 +18,7 @@ from fim_one.db.models.identity import ExternalIdentity, IdentityProvider
 from fim_one.db.models.organization import Organization, OrgMembership
 from fim_one.web import sso
 from tests.audit.harness import World, world  # noqa: F401
-from tests.sso_fakes import FakeCAS, FakeOIDC, serving, signing_key
+from tests.sso_fakes import FakeCAS, FakeOIDC, from_sign_in_page, serving, signing_key
 from tests.totp import current_code
 
 _SSO = "/api/auth/sso"
@@ -44,7 +44,7 @@ class Stage:
 
     async def leave(self, provider: IdentityProvider) -> str:
         """Start a sign-in; return where the browser is sent."""
-        response = await self.world.call("GET", f"{_SSO}/{provider.id}/authorize", expect=302)
+        response = await self.world.call("POST", f"{_SSO}/{provider.id}/authorize", headers=from_sign_in_page(), expect=303)
         return str(response.headers["location"])
 
     async def oidc_sign_in(self, **callback: Any) -> Response:
@@ -135,7 +135,7 @@ class TestProvidersOnTheSignInPage:
         await stage.set(stage.oidc, is_active=False)
 
         listed = (await stage.world.call("GET", f"{_SSO}/providers")).json()["providers"]
-        response = await stage.world.call("GET", f"{_SSO}/{stage.oidc.id}/authorize", expect=302)
+        response = await stage.world.call("POST", f"{_SSO}/{stage.oidc.id}/authorize", headers=from_sign_in_page(), expect=303)
 
         assert listed == []
         assert _refused(response) == "sso_provider_unavailable"
@@ -148,7 +148,7 @@ class TestProvidersOnTheSignInPage:
             await db.commit()
         for provider_id in ("no-such-id", github.id):
             response = await stage.world.call(
-                "GET", f"{_SSO}/{provider_id}/authorize", expect=302
+                "POST", f"{_SSO}/{provider_id}/authorize", headers=from_sign_in_page(), expect=303
             )
             assert _refused(response) == "sso_provider_unavailable"
 
@@ -370,6 +370,78 @@ class TestAddressMatching:
         assert await stage.links() == [(stage.oidc.id, "kc-original", ada.id)]
 
 
+class TestASignInStartsOnTheSignInPage:
+    """Leaving for the provider is a POST from the frontend. A link, or a form
+    on another site, starts nothing and sets no cookie."""
+
+    async def _start(self, stage: Stage, provider: IdentityProvider, **headers: str) -> Response:
+        return await stage.world.call(
+            "POST", f"{_SSO}/{provider.id}/authorize", headers=headers, expect=303
+        )
+
+    @pytest.mark.parametrize("which", ["oidc", "campus"])
+    async def test_a_link_does_not_start_a_sign_in(self, stage: Stage, which: str) -> None:
+        provider: IdentityProvider = getattr(stage, which)
+        response = await stage.world.call(
+            "GET", f"{_SSO}/{provider.id}/authorize", headers=from_sign_in_page(), expect=405
+        )
+        assert "set-cookie" not in response.headers
+        assert stage.idp.requests == [] and stage.cas.requests == []
+
+    @pytest.mark.parametrize(
+        "headers",
+        [
+            {},
+            {"Origin": "https://evil.example.test"},
+            {"Origin": "null"},
+            {"Origin": "null", "Referer": "http://localhost:3000/login"},
+            {"Origin": "https://evil.example.test", "Referer": "http://localhost:3000/login"},
+            {"Referer": "https://evil.example.test/?http://localhost:3000/"},
+            {"Origin": "http://localhost:3000.evil.example.test"},
+            {"Origin": "http://localhost:3000@evil.example.test"},
+            {"Origin": "https://localhost:3000"},
+            {"Origin": "http://localhost:3001"},
+        ],
+    )
+    @pytest.mark.parametrize("which", ["oidc", "campus"])
+    async def test_a_request_from_elsewhere_is_turned_back(
+        self, stage: Stage, which: str, headers: dict[str, str]
+    ) -> None:
+        response = await self._start(stage, getattr(stage, which), **headers)
+
+        assert _refused(response) == "sso_origin_refused"
+        assert "fim_sso_flow=ey" not in response.headers.get("set-cookie", "")
+        assert "fim_sso_flow=gAAAA" not in response.headers.get("set-cookie", "")
+        # Nothing was asked of the provider either.
+        assert stage.idp.requests == [] and stage.cas.requests == []
+
+    @pytest.mark.parametrize(
+        "headers",
+        [
+            {"Origin": "http://localhost:3000"},
+            {"Origin": "HTTP://LOCALHOST:3000"},
+            {"Referer": "http://localhost:3000/login?org=acme"},
+        ],
+    )
+    async def test_the_sign_in_page_starts_one(
+        self, stage: Stage, headers: dict[str, str]
+    ) -> None:
+        response = await self._start(stage, stage.oidc, **headers)
+
+        assert response.headers["location"].startswith(f"{stage.idp.issuer}/auth?")
+        assert "fim_sso_flow=" in response.headers["set-cookie"]
+
+    async def test_another_origin_the_operator_named_for_the_frontend(
+        self, stage: Stage, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("CORS_ORIGINS", "https://app.example.test, https://other.example.test/")
+        response = await self._start(stage, stage.campus, Origin="https://other.example.test")
+        assert response.headers["location"].startswith(f"{stage.cas.server_url}/login?")
+
+        refused = await self._start(stage, stage.campus, Origin="https://third.example.test")
+        assert _refused(refused) == "sso_origin_refused"
+
+
 class TestTheReturnBelongsToTheBrowserThatLeft:
     async def test_no_cookie_no_sign_in(self, stage: Stage) -> None:
         location = await stage.leave(stage.oidc)
@@ -415,7 +487,7 @@ class TestTheReturnBelongsToTheBrowserThatLeft:
         assert _refused(response) == "sso_failed"
 
     async def test_the_cookie_is_http_only_and_scoped(self, stage: Stage) -> None:
-        response = await stage.world.call("GET", f"{_SSO}/{stage.oidc.id}/authorize", expect=302)
+        response = await stage.world.call("POST", f"{_SSO}/{stage.oidc.id}/authorize", headers=from_sign_in_page(), expect=303)
         cookie = response.headers["set-cookie"].lower()
         assert "httponly" in cookie and "samesite=lax" in cookie and "path=/api/auth/sso" in cookie
         # Nothing the provider needs to keep secret is readable in it.
@@ -492,12 +564,12 @@ class TestIdTokenChecks:
 
     async def test_discovery_for_another_issuer(self, stage: Stage) -> None:
         stage.idp.metadata_overrides["issuer"] = "https://someone-else.example.test"
-        response = await stage.world.call("GET", f"{_SSO}/{stage.oidc.id}/authorize", expect=302)
+        response = await stage.world.call("POST", f"{_SSO}/{stage.oidc.id}/authorize", headers=from_sign_in_page(), expect=303)
         assert _refused(response) == "sso_provider_error"
 
     async def test_discovery_pointing_inside(self, stage: Stage) -> None:
         stage.idp.metadata_overrides["token_endpoint"] = "http://169.254.169.254/token"
-        response = await stage.world.call("GET", f"{_SSO}/{stage.oidc.id}/authorize", expect=302)
+        response = await stage.world.call("POST", f"{_SSO}/{stage.oidc.id}/authorize", headers=from_sign_in_page(), expect=303)
         assert _refused(response) == "sso_provider_error"
 
 
@@ -660,7 +732,7 @@ class TestCasSignIn:
             org.is_active = False
             await db.commit()
         response = await stage.world.call(
-            "GET", f"{_SSO}/{stage.campus.id}/authorize", expect=302
+            "POST", f"{_SSO}/{stage.campus.id}/authorize", headers=from_sign_in_page(), expect=303
         )
         assert _refused(response) == "sso_provider_unavailable"
 

@@ -24,3 +24,20 @@ export function providerLogoutUrl(answer: unknown): string | null {
     return null
   }
 }
+
+/**
+ * Start a single sign-on: post an empty form to the provider's `authorize`
+ * address and let the browser follow where the server sends it.
+ *
+ * A form, not a link and not `fetch`: the server starts a sign-in only for a
+ * POST that comes from this site, and the cookie it sets has to land in a
+ * top-level navigation to be there when the provider sends the browser back.
+ */
+export function startSsoSignIn(apiBaseUrl: string, providerId: string): void {
+  const form = document.createElement("form")
+  form.method = "POST"
+  form.action = `${apiBaseUrl}/api/auth/sso/${encodeURIComponent(providerId)}/authorize`
+  form.style.display = "none"
+  document.body.appendChild(form)
+  form.submit()
+}

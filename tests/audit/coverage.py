@@ -445,6 +445,9 @@ EXEMPT: dict[Route, str] = {
     # session
     ("POST", "/api/auth/oauth/bind-ticket"): SESSION,
     ("POST", "/api/auth/refresh"): SESSION,
+    # Starts a single sign-on: sets the short-lived flow cookie and sends the
+    # browser to the provider. The sign-in is recorded when it comes back.
+    ("POST", "/api/auth/sso/{provider_id}/authorize"): SESSION,
     ("POST", "/api/chat/ticket"): SESSION,
     # payment_redirect
     ("POST", "/api/billing/checkout"): PAYMENT_REDIRECT,

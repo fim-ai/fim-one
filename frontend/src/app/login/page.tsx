@@ -14,6 +14,7 @@ import { Loader2, Globe, Sun, Moon, Check, KeyRound } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { APP_NAME, OAUTH_2FA_TOKEN_KEY, getApiBaseUrl, getApiDirectUrl } from "@/lib/constants"
+import { startSsoSignIn } from "@/lib/sso"
 import { authApi, ApiError, type SignInProvider } from "@/lib/api"
 import { getErrorMessage } from "@/lib/error-utils"
 import { toast } from "sonner"
@@ -32,6 +33,7 @@ const SSO_ERROR_KEYS: Record<string, string> = {
   sso_email_required: "ssoEmailRequired",
   sso_account_conflict: "ssoAccountConflict",
   sso_email_taken: "ssoEmailTaken",
+  sso_origin_refused: "ssoOriginRefused",
   account_disabled: "accountDisabled",
 }
 
@@ -698,7 +700,7 @@ function LoginPageInner() {
                       }
                       const redirect = searchParams.get("redirect")
                       if (redirect) sessionStorage.setItem("fim_oauth_redirect", redirect)
-                      window.location.href = `${getApiDirectUrl()}/api/auth/sso/${provider.id}/authorize`
+                      startSsoSignIn(getApiDirectUrl(), provider.id)
                     }}
                   >
                     <KeyRound className="mr-2 h-4 w-4" />

@@ -7,6 +7,11 @@ callback page, so no request parameter decides where a session lands.
 What ties the return to the browser that left: a random ``state`` kept in an
 encrypted, HTTP-only cookie next to the OIDC nonce and the PKCE verifier. A
 return without the cookie, or with another state, signs nobody in.
+
+Leaving for the provider is something the person does on the sign-in page:
+a ``POST`` whose ``Origin`` (or ``Referer``) is the frontend's. A link from
+elsewhere cannot start a sign-in, so nobody can be walked into an account
+that someone else's provider chose for them.
 """
 
 from __future__ import annotations
@@ -21,7 +26,7 @@ import secrets
 import unicodedata
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from urllib.parse import parse_qs, urlencode
+from urllib.parse import parse_qs, urlencode, urlparse
 
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, Request
@@ -165,13 +170,42 @@ def _drop_flow_cookie(response: RedirectResponse) -> RedirectResponse:
     return response
 
 
-def _failed(code: str = "sso_failed") -> RedirectResponse:
+def _failed(code: str = "sso_failed", *, status_code: int = 302) -> RedirectResponse:
     return _drop_flow_cookie(
         RedirectResponse(
             url=f"{_get_frontend_url()}/auth/callback?{urlencode({'error': code})}",
-            status_code=302,
+            status_code=status_code,
         )
     )
+
+
+def _origin_of(url: str) -> str | None:
+    """``scheme://host[:port]`` of *url*, lower case; ``None`` when it has none."""
+    try:
+        parsed = urlparse(url.strip())
+    except ValueError:
+        return None
+    if parsed.scheme not in ("http", "https") or not parsed.netloc or "@" in parsed.netloc:
+        return None
+    return f"{parsed.scheme}://{parsed.netloc}".lower()
+
+
+def _frontend_origins() -> frozenset[str]:
+    """The origins the sign-in page is served from: ``FRONTEND_URL`` and ``CORS_ORIGINS``."""
+    listed = [_get_frontend_url(), *os.environ.get("CORS_ORIGINS", "").split(",")]
+    return frozenset(o for o in (_origin_of(item) for item in listed if item.strip()) if o)
+
+
+def _started_on_the_sign_in_page(request: Request) -> bool:
+    """Whether the request was sent by a page of this site's frontend.
+
+    Judged by ``Origin`` when the browser sent one (``null`` included, which
+    is nobody's), else by ``Referer``. A request that carries neither is
+    not a browser submitting the sign-in page's form.
+    """
+    origin = request.headers.get("origin")
+    source = origin if origin is not None else request.headers.get("referer")
+    return bool(source) and _origin_of(str(source)) in _frontend_origins()
 
 
 # ---------------------------------------------------------------------------
@@ -246,14 +280,29 @@ async def list_sign_in_providers(
 # ---------------------------------------------------------------------------
 
 
-@router.get("/{provider_id}/authorize")
+@router.post("/{provider_id}/authorize")
 async def authorize(
     provider_id: str,
+    request: Request,
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> RedirectResponse:
+    """Start a sign-in: the sign-in page's form posts here and is sent on (303).
+
+    ``GET`` is not served (405), and a ``POST`` from another site is turned
+    back before anything is looked up or any cookie is set.
+    """
+    if not _started_on_the_sign_in_page(request):
+        logger.warning(
+            "SSO authorize for provider %s refused: Origin %r, Referer %r are not the frontend "
+            "(FRONTEND_URL, CORS_ORIGINS)",
+            provider_id,
+            request.headers.get("origin"),
+            (request.headers.get("referer") or "")[:200],
+        )
+        return _failed("sso_origin_refused", status_code=303)
     provider = await _sign_in_provider(db, provider_id)
     if provider is None or provider.provider_type not in REDIRECT_PROVIDER_TYPES:
-        return _failed("sso_provider_unavailable")
+        return _failed("sso_provider_unavailable", status_code=303)
     config = dict(provider.config or {})
     state = secrets.token_urlsafe(32)
     flow = {"provider": provider.id, "state": state}
@@ -278,9 +327,9 @@ async def authorize(
             url = cas_login_url(str(config.get("server_url", "")), _cas_service(provider, state))
     except SSOError as exc:
         logger.warning("SSO authorize failed for provider %s: %s", provider.id, exc.detail)
-        return _failed(exc.code)
+        return _failed(exc.code, status_code=303)
 
-    response = RedirectResponse(url=url, status_code=302)
+    response = RedirectResponse(url=url, status_code=303)
     response.set_cookie(
         _FLOW_COOKIE,
         _seal_flow(flow),

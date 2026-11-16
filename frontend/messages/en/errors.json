@@ -114,6 +114,7 @@
   "sso_provider_unavailable": "This sign-in method is not available.",
   "sso_account_not_found": "No account here is linked to this identity.",
   "sso_email_required": "The identity provider did not share an email address.",
+  "sso_origin_refused": "Single sign-on has to be started from the sign-in page.",
   "sso_email_taken": "An account with this email already exists. This organization's sign-in cannot be used for it.",
   "identity_provider_config_changed": "The provider's configuration has changed since it was read. Review it and save again.",
   "identity_provider_email_trust_instance_only": "Only an instance-wide provider can match accounts by email.",

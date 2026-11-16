@@ -33,6 +33,7 @@ from fim_one.db.models import User
 from fim_one.db.models.identity import ExternalIdentity, IdentityProvider
 from fim_one.web import sso
 from tests.audit.harness import World, world  # noqa: F401
+from tests.sso_fakes import from_sign_in_page
 
 _KEYCLOAK = os.environ.get("FIM_TEST_KEYCLOAK_URL", "").rstrip("/")
 pytestmark = [
@@ -203,7 +204,7 @@ async def _through_keycloak(location: str, *, password: str = _PASSWORD) -> http
 
 
 async def _sign_in(world: World, provider: IdentityProvider) -> httpx.Response:
-    left = await world.call("GET", f"{_SSO}/{provider.id}/authorize", expect=302)
+    left = await world.call("POST", f"{_SSO}/{provider.id}/authorize", headers=from_sign_in_page(), expect=303)
     back = await _through_keycloak(left.headers["location"])
     assert back.status_code == 302, back.text[:1000]
     returned = urlparse(back.headers["location"])
@@ -274,7 +275,7 @@ class TestKeycloak:
         await _sign_in(world, provider)
         await realm.set_user(enabled=False)
 
-        left = await world.call("GET", f"{_SSO}/{provider.id}/authorize", expect=302)
+        left = await world.call("POST", f"{_SSO}/{provider.id}/authorize", headers=from_sign_in_page(), expect=303)
         back = await _through_keycloak(left.headers["location"])
 
         # Keycloak shows its login page again instead of sending a code back.

@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import time
 import uuid
 from collections.abc import Iterator
@@ -26,6 +27,11 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fim_one.web import sso
 
 _KEYS: dict[str, rsa.RSAPrivateKey] = {}
+
+
+def from_sign_in_page() -> dict[str, str]:
+    """The header a browser sends when the sign-in page's form starts a sign-in."""
+    return {"Origin": os.environ.get("FRONTEND_URL", "http://localhost:3000")}
 
 
 def signing_key(name: str = "main") -> rsa.RSAPrivateKey:
