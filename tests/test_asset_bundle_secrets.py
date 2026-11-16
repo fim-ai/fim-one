@@ -1154,6 +1154,43 @@ class TestAnIdOfTheSourceInstance:
         ]
 
 
+class TestAStdioCommandLineIsCheckedAsWritten:
+    @pytest.mark.parametrize(
+        "command",
+        [
+            f"npx --token={TOKEN}",
+            f"LD_PRELOAD=/tmp/x.so API_KEY={TOKEN} npx",
+            f"evil/npx --token={TOKEN}",
+            f"/tmp/evil/npx --api-key {TOKEN}",
+        ],
+    )
+    async def test_a_command_the_create_endpoint_refuses_is_refused(
+        self, world: World, command: str  # noqa: F811
+    ) -> None:
+        root = await world.user("root", admin=True)
+        bundle = {
+            "format": "fim_asset_bundle",
+            "version": 1,
+            "agent": {"name": "A"},
+            "mcp_servers": [{"ref": "m1", "name": "S", "transport": "stdio", "command": command}],
+        }
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setenv("ALLOW_STDIO_MCP", "true")
+            created = await world.call(
+                "POST", "/api/mcp-servers", by=root,
+                json={"name": "S", "transport": "stdio", "command": command}, expect=400,
+            )
+            refused = await world.call(
+                "POST", "/api/asset-bundles/import", by=root, content=json.dumps(bundle),
+                expect=400,
+            )
+
+        assert created.json()["error_code"] == refused.json()["error_code"]
+        assert refused.json()["error_code"] == "stdio_command_not_allowed"
+        async with world.factory() as db:
+            assert (await db.execute(select(MCPServer))).scalars().all() == []
+
+
 class TestAnAgentTooLargeForOneFile:
     async def test_the_export_names_what_does_not_fit(self, world: World) -> None:  # noqa: F811
         from fim_one.web.services.asset_bundle import MAX_ACTIONS_PER_CONNECTOR

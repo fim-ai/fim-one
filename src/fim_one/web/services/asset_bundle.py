@@ -2139,13 +2139,17 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
         )
         _enforce_stdio_policy(body.transport, user)
         _validate_mcp_url(body.transport, body.url)
-        if body.transport == "stdio" and body.command:
-            try:
-                validate_stdio_command(body.command)
-            except ValueError as exc:
-                raise AppError(
-                    "stdio_command_not_allowed", status_code=400, detail=str(exc)
-                ) from exc
+        if body.transport == "stdio":
+            # The command as written is checked as the create endpoint
+            # checks it, and the one stored too when cleaning shortened it:
+            # a command line refused there is refused here.
+            for command in dict.fromkeys(c for c in (srv.command, body.command) if c):
+                try:
+                    validate_stdio_command(command)
+                except ValueError as exc:
+                    raise AppError(
+                        "stdio_command_not_allowed", status_code=400, detail=str(exc)
+                    ) from exc
         needs = [
             n
             for n in srv.needs_configuration
