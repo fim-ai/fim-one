@@ -1,0 +1,539 @@
+"""Single sign-on protocol clients: OpenID Connect and CAS 3.0.
+
+Nothing here touches the database. Each function takes the provider's stored
+configuration and returns an :class:`SSOIdentity` (who the provider says the
+person is) or raises :class:`SSOError`.
+
+Every address in a provider's configuration is fetched through the SSRF-safe
+client, which refuses private and internal addresses. A deployment whose
+provider sits on the internal network names its hosts in
+``SSO_INTERNAL_HOSTS``; only the operator of the instance can set that.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import logging
+import os
+import re
+import secrets
+import time
+import xml.etree.ElementTree as ET  # noqa: S405 - documents with a DTD are refused first
+from dataclasses import dataclass, field
+from typing import Any
+from urllib.parse import urlencode, urlparse
+
+import httpx
+import jwt
+
+from fim_one.core.security.ssrf import get_safe_async_client, validate_url
+
+logger = logging.getLogger(__name__)
+
+_HTTP_TIMEOUT = httpx.Timeout(8.0, connect=3.0)
+
+# Signature algorithms accepted on an ID token. Asymmetric only: an HMAC
+# token would be "signed" with the client secret, and ``none`` is no
+# signature at all.
+_ID_TOKEN_ALGORITHMS = (
+    "RS256", "RS384", "RS512",
+    "PS256", "PS384", "PS512",
+    "ES256", "ES384", "ES512",
+    "EdDSA",
+)  # fmt: skip
+
+_DISCOVERY_TTL_SECONDS = 600
+_MAX_RESPONSE_BYTES = 512 * 1024
+
+_CAS_NS = "{http://www.yale.edu/tp/cas}"
+_XML_DTD = re.compile(r"<!\s*(DOCTYPE|ENTITY)", re.IGNORECASE)
+_SAMLP_NS = "{urn:oasis:names:tc:SAML:2.0:protocol}"
+
+INTERNAL_HOSTS_ENV = "SSO_INTERNAL_HOSTS"
+
+
+class SSOError(Exception):
+    """A sign-in the provider did not vouch for, or a provider that misbehaved.
+
+    ``code`` is what the browser is told; ``detail`` goes to the log only.
+    """
+
+    def __init__(self, code: str, detail: str = "") -> None:
+        super().__init__(detail or code)
+        self.code = code
+        self.detail = detail
+
+
+@dataclass
+class SSOIdentity:
+    subject: str
+    username: str | None = None
+    email: str | None = None
+    # Whether the provider itself says the address is verified.
+    email_verified: bool = False
+    display_name: str | None = None
+    session_ref: str | None = None
+    id_token: str | None = None
+    attributes: dict[str, Any] = field(default_factory=dict)
+
+
+# ---------------------------------------------------------------------------
+# Outbound addresses
+# ---------------------------------------------------------------------------
+
+
+def internal_hosts() -> frozenset[str]:
+    """Hosts (``name`` or ``name:port``) the operator allows on internal addresses."""
+    return frozenset(
+        h.strip().lower() for h in os.environ.get(INTERNAL_HOSTS_ENV, "").split(",") if h.strip()
+    )
+
+
+def host_is_allowed_internal(host: str | None, port: int | None) -> bool:
+    if not host:
+        return False
+    allowed = internal_hosts()
+    host = host.lower()
+    return host in allowed or (port is not None and f"{host}:{port}" in allowed)
+
+
+def check_provider_url(url: str) -> None:
+    """Refuse a provider address that is not http(s) or points inside.
+
+    Raises :class:`ValueError`. A host named in ``SSO_INTERNAL_HOSTS`` is
+    let through without the address check.
+    """
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("Only http and https addresses with a host are allowed.")
+    if parsed.username or parsed.password:
+        raise ValueError("Addresses with embedded credentials are not allowed.")
+    if host_is_allowed_internal(parsed.hostname, parsed.port):
+        return
+    validate_url(url)
+
+
+def _client_for(url: str) -> httpx.AsyncClient:
+    """An HTTP client for *url*: pinned and checked unless the host is allowed inside.
+
+    Redirects are never followed: a provider endpoint that answers with one
+    is misconfigured, and following it would leave the checked address.
+    """
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise SSOError("sso_provider_error", f"bad provider address: {url!r}")
+    if host_is_allowed_internal(parsed.hostname, parsed.port):
+        return httpx.AsyncClient(timeout=_HTTP_TIMEOUT, trust_env=False, follow_redirects=False)
+    return get_safe_async_client(timeout=_HTTP_TIMEOUT, follow_redirects=False)
+
+
+async def _request(
+    method: str,
+    url: str,
+    *,
+    data: dict[str, str] | None = None,
+    params: dict[str, str] | None = None,
+    headers: dict[str, str] | None = None,
+    auth: tuple[str, str] | None = None,
+) -> httpx.Response:
+    try:
+        async with _client_for(url) as client:
+            resp = await client.request(
+                method,
+                url,
+                data=data,
+                params=params,
+                headers=headers,
+                auth=auth if auth is not None else httpx.USE_CLIENT_DEFAULT,
+            )
+    except httpx.TimeoutException as exc:
+        raise SSOError("sso_timeout", f"{method} {url}: {exc!r}") from exc
+    except (httpx.HTTPError, ValueError) as exc:
+        raise SSOError("sso_provider_error", f"{method} {url}: {exc!r}") from exc
+    if len(resp.content) > _MAX_RESPONSE_BYTES:
+        raise SSOError("sso_provider_error", f"{method} {url}: response too large")
+    return resp
+
+
+def _json_object(resp: httpx.Response, what: str) -> dict[str, Any]:
+    try:
+        body = resp.json()
+    except ValueError as exc:
+        raise SSOError("sso_provider_error", f"{what}: not JSON") from exc
+    if not isinstance(body, dict):
+        raise SSOError("sso_provider_error", f"{what}: not a JSON object")
+    return body
+
+
+def _parse_xml(body: str) -> ET.Element:
+    """Parse a small XML answer. A document that declares a DTD is refused.
+
+    Entity expansion and external entities both need a DTD; neither a CAS
+    validation answer nor a logout request has one.
+    """
+    if _XML_DTD.search(body):
+        raise ValueError("XML with a DTD is not accepted")
+    return ET.fromstring(body)  # noqa: S314
+
+
+def _text(value: Any) -> str | None:
+    """A claim or attribute as text, or ``None`` when it is absent or not text-like."""
+    if isinstance(value, list):
+        value = value[0] if value else None
+    if value is None or isinstance(value, (dict, bool)):
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+# ---------------------------------------------------------------------------
+# OpenID Connect (authorization code + PKCE)
+# ---------------------------------------------------------------------------
+
+_discovery_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
+def new_pkce_pair() -> tuple[str, str]:
+    """A code verifier and its S256 challenge."""
+    verifier = secrets.token_urlsafe(64)
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    return verifier, base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
+def clear_discovery_cache() -> None:
+    _discovery_cache.clear()
+
+
+async def oidc_discover(issuer: str, *, fresh: bool = False) -> dict[str, Any]:
+    """The provider metadata of *issuer*, from its discovery document.
+
+    The document must name the same issuer it was fetched for, and every
+    endpoint in it is held to the same address rules as the issuer itself.
+    """
+    issuer = issuer.rstrip("/")
+    cached = _discovery_cache.get(issuer)
+    if cached is not None and not fresh and cached[0] > time.monotonic():
+        return cached[1]
+
+    resp = await _request("GET", f"{issuer}/.well-known/openid-configuration")
+    if resp.status_code != 200:
+        raise SSOError("sso_provider_error", f"discovery of {issuer}: HTTP {resp.status_code}")
+    meta = _json_object(resp, "discovery")
+    if str(meta.get("issuer", "")).rstrip("/") != issuer:
+        raise SSOError(
+            "sso_provider_error",
+            f"discovery of {issuer}: document is for issuer {meta.get('issuer')!r}",
+        )
+    for key in ("authorization_endpoint", "token_endpoint", "jwks_uri"):
+        if not isinstance(meta.get(key), str) or not meta[key]:
+            raise SSOError("sso_provider_error", f"discovery of {issuer}: no {key}")
+    for key in (
+        "authorization_endpoint",
+        "token_endpoint",
+        "jwks_uri",
+        "userinfo_endpoint",
+        "end_session_endpoint",
+    ):
+        value = meta.get(key)
+        if value is None:
+            continue
+        try:
+            check_provider_url(str(value))
+        except ValueError as exc:
+            raise SSOError("sso_provider_error", f"discovery of {issuer}: {key}: {exc}") from exc
+    _discovery_cache[issuer] = (time.monotonic() + _DISCOVERY_TTL_SECONDS, meta)
+    return meta
+
+
+def oidc_authorize_url(
+    meta: dict[str, Any],
+    config: dict[str, Any],
+    *,
+    redirect_uri: str,
+    state: str,
+    nonce: str,
+    code_challenge: str,
+) -> str:
+    params = {
+        "response_type": "code",
+        "client_id": str(config.get("client_id", "")),
+        "redirect_uri": redirect_uri,
+        "scope": str(config.get("scopes") or "openid profile email"),
+        "state": state,
+        "nonce": nonce,
+        "code_challenge": code_challenge,
+        "code_challenge_method": "S256",
+    }
+    endpoint = str(meta["authorization_endpoint"])
+    return f"{endpoint}{'&' if '?' in endpoint else '?'}{urlencode(params)}"
+
+
+async def _verify_id_token(
+    meta: dict[str, Any], client_id: str, id_token: str, *, nonce: str | None
+) -> dict[str, Any]:
+    """Check signature, issuer, audience, expiry and nonce; return the claims."""
+    try:
+        header = jwt.get_unverified_header(id_token)
+    except jwt.PyJWTError as exc:
+        raise SSOError("sso_failed", f"ID token unreadable: {exc}") from exc
+    algorithm = header.get("alg")
+    if algorithm not in _ID_TOKEN_ALGORITHMS:
+        raise SSOError("sso_failed", f"ID token algorithm not accepted: {algorithm!r}")
+
+    resp = await _request("GET", str(meta["jwks_uri"]))
+    if resp.status_code != 200:
+        raise SSOError("sso_provider_error", f"JWKS: HTTP {resp.status_code}")
+    try:
+        keys = jwt.PyJWKSet.from_dict(_json_object(resp, "JWKS")).keys
+    except jwt.PyJWTError as exc:
+        raise SSOError("sso_provider_error", f"JWKS unusable: {exc}") from exc
+    kid = header.get("kid")
+    candidates = [k for k in keys if kid is None or k.key_id == kid]
+    if not candidates or (kid is None and len(candidates) > 1):
+        raise SSOError("sso_failed", f"no signing key for ID token (kid={kid!r})")
+
+    try:
+        claims: dict[str, Any] = jwt.decode(
+            id_token,
+            candidates[0].key,
+            algorithms=[algorithm],
+            audience=client_id,
+            issuer=str(meta["issuer"]),
+            leeway=30,
+            options={"require": ["exp", "iat", "iss", "aud", "sub"]},
+        )
+    except jwt.PyJWTError as exc:
+        raise SSOError("sso_failed", f"ID token rejected: {exc}") from exc
+
+    audience = claims.get("aud")
+    if isinstance(audience, list) and len(audience) > 1 and claims.get("azp") != client_id:
+        raise SSOError("sso_failed", "ID token issued to another party (azp)")
+    if nonce is not None and not secrets.compare_digest(str(claims.get("nonce", "")), nonce):
+        raise SSOError("sso_failed", "ID token nonce does not match this sign-in")
+    return claims
+
+
+def _oidc_identity(
+    config: dict[str, Any], claims: dict[str, Any], id_token: str | None
+) -> SSOIdentity:
+    subject = _text(claims.get("sub"))
+    if not subject:
+        raise SSOError("sso_failed", "provider returned no subject")
+    email = _text(claims.get(str(config.get("email_claim") or "email")))
+    return SSOIdentity(
+        subject=subject,
+        username=_text(claims.get(str(config.get("username_claim") or "preferred_username"))),
+        email=email,
+        email_verified=bool(email) and claims.get("email_verified") is True,
+        display_name=_text(claims.get(str(config.get("name_claim") or "name"))),
+        session_ref=_text(claims.get("sid")),
+        id_token=id_token,
+        attributes=claims,
+    )
+
+
+async def oidc_exchange(
+    meta: dict[str, Any],
+    config: dict[str, Any],
+    secret: str | None,
+    *,
+    code: str,
+    redirect_uri: str,
+    code_verifier: str,
+    nonce: str,
+) -> SSOIdentity:
+    """Trade the authorization code for tokens and return who signed in."""
+    client_id = str(config.get("client_id", ""))
+    data = {
+        "grant_type": "authorization_code",
+        "code": code,
+        "redirect_uri": redirect_uri,
+        "code_verifier": code_verifier,
+    }
+    auth: tuple[str, str] | None = None
+    methods = meta.get("token_endpoint_auth_methods_supported") or ["client_secret_basic"]
+    if not secret:
+        data["client_id"] = client_id
+    elif "client_secret_basic" in methods:
+        auth = (client_id, secret)
+    else:
+        data["client_id"] = client_id
+        data["client_secret"] = secret
+
+    resp = await _request(
+        "POST",
+        str(meta["token_endpoint"]),
+        data=data,
+        headers={"Accept": "application/json"},
+        auth=auth,
+    )
+    if resp.status_code != 200:
+        raise SSOError("sso_failed", f"token endpoint: HTTP {resp.status_code}")
+    tokens = _json_object(resp, "token response")
+    id_token = tokens.get("id_token")
+    if not isinstance(id_token, str) or not id_token:
+        raise SSOError("sso_failed", "token response has no id_token")
+    claims = await _verify_id_token(meta, client_id, id_token, nonce=nonce)
+
+    # Claims the ID token leaves out may be at the userinfo endpoint; what it
+    # says counts only when it is about the same subject.
+    access_token = tokens.get("access_token")
+    userinfo_endpoint = meta.get("userinfo_endpoint")
+    if isinstance(access_token, str) and access_token and isinstance(userinfo_endpoint, str):
+        info_resp = await _request(
+            "GET",
+            userinfo_endpoint,
+            headers={"Authorization": f"Bearer {access_token}", "Accept": "application/json"},
+        )
+        if info_resp.status_code == 200:
+            info = _json_object(info_resp, "userinfo")
+            if info.get("sub") == claims.get("sub"):
+                claims = {**info, **claims}
+    return _oidc_identity(config, claims, id_token)
+
+
+async def oidc_verify_logout_token(
+    meta: dict[str, Any], config: dict[str, Any], logout_token: str
+) -> tuple[str | None, str | None]:
+    """Verify a back-channel logout token; return ``(sub, sid)``.
+
+    OpenID Connect Back-Channel Logout 1.0, section 2.6.
+    """
+    claims = await _verify_id_token(
+        meta, str(config.get("client_id", "")), logout_token, nonce=None
+    )
+    events = claims.get("events")
+    if not isinstance(events, dict) or (
+        "http://schemas.openid.net/event/backchannel-logout" not in events
+    ):
+        raise SSOError("sso_failed", "not a logout token")
+    if "nonce" in claims:
+        raise SSOError("sso_failed", "a logout token carries no nonce")
+    return _text(claims.get("sub")), _text(claims.get("sid"))
+
+
+def oidc_end_session_url(
+    meta: dict[str, Any],
+    config: dict[str, Any],
+    *,
+    id_token_hint: str | None,
+    post_logout_redirect_uri: str,
+) -> str | None:
+    """Where to send the browser to end the provider's session, if it has such a place."""
+    endpoint = meta.get("end_session_endpoint")
+    if not isinstance(endpoint, str) or not endpoint:
+        return None
+    params = {
+        "client_id": str(config.get("client_id", "")),
+        "post_logout_redirect_uri": post_logout_redirect_uri,
+    }
+    if id_token_hint:
+        params["id_token_hint"] = id_token_hint
+    return f"{endpoint}{'&' if '?' in endpoint else '?'}{urlencode(params)}"
+
+
+# ---------------------------------------------------------------------------
+# CAS 3.0
+# ---------------------------------------------------------------------------
+
+
+def cas_login_url(server_url: str, service: str) -> str:
+    return f"{server_url.rstrip('/')}/login?{urlencode({'service': service})}"
+
+
+def cas_logout_url(server_url: str, service: str) -> str:
+    return f"{server_url.rstrip('/')}/logout?{urlencode({'service': service})}"
+
+
+def _cas_attributes(success: ET.Element) -> dict[str, Any]:
+    attributes: dict[str, Any] = {}
+    node = success.find(f"{_CAS_NS}attributes")
+    if node is None:
+        return attributes
+    for child in node:
+        name = child.tag.removeprefix(_CAS_NS)
+        value = (child.text or "").strip()
+        if name in attributes:
+            existing = attributes[name]
+            attributes[name] = [*existing, value] if isinstance(existing, list) else [existing, value]
+        else:
+            attributes[name] = value
+    return attributes
+
+
+def parse_cas_validation(body: str, config: dict[str, Any], ticket: str) -> SSOIdentity:
+    """Read a ``serviceValidate`` response."""
+    try:
+        root = _parse_xml(body)
+    except (ET.ParseError, ValueError) as exc:
+        raise SSOError("sso_provider_error", f"CAS response is not XML: {exc!r}") from exc
+    if root.tag != f"{_CAS_NS}serviceResponse":
+        raise SSOError("sso_provider_error", "CAS response has an unexpected root")
+    success = root.find(f"{_CAS_NS}authenticationSuccess")
+    if success is None:
+        failure = root.find(f"{_CAS_NS}authenticationFailure")
+        code = failure.get("code") if failure is not None else None
+        raise SSOError("sso_failed", f"CAS ticket not accepted: {code}")
+    subject = _text(success.findtext(f"{_CAS_NS}user"))
+    if not subject:
+        raise SSOError("sso_failed", "CAS returned no user")
+    attributes = _cas_attributes(success)
+    return SSOIdentity(
+        subject=subject,
+        username=subject,
+        email=_text(attributes.get(str(config.get("email_attr") or "mail"))),
+        # CAS has no notion of a verified address; the directory behind it is
+        # the organization's own. Whether that counts is the provider's
+        # ``email_trusted`` setting, decided by the instance administrator.
+        email_verified=True,
+        display_name=_text(attributes.get(str(config.get("name_attr") or "displayName"))),
+        session_ref=ticket[:255],
+        attributes=attributes,
+    )
+
+
+async def cas_validate(config: dict[str, Any], *, service: str, ticket: str) -> SSOIdentity:
+    """Validate a service ticket at ``/p3/serviceValidate`` and return who it is for."""
+    server_url = str(config.get("server_url", "")).rstrip("/")
+    resp = await _request(
+        "GET",
+        f"{server_url}/p3/serviceValidate",
+        params={"service": service, "ticket": ticket},
+    )
+    if resp.status_code != 200:
+        raise SSOError("sso_provider_error", f"CAS validation: HTTP {resp.status_code}")
+    return parse_cas_validation(resp.text, config, ticket)
+
+
+async def cas_probe(config: dict[str, Any]) -> None:
+    """Check that a CAS server answers at the configured address.
+
+    A validation request for a ticket that does not exist: a CAS server
+    answers it with an ``authenticationFailure`` document.
+    """
+    server_url = str(config.get("server_url", "")).rstrip("/")
+    resp = await _request(
+        "GET",
+        f"{server_url}/p3/serviceValidate",
+        params={"service": "https://probe.invalid/", "ticket": "ST-probe"},
+    )
+    if resp.status_code != 200:
+        raise SSOError("sso_provider_error", f"CAS validation: HTTP {resp.status_code}")
+    try:
+        root = _parse_xml(resp.text)
+    except (ET.ParseError, ValueError) as exc:
+        raise SSOError("sso_provider_error", f"CAS response is not XML: {exc!r}") from exc
+    if root.tag != f"{_CAS_NS}serviceResponse":
+        raise SSOError("sso_provider_error", "not a CAS 3.0 validation endpoint")
+
+
+def parse_cas_logout_request(body: str) -> str | None:
+    """The service ticket a CAS single-logout request names, if it is one."""
+    try:
+        root = _parse_xml(body)
+    except (ET.ParseError, ValueError):
+        return None
+    if root.tag != f"{_SAMLP_NS}LogoutRequest":
+        return None
+    return _text(root.findtext(f"{_SAMLP_NS}SessionIndex"))

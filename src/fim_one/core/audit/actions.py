@@ -135,6 +135,8 @@ ACCOUNT_SELF_DELETE = "account.self_delete"
 # method), not events here.
 # A first sign-in through an OAuth provider created the account.
 AUTH_OAUTH_SIGNUP = "auth.oauth_signup"
+# A first sign-in through a configured identity provider created the account.
+AUTH_SSO_SIGNUP = "auth.sso_signup"
 
 # -- A user's own account -----------------------------------------------------
 # The target is the user; the record never holds a password, a code or a key.
@@ -169,6 +171,14 @@ ORG_MEMBER_ADD = "org.member_add"
 ORG_MEMBER_ROLE_CHANGE = "org.member_role_change"
 # Removed by an administrator of the organization, or left (detail ``left``).
 ORG_MEMBER_REMOVE = "org.member_remove"
+
+# -- Identity providers ---------------------------------------------------------
+# A configured source of sign-in (OIDC, CAS). ``org_id`` is the organization
+# it belongs to, empty for an instance-wide one. The secret is recorded as
+# changed, never by value.
+IDENTITY_PROVIDER_CREATE = "identity_provider.create"
+IDENTITY_PROVIDER_UPDATE = "identity_provider.update"
+IDENTITY_PROVIDER_DELETE = "identity_provider.delete"
 
 # -- Channels and credentials -------------------------------------------------
 # No record holds a credential: a config key or a secret field says only

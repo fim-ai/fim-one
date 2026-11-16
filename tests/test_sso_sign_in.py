@@ -1,0 +1,541 @@
+"""Signing in through a configured identity provider (OIDC, CAS)."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+import pyotp
+import pytest
+from httpx import Response
+from sqlalchemy import select
+
+from fim_one.db.models import User
+from fim_one.db.models.identity import ExternalIdentity, IdentityProvider
+from fim_one.db.models.organization import Organization, OrgMembership
+from fim_one.web import sso
+from tests.audit.harness import World, world  # noqa: F401
+from tests.sso_fakes import FakeCAS, FakeOIDC, serving, signing_key
+from tests.totp import current_code
+
+_SSO = "/api/auth/sso"
+
+
+@dataclass
+class Stage:
+    world: World
+    root: User
+    acme: Organization
+    idp: FakeOIDC
+    cas: FakeCAS
+    oidc: IdentityProvider
+    campus: IdentityProvider
+
+    async def set(self, provider: IdentityProvider, **fields: Any) -> None:
+        async with self.world.factory() as db:
+            row = await db.get(IdentityProvider, provider.id)
+            assert row is not None
+            for key, value in fields.items():
+                setattr(row, key, value)
+            await db.commit()
+
+    async def leave(self, provider: IdentityProvider) -> str:
+        """Start a sign-in; return where the browser is sent."""
+        response = await self.world.call("GET", f"{_SSO}/{provider.id}/authorize", expect=302)
+        return str(response.headers["location"])
+
+    async def oidc_sign_in(self, **callback: Any) -> Response:
+        location = await self.leave(self.oidc)
+        code = self.idp.authorize(location)
+        state = parse_qs(urlparse(location).query)["state"][0]
+        params = {"code": code, "state": state, **callback}
+        return await self.world.call(
+            "GET", f"{_SSO}/{self.oidc.id}/callback", params=params, expect=302
+        )
+
+    async def cas_sign_in(self) -> Response:
+        service, ticket = self.cas.login(await self.leave(self.campus))
+        state = parse_qs(urlparse(service).query)["state"][0]
+        return await self.world.call(
+            "GET",
+            f"{_SSO}/{self.campus.id}/callback",
+            params={"ticket": ticket, "state": state},
+            expect=302,
+        )
+
+    async def links(self) -> list[tuple[str, str, str]]:
+        async with self.world.factory() as db:
+            rows = (await db.execute(select(ExternalIdentity))).scalars().all()
+            return [(r.provider_id, r.subject, r.user_id) for r in rows]
+
+    async def users(self) -> list[User]:
+        async with self.world.factory() as db:
+            return list((await db.execute(select(User))).scalars().all())
+
+
+@pytest.fixture()
+async def stage(world: World) -> AsyncIterator[Stage]:
+    root = await world.user("root", admin=True)
+    acme = await world.org("Acme", root)
+    idp, cas = FakeOIDC(), FakeCAS()
+    oidc = IdentityProvider(
+        org_id=None,
+        name="Keycloak",
+        provider_type="oidc",
+        config={"issuer": idp.issuer, "client_id": idp.client_id},
+        secret=idp.client_secret,
+        allow_signup=True,
+    )
+    campus = IdentityProvider(
+        org_id=acme.id,
+        name="Campus CAS",
+        provider_type="cas",
+        config={"server_url": cas.server_url},
+        allow_signup=True,
+    )
+    await world.add(oidc, campus)
+    with serving(idp, cas):
+        yield Stage(world, root, acme, idp, cas, oidc, campus)
+
+
+def _signed_in(response: Response) -> dict[str, str]:
+    location = urlparse(response.headers["location"])
+    assert location.path == "/auth/callback" and not location.query, response.headers["location"]
+    return {k: v[0] for k, v in parse_qs(location.fragment).items()}
+
+
+def _refused(response: Response) -> str:
+    location = urlparse(response.headers["location"])
+    assert location.path == "/auth/callback" and not location.fragment
+    return parse_qs(location.query)["error"][0]
+
+
+def _login(row: Any) -> tuple[Any, ...]:
+    return (row.user_id, row.email, row.method, row.success, row.failure_reason)
+
+
+class TestProvidersOnTheSignInPage:
+    async def test_instance_providers_always_an_organizations_by_its_slug(
+        self, stage: Stage
+    ) -> None:
+        plain = (await stage.world.call("GET", f"{_SSO}/providers")).json()["providers"]
+        for_acme = (await stage.world.call("GET", f"{_SSO}/providers?org=acme")).json()
+        unknown = (await stage.world.call("GET", f"{_SSO}/providers?org=nope")).json()
+
+        assert plain == [{"id": stage.oidc.id, "name": "Keycloak", "type": "oidc"}]
+        assert [p["name"] for p in for_acme["providers"]] == ["Keycloak", "Campus CAS"]
+        assert unknown["providers"] == plain
+
+    async def test_a_provider_switched_off_is_not_offered_and_does_not_sign_in(
+        self, stage: Stage
+    ) -> None:
+        await stage.set(stage.oidc, is_active=False)
+
+        listed = (await stage.world.call("GET", f"{_SSO}/providers")).json()["providers"]
+        response = await stage.world.call("GET", f"{_SSO}/{stage.oidc.id}/authorize", expect=302)
+
+        assert listed == []
+        assert _refused(response) == "sso_provider_unavailable"
+
+    async def test_an_unknown_or_built_in_provider_id_goes_nowhere(self, stage: Stage) -> None:
+        from fim_one.web.services.identity import ensure_builtin_provider
+
+        async with stage.world.factory() as db:
+            github = await ensure_builtin_provider(db, "github")
+            await db.commit()
+        for provider_id in ("no-such-id", github.id):
+            response = await stage.world.call(
+                "GET", f"{_SSO}/{provider_id}/authorize", expect=302
+            )
+            assert _refused(response) == "sso_provider_unavailable"
+
+
+class TestOidcSignIn:
+    async def test_first_sign_in_creates_the_account_and_the_link(self, stage: Stage) -> None:
+        location = await stage.leave(stage.oidc)
+        query = {k: v[0] for k, v in parse_qs(urlparse(location).query).items()}
+        assert query["redirect_uri"] == f"http://localhost:8000{_SSO}/{stage.oidc.id}/callback"
+        assert query["scope"] == "openid profile email"
+        assert query["nonce"] and query["code_challenge"] and query["state"]
+
+        tokens = _signed_in(
+            await stage.world.call(
+                "GET",
+                f"{_SSO}/{stage.oidc.id}/callback",
+                params={"code": stage.idp.authorize(location), "state": query["state"]},
+                expect=302,
+            )
+        )
+
+        assert tokens["access_token"] and tokens["refresh_token"]
+        ada = next(u for u in await stage.users() if u.username == "ada")
+        assert (ada.email, ada.display_name, ada.password_hash) == (
+            "ada@example.test",
+            "Ada Lovelace",
+            None,
+        )
+        # The provider is not trusted for addresses: the address is unproven.
+        assert ada.email_verified is False
+        assert await stage.links() == [(stage.oidc.id, "kc-1001", ada.id)]
+        (row,) = await stage.world.logins()
+        assert _login(row) == (ada.id, "ada@example.test", "sso:oidc", True, None)
+        await stage.world.one("auth.sso_signup", actor=ada, target=("user", ada.id))
+
+        me = await stage.world.call(
+            "GET", "/api/auth/me", headers={"Authorization": f"Bearer {tokens['access_token']}"}
+        )
+        (binding,) = me.json()["data"]["oauth_bindings"]
+        assert binding["provider"] == stage.oidc.id
+
+    async def test_the_second_sign_in_is_the_same_account(self, stage: Stage) -> None:
+        _signed_in(await stage.oidc_sign_in())
+        stage.idp.claims.update(email="changed@example.test", preferred_username="other")
+        _signed_in(await stage.oidc_sign_in())
+
+        assert len(await stage.links()) == 1
+        assert sorted(u.username or "" for u in await stage.users()) == ["ada", "root"]
+        # The account's own address does not follow the provider.
+        ada = next(u for u in await stage.users() if u.username == "ada")
+        assert ada.email == "ada@example.test"
+
+    async def test_without_signup_an_unknown_subject_is_refused(self, stage: Stage) -> None:
+        await stage.set(stage.oidc, allow_signup=False)
+
+        assert _refused(await stage.oidc_sign_in()) == "sso_account_not_found"
+        assert await stage.links() == []
+        assert [u.username for u in await stage.users()] == ["root"]
+        (row,) = await stage.world.logins()
+        assert _login(row) == (None, "ada@example.test", "sso:oidc", False, "sso_account_not_found")
+
+    async def test_no_address_no_account(self, stage: Stage) -> None:
+        stage.idp.claims.update(email=None, email_verified=None)
+        assert _refused(await stage.oidc_sign_in()) == "sso_email_required"
+        assert [u.username for u in await stage.users()] == ["root"]
+
+    async def test_a_disabled_account_does_not_sign_in(self, stage: Stage) -> None:
+        _signed_in(await stage.oidc_sign_in())
+        async with stage.world.factory() as db:
+            ada = (await db.execute(select(User).where(User.username == "ada"))).scalar_one()
+            ada.is_active = False
+            await db.commit()
+
+        assert _refused(await stage.oidc_sign_in()) == "account_disabled"
+        last = (await stage.world.logins())[-1]
+        assert _login(last)[2:] == ("sso:oidc", False, "account_disabled")
+
+    async def test_the_second_factor_is_still_asked_for(self, stage: Stage) -> None:
+        _signed_in(await stage.oidc_sign_in())
+        secret = pyotp.random_base32()
+        async with stage.world.factory() as db:
+            ada = (await db.execute(select(User).where(User.username == "ada"))).scalar_one()
+            ada.totp_enabled, ada.totp_secret = True, secret
+            await db.commit()
+
+        handed = _signed_in(await stage.oidc_sign_in())
+
+        assert handed.keys() == {"requires_2fa", "temp_token"}
+        pending = (await stage.world.logins())[-1]
+        assert _login(pending)[2:] == ("sso:oidc", False, "2fa_pending")
+        done = await stage.world.call(
+            "POST",
+            "/api/auth/login/verify-2fa",
+            json={"temp_token": handed["temp_token"], "code": current_code(secret)},
+        )
+        assert done.json()["access_token"]
+        assert _login((await stage.world.logins())[-1])[2:] == ("sso:oidc", True, None)
+
+
+class TestAddressMatching:
+    """An address links a sign-in to an existing account only when the provider
+    says it is verified and a platform administrator trusts the provider for it."""
+
+    async def test_untrusted_provider_never_matches_by_address(self, stage: Stage) -> None:
+        ada = await stage.world.user("ada")
+        stage.idp.claims["email"] = ada.email
+
+        _signed_in(await stage.oidc_sign_in())
+
+        ((_, _, linked_user),) = await stage.links()
+        assert linked_user != ada.id
+        created = next(u for u in await stage.users() if u.id == linked_user)
+        assert created.email == ada.email and created.email_verified is False
+
+    async def test_trusted_provider_and_verified_address_match(self, stage: Stage) -> None:
+        ada = await stage.world.user("ada")
+        stage.idp.claims["email"] = ada.email.upper()
+        await stage.set(stage.oidc, email_trusted=True, allow_signup=False)
+
+        _signed_in(await stage.oidc_sign_in())
+
+        assert await stage.links() == [(stage.oidc.id, "kc-1001", ada.id)]
+        assert len(await stage.users()) == 2
+
+    async def test_trusted_provider_but_unverified_address_does_not_match(
+        self, stage: Stage
+    ) -> None:
+        ada = await stage.world.user("ada")
+        stage.idp.claims.update(email=ada.email, email_verified=False)
+        await stage.set(stage.oidc, email_trusted=True, allow_signup=False)
+
+        assert _refused(await stage.oidc_sign_in()) == "sso_account_not_found"
+        assert await stage.links() == []
+
+    async def test_an_unproven_local_address_is_not_a_match(self, stage: Stage) -> None:
+        ada = await stage.world.user("ada")
+        async with stage.world.factory() as db:
+            row = await db.get(User, ada.id)
+            assert row is not None
+            row.email_verified = False
+            await db.commit()
+        stage.idp.claims["email"] = ada.email
+        await stage.set(stage.oidc, email_trusted=True, allow_signup=False)
+
+        assert _refused(await stage.oidc_sign_in()) == "sso_account_not_found"
+
+    async def test_an_account_already_another_subject_of_the_provider_is_not_taken(
+        self, stage: Stage
+    ) -> None:
+        ada = await stage.world.user("ada")
+        await stage.world.add(
+            ExternalIdentity(user_id=ada.id, provider_id=stage.oidc.id, subject="kc-original")
+        )
+        stage.idp.claims["email"] = ada.email
+        await stage.set(stage.oidc, email_trusted=True)
+
+        assert _refused(await stage.oidc_sign_in()) == "sso_account_conflict"
+        assert await stage.links() == [(stage.oidc.id, "kc-original", ada.id)]
+
+
+class TestTheReturnBelongsToTheBrowserThatLeft:
+    async def test_no_cookie_no_sign_in(self, stage: Stage) -> None:
+        location = await stage.leave(stage.oidc)
+        code = stage.idp.authorize(location)
+        state = parse_qs(urlparse(location).query)["state"][0]
+        stage.world.client.cookies.clear()
+
+        response = await stage.world.call(
+            "GET",
+            f"{_SSO}/{stage.oidc.id}/callback",
+            params={"code": code, "state": state},
+            expect=302,
+        )
+
+        assert _refused(response) == "sso_failed"
+        assert await stage.links() == []
+        # The code was never sent on.
+        assert not [r for r in stage.idp.requests if r[1].endswith("/token")]
+
+    async def test_another_state_no_sign_in(self, stage: Stage) -> None:
+        code = stage.idp.authorize(await stage.leave(stage.oidc))
+        response = await stage.world.call(
+            "GET",
+            f"{_SSO}/{stage.oidc.id}/callback",
+            params={"code": code, "state": "made-up"},
+            expect=302,
+        )
+        assert _refused(response) == "sso_failed"
+
+    async def test_a_flow_started_for_one_provider_does_not_finish_at_another(
+        self, stage: Stage
+    ) -> None:
+        location = await stage.leave(stage.oidc)
+        state = parse_qs(urlparse(location).query)["state"][0]
+        _, ticket = stage.cas.login(await _other_browser_leaves(stage))
+
+        response = await stage.world.call(
+            "GET",
+            f"{_SSO}/{stage.campus.id}/callback",
+            params={"ticket": ticket, "state": state},
+            expect=302,
+        )
+        assert _refused(response) == "sso_failed"
+
+    async def test_the_cookie_is_http_only_and_scoped(self, stage: Stage) -> None:
+        response = await stage.world.call("GET", f"{_SSO}/{stage.oidc.id}/authorize", expect=302)
+        cookie = response.headers["set-cookie"].lower()
+        assert "httponly" in cookie and "samesite=lax" in cookie and "path=/api/auth/sso" in cookie
+        # Nothing the provider needs to keep secret is readable in it.
+        assert "verifier" not in cookie and "nonce" not in cookie
+
+    async def test_the_provider_reporting_an_error_signs_nobody_in(self, stage: Stage) -> None:
+        response = await stage.oidc_sign_in(error="access_denied")
+        assert _refused(response) == "sso_failed"
+
+    async def test_where_the_session_lands_is_not_up_to_the_request(self, stage: Stage) -> None:
+        response = await stage.oidc_sign_in(
+            redirect="https://evil.example.test/", redirect_uri="https://evil.example.test/"
+        )
+        assert response.headers["location"].startswith("http://localhost:3000/auth/callback#")
+
+
+async def _other_browser_leaves(stage: Stage) -> str:
+    """A second browser starts a CAS sign-in; its cookie is not ours."""
+    kept = dict(stage.world.client.cookies)
+    location = await stage.leave(stage.campus)
+    stage.world.client.cookies.clear()
+    for name, value in kept.items():
+        stage.world.client.cookies.set(name, value, path="/api/auth/sso")
+    return location
+
+
+class TestIdTokenChecks:
+    """Each of these tokens is refused, and nobody is signed in."""
+
+    async def _expect_refused(self, stage: Stage) -> None:
+        assert _refused(await stage.oidc_sign_in()) == "sso_failed"
+        assert await stage.links() == []
+        assert [u.username for u in await stage.users()] == ["root"]
+
+    async def test_signed_by_another_key(self, stage: Stage) -> None:
+        stage.idp.signed_with = signing_key("attacker")
+        await self._expect_refused(stage)
+
+    async def test_signed_with_the_client_secret(self, stage: Stage) -> None:
+        stage.idp.algorithm = "HS256"
+        await self._expect_refused(stage)
+
+    async def test_another_issuer(self, stage: Stage) -> None:
+        stage.idp.token_overrides["iss"] = "https://someone-else.example.test"
+        await self._expect_refused(stage)
+
+    async def test_another_audience(self, stage: Stage) -> None:
+        stage.idp.token_overrides["aud"] = "another-client"
+        await self._expect_refused(stage)
+
+    async def test_several_audiences_and_not_the_authorized_party(self, stage: Stage) -> None:
+        stage.idp.token_overrides.update(aud=["fim-one", "other"], azp="other")
+        await self._expect_refused(stage)
+
+    async def test_expired(self, stage: Stage) -> None:
+        stage.idp.token_overrides["exp"] = int(time.time()) - 3600
+        await self._expect_refused(stage)
+
+    async def test_another_nonce(self, stage: Stage) -> None:
+        stage.idp.token_overrides["nonce"] = "replayed-from-elsewhere"
+        await self._expect_refused(stage)
+
+    async def test_no_subject(self, stage: Stage) -> None:
+        stage.idp.token_overrides["sub"] = None
+        await self._expect_refused(stage)
+
+    async def test_discovery_for_another_issuer(self, stage: Stage) -> None:
+        stage.idp.metadata_overrides["issuer"] = "https://someone-else.example.test"
+        response = await stage.world.call("GET", f"{_SSO}/{stage.oidc.id}/authorize", expect=302)
+        assert _refused(response) == "sso_provider_error"
+
+    async def test_discovery_pointing_inside(self, stage: Stage) -> None:
+        stage.idp.metadata_overrides["token_endpoint"] = "http://169.254.169.254/token"
+        response = await stage.world.call("GET", f"{_SSO}/{stage.oidc.id}/authorize", expect=302)
+        assert _refused(response) == "sso_provider_error"
+
+
+class TestCasSignIn:
+    async def test_first_sign_in_creates_the_account_in_the_organization(
+        self, stage: Stage
+    ) -> None:
+        tokens = _signed_in(await stage.cas_sign_in())
+
+        assert tokens["access_token"]
+        ada = next(u for u in await stage.users() if u.username == "ada")
+        assert (ada.email, ada.display_name, ada.email_verified) == (
+            "ada@example.test",
+            "Ada L",
+            False,
+        )
+        assert await stage.links() == [(stage.campus.id, "ada", ada.id)]
+        async with stage.world.factory() as db:
+            role = (
+                await db.execute(
+                    select(OrgMembership.role).where(
+                        OrgMembership.org_id == stage.acme.id, OrgMembership.user_id == ada.id
+                    )
+                )
+            ).scalar_one()
+        assert role == "member"
+        (row,) = await stage.world.logins()
+        assert _login(row) == (ada.id, "ada@example.test", "sso:cas", True, None)
+        await stage.world.one(
+            "auth.sso_signup", actor=ada, org=stage.acme, target=("user", ada.id)
+        )
+
+    async def test_the_ticket_is_validated_for_this_sign_ins_own_service(
+        self, stage: Stage
+    ) -> None:
+        service, ticket = stage.cas.login(await stage.leave(stage.campus))
+        assert service.startswith(f"http://localhost:8000{_SSO}/{stage.campus.id}/callback?state=")
+
+        # A ticket issued for another service is not accepted for ours.
+        stage.cas.tickets[ticket] = "https://another-service.example.test/"
+        state = parse_qs(urlparse(service).query)["state"][0]
+        response = await stage.world.call(
+            "GET",
+            f"{_SSO}/{stage.campus.id}/callback",
+            params={"ticket": ticket, "state": state},
+            expect=302,
+        )
+        assert _refused(response) == "sso_failed"
+        assert await stage.links() == []
+
+    async def test_a_trusted_cas_matches_an_existing_account_by_address(
+        self, stage: Stage
+    ) -> None:
+        ada = await stage.world.user("ada")
+        stage.cas.attributes["mail"] = ada.email
+        await stage.set(stage.campus, email_trusted=True, allow_signup=False)
+
+        _signed_in(await stage.cas_sign_in())
+
+        assert await stage.links() == [(stage.campus.id, "ada", ada.id)]
+
+    async def test_an_organization_switched_off_takes_its_providers_with_it(
+        self, stage: Stage
+    ) -> None:
+        async with stage.world.factory() as db:
+            org = await db.get(Organization, stage.acme.id)
+            assert org is not None
+            org.is_active = False
+            await db.commit()
+        response = await stage.world.call(
+            "GET", f"{_SSO}/{stage.campus.id}/authorize", expect=302
+        )
+        assert _refused(response) == "sso_provider_unavailable"
+
+
+class TestProtocolPieces:
+    def test_a_cas_answer_with_an_entity_is_refused(self) -> None:
+        body = (
+            '<?xml version="1.0"?><!DOCTYPE r [<!ENTITY x SYSTEM "file:///etc/passwd">]>'
+            '<cas:serviceResponse xmlns:cas="http://www.yale.edu/tp/cas">'
+            "<cas:authenticationSuccess><cas:user>&x;</cas:user></cas:authenticationSuccess>"
+            "</cas:serviceResponse>"
+        )
+        with pytest.raises(sso.SSOError):
+            sso.parse_cas_validation(body, {}, "ST-1")
+
+    def test_a_cas_failure_is_a_refusal(self) -> None:
+        body = (
+            '<cas:serviceResponse xmlns:cas="http://www.yale.edu/tp/cas">'
+            '<cas:authenticationFailure code="INVALID_TICKET"/></cas:serviceResponse>'
+        )
+        with pytest.raises(sso.SSOError) as refused:
+            sso.parse_cas_validation(body, {}, "ST-1")
+        assert refused.value.code == "sso_failed"
+
+    def test_pkce_pair(self) -> None:
+        import base64
+        import hashlib
+
+        verifier, challenge = sso.new_pkce_pair()
+        digest = hashlib.sha256(verifier.encode()).digest()
+        assert challenge == base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+        assert 43 <= len(verifier) <= 128
+
+    @pytest.mark.parametrize(
+        "url", ["http://127.0.0.1/x", "ftp://idp.example.test/", "https://a:b@idp.example.test/"]
+    )
+    def test_provider_addresses_refused(self, url: str) -> None:
+        with pytest.raises(ValueError):
+            sso.check_provider_url(url)

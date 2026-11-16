@@ -1,0 +1,454 @@
+"""Sign-in through a configured identity provider (OIDC, CAS).
+
+The browser is sent to the provider and comes back to one fixed address per
+provider; from there it is only ever redirected to the frontend's own
+callback page, so no request parameter decides where a session lands.
+
+What ties the return to the browser that left: a random ``state`` kept in an
+encrypted, HTTP-only cookie next to the OIDC nonce and the PKCE verifier. A
+return without the cookie, or with another state, signs nobody in.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import secrets
+from datetime import UTC, datetime
+from typing import Any
+from urllib.parse import urlencode
+
+from cryptography.fernet import Fernet, InvalidToken
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import RedirectResponse
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from fim_one.core.audit import actions
+from fim_one.core.audit import writer as audit
+from fim_one.core.audit.events import Actor
+from fim_one.core.security.encryption import get_credential_key
+from fim_one.db import get_session
+from fim_one.db.models import User
+from fim_one.db.models.identity import (
+    BUILTIN_PROVIDER_TYPES,
+    IdentityProvider,
+)
+from fim_one.db.models.organization import Organization, OrgMembership
+from fim_one.web.api.identity_providers import callback_url
+from fim_one.web.api.oauth import _finish_sign_in, _get_frontend_url
+from fim_one.web.services.default_plan import get_default_plan_id
+from fim_one.web.services.identity import find_identity, identity_of_user, link_identity
+from fim_one.web.services.user_deletion import is_reserved_username
+from fim_one.web.sso import (
+    SSOError,
+    SSOIdentity,
+    cas_login_url,
+    cas_validate,
+    new_pkce_pair,
+    oidc_authorize_url,
+    oidc_discover,
+    oidc_exchange,
+)
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/auth/sso", tags=["sso"])
+
+# Types whose sign-in is a redirect to the provider and back.
+REDIRECT_PROVIDER_TYPES = ("oidc", "cas")
+
+_FLOW_COOKIE = "fim_sso_flow"
+_FLOW_TTL_SECONDS = 600
+_COOKIE_PATH = "/api/auth/sso"
+_USERNAME_UNSAFE = re.compile(r"[^A-Za-z0-9_.-]+")
+
+
+class SignInRefused(Exception):
+    """The provider vouched for someone this instance does not sign in."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def sign_in_method(provider: IdentityProvider) -> str:
+    """How a sign-in through *provider* is named in the sign-in history."""
+    return f"sso:{provider.provider_type}"
+
+
+# ---------------------------------------------------------------------------
+# The flow cookie
+# ---------------------------------------------------------------------------
+
+
+def _seal_flow(flow: dict[str, str]) -> str:
+    return Fernet(get_credential_key()).encrypt(json.dumps(flow).encode("utf-8")).decode("ascii")
+
+
+def _open_flow(request: Request, provider_id: str, state: str | None) -> dict[str, str] | None:
+    """The flow this browser started for *provider_id*, if *state* is its state."""
+    sealed = request.cookies.get(_FLOW_COOKIE)
+    if not sealed or not state:
+        return None
+    try:
+        raw = Fernet(get_credential_key()).decrypt(sealed.encode("ascii"), ttl=_FLOW_TTL_SECONDS)
+        flow = json.loads(raw)
+    except (InvalidToken, ValueError):
+        return None
+    if not isinstance(flow, dict) or flow.get("provider") != provider_id:
+        return None
+    if not secrets.compare_digest(str(flow.get("state", "")), state):
+        return None
+    return {str(k): str(v) for k, v in flow.items()}
+
+
+def _cookie_secure() -> bool:
+    return os.environ.get("API_BASE_URL", "").lower().startswith("https://")
+
+
+def _drop_flow_cookie(response: RedirectResponse) -> RedirectResponse:
+    response.delete_cookie(_FLOW_COOKIE, path=_COOKIE_PATH)
+    return response
+
+
+def _failed(code: str = "sso_failed") -> RedirectResponse:
+    return _drop_flow_cookie(
+        RedirectResponse(
+            url=f"{_get_frontend_url()}/auth/callback?{urlencode({'error': code})}",
+            status_code=302,
+        )
+    )
+
+
+# ---------------------------------------------------------------------------
+# Providers offered on the sign-in page
+# ---------------------------------------------------------------------------
+
+
+async def _sign_in_provider(db: AsyncSession, provider_id: str) -> IdentityProvider | None:
+    """A configured provider that is switched on, with its organization switched on."""
+    provider = await db.get(IdentityProvider, provider_id)
+    if (
+        provider is None
+        or not provider.is_active
+        or provider.provider_type in BUILTIN_PROVIDER_TYPES
+    ):
+        return None
+    if provider.org_id is not None:
+        org = await db.get(Organization, provider.org_id)
+        if org is None or not org.is_active:
+            return None
+    return provider
+
+
+@router.get("/providers")
+async def list_sign_in_providers(
+    org: str | None = None,
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> dict[str, Any]:
+    """The providers the sign-in page offers.
+
+    Instance-wide providers always; an organization's providers when the
+    page was opened for that organization (``?org=<slug>``).
+    """
+    stmt = (
+        select(IdentityProvider)
+        .where(
+            IdentityProvider.is_active.is_(True),
+            IdentityProvider.provider_type.notin_(BUILTIN_PROVIDER_TYPES),
+        )
+        .order_by(IdentityProvider.created_at.asc(), IdentityProvider.id.asc())
+    )
+    org_id: str | None = None
+    if org:
+        org_id = (
+            await db.execute(
+                select(Organization.id).where(
+                    Organization.slug == org, Organization.is_active.is_(True)
+                )
+            )
+        ).scalar_one_or_none()
+    if org_id is not None:
+        stmt = stmt.where(
+            IdentityProvider.org_id.is_(None) | (IdentityProvider.org_id == org_id)
+        )
+    else:
+        stmt = stmt.where(IdentityProvider.org_id.is_(None))
+    providers = (await db.execute(stmt)).scalars().all()
+    return {
+        "providers": [
+            {"id": p.id, "name": p.name, "type": p.provider_type} for p in providers
+        ]
+    }
+
+
+# ---------------------------------------------------------------------------
+# Leaving for the provider
+# ---------------------------------------------------------------------------
+
+
+@router.get("/{provider_id}/authorize")
+async def authorize(
+    provider_id: str,
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> RedirectResponse:
+    provider = await _sign_in_provider(db, provider_id)
+    if provider is None or provider.provider_type not in REDIRECT_PROVIDER_TYPES:
+        return _failed("sso_provider_unavailable")
+    config = dict(provider.config or {})
+    state = secrets.token_urlsafe(32)
+    flow = {"provider": provider.id, "state": state}
+
+    try:
+        if provider.provider_type == "oidc":
+            meta = await oidc_discover(str(config.get("issuer", "")))
+            verifier, challenge = new_pkce_pair()
+            nonce = secrets.token_urlsafe(32)
+            flow.update(nonce=nonce, verifier=verifier)
+            url = oidc_authorize_url(
+                meta,
+                config,
+                redirect_uri=callback_url(provider.id),
+                state=state,
+                nonce=nonce,
+                code_challenge=challenge,
+            )
+        else:
+            url = cas_login_url(str(config.get("server_url", "")), _cas_service(provider, state))
+    except SSOError as exc:
+        logger.warning("SSO authorize failed for provider %s: %s", provider.id, exc.detail)
+        return _failed(exc.code)
+
+    response = RedirectResponse(url=url, status_code=302)
+    response.set_cookie(
+        _FLOW_COOKIE,
+        _seal_flow(flow),
+        max_age=_FLOW_TTL_SECONDS,
+        path=_COOKIE_PATH,
+        httponly=True,
+        secure=_cookie_secure(),
+        samesite="lax",
+    )
+    return response
+
+
+def _cas_service(provider: IdentityProvider, state: str) -> str:
+    """The service address of one CAS sign-in: the callback, carrying its state.
+
+    CAS has no state parameter of its own; the ticket is issued for this
+    exact address and validated against it again.
+    """
+    return f"{callback_url(provider.id)}?{urlencode({'state': state})}"
+
+
+# ---------------------------------------------------------------------------
+# Coming back
+# ---------------------------------------------------------------------------
+
+
+@router.get("/{provider_id}/callback")
+async def callback(
+    provider_id: str,
+    request: Request,
+    code: str | None = None,
+    state: str | None = None,
+    ticket: str | None = None,
+    error: str | None = None,
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> RedirectResponse:
+    flow = _open_flow(request, provider_id, state)
+    if flow is None:
+        logger.warning("SSO callback for provider %s without a matching flow", provider_id)
+        return _failed()
+    provider = await _sign_in_provider(db, provider_id)
+    if provider is None or provider.provider_type not in REDIRECT_PROVIDER_TYPES:
+        return _failed("sso_provider_unavailable")
+    if error:
+        logger.warning("SSO provider %s answered with an error: %s", provider.id, error[:200])
+        return _failed()
+    config = dict(provider.config or {})
+
+    try:
+        if provider.provider_type == "oidc":
+            if not code:
+                return _failed()
+            meta = await oidc_discover(str(config.get("issuer", "")))
+            identity = await oidc_exchange(
+                meta,
+                config,
+                provider.secret,
+                code=code,
+                redirect_uri=callback_url(provider.id),
+                code_verifier=flow.get("verifier", ""),
+                nonce=flow.get("nonce", ""),
+            )
+        else:
+            if not ticket:
+                return _failed()
+            identity = await cas_validate(
+                config, service=_cas_service(provider, flow["state"]), ticket=ticket
+            )
+    except SSOError as exc:
+        logger.warning("SSO sign-in failed at provider %s: %s", provider.id, exc.detail)
+        return _failed(exc.code)
+
+    return _drop_flow_cookie(await sign_in_with_identity(db, provider, identity))
+
+
+# ---------------------------------------------------------------------------
+# Who the identity is here
+# ---------------------------------------------------------------------------
+
+
+async def _free_username(db: AsyncSession, wanted: str | None, provider: IdentityProvider) -> str:
+    base = _USERNAME_UNSAFE.sub("_", wanted or "").strip("_.-")[:40]
+    if len(base) < 2 or is_reserved_username(base):
+        base = f"{provider.provider_type}_user"
+    username, suffix = base, 0
+    while (
+        await db.execute(select(User.id).where(User.username == username))
+    ).scalar_one_or_none() is not None:
+        suffix += 1
+        username = f"{base}_{suffix}"
+    return username
+
+
+async def _join_org(db: AsyncSession, provider: IdentityProvider, user: User) -> None:
+    """Make *user* a member of the provider's organization, if it has one."""
+    if provider.org_id is None:
+        return
+    existing = (
+        await db.execute(
+            select(OrgMembership.id).where(
+                OrgMembership.org_id == provider.org_id, OrgMembership.user_id == user.id
+            )
+        )
+    ).scalar_one_or_none()
+    if existing is None:
+        db.add(OrgMembership(org_id=provider.org_id, user_id=user.id, role="member"))
+
+
+async def resolve_user(
+    db: AsyncSession, provider: IdentityProvider, identity: SSOIdentity, *, source: str = "login"
+) -> User:
+    """The local user *identity* is, linking or creating one where allowed.
+
+    In order: the existing (provider, subject) link; an existing account with
+    the same address, only when the provider says the address is verified
+    and a platform administrator marked the provider as trusted for that;
+    a new account, only when the provider is allowed to create accounts.
+    Otherwise :class:`SignInRefused`. Nothing is committed here.
+    """
+    now = datetime.now(UTC)
+    link = await find_identity(db, provider.id, identity.subject)
+    if link is not None:
+        user = (await db.execute(select(User).where(User.id == link.user_id))).scalar_one()
+        if identity.email:
+            link.email = identity.email
+        if identity.display_name:
+            link.display_name = identity.display_name[:100]
+        _stamp(link, identity, now, source)
+        return user
+
+    address_counts = bool(identity.email) and identity.email_verified and provider.email_trusted
+    user_or_none: User | None = None
+    if address_counts and identity.email:
+        user_or_none = (
+            await db.execute(
+                select(User)
+                .where(
+                    func.lower(User.email) == identity.email.lower(),
+                    User.email_verified.is_(True),
+                )
+                .order_by(User.created_at.asc(), User.id.asc())
+                .limit(1)
+            )
+        ).scalars().first()
+        if user_or_none is not None and (
+            await identity_of_user(db, user_or_none.id, provider.id) is not None
+        ):
+            # The account is already another subject of this provider.
+            raise SignInRefused("sso_account_conflict")
+
+    if user_or_none is None:
+        if not provider.allow_signup:
+            raise SignInRefused("sso_account_not_found")
+        if not identity.email:
+            raise SignInRefused("sso_email_required")
+        user_or_none = User(
+            username=await _free_username(db, identity.username, provider),
+            display_name=(identity.display_name or None) and str(identity.display_name)[:50],
+            password_hash=None,
+            email=identity.email,
+            # An address counts as proven only on the same terms on which it
+            # would have been matched to an existing account.
+            email_verified=address_counts,
+            plan_id=await get_default_plan_id(db),
+        )
+        db.add(user_or_none)
+        await db.flush()
+        await audit.record(
+            actions.AUTH_SSO_SIGNUP,
+            actor=Actor(
+                user_id=user_or_none.id,
+                label=user_or_none.username or user_or_none.email,
+                kind="user",
+            ),
+            org_id=provider.org_id,
+            target_type="user",
+            target_id=user_or_none.id,
+            target_label=user_or_none.username or user_or_none.email,
+            detail=f"provider={provider.name} ({provider.provider_type})",
+            db=db,
+        )
+
+    user = user_or_none
+    link = link_identity(
+        db,
+        user_id=user.id,
+        provider=provider,
+        subject=identity.subject,
+        source=source,
+        email=identity.email,
+        display_name=identity.display_name,
+    )
+    _stamp(link, identity, now, source)
+    await _join_org(db, provider, user)
+    await db.flush()
+    return user
+
+
+def _stamp(link: Any, identity: SSOIdentity, now: datetime, source: str) -> None:
+    if source == "sync":
+        link.last_synced_at = now
+        return
+    link.last_login_at = now
+    link.session_ref = identity.session_ref
+    link.id_token_hint = identity.id_token
+
+
+async def sign_in_with_identity(
+    db: AsyncSession, provider: IdentityProvider, identity: SSOIdentity
+) -> RedirectResponse:
+    """Sign the browser in as whoever *identity* is here, or say why not."""
+    method = sign_in_method(provider)
+    try:
+        user = await resolve_user(db, provider, identity)
+    except SignInRefused as refused:
+        email = identity.email
+        await db.rollback()
+        await audit.record_login(
+            user_id=None,
+            username=None,
+            email=email,
+            success=False,
+            method=method,
+            failure_reason=refused.code,
+            db=db,
+        )
+        await db.commit()
+        return _failed(refused.code)
+    return await _finish_sign_in(db, user, method, _get_frontend_url())
