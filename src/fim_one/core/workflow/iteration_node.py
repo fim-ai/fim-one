@@ -332,8 +332,16 @@ class IterationExecutor:
                 outputs[index] = output
                 completed += 1
 
-        # Cancelling this step cancels the items in progress with it.
-        await asyncio.gather(*(worker() for _ in range(min(concurrency, len(items)) or 1)))
+        # Cancelling this step cancels the items in progress with it, and so
+        # does a held step's executor that raises (an item that fails
+        # returns a failure; raising is the executor breaking): the items
+        # running beside it are not left to go on behind a failed step.
+        try:
+            async with asyncio.TaskGroup() as group:
+                for _ in range(min(concurrency, len(items))):
+                    group.create_task(worker())
+        except BaseExceptionGroup as broke:
+            raise broke.exceptions[0] from None
 
         if stopped:
             return failure(stopped["reason"])

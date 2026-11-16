@@ -362,6 +362,77 @@ class TestCancellation:
         assert step.seen == ["a"]
 
 
+class TestAnExecutorThatRaises:
+    """An item that fails returns a failure. An executor that raises has
+    broken: the step fails, and the items beside it are cancelled, not
+    left running behind a step that is over."""
+
+    class _Raising:
+        def __init__(self) -> None:
+            self.started = 0
+            self.finished = 0
+            self.cancelled = 0
+
+        async def execute(
+            self, node: WorkflowNodeDef, store: VariableStore, context: ExecutionContext
+        ) -> NodeResult:
+            self.started += 1
+            if await store.get("item") == "boom":
+                await asyncio.sleep(0.01)
+                raise RuntimeError("boom")
+            try:
+                await asyncio.sleep(0.3)
+            except asyncio.CancelledError:
+                self.cancelled += 1
+                raise
+            self.finished += 1
+            await store.set(f"{node.id}.output", "x")
+            return NodeResult(node_id=node.id, status=NodeStatus.COMPLETED)
+
+    @pytest.mark.parametrize("mode", ["stop", "skip"])
+    async def test_the_other_items_in_progress_are_cancelled(
+        self, monkeypatch: pytest.MonkeyPatch, mode: str
+    ) -> None:
+        held = self._Raising()
+        monkeypatch.setattr(iteration_node, "get_executor", lambda node_type: held)
+        with pytest.raises(RuntimeError, match="boom"):
+            await _run(_node(concurrency=5, on_item_error=mode), ["boom", *range(39)])
+        at_the_end = (held.started, held.finished, held.cancelled)
+        await asyncio.sleep(0.5)
+        # Five started; the four beside the one that raised were cancelled,
+        # and nothing started or finished after the step was over.
+        assert at_the_end == (5, 0, 4)
+        assert (held.started, held.finished, held.cancelled) == at_the_end
+
+    async def test_the_engine_fails_the_step_with_the_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        held = self._Raising()
+        monkeypatch.setattr(iteration_node, "get_executor", lambda node_type: held)
+        blueprint = _blueprint(
+            {"items": "{{input.rows}}", "concurrency": 3, "step": {"type": "llm", "data": {}}}
+        )
+        engine = WorkflowEngine(run_id="r", user_id="runner", workflow_id="wf")
+        events = [
+            event
+            async for event in engine.execute_streaming(
+                parse_blueprint(blueprint), inputs={"rows": ["boom", 1, 2, 3]}
+            )
+        ]
+        assert events[-1][0] == "run_failed"
+        (failed,) = [data for name, data in events if name == "node_failed"]
+        assert failed["error"] == "boom"
+        assert (held.finished, held.cancelled) == (0, 2)
+
+    async def test_an_item_that_fails_in_skip_mode_cancels_nothing(self, step: FakeStep) -> None:
+        step.delay = 0.02
+        result, store, _ = await _run(
+            _node(concurrency=3, on_item_error="skip"), ["a", "bad", "c", "d", "e"]
+        )
+        assert result.status == NodeStatus.COMPLETED
+        assert await store.get("batch_1.output") == ["0:a", None, "2:c", "3:d", "4:e"]
+
+
 class TestWaiting:
     async def test_a_held_step_cannot_wait_for_a_person(self, step: FakeStep) -> None:
         context = _context(can_suspend=True, suspensions={"batch_1": {"confirmation_id": "old"}})
