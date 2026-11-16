@@ -66,7 +66,29 @@ spec:
             - secretRef:
                 name: {{ . }}
             {{- end }}
+          # Settings the chart decides. `env` takes precedence over every
+          # envFrom source above, so no Secret can change them; config,
+          # secrets.env and extraEnv may not name them (fim-one.validate).
           env:
+            # One API process: more than one is not supported (README.md "Replicas").
+            - name: WORKERS
+              value: "1"
+            # Proxies whose X-Forwarded-For is believed (values.yaml forwardedFor).
+            - name: FORWARDED_ALLOW_IPS
+              value: {{ include "fim-one.forwardedAllowIps" . | quote }}
+            # Next.js listens on the pod's host name otherwise (Kubernetes sets
+            # HOSTNAME to the pod name), which port-forwarding cannot reach.
+            - name: HOSTNAME
+              value: "0.0.0.0"
+            - name: PORT
+              value: "3000"
+            # disabled: the sandboxed backend with no Docker daemon to reach,
+            # so every code run is refused. local: in the pod (values.yaml).
+            - name: CODE_EXEC_BACKEND
+              value: {{ ternary "local" "docker" (eq .Values.codeExecution.mode "local") | quote }}
+            # No container runtime, whatever a Secret says.
+            - name: DOCKER_HOST
+              value: ""
             {{- if .Values.postgresql.enabled }}
             - name: POSTGRES_PASSWORD
               valueFrom:

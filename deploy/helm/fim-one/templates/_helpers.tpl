@@ -120,6 +120,16 @@ Call with (dict "ctx" $ "value" "..." "key" "NAME" "hex" bool). */}}
 {{- end -}}
 {{- end }}
 
+{{/*
+Settings the chart decides. They are set in the container's `env`, which
+takes precedence over every `envFrom` source (the chart's Secret,
+secrets.existingSecret, extraEnvFromSecrets), and may not be given in
+config, secrets.env or extraEnv.
+*/}}
+{{- define "fim-one.reservedEnv" -}}
+FORWARDED_ALLOW_IPS WORKERS CODE_EXEC_BACKEND HOSTNAME PORT DOCKER_HOST DATABASE_URL REDIS_URL POSTGRES_PASSWORD REDIS_PASSWORD
+{{- end }}
+
 {{/* Fail early on combinations that cannot work or are not supported. */}}
 {{- define "fim-one.validate" -}}
 {{- $v := .Values -}}
@@ -132,19 +142,40 @@ Call with (dict "ctx" $ "value" "..." "key" "NAME" "hex" bool). */}}
 {{- if hasKey $v "updateStrategy" -}}
 {{- fail "updateStrategy is not configurable: the chart always uses Recreate so that two pods never migrate the database at once" -}}
 {{- end -}}
-{{- if hasKey $v.config "WORKERS" -}}
-{{- if ne (toString (index $v.config "WORKERS")) "1" -}}
-{{- fail "config.WORKERS: more than one API process per pod is not supported (README.md \"Replicas\")" -}}
+{{- range $name := list "data" "uploads" -}}
+{{- if hasKey (index $v.persistence $name) "accessModes" -}}
+{{- fail (printf "persistence.%s.accessModes is not configurable: the volume is ReadWriteOnce for the single pod" $name) -}}
 {{- end -}}
 {{- end -}}
-{{- range $name := list "FORWARDED_ALLOW_IPS" "CODE_EXEC_BACKEND" "HOSTNAME" "PORT" "DOCKER_HOST" -}}
-{{- if hasKey $v.config $name -}}
+{{- $reserved := splitList " " (include "fim-one.reservedEnv" .) -}}
+{{- range $name := keys $v.config | sortAlpha -}}
+{{- if has $name $reserved -}}
 {{- fail (printf "config.%s is set by the chart; see values.yaml (forwardedFor, codeExecution)" $name) -}}
 {{- end -}}
 {{- end -}}
+{{- range $name := keys $v.secrets.env | sortAlpha -}}
+{{- if has $name $reserved -}}
+{{- fail (printf "secrets.env.%s is set by the chart; see values.yaml (forwardedFor, codeExecution)" $name) -}}
+{{- end -}}
+{{- end -}}
+{{- range $e := $v.extraEnv -}}
+{{- if has (toString $e.name) $reserved -}}
+{{- fail (printf "extraEnv %s is set by the chart; see values.yaml (forwardedFor, codeExecution)" $e.name) -}}
+{{- end -}}
+{{- end -}}
+{{- /* A trusted proxy range may not be wider than /8 (IPv4) or /16 (IPv6):
+       anything in it can claim any client address. */ -}}
 {{- range $p := $v.forwardedFor.trustedProxies -}}
-{{- if or (eq (toString $p) "*") (eq (toString $p) "0.0.0.0/0") (eq (toString $p) "::/0") -}}
-{{- fail "forwardedFor.trustedProxies: a range that matches every address lets any client set its own address; list the Ingress controller's pod network, or set forwardedFor.allowAny=true on purpose" -}}
+{{- $entry := toString $p -}}
+{{- if not (regexMatch "^[0-9A-Fa-f:.]+(/[0-9]{1,3})?$" $entry) -}}
+{{- fail (printf "forwardedFor.trustedProxies: %q is not an address or CIDR range; list the Ingress controller's pod network, or set forwardedFor.allowAny=true on purpose" $entry) -}}
+{{- end -}}
+{{- if contains "/" $entry -}}
+{{- $bits := int (last (splitList "/" $entry)) -}}
+{{- $min := ternary 16 8 (contains ":" $entry) -}}
+{{- if lt $bits $min -}}
+{{- fail (printf "forwardedFor.trustedProxies: %s is wider than /%d and would let a large part of the network set any client address; list the Ingress controller's pod network, or set forwardedFor.allowAny=true on purpose" $entry $min) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- if not $v.secrets.generate -}}

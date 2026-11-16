@@ -8,18 +8,3 @@ data:
   {{- range $name, $value := .Values.config }}
   {{ $name }}: {{ $value | toString | quote }}
   {{- end }}
-  # One API process: more than one is not supported (README.md "Replicas").
-  WORKERS: "1"
-  # Proxies whose X-Forwarded-For is believed (values.yaml forwardedFor).
-  FORWARDED_ALLOW_IPS: {{ include "fim-one.forwardedAllowIps" . | quote }}
-  # Next.js listens on the pod's host name otherwise (Kubernetes sets
-  # HOSTNAME to the pod name), which port-forwarding cannot reach.
-  HOSTNAME: "0.0.0.0"
-  PORT: "3000"
-  {{- if eq .Values.codeExecution.mode "local" }}
-  CODE_EXEC_BACKEND: "local"
-  {{- else }}
-  # The sandboxed backend with no Docker daemon to reach: every code run is
-  # refused.
-  CODE_EXEC_BACKEND: "docker"
-  {{- end }}
