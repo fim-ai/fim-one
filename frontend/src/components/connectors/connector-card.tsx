@@ -1,8 +1,11 @@
 "use client"
 
+import { useState } from "react"
 import Link from "next/link"
 import { Building2, Clock, Lock, MoreHorizontal, PackageMinus, Pencil, Plug, Trash2, Globe, GlobeLock, RotateCw, Database, Download, Copy, ShoppingBag, XCircle } from "lucide-react"
 import { useTranslations } from "next-intl"
+import { BarChart3 } from "lucide-react"
+import { AssetUsageDialog } from "@/components/usage/asset-usage-dialog"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -55,6 +58,8 @@ export function ConnectorCard({
   const authLabel = AUTH_LABELS[connector.auth_type]
   const authDisplay = authLabel === "noAuth" ? t("noAuth") : (authLabel || connector.auth_type)
   const isOwner = currentUserId ? connector.user_id === currentUserId : true
+  const tu = useTranslations("assetUsage")
+  const [usageOpen, setUsageOpen] = useState(false)
   const isOrgResource = connector.visibility === "org" || connector.visibility === "global"
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const source = (connector as any).source as string | undefined
@@ -129,6 +134,10 @@ export function ConnectorCard({
                   {t("resubmit")}
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem onClick={() => setUsageOpen(true)}>
+                <BarChart3 className="h-4 w-4" />
+                {tu("menuItem")}
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onClick={() => onDelete(connector.id)}>
                 <Trash2 className="h-4 w-4" />
@@ -322,6 +331,15 @@ export function ConnectorCard({
       <p className="flex-1 text-xs text-muted-foreground line-clamp-2">
         {connector.description || t("noDescription")}
       </p>
+      {isOwner && (
+        <AssetUsageDialog
+          open={usageOpen}
+          onOpenChange={setUsageOpen}
+          resourceType="connector"
+          resourceId={connector.id}
+          name={connector.name}
+        />
+      )}
     </div>
   )
 }

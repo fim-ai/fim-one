@@ -1,7 +1,10 @@
 "use client"
 
+import { useState } from "react"
 import Link from "next/link"
 import { useTranslations } from "next-intl"
+import { BarChart3 } from "lucide-react"
+import { AssetUsageDialog } from "@/components/usage/asset-usage-dialog"
 import { Bot, Building2, Clock, Copy, MoreHorizontal, PackageMinus, Pencil, Trash2, Globe, GlobeLock, MessageSquare, RotateCw, ShoppingBag, XCircle } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -46,6 +49,8 @@ export function AgentCard({
   const to = useTranslations("organizations")
   const tc = useTranslations("common")
   const isOwner = !currentUserId || agent.user_id === currentUserId
+  const tu = useTranslations("assetUsage")
+  const [usageOpen, setUsageOpen] = useState(false)
   const isOrgResource = agent.visibility !== "personal"
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const source = (agent as any).source as string | undefined
@@ -105,6 +110,10 @@ export function AgentCard({
                   {to("resubmit")}
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem onClick={() => setUsageOpen(true)}>
+                <BarChart3 className="h-4 w-4" />
+                {tu("menuItem")}
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onClick={() => onDelete(agent.id)}>
                 <Trash2 className="h-4 w-4" />
@@ -220,6 +229,15 @@ export function AgentCard({
         {agent.description || t("noDescription")}
       </p>
 
+      {isOwner && (
+        <AssetUsageDialog
+          open={usageOpen}
+          onOpenChange={setUsageOpen}
+          resourceType="agent"
+          resourceId={agent.id}
+          name={agent.name}
+        />
+      )}
     </div>
   )
 }

@@ -1,7 +1,10 @@
 "use client"
 
+import { useState } from "react"
 import Link from "next/link"
 import { useTranslations } from "next-intl"
+import { BarChart3 } from "lucide-react"
+import { AssetUsageDialog } from "@/components/usage/asset-usage-dialog"
 import {
   Activity,
   Building2,
@@ -67,6 +70,8 @@ export function WorkflowCard({
   const tc = useTranslations("common")
   const isPublished = workflow.visibility !== "personal"
   const isOwner = !currentUserId || workflow.user_id === currentUserId
+  const tu = useTranslations("assetUsage")
+  const [usageOpen, setUsageOpen] = useState(false)
   const isOrgResource = workflow.visibility !== "personal"
   const isActive = workflow.status === "active"
   const source = (workflow as unknown as { source?: string }).source
@@ -129,6 +134,10 @@ export function WorkflowCard({
                   {to("resubmit")}
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem onClick={() => setUsageOpen(true)}>
+                <BarChart3 className="h-4 w-4" />
+                {tu("menuItem")}
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onClick={() => onDelete(workflow.id)}>
                 <Trash2 className="h-4 w-4" />
@@ -279,6 +288,15 @@ export function WorkflowCard({
         </div>
       )}
 
+      {isOwner && (
+        <AssetUsageDialog
+          open={usageOpen}
+          onOpenChange={setUsageOpen}
+          resourceType="workflow"
+          resourceId={workflow.id}
+          name={workflow.name}
+        />
+      )}
     </div>
   )
 }

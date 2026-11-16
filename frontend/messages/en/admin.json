@@ -40,7 +40,8 @@
     "packages": "Packages",
     "market": "Market",
     "billingPlans": "Plans",
-    "billingSubscriptions": "Subscriptions"
+    "billingSubscriptions": "Subscriptions",
+    "assetUsage": "Asset Reuse"
   },
   "overview": {
     "title": "Overview",
