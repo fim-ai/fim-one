@@ -16,6 +16,7 @@ import {
   Library,
   Sparkles,
   BarChart3,
+  BookOpenText,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -39,10 +40,11 @@ import { MdCreateDialog } from "@/components/kb/md-create-dialog"
 import { Pagination } from "@/components/kb/pagination"
 import { KBAIPanel } from "@/components/kb/kb-ai-panel"
 import { KBRetrievalStatsPanel } from "@/components/kb/kb-retrieval-stats"
+import { KBOverviewPanel } from "@/components/kb/kb-overview"
 import type { KBResponse, KBDocumentResponse, KBRetrieveResult } from "@/types/kb"
 import { usePageTitle } from "@/hooks/use-page-title"
 
-const TABS = ["documents", "search", "ai", "stats"] as const
+const TABS = ["documents", "search", "ai", "stats", "overview"] as const
 type TabKey = (typeof TABS)[number]
 
 function KBDetailPageInner() {
@@ -353,6 +355,17 @@ function KBDetailPageInner() {
                 {t("statsTab")}
               </Link>
             </Button>
+            <Button
+              variant={activeTab === "overview" ? "secondary" : "ghost"}
+              size="sm"
+              className="text-xs h-7 px-2.5 gap-1"
+              asChild
+            >
+              <Link href={tabHref("overview")} replace>
+                <BookOpenText className="h-3 w-3" />
+                {t("overviewTab")}
+              </Link>
+            </Button>
           </div>
         </div>
 
@@ -453,6 +466,8 @@ function KBDetailPageInner() {
           )}
 
           {activeTab === "stats" && <KBRetrievalStatsPanel kbId={kbId} />}
+
+          {activeTab === "overview" && <KBOverviewPanel kbId={kbId} />}
         </div>
       </div>
 

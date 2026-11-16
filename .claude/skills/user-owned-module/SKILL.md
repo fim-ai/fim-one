@@ -66,6 +66,7 @@ Rows that are not reached by the ORM cascade and are deleted explicitly:
 | Module | Rows | Method |
 |---|---|---|
 | knowledge base search records | `kb_retrieval_events` of the user's knowledge bases (they hold search text) | `DELETE`, and `ON DELETE CASCADE` from `knowledge_bases` |
+| knowledge base overviews | `kb_overviews` of the user's knowledge bases | `DELETE`, and `ON DELETE CASCADE` from `knowledge_bases` |
 
 ## Tables that keep their rows
 

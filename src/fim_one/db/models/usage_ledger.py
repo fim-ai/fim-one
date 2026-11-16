@@ -60,7 +60,7 @@ class UsageLedger(Base):
     source_type: Mapped[str] = mapped_column(String(20), nullable=False)
     source_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # The entry point: ``chat`` / ``dag`` / ``auto`` / ``background``, a
-    # workflow run mode, ``ai_assist.<name>`` / ``kb_chat`` / ``db_chat`` / ``eval``.
+    # workflow run mode, ``ai_assist.<name>`` / ``kb_chat`` / ``kb_overview`` / ``db_chat`` / ``eval``.
     entry: Mapped[str] = mapped_column(String(40), nullable=False)
     agent_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     workflow_id: Mapped[str | None] = mapped_column(String(36), nullable=True)

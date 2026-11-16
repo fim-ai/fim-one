@@ -27,6 +27,7 @@ from .login_history import LoginHistory
 from .mcp_server import MCPServer
 from .mcp_server_credential import MCPServerCredential
 from .notification_preference import NotificationPreference
+from .kb_overview import KBOverview
 from .kb_retrieval_event import KBRetrievalEvent
 from .knowledge_base import KBDocument, KnowledgeBase
 from .message import Message
@@ -64,6 +65,7 @@ __all__ = [
     "InviteCode",
     "IpRule",
     "KBDocument",
+    "KBOverview",
     "KBRetrievalEvent",
     "KnowledgeBase",
     "LoginHistory",

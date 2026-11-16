@@ -405,6 +405,7 @@ EXEMPT: dict[Route, str] = {
     ("POST", "/api/dag"): MODEL_CALL,
     ("POST", "/api/eval/runs"): MODEL_CALL,
     ("POST", "/api/knowledge-bases/{kb_id}/ai/chat"): MODEL_CALL,
+    ("POST", "/api/knowledge-bases/{kb_id}/overview/generate"): MODEL_CALL,
     ("POST", "/api/react"): MODEL_CALL,
     # disabled
     # ``auth.email_change`` is written by its code, which nothing reaches.

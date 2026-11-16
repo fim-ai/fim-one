@@ -106,3 +106,37 @@ export interface KBRetrievalStats {
   by_entry: { entry: KBRetrievalEntry; total: number; zero_hits: number }[]
   zero_hit_queries: { query: string; count: number; last_at: string | null }[]
 }
+
+export interface KBOverviewDocument {
+  id: string
+  filename: string
+  summary: string
+  keywords: string[]
+}
+
+export interface KBOverviewLink {
+  source: string
+  target: string
+  shared: string[]
+}
+
+export interface KBOverview {
+  summary: string
+  documents: KBOverviewDocument[]
+  links: KBOverviewLink[]
+  documents_used: number
+  documents_total: number
+  model: string | null
+  generated_at: string
+}
+
+export interface KBOverviewState {
+  overview: KBOverview | null
+  ready_documents: number
+  limits: {
+    max_documents: number
+    chars_per_document: number
+    keywords_per_document: number
+    links_per_document: number
+  }
+}
