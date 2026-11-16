@@ -4,8 +4,8 @@
 (the one its events carry in ``conversation_events``), who runs it, the
 server process executing it and that process's heartbeat, and how the
 turn ended. The partial unique index on ``conversation_id`` where
-``status = 'running'`` keeps a conversation to one running turn, across
-server processes.
+``status = 'running' AND keep_running`` keeps a conversation to one turn
+that runs without its client, across server processes.
 
 Rows go with their conversation and their user (``ON DELETE CASCADE``).
 
@@ -31,7 +31,7 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 _TABLE = "chat_turn_runs"
-_RUNNING = "uq_chat_turn_runs_one_running"
+_RUNNING = "uq_chat_turn_runs_one_kept_running"
 _BY_USER = "ix_chat_turn_runs_user_status"
 
 
@@ -78,8 +78,8 @@ def upgrade() -> None:
             _TABLE,
             ["conversation_id"],
             unique=True,
-            sqlite_where=sa.text("status = 'running'"),
-            postgresql_where=sa.text("status = 'running'"),
+            sqlite_where=sa.text("status = 'running' AND keep_running"),
+            postgresql_where=sa.text("status = 'running' AND keep_running"),
         )
 
 

@@ -20,19 +20,21 @@ class ChatTurnRun(UUIDPKMixin, Base):
     stamp is too old belongs to a process that is gone and is closed as
     ``interrupted`` by the sweep (``fim_one.web.services.chat_turns``).
 
-    At most one row of a conversation is ``running`` at a time: the partial
-    unique index is what refuses a second turn, from any process.
+    At most one running row of a conversation keeps running: the partial
+    unique index refuses a second one, from any process. That such a turn
+    is alone in its conversation is checked at admission
+    (``fim_one.web.services.chat_turns.open_turn``).
     """
 
     __tablename__ = "chat_turn_runs"
     __table_args__ = (
         sa.Index("ix_chat_turn_runs_user_status", "user_id", "status"),
         sa.Index(
-            "uq_chat_turn_runs_one_running",
+            "uq_chat_turn_runs_one_kept_running",
             "conversation_id",
             unique=True,
-            sqlite_where=sa.text("status = 'running'"),
-            postgresql_where=sa.text("status = 'running'"),
+            sqlite_where=sa.text("status = 'running' AND keep_running"),
+            postgresql_where=sa.text("status = 'running' AND keep_running"),
         ),
     )
 

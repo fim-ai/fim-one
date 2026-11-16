@@ -190,6 +190,10 @@ async def assistant_messages(conversation_id: str) -> list[Message]:
         )
 
 
+async def _read_all(body: Any) -> list[str]:
+    return [str(chunk) async for chunk in body]
+
+
 async def finished(turn_id: str) -> None:
     handle = chat_turns.local_turn(turn_id)
     if handle is not None:
@@ -611,6 +615,31 @@ class TestOneTurnPerConversation:
         assert "done" in [name for name, _ in sent]
 
         await usage.call("POST", "/api/chat/stop", by=alice, json={"conversation_id": conversation.id})
+        await finished(turn_id)
+
+    async def test_a_turn_that_keeps_running_waits_for_a_turn_tied_to_its_client(
+        self, usage: Usage, provider: Provider, alice: User  # noqa: F811
+    ) -> None:
+        conversation = await usage.conversation(alice)
+        provider.hang_at = 3
+        turn_id, body = await start(usage, alice, conversation.id, keep_running=False)
+        reader = asyncio.create_task(_read_all(body))
+        await until(provider.hung.is_set, "the model call that hangs")
+
+        response = await usage.call(
+            "POST",
+            "/api/react",
+            json={
+                "q": "again",
+                "conversation_id": conversation.id,
+                "token": usage.token(alice),
+                "keep_running": True,
+            },
+            expect=409,
+        )
+        assert response.json()["error_code"] == "turn_already_running"
+        await usage.call("POST", "/api/chat/stop", by=alice, json={"conversation_id": conversation.id})
+        await asyncio.wait_for(reader, timeout=30)
         await finished(turn_id)
 
     async def test_a_record_left_by_a_dead_process_does_not_block_the_conversation(

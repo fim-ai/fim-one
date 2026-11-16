@@ -90,13 +90,13 @@ def _shape(url: str) -> dict[str, Any] | None:
         with engine.connect() as conn:
             if engine.dialect.name == "sqlite":
                 definition = conn.execute(
-                    text("SELECT sql FROM sqlite_master WHERE name = 'uq_chat_turn_runs_one_running'")
+                    text("SELECT sql FROM sqlite_master WHERE name = 'uq_chat_turn_runs_one_kept_running'")
                 ).scalar_one()
             else:
                 definition = conn.execute(
                     text(
                         "SELECT indexdef FROM pg_indexes "
-                        "WHERE indexname = 'uq_chat_turn_runs_one_running'"
+                        "WHERE indexname = 'uq_chat_turn_runs_one_kept_running'"
                     )
                 ).scalar_one()
         return {
@@ -131,7 +131,7 @@ _COLUMNS = sorted(
 def _expected(shape: dict[str, Any] | None) -> None:
     assert shape is not None
     assert shape["columns"] == _COLUMNS
-    assert shape["indexes"]["uq_chat_turn_runs_one_running"] is True
+    assert shape["indexes"]["uq_chat_turn_runs_one_kept_running"] is True
     assert shape["indexes"]["ix_chat_turn_runs_user_status"] is False
     assert shape["partial"] is True
 

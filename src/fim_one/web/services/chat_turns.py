@@ -11,11 +11,15 @@ observer of that task. This module holds what the task is known by:
   process died). Closing is one ``UPDATE ... WHERE status = 'running'``, so
   of the task, a stop from another process and the sweep, one closes it
   and the others do nothing.
-- **One running turn per conversation.** A partial unique index on the
-  records refuses a second one, from any process. A record left
-  ``running`` by a dead process does not block the conversation for
-  longer than :data:`STALE_SECONDS`: the admission that hits it closes it
-  when its heartbeat is that old.
+- **A turn that keeps running is alone in its conversation.** No other
+  turn is admitted while one runs, and it is not admitted while any turn
+  runs. Two turns tied to their clients may run side by side, as they
+  could before records existed. Between two turns that keep running a
+  partial unique index decides, from any process; against a turn tied to
+  its client it is a check made at admission (two admissions at the same
+  instant can both pass it). A record left ``running`` by a dead process
+  does not block the conversation for longer than :data:`STALE_SECONDS`:
+  the admission that hits it closes it when its heartbeat is that old.
 - **Heartbeat.** :class:`ChatTurnSupervisor` stamps the records of this
   process's turns every :data:`HEARTBEAT_SECONDS` with the database's
   clock. The same pass finds this process's turns whose record was closed
@@ -260,29 +264,43 @@ async def open_turn(
                             ),
                             detail_args={"limit": MAX_KEEP_RUNNING_PER_USER},
                         )
-                try:
-                    await db.execute(
-                        insert(ChatTurnRun).values(
-                            id=turn_id,
-                            turn_id=turn_id,
-                            conversation_id=conversation_id,
-                            user_id=user_id,
-                            mode=mode,
-                            keep_running=keep_running,
-                            status=STATUS_RUNNING,
-                            worker_id=WORKER_ID,
-                            started_at=datetime.now(UTC),
-                            heartbeat_at=db_now(_dialect(db)),
+                # A turn that keeps running is alone in its conversation; two
+                # turns tied to their clients may run side by side, as before.
+                blocking = [
+                    ChatTurnRun.conversation_id == conversation_id,
+                    ChatTurnRun.status == STATUS_RUNNING,
+                ]
+                if not keep_running:
+                    blocking.append(ChatTurnRun.keep_running.is_(True))
+                blocked = (
+                    await db.execute(select(ChatTurnRun.turn_id).where(*blocking).limit(1))
+                ).scalar_one_or_none() is not None
+                if not blocked:
+                    try:
+                        await db.execute(
+                            insert(ChatTurnRun).values(
+                                id=turn_id,
+                                turn_id=turn_id,
+                                conversation_id=conversation_id,
+                                user_id=user_id,
+                                mode=mode,
+                                keep_running=keep_running,
+                                status=STATUS_RUNNING,
+                                worker_id=WORKER_ID,
+                                started_at=datetime.now(UTC),
+                                heartbeat_at=db_now(_dialect(db)),
+                            )
                         )
-                    )
-                    # Registered before the commit: the heartbeat must know
-                    # the record from the moment another process can see it.
-                    _TURNS[turn_id] = handle
-                    await db.commit()
-                    return handle
-                except IntegrityError:
-                    _forget(handle)
-                    await db.rollback()
+                        # Registered before the commit: the heartbeat must
+                        # know the record from the moment another process
+                        # can see it.
+                        _TURNS[turn_id] = handle
+                        await db.commit()
+                        return handle
+                    except IntegrityError:
+                        # Another turn that keeps running got in first.
+                        _forget(handle)
+                        await db.rollback()
             # The conversation has a running turn. If its process is gone,
             # its record is closed and the admission tries once more.
             if attempt == 0 and await _close_stale_turns_of(conversation_id):
