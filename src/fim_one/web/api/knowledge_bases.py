@@ -1124,6 +1124,12 @@ async def kb_retrieval_stats(
 
 # How many chunks are read from the start of a document for its excerpt.
 _OVERVIEW_CHUNKS_PER_DOCUMENT = 5
+# The knowledge bases an overview is being generated for in this process.
+# A second request for one of them is refused instead of paying for the
+# same model calls twice. Another process of the same deployment does not
+# see this set: there the two generations both run and the one that
+# finishes last is the one stored (the row is unique per knowledge base).
+_generating_overviews: set[str] = set()
 
 
 async def _ready_document_count(db: AsyncSession, kb_id: str) -> int:
@@ -1160,6 +1166,7 @@ async def _overview_response(db: AsyncSession, kb_id: str) -> ApiResponse:
         data={
             "overview": _overview_to_dict(row),
             "ready_documents": await _ready_document_count(db, kb_id),
+            "generating": kb_id in _generating_overviews,
             "limits": kb_overview.limits(),
         }
     )
@@ -1188,12 +1195,29 @@ async def generate_kb_overview(
     (:func:`get_metered_user`) and again before each model call, and the
     model calls are recorded as the caller's under the ``kb_overview``
     entry. The stored overview is replaced only when the generation
-    succeeds.
+    succeeds. While one generation for the knowledge base is under way
+    in this process, another is refused (409 ``kb_overview_in_progress``)
+    before it reads anything or calls a model.
     """
+    kb = await _get_owned_kb(kb_id, current_user.id, db)
+    if kb_id in _generating_overviews:
+        raise AppError("kb_overview_in_progress", status_code=409)
+    _generating_overviews.add(kb_id)
+    try:
+        await _generate_and_store_overview(kb, current_user, db)
+    finally:
+        # Also when the client went away and the request was cancelled.
+        _generating_overviews.discard(kb_id)
+    return await _overview_response(db, kb_id)
+
+
+async def _generate_and_store_overview(
+    kb: KnowledgeBase, current_user: User, db: AsyncSession
+) -> None:
     from fim_one.core.utils import get_language_directive
     from fim_one.web.deps import get_effective_fast_llm
 
-    kb = await _get_owned_kb(kb_id, current_user.id, db)
+    kb_id = kb.id
     kb_name, kb_description, owner_id = kb.name, kb.description, kb.user_id
     caller_id = current_user.id
     documents = (
@@ -1282,7 +1306,6 @@ async def generate_kb_overview(
         # was deleted while the model worked.
         await db.rollback()
         raise AppError("kb_overview_failed", status_code=409) from None
-    return await _overview_response(db, kb_id)
 
 
 # ── KB AI Chat ────────────────────────────────────────────────────

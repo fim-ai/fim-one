@@ -181,6 +181,7 @@
   "overviewRegenerate": "Regenerate",
   "overviewGenerating": "Generating…",
   "overviewGenerated": "Overview generated",
+  "overviewInProgress": "An overview of this knowledge base is being generated. This page updates when it is done.",
   "overviewEmptyTitle": "No overview yet",
   "overviewEmptyDescription": "Generate one to get a summary of this knowledge base, an index of its documents and a map of how they relate.",
   "overviewNoDocuments": "Add documents and wait until they are processed before generating an overview.",

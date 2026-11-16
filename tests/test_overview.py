@@ -11,6 +11,7 @@ the removal with the knowledge base and the account, and the migration
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import json
 import os
@@ -527,6 +528,55 @@ class TestEndpoints:
         assert "provider is down" not in response.text
         after = (await usage.call("GET", _path(kb_id), by=alice)).json()["data"]
         assert after["overview"] == before["overview"]
+
+    @pytest.mark.timeout(60)
+    async def test_a_second_generation_at_the_same_time_is_refused_without_a_model_call(
+        self, usage: Usage, provider: Provider, chunks: _Chunks  # noqa: F811
+    ) -> None:
+        provider.text = _ANSWER
+        provider.hang_at = 1  # the first generation's first model call does not answer
+        alice = await usage.user("alice")
+        kb_id = await _kb_with_documents(usage, alice)
+        other_kb = await _kb_with_documents(usage, alice)
+        assert (await usage.call("GET", _path(kb_id), by=alice)).json()["data"]["generating"] is False
+
+        first = asyncio.create_task(
+            usage.call("POST", _path(kb_id, generate=True), by=alice, expect=tuple(range(200, 600)))
+        )
+        await asyncio.wait_for(provider.hung.wait(), 20)
+        calls, reads = provider.calls, len(chunks.read)
+
+        second = await usage.call("POST", _path(kb_id, generate=True), by=alice, expect=409)
+
+        assert second.json()["error_code"] == "kb_overview_in_progress"
+        assert provider.calls == calls and len(chunks.read) == reads
+        state = (await usage.call("GET", _path(kb_id), by=alice)).json()["data"]
+        assert state["generating"] is True and state["overview"] is None
+        # Another knowledge base is not held up.
+        assert (await usage.call("GET", _path(other_kb), by=alice)).json()["data"]["generating"] is False
+
+        # The client of the first request goes away: the knowledge base is free again.
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        assert (await usage.call("GET", _path(kb_id), by=alice)).json()["data"]["generating"] is False
+        provider.hang_at = 0
+        again = await usage.call("POST", _path(kb_id, generate=True), by=alice)
+        assert again.json()["data"]["overview"]["documents_used"] == 2
+        assert again.json()["data"]["generating"] is False
+        assert len(await _stored(kb_id)) == 1
+
+    async def test_a_failed_generation_frees_the_knowledge_base(
+        self, usage: Usage, provider: Provider, chunks: _Chunks  # noqa: F811
+    ) -> None:
+        provider.text = _ANSWER
+        alice = await usage.user("alice")
+        kb_id = await _kb_with_documents(usage, alice)
+        provider.fail_from = 1
+        await usage.call("POST", _path(kb_id, generate=True), by=alice, expect=502)
+        assert (await usage.call("GET", _path(kb_id), by=alice)).json()["data"]["generating"] is False
+        provider.fail_from = 0
+        await usage.call("POST", _path(kb_id, generate=True), by=alice)
 
     @pytest.mark.parametrize("generate", [False, True])
     async def test_only_the_owner_reads_and_generates(

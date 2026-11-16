@@ -18,6 +18,8 @@ const NODE_RADIUS = 13
 const NODE_SPACING = 34
 const MIN_RING_RADIUS = 110
 const GRAPH_PADDING = 28
+// How often the page asks again while a generation started elsewhere is under way.
+const IN_PROGRESS_POLL_MS = 5000
 
 /** Where each document sits on the ring, by its position in the index. */
 export function ringLayout(count: number): { size: number; points: { x: number; y: number }[] } {
@@ -168,6 +170,20 @@ export function KBOverviewPanel({ kbId }: { kbId: string }) {
     load()
   }, [load])
 
+  // A generation started from another tab or window: wait for it here.
+  const generatingElsewhere = !isGenerating && state?.generating === true
+  useEffect(() => {
+    if (!generatingElsewhere) return
+    const id = setInterval(async () => {
+      try {
+        setState(await kbApi.getOverview(kbId))
+      } catch {
+        // The next tick asks again.
+      }
+    }, IN_PROGRESS_POLL_MS)
+    return () => clearInterval(id)
+  }, [generatingElsewhere, kbId])
+
   const generate = async () => {
     setIsGenerating(true)
     setQuotaExceeded(false)
@@ -178,6 +194,10 @@ export function KBOverviewPanel({ kbId }: { kbId: string }) {
     } catch (err) {
       if (err instanceof ApiError && err.errorCode === "token_quota_exceeded") {
         setQuotaExceeded(true)
+      }
+      if (err instanceof ApiError && err.errorCode === "kb_overview_in_progress") {
+        // Started elsewhere in the meantime: show it as under way.
+        setState((prev) => (prev ? { ...prev, generating: true } : prev))
       }
       toast.error(getErrorMessage(err, tError))
     } finally {
@@ -206,6 +226,7 @@ export function KBOverviewPanel({ kbId }: { kbId: string }) {
   }
 
   const { overview, limits, ready_documents: readyDocuments } = state
+  const busy = isGenerating || state.generating
   const numberOf = new Map(overview?.documents.map((doc, i) => [doc.id, i + 1]) ?? [])
   const nameOf = new Map(overview?.documents.map((doc) => [doc.id, doc.filename]) ?? [])
   const linksOf = (id: string) =>
@@ -217,17 +238,17 @@ export function KBOverviewPanel({ kbId }: { kbId: string }) {
     <Button
       size="sm"
       onClick={generate}
-      disabled={isGenerating || readyDocuments === 0}
+      disabled={busy || readyDocuments === 0}
       className="gap-1.5 shrink-0"
     >
-      {isGenerating ? (
+      {busy ? (
         <Loader2 className="h-3.5 w-3.5 animate-spin" />
       ) : overview ? (
         <RefreshCw className="h-3.5 w-3.5" />
       ) : (
         <Sparkles className="h-3.5 w-3.5" />
       )}
-      {isGenerating
+      {busy
         ? t("overviewGenerating")
         : overview
           ? t("overviewRegenerate")
@@ -260,6 +281,11 @@ export function KBOverviewPanel({ kbId }: { kbId: string }) {
         {generateButton}
       </div>
 
+      {generatingElsewhere && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {t("overviewInProgress")}
+        </p>
+      )}
       {quotaExceeded && (
         <p role="alert" className="text-sm text-destructive">
           {t("overviewQuotaExceeded")}

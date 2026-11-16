@@ -80,6 +80,7 @@
   "kb_not_found": "Knowledge base not found.",
   "kb_overview_no_documents": "This knowledge base has no processed documents to make an overview from.",
   "kb_overview_failed": "The overview could not be generated. Try again.",
+  "kb_overview_in_progress": "An overview of this knowledge base is already being generated.",
   "document_not_found": "Document not found.",
   "unsupported_document_type": "Unsupported document type: {ext}.",
   "source_file_missing": "Source file is missing from disk.",

@@ -27,10 +27,16 @@ const limits = {
   links_per_document: 5,
 }
 
-const empty = (ready = 3): KBOverviewState => ({ overview: null, ready_documents: ready, limits })
+const empty = (ready = 3): KBOverviewState => ({
+  overview: null,
+  ready_documents: ready,
+  generating: false,
+  limits,
+})
 
 const generated = (over: Partial<NonNullable<KBOverviewState["overview"]>> = {}): KBOverviewState => ({
   ready_documents: 3,
+  generating: false,
   limits,
   overview: {
     summary: "Covers leave and pay.\nSecond paragraph.",
@@ -164,6 +170,46 @@ describe("KBOverviewPanel", () => {
     )
     expect(screen.queryByRole("alert")).toBeNull()
     expect(screen.getByText("No overview yet")).toBeTruthy()
+  })
+
+  it("shows a generation started elsewhere as under way and picks up its result", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      api.getOverview
+        .mockResolvedValueOnce({ ...empty(), generating: true })
+        .mockResolvedValue(generated())
+      renderPanel()
+
+      expect((await screen.findByRole("status")).textContent).toMatch(/is being generated/)
+      const button = screen.getByRole("button", { name: "Generating…" }) as HTMLButtonElement
+      expect(button.disabled).toBe(true)
+      expect(api.generateOverview).not.toHaveBeenCalled()
+
+      await vi.advanceTimersByTimeAsync(5000)
+
+      expect(await screen.findByText(/Covers leave and pay\./)).toBeTruthy()
+      expect(screen.queryByRole("status")).toBeNull()
+      expect((screen.getByRole("button", { name: "Regenerate" }) as HTMLButtonElement).disabled).toBe(
+        false,
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("shows it as under way when another generation got there first", async () => {
+    api.generateOverview.mockRejectedValue(await apiError(409, "kb_overview_in_progress"))
+    renderPanel()
+
+    fireEvent.click(await screen.findByRole("button", { name: "Generate overview" }))
+
+    expect((await screen.findByRole("status")).textContent).toMatch(/is being generated/)
+    expect(toast.error).toHaveBeenCalledWith(
+      "An overview of this knowledge base is already being generated.",
+    )
+    expect((screen.getByRole("button", { name: "Generating…" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    )
   })
 
   it("cannot generate without processed documents", async () => {

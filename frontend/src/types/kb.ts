@@ -135,6 +135,7 @@ export interface KBOverview {
 export interface KBOverviewState {
   overview: KBOverview | null
   ready_documents: number
+  generating: boolean
   limits: {
     max_documents: number
     chars_per_document: number
