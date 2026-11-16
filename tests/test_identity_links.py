@@ -135,7 +135,75 @@ class TestLinks:
         assert link is not None and link.last_login_at is not None
 
 
+class TestFeishuUnionId:
+    """A Feishu sign-in records the ``union_id`` next to the app's ``open_id``."""
+
+    def _info(self, open_id: str, union_id: str | None) -> OAuthUserInfo:
+        return OAuthUserInfo(
+            provider="feishu",
+            id=open_id,
+            username="lei",
+            email="lei@example.com",
+            display_name="Lei",
+            email_verified=True,
+            alt_id=union_id,
+        )
+
+    async def test_recorded_at_the_first_sign_in(self, session: AsyncSession) -> None:
+        await _handle_login(session, self._info("ou_1", "on_1"), "feishu", "http://frontend")
+
+        link = await external_link_for(session, "feishu", "ou_1")
+        assert link is not None and link.alt_subject == "on_1"
+
+    async def test_filled_in_for_a_link_made_before_it_was_recorded(
+        self, session: AsyncSession
+    ) -> None:
+        user = await _user(session, "lei@example.com")
+        await link_external(session, user_id=user.id, provider="feishu", subject="ou_1")
+        await session.commit()
+
+        await _handle_login(session, self._info("ou_1", "on_1"), "feishu", "http://frontend")
+
+        link = await external_link_for(session, "feishu", "ou_1")
+        assert link is not None and link.alt_subject == "on_1"
+
+    async def test_a_sign_in_without_one_keeps_what_is_recorded(
+        self, session: AsyncSession
+    ) -> None:
+        await _handle_login(session, self._info("ou_1", "on_1"), "feishu", "http://frontend")
+        await _handle_login(session, self._info("ou_1", None), "feishu", "http://frontend")
+
+        link = await external_link_for(session, "feishu", "ou_1")
+        assert link is not None and link.alt_subject == "on_1"
+
+
 class TestExternalActor:
+    async def test_another_applications_id_resolves_through_the_shared_one(
+        self, session: AsyncSession
+    ) -> None:
+        user = await _user(session, "a@example.com")
+        other = await _user(session, "b@example.com")
+        await link_external(
+            session, user_id=user.id, provider="feishu", subject="ou_login", alt_subject="on_a"
+        )
+        # The same shared id at another provider type is someone else's.
+        await link_external(
+            session, user_id=other.id, provider="github", subject="gh_b", alt_subject="on_a"
+        )
+        await session.commit()
+
+        async def who(subject: str, alt: str | None) -> str | None:
+            principal = await resolve_external_actor(
+                session, provider="feishu", subject=subject, alt_subject=alt
+            )
+            return principal.user_id if principal is not None else None
+
+        assert await who("ou_approval", "on_a") == user.id
+        assert await who("ou_approval", "on_unknown") is None
+        assert await who("ou_approval", None) is None
+        assert await who("ou_approval", "") is None
+
+
     async def test_resolved_through_the_link(self, session: AsyncSession) -> None:
         user = await _user(session, "a@example.com")
         await link_external(session, user_id=user.id, provider="feishu", subject="ou_a")

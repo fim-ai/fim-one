@@ -474,6 +474,7 @@ class TestFetchUserInfoEmailVerified:
                     "en_name": "Lei Li",
                     "enterprise_email": "lei.li@corp.test",
                     "tenant_key": "tk_corp",
+                    "union_id": "on_union_lei",
                 }
             }
         )
@@ -485,6 +486,8 @@ class TestFetchUserInfoEmailVerified:
 
         assert info.provider == "feishu"
         assert info.id == "ou_abcdef1234"
+        # The id that stays the same across the developer's applications.
+        assert info.alt_id == "on_union_lei"
         assert info.username == "lei_li"  # en_name lowercased, spaces → underscores
         # Enterprise email from a tenant the operator trusts → verified.
         assert info.email == "lei.li@corp.test"

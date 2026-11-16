@@ -303,6 +303,7 @@ async def _handle_bind(
         source="bind",
         email=user_info.email,
         display_name=user_info.display_name,
+        alt_subject=user_info.alt_id,
     )
 
     # Keep legacy columns in sync if user has no oauth_provider yet
@@ -366,6 +367,8 @@ async def _handle_login(
             binding.email = user_info.email
         if user_info.display_name and binding.display_name != user_info.display_name:
             binding.display_name = user_info.display_name[:100]
+        if user_info.alt_id and binding.alt_subject != user_info.alt_id:
+            binding.alt_subject = user_info.alt_id
         binding.last_login_at = datetime.now(UTC)
     else:
         # 2. No binding found -- check if a local account with this *verified*
@@ -496,6 +499,7 @@ async def _handle_login(
             source="login",
             email=user_info.email,
             display_name=user_info.display_name,
+            alt_subject=user_info.alt_id,
         )
         new_binding.last_login_at = datetime.now(UTC)
         await db.flush()
