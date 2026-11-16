@@ -246,3 +246,102 @@ class TestTheOperatorsListIsForInstanceWideProviders:
         sso.clear_discovery_cache()
 
         assert asked == [True, False]
+
+
+class _SlowNames:
+    """Host names whose lookup takes *seconds*; the rest resolve as before."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, host: str, seconds: float) -> None:
+        import socket
+
+        self.lookups = 0
+        real = socket.getaddrinfo
+
+        def getaddrinfo(name: Any, *args: Any, **kwargs: Any) -> Any:
+            if name == host:
+                self.lookups += 1
+                time.sleep(seconds)
+            return real(name, *args, **kwargs)
+
+        monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+
+
+async def _longest_stall_while(awaitable: Any) -> tuple[float, BaseException | None]:
+    """Run *awaitable*; return how long the event loop stood still at most."""
+    import asyncio
+
+    stalls: list[float] = []
+    stop = asyncio.Event()
+
+    async def tick() -> None:
+        last = time.perf_counter()
+        while not stop.is_set():
+            await asyncio.sleep(0.02)
+            now = time.perf_counter()
+            stalls.append(now - last - 0.02)
+            last = now
+
+    ticker = asyncio.create_task(tick())
+    failure: BaseException | None = None
+    try:
+        await awaitable
+    except BaseException as exc:  # noqa: BLE001 - the caller looks at it
+        failure = exc
+    await asyncio.sleep(0.1)
+    stop.set()
+    await ticker
+    return max(stalls), failure
+
+
+class TestNamesAreLookedUpOffTheEventLoop:
+    """A discovery document can name endpoints on a host whose name servers
+    answer slowly. Checking them must not stop every other request, and the
+    whole read stays within its deadline."""
+
+    issuer = "https://idp.example.test/realms/acme"
+
+    def _discovery(self, monkeypatch: pytest.MonkeyPatch, endpoint_host: str) -> None:
+        async def answer(method: str, url: str, **kwargs: Any) -> httpx.Response:
+            base = f"https://{endpoint_host}"
+            return httpx.Response(
+                200,
+                json={
+                    "issuer": self.issuer,
+                    "authorization_endpoint": f"{base}/auth",
+                    "token_endpoint": f"{base}/token",
+                    "jwks_uri": f"{base}/certs",
+                    "userinfo_endpoint": f"{base}/userinfo",
+                    "end_session_endpoint": f"{base}/logout",
+                },
+            )
+
+        monkeypatch.setattr(sso, "_request", answer)
+        sso.clear_discovery_cache()
+
+    async def test_a_slow_name_does_not_stall_the_loop_and_fails_in_time(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        names = _SlowNames(monkeypatch, "slow.example.test", 1.5)
+        self._discovery(monkeypatch, "slow.example.test")
+        monkeypatch.setattr(sso, "_REQUEST_DEADLINE_SECONDS", 0.5)
+
+        started = time.perf_counter()
+        stall, failure = await _longest_stall_while(sso.oidc_discover(self.issuer, fresh=True))
+        took = time.perf_counter() - started
+
+        assert isinstance(failure, sso.SSOError) and failure.code == "sso_timeout"
+        assert stall < 0.3
+        assert took < 1.2
+        assert names.lookups == 5  # side by side, not one after another
+        sso.clear_discovery_cache()
+
+    async def test_names_that_answer_in_time_pass(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        _SlowNames(monkeypatch, "slowish.example.test", 0.2)
+        self._discovery(monkeypatch, "slowish.example.test")
+
+        started = time.perf_counter()
+        meta = await sso.oidc_discover(self.issuer, fresh=True)
+
+        assert meta["token_endpoint"] == "https://slowish.example.test/token"
+        assert time.perf_counter() - started < 0.9
+        sso.clear_discovery_cache()

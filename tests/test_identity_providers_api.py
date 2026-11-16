@@ -420,6 +420,45 @@ class TestConfig:
         response = await world.call("POST", _BASE, by=cast.ann, json=body, expect=400)
         assert response.json()["error_code"] == "identity_provider_url_blocked"
 
+    async def test_a_slow_host_name_holds_up_only_its_own_request(
+        self, world: World, cast: Cast, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Saving resolves the address in a worker thread, under a deadline:
+        a request made meanwhile is answered at once."""
+        import asyncio
+        import socket
+        import time
+
+        from fim_one.web.api import identity_providers
+
+        real = socket.getaddrinfo
+
+        def getaddrinfo(name: Any, *args: Any, **kwargs: Any) -> Any:
+            if name == "slow.example.test":
+                time.sleep(1.5)
+            return real(name, *args, **kwargs)
+
+        monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+        monkeypatch.setattr(identity_providers, "_ADDRESS_CHECK_SECONDS", 0.5)
+        body = _oidc(
+            cast.acme.id, config={"issuer": "https://slow.example.test/x", "client_id": "fim-one"}
+        )
+
+        started = time.perf_counter()
+        saving = asyncio.create_task(
+            world.client.post(_BASE, json=body, headers=world.auth(cast.ann))
+        )
+        await asyncio.sleep(0.1)
+        meanwhile = time.perf_counter()
+        other = await world.client.get("/api/auth/sso/providers")
+        answered_in = time.perf_counter() - meanwhile
+        saved = await saving
+
+        assert other.status_code == 200 and answered_in < 0.3
+        assert saved.status_code == 400
+        assert saved.json()["error_code"] == "identity_provider_url_blocked"
+        assert time.perf_counter() - started < 1.2
+
     async def test_an_internal_host_the_operator_named_is_accepted_for_the_instance(
         self, world: World, cast: Cast, monkeypatch: pytest.MonkeyPatch
     ) -> None:

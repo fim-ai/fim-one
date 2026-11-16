@@ -148,7 +148,25 @@ def config_fingerprint(provider: IdentityProvider) -> str:
     return hmac.new(get_credential_key(), material.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def _clean_config(
+# How long the address checks of one save may take in all. Each resolves a
+# host name, in a worker thread, so a slow name server delays this request
+# only.
+_ADDRESS_CHECK_SECONDS = 10.0
+
+
+async def _check_address(
+    provider_type: str, url: str, *, start_tls: bool, instance_wide: bool
+) -> None:
+    """Raise :class:`ValueError` for an address the provider may not use."""
+    if provider_type == "ldap":
+        await asyncio.to_thread(
+            sso_ldap.check_ldap_url, url, start_tls=start_tls, internal_ok=instance_wide
+        )
+    else:
+        await asyncio.to_thread(check_provider_url, url, internal_ok=instance_wide)
+
+
+async def _clean_config(
     provider_type: str, config: dict[str, Any], *, instance_wide: bool
 ) -> dict[str, str]:
     """Validate *config* for *provider_type*; return it with empty values dropped.
@@ -194,14 +212,19 @@ def _clean_config(
             continue
         cleaned[key] = cleaned[key].rstrip("/")
         try:
-            if provider_type == "ldap":
-                sso_ldap.check_ldap_url(
+            async with asyncio.timeout(_ADDRESS_CHECK_SECONDS):
+                await _check_address(
+                    provider_type,
                     cleaned[key],
                     start_tls=cleaned.get("start_tls") == "true",
-                    internal_ok=instance_wide,
+                    instance_wide=instance_wide,
                 )
-            else:
-                check_provider_url(cleaned[key], internal_ok=instance_wide)
+        except TimeoutError as exc:
+            raise AppError(
+                "identity_provider_url_blocked",
+                detail="The address could not be checked in time: its host name did not resolve.",
+                detail_args={"field": key},
+            ) from exc
         except ValueError as exc:
             raise AppError(
                 "identity_provider_url_blocked",
@@ -388,7 +411,7 @@ async def create_identity_provider(
         raise AppError("identity_provider_flag_requires_admin", status_code=403)
     _refuse_org_email_trust(body.org_id, body.email_trusted)
 
-    config = _clean_config(body.provider_type, body.config, instance_wide=body.org_id is None)
+    config = await _clean_config(body.provider_type, body.config, instance_wide=body.org_id is None)
     if body.provider_type == "ldap" and not body.secret:
         # The service account's password: without it nobody can be looked up.
         raise AppError(
@@ -455,7 +478,7 @@ async def update_identity_provider(
 
     repointed = False
     if body.config is not None:
-        cleaned = _clean_config(
+        cleaned = await _clean_config(
             provider.provider_type, body.config, instance_wide=internal_ok(provider)
         )
         if cleaned != (provider.config or {}):

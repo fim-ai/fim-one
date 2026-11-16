@@ -159,6 +159,16 @@ def check_provider_url(url: str, *, internal_ok: bool = False) -> None:
     validate_url(url)
 
 
+async def checked_provider_url(url: str, *, internal_ok: bool = False) -> None:
+    """:func:`check_provider_url` in a worker thread.
+
+    The check resolves the host name, and a lookup can take as long as the
+    name's DNS servers make it take; on the event loop that would stall
+    every other request. Callers put it under a deadline of their own.
+    """
+    await asyncio.to_thread(check_provider_url, url, internal_ok=internal_ok)
+
+
 def _client_for(url: str, internal_ok: bool) -> httpx.AsyncClient:
     """An HTTP client for *url*: pinned and checked unless the host is allowed inside.
 
@@ -336,7 +346,14 @@ async def oidc_discover(
     if not fresh:
         _raise_remembered_failure(key)
     try:
-        meta = await _read_discovery(issuer, internal_ok)
+        # One deadline for the whole read: the request and the address
+        # checks of every endpoint the document names.
+        async with asyncio.timeout(_REQUEST_DEADLINE_SECONDS):
+            meta = await _read_discovery(issuer, internal_ok)
+    except TimeoutError as exc:
+        failure = SSOError("sso_timeout", f"discovery of {issuer}: not done in time")
+        _remember_failure(key, failure)
+        raise failure from exc
     except SSOError as exc:
         _remember_failure(key, exc)
         raise
@@ -360,20 +377,29 @@ async def _read_discovery(issuer: str, internal_ok: bool) -> dict[str, Any]:
     for key in ("authorization_endpoint", "token_endpoint", "jwks_uri"):
         if not isinstance(meta.get(key), str) or not meta[key]:
             raise SSOError("sso_provider_error", f"discovery of {issuer}: no {key}")
-    for key in (
-        "authorization_endpoint",
-        "token_endpoint",
-        "jwks_uri",
-        "userinfo_endpoint",
-        "end_session_endpoint",
-    ):
-        value = meta.get(key)
-        if value is None:
-            continue
-        try:
-            check_provider_url(str(value), internal_ok=internal_ok)
-        except ValueError as exc:
-            raise SSOError("sso_provider_error", f"discovery of {issuer}: {key}: {exc}") from exc
+    named = [
+        (key, str(meta[key]))
+        for key in (
+            "authorization_endpoint",
+            "token_endpoint",
+            "jwks_uri",
+            "userinfo_endpoint",
+            "end_session_endpoint",
+        )
+        if meta.get(key) is not None
+    ]
+    # Checked side by side, each off the event loop.
+    results = await asyncio.gather(
+        *(checked_provider_url(url, internal_ok=internal_ok) for _, url in named),
+        return_exceptions=True,
+    )
+    for (key, _), result in zip(named, results, strict=True):
+        if isinstance(result, ValueError):
+            raise SSOError(
+                "sso_provider_error", f"discovery of {issuer}: {key}: {result}"
+            ) from result
+        if isinstance(result, BaseException):
+            raise result
     return meta
 
 
