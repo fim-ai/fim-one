@@ -490,3 +490,134 @@ class TestFilter:
     def test_no_username_or_no_password_asks_nothing(self) -> None:
         assert sso_ldap.authenticate(_CONFIG, _BIND_PASSWORD, "ada", "") is None
         assert sso_ldap.authenticate(_CONFIG, _BIND_PASSWORD, "", "x") is None
+
+
+class _Rebinding:
+    """A name that resolves to a public address once, and to loopback after."""
+
+    public = "93.184.216.34"
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, host: str = "rebind.example.test") -> None:
+        import socket
+
+        self.host = host
+        self.lookups = 0
+        real = socket.getaddrinfo
+
+        def answer(name: Any, port: Any, *args: Any, **kwargs: Any) -> Any:
+            if name != host:
+                return real(name, port, *args, **kwargs)
+            self.lookups += 1
+            address = self.public if self.lookups == 1 else "127.0.0.1"
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port or 0))]
+
+        monkeypatch.setattr(socket, "getaddrinfo", answer)
+
+
+class TestTheAddressThatWasCheckedIsTheOneDialled:
+    """The directory's name is resolved once per operation; the connection goes
+    to that address, and a certificate is checked against the name."""
+
+    def test_the_address_is_resolved_once_and_kept(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        dns = _Rebinding(monkeypatch)
+
+        target = sso_ldap.directory_address(f"ldaps://{dns.host}")
+
+        assert (target.address, target.name, target.port, target.secure) == (
+            dns.public,
+            dns.host,
+            636,
+            True,
+        )
+        assert dns.lookups == 1
+
+    def test_a_name_that_resolves_inside_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        dns = _Rebinding(monkeypatch)
+        dns.lookups = 1  # every answer from here on is loopback
+
+        with pytest.raises(ValueError, match="does not resolve to a public address"):
+            sso_ldap.directory_address(f"ldaps://{dns.host}")
+
+    def test_a_host_the_operator_named_is_dialled_by_name(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("SSO_INTERNAL_HOSTS", "ldap.internal:636")
+
+        target = sso_ldap.directory_address("ldaps://ldap.internal")
+
+        assert (target.address, target.name) == ("ldap.internal", "ldap.internal")
+
+    @pytest.fixture()
+    def dialled(self, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+        """Every connection the module opens, with the server it was opened to."""
+        ldap3 = pytest.importorskip("ldap3")
+        opened: list[Any] = []
+
+        class Connection:
+            def __init__(self, server: Any, **kwargs: Any) -> None:
+                self.server = server
+                self.user = kwargs.get("user")
+                self.response: list[dict[str, Any]] = []
+                opened.append(self)
+
+            def open(self) -> None: ...
+
+            def start_tls(self) -> None: ...
+
+            def bind(self) -> None: ...
+
+            def unbind(self) -> None: ...
+
+            def search(self, **kwargs: Any) -> None:
+                self.response = [
+                    {
+                        "type": "searchResEntry",
+                        "dn": "uid=ada,ou=people,dc=acme,dc=test",
+                        "attributes": {"uid": ["ada"], "mail": ["ada@example.test"], "cn": ["Ada"]},
+                    }
+                ]
+
+        monkeypatch.setattr(ldap3, "Connection", Connection)
+        return opened
+
+    @pytest.mark.parametrize("operation", ["sign-in", "test", "sync"])
+    def test_every_connection_of_an_operation_goes_to_the_checked_address(
+        self, dialled: list[Any], monkeypatch: pytest.MonkeyPatch, operation: str
+    ) -> None:
+        dns = _Rebinding(monkeypatch)
+        config = {**_CONFIG, "server_url": f"ldaps://{dns.host}"}
+
+        if operation == "sign-in":
+            identity = sso_ldap.authenticate(config, _BIND_PASSWORD, "ada", "ada-password")
+            assert identity is not None and identity.subject == "ada"
+            # The service account, then the person: two connections.
+            assert [c.user for c in dialled] == [
+                _CONFIG["bind_dn"],
+                "uid=ada,ou=people,dc=acme,dc=test",
+            ]
+        elif operation == "test":
+            assert sso_ldap.probe(config, _BIND_PASSWORD) == 1
+        else:
+            assert sso_ldap.lookup_subjects(config, _BIND_PASSWORD, ["ada"])["ada"] is not None
+
+        assert dns.lookups == 1
+        assert dialled and {c.server.host for c in dialled} == {dns.public}
+
+    @pytest.mark.parametrize(
+        "extra", [{"server_url": "ldaps://rebind.example.test"}, {"start_tls": "true"}]
+    )
+    def test_the_certificate_is_checked_against_the_configured_name(
+        self, dialled: list[Any], monkeypatch: pytest.MonkeyPatch, extra: dict[str, str]
+    ) -> None:
+        import ssl
+
+        dns = _Rebinding(monkeypatch)
+        config = {**_CONFIG, "server_url": f"ldap://{dns.host}", **extra}
+
+        sso_ldap.probe(config, _BIND_PASSWORD)
+
+        (connection,) = dialled
+        tls = connection.server.tls
+        assert connection.server.host == dns.public
+        assert tls.validate == ssl.CERT_REQUIRED
+        assert tls.valid_names == [dns.host] and tls.sni == dns.host

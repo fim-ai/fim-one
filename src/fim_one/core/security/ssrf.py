@@ -251,6 +251,20 @@ def _resolve_and_pin(hostname: str) -> str:
     return first_ipv4 or first_ip
 
 
+def resolve_public_address(hostname: str) -> str:
+    """Resolve *hostname* once, check every address, return the one to dial.
+
+    For callers that open their own connection (anything that is not HTTP):
+    dialling the returned address, not the name, is what keeps a second
+    lookup from answering differently than the one that was checked.
+
+    Raises:
+        ValueError: If the name does not resolve or resolves to a
+            private/internal address.
+    """
+    return _resolve_and_pin(hostname)
+
+
 class SSRFSafeTransport(httpx.AsyncHTTPTransport):
     """httpx transport that pins DNS resolution to prevent rebinding.
 

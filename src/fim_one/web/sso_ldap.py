@@ -14,10 +14,11 @@ from __future__ import annotations
 
 import logging
 import ssl
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
 
-from fim_one.core.security.ssrf import resolve_and_check
+from fim_one.core.security.ssrf import resolve_public_address
 from fim_one.web.sso import SSOError, SSOIdentity, host_is_allowed_internal
 
 logger = logging.getLogger(__name__)
@@ -32,21 +33,46 @@ DEFAULT_EMAIL_ATTR = "mail"
 DEFAULT_NAME_ATTR = "cn"
 
 
-def check_ldap_url(url: str) -> None:
-    """Refuse a directory address that is not ldap(s) or points inside.
+@dataclass(frozen=True)
+class DirectoryAddress:
+    """Where a directory is dialled, and under which name it is expected."""
 
-    Raises :class:`ValueError`. A host named in ``SSO_INTERNAL_HOSTS`` is
-    let through without the address check.
+    # What the connection is opened to: the address the check resolved, so
+    # that no second lookup can answer differently.
+    address: str
+    # The host as configured: the name the server's certificate must carry.
+    name: str
+    port: int
+    secure: bool
+
+
+def directory_address(url: str) -> DirectoryAddress:
+    """Check a directory address and resolve it, once.
+
+    Raises :class:`ValueError` for an address that is not ldap(s) or points
+    inside. A host named in ``SSO_INTERNAL_HOSTS`` is let through without
+    the address check and dialled by its name.
     """
     parsed = urlparse(url)
     if parsed.scheme not in ("ldap", "ldaps") or not parsed.hostname:
         raise ValueError("Only ldap:// and ldaps:// addresses with a host are allowed.")
     if parsed.username or parsed.password or parsed.path not in ("", "/") or parsed.query:
         raise ValueError("The address is the server only: scheme, host and port.")
-    port = parsed.port or (636 if parsed.scheme == "ldaps" else 389)
+    secure = parsed.scheme == "ldaps"
+    port = parsed.port or (636 if secure else 389)
     if host_is_allowed_internal(parsed.hostname, port):
-        return
-    resolve_and_check(parsed.hostname)
+        address = parsed.hostname
+    else:
+        address = resolve_public_address(parsed.hostname)
+    return DirectoryAddress(address=address, name=parsed.hostname, port=port, secure=secure)
+
+
+def check_ldap_url(url: str) -> None:
+    """Refuse a directory address that is not ldap(s) or points inside.
+
+    Raises :class:`ValueError`.
+    """
+    directory_address(url)
 
 
 def check_filter_template(template: str) -> None:
@@ -77,35 +103,38 @@ def _is_true(value: Any) -> bool:
 
 
 def _server(config: dict[str, Any]) -> Any:
+    """The directory of *config*, resolved and checked now.
+
+    Every connection of one operation is opened to this object, so the
+    address that was checked is the address that is dialled. Certificates
+    are verified against the configured host name, not the address.
+    """
     import ldap3
 
-    url = str(config.get("server_url", ""))
     try:
-        check_ldap_url(url)
+        target = directory_address(str(config.get("server_url", "")))
     except ValueError as exc:
         raise SSOError("sso_provider_error", f"directory address refused: {exc}") from exc
-    parsed = urlparse(url)
-    secure = parsed.scheme == "ldaps"
     tls = None
-    if secure or _is_true(config.get("start_tls")):
-        tls = ldap3.Tls(validate=ssl.CERT_REQUIRED)
+    if target.secure or _is_true(config.get("start_tls")):
+        tls = ldap3.Tls(validate=ssl.CERT_REQUIRED, valid_names=[target.name], sni=target.name)
     return ldap3.Server(
-        parsed.hostname,
-        port=parsed.port or (636 if secure else 389),
-        use_ssl=secure,
+        target.address,
+        port=target.port,
+        use_ssl=target.secure,
         tls=tls,
         get_info=ldap3.NONE,
         connect_timeout=_CONNECT_TIMEOUT,
     )
 
 
-def _connect(config: dict[str, Any], user: str, password: str) -> Any:
-    """A bound connection, or ``None`` when the directory refuses the credentials."""
+def _connect(server: Any, config: dict[str, Any], user: str, password: str) -> Any:
+    """A connection to *server* bound as *user*, or ``None`` when it refuses the credentials."""
     import ldap3
     from ldap3.core.exceptions import LDAPBindError, LDAPException, LDAPInvalidCredentialsResult
 
     connection = ldap3.Connection(
-        _server(config),
+        server,
         user=user,
         password=password,
         authentication=ldap3.SIMPLE,
@@ -138,8 +167,8 @@ def _close(connection: Any) -> None:
         logger.debug("LDAP unbind failed", exc_info=True)
 
 
-def _service_connection(config: dict[str, Any], secret: str | None) -> Any:
-    connection = _connect(config, str(config.get("bind_dn", "")), secret or "")
+def _service_connection(server: Any, config: dict[str, Any], secret: str | None) -> Any:
+    connection = _connect(server, config, str(config.get("bind_dn", "")), secret or "")
     if connection is None:
         raise SSOError("sso_provider_error", "the directory refused the service account")
     return connection
@@ -226,7 +255,8 @@ def authenticate(
     if not username or not password:
         return None
     search_filter = user_search_filter(config, username)
-    service = _service_connection(config, secret)
+    server = _server(config)
+    service = _service_connection(server, config, secret)
     try:
         entries = _search(service, config, search_filter, limit=2)
     finally:
@@ -235,7 +265,7 @@ def authenticate(
     if len(entries) != 1:
         return None
     entry = entries[0]
-    as_user = _connect(config, str(entry.get("dn", "")), password)
+    as_user = _connect(server, config, str(entry.get("dn", "")), password)
     if as_user is None:
         return None
     _close(as_user)
@@ -244,7 +274,7 @@ def authenticate(
 
 def probe(config: dict[str, Any], secret: str | None) -> int:
     """Bind as the service account and count the entries under the base (up to 5)."""
-    service = _service_connection(config, secret)
+    service = _service_connection(_server(config), config, secret)
     try:
         template = str(config.get("user_filter") or DEFAULT_USER_FILTER)
         return len(_search(service, config, template.replace("{username}", "*"), limit=5))
@@ -265,7 +295,7 @@ def lookup_subjects(
     from ldap3.utils.conv import escape_filter_chars
 
     attribute = str(config.get("subject_attr") or DEFAULT_SUBJECT_ATTR)
-    service = _service_connection(config, secret)
+    service = _service_connection(_server(config), config, secret)
     try:
         template = str(config.get("user_filter") or DEFAULT_USER_FILTER)
         if not _search(service, config, template.replace("{username}", "*"), limit=1):
