@@ -26,11 +26,18 @@
 # On the target host: tar -xf the archive, cd into it, ./install.sh
 # (see install.sh --help and docs/deployment/offline-install.mdx).
 #
-# Third-party images are pulled for the target architecture
-# (`docker pull --platform`). With Docker's classic image store, pulling a
-# non-native architecture re-points the local tag (e.g. postgres:16-alpine)
-# at that architecture; pull the native one again afterwards if this host
-# uses it. With the containerd image store both are kept.
+# Image names. Every image goes into the bundle under a name of its own,
+# fim-offline/<name>:<version>-<arch>, so that neither this host nor the
+# target host has an existing tag changed:
+#   - third-party images are pulled by digest (the digest the floating tag,
+#     e.g. postgres:16-alpine, points at now, resolved with
+#     `docker buildx imagetools inspect`), which leaves the local
+#     postgres:16-alpine etc. alone, and tagged fim-offline/postgres:16.9-<arch>;
+#   - the application and sandbox images (fim-one:<TAG>-<arch>,
+#     fim-sandbox:python-<arch>, as scripts/build-images.sh names them) are
+#     tagged fim-offline/fim-one:<TAG>-<arch> and
+#     fim-offline/fim-sandbox:<TAG>-<arch>.
+# images.txt records each image's source, version, image id and digest.
 #
 # Building the application images of a non-native architecture runs under
 # QEMU; see scripts/build-images.sh.
@@ -58,7 +65,7 @@ skip_build=0
 archive=1
 dry_run=0
 
-usage() { sed -n '2,36p' "${script}"; }
+usage() { sed -n '2,44p' "${script}"; }
 
 need_value() {
   if [[ $# -lt 2 || -z "$2" ]]; then
@@ -111,17 +118,17 @@ case "${platform}" in
   *) echo "unsupported platform: ${platform} (use amd64, arm64 or all)" >&2; exit 2 ;;
 esac
 
-# "postgres:16-alpine" -> "postgres-16-alpine.tar"
-tar_name() { printf '%s.tar' "$(printf '%s' "$1" | tr '/:@' '---')"; }
+# "postgres:16-alpine" -> "postgres"
+repo_of() { printf '%s' "${1%%[:@]*}"; }
 
-# The version an image reports in its environment (PG_VERSION, ...), or "-".
+# The version an image reports in its environment (PG_VERSION, ...).
 image_version() {
   local ref="$1" var
-  case "${ref}" in
-    postgres:*) var=PG_VERSION ;;
-    redis:*) var=REDIS_VERSION ;;
-    node:*) var=NODE_VERSION ;;
-    *) printf -- '-'; return ;;
+  case "$(repo_of "$2")" in
+    postgres) var=PG_VERSION ;;
+    redis) var=REDIS_VERSION ;;
+    node) var=NODE_VERSION ;;
+    *) die "no version variable known for $2" ;;
   esac
   docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "${ref}" \
     | sed -n "s/^${var}=//p" | head -n1
@@ -141,29 +148,59 @@ sha256_files() {
 for arch in "${arches[@]}"; do
   name="fim-one-offline-${tag}-${arch}"
   bundle="${out_dir}/${name}"
-  app_image="fim-one:${tag}-${arch}"
-  sandbox_image="fim-sandbox:python-${arch}"
+  app_build="fim-one:${tag}-${arch}"
+  sandbox_build="fim-sandbox:python-${arch}"
+  app_image="fim-offline/fim-one:${tag}-${arch}"
+  sandbox_image="fim-offline/fim-sandbox:${tag}-${arch}"
   app_tar="fim-one-${tag}-${arch}.tar"
 
   log "Bundle ${name}"
-  log "Images:"
-  printf '  %-28s images/%s\n' "${app_image}" "${app_tar}" "${sandbox_image}" "${app_tar}"
-  for ref in "${THIRD_PARTY_IMAGES[@]}"; do
-    printf '  %-28s images/%s\n' "${ref}" "$(tar_name "${ref}")"
-  done
-
   if [[ "${skip_build}" == "0" ]]; then
     run "${repo}/scripts/build-images.sh" --platform "${arch}" --tag "${tag}"
   fi
-  for ref in "${THIRD_PARTY_IMAGES[@]}"; do
-    run docker pull --platform "linux/${arch}" "${ref}"
+
+  # Each entry: <bundle ref> <tar> <version> <source> <digest>
+  entries=()
+  entries+=("${app_image} ${app_tar} ${tag} ${app_build} -")
+  entries+=("${sandbox_image} ${app_tar} ${tag} ${sandbox_build} -")
+  for src in "${THIRD_PARTY_IMAGES[@]}"; do
+    image_repo="$(repo_of "${src}")"
+    if [[ "${dry_run}" == "1" ]]; then
+      printf '  would run: docker buildx imagetools inspect %s (digest)\n' "${src}"
+      printf '  would run: docker pull --platform linux/%s %s@<digest>\n' "${arch}" "${image_repo}"
+      entries+=("fim-offline/${image_repo}:<version>-${arch} ${image_repo}-<version>-${arch}.tar <version> ${src} <digest>")
+      continue
+    fi
+    digest="$(docker buildx imagetools inspect "${src}" --format '{{.Manifest.Digest}}')" \
+      || die "cannot resolve the digest of ${src} (needs network access and docker buildx)"
+    [[ "${digest}" == sha256:* ]] || die "unexpected digest for ${src}: ${digest}"
+    pinned="${image_repo}@${digest}"
+    # By digest: the local tag ${src} is not touched.
+    docker pull --platform "linux/${arch}" "${pinned}"
+    version="$(image_version "${pinned}" "${src}")"
+    [[ "${version}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || die "cannot read the version of ${src}"
+    ref="fim-offline/${image_repo}:${version}-${arch}"
+    docker tag "${pinned}" "${ref}"
+    entries+=("${ref} ${image_repo}-${version}-${arch}.tar ${version} ${src} ${digest}")
+  done
+
+  run docker tag "${app_build}" "${app_image}"
+  run docker tag "${sandbox_build}" "${sandbox_image}"
+
+  log "Images:"
+  for entry in "${entries[@]}"; do
+    # shellcheck disable=SC2086
+    set -- ${entry}
+    printf '  %-40s images/%s  (from %s)\n' "$1" "$2" "$4"
   done
 
   if [[ "${dry_run}" == "0" ]]; then
-    for ref in "${app_image}" "${sandbox_image}" "${THIRD_PARTY_IMAGES[@]}"; do
-      docker image inspect "${ref}" >/dev/null 2>&1 || die "image ${ref} is not present"
-      got="$(image_arch "${ref}")"
-      [[ "${got}" == "${arch}" ]] || die "image ${ref} is ${got}, not ${arch}"
+    for entry in "${entries[@]}"; do
+      # shellcheck disable=SC2086
+      set -- ${entry}
+      docker image inspect "$1" >/dev/null 2>&1 || die "image $1 is not present"
+      got="$(image_arch "$1")"
+      [[ "${got}" == "${arch}" ]] || die "image $1 is ${got}, not ${arch}"
     done
   fi
 
@@ -171,8 +208,10 @@ for arch in "${arches[@]}"; do
   run mkdir -p "${bundle}/images" "${bundle}/helm"
 
   run docker save -o "${bundle}/images/${app_tar}" "${app_image}" "${sandbox_image}"
-  for ref in "${THIRD_PARTY_IMAGES[@]}"; do
-    run docker save -o "${bundle}/images/$(tar_name "${ref}")" "${ref}"
+  for entry in "${entries[@]:2}"; do
+    # shellcheck disable=SC2086
+    set -- ${entry}
+    run docker save -o "${bundle}/images/$2" "$1"
   done
 
   run cp "${repo}/docker-compose.yml" "${repo}/example.env" "${bundle}/"
@@ -181,21 +220,36 @@ for arch in "${arches[@]}"; do
   run cp -R "${repo}/deploy/helm/fim-one" "${bundle}/helm/fim-one"
 
   if [[ "${dry_run}" == "1" ]]; then
-    printf '  would write: %s (image tag %s), bundle.env, images.txt, SHA256SUMS\n' \
-      "${bundle}/docker-compose.offline.yml" "${tag}"
+    printf '  would write: %s, bundle.env, images.txt, SHA256SUMS\n' \
+      "${bundle}/docker-compose.offline.yml"
   else
-    sed "s/__FIM_ONE_TAG__/${tag}/g" "${repo}/deploy/offline/docker-compose.offline.yml" \
-      > "${bundle}/docker-compose.offline.yml"
+    # The bundle reference of the third-party image of repository $1.
+    image_for() {
+      local want="$1" entry
+      for entry in "${entries[@]:2}"; do
+        # shellcheck disable=SC2086
+        set -- ${entry}
+        if [[ "$(repo_of "$4")" == "${want}" ]]; then
+          printf '%s' "$1"
+          return
+        fi
+      done
+      die "no bundle image for ${want}"
+    }
+    sed -e "s|__APP_IMAGE__|${app_image}|g" \
+        -e "s|__SANDBOX_IMAGE__|${sandbox_image}|g" \
+        -e "s|__POSTGRES_IMAGE__|$(image_for postgres)|g" \
+        -e "s|__REDIS_IMAGE__|$(image_for redis)|g" \
+        -e "s|__NODE_IMAGE__|$(image_for node)|g" \
+        "${repo}/deploy/offline/docker-compose.offline.yml" > "${bundle}/docker-compose.offline.yml"
     printf 'BUNDLE_TAG=%s\nBUNDLE_ARCH=%s\n' "${tag}" "${arch}" > "${bundle}/bundle.env"
 
     {
-      echo "# <image> <file under images/> <architecture> <version> <image id>"
-      for ref in "${app_image}" "${sandbox_image}"; do
-        printf '%s %s %s %s %s\n' "${ref}" "${app_tar}" "${arch}" "${tag}" "$(image_id "${ref}")"
-      done
-      for ref in "${THIRD_PARTY_IMAGES[@]}"; do
-        printf '%s %s %s %s %s\n' "${ref}" "$(tar_name "${ref}")" "${arch}" \
-          "$(image_version "${ref}")" "$(image_id "${ref}")"
+      echo "# <image> <file under images/> <architecture> <version> <image id> <source> <digest>"
+      for entry in "${entries[@]}"; do
+        # shellcheck disable=SC2086
+        set -- ${entry}
+        printf '%s %s %s %s %s %s %s\n' "$1" "$2" "${arch}" "$3" "$(image_id "$1")" "$4" "$5"
       done
     } > "${bundle}/images.txt"
 

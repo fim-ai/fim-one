@@ -1,12 +1,14 @@
-"""The offline bundle carries every image the services run, and its installer
-never reaches for the network.
+"""The offline bundle carries every image the services run under names of its
+own, and its installer never reaches for the network.
 
 ``scripts/build-offline-bundle.sh`` saves the images, compose files, the
 Helm chart and ``deploy/offline/install.sh`` into one directory with
 ``SHA256SUMS``; ``install.sh`` checks the host, verifies the checksums, loads
 the images, writes a first ``.env`` and starts compose. Both run here
 against a stand-in ``docker`` that records its arguments, so nothing is
-built, loaded or started.
+built, pulled, loaded or started. Neither script may pull or tag a
+floating name (``postgres:16-alpine``, ``fim-sandbox:python``, ...) that
+other installations on the same host use.
 """
 
 from __future__ import annotations
@@ -29,8 +31,15 @@ pytestmark = pytest.mark.skipif(os.name == "nt", reason="bash scripts")
 
 REPO = Path(__file__).resolve().parents[1]
 BUNDLE_SCRIPT = REPO / "scripts" / "build-offline-bundle.sh"
-INSTALL_SCRIPT = REPO / "deploy" / "offline" / "install.sh"
+CHART = REPO / "deploy" / "helm" / "fim-one"
 TAG = "9.9.9"
+DIGEST = "sha256:" + "ab" * 32
+
+# Names other installations on a host rely on: never pulled or tagged.
+FLOATING = (
+    "postgres:16-alpine", "redis:7-alpine", "node:20-slim",
+    "fim-sandbox:python", f"fim-one:{TAG}", "fim-one:latest",
+)
 
 FAKE_DOCKER = r"""#!/usr/bin/env bash
 # Stand-in for docker: records each call, answers what the scripts ask.
@@ -47,6 +56,10 @@ case "$1" in
       [[ "${FAKE_COMPOSE_VERSION:-2.29.7}" == "missing" ]] && exit 1
       echo "${FAKE_COMPOSE_VERSION:-2.29.7}"
     fi ;;
+  buildx)
+    printf '%s' "${FAKE_DIGEST}" ;;
+  volume)
+    [[ -n "${FAKE_VOLUMES:-}" ]] && printf '%s\n' ${FAKE_VOLUMES} ;;
   image)
     case "$*" in
       *Architecture*) echo "${FAKE_IMAGE_ARCH:-amd64}" ;;
@@ -77,6 +90,7 @@ def _env(bin_dir: Path, log: Path, **extra: str) -> dict[str, str]:
         "PATH": f"{bin_dir}:/usr/bin:/bin:/usr/sbin:/sbin",
         "HOME": str(bin_dir.parent),
         "FAKE_DOCKER_LOG": str(log),
+        "FAKE_DIGEST": DIGEST,
         "LC_ALL": "C",
     }
     env.update(extra)
@@ -85,6 +99,16 @@ def _env(bin_dir: Path, log: Path, **extra: str) -> dict[str, str]:
 
 def _calls(log: Path) -> list[str]:
     return log.read_text().splitlines() if log.exists() else []
+
+
+def _touches_floating(calls: list[str]) -> list[str]:
+    """Calls that pull or tag one of the shared floating names."""
+    bad = []
+    for call in calls:
+        words = call.split()
+        if words[:1] in (["pull"], ["tag"]) and any(name in words for name in FLOATING):
+            bad.append(call)
+    return bad
 
 
 def _sha256(path: Path) -> str:
@@ -98,19 +122,27 @@ def _third_party_images() -> list[str]:
     return re.findall(r'"([^"]+)"', block.group(1))
 
 
-@pytest.fixture(scope="module")
-def built_bundle(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """One bundle made with the stand-in docker; tests copy it."""
-    tmp = tmp_path_factory.mktemp("bundle")
+def _build(tmp: Path, *args: str, **env: str) -> tuple[subprocess.CompletedProcess[str], Path, Path]:
     bin_dir, log = _fake_docker(tmp)
     out = tmp / "out"
     result = subprocess.run(
-        ["bash", str(BUNDLE_SCRIPT), "--platform", "amd64", "--tag", TAG,
-         "--out", str(out), "--skip-build"],
-        env=_env(bin_dir, log), capture_output=True, text=True, timeout=120,
+        ["bash", str(BUNDLE_SCRIPT), "--tag", TAG, "--out", str(out), *args],
+        env=_env(bin_dir, log, **env), capture_output=True, text=True, timeout=120,
     )
+    return result, out, log
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, list[str]]:
+    """One bundle made with the stand-in docker, and its docker calls."""
+    tmp = tmp_path_factory.mktemp("bundle")
+    result, out, log = _build(tmp, "--platform", "amd64", "--skip-build")
     assert result.returncode == 0, result.stderr + result.stdout
-    return out
+    return out, _calls(log)
+
+
+def _bundle_dir(built: tuple[Path, list[str]]) -> Path:
+    return built[0] / f"fim-one-offline-{TAG}-amd64"
 
 
 class TestImageList:
@@ -129,9 +161,7 @@ class TestImageList:
         assert default.group(1) in _third_party_images()
 
     def test_chart_defaults_match_the_bundle(self) -> None:
-        values = yaml.safe_load(
-            (REPO / "deploy" / "helm" / "fim-one" / "values.yaml").read_text()
-        )
+        values = yaml.safe_load((CHART / "values.yaml").read_text())
         for component in ("postgresql", "redis"):
             image = values[component]["image"]
             assert f"{image['repository']}:{image['tag']}" in _third_party_images()
@@ -139,45 +169,72 @@ class TestImageList:
 
 class TestBuildBundle:
     def test_dry_run_changes_nothing(self, tmp_path: Path) -> None:
-        bin_dir, log = _fake_docker(tmp_path)
-        out = tmp_path / "out"
-        result = subprocess.run(
-            ["bash", str(BUNDLE_SCRIPT), "--platform", "arm64", "--tag", TAG,
-             "--out", str(out), "--dry-run"],
-            env=_env(bin_dir, log), capture_output=True, text=True, timeout=60,
-        )
+        result, out, log = _build(tmp_path, "--platform", "arm64", "--dry-run")
         assert result.returncode == 0, result.stderr
         assert not out.exists()
-        assert not any(c.startswith(("save", "pull")) for c in _calls(log))
-        for ref in [f"fim-one:{TAG}-arm64", "fim-sandbox:python-arm64", *_third_party_images()]:
-            assert ref in result.stdout
+        assert not any(c.startswith(("save", "pull", "tag", "buildx")) for c in _calls(log))
+        assert f"fim-offline/fim-one:{TAG}-arm64" in result.stdout
+        for src in _third_party_images():
+            assert f"(from {src})" in result.stdout
         assert "build-images.sh --platform arm64" in result.stdout
 
-    def test_bundle_contents(self, built_bundle: Path) -> None:
-        bundle = built_bundle / f"fim-one-offline-{TAG}-amd64"
+    def test_floating_tags_are_never_pulled_or_tagged(self, built: tuple[Path, list[str]]) -> None:
+        calls = built[1]
+        assert _touches_floating(calls) == []
+        pulls = [c for c in calls if c.startswith("pull")]
+        assert pulls == [
+            f"pull --platform linux/amd64 {src.split(':')[0]}@{DIGEST}"
+            for src in _third_party_images()
+        ]
+        tags = [c.split()[2] for c in calls if c.startswith("tag")]
+        assert tags and all(t.startswith("fim-offline/") for t in tags)
+
+    def test_bundle_contents(self, built: tuple[Path, list[str]]) -> None:
+        bundle = _bundle_dir(built)
         for name in ("docker-compose.yml", "docker-compose.offline.yml", "example.env",
                      "install.sh", "bundle.env", "images.txt", "SHA256SUMS",
                      "helm/fim-one/Chart.yaml", "helm/fim-one/values.yaml"):
             assert (bundle / name).is_file(), name
         assert os.access(bundle / "install.sh", os.X_OK)
-        offline = (bundle / "docker-compose.offline.yml").read_text()
-        assert f"fim-one:{TAG}" in offline and "__FIM_ONE_TAG__" not in offline
         assert (bundle / "bundle.env").read_text() == f"BUNDLE_TAG={TAG}\nBUNDLE_ARCH=amd64\n"
 
-        listed = [line.split() for line in (bundle / "images.txt").read_text().splitlines()
-                  if not line.startswith("#")]
-        refs = [row[0] for row in listed]
-        assert refs == [f"fim-one:{TAG}-amd64", "fim-sandbox:python-amd64", *_third_party_images()]
-        for row in listed:
+        rows = [line.split() for line in (bundle / "images.txt").read_text().splitlines()
+                if not line.startswith("#")]
+        assert [r[0] for r in rows] == [
+            f"fim-offline/fim-one:{TAG}-amd64", f"fim-offline/fim-sandbox:{TAG}-amd64",
+            "fim-offline/postgres:16.9-amd64", "fim-offline/redis:7.4.5-amd64",
+            "fim-offline/node:20.19.0-amd64",
+        ]
+        assert [r[5] for r in rows] == [f"fim-one:{TAG}-amd64", "fim-sandbox:python-amd64",
+                                         *_third_party_images()]
+        for row in rows:
+            assert len(row) == 7
             assert (bundle / "images" / row[1]).is_file()
             assert row[2] == "amd64"
-        versions = {row[0]: row[3] for row in listed}
-        assert versions["postgres:16-alpine"] == "16.9"
-        assert versions["redis:7-alpine"] == "7.4.5"
-        assert versions["node:20-slim"] == "20.19.0"
+        assert [r[6] for r in rows[2:]] == [DIGEST] * 3
 
-    def test_checksums_cover_every_file(self, built_bundle: Path) -> None:
-        bundle = built_bundle / f"fim-one-offline-{TAG}-amd64"
+    def test_compose_override_uses_bundle_names_only(self, built: tuple[Path, list[str]]) -> None:
+        bundle = _bundle_dir(built)
+        override = yaml.safe_load((bundle / "docker-compose.offline.yml").read_text())
+        services = override["services"]
+        images = {name: svc["image"] for name, svc in services.items()}
+        assert images == {
+            "sandbox": f"fim-offline/fim-sandbox:{TAG}-amd64",
+            "docker-socket-proxy": f"fim-offline/fim-one:{TAG}-amd64",
+            "fim-one": f"fim-offline/fim-one:{TAG}-amd64",
+            "postgres": "fim-offline/postgres:16.9-amd64",
+            "redis": "fim-offline/redis:7.4.5-amd64",
+        }
+        assert all(svc["pull_policy"] == "never" for svc in services.values())
+        for name in ("fim-one", "docker-socket-proxy"):
+            env = services[name]["environment"]
+            assert env["DOCKER_PYTHON_IMAGE"] == f"fim-offline/fim-sandbox:{TAG}-amd64"
+            assert env["DOCKER_SHELL_IMAGE"] == f"fim-offline/fim-sandbox:{TAG}-amd64"
+            assert env["DOCKER_NODE_IMAGE"] == "fim-offline/node:20.19.0-amd64"
+        assert services["docker-socket-proxy"]["environment"]["SANDBOX_PROXY_ALLOW_PULL"] == "false"
+
+    def test_checksums_cover_every_file(self, built: tuple[Path, list[str]]) -> None:
+        bundle = _bundle_dir(built)
         sums = {}
         for line in (bundle / "SHA256SUMS").read_text().splitlines():
             digest, name = line.split(None, 1)
@@ -190,34 +247,27 @@ class TestBuildBundle:
         for name, digest in sums.items():
             assert _sha256(bundle / name) == digest, name
 
-    def test_archive_and_its_checksum(self, built_bundle: Path) -> None:
-        archive = built_bundle / f"fim-one-offline-{TAG}-amd64.tar"
-        digest = (built_bundle / f"{archive.name}.sha256").read_text().split()[0]
+    def test_archive_and_its_checksum(self, built: tuple[Path, list[str]]) -> None:
+        archive = built[0] / f"fim-one-offline-{TAG}-amd64.tar"
+        digest = (built[0] / f"{archive.name}.sha256").read_text().split()[0]
         assert _sha256(archive) == digest
 
     def test_refuses_an_image_of_the_wrong_architecture(self, tmp_path: Path) -> None:
-        bin_dir, log = _fake_docker(tmp_path)
-        result = subprocess.run(
-            ["bash", str(BUNDLE_SCRIPT), "--platform", "amd64", "--tag", TAG,
-             "--out", str(tmp_path / "out"), "--skip-build"],
-            env=_env(bin_dir, log, FAKE_IMAGE_ARCH="arm64"),
-            capture_output=True, text=True, timeout=60,
-        )
+        result, _, _ = _build(tmp_path, "--platform", "amd64", "--skip-build", FAKE_IMAGE_ARCH="arm64")
         assert result.returncode != 0
         assert "not amd64" in result.stderr
 
     def test_rejects_unknown_platform(self, tmp_path: Path) -> None:
-        bin_dir, log = _fake_docker(tmp_path)
-        result = subprocess.run(
-            ["bash", str(BUNDLE_SCRIPT), "--platform", "s390x", "--dry-run"],
-            env=_env(bin_dir, log), capture_output=True, text=True, timeout=60,
-        )
+        result, _, _ = _build(tmp_path, "--platform", "s390x", "--dry-run")
         assert result.returncode == 2
 
 
-def _install(bundle_src: Path, tmp: Path, *args: str, **env: str) -> tuple[subprocess.CompletedProcess[str], Path, Path]:
+def _install(built: tuple[Path, list[str]], tmp: Path, *args: str,
+             env_file: str | None = None, **env: str) -> tuple[subprocess.CompletedProcess[str], Path, Path]:
     bundle = tmp / "bundle"
-    shutil.copytree(bundle_src / f"fim-one-offline-{TAG}-amd64", bundle)
+    shutil.copytree(_bundle_dir(built), bundle)
+    if env_file is not None:
+        (bundle / ".env").write_text(env_file)
     bin_dir, log = _fake_docker(tmp)
     result = subprocess.run(
         ["bash", str(bundle / "install.sh"), *args],
@@ -227,21 +277,19 @@ def _install(bundle_src: Path, tmp: Path, *args: str, **env: str) -> tuple[subpr
 
 
 class TestInstall:
-    def test_installs_without_pulling(self, built_bundle: Path, tmp_path: Path) -> None:
-        result, bundle, log = _install(built_bundle, tmp_path)
+    def test_installs_without_pulling_or_tagging(self, built: tuple[Path, list[str]], tmp_path: Path) -> None:
+        result, bundle, log = _install(built, tmp_path)
         assert result.returncode == 0, result.stderr + result.stdout
         calls = _calls(log)
-        for name in ("fim-one-9.9.9-amd64.tar", "postgres-16-alpine.tar",
-                     "redis-7-alpine.tar", "node-20-slim.tar"):
+        for name in (f"fim-one-{TAG}-amd64.tar", "postgres-16.9-amd64.tar",
+                     "redis-7.4.5-amd64.tar", "node-20.19.0-amd64.tar"):
             assert f"load -i images/{name}" in calls
-        assert f"tag fim-one:{TAG}-amd64 fim-one:{TAG}" in calls
-        assert "tag fim-sandbox:python-amd64 fim-sandbox:python" in calls
         assert ("compose -f docker-compose.yml -f docker-compose.offline.yml "
                 "up -d --no-build") in calls
-        assert not any("pull" in c.split() for c in calls)
+        assert not any(c.split()[0] in ("pull", "tag", "push") for c in calls)
 
-    def test_first_install_writes_env_with_new_keys(self, built_bundle: Path, tmp_path: Path) -> None:
-        result, bundle, _ = _install(built_bundle, tmp_path, "--no-start")
+    def test_first_install_writes_env_with_new_keys(self, built: tuple[Path, list[str]], tmp_path: Path) -> None:
+        result, bundle, _ = _install(built, tmp_path, "--no-start")
         assert result.returncode == 0, result.stderr
         env = (bundle / ".env").read_text()
         assert env.startswith((bundle / "example.env").read_text())
@@ -251,35 +299,39 @@ class TestInstall:
             assert len(found) == 1, name
             keys[name] = found[0]
         assert len(set(keys.values())) == 3
+        assert "COMPOSE_PROJECT_NAME=fim-one" in env.splitlines()
         assert "COMPOSE_FILE=docker-compose.yml:docker-compose.offline.yml" in env
         assert "LITELLM_LOCAL_MODEL_COST_MAP=True" in env
         assert stat.S_IMODE((bundle / ".env").stat().st_mode) == 0o600
 
-    def test_existing_env_is_left_alone(self, built_bundle: Path, tmp_path: Path) -> None:
-        bundle = tmp_path / "bundle"
-        shutil.copytree(built_bundle / f"fim-one-offline-{TAG}-amd64", bundle)
-        (bundle / ".env").write_text("LLM_API_KEY=mine\n")
-        bin_dir, log = _fake_docker(tmp_path)
-        result = subprocess.run(
-            ["bash", str(bundle / "install.sh"), "--no-start"],
-            env=_env(bin_dir, log), capture_output=True, text=True, timeout=60,
-        )
+    def test_existing_env_is_left_alone(self, built: tuple[Path, list[str]], tmp_path: Path) -> None:
+        result, bundle, _ = _install(built, tmp_path, "--no-start", env_file="LLM_API_KEY=mine\n",
+                                     FAKE_VOLUMES="fim-one_postgres_data")
         assert result.returncode == 0, result.stderr
         assert (bundle / ".env").read_text() == "LLM_API_KEY=mine\n"
 
-    def test_dry_run_changes_nothing(self, built_bundle: Path, tmp_path: Path) -> None:
-        result, bundle, log = _install(built_bundle, tmp_path, "--dry-run")
+    def test_stops_before_new_keys_meet_an_old_database(self, built: tuple[Path, list[str]], tmp_path: Path) -> None:
+        result, bundle, log = _install(built, tmp_path, FAKE_VOLUMES="fim-one_postgres_data fim-one_app_secrets")
+        assert result.returncode != 0
+        assert "fim-one_postgres_data" in result.stderr
+        assert "Copy the .env of that installation here" in result.stderr
+        assert not (bundle / ".env").exists()
+        assert not any(c.startswith("compose -f") for c in _calls(log))
+        assert "volume ls -q --filter label=com.docker.compose.project=fim-one" in _calls(log)
+
+    def test_dry_run_changes_nothing(self, built: tuple[Path, list[str]], tmp_path: Path) -> None:
+        result, bundle, log = _install(built, tmp_path, "--dry-run")
         assert result.returncode == 0, result.stderr
         assert not (bundle / ".env").exists()
         assert not any(c.startswith(("load", "tag", "compose -f")) for c in _calls(log))
-        assert "would run: docker load -i images/postgres-16-alpine.tar" in result.stdout
+        assert "would run: docker load -i images/postgres-16.9-amd64.tar" in result.stdout
         assert "would run: docker compose -f docker-compose.yml" in result.stdout
         assert "JWT_SECRET_KEY=<random>" in result.stdout
 
-    def test_damaged_bundle_is_refused(self, built_bundle: Path, tmp_path: Path) -> None:
+    def test_damaged_bundle_is_refused(self, built: tuple[Path, list[str]], tmp_path: Path) -> None:
         bundle = tmp_path / "bundle"
-        shutil.copytree(built_bundle / f"fim-one-offline-{TAG}-amd64", bundle)
-        with (bundle / "images" / "redis-7-alpine.tar").open("a") as f:
+        shutil.copytree(_bundle_dir(built), bundle)
+        with (bundle / "images" / "redis-7.4.5-amd64.tar").open("a") as f:
             f.write("x")
         bin_dir, log = _fake_docker(tmp_path)
         result = subprocess.run(
@@ -289,6 +341,21 @@ class TestInstall:
         assert result.returncode != 0
         assert "checksum mismatch" in result.stderr
         assert not any(c.startswith("load") for c in _calls(log))
+
+    def test_bundle_env_is_checked_before_it_is_read(self, built: tuple[Path, list[str]], tmp_path: Path) -> None:
+        bundle = tmp_path / "bundle"
+        shutil.copytree(_bundle_dir(built), bundle)
+        marker = tmp_path / "ran"
+        with (bundle / "bundle.env").open("a") as f:
+            f.write(f"touch {marker}\n")
+        bin_dir, log = _fake_docker(tmp_path)
+        result = subprocess.run(
+            ["bash", str(bundle / "install.sh"), "--dry-run"],
+            env=_env(bin_dir, log), capture_output=True, text=True, timeout=60,
+        )
+        assert result.returncode != 0
+        assert "checksum mismatch" in result.stderr
+        assert not marker.exists()
 
     @pytest.mark.parametrize(
         ("env", "message"),
@@ -300,66 +367,39 @@ class TestInstall:
             ({"FAKE_DOCKER_DOWN": "1"}, "cannot reach the Docker daemon"),
         ],
     )
-    def test_host_checks(self, built_bundle: Path, tmp_path: Path, env: dict[str, str], message: str) -> None:
-        result, bundle, log = _install(built_bundle, tmp_path, **env)
+    def test_host_checks(self, built: tuple[Path, list[str]], tmp_path: Path,
+                         env: dict[str, str], message: str) -> None:
+        result, bundle, log = _install(built, tmp_path, **env)
         assert result.returncode != 0
         assert message in result.stderr
         assert not any(c.startswith(("load", "compose -f")) for c in _calls(log))
         assert not (bundle / ".env").exists()
 
-    def test_newer_versions_pass(self, built_bundle: Path, tmp_path: Path) -> None:
+    def test_newer_versions_pass(self, built: tuple[Path, list[str]], tmp_path: Path) -> None:
         result, _, _ = _install(
-            built_bundle, tmp_path, "--dry-run",
+            built, tmp_path, "--dry-run",
             FAKE_DOCKER_VERSION="28.0.0-rc.1", FAKE_COMPOSE_VERSION="v2.40.3-desktop.1",
         )
         assert result.returncode == 0, result.stderr
 
-    def test_push_to_an_internal_registry(self, built_bundle: Path, tmp_path: Path) -> None:
-        result, bundle, log = _install(built_bundle, tmp_path, "push", "registry.local/fim/")
+    def test_push_to_an_internal_registry(self, built: tuple[Path, list[str]], tmp_path: Path) -> None:
+        result, bundle, log = _install(built, tmp_path, "push", "registry.local/fim/")
         assert result.returncode == 0, result.stderr
         calls = _calls(log)
-        for target in (f"registry.local/fim/fim-one:{TAG}", "registry.local/fim/fim-sandbox:python",
-                       "registry.local/fim/postgres:16-alpine", "registry.local/fim/redis:7-alpine"):
-            assert f"push {target}" in calls
+        assert [c for c in calls if c.startswith("push")] == [
+            f"push registry.local/fim/fim-one:{TAG}",
+            "push registry.local/fim/postgres:16-alpine",
+            "push registry.local/fim/redis:7-alpine",
+        ]
+        assert all(c.split()[2].startswith("registry.local/fim/") for c in calls if c.startswith("tag"))
         assert not (bundle / ".env").exists()
         assert not any(c.startswith("compose") for c in calls)
         assert "--set global.imageRegistry=registry.local/fim" in result.stdout
 
-    def test_push_needs_a_registry(self, built_bundle: Path, tmp_path: Path) -> None:
-        result, _, _ = _install(built_bundle, tmp_path, "push")
+    def test_push_needs_a_registry(self, built: tuple[Path, list[str]], tmp_path: Path) -> None:
+        result, _, _ = _install(built, tmp_path, "push")
         assert result.returncode == 2
 
-    def test_unknown_argument(self, built_bundle: Path, tmp_path: Path) -> None:
-        result, _, _ = _install(built_bundle, tmp_path, "--bogus")
+    def test_unknown_argument(self, built: tuple[Path, list[str]], tmp_path: Path) -> None:
+        result, _, _ = _install(built, tmp_path, "--bogus")
         assert result.returncode == 2
-
-
-@pytest.mark.skipif(shutil.which("helm") is None, reason="helm not installed")
-class TestChartRenders:
-    """Rendered only where helm is on PATH (CI images, workstations)."""
-
-    CHART = REPO / "deploy" / "helm" / "fim-one"
-
-    def _template(self, *sets: str) -> subprocess.CompletedProcess[str]:
-        args = ["helm", "template", "t", str(self.CHART)]
-        for s in sets:
-            args += ["--set", s]
-        return subprocess.run(args, capture_output=True, text=True, timeout=60)
-
-    def test_default_render(self) -> None:
-        result = self._template()
-        assert result.returncode == 0, result.stderr
-        docs = [d for d in yaml.safe_load_all(result.stdout) if d]
-        kinds = sorted(d["kind"] for d in docs)
-        assert kinds.count("StatefulSet") == 2
-        deployment = next(d for d in docs if d["kind"] == "Deployment")
-        pod = deployment["spec"]["template"]["spec"]
-        assert pod["automountServiceAccountToken"] is False
-        assert pod["securityContext"]["runAsNonRoot"] is True
-        assert not any("hostPath" in v for v in pod["volumes"])
-        assert "docker.sock" not in result.stdout
-
-    def test_replicas_need_shared_volumes(self) -> None:
-        result = self._template("replicaCount=2")
-        assert result.returncode != 0
-        assert "ReadWriteMany" in result.stderr

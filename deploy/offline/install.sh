@@ -10,13 +10,19 @@
 #       create .env (first install only) and start the services with
 #       docker compose. Nothing is pulled or downloaded.
 #   ./install.sh push REGISTRY [--dry-run]
-#       For Kubernetes: verify and load the images, tag them as
-#       REGISTRY/<name>:<tag> and push them to that (internal) registry.
+#       For Kubernetes: verify and load the images, tag the application,
+#       PostgreSQL and Redis images as the Helm chart names them
+#       (REGISTRY/fim-one:<tag>, REGISTRY/postgres:16-alpine,
+#       REGISTRY/redis:7-alpine) and push them to that (internal) registry.
 #       Then install helm/fim-one with --set global.imageRegistry=REGISTRY.
 #
 #   --dry-run    run the checks, print every command that changes something
 #                (docker load/tag/push, compose up, the .env written) and
 #                change nothing
+#
+# Images are loaded under the bundle's own names
+# (fim-offline/<name>:<version>-<arch>, listed in images.txt); no existing
+# tag on this host is changed.
 #   --no-start   load the images and create .env, do not start the services
 #   --skip-load  do not load the images (they are loaded already)
 #
@@ -25,8 +31,12 @@
 #
 # .env: on the first install, example.env is copied to .env and a block is
 # appended with new random JWT_SECRET_KEY, CREDENTIAL_ENCRYPTION_KEY and
-# POSTGRES_PASSWORD, COMPOSE_FILE (both compose files) and the settings that
-# avoid network access at runtime. An existing .env is never changed. Set
+# POSTGRES_PASSWORD, COMPOSE_PROJECT_NAME=fim-one, COMPOSE_FILE (both compose
+# files) and the settings that avoid network access at runtime. An existing
+# .env is never changed. Without a .env, if Docker already has volumes of
+# the compose project fim-one (an earlier installation), the script stops:
+# copy that installation's .env here first (see the upgrade steps in
+# docs/deployment/offline-install.mdx). Set
 # LLM_BASE_URL, LLM_API_KEY, LLM_MODEL (and the EMBEDDING_* settings) to
 # your internal model endpoints before or after the first start.
 
@@ -44,7 +54,7 @@ dry_run=0
 start=1
 load=1
 
-usage() { sed -n '2,32p' "${script}"; }
+usage() { sed -n '2,45p' "${script}"; }
 log() { printf '[install] %s\n' "$*"; }
 die() { printf '[install] ERROR: %s\n' "$*" >&2; exit 1; }
 
@@ -107,10 +117,8 @@ random_hex() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
 # The bundle
 # ---------------------------------------------------------------------------
 cd "${bundle}"
-[[ -f images.txt && -f SHA256SUMS ]] || die "images.txt or SHA256SUMS missing: run this script from an unpacked offline bundle"
-# shellcheck disable=SC1091
-source ./bundle.env   # BUNDLE_TAG, BUNDLE_ARCH
-[[ -n "${BUNDLE_TAG:-}" && -n "${BUNDLE_ARCH:-}" ]] || die "bundle.env does not name the tag and architecture"
+[[ -f images.txt && -f SHA256SUMS && -f bundle.env ]] \
+  || die "images.txt, SHA256SUMS or bundle.env missing: run this script from an unpacked offline bundle"
 
 # ---------------------------------------------------------------------------
 # Host checks
@@ -130,6 +138,16 @@ if [[ "${mode}" == "install" ]]; then
   log "Docker Compose ${compose_version}"
 fi
 
+# Verified before anything from the bundle is read or run.
+log "Verifying SHA256SUMS..."
+sha256_check || die "checksum mismatch: the bundle is damaged or incomplete; copy it again"
+log "All files match SHA256SUMS."
+
+BUNDLE_TAG="$(sed -n 's/^BUNDLE_TAG=//p' bundle.env)"
+BUNDLE_ARCH="$(sed -n 's/^BUNDLE_ARCH=//p' bundle.env)"
+[[ "${BUNDLE_TAG}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ && "${BUNDLE_ARCH}" =~ ^(amd64|arm64)$ ]] \
+  || die "bundle.env does not name a valid tag and architecture"
+
 host_arch="$(docker version --format '{{.Server.Arch}}' 2>/dev/null)"
 case "${host_arch}" in
   x86_64) host_arch=amd64 ;;
@@ -139,27 +157,21 @@ if [[ "${mode}" == "install" && "${host_arch}" != "${BUNDLE_ARCH}" ]]; then
   die "this bundle is for ${BUNDLE_ARCH}, the Docker host is ${host_arch}: use the ${host_arch} bundle"
 fi
 
-log "Verifying SHA256SUMS..."
-sha256_check || die "checksum mismatch: the bundle is damaged or incomplete; copy it again"
-log "All files match SHA256SUMS."
-
 # ---------------------------------------------------------------------------
 # Images
 # ---------------------------------------------------------------------------
-# images.txt: <image reference> <tar file under images/> [notes]
-mapfile_compat() {
-  local line
-  refs=()
-  tars=()
-  while read -r line; do
-    [[ -z "${line}" || "${line}" == \#* ]] && continue
-    # shellcheck disable=SC2086
-    set -- ${line}
-    refs+=("$1")
-    tars+=("$2")
-  done < images.txt
-}
-mapfile_compat
+# images.txt: <image> <tar under images/> <arch> <version> <id> <source> <digest>
+refs=()
+tars=()
+sources=()
+while read -r line; do
+  [[ -z "${line}" || "${line}" == \#* ]] && continue
+  # shellcheck disable=SC2086
+  set -- ${line}
+  refs+=("$1")
+  tars+=("$2")
+  sources+=("$6")
+done < images.txt
 
 if [[ "${load}" == "1" ]]; then
   loaded=""
@@ -171,25 +183,22 @@ if [[ "${load}" == "1" ]]; then
   done
 fi
 
-# The application and sandbox images are saved with an architecture suffix;
-# compose (and the sandbox proxy) use the plain names.
-app_src="fim-one:${BUNDLE_TAG}-${BUNDLE_ARCH}"
-sandbox_src="fim-sandbox:python-${BUNDLE_ARCH}"
-run docker tag "${app_src}" "fim-one:${BUNDLE_TAG}"
-run docker tag "${sandbox_src}" "fim-sandbox:python"
-
 if [[ "${mode}" == "push" ]]; then
-  for ref in "${refs[@]}"; do
-    case "${ref}" in
-      "${app_src}") target="${registry}/fim-one:${BUNDLE_TAG}" ;;
-      "${sandbox_src}") target="${registry}/fim-sandbox:python" ;;
-      *) target="${registry}/${ref}" ;;
+  # What the Helm chart runs: the application, PostgreSQL and Redis, under
+  # the names its values.yaml uses. The sandbox images are not used there.
+  for i in "${!refs[@]}"; do
+    case "${sources[$i]}" in
+      fim-one:*) target="${registry}/fim-one:${BUNDLE_TAG}" ;;
+      postgres:*|redis:*) target="${registry}/${sources[$i]}" ;;
+      *) continue ;;
     esac
-    run docker tag "${ref}" "${target}"
+    run docker tag "${refs[$i]}" "${target}"
     run docker push "${target}"
   done
   log "Pushed. Install the chart with:"
-  log "  helm install fim-one ./helm/fim-one --set global.imageRegistry=${registry} --set image.tag=${BUNDLE_TAG}"
+  log "  helm install fim-one ./helm/fim-one --set global.imageRegistry=${registry} --set image.tag=${BUNDLE_TAG} \\"
+  log "    --set secrets.existingSecret=... --set postgresql.auth.existingSecret=... --set redis.auth.existingSecret=..."
+  log "  (keys and passwords are required; see helm/fim-one/README.md \"Keys\")"
   exit 0
 fi
 
@@ -199,8 +208,17 @@ fi
 if [[ -f .env ]]; then
   log ".env exists: left unchanged."
 else
+  # An earlier installation's database, but not its .env: starting now would
+  # put new keys and a new database password in front of the old data.
+  existing="$(docker volume ls -q --filter label=com.docker.compose.project=fim-one 2>/dev/null || true)"
+  if [[ -n "${existing}" ]]; then
+    die "Docker already has volumes of the compose project fim-one ($(tr '\n' ' ' <<<"${existing}")) but this directory has no .env.
+       Copy the .env of that installation here (and its data/ and uploads/), then run ./install.sh again.
+       See \"Upgrade\" in docs/deployment/offline-install.mdx."
+  fi
   block="
 # --- Added by install.sh (offline bundle ${BUNDLE_TAG}, ${BUNDLE_ARCH}) ---
+COMPOSE_PROJECT_NAME=fim-one
 COMPOSE_FILE=docker-compose.yml:docker-compose.offline.yml
 JWT_SECRET_KEY=$(random_hex)
 CREDENTIAL_ENCRYPTION_KEY=$(random_hex)
