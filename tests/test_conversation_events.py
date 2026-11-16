@@ -863,6 +863,7 @@ class TestOtherWriters:
             )
         assert (status, applied) == ("approved", True) and again[1] is False
 
+        assert await ce.drain(world.conversation, timeout=10)
         events = await _log(world.conversation)
         assert [(e.type, e.payload) for e in events] == [
             (
@@ -1777,6 +1778,45 @@ class TestRequestsAreLoggedWhereTheyWereRaised:
     async def test_the_stream_event_of_a_card_is_not_logged_again(self) -> None:
         for name in ("awaiting_confirmation", "awaiting_user_question"):
             assert event_from_sse(name, {"type": name, "confirmation_id": "c"}) is None
+
+
+class TestDecisionDoesNotWaitForTheLog:
+    async def test_the_decision_returns_while_the_log_is_still_being_written(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The caller's session holds a connection: it must not wait there for a second one."""
+        from fim_one.core.assembly.confirmation import record_decision
+
+        request_id = await _pending_request(world, expires_in=600)
+        gate = asyncio.Event()
+        real_append = ce.append_events
+
+        async def _held(*args: Any, **kwargs: Any) -> Any:
+            await gate.wait()
+            return await real_append(*args, **kwargs)
+
+        monkeypatch.setattr(ce, "append_events", _held)
+        async with create_session() as db:
+            status, applied, _ = await asyncio.wait_for(
+                record_decision(
+                    db, confirmation_id=request_id, decision="reject", decided_by=world.owner
+                ),
+                5,
+            )
+            assert (status, applied) == ("rejected", True)
+            assert await _log(world.conversation) == []
+        gate.set()
+        assert await _logged(world.conversation) == [
+            (
+                ce.CONFIRMATION_RESOLVED,
+                {
+                    "confirmation_id": request_id,
+                    "status": "rejected",
+                    "decided_by": world.owner,
+                    "kind": "confirmation",
+                },
+            )
+        ]
 
 
 # ---------------------------------------------------------------------------

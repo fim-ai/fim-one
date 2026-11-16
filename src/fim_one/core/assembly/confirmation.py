@@ -68,7 +68,6 @@ from fim_one.core.conversation_events import (
     QUESTION_ANSWERED,
     QUESTION_ASKED,
     record_after_commit,
-    record_event,
     record_event_soon,
 )
 from fim_one.core.hooks.base import PreToolUseHook
@@ -1064,9 +1063,11 @@ async def record_decision(
         return (None, False, None)
     payload = dict(row.payload) if isinstance(row.payload, dict) else None
     if newly_applied:
-        # After the commit, in a transaction of its own: the decision
-        # stands whether or not the conversation's log takes the entry.
-        await record_event(
+        # After the commit, and written in the background: the decision
+        # stands whether or not the conversation's log takes the entry, and
+        # *db* holds a connection again (the read above), which must not
+        # wait here for a second one.
+        record_event_soon(
             _conversation_of(row),
             CONFIRMATION_RESOLVED,
             {
