@@ -251,6 +251,20 @@ def _refuse_org_email_trust(org_id: str | None, email_trusted: bool | None) -> N
         )
 
 
+def require_ldap_client() -> None:
+    """Refuse an LDAP operation on a deployment without the client library.
+
+    503, with a code of its own: the sign-in method is not available here,
+    which is the operator's to fix, not a fault of the request.
+    """
+    if not sso_ldap.available():
+        raise AppError(
+            "sso_ldap_unavailable",
+            status_code=503,
+            detail="LDAP sign-in is not available on this deployment (ldap3 is not installed)",
+        )
+
+
 async def _authorize(org_id: str | None, user: User, db: AsyncSession) -> None:
     """*user* may manage the providers of *org_id* (``None``: the instance's)."""
     if user.is_admin:
@@ -532,6 +546,8 @@ async def test_identity_provider(
     """Reach the provider with the stored configuration; nobody is signed in."""
     provider = await _load(provider_id, current_user, db)
     config = dict(provider.config or {})
+    if provider.provider_type == "ldap":
+        require_ldap_client()
     try:
         if provider.provider_type == "oidc":
             meta = await oidc_discover(
@@ -578,6 +594,7 @@ async def sync_identity_provider(
     provider = await _load(provider_id, current_user, db)
     if provider.provider_type != "ldap":
         raise AppError("identity_provider_sync_unsupported")
+    require_ldap_client()
 
     links = list(
         (

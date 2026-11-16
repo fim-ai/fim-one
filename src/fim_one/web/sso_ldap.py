@@ -12,6 +12,7 @@ password is an anonymous bind that directories accept.
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 import ssl
 from dataclasses import dataclass
@@ -31,6 +32,11 @@ DEFAULT_SUBJECT_ATTR = "uid"
 DEFAULT_USERNAME_ATTR = "uid"
 DEFAULT_EMAIL_ATTR = "mail"
 DEFAULT_NAME_ATTR = "cn"
+
+
+def available() -> bool:
+    """Whether this deployment has the LDAP client library installed."""
+    return importlib.util.find_spec("ldap3") is not None
 
 
 @dataclass(frozen=True)

@@ -48,7 +48,7 @@ from fim_one.db.models.identity import (
     IdentityProvider,
 )
 from fim_one.db.models.organization import Organization, OrgMembership
-from fim_one.web.api.identity_providers import callback_url, internal_ok
+from fim_one.web.api.identity_providers import callback_url, internal_ok, require_ldap_client
 from fim_one.web.api.oauth import _finish_sign_in, _get_frontend_url, _require_session_user
 from fim_one.web import sso_ldap
 from fim_one.web.audit_events import label_of, record_account
@@ -268,9 +268,13 @@ async def list_sign_in_providers(
     else:
         stmt = stmt.where(IdentityProvider.org_id.is_(None))
     providers = (await db.execute(stmt)).scalars().all()
+    # A directory cannot be asked without the client library: not offered.
+    ldap_available = sso_ldap.available()
     return {
         "providers": [
-            {"id": p.id, "name": p.name, "type": p.provider_type} for p in providers
+            {"id": p.id, "name": p.name, "type": p.provider_type}
+            for p in providers
+            if p.provider_type != "ldap" or ldap_available
         ]
     }
 
@@ -837,6 +841,12 @@ async def ldap_sign_in(
     provider = await _sign_in_provider(db, provider_id)
     if provider is None or provider.provider_type != "ldap":
         raise AppError("sso_provider_unavailable", status_code=404)
+    if not sso_ldap.available():
+        # Not an attempt: the directory cannot be asked from this deployment.
+        if ip_unit is not None:
+            await release_to_window(db, ip_unit)
+            await db.commit()
+        require_ldap_client()
     method = sign_in_method(provider)
     username = body.username.strip()
     config = dict(provider.config or {})

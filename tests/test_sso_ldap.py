@@ -103,6 +103,9 @@ def directory() -> Iterator[Directory]:
     d.add("ada", "ada-password")
     d.add("bob", "bob-password")
     with (
+        # The directory is stood in for; whether ``ldap3`` is installed here
+        # does not matter to these tests.
+        patch.object(sso_ldap, "available", lambda: True),
         patch.object(sso_ldap, "locate", d.locate),
         patch.object(sso_ldap, "verify", d.verify),
         patch.object(sso_ldap, "lookup_subjects", d.lookup_subjects),
@@ -820,3 +823,48 @@ class TestWhatAnEntrySaysIsHeldToWhatIsStored:
         body = (await stage.sign_in("admin", "admin-password")).json()
 
         assert body["user"]["username"] == "ldap_user"
+
+
+class TestADeploymentWithoutTheLdapClient:
+    """``ldap3`` is not installed: a clear 503, not an import error."""
+
+    @pytest.fixture(autouse=True)
+    def _not_installed(self, stage: Stage, monkeypatch: pytest.MonkeyPatch) -> None:
+        # After the stage: its stand-in directory says the client is there.
+        monkeypatch.setattr(sso_ldap, "available", lambda: False)
+
+    async def test_sign_in_test_and_sync_say_so(self, stage: Stage) -> None:
+        answers = [
+            await stage.sign_in("ada", "ada-password", expect=503),
+            await stage.world.call(
+                "POST", f"{_IDP}/{stage.provider.id}/test", by=stage.root, expect=503
+            ),
+            await stage.world.call(
+                "POST", f"{_IDP}/{stage.provider.id}/sync", by=stage.root, expect=503
+            ),
+        ]
+
+        assert {a.json()["error_code"] for a in answers} == {"sso_ldap_unavailable"}
+        # Nor does it use up the client address's attempts.
+        for _ in range(30):
+            await stage.sign_in("ada", "ada-password", expect=503)
+        assert stage.directory.looked_up == [] and stage.directory.internal_ok == []
+        # Not a failed attempt of anyone's.
+        assert await stage.world.logins() == []
+
+    async def test_the_sign_in_page_does_not_offer_the_directory(self, stage: Stage) -> None:
+        offered = (await stage.world.call("GET", f"{_SSO}/providers")).json()["providers"]
+        assert offered == []
+
+    async def test_the_provider_can_still_be_seen_and_edited(self, stage: Stage) -> None:
+        listed = (await stage.world.call("GET", _IDP, by=stage.root)).json()["data"]
+        assert [p["id"] for p in listed] == [stage.provider.id]
+        await stage.world.call(
+            "PATCH", f"{_IDP}/{stage.provider.id}", by=stage.root, json={"is_active": False}
+        )
+
+
+class TestWithTheLdapClient:
+    async def test_the_sign_in_page_offers_the_directory(self, stage: Stage) -> None:
+        offered = (await stage.world.call("GET", f"{_SSO}/providers")).json()["providers"]
+        assert [p["type"] for p in offered] == ["ldap"]
