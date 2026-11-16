@@ -120,3 +120,32 @@ def test_it_follows_the_previous_head_on_the_single_head() -> None:
     assert head == "t04m5a1b2c3d"
     revision = script.get_revision("t04m5a1b2c3d")
     assert revision is not None and revision.down_revision == "d3q6b2c3d4e5"
+
+
+class TestTheCallLogIndex:
+    def test_created_on_an_existing_call_log_and_removed_on_downgrade(
+        self, db: sa.Engine
+    ) -> None:
+        with db.begin() as conn:
+            conn.execute(
+                text(
+                    "CREATE TABLE connector_call_logs (id VARCHAR(36) PRIMARY KEY,"
+                    " connector_id VARCHAR(36), created_at TIMESTAMP)"
+                )
+            )
+
+        def names() -> set[str]:
+            return {str(i["name"]) for i in sa.inspect(db).get_indexes("connector_call_logs")}
+
+        _migrate(db, "upgrade")
+        assert "ix_connector_call_logs_connector_created" in names()
+        _migrate(db, "upgrade")
+        _migrate(db, "downgrade")
+        assert "ix_connector_call_logs_connector_created" not in names()
+
+    def test_the_model_declares_it(self) -> None:
+        table = Base.metadata.tables["connector_call_logs"]
+        (index,) = [
+            i for i in table.indexes if i.name == "ix_connector_call_logs_connector_created"
+        ]
+        assert [c.name for c in index.columns] == ["connector_id", "created_at"]

@@ -159,16 +159,26 @@ async def _alert_on_repeated_failures(
 ) -> None:
     """Raise ``call_failures`` when the resource's last N recorded calls all failed.
 
-    N is :data:`fim_one.core.alerts.CONSECUTIVE_CALL_FAILURES`; the alert
-    names the resource, never the call's arguments or error text.
+    N is :data:`fim_one.core.alerts.CONSECUTIVE_CALL_FAILURES`. The database
+    is asked only when an alert would be raised: someone receives the
+    category and this process has not alerted about the resource within
+    the window (:func:`fim_one.core.alerts.wants_alert`, memory only). The
+    query reads the newest N rows of the resource from the
+    ``(connector_id | mcp_server_id, created_at)`` index. The alert names
+    the resource, never the call's arguments or error text.
     """
     from sqlalchemy import select
 
-    from fim_one.core.alerts import CALL_FAILURES, CONSECUTIVE_CALL_FAILURES, emit_alert
+    from fim_one.core.alerts import (
+        CALL_FAILURES,
+        CONSECUTIVE_CALL_FAILURES,
+        emit_alert,
+        wants_alert,
+    )
     from fim_one.db.models.connector_call_log import ConnectorCallLog
 
     resource_id = mcp_server_id if kind == "mcp" else connector_id
-    if not resource_id:
+    if not resource_id or not wants_alert(CALL_FAILURES, resource_id):
         return
     column = (
         ConnectorCallLog.mcp_server_id if kind == "mcp" else ConnectorCallLog.connector_id
@@ -178,7 +188,7 @@ async def _alert_on_repeated_failures(
             await session.scalars(
                 select(ConnectorCallLog.success)
                 .where(column == resource_id)
-                .order_by(ConnectorCallLog.created_at.desc(), ConnectorCallLog.id.desc())
+                .order_by(ConnectorCallLog.created_at.desc())
                 .limit(CONSECUTIVE_CALL_FAILURES)
             )
         ).all()

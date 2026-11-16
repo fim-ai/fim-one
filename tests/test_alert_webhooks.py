@@ -11,7 +11,7 @@ import socket
 import time
 import uuid
 from collections.abc import Iterator
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 from unittest.mock import MagicMock
 
 import httpx
@@ -606,9 +606,8 @@ class TestSignals:
             }
         ]
 
-    async def test_five_failed_calls_in_a_row_raise_call_failures(
-        self, world: World, raised: list[dict[str, Any]]  # noqa: F811
-    ) -> None:
+    @staticmethod
+    def _recorder(kind: Literal["connector", "database", "mcp"] = "connector") -> Any:
         from fim_one.core.assembly.calls import call_recorder
 
         ctx = MagicMock()
@@ -616,12 +615,36 @@ class TestSignals:
         ctx.binding = None
         ctx.conversation_id = ctx.agent_id = ctx.workflow_run_id = None
         ctx.entry = "chat"
-        record = call_recorder(ctx, kind="connector")
-        call: dict[str, Any] = {
-            "connector_id": "c1", "connector_name": "CRM", "action_name": "list",
-            "request_method": "GET", "request_url": "https://crm.example/api?token=x",
-            "response_status": 500, "error_message": "boom secret",
-        }  # fmt: skip
+        return call_recorder(ctx, kind=kind)
+
+    CALL: ClassVar[dict[str, Any]] = {
+        "connector_id": "c1", "connector_name": "CRM", "action_name": "list",
+        "request_method": "GET", "request_url": "https://crm.example/api?token=x",
+        "response_status": 500, "error_message": "boom secret",
+    }  # fmt: skip
+
+    @staticmethod
+    def _count_call_log_reads(world: World) -> list[str]:  # noqa: F811
+        from sqlalchemy import event
+
+        engine = world.factory.kw["bind"].sync_engine
+        reads: list[str] = []
+
+        def _seen(_conn: Any, _cursor: Any, statement: str, *_args: Any) -> None:
+            text_ = statement.lstrip().upper()
+            if text_.startswith("SELECT") and "CONNECTOR_CALL_LOGS" in text_:
+                reads.append(statement)
+
+        event.listen(engine, "before_cursor_execute", _seen)
+        return reads
+
+    async def test_five_failed_calls_in_a_row_raise_call_failures(
+        self, world: World, raised: list[dict[str, Any]]  # noqa: F811
+    ) -> None:
+        alerts._subscriptions.loaded_at = time.monotonic()
+        alerts._subscriptions.categories = frozenset({alerts.CALL_FAILURES})
+        record = self._recorder()
+        call = self.CALL
 
         await record(**call, success=True)
         for _ in range(alerts.CONSECUTIVE_CALL_FAILURES - 1):
@@ -638,6 +661,45 @@ class TestSignals:
                 "details": {"kind": "connector", "consecutive_failures": 5, "last_status": 500},
             }
         ]
+
+    async def test_nobody_subscribed_means_no_query_after_a_failed_call(
+        self, world: World, raised: list[dict[str, Any]]  # noqa: F811
+    ) -> None:
+        alerts._subscriptions.loaded_at = time.monotonic()
+        alerts._subscriptions.categories = frozenset({alerts.QUOTA_EXHAUSTED})
+        reads = self._count_call_log_reads(world)
+        record = self._recorder()
+        for _ in range(alerts.CONSECUTIVE_CALL_FAILURES + 2):
+            await record(**self.CALL, success=False)
+        assert reads == [] and raised == []
+
+    async def test_a_resource_alerted_within_its_window_is_not_queried_again(
+        self, world: World, raised: list[dict[str, Any]]  # noqa: F811
+    ) -> None:
+        alerts._subscriptions.loaded_at = time.monotonic()
+        alerts._subscriptions.categories = frozenset({alerts.CALL_FAILURES})
+        alerts._recent[(alerts.CALL_FAILURES, "c1")] = time.monotonic()
+        reads = self._count_call_log_reads(world)
+        record = self._recorder()
+        for _ in range(alerts.CONSECUTIVE_CALL_FAILURES):
+            await record(**self.CALL, success=False)
+        assert reads == [] and raised == []
+        # Another resource is still checked.
+        for _ in range(alerts.CONSECUTIVE_CALL_FAILURES):
+            await record(**{**self.CALL, "connector_id": "c9"}, success=False)
+        assert len(reads) == alerts.CONSECUTIVE_CALL_FAILURES
+        assert [a["subject_id"] for a in raised] == ["c9"]
+
+    async def test_an_mcp_server_streak_is_found_too(
+        self, world: World, raised: list[dict[str, Any]]  # noqa: F811
+    ) -> None:
+        alerts._subscriptions.loaded_at = time.monotonic()
+        alerts._subscriptions.categories = frozenset({alerts.CALL_FAILURES})
+        record = self._recorder("mcp")
+        call = {**self.CALL, "connector_id": None, "mcp_server_id": "m1"}
+        for _ in range(alerts.CONSECUTIVE_CALL_FAILURES):
+            await record(**call, success=False)
+        assert [(a["subject_type"], a["subject_id"]) for a in raised] == [("mcp_server", "m1")]
 
     async def test_a_sign_in_lock_raises_login_locked(
         self, world: World, raised: list[dict[str, Any]]  # noqa: F811

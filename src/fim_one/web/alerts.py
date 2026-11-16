@@ -195,6 +195,26 @@ class Alert:
     occurred_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 
+def wants(category: str, subject_id: str) -> bool:
+    """Whether an alert of *category* about *subject_id* would be raised now.
+
+    False when this process knows nobody receives the category, or it
+    alerted about the subject within the window. Lets a signal source skip
+    the work of finding out whether the condition holds (no database
+    query when nobody listens). Memory only: never touches the database.
+    """
+    spec = CATEGORIES.get(category)
+    loaded_at = _subscriptions.loaded_at
+    if spec is None or loaded_at is None:
+        return False
+    now = time.monotonic()
+    stale = now - loaded_at > SUBSCRIPTIONS_TTL_SECONDS
+    if not stale and category not in _subscriptions.categories:
+        return False
+    last = _recent.get((category, subject_id))
+    return last is None or now - last >= spec.window.total_seconds()
+
+
 def emit_alert(
     category: str,
     *,
@@ -508,4 +528,7 @@ def stop_watching() -> None:
 # Code that may not import the web layer raises alerts through
 # ``fim_one.core.alerts``; looked up at call time, so a test can replace
 # :func:`emit_alert`.
-set_alert_sink(lambda category, **fields: emit_alert(category, **fields))
+set_alert_sink(
+    lambda category, **fields: emit_alert(category, **fields),
+    wants=lambda category, subject_id: wants(category, subject_id),
+)

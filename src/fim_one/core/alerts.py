@@ -20,6 +20,7 @@ __all__ = [
     "RETENTION_SWEEP",
     "emit_alert",
     "set_alert_sink",
+    "wants_alert",
 ]
 
 QUOTA_EXHAUSTED = "quota_exhausted"
@@ -32,13 +33,35 @@ BACKGROUND_TASK_EXITED = "background_task_exited"
 CONSECUTIVE_CALL_FAILURES = 5
 
 AlertSink = Callable[..., None]
+WantsAlert = Callable[[str, str], bool]
 _sink: AlertSink | None = None
+_wants: WantsAlert | None = None
 
 
-def set_alert_sink(sink: AlertSink | None) -> None:
-    """Register what delivers alerts (``None`` unregisters it)."""
-    global _sink
+def set_alert_sink(sink: AlertSink | None, *, wants: WantsAlert | None = None) -> None:
+    """Register what delivers alerts (``None`` unregisters it).
+
+    *wants* answers :func:`wants_alert`; without one, nothing is wanted.
+    """
+    global _sink, _wants
     _sink = sink
+    _wants = wants if sink is not None else None
+
+
+def wants_alert(category: str, subject_id: str) -> bool:
+    """Whether an alert about *subject_id* would be raised now (memory only).
+
+    False when no sink is registered, nobody receives *category*, or the
+    subject alerted within its window: a caller skips checking the
+    condition (a database query) when this is False.
+    """
+    check = _wants
+    if check is None:
+        return False
+    try:
+        return bool(check(category, subject_id))
+    except Exception:  # pragma: no cover - a broken check means no alert
+        return False
 
 
 def emit_alert(category: str, **fields: Any) -> None:
