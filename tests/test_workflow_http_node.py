@@ -471,6 +471,37 @@ class TestWhatTheStepKeepsToItself:
         assert result.status == NodeStatus.FAILED
         assert result.error == "HTTP 403: " + "x" * 295 + "***"
 
+    async def test_a_password_in_the_address_is_masked_as_the_client_sent_it(
+        self, monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]
+    ) -> None:
+        """The user-info goes out as ``Authorization: Basic <base64>``; an
+        answer that quotes that header does not show it either."""
+        _serve(
+            monkeypatch,
+            sent,
+            lambda r: httpx.Response(401, text="got " + r.headers["authorization"]),
+        )
+        result, _ = await _run(
+            _node(url="https://u:{{env.PASSWORD}}@api.example.com/x"),
+            VariableStore(env_vars={"PASSWORD": "SECRET1234"}),
+        )
+        assert result.status == NodeStatus.FAILED
+        assert sent[0].headers["authorization"].startswith("Basic ")
+        assert result.error == "HTTP 401: got Basic ***"
+
+    async def test_a_refused_address_built_from_a_value_names_the_host(
+        self, sent: list[httpx.Request]
+    ) -> None:
+        """Where a request would go is no secret (its call record keeps the
+        host too): the refusal says which host it was."""
+        result, _ = await _run(
+            _node(url="https://{{env.LABEL}}.internal/x"),
+            VariableStore(env_vars={"LABEL": "eu-west"}),
+        )
+        assert result.status == NodeStatus.FAILED
+        assert "eu-west.internal" in (result.error or "")
+        assert sent == []
+
     async def test_an_answer_stored_as_output_is_not_masked(
         self, monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]
     ) -> None:

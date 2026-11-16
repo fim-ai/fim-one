@@ -30,13 +30,13 @@ from fim_one.core.security import get_safe_async_client, resolve_and_check
 from .limits import (
     HTTP_DEFAULT_RESPONSE_BYTES,
     HTTP_DEFAULT_TIMEOUT_SECONDS,
-    HTTP_MASKED_VALUE_MIN_CHARS,
     HTTP_MAX_REDIRECTS,
     HTTP_MAX_REQUEST_BODY_BYTES,
     HTTP_MAX_RESPONSE_BYTES,
     HTTP_MAX_TIMEOUT_SECONDS,
     HTTP_RESERVED_HEADERS,
 )
+from .masking import basic_credentials, masked
 from .node_gates import HTTP_REQUEST_DISABLED_DETAIL, http_request_enabled
 from .nodes import (
     _filled_json_text,
@@ -104,25 +104,6 @@ async def _check_address(url: httpx.URL) -> None:
 def _as_filled(value: Any) -> str:
     """A variable's value as the text a reference to it is filled in with."""
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-
-
-def _masked(text: str, filled: set[str]) -> str:
-    """*text* with the values this request was filled in with written ``***``.
-
-    The other side may answer with what it was sent (an error page that
-    quotes the request, an echo of a header), and the step's error text is
-    stored with the run. A value is looked for as it is, as it stands in
-    JSON and as it was percent-encoded into the address.
-    """
-    forms: set[str] = set()
-    for value in filled:
-        if len(value) < HTTP_MASKED_VALUE_MIN_CHARS:
-            continue
-        forms.update((value, json.dumps(value, ensure_ascii=False)[1:-1], quote(value, safe="")))
-    # Longest first: a value that contains another is masked whole.
-    for form in sorted(forms, key=len, reverse=True):
-        text = text.replace(form, "***")
-    return text
 
 
 async def _filled_text(store: VariableStore, written: str, what: str, filled: set[str]) -> str:
@@ -251,6 +232,11 @@ class HttpRequestExecutor:
         if (failed := _missing_identity(node, context, t0)) is not None:
             return failed
 
+        # The values the request was filled in with: written ``***`` in
+        # what the run keeps of an answer (the error text of a 4xx / 5xx,
+        # the previews).
+        filled: set[str] = set()
+
         def failure(error: str) -> NodeResult:
             return NodeResult(
                 node_id=node.id,
@@ -263,8 +249,6 @@ class HttpRequestExecutor:
             return failure(HTTP_REQUEST_DISABLED_DETAIL)
 
         calls: list[dict[str, Any]] = []
-        # The values the request was filled in with, for the error text.
-        filled: set[str] = set()
         try:
             status_code, headers, body = await self._send(node, store, calls, filled)
         except _StepFailed as step_failed:
@@ -292,7 +276,7 @@ class HttpRequestExecutor:
         if status_code >= 400 and node.data.get("fail_on_error_status", True):
             preview = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)
             # Masked before it is cut: a value cut in half would not match.
-            return failure(f"HTTP {status_code}: {_masked(preview, filled)[:_ERROR_BODY_PREVIEW]}")
+            return failure(f"HTTP {status_code}: {masked(preview, filled)[:_ERROR_BODY_PREVIEW]}")
 
         await _store_output(node, store, output)
         await store.set(f"{node.id}.status_code", status_code)
@@ -383,6 +367,10 @@ class HttpRequestExecutor:
                     target = httpx.URL(url)
                 except httpx.InvalidURL:
                     raise _StepFailed("The URL is not a valid http(s) address") from None
+                if target.password:
+                    # The client sends the user-info as ``Authorization:
+                    # Basic``, which an answer can quote back.
+                    filled.add(basic_credentials(target.username, target.password))
                 first_origin = _origin(target)
                 for _hop in range(HTTP_MAX_REDIRECTS + 1):
                     call: dict[str, Any] = {
