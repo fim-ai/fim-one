@@ -1,4 +1,4 @@
-"""Sign-in through a configured identity provider (OIDC, CAS).
+"""Sign-in through a configured identity provider (OIDC, CAS, LDAP).
 
 The browser is sent to the provider and comes back to one fixed address per
 provider; from there it is only ever redirected to the frontend's own
@@ -11,20 +11,23 @@ return without the cookie, or with another state, signs nobody in.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
 import re
 import secrets
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlencode
 
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from fim_one.core.audit import actions
 from fim_one.core.audit import writer as audit
@@ -40,10 +43,20 @@ from fim_one.db.models.identity import (
 from fim_one.db.models.organization import Organization, OrgMembership
 from fim_one.web.api.identity_providers import callback_url
 from fim_one.web.api.oauth import _finish_sign_in, _get_frontend_url, _require_session_user
+from fim_one.web import sso_ldap
 from fim_one.web.audit_events import label_of, record_account
+from fim_one.web.auth import (
+    REFRESH_TOKEN_EXPIRE_DAYS,
+    create_access_token,
+    create_refresh_token,
+    hash_refresh_token,
+)
+from fim_one.web.exceptions import AppError
+from fim_one.web.schemas.auth import TokenResponse
 from fim_one.web.services.default_plan import get_default_plan_id
 from fim_one.web.services.identity import find_identity, identity_of_user, link_identity
 from fim_one.web.services.user_deletion import is_reserved_username
+from fim_one.web.services.verification_codes import claim_from_window, release_to_window
 from fim_one.web.sso import (
     SSOError,
     SSOIdentity,
@@ -654,3 +667,153 @@ async def cas_single_logout(
     )
     await _upstream_logout(db, provider, links, "CAS single logout")
     return JSONResponse({})
+
+
+# ---------------------------------------------------------------------------
+# LDAP: a username and a password, checked by the directory
+# ---------------------------------------------------------------------------
+
+
+class LdapSignInRequest(BaseModel):
+    username: str = Field(..., min_length=1, max_length=255)
+    password: str = Field(..., min_length=1, max_length=1000)
+
+
+@router.post("/{provider_id}/ldap", response_model=None)
+async def ldap_sign_in(
+    provider_id: str,
+    body: LdapSignInRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> TokenResponse | JSONResponse:
+    """Sign in with a directory username and password.
+
+    Answers like the password sign-in: tokens, or the 2FA hand-off for an
+    account with a second factor. Failed attempts are limited per client
+    address (shared with the password sign-in) and per username at this
+    provider; a username over its limit is answered like a wrong password.
+    """
+    from fim_one.web.api.auth import (
+        _account_password_rule,
+        _admit_password_attempt_from_client,
+        _build_token_response,
+        _create_2fa_temp_token,
+        _record_login,
+    )
+
+    ip_unit = await _admit_password_attempt_from_client(db, request)
+    provider = await _sign_in_provider(db, provider_id)
+    if provider is None or provider.provider_type != "ldap":
+        raise AppError("sso_provider_unavailable", status_code=404)
+    method = sign_in_method(provider)
+    username = body.username.strip()
+
+    limit, window = _account_password_rule()
+    name_unit: str | None = None
+    if limit:
+        name_unit = await claim_from_window(
+            db,
+            scope="sso-ldap",
+            key=f"{provider.id}:{username.casefold()}",
+            limit=limit,
+            window=window,
+        )
+        await db.commit()
+        if name_unit is None:
+            await _record_login(
+                db,
+                request,
+                None,
+                success=False,
+                method=method,
+                failure_reason="account_locked",
+                email=username,
+            )
+            raise AppError("invalid_credentials", status_code=401)
+
+    async def _hand_back() -> None:
+        """The attempt did not fail: it does not count against either limit."""
+        for unit in (ip_unit, name_unit):
+            if unit is not None:
+                await release_to_window(db, unit)
+
+    try:
+        identity = await asyncio.to_thread(
+            sso_ldap.authenticate,
+            dict(provider.config or {}),
+            provider.secret,
+            username,
+            body.password,
+        )
+    except SSOError as exc:
+        logger.warning("LDAP sign-in: provider %s unavailable: %s", provider.id, exc.detail)
+        await _hand_back()
+        await db.commit()
+        raise AppError("sso_provider_error", status_code=502) from exc
+    if identity is None:
+        await _record_login(
+            db,
+            request,
+            None,
+            success=False,
+            method=method,
+            failure_reason="wrong_password",
+            email=username,
+        )
+        raise AppError("invalid_credentials", status_code=401)
+
+    await _hand_back()
+    try:
+        user = await resolve_user(db, provider, identity)
+    except SignInRefused as refused:
+        await db.rollback()
+        await _record_login(
+            db,
+            request,
+            None,
+            success=False,
+            method=method,
+            failure_reason=refused.code,
+            email=identity.email or username,
+        )
+        raise AppError(refused.code, status_code=403) from refused
+
+    if not user.is_active:
+        # Nothing added above (a link made by address) is kept.
+        refused_id = user.id
+        await db.rollback()
+        refused_user = await db.get(User, refused_id)
+        await _record_login(
+            db, request, refused_user, success=False, method=method, failure_reason="account_disabled"
+        )
+        raise AppError("account_disabled", status_code=403)
+
+    if user.totp_enabled:
+        await db.commit()
+        await _record_login(
+            db,
+            request,
+            user,
+            success=False,
+            method=method,
+            failure_reason=audit.PENDING_SECOND_FACTOR,
+        )
+        return JSONResponse(
+            content={
+                "requires_2fa": True,
+                "temp_token": _create_2fa_temp_token(user.id, method=method),
+            }
+        )
+
+    access = create_access_token(user.id, user.email)
+    refresh = create_refresh_token(user.id, user.email)
+    user.refresh_token = hash_refresh_token(refresh)
+    user.refresh_token_expires_at = datetime.now(UTC) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
+    await db.commit()
+    await _record_login(db, request, user, success=True, method=method)
+    user = (
+        await db.execute(
+            select(User).options(selectinload(User.oauth_bindings)).where(User.id == user.id)
+        )
+    ).scalar_one()
+    return _build_token_response(user, access, refresh)

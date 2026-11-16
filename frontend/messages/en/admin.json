@@ -633,6 +633,7 @@
       "identity_provider__create": "Create Identity Provider",
       "identity_provider__update": "Update Identity Provider",
       "identity_provider__delete": "Delete Identity Provider",
+      "identity_provider__sync": "Sync Identity Provider",
       "auth__register": "Register Account",
       "auth__setup_admin": "First-Time Admin Setup",
       "auth__password_change": "Change Password",

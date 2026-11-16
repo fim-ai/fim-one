@@ -183,6 +183,10 @@ ORG_MEMBER_REMOVE = "org.member_remove"
 IDENTITY_PROVIDER_CREATE = "identity_provider.create"
 IDENTITY_PROVIDER_UPDATE = "identity_provider.update"
 IDENTITY_PROVIDER_DELETE = "identity_provider.delete"
+# The accounts linked to an LDAP provider were checked against the
+# directory; the detail says how many were checked, missing and disabled.
+# Each account disabled leaves its own ``user.disable``.
+IDENTITY_PROVIDER_SYNC = "identity_provider.sync"
 
 # -- Channels and credentials -------------------------------------------------
 # No record holds a credential: a config key or a secret field says only

@@ -1,0 +1,480 @@
+"""LDAP sign-in and directory sync, with the directory stood in for.
+
+What the directory itself does (bind, search, escaping on the wire) is in
+``test_sso_ldap_live.py``, against a real OpenLDAP.
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Iterator
+from dataclasses import dataclass, field
+from typing import Any
+from unittest.mock import patch
+
+import pyotp
+import pytest
+from sqlalchemy import select
+
+from fim_one.db.models import User
+from fim_one.db.models.identity import ExternalIdentity, IdentityProvider
+from fim_one.db.models.organization import Organization
+from fim_one.web import sso_ldap
+from fim_one.web.sso import SSOError, SSOIdentity
+from tests.audit.harness import World, world  # noqa: F401
+from tests.totp import current_code
+
+_SSO = "/api/auth/sso"
+_IDP = "/api/identity-providers"
+_BIND_PASSWORD = "service-account-password"
+_CONFIG = {
+    "server_url": "ldaps://ldap.example.test",
+    "bind_dn": "cn=svc,dc=acme,dc=test",
+    "user_base_dn": "ou=people,dc=acme,dc=test",
+}
+
+
+@dataclass
+class Directory:
+    """Who is in the directory, and with which password."""
+
+    people: dict[str, tuple[str, SSOIdentity]] = field(default_factory=dict)
+    down: bool = False
+    asked: list[tuple[str, str]] = field(default_factory=list)
+
+    def add(self, username: str, password: str = "pw-of-" + "x", **fields: Any) -> None:
+        self.people[username] = (
+            password,
+            SSOIdentity(
+                subject=username,
+                username=username,
+                email=fields.get("email", f"{username}@example.test"),
+                email_verified=True,
+                display_name=fields.get("display_name", username.title()),
+            ),
+        )
+
+    def authenticate(
+        self, config: dict[str, Any], secret: str | None, username: str, password: str
+    ) -> SSOIdentity | None:
+        self.asked.append((username, password))
+        assert config["user_base_dn"] == _CONFIG["user_base_dn"] and secret == _BIND_PASSWORD
+        if self.down:
+            raise SSOError("sso_provider_error", "directory unreachable")
+        entry = self.people.get(username)
+        return entry[1] if entry is not None and entry[0] == password else None
+
+    def lookup_subjects(
+        self, config: dict[str, Any], secret: str | None, subjects: list[str]
+    ) -> dict[str, SSOIdentity | None]:
+        if self.down:
+            raise SSOError("sso_provider_error", "directory unreachable")
+        if not self.people:
+            raise SSOError("sso_provider_error", "the directory returned no user entry at all")
+        return {s: (self.people[s][1] if s in self.people else None) for s in subjects}
+
+    def probe(self, config: dict[str, Any], secret: str | None) -> int:
+        if self.down:
+            raise SSOError("sso_provider_error", "directory unreachable")
+        return len(self.people)
+
+
+@pytest.fixture()
+def directory() -> Iterator[Directory]:
+    d = Directory()
+    d.add("ada", "ada-password")
+    d.add("bob", "bob-password")
+    with (
+        patch.object(sso_ldap, "authenticate", d.authenticate),
+        patch.object(sso_ldap, "lookup_subjects", d.lookup_subjects),
+        patch.object(sso_ldap, "probe", d.probe),
+    ):
+        yield d
+
+
+@dataclass
+class Stage:
+    world: World
+    root: User
+    acme: Organization
+    provider: IdentityProvider
+    directory: Directory
+
+    async def sign_in(self, username: str, password: str, expect: Any = 200) -> Any:
+        return await self.world.call(
+            "POST",
+            f"{_SSO}/{self.provider.id}/ldap",
+            json={"username": username, "password": password},
+            expect=expect,
+        )
+
+    async def user(self, username: str) -> User:
+        async with self.world.factory() as db:
+            return (await db.execute(select(User).where(User.username == username))).scalar_one()
+
+    async def set(self, **fields: Any) -> None:
+        async with self.world.factory() as db:
+            row = await db.get(IdentityProvider, self.provider.id)
+            assert row is not None
+            for key, value in fields.items():
+                setattr(row, key, value)
+            await db.commit()
+
+
+@pytest.fixture()
+async def stage(world: World, directory: Directory) -> AsyncIterator[Stage]:
+    root = await world.user("root", admin=True)
+    acme = await world.org("Acme", root)
+    provider = IdentityProvider(
+        org_id=None,
+        name="Acme Directory",
+        provider_type="ldap",
+        config=dict(_CONFIG),
+        secret=_BIND_PASSWORD,
+        allow_signup=True,
+    )
+    await world.add(provider)
+    yield Stage(world, root, acme, provider, directory)
+
+
+def _login(row: Any) -> tuple[Any, ...]:
+    return (row.user_id, row.email, row.method, row.success, row.failure_reason)
+
+
+class TestSignIn:
+    async def test_the_right_password_creates_the_account_and_signs_in(
+        self, stage: Stage
+    ) -> None:
+        body = (await stage.sign_in("ada", "ada-password")).json()
+
+        assert body["access_token"] and body["refresh_token"]
+        assert body["user"]["username"] == "ada"
+        assert body["user"]["oauth_bindings"][0]["provider"] == stage.provider.id
+        ada = await stage.user("ada")
+        assert (ada.email, ada.display_name, ada.password_hash) == ("ada@example.test", "Ada", None)
+        (row,) = await stage.world.logins()
+        assert _login(row) == (ada.id, "ada@example.test", "sso:ldap", True, None)
+        await stage.world.one("auth.sso_signup", actor=ada, target=("user", ada.id))
+
+        again = (await stage.sign_in("ada", "ada-password")).json()
+        assert again["user"]["id"] == ada.id
+        async with stage.world.factory() as db:
+            assert len((await db.execute(select(ExternalIdentity))).scalars().all()) == 1
+
+    async def test_a_wrong_password_or_an_unknown_name_is_one_answer(self, stage: Stage) -> None:
+        wrong = await stage.sign_in("ada", "not-it", expect=401)
+        unknown = await stage.sign_in("nobody", "x", expect=401)
+
+        assert wrong.json()["error_code"] == unknown.json()["error_code"] == "invalid_credentials"
+        rows = await stage.world.logins()
+        # What was typed as the username is not an address and is not kept.
+        assert [_login(r)[2:] for r in rows] == [("sso:ldap", False, "wrong_password")] * 2
+        assert all(r.user_id is None and "ada" not in (r.email or "") for r in rows)
+        async with stage.world.factory() as db:
+            assert [u.username for u in (await db.execute(select(User))).scalars()] == ["root"]
+
+    async def test_an_empty_password_never_reaches_the_directory(self, stage: Stage) -> None:
+        await stage.sign_in("ada", "", expect=422)
+        assert stage.directory.asked == []
+
+    async def test_a_username_is_locked_after_too_many_failures(
+        self, stage: Stage, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("AUTH_LOGIN_FAILURES_PER_ACCOUNT", "3")
+        for _ in range(3):
+            await stage.sign_in("ada", "guess", expect=401)
+
+        # The fourth attempt is refused without asking the directory, even
+        # with the right password, and reads like a wrong one.
+        asked = len(stage.directory.asked)
+        locked = await stage.sign_in("ada", "ada-password", expect=401)
+
+        assert locked.json()["error_code"] == "invalid_credentials"
+        assert len(stage.directory.asked) == asked
+        assert _login((await stage.world.logins())[-1])[4] == "account_locked"
+        # Another name is not affected.
+        await stage.sign_in("bob", "bob-password")
+
+    async def test_a_right_password_does_not_use_up_the_attempts(
+        self, stage: Stage, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("AUTH_LOGIN_FAILURES_PER_ACCOUNT", "2")
+        for _ in range(5):
+            await stage.sign_in("ada", "ada-password")
+
+    async def test_the_client_address_limit_applies(
+        self, stage: Stage, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("AUTH_LOGIN_FAILURES_PER_IP_HOUR", "2")
+        await stage.sign_in("ada", "guess", expect=401)
+        await stage.sign_in("bob", "guess", expect=401)
+        refused = await stage.sign_in("ada", "ada-password", expect=429)
+        assert refused.json()["error_code"] == "too_many_login_attempts"
+
+    async def test_the_second_factor_is_still_asked_for(self, stage: Stage) -> None:
+        await stage.sign_in("ada", "ada-password")
+        secret = pyotp.random_base32()
+        async with stage.world.factory() as db:
+            ada = (await db.execute(select(User).where(User.username == "ada"))).scalar_one()
+            ada.totp_enabled, ada.totp_secret = True, secret
+            await db.commit()
+
+        handed = (await stage.sign_in("ada", "ada-password")).json()
+
+        assert handed.keys() == {"requires_2fa", "temp_token"}
+        done = await stage.world.call(
+            "POST",
+            "/api/auth/login/verify-2fa",
+            json={"temp_token": handed["temp_token"], "code": current_code(secret)},
+        )
+        assert done.json()["access_token"]
+        assert _login((await stage.world.logins())[-1])[2:] == ("sso:ldap", True, None)
+
+    async def test_a_disabled_account_does_not_sign_in(self, stage: Stage) -> None:
+        await stage.sign_in("ada", "ada-password")
+        async with stage.world.factory() as db:
+            ada = (await db.execute(select(User).where(User.username == "ada"))).scalar_one()
+            ada.is_active = False
+            await db.commit()
+
+        refused = await stage.sign_in("ada", "ada-password", expect=403)
+        assert refused.json()["error_code"] == "account_disabled"
+
+    async def test_without_signup_an_unknown_person_is_refused(self, stage: Stage) -> None:
+        await stage.set(allow_signup=False)
+        refused = await stage.sign_in("ada", "ada-password", expect=403)
+        assert refused.json()["error_code"] == "sso_account_not_found"
+
+    async def test_a_trusted_directory_matches_an_existing_account_by_address(
+        self, stage: Stage
+    ) -> None:
+        existing = await stage.world.user("ada")
+        await stage.set(email_trusted=True, allow_signup=False)
+
+        body = (await stage.sign_in("ada", "ada-password")).json()
+        assert body["user"]["id"] == existing.id
+
+    async def test_an_untrusted_directory_does_not(self, stage: Stage) -> None:
+        existing = await stage.world.user("ada")
+        body = (await stage.sign_in("ada", "ada-password")).json()
+        assert body["user"]["id"] != existing.id
+
+    async def test_the_directory_being_down_is_not_a_wrong_password(self, stage: Stage) -> None:
+        stage.directory.down = True
+        refused = await stage.sign_in("ada", "ada-password", expect=502)
+        assert refused.json()["error_code"] == "sso_provider_error"
+        assert await stage.world.logins() == []
+
+    async def test_only_an_active_ldap_provider_takes_a_password(self, stage: Stage) -> None:
+        oidc = IdentityProvider(
+            name="K", provider_type="oidc", config={"issuer": "https://i.example.test"}
+        )
+        await stage.world.add(oidc)
+        await stage.world.call(
+            "POST", f"{_SSO}/{oidc.id}/ldap", json={"username": "a", "password": "b"}, expect=404
+        )
+        await stage.set(is_active=False)
+        await stage.sign_in("ada", "ada-password", expect=404)
+        # And an LDAP provider has no redirect to follow.
+        await stage.set(is_active=True)
+        response = await stage.world.call(
+            "GET", f"{_SSO}/{stage.provider.id}/authorize", expect=302
+        )
+        assert "error=sso_provider_unavailable" in response.headers["location"]
+
+
+class TestSync:
+    async def _sync(self, stage: Stage, by: User, expect: Any = 200) -> Any:
+        return await stage.world.call(
+            "POST", f"{_IDP}/{stage.provider.id}/sync", by=by, expect=expect
+        )
+
+    async def test_an_account_gone_from_the_directory_is_disabled_and_signed_out(
+        self, stage: Stage
+    ) -> None:
+        ada_tokens = (await stage.sign_in("ada", "ada-password")).json()
+        bob_tokens = (await stage.sign_in("bob", "bob-password")).json()
+        del stage.directory.people["ada"]
+        stage.directory.add("bob", "bob-password", email="robert@example.test")
+
+        result = (await self._sync(stage, stage.root)).json()["data"]
+
+        assert result == {"checked": 2, "missing": 1, "disabled": 1}
+        ada, bob = await stage.user("ada"), await stage.user("bob")
+        assert (ada.is_active, bob.is_active) == (False, True)
+        await stage.world.call(
+            "GET",
+            "/api/auth/me",
+            headers={"Authorization": f"Bearer {ada_tokens['access_token']}"},
+            expect=(401, 403),
+        )
+        await stage.world.call(
+            "GET", "/api/auth/me", headers={"Authorization": f"Bearer {bob_tokens['access_token']}"}
+        )
+        row = await stage.world.one("user.disable", actor=stage.root, target=("user", ada.id))
+        assert "identity provider sync" in (row.detail or "")
+        summary = await stage.world.one(
+            "identity_provider.sync",
+            actor=stage.root,
+            target=("identity_provider", stage.provider.id),
+        )
+        assert summary.detail == "checked 2, missing 1, disabled 1"
+        async with stage.world.factory() as db:
+            link = (
+                await db.execute(select(ExternalIdentity).where(ExternalIdentity.user_id == bob.id))
+            ).scalar_one()
+        # The link is refreshed; the account's own address is not touched.
+        assert link.email == "robert@example.test" and link.last_synced_at is not None
+        assert bob.email == "bob@example.test"
+        # The password no longer works either.
+        refused = await stage.sign_in("ada", "ada-password", expect=401)
+        assert refused.json()["error_code"] == "invalid_credentials"
+
+    async def test_a_platform_administrator_is_never_disabled_by_a_sync(
+        self, stage: Stage
+    ) -> None:
+        await stage.world.add(
+            ExternalIdentity(user_id=stage.root.id, provider_id=stage.provider.id, subject="gone")
+        )
+        result = (await self._sync(stage, stage.root)).json()["data"]
+
+        assert result == {"checked": 1, "missing": 1, "disabled": 0}
+        assert (await stage.user("root")).is_active is True
+
+    async def test_a_directory_that_cannot_be_asked_changes_nothing(self, stage: Stage) -> None:
+        await stage.sign_in("ada", "ada-password")
+        stage.directory.down = True
+        refused = await self._sync(stage, stage.root, expect=502)
+        assert refused.json()["error_code"] == "identity_provider_unreachable"
+
+        # Nor does one that answers with no user at all (a wrong base DN).
+        stage.directory.down = False
+        stage.directory.people.clear()
+        await self._sync(stage, stage.root, expect=502)
+
+        assert (await stage.user("ada")).is_active is True
+        assert await stage.world.events("user.disable") == []
+
+    async def test_only_a_platform_administrator_may_sync(self, stage: Stage) -> None:
+        ann = await stage.world.user("ann")
+        org = await stage.world.org("Globex", ann)
+        await stage.set(org_id=org.id)
+
+        # Not even the owner of the organization the provider belongs to:
+        # disabling an account reaches beyond the organization.
+        await self._sync(stage, ann, expect=403)
+        await stage.world.call("POST", f"{_IDP}/{stage.provider.id}/sync", expect=(401, 403))
+
+    async def test_only_ldap_providers_sync(self, stage: Stage) -> None:
+        await stage.set(provider_type="cas")
+        refused = await self._sync(stage, stage.root, expect=400)
+        assert refused.json()["error_code"] == "identity_provider_sync_unsupported"
+
+
+class TestConfiguration:
+    def _body(self, org_id: str | None, **config: str) -> dict[str, Any]:
+        return {
+            "org_id": org_id,
+            "name": "Directory",
+            "provider_type": "ldap",
+            "config": {**_CONFIG, **config},
+            "secret": _BIND_PASSWORD,
+        }
+
+    async def test_create_test_and_never_return_the_bind_password(self, stage: Stage) -> None:
+        created = (
+            await stage.world.call(
+                "POST",
+                _IDP,
+                by=stage.root,
+                json=self._body(None, user_filter="(&(objectClass=person)(uid={username}))"),
+            )
+        ).json()["data"]
+        assert created["has_secret"] is True and _BIND_PASSWORD not in str(created)
+
+        tested = (
+            await stage.world.call("POST", f"{_IDP}/{created['id']}/test", by=stage.root)
+        ).json()["data"]
+        assert tested == {"ok": True, "entries": 2}
+
+    @pytest.mark.parametrize(
+        ("field_name", "value", "code"),
+        [
+            ("server_url", "http://ldap.example.test", "identity_provider_url_blocked"),
+            ("server_url", "ldap://127.0.0.1:389", "identity_provider_url_blocked"),
+            ("server_url", "ldap://10.1.2.3", "identity_provider_url_blocked"),
+            ("server_url", "ldap://ldap.example.test/dc=x??sub", "identity_provider_url_blocked"),
+            ("user_filter", "(uid=ada)", "identity_provider_config_invalid"),
+            ("user_filter", "uid={username}", "identity_provider_config_invalid"),
+            ("user_filter", "(uid={username}))(|(uid=*)", "identity_provider_config_invalid"),
+            ("active_filter", "objectClass=person", "identity_provider_config_invalid"),
+            ("start_tls", "yes", "identity_provider_config_invalid"),
+        ],
+    )
+    async def test_refused_settings(
+        self, stage: Stage, field_name: str, value: str, code: str
+    ) -> None:
+        refused = await stage.world.call(
+            "POST", _IDP, by=stage.root, json=self._body(None, **{field_name: value}), expect=400
+        )
+        assert refused.json()["error_code"] == code
+        assert refused.json()["error_args"] == {"field": field_name}
+
+    async def test_the_bind_password_is_required(self, stage: Stage) -> None:
+        body = self._body(None)
+        body["secret"] = ""
+        refused = await stage.world.call("POST", _IDP, by=stage.root, json=body, expect=400)
+        assert refused.json()["error_args"] == {"field": "secret"}
+
+    async def test_an_internal_directory_the_operator_named_is_accepted(
+        self, stage: Stage, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("SSO_INTERNAL_HOSTS", "10.1.2.3:389")
+        await stage.world.call(
+            "POST", _IDP, by=stage.root, json=self._body(None, server_url="ldap://10.1.2.3")
+        )
+        await stage.world.call(
+            "POST",
+            _IDP,
+            by=stage.root,
+            json=self._body(None, server_url="ldaps://10.1.2.3"),
+            expect=400,
+        )
+
+
+class TestFilter:
+    """The username is data in the search filter, never part of it."""
+
+    @pytest.fixture(autouse=True)
+    def _needs_ldap3(self) -> None:
+        pytest.importorskip("ldap3")
+
+    @pytest.mark.parametrize(
+        ("username", "expected"),
+        [
+            ("ada", "(uid=ada)"),
+            ("*", r"(uid=\2a)"),
+            ("ada)(uid=*", r"(uid=ada\29\28uid=\2a)"),
+            ("a\\b", r"(uid=a\5cb)"),
+            ("a\x00b", r"(uid=a\00b)"),
+        ],
+    )
+    def test_special_characters_are_escaped(self, username: str, expected: str) -> None:
+        assert sso_ldap.user_search_filter({}, username) == expected
+
+    def test_the_active_filter_is_anded_in(self) -> None:
+        config = {
+            "user_filter": "(&(objectClass=person)(sAMAccountName={username}))",
+            "active_filter": "(!(userAccountControl:1.2.840.113556.1.4.803:=2))",
+        }
+        assert sso_ldap.user_search_filter(config, "ada") == (
+            "(&(&(objectClass=person)(sAMAccountName=ada))"
+            "(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
+        )
+
+    def test_a_placeholder_other_than_the_username_is_left_as_text(self) -> None:
+        config = {"user_filter": "(uid={username}{0}{username.__class__})"}
+        assert sso_ldap.user_search_filter(config, "a") == "(uid=a{0}{username.__class__})"
+
+    def test_no_username_or_no_password_asks_nothing(self) -> None:
+        assert sso_ldap.authenticate(_CONFIG, _BIND_PASSWORD, "ada", "") is None
+        assert sso_ldap.authenticate(_CONFIG, _BIND_PASSWORD, "", "x") is None

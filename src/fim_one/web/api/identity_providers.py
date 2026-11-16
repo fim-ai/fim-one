@@ -1,4 +1,4 @@
-"""Administration of configured identity providers (OIDC, CAS).
+"""Administration of configured identity providers (OIDC, CAS, LDAP).
 
 A provider belongs to one organization or, with no organization, serves the
 whole instance. Administrators of the organization manage its providers;
@@ -15,7 +15,9 @@ The stored secret is never returned; a response says only whether one is set.
 
 from __future__ import annotations
 
+import asyncio
 import os
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -38,11 +40,12 @@ from fim_one.web.api.oauth import _require_session_user
 from fim_one.web.auth import require_org_admin
 from fim_one.web.exceptions import AppError
 from fim_one.web.schemas.common import ApiResponse
+from fim_one.web import sso_ldap
 from fim_one.web.sso import SSOError, cas_probe, check_provider_url, oidc_discover
 
 router = APIRouter(prefix="/api/identity-providers", tags=["identity-providers"])
 
-ProviderType = Literal["oidc", "cas"]
+ProviderType = Literal["oidc", "cas", "ldap"]
 
 # Per type: the config keys accepted, and which of them are required.
 _CONFIG_KEYS: dict[str, dict[str, bool]] = {
@@ -56,6 +59,18 @@ _CONFIG_KEYS: dict[str, dict[str, bool]] = {
     },
     "cas": {
         "server_url": True,
+        "email_attr": False,
+        "name_attr": False,
+    },
+    "ldap": {
+        "server_url": True,
+        "bind_dn": True,
+        "user_base_dn": True,
+        "user_filter": False,
+        "active_filter": False,
+        "start_tls": False,
+        "subject_attr": False,
+        "username_attr": False,
         "email_attr": False,
         "name_attr": False,
     },
@@ -132,13 +147,18 @@ def _clean_config(provider_type: str, config: dict[str, Any]) -> dict[str, str]:
             continue
         cleaned[key] = cleaned[key].rstrip("/")
         try:
-            check_provider_url(cleaned[key])
+            if provider_type == "ldap":
+                sso_ldap.check_ldap_url(cleaned[key])
+            else:
+                check_provider_url(cleaned[key])
         except ValueError as exc:
             raise AppError(
                 "identity_provider_url_blocked",
                 detail=str(exc),
                 detail_args={"field": key},
             ) from exc
+    if provider_type == "ldap":
+        _check_ldap_config(cleaned)
     if provider_type == "oidc" and "scopes" in cleaned:
         if "openid" not in cleaned["scopes"].split():
             raise AppError(
@@ -147,6 +167,26 @@ def _clean_config(provider_type: str, config: dict[str, Any]) -> dict[str, str]:
                 detail_args={"field": "scopes"},
             )
     return cleaned
+
+
+def _check_ldap_config(cleaned: dict[str, str]) -> None:
+    def refuse(field: str, why: str) -> AppError:
+        return AppError(
+            "identity_provider_config_invalid", detail=why, detail_args={"field": field}
+        )
+
+    if "user_filter" in cleaned:
+        try:
+            sso_ldap.check_filter_template(cleaned["user_filter"])
+        except ValueError as exc:
+            raise refuse("user_filter", str(exc)) from exc
+    if "active_filter" in cleaned:
+        try:
+            sso_ldap.check_single_filter(cleaned["active_filter"])
+        except ValueError as exc:
+            raise refuse("active_filter", str(exc)) from exc
+    if cleaned.get("start_tls", "false") not in ("true", "false"):
+        raise refuse("start_tls", "start_tls is true or false")
 
 
 async def _authorize(org_id: str | None, user: User, db: AsyncSession) -> None:
@@ -270,11 +310,19 @@ async def create_identity_provider(
     if (body.allow_signup or body.email_trusted) and not current_user.is_admin:
         raise AppError("identity_provider_flag_requires_admin", status_code=403)
 
+    config = _clean_config(body.provider_type, body.config)
+    if body.provider_type == "ldap" and not body.secret:
+        # The service account's password: without it nobody can be looked up.
+        raise AppError(
+            "identity_provider_config_invalid",
+            detail="The bind password is required",
+            detail_args={"field": "secret"},
+        )
     provider = IdentityProvider(
         org_id=body.org_id,
         name=body.name.strip(),
         provider_type=body.provider_type,
-        config=_clean_config(body.provider_type, body.config),
+        config=config,
         secret=body.secret or None,
         is_active=body.is_active,
         allow_signup=body.allow_signup,
@@ -398,9 +446,101 @@ async def test_identity_provider(
                 "issuer": meta.get("issuer"),
                 "single_logout": bool(meta.get("end_session_endpoint")),
             }
+        elif provider.provider_type == "ldap":
+            entries = await asyncio.to_thread(sso_ldap.probe, config, provider.secret)
+            result = {"ok": True, "entries": entries}
         else:
             await cas_probe(config)
             result = {"ok": True}
     except SSOError as exc:
         result = {"ok": False, "error": exc.code, "detail": exc.detail[:300]}
     return ApiResponse(data=result)
+
+
+@router.post("/{provider_id}/sync", response_model=ApiResponse)
+async def sync_identity_provider(
+    provider_id: str,
+    current_user: User = Depends(_require_session_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Check every linked account against the directory (LDAP).
+
+    An account whose entry is gone, moved out of the base or no longer
+    passes the active filter is disabled here and its sessions are ended;
+    the others get their link's address and name refreshed. Platform
+    administrators are never disabled this way. Nothing is created: a new
+    person in the directory gets an account at their first sign-in.
+
+    Disabling an account reaches beyond the provider's organization, so
+    this is for platform administrators only. If the directory cannot be
+    asked, or returns no user entry at all, nothing is changed.
+    """
+    if not current_user.is_admin:
+        raise AppError("admin_required", status_code=403, detail="Admin access required")
+    provider = await _load(provider_id, current_user, db)
+    if provider.provider_type != "ldap":
+        raise AppError("identity_provider_sync_unsupported")
+
+    links = list(
+        (
+            await db.execute(
+                select(ExternalIdentity).where(ExternalIdentity.provider_id == provider.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    try:
+        found = await asyncio.to_thread(
+            sso_ldap.lookup_subjects,
+            dict(provider.config or {}),
+            provider.secret,
+            [link.subject for link in links],
+        )
+    except SSOError as exc:
+        raise AppError(
+            "identity_provider_unreachable", status_code=502, detail=exc.detail[:300]
+        ) from exc
+
+    now = datetime.now(UTC)
+    disabled: list[str] = []
+    missing = 0
+    for link in links:
+        entry = found.get(link.subject)
+        link.last_synced_at = now
+        if entry is not None:
+            if entry.email:
+                link.email = entry.email
+            if entry.display_name:
+                link.display_name = entry.display_name[:100]
+            continue
+        missing += 1
+        user = await db.get(User, link.user_id)
+        if user is None or not user.is_active or user.is_admin:
+            continue
+        user.is_active = False
+        user.refresh_token = None
+        user.refresh_token_expires_at = None
+        user.tokens_invalidated_at = now
+        disabled.append(user.id)
+        await audit.record(
+            "user.disable",
+            actor=audit.actor_of(current_user),
+            org_id=provider.org_id,
+            target_type="user",
+            target_id=user.id,
+            target_label=user.username or user.email,
+            detail=f"identity provider sync: no longer in {provider.name}",
+            db=db,
+        )
+    await _record(
+        db,
+        current_user,
+        actions.IDENTITY_PROVIDER_SYNC,
+        provider,
+        detail=f"checked {len(links)}, missing {missing}, disabled {len(disabled)}",
+    )
+    await db.commit()
+    return ApiResponse(
+        data={"checked": len(links), "missing": missing, "disabled": len(disabled)}
+    )

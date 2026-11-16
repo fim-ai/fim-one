@@ -246,6 +246,11 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("POST", "/api/identity-providers"): ("identity_provider.create",),
     ("PATCH", "/api/identity-providers/{provider_id}"): ("identity_provider.update",),
     ("DELETE", "/api/identity-providers/{provider_id}"): ("identity_provider.delete",),
+    ("POST", "/api/identity-providers/{provider_id}/sync"): (
+        "identity_provider.sync",
+        "user.disable",
+    ),
+    ("POST", "/api/auth/sso/{provider_id}/ldap"): (LOGIN, "auth.sso_signup"),
     ("POST", "/api/auth/register"): ("auth.register",),
     ("POST", "/api/auth/reset-password"): ("auth.password_reset",),
     ("POST", "/api/auth/set-password"): ("auth.password_set",),
@@ -728,6 +733,7 @@ PROOF_TESTS = (
     "tests/test_identity_providers_api.py",
     "tests/test_sso_sign_in.py",
     "tests/test_sso_logout.py",
+    "tests/test_sso_ldap.py",
     "tests/audit/test_route_smoke.py",
 )
 # The plain smoke requests, as opposed to the tests written for a group of

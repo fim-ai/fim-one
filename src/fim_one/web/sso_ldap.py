@@ -1,0 +1,282 @@
+"""LDAP sign-in: find the entry with a service account, then bind as it.
+
+The directory is asked two things. With the configured service account:
+which entry is this username (a search under ``user_base_dn`` with
+``user_filter``, the username escaped). Then, as that entry's DN with the
+password the person typed: does the directory accept it. An empty password
+is refused before anything is sent, because a bind with a DN and no
+password is an anonymous bind that directories accept.
+
+``ldap3`` is blocking; callers run these functions in a thread.
+"""
+
+from __future__ import annotations
+
+import logging
+import ssl
+from typing import Any
+from urllib.parse import urlparse
+
+from fim_one.core.security.ssrf import resolve_and_check
+from fim_one.web.sso import SSOError, SSOIdentity, host_is_allowed_internal
+
+logger = logging.getLogger(__name__)
+
+_CONNECT_TIMEOUT = 5
+_RECEIVE_TIMEOUT = 8
+
+DEFAULT_USER_FILTER = "(uid={username})"
+DEFAULT_SUBJECT_ATTR = "uid"
+DEFAULT_USERNAME_ATTR = "uid"
+DEFAULT_EMAIL_ATTR = "mail"
+DEFAULT_NAME_ATTR = "cn"
+
+
+def check_ldap_url(url: str) -> None:
+    """Refuse a directory address that is not ldap(s) or points inside.
+
+    Raises :class:`ValueError`. A host named in ``SSO_INTERNAL_HOSTS`` is
+    let through without the address check.
+    """
+    parsed = urlparse(url)
+    if parsed.scheme not in ("ldap", "ldaps") or not parsed.hostname:
+        raise ValueError("Only ldap:// and ldaps:// addresses with a host are allowed.")
+    if parsed.username or parsed.password or parsed.path not in ("", "/") or parsed.query:
+        raise ValueError("The address is the server only: scheme, host and port.")
+    port = parsed.port or (636 if parsed.scheme == "ldaps" else 389)
+    if host_is_allowed_internal(parsed.hostname, port):
+        return
+    resolve_and_check(parsed.hostname)
+
+
+def check_filter_template(template: str) -> None:
+    """A user filter must be one parenthesised filter that takes the username."""
+    if "{username}" not in template:
+        raise ValueError("The filter must contain {username}.")
+    check_single_filter(template)
+
+
+def check_single_filter(text: str) -> None:
+    """*text* is one parenthesised filter: balanced, and closed only at its end."""
+    if not (text.startswith("(") and text.endswith(")")):
+        raise ValueError("The filter must be enclosed in parentheses.")
+    depth = 0
+    for position, char in enumerate(text):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth < 0 or (depth == 0 and position != len(text) - 1):
+                raise ValueError("The filter must be a single filter.")
+    if depth != 0:
+        raise ValueError("The filter has unbalanced parentheses.")
+
+
+def _is_true(value: Any) -> bool:
+    return str(value or "").strip().lower() == "true"
+
+
+def _server(config: dict[str, Any]) -> Any:
+    import ldap3
+
+    url = str(config.get("server_url", ""))
+    try:
+        check_ldap_url(url)
+    except ValueError as exc:
+        raise SSOError("sso_provider_error", f"directory address refused: {exc}") from exc
+    parsed = urlparse(url)
+    secure = parsed.scheme == "ldaps"
+    tls = None
+    if secure or _is_true(config.get("start_tls")):
+        tls = ldap3.Tls(validate=ssl.CERT_REQUIRED)
+    return ldap3.Server(
+        parsed.hostname,
+        port=parsed.port or (636 if secure else 389),
+        use_ssl=secure,
+        tls=tls,
+        get_info=ldap3.NONE,
+        connect_timeout=_CONNECT_TIMEOUT,
+    )
+
+
+def _connect(config: dict[str, Any], user: str, password: str) -> Any:
+    """A bound connection, or ``None`` when the directory refuses the credentials."""
+    import ldap3
+    from ldap3.core.exceptions import LDAPBindError, LDAPException, LDAPInvalidCredentialsResult
+
+    connection = ldap3.Connection(
+        _server(config),
+        user=user,
+        password=password,
+        authentication=ldap3.SIMPLE,
+        receive_timeout=_RECEIVE_TIMEOUT,
+        raise_exceptions=True,
+        read_only=True,
+        auto_referrals=False,
+    )
+    try:
+        connection.open()
+        if _is_true(config.get("start_tls")) and not connection.server.ssl:
+            connection.start_tls()
+        connection.bind()
+    except (LDAPInvalidCredentialsResult, LDAPBindError):
+        _close(connection)
+        return None
+    except LDAPException as exc:
+        _close(connection)
+        raise SSOError("sso_provider_error", f"directory: {type(exc).__name__}: {exc}") from exc
+    except OSError as exc:
+        _close(connection)
+        raise SSOError("sso_provider_error", f"directory unreachable: {exc!r}") from exc
+    return connection
+
+
+def _close(connection: Any) -> None:
+    try:
+        connection.unbind()
+    except Exception:  # noqa: BLE001 - closing a broken connection must not raise
+        logger.debug("LDAP unbind failed", exc_info=True)
+
+
+def _service_connection(config: dict[str, Any], secret: str | None) -> Any:
+    connection = _connect(config, str(config.get("bind_dn", "")), secret or "")
+    if connection is None:
+        raise SSOError("sso_provider_error", "the directory refused the service account")
+    return connection
+
+
+def _attributes(config: dict[str, Any]) -> list[str]:
+    return sorted(
+        {
+            str(config.get("subject_attr") or DEFAULT_SUBJECT_ATTR),
+            str(config.get("username_attr") or DEFAULT_USERNAME_ATTR),
+            str(config.get("email_attr") or DEFAULT_EMAIL_ATTR),
+            str(config.get("name_attr") or DEFAULT_NAME_ATTR),
+        }
+    )
+
+
+def _with_active_filter(config: dict[str, Any], search_filter: str) -> str:
+    active = str(config.get("active_filter") or "").strip()
+    return f"(&{search_filter}{active})" if active else search_filter
+
+
+def _search(connection: Any, config: dict[str, Any], search_filter: str, limit: int) -> list[Any]:
+    import ldap3
+    from ldap3.core.exceptions import LDAPException, LDAPSizeLimitExceededResult
+
+    try:
+        connection.search(
+            search_base=str(config.get("user_base_dn", "")),
+            search_filter=search_filter,
+            search_scope=ldap3.SUBTREE,
+            attributes=_attributes(config),
+            size_limit=limit,
+        )
+    except LDAPSizeLimitExceededResult:
+        # More entries than asked for: what arrived is enough to tell.
+        pass
+    except LDAPException as exc:
+        raise SSOError("sso_provider_error", f"directory search: {type(exc).__name__}: {exc}") from exc
+    return [e for e in connection.response or [] if e.get("type") == "searchResEntry"]
+
+
+def _first(entry: Any, attribute: str) -> str | None:
+    value = (entry.get("attributes") or {}).get(attribute)
+    if isinstance(value, (list, tuple)):
+        value = value[0] if value else None
+    if isinstance(value, bytes):
+        value = value.decode("utf-8", "replace")
+    text = str(value).strip() if value is not None else ""
+    return text or None
+
+
+def _identity(config: dict[str, Any], entry: Any) -> SSOIdentity:
+    subject = _first(entry, str(config.get("subject_attr") or DEFAULT_SUBJECT_ATTR))
+    if not subject:
+        raise SSOError("sso_provider_error", "the entry has no value for the subject attribute")
+    return SSOIdentity(
+        subject=subject[:255],
+        username=_first(entry, str(config.get("username_attr") or DEFAULT_USERNAME_ATTR)),
+        email=_first(entry, str(config.get("email_attr") or DEFAULT_EMAIL_ATTR)),
+        # The directory is the organization's own record of the address.
+        # Whether that counts is the provider's ``email_trusted`` setting.
+        email_verified=True,
+        display_name=_first(entry, str(config.get("name_attr") or DEFAULT_NAME_ATTR)),
+    )
+
+
+def user_search_filter(config: dict[str, Any], username: str) -> str:
+    """The search filter for *username*: its characters cannot change the filter."""
+    from ldap3.utils.conv import escape_filter_chars
+
+    template = str(config.get("user_filter") or DEFAULT_USER_FILTER)
+    return _with_active_filter(
+        config, template.replace("{username}", escape_filter_chars(username))
+    )
+
+
+def authenticate(
+    config: dict[str, Any], secret: str | None, username: str, password: str
+) -> SSOIdentity | None:
+    """Who *username* is in the directory, if *password* is theirs; else ``None``.
+
+    Raises :class:`SSOError` when the directory cannot be asked.
+    """
+    if not username or not password:
+        return None
+    search_filter = user_search_filter(config, username)
+    service = _service_connection(config, secret)
+    try:
+        entries = _search(service, config, search_filter, limit=2)
+    finally:
+        _close(service)
+    # No entry, or a filter that does not single one out: nobody signs in.
+    if len(entries) != 1:
+        return None
+    entry = entries[0]
+    as_user = _connect(config, str(entry.get("dn", "")), password)
+    if as_user is None:
+        return None
+    _close(as_user)
+    return _identity(config, entry)
+
+
+def probe(config: dict[str, Any], secret: str | None) -> int:
+    """Bind as the service account and count the entries under the base (up to 5)."""
+    service = _service_connection(config, secret)
+    try:
+        template = str(config.get("user_filter") or DEFAULT_USER_FILTER)
+        return len(_search(service, config, template.replace("{username}", "*"), limit=5))
+    finally:
+        _close(service)
+
+
+def lookup_subjects(
+    config: dict[str, Any], secret: str | None, subjects: list[str]
+) -> dict[str, SSOIdentity | None]:
+    """For each subject: its entry as the directory has it now, or ``None``.
+
+    ``None`` means the entry is gone, moved out of the base, or no longer
+    passes ``active_filter``. Raises :class:`SSOError` when the directory
+    cannot be asked or holds no user entry at all, so that a wrong base DN
+    is never read as "everyone has left".
+    """
+    from ldap3.utils.conv import escape_filter_chars
+
+    attribute = str(config.get("subject_attr") or DEFAULT_SUBJECT_ATTR)
+    service = _service_connection(config, secret)
+    try:
+        template = str(config.get("user_filter") or DEFAULT_USER_FILTER)
+        if not _search(service, config, template.replace("{username}", "*"), limit=1):
+            raise SSOError("sso_provider_error", "the directory returned no user entry at all")
+        found: dict[str, SSOIdentity | None] = {}
+        for subject in subjects:
+            search_filter = _with_active_filter(
+                config, f"({attribute}={escape_filter_chars(subject)})"
+            )
+            entries = _search(service, config, search_filter, limit=2)
+            found[subject] = _identity(config, entries[0]) if len(entries) == 1 else None
+        return found
+    finally:
+        _close(service)
