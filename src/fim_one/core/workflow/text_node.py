@@ -1,7 +1,9 @@
 """Text step: template, split, join, replace, truncate and JSON parsing.
 
 No model and no pattern matching: every operation takes time in proportion
-to the text, which is held to :data:`TEXT_MAX_CHARS`.
+to the text, which is held to :data:`TEXT_MAX_CHARS`. The length of a
+result is worked out before the result is built: a short template can
+refer to a long value many times over.
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ from typing import Any
 from .limits import TEXT_MAX_CHARS, TEXT_MAX_PARTS
 from .nodes import _as_text, _ms_since, _StepFailed, _store_output
 from .types import ExecutionContext, NodeResult, NodeStatus, WorkflowNodeDef
-from .variable_store import VARIABLE_REFERENCE, VariableStore
+from .variable_store import VARIABLE_REFERENCE, VariableStore, _lookup
 
 _NO_VALUE = object()
 
@@ -44,6 +46,40 @@ async def _list(store: VariableStore, written: str) -> list[Any]:
     if not isinstance(value, (list, tuple)):
         raise _StepFailed(f"Join needs a list; the input is {type(value).__name__}")
     return list(value)
+
+
+def _filled_length(value: Any, placeholder: int) -> int:
+    """Characters a reference takes once filled in, as ``interpolate`` fills it."""
+    if value is None:
+        return placeholder  # left as written
+    if isinstance(value, str):
+        return len(value)
+    try:
+        return len(json.dumps(value, ensure_ascii=False))
+    except (TypeError, ValueError):
+        return len(str(value))
+
+
+async def _filled(store: VariableStore, written: str) -> str:
+    """*written* with its references filled in, at most :data:`TEXT_MAX_CHARS` long.
+
+    Refused before it is built when it would be longer.
+    """
+    variables = await store.snapshot()
+    length = len(written)
+    lengths: dict[str, int] = {}
+    for reference in VARIABLE_REFERENCE.finditer(written):
+        name = reference.group(1)
+        placeholder = reference.end() - reference.start()
+        if name not in lengths:
+            lengths[name] = _filled_length(_lookup(variables, name, None), placeholder)
+        length += lengths[name] - placeholder
+        if length > TEXT_MAX_CHARS:
+            raise _StepFailed(
+                f"The text would be more than {TEXT_MAX_CHARS} characters long with its "
+                f"variables filled in; a Text step handles at most {TEXT_MAX_CHARS}"
+            )
+    return _within_limit(await store.interpolate(written))
 
 
 class TextProcessExecutor:
@@ -92,10 +128,16 @@ class TextProcessExecutor:
             if not written.strip():
                 raise _StepFailed("Text step has no input")
             parts = [_as_text(part) for part in await _list(store, written)]
-            joined = _separator(str(data.get("separator") or ""), "\n").join(parts)
-            return _within_limit(joined)
+            separator = _separator(str(data.get("separator") or ""), "\n")
+            joined_length = sum(map(len, parts)) + len(separator) * max(len(parts) - 1, 0)
+            if joined_length > TEXT_MAX_CHARS:
+                raise _StepFailed(
+                    f"The text would be {joined_length} characters long after joining; a "
+                    f"Text step handles at most {TEXT_MAX_CHARS}"
+                )
+            return separator.join(parts)
 
-        text = _within_limit(await store.interpolate(written))
+        text = await _filled(store, written)
         if operation == "template":
             return text
         if operation == "split":
@@ -110,7 +152,7 @@ class TextProcessExecutor:
             search = str(data.get("search") or "")
             if not search:
                 raise _StepFailed("Replace has no text to search for")
-            replacement = await store.interpolate(str(data.get("replacement") or ""))
+            replacement = await _filled(store, str(data.get("replacement") or ""))
             # Judged before the text is built: it can be far longer than both.
             grown = len(text) + text.count(search) * (len(replacement) - len(search))
             if grown > TEXT_MAX_CHARS:
@@ -132,6 +174,10 @@ class TextProcessExecutor:
                 return json.loads(text)
             except ValueError as invalid:
                 raise _StepFailed(f"The input is not valid JSON: {invalid}") from None
+            except RecursionError:
+                raise _StepFailed(
+                    "The input is not valid JSON: it is nested too deeply to read"
+                ) from None
         raise _StepFailed(f"Unknown text operation: {operation}")
 
 

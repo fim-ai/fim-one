@@ -162,6 +162,78 @@ class TestLimits:
         )
         assert result.status == NodeStatus.FAILED
 
+    async def test_json_nested_too_deeply_is_a_parse_failure(self) -> None:
+        """The parser gives up with a RecursionError, not a ValueError."""
+        result, output = await _run(
+            {"operation": "json_parse", "input": "{{a.output}}"},
+            {"a.output": "[" * 200_000 + "]" * 200_000},
+        )
+        assert result.status == NodeStatus.FAILED
+        assert result.error == "The input is not valid JSON: it is nested too deeply to read"
+        assert output is None
+
+    @pytest.mark.parametrize("operation", ["template", "split", "truncate", "json_parse"])
+    async def test_a_template_is_refused_before_a_huge_text_is_built(
+        self, operation: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A 1.2 MB template of references to a 1 MB value would fill in to
+        100 GB. It is refused from the lengths alone."""
+        store_interpolate = VariableStore.interpolate
+        built: list[int] = []
+
+        async def interpolate(self: VariableStore, template: str) -> str:
+            built.append(len(template))
+            return await store_interpolate(self, template)
+
+        monkeypatch.setattr(VariableStore, "interpolate", interpolate)
+        result, output = await _run(
+            {"operation": operation, "input": "{{a.output}}" * 100_000, "max_length": 5},
+            {"a.output": "x" * TEXT_MAX_CHARS},
+        )
+        assert result.status == NodeStatus.FAILED
+        assert f"more than {TEXT_MAX_CHARS} characters long" in (result.error or "")
+        assert built == []
+        assert output is None
+
+    async def test_the_length_is_worked_out_as_the_text_is_filled_in(self) -> None:
+        """Exactly: a value at the limit fits, lists and numbers count as
+        the JSON they are written as, an unknown reference stays as written."""
+        at_limit = "x" * (TEXT_MAX_CHARS - len('[1, "two"]7{{nobody.set}}'))
+        result, output = await _run(
+            {"input": "{{a.rows}}{{a.count}}{{nobody.set}}{{a.text}}"},
+            {"a.rows": [1, "two"], "a.count": 7, "a.text": at_limit},
+        )
+        assert result.status == NodeStatus.COMPLETED, result.error
+        assert len(output) == TEXT_MAX_CHARS
+        assert output.startswith('[1, "two"]7{{nobody.set}}x')
+        result, _ = await _run(
+            {"input": "{{a.rows}}{{a.count}}{{nobody.set}}{{a.text}}!"},
+            {"a.rows": [1, "two"], "a.count": 7, "a.text": at_limit},
+        )
+        assert result.status == NodeStatus.FAILED
+
+    async def test_a_replacement_is_refused_before_it_is_built(self) -> None:
+        result, _ = await _run(
+            {
+                "operation": "replace",
+                "input": "ab",
+                "search": "a",
+                "replacement": "{{b.output}}" * 1000,
+            },
+            {"b.output": "b" * 2000},
+        )
+        assert result.status == NodeStatus.FAILED
+        assert f"more than {TEXT_MAX_CHARS} characters long" in (result.error or "")
+
+    async def test_a_join_is_refused_before_it_is_built(self) -> None:
+        result, output = await _run(
+            {"operation": "join", "input": "{{a.rows}}", "separator": "-" * 1000},
+            {"a.rows": ["x"] * 2000},
+        )
+        assert result.status == NodeStatus.FAILED
+        assert "after joining" in (result.error or "")
+        assert output is None
+
     async def test_too_many_parts(self) -> None:
         result, _ = await _run(
             {"operation": "split", "input": "{{a.output}}", "separator": ","},
