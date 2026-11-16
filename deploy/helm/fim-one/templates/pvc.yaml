@@ -14,8 +14,7 @@ metadata:
     helm.sh/resource-policy: keep
   {{- end }}
 spec:
-  accessModes:
-    {{- toYaml $p.accessModes | nindent 4 }}
+  accessModes: ["ReadWriteOnce"]
   {{- with $p.storageClass }}
   storageClassName: {{ . | quote }}
   {{- end }}

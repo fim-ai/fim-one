@@ -50,8 +50,8 @@ spec:
             - name: REDIS_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "fim-one.secretName" . }}
-                  key: REDIS_PASSWORD
+                  name: {{ include "fim-one.passwordSecret" (dict "ctx" . "auth" .Values.redis.auth) }}
+                  key: {{ include "fim-one.passwordKey" (dict "auth" .Values.redis.auth "key" "REDIS_PASSWORD") }}
           # The password on the command line is visible to processes in this
           # container only (its own PID namespace).
           args: ["redis-server", "--requirepass", "$(REDIS_PASSWORD)", "--dir", "/data"]

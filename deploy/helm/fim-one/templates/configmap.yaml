@@ -8,6 +8,10 @@ data:
   {{- range $name, $value := .Values.config }}
   {{ $name }}: {{ $value | toString | quote }}
   {{- end }}
+  # One API process: more than one is not supported (README.md "Replicas").
+  WORKERS: "1"
+  # Proxies whose X-Forwarded-For is believed (values.yaml forwardedFor).
+  FORWARDED_ALLOW_IPS: {{ include "fim-one.forwardedAllowIps" . | quote }}
   # Next.js listens on the pod's host name otherwise (Kubernetes sets
   # HOSTNAME to the pod name), which port-forwarding cannot reach.
   HOSTNAME: "0.0.0.0"
@@ -15,13 +19,7 @@ data:
   {{- if eq .Values.codeExecution.mode "local" }}
   CODE_EXEC_BACKEND: "local"
   {{- else }}
-  # "disabled" and "proxy" both use the sandboxed backend; without a proxy
-  # endpoint (disabled) it has no daemon to reach and refuses every run.
+  # The sandboxed backend with no Docker daemon to reach: every code run is
+  # refused.
   CODE_EXEC_BACKEND: "docker"
-  DOCKER_PYTHON_IMAGE: "fim-sandbox:python"
-  DOCKER_SHELL_IMAGE: "fim-sandbox:python"
-  {{- end }}
-  {{- if eq .Values.codeExecution.mode "proxy" }}
-  DOCKER_HOST: {{ .Values.codeExecution.proxy.endpoint | quote }}
-  DOCKER_HOST_DATA_DIR: {{ .Values.codeExecution.proxy.hostDataDir | quote }}
   {{- end }}

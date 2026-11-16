@@ -58,8 +58,8 @@ spec:
             - name: POSTGRES_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "fim-one.postgresql.passwordSecret" . }}
-                  key: {{ include "fim-one.postgresql.passwordKey" . }}
+                  name: {{ include "fim-one.passwordSecret" (dict "ctx" . "auth" .Values.postgresql.auth) }}
+                  key: {{ include "fim-one.passwordKey" (dict "auth" .Values.postgresql.auth "key" "POSTGRES_PASSWORD") }}
             # A subdirectory: the volume's root may hold lost+found, which
             # initdb refuses.
             - name: PGDATA

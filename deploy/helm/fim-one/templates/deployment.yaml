@@ -7,9 +7,11 @@ metadata:
     {{- include "fim-one.labels" . | nindent 4 }}
     app.kubernetes.io/component: app
 spec:
-  replicas: {{ .Values.replicaCount }}
+  # One pod, replaced with Recreate: two pods never run migrations at
+  # once, and the ReadWriteOnce volumes are never needed by two pods.
+  replicas: 1
   strategy:
-    {{- toYaml .Values.updateStrategy | nindent 4 }}
+    type: Recreate
   selector:
     matchLabels:
       {{- include "fim-one.selectorLabels" (dict "ctx" . "component" "app") | nindent 6 }}
@@ -23,6 +25,8 @@ spec:
       annotations:
         # Restart the pods when settings change.
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        # And when the chart's own Secret changes (keys, passwords, secrets.env).
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -67,8 +71,8 @@ spec:
             - name: POSTGRES_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "fim-one.postgresql.passwordSecret" . }}
-                  key: {{ include "fim-one.postgresql.passwordKey" . }}
+                  name: {{ include "fim-one.passwordSecret" (dict "ctx" . "auth" .Values.postgresql.auth) }}
+                  key: {{ include "fim-one.passwordKey" (dict "auth" .Values.postgresql.auth "key" "POSTGRES_PASSWORD") }}
             - name: DATABASE_URL
               value: "postgresql+asyncpg://{{ .Values.postgresql.auth.username }}:$(POSTGRES_PASSWORD)@{{ include "fim-one.postgresql.fullname" . }}:5432/{{ .Values.postgresql.auth.database }}"
             {{- else if .Values.externalDatabase.existingSecret }}
@@ -82,8 +86,8 @@ spec:
             - name: REDIS_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "fim-one.secretName" . }}
-                  key: REDIS_PASSWORD
+                  name: {{ include "fim-one.passwordSecret" (dict "ctx" . "auth" .Values.redis.auth) }}
+                  key: {{ include "fim-one.passwordKey" (dict "auth" .Values.redis.auth "key" "REDIS_PASSWORD") }}
             - name: REDIS_URL
               value: "redis://:$(REDIS_PASSWORD)@{{ include "fim-one.redis.fullname" . }}:6379/0"
             {{- else if .Values.externalRedis.existingSecret }}
@@ -92,13 +96,6 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.externalRedis.existingSecret }}
                   key: {{ .Values.externalRedis.existingSecretKey }}
-            {{- end }}
-            {{- if eq .Values.codeExecution.mode "proxy" }}
-            - name: SANDBOX_PROXY_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.codeExecution.proxy.tokenSecret }}
-                  key: {{ .Values.codeExecution.proxy.tokenSecretKey }}
             {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}

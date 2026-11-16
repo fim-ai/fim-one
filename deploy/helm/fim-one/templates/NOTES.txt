@@ -1,10 +1,14 @@
-FIM One {{ .Chart.AppVersion }} is being installed as {{ include "fim-one.fullname" . }} in namespace {{ .Release.Namespace }}.
+FIM One {{ .Chart.AppVersion }} is being installed as {{ include "fim-one.fullname" . }} in namespace {{ .Release.Namespace }} (one pod; more are not supported).
 
-Wait for the application (the first start runs every database migration):
+Wait for the application (the first start runs every database migration; an upgrade stops the old pod first, so the application is unavailable until the new one is ready):
   kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ include "fim-one.fullname" . }} --timeout=10m
 
 {{- if .Values.ingress.enabled }}
 Open: http{{ if .Values.ingress.tls }}s{{ end }}://{{ first .Values.ingress.hosts }}/
+{{- if and .Values.ingress.apiDirect (not .Values.forwardedFor.trustedProxies) (not .Values.forwardedFor.allowAny) }}
+
+NOTE: /api goes to the API port directly and forwardedFor.trustedProxies is empty: requests made there are recorded with the Ingress controller's address, not the client's. Set forwardedFor.trustedProxies to the controller's pod network.
+{{- end }}
 {{- else }}
 Reach it without an Ingress:
   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "fim-one.fullname" . }} 3000:{{ .Values.service.webPort }}
@@ -12,19 +16,23 @@ Reach it without an Ingress:
 {{- end }}
 
 The first account registered becomes the administrator.
-{{- if not .Values.secrets.existingSecret }}
+{{- if .Values.secrets.generate }}
 
-Keys were generated into Secret {{ include "fim-one.secretName" . }} (kept on uninstall). Back it up:
+WARNING: secrets.generate=true. The keys and passwords were generated into Secret {{ include "fim-one.secretName" . }} (kept on uninstall). This is for trial installs: `helm template` and GitOps tools that render without the cluster produce new values every time, and a new CREDENTIAL_ENCRYPTION_KEY makes every stored credential unreadable. Copy the values out before switching to secrets.existingSecret:
   kubectl -n {{ .Release.Namespace }} get secret {{ include "fim-one.secretName" . }} -o yaml > fim-one-secrets.yaml
+{{- end }}
+{{- if .Values.forwardedFor.allowAny }}
+
+WARNING: forwardedFor.allowAny=true. Any client that reaches the pod can set the address that IP rules, sign-in limits and the audit log record.
 {{- end }}
 {{- if eq .Values.codeExecution.mode "disabled" }}
 
-Code execution is off (codeExecution.mode=disabled). Switch off python_exec, node_exec and shell_exec under Admin -> Tools (/admin?tab=tools) so agents do not try them; see the chart README, "Code execution".
+Code execution is off (codeExecution.mode=disabled). Switch off python_exec, node_exec and shell_exec under Admin -> Tools (/admin?tab=tools) so agents do not try them.
 {{- else if eq .Values.codeExecution.mode "local" }}
 
-WARNING: codeExecution.mode=local runs user code inside the application pod, next to every user's files. Single-user or trial installs only.
+WARNING: codeExecution.mode=local runs user code inside the application pod as the application's user: it can read and change every user's files, reach the cluster network and the cloud metadata address, and affect the portal. Single-user or trial installs only; add an egress NetworkPolicy.
 {{- end }}
-{{- if gt (int .Values.replicaCount) 1 }}
+{{- if or (not .Values.persistence.data.enabled) (not .Values.persistence.uploads.enabled) }}
 
-WARNING: replicaCount={{ .Values.replicaCount }}. Read "Replicas" in the chart README: scale to 1 before upgrades that bring migrations; cron workflows can fire once per pod.
+WARNING: persistence is disabled for {{ if not .Values.persistence.data.enabled }}/app/data {{ end }}{{ if not .Values.persistence.uploads.enabled }}/app/uploads{{ end }}: its contents are lost whenever the pod is replaced.
 {{- end }}
