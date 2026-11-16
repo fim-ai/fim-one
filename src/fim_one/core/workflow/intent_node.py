@@ -15,7 +15,10 @@ from .variable_store import VariableStore
 logger = logging.getLogger(__name__)
 
 DEFAULT_HANDLE = "source-default"
-_NUMBER = re.compile(r"\d+")
+# A number the answer starts with ("2", "2.", "#2 Shipping"). A number
+# further in is not taken: an answer that repeats the text would be read
+# by whatever digits the text holds.
+_NUMBER = re.compile(r"\W*(\d+)\b")
 
 _SYSTEM_PROMPT = (
     "You classify a text by intent. Below is a numbered list of intents. Decide which ONE "
@@ -32,9 +35,9 @@ def intent_handle(intent_id: str) -> str:
 def _chosen(answer: str, intents: list[dict[str, Any]]) -> dict[str, Any] | None:
     """The intent the model's *answer* names, or ``None``."""
     answer = answer.strip()
-    number = _NUMBER.search(answer)
+    number = _NUMBER.match(answer)
     if number is not None:
-        index = int(number.group(0))
+        index = int(number.group(1))
         return intents[index - 1] if 1 <= index <= len(intents) else None
     lowered = answer.lower()
     named = [intent for intent in intents if str(intent["name"]).lower() == lowered]

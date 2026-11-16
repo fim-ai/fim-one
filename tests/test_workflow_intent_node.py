@@ -136,6 +136,9 @@ class TestChoosing:
             ("0", "source-default", "", ""),
             ("7", "source-default", "", ""),
             ("I am not sure", "source-default", "", ""),
+            ("#2 Shipping", "intent-ship", "Shipping", "ship"),
+            # Digits further in are not an answer (a model repeating the text).
+            ("The customer ordered 2 items", "source-default", "", ""),
             ("", "source-default", "", ""),
         ],
     )
