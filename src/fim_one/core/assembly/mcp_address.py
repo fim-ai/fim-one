@@ -44,6 +44,7 @@ from urllib.parse import unquote, urlsplit
 
 __all__ = [
     "SECRET_NAME_WORDS",
+    "TOKEN_IN_TEXT",
     "address_carries_secret",
     "address_secret_reasons",
     "error_without_url_secrets",
@@ -259,6 +260,8 @@ _TOKEN_BODY = (
     r")"
 )
 _TOKEN_SHAPES = re.compile(_NOT_AFTER_TOKEN_CHAR + _TOKEN_BODY)
+# The same shapes, for callers that mask tokens in running text.
+TOKEN_IN_TEXT = _TOKEN_SHAPES
 # In a launch argument a ``/`` before the prefix means a file path
 # (``/data/sk-archive-2024``); a URL in an argument is judged segment by
 # segment by the URL rule instead.

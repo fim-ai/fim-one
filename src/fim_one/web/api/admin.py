@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from fim_one.web.email import _smtp_configured
 from fim_one.web.exceptions import AppError
-from sqlalchemy import func, literal_column, or_, select, text, update as sa_update
+from sqlalchemy import delete as sa_delete, func, literal_column, or_, select, text, update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -31,7 +31,7 @@ from fim_one.core.usage import ledger as usage_ledger
 from fim_one.web.csv_safe import safe_writer
 from fim_one.db import get_session
 from fim_one.web.auth import get_current_admin, hash_password, hash_password_async
-from fim_one.db.models import Agent, Connector, ConnectorCallLog, Conversation, InviteCode, KnowledgeBase, MCPServer as MCPServerModel, Message, ModelConfig, Organization, SystemSetting, User
+from fim_one.db.models import Agent, Connector, ConnectorCallLog, Conversation, ConversationEvent, InviteCode, KnowledgeBase, MCPServer as MCPServerModel, Message, ModelConfig, Organization, SystemSetting, User
 from fim_one.db.models.billing import BillingPlan, Subscription
 from fim_one.db.models.review_log import ReviewLog
 from fim_one.web.schemas.billing import (
@@ -1989,6 +1989,9 @@ async def admin_delete_conversation(
     if conv is None:
         raise AppError("conversation_not_found", status_code=404)
 
+    await db.execute(
+        sa_delete(ConversationEvent).where(ConversationEvent.conversation_id == conv_id)
+    )
     await db.delete(conv)
     await db.commit()
 

@@ -20,6 +20,7 @@ from .eval import EvalDataset, EvalCase, EvalRun, EvalCaseResult
 from .connector_call_log import ConnectorCallLog
 from .database_schema import DatabaseSchema, SchemaColumn
 from .conversation import Conversation
+from .conversation_event import ConversationEvent
 from .email_verification import EmailVerification
 from .invite_code import InviteCode
 from .ip_rule import IpRule
@@ -60,6 +61,7 @@ __all__ = [
     "EvalRun",
     "ConnectorCallLog",
     "Conversation",
+    "ConversationEvent",
     "DatabaseSchema",
     "EmailVerification",
     "InviteCode",

@@ -11,19 +11,21 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from fim_one.db import get_session
 from fim_one.web.exceptions import AppError
 from fim_one.web.auth import get_current_user
-from fim_one.db.models import Agent, Conversation, Message, User
+from fim_one.core.conversation_events import load_events
+from fim_one.db.models import Agent, Conversation, ConversationEvent, Message, User
 from fim_one.web.schemas.common import ApiResponse, PaginatedResponse
 from fim_one.web.schemas.conversation import (
     BatchDeleteRequest,
     ConversationCreate,
     ConversationDetail,
+    ConversationEventResponse,
     ConversationResponse,
     ConversationUpdate,
     MessageResponse,
@@ -248,6 +250,11 @@ async def batch_delete_conversations(
     )
     conversations = result.scalars().all()
     count = 0
+    await db.execute(
+        delete(ConversationEvent).where(
+            ConversationEvent.conversation_id.in_([conv.id for conv in conversations])
+        )
+    )
     for conv in conversations:
         await db.delete(conv)
         sandbox_dir = _CONVERSATIONS_DIR / conv.id
@@ -306,6 +313,52 @@ async def get_conversation(
     return ApiResponse(data=detail.model_dump())
 
 
+# Most events one read of the log returns.
+_EVENTS_PAGE_MAX = 500
+# The largest value the ``seq`` column holds; a larger ``after_seq`` is
+# refused instead of being handed to the database.
+_SEQ_MAX = 2**31 - 1
+
+
+@router.get("/{conversation_id}/events", response_model=ApiResponse)
+async def list_conversation_events(
+    conversation_id: str,
+    after_seq: int = Query(0, ge=0, le=_SEQ_MAX),
+    limit: int = Query(200, ge=1, le=_EVENTS_PAGE_MAX),
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """The conversation's event log after *after_seq*, oldest first.
+
+    For its owner only. A client that lost its stream asks again with the
+    last ``seq`` it saw; ``has_more`` says whether to ask once more with
+    ``next_after_seq``.
+    """
+    await _get_owned_conversation(conversation_id, current_user.id, db)
+    # One more than asked for, to know whether anything follows.
+    rows = await load_events(db, conversation_id, after_seq=after_seq, limit=limit + 1)
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    events = [
+        ConversationEventResponse(
+            seq=row.seq,
+            type=row.type,
+            turn_id=row.turn_id,
+            payload=row.payload if isinstance(row.payload, dict) else None,
+            truncated=bool(row.truncated),
+            created_at=row.created_at.isoformat() if row.created_at else "",
+        ).model_dump()
+        for row in rows
+    ]
+    return ApiResponse(
+        data={
+            "events": events,
+            "next_after_seq": rows[-1].seq if rows else after_seq,
+            "has_more": has_more,
+        }
+    )
+
+
 @router.patch("/{conversation_id}", response_model=ApiResponse)
 async def update_conversation(
     conversation_id: str,
@@ -350,6 +403,11 @@ async def delete_conversation(
     conv = result.scalar_one_or_none()
     if conv is None:
         raise AppError("conversation_not_found", status_code=404)
+    # The event log goes with the conversation (not left to the FK cascade,
+    # which a database that does not enforce foreign keys skips).
+    await db.execute(
+        delete(ConversationEvent).where(ConversationEvent.conversation_id == conversation_id)
+    )
     await db.delete(conv)
     await db.commit()
 

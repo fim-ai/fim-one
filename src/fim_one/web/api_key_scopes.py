@@ -56,6 +56,7 @@ _RULES: tuple[_Rule, ...] = (
     _rule("chat", {"GET", "POST"}, "/api/conversations"),
     _rule("chat", {"GET"}, "/api/conversations/latest"),
     _rule("chat", {"GET", "PATCH", "DELETE"}, "/api/conversations/{conversation_id}"),
+    _rule("chat", {"GET"}, "/api/conversations/{conversation_id}/events"),
     # agents — read-only.
     _rule("agents", {"GET"}, "/api/agents"),
     _rule("agents", {"GET"}, "/api/agents/{agent_id}"),

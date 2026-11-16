@@ -37,6 +37,7 @@ from fim_one.db.models.billing import BillingPlan, Subscription
 from fim_one.db.models.connector import Connector, ConnectorAction
 from fim_one.db.models.connector_call_log import ConnectorCallLog
 from fim_one.db.models.conversation import Conversation
+from fim_one.db.models.conversation_event import ConversationEvent
 from fim_one.db.models.database_schema import DatabaseSchema, SchemaColumn
 from fim_one.db.models.email_verification import EmailVerification
 from fim_one.db.models.eval import (
@@ -359,6 +360,43 @@ async def test_purge_fully_loaded_user_removes_everything(db: AsyncSession) -> N
     assert await _count(db, AuditLog, id=audit.id, actor_id=user_id) == 1
     assert await _count(db, LoginHistory, id=login.id, user_id=user_id) == 1
     assert await _count(db, ConnectorCallLog, id=calllog.id, user_id=user_id) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_event_log_of_the_users_conversations_goes_with_them(db: AsyncSession) -> None:
+    """The log is the content of the conversation: it does not outlive the account."""
+    user_id, other_id = _uid(), _uid()
+    db.add_all(
+        [
+            User(id=user_id, username=f"u_{user_id}", email=f"{user_id}@example.com"),
+            User(id=other_id, username=f"o_{other_id}", email=f"{other_id}@example.com"),
+        ]
+    )
+    await db.flush()
+    mine = Conversation(id=_uid(), user_id=user_id, title="mine", mode="react")
+    theirs = Conversation(id=_uid(), user_id=other_id, title="theirs", mode="react")
+    db.add_all([mine, theirs])
+    await db.flush()
+    db.add_all(
+        [
+            ConversationEvent(
+                conversation_id=mine.id,
+                seq=1,
+                type="message.user",
+                payload={"message_id": "m", "content": "what I said", "message_type": "text"},
+            ),
+            ConversationEvent(conversation_id=mine.id, seq=2, type="turn.ended"),
+            ConversationEvent(conversation_id=theirs.id, seq=1, type="turn.started"),
+        ]
+    )
+    await db.commit()
+
+    await purge_user_data(db, user_id)
+    await db.commit()
+
+    assert await _count(db, ConversationEvent, conversation_id=mine.id) == 0
+    assert await _count(db, Conversation, id=mine.id) == 0
+    assert await _count(db, ConversationEvent, conversation_id=theirs.id) == 1
 
 
 # ---------------------------------------------------------------------------

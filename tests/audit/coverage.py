@@ -649,6 +649,9 @@ OTHER_WRITERS: dict[str, str] = {
         "approval requests; decisions and expiries are recorded (confirmation.*)"
     ),
     "core/channels/expiry.py": "the expiry sweep; records confirmation.expire",
+    "core/conversation_events.py": (
+        "the conversation's event log (conversation_events): content, as its messages are"
+    ),
     "core/memory/db.py": "conversation messages: content",
     "core/usage/ledger.py": "the usage ledger (usage_ledger), its own table",
     "rag/retrieval_log.py": (
