@@ -63,10 +63,13 @@ from fim_one.core.audit.refusals import record_refusal
 from fim_one.core.channels import ApprovalCarrier, ApprovalRequestSummary, build_channel
 from fim_one.core.channels.resolve import resolve_org_channel
 from fim_one.core.conversation_events import (
+    CONFIRMATION_REQUESTED,
     CONFIRMATION_RESOLVED,
     QUESTION_ANSWERED,
+    QUESTION_ASKED,
     record_after_commit,
     record_event,
+    record_event_soon,
 )
 from fim_one.core.hooks.base import PreToolUseHook
 from fim_one.core.hooks.inline_confirmation import emit_inline_confirmation
@@ -315,6 +318,7 @@ class ConfirmationService:
             # Defaults (``created_at``) are read back before the row is
             # handed to a listener outside this session.
             await session.refresh(row)
+        _log_requested(row)
         return row
 
     # ------------------------------------------------------------------
@@ -754,6 +758,44 @@ def _conversation_of(row: Any) -> str | None:
     payload = row.payload if isinstance(row.payload, dict) else {}
     found = row.conversation_id or payload.get("conversation_id")
     return str(found) if found else None
+
+
+def _log_requested(row: Any) -> None:
+    """Log a request that was just stored, in the conversation it names.
+
+    Here and not where the card is put on a stream: a stream is found by
+    agent and user, which two conversations of one user share.
+    """
+    payload = row.payload if isinstance(row.payload, dict) else {}
+    expires_at = _aware(row.expires_at).isoformat() if row.expires_at else None
+    if row.kind == "user_question":
+        record_event_soon(
+            _conversation_of(row),
+            QUESTION_ASKED,
+            {
+                "question_id": row.id,
+                "questions": payload.get("questions") or [],
+                "timeout_at": expires_at,
+                "agent_id": row.agent_id,
+            },
+        )
+        return
+    record_event_soon(
+        _conversation_of(row),
+        CONFIRMATION_REQUESTED,
+        {
+            "confirmation_id": row.id,
+            "kind": row.kind,
+            "tool_name": payload.get("tool_name"),
+            "arguments": payload.get("tool_args"),
+            "title": row.title,
+            "mode": row.mode,
+            "channel_label": payload.get("channel_label") or None,
+            "approver_scope": row.eligible_scope,
+            "timeout_at": expires_at,
+            "agent_id": row.agent_id,
+        },
+    )
 
 
 def _log_expired(db: Any, confirmation_id: str, kind: str, conversation_id: str | None) -> None:

@@ -696,7 +696,8 @@ def event_from_sse(event: str, data: Any) -> EventDraft | None:
 
     Skipped: token deltas (the finished text is logged once), the answer
     stream (the assistant message carries it), step titles and other
-    decoration. A stream event this function does not know is kept as
+    decoration, and confirmation and question cards (logged by the
+    confirmation service when it creates the request). A stream event this function does not know is kept as
     ``other`` so that a new one is not lost silently.
     """
     body: Mapping[str, Any] = data if isinstance(data, Mapping) else {"value": data}
@@ -731,10 +732,6 @@ def event_from_sse(event: str, data: Any) -> EventDraft | None:
         return EventDraft(STEP_VERIFICATION, dict(body))
     if event == "phase":
         return EventDraft(PHASE_CHANGED, dict(body))
-    if event == "awaiting_confirmation":
-        return EventDraft(CONFIRMATION_REQUESTED, _without(body, "type"))
-    if event == "awaiting_user_question":
-        return EventDraft(QUESTION_ASKED, _without(body, "type"))
     if event == "compact":
         return EventDraft(CONTEXT_COMPACTED, dict(body))
     if event == "inject":
@@ -746,6 +743,11 @@ def event_from_sse(event: str, data: Any) -> EventDraft | None:
     if event == "suggestions":
         return EventDraft(SUGGESTIONS_GENERATED, dict(body))
     if event in ("answer", "done", "step_title", "post_processing"):
+        return None
+    if event in ("awaiting_confirmation", "awaiting_user_question"):
+        # Logged where the request is created, under the conversation the
+        # request names: the stream it is shown on is found by agent and
+        # user, and two conversations of one user can share those.
         return None
     return EventDraft(OTHER, {"event": event, "data": data})
 

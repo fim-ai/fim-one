@@ -430,10 +430,6 @@ class TestEventFromSse:
     @pytest.mark.parametrize(
         ("event", "data", "expected"),
         [
-            ("awaiting_confirmation", {"type": "awaiting_confirmation", "confirmation_id": "c"},
-             EventDraft(ce.CONFIRMATION_REQUESTED, {"confirmation_id": "c"})),
-            ("awaiting_user_question", {"type": "awaiting_user_question", "question_id": "q"},
-             EventDraft(ce.QUESTION_ASKED, {"question_id": "q"})),
             ("compact", {"original_messages": 9, "kept_messages": 3},
              EventDraft(ce.CONTEXT_COMPACTED, {"original_messages": 9, "kept_messages": 3})),
             ("inject", {"type": "inject", "content": "more", "id": "i1"},
@@ -1648,6 +1644,139 @@ class TestEveryTurnEnds:
         events = await _settled_log(world.conversation)
         assert [e.type for e in events] == [ce.TURN_STARTED, ce.TURN_ENDED]
         assert events[-1].payload == {"reason": "completed"}
+
+
+# ---------------------------------------------------------------------------
+# A request is logged in the conversation it was raised in
+# ---------------------------------------------------------------------------
+
+
+class TestRequestsAreLoggedWhereTheyWereRaised:
+    @staticmethod
+    def _spec(world: World, agent: str, **changes: Any) -> Any:
+        from fim_one.core.assembly.confirmation import ConfirmationSpec
+        from fim_one.core.assembly.principal import provisional_principal
+
+        fields: dict[str, Any] = {
+            "kind": "confirmation",
+            "initiator": provisional_principal(world.owner),
+            "binding": None,
+            "org_id": None,
+            "title": "Run rm",
+            "description": None,
+            "payload": {"tool_name": "rm", "tool_args": {"path": "/tmp/x", "api_key": "sk-CCCC"}},
+            "eligible_scope": "initiator",
+            "eligible_user_id": world.owner,
+            "delivery": "inline_only",
+            "channel_id": None,
+            "timeout_seconds": 60,
+            "conversation_id": world.conversation,
+            "agent_id": agent,
+        }
+        fields.update(changes)
+        return ConfirmationSpec(**fields)
+
+    async def test_two_conversations_of_one_user_with_one_agent(self, world: World) -> None:
+        """The stream a card is shown on is found by agent and user.
+
+        With two conversations open, the first stream opened takes the
+        card whichever conversation raised the request; the log must not
+        follow it.
+        """
+        from fim_one.core.assembly.confirmation import ConfirmationService
+        from fim_one.web.api import chat as chat_mod
+        from fim_one.web.confirmation_sse import (
+            clear_all_queues,
+            register_confirmation_bridge,
+            scope_for,
+            unregister_confirmation_bridge,
+        )
+
+        other, agent = str(uuid.uuid4()), str(uuid.uuid4())
+        async with create_session() as db:
+            db.add(Conversation(id=other, user_id=world.owner, title="b", mode="react"))
+            await db.commit()
+        await clear_all_queues()
+        register_confirmation_bridge()
+        streams: dict[str, list[dict[str, Any]]] = {}
+        pumps: list[asyncio.Task[None]] = []
+        try:
+            # The other conversation's stream is opened first.
+            for conversation in (other, world.conversation):
+                streams[conversation] = chat_mod._open_turn_events(
+                    conversation, "react", {"agent_id": agent}
+                )
+                pumps.append(
+                    asyncio.create_task(
+                        chat_mod._pump_inline_confirmations(
+                            scope_for(agent, ""),
+                            world.owner,
+                            asyncio.Queue(),
+                            streams[conversation],
+                        )
+                    )
+                )
+            await asyncio.sleep(0.05)
+            row = await ConfirmationService(create_session).request(self._spec(world, agent))
+            await asyncio.sleep(0.2)
+        finally:
+            for pump in pumps:
+                pump.cancel()
+            unregister_confirmation_bridge()
+            await clear_all_queues()
+            ce.enter_turn(None)
+        # The card went to the stream opened first: the other conversation's.
+        assert [e["event"] for e in streams[other]] == ["awaiting_confirmation"]
+        assert streams[world.conversation] == []
+
+        assert [t for t, _ in await _logged(other)] == [ce.TURN_STARTED]
+        mine = await _log(world.conversation)
+        assert [e.type for e in mine] == [ce.TURN_STARTED, ce.CONFIRMATION_REQUESTED]
+        # Raised from inside this conversation's turn: it names the turn.
+        assert mine[1].turn_id == mine[0].turn_id
+        assert mine[1].payload == {
+            "confirmation_id": row.id,
+            "kind": "confirmation",
+            "tool_name": "rm",
+            "arguments": {"path": "/tmp/x", "api_key": "****"},
+            "title": "Run rm",
+            "mode": "inline",
+            "channel_label": None,
+            "approver_scope": "initiator",
+            "timeout_at": mine[1].payload["timeout_at"],
+            "agent_id": agent,
+        }
+        assert mine[1].payload["timeout_at"]
+
+    async def test_a_question_is_logged_when_it_is_asked(self, world: World) -> None:
+        from fim_one.core.assembly.confirmation import ConfirmationService
+
+        questions = [{"question": "Which?", "options": ["a", "b"]}]
+        row = await ConfirmationService(create_session).request(
+            self._spec(
+                world,
+                str(uuid.uuid4()),
+                kind="user_question",
+                payload={"kind": "user_question", "questions": questions},
+            )
+        )
+        ((event_type, payload),) = await _logged(world.conversation)
+        assert event_type == ce.QUESTION_ASKED
+        assert payload["question_id"] == row.id and payload["questions"] == questions
+
+    async def test_a_request_asked_and_expired_is_a_pair(self, world: World) -> None:
+        from fim_one.core.assembly.confirmation import ConfirmationService
+
+        service = ConfirmationService(create_session)
+        row = await service.request(self._spec(world, str(uuid.uuid4()), timeout_seconds=0))
+        assert await service.wait(row.id, poll_seconds=0.01) == "expired"
+        logged = await _logged(world.conversation)
+        assert [t for t, _ in logged] == [ce.CONFIRMATION_REQUESTED, ce.CONFIRMATION_RESOLVED]
+        assert logged[1] == _expired(row.id)
+
+    async def test_the_stream_event_of_a_card_is_not_logged_again(self) -> None:
+        for name in ("awaiting_confirmation", "awaiting_user_question"):
+            assert event_from_sse(name, {"type": name, "confirmation_id": "c"}) is None
 
 
 # ---------------------------------------------------------------------------
