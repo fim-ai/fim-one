@@ -36,9 +36,14 @@ Both endpoints stream Server-Sent Events with the following event names:
 A keepalive comment (``": keepalive\\n\\n"``) is emitted every 15 seconds of
 inactivity to prevent proxy/browser timeouts during long LLM calls.
 
-When the SSE client disconnects, running agent tasks are cancelled promptly
-(checked every 0.5 s) so that LLM and tool work does not continue in the
-background.
+A turn that has a conversation runs in a task of its own; the response is
+one observer of it (``_drive_turn`` / ``_watch_turn``) and its run record is
+kept by :mod:`fim_one.web.services.chat_turns`. When the SSE client
+disconnects, the turn is cancelled promptly (checked every 0.5 s) so that
+LLM and tool work does not continue in the background, unless the request
+asked for ``keep_running``: the turn then runs to its end, its messages and
+events are stored as usual, and ``/chat/resume`` (with the turn's id, sent
+in the ``X-Turn-Id`` response header) follows it again.
 """
 
 from __future__ import annotations
@@ -64,7 +69,7 @@ if TYPE_CHECKING:
     from fim_one.core.model.openai_compatible import OpenAICompatibleLLM
 
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 from sqlalchemy import select as sa_select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -134,6 +139,7 @@ from fim_one.db import get_session
 from fim_one.web.auth import get_current_user
 from fim_one.web.exceptions import AppError
 from fim_one.web.services import agent_runtime
+from fim_one.web.services import chat_turns
 from fim_one.db.models import User
 
 from ..deps import (
@@ -277,12 +283,15 @@ class _TurnEvents(list[dict[str, Any]]):
 
 
 def _open_turn_events(
-    conversation_id: str | None, mode: str, agent_cfg: dict[str, Any] | None
+    conversation_id: str | None,
+    mode: str,
+    agent_cfg: dict[str, Any] | None,
+    turn_id: str | None = None,
 ) -> _TurnEvents:
     """The event list of a turn that is starting; logged when it has a conversation."""
     events = _TurnEvents()
     if conversation_id:
-        events.recorder = TurnEventRecorder(conversation_id)
+        events.recorder = TurnEventRecorder(conversation_id, turn_id=turn_id)
         events.recorder.record(
             TURN_STARTED, {"mode": mode, "agent_id": (agent_cfg or {}).get("agent_id")}
         )
@@ -329,16 +338,25 @@ async def _logged_turn(
     conversation_id: str | None,
     mode: str,
     agent_cfg: dict[str, Any] | None,
+    handle: chat_turns.TurnHandle | None = None,
 ) -> AsyncGenerator[str, None]:
     """A turn's stream, with the turn's start and end in the conversation's log.
 
     The turn's own clean-up logs the end. It is logged here when the turn
     never got that far: it failed before its first step (an MCP server
     that could not be reached) or was closed there. Every ``turn.started``
-    has its ``turn.ended``.
+    has its ``turn.ended``. With *handle* the turn's events carry the id
+    of its run record, and the handle sees its stream events.
     """
-    sse_events = _open_turn_events(conversation_id, mode, agent_cfg)
+    sse_events = _open_turn_events(
+        conversation_id, mode, agent_cfg, turn_id=handle.turn_id if handle else None
+    )
     recorder = _turn_recorder(sse_events)
+    if handle is not None:
+        handle.events = sse_events
+        handle.recorder = recorder
+        if handle.stop_requested and recorder is not None:
+            recorder.cancelled()
     stream = turn(sse_events)
     try:
         async for frame in stream:
@@ -1456,6 +1474,165 @@ async def _metered_body(
             await body.aclose()
         finally:
             await turn_meter.close()
+
+
+_STREAM_HEADERS = {
+    "X-Accel-Buffering": "no",
+    "Cache-Control": "no-cache, no-store",
+}
+
+
+class _TurnClient:
+    """What a turn's stream asks whether its client is still there.
+
+    A turn that keeps running does not care; any turn stops when its user
+    stops it. Otherwise the request is asked, as before turns had records.
+    """
+
+    def __init__(self, request: Request) -> None:
+        self._request = request
+        self.handle: chat_turns.TurnHandle | None = None
+
+    async def is_disconnected(self) -> bool:
+        handle = self.handle
+        if handle is not None:
+            if handle.stop_requested:
+                return True
+            if handle.keep_running:
+                return False
+        return await self._request.is_disconnected()
+
+
+@dataclasses.dataclass(frozen=True)
+class _TurnEnd:
+    """The last item a turn's task puts on its response's queue."""
+
+    failure: BaseException | None = None
+
+
+async def _drive_turn(
+    handle: chat_turns.TurnHandle,
+    stream: AsyncGenerator[str, None],
+    outbox: asyncio.Queue[str | _TurnEnd],
+    turn_meter: OpenMeter,
+) -> None:
+    """Run a turn to its end, whoever is watching; close its record.
+
+    The frames go to the response that started the turn for as long as it
+    reads them. Cancelled (its client went away from a turn that does not
+    keep running, its user stopped it, the server is stopping), the turn's
+    own clean-up runs and its record says how it ended.
+    """
+    handle.started = True
+    failure: BaseException | None = None
+    # Stopped, or left by its client, before this task got to run.
+    gone = not handle.keep_running and handle.observer_started and not handle.watched
+    try:
+        if not handle.stop_requested and not gone:
+            async for frame in stream:
+                if handle.watched:
+                    outbox.put_nowait(frame)
+    except asyncio.CancelledError:
+        # Asked to stop: the stream has run its clean-up. What follows (the
+        # record, the meter) must still be written.
+        task = asyncio.current_task()
+        if task is not None:
+            task.uncancel()
+    except Exception as exc:
+        failure = exc
+        logger.warning("Turn %s failed", handle.turn_id, exc_info=not handle.watched)
+    finally:
+        handle.finishing = True
+        try:
+            await stream.aclose()
+        except Exception:
+            logger.debug("Closing the stream of turn %s failed", handle.turn_id, exc_info=True)
+        try:
+            # A stream that never started has not closed its meter.
+            await turn_meter.close()
+        finally:
+            await asyncio.shield(chat_turns.close_turn(handle))
+            outbox.put_nowait(_TurnEnd(failure))
+
+
+async def _watch_turn(
+    handle: chat_turns.TurnHandle, outbox: asyncio.Queue[str | _TurnEnd]
+) -> AsyncGenerator[str, None]:
+    """The response of the request that started a turn: the turn's frames as they come.
+
+    When the client goes away from a turn that does not keep running, the
+    turn is cancelled and given ``_TURN_STOP_GRACE`` to wind down; one that
+    keeps running is left to finish on its own.
+    """
+    handle.observer_started = True
+    try:
+        while True:
+            item = await outbox.get()
+            if isinstance(item, _TurnEnd):
+                if item.failure is not None:
+                    raise item.failure
+                return
+            yield item
+    finally:
+        handle.watched = False
+        if not handle.keep_running and handle.cancel_task():
+            logger.info("Stream ended before turn %s finished — cancelling it", handle.turn_id)
+            task = handle.task
+            if task is not None:
+                try:
+                    await asyncio.wait({task}, timeout=_TURN_STOP_GRACE)
+                except asyncio.CancelledError:
+                    # This response's own task is being cancelled: the turn
+                    # winds down on its own.
+                    pass
+
+
+async def _turn_response(
+    generate: Callable[[list[dict[str, Any]]], AsyncGenerator[str, None]],
+    client: _TurnClient,
+    *,
+    conversation_id: str | None,
+    user_id: str,
+    mode: str,
+    agent_cfg: dict[str, Any] | None,
+    turn_meter: OpenMeter,
+    keep_running: bool,
+) -> StreamingResponse:
+    """The response of a ReAct or DAG turn, with the turn admitted and recorded.
+
+    A turn without a conversation has no record and streams from the
+    response itself, as before. One with a conversation gets its run
+    record (refused when the conversation already has a running turn) and
+    runs in a task of its own; the response watches it.
+    """
+    handle: chat_turns.TurnHandle | None = None
+    if conversation_id:
+        handle = await chat_turns.open_turn(
+            conversation_id=conversation_id,
+            user_id=user_id,
+            mode=mode,
+            keep_running=keep_running,
+            turn_id=str(uuid.uuid4()),
+        )
+    if handle is None:
+        return StreamingResponse(
+            _metered_body(_logged_turn(generate, conversation_id, mode, agent_cfg), turn_meter),
+            media_type="text/event-stream",
+            headers=_STREAM_HEADERS,
+        )
+    client.handle = handle
+    outbox: asyncio.Queue[str | _TurnEnd] = asyncio.Queue()
+    stream = _metered_body(
+        _logged_turn(generate, conversation_id, mode, agent_cfg, handle=handle), turn_meter
+    )
+    handle.task = spawn_background(
+        _drive_turn(handle, stream, outbox, turn_meter), name=f"chat-turn-{handle.turn_id}"
+    )
+    return StreamingResponse(
+        _watch_turn(handle, outbox),
+        media_type="text/event-stream",
+        headers={**_STREAM_HEADERS, "X-Turn-Id": handle.turn_id},
+    )
 
 
 async def _resolve_llm(
@@ -2830,6 +3007,15 @@ class ChatStreamRequest(BaseModel):
     image_ids: str | None = None
     user_metadata: str | None = None
     doc_mode: str | None = None  # "vision" | "text" | None (auto)
+    # The turn goes on when the client disconnects (stopped only through
+    # ``/chat/stop``). Off: a disconnect cancels the turn.
+    keep_running: bool = False
+
+    @model_validator(mode="after")
+    def _keep_running_needs_a_conversation(self) -> ChatStreamRequest:
+        if self.keep_running and not self.conversation_id:
+            raise ValueError("keep_running needs a conversation_id: the turn's results are kept there")
+        return self
 
 
 class InjectMessageRequest(BaseModel):
@@ -2951,6 +3137,40 @@ async def recall_inject(
     return {"success": recalled}
 
 
+class StopTurnRequest(BaseModel):
+    """Request body for ``POST /chat/stop``."""
+
+    conversation_id: str
+
+
+@router.post("/chat/stop")
+async def stop_turn(
+    body: StopTurnRequest,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> dict[str, Any]:
+    """Stop the running turn of a conversation, whichever server process runs it.
+
+    The turn's record is closed as ``cancelled`` at once; the turn stops
+    now (this process) or at its process's next heartbeat. What it had
+    produced stays in the conversation's event log. 404
+    ``conversation_not_found`` for someone else's conversation, 404
+    ``no_active_execution`` when nothing is running.
+    """
+    from fim_one.core.audit import writer as audit_writer
+    from fim_one.db.models import Conversation as _ConvModel
+
+    owner = (
+        await db.execute(sa_select(_ConvModel.user_id).where(_ConvModel.id == body.conversation_id))
+    ).scalar_one_or_none()
+    if owner is None or str(owner) != str(current_user.id):
+        raise AppError("conversation_not_found", status_code=404)
+    turn_id = await chat_turns.stop_turn(
+        body.conversation_id, str(current_user.id), audit_writer.actor_of(current_user)
+    )
+    return {"stopped": True, "turn_id": turn_id}
+
+
 # ---------------------------------------------------------------------------
 # Resume endpoint (Conversation Recovery MVP)
 # ---------------------------------------------------------------------------
@@ -2967,6 +3187,139 @@ class ResumeStreamRequest(BaseModel):
 
     conversation_id: str
     cursor: int = -1  # -1 replays the full event log
+    # The turn to follow. Without it, the conversation's running turn if it
+    # has one, else the most recent assistant message (as before turns had
+    # records).
+    turn_id: str | None = None
+
+
+# Following a turn this process runs: how often its new frames are looked for.
+FOLLOW_POLL_SECONDS = 0.25
+# Following a turn another process runs: how often its record is read, at
+# first and at most (the wait grows by half each time).
+REMOTE_POLL_SECONDS = 2.0
+REMOTE_POLL_MAX_SECONDS = 10.0
+# A comment line on a follow stream that has been quiet this long.
+_KEEPALIVE_SECONDS = 15.0
+
+
+def _replay_frame(evt: dict[str, Any]) -> str:
+    return _sse(str(evt.get("event", "message")), {"cursor": evt.get("cursor"), "data": evt.get("data")})
+
+
+async def _stored_turn_events(conversation_id: str, turn_id: str) -> list[dict[str, Any]]:
+    """The stream events stored with the assistant message of *turn_id* (none: ``[]``)."""
+    from fim_one.db import create_session
+    from fim_one.db.models import ConversationEvent
+    from fim_one.db.models import Message as MessageModel
+
+    async with create_session() as db:
+        payload = (
+            await db.execute(
+                sa_select(ConversationEvent.payload)
+                .where(
+                    ConversationEvent.conversation_id == conversation_id,
+                    ConversationEvent.turn_id == turn_id,
+                    ConversationEvent.type == "message.assistant",
+                )
+                .order_by(ConversationEvent.seq.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        message_id = payload.get("message_id") if isinstance(payload, dict) else None
+        if not message_id:
+            return []
+        message = (
+            await db.execute(
+                sa_select(MessageModel).where(
+                    MessageModel.id == message_id,
+                    MessageModel.conversation_id == conversation_id,
+                )
+            )
+        ).scalar_one_or_none()
+    meta = message.metadata_ if message is not None and isinstance(message.metadata_, dict) else {}
+    stored = meta.get("sse_events") if meta else None
+    return [evt for evt in stored if isinstance(evt, dict)] if isinstance(stored, list) else []
+
+
+async def _follow_turn(
+    record: chat_turns.TurnRecord, cursor: int, user_id: str
+) -> AsyncGenerator[str, None]:
+    """A turn's frames after *cursor*: what it has produced, then what it produces.
+
+    A turn this process runs is read from its frames in memory as they are
+    added. A turn another process runs is waited for (its record is read
+    every few seconds) and its frames are sent when it has ended, from its
+    stored assistant message. ``resume_caught_up`` separates what was there
+    when the follow began from what came after it; ``end`` closes a turn
+    that finished or failed; ``resume_done`` closes the stream.
+    """
+    turn_id = record.turn_id
+    replayed = 0
+    last = cursor
+    caught_up = False
+    quiet_since = time.monotonic()
+
+    def caught_up_frame(live: bool) -> str:
+        return _sse("resume_caught_up", {"turn_id": turn_id, "replayed": replayed, "live": live})
+
+    handle = chat_turns.local_turn(turn_id)
+    status = record.status
+    if handle is not None:
+        index = 0
+        while True:
+            frames: list[str] = []
+            events = handle.events or []
+            while index < len(events):
+                evt = events[index]
+                index += 1
+                position = evt.get("cursor")
+                if isinstance(position, int) and position > cursor:
+                    frames.append(_replay_frame(evt))
+                    last = position
+            replayed += len(frames)
+            for frame in frames:
+                yield frame
+            if frames:
+                quiet_since = time.monotonic()
+            if not caught_up:
+                caught_up = True
+                yield caught_up_frame(True)
+            if handle.finished.is_set() and index >= len(handle.events or []):
+                break
+            if time.monotonic() - quiet_since >= _KEEPALIVE_SECONDS:
+                quiet_since = time.monotonic()
+                yield ": keepalive\n\n"
+            waiter = asyncio.ensure_future(handle.finished.wait())
+            try:
+                await asyncio.wait({waiter}, timeout=FOLLOW_POLL_SECONDS)
+            finally:
+                waiter.cancel()
+        status = handle.status
+    else:
+        delay = REMOTE_POLL_SECONDS
+        current: chat_turns.TurnRecord | None = record
+        while current is not None and current.status == chat_turns.STATUS_RUNNING:
+            await asyncio.sleep(delay)
+            delay = min(delay * 1.5, REMOTE_POLL_MAX_SECONDS)
+            if time.monotonic() - quiet_since >= _KEEPALIVE_SECONDS:
+                quiet_since = time.monotonic()
+                yield ": keepalive\n\n"
+            current = await chat_turns.turn_record(turn_id, record.conversation_id, user_id)
+        status = current.status if current is not None else chat_turns.STATUS_INTERRUPTED
+        for evt in await _stored_turn_events(record.conversation_id, turn_id):
+            position = evt.get("cursor")
+            if isinstance(position, int) and position > cursor:
+                replayed += 1
+                last = position
+                yield _replay_frame(evt)
+        yield caught_up_frame(False)
+    if status in (chat_turns.STATUS_COMPLETED, chat_turns.STATUS_FAILED):
+        yield _sse("end", {})
+    yield _sse(
+        "resume_done",
+        {"replayed": replayed, "last_cursor": last, "turn_id": turn_id, "status": status},
+    )
 
 
 @router.post("/chat/resume")
@@ -3002,6 +3355,23 @@ async def resume_stream(
     ).scalar_one_or_none()
     if _owner is None or str(_owner) != str(current_user.id):
         raise AppError("conversation_not_found", status_code=404)
+
+    # -- A turn with a run record: followed while it runs -----------------
+    record: chat_turns.TurnRecord | None
+    if body.turn_id:
+        record = await chat_turns.turn_record(
+            body.turn_id, body.conversation_id, str(current_user.id)
+        )
+        if record is None:
+            raise AppError("turn_not_found", status_code=404)
+    else:
+        record = await chat_turns.active_turn(body.conversation_id, str(current_user.id))
+    if record is not None:
+        return StreamingResponse(
+            _follow_turn(record, body.cursor, str(current_user.id)),
+            media_type="text/event-stream",
+            headers=_STREAM_HEADERS,
+        )
 
     # -- Load the most recent assistant message with persisted events ------
     stmt = (
@@ -3361,6 +3731,9 @@ async def _react_turn_metered(
                 "\n\n[Attached files — use these file_ids with "
                 "read_uploaded_file to access content:\n" + "\n".join(unhandled) + "]"
             )
+
+    # What the stream asks whether to go on; told about the turn's record below.
+    client = _TurnClient(request)
 
     async def generate(sse_events: list[dict[str, Any]]) -> AsyncGenerator[str, None]:
         t0 = time.time()
@@ -3889,7 +4262,7 @@ async def _react_turn_metered(
                 try:
                     item = await asyncio.wait_for(progress_queue.get(), timeout=0.5)
                 except TimeoutError:
-                    if await request.is_disconnected():
+                    if await client.is_disconnected():
                         logger.info("Client disconnected")
                         # The turn's task and the pump are cancelled in the
                         # outer ``finally``.
@@ -4406,13 +4779,15 @@ async def _react_turn_metered(
                     finally:
                         await _flush_turn_events(sse_events)
 
-    return StreamingResponse(
-        _metered_body(_logged_turn(generate, conversation_id, "react", agent_cfg), turn_meter),
-        media_type="text/event-stream",
-        headers={
-            "X-Accel-Buffering": "no",
-            "Cache-Control": "no-cache, no-store",
-        },
+    return await _turn_response(
+        generate,
+        client,
+        conversation_id=conversation_id,
+        user_id=current_user_id,
+        mode="react",
+        agent_cfg=agent_cfg,
+        turn_meter=turn_meter,
+        keep_running=body.keep_running,
     )
 
 
@@ -4607,6 +4982,9 @@ async def _dag_turn_metered(
             doc_mode=dag_doc_mode,
             model_supports_vision=dag_model_supports_vision,
         )
+
+    # What the stream asks whether to go on; told about the turn's record below.
+    client = _TurnClient(request)
 
     async def generate(sse_events: list[dict[str, Any]]) -> AsyncGenerator[str, None]:
         t0 = time.time()
@@ -4918,7 +5296,7 @@ async def _dag_turn_metered(
                     "phase",
                     {"name": "planning", "status": "start", "round": round_num},
                 )
-                if await request.is_disconnected():
+                if await client.is_disconnected():
                     logger.info("Client disconnected before planning round %d", round_num)
                     return
 
@@ -5056,7 +5434,7 @@ async def _dag_turn_metered(
                     try:
                         item = await asyncio.wait_for(progress_queue.get(), timeout=0.5)
                     except TimeoutError:
-                        if await request.is_disconnected():
+                        if await client.is_disconnected():
                             logger.info("Client disconnected")
                             # The exec task is cancelled in the outer ``finally``.
                             return
@@ -5111,7 +5489,7 @@ async def _dag_turn_metered(
                     },
                 )
 
-                if await request.is_disconnected():
+                if await client.is_disconnected():
                     logger.info("Client disconnected — skipping DAG analysis phase")
                     return
 
@@ -5134,7 +5512,7 @@ async def _dag_turn_metered(
                     "phase",
                     {"name": "analyzing", "status": "start", "round": round_num},
                 )
-                if await request.is_disconnected():
+                if await client.is_disconnected():
                     logger.info("Client disconnected before analysis round %d", round_num)
                     return
 
@@ -5763,13 +6141,15 @@ async def _dag_turn_metered(
                     finally:
                         await _flush_turn_events(sse_events)
 
-    return StreamingResponse(
-        _metered_body(_logged_turn(generate, conversation_id, "dag", agent_cfg), turn_meter),
-        media_type="text/event-stream",
-        headers={
-            "X-Accel-Buffering": "no",
-            "Cache-Control": "no-cache, no-store",
-        },
+    return await _turn_response(
+        generate,
+        client,
+        conversation_id=conversation_id,
+        user_id=current_user_id,
+        mode="dag",
+        agent_cfg=agent_cfg,
+        turn_meter=turn_meter,
+        keep_running=body.keep_running,
     )
 
 
@@ -5896,11 +6276,8 @@ async def _auto_turn(
             if close_inner is not None:
                 await close_inner()
 
-    return StreamingResponse(
-        auto_generate(),
-        media_type="text/event-stream",
-        headers={
-            "X-Accel-Buffering": "no",
-            "Cache-Control": "no-cache, no-store",
-        },
-    )
+    headers = dict(_STREAM_HEADERS)
+    turn_id = inner_response.headers.get("x-turn-id")
+    if turn_id:
+        headers["X-Turn-Id"] = turn_id
+    return StreamingResponse(auto_generate(), media_type="text/event-stream", headers=headers)

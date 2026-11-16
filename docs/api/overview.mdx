@@ -153,6 +153,16 @@ Error responses:
 - `404 no_recent_assistant_message` — conversation has no persisted assistant turn to resume from (e.g., a brand-new conversation with no user messages yet)
 - `400 invalid_cursor` — cursor is not a non-negative integer or `-1`
 
+### Turns that keep running
+
+A turn started with `"keep_running": true` in the body of `/api/react`, `/api/dag` or `/api/auto` (it needs a `conversation_id`; without one the request is refused with `422`) goes on when the client disconnects: its messages and events are stored as usual. Without it, a disconnect cancels the turn as before. Every turn with a conversation carries its id in the `X-Turn-Id` response header, and a conversation runs one turn at a time: a second one is refused with `409 turn_already_running` while the first runs. At most 5 turns of one user keep running at once (`CHAT_MAX_BACKGROUND_TURNS_PER_USER`); one more is refused with `429 too_many_background_turns`.
+
+- `GET /api/conversations/{id}/active-turn` returns `{"running": bool, "turn": {...}}` with the running turn's `turn_id`, `mode` and `keep_running`.
+- `POST /api/chat/resume` with `"turn_id"` (or without it, while the conversation has a running turn) follows that turn: the frames after `cursor` that it has produced, an `event: resume_caught_up` frame (`{"turn_id", "replayed", "live"}`), then the frames it produces next, `event: end` when it completed or failed, and `event: resume_done` with its final `status` (`completed`, `failed`, `cancelled` or `interrupted`). A turn run by another server process is waited for and sent when it has ended (`live: false`). `404 turn_not_found` when the turn is not one of this conversation.
+- `POST /api/chat/stop` with `{"conversation_id"}` stops the running turn, whichever server process runs it; it ends as `cancelled` and its event log ends with `turn.ended` reason `cancelled`. `404 no_active_execution` when nothing is running.
+
+A turn whose server process stops without closing it is closed as `interrupted` by the next sweep (at most a few minutes later, `CHAT_TURN_STALE_SECONDS`), and its event log gets the `turn.ended` it was missing. It is not continued: send the message again.
+
 The reference frontend implementation (`useSseResume` hook in the playground) auto-retries network disconnects with exponential backoff (300ms → 1s → 3s, max 3 attempts) and distinguishes user-initiated abort from network error to avoid unintended reconnects. See the `playground-page.tsx` integration for the full pattern.
 
 <Note>

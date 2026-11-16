@@ -61,6 +61,7 @@ from fim_one.db.models.api_key import ApiKey
 from fim_one.db.models.audit_log import AuditLog
 from fim_one.db.models.connector import Connector
 from fim_one.db.models.conversation import Conversation
+from fim_one.db.models.chat_turn_run import ChatTurnRun
 from fim_one.db.models.conversation_event import ConversationEvent
 from fim_one.db.models.database_schema import DatabaseSchema
 from fim_one.db.models.email_verification import EmailVerification
@@ -482,6 +483,13 @@ async def purge_user_data(db: AsyncSession, user_id: str) -> PurgedUser:
             )
         )
     )
+    # The run records of the user's chat turns. A turn still running in
+    # this process stops now; one in another process stops at its next
+    # heartbeat, when it finds its record gone.
+    await db.execute(delete(ChatTurnRun).where(ChatTurnRun.user_id == user_id))
+    from fim_one.web.services.chat_turns import stop_local_turns_of
+
+    stop_local_turns_of(conv_ids)
 
     # Eval chain: results -> runs -> cases -> datasets.  (EvalRun also FKs
     # agents/datasets with no ondelete, so it MUST be cleared before the ORM

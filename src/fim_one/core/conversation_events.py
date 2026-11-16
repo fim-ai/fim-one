@@ -83,6 +83,8 @@ REASON_COMPLETED = "completed"
 REASON_FAILED = "failed"
 REASON_BLOCKED = "blocked"
 REASON_INTERRUPTED = "interrupted"
+# Stopped by its user (the stop endpoint), not by a client going away.
+REASON_CANCELLED = "cancelled"
 
 # ---------------------------------------------------------------------------
 # Payload size
@@ -1031,6 +1033,20 @@ class TurnEventRecorder:
             self._outcome = REASON_FAILED
         if draft is not None:
             self.record(draft.type, draft.payload)
+
+    @property
+    def outcome(self) -> str | None:
+        """How the turn has ended so far: completed, failed, blocked,
+        cancelled, or ``None`` (nothing yet; it ends as interrupted)."""
+        return self._outcome
+
+    def cancelled(self) -> None:
+        """The turn is being stopped by its user; it ends as cancelled.
+
+        A turn that already finished, failed or was blocked keeps that.
+        """
+        if self._outcome is None:
+            self._outcome = REASON_CANCELLED
 
     def error(self, payload: Mapping[str, Any]) -> None:
         """Record an error the turn did not put on its stream as one."""
