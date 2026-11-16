@@ -32,3 +32,10 @@ BATCH_MAX_OUTPUT_BYTES: Final = 2 * 1024 * 1024  # 2 MB
 # -- Variable Aggregator step -------------------------------------------------
 
 AGGREGATOR_MAX_SOURCES: Final = 50
+
+# -- Text step ----------------------------------------------------------------
+
+# Text a Text step reads or writes, in characters.
+TEXT_MAX_CHARS: Final = 1_000_000
+# Parts a split may produce.
+TEXT_MAX_PARTS: Final = 10_000

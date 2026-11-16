@@ -12,6 +12,7 @@ import { StartForm } from "./start-form"
 import { HttpRequestForm } from "./http-request-form"
 import { IterationForm } from "./iteration-form"
 import { VariableAggregatorForm } from "./variable-aggregator-form"
+import { TextProcessForm } from "./text-process-form"
 import type { NodeFormProps } from "./types"
 
 /**
@@ -32,6 +33,7 @@ export const NODE_FORMS: { [K in WorkflowNodeV2Type]: ComponentType<NodeFormProp
   httpRequest: HttpRequestForm,
   iteration: IterationForm,
   variableAggregator: VariableAggregatorForm,
+  textProcess: TextProcessForm,
 }
 
 /** The form for a node type, or `null` for a type this editor does not know. */

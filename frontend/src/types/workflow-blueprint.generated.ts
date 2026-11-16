@@ -286,6 +286,28 @@ export interface StartVariable {
   description?: string | null
 }
 
+export interface TextProcessNode {
+  id: string
+  position?: Position
+  type: "textProcess"
+  data?: TextProcessNodeData
+}
+
+export interface TextProcessNodeData {
+  label?: string | null
+  output_variable?: string | null
+  error_strategy?: "stop_workflow" | "continue" | "fail_branch"
+  timeout_ms?: number | null
+  retry_count?: number
+  retry_delay_ms?: number
+  operation?: "template" | "split" | "join" | "replace" | "truncate" | "json_parse"
+  input?: string
+  separator?: string
+  search?: string
+  replacement?: string
+  max_length?: number | null
+}
+
 export interface VariableAggregatorNode {
   id: string
   position?: Position
@@ -320,7 +342,7 @@ export interface WorkflowEdgeV2 {
 
 export interface BlueprintV2 {
   schema_version?: 2
-  nodes?: Array<StartNode | EndNode | LLMNode | ConditionBranchNode | AgentNode | KnowledgeRetrievalNode | ConnectorNode | HumanInterventionNode | MCPNode | HttpRequestNode | IterationNode | VariableAggregatorNode>
+  nodes?: Array<StartNode | EndNode | LLMNode | ConditionBranchNode | AgentNode | KnowledgeRetrievalNode | ConnectorNode | HumanInterventionNode | MCPNode | HttpRequestNode | IterationNode | VariableAggregatorNode | TextProcessNode>
   edges?: Array<WorkflowEdgeV2>
   viewport?: Viewport
   variables?: Array<Record<string, unknown>> | null
@@ -339,6 +361,7 @@ export type WorkflowNodeV2 =
   | HttpRequestNode
   | IterationNode
   | VariableAggregatorNode
+  | TextProcessNode
 
 export type WorkflowNodeV2Type = WorkflowNodeV2["type"]
 
@@ -356,6 +379,7 @@ export interface NodeDataByType {
   httpRequest: HttpRequestNodeData
   iteration: IterationNodeData
   variableAggregator: VariableAggregatorNodeData
+  textProcess: TextProcessNodeData
 }
 
 export const WORKFLOW_NODE_V2_TYPES: readonly WorkflowNodeV2Type[] = [
@@ -371,4 +395,5 @@ export const WORKFLOW_NODE_V2_TYPES: readonly WorkflowNodeV2Type[] = [
   "httpRequest",
   "iteration",
   "variableAggregator",
+  "textProcess",
 ] as const

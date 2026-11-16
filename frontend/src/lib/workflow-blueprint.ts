@@ -39,6 +39,7 @@ export const DEFAULT_NODE_DATA: { [K in WorkflowNodeV2Type]: NodeDataByType[K] }
   httpRequest: {"method": "GET", "url": "", "headers": [], "body": "", "output_variable": "http_result"},
   iteration: {"items": "", "step": null, "concurrency": 1, "on_item_error": "stop", "output_variable": "batch_result"},
   variableAggregator: {"mode": "first", "sources": [], "output_variable": "aggregated"},
+  textProcess: {"operation": "template", "input": "", "output_variable": "text_result"},
 }
 
 /** Fresh, mutable copy of a node type's default data. */

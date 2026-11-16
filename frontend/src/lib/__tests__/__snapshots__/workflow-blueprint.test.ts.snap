@@ -59,6 +59,11 @@ exports[`serializeBlueprint > produces a v2 blueprint (snapshot) 1`] = `
       "source": "iteration_1",
       "target": "variableAggregator_1",
     },
+    {
+      "id": "e11",
+      "source": "variableAggregator_1",
+      "target": "textProcess_1",
+    },
   ],
   "nodes": [
     {
@@ -244,6 +249,21 @@ exports[`serializeBlueprint > produces a v2 blueprint (snapshot) 1`] = `
         "y": 0,
       },
       "type": "variableAggregator",
+    },
+    {
+      "data": {
+        "input": "",
+        "label": "textProcess step",
+        "note": "editor note",
+        "operation": "template",
+        "output_variable": "text_result",
+      },
+      "id": "textProcess_1",
+      "position": {
+        "x": 2400,
+        "y": 0,
+      },
+      "type": "textProcess",
     },
   ],
   "schema_version": 2,

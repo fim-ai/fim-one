@@ -77,6 +77,7 @@ _SAMPLE_DATA: dict[str, dict[str, Any]] = {
         "mode": "object",
         "sources": [{"name": "answer", "variable": "{{llm_1.output}}"}],
     },
+    "textProcess": {"operation": "split", "input": "{{input.q}}", "separator": ","},
 }
 
 

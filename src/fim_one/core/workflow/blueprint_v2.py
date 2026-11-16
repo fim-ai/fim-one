@@ -33,6 +33,7 @@ from pydantic import (
 )
 
 from .limits import (
+    TEXT_MAX_CHARS,
     AGGREGATOR_MAX_SOURCES,
     BATCH_MAX_CONCURRENCY,
     HTTP_DEFAULT_RESPONSE_BYTES,
@@ -60,6 +61,7 @@ NODE_TYPE_NAMES: dict[NodeType, str] = {
     NodeType.HTTP_REQUEST: "httpRequest",
     NodeType.ITERATION: "iteration",
     NodeType.VARIABLE_AGGREGATOR: "variableAggregator",
+    NodeType.TEXT_PROCESS: "textProcess",
 }
 NODE_TYPES_BY_NAME: dict[str, NodeType] = {v: k for k, v in NODE_TYPE_NAMES.items()}
 
@@ -404,6 +406,27 @@ class VariableAggregatorNodeData(NodeDataBase):
         return sources
 
 
+class TextProcessNodeData(NodeDataBase):
+    """Work on text without a model.
+
+    ``input`` is a template. ``template`` returns it filled in; ``split``
+    cuts it at ``separator`` into a list; ``join`` takes a reference to a
+    list and joins it with ``separator``; ``replace`` swaps every ``search``
+    for ``replacement`` (plain text, not a pattern); ``truncate`` keeps the
+    first ``max_length`` characters; ``json_parse`` reads it as JSON. In
+    ``separator``, ``\\n`` and ``\\t`` stand for a line break and a tab.
+    """
+
+    operation: Literal["template", "split", "join", "replace", "truncate", "json_parse"] = (
+        "template"
+    )
+    input: str = ""
+    separator: str = ""
+    search: str = ""
+    replacement: str = ""
+    max_length: int | None = Field(default=None, gt=0, le=TEXT_MAX_CHARS)
+
+
 class Position(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -473,6 +496,11 @@ class IterationNode(_NodeBase):
     data: IterationNodeData = Field(default_factory=IterationNodeData)
 
 
+class TextProcessNode(_NodeBase):
+    type: Literal["textProcess"]
+    data: TextProcessNodeData = Field(default_factory=TextProcessNodeData)
+
+
 class VariableAggregatorNode(_NodeBase):
     type: Literal["variableAggregator"]
     data: VariableAggregatorNodeData = Field(default_factory=VariableAggregatorNodeData)
@@ -490,7 +518,8 @@ WorkflowNodeV2 = Annotated[
     | MCPNode
     | HttpRequestNode
     | IterationNode
-    | VariableAggregatorNode,
+    | VariableAggregatorNode
+    | TextProcessNode,
     Field(discriminator="type"),
 ]
 
@@ -508,6 +537,7 @@ NODE_MODELS: dict[str, type[_NodeBase]] = {
     "httpRequest": HttpRequestNode,
     "iteration": IterationNode,
     "variableAggregator": VariableAggregatorNode,
+    "textProcess": TextProcessNode,
 }
 
 

@@ -381,6 +381,13 @@ def validate_blueprint(blueprint: WorkflowBlueprint) -> list[BlueprintWarning]:
                     code="missing_sources",
                     message="Variable Aggregator node has no variables to read",
                 ))
+        elif node.type == NodeType.TEXT_PROCESS:
+            if not str(node.data.get("input") or "").strip():
+                warnings.append(BlueprintWarning(
+                    node_id=node.id,
+                    code="missing_input",
+                    message="Text node has no input",
+                ))
         elif node.type == NodeType.MCP:
             if not node.data.get("server_id"):
                 warnings.append(BlueprintWarning(

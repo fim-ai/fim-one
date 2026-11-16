@@ -25,6 +25,7 @@ const categoryColorMap: Record<string, string> = {
   httpRequest: "bg-cyan-500",
   iteration: "bg-amber-500",
   variableAggregator: "bg-lime-500",
+  textProcess: "bg-slate-500",
 }
 
 const runStatusStyles: Record<NodeRunStatus, { ring: string; extra: string }> = {

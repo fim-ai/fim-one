@@ -26,6 +26,7 @@ class NodeType(str, Enum):
     HTTP_REQUEST = "HTTP_REQUEST"
     ITERATION = "ITERATION"
     VARIABLE_AGGREGATOR = "VARIABLE_AGGREGATOR"
+    TEXT_PROCESS = "TEXT_PROCESS"
 
 
 class NodeStatus(str, Enum):

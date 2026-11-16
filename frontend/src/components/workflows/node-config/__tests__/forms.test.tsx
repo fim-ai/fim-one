@@ -367,4 +367,34 @@ describe("node settings forms", () => {
     expect(screen.getAllByText(workflows.configAggregatorNameError_duplicate)).toHaveLength(2)
     expect(screen.getAllByText(workflows.configAggregatorNameError_invalid)).toHaveLength(1)
   })
+
+  it("Text: writes the input, and shows only the fields of the chosen operation", () => {
+    const { setField } = renderForm("textProcess")
+    fireEvent.change(screen.getByPlaceholderText(shown(workflows.configTextInputPlaceholder)), {
+      target: { value: "Dear {{start_1.name}}" },
+    })
+    expect(setField).toHaveBeenLastCalledWith("input", "Dear {{start_1.name}}")
+    expect(screen.queryByText(workflows.configTextSeparator)).toBeNull()
+    expect(screen.queryByText(workflows.configTextSearch)).toBeNull()
+    expect(screen.queryByText(workflows.configTextMaxLength)).toBeNull()
+    cleanup()
+
+    const replace = renderForm("textProcess", { operation: "replace", input: "a.b" })
+    fireEvent.change(screen.getByLabelText(workflows.configTextSearch), { target: { value: "." } })
+    expect(replace.setField).toHaveBeenLastCalledWith("search", ".")
+    fireEvent.change(screen.getByLabelText(workflows.configTextReplacement), {
+      target: { value: "/" },
+    })
+    expect(replace.setField).toHaveBeenLastCalledWith("replacement", "/")
+    cleanup()
+
+    const split = renderForm("textProcess", { operation: "split", input: "a,b" })
+    fireEvent.change(screen.getByPlaceholderText("\\n"), { target: { value: "," } })
+    expect(split.setField).toHaveBeenLastCalledWith("separator", ",")
+    cleanup()
+
+    const truncate = renderForm("textProcess", { operation: "truncate", input: "abc" })
+    fireEvent.change(screen.getByPlaceholderText("1000"), { target: { value: "99999999" } })
+    expect(truncate.setField).toHaveBeenLastCalledWith("max_length", 1_000_000)
+  })
 })

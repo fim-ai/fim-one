@@ -2177,6 +2177,7 @@ class MCPExecutor:
 from .aggregator_node import VariableAggregatorExecutor  # noqa: E402
 from .http_node import HttpRequestExecutor  # noqa: E402
 from .iteration_node import IterationExecutor  # noqa: E402
+from .text_node import TextProcessExecutor  # noqa: E402
 
 EXECUTOR_REGISTRY: dict[NodeType, type[NodeExecutor]] = {
     NodeType.START: StartExecutor,
@@ -2191,6 +2192,7 @@ EXECUTOR_REGISTRY: dict[NodeType, type[NodeExecutor]] = {
     NodeType.HTTP_REQUEST: HttpRequestExecutor,
     NodeType.ITERATION: IterationExecutor,
     NodeType.VARIABLE_AGGREGATOR: VariableAggregatorExecutor,
+    NodeType.TEXT_PROCESS: TextProcessExecutor,
 }
 
 
