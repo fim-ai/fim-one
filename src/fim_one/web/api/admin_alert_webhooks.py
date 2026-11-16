@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
+import httpx
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
@@ -156,10 +157,15 @@ async def _validated_url(url: str) -> str:
     so a host that later resolves inward is refused at send time.
     """
     url = url.strip()
+    # Control characters (CR, LF, NUL, …) and inner spaces: urlsplit keeps
+    # them, and httpx refuses such a URL only when it sends.
+    if any(ord(ch) < 0x21 or ord(ch) == 0x7F for ch in url):
+        raise AppError("alert_webhook_url_invalid", status_code=400)
     try:
         parts = urlsplit(url)
         parts.port  # noqa: B018 — raises on a malformed port
-    except ValueError:
+        httpx.URL(url)
+    except (ValueError, httpx.InvalidURL):
         raise AppError("alert_webhook_url_invalid", status_code=400) from None
     if parts.scheme != "https" or not parts.hostname or "@" in parts.netloc:
         raise AppError("alert_webhook_url_invalid", status_code=400)

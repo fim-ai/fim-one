@@ -854,3 +854,83 @@ class TestTimeLimits:
         )  # fmt: skip
         assert time.monotonic() - started < 2.5
         assert response.json()["error_code"] == "alert_webhook_url_not_allowed"
+
+
+# ---------------------------------------------------------------------------
+# Addresses httpx cannot send to
+# ---------------------------------------------------------------------------
+
+
+class TestMalformedAddresses:
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://hooks.example.com/a\r\nX-Injected: 1",
+            "https://hooks.example.com/a\nb",
+            "https://hooks.example.com/a\x00b",
+            "https://hooks.example.com/a b",
+            "https://hooks.example.com/a\tb",
+            "https://hooks.example.com/a\x7f",
+        ],
+    )
+    async def test_an_address_with_control_characters_is_refused(
+        self, world: World, url: str  # noqa: F811
+    ) -> None:
+        root = await world.user("root", admin=True)
+        response = await world.call(
+            "POST", "/api/admin/alert-webhooks", by=root,
+            json={"name": "x", "url": url, "categories": ["quota_exhausted"]}, expect=400,
+        )  # fmt: skip
+        assert response.json()["error_code"] == "alert_webhook_url_invalid"
+        item = await _create(world, root)
+        await world.call(
+            "PATCH", f"/api/admin/alert-webhooks/{item['id']}", by=root, json={"url": url},
+            expect=400,
+        )  # fmt: skip
+
+    async def _stored_bad_address(self, world: World) -> tuple[User, str]:  # noqa: F811
+        root = await world.user("root", admin=True)
+        item = await _create(world, root)
+        async with world.factory() as db:
+            hook = await db.get(AlertWebhook, item["id"])
+            assert hook is not None
+            hook.url = "https://hooks.example.com/a\r\nX-Injected: 1"
+            await db.commit()
+        return root, str(item["id"])
+
+    async def test_one_stored_before_is_a_recorded_failure_not_a_500(
+        self, world: World  # noqa: F811
+    ) -> None:
+        root, hook_id = await self._stored_bad_address(world)
+        result = (
+            await world.call("POST", f"/api/admin/alert-webhooks/{hook_id}/test", by=root)
+        ).json()
+        assert result["ok"] is False
+        (row,) = await _audit(world, "alert_webhook.test")
+        assert row.outcome == "failed"
+
+    async def test_an_alert_to_it_is_recorded_as_failed(self, world: World) -> None:  # noqa: F811
+        _, hook_id = await self._stored_bad_address(world)
+        await alerts.refresh_subscriptions()
+        alerts.emit_alert(alerts.QUOTA_EXHAUSTED, subject_type="user", subject_id="u1")
+        await _settle()
+        (row,) = await _audit(world, "alert_webhook.delivery")
+        assert row.outcome == "failed" and row.target_id == hook_id
+        async with world.factory() as db:
+            hook = await db.get(AlertWebhook, hook_id)
+            assert hook is not None and hook.last_delivery_ok is False
+
+    async def test_an_unexpected_error_is_a_recorded_failure(
+        self, world: World, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+    ) -> None:
+        root = await world.user("root", admin=True)
+        await _create(world, root)
+
+        def _broken() -> httpx.AsyncClient:
+            raise KeyError("boom")
+
+        monkeypatch.setattr(alerts, "client_factory", _broken)
+        alerts.emit_alert(alerts.QUOTA_EXHAUSTED, subject_type="user", subject_id="u1")
+        await _settle()
+        (row,) = await _audit(world, "alert_webhook.delivery")
+        assert row.outcome == "failed"

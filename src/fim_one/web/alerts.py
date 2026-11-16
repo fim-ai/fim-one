@@ -469,6 +469,8 @@ async def deliver(
                     response = await client.post(url, content=body, headers=headers)
         except TimeoutError:
             status, error, retry = None, "timed out", True
+        except httpx.InvalidURL:
+            return DeliveryResult(False, attempt + 1, None, "invalid address")
         except ValueError:
             # The SSRF transport refused the address (or a redirect target).
             return DeliveryResult(False, attempt + 1, None, "address not allowed")
@@ -476,6 +478,12 @@ async def deliver(
             status, error, retry = None, "timed out", True
         except httpx.HTTPError as exc:
             status, error, retry = None, f"connection failed ({type(exc).__name__})", True
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            # Anything else is a failed delivery too, recorded like one.
+            logger.warning("Alert delivery failed unexpectedly: %s", type(exc).__name__)
+            return DeliveryResult(False, attempt + 1, None, "unexpected error")
         else:
             status = response.status_code
             if 200 <= status < 300:
@@ -541,7 +549,11 @@ async def record_delivery(
 async def _deliver_and_record(
     hook_id: str, hook_name: str, url: str, secret: str | None, body: bytes, alert: Alert
 ) -> None:
-    result = await deliver(url, secret, body, alert_id=alert.id, category=alert.category)
+    try:
+        result = await deliver(url, secret, body, alert_id=alert.id, category=alert.category)
+    except Exception as exc:  # deliver catches what it expects; this is the rest
+        logger.warning("Alert delivery failed unexpectedly: %s", type(exc).__name__)
+        result = DeliveryResult(False, 1, None, "unexpected error")
     if not result.ok:
         logger.warning(
             "Alert %s to webhook %s failed after %d attempt(s): %s",
