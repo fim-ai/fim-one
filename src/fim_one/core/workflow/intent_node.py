@@ -15,11 +15,15 @@ from .variable_store import VariableStore
 logger = logging.getLogger(__name__)
 
 DEFAULT_HANDLE = "source-default"
-# The model is asked for a number only, and only an answer that is one is
-# read as one: "-1", "1.5", "1, 2" or "1 or 2?" name no intent, and an
-# answer that repeats the text is not read by whatever digits the text
-# holds. Anything else takes the default outlet.
+# The model is asked for a number only. An answer is read as one when it
+# is a whole number ("2"), or a number followed by the name of the intent
+# with that number, as the list it was shown writes it ("2. Shipping",
+# "#2 Shipping", "2) Shipping"). "-1", "1.5", "1, 2", "1 or 2?" and a
+# number with another intent's name name no intent, and an answer that
+# repeats the text is not read by whatever digits the text holds. Anything
+# else takes the default outlet.
 _NUMBER = re.compile(r"[0-9]+")
+_NUMBER_AND_NAME = re.compile(r"#?([0-9]+)(?:[.):\-]\s*|\s+)(.+)", re.DOTALL)
 
 _SYSTEM_PROMPT = (
     "You classify a text by intent. Below is a numbered list of intents. Decide which ONE "
@@ -43,6 +47,13 @@ def _chosen(answer: str, intents: list[dict[str, Any]]) -> dict[str, Any] | None
     if _NUMBER.fullmatch(answer):
         index = int(answer)
         return intents[index - 1] if 1 <= index <= len(intents) else None
+    labelled = _NUMBER_AND_NAME.fullmatch(answer)
+    if labelled is not None:
+        index = int(labelled.group(1))
+        if 1 <= index <= len(intents):
+            intent = intents[index - 1]
+            if str(intent["name"]).strip().lower() == labelled.group(2).strip().lower():
+                return intent
     return None
 
 

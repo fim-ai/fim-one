@@ -142,8 +142,20 @@ class TestChoosing:
             ("1.5", "source-default", "", ""),
             ("1, 2", "source-default", "", ""),
             ("1 or 2?", "source-default", "", ""),
-            ("1. Refund", "source-default", "", ""),
-            ("#2 Shipping", "source-default", "", ""),
+            # A number followed by that intent's own name, as the list shows it.
+            (" 1. Refund", "intent-refund", "Refund", "refund"),
+            ("#2 Shipping", "intent-ship", "Shipping", "ship"),
+            ("2) shipping ", "intent-ship", "Shipping", "ship"),
+            ("1: REFUND", "intent-refund", "Refund", "refund"),
+            ("2 - Shipping", "source-default", "", ""),
+            ("2-Shipping", "intent-ship", "Shipping", "ship"),
+            # The name has to be the one of that number.
+            ("1. Shipping", "source-default", "", ""),
+            ("1. Refund and shipping", "source-default", "", ""),
+            ("7. Refund", "source-default", "", ""),
+            ("#2", "source-default", "", ""),
+            ("2.", "source-default", "", ""),
+            ("\uff11. Refund", "source-default", "", ""),
             ("\uff12", "source-default", "", ""),
             # Digits further in are not an answer (a model repeating the text).
             ("The customer ordered 2 items", "source-default", "", ""),
