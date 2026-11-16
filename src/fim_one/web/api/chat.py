@@ -96,6 +96,7 @@ from fim_one.core.conversation_events import (
     TURN_STARTED,
     TurnEventRecorder,
     enter_turn,
+    inject_is_waiting,
     message_payload,
     record_event,
 )
@@ -2942,7 +2943,9 @@ async def recall_inject(
         raise AppError("forbidden", status_code=403)
 
     recalled = await get_broker().recall(body.conversation_id, body.inject_id)
-    if recalled:
+    # A broker that passes the recall to another process cannot say whether
+    # the message was still waiting there; the log can.
+    if recalled and await inject_is_waiting(db, body.conversation_id, body.inject_id):
         # The row of ``messages`` stays; the log says it never reached the agent.
         await record_event(body.conversation_id, INJECT_RECALLED, {"inject_id": body.inject_id})
     return {"success": recalled}

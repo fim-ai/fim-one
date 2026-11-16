@@ -1665,6 +1665,71 @@ class TestRecalledInject:
             map(_stored, await _messages(world.conversation))
         )
 
+    async def test_an_id_not_waiting_is_not_recalled(self, app: FastAPI, world: World) -> None:
+        from fim_one.web.interrupt import get_broker
+
+        queue = await get_broker().register(world.conversation)
+        try:
+            async with AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://t"
+            ) as client:
+
+                async def _recall(inject_id: str) -> Any:
+                    resp = await client.post(
+                        "/api/chat/inject/recall",
+                        json={"conversation_id": world.conversation, "inject_id": inject_id},
+                        headers=world.headers(world.owner),
+                    )
+                    assert resp.status_code == 200, resp.text
+                    return resp.json()
+
+                unknown = await _recall("does-not-exist")
+                injected = await client.post(
+                    "/api/chat/inject",
+                    json={"conversation_id": world.conversation, "content": "one more thing"},
+                    headers=world.headers(world.owner),
+                )
+                inject_id = injected.json()["id"]
+                assert [m.id for m in await queue.drain()] == [inject_id]
+                absorbed = await _recall(inject_id)
+        finally:
+            await get_broker().unregister(world.conversation)
+        assert unknown == {"success": False} and absorbed == {"success": False}
+        assert [e.type for e in await _log(world.conversation)] == [ce.MESSAGE_USER]
+
+    async def test_a_recall_another_process_took_is_logged_only_if_still_waiting(
+        self, app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A broker that hands the recall on says yes; the log decides."""
+        from fim_one.web.interrupt import get_broker
+
+        async def _reached(*_args: Any) -> bool:
+            return True
+
+        monkeypatch.setattr(get_broker(), "recall", _reached)
+        for message_id, inject_id in (("m1", "i1"), ("m2", "i2")):
+            await ce.record_event(
+                world.conversation,
+                ce.MESSAGE_USER,
+                {
+                    "message_id": message_id,
+                    "content": "a",
+                    "message_type": "inject",
+                    "inject_id": inject_id,
+                },
+            )
+        await ce.record_event(world.conversation, ce.INJECT_ABSORBED, {"id": "i2", "content": "a"})
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
+            for inject_id in ("i1", "i1", "i2", "nope"):
+                resp = await client.post(
+                    "/api/chat/inject/recall",
+                    json={"conversation_id": world.conversation, "inject_id": inject_id},
+                    headers=world.headers(world.owner),
+                )
+                assert resp.status_code == 200, resp.text
+        logged = await _log(world.conversation)
+        assert [e.payload for e in logged if e.type == ce.INJECT_RECALLED] == [{"inject_id": "i1"}]
+
 
 class TestEveryTurnEnds:
     @pytest.mark.parametrize("endpoint", ["/api/react", "/api/dag"])

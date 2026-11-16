@@ -972,6 +972,37 @@ async def load_events(
     return list((await db.execute(stmt)).scalars().all())
 
 
+async def inject_is_waiting(db: Any, conversation_id: str, inject_id: str) -> bool:
+    """Whether the log has *inject_id* injected and neither absorbed nor recalled.
+
+    What this process recorded is written first (at most
+    :data:`DIRECT_WRITE_WAIT_SECONDS`). A plan turn logs what it absorbs
+    without the id, so for it this tells only that the message was injected.
+    """
+    from sqlalchemy import select
+
+    from fim_one.db.models import ConversationEvent
+
+    await drain(conversation_id, timeout=DIRECT_WRITE_WAIT_SECONDS)
+    rows = (
+        await db.execute(
+            select(ConversationEvent.type, ConversationEvent.payload).where(
+                ConversationEvent.conversation_id == conversation_id,
+                ConversationEvent.type.in_((MESSAGE_USER, INJECT_ABSORBED, INJECT_RECALLED)),
+            )
+        )
+    ).all()
+    injected = False
+    for event_type, payload in rows:
+        if not isinstance(payload, dict) or payload.get("inject_id", payload.get("id")) != inject_id:
+            continue
+        if event_type == MESSAGE_USER:
+            injected = True
+        else:
+            return False
+    return injected
+
+
 @dataclass
 class ProjectedMessage:
     """A row of ``messages`` as rebuilt from the event log."""
