@@ -46,12 +46,14 @@ class DirectoryAddress:
     secure: bool
 
 
-def directory_address(url: str) -> DirectoryAddress:
+def directory_address(url: str, *, start_tls: bool = False) -> DirectoryAddress:
     """Check a directory address and resolve it, once.
 
     Raises :class:`ValueError` for an address that is not ldap(s) or points
-    inside. A host named in ``SSO_INTERNAL_HOSTS`` is let through without
-    the address check and dialled by its name.
+    inside, and for one that would carry passwords in the clear: a
+    directory is reached over ``ldaps://`` or with StartTLS. A host named
+    in ``SSO_INTERNAL_HOSTS`` is let through without either check and
+    dialled by its name; the operator vouches for that network.
     """
     parsed = urlparse(url)
     if parsed.scheme not in ("ldap", "ldaps") or not parsed.hostname:
@@ -63,16 +65,21 @@ def directory_address(url: str) -> DirectoryAddress:
     if host_is_allowed_internal(parsed.hostname, port):
         address = parsed.hostname
     else:
+        if not secure and not start_tls:
+            raise ValueError(
+                "An unencrypted directory connection is not allowed: "
+                "use ldaps:// or switch StartTLS on."
+            )
         address = resolve_public_address(parsed.hostname)
     return DirectoryAddress(address=address, name=parsed.hostname, port=port, secure=secure)
 
 
-def check_ldap_url(url: str) -> None:
-    """Refuse a directory address that is not ldap(s) or points inside.
+def check_ldap_url(url: str, *, start_tls: bool = False) -> None:
+    """Refuse a directory address that is not ldap(s), points inside or is unencrypted.
 
     Raises :class:`ValueError`.
     """
-    directory_address(url)
+    directory_address(url, start_tls=start_tls)
 
 
 def check_filter_template(template: str) -> None:
@@ -112,7 +119,9 @@ def _server(config: dict[str, Any]) -> Any:
     import ldap3
 
     try:
-        target = directory_address(str(config.get("server_url", "")))
+        target = directory_address(
+            str(config.get("server_url", "")), start_tls=_is_true(config.get("start_tls"))
+        )
     except ValueError as exc:
         raise SSOError("sso_provider_error", f"directory address refused: {exc}") from exc
     tls = None

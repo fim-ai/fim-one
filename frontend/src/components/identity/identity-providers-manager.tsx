@@ -280,7 +280,11 @@ function ProviderFormDialog({
       ) {
         setFieldErrors({
           [field]:
-            err.errorCode === "identity_provider_url_blocked" ? t("urlBlocked") : t("configInvalid"),
+            err.errorCode !== "identity_provider_url_blocked"
+              ? t("configInvalid")
+              : form.type === "ldap"
+                ? t("urlBlockedLdap")
+                : t("urlBlocked"),
         })
       } else if (
         err instanceof ApiError &&

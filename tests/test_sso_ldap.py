@@ -483,6 +483,8 @@ class TestConfiguration:
             ("server_url", "ldap://127.0.0.1:389", "identity_provider_url_blocked"),
             ("server_url", "ldap://10.1.2.3", "identity_provider_url_blocked"),
             ("server_url", "ldap://ldap.example.test/dc=x??sub", "identity_provider_url_blocked"),
+            # Passwords would cross the network in the clear.
+            ("server_url", "ldap://ldap.example.test", "identity_provider_url_blocked"),
             ("user_filter", "(uid=ada)", "identity_provider_config_invalid"),
             ("user_filter", "uid={username}", "identity_provider_config_invalid"),
             ("user_filter", "(uid={username}))(|(uid=*)", "identity_provider_config_invalid"),
@@ -498,6 +500,23 @@ class TestConfiguration:
         )
         assert refused.json()["error_code"] == code
         assert refused.json()["error_args"] == {"field": field_name}
+
+    async def test_an_unencrypted_directory_needs_starttls(self, stage: Stage) -> None:
+        body = self._body(None, server_url="ldap://ldap.example.test", start_tls="false")
+        refused = await stage.world.call("POST", _IDP, by=stage.root, json=body, expect=400)
+        assert refused.json()["error_args"] == {"field": "server_url"}
+
+        body["config"]["start_tls"] = "true"
+        created = (await stage.world.call("POST", _IDP, by=stage.root, json=body)).json()["data"]
+
+        # Switching StartTLS off again is the same refusal.
+        await stage.world.call(
+            "PATCH",
+            f"{_IDP}/{created['id']}",
+            by=stage.root,
+            json={"config": {**body["config"], "start_tls": "false"}},
+            expect=400,
+        )
 
     async def test_the_bind_password_is_required(self, stage: Stage) -> None:
         body = self._body(None)
@@ -626,6 +645,32 @@ class TestTheAddressThatWasCheckedIsTheOneDialled:
         target = sso_ldap.directory_address("ldaps://ldap.internal")
 
         assert (target.address, target.name) == ("ldap.internal", "ldap.internal")
+
+    def test_an_unencrypted_connection_is_refused_before_the_name_is_resolved(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        dns = _Rebinding(monkeypatch)
+
+        with pytest.raises(ValueError, match="unencrypted"):
+            sso_ldap.directory_address(f"ldap://{dns.host}")
+        assert dns.lookups == 0
+        assert sso_ldap.directory_address(f"ldap://{dns.host}", start_tls=True).secure is False
+
+    def test_a_stored_provider_without_encryption_is_not_dialled(
+        self, dialled: list[Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A row saved before the rule, or written past the API: refused when used."""
+        dns = _Rebinding(monkeypatch)
+        config = {**_CONFIG, "server_url": f"ldap://{dns.host}"}
+
+        for attempt in (
+            lambda: sso_ldap.locate(config, _BIND_PASSWORD, "ada"),
+            lambda: sso_ldap.probe(config, _BIND_PASSWORD),
+            lambda: sso_ldap.lookup_subjects(config, _BIND_PASSWORD, ["ada"]),
+        ):
+            with pytest.raises(SSOError, match="unencrypted"):
+                attempt()
+        assert dialled == [] and dns.lookups == 0
 
     @pytest.fixture()
     def dialled(self, monkeypatch: pytest.MonkeyPatch) -> list[Any]:

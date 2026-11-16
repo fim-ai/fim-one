@@ -179,7 +179,9 @@ def _clean_config(provider_type: str, config: dict[str, Any]) -> dict[str, str]:
         cleaned[key] = cleaned[key].rstrip("/")
         try:
             if provider_type == "ldap":
-                sso_ldap.check_ldap_url(cleaned[key])
+                sso_ldap.check_ldap_url(
+                    cleaned[key], start_tls=cleaned.get("start_tls") == "true"
+                )
             else:
                 check_provider_url(cleaned[key])
         except ValueError as exc:
