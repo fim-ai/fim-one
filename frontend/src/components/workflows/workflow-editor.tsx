@@ -206,10 +206,14 @@ export const WorkflowEditor = forwardRef<WorkflowEditorHandle, WorkflowEditorPro
 
   // Node types the instance does not offer for adding. Existing nodes of a
   // hidden type still render, so their author can remove them.
-  const { humanIntervention } = useModuleFlags()
+  const { humanIntervention, httpRequest } = useModuleFlags()
   const hiddenNodeTypes = useMemo(
-    () => new Set<WorkflowNodeType>(humanIntervention ? [] : ["humanIntervention"]),
-    [humanIntervention],
+    () =>
+      new Set<WorkflowNodeType>([
+        ...(humanIntervention ? [] : (["humanIntervention"] as const)),
+        ...(httpRequest ? [] : (["httpRequest"] as const)),
+      ]),
+    [humanIntervention, httpRequest],
   )
 
   // --- The graph: the canvas as loaded, then React Flow's node and edge state ---

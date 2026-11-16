@@ -4,6 +4,8 @@ import { getErrorMessage, translateErrorCode, type TranslatorFn } from "./error-
 
 /** Refusal code for a blueprint that contains a switched-off Human Review step. */
 export const HUMAN_INTERVENTION_DISABLED = "human_intervention_disabled"
+/** Refusal code for a blueprint that contains a switched-off HTTP Request step. */
+export const HTTP_REQUEST_DISABLED = "http_request_disabled"
 /** Refusal code for a blueprint with invalid step settings. */
 export const BLUEPRINT_SCHEMA_INVALID = "blueprint_schema_invalid"
 
@@ -93,7 +95,7 @@ export function describeWorkflowError(
     return fallback ? { title: fallback, lines: [], code: null } : null
   }
   const code = err.errorCode
-  if (code === HUMAN_INTERVENTION_DISABLED) {
+  if (code === HUMAN_INTERVENTION_DISABLED || code === HTTP_REQUEST_DISABLED) {
     const nodes = err.errorArgs.nodes
     return {
       // The message takes no arguments; the steps go on a line of their own.

@@ -3,7 +3,8 @@
 :func:`call_recorder` returns the ``on_call_complete`` callback the tool
 adapters invoke when a call finishes. Every entry point gets its recorder
 here, so a call to a connector, a database or an MCP server is recorded the
-same way whoever made it: who, from where, through which agent or workflow
+same way whoever made it, and so is a request of a workflow's HTTP Request
+step (kind ``http``, which names no connector or server): who, from where, through which agent or workflow
 run (and which organization's), and with whose credential.
 """
 
@@ -23,7 +24,7 @@ __all__ = ["RecordKind", "call_recorder"]
 
 logger = logging.getLogger(__name__)
 
-RecordKind = Literal["connector", "database", "mcp"]
+RecordKind = Literal["connector", "database", "mcp", "http"]
 
 
 def _where_it_went(url: Any) -> Any:

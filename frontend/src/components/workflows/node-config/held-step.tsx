@@ -1,10 +1,12 @@
 "use client"
 
+import { useContext } from "react"
 import { useTranslations } from "next-intl"
 import type { Node } from "@xyflow/react"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { defaultNodeData } from "@/lib/workflow-blueprint"
 import type { IterationNodeData, WorkflowNodeV2Type } from "@/types/workflow-blueprint.generated"
+import { HiddenNodeTypesContext } from "../node-palette"
 import { SectionHeader } from "./fields"
 import { InsideHeldStep } from "./held-step-context"
 
@@ -57,6 +59,10 @@ export function HeldStepSection({
   formFor: (type: WorkflowNodeV2Type) => unknown
 }) {
   const t = useTranslations("workflows")
+  // A step type the instance has switched off is not offered; one that is
+  // already chosen stays listed, so the form shows what is stored.
+  const hidden = useContext(HiddenNodeTypesContext)
+  const offered = HELD_STEP_TYPES.filter((type) => !hidden.has(type) || type === step?.type)
   const Form = step ? (formFor(step.type) as AnyForm | null) : null
   const data = (step?.data ?? {}) as Record<string, unknown>
 
@@ -78,7 +84,7 @@ export function HeldStepSection({
             {!step && (
               <SelectItem value="__default__">{t("configHeldStepTypePlaceholder")}</SelectItem>
             )}
-            {HELD_STEP_TYPES.map((type) => (
+            {offered.map((type) => (
               <SelectItem key={type} value={type}>
                 {t(`nodeType_${type}`)}
               </SelectItem>

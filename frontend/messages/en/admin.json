@@ -745,13 +745,15 @@
     "callKinds": {
       "connector": "Connector",
       "database": "Database",
-      "mcp": "MCP Server"
+      "mcp": "MCP Server",
+      "http": "Workflow Step"
     },
     "sourceActionLabels": {
       "auth__login": "Sign-In",
       "call__connector": "Connector Call",
       "call__database": "Database Call",
-      "call__mcp": "MCP Server Call"
+      "call__mcp": "MCP Server Call",
+      "call__http": "Workflow HTTP Request"
     }
   },
   "storage": {

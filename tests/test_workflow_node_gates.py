@@ -311,3 +311,204 @@ class TestSwitchedOn:
         assert live["valid"] is True
         assert "error" not in live
         assert all(w["code"] != "human_intervention_disabled" for w in live["warnings"])
+
+
+# ---------------------------------------------------------------------------
+# The HTTP Request switch (``WORKFLOW_HTTP_REQUEST_ENABLED``)
+# ---------------------------------------------------------------------------
+#
+# On by default. With it off no blueprint containing the step can be
+# written, on the canvas or held by a Batch or Loop step; a workflow stored
+# earlier still runs, and fails at the step saying why.
+
+
+def _http_node(node_id: str = "http_1") -> dict[str, Any]:
+    return {
+        "id": node_id,
+        "type": "httpRequest",
+        "position": {"x": 0, "y": 0},
+        "data": {"label": "Call out", "url": "https://api.example.com/"},
+    }
+
+
+def _holding_http(kind: str) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "label": "Each row",
+        "step": {"type": "httpRequest", "data": {"url": "https://api.example.com/"}},
+    }
+    if kind == "iteration":
+        data["items"] = "{{input.rows}}"
+    return {"id": "holder_1", "type": kind, "position": {"x": 0, "y": 0}, "data": data}
+
+
+def _with_step(step: dict[str, Any]) -> dict[str, Any]:
+    bp = copy.deepcopy(PLAIN)
+    bp["nodes"].insert(1, step)
+    bp["edges"] = [
+        {"id": "e1", "source": "start_1", "target": step["id"]},
+        {"id": "e2", "source": step["id"], "target": "end_1"},
+    ]
+    return bp
+
+
+@pytest.fixture()
+def http_request_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(node_gates.ENV_HTTP_REQUEST, "false")
+
+
+class TestHttpRequestSwitch:
+    def test_on_by_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv(node_gates.ENV_HTTP_REQUEST, raising=False)
+        assert node_gates.http_request_enabled() is True
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [("false", False), ("0", False), ("OFF", False), ("no", False), ("true", True), ("", True)],
+    )
+    def test_values(self, monkeypatch: pytest.MonkeyPatch, value: str, expected: bool) -> None:
+        monkeypatch.setenv(node_gates.ENV_HTTP_REQUEST, value)
+        assert node_gates.http_request_enabled() is expected
+
+    @pytest.mark.asyncio
+    async def test_version_endpoint_reports_it(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert (await get_version(db=session))["workflow_http_request"] is True
+        monkeypatch.setenv(node_gates.ENV_HTTP_REQUEST, "false")
+        assert (await get_version(db=session))["workflow_http_request"] is False
+
+    @pytest.mark.asyncio
+    async def test_on_nothing_is_refused(self, session: AsyncSession, user: User) -> None:
+        for step in (_http_node(), _holding_http("iteration"), _holding_http("loop")):
+            created = await wf_api.create_workflow(
+                WorkflowCreate(name="w", blueprint=_with_step(step)), current_user=user, db=session
+            )
+            assert created.data["id"]
+
+
+@pytest.mark.usefixtures("http_request_disabled")
+class TestHttpRequestSwitchedOff:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("step", "loc", "label"),
+        [
+            (_http_node(), "nodes.1.type", "Call out"),
+            (_holding_http("iteration"), "nodes.1.data.step.type", "Each row"),
+            (_holding_http("loop"), "nodes.1.data.step.type", "Each row"),
+        ],
+        ids=["on-the-canvas", "held-by-a-batch", "held-by-a-loop"],
+    )
+    async def test_saving_is_refused_naming_the_step(
+        self, session: AsyncSession, user: User, step: dict[str, Any], loc: str, label: str
+    ) -> None:
+        with pytest.raises(AppError) as exc:
+            await wf_api.create_workflow(
+                WorkflowCreate(name="w", blueprint=_with_step(step)), current_user=user, db=session
+            )
+        assert (exc.value.status_code, exc.value.error_code) == (422, "http_request_disabled")
+        (err,) = exc.value.detail_args["errors"]
+        assert (err["node_id"], err["loc"], err["code"]) == (step["id"], loc, "http_request_disabled")
+        assert exc.value.detail_args["nodes"] == label
+        assert "HTTP Request steps are switched off" in str(exc.value.detail)
+
+    @pytest.mark.asyncio
+    async def test_update_and_import_are_refused(self, session: AsyncSession, user: User) -> None:
+        created = await wf_api.create_workflow(
+            WorkflowCreate(name="w", blueprint=PLAIN), current_user=user, db=session
+        )
+        blueprint = _with_step(_http_node())
+        for call in (
+            wf_api.update_workflow(
+                created.data["id"], WorkflowUpdate(blueprint=blueprint), current_user=user, db=session
+            ),
+            wf_api.import_workflow(
+                WorkflowImportFileRequest(
+                    format="fim_workflow_v1",
+                    workflow=WorkflowExportData(name="w", blueprint=blueprint),
+                ),
+                current_user=user,
+                db=session,
+            ),
+        ):
+            with pytest.raises(AppError) as exc:
+                await call
+            assert exc.value.error_code == "http_request_disabled"
+
+    @pytest.mark.asyncio
+    async def test_a_blueprint_with_both_switched_off_steps_names_the_first(
+        self, session: AsyncSession, user: User
+    ) -> None:
+        bp = _with_approval()
+        bp["nodes"].insert(2, _http_node())
+        with pytest.raises(AppError) as exc:
+            await wf_api.create_workflow(
+                WorkflowCreate(name="w", blueprint=bp), current_user=user, db=session
+            )
+        assert exc.value.error_code == "human_intervention_disabled"
+        assert exc.value.detail_args["nodes"] == "Sign off"
+
+    @pytest.mark.asyncio
+    async def test_validation_marks_the_step(self, session: AsyncSession, user: User) -> None:
+        live = (
+            await wf_api.validate_blueprint_endpoint(
+                _with_step(_holding_http("iteration")), current_user=user
+            )
+        ).data
+        assert live["valid"] is False
+        assert {"node_id": "holder_1", "code": "http_request_disabled"}.items() <= (
+            live["warnings"][0].items()
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_stored_workflow_still_loads_and_can_drop_the_step(
+        self, session: AsyncSession, user: User
+    ) -> None:
+        wf = Workflow(
+            user_id=user.id, name="legacy", blueprint=_with_step(_http_node()), status="draft"
+        )
+        session.add(wf)
+        await session.commit()
+        loaded = await wf_api.get_workflow(wf.id, current_user=user, db=session)
+        assert [n["type"] for n in loaded.data["blueprint"]["nodes"]][1] == "httpRequest"
+        saved = await wf_api.update_workflow(
+            wf.id, WorkflowUpdate(blueprint=PLAIN), current_user=user, db=session
+        )
+        assert [n["type"] for n in saved.data["blueprint"]["nodes"]] == ["start", "end"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("held_by", [None, "iteration", "loop"])
+    async def test_a_run_fails_at_the_step_and_sends_nothing(
+        self, monkeypatch: pytest.MonkeyPatch, held_by: str | None
+    ) -> None:
+        """A workflow stored while the step was on: the run starts and
+        fails where the step is, saying why."""
+        import httpx
+
+        from fim_one.core.workflow import http_node
+        from fim_one.core.workflow.engine import WorkflowEngine
+        from fim_one.core.workflow.parser import parse_blueprint
+
+        sent: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            sent.append(request)
+            return httpx.Response(200)
+
+        monkeypatch.setattr(
+            http_node,
+            "_client",
+            lambda timeout: httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        )
+        step = _holding_http(held_by) if held_by else _http_node()
+        engine = WorkflowEngine(run_id="r", user_id="runner", workflow_id="wf")
+        events = [
+            event
+            async for event in engine.execute_streaming(
+                parse_blueprint(_with_step(step)), inputs={"rows": [1, 2]}
+            )
+        ]
+        assert events[-1][0] == "run_failed"
+        (failed,) = [data for name, data in events if name == "node_failed"]
+        assert failed["node_id"] == step["id"]
+        assert "HTTP Request steps are switched off on this instance" in failed["error"]
+        assert sent == []

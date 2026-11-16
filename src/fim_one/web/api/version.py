@@ -43,9 +43,14 @@ async def get_version(
     can decide what nav and routes to render on initial mount.
     ``workflow_human_intervention`` mirrors the
     ``WORKFLOW_HUMAN_INTERVENTION_ENABLED`` env switch so the workflow
-    editor knows whether to offer the Human Intervention node.
+    editor knows whether to offer the Human Intervention node;
+    ``workflow_http_request`` does the same for the HTTP Request step and
+    ``WORKFLOW_HTTP_REQUEST_ENABLED``.
     """
-    from fim_one.core.workflow.node_gates import human_intervention_enabled
+    from fim_one.core.workflow.node_gates import (
+        http_request_enabled,
+        human_intervention_enabled,
+    )
     from fim_one.web.services.billing_flag import is_billing_enabled
     from fim_one.web.services.feature_flags import are_features_enabled
 
@@ -56,6 +61,7 @@ async def get_version(
         "billing_enabled": await is_billing_enabled(db),
         "modules": await are_features_enabled(db),
         "workflow_human_intervention": human_intervention_enabled(),
+        "workflow_http_request": http_request_enabled(),
     }
 
 

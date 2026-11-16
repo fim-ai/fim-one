@@ -189,7 +189,8 @@ async def get_dashboard_stats(
     agent_conversations_today: int = agent_conv_today_result.scalar_one()
 
     # connector_calls_today: the user's connector calls today. The log also
-    # holds MCP calls, which are not counted here.
+    # holds MCP calls and the requests of workflow HTTP Request steps, which
+    # are not counted here.
     connector_calls_today_result = await db.execute(
         select(func.count())
         .select_from(ConnectorCallLog)
@@ -198,7 +199,7 @@ async def get_dashboard_stats(
             ConnectorCallLog.created_at >= today_start,
             or_(
                 ConnectorCallLog.resource_kind.is_(None),
-                ConnectorCallLog.resource_kind != "mcp",
+                ConnectorCallLog.resource_kind.notin_(("mcp", "http")),
             ),
         )
     )

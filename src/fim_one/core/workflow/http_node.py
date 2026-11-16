@@ -6,6 +6,12 @@ leads to. Headers that carry a secret are filled in from variables (the
 blueprint schema refuses them as plain text). A redirect to another origin
 carries none of the author's headers except the few in
 :data:`_CROSS_ORIGIN_HEADERS`.
+
+Every request the step sends, each hop of a redirect included, leaves a
+call record (``connector_call_logs``, kind ``http``): the run, the step,
+the method, where it went (scheme, host and path), the status or the kind
+of error, how long it took and who ran it. The records are written after
+the exchange, in a task of their own.
 """
 
 from __future__ import annotations
@@ -29,7 +35,15 @@ from .limits import (
     HTTP_MAX_RESPONSE_BYTES,
     HTTP_MAX_TIMEOUT_SECONDS,
 )
-from .nodes import _filled_json_text, _missing_identity, _ms_since, _StepFailed, _store_output
+from .node_gates import HTTP_REQUEST_DISABLED_DETAIL, http_request_enabled
+from .nodes import (
+    _filled_json_text,
+    _missing_identity,
+    _ms_since,
+    _step_call_context,
+    _StepFailed,
+    _store_output,
+)
 from .types import ExecutionContext, NodeResult, NodeStatus, WorkflowNodeDef
 from .variable_store import VARIABLE_REFERENCE, VariableStore
 
@@ -50,6 +64,19 @@ _OWN_HEADERS = {"User-Agent": _USER_AGENT, "Accept-Encoding": "identity"}
 _CROSS_ORIGIN_HEADERS = frozenset({"user-agent", "accept", "accept-language"})
 
 
+# What a call record names the step as (the resource column).
+_RECORD_NAME = "HTTP Request"
+
+
+class _Refused(_StepFailed):
+    """The step's own refusal of a request; ``kind`` is what its call
+    record says instead of the text, which can quote the address."""
+
+    def __init__(self, detail: str, kind: str) -> None:
+        super().__init__(detail)
+        self.kind = kind
+
+
 def _client(timeout: float) -> httpx.AsyncClient:
     """The client a request is sent with. Redirects are followed by the
     step itself, one checked hop at a time."""
@@ -59,14 +86,17 @@ def _client(timeout: float) -> httpx.AsyncClient:
 async def _check_address(url: httpx.URL) -> None:
     """Refuse *url* unless it is http(s) to a public address."""
     if url.scheme not in ("http", "https"):
-        raise _StepFailed(f"Blocked URL scheme '{url.scheme}': only http and https are allowed")
+        raise _Refused(
+            f"Blocked URL scheme '{url.scheme}': only http and https are allowed",
+            "blocked_address",
+        )
     if not url.host:
-        raise _StepFailed("The URL has no host")
+        raise _Refused("The URL has no host", "invalid_url")
     try:
         # getaddrinfo blocks; keep it off the event loop.
         await asyncio.to_thread(resolve_and_check, url.host)
     except ValueError as refused:
-        raise _StepFailed(str(refused)) from None
+        raise _Refused(str(refused), "blocked_address") from None
 
 
 async def _filled_text(store: VariableStore, written: str, what: str) -> str:
@@ -123,6 +153,28 @@ def _origin(url: httpx.URL) -> tuple[str, str, int | None]:
     return (url.scheme, url.host.lower(), url.port)
 
 
+def _record_target(url: httpx.URL) -> str:
+    """Where a request went, as its call record keeps it: scheme, host,
+    port and path. No user-info, no query string, no fragment."""
+    host = f"[{url.host}]" if ":" in url.host else url.host
+    port = f":{url.port}" if url.port is not None else ""
+    return f"{url.scheme}://{host}{port}{url.path}"
+
+
+def _error_kind(exc: BaseException, timed_out: bool) -> str:
+    """What a call record says of a request that did not get an answer."""
+    if isinstance(exc, _Refused):
+        return exc.kind
+    if timed_out or isinstance(exc, (TimeoutError, httpx.TimeoutException)):
+        return "timeout"
+    if isinstance(exc, asyncio.CancelledError):
+        return "cancelled"
+    if isinstance(exc, ValueError) and not isinstance(exc, httpx.InvalidURL):
+        # The transport's own address check.
+        return "blocked_address"
+    return type(exc).__name__
+
+
 def _decoded(raw: bytes, response: httpx.Response) -> Any:
     """The response body: parsed when it is JSON, text otherwise."""
     try:
@@ -174,8 +226,12 @@ class HttpRequestExecutor:
                 duration_ms=_ms_since(t0),
             )
 
+        if not http_request_enabled():
+            return failure(HTTP_REQUEST_DISABLED_DETAIL)
+
+        calls: list[dict[str, Any]] = []
         try:
-            status_code, headers, body = await self._send(node, store)
+            status_code, headers, body = await self._send(node, store, calls)
         except _StepFailed as step_failed:
             return failure(step_failed.detail)
         except TimeoutError:
@@ -193,6 +249,9 @@ class HttpRequestExecutor:
         except Exception as exc:
             logger.exception("HTTP request step %s failed", node.id)
             return failure(f"HTTP request error: {type(exc).__name__}")
+        finally:
+            # Also when the step is cancelled or runs out of time.
+            _record_calls(calls, node, context)
 
         output = {"status_code": status_code, "headers": headers, "body": body}
         if status_code >= 400 and node.data.get("fail_on_error_status", True):
@@ -212,8 +271,12 @@ class HttpRequestExecutor:
         )
 
     async def _send(
-        self, node: WorkflowNodeDef, store: VariableStore
+        self, node: WorkflowNodeDef, store: VariableStore, calls: list[dict[str, Any]]
     ) -> tuple[int, dict[str, str], Any]:
+        """Send the request; return ``(status, headers, body)``.
+
+        Each request that is attempted adds its call record to *calls*.
+        """
         data = node.data
         method = str(data.get("method") or "GET").upper()
         if method not in _METHODS:
@@ -268,7 +331,7 @@ class HttpRequestExecutor:
             raise _StepFailed("The URL must start with http:// or https://")
 
         # One limit for the whole exchange, redirects included.
-        async with asyncio.timeout(timeout):
+        async with asyncio.timeout(timeout) as limit:
             async with _client(timeout) as client:
                 try:
                     target = httpx.URL(url)
@@ -276,19 +339,34 @@ class HttpRequestExecutor:
                     raise _StepFailed("The URL is not a valid http(s) address") from None
                 first_origin = _origin(target)
                 for _hop in range(HTTP_MAX_REDIRECTS + 1):
-                    await _check_address(target)
-                    # A request of its own for every hop: the transport
-                    # rewrites the one it sends (it pins the address), so
-                    # the next address is worked out from *target*, never
-                    # from a request that was sent.
+                    call: dict[str, Any] = {
+                        "request_method": method,
+                        "request_url": _record_target(target),
+                        "success": False,
+                    }
+                    hop_started = time.monotonic()
                     try:
-                        request = client.build_request(
-                            method, target, headers=headers, content=content
-                        )
-                    except (httpx.InvalidURL, httpx.UnsupportedProtocol):
-                        raise _StepFailed("The URL is not a valid http(s) address") from None
-                    response = await client.send(request, stream=True)
+                        await _check_address(target)
+                        # A request of its own for every hop: the transport
+                        # rewrites the one it sends (it pins the address), so
+                        # the next address is worked out from *target*, never
+                        # from a request that was sent.
+                        try:
+                            request = client.build_request(
+                                method, target, headers=headers, content=content
+                            )
+                        except (httpx.InvalidURL, httpx.UnsupportedProtocol):
+                            raise _Refused(
+                                "The URL is not a valid http(s) address", "invalid_url"
+                            ) from None
+                        response = await client.send(request, stream=True)
+                    except BaseException as not_answered:
+                        call["error_message"] = _error_kind(not_answered, limit.expired())
+                        call["response_time_ms"] = _ms_between(hop_started)
+                        calls.append(call)
+                        raise
                     try:
+                        call["response_status"] = response.status_code
                         location = response.headers.get("location")
                         if not (follow and location and response.status_code in _REDIRECTS):
                             raw = (
@@ -296,11 +374,13 @@ class HttpRequestExecutor:
                                 if method == "HEAD"
                                 else await _read_capped(response, max_bytes)
                             )
+                            call["success"] = response.status_code < 400
                             return (
                                 response.status_code,
                                 {k.lower(): v for k, v in response.headers.items()},
                                 _decoded(raw, response),
                             )
+                        call["success"] = True
                         try:
                             target = target.join(location)
                         except httpx.InvalidURL:
@@ -324,9 +404,47 @@ class HttpRequestExecutor:
                             # What the author wrote goes to the address the
                             # author wrote, not to wherever it points next.
                             headers = dict(cross_origin_headers)
+                    except BaseException as cut_short:
+                        if not call["success"]:
+                            # The answer came but was not read to its end.
+                            call["error_message"] = _error_kind(cut_short, limit.expired())
+                        raise
                     finally:
+                        call["response_time_ms"] = _ms_between(hop_started)
+                        calls.append(call)
                         await response.aclose()
         raise _StepFailed(f"Too many redirects (more than {HTTP_MAX_REDIRECTS})")
+
+
+def _ms_between(started: float) -> int:
+    return int((time.monotonic() - started) * 1000)
+
+
+def _record_calls(
+    calls: list[dict[str, Any]], node: WorkflowNodeDef, context: ExecutionContext
+) -> None:
+    """Write the call records of one execution, without making it wait.
+
+    In a task of its own: the step's answer does not wait for the
+    database, and a step that was cancelled still leaves its records. A
+    record that cannot be written is logged and dropped by the recorder.
+    A context built by hand (no run service) leaves none.
+    """
+    if not calls or context.call_context is None:
+        return
+    from fim_one.core.assembly.calls import call_recorder
+    from fim_one.core.utils import spawn_background
+
+    try:
+        record = call_recorder(_step_call_context(node, context), kind="http")
+
+        async def write() -> None:
+            for call in calls:
+                await record(connector_name=_RECORD_NAME, action_name=node.id, **call)
+
+        spawn_background(write(), name=f"http-call-records-{node.id}")
+    except Exception as exc:
+        logger.warning("Could not record the calls of HTTP step %s: %s", node.id, type(exc).__name__)
 
 
 def _bounded(raw: Any, default: float, maximum: float) -> float:
@@ -343,14 +461,18 @@ async def _read_capped(response: httpx.Response, max_bytes: int) -> bytes:
     """The response body, or a failure once it is longer than *max_bytes*."""
     declared = response.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > max_bytes:
-        raise _StepFailed(f"The response is larger than the step's limit of {max_bytes} bytes")
+        raise _Refused(
+            f"The response is larger than the step's limit of {max_bytes} bytes",
+            "response_too_large",
+        )
     chunks: list[bytes] = []
     size = 0
     async for chunk in response.aiter_bytes():
         size += len(chunk)
         if size > max_bytes:
-            raise _StepFailed(
-                f"The response is larger than the step's limit of {max_bytes} bytes"
+            raise _Refused(
+                f"The response is larger than the step's limit of {max_bytes} bytes",
+                "response_too_large",
             )
         chunks.append(chunk)
     return b"".join(chunks)

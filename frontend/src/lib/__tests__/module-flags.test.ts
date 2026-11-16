@@ -23,6 +23,7 @@ describe("fetchModuleFlags", () => {
       skills: false,
       workflows: true,
       humanIntervention: true,
+      httpRequest: true,
     })
     expect(apiFetch).toHaveBeenCalledWith("/api/version")
   })
@@ -32,12 +33,20 @@ describe("fetchModuleFlags", () => {
     expect((await fetchModuleFlags()).humanIntervention).toBe(false)
   })
 
+  it("reads the HTTP Request switch, which is on unless the server says off", async () => {
+    apiFetch.mockResolvedValue({ modules: {}, workflow_http_request: false })
+    expect((await fetchModuleFlags()).httpRequest).toBe(false)
+    apiFetch.mockResolvedValue({ modules: {} })
+    expect((await fetchModuleFlags()).httpRequest).toBe(true)
+  })
+
   it("fails closed when the request fails", async () => {
     apiFetch.mockRejectedValue(new Error("network"))
     expect(await fetchModuleFlags()).toEqual({
       skills: false,
       workflows: false,
       humanIntervention: false,
+      httpRequest: true,
     })
   })
 })

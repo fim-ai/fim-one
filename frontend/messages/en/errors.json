@@ -148,6 +148,7 @@
   "sensitive_word_not_found": "Sensitive word not found.",
 
   "human_intervention_disabled": "Human Review steps are switched off on this instance. Remove them from the workflow to continue.",
+  "http_request_disabled": "HTTP Request steps are switched off on this instance. Remove them from the workflow to continue.",
   "blueprint_schema_invalid": "The workflow has invalid settings and was not saved.",
   "blueprint_empty": "The workflow has no steps yet.",
   "workflow_not_found": "Workflow not found.",

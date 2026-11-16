@@ -9,13 +9,17 @@ from fim_one.db.base import Base, TimestampMixin, UUIDPKMixin
 
 
 class ConnectorCallLog(UUIDPKMixin, TimestampMixin, Base):
-    """A call to an API connector, a database connector or an MCP server.
+    """A call to an API connector, a database connector or an MCP server,
+    or a request sent by a workflow's HTTP Request step.
 
     The table keeps its original name. ``resource_kind`` says what was
     called: a connector row (``connector`` / ``database``) carries
     ``connector_id``; an MCP row (``mcp``) carries ``mcp_server_id`` and has
     no ``connector_id``. ``connector_name`` and ``action_name`` hold the
-    resource's and the action's (or MCP tool's) name for either.
+    resource's and the action's (or MCP tool's) name for either. An HTTP
+    Request row (``http``) names no resource: ``connector_name`` is
+    ``HTTP Request``, ``action_name`` the id of the step on the canvas, and
+    ``request_url`` the address without its query string.
     """
 
     __tablename__ = "connector_call_logs"
@@ -44,7 +48,7 @@ class ConnectorCallLog(UUIDPKMixin, TimestampMixin, Base):
     # {"read_only": true, "redacted_columns": ["salary"]}. Null for callers
     # that record no fence state.
     scope_rules_applied: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # "connector", "database" or "mcp". Rows written before the column
+    # "connector", "database", "mcp" or "http". Rows written before the column
     # existed read "connector"; the migration relabelled the database calls
     # among them whose connector still existed.
     resource_kind: Mapped[str | None] = mapped_column(
