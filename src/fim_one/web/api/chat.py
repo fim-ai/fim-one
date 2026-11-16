@@ -2854,12 +2854,15 @@ async def inject_message(
         await record_event(
             body.conversation_id,
             MESSAGE_USER,
-            message_payload(
-                message_id=inject_row_id,
-                content=body.content,
-                message_type="inject",
-                metadata={"inject_id": msg_id},
-            ),
+            {
+                # The row's metadata is empty; the id the broker and
+                # ``inject.absorbed`` / ``inject.recalled`` know the
+                # message by sits beside it.
+                **message_payload(
+                    message_id=inject_row_id, content=body.content, message_type="inject"
+                ),
+                "inject_id": msg_id,
+            },
         )
     except Exception:
         logger.warning(

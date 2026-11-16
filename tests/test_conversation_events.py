@@ -815,10 +815,13 @@ class TestOtherWriters:
         events = await _log(world.conversation)
         assert [e.type for e in events] == [ce.MESSAGE_USER]
         assert events[0].turn_id is None
+        # The id the broker knows the message by is beside the message, not
+        # in its metadata: the row of ``messages`` has none.
+        assert events[0].payload["inject_id"] == resp.json()["id"]
+        assert events[0].payload["metadata"] is None
         history = project_history(events)
-        assert sorted(map(_projected, history)) == sorted(
-            (m.id, m.role, m.content, m.message_type, {"inject_id": resp.json()["id"]})
-            for m in await _messages(world.conversation)
+        assert list(map(_projected, history)) == list(
+            map(_stored, await _messages(world.conversation))
         )
         assert history[0].message_type == "inject"
 
