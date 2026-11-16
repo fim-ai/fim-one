@@ -134,7 +134,7 @@ docker tag fim-sandbox:python-arm64 fim-sandbox:python
 docker compose up -d --no-build
 ```
 
-On a host without internet access:
+On a host without internet access, use an offline bundle instead: it holds every image below, the compose files and an installer that does not pull. See [Offline Install and Kubernetes](/deployment/offline-install). To transfer the images by hand:
 
 - `postgres:16-alpine` and `redis:7-alpine` are not in the archive. Pull them for the target architecture on a connected machine and transfer them with `docker save` / `docker load`.
 - With `CODE_EXEC_BACKEND=docker`, JavaScript execution uses `node:20-slim`, which is not in the archive either. Transfer it the same way, or the first JavaScript run fails on the image pull.

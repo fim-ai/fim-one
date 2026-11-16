@@ -32,6 +32,9 @@ services:
       CODE_EXEC_BACKEND: ${CODE_EXEC_BACKEND:-docker}
       # Set the same value for both services to manage the token yourself.
       SANDBOX_PROXY_TOKEN: ${SANDBOX_PROXY_TOKEN:-}
+      # `false` (in .env) refuses pulling a missing sandbox image; empty
+      # means the proxy's default, which allows it.
+      SANDBOX_PROXY_ALLOW_PULL: ${SANDBOX_PROXY_ALLOW_PULL:-}
       # Sandboxes have no network. Naming a network here lets shell_exec
       # containers join it; read "Code execution" in docs/security.mdx first.
       SANDBOX_PROXY_EGRESS_NETWORK: ${DOCKER_SHELL_NETWORK:-}
