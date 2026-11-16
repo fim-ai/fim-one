@@ -11,6 +11,12 @@ Two periods, read from the environment (:func:`retention_from_env`):
 ``0`` keeps the records of that period for ever. The usage ledger is never
 swept.
 
+The same sweep removes knowledge base search records
+(``kb_retrieval_events``) older than :data:`KB_SEARCH_RETENTION_DAYS`.
+They are not audit records: the period is fixed (the longest window the
+retrieval statistics read) and holds whatever the two settings above
+say, so the sweep runs even when both are ``0``.
+
 :class:`AuditRetentionSweeper` runs one sweep a day. Rows go in small
 batches, each in a transaction of its own, so no lock is held for long.
 Every sweep leaves one ``audit.retention_sweep`` event with what it
@@ -46,6 +52,7 @@ __all__ = [
     "AUDIT_RETENTION_FLOOR_DAYS",
     "DEFAULT_AUDIT_RETENTION_DAYS",
     "DEFAULT_CALL_LOG_RETENTION_DAYS",
+    "KB_SEARCH_RETENTION_DAYS",
     "AuditRetentionSweeper",
     "Retention",
     "retention_from_env",
@@ -55,6 +62,8 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_AUDIT_RETENTION_DAYS = 365
 DEFAULT_CALL_LOG_RETENTION_DAYS = 180
+# Knowledge base search records: as long as the retrieval statistics look back.
+KB_SEARCH_RETENTION_DAYS = 90
 # Network logs are to be kept for six months or more.
 AUDIT_RETENTION_FLOOR_DAYS = 180
 
@@ -78,7 +87,7 @@ class Retention:
 
     @property
     def sweeps(self) -> bool:
-        """Whether anything is ever removed."""
+        """Whether any audit record is ever removed."""
         return self.audit_days > 0 or self.call_log_days > 0
 
 
@@ -173,13 +182,12 @@ class AuditRetentionSweeper:
     async def sweep(self, *, now: datetime | None = None) -> dict[str, int] | None:
         """Sweep if one is due. Returns what was removed per table.
 
-        ``None`` when nothing was done: retention is off, another process
-        is sweeping, or a sweep already ran within the interval.
+        ``None`` when nothing was done: another process is sweeping, or a
+        sweep already ran within the interval. With both audit periods off
+        the sweep still runs, for the knowledge base search records.
         """
         from fim_one.db import create_session
 
-        if not self.retention.sweeps:
-            return None
         moment = _aware(now) if now is not None else datetime.now(UTC)
 
         async with contextlib.AsyncExitStack() as stack:
@@ -289,6 +297,7 @@ class AuditRetentionSweeper:
         """
         from fim_one.db.models.audit_log import AuditLog
         from fim_one.db.models.connector_call_log import ConnectorCallLog
+        from fim_one.db.models.kb_retrieval_event import KBRetrievalEvent
         from fim_one.db.models.login_history import LoginHistory
         from fim_one.db.models.review_log import ReviewLog
 
@@ -298,6 +307,7 @@ class AuditRetentionSweeper:
             "review_log": 0,
             "connector_call_logs": 0,
             "confirmation_payloads": 0,
+            "kb_retrieval_events": 0,
         }
         failed: list[str] = []
         ran: list[str] = []
@@ -326,6 +336,10 @@ class AuditRetentionSweeper:
             await step(
                 "connector_call_logs", self._delete_older(ConnectorCallLog, cutoff, tally=counts)
             )
+        cutoff = moment - timedelta(days=KB_SEARCH_RETENTION_DAYS)
+        await step(
+            "kb_retrieval_events", self._delete_older(KBRetrievalEvent, cutoff, tally=counts)
+        )
         return counts, failed, ran
 
     async def _delete_older(
@@ -337,6 +351,7 @@ class AuditRetentionSweeper:
         was removed before a failure is still reported.
 
         The only ``DELETE`` on the four record tables besides user deletion.
+        Knowledge base search records go the same way.
         """
         from sqlalchemy import CursorResult, delete, select
 
@@ -423,7 +438,8 @@ class AuditRetentionSweeper:
 
         kept = (
             f"audit {self.retention.audit_days or 'unlimited'} days, "
-            f"calls {self.retention.call_log_days or 'unlimited'} days"
+            f"calls {self.retention.call_log_days or 'unlimited'} days, "
+            f"searches {KB_SEARCH_RETENTION_DAYS} days"
         )
         removed = ", ".join(f"{table}={count}" for table, count in counts.items())
         recorded = True
@@ -462,8 +478,7 @@ class AuditRetentionSweeper:
         Launched via ``asyncio.create_task`` in the FastAPI lifespan.
         """
         if not self.retention.sweeps:
-            logger.info("Audit retention is off: records are kept for ever")
-            return
+            logger.info("Audit retention is off: audit records are kept for ever")
         logger.info(
             "Audit retention sweeper started (audit=%s days, calls=%s days)",
             self.retention.audit_days or "unlimited",

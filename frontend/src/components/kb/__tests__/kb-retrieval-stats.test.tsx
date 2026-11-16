@@ -37,6 +37,7 @@ const stats = (over: Partial<KBRetrievalStats> = {}): KBRetrievalStats => ({
   zero_hit_min_score: 0.3,
   query_max_chars: 500,
   zero_hit_queries_limit: 20,
+  retention_days: 90,
   daily: [
     { date: "2026-11-16", total: 1, zero_hits: 1 },
     { date: "2026-11-17", total: 3, zero_hits: 2 },
@@ -107,6 +108,8 @@ describe("KBRetrievalStatsPanel", () => {
     expect(screen.getByText(/a reranker scored the results and the best one is below 0.3/)).toBeTruthy()
     expect(screen.queryByTestId("kb-stats-no-reranker")).toBeNull()
     expect(screen.getByText(/cut at 500 characters/)).toBeTruthy()
+    expect(screen.getByText(/Only your own searches in the retrieval test and the KB Assistant/)).toBeTruthy()
+    expect(screen.getByText(/deleted after 90 days/)).toBeTruthy()
     expect(screen.getByTestId("kb-stats-trend")).toBeTruthy()
   })
 

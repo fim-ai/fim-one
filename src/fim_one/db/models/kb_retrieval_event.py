@@ -23,7 +23,8 @@ class KBRetrievalEvent(Base):
     belongs to the knowledge base and goes with it (``ON DELETE CASCADE``),
     which is also how it goes when the owner's account is deleted. It names
     no user: a search made through a shared agent is counted for the
-    knowledge base, not for the person who asked.
+    knowledge base, not for the person who asked, and its text is not
+    kept. Rows older than 90 days are removed by the retention sweep.
     """
 
     __tablename__ = "kb_retrieval_events"
@@ -44,7 +45,9 @@ class KBRetrievalEvent(Base):
     # (the retrieval test on the knowledge base page) or ``kb_chat`` (the
     # page's AI assistant).
     entry: Mapped[str] = mapped_column(String(20), nullable=False)
-    # The search text, cut to ``QUERY_MAX_CHARS``.
+    # The search text, cut to ``QUERY_MAX_CHARS``, for the owner's own
+    # entries (``kb_test``, ``kb_chat``); empty for the others, which can
+    # carry what someone else asked.
     query: Mapped[str] = mapped_column(Text, nullable=False)
     result_count: Mapped[int] = mapped_column(Integer, nullable=False)
     # The best result's relevance on the 0-1 scale; empty with no results.

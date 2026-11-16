@@ -274,6 +274,7 @@ export function KBRetrievalStatsPanel({ kbId }: { kbId: string }) {
             {t("statsZeroHitQueriesSubtitle", {
               count: stats.zero_hit_queries_limit,
               chars: stats.query_max_chars,
+              days: stats.retention_days,
             })}
           </p>
         </CardHeader>

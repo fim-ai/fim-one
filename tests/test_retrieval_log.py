@@ -53,6 +53,9 @@ from fim_one.web import create_app
 from fim_one.web.auth import create_access_token
 from fim_one.web.services.user_deletion import purge_user_data
 
+from .usage.harness import Usage, usage  # noqa: F401
+from .usage.provider import Provider, provider  # noqa: F401
+
 _PG = os.environ.get("FIM_TEST_PG_URL")
 _MIGRATION = "fim_one.migrations.versions.t04m2a1b2c3d_kb_retrieval_events"
 _SCORE_SOURCE_MIGRATION = "fim_one.migrations.versions.t04m2e1b2c3d_kb_retrieval_score_source"
@@ -268,12 +271,12 @@ class TestRecording:
         manager = _manager(monkeypatch, [_doc(0.9), _doc(0.5)])
 
         found = await manager.retrieve(
-            "  annual   leave\npolicy ", kb_id=kb_id, user_id=owner.id, entry="workflow"
+            "  annual   leave\npolicy ", kb_id=kb_id, user_id=owner.id, entry="kb_test"
         )
 
         assert len(found) == 2
         (event,) = await _events(kb_id)
-        assert event.entry == "workflow"
+        assert event.entry == "kb_test"
         assert event.query == "annual leave policy"
         assert event.result_count == 2
         assert event.top_score == pytest.approx(0.9)
@@ -393,16 +396,47 @@ class TestRecording:
         owner, _ = await _user()
         kb_id = await _kb(owner)
         await record_retrieval(
-            kb_id=kb_id, entry="agent", query="问" * (QUERY_MAX_CHARS + 300), documents=[]
+            kb_id=kb_id, entry="kb_chat", query="问" * (QUERY_MAX_CHARS + 100_000), documents=[]
         )
         (event,) = await _events(kb_id)
         assert event.query == "问" * QUERY_MAX_CHARS
 
-    async def test_a_blank_search_text_is_not_recorded(self, db_env: str) -> None:
+    async def test_nul_characters_are_taken_out_of_the_search_text(self, db_env: str) -> None:
+        # PostgreSQL refuses a NUL in text: the row would not be written.
         owner, _ = await _user()
         kb_id = await _kb(owner)
-        await record_retrieval(kb_id=kb_id, entry="agent", query=" \n ", documents=[])
-        assert await _events(kb_id) == []
+        await record_retrieval(kb_id=kb_id, entry="kb_test", query="a\x00b \x00", documents=[])
+        (event,) = await _events(kb_id)
+        assert event.query == "ab"
+
+    @pytest.mark.parametrize("entry", ["agent", "workflow", "something-else"])
+    async def test_a_search_through_an_agent_or_a_workflow_keeps_no_text(
+        self, db_env: str, entry: str
+    ) -> None:
+        owner, _ = await _user()
+        kb_id = await _kb(owner)
+        await record_retrieval(
+            kb_id=kb_id, entry=entry, query="my salary dispute\x00", documents=[_doc(0.9)]
+        )
+        (event,) = await _events(kb_id)
+        assert event.query == ""
+        assert (event.result_count, event.zero_hit) == (1, False)
+        assert event.top_score == pytest.approx(0.9)
+
+    @pytest.mark.parametrize("entry", ["kb_test", "kb_chat"])
+    async def test_the_owners_own_search_keeps_its_text(self, db_env: str, entry: str) -> None:
+        owner, _ = await _user()
+        kb_id = await _kb(owner)
+        await record_retrieval(kb_id=kb_id, entry=entry, query="parking", documents=[])
+        (event,) = await _events(kb_id)
+        assert (event.entry, event.query) == (entry, "parking")
+
+    async def test_a_blank_search_text_is_still_counted(self, db_env: str) -> None:
+        owner, _ = await _user()
+        kb_id = await _kb(owner)
+        await record_retrieval(kb_id=kb_id, entry="kb_test", query=" \n ", documents=[])
+        (event,) = await _events(kb_id)
+        assert (event.query, event.zero_hit) == ("", True)
 
     async def test_someone_elses_search_reads_nothing_and_leaves_nothing(
         self, db_env: str, monkeypatch: pytest.MonkeyPatch
@@ -552,6 +586,20 @@ class TestStats:
             {"score_source": "rerank", "total": 1},
         ]
 
+    async def test_searches_without_text_are_counted_and_not_listed(self, db_env: str) -> None:
+        owner, _ = await _user()
+        kb_id = await _kb(owner)
+        await record_retrieval(kb_id=kb_id, entry="agent", query="someone's question", documents=[])
+        await record_retrieval(kb_id=kb_id, entry="workflow", query="a run's input", documents=[])
+        await record_retrieval(kb_id=kb_id, entry="kb_test", query="parking", documents=[])
+
+        async with create_session() as db:
+            stats = await retrieval_stats(db, kb_id, 1)
+
+        assert (stats.total, stats.zero_hits) == (3, 3)
+        assert [(q["query"], q["count"]) for q in stats.zero_hit_queries] == [("parking", 1)]
+        assert "someone" not in str(stats.as_dict()) and "a run" not in str(stats.as_dict())
+
     async def test_a_day_is_the_utc_day(self, db_env: str) -> None:
         owner, _ = await _user()
         kb_id = await _kb(owner)
@@ -681,6 +729,45 @@ class TestEndpoint:
         assert data["by_entry"] == [{"entry": "kb_test", "total": 1, "zero_hits": 1}]
         assert data["by_score_source"] == [{"score_source": "hybrid", "total": 1}]
         assert data["zero_hit_queries"][0]["query"] == "parking"
+
+
+class TestOtherPeoplesSearches:
+    """What a subscriber asks a shared agent never reaches the owner as text."""
+
+    @pytest.mark.timeout(120)
+    async def test_a_subscribers_question_is_counted_without_its_text(
+        self, usage: Usage, provider: Provider, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+    ) -> None:
+        async def _nothing(self: Any, query: str, *, top_k: int = 5) -> list[Document]:
+            return []
+
+        for name in ("HybridRetriever", "DenseRetriever", "FTSRetriever"):
+            monkeypatch.setattr(getattr(manager_mod, name), "retrieve", _nothing)
+
+        alice, bob = await usage.user("alice"), await usage.user("bob")
+        org = await usage.org("acme", alice, bob)
+        kb_id = str(uuid.uuid4())
+        await usage.add(KnowledgeBase(id=kb_id, user_id=alice.id, name="Handbook", org_id=org.id))
+        agent = await usage.agent(alice, org=org, kb_ids=[kb_id], tool_categories=["knowledge"])
+        await usage.subscribe(bob, "agent", agent)
+        secret = "bob: my salary dispute with manager Zhang"
+        for tool in ("kb_retrieve", "grounded_retrieve"):
+            provider.use_tool(tool, {"query": secret})
+
+        await usage.turn("/api/react", bob, agent=agent, q="help me with something private")
+        await usage.settle()
+
+        rows = await _events(kb_id)
+        assert rows, "the agent's searches were not recorded"
+        assert {(row.entry, row.query, row.zero_hit) for row in rows} == {("agent", "", True)}
+        stats = await usage.call("GET", f"/api/knowledge-bases/{kb_id}/retrieval-stats", by=alice)
+        data = stats.json()["data"]
+        assert data["total"] == len(rows) and data["zero_hits"] == len(rows)
+        assert data["zero_hit_queries"] == []
+        assert "salary" not in stats.text
+        async with create_session() as db:
+            stored = (await db.execute(select(KBRetrievalEvent.query))).scalars().all()
+        assert set(stored) == {""}
 
 
 # ---------------------------------------------------------------------------

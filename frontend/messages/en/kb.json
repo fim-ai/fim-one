@@ -166,7 +166,7 @@
   "statsEntry_kb_chat": "KB Assistant",
   "statsEntryCount": "{total} searches, {zeroHits} zero-hit",
   "statsZeroHitQueriesTitle": "Most frequent zero-hit searches",
-  "statsZeroHitQueriesSubtitle": "Up to {count} search texts, most frequent first. Long texts are cut at {chars} characters.",
+  "statsZeroHitQueriesSubtitle": "Only your own searches in the retrieval test and the KB Assistant are listed. Searches through agents and workflows are counted above, and their text is not kept. Up to {count} search texts, most frequent first; long texts are cut at {chars} characters. Search records are deleted after {days} days.",
   "statsQuery": "Search text",
   "statsQueryCount": "Times",
   "statsQueryLast": "Last searched",

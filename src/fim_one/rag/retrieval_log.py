@@ -6,6 +6,13 @@ entry point (agent tools, the workflow step, the knowledge base page) is
 covered in one place. :func:`retrieval_stats` reads the rows back for the
 knowledge base's owner.
 
+Search text is kept only for the owner's own entries
+(:data:`OWNER_ENTRIES`: the retrieval test and the AI assistant on the
+knowledge base page). A search through an agent or a workflow can carry
+what someone else asked, so its row holds the counts and the score and an
+empty text. Rows are removed after 90 days by the retention sweep
+(``core/audit/retention.py``).
+
 Zero-hit rule: a search is a zero-hit when it returned no chunk, or when
 a reranker scored its results and the best of them is below
 :data:`ZERO_HIT_MIN_SCORE`. Only a reranker's score is an absolute
@@ -27,6 +34,7 @@ from typing import Any
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from fim_one.core.audit.retention import KB_SEARCH_RETENTION_DAYS
 from fim_one.rag.base import Document
 
 logger = logging.getLogger(__name__)
@@ -35,6 +43,7 @@ __all__ = [
     "ENTRIES",
     "SCORE_SOURCES",
     "MAX_WINDOW_DAYS",
+    "OWNER_ENTRIES",
     "QUERY_MAX_CHARS",
     "TOP_ZERO_HIT_QUERIES",
     "ZERO_HIT_MIN_SCORE",
@@ -51,11 +60,14 @@ QUERY_MAX_CHARS = 500
 ZERO_HIT_MIN_SCORE = 0.3
 # The entry points a row can name; anything else is stored as ``agent``.
 ENTRIES = ("agent", "workflow", "kb_test", "kb_chat")
+# The entries only the knowledge base's owner can search through: the ones
+# whose search text is kept.
+OWNER_ENTRIES = ("kb_test", "kb_chat")
 # What kind of score a row's best score is; anything else is stored as ``hybrid``.
 SCORE_SOURCES = ("rerank", "dense", "fts", "hybrid")
-# The longest period the statistics cover, and how many zero-hit search
-# texts they list.
-MAX_WINDOW_DAYS = 90
+# The longest period the statistics cover (rows older than that are removed
+# by the retention sweep), and how many zero-hit search texts they list.
+MAX_WINDOW_DAYS = KB_SEARCH_RETENTION_DAYS
 TOP_ZERO_HIT_QUERIES = 20
 
 
@@ -100,11 +112,14 @@ async def record_retrieval(
     """Record one search of *kb_id*, in a session and transaction of its own.
 
     Never raises: a search whose record could not be written still returns
-    its results. A blank search text is not recorded.
+    its results. The search text is stored only for :data:`OWNER_ENTRIES`
+    (cut to :data:`QUERY_MAX_CHARS`, without NUL characters, which
+    PostgreSQL refuses in text); any other entry stores an empty text.
     """
-    text = " ".join(query.split())[:QUERY_MAX_CHARS]
-    if not text:
-        return
+    name = entry if entry in ENTRIES else "agent"
+    text = ""
+    if name in OWNER_ENTRIES:
+        text = " ".join(query.replace("\x00", "").split())[:QUERY_MAX_CHARS]
     top = _top_score(documents)
     source = score_source if score_source in SCORE_SOURCES else "hybrid"
     try:
@@ -115,7 +130,7 @@ async def record_retrieval(
             db.add(
                 KBRetrievalEvent(
                     kb_id=kb_id,
-                    entry=entry if entry in ENTRIES else "agent",
+                    entry=name,
                     query=text,
                     result_count=len(documents),
                     top_score=top,
@@ -140,7 +155,8 @@ class RetrievalStats:
     daily: list[dict[str, Any]]
     # ``{"entry": name, "total": n, "zero_hits": n}``, most searches first.
     by_entry: list[dict[str, Any]]
-    # ``{"query": text, "count": n, "last_at": iso}``, most frequent first.
+    # ``{"query": text, "count": n, "last_at": iso}``, most frequent first:
+    # the owner's own zero-hit searches (see :data:`OWNER_ENTRIES`).
     zero_hit_queries: list[dict[str, Any]]
     # ``{"score_source": name, "total": n}``, most searches first. With no
     # ``rerank`` row, only searches that returned nothing were zero-hits.
@@ -159,6 +175,7 @@ class RetrievalStats:
             "zero_hit_min_score": ZERO_HIT_MIN_SCORE,
             "query_max_chars": QUERY_MAX_CHARS,
             "zero_hit_queries_limit": TOP_ZERO_HIT_QUERIES,
+            "retention_days": KB_SEARCH_RETENTION_DAYS,
             "daily": self.daily,
             "by_entry": self.by_entry,
             "by_score_source": self.by_score_source,
@@ -236,7 +253,8 @@ async def retrieval_stats(
         for text, count, last_at in (
             await db.execute(
                 select(Event.query, func.count(), latest)
-                .where(*window, Event.zero_hit.is_(True))
+                # Rows of the owner's own searches: the others hold no text.
+                .where(*window, Event.zero_hit.is_(True), Event.query != "")
                 .group_by(Event.query)
                 .order_by(func.count().desc(), latest.desc(), Event.query)
                 .limit(TOP_ZERO_HIT_QUERIES)

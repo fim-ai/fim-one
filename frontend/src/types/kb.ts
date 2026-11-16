@@ -102,6 +102,7 @@ export interface KBRetrievalStats {
   zero_hit_min_score: number
   query_max_chars: number
   zero_hit_queries_limit: number
+  retention_days: number
   daily: { date: string; total: number; zero_hits: number }[]
   by_entry: { entry: KBRetrievalEntry; total: number; zero_hits: number }[]
   by_score_source: { score_source: "rerank" | "dense" | "fts" | "hybrid"; total: number }[]
