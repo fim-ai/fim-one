@@ -21,6 +21,7 @@ from fim_one.web.auth import get_current_user
 from fim_one.core.conversation_events import load_events
 from fim_one.db.models import Agent, Conversation, ConversationEvent, Message, User
 from fim_one.web.schemas.common import ApiResponse, PaginatedResponse
+from fim_one.web.services import turn_traces
 from fim_one.web.schemas.conversation import (
     BatchDeleteRequest,
     ConversationCreate,
@@ -357,6 +358,53 @@ async def list_conversation_events(
             "has_more": has_more,
         }
     )
+
+
+# Most turns one read of a conversation's turn list returns.
+_TURNS_PAGE_MAX = 200
+
+
+@router.get("/{conversation_id}/turns", response_model=ApiResponse)
+async def list_conversation_turns(
+    conversation_id: str,
+    limit: int = Query(100, ge=1, le=_TURNS_PAGE_MAX),
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """The conversation's turns, newest first, each with its counts and tokens.
+
+    For its owner only, as the event log is. ``message_ids`` are the
+    assistant messages the turn wrote, so a message can be traced back to
+    its turn.
+    """
+    await _get_owned_conversation(conversation_id, current_user.id, db)
+    found = await turn_traces.list_turns(
+        db, turn_traces.TurnFilter(conversation_id=conversation_id), offset=0, limit=limit
+    )
+    messages = await turn_traces.assistant_messages(db, [i["turn_id"] for i in found.items])
+    for item in found.items:
+        item["message_ids"] = messages.get(item["turn_id"], [])
+    return ApiResponse(
+        data={"items": found.items, "total": found.total, "has_more": found.total > limit}
+    )
+
+
+@router.get("/{conversation_id}/turns/{turn_id}", response_model=ApiResponse)
+async def get_conversation_turn_trace(
+    conversation_id: str,
+    turn_id: str,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """One turn as a tree of timed steps, with the previews the event log holds.
+
+    For the conversation's owner only.
+    """
+    await _get_owned_conversation(conversation_id, current_user.id, db)
+    trace = await turn_traces.load_turn_trace(db, conversation_id, turn_id, with_content=True)
+    if trace is None:
+        raise AppError("turn_not_found", status_code=404)
+    return ApiResponse(data=trace)
 
 
 @router.patch("/{conversation_id}", response_model=ApiResponse)

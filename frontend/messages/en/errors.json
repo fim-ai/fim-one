@@ -50,6 +50,7 @@
   "invalid_access_model": "Invalid access model.",
   "no_active_execution": "No active execution to cancel.",
   "conversation_not_found": "Conversation not found.",
+  "turn_not_found": "Turn not found.",
   "invalid_business_ref": "Invalid business reference.",
   "agent_config_error": "Agent configuration error: {reason}.",
   "feishu_channel_requires_encrypt_key": "Feishu channels require an Encrypt Key — without it, callback signatures cannot be verified.",

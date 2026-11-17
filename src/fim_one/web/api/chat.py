@@ -277,14 +277,31 @@ class _TurnEvents(list[dict[str, Any]]):
 
 
 def _open_turn_events(
-    conversation_id: str | None, mode: str, agent_cfg: dict[str, Any] | None
+    conversation_id: str | None,
+    mode: str,
+    agent_cfg: dict[str, Any] | None,
+    turn_meter: OpenMeter | None = None,
 ) -> _TurnEvents:
-    """The event list of a turn that is starting; logged when it has a conversation."""
+    """The event list of a turn that is starting; logged when it has a conversation.
+
+    The turn's usage meter, when given, is told the turn's id, so the
+    ledger rows of the turn name it. ``turn.started`` names the
+    organization the turn runs through, as its ledger rows and call
+    records do.
+    """
     events = _TurnEvents()
     if conversation_id:
         events.recorder = TurnEventRecorder(conversation_id)
+        scope = turn_meter.scope if turn_meter is not None else None
+        if turn_meter is not None and scope is not None:
+            turn_meter.bind(dataclasses.replace(scope, turn_id=events.recorder.turn_id))
         events.recorder.record(
-            TURN_STARTED, {"mode": mode, "agent_id": (agent_cfg or {}).get("agent_id")}
+            TURN_STARTED,
+            {
+                "mode": mode,
+                "agent_id": (agent_cfg or {}).get("agent_id"),
+                "org_id": scope.org_id if scope is not None else None,
+            },
         )
         # What the turn's tasks log on their own (a confirmation being
         # requested) names this turn.
@@ -329,6 +346,7 @@ async def _logged_turn(
     conversation_id: str | None,
     mode: str,
     agent_cfg: dict[str, Any] | None,
+    turn_meter: OpenMeter | None = None,
 ) -> AsyncGenerator[str, None]:
     """A turn's stream, with the turn's start and end in the conversation's log.
 
@@ -337,7 +355,7 @@ async def _logged_turn(
     that could not be reached) or was closed there. Every ``turn.started``
     has its ``turn.ended``.
     """
-    sse_events = _open_turn_events(conversation_id, mode, agent_cfg)
+    sse_events = _open_turn_events(conversation_id, mode, agent_cfg, turn_meter)
     recorder = _turn_recorder(sse_events)
     stream = turn(sse_events)
     try:
@@ -4407,7 +4425,9 @@ async def _react_turn_metered(
                         await _flush_turn_events(sse_events)
 
     return StreamingResponse(
-        _metered_body(_logged_turn(generate, conversation_id, "react", agent_cfg), turn_meter),
+        _metered_body(
+            _logged_turn(generate, conversation_id, "react", agent_cfg, turn_meter), turn_meter
+        ),
         media_type="text/event-stream",
         headers={
             "X-Accel-Buffering": "no",
@@ -5764,7 +5784,9 @@ async def _dag_turn_metered(
                         await _flush_turn_events(sse_events)
 
     return StreamingResponse(
-        _metered_body(_logged_turn(generate, conversation_id, "dag", agent_cfg), turn_meter),
+        _metered_body(
+            _logged_turn(generate, conversation_id, "dag", agent_cfg, turn_meter), turn_meter
+        ),
         media_type="text/event-stream",
         headers={
             "X-Accel-Buffering": "no",
