@@ -1148,7 +1148,9 @@ async def load_events(
     return list((await db.execute(stmt)).scalars().all())
 
 
-async def ended_seqs(db: Any, conversation_id: str, turn_ids: Iterable[str]) -> dict[str, int]:
+async def ended_seqs(
+    db: Any, conversation_id: str, turn_ids: Iterable[str], *, up_to: int | None = None
+) -> dict[str, int]:
     """The ``seq`` of each turn's first ``turn.ended`` in the conversation.
 
     A turn closed from outside its task (a stop or the sweep from another
@@ -1171,6 +1173,9 @@ async def ended_seqs(db: Any, conversation_id: str, turn_ids: Iterable[str]) -> 
                 ConversationEvent.conversation_id == conversation_id,
                 ConversationEvent.turn_id.in_(wanted),
                 ConversationEvent.type == TURN_ENDED,
+                # Only up to the page being read: the unique index on
+                # (conversation_id, seq) bounds the scan.
+                *(() if up_to is None else (ConversationEvent.seq <= up_to,)),
             )
             .group_by(ConversationEvent.turn_id)
         )

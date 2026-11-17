@@ -283,6 +283,9 @@ class _TurnEvents(list[dict[str, Any]]):
     """
 
     recorder: TurnEventRecorder | None = None
+    # The write of the turn's user message, while it runs: the turn's close
+    # waits for it before it writes the turn's end.
+    pending_write: asyncio.Future[None] | None = None
 
 
 def _open_turn_events(
@@ -1677,21 +1680,11 @@ async def _hand_over(
     if not handle.keep_running:
         handle.taken.clear()
         await outbox.put(item)
-        while handle.watched and not handle.taken.is_set():
-            waiter = asyncio.ensure_future(handle.taken.wait())
-            try:
-                await asyncio.wait({waiter}, timeout=1.0)
-            finally:
-                waiter.cancel()
-            # A response abandoned while it waited to send (Auto mode's
-            # stream wrapping this one) is not closed until it is garbage
-            # collected: the request says whether its client is gone.
-            if (
-                not handle.taken.is_set()
-                and handle.client_gone is not None
-                and await handle.client_gone()
-            ):
-                handle.watched = False
+        handle.waiting_since = time.monotonic()
+        try:
+            await _wait_for_read(handle)
+        finally:
+            handle.waiting_since = None
         return
     try:
         outbox.put_nowait(item)
@@ -1701,6 +1694,25 @@ async def _hand_over(
         while not outbox.empty():
             outbox.get_nowait()
         outbox.put_nowait(_Overflow())
+
+
+async def _wait_for_read(handle: chat_turns.TurnHandle) -> None:
+    """Until the client of a turn tied to it read the frame handed over, or left."""
+    while handle.watched and not handle.taken.is_set():
+        waiter = asyncio.ensure_future(handle.taken.wait())
+        try:
+            await asyncio.wait({waiter}, timeout=1.0)
+        finally:
+            waiter.cancel()
+        # A response abandoned while it waited to send (Auto mode's stream
+        # wrapping this one) is not closed until it is garbage collected:
+        # the request says whether its client is gone.
+        if (
+            not handle.taken.is_set()
+            and handle.client_gone is not None
+            and await handle.client_gone()
+        ):
+            handle.watched = False
 
 
 async def _watch_turn(
@@ -4111,16 +4123,13 @@ async def _react_turn_metered(
         # Shielded: a cancel that lands on the write (the client went away
         # before the first frame) does not interrupt it. An interrupted
         # commit can leave the connection checked out with its transaction
-        # open, holding SQLite's write lock. The turn then waits (at most
-        # the grace period) for the write to finish before it winds down,
-        # so that the message is in the turn's log before the turn's end.
+        # open, holding SQLite's write lock. The write goes on; the turn's
+        # close waits for it (``chat_turns.close_turn``), so that the message
+        # is in the turn's log before the turn's end.
         _persist = asyncio.ensure_future(_persist_user_message())
-        try:
-            await asyncio.shield(_persist)
-        except asyncio.CancelledError:
-            with suppress(asyncio.CancelledError):
-                await asyncio.wait({_persist}, timeout=_TURN_STOP_GRACE)
-            raise
+        if isinstance(sse_events, _TurnEvents):
+            sse_events.pending_write = _persist
+        await asyncio.shield(_persist)
 
         # Register interrupt queue for mid-stream injection.
         interrupt_queue: InterruptQueue | None = None
@@ -5386,16 +5395,13 @@ async def _dag_turn_metered(
         # Shielded: a cancel that lands on the write (the client went away
         # before the first frame) does not interrupt it. An interrupted
         # commit can leave the connection checked out with its transaction
-        # open, holding SQLite's write lock. The turn then waits (at most
-        # the grace period) for the write to finish before it winds down,
-        # so that the message is in the turn's log before the turn's end.
+        # open, holding SQLite's write lock. The write goes on; the turn's
+        # close waits for it (``chat_turns.close_turn``), so that the message
+        # is in the turn's log before the turn's end.
         _persist = asyncio.ensure_future(_persist_user_message())
-        try:
-            await asyncio.shield(_persist)
-        except asyncio.CancelledError:
-            with suppress(asyncio.CancelledError):
-                await asyncio.wait({_persist}, timeout=_TURN_STOP_GRACE)
-            raise
+        if isinstance(sse_events, _TurnEvents):
+            sse_events.pending_write = _persist
+        await asyncio.shield(_persist)
 
         # Register interrupt queue for mid-stream injection.
         dag_interrupt_queue: InterruptQueue | None = None

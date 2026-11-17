@@ -351,7 +351,12 @@ async def list_conversation_events(
     # A turn's events written after its ``turn.ended`` (by a process that
     # had not yet learned the turn was closed elsewhere) are left out; the
     # page still advances past them.
-    ended = await ended_seqs(db, conversation_id, {row.turn_id for row in rows if row.turn_id})
+    ended = await ended_seqs(
+        db,
+        conversation_id,
+        {row.turn_id for row in rows if row.turn_id},
+        up_to=rows[-1].seq if rows else None,
+    )
     shown = [
         row for row in rows if not (row.turn_id in ended and row.seq > ended[row.turn_id])
     ]

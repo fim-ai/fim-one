@@ -130,9 +130,13 @@ STALE_SECONDS = max(_seconds("CHAT_TURN_STALE_SECONDS", 180.0), 4 * HEARTBEAT_SE
 SWEEP_SECONDS = 60.0
 # Turns of one user that may run on with no client watching, at once.
 MAX_KEEP_RUNNING_PER_USER = int(_seconds("CHAT_MAX_BACKGROUND_TURNS_PER_USER", 5))
-# Longest a turn may run, kept running or tied to its client; the heartbeat
-# stops it after.
+# Longest a turn that keeps running may run, from its admission; the
+# heartbeat stops it after.
 MAX_BACKGROUND_SECONDS = _seconds("CHAT_BACKGROUND_TURN_MAX_SECONDS", 3600.0)
+# Longest a turn tied to its client waits for that client to read its next
+# frame; the heartbeat stops it after. A turn whose client reads runs as
+# long as it runs.
+MAX_UNREAD_SECONDS = _seconds("CHAT_TURN_UNREAD_MAX_SECONDS", 300.0)
 # A turn that is not to keep running, whose response never began to read
 # it, is stopped by the heartbeat after this long.
 UNWATCHED_SECONDS = 30.0
@@ -142,6 +146,11 @@ UNWATCHED_SECONDS = 30.0
 # and a container is killed 10 seconds after it is asked to stop: what is
 # left of the 10 goes to this wait, the rest of the shutdown and a margin.
 SHUTDOWN_GRACE_SECONDS = 3.0
+# How long the shutdown waits for a turn's last events before writing its
+# end (5 + 3 + 1 stays under the 10 seconds).
+SHUTDOWN_DRAIN_SECONDS = 1.0
+# How long a turn's close waits for its user message to be written.
+PENDING_WRITE_SECONDS = 10.0
 # How long a stop waits for a turn of this process to wind down before it
 # closes the record itself.
 STOP_WAIT_SECONDS = 10.0
@@ -198,6 +207,8 @@ class TurnHandle:
     observer_started: bool = False
     # Set by that response when its client asked for the next frame.
     taken: asyncio.Event = field(default_factory=asyncio.Event)
+    # Since when a frame waits for the client to read it (a turn tied to it).
+    waiting_since: float | None = None
     # Asks the request whether its client went away (a turn tied to it).
     client_gone: Callable[[], Awaitable[bool]] | None = None
     created: float = field(default_factory=time.monotonic)
@@ -515,6 +526,13 @@ async def close_turn(handle: TurnHandle) -> str:
     except Exception:
         logger.warning("Could not close the record of turn %s", handle.turn_id, exc_info=True)
     try:
+        # The user message a cancelled turn was writing: logged before the
+        # end. Waited for at most PENDING_WRITE_SECONDS; the write goes on
+        # by itself if this wait is cut short.
+        pending = getattr(handle.events, "pending_write", None)
+        if isinstance(pending, asyncio.Future) and not pending.done():
+            with contextlib.suppress(asyncio.CancelledError):
+                await asyncio.wait({pending}, timeout=PENDING_WRITE_SECONDS)
         recorder = handle.recorder
         if recorder is not None:
             if won:
@@ -669,7 +687,11 @@ async def _close_from_outside(
         if handle.recorder is not None:
             handle.recorder.close_silently()
         try:
-            await drain(conversation_id, timeout=DIRECT_WRITE_WAIT_SECONDS)
+            # Short while the server is stopping: its shutdown has a budget.
+            await drain(
+                conversation_id,
+                timeout=SHUTDOWN_DRAIN_SECONDS if _stopping else DIRECT_WRITE_WAIT_SECONDS,
+            )
         except Exception:
             if cancel_requested():
                 raise
@@ -1036,10 +1058,15 @@ class ChatTurnSupervisor:
                     handle.finished.set()
                     continue
                 handle.cancel_task()
-            # Every turn has the limit: one tied to a client that stays
-            # connected without reading runs no longer than one that keeps
-            # running without a client.
-            if now - handle.created > MAX_BACKGROUND_SECONDS:
+            # A turn that keeps running stops at its time limit; one tied to
+            # its client when that client stopped reading (it stays
+            # connected and takes no frame).
+            waiting = handle.waiting_since
+            if (handle.keep_running and now - handle.created > MAX_BACKGROUND_SECONDS) or (
+                not handle.keep_running
+                and waiting is not None
+                and now - waiting > MAX_UNREAD_SECONDS
+            ):
                 logger.info("Turn %s ran past its time limit; stopping it", handle.turn_id)
                 handle.request_stop(STATUS_INTERRUPTED, TIME_LIMIT)
                 stopped.append(handle.turn_id)

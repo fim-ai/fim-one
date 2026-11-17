@@ -36,10 +36,12 @@ from .usage.provider import Provider, provider  # noqa: F401
 
 
 class TestACancelledFirstWrite:
+    @pytest.mark.parametrize("late", [False, True])
     @pytest.mark.parametrize("endpoint", ["react_endpoint", "dag_endpoint"])
     async def test_the_session_is_closed_and_the_turn_ends(
         self,
         endpoint: str,
+        late: bool,
         usage: Usage,
         provider: Provider,  # noqa: F811
         alice: User,
@@ -71,7 +73,15 @@ class TestACancelledFirstWrite:
         reader.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await reader
-        release.set()
+        if late:
+            # The write ends after the turn's own grace period is over.
+            from fim_one.web.api import chat
+
+            monkeypatch.setattr(chat, "_TURN_STOP_GRACE", 0.1)
+            asyncio.get_running_loop().call_later(1.0, release.set)
+        else:
+            release.set()
+        await asyncio.wait_for(release.wait(), 30)
         monkeypatch.setattr(AsyncSession, "commit", real_commit)
 
         await finished(turn_id)

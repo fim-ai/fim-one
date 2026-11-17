@@ -675,8 +675,8 @@ class TestStoppingATurnThatNeverStarted:
         assert provider.calls == calls
 
 
-class TestATurnTiedToAClientThatDoesNotRead:
-    async def test_it_has_the_time_limit_too(
+class TestATurnTiedToItsClient:
+    async def test_one_its_client_keeps_reading_has_no_time_limit(
         self,
         usage: Usage,
         provider: Provider,  # noqa: F811
@@ -689,13 +689,37 @@ class TestATurnTiedToAClientThatDoesNotRead:
         await until(provider.hung.is_set, "the model call that hangs")
         handle = chat_turns.local_turn(turn_id)
         assert handle is not None
+        # Admitted long ago, and read all along (nothing waits to be read).
         handle.created -= chat_turns.MAX_BACKGROUND_SECONDS + 1
 
-        assert await chat_turns.ChatTurnSupervisor().beat() == [turn_id]
+        assert await chat_turns.ChatTurnSupervisor().beat() == []
+        assert (await record(turn_id)).status == "running"
+        await usage.call(
+            "POST", "/api/chat/stop", by=alice, json={"conversation_id": conversation.id}
+        )
         await asyncio.wait_for(reader, 30)
+
+    async def test_one_whose_client_stopped_reading_is_stopped(
+        self,
+        usage: Usage,
+        provider: Provider,  # noqa: F811
+        alice: User,
+    ) -> None:
+        conversation = await usage.conversation(alice)
+        turn_id, body = await start(usage, alice, conversation.id, keep_running=False)
+        # The client reads one frame and then stays connected without reading.
+        first = await body.__anext__()
+        assert first
+        handle = chat_turns.local_turn(turn_id)
+        assert handle is not None
+        await until(lambda: handle.waiting_since is not None, "a frame to wait for its read")
+        handle.waiting_since -= chat_turns.MAX_UNREAD_SECONDS + 1
+
+        assert await chat_turns.ChatTurnSupervisor().beat() == [turn_id]
         await finished(turn_id)
         row = await record(turn_id)
         assert (row.status, row.error_code) == ("interrupted", "time_limit")
+        await body.aclose()
 
 
 class TestTheModelLookupsOfATurn:
