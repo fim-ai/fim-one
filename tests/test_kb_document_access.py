@@ -266,6 +266,21 @@ def _documents_of(found: list[Document]) -> set[str]:
     return {str(d.metadata.get("document_id")) for d in found}
 
 
+@pytest.fixture()
+def recorded(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """The retrieval records searches queue, kept here instead of written.
+
+    Written in the background they would still hold a connection when the
+    test's database is dropped.
+    """
+    from fim_one.rag import manager as manager_module
+
+    found: list[dict[str, Any]] = []
+    monkeypatch.setattr(manager_module, "_queue_record", lambda **r: found.append(r))
+    return found
+
+
+@pytest.mark.usefixtures("recorded")
 class TestRetrieval:
     @pytest.mark.parametrize("mode", ["dense", "fts", "hybrid"])
     async def test_a_limited_document_is_left_out_without_shrinking_the_results(
@@ -328,14 +343,10 @@ class TestRetrieval:
         )
 
     async def test_the_retrieval_record_counts_only_what_the_viewer_got(
-        self, world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, world: World, tmp_path: Path, recorded: list[dict[str, Any]]
     ) -> None:
-        from fim_one.rag import manager as manager_module
-
         tree = await _Tree().build(world)
         store = await _store_with_documents(tmp_path, tree)
-        recorded: list[dict[str, Any]] = []
-        monkeypatch.setattr(manager_module, "_queue_record", lambda **r: recorded.append(r))
         manager = KnowledgeBaseManager(store=store, embedding=cast(Any, _Embedding()))
         # Every chunk of the knowledge base is in the limited document.
         await _limit_secret(world, tree, {"unit_ids": [], "user_ids": [tree["bob"].id]})
