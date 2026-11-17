@@ -21,7 +21,13 @@ import os
 import re
 from typing import Any
 
-__all__ = ["THRESHOLD_ENV", "failure_threshold", "is_unreachable", "record_connect_result"]
+__all__ = [
+    "THRESHOLD_ENV",
+    "failure_threshold",
+    "is_unreachable",
+    "last_http_status",
+    "record_connect_result",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -66,12 +72,28 @@ def _status_codes(exc: BaseException) -> list[int]:
     return found
 
 
-def is_unreachable(exc: BaseException | None) -> bool:
+def last_http_status(client: Any, name: str) -> int | None:
+    """The latest HTTP status *client* (an ``MCPClient``) got from server *name*."""
+    reader = getattr(client, "last_http_status", None)
+    if not callable(reader):
+        return None
+    try:
+        status = reader(name)
+    except Exception:
+        return None
+    return status if isinstance(status, int) else None
+
+
+def is_unreachable(exc: BaseException | None, http_status: int | None = None) -> bool:
     """Whether *exc* means the server could not be reached (network, timeout, 5xx).
 
-    An HTTP answer below 500 anywhere in the error (a 401 or 403 for a missing
-    or refused credential, a 404 for a wrong path) means the server answered.
+    An HTTP answer below 500 (a 401 or 403 for a missing or refused
+    credential, a 404 for a wrong path) means the server answered: the
+    status the connection last received (*http_status*, from the MCP
+    client's response hook) or one found anywhere in the error.
     """
+    if isinstance(http_status, int) and http_status < 500:
+        return False
     if exc is None:
         return True
     codes = _status_codes(exc)
@@ -79,7 +101,11 @@ def is_unreachable(exc: BaseException | None) -> bool:
 
 
 async def record_connect_result(
-    server: Any, *, ok: bool, exc: BaseException | None = None
+    server: Any,
+    *,
+    ok: bool,
+    exc: BaseException | None = None,
+    http_status: int | None = None,
 ) -> None:
     """Count a connection attempt to *server* (an ``MCPServer`` row); never raises.
 
@@ -89,7 +115,7 @@ async def record_connect_result(
     server_id = getattr(server, "id", None)
     if not server_id:
         return
-    if not ok and not is_unreachable(exc):
+    if not ok and not is_unreachable(exc, http_status):
         return
     kind = type(exc).__name__ if exc is not None else None
     failures = getattr(server, "connect_failures", 0)

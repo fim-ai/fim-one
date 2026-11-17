@@ -20,7 +20,7 @@ from .calls import call_recorder
 from .credentials import CredentialSource, resolve_credential, resolve_credentials
 from .errors import AssemblyRefusal
 from .mcp_address import traceback_without_url_secrets
-from .mcp_health import record_connect_result
+from .mcp_health import last_http_status, record_connect_result
 from .stdio import stdio_refusals
 from .visibility import ResourceKind, authorize_use
 
@@ -437,7 +437,9 @@ async def _open_mcp_servers(
             except ToolsetError:
                 raise
             except Exception as exc:
-                await record_connect_result(server, ok=False, exc=exc)
+                await record_connect_result(
+                    server, ok=False, exc=exc, http_status=last_http_status(client, server.name)
+                )
                 raise
             await record_connect_result(server, ok=True)
             adapters = _enabled_tools(server, adapters)

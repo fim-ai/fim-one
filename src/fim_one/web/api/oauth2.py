@@ -32,7 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fim_one.core.audit import actions
 from fim_one.core.oauth2 import OAuth2Error, OAuthClientConfig
 from fim_one.core.oauth2.client import authorization_url, exchange_code
-from fim_one.core.oauth2.config import same_issuer
+from fim_one.core.oauth2.config import origin_of, same_issuer
 from fim_one.core.oauth2.discovery import canonical_resource, discover_mcp_client, register_client
 from fim_one.core.oauth2.store import (
     FlowError,
@@ -193,10 +193,19 @@ async def finish_authorization(
     # RFC 9207: the answer names the server that issued the code. A server
     # that says it always does, answering without, is refused; so is one
     # naming another server than the one this flow was started at.
+    # An issuer nobody gave is the authorization endpoint's origin, and the
+    # answer is held to that origin.
     if body.iss is None and cfg.iss_supported:
         raise AppError("oauth_issuer_mismatch", status_code=400)
-    if body.iss is not None and cfg.issuer and not same_issuer(body.iss, cfg.issuer):
-        raise AppError("oauth_issuer_mismatch", status_code=400)
+    expected, origin_only = cfg.expected_issuer
+    if body.iss is not None and expected is not None:
+        matches = (
+            origin_of(body.iss) == origin_of(expected)
+            if origin_only
+            else same_issuer(body.iss, expected)
+        )
+        if not matches:
+            raise AppError("oauth_issuer_mismatch", status_code=400)
     try:
         tokens = await exchange_code(
             cfg, code=body.code, redirect_uri=redirect_uri(), code_verifier=verifier

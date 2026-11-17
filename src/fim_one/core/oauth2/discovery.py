@@ -193,6 +193,7 @@ async def discover_mcp_client(server_url: str, cfg: OAuthClientConfig) -> tuple[
         revocation_endpoint=cfg.revocation_endpoint or _endpoint(metadata, "revocation_endpoint"),
         resource=resource,
         issuer=metadata.get("issuer") if isinstance(metadata.get("issuer"), str) else issuer,
+        issuer_defaulted=False,
         iss_supported=metadata.get("authorization_response_iss_parameter_supported") is True,
     )
     if not cfg.scope and prm is not None:

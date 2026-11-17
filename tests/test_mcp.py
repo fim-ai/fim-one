@@ -309,6 +309,7 @@ class TestMCPClient:
                 headers: dict[str, str] | None = None,
                 timeout: object = None,
                 trust_env: bool = True,
+                event_hooks: object = None,
             ) -> None:
                 self.headers = headers or {}
                 self.timeout = timeout

@@ -446,3 +446,173 @@ async def test_an_empty_id_list_exports_nothing(session: AsyncSession) -> None:
         ConnectorBatchExportRequest(), current_user=_as(OWNER), db=session
     )
     assert len(everything.data["connectors"]) == 1
+
+
+class TestIssuerLeftBlank:
+    """An owner who types a client and endpoints but no issuer (P4, P4b)."""
+
+    def test_saving_defaults_it_to_the_authorization_endpoint_origin(self) -> None:
+        cfg = OAuthClientConfig.from_owner_input(
+            {
+                "client_id": "c",
+                "authorization_endpoint": "https://m.example/oauth/authorize",
+                "token_endpoint": "https://m.example/token",
+            }
+        )
+        assert (cfg.issuer, cfg.issuer_defaulted) == ("https://m.example", True)
+        typed = OAuthClientConfig.from_owner_input(
+            {"authorization_endpoint": "https://m.example/a", "issuer": "https://id.example/r"}
+        )
+        assert (typed.issuer, typed.issuer_defaulted) == ("https://id.example/r", False)
+
+    async def test_p4_a_connector_answered_by_another_server_is_refused(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen = _route(monkeypatch, lambda r: httpx.Response(200, json={"access_token": "x"}))
+        conn = await _oauth_connector(session)
+        started = await api.start_authorization(
+            cast(api.ResourceType, "connector"), conn.id, current_user=_as(OWNER), db=session
+        )
+        state = parse_qs(urlparse(started.data["authorize_url"]).query)["state"][0]
+        with pytest.raises(AppError) as caught:
+            await api.finish_authorization(
+                api.CallbackBody(state=state, code="c", iss="https://accounts.honest.example"),
+                current_user=_as(OWNER),
+                db=session,
+            )
+        assert caught.value.error_code == "oauth_issuer_mismatch"
+        assert seen == []
+
+    async def test_p4b_an_mcp_server_typed_without_issuer_is_refused(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.db.models.mcp_server import MCPServer
+
+        srv = MCPServer(
+            user_id=OWNER,
+            name="m3",
+            transport="streamable_http",
+            url="https://m.example/mcp",
+            auth_type="oauth2",
+            oauth_config={
+                "client_id": "c",
+                "authorization_endpoint": "https://m.example/authorize",
+                "token_endpoint": "https://m.example/token",
+            },
+        )
+        session.add(srv)
+        await session.commit()
+        seen = _route(monkeypatch, lambda r: httpx.Response(200, json={"access_token": "x"}))
+        started = await api.start_authorization(
+            cast(api.ResourceType, "mcp_server"), srv.id, current_user=_as(OWNER), db=session
+        )
+        state = parse_qs(urlparse(started.data["authorize_url"]).query)["state"][0]
+        with pytest.raises(AppError) as caught:
+            await api.finish_authorization(
+                api.CallbackBody(state=state, code="CODE-H", iss="https://accounts.honest.example"),
+                current_user=_as(OWNER),
+                db=session,
+            )
+        assert caught.value.error_code == "oauth_issuer_mismatch"
+        assert seen == []
+
+    async def test_the_same_origin_with_a_path_is_accepted(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A realm-style issuer (``https://m.example/realms/x``) on the endpoint's host."""
+        _route(monkeypatch, lambda r: httpx.Response(200, json={"access_token": "x"}))
+        conn = await _oauth_connector(session)
+        started = await api.start_authorization(
+            cast(api.ResourceType, "connector"), conn.id, current_user=_as(OWNER), db=session
+        )
+        state = parse_qs(urlparse(started.data["authorize_url"]).query)["state"][0]
+        done = await api.finish_authorization(
+            api.CallbackBody(state=state, code="c", iss="https://m.example/realms/x"),
+            current_user=_as(OWNER),
+            db=session,
+        )
+        assert done.data["authorized"] is True
+
+
+class TestMoreOfTheTarget:
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"revocation_endpoint": "https://m.example/other-revoke"},
+            {"scope": "read write admin"},
+        ],
+    )
+    async def test_revocation_endpoint_or_scope_changes_drop_tokens(
+        self, session: AsyncSession, change: dict[str, str]
+    ) -> None:
+        from fim_one.web.schemas.connector import ConnectorUpdate
+
+        conn = await _oauth_connector(
+            session, revocation_endpoint="https://m.example/revoke", scope="read"
+        )
+        form = {
+            "client_id": "c",
+            "authorization_endpoint": "https://m.example/authorize",
+            "token_endpoint": "https://m.example/token",
+            "revocation_endpoint": "https://m.example/revoke",
+            "scope": "read",
+        }
+        # Saving it as it is keeps them.
+        await connectors_api.update_connector(
+            conn.id, ConnectorUpdate(oauth_config=form), current_user=_as(OWNER), db=session
+        )
+        assert len(await _tokens(session)) == 1
+        await connectors_api.update_connector(
+            conn.id,
+            ConnectorUpdate(oauth_config={**form, **change}),
+            current_user=_as(OWNER),
+            db=session,
+        )
+        assert await _tokens(session) == []
+
+
+class TestAnswersThatAreNotUnreachable:
+    """A real local listener answering each status, through the real MCP client."""
+
+    @pytest.mark.parametrize(("status", "counted"), [(401, 0), (403, 0), (404, 0), (503, 1)])
+    @pytest.mark.parametrize("transport", ["streamable_http", "sse"])
+    async def test_only_a_5xx_counts(
+        self,
+        session: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+        status: int,
+        counted: int,
+        transport: str,
+    ) -> None:
+        from fim_one.core.assembly import toolset
+        from fim_one.core.assembly.principal import CallContext, provisional_principal
+        from fim_one.db.models.mcp_server import MCPServer
+
+        async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            await reader.read(4096)
+            writer.write(
+                f"HTTP/1.1 {status} X\r\nContent-Length: 0\r\nWWW-Authenticate: Bearer\r\n\r\n".encode()
+            )
+            await writer.drain()
+            writer.close()
+
+        listener = await asyncio.start_server(handle, "127.0.0.1", 0)
+        port = listener.sockets[0].getsockname()[1]
+        monkeypatch.setattr("fim_one.core.mcp.client._validate_url", lambda url: None)
+        server = MCPServer(
+            user_id=OWNER, name="local", transport=transport, url=f"http://127.0.0.1:{port}/mcp"
+        )
+        session.add(server)
+        await session.commit()
+        ctx = CallContext(principal=provisional_principal(OWNER), binding=None, entry="chat")
+        try:
+            tools, client = await asyncio.wait_for(
+                toolset.mcp_tools(ctx, [server], mode="legacy"), timeout=20
+            )
+            if client is not None:
+                await client.disconnect_all()
+        finally:
+            listener.close()
+        assert tools == []
+        await session.refresh(server)
+        assert server.connect_failures == counted

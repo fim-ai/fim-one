@@ -751,7 +751,7 @@ async def test_mcp_server(
     except ImportError:
         return ApiResponse(data={"ok": False, "error": "mcp package not installed"})
 
-    from fim_one.core.assembly.mcp_health import record_connect_result
+    from fim_one.core.assembly.mcp_health import last_http_status, record_connect_result
 
     try:
         headers = await _owner_headers(db, server, current_user)
@@ -764,7 +764,12 @@ async def test_mcp_server(
         try:
             tools = await _open_as_owner(client, server, headers)
         except Exception as failure:
-            await record_connect_result(server, ok=False, exc=failure)
+            await record_connect_result(
+                server,
+                ok=False,
+                exc=failure,
+                http_status=last_http_status(client, server.name),
+            )
             raise
         await record_connect_result(server, ok=True)
         disabled = set(server.disabled_tools or [])

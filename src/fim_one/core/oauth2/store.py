@@ -328,8 +328,11 @@ def oauth_target(resource_type: str, resource: Any) -> tuple[Any, ...]:
         cfg.client_id,
         cfg.authorization_endpoint,
         cfg.token_endpoint,
+        cfg.revocation_endpoint,
+        cfg.scope,
         cfg.resource,
-        (cfg.issuer or "").rstrip("/") or None,
+        # The issuer a callback is held to, whether typed or defaulted.
+        (cfg.expected_issuer[0] or "").rstrip("/") or None,
     )
     if resource_type == "mcp_server":
         address: tuple[Any, ...] = (

@@ -32,6 +32,7 @@ __all__ = [
     "OAuthClientConfig",
     "check_endpoint",
     "is_loopback_host",
+    "origin_of",
     "public_view",
     "same_issuer",
 ]
@@ -46,6 +47,16 @@ _LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
 def is_loopback_host(host: str | None) -> bool:
     """Whether *host* is this machine, the one place plain http is accepted."""
     return (host or "").lower().strip("[]") in _LOOPBACK
+
+
+def origin_of(url: str) -> str:
+    """``scheme://host[:port]`` of *url*, lower-cased."""
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if ":" in host:
+        host = f"[{host}]"
+    port = f":{parsed.port}" if parsed.port else ""
+    return f"{parsed.scheme.lower()}://{host}{port}"
 
 
 def same_issuer(a: str | None, b: str | None) -> bool:
@@ -98,6 +109,9 @@ class OAuthClientConfig:
     token_endpoint_auth_method: str | None = None
     resource: str | None = None
     issuer: str | None = None
+    # The issuer was not given: it is the origin of the authorization
+    # endpoint, and a callback's ``iss`` is held to that origin.
+    issuer_defaulted: bool = False
     iss_supported: bool = False
     registered: bool = False
 
@@ -117,6 +131,7 @@ class OAuthClientConfig:
             token_endpoint_auth_method=method if method in AUTH_METHODS else None,
             resource=_text(value.get("resource")),
             issuer=_text(value.get("issuer")),
+            issuer_defaulted=bool(value.get("issuer_defaulted")),
             iss_supported=bool(value.get("iss_supported")),
             registered=bool(value.get("registered")),
         )
@@ -141,12 +156,25 @@ class OAuthClientConfig:
         client_id = _text(value.get("client_id"))
         # Typing a client id of one's own replaces a registered client.
         registered = before.registered and (client_id is None or client_id == before.client_id)
+        authorization_endpoint = check_endpoint(
+            value.get("authorization_endpoint"), "authorization_endpoint"
+        )
+        if "issuer" in value:
+            issuer = check_endpoint(value.get("issuer"), "issuer")
+            iss_supported = False
+            defaulted = False
+        else:
+            issuer, iss_supported = before.issuer, before.iss_supported
+            defaulted = before.issuer_defaulted
+        if defaulted or issuer is None:
+            # Nobody said which server issues the codes: the one the browser
+            # is sent to does, and an answer naming another is refused.
+            issuer = origin_of(authorization_endpoint) if authorization_endpoint else None
+            defaulted = issuer is not None
         return cls(
             client_id=client_id or (before.client_id if before.registered else None),
             client_secret=secret,
-            authorization_endpoint=check_endpoint(
-                value.get("authorization_endpoint"), "authorization_endpoint"
-            ),
+            authorization_endpoint=authorization_endpoint,
             token_endpoint=check_endpoint(value.get("token_endpoint"), "token_endpoint"),
             revocation_endpoint=check_endpoint(
                 value.get("revocation_endpoint"), "revocation_endpoint"
@@ -156,12 +184,9 @@ class OAuthClientConfig:
             resource=before.resource,
             # Typed in for a connector; an MCP server's is discovered, and its
             # form does not send one.
-            issuer=(
-                check_endpoint(value.get("issuer"), "issuer")
-                if "issuer" in value
-                else before.issuer
-            ),
-            iss_supported=before.iss_supported if "issuer" not in value else False,
+            issuer=issuer,
+            issuer_defaulted=defaulted,
+            iss_supported=iss_supported,
             registered=registered,
         )
 
@@ -185,7 +210,22 @@ class OAuthClientConfig:
             stored["registered"] = True
         if self.iss_supported:
             stored["iss_supported"] = True
+        if self.issuer_defaulted:
+            stored["issuer_defaulted"] = True
         return stored
+
+    @property
+    def expected_issuer(self) -> tuple[str | None, bool]:
+        """The issuer a callback's ``iss`` must name, and whether only its origin counts.
+
+        A config stored before the issuer was defaulted falls back to the
+        authorization endpoint's origin as well.
+        """
+        if self.issuer:
+            return self.issuer, self.issuer_defaulted
+        if self.authorization_endpoint:
+            return origin_of(self.authorization_endpoint), True
+        return None, False
 
     @property
     def ready(self) -> bool:
@@ -212,4 +252,5 @@ def public_view(value: Any) -> dict[str, Any] | None:
     view["has_client_secret"] = bool(cfg.client_secret)
     view["registered"] = cfg.registered
     view["iss_supported"] = cfg.iss_supported
+    view["issuer_defaulted"] = cfg.issuer_defaulted
     return view
