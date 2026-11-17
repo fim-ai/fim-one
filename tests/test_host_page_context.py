@@ -163,3 +163,33 @@ class TestLookAlikeTags:
     def test_a_message_without_tags_is_left_as_typed(self) -> None:
         text = "５ < 6 &amp; ＡＢＣ"
         assert HostPageContext.attach(text, "<f>").startswith(text)
+
+
+class TestLongInput:
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "<" * 1_000_000,
+            "<host_page_context " * 60_000,
+            ("<host_page_context" + " " * 300) * 3_000,
+        ],
+    )
+    def test_a_million_characters_take_milliseconds(self, text: str) -> None:
+        import time
+
+        start = time.perf_counter()
+        HostPageContext.attach(text, "<f>")
+        # Measured at about 25 ms; the bound leaves room for a loaded machine.
+        assert time.perf_counter() - start < 1.0
+
+    def test_join_does_not_scan_again(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from fim_one.core.agent.context import host_page
+
+        def boom(_text: str) -> str:
+            raise AssertionError("scanned again")
+
+        monkeypatch.setattr(host_page, "_defuse", boom)
+        stored = "q [/host_page_context_]"
+        assert HostPageContext.join(stored, "<f>") == stored + "\n\n<f>"
+        parts = [{"type": "text", "text": stored}]
+        assert HostPageContext.attach_parts(parts, "<f>")[0]["text"] == stored + "\n\n<f>"

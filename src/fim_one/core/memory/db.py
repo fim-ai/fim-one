@@ -466,7 +466,8 @@ class DbMemory(BaseMemory):
                         page = meta.get(_PAGE_KEY)
                         if isinstance(page, str) and page:
                             content = (
-                                HostPageContext.attach(content, page)
+                                # Stored prepared: joined, not scanned again.
+                                HostPageContext.join(content, page)
                                 if isinstance(content, str)
                                 else HostPageContext.attach_parts(content, page)
                             )

@@ -3504,7 +3504,11 @@ async def _react_turn_metered(
             )
 
     # The message the model reads this turn: the query, then the page.
-    model_q = HostPageContext.attach(q, _page_fragment)
+    # With page content, the message is prepared once (it cannot carry a
+    # fragment of its own) and stored that way, so history replays it as sent.
+    if _page_fragment:
+        q = HostPageContext.prepare(q)
+    model_q = HostPageContext.join(q, _page_fragment)
 
     async def generate(sse_events: list[dict[str, Any]]) -> AsyncGenerator[str, None]:
         t0 = time.time()

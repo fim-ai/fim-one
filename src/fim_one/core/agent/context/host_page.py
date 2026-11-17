@@ -82,7 +82,9 @@ _CUT = "[truncated]"
 # words (``</ HOST-PAGE-CONTEXT >``), matched on text that has been
 # NFKC-normalized (full-width brackets) and HTML-unescaped (``&lt;``).
 _TAG_LIKE = re.compile(
-    r"<\s*(/?)\s*host[\s_-]*page[\s_-]*context\b[^>]*>", re.IGNORECASE
+    # Every part bounded: the scan stays linear on long input.
+    r"<\s{0,16}(/?)\s{0,16}host[\s_-]{0,16}page[\s_-]{0,16}context\b[^<>]{0,256}>",
+    re.IGNORECASE,
 )
 # Zero-width and other invisible format characters, which can split a tag.
 _INVISIBLE = re.compile(r"[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
@@ -190,23 +192,33 @@ class HostPageContext:
         return rendered[:MAX_TOTAL_CHARS]
 
     @staticmethod
-    def attach(message: str, rendered: str | None) -> str:
-        """The user message the model reads: *message*, then the fragment.
+    def prepare(message: str) -> str:
+        """*message* unable to carry a fragment of its own. Done once, when the
+        turn is sent; the result is what is stored and replayed."""
+        return _defuse(message)
 
-        The message cannot carry a fragment of its own, and a stored
-        fragment is never longer than the cap when replayed.
-        """
+    @staticmethod
+    def join(prepared: str, rendered: str | None) -> str:
+        """A prepared (or stored) message, then the fragment; nothing is scanned
+        again. A stored fragment is never longer than the cap when replayed."""
+        if not rendered:
+            return prepared
+        return f"{prepared}\n\n{rendered[:MAX_TOTAL_CHARS]}"
+
+    @staticmethod
+    def attach(message: str, rendered: str | None) -> str:
+        """The user message the model reads: *message*, then the fragment."""
         if not rendered:
             return message
-        return f"{_defuse(message)}\n\n{rendered[:MAX_TOTAL_CHARS]}"
+        return HostPageContext.join(HostPageContext.prepare(message), rendered)
 
     @staticmethod
     def attach_parts(parts: list[dict[str, Any]], rendered: str) -> list[dict[str, Any]]:
-        """The same, for a message rebuilt as content parts (text, then images):
-        the fragment follows the text, as it did when the turn was sent."""
+        """:meth:`join` for a stored message rebuilt as content parts (text,
+        then images): the fragment follows the text, as when the turn was sent."""
         out = [dict(p) for p in parts]
         for part in out:
             if part.get("type") == "text" and isinstance(part.get("text"), str):
-                part["text"] = HostPageContext.attach(part["text"], rendered)
+                part["text"] = HostPageContext.join(part["text"], rendered)
                 return out
         return [{"type": "text", "text": rendered[:MAX_TOTAL_CHARS]}, *out]
