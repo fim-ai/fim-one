@@ -170,5 +170,26 @@
       "Google Drive":        { "desc": "Search and access files in Google Drive.", "config": "OAuth credentials setup required" },
       "Google Maps":         { "desc": "Location search, directions, and place details via Google Maps.", "config": "Enable Maps API at console.cloud.google.com → paste into GOOGLE_MAPS_API_KEY" }
     }
-  }
+  },
+  "toolTimeout": "Tool call timeout (seconds)",
+  "toolTimeoutHint": "How long one tool call may wait for its result, from 1 to 3600. Leave empty to use the agent's own limit.",
+  "toolTimeoutInvalid": "Enter a whole number of seconds from 1 to 3600.",
+  "manageTools": "Manage Tools",
+  "toolsDialogTitle": "Tools of this server",
+  "toolsDialogDescription": "Switched-off tools are not offered to agents, workflows or chats. The list is read from the server now.",
+  "toolsSaved": "Tool settings saved",
+  "toolsNone": "The server lists no tools.",
+  "toolsOffCount": "{count} off",
+  "connectFailuresBadge": "{count, plural, one {# failed connection} other {# failed connections}}",
+  "connectFailuresTooltip": "The latest connection attempts in a row failed. Platform administrators are alerted once the count reaches the threshold.",
+  "importList": "Import List",
+  "importListTitle": "Import MCP servers",
+  "importListDescription": "Paste or upload an MCP registry server.json, a registry listing ({\"servers\": [...]}) or an mcpServers file. Nothing is downloaded. Imported servers are created switched off; secret values are not filled in.",
+  "importListPlaceholder": "{\"mcpServers\": {\"name\": {\"url\": \"https://…/mcp\"}}}",
+  "importListFile": "Choose File",
+  "importListSubmit": "Import",
+  "importListResult": "{count, plural, one {# server imported} other {# servers imported}} (switched off)",
+  "importListSkipped": "Not imported:",
+  "importListNothing": "No server was found in the list.",
+  "importListInvalid": "This is not valid JSON."
 }

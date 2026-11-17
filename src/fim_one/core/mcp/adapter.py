@@ -80,6 +80,16 @@ class MCPToolAdapter(BaseTool):
         self._call_fn = call_fn
         self._on_call_complete: Callable[..., Awaitable[None]] | None = None
         self._server_id: str | None = None
+        self._timeout_seconds: float | None = None
+
+    def limit_call_time(self, seconds: float | None) -> None:
+        """Give each call at most *seconds* to answer (``None``: no limit of its own).
+
+        Passed to the SDK as the request's read timeout, so a call that runs
+        past it fails with the SDK's timeout error and is recorded as failed.
+        """
+        usable = isinstance(seconds, (int, float)) and not isinstance(seconds, bool)
+        self._timeout_seconds = float(seconds) if usable and seconds and seconds > 0 else None
 
     def record_calls(
         self,
@@ -133,7 +143,12 @@ class MCPToolAdapter(BaseTool):
         success = False
         error_message: str | None = None
         try:
-            result = await self._call_fn(self._original_name, kwargs)
+            if self._timeout_seconds is None:
+                result = await self._call_fn(self._original_name, kwargs)
+            else:
+                result = await self._call_fn(
+                    self._original_name, kwargs, read_timeout_seconds=self._timeout_seconds
+                )
             output = self._extract_text(result)
             success = not _result_is_error(result)
             if not success:

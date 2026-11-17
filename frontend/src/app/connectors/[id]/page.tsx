@@ -12,6 +12,7 @@ import { useAuth } from "@/contexts/auth-context"
 import { connectorApi } from "@/lib/api"
 import { ConnectorSettingsForm } from "@/components/connectors/connector-settings-form"
 import { MyCredentialsForm } from "@/components/connectors/my-credentials-form"
+import { OAuthAuthorizationPanel } from "@/components/oauth/oauth-authorization-panel"
 import { DbConnectorSettingsForm } from "@/components/connectors/db-connector-settings-form"
 import { ActionManager } from "@/components/connectors/action-manager"
 import { SchemaManager } from "@/components/connectors/schema-manager"
@@ -225,8 +226,16 @@ function ConnectorEditorPageInner() {
               )}
               {connector && user && connector.user_id !== user.id
                 && connector.visibility !== "personal"
-                && connector.auth_type !== "none" && (
+                && connector.auth_type !== "none"
+                && connector.auth_type !== "oauth2" && (
                 <MyCredentialsForm connector={connector} />
+              )}
+              {connector && connector.auth_type === "oauth2" && (
+                <OAuthAuthorizationPanel
+                  resourceType="connector"
+                  resourceId={connector.id}
+                  name={connector.name}
+                />
               )}
             </TabsContent>
 

@@ -20,6 +20,9 @@ Categories (:data:`CATEGORIES`) and when they fire:
   (``core.audit.retention``), with what it removed and what failed.
 - ``background_task_exited``: one of the service's background loops ended
   while the service was running (:func:`watch_background_loop`).
+- ``mcp_unreachable``: connecting to one MCP server failed
+  ``MCP_CONNECT_FAILURE_ALERT_THRESHOLD`` times in a row
+  (``core.assembly.mcp_health``).
 
 The same category and subject alert at most once per window
 (:attr:`Category.window`), across processes: the window is a row of the
@@ -65,6 +68,7 @@ from fim_one.core.alerts import (
     CALL_FAILURES,
     CONSECUTIVE_CALL_FAILURES,
     LOGIN_LOCKED,
+    MCP_UNREACHABLE,
     QUOTA_EXHAUSTED,
     RETENTION_SWEEP,
     set_alert_sink,
@@ -76,6 +80,7 @@ __all__ = [
     "CATEGORIES",
     "CONSECUTIVE_CALL_FAILURES",
     "LOGIN_LOCKED",
+    "MCP_UNREACHABLE",
     "QUOTA_EXHAUSTED",
     "RETENTION_SWEEP",
     "TEST",
@@ -111,6 +116,7 @@ CATEGORIES: dict[str, Category] = {
         Category(LOGIN_LOCKED, "Account locked after failed sign-ins", timedelta(hours=1)),
         Category(RETENTION_SWEEP, "Retention sweep finished", timedelta(hours=20)),
         Category(BACKGROUND_TASK_EXITED, "Background task stopped", timedelta(hours=1)),
+        Category(MCP_UNREACHABLE, "MCP server unreachable", timedelta(hours=1)),
     )
 }
 

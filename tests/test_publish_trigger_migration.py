@@ -28,7 +28,7 @@ pytestmark = pytest.mark.timeout(300)
 
 _PG = os.environ.get("FIM_TEST_PG_URL")
 _REVISION = "m4p1u2b3l4s5"
-_BEFORE = "t9o2b3c4d5e6"
+_BEFORE = "o4a2m5c6p7r8"
 _MIGRATION = "fim_one.migrations.versions.m4p1u2b3l4s5_publish_and_trigger"
 _ADDED = {
     "agents": {"mcp_enabled"},

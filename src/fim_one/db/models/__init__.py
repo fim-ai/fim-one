@@ -42,6 +42,7 @@ from .model_config import ModelConfig
 from .model_provider import ModelGroup, ModelProvider, ModelProviderModel
 from .identity import ExternalIdentity, IdentityProvider
 from .oauth_binding import UserOAuthBinding
+from .oauth_token import OAuthToken
 from .organization import Organization, OrgMembership
 from .sensitive_word import SensitiveWord
 from .skill import Skill
@@ -87,6 +88,7 @@ __all__ = [
     "MCPServerCredential",
     "Message",
     "NotificationPreference",
+    "OAuthToken",
     "ResourceSubscription",
     "ModelConfig",
     "ModelGroup",
