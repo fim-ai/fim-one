@@ -15,7 +15,7 @@ see is what it was. Every step checks first, so the migration can run
 again. Downgrade drops the table, the index and the three columns.
 
 Revision ID: t9o2b3c4d5e6
-Revises: t04m7a1b2c3d
+Revises: t04m8a1b2c3d
 Create Date: 2026-11-17
 """
 
@@ -29,7 +29,7 @@ from alembic import op
 from fim_one.migrations.helpers import index_exists, table_exists, table_has_column
 
 revision: str = "t9o2b3c4d5e6"
-down_revision: str | None = "t04m7a1b2c3d"
+down_revision: str | None = "t04m8a1b2c3d"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
