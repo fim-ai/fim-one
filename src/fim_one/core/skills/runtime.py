@@ -15,7 +15,10 @@ decides it (chat, the planner and ``read_skill`` all come through here):
 
 **Canary rollout.** A skill with ``canary_version`` and a
 ``canary_percent`` above 0 gives that version to the users whose bucket is
-below the percentage, and the current content to everyone else. The
+below the percentage, and the current content to everyone else. Starting a
+rollout of a published skill in an organization that reviews skills sends
+it back to review (``web/api/skills.py``); while it waits for review or was
+rejected, no canary version is handed out. The
 bucket (0-99) comes from a hash of the skill id and the user id, so a user
 stays on the same side across turns and processes. A canary version that
 no longer exists falls back to the current content.
@@ -68,10 +71,16 @@ def rollout_bucket(skill_id: str, user_id: str) -> int:
     return int.from_bytes(digest[:4], "big") % 100
 
 
+# Review states in which a canary version is not handed out: what a
+# reviewer has not approved reaches nobody through a rollout.
+_UNREVIEWED = frozenset({"pending_review", "rejected"})
+
+
 def in_canary(skill: Skill, user_id: str) -> bool:
     percent = skill.canary_percent or 0
     return (
-        skill.canary_version is not None
+        skill.publish_status not in _UNREVIEWED
+        and skill.canary_version is not None
         and percent > 0
         and rollout_bucket(skill.id, user_id) < percent
     )

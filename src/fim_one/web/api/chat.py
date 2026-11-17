@@ -2980,14 +2980,31 @@ async def _resolve_skill_descriptors(
     skill_ids: list[str],
     user_id: str,
 ) -> list[dict[str, str]]:
-    """Return ``[{"name": ..., "description": ...}]`` for planner skill discovery."""
+    """Return ``[{"name": ..., "description": ...}]`` for planner skill discovery.
+
+    Capped like the skill catalog: at most ``CATALOG_MAX_SKILLS`` skills and
+    ``CATALOG_TOTAL_CHARS`` characters, descriptions cut to ``CATALOG_DESC_CHARS``.
+    """
+    from fim_one.core.agent.context.skills import (
+        CATALOG_DESC_CHARS,
+        CATALOG_MAX_SKILLS,
+        CATALOG_TOTAL_CHARS,
+    )
     from fim_one.core.skills.runtime import skill_views
     from fim_one.db import create_session
 
     try:
         async with create_session() as session:
             views = await skill_views(session, skill_ids, user_id)
-        return [{"name": v.name, "description": (v.description or "")[:500]} for v in views]
+        out: list[dict[str, str]] = []
+        used = 0
+        for v in views[:CATALOG_MAX_SKILLS]:
+            item = {"name": v.name[:200], "description": (v.description or "")[:CATALOG_DESC_CHARS]}
+            used += len(item["name"]) + len(item["description"]) + 8
+            if used > CATALOG_TOTAL_CHARS:
+                break
+            out.append(item)
+        return out
     except Exception:
         logger.warning("Failed to resolve skill descriptors", exc_info=True)
         return []

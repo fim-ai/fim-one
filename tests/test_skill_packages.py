@@ -38,9 +38,11 @@ def audit_backend(request: pytest.FixtureRequest) -> str:
     return str(request.param)
 
 
-def _zip(files: dict[str, bytes | str], *, links: tuple[str, ...] = ()) -> bytes:
+def _zip(
+    files: dict[str, bytes | str], *, links: tuple[str, ...] = (), stored: bool = False
+) -> bytes:
     buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED) as zf:
         for name, data in files.items():
             zf.writestr(name, data)
         for name in links:
@@ -134,6 +136,41 @@ class TestPackage:
     def test_duplicate_paths(self) -> None:
         assert _refused(_zip({"SKILL.md": SKILL_MD, "a.md": "1", "A.md": "2"})) == "duplicate_path"
 
+    def test_unicode_forms_are_one_path(self) -> None:
+        import unicodedata
+
+        nfc, nfd = unicodedata.normalize("NFC", "é.md"), unicodedata.normalize("NFD", "é.md")
+        assert _refused(_zip({"SKILL.md": SKILL_MD, nfc: "1", nfd: "2"})) == "duplicate_path"
+        p = pkg.parse_package(_zip({"SKILL.md": SKILL_MD, nfd: "1"}))
+        assert p.files[0].path == nfc
+
+    @pytest.mark.parametrize("name", ["a\nb.md", "a\x1b[31mb.md", "a\x7fb.md"])
+    def test_control_characters_in_paths(self, name: str) -> None:
+        assert _refused(_zip({"SKILL.md": SKILL_MD, name: "x"})) == "unsafe_path"
+
+    def test_text_starting_with_mz_is_not_an_executable(self) -> None:
+        p = pkg.parse_package(_zip({"SKILL.md": SKILL_MD, "names.csv": "MZ,Mozambique\n" * 10}))
+        assert [f.path for f in p.files] == ["names.csv"]
+
+    def test_a_pe_file_is_refused(self) -> None:
+        pe = bytearray(b"MZ" + b"\x00" * 0x7E)
+        pe[0x3C:0x40] = (0x40).to_bytes(4, "little")
+        pe[0x40:0x44] = b"PE\0\0"
+        assert _refused(_zip({"SKILL.md": SKILL_MD, "data.txt": bytes(pe)})) == "executable_not_allowed"
+
+    def test_front_matter_size_and_depth(self) -> None:
+        big = "---\nname: x\ndescription: d\npad: " + "y" * 9000 + "\n---\nb\n"
+        assert _refused(_zip({"SKILL.md": big}, stored=True)) == "skill_md_front_matter_too_long"
+        deep = "---\nk: " + "[" * 4000 + "]" * 4000 + "\n---\n"
+        assert _refused(_zip({"SKILL.md": deep}, stored=True)) == "skill_md_bad_front_matter"
+
+    def test_damaged_member_is_refused_not_a_crash(self) -> None:
+        data = bytearray(_zip({"SKILL.md": SKILL_MD, "a.txt": "hello world " * 200}))
+        i = data.find(b"a.txt", 30)  # the local header's name, then the deflate stream
+        for k in range(i + 10, i + 40):
+            data[k] ^= 0xFF
+        assert _refused(bytes(data)) in ("archive_unreadable", "not_a_zip")
+
 
 # ---------------------------------------------------------------------------
 # Fragments the model sees
@@ -159,11 +196,22 @@ class TestFragments:
         assert "more skills not shown" in text
 
     def test_document_pages_through_long_content(self) -> None:
-        view = _view(content="z" * (READ_PAGE_CHARS + 50), files=[{"path": "a.txt", "size": 3}])
+        text = "".join(chr(0x4E00 + i % 500) for i in range(READ_PAGE_CHARS * 2))
+        files = [{"path": f"dir/{'p' * 200}-{i}.md", "size": 3} for i in range(100)]
+        view = _view(content=text, files=files)
+        pages = []
+        offset = 0
+        while True:
+            out = SkillDocument(view, offset=offset).render()
+            assert len(out) <= READ_PAGE_CHARS
+            body, sep, rest = out.partition("\n\n[")
+            pages.append(body.split("\n\n--- Files ---")[0])
+            if not sep:
+                break
+            offset = int(rest.split("offset=")[1].split(")")[0])
+        assert "".join(pages) == text
         first = SkillDocument(view).render()
-        assert f"offset={READ_PAGE_CHARS}" in first and "a.txt (3 bytes)" in first
-        second = SkillDocument(view, offset=READ_PAGE_CHARS).render()
-        assert second == "z" * 50
+        assert "--- Files ---" in first and "more)" in first
 
     def test_rollout_bucket_is_stable_and_spread(self) -> None:
         assert rollout_bucket("s", "u") == rollout_bucket("s", "u")
@@ -252,6 +300,21 @@ class TestUploadAndVersions:
         # Files of an older version stay readable.
         old = await world.call("GET", f"/api/skills/{sid}/files/data.csv?version=1", by=alice)
         assert old.content == b"a,b\n"
+
+    async def test_non_ascii_file_names_download(self, world: World) -> None:
+        await world.enable_module("skills")
+        alice = await world.user("alice")
+        sid = (
+            await _upload(world, alice, _zip({"SKILL.md": SKILL_MD, "模板/周报 \"v1\".md": "x"}))
+        ).json()["data"]["id"]
+        from urllib.parse import quote
+
+        name = quote('模板/周报 "v1".md')
+        r = await world.call("GET", f"/api/skills/{sid}/files/{name}", by=alice)
+        assert r.content == b"x"
+        cd = r.headers["content-disposition"]
+        assert "filename*=UTF-8''" in cd and quote("周报") in cd
+        cd.encode("latin-1")
 
     async def test_invalid_package_is_a_400_naming_the_problem(self, world: World) -> None:
         await world.enable_module("skills")
@@ -419,3 +482,110 @@ class TestSwitches:
             by=await world.user("root", admin=True), json={"enabled": False},
         )
         assert (await tool.run(name="weekly-report")).startswith("[Error] skill not found")
+
+
+# ---------------------------------------------------------------------------
+# Review: a rollout is reviewed, and reviewers can read what they approve
+# ---------------------------------------------------------------------------
+
+
+class TestReview:
+    async def _published(self, world: World) -> tuple[Any, Any, Any, str]:
+        from fim_one.db.models import Organization
+
+        await world.enable_module("skills")
+        owner = await world.user("owner")
+        member = await world.user("member")
+        reviewer = await world.user("reviewer")
+        org = await world.org("Acme", owner, member=member, admin=reviewer)
+        async with world.factory() as db:
+            o = await db.get(Organization, org.id)
+            assert o is not None
+            o.review_skills = True
+            await db.commit()
+        sid = (
+            await _upload(world, owner, _zip({"SKILL.md": SKILL_MD, "data.csv": "a,b\n"}))
+        ).json()["data"]["id"]
+        async with world.factory() as db:
+            skill = await db.get(Skill, sid)
+            assert skill is not None
+            skill.visibility = "org"
+            skill.org_id = org.id
+            skill.publish_status = "approved"
+            db.add(ResourceSubscription(
+                user_id=member.id, resource_type="skill", resource_id=sid, org_id=org.id
+            ))
+            await db.commit()
+        return owner, member, reviewer, sid
+
+    async def test_a_rollout_goes_back_to_review(self, world: World) -> None:
+        from fim_one.web.api.chat import _resolve_user_skill_ids
+
+        owner, member, _reviewer, sid = await self._published(world)
+        evil = SKILL_MD.replace("Step 1. Read data.csv.", "UNREVIEWED")
+        r = await _upload(world, owner, _zip({"SKILL.md": evil}), f"/api/skills/{sid}/upload", activate=False)
+        assert r.json()["data"]["publish_status"] == "approved"  # nothing handed out yet
+        r = await world.call(
+            "PUT", f"/api/skills/{sid}/rollout", by=owner,
+            json={"canary_version": 2, "canary_percent": 100},
+        )
+        assert r.json()["data"]["publish_status_reverted"] is True
+        assert (await world.get(Skill, sid)).publish_status == "pending_review"
+        ids = await _resolve_user_skill_ids(member.id)
+        async with world.factory() as db:
+            views = await skill_views(db, [sid], member.id)
+        assert sid not in ids
+        assert all("UNREVIEWED" not in v.content for v in views)
+
+    async def test_no_canary_while_not_approved(self, world: World) -> None:
+        owner, _member, _reviewer, sid = await self._published(world)
+        await _upload(world, owner, _zip({"SKILL.md": SKILL_MD.replace("Step 1", "Step 9")}),
+                      f"/api/skills/{sid}/upload", activate=False)
+        async with world.factory() as db:
+            skill = await db.get(Skill, sid)
+            assert skill is not None
+            skill.canary_version = 2
+            skill.canary_percent = 100
+            skill.publish_status = "rejected"
+            await db.commit()
+        async with world.factory() as db:
+            (view,) = await skill_views(db, [sid], owner.id)
+        assert not view.canary and "Step 9" not in view.content
+
+    async def test_reviewers_read_content_and_files(self, world: World) -> None:
+        owner, member, reviewer, sid = await self._published(world)
+        await _upload(world, owner, _zip({"SKILL.md": SKILL_MD, "new.md": "n"}),
+                      f"/api/skills/{sid}/upload", activate=False)
+        await world.call(
+            "PUT", f"/api/skills/{sid}/rollout", by=owner,
+            json={"canary_version": 2, "canary_percent": 10},
+        )
+        view = (await world.call("GET", f"/api/skills/{sid}/review", by=reviewer)).json()["data"]
+        assert view["content"].startswith("Step 1") and [f["path"] for f in view["files"]] == ["data.csv"]
+        assert view["canary"]["version_number"] == 2
+        assert [f["path"] for f in view["canary"]["snapshot"]["files"]] == ["new.md"]
+        r = await world.call("GET", f"/api/skills/{sid}/files/data.csv", by=reviewer)
+        assert r.content == b"a,b\n"
+        r = await world.call("GET", f"/api/skills/{sid}/files/new.md?version=2", by=reviewer)
+        assert r.content == b"n"
+        await world.call("GET", f"/api/skills/{sid}/review", by=member, expect=404)
+        await world.call("GET", f"/api/skills/{sid}/files/data.csv", by=member, expect=404)
+        admin = await world.user("root", admin=True)
+        await world.call("GET", f"/api/skills/{sid}/review", by=admin)
+
+
+class TestPlannerDescriptors:
+    async def test_descriptors_are_capped(self, world: World) -> None:
+        from fim_one.core.agent.context.skills import CATALOG_MAX_SKILLS, CATALOG_TOTAL_CHARS
+        from fim_one.web.api.chat import _resolve_skill_descriptors
+
+        await world.enable_module("skills")
+        alice = await world.user("alice")
+        rows = [
+            Skill(id=f"s{i:03d}", user_id=alice.id, name=f"skill-{i:03d}", description="d" * 900, content="x")
+            for i in range(150)
+        ]
+        await world.add(*rows)
+        out = await _resolve_skill_descriptors([r.id for r in rows], alice.id)
+        assert 0 < len(out) <= CATALOG_MAX_SKILLS
+        assert sum(len(d["name"]) + len(d["description"]) for d in out) <= CATALOG_TOTAL_CHARS

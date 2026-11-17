@@ -15,7 +15,9 @@ class ReadSkillTool(BaseTool):
 
     The skill is the version the user gets (current or canary, see
     :mod:`fim_one.core.skills.runtime`), and only while every switch is on.
-    Output is paged (:class:`fim_one.core.agent.context.SkillDocument`).
+    Output is paged: every result is at most
+    :data:`fim_one.core.agent.context.skills.READ_PAGE_CHARS` characters,
+    file list included (:class:`fim_one.core.agent.context.SkillDocument`).
     """
 
     def __init__(
@@ -32,6 +34,12 @@ class ReadSkillTool(BaseTool):
 
     @property
     def cacheable(self) -> bool:
+        # Not cached: a switch turned off or a rollout changed mid-conversation
+        # must take effect on the next call.
+        return False
+
+    @property
+    def read_only(self) -> bool:
         return True
 
     @property

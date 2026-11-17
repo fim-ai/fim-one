@@ -19,15 +19,22 @@ the first problem, when:
   :data:`MAX_FILE_BYTES`, more than :data:`MAX_TOTAL_BYTES` unpacked, or a
   member that unpacks to more than :data:`MAX_RATIO` times its packed size
   (a zip bomb); sizes are counted while reading, not taken from the header;
-- a path is absolute, has a drive letter or a backslash, climbs out with
-  ``..``, or appears twice;
+- a path is absolute, has a drive letter, a backslash or a control
+  character, climbs out with ``..``, or appears twice (compared after
+  Unicode NFC normalization, ignoring case);
 - a member is a symbolic link or another non-regular file;
 - a file's extension is not in :data:`ALLOWED_EXTENSIONS`, or its content
-  starts like a native executable (ELF, PE, Mach-O) whatever its name;
-- ``SKILL.md`` is missing, is not UTF-8, or its front matter lacks
+  starts like a native executable (ELF, a PE file, Mach-O) whatever its
+  name. This check only catches a binary uploaded by mistake: nothing in a
+  package is executed by the server, and a script runs only in the code
+  sandbox;
+- ``SKILL.md`` is missing, is not UTF-8, its front matter is longer than
+  :data:`MAX_FRONT_MATTER_CHARS` or nested too deeply to parse, or lacks
   ``name`` or ``description`` or exceeds their lengths.
 
-Nothing in an archive is executed or extracted to disk.
+An archive the zip reader cannot read (damaged, an unsupported compression
+method) is refused the same way. Nothing in an archive is executed or
+extracted to disk.
 """
 
 from __future__ import annotations
@@ -36,7 +43,9 @@ import hashlib
 import importlib
 import io
 import stat
+import unicodedata
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Any
@@ -67,6 +76,7 @@ MAX_PATH_CHARS = 255
 MAX_NAME_CHARS = 200
 MAX_DESCRIPTION_CHARS = 1024
 MAX_BODY_CHARS = 100_000
+MAX_FRONT_MATTER_CHARS = 8 * 1024
 
 SKILL_FILE = "SKILL.md"
 
@@ -88,7 +98,6 @@ ALLOWED_EXTENSIONS: frozenset[str] = frozenset(
 
 _EXECUTABLE_MAGIC: tuple[bytes, ...] = (
     b"\x7fELF",  # ELF
-    b"MZ",  # PE / DOS
     b"\xfe\xed\xfa\xce",  # Mach-O 32
     b"\xfe\xed\xfa\xcf",  # Mach-O 64
     b"\xce\xfa\xed\xfe",
@@ -103,6 +112,19 @@ _TEXT_EXTENSIONS = frozenset(
         ".j2", ".jinja", ".tmpl", ".tpl", ".py", ".sh", ".js", ".mjs", ".ts", ".svg",
     }
 )
+
+
+def _is_executable(data: bytes) -> bool:
+    """ELF, Mach-O, or a PE file (``MZ`` whose ``e_lfanew`` points at ``PE\\0\\0``).
+
+    A bare ``MZ`` start is not enough: a text file may begin with it.
+    """
+    if data.startswith(_EXECUTABLE_MAGIC):
+        return True
+    if data.startswith(b"MZ") and len(data) >= 0x40:
+        offset = int.from_bytes(data[0x3C:0x40], "little")
+        return data[offset : offset + 4] == b"PE\0\0"
+    return False
 
 
 class PackageError(ValueError):
@@ -149,10 +171,18 @@ def parse_skill_md(text: str) -> tuple[dict[str, Any], str]:
     end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
     if end is None:
         raise PackageError("skill_md_no_front_matter", "the front matter has no closing '---'")
+    front = "".join(lines[1:end])
+    if len(front) > MAX_FRONT_MATTER_CHARS:
+        raise PackageError(
+            "skill_md_front_matter_too_long",
+            f"the front matter is longer than {MAX_FRONT_MATTER_CHARS} characters",
+        )
     try:
-        meta = yaml.safe_load("".join(lines[1:end])) or {}
+        meta = yaml.safe_load(front) or {}
     except yaml.YAMLError as exc:
         raise PackageError("skill_md_bad_front_matter", f"invalid YAML: {exc}") from exc
+    except RecursionError as exc:
+        raise PackageError("skill_md_bad_front_matter", "the front matter is nested too deeply") from exc
     if not isinstance(meta, dict):
         raise PackageError("skill_md_bad_front_matter", "the front matter must be a mapping")
     body = "".join(lines[end + 1 :]).strip("\n")
@@ -174,14 +204,14 @@ def parse_skill_md(text: str) -> tuple[dict[str, Any], str]:
 
 
 def _clean_path(raw: str) -> str:
-    if "\\" in raw or "\x00" in raw:
-        raise PackageError("unsafe_path", raw)
+    if "\\" in raw or any(unicodedata.category(ch) == "Cc" for ch in raw):
+        raise PackageError("unsafe_path", raw.encode("unicode_escape").decode("ascii")[:80])
     if raw.startswith("/") or (len(raw) > 1 and raw[1] == ":"):
         raise PackageError("unsafe_path", raw)
     parts = [p for p in raw.split("/") if p not in ("", ".")]
     if not parts or any(p == ".." for p in parts):
         raise PackageError("unsafe_path", raw)
-    path = "/".join(parts)
+    path = unicodedata.normalize("NFC", "/".join(parts))
     if len(path) > MAX_PATH_CHARS:
         raise PackageError("unsafe_path", raw[:80])
     return path
@@ -203,6 +233,15 @@ def _read_capped(zf: zipfile.ZipFile, info: zipfile.ZipInfo, limit: int) -> byte
 
 def parse_package(data: bytes) -> SkillPackage:
     """Check an uploaded archive and read it into a :class:`SkillPackage`."""
+    try:
+        return _parse_package(data)
+    except PackageError:
+        raise
+    except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, NotImplementedError, OSError) as exc:
+        raise PackageError("archive_unreadable", f"{type(exc).__name__}: {exc}"[:200]) from exc
+
+
+def _parse_package(data: bytes) -> SkillPackage:
     if len(data) > MAX_ARCHIVE_BYTES:
         raise PackageError("archive_too_large", f"over {MAX_ARCHIVE_BYTES} bytes")
     try:
@@ -245,9 +284,10 @@ def parse_package(data: bytes) -> SkillPackage:
         files: list[PackageFile] = []
         for raw_path, info in members:
             path = raw_path[len(prefix) :]
-            if path.lower() in seen:
+            key = path.casefold()
+            if key in seen:
                 raise PackageError("duplicate_path", path)
-            seen.add(path.lower())
+            seen.add(key)
             suffix = PurePosixPath(path).suffix.lower()
             if path != SKILL_FILE and suffix not in ALLOWED_EXTENSIONS:
                 raise PackageError("file_type_not_allowed", path)
@@ -259,7 +299,7 @@ def parse_package(data: bytes) -> SkillPackage:
             total += len(content)
             if total > MAX_TOTAL_BYTES:
                 raise PackageError("archive_too_large", f"over {MAX_TOTAL_BYTES} bytes unpacked")
-            if content.startswith(_EXECUTABLE_MAGIC):
+            if _is_executable(content):
                 raise PackageError("executable_not_allowed", path)
             if path == SKILL_FILE:
                 skill_md = content

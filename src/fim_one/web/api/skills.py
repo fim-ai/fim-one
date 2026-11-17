@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import Response
@@ -113,6 +114,23 @@ async def _get_owned_skill(
     if skill is None:
         raise AppError("skill_not_found", status_code=404)
     return skill
+
+
+async def _get_reviewable_skill(skill_id: str, user: User, db: AsyncSession) -> Skill:
+    """A skill the user owns, or may review: a platform administrator, or a member
+    holding ``reviews.manage`` in the organization it is published to."""
+    skill = (await db.execute(select(Skill).where(Skill.id == skill_id))).scalar_one_or_none()
+    if skill is None:
+        raise AppError("skill_not_found", status_code=404)
+    if skill.user_id == user.id or user.is_admin:
+        return skill
+    if skill.org_id and not is_market_org(skill.org_id):
+        from fim_one.core import org_permissions as perms
+        from fim_one.web.auth import user_has_org_permission
+
+        if await user_has_org_permission(skill.org_id, user, db, perms.REVIEWS_MANAGE):
+            return skill
+    raise AppError("skill_not_found", status_code=404)
 
 
 async def _get_accessible_skill(
@@ -661,8 +679,8 @@ async def get_skill_file(
     current_user: User = Depends(get_current_user),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> Response:
-    """One attached file of the skill (or of one of its versions), for its owner."""
-    skill = await _get_owned_skill(skill_id, current_user.id, db)
+    """One attached file of the skill (or of one of its versions), for its owner or a reviewer."""
+    skill = await _get_reviewable_skill(skill_id, current_user, db)
     files = skill.files or []
     if version is not None:
         row = await skill_versions.get_version(db, skill.id, version)
@@ -681,14 +699,52 @@ async def get_skill_file(
     ).scalar_one_or_none()
     if content is None:
         raise AppError("skill_file_not_found", status_code=404)
-    name = path.rsplit("/", 1)[-1]
     return Response(
         content=bytes(content),
         media_type="application/octet-stream",
         headers={
-            "Content-Disposition": f'attachment; filename="{name}"',
+            "Content-Disposition": attachment_disposition(path.rsplit("/", 1)[-1]),
             "X-Content-Type-Options": "nosniff",
         },
+    )
+
+
+def attachment_disposition(name: str) -> str:
+    """``Content-Disposition`` for a download: RFC 5987 ``filename*`` with an ASCII fallback."""
+    fallback = "".join(
+        ch if 32 <= ord(ch) < 127 and ch not in '"\\;' else "_" for ch in name
+    ) or "file"
+    return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(name, safe='')}"
+
+
+@router.get("/{skill_id}/review", response_model=ApiResponse)
+async def get_skill_for_review(
+    skill_id: str,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """What a reviewer approves: the content, the attached files and any rolled-out version.
+
+    For the owner, a platform administrator, or a member holding
+    ``reviews.manage`` in the organization the skill is published to.
+    Files are read with ``GET /{skill_id}/files/{path}`` (``?version=`` for
+    the rolled-out version).
+    """
+    skill = await _get_reviewable_skill(skill_id, current_user, db)
+    canary: dict[str, Any] | None = None
+    if skill.canary_version is not None and (skill.canary_percent or 0) > 0:
+        version = await skill_versions.get_version(db, skill.id, skill.canary_version)
+        if version is not None:
+            canary = {
+                "version_number": version.version_number,
+                "percent": skill.canary_percent,
+                "snapshot": version.snapshot or {},
+            }
+    return ApiResponse(
+        data={
+            **_skill_to_response(skill, is_owner=True).model_dump(),
+            "canary": canary,
+        }
     )
 
 
@@ -803,6 +859,7 @@ async def set_skill_rollout(
 ) -> ApiResponse:
     """Roll a version out to a share of users (stable per user), or end the canary."""
     skill = await _get_owned_skill(skill_id, current_user.id, db)
+    reverted = False
     if body.canary_version is None or body.canary_percent == 0:
         skill.canary_version = None
         skill.canary_percent = 0
@@ -812,7 +869,16 @@ async def set_skill_rollout(
         skill.canary_version = body.canary_version
         skill.canary_percent = body.canary_percent
         detail = f"canary version {body.canary_version} at {body.canary_percent}%"
+        # A rollout hands out content no reviewer has seen: a published skill
+        # in an organization that reviews skills goes back to review, as
+        # after an edit.
+        from fim_one.web.publish_review import check_edit_revert
+
+        reverted = await check_edit_revert(skill, db)
     await record_resource(db, current_user, actions.SKILL_UPDATE, "skill", skill, detail=detail)
     await db.commit()
     skill = (await db.execute(select(Skill).where(Skill.id == skill.id))).scalar_one()
-    return ApiResponse(data=_skill_to_response(skill, is_owner=True).model_dump())
+    data = _skill_to_response(skill, is_owner=True).model_dump()
+    if reverted:
+        data["publish_status_reverted"] = True
+    return ApiResponse(data=data)

@@ -8,9 +8,11 @@ Three fragments, each with hard caps:
   each cut to :data:`INLINE_SKILL_CHARS` and all of them to
   :data:`INLINE_TOTAL_CHARS`; what was cut is said, and ``read_skill``
   pages through the rest.
-- :class:`SkillDocument`: one skill as ``read_skill`` returns it, a page of
-  at most :data:`READ_PAGE_CHARS` characters, followed by the list of the
-  package's files; or one attached text file, also paged.
+- :class:`SkillDocument`: one skill as ``read_skill`` returns it: at most
+  :data:`READ_PAGE_CHARS` characters in all, the page of instructions, the
+  continuation note and (on the first page) the list of the package's
+  files, which takes at most :data:`READ_FILES_LIST_CHARS` of them; or one
+  attached text file, paged within the same total.
 
 The character caps keep every fragment under 10,000 tokens even for text
 that tokenizes at one token per character.
@@ -44,6 +46,9 @@ INLINE_TOTAL_CHARS = 9000
 READ_PAGE_CHARS = 9000
 READ_MAX_FILES_LISTED = 60
 READ_PATH_CHARS = 120
+READ_FILES_LIST_CHARS = 2000
+# Room kept for the continuation note.
+_NOTE_CHARS = 200
 
 
 def _cut(text: str, limit: int) -> str:
@@ -145,25 +150,38 @@ class SkillDocument:
                 )
         return out
 
+    def _files_listing(self) -> str:
+        if self.path is not None or self.offset != 0 or not self.skill.files:
+            return ""
+        head = "\n\n--- Files ---"
+        tail = '\nCall read_skill(name, path="<file>") to read a text file.'
+        out = head
+        shown = 0
+        for entry in self.skill.files[:READ_MAX_FILES_LISTED]:
+            line = f'\n- {_cut(str(entry.get("path")), READ_PATH_CHARS)} ({entry.get("size", 0)} bytes)'
+            if len(out) + len(line) + len(tail) + 40 > READ_FILES_LIST_CHARS:
+                break
+            out += line
+            shown += 1
+        rest = len(self.skill.files) - shown
+        if rest > 0:
+            out += f"\n- ({rest} more)"
+        return out + tail
+
     def render(self) -> str:
         text = self._full_text()
+        listing = self._files_listing()
+        page_chars = READ_PAGE_CHARS - len(listing) - _NOTE_CHARS
         start = max(0, min(self.offset, len(text)))
-        page = text[start : start + READ_PAGE_CHARS]
+        page = text[start : start + page_chars]
         end = start + len(page)
         out = page
         if end < len(text):
-            args = f'name="{self.skill.name}"'
+            args = f'name="{_cut(self.skill.name, 80)}"'
             if self.path is not None:
-                args += f', path="{self.path}"'
+                args += f', path="{_cut(self.path, 80)}"'
             out += (
                 f"\n\n[{len(text) - end} more characters; "
                 f"call read_skill({args}, offset={end}) for the next part]"
             )
-        if self.path is None and self.offset == 0 and self.skill.files:
-            out += "\n\n--- Files ---"
-            for entry in self.skill.files[:READ_MAX_FILES_LISTED]:
-                out += f'\n- {_cut(str(entry.get("path")), READ_PATH_CHARS)} ({entry.get("size", 0)} bytes)'
-            if len(self.skill.files) > READ_MAX_FILES_LISTED:
-                out += f"\n- ({len(self.skill.files) - READ_MAX_FILES_LISTED} more)"
-            out += '\nCall read_skill(name, path="<file>") to read a text file.'
-        return out
+        return out + listing
