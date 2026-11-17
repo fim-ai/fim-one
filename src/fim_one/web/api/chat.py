@@ -5961,6 +5961,10 @@ async def auto_endpoint(
     )
     if principal is None:
         raise AppError("authentication_required", status_code=401)
+    if body.page_context is not None:
+        # Auto mode never runs an embedded session, and page content comes
+        # from the embedded chat only: refused before anything is spent.
+        raise AppError("page_context_embed_only", status_code=422)
 
     # The admission of the endpoint this turn is routed to, before the
     # classification below spends a model call: the conversation is the

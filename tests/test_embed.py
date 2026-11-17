@@ -1125,6 +1125,25 @@ class TestEmbeddedTurn:
         assert resp.json()["error_code"] == "page_context_embed_only"
         assert llm_calls["loops"] == []
 
+    async def test_auto_mode_refuses_page_context_before_routing(
+        self, client: AsyncClient, world: World, llm_calls: dict[str, Any]
+    ) -> None:
+        conv = str(uuid.uuid4())
+        async with create_session() as db:
+            db.add(Conversation(id=conv, user_id=world.owner, mode="react", agent_id=world.agent))
+            await db.commit()
+        token = world.owner_h["Authorization"].split()[1]
+        resp = await client.post(
+            "/api/auto",
+            json={"q": "hi", "conversation_id": conv, "agent_id": world.agent, "token": token,
+                  "page_context": {"text": "x"}},
+        )
+        assert resp.status_code == 422
+        assert resp.json()["error_code"] == "page_context_embed_only"
+        # No classification call, no loop.
+        assert llm_calls["loops"] == []
+        assert all(not llm.calls for llm in llm_calls["llms"])
+
     async def test_page_context_goes_through_the_sensitive_word_check(
         self, client: AsyncClient, world: World, llm_calls: dict[str, Any]
     ) -> None:
