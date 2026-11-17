@@ -13,12 +13,15 @@ The secret is shown once, in the creation response.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
 from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.core.audit import actions
@@ -59,8 +62,10 @@ class EmbedKeyUpdate(BaseModel):
         default=None, min_length=1, max_length=MAX_ALLOWED_ORIGINS
     )
     is_active: bool | None = None
-    # Switching on: platform administrators only.
+    # Switching on: platform administrators only, with the fingerprint of the
+    # configuration they approved (``config_fingerprint`` of the key as read).
     allow_signup: bool | None = None
+    config_fingerprint: str | None = Field(default=None, max_length=64)
 
 
 async def _authorize(org_id: str, user: User, db: AsyncSession) -> None:
@@ -69,15 +74,20 @@ async def _authorize(org_id: str, user: User, db: AsyncSession) -> None:
     await require_org_admin(org_id, user, db)
 
 
-async def _load(key_id: str, user: User, db: AsyncSession) -> tuple[EmbedKey, IdentityProvider]:
-    """The key *user* may manage, with its provider; 404 for anyone else."""
-    row = (
-        await db.execute(
-            select(EmbedKey, IdentityProvider)
-            .join(IdentityProvider, IdentityProvider.id == EmbedKey.provider_id)
-            .where(EmbedKey.id == key_id)
-        )
-    ).one_or_none()
+async def _load(
+    key_id: str, user: User, db: AsyncSession, *, for_update: bool = False
+) -> tuple[EmbedKey, IdentityProvider]:
+    """The key *user* may manage, with its provider; 404 for anyone else.
+    With *for_update* both rows stay locked until the transaction ends
+    (PostgreSQL; SQLite takes no row locks)."""
+    stmt = (
+        select(EmbedKey, IdentityProvider)
+        .join(IdentityProvider, IdentityProvider.id == EmbedKey.provider_id)
+        .where(EmbedKey.id == key_id)
+    )
+    if for_update:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    row = (await db.execute(stmt)).one_or_none()
     if row is None:
         raise AppError("embed_key_not_found", status_code=404)
     key, provider = row
@@ -138,6 +148,13 @@ def _checked_origins(origins: list[str]) -> list[str]:
     return list(dict.fromkeys(cleaned))
 
 
+def config_fingerprint(agent_ids: list[str] | None, origins: list[str] | None) -> str:
+    """What a platform administrator approves account creation for: the
+    agents and the origins of the key."""
+    text = json.dumps([sorted(agent_ids or []), sorted(origins or [])])
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 def _out(
     key: EmbedKey,
     provider: IdentityProvider,
@@ -158,6 +175,7 @@ def _out(
         "allowed_origins": list(key.allowed_origins or []),
         "is_active": key.is_active,
         "allow_signup": provider.allow_signup,
+        "config_fingerprint": config_fingerprint(key.agent_ids, key.allowed_origins),
         "linked_users": linked,
         "last_used_at": _iso(key.last_used_at),
         "created_at": _iso(key.created_at),
@@ -310,21 +328,49 @@ async def update_embed_key(
     current_user: User = Depends(_require_session_user),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> ApiResponse:
-    key, provider = await _load(key_id, current_user, db)
+    # Locked while the request decides (PostgreSQL): an approval and a change
+    # of the agents or origins cannot interleave.
+    key, provider = await _load(key_id, current_user, db, for_update=True)
     before = _audited(key, provider)
-    if body.allow_signup and not provider.allow_signup and not current_user.is_admin:
+    is_admin = bool(current_user.is_admin)
+    switching_on = bool(body.allow_signup) and not provider.allow_signup
+    if switching_on and not is_admin:
         raise AppError("embed_key_signup_requires_admin", status_code=403)
+    if switching_on and not hmac.compare_digest(
+        body.config_fingerprint or "", config_fingerprint(key.agent_ids, key.allowed_origins)
+    ):
+        raise AppError(
+            "embed_key_config_changed",
+            status_code=409,
+            detail="The key's agents or origins are not the ones this request was made for",
+        )
     if body.name is not None:
         key.name = body.name.strip()
         provider.name = f"Embed: {key.name}"[:100]
+    reconfigured = False
     if body.agent_ids is not None:
-        key.agent_ids = await _checked_agents(db, key.org_id, body.agent_ids)
+        agents = await _checked_agents(db, key.org_id, body.agent_ids)
+        reconfigured |= sorted(agents) != sorted(key.agent_ids or [])
+        key.agent_ids = agents
     if body.allowed_origins is not None:
-        key.allowed_origins = _checked_origins(body.allowed_origins)
+        origins = _checked_origins(body.allowed_origins)
+        reconfigured |= sorted(origins) != sorted(key.allowed_origins or [])
+        key.allowed_origins = origins
     if body.is_active is not None:
         key.is_active = body.is_active
-    if body.allow_signup is not None:
+    if body.allow_signup is not None and (is_admin or body.allow_signup is False):
         provider.allow_signup = body.allow_signup
+    if reconfigured and not is_admin:
+        # What a platform administrator approved was the key as it was. Written
+        # whatever this request read: an approval committed since is undone too.
+        provider.allow_signup = False
+        await db.flush()
+        await db.execute(
+            update(IdentityProvider)
+            .where(IdentityProvider.id == provider.id)
+            .values(allow_signup=False)
+            .execution_options(synchronize_session=False)
+        )
     await _record(
         db,
         current_user,

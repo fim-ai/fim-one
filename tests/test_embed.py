@@ -239,7 +239,8 @@ async def _key(
     key = resp.json()["data"]
     if signup:
         resp = await client.patch(
-            f"/api/embed-keys/{key['id']}", headers=w.admin_h, json={"allow_signup": True}
+            f"/api/embed-keys/{key['id']}", headers=w.admin_h,
+            json={"allow_signup": True, "config_fingerprint": key["config_fingerprint"]},
         )
         assert resp.status_code == 200, resp.text
     return dict(key)
@@ -311,7 +312,8 @@ class TestEmbedKeyAdministration:
         )
         assert resp.status_code == 403
         await client.patch(
-            f"/api/embed-keys/{key['id']}", headers=world.admin_h, json={"allow_signup": True}
+            f"/api/embed-keys/{key['id']}", headers=world.admin_h,
+            json={"allow_signup": True, "config_fingerprint": key["config_fingerprint"]},
         )
         # Switching it off is anyone's who manages the key.
         resp = await client.patch(
@@ -357,6 +359,46 @@ class TestEmbedKeyAdministration:
             client, world, origins=["HTTPS://Host.Example.com:443/", "http://localhost:5173"]
         )
         assert key["allowed_origins"] == [HOST, "http://localhost:5173"]
+
+    async def test_changing_agents_or_origins_withdraws_the_approval(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        key = await _key(client, world)
+        resp = await client.patch(
+            f"/api/embed-keys/{key['id']}", headers=world.owner_h,
+            json={"allowed_origins": [HOST, "https://new.example.com"]},
+        )
+        assert resp.status_code == 200 and resp.json()["data"]["allow_signup"] is False
+        async with create_session() as db:
+            row = (
+                await db.execute(
+                    select(AuditLog)
+                    .where(AuditLog.action == "embed_key.update", AuditLog.actor_id == world.owner)
+                )
+            ).scalars().all()[-1]
+        assert row.changes["allow_signup"] == {"from": True, "to": False}
+        # The name alone does not.
+        fresh = await _key(client, world)
+        resp = await client.patch(f"/api/embed-keys/{fresh['id']}", headers=world.owner_h, json={"name": "x"})
+        assert resp.json()["data"]["allow_signup"] is True
+
+    async def test_an_approval_names_the_configuration_it_approves(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        key = await _key(client, world, signup=False)
+        stale = key["config_fingerprint"]
+        for body in ({"allow_signup": True}, {"allow_signup": True, "config_fingerprint": "0" * 64}):
+            resp = await client.patch(f"/api/embed-keys/{key['id']}", headers=world.admin_h, json=body)
+            assert resp.status_code == 409, body
+        await client.patch(
+            f"/api/embed-keys/{key['id']}", headers=world.owner_h, json={"agent_ids": [world.agent, world.other_agent]}
+        )
+        resp = await client.patch(
+            f"/api/embed-keys/{key['id']}", headers=world.admin_h,
+            json={"allow_signup": True, "config_fingerprint": stale},
+        )
+        assert resp.status_code == 409
+        assert resp.json()["error_code"] == "embed_key_config_changed"
 
     async def test_another_organizations_admin_cannot_touch_the_key(
         self, client: AsyncClient, world: World

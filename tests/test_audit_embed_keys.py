@@ -77,7 +77,8 @@ async def test_create_update_and_delete_are_recorded_without_the_secret(
     world.assert_absent(row, secret)
 
     await world.call(
-        "PATCH", f"{_BASE}/{created['id']}", by=cast.root, json={"allow_signup": True}
+        "PATCH", f"{_BASE}/{created['id']}", by=cast.root,
+        json={"allow_signup": True, "config_fingerprint": created["config_fingerprint"]},
     )
     row = await world.one(
         "embed_key.update", actor=cast.root, org=cast.acme, target=("embed_key", created["id"])
@@ -150,7 +151,8 @@ async def test_two_first_tokens_at_once_end_with_one_account(world: World, cast:
 
     created = (await world.call("POST", _BASE, by=cast.ann, json=_body(cast))).json()["data"]
     await world.call(
-        "PATCH", f"{_BASE}/{created['id']}", by=cast.root, json={"allow_signup": True}
+        "PATCH", f"{_BASE}/{created['id']}", by=cast.root,
+        json={"allow_signup": True, "config_fingerprint": created["config_fingerprint"]},
     )
     headers = {"Authorization": f"Bearer {created['secret']}"}
 

@@ -249,5 +249,8 @@
   "embed_key_origin_invalid": "Enter an origin such as https://app.example.com, without a path.",
   "embed_key_signup_requires_admin": "Only a platform administrator can allow an embed key to create accounts.",
   "host_not_permitted": "The application this chat is embedded in does not allow this.",
-  "page_context_unsupported": "Page details can only be sent to the ReAct mode."
+  "page_context_unsupported": "Page details can only be sent to the ReAct mode.",
+  "page_context_embed_only": "Page details can only be sent by the embedded chat.",
+  "embed_signup_paid_only": "This instance sells access by plan, so an embed key cannot create accounts. Create the accounts and give them a plan first.",
+  "embed_key_config_changed": "The key's agents or origins changed since you opened it. Open it again before allowing accounts."
 }

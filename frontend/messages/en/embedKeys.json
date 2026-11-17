@@ -32,6 +32,7 @@
   "fieldAllowSignup": "Create accounts for new users",
   "fieldAllowSignupHint": "A user of the other system seen for the first time gets an account in this organization. Without it, such users are refused.",
   "adminOnlySwitch": "Only a platform administrator can switch on account creation.",
+  "approvalRevoked": "After this change, a platform administrator has to allow account creation again.",
   "required": "Required",
   "created": "Embed key created",
   "updated": "Embed key updated",

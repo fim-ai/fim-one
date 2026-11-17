@@ -144,6 +144,12 @@ function KeyFormDialog({ open, onOpenChange, initial, orgId, platformAdmin, onSa
     }
   }
 
+  const originList = (text: string) => text.split(/\s+/).map((o) => o.trim()).filter(Boolean).sort().join(" ")
+  const reconfigured =
+    !!initial &&
+    ([...form.agentIds].sort().join(" ") !== [...initial.agent_ids].sort().join(" ") ||
+      originList(form.origins) !== [...initial.allowed_origins].sort().join(" "))
+
   const handleClose = () => {
     if (dirty) setDiscardOpen(true)
     else onOpenChange(false)
@@ -165,6 +171,10 @@ function KeyFormDialog({ open, onOpenChange, initial, orgId, platformAdmin, onSa
       allowed_origins: origins,
       is_active: form.isActive,
       ...(platformAdmin || (initial && !form.allowSignup) ? { allow_signup: form.allowSignup } : {}),
+      // Approval is given for the key as this dialog read it.
+      ...(platformAdmin && initial && form.allowSignup && !initial.allow_signup
+        ? { config_fingerprint: initial.config_fingerprint }
+        : {}),
     }
     setSaving(true)
     try {
@@ -182,6 +192,10 @@ function KeyFormDialog({ open, onOpenChange, initial, orgId, platformAdmin, onSa
     } catch (err) {
       if (err instanceof ApiError && err.errorCode === "embed_key_origin_invalid") {
         setFieldErrors({ origins: getErrorMessage(err, tError) })
+      } else if (err instanceof ApiError && err.errorCode === "embed_key_config_changed") {
+        toast.error(getErrorMessage(err, tError))
+        setDirty(false)
+        onSaved(null)
       } else if (err instanceof ApiError && err.errorCode === "embed_key_agents_invalid") {
         setFieldErrors({ agents: getErrorMessage(err, tError) })
       } else {
@@ -292,6 +306,9 @@ function KeyFormDialog({ open, onOpenChange, initial, orgId, platformAdmin, onSa
                 />
               </div>
               {!platformAdmin && <p className="text-xs text-muted-foreground">{t("adminOnlySwitch")}</p>}
+              {!platformAdmin && initial?.allow_signup && reconfigured && (
+                <p role="status" className="text-xs text-destructive">{t("approvalRevoked")}</p>
+              )}
             </div>
           </div>
           <DialogFooter>

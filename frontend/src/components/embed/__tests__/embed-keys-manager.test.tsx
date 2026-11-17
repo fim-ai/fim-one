@@ -35,6 +35,7 @@ const key = (over: Partial<EmbedKey> = {}): EmbedKey => ({
   allowed_origins: ["https://host.example.com"],
   is_active: true,
   allow_signup: false,
+  config_fingerprint: "fp-1",
   linked_users: 2,
   last_used_at: null,
   created_at: "2026-11-17T00:00:00Z",
@@ -116,6 +117,34 @@ describe("embed keys", () => {
     fireEvent.click(screen.getByRole("button", { name: common.save }))
     expect(await screen.findByText(errors.embed_key_origin_invalid)).toBeTruthy()
     expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it("a platform admin allows accounts for the configuration it read", async () => {
+    api.update.mockResolvedValue(key({ allow_signup: true }))
+    show(true)
+    await screen.findByText("Contracts")
+    fireEvent.pointerDown(screen.getByRole("button", { name: common.actions }), { button: 0 })
+    fireEvent.click(await screen.findByRole("menuitem", { name: common.edit }))
+    fireEvent.click(await screen.findByRole("switch", { name: embedKeys.fieldAllowSignup }))
+    fireEvent.click(screen.getByRole("button", { name: common.save }))
+    await waitFor(() =>
+      expect(api.update).toHaveBeenCalledWith(
+        "k1",
+        expect.objectContaining({ allow_signup: true, config_fingerprint: "fp-1" }),
+      ),
+    )
+  })
+
+  it("tells an org admin that changing origins revokes the approval", async () => {
+    api.list.mockResolvedValue([key({ allow_signup: true })])
+    show(false)
+    await screen.findByText("Contracts")
+    fireEvent.pointerDown(screen.getByRole("button", { name: common.actions }), { button: 0 })
+    fireEvent.click(await screen.findByRole("menuitem", { name: common.edit }))
+    const origins = await screen.findByLabelText(embedKeys.fieldOrigins)
+    expect(screen.queryByText(embedKeys.approvalRevoked)).toBeNull()
+    fireEvent.change(origins, { target: { value: "https://other.example.com" } })
+    expect(screen.getByText(embedKeys.approvalRevoked)).toBeTruthy()
   })
 
   it("without an organization lists every key and offers no creation", async () => {

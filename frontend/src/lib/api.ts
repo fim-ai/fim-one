@@ -2791,6 +2791,8 @@ export interface EmbedKey {
   allowed_origins: string[]
   is_active: boolean
   allow_signup: boolean
+  /** What a platform administrator approves account creation for. */
+  config_fingerprint: string
   linked_users: number
   last_used_at: string | null
   created_at: string | null
@@ -2802,6 +2804,7 @@ export interface EmbedKeyInput {
   allowed_origins?: string[]
   is_active?: boolean
   allow_signup?: boolean
+  config_fingerprint?: string
 }
 
 export interface BindableAgent {
