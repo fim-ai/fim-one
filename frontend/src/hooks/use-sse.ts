@@ -44,6 +44,9 @@ export function useSSE() {
   const abortRef = useRef<AbortController | null>(null)
   const abortReasonRef = useRef<AbortReason>(null)
   const lastCursorRef = useRef<number>(-1)
+  // The id of the turn the last stream started (``X-Turn-Id``), for
+  // following it again after the stream is lost.
+  const turnIdRef = useRef<string | null>(null)
 
   // rAF batching: buffer incoming messages, flush once per animation frame
   const pendingMessagesRef = useRef<SSEMessage[]>([])
@@ -93,6 +96,7 @@ export function useSSE() {
     setIsError(false)
     abortReasonRef.current = null
     lastCursorRef.current = -1
+    turnIdRef.current = null
 
     const controller = new AbortController()
     abortRef.current = controller
@@ -112,6 +116,7 @@ export function useSSE() {
           fetchInit.body = JSON.stringify(options.body)
         }
         const res = await fetch(url, fetchInit)
+        turnIdRef.current = res.headers?.get?.("X-Turn-Id") ?? null
 
         if (!res.ok) {
           // Read error body before closing
@@ -261,10 +266,29 @@ export function useSSE() {
       rafIdRef.current = null
     }
     lastCursorRef.current = -1
+    turnIdRef.current = null
     abortReasonRef.current = null
     setMessages([])
     setIsRunning(false)
     setIsError(false)
+  }, [])
+
+  /**
+   * Replace every message with *msgs* (a turn replayed in full when it is
+   * followed again), discarding what was buffered and not yet shown.
+   */
+  const replaceMessages = useCallback((msgs: SSEMessage[]) => {
+    pendingMessagesRef.current = []
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current)
+      rafIdRef.current = null
+    }
+    let last = -1
+    for (const m of msgs) {
+      if (typeof m.cursor === "number" && m.cursor > last) last = m.cursor
+    }
+    lastCursorRef.current = last
+    setMessages(msgs)
   }, [])
 
   /**
@@ -291,7 +315,9 @@ export function useSSE() {
     reset,
     abort,
     appendMessages,
+    replaceMessages,
     lastCursorRef,
+    turnIdRef,
     abortReasonRef,
   }
 }

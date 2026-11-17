@@ -1996,8 +1996,13 @@ async def admin_delete_conversation(
     await db.execute(
         sa_delete(ConversationEvent).where(ConversationEvent.conversation_id == conv_id)
     )
+    from fim_one.db.models import ChatTurnRun
+    from fim_one.web.services import chat_turns
+
+    await db.execute(sa_delete(ChatTurnRun).where(ChatTurnRun.conversation_id == conv_id))
     await db.delete(conv)
     await db.commit()
+    chat_turns.stop_local_turns_of([conv_id])
 
     # Clean up file system
     sandbox_dir = _CONVERSATIONS_DIR / conv_id

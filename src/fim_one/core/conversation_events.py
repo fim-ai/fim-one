@@ -83,6 +83,8 @@ REASON_COMPLETED = "completed"
 REASON_FAILED = "failed"
 REASON_BLOCKED = "blocked"
 REASON_INTERRUPTED = "interrupted"
+# Stopped by its user (the stop endpoint), not by a client going away.
+REASON_CANCELLED = "cancelled"
 
 # ---------------------------------------------------------------------------
 # Payload size
@@ -965,6 +967,9 @@ class TurnEventRecorder:
         self.turn_id = turn_id or str(uuid.uuid4())
         self._outcome: str | None = None
         self._closed = False
+        # The end is written by whoever closes the turn's run record
+        # (:meth:`hold_end`); :meth:`end` then does nothing.
+        self._end_held = False
 
     @property
     def ended(self) -> bool:
@@ -1032,6 +1037,20 @@ class TurnEventRecorder:
         if draft is not None:
             self.record(draft.type, draft.payload)
 
+    @property
+    def outcome(self) -> str | None:
+        """How the turn has ended so far: completed, failed, blocked,
+        cancelled, or ``None`` (nothing yet; it ends as interrupted)."""
+        return self._outcome
+
+    def cancelled(self) -> None:
+        """The turn is being stopped by its user; it ends as cancelled.
+
+        A turn that already finished, failed or was blocked keeps that.
+        """
+        if self._outcome is None:
+            self._outcome = REASON_CANCELLED
+
     def error(self, payload: Mapping[str, Any]) -> None:
         """Record an error the turn did not put on its stream as one."""
         if self._outcome is None:
@@ -1044,11 +1063,27 @@ class TurnEventRecorder:
         A turn that neither finished, failed nor was blocked was cut
         short: its client went away or it was cancelled.
         """
-        if self._closed:
+        if self._closed or self._end_held:
             return
         self.record(TURN_ENDED, {"reason": self._outcome or REASON_INTERRUPTED})
         # A turn's task that is slow to stop may still report; ``turn.ended``
         # stays the turn's last event.
+        self._closed = True
+
+    def hold_end(self) -> None:
+        """Leave ``turn.ended`` to :meth:`end_as`: the turn has a run record,
+        and the end is written by whoever closes it, once."""
+        self._end_held = True
+
+    def end_as(self, reason: str, extra: Mapping[str, Any] | None = None) -> None:
+        """Record ``turn.ended`` with *reason* and close. Once; later calls do nothing."""
+        if self._closed:
+            return
+        self.record(TURN_ENDED, {"reason": reason, **(extra or {})})
+        self._closed = True
+
+    def close_silently(self) -> None:
+        """Take nothing more, and write no end: someone else ended the turn."""
         self._closed = True
 
     async def flush(self, *, timeout: float | None = None) -> bool:
@@ -1113,6 +1148,41 @@ async def load_events(
     return list((await db.execute(stmt)).scalars().all())
 
 
+async def ended_seqs(
+    db: Any, conversation_id: str, turn_ids: Iterable[str], *, up_to: int | None = None
+) -> dict[str, int]:
+    """The ``seq`` of each turn's first ``turn.ended`` in the conversation.
+
+    A turn closed from outside its task (a stop or the sweep from another
+    server process, the shutdown) gets its ``turn.ended`` from whoever
+    closed it, while the process that ran it may still log a few events
+    of it until it learns of the close. Readers of the log treat a turn's
+    events after its ``turn.ended`` as not part of it.
+    """
+    from sqlalchemy import func, select
+
+    from fim_one.db.models import ConversationEvent
+
+    wanted = {t for t in turn_ids if t}
+    if not wanted:
+        return {}
+    rows = (
+        await db.execute(
+            select(ConversationEvent.turn_id, func.min(ConversationEvent.seq))
+            .where(
+                ConversationEvent.conversation_id == conversation_id,
+                ConversationEvent.turn_id.in_(wanted),
+                ConversationEvent.type == TURN_ENDED,
+                # Only up to the page being read: the unique index on
+                # (conversation_id, seq) bounds the scan.
+                *(() if up_to is None else (ConversationEvent.seq <= up_to,)),
+            )
+            .group_by(ConversationEvent.turn_id)
+        )
+    ).all()
+    return {str(turn): int(seq) for turn, seq in rows}
+
+
 async def inject_is_waiting(db: Any, conversation_id: str, inject_id: str) -> bool:
     """Whether the log has *inject_id* injected and neither absorbed nor recalled.
 
@@ -1167,7 +1237,15 @@ def project_history(events: Iterable[EventLike]) -> list[ProjectedMessage]:
     it is written, are taken from the ``suggestions.generated`` event.
     """
     history: list[ProjectedMessage] = []
+    ended: set[str] = set()
     for event in sorted(events, key=lambda e: e.seq):
+        # A turn's events after its ``turn.ended`` are not part of it (see
+        # :func:`ended_seqs`).
+        turn = getattr(event, "turn_id", None)
+        if turn and turn in ended:
+            continue
+        if turn and event.type == TURN_ENDED:
+            ended.add(turn)
         payload = event.payload if isinstance(event.payload, dict) else {}
         if event.type.startswith("message."):
             metadata = payload.get("metadata")

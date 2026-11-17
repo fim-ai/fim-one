@@ -37,8 +37,10 @@ import { cn, formatFileSize, isDocumentFile, isImageFile } from "@/lib/utils"
 import {
   DropdownMenu,
   DropdownMenuTrigger,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu"
 import {
   Popover,
@@ -84,6 +86,9 @@ const ALLOWED_EXTENSIONS = new Set([
   ".pdf", ".docx", ".html", ".htm", ".xlsx", ".xls", ".pptx",
   ".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg",
 ])
+
+// Where the "keep running when I leave" choice is kept.
+const KEEP_RUNNING_KEY = "fim.chat.keepRunning"
 
 const MAX_UPLOAD_SIZE_MB = Number(process.env.NEXT_PUBLIC_MAX_UPLOAD_SIZE_MB || "50")
 const MAX_UPLOAD_SIZE_BYTES = MAX_UPLOAD_SIZE_MB * 1024 * 1024
@@ -159,11 +164,19 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
     isRunning,
     isError,
     start,
+    follow,
+    currentTurnId,
     reset,
     abort,
     resumeState,
     resumeAttempt,
   } = useSseResume({ conversationId: activeId ?? undefined })
+  // Turns started from here go on when the page is closed (stopped only
+  // with the stop button). The choice is kept in this browser.
+  const [keepRunning, setKeepRunning] = useLocalStorage<boolean>(KEEP_RUNNING_KEY, false)
+  // The turn on screen does not stop when its stream closes: it was
+  // started with keepRunning, or it is followed after coming back to it.
+  const detachedTurnRef = useRef(false)
   // Live mirrors for use inside async callbacks / stale closures (refs avoid
   // rebuilding runWithQuery on every streamed message).
   const messagesRef = useRef(messages)
@@ -319,13 +332,32 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
       }
       setMode("react")
       reset()
+      detachedTurnRef.current = false
       // With drafts on, the composer restores this conversation's own text
       // (its effect already ran — child effects fire before the parent's), so
       // clearing here would wipe what it just put back.
       if (!draftEnabled) setQuery("")
       setSourceMode(null)
       setPendingQuery(null)
-
+      // A turn of this conversation may be running (started here and left,
+      // or from another tab or device): show what it has done and follow it.
+      const openedId = activeConversation.id
+      // The running turn's message: the last one, unless it was injected.
+      const lastMessage = [...(activeConversation.messages ?? [])]
+        .reverse()
+        .find((m) => m.message_type !== "inject")
+      chatApi.activeTurn(openedId).then((active) => {
+        if (!active.running || !active.turn) return
+        if (activeIdRef.current !== openedId || isRunningRef.current) return
+        const turnMode: AgentMode = active.turn.mode === "dag" ? "dag" : "react"
+        setMode(turnMode)
+        setSourceMode(turnMode)
+        if (lastMessage?.role === "user") setPendingQuery(lastMessage.content)
+        detachedTurnRef.current = true
+        follow(active.turn.turn_id)
+      }).catch(() => {
+        // Not knowing about a running turn leaves the page as it was.
+      })
     }
     if (activeConversation) {
       prevActiveIdRef.current = activeConversation.id
@@ -500,6 +532,8 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
       if (selectedAgent?.id) body.agent_id = selectedAgent.id
       if (imageIds?.length) body.image_ids = imageIds.join(",")
       if (userMetadata) body.user_metadata = JSON.stringify(userMetadata)
+      if (keepRunning) body.keep_running = true
+      detachedTurnRef.current = keepRunning
       setSourceMode(mode)
       start(url, {
         body,
@@ -516,8 +550,23 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
       sendingRef.current = false
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isRunning, mode, start, activeId, createConversation, selectConversation, selectedAgent, setInjectedMessages, isPostProcessing],
+    [isRunning, mode, start, activeId, createConversation, selectConversation, selectedAgent, setInjectedMessages, isPostProcessing, keepRunning],
   )
+
+  // Stop: a turn tied to its stream stops when the stream closes; one that
+  // keeps running is stopped on the server.
+  const handleAbort = useCallback(() => {
+    const convId = activeIdRef.current
+    if (detachedTurnRef.current && convId) {
+      chatApi.stopTurn(convId, currentTurnId() ?? undefined).catch((err) => {
+        // Already over: there is nothing left to stop.
+        if (err instanceof ApiError && err.status === 404) return
+        toast.error(getErrorMessage(err, tError))
+      })
+    }
+    detachedTurnRef.current = false
+    abort()
+  }, [abort, currentTurnId, tError])
 
   const handleExampleSelect = useCallback(
     (example: string) => {
@@ -565,7 +614,9 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
           setMode(m)
         }}
         onRunWithQuery={runWithQuery}
-        onAbort={abort}
+        onAbort={handleAbort}
+        keepRunning={keepRunning}
+        onKeepRunningChange={setKeepRunning}
         onExampleSelect={handleExampleSelect}
         onNewChat={() => {
           reset()
@@ -850,6 +901,9 @@ interface PlaygroundContentProps {
   onModeChange: (mode: AgentMode) => void
   onRunWithQuery: (q: string, imageIds?: string[], userMetadata?: Record<string, unknown>) => void
   onAbort: () => void
+  /** Turns started from here go on when the page is closed. */
+  keepRunning: boolean
+  onKeepRunningChange: (value: boolean) => void
   onExampleSelect: (example: string) => void
   onNewChat: () => void
   isNewChat?: boolean
@@ -857,7 +911,7 @@ interface PlaygroundContentProps {
   embedded?: boolean
   isPostProcessing?: boolean
   /** Auto-resume state from useSseResume — drives the "Reconnecting…" badge. */
-  resumeState?: "idle" | "running" | "reconnecting" | "failed"
+  resumeState?: "idle" | "running" | "reconnecting" | "following" | "failed"
   resumeAttempt?: number
   /** Which unsent draft this composer owns: conversation id or NEW_CHAT_DRAFT_KEY. */
   draftKey: string
@@ -883,6 +937,8 @@ function PlaygroundContent({
   onModeChange,
   onRunWithQuery,
   onAbort,
+  keepRunning,
+  onKeepRunningChange,
   onExampleSelect,
   onNewChat,
   isNewChat,
@@ -2006,6 +2062,17 @@ function PlaygroundContent({
     ))
   )
 
+  // History without stored stream events. While a running turn is followed,
+  // its user message is the live turn's bubble (pendingQuery), not history.
+  const fallbackHistoryMessages = useMemo(() => {
+    const msgs = (activeConversation?.messages ?? []).filter((m) => m.message_type !== "inject")
+    const last = msgs[msgs.length - 1]
+    if (isRunning && pendingQuery && last?.role === "user" && last.content === pendingQuery) {
+      return msgs.slice(0, -1)
+    }
+    return msgs
+  }, [activeConversation?.messages, isRunning, pendingQuery])
+
   // After page refresh: last message is a user message with no assistant reply → was stopped
   const refreshStoppedQuery = useMemo(() => {
     if (isRunning || hasLiveMessages) return null
@@ -2197,6 +2264,19 @@ function PlaygroundContent({
               <Paperclip className="h-4 w-4" />
               {t("uploadFiles")}
             </DropdownMenuItem>
+            {!embedded && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuCheckboxItem
+                  checked={keepRunning}
+                  onCheckedChange={(checked) => onKeepRunningChange(checked === true)}
+                  onSelect={(e) => e.preventDefault()}
+                  title={t("keepRunningHint")}
+                >
+                  {t("keepRunning")}
+                </DropdownMenuCheckboxItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
           <ComposerTextarea
@@ -2490,7 +2570,7 @@ function PlaygroundContent({
                   })}
                   {/* Fallback: old messages without sse_events */}
                   {!allHistoryTurns && !hasLiveMessages && hasHistory && (
-                    <HistoryMessages messages={activeConversation!.messages.filter(m => m.message_type !== "inject")} />
+                    <HistoryMessages messages={fallbackHistoryMessages} />
                   )}
                   {/* Compact divider -- shown when AI summarized older context */}
                   {compactEvent && (

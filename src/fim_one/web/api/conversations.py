@@ -18,8 +18,9 @@ from sqlalchemy.orm import selectinload
 from fim_one.db import get_session
 from fim_one.web.exceptions import AppError
 from fim_one.web.auth import get_current_user
-from fim_one.core.conversation_events import load_events
-from fim_one.db.models import Agent, Conversation, ConversationEvent, Message, User
+from fim_one.core.conversation_events import ended_seqs, load_events
+from fim_one.db.models import Agent, ChatTurnRun, Conversation, ConversationEvent, Message, User
+from fim_one.web.services import chat_turns
 from fim_one.web.schemas.common import ApiResponse, PaginatedResponse
 from fim_one.web.schemas.conversation import (
     BatchDeleteRequest,
@@ -255,6 +256,11 @@ async def batch_delete_conversations(
             ConversationEvent.conversation_id.in_([conv.id for conv in conversations])
         )
     )
+    await db.execute(
+        delete(ChatTurnRun).where(
+            ChatTurnRun.conversation_id.in_([conv.id for conv in conversations])
+        )
+    )
     for conv in conversations:
         await db.delete(conv)
         sandbox_dir = _CONVERSATIONS_DIR / conv.id
@@ -274,6 +280,9 @@ async def batch_delete_conversations(
         )
         count += 1
     await db.commit()
+    # A turn still running in one of them stops (one in another process
+    # stops at its next heartbeat, when it finds its record gone).
+    chat_turns.stop_local_turns_of([conv.id for conv in conversations])
     return ApiResponse(data={"deleted": count})
 
 
@@ -339,6 +348,18 @@ async def list_conversation_events(
     rows = await load_events(db, conversation_id, after_seq=after_seq, limit=limit + 1)
     has_more = len(rows) > limit
     rows = rows[:limit]
+    # A turn's events written after its ``turn.ended`` (by a process that
+    # had not yet learned the turn was closed elsewhere) are left out; the
+    # page still advances past them.
+    ended = await ended_seqs(
+        db,
+        conversation_id,
+        {row.turn_id for row in rows if row.turn_id},
+        up_to=rows[-1].seq if rows else None,
+    )
+    shown = [
+        row for row in rows if not (row.turn_id in ended and row.seq > ended[row.turn_id])
+    ]
     events = [
         ConversationEventResponse(
             seq=row.seq,
@@ -348,7 +369,7 @@ async def list_conversation_events(
             truncated=bool(row.truncated),
             created_at=row.created_at.isoformat() if row.created_at else "",
         ).model_dump()
-        for row in rows
+        for row in shown
     ]
     return ApiResponse(
         data={
@@ -356,6 +377,25 @@ async def list_conversation_events(
             "next_after_seq": rows[-1].seq if rows else after_seq,
             "has_more": has_more,
         }
+    )
+
+
+@router.get("/{conversation_id}/active-turn", response_model=ApiResponse)
+async def get_active_turn(
+    conversation_id: str,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Whether a turn of the conversation is running now, and which.
+
+    For its owner only. A client that comes back to the conversation
+    follows a running turn with ``POST /api/chat/resume`` and its
+    ``turn_id``; what the turn logged so far is also in ``/events``.
+    """
+    await _get_owned_conversation(conversation_id, current_user.id, db)
+    record = await chat_turns.active_turn(conversation_id, current_user.id)
+    return ApiResponse(
+        data={"running": record is not None, "turn": record.as_dict() if record else None}
     )
 
 
@@ -408,8 +448,10 @@ async def delete_conversation(
     await db.execute(
         delete(ConversationEvent).where(ConversationEvent.conversation_id == conversation_id)
     )
+    await db.execute(delete(ChatTurnRun).where(ChatTurnRun.conversation_id == conversation_id))
     await db.delete(conv)
     await db.commit()
+    chat_turns.stop_local_turns_of([conversation_id])
 
     # Clean up per-conversation sandbox directory (workspace, sandbox, exec).
     sandbox_dir = _CONVERSATIONS_DIR / conversation_id
