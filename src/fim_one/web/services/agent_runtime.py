@@ -21,7 +21,6 @@ the module at call time.
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -137,10 +136,10 @@ async def resolve_models(
     Raises ``ValueError`` when no model is configured.
     """
     chat = _chat()
-    llm, fast_llm = await asyncio.gather(
-        chat._resolve_llm(agent_cfg, db),
-        chat._resolve_fast_llm(agent_cfg, db),
-    )
+    # One after another: both read through *db*, and an AsyncSession runs
+    # one statement at a time.
+    llm = await chat._resolve_llm(agent_cfg, db)
+    fast_llm = await chat._resolve_fast_llm(agent_cfg, db)
     return llm, fast_llm
 
 

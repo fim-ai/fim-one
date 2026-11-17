@@ -729,11 +729,6 @@ class TestTheModelLookupsOfATurn:
 
             return call
 
-        monkeypatch.setattr(
-            chat.agent_runtime,
-            "resolve_models",
-            watched("resolve_models", chat.agent_runtime.resolve_models),
-        )
         for name in ("get_effective_context_budget", "get_effective_fast_context_budget"):
             monkeypatch.setattr(chat, name, watched(name, getattr(deps, name)))
         monkeypatch.setattr(
@@ -741,6 +736,9 @@ class TestTheModelLookupsOfATurn:
             "_resolve_model_supports_vision",
             watched("vision", chat._resolve_model_supports_vision),
         )
+        # What resolve_models does on the session: the main and the fast model.
+        for name in ("_resolve_llm", "_resolve_fast_llm"):
+            monkeypatch.setattr(chat, name, watched(name, getattr(chat, name)))
         conversation = await usage.conversation(alice)
 
         sent = await usage.turn(endpoint, alice, conversation=conversation)
