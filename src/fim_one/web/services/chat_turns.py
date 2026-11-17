@@ -128,13 +128,18 @@ STALE_SECONDS = max(_seconds("CHAT_TURN_STALE_SECONDS", 180.0), 4 * HEARTBEAT_SE
 SWEEP_SECONDS = 60.0
 # Turns of one user that may run on with no client watching, at once.
 MAX_KEEP_RUNNING_PER_USER = int(_seconds("CHAT_MAX_BACKGROUND_TURNS_PER_USER", 5))
-# Longest a turn that keeps running may run; the heartbeat stops it after.
+# Longest a turn may run, kept running or tied to its client; the heartbeat
+# stops it after.
 MAX_BACKGROUND_SECONDS = _seconds("CHAT_BACKGROUND_TURN_MAX_SECONDS", 3600.0)
 # A turn that is not to keep running, whose response never began to read
 # it, is stopped by the heartbeat after this long.
 UNWATCHED_SECONDS = 30.0
-# How long the shutdown waits for this process's turns to wind down.
-SHUTDOWN_GRACE_SECONDS = 10.0
+# How long the shutdown waits for this process's turns to wind down. The
+# server stops waiting for open streams after 5 seconds
+# (``--timeout-graceful-shutdown`` in start.sh and the image's entrypoint)
+# and a container is killed 10 seconds after it is asked to stop: what is
+# left of the 10 goes to this wait, the rest of the shutdown and a margin.
+SHUTDOWN_GRACE_SECONDS = 3.0
 # How long a stop waits for a turn of this process to wind down before it
 # closes the record itself.
 STOP_WAIT_SECONDS = 10.0

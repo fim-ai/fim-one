@@ -123,6 +123,7 @@ uvicorn.main()
   --host 0.0.0.0 \
   --port 8000 \
   --workers "$WORKERS" \
+  --timeout-graceful-shutdown 5 \
   --log-level "$LOG_LEVEL" &
 API_PID=$!
 

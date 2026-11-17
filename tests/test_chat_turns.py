@@ -1132,3 +1132,16 @@ class TestDeleting:
                 await db.execute(select(func.count()).select_from(ConversationEvent))
             ).scalar_one()
         assert (runs, logged) == (0, 0)
+
+
+def test_the_server_stops_waiting_for_open_streams_before_a_container_is_killed() -> None:
+    """Five seconds for open streams, then the shutdown stops this process's turns."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    start = (root / "start.sh").read_text(encoding="utf-8")
+    launches = start.count("uvicorn fim_one.web:create_app")
+    assert launches and start.count("--timeout-graceful-shutdown 5") == launches
+    entrypoint = (root / "docker-entrypoint.sh").read_text(encoding="utf-8")
+    assert entrypoint.count("uvicorn.main()") == entrypoint.count("--timeout-graceful-shutdown 5")
+    assert chat_turns.SHUTDOWN_GRACE_SECONDS + 5 < 10
