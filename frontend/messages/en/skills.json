@@ -183,5 +183,14 @@
       "resource_refs": "Resource references",
       "files": "Files"
     }
+  },
+  "review": {
+    "title": "Skill under review",
+    "description": "What members get once it is approved.",
+    "instructions": "Instructions",
+    "files": "Attached files",
+    "noFiles": "No attached files.",
+    "download": "Download",
+    "canary": "Rolled-out version {number} ({percent}% of users)"
   }
 }

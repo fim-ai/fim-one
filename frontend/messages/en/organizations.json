@@ -305,6 +305,7 @@
   "perm_identity_providers__manage": "Manage identity providers",
   "perm_channels__manage": "Manage channels",
   "perm_embed_keys__manage": "Manage embed keys",
+  "viewSkillContent": "View content",
   "perm_skills__manage": "Switch skills on or off for the organization",
   "perm_org_tokens__manage": "Manage organization tokens",
   "perm_groups__manage": "Manage user groups and their members (including themselves, which shows them everything limited to a group)",

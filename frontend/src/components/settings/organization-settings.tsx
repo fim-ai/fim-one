@@ -28,6 +28,7 @@ import {
   Fingerprint,
   AppWindow,
   KeyRound,
+  Eye,
   Cpu,
   FolderTree,
   BookOpen,
@@ -38,6 +39,7 @@ import { OrgMcpHubSheet } from "@/components/settings/org-mcp-hub-sheet"
 import { OrgIdentityProvidersSheet } from "@/components/settings/org-identity-providers-sheet"
 import { OrgEmbedKeysSheet } from "@/components/settings/org-embed-keys-sheet"
 import { OrgSkillsSheet } from "@/components/settings/org-skills-sheet"
+import { SkillReviewDialog } from "@/components/skills/skill-review-dialog"
 import { useModuleFlags } from "@/lib/module-flags"
 import { OrgTokensSheet } from "@/components/settings/org-tokens-sheet"
 import { OrgReviewWebhookSheet } from "@/components/settings/org-review-webhook-sheet"
@@ -805,6 +807,7 @@ function ReviewsSheet({ open, onOpenChange, org }: ReviewsSheetProps) {
   const t = useTranslations("organizations")
   const tc = useTranslations("common")
 
+  const [reviewSkillId, setReviewSkillId] = useState<string | null>(null)
   const [reviews, setReviews] = useState<ReviewItem[]>([])
   const [loading, setLoading] = useState(false)
   const [resourceTypeFilter, setResourceTypeFilter] = useState<string>("__default__")
@@ -970,6 +973,17 @@ function ReviewsSheet({ open, onOpenChange, org }: ReviewsSheetProps) {
                     {/* Action buttons -- only for pending items */}
                     {item.publish_status === "pending_review" && (
                       <div className="flex items-center gap-2 pt-1">
+                        {item.resource_type === "skill" && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-xs gap-1"
+                            onClick={() => setReviewSkillId(item.resource_id)}
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            {t("viewSkillContent")}
+                          </Button>
+                        )}
                         <Button
                           size="sm"
                           variant="outline"
@@ -997,6 +1011,10 @@ function ReviewsSheet({ open, onOpenChange, org }: ReviewsSheetProps) {
           </div>
         </SheetContent>
       </Sheet>
+      <SkillReviewDialog
+        skillId={reviewSkillId}
+        onOpenChange={(o) => { if (!o) setReviewSkillId(null) }}
+      />
 
       {/* Reject confirmation dialog -- sibling */}
       <Dialog open={!!rejectTarget} onOpenChange={(v) => { if (!v) { setRejectTarget(null); setRejectNote("") } }}>
@@ -1817,6 +1835,8 @@ export function OrganizationSettings() {
         open={skillsTarget !== null}
         onClose={() => setSkillsTarget(null)}
         org={skillsTarget}
+      />
+
       {/* Organization tokens sheet */}
       <OrgTokensSheet
         open={orgTokensTarget !== null}

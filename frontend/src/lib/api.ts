@@ -17,6 +17,7 @@ import type {
   SkillTemplate,
   SkillVersionDetail,
   SkillVersionList,
+  SkillReviewView,
 } from "@/types/skill"
 import type { FileUploadResponse, FileListItem } from "@/types/file"
 import type {
@@ -1493,6 +1494,20 @@ export const skillApi = {
       `/api/skills/${id}/versions/${versionNumber}/restore`,
       { method: "POST" },
     ).then((r) => r.data),
+  /** What a reviewer approves: content, files and any rolled-out version. */
+  getForReview: (id: string) =>
+    apiFetch<ApiResponse<SkillReviewView>>(`/api/skills/${id}/review`).then((r) => r.data),
+  /** Download one attached file (owner or reviewer); ``version`` reads an older version's file. */
+  downloadFile: async (id: string, path: string, version?: number): Promise<Blob> => {
+    const token = getAccessToken()
+    const headers: Record<string, string> = {}
+    if (token) headers["Authorization"] = `Bearer ${token}`
+    const encoded = path.split("/").map(encodeURIComponent).join("/")
+    const q = version !== undefined ? `?version=${version}` : ""
+    const res = await fetch(`${getApiBaseUrl()}/api/skills/${id}/files/${encoded}${q}`, { headers })
+    if (!res.ok) throw new ApiError(res.status, res.statusText)
+    return res.blob()
+  },
   setRollout: (id: string, body: { canary_version: number | null; canary_percent: number }) =>
     apiFetch<ApiResponse<SkillResponse>>(`/api/skills/${id}/rollout`, {
       method: "PUT",

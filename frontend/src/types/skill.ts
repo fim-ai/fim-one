@@ -103,3 +103,7 @@ export interface SkillTemplate {
   category: string
   blueprint: Record<string, unknown>
 }
+
+export interface SkillReviewView extends SkillResponse {
+  canary: { version_number: number; percent: number; snapshot: Record<string, unknown> } | null
+}

@@ -6,12 +6,14 @@
  * - HTML runs in an `<iframe sandbox="allow-scripts">` loaded from the
  *   preview endpoint through a short-lived signed link. The response carries
  *   `Content-Security-Policy: sandbox`, so the page has an opaque origin
- *   (no access to this app's storage, cookies or parent window) and cannot
- *   make requests of its own, even if opened directly.
+ *   (no access to this app's storage, cookies or parent window), cannot
+ *   make requests of its own or open pop-ups, and loads scripts and styles
+ *   only from itself and three public CDNs, even if opened directly. It can
+ *   still navigate its own frame elsewhere.
  * - Word / Excel / PowerPoint are converted to Markdown on the server and
  *   rendered here. Layout, styles and embedded charts are not reproduced:
- *   the preview shows the text, headings and tables; the download keeps the
- *   original file.
+ *   the preview shows the text, headings and tables, and no remote images;
+ *   the download keeps the original file.
  */
 
 import { useEffect, useState } from "react"
@@ -73,7 +75,7 @@ export function HtmlArtifactFrame({ url, name }: { url: string; name: string }) 
   return (
     <iframe
       src={src}
-      sandbox="allow-scripts allow-popups"
+      sandbox="allow-scripts"
       referrerPolicy="no-referrer"
       className="h-full min-h-[400px] w-full rounded border border-border"
       title={name}
@@ -102,7 +104,7 @@ export function OfficeArtifactPreview({ url }: { url: string }) {
   return (
     <div className="space-y-2">
       <p className="text-xs text-muted-foreground">{t("officePreviewNote")}</p>
-      <MarkdownContent content={preview.content} />
+      <MarkdownContent content={preview.content} localImagesOnly />
       {preview.truncated && <p className="text-xs text-muted-foreground">{t("previewTruncated")}</p>}
     </div>
   )
