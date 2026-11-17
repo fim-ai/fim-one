@@ -661,7 +661,7 @@ class TestTurnsAreLogged:
         events = await _assert_log_rebuilds_messages(world.conversation)
         types = [e.type for e in events]
         assert types[0] == ce.TURN_STARTED and types[-1] == ce.TURN_ENDED
-        assert events[0].payload == {"mode": "react", "agent_id": None}
+        assert events[0].payload == {"mode": "react", "agent_id": None, "org_id": None}
         assert events[-1].payload == {"reason": "completed"}
         assert types.index(ce.MESSAGE_USER) < types.index(ce.MESSAGE_ASSISTANT)
         assert len({e.turn_id for e in events}) == 1 and events[0].turn_id
@@ -699,6 +699,8 @@ class TestTurnsAreLogged:
             "iteration": 1,
             "tool_name": "lookup",
             "tool_args": {"text": "hello"},
+            # Not one of the turn's tools: the model named it.
+            "tool_source": "unregistered",
         }
         assert started.seq < finished.seq and not started.truncated
         # A long tool result is in the log as a preview, marked as cut.
@@ -713,7 +715,7 @@ class TestTurnsAreLogged:
 
         events = await _assert_log_rebuilds_messages(world.conversation)
         types = [e.type for e in events]
-        assert events[0].payload == {"mode": "dag", "agent_id": None}
+        assert events[0].payload == {"mode": "dag", "agent_id": None, "org_id": None}
         assert ce.PHASE_CHANGED in types and ce.STEP_STARTED in types and ce.STEP_FINISHED in types
         assert events[-1].type == ce.TURN_ENDED and events[-1].payload == {"reason": "completed"}
 

@@ -44,6 +44,8 @@ class UsageLedger(Base):
         Index("ix_usage_ledger_source", "source_type", "source_id"),
         # What an agent's owner reads: the ledger rows of their agents in a period.
         Index("ix_usage_ledger_agent_created", "agent_id", "created_at"),
+        # A chat turn's rows, read by the turn's trace.
+        Index("ix_usage_ledger_turn", "turn_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -66,6 +68,10 @@ class UsageLedger(Base):
     entry: Mapped[str] = mapped_column(String(40), nullable=False)
     agent_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     workflow_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    # The chat turn (``conversation_events.turn_id``) the usage was
+    # consumed in. Empty for every other source and for rows written
+    # before the column existed.
+    turn_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
     model: Mapped[str | None] = mapped_column(String(100), nullable=True)
     # The split is empty on backfilled rows: the old columns kept a total only.

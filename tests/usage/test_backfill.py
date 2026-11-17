@@ -31,6 +31,8 @@ _LEDGER = "usage_ledger"
 _LATER_LEDGER_MIGRATIONS = (
     # ix_usage_ledger_agent_created
     "fim_one.migrations.versions.d3q6b2c3d4e5_asset_usage_indexes",
+    # turn_id, ix_usage_ledger_turn
+    "fim_one.migrations.versions.t04m7a1b2c3d_turn_traces",
 )
 NOW = datetime(2026, 11, 11, 12, 0, tzinfo=UTC)
 THIS_MONTH = datetime(2026, 11, 1, tzinfo=UTC)
