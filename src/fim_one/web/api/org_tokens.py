@@ -19,7 +19,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import and_, delete, or_, select
+from sqlalchemy import and_, delete, false, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.core import org_permissions as perms
@@ -84,6 +84,61 @@ async def _authorize(org_id: str, user: User, db: AsyncSession) -> None:
     await require_org_permission(org_id, user, db, perms.ORG_TOKENS_MANAGE)
 
 
+class ManagerReach:
+    """What the acting manager may hand a token.
+
+    A platform administrator, the organization's owner and a member with the
+    built-in admin role hand out any of the organization's agents and
+    departments. Anyone else holding ``org_tokens.manage`` only what they see
+    themselves: agents whose department limits reach them, and their own
+    department or one below it (or no department).
+    """
+
+    def __init__(self, actor_id: str | None, unit: OrgUnit | None) -> None:
+        # ``None``: unrestricted.
+        self.actor_id = actor_id
+        self.unit = unit
+
+    @property
+    def restricted(self) -> bool:
+        return self.actor_id is not None
+
+    def agent_clause(self) -> Any:
+        if self.actor_id is None:
+            return true()
+        return resource_scope_clause(Agent, "agent", self.actor_id)
+
+    def unit_clause(self) -> Any:
+        if self.actor_id is None:
+            return true()
+        if self.unit is None:
+            return false()
+        return OrgUnit.path.like(self.unit.path + "%")
+
+    def allows_unit(self, unit: OrgUnit) -> bool:
+        if self.actor_id is None:
+            return True
+        return self.unit is not None and unit.path.startswith(self.unit.path)
+
+
+async def manager_reach(org_id: str, user: User, db: AsyncSession) -> ManagerReach:
+    if user.is_admin:
+        return ManagerReach(None, None)
+    membership = (
+        await db.execute(
+            select(OrgMembership).where(
+                OrgMembership.org_id == org_id, OrgMembership.user_id == user.id
+            )
+        )
+    ).scalar_one_or_none()
+    if membership is None:
+        return ManagerReach(user.id, None)
+    if membership.role == "owner" or (membership.role == "admin" and not membership.role_id):
+        return ManagerReach(None, None)
+    unit = await db.get(OrgUnit, membership.unit_id) if membership.unit_id else None
+    return ManagerReach(user.id, unit if unit is not None and unit.org_id == org_id else None)
+
+
 async def _load(token_id: str, user: User, db: AsyncSession) -> OrgToken:
     """The token *user* may manage; 404 for anyone else."""
     token = await db.get(OrgToken, token_id)
@@ -120,10 +175,14 @@ def _bindable_clause(org_id: str) -> Any:
 
 
 async def _checked_agents(
-    db: AsyncSession, org_id: str, service_user_id: str, agent_ids: list[str]
+    db: AsyncSession,
+    org_id: str,
+    service_user_id: str,
+    agent_ids: list[str],
+    reach: ManagerReach | None = None,
 ) -> list[str]:
-    """*agent_ids* cleaned; 422 unless each is bindable and its department
-    limits reach the token's department."""
+    """*agent_ids* cleaned; 422 unless each is bindable, its department
+    limits reach the token's department and, with *reach*, the manager."""
     wanted = list(dict.fromkeys(a.strip() for a in agent_ids if a.strip()))
     if not wanted:
         raise AppError("org_token_agents_invalid", status_code=422)
@@ -134,6 +193,7 @@ async def _checked_agents(
                     Agent.id.in_(wanted),
                     _bindable_clause(org_id),
                     resource_scope_clause(Agent, "agent", service_user_id),
+                    reach.agent_clause() if reach is not None else true(),
                 )
             )
         ).scalars()
@@ -144,20 +204,28 @@ async def _checked_agents(
             "org_token_agents_invalid",
             status_code=422,
             detail=(
-                "Only agents shared in this organization, and open to the token's "
-                "department, can be named"
+                "Only agents shared in this organization, open to the token's "
+                "department and to you, can be named"
             ),
             detail_args={"agent_ids": ", ".join(missing)},
         )
     return wanted
 
 
-async def _checked_unit(db: AsyncSession, org_id: str, unit_id: str | None) -> str | None:
+async def _checked_unit(
+    db: AsyncSession, org_id: str, unit_id: str | None, reach: ManagerReach
+) -> str | None:
     if not unit_id:
         return None
     unit = await db.get(OrgUnit, unit_id)
     if unit is None or unit.org_id != org_id:
         raise AppError("org_unit_not_found", status_code=404)
+    if not reach.allows_unit(unit):
+        raise AppError(
+            "org_token_unit_out_of_reach",
+            status_code=422,
+            detail="A token can be placed only in your own department or one below it",
+        )
     return unit.id
 
 
@@ -362,17 +430,20 @@ async def org_token_options(
     """What a token of *org_id* may name: agents, departments, the limits,
     and the routes a token can call."""
     await _authorize(org_id, current_user, db)
+    reach = await manager_reach(org_id, current_user, db)
     agents = (
         await db.execute(
             select(Agent.id, Agent.name, Agent.description)
-            .where(_bindable_clause(org_id))
+            .where(_bindable_clause(org_id), reach.agent_clause())
             .order_by(Agent.name.asc(), Agent.id.asc())
         )
     ).all()
     units = (
         (
             await db.execute(
-                select(OrgUnit).where(OrgUnit.org_id == org_id).order_by(OrgUnit.path.asc())
+                select(OrgUnit)
+                .where(OrgUnit.org_id == org_id, reach.unit_clause())
+                .order_by(OrgUnit.path.asc())
             )
         )
         .scalars()
@@ -404,7 +475,8 @@ async def create_org_token(
     await _authorize(body.org_id, current_user, db)
     if await db.get(Organization, body.org_id) is None:
         raise AppError("org_not_found", status_code=404)
-    unit_id = await _checked_unit(db, body.org_id, body.unit_id)
+    reach = await manager_reach(body.org_id, current_user, db)
+    unit_id = await _checked_unit(db, body.org_id, body.unit_id, reach)
     _checked_limits(body.rate_limit_per_minute, body.max_concurrent)
     name = body.name.strip()
 
@@ -429,7 +501,7 @@ async def create_org_token(
         )
     )
     await db.flush()
-    agent_ids = await _checked_agents(db, body.org_id, account.id, body.agent_ids)
+    agent_ids = await _checked_agents(db, body.org_id, account.id, body.agent_ids, reach)
 
     secret, prefix, digest = new_org_token_secret()
     token = OrgToken(
@@ -468,12 +540,13 @@ async def update_org_token(
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> ApiResponse:
     token = await _load(token_id, current_user, db)
+    reach = await manager_reach(token.org_id, current_user, db)
     membership = await _membership(db, token)
     before = _audited(token, membership.unit_id if membership else None)
     sent = body.model_fields_set
 
     if "unit_id" in sent:
-        unit_id = await _checked_unit(db, token.org_id, body.unit_id)
+        unit_id = await _checked_unit(db, token.org_id, body.unit_id, reach)
         if membership is None:
             membership = OrgMembership(
                 org_id=token.org_id, user_id=token.service_user_id, role="member"
@@ -502,6 +575,8 @@ async def update_org_token(
             token.org_id,
             token.service_user_id,
             body.agent_ids if body.agent_ids is not None else list(token.agent_ids or []),
+            # Agents already named are only re-checked against the department.
+            reach if body.agent_ids is not None else None,
         )
         token.agent_ids = agent_ids
         await _sync_subscriptions(db, token.service_user_id, token.org_id, agent_ids)

@@ -638,6 +638,10 @@ async def set_member_unit(
 ) -> ApiResponse:
     """Place a member in a department of this organization, or in none."""
     actor = await require_org_permission(org_id, current_user, db, perms.DEPARTMENTS_MANAGE)
+    from fim_one.web.org_tokens import refuse_org_token_account
+
+    # A token's department is set on the token (``/api/org-tokens``).
+    await refuse_org_token_account(db, user_id)
     await _lock_org(db, org_id)
     target = (
         await db.execute(

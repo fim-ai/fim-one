@@ -527,7 +527,10 @@ async def get_current_user_optional(
         enforce_org_token_routes(request)
         try:
             return await _authenticate_org_token_request(request, token, db)
-        except HTTPException:
+        except HTTPException as exc:
+            # Over its limits is not anonymous: the caller is told to wait.
+            if exc.status_code == status.HTTP_429_TOO_MANY_REQUESTS:
+                raise
             return None
 
     # API key authentication (fim_-prefixed tokens)

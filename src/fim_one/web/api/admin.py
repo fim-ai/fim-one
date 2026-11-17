@@ -204,6 +204,8 @@ class AdminUserInfoExtended(BaseModel):
     has_active_session: bool
     monthly_tokens: int
     token_quota: int | None
+    # The account an organization token acts through (no person signs in to it).
+    is_org_token_account: bool = False
 
 
 class SetQuotaRequest(BaseModel):
@@ -636,6 +638,18 @@ async def list_users(
         db, first_of_month, user_ids=[u.id for u in users]
     )
 
+    from fim_one.db.models.org_token import OrgToken
+
+    token_accounts = set(
+        (
+            await db.execute(
+                select(OrgToken.service_user_id).where(
+                    OrgToken.service_user_id.in_([u.id for u in users])
+                )
+            )
+        ).scalars()
+    )
+
     now = datetime.now(timezone.utc)
     items = [
         AdminUserInfoExtended(
@@ -653,6 +667,7 @@ async def list_users(
             ),
             monthly_tokens=monthly_tokens_map.get(u.id, 0),
             token_quota=u.token_quota,
+            is_org_token_account=u.id in token_accounts,
         ).model_dump()
         for u in users
     ]
@@ -716,6 +731,10 @@ async def update_user(
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> AdminUserInfo:
     """Update a user's display_name and/or email. Requires admin privileges."""
+    if body.email is not None:
+        from fim_one.web.org_tokens import refuse_org_token_account
+
+        await refuse_org_token_account(db, user_id)
     result = await db.execute(select(User).where(User.id == user_id))
     target_user = result.scalar_one_or_none()
     if target_user is None:
@@ -769,6 +788,9 @@ async def update_user_admin(
     """
     if current_user.id == user_id and not body.is_admin:
         raise AppError("cannot_revoke_own_admin")
+    from fim_one.web.org_tokens import refuse_org_token_account
+
+    await refuse_org_token_account(db, user_id)
 
     result = await db.execute(select(User).where(User.id == user_id))
     target_user = result.scalar_one_or_none()
@@ -797,6 +819,9 @@ async def reset_password(
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> AdminUserInfo:
     """Reset a user's password and invalidate their refresh token. Requires admin privileges."""
+    from fim_one.web.org_tokens import refuse_org_token_account
+
+    await refuse_org_token_account(db, user_id)
     result = await db.execute(select(User).where(User.id == user_id))
     target_user = result.scalar_one_or_none()
     if target_user is None:

@@ -3825,6 +3825,14 @@ async def _react_turn_metered(
     if principal is None:
         raise AppError("authentication_required", status_code=401)
     current_user_id: str = principal.user_id
+    if principal.auth is AuthMethod.ORG_TOKEN and body.keep_running:
+        # A turn that outlives its request would outlive the token's slot
+        # among its requests at once (``web/org_tokens.py``).
+        raise AppError(
+            "org_token_keep_running_unsupported",
+            status_code=422,
+            detail="An organization token's turn ends with its request; keep_running is not available",
+        )
     if principal.host_grant is not None:
         await _check_embedded_turn(principal, conversation_id, agent_id)
 

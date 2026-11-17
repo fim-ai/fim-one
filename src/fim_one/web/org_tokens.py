@@ -32,7 +32,6 @@ import hmac
 import logging
 import math
 import os
-import re
 import secrets
 import time
 from collections import defaultdict, deque
@@ -70,6 +69,8 @@ __all__ = [
     "hash_org_token",
     "instance_limits",
     "is_org_token",
+    "is_org_token_account",
+    "refuse_org_token_account",
     "new_org_token_secret",
     "org_token_routes",
     "org_token_routes_allow",
@@ -107,9 +108,13 @@ def new_org_token_secret() -> tuple[str, str, str]:
 # What an organization token may call
 # ---------------------------------------------------------------------------
 
-# (method, path template). Everything else refuses an organization token.
+# (method, route template). Everything else refuses an organization token.
+# Compared with the template FastAPI matched, so a route whose path a
+# template would also fit (``DELETE /api/conversations/batch``) is not let in.
 _ROUTES: tuple[tuple[str, str], ...] = (
     ("POST", "/api/react"),
+    ("POST", "/api/chat/stop"),
+    ("POST", "/api/chat/resume"),
     ("GET", "/api/agents"),
     ("GET", "/api/agents/{agent_id}"),
     ("GET", "/api/conversations"),
@@ -119,16 +124,10 @@ _ROUTES: tuple[tuple[str, str], ...] = (
     ("PATCH", "/api/conversations/{conversation_id}"),
     ("DELETE", "/api/conversations/{conversation_id}"),
     ("GET", "/api/conversations/{conversation_id}/events"),
+    ("GET", "/api/conversations/{conversation_id}/active-turn"),
 )
 
-
-def _compile(template: str) -> re.Pattern[str]:
-    parts = re.split(r"(\{[^/{}]+\})", template)
-    body = "".join("[^/]+" if p.startswith("{") else re.escape(p) for p in parts)
-    return re.compile("^" + body + "$")
-
-
-_COMPILED = tuple((method, _compile(path)) for method, path in _ROUTES)
+_ALLOWED = frozenset(_ROUTES)
 
 
 def org_token_routes() -> tuple[tuple[str, str], ...]:
@@ -136,20 +135,20 @@ def org_token_routes() -> tuple[tuple[str, str], ...]:
     return _ROUTES
 
 
-def org_token_routes_allow(method: str, path: str) -> bool:
+def org_token_routes_allow(method: str, template: str) -> bool:
+    """Whether *method* on the route *template* (as declared, not a concrete path) is allowed."""
     method = method.upper()
     if method == "HEAD":
         method = "GET"
-    return any(m == method and p.match(path) for m, p in _COMPILED)
+    return (method, template) in _ALLOWED
 
 
 def enforce_org_token_routes(request: Request) -> None:
-    """Raise 403 unless an organization token may call this request's route."""
-    path: str = request.scope.get("path", "") or ""
-    root: str = request.scope.get("root_path", "") or ""
-    if root and path.startswith(root):
-        path = path[len(root) :] or "/"
-    if not org_token_routes_allow(str(request.scope.get("method", "") or ""), path):
+    """Raise 403 unless an organization token may call the route this request matched."""
+    route = request.scope.get("route")
+    template = getattr(route, "path", None)
+    method = str(request.scope.get("method", "") or "")
+    if not isinstance(template, str) or not org_token_routes_allow(method, template):
         raise AppError(
             "org_token_route_denied",
             status_code=403,
@@ -320,6 +319,35 @@ def _admit(session: OrgTokenSession) -> None:
         return
     slots.admitted.add(session.token_id)
     slots.keys.extend(keys)
+
+
+# ---------------------------------------------------------------------------
+# The accounts tokens act through
+# ---------------------------------------------------------------------------
+
+
+async def is_org_token_account(db: AsyncSession, user_id: str) -> bool:
+    """Whether *user_id* is the account an organization token acts through."""
+    found = (
+        await db.execute(select(OrgToken.id).where(OrgToken.service_user_id == user_id).limit(1))
+    ).first()
+    return found is not None
+
+
+async def refuse_org_token_account(db: AsyncSession, user_id: str) -> None:
+    """409 ``org_token_account_locked`` for a token's account.
+
+    Its password, address, administrator status, role and department are
+    the token's business: changed from elsewhere, the account would become
+    a person who can sign in, or the token would reach more or less than
+    its settings say.
+    """
+    if await is_org_token_account(db, user_id):
+        raise AppError(
+            "org_token_account_locked",
+            status_code=409,
+            detail="This account belongs to an organization token; change the token instead",
+        )
 
 
 # ---------------------------------------------------------------------------

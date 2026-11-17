@@ -37,6 +37,7 @@ from fim_one.db.models.user import User
 from fim_one.web.platform import MARKET_ORG_ID, is_market_org
 from fim_one.web.api.market import reclaim_org_subscriptions
 from fim_one.web.api.org_tokens import purge_org_token_accounts
+from fim_one.web.org_tokens import refuse_org_token_account
 from fim_one.web.schemas.common import ApiResponse, PaginatedResponse
 
 # ---------------------------------------------------------------------------
@@ -784,6 +785,7 @@ async def update_member_role(
 ) -> ApiResponse:
     """Update a member's role. Owner only. Cannot change own role."""
     await require_org_owner(org_id, current_user, db)
+    await refuse_org_token_account(db, user_id)
 
     if user_id == current_user.id:
         raise AppError(
@@ -867,6 +869,7 @@ async def remove_member(
         actor_membership = await require_org_permission(
             org_id, current_user, db, perms.MEMBERS_MANAGE
         )
+        await refuse_org_token_account(db, user_id)
     else:
         # Self-leave — just need to be a member
         actor_membership = await require_org_member(org_id, current_user, db)

@@ -436,7 +436,7 @@ class TestCalling:
             ("PUT", "/api/agents/x"),
             ("GET", "/api/admin/users"),
             ("POST", "/api/chat/ticket"),
-            ("POST", "/api/chat/resume"),
+            ("POST", "/api/chat/inject"),
             ("GET", "/api/knowledge-bases"),
             ("GET", "/api/connectors"),
             ("POST", "/api/me/api-keys"),
@@ -455,10 +455,87 @@ class TestCalling:
     def test_the_route_list_is_the_chat_surface(self) -> None:
         assert org_token_routes_allow("POST", "/api/react")
         assert org_token_routes_allow("HEAD", "/api/agents")
-        assert org_token_routes_allow("GET", "/api/conversations/abc/events")
+        assert org_token_routes_allow("GET", "/api/conversations/{conversation_id}/events")
+        assert org_token_routes_allow("POST", "/api/chat/stop")
         assert not org_token_routes_allow("POST", "/api/dag")
-        assert not org_token_routes_allow("GET", "/api/conversations/abc/export")
-        assert not org_token_routes_allow("DELETE", "/api/agents/abc")
+        # Concrete paths are not templates: only what FastAPI matched counts.
+        assert not org_token_routes_allow("GET", "/api/conversations/abc/events")
+        assert not org_token_routes_allow("DELETE", "/api/conversations/batch")
+
+    def test_every_listed_route_exists(self, app: FastAPI) -> None:
+        from fim_one.web.org_tokens import org_token_routes
+
+        from tests.audit.coverage import all_routes
+
+        declared = {route for route, _endpoint in all_routes(app)}
+        assert set(org_token_routes()) <= declared
+
+    async def test_batch_delete_is_not_let_in_by_the_conversation_template(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        created = await _create(client, world)
+        conv = await _conversation(client, created["secret"], world.agent)
+        resp = await client.request(
+            "DELETE", "/api/conversations/batch", headers=_bearer(created["secret"]),
+            json={"ids": [conv["id"]]},
+        )
+        assert resp.status_code == 403, resp.text
+        assert resp.json()["error_code"] == "org_token_route_denied"
+
+    async def test_its_own_turns_can_be_seen_stopped_and_resumed(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        created = await _create(client, world)
+        h = _bearer(created["secret"])
+        conv = await _conversation(client, created["secret"], world.agent)
+        resp = await client.get(f"/api/conversations/{conv['id']}/active-turn", headers=h)
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["data"]["running"] is False
+        resp = await client.post("/api/chat/stop", headers=h, json={"conversation_id": conv["id"]})
+        assert resp.status_code == 404 and resp.json()["error_code"] == "no_active_execution"
+        # Someone else's conversation is not found.
+        other = (
+            await client.post("/api/conversations", headers=world.owner_h, json={"mode": "react"})
+        ).json()["data"]
+        for method, path, body in (
+            ("GET", f"/api/conversations/{other['id']}/active-turn", None),
+            ("POST", "/api/chat/stop", {"conversation_id": other["id"]}),
+            ("POST", "/api/chat/resume", {"conversation_id": other["id"], "cursor": 0}),
+        ):
+            resp = await client.request(method, path, headers=h, json=body)
+            assert resp.status_code == 404, (path, resp.text)
+
+    async def test_no_sse_ticket_for_a_token(self, client: AsyncClient, world: World) -> None:
+        created = await _create(client, world)
+        resp = await client.post("/api/chat/ticket", headers=_bearer(created["secret"]))
+        assert resp.status_code == 403
+        assert resp.json()["error_code"] == "org_token_route_denied"
+
+    async def test_optional_authentication_passes_a_429_on(
+        self, client: AsyncClient, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fastapi import HTTPException
+        from fastapi.security import HTTPAuthorizationCredentials
+
+        from fim_one.web import auth as auth_mod
+        from fim_one.web.exceptions import AppError
+
+        async def _limited(*_a: Any, **_k: Any) -> Any:
+            raise AppError("org_token_rate_limited", status_code=429, headers={"Retry-After": "5"})
+
+        monkeypatch.setattr(auth_mod, "_authenticate_org_token_request", _limited)
+        monkeypatch.setattr(auth_mod, "enforce_org_token_routes", lambda _r: None)
+        creds = HTTPAuthorizationCredentials(scheme="Bearer", credentials="fimorg_x")
+        nothing: Any = object()
+        with pytest.raises(HTTPException) as caught:
+            await auth_mod.get_current_user_optional(nothing, creds, nothing)
+        assert caught.value.status_code == 429
+
+        async def _invalid(*_a: Any, **_k: Any) -> Any:
+            raise AppError("org_token_invalid", status_code=401)
+
+        monkeypatch.setattr(auth_mod, "_authenticate_org_token_request", _invalid)
+        assert await auth_mod.get_current_user_optional(nothing, creds, nothing) is None
 
     async def test_the_other_chat_endpoints_refuse_it(self, client: AsyncClient, world: World) -> None:
         created = await _create(client, world)
@@ -826,6 +903,203 @@ class TestTurn:
         )
         scope = scope_from_context(ctx, source_type="conversation", source_id="c", entry="chat")
         assert (scope.user_id, scope.org_id) == ("u", "org-of-token")
+
+
+class TestKeepRunning:
+    async def test_a_token_cannot_keep_a_turn_running_past_its_request(
+        self, client: AsyncClient, world: World, llm_calls: dict[str, Any]
+    ) -> None:
+        """A turn kept running would hold no slot among the token's requests
+        at once: three of them would run with a limit of one."""
+        from fim_one.web import org_tokens
+
+        created = await _create(client, world, max_concurrent=1)
+        h = _bearer(created["secret"])
+        for _ in range(3):
+            conv = await _conversation(client, created["secret"], world.agent)
+            resp = await client.post(
+                "/api/react",
+                headers=h,
+                json={
+                    "q": "hi",
+                    "conversation_id": conv["id"],
+                    "agent_id": world.agent,
+                    "keep_running": True,
+                },
+            )
+            assert resp.status_code == 422, resp.text
+            assert resp.json()["error_code"] == "org_token_keep_running_unsupported"
+        assert llm_calls["loops"] == []
+        assert org_tokens.get_limiter().active(f"token:{created['id']}") == 0
+
+
+# ---------------------------------------------------------------------------
+# What a manager may hand a token
+# ---------------------------------------------------------------------------
+
+
+async def _holder(world: World, unit: OrgUnit | None, *, builtin: str | None = None) -> dict[str, str]:
+    """A member with ``org_tokens.manage`` and ``embed_keys.manage`` through
+    a custom role (or the built-in *builtin* role), placed in *unit*."""
+    from fim_one.db.models.organization import OrgRole
+
+    holder, holder_h = await _user()
+    role_id = None
+    async with create_session() as db:
+        if builtin is None:
+            role_id = str(uuid.uuid4())
+            db.add(
+                OrgRole(
+                    id=role_id, org_id=world.org, name=f"Integrations {role_id[:4]}",
+                    permissions=[perms.ORG_TOKENS_MANAGE, perms.EMBED_KEYS_MANAGE],
+                )
+            )
+            await db.flush()
+        db.add(
+            OrgMembership(
+                org_id=world.org, user_id=holder, role=builtin or "member", role_id=role_id,
+                unit_id=unit.id if unit else None,
+            )
+        )
+        await db.commit()
+    return holder_h
+
+
+class TestManagerReach:
+    async def test_a_custom_role_hands_out_only_what_its_holder_sees(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        a = await _unit(world.org, "A")
+        a1 = await _unit(world.org, "A1", a)
+        b = await _unit(world.org, "B")
+        hidden = await _agent(world.owner, world.org)
+        await _limit_to(world.org, hidden, b)
+        h = await _holder(world, a)
+
+        options = (
+            await client.get(f"{_BASE}/options", headers=h, params={"org_id": world.org})
+        ).json()["data"]
+        assert hidden not in [x["id"] for x in options["agents"]]
+        assert world.agent in [x["id"] for x in options["agents"]]
+        assert [u["name"] for u in options["units"]] == ["A", "A1"]
+
+        body = {"org_id": world.org, "name": "x", "agent_ids": [hidden], "unit_id": b.id}
+        resp = await client.post(_BASE, headers=h, json=body)
+        assert resp.status_code == 422
+        assert resp.json()["error_code"] == "org_token_unit_out_of_reach"
+        resp = await client.post(_BASE, headers=h, json={**body, "unit_id": None})
+        assert resp.status_code == 422
+        assert resp.json()["error_code"] == "org_token_agents_invalid"
+        created = await _create(client, world, by=h, unit_id=a1.id)
+        resp = await client.patch(f"{_BASE}/{created['id']}", headers=h, json={"unit_id": b.id})
+        assert resp.status_code == 422
+        resp = await client.patch(
+            f"{_BASE}/{created['id']}", headers=h, json={"agent_ids": [hidden]}
+        )
+        assert resp.status_code == 422
+
+    async def test_a_holder_in_no_department_can_place_a_token_in_none(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        a = await _unit(world.org, "A")
+        h = await _holder(world, None)
+        options = (
+            await client.get(f"{_BASE}/options", headers=h, params={"org_id": world.org})
+        ).json()["data"]
+        assert options["units"] == []
+        resp = await client.post(
+            _BASE, headers=h,
+            json={"org_id": world.org, "name": "x", "agent_ids": [world.agent], "unit_id": a.id},
+        )
+        assert resp.status_code == 422
+        await _create(client, world, by=h)
+
+    async def test_owner_builtin_admin_and_platform_admin_are_not_limited(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        b = await _unit(world.org, "B")
+        hidden = await _agent(world.owner, world.org)
+        await _limit_to(world.org, hidden, b)
+        admin_h = await _holder(world, None, builtin="admin")
+        for h in (world.owner_h, admin_h, world.admin_h):
+            await _create(client, world, by=h, agent_ids=[hidden], unit_id=b.id)
+
+    async def test_embed_keys_offer_a_holder_only_what_they_see(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        b = await _unit(world.org, "B")
+        hidden = await _agent(world.owner, world.org)
+        await _limit_to(world.org, hidden, b)
+        h = await _holder(world, None)
+        listed = (
+            await client.get("/api/embed-keys/agents", headers=h, params={"org_id": world.org})
+        ).json()["data"]
+        assert hidden not in [a["id"] for a in listed]
+        resp = await client.post(
+            "/api/embed-keys", headers=h,
+            json={
+                "org_id": world.org, "name": "k", "agent_ids": [hidden],
+                "allowed_origins": ["https://host.example.com"],
+            },
+        )
+        assert resp.status_code == 422
+        resp = await client.post(
+            "/api/embed-keys", headers=h,
+            json={
+                "org_id": world.org, "name": "k", "agent_ids": [world.agent],
+                "allowed_origins": ["https://host.example.com"],
+            },
+        )
+        assert resp.status_code == 200, resp.text
+
+
+# ---------------------------------------------------------------------------
+# The token's account
+# ---------------------------------------------------------------------------
+
+
+class TestTheTokensAccount:
+    async def test_platform_admins_cannot_turn_it_into_a_person(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        created = await _create(client, world)
+        account = await _account(created["id"])
+        for method, path, body in (
+            ("POST", f"/api/admin/users/{account}/reset-password", {"new_password": "longenough1"}),
+            ("PATCH", f"/api/admin/users/{account}/admin", {"is_admin": True}),
+            ("PATCH", f"/api/admin/users/{account}", {"email": "someone@example.com"}),
+        ):
+            resp = await client.request(method, path, headers=world.admin_h, json=body)
+            assert resp.status_code == 409, (path, resp.text)
+            assert resp.json()["error_code"] == "org_token_account_locked"
+        async with create_session() as db:
+            user = await db.get(User, account)
+        assert user is not None and user.password_hash is None and not user.is_admin
+
+    async def test_it_is_marked_in_the_admin_user_list(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        created = await _create(client, world)
+        account = await _account(created["id"])
+        resp = await client.get("/api/admin/users", headers=world.admin_h, params={"size": 100})
+        assert resp.status_code == 200, resp.text
+        flags = {u["id"]: u["is_org_token_account"] for u in resp.json()["items"]}
+        assert flags[account] is True and flags[world.owner] is False
+
+    async def test_its_role_membership_and_department_cannot_be_changed_as_a_member(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        unit = await _unit(world.org, "A")
+        created = await _create(client, world)
+        account = await _account(created["id"])
+        for method, path, body in (
+            ("PATCH", f"/api/orgs/{world.org}/members/{account}", {"role": "admin"}),
+            ("DELETE", f"/api/orgs/{world.org}/members/{account}", None),
+            ("PUT", f"/api/orgs/{world.org}/members/{account}/unit", {"unit_id": unit.id}),
+        ):
+            resp = await client.request(method, path, headers=world.owner_h, json=body)
+            assert resp.status_code == 409, (path, resp.text)
+            assert resp.json()["error_code"] == "org_token_account_locked"
 
 
 # ---------------------------------------------------------------------------
