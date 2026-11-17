@@ -9,6 +9,8 @@ import {
   Pencil,
   Plus,
   Trash2,
+  UserMinus,
+  Users,
 } from "lucide-react"
 import { toast } from "sonner"
 
@@ -62,7 +64,10 @@ import {
   type OrgModelLimit,
   type OrgPermission,
   type OrgRole,
+  type OrgMember,
   type OrgUnit,
+  type OrgUnitMember,
+  type OrgUnitType,
   type UserOrg,
 } from "@/lib/api"
 
@@ -78,8 +83,15 @@ export function permissionKey(point: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// Departments as an indented checklist (publish dialog, model limits)
+// Units as a checklist (publish dialog, model limits): departments indented
+// as a tree, then workspaces, then groups
 // ---------------------------------------------------------------------------
+
+const UNIT_SECTIONS: { type: OrgUnitType; heading: string }[] = [
+  { type: "department", heading: "unitHeadingDepartments" },
+  { type: "workspace", heading: "unitHeadingWorkspaces" },
+  { type: "group", heading: "unitHeadingGroups" },
+]
 
 interface UnitChecklistProps {
   units: OrgUnit[]
@@ -88,35 +100,67 @@ interface UnitChecklistProps {
   disabled?: boolean
 }
 
+/** Badges for a unit brought in from a directory, or no longer in it. */
+function UnitBadges({ unit }: { unit: OrgUnit }) {
+  const t = useTranslations("organizations")
+  return (
+    <>
+      {unit.external_provider_id && (
+        <Badge variant="secondary" className="shrink-0 text-[10px] px-1.5 py-0">{t("syncedBadge")}</Badge>
+      )}
+      {!unit.is_active && (
+        <Badge variant="outline" className="shrink-0 text-[10px] px-1.5 py-0" title={t("inactiveHint")}>
+          {t("inactiveBadge")}
+        </Badge>
+      )}
+    </>
+  )
+}
+
 export function UnitChecklist({ units, value, onChange, disabled }: UnitChecklistProps) {
+  const t = useTranslations("organizations")
   const selected = new Set(value)
+  const sections = UNIT_SECTIONS.map((section) => ({
+    ...section,
+    units: units.filter((u) => u.unit_type === section.type),
+  })).filter((section) => section.units.length > 0)
+  const headed = sections.length > 1
+  const ordered = sections.flatMap((section) => section.units)
   return (
     <div className="max-h-56 overflow-y-auto rounded-md border p-2 space-y-1">
-      {units.map((unit) => (
-        <label
-          key={unit.id}
-          className="flex items-center gap-2 text-sm py-0.5"
-          style={{ paddingLeft: `${(unit.depth - 1) * 16}px` }}
-        >
-          <Checkbox
-            checked={selected.has(unit.id)}
-            disabled={disabled}
-            onCheckedChange={(checked) => {
-              const next = new Set(selected)
-              if (checked) next.add(unit.id)
-              else next.delete(unit.id)
-              onChange(units.filter((u) => next.has(u.id)).map((u) => u.id))
-            }}
-          />
-          <span className="truncate">{unit.name}</span>
-        </label>
+      {sections.map((section) => (
+        <div key={section.type} className="space-y-1">
+          {headed && (
+            <p className="text-xs font-medium text-muted-foreground pt-1">{t(section.heading)}</p>
+          )}
+          {section.units.map((unit) => (
+            <label
+              key={unit.id}
+              className="flex items-center gap-2 text-sm py-0.5"
+              style={{ paddingLeft: `${unit.unit_type === "department" ? (unit.depth - 1) * 16 : 0}px` }}
+            >
+              <Checkbox
+                checked={selected.has(unit.id)}
+                disabled={disabled}
+                onCheckedChange={(checked) => {
+                  const next = new Set(selected)
+                  if (checked) next.add(unit.id)
+                  else next.delete(unit.id)
+                  onChange(ordered.filter((u) => next.has(u.id)).map((u) => u.id))
+                }}
+              />
+              <span className="truncate">{unit.name}</span>
+              <UnitBadges unit={unit} />
+            </label>
+          ))}
+        </div>
       ))}
     </div>
   )
 }
 
-/** Loads an organization's departments; an empty list while none or on failure. */
-export function useOrgUnits(orgId: string | null, enabled = true) {
+/** Loads an organization's units (one kind, or all); an empty list while none or on failure. */
+export function useOrgUnits(orgId: string | null, enabled = true, unitType?: OrgUnitType) {
   const [units, setUnits] = useState<OrgUnit[]>([])
   const [loading, setLoading] = useState(false)
   const reload = useCallback(async () => {
@@ -126,13 +170,13 @@ export function useOrgUnits(orgId: string | null, enabled = true) {
     }
     setLoading(true)
     try {
-      setUnits(await orgApi.listUnits(orgId))
+      setUnits(await orgApi.listUnits(orgId, unitType))
     } catch {
       setUnits([])
     } finally {
       setLoading(false)
     }
-  }, [orgId])
+  }, [orgId, unitType])
   useEffect(() => {
     if (enabled) void reload()
   }, [enabled, reload])
@@ -157,7 +201,7 @@ interface PanelProps {
 export function DepartmentsPanel({ org, canManage }: PanelProps) {
   const t = useTranslations("organizations")
   const tc = useTranslations("common")
-  const { units, loading, reload } = useOrgUnits(org.id)
+  const { units, loading, reload } = useOrgUnits(org.id, true, "department")
 
   const [dialog, setDialog] = useState<UnitDialogState>(null)
   const [name, setName] = useState("")
@@ -269,7 +313,10 @@ export function DepartmentsPanel({ org, canManage }: PanelProps) {
               className="flex items-center justify-between gap-2 py-1.5 px-1 rounded-md hover:bg-accent/50"
               style={{ paddingLeft: `${4 + (unit.depth - 1) * 20}px` }}
             >
-              <span className="text-sm truncate">{unit.name}</span>
+              <span className="flex items-center gap-1.5 min-w-0">
+                <span className="text-sm truncate">{unit.name}</span>
+                <UnitBadges unit={unit} />
+              </span>
               <div className="flex items-center gap-2 shrink-0">
                 <span className="text-xs text-muted-foreground tabular-nums">
                   {t("departmentMemberCount", { count: unit.member_count })}
@@ -387,6 +434,408 @@ export function DepartmentsPanel({ org, canManage }: PanelProps) {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Workspaces and groups panel
+// ---------------------------------------------------------------------------
+
+type MemberSetDialog =
+  | { mode: "create" }
+  | { mode: "rename"; unit: OrgUnit }
+  | null
+
+interface MemberSetsPanelProps extends PanelProps {
+  kind: "workspace" | "group"
+}
+
+/** A list of workspaces or user groups, each with its member list. */
+export function MemberSetsPanel({ org, canManage, kind }: MemberSetsPanelProps) {
+  const t = useTranslations("organizations")
+  const tc = useTranslations("common")
+  const isGroup = kind === "group"
+  const { units, loading, reload } = useOrgUnits(org.id, true, kind)
+  const { units: departments } = useOrgUnits(org.id, !isGroup, "department")
+
+  const [dialog, setDialog] = useState<MemberSetDialog>(null)
+  const [name, setName] = useState("")
+  const [parentId, setParentId] = useState<string>(TOP)
+  const [nameError, setNameError] = useState("")
+  const [dirty, setDirty] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [discardOpen, setDiscardOpen] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<OrgUnit | null>(null)
+  const [membersOf, setMembersOf] = useState<OrgUnit | null>(null)
+
+  const openDialog = (next: MemberSetDialog) => {
+    setDialog(next)
+    setNameError("")
+    setDirty(false)
+    setName(next?.mode === "rename" ? next.unit.name : "")
+    setParentId(TOP)
+  }
+
+  const requestClose = () => {
+    if (dirty) setDiscardOpen(true)
+    else setDialog(null)
+  }
+
+  const submit = async () => {
+    if (!dialog) return
+    if (!name.trim()) {
+      setNameError(t("unitNameRequired"))
+      return
+    }
+    setSaving(true)
+    try {
+      if (dialog.mode === "create") {
+        await orgApi.createUnit(org.id, {
+          name: name.trim(),
+          unit_type: kind,
+          parent_id: !isGroup && parentId !== TOP ? parentId : null,
+        })
+        toast.success(t(isGroup ? "groupCreated" : "workspaceCreated"))
+      } else {
+        await orgApi.renameUnit(org.id, dialog.unit.id, name.trim())
+        toast.success(t("unitRenamed"))
+      }
+      setDialog(null)
+      await reload()
+    } catch (err) {
+      toast.error(errorMessage(err, t("unitSaveFailed")))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return
+    try {
+      await orgApi.deleteUnit(org.id, deleteTarget.id)
+      toast.success(t("unitDeleted"))
+      await reload()
+    } catch (err) {
+      if (err instanceof ApiError && err.errorCode === "unit_not_empty") {
+        toast.error(t("memberSetInUse"))
+      } else {
+        toast.error(errorMessage(err, t("unitSaveFailed")))
+      }
+    } finally {
+      setDeleteTarget(null)
+    }
+  }
+
+  const parentName = (unit: OrgUnit) => departments.find((d) => d.id === unit.parent_id)?.name
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-xs text-muted-foreground">
+          {t(isGroup ? "groupsDescription" : "workspacesDescription")}
+        </p>
+        {canManage && (
+          <Button size="sm" className="shrink-0" onClick={() => openDialog({ mode: "create" })}>
+            <Plus className="mr-1 h-4 w-4" />
+            {t(isGroup ? "addGroup" : "addWorkspace")}
+          </Button>
+        )}
+      </div>
+
+      {loading ? (
+        <p className="text-sm text-muted-foreground py-4 text-center">{tc("loading")}</p>
+      ) : units.length === 0 ? (
+        <p className="text-sm text-muted-foreground py-4 text-center">
+          {t(isGroup ? "noGroups" : "noWorkspaces")}
+        </p>
+      ) : (
+        <div className="space-y-1">
+          {units.map((unit) => (
+            <div
+              key={unit.id}
+              className="flex items-center justify-between gap-2 py-1.5 px-1 rounded-md hover:bg-accent/50"
+            >
+              <span className="flex items-center gap-1.5 min-w-0">
+                <span className="text-sm truncate">{unit.name}</span>
+                {!isGroup && parentName(unit) && (
+                  <span className="text-xs text-muted-foreground truncate">{parentName(unit)}</span>
+                )}
+                <UnitBadges unit={unit} />
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {t("departmentMemberCount", { count: unit.member_count })}
+                </span>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon" className="h-7 w-7 p-0">
+                      <MoreHorizontal className="h-4 w-4" />
+                      <span className="sr-only">{tc("actions")}</span>
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onClick={() => setMembersOf(unit)}>
+                      <Users className="mr-2 h-4 w-4" />
+                      {t("manageListedMembers")}
+                    </DropdownMenuItem>
+                    {canManage && (
+                      <DropdownMenuItem onClick={() => openDialog({ mode: "rename", unit })}>
+                        <Pencil className="mr-2 h-4 w-4" />
+                        {t("renameDepartment")}
+                      </DropdownMenuItem>
+                    )}
+                    {canManage && <DropdownMenuSeparator />}
+                    {canManage && (
+                      <DropdownMenuItem variant="destructive" onClick={() => setDeleteTarget(unit)}>
+                        <Trash2 className="mr-2 h-4 w-4" />
+                        {t(isGroup ? "deleteGroup" : "deleteWorkspace")}
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <Dialog open={dialog !== null} onOpenChange={(v) => { if (!v) requestClose() }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {dialog?.mode === "rename"
+                ? t(isGroup ? "renameGroupTitle" : "renameWorkspaceTitle")
+                : t(isGroup ? "addGroup" : "addWorkspace")}
+            </DialogTitle>
+            <DialogDescription>{t(isGroup ? "groupsDescription" : "workspacesDescription")}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium">{t(isGroup ? "groupName" : "workspaceName")}</label>
+              <Input
+                value={name}
+                maxLength={100}
+                placeholder={t(isGroup ? "groupNamePlaceholder" : "workspaceNamePlaceholder")}
+                aria-invalid={!!nameError}
+                onChange={(e) => { setName(e.target.value); setNameError(""); setDirty(true) }}
+              />
+              {nameError && <p className="text-sm text-destructive">{nameError}</p>}
+            </div>
+            {!isGroup && dialog?.mode === "create" && (
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">{t("workspaceParent")}</label>
+                <Select value={parentId} onValueChange={(v) => { setParentId(v); setDirty(true) }}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={TOP}>{t("topLevel")}</SelectItem>
+                    {departments.map((u) => (
+                      <SelectItem key={u.id} value={u.id}>
+                        {"  ".repeat(u.depth - 1)}{u.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={requestClose} disabled={saving}>{tc("cancel")}</Button>
+            <Button onClick={submit} disabled={saving}>{saving ? tc("saving") : tc("save")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={discardOpen} onOpenChange={setDiscardOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("discardTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("discardDescription")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { setDiscardOpen(false); setDialog(null) }}>
+              {t("discardConfirm")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={deleteTarget !== null} onOpenChange={(v) => { if (!v) setDeleteTarget(null) }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t(isGroup ? "deleteGroupTitle" : "deleteWorkspaceTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("deleteMemberSetDescription", { name: deleteTarget?.name ?? "" })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmDelete}>{tc("delete")}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <UnitMembersDialog
+        org={org}
+        unit={membersOf}
+        canManage={canManage}
+        onClose={() => setMembersOf(null)}
+        onChanged={reload}
+      />
+    </div>
+  )
+}
+
+interface UnitMembersDialogProps {
+  org: UserOrg
+  unit: OrgUnit | null
+  canManage: boolean
+  onClose: () => void
+  onChanged: () => void
+}
+
+const NO_CHOICE = "__none__"
+
+function memberLabel(m: { username: string | null; display_name: string | null; email: string | null; user_id: string }) {
+  return m.display_name || m.username || m.email || m.user_id
+}
+
+/** Who a workspace or group lists; adding and removing for those who manage it. */
+function UnitMembersDialog({ org, unit, canManage, onClose, onChanged }: UnitMembersDialogProps) {
+  const t = useTranslations("organizations")
+  const tc = useTranslations("common")
+  const [listed, setListed] = useState<OrgUnitMember[]>([])
+  const [orgMembers, setOrgMembers] = useState<OrgMember[]>([])
+  const [loading, setLoading] = useState(false)
+  const [choice, setChoice] = useState<string>(NO_CHOICE)
+  const [busy, setBusy] = useState(false)
+
+  const load = useCallback(async () => {
+    if (!unit) return
+    setLoading(true)
+    try {
+      const [rows, everyone] = await Promise.all([
+        orgApi.listUnitMembers(org.id, unit.id),
+        canManage ? orgApi.listMembers(org.id) : Promise.resolve([] as OrgMember[]),
+      ])
+      setListed(rows)
+      setOrgMembers(everyone)
+    } catch (err) {
+      toast.error(errorMessage(err, t("membersLoadFailed")))
+    } finally {
+      setLoading(false)
+    }
+  }, [org.id, unit, canManage, t])
+
+  useEffect(() => {
+    setChoice(NO_CHOICE)
+    if (unit) void load()
+  }, [unit, load])
+
+  const listedIds = new Set(listed.map((m) => m.user_id))
+  const addable = orgMembers.filter((m) => !listedIds.has(m.user_id))
+
+  const add = async () => {
+    if (!unit || choice === NO_CHOICE) return
+    setBusy(true)
+    try {
+      await orgApi.addUnitMember(org.id, unit.id, choice)
+      toast.success(t("listedMemberAdded"))
+      setChoice(NO_CHOICE)
+      await load()
+      onChanged()
+    } catch (err) {
+      toast.error(errorMessage(err, t("listedMemberFailed")))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const remove = async (userId: string) => {
+    if (!unit) return
+    setBusy(true)
+    try {
+      await orgApi.removeUnitMember(org.id, unit.id, userId)
+      toast.success(t("listedMemberRemoved"))
+      await load()
+      onChanged()
+    } catch (err) {
+      toast.error(errorMessage(err, t("listedMemberFailed")))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open={unit !== null} onOpenChange={(v) => { if (!v) onClose() }}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{t("membersOf", { name: unit?.name ?? "" })}</DialogTitle>
+          <DialogDescription>{t("membersOfDescription")}</DialogDescription>
+        </DialogHeader>
+        {canManage && (
+          <div className="flex items-center gap-2">
+            <Select value={choice} onValueChange={setChoice}>
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder={t("chooseMember")} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NO_CHOICE}>{t("chooseMember")}</SelectItem>
+                {addable.map((m) => (
+                  <SelectItem key={m.user_id} value={m.user_id}>{memberLabel(m)}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button onClick={add} disabled={busy || choice === NO_CHOICE} className="shrink-0">
+              <Plus className="mr-1 h-4 w-4" />
+              {t("addListedMember")}
+            </Button>
+          </div>
+        )}
+        <div className="max-h-80 overflow-y-auto">
+          {loading ? (
+            <p className="text-sm text-muted-foreground py-4 text-center">{tc("loading")}</p>
+          ) : listed.length === 0 ? (
+            <p className="text-sm text-muted-foreground py-4 text-center">{t("noListedMembers")}</p>
+          ) : (
+            <div className="space-y-1">
+              {listed.map((m) => (
+                <div key={m.user_id} className="flex items-center justify-between gap-2 py-1.5 px-1 rounded-md hover:bg-accent/50">
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-sm truncate">{memberLabel(m)}</span>
+                    {m.email && <span className="text-xs text-muted-foreground truncate">{m.email}</span>}
+                    {m.source !== "local" && (
+                      <Badge variant="secondary" className="shrink-0 text-[10px] px-1.5 py-0">{t("fromDirectory")}</Badge>
+                    )}
+                  </span>
+                  {canManage && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="icon" className="h-7 w-7 p-0" disabled={busy}>
+                          <MoreHorizontal className="h-4 w-4" />
+                          <span className="sr-only">{tc("actions")}</span>
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem variant="destructive" onClick={() => remove(m.user_id)}>
+                          <UserMinus className="mr-2 h-4 w-4" />
+                          {t("removeListedMember")}
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>{tc("close")}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 
