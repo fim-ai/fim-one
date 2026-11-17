@@ -56,6 +56,8 @@ export interface UseSseResumeReturn {
    * everything it has produced so far, then what it produces next.
    */
   follow: (turnId: string) => void
+  /** The id of the turn on screen (started or followed), when it is known. */
+  currentTurnId: () => string | null
   abort: () => void
   reset: () => void
 }
@@ -370,6 +372,8 @@ export function useSseResume(
     [cancelResume, performResume, scheduleResume, turnIdRef],
   )
 
+  const currentTurnId = useCallback(() => turnIdRef.current, [turnIdRef])
+
   const abort = useCallback(() => {
     abortedRef.current = true
     cancelResume()
@@ -404,6 +408,7 @@ export function useSseResume(
     resumeAttempt,
     start,
     follow,
+    currentTurnId,
     abort,
     reset,
   }

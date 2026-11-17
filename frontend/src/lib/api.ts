@@ -1396,11 +1396,17 @@ export const chatApi = {
       method: "POST",
       body: JSON.stringify({ conversation_id: conversationId, inject_id: injectId }),
     }),
-  /** Stop the running turn of a conversation, whichever server runs it. */
-  stopTurn: (conversationId: string) =>
-    apiFetch<{ stopped: boolean; turn_id: string }>("/api/chat/stop", {
+  /**
+   * Stop a running turn of a conversation, whichever server runs it: the
+   * one named, or without a name every running turn of the conversation.
+   */
+  stopTurn: (conversationId: string, turnId?: string) =>
+    apiFetch<{ stopped: boolean; turn_ids: string[] }>("/api/chat/stop", {
       method: "POST",
-      body: JSON.stringify({ conversation_id: conversationId }),
+      body: JSON.stringify({
+        conversation_id: conversationId,
+        ...(turnId ? { turn_id: turnId } : {}),
+      }),
     }),
   /** Whether a turn of the conversation is running now, and which. */
   activeTurn: async (conversationId: string): Promise<ActiveTurnResponse> =>

@@ -608,6 +608,27 @@ describe("useSseResume", () => {
       expect(result.current.messages.filter((m) => m.event === "answer").map((m) => m.cursor)).toEqual([1, 2])
     })
 
+    it("names the turn its stream started, for the stop button", async () => {
+      const live = makeSseStream({ "X-Turn-Id": "turn-stop" })
+      global.fetch = vi.fn().mockResolvedValueOnce(live.response) as unknown as typeof fetch
+      const { result } = renderHook(() =>
+        useSseResume({ conversationId: "conv-s", apiBaseUrl: "http://test", getAccessToken: () => null }),
+      )
+      expect(result.current.currentTurnId()).toBeNull()
+
+      act(() => {
+        result.current.start("http://test/api/react", { body: { q: "x" } })
+      })
+      await waitFor(() => expect(result.current.currentTurnId()).toBe("turn-stop"))
+      act(() => {
+        live.push(frame("end", {}))
+        live.close()
+      })
+      await act(async () => {
+        await flush()
+      })
+    })
+
     it("a turn that left nothing to replay keeps what is shown", async () => {
       const replay = makeSseStream()
       global.fetch = vi.fn().mockResolvedValueOnce(replay.response) as unknown as typeof fetch

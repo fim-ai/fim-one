@@ -165,6 +165,7 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
     isError,
     start,
     follow,
+    currentTurnId,
     reset,
     abort,
     resumeState,
@@ -341,7 +342,10 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
       // A turn of this conversation may be running (started here and left,
       // or from another tab or device): show what it has done and follow it.
       const openedId = activeConversation.id
-      const lastMessage = activeConversation.messages?.[activeConversation.messages.length - 1]
+      // The running turn's message: the last one, unless it was injected.
+      const lastMessage = [...(activeConversation.messages ?? [])]
+        .reverse()
+        .find((m) => m.message_type !== "inject")
       chatApi.activeTurn(openedId).then((active) => {
         if (!active.running || !active.turn) return
         if (activeIdRef.current !== openedId || isRunningRef.current) return
@@ -554,7 +558,7 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
   const handleAbort = useCallback(() => {
     const convId = activeIdRef.current
     if (detachedTurnRef.current && convId) {
-      chatApi.stopTurn(convId).catch((err) => {
+      chatApi.stopTurn(convId, currentTurnId() ?? undefined).catch((err) => {
         // Already over: there is nothing left to stop.
         if (err instanceof ApiError && err.status === 404) return
         toast.error(getErrorMessage(err, tError))
@@ -562,7 +566,7 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
     }
     detachedTurnRef.current = false
     abort()
-  }, [abort, tError])
+  }, [abort, currentTurnId, tError])
 
   const handleExampleSelect = useCallback(
     (example: string) => {
@@ -2058,6 +2062,17 @@ function PlaygroundContent({
     ))
   )
 
+  // History without stored stream events. While a running turn is followed,
+  // its user message is the live turn's bubble (pendingQuery), not history.
+  const fallbackHistoryMessages = useMemo(() => {
+    const msgs = (activeConversation?.messages ?? []).filter((m) => m.message_type !== "inject")
+    const last = msgs[msgs.length - 1]
+    if (isRunning && pendingQuery && last?.role === "user" && last.content === pendingQuery) {
+      return msgs.slice(0, -1)
+    }
+    return msgs
+  }, [activeConversation?.messages, isRunning, pendingQuery])
+
   // After page refresh: last message is a user message with no assistant reply → was stopped
   const refreshStoppedQuery = useMemo(() => {
     if (isRunning || hasLiveMessages) return null
@@ -2555,7 +2570,7 @@ function PlaygroundContent({
                   })}
                   {/* Fallback: old messages without sse_events */}
                   {!allHistoryTurns && !hasLiveMessages && hasHistory && (
-                    <HistoryMessages messages={activeConversation!.messages.filter(m => m.message_type !== "inject")} />
+                    <HistoryMessages messages={fallbackHistoryMessages} />
                   )}
                   {/* Compact divider -- shown when AI summarized older context */}
                   {compactEvent && (
