@@ -182,12 +182,22 @@ ORG_MEMBER_REMOVE = "org.member_remove"
 # A member placed in another department, or in none; the change is the
 # department's name before and after.
 ORG_MEMBER_UNIT_CHANGE = "org.member_unit_change"
-# The department tree. The target is the department; a move records the
-# parent before and after.
+# The organization's tree: departments, workspaces and user groups. The
+# target is the node (its kind in the change as ``type``); a move records
+# the parent before and after.
 ORG_UNIT_CREATE = "org.unit_create"
 ORG_UNIT_UPDATE = "org.unit_update"
 ORG_UNIT_MOVE = "org.unit_move"
 ORG_UNIT_DELETE = "org.unit_delete"
+# A member added to or taken out of a workspace or a user group. The target
+# is the member; the change names the workspace or group.
+ORG_UNIT_MEMBER_ADD = "org.unit_member_add"
+ORG_UNIT_MEMBER_REMOVE = "org.unit_member_remove"
+# Departments and groups brought in from a directory: by an LDAP sync, or
+# from the groups an OIDC sign-in reports. The target is the identity
+# provider; the detail counts what was created, renamed, switched off and
+# which memberships changed.
+ORG_DIRECTORY_SYNC = "org.directory_sync"
 # Custom roles. The change lists the permission points before and after.
 ORG_ROLE_CREATE = "org.role_create"
 ORG_ROLE_UPDATE = "org.role_update"
@@ -249,6 +259,10 @@ CONNECTOR_CREDENTIAL_SET = "connector.credential_set"
 CONNECTOR_CREDENTIAL_DELETE = "connector.credential_delete"
 MCP_SERVER_CREDENTIAL_SET = "mcp_server.credential_set"
 MCP_SERVER_CREDENTIAL_DELETE = "mcp_server.credential_delete"
+# A user authorized a connector or an MCP server with OAuth 2, or revoked
+# that authorization. Neither record holds a token.
+OAUTH_AUTHORIZE = "oauth.authorize"
+OAUTH_REVOKE = "oauth.revoke"
 # The encrypted env vars of a workflow were replaced.
 WORKFLOW_ENV_UPDATE = "workflow.env_update"
 
@@ -300,6 +314,9 @@ MCP_SERVER_UNPUBLISH_BY_ADMIN = "mcp_server.unpublish_by_admin"
 KB_CREATE = "kb.create"
 KB_UPDATE = "kb.update"
 KB_DELETE = "kb.delete"
+# Who may retrieve one document of a knowledge base: the departments and
+# people it is limited to, or no limit.
+KB_DOCUMENT_ACCESS_UPDATE = "kb.document_access_update"
 SKILL_CREATE = "skill.create"
 SKILL_UPDATE = "skill.update"
 SKILL_DELETE = "skill.delete"

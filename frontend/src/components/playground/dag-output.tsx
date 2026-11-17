@@ -444,6 +444,11 @@ function groupConsecutiveIterations(
       content_type: iter.content_type,
       artifacts: iter.artifacts,
       thinkingText: iter.thinkingText,
+      progressMessage: iter.progressMessage,
+      progressFraction: iter.progressFraction,
+      retries: iter.retries,
+      timedOut: iter.timedOut,
+      cancelled: iter.cancelled,
     }
 
     if (last && last.toolName === name) {

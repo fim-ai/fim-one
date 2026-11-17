@@ -21,6 +21,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from fim_one.core.security.encryption import EncryptedString
 from fim_one.db.base import Base, TimestampMixin, UUIDPKMixin
 
 if TYPE_CHECKING:
@@ -63,6 +64,19 @@ class Organization(UUIDPKMixin, TimestampMixin, Base):
     )
     review_skills: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False, server_default=sa.text("FALSE")
+    )
+    # Where a publish waiting for review is announced, and the secret that
+    # signs the announcement and the reviewer system's answer
+    # (``fim_one.web.review_webhook``). Encrypted at rest; never returned.
+    review_webhook_url: Mapped[str | None] = mapped_column(EncryptedString(), nullable=True)
+    review_webhook_secret: Mapped[str | None] = mapped_column(
+        EncryptedString(), nullable=True
+    )
+    # Who set the webhook up, and when: a callback is accepted only while
+    # that person may still review in the organization.
+    review_webhook_configured_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    review_webhook_configured_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
     # Whether the organization's model limits apply. Off by default and set
     # by a platform administrator only: a limit narrows what the members
@@ -114,15 +128,47 @@ class OrgMembership(UUIDPKMixin, TimestampMixin, Base):
     user: Mapped[User] = relationship(foreign_keys=[user_id], lazy="raise")
 
 
+#: ``OrgUnit.unit_type``: a department, a workspace or a user group.
+UNIT_DEPARTMENT = "department"
+UNIT_WORKSPACE = "workspace"
+UNIT_GROUP = "group"
+UNIT_TYPES = (UNIT_DEPARTMENT, UNIT_WORKSPACE, UNIT_GROUP)
+#: The kinds of node whose members are listed in ``org_unit_members``.
+MEMBER_SET_TYPES = (UNIT_WORKSPACE, UNIT_GROUP)
+
+
 class OrgUnit(UUIDPKMixin, TimestampMixin, Base):
-    """A node of an organization's tree: a department.
+    """A node of an organization's tree.
 
     ``path`` lists the ids from the top-level node down to this one,
     ``/a/b/c/``; a node's subtree is every node whose path starts with its
-    own. ``unit_type`` is ``department``; other kinds of node are reserved.
+    own. ``unit_type`` is one of :data:`UNIT_TYPES`:
+
+    - ``department``: members are placed in it (``OrgMembership.unit_id``),
+      and what is granted to it reaches its whole subtree of departments.
+    - ``workspace``: a leaf, at the top or under a department. Its members
+      are listed in ``org_unit_members`` and are not inherited from the
+      department above it.
+    - ``group``: a user group, at the top, members in ``org_unit_members``;
+      one person may be in many.
+
+    A node brought in from a directory names it (``external_provider_id``)
+    and carries the directory's id for it (``external_id``). One that the
+    directory no longer has is switched off (``is_active``) rather than
+    deleted: what was limited to it stays limited, and it reaches nobody.
     """
 
     __tablename__ = "org_units"
+    __table_args__ = (
+        Index(
+            "uq_org_units_external",
+            "org_id",
+            "external_provider_id",
+            "unit_type",
+            "external_id",
+            unique=True,
+        ),
+    )
 
     org_id: Mapped[str] = mapped_column(
         String(36),
@@ -139,6 +185,44 @@ class OrgUnit(UUIDPKMixin, TimestampMixin, Base):
     )
     path: Mapped[str] = mapped_column(String(400), nullable=False, index=True)
     depth: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=sa.text("TRUE")
+    )
+    # The identity provider the node was brought in from; no foreign key, so
+    # that deleting the provider leaves the node as a local one.
+    external_provider_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    external_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+class OrgUnitMember(UUIDPKMixin, Base):
+    """A member of a workspace or a user group.
+
+    ``source`` is ``local`` for a member added here, or the id of the
+    identity provider whose directory put them in. A directory sync adds and
+    removes only its own rows; a local member stays.
+    """
+
+    __tablename__ = "org_unit_members"
+    __table_args__ = (UniqueConstraint("unit_id", "user_id", name="uq_org_unit_member"),)
+
+    org_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    unit_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("org_units.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    source: Mapped[str] = mapped_column(
+        String(36), nullable=False, default="local", server_default="local"
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
 
 
 class OrgRole(UUIDPKMixin, TimestampMixin, Base):
@@ -159,7 +243,8 @@ class OrgRole(UUIDPKMixin, TimestampMixin, Base):
 
 
 class OrgUnitGrant(UUIDPKMixin, Base):
-    """Something of an organization limited to a department and its subtree.
+    """Something of an organization limited to a node of its tree: a
+    department and its subtree, a workspace or a user group.
 
     ``subject_type`` is a resource kind (``agent``, ``skill``, ``workflow``,
     ``connector``, ``mcp_server``) or ``model_config``. A subject with no

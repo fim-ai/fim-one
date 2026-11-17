@@ -17,8 +17,6 @@ so only for a provider that belongs to no organization.
 from __future__ import annotations
 
 import asyncio
-import base64
-import hashlib
 import logging
 import os
 import re
@@ -290,10 +288,10 @@ _JWKS_MIN_REFETCH = 30
 
 
 def new_pkce_pair() -> tuple[str, str]:
-    """A code verifier and its S256 challenge."""
-    verifier = secrets.token_urlsafe(64)
-    digest = hashlib.sha256(verifier.encode("ascii")).digest()
-    return verifier, base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+    """A code verifier and its S256 challenge (the OAuth 2 client's, shared)."""
+    from fim_one.core.oauth2.client import new_pkce_pair as _pair
+
+    return _pair()
 
 
 def clear_discovery_cache() -> None:

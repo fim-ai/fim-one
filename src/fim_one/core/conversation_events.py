@@ -64,6 +64,11 @@ MODEL_STARTED = "model.started"
 MODEL_FINISHED = "model.finished"
 TOOL_STARTED = "tool.started"
 TOOL_FINISHED = "tool.finished"
+# What a running call said about itself (a message, a fraction done).
+TOOL_PROGRESS = "tool.progress"
+# Most ``tool.progress`` events one turn writes to the log; later ones are
+# still streamed, not logged.
+MAX_PROGRESS_EVENTS_PER_TURN = 500
 STEP_STARTED = "step.started"
 STEP_FINISHED = "step.finished"
 STEP_VERIFICATION = "step.verification"
@@ -938,6 +943,8 @@ def event_from_sse(event: str, data: Any) -> EventDraft | None:
         if kind == "iteration":
             if status == "start":
                 return EventDraft(TOOL_STARTED, _without(body, "type", "status", "reasoning"))
+            if status == "progress":
+                return EventDraft(TOOL_PROGRESS, _without(body, "type", "status"))
             return EventDraft(TOOL_FINISHED, _without(body, "type", "status", "reasoning"))
         return None
     if event == "step_progress":
@@ -952,6 +959,8 @@ def event_from_sse(event: str, data: Any) -> EventDraft | None:
             tool = _without(body, "event", "type", "status", "reasoning")
             if body.get("status") == "start":
                 return EventDraft(TOOL_STARTED, _without(tool, "observation", "error"))
+            if body.get("status") == "progress":
+                return EventDraft(TOOL_PROGRESS, _without(tool, "observation", "error"))
             return EventDraft(TOOL_FINISHED, tool)
         if kind == "thinking_delta":
             return None
@@ -999,6 +1008,7 @@ class TurnEventRecorder:
         # The end is written by whoever closes the turn's run record
         # (:meth:`hold_end`); :meth:`end` then does nothing.
         self._end_held = False
+        self._progress_logged = 0
 
     @property
     def ended(self) -> bool:
@@ -1063,10 +1073,14 @@ class TurnEventRecorder:
             self._outcome = REASON_BLOCKED
         elif event == "error" and self._outcome is None:
             self._outcome = REASON_FAILED
+        if draft is not None and draft.type == TOOL_PROGRESS:
+            if self._progress_logged >= MAX_PROGRESS_EVENTS_PER_TURN:
+                return
+            self._progress_logged += 1
         if draft is not None:
             payload = draft.payload
             if (
-                draft.type in (TOOL_STARTED, TOOL_FINISHED)
+                draft.type in (TOOL_STARTED, TOOL_FINISHED, TOOL_PROGRESS)
                 and self.tool_source is not None
                 and isinstance(payload, Mapping)
             ):

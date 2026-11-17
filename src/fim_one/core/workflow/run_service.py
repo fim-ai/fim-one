@@ -203,12 +203,18 @@ class RunMode(StrEnum):
     SCHEDULE = "schedule"
     TOOL = "tool"
     TEST_NODE = "test_node"
+    # The published API and the MCP endpoint: an API key's holder runs it.
+    API = "api"
+    # The MCP endpoint's tools.
+    MCP = "mcp"
 
 
 # Unattended entry points run as the workflow's author; the rest as the caller.
 AUTHOR_MODES = frozenset({RunMode.TRIGGER, RunMode.SCHEDULE})
 # Entry points that only run workflows the author has switched on.
-ACTIVE_ONLY_MODES = frozenset({RunMode.TRIGGER, RunMode.SCHEDULE, RunMode.TOOL})
+ACTIVE_ONLY_MODES = frozenset(
+    {RunMode.TRIGGER, RunMode.SCHEDULE, RunMode.TOOL, RunMode.API, RunMode.MCP}
+)
 # Entry points with no way to wait for a human decision.
 NO_APPROVAL_MODES = frozenset({RunMode.TOOL})
 # Entry points whose runs wait for a concurrent-run slot instead of being
@@ -233,12 +239,16 @@ _ENTRY: dict[RunMode, Entry] = {
     RunMode.TRIGGER: "trigger",
     RunMode.SCHEDULE: "schedule",
     RunMode.TOOL: "run_workflow",
+    RunMode.API: "api",
+    RunMode.MCP: "mcp",
 }
 # How the identity of a run was established, by entry point; needed again
 # when a suspended run is continued.
 _AUTH: dict[RunMode, AuthMethod] = {
     RunMode.TRIGGER: AuthMethod.TRIGGER_KEY,
     RunMode.SCHEDULE: AuthMethod.SCHEDULE,
+    RunMode.API: AuthMethod.API_KEY,
+    RunMode.MCP: AuthMethod.API_KEY,
 }
 
 
@@ -257,7 +267,7 @@ def run_identity(workflow: Any, caller_id: str | None, mode: RunMode) -> tuple[s
         raise RunRefusedError(
             "run_identity_missing", 403, "A workflow run needs a user identity"
         )
-    return caller_id, AuthMethod.SESSION
+    return caller_id, _AUTH.get(mode, AuthMethod.SESSION)
 
 
 def workflow_binding(workflow: Any) -> Binding:

@@ -157,5 +157,6 @@ def test_up_again_down_and_up(database_url: str) -> None:
 
     _alembic("downgrade", _BEFORE)
     assert _shape(database_url) is None
-    _alembic("upgrade", "head")
+    # Up to this revision, not the head: later revisions add columns.
+    _alembic("upgrade", _REVISION)
     _expected(_shape(database_url))

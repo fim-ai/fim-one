@@ -577,3 +577,68 @@ class TestOtherWaysIn:
 
         await _wrote(world, f"confirmation.{decision}")
 
+
+
+class TestOAuthAndServerLists:
+    """OAuth 2 authorization of an MCP server, and the two list imports."""
+
+    async def test_authorizing_and_revoking_an_mcp_server(
+        self, world: World, root: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from urllib.parse import parse_qs, urlparse
+
+        from tests.oauth2_fake_provider import FakeProvider, install
+
+        provider = install(
+            monkeypatch,
+            FakeProvider(issuer="https://auth.example.test", mcp_url="https://mcp.example.test/mcp"),
+        )
+        server = _data(
+            await world.call(
+                "POST",
+                "/api/mcp-servers",
+                by=root,
+                json={
+                    "name": "Remote",
+                    "transport": "streamable_http",
+                    "url": "https://mcp.example.test/mcp",
+                    "auth_type": "oauth2",
+                },
+            )
+        )
+        started = _data(
+            await world.call(
+                "POST", f"/api/oauth2/mcp_server/{server['id']}/authorize", by=root
+            )
+        )
+        answer = provider.approve(started["authorize_url"])
+        assert set(answer) == {"code", "state"}
+        assert parse_qs(urlparse(started["authorize_url"]).query)["resource"] == [
+            "https://mcp.example.test/mcp"
+        ]
+        await world.call("POST", "/api/oauth2/callback", by=root, json=answer)
+        await world.call("DELETE", f"/api/oauth2/mcp_server/{server['id']}", by=root)
+
+        await _wrote(world, "oauth.authorize", "oauth.revoke")
+
+    async def test_importing_an_mcp_server_list_and_a_connector_batch(
+        self, world: World, root: Any
+    ) -> None:
+        await world.call(
+            "POST",
+            "/api/mcp-servers/import",
+            by=root,
+            json={"document": {"mcpServers": {"m": {"url": "https://m.test/mcp"}}}},
+        )
+        await world.call(
+            "POST",
+            "/api/connectors/import-batch",
+            by=root,
+            json={
+                "connectors": [
+                    {"name": "C", "connector_type": "api", "base_url": "https://c.test"}
+                ]
+            },
+        )
+
+        await _wrote(world, "mcp_server.create", "connector.create")

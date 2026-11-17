@@ -8,6 +8,9 @@ from typing import Any
 
 from fim_one.core.tool.base import BaseTool
 
+# The most passages a call may ask for when the agent sets no limit.
+_MAX_TOP_K = 50
+
 
 class GroundedRetrieveTool(BaseTool):
     """Evidence-grounded retrieval with claim-level citations and confidence scoring.
@@ -23,14 +26,25 @@ class GroundedRetrieveTool(BaseTool):
         user_id: str | None = None,
         kb_owner_map: dict[str, str] | None = None,
         confidence_threshold: float | None = None,
+        top_k: int | None = None,
     ) -> None:
         self._bound_kb_ids = kb_ids or []
         self._user_id = user_id
         self._kb_owner_map = kb_owner_map or {}
         self._confidence_threshold = confidence_threshold
+        # The agent's setting: the default number of passages and the most
+        # a call may ask for. ``None`` leaves both to the model (default 10).
+        self._top_k = top_k
         self._source_offset: int = 0
         self._offset_lock: asyncio.Lock = asyncio.Lock()
         self._usage_tracker: Any = None
+
+    def _viewer_id(self) -> str | None:
+        """The person the search is for: whoever the tool was built for.
+
+        Never the process-wide fallback ``run`` reads a namespace from.
+        """
+        return self._user_id or None
 
     def set_usage_tracker(self, tracker: Any) -> None:
         """Attach a UsageTracker for recording fast LLM token consumption."""
@@ -39,6 +53,10 @@ class GroundedRetrieveTool(BaseTool):
     @property
     def name(self) -> str:
         return "grounded_retrieve"
+
+    @property
+    def read_only(self) -> bool:
+        return True
 
     @property
     def display_name(self) -> str:
@@ -73,10 +91,15 @@ class GroundedRetrieveTool(BaseTool):
             }
             required.append("kb_ids")
 
+        default_top_k = self._top_k or 10
         props["top_k"] = {
             "type": "integer",
-            "description": "Number of results to retrieve (default: 10).",
-            "default": 10,
+            "description": (
+                f"Number of results to retrieve (default: {default_top_k}"
+                + (f", at most {self._top_k}" if self._top_k else "")
+                + ")."
+            ),
+            "default": default_top_k,
         }
 
         return {
@@ -94,7 +117,9 @@ class GroundedRetrieveTool(BaseTool):
         if not kb_ids:
             return "[Error] kb_ids is required (no bound knowledge bases)"
 
-        top_k: int = int(kwargs.get("top_k", 10))
+        top_k: int = int(kwargs.get("top_k", self._top_k or 10))
+        # The agent's setting caps it; without one, at most _MAX_TOP_K.
+        top_k = max(1, min(top_k, self._top_k or _MAX_TOP_K))
         user_id = self._user_id or os.environ.get("_TOOL_USER_ID", "default")
 
         try:
@@ -116,6 +141,7 @@ class GroundedRetrieveTool(BaseTool):
             )
             result = await pipeline.ground(
                 query, kb_ids, user_id, kb_owner_map=self._kb_owner_map,
+                viewer_id=self._viewer_id(),
             )
 
             # Hard gate: if confidence below threshold, refuse to answer

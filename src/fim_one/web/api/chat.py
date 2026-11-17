@@ -77,6 +77,7 @@ from fim_one.core.agent import ReActAgent
 from fim_one.core.agent.context.host_page import METADATA_KEY as HOST_PAGE_METADATA_KEY
 from fim_one.core.agent.context.host_page import HostPageContext
 from fim_one.core.agent.react import FINISH_SIGNAL_ENABLED
+from fim_one.core.agent.tuning import read_kb_top_k, read_tuning
 from fim_one.core.assembly.principal import (
     AuthMethod,
     CallContext,
@@ -246,6 +247,32 @@ router = APIRouter(prefix="/api")
 def _sse(event: str, data: Any) -> str:
     """Format a Server-Sent Event frame."""
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def _progress_has_room(queue: asyncio.Queue[Any]) -> bool:
+    """Whether a tool's progress frame may go on *queue*: only while it is
+    less than half full, so progress never takes the room a call's start
+    or end needs."""
+    return queue.maxsize <= 0 or queue.qsize() < queue.maxsize // 2
+
+
+class _ProgressFrame(str):
+    """The stream frame of a tool's progress report.
+
+    A frame of its own type, so the queues can tell it from the frames
+    that say a call started or ended without reading its text (whose
+    arguments may hold anything).
+    """
+
+
+def _progress_frame(event: str, data: Any) -> _ProgressFrame:
+    """The frame of one progress report."""
+    return _ProgressFrame(_sse(event, data))
+
+
+def _is_progress_frame(item: Any) -> bool:
+    """Whether *item* is the stream frame of a tool's progress report."""
+    return isinstance(item, _ProgressFrame)
 
 
 def _next_cursor(sse_events: list[dict[str, Any]]) -> int:
@@ -1626,6 +1653,45 @@ async def _metered_body(
             await turn_meter.close()
 
 
+def _apply_agent_tuning(llm: BaseLLM, agent_cfg: dict[str, Any] | None) -> BaseLLM:
+    """*llm* with the agent's model parameters as its defaults.
+
+    Sampling (``temperature``, ``top_p``), the output cap and the reasoning
+    effort an agent's owner set; unset ones keep the model's own. The
+    shared instance is not changed. Parameters a model does not take are
+    dropped when its request is built.
+    """
+    from fim_one.core.model.base import REASONING_INHERIT
+    from fim_one.core.model.openai_compatible import OpenAICompatibleLLM
+
+    if not agent_cfg or not isinstance(llm, OpenAICompatibleLLM):
+        return llm
+    tuning = read_tuning(agent_cfg.get("model_config_json"))
+    effort: str | object | None = REASONING_INHERIT
+    if tuning.reasoning_effort == "off":
+        effort = None
+    elif tuning.reasoning_effort is not None:
+        effort = tuning.reasoning_effort
+    if (
+        tuning.temperature is None
+        and tuning.top_p is None
+        and tuning.max_output_tokens is None
+        and effort is REASONING_INHERIT
+    ):
+        return llm
+    # The agent may lower the model's output cap, not raise it: the
+    # context budget is computed from the model's own cap.
+    max_tokens = tuning.max_output_tokens
+    if max_tokens is not None and llm.max_output_tokens:
+        max_tokens = min(max_tokens, llm.max_output_tokens)
+    return llm.with_tuning(
+        temperature=tuning.temperature,
+        top_p=tuning.top_p,
+        max_tokens=max_tokens,
+        reasoning_effort=effort,
+    )
+
+
 _STREAM_HEADERS = {
     "X-Accel-Buffering": "no",
     "Cache-Control": "no-cache, no-store",
@@ -1756,6 +1822,10 @@ async def _hand_over(
         finally:
             handle.waiting_since = None
         return
+    if _is_progress_frame(item) and not _progress_has_room(outbox):
+        # Progress is dropped first: a slow reader keeps the frames that
+        # say a call started and ended.
+        return
     try:
         outbox.put_nowait(item)
     except asyncio.QueueFull:
@@ -1830,6 +1900,17 @@ async def _watch_turn(
                     pass
 
 
+# The entries a turn's record names (the portal's own leave it empty).
+_RECORDED_ENTRIES = frozenset({"api", "mcp"})
+
+
+def _record_entry(turn_meter: OpenMeter) -> str | None:
+    """Where the turn was asked for, for its run record, when not the portal's chat."""
+    scope = turn_meter.scope
+    entry = scope.entry if scope is not None else None
+    return entry if entry in _RECORDED_ENTRIES else None
+
+
 async def _turn_response(
     generate: Callable[[list[dict[str, Any]]], AsyncGenerator[str, None]],
     client: _TurnClient,
@@ -1857,6 +1938,7 @@ async def _turn_response(
             keep_running=keep_running,
             turn_id=str(uuid.uuid4()),
             agent_id=(agent_cfg or {}).get("agent_id"),
+            entry=_record_entry(turn_meter),
         )
     if handle is None:
         return StreamingResponse(
@@ -1897,7 +1979,18 @@ async def _resolve_llm(
     agent_cfg: dict[str, Any] | None,
     db: AsyncSession,
 ) -> BaseLLM:
-    """Build an LLM with priority: agent config id > inline config > system default > ENV."""
+    """Build an LLM with priority: agent config id > inline config > system default > ENV.
+
+    The agent's model parameters are applied to whichever is chosen.
+    """
+    return _apply_agent_tuning(await _resolve_untuned_llm(agent_cfg, db), agent_cfg)
+
+
+async def _resolve_untuned_llm(
+    agent_cfg: dict[str, Any] | None,
+    db: AsyncSession,
+) -> BaseLLM:
+    """The model an agent runs on, before its parameters are applied."""
     if agent_cfg:
         cfg = agent_cfg.get("model_config_json") or {}
         model_config_id = cfg.get("model_config_id") if isinstance(cfg, dict) else None
@@ -2364,6 +2457,7 @@ async def _resolve_tools(
                     user_id=user_id,
                     kb_ids=kb_ids,
                     kb_owner_map=kb_owner_map,
+                    top_k=read_kb_top_k((agent_cfg or {}).get("grounding_config")),
                 )
             )
         else:
@@ -2377,6 +2471,7 @@ async def _resolve_tools(
                     user_id=user_id,
                     kb_owner_map=kb_owner_map,
                     confidence_threshold=confidence_threshold,
+                    top_k=read_kb_top_k(grounding_config),
                 )
             )
     elif user_id:
@@ -4376,6 +4471,25 @@ async def _react_turn_metered(
                     )
                 return
 
+            # -- Progress a running tool call reported --
+            # Streamed and logged (``tool.progress``), not kept with the
+            # message: a replay shows the finished call, not its progress.
+            if action.type == "tool_progress":
+                progress_payload: dict[str, Any] = {
+                    "type": "iteration",
+                    "status": "progress",
+                    "iteration": iteration,
+                    "tool_name": action.tool_name,
+                    "tool_call_id": action.tool_call_id,
+                    **(action.progress or {}),
+                }
+                progress_recorder = _turn_recorder(sse_events)
+                if progress_recorder is not None:
+                    progress_recorder.observe_sse("step", progress_payload)
+                if _progress_has_room(progress_queue):
+                    progress_queue.put_nowait(_progress_frame("step", progress_payload))
+                return
+
             # -- Tool call lifecycle --
             if action.type == "tool_call":
                 is_starting = observation is None and error is None
@@ -4407,19 +4521,26 @@ async def _react_turn_metered(
                     # record every call so order-of-first-use is stable.
                     if action.tool_name and action.tool_name not in tools_used_in_run:
                         tools_used_in_run.append(action.tool_name)
-                    _emit_step(
-                        {
-                            "type": "iteration",
-                            "status": "start",
-                            "iteration": iteration,
-                            "tool_name": action.tool_name,
-                            "tool_args": action.tool_args,
-                            "reasoning": action.reasoning,
-                        }
-                    )
+                    start_payload: dict[str, Any] = {
+                        "type": "iteration",
+                        "status": "start",
+                        "iteration": iteration,
+                        "tool_name": action.tool_name,
+                        "tool_args": action.tool_args,
+                        "reasoning": action.reasoning,
+                    }
+                    if getattr(action, "tool_call_id", None):
+                        start_payload["tool_call_id"] = action.tool_call_id
+                    _emit_step(start_payload)
                 else:
-                    # Emit iteration done
-                    iter_elapsed = round(time.time() - iter_start, 2)
+                    # Emit iteration done. Calls of one step can overlap, so
+                    # the call's own time is used when the loop measured it.
+                    own_elapsed = getattr(step_result, "elapsed", None)
+                    iter_elapsed = (
+                        round(own_elapsed, 2)
+                        if isinstance(own_elapsed, (int, float))
+                        else round(time.time() - iter_start, 2)
+                    )
                     payload: dict[str, Any] = {
                         "type": "iteration",
                         "status": "done",
@@ -4431,6 +4552,8 @@ async def _react_turn_metered(
                         "error": error,
                         "iter_elapsed": iter_elapsed,
                     }
+                    if step_result is not None and hasattr(step_result, "run_fields"):
+                        payload.update(step_result.run_fields())
                     if step_result is not None:
                         if getattr(step_result, "content_type", None):
                             payload["content_type"] = step_result.content_type
@@ -4529,7 +4652,11 @@ async def _react_turn_metered(
                 llm=llm,
                 tools=tools,
                 extra_instructions=extra_instructions,
-                max_iterations=get_react_max_iterations(),
+                max_iterations=min(
+                    read_tuning((agent_cfg or {}).get("model_config_json")).max_iterations
+                    or get_react_max_iterations(),
+                    get_react_max_iterations(),
+                ),
                 memory=memory,
                 context_guard=context_guard,
                 fast_llm=fast_llm,
@@ -4552,6 +4679,9 @@ async def _react_turn_metered(
                 # streamed turn.  Safe here because this path ALWAYS calls
                 # stream_answer after run(); kill switch REACT_FINISH_SIGNAL=0.
                 finish_signal=FINISH_SIGNAL_ENABLED,
+                tool_error_policy=read_tuning(
+                    (agent_cfg or {}).get("model_config_json")
+                ).tool_error_policy,
             )
 
             # Only send images as vision content when model supports it
@@ -5612,6 +5742,15 @@ async def _dag_turn_metered(
                     for a in data["artifacts"]
                 ]
             step_payload = {"step_id": step_id, "event": event, **data}
+            if event == "iteration" and data.get("status") == "progress":
+                # Logged (``tool.progress``) and streamed, not kept with the
+                # message: a replay shows the finished call.
+                progress_recorder = _turn_recorder(sse_events)
+                if progress_recorder is not None:
+                    progress_recorder.observe_sse("step_progress", step_payload)
+                if _progress_has_room(progress_queue):
+                    progress_queue.put_nowait(_progress_frame("step_progress", step_payload))
+                return
             _append_event(sse_events, "step_progress", step_payload)
             try:
                 progress_queue.put_nowait(_sse("step_progress", step_payload))

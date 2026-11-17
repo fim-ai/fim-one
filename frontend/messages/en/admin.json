@@ -513,6 +513,7 @@
       "model_provider": "Model Providers",
       "model_provider_model": "Provider Models",
       "notifications": "Notifications",
+      "oauth": "OAuth Authorizations",
       "org": "Organizations",
       "review": "Reviews",
       "schedule": "Schedules",
@@ -671,14 +672,17 @@
       "org__member_role_change": "Change Member Role",
       "org__member_remove": "Remove Organization Member",
       "org__member_unit_change": "Change Member Department",
-      "org__unit_create": "Create Department",
-      "org__unit_update": "Rename Department",
-      "org__unit_move": "Move Department",
-      "org__unit_delete": "Delete Department",
+      "org__unit_create": "Create Department, Workspace or Group",
+      "org__unit_update": "Rename Department, Workspace or Group",
+      "org__unit_move": "Move Department or Workspace",
+      "org__unit_delete": "Delete Department, Workspace or Group",
+      "org__unit_member_add": "Add Member to Workspace or Group",
+      "org__unit_member_remove": "Remove Member from Workspace or Group",
+      "org__directory_sync": "Sync Departments and Groups from Directory",
       "org__role_create": "Create Custom Role",
       "org__role_update": "Update Custom Role",
       "org__role_delete": "Delete Custom Role",
-      "org__resource_scope_change": "Change Resource Departments",
+      "org__resource_scope_change": "Change Resource Scope",
       "org__model_limit_change": "Change Model Department Limit",
       "channel__create": "Create Channel",
       "channel__update": "Update Channel",
@@ -708,6 +712,7 @@
       "kb__create": "Create Knowledge Base",
       "kb__update": "Change Knowledge Base Settings",
       "kb__delete": "Delete Knowledge Base",
+      "kb__document_access_update": "Change Who Can Retrieve a Document",
       "skill__create": "Create Skill",
       "skill__update": "Change Skill Settings",
       "skill__delete": "Delete Skill",
@@ -761,7 +766,9 @@
       "auth__login_unknown_account": "Failed Sign-Ins for Unknown Accounts (Summary)",
       "auth__username_change": "Change Username",
       "workflow__webhook_test": "Test Workflow Webhook",
-      "confirmation__decision_denied": "Approval Decision Refused"
+      "confirmation__decision_denied": "Approval Decision Refused",
+      "oauth__authorize": "Authorize with OAuth",
+      "oauth__revoke": "Revoke OAuth Authorization"
     },
     "detailDialogTitle": "Audit Detail",
     "filterDateFrom": "From",
@@ -1400,14 +1407,16 @@
       "call_failures": "Connector or MCP server failing repeatedly",
       "login_locked": "Account locked after failed sign-ins",
       "retention_sweep": "Retention sweep finished",
-      "background_task_exited": "Background task stopped"
+      "background_task_exited": "Background task stopped",
+      "mcp_unreachable": "MCP server unreachable"
     },
     "categoryHints": {
       "quota_exhausted": "A model call was refused because the user's quota is used up.",
       "call_failures": "The last 5 calls to one connector, database connector or MCP server all failed.",
       "login_locked": "An account's password sign-in was locked after repeated wrong passwords.",
       "retention_sweep": "The daily audit retention sweep finished, with what it removed.",
-      "background_task_exited": "A background loop of the service stopped while the service was running."
+      "background_task_exited": "A background loop of the service stopped while the service was running.",
+      "mcp_unreachable": "Connecting to one MCP server failed several times in a row (MCP_CONNECT_FAILURE_ALERT_THRESHOLD, default 3)."
     },
     "window": "At most once per {hours} h per subject",
     "errors": {

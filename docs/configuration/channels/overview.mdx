@@ -93,6 +93,7 @@ Channels belong to an organization. Alerts about the platform itself go elsewher
 | `login_locked` | An account's password sign-in is locked after repeated wrong passwords | once an hour per account |
 | `retention_sweep` | The daily audit retention sweep finished | once per 20 hours |
 | `background_task_exited` | A background loop of the service (scheduler, run supervisor, retention sweeper and others) stopped while the service was running | once an hour per loop |
+| `mcp_unreachable` | Connecting to one MCP server failed `MCP_CONNECT_FAILURE_ALERT_THRESHOLD` times in a row (default 3) | once an hour per server |
 
 The windows are aligned to the clock (UTC) and shared by every server process.
 

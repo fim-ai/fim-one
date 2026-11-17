@@ -10,7 +10,7 @@ deletes the token. Downgrade drops the table; the accounts the tokens acted
 through are left as they are.
 
 Revision ID: t11g4a1b2c3d
-Revises: t04m7a1b2c3d
+Revises: m4p1u2b3l4s5
 Create Date: 2026-11-17
 """
 
@@ -24,7 +24,7 @@ from alembic import op
 from fim_one.migrations.helpers import index_exists, table_exists
 
 revision: str = "t11g4a1b2c3d"
-down_revision: str | None = "t04m7a1b2c3d"
+down_revision: str | None = "m4p1u2b3l4s5"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

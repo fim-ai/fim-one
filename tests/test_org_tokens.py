@@ -505,6 +505,35 @@ class TestCalling:
             resp = await client.request(method, path, headers=h, json=body)
             assert resp.status_code == 404, (path, resp.text)
 
+    @pytest.mark.parametrize(
+        ("method", "path"),
+        [
+            ("POST", "/api/v1/agents/{agent}/invoke"),
+            ("POST", "/api/v1/agents/{agent}/invoke/async"),
+            ("POST", "/api/v1/agents/{agent}/invoke/stream"),
+            ("POST", "/api/v1/workflows/x/invoke"),
+            ("GET", "/api/v1/runs/x"),
+            ("POST", "/api/v1/runs/x/cancel"),
+            ("POST", "/api/mcp"),
+            ("GET", "/api/mcp"),
+            ("GET", "/api/tasks"),
+            ("POST", "/api/tasks/x/stop"),
+            ("POST", "/api/oauth2/mcp_server/x/authorize"),
+            ("GET", "/api/oauth2/mcp_server/x/status"),
+            ("PUT", "/api/knowledge-bases/x/documents/y/access"),
+        ],
+    )
+    async def test_the_newer_call_surfaces_refuse_it(
+        self, client: AsyncClient, world: World, method: str, path: str
+    ) -> None:
+        created = await _create(client, world)
+        resp = await client.request(
+            method, path.format(agent=world.agent), headers=_bearer(created["secret"]),
+            json={"input": "hi"},
+        )
+        assert resp.status_code in (401, 403), (path, resp.status_code, resp.text[:300])
+        assert resp.status_code != 200
+
     async def test_no_sse_ticket_for_a_token(self, client: AsyncClient, world: World) -> None:
         created = await _create(client, world)
         resp = await client.post("/api/chat/ticket", headers=_bearer(created["secret"]))
@@ -1090,12 +1119,20 @@ class TestTheTokensAccount:
         self, client: AsyncClient, world: World
     ) -> None:
         unit = await _unit(world.org, "A")
+        group = await _unit(world.org, "Reviewers")
+        async with create_session() as db:
+            row = await db.get(OrgUnit, group.id)
+            assert row is not None
+            row.unit_type = "group"
+            await db.commit()
         created = await _create(client, world)
         account = await _account(created["id"])
         for method, path, body in (
             ("PATCH", f"/api/orgs/{world.org}/members/{account}", {"role": "admin"}),
             ("DELETE", f"/api/orgs/{world.org}/members/{account}", None),
             ("PUT", f"/api/orgs/{world.org}/members/{account}/unit", {"unit_id": unit.id}),
+            ("PUT", f"/api/orgs/{world.org}/units/{group.id}/members/{account}", None),
+            ("DELETE", f"/api/orgs/{world.org}/units/{group.id}/members/{account}", None),
         ):
             resp = await client.request(method, path, headers=world.owner_h, json=body)
             assert resp.status_code == 409, (path, resp.text)
@@ -1166,7 +1203,7 @@ def test_the_migration_chains_on_the_single_line() -> None:
     script = ScriptDirectory(str(Path(fim_one.__file__).parent / "migrations"))
     (head,) = script.get_heads()
     revision = script.get_revision("t11g4a1b2c3d")
-    assert revision is not None and revision.down_revision == "t04m7a1b2c3d"
+    assert revision is not None and revision.down_revision == "m4p1u2b3l4s5"
     assert "t11g4a1b2c3d" in {r.revision for r in script.iterate_revisions(head, "base")}
 
 
@@ -1237,7 +1274,7 @@ def test_the_migration_runs_up_again_down_and_up(database_url: str) -> None:
     _alembic("upgrade", "head")
     assert _has_table(database_url)
     _alembic("upgrade", "head")
-    _alembic("downgrade", "t04m7a1b2c3d")
+    _alembic("downgrade", "m4p1u2b3l4s5")
     assert not _has_table(database_url)
     _alembic("upgrade", "head")
     assert _has_table(database_url)

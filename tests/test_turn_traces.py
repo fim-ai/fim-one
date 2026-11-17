@@ -777,6 +777,70 @@ class TestARealTurn:
         assert item["total_tokens"] == trace["usage"]["total_tokens"]
         assert len(item["message_ids"]) == 1
 
+    async def test_a_tool_call_logs_its_progress_and_how_it_ran(
+        self, app: FastAPI, world: World, script: list[Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.core.agent.types import Action, StepResult
+
+        conversation = await _conversation(world.ids["owner"], None)
+        real_run = ReActAgent.run
+
+        async def _run(self: Any, query: str, **kwargs: Any) -> Any:
+            report = kwargs["on_iteration"]
+            start = Action(type="tool_call", reasoning="r", tool_name="lookup", tool_args={}, tool_call_id="call-1")
+            report(1, start, None, None, None)
+            progress = Action(
+                type="tool_progress",
+                reasoning="",
+                tool_name="lookup",
+                tool_call_id="call-1",
+                progress={"message": "page 2 of 4", "fraction": 0.5},
+            )
+            report(1, progress, None, None, None)
+            done = StepResult(action=start, observation="found", elapsed=1.25, retries=1, result_chars=5)
+            report(1, start, "found", None, done)
+            return await real_run(self, query, **kwargs)
+
+        monkeypatch.setattr(ReActAgent, "run", _run)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
+            resp = await client.post(
+                "/api/react",
+                json={"q": "say pong", "conversation_id": conversation, "token": world.tokens["owner"]},
+            )
+        assert resp.status_code == 200 and "event: done" in resp.text, resp.text[-2000:]
+        # The stream carried the progress and the call's figures.
+        assert '"status": "progress"' in resp.text and "page 2 of 4" in resp.text
+        assert '"iter_elapsed": 1.25' in resp.text and '"retries": 1' in resp.text
+        await wait_for_writes()
+
+        for _ in range(100):
+            async with create_session() as db:
+                rows = (
+                    await db.execute(
+                        select(fim_one.db.models.ConversationEvent)
+                        .where(fim_one.db.models.ConversationEvent.conversation_id == conversation)
+                        .order_by(fim_one.db.models.ConversationEvent.seq)
+                    )
+                ).scalars().all()
+            if any(r.type == ce.TURN_ENDED for r in rows):
+                break
+            await asyncio.sleep(0.05)
+        by_type = {r.type: r for r in rows}
+        assert by_type[ce.TOOL_STARTED].payload["tool_call_id"] == "call-1"
+        assert by_type[ce.TOOL_PROGRESS].payload["fraction"] == 0.5
+        assert by_type[ce.TOOL_PROGRESS].payload["tool_source"] in (ce.TOOL_BUILTIN, ce.TOOL_UNREGISTERED)
+        finished = by_type[ce.TOOL_FINISHED].payload
+        assert finished["tool_call_id"] == "call-1"
+        assert finished["duration_ms"] == 1250 and finished["retries"] == 1 and finished["result_chars"] == 5
+        # Progress is not kept with the message: a replay shows the finished call.
+        message = by_type[ce.MESSAGE_ASSISTANT]
+        assert "page 2 of 4" not in str(message.payload)
+
+        end = by_type[ce.TURN_ENDED]
+        resp = await _get(app, f"/api/conversations/{conversation}/turns/{end.turn_id}", world.h("owner"))
+        tool = next(n for n in resp.json()["data"]["nodes"] if n["kind"] == "tool")
+        assert tool["attrs"]["retries"] == 1 and tool["attrs"]["progress"] == 0.5
+
     async def test_turn_started_names_the_organization_and_the_meter_the_turn(
         self, world: World
     ) -> None:

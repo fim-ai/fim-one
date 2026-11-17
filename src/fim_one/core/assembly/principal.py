@@ -142,6 +142,9 @@ Entry = Literal[
     "schedule",
     "trigger",
     "channel",
+    # The published API (``/api/v1``) and the MCP endpoint (``/api/mcp``).
+    "api",
+    "mcp",
 ]
 
 

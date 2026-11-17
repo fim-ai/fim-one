@@ -19,6 +19,7 @@ import {
   X,
   ShieldCheck,
   History,
+  Webhook,
   Loader2,
   RefreshCw,
   ScrollText,
@@ -36,8 +37,10 @@ import { OrgMcpHubSheet } from "@/components/settings/org-mcp-hub-sheet"
 import { OrgIdentityProvidersSheet } from "@/components/settings/org-identity-providers-sheet"
 import { OrgEmbedKeysSheet } from "@/components/settings/org-embed-keys-sheet"
 import { OrgTokensSheet } from "@/components/settings/org-tokens-sheet"
+import { OrgReviewWebhookSheet } from "@/components/settings/org-review-webhook-sheet"
 import {
   DepartmentsPanel,
+  MemberSetsPanel,
   OrgModelLimitsSheet,
   RolesPanel,
   useOrgUnits,
@@ -396,7 +399,7 @@ function MembersSheet({ open, onOpenChange, org, currentUserId }: MembersSheetPr
   const canManage = orgCan(org, "members.manage")
   const canPlace = orgCan(org, "departments.manage")
   const canSeeRoles = canManage || orgCan(org, "roles.manage")
-  const { units, reload: reloadUnits } = useOrgUnits(org.id, open && !isMarketOrg)
+  const { units, reload: reloadUnits } = useOrgUnits(org.id, open && !isMarketOrg, "department")
 
   const router = useRouter()
   const pathname = usePathname()
@@ -564,11 +567,19 @@ function MembersSheet({ open, onOpenChange, org, currentUserId }: MembersSheetPr
               <TabsList>
                 <TabsTrigger value="members">{t("tabMembers")}</TabsTrigger>
                 <TabsTrigger value="departments">{t("tabDepartments")}</TabsTrigger>
+                <TabsTrigger value="workspaces">{t("tabWorkspaces")}</TabsTrigger>
+                <TabsTrigger value="groups">{t("tabGroups")}</TabsTrigger>
                 {canSeeRoles && <TabsTrigger value="roles">{t("tabRoles")}</TabsTrigger>}
               </TabsList>
             )}
             <TabsContent value="departments" className="overflow-y-auto">
               <DepartmentsPanel org={org} canManage={canPlace} />
+            </TabsContent>
+            <TabsContent value="workspaces" className="overflow-y-auto">
+              <MemberSetsPanel org={org} kind="workspace" canManage={orgCan(org, "workspaces.manage")} />
+            </TabsContent>
+            <TabsContent value="groups" className="overflow-y-auto">
+              <MemberSetsPanel org={org} kind="group" canManage={orgCan(org, "groups.manage")} />
             </TabsContent>
             {canSeeRoles && (
               <TabsContent value="roles" className="overflow-y-auto">
@@ -1298,9 +1309,10 @@ interface OrgCardProps {
   onManageModelLimits: (org: UserOrg) => void
   onManageEmbedKeys: (org: UserOrg) => void
   onManageOrgTokens: (org: UserOrg) => void
+  onManageReviewWebhook: (org: UserOrg) => void
 }
 
-function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageReviews, onViewReviewHistory, onViewAuditLog, onViewAssetUsage, onViewMcpHub, onManageIdentityProviders, onManageModelLimits, onManageEmbedKeys, onManageOrgTokens }: OrgCardProps) {
+function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageReviews, onViewReviewHistory, onViewAuditLog, onViewAssetUsage, onViewMcpHub, onManageIdentityProviders, onManageModelLimits, onManageEmbedKeys, onManageReviewWebhook, onManageOrgTokens }: OrgCardProps) {
   const t = useTranslations("organizations")
   const tc = useTranslations("common")
 
@@ -1407,7 +1419,7 @@ function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageRevi
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {(orgCan(org, "members.manage") || orgCan(org, "departments.manage") || orgCan(org, "roles.manage")) && (
+          {(orgCan(org, "members.manage") || orgCan(org, "departments.manage") || orgCan(org, "roles.manage") || orgCan(org, "groups.manage") || orgCan(org, "workspaces.manage")) && (
             <DropdownMenuItem onClick={() => onManageMembers(org)}>
               <Users className="mr-2 h-4 w-4" />
               {t("manageMembers")}
@@ -1423,6 +1435,12 @@ function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageRevi
             <DropdownMenuItem onClick={() => onViewReviewHistory(org)}>
               <History className="mr-2 h-4 w-4" />
               {t("reviewHistory")}
+            </DropdownMenuItem>
+          )}
+          {orgCan(org, "reviews.manage") && (
+            <DropdownMenuItem onClick={() => onManageReviewWebhook(org)}>
+              <Webhook className="mr-2 h-4 w-4" />
+              {t("reviewWebhook")}
             </DropdownMenuItem>
           )}
           {orgCan(org, "audit.read") && (
@@ -1534,6 +1552,7 @@ export function OrganizationSettings() {
   const [modelLimitsTarget, setModelLimitsTarget] = useState<UserOrg | null>(null)
   const [embedTarget, setEmbedTarget] = useState<UserOrg | null>(null)
   const [orgTokensTarget, setOrgTokensTarget] = useState<UserOrg | null>(null)
+  const [reviewWebhookTarget, setReviewWebhookTarget] = useState<UserOrg | null>(null)
 
   const loadOrgs = useCallback(async () => {
     setLoading(true)
@@ -1649,6 +1668,7 @@ export function OrganizationSettings() {
               onManageModelLimits={setModelLimitsTarget}
               onManageEmbedKeys={setEmbedTarget}
               onManageOrgTokens={setOrgTokensTarget}
+              onManageReviewWebhook={setReviewWebhookTarget}
             />
           ))}
         </div>
@@ -1768,6 +1788,7 @@ export function OrganizationSettings() {
         open={identityTarget !== null}
         onClose={() => setIdentityTarget(null)}
         org={identityTarget}
+        canDirectorySync={identityTarget !== null && orgCan(identityTarget, "directory_sync.manage")}
       />
 
       {/* Embed keys sheet */}
@@ -1782,6 +1803,13 @@ export function OrganizationSettings() {
         open={orgTokensTarget !== null}
         onClose={() => setOrgTokensTarget(null)}
         org={orgTokensTarget}
+      />
+
+      {/* Review webhook sheet */}
+      <OrgReviewWebhookSheet
+        open={reviewWebhookTarget !== null}
+        onClose={() => setReviewWebhookTarget(null)}
+        org={reviewWebhookTarget}
       />
     </div>
   )
