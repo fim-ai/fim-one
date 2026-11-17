@@ -1,3 +1,5 @@
+import type { Locale } from "@/i18n/locales"
+
 export interface OAuthBindingInfo {
   provider: string
   /** The provider's display name; `provider` is the id of a configured one. */
@@ -14,7 +16,7 @@ export interface UserInfo {
   avatar: string | null
   is_admin: boolean
   system_instructions?: string | null
-  preferred_language?: "auto" | "en" | "zh" | "ja" | "ko" | "de" | "fr"
+  preferred_language?: "auto" | Locale
   timezone?: string | null
   oauth_provider?: string | null
   email?: string | null

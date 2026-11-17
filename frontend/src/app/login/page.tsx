@@ -21,6 +21,7 @@ import { authApi, ApiError, type SignInProvider } from "@/lib/api"
 import { getErrorMessage } from "@/lib/error-utils"
 import { toast } from "sonner"
 import { useTheme } from "next-themes"
+import { LANGUAGE_OPTIONS, siteLocale } from "@/i18n/locales"
 
 /** Where the organization slug of `/login?org=` is kept for the tab. */
 const SSO_ORG_KEY = "fim_sso_org"
@@ -40,16 +41,6 @@ const SSO_ERROR_KEYS: Record<string, string> = {
   sso_signup_limited: "ssoSignupLimited",
   account_disabled: "accountDisabled",
 }
-
-const LANGUAGE_OPTIONS = [
-  { value: "auto", label: "Auto" },
-  { value: "en", label: "English" },
-  { value: "zh", label: "中文" },
-  { value: "ja", label: "日本語" },
-  { value: "ko", label: "한국어" },
-  { value: "de", label: "Deutsch" },
-  { value: "fr", label: "Français" },
-]
 
 function LoginPageInner() {
   const t = useTranslations("auth")
@@ -1380,7 +1371,7 @@ function LoginPageInner() {
         {/* Footer links — locale-aware */}
         <div className="absolute bottom-10 left-0 right-0 flex justify-center gap-4">
           <a
-            href={`https://one.fim.ai/${locale}/privacy`}
+            href={`https://one.fim.ai/${siteLocale(locale)}/privacy`}
             target="_blank"
             rel="noopener noreferrer"
             className="text-xs text-muted-foreground hover:text-foreground transition-colors"
@@ -1388,7 +1379,7 @@ function LoginPageInner() {
             {t("privacyPolicy")}
           </a>
           <a
-            href={`https://one.fim.ai/${locale}/terms`}
+            href={`https://one.fim.ai/${siteLocale(locale)}/terms`}
             target="_blank"
             rel="noopener noreferrer"
             className="text-xs text-muted-foreground hover:text-foreground transition-colors"
