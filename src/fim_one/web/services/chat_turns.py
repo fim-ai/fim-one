@@ -71,7 +71,7 @@ from fim_one.core.conversation_events import (
     TurnEventRecorder,
     append_events,
 )
-from fim_one.core.utils import cancel_requested
+from fim_one.core.utils import cancel_requested, spawn_background
 from fim_one.core.workflow.run_service import WORKER_ID, db_now, db_seconds_ago
 from fim_one.web.exceptions import AppError
 
@@ -312,7 +312,52 @@ async def open_turn(
     one too many for the user. ``None`` when the record could not be
     written for another reason (the database is failing): the turn then
     runs as before records existed, tied to its connection.
+
+    The admission runs in a task of its own: a caller cancelled half-way
+    (its client went away) does not leave the transaction that holds the
+    admission's lock open, and a record that was inserted all the same is
+    closed again.
     """
+    task = asyncio.ensure_future(
+        _admit(
+            conversation_id=conversation_id,
+            user_id=user_id,
+            mode=mode,
+            keep_running=keep_running,
+            turn_id=turn_id,
+            agent_id=agent_id,
+        )
+    )
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        task.add_done_callback(_abandon_admission)
+        raise
+
+
+def _abandon_admission(task: asyncio.Task[TurnHandle | None]) -> None:
+    """The caller of an admission went away: close the record it inserted, if any."""
+    if task.cancelled() or task.exception() is not None:
+        return
+    handle = task.result()
+    if handle is not None:
+        _forget(handle)
+        spawn_background(
+            _close_record(handle.turn_id, STATUS_INTERRUPTED, None),
+            name=f"chat-turn-abandoned-{handle.turn_id}",
+        )
+
+
+async def _admit(
+    *,
+    conversation_id: str,
+    user_id: str,
+    mode: str,
+    keep_running: bool,
+    turn_id: str,
+    agent_id: str | None,
+) -> TurnHandle | None:
+    """The body of :func:`open_turn`."""
     from sqlalchemy import func, insert, select
     from sqlalchemy.exc import IntegrityError
 

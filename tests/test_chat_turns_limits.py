@@ -448,3 +448,41 @@ class TestTurnsThatMayNoLongerRun:
 
         assert await chat_turns.ChatTurnSupervisor().beat() == [turn_id]
         await self._closed_because(conversation_id, turn_id, "time_limit")
+
+
+class TestAnAdmissionWhoseCallerLeaves:
+    async def test_the_record_it_inserted_is_closed(
+        self, usage: Usage, alice: User, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        conversation = await usage.conversation(alice)
+        locked = asyncio.Event()
+        real_lock = chat_turns._lock_admission
+
+        async def slow_lock(*args: Any) -> None:
+            await real_lock(*args)
+            locked.set()
+            await asyncio.sleep(0.2)  # the caller is cancelled meanwhile
+
+        monkeypatch.setattr(chat_turns, "_lock_admission", slow_lock)
+        caller = asyncio.create_task(
+            chat_turns.open_turn(
+                conversation_id=conversation.id,
+                user_id=alice.id,
+                mode="react",
+                keep_running=True,
+                turn_id="left-behind",
+            )
+        )
+        await asyncio.wait_for(locked.wait(), 30)
+        caller.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await caller
+
+        async def closed() -> bool:
+            try:
+                return (await record("left-behind")).status == "interrupted"
+            except Exception:
+                return False
+
+        await until(closed, "the abandoned record to be closed")
+        assert chat_turns.local_turn("left-behind") is None
