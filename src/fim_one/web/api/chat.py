@@ -96,6 +96,7 @@ from fim_one.core.conversation_events import (
     TURN_STARTED,
     TurnEventRecorder,
     enter_turn,
+    tool_source,
     inject_is_waiting,
     message_payload,
     record_event,
@@ -311,6 +312,17 @@ def _open_turn_events(
 
 def _turn_recorder(sse_events: list[dict[str, Any]]) -> TurnEventRecorder | None:
     return getattr(sse_events, "recorder", None)
+
+
+def _note_tool_sources(sse_events: list[dict[str, Any]], tools: ToolRegistry) -> None:
+    """Have the turn's tool call events say where each tool comes from.
+
+    Looked up when the call is logged: the agent adds tools of its own to
+    the same registry once it starts.
+    """
+    recorder = _turn_recorder(sse_events)
+    if recorder is not None:
+        recorder.tool_source = lambda name: tool_source(tools.get(name))
 
 
 def _end_turn_events(sse_events: list[dict[str, Any]]) -> None:
@@ -3382,6 +3394,7 @@ async def _react_turn_metered(
 
     async def generate(sse_events: list[dict[str, Any]]) -> AsyncGenerator[str, None]:
         t0 = time.time()
+        _note_tool_sources(sse_events, tools)
         yield _emit(sse_events, "step", {"type": "thinking", "status": "start", "iteration": 1})
 
         # -- MCP connection (must happen inside generator for anyio cancel scope) --
@@ -4630,6 +4643,7 @@ async def _dag_turn_metered(
 
     async def generate(sse_events: list[dict[str, Any]]) -> AsyncGenerator[str, None]:
         t0 = time.time()
+        _note_tool_sources(sse_events, tools)
 
         # -- MCP connection (must happen inside generator for anyio cancel scope) --
         dag_user_mcp_client = await agent_runtime.connect_mcp(tools, agent_cfg)

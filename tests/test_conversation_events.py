@@ -699,6 +699,8 @@ class TestTurnsAreLogged:
             "iteration": 1,
             "tool_name": "lookup",
             "tool_args": {"text": "hello"},
+            # Not one of the turn's tools: the model named it.
+            "tool_source": "unregistered",
         }
         assert started.seq < finished.seq and not started.truncated
         # A long tool result is in the log as a preview, marked as cut.
