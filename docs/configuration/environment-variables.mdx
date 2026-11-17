@@ -259,6 +259,7 @@ Comma-separated names of guardrails that inspect the *content* of input or outpu
 |---|---|---|---|
 | `WORKSPACE_OFFLOAD_THRESHOLD` | No | `8000` | When a tool output exceeds this many characters, it is saved to a workspace file and a truncated preview is injected into the conversation context |
 | `WORKSPACE_PREVIEW_CHARS` | No | `2000` | Number of preview characters to include in truncated workspace references |
+| `WORKSPACE_OFFLOAD_MAX_CHARS` | No | `10000000` | Most characters of one tool result saved to a workspace file; a longer result is saved up to this length with a note at the end. `0` = no limit |
 | `WORKSPACE_CLEANUP_MAX_HOURS` | No | `72` | Workspace files older than this many hours are eligible for automatic cleanup |
 
 ### System
