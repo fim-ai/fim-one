@@ -667,6 +667,7 @@ export function OrgModelLimitsSheet({ open, onClose, org }: ModelLimitsSheetProp
   const t = useTranslations("organizations")
   const tc = useTranslations("common")
   const { units } = useOrgUnits(org?.id ?? null, open)
+  const enabled = !!org?.model_limits_enabled
   const [models, setModels] = useState<OrgModelLimit[]>([])
   const [loading, setLoading] = useState(false)
   const [editing, setEditing] = useState<OrgModelLimit | null>(null)
@@ -718,6 +719,11 @@ export function OrgModelLimitsSheet({ open, onClose, org }: ModelLimitsSheetProp
             <SheetDescription>{t("modelLimitsDescription")}</SheetDescription>
           </SheetHeader>
           <div className="flex-1 overflow-y-auto px-4 pb-6">
+            {!enabled && (
+              <div className="mb-3 rounded-md border border-amber-400/40 bg-amber-500/5 p-3">
+                <p className="text-sm text-amber-600 dark:text-amber-400">{t("modelLimitsOff")}</p>
+              </div>
+            )}
             {loading ? (
               <p className="text-sm text-muted-foreground py-4 text-center">{tc("loading")}</p>
             ) : models.length === 0 ? (
@@ -744,6 +750,7 @@ export function OrgModelLimitsSheet({ open, onClose, org }: ModelLimitsSheetProp
                           : t("modelLimitDepartments", { count: m.unit_ids.length })}
                       </td>
                       <td className="py-2 text-right">
+                        {enabled && (
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button variant="ghost" size="icon" className="h-7 w-7 p-0">
@@ -760,6 +767,7 @@ export function OrgModelLimitsSheet({ open, onClose, org }: ModelLimitsSheetProp
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
+                        )}
                       </td>
                     </tr>
                   ))}

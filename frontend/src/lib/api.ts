@@ -2001,7 +2001,7 @@ export const adminApi = {
   // --- Organizations (regular CRUD) ---
   createOrganization: (data: { name: string; description?: string; icon?: string; review_agents?: boolean; review_connectors?: boolean; review_kbs?: boolean; review_mcp_servers?: boolean; review_workflows?: boolean; review_skills?: boolean }) =>
     apiFetch<AdminOrganization>('/api/orgs', { method: 'POST', body: JSON.stringify(data) }),
-  updateOrganization: (orgId: string, data: { name?: string; description?: string; icon?: string; review_agents?: boolean; review_connectors?: boolean; review_kbs?: boolean; review_mcp_servers?: boolean; review_workflows?: boolean; review_skills?: boolean }) =>
+  updateOrganization: (orgId: string, data: { name?: string; description?: string; icon?: string; review_agents?: boolean; review_connectors?: boolean; review_kbs?: boolean; review_mcp_servers?: boolean; review_workflows?: boolean; review_skills?: boolean; model_limits_enabled?: boolean }) =>
     apiFetch<AdminOrganization>(`/api/admin/organizations/${orgId}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteOrganization: (orgId: string) =>
     apiFetch(`/api/orgs/${orgId}`, { method: 'DELETE' }),
@@ -2377,6 +2377,8 @@ export interface UserOrg {
   role_name?: string | null
   /** The permission points the user holds in this org. */
   permissions?: OrgPermission[]
+  /** Whether a platform administrator switched this org's model limits on. */
+  model_limits_enabled?: boolean
   review_agents: boolean
   review_connectors: boolean
   review_kbs: boolean
@@ -2424,6 +2426,7 @@ export type OrgPermission =
   | "mcp_hub.read"
   | "identity_providers.manage"
   | "channels.manage"
+  | "embed_keys.manage"
 
 /** Whether *org* grants the current user *point* (built-in role fallback for older responses). */
 export function orgCan(org: UserOrg, point: OrgPermission): boolean {
