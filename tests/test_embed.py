@@ -566,6 +566,38 @@ class TestTokenExchange:
         )
         assert resp.status_code in (400, 401, 403, 422)
 
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {"user_id": "ali\x00ce"},
+            {"user_id": "ali\nce"},
+            {"user_id": "alice", "display_name": "A\x1b[31m"},
+        ],
+    )
+    async def test_control_characters_in_the_host_user_are_refused(
+        self, client: AsyncClient, world: World, body: dict[str, Any]
+    ) -> None:
+        key = await _key(client, world)
+        resp = await client.post("/api/embed/token", headers=_bearer(key["secret"]), json=body)
+        assert resp.status_code == 422
+
+    async def test_a_paid_only_instance_does_not_create_accounts(
+        self, client: AsyncClient, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.web.api import embed as embed_api
+
+        async def _paid_only(_db: Any) -> str:
+            return "paid_only"
+
+        key = await _key(client, world)
+        await _token(client, key["secret"], "existing")
+        monkeypatch.setattr(embed_api, "get_access_model", _paid_only)
+        resp = await client.post("/api/embed/token", headers=_bearer(key["secret"]), json={"user_id": "new"})
+        assert resp.status_code == 403
+        assert resp.json()["error_code"] == "embed_signup_paid_only"
+        # An account that exists already still gets its token.
+        await _token(client, key["secret"], "existing")
+
     async def test_accounts_per_organization_are_capped_across_keys(
         self, client: AsyncClient, world: World, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1096,6 +1128,24 @@ class TestEmbeddedTurn:
             assert resp.json()["error_code"] == "sensitive_word_blocked"
         assert llm_calls["loops"] == []
 
+    async def test_an_agent_republished_to_another_organization_leaves_the_key(
+        self, client: AsyncClient, world: World, llm_calls: dict[str, Any]
+    ) -> None:
+        key = await _key(client, world)
+        token = (await _token(client, key["secret"]))["token"]
+        conv = await _new(client, token, world.agent, None)
+        other_owner, _ = await _user()
+        other_org = await _org(other_owner)
+        async with create_session() as db:
+            agent = await db.get(Agent, world.agent)
+            assert agent is not None
+            agent.org_id = other_org
+            await db.commit()
+        data = (await client.get("/api/embed/session", headers=_bearer(token))).json()["data"]
+        assert data["agents"] == []
+        assert (await _react(client, token, conv["id"], world.agent)).status_code in (404, 409)
+        assert llm_calls["loops"] == []
+
     async def test_an_unbound_agent_or_no_agent_or_another_agents_conversation_is_refused(
         self, client: AsyncClient, world: World, llm_calls: dict[str, Any]
     ) -> None:
@@ -1192,58 +1242,6 @@ class TestEmbeddedTurn:
         assert (scope.user_id, scope.org_id) == ("u", "org-of-key")
 
 
-# ---------------------------------------------------------------------------
-# Account deletion
-# ---------------------------------------------------------------------------
-
-
-class TestDeletion:
-    async def test_deleting_the_account_leaves_no_embed_rows(
-        self, client: AsyncClient, world: World
-    ) -> None:
-        key = await _key(client, world)
-        token = (await _token(client, key["secret"]))["token"]
-        await _new(client, token, world.agent, REF)
-        uid = await _embed_user({"embed_key_id": key["id"]})
-        async with create_session() as db:
-            purged = await purge_user_data(db, uid)
-            await db.commit()
-        purged.remove_files()
-        async with create_session() as db:
-            for model, column in (
-                (EmbedGrant, EmbedGrant.user_id),
-                (ExternalIdentity, ExternalIdentity.user_id),
-                (Conversation, Conversation.user_id),
-                (ResourceSubscription, ResourceSubscription.user_id),
-                (OrgMembership, OrgMembership.user_id),
-            ):
-                left = (await db.execute(select(model).where(column == uid))).scalars().all()
-                assert left == [], model
-        assert (await client.get("/api/embed/session", headers=_bearer(token))).status_code == 401
-        # The host's user comes back as a new account.
-        again = await _token(client, key["secret"])
-        assert await _embed_user(again) != uid
-
-    async def test_deleting_the_keys_creator_keeps_the_key(
-        self, client: AsyncClient, world: World
-    ) -> None:
-        creator, creator_h = await _user()
-        await _member(world.org, creator, role="admin")
-        resp = await client.post(
-            "/api/embed-keys",
-            headers=creator_h,
-            json={"org_id": world.org, "name": "k", "agent_ids": [world.agent], "allowed_origins": [HOST]},
-        )
-        key_id = resp.json()["data"]["id"]
-        async with create_session() as db:
-            purged = await purge_user_data(db, creator)
-            await db.commit()
-        purged.remove_files()
-        async with create_session() as db:
-            row = await db.get(EmbedKey, key_id)
-            assert row is not None and row.created_by is None
-
-
 class TestDatabaseConnectorsUnderADeclaration:
     async def test_an_action_level_declaration_gives_only_those_operations(
         self, client: AsyncClient, world: World
@@ -1301,6 +1299,58 @@ class TestDatabaseConnectorsUnderADeclaration:
             assert await names({"web_search"}, mode) == []
         assert len(await names({f"connector:{db_id}"}, "legacy")) == 3
         assert len(await names(None, "progressive")) == 1
+
+
+# ---------------------------------------------------------------------------
+# Account deletion
+# ---------------------------------------------------------------------------
+
+
+class TestDeletion:
+    async def test_deleting_the_account_leaves_no_embed_rows(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        key = await _key(client, world)
+        token = (await _token(client, key["secret"]))["token"]
+        await _new(client, token, world.agent, REF)
+        uid = await _embed_user({"embed_key_id": key["id"]})
+        async with create_session() as db:
+            purged = await purge_user_data(db, uid)
+            await db.commit()
+        purged.remove_files()
+        async with create_session() as db:
+            for model, column in (
+                (EmbedGrant, EmbedGrant.user_id),
+                (ExternalIdentity, ExternalIdentity.user_id),
+                (Conversation, Conversation.user_id),
+                (ResourceSubscription, ResourceSubscription.user_id),
+                (OrgMembership, OrgMembership.user_id),
+            ):
+                left = (await db.execute(select(model).where(column == uid))).scalars().all()
+                assert left == [], model
+        assert (await client.get("/api/embed/session", headers=_bearer(token))).status_code == 401
+        # The host's user comes back as a new account.
+        again = await _token(client, key["secret"])
+        assert await _embed_user(again) != uid
+
+    async def test_deleting_the_keys_creator_keeps_the_key(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        creator, creator_h = await _user()
+        await _member(world.org, creator, role="admin")
+        resp = await client.post(
+            "/api/embed-keys",
+            headers=creator_h,
+            json={"org_id": world.org, "name": "k", "agent_ids": [world.agent], "allowed_origins": [HOST]},
+        )
+        key_id = resp.json()["data"]["id"]
+        async with create_session() as db:
+            purged = await purge_user_data(db, creator)
+            await db.commit()
+        purged.remove_files()
+        async with create_session() as db:
+            row = await db.get(EmbedKey, key_id)
+            assert row is not None and row.created_by is None
 
 
 # ---------------------------------------------------------------------------

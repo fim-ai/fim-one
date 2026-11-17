@@ -21,7 +21,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import case, delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -51,6 +51,7 @@ from fim_one.web.embed import (
 from fim_one.web.exceptions import AppError
 from fim_one.web.schemas.common import ApiResponse, PaginatedResponse
 from fim_one.web.schemas.conversation import normalize_business_ref
+from fim_one.web.services.billing_flag import ACCESS_MODEL_PAID_ONLY, get_access_model
 from fim_one.web.services.default_plan import get_default_plan_id
 from fim_one.web.services.identity import find_identity, link_identity
 
@@ -98,6 +99,12 @@ class TokenRequest(BaseModel):
     display_name: str | None = Field(default=None, max_length=100)
     permissions: DeclaredPermissions | None = None
 
+    @field_validator("user_id", "display_name")
+    @classmethod
+    def _no_control_characters(cls, value: str | None) -> str | None:
+        return None if value is None else _plain(value)
+
+
 # One lock per organization in this process: new accounts of one
 # organization are counted and created one at a time (SQLite, and PostgreSQL
 # within a worker). Across workers the organization's row is locked too.
@@ -108,6 +115,12 @@ def _org_lock(org_id: str) -> asyncio.Lock:
     if len(_ORG_LOCKS) > 10_000:
         _ORG_LOCKS.clear()
     return _ORG_LOCKS.setdefault(org_id, asyncio.Lock())
+
+
+def _plain(value: str) -> str:
+    if any(ch != " " and not ch.isprintable() for ch in value):
+        raise ValueError("must not contain control characters")
+    return value
 
 
 def _key_secret(request: Request) -> str:
@@ -201,6 +214,13 @@ async def _host_user(
             status_code=403,
             detail="This embed key may not create accounts; a platform administrator "
             "has to allow it",
+        )
+    if await get_access_model(db) == ACCESS_MODEL_PAID_ONLY:
+        # A new account would have no plan, and every turn would be refused.
+        raise AppError(
+            "embed_signup_paid_only",
+            status_code=403,
+            detail="This instance sells access by plan; an embed key cannot create accounts",
         )
     # Counted and created under the organization's lock (held to the commit):
     # requests that arrive together see each other's accounts.

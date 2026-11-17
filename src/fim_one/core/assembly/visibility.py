@@ -268,7 +268,9 @@ def _host_refusal(kind: ResourceKind, row: Any, principal: Principal) -> Assembl
     if grant is None:
         return None
     if kind is ResourceKind.AGENT:
-        if row.id not in grant.agent_ids:
+        # One of the key's agents, and still its organization's: an agent
+        # republished elsewhere leaves the key.
+        if row.id not in grant.agent_ids or getattr(row, "org_id", None) != grant.org_id:
             return _not_found(kind, row.id)
         return None
     allowed = True
