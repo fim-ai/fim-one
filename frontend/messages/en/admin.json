@@ -134,6 +134,7 @@
     "usageQuota": "Usage / Quota",
     "registered": "Registered",
     "you": "You",
+    "orgTokenAccount": "Organization token",
     "online": "Online",
     "offline": "Offline",
     "onlineStatus": "Session",

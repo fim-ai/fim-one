@@ -213,7 +213,7 @@ function TokenFormDialog({ open, onOpenChange, initial, orgId, options, onSaved 
       } else if (err instanceof ApiError && err.errorCode === "org_token_limit_too_high") {
         const field = err.errorArgs.field === "max_concurrent" ? "concurrent" : "rpm"
         setFieldErrors({ [field]: getErrorMessage(err, tError) })
-      } else if (err instanceof ApiError && err.errorCode === "org_unit_not_found") {
+      } else if (err instanceof ApiError && (err.errorCode === "org_unit_not_found" || err.errorCode === "org_token_unit_out_of_reach")) {
         setFieldErrors({ unit: getErrorMessage(err, tError) })
       } else {
         toast.error(getErrorMessage(err, tError))

@@ -9,6 +9,8 @@ export interface AdminUser {
   has_active_session: boolean
   monthly_tokens: number
   token_quota: number | null
+  /** The account an organization token acts through; no person signs in to it. */
+  is_org_token_account?: boolean
 }
 
 export interface IntegrationHealth {
