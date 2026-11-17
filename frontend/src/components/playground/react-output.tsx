@@ -712,6 +712,11 @@ function StepCard({ step, duration, displayIteration, stepTitle, showEmptyMarker
     loading: step.status === "start",
     content_type: step.content_type,
     artifacts: step.artifacts,
+    progressMessage: step.message,
+    progressFraction: step.fraction,
+    retries: step.retries,
+    timedOut: step.timed_out,
+    cancelled: step.cancelled,
   }
 
   return <IterationCard data={iterData} variant="card" defaultCollapsed={true} />

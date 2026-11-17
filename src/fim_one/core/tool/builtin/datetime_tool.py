@@ -22,6 +22,10 @@ class DateTimeTool(BaseTool):
         return "datetime"
 
     @property
+    def read_only(self) -> bool:
+        return True
+
+    @property
     def category(self) -> str:
         return "general"
 

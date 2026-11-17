@@ -8,5 +8,6 @@ sites never assemble injected text themselves (``CLAUDE.md``,
 from __future__ import annotations
 
 from .host_page import HostPageContext
+from .tool_notices import ToolCallStoppedNotice, ToolOutputInlineNotice
 
-__all__ = ["HostPageContext"]
+__all__ = ["HostPageContext", "ToolCallStoppedNotice", "ToolOutputInlineNotice"]

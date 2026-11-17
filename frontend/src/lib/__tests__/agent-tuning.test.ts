@@ -6,6 +6,7 @@ import {
   parseWholeNumber,
   storedNumber,
   storedReasoningEffort,
+  storedToolErrorPolicy,
   withValue,
 } from "@/lib/agent-tuning"
 import messages from "../../../messages/en/agents.json"
@@ -45,6 +46,8 @@ describe("stored values", () => {
     expect(storedNumber(0.5)).toBe(0.5)
     expect(storedReasoningEffort("max")).toBeNull()
     expect(storedReasoningEffort("off")).toBe("off")
+    expect(storedToolErrorPolicy("stop")).toBeNull()
+    expect(storedToolErrorPolicy("cancel")).toBe("cancel")
   })
 
   it("withValue removes a key set to null and leaves the original", () => {

@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable, Coroutine
 from typing import Any
 
 from fim_one.core.assembly.mcp_address import strip_url_secrets
-from fim_one.core.tool.base import BaseTool
+from fim_one.core.tool.base import BaseTool, progress_reporter
 from fim_one.core.tool.truncation import truncate_tool_output
 
 logger = logging.getLogger(__name__)
@@ -77,6 +77,7 @@ class MCPToolAdapter(BaseTool):
             "inputSchema", {"type": "object", "properties": {}}
         )
         self._original_name: str = tool_def["name"]
+        self._read_only = tool_def.get("readOnly") is True
         self._call_fn = call_fn
         self._on_call_complete: Callable[..., Awaitable[None]] | None = None
         self._server_id: str | None = None
@@ -120,6 +121,11 @@ class MCPToolAdapter(BaseTool):
         return "mcp"
 
     @property
+    def read_only(self) -> bool:
+        """What the server declared (``readOnlyHint``); a write when it did not."""
+        return self._read_only
+
+    @property
     def description(self) -> str:
         return self._description or ""
 
@@ -133,7 +139,21 @@ class MCPToolAdapter(BaseTool):
         success = False
         error_message: str | None = None
         try:
-            result = await self._call_fn(self._original_name, kwargs)
+            reporter = progress_reporter()
+            if reporter is None:
+                result = await self._call_fn(self._original_name, kwargs)
+            else:
+                _report = reporter
+
+                async def _on_progress(
+                    progress: float, total: float | None, message: str | None
+                ) -> None:
+                    fraction = progress / total if total else None
+                    _report(message, fraction)
+
+                result = await self._call_fn(
+                    self._original_name, kwargs, progress_callback=_on_progress
+                )
             output = self._extract_text(result)
             success = not _result_is_error(result)
             if not success:

@@ -32,11 +32,14 @@ import {
   REASONING_EFFORTS,
   RESPONSE_STYLES,
   RESPONSE_STYLE_PRESETS,
+  TOOL_ERROR_POLICIES,
   type ReasoningEffort,
+  type ToolErrorPolicy,
   matchResponseStyle,
   parseWholeNumber,
   storedNumber,
   storedReasoningEffort,
+  storedToolErrorPolicy,
   withValue,
 } from "@/lib/agent-tuning"
 
@@ -50,6 +53,11 @@ const REASONING_LABEL_KEYS: Record<ReasoningEffort, string> = {
   low: "tuning.reasoningLow",
   medium: "tuning.reasoningMedium",
   high: "tuning.reasoningHigh",
+}
+
+const TOOL_ERROR_POLICY_LABEL_KEYS: Record<ToolErrorPolicy, string> = {
+  continue: "tuning.toolErrorContinue",
+  cancel: "tuning.toolErrorCancel",
 }
 
 // Ordered: general first → common tools → advanced/specialized
@@ -131,6 +139,7 @@ export function AgentSettingsForm({
   const [maxOutputTokens, setMaxOutputTokens] = useState<string>("")
   const [maxIterations, setMaxIterations] = useState<string>("")
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort | null>(null)
+  const [toolErrorPolicy, setToolErrorPolicy] = useState<ToolErrorPolicy | null>(null)
   const [kbTopK, setKbTopK] = useState<string>("")
   // The deployment's tool-round limit; an agent can only lower it.
   const maxIterationsLimit = agent?.max_iterations_limit ?? MAX_ITERATIONS_DEFAULT_LIMIT
@@ -203,6 +212,7 @@ export function AgentSettingsForm({
       setMaxOutputTokens(storedWholeText(agent.model_config_json?.max_output_tokens))
       setMaxIterations(storedWholeText(agent.model_config_json?.max_iterations))
       setReasoningEffort(storedReasoningEffort(agent.model_config_json?.reasoning_effort))
+      setToolErrorPolicy(storedToolErrorPolicy(agent.model_config_json?.tool_error_policy))
       setKbTopK(storedWholeText(agent.grounding_config?.top_k))
       setSandboxMemory(agent.sandbox_config?.memory ?? "")
       setSandboxCpu(agent.sandbox_config?.cpu != null ? String(agent.sandbox_config.cpu) : "")
@@ -344,6 +354,7 @@ export function AgentSettingsForm({
       maxOutputTokens !== storedWholeText(agent.model_config_json?.max_output_tokens) ||
       maxIterations !== storedWholeText(agent.model_config_json?.max_iterations) ||
       reasoningEffort !== storedReasoningEffort(agent.model_config_json?.reasoning_effort) ||
+      toolErrorPolicy !== storedToolErrorPolicy(agent.model_config_json?.tool_error_policy) ||
       kbTopK !== storedWholeText(agent.grounding_config?.top_k) ||
       sandboxMemory !== (agent.sandbox_config?.memory ?? "") ||
       sandboxCpu !== (agent.sandbox_config?.cpu != null ? String(agent.sandbox_config.cpu) : "") ||
@@ -359,7 +370,7 @@ export function AgentSettingsForm({
       approvalChannelId !== (agent.approval_channel_id || "") ||
       suggestFollowups !== (agent.suggest_followups === true)
     onDirtyChange(dirty)
-  }, [agent, name, icon, description, instructions, executionMode, toolCategories, suggestedPrompts, selectedKBs, selectedConnectors, selectedMCPServers, confidenceThreshold, temperature, topP, maxOutputTokens, maxIterations, reasoningEffort, kbTopK, sandboxMemory, sandboxCpu, sandboxTimeout, selectedModelConfigId, selectedFastModelConfigId, compactInstructions, notifyOnComplete, notifyChannelId, confirmationMode, confirmationApproverScope, requireConfirmationForAll, approvalChannelId, suggestFollowups, onDirtyChange])
+  }, [agent, name, icon, description, instructions, executionMode, toolCategories, suggestedPrompts, selectedKBs, selectedConnectors, selectedMCPServers, confidenceThreshold, temperature, topP, maxOutputTokens, maxIterations, reasoningEffort, toolErrorPolicy, kbTopK, sandboxMemory, sandboxCpu, sandboxTimeout, selectedModelConfigId, selectedFastModelConfigId, compactInstructions, notifyOnComplete, notifyChannelId, confirmationMode, confirmationApproverScope, requireConfirmationForAll, approvalChannelId, suggestFollowups, onDirtyChange])
 
   // Advanced settings that hold something other than their default: the
   // Simple view says how many, so they are not changed unseen.
@@ -369,6 +380,7 @@ export function AgentSettingsForm({
     maxOutputTokens.trim() !== "",
     maxIterations.trim() !== "",
     reasoningEffort != null,
+    toolErrorPolicy != null,
     sandboxMemory !== "" || sandboxCpu !== "" || sandboxTimeout !== "",
     selectedKBs.length > 0 && kbTopK.trim() !== "",
     selectedKBs.length > 0 && confidenceThreshold != null,
@@ -459,6 +471,7 @@ export function AgentSettingsForm({
       merged = withValue(merged, "max_output_tokens", maxOutputValue)
       merged = withValue(merged, "max_iterations", maxIterationsValue)
       merged = withValue(merged, "reasoning_effort", reasoningEffort)
+      merged = withValue(merged, "tool_error_policy", toolErrorPolicy)
       if (temperature != null) {
         merged.temperature = temperature
       } else {
@@ -908,6 +921,30 @@ export function AgentSettingsForm({
                     {REASONING_EFFORTS.map((effort) => (
                       <SelectItem key={effort} value={effort}>
                         {t(REASONING_LABEL_KEYS[effort])}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* What a failed tool call does to the rest of its step */}
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">{t("tuning.toolErrorPolicy")}</label>
+                <p className="text-xs text-muted-foreground">{t("tuning.toolErrorPolicyDescription")}</p>
+                <Select
+                  value={toolErrorPolicy ?? "__default__"}
+                  onValueChange={(v) =>
+                    setToolErrorPolicy(v === "__default__" ? null : (v as ToolErrorPolicy))
+                  }
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__default__">{t("tuning.toolErrorDefault")}</SelectItem>
+                    {TOOL_ERROR_POLICIES.map((policy) => (
+                      <SelectItem key={policy} value={policy}>
+                        {t(TOOL_ERROR_POLICY_LABEL_KEYS[policy])}
                       </SelectItem>
                     ))}
                   </SelectContent>

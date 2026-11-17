@@ -10,8 +10,9 @@ What a node is made of:
 
 - ``model``: ``model.started`` to ``model.finished`` (one step of the
   ReAct loop, by its iteration).
-- ``tool``: ``tool.started`` to ``tool.finished`` (by step, iteration and
-  tool name, first in first out).
+- ``tool``: ``tool.started`` to ``tool.finished`` (by the call's id when
+  the events carry one; otherwise by step, iteration and tool name, first
+  in first out). ``tool.progress`` in between sets how far along it is.
 - ``step``: ``step.started`` to ``step.finished`` (a plan step, by its id).
 - ``phase``: ``phase.changed`` with ``status`` start to done (planning,
   executing, analyzing; one per round), or a moment (tool selection,
@@ -238,6 +239,7 @@ class _Builder:
         self.roots: list[_Node] = []
         self.models: dict[tuple[Any, Any], _Node] = {}
         self.tools: dict[tuple[Any, Any, Any], list[_Node]] = {}
+        self.tool_calls: dict[tuple[Any, str], _Node] = {}
         self.open_tools: list[_Node] = []
         self.steps: dict[str, list[_Node]] = {}
         self.last_step: dict[str, _Node] = {}
@@ -352,16 +354,42 @@ class _Builder:
                 raw=str(payload.get("tool_name")),
             )
             self._content(made, input=payload.get("tool_args"))
-            key = (_key(step_id), _key(payload.get("iteration")), _key(payload.get("tool_name")))
-            self.tools.setdefault(key, []).append(made)
+            call_id = _ident(payload.get("tool_call_id"))
+            if call_id is not None:
+                self.tool_calls[(_key(step_id), call_id)] = made
+            else:
+                key = (_key(step_id), _key(payload.get("iteration")), _key(payload.get("tool_name")))
+                self.tools.setdefault(key, []).append(made)
             self.open_tools.append(made)
             self._place(made, self._parent_of_step(step_id))
             return
+        if kind == ce.TOOL_PROGRESS:
+            call_id = _ident(payload.get("tool_call_id"))
+            running = (
+                self.tool_calls.get((_key(payload.get("step_id")), call_id))
+                if call_id is not None
+                else self._open_tool(payload.get("tool_name"))
+            )
+            if running is None:
+                return
+            running.attrs["progress_events"] = int(running.attrs.get("progress_events", 0)) + 1
+            fraction = _number(payload.get("fraction"))
+            if fraction is not None:
+                running.attrs["progress"] = fraction
+            return
         if kind == ce.TOOL_FINISHED:
             step_id = payload.get("step_id")
+            call_id = _ident(payload.get("tool_call_id"))
             key = (_key(step_id), _key(payload.get("iteration")), _key(payload.get("tool_name")))
             waiting = self.tools.get(key)
-            if waiting:
+            by_id = (
+                self.tool_calls.pop((_key(step_id), call_id), None)
+                if call_id is not None
+                else None
+            )
+            if by_id is not None:
+                made = by_id
+            elif waiting:
                 made = waiting.pop(0)
             else:
                 source = self._value(payload.get("tool_source"), TOOL_SOURCES)
@@ -386,6 +414,18 @@ class _Builder:
             artifacts = payload.get("artifacts")
             if isinstance(artifacts, list) and artifacts:
                 made.attrs["artifacts"] = len(artifacts)
+            # How the call ran (the tool pipeline): figures, no content.
+            retries = _number(payload.get("retries"))
+            if retries:
+                made.attrs["retries"] = retries
+            if payload.get("timed_out") is True:
+                made.attrs["timed_out"] = True
+            if payload.get("cancelled") is True:
+                made.attrs["cancelled"] = True
+                made.status = "cancelled"
+            result_chars = _number(payload.get("result_chars"))
+            if result_chars is not None:
+                made.attrs["result_chars"] = result_chars
             self._content(
                 made,
                 input=made.input if self.with_content else None,

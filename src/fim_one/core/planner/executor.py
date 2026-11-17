@@ -632,6 +632,20 @@ class DAGExecutor:
                 return
             if action.tool_name == "__selecting_tools__":
                 return
+            if action.type == "tool_progress":
+                self._notify(
+                    step.id,
+                    "iteration",
+                    {
+                        "iteration": iteration,
+                        "type": "tool_call",
+                        "status": "progress",
+                        "tool_name": action.tool_name,
+                        "tool_call_id": action.tool_call_id,
+                        **(action.progress or {}),
+                    },
+                )
+                return
             is_starting = observation is None and error is None
             now = time.time()
             iter_elapsed: float | None = None
@@ -650,6 +664,13 @@ class DAGExecutor:
                 "observation": observation,
                 "error": error,
             }
+            if action.tool_call_id:
+                payload["tool_call_id"] = action.tool_call_id
+            if not is_starting and step_result is not None and hasattr(step_result, "run_fields"):
+                payload.update(step_result.run_fields())
+                # Calls of one step can overlap: the call's own time.
+                if isinstance(getattr(step_result, "elapsed", None), (int, float)):
+                    iter_elapsed = round(step_result.elapsed, 2)
             if iter_elapsed is not None:
                 payload["iter_elapsed"] = iter_elapsed
             # Attach artifact metadata for completed tool calls

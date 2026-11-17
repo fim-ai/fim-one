@@ -26,9 +26,20 @@ MAX_ITERATIONS_MIN = 1
 KB_TOP_K_RANGE = (1, 50)
 # "off" switches reasoning off for the agent; unset keeps the model's setting.
 REASONING_EFFORTS = ("off", "low", "medium", "high")
+# What a failed tool call does to the other calls of its step
+# (``core/agent/tool_pipeline.py``); unset keeps the deployment's
+# ``REACT_TOOL_ERROR_POLICY``.
+TOOL_ERROR_POLICIES = ("continue", "cancel")
 
 # The keys of ``model_config_json`` this module reads.
-MODEL_KEYS = ("temperature", "top_p", "max_output_tokens", "max_iterations", "reasoning_effort")
+MODEL_KEYS = (
+    "temperature",
+    "top_p",
+    "max_output_tokens",
+    "max_iterations",
+    "reasoning_effort",
+    "tool_error_policy",
+)
 
 
 def max_iterations_limit() -> int:
@@ -52,6 +63,7 @@ class AgentTuning:
     max_output_tokens: int | None = None
     max_iterations: int | None = None
     reasoning_effort: str | None = None
+    tool_error_policy: str | None = None
 
 
 def _number(value: Any) -> float | None:
@@ -88,12 +100,16 @@ def read_tuning(model_config_json: Any) -> AgentTuning:
     effort = model_config_json.get("reasoning_effort")
     if effort not in REASONING_EFFORTS:
         effort = None
+    policy = model_config_json.get("tool_error_policy")
+    if policy not in TOOL_ERROR_POLICIES:
+        policy = None
     return AgentTuning(
         temperature=temperature,
         top_p=top_p,
         max_output_tokens=max_output,
         max_iterations=iterations,
         reasoning_effort=effort,
+        tool_error_policy=policy,
     )
 
 
@@ -141,6 +157,11 @@ def check_tuning(model_config_json: Any, grounding_config: Any = None) -> None:
         effort = model_config_json.get("reasoning_effort")
         if effort is not None and effort not in REASONING_EFFORTS:
             raise TuningError("reasoning_effort must be one of: " + ", ".join(REASONING_EFFORTS) + ".")
+        policy = model_config_json.get("tool_error_policy")
+        if policy is not None and policy not in TOOL_ERROR_POLICIES:
+            raise TuningError(
+                "tool_error_policy must be one of: " + ", ".join(TOOL_ERROR_POLICIES) + "."
+            )
     if isinstance(grounding_config, dict):
         _check_integer(grounding_config, "top_k", *KB_TOP_K_RANGE)
 
