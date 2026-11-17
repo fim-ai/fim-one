@@ -6,6 +6,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from fim_one.core.agent.tuning import max_iterations_limit
+
 
 class AgentCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
@@ -91,6 +93,8 @@ class AgentResponse(BaseModel):
     require_confirmation_for_all: bool = False
     approval_channel_id: str | None = None
     suggest_followups: bool = False
+    # The most tool rounds an agent of this deployment may set.
+    max_iterations_limit: int = Field(default_factory=max_iterations_limit)
     created_at: str
     updated_at: str | None
 
@@ -99,6 +103,35 @@ class AgentForkRequest(BaseModel):
     """Optional overrides when forking (cloning) an agent."""
 
     name: str | None = None  # Custom name; defaults to "{original} (Copy)"
+
+
+class AgentCopyToOrgRequest(BaseModel):
+    """Copy an agent of the caller's into an organization they belong to."""
+
+    org_id: str = Field(min_length=1, max_length=36)
+    name: str | None = Field(default=None, max_length=200)
+    # The departments the copy is published to; empty or null: the whole organization.
+    unit_ids: list[str] | None = Field(None, max_length=50)
+
+
+class AgentVersionSummary(BaseModel):
+    id: str
+    version_number: int
+    source: str
+    restored_from: int | None = None
+    changed_fields: list[str] = []
+    created_at: str
+
+
+class AgentVersionDiff(BaseModel):
+    field: str
+    version: Any = None
+    current: Any = None
+
+
+class AgentVersionDetail(AgentVersionSummary):
+    snapshot: dict[str, Any]
+    diff: list[AgentVersionDiff]
 
 
 class AICreateAgentRequest(BaseModel):
