@@ -170,14 +170,19 @@ class TestTheReviewWebhook:
                 json={"scope": "org", "org_id": org.id},
             )
         path = f"/api/review-callbacks/{org.id}"
-        await world.call(
-            "POST", path,
-            **_signed(secret, {"resource_type": "agent", "resource_id": "a-first", "decision": "approve"}),
-        )
-        await world.call(
-            "POST", path,
-            **_signed(secret, {"resource_type": "agent", "resource_id": "a-second", "decision": "reject"}),
-        )
+        for _ in range(200):
+            if len(outbox) == 2:
+                break
+            await asyncio.sleep(0.02)
+        sent = {json.loads(r.content)["resource_id"]: json.loads(r.content) for r in outbox}
+        for resource_id, decision in (("a-first", "approve"), ("a-second", "reject")):
+            body = {
+                "delivery_id": sent[resource_id]["delivery_id"],
+                "resource_type": "agent",
+                "resource_id": resource_id,
+                "decision": decision,
+            }
+            await world.call("POST", path, **_signed(secret, body))
         actions = {(r.resource_id, r.action) for r in await world.reviews()}
         assert {("a-first", "approved"), ("a-second", "rejected")} <= actions
 

@@ -72,6 +72,12 @@ class Organization(UUIDPKMixin, TimestampMixin, Base):
     review_webhook_secret: Mapped[str | None] = mapped_column(
         EncryptedString(), nullable=True
     )
+    # Who set the webhook up, and when: a callback is accepted only while
+    # that person may still review in the organization.
+    review_webhook_configured_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    review_webhook_configured_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # Whether the organization's model limits apply. Off by default and set
     # by a platform administrator only: a limit narrows what the members
     # can use, and anyone can create an organization and add anyone to it.

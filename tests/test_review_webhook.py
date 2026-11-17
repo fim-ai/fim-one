@@ -11,11 +11,12 @@ from __future__ import annotations
 
 import json
 import time
+import uuid
 from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 from fim_one.db import create_session
 from fim_one.db.models import Agent, User
@@ -87,6 +88,12 @@ async def _status(agent_id: str) -> str | None:
         ).scalar_one()
 
 
+def _delivery(outbox: list[httpx.Request], resource_id: str) -> str:
+    """The id of the latest review request sent for *resource_id*."""
+    sent = [json.loads(r.content) for r in outbox]
+    return str([p for p in sent if p["resource_id"] == resource_id][-1]["delivery_id"])
+
+
 def _signed(secret: str, body: dict[str, Any], *, at: int | None = None) -> dict[str, Any]:
     raw = json.dumps(body).encode()
     ts = str(at if at is not None else int(time.time()))
@@ -118,6 +125,8 @@ async def test_a_publish_is_sent_out_and_the_decision_comes_back(
         "configured": True,
         "has_secret": True,
         "callback_url": saved["callback_url"],
+        "configured_by": "alice",
+        "configured_at": saved["configured_at"],
     }
 
     await usage.call(
@@ -138,6 +147,7 @@ async def test_a_publish_is_sent_out_and_the_decision_comes_back(
     assert payload["callback_url"] == saved["callback_url"]
 
     decision = {
+        "delivery_id": payload["delivery_id"],
         "resource_type": "agent",
         "resource_id": agent.id,
         "decision": "approve",
@@ -177,7 +187,13 @@ async def test_unsigned_wrong_or_stale_callbacks_are_refused(
         "POST", f"/api/agents/{agent.id}/publish", by=bob,
         json={"scope": "org", "org_id": org.id},
     )
-    decision = {"resource_type": "agent", "resource_id": agent.id, "decision": "reject"}
+    await usage.settle()
+    decision = {
+        "delivery_id": _delivery(outbox, agent.id),
+        "resource_type": "agent",
+        "resource_id": agent.id,
+        "decision": "reject",
+    }
     path = f"/api/review-callbacks/{org.id}"
     await usage.call("POST", path, json=decision, expect=401)
     await usage.call("POST", path, expect=401, **_signed("whsec_wrong", decision))
@@ -199,14 +215,12 @@ async def test_resubmit_is_announced_and_no_webhook_sends_nothing(
     )
     await usage.settle()
     assert outbox == []
-    secret = (
-        await usage.call(
-            "PUT", f"/api/orgs/{org.id}/reviews/webhook", by=alice, json={"url": HOOK}
-        )
-    ).json()["data"]["secret"]
     await usage.call(
-        "POST", f"/api/review-callbacks/{org.id}",
-        **_signed(secret, {"resource_type": "agent", "resource_id": agent.id, "decision": "reject"}),
+        "POST", f"/api/orgs/{org.id}/reviews/reject", by=alice,
+        json={"resource_type": "agent", "resource_id": agent.id},
+    )
+    await usage.call(
+        "PUT", f"/api/orgs/{org.id}/reviews/webhook", by=alice, json={"url": HOOK}
     )
     await usage.call("POST", f"/api/agents/{agent.id}/resubmit", by=bob)
     await usage.settle()
@@ -249,3 +263,127 @@ async def test_only_reviewers_configure_and_internal_addresses_are_refused(
         await usage.call("DELETE", f"/api/orgs/{org.id}/reviews/webhook", by=alice)
     ).json()["data"]
     assert removed["configured"] is False and removed["has_secret"] is False
+
+
+async def _published(
+    usage: Usage, outbox: list[httpx.Request]  # noqa: F811
+) -> tuple[User, User, Organization, Agent, str]:
+    alice, bob, org, agent = await _setup(usage)
+    secret = (
+        await usage.call(
+            "PUT", f"/api/orgs/{org.id}/reviews/webhook", by=alice, json={"url": HOOK}
+        )
+    ).json()["data"]["secret"]
+    await usage.call(
+        "POST", f"/api/agents/{agent.id}/publish", by=bob,
+        json={"scope": "org", "org_id": org.id},
+    )
+    await usage.settle()
+    return alice, bob, org, agent, secret
+
+
+async def test_an_answer_to_an_earlier_request_is_refused(
+    usage: Usage, outbox: list[httpx.Request]  # noqa: F811
+) -> None:
+    """Approved, edited (back to pending), then the old approval replayed."""
+    alice, bob, org, agent, secret = await _published(usage, outbox)
+    first = {
+        "delivery_id": _delivery(outbox, agent.id),
+        "resource_type": "agent",
+        "resource_id": agent.id,
+        "decision": "approve",
+    }
+    captured = _signed(secret, first)
+    await usage.call("POST", f"/api/review-callbacks/{org.id}", **captured)
+    await usage.call("PUT", f"/api/agents/{agent.id}", by=bob, json={"instructions": "other"})
+    assert await _status(agent.id) == "pending_review"
+    await usage.settle()
+    replay = await usage.call(
+        "POST", f"/api/review-callbacks/{org.id}", expect=409, **captured
+    )
+    assert replay.json()["error_code"] == "review_delivery_not_current"
+    # Signed afresh but still naming the old request: refused as well.
+    await usage.call(
+        "POST", f"/api/review-callbacks/{org.id}", expect=409, **_signed(secret, first)
+    )
+    assert await _status(agent.id) == "pending_review"
+    current = {**first, "delivery_id": _delivery(outbox, agent.id)}
+    assert current["delivery_id"] != first["delivery_id"]
+    await usage.call("POST", f"/api/review-callbacks/{org.id}", **_signed(secret, current))
+    assert await _status(agent.id) == "approved"
+
+
+async def test_a_callback_needs_the_request_id(
+    usage: Usage, outbox: list[httpx.Request]  # noqa: F811
+) -> None:
+    _alice, _bob, org, agent, secret = await _published(usage, outbox)
+    body = {"resource_type": "agent", "resource_id": agent.id, "decision": "approve"}
+    await usage.call("POST", f"/api/review-callbacks/{org.id}", expect=422, **_signed(secret, body))
+    unknown = {**body, "delivery_id": "not-a-request"}
+    await usage.call("POST", f"/api/review-callbacks/{org.id}", expect=409, **_signed(secret, unknown))
+
+
+async def test_a_signature_outside_ascii_is_refused(
+    usage: Usage, outbox: list[httpx.Request]  # noqa: F811
+) -> None:
+    _alice, _bob, org, _agent, _secret = await _published(usage, outbox)
+    transport = httpx.ASGITransport(app=usage.app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
+        answer = await client.post(
+            f"/api/review-callbacks/{org.id}",
+            content=b"{}",
+            headers=[
+                (b"content-type", b"application/json"),
+                (b"x-fim-timestamp", str(int(time.time())).encode()),
+                (b"x-fim-signature", b"sha256=\xff\xfe"),
+            ],
+        )
+    assert answer.status_code == 401
+
+
+async def test_an_oversized_callback_is_refused_before_it_is_read(
+    usage: Usage, outbox: list[httpx.Request]  # noqa: F811
+) -> None:
+    _alice, _bob, org, _agent, secret = await _published(usage, outbox)
+    big = b"x" * 20_000
+    await usage.call(
+        "POST", f"/api/review-callbacks/{org.id}", content=big,
+        headers={"Content-Type": "application/json"}, expect=413,
+    )
+
+
+async def test_the_secret_lapses_when_its_reviewer_may_no_longer_review(
+    usage: Usage, outbox: list[httpx.Request]  # noqa: F811
+) -> None:
+    alice, bob, org, agent = await _setup(usage)
+    carol = await usage.user("carol")
+    async with create_session() as db:
+        db.add(OrgMembership(id=str(uuid.uuid4()), org_id=org.id, user_id=carol.id, role="admin"))
+        await db.commit()
+    saved = (
+        await usage.call(
+            "PUT", f"/api/orgs/{org.id}/reviews/webhook", by=carol, json={"url": HOOK}
+        )
+    ).json()["data"]
+    assert saved["configured_by"] == "carol" and saved["configured_at"]
+    await usage.call(
+        "POST", f"/api/agents/{agent.id}/publish", by=bob,
+        json={"scope": "org", "org_id": org.id},
+    )
+    await usage.settle()
+    async with create_session() as db:
+        await db.execute(delete(OrgMembership).where(OrgMembership.user_id == carol.id))
+        await db.commit()
+    decision = {
+        "delivery_id": _delivery(outbox, agent.id),
+        "resource_type": "agent",
+        "resource_id": agent.id,
+        "decision": "approve",
+    }
+    await usage.call(
+        "POST", f"/api/review-callbacks/{org.id}", expect=401,
+        **_signed(saved["secret"], decision),
+    )
+    assert await _status(agent.id) == "pending_review"
+    view = (await usage.call("GET", f"/api/orgs/{org.id}/reviews/webhook", by=alice)).json()
+    assert view["data"]["configured_by"] == "carol"

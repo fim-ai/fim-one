@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -344,13 +344,26 @@ async def _org_for_review(org_id: str, db: AsyncSession) -> Any:
     return org
 
 
-def _webhook_view(org: Any, secret: str | None = None) -> dict[str, Any]:
+async def _webhook_view(org: Any, db: AsyncSession, secret: str | None = None) -> dict[str, Any]:
     from fim_one.web.review_webhook import callback_url
 
+    configured_by = None
+    if org.review_webhook_configured_by:
+        configured_by = (
+            await db.execute(
+                select(User.username).where(User.id == org.review_webhook_configured_by)
+            )
+        ).scalar_one_or_none()
+    at = org.review_webhook_configured_at
+    if at is not None and at.tzinfo is None:
+        # SQLite gives the stored value back without its zone; it is UTC.
+        at = at.replace(tzinfo=UTC)
     view: dict[str, Any] = {
         "configured": bool(org.review_webhook_url),
         "has_secret": bool(org.review_webhook_secret),
         "callback_url": callback_url(org.id),
+        "configured_by": configured_by,
+        "configured_at": at.isoformat() if at is not None else None,
     }
     if secret is not None:
         # Shown once, when it is made.
@@ -380,7 +393,7 @@ async def get_review_webhook(
 ) -> ApiResponse:
     """Whether the organization's reviews go to an outside system (never the address)."""
     await _check_review_permission(org_id, current_user, db)
-    return ApiResponse(data=_webhook_view(await _org_for_review(org_id, db)))
+    return ApiResponse(data=await _webhook_view(await _org_for_review(org_id, db), db))
 
 
 @router.put("/webhook", response_model=ApiResponse)
@@ -406,6 +419,8 @@ async def put_review_webhook(
         secret = new_secret()
         org.review_webhook_secret = secret
     org.review_webhook_url = url
+    org.review_webhook_configured_by = current_user.id
+    org.review_webhook_configured_at = datetime.now(UTC)
     await audit.record(
         actions.ORG_UPDATE,
         actor=audit.actor_of(current_user),
@@ -420,7 +435,7 @@ async def put_review_webhook(
         db=db,
     )
     await db.commit()
-    return ApiResponse(data=_webhook_view(org, secret))
+    return ApiResponse(data=await _webhook_view(org, db, secret))
 
 
 @router.delete("/webhook", response_model=ApiResponse)
@@ -438,6 +453,8 @@ async def delete_review_webhook(
     if org.review_webhook_url or org.review_webhook_secret:
         org.review_webhook_url = None
         org.review_webhook_secret = None
+        org.review_webhook_configured_by = None
+        org.review_webhook_configured_at = None
         await audit.record(
             actions.ORG_UPDATE,
             actor=audit.actor_of(current_user),
@@ -452,7 +469,7 @@ async def delete_review_webhook(
             db=db,
         )
         await db.commit()
-    return ApiResponse(data=_webhook_view(org))
+    return ApiResponse(data=await _webhook_view(org, db))
 
 
 callback_router = APIRouter(prefix="/api/review-callbacks", tags=["reviews"])
@@ -462,11 +479,47 @@ _CALLBACK_MAX_BYTES = 16_384
 
 
 class ReviewCallback(BaseModel):
+    # The request's id, sent back as it came.
+    delivery_id: str
     resource_type: str
     resource_id: str
     decision: str  # "approve" | "reject"
     note: str | None = None
     reviewer: str | None = None
+
+
+async def _bounded_body(request: Request) -> bytes:
+    """The request body, refused (413) past :data:`_CALLBACK_MAX_BYTES` without reading on."""
+    declared = request.headers.get("content-length")
+    if declared is not None:
+        try:
+            if int(declared) > _CALLBACK_MAX_BYTES:
+                raise AppError("review_callback_too_large", status_code=413)
+        except ValueError:
+            raise AppError("review_callback_invalid", status_code=400) from None
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > _CALLBACK_MAX_BYTES:
+            raise AppError("review_callback_too_large", status_code=413)
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+async def _configurer_may_review(org: Any, db: AsyncSession) -> bool:
+    """Whether the person who set the webhook up is active and may still manage reviews."""
+    user_id = org.review_webhook_configured_by
+    if not user_id:
+        return False
+    user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    if user is None or not user.is_active:
+        return False
+    try:
+        await _check_review_permission(org.id, user, db)
+    except HTTPException:
+        return False
+    return True
 
 
 @callback_router.post("/{org_id}", response_model=ApiResponse)
@@ -487,9 +540,7 @@ async def review_callback(
     from fim_one.web.alerts import SIGNATURE_HEADER, TIMESTAMP_HEADER
     from fim_one.web.review_webhook import verify_signature
 
-    raw = await request.body()
-    if len(raw) > _CALLBACK_MAX_BYTES:
-        raise AppError("review_callback_too_large", status_code=413)
+    raw = await _bounded_body(request)
     from fim_one.db.models.organization import Organization
 
     org = (
@@ -504,6 +555,9 @@ async def review_callback(
     ):
         # One answer for an unknown organization, no webhook and a bad
         # signature: the caller learns nothing about which it was.
+        raise AppError("review_callback_unauthorized", status_code=401)
+    # The secret is trusted while the person who set it up may still review.
+    if not await _configurer_may_review(org, db):
         raise AppError("review_callback_unauthorized", status_code=401)
     try:
         body = ReviewCallback.model_validate_json(raw)
@@ -523,6 +577,22 @@ async def review_callback(
     if resource.publish_status != "pending_review":
         raise AppError(
             "not_pending_review", status_code=409, detail="Resource is not pending review"
+        )
+    from fim_one.web.review_webhook import claim_delivery
+
+    if not await claim_delivery(
+        db,
+        org_id=org_id,
+        resource_type=body.resource_type,
+        resource_id=body.resource_id,
+        delivery_id=body.delivery_id,
+    ):
+        # Answered already, or an answer to an earlier request of a
+        # resource that was resubmitted or edited since.
+        raise AppError(
+            "review_delivery_not_current",
+            status_code=409,
+            detail="This decision answers a review request that is no longer open",
         )
     status = "approved" if body.decision == "approve" else "rejected"
     note = (body.note or "")[:2000] or None

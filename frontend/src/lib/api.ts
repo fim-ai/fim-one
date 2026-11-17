@@ -3163,6 +3163,8 @@ export interface ReviewWebhookView {
   configured: boolean
   has_secret: boolean
   callback_url: string
+  configured_by: string | null
+  configured_at: string | null
   /** Returned once, when a secret is made. */
   secret?: string
 }

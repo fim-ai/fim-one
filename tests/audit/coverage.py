@@ -827,6 +827,10 @@ OTHER_WRITERS: dict[str, str] = {
         "the run records of chat turns; a stop records chat.turn_cancelled, the sweep that "
         "closes the turns of a dead process chat.turn_closed"
     ),
+    "web/review_webhook.py": (
+        "the review requests sent out (review_webhook_deliveries), its own table; each "
+        "delivery is recorded as org.update"
+    ),
     "web/services/published_runs.py": (
         "the conversation an API or MCP call to an agent starts: content"
     ),

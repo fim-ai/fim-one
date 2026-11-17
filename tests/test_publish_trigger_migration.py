@@ -33,8 +33,20 @@ _MIGRATION = "fim_one.migrations.versions.m4p1u2b3l4s5_publish_and_trigger"
 _ADDED = {
     "agents": {"mcp_enabled"},
     "workflows": {"mcp_enabled"},
-    "organizations": {"review_webhook_url", "review_webhook_secret"},
+    "organizations": {
+        "review_webhook_url",
+        "review_webhook_secret",
+        "review_webhook_configured_by",
+        "review_webhook_configured_at",
+    },
     "chat_turn_runs": {"entry"},
+}
+
+
+_DELIVERIES = "review_webhook_deliveries"
+_WITH_DELIVERIES = {
+    **_ADDED,
+    _DELIVERIES: {"delivery_id", "org_id", "resource_type", "resource_id", "created_at", "used_at"},
 }
 
 
@@ -81,13 +93,17 @@ def _alembic(direction: str, revision: str) -> None:
 
 
 def _added(url: str) -> dict[str, set[str]]:
+    """The added columns of each table, and the deliveries table's under its name."""
     engine = sa.create_engine(url)
     try:
         inspector = sa.inspect(engine)
-        return {
+        found = {
             table: {str(c["name"]) for c in inspector.get_columns(table)} & names
             for table, names in _ADDED.items()
         }
+        if inspector.has_table(_DELIVERIES):
+            found[_DELIVERIES] = {str(c["name"]) for c in inspector.get_columns(_DELIVERIES)}
+        return found
     finally:
         engine.dispose()
 
@@ -115,7 +131,7 @@ def test_up_again_down_and_up(database_url: str) -> None:
     engine.dispose()
 
     _alembic("upgrade", _REVISION)
-    assert _added(database_url) == _ADDED
+    assert _added(database_url) == _WITH_DELIVERIES
     engine = sa.create_engine(database_url)
     with engine.connect() as conn:
         assert conn.execute(text("SELECT mcp_enabled FROM agents WHERE id = 'a1'")).scalar_one() in (
@@ -129,9 +145,9 @@ def test_up_again_down_and_up(database_url: str) -> None:
             module.upgrade()
         conn.commit()
     engine.dispose()
-    assert _added(database_url) == _ADDED
+    assert _added(database_url) == _WITH_DELIVERIES
 
     _alembic("downgrade", _BEFORE)
     assert _added(database_url) == {table: set() for table in _ADDED}
     _alembic("upgrade", "head")
-    assert _added(database_url) == _ADDED
+    assert _added(database_url) == _WITH_DELIVERIES

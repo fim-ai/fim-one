@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/sheet"
 import { ApiError, reviewWebhookApi, type ReviewWebhookView } from "@/lib/api"
 import { getErrorMessage } from "@/lib/error-utils"
+import { useDateFormatter } from "@/hooks/use-date-formatter"
 
 interface OrgReviewWebhookSheetProps {
   open: boolean
@@ -44,6 +45,7 @@ export function OrgReviewWebhookSheet({ open, onClose, org }: OrgReviewWebhookSh
   const t = useTranslations("organizations")
   const tc = useTranslations("common")
   const tError = useTranslations("errors")
+  const { formatDateTime } = useDateFormatter()
 
   const [view, setView] = useState<ReviewWebhookView | null>(null)
   const [url, setUrl] = useState("")
@@ -140,6 +142,18 @@ export function OrgReviewWebhookSheet({ open, onClose, org }: OrgReviewWebhookSh
                     {view.configured ? t("reviewWebhookOn") : t("reviewWebhookOff")}
                   </Badge>
                 </div>
+
+                {view.configured && view.configured_by && (
+                  <div className="space-y-1 text-xs text-muted-foreground">
+                    <p>
+                      {t("reviewWebhookConfiguredBy", {
+                        name: view.configured_by,
+                        date: formatDateTime(view.configured_at, "—"),
+                      })}
+                    </p>
+                    <p>{t("reviewWebhookRotateHint")}</p>
+                  </div>
+                )}
 
                 <div className="space-y-1.5">
                   <Label htmlFor="review-webhook-url">

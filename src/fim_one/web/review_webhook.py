@@ -12,8 +12,14 @@ platform POSTs it there once the change is committed::
 
 The approval system answers by POSTing its decision to the callback::
 
-    {"resource_type": "agent", "resource_id": "...",
+    {"delivery_id": "...", "resource_type": "agent", "resource_id": "...",
      "decision": "approve" | "reject", "note": "...", "reviewer": "..."}
+
+``delivery_id`` is the request's, sent back as it came: an answer is
+applied once, and only to the latest request of the resource (one sent
+before the resource was resubmitted or edited is refused, 409). A callback
+is accepted only while the person who set the webhook up is still a member
+of the organization who may manage reviews (401 otherwise).
 
 Both directions are signed with the organization's webhook secret: the
 ``X-FIM-Signature`` header is ``sha256=`` + the hex HMAC-SHA256 of
@@ -41,7 +47,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 logger = logging.getLogger(__name__)
 
@@ -95,7 +101,13 @@ def verify_signature(secret: str, timestamp: str | None, body: bytes, signature:
         return False
     from fim_one.web.alerts import sign
 
-    return hmac.compare_digest(sign(secret, timestamp, body), signature.strip())
+    # Compared as bytes: a header value with characters outside ASCII is a
+    # mismatch, not an error. Header values arrive decoded as Latin-1.
+    try:
+        presented = signature.strip().encode("latin-1")
+    except UnicodeEncodeError:
+        return False
+    return hmac.compare_digest(sign(secret, timestamp, body).encode("ascii"), presented)
 
 
 @dataclass(frozen=True)
@@ -175,6 +187,7 @@ async def _announce(item: _Request) -> None:
 
     from fim_one.db import create_session
     from fim_one.db.models.organization import Organization
+    from fim_one.db.models.review_webhook_delivery import ReviewWebhookDelivery
 
     try:
         async with create_session() as db:
@@ -189,6 +202,19 @@ async def _announce(item: _Request) -> None:
             return
         url, secret = str(row[0]), (str(row[1]) if row[1] else None)
         delivery_id = str(uuid.uuid4())
+        # Recorded before it is sent: the answer names it, and only the
+        # latest request of the resource is answered (see claim_delivery).
+        async with create_session() as db:
+            db.add(
+                ReviewWebhookDelivery(
+                    delivery_id=delivery_id,
+                    org_id=item.org_id,
+                    resource_type=item.resource_type,
+                    resource_id=item.resource_id,
+                    created_at=datetime.now(UTC),
+                )
+            )
+            await db.commit()
         result = await deliver(url, secret, build_payload(item, delivery_id), delivery_id=delivery_id)
         if result.ok:
             logger.info(
@@ -213,6 +239,48 @@ async def _announce(item: _Request) -> None:
             "Review request for %s %s could not be sent", item.resource_type, item.resource_id,
             exc_info=False,
         )
+
+
+async def claim_delivery(
+    db: Any, *, org_id: str, resource_type: str, resource_id: str, delivery_id: str
+) -> bool:
+    """Mark the answer to *delivery_id* as used; whether it may be applied.
+
+    It may when it is the latest request sent for this resource of this
+    organization and has not been answered before. The mark is a
+    conditional update, so of two answers sent together one is applied.
+    The caller commits it with the decision.
+    """
+    from sqlalchemy import CursorResult, select, update
+
+    from fim_one.db.models.review_webhook_delivery import ReviewWebhookDelivery
+
+    latest = (
+        await db.execute(
+            select(ReviewWebhookDelivery.delivery_id)
+            .where(
+                ReviewWebhookDelivery.org_id == org_id,
+                ReviewWebhookDelivery.resource_type == resource_type,
+                ReviewWebhookDelivery.resource_id == resource_id,
+            )
+            .order_by(
+                ReviewWebhookDelivery.created_at.desc(), ReviewWebhookDelivery.delivery_id.desc()
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if latest is None or latest != delivery_id:
+        return False
+    result = await db.execute(
+        update(ReviewWebhookDelivery)
+        .where(
+            ReviewWebhookDelivery.delivery_id == delivery_id,
+            ReviewWebhookDelivery.used_at.is_(None),
+        )
+        .values(used_at=datetime.now(UTC))
+        .execution_options(synchronize_session=False)
+    )
+    return (cast(CursorResult[Any], result).rowcount or 0) == 1
 
 
 async def deliver(url: str, secret: str | None, body: bytes, *, delivery_id: str) -> Any:
