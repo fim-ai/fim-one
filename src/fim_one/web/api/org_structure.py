@@ -124,7 +124,7 @@ async def _lock_org(db: AsyncSession, org_id: str) -> Organization:
     Every change to the tree, and every write of a department scope, takes
     this lock first, so two moves cannot each pass the cycle check against
     the other's old tree, and a department cannot be deleted while a scope
-    naming it is being written. PostgreSQL: ``FOR UPDATE``. SQLite has no
+    naming it is being written. PostgreSQL: ``FOR NO KEY UPDATE``. SQLite has no
     row locks; a no-op ``UPDATE`` takes the database's write lock instead.
     """
     if db.bind.dialect.name == "sqlite":
@@ -133,7 +133,17 @@ async def _lock_org(db: AsyncSession, org_id: str) -> Organization:
         )
         org = await db.get(Organization, org_id, populate_existing=True)
     else:
-        org = await db.get(Organization, org_id, with_for_update=True, populate_existing=True)
+        # FOR NO KEY UPDATE: publishing into the organization inserts rows that
+        # reference it (grants), which take KEY SHARE on its row; a plain FOR
+        # UPDATE would deadlock two such publishes against each other.
+        org = (
+            await db.execute(
+                select(Organization)
+                .where(Organization.id == org_id)
+                .with_for_update(key_share=True)
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
     if org is None:
         raise AppError("org_not_found", status_code=404)
     return org
@@ -683,7 +693,9 @@ def _checked_points(actor_points: frozenset[str], wanted: list[str]) -> list[str
             detail=f"Unknown permission: {exc}",
             detail_args={"permission": str(exc)},
         ) from None
-    if not perms.grantable(actor_points, points):
+    # Strict: a role is a definition, and a role holding a point its author
+    # lacks would be one they could later give to themselves.
+    if not set(points) <= set(actor_points):
         raise AppError(
             "org_role_escalation",
             status_code=403,
@@ -947,8 +959,14 @@ async def list_model_limits(
     current_user: User = Depends(get_current_user),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> ApiResponse:
-    """The platform's language models, each with the departments it is limited to here."""
+    """The platform's language models, each with the departments it is limited to here.
+
+    Limits stored while the organization's switch was on are listed even when
+    it is off; ``enabled`` says whether they apply.
+    """
     await require_org_permission(org_id, current_user, db, perms.MODELS_MANAGE)
+    org = await db.get(Organization, org_id)
+    enabled = bool(org is not None and org.model_limits_enabled)
     configs = (
         (
             await db.execute(
@@ -978,6 +996,7 @@ async def list_model_limits(
                 "model_name": cfg.model_name,
                 "is_active": cfg.is_active,
                 "unit_ids": sorted(by_model.get(cfg.id, [])),
+                "enabled": enabled,
             }
             for cfg in configs
         ]

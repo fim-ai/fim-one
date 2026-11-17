@@ -176,13 +176,28 @@ async def model_config_refused(
 _CONFIG_ID_KEYS = ("model_config_id", "fast_model_config_id")
 
 
+def _model_keys(name: str) -> set[str]:
+    """How a model name is compared: trimmed, case folded, and without a
+    known provider's ``provider/`` prefix as well as with it."""
+    from fim_one.core.model.openai_compatible import KNOWN_DOMAINS, PATH_PROVIDER_HINTS
+
+    key = name.strip().casefold()
+    keys = {key} if key else set()
+    prefix, sep, rest = key.partition("/")
+    providers = {p.casefold() for p in (*KNOWN_DOMAINS.values(), *PATH_PROVIDER_HINTS.values())}
+    if sep and rest and prefix in providers:
+        keys.add(rest.strip())
+    return keys
+
+
 async def platform_models_selected(db: AsyncSession, model_config_json: Any) -> list[str]:
     """The administrator's model configurations an agent's settings would use.
 
     The ones selected by id, and, for inline settings that name a model but
-    no endpoint of their own (they go to the platform's endpoint with its
-    key), every administrator configuration of that model name (and
-    provider, when the settings give one): naming the model is using it.
+    no endpoint of their own (they go to the platform's endpoint with the
+    platform's key, whatever ``provider`` they name), every administrator
+    configuration whose model name is the same: trimmed, case folded, with
+    or without a known provider's ``provider/`` prefix on either side.
     """
     if not isinstance(model_config_json, dict):
         return []
@@ -192,15 +207,20 @@ async def platform_models_selected(db: AsyncSession, model_config_json: Any) -> 
         if isinstance(value := model_config_json.get(key), str) and value
     ]
     base_url = model_config_json.get("base_url")
-    name = model_config_json.get("model_name") or model_config_json.get("model")
-    if isinstance(name, str) and name.strip() and not (isinstance(base_url, str) and base_url.strip()):
+    own_endpoint = isinstance(base_url, str) and bool(base_url.strip())
+    wanted: set[str] = set()
+    if not own_endpoint:
+        for field in ("model_name", "model"):
+            value = model_config_json.get(field)
+            if isinstance(value, str):
+                wanted |= _model_keys(value)
+    if wanted:
         from fim_one.db.models.model_config import ModelConfig
 
-        query = select(ModelConfig.id).where(
-            ModelConfig.user_id.is_(None), ModelConfig.model_name == name.strip()
-        )
-        provider = model_config_json.get("provider")
-        if isinstance(provider, str) and provider.strip():
-            query = query.where(ModelConfig.provider == provider.strip())
-        ids.extend((await db.execute(query)).scalars().all())
+        rows = (
+            await db.execute(
+                select(ModelConfig.id, ModelConfig.model_name).where(ModelConfig.user_id.is_(None))
+            )
+        ).all()
+        ids.extend(cid for cid, name in rows if isinstance(name, str) and _model_keys(name) & wanted)
     return list(dict.fromkeys(ids))

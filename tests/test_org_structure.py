@@ -357,6 +357,28 @@ class TestNoEscalation:
             expect=403,
         )
 
+    async def test_a_role_cannot_gain_even_a_plain_members_point(self, world: World) -> None:
+        """Roles are compared strictly (second review): HR holds no
+        ``resources.publish`` and cannot put it in any role, its own included."""
+        _, mallory, acme, rid = await self._manager(world)
+        await world.call(
+            "PUT",
+            f"/api/orgs/{acme.id}/roles/{rid}",
+            by=mallory,
+            json={
+                "name": "HR",
+                "permissions": [perms.ROLES_MANAGE, perms.MEMBERS_MANAGE, perms.RESOURCES_PUBLISH],
+            },
+            expect=403,
+        )
+        await world.call(
+            "POST",
+            f"/api/orgs/{acme.id}/roles",
+            by=mallory,
+            json={"name": "Pub", "permissions": [perms.RESOURCES_PUBLISH]},
+            expect=403,
+        )
+
     async def test_creating_a_bigger_role_for_an_accomplice(self, world: World) -> None:
         _, mallory, acme, _ = await self._manager(world)
         await world.user("trent")
@@ -1102,19 +1124,30 @@ class TestModelLimits:
         model = ModelConfig(
             id=_id(), name="Big", provider="openai", model_name="big", category="llm"
         )
-        await world.add(model)
+        # An administrator's configuration with no provider of its own.
+        bare = ModelConfig(id=_id(), name="NoProv", provider="", model_name="np", category="llm")
+        await world.add(model, bare)
         await _enable_model_limits(world, acme)
         eng = await _unit(world, acme, alice, "Eng")
-        await world.call(
-            "PUT",
-            f"/api/orgs/{acme.id}/model-limits/{model.id}",
-            by=alice,
-            json={"unit_ids": [eng]},
-        )
+        for limited in (model, bare):
+            await world.call(
+                "PUT",
+                f"/api/orgs/{acme.id}/model-limits/{limited.id}",
+                by=alice,
+                json={"unit_ids": [eng]},
+            )
+        # Every spelling the platform's endpoint would answer with that model,
+        # whatever provider the inline settings name (second review, H2).
         for inline in (
             {"model_name": "big"},
             {"model": "big"},
+            {"model_name": " big "},
+            {"model_name": "BIG"},
+            {"model_name": "openai/big"},
             {"model_name": "big", "provider": "openai"},
+            {"model_name": "big", "provider": "deepseek"},
+            {"model_name": "big", "provider": "anthropic"},
+            {"model_name": "np", "provider": "openai"},
         ):
             await world.call(
                 "POST",
@@ -1128,11 +1161,8 @@ class TestModelLimits:
                     await refuse_limited_models(
                         db, {"owner_user_id": alice.id, "model_config_json": inline}, sam.id
                     )
-        # Another provider's model of that name, and a user's own endpoint, are not it.
+        # A user's own endpoint with its own key is not the platform's model.
         async with world.factory() as db:
-            await refuse_limited_models(
-                db, {"model_config_json": {"model_name": "big", "provider": "deepseek"}}, sam.id
-            )
             await refuse_limited_models(
                 db,
                 {
@@ -1153,6 +1183,26 @@ class TestModelLimits:
             json={"model_config_json": {"model_name": "big"}},
             expect=403,
         )
+
+    async def test_the_switch_takes_true_or_false_and_the_listing_says_it(
+        self, world: World
+    ) -> None:
+        root, alice = await world.user("root", admin=True), await world.user("alice")
+        acme = await world.org("Acme", alice)
+        model = ModelConfig(id=_id(), name="Big", provider="openai", model_name="b", category="llm")
+        await world.add(model)
+        await world.call(
+            "PUT",
+            f"/api/admin/organizations/{acme.id}",
+            by=root,
+            json={"model_limits_enabled": None},
+            expect=422,
+        )
+        listing = (await world.call("GET", f"/api/orgs/{acme.id}/model-limits", by=alice)).json()
+        assert {m["enabled"] for m in listing["data"]} == {False}
+        await _enable_model_limits(world, acme)
+        listing = (await world.call("GET", f"/api/orgs/{acme.id}/model-limits", by=alice)).json()
+        assert {m["enabled"] for m in listing["data"]} == {True}
 
 
 # ---------------------------------------------------------------------------
@@ -1272,6 +1322,28 @@ class TestConcurrency:
             assert agent.id not in await _visible_agent_ids(world, sam)
         else:
             assert unit is None and grants == []
+
+    async def test_two_publishes_into_one_organization_at_once(self, world: World) -> None:
+        """Publishing with departments locks the organization's row while its
+        grants reference that row (KEY SHARE): the lock must not conflict
+        with that, or two publishes deadlock on PostgreSQL (second review)."""
+        import asyncio
+
+        alice, bea = await world.user("alice"), await world.user("bea")
+        acme = await world.org("Acme", alice, member=bea)
+        eng = await _unit(world, acme, alice, "Eng")
+        a1 = Agent(id=_id(), user_id=alice.id, name="a1")
+        a2 = Agent(id=_id(), user_id=bea.id, name="a2")
+        await world.add(a1, a2)
+        body = {"scope": "org", "org_id": acme.id, "unit_ids": [eng]}
+        for _ in range(5):
+            results = await asyncio.gather(
+                world.call("POST", f"/api/agents/{a1.id}/publish", by=alice, json=body),
+                world.call("POST", f"/api/agents/{a2.id}/publish", by=bea, json=body),
+            )
+            assert [r.status_code for r in results] == [200, 200]
+            await world.call("POST", f"/api/agents/{a1.id}/unpublish", by=alice)
+            await world.call("POST", f"/api/agents/{a2.id}/unpublish", by=bea)
 
     async def test_a_delete_that_passed_its_check_does_not_drop_a_new_scope(
         self, world: World

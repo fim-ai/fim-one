@@ -2462,6 +2462,8 @@ export interface OrgModelLimit {
   model_name: string
   is_active: boolean
   unit_ids: string[]
+  /** Whether the organization's model limits apply (switched on by a platform administrator). */
+  enabled: boolean
 }
 
 export const orgApi = {

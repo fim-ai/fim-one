@@ -9,7 +9,7 @@ from datetime import date, datetime
 from typing import Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -73,6 +73,14 @@ class OrgUpdate(BaseModel):
     # Platform administrators only (``PUT /api/admin/organizations/{id}``):
     # whether the organization's model limits apply.
     model_limits_enabled: bool | None = None
+
+    @field_validator("model_limits_enabled", mode="before")
+    @classmethod
+    def _not_null(cls, value: object) -> object:
+        # Absent means "leave it"; an explicit null is not a setting.
+        if value is None:
+            raise ValueError("model_limits_enabled must be true or false")
+        return value
 
 
 class MemberAdd(BaseModel):
