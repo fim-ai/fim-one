@@ -1019,16 +1019,20 @@ class TestAProcessThatDies:
         alice: User,  # noqa: F811
     ) -> None:
         conversation = await usage.conversation(alice)
-        provider.hang_at = 3
         turn_id, _body = await start(usage, alice, conversation.id, keep_running=False)
-        await until(provider.hung.is_set, "the model call that hangs")
+        await asyncio.sleep(0.5)
         handle = chat_turns.local_turn(turn_id)
         assert handle is not None
+        # Tied to its client, it starts only when its response is read.
+        assert handle.task is None
+        calls = provider.calls
         handle.created -= chat_turns.UNWATCHED_SECONDS + 1
 
         await chat_turns.ChatTurnSupervisor().beat()
 
         await finished(turn_id)
+        assert provider.calls == calls
+        assert await turn_events(conversation.id, turn_id) == []
         assert (await record(turn_id)).status == "interrupted"
 
 

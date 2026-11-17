@@ -930,7 +930,16 @@ class ChatTurnSupervisor:
                 and not handle.observer_started
                 and now - handle.created > UNWATCHED_SECONDS
             ):
-                logger.info("Turn %s was never read by its client; stopping it", handle.turn_id)
+                logger.info("Turn %s was never read by its client; closing it", handle.turn_id)
+                if handle.task is None:
+                    # It never started (and logged nothing): nothing else
+                    # will close its record.
+                    handle.closed_elsewhere = True
+                    await _close_record(handle.turn_id, STATUS_INTERRUPTED, None)
+                    _forget(handle)
+                    handle.status = STATUS_INTERRUPTED
+                    handle.finished.set()
+                    continue
                 handle.cancel_task()
             if handle.keep_running and now - handle.created > MAX_BACKGROUND_SECONDS:
                 logger.info("Turn %s ran past its time limit; stopping it", handle.turn_id)

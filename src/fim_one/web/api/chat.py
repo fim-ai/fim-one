@@ -1595,7 +1595,9 @@ async def _hand_over(
 
 
 async def _watch_turn(
-    handle: chat_turns.TurnHandle, outbox: asyncio.Queue[_OutboxItem]
+    handle: chat_turns.TurnHandle,
+    outbox: asyncio.Queue[_OutboxItem],
+    start: Callable[[], None] | None = None,
 ) -> AsyncGenerator[str, None]:
     """The response of the request that started a turn: the turn's frames as they come.
 
@@ -1604,6 +1606,8 @@ async def _watch_turn(
     keeps running is left to finish on its own.
     """
     handle.observer_started = True
+    if start is not None:
+        start()
     try:
         while True:
             item = await outbox.get()
@@ -1667,11 +1671,21 @@ async def _turn_response(
     stream = _metered_body(
         _logged_turn(generate, conversation_id, mode, agent_cfg, handle=handle), turn_meter
     )
-    handle.task = spawn_background(
-        _drive_turn(handle, stream, outbox, turn_meter), name=f"chat-turn-{handle.turn_id}"
-    )
+
+    def start() -> None:
+        if handle.task is None:
+            handle.task = spawn_background(
+                _drive_turn(handle, stream, outbox, turn_meter),
+                name=f"chat-turn-{handle.turn_id}",
+            )
+
+    # A turn that keeps running starts now, whoever reads it. One tied to
+    # its client starts when its response begins to be read, as when the
+    # response ran the turn itself: a client gone before that costs nothing.
+    if keep_running:
+        start()
     return StreamingResponse(
-        _watch_turn(handle, outbox),
+        _watch_turn(handle, outbox, None if keep_running else start),
         media_type="text/event-stream",
         headers={**_STREAM_HEADERS, "X-Turn-Id": handle.turn_id},
     )
