@@ -1062,6 +1062,40 @@ class TestEmbeddedTurn:
             assert resp.status_code == 422, fields
         assert llm_calls["loops"] == []
 
+    async def test_page_context_is_for_the_embedded_chat_only(
+        self, client: AsyncClient, world: World, llm_calls: dict[str, Any]
+    ) -> None:
+        conv = str(uuid.uuid4())
+        async with create_session() as db:
+            db.add(Conversation(id=conv, user_id=world.owner, mode="react", agent_id=world.agent))
+            await db.commit()
+        token = world.owner_h["Authorization"].split()[1]
+        resp = await client.post(
+            "/api/react",
+            json={"q": "hi", "conversation_id": conv, "agent_id": world.agent, "token": token,
+                  "page_context": {"text": "x"}},
+        )
+        assert resp.status_code == 422
+        assert resp.json()["error_code"] == "page_context_embed_only"
+        assert llm_calls["loops"] == []
+
+    async def test_page_context_goes_through_the_sensitive_word_check(
+        self, client: AsyncClient, world: World, llm_calls: dict[str, Any]
+    ) -> None:
+        from fim_one.db.models.sensitive_word import SensitiveWord
+
+        async with create_session() as db:
+            db.add(SensitiveWord(word="forbiddenword", is_active=True))
+            await db.commit()
+        key = await _key(client, world)
+        token = (await _token(client, key["secret"]))["token"]
+        conv = await _new(client, token, world.agent, None)
+        for page in ({"text": "please forbiddenword"}, {"fields": {"note": "forbiddenword"}}):
+            resp = await _react(client, token, conv["id"], world.agent, page_context=page)
+            assert resp.status_code == 400, page
+            assert resp.json()["error_code"] == "sensitive_word_blocked"
+        assert llm_calls["loops"] == []
+
     async def test_an_unbound_agent_or_no_agent_or_another_agents_conversation_is_refused(
         self, client: AsyncClient, world: World, llm_calls: dict[str, Any]
     ) -> None:

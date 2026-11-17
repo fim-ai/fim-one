@@ -3264,10 +3264,23 @@ async def _react_turn_metered(
     # appended to this turn's message, stored with it for later turns.
     _page_fragment: str | None = None
     if body.page_context is not None:
+        if principal.host_grant is None:
+            # Page content comes from a host page: the embedded chat only.
+            raise AppError("page_context_embed_only", status_code=422)
         _page_ctx = HostPageContext.from_payload(
             body.page_context.fields, body.page_context.text
         )
         _page_fragment = _page_ctx.render() if _page_ctx is not None else None
+        if _page_fragment:
+            # The same word list as the message itself.
+            async with _create_sw_session() as _pc_sw_db:
+                _page_matched = await _check_sensitive_words(_page_fragment, _pc_sw_db)
+            if _page_matched:
+                raise AppError(
+                    "sensitive_word_blocked",
+                    status_code=400,
+                    detail_args={"words": ", ".join(_page_matched)},
+                )
 
     # Bind the user id to the rate-limiter contextvar so per-user token
     # buckets can partition state without threading user_id through every
