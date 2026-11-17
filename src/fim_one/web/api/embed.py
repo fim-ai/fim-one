@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 import uuid
@@ -61,6 +62,9 @@ router = APIRouter(prefix="/api/embed", tags=["embed"])
 # provider (``web/api/sso.py``): past it a host user seen for the first time
 # is refused until the hour has moved on.
 SIGNUPS_PER_KEY_HOUR = 30
+# How many accounts all of an organization's embed keys may have created in
+# total. Past it a host user seen for the first time is refused.
+EMBED_ACCOUNTS_PER_ORG = 500
 # Address of an account created for a host user: never deliverable, never
 # verified, so no address-based sign-in or matching can reach it.
 _ADDRESS_DOMAIN = "embed.invalid"
@@ -94,6 +98,17 @@ class TokenRequest(BaseModel):
     display_name: str | None = Field(default=None, max_length=100)
     permissions: DeclaredPermissions | None = None
 
+# One lock per organization in this process: new accounts of one
+# organization are counted and created one at a time (SQLite, and PostgreSQL
+# within a worker). Across workers the organization's row is locked too.
+_ORG_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+def _org_lock(org_id: str) -> asyncio.Lock:
+    if len(_ORG_LOCKS) > 10_000:
+        _ORG_LOCKS.clear()
+    return _ORG_LOCKS.setdefault(org_id, asyncio.Lock())
+
 
 def _key_secret(request: Request) -> str:
     scheme, _, credential = request.headers.get("authorization", "").partition(" ")
@@ -115,6 +130,24 @@ async def _signups_in_the_last_hour(db: AsyncSession, provider_id: str, now: dat
             .where(
                 ExternalIdentity.provider_id == provider_id,
                 User.created_at >= now - timedelta(hours=1),
+            )
+        )
+        or 0
+    )
+
+
+async def _embed_accounts_of_org(db: AsyncSession, org_id: str) -> int:
+    """Accounts linked through any embed key of *org_id*."""
+    from fim_one.db.models.identity import EMBED_PROVIDER_TYPE, ExternalIdentity
+
+    return int(
+        await db.scalar(
+            select(func.count())
+            .select_from(ExternalIdentity)
+            .join(IdentityProvider, IdentityProvider.id == ExternalIdentity.provider_id)
+            .where(
+                IdentityProvider.org_id == org_id,
+                IdentityProvider.provider_type == EMBED_PROVIDER_TYPE,
             )
         )
         or 0
@@ -169,7 +202,20 @@ async def _host_user(
             detail="This embed key may not create accounts; a platform administrator "
             "has to allow it",
         )
+    # Counted and created under the organization's lock (held to the commit):
+    # requests that arrive together see each other's accounts.
+    await db.execute(
+        select(Organization.id).where(Organization.id == key.org_id).with_for_update()
+    )
+    refused: str | None = None
     if await _signups_in_the_last_hour(db, provider.id, now) >= SIGNUPS_PER_KEY_HOUR:
+        refused = f"more than {SIGNUPS_PER_KEY_HOUR} accounts in an hour; host user refused"
+    elif await _embed_accounts_of_org(db, key.org_id) >= EMBED_ACCOUNTS_PER_ORG:
+        refused = (
+            f"the organization's embed keys created {EMBED_ACCOUNTS_PER_ORG} accounts; "
+            "host user refused"
+        )
+    if refused is not None:
         key_id, key_name, org_id = key.id, key.name, key.org_id
         await db.rollback()
         await audit.record(
@@ -179,7 +225,7 @@ async def _host_user(
             target_type="embed_key",
             target_id=key_id,
             target_label=key_name,
-            detail=f"more than {SIGNUPS_PER_KEY_HOUR} accounts in an hour; host user refused",
+            detail=refused,
             db=db,
         )
         await db.commit()
@@ -298,22 +344,45 @@ async def issue_embed_token(
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> dict[str, Any]:
     """An embed token for one host user (server to server, with the key's secret)."""
-    secret = _key_secret(request)
+    digest = hash_embed_secret(_key_secret(request))
+    key, provider = await _active_key(db, digest)
+    request_auth.set((AuthMethod.EMBED.value, key.id))
+    if await find_identity(db, provider.id, body.user_id.strip()) is not None:
+        return await _issue(db, key, provider, body, response, datetime.now(UTC))
+    # A first token may create an account: one at a time per organization.
+    # The connection goes back to the pool while this request waits its turn.
+    org_id = key.org_id
+    await db.rollback()
+    async with _org_lock(org_id):
+        key, provider = await _active_key(db, digest)
+        return await _issue(db, key, provider, body, response, datetime.now(UTC))
+
+
+async def _active_key(db: AsyncSession, digest: str) -> tuple[EmbedKey, IdentityProvider]:
     row = (
         await db.execute(
             select(EmbedKey, IdentityProvider, Organization.is_active)
             .join(IdentityProvider, IdentityProvider.id == EmbedKey.provider_id)
             .join(Organization, Organization.id == EmbedKey.org_id)
-            .where(EmbedKey.key_hash == hash_embed_secret(secret))
+            .where(EmbedKey.key_hash == digest)
+            .execution_options(populate_existing=True)
         )
     ).one_or_none()
     if row is None or not row[0].is_active or not row[1].is_active or not row[2]:
         # Unknown, switched off, or its organization switched off: told apart
         # to nobody.
         raise AppError("embed_key_invalid", status_code=401)
-    key, provider, _ = row
-    request_auth.set((AuthMethod.EMBED.value, key.id))
-    now = datetime.now(UTC)
+    return row[0], row[1]
+
+
+async def _issue(
+    db: AsyncSession,
+    key: EmbedKey,
+    provider: IdentityProvider,
+    body: TokenRequest,
+    response: Response,
+    now: datetime,
+) -> dict[str, Any]:
     user = await _host_user(db, key, provider, body, now)
     await _subscribe(db, user.id, key)
     # Expired grants of this key go as new ones are made.

@@ -142,9 +142,7 @@ async def test_a_stranger_is_refused_until_a_platform_admin_allows_accounts(
 
 
 async def test_two_first_tokens_at_once_end_with_one_account(world: World, cast: Cast) -> None:
-    """Concurrent first tokens for one host user (PostgreSQL: SQLite serializes writers)."""
-    if world.backend == "sqlite":
-        pytest.skip("needs concurrent writers")
+    """Concurrent first tokens for one host user end with one account."""
     import asyncio
 
     from sqlalchemy import select
@@ -171,3 +169,38 @@ async def test_two_first_tokens_at_once_end_with_one_account(world: World, cast:
         grants = (await db.execute(select(EmbedGrant.user_id))).scalars().all()
     assert len(links) == 1
     assert set(grants) == {links[0].user_id}
+
+
+@pytest.mark.timeout(120)
+async def test_the_hourly_cap_holds_under_concurrent_first_tokens(
+    world: World, cast: Cast, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    from sqlalchemy import func, select
+
+    from fim_one.web.api import embed as embed_api
+
+    monkeypatch.setattr(embed_api, "SIGNUPS_PER_KEY_HOUR", 3)
+    created = (await world.call("POST", _BASE, by=cast.ann, json=_body(cast))).json()["data"]
+    await world.call(
+        "PATCH",
+        f"{_BASE}/{created['id']}",
+        by=cast.root,
+        json={"allow_signup": True, "config_fingerprint": created["config_fingerprint"]},
+    )
+    headers = {"Authorization": f"Bearer {created['secret']}"}
+
+    async def one(i: int) -> int:
+        resp = await world.client.post(
+            "/api/embed/token", headers=headers, json={"user_id": f"u{i}"}
+        )
+        return resp.status_code
+
+    codes = await asyncio.gather(*(one(i) for i in range(20)))
+    assert sorted(codes) == [200] * 3 + [429] * 17, codes
+    async with world.factory() as db:
+        accounts = (
+            await db.execute(select(func.count()).select_from(ExternalIdentity))
+        ).scalar_one()
+    assert accounts == 3

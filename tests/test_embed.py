@@ -566,6 +566,24 @@ class TestTokenExchange:
         )
         assert resp.status_code in (400, 401, 403, 422)
 
+    async def test_accounts_per_organization_are_capped_across_keys(
+        self, client: AsyncClient, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.web.api import embed as embed_api
+
+        monkeypatch.setattr(embed_api, "EMBED_ACCOUNTS_PER_ORG", 2)
+        first, second = await _key(client, world), await _key(client, world)
+        await _token(client, first["secret"], "a")
+        await _token(client, second["secret"], "b")
+        resp = await client.post("/api/embed/token", headers=_bearer(second["secret"]), json={"user_id": "c"})
+        assert resp.status_code == 429
+        await _token(client, first["secret"], "a")
+        async with create_session() as db:
+            limited = (
+                await db.execute(select(AuditLog).where(AuditLog.action == "auth.embed_signup_limited"))
+            ).scalars().all()
+        assert len(limited) == 1 and "organization" in (limited[0].detail or "")
+
     async def test_the_same_host_id_under_two_keys_is_two_people(
         self, client: AsyncClient, world: World
     ) -> None:
