@@ -173,10 +173,10 @@ description: "Frequently asked questions about FIM One — setup, features, lice
   </Accordion>
 
   <Accordion title="Can I embed FIM One into my existing system?">
-    Yes, through the API. FIM One's **Copilot mode** means putting the agent inside a host system's UI:
+    Yes. FIM One's **Copilot mode** means putting the agent inside a host system's UI:
 
-    - **API** — Call the FastAPI backend (`POST /api/react`, `/api/dag`, `/api/auto`, streamed over SSE) from your own page or widget. This is what works today.
-    - **iframe / Widget** — A drop-in embed snippet is planned and not shipped yet.
+    - **iframe / Widget** — An organization administrator creates an embed key (Settings → Organizations → Embed Keys) for the organization's shared agents and the sites allowed to show them. The host page loads `/embed/fim-embed-v1.js`; the host's backend exchanges the key secret for a short-lived token for each of its signed-in users (`POST /api/embed/token`). The embedded chat keeps conversations per business record and receives the current page's details with each message.
+    - **API** — Call the FastAPI backend (`POST /api/react`, `/api/dag`, `/api/auto`, streamed over SSE) from your own page or widget.
 
     In Copilot mode, the AI works alongside users in their familiar interface — querying data, generating reports, and orchestrating actions without forcing users to switch applications.
 
