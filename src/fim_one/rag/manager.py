@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import hashlib
 import logging
 from collections import deque
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -15,7 +17,7 @@ from fim_one.core.utils import spawn_background
 from fim_one.rag.base import BaseRetriever, Document
 from fim_one.rag.chunking import MAX_CHUNK_SIZE, get_chunker
 from fim_one.rag.loaders import loader_for_extension
-from fim_one.rag.retrieval_log import record_retrieval
+from fim_one.rag.retrieval_log import record_retrieval, relevance
 from fim_one.rag.retriever.dense import DenseRetriever
 from fim_one.rag.retriever.hybrid import HybridRetriever
 from fim_one.rag.retriever.sparse import FTSRetriever
@@ -32,28 +34,52 @@ logger = logging.getLogger(__name__)
 _MAX_PENDING_RECORDS = 500
 _pending_records: deque[dict[str, Any]] = deque()
 _record_writer: asyncio.Task[Any] | None = None
+#: Records turned away since the queue was last empty.
+_dropped_records = 0
 
 
 async def _write_pending_records() -> None:
+    global _dropped_records
     try:
         while _pending_records:
-            await record_retrieval(**_pending_records.popleft())
+            record = _pending_records.popleft()
+            try:
+                await record_retrieval(**record)
+            except Exception:
+                # One bad record does not leave the rest waiting for the
+                # next search.
+                logger.warning("Retrieval record could not be written", exc_info=True)
     except asyncio.CancelledError:
         # Shutting down: what is still waiting is not written later by
         # another loop.
         _pending_records.clear()
         raise
+    finally:
+        if _dropped_records:
+            logger.warning(
+                "%d retrieval records were not kept: %d were already waiting",
+                _dropped_records,
+                _MAX_PENDING_RECORDS,
+            )
+            _dropped_records = 0
 
 
 def _queue_record(**record: Any) -> None:
-    global _record_writer
+    global _record_writer, _dropped_records
     if len(_pending_records) >= _MAX_PENDING_RECORDS:
-        logger.debug("Retrieval record dropped: %d already waiting", len(_pending_records))
+        _dropped_records += 1
         return
+    # The search's time, not the write's; and only what the record needs
+    # of the results (their count and relevance), not their text.
+    record.setdefault("created_at", datetime.now(UTC))
+    record["documents"] = [Document(content="", score=relevance(d)) for d in record["documents"]]
     _pending_records.append(record)
-    if _record_writer is None or _record_writer.done():
+    loop = asyncio.get_running_loop()
+    if _record_writer is None or _record_writer.done() or _record_writer.get_loop() is not loop:
+        # A context of its own: it writes the records of every request,
+        # not only of the one that started it.
         _record_writer = spawn_background(
-            _write_pending_records(), name="kb-retrieval-events"
+            _write_pending_records(), name="kb-retrieval-events", context=contextvars.Context()
         )
 
 

@@ -9,6 +9,7 @@ Usage:
     uv run scripts/translate.py --all               # retranslate everything (ignore cache)
     uv run scripts/translate.py --files a b c       # specific files
     uv run scripts/translate.py --locale zh ja      # override target locales
+    uv run scripts/translate.py --all --locale zh-TW  # backfill a newly added locale
     uv run scripts/translate.py --concurrency 10    # max parallel API calls (default: 3)
 
 Environment (read from .env + os.environ):
@@ -603,11 +604,43 @@ def unflatten_json(flat: dict[str, str]) -> dict[str, Any]:
 # Locale discovery
 # ---------------------------------------------------------------------------
 
+#: Every target locale, whether or not its output exists yet. A new locale is
+#: added here; its files are written on the first run that covers them (for a
+#: full backfill: ``--all --locale <code>``).
+TARGET_LOCALES: tuple[str, ...] = ("zh", "zh-TW", "ja", "ko", "de", "fr")
+
+#: Locales translated for the UI (frontend/messages) only. Docs MDX and the
+#: README are skipped for them until the docs site lists the locale in
+#: scripts/build-docs-nav.py.
+UI_ONLY_LOCALES: frozenset[str] = frozenset({"zh-TW"})
+
+#: Locales written in CJK scripts (drives the untranslated-English checks).
+_CJK_LOCALES: frozenset[str] = frozenset({"zh", "zh-TW", "ja", "ko"})
+
+#: How the locale is named in prompts where the bare code is ambiguous.
+_LOCALE_PROMPT_NAMES: dict[str, str] = {
+    "zh-TW": "Traditional Chinese as written in Taiwan (zh-TW)",
+}
+
+#: Example renderings for the "you left English in" retry prompt, per locale.
+_CJK_RETRY_EXAMPLES: dict[str, str] = {
+    "zh": "'KB Assistant' → '知识库助手', 'Knowledge Base' → '知识库', 'Settings' → '设置', 'Assistant' → '助手'",
+    "zh-TW": "'KB Assistant' → '知識庫助理', 'Knowledge Base' → '知識庫', 'Settings' → '設定', 'Assistant' → '助理'",
+}
+
+
+def prompt_locale(locale: str) -> str:
+    """The locale as written into a system prompt."""
+    return _LOCALE_PROMPT_NAMES.get(locale, locale)
+
+
 def discover_locales() -> list[str]:
+    """Target locales: ``TARGET_LOCALES`` plus any extra output directory."""
+    found: set[str] = set(TARGET_LOCALES)
     messages_dir = ROOT / "frontend" / "messages"
-    if not messages_dir.exists():
-        return []
-    return sorted(d.name for d in messages_dir.iterdir() if d.is_dir() and d.name != "en")
+    if messages_dir.exists():
+        found.update(d.name for d in messages_dir.iterdir() if d.is_dir() and d.name != "en")
+    return sorted(found)
 
 
 # ---------------------------------------------------------------------------
@@ -740,7 +773,7 @@ def translate_json_file(src_path: Path, locale: str, config: dict[str, str], for
             to_translate[key] = en_value
             modified += 1
         elif (
-            locale in ('zh', 'ja', 'ko')
+            locale in _CJK_LOCALES
             and existing_value is not None
             and len(existing_value) > 3
             and _check_untranslated(existing_value, locale)
@@ -782,7 +815,7 @@ def translate_json_file(src_path: Path, locale: str, config: dict[str, str], for
     MAX_BATCH_CHARS = batch_size
     translated: dict[str, str] = {}
     if to_translate:
-        system = _JSON_SYSTEM_PROMPT.format(locale=locale)
+        system = _JSON_SYSTEM_PROMPT.format(locale=prompt_locale(locale))
 
         def _split_into_batches(items: list[tuple[str, str]]) -> list[dict[str, str]]:
             batches: list[dict[str, str]] = []
@@ -852,7 +885,7 @@ def translate_json_file(src_path: Path, locale: str, config: dict[str, str], for
             translated.update(result)
 
         # CJK detection: retry keys that appear untranslated (no CJK chars)
-        if locale in ('zh', 'ja', 'ko'):
+        if locale in _CJK_LOCALES:
             untranslated_keys: dict[str, str] = {}
             for key, value in translated.items():
                 # Skip very short values (≤3 chars) — may legitimately be ASCII (e.g. "OK")
@@ -862,11 +895,12 @@ def translate_json_file(src_path: Path, locale: str, config: dict[str, str], for
                     untranslated_keys[key] = to_translate[key]
             if untranslated_keys:
                 tprint(f"  [{locale}] {filename}: {len(untranslated_keys)} key(s) appear untranslated, retrying with stronger prompt")
+                target_name = prompt_locale(locale)
+                examples = _CJK_RETRY_EXAMPLES.get(locale, _CJK_RETRY_EXAMPLES["zh"] + " in zh")
                 stronger_system = system + (
-                    f"\n\nCRITICAL: You MUST translate ALL values to {locale}. "
-                    f"Do NOT keep English text. Every value must contain {locale} characters. "
-                    f"For example, 'KB Assistant' should be translated to '知识库助手' in zh, "
-                    f"'Knowledge Base' → '知识库', 'Settings' → '设置', 'Assistant' → '助手'."
+                    f"\n\nCRITICAL: You MUST translate ALL values to {target_name}. "
+                    f"Do NOT keep English text. Every value must contain {target_name} characters. "
+                    f"For example: {examples}."
                 )
                 retry_batches = _split_into_batches(list(untranslated_keys.items()))
                 for rb_idx, rb in enumerate(retry_batches):
@@ -980,7 +1014,7 @@ def _check_untranslated(text: str, locale: str) -> bool:
     likely echoed the English source back unchanged — a common failure mode
     when sections are dense with technical terms.
     """
-    if locale not in ('zh', 'ja', 'ko'):
+    if locale not in _CJK_LOCALES:
         return False
     # Strip code blocks and inline code before checking
     stripped = _re.sub(r'```[\s\S]*?```', '', text)
@@ -1104,12 +1138,12 @@ def _translate_sections(
                 try:
                     # On retry after untranslated detection, prepend a stronger hint
                     prompt_for_attempt = content_to_translate
-                    if attempt > 0 and locale in ('zh', 'ja', 'ko'):
+                    if attempt > 0 and locale in _CJK_LOCALES:
                         prompt_for_attempt = (
-                            f"CRITICAL: You MUST translate ALL natural-language text into {locale}. "
+                            f"CRITICAL: You MUST translate ALL natural-language text into {prompt_locale(locale)}. "
                             "Technical terms like MCP, JSON-RPC, SSE, API, CLI can stay in English, "
                             "but descriptions, labels, bullet text, and connecting phrases MUST be "
-                            f"translated into {locale}. Do NOT return the English text unchanged.\n\n"
+                            f"translated into {prompt_locale(locale)}. Do NOT return the English text unchanged.\n\n"
                             + content_to_translate
                         )
                     translated = llm_chat(config, system_prompt, prompt_for_attempt)
@@ -1227,12 +1261,12 @@ _MDX_TRANSLATE_SKIP: set[str] = set()
 # 修复 headings, and every locale left a few untranslated as "### Added".
 # A prompt rule alone cannot hold across that many calls — pin them instead.
 _CHANGELOG_SECTIONS: dict[str, dict[str, str]] = {
-    "Added": {"zh": "新增", "ja": "追加", "ko": "추가", "de": "Hinzugefügt", "fr": "Ajouté"},
-    "Changed": {"zh": "变更", "ja": "変更", "ko": "변경", "de": "Geändert", "fr": "Modifié"},
-    "Deprecated": {"zh": "弃用", "ja": "非推奨", "ko": "지원 중단", "de": "Veraltet", "fr": "Déprécié"},
-    "Removed": {"zh": "移除", "ja": "削除", "ko": "제거", "de": "Entfernt", "fr": "Supprimé"},
-    "Fixed": {"zh": "修复", "ja": "修正", "ko": "수정", "de": "Behoben", "fr": "Corrigé"},
-    "Security": {"zh": "安全", "ja": "セキュリティ", "ko": "보안", "de": "Sicherheit", "fr": "Sécurité"},
+    "Added": {"zh": "新增", "zh-TW": "新增", "ja": "追加", "ko": "추가", "de": "Hinzugefügt", "fr": "Ajouté"},
+    "Changed": {"zh": "变更", "zh-TW": "變更", "ja": "変更", "ko": "변경", "de": "Geändert", "fr": "Modifié"},
+    "Deprecated": {"zh": "弃用", "zh-TW": "棄用", "ja": "非推奨", "ko": "지원 중단", "de": "Veraltet", "fr": "Déprécié"},
+    "Removed": {"zh": "移除", "zh-TW": "移除", "ja": "削除", "ko": "제거", "de": "Entfernt", "fr": "Supprimé"},
+    "Fixed": {"zh": "修复", "zh-TW": "修復", "ja": "修正", "ko": "수정", "de": "Behoben", "fr": "Corrigé"},
+    "Security": {"zh": "安全", "zh-TW": "安全", "ja": "セキュリティ", "ko": "보안", "de": "Sicherheit", "fr": "Sécurité"},
 }
 
 
@@ -1280,7 +1314,7 @@ def translate_mdx_file(src_path: Path, locale: str, config: dict[str, str], forc
         tprint(f"  [{locale}] {rel}: ERROR reading source — {exc}")
         return None
 
-    system = _MDX_SYSTEM_PROMPT.format(locale=locale)
+    system = _MDX_SYSTEM_PROMPT.format(locale=prompt_locale(locale))
     translated_content = _translate_sections(
         src_path, content, locale, config, system,
         cache_key=f"docs/{rel}", force=force,
@@ -1330,7 +1364,7 @@ def translate_readme_file(src_path: Path, locale: str, config: dict[str, str], f
         tprint(f"  [{locale}] README.md: ERROR reading source — {exc}")
         return None
 
-    system = _README_SYSTEM_PROMPT.format(locale=locale)
+    system = _README_SYSTEM_PROMPT.format(locale=prompt_locale(locale))
     translated = _translate_sections(
         src_path, content, locale, config, system,
         cache_key="README.md", force=force,
@@ -1530,6 +1564,8 @@ def main() -> None:
     for locale in target_locales:
         for src in json_files:
             tasks.append(("json", locale, src))
+        if locale in UI_ONLY_LOCALES:
+            continue
         for src in mdx_files:
             tasks.append(("mdx", locale, src))
         for src in readme_files:

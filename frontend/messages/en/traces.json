@@ -16,6 +16,7 @@
   "outcome_failed": "Failed",
   "outcome_blocked": "Blocked",
   "outcome_interrupted": "Interrupted",
+  "outcome_cancelled": "Stopped",
   "outcome_unknown": "Unknown",
   "modelSteps": "Model steps",
   "planSteps": "Plan steps",
@@ -99,5 +100,10 @@
   "back": "Back to the list",
   "total": "{count} turns",
   "totalCapped": "More than {count} turns",
-  "notOpenable": "Turns of users outside the organization cannot be opened."
+  "notOpenable": "Turns of users outside the organization cannot be opened.",
+  "closed_process_lost": "The platform closed this turn: the server process running it stopped responding.",
+  "closed_user_disabled": "The platform closed this turn: the user's account was disabled.",
+  "closed_agent_unavailable": "The platform closed this turn: its agent is no longer available.",
+  "closed_time_limit": "The platform closed this turn: it ran past the time limit for a turn.",
+  "closed_server_stopped": "The platform closed this turn: the server was shutting down."
 }

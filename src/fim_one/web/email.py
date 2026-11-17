@@ -66,7 +66,9 @@ async def send_verification_email(
     app_name = os.getenv("APP_NAME", "FIM One")
 
     # --- i18n strings ---
-    if locale == "zh":
+    from fim_one.web.locales import pick_locale
+
+    if pick_locale(locale, ("zh", "en")) == "zh":
         subject = f"[{app_name}] 您的验证码"
         heading = "验证码"
         if purpose == "login":

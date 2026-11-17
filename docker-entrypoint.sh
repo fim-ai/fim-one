@@ -123,6 +123,7 @@ uvicorn.main()
   --host 0.0.0.0 \
   --port 8000 \
   --workers "$WORKERS" \
+  --timeout-graceful-shutdown 5 \
   --log-level "$LOG_LEVEL" &
 API_PID=$!
 
@@ -139,9 +140,9 @@ while True:
 "
 echo "API ready."
 
-# Start Next.js frontend in foreground, with an environment of its own: only
-# what a Next.js server reads. It is PID 1 and serves no API: it gets no key,
-# no database URL, no token. The names passed on: NEXT_*, NODE_ENV,
+# Start Next.js frontend, with an environment of its own: only what a
+# Next.js server reads. It serves no API: it gets no key, no database URL,
+# no token. The names passed on: NEXT_*, NODE_ENV,
 # NODE_OPTIONS, PORT, HOSTNAME, KEEP_ALIVE_TIMEOUT, TZ, LANG, LC_ALL, PATH.
 echo "Starting frontend on :3000..."
 cd /app/frontend
@@ -160,4 +161,32 @@ for name in $(awk 'BEGIN { for (name in ENVIRON) print name }'); do
   esac
 done
 set +f
-exec $as_web env -i HOME="$WEB_HOME" "$@" node server.js
+$as_web env -i HOME="$WEB_HOME" "$@" node server.js &
+WEB_PID=$!
+
+# This shell is PID 1: a stop (docker stop, a pod being removed) reaches it
+# and nothing else. It is passed on to both servers, so the API runs its
+# shutdown (it closes the turns it is running) instead of being killed with
+# the container. When either server ends, the other is stopped and the
+# container exits with the status of the one that ended first.
+stop_servers() {
+  kill -TERM "$API_PID" "$WEB_PID" 2>/dev/null || true
+}
+trap stop_servers TERM INT
+while kill -0 "$API_PID" 2>/dev/null && kill -0 "$WEB_PID" 2>/dev/null; do
+  sleep 1 &
+  wait $! || true
+done
+first=api
+if kill -0 "$API_PID" 2>/dev/null; then
+  first=web
+fi
+stop_servers
+api_status=0
+wait "$API_PID" || api_status=$?
+web_status=0
+wait "$WEB_PID" || web_status=$?
+if [ "$first" = web ]; then
+  exit "$web_status"
+fi
+exit "$api_status"

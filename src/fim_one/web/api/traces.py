@@ -14,13 +14,13 @@ import math
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from fim_one.core.audit import query as audit_query
+from fim_one.core import org_permissions as perms
 from fim_one.db import get_session
 from fim_one.db.models import User
-from fim_one.web.auth import get_current_admin, get_current_user, require_org_member
+from fim_one.web.auth import get_current_admin, get_current_user, require_org_permission
 from fim_one.web.exceptions import AppError
 from fim_one.web.schemas.common import ApiResponse, PaginatedResponse
 from fim_one.web.services import turn_traces
@@ -118,10 +118,8 @@ async def admin_turn_trace(
 
 
 async def _require_org_auditor(org_id: str, user: User, db: AsyncSession) -> None:
-    membership = await require_org_member(org_id, user, db)
-    if not audit_query.may_read_org_audit(membership.role):
-        # The same answer ``require_org_admin`` gives.
-        raise HTTPException(status_code=403, detail="Organization admin access required")
+    """The organization's audit permission, as its audit log requires."""
+    await require_org_permission(org_id, user, db, perms.AUDIT_READ)
 
 
 @org_router.get("/{org_id}/traces", response_model=TurnListResponse)

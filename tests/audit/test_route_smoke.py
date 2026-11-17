@@ -26,6 +26,7 @@ from fim_one.db.models.knowledge_base import KnowledgeBase
 from fim_one.db.models.mcp_server import MCPServer
 from fim_one.db.models.skill import Skill
 from fim_one.db.models.workflow import Workflow
+from tests.identity_links import link_external
 from tests.audit.harness import World, world  # noqa: F401
 
 pytestmark = pytest.mark.timeout(120)
@@ -186,6 +187,22 @@ class TestSettingsAndContent:
         await world.call("DELETE", "/api/admin/conversations/cv-1", by=root)
 
         await _wrote(world, "conversation.viewed", "conversation.delete")
+
+    async def test_stopping_a_chat_turn(self, world: World, root: Any) -> None:
+        from fim_one.db.models import ChatTurnRun
+
+        await world.add(Conversation(id="cv-2", user_id=root.id, title="t", mode="react"))
+        # A turn another server process runs: the stop closes its record here.
+        await world.add(
+            ChatTurnRun(
+                id="turn-1", turn_id="turn-1", conversation_id="cv-2", user_id=root.id,
+                mode="react", keep_running=True, status="running", worker_id="elsewhere-1",
+            )
+        )
+
+        await world.call("POST", "/api/chat/stop", by=root, json={"conversation_id": "cv-2"})
+
+        await _wrote(world, "chat.turn_cancelled")
 
     @pytest.mark.skipif(
         not (
@@ -529,15 +546,17 @@ class TestOtherWaysIn:
         """The callback route itself, with the carrier's parsing stubbed."""
         from fim_one.core.channels import CarrierDecision
         from fim_one.core.channels.feishu import FeishuChannel
-        from fim_one.db.models import UserOAuthBinding
         from fim_one.db.models.channel import Channel, ConfirmationRequest
 
         acme = await world.org("Acme", root)
         await world.add(
             Channel(id="chan-1", name="approvals", type="feishu", org_id=acme.id, config={},
                     created_by=root.id),
-            UserOAuthBinding(user_id=root.id, provider="feishu", oauth_id="ou_root"),
         )
+        async with world.factory() as db:
+            await link_external(
+                db, user_id=root.id, provider="feishu", subject="ou_root", commit=True
+            )
         await world.add(
             ConfirmationRequest(
                 id="cnf-1", kind="confirmation", mode="channel", user_id=root.id,

@@ -175,6 +175,10 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("PATCH", "/api/admin/models/{model_id}/active"): ("model.disable", "model.enable"),
     ("PATCH", "/api/admin/models/{model_id}/role"): ("model.set_role",),
     ("PUT", "/api/admin/notifications/config"): ("notifications.config_update",),
+    ("POST", "/api/admin/alert-webhooks"): ("alert_webhook.create",),
+    ("PATCH", "/api/admin/alert-webhooks/{hook_id}"): ("alert_webhook.update",),
+    ("DELETE", "/api/admin/alert-webhooks/{hook_id}"): ("alert_webhook.delete",),
+    ("POST", "/api/admin/alert-webhooks/{hook_id}/test"): ("alert_webhook.test",),
     ("POST", "/api/admin/notifications/test"): ("notifications.test",),
     ("POST", "/api/admin/reviews/batch-approve"): (
         "review.admin_batch_approve",
@@ -224,7 +228,7 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("PUT", "/api/agents/{agent_id}"): ("agent.update",),
     ("POST", "/api/agents/{agent_id}/ai/refine"): ("agent.update",),
     ("POST", "/api/agents/{agent_id}/fork"): ("agent.create",),
-    ("POST", "/api/agents/{agent_id}/publish"): ("review_log:submitted",),
+    ("POST", "/api/agents/{agent_id}/publish"): ("review_log:submitted", "org.resource_scope_change"),
     ("POST", "/api/agents/{agent_id}/resubmit"): ("review_log:resubmitted",),
     ("POST", "/api/agents/{agent_id}/unpublish"): (
         "review_log:unpublished",
@@ -240,6 +244,27 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("POST", "/api/auth/login-with-code"): (LOGIN,),
     ("POST", "/api/auth/login/verify-2fa"): (LOGIN,),
     ("DELETE", "/api/auth/oauth-bindings/{provider}"): ("auth.oauth_unbind",),
+    ("POST", "/api/auth/sso/logout"): ("auth.sessions_revoke",),
+    ("POST", "/api/auth/sso/{provider_id}/backchannel-logout"): ("auth.sso_logout",),
+    ("POST", "/api/auth/sso/{provider_id}/callback"): ("auth.sso_logout",),
+    ("POST", "/api/embed-keys"): ("embed_key.create",),
+    ("PATCH", "/api/embed-keys/{key_id}"): ("embed_key.update",),
+    ("DELETE", "/api/embed-keys/{key_id}"): ("embed_key.delete",),
+    # The first token for a host user creates the account; later ones record
+    # nothing. Also writes auth.embed_signup_limited, on a 429 that the route
+    # proofs do not count (NON_ROUTE_ACTIONS below).
+    ("POST", "/api/embed/token"): ("auth.embed_signup",),
+    ("POST", "/api/identity-providers"): ("identity_provider.create",),
+    ("PATCH", "/api/identity-providers/{provider_id}"): ("identity_provider.update",),
+    ("DELETE", "/api/identity-providers/{provider_id}"): ("identity_provider.delete",),
+    ("POST", "/api/identity-providers/{provider_id}/sync"): (
+        "identity_provider.sync",
+        "user.disable",
+    ),
+    # Also writes auth.sso_signup_limited, on a 403 that the route proofs do
+    # not count; it is proven at the OIDC and CAS callback below and by
+    # tests/test_sso_ldap.py.
+    ("POST", "/api/auth/sso/{provider_id}/ldap"): (LOGIN, "auth.sso_signup"),
     ("POST", "/api/auth/register"): ("auth.register",),
     ("POST", "/api/auth/reset-password"): ("auth.password_reset",),
     ("POST", "/api/auth/set-password"): ("auth.password_set",),
@@ -276,7 +301,7 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("POST", "/api/connectors/{connector_id}/import-openapi"): ("connector.actions_import",),
     ("DELETE", "/api/connectors/{connector_id}/my-credentials"): ("connector.credential_delete",),
     ("PUT", "/api/connectors/{connector_id}/my-credentials"): ("connector.credential_set",),
-    ("POST", "/api/connectors/{connector_id}/publish"): ("review_log:submitted",),
+    ("POST", "/api/connectors/{connector_id}/publish"): ("review_log:submitted", "org.resource_scope_change"),
     ("POST", "/api/connectors/{connector_id}/resubmit"): ("review_log:resubmitted",),
     ("PUT", "/api/connectors/{connector_id}/schemas/bulk"): ("connector.schema_fence_update",),
     ("PUT", "/api/connectors/{connector_id}/schemas/{schema_id}"): (
@@ -304,7 +329,7 @@ AUDITED: dict[Route, tuple[str, ...]] = {
         "mcp_server.credential_set",
         "mcp_server.credential_delete",
     ),
-    ("POST", "/api/mcp-servers/{server_id}/publish"): ("review_log:submitted",),
+    ("POST", "/api/mcp-servers/{server_id}/publish"): ("review_log:submitted", "org.resource_scope_change"),
     ("POST", "/api/mcp-servers/{server_id}/resubmit"): ("review_log:resubmitted",),
     ("POST", "/api/mcp-servers/{server_id}/unpublish"): (
         "review_log:unpublished",
@@ -320,6 +345,18 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("POST", "/api/orgs/{org_id}/members"): ("org.member_add",),
     ("DELETE", "/api/orgs/{org_id}/members/{user_id}"): ("org.member_remove",),
     ("PATCH", "/api/orgs/{org_id}/members/{user_id}"): ("org.member_role_change",),
+    ("PUT", "/api/orgs/{org_id}/members/{user_id}/unit"): ("org.member_unit_change",),
+    ("POST", "/api/orgs/{org_id}/units"): ("org.unit_create",),
+    ("PATCH", "/api/orgs/{org_id}/units/{unit_id}"): ("org.unit_update",),
+    ("POST", "/api/orgs/{org_id}/units/{unit_id}/move"): ("org.unit_move",),
+    ("DELETE", "/api/orgs/{org_id}/units/{unit_id}"): ("org.unit_delete",),
+    ("POST", "/api/orgs/{org_id}/roles"): ("org.role_create",),
+    ("PUT", "/api/orgs/{org_id}/roles/{role_id}"): ("org.role_update",),
+    ("DELETE", "/api/orgs/{org_id}/roles/{role_id}"): ("org.role_delete",),
+    ("PUT", "/api/orgs/{org_id}/scopes/{resource_type}/{resource_id}"): (
+        "org.resource_scope_change",
+    ),
+    ("PUT", "/api/orgs/{org_id}/model-limits/{model_config_id}"): ("org.model_limit_change",),
     ("POST", "/api/orgs/{org_id}/reviews/approve"): ("review_log:approved",),
     ("POST", "/api/orgs/{org_id}/reviews/reject"): ("review_log:rejected",),
     ("POST", "/api/skill-templates/{template_id}/create"): ("skill.create",),
@@ -327,7 +364,7 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("DELETE", "/api/skills/{skill_id}"): ("skill.delete",),
     ("PUT", "/api/skills/{skill_id}"): ("skill.update",),
     ("POST", "/api/skills/{skill_id}/fork"): ("skill.create",),
-    ("POST", "/api/skills/{skill_id}/publish"): ("review_log:submitted",),
+    ("POST", "/api/skills/{skill_id}/publish"): ("review_log:submitted", "org.resource_scope_change"),
     ("POST", "/api/skills/{skill_id}/resubmit"): ("review_log:resubmitted",),
     ("POST", "/api/skills/{skill_id}/toggle"): ("skill.update",),
     ("POST", "/api/skills/{skill_id}/unpublish"): (
@@ -345,7 +382,7 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("PUT", "/api/workflows/{workflow_id}/env"): ("workflow.env_update",),
     ("POST", "/api/workflows/{workflow_id}/fork"): ("workflow.create",),
     ("POST", "/api/workflows/{workflow_id}/generate-api-key"): ("workflow.trigger_key_generate",),
-    ("POST", "/api/workflows/{workflow_id}/publish"): ("review_log:submitted",),
+    ("POST", "/api/workflows/{workflow_id}/publish"): ("review_log:submitted", "org.resource_scope_change"),
     ("POST", "/api/workflows/{workflow_id}/resubmit"): ("review_log:resubmitted",),
     ("DELETE", "/api/workflows/{workflow_id}/runs"): ("workflow.runs_clear",),
     ("DELETE", "/api/workflows/{workflow_id}/runs/{run_id}"): ("workflow.run_delete",),
@@ -372,6 +409,8 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("POST", "/api/workflows/trigger/{api_key}"): ("workflow.run_started",),
     ("POST", "/api/workflows/{workflow_id}/test-node"): ("workflow.run_started",),
     ("POST", "/api/workflows/{workflow_id}/runs/{run_id}/cancel"): ("workflow.run_cancelled",),
+    # Stopping a chat turn: recorded by the chat turn service (RECORDED_IN).
+    ("POST", "/api/chat/stop"): ("chat.turn_cancelled",),
 }
 
 EXEMPT: dict[Route, str] = {
@@ -382,6 +421,7 @@ EXEMPT: dict[Route, str] = {
     ("POST", "/api/auth/me/security-notice/restore"): CONTENT,
     ("POST", "/api/confirmations/{confirmation_id}/answer"): CONTENT,
     ("POST", "/api/conversations"): CONTENT,
+    ("POST", "/api/embed/conversations"): CONTENT,
     ("DELETE", "/api/conversations/batch"): CONTENT,
     ("DELETE", "/api/conversations/{conversation_id}"): CONTENT,
     ("PATCH", "/api/conversations/{conversation_id}"): CONTENT,
@@ -423,6 +463,7 @@ EXEMPT: dict[Route, str] = {
     ("PATCH", "/api/admin/agents/{agent_id}/active"): PROBE,
     ("POST", "/api/admin/sensitive-words/check"): PROBE,
     ("POST", "/api/auth/2fa/setup"): PROBE,
+    ("POST", "/api/identity-providers/{provider_id}/test"): PROBE,
     ("POST", "/api/auth/verify-forgot-code"): PROBE,
     ("POST", "/api/channels/discover-chats"): PROBE,
     ("POST", "/api/connectors/test-connection"): PROBE,
@@ -442,6 +483,9 @@ EXEMPT: dict[Route, str] = {
     # session
     ("POST", "/api/auth/oauth/bind-ticket"): SESSION,
     ("POST", "/api/auth/refresh"): SESSION,
+    # Starts a single sign-on: sets the short-lived flow cookie and sends the
+    # browser to the provider. The sign-in is recorded when it comes back.
+    ("POST", "/api/auth/sso/{provider_id}/authorize"): SESSION,
     ("POST", "/api/chat/ticket"): SESSION,
     # payment_redirect
     ("POST", "/api/billing/checkout"): PAYMENT_REDIRECT,
@@ -471,6 +515,13 @@ AUDITED_READS: dict[Route, tuple[str, ...]] = {
         "auth.oauth_signup",
         "auth.oauth_bind",
     ),
+    # A sign-in through a configured identity provider, and the account it
+    # may create.
+    ("GET", "/api/auth/sso/{provider_id}/callback"): (
+        LOGIN,
+        "auth.sso_signup",
+        "auth.sso_signup_limited",
+    ),
 }
 
 # Read routes and other entry points that should leave a record and do not yet.
@@ -479,6 +530,16 @@ KNOWN_NON_ROUTE_GAPS: dict[str, Gap] = {}
 # Records written outside any route: action -> the test that shows it
 # (``tests/<file>.py::<Class>::<test>``).
 NON_ROUTE_ACTIONS: dict[str, str] = {
+    # The embed token route refusing a new account over the key's hourly
+    # limit (a 429, which the route proofs do not count).
+    "auth.embed_signup_limited": (
+        "tests/test_embed.py::TestTokenExchange::test_new_accounts_per_key_are_capped_per_hour"
+    ),
+    # An alert delivered to a webhook, from a background task.
+    "alert_webhook.delivery": (
+        "tests/test_alert_webhooks.py::TestDispatch::"
+        "test_an_alert_reaches_the_subscribed_webhook_once"
+    ),
     # The daily retention sweep, a background task.
     "audit.retention_sweep": (
         "tests/test_audit_retention.py::TestASweep::"
@@ -531,6 +592,11 @@ NON_ROUTE_ACTIONS: dict[str, str] = {
         "tests/test_audit_workflow_runs.py::TestARunThePlatformCloses::"
         "test_a_run_whose_process_stopped"
     ),
+    # The platform closing a chat turn whose server process stopped (the sweep).
+    "chat.turn_closed": (
+        "tests/test_chat_turns.py::TestAProcessThatDies::"
+        "test_its_turn_is_closed_as_interrupted_once_and_its_usage_kept"
+    ),
     # Only the connector builder's test tool sends this request; no route does.
     "connector.action_test": (
         "tests/test_audit_builder_tools.py::TestConnectorBuilder::"
@@ -547,6 +613,15 @@ NON_ROUTE_ACTIONS: dict[str, str] = {
 # Where a route's record is written when not in the module of its endpoint
 # (a shared service): route -> the modules that hold the call.
 RECORDED_IN: dict[Route, tuple[str, ...]] = {
+    # The stop endpoint closes the turn's record through the chat turn
+    # service, which records the stop with it.
+    ("POST", "/api/chat/stop"): ("fim_one.web.services.chat_turns",),
+    # Publishing writes the department scope through the organization module.
+    ("POST", "/api/agents/{agent_id}/publish"): ("fim_one.web.api.org_structure",),
+    ("POST", "/api/connectors/{connector_id}/publish"): ("fim_one.web.api.org_structure",),
+    ("POST", "/api/mcp-servers/{server_id}/publish"): ("fim_one.web.api.org_structure",),
+    ("POST", "/api/skills/{skill_id}/publish"): ("fim_one.web.api.org_structure",),
+    ("POST", "/api/workflows/{workflow_id}/publish"): ("fim_one.web.api.org_structure",),
     # The bundle service creates the assets and records each one.
     ("POST", "/api/asset-bundles/import"): ("fim_one.web.services.asset_bundle",),
     # Every surface decides through the one service, which writes the record.
@@ -690,6 +765,9 @@ OTHER_WRITERS: dict[str, str] = {
         "starts scheduled runs through the run service, which records workflow.run_started"
     ),
     "web/audit_events.py": "helpers that record",
+    "web/alerts.py": (
+        "alert deliveries: the webhook's last delivery, recorded as alert_webhook.delivery"
+    ),
     "web/services/asset_bundle.py": (
         "creates the assets of an imported bundle and records the create action of each"
     ),
@@ -699,6 +777,10 @@ OTHER_WRITERS: dict[str, str] = {
         "billing.activate / enable / disable"
     ),
     "web/services/subscription_lifecycle.py": "records billing.plan_change",
+    "web/services/chat_turns.py": (
+        "the run records of chat turns; a stop records chat.turn_cancelled, the sweep that "
+        "closes the turns of a dead process chat.turn_closed"
+    ),
     "web/services/verification_codes.py": (
         "the attempt counters of verification codes and of the second factor: "
         "counters, by design; the sign-in routes that call it record the outcome"
@@ -719,6 +801,7 @@ UNRECORDED_SCRIPTS = ("scripts/seed_workflow_examples.py", "scripts/smoke_feishu
 # reach the route with a request that succeeds and writes a row of each
 # listed action (``test_route_proofs.py``).
 PROOF_TESTS = (
+    "tests/test_alert_webhooks.py",
     "tests/test_asset_bundle.py",
     "tests/test_audit_account.py",
     "tests/test_audit_admin.py",
@@ -737,6 +820,12 @@ PROOF_TESTS = (
     "tests/test_audit_trigger_keys_schedules.py",
     "tests/test_audit_workflow_runs.py",
     "tests/test_csv_safe.py",
+    "tests/test_audit_embed_keys.py",
+    "tests/test_identity_providers_api.py",
+    "tests/test_org_structure.py",
+    "tests/test_sso_sign_in.py",
+    "tests/test_sso_logout.py",
+    "tests/test_sso_ldap.py",
     "tests/audit/test_route_smoke.py",
 )
 # The plain smoke requests, as opposed to the tests written for a group of

@@ -55,6 +55,8 @@ export interface TurnTrace {
   ended_at: string | null
   duration_ms: number
   outcome: string | null
+  /** Why the platform closed the turn (server stopped, process lost, time limit…). */
+  closed_because: string | null
   event_count: number
   events_truncated: boolean
   max_events: number

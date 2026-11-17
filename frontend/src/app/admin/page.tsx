@@ -10,9 +10,9 @@ import {
   type BillingFlagChangedDetail,
 } from "@/lib/billing-flag"
 import {
-  LayoutDashboard, Activity, Plug, Settings, Shield, Users, MessageSquare,
+  AppWindow, LayoutDashboard, Activity, Plug, Settings, Shield, Users, MessageSquare,
   HardDrive, Cpu, Lock, Key, Bot, BookOpen, FileText, BarChart3, Wrench,
-  Building2, GitBranch, Sparkles, FlaskConical, KeyRound, ClipboardCheck,
+  Building2, GitBranch, Sparkles, FlaskConical, KeyRound, ClipboardCheck, Fingerprint,
   Calendar, Bell, Scan, Webhook, Package, Store, Receipt, CreditCard, Repeat2, Server,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
@@ -50,6 +50,8 @@ import { AdminPackages } from "@/components/admin/admin-packages"
 import { AdminMarket } from "@/components/admin/admin-market"
 import { AdminBillingPlans } from "@/components/admin/admin-billing-plans"
 import { AdminBillingSubscriptions } from "@/components/admin/admin-billing-subscriptions"
+import { IdentityProvidersManager } from "@/components/identity/identity-providers-manager"
+import { EmbedKeysManager } from "@/components/embed/embed-keys-manager"
 
 // ---------------------------------------------------------------------------
 // Tab definitions grouped logically
@@ -106,6 +108,8 @@ const NAV_GROUPS: NavGroup[] = [
       { key: "security", icon: Lock },
       { key: "apikeys", icon: Key },
       { key: "credentials", icon: KeyRound },
+      { key: "identityProviders", icon: Fingerprint },
+      { key: "embedKeys", icon: AppWindow },
     ],
   },
   {
@@ -269,6 +273,8 @@ function AdminPanelContent() {
           {activeTab === "security" && <AdminSecurity />}
           {activeTab === "apikeys" && <AdminApiKeys />}
           {activeTab === "credentials" && <AdminCredentials />}
+          {activeTab === "identityProviders" && <IdentityProvidersManager platformAdmin />}
+          {activeTab === "embedKeys" && <EmbedKeysManager platformAdmin />}
           {activeTab === "agents" && <AdminAgents />}
           {activeTab === "knowledgeBases" && <AdminKnowledgeBases />}
           {activeTab === "content" && <AdminContent />}

@@ -16,7 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.db import get_session
 from fim_one.db.models import User
-from fim_one.web.auth import get_current_admin, get_current_user, require_org_admin
+from fim_one.core import org_permissions as perms
+from fim_one.web.auth import get_current_admin, get_current_user, require_org_permission
 from fim_one.web.schemas.common import PaginatedResponse
 from fim_one.web.services.asset_usage import (
     RESOURCE_TYPES,
@@ -180,7 +181,7 @@ async def org_asset_usage(
     not counted. A platform administrator who is not an administrator of
     the organization reads the platform-wide list instead.
     """
-    await require_org_admin(org_id, current_user, db)
+    await require_org_permission(org_id, current_user, db, perms.ASSET_USAGE_READ)
     return await _page(
         db,
         UsageScope(kind="org", org_id=org_id),

@@ -135,6 +135,16 @@ ACCOUNT_SELF_DELETE = "account.self_delete"
 # method), not events here.
 # A first sign-in through an OAuth provider created the account.
 AUTH_OAUTH_SIGNUP = "auth.oauth_signup"
+# A first sign-in through a configured identity provider created the account.
+AUTH_SSO_SIGNUP = "auth.sso_signup"
+# A first sign-in through a configured identity provider was refused because
+# the provider had created its hourly number of accounts. The actor is the
+# system; the target is the provider.
+AUTH_SSO_SIGNUP_LIMITED = "auth.sso_signup_limited"
+# The identity provider said the person signed out there (OIDC back-channel
+# logout, CAS single logout): the account's sessions here were ended. The
+# actor is the system.
+AUTH_SSO_LOGOUT = "auth.sso_logout"
 
 # -- A user's own account -----------------------------------------------------
 # The target is the user; the record never holds a password, a code or a key.
@@ -169,6 +179,49 @@ ORG_MEMBER_ADD = "org.member_add"
 ORG_MEMBER_ROLE_CHANGE = "org.member_role_change"
 # Removed by an administrator of the organization, or left (detail ``left``).
 ORG_MEMBER_REMOVE = "org.member_remove"
+# A member placed in another department, or in none; the change is the
+# department's name before and after.
+ORG_MEMBER_UNIT_CHANGE = "org.member_unit_change"
+# The department tree. The target is the department; a move records the
+# parent before and after.
+ORG_UNIT_CREATE = "org.unit_create"
+ORG_UNIT_UPDATE = "org.unit_update"
+ORG_UNIT_MOVE = "org.unit_move"
+ORG_UNIT_DELETE = "org.unit_delete"
+# Custom roles. The change lists the permission points before and after.
+ORG_ROLE_CREATE = "org.role_create"
+ORG_ROLE_UPDATE = "org.role_update"
+ORG_ROLE_DELETE = "org.role_delete"
+# A shared resource limited to departments, or opened to the whole
+# organization again. The target is the resource; the change is the
+# department names before and after.
+ORG_RESOURCE_SCOPE_CHANGE = "org.resource_scope_change"
+# A model limited to departments of the organization, or the limit lifted.
+ORG_MODEL_LIMIT_CHANGE = "org.model_limit_change"
+
+# -- Identity providers ---------------------------------------------------------
+# A configured source of sign-in (OIDC, CAS). ``org_id`` is the organization
+# it belongs to, empty for an instance-wide one. The secret is recorded as
+# changed, never by value.
+IDENTITY_PROVIDER_CREATE = "identity_provider.create"
+IDENTITY_PROVIDER_UPDATE = "identity_provider.update"
+IDENTITY_PROVIDER_DELETE = "identity_provider.delete"
+# The accounts linked to an LDAP provider were checked against the
+# directory; the detail says how many were checked, missing and disabled.
+# Each account disabled leaves its own ``user.disable``.
+IDENTITY_PROVIDER_SYNC = "identity_provider.sync"
+
+# -- Embed keys ---------------------------------------------------------------
+# A key a host system uses to embed the chat in its pages. ``org_id`` is the
+# key's organization; the secret is never recorded.
+EMBED_KEY_CREATE = "embed_key.create"
+EMBED_KEY_UPDATE = "embed_key.update"
+EMBED_KEY_DELETE = "embed_key.delete"
+# A host user seen for the first time got an account (``credential_ref`` is
+# the key); and the same refused because the key's hourly number of new
+# accounts was reached.
+AUTH_EMBED_SIGNUP = "auth.embed_signup"
+AUTH_EMBED_SIGNUP_LIMITED = "auth.embed_signup_limited"
 
 # -- Channels and credentials -------------------------------------------------
 # No record holds a credential: a config key or a secret field says only
@@ -268,6 +321,13 @@ WORKFLOW_RUN_CANCELLED = "workflow.run_cancelled"
 # it ended with approval requests still open, which were closed with it.
 # The actor is the system.
 WORKFLOW_RUN_CLOSED = "workflow.run_closed"
+# Someone stopped a chat turn through the stop endpoint (``/api/chat/stop``),
+# whichever server process ran it. The detail says whether it was a turn
+# that keeps running without its client.
+CHAT_TURN_CANCELLED = "chat.turn_cancelled"
+# The platform ended a chat turn on its own: the server process running it
+# stopped (no heartbeat). The actor is the system; the detail is the reason.
+CHAT_TURN_CLOSED = "chat.turn_closed"
 # Subscribing to a resource published to an organization or the Market, and
 # giving the subscription up.
 MARKET_SUBSCRIBE = "market.subscribe"
@@ -306,6 +366,17 @@ MARKET_IMPORT_TEMPLATES = "market.import_templates"
 # A message sent through an instance-wide webhook (``/api/notifications``).
 NOTIFICATIONS_INSTANCE_TEST = "notifications.instance_test"
 NOTIFICATIONS_INSTANCE_SEND = "notifications.instance_send"
+
+# -- Alert webhooks (``/api/admin/alert-webhooks``) ---------------------------------
+# A platform administrator adding, changing or deleting an alert webhook, and
+# sending it a test alert. The address and the signing key are never recorded.
+ALERT_WEBHOOK_CREATE = "alert_webhook.create"
+ALERT_WEBHOOK_UPDATE = "alert_webhook.update"
+ALERT_WEBHOOK_DELETE = "alert_webhook.delete"
+ALERT_WEBHOOK_TEST = "alert_webhook.test"
+# An alert delivered (or not) to a webhook. The actor is the system; the
+# detail says the category, the attempts and the response status.
+ALERT_WEBHOOK_DELIVERY = "alert_webhook.delivery"
 
 # -- Decisions on approval requests ------------------------------------------------
 # A tool call that asked a human first, or a workflow approval step. Written

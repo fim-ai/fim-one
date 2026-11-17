@@ -786,16 +786,21 @@ class TestARealTurn:
         meter = open_meter(
             UsageScope(user_id="u", org_id="org-x", source_type="conversation", source_id=conversation, entry="chat")
         )
-        events = chat_mod._open_turn_events(conversation, "react", {"agent_id": "ag"}, meter)
+        events = chat_mod._open_turn_events(
+            conversation, "react", {"agent_id": "ag", "org_id": "org-x", "owner_user_id": "u"}
+        )
         recorder = chat_mod._turn_recorder(events)
         assert recorder is not None
         chat_mod.enter_turn(None)
+        chat_mod._name_turn_on_meter(meter, recorder.turn_id)
         assert meter.scope is not None and meter.scope.turn_id == recorder.turn_id
         recorder.end()
         await recorder.flush(timeout=5)
         async with create_session() as db:
             rows = await ce.load_events(db, conversation)
         assert rows[0].payload == {"mode": "react", "agent_id": "ag", "org_id": "org-x"}
+        # An agent config without an owner binds no organization (as call_context).
+        assert chat_mod._turn_org_id({"agent_id": "ag", "org_id": "org-x"}) is None
         await meter.close()
 
 

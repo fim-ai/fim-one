@@ -9,11 +9,13 @@ remains a thin back-compat shim re-exporting this package.
 from __future__ import annotations
 
 from .agent import Agent
+from .alert_webhook import AlertWebhook
 from .announcement import Announcement
 from .api_key import ApiKey
 from .audit_log import AuditLog
 from .billing import BillingPlan, StripeWebhookEvent, Subscription
 from .channel import Channel, ConfirmationRequest
+from .chat_turn_run import ChatTurnRun
 from .connector import Connector, ConnectorAction
 from .connector_credential import ConnectorCredential
 from .eval import EvalDataset, EvalCase, EvalRun, EvalCaseResult
@@ -22,6 +24,7 @@ from .database_schema import DatabaseSchema, SchemaColumn
 from .conversation import Conversation
 from .conversation_event import ConversationEvent
 from .email_verification import EmailVerification
+from .embed import EmbedGrant, EmbedKey
 from .invite_code import InviteCode
 from .ip_rule import IpRule
 from .login_history import LoginHistory
@@ -35,6 +38,7 @@ from .message import Message
 from .resource_subscription import ResourceSubscription
 from .model_config import ModelConfig
 from .model_provider import ModelGroup, ModelProvider, ModelProviderModel
+from .identity import ExternalIdentity, IdentityProvider
 from .oauth_binding import UserOAuthBinding
 from .organization import Organization, OrgMembership
 from .sensitive_word import SensitiveWord
@@ -46,11 +50,13 @@ from .workflow import Workflow, WorkflowRun, WorkflowTemplate, WorkflowVersion
 
 __all__ = [
     "Agent",
+    "AlertWebhook",
     "Announcement",
     "ApiKey",
     "AuditLog",
     "BillingPlan",
     "Channel",
+    "ChatTurnRun",
     "ConfirmationRequest",
     "Connector",
     "ConnectorAction",
@@ -64,6 +70,8 @@ __all__ = [
     "ConversationEvent",
     "DatabaseSchema",
     "EmailVerification",
+    "EmbedGrant",
+    "EmbedKey",
     "InviteCode",
     "IpRule",
     "KBDocument",
@@ -90,6 +98,8 @@ __all__ = [
     "SystemSetting",
     "UsageLedger",
     "User",
+    "ExternalIdentity",
+    "IdentityProvider",
     "UserOAuthBinding",
     "Workflow",
     "WorkflowRun",

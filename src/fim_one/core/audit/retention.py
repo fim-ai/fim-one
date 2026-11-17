@@ -15,7 +15,9 @@ The same sweep removes knowledge base search records
 (``kb_retrieval_events``) older than :data:`KB_SEARCH_RETENTION_DAYS`.
 They are not audit records: the period is fixed (the longest window the
 retrieval statistics read) and holds whatever the two settings above
-say, so the sweep runs even when both are ``0``.
+say, so the sweep runs even when both are ``0``. So are the records of
+chat turns that ended more than :data:`CHAT_TURN_RETENTION_DAYS` ago
+(``chat_turn_runs``; a running turn's record stays).
 
 :class:`AuditRetentionSweeper` runs one sweep a day. Rows go in small
 batches, each in a transaction of its own, so no lock is held for long.
@@ -50,6 +52,7 @@ from . import writer as audit
 
 __all__ = [
     "AUDIT_RETENTION_FLOOR_DAYS",
+    "CHAT_TURN_RETENTION_DAYS",
     "DEFAULT_AUDIT_RETENTION_DAYS",
     "DEFAULT_CALL_LOG_RETENTION_DAYS",
     "KB_SEARCH_RETENTION_DAYS",
@@ -64,6 +67,9 @@ DEFAULT_AUDIT_RETENTION_DAYS = 365
 DEFAULT_CALL_LOG_RETENTION_DAYS = 180
 # Knowledge base search records: as long as the retrieval statistics look back.
 KB_SEARCH_RETENTION_DAYS = 90
+# Days the record of a chat turn is kept after the turn ended. The turn's
+# messages and events stay with its conversation.
+CHAT_TURN_RETENTION_DAYS = 30
 # Network logs are to be kept for six months or more.
 AUDIT_RETENTION_FLOOR_DAYS = 180
 
@@ -139,6 +145,23 @@ def _aware(moment: datetime) -> datetime:
 _RETRY_AFTER_FAILURE = timedelta(hours=1)
 
 
+def _alert_sweep_finished(counts: dict[str, int], failed: list[str]) -> None:
+    """Raise the ``retention_sweep`` alert with what the sweep removed."""
+    from fim_one.core.alerts import RETENTION_SWEEP, emit_alert
+
+    emit_alert(
+        RETENTION_SWEEP,
+        subject_type="system",
+        subject_id="audit_retention",
+        subject_name="audit retention sweep",
+        details={
+            "outcome": "failed" if failed else "success",
+            "removed": dict(counts),
+            "failed_tables": list(failed),
+        },
+    )
+
+
 class AuditRetentionSweeper:
     """Removes audit records older than their retention period, once a day.
 
@@ -202,6 +225,7 @@ class AuditRetentionSweeper:
             self._not_before = moment + self._wait
             counts, failed, ran = await self._remove_expired(moment)
             recorded = await self._leave_a_record(counts, failed)
+            _alert_sweep_finished(counts, failed)
             if not recorded and set(failed) >= set(ran):
                 # Nothing was swept and nothing says so: the database went
                 # away during the sweep. Try again at the next check
@@ -296,6 +320,7 @@ class AuditRetentionSweeper:
         and what that table had already removed stays counted.
         """
         from fim_one.db.models.audit_log import AuditLog
+        from fim_one.db.models.chat_turn_run import ChatTurnRun
         from fim_one.db.models.connector_call_log import ConnectorCallLog
         from fim_one.db.models.kb_retrieval_event import KBRetrievalEvent
         from fim_one.db.models.login_history import LoginHistory
@@ -308,6 +333,7 @@ class AuditRetentionSweeper:
             "connector_call_logs": 0,
             "confirmation_payloads": 0,
             "kb_retrieval_events": 0,
+            "chat_turn_runs": 0,
         }
         failed: list[str] = []
         ran: list[str] = []
@@ -340,12 +366,32 @@ class AuditRetentionSweeper:
         await step(
             "kb_retrieval_events", self._delete_older(KBRetrievalEvent, cutoff, tally=counts)
         )
+        cutoff = moment - timedelta(days=CHAT_TURN_RETENTION_DAYS)
+        await step(
+            "chat_turn_runs",
+            self._delete_older(
+                ChatTurnRun,
+                cutoff,
+                tally=counts,
+                column=ChatTurnRun.ended_at,
+                also=(ChatTurnRun.status != "running",),
+            ),
+        )
         return counts, failed, ran
 
     async def _delete_older(
-        self, model: Any, cutoff: datetime, *, tally: dict[str, int] | None = None
+        self,
+        model: Any,
+        cutoff: datetime,
+        *,
+        tally: dict[str, int] | None = None,
+        column: Any = None,
+        also: tuple[Any, ...] = (),
     ) -> int:
         """Delete the rows of *model* created before *cutoff*, a batch at a time.
+
+        *column* is the time compared instead of ``created_at`` (when a
+        chat turn ended), and *also* further conditions a row must meet.
 
         With *tally*, its entry for the table follows the count batch by batch, so what
         was removed before a failure is still reported.
@@ -363,7 +409,12 @@ class AuditRetentionSweeper:
                 ids = (
                     (
                         await db.execute(
-                            select(model.id).where(model.created_at < cutoff).limit(self.batch_size)
+                            select(model.id)
+                            .where(
+                                (model.created_at if column is None else column) < cutoff,
+                                *also,
+                            )
+                            .limit(self.batch_size)
                         )
                     )
                     .scalars()
@@ -439,7 +490,8 @@ class AuditRetentionSweeper:
         kept = (
             f"audit {self.retention.audit_days or 'unlimited'} days, "
             f"calls {self.retention.call_log_days or 'unlimited'} days, "
-            f"searches {KB_SEARCH_RETENTION_DAYS} days"
+            f"searches {KB_SEARCH_RETENTION_DAYS} days, "
+            f"chat turn records {CHAT_TURN_RETENTION_DAYS} days"
         )
         removed = ", ".join(f"{table}={count}" for table, count in counts.items())
         recorded = True

@@ -182,7 +182,7 @@ export function TurnListPanel({
 
   const change = (patch: Partial<TurnFilters>) => onFiltersChange({ ...filters, page: 1, ...patch })
   const outcomeLabel = (outcome: string | null) =>
-    outcome && ["completed", "failed", "blocked", "interrupted"].includes(outcome)
+    outcome && ["completed", "failed", "blocked", "interrupted", "cancelled"].includes(outcome)
       ? t(`outcome_${outcome}`)
       : t("outcome_unknown")
 

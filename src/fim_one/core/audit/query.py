@@ -8,8 +8,8 @@ for one of three scopes:
 
 - ``platform``: a platform administrator. Everything, with the address
   and device the request came from.
-- ``org``: an administrator or the owner of an organization
-  (:func:`may_read_org_audit`). The records that carry that organization's
+- ``org``: a member of an organization holding its ``audit.read``
+  permission point (the owner and administrators by default). The records that carry that organization's
   id: events, the review trail, call records. Never an address or a
   device, and never what a member did to their own account.
 - ``self``: any user. The security events of their own account, with
@@ -46,7 +46,6 @@ __all__ = [
     "Scope",
     "Source",
     "list_events",
-    "may_read_org_audit",
 ]
 
 Scope = Literal["platform", "org", "self"]
@@ -103,15 +102,6 @@ ADMIN_ON_ACCOUNT_ACTIONS: frozenset[str] = frozenset(
 # Keys of ``changes`` that hold where a request came from.
 _ADDRESS_KEYS = frozenset({"ip", "ip_address", "user_agent"})
 _MASKED = "[removed]"
-
-# The roles of an organization that may read its audit records. The one
-# place to change when a read-only auditor role is added.
-_ORG_AUDIT_ROLES = frozenset({"owner", "admin"})
-
-
-def may_read_org_audit(role: str | None) -> bool:
-    """Whether a member with *role* may read their organization's audit records."""
-    return role in _ORG_AUDIT_ROLES
 
 
 @dataclass(frozen=True)

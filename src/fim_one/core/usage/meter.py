@@ -101,11 +101,19 @@ def scope_from_context(
     workflow_id: str | None = None,
 ) -> UsageScope:
     """The scope of a use made under *ctx*: its principal pays, its binding's
-    organization is the one it ran through."""
+    organization is the one it ran through. An embedded session's use is
+    its embed key's organization's."""
     binding = ctx.binding
+    grant = ctx.principal.host_grant
     return UsageScope(
         user_id=ctx.principal.user_id,
-        org_id=binding.org_id if binding is not None else None,
+        org_id=(
+            grant.org_id
+            if grant is not None
+            else binding.org_id
+            if binding is not None
+            else None
+        ),
         source_type=source_type,
         source_id=source_id,
         entry=entry,

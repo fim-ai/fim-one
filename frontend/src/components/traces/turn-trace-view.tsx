@@ -40,7 +40,8 @@ const KIND_ICONS: Record<string, React.ComponentType<{ className?: string }>> = 
 
 const KNOWN_KINDS = new Set(Object.keys(KIND_ICONS))
 const KNOWN_STATUSES = new Set(["ok", "error", "unfinished", "waiting", "skipped", "rejected", "expired"])
-const KNOWN_OUTCOMES = new Set(["completed", "failed", "blocked", "interrupted"])
+const KNOWN_CLOSE_REASONS = new Set(["process_lost", "user_disabled", "agent_unavailable", "time_limit", "server_stopped"])
+const KNOWN_OUTCOMES = new Set(["completed", "failed", "blocked", "interrupted", "cancelled"])
 
 /** Bar colour by node kind; failed nodes are red whatever their kind. */
 const BAR_COLORS: Record<string, string> = {
@@ -123,6 +124,11 @@ export function TurnTraceView({ trace }: { trace: TurnTrace }) {
       {trace.events_truncated && (
         <p role="status" className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
           {t("truncated", { max: trace.max_events })}
+        </p>
+      )}
+      {trace.closed_because && KNOWN_CLOSE_REASONS.has(trace.closed_because) && (
+        <p role="status" className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+          {t(`closed_${trace.closed_because}`)}
         </p>
       )}
       {trace.ended_at == null && (

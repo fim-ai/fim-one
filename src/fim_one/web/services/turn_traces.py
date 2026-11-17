@@ -89,7 +89,19 @@ _UUID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 
 # The values the server writes, by field.
 TURN_MODES = frozenset({"react", "dag"})
-OUTCOMES = frozenset({ce.REASON_COMPLETED, ce.REASON_FAILED, ce.REASON_BLOCKED, ce.REASON_INTERRUPTED})
+OUTCOMES = frozenset(
+    {
+        ce.REASON_COMPLETED,
+        ce.REASON_FAILED,
+        ce.REASON_BLOCKED,
+        ce.REASON_INTERRUPTED,
+        ce.REASON_CANCELLED,
+    }
+)
+# Why the platform closed a turn (``turn.ended`` ``closed_because``).
+CLOSE_REASONS = frozenset(
+    {"process_lost", "user_disabled", "agent_unavailable", "time_limit", "server_stopped"}
+)
 PHASE_NAMES = frozenset(
     {"planning", "executing", "analyzing", "replanning", "checkpoint_resume", "selecting_tools", "done"}
 )
@@ -693,6 +705,7 @@ def project_turn(
         "ended_at": t_end.isoformat() if ended is not None else None,
         "duration_ms": max(0, _ms(t_end - t0)),
         "outcome": builder._value(end_payload.get("reason"), OUTCOMES),
+        "closed_because": builder._value(end_payload.get("closed_because"), CLOSE_REASONS),
         "event_count": len(ordered),
         "events_truncated": events_truncated,
         "max_events": MAX_TRACE_EVENTS,

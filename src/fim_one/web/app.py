@@ -68,13 +68,18 @@ from .api.asset_usage import router as asset_usage_router
 from .api.mcp_hub import router as mcp_hub_router
 from .api.admin_resources_overview import router as admin_resources_overview_router
 from .api.admin_notifications import router as admin_notifications_router
+from .api.admin_alert_webhooks import router as admin_alert_webhooks_router
 from .api.admin_batch import router as admin_batch_router
 from .api.admin_market import router as admin_market_router
 from .api.agents import router as agents_router
 from .api.auth import router as auth_router
 from .api.billing import router as billing_router
 from .api.chat import router as chat_router
+from .api.identity_providers import router as identity_providers_router
+from .api.embed import router as embed_router
+from .api.embed_keys import router as embed_keys_router
 from .api.oauth import router as oauth_router
+from .api.sso import router as sso_router
 from .api.agent_ai import router as agent_ai_router
 from .api.connector_ai import router as connector_ai_router
 from .api.builder import router as builder_router
@@ -83,6 +88,7 @@ from .api.organizations import (
     router as organizations_router,
     admin_router as admin_organizations_router,
 )
+from .api.org_structure import router as org_structure_router
 from .api.reviews import router as reviews_router
 from .api.db_connectors import router as db_connectors_router
 from .api.conversations import router as conversations_router
@@ -288,6 +294,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
     run_supervisor = WorkflowRunSupervisor.from_env()
     run_supervisor_task = asyncio.create_task(run_supervisor.run_loop())
 
+    # Chat turns: stamp the records of this process's turns, stop those
+    # stopped or deleted from another process, and close the turns of a
+    # process that died (sweep at startup and periodically).
+    from fim_one.web.services.chat_turns import ChatTurnSupervisor, stop_local_turns
+
+    chat_turn_supervisor = ChatTurnSupervisor()
+    chat_turn_supervisor_task = asyncio.create_task(chat_turn_supervisor.run_loop())
+
     # Start periodic expiry sweep for stale confirmation requests.
     confirmation_expirer = ConfirmationRequestExpirer(
         max_age_minutes=int(
@@ -312,6 +326,25 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
     subscription_lifecycle_task = start_lifecycle_loop()
     logger.info("Subscription lifecycle background task created")
 
+    # Alert webhooks: which categories anyone receives (reloaded every
+    # minute while alerts come in), and an alert when a loop above ends
+    # while the service is running.
+    from fim_one.web import alerts
+
+    try:
+        await alerts.refresh_subscriptions()
+    except Exception:
+        logger.exception("Alert webhooks could not be loaded (non-fatal)")
+    for loop_task, loop_name in (
+        (scheduler_task, "workflow_scheduler"),
+        (cleanup_task, "workflow_run_cleaner"),
+        (audit_retention_task, "audit_retention_sweeper"),
+        (run_supervisor_task, "workflow_run_supervisor"),
+        (confirmation_expirer_task, "confirmation_request_expirer"),
+        (subscription_lifecycle_task, "subscription_lifecycle"),
+    ):
+        alerts.watch_background_loop(loop_task, loop_name)
+
     yield
 
     # Graceful shutdown: stop sweepers, scheduler, then dispose the DB.
@@ -319,6 +352,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
     # and the shutdown goes on (core.utils.stop_background).
     from fim_one.core.tool.sandbox.docker_backend import finish_cleanups
     from fim_one.core.utils import stop_background
+
+    # Loops stopped from here on are not alerts.
+    alerts.stop_watching()
 
     # First: sandbox containers whose run ended early and whose removal is
     # still under way are not left behind by the exit. Done before the other
@@ -342,6 +378,16 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
         run_supervisor_task, timeout=15, name="Workflow run supervisor", cancel=False
     ):
         await stop_background(run_supervisor_task, timeout=5, name="Workflow run supervisor")
+
+    # Turns still running (some kept running for a client that left) are
+    # cancelled: each closes its record as interrupted and logs its end.
+    # Then the loop that stamps them stops.
+    await stop_local_turns()
+    chat_turn_supervisor.stop()
+    if not await stop_background(
+        chat_turn_supervisor_task, timeout=15, name="Chat turn supervisor", cancel=False
+    ):
+        await stop_background(chat_turn_supervisor_task, timeout=5, name="Chat turn supervisor")
 
     await stop_background(cleanup_task, timeout=10, name="Workflow run cleaner")
     await stop_background(audit_retention_task, timeout=10, name="Audit retention sweeper")
@@ -598,8 +644,9 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        # Read by the admin page after an export, to say when it was cut short.
-        expose_headers=["X-Export-Truncated", "X-Export-Rows", "X-Export-Total"],
+        # Read by the admin page after an export, to say when it was cut short;
+        # X-Turn-Id by the chat page, to follow the turn it started again.
+        expose_headers=["X-Export-Truncated", "X-Export-Rows", "X-Export-Total", "X-Turn-Id"],
     )
 
     # -- Routers ------------------------------------------------------------
@@ -622,11 +669,16 @@ def create_app() -> FastAPI:
     app.include_router(mcp_hub_router)
     app.include_router(admin_resources_overview_router)
     app.include_router(admin_notifications_router)
+    app.include_router(admin_alert_webhooks_router)
     app.include_router(admin_batch_router)
     app.include_router(admin_market_router)
     app.include_router(chat_router)
     app.include_router(auth_router)
     app.include_router(oauth_router)
+    app.include_router(sso_router)
+    app.include_router(identity_providers_router)
+    app.include_router(embed_router)
+    app.include_router(embed_keys_router)
     app.include_router(conversations_router)
     app.include_router(export_router)
     app.include_router(agents_router)
@@ -635,6 +687,7 @@ def create_app() -> FastAPI:
     app.include_router(organizations_router)
     app.include_router(admin_organizations_router)
     app.include_router(org_traces_router)
+    app.include_router(org_structure_router)
     app.include_router(reviews_router)
     app.include_router(db_connectors_router)
     app.include_router(connector_ai_router)

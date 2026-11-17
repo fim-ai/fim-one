@@ -57,6 +57,7 @@ const trace = (over: Partial<TurnTrace> = {}): TurnTrace => ({
   ended_at: "2026-11-17T10:00:04+00:00",
   duration_ms: 4000,
   outcome: "completed",
+  closed_because: null,
   event_count: 12,
   events_truncated: false,
   max_events: 2000,
@@ -146,6 +147,12 @@ describe("TurnTraceView", () => {
     expect(screen.getByText("found it")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Input" }))
     expect(screen.getByText(/"q": "hello"/)).toBeTruthy()
+  })
+
+  it("says why the platform closed a turn", () => {
+    wrap(<TurnTraceView trace={trace({ outcome: "interrupted", closed_because: "server_stopped" })} />)
+    expect(screen.getByText(traces.closed_server_stopped)).toBeTruthy()
+    expect(screen.getByText("Interrupted")).toBeTruthy()
   })
 
   it("says no data when the ledger has no rows for the turn", () => {

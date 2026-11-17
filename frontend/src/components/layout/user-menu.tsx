@@ -37,20 +37,11 @@ import type { UserInfo } from "@/types/auth"
 import { authApi } from "@/lib/api"
 import { useTranslations } from "next-intl"
 import { AboutDialog } from "@/components/layout/about-dialog"
+import { LANGUAGE_OPTIONS } from "@/i18n/locales"
 
 interface UserMenuProps {
   collapsed: boolean
 }
-
-const LANGUAGE_OPTIONS = [
-  { value: "auto", label: "Auto" },
-  { value: "en", label: "English" },
-  { value: "zh", label: "中文" },
-  { value: "ja", label: "日本語" },
-  { value: "ko", label: "한국어" },
-  { value: "de", label: "Deutsch" },
-  { value: "fr", label: "Français" },
-] as const
 
 export function UserMenu({ collapsed }: UserMenuProps) {
   const { user, logout, updateUser } = useAuth()

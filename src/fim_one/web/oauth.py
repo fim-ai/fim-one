@@ -41,6 +41,10 @@ class OAuthUserInfo:
     # — otherwise an attacker could set their provider email to a victim's
     # address and take over the local account. Defaults to False (untrusted).
     email_verified: bool = False
+    # A second id of the same person that the provider keeps the same across
+    # its applications (a Feishu ``union_id``); ``id`` is known only to the
+    # application the person signed in through.
+    alt_id: str | None = None
 
 
 class OAuthEmailRequiredError(Exception):
@@ -264,6 +268,7 @@ async def fetch_user_info(provider: OAuthProvider, access_token: str) -> OAuthUs
                 email_verified=(
                     tenant_trusted and bool(enterprise_email) and email == enterprise_email
                 ),
+                alt_id=info.get("union_id") or None,
             )
         else:
             raise ValueError(f"Unknown provider: {provider.name}")

@@ -12,7 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fim_one.db import get_session
 from fim_one.db.models import User
 from fim_one.web.api.asset_usage import NO_NUL_PATTERN, period_cutoff
-from fim_one.web.auth import get_current_admin, get_current_user, require_org_admin
+from fim_one.core import org_permissions as perms
+from fim_one.web.auth import get_current_admin, get_current_user, require_org_permission
 from fim_one.web.schemas.common import PaginatedResponse
 from fim_one.web.services.mcp_hub import McpHubPage, list_mcp_hub
 
@@ -100,7 +101,7 @@ async def org_mcp_hub(
     Only the calls made through the organization's agents and workflows are
     counted, and no error text is returned.
     """
-    await require_org_admin(org_id, current_user, db)
+    await require_org_permission(org_id, current_user, db, perms.MCP_HUB_READ)
     found = await list_mcp_hub(
         db,
         since=period_cutoff(period),

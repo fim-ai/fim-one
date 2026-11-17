@@ -420,6 +420,8 @@ async def get_current_user(
 
     # JWT authentication
     payload = decode_token(token)
+    if payload.get("type") == "embed":
+        return await _authenticate_embed_token(request, payload, db)
     # Token-type confinement: only genuine access tokens authenticate API
     # requests. Refresh tokens, SSE/bind tickets and the 2FA temp token are all
     # signed with the same key and carry a "sub", so without this check any of
@@ -467,6 +469,21 @@ async def get_current_user(
     # JWT users are unrestricted (no scope limitations)
     request.state.api_key_scopes = None
     request_auth.set((AuthMethod.SESSION.value, None))
+    return user
+
+
+async def _authenticate_embed_token(
+    request: Request, payload: dict[str, Any], db: AsyncSession
+) -> User:
+    """An embed token: the routes of the embedded chat only (``web/embed.py``)."""
+    from fim_one.web.embed import enforce_embed_routes, resolve_embed_token
+
+    user, session = await resolve_embed_token(db, payload)
+    enforce_embed_routes(request)
+    request.state.embed_session = session
+    # Not ``None`` (which reads as unrestricted): any scope check fails closed.
+    request.state.api_key_scopes = {"embed"}
+    request_auth.set((AuthMethod.EMBED.value, session.embed_key_id))
     return user
 
 
@@ -570,12 +587,36 @@ async def require_org_member(
     return membership
 
 
-async def require_org_admin(
-    org_id: str, user: User, db: AsyncSession
+async def org_permissions_of(membership: "OrgMembership", db: AsyncSession) -> frozenset[str]:
+    """The permission points *membership* holds (:mod:`fim_one.core.org_permissions`).
+
+    The owner holds the owner's points whatever else the row says. A custom
+    role replaces the built-in role, and only a role of the same
+    organization counts.
+    """
+    from fim_one.core.org_permissions import BUILTIN_ROLES, builtin_permissions
+    from fim_one.db.models.organization import OrgRole
+
+    if membership.role == "owner":
+        return BUILTIN_ROLES["owner"]
+    if membership.role_id:
+        role = await db.get(OrgRole, membership.role_id)
+        if role is None or role.org_id != membership.org_id:
+            return frozenset()
+        return frozenset(p for p in (role.permissions or []) if isinstance(p, str))
+    return builtin_permissions(membership.role)
+
+
+async def require_org_permission(
+    org_id: str, user: User, db: AsyncSession, permission: str
 ) -> "OrgMembership":
-    """Require admin or owner role. Returns membership or raises 403."""
+    """Require the member to hold *permission*. Returns membership or raises 403.
+
+    The refusal reads as the organization-admin check that preceded
+    permission points did.
+    """
     membership = await require_org_member(org_id, user, db)
-    if membership.role not in ("admin", "owner"):
+    if permission not in await org_permissions_of(membership, db):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Organization admin access required",
@@ -583,16 +624,12 @@ async def require_org_admin(
     return membership
 
 
-async def user_is_org_admin(org_id: str, user: User, db: AsyncSession) -> bool:
-    """Non-raising probe: is *user* an admin/owner of *org_id*?
-
-    Unlike :func:`require_org_admin` (which raises 403 on failure), this returns
-    a bool for permission checks that fall back to a non-admin path.  Only the
-    authorization rejection (``HTTPException``) is swallowed — unexpected errors
-    (DB failures, bugs) propagate instead of being silently masked.
-    """
+async def user_has_org_permission(
+    org_id: str, user: User, db: AsyncSession, permission: str
+) -> bool:
+    """Non-raising :func:`require_org_permission`."""
     try:
-        await require_org_admin(org_id, user, db)
+        await require_org_permission(org_id, user, db, permission)
         return True
     except HTTPException:
         return False

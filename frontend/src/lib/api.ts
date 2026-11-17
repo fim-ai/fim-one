@@ -281,6 +281,13 @@ export const authApi = {
       body: JSON.stringify(body),
     }),
 
+  /** Sign in with a directory (LDAP) username and password. */
+  loginWithDirectory: (providerId: string, body: { username: string; password: string }) =>
+    apiFetch<TokenResponse>(`/api/auth/sso/${providerId}/ldap`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
   register: (body: RegisterRequest) =>
     apiFetch<TokenResponse>("/api/auth/register", {
       method: "POST",
@@ -527,7 +534,7 @@ export const agentApi = {
       method: "DELETE",
     }),
 
-  publish: (id: string, body: { scope: "org"; org_id?: string }) =>
+  publish: (id: string, body: { scope: "org"; org_id?: string; unit_ids?: string[] }) =>
     apiFetch<ApiResponse<AgentResponse>>(`/api/agents/${id}/publish`, {
       method: "POST",
       body: JSON.stringify(body),
@@ -976,7 +983,7 @@ export const connectorApi = {
     ).then(() => undefined),
 
   // Publish / Unpublish
-  publish: (id: string, body: { scope: string; org_id?: string; allow_fallback?: boolean }) =>
+  publish: (id: string, body: { scope: string; org_id?: string; allow_fallback?: boolean; unit_ids?: string[] }) =>
     apiFetch<ApiResponse<ConnectorResponse>>(`/api/connectors/${id}/publish`, {
       method: "POST",
       body: JSON.stringify(body),
@@ -1151,7 +1158,7 @@ export const workflowApi = {
       body: JSON.stringify(fileData),
     }).then((r) => r.data),
 
-  publish: (id: string, body: { scope: "org"; org_id?: string }) =>
+  publish: (id: string, body: { scope: "org"; org_id?: string; unit_ids?: string[] }) =>
     apiFetch<ApiResponse<WorkflowResponse>>(`/api/workflows/${id}/publish`, {
       method: "POST",
       body: JSON.stringify(body),
@@ -1331,7 +1338,7 @@ export const skillApi = {
     apiFetch<ApiResponse<{ deleted: string }>>(`/api/skills/${id}`, {
       method: "DELETE",
     }),
-  publish: (id: string, body: { scope: "org"; org_id?: string }) =>
+  publish: (id: string, body: { scope: "org"; org_id?: string; unit_ids?: string[] }) =>
     apiFetch<ApiResponse<SkillResponse>>(`/api/skills/${id}/publish`, {
       method: "POST",
       body: JSON.stringify(body),
@@ -1365,6 +1372,19 @@ export const skillApi = {
 }
 
 // --- Chat API ---
+export interface ActiveTurnResponse {
+  running: boolean
+  turn: {
+    turn_id: string
+    mode: string
+    keep_running: boolean
+    status: string
+    error_code: string | null
+    started_at: string | null
+    ended_at: string | null
+  } | null
+}
+
 export const chatApi = {
   inject: (conversationId: string, content: string) =>
     apiFetch<{ success: boolean; id: string }>("/api/chat/inject", {
@@ -1376,6 +1396,25 @@ export const chatApi = {
       method: "POST",
       body: JSON.stringify({ conversation_id: conversationId, inject_id: injectId }),
     }),
+  /**
+   * Stop a running turn of a conversation, whichever server runs it: the
+   * one named, or without a name every running turn of the conversation.
+   */
+  stopTurn: (conversationId: string, turnId?: string) =>
+    apiFetch<{ stopped: boolean; turn_ids: string[] }>("/api/chat/stop", {
+      method: "POST",
+      body: JSON.stringify({
+        conversation_id: conversationId,
+        ...(turnId ? { turn_id: turnId } : {}),
+      }),
+    }),
+  /** Whether a turn of the conversation is running now, and which. */
+  activeTurn: async (conversationId: string): Promise<ActiveTurnResponse> =>
+    (
+      await apiFetch<ApiResponse<ActiveTurnResponse>>(
+        `/api/conversations/${conversationId}/active-turn`,
+      )
+    ).data,
 }
 
 // --- Admin extended types (v0.8) ---
@@ -1523,6 +1562,59 @@ export interface AdminScheduleStats {
 export interface AdminNotificationConfig {
   enabled: boolean; new_user_registration: boolean; quota_hit: boolean; connector_failure: boolean
   schedule_failure: boolean; login_anomaly: boolean; smtp_configured: boolean
+}
+export type AlertCategory =
+  | "quota_exhausted"
+  | "call_failures"
+  | "login_locked"
+  | "retention_sweep"
+  | "background_task_exited"
+export interface AdminAlertWebhook {
+  id: string
+  name: string
+  url_preview: string
+  has_secret: boolean
+  categories: AlertCategory[]
+  is_active: boolean
+  last_delivery_at: string | null
+  last_delivery_ok: boolean | null
+  last_delivery_error_code: AlertDeliveryErrorCode | null
+  last_delivery_status_code: number | null
+  created_at: string | null
+  updated_at: string | null
+}
+export interface AdminAlertWebhookList {
+  items: AdminAlertWebhook[]
+  categories: { key: AlertCategory; window_seconds: number }[]
+  max_webhooks: number
+}
+export interface AdminAlertWebhookCreate {
+  name: string
+  url: string
+  secret?: string | null
+  categories: AlertCategory[]
+  is_active: boolean
+}
+export interface AdminAlertWebhookUpdate {
+  name?: string
+  url?: string
+  secret?: string
+  clear_secret?: boolean
+  categories?: AlertCategory[]
+  is_active?: boolean
+}
+export type AlertDeliveryErrorCode =
+  | "timed_out"
+  | "address_not_allowed"
+  | "invalid_address"
+  | "connection_failed"
+  | "http_status"
+  | "redirect_not_followed"
+  | "unexpected_error"
+export interface AdminAlertWebhookTestResult {
+  ok: boolean
+  status_code: number | null
+  error_code: AlertDeliveryErrorCode | null
 }
 export interface AdminNotificationEvent {
   id: string; type: string; description: string; user: string | null
@@ -1941,7 +2033,7 @@ export const adminApi = {
   // --- Organizations (regular CRUD) ---
   createOrganization: (data: { name: string; description?: string; icon?: string; review_agents?: boolean; review_connectors?: boolean; review_kbs?: boolean; review_mcp_servers?: boolean; review_workflows?: boolean; review_skills?: boolean }) =>
     apiFetch<AdminOrganization>('/api/orgs', { method: 'POST', body: JSON.stringify(data) }),
-  updateOrganization: (orgId: string, data: { name?: string; description?: string; icon?: string; review_agents?: boolean; review_connectors?: boolean; review_kbs?: boolean; review_mcp_servers?: boolean; review_workflows?: boolean; review_skills?: boolean }) =>
+  updateOrganization: (orgId: string, data: { name?: string; description?: string; icon?: string; review_agents?: boolean; review_connectors?: boolean; review_kbs?: boolean; review_mcp_servers?: boolean; review_workflows?: boolean; review_skills?: boolean; model_limits_enabled?: boolean }) =>
     apiFetch<AdminOrganization>(`/api/admin/organizations/${orgId}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteOrganization: (orgId: string) =>
     apiFetch(`/api/orgs/${orgId}`, { method: 'DELETE' }),
@@ -2064,6 +2156,18 @@ export const adminApi = {
   },
   sendTestNotification: () =>
     apiFetch<{ ok: boolean }>('/api/admin/notifications/test', { method: 'POST' }),
+
+  // --- Alert webhooks ---
+  listAlertWebhooks: () =>
+    apiFetch<AdminAlertWebhookList>('/api/admin/alert-webhooks'),
+  createAlertWebhook: (body: AdminAlertWebhookCreate) =>
+    apiFetch<AdminAlertWebhook>('/api/admin/alert-webhooks', { method: 'POST', body: JSON.stringify(body) }),
+  updateAlertWebhook: (id: string, body: AdminAlertWebhookUpdate) =>
+    apiFetch<AdminAlertWebhook>(`/api/admin/alert-webhooks/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteAlertWebhook: (id: string) =>
+    apiFetch<void>(`/api/admin/alert-webhooks/${id}`, { method: 'DELETE' }),
+  testAlertWebhook: (id: string) =>
+    apiFetch<AdminAlertWebhookTestResult>(`/api/admin/alert-webhooks/${id}/test`, { method: 'POST' }),
 
   // --- Enhanced Analytics ---
   getAnalyticsByAgent: (period: string) =>
@@ -2221,7 +2325,7 @@ export const mcpServerApi = {
       body: JSON.stringify(body),
     }).then((r) => r.data),
 
-  publish: (id: string, body: { scope: "org"; org_id: string; allow_fallback?: boolean }) =>
+  publish: (id: string, body: { scope: "org"; org_id: string; allow_fallback?: boolean; unit_ids?: string[] }) =>
     apiFetch<ApiResponse<MCPServerResponse>>(`/api/mcp-servers/${id}/publish`, {
       method: "POST",
       body: JSON.stringify(body),
@@ -2300,6 +2404,13 @@ export interface UserOrg {
   member_count: number
   created_at: string
   role: "owner" | "admin" | "member"
+  /** A custom role the user holds in this org, replacing the built-in role's points. */
+  role_id?: string | null
+  role_name?: string | null
+  /** The permission points the user holds in this org. */
+  permissions?: OrgPermission[]
+  /** Whether a platform administrator switched this org's model limits on. */
+  model_limits_enabled?: boolean
   review_agents: boolean
   review_connectors: boolean
   review_kbs: boolean
@@ -2326,7 +2437,65 @@ export interface OrgMember {
   email: string | null
   avatar: string | null
   role: "owner" | "admin" | "member"
+  role_id?: string | null
+  role_name?: string | null
+  unit_id?: string | null
+  unit_name?: string | null
   joined_at: string
+}
+
+export type OrgPermission =
+  | "org.settings"
+  | "members.manage"
+  | "roles.manage"
+  | "departments.manage"
+  | "models.manage"
+  | "reviews.manage"
+  | "resources.publish"
+  | "resources.unpublish"
+  | "audit.read"
+  | "asset_usage.read"
+  | "mcp_hub.read"
+  | "identity_providers.manage"
+  | "channels.manage"
+  | "embed_keys.manage"
+
+/** Whether *org* grants the current user *point* (built-in role fallback for older responses). */
+export function orgCan(org: UserOrg, point: OrgPermission): boolean {
+  if (org.permissions) return org.permissions.includes(point)
+  if (org.role === "owner" || org.role === "admin") return true
+  return point === "resources.publish"
+}
+
+export interface OrgUnit {
+  id: string
+  org_id: string
+  parent_id: string | null
+  name: string
+  unit_type: string
+  depth: number
+  member_count: number
+  created_at: string
+}
+
+export interface OrgRole {
+  id: string
+  org_id: string
+  name: string
+  description: string | null
+  permissions: OrgPermission[]
+  member_count: number
+  created_at: string
+}
+
+export interface OrgModelLimit {
+  model_config_id: string
+  name: string
+  model_name: string
+  is_active: boolean
+  unit_ids: string[]
+  /** Whether the organization's model limits apply (switched on by a platform administrator). */
+  enabled: boolean
 }
 
 export const orgApi = {
@@ -2351,11 +2520,15 @@ export const orgApi = {
   listMembers: (orgId: string) =>
     apiFetch<{ data: OrgMember[] }>(`/api/orgs/${orgId}/members`).then(r => r.data ?? []),
 
-  addMember: (orgId: string, body: { username_or_email: string; role: string }) => {
+  addMember: (orgId: string, body: { username_or_email: string; role: string; role_id?: string; unit_id?: string }) => {
     const isEmail = body.username_or_email.includes("@")
+    const extra = {
+      ...(body.role_id ? { role_id: body.role_id } : {}),
+      ...(body.unit_id ? { unit_id: body.unit_id } : {}),
+    }
     const payload = isEmail
-      ? { email: body.username_or_email, role: body.role }
-      : { username: body.username_or_email, role: body.role }
+      ? { email: body.username_or_email, role: body.role, ...extra }
+      : { username: body.username_or_email, role: body.role, ...extra }
     return apiFetch<{ data: OrgMember }>(`/api/orgs/${orgId}/members`, {
       method: "POST",
       body: JSON.stringify(payload),
@@ -2367,6 +2540,75 @@ export const orgApi = {
       method: "PATCH",
       body: JSON.stringify({ role }),
     }).then(r => r.data),
+
+  /** Give a member a custom role of the organization. */
+  changeCustomRole: (orgId: string, userId: string, roleId: string) =>
+    apiFetch<{ data: OrgMember }>(`/api/orgs/${orgId}/members/${userId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ role_id: roleId }),
+    }).then(r => r.data),
+
+  setMemberUnit: (orgId: string, userId: string, unitId: string | null) =>
+    apiFetch<{ data: { user_id: string; unit_id: string | null } }>(
+      `/api/orgs/${orgId}/members/${userId}/unit`,
+      { method: "PUT", body: JSON.stringify({ unit_id: unitId }) },
+    ).then(r => r.data),
+
+  listUnits: (orgId: string) =>
+    apiFetch<{ data: OrgUnit[] }>(`/api/orgs/${orgId}/units`).then(r => r.data ?? []),
+
+  createUnit: (orgId: string, body: { name: string; parent_id?: string | null }) =>
+    apiFetch<{ data: OrgUnit }>(`/api/orgs/${orgId}/units`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }).then(r => r.data),
+
+  renameUnit: (orgId: string, unitId: string, name: string) =>
+    apiFetch<{ data: OrgUnit }>(`/api/orgs/${orgId}/units/${unitId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    }).then(r => r.data),
+
+  moveUnit: (orgId: string, unitId: string, parentId: string | null) =>
+    apiFetch<{ data: OrgUnit }>(`/api/orgs/${orgId}/units/${unitId}/move`, {
+      method: "POST",
+      body: JSON.stringify({ parent_id: parentId }),
+    }).then(r => r.data),
+
+  deleteUnit: (orgId: string, unitId: string) =>
+    apiFetch<void>(`/api/orgs/${orgId}/units/${unitId}`, { method: "DELETE" }),
+
+  permissionCatalog: (orgId: string) =>
+    apiFetch<{ data: { permissions: OrgPermission[]; builtin_roles: Record<string, OrgPermission[]>; mine: OrgPermission[] } }>(
+      `/api/orgs/${orgId}/permissions`,
+    ).then(r => r.data),
+
+  listRoles: (orgId: string) =>
+    apiFetch<{ data: OrgRole[] }>(`/api/orgs/${orgId}/roles`).then(r => r.data ?? []),
+
+  createRole: (orgId: string, body: { name: string; description?: string | null; permissions: OrgPermission[] }) =>
+    apiFetch<{ data: OrgRole }>(`/api/orgs/${orgId}/roles`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }).then(r => r.data),
+
+  updateRole: (orgId: string, roleId: string, body: { name: string; description?: string | null; permissions: OrgPermission[] }) =>
+    apiFetch<{ data: OrgRole }>(`/api/orgs/${orgId}/roles/${roleId}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }).then(r => r.data),
+
+  deleteRole: (orgId: string, roleId: string) =>
+    apiFetch<void>(`/api/orgs/${orgId}/roles/${roleId}`, { method: "DELETE" }),
+
+  listModelLimits: (orgId: string) =>
+    apiFetch<{ data: OrgModelLimit[] }>(`/api/orgs/${orgId}/model-limits`).then(r => r.data ?? []),
+
+  setModelLimit: (orgId: string, modelConfigId: string, unitIds: string[]) =>
+    apiFetch<{ data: { model_config_id: string; unit_ids: string[] } }>(
+      `/api/orgs/${orgId}/model-limits/${modelConfigId}`,
+      { method: "PUT", body: JSON.stringify({ unit_ids: unitIds }) },
+    ).then(r => r.data),
 
   removeMember: (orgId: string, userId: string) =>
     apiFetch<void>(`/api/orgs/${orgId}/members/${userId}`, { method: "DELETE" }),
@@ -2604,4 +2846,167 @@ export const api = {
 
   toggleKnowledgeBase: (kbId: string) =>
     apiFetch<ApiResponse<unknown>>(`/api/knowledge-bases/${kbId}/toggle`, { method: 'POST', body: JSON.stringify({}) }),
+}
+
+// ---------------------------------------------------------------------------
+// Identity providers (single sign-on)
+// ---------------------------------------------------------------------------
+
+export type IdentityProviderType = "oidc" | "cas" | "ldap"
+
+export interface IdentityProvider {
+  id: string
+  org_id: string | null
+  org_name: string | null
+  name: string
+  provider_type: IdentityProviderType
+  config: Record<string, string>
+  has_secret: boolean
+  is_active: boolean
+  allow_signup: boolean
+  email_trusted: boolean
+  /** A digest of the configuration and secret; sent back to switch trust on. */
+  config_fingerprint: string
+  callback_url: string
+  linked_users: number
+  created_at: string | null
+}
+
+export interface IdentityProviderInput {
+  name?: string
+  config?: Record<string, string>
+  /** Omitted keeps the stored secret; an empty string removes it. */
+  secret?: string
+  is_active?: boolean
+  allow_signup?: boolean
+  email_trusted?: boolean
+  /** The fingerprint of the provider as it was read: required to switch a trust flag on. */
+  config_fingerprint?: string
+}
+
+export interface IdentityProviderTestResult {
+  ok: boolean
+  error?: string
+  detail?: string
+  issuer?: string
+  single_logout?: boolean
+  /** LDAP: how many user entries the service account found (up to 5). */
+  entries?: number
+}
+
+export interface IdentityProviderSyncResult {
+  checked: number
+  missing: number
+  disabled: number
+}
+
+/** A provider the sign-in page offers. */
+export interface SignInProvider {
+  id: string
+  name: string
+  type: string
+}
+
+export const identityProviderApi = {
+  /** One organization's providers; with no organization, every provider (platform administrators). */
+  list: (orgId?: string | null) =>
+    apiFetch<{ data: IdentityProvider[] }>(
+      `/api/identity-providers${orgId ? `?org_id=${encodeURIComponent(orgId)}` : ""}`,
+    ).then((r) => r.data ?? []),
+
+  create: (
+    body: IdentityProviderInput & {
+      org_id: string | null
+      name: string
+      provider_type: IdentityProviderType
+    },
+  ) =>
+    apiFetch<{ data: IdentityProvider }>("/api/identity-providers", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }).then((r) => r.data),
+
+  update: (id: string, body: IdentityProviderInput) =>
+    apiFetch<{ data: IdentityProvider }>(`/api/identity-providers/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }).then((r) => r.data),
+
+  delete: (id: string) =>
+    apiFetch<void>(`/api/identity-providers/${id}`, { method: "DELETE" }),
+
+  test: (id: string) =>
+    apiFetch<{ data: IdentityProviderTestResult }>(`/api/identity-providers/${id}/test`, {
+      method: "POST",
+    }).then((r) => r.data),
+
+  /** LDAP, platform administrators: disable the accounts whose entry is gone. */
+  sync: (id: string) =>
+    apiFetch<{ data: IdentityProviderSyncResult }>(`/api/identity-providers/${id}/sync`, {
+      method: "POST",
+    }).then((r) => r.data),
+}
+
+// ---------------------------------------------------------------------------
+// Embed keys (a host system's embedded chat)
+// ---------------------------------------------------------------------------
+
+export interface EmbedKey {
+  id: string
+  org_id: string
+  org_name: string | null
+  name: string
+  key_prefix: string
+  agent_ids: string[]
+  allowed_origins: string[]
+  is_active: boolean
+  allow_signup: boolean
+  /** What a platform administrator approves account creation for. */
+  config_fingerprint: string
+  linked_users: number
+  last_used_at: string | null
+  created_at: string | null
+}
+
+export interface EmbedKeyInput {
+  name?: string
+  agent_ids?: string[]
+  allowed_origins?: string[]
+  is_active?: boolean
+  allow_signup?: boolean
+  config_fingerprint?: string
+}
+
+export interface BindableAgent {
+  id: string
+  name: string
+  description: string | null
+}
+
+export const embedKeyApi = {
+  /** One organization's keys; with no organization, every key (platform administrators). */
+  list: (orgId?: string | null) =>
+    apiFetch<{ data: EmbedKey[] }>(
+      `/api/embed-keys${orgId ? `?org_id=${encodeURIComponent(orgId)}` : ""}`,
+    ).then((r) => r.data ?? []),
+
+  agents: (orgId: string) =>
+    apiFetch<{ data: BindableAgent[] }>(
+      `/api/embed-keys/agents?org_id=${encodeURIComponent(orgId)}`,
+    ).then((r) => r.data ?? []),
+
+  /** The response carries the secret, shown this once. */
+  create: (body: EmbedKeyInput & { org_id: string; name: string }) =>
+    apiFetch<{ data: EmbedKey & { secret: string } }>("/api/embed-keys", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }).then((r) => r.data),
+
+  update: (id: string, body: EmbedKeyInput) =>
+    apiFetch<{ data: EmbedKey }>(`/api/embed-keys/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }).then((r) => r.data),
+
+  delete: (id: string) => apiFetch<void>(`/api/embed-keys/${id}`, { method: "DELETE" }),
 }

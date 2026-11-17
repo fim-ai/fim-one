@@ -21,7 +21,7 @@ held for as short a time as the rest of the run allows.
 Safe to run again. Downgrade drops the indexes and the column.
 
 Revision ID: t04m7a1b2c3d
-Revises: d3q6b2c3d4e5
+Revises: d3s1c2t3r4n5
 Create Date: 2026-11-17
 """
 
@@ -35,7 +35,7 @@ from alembic import op
 from fim_one.migrations.helpers import index_exists, table_exists, table_has_column
 
 revision: str = "t04m7a1b2c3d"
-down_revision: str | None = "d3q6b2c3d4e5"
+down_revision: str | None = "d3s1c2t3r4n5"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

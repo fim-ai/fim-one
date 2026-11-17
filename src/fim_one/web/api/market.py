@@ -13,10 +13,10 @@ import math
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from fim_one.core.assembly.visibility import is_shared_clause
+from fim_one.core.assembly.visibility import is_shared_clause, shared_with_clause
 from fim_one.core.audit import actions
 from fim_one.core.audit import writer as audit
 from fim_one.db import get_session
@@ -251,8 +251,9 @@ async def browse_market(
         model_cls, info_fn, active_status = model_map[rtype]
         q = select(model_cls).where(
             model_cls.org_id == browse_org_id,
-            # Only show shared resources: approved or no review needed
-            is_shared_clause(model_cls),
+            # Only show shared resources: approved or no review needed, and
+            # limited to no department or to one the user is in.
+            shared_with_clause(model_cls, current_user.id),
         )
         if active_status:
             q = q.where(model_cls.status == active_status)
@@ -328,6 +329,34 @@ async def get_resource_dependencies(
     if resource_type not in SOLUTION_TYPES:
         return ApiResponse(data={"content_deps": [], "connection_deps": []})
 
+    # Only of a resource the caller could subscribe to (or owns): listed in
+    # the Market, or shared in an organization of theirs within their
+    # department.
+    model_cls = _RESOURCE_MODELS[resource_type]
+    row = (
+        await db.execute(
+            select(model_cls).where(
+                model_cls.id == resource_id,
+                or_(
+                    model_cls.user_id == current_user.id,
+                    and_(
+                        shared_with_clause(model_cls, current_user.id),
+                        or_(
+                            model_cls.org_id == MARKET_ORG_ID,
+                            model_cls.org_id.in_(
+                                select(OrgMembership.org_id).where(
+                                    OrgMembership.user_id == current_user.id
+                                )
+                            ),
+                        ),
+                    ),
+                ),
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise AppError("resource_not_found", status_code=404)
+
     manifest = await resolve_solution_dependencies(resource_type, resource_id, db)
     return ApiResponse(data=manifest.to_dict())
 
@@ -398,7 +427,7 @@ async def subscribe_resource(
             select(model_cls).where(
                 model_cls.id == body.resource_id,
                 model_cls.org_id == body.org_id,
-                is_shared_clause(model_cls),
+                shared_with_clause(model_cls, current_user.id),
             )
         )
         if res_result.scalar_one_or_none() is None:
@@ -586,6 +615,15 @@ async def purge_resource_subscriptions(
         delete(ResourceSubscription).where(
             ResourceSubscription.resource_type == resource_type,
             ResourceSubscription.resource_id == resource_id,
+        )
+    )
+    # Its department limits name it by id too.
+    from fim_one.db.models.organization import OrgUnitGrant
+
+    await db.execute(
+        delete(OrgUnitGrant).where(
+            OrgUnitGrant.subject_type == resource_type,
+            OrgUnitGrant.subject_id == resource_id,
         )
     )
 

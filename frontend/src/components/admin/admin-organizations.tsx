@@ -388,6 +388,7 @@ export function AdminOrganizations() {
   const [editReviewMcpServers, setEditReviewMcpServers] = useState(false)
   const [editReviewWorkflows, setEditReviewWorkflows] = useState(false)
   const [editReviewSkills, setEditReviewSkills] = useState(false)
+  const [editModelLimits, setEditModelLimits] = useState(false)
 
   // --- Create review fields ---
   const [createReviewAgents, setCreateReviewAgents] = useState(false)
@@ -493,6 +494,7 @@ export function AdminOrganizations() {
     setEditReviewMcpServers(org.review_mcp_servers ?? false)
     setEditReviewWorkflows(org.review_workflows ?? false)
     setEditReviewSkills(org.review_skills ?? false)
+    setEditModelLimits(org.model_limits_enabled ?? false)
     setFieldErrors({})
   }
 
@@ -517,6 +519,7 @@ export function AdminOrganizations() {
         review_mcp_servers: editReviewMcpServers,
         review_workflows: editReviewWorkflows,
         review_skills: editReviewSkills,
+        ...(editTarget.id === MARKET_ORG_ID ? {} : { model_limits_enabled: editModelLimits }),
       })
       toast.success(t("updateSuccess"))
       setEditTarget(null)
@@ -1031,6 +1034,15 @@ export function AdminOrganizations() {
                 </div>
               </div>
             </div>
+            {editTarget?.id !== MARKET_ORG_ID && (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-4">
+                  <label className="text-sm font-medium">{t("modelLimitsEnabledLabel")}</label>
+                  <Switch checked={editModelLimits} onCheckedChange={setEditModelLimits} />
+                </div>
+                <p className="text-xs text-muted-foreground">{t("modelLimitsEnabledHint")}</p>
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => { setEditTarget(null); setFieldErrors({}) }}>
