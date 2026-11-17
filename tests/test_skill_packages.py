@@ -361,6 +361,11 @@ class TestSwitches:
             "PATCH", f"/api/admin/skills/{sid}/platform", by=owner, json={"enabled": True},
             expect=403,
         )
+        await world.call(
+            "PATCH", f"/api/admin/skills/{sid}/platform", by=admin, json={"enabled": True}
+        )
+        assert await self._usable(owner.id) == [sid]
+        assert await world.events("skill.platform_enable")
 
     async def test_organization_switch(self, world: World) -> None:
         owner, member, _admin, sid = await self._setup(world)

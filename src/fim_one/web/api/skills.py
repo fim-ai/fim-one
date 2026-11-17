@@ -159,15 +159,20 @@ async def _apply_content(
         await skill_versions.record_version(
             db, skill, source=source, before=before_version, restored_from=restored_from
         )
-    await record_resource_change(
-        db,
-        current_user,
-        actions.SKILL_UPDATE,
-        "skill",
-        skill,
-        before,
-        detail=f"restored version {restored_from}" if restored_from is not None else None,
-    )
+    if restored_from is not None or source == skill_versions.SOURCE_UPLOAD:
+        # A restore or a package replaces what the skill does: always on the record.
+        await record_resource(
+            db, current_user, actions.SKILL_UPDATE, "skill", skill,
+            detail=(
+                f"restored version {restored_from}"
+                if restored_from is not None
+                else "uploaded a package"
+            ),
+        )
+    else:
+        await record_resource_change(
+            db, current_user, actions.SKILL_UPDATE, "skill", skill, before
+        )
     return reverted
 
 

@@ -580,6 +580,8 @@
       "notifications__config_update": "Update Notification Config",
       "skill__admin_enable": "Enable Skill (Admin)",
       "skill__admin_disable": "Disable Skill (Admin)",
+      "skill__platform_enable": "Allow Skill on the Platform",
+      "skill__platform_disable": "Block Skill on the Platform",
       "skill__admin_delete": "Delete Skill (Admin)",
       "credential__admin_revoke": "Revoke Credential (Admin)",
       "review__admin_approve": "Approve Review (Admin)",
