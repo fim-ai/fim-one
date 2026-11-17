@@ -1,0 +1,171 @@
+"""Embed keys on both databases: their audit records, and the token they issue.
+
+The fuller behaviour (route confinement, conversations, the chat turn) is in
+``tests/test_embed.py`` on SQLite; this runs the administration and the
+exchange on SQLite and, with ``FIM_TEST_PG_URL``, on PostgreSQL.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from typing import Any
+
+import pytest
+
+from fim_one.db.models import Agent, EmbedGrant, ExternalIdentity, User
+from fim_one.db.models.organization import Organization
+from tests.audit.harness import World, backends, world  # noqa: F401
+
+_BASE = "/api/embed-keys"
+_HOST = "https://host.example.com"
+
+
+@pytest.fixture(params=backends())
+def audit_backend(request: pytest.FixtureRequest) -> str:
+    return str(request.param)
+
+
+@dataclass
+class Cast:
+    root: User
+    ann: User  # owner of Acme
+    bob: User  # owner of Globex
+    acme: Organization
+    agent: str
+
+
+@pytest.fixture()
+async def cast(world: World) -> Cast:
+    root = await world.user("root", admin=True)
+    ann, bob = await world.user("ann"), await world.user("bob")
+    acme = await world.org("Acme", ann)
+    await world.org("Globex", bob)
+    agent = str(uuid.uuid4())
+    await world.add(
+        Agent(
+            id=agent,
+            user_id=ann.id,
+            name="Contracts",
+            visibility="org",
+            org_id=acme.id,
+            status="published",
+            is_active=True,
+        )
+    )
+    return Cast(root, ann, bob, acme, agent)
+
+
+def _body(cast: Cast, **extra: Any) -> dict[str, Any]:
+    return {
+        "org_id": cast.acme.id,
+        "name": "Contracts desk",
+        "agent_ids": [cast.agent],
+        "allowed_origins": [_HOST],
+        **extra,
+    }
+
+
+async def test_create_update_and_delete_are_recorded_without_the_secret(
+    world: World, cast: Cast
+) -> None:
+    created = (await world.call("POST", _BASE, by=cast.ann, json=_body(cast))).json()["data"]
+    secret = created["secret"]
+    row = await world.one(
+        "embed_key.create", actor=cast.ann, org=cast.acme, target=("embed_key", created["id"])
+    )
+    world.assert_absent(row, secret)
+
+    await world.call(
+        "PATCH", f"{_BASE}/{created['id']}", by=cast.root, json={"allow_signup": True}
+    )
+    row = await world.one(
+        "embed_key.update", actor=cast.root, org=cast.acme, target=("embed_key", created["id"])
+    )
+    assert row.changes == {"allow_signup": {"from": False, "to": True}}
+
+    # Another organization's owner is told nothing.
+    await world.call(
+        "PATCH", f"{_BASE}/{created['id']}", by=cast.bob, json={"is_active": False}, expect=404
+    )
+
+    resp = await world.call(
+        "POST",
+        "/api/embed/token",
+        headers={"Authorization": f"Bearer {secret}"},
+        json={"user_id": "host-user-1", "display_name": "Alice"},
+    )
+    token = resp.json()["token"]
+    signup = (await world.events("auth.embed_signup"))[0]
+    assert (signup.auth_method, signup.credential_ref, signup.org_id) == (
+        "embed",
+        created["id"],
+        cast.acme.id,
+    )
+    session = await world.call(
+        "GET", "/api/embed/session", headers={"Authorization": f"Bearer {token}"}
+    )
+    assert [a["id"] for a in session.json()["data"]["agents"]] == [cast.agent]
+
+    await world.call("DELETE", f"{_BASE}/{created['id']}", by=cast.ann)
+    await world.one(
+        "embed_key.delete", actor=cast.ann, org=cast.acme, target=("embed_key", created["id"])
+    )
+    await world.call(
+        "GET", "/api/embed/session", headers={"Authorization": f"Bearer {token}"}, expect=401
+    )
+    from sqlalchemy import func, select
+
+    async with world.factory() as db:
+        assert (await db.execute(select(func.count()).select_from(EmbedGrant))).scalar_one() == 0
+        assert (
+            await db.execute(select(func.count()).select_from(ExternalIdentity))
+        ).scalar_one() == 0
+
+
+async def test_a_stranger_is_refused_until_a_platform_admin_allows_accounts(
+    world: World, cast: Cast
+) -> None:
+    await world.call(
+        "POST", _BASE, by=cast.ann, json=_body(cast, allow_signup=True), expect=403
+    )
+    created = (await world.call("POST", _BASE, by=cast.ann, json=_body(cast))).json()["data"]
+    headers = {"Authorization": f"Bearer {created['secret']}"}
+    resp = await world.call(
+        "POST", "/api/embed/token", headers=headers, json={"user_id": "x"}, expect=403
+    )
+    assert resp.json()["error_code"] == "embed_signup_disabled"
+    await world.call(
+        "PATCH", f"{_BASE}/{created['id']}", by=cast.ann, json={"allow_signup": True}, expect=403
+    )
+
+
+async def test_two_first_tokens_at_once_end_with_one_account(world: World, cast: Cast) -> None:
+    """Concurrent first tokens for one host user (PostgreSQL: SQLite serializes writers)."""
+    if world.backend == "sqlite":
+        pytest.skip("needs concurrent writers")
+    import asyncio
+
+    from sqlalchemy import select
+
+    created = (await world.call("POST", _BASE, by=cast.ann, json=_body(cast))).json()["data"]
+    await world.call(
+        "PATCH", f"{_BASE}/{created['id']}", by=cast.root, json={"allow_signup": True}
+    )
+    headers = {"Authorization": f"Bearer {created['secret']}"}
+
+    async def one() -> int:
+        resp = await world.client.post(
+            "/api/embed/token", headers=headers, json={"user_id": "racer"}
+        )
+        return resp.status_code
+
+    codes = await asyncio.gather(*(one() for _ in range(4)))
+    assert set(codes) == {200}, codes
+    async with world.factory() as db:
+        links = (
+            await db.execute(select(ExternalIdentity).where(ExternalIdentity.subject == "racer"))
+        ).scalars().all()
+        grants = (await db.execute(select(EmbedGrant.user_id))).scalars().all()
+    assert len(links) == 1
+    assert set(grants) == {links[0].user_id}

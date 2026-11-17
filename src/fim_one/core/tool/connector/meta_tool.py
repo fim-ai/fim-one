@@ -354,6 +354,7 @@ def build_connector_meta_tool(
     *,
     resolved_credentials: dict[str, dict[str, Any]] | None = None,
     on_call_complete: Callable[..., Awaitable[None]] | None,
+    action_allowed: Callable[[Any, Any], bool] | None = None,
 ) -> ConnectorMetaTool:
     """Build a ConnectorMetaTool from a list of ORM Connector objects.
 
@@ -365,6 +366,8 @@ def build_connector_meta_tool(
         resolved_credentials: Mapping of connector_id → decrypted credentials dict.
         on_call_complete: Async callback that records each call; ``None`` only
             for a tool whose calls are deliberately not recorded.
+        action_allowed: ``(connector, action) -> bool``; an action it refuses
+            is neither listed nor executable. ``None`` keeps every action.
 
     Returns:
         A fully configured ConnectorMetaTool instance.
@@ -387,6 +390,8 @@ def build_connector_meta_tool(
 
         actions: list[ActionStub] = []
         for action in (conn.actions or []):
+            if action_allowed is not None and not action_allowed(conn, action):
+                continue
             safe_action_name = re.sub(
                 r"[^a-zA-Z0-9]", "_", action.name.lower()
             ).strip("_")

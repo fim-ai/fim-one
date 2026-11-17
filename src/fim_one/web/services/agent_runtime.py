@@ -156,6 +156,8 @@ async def resolve_toolset(
     *sandbox_id*, or of the context's conversation; with neither the
     toolset has none of them.
     """
+    from fim_one.core.assembly.toolset import narrow_to_host_grant
+
     tools: ToolRegistry = await _chat()._resolve_tools(
         agent_cfg,
         ctx.conversation_id,
@@ -163,7 +165,8 @@ async def resolve_toolset(
         ctx=ctx,
         sandbox_id=sandbox_id,
     )
-    return tools
+    # An embedded session: no more than its host system allows the user.
+    return narrow_to_host_grant(tools, ctx)
 
 
 async def connect_mcp(tools: ToolRegistry, agent_cfg: dict[str, Any] | None) -> Any | None:

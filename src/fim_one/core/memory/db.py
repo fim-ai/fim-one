@@ -455,6 +455,21 @@ class DbMemory(BaseMemory):
                                     row.content or "",
                                     image_urls,
                                 )
+                    # The host page content a turn was sent with is part of
+                    # what the model read then; replayed as it was stored.
+                    if row.role == "user" and meta:
+                        from fim_one.core.agent.context.host_page import (
+                            METADATA_KEY as _PAGE_KEY,
+                            HostPageContext,
+                        )
+
+                        page = meta.get(_PAGE_KEY)
+                        if isinstance(page, str) and page:
+                            content = (
+                                HostPageContext.attach(content, page)
+                                if isinstance(content, str)
+                                else HostPageContext.attach_parts(content, page)
+                            )
                     raw_role = row.role
                     if raw_role not in ("system", "user", "assistant", "tool"):
                         continue
