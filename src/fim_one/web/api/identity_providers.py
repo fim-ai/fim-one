@@ -68,6 +68,9 @@ _CONFIG_KEYS: dict[str, dict[str, bool]] = {
         "username_claim": False,
         "email_claim": False,
         "name_claim": False,
+        # The claim that lists the person's groups; set, each sign-in lists
+        # them in the organization's user groups of the same names.
+        "groups_claim": False,
     },
     "cas": {
         "server_url": True,
@@ -85,6 +88,13 @@ _CONFIG_KEYS: dict[str, dict[str, bool]] = {
         "username_attr": False,
         "email_attr": False,
         "name_attr": False,
+        # Directory sync (``/api/orgs/{org_id}/directory-sync``).
+        "department_base_dn": False,
+        "group_base_dn": False,
+        "group_filter": False,
+        "group_member_attr": False,
+        "group_name_attr": False,
+        "external_id_attr": False,
     },
 }
 # The config keys that hold an address the server will call.
@@ -265,6 +275,11 @@ def _check_ldap_config(cleaned: dict[str, str]) -> None:
             sso_ldap.check_single_filter(cleaned["active_filter"])
         except ValueError as exc:
             raise refuse("active_filter", str(exc)) from exc
+    if "group_filter" in cleaned:
+        try:
+            sso_ldap.check_single_filter(cleaned["group_filter"])
+        except ValueError as exc:
+            raise refuse("group_filter", str(exc)) from exc
     if cleaned.get("start_tls", "false") not in ("true", "false"):
         raise refuse("start_tls", "start_tls is true or false")
 

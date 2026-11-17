@@ -1,12 +1,22 @@
-"""An organization's structure: departments, custom roles and department scopes.
+"""An organization's structure: departments, workspaces, user groups, custom roles and scopes.
 
-- **Departments** (``/api/orgs/{org_id}/units``): a tree of nodes under the
-  organization. A member is placed in at most one department; a member in
-  none belongs to the organization only.
+- **Units** (``/api/orgs/{org_id}/units``): the nodes of the organization's
+  tree, each of a ``unit_type``:
+
+  - ``department``: a tree. A member is placed in at most one department; a
+    member in none belongs to the organization only.
+  - ``workspace``: a leaf at the top or under a department, whose members
+    are listed one by one (``/units/{unit_id}/members``) and are not taken
+    from the department above it.
+  - ``group``: a user group at the top, members listed one by one; one
+    person may be in many groups.
+
+  Departments and groups may also come from a directory
+  (``/directory-sync``, LDAP; OIDC sign-in for groups).
 - **Roles** (``/api/orgs/{org_id}/roles``): named sets of permission points
   (:mod:`fim_one.core.org_permissions`) that replace a member's built-in role.
 - **Scopes**: a shared resource, or a platform model, limited to some
-  departments (and their subtrees). The rule is applied by
+  units (a department with its subtree, a workspace, a group). The rule is applied by
   :mod:`fim_one.core.assembly.org_units`; this module only maintains the rows.
 
 Every id in a request is checked to belong to the organization in the path:
@@ -15,7 +25,8 @@ another organization's department, role or resource answers 404.
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+import asyncio
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, StringConstraints
@@ -30,12 +41,18 @@ from fim_one.core.audit import writer as audit
 from fim_one.core.audit.redact import diff_changes
 from fim_one.db import get_session
 from fim_one.db.models.model_config import ModelConfig
+from fim_one.db.models.identity import IdentityProvider
 from fim_one.db.models.organization import (
+    MEMBER_SET_TYPES,
+    UNIT_DEPARTMENT,
+    UNIT_GROUP,
+    UNIT_WORKSPACE,
     Organization,
     OrgMembership,
     OrgRole,
     OrgUnit,
     OrgUnitGrant,
+    OrgUnitMember,
 )
 from fim_one.db.models.user import User
 from fim_one.web.audit_events import label_of
@@ -62,7 +79,14 @@ MAX_ROLES_PER_ORG = 50
 #: Most departments one resource or model may be limited to.
 MAX_UNITS_PER_SCOPE = 50
 
-UNIT_TYPE_DEPARTMENT = "department"
+UNIT_TYPE_DEPARTMENT = UNIT_DEPARTMENT
+
+#: The permission point that manages each kind of unit.
+_MANAGE_POINT = {
+    UNIT_DEPARTMENT: perms.DEPARTMENTS_MANAGE,
+    UNIT_WORKSPACE: perms.WORKSPACES_MANAGE,
+    UNIT_GROUP: perms.GROUPS_MANAGE,
+}
 
 
 # ---------------------------------------------------------------------------
@@ -76,7 +100,10 @@ _Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 
 class UnitCreate(BaseModel):
     name: _Name
+    # A department's parent is a department; a workspace's is a department
+    # or none; a group has none.
     parent_id: str | None = Field(None, max_length=36)
+    unit_type: Literal["department", "workspace", "group"] = "department"
 
 
 class UnitUpdate(BaseModel):
@@ -173,8 +200,46 @@ def _unit_out(unit: OrgUnit, member_count: int = 0) -> dict[str, Any]:
         "unit_type": unit.unit_type,
         "depth": unit.depth,
         "member_count": member_count,
+        "is_active": unit.is_active,
+        # The identity provider it was brought in from, or ``None``.
+        "external_provider_id": unit.external_provider_id,
         "created_at": unit.created_at.isoformat() if unit.created_at else "",
     }
+
+
+def _manage_point(unit_type: str) -> str:
+    return _MANAGE_POINT.get(unit_type, perms.DEPARTMENTS_MANAGE)
+
+
+def _kind_label(unit_type: str) -> str:
+    return {UNIT_WORKSPACE: "workspace", UNIT_GROUP: "group"}.get(unit_type, "department")
+
+
+async def _managed_unit(
+    db: AsyncSession, org_id: str, unit_id: str, user: User
+) -> tuple[OrgUnit, OrgMembership]:
+    """The unit, and the caller's membership, when the caller may manage its kind.
+
+    Membership is checked before the unit is looked up, so that someone
+    outside the organization learns nothing about which ids exist.
+    """
+    await require_org_member(org_id, user, db)
+    unit = await _unit(db, org_id, unit_id)
+    actor = await require_org_permission(org_id, user, db, _manage_point(unit.unit_type))
+    return unit, actor
+
+
+def _check_parent(unit_type: str, parent: OrgUnit | None) -> None:
+    """400 unless *parent* may hold a node of *unit_type*: only a department
+    holds anything, and a group sits at the top."""
+    if parent is None:
+        return
+    if unit_type == UNIT_GROUP or parent.unit_type != UNIT_DEPARTMENT:
+        raise AppError(
+            "unit_parent_invalid",
+            status_code=400,
+            detail="Only a department can hold a department or a workspace; a group has no parent",
+        )
 
 
 def _role_out(role: OrgRole, member_count: int = 0) -> dict[str, Any]:
@@ -395,16 +460,21 @@ async def list_permissions(
 @router.get("/{org_id}/units", response_model=ApiResponse)
 async def list_units(
     org_id: str,
+    unit_type: Literal["department", "workspace", "group"] | None = None,
     current_user: User = Depends(get_current_user),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> ApiResponse:
-    """The organization's departments, parents before children. Any member."""
+    """The organization's units, parents before children. Any member.
+
+    ``unit_type`` narrows the list to one kind. A department's
+    ``member_count`` is who is placed in it; a workspace's or group's is who
+    it lists.
+    """
     await require_org_member(org_id, current_user, db)
-    units = (
-        (await db.execute(select(OrgUnit).where(OrgUnit.org_id == org_id).order_by(OrgUnit.path)))
-        .scalars()
-        .all()
-    )
+    query = select(OrgUnit).where(OrgUnit.org_id == org_id)
+    if unit_type is not None:
+        query = query.where(OrgUnit.unit_type == unit_type)
+    units = (await db.execute(query.order_by(OrgUnit.path))).scalars().all()
     counts: dict[str | None, int] = {
         row[0]: int(row[1])
         for row in (
@@ -415,6 +485,19 @@ async def list_units(
             )
         ).all()
     }
+    counts.update(
+        {
+            row[0]: int(row[1])
+            for row in (
+                await db.execute(
+                    select(OrgUnitMember.unit_id, func.count(OrgUnitMember.id))
+                    .where(OrgUnitMember.org_id == org_id)
+                    .group_by(OrgUnitMember.unit_id)
+                )
+            ).all()
+        }
+    )
+    present = {u.id for u in units}
     # Siblings by name, each subtree after its parent.
     by_parent: dict[str | None, list[OrgUnit]] = {}
     for unit in units:
@@ -427,6 +510,10 @@ async def list_units(
             walk(child.id)
 
     walk(None)
+    # Narrowed to one kind, a node whose parent is of another kind (a
+    # workspace under a department) starts a walk of its own.
+    for parent in sorted(k for k in by_parent if k is not None and k not in present):
+        walk(parent)
     return ApiResponse(data=ordered)
 
 
@@ -438,9 +525,10 @@ async def create_unit(
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> ApiResponse:
     _refuse_market(org_id)
-    await require_org_permission(org_id, current_user, db, perms.DEPARTMENTS_MANAGE)
+    await require_org_permission(org_id, current_user, db, _manage_point(body.unit_type))
     await _lock_org(db, org_id)
     parent = await _unit(db, org_id, body.parent_id) if body.parent_id else None
+    _check_parent(body.unit_type, parent)
     depth = (parent.depth + 1) if parent is not None else 1
     if depth > MAX_UNIT_DEPTH:
         raise AppError("unit_too_deep", status_code=400, detail=f"At most {MAX_UNIT_DEPTH} levels")
@@ -456,7 +544,7 @@ async def create_unit(
         org_id=org_id,
         parent_id=parent.id if parent is not None else None,
         name=body.name.strip(),
-        unit_type=UNIT_TYPE_DEPARTMENT,
+        unit_type=body.unit_type,
         path="",
         depth=depth,
     )
@@ -471,7 +559,14 @@ async def create_unit(
         target_type="org_unit",
         target_id=unit.id,
         target_label=unit.name,
-        changes=diff_changes({}, {"parent": parent.name if parent is not None else None}),
+        changes=diff_changes(
+            {},
+            {
+                # A department's record reads as it did before other kinds.
+                **({} if unit.unit_type == UNIT_DEPARTMENT else {"type": unit.unit_type}),
+                "parent": parent.name if parent is not None else None,
+            },
+        ),
     )
     await db.commit()
     await db.refresh(unit)
@@ -486,8 +581,7 @@ async def rename_unit(
     current_user: User = Depends(get_current_user),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> ApiResponse:
-    await require_org_permission(org_id, current_user, db, perms.DEPARTMENTS_MANAGE)
-    unit = await _unit(db, org_id, unit_id)
+    unit, _ = await _managed_unit(db, org_id, unit_id, current_user)
     before = unit.name
     unit.name = body.name.strip()
     await _record(
@@ -519,10 +613,11 @@ async def move_unit(
     grant to an ancestor reaches changes at once, since scopes are read
     from the tree on every query.
     """
-    await require_org_permission(org_id, current_user, db, perms.DEPARTMENTS_MANAGE)
+    await _managed_unit(db, org_id, unit_id, current_user)
     await _lock_org(db, org_id)
     unit = await _unit(db, org_id, unit_id)
     parent = await _unit(db, org_id, body.parent_id) if body.parent_id else None
+    _check_parent(unit.unit_type, parent)
     if parent is not None and parent.path.startswith(unit.path):
         raise AppError(
             "unit_move_into_itself",
@@ -579,13 +674,14 @@ async def delete_unit(
     current_user: User = Depends(get_current_user),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> ApiResponse:
-    """Delete an empty department.
+    """Delete an empty department, or a workspace or group nothing is limited to.
 
-    Refused (409 ``unit_not_empty``) while it has sub-departments, members,
-    or anything limited to it: removing the last department a resource is
-    limited to would open it to the whole organization.
+    Refused (409 ``unit_not_empty``) while it has sub-units, placed members
+    (a department), or anything limited to it: removing the last unit a
+    resource is limited to would open it to the whole organization. A
+    workspace's or group's listed members go with it.
     """
-    await require_org_permission(org_id, current_user, db, perms.DEPARTMENTS_MANAGE)
+    await _managed_unit(db, org_id, unit_id, current_user)
     await _lock_org(db, org_id)
     unit = await _unit(db, org_id, unit_id)
     children = await _children_count(db, org_id, unit.id)
@@ -658,6 +754,12 @@ async def set_member_unit(
         # actor lacks is not theirs to move.
         raise HTTPException(status_code=403, detail="Organization admin access required")
     unit = await _unit(db, org_id, body.unit_id) if body.unit_id else None
+    if unit is not None and unit.unit_type != UNIT_DEPARTMENT:
+        raise AppError(
+            "unit_not_a_department",
+            status_code=400,
+            detail="A member is placed in a department; workspaces and groups list their members",
+        )
     before = await db.get(OrgUnit, target.unit_id) if target.unit_id else None
     target.unit_id = unit.id if unit is not None else None
     member = await db.get(User, user_id)
@@ -676,6 +778,266 @@ async def set_member_unit(
     )
     await db.commit()
     return ApiResponse(data={"user_id": user_id, "unit_id": target.unit_id})
+
+
+# ---------------------------------------------------------------------------
+# Members of workspaces and user groups
+# ---------------------------------------------------------------------------
+
+
+async def _member_set(db: AsyncSession, org_id: str, unit_id: str) -> OrgUnit:
+    unit = await _unit(db, org_id, unit_id)
+    if unit.unit_type not in MEMBER_SET_TYPES:
+        raise AppError(
+            "unit_not_a_member_set",
+            status_code=400,
+            detail="Members are placed in a department, not listed in it",
+        )
+    return unit
+
+
+@router.get("/{org_id}/units/{unit_id}/members", response_model=ApiResponse)
+async def list_unit_members(
+    org_id: str,
+    unit_id: str,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Who a workspace or group lists, and where each came from. Any member."""
+    await require_org_member(org_id, current_user, db)
+    unit = await _member_set(db, org_id, unit_id)
+    rows = (
+        await db.execute(
+            select(OrgUnitMember, User)
+            .join(User, User.id == OrgUnitMember.user_id)
+            .where(OrgUnitMember.unit_id == unit.id)
+            .order_by(User.username, User.id)
+        )
+    ).all()
+    return ApiResponse(
+        data=[
+            {
+                "user_id": user.id,
+                "username": user.username,
+                "display_name": user.display_name,
+                "email": user.email,
+                # ``local``, or the identity provider whose directory listed them.
+                "source": row.source,
+                "added_at": row.created_at.isoformat() if row.created_at else "",
+            }
+            for row, user in rows
+        ]
+    )
+
+
+async def _member_change_target(
+    db: AsyncSession, org_id: str, unit_id: str, user_id: str, current_user: User
+) -> tuple[OrgUnit, OrgMembership]:
+    """Lock, check the actor may change *user_id*'s listing in *unit_id*, and
+    return the unit and the target's membership."""
+    _refuse_market(org_id)
+    _, actor = await _managed_unit(db, org_id, unit_id, current_user)
+    await _lock_org(db, org_id)
+    unit = await _member_set(db, org_id, unit_id)
+    target = (
+        await db.execute(
+            select(OrgMembership).where(
+                OrgMembership.org_id == org_id, OrgMembership.user_id == user_id
+            )
+        )
+    ).scalar_one_or_none()
+    if target is None:
+        raise AppError("membership_not_found", status_code=404)
+    if target.user_id != current_user.id and not perms.may_act_on(
+        await org_permissions_of(actor, db),
+        actor_is_owner=actor.role == "owner",
+        target=await org_permissions_of(target, db),
+        target_is_owner=target.role == "owner",
+    ):
+        # Listing someone changes what they can reach: as with placing them
+        # in a department, not for a member who holds more than the actor.
+        raise HTTPException(status_code=403, detail="Organization admin access required")
+    return unit, target
+
+
+@router.put("/{org_id}/units/{unit_id}/members/{user_id}", response_model=ApiResponse)
+async def add_unit_member(
+    org_id: str,
+    unit_id: str,
+    user_id: str,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """List a member of the organization in a workspace or group (``local``)."""
+    unit, _ = await _member_change_target(db, org_id, unit_id, user_id, current_user)
+    existing = (
+        await db.execute(
+            select(OrgUnitMember).where(
+                OrgUnitMember.unit_id == unit.id, OrgUnitMember.user_id == user_id
+            )
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        return ApiResponse(data={"user_id": user_id, "unit_id": unit.id, "source": existing.source})
+    db.add(OrgUnitMember(org_id=org_id, unit_id=unit.id, user_id=user_id, source="local"))
+    member = await db.get(User, user_id)
+    await _record(
+        db,
+        current_user,
+        actions.ORG_UNIT_MEMBER_ADD,
+        org_id,
+        target_type="user",
+        target_id=user_id,
+        target_label=label_of(member) if member is not None else None,
+        changes=diff_changes({}, {_kind_label(unit.unit_type): unit.name}),
+    )
+    await db.commit()
+    return ApiResponse(data={"user_id": user_id, "unit_id": unit.id, "source": "local"})
+
+
+@router.delete("/{org_id}/units/{unit_id}/members/{user_id}", response_model=ApiResponse)
+async def remove_unit_member(
+    org_id: str,
+    unit_id: str,
+    user_id: str,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Take a member out of a workspace or group.
+
+    One a directory listed comes back at its next sync while the directory
+    still lists them.
+    """
+    unit, _ = await _member_change_target(db, org_id, unit_id, user_id, current_user)
+    row = (
+        await db.execute(
+            select(OrgUnitMember).where(
+                OrgUnitMember.unit_id == unit.id, OrgUnitMember.user_id == user_id
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise AppError("unit_member_not_found", status_code=404)
+    member = await db.get(User, user_id)
+    await _record(
+        db,
+        current_user,
+        actions.ORG_UNIT_MEMBER_REMOVE,
+        org_id,
+        target_type="user",
+        target_id=user_id,
+        target_label=label_of(member) if member is not None else None,
+        changes=diff_changes({_kind_label(unit.unit_type): unit.name}, {}),
+        detail=None if row.source == "local" else "listed by a directory",
+    )
+    await db.delete(row)
+    await db.commit()
+    return ApiResponse(data={"removed": user_id, "unit_id": unit.id})
+
+
+# ---------------------------------------------------------------------------
+# Directory sync
+# ---------------------------------------------------------------------------
+
+
+class DirectorySyncBody(BaseModel):
+    provider_id: str = Field(..., min_length=1, max_length=36)
+
+
+@router.post("/{org_id}/directory-sync", response_model=ApiResponse)
+async def sync_directory(
+    org_id: str,
+    body: DirectorySyncBody,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Bring an LDAP directory's departments and groups into this organization.
+
+    The provider is the organization's own (``directory_sync.manage``), or
+    an instance-wide one (a platform administrator only: its directory is
+    not the organization's to read). The directory is read first, then
+    the organization is locked and the result written
+    (:func:`fim_one.web.services.directory_sync.apply_directory`). Nothing
+    is deleted and no limit is lifted: a node the directory no longer has is
+    switched off. If the directory cannot be read, nothing changes (502).
+    """
+    from fim_one.web import sso_ldap
+    from fim_one.web.api.identity_providers import internal_ok, require_ldap_client
+    from fim_one.web.services import directory_sync
+    from fim_one.web.sso import SSOError
+
+    _refuse_market(org_id)
+    if not current_user.is_admin:
+        await require_org_member(org_id, current_user, db)
+    provider = await db.get(IdentityProvider, body.provider_id)
+    if provider is None or provider.provider_type != "ldap" or (
+        provider.org_id is not None and provider.org_id != org_id
+    ):
+        raise AppError("identity_provider_not_found", status_code=404)
+    if provider.org_id is None:
+        if not current_user.is_admin:
+            raise AppError("identity_provider_not_found", status_code=404)
+    elif not current_user.is_admin:
+        await require_org_permission(org_id, current_user, db, perms.DIRECTORY_SYNC_MANAGE)
+    if await db.get(Organization, org_id) is None:
+        raise AppError("org_not_found", status_code=404)
+    config = dict(provider.config or {})
+    if not (config.get("department_base_dn") or config.get("group_base_dn")):
+        raise AppError(
+            "directory_sync_not_configured",
+            status_code=400,
+            detail="Set a department base DN or a group base DN on the provider first",
+        )
+    require_ldap_client()
+    provider_id, provider_name, secret = provider.id, provider.name, provider.secret
+    provider_org = provider.org_id
+    inside_ok = internal_ok(provider)
+    # Read the directory with no transaction open: the read may take seconds.
+    await db.commit()
+    try:
+        snapshot = await asyncio.to_thread(
+            sso_ldap.fetch_directory, config, secret, internal_ok=inside_ok
+        )
+    except SSOError as exc:
+        raise AppError(
+            "identity_provider_unreachable", status_code=502, detail=exc.detail[:300]
+        ) from exc
+
+    await _lock_org(db, org_id)
+    # The provider may have been deleted or pointed elsewhere meanwhile.
+    again = await db.get(IdentityProvider, provider_id, populate_existing=True)
+    if (
+        again is None
+        or again.org_id != provider_org
+        or again.provider_type != "ldap"
+        or dict(again.config or {}) != config
+    ):
+        raise AppError(
+            "identity_provider_changed",
+            status_code=409,
+            detail="The provider changed during the sync; run it again",
+        )
+    try:
+        counts = await directory_sync.apply_directory(db, org_id, provider_id, snapshot)
+    except directory_sync.TreeTooDeep as exc:
+        await db.rollback()
+        raise AppError(
+            "directory_tree_too_deep",
+            status_code=409,
+            detail=f"The tree under {exc.args[0]} would be too deep",
+        ) from None
+    await _record(
+        db,
+        current_user,
+        actions.ORG_DIRECTORY_SYNC,
+        org_id,
+        target_type="identity_provider",
+        target_id=provider_id,
+        target_label=provider_name,
+        detail=counts.detail("ldap"),
+    )
+    await db.commit()
+    return ApiResponse(data=counts.as_dict())
 
 
 # ---------------------------------------------------------------------------

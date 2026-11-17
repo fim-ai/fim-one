@@ -654,7 +654,40 @@ async def sign_in_with_identity(
             db, refused.code, provider_id=provider_id, provider_name=provider_name, org_id=org_id
         )
         return _failed(refused.code)
+    await _list_in_claimed_groups(db, provider, user, identity)
     return await _finish_sign_in(db, user, method, _get_frontend_url())
+
+
+async def _list_in_claimed_groups(
+    db: AsyncSession, provider: IdentityProvider, user: User, identity: SSOIdentity
+) -> None:
+    """An OIDC provider of an organization with a groups claim: list the
+    person in the organization's groups of those names, and in no other
+    group this provider listed them in. Nothing for anyone else."""
+    if provider.provider_type != "oidc" or provider.org_id is None:
+        return
+    claim = str((provider.config or {}).get("groups_claim") or "").strip()
+    if not claim:
+        return
+    from fim_one.web.api.org_structure import _lock_org
+    from fim_one.web.services import directory_sync
+
+    names = directory_sync.claimed_groups(identity.attributes or {}, claim)
+    await _lock_org(db, provider.org_id)
+    counts = await directory_sync.apply_oidc_groups(
+        db, provider.org_id, provider.id, user.id, names
+    )
+    if counts.changed():
+        await audit.record(
+            actions.ORG_DIRECTORY_SYNC,
+            actor=Actor(user_id=user.id, label=user.username or user.email, kind="user"),
+            org_id=provider.org_id,
+            target_type="identity_provider",
+            target_id=provider.id,
+            target_label=provider.name,
+            detail=counts.detail("oidc sign-in"),
+            db=db,
+        )
 
 
 # ---------------------------------------------------------------------------

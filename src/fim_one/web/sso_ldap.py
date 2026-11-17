@@ -15,7 +15,7 @@ from __future__ import annotations
 import importlib.util
 import logging
 import ssl
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlparse
 
@@ -425,5 +425,246 @@ def lookup_subjects(
             entries = _search(service, config, search_filter, limit=2)
             found[subject] = _identity(config, entries[0]) if len(entries) == 1 else None
         return found
+    finally:
+        _close(service)
+
+
+# ---------------------------------------------------------------------------
+# Directory structure: departments (organizational units) and groups
+# ---------------------------------------------------------------------------
+
+DEFAULT_EXTERNAL_ID_ATTR = "entryUUID"
+DEFAULT_DEPARTMENT_FILTER = "(objectClass=organizationalUnit)"
+DEFAULT_GROUP_FILTER = (
+    "(|(objectClass=groupOfNames)(objectClass=groupOfUniqueNames)(objectClass=group))"
+)
+DEFAULT_GROUP_NAME_ATTR = "cn"
+DEFAULT_GROUP_MEMBER_ATTR = "member"
+_UNIQUE_MEMBER_ATTR = "uniqueMember"
+
+#: Most entries one sync reads of each kind (people, departments, groups).
+#: A directory with more is refused as a whole: a partial read would look
+#: like people and groups that have gone.
+MAX_DIRECTORY_ENTRIES = 20000
+_PAGE_SIZE = 500
+
+
+@dataclass(frozen=True)
+class DirectoryNode:
+    """A department or a group as the directory has it."""
+
+    external_id: str
+    name: str
+    # The external id of the parent department; ``None`` at the top.
+    parent_external_id: str | None = None
+
+
+@dataclass
+class DirectorySnapshot:
+    """What one read of a directory found.
+
+    ``departments`` is ``None`` when no department base is configured, and
+    ``groups`` likewise: a kind that was not asked for is left alone, not
+    read as empty.
+    """
+
+    departments: list[DirectoryNode] | None = None
+    groups: list[DirectoryNode] | None = None
+    # Each person found (by subject): the external id of the department
+    # their entry sits directly in, or ``None``.
+    people: dict[str, str | None] = field(default_factory=dict)
+    # Each group's members, by subject.
+    group_members: dict[str, set[str]] = field(default_factory=dict)
+
+
+def _dn_parts(dn: str) -> list[str]:
+    """The components of *dn* in one spelling: attribute names and values
+    folded, no spaces around separators."""
+    from ldap3.core.exceptions import LDAPInvalidDnError
+    from ldap3.utils.dn import parse_dn
+
+    try:
+        parsed = parse_dn(dn, escape=True)
+    except LDAPInvalidDnError:
+        # A malformed DN is compared as text.
+        return [part.strip().lower() for part in dn.split(",") if part.strip()]
+    return [f"{attr.strip().lower()}={value.strip().lower()}" for attr, value, _ in parsed]
+
+
+def _normal_dn(dn: str) -> str:
+    return ",".join(_dn_parts(dn))
+
+
+def _parent_dn(dn: str) -> str:
+    """The normal DN of the entry *dn* sits directly in."""
+    return ",".join(_dn_parts(dn)[1:])
+
+
+def _rdn_value(dn: str) -> str:
+    from ldap3.utils.dn import parse_dn
+
+    try:
+        return str(parse_dn(dn)[0][1]).strip()
+    except Exception:  # noqa: BLE001 - a malformed DN names itself
+        return dn.partition(",")[0].partition("=")[2].strip()
+
+
+def _external_id(entry: Any, attribute: str, dn: str) -> str:
+    """The directory's stable id for *entry*, or its DN when it has none."""
+    value = (entry.get("attributes") or {}).get(attribute)
+    if isinstance(value, (list, tuple)):
+        value = value[0] if value else None
+    if isinstance(value, bytes):
+        # A binary id (Active Directory's objectGUID): as hex.
+        text = value.hex()
+    else:
+        text = str(value).strip() if value is not None else ""
+    return (text or f"dn:{dn}")[:255]
+
+
+def _values(entry: Any, attribute: str) -> list[str]:
+    found = (entry.get("attributes") or {}).get(attribute)
+    if found is None:
+        return []
+    items = found if isinstance(found, (list, tuple)) else [found]
+    out: list[str] = []
+    for item in items:
+        if isinstance(item, bytes):
+            item = item.decode("utf-8", "replace")
+        text = str(item).strip()
+        if text:
+            out.append(text)
+    return out
+
+
+def _search_all(
+    connection: Any, base: str, search_filter: str, attributes: list[str]
+) -> list[Any]:
+    """Every entry under *base* that *search_filter* matches, page by page.
+
+    Raises :class:`SSOError` when the directory cannot answer, or holds more
+    than :data:`MAX_DIRECTORY_ENTRIES`.
+    """
+    import ldap3
+    from ldap3.core.exceptions import LDAPException
+
+    found: list[Any] = []
+    try:
+        for entry in connection.extend.standard.paged_search(
+            search_base=base,
+            search_filter=search_filter,
+            search_scope=ldap3.SUBTREE,
+            attributes=attributes,
+            paged_size=_PAGE_SIZE,
+            generator=True,
+        ):
+            if entry.get("type") != "searchResEntry":
+                continue
+            found.append(entry)
+            if len(found) > MAX_DIRECTORY_ENTRIES:
+                raise SSOError(
+                    "sso_provider_error",
+                    f"more than {MAX_DIRECTORY_ENTRIES} entries under {base}",
+                )
+    except LDAPException as exc:
+        raise SSOError("sso_provider_error", f"directory search: {type(exc).__name__}: {exc}") from exc
+    return found
+
+
+def fetch_directory(
+    config: dict[str, Any], secret: str | None, *, internal_ok: bool = False
+) -> DirectorySnapshot:
+    """Read the people, departments and groups of a directory.
+
+    - People: every entry under ``user_base_dn`` that the user filter (with
+      any name) and ``active_filter`` match, by subject.
+    - Departments, when ``department_base_dn`` is set: the organizational
+      units under it (not the base itself), each under the unit above it;
+      a person belongs to the unit their entry sits directly in.
+    - Groups, when ``group_base_dn`` is set: the entries ``group_filter``
+      matches, with the people among their ``member`` (and ``uniqueMember``)
+      values.
+
+    Nodes are told apart by ``external_id_attr`` (``entryUUID``; the DN
+    when an entry has none), so a renamed or moved unit is the same node.
+    Raises :class:`SSOError` when the directory cannot be asked, holds no
+    person at all, or holds more than :data:`MAX_DIRECTORY_ENTRIES` of a kind.
+    """
+    id_attr = str(config.get("external_id_attr") or DEFAULT_EXTERNAL_ID_ATTR)
+    subject_attr = str(config.get("subject_attr") or DEFAULT_SUBJECT_ATTR)
+    template = str(config.get("user_filter") or DEFAULT_USER_FILTER)
+    people_filter = _with_active_filter(config, template.replace("{username}", "*"))
+    service = _service_connection(_server(config, internal_ok), config, secret)
+    try:
+        people_entries = _search_all(
+            service, str(config.get("user_base_dn", "")), people_filter, [subject_attr]
+        )
+        if not people_entries:
+            raise SSOError("sso_provider_error", "the directory returned no user entry at all")
+        by_dn: dict[str, str] = {}
+        person_parent: dict[str, str] = {}
+        for entry in people_entries:
+            subject = _first(entry, subject_attr)
+            dn = str(entry.get("dn", ""))
+            if not subject or not dn or len(subject) > 255:
+                continue
+            normal = _normal_dn(dn)
+            by_dn[normal] = subject
+            person_parent[subject] = _parent_dn(dn)
+
+        snapshot = DirectorySnapshot()
+        department_base = str(config.get("department_base_dn") or "").strip()
+        if department_base:
+            base = _normal_dn(department_base)
+            entries = _search_all(
+                service, department_base, DEFAULT_DEPARTMENT_FILTER, [id_attr, "ou"]
+            )
+            ids: dict[str, str] = {}
+            raw: list[tuple[str, str, str]] = []
+            for entry in entries:
+                dn = str(entry.get("dn", ""))
+                normal = _normal_dn(dn)
+                if not dn or normal == base:
+                    continue
+                ids[normal] = _external_id(entry, id_attr, normal)
+                name = (_values(entry, "ou") or [_rdn_value(dn)])[0]
+                raw.append((normal, name, _parent_dn(dn)))
+            # Parents before children: fewer components first.
+            raw.sort(key=lambda item: item[0].count(","))
+            snapshot.departments = [
+                DirectoryNode(ids[normal], name[:100], ids.get(parent))
+                for normal, name, parent in raw
+            ]
+            snapshot.people = {
+                subject: ids.get(parent) for subject, parent in person_parent.items()
+            }
+        else:
+            snapshot.people = {subject: None for subject in person_parent}
+
+        group_base = str(config.get("group_base_dn") or "").strip()
+        if group_base:
+            name_attr = str(config.get("group_name_attr") or DEFAULT_GROUP_NAME_ATTR)
+            member_attr = str(config.get("group_member_attr") or DEFAULT_GROUP_MEMBER_ATTR)
+            group_filter = str(config.get("group_filter") or DEFAULT_GROUP_FILTER)
+            attributes = sorted({id_attr, name_attr, member_attr, _UNIQUE_MEMBER_ATTR})
+            groups: list[DirectoryNode] = []
+            for entry in _search_all(service, group_base, group_filter, attributes):
+                dn = str(entry.get("dn", ""))
+                if not dn:
+                    continue
+                normal = _normal_dn(dn)
+                external_id = _external_id(entry, id_attr, normal)
+                name = (_values(entry, name_attr) or [_rdn_value(dn)])[0]
+                groups.append(DirectoryNode(external_id, name[:100]))
+                members: set[str] = set()
+                for attr in {member_attr, _UNIQUE_MEMBER_ATTR}:
+                    for value in _values(entry, attr):
+                        # ``uniqueMember`` may carry ``#'<uid>'`` after the DN.
+                        subject = by_dn.get(_normal_dn(value.split("#", 1)[0]))
+                        if subject is not None:
+                            members.add(subject)
+                snapshot.group_members[external_id] = members
+            snapshot.groups = groups
+        return snapshot
     finally:
         _close(service)
