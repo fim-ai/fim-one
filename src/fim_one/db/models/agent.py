@@ -104,6 +104,12 @@ class Agent(UUIDPKMixin, TimestampMixin, Base):
 
     forked_from: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
+    # Offered as a tool on the MCP endpoint (``/api/mcp``) to the callers
+    # that can use the agent. Set by the owner.
+    mcp_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=sa.text("FALSE")
+    )
+
     # Publish review fields
     publish_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
     reviewed_by: Mapped[str | None] = mapped_column(String(36), nullable=True)

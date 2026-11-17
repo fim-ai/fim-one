@@ -169,6 +169,77 @@ The reference frontend implementation (`useSseResume` hook in the playground) au
 Resume is stateless — it replays from the assistant message's stored `sse_events` array. If the agent's turn was interrupted before any assistant message was persisted (e.g., a crash before `done`), the dangling `tool_use` block is auto-repaired by `DbMemory._repair_dangling_tool_calls` on the next turn. Synthetic `tool_result` rows are persisted with `metadata_.synthetic=true` and `metadata_.reason="interrupted"` for audit.
 </Note>
 
+## Published Agents and Workflows
+
+Every agent and workflow you can use in the portal (your own, one shared with your organization or department, one you subscribed to; published and switched on) can be called through a stable endpoint. The call runs as the API key's owner: their quota, their usage record (entry `api`) and the same concurrency limits as the portal's chat. A key with scopes needs `agents:invoke`. The agent's settings page shows these calls under **Access**, and a workflow's under **API & MCP access** in its toolbar menu.
+
+| Endpoint | What it does |
+|----------|--------------|
+| `POST /api/v1/agents/{id}/invoke` | Runs one turn, answers with `{"run_id", "conversation_id", "status", "answer", "error_code", "usage"}` |
+| `POST /api/v1/agents/{id}/invoke/stream` | The same turn as server-sent events (the chat stream's events; `X-Turn-Id`, `X-Conversation-Id` headers) |
+| `POST /api/v1/agents/{id}/invoke/async` | Admits the turn and answers `202` with `{"run_id", "status": "running", "conversation_id", "status_url"}`; the turn runs without the connection |
+| `POST /api/v1/workflows/{id}/invoke` (`/stream`, `/async`) | The same for a workflow, with `{"inputs": {...}}` for its Start step; the sync answer carries `outputs` |
+| `GET /api/v1/runs/{run_id}` | One of your runs: `status` (`running`, `completed`, `failed`, `cancelled`, `interrupted`; `waiting` for a workflow at an approval step), `answer` or `outputs` once completed, `started_at`, `ended_at` |
+| `POST /api/v1/runs/{run_id}/cancel` | Stops a running run; `409 run_already_finished` once it has ended |
+
+The agent body is `{"input": "...", "conversation_id": "..."}`; without `conversation_id` each call starts a new conversation of the agent, which you also see in the portal. An async turn counts against the 5 background turns a user may run (`429 too_many_background_turns`) and stops after `CHAT_BACKGROUND_TURN_MAX_SECONDS`. A switched-off workflow is refused with `403 workflow_inactive`. Failures carry a stable `error_code`, never a step's error text.
+
+```bash
+# Run and wait
+curl -X POST https://your-domain.com/api/v1/agents/AGENT_ID/invoke \
+  -H "Authorization: Bearer $FIM_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"input": "Summarize yesterday'"'"'s tickets"}'
+
+# Submit, then poll
+curl -X POST https://your-domain.com/api/v1/agents/AGENT_ID/invoke/async \
+  -H "Authorization: Bearer $FIM_API_KEY" -H "Content-Type: application/json" \
+  -d '{"input": "Prepare the weekly report"}'
+curl https://your-domain.com/api/v1/runs/RUN_ID -H "Authorization: Bearer $FIM_API_KEY"
+```
+
+OpenAPI (excerpt; the full schema is in the API reference):
+
+```yaml
+/api/v1/agents/{agent_id}/invoke:
+  post:
+    security: [{BearerAuth: []}]
+    requestBody:
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [input]
+            properties:
+              input: {type: string, maxLength: 100000}
+              conversation_id: {type: string, nullable: true}
+    responses:
+      "200":
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                run_id: {type: string}
+                conversation_id: {type: string}
+                status: {type: string}
+                answer: {type: string, nullable: true}
+                error_code: {type: string, nullable: true}
+```
+
+### MCP endpoint
+
+`/api/mcp` is an MCP server (Streamable HTTP, stateless JSON responses, protocol `2025-06-18`, also answering `2025-03-26` and `2024-11-05`) whose tools are the agents and workflows offered on it: their owner switches **Offer as an MCP tool** on in the Access dialog (`PUT /api/publishing/agents/{id}` or `/api/publishing/workflows/{id}` with `{"mcp_enabled": true}`). A caller sees only those it can use. An agent tool takes `input` and answers with the agent's reply (each call is a new conversation); a workflow tool takes its Start step's inputs (`input_schema`) and answers with its outputs as JSON. It implements `initialize`, `ping`, `tools/list` and `tools/call`; `GET` and `DELETE` answer `405`. Authenticate with `Authorization: Bearer <API key>`; usage is recorded with the entry `mcp`.
+
+```json
+{"mcpServers": {"fim-one": {"type": "http", "url": "https://your-domain.com/api/mcp",
+  "headers": {"Authorization": "Bearer fim_..."}}}}
+```
+
+### Task center
+
+The **Tasks** page lists your workflow runs started by a schedule, a trigger key, the published API, by hand or as a batch, and your chat turns that keep running or came through the API or MCP, with their status and times. A running one can be stopped; an ended one can be retried, which submits it again (the same inputs, or the same message as a background turn in the same conversation). `GET /api/tasks?group=scheduled|webhook|async`, `POST /api/tasks/{id}/stop` and `POST /api/tasks/{id}/retry` (signed-in sessions).
+
 ## Business References
 
 A system that embeds FIM One can tag each conversation with the id of the business object it is about, such as a contract number or a ticket id, and later reopen the latest conversation for that object.

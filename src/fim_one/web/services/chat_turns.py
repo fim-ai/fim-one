@@ -325,8 +325,12 @@ async def open_turn(
     keep_running: bool,
     turn_id: str,
     agent_id: str | None = None,
+    entry: str | None = None,
 ) -> TurnHandle | None:
     """Insert the running record of a turn that is about to start.
+
+    *entry* names where the turn was asked for when it is not the portal's
+    chat (``api``, ``mcp``); it is stored on the record.
 
     Refuses with 409 ``turn_already_running`` when the conversation's
     running turns do not allow this one, and with 429
@@ -348,6 +352,7 @@ async def open_turn(
             keep_running=keep_running,
             turn_id=turn_id,
             agent_id=agent_id,
+            entry=entry,
         )
     )
     try:
@@ -378,6 +383,7 @@ async def _admit(
     keep_running: bool,
     turn_id: str,
     agent_id: str | None,
+    entry: str | None = None,
 ) -> TurnHandle | None:
     """The body of :func:`open_turn`."""
     from sqlalchemy import func, insert, select
@@ -442,6 +448,7 @@ async def _admit(
                                 user_id=user_id,
                                 mode=mode,
                                 keep_running=keep_running,
+                                entry=entry,
                                 status=STATUS_RUNNING,
                                 worker_id=WORKER_ID,
                                 started_at=datetime.now(UTC),
