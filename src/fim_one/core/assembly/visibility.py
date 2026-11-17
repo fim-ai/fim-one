@@ -49,6 +49,7 @@ from .errors import (
     RESOURCE_NOT_FOUND,
     AssemblyRefusal,
 )
+from .org_units import resource_scope_clause, resource_type_of
 from .principal import CallContext, Principal, user_org_ids
 
 if TYPE_CHECKING:
@@ -63,6 +64,7 @@ __all__ = [
     "is_shared_clause",
     "list_usable",
     "resolve_visibility",
+    "shared_with_clause",
     "use_clause_for",
     "visibility_clause",
     "visible_clause_for",
@@ -141,6 +143,17 @@ def is_shared_clause(model: Any) -> Any:
     )
 
 
+def shared_with_clause(model: Any, user_id: str) -> Any:
+    """WHERE clause: *model*'s row is shared and its department scope includes *user_id*.
+
+    What the Market lists to a user and lets them subscribe to.
+    """
+    resource_type = resource_type_of(model)
+    if resource_type is None:
+        return is_shared_clause(model)
+    return and_(is_shared_clause(model), resource_scope_clause(model, resource_type, user_id))
+
+
 def visibility_clause(model: Any, user_id: str, subscribed_ids: Sequence[str] | None) -> Any:
     """WHERE clause: rows of *model* visible to *user_id*.
 
@@ -150,13 +163,18 @@ def visibility_clause(model: Any, user_id: str, subscribed_ids: Sequence[str] | 
 
     A subscription does not survive the owner unpublishing: the share state
     is checked here on every query rather than trusted from the subscription
-    row.
+    row. Nor does it survive the resource being limited to departments the
+    user is not in (:mod:`fim_one.core.assembly.org_units`).
     """
     conditions = [
         model.user_id == user_id,  # own resources (any visibility)
     ]
     if subscribed_ids:
-        conditions.append(and_(model.id.in_(subscribed_ids), is_shared_clause(model)))
+        shared = [model.id.in_(subscribed_ids), is_shared_clause(model)]
+        resource_type = resource_type_of(model)
+        if resource_type is not None:
+            shared.append(resource_scope_clause(model, resource_type, user_id))
+        conditions.append(and_(*shared))
     return or_(*conditions)
 
 

@@ -179,6 +179,25 @@ ORG_MEMBER_ADD = "org.member_add"
 ORG_MEMBER_ROLE_CHANGE = "org.member_role_change"
 # Removed by an administrator of the organization, or left (detail ``left``).
 ORG_MEMBER_REMOVE = "org.member_remove"
+# A member placed in another department, or in none; the change is the
+# department's name before and after.
+ORG_MEMBER_UNIT_CHANGE = "org.member_unit_change"
+# The department tree. The target is the department; a move records the
+# parent before and after.
+ORG_UNIT_CREATE = "org.unit_create"
+ORG_UNIT_UPDATE = "org.unit_update"
+ORG_UNIT_MOVE = "org.unit_move"
+ORG_UNIT_DELETE = "org.unit_delete"
+# Custom roles. The change lists the permission points before and after.
+ORG_ROLE_CREATE = "org.role_create"
+ORG_ROLE_UPDATE = "org.role_update"
+ORG_ROLE_DELETE = "org.role_delete"
+# A shared resource limited to departments, or opened to the whole
+# organization again. The target is the resource; the change is the
+# department names before and after.
+ORG_RESOURCE_SCOPE_CHANGE = "org.resource_scope_change"
+# A model limited to departments of the organization, or the limit lifted.
+ORG_MODEL_LIMIT_CHANGE = "org.model_limit_change"
 
 # -- Identity providers ---------------------------------------------------------
 # A configured source of sign-in (OIDC, CAS). ``org_id`` is the organization

@@ -2490,6 +2490,15 @@ async def admin_delete_model(
         raise AppError("admin_model_not_found", status_code=404)
 
     name = cfg.name
+    # Organizations' department limits on the model go with it.
+    from fim_one.core.assembly.org_units import MODEL_CONFIG
+    from fim_one.db.models.organization import OrgUnitGrant
+
+    await db.execute(
+        sa_delete(OrgUnitGrant).where(
+            OrgUnitGrant.subject_type == MODEL_CONFIG, OrgUnitGrant.subject_id == model_id
+        )
+    )
     await db.delete(cfg)
     await db.commit()
     await write_audit(

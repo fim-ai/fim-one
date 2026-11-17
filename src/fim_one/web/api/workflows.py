@@ -1504,9 +1504,10 @@ async def publish_workflow(
     if body.scope == "org":
         if not body.org_id:
             raise AppError("org_id_required", status_code=400)
-        from fim_one.web.auth import require_org_member
+        from fim_one.core import org_permissions as perms
+        from fim_one.web.auth import require_org_permission
         if not is_market_org(body.org_id):
-            await require_org_member(body.org_id, current_user, db)
+            await require_org_permission(body.org_id, current_user, db, perms.RESOURCES_PUBLISH)
         # The blueprint was saved against the organization the workflow was
         # in then (or none); its literal assignees must fit the one it is
         # published to, the rule a run there applies.
@@ -1515,6 +1516,11 @@ async def publish_workflow(
         wf.org_id = body.org_id
         from fim_one.web.publish_review import apply_publish_status
         await apply_publish_status(wf, body.org_id, db, resource_type="workflow", publisher_id=current_user.id)
+        from fim_one.web.api.org_structure import publish_scope
+        await publish_scope(
+            db, current_user, org_id=body.org_id, resource_type="workflow",
+            resource=wf, unit_ids=body.unit_ids,
+        )
     else:
         raise AppError("invalid_scope", status_code=400)
 
@@ -1588,9 +1594,12 @@ async def unpublish_workflow(
     is_org_admin = False
 
     if wf.visibility == "org" and wf.org_id and not is_owner:
-        from fim_one.web.auth import user_is_org_admin
+        from fim_one.core import org_permissions as perms
+        from fim_one.web.auth import user_has_org_permission
 
-        is_org_admin = await user_is_org_admin(wf.org_id, current_user, db)
+        is_org_admin = await user_has_org_permission(
+            wf.org_id, current_user, db, perms.RESOURCES_UNPUBLISH
+        )
 
     if not (is_owner or is_admin or is_org_admin):
         raise AppError("unpublish_denied", status_code=403)
@@ -1611,6 +1620,9 @@ async def unpublish_workflow(
             actor=current_user,
         )
 
+    from fim_one.web.api.org_structure import clear_scope
+
+    await clear_scope(db, "workflow", wf.id)
     wf.visibility = "personal"
     wf.org_id = None
     wf.published_at = None

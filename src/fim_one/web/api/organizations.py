@@ -24,12 +24,14 @@ from fim_one.web.avatars import public_avatar_value
 from fim_one.web.auth import (
     get_current_admin,
     get_current_user,
-    require_org_admin,
+    org_permissions_of,
     require_org_member,
     require_org_owner,
+    require_org_permission,
 )
+from fim_one.core import org_permissions as perms
 from fim_one.web.exceptions import AppError
-from fim_one.db.models.organization import OrgMembership, Organization
+from fim_one.db.models.organization import OrgMembership, Organization, OrgRole, OrgUnit
 from fim_one.db.models.user import User
 from fim_one.web.platform import MARKET_ORG_ID, is_market_org
 from fim_one.web.api.market import reclaim_org_subscriptions
@@ -74,10 +76,16 @@ class MemberAdd(BaseModel):
     username: str | None = None
     email: str | None = None
     role: str = Field("member", pattern=r"^(admin|member)$")
+    # A custom role of this organization; replaces ``role``.
+    role_id: str | None = Field(None, max_length=36)
+    # A department of this organization; none is the organization itself.
+    unit_id: str | None = Field(None, max_length=36)
 
 
 class MemberRoleUpdate(BaseModel):
-    role: str = Field(..., pattern=r"^(admin|member)$")
+    role: str | None = Field(None, pattern=r"^(admin|member)$")
+    # A custom role of this organization; replaces ``role``.
+    role_id: str | None = Field(None, max_length=36)
 
 
 class OrgResponse(BaseModel):
@@ -104,6 +112,10 @@ class OrgWithRoleResponse(OrgResponse):
     """Org detail plus the requesting user's role in it."""
     role: str
     member_count: int = 0
+    # The custom role the user holds, if any, and the points they hold.
+    role_id: str | None = None
+    role_name: str | None = None
+    permissions: list[str] = []
 
 
 class MemberResponse(BaseModel):
@@ -114,6 +126,10 @@ class MemberResponse(BaseModel):
     display_name: str | None = None
     avatar: str | None = None
     role: str
+    role_id: str | None = None
+    role_name: str | None = None
+    unit_id: str | None = None
+    unit_name: str | None = None
     invited_by: str | None = None
     created_at: str
 
@@ -151,7 +167,16 @@ def _org_to_response(org: Organization) -> OrgResponse:
     )
 
 
-def _org_with_role(org: Organization, role: str, member_count: int = 0) -> OrgWithRoleResponse:
+def _org_with_role(
+    org: Organization,
+    role: str,
+    member_count: int = 0,
+    *,
+    permissions: frozenset[str] | None = None,
+    role_id: str | None = None,
+    role_name: str | None = None,
+) -> OrgWithRoleResponse:
+    held = permissions if permissions is not None else perms.builtin_permissions(role)
     return OrgWithRoleResponse(
         id=org.id,
         name=org.name,
@@ -172,6 +197,9 @@ def _org_with_role(org: Organization, role: str, member_count: int = 0) -> OrgWi
         updated_at=org.updated_at.isoformat() if org.updated_at else None,
         role=role,
         member_count=member_count,
+        role_id=role_id,
+        role_name=role_name,
+        permissions=[p for p in perms.ALL_PERMISSIONS if p in held],
     )
 
 
@@ -181,6 +209,8 @@ async def _membership_to_response(
     """Build a MemberResponse, loading the user if needed."""
     result = await db.execute(select(User).where(User.id == membership.user_id))
     user = result.scalar_one_or_none()
+    role = await db.get(OrgRole, membership.role_id) if membership.role_id else None
+    unit = await db.get(OrgUnit, membership.unit_id) if membership.unit_id else None
     return MemberResponse(
         id=membership.id,
         user_id=membership.user_id,
@@ -189,9 +219,54 @@ async def _membership_to_response(
         display_name=user.display_name if user else None,
         avatar=public_avatar_value(user.id, user.avatar) if user else None,
         role=membership.role,
+        role_id=membership.role_id if role is not None else None,
+        role_name=role.name if role is not None else None,
+        unit_id=membership.unit_id if unit is not None else None,
+        unit_name=unit.name if unit is not None else None,
         invited_by=membership.invited_by,
         created_at=membership.created_at.isoformat() if membership.created_at else "",
     )
+
+
+async def _org_for_member(
+    org: Organization, membership: OrgMembership, member_count: int, db: AsyncSession
+) -> OrgWithRoleResponse:
+    """The organization as *membership* sees it: their role and their points."""
+    role = await db.get(OrgRole, membership.role_id) if membership.role_id else None
+    return _org_with_role(
+        org,
+        membership.role,
+        member_count,
+        permissions=await org_permissions_of(membership, db),
+        role_id=role.id if role is not None and role.org_id == org.id else None,
+        role_name=role.name if role is not None and role.org_id == org.id else None,
+    )
+
+
+async def _org_role(db: AsyncSession, org_id: str, role_id: str) -> OrgRole:
+    """The custom role *role_id* of *org_id*; another organization's role is not found."""
+    role = await db.get(OrgRole, role_id)
+    if role is None or role.org_id != org_id:
+        raise AppError("org_role_not_found", status_code=404)
+    return role
+
+
+async def _org_unit(db: AsyncSession, org_id: str, unit_id: str) -> OrgUnit:
+    """The department *unit_id* of *org_id*; another organization's is not found."""
+    unit = await db.get(OrgUnit, unit_id)
+    if unit is None or unit.org_id != org_id:
+        raise AppError("org_unit_not_found", status_code=404)
+    return unit
+
+
+def _refuse_escalation(actor: frozenset[str], points: frozenset[str] | list[str]) -> None:
+    """403 unless the actor holds every one of *points*."""
+    if not perms.grantable(actor, points):
+        raise AppError(
+            "org_role_escalation",
+            status_code=403,
+            detail="You cannot give a role that holds permissions you do not hold",
+        )
 
 
 async def _ensure_unique_slug(slug: str, db: AsyncSession, exclude_id: str | None = None) -> str:
@@ -258,11 +333,16 @@ async def _record_member(
     user_id: str | None = None,
     role_from: str | None = None,
     role_to: str | None = None,
+    custom_role_from: str | None = None,
+    custom_role_to: str | None = None,
+    unit_from: str | None = None,
+    unit_to: str | None = None,
     detail: str | None = None,
 ) -> None:
     """A membership of *org_id* was added, changed or removed.
 
-    The target is the member; the role before and after is the change.
+    The target is the member; the role before and after is the change, with
+    the custom role's name and the department's name when either is involved.
     """
     await audit.record(
         action,
@@ -271,7 +351,10 @@ async def _record_member(
         target_type="user",
         target_id=member.id if member is not None else user_id,
         target_label=label_of(member) if member is not None else None,
-        changes=diff_changes({"role": role_from}, {"role": role_to}),
+        changes=diff_changes(
+            {"role": role_from, "custom_role": custom_role_from, "department": unit_from},
+            {"role": role_to, "custom_role": custom_role_to, "department": unit_to},
+        ),
         detail=detail,
         db=db,
     )
@@ -355,7 +438,7 @@ async def list_my_orgs(
         if org.id == MARKET_ORG_ID:
             continue
         count = counts_by_org.get(m.org_id, 0)
-        items.append(_org_with_role(org, m.role, count).model_dump())
+        items.append((await _org_for_member(org, m, count, db)).model_dump())
 
     return ApiResponse(data=items)
 
@@ -384,7 +467,7 @@ async def get_org(
             select(func.count(OrgMembership.id)).where(OrgMembership.org_id == org_id)
         )
         member_count = count_result.scalar_one()
-    return ApiResponse(data=_org_with_role(org, membership.role, member_count).model_dump())
+    return ApiResponse(data=(await _org_for_member(org, membership, member_count, db)).model_dump())
 
 
 @router.put("/{org_id}", response_model=ApiResponse)
@@ -395,7 +478,7 @@ async def update_org(
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> ApiResponse:
     """Update an organization. Requires admin+ role."""
-    membership = await require_org_admin(org_id, current_user, db)
+    membership = await require_org_permission(org_id, current_user, db, perms.ORG_SETTINGS)
 
     result = await db.execute(
         select(Organization).where(Organization.id == org_id)
@@ -438,7 +521,7 @@ async def update_org(
         select(func.count(OrgMembership.id)).where(OrgMembership.org_id == org_id)
     )
     member_count = count_result.scalar_one()
-    return ApiResponse(data=_org_with_role(org, membership.role, member_count).model_dump())
+    return ApiResponse(data=(await _org_for_member(org, membership, member_count, db)).model_dump())
 
 
 async def _dissolve_org_sharing(db: AsyncSession, org_id: str) -> None:
@@ -552,7 +635,9 @@ async def add_member(
     if is_market_org(org_id):
         raise AppError("cannot_add_member_to_market_org", status_code=400)
 
-    await require_org_admin(org_id, current_user, db)
+    actor_membership = await require_org_permission(
+        org_id, current_user, db, perms.MEMBERS_MANAGE
+    )
 
     # Verify the org exists
     org_result = await db.execute(
@@ -612,15 +697,38 @@ async def add_member(
             detail="User is already a member of this organization",
         )
 
+    actor_points = await org_permissions_of(actor_membership, db)
+    custom_role: OrgRole | None = None
+    if body.role_id:
+        custom_role = await _org_role(db, org_id, body.role_id)
+        _refuse_escalation(actor_points, custom_role.permissions or [])
+    else:
+        _refuse_escalation(actor_points, perms.builtin_permissions(body.role))
+    unit: OrgUnit | None = None
+    if body.unit_id:
+        if perms.DEPARTMENTS_MANAGE not in actor_points:
+            raise HTTPException(status_code=403, detail="Organization admin access required")
+        unit = await _org_unit(db, org_id, body.unit_id)
+
+    role = "member" if custom_role is not None else body.role
     membership = OrgMembership(
         org_id=org_id,
         user_id=target_user.id,
-        role=body.role,
+        role=role,
+        role_id=custom_role.id if custom_role is not None else None,
+        unit_id=unit.id if unit is not None else None,
         invited_by=current_user.id,
     )
     db.add(membership)
     await _record_member(
-        db, current_user, actions.ORG_MEMBER_ADD, org_id, target_user, role_to=body.role
+        db,
+        current_user,
+        actions.ORG_MEMBER_ADD,
+        org_id,
+        target_user,
+        role_to=role,
+        custom_role_to=custom_role.name if custom_role is not None else None,
+        unit_to=unit.name if unit is not None else None,
     )
     await db.commit()
 
@@ -669,8 +777,19 @@ async def update_member_role(
             detail="Cannot change the owner's role. Use ownership transfer instead.",
         )
 
+    if (body.role is None) == (body.role_id is None):
+        raise AppError(
+            "role_or_role_id_required",
+            status_code=400,
+            detail="Give either a built-in role or a custom role",
+        )
     previous_role = membership.role
-    membership.role = body.role
+    previous_custom = (
+        await db.get(OrgRole, membership.role_id) if membership.role_id else None
+    )
+    custom_role = await _org_role(db, org_id, body.role_id) if body.role_id else None
+    membership.role = "member" if custom_role is not None else str(body.role)
+    membership.role_id = custom_role.id if custom_role is not None else None
     await _record_member(
         db,
         current_user,
@@ -679,7 +798,9 @@ async def update_member_role(
         await db.get(User, user_id),
         user_id=user_id,
         role_from=previous_role,
-        role_to=body.role,
+        role_to=membership.role,
+        custom_role_from=previous_custom.name if previous_custom is not None else None,
+        custom_role_to=custom_role.name if custom_role is not None else None,
     )
     await db.commit()
 
@@ -711,7 +832,9 @@ async def remove_member(
 
     if not is_self:
         # Must be admin+ to remove others
-        actor_membership = await require_org_admin(org_id, current_user, db)
+        actor_membership = await require_org_permission(
+            org_id, current_user, db, perms.MEMBERS_MANAGE
+        )
     else:
         # Self-leave — just need to be a member
         actor_membership = await require_org_member(org_id, current_user, db)
@@ -735,14 +858,20 @@ async def remove_member(
             detail="Transfer ownership before leaving the organization",
         )
 
-    # Admins cannot remove other admins or the owner
-    if not is_self and target_membership.role in ("admin", "owner"):
-        if actor_membership.role != "owner":
-            raise AppError(
-                "cannot_remove_admin",
-                status_code=403,
-                detail="Only the owner can remove admins",
-            )
+    # Nobody removes the owner; anyone but the owner needs every point the
+    # member holds, and only the owner removes someone who manages members
+    # (built-in: an admin cannot remove another admin).
+    if not is_self and not perms.may_act_on(
+        await org_permissions_of(actor_membership, db),
+        actor_is_owner=actor_membership.role == "owner",
+        target=await org_permissions_of(target_membership, db),
+        target_is_owner=target_membership.role == "owner",
+    ):
+        raise AppError(
+            "cannot_remove_admin",
+            status_code=403,
+            detail="Only the owner can remove admins",
+        )
 
     # Revoke everything the user could reach only through this org: their
     # org-scoped subscriptions and the per-user credentials stored for those
@@ -832,10 +961,7 @@ async def list_org_audit_log(
     who is not an administrator of the organization reads these in the
     platform's audit log instead.
     """
-    membership = await require_org_member(org_id, current_user, db)
-    if not audit_query.may_read_org_audit(membership.role):
-        # The same answer ``require_org_admin`` gives.
-        raise HTTPException(status_code=403, detail="Organization admin access required")
+    await require_org_permission(org_id, current_user, db, perms.AUDIT_READ)
 
     found = await audit_query.list_events(
         db,

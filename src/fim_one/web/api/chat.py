@@ -1461,6 +1461,8 @@ async def _metered_body(
 async def _resolve_llm(
     agent_cfg: dict[str, Any] | None,
     db: AsyncSession,
+    *,
+    acting_user_id: str | None = None,
 ) -> BaseLLM:
     """Build an LLM with priority: agent config id > inline config > system default > ENV."""
     if agent_cfg:
@@ -1468,7 +1470,10 @@ async def _resolve_llm(
         model_config_id = cfg.get("model_config_id") if isinstance(cfg, dict) else None
         if model_config_id:
             llm = await get_llm_by_config_id(
-                db, model_config_id, owner_id=agent_cfg.get("owner_user_id")
+                db,
+                model_config_id,
+                owner_id=agent_cfg.get("owner_user_id"),
+                acting_user_id=acting_user_id,
             )
             if llm is not None:
                 return llm
@@ -1492,6 +1497,8 @@ async def _resolve_llm(
 async def _resolve_fast_llm(
     agent_cfg: dict[str, Any] | None,
     db: AsyncSession,
+    *,
+    acting_user_id: str | None = None,
 ) -> BaseLLM:
     """Fast LLM: agent fast_model_config_id > DB role='fast' > DB role='general' > ENV."""
     if agent_cfg:
@@ -1499,7 +1506,10 @@ async def _resolve_fast_llm(
         fast_id = cfg.get("fast_model_config_id") if isinstance(cfg, dict) else None
         if fast_id:
             llm = await get_llm_by_config_id(
-                db, fast_id, owner_id=agent_cfg.get("owner_user_id")
+                db,
+                fast_id,
+                owner_id=agent_cfg.get("owner_user_id"),
+                acting_user_id=acting_user_id,
             )
             if llm is not None:
                 return llm
@@ -3172,7 +3182,9 @@ async def _react_turn_metered(
     try:
         async with _create_session() as _llm_db:
             (llm, fast_llm), _context_budget, model_supports_vision = await asyncio.gather(
-                agent_runtime.resolve_models(agent_cfg, _llm_db),
+                agent_runtime.resolve_models(
+                    agent_cfg, _llm_db, acting_user_id=principal.user_id
+                ),
                 get_effective_context_budget(_llm_db),
                 _resolve_model_supports_vision(agent_cfg, _llm_db),
             )
@@ -4516,7 +4528,9 @@ async def _dag_turn_metered(
                 _context_budget,
                 dag_model_supports_vision,
             ) = await asyncio.gather(
-                agent_runtime.resolve_models(agent_cfg, _llm_db),
+                agent_runtime.resolve_models(
+                    agent_cfg, _llm_db, acting_user_id=principal.user_id
+                ),
                 get_effective_fast_context_budget(_llm_db),
                 get_effective_context_budget(_llm_db),
                 _resolve_model_supports_vision(agent_cfg, _llm_db),
@@ -5852,7 +5866,9 @@ async def _auto_turn(
     from fim_one.db import create_session as _create_session
 
     async with _create_session() as _llm_db:
-        fast_llm = await _resolve_fast_llm(agent_cfg, _llm_db)
+        fast_llm = await _resolve_fast_llm(
+            agent_cfg, _llm_db, acting_user_id=admitted.principal.user_id
+        )
 
     decision = await classify_execution_mode(q, fast_llm)
     mode = decision.mode

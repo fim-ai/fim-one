@@ -1,0 +1,163 @@
+"""Department scopes: what of an organization a member's department reaches.
+
+An organization may limit one of its shared resources, or one of the
+platform's models, to some of its departments. A limit is a set of
+``org_unit_grants`` rows; no row means the whole organization, which is
+what everything had before departments existed. A grant to a department
+covers its whole subtree: a member placed in a department, or anywhere
+below it, is in scope. A member placed in no department is in scope only
+of what is not limited.
+
+Both rules are SQL clauses correlated on the row being filtered, so the
+list pages, the use-time rule and the Market apply the same condition
+without loading anything first:
+
+- :func:`resource_scope_clause`: a shared resource is in scope of a user
+  who is in one of its departments, or when it has none. Added to the
+  subscription branch of the visibility clause; an owner always sees their
+  own resources.
+- :func:`model_scope_clause`: an administrator's model is usable by a user
+  unless an organization the user belongs to limits it to departments the
+  user is not in. Organizations only narrow what the platform allows:
+  nothing here makes a model usable that was not.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import and_, exists, literal, not_, or_, select
+from sqlalchemy.orm import aliased
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+__all__ = [
+    "MODEL_CONFIG",
+    "SCOPED_RESOURCE_TYPES",
+    "model_config_refused",
+    "model_scope_clause",
+    "resource_scope_clause",
+    "resource_type_of",
+]
+
+#: ``org_unit_grants.subject_type`` of a model configuration.
+MODEL_CONFIG = "model_config"
+
+#: Resource kinds that may be limited to departments (knowledge bases are not
+#: shareable and so are not among them).
+SCOPED_RESOURCE_TYPES: frozenset[str] = frozenset(
+    {"agent", "connector", "mcp_server", "skill", "workflow"}
+)
+
+_TABLE_TO_TYPE = {
+    "agents": "agent",
+    "connectors": "connector",
+    "mcp_servers": "mcp_server",
+    "skills": "skill",
+    "workflows": "workflow",
+}
+
+
+def resource_type_of(model: Any) -> str | None:
+    """The scoped resource type of an ORM model, or ``None``."""
+    return _TABLE_TO_TYPE.get(getattr(model, "__tablename__", "") or "")
+
+
+def resource_scope_clause(model: Any, resource_type: str, user_id: str) -> Any:
+    """WHERE clause: rows of *model* whose department scope includes *user_id*."""
+    from fim_one.db.models.organization import OrgMembership, OrgUnit, OrgUnitGrant
+
+    grant = aliased(OrgUnitGrant)
+    unlimited = not_(
+        exists().where(
+            grant.subject_type == resource_type,
+            grant.subject_id == model.id,
+            grant.org_id == model.org_id,
+        )
+    )
+    g = aliased(OrgUnitGrant)
+    granted = aliased(OrgUnit)
+    member = aliased(OrgMembership)
+    placed = aliased(OrgUnit)
+    reached = exists(
+        select(g.id)
+        .join(granted, granted.id == g.unit_id)
+        .join(member, and_(member.org_id == g.org_id, member.user_id == user_id))
+        .join(placed, placed.id == member.unit_id)
+        .where(
+            g.subject_type == resource_type,
+            g.subject_id == model.id,
+            g.org_id == model.org_id,
+            placed.path.like(granted.path.concat("%")),
+        )
+    )
+    return or_(unlimited, reached)
+
+
+def model_scope_clause(config_id: Any, user_id: str) -> Any:
+    """WHERE clause: the model configuration *config_id* is not refused to *user_id*.
+
+    *config_id* is a column or a value. Refused when some organization the
+    user belongs to has limited the model to departments and the user's
+    department in that organization is in none of them.
+    """
+    from fim_one.db.models.organization import OrgMembership, OrgUnit, OrgUnitGrant
+
+    member = aliased(OrgMembership)
+    limit = aliased(OrgUnitGrant)
+    g = aliased(OrgUnitGrant)
+    granted = aliased(OrgUnit)
+    placed = aliased(OrgUnit)
+    limited_here = exists().where(
+        limit.org_id == member.org_id,
+        limit.subject_type == MODEL_CONFIG,
+        limit.subject_id == config_id,
+    )
+    reached_here = exists(
+        select(g.id)
+        .join(granted, granted.id == g.unit_id)
+        .where(
+            placed.id == member.unit_id,
+            g.org_id == member.org_id,
+            g.subject_type == MODEL_CONFIG,
+            g.subject_id == config_id,
+            placed.path.like(granted.path.concat("%")),
+        )
+    )
+    refused_somewhere = exists(
+        select(member.id).where(member.user_id == user_id, limited_here, not_(reached_here))
+    )
+    return not_(refused_somewhere)
+
+
+async def model_config_refused(
+    db: AsyncSession, config_id: str, user_ids: Iterable[str | None]
+) -> bool:
+    """Whether any of *user_ids* is refused the model configuration *config_id*."""
+    from fim_one.db.models.organization import OrgUnitGrant
+
+    wanted = [uid for uid in dict.fromkeys(user_ids) if uid]
+    if not wanted:
+        return False
+    # Most models are limited nowhere; one indexed probe answers that.
+    any_limit = (
+        await db.execute(
+            select(OrgUnitGrant.id)
+            .where(
+                OrgUnitGrant.subject_type == MODEL_CONFIG,
+                OrgUnitGrant.subject_id == config_id,
+            )
+            .limit(1)
+        )
+    ).first()
+    if any_limit is None:
+        return False
+    for uid in wanted:
+        allowed = (
+            await db.execute(select(literal(1)).where(model_scope_clause(config_id, uid)))
+        ).first()
+        if allowed is None:
+            return True
+    return False

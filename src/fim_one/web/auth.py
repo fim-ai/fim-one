@@ -598,6 +598,54 @@ async def user_is_org_admin(org_id: str, user: User, db: AsyncSession) -> bool:
         return False
 
 
+async def org_permissions_of(membership: "OrgMembership", db: AsyncSession) -> frozenset[str]:
+    """The permission points *membership* holds (:mod:`fim_one.core.org_permissions`).
+
+    The owner holds the owner's points whatever else the row says. A custom
+    role replaces the built-in role, and only a role of the same
+    organization counts.
+    """
+    from fim_one.core.org_permissions import BUILTIN_ROLES, builtin_permissions
+    from fim_one.db.models.organization import OrgRole
+
+    if membership.role == "owner":
+        return BUILTIN_ROLES["owner"]
+    if membership.role_id:
+        role = await db.get(OrgRole, membership.role_id)
+        if role is None or role.org_id != membership.org_id:
+            return frozenset()
+        return frozenset(p for p in (role.permissions or []) if isinstance(p, str))
+    return builtin_permissions(membership.role)
+
+
+async def require_org_permission(
+    org_id: str, user: User, db: AsyncSession, permission: str
+) -> "OrgMembership":
+    """Require the member to hold *permission*. Returns membership or raises 403.
+
+    The refusal reads as :func:`require_org_admin`'s did, which is how the
+    built-in roles were answered before custom roles existed.
+    """
+    membership = await require_org_member(org_id, user, db)
+    if permission not in await org_permissions_of(membership, db):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Organization admin access required",
+        )
+    return membership
+
+
+async def user_has_org_permission(
+    org_id: str, user: User, db: AsyncSession, permission: str
+) -> bool:
+    """Non-raising :func:`require_org_permission`."""
+    try:
+        await require_org_permission(org_id, user, db, permission)
+        return True
+    except HTTPException:
+        return False
+
+
 async def require_org_owner(
     org_id: str, user: User, db: AsyncSession
 ) -> "OrgMembership":
