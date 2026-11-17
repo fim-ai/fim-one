@@ -206,7 +206,11 @@ async def database_tools(
 
     # Only the owner gets this far, on the config stored with the connector.
     record = call_recorder(ctx, kind="database", credential_source=CredentialSource.OWNER)
+    grant = ctx.principal.host_grant
     databases: list[tuple[Any, dict[str, Any], list[Any]]] = []
+    # An embedded session whose host listed only some operations of a
+    # database connector gets one tool per listed operation, whatever the mode.
+    narrowed: dict[str, frozenset[str]] = {}
     for conn in connectors:
         try:
             # The refusal comes first: someone who may not use the connector
@@ -218,6 +222,16 @@ async def database_tools(
                         f"Database connector '{conn.name}' has no connection configured"
                     )
                 continue
+            listed = grant.connector_actions(conn.id) if grant is not None else None
+            if listed is not None:
+                ops = frozenset(
+                    op
+                    for op in DATABASE_OPERATIONS
+                    if op in listed or (op == "describe_table" and "discover" in listed)
+                )
+                if not ops:
+                    continue
+                narrowed[conn.id] = ops
             databases.append((conn, credential.db_config or {}, _visible_schema(conn)))
         except AssemblyRefusal as refusal:
             if strict:
@@ -230,19 +244,23 @@ async def database_tools(
                 raise
             logger.warning("Failed to load DB connector tools: %s", conn.name, exc_info=True)
 
-    if mode == "progressive":
-        if not databases:
-            return []
-        logger.info(
-            "Loaded DatabaseMetaTool (progressive): %d databases, "
-            "%d tables consolidated into 1 tool",
-            len(databases),
-            sum(len(tables) for _, _, tables in databases),
-        )
-        return [build_database_meta_tool(databases, on_call_complete=record)]
-
     tools: list[BaseTool] = []
+    if mode == "progressive":
+        whole = [d for d in databases if d[0].id not in narrowed]
+        if whole:
+            logger.info(
+                "Loaded DatabaseMetaTool (progressive): %d databases, "
+                "%d tables consolidated into 1 tool",
+                len(whole),
+                sum(len(tables) for _, _, tables in whole),
+            )
+            tools.append(build_database_meta_tool(whole, on_call_complete=record))
+        databases = [d for d in databases if d[0].id in narrowed]
+        if not databases:
+            return tools
+
     for conn, config, tables in databases:
+        allowed_ops = narrowed.get(conn.id)
         tools.extend(
             tool
             for operation, tool in zip(
@@ -256,7 +274,8 @@ async def database_tools(
                 ),
                 strict=True,
             )
-            if operations is None or operation in operations
+            if (operations is None or operation in operations)
+            and (allowed_ops is None or operation in allowed_ops)
         )
     logger.info("Loaded %d DB tools from %d connectors", len(tools), len(databases))
     return tools

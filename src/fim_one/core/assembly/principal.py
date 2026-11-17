@@ -84,6 +84,16 @@ class HostGrant:
             or f"{whole}:{action_name}" in self.tools
         )
 
+    def connector_actions(self, connector_id: str) -> frozenset[str] | None:
+        """The action names or ids listed for *connector_id*; ``None`` when all are allowed."""
+        if self.tools is None:
+            return None
+        whole = f"connector:{connector_id}"
+        if whole in self.tools:
+            return None
+        prefix = whole + ":"
+        return frozenset(t[len(prefix) :] for t in self.tools if t.startswith(prefix))
+
     def allows_mcp_server(self, server_id: str) -> bool:
         return self.tools is None or f"mcp:{server_id}" in self.tools
 

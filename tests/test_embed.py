@@ -23,7 +23,7 @@ import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 import pytest_asyncio
@@ -1242,6 +1242,65 @@ class TestDeletion:
         async with create_session() as db:
             row = await db.get(EmbedKey, key_id)
             assert row is not None and row.created_by is None
+
+
+class TestDatabaseConnectorsUnderADeclaration:
+    async def test_an_action_level_declaration_gives_only_those_operations(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        from sqlalchemy.orm import selectinload
+
+        from fim_one.core.assembly.principal import AuthMethod, CallContext, HostGrant, Principal
+        from fim_one.core.assembly.toolset import database_tools
+
+        db_id = str(uuid.uuid4())
+        async with create_session() as db:
+            db.add(
+                Connector(
+                    id=db_id,
+                    user_id=world.owner,
+                    name="ledger",
+                    type="database",
+                    db_config={"driver": "sqlite", "database": ":memory:"},
+                    status="published",
+                    is_active=True,
+                )
+            )
+            await db.commit()
+
+        def ctx(tools: set[str] | None) -> CallContext:
+            grant = HostGrant(
+                embed_key_id="k", org_id=world.org, agent_ids=frozenset({world.agent}),
+                tools=frozenset(tools) if tools is not None else None,
+            )
+            principal = Principal(
+                user_id=world.owner, org_ids=frozenset(), is_admin=False,
+                auth=AuthMethod.EMBED, host_grant=grant,
+            )
+            return CallContext(principal=principal, binding=None, entry="chat")
+
+        async def names(tools: set[str] | None, mode: Literal["progressive", "legacy"]) -> list[str]:
+            from fim_one.db.models.database_schema import DatabaseSchema
+
+            async with create_session() as db:
+                conn = (
+                    await db.execute(
+                        select(Connector)
+                        .options(selectinload(Connector.database_schemas).selectinload(DatabaseSchema.columns))
+                        .where(Connector.id == db_id)
+                    )
+                ).scalar_one()
+                built = await database_tools(db, ctx(tools), [conn], mode=mode)
+            return sorted(t.name for t in built)
+
+        modes: tuple[Literal["progressive", "legacy"], ...] = ("progressive", "legacy")
+        for mode in modes:
+            listed = await names({f"connector:{db_id}:list_tables"}, mode)
+            assert len(listed) == 1 and "list_tables" in listed[0], (mode, listed)
+            assert not any("query" in n for n in listed)
+            assert await names({"web_search"}, mode) == []
+        assert len(await names({f"connector:{db_id}"}, "legacy")) == 3
+        assert len(await names(None, "progressive")) == 1
 
 
 # ---------------------------------------------------------------------------
