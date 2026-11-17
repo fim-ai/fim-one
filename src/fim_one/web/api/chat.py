@@ -154,6 +154,7 @@ from ..deps import (
     get_effective_context_budget,
     get_effective_fast_context_budget,
     get_llm_by_config_id,
+    refuse_limited_models,
     get_llm_from_config,
     get_max_concurrency,
     get_model_registry_with_group,
@@ -3809,7 +3810,9 @@ async def _react_turn_metered(
         async with _create_session() as _llm_db:
             # One after another: an AsyncSession runs one statement at a
             # time, and concurrent use of it fails or leaks its connection.
-            llm, fast_llm = await agent_runtime.resolve_models(agent_cfg, _llm_db)
+            llm, fast_llm = await agent_runtime.resolve_models(
+                agent_cfg, _llm_db, acting_user_id=principal.user_id
+            )
             _context_budget = await get_effective_context_budget(_llm_db)
             model_supports_vision = await _resolve_model_supports_vision(agent_cfg, _llm_db)
             # Budget against the models this turn resolved, not the system
@@ -5191,7 +5194,9 @@ async def _dag_turn_metered(
         async with _create_session() as _llm_db:
             # One after another: an AsyncSession runs one statement at a
             # time, and concurrent use of it fails or leaks its connection.
-            llm, fast_llm = await agent_runtime.resolve_models(agent_cfg, _llm_db)
+            llm, fast_llm = await agent_runtime.resolve_models(
+                agent_cfg, _llm_db, acting_user_id=principal.user_id
+            )
             _fast_context_budget = await get_effective_fast_context_budget(_llm_db)
             _context_budget = await get_effective_context_budget(_llm_db)
             dag_model_supports_vision = await _resolve_model_supports_vision(
@@ -6561,6 +6566,7 @@ async def _auto_turn(
     from fim_one.db import create_session as _create_session
 
     async with _create_session() as _llm_db:
+        await refuse_limited_models(_llm_db, agent_cfg, admitted.principal.user_id)
         fast_llm = await _resolve_fast_llm(agent_cfg, _llm_db)
 
     decision = await classify_execution_mode(q, fast_llm)

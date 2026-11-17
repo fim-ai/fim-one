@@ -228,7 +228,7 @@ function AgentsPageInner() {
     }
   }
 
-  const confirmPublish = async () => {
+  const confirmPublish = async (unitIds: string[] = []) => {
     if (!pendingPublishId || !publishOrgId) return
     const id = pendingPublishId
     setPendingPublishId(null)
@@ -236,6 +236,7 @@ function AgentsPageInner() {
       const updated = await agentApi.publish(id, {
         scope: "org",
         org_id: publishOrgId,
+        ...(unitIds.length > 0 ? { unit_ids: unitIds } : {}),
       })
       setAgents((prev) => prev.map((a) => (a.id === id ? updated : a)))
       toast.success(t("agentPublished"))

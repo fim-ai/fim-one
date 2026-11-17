@@ -57,6 +57,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from fim_one.core.assembly.confirmation import close_requests_of_runs
+from fim_one.db.models.agent import Agent
 from fim_one.db.models.api_key import ApiKey
 from fim_one.db.models.audit_log import AuditLog
 from fim_one.db.models.connector import Connector
@@ -72,9 +73,11 @@ from fim_one.db.models.kb_retrieval_event import KBRetrievalEvent
 from fim_one.db.models.knowledge_base import KnowledgeBase
 from fim_one.db.models.login_history import LoginHistory
 from fim_one.db.models.oauth_binding import UserOAuthBinding
-from fim_one.db.models.organization import Organization, OrgMembership
+from fim_one.db.models.mcp_server import MCPServer
+from fim_one.db.models.organization import Organization, OrgMembership, OrgUnitGrant
 from fim_one.db.models.resource_subscription import ResourceSubscription
 from fim_one.db.models.review_log import ReviewLog
+from fim_one.db.models.skill import Skill
 from fim_one.db.models.user import User
 from fim_one.db.models.workflow import Workflow, WorkflowRun, WorkflowVersion
 from fim_one.web.exceptions import AppError
@@ -548,6 +551,23 @@ async def purge_user_data(db: AsyncSession, user_id: str) -> PurgedUser:
         .where(WorkflowVersion.created_by == user_id)
         .values(created_by=None)
     )
+
+    # Department limits on this user's resources name them by id, with no
+    # foreign key; they go with the resources.
+    owned_models: tuple[tuple[str, Any], ...] = (
+        ("agent", Agent),
+        ("connector", Connector),
+        ("mcp_server", MCPServer),
+        ("skill", Skill),
+        ("workflow", Workflow),
+    )
+    for subject_type, owned in owned_models:
+        await db.execute(
+            delete(OrgUnitGrant).where(
+                OrgUnitGrant.subject_type == subject_type,
+                OrgUnitGrant.subject_id.in_(select(owned.id).where(owned.user_id == user_id)),
+            )
+        )
 
     # Org memberships: drop this user's memberships; null out the "invited_by"
     # back-reference on memberships they created for others.

@@ -572,6 +572,31 @@ class InlineModelConfigError(ValueError):
     """An agent's inline model settings may not be used as written."""
 
 
+class ModelNotAvailableError(ValueError):
+    """An organization limits the selected model to departments the user is not in."""
+
+
+async def refuse_limited_models(
+    db: "AsyncSession", agent_cfg: dict[str, Any] | None, acting_user_id: str | None
+) -> None:
+    """Raise :class:`ModelNotAvailableError` when the agent's model is limited away
+    from *acting_user_id*, who is running it.
+
+    The administrator's models the agent's settings use (selected by id, or
+    named inline without an endpoint of their own) are checked for the
+    person running the agent only: the owner's organizations decide nothing
+    for other people, so an organization cannot break an agent for everyone
+    by limiting its owner.
+    """
+    if not agent_cfg or not acting_user_id:
+        return
+    from fim_one.core.assembly.org_units import model_config_refused, platform_models_selected
+
+    for config_id in await platform_models_selected(db, agent_cfg.get("model_config_json")):
+        if await model_config_refused(db, config_id, [acting_user_id]):
+            raise ModelNotAvailableError("The agent's model is not available to your department.")
+
+
 # Keys of ``model_config_json`` that choose where a request goes and what
 # authenticates it.  Everything else in the dict is tuning.
 _INLINE_ROUTING_KEYS = ("base_url", "api_key", "provider", "model_name", "model")

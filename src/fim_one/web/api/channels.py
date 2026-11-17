@@ -44,9 +44,10 @@ from fim_one.core.audit.redact import diff_changes
 from fim_one.db import get_session
 from fim_one.web.audit_events import record_resource
 from fim_one.web.exceptions import AppError
+from fim_one.core import org_permissions as perms
 from fim_one.web.auth import (
     get_current_user,
-    require_org_admin,
+    require_org_permission,
     require_org_member,
 )
 from fim_one.db.models.channel import Channel, ConfirmationRequest
@@ -161,7 +162,7 @@ async def create_channel(
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> ChannelResponse:
     """Create a new channel.  Requires org admin (or org owner)."""
-    await require_org_admin(body.org_id, user, db)
+    await require_org_permission(body.org_id, user, db, perms.CHANNELS_MANAGE)
     _require_valid_config(body.type, body.config or {})
 
     ch = Channel(
@@ -240,7 +241,7 @@ async def update_channel(
 ) -> ChannelResponse:
     """Update channel fields.  Requires org admin."""
     channel = await _load_channel_or_404(db, channel_id)
-    await require_org_admin(channel.org_id, user, db)
+    await require_org_permission(channel.org_id, user, db, perms.CHANNELS_MANAGE)
     before = _channel_state(channel)
 
     if body.name is not None:
@@ -280,7 +281,7 @@ async def delete_channel(
     ``confirmation_requests``.
     """
     channel = await _load_channel_or_404(db, channel_id)
-    await require_org_admin(channel.org_id, user, db)
+    await require_org_permission(channel.org_id, user, db, perms.CHANNELS_MANAGE)
     await record_resource(
         db, user, actions.CHANNEL_DELETE, "channel", channel, detail=f"type={channel.type}"
     )
@@ -592,7 +593,7 @@ async def discover_chats(
 
     if body.channel_id:
         channel = await _load_channel_or_404(db, body.channel_id)
-        await require_org_admin(channel.org_id, user, db)
+        await require_org_permission(channel.org_id, user, db, perms.CHANNELS_MANAGE)
         stored_base_url = (channel.config or {}).get("base_url")
         if app_secret is None or base_url is None:
             # The stored secret only ever goes to the host it was saved for;
@@ -620,7 +621,7 @@ async def discover_chats(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="org_id is required when channel_id is not provided.",
             )
-        await require_org_admin(body.org_id, user, db)
+        await require_org_permission(body.org_id, user, db, perms.CHANNELS_MANAGE)
         if not app_secret:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

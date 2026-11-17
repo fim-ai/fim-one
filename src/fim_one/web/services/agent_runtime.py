@@ -129,12 +129,19 @@ def call_context(
 
 
 async def resolve_models(
-    agent_cfg: dict[str, Any] | None, db: AsyncSession
+    agent_cfg: dict[str, Any] | None,
+    db: AsyncSession,
+    *,
+    acting_user_id: str | None = None,
 ) -> tuple[BaseLLM, BaseLLM]:
     """``(main model, fast model)`` for the run.
 
-    Raises ``ValueError`` when no model is configured.
+    Raises ``ValueError`` when no model is configured, or when the agent's
+    model is limited to departments its owner or *acting_user_id* is not in.
     """
+    from fim_one.web.deps import refuse_limited_models
+
+    await refuse_limited_models(db, agent_cfg, acting_user_id)
     chat = _chat()
     # One after another: both read through *db*, and an AsyncSession runs
     # one statement at a time.
@@ -289,7 +296,9 @@ class WebAgentRuntimeFactory:
             ctx.principal, agent_cfg, conversation_id=conversation_id, base=ctx
         )
         async with create_session() as db:
-            llm, fast_llm = await resolve_models(agent_cfg, db)
+            llm, fast_llm = await resolve_models(
+                agent_cfg, db, acting_user_id=ctx.principal.user_id
+            )
         tools = await resolve_toolset(run_ctx, agent_cfg, sandbox_id=sandbox_id)
         mcp_client = await connect_mcp(tools, agent_cfg)
         try:

@@ -48,7 +48,8 @@ _NOT_HERE = (*BUILTIN_PROVIDER_TYPES, EMBED_PROVIDER_TYPE)
 from fim_one.db.models.organization import Organization
 from fim_one.db.models.user import User
 from fim_one.web.api.oauth import _require_session_user
-from fim_one.web.auth import require_org_admin
+from fim_one.core import org_permissions as perms
+from fim_one.web.auth import require_org_permission
 from fim_one.web.exceptions import AppError
 from fim_one.web.schemas.common import ApiResponse
 from fim_one.web import sso_ldap
@@ -299,7 +300,7 @@ async def _authorize(org_id: str | None, user: User, db: AsyncSession) -> None:
         return
     if org_id is None:
         raise AppError("admin_required", status_code=403, detail="Admin access required")
-    await require_org_admin(org_id, user, db)
+    await require_org_permission(org_id, user, db, perms.IDENTITY_PROVIDERS_MANAGE)
 
 
 async def _load(
@@ -319,7 +320,7 @@ async def _load(
         if provider.org_id is None:
             raise AppError("identity_provider_not_found", status_code=404)
         try:
-            await require_org_admin(provider.org_id, user, db)
+            await require_org_permission(provider.org_id, user, db, perms.IDENTITY_PROVIDERS_MANAGE)
         except HTTPException:
             raise AppError("identity_provider_not_found", status_code=404) from None
     return provider

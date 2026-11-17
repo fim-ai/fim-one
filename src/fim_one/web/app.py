@@ -87,6 +87,7 @@ from .api.organizations import (
     router as organizations_router,
     admin_router as admin_organizations_router,
 )
+from .api.org_structure import router as org_structure_router
 from .api.reviews import router as reviews_router
 from .api.db_connectors import router as db_connectors_router
 from .api.conversations import router as conversations_router
@@ -683,6 +684,7 @@ def create_app() -> FastAPI:
     app.include_router(connectors_router)
     app.include_router(organizations_router)
     app.include_router(admin_organizations_router)
+    app.include_router(org_structure_router)
     app.include_router(reviews_router)
     app.include_router(db_connectors_router)
     app.include_router(connector_ai_router)
