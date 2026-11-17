@@ -47,8 +47,6 @@ READ_PAGE_CHARS = 9000
 READ_MAX_FILES_LISTED = 60
 READ_PATH_CHARS = 120
 READ_FILES_LIST_CHARS = 2000
-# Room kept for the continuation note.
-_NOTE_CHARS = 200
 
 
 def _cut(text: str, limit: int) -> str:
@@ -168,20 +166,26 @@ class SkillDocument:
             out += f"\n- ({rest} more)"
         return out + tail
 
+    def _note(self, remaining: int, offset: int) -> str:
+        args = f'name="{self.skill.name}"'
+        if self.path is not None:
+            args += f', path="{self.path}"'
+        return (
+            f"\n\n[{remaining} more characters; "
+            f"call read_skill({args}, offset={offset}) for the next part]"
+        )
+
     def render(self) -> str:
         text = self._full_text()
         listing = self._files_listing()
-        page_chars = READ_PAGE_CHARS - len(listing) - _NOTE_CHARS
+        # The note names the skill and file in full (a cut name could not be
+        # read on); its room is reserved at its longest for this text.
+        widest = 10 ** len(str(len(text))) - 1
+        page_chars = max(1, READ_PAGE_CHARS - len(listing) - len(self._note(widest, widest)))
         start = max(0, min(self.offset, len(text)))
         page = text[start : start + page_chars]
         end = start + len(page)
         out = page
         if end < len(text):
-            args = f'name="{_cut(self.skill.name, 80)}"'
-            if self.path is not None:
-                args += f', path="{_cut(self.path, 80)}"'
-            out += (
-                f"\n\n[{len(text) - end} more characters; "
-                f"call read_skill({args}, offset={end}) for the next part]"
-            )
+            out += self._note(len(text) - end, end)
         return out + listing

@@ -250,6 +250,19 @@ class TestAccess:
         await world.call("GET", f"{url}/preview", by=alice, expect=503)
         await asyncio.sleep(0.7)
         assert artifacts._preview_slots._value == artifacts.PREVIEW_CONCURRENCY
+        # The conversion that outlived its request is in the cache: asking again finds it.
+        data = (await world.call("GET", f"{url}/preview", by=alice)).json()["data"]
+        assert data["content"] == "x"
+
+        # Every slot taken: waiting for one is bounded too.
+        artifacts._preview_cache.clear()
+        for _ in range(artifacts.PREVIEW_CONCURRENCY):
+            await artifacts._preview_slots.acquire()
+        try:
+            await world.call("GET", f"{url}/preview", by=alice, expect=503)
+        finally:
+            for _ in range(artifacts.PREVIEW_CONCURRENCY):
+                artifacts._preview_slots.release()
 
     async def test_office_preview_fetches_nothing(self, world: World, uploads: Path) -> None:
         import http.server
