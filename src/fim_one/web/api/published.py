@@ -341,7 +341,8 @@ async def cancel_run(run_id: str, request: Request) -> RunStatusResponse:
     found = await runs.read_turn(run_id, user_id) or await runs.read_workflow_run(
         run_id, user_id
     )
-    assert found is not None
+    if found is None:
+        raise AppError("run_not_found", status_code=404)
     return RunStatusResponse(**found)
 
 

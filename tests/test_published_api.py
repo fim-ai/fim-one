@@ -408,7 +408,7 @@ class TestMcpEndpoint:
         assert flow_call["isError"] is False, flow_call
         rows = await usage.rows()
         assert "mcp" in {r.entry for r in rows}
-        assert "api" in {r.entry for r in rows if r.source_type == "workflow_run"}
+        assert {r.entry for r in rows if r.source_type == "workflow_run"} == {"mcp"}
 
     async def test_protocol_details(
         self, usage: Usage, alice: User, provider: Provider  # noqa: F811
@@ -436,6 +436,29 @@ class TestMcpEndpoint:
             "POST", "/api/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"},
             headers=_bearer(await _key(usage, alice, "chat")), expect=403,
         )
+
+    async def test_a_tool_past_the_listing_cap_can_still_be_called(
+        self, usage: Usage, alice: User, provider: Provider, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+    ) -> None:
+        from fim_one.web.api import mcp_server
+
+        monkeypatch.setattr(mcp_server, "MAX_TOOLS", 1)
+        await usage.agent(alice, name="Alpha", mcp_enabled=True)
+        beta = await usage.agent(alice, name="Beta", mcp_enabled=True)
+        key = await _key(usage, alice)
+        listed = (await _rpc(usage, key, "tools/list")).json()["result"]["tools"]
+        assert [t["title"] for t in listed] == ["Alpha"]
+        name = mcp_server.tool_name("agent", "Beta", beta.id)
+        called = (
+            await _rpc(usage, key, "tools/call", {"name": name, "arguments": {"input": "hi"}})
+        ).json()["result"]
+        assert called["isError"] is False
+
+    async def test_an_unknown_run_is_not_found(
+        self, usage: Usage, alice: User, provider: Provider  # noqa: F811
+    ) -> None:
+        key = await _key(usage, alice)
+        await usage.call("POST", "/api/v1/runs/nope/cancel", headers=_bearer(key), expect=404)
 
     async def test_the_sdk_client_connects_lists_and_calls(
         self, usage: Usage, alice: User, provider: Provider  # noqa: F811

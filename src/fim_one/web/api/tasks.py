@@ -42,13 +42,14 @@ _WORKFLOW_TRIGGERS: dict[str, str] = {
     "schedule": "schedule",
     "trigger": "webhook",
     "api": "api",
+    "mcp": "mcp",
     "interactive": "manual",
     "batch": "batch",
 }
 _GROUP_MODES: dict[str, tuple[str, ...]] = {
     "scheduled": ("schedule",),
     "webhook": ("trigger",),
-    "async": ("api",),
+    "async": ("api", "mcp"),
 }
 # Statuses of an item that is still going.
 _ACTIVE = frozenset({"running", "pending", "waiting"})

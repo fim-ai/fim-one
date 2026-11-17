@@ -480,11 +480,14 @@ async def user_message_of_turn(conversation_id: str, turn_id: str) -> str | None
 # ---------------------------------------------------------------------------
 
 
-def workflow_mode(caller: Caller) -> Any:
-    """The run mode of a caller's workflow run: ``api`` for a key, else interactive."""
+def workflow_mode(caller: Caller, *, mcp: bool = False) -> Any:
+    """The run mode of a caller's workflow run: ``api`` (``mcp`` from the MCP
+    endpoint) for a key, else interactive."""
     from fim_one.core.workflow.run_service import RunMode
 
-    return RunMode.API if caller.principal.auth == AuthMethod.API_KEY else RunMode.INTERACTIVE
+    if caller.principal.auth != AuthMethod.API_KEY:
+        return RunMode.INTERACTIVE
+    return RunMode.MCP if mcp else RunMode.API
 
 
 def workflow_result(outcome: Any) -> dict[str, Any]:

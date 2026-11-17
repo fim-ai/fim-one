@@ -14,7 +14,8 @@ whose owner switched on ``mcp_enabled``:
 - an agent takes ``input`` (a message) and answers with its reply; every
   call starts a new conversation of the caller's;
 - a workflow takes its Start step's inputs (its ``input_schema``) and
-  answers with its outputs as JSON text.
+  answers with its outputs as JSON text. Its run is recorded with the
+  mode ``mcp``.
 
 The MCP Python SDK is installed (the client side uses it), but its server
 needs its own session manager and lifespan; the handful of messages a
@@ -166,7 +167,7 @@ async def list_tools(caller: runs.Caller) -> list[Tool]:
                         input_schema=_workflow_schema(input_schema),
                     )
                 )
-    return tools[:MAX_TOOLS]
+    return tools
 
 
 def _result(message_id: Any, result: dict[str, Any]) -> dict[str, Any]:
@@ -234,7 +235,7 @@ async def _call_workflow(caller: runs.Caller, tool: Tool, arguments: dict[str, A
                 wf,
                 caller_id=caller.principal.user_id,
                 inputs=arguments,
-                mode=runs.workflow_mode(caller),
+                mode=runs.workflow_mode(caller, mcp=True),
             )
         except RunRefusedError as exc:
             return _text(f"The run was refused ({exc.error_code}).", is_error=True)
@@ -289,7 +290,8 @@ async def _handle(request: Request, caller: runs.Caller, message: dict[str, Any]
     if method == "ping":
         return _result(message_id, {})
     if method == "tools/list":
-        tools = await list_tools(caller)
+        # The listing is capped; a tool past the cap can still be called by name.
+        tools = (await list_tools(caller))[:MAX_TOOLS]
         return _result(message_id, {"tools": [t.as_mcp() for t in tools]})
     if method == "tools/call":
         name = params.get("name")
