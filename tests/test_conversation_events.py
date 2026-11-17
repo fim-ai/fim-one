@@ -108,6 +108,11 @@ async def db_env(
     try:
         yield str(request.param)
     finally:
+        if request.param == "postgresql":
+            # The tables live in the shared database's ``public`` schema;
+            # left there, a later migration test converts them as its own.
+            async with engine_mod._engine.begin() as conn:
+                await conn.run_sync(Base.metadata.drop_all)
         await shutdown_db()
 
 
