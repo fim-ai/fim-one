@@ -77,6 +77,7 @@ from fim_one.core.agent import ReActAgent
 from fim_one.core.agent.context.host_page import METADATA_KEY as HOST_PAGE_METADATA_KEY
 from fim_one.core.agent.context.host_page import HostPageContext
 from fim_one.core.agent.react import FINISH_SIGNAL_ENABLED
+from fim_one.core.agent.tuning import read_kb_top_k, read_tuning
 from fim_one.core.assembly.principal import (
     AuthMethod,
     CallContext,
@@ -1595,6 +1596,45 @@ async def _metered_body(
             await turn_meter.close()
 
 
+def _apply_agent_tuning(llm: BaseLLM, agent_cfg: dict[str, Any] | None) -> BaseLLM:
+    """*llm* with the agent's model parameters as its defaults.
+
+    Sampling (``temperature``, ``top_p``), the output cap and the reasoning
+    effort an agent's owner set; unset ones keep the model's own. The
+    shared instance is not changed. Parameters a model does not take are
+    dropped when its request is built.
+    """
+    from fim_one.core.model.base import REASONING_INHERIT
+    from fim_one.core.model.openai_compatible import OpenAICompatibleLLM
+
+    if not agent_cfg or not isinstance(llm, OpenAICompatibleLLM):
+        return llm
+    tuning = read_tuning(agent_cfg.get("model_config_json"))
+    effort: str | object | None = REASONING_INHERIT
+    if tuning.reasoning_effort == "off":
+        effort = None
+    elif tuning.reasoning_effort is not None:
+        effort = tuning.reasoning_effort
+    if (
+        tuning.temperature is None
+        and tuning.top_p is None
+        and tuning.max_output_tokens is None
+        and effort is REASONING_INHERIT
+    ):
+        return llm
+    # The agent may lower the model's output cap, not raise it: the
+    # context budget is computed from the model's own cap.
+    max_tokens = tuning.max_output_tokens
+    if max_tokens is not None and llm.max_output_tokens:
+        max_tokens = min(max_tokens, llm.max_output_tokens)
+    return llm.with_tuning(
+        temperature=tuning.temperature,
+        top_p=tuning.top_p,
+        max_tokens=max_tokens,
+        reasoning_effort=effort,
+    )
+
+
 _STREAM_HEADERS = {
     "X-Accel-Buffering": "no",
     "Cache-Control": "no-cache, no-store",
@@ -1866,7 +1906,18 @@ async def _resolve_llm(
     agent_cfg: dict[str, Any] | None,
     db: AsyncSession,
 ) -> BaseLLM:
-    """Build an LLM with priority: agent config id > inline config > system default > ENV."""
+    """Build an LLM with priority: agent config id > inline config > system default > ENV.
+
+    The agent's model parameters are applied to whichever is chosen.
+    """
+    return _apply_agent_tuning(await _resolve_untuned_llm(agent_cfg, db), agent_cfg)
+
+
+async def _resolve_untuned_llm(
+    agent_cfg: dict[str, Any] | None,
+    db: AsyncSession,
+) -> BaseLLM:
+    """The model an agent runs on, before its parameters are applied."""
     if agent_cfg:
         cfg = agent_cfg.get("model_config_json") or {}
         model_config_id = cfg.get("model_config_id") if isinstance(cfg, dict) else None
@@ -2333,6 +2384,7 @@ async def _resolve_tools(
                     user_id=user_id,
                     kb_ids=kb_ids,
                     kb_owner_map=kb_owner_map,
+                    top_k=read_kb_top_k((agent_cfg or {}).get("grounding_config")),
                 )
             )
         else:
@@ -2346,6 +2398,7 @@ async def _resolve_tools(
                     user_id=user_id,
                     kb_owner_map=kb_owner_map,
                     confidence_threshold=confidence_threshold,
+                    top_k=read_kb_top_k(grounding_config),
                 )
             )
     elif user_id:
@@ -4490,7 +4543,11 @@ async def _react_turn_metered(
                 llm=llm,
                 tools=tools,
                 extra_instructions=extra_instructions,
-                max_iterations=get_react_max_iterations(),
+                max_iterations=min(
+                    read_tuning((agent_cfg or {}).get("model_config_json")).max_iterations
+                    or get_react_max_iterations(),
+                    get_react_max_iterations(),
+                ),
                 memory=memory,
                 context_guard=context_guard,
                 fast_llm=fast_llm,

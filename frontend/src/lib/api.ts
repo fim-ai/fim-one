@@ -8,7 +8,7 @@ import type {
   ConversationCreate,
   PaginatedResponse,
 } from "@/types/conversation"
-import type { AgentResponse, AgentCreate, AgentUpdate, AgentTemplate, AICreateAgentResult, AIRefineAgentResult } from "@/types/agent"
+import type { AgentResponse, AgentCreate, AgentUpdate, AgentTemplate, AICreateAgentResult, AIRefineAgentResult, AgentVersionList, AgentVersionDetail } from "@/types/agent"
 import type { SkillResponse, SkillCreate, SkillUpdate, SkillTemplate } from "@/types/skill"
 import type { FileUploadResponse, FileListItem } from "@/types/file"
 import type {
@@ -583,6 +583,26 @@ export const agentApi = {
       method: "POST",
       body: JSON.stringify(name ? { name } : {}),
     }).then((r) => r.data),
+
+  copyToOrg: (id: string, body: { org_id: string; name?: string }) =>
+    apiFetch<ApiResponse<AgentResponse>>(`/api/agents/${id}/copy-to-org`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }).then((r) => r.data),
+
+  listVersions: (id: string) =>
+    apiFetch<ApiResponse<AgentVersionList>>(`/api/agents/${id}/versions`).then((r) => r.data),
+
+  getVersion: (id: string, versionId: string) =>
+    apiFetch<ApiResponse<AgentVersionDetail>>(`/api/agents/${id}/versions/${versionId}`).then(
+      (r) => r.data,
+    ),
+
+  restoreVersion: (id: string, versionId: string) =>
+    apiFetch<ApiResponse<AgentResponse & { restored_from: number; publish_status_reverted?: boolean }>>(
+      `/api/agents/${id}/versions/${versionId}/restore`,
+      { method: "POST" },
+    ).then((r) => r.data),
 }
 
 // --- File API ---

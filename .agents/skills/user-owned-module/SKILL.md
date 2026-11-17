@@ -67,6 +67,7 @@ Rows that are not reached by the ORM cascade and are deleted explicitly:
 |---|---|---|
 | knowledge base search records | `kb_retrieval_events` of the user's knowledge bases (they hold search text) | `DELETE`, and `ON DELETE CASCADE` from `knowledge_bases` |
 | knowledge base overviews | `kb_overviews` of the user's knowledge bases | `DELETE`, and `ON DELETE CASCADE` from `knowledge_bases` |
+| agent versions | `agent_versions` of the user's agents (they hold the instructions) | `DELETE`, and `ON DELETE CASCADE` from `agents` |
 | chat turn records | `chat_turn_runs` of the user (a running turn in this process is stopped too) | `DELETE`, and `ON DELETE CASCADE` from `users` and `conversations` |
 | embed grants | `embed_grants` of the account (the host system's id for the person) | `DELETE`, and `ON DELETE CASCADE` from `users` |
 | embed keys | `embed_keys.created_by` of keys the user created (the key stays with its organization) | `UPDATE … SET created_by = NULL`, and `ON DELETE SET NULL` |

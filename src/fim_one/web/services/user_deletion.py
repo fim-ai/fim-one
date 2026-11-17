@@ -58,6 +58,7 @@ from sqlalchemy.orm import selectinload
 
 from fim_one.core.assembly.confirmation import close_requests_of_runs
 from fim_one.db.models.agent import Agent
+from fim_one.db.models.agent_version import AgentVersion
 from fim_one.db.models.api_key import ApiKey
 from fim_one.db.models.audit_log import AuditLog
 from fim_one.db.models.connector import Connector
@@ -517,6 +518,14 @@ async def purge_user_data(db: AsyncSession, user_id: str) -> PurgedUser:
     owned_kb_ids = select(KnowledgeBase.id).where(KnowledgeBase.user_id == user_id)
     await db.execute(delete(KBRetrievalEvent).where(KBRetrievalEvent.kb_id.in_(owned_kb_ids)))
     await db.execute(delete(KBOverview).where(KBOverview.kb_id.in_(owned_kb_ids)))
+
+    # The kept versions of the user's agents (they hold the instructions).
+    # The foreign key cascades from ``agents`` too; this does not depend on it.
+    await db.execute(
+        delete(AgentVersion).where(
+            AgentVersion.agent_id.in_(select(Agent.id).where(Agent.user_id == user_id))
+        )
+    )
 
     await db.execute(delete(ApiKey).where(ApiKey.user_id == user_id))
     # Embed tokens issued to the account (they hold the host's id for the
