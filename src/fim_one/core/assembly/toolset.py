@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 
     from fim_one.core.mcp import MCPClient
     from fim_one.core.tool.base import BaseTool
+    from fim_one.core.tool.registry import ToolRegistry
 
     from .credentials import ResolvedCredential
     from .principal import CallContext
@@ -40,6 +41,7 @@ __all__ = [
     "database_tools",
     "kb_binding",
     "mcp_tools",
+    "narrow_to_host_grant",
 ]
 
 logger = logging.getLogger(__name__)
@@ -85,6 +87,12 @@ async def connector_tools(
         sources[conn.id] = credential.source
         callable_connectors.append((conn, credential.connector or {}))
 
+    grant = ctx.principal.host_grant
+
+    def _action_allowed(conn: Any, action: Any) -> bool:
+        # An embedded session: only the actions its host system allows.
+        return grant is None or grant.allows_action(conn.id, action.id, action.name)
+
     if mode == "progressive":
         if not callable_connectors:
             return []
@@ -99,6 +107,7 @@ async def connector_tools(
                 [conn for conn, _ in callable_connectors],
                 resolved_credentials={conn.id: creds for conn, creds in callable_connectors},
                 on_call_complete=record,
+                action_allowed=_action_allowed if grant is not None else None,
             )
         ]
 
@@ -126,7 +135,7 @@ async def connector_tools(
                     on_call_complete=record,
                 )
                 for action in conn.actions or []
-                if action_ids is None or action.id in action_ids
+                if (action_ids is None or action.id in action_ids) and _action_allowed(conn, action)
             ]
         except Exception as exc:
             if strict:
@@ -197,7 +206,11 @@ async def database_tools(
 
     # Only the owner gets this far, on the config stored with the connector.
     record = call_recorder(ctx, kind="database", credential_source=CredentialSource.OWNER)
+    grant = ctx.principal.host_grant
     databases: list[tuple[Any, dict[str, Any], list[Any]]] = []
+    # An embedded session whose host listed only some operations of a
+    # database connector gets one tool per listed operation, whatever the mode.
+    narrowed: dict[str, frozenset[str]] = {}
     for conn in connectors:
         try:
             # The refusal comes first: someone who may not use the connector
@@ -209,6 +222,16 @@ async def database_tools(
                         f"Database connector '{conn.name}' has no connection configured"
                     )
                 continue
+            listed = grant.connector_actions(conn.id) if grant is not None else None
+            if listed is not None:
+                ops = frozenset(
+                    op
+                    for op in DATABASE_OPERATIONS
+                    if op in listed or (op == "describe_table" and "discover" in listed)
+                )
+                if not ops:
+                    continue
+                narrowed[conn.id] = ops
             databases.append((conn, credential.db_config or {}, _visible_schema(conn)))
         except AssemblyRefusal as refusal:
             if strict:
@@ -221,19 +244,23 @@ async def database_tools(
                 raise
             logger.warning("Failed to load DB connector tools: %s", conn.name, exc_info=True)
 
-    if mode == "progressive":
-        if not databases:
-            return []
-        logger.info(
-            "Loaded DatabaseMetaTool (progressive): %d databases, "
-            "%d tables consolidated into 1 tool",
-            len(databases),
-            sum(len(tables) for _, _, tables in databases),
-        )
-        return [build_database_meta_tool(databases, on_call_complete=record)]
-
     tools: list[BaseTool] = []
+    if mode == "progressive":
+        whole = [d for d in databases if d[0].id not in narrowed]
+        if whole:
+            logger.info(
+                "Loaded DatabaseMetaTool (progressive): %d databases, "
+                "%d tables consolidated into 1 tool",
+                len(whole),
+                sum(len(tables) for _, _, tables in whole),
+            )
+            tools.append(build_database_meta_tool(whole, on_call_complete=record))
+        databases = [d for d in databases if d[0].id in narrowed]
+        if not databases:
+            return tools
+
     for conn, config, tables in databases:
+        allowed_ops = narrowed.get(conn.id)
         tools.extend(
             tool
             for operation, tool in zip(
@@ -247,7 +274,8 @@ async def database_tools(
                 ),
                 strict=True,
             )
-            if operations is None or operation in operations
+            if (operations is None or operation in operations)
+            and (allowed_ops is None or operation in allowed_ops)
         )
     logger.info("Loaded %d DB tools from %d connectors", len(tools), len(databases))
     return tools
@@ -465,3 +493,35 @@ async def kb_binding(db: AsyncSession, ctx: CallContext, kb_ids: Sequence[str]) 
     """
     decision = await authorize_use(db, ctx, ResourceKind.KNOWLEDGE_BASE, kb_ids)
     return {kb.id: kb.user_id for kb in decision.usable}
+
+
+def _is_connector_tool(tool: Any) -> bool:
+    """A tool built from a connector here: narrowed when it was built."""
+    return type(tool).__module__.startswith("fim_one.core.tool.connector")
+
+
+def narrow_to_host_grant(tools: ToolRegistry, ctx: CallContext) -> ToolRegistry:
+    """*tools* without the built-in tools an embedded session's host did not list.
+
+    Connector, database and MCP tools were narrowed when they were built
+    (:func:`connector_tools` and ``authorize_use``); a built-in tool stays
+    only when the host's declaration names it. Without a declaration, or
+    outside an embedded session, *tools* is returned as it is.
+    """
+    grant = ctx.principal.host_grant
+    if grant is None or grant.tools is None:
+        return tools
+    refused = [
+        tool.name
+        for tool in tools.list_tools()
+        if not _is_connector_tool(tool) and not grant.allows_builtin(tool.name)
+    ]
+    if not refused:
+        return tools
+    logger.info("Leaving out %d tool(s) the host system did not allow", len(refused))
+    narrowed = tools.exclude_by_name(*refused)
+    # The MCP servers still to be connected travel on the registry.
+    for attr in ("_pending_mcp_servers", "_mcp_call_context"):
+        if hasattr(tools, attr):
+            setattr(narrowed, attr, getattr(tools, attr))
+    return narrowed

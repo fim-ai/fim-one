@@ -30,6 +30,10 @@ BUILTIN_PROVIDER_TYPES = ("github", "google", "discord", "feishu")
 # Sources an administrator configures.
 CONFIGURED_PROVIDER_TYPES = ("oidc", "cas", "ldap")
 
+# The source behind one embed key (``embed_keys``): the host system's users.
+# Managed through the embed key, never offered for sign-in.
+EMBED_PROVIDER_TYPE = "embed"
+
 _BUILTIN_NAMESPACE = uuid.UUID("6f1d3c52-8a0e-4c57-9d5b-0f6f3a4d2e11")
 
 

@@ -27,6 +27,11 @@ Two layers:
      (``agent_model_endpoint_private``) unless an administrator allows
      shared agents to keep such an endpoint
      (:mod:`fim_one.core.assembly.model_endpoint`).
+  6. *Embedded sessions* (a principal with a ``host_grant``) are narrowed
+     further: only the embed key's agents (any other is
+     ``resource_not_found``), and, when the host declared permissions, only
+     the connectors and MCP servers it listed (``host_not_permitted``).
+     This only takes away; it never makes usable what the rules above refuse.
 
 Entry points that still treat a refusal differently from this rule say so at
 the call site with :meth:`UseDecision.including`, and each such difference is
@@ -44,6 +49,7 @@ from sqlalchemy import and_, or_, select
 
 from .errors import (
     AGENT_MODEL_ENDPOINT_PRIVATE,
+    HOST_NOT_PERMITTED,
     OWNER_ONLY,
     RESOURCE_INACTIVE,
     RESOURCE_NOT_FOUND,
@@ -256,10 +262,39 @@ async def use_clause_for(db: AsyncSession, kind: ResourceKind, subject_id: str) 
     return clause
 
 
+def _host_refusal(kind: ResourceKind, row: Any, principal: Principal) -> AssemblyRefusal | None:
+    """Why the host system of an embedded session does not allow *row*, or ``None``."""
+    grant = principal.host_grant
+    if grant is None:
+        return None
+    if kind is ResourceKind.AGENT:
+        # One of the key's agents, and still its organization's: an agent
+        # republished elsewhere leaves the key.
+        if row.id not in grant.agent_ids or getattr(row, "org_id", None) != grant.org_id:
+            return _not_found(kind, row.id)
+        return None
+    allowed = True
+    if kind is ResourceKind.CONNECTOR:
+        allowed = grant.allows_connector(row.id)
+    elif kind is ResourceKind.MCP_SERVER:
+        allowed = grant.allows_mcp_server(row.id)
+    if allowed:
+        return None
+    name = getattr(row, "name", None) or getattr(row, "id", "")
+    return AssemblyRefusal(
+        HOST_NOT_PERMITTED,
+        403,
+        f"{_LABELS[kind]} '{name}' is not allowed by the system this chat is embedded in",
+    )
+
+
 def _row_refusal(kind: ResourceKind, row: Any, *, principal: Principal) -> AssemblyRefusal | None:
     """Why a row the subject can see is still not usable, or ``None``."""
     if not row.is_active:
         return _inactive(kind, row)
+    host = _host_refusal(kind, row, principal)
+    if host is not None:
+        return host
     if kind is ResourceKind.CONNECTOR and getattr(row, "type", None) == "database":
         from fim_one.core.security.connector_credentials import db_raw_sql_tool_allowed
 
@@ -455,4 +490,7 @@ async def authorize_entry(
         raise _not_found(kind, resource_id)
     if not row.is_active:
         raise _inactive(kind, row)
+    host = _host_refusal(kind, row, principal)
+    if host is not None:
+        raise host
     return row

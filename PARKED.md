@@ -101,15 +101,6 @@ Everything here is a new mouth on the existing kernel. The architectural rule
 if any of them is ever built: reuse the same assembly layer for auth,
 credentials, approval and metering. More frontends, never more logic.
 
-- **JS bubble / iframe embed** — one snippet dropped into a host system.
-  The blocking product decision is settled (2026-10-30): embed users are
-  already-authenticated enterprise users whose identity comes from the host
-  system via a one-time login ticket, usage is billed to the instance, and
-  there is no anonymous access. Waiting on scheduling, not on design; the
-  driving request is a railway-sector tender for an assistant layer inside an
-  existing contract-management system.
-- **Page context injection** — the embedded widget reads host page context
-  (current record ID, URL, DOM selectors). Only meaningful with the embed.
 - **Feishu inbound @mention** — agents living in the group chat: query data,
   file approvals, chase flows. Outbound already ships. Inbound needs the
   cross-channel identity mapping that the Identity Provider module below

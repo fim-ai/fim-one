@@ -247,6 +247,13 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("POST", "/api/auth/sso/logout"): ("auth.sessions_revoke",),
     ("POST", "/api/auth/sso/{provider_id}/backchannel-logout"): ("auth.sso_logout",),
     ("POST", "/api/auth/sso/{provider_id}/callback"): ("auth.sso_logout",),
+    ("POST", "/api/embed-keys"): ("embed_key.create",),
+    ("PATCH", "/api/embed-keys/{key_id}"): ("embed_key.update",),
+    ("DELETE", "/api/embed-keys/{key_id}"): ("embed_key.delete",),
+    # The first token for a host user creates the account; later ones record
+    # nothing. Also writes auth.embed_signup_limited, on a 429 that the route
+    # proofs do not count (NON_ROUTE_ACTIONS below).
+    ("POST", "/api/embed/token"): ("auth.embed_signup",),
     ("POST", "/api/identity-providers"): ("identity_provider.create",),
     ("PATCH", "/api/identity-providers/{provider_id}"): ("identity_provider.update",),
     ("DELETE", "/api/identity-providers/{provider_id}"): ("identity_provider.delete",),
@@ -402,6 +409,7 @@ EXEMPT: dict[Route, str] = {
     ("POST", "/api/auth/me/security-notice/restore"): CONTENT,
     ("POST", "/api/confirmations/{confirmation_id}/answer"): CONTENT,
     ("POST", "/api/conversations"): CONTENT,
+    ("POST", "/api/embed/conversations"): CONTENT,
     ("DELETE", "/api/conversations/batch"): CONTENT,
     ("DELETE", "/api/conversations/{conversation_id}"): CONTENT,
     ("PATCH", "/api/conversations/{conversation_id}"): CONTENT,
@@ -510,6 +518,11 @@ KNOWN_NON_ROUTE_GAPS: dict[str, Gap] = {}
 # Records written outside any route: action -> the test that shows it
 # (``tests/<file>.py::<Class>::<test>``).
 NON_ROUTE_ACTIONS: dict[str, str] = {
+    # The embed token route refusing a new account over the key's hourly
+    # limit (a 429, which the route proofs do not count).
+    "auth.embed_signup_limited": (
+        "tests/test_embed.py::TestTokenExchange::test_new_accounts_per_key_are_capped_per_hour"
+    ),
     # An alert delivered to a webhook, from a background task.
     "alert_webhook.delivery": (
         "tests/test_alert_webhooks.py::TestDispatch::"
@@ -789,6 +802,7 @@ PROOF_TESTS = (
     "tests/test_audit_trigger_keys_schedules.py",
     "tests/test_audit_workflow_runs.py",
     "tests/test_csv_safe.py",
+    "tests/test_audit_embed_keys.py",
     "tests/test_identity_providers_api.py",
     "tests/test_sso_sign_in.py",
     "tests/test_sso_logout.py",

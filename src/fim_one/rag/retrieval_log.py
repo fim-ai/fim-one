@@ -108,6 +108,7 @@ async def record_retrieval(
     query: str,
     documents: Sequence[Document],
     score_source: str = "hybrid",
+    created_at: datetime | None = None,
 ) -> None:
     """Record one search of *kb_id*, in a session and transaction of its own.
 
@@ -136,6 +137,7 @@ async def record_retrieval(
                     top_score=top,
                     score_source=source,
                     zero_hit=is_zero_hit(len(documents), top, source),
+                    created_at=created_at or datetime.now(UTC),
                 )
             )
             await db.commit()

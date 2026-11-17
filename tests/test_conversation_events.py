@@ -15,6 +15,7 @@ What is checked here:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import uuid
@@ -26,7 +27,6 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
-from sqlalchemy.engine import make_url
 
 import fim_one.db.models  # noqa: F401
 from fim_one.core import conversation_events as ce
@@ -53,6 +53,7 @@ from fim_one.web import create_app
 from fim_one.web.auth import create_access_token
 
 from .fake_llm import NO_NATIVE_TOOLS, FakeLLM, FakeResponse, json_answer
+from .migration_db import own_pg_database
 
 pytestmark = pytest.mark.timeout(120)
 
@@ -85,35 +86,29 @@ _EVERY_ANSWER: dict[str, Any] = {
 async def db_env(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> AsyncIterator[str]:
-    """The application's own engine on an empty database."""
-    if request.param == "sqlite":
-        url = f"sqlite+aiosqlite:///{tmp_path / 'app.db'}"
-    else:
-        url = (
-            make_url(_PG or "")
-            .set(drivername="postgresql+asyncpg")
-            .render_as_string(hide_password=False)
-        )
-    monkeypatch.setenv("DATABASE_URL", url)
-    monkeypatch.setenv("JWT_SECRET_KEY", "test-jwt-secret-conversation-events-long-enough")
-    monkeypatch.setenv("UPLOADS_DIR", str(tmp_path / "uploads"))
-    await init_db()
-    from fim_one.db import engine as engine_mod
+    """The application's own engine on an empty database (on PostgreSQL, one of its own)."""
+    with contextlib.ExitStack() as stack:
+        if request.param == "sqlite":
+            url = f"sqlite+aiosqlite:///{tmp_path / 'app.db'}"
+        else:
+            url = (
+                stack.enter_context(own_pg_database("cev"))
+                .set(drivername="postgresql+asyncpg")
+                .render_as_string(hide_password=False)
+            )
+        monkeypatch.setenv("DATABASE_URL", url)
+        monkeypatch.setenv("JWT_SECRET_KEY", "test-jwt-secret-conversation-events-long-enough")
+        monkeypatch.setenv("UPLOADS_DIR", str(tmp_path / "uploads"))
+        await init_db()
+        try:
+            from fim_one.db import engine as engine_mod
 
-    assert engine_mod._engine is not None
-    async with engine_mod._engine.begin() as conn:
-        if request.param == "postgresql":
-            await conn.run_sync(Base.metadata.drop_all)
-        await conn.run_sync(Base.metadata.create_all)
-    try:
-        yield str(request.param)
-    finally:
-        if request.param == "postgresql":
-            # The tables live in the shared database's ``public`` schema;
-            # left there, a later migration test converts them as its own.
+            assert engine_mod._engine is not None
             async with engine_mod._engine.begin() as conn:
-                await conn.run_sync(Base.metadata.drop_all)
-        await shutdown_db()
+                await conn.run_sync(Base.metadata.create_all)
+            yield str(request.param)
+        finally:
+            await shutdown_db()
 
 
 class World:
