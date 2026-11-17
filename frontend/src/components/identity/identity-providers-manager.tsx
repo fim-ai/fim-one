@@ -590,6 +590,7 @@ export function IdentityProvidersManager({
   const [busyId, setBusyId] = useState<string | null>(null)
   const [syncTarget, setSyncTarget] = useState<IdentityProvider | null>(null)
   const [directoryTarget, setDirectoryTarget] = useState<IdentityProvider | null>(null)
+  const [forceTarget, setForceTarget] = useState<{ provider: IdentityProvider; leaving: number; linked: number } | null>(null)
 
   const load = useCallback(async () => {
     setIsLoading(true)
@@ -660,20 +661,43 @@ export function IdentityProvidersManager({
     }
   }
 
-  const handleDirectorySync = async () => {
-    if (!directoryTarget || !orgId) return
-    const target = directoryTarget
-    setDirectoryTarget(null)
+  const runDirectorySync = async (target: IdentityProvider, force: boolean) => {
+    if (!orgId) return
     setBusyId(target.id)
     try {
-      const result = await orgApi.directorySync(orgId, target.id)
-      toast.success(tOrg("directorySyncDone", { ...result }))
+      const result = await orgApi.directorySync(orgId, target.id, force)
+      toast.success(
+        tOrg("directorySyncDone", {
+          created: result.created,
+          renamed: result.renamed,
+          moved: result.moved,
+          deactivated: result.deactivated,
+          placed: result.placed,
+          added: result.added,
+          removed: result.removed,
+        }),
+      )
       if (result.dn_ids > 0) toast.warning(tOrg("directorySyncDnIds", { count: result.dn_ids }))
+      if (result.unmoved.length > 0) {
+        toast.warning(tOrg("directorySyncUnmoved", { names: result.unmoved.join(", ") }))
+      }
     } catch (err) {
-      toast.error(getErrorMessage(err, tError))
+      if (err instanceof ApiError && err.errorCode === "directory_sync_mass_removal") {
+        const args = (err.errorArgs ?? {}) as { leaving?: number; linked?: number }
+        setForceTarget({ provider: target, leaving: Number(args.leaving ?? 0), linked: Number(args.linked ?? 0) })
+      } else {
+        toast.error(getErrorMessage(err, tError))
+      }
     } finally {
       setBusyId(null)
     }
+  }
+
+  const handleDirectorySync = async () => {
+    if (!directoryTarget) return
+    const target = directoryTarget
+    setDirectoryTarget(null)
+    await runDirectorySync(target, false)
   }
 
   const handleCopyCallback = async (provider: IdentityProvider) => {
@@ -890,6 +914,32 @@ export function IdentityProvidersManager({
           <AlertDialogFooter>
             <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
             <AlertDialogAction onClick={handleDirectorySync}>{tOrg("directorySyncConfirm")}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={!!forceTarget} onOpenChange={(open) => !open && setForceTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{tOrg("directorySyncMassTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {tOrg("directorySyncMassDescription", {
+                leaving: forceTarget?.leaving ?? 0,
+                linked: forceTarget?.linked ?? 0,
+              })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const target = forceTarget
+                setForceTarget(null)
+                if (target) void runDirectorySync(target.provider, true)
+              }}
+            >
+              {tOrg("directorySyncMassConfirm")}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

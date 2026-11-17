@@ -70,7 +70,7 @@
   "fieldGroupsClaim": "Groups claim",
   "fieldGroupsPrefix": "Group name prefix",
   "fieldGroupsAutoCreate": "Create the groups the claim names",
-  "fieldGroupsAutoCreateHint": "Off: a sign-in only lists the person in groups this provider already brought in. On: a missing group is created, up to 500 groups per organization. Set a prefix to accept only names that start with it; Keycloak sends full paths such as /fim/staff, so the prefix /fim/ keeps the groups under fim.",
+  "fieldGroupsAutoCreateHint": "Off: a sign-in only lists the person in groups this provider already brought in, so with it never switched on the claim does nothing. Switch it on once so the groups are created (people signing in create them), then you can switch it off again. On: a missing group is created, up to 500 groups per organization. Set a prefix to accept only names that start with it; Keycloak sends full paths such as /fim/staff, so the prefix /fim/ keeps the groups under fim.",
   "fieldDepartmentBaseDn": "Department base DN",
   "fieldGroupBaseDn": "Group base DN",
   "fieldGroupFilter": "Group filter",

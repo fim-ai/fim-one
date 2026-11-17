@@ -2509,6 +2509,8 @@ export interface DirectorySyncResult {
   skipped: number
   /** Units or groups matched by DN because the stable ID attribute had no value. */
   dn_ids: number
+  /** Synced departments left where they were: moving them would have put their subtree too deep. */
+  unmoved: string[]
 }
 
 export interface OrgRole {
@@ -2604,10 +2606,10 @@ export const orgApi = {
   removeUnitMember: (orgId: string, unitId: string, userId: string) =>
     apiFetch<void>(`/api/orgs/${orgId}/units/${unitId}/members/${userId}`, { method: "DELETE" }),
 
-  directorySync: (orgId: string, providerId: string) =>
+  directorySync: (orgId: string, providerId: string, force = false) =>
     apiFetch<{ data: DirectorySyncResult }>(`/api/orgs/${orgId}/directory-sync`, {
       method: "POST",
-      body: JSON.stringify({ provider_id: providerId }),
+      body: JSON.stringify({ provider_id: providerId, ...(force ? { force: true } : {}) }),
     }).then(r => r.data),
 
   createUnit: (orgId: string, body: { name: string; parent_id?: string | null; unit_type?: OrgUnitType }) =>
