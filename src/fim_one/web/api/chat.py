@@ -249,6 +249,32 @@ def _sse(event: str, data: Any) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
+def _progress_has_room(queue: asyncio.Queue[Any]) -> bool:
+    """Whether a tool's progress frame may go on *queue*: only while it is
+    less than half full, so progress never takes the room a call's start
+    or end needs."""
+    return queue.maxsize <= 0 or queue.qsize() < queue.maxsize // 2
+
+
+class _ProgressFrame(str):
+    """The stream frame of a tool's progress report.
+
+    A frame of its own type, so the queues can tell it from the frames
+    that say a call started or ended without reading its text (whose
+    arguments may hold anything).
+    """
+
+
+def _progress_frame(event: str, data: Any) -> _ProgressFrame:
+    """The frame of one progress report."""
+    return _ProgressFrame(_sse(event, data))
+
+
+def _is_progress_frame(item: Any) -> bool:
+    """Whether *item* is the stream frame of a tool's progress report."""
+    return isinstance(item, _ProgressFrame)
+
+
 def _next_cursor(sse_events: list[dict[str, Any]]) -> int:
     """Return the next monotonic cursor for the given sse_events list.
 
@@ -1764,6 +1790,10 @@ async def _hand_over(
             await _wait_for_read(handle)
         finally:
             handle.waiting_since = None
+        return
+    if _is_progress_frame(item) and not _progress_has_room(outbox):
+        # Progress is dropped first: a slow reader keeps the frames that
+        # say a call started and ended.
         return
     try:
         outbox.put_nowait(item)
@@ -4402,6 +4432,25 @@ async def _react_turn_metered(
                     )
                 return
 
+            # -- Progress a running tool call reported --
+            # Streamed and logged (``tool.progress``), not kept with the
+            # message: a replay shows the finished call, not its progress.
+            if action.type == "tool_progress":
+                progress_payload: dict[str, Any] = {
+                    "type": "iteration",
+                    "status": "progress",
+                    "iteration": iteration,
+                    "tool_name": action.tool_name,
+                    "tool_call_id": action.tool_call_id,
+                    **(action.progress or {}),
+                }
+                progress_recorder = _turn_recorder(sse_events)
+                if progress_recorder is not None:
+                    progress_recorder.observe_sse("step", progress_payload)
+                if _progress_has_room(progress_queue):
+                    progress_queue.put_nowait(_progress_frame("step", progress_payload))
+                return
+
             # -- Tool call lifecycle --
             if action.type == "tool_call":
                 is_starting = observation is None and error is None
@@ -4433,19 +4482,26 @@ async def _react_turn_metered(
                     # record every call so order-of-first-use is stable.
                     if action.tool_name and action.tool_name not in tools_used_in_run:
                         tools_used_in_run.append(action.tool_name)
-                    _emit_step(
-                        {
-                            "type": "iteration",
-                            "status": "start",
-                            "iteration": iteration,
-                            "tool_name": action.tool_name,
-                            "tool_args": action.tool_args,
-                            "reasoning": action.reasoning,
-                        }
-                    )
+                    start_payload: dict[str, Any] = {
+                        "type": "iteration",
+                        "status": "start",
+                        "iteration": iteration,
+                        "tool_name": action.tool_name,
+                        "tool_args": action.tool_args,
+                        "reasoning": action.reasoning,
+                    }
+                    if getattr(action, "tool_call_id", None):
+                        start_payload["tool_call_id"] = action.tool_call_id
+                    _emit_step(start_payload)
                 else:
-                    # Emit iteration done
-                    iter_elapsed = round(time.time() - iter_start, 2)
+                    # Emit iteration done. Calls of one step can overlap, so
+                    # the call's own time is used when the loop measured it.
+                    own_elapsed = getattr(step_result, "elapsed", None)
+                    iter_elapsed = (
+                        round(own_elapsed, 2)
+                        if isinstance(own_elapsed, (int, float))
+                        else round(time.time() - iter_start, 2)
+                    )
                     payload: dict[str, Any] = {
                         "type": "iteration",
                         "status": "done",
@@ -4457,6 +4513,8 @@ async def _react_turn_metered(
                         "error": error,
                         "iter_elapsed": iter_elapsed,
                     }
+                    if step_result is not None and hasattr(step_result, "run_fields"):
+                        payload.update(step_result.run_fields())
                     if step_result is not None:
                         if getattr(step_result, "content_type", None):
                             payload["content_type"] = step_result.content_type
@@ -4582,6 +4640,9 @@ async def _react_turn_metered(
                 # streamed turn.  Safe here because this path ALWAYS calls
                 # stream_answer after run(); kill switch REACT_FINISH_SIGNAL=0.
                 finish_signal=FINISH_SIGNAL_ENABLED,
+                tool_error_policy=read_tuning(
+                    (agent_cfg or {}).get("model_config_json")
+                ).tool_error_policy,
             )
 
             # Only send images as vision content when model supports it
@@ -5642,6 +5703,15 @@ async def _dag_turn_metered(
                     for a in data["artifacts"]
                 ]
             step_payload = {"step_id": step_id, "event": event, **data}
+            if event == "iteration" and data.get("status") == "progress":
+                # Logged (``tool.progress``) and streamed, not kept with the
+                # message: a replay shows the finished call.
+                progress_recorder = _turn_recorder(sse_events)
+                if progress_recorder is not None:
+                    progress_recorder.observe_sse("step_progress", step_payload)
+                if _progress_has_room(progress_queue):
+                    progress_queue.put_nowait(_progress_frame("step_progress", step_payload))
+                return
             _append_event(sse_events, "step_progress", step_payload)
             try:
                 progress_queue.put_nowait(_sse("step_progress", step_payload))

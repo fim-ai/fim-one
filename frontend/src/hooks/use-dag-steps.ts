@@ -32,6 +32,12 @@ export interface StepState {
     artifacts?: Array<{ name: string; url: string; mime_type: string; size: number; sha256?: string }>
     /** Thinking text for __thinking__ entries (interleaved with tool calls). */
     thinkingText?: string
+    tool_call_id?: string
+    progressMessage?: string | null
+    progressFraction?: number | null
+    retries?: number
+    timedOut?: boolean
+    cancelled?: boolean
   }>
   /** When set, the step is undergoing post-completion verification. */
   verifying?: "step" | "citations" | null
@@ -258,6 +264,25 @@ export function useDagSteps(messages: SSEMessage[], isRunning: boolean): DagStep
             state.tools_used.push(sp.tool_name)
           }
           const isStart = sp.status === "start"
+          // The still-running call an event belongs to: by the call's id when
+          // the events carry one (calls of one step finish in any order).
+          const runningIdx = () => state.iterations.findIndex(iter =>
+            iter.loading
+            && (sp.tool_call_id && iter.tool_call_id
+              ? iter.tool_call_id === sp.tool_call_id
+              : iter.tool_name === sp.tool_name && iter.iteration === sp.iteration)
+          )
+          if (sp.status === "progress") {
+            const idx = runningIdx()
+            if (idx !== -1) {
+              state.iterations[idx] = {
+                ...state.iterations[idx],
+                progressMessage: sp.message,
+                progressFraction: sp.fraction,
+              }
+            }
+            continue
+          }
           if (isStart) {
             // Flush pending thinking as a thinking entry before this tool_call
             if (state._pendingThinking) {
@@ -280,13 +305,10 @@ export function useDagSteps(messages: SSEMessage[], isRunning: boolean): DagStep
               timestamp: msg.timestamp,
               content_type: sp.content_type,
               artifacts: sp.artifacts,
+              tool_call_id: sp.tool_call_id,
             })
           } else {
-            const matchIdx = state.iterations.findIndex(iter =>
-              iter.loading
-              && iter.tool_name === sp.tool_name
-              && iter.iteration === sp.iteration
-            )
+            const matchIdx = runningIdx()
             if (matchIdx !== -1) {
               const startTs = state.iterations[matchIdx].timestamp
               const clientDuration = startTs != null ? (msg.timestamp - startTs) / 1000 : undefined
@@ -302,6 +324,10 @@ export function useDagSteps(messages: SSEMessage[], isRunning: boolean): DagStep
                 duration: sp.iter_elapsed ?? clientDuration,
                 content_type: sp.content_type ?? state.iterations[matchIdx].content_type,
                 artifacts: sp.artifacts ?? state.iterations[matchIdx].artifacts,
+                tool_call_id: sp.tool_call_id,
+                retries: sp.retries,
+                timedOut: sp.timed_out,
+                cancelled: sp.cancelled,
               }
             } else {
               state.iterations.push({
@@ -315,6 +341,10 @@ export function useDagSteps(messages: SSEMessage[], isRunning: boolean): DagStep
                 loading: false,
                 content_type: sp.content_type,
                 artifacts: sp.artifacts,
+                tool_call_id: sp.tool_call_id,
+                retries: sp.retries,
+                timedOut: sp.timed_out,
+                cancelled: sp.cancelled,
               })
             }
           }

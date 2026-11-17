@@ -1218,7 +1218,19 @@ class ApprovalGateHook(PreToolUseHook):
                 side_effects=[f"approval_gate: {refusal.error_code}"],
             )
 
-        outcome = await self._service.wait(row.id, poll_seconds=self._poll_interval_seconds)
+        try:
+            outcome = await self._service.wait(row.id, poll_seconds=self._poll_interval_seconds)
+        except asyncio.CancelledError:
+            # The call was cancelled while it waited (its turn stopped, or a
+            # sibling failed under the ``cancel`` policy): close the request,
+            # so a later click finds it expired rather than approving a call
+            # that will never run. Shielded: the cancel must not cut it short.
+            try:
+                await asyncio.shield(self._service._mark_expired(str(row.id)))
+            except Exception:
+                # The cancel is what the caller must see, not this.
+                logger.exception("Could not close confirmation %s on cancel", row.id)
+            raise
         return self._result_for(str(row.id), outcome, mode=str(row.mode))
 
     def _spec_without_agent(self, context: HookContext) -> ConfirmationSpec:

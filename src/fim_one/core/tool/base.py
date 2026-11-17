@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from abc import abstractmethod
+from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
@@ -104,6 +106,28 @@ class BaseTool:
         return False
 
     @property
+    def read_only(self) -> bool:
+        """Whether a call only reads: no side effect, safe to run twice.
+
+        The agent loop runs read-only calls of one step side by side and
+        may retry one that raised; every other call runs on its own, in
+        the order the model gave, and is never retried. Defaults to
+        :attr:`cacheable` (a cacheable tool is read-only by definition);
+        anything else counts as a write until it says otherwise.
+        """
+        return self.cacheable
+
+    @property
+    def max_retries(self) -> int | None:
+        """How many times the loop retries a read-only call that raised.
+
+        ``None`` (the default) takes the deployment's setting
+        (``REACT_TOOL_RETRIES``). Ignored for a tool that is not
+        :attr:`read_only`: a write is never retried.
+        """
+        return None
+
+    @property
     def timeout_seconds(self) -> float | None:
         """Wall-clock limit the agent loop enforces around :meth:`run`.
 
@@ -153,3 +177,48 @@ class ToolResult:
     content: str                                # text output (what LLM sees)
     content_type: str = "text"                  # "text" | "html" | "markdown" | "json"
     artifacts: list[Artifact] = field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Progress of a running call
+# ---------------------------------------------------------------------------
+
+# ``(message, fraction)``: what the call is doing now, and how far along it
+# is from 0 to 1 when it knows. Set by the agent loop around one call.
+ProgressReporter = Callable[[str | None, float | None], None]
+
+_PROGRESS: ContextVar[ProgressReporter | None] = ContextVar("fim_tool_progress", default=None)
+
+
+def set_progress_reporter(reporter: ProgressReporter | None) -> Any:
+    """Make *reporter* receive :func:`report_progress` from the current task.
+
+    Returns the token to pass to :func:`reset_progress_reporter`.
+    """
+    return _PROGRESS.set(reporter)
+
+
+def reset_progress_reporter(token: Any) -> None:
+    """Undo :func:`set_progress_reporter`."""
+    _PROGRESS.reset(token)
+
+
+def progress_reporter() -> ProgressReporter | None:
+    """The reporter of the call running in this task, or ``None``."""
+    return _PROGRESS.get()
+
+
+def report_progress(message: str | None = None, fraction: float | None = None) -> None:
+    """Tell whoever runs this tool call how it is getting on.
+
+    A tool calls this from inside :meth:`BaseTool.run`; outside a call the
+    agent loop watches (a workflow step, a test) it does nothing. Never
+    raises.
+    """
+    reporter = _PROGRESS.get()
+    if reporter is None:
+        return
+    try:
+        reporter(message, fraction)
+    except Exception:  # pragma: no cover - a reporter must not break the tool
+        pass

@@ -70,6 +70,11 @@ export function StepDetailPanel({ state, onClose }: StepDetailPanelProps) {
                   observation: iter.observation,
                   error: iter.error,
                   loading: iter.loading,
+                  progressMessage: iter.progressMessage,
+                  progressFraction: iter.progressFraction,
+                  retries: iter.retries,
+                  timedOut: iter.timedOut,
+                  cancelled: iter.cancelled,
                 }
                 return (
                   <IterationCard

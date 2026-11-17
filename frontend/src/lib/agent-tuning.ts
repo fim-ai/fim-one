@@ -17,6 +17,10 @@ export const KB_TOP_K_MAX = 50
 export const REASONING_EFFORTS = ["off", "low", "medium", "high"] as const
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number]
 
+/** What a failed tool call does to the other calls of its step; unset keeps the server's setting. */
+export const TOOL_ERROR_POLICIES = ["continue", "cancel"] as const
+export type ToolErrorPolicy = (typeof TOOL_ERROR_POLICIES)[number]
+
 export const RESPONSE_STYLES = ["precise", "balanced", "creative"] as const
 export type ResponseStyle = (typeof RESPONSE_STYLES)[number]
 
@@ -48,6 +52,10 @@ export function storedNumber(raw: unknown): number | null {
 
 export function storedReasoningEffort(raw: unknown): ReasoningEffort | null {
   return REASONING_EFFORTS.includes(raw as ReasoningEffort) ? (raw as ReasoningEffort) : null
+}
+
+export function storedToolErrorPolicy(raw: unknown): ToolErrorPolicy | null {
+  return TOOL_ERROR_POLICIES.includes(raw as ToolErrorPolicy) ? (raw as ToolErrorPolicy) : null
 }
 
 /**

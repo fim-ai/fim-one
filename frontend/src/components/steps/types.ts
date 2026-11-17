@@ -22,4 +22,11 @@ export interface IterationData {
   artifacts?: ArtifactInfo[]
   /** Thinking text for interleaved __thinking__ entries. */
   thinkingText?: string
+  /** Last progress a running call reported. */
+  progressMessage?: string | null
+  progressFraction?: number | null
+  /** Attempts after the first. */
+  retries?: number
+  timedOut?: boolean
+  cancelled?: boolean
 }

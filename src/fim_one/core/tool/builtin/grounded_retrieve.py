@@ -55,6 +55,10 @@ class GroundedRetrieveTool(BaseTool):
         return "grounded_retrieve"
 
     @property
+    def read_only(self) -> bool:
+        return True
+
+    @property
     def display_name(self) -> str:
         return "Grounded Retrieve"
 

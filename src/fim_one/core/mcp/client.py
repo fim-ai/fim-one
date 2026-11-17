@@ -85,10 +85,17 @@ def _tool_def_from_mcp(tool: Any) -> dict[str, Any]:
     if not isinstance(schema, dict):
         schema = {"type": "object", "properties": {}}
     description = getattr(tool, "description", None) or ""
+    # The server's ``readOnlyHint`` (mcp 2.x ``read_only_hint``): unset is
+    # a write, as the protocol defines it.
+    annotations = getattr(tool, "annotations", None)
+    hint = getattr(annotations, "read_only_hint", None)
+    if hint is None:
+        hint = getattr(annotations, "readOnlyHint", None)
     return {
         "name": tool.name,
         "description": description,
         "inputSchema": schema,
+        "readOnly": hint is True,
     }
 
 

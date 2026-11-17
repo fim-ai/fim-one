@@ -497,6 +497,55 @@ class TestDAGExecutorEvidenceCapture:
         assert "CVE-2026-48931 Low" in step.result.evidence
         assert "[web_fetch]" in step.result.evidence
 
+    async def test_evidence_keeps_the_models_order_when_calls_finish_out_of_order(self) -> None:
+        from unittest.mock import MagicMock
+
+        from fim_one.core.agent.types import Action, AgentResult
+
+        class _Agent:
+            tools = MagicMock()
+
+            async def run(self, query: str, on_iteration: Any = None, on_thinking_delta: Any = None) -> Any:
+                first = Action(type="tool_call", reasoning="", tool_name="a", tool_args={}, tool_call_id="c1")
+                second = Action(type="tool_call", reasoning="", tool_name="b", tool_args={}, tool_call_id="c2")
+                on_iteration(1, first, None, None)
+                on_iteration(1, second, None, None)
+                on_iteration(1, second, "SECOND", None)  # the second call ends first
+                on_iteration(1, first, "FIRST", None)
+                return AgentResult(answer="ok", iterations=1)
+
+        ex = self._make_executor(_Agent())
+        step = PlanStep(id="step_1", task="fetch")
+        await ex._execute_step(step, context="")
+        assert step.result is not None and step.result.evidence is not None
+        assert step.result.evidence.index("FIRST") < step.result.evidence.index("SECOND")
+
+    async def test_evidence_order_is_per_iteration_when_ids_repeat(self) -> None:
+        from unittest.mock import MagicMock
+
+        from fim_one.core.agent.types import Action, AgentResult
+
+        class _Agent:
+            tools = MagicMock()
+
+            async def run(self, query: str, on_iteration: Any = None, on_thinking_delta: Any = None) -> Any:
+                # Some providers number calls per response: the same id in two iterations.
+                for iteration, (x, y) in enumerate((("I1-A", "I1-B"), ("I2-A", "I2-B")), start=1):
+                    a = Action(type="tool_call", reasoning="", tool_name="a", tool_args={}, tool_call_id="call_0")
+                    b = Action(type="tool_call", reasoning="", tool_name="b", tool_args={}, tool_call_id="call_1")
+                    on_iteration(iteration, a, None, None)
+                    on_iteration(iteration, b, None, None)
+                    on_iteration(iteration, b, y, None)
+                    on_iteration(iteration, a, x, None)
+                return AgentResult(answer="ok", iterations=2)
+
+        ex = self._make_executor(_Agent())
+        step = PlanStep(id="step_1", task="fetch")
+        await ex._execute_step(step, context="")
+        assert step.result is not None and step.result.evidence is not None
+        ev = step.result.evidence
+        assert ev.index("I1-A") < ev.index("I1-B") < ev.index("I2-A") < ev.index("I2-B")
+
     async def test_evidence_truncated_to_limit(self) -> None:
         from unittest.mock import patch
 

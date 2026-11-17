@@ -177,6 +177,9 @@ For OpenAI and Gemini, the provider handles token allocation internally based on
 | `REACT_TOOL_RESULT_BUDGET` | No | `40000` | Aggregate token budget for all tool results in a single session. When total tool-result tokens exceed this cap, new results are truncated with a notice. Prevents context bloat from large API responses (e.g., 5 connector calls returning 8K each). Set to `0` to disable the cap |
 | `REACT_TOOL_RESULT_MIN_TOKENS` | No | `400` | Minimum tokens each tool result keeps inline after `REACT_TOOL_RESULT_BUDGET` is used up, so later results are shortened instead of blanked. The full text is still saved to the workspace |
 | `REACT_TOOL_TIMEOUT` | No | `180` | Wall-clock limit in seconds for a single tool call. Stops a tool with no timeout of its own (a hung MCP server, a stalled connector) from blocking the run. `0` disables it |
+| `REACT_TOOL_RETRIES` | No | `1` | How many times a read-only tool call that raised an error is run again (0 to 5). A tool can set its own number. A call that timed out, a call of a tool that is not read-only, an MCP tool (its read-only mark is the server's own claim), and a call whose attempts have already taken its time limit are not retried |
+| `REACT_TOOL_ERROR_POLICY` | No | `continue` | What a failed tool call does to the other calls of the same step. `continue`: they go on. `cancel`: a call that raised, timed out or had its approval refused cancels the calls still running and skips the calls not yet started. An agent's own setting takes precedence in chat; plan (DAG) steps use this value |
+| `REACT_READ_ONLY_CONCURRENCY` | No | `8` | Most read-only tool calls of one step that run at the same time; the others wait for a slot |
 | `REACT_MAX_INJECT_CHARS` | No | `25000` | Maximum characters of a message injected mid-run that the model sees. The UI still shows the full text |
 | `REACT_COMPLETION_CHECK_SKIP_CHARS` | No | `800` | Skip the post-answer completion-check LLM call when the agent's final answer exceeds this many characters. Long detailed answers don't need a "did I miss anything?" verification round-trip. Set lower to skip more aggressively; set to a very large value to always run the check |
 | `REACT_CYCLE_DETECTION_THRESHOLD` | No | `2` | When the same tool is called with identical arguments this many times in a row, a deterministic warning is injected telling the agent to try a different approach. Unlike self-reflection (which relies on the LLM noticing the loop), this is a hash-based check that cannot be bypassed. Also applies to DAG steps |
@@ -257,6 +260,7 @@ Comma-separated names of guardrails that inspect the *content* of input or outpu
 |---|---|---|---|
 | `WORKSPACE_OFFLOAD_THRESHOLD` | No | `8000` | When a tool output exceeds this many characters, it is saved to a workspace file and a truncated preview is injected into the conversation context |
 | `WORKSPACE_PREVIEW_CHARS` | No | `2000` | Number of preview characters to include in truncated workspace references |
+| `WORKSPACE_OFFLOAD_MAX_CHARS` | No | `10000000` | Most characters of one tool result saved to a workspace file; a longer result is saved up to this length with a note at the end. `0` = no limit |
 | `WORKSPACE_CLEANUP_MAX_HOURS` | No | `72` | Workspace files older than this many hours are eligible for automatic cleanup |
 
 ### System

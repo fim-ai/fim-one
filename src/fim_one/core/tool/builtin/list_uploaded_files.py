@@ -22,6 +22,10 @@ class ListUploadedFilesTool(BaseTool):
         return "list_uploaded_files"
 
     @property
+    def read_only(self) -> bool:
+        return True
+
+    @property
     def cacheable(self) -> bool:
         return False
 
