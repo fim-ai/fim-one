@@ -7,7 +7,7 @@
 Downgrade drops the table.
 
 Revision ID: t04m8a1b2c3d
-Revises: d3s1c2t3r4n5
+Revises: t04m7a1b2c3d
 Create Date: 2026-11-17
 """
 
@@ -21,7 +21,7 @@ from alembic import op
 from fim_one.migrations.helpers import index_exists, table_exists
 
 revision: str = "t04m8a1b2c3d"
-down_revision: str | None = "d3s1c2t3r4n5"
+down_revision: str | None = "t04m7a1b2c3d"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -56,6 +56,8 @@ class UsageEntry:
     workflow_id: str | None = None
     estimated: bool = False
     kind: str = "usage"
+    # The chat turn it was consumed in (the event log's ``turn_id``).
+    turn_id: str | None = None
 
 
 def _fit(value: str | None, length: int) -> str | None:
@@ -82,6 +84,7 @@ def _rows(entries: Iterable[tuple[str, UsageEntry]]) -> list[Any]:
             entry=_fit(entry.entry, 40),
             agent_id=_fit(entry.agent_id, 36),
             workflow_id=_fit(entry.workflow_id, 36),
+            turn_id=_fit(entry.turn_id, 36),
             model=_fit(entry.model, 100),
             prompt_tokens=entry.prompt_tokens,
             completion_tokens=entry.completion_tokens,

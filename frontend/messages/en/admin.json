@@ -1434,11 +1434,6 @@
     "updatedAt": "Updated"
   },
   "placeholders": {
-    "traces": {
-      "title": "Agent Trace Viewer",
-      "description": "View and debug detailed execution traces for agents, including tool calls, LLM interactions, and reasoning steps. Drill into individual conversation turns to analyze agent behavior.",
-      "version": "Planned for v0.9"
-    },
     "hooks": {
       "title": "Hook System Management",
       "description": "Configure event-driven hooks that trigger on system events such as conversation creation, user registration, or workflow completion. Integrate with external services via webhooks.",

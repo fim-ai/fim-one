@@ -119,6 +119,7 @@ const NAV_GROUPS: NavGroup[] = [
       { key: "assetUsage", icon: Repeat2 },
       { key: "notifications", icon: Bell },
       { key: "audit", icon: Shield },
+      { key: "traces", icon: Scan },
       { key: "storage", icon: HardDrive },
     ],
   },
@@ -138,7 +139,6 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: "comingSoon",
     items: [
-      { key: "traces", icon: Scan, dimmed: true },
       { key: "hooks", icon: Webhook, dimmed: true },
       { key: "packages", icon: Package, dimmed: true },
     ],

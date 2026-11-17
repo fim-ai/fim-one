@@ -38,7 +38,7 @@ import re
 import time
 import uuid
 import weakref
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -77,6 +77,31 @@ INJECT_ABSORBED = "inject.absorbed"
 INJECT_RECALLED = "inject.recalled"
 SUGGESTIONS_GENERATED = "suggestions.generated"
 OTHER = "other"
+
+# Where a called tool comes from (``tool.*`` payload ``tool_source``): part
+# of the platform, an MCP server, a connector, or not one of the turn's
+# tools at all (a name the model made up). Events without the field were
+# written before it existed.
+TOOL_BUILTIN = "builtin"
+TOOL_MCP = "mcp"
+TOOL_CONNECTOR = "connector"
+TOOL_UNREGISTERED = "unregistered"
+
+
+def tool_source(tool: object | None) -> str:
+    """Where *tool* (a registered tool object, or ``None``) comes from."""
+    if tool is None:
+        return TOOL_UNREGISTERED
+    module = type(tool).__module__
+    if module.startswith("fim_one.core.mcp"):
+        return TOOL_MCP
+    if module.startswith("fim_one.core.tool.connector"):
+        return TOOL_CONNECTOR
+    if module.startswith("fim_one."):
+        return TOOL_BUILTIN
+    # Not a class of the platform's: named by whoever wrote it.
+    return TOOL_UNREGISTERED
+
 
 # How a turn ended (``turn.ended`` payload ``reason``).
 REASON_COMPLETED = "completed"
@@ -967,6 +992,10 @@ class TurnEventRecorder:
         self.turn_id = turn_id or str(uuid.uuid4())
         self._outcome: str | None = None
         self._closed = False
+        # Where a tool of the turn comes from, by its name (see
+        # :func:`tool_source`); set once the turn's tools are known. A tool
+        # call event then says it in ``tool_source``.
+        self.tool_source: Callable[[str], str] | None = None
         # The end is written by whoever closes the turn's run record
         # (:meth:`hold_end`); :meth:`end` then does nothing.
         self._end_held = False
@@ -1035,7 +1064,20 @@ class TurnEventRecorder:
         elif event == "error" and self._outcome is None:
             self._outcome = REASON_FAILED
         if draft is not None:
-            self.record(draft.type, draft.payload)
+            payload = draft.payload
+            if (
+                draft.type in (TOOL_STARTED, TOOL_FINISHED)
+                and self.tool_source is not None
+                and isinstance(payload, Mapping)
+            ):
+                name = payload.get("tool_name")
+                try:
+                    source = self.tool_source(name) if isinstance(name, str) else TOOL_UNREGISTERED
+                except Exception:
+                    logger.warning("Could not tell where tool %r comes from", name, exc_info=True)
+                    source = TOOL_UNREGISTERED
+                payload = {**payload, "tool_source": source}
+            self.record(draft.type, payload)
 
     @property
     def outcome(self) -> str | None:

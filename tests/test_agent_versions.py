@@ -542,7 +542,7 @@ def test_the_migration_runs_up_again_down_and_up(database_url: str) -> None:
     _alembic("upgrade", "head")
     assert _has_table(database_url)
     _alembic("upgrade", "head")
-    _alembic("downgrade", "d3s1c2t3r4n5")
+    _alembic("downgrade", "t04m7a1b2c3d")
     assert not _has_table(database_url)
     _alembic("upgrade", "head")
     assert _has_table(database_url)
@@ -554,7 +554,7 @@ def test_the_migration_is_on_the_single_line() -> None:
     script = ScriptDirectory(str(Path(fim_one.__file__).parent / "migrations"))
     (head,) = script.get_heads()
     revision = script.get_revision("t04m8a1b2c3d")
-    assert revision is not None and revision.down_revision == "d3s1c2t3r4n5"
+    assert revision is not None and revision.down_revision == "t04m7a1b2c3d"
     assert "t04m8a1b2c3d" in {r.revision for r in script.iterate_revisions(head, "base")}
 
 

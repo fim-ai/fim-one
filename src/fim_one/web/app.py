@@ -62,6 +62,7 @@ from .api.admin_credentials import router as admin_credentials_router
 from .api.admin_reviews import router as admin_reviews_router
 from .api.admin_schedules import router as admin_schedules_router
 from .api.admin_analytics import router as admin_analytics_router
+from .api.traces import admin_router as admin_traces_router, org_router as org_traces_router
 from .api.asset_bundles import router as asset_bundles_router
 from .api.asset_usage import router as asset_usage_router
 from .api.mcp_hub import router as mcp_hub_router
@@ -662,6 +663,7 @@ def create_app() -> FastAPI:
     app.include_router(admin_reviews_router)
     app.include_router(admin_schedules_router)
     app.include_router(admin_analytics_router)
+    app.include_router(admin_traces_router)
     app.include_router(asset_usage_router)
     app.include_router(asset_bundles_router)
     app.include_router(mcp_hub_router)
@@ -684,6 +686,7 @@ def create_app() -> FastAPI:
     app.include_router(connectors_router)
     app.include_router(organizations_router)
     app.include_router(admin_organizations_router)
+    app.include_router(org_traces_router)
     app.include_router(org_structure_router)
     app.include_router(reviews_router)
     app.include_router(db_connectors_router)
