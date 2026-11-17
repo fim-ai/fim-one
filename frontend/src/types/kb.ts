@@ -32,7 +32,15 @@ export interface KBDocumentResponse {
   error_message: string | null
   /** Set on a ready document read without the vision model: the quota refusal code. */
   vision_notice?: string | null
+  /** Who besides the owner may retrieve the document; `null`: every user of the knowledge base. */
+  access_scope?: KBDocumentAccessScope | null
   created_at: string
+}
+
+/** Departments (each with its subtree) and people a document is limited to. */
+export interface KBDocumentAccessScope {
+  unit_ids: string[]
+  user_ids: string[]
 }
 
 export interface KBCreate {

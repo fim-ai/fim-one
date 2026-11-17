@@ -16,6 +16,7 @@ import type {
   KBCreate,
   KBUpdate,
   KBDocumentResponse,
+  KBDocumentAccessScope,
   KBRetrieveResult,
   KBRetrievalStats,
   KBOverviewState,
@@ -714,6 +715,20 @@ export const kbApi = {
       `/api/knowledge-bases/${kbId}/documents/${docId}`,
       { method: "DELETE" },
     ),
+
+  /** Limit who may retrieve a document; both lists empty removes the limit. */
+  setDocumentAccess: (kbId: string, docId: string, scope: KBDocumentAccessScope) =>
+    apiFetch<ApiResponse<KBDocumentResponse>>(
+      `/api/knowledge-bases/${kbId}/documents/${docId}/access`,
+      { method: "PUT", body: JSON.stringify(scope) },
+    ).then((r) => r.data),
+
+  /** Remove a document's limit: everyone who uses the knowledge base retrieves it again. */
+  removeDocumentAccess: (kbId: string, docId: string) =>
+    apiFetch<ApiResponse<KBDocumentResponse>>(
+      `/api/knowledge-bases/${kbId}/documents/${docId}/access`,
+      { method: "DELETE" },
+    ).then((r) => r.data),
 
   retryDocument: (kbId: string, docId: string) =>
     apiFetch<ApiResponse<KBDocumentResponse>>(

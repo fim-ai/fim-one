@@ -304,6 +304,9 @@ MCP_SERVER_UNPUBLISH_BY_ADMIN = "mcp_server.unpublish_by_admin"
 KB_CREATE = "kb.create"
 KB_UPDATE = "kb.update"
 KB_DELETE = "kb.delete"
+# Who may retrieve one document of a knowledge base: the departments and
+# people it is limited to, or no limit.
+KB_DOCUMENT_ACCESS_UPDATE = "kb.document_access_update"
 SKILL_CREATE = "skill.create"
 SKILL_UPDATE = "skill.update"
 SKILL_DELETE = "skill.delete"

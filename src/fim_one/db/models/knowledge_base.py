@@ -75,6 +75,12 @@ class KBDocument(UUIDPKMixin, TimestampMixin, Base):
     # without the vision model because the quota check refused it (see
     # ``vision_notice``).
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Who may retrieve the document through anything other than the owner's
+    # own pages: ``{"unit_ids": [...], "user_ids": [...]}``. Empty (SQL NULL)
+    # means everyone who can use the knowledge base. Read by
+    # ``fim_one.rag.document_access``; an id that no longer exists admits
+    # nobody, so deleting a department or a user never widens a document.
+    access_scope: Any = Column(JSON(none_as_null=True), nullable=True)
 
     knowledge_base: Mapped[KnowledgeBase] = relationship(back_populates="documents", lazy="raise")
 

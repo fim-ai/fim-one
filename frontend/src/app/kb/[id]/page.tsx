@@ -381,6 +381,9 @@ function KBDetailPageInner() {
                 documents={documents}
                 onDeleteDocument={handleDeleteDocument}
                 onRetried={handleKbChanged}
+                onDocumentChanged={(updated) =>
+                  setDocuments((prev) => prev.map((d) => (d.id === updated.id ? updated : d)))
+                }
                 chunkSize={kb.chunk_size}
               />
               {docTotalPages > 1 && (
