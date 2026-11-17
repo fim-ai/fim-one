@@ -88,6 +88,7 @@ from .api.organizations import (
     admin_router as admin_organizations_router,
 )
 from .api.org_structure import router as org_structure_router
+from .api.reviews import callback_router as review_callbacks_router
 from .api.reviews import router as reviews_router
 from .api.published import router as published_router
 from .api.published import settings_router as publishing_router
@@ -730,6 +731,7 @@ def create_app() -> FastAPI:
     app.include_router(version_router)
     app.include_router(billing_router)
     app.include_router(webhooks_router)
+    app.include_router(review_callbacks_router)
     app.include_router(published_router)
     app.include_router(publishing_router)
     app.include_router(mcp_server_router)
