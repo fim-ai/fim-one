@@ -15,6 +15,8 @@ export interface OAuthClientForm {
   token_endpoint: string
   revocation_endpoint: string
   scope: string
+  /** A connector's authorization server identifier (optional, checked against `iss`). */
+  issuer: string
 }
 
 export const EMPTY_OAUTH_FORM: OAuthClientForm = {
@@ -25,6 +27,7 @@ export const EMPTY_OAUTH_FORM: OAuthClientForm = {
   token_endpoint: "",
   revocation_endpoint: "",
   scope: "",
+  issuer: "",
 }
 
 /** The form's starting values for a stored client (the secret is never sent to the browser). */
@@ -38,11 +41,15 @@ export function oauthFormFrom(view: OAuthClientView | null | undefined): OAuthCl
     token_endpoint: view.token_endpoint ?? "",
     revocation_endpoint: view.revocation_endpoint ?? "",
     scope: view.scope ?? "",
+    issuer: view.issuer ?? "",
   }
 }
 
-/** What is sent: a blank secret keeps the stored one unless it is to be cleared. */
-export function oauthInputFrom(form: OAuthClientForm): OAuthClientInput {
+/**
+ * What is sent: a blank secret keeps the stored one unless it is to be cleared.
+ * The issuer is sent for a connector only; an MCP server's is discovered.
+ */
+export function oauthInputFrom(form: OAuthClientForm, withIssuer = false): OAuthClientInput {
   const blank = (v: string) => v.trim() || null
   const input: OAuthClientInput = {
     client_id: blank(form.client_id),
@@ -51,6 +58,7 @@ export function oauthInputFrom(form: OAuthClientForm): OAuthClientInput {
     revocation_endpoint: blank(form.revocation_endpoint),
     scope: blank(form.scope),
   }
+  if (withIssuer) input.issuer = blank(form.issuer)
   if (form.clear_secret) input.client_secret = ""
   else if (form.client_secret.trim()) input.client_secret = form.client_secret.trim()
   return input
@@ -97,14 +105,14 @@ export function OAuthClientFields({
   const required = !discoverable
 
   const text = (
-    field: "client_id" | "authorization_endpoint" | "token_endpoint" | "revocation_endpoint" | "scope",
+    field: "client_id" | "authorization_endpoint" | "token_endpoint" | "revocation_endpoint" | "scope" | "issuer",
     label: string,
     placeholder?: string,
   ) => (
     <div className="grid gap-1.5">
       <label className="text-xs font-medium" htmlFor={`oauth-${field}`}>
         {label}
-        {required && field !== "revocation_endpoint" && field !== "scope" && (
+        {required && field !== "revocation_endpoint" && field !== "scope" && field !== "issuer" && (
           <span className="text-destructive"> *</span>
         )}
       </label>
@@ -169,6 +177,8 @@ export function OAuthClientFields({
       {text("token_endpoint", t("tokenEndpoint"), "https://")}
       {text("revocation_endpoint", t("revocationEndpoint"), "https://")}
       {text("scope", t("scope"), t("scopePlaceholder"))}
+      {!discoverable && text("issuer", t("issuer"), "https://")}
+      {!discoverable && <p className="-mt-2 text-xs text-muted-foreground">{t("issuerHint")}</p>}
     </div>
   )
 }

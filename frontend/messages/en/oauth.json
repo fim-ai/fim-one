@@ -42,5 +42,7 @@
   "callbackSuccess": "{name} is authorized.",
   "callbackFailed": "The authorization did not complete.",
   "callbackBack": "Back",
-  "callbackMissing": "The provider did not return an authorization code."
+  "callbackMissing": "The provider did not return an authorization code.",
+  "issuer": "Issuer (optional)",
+  "issuerHint": "The authorization server's issuer identifier. When set, an answer naming another issuer is refused."
 }

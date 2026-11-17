@@ -185,7 +185,7 @@ export function ConnectorSettingsForm({
         base_url: trimmedUrl,
         auth_type: authType,
         ...(authConfig && { auth_config: authConfig }),
-        ...(authType === "oauth2" && { oauth_config: oauthInputFrom(oauthForm) }),
+        ...(authType === "oauth2" && { oauth_config: oauthInputFrom(oauthForm, true) }),
         ...(authType !== "none" && { allow_fallback: allowFallback }),
       }
 

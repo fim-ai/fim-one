@@ -9,6 +9,7 @@ export interface OAuthClientView {
   resource?: string
   issuer?: string
   registered?: boolean
+  iss_supported?: boolean
   has_client_secret?: boolean
 }
 
@@ -20,6 +21,7 @@ export interface OAuthClientInput {
   token_endpoint?: string | null
   revocation_endpoint?: string | null
   scope?: string | null
+  issuer?: string | null
 }
 
 /** The current user's authorization of one resource (no token is ever sent). */
