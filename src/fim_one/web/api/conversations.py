@@ -261,9 +261,6 @@ async def batch_delete_conversations(
             ChatTurnRun.conversation_id.in_([conv.id for conv in conversations])
         )
     )
-    # A turn still running in one of them stops (one in another process
-    # stops at its next heartbeat, when it finds its record gone).
-    chat_turns.stop_local_turns_of([conv.id for conv in conversations])
     for conv in conversations:
         await db.delete(conv)
         sandbox_dir = _CONVERSATIONS_DIR / conv.id
@@ -283,6 +280,9 @@ async def batch_delete_conversations(
         )
         count += 1
     await db.commit()
+    # A turn still running in one of them stops (one in another process
+    # stops at its next heartbeat, when it finds its record gone).
+    chat_turns.stop_local_turns_of([conv.id for conv in conversations])
     return ApiResponse(data={"deleted": count})
 
 
@@ -437,9 +437,9 @@ async def delete_conversation(
         delete(ConversationEvent).where(ConversationEvent.conversation_id == conversation_id)
     )
     await db.execute(delete(ChatTurnRun).where(ChatTurnRun.conversation_id == conversation_id))
-    chat_turns.stop_local_turns_of([conversation_id])
     await db.delete(conv)
     await db.commit()
+    chat_turns.stop_local_turns_of([conversation_id])
 
     # Clean up per-conversation sandbox directory (workspace, sandbox, exec).
     sandbox_dir = _CONVERSATIONS_DIR / conversation_id

@@ -355,8 +355,15 @@ class PurgedUser(dict[str, int]):
         """Remove the deleted user's files. Call once the deletion is committed.
 
         Never raises: the account is already gone, and a path that could not
-        be removed is logged for the operator.
+        be removed is logged for the operator. The user's turns still running
+        in this process are stopped first.
         """
+        try:
+            from fim_one.web.services.chat_turns import stop_local_turns_of
+
+            stop_local_turns_of(self.conversation_ids)
+        except Exception:
+            logger.warning("Turns of deleted user %s could not be stopped", self.user_id)
         try:
             uploads_base = _uploads_base()
             uploads_conversations = uploads_base / "conversations"
@@ -484,13 +491,10 @@ async def purge_user_data(db: AsyncSession, user_id: str) -> PurgedUser:
             )
         )
     )
-    # The run records of the user's chat turns. A turn still running in
-    # this process stops now; one in another process stops at its next
-    # heartbeat, when it finds its record gone.
+    # The run records of the user's chat turns. A turn still running stops
+    # once the deletion is committed (:meth:`PurgedUser.remove_files` here,
+    # the heartbeat of the process that runs it elsewhere).
     await db.execute(delete(ChatTurnRun).where(ChatTurnRun.user_id == user_id))
-    from fim_one.web.services.chat_turns import stop_local_turns_of
-
-    stop_local_turns_of(conv_ids)
 
     # Eval chain: results -> runs -> cases -> datasets.  (EvalRun also FKs
     # agents/datasets with no ondelete, so it MUST be cleared before the ORM

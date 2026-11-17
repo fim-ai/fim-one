@@ -33,6 +33,7 @@ depends_on: str | Sequence[str] | None = None
 _TABLE = "chat_turn_runs"
 _RUNNING = "uq_chat_turn_runs_one_kept_running"
 _BY_USER = "ix_chat_turn_runs_user_status"
+_BY_CONVERSATION = "ix_chat_turn_runs_conversation_status"
 
 
 def upgrade() -> None:
@@ -72,6 +73,8 @@ def upgrade() -> None:
         )
     if not index_exists(bind, _TABLE, _BY_USER):
         op.create_index(_BY_USER, _TABLE, ["user_id", "status"])
+    if not index_exists(bind, _TABLE, _BY_CONVERSATION):
+        op.create_index(_BY_CONVERSATION, _TABLE, ["conversation_id", "status"])
     if not index_exists(bind, _TABLE, _RUNNING):
         op.create_index(
             _RUNNING,

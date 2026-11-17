@@ -134,6 +134,7 @@ def _expected(shape: dict[str, Any] | None) -> None:
     assert shape["columns"] == _COLUMNS
     assert shape["indexes"]["uq_chat_turn_runs_one_kept_running"] is True
     assert shape["indexes"]["ix_chat_turn_runs_user_status"] is False
+    assert shape["indexes"]["ix_chat_turn_runs_conversation_status"] is False
     assert shape["partial"] is True
 
 

@@ -29,6 +29,7 @@ class ChatTurnRun(UUIDPKMixin, Base):
     __tablename__ = "chat_turn_runs"
     __table_args__ = (
         sa.Index("ix_chat_turn_runs_user_status", "user_id", "status"),
+        sa.Index("ix_chat_turn_runs_conversation_status", "conversation_id", "status"),
         sa.Index(
             "uq_chat_turn_runs_one_kept_running",
             "conversation_id",
