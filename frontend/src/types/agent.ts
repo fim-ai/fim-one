@@ -54,7 +54,7 @@ export interface AgentCreate {
   kb_ids?: string[]
   connector_ids?: string[]
   mcp_server_ids?: string[]
-  grounding_config?: Record<string, unknown>
+  grounding_config?: Record<string, unknown> | null
   sandbox_config?: SandboxConfig
   execution_mode?: "react" | "dag" | "auto"
   compact_instructions?: string | null
@@ -76,7 +76,7 @@ export interface AgentUpdate {
   kb_ids?: string[]
   connector_ids?: string[]
   mcp_server_ids?: string[]
-  grounding_config?: Record<string, unknown>
+  grounding_config?: Record<string, unknown> | null
   sandbox_config?: SandboxConfig
   execution_mode?: "react" | "dag" | "auto"
   compact_instructions?: string | null
@@ -109,4 +109,33 @@ export interface AIRefineAgentResult {
   message: string
   message_key?: string
   message_args?: Record<string, unknown>
+}
+
+/** A kept version of an agent's settings. */
+export interface AgentVersionSummary {
+  id: string
+  version_number: number
+  /** create | update | restore | baseline | copy */
+  source: string
+  restored_from: number | null
+  changed_fields: string[]
+  created_at: string
+}
+
+export interface AgentVersionList {
+  items: AgentVersionSummary[]
+  /** The version the agent's settings match now; null when they changed without one. */
+  current_version: number | null
+  max_versions: number
+}
+
+export interface AgentVersionDiff {
+  field: string
+  version: unknown
+  current: unknown
+}
+
+export interface AgentVersionDetail extends AgentVersionSummary {
+  snapshot: Record<string, unknown>
+  diff: AgentVersionDiff[]
 }

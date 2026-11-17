@@ -40,6 +40,7 @@ import { useScopeFilter } from "@/hooks/use-scope-filter"
 import { ScopeFilter } from "@/components/shared/scope-filter"
 import { AgentTemplateGallery } from "@/components/agents/agent-template-gallery"
 import { BundleImportResultDialog } from "@/components/agents/bundle-import-result-dialog"
+import { CopyToOrgDialog } from "@/components/agents/copy-to-org-dialog"
 import {
   MAX_BUNDLE_MB,
   type BundleImportResult,
@@ -77,6 +78,7 @@ function AgentsPageInner() {
   const [pendingUnpublishId, setPendingUnpublishId] = useState<string | null>(null)
   const [publishOrgId, setPublishOrgId] = useState<string>("")
   const [userOrgs, setUserOrgs] = useState<UserOrg[]>([])
+  const [copyAgent, setCopyAgent] = useState<AgentResponse | null>(null)
   const [orgsLoading, setOrgsLoading] = useState(false)
 
   // Auth guard
@@ -393,6 +395,7 @@ function AgentsPageInner() {
                     onUninstall={handleUninstall}
                     onResubmit={handleResubmit}
                     onExportBundle={handleExportBundle}
+                    onCopyToOrg={(id) => setCopyAgent(agents.find((a) => a.id === id) ?? null)}
                   />
                 </StaggerItem>
               ))}
@@ -486,6 +489,11 @@ function AgentsPageInner() {
         onOpenChange={setTemplateGalleryOpen}
       />
       <BundleImportResultDialog result={bundleResult} onClose={() => setBundleResult(null)} />
+      <CopyToOrgDialog
+        agent={copyAgent}
+        onClose={() => setCopyAgent(null)}
+        onCopied={(copy) => setAgents((prev) => [copy, ...prev])}
+      />
     </div>
   )
 }

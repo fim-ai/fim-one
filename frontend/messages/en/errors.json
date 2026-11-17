@@ -95,6 +95,9 @@
   "model_name_taken": "This model ID already exists under this provider.",
 
   "agent_not_found": "Agent not found.",
+  "agent_version_not_found": "This version of the agent no longer exists.",
+  "copy_target_is_market": "An agent is shared to the Market by publishing it, not by copying.",
+  "copy_target_same_org": "The agent is already published to this organization.",
   "connector_ownership_denied": "You do not own connector \"{name}\".",
   "kb_ownership_denied": "You do not own knowledge base \"{name}\".",
   "agent_connector_names_collide": "Connectors \"{first}\" and \"{second}\" would both be offered to the agent as \"{tool_name}\", so it could not tell them apart. Rename one of them or bind only one.",

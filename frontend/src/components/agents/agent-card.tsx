@@ -34,6 +34,7 @@ interface AgentCardProps {
   onUninstall?: (id: string) => void
   onResubmit?: (id: string) => void
   onExportBundle?: (id: string) => void
+  onCopyToOrg?: (id: string) => void
 }
 
 export function AgentCard({
@@ -46,6 +47,7 @@ export function AgentCard({
   onUninstall,
   onResubmit,
   onExportBundle,
+  onCopyToOrg,
 }: AgentCardProps) {
   const t = useTranslations("agents")
   const to = useTranslations("organizations")
@@ -107,6 +109,12 @@ export function AgentCard({
                 <DropdownMenuItem onClick={() => onFork(agent.id)}>
                   <Copy className="h-4 w-4" />
                   {t("forkAgent")}
+                </DropdownMenuItem>
+              )}
+              {onCopyToOrg && (
+                <DropdownMenuItem onClick={() => onCopyToOrg(agent.id)}>
+                  <Building2 className="h-4 w-4" />
+                  {t("copyToOrg.menuItem")}
                 </DropdownMenuItem>
               )}
               <DropdownMenuItem onClick={() => setUsageOpen(true)}>
