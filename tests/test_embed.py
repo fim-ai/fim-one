@@ -1462,3 +1462,21 @@ def test_the_model_and_the_migration_agree() -> None:
         "embed_keys.id": "CASCADE",
         "users.id": "CASCADE",
     }
+
+
+class TestTheOrganizationLock:
+    async def test_a_lock_in_use_is_never_replaced(self) -> None:
+        import gc
+
+        from fim_one.web.api import embed as embed_api
+
+        held = embed_api._org_lock("org-a")
+        async with held:
+            for i in range(20_000):
+                embed_api._org_lock(f"org-{i}")
+            gc.collect()
+            assert embed_api._org_lock("org-a") is held
+        del held
+        gc.collect()
+        # Nobody holds or waits on it any more: it is gone.
+        assert "org-a" not in embed_api._ORG_LOCKS

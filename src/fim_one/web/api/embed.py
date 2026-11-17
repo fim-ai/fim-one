@@ -17,6 +17,7 @@ import asyncio
 import logging
 import math
 import unicodedata
+import weakref
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -109,13 +110,17 @@ class TokenRequest(BaseModel):
 # One lock per organization in this process: new accounts of one
 # organization are counted and created one at a time (SQLite, and PostgreSQL
 # within a worker). Across workers the organization's row is locked too.
-_ORG_LOCKS: dict[str, asyncio.Lock] = {}
+# Held weakly: a lock goes when nobody holds or waits on it, never while one
+# does.
+_ORG_LOCKS: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
 
 
 def _org_lock(org_id: str) -> asyncio.Lock:
-    if len(_ORG_LOCKS) > 10_000:
-        _ORG_LOCKS.clear()
-    return _ORG_LOCKS.setdefault(org_id, asyncio.Lock())
+    lock = _ORG_LOCKS.get(org_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _ORG_LOCKS[org_id] = lock
+    return lock
 
 
 def _plain(value: str) -> str:
