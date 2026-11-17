@@ -31,7 +31,13 @@ from fim_one.web.auth import (
 )
 from fim_one.core import org_permissions as perms
 from fim_one.web.exceptions import AppError
-from fim_one.db.models.organization import OrgMembership, Organization, OrgRole, OrgUnit
+from fim_one.db.models.organization import (
+    UNIT_DEPARTMENT,
+    OrgMembership,
+    Organization,
+    OrgRole,
+    OrgUnit,
+)
 from fim_one.db.models.user import User
 from fim_one.web.platform import MARKET_ORG_ID, is_market_org
 from fim_one.web.api.market import reclaim_org_subscriptions
@@ -270,6 +276,12 @@ async def _org_unit(db: AsyncSession, org_id: str, unit_id: str) -> OrgUnit:
     unit = await db.get(OrgUnit, unit_id)
     if unit is None or unit.org_id != org_id:
         raise AppError("org_unit_not_found", status_code=404)
+    if unit.unit_type != UNIT_DEPARTMENT:
+        raise AppError(
+            "unit_not_a_department",
+            status_code=400,
+            detail="A member is placed in a department; workspaces and groups list their members",
+        )
     return unit
 
 
@@ -861,6 +873,12 @@ async def remove_member(
         # Self-leave — just need to be a member
         actor_membership = await require_org_member(org_id, current_user, db)
 
+    # One after the other with changes of placements and listings, and with
+    # a directory sync, which reads memberships to decide who it lists.
+    from fim_one.web.api.org_structure import _lock_org
+
+    await _lock_org(db, org_id)
+
     # Fetch the target membership
     result = await db.execute(
         select(OrgMembership).where(
@@ -899,6 +917,11 @@ async def remove_member(
     # org-scoped subscriptions and the per-user credentials stored for those
     # resources (D4 — this org only; Market-published subs are left intact).
     await reclaim_org_subscriptions(db, user_id=user_id, org_id=org_id)
+    # And the workspaces and groups of this organization that listed them:
+    # coming back later is not coming back into them.
+    from fim_one.web.services.directory_sync import drop_listings
+
+    await drop_listings(db, org_id, user_id)
 
     await _record_member(
         db,

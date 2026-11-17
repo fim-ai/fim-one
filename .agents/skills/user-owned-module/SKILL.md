@@ -70,6 +70,7 @@ Rows that are not reached by the ORM cascade and are deleted explicitly:
 | agent versions | `agent_versions` of the user's agents (they hold the instructions) | `DELETE`, and `ON DELETE CASCADE` from `agents` |
 | chat turn records | `chat_turn_runs` of the user (a running turn in this process is stopped too) | `DELETE`, and `ON DELETE CASCADE` from `users` and `conversations` |
 | embed grants | `embed_grants` of the account (the host system's id for the person) | `DELETE`, and `ON DELETE CASCADE` from `users` |
+| workspace and group members | `org_unit_members` of the account | `DELETE`, and `ON DELETE CASCADE` from `users` |
 | embed keys | `embed_keys.created_by` of keys the user created (the key stays with its organization) | `UPDATE … SET created_by = NULL`, and `ON DELETE SET NULL` |
 
 ## Tables that keep their rows

@@ -16,10 +16,12 @@ interface OrgIdentityProvidersSheetProps {
   open: boolean
   onClose: () => void
   org: { id: string; name: string; slug: string } | null
+  /** Whether the caller may sync departments and groups from the organization's LDAP providers. */
+  canDirectorySync?: boolean
 }
 
 /** An organization's single sign-on providers, for its owner and administrators. */
-export function OrgIdentityProvidersSheet({ open, onClose, org }: OrgIdentityProvidersSheetProps) {
+export function OrgIdentityProvidersSheet({ open, onClose, org, canDirectorySync = false }: OrgIdentityProvidersSheetProps) {
   const t = useTranslations("identityProviders")
   const { user } = useAuth()
 
@@ -36,6 +38,7 @@ export function OrgIdentityProvidersSheet({ open, onClose, org }: OrgIdentityPro
               orgId={org.id}
               orgSlug={org.slug}
               platformAdmin={!!user?.is_admin}
+              canDirectorySync={canDirectorySync}
             />
           )}
         </div>
