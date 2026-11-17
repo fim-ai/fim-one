@@ -374,6 +374,25 @@ async def update_embed_key(
             .values(allow_signup=False)
             .execution_options(synchronize_session=False)
         )
+    if switching_on:
+        # The approval is written first, which takes the write lock (on SQLite
+        # too, where FOR UPDATE is ignored); then the key is read again. A change
+        # of its agents or origins committed since the approval was read shows
+        # here, and nothing is switched on.
+        approved = config_fingerprint(key.agent_ids, key.allowed_origins)
+        await db.flush()
+        fresh = (
+            await db.execute(
+                select(EmbedKey.agent_ids, EmbedKey.allowed_origins).where(EmbedKey.id == key.id)
+            )
+        ).one()
+        if not hmac.compare_digest(config_fingerprint(fresh[0], fresh[1]), approved):
+            await db.rollback()
+            raise AppError(
+                "embed_key_config_changed",
+                status_code=409,
+                detail="The key's agents or origins changed while this request was made",
+            )
     await _record(
         db,
         current_user,

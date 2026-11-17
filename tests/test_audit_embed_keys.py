@@ -271,3 +271,71 @@ async def test_the_row_lock_alone_holds_the_cap(
         assert (
             await db.execute(select(func.count()).select_from(ExternalIdentity))
         ).scalar_one() == 3
+
+
+@pytest.mark.timeout(120)
+async def test_an_approval_never_lands_on_a_configuration_it_did_not_read(
+    world: World, cast: Cast, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The administrator's approval has read the key; the org admin's change of
+    the agents runs before the approval is committed."""
+    import asyncio
+
+    from sqlalchemy import select
+
+    from fim_one.db.models import EmbedKey, IdentityProvider
+    from fim_one.web.api import embed_keys as ek
+
+    other = str(uuid.uuid4())
+    await world.add(
+        Agent(
+            id=other, user_id=cast.ann.id, name="Other", visibility="org",
+            org_id=cast.acme.id, status="published", is_active=True,
+        )
+    )
+    created = (await world.call("POST", _BASE, by=cast.ann, json=_body(cast))).json()["data"]
+    gate, admin_read = asyncio.Event(), asyncio.Event()
+    real_record = ek._record
+
+    async def record(db: Any, actor: Any, *args: Any, **kwargs: Any) -> None:
+        if actor.id == cast.root.id:
+            admin_read.set()
+            try:
+                await asyncio.wait_for(gate.wait(), 3)
+            except TimeoutError:
+                pass  # the org admin waits on the administrator's lock
+        await real_record(db, actor, *args, **kwargs)
+
+    monkeypatch.setattr(ek, "_record", record)
+
+    async def approve() -> int:
+        resp = await world.client.patch(
+            f"{_BASE}/{created['id']}",
+            headers=world.auth(cast.root),
+            json={"allow_signup": True, "config_fingerprint": created["config_fingerprint"]},
+        )
+        return resp.status_code
+
+    async def reconfigure() -> int:
+        await admin_read.wait()
+        resp = await world.client.patch(
+            f"{_BASE}/{created['id']}",
+            headers=world.auth(cast.ann),
+            json={"agent_ids": [cast.agent, other]},
+        )
+        gate.set()
+        return resp.status_code
+
+    codes = await asyncio.gather(approve(), reconfigure())
+    async with world.factory() as db:
+        allowed, agents = (
+            await db.execute(
+                select(IdentityProvider.allow_signup, EmbedKey.agent_ids)
+                .join(EmbedKey, EmbedKey.provider_id == IdentityProvider.id)
+                .where(EmbedKey.id == created["id"])
+            )
+        ).one()
+    assert codes[1] == 200, codes
+    assert len(agents) == 2
+    # Account creation is not allowed for agents the administrator never saw.
+    assert allowed is False, codes
