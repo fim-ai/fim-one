@@ -73,7 +73,7 @@ import shlex
 import uuid
 import weakref
 from itertools import pairwise
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from collections.abc import Callable
 from typing import Annotated, Any, Literal
@@ -1139,6 +1139,19 @@ def _carried_modes(model_config: Any) -> dict[str, str]:
     }
 
 
+def _carried_model_settings(model_config: Any) -> dict[str, Any]:
+    """The model settings that travel: tool modes and the sampling, length,
+    iteration and reasoning parameters (``core/agent/tuning.py``), each only
+    when it holds a value the runtime reads. No model, endpoint or key."""
+    from fim_one.core.agent.tuning import read_tuning
+
+    carried: dict[str, Any] = dict(_carried_modes(model_config))
+    for key, value in asdict(read_tuning(model_config)).items():
+        if value is not None:
+            carried[key] = value
+    return carried
+
+
 def _replace_ids(value: Any, mapping: dict[str, str]) -> Any:
     """*value* with every string that is a key of *mapping* replaced by what it maps to."""
     if isinstance(value, str):
@@ -1591,7 +1604,7 @@ async def export_agent_bundle(
         "description": _prose(agent.description, agent_found, "description"),
         "instructions": agent.instructions,
         "execution_mode": agent.execution_mode,
-        "model_config_json": _carried_modes(model_config) or None,
+        "model_config_json": _carried_model_settings(model_config) or None,
         "tool_categories": (
             [c for c in agent.tool_categories if c in _TOOL_CATEGORIES]
             if isinstance(agent.tool_categories, list)
@@ -2213,7 +2226,7 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
         icon=bundle.agent.icon,
         description=_prose(bundle.agent.description, agent_found, "description"),
         instructions=bundle.agent.instructions,
-        model_config_json=_carried_modes(model_config) or None,
+        model_config_json=_carried_model_settings(model_config) or None,
         tool_categories=bundle.agent.tool_categories,
         suggested_prompts=(
             [

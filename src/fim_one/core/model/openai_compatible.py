@@ -7,6 +7,7 @@ DeepSeek, Mistral, etc.) without provider-specific conditionals.
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import logging
 import os
@@ -314,6 +315,7 @@ _PINNED_PARAMS = frozenset(
     {
         "messages",
         "temperature",
+        "top_p",
         "max_tokens",
         "max_completion_tokens",
         "stream",
@@ -586,6 +588,9 @@ class OpenAICompatibleLLM(BaseLLM):
         model: Model identifier (e.g. ``gpt-4o``).
         default_temperature: Fallback temperature when none is specified per-call.
         default_max_tokens: Fallback max_tokens when none is specified per-call.
+        default_top_p: Nucleus-sampling ``top_p`` sent with every request, or
+            ``None`` to leave it to the provider. Dropped for models that do
+            not take it (see ``_build_request_kwargs``).
         retry_config: Configuration for retry with exponential backoff.
             Pass ``None`` to disable retries entirely.
         rate_limit_config: Configuration for the token-bucket rate limiter.
@@ -605,6 +610,7 @@ class OpenAICompatibleLLM(BaseLLM):
         *,
         default_temperature: float = 0.7,
         default_max_tokens: int = 64000,
+        default_top_p: float | None = None,
         retry_config: RetryConfig | None = RetryConfig(),
         rate_limit_config: RateLimitConfig | None = RateLimitConfig(),
         reasoning_effort: str | None = None,
@@ -638,6 +644,7 @@ class OpenAICompatibleLLM(BaseLLM):
             )
         self._default_temperature = default_temperature
         self._default_max_tokens = default_max_tokens
+        self._default_top_p = default_top_p
         self._retry_config = retry_config or RetryConfig(max_retries=0)
         self._rate_limiter: TokenBucketRateLimiter | None = (
             TokenBucketRateLimiter(rate_limit_config) if rate_limit_config else None
@@ -675,6 +682,36 @@ class OpenAICompatibleLLM(BaseLLM):
     @property
     def model_id(self) -> str:
         return self._model
+
+    def with_tuning(
+        self,
+        *,
+        temperature: float | None = None,
+        top_p: float | None = None,
+        max_tokens: int | None = None,
+        reasoning_effort: str | object | None = REASONING_INHERIT,
+    ) -> OpenAICompatibleLLM:
+        """A copy of this model with an agent's parameters as its defaults.
+
+        Each argument left at its default keeps this model's own value;
+        ``reasoning_effort=None`` switches reasoning off. The copy shares
+        the endpoint, credentials and rate limiter; this instance, which may
+        be shared by every run, is not changed.
+        """
+        tuned = copy.copy(self)
+        if temperature is not None:
+            tuned._default_temperature = temperature
+        if top_p is not None:
+            tuned._default_top_p = top_p
+        if max_tokens is not None:
+            tuned._default_max_tokens = max_tokens
+        if reasoning_effort is not REASONING_INHERIT:
+            tuned._reasoning_effort = (
+                reasoning_effort if isinstance(reasoning_effort, str) else None
+            )
+            if tuned._reasoning_effort is None:
+                tuned._reasoning_budget_tokens = None
+        return tuned
 
     @property
     def untrusted_endpoint(self) -> bool:
@@ -1715,6 +1752,8 @@ class OpenAICompatibleLLM(BaseLLM):
             "stream": stream,
             "api_key": self._api_key,
         }
+        if self._default_top_p is not None:
+            kwargs["top_p"] = self._default_top_p
         if stream:
             kwargs["stream_options"] = {"include_usage": True}
         if self._api_base is not None:
@@ -1734,6 +1773,7 @@ class OpenAICompatibleLLM(BaseLLM):
             self._model
         ):
             kwargs.pop("temperature", None)
+            kwargs.pop("top_p", None)
 
         # GPT-5 and later on an OpenAI route: rename the token cap and drop a
         # non-default temperature ourselves.  LiteLLM does this only for ids
@@ -1745,6 +1785,8 @@ class OpenAICompatibleLLM(BaseLLM):
             kwargs["max_completion_tokens"] = kwargs.pop("max_tokens")
             if kwargs.get("temperature") != 1:
                 kwargs.pop("temperature", None)
+            # Reasoning models fix their sampling; ``top_p`` is rejected.
+            kwargs.pop("top_p", None)
 
         # Resolve effective reasoning effort: per-call override > instance default.
         effective_reasoning = self._resolve_reasoning_effort(reasoning_effort)
@@ -1785,8 +1827,10 @@ class OpenAICompatibleLLM(BaseLLM):
                     # it through to the Anthropic /v1/messages body verbatim).
                     kwargs["output_config"] = {"effort": effective_reasoning}
                 # Adaptive-thinking models reject (4.7/4.8/Fable) or don't need
-                # (4.6 defaults to 1.0) an explicit temperature — drop it.
+                # (4.6 defaults to 1.0) an explicit temperature — drop it,
+                # and top_p with it (thinking takes only a top_p near 1).
                 kwargs.pop("temperature", None)
+                kwargs.pop("top_p", None)
             elif self._reasoning_budget_tokens and self._litellm_model.startswith("anthropic/"):
                 # Legacy Anthropic models (Opus 4.5 / Sonnet 4.5 / Haiku 4.5):
                 # explicit budget override — pass thinking directly, skip
@@ -1797,6 +1841,7 @@ class OpenAICompatibleLLM(BaseLLM):
                 }
                 # Bedrock rejects temperature != 1.0 when thinking is enabled
                 kwargs["temperature"] = 1.0
+                kwargs.pop("top_p", None)
             else:
                 # Let LiteLLM handle the translation for each provider:
                 #   - Anthropic (legacy): reasoning_effort → thinking (auto budget)
@@ -1807,6 +1852,19 @@ class OpenAICompatibleLLM(BaseLLM):
                 # Bedrock rejects temperature != 1.0 when thinking is enabled
                 if self._litellm_model.startswith("anthropic/"):
                     kwargs["temperature"] = 1.0
+                    kwargs.pop("top_p", None)
+        # Claude 4.5 and later take temperature or top_p, not both; the
+        # temperature is kept. Decided by the model name as well as the
+        # route, since a relay or a user's endpoint passes both through.
+        if (
+            "temperature" in kwargs
+            and "top_p" in kwargs
+            and (
+                self._litellm_model.startswith("anthropic/")
+                or "claude" in self._model.lower()
+            )
+        ):
+            kwargs.pop("top_p", None)
         # drop_params=True strips reasoning_effort for ids LiteLLM does not
         # know (gpt-6 and later), including the forced "none" on the tools
         # path; whitelist it only when a value is actually being sent.

@@ -54,7 +54,7 @@ from fim_one.db.models.model_config import ModelConfig
 from fim_one.db.models.notification_preference import NotificationPreference
 from fim_one.db.models.identity import ExternalIdentity, IdentityProvider
 from fim_one.db.models.oauth_binding import UserOAuthBinding
-from fim_one.db.models.organization import Organization, OrgMembership
+from fim_one.db.models.organization import Organization, OrgMembership, OrgUnit, OrgUnitMember
 from fim_one.db.models.resource_subscription import ResourceSubscription
 from fim_one.db.models.skill import Skill
 from fim_one.db.models.user import User
@@ -488,6 +488,39 @@ async def test_purge_nulls_invited_by_and_version_author(db: AsyncSession) -> No
         await db.execute(select(WorkflowVersion).where(WorkflowVersion.id == version.id))
     ).scalar_one()
     assert surviving_version.created_by is None
+
+
+@pytest.mark.asyncio
+async def test_purge_drops_the_users_places_in_groups_and_workspaces(db: AsyncSession) -> None:
+    """``org_unit_members`` rows of the user go; the group and another member stay."""
+    u_id, other_id, org_id = _uid(), _uid(), _uid()
+    db.add_all(
+        [
+            User(id=u_id, username=f"u_{u_id}", email=f"{u_id}@x.com"),
+            User(id=other_id, username=f"o_{other_id}", email=f"{other_id}@x.com"),
+        ]
+    )
+    await db.flush()
+    db.add(Organization(id=org_id, name="Org", slug=f"org-{org_id}", owner_id=other_id))
+    await db.flush()
+    group = OrgUnit(id=_uid(), org_id=org_id, name="G", unit_type="group", path="/g/", depth=1)
+    db.add(group)
+    await db.flush()
+    db.add_all(
+        [
+            OrgMembership(id=_uid(), org_id=org_id, user_id=u_id, role="member"),
+            OrgUnitMember(id=_uid(), org_id=org_id, unit_id=group.id, user_id=u_id),
+            OrgUnitMember(id=_uid(), org_id=org_id, unit_id=group.id, user_id=other_id),
+        ]
+    )
+    await db.commit()
+
+    await purge_user_data(db, u_id)
+    await db.commit()
+
+    assert await _count(db, OrgUnitMember, user_id=u_id) == 0
+    assert await _count(db, OrgUnitMember, user_id=other_id) == 1
+    assert await _count(db, OrgUnit, id=group.id) == 1
 
 
 # ---------------------------------------------------------------------------

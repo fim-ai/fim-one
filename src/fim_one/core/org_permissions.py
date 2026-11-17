@@ -4,7 +4,8 @@ A permission point names one decision the code makes about an organization
 member. Each point below stands for a check that existed before custom
 roles (the three built-in roles hold exactly what they could do then), or
 for one of the organization-structure features that came with them
-(departments, roles, model restrictions).
+(departments, roles, model restrictions, user groups, workspaces and
+directory sync).
 
 Rules that are not permission points, and that no role can be given:
 
@@ -22,7 +23,8 @@ Escalation rules, applied by the endpoints that change roles and members:
   holds (:func:`grantable`), and a role whose points the acting member does
   not all hold may not be edited or deleted by them.
 - A member may only be given a role whose points the acting member holds.
-- Removing a member, or changing their department, requires that the actor
+- Removing a member, changing their department, or adding them to or
+  taking them out of a user group or a workspace, requires that the actor
   holds every point the member holds; a member who can manage members can
   only be removed by the owner (:func:`may_act_on`).
 
@@ -42,7 +44,9 @@ __all__ = [
     "MEMBER_BASELINE",
     "CHANNELS_MANAGE",
     "DEPARTMENTS_MANAGE",
+    "DIRECTORY_SYNC_MANAGE",
     "EMBED_KEYS_MANAGE",
+    "GROUPS_MANAGE",
     "IDENTITY_PROVIDERS_MANAGE",
     "MCP_HUB_READ",
     "MEMBERS_MANAGE",
@@ -52,6 +56,7 @@ __all__ = [
     "RESOURCES_UNPUBLISH",
     "REVIEWS_MANAGE",
     "ROLES_MANAGE",
+    "WORKSPACES_MANAGE",
     "builtin_permissions",
     "grantable",
     "may_act_on",
@@ -66,6 +71,12 @@ MEMBERS_MANAGE = "members.manage"
 ROLES_MANAGE = "roles.manage"
 #: Maintain the department tree and place members in departments.
 DEPARTMENTS_MANAGE = "departments.manage"
+#: Create, rename and delete user groups, and add and remove their members.
+GROUPS_MANAGE = "groups.manage"
+#: Create, rename, move and delete workspaces, and add and remove their members.
+WORKSPACES_MANAGE = "workspaces.manage"
+#: Bring departments and groups in from a directory (an LDAP provider).
+DIRECTORY_SYNC_MANAGE = "directory_sync.manage"
 #: Limit which departments may use a model.
 MODELS_MANAGE = "models.manage"
 #: Approve and reject resources submitted for review, and read the review trail.
@@ -93,6 +104,9 @@ ALL_PERMISSIONS: tuple[str, ...] = (
     MEMBERS_MANAGE,
     ROLES_MANAGE,
     DEPARTMENTS_MANAGE,
+    GROUPS_MANAGE,
+    WORKSPACES_MANAGE,
+    DIRECTORY_SYNC_MANAGE,
     MODELS_MANAGE,
     REVIEWS_MANAGE,
     RESOURCES_PUBLISH,
@@ -154,7 +168,8 @@ def may_act_on(
     target: Collection[str],
     target_is_owner: bool,
 ) -> bool:
-    """Whether the actor may remove the target or move them between departments.
+    """Whether the actor may remove the target, move them between departments,
+    or change which user groups and workspaces they are in.
 
     Nobody acts on the owner. The owner acts on everyone else. Anyone else
     needs every point the target holds beyond a plain member's, and may not

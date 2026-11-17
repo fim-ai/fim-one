@@ -68,6 +68,14 @@ _CONFIG_KEYS: dict[str, dict[str, bool]] = {
         "username_claim": False,
         "email_claim": False,
         "name_claim": False,
+        # The claim that lists the person's groups; set, each sign-in lists
+        # them in the organization's user groups of the same names that this
+        # provider brought in.
+        "groups_claim": False,
+        # ``true``: a claimed name with no such group yet creates one.
+        "groups_auto_create": False,
+        # Only claimed names that start with this count.
+        "groups_prefix": False,
     },
     "cas": {
         "server_url": True,
@@ -85,6 +93,13 @@ _CONFIG_KEYS: dict[str, dict[str, bool]] = {
         "username_attr": False,
         "email_attr": False,
         "name_attr": False,
+        # Directory sync (``/api/orgs/{org_id}/directory-sync``).
+        "department_base_dn": False,
+        "group_base_dn": False,
+        "group_filter": False,
+        "group_member_attr": False,
+        "group_name_attr": False,
+        "external_id_attr": False,
     },
 }
 # The config keys that hold an address the server will call.
@@ -239,6 +254,12 @@ async def _clean_config(
             ) from exc
     if provider_type == "ldap":
         _check_ldap_config(cleaned)
+    if cleaned.get("groups_auto_create", "false") not in ("true", "false"):
+        raise AppError(
+            "identity_provider_config_invalid",
+            detail="groups_auto_create is true or false",
+            detail_args={"field": "groups_auto_create"},
+        )
     if provider_type == "oidc" and "scopes" in cleaned:
         if "openid" not in cleaned["scopes"].split():
             raise AppError(
@@ -265,6 +286,11 @@ def _check_ldap_config(cleaned: dict[str, str]) -> None:
             sso_ldap.check_single_filter(cleaned["active_filter"])
         except ValueError as exc:
             raise refuse("active_filter", str(exc)) from exc
+    if "group_filter" in cleaned:
+        try:
+            sso_ldap.check_single_filter(cleaned["group_filter"])
+        except ValueError as exc:
+            raise refuse("group_filter", str(exc)) from exc
     if cleaned.get("start_tls", "false") not in ("true", "false"):
         raise refuse("start_tls", "start_tls is true or false")
 
@@ -278,6 +304,18 @@ def _refuse_org_email_trust(org_id: str | None, email_trusted: bool | None) -> N
             detail="Only an instance-wide provider can be trusted for email addresses",
             detail_args={"field": "email_trusted"},
         )
+
+
+async def _lock_provider_org(db: AsyncSession, provider: IdentityProvider) -> None:
+    """Take the provider's organization lock, so that a change of the
+    provider and a directory sync or sign-in that writes groups for it
+    happen one after the other. Taken after the provider's row; the sync
+    and the sign-in take the organization's lock and read the provider
+    without locking it, so no cycle forms."""
+    if provider.org_id is not None:
+        from fim_one.web.api.org_structure import _lock_org
+
+        await _lock_org(db, provider.org_id)
 
 
 def require_ldap_client() -> None:
@@ -468,7 +506,9 @@ async def update_identity_provider(
     # the provider points cannot interleave (PostgreSQL). SQLite takes no
     # row lock; there the approval is checked again after it is written.
     provider = await _load(provider_id, current_user, db, for_update=True)
+    await _lock_provider_org(db, provider)
     before = _audited(provider)
+    had_groups_claim = bool((provider.config or {}).get("groups_claim"))
     is_admin = bool(current_user.is_admin)
     switching_on = False
     if is_admin:
@@ -563,8 +603,19 @@ async def update_identity_provider(
     changes = diff_changes(before, _audited(provider)) or {}
     if secret_changed:
         changes["secret"] = {"changed": True}
+    detail = None
+    if had_groups_claim and not (provider.config or {}).get("groups_claim"):
+        # The claim no longer decides groups: what it put people in goes.
+        from fim_one.web.services.directory_sync import drop_provider_listings
+
+        detail = f"group listings removed: {await drop_provider_listings(db, provider.id)}"
     await _record(
-        db, current_user, actions.IDENTITY_PROVIDER_UPDATE, provider, changes=changes or None
+        db,
+        current_user,
+        actions.IDENTITY_PROVIDER_UPDATE,
+        provider,
+        changes=changes or None,
+        detail=detail,
     )
     await db.commit()
     await db.refresh(provider)
@@ -583,6 +634,11 @@ async def delete_identity_provider(
     a password reset by emailed code to get back in.
     """
     provider = await _load(provider_id, current_user, db)
+    await _lock_provider_org(db, provider)
+    from fim_one.web.services.directory_sync import drop_provider_listings
+
+    # Group and workspace listings it made go with it; the groups stay.
+    listings = await drop_provider_listings(db, provider.id)
     links = await db.scalar(
         select(func.count())
         .select_from(ExternalIdentity)
@@ -598,7 +654,10 @@ async def delete_identity_provider(
         current_user,
         actions.IDENTITY_PROVIDER_DELETE,
         provider,
-        detail=f"type={provider.provider_type}; links removed: {links or 0}",
+        detail=(
+            f"type={provider.provider_type}; links removed: {links or 0}; "
+            f"group listings removed: {listings}"
+        ),
     )
     await db.delete(provider)
     await db.commit()

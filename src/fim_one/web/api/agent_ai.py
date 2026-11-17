@@ -16,6 +16,7 @@ from fim_one.core.utils import get_language_directive
 from fim_one.core.audit import actions
 from fim_one.db import get_session
 from fim_one.web.audit_events import record_resource, record_resource_change, snapshot
+from fim_one.web.services import agent_versions
 from fim_one.web.auth import get_current_user
 from fim_one.web.services.quota_enforcer import get_metered_user
 from fim_one.core.model.structured import structured_llm_call
@@ -276,6 +277,8 @@ async def ai_create_agent(
     await record_resource(
         db, current_user, actions.AGENT_CREATE, "agent", agent, detail="drafted by the AI builder"
     )
+    await db.flush()
+    await agent_versions.record_version(db, agent, source=agent_versions.SOURCE_CREATE)
     await db.commit()
 
     result = await db.execute(select(Agent).where(Agent.id == agent.id))
@@ -300,6 +303,7 @@ async def ai_refine_agent(
     """Refine an existing agent using AI instruction."""
     agent = await _get_owned_agent(agent_id, current_user.id, db)
     before = snapshot(agent, AGENT_AUDITED_FIELDS)
+    before_version = agent_versions.agent_snapshot(agent)
     lang_directive = get_language_directive(current_user.preferred_language)
 
     resources_ctx = await _build_available_resources_context(current_user.id, db)
@@ -362,6 +366,10 @@ async def ai_refine_agent(
         before,
         detail="by the AI builder",
     )
+    if modified_fields:
+        await agent_versions.record_version(
+            db, agent, source=agent_versions.SOURCE_UPDATE, before=before_version
+        )
     await db.commit()
     result = await db.execute(select(Agent).where(Agent.id == agent.id))
     agent = result.scalar_one()

@@ -227,6 +227,7 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("DELETE", "/api/agents/{agent_id}"): ("agent.delete",),
     ("PUT", "/api/agents/{agent_id}"): ("agent.update",),
     ("POST", "/api/agents/{agent_id}/ai/refine"): ("agent.update",),
+    ("POST", "/api/agents/{agent_id}/copy-to-org"): ("agent.create", "review_log:submitted"),
     ("POST", "/api/agents/{agent_id}/fork"): ("agent.create",),
     ("POST", "/api/agents/{agent_id}/publish"): ("review_log:submitted", "org.resource_scope_change"),
     ("POST", "/api/agents/{agent_id}/resubmit"): ("review_log:resubmitted",),
@@ -234,6 +235,7 @@ AUDITED: dict[Route, tuple[str, ...]] = {
         "review_log:unpublished",
         "agent.unpublish_by_admin",
     ),
+    ("POST", "/api/agents/{agent_id}/versions/{version_id}/restore"): ("agent.update",),
     ("POST", "/api/auth/2fa/backup-codes"): ("auth.backup_codes_regenerate",),
     ("POST", "/api/auth/2fa/disable"): ("auth.two_factor_disable",),
     ("POST", "/api/auth/2fa/enable"): ("auth.two_factor_enable",),
@@ -353,6 +355,11 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("PATCH", "/api/orgs/{org_id}/units/{unit_id}"): ("org.unit_update",),
     ("POST", "/api/orgs/{org_id}/units/{unit_id}/move"): ("org.unit_move",),
     ("DELETE", "/api/orgs/{org_id}/units/{unit_id}"): ("org.unit_delete",),
+    ("PUT", "/api/orgs/{org_id}/units/{unit_id}/members/{user_id}"): ("org.unit_member_add",),
+    ("DELETE", "/api/orgs/{org_id}/units/{unit_id}/members/{user_id}"): (
+        "org.unit_member_remove",
+    ),
+    ("POST", "/api/orgs/{org_id}/directory-sync"): ("org.directory_sync",),
     ("POST", "/api/orgs/{org_id}/roles"): ("org.role_create",),
     ("PUT", "/api/orgs/{org_id}/roles/{role_id}"): ("org.role_update",),
     ("DELETE", "/api/orgs/{org_id}/roles/{role_id}"): ("org.role_delete",),
@@ -804,6 +811,7 @@ UNRECORDED_SCRIPTS = ("scripts/seed_workflow_examples.py", "scripts/smoke_feishu
 # reach the route with a request that succeeds and writes a row of each
 # listed action (``test_route_proofs.py``).
 PROOF_TESTS = (
+    "tests/test_agent_versions.py",
     "tests/test_alert_webhooks.py",
     "tests/test_asset_bundle.py",
     "tests/test_audit_account.py",
@@ -827,6 +835,7 @@ PROOF_TESTS = (
     "tests/test_identity_providers_api.py",
     "tests/test_kb_document_access.py",
     "tests/test_org_structure.py",
+    "tests/test_org_groups_workspaces.py",
     "tests/test_sso_sign_in.py",
     "tests/test_sso_logout.py",
     "tests/test_sso_ldap.py",
