@@ -86,7 +86,11 @@ const FIELDS: Record<
       { key: "email_claim", label: "fieldEmailClaim" },
       { key: "name_claim", label: "fieldNameClaim" },
     ],
-    directory: [{ key: "groups_claim", label: "fieldGroupsClaim" }],
+    directory: [
+      { key: "groups_claim", label: "fieldGroupsClaim" },
+      { key: "groups_prefix", label: "fieldGroupsPrefix" },
+      { key: "groups_auto_create", label: "fieldGroupsAutoCreate" },
+    ],
   },
   cas: {
     main: [
@@ -471,9 +475,17 @@ function ProviderFormDialog({
                   </p>
                 </div>
                 {fields.directory.map((field) =>
-                  textField(field.key, t(field.label), form.config[field.key] ?? "", (value) =>
-                    changeConfig(field.key, value),
-                  ),
+                  field.key === "groups_auto_create"
+                    ? switchField(
+                        "idp-groups-auto-create",
+                        t(field.label),
+                        t("fieldGroupsAutoCreateHint"),
+                        form.config[field.key] === "true",
+                        (checked) => changeConfig(field.key, checked ? "true" : ""),
+                      )
+                    : textField(field.key, t(field.label), form.config[field.key] ?? "", (value) =>
+                        changeConfig(field.key, value),
+                      ),
                 )}
               </div>
             )}
@@ -656,6 +668,7 @@ export function IdentityProvidersManager({
     try {
       const result = await orgApi.directorySync(orgId, target.id)
       toast.success(tOrg("directorySyncDone", { ...result }))
+      if (result.dn_ids > 0) toast.warning(tOrg("directorySyncDnIds", { count: result.dn_ids }))
     } catch (err) {
       toast.error(getErrorMessage(err, tError))
     } finally {

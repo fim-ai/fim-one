@@ -2507,6 +2507,8 @@ export interface DirectorySyncResult {
   added: number
   removed: number
   skipped: number
+  /** Units or groups matched by DN because the stable ID attribute had no value. */
+  dn_ids: number
 }
 
 export interface OrgRole {

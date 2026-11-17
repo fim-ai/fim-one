@@ -329,6 +329,7 @@
   "directorySyncDescription": "Departments and groups are read from \"{name}\" and brought into this organization. Members linked to this directory are placed and listed to match. Nothing is deleted: a department or group the directory no longer has is marked inactive and keeps its limits.",
   "directorySyncConfirm": "Sync",
   "directorySyncDone": "Synced: {created} created, {renamed} renamed, {moved} moved, {deactivated} inactive, {placed} placed, {added} listed, {removed} unlisted",
+  "directorySyncDnIds": "{count} units or groups have no value for the stable ID attribute and are matched by their DN: renaming or moving one in the directory makes it a new unit at the next sync.",
   "directorySyncFailed": "Could not sync the directory",
   "modelLimits": "Model limits",
   "modelLimitsTitle": "Model limits",
