@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -318,5 +318,316 @@ async def reject_resource(
             "resource_type": body.resource_type,
             "resource_id": body.resource_id,
             "publish_status": "rejected",
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
+# Review through an outside approval system (``fim_one.web.review_webhook``)
+# ---------------------------------------------------------------------------
+
+
+class ReviewWebhookUpdate(BaseModel):
+    url: str
+    # A new secret is made when the organization has none, or when asked.
+    rotate_secret: bool = False
+
+
+async def _org_for_review(org_id: str, db: AsyncSession) -> Any:
+    from fim_one.db.models.organization import Organization
+
+    org = (
+        await db.execute(select(Organization).where(Organization.id == org_id))
+    ).scalar_one_or_none()
+    if org is None:
+        raise AppError("org_not_found", status_code=404)
+    return org
+
+
+async def _webhook_view(org: Any, db: AsyncSession, secret: str | None = None) -> dict[str, Any]:
+    from fim_one.web.review_webhook import callback_url
+
+    configured_by = None
+    if org.review_webhook_configured_by:
+        configured_by = (
+            await db.execute(
+                select(User.username).where(User.id == org.review_webhook_configured_by)
+            )
+        ).scalar_one_or_none()
+    at = org.review_webhook_configured_at
+    if at is not None and at.tzinfo is None:
+        # SQLite gives the stored value back without its zone; it is UTC.
+        at = at.replace(tzinfo=UTC)
+    view: dict[str, Any] = {
+        "configured": bool(org.review_webhook_url),
+        "has_secret": bool(org.review_webhook_secret),
+        "callback_url": callback_url(org.id),
+        "configured_by": configured_by,
+        "configured_at": at.isoformat() if at is not None else None,
+    }
+    if secret is not None:
+        # Shown once, when it is made.
+        view["secret"] = secret
+    return view
+
+
+async def _validated_review_url(url: str) -> str:
+    from fim_one.web.api.admin_alert_webhooks import _validated_url
+
+    try:
+        return await _validated_url(url)
+    except AppError as exc:
+        code = (
+            "review_webhook_url_not_allowed"
+            if exc.error_code == "alert_webhook_url_not_allowed"
+            else "review_webhook_url_invalid"
+        )
+        raise AppError(code, status_code=400) from None
+
+
+@router.get("/webhook", response_model=ApiResponse)
+async def get_review_webhook(
+    org_id: str,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Whether the organization's reviews go to an outside system (never the address)."""
+    await _check_review_permission(org_id, current_user, db)
+    return ApiResponse(data=await _webhook_view(await _org_for_review(org_id, db), db))
+
+
+@router.put("/webhook", response_model=ApiResponse)
+async def put_review_webhook(
+    org_id: str,
+    body: ReviewWebhookUpdate,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Send the organization's review requests to *url* (https, a public host).
+
+    The answer carries the signing secret once, when one is made.
+    """
+    from fim_one.core.audit import actions
+    from fim_one.core.audit import writer as audit
+    from fim_one.web.review_webhook import new_secret
+
+    await _check_review_permission(org_id, current_user, db)
+    org = await _org_for_review(org_id, db)
+    url = await _validated_review_url(body.url)
+    secret: str | None = None
+    if body.rotate_secret or not org.review_webhook_secret:
+        secret = new_secret()
+        org.review_webhook_secret = secret
+        # Whoever made the secret is the reviewer the callbacks are trusted
+        # for. Changing only the address leaves both as they are: a secret
+        # made by someone who has since left stays refused until rotated.
+        org.review_webhook_configured_by = current_user.id
+        org.review_webhook_configured_at = datetime.now(UTC)
+    org.review_webhook_url = url
+    await audit.record(
+        actions.ORG_UPDATE,
+        actor=audit.actor_of(current_user),
+        org_id=org_id,
+        target_type="organization",
+        target_id=org_id,
+        target_label=org.name,
+        changes={
+            "review_webhook_url": {"changed": True},
+            **({"review_webhook_secret": {"changed": True}} if secret else {}),
+        },
+        db=db,
+    )
+    await db.commit()
+    view = await _webhook_view(org, db, secret)
+    # The secret still belongs to someone else: said, not forced.
+    view["secret_made_by_other"] = (
+        secret is None and org.review_webhook_configured_by != current_user.id
+    )
+    return ApiResponse(data=view)
+
+
+@router.delete("/webhook", response_model=ApiResponse)
+async def delete_review_webhook(
+    org_id: str,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Stop sending review requests out; reviews stay in the portal."""
+    from fim_one.core.audit import actions
+    from fim_one.core.audit import writer as audit
+
+    await _check_review_permission(org_id, current_user, db)
+    org = await _org_for_review(org_id, db)
+    if org.review_webhook_url or org.review_webhook_secret:
+        org.review_webhook_url = None
+        org.review_webhook_secret = None
+        org.review_webhook_configured_by = None
+        org.review_webhook_configured_at = None
+        await audit.record(
+            actions.ORG_UPDATE,
+            actor=audit.actor_of(current_user),
+            org_id=org_id,
+            target_type="organization",
+            target_id=org_id,
+            target_label=org.name,
+            changes={
+                "review_webhook_url": {"changed": True},
+                "review_webhook_secret": {"changed": True},
+            },
+            db=db,
+        )
+        await db.commit()
+    return ApiResponse(data=await _webhook_view(org, db))
+
+
+callback_router = APIRouter(prefix="/api/review-callbacks", tags=["reviews"])
+
+# Longest callback body read.
+_CALLBACK_MAX_BYTES = 16_384
+
+
+class ReviewCallback(BaseModel):
+    # The request's id, sent back as it came.
+    delivery_id: str
+    resource_type: str
+    resource_id: str
+    decision: str  # "approve" | "reject"
+    note: str | None = None
+    reviewer: str | None = None
+
+
+async def _bounded_body(request: Request) -> bytes:
+    """The request body, refused (413) past :data:`_CALLBACK_MAX_BYTES` without reading on."""
+    declared = request.headers.get("content-length")
+    if declared is not None:
+        try:
+            if int(declared) > _CALLBACK_MAX_BYTES:
+                raise AppError("review_callback_too_large", status_code=413)
+        except ValueError:
+            raise AppError("review_callback_invalid", status_code=400) from None
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > _CALLBACK_MAX_BYTES:
+            raise AppError("review_callback_too_large", status_code=413)
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+async def _configurer_may_review(org: Any, db: AsyncSession) -> bool:
+    """Whether the person who set the webhook up is active and may still manage reviews."""
+    user_id = org.review_webhook_configured_by
+    if not user_id:
+        return False
+    user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    if user is None or not user.is_active:
+        return False
+    try:
+        await _check_review_permission(org.id, user, db)
+    except HTTPException:
+        return False
+    return True
+
+
+@callback_router.post("/{org_id}", response_model=ApiResponse)
+async def review_callback(
+    org_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """An outside approval system's decision on a resource waiting for review.
+
+    Signed like the request it answers (``X-FIM-Timestamp``,
+    ``X-FIM-Signature``) with the organization's webhook secret. 401 when
+    the organization has no webhook, the signature does not match or the
+    timestamp is too old; 409 when the resource is no longer pending.
+    """
+    from fim_one.core.audit import writer as audit
+    from fim_one.core.audit.events import Actor
+    from fim_one.web.alerts import SIGNATURE_HEADER, TIMESTAMP_HEADER
+    from fim_one.web.review_webhook import verify_signature
+
+    raw = await _bounded_body(request)
+    from fim_one.db.models.organization import Organization
+
+    org = (
+        await db.execute(select(Organization).where(Organization.id == org_id))
+    ).scalar_one_or_none()
+    secret = org.review_webhook_secret if org is not None else None
+    if not secret or not verify_signature(
+        secret,
+        request.headers.get(TIMESTAMP_HEADER),
+        raw,
+        request.headers.get(SIGNATURE_HEADER),
+    ):
+        # One answer for an unknown organization, no webhook and a bad
+        # signature: the caller learns nothing about which it was.
+        raise AppError("review_callback_unauthorized", status_code=401)
+    # The secret is trusted while the person who set it up may still review.
+    if not await _configurer_may_review(org, db):
+        raise AppError("review_callback_unauthorized", status_code=401)
+    try:
+        body = ReviewCallback.model_validate_json(raw)
+    except ValueError:
+        raise AppError("review_callback_invalid", status_code=422) from None
+    if body.decision not in ("approve", "reject"):
+        raise AppError("review_callback_invalid", status_code=422)
+
+    model = _get_model(body.resource_type)
+    resource = (
+        await db.execute(
+            select(model).where(model.id == body.resource_id, model.org_id == org_id)
+        )
+    ).scalar_one_or_none()
+    if resource is None:
+        raise AppError("resource_not_found", status_code=404)
+    if resource.publish_status != "pending_review":
+        raise AppError(
+            "not_pending_review", status_code=409, detail="Resource is not pending review"
+        )
+    from fim_one.web.review_webhook import claim_delivery
+
+    if not await claim_delivery(
+        db,
+        org_id=org_id,
+        resource_type=body.resource_type,
+        resource_id=body.resource_id,
+        delivery_id=body.delivery_id,
+    ):
+        # Answered already, or an answer to an earlier request of a
+        # resource that was resubmitted or edited since.
+        raise AppError(
+            "review_delivery_not_current",
+            status_code=409,
+            detail="This decision answers a review request that is no longer open",
+        )
+    status = "approved" if body.decision == "approve" else "rejected"
+    note = (body.note or "")[:2000] or None
+    resource.publish_status = status
+    resource.reviewed_by = None
+    resource.reviewed_at = datetime.now(UTC)
+    resource.review_note = note
+    reviewer = (body.reviewer or "").strip()[:80]
+    await audit.record_review(
+        db,
+        org_id=org_id,
+        resource_type=body.resource_type,
+        resource_id=body.resource_id,
+        resource_name=resource.name,
+        action=status,
+        actor=Actor(
+            user_id=None,
+            label=f"{reviewer} (external)" if reviewer else "external reviewer",
+            kind="external",
+        ),
+        note=note,
+    )
+    await db.commit()
+    return ApiResponse(
+        data={
+            "resource_type": body.resource_type,
+            "resource_id": body.resource_id,
+            "publish_status": status,
         }
     )

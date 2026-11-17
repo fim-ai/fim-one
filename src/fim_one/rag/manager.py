@@ -83,6 +83,23 @@ def _queue_record(**record: Any) -> None:
         )
 
 
+async def _owner_for_caller(db: Any, kb_id: str, caller_user_id: str | None) -> str | None:
+    """The owner of *kb_id* when *caller_user_id* may read it (see
+    :meth:`KnowledgeBaseManager._resolve_owner_for_caller`)."""
+    from sqlalchemy import select
+
+    from fim_one.db.models.knowledge_base import KnowledgeBase
+
+    owner_id: str | None = (
+        await db.execute(select(KnowledgeBase.user_id).where(KnowledgeBase.id == kb_id))
+    ).scalar_one_or_none()
+    if owner_id is None:
+        return None  # KB does not exist
+    if caller_user_id is None or owner_id == caller_user_id:
+        return owner_id  # system caller or owner
+    return None  # KBs are not shareable — strangers get nothing
+
+
 class KnowledgeBaseManager:
     """Orchestrate the RAG pipeline for a knowledge base.
 
@@ -208,22 +225,31 @@ class KnowledgeBaseManager:
         an empty result rather than a wrong-path lookup. Knowledge bases are
         not shareable, so no other caller is ever granted access.
         """
-        from sqlalchemy import select
-
         from fim_one.db import create_session
-        from fim_one.db.models.knowledge_base import KnowledgeBase
 
         async with create_session() as db:
-            owner_id = (
-                await db.execute(
-                    select(KnowledgeBase.user_id).where(KnowledgeBase.id == kb_id)
-                )
-            ).scalar_one_or_none()
+            return await _owner_for_caller(db, kb_id, caller_user_id)
+
+    @staticmethod
+    async def _resolve_access(
+        kb_id: str, caller_user_id: str | None, viewer_id: str | None
+    ) -> tuple[str | None, frozenset[str]]:
+        """``(owner id, documents hidden from the viewer)`` in one session.
+
+        The owner id is as :meth:`_resolve_owner_for_caller` gives it; with
+        none, nothing is hidden because nothing is read.
+        """
+        from fim_one.db import create_session
+        from fim_one.rag.document_access import hidden_document_ids
+
+        async with create_session() as db:
+            owner_id = await _owner_for_caller(db, kb_id, caller_user_id)
             if owner_id is None:
-                return None  # KB does not exist
-            if caller_user_id is None or owner_id == caller_user_id:
-                return owner_id  # system caller or owner
-            return None  # KBs are not shareable — strangers get nothing
+                return None, frozenset()
+            hidden = await hidden_document_ids(
+                db, kb_id, owner_id=owner_id, viewer_id=viewer_id
+            )
+        return owner_id, hidden
 
     async def retrieve(
         self,
@@ -234,6 +260,7 @@ class KnowledgeBaseManager:
         top_k: int = 5,
         mode: str = "hybrid",
         entry: str = "agent",
+        viewer_id: str | None = None,
     ) -> list[Document]:
         """Retrieve documents from a knowledge base.
 
@@ -253,36 +280,52 @@ class KnowledgeBaseManager:
             entry: Where the search came from, for the retrieval event:
                 ``agent`` (a retrieval tool), ``workflow``, ``kb_test`` or
                 ``kb_chat``.
+            viewer_id: The person the search is for: the one chatting with
+                an agent, a workflow's runner, the user of an embedded chat
+                or an API key. Documents limited to others are left out
+                (:mod:`fim_one.rag.document_access`). ``None`` (nobody
+                known) retrieves only the documents that are not limited.
 
         Returns:
             List of relevant Document objects (empty if the caller cannot see
             the KB or it does not exist).
         """
-        owner_id = await self._resolve_owner_for_caller(kb_id, user_id)
+        owner_id, hidden = await self._resolve_access(kb_id, user_id, viewer_id)
         if owner_id is None:
             return []
 
         retriever: BaseRetriever
         if mode == "dense":
             retriever = DenseRetriever(
-                self._store, self._embedding, kb_id=kb_id, user_id=owner_id
+                self._store, self._embedding, kb_id=kb_id, user_id=owner_id,
+                exclude_document_ids=hidden,
             )
         elif mode == "fts":
             retriever = FTSRetriever(
-                self._store, kb_id=kb_id, user_id=owner_id
+                self._store, kb_id=kb_id, user_id=owner_id,
+                exclude_document_ids=hidden,
             )
         else:
             dense = DenseRetriever(
-                self._store, self._embedding, kb_id=kb_id, user_id=owner_id
+                self._store, self._embedding, kb_id=kb_id, user_id=owner_id,
+                exclude_document_ids=hidden,
             )
             sparse = FTSRetriever(
-                self._store, kb_id=kb_id, user_id=owner_id
+                self._store, kb_id=kb_id, user_id=owner_id,
+                exclude_document_ids=hidden,
             )
             retriever = HybridRetriever(
                 dense, sparse, reranker=self._reranker
             )
 
         documents = await retriever.retrieve(query, top_k=top_k)
+        if hidden:
+            # The store filters before searching; this catches a chunk
+            # that came back anyway (one with no document id among them).
+            documents = [
+                doc for doc in documents
+                if doc.metadata.get("document_id") and doc.metadata["document_id"] not in hidden
+            ]
         # Recorded in the background: the caller may be inside a write
         # transaction of its own (SQLite then makes any other writer wait),
         # and a search does not wait for its record.

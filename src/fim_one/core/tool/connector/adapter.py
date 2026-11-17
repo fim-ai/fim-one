@@ -347,7 +347,12 @@ class ConnectorToolAdapter(BaseTool):
         creds = self._auth_credentials
         cfg = self._auth_config
 
-        if self._auth_type == "bearer":
+        if self._auth_type == "oauth2":
+            # The access token of whoever authorized (core/assembly/credentials).
+            token = creds.get("token")
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
+        elif self._auth_type == "bearer":
             token = creds.get("default_token") or creds.get("token")
             if token:
                 prefix = cfg.get("token_prefix", "Bearer")

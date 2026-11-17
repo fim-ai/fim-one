@@ -623,6 +623,7 @@ class TestMcpServerSettings:
             "allow_fallback": {"from": None, "to": False},
             "transport": {"from": None, "to": "streamable_http"},
             "url": {"from": None, "to": "https://mcp.example.test/mcp"},
+            "auth_type": {"from": None, "to": "none"},
             "headers": {"changed": True},
         }
         world.assert_absent(created, header, "mcp-owner-0123456789abcdef")

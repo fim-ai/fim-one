@@ -33,6 +33,7 @@ from fim_one.web.exceptions import AppError
 from fim_one.web.deps import get_embedding, get_kb_manager
 from fim_one.db.models import KBDocument, KBOverview, KnowledgeBase, User
 from fim_one.rag import overview as kb_overview
+from fim_one.rag.document_access import normalize_scope, scope_entries, unknown_scope_entries
 from fim_one.rag.retrieval_log import MAX_WINDOW_DAYS, retrieval_stats
 from fim_one.web.schemas.common import ApiResponse, PaginatedResponse
 from fim_one.web.schemas.knowledge_base import (
@@ -42,6 +43,7 @@ from fim_one.web.schemas.knowledge_base import (
     ImportUrlsRequest,
     ImportUrlsResponse,
     KBCreate,
+    KBDocumentAccessScope,
     KBDocumentResponse,
     KBResponse,
     KBRetrieveRequest,
@@ -103,8 +105,28 @@ def _doc_to_response(doc: KBDocument) -> KBDocumentResponse:
         status=doc.status,
         error_message=doc.failure_message,
         vision_notice=doc.vision_notice,
+        access_scope=_scope_response(doc.access_scope),
         created_at=doc.created_at.isoformat() if doc.created_at else "",
     )
+
+
+def _scope_response(scope: Any) -> KBDocumentAccessScope | None:
+    entries = scope_entries(scope)
+    if entries is None:
+        return None
+    return KBDocumentAccessScope(unit_ids=entries[0], user_ids=entries[1])
+
+
+def _scope_summary(scope: Any) -> dict[str, Any]:
+    """What an audit record shows of a scope: limited or not, and the ids."""
+    entries = scope_entries(scope)
+    if entries is None:
+        return {"limited": False, "unit_ids": None, "user_ids": None}
+    return {
+        "limited": True,
+        "unit_ids": ", ".join(entries[0]) or None,
+        "user_ids": ", ".join(entries[1]) or None,
+    }
 
 
 async def _get_owned_kb(
@@ -888,6 +910,98 @@ async def _get_owned_doc(
     return kb, doc
 
 
+async def _owned_document(kb_id: str, doc_id: str, user_id: str, db: AsyncSession) -> tuple[KnowledgeBase, KBDocument]:
+    kb = await _get_owned_kb(kb_id, user_id, db)
+    doc = (
+        await db.execute(
+            select(KBDocument).where(KBDocument.id == doc_id, KBDocument.kb_id == kb_id)
+        )
+    ).scalar_one_or_none()
+    if doc is None:
+        raise AppError("document_not_found", status_code=404)
+    return kb, doc
+
+
+async def _store_scope(
+    db: AsyncSession, user: User, kb: KnowledgeBase, doc: KBDocument, scope: Any
+) -> ApiResponse:
+    """Store *scope* on *doc*, record the change when there is one, and answer."""
+    from types import SimpleNamespace
+
+    from fim_one.core.audit.redact import diff_changes
+    from fim_one.web.audit_events import record_resource as record_target
+
+    before = doc.access_scope
+    doc.access_scope = scope
+    changes = diff_changes(_scope_summary(before), _scope_summary(scope))
+    if changes:
+        await record_target(
+            db,
+            user,
+            actions.KB_DOCUMENT_ACCESS_UPDATE,
+            "kb_document",
+            SimpleNamespace(id=doc.id, name=doc.filename),
+            org_id=kb.org_id,
+            changes=changes,
+            detail=f"knowledge_base={kb.id}",
+        )
+    await db.commit()
+    await db.refresh(doc)
+    return ApiResponse(data=_doc_to_response(doc).model_dump())
+
+
+@router.put("/{kb_id}/documents/{doc_id}/access", response_model=ApiResponse)
+async def update_document_access(
+    kb_id: str,
+    doc_id: str,
+    body: KBDocumentAccessScope,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Limit who may retrieve the document. Owner only.
+
+    Only the owner, the listed people and the members of the listed units
+    retrieve it: a department with the departments below it, a group or a
+    workspace with the people it lists. Both lists empty leaves the owner
+    only; ``DELETE`` removes the limit. A unit must be an active one of an
+    organization the owner is in, and a person must be a member of one;
+    ids already in the limit are kept as they are (400
+    ``invalid_access_scope`` names the others).
+    """
+    kb, doc = await _owned_document(kb_id, doc_id, current_user.id, db)
+    bad_units, bad_users = await unknown_scope_entries(
+        db,
+        owner_id=kb.user_id,
+        unit_ids=body.unit_ids,
+        user_ids=body.user_ids,
+        kept=doc.access_scope,
+    )
+    if bad_units or bad_users:
+        raise AppError(
+            "invalid_access_scope",
+            status_code=400,
+            detail="Some units or people cannot be chosen: "
+            + ", ".join([*bad_units, *bad_users]),
+            detail_args={"ids": ", ".join([*bad_units, *bad_users])},
+        )
+    return await _store_scope(
+        db, current_user, kb, doc, normalize_scope(body.unit_ids, body.user_ids)
+    )
+
+
+@router.delete("/{kb_id}/documents/{doc_id}/access", response_model=ApiResponse)
+async def remove_document_access(
+    kb_id: str,
+    doc_id: str,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Remove the document's limit: everyone who can use the knowledge base
+    (through an agent or a workflow it is bound to) retrieves it again. Owner only."""
+    kb, doc = await _owned_document(kb_id, doc_id, current_user.id, db)
+    return await _store_scope(db, current_user, kb, doc, None)
+
+
 @router.get("/{kb_id}/documents/{doc_id}/chunks", response_model=PaginatedResponse)
 async def list_chunks(
     kb_id: str,
@@ -1090,6 +1204,7 @@ async def retrieve_from_kb(
         top_k=body.top_k,
         mode=kb.retrieval_mode,
         entry="kb_test",
+        viewer_id=current_user.id,
     )
 
     results = [
@@ -1434,6 +1549,7 @@ async def kb_ai_chat(
                 top_k=5,
                 mode=kb.retrieval_mode,
                 entry="kb_chat",
+                viewer_id=current_user.id,
             )
             if not documents:
                 return {

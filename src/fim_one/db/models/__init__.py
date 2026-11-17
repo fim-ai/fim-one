@@ -26,6 +26,7 @@ from .conversation import Conversation
 from .conversation_event import ConversationEvent
 from .email_verification import EmailVerification
 from .embed import EmbedGrant, EmbedKey
+from .review_webhook_delivery import ReviewWebhookDelivery
 from .invite_code import InviteCode
 from .ip_rule import IpRule
 from .login_history import LoginHistory
@@ -41,6 +42,7 @@ from .model_config import ModelConfig
 from .model_provider import ModelGroup, ModelProvider, ModelProviderModel
 from .identity import ExternalIdentity, IdentityProvider
 from .oauth_binding import UserOAuthBinding
+from .oauth_token import OAuthToken
 from .organization import Organization, OrgMembership
 from .sensitive_word import SensitiveWord
 from .skill import Skill
@@ -74,6 +76,7 @@ __all__ = [
     "EmailVerification",
     "EmbedGrant",
     "EmbedKey",
+    "ReviewWebhookDelivery",
     "InviteCode",
     "IpRule",
     "KBDocument",
@@ -85,6 +88,7 @@ __all__ = [
     "MCPServerCredential",
     "Message",
     "NotificationPreference",
+    "OAuthToken",
     "ResourceSubscription",
     "ModelConfig",
     "ModelGroup",

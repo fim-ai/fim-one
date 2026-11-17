@@ -20,6 +20,7 @@ import {
   History,
   Key,
   KeyRound,
+  Waypoints,
   Layers,
   LayoutGrid,
   Loader2,
@@ -109,6 +110,7 @@ interface WorkflowToolbarProps {
   webhookConfigured?: boolean
   onApiKey?: () => void
   apiKeyConfigured?: boolean
+  onAccess?: () => void
   onSchedule?: () => void
   scheduleActive?: boolean
   onBatchRun?: () => void
@@ -157,6 +159,7 @@ export function WorkflowToolbar({
   webhookConfigured = false,
   onApiKey,
   apiKeyConfigured = false,
+  onAccess,
   onSchedule,
   scheduleActive = false,
   onBatchRun,
@@ -164,6 +167,7 @@ export function WorkflowToolbar({
   envVarsConfigured = false,
 }: WorkflowToolbarProps) {
   const t = useTranslations("workflows")
+  const tp = useTranslations("publishing")
   const to = useTranslations("organizations")
   const tc = useTranslations("common")
   const [isEditing, setIsEditing] = useState(false)
@@ -558,6 +562,12 @@ export function WorkflowToolbar({
                   )}
                 </span>
                 {t("apiKeyMenuItem")}
+              </DropdownMenuItem>
+            )}
+            {onAccess && (
+              <DropdownMenuItem onClick={onAccess}>
+                <Waypoints className="h-4 w-4" />
+                {tp("accessMenuItem")}
               </DropdownMenuItem>
             )}
 

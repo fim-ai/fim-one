@@ -41,6 +41,7 @@ import { WebhookConfigDialog } from "@/components/workflows/webhook-config-dialo
 import { ApiKeyDialog } from "@/components/workflows/api-key-dialog"
 import { ScheduleDialog } from "@/components/workflows/schedule-dialog"
 import { BatchRunDialog } from "@/components/workflows/batch-run-dialog"
+import { ACCESS_PARAM, AccessDialog } from "@/components/shared/access-dialog"
 import { emptyBlueprint, startChecksInputs, startVariablesOf } from "@/components/workflows/editor-page/blueprint-derived"
 import { useLeaveGuard } from "@/components/workflows/editor-page/use-leave-guard"
 import { useOpenPanels } from "@/components/workflows/editor-page/use-open-panels"
@@ -85,6 +86,12 @@ export default function WorkflowEditorPage() {
 
   // --- State, one hook per concern ---
   const panels = useOpenPanels<EditorPanel>()
+  // The access dialog is open while ``?access=<tab>`` is in the URL.
+  const openAccess = useCallback(() => {
+    const next = new URLSearchParams(searchParams.toString())
+    next.set(ACCESS_PARAM, "api")
+    router.replace(`/workflows/${workflowId}?${next}`, { scroll: false })
+  }, [router, searchParams, workflowId])
   const validation = useWorkflowValidation(workflowId, blueprintRef, editorRef)
   const readCanvas = useCallback(() => editorRef.current?.getBlueprint() ?? null, [])
   const doc = useWorkflowDocument({
@@ -287,6 +294,7 @@ export default function WorkflowEditorPage() {
         webhookConfigured={!!workflow.webhook_url}
         onApiKey={panels.opener("apiKey")}
         apiKeyConfigured={!!workflow.has_api_key}
+        onAccess={openAccess}
         onSchedule={panels.opener("schedule")}
         scheduleActive={scheduleActive}
         onStatusChange={doc.changeStatus}
@@ -518,6 +526,8 @@ export default function WorkflowEditorPage() {
         onOpenChange={panels.setter("apiKey")}
         onApiKeyChanged={handleApiKeyChanged}
       />
+
+      <AccessDialog kind="workflows" id={workflowId} name={workflow.name} />
 
       {/* Schedule Config Dialog */}
       <ScheduleDialog

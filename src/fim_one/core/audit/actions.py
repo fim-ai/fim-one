@@ -249,6 +249,10 @@ CONNECTOR_CREDENTIAL_SET = "connector.credential_set"
 CONNECTOR_CREDENTIAL_DELETE = "connector.credential_delete"
 MCP_SERVER_CREDENTIAL_SET = "mcp_server.credential_set"
 MCP_SERVER_CREDENTIAL_DELETE = "mcp_server.credential_delete"
+# A user authorized a connector or an MCP server with OAuth 2, or revoked
+# that authorization. Neither record holds a token.
+OAUTH_AUTHORIZE = "oauth.authorize"
+OAUTH_REVOKE = "oauth.revoke"
 # The encrypted env vars of a workflow were replaced.
 WORKFLOW_ENV_UPDATE = "workflow.env_update"
 
@@ -300,6 +304,9 @@ MCP_SERVER_UNPUBLISH_BY_ADMIN = "mcp_server.unpublish_by_admin"
 KB_CREATE = "kb.create"
 KB_UPDATE = "kb.update"
 KB_DELETE = "kb.delete"
+# Who may retrieve one document of a knowledge base: the departments and
+# people it is limited to, or no limit.
+KB_DOCUMENT_ACCESS_UPDATE = "kb.document_access_update"
 SKILL_CREATE = "skill.create"
 SKILL_UPDATE = "skill.update"
 SKILL_DELETE = "skill.delete"

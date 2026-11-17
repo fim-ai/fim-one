@@ -559,10 +559,12 @@ class TestRecording:
         kb_id = await _kb(owner)
         manager = _manager(monkeypatch, [_doc(0.9)])
 
-        async def _resolve(_kb_id: str, _caller: str | None) -> str:
-            return owner.id
+        async def _resolve(
+            _kb_id: str, _caller: str | None, _viewer: str | None
+        ) -> tuple[str, frozenset[str]]:
+            return owner.id, frozenset()
 
-        monkeypatch.setattr(manager, "_resolve_owner_for_caller", _resolve)
+        monkeypatch.setattr(manager, "_resolve_access", _resolve)
         # No such knowledge base: the insert breaks the foreign key.
         found = await manager.retrieve("q", kb_id=str(uuid.uuid4()), user_id=owner.id)
         assert len(found) == 1

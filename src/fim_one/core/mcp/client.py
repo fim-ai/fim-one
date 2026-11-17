@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import logging
 from typing import Any
 
@@ -26,6 +27,50 @@ def _loggable_url(url: str) -> str:
     from fim_one.core.assembly.mcp_address import strip_url_secrets
 
     return strip_url_secrets(url) or ""
+
+
+def _status_hook(statuses: dict[str, int], name: str) -> Any:
+    """A response hook that keeps the latest HTTP status *name*'s connection got.
+
+    The transports turn an answer such as 401 into an error that no longer
+    carries its status; this is what tells "the server refused" from "the
+    server could not be reached" (``core.assembly.mcp_health``).
+    """
+
+    async def _record(response: Any) -> None:
+        code = getattr(response, "status_code", None)
+        if isinstance(code, int):
+            statuses[name] = code
+
+    return _record
+
+
+def _no_proxy_client(
+    headers: dict[str, str] | None = None,
+    timeout: Any = None,
+    auth: Any = None,
+    *,
+    on_response: Any = None,
+) -> Any:
+    """An HTTP client for the SSE transport that reads no proxy from the environment.
+
+    The SDK's default client honours ``HTTP(S)_PROXY`` and the operating
+    system's proxy settings, which would hand the request (and the credential
+    in its headers) to the proxy instead of the checked address.
+    """
+    import httpx2
+
+    kwargs: dict[str, Any] = {
+        "timeout": timeout if timeout is not None else httpx2.Timeout(30.0, read=300.0),
+        "trust_env": False,
+    }
+    if headers is not None:
+        kwargs["headers"] = headers
+    if auth is not None:
+        kwargs["auth"] = auth
+    if on_response is not None:
+        kwargs["event_hooks"] = {"response": [on_response]}
+    return httpx2.AsyncClient(**kwargs)
 
 
 def _tool_def_from_mcp(tool: Any) -> dict[str, Any]:
@@ -164,6 +209,12 @@ class MCPClient:
     def __init__(self) -> None:
         self._exit_stack = _Contexts()
         self._sessions: dict[str, Any] = {}  # name -> ClientSession
+        # name -> the latest HTTP status an SSE / Streamable HTTP connection got.
+        self.http_statuses: dict[str, int] = {}
+
+    def last_http_status(self, name: str) -> int | None:
+        """The latest HTTP status the connection to *name* received, if any."""
+        return self.http_statuses.get(name)
 
     # ------------------------------------------------------------------
     # Async context-manager support
@@ -382,7 +433,13 @@ class MCPClient:
         previous = self._sessions.get(name)
         try:
             read, write = await self._exit_stack.enter_async_context(
-                sse_client(url, headers=headers or {})
+                sse_client(
+                    url,
+                    headers=headers or {},
+                    httpx_client_factory=functools.partial(
+                        _no_proxy_client, on_response=_status_hook(self.http_statuses, name)
+                    ),
+                )
             )
             session: ClientSession = await self._exit_stack.enter_async_context(
                 ClientSession(read, write)
@@ -464,9 +521,13 @@ class MCPClient:
         # (30s default, 300s read) now live on an httpx2 client, which
         # we own for the life of the connection. The transport does not
         # close a client it was given.
+        # No proxy from the environment: it would receive the request, and the
+        # credential in its headers, in place of the checked address.
         http_client = httpx2.AsyncClient(
             headers=headers or {},
             timeout=httpx2.Timeout(30.0, read=300.0),
+            trust_env=False,
+            event_hooks={"response": [_status_hook(self.http_statuses, name)]},
         )
         mark = self._exit_stack.mark()
         previous = self._sessions.get(name)
