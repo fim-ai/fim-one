@@ -227,5 +227,22 @@
 
   "someFilesFailedUpload": "Some files failed to upload. Remove them or retry before sending.",
   "workflow_trigger_suspended": "This workflow's trigger key is suspended. Its owner can turn it back on.",
-  "security_notice_nothing_to_restore": "There is nothing kept to restore."
+  "security_notice_nothing_to_restore": "There is nothing kept to restore.",
+
+  "embed_key_invalid": "The embed key is not valid or is switched off.",
+  "embed_session_invalid": "The embedded session has ended. The application needs to open it again.",
+  "embed_signup_disabled": "This embed key may not create accounts. A platform administrator has to allow it.",
+  "embed_signup_limited": "Too many new accounts were created through this embed key in the last hour. Try again later.",
+  "embed_user_invalid": "The host user id is missing.",
+  "embed_permissions_invalid": "The declared permissions are not valid.",
+  "embed_token_required": "This request needs an embed token.",
+  "embed_token_route_denied": "An embed token can only be used by the embedded chat.",
+  "embed_conversation_required": "The embedded chat sends each message in a conversation.",
+  "embed_conversation_agent_mismatch": "This conversation belongs to another agent. Start a new conversation.",
+  "embed_key_not_found": "Embed key not found.",
+  "embed_key_agents_invalid": "Only agents shared in this organization can be bound.",
+  "embed_key_origin_invalid": "Enter an origin such as https://app.example.com, without a path.",
+  "embed_key_signup_requires_admin": "Only a platform administrator can allow an embed key to create accounts.",
+  "host_not_permitted": "The application this chat is embedded in does not allow this.",
+  "page_context_unsupported": "Page details can only be sent to the ReAct mode."
 }

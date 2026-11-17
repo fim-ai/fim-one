@@ -144,6 +144,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Initial token check on mount
   useEffect(() => {
+    // The embedded chat runs on its embed token only: a sign-in stored for
+    // the site is neither read nor refreshed there.
+    if (window.location.pathname.startsWith("/embed/")) {
+      setIsLoading(false)
+      return
+    }
     const token = localStorage.getItem(ACCESS_TOKEN_KEY)
     const savedUser = localStorage.getItem(USER_KEY)
     if (token && savedUser) {
