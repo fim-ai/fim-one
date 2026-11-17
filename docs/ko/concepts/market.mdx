@@ -1,20 +1,20 @@
 ---
-title: "Market"
+title: "마켓"
 icon: "store"
-description: "Discover, subscribe to, and publish Solutions and Components across your organization and the global community."
+description: "조직과 글로벌 커뮤니티 전반에서 솔루션과 컴포넌트를 탐색하고, 구독하고, 게시하세요."
 ---
 
-The Market is FIM One's built-in resource marketplace. It organizes shared resources into two tiers:
+마켓은 FIM One에 기본 제공되는 리소스 마켓플레이스입니다. 공유 리소스를 두 가지 계층으로 구성합니다.
 
-- **Solutions** -- high-level resources that deliver end-to-end capabilities: Agents, Skills, and Workflows.
-- **Components** -- building blocks that Solutions depend on: Connectors and MCP Servers.
+- **솔루션** -- 엔드투엔드 기능을 제공하는 상위 수준의 리소스: 에이전트, 스킬, 워크플로.
+- **컴포넌트** -- 솔루션이 사용하는 구성 요소: 커넥터와 MCP 서버.
 
-Skills and Workflows are optional modules, off by default. They appear in the Market only after an administrator enables them under Admin → Settings → Modules.
+스킬과 워크플로는 기본적으로 비활성화된 선택적 모듈입니다. 관리자가 Admin → Settings → Modules에서 활성화한 후에만 마켓에 표시됩니다.
 
-You browse by scope (your Organization or the Global Market), find what you need, subscribe, and start using it -- all without leaving FIM One.
+범위(내 조직 또는 글로벌 마켓)별로 탐색하고, 필요한 항목을 찾아 구독한 다음 사용할 수 있습니다. 이 모든 작업을 FIM One을 벗어나지 않고 수행할 수 있습니다.
 
 <Info>
-The Market uses a **pull model**: resources are discovered by browsing and explicitly subscribed to. There is no auto-join or push mechanism -- you choose what to install, and you can filter by scope at any time.
+마켓은 **풀 모델**을 사용합니다. 리소스는 탐색을 통해 발견하고 명시적으로 구독합니다. 자동 참여나 푸시 메커니즘은 없으므로, 설치할 항목을 직접 선택하고 언제든지 범위별로 필터링할 수 있습니다.
 </Info>
 
 ## 무엇을 찾을 수 있나요?
@@ -29,27 +29,27 @@ The Market uses a **pull model**: resources are discovered by browsing and expli
 | **스킬** | 솔루션 | 시스템 프롬프트에 주입되는 글로벌 SOP, 에이전트를 오케스트레이션할 수 있음 |
 | **워크플로우** | 솔루션 | 예약되거나 트리거된 실행을 위한 DAG 자동화 흐름 |
 
-### Components
+### 구성 요소
 
-Components are the integrations and tool services that Solutions are built from.
+구성 요소는 솔루션을 구성하는 통합 기능과 도구 서비스입니다.
 
-| Resource | Category | What you get |
+| 리소스 | 카테고리 | 제공되는 항목 |
 |---|---|---|
-| **Connector** | Component | API integration available as agent tools (database connectors cannot be published) |
-| **MCP Server** | Component | Third-party tool service loaded into sessions |
+| **커넥터** | 구성 요소 | 에이전트 도구로 사용할 수 있는 API 통합 기능 (데이터베이스 커넥터는 게시할 수 없음) |
+| **MCP 서버** | 구성 요소 | 세션에 로드되는 타사 도구 서비스 |
 
 <Tip>
-Knowledge Bases never appear in the Market and are never subscribed. An Agent that uses a KB delegates its owner's content at run time, so subscribing to the Agent is all you need.
+지식 베이스는 마켓에 표시되지 않으며 구독할 수도 없습니다. KB를 사용하는 에이전트는 런타임에 소유자의 콘텐츠를 위임받으므로 에이전트만 구독하면 됩니다.
 </Tip>
 
-## Scope
+## 범위
 
-The Market has a scope selector at the top of the page. The UI and subscription flow are identical in both scopes -- only the visibility of resources changes.
+Market 페이지 상단에는 범위 선택기가 있습니다. 두 범위의 UI와 구독 흐름은 동일하며, 리소스의 표시 여부만 달라집니다.
 
-- **Organization** -- resources shared within your team or company. Publishing here does not require review unless the organization has turned review on for that resource type.
-- **Global Market** -- resources from the entire FIM One community. Publishing here requires admin approval.
+- **Organization** -- 팀 또는 회사 내에서 공유되는 리소스입니다. 이곳에 게시할 때는 조직에서 해당 리소스 유형에 대한 검토를 활성화한 경우를 제외하고 검토가 필요하지 않습니다.
+- **Global Market** -- 전체 FIM One 커뮤니티의 리소스입니다. 이곳에 게시하려면 관리자의 승인이 필요합니다.
 
-Switch between scopes at any time to explore what is available.
+언제든지 범위를 전환하여 제공되는 항목을 살펴볼 수 있습니다.
 
 ## 어떻게 구독하나요?
 
@@ -67,9 +67,9 @@ Switch between scopes at any time to explore what is available.
 
 구독은 즉시 이루어지며 게시자의 승인이 필요하지 않습니다. 언제든지 구독을 취소하여 워크스페이스에서 리소스를 제거할 수 있습니다.
 
-## How Do I Publish?
+## 어떻게 게시하나요?
 
-Any resource owner can publish to make their resource discoverable. Publishing can target either your Organization or the Global Market.
+모든 리소스 소유자는 리소스를 검색할 수 있도록 게시할 수 있습니다. 게시 대상은 조직 또는 글로벌 마켓 중 하나로 지정할 수 있습니다.
 
 ```mermaid
 flowchart LR
@@ -79,25 +79,25 @@ flowchart LR
     R -->|"Approved"| V["Visible in Market"]
 ```
 
-| Target | Who can see it | Review required? |
+| 대상 | 볼 수 있는 사용자 | 검토가 필요한가요? |
 |---|---|---|
-| **Organization** | All members of your org | No by default; an org can require review per resource type |
-| **Global Market** | All authenticated users | Yes -- admin approval required |
+| **조직** | 조직의 모든 구성원 | 기본적으로 필요하지 않음. 조직에서 리소스 유형별로 검토를 요구할 수 있음 |
+| **글로벌 마켓** | 인증된 모든 사용자 | 예 — 관리자 승인이 필요함 |
 
-Publishing to the Global Market always goes through a review gate. Admins can approve, reject (with a note), or leave the resource pending. Rejected resources can be revised and resubmitted.
+글로벌 마켓에 게시할 때는 항상 검토 절차를 거칩니다. 관리자는 승인하거나, 메모와 함께 거부하거나, 리소스를 보류 상태로 둘 수 있습니다. 거부된 리소스는 수정한 후 다시 제출할 수 있습니다.
 
-## What About Credentials?
+## 인증 정보는 어떻게 되나요?
 
-When you subscribe to a resource that requires credentials (API keys, OAuth tokens), the onboarding wizard collects them during subscription. Credentials are stored securely and scoped to your account -- no one else can see them.
+인증 정보(API 키, OAuth 토큰)가 필요한 리소스를 구독하면 온보딩 마법사가 구독 과정에서 인증 정보를 수집합니다. 인증 정보는 안전하게 저장되며 계정에 한정됩니다. 다른 사람은 인증 정보를 볼 수 없습니다.
 
-You can update or rotate credentials at any time from the resource's settings page.
+리소스 설정 페이지에서 언제든지 인증 정보를 업데이트하거나 교체할 수 있습니다.
 
-## How It Integrates
+## 통합 방식
 
-Under the hood, the Market is implemented as a **shadow organization** -- an invisible system org that holds no members. Resources published to the Global Market are set to `visibility: "org"` within this shadow org, which allows the existing visibility system to include them naturally.
+내부적으로 Market은 **섀도 조직**으로 구현됩니다. 즉, 구성원이 없는 보이지 않는 시스템 조직입니다. Global Market에 게시된 리소스는 이 섀도 조직 내에서 `visibility: "org"`로 설정되므로, 기존 가시성 시스템이 이를 자연스럽게 포함할 수 있습니다.
 
-This means the Market requires **zero special-case code** in the tool assembly pipeline. The same visibility filter (own, or subscribed and still shared) that loads personal and org resources also loads Market resources. When you subscribe, a subscription record is created, and the resource appears in your visibility filter automatically.
+따라서 Market에는 도구 조립 파이프라인에 **특수 처리 코드가 전혀 필요하지 않습니다**. 개인 및 조직 리소스를 로드하는 동일한 가시성 필터(자체 리소스이거나 구독 중이며 여전히 공유된 리소스)가 Market 리소스도 로드합니다. 구독하면 구독 레코드가 생성되고, 리소스는 자동으로 가시성 필터에 표시됩니다.
 
-For Solutions that bundle dependencies (e.g., an Agent with bound Connectors and Knowledge Bases), the subscription process resolves and provisions those dependencies so everything works out of the box.
+종속 항목을 함께 묶는 솔루션(예: 바인딩된 커넥터와 지식 베이스가 포함된 에이전트)의 경우, 구독 프로세스가 이러한 종속 항목을 확인하고 프로비저닝하므로 별도의 설정 없이 바로 작동합니다.
 
-For technical details on how the visibility filter works across all resource types, see [Agent & Resource Discovery -- Visibility Model](/architecture/agent-discovery#visibility-model).
+모든 리소스 유형에서 가시성 필터가 작동하는 방식에 대한 기술 세부 정보는 [에이전트 및 리소스 검색 — 가시성 모델](/architecture/agent-discovery#visibility-model)을 참조하세요.

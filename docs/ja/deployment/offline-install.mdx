@@ -1,0 +1,124 @@
+---
+title: "オフラインインストールと Kubernetes"
+icon: "box-archive"
+description: "インターネット接続なしでホストまたは Kubernetes クラスターに FIM One をインストールする方法：すべてのイメージを含むオフラインバンドルをビルドし、検証して、Docker Compose または Helm チャートで読み込み、起動します。"
+---
+
+オフラインバンドルには、インターネットに接続できないホストで FIM One を実行するために必要なすべてのものが含まれています。サービスが実行するすべてのイメージ、Compose ファイル、`example.env`、Helm チャート、インストーラー、チェックサムが含まれます。ネットワークに接続できるマシンでビルドし、転送します。
+
+## バンドルをビルドする
+
+Docker と `docker buildx` がインストールされ、ネットワークにアクセスできるマシンで、次を実行します。
+
+```bash
+scripts/build-offline-bundle.sh --platform amd64      # or arm64, or all
+# → dist/offline/fim-one-offline-<version>-amd64/
+#   dist/offline/fim-one-offline-<version>-amd64.tar
+#   dist/offline/fim-one-offline-<version>-amd64.tar.sha256
+```
+
+このスクリプトは `scripts/build-images.sh` を使用してアプリケーションとサンドボックスのイメージをビルドします（`--skip-build` を指定すると、以前にビルドしたイメージを使用します）。対象アーキテクチャ用のサードパーティーイメージを、その時点でタグが指しているダイジェストによって取得し、アーキテクチャごとに 1 つのバンドルを書き出します。各イメージはそれぞれ固有の名前 `fim-offline/<name>:<version>-<arch>` でバンドルに格納されます。ビルドマシンや対象ホストに既に存在するタグ（`postgres:16-alpine`、`fim-sandbox:python` など）が取得、移動、上書きされることはありません。`--dry-run` を指定するとイメージの一覧、コマンド、変更内容が出力されますが、実際の変更は行われません。ネイティブではないアーキテクチャは QEMU エミュレーションでビルドされます。詳しくは [クイックスタート → ARM64 ホスト](/quickstart#arm64-hosts) を参照してください。
+
+バンドルの内容：
+
+| ファイル | 内容 |
+|---|---|
+| `images/fim-one-<version>-<arch>.tar` | `fim-offline/fim-one:<version>-<arch>`（アプリケーションとサンドボックスプロキシ）および `fim-offline/fim-sandbox:<version>-<arch>`（コードサンドボックス） |
+| `images/postgres-<pg version>-<arch>.tar` | `postgres:16-alpine` を元にした `fim-offline/postgres:<pg version>-<arch>` |
+| `images/redis-<redis version>-<arch>.tar` | `redis:7-alpine` を元にした `fim-offline/redis:<redis version>-<arch>` |
+| `images/node-<node version>-<arch>.tar` | `node:20-slim` を元にした `fim-offline/node:<node version>-<arch>`（JavaScript コードの実行） |
+| `images.txt` | 各イメージのアーキテクチャ、バージョン、イメージ ID、ソースタグ、ダイジェスト |
+| `docker-compose.yml`、`docker-compose.offline.yml` | デフォルトの compose ファイル、およびバンドル内のイメージからすべてのサービスを実行し、取得を行わないオーバーライド |
+| `example.env` | ドキュメント化されたすべての設定 |
+| `helm/fim-one/` | Helm チャート |
+| `install.sh` | インストーラー |
+| `bundle.env`、`SHA256SUMS` | バンドルのバージョンとアーキテクチャ、およびすべてのファイルのチェックサム |
+
+`postgres:16-alpine`、`redis:7-alpine`、`node:20-slim` は可変タグです。イメージ名と `images.txt` に記載されたバージョンによって、取得されたイメージ（PostgreSQL 16.x、Redis 7.x、Node.js 20.x）が特定されます。
+
+## Docker Compose でインストールする
+
+対象ホスト（Docker Engine 20.10 以降、Docker Compose v2.17 以降、バンドルと同じ CPU アーキテクチャ）で実行します。
+
+```bash
+sha256sum -c fim-one-offline-<version>-<arch>.tar.sha256
+tar -xf fim-one-offline-<version>-<arch>.tar
+cd fim-one-offline-<version>-<arch>
+./install.sh --dry-run      # checks the host and the checksums, prints what it would do
+sudo ./install.sh
+```
+
+`install.sh` は Docker と Compose のバージョンを確認し、`SHA256SUMS` を検証し（バンドル内の他のものを読み取る前に実行）、アーキテクチャを確認して、`fim-offline/…` 名義のすべてのイメージを読み込み、`docker compose up -d --no-build` でサービスを起動します。何も pull またはダウンロードされず、ホスト上の既存のイメージタグも変更されません。オプション：`--no-start`（読み込みと準備のみ）、`--skip-load`（イメージは読み込み済み）。
+
+初回のインストールでは、`example.env` を `.env` にコピーし、次の内容を追加します。
+
+- 新しいランダムな `JWT_SECRET_KEY`、`CREDENTIAL_ENCRYPTION_KEY`、`POSTGRES_PASSWORD`。`.env` をバックアップしてください。保存された認証情報は、この `CREDENTIAL_ENCRYPTION_KEY` でのみ復号できます。
+- `COMPOSE_PROJECT_NAME=fim-one`（データベースボリュームは、ディレクトリ名に関係なく `fim-one_postgres_data`）および `COMPOSE_FILE=docker-compose.yml:docker-compose.offline.yml`。これにより、このディレクトリで実行する通常の `docker compose …` コマンドが両方のファイルを使用します。
+- `LITELLM_LOCAL_MODEL_COST_MAP=True` および `WEB_FETCH_PROVIDER=httpx`（下の表を参照）。
+
+既存の `.env` が変更されることはありません。その後、`.env` の `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`、`EMBEDDING_*` 設定を内部のモデルエンドポイントに設定し、`docker compose up -d --no-build` を実行します。ポータルはポート 3000 で待ち受けます。最初に登録されたアカウントが管理者になります。
+
+バンドルのディレクトリがインストールディレクトリです。`./data`、`./uploads`、`.env` は `install.sh` と同じ場所に作成されます。オフラインホストでは `./deploy.sh` を使用しないでください。イメージを再ビルドするため、ネットワーク接続が必要になります。
+
+**ポート。** これはデフォルトの `docker-compose.yml` の構成です。ポート 3000（ポータル）と 8000（API）は、ホストのすべてのネットワークインターフェースで公開されます。本番環境では、[Production Compose File](/deployment/production-compose) の説明に従い、前段に HTTPS 対応のリバースプロキシを配置して、これらのポートの公開を停止してください。ポート 3000 に直接送信されたリクエストでは、`X-Forwarded-For` ヘッダーを使用して独自のクライアントアドレスを設定できます（ポータルはこのヘッダーを検証せずに API へ渡します）。そのため、このようなリクエストでは IP ルール、サインイン履歴、アドレスごとのサインイン制限は機能しません。本番構成のリバースプロキシの背後では、これらは機能します。
+
+### アップグレード
+
+1. データベースをバックアップします: `docker exec fim-one-postgres-1 pg_dump -U fim -d fim_one -Fc > fim_one.dump`（および `.env`）。
+2. 新しいバンドルを **新しい** ディレクトリに展開します。古いディレクトリには上書き展開しないでください。
+3. 古いディレクトリから `.env`、`data/`、`uploads/` を新しいディレクトリにコピーします。`.env` には、保存された認証情報を復号するキーとデータベースのパスワードが含まれています。
+4. `.env` に `COMPOSE_PROJECT_NAME=fim-one` と記載されていることを確認します。この行がない `.env` を使用しているインストールでは、古いディレクトリ名が使用されています。その場合は `COMPOSE_PROJECT_NAME=<that name>` を追加してください。プロジェクト名によって、使用するデータベースボリュームが決まります。
+5. 古いディレクトリで `docker compose down` を実行して、古いインストールを停止します。データベースが削除されるため、`-v` は付けないでください。
+6. 新しいディレクトリで `./install.sh` を実行します。コピーした `.env` はそのまま使用され、新しいイメージが読み込まれてサービスが再作成されます。新しいアプリケーションは起動時にデータベースのマイグレーションを実行します。
+
+新しいディレクトリに `.env` がなく、プロジェクト `fim-one` のボリュームが存在する場合、`install.sh` は、古いデータベースに対して新しいキーで起動する代わりに停止します。
+
+## Kubernetes へのインストール
+
+内部レジストリにアクセスできるマシンにイメージを読み込み、プッシュします。
+
+```bash
+./install.sh push registry.example.local/fim
+```
+
+`push` はチェックサムを検証し、イメージを読み込んで、チャートが実行する次の 3 つのイメージをプッシュします：`registry.example.local/fim/fim-one:<version>`、`…/postgres:16-alpine`、`…/redis:7-alpine`。次に、キーとパスワードを作成します（チャートはこれらを生成しません）。その後、インストールします。
+
+```bash
+kubectl create namespace fim-one
+kubectl -n fim-one create secret generic fim-one-keys \
+  --from-literal=JWT_SECRET_KEY=$(openssl rand -hex 32) \
+  --from-literal=CREDENTIAL_ENCRYPTION_KEY=$(openssl rand -hex 32)
+kubectl -n fim-one create secret generic fim-one-db --from-literal=POSTGRES_PASSWORD=$(openssl rand -hex 24)
+kubectl -n fim-one create secret generic fim-one-redis --from-literal=REDIS_PASSWORD=$(openssl rand -hex 24)
+helm install fim-one ./helm/fim-one -n fim-one \
+  --set global.imageRegistry=registry.example.local/fim --set image.tag=<version> \
+  --set secrets.existingSecret=fim-one-keys \
+  --set postgresql.auth.existingSecret=fim-one-db --set redis.auth.existingSecret=fim-one-redis
+```
+
+チャートは他のチャートに依存しないため、ネットワークにアクセスできない環境でもバンドルからインストールできます。バンドルされた PostgreSQL と Redis とともに、アプリケーション Pod を正確に 1 つ実行します（複数はサポートされていません）。アップグレード時には新しい Pod の起動前に古い Pod が停止するため、新しい Pod の準備が完了するまで FIM One は利用できません。キー、Ingress 経由のクライアントアドレス、アップグレード、外部データベース、コード実行、Pod が 1 つである理由については、チャートの [README](https://github.com/fim-ai/fim-one/blob/master/deploy/helm/fim-one/README.md) を参照してください。
+
+クラスターでは、コード実行（`python_exec`、`node_exec`、`shell_exec`）はデフォルトで無効になっています。サンドボックスには Docker デーモンが必要ですが、チャートはノードの Docker ソケットをマウントしません。エージェントがこれらを実行しようとしないように、**管理者 → ツール** で 3 つのツールを無効にしてください。
+
+## 実行時のネットワークアクセス
+
+バンドルの `.env` を使用すると、FIM One は起動時にインターネットへのリクエストを行いません。次の機能は、使用時に外部へアクセスします。
+
+| 対象 | タイミング | ネットワークがない場合 | 回避方法 |
+|---|---|---|---|
+| litellm モデル価格テーブル（`raw.githubusercontent.com`） | 起動時 | 最大 5 秒待機した後、イメージ内のコピーを使用 | `LITELLM_LOCAL_MODEL_COST_MAP=True`（バンドルとチャートによって設定済み） |
+| LLM | すべての会話 | 失敗 | `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`（および `FAST_LLM_*`）を内部エンドポイントに設定 |
+| 埋め込み（デフォルトは `api.jina.ai`） | ナレッジベースのインデックス作成と検索 | 失敗 | `EMBEDDING_BASE_URL`、`EMBEDDING_API_KEY`、`EMBEDDING_MODEL`、`EMBEDDING_DIMENSION` を内部エンドポイントに設定 |
+| Reranker（Jina、Cohere） | ナレッジベースの検索 | `JINA_API_KEY` / `COHERE_API_KEY` が設定されている場合のみ使用 | 両方を空のままにするか、`RERANKER_PROVIDER=openai` を設定（LLM エンドポイントを使用） |
+| `web_search` ツール（デフォルトは `s.jina.ai`） | エージェントが Web を検索するとき | タイムアウト後に失敗 | **管理 → ツール** でこのツールをオフにする |
+| `web_fetch` ツール | エージェントがページを取得するとき | `JINA_API_KEY` がある場合のみ Jina reader を使用。それ以外では URL を直接取得 | `WEB_FETCH_PROVIDER=httpx`（バンドルによって設定済み） |
+| 画像生成（デフォルトは Google） | エージェントが画像を生成するとき | 失敗 | `IMAGE_GEN_BASE_URL` を内部エンドポイントに設定するか、`IMAGE_GEN_*` を未設定のままにする |
+| ドキュメント変換での音声および YouTube の文字起こし | 音声ファイルまたは YouTube リンクをアップロードするとき | 文字起こしなし | 設定なし。オフラインではこの機能に依存しない |
+| Sandbox イメージのプル | イメージがない状態で初めてコードを実行するとき | 即座に拒否される | バンドルによって Sandbox と Node.js のイメージが読み込まれ、`DOCKER_*_IMAGE` がそれらを指すように設定され、プロキシ用に `SANDBOX_PROXY_ALLOW_PULL=false` が設定される |
+| `npx` / `uvx` で起動する stdio MCP サーバー | サーバーへの接続時 | 失敗またはタイムアウト（パッケージのダウンロード） | ホストイメージにパッケージをインストールし、`node` / `python` で起動する。`ALLOWED_STDIO_COMMANDS` を必要なコマンドに絞り込む |
+| GitHub、Google、Discord、Feishu でのサインイン | 各サービスのクライアント ID が設定されている場合のみ | 失敗 | `*_CLIENT_ID` 設定を未設定のままにする。プライベートな Feishu デプロイには `FEISHU_ALLOWED_BASE_URLS` を使用 |
+| 絵文字ピッカーのデータ（アイコンピッカー） | — | ポータル（`/emojibase/…`）から配信され、CDN は使用しない | — |
+| ポータルのアナリティクス（Google Analytics、Umami、Plausible） | `NEXT_PUBLIC_*` のアナリティクス設定が設定されている場合のみ | — | 未設定のままにする（デフォルト） |
+
+イメージのビルド（`uv sync`、`pnpm install`、ベースイメージ、Web フォント、PDF エクスポート用の CJK フォント）にはネットワークが必要です。これはオフラインのホストではなく、ビルドマシン上で行われます。
+

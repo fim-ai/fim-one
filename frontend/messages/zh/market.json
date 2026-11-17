@@ -38,7 +38,7 @@
     "agent": "智能体",
     "connector": "连接器",
     "knowledge_base": "知识库",
-    "mcp_server": "MCP Server",
+    "mcp_server": "MCP服务器",
     "skill": "技能",
     "workflow": "工作流"
   },
@@ -48,14 +48,14 @@
   "dependenciesLabel": "依赖项",
   "contentDepsIncluded": "捆绑知识库：{items}",
   "connectionDepsRequired": "需要设置：{items}（订阅者需要提供凭证）",
-  "unsubscribeConfirmDescription": "Are you sure you want to unsubscribe from \"{name}\"? You can re-subscribe at any time.",
-  "scopeLabel": "Scope",
+  "unsubscribeConfirmDescription": "确定要取消订阅“{name}”吗？你可以随时重新订阅。",
+  "scopeLabel": "范围",
   "depIncluded": "包含：{name}",
   "depRequiresSetup": "需要设置：{name}",
   "credentialSetupRequired": "以下依赖项需要设置凭证：",
   "credentialSetupWarning": "没有凭证，此资源无法正常运行。",
   "configureDep": "配置",
   "yours": "您的",
-  "ownerOnlyDeps": "Only their owner can use the following MCP servers, so this resource runs without them. Their address or launch arguments may contain a credential and the owner has kept credential fallback off; keys of your own do not change that.",
-  "ownerOnlyServer": "Only its owner can use this MCP server at present: its address or launch arguments may contain a credential and the owner has kept credential fallback off. Subscribing and saving keys of your own does not change that."
+  "ownerOnlyDeps": "以下MCP服务器仅其所有者可以使用，因此此资源运行时不会使用它们。其地址或启动参数可能包含凭据，且所有者已关闭凭据回退；你自己的密钥不会改变这一点。",
+  "ownerOnlyServer": "目前，此MCP服务器仅其所有者可以使用：其地址或启动参数可能包含凭据，且所有者已关闭凭据回退。订阅并保存你自己的密钥不会改变这一点。"
 }

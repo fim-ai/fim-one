@@ -1,12 +1,12 @@
 ---
-title: "Connector Architecture"
+title: "コネクターアーキテクチャ"
 icon: "link"
-description: "How FIM One connects existing systems to agents: API connectors, database connectors, and MCP servers."
+description: "FIM Oneが既存のシステムをエージェントに接続する方法：APIコネクター、データベースコネクター、MCPサーバー。"
 ---
 
-## Copilot vs Hub
+## Copilot と Hub
 
-The architecture supports two integration scales:
+このアーキテクチャは、2つの統合規模に対応しています：
 
 ```mermaid
 flowchart TD
@@ -29,17 +29,17 @@ flowchart TD
     end
 ```
 
-**Copilot** puts the agent inside a host system's UI, today by having the host page call the FIM One API (a drop-in iframe / widget embed is planned). Users interact with AI without leaving their familiar interface. It can use multiple connectors (host DB + notification service, etc.).
+**Copilot** は、ホストシステムの UI 内にエージェントを配置します。現在はホストページから FIM One API を呼び出す方式で、ドロップインの iframe / ウィジェット埋め込みも計画されています。ユーザーは、使い慣れたインターフェースを離れずに AI を操作できます。複数のコネクター（ホストの DB + 通知サービスなど）を利用できます。
 
-**Hub** is a standalone portal that connects all systems. It's not embedded in any single system -- it's the central intelligence layer where systems meet AI.
+**Hub** は、すべてのシステムに接続するスタンドアロンのポータルです。単一のシステムに埋め込まれるものではなく、システムと AI が出会う中央インテリジェンスレイヤーです。
 
-Same connector architecture, different delivery. A Copilot uses the same `ConnectorToolAdapter` as a Hub.
+コネクターアーキテクチャは同じで、提供形態が異なります。Copilot は Hub と同じ `ConnectorToolAdapter` を使用します。
 
 ## コア原則
 
 **クライアントはコードを変更しません。** FIM One はクライアントのシステムにプロアクティブに統合されます。データベースを読み取り、API を呼び出し、メッセージバスにプッシュします。クライアントが提供するのは認証情報とネットワークアクセスのみです。
 
-## Three-Layer Architecture
+## 3層アーキテクチャ
 
 ```mermaid
 flowchart TB
@@ -51,38 +51,38 @@ flowchart TB
     A --> B --> C --> D
 ```
 
-Each layer has a distinct responsibility:
+各レイヤーには、それぞれ異なる責務があります。
 
-| Layer | Owns | Changes when... |
+| レイヤー | 所有するもの | 次の場合に変更される |
 |---|---|---|
-| **Platform** | Orchestration, multi-tenant, UI | New platform features ship |
-| **Connector Governance Layer** | Enterprise governance policies | Security/compliance requirements change |
-| **Integration adapters** | Talking to one kind of system | A new protocol or database driver is added |
-| **Existing System** | Business data and logic | Never (that's the whole point) |
+| **プラットフォーム** | オーケストレーション、マルチテナント、UI | 新しいプラットフォーム機能がリリースされたとき |
+| **コネクタガバナンスレイヤー** | エンタープライズガバナンスポリシー | セキュリティまたはコンプライアンス要件が変更されたとき |
+| **統合アダプター** | 特定の種類のシステムとの通信 | 新しいプロトコルまたはデータベースドライバーが追加されたとき |
+| **既存システム** | ビジネスデータとロジック | 決して変更されない（それがこの設計の目的です） |
 
-## Three Integration Types
+## 3種類の統合
 
-In the portal these live under **Integrations**, with one tab each:
+ポータルでは、これらは **Integrations** の下にあり、それぞれに1つのタブがあります。
 
-| Type | What it is | Runs as |
+| 種類 | 内容 | 実行方法 |
 |---|---|---|
-| **API connector** | A base URL, an auth method (none, bearer, API key, basic) and a list of actions (method, path, parameter schema). Created by hand, by importing an OpenAPI spec, or with the AI builder | `ConnectorToolAdapter`, an in-process HTTP client that injects the caller's credential |
-| **Database connector** | A connection to PostgreSQL, MySQL, DM, KingbaseES or HighGo, with an introspected and annotatable schema | `DatabaseToolAdapter` over the matching driver; SQL is validated and read-only by default |
-| **MCP server** | Any server speaking the Model Context Protocol, over stdio or HTTP | A separate process (stdio) or remote endpoint, adapted into the same `Tool` protocol |
+| **API connector** | ベース URL、認証方式（なし、bearer、API key、basic）、およびアクションの一覧（メソッド、パス、パラメータスキーマ）で構成されます。手動で作成するか、OpenAPI spec をインポートするか、AIビルダーを使って作成できます | `ConnectorToolAdapter`。呼び出し元の認証情報を注入する、プロセス内の HTTP クライアント |
+| **Database connector** | PostgreSQL、MySQL、DM、KingbaseES、HighGo への接続で、イントロスペクション済みかつ注釈を付けられるスキーマを備えています | 対応するドライバー上の `DatabaseToolAdapter`。SQL はデフォルトで検証され、読み取り専用です |
+| **MCP server** | stdio または HTTP 経由で Model Context Protocol を使用する任意のサーバー | 独立したプロセス（stdio）またはリモートエンドポイントとして動作し、同じ `Tool` プロトコルに適合する形に変換されます |
 
-API and database connectors are records in the database. A connector that is created or edited in the portal is picked up by the next chat request; nothing is redeployed or restarted. MCP is the route for third-party tool servers and for adapters that need their own process.
+API connector と Database connector は、データベース内のレコードです。ポータルで作成または編集されたコネクタは、次のチャットリクエストで反映されます。再デプロイや再起動は必要ありません。MCP は、サードパーティ製のツールサーバーや、独自のプロセスを必要とするアダプターのための経路です。
 
-### What the governance layer adds
+### ガバナンスレイヤーによって追加される機能
 
-| Concern | What FIM One does |
+| 懸念事項 | FIM One が行うこと |
 |---|---|
-| Read-only SQL | Database connectors reject anything but `SELECT` unless the owner switches `read_only` off. The SQL is checked first, and on PostgreSQL, KingbaseES, HighGo and MySQL the query then runs in a read-only transaction, so the database itself refuses a write (MySQL's does not cover `CREATE`/`DROP`/`ALTER`, which the check refuses; DM8 has the check only). The check also refuses functions that act outside the query (`dblink*`, `pg_read_*`, `pg_ls_*`, `lo_import`/`lo_export`, `pg_terminate_backend`, `pg_reload_conf`, `pg_sleep*` and the like). It is a list of known names, not a sandbox: the real fence is the database account. Give the connector an account that can only `SELECT` the tables it should see, with no superuser, file or replication rights |
-| Call log | Every connector, database and MCP call is recorded: time, user, where it came from (chat, a delegated agent, a workflow step), the connector or MCP server, the action or tool, status, duration, and whose credential it used |
-| Per-user credentials | Each user stores their own credential; the owner's is used only when the owner allows fallback (see [Sharing and credentials](/architecture/sharing-and-credentials)) |
-| Confirmation gate | Actions marked `requires_confirmation` (or every tool call, when the agent is set to confirm all) pause for human approval, in chat (`awaiting_confirmation` SSE event) or in a Feishu approval card |
-| Circuit breaker | Repeated failures against a connector stop further calls for a cool-down period |
-| Column-level masking | Database columns marked as personal data return a mask instead of their values |
-| Sharing limits | API connectors and MCP servers can be published to an organization or the Market; database connectors cannot, and their SQL tool is offered only to the owner |
+| 読み取り専用 SQL | データベースコネクタは、所有者が `read_only` をオフにしない限り、`SELECT` 以外のすべてを拒否します。まず SQL がチェックされ、PostgreSQL、KingbaseES、HighGo、MySQL では、その後クエリが読み取り専用トランザクションで実行されるため、データベース自体が書き込みを拒否します（MySQL の読み取り専用トランザクションは `CREATE`／`DROP`／`ALTER` を対象としませんが、これらはチェックによって拒否されます。DM8 ではチェックのみ行われます）。また、クエリの外部で処理を実行する関数（`dblink*`、`pg_read_*`、`pg_ls_*`、`lo_import`／`lo_export`、`pg_terminate_backend`、`pg_reload_conf`、`pg_sleep*` など）も拒否します。これは既知の名前のリストであり、サンドボックスではありません。本当の防壁はデータベースアカウントです。コネクタには、参照すべきテーブルに対する `SELECT` のみが許可され、スーパーユーザー権限、ファイル権限、レプリケーション権限を持たないアカウントを指定してください |
+| 呼び出しログ | すべてのコネクタ、データベース、MCP の呼び出しを記録します。記録内容は、時刻、ユーザー、呼び出し元（チャット、委任されたエージェント、ワークフローステップ）、コネクタまたは MCP サーバー、アクションまたはツール、ステータス、所要時間、使用された認証情報の所有者です |
+| ユーザーごとの認証情報 | 各ユーザーが自身の認証情報を保存します。所有者の認証情報は、所有者がフォールバックを許可した場合にのみ使用されます（[共有と認証情報](/architecture/sharing-and-credentials)を参照） |
+| 確認ゲート | `requires_confirmation` が設定されたアクション（または、エージェントがすべてのツール呼び出しを確認する設定の場合は、すべてのツール呼び出し）は、人による承認が行われるまで一時停止します。承認はチャット（`awaiting_confirmation` SSE イベント）または Feishu の承認カードで行えます |
+| サーキットブレーカー | コネクタに対する失敗が繰り返されると、クールダウン期間中は以降の呼び出しを停止します |
+| カラムレベルのマスキング | 個人データとしてマークされたデータベースのカラムは、値の代わりにマスクを返します |
+| 共有の制限 | API コネクタと MCP サーバーは組織または Market に公開できます。データベースコネクタは公開できず、その SQL ツールも所有者にのみ提供されます |
 
 ### データベースカラムのマスキング
 
@@ -96,16 +96,16 @@ API and database connectors are records in the database. A connector that is cre
 
 所有者自身のクエリプレイグラウンドではマスキングされません。マスキングの対象はエージェントと会話のトランスクリプトに届く情報であり、接続を設定した本人が検査できる情報ではありません。
 
-### Values bound into a workflow step's SQL
+### ワークフローデータベースステップの SQL にバインドされる値
 
-A `{{variable}}` in the SQL of a workflow database step is sent to the database as a value, never as SQL text. How it is compared is then up to the database:
+ワークフローのデータベースステップの SQL に含まれる `{{variable}}` は、SQL テキストではなく、常に値としてデータベースに送信されます。その値の比較方法は、データベースに委ねられます。
 
-- **PostgreSQL, KingbaseES, HighGo, DM8**: a parameter of the type the query expects. Text that is not a number fails the step where a number is expected.
-- **MySQL, MariaDB**: every value is sent as text. Compared with a text column it is compared as text. Compared with a numeric column, MySQL converts the text by its own lenient rule: `'5abc'` counts as 5 and text with no leading digits as 0, with a warning and no error, so `WHERE id = {{v}}` with `abc` matches the row whose id is 0. `CAST({{v}} AS SIGNED)` follows the same rule and does not help. If an input must be a number, check it before the query, in a Condition step ahead of the database step; the Start step records the inputs it is given and does not check their type.
+- **PostgreSQL、KingbaseES、HighGo、DM8**: クエリが想定する型のパラメーターとして扱われます。数値が求められる箇所で、数値でないテキストを指定するとステップが失敗します。
+- **MySQL、MariaDB**: すべての値がテキストとして送信されます。テキスト型のカラムと比較する場合はテキストとして比較されます。数値型のカラムと比較する場合、MySQL は独自の寛容なルールでテキストを変換します。`'5abc'` は 5 として扱われ、先頭に数字がないテキストは 0 として扱われます。この場合、警告は出ますがエラーにはなりません。そのため、`WHERE id = {{v}}` で `abc` を指定すると、id が 0 の行に一致します。`CAST({{v}} AS SIGNED)` も同じルールに従うため、解決にはなりません。入力が数値である必要がある場合は、クエリの前に、データベースステップより前の Condition ステップで確認してください。Start ステップは受け取った入力を記録するだけで、その型は確認しません。
 
-## Deployment Model
+## デプロイモデル
 
-Everything runs in a single Docker Compose deployment. The client installs nothing.
+すべてが単一の Docker Compose デプロイメントで実行されます。クライアント側でのインストールは不要です。
 
 ```mermaid
 flowchart TD
@@ -132,19 +132,19 @@ flowchart TD
 ```
 
 <Note>
-All provided by FIM One. Client provides only:
-- Database credentials (read-only account recommended)
-- API endpoints and keys (if available)
-- Network whitelist access
+すべて FIM One が提供します。クライアントにご用意いただくのは以下のみです。
+- データベースの認証情報（読み取り専用アカウントを推奨）
+- API エンドポイントとキー（利用可能な場合）
+- ネットワークのホワイトリストアクセス
 </Note>
 
-**Access hierarchy**: FIM One adapts to whatever access the client can provide:
+**アクセス階層**：FIM One は、クライアントが提供可能なアクセス方法に合わせて適応します。
 
-| What client has | How FIM One connects |
+| クライアントが保有するもの | FIM One の接続方法 |
 |---|---|
-| API with an OpenAPI spec | API connector, actions imported from the spec (best case) |
-| API without documentation | API connector with actions defined by hand or with the AI builder |
-| Database access only | Database connector (direct SQL, read-only by default) |
+| OpenAPI 仕様を備えた API | API コネクター。仕様からアクションをインポート（最適なケース） |
+| ドキュメントのない API | API コネクター。アクションを手動で定義するか、AI ビルダーを使用 |
+| データベースへのアクセスのみ | データベースコネクター（直接 SQL、デフォルトでは読み取り専用） |
 
 ## エージェント-コネクタの分離
 
@@ -175,21 +175,21 @@ flowchart TB
 - **コネクタを削除** = 設定を削除。コード変更なし。
 - 同じエージェントが単一のタスク内で組み込みツールとコネクタを使用できます。
 
-## Adding a Connector
+## コネクタの追加
 
-No code and no restart are involved. A connector is created in the portal in one of three ways:
+コードも再起動も必要ありません。コネクタは、ポータルで次の3つの方法のいずれかを使って作成します。
 
-| Way | What you provide | Who does it |
+| 方法 | 提供するもの | 担当者 |
 |---|---|---|
-| **Import an OpenAPI spec** | A YAML / JSON spec or its URL; actions are generated from it | Implementation engineer |
-| **AI builder** | A description of the API in natural language; the builder writes and tests the actions | Implementation engineer, with review |
-| **Manual** | Base URL, auth method, and each action's method, path and parameters | Implementation engineer |
+| **OpenAPI spec のインポート** | YAML / JSON の spec またはその URL。アクションは spec から生成されます | 実装担当者 |
+| **AIビルダー** | API の自然言語による説明。ビルダーがアクションを作成してテストします | レビューを行う実装担当者 |
+| **手動** | ベース URL、認証方式、各アクションのメソッド、パス、パラメーター | 実装担当者 |
 
-Database connectors take connection details instead and introspect the schema. Systems that need custom code are wrapped as an MCP server and added under the MCP tab.
+データベースコネクタでは、代わりに接続情報を指定してスキーマをイントロスペクトします。カスタムコードが必要なシステムは MCP サーバーとしてラップし、MCP タブから追加します。
 
-## Data Flow Example
+## データフローの例
 
-User: "Check all overdue contracts from the finance system and push a summary to Lark."
+ユーザー：「財務システムから期限超過の契約をすべて確認し、概要をLarkに送信してください。」
 
 ```
 1. User sends message via Portal / API
@@ -213,9 +213,9 @@ User: "Check all overdue contracts from the finance system and push a summary to
 6. Answer: "Found 7 overdue contracts. Summary pushed to Lark group."
 ```
 
-## Relationship to Existing MCP Ecosystem
+## 既存の MCP エコシステムとの関係
 
-FIM One's MCP client supports third-party MCP servers alongside its own API and database connectors. All three end up in the same `ToolRegistry`, so the agent treats them alike.
+FIM One の MCP クライアントは、独自の API およびデータベースコネクタに加えて、サードパーティ製の MCP サーバーをサポートします。3 つすべてが同じ `ToolRegistry` に登録されるため、エージェントはそれらを同様に扱います。
 
 ```mermaid
 flowchart TB
@@ -238,4 +238,4 @@ flowchart TB
     TR --> Agent["Agent sees all as tools"]
 ```
 
-Connectors do not replace MCP. They cover the common cases (a REST API, a SQL database) with governance built in; MCP covers everything that ships as a tool server. MCP servers carry per-user credentials and the same fallback switch as connectors.
+コネクタは MCP に取って代わるものではありません。コネクタは、ガバナンスを組み込んだ一般的なケース（REST API や SQL データベース）をカバーし、MCP はツールサーバーとして提供されるあらゆる機能をカバーします。MCP サーバーはユーザーごとの認証情報と、コネクタと同じフォールバック切り替えを使用します。

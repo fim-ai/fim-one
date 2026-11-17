@@ -20,5 +20,8 @@
   "of": "sur",
   "previousPage": "Page précédente",
   "nextPage": "Page suivante",
-  "description": "Fichiers et médias générés lors des conversations"
+  "description": "Fichiers et médias générés lors des conversations",
+  "previewUnavailable": "Impossible d’afficher un aperçu de ce fichier. Téléchargez-le pour l’ouvrir.",
+  "officePreviewNote": "Aperçu du texte : la mise en page, les styles et les graphiques intégrés ne sont pas affichés. Téléchargez le fichier original.",
+  "previewTruncated": "L’aperçu est tronqué ; téléchargez le fichier pour voir la suite."
 }

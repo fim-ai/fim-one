@@ -1,20 +1,20 @@
 ---
-title: "Market"
+title: "市场"
 icon: "store"
-description: "Discover, subscribe to, and publish Solutions and Components across your organization and the global community."
+description: "在组织和全球社区中发现、订阅并发布解决方案和组件。"
 ---
 
-The Market is FIM One's built-in resource marketplace. It organizes shared resources into two tiers:
+Market 是 FIM One 内置的资源市场。它将共享资源组织为两个层级：
 
-- **Solutions** -- high-level resources that deliver end-to-end capabilities: Agents, Skills, and Workflows.
-- **Components** -- building blocks that Solutions depend on: Connectors and MCP Servers.
+- **解决方案** —— 提供端到端能力的高层级资源：智能体、技能和工作流。
+- **组件** —— 解决方案所依赖的构建模块：连接器和 MCP 服务器。
 
-Skills and Workflows are optional modules, off by default. They appear in the Market only after an administrator enables them under Admin → Settings → Modules.
+技能和工作流是默认关闭的可选模块。管理员在管理 → 设置 → 模块下启用后，它们才会显示在市场中。
 
-You browse by scope (your Organization or the Global Market), find what you need, subscribe, and start using it -- all without leaving FIM One.
+你可以按范围浏览（你的组织或全球市场），找到所需资源并订阅，然后开始使用，全程无需离开 FIM One。
 
 <Info>
-The Market uses a **pull model**: resources are discovered by browsing and explicitly subscribed to. There is no auto-join or push mechanism -- you choose what to install, and you can filter by scope at any time.
+Market 使用**拉取模型**：资源通过浏览并明确订阅来发现。它没有自动加入或推送机制——你可以选择要安装的资源，并随时按范围进行筛选。
 </Info>
 
 ## 我可以找到什么？
@@ -29,27 +29,27 @@ The Market uses a **pull model**: resources are discovered by browsing and expli
 | **技能** | 解决方案 | 注入到系统提示中的全局标准操作流程，可以编排智能体 |
 | **工作流** | 解决方案 | 用于计划或触发执行的 DAG 自动化流 |
 
-### Components
+### 组件
 
-Components are the integrations and tool services that Solutions are built from.
+组件是构建解决方案所需的集成和工具服务。
 
-| Resource | Category | What you get |
+| 资源 | 类别 | 你将获得的内容 |
 |---|---|---|
-| **Connector** | Component | API integration available as agent tools (database connectors cannot be published) |
-| **MCP Server** | Component | Third-party tool service loaded into sessions |
+| **连接器** | 组件 | 可作为智能体工具使用的 API 集成（数据库连接器无法发布） |
+| **MCP 服务器** | 组件 | 加载到会话中的第三方工具服务 |
 
 <Tip>
-Knowledge Bases never appear in the Market and are never subscribed. An Agent that uses a KB delegates its owner's content at run time, so subscribing to the Agent is all you need.
+知识库不会出现在市场中，也无法被订阅。使用知识库的智能体会在运行时代理其所有者的内容，因此只需订阅该智能体即可。
 </Tip>
 
-## Scope
+## 范围
 
-The Market has a scope selector at the top of the page. The UI and subscription flow are identical in both scopes -- only the visibility of resources changes.
+Market 顶部有一个范围选择器。UI 和订阅流程在两个范围内完全一致——只有资源的可见性会发生变化。
 
-- **Organization** -- resources shared within your team or company. Publishing here does not require review unless the organization has turned review on for that resource type.
-- **Global Market** -- resources from the entire FIM One community. Publishing here requires admin approval.
+- **组织** ——在团队或公司内部共享的资源。在此处发布无需审核，除非组织已为该资源类型启用审核。
+- **全球市场** ——来自整个 FIM One 社区的资源。在此处发布需要管理员审批。
 
-Switch between scopes at any time to explore what is available.
+随时在两个范围之间切换，探索可用的内容。
 
 ## 我如何订阅？
 
@@ -67,9 +67,11 @@ Switch between scopes at any time to explore what is available.
 
 订阅是即时的 -- 无需发布者的批准。你可以随时取消订阅以从工作区中删除该资源。
 
-## How Do I Publish?
+重要提示：<!--CODE_BLOCK_N--> 占位符代表预先提取的代码块。请原样保留每个占位符。请勿翻译、修改或移除它们。
 
-Any resource owner can publish to make their resource discoverable. Publishing can target either your Organization or the Global Market.
+## 如何发布？
+
+任何资源所有者都可以发布资源，使其可被发现。发布目标可以是您的组织或全球市场。
 
 ```mermaid
 flowchart LR
@@ -79,25 +81,25 @@ flowchart LR
     R -->|"Approved"| V["Visible in Market"]
 ```
 
-| Target | Who can see it | Review required? |
+| 目标 | 谁可以查看 | 是否需要审核？ |
 |---|---|---|
-| **Organization** | All members of your org | No by default; an org can require review per resource type |
-| **Global Market** | All authenticated users | Yes -- admin approval required |
+| **组织** | 您组织中的所有成员 | 默认不需要；组织可以按资源类型要求审核 |
+| **全球市场** | 所有已认证用户 | 是——需要管理员审批 |
 
-Publishing to the Global Market always goes through a review gate. Admins can approve, reject (with a note), or leave the resource pending. Rejected resources can be revised and resubmitted.
+发布到全球市场始终需要经过审核闸门。管理员可以批准、拒绝（附加备注），或将资源保留为待处理状态。被拒绝的资源可以修改后重新提交。
 
-## What About Credentials?
+## 凭据呢？
 
-When you subscribe to a resource that requires credentials (API keys, OAuth tokens), the onboarding wizard collects them during subscription. Credentials are stored securely and scoped to your account -- no one else can see them.
+当你订阅需要凭据（API密钥、OAuth令牌）的资源时，引导向导会在订阅过程中收集这些凭据。凭据会被安全地存储，并限定在你的账户范围内——其他人无法查看。
 
-You can update or rotate credentials at any time from the resource's settings page.
+你可以随时从资源的设置页面更新或轮换凭据。
 
-## How It Integrates
+## 集成方式
 
-Under the hood, the Market is implemented as a **shadow organization** -- an invisible system org that holds no members. Resources published to the Global Market are set to `visibility: "org"` within this shadow org, which allows the existing visibility system to include them naturally.
+在底层，Market 通过**影子组织**实现——这是一个不包含任何成员的不可见系统组织。发布到 Global Market 的资源在此影子组织中设置为 `visibility: "org"`，从而使现有的可见性系统能够自然地包含这些资源。
 
-This means the Market requires **zero special-case code** in the tool assembly pipeline. The same visibility filter (own, or subscribed and still shared) that loads personal and org resources also loads Market resources. When you subscribe, a subscription record is created, and the resource appears in your visibility filter automatically.
+这意味着 Market 在工具组装流程中**完全不需要特殊处理代码**。加载个人资源和组织资源时使用的同一个可见性过滤器（自有资源，或已订阅且仍在共享的资源）也会加载 Market 资源。当你订阅时，系统会创建订阅记录，资源会自动出现在你的可见性过滤器中。
 
-For Solutions that bundle dependencies (e.g., an Agent with bound Connectors and Knowledge Bases), the subscription process resolves and provisions those dependencies so everything works out of the box.
+对于捆绑依赖项的解决方案（例如绑定了连接器和知识库的智能体），订阅流程会解析并配置这些依赖项，确保开箱即用。
 
-For technical details on how the visibility filter works across all resource types, see [Agent & Resource Discovery -- Visibility Model](/architecture/agent-discovery#visibility-model).
+如需了解可见性过滤器如何应用于所有资源类型的技术细节，请参阅[智能体与资源发现——可见性模型](/architecture/agent-discovery#visibility-model)。

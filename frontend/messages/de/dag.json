@@ -16,5 +16,9 @@
   "deliverables": "Lieferergebnisse",
   "generatedFilesCount": "Generierte Dateien ({count})",
   "verifyingStep": "Ergebnisse werden überprüft...",
-  "verifyingCitations": "Zitate werden überprüft..."
+  "verifyingCitations": "Zitate werden überprüft...",
+  "progressPercent": "{percent}%",
+  "toolRetried": "{n, plural, one {einmal erneut versucht} other {# Mal erneut versucht}}",
+  "toolTimedOut": "Zeitüberschreitung",
+  "toolCancelled": "gestoppt"
 }

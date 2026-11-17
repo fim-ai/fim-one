@@ -94,15 +94,15 @@ flowchart TD
 
 ---
 
-## How it works
+## 작동 방식
 
-Under the hood, the builders share the same infrastructure as regular agents:
+내부적으로 빌더는 일반 에이전트와 동일한 인프라를 공유합니다.
 
-| Builder mode | Mechanism |
+| 빌더 모드 | 메커니즘 |
 |-------------|-----------|
-| **Quick suggestions** | A single LLM inference call generates the full configuration as structured JSON |
-| **Advanced builder** | A ReAct agent loop: Reason → call a builder tool → observe the result → decide next step |
+| **빠른 제안** | 단일 LLM 추론 호출로 전체 구성을 구조화된 JSON으로 생성 |
+| **고급 빌더** | ReAct 에이전트 루프: 추론 → 빌더 도구 호출 → 결과 관찰 → 다음 단계 결정 |
 
-The advanced builder is a full ReAct agent that happens to have a restricted toolset — the 9 Connector or 6 Agent builder tools (the Connector builder also gets web search and fetch, to read API docs) and no code execution. A third builder with its own tool set configures database connectors: connection test, table listing, schema annotation and sample queries. It reads the current state of the target resource, plans what needs to change, calls the appropriate tools, and verifies the result before declaring it done.
+고급 빌더는 제한된 도구 세트를 사용하는 완전한 ReAct 에이전트입니다. 즉, 9개의 Connector 빌더 도구 또는 6개의 Agent 빌더 도구를 사용하며 코드 실행은 지원하지 않습니다. Connector 빌더에는 API 문서를 읽기 위한 웹 검색 및 fetch 기능도 제공됩니다. 이와 별도로 자체 도구 세트를 사용하는 세 번째 빌더는 데이터베이스 커넥터를 구성합니다. 이 빌더는 연결 테스트, 테이블 목록 조회, 스키마 주석 추가 및 샘플 쿼리를 수행할 수 있습니다. 대상 리소스의 현재 상태를 읽고, 변경해야 할 내용을 계획한 다음, 적절한 도구를 호출하고, 완료를 선언하기 전에 결과를 확인합니다.
 
-This means the advanced builder can handle ambiguity: if the OpenAPI import creates 30 actions but only 5 are relevant, you can tell it "keep only the order-related endpoints" and it will delete the rest.
+따라서 고급 빌더는 모호한 요청도 처리할 수 있습니다. 예를 들어 OpenAPI 가져오기로 30개의 액션이 생성되었지만 그중 5개만 관련된 경우, `"주문 관련 엔드포인트만 남겨 줘"`라고 말하면 나머지를 삭제합니다.

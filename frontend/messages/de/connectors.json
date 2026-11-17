@@ -237,5 +237,9 @@
   "aiPartialFailure": "Abgeschlossen mit {count, plural, one {# Fehler} other {# Fehlern}}",
   "aiAllFailed": "Alle Operationen fehlgeschlagen",
   "pii": "PII",
-  "piiTooltip": "Maskiere die Werte dieser Spalte in den Abfrageergebnissen. Der Agent sieht weiterhin, dass die Spalte vorhanden ist, aber niemals deren Inhalte."
+  "piiTooltip": "Maskiere die Werte dieser Spalte in den Abfrageergebnissen. Der Agent sieht weiterhin, dass die Spalte vorhanden ist, aber niemals deren Inhalte.",
+  "authTypeOAuth2": "OAuth 2.0 (jeder Benutzer autorisiert)",
+  "exportAll": "Alle exportieren",
+  "exportAllSuccess": "{count, plural, one {# Connector} other {# Connector}} exportiert. Anmeldedaten sind nicht enthalten.",
+  "importBatchSuccess": "{count, plural, one {# Connector} other {# Connector}} als Entwürfe importiert. Geben Sie vor der Verwendung die Anmeldedaten ein."
 }

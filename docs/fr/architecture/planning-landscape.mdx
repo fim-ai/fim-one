@@ -9,25 +9,25 @@ mode: "wide"
 
 Les discussions sectorielles encadrent souvent un passage du **loop engineering** (un seul agent pensant et agissant de manière répétée) au **graph engineering** (faire de la topologie multi-nœuds un objet d'ingénierie explicite). L'étiquette est nouvelle ; la pratique ne l'est pas. Les systèmes de style LangGraph et les organisations multi-agents utilisent les graphes depuis des années. Ce qui importe pour FIM One, c'est le **type** de graphe dont les gens parlent, et comment cela s'inscrit dans nos trois couches d'exécution.
 
-### What graph engineering usually means
+### Ce que signifie généralement l’ingénierie des graphes
 
-| Layer (common framing) | Concern |
+| Couche (cadre courant) | Préoccupation |
 |---|---|
-| **Harness** | Tools, sandbox, auth, logging, quotas around the model |
-| **Loop** | One agent's think → act → observe cycle |
-| **Graph** | How **nodes** connect: branches, joins, cycles, human checkpoints, shared state |
+| **Environnement d’exécution** | Outils, sandbox, authentification, journalisation et quotas autour du modèle |
+| **Boucle** | Cycle réflexion → action → observation d’un agent |
+| **Graphe** | La manière dont les **nœuds** se connectent : branches, jonctions, cycles, points de contrôle humains et état partagé |
 
-Consensus across that framing: **graph does not replace loop**. Graph designs **relationships between processes**; each agentic node may still run a full loop.
+Consensus dans ce cadre : **le graphe ne remplace pas la boucle**. Les graphes conçoivent les **relations entre les processus** ; chaque nœud agentique peut toujours exécuter une boucle complète.
 
-"Graph" is overloaded in practice. Three usages get mixed:
+En pratique, le terme « graphe » est polysémique. Trois usages sont souvent confondus :
 
-| Usage | Example | Role |
+| Usage | Exemple | Rôle |
 |---|---|---|
-| **Control-flow graph** | LangGraph `StateGraph`: conditional edges, retries, interrupt/resume | State machine for who runs next |
-| **Task dependency graph** | Claude Code Tasks `blockedBy`; FIM One `dependencies` | Schedule and parallelize work |
-| **Knowledge graph** | Entities and typed relations | Retrieval / memory (not orchestration) |
+| **Graphe de flux de contrôle** | LangGraph `StateGraph` : arêtes conditionnelles, nouvelles tentatives, interruption/reprise | Machine à états qui détermine qui s’exécute ensuite |
+| **Graphe de dépendances entre tâches** | Claude Code Tasks `blockedBy` ; FIM One `dependencies` | Planifier et paralléliser le travail |
+| **Graphe de connaissances** | Entités et relations typées | Récupération / mémoire (pas l’orchestration) |
 
-This page is about the first two (orchestration).
+Cette page traite des deux premiers usages (l’orchestration).
 
 ### Pas « Dify Workflow avec un nouveau nom »
 
@@ -59,17 +59,17 @@ flowchart LR
   end
 ```
 
-### How the industry map sits on FIM One
+### Comment la carte du secteur s’intègre à FIM One
 
-FIM One already spans the control spectrum; chat "Planner mode" is only one slice.
+FIM One couvre déjà tout le spectre du contrôle ; le « Planner mode » du chat n’en est qu’une composante.
 
-| Industry idea | Closest FIM One piece | Fit |
+| Concept du secteur | Élément FIM One le plus proche | Adéquation |
 |---|---|---|
-| Classic visual Workflow | **Workflow Engine** (design-time blueprint) | Strong |
-| Control-flow graph + HITL + durable state | Workflow human steps + confirmation gates; partial on chat DAG | Medium |
-| Task dependency graph + parallel schedule | **DAGPlanner** (`dependencies`, topological fan-out) | Strong on scheduling; weaker on mid-graph HITL |
-| Single agent loop + checklist memory | **ReAct** (`update_plan`, tools, `ask_user_question`) | Strong |
-| Runtime LLM-drawn plan every turn | **DAGPlanner** (not Dify; not LangGraph design-time DSL) | Distinct product |
+| Workflow visuel classique | **Workflow Engine** (blueprint de conception) | Forte |
+| Graphe de flux de contrôle + HITL + état durable | Étapes humaines du Workflow + gates de confirmation ; prise en charge partielle dans le DAG du chat | Moyenne |
+| Graphe des dépendances entre tâches + planification parallèle | **DAGPlanner** (`dependencies`, fan-out topologique) | Forte pour la planification ; plus limitée pour le HITL au milieu du graphe |
+| Boucle d’agent unique + mémoire de liste de contrôle | **ReAct** (`update_plan`, outils, `ask_user_question`) | Forte |
+| Plan généré par le LLM à l’exécution à chaque tour | **DAGPlanner** (et non Dify ; ni le DSL de conception de LangGraph) | Produit distinct |
 
 ```mermaid
 flowchart TB
@@ -91,19 +91,19 @@ flowchart TB
   D -->|"each step is already a ReAct agent"| R
 ```
 
-### Graph engineering vs FIM One DAG (chat Planner)
+### Ingénierie des graphes vs DAG FIM One (Planner de chat)
 
-Same family (explicit multi-step topology). Different species.
+Même famille (topologie multi-étapes explicite). Espèces différentes.
 
-| Dimension | Graph engineering (typical) | FIM One DAG (chat) |
+| Dimension | Ingénierie des graphes (typique) | DAG FIM One (chat) |
 |---|---|---|
-| **Who draws the graph** | Developer / implementer (stable topology) | **LLM at runtime** (new graph per goal) |
-| **Edge meaning** | Often **control flow** (where next, including cycles) | Mostly **dependency / data** (`dependencies`, acyclic run) |
-| **Correction** | Edge-level retry, human node, resume same graph | **PlanAnalyzer → replan** (often a **new** graph) |
-| **Node depth** | Node may be a full agent loop | **Already full ReAct per step**: `DAGExecutor` runs `agent.run()` with a multi-iteration tool loop (default cap from `DAG_STEP_MAX_ITERATIONS`, commonly 15). Default model is registry **general** (not infrastructure fast); `model_hint` can escalate to reasoning or demote to fast. Tool cache, step/citation verification, and source evidence ship with each step. Step agents set `enable_plan_tool=False` (no `update_plan` board inside a step) because the unit of work is already a focused sub-task. |
-| **Shared state** | First-class typed state + checkpoint narrative | Step results + memory/compact; step checkpoints exist |
-| **Mid-run questions** | Interrupt as a product feature | Confirmation gates exist; **`ask_user_question` is ReAct-only** (chat outer loop), not a first-class DAG wait edge |
-| **Product entry** | Framework or backend org chart | User-visible mode next to ReAct |
+| **Qui dessine le graphe** | Développeur / implémenteur (topologie stable) | **LLM à l’exécution** (nouveau graphe pour chaque objectif) |
+| **Signification des arêtes** | Souvent le **flux de contrôle** (étape suivante, y compris les cycles) | Principalement les **dépendances / données** (`dependencies`, exécution acyclique) |
+| **Correction** | Nouvelle tentative au niveau de l’arête, nœud humain, reprise du même graphe | **PlanAnalyzer → replanification** (souvent un **nouveau** graphe) |
+| **Profondeur des nœuds** | Un nœud peut être une boucle complète d’agent | **Déjà un ReAct complet pour chaque étape** : `DAGExecutor` exécute `agent.run()` avec une boucle d’outils à plusieurs itérations (plafond par défaut défini par `DAG_STEP_MAX_ITERATIONS`, généralement 15). Le modèle par défaut est le modèle **general** du registre (et non le modèle rapide d’infrastructure) ; `model_hint` peut activer un modèle de raisonnement ou revenir à fast. Le cache des outils, la vérification des étapes/citations et les preuves des sources sont fournis avec chaque étape. Les agents d’étape définissent `enable_plan_tool=False` (pas de tableau `update_plan` au sein d’une étape), car l’unité de travail est déjà une sous-tâche ciblée. |
+| **État partagé** | État typé de premier ordre + historique des points de contrôle | Résultats des étapes + mémoire/compact ; les points de contrôle des étapes existent |
+| **Questions en cours d’exécution** | Interruption proposée comme fonctionnalité produit | Des barrières de confirmation existent ; **`ask_user_question` est réservé à ReAct** (boucle externe du chat), et ne constitue pas une arête d’attente de premier ordre du DAG |
+| **Accès au produit** | Framework ou organigramme backend | Mode visible par l’utilisateur, à côté de ReAct |
 
 ```mermaid
 flowchart TB
@@ -123,28 +123,28 @@ flowchart TB
   end
 ```
 
-**Implication:** industry heat around graph engineering **validates keeping a graph/scheduling engine**. It does **not** require a chat default that forces users to pick "Planner" for every turn. Most tasks still want a strong loop; graphs earn their keep on parallel branches, fixed compliance paths, and multi-role orchestration.
+**Implication :** l’engouement du secteur pour **l’ingénierie des graphes confirme qu’il faut conserver un moteur de graphes/ordonnancement**. Il ne nécessite pas un comportement par défaut du chat qui obligerait les utilisateurs à choisir « Planner » à chaque tour. La plupart des tâches nécessitent encore une boucle robuste ; les graphes justifient leur place pour les branches parallèles, les parcours de conformité fixes et l’orchestration multi-rôles.
 
-### What FIM One can learn (empower ReAct, DAG, Workflow)
+### Ce que FIM One peut apprendre (autonomiser ReAct, DAG, Workflow)
 
-Concrete takeaways, not slogans. Ordered by leverage.
+Des enseignements concrets, pas des slogans. Classés par effet de levier.
 
-| # | Graph engineering idea | Apply to | Direction |
+| # | Idée d’ingénierie des graphes | À appliquer à | Orientation |
 |---|---|---|---|
-| 1 | **Graph over loop, not instead of** | Product + Auto routing | Default UX stays **ReAct** (loop + `update_plan` + `ask_user_question`). Use DAG/Workflow when topology earns cost. |
-| 2 | **Heterogeneous deep nodes** | DAG | **Already the status quo.** Each step is a full ReAct agent (`agent.run`, multi-iteration tools, general-or-better model by default), not a one-shot LLM call. The one exception is a step the planner tags `llm_direct` (pure transformation of upstream outputs), which runs as a single tool-less call. Remaining knobs are optional (e.g. plan board on long steps), not a structural gap. |
-| 3 | **Interrupt / resume as edges** | DAG + ReAct | Mid-run clarification belongs in the **outer** loop or as a first-class wait state. Avoid fake DAG steps that "ask the user" in text and then replan as "goal not achieved". |
-| 4 | **Controlled cycles vs whole-graph replan** | DAG | Prefer step-local retry / partial carryover (already partly true for completed steps) over dumping all step text as a failed final answer. |
-| 5 | **Typed shared state along edges** | DAG + Workflow | Stronger contracts for step I/O (schema, deliverables) reduce Analyzer false confidence and answer/source drift. |
-| 6 | **Topology as a versioned asset** | Workflow | Keep human-authored graphs for audit; do not expect runtime LLM DAGs to replace compliance blueprints. |
-| 7 | **Honest "most tasks never need a graph"** | Auto + docs | Route clarify-and-choose, short Q&A, and exploratory work to ReAct; reserve DAG for decomposable parallel work. |
+| 1 | **Un graphe par-dessus la boucle, pas à sa place** | Produit + routage automatique | L’UX par défaut reste **ReAct** (boucle + `update_plan` + `ask_user_question`). Utilisez DAG/Workflow lorsque la topologie justifie son coût. |
+| 2 | **Des nœuds profonds et hétérogènes** | DAG | **C’est déjà le statu quo.** Chaque étape est un agent ReAct complet (`agent.run`, outils en plusieurs itérations, modèle généraliste ou supérieur par défaut), et non un appel LLM unique. La seule exception est une étape que le planificateur marque `llm_direct` (transformation pure des sorties en amont), qui s’exécute comme un appel unique sans outil. Les autres réglages sont facultatifs (par exemple, un tableau de plan pour les étapes longues) et ne constituent pas une lacune structurelle. |
+| 3 | **Les interruptions et reprises comme arêtes** | DAG + ReAct | Une demande de clarification en cours d’exécution doit appartenir à la boucle **externe** ou être traitée comme un état d’attente de première classe. Évitez les fausses étapes DAG qui « demandent à l’utilisateur » dans le texte, puis replanifient en considérant que « l’objectif n’est pas atteint ». |
+| 4 | **Les cycles contrôlés plutôt qu’une replanification de tout le graphe** | DAG | Préférez une nouvelle tentative locale à l’étape ou une conservation partielle du contexte (déjà partiellement appliquée aux étapes terminées) plutôt que de déverser tout le texte des étapes dans une réponse finale indiquant un échec. |
+| 5 | **Un état partagé typé le long des arêtes** | DAG + Workflow | Des contrats plus rigoureux pour les entrées et sorties des étapes (schéma, livrables) réduisent la fausse confiance de l’Analyzer ainsi que la dérive entre réponse et sources. |
+| 6 | **La topologie comme ressource versionnée** | Workflow | Conservez les graphes créés par des humains à des fins d’audit ; n’attendez pas des DAG LLM générés à l’exécution qu’ils remplacent les plans directeurs de conformité. |
+| 7 | **Reconnaître honnêtement que la plupart des tâches n’ont jamais besoin d’un graphe** | Routage automatique + documentation | Orientez les demandes de clarification et de choix, les questions-réponses courtes et les travaux exploratoires vers ReAct ; réservez DAG aux travaux décomposables et parallélisables. |
 
-**Anti-patterns to avoid when "doing graph":**
+**Anti-patterns à éviter lorsque vous « faites du graphe » :**
 
-- Using a **dependency graph** to simulate a **human state machine** (multi-step "wait for answers" with no wait primitive).
-- Equating ReAct **`update_plan`** (checklist memory) with graph engineering (scheduling topology).
-- Shipping graph heat as a second chat personality instead of as **engine composition** (loop outside, schedule inside when needed).
-- Describing FIM One DAG steps as "shallow LLM calls": that understates the engine and misleads product decisions.
+- Utiliser un **graphe de dépendances** pour simuler une **machine à états humaine** (un processus en plusieurs étapes qui « attend les réponses » sans primitive d’attente).
+- Assimiler **`update_plan`** de ReAct (mémoire sous forme de checklist) à l’ingénierie des graphes (topologie de planification).
+- Présenter l’essor des graphes comme une deuxième personnalité conversationnelle plutôt que comme une **composition de moteurs** (boucle à l’extérieur, planification à l’intérieur lorsque cela est nécessaire).
+- Décrire les étapes DAG de FIM One comme de simples « appels LLM superficiels » : cela minimise le moteur et induit les décisions produit en erreur.
 
 ## Cinq types de « planification » dans le paysage des outils IA
 
@@ -203,22 +203,22 @@ flowchart TB
 
 The key insight: **Claude Code Teams and FIM One DAG implement the same three layers, just with different Layer 2 mechanics** — message-passing vs dependency-edge resolution.
 
-## Full-Power Runtime: FIM One vs Claude Code Teams
+## Runtime pleine puissance : FIM One vs Claude Code Teams
 
-Both are genuine Agents — the core loop is identical: **Perceive → Reason → Act → Feedback**. The difference lies in how they orchestrate parallel work at full capacity.
+Les deux sont de véritables agents — leur boucle fondamentale est identique : **Percevoir → raisonner → agir → recueillir des retours**. La différence réside dans la manière dont ils orchestrent le travail parallèle à pleine capacité.
 
 | Dimension | Claude Code Teams | FIM One DAG |
 |---|---|---|
-| **Parallel model** | Leader spawns SubAgents, assigns tasks via messages | Topological sort auto-parallelizes independent steps |
-| **Task graph** | TaskList with `blockedBy` / `blocks` edges (dynamic DAG) | Static JSON DAG with `dependencies` edges |
-| **Coordination** | Explicit message passing (SendMessage / Broadcast) | Implicit dependency edges — no messages, just data flow |
-| **Agent lifecycle** | Dynamic pool — agents spawned on demand, shut down when done | Per-step **ReAct agents** (fresh agent per step via `_resolve_agent`); each step runs a full multi-iteration tool loop |
-| **Feedback & correction** | Each SubAgent retries autonomously; Leader re-assigns on failure | PlanAnalyzer evaluates outcomes → Re-Planning loop (up to 3 rounds in total: the first plan plus 2 re-plans); completed steps can carry into the next plan |
-| **Human involvement** | Plan mode approval, then autonomous execution | Fully automatic — PlanAnalyzer decides pass/replan (chat-level ASK is ReAct-only) |
-| **Context management** | Each SubAgent gets isolated context window (no cross-contamination) | Shared DbMemory + LLM Compact across the turn; each step agent still sees its task + dependency results, not a full peer transcript |
-| **Token economics** | `N agents × per-agent tokens` — time↓ tokens↑ (multiplicative cost) | Parallel branches cost more than serial ReAct, but shared memory and step caps usually stay below multi-agent team spend |
-| **Scaling pattern** | Add more SubAgents (horizontal, message-coupled) | Add more DAG branches (horizontal, dependency-coupled) |
-| **Best suited for** | Diverse, loosely-related tasks (research + code + test) | Structured workflows with clear data dependencies |
+| **Modèle parallèle** | Le leader crée des SubAgents et leur attribue des tâches via des messages | Le tri topologique parallélise automatiquement les étapes indépendantes |
+| **Graphe des tâches** | TaskList avec des liens `blockedBy` / `blocks` (DAG dynamique) | DAG JSON statique avec des liens `dependencies` |
+| **Coordination** | Échange explicite de messages (SendMessage / Broadcast) | Liens de dépendance implicites — aucun message, uniquement un flux de données |
+| **Cycle de vie des agents** | Pool dynamique — les agents sont créés à la demande et arrêtés une fois leur tâche terminée | Agents **ReAct** par étape (un nouvel agent pour chaque étape via `_resolve_agent`) ; chaque étape exécute une boucle complète d’outils en plusieurs itérations |
+| **Retours et corrections** | Chaque SubAgent réessaie de manière autonome ; le leader réattribue les tâches en cas d’échec | PlanAnalyzer évalue les résultats → boucle de replanification (jusqu’à 3 tours au total : le plan initial et 2 replanifications) ; les étapes terminées peuvent être reprises dans le plan suivant |
+| **Intervention humaine** | Approbation du mode Plan, puis exécution autonome | Entièrement automatique — PlanAnalyzer décide de valider ou de replanifier (ASK au niveau du chat est réservé à ReAct) |
+| **Gestion du contexte** | Chaque SubAgent dispose d’une fenêtre de contexte isolée (sans contamination croisée) | DbMemory partagé + LLM Compact pendant toute la requête ; chaque agent d’étape voit néanmoins sa tâche et les résultats de ses dépendances, et non la transcription complète des échanges entre pairs |
+| **Économie de tokens** | `N agents × tokens par agent` — temps↓ tokens↑ (coût multiplicatif) | Les branches parallèles coûtent plus cher que ReAct en série, mais la mémoire partagée et les plafonds par étape restent généralement inférieurs aux dépenses d’une équipe multi-agents |
+| **Mode de mise à l’échelle** | Ajouter davantage de SubAgents (horizontal, couplé par messages) | Ajouter davantage de branches DAG (horizontal, couplé par dépendances) |
+| **Idéal pour** | Des tâches diverses et faiblement liées (recherche + code + tests) | Des workflows structurés avec des dépendances de données clairement définies |
 
 ### Benchmark réel : Système RAG v0.5
 
@@ -241,19 +241,19 @@ La frontière entre « collaboration d'équipe » et « ordonnancement de pipeli
 
 **Conclusion :** Même essence d'agent, philosophies parallèles convergeant. Claude Code suit un modèle de **collaboration d'équipe** — un Leader délègue aux Workers qui communiquent via des messages. FIM One suit un modèle de **ordonnancement de pipeline** — un Exécuteur DAG distribue des **étapes ReAct** basées sur la résolution des dépendances. En pratique, les deux implémentent l'exécution parallèle pilotée par les dépendances ; la différence réside dans la surcharge de coordination (messages vs arêtes), l'isolation (agents pairs vs tâche + résultats de dépendance), et l'économie de tokens. L'écart produit est moins « transformer les nœuds en agents » et plus **quand ordonnancer un graphe vs rester dans une boucle de chat unique**, plus les **arêtes d'attente humaine** où le graphe ne peut pas se mettre en pause.
 
-## Structured Output Degradation
+## Dégradation de la sortie structurée
 
-All structured LLM call sites in the DAG pipeline (Planner, Analyzer, Tool Selection) use a unified `structured_llm_call()` utility that implements a 3-level degradation chain:
+Tous les points d’appel LLM structurés du pipeline DAG (Planificateur, Analyseur, sélection d’outils) utilisent l’utilitaire unifié `structured_llm_call()`, qui implémente une chaîne de dégradation à 3 niveaux :
 
-| Level | Condition | How it works |
+| Niveau | Condition | Fonctionnement |
 |---|---|---|
-| **Native FC** | `llm.abilities["tool_call"]` (and `tool_choice` not disabled) | Forces a virtual tool call; extracts from `tool_calls[0].arguments` |
-| **JSON Mode** | `llm.abilities["json_mode"]` | Sets `response_format={"type":"json_object"}`; parses with `extract_json()` |
-| **Plain text** | always available | Parses free-form content with `extract_json()`, then optional `regex_fallback()` |
+| **FC natif** | `llm.abilities["tool_call"]` (et `tool_choice` n’est pas désactivé) | Force un appel d’outil virtuel et extrait les données depuis `tool_calls[0].arguments` |
+| **Mode JSON** | `llm.abilities["json_mode"]` | Définit `response_format={"type":"json_object"}` et analyse le résultat avec `extract_json()` |
+| **Texte brut** | toujours disponible | Analyse le contenu en texte libre avec `extract_json()`, puis utilise éventuellement `regex_fallback()` |
 
-Each text-based level retries once with a reformat prompt before falling to the next. The result is a `StructuredCallResult` containing the parsed value, which extraction level succeeded, and accumulated token usage.
+Chaque niveau basé sur du texte effectue une nouvelle tentative avec un prompt de reformatage avant de passer au niveau suivant. Le résultat est un `StructuredCallResult` contenant la valeur analysée, le niveau d’extraction qui a réussi et l’utilisation cumulée des token.
 
-This design means the same prompt works reliably across GPT-4 (native FC), Claude (JSON mode), and local models (plain text), with consistent error handling and retry logic in one place instead of scattered across four call sites.
+Cette conception permet au même prompt de fonctionner de manière fiable avec GPT-4 (FC natif), Claude (mode JSON) et les modèles locaux (texte brut), tout en assurant une gestion cohérente des erreurs et une logique de nouvelle tentative centralisée, plutôt que dispersée sur quatre points d’appel.
 
 ## Three Execution Layers: Control Spectrum
 

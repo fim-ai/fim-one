@@ -14,30 +14,30 @@ Market 是 FIM One 的资源市场。用户发布他们构建的资源，其他�
 
 Market 根据资源的功能而非实现方式，将资源组织为两个类别。
 
-### Solutions
+### 解决方案
 
-Solutions are things that **do work for you**. A user subscribes to a Solution and gets a ready-to-use capability.
+解决方案是**为你完成工作的功能**。用户订阅解决方案后，即可获得开箱即用的能力。
 
-| Resource Type | What It Does |
+| 资源类型 | 功能 |
 |---|---|
-| **Agent** | A conversational AI assistant with bound tools, knowledge, and instructions |
-| **Skill** | A global SOP (Standard Operating Procedure) that can orchestrate multiple agents via `call_agent` |
-| **Workflow** | A DAG-based automation flow with visual editing and deterministic execution |
+| **智能体** | 配备绑定工具、知识和指令的对话式 AI 助手 |
+| **技能** | 全局 SOP（标准操作流程），可通过 `call_agent` 编排多个智能体 |
+| **工作流** | 基于 DAG 的自动化流程，支持可视化编辑和确定性执行 |
 
-Skills and Workflows are optional modules, off by default. While a module is off its resources are absent from the Market and cannot be subscribed to.
+技能和工作流是默认关闭的可选模块。模块关闭时，其中的资源不会出现在市场中，也无法被订阅。
 
-Solutions may depend on other resources. An Agent might require a specific Connector for its API calls and a Knowledge Base for its retrieval pipeline. The Market handles these dependencies automatically during subscription (see [Dependency resolution](#dependency-resolution) below).
+解决方案可能依赖其他资源。智能体可能需要特定的连接器来调用 API，以及知识库来支持其检索流程。市场会在订阅期间自动处理这些依赖项（请参阅下方的[依赖项解析](#dependency-resolution)）。
 
-### Components
+### 组件
 
-Components are **reusable building blocks** for developers. They provide capabilities that Solutions consume.
+组件是**可复用的构建模块**，供开发者使用。它们提供解决方案所需的功能。
 
-| Resource Type | What It Does |
+| 资源类型 | 功能 |
 |---|---|
-| **Connector** | An API integration adapter definition (database connectors cannot be published) |
-| **MCP Server** | A tool service configuration using the Model Context Protocol |
+| **连接器** | API 集成适配器定义（数据库连接器无法发布） |
+| **MCP 服务器** | 使用模型上下文协议的工具服务配置 |
 
-Components are simpler to subscribe to — they have no internal dependencies, only credential requirements.
+组件更易于订阅——它们没有内部依赖项，仅需满足凭据要求。
 
 ### 为什么知识库不单独列出
 
@@ -94,11 +94,11 @@ flowchart TD
 因为市场只是一个具有特殊规则的组织，为组织构建的任何功能 — 审查工作流、凭证管理、资源生命周期 — 自动适用于市场，无需任何额外实现。
 </Tip>
 
-### How the visibility filter handles it
+### 可见性筛选器的处理方式
 
-Nobody holds membership in the Market org. Users do not "join" the Market — they subscribe to individual resources. This means `MARKET_ORG_ID` is never present in a user's `user_org_ids` list, and the org-membership visibility condition is naturally skipped for Market resources.
+没有人属于 Market 组织。用户不会“加入”Market，而是订阅单个资源。这意味着 `MARKET_ORG_ID` 永远不会出现在用户的 `user_org_ids` 列表中，因此组织成员身份可见性条件会自然跳过 Market 资源。
 
-Instead, subscribed Market resources flow through the `subscribed_ids` path in `build_visibility_filter()`, the same path org-shared resources take:
+相反，已订阅的 Market 资源会通过 `build_visibility_filter()` 中的 `subscribed_ids` 路径，与组织共享资源采用相同的路径：
 
 ```mermaid
 flowchart LR
@@ -111,7 +111,7 @@ flowchart LR
     C2 -->|OR| Result
 ```
 
-This two-condition OR clause is the entire visibility model. Org membership alone grants nothing: org-shared and Market resources both reach a user through a subscription, and the share state is re-read on every query, so a subscription stops working as soon as the owner unpublishes the resource or it is awaiting or refused by review.
+这个双条件 OR 子句就是完整的可见性模型。仅属于组织并不会授予任何权限：组织共享资源和 Market 资源都通过订阅向用户提供，而且每次查询都会重新读取共享状态，因此一旦所有者取消发布资源，或者资源正在等待审核或未通过审核，订阅就会立即失效。
 
 ### 基于范围的浏览
 
@@ -170,23 +170,23 @@ sequenceDiagram
 
 组件（连接器和 MCP 服务器）的流程更简单——不需要进行依赖分析。用户订阅、可选地配置凭证，组件就可以使用了。
 
-### Credential configuration
+### 凭据配置
 
-Credentials follow a **hybrid model** that balances convenience with flexibility:
+凭据遵循一种兼顾便利性与灵活性的**混合模式**：
 
-- **Offered during subscription.** When a connection-type dependency requires credentials, the onboarding wizard presents the credential form immediately.
-- **Skippable.** The user can choose "Skip, configure later." The resource is subscribed, but the tools that need those credentials stay out of the agent's toolset until the user configures them (or the publisher allows fallback).
-- **Deferred configuration.** Users can configure or update credentials at any time from their settings page.
+- **在订阅期间提供。** 当连接类型依赖需要凭据时，引导向导会立即显示凭据表单。
+- **可跳过。** 用户可以选择“跳过，稍后配置”。资源会完成订阅，但需要这些凭据的工具在用户配置凭据之前不会加入智能体的工具集（除非发布者允许回退）。
+- **延后配置。** 用户可以随时从设置页面配置或更新凭据。
 
-This is the same `allow_fallback` mechanism used in organizations. If the publisher has enabled fallback and set a default credential, subscribers can use the resource immediately without providing their own key. If fallback is disabled, each subscriber must bring their own.
+这与组织中使用的 `allow_fallback` 机制相同。如果发布者已启用回退并设置了默认凭据，订阅者无需提供自己的密钥即可立即使用该资源。如果禁用了回退，则每位订阅者都必须提供自己的凭据。
 
 <Warning>
-When using a Market resource with credential fallback enabled, your API requests flow through the publisher's credentials. For sensitive operations, consider providing your own credentials or verifying the publisher's trustworthiness.
+使用启用了凭据回退的 Market 资源时，你的 API 请求会通过发布者的凭据发送。对于敏感操作，请考虑提供自己的凭据，或验证发布者是否可信。
 </Warning>
 
-### Unsubscribing
+### 取消订阅
 
-Unsubscribing removes the `ResourceSubscription` record. The resource disappears from the user's visibility filter and is no longer loaded into tool sets. For Solutions, dependencies that were subscribed automatically (Skills, Connectors, MCP Servers) are removed as well when no other subscribed Solution needs them, along with the credentials saved for those Connectors and MCP Servers. Unsubscribing from a Connector or MCP Server directly removes the user's credential for it.
+取消订阅会移除 `ResourceSubscription` 记录。资源会从用户的可见性筛选器中消失，也不再加载到工具集中。对于解决方案，当没有其他已订阅的解决方案需要这些依赖项时，系统也会一并移除自动订阅的依赖项（技能、连接器和 MCP 服务器），以及为这些连接器和 MCP 服务器保存的凭据。直接取消订阅连接器或 MCP 服务器会移除用户为其保存的凭据。
 
 ## 依赖项解析
 
@@ -201,12 +201,12 @@ Unsubscribing removes the `ResourceSubscription` record. The resource disappears
 - **访问模型：** 对原作者资源的只读引用。订阅者无法修改内容。
 - **取消订阅时：** 当父解决方案被取消订阅时，自动订阅的依赖会自动清理。
 
-### Connection-type dependencies
+### 连接类型依赖项
 
-**Connectors** and **MCP Servers** referenced by a Solution are connection-type dependencies. They require credentials to function.
+解决方案引用的 **连接器** 和 **MCP 服务器** 是连接类型依赖项。它们需要凭据才能运行。
 
-- **On subscription:** subscribed together with the Solution and listed as requirements in the onboarding wizard. The user is prompted to configure credentials (or skip).
-- **On unsubscription:** a Connector or MCP Server that was subscribed automatically with the Solution is removed with it, credentials included, unless another subscribed Solution still needs it. One the user subscribed to on their own is left in place with its credentials.
+- **订阅时：** 与解决方案一同订阅，并在入门向导中列为必需项。系统会提示用户配置凭据（或跳过）。
+- **取消订阅时：** 随解决方案自动订阅的连接器或 MCP 服务器会随解决方案一并移除，包括其凭据，除非其他已订阅的解决方案仍需要它。用户自行订阅的连接器或 MCP 服务器会保留，其凭据也会保留。
 
 ```mermaid
 flowchart TD
@@ -263,9 +263,9 @@ flowchart TD
 
 ## 实现说明
 
-### The shadow org
+### 影子组织
 
-The Market organization has a well-known fixed ID (`00000000-0000-0000-0000-000000000001`) and slug (`market`). It is created by `ensure_market_org()` during platform initialization, when the first user (the administrator) registers. The function is idempotent; calling it multiple times is safe.
+Market 组织具有一个众所周知的固定 ID（`00000000-0000-0000-0000-000000000001`）和 slug（`market`）。平台初始化时，首个用户（管理员）注册后，`ensure_market_org()` 会创建该组织。此函数具有幂等性，可以安全地多次调用。
 
 ### ResourceSubscription
 
@@ -280,14 +280,14 @@ The Market organization has a well-known fixed ID (`00000000-0000-0000-0000-0000
 
 `(user_id, resource_type, resource_id)` 上的唯一约束防止重复订阅。`org_id` 列跟踪订阅的来源，启用范围感知的取消订阅。
 
-### Visibility filter integration
+### 可见性筛选器集成
 
-The `resolve_visibility()` function performs two lookups in a single call:
+`resolve_visibility()` 函数在一次调用中执行两次查询：
 
-1. Fetches the user's org memberships (`user_org_ids`)
-2. Fetches the user's subscriptions (`subscribed_ids`)
+1. 获取用户所属的组织（`user_org_ids`）
+2. 获取用户的订阅（`subscribed_ids`）
 
-These are passed to `build_visibility_filter()`, which produces a single SQL WHERE clause combining the two visibility conditions (own, or subscribed and still shared). This function is used everywhere resources are queried — agent lists, connector dropdowns, skill injection, auto-discovery mode — ensuring consistent visibility across the entire platform.
+这些结果会传递给 `build_visibility_filter()`，由该函数生成一个 SQL WHERE 子句，将两个可见性条件合并起来（自己拥有，或已订阅且仍在共享）。资源查询的各个场景都会使用此函数——智能体列表、连接器下拉菜单、技能注入、自动发现模式——从而确保整个 FIM One 平台的可见性保持一致。
 
 ### 凭证加密
 

@@ -21,17 +21,17 @@ LLMの進歩との関係性に基づいてすべての機能を分類し、そ�
 
 # 分析
 
-### Why Connector Platform is fully orthogonal
+### Connector Platform が完全に直交している理由
 
-Models will never natively:
-- Store and encrypt API credentials (Fernet)
-- Manage OAuth flows (authorization page → callback → refresh token)
-- Connect to a client's Kingdee/金蝶 ERP database
-- Push notifications to Lark/飞书 or WeCom/企微
-- Enforce RBAC on who can use which connector
-- Log every tool call for compliance auditing
+モデルがネイティブに実行することは決してありません。
+- API認証情報を保存および暗号化する（Fernet）
+- OAuthフローを管理する（認証ページ → コールバック → リフレッシュトークン）
+- クライアントの Kingdee/金蝶 ERPデータベースに接続する
+- Lark/Feishu または WeCom/企微 に通知をプッシュする
+- どのユーザーがどのコネクタを使用できるかについて RBAC を適用する
+- コンプライアンス監査のために、すべてのツール呼び出しを記録する
 
-These are engineering problems, not intelligence problems. A model 10x smarter still can't do these things without infrastructure.
+これらはインテリジェンスの問題ではなく、エンジニアリングの問題です。モデルの知能が10倍高くなっても、インフラストラクチャなしではこれらを実行できません。
 
 ### AI コネクタビルダーが「順調」である理由は「吸収されている」のではなく
 
@@ -68,29 +68,29 @@ LLM プロバイダーがオーケストレーションをネイティブに構�
 
 ## 機能レベルの分類
 
-### Orthogonal (v0.6+)
+### 直交的な機能（v0.6以降）
 
-| Feature | Version | Why orthogonal |
+| 機能 | バージョン | 直交的である理由 |
 |---------|---------|---------------|
-| Connector entity + CRUD | v0.6.1 | Enterprise integration, pure engineering |
-| Per-user credentials (Fernet) | v0.6.2 | Security infrastructure |
-| Confirmation Gate | v0.6.2 | Safety mechanism for write operations |
-| Connector Export/Import/Fork | v0.7 | Distribution mechanism |
-| OAuth 2.0 | v0.7 | Protocol implementation |
-| MCP Server Export | not implemented | Interoperability (depends on MCP adoption) |
-| Database Connector | v0.8 | Direct DB access, connection pools |
-| Message Push | v0.8 | Notification channels |
-| RBAC | v0.8 | Access control, governance |
-| Operation Audit Log | v0.8 | Compliance |
-| Sandbox Hardening | v0.9 | Security isolation |
-| Observability (circuit breaker shipped; OTel not implemented) | v0.9 | Production operations |
-| Connector Analytics | v0.9 | Usage tracking |
-| Docker Compose | v0.9 | Deployment |
-| Admin Dashboard | v1.0 | Management UI |
-| Scheduled Jobs / Webhooks | v1.0 | Automation triggers |
-| Batch Execution | v1.0 | Enterprise-scale processing |
-| Embeddable Widget / iframe | v1.0 | Delivery mode |
-| Enterprise Security | v1.0 | Compliance (encryption, IP whitelisting) |
+| コネクタエンティティ + CRUD | v0.6.1 | エンタープライズ統合、純粋なエンジニアリング |
+| ユーザーごとの認証情報（Fernet） | v0.6.2 | セキュリティインフラストラクチャ |
+| 確認ゲート | v0.6.2 | 書き込み操作の安全機構 |
+| コネクタのエクスポート／インポート／フォーク | v0.7 | 配布メカニズム |
+| OAuth 2.0 | v0.7 | プロトコル実装 |
+| MCP Serverのエクスポート | 未実装 | 相互運用性（MCPの採用に依存） |
+| データベースコネクタ | v0.8 | 直接的なDBアクセス、接続プール |
+| メッセージプッシュ | v0.8 | 通知チャネル |
+| RBAC | v0.8 | アクセス制御、ガバナンス |
+| 操作監査ログ | v0.8 | コンプライアンス |
+| サンドボックスの強化 | v0.9 | セキュリティ分離 |
+| オブザーバビリティ（サーキットブレーカーは提供済み、OTelは未実装） | v0.9 | 本番運用 |
+| コネクタ分析 | v0.9 | 利用状況の追跡 |
+| Docker Compose | v0.9 | デプロイ |
+| 管理者ダッシュボード | v1.0 | 管理UI |
+| スケジュールジョブ／Webhooks | v1.0 | 自動化トリガー |
+| バッチ実行 | v1.0 | エンタープライズ規模の処理 |
+| 埋め込み可能なウィジェット／iframe | v1.0 | 配信形態 |
+| エンタープライズセキュリティ | v1.0 | コンプライアンス（暗号化、IPホワイトリスト） |
 
 ### Tailwind
 

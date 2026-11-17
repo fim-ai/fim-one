@@ -1,0 +1,124 @@
+---
+title: "Offline-Installation und Kubernetes"
+icon: "box-archive"
+description: "Installieren Sie FIM One auf einem Host oder in einem Kubernetes-Cluster ohne Internetzugang: Erstellen Sie ein Offline-Bundle mit allen Images, verifizieren Sie es, laden Sie es und starten Sie es mit Docker Compose oder dem Helm-Chart."
+---
+
+Ein Offline-Bundle enthält alles, was ein Host ohne Internetzugang zum Ausführen von FIM One benötigt: alle Images, die von den Diensten verwendet werden, die Compose-Dateien, `example.env`, das Helm-Chart, ein Installationsprogramm und Prüfsummen. Es wird auf einem Rechner mit Netzwerkzugang erstellt und anschließend übertragen.
+
+## Bundle erstellen
+
+Auf einem Rechner mit Docker und `docker buildx` (sowie Netzwerkzugriff):
+
+```bash
+scripts/build-offline-bundle.sh --platform amd64      # or arm64, or all
+# → dist/offline/fim-one-offline-<version>-amd64/
+#   dist/offline/fim-one-offline-<version>-amd64.tar
+#   dist/offline/fim-one-offline-<version>-amd64.tar.sha256
+```
+
+Das Skript erstellt die Anwendungs- und Sandbox-Images mit `scripts/build-images.sh` (`--skip-build` verwendet zuvor erstellte Images), ruft die Third-Party-Images für die Zielarchitektur anhand ihres Digests ab (des Digests, auf den ihr Tag zu diesem Zeitpunkt verweist) und schreibt ein Bundle pro Architektur. Jedes Image wird unter einem eigenen Namen in das Bundle aufgenommen: `fim-offline/<name>:<version>-<arch>`. Weder die vorhandenen Tags des Build-Rechners noch die des Zielhosts (`postgres:16-alpine`, `fim-sandbox:python`, ...) werden abgerufen, verschoben oder überschrieben. `--dry-run` gibt die Image-Liste und die Befehle aus und nimmt keine Änderungen vor. Eine nicht native Architektur wird unter QEMU-Emulation erstellt; siehe [Schnellstart → ARM64-Hosts](/quickstart#arm64-hosts).
+
+Inhalt eines Bundles:
+
+| Datei | Inhalt |
+|---|---|
+| `images/fim-one-<version>-<arch>.tar` | `fim-offline/fim-one:<version>-<arch>` (Anwendung und Sandbox-Proxy) und `fim-offline/fim-sandbox:<version>-<arch>` (Code-Sandbox) |
+| `images/postgres-<pg version>-<arch>.tar` | `fim-offline/postgres:<pg version>-<arch>`, aus `postgres:16-alpine` |
+| `images/redis-<redis version>-<arch>.tar` | `fim-offline/redis:<redis version>-<arch>`, aus `redis:7-alpine` |
+| `images/node-<node version>-<arch>.tar` | `fim-offline/node:<node version>-<arch>`, aus `node:20-slim` (Ausführung von JavaScript-Code) |
+| `images.txt` | jedes Image mit seiner Architektur, Version, Image-ID, seinem Quell-Tag und Digest |
+| `docker-compose.yml`, `docker-compose.offline.yml` | die standardmäßige Compose-Datei sowie eine Überschreibung, die jeden Dienst aus den Images des Bundles ausführt und niemals Images abruft |
+| `example.env` | jede Einstellung mit Dokumentation |
+| `helm/fim-one/` | das Helm-Chart |
+| `install.sh` | das Installationsprogramm |
+| `bundle.env`, `SHA256SUMS` | Version und Architektur des Bundles sowie Prüfsummen für jede Datei |
+
+`postgres:16-alpine`, `redis:7-alpine` und `node:20-slim` sind dynamische Tags: Die Version im Imagenamen und in `images.txt` gibt an, welches Image abgerufen wurde (PostgreSQL 16.x, Redis 7.x, Node.js 20.x).
+
+## Installation mit Docker Compose
+
+Auf dem Zielhost (Docker Engine 20.10 oder neuer, Docker Compose v2.17 oder neuer, dieselbe CPU-Architektur wie das Bundle):
+
+```bash
+sha256sum -c fim-one-offline-<version>-<arch>.tar.sha256
+tar -xf fim-one-offline-<version>-<arch>.tar
+cd fim-one-offline-<version>-<arch>
+./install.sh --dry-run      # checks the host and the checksums, prints what it would do
+sudo ./install.sh
+```
+
+`install.sh` überprüft die Docker- und Compose-Versionen, verifiziert `SHA256SUMS` (bevor es irgendetwas anderes aus dem Bundle liest), prüft die Architektur, lädt jedes Image unter seinem Namen `fim-offline/…` und startet die Services mit `docker compose up -d --no-build`. Es wird nichts abgerufen oder heruntergeladen, und kein vorhandener Image-Tag auf dem Host wird geändert. Optionen: `--no-start` (nur laden und vorbereiten), `--skip-load` (Images wurden bereits geladen).
+
+Bei der ersten Installation kopiert das Skript `example.env` nach `.env` und hängt Folgendes an:
+
+- neue zufällige Werte für `JWT_SECRET_KEY`, `CREDENTIAL_ENCRYPTION_KEY` und `POSTGRES_PASSWORD`. Sichern Sie `.env`: Gespeicherte Zugangsdaten können nur mit diesem `CREDENTIAL_ENCRYPTION_KEY` entschlüsselt werden;
+- `COMPOSE_PROJECT_NAME=fim-one` (das Datenbank-Volume heißt `fim-one_postgres_data`, unabhängig vom Namen des Verzeichnisses) und `COMPOSE_FILE=docker-compose.yml:docker-compose.offline.yml`, sodass einfache `docker compose …`-Befehle in diesem Verzeichnis beide Dateien verwenden;
+- `LITELLM_LOCAL_MODEL_COST_MAP=True` und `WEB_FETCH_PROVIDER=httpx` (siehe Tabelle unten).
+
+Eine vorhandene `.env` wird niemals geändert. Setzen Sie anschließend `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` und die `EMBEDDING_*`-Einstellungen in `.env` auf Ihre internen Modellendpunkte und führen Sie `docker compose up -d --no-build` aus. Das Portal ist auf Port 3000 erreichbar; das erste registrierte Konto wird zum Administrator.
+
+Das Bundle-Verzeichnis ist das Installationsverzeichnis: `./data`, `./uploads` und `.env` werden neben `install.sh` erstellt. Verwenden Sie `./deploy.sh` nicht auf einem Offline-Host: Das Skript erstellt die Images neu, wofür eine Netzwerkverbindung erforderlich ist.
+
+**Ports.** Dies ist der Aufbau der standardmäßigen `docker-compose.yml`: Die Ports 3000 (Portal) und 8000 (API) werden auf jeder Netzwerkschnittstelle des Hosts veröffentlicht. Für den Produktivbetrieb schalten Sie einen Reverse-Proxy mit HTTPS davor und beenden Sie die Veröffentlichung dieser Ports, wie unter [Production Compose File](/deployment/production-compose) beschrieben. Eine direkt an Port 3000 gesendete Anfrage kann ihre eigene Clientadresse über einen `X-Forwarded-For`-Header festlegen (das Portal leitet den Header ungeprüft an die API weiter). Daher gelten IP-Regeln, der Anmeldeverlauf und die anmeldebezogenen Limits pro Adresse für solche Anfragen nicht; hinter dem Reverse-Proxy des Produktionsaufbaus gelten sie.
+
+### Upgrade
+
+1. Datenbank sichern: `docker exec fim-one-postgres-1 pg_dump -U fim -d fim_one -Fc > fim_one.dump` (sowie `.env`).
+2. Das neue Bundle in ein **neues** Verzeichnis entpacken; es darf nicht über das alte Verzeichnis entpackt werden.
+3. `.env`, `data/` und `uploads/` aus dem alten Verzeichnis in das neue kopieren. `.env` enthält die Schlüssel zum Entschlüsseln der gespeicherten Zugangsdaten sowie das Datenbankpasswort.
+4. Prüfen, ob in `.env` `COMPOSE_PROJECT_NAME=fim-one` steht (bei einer Installation, deren `.env` keine solche Zeile enthält, wurde der Name des alten Verzeichnisses verwendet: `COMPOSE_PROJECT_NAME=<that name>` hinzufügen). Der Projektname bestimmt, welches Datenbank-Volume verwendet wird.
+5. Die alte Installation stoppen: `docker compose down` im alten Verzeichnis ausführen (ohne `-v`, da sonst die Datenbank gelöscht würde).
+6. `./install.sh` im neuen Verzeichnis ausführen. Das kopierte `.env` bleibt erhalten, die neuen Images werden geladen und die Services neu erstellt; die neue Anwendung führt beim Start die Datenbankmigrationen aus.
+
+Wenn im neuen Verzeichnis kein `.env` vorhanden ist, während Volumes des Projekts `fim-one` existieren, wird `install.sh` beendet, anstatt mit neuen Schlüsseln gegen die alte Datenbank zu starten.
+
+## Installation auf Kubernetes
+
+Laden Sie die Images auf einen Computer, der Ihre interne Registry erreichen kann, und übertragen Sie sie:
+
+```bash
+./install.sh push registry.example.local/fim
+```
+
+`push` überprüft die Prüfsummen, lädt die Images und überträgt die drei Images, die das Chart als `registry.example.local/fim/fim-one:<version>`, `…/postgres:16-alpine` und `…/redis:7-alpine` ausführt. Erstellen Sie anschließend die Schlüssel und Passwörter (das Chart generiert diese nicht) und führen Sie die Installation durch:
+
+```bash
+kubectl create namespace fim-one
+kubectl -n fim-one create secret generic fim-one-keys \
+  --from-literal=JWT_SECRET_KEY=$(openssl rand -hex 32) \
+  --from-literal=CREDENTIAL_ENCRYPTION_KEY=$(openssl rand -hex 32)
+kubectl -n fim-one create secret generic fim-one-db --from-literal=POSTGRES_PASSWORD=$(openssl rand -hex 24)
+kubectl -n fim-one create secret generic fim-one-redis --from-literal=REDIS_PASSWORD=$(openssl rand -hex 24)
+helm install fim-one ./helm/fim-one -n fim-one \
+  --set global.imageRegistry=registry.example.local/fim --set image.tag=<version> \
+  --set secrets.existingSecret=fim-one-keys \
+  --set postgresql.auth.existingSecret=fim-one-db --set redis.auth.existingSecret=fim-one-redis
+```
+
+Das Chart hat keine Abhängigkeiten von anderen Charts und kann daher ohne Netzwerkzugriff aus dem Bundle installiert werden. Es führt genau einen Anwendungspod aus (mehrere werden nicht unterstützt), zusammen mit einem enthaltenen PostgreSQL- und Redis-Dienst. Bei einem Upgrade wird der alte Pod beendet, bevor der neue gestartet wird. Daher ist FIM One nicht verfügbar, bis der neue Pod bereit ist. Schlüssel, Clientadressen hinter einem Ingress, Upgrades, externe Datenbanken, die Codeausführung und der Grund für die Verwendung eines einzelnen Pods werden in der [README](https://github.com/fim-ai/fim-one/blob/master/deploy/helm/fim-one/README.md) des Charts beschrieben.
+
+Im Cluster ist die Codeausführung (`python_exec`, `node_exec`, `shell_exec`) standardmäßig deaktiviert: Die Sandbox benötigt einen Docker-Daemon, und das Chart bindet den Docker-Socket des Knotens nicht ein. Deaktivieren Sie die drei Tools unter **Admin → Tools**, damit Agenten nicht versuchen, sie zu verwenden.
+
+## Netzwerkzugriff zur Laufzeit
+
+Mit der `.env`-Datei des Bundles stellt FIM One beim Start keine Anfragen an das Internet. Die folgenden Funktionen greifen bei ihrer Verwendung auf externe Ressourcen zu:
+
+| Was | Wann | Ohne Netzwerk | So vermeiden Sie es |
+|---|---|---|---|
+| litellm-Modellpreistabelle (`raw.githubusercontent.com`) | beim Start | wartet bis zu 5 Sekunden und verwendet anschließend die Kopie im Image | `LITELLM_LOCAL_MODEL_COST_MAP=True` (wird vom Bundle und vom Chart gesetzt) |
+| LLM | bei jeder Unterhaltung | schlägt fehl | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` (sowie `FAST_LLM_*`) auf einen internen Endpunkt setzen |
+| Einbettungen (standardmäßig `api.jina.ai`) | bei der Indizierung und Suche in der Wissensdatenbank | schlägt fehl | `EMBEDDING_BASE_URL`, `EMBEDDING_API_KEY`, `EMBEDDING_MODEL`, `EMBEDDING_DIMENSION` auf einen internen Endpunkt setzen |
+| Reranker (Jina, Cohere) | bei der Suche in der Wissensdatenbank | wird nur mit `JINA_API_KEY` / `COHERE_API_KEY` verwendet | beide leer lassen oder `RERANKER_PROVIDER=openai` setzen (verwendet den LLM-Endpunkt) |
+| `web_search`-Tool (standardmäßig `s.jina.ai`) | wenn ein Agent das Web durchsucht | schlägt nach einer Zeitüberschreitung fehl | das Tool unter **Admin → Tools** deaktivieren |
+| `web_fetch`-Tool | wenn ein Agent eine Seite abruft | verwendet den Jina-Reader nur mit `JINA_API_KEY`; andernfalls wird die URL direkt abgerufen | `WEB_FETCH_PROVIDER=httpx` (wird vom Bundle gesetzt) |
+| Bildgenerierung (standardmäßig Google) | wenn ein Agent ein Bild generiert | schlägt fehl | `IMAGE_GEN_BASE_URL` auf einen internen Endpunkt setzen oder `IMAGE_GEN_*` nicht festlegen |
+| Audio- und YouTube-Transkription bei der Dokumentkonvertierung | beim Hochladen einer Audiodatei oder eines YouTube-Links | kein Transkript | keine Einstellung; offline nicht darauf verlassen |
+| Abruf des Sandbox-Images | beim ersten Code-Run, wenn ein Image fehlt | wird sofort abgelehnt | das Bundle lädt die Sandbox- und Node.js-Images, verweist `DOCKER_*_IMAGE` auf diese und setzt `SANDBOX_PROXY_ALLOW_PULL=false` für den Proxy |
+| Stdio-MCP-Server, die mit `npx` / `uvx` gestartet werden | beim Verbinden mit dem Server | schlägt fehl oder läuft wegen des Paket-Downloads in eine Zeitüberschreitung | das Paket im Host-Image installieren und mit `node` / `python` starten; `ALLOWED_STDIO_COMMANDS` einschränken |
+| Anmeldung mit GitHub, Google, Discord, Feishu | nur wenn die jeweiligen Client-IDs gesetzt sind | schlägt fehl | die `*_CLIENT_ID`-Einstellungen nicht festlegen; `FEISHU_ALLOWED_BASE_URLS` für eine private Feishu-Bereitstellung verwenden |
+| Daten für die Emoji-Auswahl (Icon-Picker) | — | werden vom Portal bereitgestellt (`/emojibase/…`), kein CDN | — |
+| Analysen im Portal (Google Analytics, Umami, Plausible) | nur wenn `NEXT_PUBLIC_*`-Analyse-Einstellungen gesetzt sind | — | nicht festlegen (Standard) |
+
+Das Erstellen der Images (`uv sync`, `pnpm install`, die Basis-Images, die Webfonts und die CJK-Schriftart für den PDF-Export) benötigt Netzwerkzugriff; dies geschieht auf der Build-Maschine, nicht auf dem Offline-Host.
+

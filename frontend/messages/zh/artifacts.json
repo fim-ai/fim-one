@@ -3,7 +3,7 @@
   "count": "{count, plural, one {# 个制品} other {# 个制品}}",
   "filterAll": "全部",
   "filterImages": "图像",
-  "filterHtml": "HTML",
+  "filterHtml": "HTML（超文本标记语言）",
   "filterCode": "代码",
   "filterFiles": "文件",
   "noArtifacts": "暂无制品",
@@ -20,5 +20,8 @@
   "of": "共",
   "previousPage": "上一页",
   "nextPage": "下一页",
-  "description": "对话过程中生成的文件和媒体"
+  "description": "对话过程中生成的文件和媒体",
+  "previewUnavailable": "无法预览此文件。请下载后打开。",
+  "officePreviewNote": "文本预览：不显示布局、样式和嵌入的图表。请下载文件以查看原始内容。",
+  "previewTruncated": "预览内容不完整；请下载文件以查看其余内容。"
 }

@@ -1,12 +1,12 @@
 ---
-title: "Connector Architecture"
+title: "连接器架构"
 icon: "link"
-description: "How FIM One connects existing systems to agents: API connectors, database connectors, and MCP servers."
+description: "FIM One 如何将现有系统连接到智能体：API 连接器、数据库连接器和 MCP 服务器。"
 ---
 
-## Copilot vs Hub
+## Copilot 与 Hub
 
-The architecture supports two integration scales:
+该架构支持两种集成规模：
 
 ```mermaid
 flowchart TD
@@ -29,17 +29,17 @@ flowchart TD
     end
 ```
 
-**Copilot** puts the agent inside a host system's UI, today by having the host page call the FIM One API (a drop-in iframe / widget embed is planned). Users interact with AI without leaving their familiar interface. It can use multiple connectors (host DB + notification service, etc.).
+**Copilot** 将智能体置于宿主系统的 UI 中，目前通过让宿主页面调用 FIM One API 实现（计划支持即插即用的 iframe／widget 嵌入）。用户无需离开熟悉的界面即可与 AI 交互。它可以使用多个连接器（宿主数据库＋通知服务等）。
 
-**Hub** is a standalone portal that connects all systems. It's not embedded in any single system -- it's the central intelligence layer where systems meet AI.
+**Hub** 是一个连接所有系统的独立门户。它不会嵌入任何单一系统——而是系统与 AI 会合的中央智能层。
 
-Same connector architecture, different delivery. A Copilot uses the same `ConnectorToolAdapter` as a Hub.
+连接器架构相同，交付方式不同。Copilot 使用的 `ConnectorToolAdapter` 与 Hub 使用的相同。
 
 ## 核心原则
 
 **客户端零代码改动。** FIM One 主动集成到他们的系统中——读取他们的数据库、调用他们的 API、推送到他们的消息总线。客户端仅需提供凭证和网络访问权限。
 
-## Three-Layer Architecture
+## 三层架构
 
 ```mermaid
 flowchart TB
@@ -51,38 +51,38 @@ flowchart TB
     A --> B --> C --> D
 ```
 
-Each layer has a distinct responsibility:
+每一层都有明确的职责：
 
-| Layer | Owns | Changes when... |
+| 层 | 负责内容 | 在以下情况下发生变化 |
 |---|---|---|
-| **Platform** | Orchestration, multi-tenant, UI | New platform features ship |
-| **Connector Governance Layer** | Enterprise governance policies | Security/compliance requirements change |
-| **Integration adapters** | Talking to one kind of system | A new protocol or database driver is added |
-| **Existing System** | Business data and logic | Never (that's the whole point) |
+| **平台** | 编排、多租户、UI | 发布新的平台功能时 |
+| **连接器治理层** | 企业治理策略 | 安全性或合规性要求发生变化时 |
+| **集成适配器** | 与某一类系统通信 | 添加新的协议或数据库驱动程序时 |
+| **现有系统** | 业务数据和逻辑 | 永远不会（这正是整个设计的意义所在） |
 
-## Three Integration Types
+## 三种集成类型
 
-In the portal these live under **Integrations**, with one tab each:
+在门户中，这些集成位于**集成**下，每种类型各有一个标签页：
 
-| Type | What it is | Runs as |
+| 类型 | 说明 | 运行方式 |
 |---|---|---|
-| **API connector** | A base URL, an auth method (none, bearer, API key, basic) and a list of actions (method, path, parameter schema). Created by hand, by importing an OpenAPI spec, or with the AI builder | `ConnectorToolAdapter`, an in-process HTTP client that injects the caller's credential |
-| **Database connector** | A connection to PostgreSQL, MySQL, DM, KingbaseES or HighGo, with an introspected and annotatable schema | `DatabaseToolAdapter` over the matching driver; SQL is validated and read-only by default |
-| **MCP server** | Any server speaking the Model Context Protocol, over stdio or HTTP | A separate process (stdio) or remote endpoint, adapted into the same `Tool` protocol |
+| **API 连接器** | 包含基础 URL、身份验证方式（无、bearer、API key、basic）以及操作列表（方法、路径、参数架构）。可以手动创建、导入 OpenAPI 规范创建，或使用 AI 构建器创建 | `ConnectorToolAdapter`，一种进程内 HTTP 客户端，会注入调用方的凭据 |
+| **数据库连接器** | 连接到 PostgreSQL、MySQL、DM、KingbaseES 或 HighGo，并包含经过内省且可添加注释的架构 | 基于匹配驱动程序的 `DatabaseToolAdapter`；SQL 默认经过验证且为只读 |
+| **MCP 服务器** | 任何通过 stdio 或 HTTP 说话的 Model Context Protocol 服务器 | 一个独立进程（stdio）或远程端点，并适配为相同的 `Tool` 协议 |
 
-API and database connectors are records in the database. A connector that is created or edited in the portal is picked up by the next chat request; nothing is redeployed or restarted. MCP is the route for third-party tool servers and for adapters that need their own process.
+API 和数据库连接器都是数据库中的记录。在门户中创建或编辑的连接器会在下一次聊天请求时被读取；无需重新部署或重启。MCP 是第三方工具服务器以及需要使用独立进程的适配器所采用的途径。
 
-### What the governance layer adds
+### 治理层新增的功能
 
-| Concern | What FIM One does |
+| 关注点 | FIM One 的处理方式 |
 |---|---|
-| Read-only SQL | Database connectors reject anything but `SELECT` unless the owner switches `read_only` off. The SQL is checked first, and on PostgreSQL, KingbaseES, HighGo and MySQL the query then runs in a read-only transaction, so the database itself refuses a write (MySQL's does not cover `CREATE`/`DROP`/`ALTER`, which the check refuses; DM8 has the check only). The check also refuses functions that act outside the query (`dblink*`, `pg_read_*`, `pg_ls_*`, `lo_import`/`lo_export`, `pg_terminate_backend`, `pg_reload_conf`, `pg_sleep*` and the like). It is a list of known names, not a sandbox: the real fence is the database account. Give the connector an account that can only `SELECT` the tables it should see, with no superuser, file or replication rights |
-| Call log | Every connector, database and MCP call is recorded: time, user, where it came from (chat, a delegated agent, a workflow step), the connector or MCP server, the action or tool, status, duration, and whose credential it used |
-| Per-user credentials | Each user stores their own credential; the owner's is used only when the owner allows fallback (see [Sharing and credentials](/architecture/sharing-and-credentials)) |
-| Confirmation gate | Actions marked `requires_confirmation` (or every tool call, when the agent is set to confirm all) pause for human approval, in chat (`awaiting_confirmation` SSE event) or in a Feishu approval card |
-| Circuit breaker | Repeated failures against a connector stop further calls for a cool-down period |
-| Column-level masking | Database columns marked as personal data return a mask instead of their values |
-| Sharing limits | API connectors and MCP servers can be published to an organization or the Market; database connectors cannot, and their SQL tool is offered only to the owner |
+| 只读 SQL | 数据库连接器会拒绝除 `SELECT` 之外的所有内容，除非所有者关闭 `read_only`。系统会先检查 SQL；在 PostgreSQL、KingbaseES、HighGo 和 MySQL 上，查询随后会在只读事务中执行，因此数据库本身会拒绝写入（MySQL 的只读事务不涵盖 `CREATE`/`DROP`/`ALTER`，但检查会拒绝这些语句；DM8 仅执行检查）。检查还会拒绝在查询之外执行操作的函数（`dblink*`、`pg_read_*`、`pg_ls_*`、`lo_import`/`lo_export`、`pg_terminate_backend`、`pg_reload_conf`、`pg_sleep*` 等）。这是一份已知名称列表，并非沙箱：真正的防线是数据库账户。请为连接器提供一个只能对其应访问的表执行 `SELECT` 的账户，不要授予超级用户、文件或复制权限 |
+| 调用日志 | 每次连接器、数据库和 MCP 调用都会被记录：时间、用户、调用来源（聊天、委派的智能体、工作流步骤）、连接器或 MCP 服务器、操作或工具、状态、持续时间，以及使用的凭据所属者 |
+| 每用户凭据 | 每个用户存储自己的凭据；只有在所有者允许回退时，才会使用所有者的凭据（请参阅[共享和凭据](/architecture/sharing-and-credentials)） |
+| 确认闸门 | 标记为 `requires_confirmation` 的操作（或者在智能体设置为确认所有工具调用时的每个工具调用）都会暂停，等待人工审批；审批可以在聊天中完成（通过 `awaiting_confirmation` SSE 事件），也可以通过 Feishu 审批卡片完成 |
+| 断路器 | 针对连接器的重复失败会在冷却时间内停止后续调用 |
+| 列级脱敏 | 标记为个人数据的数据库列会返回掩码，而不是实际值 |
+| 共享限制 | API 连接器和 MCP 服务器可以发布到组织或 Market；数据库连接器不能发布，并且其 SQL 工具仅提供给所有者 |
 
 ### 数据库列脱敏
 
@@ -96,16 +96,16 @@ API and database connectors are records in the database. A connector that is cre
 
 所有者自己的查询演练场不会进行脱敏。脱敏控制的是到达智能体和对话记录的内容，而不是配置连接的人员能够查看的内容。
 
-### Values bound into a workflow step's SQL
+### 绑定到工作流步骤的值
 
-A `{{variable}}` in the SQL of a workflow database step is sent to the database as a value, never as SQL text. How it is compared is then up to the database:
+工作流数据库步骤的 SQL 中的 `{{variable}}` 会作为值发送到数据库，绝不会作为 SQL 文本发送。数据库会决定如何比较该值：
 
-- **PostgreSQL, KingbaseES, HighGo, DM8**: a parameter of the type the query expects. Text that is not a number fails the step where a number is expected.
-- **MySQL, MariaDB**: every value is sent as text. Compared with a text column it is compared as text. Compared with a numeric column, MySQL converts the text by its own lenient rule: `'5abc'` counts as 5 and text with no leading digits as 0, with a warning and no error, so `WHERE id = {{v}}` with `abc` matches the row whose id is 0. `CAST({{v}} AS SIGNED)` follows the same rule and does not help. If an input must be a number, check it before the query, in a Condition step ahead of the database step; the Start step records the inputs it is given and does not check their type.
+- **PostgreSQL、KingbaseES、HighGo、DM8**：作为查询所需类型的参数发送。如果在需要数字的地方传入非数字文本，该步骤会失败。
+- **MySQL、MariaDB**：每个值都会作为文本发送。与文本列比较时，会按照文本进行比较。与数值列比较时，MySQL 会按照自身宽松的规则转换文本：`'5abc'` 会被视为5，不以数字开头的文本会被视为0，并产生警告而不会报错。因此，使用 `abc` 执行 `WHERE id = {{v}}` 时，会匹配 `id` 为0的行。`CAST({{v}} AS SIGNED)` 遵循相同的规则，无法解决此问题。如果输入必须是数字，请在查询前、数据库步骤之前的 Condition 步骤中进行检查；Start 步骤会记录它接收到的输入，但不会检查输入类型。
 
-## Deployment Model
+## 部署模型
 
-Everything runs in a single Docker Compose deployment. The client installs nothing.
+所有内容都在单个 Docker Compose 部署中运行。客户端无需安装任何内容。
 
 ```mermaid
 flowchart TD
@@ -132,19 +132,19 @@ flowchart TD
 ```
 
 <Note>
-All provided by FIM One. Client provides only:
-- Database credentials (read-only account recommended)
-- API endpoints and keys (if available)
-- Network whitelist access
+全部由 FIM One 提供。客户端仅提供：
+- 数据库凭据（建议使用只读账户）
+- API 端点和密钥（如有）
+- 网络白名单访问权限
 </Note>
 
-**Access hierarchy**: FIM One adapts to whatever access the client can provide:
+**访问层级**：FIM One 会适配客户端能够提供的任何访问权限：
 
-| What client has | How FIM One connects |
+| 客户端拥有的内容 | FIM One 的连接方式 |
 |---|---|
-| API with an OpenAPI spec | API connector, actions imported from the spec (best case) |
-| API without documentation | API connector with actions defined by hand or with the AI builder |
-| Database access only | Database connector (direct SQL, read-only by default) |
+| 具有 OpenAPI 规范的 API | API 连接器，从规范中导入操作（最佳情况） |
+| 没有文档的 API | API 连接器，手动定义操作或使用 AI 构建器定义操作 |
+| 仅有数据库访问权限 | 数据库连接器（直接使用 SQL，默认只读） |
 
 ## 智能体-连接器解耦
 
@@ -175,21 +175,21 @@ flowchart TB
 - **移除**连接器 = 移除配置。无需代码更改。
 - 同一个智能体可以在单个任务中同时使用内置工具和连接器。
 
-## Adding a Connector
+## 添加连接器
 
-No code and no restart are involved. A connector is created in the portal in one of three ways:
+无需编写代码，也无需重启。连接器可通过以下三种方式之一在门户中创建：
 
-| Way | What you provide | Who does it |
+| 方式 | 需要提供的内容 | 执行者 |
 |---|---|---|
-| **Import an OpenAPI spec** | A YAML / JSON spec or its URL; actions are generated from it | Implementation engineer |
-| **AI builder** | A description of the API in natural language; the builder writes and tests the actions | Implementation engineer, with review |
-| **Manual** | Base URL, auth method, and each action's method, path and parameters | Implementation engineer |
+| **导入 OpenAPI 规范** | YAML／JSON 规范或其 URL；系统会根据规范生成操作 | 实施工程师 |
+| **AI 构建器** | 使用自然语言描述 API；构建器会编写并测试操作 | 实施工程师，并经过审核 |
+| **手动配置** | 基础 URL、身份验证方式，以及每个操作的方法、路径和参数 | 实施工程师 |
 
-Database connectors take connection details instead and introspect the schema. Systems that need custom code are wrapped as an MCP server and added under the MCP tab.
+数据库连接器改为提供连接详细信息，并自动探查架构。需要自定义代码的系统会封装为 MCP 服务器，并添加到 MCP 标签页下。
 
-## Data Flow Example
+## 数据流示例
 
-User: "Check all overdue contracts from the finance system and push a summary to Lark."
+用户：“检查财务系统中所有逾期的合同，并将摘要推送到 Lark。”
 
 ```
 1. User sends message via Portal / API
@@ -213,9 +213,9 @@ User: "Check all overdue contracts from the finance system and push a summary to
 6. Answer: "Found 7 overdue contracts. Summary pushed to Lark group."
 ```
 
-## Relationship to Existing MCP Ecosystem
+## 与现有 MCP 生态系统的关系
 
-FIM One's MCP client supports third-party MCP servers alongside its own API and database connectors. All three end up in the same `ToolRegistry`, so the agent treats them alike.
+FIM One 的 MCP 客户端支持第三方 MCP 服务器，以及自有的 API 和数据库连接器。这三者最终都会进入同一个 `ToolRegistry`，因此智能体会以相同方式处理它们。
 
 ```mermaid
 flowchart TB
@@ -238,4 +238,4 @@ flowchart TB
     TR --> Agent["Agent sees all as tools"]
 ```
 
-Connectors do not replace MCP. They cover the common cases (a REST API, a SQL database) with governance built in; MCP covers everything that ships as a tool server. MCP servers carry per-user credentials and the same fallback switch as connectors.
+连接器并不会取代 MCP。连接器通过内置治理覆盖常见场景（REST API、SQL 数据库）；而 MCP 则覆盖所有以工具服务器形式提供的功能。MCP 服务器携带每个用户的凭据，并且与连接器使用相同的回退开关。

@@ -26,7 +26,7 @@
   "unsubscribeSuccess": "구독 취소되었습니다",
   "categorySolutions": "솔루션",
   "categoryComponents": "컴포넌트",
-  "detailBy": "{author}",
+  "detailBy": "{author} 작성",
   "detailCreated": "생성됨",
   "detailType": "유형",
   "detailDetails": "세부 정보",
@@ -38,7 +38,7 @@
     "agent": "에이전트",
     "connector": "커넥터",
     "knowledge_base": "지식 베이스",
-    "mcp_server": "MCP Server",
+    "mcp_server": "MCP 서버",
     "skill": "스킬",
     "workflow": "워크플로우"
   },
@@ -56,6 +56,6 @@
   "credentialSetupWarning": "자격증명 없이는 이 리소스가 제대로 작동할 수 없습니다.",
   "configureDep": "구성",
   "yours": "귀사의",
-  "ownerOnlyDeps": "Only their owner can use the following MCP servers, so this resource runs without them. Their address or launch arguments may contain a credential and the owner has kept credential fallback off; keys of your own do not change that.",
-  "ownerOnlyServer": "Only its owner can use this MCP server at present: its address or launch arguments may contain a credential and the owner has kept credential fallback off. Subscribing and saving keys of your own does not change that."
+  "ownerOnlyDeps": "다음 MCP 서버는 소유자만 사용할 수 있으므로 이 리소스는 해당 서버 없이 실행됩니다. 서버 주소나 실행 인자에 자격 증명이 포함되어 있을 수 있으며, 소유자가 자격 증명 대체 사용을 비활성화했기 때문에 본인이 직접 추가한 키로도 이 설정은 변경되지 않습니다.",
+  "ownerOnlyServer": "현재 이 MCP 서버는 소유자만 사용할 수 있습니다. 서버 주소나 실행 인자에 자격 증명이 포함되어 있을 수 있으며, 소유자가 자격 증명 대체 사용을 비활성화했기 때문에 본인이 직접 구독하거나 키를 저장해도 이 설정은 변경되지 않습니다."
 }

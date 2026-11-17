@@ -22,9 +22,9 @@ description: "LLMループの下に位置し、エージェント指示によっ
 
 フックは、FIM Oneが「智能体は...することになっている」を「智能体は...をバイパスできない」に変える方法です。
 
-## Where hooks plug in
+## フックの接続ポイント
 
-Three hook points are defined today. Each marks a boundary the agent crosses during one loop iteration:
+現在、3つのフックポイントが定義されています。それぞれ、エージェントが1回のループ反復中に通過する境界を示します。
 
 ```mermaid
 flowchart TD
@@ -42,13 +42,13 @@ flowchart TD
     OBS --> LLM
 ```
 
-| Hook point | Fires when | Can it block? | Can it mutate data? |
+| フックポイント | 発火するタイミング | ブロック可能か | データを変更可能か |
 |---|---|---|---|
-| `SessionStart` | Before the first LLM call of a session | No | No — runs for side effects only |
-| `PreToolUse` | After the LLM picks a tool, before the tool runs | **Yes** (via `allow=False`) | Yes — can rewrite `tool_args` before execution |
-| `PostToolUse` | After the tool returns, before the observation goes to the LLM | No | Yes — can rewrite the observation |
+| `SessionStart` | セッションで最初の LLM 呼び出しを行う前 | いいえ | いいえ — 副作用の実行のみ |
+| `PreToolUse` | LLM がツールを選択した後、ツールの実行前 | **はい**（`allow=False` による） | はい — 実行前に `tool_args` を書き換え可能 |
+| `PostToolUse` | ツールが結果を返した後、観測結果が LLM に渡される前 | いいえ | はい — 観測結果を書き換え可能 |
 
-Multiple hooks at the same point run in priority order. An earlier `PreToolUse` hook's rewritten args are carried forward to later hooks, so middleware composes.
+同じポイントに複数のフックがある場合は、優先順位の順に実行されます。先に実行された `PreToolUse` フックが書き換えた引数は、後続のフックに引き継がれるため、ミドルウェアを組み合わせて使用できます。
 
 ## フックと命令のどちらを使うか
 
@@ -65,9 +65,9 @@ Multiple hooks at the same point run in priority order. An earlier `PreToolUse` 
 
 経験則：**間違った動作がインシデントの場合はフックを使用します。間違った動作が軽微な不便の場合は、命令で問題ありません。**
 
-## The hook contract
+## フックの契約
 
-A hook is a subclass of `PreToolUseHook` or `PostToolUseHook` (a session-start hook is registered as a plain `Hook` object) with one required method:
+フックは、`PreToolUseHook` または `PostToolUseHook` のサブクラスです（セッション開始フックは通常の `Hook` オブジェクトとして登録されます）。必須メソッドは 1 つです。
 
 ```python
 class ReadOnlyGuard(PreToolUseHook):
@@ -87,21 +87,21 @@ class ReadOnlyGuard(PreToolUseHook):
         return HookResult()               # default: allow=True, no mutation
 ```
 
-The `HookContext` passed in carries `tool_name`, `tool_args`, `agent_id`, `user_id`, and a flexible `metadata` dict the engine populates with per-request facts (org id, tool call id, the connector action's `requires_confirmation` flag).
+渡される `HookContext` には、`tool_name`、`tool_args`、`agent_id`、`user_id`、およびエンジンがリクエストごとの情報（組織 ID、ツール呼び出し ID、コネクターアクションの `requires_confirmation` フラグ）を設定する柔軟な `metadata` dict が含まれます。
 
-The `HookResult` returned controls the outcome:
+返される `HookResult` が結果を制御します。
 
-- `allow: bool = True` — whether the tool call proceeds (ignored for `PostToolUse` / `SessionStart`)
-- `error: str | None` — human-readable reason, surfaced to the LLM as the observation when blocked
-- `modified_args: dict | None` — if set, replaces the tool args before execution
-- `modified_result: str | None` — if set (PostToolUse), replaces the observation before it returns to the LLM
-- `side_effects: list[str]` — notes on what the hook did, collected by the registry (not surfaced in the agent's trace today)
+- `allow: bool = True` — ツール呼び出しを続行するかどうか（`PostToolUse` / `SessionStart` では無視されます）
+- `error: str | None` — 人間が読める形式の理由。ブロックされた場合、観測結果として LLM に提示されます
+- `modified_args: dict | None` — 設定されている場合、実行前にツール引数を置き換えます
+- `modified_result: str | None` — 設定されている場合（`PostToolUse`）、LLM に返される前に観測結果を置き換えます
+- `side_effects: list[str]` — フックが実行した処理に関するメモ。レジストリによって収集されます（現時点ではエージェントのトレースには表示されません）
 
-## Case study: `ApprovalGateHook`
+## ケーススタディ: `ApprovalGateHook`
 
-The first hook shipped on top of this system is `ApprovalGateHook` (`fim_one.core.assembly.confirmation`; registry key `approval_gate`, formerly `feishu_gate` / `FeishuGateHook`) — a `PreToolUse` hook that turns any tool call needing confirmation (the action's `requires_confirmation` flag, or the agent's confirm-all setting) into a human approval. The hook builds a `ConfirmationSpec` and hands it to `ConfirmationService`, which records the request, delivers it as a card in the portal chat or as a Feishu card in the approval channel bound to the agent, according to the agent's confirmation mode (Auto / Inline only / Channel only), and waits for the decision; Auto uses the in-portal card when no channel is bound. In a chat with no agent the tool's own flag alone decides, and the person chatting approves inline. Who may decide is written on the request when it is created and read back by the portal and the channel callback alike.
+このシステム上で最初に提供されたフックは `ApprovalGateHook`（`fim_one.core.assembly.confirmation`、レジストリキーは `approval_gate`。以前は `feishu_gate` / `FeishuGateHook`）です。これは、確認が必要なツール呼び出し（アクションの `requires_confirmation` フラグ、またはエージェントの全確認設定）を人間による承認に変換する `PreToolUse` フックです。フックは `ConfirmationSpec` を構築して `ConfirmationService` に渡します。`ConfirmationService` はリクエストを記録し、エージェントの確認モード（Auto / Inline only / Channel only）に応じて、ポータルチャット内のカード、またはエージェントに紐付けられた承認チャネルの Feishu カードとして配信し、決定を待機します。チャネルが紐付けられていない場合、Auto はポータル内のカードを使用します。エージェントがいないチャットでは、ツール自身のフラグだけで判断され、チャット中のユーザーがインラインで承認します。決定できるユーザーは、リクエストの作成時にリクエストへ記録され、ポータルとチャネルのコールバックの両方で読み取られます。
 
-This hook exercises the full lifecycle:
+このフックは、ライフサイクル全体を実行します。
 
 ```mermaid
 sequenceDiagram
@@ -126,14 +126,14 @@ sequenceDiagram
     ReAct->>ReAct: Execute oa__purchase_pay
 ```
 
-What this design is buying:
+この設計によって得られるものは次のとおりです。
 
-- **The tool call is genuinely suspended.** The agent's SSE stream pauses between "I will call `oa__purchase_pay`" and the observation. The user sees the agent waiting, which matches what is happening under the hood.
-- **Approval survives a process restart.** The pending row is in the database, not in memory. If the backend restarts while a card is outstanding, the next poll picks up where it left off.
-- **The decision is audited.** `ConfirmationRequest` keeps `payload`, `responded_at`, `responded_by_open_id`, and the final status — an auditable record of who approved what and when.
-- **No LLM in the decision loop.** The model produces the tool call. Humans produce the verdict. The hook is the deterministic bridge.
+- **ツール呼び出しが実際に中断されます。** エージェントの SSE ストリームは、「`oa__purchase_pay` を呼び出します」と発言してから、その結果を観測するまでの間、一時停止します。ユーザーにはエージェントが待機していることが表示され、内部で起きていることと一致します。
+- **承認はプロセスの再起動後も維持されます。** 保留中の行はメモリではなくデータベースに保存されます。カードが未処理のままバックエンドが再起動しても、次のポーリングで中断した箇所から処理を再開できます。
+- **決定が監査されます。** `ConfirmationRequest` は `payload`、`responded_at`、`responded_by_open_id`、最終ステータスを保持します。誰が何をいつ承認したかを監査できる記録です。
+- **決定ループに LLM は存在しません。** モデルがツール呼び出しを生成し、人間が判定を下します。フックはその間をつなぐ決定論的なブリッジです。
 
-The channel path depends on a [Feishu Channel](/configuration/channels/feishu) bound as the agent's approval channel. The service asks only whether the channel implements `ApprovalCarrier` (`send_approval`, `parse_decision`, `approval_target`), never which platform it is; the Feishu channel is the first implementation. The separation is deliberate: the service owns the approval state machine, the channel owns the IM platform mechanics. A Slack or WeCom channel that implements the carrier protocol would carry approvals without a change to the gate. A callback can decide only requests its own channel delivered.
+チャネル経由のフローは、エージェントの承認チャネルとして紐付けられた [Feishu Channel](/configuration/channels/feishu) に依存します。サービスが確認するのは、そのチャネルが `ApprovalCarrier`（`send_approval`、`parse_decision`、`approval_target`）を実装しているかどうかだけであり、どのプラットフォームかは確認しません。Feishu チャネルは最初の実装です。この分離は意図的なものです。承認のステートマシンはサービスが管理し、IM プラットフォームの仕組みはチャネルが管理します。キャリアプロトコルを実装する Slack または WeCom チャネルであれば、ゲートを変更せずに承認を処理できます。コールバックが決定できるのは、自身のチャネルが配信したリクエストだけです。
 
 ## 候補となるフック（予定なし）
 
@@ -148,32 +148,32 @@ The channel path depends on a [Feishu Channel](/configuration/channels/feishu) b
 
 ユーザー定義のフックレイヤーも同様の理由で保留されています。これは、ツールイベントに一致したときに実行するシェルコマンドやPythonの呼び出し可能オブジェクトを宣言する、エージェントごとのYAML設定（`hooks: [...]`）です。この方式は、現代のエージェントフレームワーク（Claude Code、OpenDevin）で定着しているパターンに沿ったものです。フックベースの適用により、「常に実行しなければならない」ロジックをプロンプトから切り離せます。
 
-## Hooks vs. Channels
+## フックとチャネルの比較
 
-The two abstractions solve orthogonal problems:
+この2つの抽象化は、相互に独立した問題を解決します。
 
-| Concept | What it models | Lifetime | Example |
+| 概念 | モデル化するもの | ライフタイム | 例 |
 |---|---|---|---|
-| **Hook** | A point in the agent's execution where platform code runs | Per tool call | `ApprovalGateHook`, `AuditLogHook` |
-| **Channel** | A pluggable adapter to an external messaging platform | Long-lived per org | `FeishuChannel`, planned `SlackChannel` |
+| **フック** | プラットフォームコードが実行される、エージェントの実行中のポイント | ツール呼び出しごと | `ApprovalGateHook`、`AuditLogHook` |
+| **チャネル** | 外部メッセージングプラットフォームへの、差し替え可能なアダプター | 組織ごとに長期間 | `FeishuChannel`、予定されている `SlackChannel` |
 
-Hooks consume Channels — a hook that needs to talk to the outside world (send a card, post an alert, escalate to a group) calls into the org's Channel. A channel without any hook using it is still useful (e.g. agents can proactively send notifications via a tool), but the approval-gate pattern specifically requires both halves to be in place.
+フックはチャネルを利用します。外部と通信する必要があるフック（カードを送信する、アラートを投稿する、グループにエスカレーションするなど）は、組織のチャネルを呼び出します。どのフックからも利用されていないチャネルにも用途はあります（たとえば、エージェントがツールを介して能動的に通知を送信できます）。ただし、承認ゲートのパターンでは、特にこの両方が揃っている必要があります。
 
-Put differently: **Channels are the "where do I talk to humans" plumbing, Hooks are the "when do I have to talk to humans" policy**. Production human-in-the-loop workflows need both.
+別の言い方をすると、**チャネルは「人間とどこで会話するか」を担う基盤であり、フックは「いつ人間と会話する必要があるか」を定めるポリシーです**。本番環境で人間を介在させるワークフローには、両方が必要です。
 
-## Current state (v0.9.4)
+## 現在の状態（v0.9.4）
 
-Snapshot of what shipped and what is still ahead:
+リリース済みの機能と、今後対応予定の機能のスナップショットです。
 
-- ✅ `HookRegistry`, `HookContext`, `HookResult` primitives wired into both ReAct and DAG
-- ✅ `PreToolUseHook` / `PostToolUseHook` abstract bases
-- ✅ `ApprovalGateHook` and `ConfirmationService` — complete, including the `ConfirmationRequest` table, polling loop, timeout/expire, and callback-driven state flips; workflow approval steps and confirmations of connector actions in a workflow use the same service, and instead of polling they suspend the run and are told of the decision through `ConfirmationService.on_decided`
-- ✅ Feishu channel callback endpoint that decodes `card.action.trigger` and updates the pending row
-- ✅ Agent-level hook declarations: `agent.model_config_json.hooks.class_hooks` resolves to an instantiated `HookRegistry` on every ReAct/DAG session
-- ✅ **Hooks fire on every execution surface**: the main chat path (Portal, API, DAG), delegated sub-agents (`CallAgentTool`), and Workflow `AGENT` nodes. Eval Center runs intentionally **bypass** hooks (automated evaluation must not block on human approval).
+- ✅ `HookRegistry`、`HookContext`、`HookResult` のプリミティブを ReAct と DAG の両方に組み込み済み
+- ✅ `PreToolUseHook` / `PostToolUseHook` の抽象基底クラス
+- ✅ `ApprovalGateHook` と `ConfirmationService` — `ConfirmationRequest` テーブル、ポーリングループ、タイムアウト／期限切れ、コールバックによる状態変更を含めて実装済み。ワークフローの承認ステップと、ワークフロー内でのコネクタアクションの確認には同じサービスを使用します。ポーリングの代わりに実行を一時停止し、`ConfirmationService.on_decided` を通じて決定が通知されます
+- ✅ `card.action.trigger` をデコードして保留中の行を更新する Feishu チャネルのコールバックエンドポイント
+- ✅ エージェントレベルのフック宣言：`agent.model_config_json.hooks.class_hooks` により、すべての ReAct／DAG セッションでインスタンス化された `HookRegistry` を解決
+- ✅ **すべての実行経路でフックが実行されます**：メインチャット経路（Portal、API、DAG）、委譲されたサブエージェント（`CallAgentTool`）、ワークフローの `AGENT` ノード。Eval Center の実行では意図的にフックをバイパスします（自動評価が人間による承認待ちでブロックされないようにするためです）。
 
-  A delegated agent does not inherit its caller's registry — it builds **its own** from its own `model_config_json`. Because the confirmation gate is auto-attached to every agent, rebuilding is a superset of inheriting: the delegate gets the gate *plus* whatever it declares for itself, and the gate resolves the delegate's `require_confirmation_for_all` rather than its caller's. Both surfaces fail **closed**: an agent whose hooks cannot be built is not run.
-- ❌ `AuditLogHook`, `ReadOnlyGuard`, `ResultTruncateHook`, `ConnectorRateLimitHook` (not planned)
-- ❌ User-defined YAML hook declarations (not planned)
+  委譲されたエージェントは呼び出し元のレジストリを継承せず、自身の `model_config_json` から独自のレジストリを構築します。確認ゲートはすべてのエージェントに自動的にアタッチされるため、再構築は継承の上位互換となります。つまり、委譲先にはゲートに加えて、自身が宣言したフックも適用されます。また、ゲートは呼び出し元ではなく、委譲先の `require_confirmation_for_all` を解決します。両方の実行経路は **fail closed** です。フックを構築できないエージェントは実行されません。
+- ❌ `AuditLogHook`、`ReadOnlyGuard`、`ResultTruncateHook`、`ConnectorRateLimitHook`（予定なし）
+- ❌ ユーザー定義の YAML フック宣言（予定なし）
 
-The Hook System is a **load-bearing foundation** for production hardening. Its first user (`ApprovalGateHook`) is also a production feature in its own right, which is why the skeleton shipped early for the 2026-04-24 roadshow rather than waiting for the full hook catalog.
+Hook System は、プロダクション環境の堅牢化を支える **基盤** です。最初の利用者である `ApprovalGateHook` は、それ自体がプロダクション機能でもあります。そのため、完全なフックカタログの完成を待つのではなく、2026-04-24 のロードショーに向けてスケルトンを先行してリリースしました。

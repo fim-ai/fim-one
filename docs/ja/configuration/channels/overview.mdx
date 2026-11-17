@@ -1,83 +1,147 @@
 ---
-title: "Channels Overview"
+title: "チャネルの概要"
 icon: "tower-broadcast"
-description: "Connect FIM One to external messaging platforms for notifications, approvals, and two-way agent interaction."
+description: "通知、承認、双方向のエージェントとのやり取りのために、FIM Oneを外部メッセージングプラットフォームに接続します。"
 ---
 
-A **Channel** is a bridge between FIM One and an external messaging platform — Feishu (Lark), Slack, DingTalk, Teams, and so on. Channels let an agent:
+**チャネル**は、FIM Oneと外部メッセージングプラットフォーム（Feishu (Lark)、Slack、DingTalk、Teamsなど）をつなぐ橋渡し役です。チャネルを使うと、エージェントは次のことができます。
 
-- **Send outbound messages** (status updates, artifacts, reports).
-- **Receive card callbacks** (a person taps Approve or Reject on a card). Answering questions asked in a group chat is not implemented.
-- **Gate sensitive tool calls** behind a human approval, delivered as an interactive card.
+- **送信メッセージを送る**（ステータス更新、成果物、レポート）。
+- **カードコールバックを受け取る**（カード上でユーザーが「承認」または「拒否」をタップする）。グループチャットで尋ねられた質問への回答には対応していません。
+- **機密性の高いツール呼び出しを、人による承認を経て実行する**。承認はインタラクティブカードとして配信されます。
 
-Channels are scoped to an **organization**, not an individual user. Any org admin can create, edit, and disable them.
+チャネルは個々のユーザーではなく、**組織**にスコープされます。組織管理者であれば誰でも、チャネルの作成、編集、無効化を行えます。
 
-## Why channels are org-scoped
+## チャネルが組織スコープである理由
 
-A channel is an organization's **identity** in an external IM platform — not an individual's hotline. When an agent posts a card to a Feishu group, the message carries the authority of the organization that configured the channel: the bot is registered to that organization's Feishu tenant, the group members are peers inside that organization, and the approval / audit trail belongs to that organization.
+チャネルは外部 IM プラットフォームにおける組織の **アイデンティティ** であり、個人のホットラインではありません。エージェントが Feishu グループにカードを投稿すると、そのメッセージにはチャネルを設定した組織の権限が付与されます。ボットはその組織の Feishu テナントに登録され、グループメンバーは組織内の関係者であり、承認と監査証跡はその組織に属するためです。
 
-FIM One mirrors this mapping one-to-one:
+FIM One はこの対応関係を 1 対 1 で反映します。
 
-| FIM One | External IM platform |
+| FIM One | 外部 IM プラットフォーム |
 |---|---|
-| **Organization** | Feishu tenant / enterprise (and its admins) |
-| **Channel** | A bot + group chat owned by that tenant |
-| **Org member** | A person inside that tenant who can approve, receive notifications, or react to cards |
-| **Agent (org-published)** | The AI worker acting on behalf of the organization |
+| **Organization** | Feishu テナント／企業（およびその管理者） |
+| **Channel** | そのテナントが所有するボット + グループチャット |
+| **Org member** | そのテナント内で、承認、通知の受信、カードへの反応を行えるユーザー |
+| **Agent (org-published)** | 組織に代わって動作する AI ワーカー |
 
-An agent can only use a channel inside its own organization. For a draft or personal agent, which has no organization of its own, that means an organization its owner is a member of. Saving an agent with a channel from any other organization is refused (`approval_channel_denied` for the approval channel, `completion_channel_denied` for the completion-notification channel), and at run time such a binding is treated as no channel at all.
+エージェントは、自身が所属する組織内のチャネルのみ使用できます。独自の組織を持たない下書きエージェントまたは個人エージェントの場合、これは所有者がメンバーである組織を意味します。別の組織のチャネルを使用してエージェントを保存することは拒否されます（承認チャネルの場合は `approval_channel_denied`、完了通知チャネルの場合は `completion_channel_denied`）。また、実行時には、そのようなバインディングはチャネルがないものとして扱われます。
 
-This constraint applies uniformly: both the approval gate (`ApprovalGateHook`, approval routing) and completion notifications (agent-configured channel) respect the same org-identity boundary.
+この制約は一貫して適用されます。承認ゲート（`ApprovalGateHook`、承認ルーティング）と完了通知（エージェントで設定されたチャネル）の両方が、同じ組織アイデンティティの境界を尊重します。
 
-## Supported platforms
+## 対応プラットフォーム
 
-| Type | What it is | Outbound | Callbacks | Approval card |
+| 種類 | 内容 | 送信 | コールバック | 承認カード |
 |---|---|---|---|---|
-| [Feishu app](./feishu) | A Feishu / Lark app (bot) and a group chat | Yes | Card callbacks only | Yes (`approval_gate` hook) |
-| Lark / Feishu webhook | A custom bot's incoming webhook in one group | Yes | — | — |
-| Slack webhook | A Slack incoming webhook | Yes | — | — |
-| WeCom webhook | A WeCom (Enterprise WeChat) group-bot webhook | Yes | — | — |
-| Email | A fixed list of recipients, sent from the instance SMTP account | Yes | — | — |
+| [Feishu app](./feishu) | Feishu / Lark アプリ（ボット）とグループチャット | 可能 | カードコールバックのみ | 可能（`approval_gate` hook） |
+| Lark / Feishu webhook | 1つのグループに設定したカスタムボットの受信 webhook | 可能 | — | — |
+| Slack webhook | Slack の受信 webhook | 可能 | — | — |
+| WeCom webhook | WeCom（Enterprise WeChat）のグループボット用 webhook | 可能 | — | — |
+| Email | インスタンスの SMTP アカウントから固定の宛先リストに送信 | 可能 | — | — |
 
-The webhook and email types are outbound only: they carry completion notifications and the messages an agent sends with the `send_notification` tool, and cannot be chosen as an approval channel.
+webhook と Email は送信専用です。完了通知や、エージェントが `send_notification` ツールで送信するメッセージを届けるために使用され、承認チャネルとして選択することはできません。
 
-## Sending from an agent: `send_notification`
+## エージェントからの送信: `send_notification`
 
-When the operator sets `NOTIFICATION_TOOL_ENABLED=true`, agents get a `send_notification` tool. It sends a title and a body to one channel, named by its name or id, among the enabled channels of the organizations the **calling user** belongs to. That is the person chatting, or the user a workflow run acts for, whichever agent the tool is used through. Called without a channel it returns the list and sends nothing; it never picks a channel on its own.
+オペレーターが `NOTIFICATION_TOOL_ENABLED=true` を設定すると、エージェントは `send_notification` ツールを利用できるようになります。このツールは、**呼び出し元ユーザー** が所属する組織の有効なチャンネルのうち、名前または ID で指定した 1 つのチャンネルに、タイトルと本文を送信します。ここでいうユーザーは、チャットで会話している本人、またはワークフローの実行が代理するユーザーを指し、ツールがどのエージェントを介して使用された場合でも同じです。チャンネルを指定せずに呼び出すと一覧を返すだけで、何も送信しません。ツールがチャンネルを自動的に選択することはありません。
 
-### Webhook channels
+### Webhook チャネル
 
-Add a custom bot (incoming webhook) to the group on the platform and paste the URL it issues. FIM One posts only to the platform's own host over https: `open.feishu.cn` or `open.larksuite.com` for Lark / Feishu, `hooks.slack.com` for Slack, `qyapi.weixin.qq.com` for WeCom. Any other URL is refused (`channel_webhook_url_invalid`). The URL is the credential for that group, so it is encrypted at rest and never returned by the API; leave the field blank when editing to keep it.
+プラットフォーム上のグループにカスタムボット（Incoming Webhook）を追加し、発行された URL を貼り付けます。FIM One は、https 経由でプラットフォーム独自のホストにのみ投稿します。Lark / Feishu の場合は `open.feishu.cn` または `open.larksuite.com`、Slack の場合は `hooks.slack.com`、WeCom の場合は `qyapi.weixin.qq.com` です。それ以外の URL は拒否されます（`channel_webhook_url_invalid`）。この URL はグループの認証情報であるため、保存時には暗号化され、API から返されることはありません。編集時に保持するには、フィールドを空欄のままにしてください。
 
-### Email channels
+### メールチャネル
 
-An email channel lists recipient addresses. Mail leaves from the instance SMTP account (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`), so it is held to what the operator allows agents to send: the recipients must pass `SMTP_ALLOWED_DOMAINS` / `SMTP_ALLOWED_ADDRESSES`, or the operator must set `EMAIL_TOOL_ENABLED=true`. Otherwise creating the channel is refused (`channel_email_not_permitted`), and the check runs again on every send.
+メールチャネルには受信者アドレスを指定します。メールはインスタンスの SMTP アカウント（`SMTP_HOST`、`SMTP_USER`、`SMTP_PASS`）から送信されるため、運用者がエージェントに送信を許可している範囲に制限されます。受信者は `SMTP_ALLOWED_DOMAINS` / `SMTP_ALLOWED_ADDRESSES` の条件を満たす必要があり、満たさない場合は運用者が `EMAIL_TOOL_ENABLED=true` を設定する必要があります。いずれの場合も、チャネルの作成は拒否され（`channel_email_not_permitted`）、送信のたびに再度チェックされます。
 
-## How Channels interact with Hooks
+## チャネルとフックの連携
 
-The `approval_gate` hook (`feishu_gate` in agent settings saved earlier) is the primary consumer of a Feishu channel. When an agent is about to call a tool marked `requires_confirmation: true` (or any tool, when the agent is set to confirm all), and the agent's approval mode routes to a channel, the hook:
+`approval_gate` フック（先ほど保存したエージェント設定では `feishu_gate`）は、Feishu チャネルの主な利用先です。エージェントが `requires_confirmation: true` とマークされたツール（または、すべてのツールで確認する設定の場合は任意のツール）を呼び出そうとしており、エージェントの承認モードがチャネルにルーティングされると、フックは次の処理を行います。
 
-1. Resolves the agent's **Approval channel**. Only the channel bound explicitly on the agent is used; the hook never borrows the notification channel or another channel in the organization. With none bound, **Auto** mode shows the approval in the portal chat and **Channel only** refuses the call.
-2. Renders an interactive approval card with the tool name and arguments.
-3. Posts the card to the configured group chat (`chat_id`).
-4. Suspends the tool call until a permitted approver taps **Approve** or **Reject**. Who is permitted is fixed when the request is created (the approver scope at that moment); the click must arrive through the channel that delivered the card, and the clicker's Feishu account must be linked to a FIM One account.
-5. Resumes (or aborts) the tool based on the verdict, and streams the decision back over SSE.
+1. エージェントの **承認チャネル** を解決します。エージェントに明示的にバインドされたチャネルのみが使用され、フックが通知チャネルや組織内の別のチャネルを借用することはありません。チャネルがバインドされていない場合、**Auto** モードではポータルチャットに承認リクエストが表示され、**Channel only** では呼び出しが拒否されます。
+2. ツール名と引数を含むインタラクティブな承認カードをレンダリングします。
+3. 設定されたグループチャット（`chat_id`）にカードを投稿します。
+4. 許可された承認者が **Approve** または **Reject** をタップするまで、ツール呼び出しを一時停止します。誰が許可されるかはリクエストの作成時（その時点の承認者スコープ）に確定します。クリックはカードを配信したチャネルを通じて行われる必要があり、クリックしたユーザーの Feishu アカウントが FIM One アカウントにリンクされている必要があります。
+5. 判定に基づいてツール呼び出しを再開（または中止）し、その判断結果を SSE 経由でストリーミングします。
 
-The hook is attached to every agent automatically. Configure it in the agent editor's **Approval** section: the mode (Auto / Inline only / Channel only), the approver scope, and the approval channel.
+このフックはすべてのエージェントに自動的にアタッチされます。エージェントエディターの **承認** セクションで、モード（Auto / Inline only / Channel only）、承認者スコープ、承認チャネルを設定してください。
 
-## Creating a Channel
+## チャネルの作成
 
-1. Sign in as an **Org Owner** or **Admin**.
-2. Go to **Organization Settings → Channels → New Channel**.
-3. Pick a channel type, fill in what it needs (Feishu app credentials and a target chat, a webhook URL, or recipient addresses), and save.
-4. Open the channel's details and click **Send Test Message** to check that it delivers.
+1. **組織の所有者** または **管理者** としてサインインします。
+2. **組織設定 → チャネル → 新しいチャネル** に移動します。
+3. チャネルの種類を選択し、必要な情報（Feishu アプリの認証情報と対象チャット、Webhook URL、または受信者のアドレス）を入力して保存します。
+4. チャネルの詳細を開き、**テストメッセージを送信** をクリックして、正常に配信されることを確認します。
 
-Each channel type has its own credential shape and event-subscription dance — follow the platform-specific guide for the exact steps:
+チャネルの種類ごとに認証情報の形式とイベントサブスクリプションの手順が異なります。正確な手順については、プラットフォーム固有のガイドに従ってください。
 
-- [Feishu (Lark) setup](./feishu)
+- [Feishu (Lark) のセットアップ](./feishu)
 
-## Security notes
+## セキュリティに関する注意事項
 
-- App secrets and encrypt keys are **encrypted at rest** with the key derived from `CREDENTIAL_ENCRYPTION_KEY`.
-- The callback endpoint (`/api/channels/{id}/callback`) **verifies every signature** against the stored `encrypt_key` before acting on the event. A push without a signature (Feishu's URL verification handshake) is accepted only when its encrypted envelope opens with the channel's Encrypt Key and its token matches the Verification Token when one is set; an unsigned, unencrypted body is refused.
-- A card click counts only when the clicker's Feishu account is linked to a FIM One user whom the agent's approver scope allows (the initiator, the agent owner, or any org member). Other members of the group can see the card but cannot decide it.
+- アプリシークレットと暗号化キーは、`CREDENTIAL_ENCRYPTION_KEY` から導出されたキーで **保存時に暗号化** されます。
+- コールバックエンドポイント（`/api/channels/{id}/callback`）は、イベントを処理する前に、保存されている `encrypt_key` に対して **すべての署名を検証** します。署名のないプッシュ（Feishu の URL 検証ハンドシェイク）は、暗号化されたエンベロープをチャネルの Encrypt Key で復号でき、かつ Verification Token が設定されている場合はそのトークンと一致するときに限り受け付けられます。署名も暗号化もされていない本文は拒否されます。
+- カードのクリックが有効になるのは、クリックしたユーザーの Feishu アカウントが、agent の承認スコープで許可された FIM One ユーザー（開始者、agent の所有者、または組織メンバー）にリンクされている場合のみです。グループ内のその他のメンバーはカードを確認できますが、判断することはできません。
+
+## プラットフォームアラートの Webhook
+
+チャネルは組織に属します。プラットフォーム自体に関するアラートは別の場所で管理します。プラットフォーム管理者は、**管理者 → 通知 → アラート Webhook** でアラート Webhook を追加できます。各 Webhook には、名前、https URL、任意の署名シークレット、受信するアラートカテゴリ、オン／オフスイッチが設定されています。ポータルにサインインしたプラットフォーム管理者だけが Webhook を一覧表示または変更できます。API キーは、スコープにかかわらず拒否されます。Webhook の追加、変更、削除、テストは監査ログに記録されますが、URL とシークレットは記録されません。
+
+| カテゴリ | 送信されるタイミング | 最大頻度 |
+|---|---|---|
+| `quota_exhausted` | ユーザーの token クォータを使い切ったため、モデル呼び出しが拒否されたとき | ユーザーごとに1日1回 |
+| `call_failures` | 1つのコネクター、データベースコネクター、または MCP サーバーへの直近5回の記録済み呼び出しがすべて失敗したとき | リソースごとに1時間に1回 |
+| `login_locked` | パスワードの誤入力を繰り返したため、アカウントのパスワードサインインがロックされたとき | アカウントごとに1時間に1回 |
+| `retention_sweep` | 毎日の監査保持スイープが完了したとき | 20時間に1回 |
+| `background_task_exited` | サービスの実行中に、サービスのバックグラウンドループ（スケジューラー、実行スーパーバイザー、保持スイーパーなど）が停止したとき | ループごとに1時間に1回 |
+| `mcp_unreachable` | 1つの MCP サーバーへの接続に `MCP_CONNECT_FAILURE_ALERT_THRESHOLD` 回連続で失敗したとき（デフォルトは3回） | サーバーごとに1時間に1回 |
+
+各ウィンドウは UTC の時刻に合わせられ、すべてのサーバープロセスで共有されます。
+
+各アラートは、JSON 本文を含む 1 件の `POST` です。
+
+```json
+{
+  "id": "6f0c2b8e-…",
+  "category": "quota_exhausted",
+  "title": "Token quota used up",
+  "occurred_at": "2026-11-17T05:00:00.123456Z",
+  "source": "FIM One",
+  "test": false,
+  "subject": {"type": "user", "id": "<user id>", "name": "<username>"},
+  "details": {"used": 1000000, "cap": 1000000},
+  "dropped_alerts": 0
+}
+```
+
+`subject.type` は `user`、`connector`、`mcp_server`、`system`、`background_task` のいずれかです。`details` の内容はカテゴリによって異なり、`used` と `cap`、`kind`、`consecutive_failures` と `last_status`、`locked_until` と `failed_attempts`、`outcome`、テーブルごとの行数を示す `removed`、`failed_tables` が含まれます。`error` は例外の種類、または `null` です。`dropped_alerts` は、前回送信されたアラート以降、レート制限によってこの webhook への送信が破棄されたアラートの数です。本文にメールアドレス、token、secret、呼び出しの引数、エラーテキストが含まれることはありません。行メニューの **テストアラートを送信** は、`"category": "test"` と `"test": true` を含むリクエストを、再試行なしで 1 回だけ送信し、結果を表示します。
+
+ヘッダー：
+
+| ヘッダー | 値 |
+|---|---|
+| `X-FIM-Alert-Id` | アラートの ID。重複を受信側で破棄できるよう、すべての再試行で同じ値が使用されます |
+| `X-FIM-Alert-Category` | カテゴリ |
+| `X-FIM-Timestamp` | この試行の Unix 時間（秒） |
+| `X-FIM-Signature` | `<X-FIM-Timestamp>.<raw body>` に対する HMAC-SHA256 の 16 進数値の前に `sha256=` を付けたもの。webhook に secret が設定されていない場合は付与されません |
+
+リクエストを検証するには、timestamp、ドット、raw body のバイト列を連結した値に対して HMAC を再計算し、constant time で比較します。また、数分以上古い timestamp は拒否してください。
+
+```python
+import hashlib, hmac, time
+
+def verify(secret: str, timestamp: str, body: bytes, signature: str) -> bool:
+    if abs(time.time() - int(timestamp)) > 300:
+        return False
+    expected = hmac.new(secret.encode(), timestamp.encode() + b"." + body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(signature, f"sha256={expected}")
+```
+
+### 配信
+
+- URL は https で、ユーザー名やパスワードを含まず、公開アドレスのみに解決される必要があります。アドレスは接続のたびに再チェックされ、リダイレクトは追跡されません。
+- ホスト名の解決から応答全体の読み取りまで、各試行の制限時間は合計 8 秒です。これを超えると失敗として扱われます。この種の失敗、ネットワークエラー、429、5xx は、2 秒後と 8 秒後に計 2 回再試行されます。それ以外の応答では配信を終了します。2xx の場合は配信済みとして扱われます。**テストアラートを送信** では 1 回だけ試行するため、8 秒以内に応答します。
+- 1 つの webhook につき、各サーバープロセスから 1 分間に受信できるアラートは最大 30 件です。その 1 分間に発生したそれ以降のアラートは破棄され、次に送信されるアラートの `dropped_alerts` にその件数が記録されます。
+- アラートのホスト名解決は、一度に最大 4 件まで実行されます。これはサービスの他の処理で使用するスレッドプールとは別です。そのため、DNS サーバーが遅くても影響を受けるのはアラートであり、サインインやその他のリクエストではありません。
+- 配信はバックグラウンドで実行されます。アラートを発生させたリクエストやジョブは、配信の完了を待ちません。各配信の結果は webhook の行に表示され、監査ログにはカテゴリ、試行回数、レスポンスステータスとともに **アラートを配信** として記録されます。
+- 配信に失敗した場合は、理由コード `timed_out`、`address_not_allowed`、`invalid_address`、`connection_failed`、`http_status`（ステータスを含む）、`redirect_not_followed`、`unexpected_error` のいずれかとともに記録されます。webhook の行にはその内容が文章で表示され、**テストアラートを送信** は `{"ok", "status_code", "error_code"}` を返します。
+- URL とシークレットは `CREDENTIAL_ENCRYPTION_KEY` で暗号化して保存され、保存後に再び表示されることはありません。リストにはスキームとホストのみが表示されます。

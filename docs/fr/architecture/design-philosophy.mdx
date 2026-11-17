@@ -14,13 +14,13 @@ Le moteur d'exécution DAG de FIM One a été conçu avec une retenue délibér�
 
 Ajouter un protocole de remise explicite dupliquerait ce que les dépendances d'étapes fournissent déjà, sans expressivité supplémentaire.
 
-## Backflow — Not Needed
+## Backflow — Non nécessaire
 
-**Pattern**: Downstream steps feeding results back to upstream steps for re-evaluation (also called backpropagation of results).
+**Pattern** : Des étapes en aval renvoient leurs résultats aux étapes en amont pour une nouvelle évaluation (également appelé rétropropagation des résultats).
 
-**Why excluded**: The PlanAnalyzer re-plan loop already covers this use case. After all steps complete, the analyzer evaluates whether the original goal was achieved. If not (and the analyzer does not judge the goal unreachable), it triggers a re-plan of the remaining work with context from the previous round's results — including what went wrong and what was learned.
+**Pourquoi l’exclure** : La boucle de replanification de PlanAnalyzer couvre déjà ce cas d’utilisation. Une fois toutes les étapes terminées, l’analyseur évalue si l’objectif initial a été atteint. Si ce n’est pas le cas (et que l’analyseur ne juge pas l’objectif irréalisable), il déclenche une replanification du travail restant en s’appuyant sur le contexte des résultats du cycle précédent — notamment ce qui a échoué et ce qui a été appris.
 
-This is a coarser-grained but more robust approach than per-step backflow. Per-step backflow creates complex feedback loops that are hard to debug and can lead to infinite cycles. The re-plan loop achieves the same corrective effect with a cleaner execution model: plan, execute, evaluate, re-plan if needed.
+Il s’agit d’une approche plus globale, mais plus robuste, que le backflow étape par étape. Le backflow par étape crée des boucles de rétroaction complexes, difficiles à déboguer, et peut entraîner des cycles infinis. La boucle de replanification produit le même effet correctif avec un modèle d’exécution plus clair : planifier, exécuter, évaluer, puis replanifier si nécessaire.
 
 ## Équipes (Communication inter-agents) — Non nécessaire
 

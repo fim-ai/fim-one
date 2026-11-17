@@ -16,5 +16,9 @@
   "deliverables": "可交付成果",
   "generatedFilesCount": "生成的文件 ({count})",
   "verifyingStep": "正在验证结果...",
-  "verifyingCitations": "正在检查引用..."
+  "verifyingCitations": "正在检查引用...",
+  "progressPercent": "{percent}%",
+  "toolRetried": "{n, plural, one {已重试一次} other {已重试#次}}",
+  "toolTimedOut": "已超时",
+  "toolCancelled": "已停止"
 }

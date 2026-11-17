@@ -7,11 +7,11 @@ mode: "wide"
 
 关于此引擎与行业**图工程**、经典可视化工作流和 ReAct 循环的关系，请参阅[规划景观](/architecture/planning-landscape)。
 
-## The pipeline
+## 流程
 
-DAG mode decomposes a complex goal into a directed acyclic graph of steps, executes them with maximum parallelism, then reflects on whether the goal was actually achieved. If not, it re-plans and tries again — autonomously, up to a configurable budget.
+DAG 模式将复杂目标分解为由步骤组成的有向无环图，以最大并行度执行这些步骤，然后反思目标是否真正达成。如果未达成，系统会自动重新规划并再次尝试，次数上限由可配置的预算决定。
 
-The pipeline has four phases that form a loop:
+该流程包含四个阶段，并形成一个循环：
 
 ```mermaid
 flowchart TD
@@ -25,15 +25,15 @@ flowchart TD
     E -->|"No + judged unreachable"| H["Fallback answer"]
 ```
 
-**Plan.** The smart LLM decomposes the enriched query into steps (2-4 for simple goals, up to 10 for complex ones) with explicit dependency edges. Each step gets a task description, optional tool hint, and a model hint that controls whether it runs on the fast or smart LLM.
+**规划。** 智能 LLM 将增强后的查询分解为多个步骤——简单目标包含 2-4 个步骤，复杂目标最多包含 10 个步骤——并明确指定依赖边。每个步骤都会获得任务描述、可选的工具提示，以及用于控制其运行在快速 LLM 还是智能 LLM 上的模型提示。
 
-**Execute.** The DAGExecutor launches independent steps in parallel (up to 5 concurrent), respecting the dependency graph. Each step runs as a self-contained ReAct agent with no memory — it receives only its task description and the results of its completed dependencies. Steps the planner marks `llm_direct` (pure transformation of dependency outputs) run as a single tool-less LLM call instead.
+**执行。** DAGExecutor 会并行启动相互独立的步骤（最多同时运行 5 个），同时遵循依赖图。每个步骤都作为一个独立的 ReAct 智能体运行，不保留记忆——它只会接收自己的任务描述，以及已完成依赖项的结果。规划器标记为 `llm_direct` 的步骤（即纯粹转换依赖项输出的步骤）则会改为执行一次不使用工具的 LLM 调用。
 
-**Analyze.** The PlanAnalyzer evaluates whether the executed plan achieved the original goal, producing a structured verdict: `achieved` (boolean), `confidence` (0.0-1.0), `reasoning`, and an optional `final_answer`.
+**分析。** PlanAnalyzer 会评估已执行的计划是否达成了原始目标，并生成结构化结论：`achieved`（布尔值）、`confidence`（0.0-1.0）、`reasoning`，以及可选的 `final_answer`。
 
-**Re-plan.** If the goal was not achieved and the analyzer does not judge it unreachable, the pipeline loops back to planning with a replan context that summarizes what happened and what went wrong. `DAG_MAX_REPLAN_ROUNDS` (default 3) caps the rounds in total: the first plan plus up to N−1 autonomous re-plans.
+**重新规划。** 如果目标未达成，且分析器未判定目标不可达，流程会携带重新规划上下文返回规划阶段。该上下文会总结已发生的情况以及失败原因。`DAG_MAX_REPLAN_ROUNDS`（默认值为 3）会限制总轮数：包括首次规划在内，最多进行 N−1 次自动重新规划。
 
-Two LLMs collaborate throughout: a **smart LLM** handles planning, analysis, and answer synthesis (tasks requiring high reasoning capability), while the **general LLM** handles step execution by default (with `model_hint="fast"` steps delegated to the fast LLM for cost savings). Context compaction and history summary use the fast LLM. Every structured output call uses `structured_llm_call`, which provides a 3-level degradation chain (Native FC, JSON Mode, plain text with regex fallback) to handle model-specific output quirks.
+两个 LLM 会在整个流程中协作：**智能 LLM** 负责规划、分析和答案合成（这些任务需要较强的推理能力），而**通用 LLM** 默认负责步骤执行（标记为 `model_hint="fast"` 的步骤则会交由快速 LLM 执行，以节省成本）。上下文压缩和历史摘要使用快速 LLM。所有结构化输出调用都会使用 `structured_llm_call`，该调用提供三级降级链（Native FC、JSON Mode，以及带正则表达式回退的纯文本），以应对不同模型的输出差异。
 
 ## LLM 调用映射
 
@@ -73,37 +73,37 @@ flowchart TD
 
 ## DAGPlanner
 
-The planner's job is to turn a high-level goal into a valid DAG of concrete, actionable steps. It does this with a single `structured_llm_call` to the smart LLM.
+规划器的任务是将高级目标转换为由具体、可执行步骤组成的有效 DAG。它通过对 smart LLM 执行一次 `structured_llm_call` 来完成此任务。
 
-**Prompt design.** The planning prompt injects the current datetime and year (so the LLM can plan time-aware searches), enforces language matching (task descriptions must use the same language as the goal), and constrains step count (2-4 for simple goals, 5-8 for moderately complex ones, up to 10). Each step has six fields: `id`, `task`, `dependencies`, `tool_hint`, `model_hint`, and `step_type` (`react` or `llm_direct`). The prompt explicitly discourages splitting trivially related sub-tasks — "do NOT create separate steps for trivially related sub-tasks that can be done in a single script."
+**提示词设计。** 规划提示词会注入当前日期时间和年份，以便 LLM 规划具有时间感知能力的搜索；强制执行语言匹配，确保任务描述与目标使用相同语言；并限制步骤数量——简单目标为 2-4 步，中等复杂目标为 5-8 步，最多 10 步。每个步骤包含六个字段：`id`、`task`、`dependencies`、`tool_hint`、`model_hint` 和 `step_type`（`react` 或 `llm_direct`）。提示词会明确避免拆分关系过于简单的子任务——“不要为可以在单个脚本中完成、关系过于简单的子任务创建单独步骤”。
 
-**Structured extraction.** The planner uses `structured_llm_call` with a `_PLAN_SCHEMA` that defines the `steps` array schema and a `parse_fn` that converts raw dicts to `PlanStep` objects. If the LLM returns a single step object instead of a `{"steps": [...]}` wrapper, the parser auto-recovers. The 3-level degradation chain documented in [ReAct Engine — structured\_llm\_call](/architecture/react-engine#structured_llm_call--unified-output-extraction) handles model output quirks across providers.
+**结构化提取。** 规划器使用带有 `_PLAN_SCHEMA` 的 `structured_llm_call`，该 schema 定义了 `steps` 数组的结构，以及将原始字典转换为 `PlanStep` 对象的 `parse_fn`。如果 LLM 返回的是单个步骤对象，而不是 `{"steps": [...]}` 包装对象，解析器会自动恢复。文档中 [ReAct 引擎——structured\_llm\_call](/architecture/react-engine#structured_llm_call--unified-output-extraction) 所述的三级降级链路，可以处理不同提供商的模型输出差异。
 
-**DAG validation.** After extraction, the planner validates the graph structure using Kahn's algorithm for topological sorting. Two invariants are checked:
+**DAG 验证。** 提取完成后，规划器使用 Kahn 算法进行拓扑排序，以验证图结构。它会检查以下两个不变量：
 
-1. **No dangling references.** If a step references a dependency ID that does not exist in the plan, the reference is silently pruned with a warning log. This is a recovery mechanism — LLMs sometimes omit steps they referenced, and hard-failing would waste the entire planning call.
+1. **不存在悬空引用。** 如果某个步骤引用了计划中不存在的依赖项 ID，系统会在记录警告日志后静默删除该引用。这是一种恢复机制——LLM 有时会遗漏其引用的步骤，而直接失败会浪费整个规划调用。
 
-2. **No cycles.** If Kahn's algorithm cannot visit all nodes (meaning at least one cycle exists), the planner raises a `ValueError`. Cycles are unrecoverable — a cyclic plan cannot be executed.
+2. **不存在循环。** 如果 Kahn 算法无法访问所有节点（表示至少存在一个循环），规划器会抛出 `ValueError`。循环无法恢复——包含循环的计划无法执行。
 
-**model\_hint.** The planner assigns `"fast"` to steps it considers simple and deterministic (data lookup, format conversion, straightforward retrieval), `null` to steps requiring standard reasoning (resolved to the general model), and `"reasoning"` to steps requiring deep analysis. The executor uses this hint to select the appropriate LLM per step via the `ModelRegistry`. When in doubt, the prompt instructs the LLM to use `null` — it is always safer to use the more capable model. For domain-specific tasks (legal, medical, financial), the planner receives domain context from the router and is guided to assign `model_hint="reasoning"` to steps requiring specialist accuracy.
+**`model_hint`。** 规划器会将其认为简单且确定性较高的步骤（数据查询、格式转换、直接检索）分配为 `"fast"`，将需要标准推理的步骤分配为 `null`（解析为通用模型），并将需要深度分析的步骤分配为 `"reasoning"`。执行器会通过 `ModelRegistry` 使用此提示为每个步骤选择适当的 LLM。如果无法确定，提示词会指示 LLM 使用 `null`——使用能力更强的模型始终更安全。对于特定领域的任务（法律、医疗、金融），规划器会从路由器接收领域上下文，并得到指导，将需要专业准确性的步骤分配为 `model_hint="reasoning"`。
 
-**Input construction.** The enriched query combines conversation history with the current request. If the conversation is long, history is loaded via `DbMemory` and formatted as `"Previous conversation: ..."`. When the resulting enriched query exceeds 16K tokens (estimated via `CompactUtils.estimate_tokens`), it is LLM-summarized using the `planner_input` hint prompt from ContextGuard before being passed to the planner. The fallback when no fast LLM is available: hard-truncate to the last 20K characters.
+**输入构建。** 增强后的查询会将对话历史与当前请求合并。如果对话较长，系统会通过 `DbMemory` 加载历史，并将其格式化为 `"Previous conversation: ..."`。当生成的增强查询超过 16K 个 token（通过 `CompactUtils.estimate_tokens` 估算）时，系统会使用 ContextGuard 中的 `planner_input` 提示词对其进行 LLM 摘要，然后再传递给规划器。没有可用的快速 LLM 时的回退方案是：硬截断到最后 20K 个字符。
 
 ## DAGExecutor
 
-The executor takes a validated `ExecutionPlan` and runs its steps concurrently, respecting dependency edges and enforcing resource limits.
+该执行器接收经过验证的`ExecutionPlan`，并在遵守依赖边和资源限制的前提下并发运行其中的步骤。
 
-**Concurrency model.** An `asyncio.Semaphore` limits parallel step execution to `max_concurrency` (default 5, configurable via `MAX_CONCURRENCY` env var). The dispatch loop identifies all steps whose dependencies have completed, launches them as `asyncio.Task` instances, and waits for at least one to finish before checking again. Steps are launched in sorted ID order for deterministic behavior.
+**并发模型。** `asyncio.Semaphore` 将并行执行的步骤数限制为`max_concurrency`（默认为5，可通过`MAX_CONCURRENCY`环境变量配置）。调度循环会识别所有依赖已完成的步骤，将它们作为`asyncio.Task`实例启动，并等待至少一个步骤完成后再重新检查。步骤会按照排序后的ID顺序启动，以确保行为具有确定性。
 
-**Per-step ReAct agent.** Each step runs as an independent ReAct agent created by `_resolve_agent()`. If the step has a `model_hint` that matches a role in the `ModelRegistry`, a temporary agent is created with the corresponding LLM. With no hint the `general` role is used; if the requested role is not registered, the step falls back to the executor's base agent. These per-step agents have **no memory** — they start fresh with only their task description, the original goal, any tool hints, and the results of completed dependencies. This isolation is deliberate: DAG steps should be self-contained units of work that do not leak state across the graph. Because each step is a standard `ReActAgent` instance, it automatically inherits all harness features: [cycle detection](/architecture/react-engine#cycle-detection) prevents a step from looping on the same failing tool, and the [completion checklist](/architecture/react-engine#completion-checklist) verifies conclusions before a step finalizes its result.
+**每个步骤的ReAct智能体。** 每个步骤都会作为独立的ReAct智能体运行，该智能体由`_resolve_agent()`创建。如果步骤的`model_hint`与`ModelRegistry`中的某个角色匹配，则会使用对应的LLM创建临时智能体。如果没有提示，则使用`general`角色；如果请求的角色未注册，则该步骤会回退到执行器的基础智能体。这些步骤级智能体**没有记忆**——它们只携带自己的任务描述、原始目标、任何工具提示以及已完成依赖项的结果，从全新的状态开始运行。这种隔离是有意设计的：DAG步骤应当是自包含的工作单元，不会在图中泄漏状态。由于每个步骤都是标准的`ReActAgent`实例，因此会自动继承所有运行框架功能：[循环检测](/architecture/react-engine#cycle-detection)可防止步骤反复调用同一个失败的工具，[完成检查清单](/architecture/react-engine#completion-checklist)则会在步骤最终确定结果前验证其结论。
 
-**Dependency context injection.** `_build_step_context()` formats the results of all completed dependency steps into a text block: each dependency's ID, status, task description, and result. If a `ContextGuard` is configured and the combined context exceeds `max_message_chars`, it is hard-truncated with a `[Dependency context truncated]` suffix. This prevents a step that depends on multiple verbose predecessors from blowing out its own context window.
+**依赖上下文注入。** `_build_step_context()`会将所有已完成依赖步骤的结果格式化为文本块，其中包含每个依赖项的ID、状态、任务描述和结果。如果配置了`ContextGuard`，且组合后的上下文超过`max_message_chars`，则会对其进行硬截断，并附加`[Dependency context truncated]`后缀。这可以防止依赖多个冗长前置步骤的步骤耗尽自身的上下文窗口。
 
-**Structured content multiplier.** When dependency results contain structured content — legal citations, markdown tables, or code blocks — `_build_step_context()` applies a multiplier to the truncation budget (default `3.0`, configurable via `DAG_STRUCTURED_CONTEXT_MULTIPLIER`). This ensures that citations, tabular data, and other structured artifacts are preserved across step boundaries rather than being truncated mid-reference.
+**结构化内容乘数。** 当依赖结果包含结构化内容——法律引用、Markdown表格或代码块——时，`_build_step_context()`会对截断预算应用乘数（默认为`3.0`，可通过`DAG_STRUCTURED_CONTEXT_MULTIPLIER`配置）。这样可以确保引用、表格数据和其他结构化产物在步骤之间传递时得到保留，而不会在引用内容中途被截断。
 
-**Step timeout.** Each step is wrapped in `asyncio.wait_for` with a default timeout of 600 seconds (10 minutes). If a step exceeds this, it is cancelled and marked as `"failed"` with a timeout message. The timeout is per-step, not per-plan — a 5-step plan can theoretically run for 50 minutes if steps execute sequentially.
+**步骤超时。** 每个步骤都会使用`asyncio.wait_for`包装，默认超时时间为600秒（10分钟）。如果步骤超时，则会将其取消，并以超时消息标记为`"failed"`。超时按步骤计算，而不是按计划计算——一个包含5个步骤的计划在步骤顺序执行时，理论上可能运行50分钟。
 
-**Interruption and cancellation.** The executor has two distinct cancellation paths, each triggered by a different event:
+**中断与取消。** 执行器有两条不同的取消路径，分别由不同事件触发：
 
 ```mermaid
 flowchart LR
@@ -111,15 +111,15 @@ flowchart LR
     C["HTTP client disconnects"] -->|"run_task.cancel()"| D["Running step tasks cancelled\nasyncio.gather awaits cleanup"]
 ```
 
-*Graceful skip — stop event.* When a user sends a follow-up message during execution, the orchestrator in `chat.py` sets `exec_stop_event`. The executor checks this flag at the top of each dispatch cycle: if set, all remaining `pending` steps are immediately marked `"skipped"` with the reason `"Skipped — user changed requirements"`, and the loop exits. Steps already running are allowed to complete — only unstarted steps are abandoned. This fast-exit lets the pipeline re-plan around the user's updated intent without waiting for the full original plan to finish.
+*优雅跳过——停止事件。* 当用户在执行期间发送后续消息时，`chat.py`中的编排器会设置`exec_stop_event`。执行器会在每个调度周期的开始处检查此标志：如果已设置，则会立即将所有剩余的`pending`步骤标记为`"skipped"`，原因设为`"Skipped — user changed requirements"`，然后退出循环。已经在运行的步骤会继续完成——只有尚未启动的步骤会被放弃。这种快速退出机制可以让流水线围绕用户更新后的意图重新规划，而无需等待原始计划全部完成。
 
-*Immediate abort — asyncio cancellation.* When the HTTP client disconnects, `chat.py` cancels the top-level `run_task` via `asyncio.Task.cancel()`. The executor catches `asyncio.CancelledError`, cancels all currently-running step tasks, waits for them to acknowledge via `asyncio.gather(..., return_exceptions=True)`, then re-raises. Client disconnect is detected by polling `await request.is_disconnected()` every 0.5 seconds inside the SSE event loop.
+*立即中止——asyncio取消。* 当HTTP客户端断开连接时，`chat.py`会通过`asyncio.Task.cancel()`取消顶层的`run_task`。执行器会捕获`asyncio.CancelledError`，取消当前正在运行的所有步骤任务，通过`asyncio.gather(..., return_exceptions=True)`等待它们确认取消，然后重新抛出该异常。客户端断开连接通过在SSE事件循环中每0.5秒轮询一次`await request.is_disconnected()`来检测。
 
-The semantic difference matters: **stop event** means "skip what hasn't started yet, but preserve what's already running" — completed step results remain available to inform re-planning. **CancelledError** means "abort everything immediately" — all in-flight work is dropped with no result recovery.
+语义上的差异很重要：**停止事件**表示“跳过尚未启动的内容，但保留已经在运行的内容”——已完成步骤的结果仍然可用，可用于重新规划。**CancelledError**表示“立即中止所有内容”——所有正在执行的工作都会被丢弃，且不会恢复结果。
 
-**Deadlock detection.** If the dispatch loop finds no tasks running and no steps ready to launch (because their dependencies failed), all remaining pending steps are marked `"failed"` with a message explaining that their dependencies never completed. This prevents the executor from hanging indefinitely.
+**死锁检测。** 如果调度循环发现没有正在运行的任务，也没有准备启动的步骤（因为它们的依赖项失败），则会将所有剩余的`pending`步骤标记为`"failed"`，并附加一条说明其依赖项从未完成的消息。这可以防止执行器无限期挂起。
 
-**Progress callbacks.** The executor fires `(step_id, event, data)` callbacks for three core event types: `"started"` (step launched), `"iteration"` (tool call within a step), and `"completed"` (step finished), plus verification events (`"verifying"`, `"verification"`, `"re_verification"`, `"citation_verification"`) and `"thinking_delta"`. The SSE layer in `chat.py` bridges these callbacks to `step_progress` events that the frontend uses to render real-time DAG visualization.
+**进度回调。** 执行器会针对三种核心事件类型触发`(step_id, event, data)`回调：`"started"`（步骤启动）、`"iteration"`（步骤中的工具调用）和`"completed"`（步骤完成），此外还会触发验证事件（`"verifying"`、`"verification"`、`"re_verification"`、`"citation_verification"`）以及`"thinking_delta"`。`chat.py`中的SSE层会将这些回调桥接为`step_progress`事件，供前端用于渲染实时DAG可视化。
 
 ## 引用验证
 
@@ -133,88 +133,88 @@ The semantic difference matters: **stop event** means "skip what hasn't started 
 
 引用验证会增加包含引用的步骤的延迟，但不影响不包含引用的步骤。如果您的用例不涉及引用敏感领域，可通过设置 `DAG_CITATION_VERIFICATION=false` 来禁用它。
 
-## Domain-aware routing
+## 域感知路由
 
-Before execution, the ReAct and DAG endpoints each classify the query with `classify_domain()` on the fast LLM, producing a **`domain_hint`**; the auto-router only chooses the mode. Recognized domains default to `legal`, `medical`, `financial`, `tax`, `compliance`, and `patent` (`ESCALATION_DOMAINS`); queries outside these domains receive `null`.
+在执行之前，ReAct 和 DAG 端点会分别在快速 LLM 上使用 `classify_domain()` 对查询进行分类，生成一个 **`domain_hint`**；自动路由器只负责选择模式。识别出的领域默认为 `legal`、`medical`、`financial`、`tax`、`compliance` 和 `patent`（`ESCALATION_DOMAINS`）；不属于这些领域的查询会收到 `null`。
 
-Domain classification influences the pipeline in two ways:
+领域分类会通过以下两种方式影响流水线：
 
-**DAG mode.** When a DAG request has a non-null `domain_hint`, the domain context is injected into the planner prompt. This guides the planner toward assigning `model_hint="reasoning"` for steps that require specialist accuracy and suggesting `tool_hint="read_skill"` for steps that match available domain skills.
+**DAG 模式。** 当 DAG 请求包含非空的 `domain_hint` 时，领域上下文会注入规划器提示词。这会引导规划器为需要专业准确性的步骤分配 `model_hint="reasoning"`，并为匹配可用领域技能的步骤建议 `tool_hint="read_skill"`。
 
-**ReAct mode.** For a domain-specific ReAct request, the system escalates from the general model to the **reasoning model** via `registry.get_by_role("reasoning")`. Additionally, instructions are injected telling the agent to verify any cited laws, regulations, or precedents with `web_search` before writing, and to answer directly when the provided context is sufficient. The `read_skill` tool is pinned in tool selection (not filtered out), ensuring domain knowledge is always accessible.
+**ReAct 模式。** 对于特定领域的 ReAct 请求，系统会通过 `registry.get_by_role("reasoning")` 将请求从通用模型升级到**推理模型**。此外，系统会注入指令，要求智能体在撰写答案前，通过 `web_search` 验证所引用的法律、法规或先例；如果提供的上下文已经足够，则直接回答。`read_skill` 工具会在工具选择中固定保留（而不是过滤掉），确保始终可以访问领域知识。
 
-In DAG mode the planner is also told to keep tightly-coupled domain analysis (where multiple sub-tasks share context and citations) together in fewer, deeper steps, to avoid losing context across step boundaries.
+在 DAG 模式下，系统还会告知规划器：对于紧密耦合的领域分析——即多个子任务共享上下文和引用——应将其集中在更少但更深入的步骤中，以避免在步骤边界之间丢失上下文。
 
 ## PlanAnalyzer
 
-The analyzer evaluates whether the executed plan achieved the original goal. It produces a structured `AnalysisResult` with five fields (the four below plus `unrecoverable`, a boolean set when another round could not reach the goal):
+分析器会评估已执行的计划是否达成了原始目标。它会生成结构化的`AnalysisResult`，其中包含五个字段（以下四个字段加上`unrecoverable`；当再进行一轮也无法达成目标时，该布尔值会被设为`true`）：
 
-- **`achieved`** (boolean) — `true` only if the goal was fully accomplished.
-- **`confidence`** (float, 0.0-1.0) — how certain the analyzer is in its assessment. Sources that contradict each other lower this score.
-- **`final_answer`** (string or null) — a synthesized answer when achieved, `null` otherwise.
-- **`reasoning`** (string) — the LLM's chain-of-thought justification.
+- **`achieved`** （布尔值）——仅当目标已完全完成时才为`true`。
+- **`confidence`** （浮点数，0.0-1.0）——分析器对其评估结果的确定程度。相互矛盾的来源会降低此分数。
+- **`final_answer`** （字符串或 null）——达成目标时生成的综合答案，否则为`null`。
+- **`reasoning`** （字符串）——LLM 的思维链论证。
 
-**Structured extraction.** The analyzer uses `structured_llm_call` with `_ANALYSIS_SCHEMA`, a `parse_fn` that handles type coercion and confidence clamping, and a `regex_fallback` for malformed JSON. The regex fallback (`_regex_extract_analysis`) extracts `achieved`, `confidence`, `final_answer`, and `reasoning` fields from partially valid JSON using pattern matching. This matters because analysis responses tend to be longer and more complex than planning responses, making JSON formatting errors more likely.
+**结构化提取。** 分析器使用`structured_llm_call`和`_ANALYSIS_SCHEMA`，并通过`parse_fn`处理类型强制转换和置信度限制；对于格式错误的 JSON，则使用`regex_fallback`。正则表达式回退逻辑（`_regex_extract_analysis`）通过模式匹配，从部分有效的 JSON 中提取`achieved`、`confidence`、`final_answer`和`reasoning`字段。这一点很重要，因为分析响应通常比规划响应更长、更复杂，因此更容易出现 JSON 格式错误。
 
-**Safe default.** If all extraction levels fail (native FC, JSON mode, plain text, regex), the analyzer returns `AnalysisResult(achieved=False, confidence=0.0, reasoning="Could not parse analysis response")`. This ensures the pipeline always gets a usable result — a parse failure becomes a "not achieved" verdict, which triggers re-planning rather than crashing.
+**安全默认值。** 如果所有提取级别（原生 FC、JSON 模式、纯文本、正则表达式）都失败，分析器会返回`AnalysisResult(achieved=False, confidence=0.0, reasoning="Could not parse analysis response")`。这样可以确保流水线始终获得可用结果——解析失败会变成“未达成”判定，从而触发重新规划，而不是导致崩溃。
 
-**Step result formatting.** Each step's result is truncated to 10K characters in the analysis prompt. This prevents a single step's verbose output (e.g., a large web scrape or file dump) from dominating the analyzer's context window and crowding out other steps' results.
+**步骤结果格式化。** 在分析提示词中，每个步骤的结果都会被截断为 10K 个字符。这样可以防止单个步骤的冗长输出（例如大规模网页抓取结果或文件转储）占据分析器的上下文窗口，并挤压其他步骤的结果。
 
-**Multi-source comparison.** The analysis prompt includes a directive to explicitly compare results from different sources. When web search results, knowledge base retrieval, and file operations all contribute data, the analyzer must flag contradictions (different numbers, dates, claims) and indicate which source is likely more authoritative. Contradictions lower the confidence score, which in turn influences the re-planning decision.
+**多来源比较。** 分析提示词包含一条指令，要求显式比较不同来源的结果。当网页搜索结果、知识库检索和文件操作都提供数据时，分析器必须标记矛盾（例如不同的数字、日期或声明），并指出哪个来源可能更具权威性。矛盾会降低置信度分数，进而影响重新规划决策。
 
-## Re-planning
+## 重规划
 
-The re-planning loop is the DAG engine's most distinctive feature: it can autonomously recover from partial failures by reflecting on what went wrong and trying a different approach.
+重规划循环是DAG引擎最具特色的功能：它可以通过反思出错原因并尝试不同方法，自主从部分失败中恢复。
 
-**Decision logic.** After each round of plan-execute-analyze, the orchestrator in `chat.py` evaluates the analysis result:
+**决策逻辑。** 每轮计划—执行—分析完成后，`chat.py`中的编排器会评估分析结果：
 
-1. **`achieved == True`** — exit the loop, proceed to streaming synthesis.
-2. **User inject occurred during this round** — always re-plan, regardless of confidence or budget. User follow-up messages are treated as requirement changes that demand a fresh attempt. This does not consume the autonomous replan budget.
-3. **Autonomous replan budget exhausted** — exit the loop. The budget is `max_replan_rounds - 1` autonomous replans (default: 2 autonomous replans from a budget of 3 total rounds).
-4. **`unrecoverable` and `confidence >= replan_stop_confidence`** — exit the loop. The analyzer judged that another round cannot reach the goal (impossible request, missing capability, dead resource) and is confident about it (default threshold: 0.8, configurable via `DAG_REPLAN_STOP_CONFIDENCE`). A confident "not achieved yet" still re-plans.
-5. **Otherwise** — re-plan. The goal was not achieved, confidence is low, and budget remains.
+1. **`achieved == True`** —— 退出循环，继续进行流式合成。
+2. **本轮期间发生了用户注入** —— 始终重规划，不受置信度或预算影响。用户的后续消息会被视为需求变更，需要重新尝试。这不会消耗自主重规划预算。
+3. **自主重规划预算已耗尽** —— 退出循环。预算为`max_replan_rounds - 1`次自主重规划（默认情况下，总轮数预算为3轮，即进行2次自主重规划）。
+4. **`unrecoverable`且`confidence >= replan_stop_confidence`** —— 退出循环。分析器判断再进行一轮也无法达成目标（请求不可能实现、缺少能力或资源已失效），并且对此判断具有较高置信度（默认阈值为0.8，可通过`DAG_REPLAN_STOP_CONFIDENCE`配置）。即使置信度较高但判断为“尚未达成”，仍会继续重规划。
+5. **否则** —— 重规划。目标尚未达成，置信度较低，且预算仍有剩余。
 
-**Replan context.** When re-planning, the orchestrator calls `_format_replan_context()` to build a summary of the previous round. This includes the analyzer's reasoning and a truncated preview of each step's result (500 characters per step for the latest round, 200 for older rounds; `DAG_REPLAN_RECENT_TRUNCATION` / `DAG_REPLAN_OLDER_TRUNCATION`). Steps that already completed carry over into the next plan with their results. The aggressive truncation is deliberate: the planner needs to know *what happened* and *what went wrong*, not the full detail of every step's output. This context is passed to `DAGPlanner.plan()` as the `context` parameter, alongside the original enriched query.
+**重规划上下文。** 重规划时，编排器会调用`_format_replan_context()`来汇总上一轮的情况。其中包括分析器的推理，以及每个步骤结果的截断预览（最新一轮每个步骤500个字符，较早轮次每个步骤200个字符；由`DAG_REPLAN_RECENT_TRUNCATION` / `DAG_REPLAN_OLDER_TRUNCATION`控制）。已完成的步骤及其结果会带入下一轮计划。进行激进截断是有意为之：规划器需要了解*发生了什么*以及*出了什么问题*，而不是每个步骤输出的全部细节。此上下文会与原始增强查询一起作为`context`参数传递给`DAGPlanner.plan()`。
 
-**Max rounds.** The `DAG_MAX_REPLAN_ROUNDS` environment variable (default 3) controls the total number of planning rounds. With default settings, the first round is the initial plan, leaving up to 2 autonomous re-plans. User-triggered re-plans (via message injection) do not count against this budget — a user can steer the pipeline indefinitely.
+**最大轮数。** `DAG_MAX_REPLAN_ROUNDS`环境变量（默认值为3）控制计划轮次的总数。使用默认设置时，第一轮是初始计划，最多还可进行2次自主重规划。由用户触发的重规划（通过消息注入）不计入此预算——用户可以无限期地引导该流水线。
 
-**SSE event.** When the pipeline decides to re-plan, it emits a `replanning` phase event containing the analyzer's reasoning. The frontend uses this to show the user why the pipeline is retrying.
+**SSE事件。** 当流水线决定重规划时，会发出一个包含分析器推理的`replanning`阶段事件。前端会利用此事件向用户说明流水线重试的原因。
 
-**enriched\_query accumulation.** User follow-up messages are appended to the enriched query across rounds: `enriched_query += "\n\n[User follow-up]: {content}"`. This means the planner sees the full evolution of the user's intent — the original request plus all subsequent clarifications — when building a revised plan.
+**`enriched\_query`累积。** 用户的后续消息会在多轮之间追加到增强查询中：`enriched_query += "\n\n[User follow-up]: {content}"`。这意味着规划器在构建修订后的计划时，可以看到用户意图的完整演变过程——包括原始请求以及之后的所有澄清。
 
-## Streaming synthesis
+## 流式合成
 
-When the analyzer confirms the goal was achieved (`analysis.achieved == True`), the pipeline streams a synthesized final answer to the user via `PlanAnalyzer.stream_synthesize()`.
+当分析器确认目标已达成（`analysis.achieved == True`）时，流水线会通过 `PlanAnalyzer.stream_synthesize()` 向用户流式传输合成的最终答案。
 
-**Input.** The synthesis call receives three inputs: the original goal, the formatted step results (10K characters max per step), and the analyzer's reasoning from the non-streaming analysis call. The reasoning provides a "roadmap" for what the synthesis should cover.
+**输入。** 合成调用接收三个输入：原始目标、格式化后的步骤结果（每个步骤最多 10K 个字符），以及分析器在非流式分析调用中生成的推理内容。该推理内容为合成过程提供需要涵盖哪些内容的“路线图”。
 
-**System prompt.** The synthesis prompt instructs the LLM to answer directly without meta-commentary ("do NOT include phrases like 'based on the results'"), match the language of the original goal, and compare results from different sources when applicable. A language directive from user preferences is appended if available.
+**系统提示词。** 合成提示词指示 LLM 直接回答，不要添加元评论（“不要包含类似‘基于这些结果’的措辞”），使用与原始目标相同的语言，并在适用时比较不同来源的结果。如果用户偏好中提供了语言指令，还会将其追加到提示词中。
 
-**Streaming.** The method uses `stream_chat()` to yield tokens incrementally. The SSE layer wraps each chunk in an `answer` event with `status: "delta"`, giving the frontend real-time rendering of the final answer.
+**流式传输。** 该方法使用 `stream_chat()` 逐步生成 token。SSE 层会将每个分块封装为带有 `status: "delta"` 的 `answer` 事件，使前端能够实时渲染最终答案。
 
-**Fallback chain.** Two fallback paths handle failure:
+**回退链。** 两条回退路径用于处理失败情况：
 
-1. **stream\_synthesize raises an exception** — fall back to `analysis.final_answer` from the non-streaming `analyze()` call. This answer was already generated during analysis, so it is available even if the streaming call fails.
+1. **`stream_synthesize` 引发异常**——回退到非流式 `analyze()` 调用返回的 `analysis.final_answer`。该答案已在分析过程中生成，因此即使流式调用失败，仍然可用。
 
-2. **Goal not achieved (no synthesis attempted)** — concatenate all completed step results, separated by horizontal rules. Each result is prefixed with its step ID. If no steps completed at all, return a short message saying the task could not be completed and suggesting the user rephrase or simplify the goal.
+2. **目标未达成（未尝试合成）**——拼接所有已完成步骤的结果，并使用水平线分隔。每个结果前都会添加其步骤 ID。如果没有任何步骤完成，则返回一条简短消息，说明任务无法完成，并建议用户重新表述或简化目标。
 
-The fallback design ensures the user always gets an answer — degraded but never empty.
+回退设计确保用户始终能够获得答案——即使内容有所降级，也不会为空。
 
-## Multi-LLM architecture
+## 多 LLM 架构
 
-The DAG engine's cost and latency profile is shaped by its multi-model design. The division of labor is:
+DAG 引擎的成本和延迟特征由其多模型设计决定。各模型的分工如下：
 
-| Role | Used for | Optimized for |
+| 角色 | 用途 | 优化目标 |
 |------|----------|---------------|
-| **Smart LLM** | Planning, analysis, answer synthesis | Reasoning capability |
-| **General LLM** | Step execution (default), ReAct agent | Balance of capability and cost |
-| **Fast LLM** | `model_hint="fast"` steps, context compaction, history summary | Cost and latency |
-| **Reasoning LLM** | `model_hint="reasoning"` steps, domain-escalated ReAct | Deep analysis capability |
+| **智能 LLM** | 规划、分析、答案合成 | 推理能力 |
+| **通用 LLM** | 步骤执行（默认）、ReAct 智能体 | 能力与成本的平衡 |
+| **快速 LLM** | `model_hint="fast"` 步骤、上下文压缩、历史摘要 | 成本与延迟 |
+| **推理 LLM** | `model_hint="reasoning"` 步骤、领域升级的 ReAct | 深度分析能力 |
 
-The smart LLM handles the three calls that require the deepest reasoning: decomposing a goal into a coherent plan, judging whether the plan achieved the goal, and synthesizing a final answer that coherently integrates multiple step results. These calls happen once per round (or once total for synthesis), so their higher per-token cost is amortized.
+智能 LLM 负责三类需要最深层推理的调用：将目标分解为连贯的计划、判断计划是否达成目标，以及综合多个步骤的结果并生成连贯的最终答案。这些调用每轮执行一次（合成调用则总共执行一次），因此其较高的每 Token 成本可以得到摊销。
 
-The general LLM handles step execution by default — each DAG step's ReAct loop runs on the general model unless the planner explicitly assigns a different `model_hint`. The fast LLM is reserved for steps tagged `model_hint="fast"` (simple lookups, format conversions) and for infrastructure calls (context compaction, history summarization). The reasoning LLM is used for steps tagged `model_hint="reasoning"` and for domain-escalated ReAct tasks (see [Domain-aware routing](#domain-aware-routing)).
+通用 LLM 默认负责步骤执行——除非规划器明确分配了其他 `model_hint`，否则每个 DAG 步骤的 ReAct 循环都使用通用模型。快速 LLM 专用于标记为 `model_hint="fast"` 的步骤（简单查询、格式转换）以及基础设施调用（上下文压缩、历史摘要）。推理 LLM 用于标记为 `model_hint="reasoning"` 的步骤，以及领域升级的 ReAct 任务（请参阅[基于领域的路由](#domain-aware-routing)）。
 
-**Per-step override.** The `model_hint` field on each `PlanStep` controls which LLM runs that step. When `model_hint` is `null`, the executor uses the general model. When it is `"fast"`, the executor uses the fast LLM via the model registry. When it is `"reasoning"`, the executor uses the reasoning LLM. The planner is instructed to set `"fast"` for deterministic tasks, `null` for standard reasoning, and `"reasoning"` for deep analysis — but it can also be set to any custom role registered in the `ModelRegistry`. Model resolution happens **once per step** via `_resolve_agent()` immediately before that step's ReAct loop begins — all iterations within the step (tool selection, the ReAct loop) use the same resolved LLM; ContextGuard compaction uses the fast LLM. The model never changes mid-step.
+**按步骤覆盖。** 每个 `PlanStep` 上的 `model_hint` 字段控制执行该步骤的 LLM。当 `model_hint` 为 `null` 时，执行器使用通用模型。当其值为 `"fast"` 时，执行器通过模型注册表使用快速 LLM。当其值为 `"reasoning"` 时，执行器使用推理 LLM。系统会指示规划器：对于确定性任务设置 `"fast"`，对于标准推理设置 `null`，对于深度分析设置 `"reasoning"`；但它也可以设置为 `ModelRegistry` 中注册的任何自定义角色。模型解析会在每个步骤开始其 ReAct 循环之前，通过 `_resolve_agent()` 执行**一次**——该步骤中的所有迭代（工具选择、ReAct 循环）都使用同一个已解析的 LLM；ContextGuard 的压缩则使用快速 LLM。模型不会在步骤中途发生变化。
 
-**Budget independence.** Each LLM role has an independent context budget, computed from its model configuration. DAG step execution uses the resolved step model's budget (general by default); planning and analysis calls use the smart LLM's budget. This is important because operators often pair a large-context model (128K+) for planning with different models for step execution. For details on how budgets are computed, see [Context Management — Budget Configuration](/architecture/context-management#layer-5--budget-configuration).
+**预算独立性。** 每个 LLM 角色都有独立的上下文预算，该预算根据其模型配置计算。DAG 步骤执行使用已解析的步骤模型的预算（默认为通用模型）；规划和分析调用使用智能 LLM 的预算。这一点很重要，因为运营人员通常会为规划配备大上下文模型（128K+），并为步骤执行配备不同的模型。有关预算计算方式的详细信息，请参阅[上下文管理——预算配置](/architecture/context-management#layer-5--budget-configuration)。

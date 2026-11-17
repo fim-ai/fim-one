@@ -36,56 +36,56 @@ Group: "Production"
 
 ---
 
-## Adding a Provider
+## 공급자 추가
 
 <Steps>
-  <Step title="Open the Models page">
-    Open **Admin Panel** from the user menu and select the **Models** tab.
+  <Step title="Models 페이지 열기">
+    사용자 메뉴에서 **관리자 패널**을 열고 **모델** 탭을 선택합니다.
   </Step>
-  <Step title="Click Add Provider">
-    Click the **Add Provider** button in the top-right area of the Providers section.
+  <Step title="Add Provider 클릭">
+    공급자 섹션의 오른쪽 상단에 있는 **Add Provider** 버튼을 클릭합니다.
   </Step>
-  <Step title="Select a preset or use a custom endpoint">
-    The dialog offers presets for 16 providers — **OpenAI**, **Anthropic (Claude)**, **Google Gemini**, **DeepSeek**, **Mistral AI**, **xAI (Grok)**, **OpenRouter**, **Ollama**, and the China and Global endpoints of **Qwen**, **GLM**, **Moonshot** and **MiniMax** — plus **OpenAI Compatible** (custom endpoint). Clicking a preset auto-fills the provider name and base URL.
+  <Step title="프리셋 선택 또는 사용자 지정 엔드포인트 사용">
+    대화 상자에는 16개 공급자의 프리셋이 제공됩니다. — **OpenAI**, **Anthropic (Claude)**, **Google Gemini**, **DeepSeek**, **Mistral AI**, **xAI (Grok)**, **OpenRouter**, **Ollama**, 그리고 **Qwen**, **GLM**, **Moonshot**, **MiniMax**의 China 및 Global 엔드포인트 —와 사용자 지정 엔드포인트인 **OpenAI Compatible**이 제공됩니다. 프리셋을 클릭하면 공급자 이름과 기본 URL이 자동으로 입력됩니다.
 
-    Choose **OpenAI Compatible** if your provider is not listed (e.g., a third-party relay or any other OpenAI-compatible endpoint).
+    공급자가 목록에 없는 경우(예: 타사 릴레이 또는 다른 OpenAI 호환 엔드포인트) **OpenAI Compatible**을 선택합니다.
   </Step>
-  <Step title="Enter credentials">
-    Fill in the required fields:
-    - **Provider Name** -- A friendly label (e.g., "My OpenAI Account"). This is for your reference only.
-    - **Base URL** -- The API endpoint. Presets fill this automatically. For custom endpoints, enter the full URL (e.g., `http://localhost:11434/v1` for Ollama).
-    - **API Key** -- Your provider's API key. With the Ollama preset the API key can be left empty.
+  <Step title="자격 증명 입력">
+    필수 필드를 입력합니다.
+    - **Provider Name** -- 식별하기 쉬운 이름(예: "My OpenAI Account")을 입력합니다. 이 이름은 본인이 식별하기 위한 용도로만 사용됩니다.
+    - **Base URL** -- API 엔드포인트입니다. 프리셋을 사용하면 자동으로 입력됩니다. 사용자 지정 엔드포인트의 경우 전체 URL을 입력합니다(Ollama의 경우 `http://localhost:11434/v1` 등).
+    - **API Key** -- 공급자의 API 키입니다. Ollama 프리셋을 사용하는 경우 API 키를 비워 둘 수 있습니다.
   </Step>
-  <Step title="Save">
-    Click **Create**. The provider appears in the list, ready for you to add models under it.
+  <Step title="저장">
+    **Create**를 클릭합니다. 공급자가 목록에 표시되며, 해당 공급자에 모델을 추가할 수 있습니다.
   </Step>
 </Steps>
 
 <Tip>
-You can create multiple providers for the same service. For example, two "OpenAI" providers with different API keys for separate billing accounts, or an "Anthropic (Direct)" and "Anthropic (via Bedrock)" with different base URLs.
+동일한 서비스에 여러 공급자를 만들 수 있습니다. 예를 들어 서로 다른 결제 계정에 사용할 API 키로 "OpenAI" 공급자 2개를 만들거나, 서로 다른 기본 URL을 사용하는 "Anthropic (Direct)" 및 "Anthropic (via Bedrock)"을 만들 수 있습니다.
 </Tip>
 
 ---
 
-## Adding a Model
+## 모델 추가
 
 <Steps>
-  <Step title="Expand a provider">
-    On the Models page, click the chevron next to an existing provider to expand it and see its models.
+  <Step title="제공업체 펼치기">
+    Models 페이지에서 기존 제공업체 옆의 셰브론을 클릭하여 펼치고 해당 제공업체의 모델을 확인합니다.
   </Step>
-  <Step title="Click Add Model">
-    Click the **Add Model** button that appears under the expanded provider.
+  <Step title="Add Model 클릭">
+    펼쳐진 제공업체 아래에 표시되는 **Add Model** 버튼을 클릭합니다.
   </Step>
-  <Step title="Enter model details">
-    Fill in the two required fields:
-    - **Display Name** -- A human-readable name shown in the UI (e.g., "GPT-4o", "Claude Sonnet"). Can be anything you like.
-    - **Model ID** -- The exact model identifier sent to the API (e.g., `gpt-4o`, `claude-sonnet-4-6`, `deepseek-chat`). This must match what your provider expects.
+  <Step title="모델 세부 정보 입력">
+    필수 필드 2개를 입력합니다:
+    - **Display Name** -- UI에 표시되는 사람이 읽을 수 있는 이름입니다(예: "GPT-4o", "Claude Sonnet"). 원하는 이름을 사용할 수 있습니다.
+    - **Model ID** -- API로 전송되는 정확한 모델 식별자입니다(예: `gpt-4o`, `claude-sonnet-4-6`, `deepseek-chat`). 제공업체가 요구하는 값과 일치해야 합니다.
   </Step>
-  <Step title="Configure advanced settings (optional)">
-    Click the **Advanced** toggle to reveal additional settings: Max Output Tokens, Context Size, Temperature, Native Function Calling, JSON Mode, and Vision Support (whether the model accepts images; see [Document Processing](/concepts/document-processing)). See the [Advanced Settings](#advanced-settings) section below for details on each.
+  <Step title="고급 설정 구성(선택 사항)">
+    **Advanced** 토글을 클릭하여 추가 설정을 표시합니다. 추가 설정에는 Max Output Tokens, Context Size, Temperature, Native Function Calling, JSON Mode, Vision Support(모델이 이미지를 허용하는지 여부, [문서 처리](/concepts/document-processing) 참조)가 포함됩니다. 각 설정에 대한 자세한 내용은 아래의 [고급 설정](#advanced-settings) 섹션을 참조하세요.
   </Step>
-  <Step title="Save">
-    Click **Create**. The model appears under its provider and is now available for assignment to model groups.
+  <Step title="저장">
+    **Create**를 클릭합니다. 모델이 해당 제공업체 아래에 표시되며 이제 모델 그룹에 할당할 수 있습니다.
   </Step>
 </Steps>
 
@@ -130,14 +130,14 @@ FIM One이 구조화된 출력을 위해 `response_format=json_object`를 사용
 
 기술적 세부 사항은 [LLM Provider Compatibility -- json_mode_enabled](/architecture/llm-provider-guide#the-fix-json_mode_enabled)를 참조하세요.
 
-### Temperature
+### 온도
 
-**Default:** 0.7 (inherited from the global setting if left unset)
+**기본값:** 0.7 (설정하지 않으면 전역 설정에서 상속됨)
 
-Controls the randomness of model output. Range: 0 (deterministic) to 2 (highly creative).
+모델 출력의 무작위성을 제어합니다. 범위: 0(결정론적)~2(매우 창의적).
 
 <Note>
-When reasoning/extended thinking is enabled for Anthropic models, the system handles temperature: Claude 4.5 and older are sent 1.0, and Claude 4.6 and newer have the parameter removed. You do not need to set this manually.
+Anthropic 모델에서 추론/확장 사고가 활성화된 경우 시스템이 온도를 처리합니다. Claude 4.5 및 이전 버전에는 1.0이 전송되고, Claude 4.6 및 이후 버전에서는 이 매개변수가 제거됩니다. 직접 설정할 필요가 없습니다.
 </Note>
 
 ### 최대 출력 토큰
@@ -270,15 +270,15 @@ When reasoning/extended thinking is enabled for Anthropic models, the system han
 
 모델 그룹을 사용하면 모델을 특정 역할에 할당하고 한 번의 클릭으로 구성을 전환할 수 있습니다.
 
-### Roles
+### 역할
 
-FIM One uses three model roles. Each role serves a different purpose in the execution pipeline:
+FIM One은 세 가지 모델 역할을 사용합니다. 각 역할은 실행 파이프라인에서 서로 다른 목적을 수행합니다.
 
-| Role | Used for | Recommendation |
+| 역할 | 용도 | 권장 사항 |
 |---|---|---|
-| **General** | Planning, analysis, ReAct agent, DAG step execution (default) | Your most capable model (e.g., `gpt-4o`, `claude-sonnet-4-6`) |
-| **Fast** | `model_hint="fast"` DAG steps, context compaction, history summary | Optimized for speed and cost (e.g., `gpt-5-nano`, `deepseek-chat`). Falls back to General if not assigned. |
-| **Reasoning** | `model_hint="reasoning"` DAG steps, domain-escalated ReAct (legal, medical, financial, tax, compliance, patent by default) | A strong reasoning model (e.g., `o3`, `deepseek-reasoner`). Falls back to General if not assigned. |
+| **일반** | 계획 수립, 분석, ReAct 에이전트, DAG 단계 실행(기본값) | 가장 성능이 뛰어난 모델(예: `gpt-4o`, `claude-sonnet-4-6`) |
+| **빠른 처리** | `model_hint="fast"` DAG 단계, 컨텍스트 압축, 기록 요약 | 속도와 비용에 최적화된 모델(예: `gpt-5-nano`, `deepseek-chat`). 할당되지 않은 경우 일반 모델로 대체됩니다. |
+| **추론** | `model_hint="reasoning"` DAG 단계, 도메인별로 확장된 ReAct(법률, 의료, 금융, 세무, 규정 준수, 기본적으로 특허) | 강력한 추론 모델(예: `o3`, `deepseek-reasoner`). 할당되지 않은 경우 일반 모델로 대체됩니다. |
 
 ### 모델 그룹 생성
 
@@ -300,36 +300,36 @@ FIM One uses three model roles. Each role serves a different purpose in the exec
   </Step>
 </Steps>
 
-### Activating a Group
+### 그룹 활성화
 
-To activate a model group, use the dropdown or activation control on the Models page. Only one group can be active at a time. Activating a group applies its model assignments to the next message in every conversation.
+모델 그룹을 활성화하려면 Models 페이지에서 드롭다운 또는 활성화 컨트롤을 사용하세요. 한 번에 하나의 그룹만 활성화할 수 있습니다. 그룹을 활성화하면 모든 대화에서 다음 메시지부터 해당 그룹의 모델 할당이 적용됩니다.
 
-To deactivate the current group (falling back to ENV-configured models), select the deactivate option.
+현재 그룹을 비활성화하려면(ENV로 구성된 모델로 대체하려면) 비활성화 옵션을 선택하세요.
 
 <Warning>
-Switching the active model group takes effect system-wide on the next message in every conversation, new or existing. A response that is already streaming finishes on the previous model.
+활성 모델 그룹을 전환하면 새 대화와 기존 대화를 포함한 모든 대화에서 다음 메시지부터 시스템 전체에 적용됩니다. 이미 스트리밍 중인 응답은 이전 모델에서 완료됩니다.
 </Warning>
 
 ---
 
-## Domain-Aware Model Escalation
+## 도메인 인식 모델 에스컬레이션
 
-When the domain classifier detects a specialist domain — by default **legal**, **medical**, **financial**, **tax**, **compliance**, or **patent** (`ESCALATION_DOMAINS`) — the system automatically escalates model selection beyond the normal role assignments:
+도메인 분류기가 전문 도메인을 감지하면 — 기본적으로 **법률**, **의료**, **금융**, **세무**, **컴플라이언스** 또는 **특허** (`ESCALATION_DOMAINS`) — 시스템은 일반적인 역할 할당을 넘어 자동으로 모델 선택을 에스컬레이션합니다.
 
-- **ReAct mode:** The general model is replaced by the **reasoning model** (`registry.get_by_role("reasoning")`). This means the Reasoning slot in your Model Group is not only used for DAG `model_hint="reasoning"` steps — it also serves as the escalation target for domain-specific ReAct tasks.
-- **DAG mode:** Domain context is injected into the planner prompt, guiding it to assign `model_hint="reasoning"` to steps requiring specialist accuracy.
+- **ReAct 모드:** 일반 모델이 **추론 모델** (`registry.get_by_role("reasoning")`)로 대체됩니다. 즉, Model Group의 추론 슬롯은 DAG의 `model_hint="reasoning"` 단계에만 사용되는 것이 아니라, 도메인별 ReAct 작업의 에스컬레이션 대상으로도 사용됩니다.
+- **DAG 모드:** 도메인 컨텍스트가 플래너 프롬프트에 주입되어, 전문적인 정확성이 필요한 단계에 `model_hint="reasoning"`을 할당하도록 안내합니다.
 
-This escalation is automatic and requires no configuration beyond having a Reasoning model assigned in your active Model Group (or via the `REASONING_LLM_MODEL` env var).
+이 에스컬레이션은 자동으로 수행되며, 활성 Model Group에 추론 모델을 할당하거나 `REASONING_LLM_MODEL` 환경 변수를 설정하는 것 외에 별도의 구성이 필요하지 않습니다.
 
-**Related environment variables:**
+**관련 환경 변수:**
 
-| Variable | Default | Description |
+| 변수 | 기본값 | 설명 |
 |---|---|---|
-| `DAG_CITATION_VERIFICATION` | `true` | Enable post-step citation verification for specialist-domain content. Extracts citations via regex and verifies accuracy via LLM judgment. |
-| `DAG_STRUCTURED_CONTEXT_MULTIPLIER` | `3.0` | Truncation budget multiplier for structured content (citations, tables, code blocks) in DAG dependency context. Higher values preserve more structured data between steps. |
+| `DAG_CITATION_VERIFICATION` | `true` | 전문 도메인 콘텐츠에 대한 단계 후 인용 검증을 활성화합니다. 정규 표현식을 통해 인용을 추출하고 LLM 판단으로 정확성을 검증합니다. |
+| `DAG_STRUCTURED_CONTEXT_MULTIPLIER` | `3.0` | DAG 종속성 컨텍스트에서 구조화된 콘텐츠(인용, 표, 코드 블록)의 잘라내기 예산 배수입니다. 값이 높을수록 단계 간에 더 많은 구조화된 데이터가 보존됩니다. |
 
 <Tip>
-If your workload involves legal, medical, or financial queries, ensure your Reasoning model is a strong reasoner (e.g., `o3`, `claude-opus-4-6`, `deepseek-reasoner`). The automatic escalation relies on this slot being populated with a model that can handle domain-critical accuracy requirements.
+워크로드에 법률, 의료 또는 금융 관련 질의가 포함되는 경우, 추론 모델이 강력한 추론 성능을 갖추었는지 확인하세요(예: `o3`, `claude-opus-4-6`, `deepseek-reasoner`). 자동 에스컬레이션은 이 슬롯에 도메인 핵심 정확성 요구 사항을 처리할 수 있는 모델이 할당되어 있는 것을 전제로 합니다.
 </Tip>
 
 ---
@@ -348,14 +348,14 @@ If your workload involves legal, medical, or financial queries, ensure your Reas
 
 전체 ENV 참조는 [환경 변수](/configuration/environment-variables#llm-required)를 참조하세요.
 
-## Export and Import
+## 내보내기 및 가져오기
 
-The Models page supports exporting your entire provider and model configuration (providers, models, and groups) as a JSON file, and importing it on another instance. This is useful for:
+Models 페이지에서는 전체 제공업체 및 모델 구성(제공업체, 모델, 그룹)을 JSON 파일로 내보내고 다른 인스턴스에서 가져올 수 있습니다. 다음과 같은 경우에 유용합니다.
 
-- Migrating configuration between development, staging, and production environments
-- Sharing a known-good model setup with team members
-- Backing up your configuration before making changes
+- 개발, 스테이징, 프로덕션 환경 간 구성 마이그레이션
+- 검증된 모델 설정을 팀원과 공유
+- 변경하기 전에 구성 백업
 
 <Warning>
-Exported configuration does **not** include API keys. The import dialog asks for a key for each new provider; providers that already exist keep theirs.
+내보낸 구성에는 API 키가 **포함되지 않습니다**. 가져오기 대화상자에서는 새 제공업체마다 키를 입력하라는 메시지가 표시되며, 이미 존재하는 제공업체는 기존 키를 유지합니다.
 </Warning>

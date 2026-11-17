@@ -77,19 +77,20 @@ print(response.json())
 
 ### スコープ
 
-スコープはAPIキーがアクセスできる範囲を制限します。スコープが設定されていない場合、キーはフルアクセス権を持ちます。
+スコープによって、API キーがアクセスできる対象を制限します。スコープが設定されていない場合、キーはすべてのアクセス権を持ちます。
 
-スコープを持つキーは、そのスコープが許可するエンドポイントのみを呼び出すことができます。その他のすべてのエンドポイントは `403` で応答します。これには `/api/me/api-keys` 下のAPIキー管理も含まれ、スコープなしのキーまたはサインインセッションが必要です。キーは自身のスコープより広いスコープを持つキーを作成することはできません。
+スコープを持つキーは、そのスコープで許可されたエンドポイントのみ呼び出すことができます。それ以外のすべてのエンドポイントは `403` を返します。これには、`/api/me/api-keys` 配下の API キー管理も含まれます。この操作には、スコープなしのキーまたはサインイン済みのセッションが必要です。キーが、自身より広いスコープを持つキーを作成することはできません。
 
 利用可能なスコープ：
 
-| スコープ | 許可する内容 |
+| スコープ | 許可される操作 |
 |-------|--------|
-| `chat` | POST /api/react、POST /api/dag、POST /api/auto、POST /api/chat/ticket、POST /api/chat/inject、POST /api/chat/inject/recall、POST /api/chat/resume、および GET/POST /api/conversations、GET/PATCH/DELETE /api/conversations/`{id}` |
+| `chat` | POST /api/react、POST /api/dag、POST /api/auto、POST /api/chat/ticket、POST /api/chat/inject、POST /api/chat/inject/recall、POST /api/chat/resume、POST /api/chat/stop、および GET/POST /api/conversations、GET/PATCH/DELETE /api/conversations/`{id}`、GET /api/conversations/`{id}`/events、GET /api/conversations/`{id}`/active-turn |
 | `agents` | GET /api/agents、GET /api/agents/`{id}` |
+| `agents:invoke` | 公開 API（POST /api/v1/agents/`{id}`/invoke、/invoke/stream、/invoke/async、`/api/v1/workflows/`{id}` に対する同様の操作、GET /api/v1/runs/`{run_id}`、POST /api/v1/runs/`{run_id}`/cancel）および MCP エンドポイント /api/mcp |
 | `kb` | GET /api/knowledge-bases、POST /api/knowledge-bases/`{id}`/retrieve |
-| `connectors` | /api/connectors 下のすべて |
-| `admin` | /api/admin 下のすべて（キーの所有者は管理者である必要があります） |
+| `connectors` | /api/connectors 配下のすべて |
+| `admin` | /api/admin 配下のすべて（キーの所有者が管理者である必要があります） |
 
 スコープ付きのキーを作成する：
 
@@ -103,12 +104,12 @@ curl -X POST https://your-domain.com/api/me/api-keys \
   }'
 ```
 
-## JWT Tokens
+## JWTトークン
 
-JWT tokens are short-lived and issued at login. They're used for:
+JWTトークンは短期間のみ有効で、ログイン時に発行されます。次の用途に使用されます。
 
-- **SSE Streaming Endpoints**: Pass tokens in the request body for `/api/react`, `/api/dag` and `/api/auto`
-- **Portal Session**: Frontend authentication
+- **SSEストリーミングエンドポイント**: `/api/react`、`/api/dag`、`/api/auto` のリクエスト本文にトークンを渡す
+- **ポータルセッション**: フロントエンド認証
 
 ### JWTトークンの取得
 
@@ -135,9 +136,9 @@ curl -X POST https://your-domain.com/api/auth/login \
 }
 ```
 
-### Two-factor authentication
+### 二要素認証
 
-When the account has two-factor authentication enabled, sign-in does not return tokens. `POST /api/auth/login` and `POST /api/auth/login-with-code` answer with a short-lived temporary token instead:
+アカウントで二要素認証が有効になっている場合、ログイン時にトークンは返されません。`POST /api/auth/login` と `POST /api/auth/login-with-code` は、代わりに短時間のみ有効な一時トークンを返します。
 
 ```json
 {
@@ -146,7 +147,7 @@ When the account has two-factor authentication enabled, sign-in does not return 
 }
 ```
 
-Send it with the TOTP code (or a backup code) to finish signing in. The response is the same token payload as a normal login:
+TOTPコード（またはバックアップコード）とともに送信して、ログインを完了します。レスポンスは通常のログインと同じトークンペイロードです。
 
 ```bash
 curl -X POST https://your-domain.com/api/auth/login/verify-2fa \
@@ -157,11 +158,11 @@ curl -X POST https://your-domain.com/api/auth/login/verify-2fa \
   }'
 ```
 
-The temporary token is valid for 5 minutes. Signing in through an OAuth provider (GitHub, Google, Discord, Feishu) stops at the same step: the callback hands the browser a 2FA challenge instead of tokens. After 5 incorrect codes within 15 minutes for the same account, the endpoint answers `429` with `error_code` `2fa_too_many_attempts`; starting a new sign-in does not reset the count.
+一時トークンの有効期限は5分です。OAuthプロバイダー（GitHub、Google、Discord、Feishu）経由でログインする場合も同じ手順で停止します。コールバックはトークンの代わりに2FAチャレンジをブラウザに渡します。同じアカウントで15分以内にコードを5回間違えると、エンドポイントは `error_code` が `2fa_too_many_attempts` の `429` を返します。新たにログインを開始してもカウントはリセットされません。
 
-### Using JWT for Streaming
+### ストリーミングで JWT を使用する
 
-For SSE endpoints, include the token in the request body. The field accepts a JWT access token or an API key (a scoped key needs the `chat` scope):
+SSE エンドポイントでは、リクエストボディにトークンを含めます。このフィールドには JWT アクセストークンまたは API キーを指定できます（スコープ付きキーには `chat` スコープが必要です）。
 
 ```bash
 curl -X POST https://your-domain.com/api/react \
@@ -172,7 +173,7 @@ curl -X POST https://your-domain.com/api/react \
   }'
 ```
 
-Or from JavaScript using `fetch` with a readable stream (the endpoint is POST-only, so native `EventSource` which only supports GET cannot be used):
+または、読み取り可能なストリームを使用する `fetch` で JavaScript から実行できます（エンドポイントは POST 専用であるため、GET のみをサポートするネイティブの `EventSource` は使用できません）。
 
 ```javascript
 const response = await fetch("https://your-domain.com/api/react", {
@@ -258,11 +259,11 @@ curl -X POST https://your-domain.com/api/auth/refresh \
 
 キーごとのレート制限は将来のリリースで予定されています。現在のところ、キーごとのリクエスト制限は実施されていません。
 
-## Troubleshooting
+## トラブルシューティング
 
-Every error response has the shape `{"detail", "error_code", "error_args"}`. Errors raised while checking the `Authorization` header carry `error_code: null`; tell them apart by the status code and `detail`.
+すべてのエラーレスポンスは `{"detail", "error_code", "error_args"}` の形式です。`Authorization` ヘッダーのチェック中に発生したエラーには `error_code: null` が含まれます。ステータスコードと `detail` によって区別してください。
 
-### Invalid Token Error
+### 無効なTokenエラー
 
 ```json
 {
@@ -272,14 +273,14 @@ Every error response has the shape `{"detail", "error_code", "error_args"}`. Err
 }
 ```
 
-**Causes** (`401`; `detail` is `Invalid token`, `Invalid API key`, `API key is disabled` or `API key has expired`):
-- API key prefix is wrong (must start with `fim_`)
-- Token is malformed or corrupted
-- API key has been deleted, disabled, or is past its expiration date
+**原因**（`401`、`detail` が `Invalid token`、`Invalid API key`、`API key is disabled`、または `API key has expired` の場合）:
+- API key のプレフィックスが正しくない（`fim_` で始まる必要があります）
+- Token の形式が不正、または破損している
+- API key が削除、無効化されている、または有効期限を過ぎている
 
-**Solution**: Verify your token format and re-generate if necessary
+**解決策**: Token の形式を確認し、必要に応じて再生成してください
 
-### Unauthorized Error
+### 未認証エラー
 
 ```json
 {
@@ -289,13 +290,13 @@ Every error response has the shape `{"detail", "error_code", "error_args"}`. Err
 }
 ```
 
-**Causes** (`401`):
-- Token is missing from the request body (SSE endpoints return the body above)
-- No `Authorization` header provided (other endpoints answer `Not authenticated` with `error_code: null`)
+**原因**（`401`）:
+- リクエスト本文に Token が含まれていない（SSE エンドポイントは上記の本文を返します）
+- `Authorization` ヘッダーが指定されていない（その他のエンドポイントは `error_code: null` を含む `Not authenticated` を返します）
 
-**Solution**: Include a valid token in every request
+**解決策**: すべてのリクエストに有効な Token を含める
 
-### Forbidden Error
+### 禁止されたエラー
 
 ```json
 {
@@ -305,16 +306,16 @@ Every error response has the shape `{"detail", "error_code", "error_args"}`. Err
 }
 ```
 
-**Causes** (`403`):
-- API key has scoped access and lacks the required scope (`api_key_scope_denied`)
-- The client address is refused by the instance's IP rules (`ip_not_allowed`, see below)
-- The account is disabled (`detail`: `Account disabled`) or lacks the role the endpoint needs
+**原因** (`403`):
+- API key にスコープ付きアクセスが設定されており、必要なスコープがない（`api_key_scope_denied`）
+- クライアントのアドレスがインスタンスの IP ルールによって拒否されている（`ip_not_allowed`、以下を参照）
+- アカウントが無効になっている（`detail`: `Account disabled`）か、エンドポイントに必要なロールがない
 
-**Solution**: Use a key with the appropriate scope or increase key privileges
+**解決策**: 適切なスコープを持つキーを使用するか、キーの権限を引き上げてください
 
-### IP Rules
+### IPルール
 
-Administrators can restrict API access by client address under admin **Security → IP Rules**. A request from an address that matches a deny rule, or that matches no allow rule when allow rules exist, is refused before authentication:
+管理者は、管理画面の **セキュリティ → IPルール** で、クライアントアドレスによる API アクセスの制限を設定できます。拒否ルールに一致するアドレスからのリクエスト、または許可ルールが存在する場合にどの許可ルールにも一致しないリクエストは、認証前に拒否されます。
 
 ```json
 {
@@ -324,9 +325,9 @@ Administrators can restrict API access by client address under admin **Security 
 }
 ```
 
-`/api/version`, `/api/webhooks/` and CORS preflight requests are exempt. Behind a reverse proxy the instance must be told which proxy to trust (`FORWARDED_ALLOW_IPS`), otherwise every request appears to come from the proxy; see [Environment Variables](/configuration/environment-variables#platform).
+`/api/version`、`/api/webhooks/`、および CORS のプリフライトリクエストは対象外です。リバースプロキシの背後で運用する場合は、信頼するプロキシをインスタンスに指定する必要があります（`FORWARDED_ALLOW_IPS`）。指定しない場合、すべてのリクエストがプロキシから送信されたものとして扱われます。詳しくは [環境変数](/configuration/environment-variables#platform) を参照してください。
 
-### Expired Token
+### 期限切れトークン
 
 ```json
 {
@@ -336,9 +337,9 @@ Administrators can restrict API access by client address under admin **Security 
 }
 ```
 
-On the SSE endpoints, which read the token from the request body, the same condition returns `error_code` `token_expired`.
+SSE エンドポイントでは、リクエストボディからトークンを読み取るため、同じ条件で `error_code` `token_expired` が返されます。
 
-**Solution**: Use the refresh token to get a new access token:
+**解決策**: refresh token を使用して新しい access token を取得します。
 
 ```bash
 curl -X POST https://your-domain.com/api/auth/refresh \
@@ -396,10 +397,10 @@ curl -H "Authorization: Bearer $FIM_API_KEY" \
   "$FIM_API_BASE_URL/agents"
 ```
 
-## Support
+## サポート
 
-For authentication issues:
+認証に関する問題が発生した場合：
 
-- Check the [API Overview](/api/overview) for response format details
-- Check that a token is still accepted with `GET /api/auth/me`
-- Contact support if you believe a key has been compromised
+- レスポンス形式の詳細については、[API Overview](/api/overview) を確認してください
+- `GET /api/auth/me` でトークンが引き続き受け入れられることを確認してください
+- キーが侵害されたと思われる場合は、サポートにお問い合わせください

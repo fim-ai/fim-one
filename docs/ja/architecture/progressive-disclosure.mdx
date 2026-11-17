@@ -39,21 +39,21 @@ sequenceDiagram
 
 重要な洞察：**完全なツールスキーマは会話スコープであり、プロンプトスコープではありません。** これらはツール結果メッセージとして表示され、コンテキスト管理システムは後のターンで要約または切り詰めることができます。対照的に、システムプロンプトコンテンツは会話全体を通じて完全なサイズで永続化します。
 
-## Five disclosure mechanisms
+## 5つの開示メカニズム
 
-FIM One applies progressive disclosure uniformly across five resource types. Each uses the same two-tier pattern but with a meta-tool tailored to its semantics.
+FIM Oneは、5種類のリソース全体で段階的な開示を一貫して適用します。各タイプでは同じ2層パターンを使用しますが、セマンティクスに合わせて調整されたメタツールを使用します。
 
-| Resource | Meta-Tool | Stubs Show | On-Demand Returns | Config Var | Default |
+| リソース | メタツール | スタブに表示される内容 | オンデマンドで返される内容 | 設定変数 | デフォルト |
 |---|---|---|---|---|---|
-| Skills (when the module is enabled; off by default) | `read_skill` | Name + description (120 chars) | Full SOP content + embedded script | `SKILL_TOOL_MODE` | `progressive` |
-| API Connectors | `connector` | Connector name + action list | Full action schemas with parameters | `CONNECTOR_TOOL_MODE` | `progressive` |
-| Database Connectors | `database` | DB name + table names + counts | Column schemas, SQL query execution | `DATABASE_TOOL_MODE` | `progressive` |
-| MCP Servers | `mcp` | Server name + tool list | Full tool schemas + invocation | `MCP_TOOL_MODE` | `progressive` |
-| Built-in Tools | `request_tools` | Compact catalog (name + 80-char desc) | Full tool schema injected into session | _(auto)_ | Auto when >12 tools |
+| スキル（モジュールが有効な場合。デフォルトでは無効） | `read_skill` | 名前 + 説明（120文字） | 完全なSOPの内容 + 埋め込みスクリプト | `SKILL_TOOL_MODE` | `progressive` |
+| API Connectors | `connector` | Connector名 + アクション一覧 | パラメータを含む完全なアクションスキーマ | `CONNECTOR_TOOL_MODE` | `progressive` |
+| Database Connectors | `database` | DB名 + テーブル名 + 件数 | カラムスキーマ、SQLクエリの実行 | `DATABASE_TOOL_MODE` | `progressive` |
+| MCP Servers | `mcp` | Server名 + ツール一覧 | 完全なツールスキーマ + 呼び出し | `MCP_TOOL_MODE` | `progressive` |
+| Built-in Tools | `request_tools` | コンパクトなカタログ（名前 + 80文字の説明） | セッションに注入される完全なツールスキーマ | _(自動)_ | 12個を超えるツールがある場合は自動 |
 
-### Skills -- `read_skill`
+### スキル -- `read_skill`
 
-**What the LLM sees initially:**
+**LLM が最初に認識する内容:**
 
 ```
 ## Available Skills
@@ -62,13 +62,15 @@ Call read_skill(name) to load full content before executing any of these:
 - Refund Processing: Step-by-step refund workflow with approval gates...
 ```
 
-Each stub is roughly 30 tokens -- a name plus the Skill's description, truncated to 120 characters (`SKILL_STUB_DESC_LENGTH`).
+各スタブはおよそ 30 トークンで、名前と Skill の説明（`SKILL_STUB_DESC_LENGTH` により 120 文字で切り詰め）で構成されます。
 
-**What happens on demand:** The LLM calls `read_skill("Customer Complaint SOP")` and receives the complete SOP text -- potentially thousands of tokens of step-by-step instructions, decision trees, and embedded scripts. This content enters as a tool result, not as system prompt text, so it is subject to normal context management (summarization, truncation) in later turns.
+**要求時の動作:** LLM が `read_skill("Customer Complaint SOP")` を呼び出すと、SOP のテキストが最大 9,000 文字単位のページで返されます（長い場合は `read_skill(name, offset=…)` で続きを取得できます）。また、パッケージとしてアップロードされた Skill の場合は、添付ファイルの一覧も続けて返されます。`read_skill(name, path="templates/report.md")` を使用すると、添付されたテキストファイルを 1 つ読み取れます。このコンテンツはシステムプロンプトのテキストではなくツール結果として入力されるため、後続のターンでは通常のコンテキスト管理（要約、切り詰め）の対象になります。スタブの一覧は最大 100 個、8,000 文字です。
 
-**Legacy mode:** `SKILL_TOOL_MODE=inline` embeds the full Skill content directly in the system prompt. Suitable when you have few, small Skills -- but scales poorly.
+**対象となる Skill とバージョン:** Skill は、プラットフォーム管理者のスイッチ、適用対象となるすべての組織スイッチ（ユーザーが所属する組織と Skill の公開先の組織）、および所有者のスイッチがすべてオンの場合にのみ提供されます。ロールアウトが設定された Skill では、Skill ID とユーザー ID のハッシュによって選ばれた固定割合のユーザーにロールアウト版が提供され、それ以外のユーザーには現行バージョンが提供されます。
 
-**Context savings:** A deployment with 10 Skills averaging 2,000 tokens each consumes ~300 tokens in progressive mode (stubs only) vs. ~20,000 tokens in inline mode. That is a 98% reduction in persistent context cost.
+**レガシーモード:** `SKILL_TOOL_MODE=inline` を設定すると、Skill のコンテンツがシステムプロンプトに直接埋め込まれます。各 Skill は 3,000 文字、全 Skill の合計は 9,000 文字までに切り詰められます。残りのコンテンツについては `read_skill` も引き続き提供されます。少数の小規模な Skill を使用する場合には適していますが、規模が大きくなると効率が低下します。
+
+**コンテキストの削減:** 平均 2,000 トークンの Skill を 10 個使用するデプロイでは、プログレッシブモード（スタブのみ）の消費量は約 300 トークンであるのに対し、インラインモードでは約 20,000 トークンになります。これは、永続的なコンテキストコストを 98% 削減することに相当します。
 
 ### APIコネクタ -- `connector`
 
@@ -143,11 +145,11 @@ MCP サーバーは段階的な情報開示の最も劇的なケースです。G
 
 **コンテキスト削減:** ここでの削減は極めて大きいです。GitHub MCP サーバーの 35 個のツールは 10,000 トークン以上のスキーマを消費する可能性があります。段階的モードでは、スタブは約 100 トークンのコストがかかります。ユーザーがそのコンバーセーション内で GitHub を必要としない場合、これらの 10,000 トークンは決して使用されません。
 
-### Built-in Tools -- `request_tools`
+### 組み込みツール -- `request_tools`
 
-The fifth mechanism is architecturally different from the other four. It does not consolidate a resource type behind a meta-tool. Instead, it addresses the **tool selection bottleneck** -- what happens when the agent has more than 12 tools available.
+5つ目の仕組みは、他の4つとはアーキテクチャが異なります。メタツールによってリソースタイプを集約するのではなく、**ツール選択のボトルネック**、つまりエージェントで利用可能なツールが12個を超える場合に何が起こるかという問題に対処します。
 
-**How it works:** When the total tool count exceeds `REACT_TOOL_SELECTION_THRESHOLD` (default: 12), the ReAct engine selects up to 6 relevant tools for the current query (a keyword match first, a lightweight fast-LLM call otherwise) and adds pinned tools such as `read_skill` and `update_plan` on top. The remaining tools are stored in a full registry. A `request_tools` meta-tool is automatically registered, listing all unloaded tools as a compact catalog (name + 80-character description).
+**仕組み:** ツールの総数が `REACT_TOOL_SELECTION_THRESHOLD`（デフォルト: 12）を超えると、ReAct エンジンは現在のクエリに関連するツールを最大6個選択します（まずキーワードマッチを行い、それ以外の場合は軽量な fast-LLM 呼び出しを使用します）。そのうえで、`read_skill` や `update_plan` などの固定ツールを追加します。残りのツールは完全なレジストリに格納されます。`request_tools` メタツールが自動的に登録され、ロードされていないすべてのツールを、名前と80文字の説明からなる簡潔なカタログとして一覧表示します。
 
 ```mermaid
 flowchart TD
@@ -162,7 +164,7 @@ flowchart TD
     F -->|No| J["Continue normally"]
 ```
 
-**What the LLM sees initially:**
+**LLM が最初に見る内容:**
 
 ```
 Load additional tools into the current session.
@@ -172,28 +174,28 @@ Available tools not yet loaded:
 - python_exec: Execute Python code in a sandboxed environment and return the output...
 ```
 
-**What happens on demand:** `request_tools(tool_names=["web_search", "email_send"])` copies those tools from the full registry into the active registry. The system prompt is rebuilt on the next iteration so the LLM sees the full schemas. This is a side-effect -- the tool mutates the active tool set mid-conversation.
+**要求に応じて行われる処理:** `request_tools(tool_names=["web_search", "email_send"])` は、指定されたツールを完全なレジストリからアクティブなレジストリにコピーします。次のイテレーションでシステムプロンプトが再構築されるため、LLM は完全なスキーマを認識できます。これは副作用を伴う処理です。つまり、ツールによって会話の途中でアクティブなツールセットが変更されます。
 
-**No env var:** This mechanism activates automatically when tool selection filters the set. There is no `REQUEST_TOOLS_MODE` environment variable. If you want to disable tool selection entirely, set `REACT_TOOL_SELECTION_THRESHOLD` to a very high number.
+**環境変数なし:** この仕組みは、ツール選択によってツールセットがフィルタリングされると自動的に有効になります。`REQUEST_TOOLS_MODE` 環境変数はありません。ツール選択自体を無効にする場合は、`REACT_TOOL_SELECTION_THRESHOLD` に非常に大きな数値を設定してください。
 
-**Context savings:** The savings depend on how many tools are available and how many the selection picks. An agent with 30 tools seeing only 6 active schemas + the `request_tools` catalog saves roughly 60--70% of the tool schema context.
+**コンテキストの節約:** 節約量は、利用可能なツールの数と、選択によって選ばれるツールの数によって異なります。30個のツールを持つエージェントが、6個のアクティブなスキーマと `request_tools` カタログだけを認識する場合、ツールスキーマのコンテキストをおよそ60～70%節約できます。
 
-## How it fits into the tool assembly pipeline
+## ツール組み立てパイプラインへの組み込み
 
-The [System Overview](/architecture/system-overview) describes an 8-step per-request tool assembly pipeline. Progressive disclosure acts at multiple points:
+[システム概要](/architecture/system-overview)では、リクエストごとに実行される8段階のツール組み立てパイプラインについて説明しています。段階的開示は、複数の段階で機能します。
 
-| Pipeline Step | Progressive Disclosure Role |
+| パイプラインの段階 | 段階的開示の役割 |
 |---|---|
-| **1. Base discovery** | No effect -- built-in tools are loaded normally |
-| **2. Agent category filter** | No effect -- category filtering applies regardless of mode |
-| **3. KB injection** | No effect -- KB tools are naturally lightweight (1--2 tools) |
-| **4. Connector loading** | `ConnectorMetaTool` consolidates all API connectors; `DatabaseMetaTool` consolidates all DB connectors |
-| **5. MCP loading** | `MCPServerMetaTool` consolidates all MCP servers into one tool |
-| **6. Skills injection** | `ReadSkillTool` replaces full content with compact stubs in system prompt |
-| **7. CallAgent registration** | No effect -- `call_agent` is already a single tool with a catalog |
-| **8. Runtime selection** | `request_tools` meta-tool registered when selection filters the set |
+| **1. 基本検出** | 影響なし -- 組み込みツールは通常どおり読み込まれます |
+| **2. エージェントカテゴリーフィルター** | 影響なし -- カテゴリーフィルタリングはモードに関係なく適用されます |
+| **3. KBの注入** | 影響なし -- KBツールはもともと軽量です（1--2個のツール） |
+| **4. コネクターの読み込み** | `ConnectorMetaTool` がすべてのAPIコネクターを統合し、`DatabaseMetaTool` がすべてのDBコネクターを統合します |
+| **5. MCPの読み込み** | `MCPServerMetaTool` がすべてのMCPサーバーを1つのツールに統合します |
+| **6. スキルの注入** | `ReadSkillTool` がシステムプロンプト内の完全な内容を、簡潔なスタブに置き換えます |
+| **7. CallAgentの登録** | 影響なし -- `call_agent` はすでにカタログを備えた単一のツールです |
+| **8. ランタイム選択** | 選択によってツールセットが絞り込まれる場合、`request_tools` メタツールが登録されます |
 
-The net effect: steps 4--6 each reduce their tool count to 1 (or a small constant), and step 8 adds a safety net for dynamically loading anything the selection phase missed. An agent that would have 50+ tools in legacy mode might present 8--10 in progressive mode -- well below the selection threshold.
+その結果、段階4--6ではそれぞれツール数が1（または小さな定数）まで削減され、段階8では、選択フェーズで見落とされたものを動的に読み込むための安全策が追加されます。レガシーモードで50個以上のツールを持つエージェントでも、段階的モードでは8--10個を提示するだけで済み、選択しきい値を大幅に下回ります。
 
 ## 設定
 
@@ -237,13 +239,13 @@ The net effect: steps 4--6 each reduce their tool count to 1 (or a small constan
 
 3. **コンテキスト効率。** フレームワークはLLMがコネクター内のどのアクションを必要とするかを知ることができません。コネクターのすべてのアクションを展開すると、無関係なものにトークンを浪費します。LLMはまずアクション名を（スタブ経由で）確認してから、特定のアクションのスキーマのみをリクエストします。これは純粋な2段階開示です。
 
-### Why per-resource meta-tools rather than one universal tool?
+### 1 つの汎用ツールではなく、リソースごとにメタツールを用意する理由
 
-A single `discover_resource(type, name)` tool would be simpler to implement but worse for the LLM. Per-resource meta-tools provide:
+`discover_resource(type, name)` という単一のツールのほうが実装は簡単ですが、LLM にとっては使いにくくなります。リソースごとのメタツールには、次のような利点があります。
 
-- **Typed parameters.** `connector` has `subcommand`, `connector`, `action`, `parameters`. `database` has `subcommand`, `database`, `table`, `sql`. The parameter schemas tell the LLM exactly what is expected.
-- **Enum constraints.** Each meta-tool lists its valid names (connector names, database names, server names) as enum values in the schema. The LLM cannot hallucinate a connector name.
-- **Category semantics.** The `connector` tool has category `connector`, `database` has category `database`, `mcp` has category `mcp`. An agent's `tool_categories` filter applies to built-in tools only; which meta-tools appear is decided by the agent's bound connectors and MCP servers.
+- **型付きパラメーター。** `connector` には `subcommand`、`connector`、`action`、`parameters` があります。`database` には `subcommand`、`database`、`table`、`sql` があります。パラメータースキーマによって、LLM が何を指定すべきかが明確になります。
+- **列挙型による制約。** 各メタツールは、スキーマの列挙値として有効な名前（コネクタ名、データベース名、サーバー名）を一覧表示します。LLM が存在しないコネクタ名を幻覚することはありません。
+- **カテゴリの意味。** `connector` ツールのカテゴリは `connector`、`database` のカテゴリは `database`、`mcp` のカテゴリは `mcp` です。エージェントの `tool_categories` フィルターは組み込みツールにのみ適用されます。どのメタツールを表示するかは、エージェントにバインドされたコネクタと MCP サーバーによって決まります。
 
 ### なぜプログレッシブモードとレガシーモードの両方があるのか？
 

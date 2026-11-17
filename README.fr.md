@@ -27,15 +27,15 @@ https://github.com/user-attachments/assets/8a0e1136-ffbc-4950-86bd-b2f8884214af
 
 。
 
-## Overview
+## Vue d’ensemble
 
-Global enterprises run a sprawl of systems that don't talk to each other — ERP, CRM, OA, HR, finance, databases, IM platforms across regions. FIM One is the **all-in-one agent platform** that wires every system you already run into one agent core — global SaaS on one side, the full China stack (Feishu, WeCom, DingTalk, DM, Kingbase, etc.) on the other. One brain. Every system. Global SaaS × China Stack.
+Les entreprises internationales utilisent une multitude de systèmes qui ne communiquent pas entre eux — ERP, CRM, OA, RH, finance, bases de données et plateformes de messagerie instantanée répartis entre différentes régions. FIM One est la **plateforme d’agents tout-en-un** qui relie tous les systèmes que vous utilisez déjà à un même cœur d’agent — le SaaS mondial d’un côté, l’ensemble de la stack chinoise (Feishu, WeCom, DingTalk, DM, Kingbase, etc.) de l’autre. Un seul cerveau. Chaque système. SaaS mondial × stack chinoise.
 
-| Mode           | What it is                                              | Access                  |
+| Mode           | Description                                             | Accès                  |
 | -------------- | ------------------------------------------------------- | ----------------------- |
-| **Standalone** | General-purpose AI assistant — search, code, KB         | Portal                  |
-| **Copilot**    | AI embedded in a host system's UI                       | API (embed planned)     |
-| **Hub**        | Central AI orchestration across all connected systems   | Portal / API            |
+| **Autonome**   | Assistant IA généraliste — recherche, code, base de connaissances | Portail                  |
+| **Copilot**    | IA intégrée à l’interface utilisateur d’un système hôte | API (intégration prévue)     |
+| **Hub**        | Orchestration IA centralisée entre tous les systèmes connectés | Portail / API          |
 
 ```mermaid
 graph LR
@@ -126,45 +126,45 @@ cd frontend && pnpm install && cd ..
 - **Connecteurs de bases de données** — PostgreSQL, MySQL et les bases de données d’entreprise courantes en Chine (DM, KingbaseES, HighGo), auxquelles la plupart des plateformes internationales ne peuvent pas accéder. Introspection du schéma et annotation optimisée par l’IA.
 - **Trois façons de créer** — Importer une spécification OpenAPI, utiliser un générateur par chat avec l’IA ou connecter directement des serveurs MCP.
 
-#### Planning & Execution
-- **Dynamic DAG planning** — LLM decomposes goals into dependency graphs at runtime. No hard-coded workflows.
-- **Concurrent execution** — Independent steps run in parallel via asyncio; auto re-plan up to 3 rounds in total (the first plan plus 2 re-plans).
-- **ReAct agent** — Structured reasoning-and-acting loop with automatic error recovery.
-- **Agent harness** — Production-grade execution environment: ContextGuard for 5-layer token-budget management, progressive-disclosure meta-tools to keep the tool surface tractable, and self-reflection loops to counter goal drift.
-- **Hook System** — Deterministic enforcement that runs outside the LLM loop. First shipped: `ApprovalGateHook` gates sensitive tool calls behind a human approval card in the chat or in a Feishu group. Extensible to audit logging, read-only-mode guards, and rate limits (v0.9).
-- **Content guardrails** — Three-layer safety: tool-permission hooks (actions), credential / SSRF / MCP-auth checks (protocols), and content guardrails (input/output text). Default jailbreak-phrase detector aborts the turn before the LLM is invoked, saving tokens and surfacing a clear blocked notice in chat. Output guardrails optional via `FIM_GUARDRAILS_OUTPUT`.
-- **Auto-routing** — Auto mode classifies each query and routes it to ReAct or DAG. Selectable per agent and per message; the default is ReAct.
-- **Extended thinking** — Chain-of-thought for OpenAI o-series, Gemini 2.5+, Claude.
-- **Prompt-cache observability** — Anthropic prompt-cache `read/create` token counts captured per turn, surfaced in the chat `done` payload and logged so operators can verify cache hits and detect relay stations that don't honor the discount.
+#### Planification et exécution
+- **Planification dynamique en DAG** — Le LLM décompose les objectifs en graphes de dépendances à l’exécution. Aucun workflow codé en dur.
+- **Exécution concurrente** — Les étapes indépendantes s’exécutent en parallèle via asyncio ; replanification automatique jusqu’à 3 tours au total (le plan initial plus 2 replanifications).
+- **Agent ReAct** — Boucle structurée de raisonnement et d’action avec récupération automatique après erreur.
+- **Harnais d’agent** — Environnement d’exécution de niveau production : ContextGuard pour la gestion du budget de tokens en 5 couches, méta-outils à divulgation progressive pour maintenir une surface d’outils maîtrisable, et boucles d’autoréflexion pour limiter la dérive par rapport à l’objectif.
+- **Système de hooks** — Mise en application déterministe exécutée en dehors de la boucle du LLM. Première fonctionnalité livrée : `ApprovalGateHook` soumet les appels d’outils sensibles à l’approbation d’un humain via une carte d’approbation dans le chat ou dans un groupe Feishu. Extensible à la journalisation d’audit, aux protections en mode lecture seule et aux limites de débit (v0.9).
+- **Garde-fous de contenu** — Sécurité en trois couches : hooks de permissions d’outils (actions), vérifications des identifiants / SSRF / authentification MCP (protocoles), et garde-fous de contenu (texte en entrée/sortie). Le détecteur de phrases de jailbreak par défaut interrompt le tour avant l’appel du LLM, économisant des tokens et affichant clairement dans le chat un avis de blocage. Les garde-fous de sortie sont facultatifs via `FIM_GUARDRAILS_OUTPUT`.
+- **Routage automatique** — Le mode automatique classe chaque requête et l’achemine vers ReAct ou DAG. Sélectionnable par agent et par message ; ReAct est utilisé par défaut.
+- **Réflexion approfondie** — Raisonnement par chaîne de pensée pour OpenAI o-series, Gemini 2.5+ et Claude.
+- **Observabilité du cache de prompts** — Les nombres de tokens `read/create` du cache de prompts d’Anthropic sont capturés à chaque tour, exposés dans la charge utile `done` du chat et consignés afin que les opérateurs puissent vérifier les accès au cache et détecter les relais qui n’appliquent pas la remise.
 
-#### Workflow & Tools
-- **Visual workflow editor** — 9 node types, drag-and-drop canvas (React Flow v12), import/export as JSON. Optional module, off by default; an admin enables it under Admin → Settings → Modules.
-- **Smart file handling** — Uploaded files auto-inlined into context (small) or readable on-demand via `read_uploaded_file` tool. Intelligent document processing: PDFs, DOCX, and PPTX files get vision-aware processing with embedded image extraction when the model supports vision. Smart PDF mode extracts text from text-rich pages and renders scanned pages as images.
-- **Universal document conversion** — Built-in `convert_to_markdown` tool turns PDF / Word / Excel / PowerPoint / HTML / images / audio / Outlook `.msg` / EPUB / YouTube transcripts into clean Markdown via Microsoft MarkItDown. Vision-capable LLMs OCR embedded images and scanned pages — works with Claude, Gemini, Bedrock, and any LiteLLM-supported provider, no per-provider adapter code.
-- **Pluggable tools** — Python, Node.js, shell exec with optional Docker sandbox (`CODE_EXEC_BACKEND=docker`).
-- **V4A patch editing** — Beyond `find_replace`, agents can apply line-hunk patches with fuzzy whitespace matching via `file_ops.apply_patch` — robust to multi-line edits where exact-substring match would be brittle.
-- **Full RAG pipeline** — Jina embedding + LanceDB + hybrid retrieval + reranker + inline `[N]` citations. Vision-aware ingestion routes scanned PDFs and Office embedded images through the workspace's default vision LLM for OCR.
-- **Tool artifacts** — Rich outputs (HTML previews, files) rendered in-chat.
+#### Workflow et outils
+- **Éditeur de workflow visuel** — 15 types de nœuds, canevas avec glisser-déposer (React Flow v12), import/export au format JSON. Module facultatif, désactivé par défaut ; un administrateur peut l’activer dans Administration → Paramètres → Modules.
+- **Gestion intelligente des fichiers** — Les fichiers importés sont automatiquement intégrés au contexte (s’ils sont petits) ou peuvent être lus à la demande via l’outil `read_uploaded_file`. Traitement intelligent des documents : les fichiers PDF, DOCX et PPTX bénéficient d’un traitement tenant compte de la vision, avec extraction des images intégrées lorsque le modèle prend en charge la vision. Le mode PDF intelligent extrait le texte des pages riches en texte et convertit les pages numérisées en images.
+- **Conversion universelle des documents** — L’outil intégré `convert_to_markdown` convertit les PDF, fichiers Word, Excel, PowerPoint, HTML, images, fichiers audio, fichiers Outlook `.msg`, EPUB et transcriptions YouTube en Markdown propre via Microsoft MarkItDown. Les LLM prenant en charge la vision effectuent l’OCR des images intégrées et des pages numérisées — compatible avec Claude, Gemini, Bedrock et tout fournisseur pris en charge par LiteLLM, sans code d’adaptateur spécifique à chaque fournisseur.
+- **Outils enfichables** — Exécution de Python, Node.js et de commandes shell avec sandbox Docker facultative (`CODE_EXEC_BACKEND=docker`).
+- **Édition de correctifs V4A** — Au-delà de `find_replace`, les agents peuvent appliquer des correctifs par blocs de lignes avec correspondance floue des espaces via `file_ops.apply_patch` — une méthode robuste pour les modifications multilignes lorsque la correspondance exacte d’une sous-chaîne serait fragile.
+- **Pipeline RAG complet** — Intégration Jina + LanceDB + recherche hybride + reranker + citations intégrées `[N]`. L’ingestion tenant compte de la vision achemine les PDF numérisés et les images intégrées aux documents Office vers le LLM de vision par défaut de l’espace de travail pour effectuer l’OCR.
+- **Artefacts des outils** — Les sorties enrichies (aperçus HTML, fichiers) sont affichées directement dans le chat.
 
-#### Messaging Channels (v0.8)
-- **Org-scoped IM bridge** — `BaseChannel` abstraction for outbound messaging across Slack, Microsoft Teams, Discord, Feishu (Lark), WeCom, and DingTalk. First shipping implementation is Feishu; Slack / Teams / WeCom / Email are planned.
-- **Fernet-encrypted credentials** — App secrets and encrypt keys encrypted at rest; every inbound callback signature-verified.
-- **Interactive approval cards** — Channel-native `GateHook` (Feishu today, Slack/Teams next) posts an Approve / Reject card to your group when a sensitive tool call fires; the tool blocks until a group member taps a verdict. Human-in-the-loop approval without a custom workflow engine.
-- **Configurable approval routing per agent** — Three modes (Auto / Inline only / Channel only) with an approver-scope selector (initiator / agent owner / any org member). One audit path stamps `approver_user_id` and `decided_at` whether the verdict came from chat or from the channel. Auto mode falls back to inline if no channel is linked, so agents always get a real approval UX.
-- **Task-completion notifications** — Long-running ReAct or DAG agents can push a summary card to the org's channel when work finishes. Configurable per-agent in Settings → Agent → Notifications.
-- **Browse-and-pick UI** — No copying raw channel IDs from the vendor console; the portal calls the IM platform's API and shows a group picker.
+#### Canaux de messagerie (v0.8)
+- **Passerelle IM à l’échelle de l’organisation** — abstraction `BaseChannel` pour la messagerie sortante via Slack, Microsoft Teams, Discord, Feishu (Lark), WeCom et DingTalk. La première implémentation disponible est Feishu ; Slack / Teams / WeCom / Email sont prévus.
+- **Identifiants chiffrés avec Fernet** — les secrets d’application et les clés de chiffrement sont chiffrés au repos ; chaque signature de callback entrant est vérifiée.
+- **Cartes d’approbation interactives** — le `GateHook` natif du canal (Feishu aujourd’hui, Slack/Teams ensuite) publie une carte Approuver / Rejeter dans votre groupe lorsqu’un appel d’outil sensible est déclenché ; l’outil reste bloqué jusqu’à ce qu’un membre du groupe sélectionne une décision. Une approbation avec intervention humaine, sans moteur de workflow personnalisé.
+- **Routage des approbations configurable par agent** — trois modes (Automatique / Inline uniquement / Canal uniquement), avec un sélecteur de périmètre de l’approbateur (initiateur / propriétaire de l’agent / tout membre de l’organisation). Un même parcours d’audit renseigne `approver_user_id` et `decided_at`, que la décision provienne du chat ou du canal. En mode Automatique, le système revient au mode inline si aucun canal n’est associé, afin que les agents disposent toujours d’une véritable interface d’approbation.
+- **Notifications de fin de tâche** — les agents ReAct ou DAG de longue durée peuvent envoyer une carte récapitulative dans le canal de l’organisation lorsque le travail est terminé. Configuration par agent dans Paramètres → Agent → Notifications.
+- **Interface de navigation et de sélection** — plus besoin de copier des identifiants de canal bruts depuis la console du fournisseur ; le portail appelle l’API de la plateforme IM et affiche un sélecteur de groupe.
 
-#### Platform
-- **Multi-tenant** — JWT auth, org isolation, admin panel with usage analytics and connector metrics. Multi-worker support via `WORKERS=N` with a Redis interrupt broker for cross-worker relay.
-- **Marketplace** — Publish and subscribe to agents, API connectors and MCP servers, plus skills and workflows when those modules are enabled. Knowledge bases and database connectors stay private to their owner.
-- **Global skills (SOPs)** — Reusable operating procedures loaded for every user; progressive mode cuts tokens ~80%. Optional module, off by default.
-- **Stripe billing & per-user quotas** — Optional Pro-plan upgrade via Stripe Checkout + Customer Portal. Quota chain (per-user override → plan tier → system default) with `0` for unlimited. Admin feature flag gates the entire pipeline; private deployments without Stripe stay clean.
-- **Evaluation Center** — Test-dataset management, parallel eval runs with LLM-graded judgments, per-case pass/fail/latency/token results viewer with auto-polling.
-- **Conversation recovery** — Synthetic `tool_result` rows persist after interrupted turns; clients auto-reconnect dropped SSE streams via `/chat/resume` with exponential backoff and a "Reconnecting…" indicator.
-- **6 languages** — EN, ZH, JA, KO, DE, FR. Translations are [fully automated](https://docs.fim.ai/contributing#i18n) — single glossary drives every LLM translation call (JSON, MDX, README), pre-commit hook refuses manual edits to generated locale files.
-- **First-run setup wizard**, dark/light theme, command palette, streaming SSE, DAG visualization.
+#### Plateforme
+- **Multi-locataire** — Authentification JWT, isolation des organisations, panneau d’administration avec analyses d’utilisation et métriques des connecteurs. Prise en charge de plusieurs workers via `WORKERS=N`, avec un broker d’interruptions Redis pour le relais entre workers.
+- **Marketplace** — Publiez et abonnez-vous à des agents, des connecteurs API et des serveurs MCP, ainsi qu’à des compétences et des workflows lorsque ces modules sont activés. Les bases de connaissances et les connecteurs de bases de données restent privés pour leur propriétaire.
+- **Compétences globales (SOP)** — Procédures opérationnelles réutilisables chargées pour chaque utilisateur ; le mode progressif réduit les tokens d’environ 80 %. Module facultatif, désactivé par défaut.
+- **Facturation Stripe et quotas par utilisateur** — Mise à niveau facultative vers le forfait Pro via Stripe Checkout + Customer Portal. Chaîne de quotas (surcharge par utilisateur → niveau du forfait → valeur par défaut du système), avec `0` pour une valeur illimitée. Un indicateur de fonctionnalité administrateur contrôle l’ensemble du pipeline ; les déploiements privés sans Stripe restent épurés.
+- **Centre d’évaluation** — Gestion des jeux de données de test, exécutions d’évaluation parallèles avec jugements évalués par un LLM, et visualisation des résultats par cas (réussite/échec, latence et tokens) avec interrogation automatique.
+- **Récupération des conversations** — Des lignes synthétiques `tool_result` sont conservées après les tours interrompus ; les clients se reconnectent automatiquement aux flux SSE interrompus via `/chat/resume`, avec un backoff exponentiel et un indicateur « Reconnexion… ».
+- **6 langues** — EN, ZH, JA, KO, DE, FR. Les traductions sont [entièrement automatisées](https://docs.fim.ai/contributing#i18n) : un glossaire unique pilote chaque appel de traduction LLM (JSON, MDX, README), et le hook de pré-commit refuse les modifications manuelles des fichiers de langue générés.
+- **Assistant de première configuration**, thème sombre/clair, palette de commandes, SSE en streaming, visualisation des DAG.
 
-> Deep dive: [Architecture](https://docs.fim.ai/architecture/system-overview) · [Hook System](https://docs.fim.ai/architecture/hook-system) · [Channels](https://docs.fim.ai/configuration/channels/overview) · [Execution Modes](https://docs.fim.ai/concepts/execution-modes) · [Why FIM One](https://docs.fim.ai/why) · [Competitive Landscape](https://docs.fim.ai/strategy/competitive-landscape)
+> Pour aller plus loin : [Architecture](https://docs.fim.ai/architecture/system-overview) · [Système de hooks](https://docs.fim.ai/architecture/hook-system) · [Canaux](https://docs.fim.ai/configuration/channels/overview) · [Modes d’exécution](https://docs.fim.ai/concepts/execution-modes) · [Pourquoi FIM One](https://docs.fim.ai/why) · [Paysage concurrentiel](https://docs.fim.ai/strategy/competitive-landscape)
 
 ## Architecture
 
@@ -183,7 +183,7 @@ graph TB
     app --> mid --> biz
 ```
 
-Each connector and channel is a standardized bridge — the agent doesn't know or care whether it's talking to SAP, a custom contract system, or a Feishu group. The Hook System runs platform code outside the LLM loop for approvals, audit, and rate limits; Channels carry outbound notifications and approval cards to external IM platforms. See [Connector Architecture](https://docs.fim.ai/architecture/connector-architecture), [Hook System](https://docs.fim.ai/architecture/hook-system), and [Channels](https://docs.fim.ai/configuration/channels/overview) for details.
+Chaque connecteur et chaque canal constitue un pont standardisé : l’agent ne sait pas et ne se soucie pas de communiquer avec SAP, un système de gestion des contrats personnalisé ou un groupe Feishu. Le système de hooks exécute le code de la plateforme en dehors de la boucle LLM pour gérer les approbations, l’audit et les limites de débit ; les canaux transportent les notifications sortantes et les cartes d’approbation vers les plateformes de messagerie instantanée externes. Consultez [l’architecture des connecteurs](https://docs.fim.ai/architecture/connector-architecture), [le système de hooks](https://docs.fim.ai/architecture/hook-system) et [les canaux](https://docs.fim.ai/configuration/channels/overview) pour plus de détails.
 
 ## Configuration
 
@@ -207,16 +207,16 @@ JINA_API_KEY=jina_...                       # unlocks web tools + RAG
 
 > Référence complète : [Variables d'environnement](https://docs.fim.ai/configuration/environment-variables)
 
-## Tech Stack
+## Stack technique
 
-| Layer       | Technology                                                          |
+| Couche      | Technologie                                                         |
 | ----------- | ------------------------------------------------------------------- |
-| Backend     | Python 3.11+, FastAPI, SQLAlchemy, Alembic, asyncio                 |
+| Backend     | Python 3.11+, FastAPI, SQLAlchemy, Alembic, asyncio                |
 | Frontend    | Next.js 15, React 18, Tailwind CSS, shadcn/ui, React Flow v12      |
-| AI / RAG    | OpenAI-compatible LLMs, Jina AI (embed + search), LanceDB          |
-| Database    | SQLite (dev) / PostgreSQL (prod)                                    |
-| Messaging   | `BaseChannel` abstraction (Feishu/Lark shipped), Fernet-encrypted credentials, HMAC signature verification |
-| Infra       | Docker, uv, pnpm, SSE streaming                                    |
+| IA / RAG    | LLM compatibles avec OpenAI, Jina AI (intégration + recherche), LanceDB |
+| Base de données | SQLite (dev) / PostgreSQL (prod)                               |
+| Messagerie  | Abstraction `BaseChannel` (Feishu/Lark inclus), identifiants chiffrés avec Fernet, vérification de signature HMAC |
+| Infrastructure | Docker, uv, pnpm, streaming SSE                                  |
 
 ## Développement
 
@@ -237,28 +237,28 @@ Consultez la [Feuille de route](https://docs.fim.ai/roadmap) complète pour l'hi
 
 Questions fréquemment posées sur le déploiement, les fournisseurs de LLM, la configuration système, et bien d'autres — consultez la [FAQ](https://docs.fim.ai/faq).
 
-## Contributing
+## Contribuer
 
-We welcome contributions of all kinds — code, docs, translations, bug reports, and ideas.
+Nous accueillons toutes sortes de contributions : code, documentation, traductions, rapports de bugs et idées.
 
-> **Pioneer Program**: The first 100 contributors who get a PR merged are recognized as **Founding Contributors** with permanent credits, a badge, and priority issue support. [Learn more &rarr;](CONTRIBUTING.md#-pioneer-program)
+> **Programme Pioneer** : les 100 premiers contributeurs dont une PR est fusionnée sont reconnus comme **Contributeurs fondateurs**, avec une attribution permanente, un badge et un support prioritaire pour les problèmes. [En savoir plus &rarr;](CONTRIBUTING.md#-pioneer-program)
 
-**Quick links:**
+**Liens rapides :**
 
-- [**Contributing Guide**](CONTRIBUTING.md) — setup, conventions, PR process
-- [**Development Conventions**](https://docs.fim.ai/contributing) — type safety, testing, and code quality standards
-- [**Good First Issues**](https://github.com/fim-ai/fim-one/labels/good%20first%20issue) — curated for newcomers
-- [**Open Issues**](https://github.com/fim-ai/fim-one/issues) — bugs & feature requests
+- [**Guide de contribution**](CONTRIBUTING.md) — configuration, conventions et processus des PR
+- [**Conventions de développement**](https://docs.fim.ai/contributing) — sécurité des types, tests et normes de qualité du code
+- [**Bons premiers tickets**](https://github.com/fim-ai/fim-one/labels/good%20first%20issue) — sélectionnés pour les nouveaux contributeurs
+- [**Tickets ouverts**](https://github.com/fim-ai/fim-one/issues) — bugs et demandes de fonctionnalités
 
-**Security:** Do not open a public issue for a sensitive vulnerability. Report it privately through [GitHub Security Advisories](https://github.com/fim-ai/fim-one/security/advisories/new) or email security@fim.ai. See [SECURITY.md](SECURITY.md).
+**Sécurité :** n’ouvrez pas de ticket public pour signaler une vulnérabilité sensible. Signalez-la en privé via les [avis de sécurité GitHub](https://github.com/fim-ai/fim-one/security/advisories/new) ou par e-mail à security@fim.ai. Consultez [SECURITY.md](SECURITY.md).
 
 ## Activité
 
 ![Alt](https://repobeats.axiom.co/api/embed/49402c7d85e343e9cb5909da7b48db1930c76554.svg "Repobeats analytics image")
 
-## Contributors
+## Contributeurs
 
-Thanks to these wonderful people ([emoji key](https://allcontributors.org/docs/en/emoji-key)):
+Merci à toutes ces merveilleuses personnes ([légende des emojis](https://allcontributors.org/docs/en/emoji-key)) :
 
 <!-- ALL-CONTRIBUTORS-LIST:START - Do not remove or modify this section -->
 <!-- prettier-ignore-start -->
@@ -283,7 +283,7 @@ Thanks to these wonderful people ([emoji key](https://allcontributors.org/docs/e
 
 <!-- ALL-CONTRIBUTORS-LIST:END -->
 
-This project follows the [all-contributors](https://allcontributors.org/) specification. Contributions of any kind welcome!
+Ce projet suit la spécification [all-contributors](https://allcontributors.org/). Les contributions de toute nature sont les bienvenues !
 
 ## À propos de FIM
 

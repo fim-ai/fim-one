@@ -1,0 +1,21 @@
+{
+  "connecting": "Connexion…",
+  "notEmbeddable": "Cette conversation s’ouvre uniquement dans une application autorisée à l’intégrer.",
+  "agent": "Agent",
+  "noAgents": "Aucun agent disponible",
+  "history": "Conversations",
+  "newChat": "Nouvelle conversation",
+  "close": "Fermer",
+  "businessRef": "Enregistrement : {ref}",
+  "clearRef": "Afficher toutes les conversations",
+  "expired": "La session a expiré. En attente de son renouvellement par l’application…",
+  "emptyHistory": "Aucune conversation pour le moment.",
+  "emptyChat": "Posez une question pour commencer.",
+  "untitled": "Conversation sans titre",
+  "failed": "La réponse n’a pas pu être générée.",
+  "contextAttached": "Les détails de la page actuelle sont envoyés avec votre message.",
+  "waitingApproval": "Cette étape attend une approbation dans FIM One. La réponse continuera une fois la décision prise.",
+  "placeholder": "Posez une question…",
+  "send": "Envoyer",
+  "stop": "Arrêter"
+}

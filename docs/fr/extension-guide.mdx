@@ -24,9 +24,9 @@ FIM One est construit autour d'un ensemble de classes de base abstraites minces 
 
 ---
 
-## Custom LLM provider
+## Fournisseur LLM personnalisé
 
-`BaseLLM` has two required methods — `chat` and `stream_chat` — plus an optional `abilities` property that tells the rest of the system what the model can do.
+`BaseLLM` possède deux méthodes obligatoires — `chat` et `stream_chat` — ainsi qu’une propriété facultative `abilities` qui indique au reste du système les capacités du modèle.
 
 ```python
 from collections.abc import AsyncIterator
@@ -84,9 +84,9 @@ class MyLLM(BaseLLM):
         yield  # make type-checker happy
 ```
 
-### Registration via ModelRegistry
+### Enregistrement via ModelRegistry
 
-`ModelRegistry` maps names to `BaseLLM` instances and resolves by role. The system looks up three roles: `general`, `fast`, and `reasoning`. You can add your own.
+`ModelRegistry` associe des noms à des instances de `BaseLLM` et les résout par rôle. Le système recherche trois rôles : `general`, `fast` et `reasoning`. Vous pouvez en ajouter d’autres.
 
 ```python
 from fim_one.core.model.registry import ModelRegistry
@@ -101,7 +101,7 @@ llm = registry.get_by_role("fast")     # first model with the "fast" role
 llm = registry.get("my-llm")           # by exact name
 ```
 
-The `abilities` dict is the contract between the LLM and the ReAct engine. When `tool_call=True` and the agent was created with `use_native_tools=True`, the engine will use native function calling. Otherwise it falls back to JSON mode automatically.
+Le dictionnaire `abilities` définit le contrat entre le LLM et le moteur ReAct. Lorsque `tool_call=True` et que l’agent a été créé avec `use_native_tools=True`, le moteur utilise l’appel de fonctions natif. Sinon, il bascule automatiquement en mode JSON.
 
 ---
 
@@ -194,9 +194,9 @@ async def run(self, **kwargs: Any) -> ToolResult:
 
 ---
 
-## Custom memory
+## Mémoire personnalisée
 
-`BaseMemory` is the persistence layer for conversation history. Three methods: `add_message`, `get_messages`, `clear`.
+`BaseMemory` est la couche de persistance de l’historique des conversations. Trois méthodes : `add_message`, `get_messages`, `clear`.
 
 ```python
 import redis.asyncio as redis
@@ -222,7 +222,7 @@ class RedisMemory(BaseMemory):
         await self._redis.delete(self._key)
 ```
 
-Inject via the agent constructor: `ReActAgent(llm=llm, tools=registry, memory=RedisMemory(conv_id, url))`.
+Injectez-la via le constructeur de l’agent : `ReActAgent(llm=llm, tools=registry, memory=RedisMemory(conv_id, url))`.
 
 ---
 

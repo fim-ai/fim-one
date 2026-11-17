@@ -1,10 +1,10 @@
 ---
-title: "Database"
+title: "Datenbank"
 icon: "database"
-description: "Choose and configure the right database backend for your deployment"
+description: "Wählen Sie das richtige Datenbank-Backend für Ihre Bereitstellung aus und konfigurieren Sie es"
 ---
 
-FIM One supports two database backends: **SQLite** (default, zero-config) and **PostgreSQL** (recommended for production). The backend is determined by the `DATABASE_URL` environment variable.
+FIM One unterstützt zwei Datenbank-Backends: **SQLite** (Standard, ohne Konfiguration) und **PostgreSQL** (für den Produktionseinsatz empfohlen). Das Backend wird durch die Umgebungsvariable `DATABASE_URL` bestimmt.
 
 ```bash
 # SQLite (default — no configuration needed)
@@ -14,7 +14,7 @@ DATABASE_URL=sqlite+aiosqlite:///./data/fim_one.db
 DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/fim_one
 ```
 
-`start.sh` and the Docker entrypoint run the Alembic migrations on every start, so tables are created automatically — no manual migration step is required.
+`start.sh` und der Docker-Einstiegspunkt führen bei jedem Start die Alembic-Migrationen aus, sodass Tabellen automatisch erstellt werden — ein manueller Migrationsschritt ist nicht erforderlich.
 
 ---
 
@@ -37,40 +37,40 @@ DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/fim_one
 
 ---
 
-## Known Limitation: SQLite Concurrent Streaming
+## Bekannte Einschränkung: Gleichzeitiges Streaming mit SQLite
 
 <Warning>
-**SQLite can become a bottleneck under concurrent load.**
+**SQLite kann bei gleichzeitiger Auslastung zum Engpass werden.**
 
-FIM One uses Server-Sent Events (SSE) for streaming AI responses. During streaming, each active SSE connection holds a database connection from the pool for the duration of the stream. SQLite enforces a global write lock, meaning only one write operation can proceed at a time — all other writes queue behind it.
+FIM One verwendet Server-Sent Events (SSE) für das Streaming von KI-Antworten. Während des Streamings hält jede aktive SSE-Verbindung für die gesamte Dauer des Streams eine Datenbankverbindung aus dem Pool. SQLite erzwingt eine globale Schreibsperre. Das bedeutet, dass jeweils nur ein Schreibvorgang ausgeführt werden kann — alle anderen Schreibvorgänge werden dahinter eingereiht.
 
-Even though the connection pool supports up to 15 simultaneous connections (`pool_size=10` + `max_overflow=5`), the bottleneck is the lock itself, not the pool. When multiple users are chatting simultaneously, their write operations (saving messages, updating token counts) serialize against each other.
+Obwohl der Verbindungspool bis zu 15 gleichzeitige Verbindungen unterstützt (`pool_size=10` + `max_overflow=5`), liegt der Engpass in der Sperre selbst, nicht im Pool. Wenn mehrere Benutzer gleichzeitig chatten, werden ihre Schreibvorgänge — etwa das Speichern von Nachrichten und das Aktualisieren der Token-Anzahl — nacheinander ausgeführt.
 
-**Symptoms you may observe:**
-- Conversation list loads slowly while another user is streaming
-- Settings pages feel sluggish during active chat sessions
-- API responses are delayed when multiple streams are active
+**Mögliche Symptome:**
+- Die Konversationsliste wird langsam geladen, während ein anderer Benutzer streamt
+- Einstellungsseiten reagieren während aktiver Chats träge
+- API-Antworten verzögern sich, wenn mehrere Streams aktiv sind
 
-**Recommendation:** If you have more than 2-3 concurrent users, switch to PostgreSQL. PostgreSQL uses MVCC (Multi-Version Concurrency Control) with row-level locking, so concurrent reads and writes proceed independently without blocking each other.
+**Empfehlung:** Wenn Sie mehr als 2–3 gleichzeitige Benutzer haben, wechseln Sie zu PostgreSQL. PostgreSQL verwendet MVCC (Multi-Version Concurrency Control) mit Sperren auf Zeilenebene, sodass gleichzeitige Lese- und Schreibvorgänge unabhängig voneinander ausgeführt werden können, ohne sich gegenseitig zu blockieren.
 </Warning>
 
 ---
 
-## Connection Pool Configuration
+## Konfiguration des Verbindungspools
 
-FIM One configures SQLAlchemy connection pool settings internally for each backend. These are tuned defaults that do not require environment variables (the SQLite pool can be resized with `SQLITE_POOL_SIZE` / `SQLITE_MAX_OVERFLOW`) — they are applied automatically based on the `DATABASE_URL` scheme. Understanding them helps explain runtime behavior.
+FIM One konfiguriert die Einstellungen des SQLAlchemy-Verbindungspools intern für jedes Backend. Dabei handelt es sich um optimierte Standardwerte, für die keine Umgebungsvariablen erforderlich sind (die Größe des SQLite-Pools kann mit `SQLITE_POOL_SIZE` / `SQLITE_MAX_OVERFLOW` angepasst werden). Sie werden automatisch basierend auf dem Schema von `DATABASE_URL` angewendet. Das Verständnis dieser Einstellungen hilft dabei, das Laufzeitverhalten zu erklären.
 
-### SQLite Pool Settings
+### SQLite-Pool-Einstellungen
 
-| Setting | Value | Description |
+| Einstellung | Wert | Beschreibung |
 |---|---|---|
-| `pool_size` | `10` | Base number of persistent connections in the pool |
-| `max_overflow` | `5` | Additional connections created under load (up to 15 total) |
-| WAL journal mode | Enabled | Write-Ahead Logging allows concurrent reads while a write is in progress, significantly reducing lock contention |
-| `busy_timeout` | `30s` | When the write lock is held, other writers wait up to 30 seconds before raising an error, instead of failing immediately |
-| `synchronous` | `NORMAL` | Safe with WAL mode; provides better write throughput than the default `FULL` |
+| `pool_size` | `10` | Basisanzahl dauerhafter Verbindungen im Pool |
+| `max_overflow` | `5` | Zusätzliche Verbindungen, die unter Last erstellt werden (bis zu insgesamt 15) |
+| WAL-Journalmodus | Aktiviert | Write-Ahead Logging ermöglicht gleichzeitige Lesevorgänge während eines laufenden Schreibvorgangs und reduziert dadurch die Sperrkonkurrenz erheblich |
+| `busy_timeout` | `30s` | Wenn die Schreibsperre gehalten wird, warten andere Schreibvorgänge bis zu 30 Sekunden, bevor ein Fehler ausgelöst wird, anstatt sofort fehlzuschlagen |
+| `synchronous` | `NORMAL` | Sicher im WAL-Modus; bietet einen höheren Schreibdurchsatz als der Standardwert `FULL` |
 
-WAL mode and the 30-second busy timeout are set via SQLite PRAGMAs on every new connection. This combination ensures that short-lived reads (loading a conversation list, fetching settings) are not blocked by long-running write transactions, and that concurrent writes queue gracefully instead of failing.
+Der WAL-Modus und das 30-sekündige Zeitlimit für belegte Datenbanken werden über SQLite-PRAGMAs bei jeder neuen Verbindung festgelegt. Diese Kombination stellt sicher, dass kurzlebige Lesevorgänge (beispielsweise das Laden einer Unterhaltungsliste oder das Abrufen von Einstellungen) nicht durch lang laufende Schreibtransaktionen blockiert werden und dass gleichzeitige Schreibvorgänge ordnungsgemäß in eine Warteschlange eingereiht werden, anstatt fehlzuschlagen.
 
 ### PostgreSQL-Pool-Einstellungen
 
@@ -123,16 +123,16 @@ Tabellen werden beim ersten Start automatisch erstellt. Es ist keine manuelle Sc
 **Vorhandene SQLite-Daten werden nicht automatisch migriert.** Das Wechseln von `DATABASE_URL` von SQLite zu PostgreSQL beginnt mit einer frischen Datenbank. Wenn Sie vorhandene Gespräche, Agenten oder Konnektoren in SQLite haben, die Sie beibehalten möchten, siehe den Abschnitt [Datenmigration](#data-migration) unten.
 </Note>
 
-### Docker Compose (Recommended for Production)
+### Docker Compose (für die Produktion empfohlen)
 
-If you deploy with Docker Compose, **PostgreSQL and Redis are already included and auto-configured** — there is nothing extra to set up. The `docker-compose.yml` sets `DATABASE_URL` internally — your `.env` value is overridden:
+Wenn Sie mit Docker Compose bereitstellen, sind **PostgreSQL und Redis bereits enthalten und automatisch konfiguriert** – es ist keine zusätzliche Einrichtung erforderlich. Die `docker-compose.yml` legt `DATABASE_URL` intern fest – Ihr Wert in `.env` wird überschrieben:
 
 ```yaml
 environment:
   DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-fim}:${POSTGRES_PASSWORD:-fim}@postgres:5432/${POSTGRES_DB:-fim_one}
 ```
 
-No additional database setup is needed when using Docker Compose.
+Bei der Verwendung von Docker Compose ist keine zusätzliche Datenbankeinrichtung erforderlich.
 
 ---
 

@@ -9,25 +9,25 @@ mode: "wide"
 
 业界讨论中常见一种转变——从**循环工程**（单个智能体反复思考和行动）转向**图工程**（将多节点拓扑作为显式工程对象）。这个标签很新，但实践由来已久。LangGraph 风格的系统和多智能体组织已经使用图多年了。对 FIM One 而言，重要的是人们所说的**是哪种**图，以及它如何映射到我们的三个执行层。
 
-### What graph engineering usually means
+### 图工程通常指什么
 
-| Layer (common framing) | Concern |
+| 层（常见框架） | 关注点 |
 |---|---|
-| **Harness** | Tools, sandbox, auth, logging, quotas around the model |
-| **Loop** | One agent's think → act → observe cycle |
-| **Graph** | How **nodes** connect: branches, joins, cycles, human checkpoints, shared state |
+| **Harness** | 模型周围的工具、沙箱、身份验证、日志记录和配额 |
+| **循环** | 一个智能体的思考 → 行动 → 观察循环 |
+| **图** | **节点**如何连接：分支、汇合、循环、人工检查点和共享状态 |
 
-Consensus across that framing: **graph does not replace loop**. Graph designs **relationships between processes**; each agentic node may still run a full loop.
+这一框架下的共识是：**图不会取代循环**。图用于设计**进程之间的关系**；每个智能体节点仍可能运行完整的循环。
 
-"Graph" is overloaded in practice. Three usages get mixed:
+在实际使用中，“图”一词包含多种含义。以下三种用法经常混在一起：
 
-| Usage | Example | Role |
+| 用法 | 示例 | 作用 |
 |---|---|---|
-| **Control-flow graph** | LangGraph `StateGraph`: conditional edges, retries, interrupt/resume | State machine for who runs next |
-| **Task dependency graph** | Claude Code Tasks `blockedBy`; FIM One `dependencies` | Schedule and parallelize work |
-| **Knowledge graph** | Entities and typed relations | Retrieval / memory (not orchestration) |
+| **控制流图** | LangGraph `StateGraph`：条件边、重试、中断/恢复 | 决定下一步由谁运行的状态机 |
+| **任务依赖图** | Claude Code Tasks `blockedBy`；FIM One `dependencies` | 调度工作并实现并行化 |
+| **知识图谱** | 实体和类型化关系 | 检索 / 记忆（不是编排） |
 
-This page is about the first two (orchestration).
+本页面介绍前两种用法（即编排）。
 
 ### 不是"换了个名字的 Dify Workflow"
 
@@ -59,17 +59,17 @@ flowchart LR
   end
 ```
 
-### How the industry map sits on FIM One
+### 行业映射在 FIM One 中的定位
 
-FIM One already spans the control spectrum; chat "Planner mode" is only one slice.
+FIM One 已经覆盖整个控制光谱；聊天“规划器模式”只是其中的一部分。
 
-| Industry idea | Closest FIM One piece | Fit |
+| 行业理念 | 最接近的 FIM One 组件 | 匹配度 |
 |---|---|---|
-| Classic visual Workflow | **Workflow Engine** (design-time blueprint) | Strong |
-| Control-flow graph + HITL + durable state | Workflow human steps + confirmation gates; partial on chat DAG | Medium |
-| Task dependency graph + parallel schedule | **DAGPlanner** (`dependencies`, topological fan-out) | Strong on scheduling; weaker on mid-graph HITL |
-| Single agent loop + checklist memory | **ReAct** (`update_plan`, tools, `ask_user_question`) | Strong |
-| Runtime LLM-drawn plan every turn | **DAGPlanner** (not Dify; not LangGraph design-time DSL) | Distinct product |
+| 经典可视化工作流 | **Workflow Engine**（设计时蓝图） | 强 |
+| 控制流图 + HITL + 持久状态 | 工作流人工步骤 + 确认闸门；聊天DAG支持有限 | 中 |
+| 任务依赖图 + 并行调度 | **DAGPlanner**（`dependencies`、拓扑扇出） | 调度能力强；中途HITL能力较弱 |
+| 单智能体循环 + 检查清单记忆 | **ReAct**（`update_plan`、工具、`ask_user_question`） | 强 |
+| 运行时每轮由LLM绘制计划 | **DAGPlanner**（不是 Dify；也不是 LangGraph 设计时 DSL） | 差异化产品 |
 
 ```mermaid
 flowchart TB
@@ -91,19 +91,19 @@ flowchart TB
   D -->|"each step is already a ReAct agent"| R
 ```
 
-### Graph engineering vs FIM One DAG (chat Planner)
+### 图工程 vs FIM One DAG（聊天 Planner）
 
-Same family (explicit multi-step topology). Different species.
+同一家族（显式多步骤拓扑），不同物种。
 
-| Dimension | Graph engineering (typical) | FIM One DAG (chat) |
+| 维度 | 图工程（典型） | FIM One DAG（聊天） |
 |---|---|---|
-| **Who draws the graph** | Developer / implementer (stable topology) | **LLM at runtime** (new graph per goal) |
-| **Edge meaning** | Often **control flow** (where next, including cycles) | Mostly **dependency / data** (`dependencies`, acyclic run) |
-| **Correction** | Edge-level retry, human node, resume same graph | **PlanAnalyzer → replan** (often a **new** graph) |
-| **Node depth** | Node may be a full agent loop | **Already full ReAct per step**: `DAGExecutor` runs `agent.run()` with a multi-iteration tool loop (default cap from `DAG_STEP_MAX_ITERATIONS`, commonly 15). Default model is registry **general** (not infrastructure fast); `model_hint` can escalate to reasoning or demote to fast. Tool cache, step/citation verification, and source evidence ship with each step. Step agents set `enable_plan_tool=False` (no `update_plan` board inside a step) because the unit of work is already a focused sub-task. |
-| **Shared state** | First-class typed state + checkpoint narrative | Step results + memory/compact; step checkpoints exist |
-| **Mid-run questions** | Interrupt as a product feature | Confirmation gates exist; **`ask_user_question` is ReAct-only** (chat outer loop), not a first-class DAG wait edge |
-| **Product entry** | Framework or backend org chart | User-visible mode next to ReAct |
+| **谁绘制图** | 开发者／实现者（拓扑稳定） | **运行时的 LLM**（每个目标生成新图） |
+| **边的含义** | 通常是**控制流**（下一步走向，包括循环） | 主要是**依赖／数据**（`dependencies`，无环运行） |
+| **纠错** | 边级重试、人工节点、恢复同一图 | **PlanAnalyzer → 重新规划**（通常是**新图**） |
+| **节点深度** | 一个节点可能是完整的智能体循环 | **每一步已经是完整的 ReAct**：`DAGExecutor` 会通过多次迭代的工具循环运行 `agent.run()`（默认上限来自 `DAG_STEP_MAX_ITERATIONS`，通常为 15）。默认模型是注册表中的 **general**（不是基础设施 fast）；`model_hint` 可以升级到 reasoning，或降级到 fast。每一步都自带工具缓存、步骤／引用验证和来源证据。步骤智能体会设置 `enable_plan_tool=False`（步骤内部没有 `update_plan` 看板），因为工作单元本身已经是聚焦的子任务。 |
+| **共享状态** | 一等公民式的类型化状态＋检查点叙事 | 步骤结果＋记忆／压缩；步骤检查点存在 |
+| **运行中提问** | 中断是产品功能 | 存在确认闸门；**`ask_user_question` 仅限 ReAct**（聊天外层循环），不是一等公民式的 DAG 等待边 |
+| **产品入口** | 框架或后端组织结构 | 与 ReAct 并列的用户可见模式 |
 
 ```mermaid
 flowchart TB
@@ -123,28 +123,28 @@ flowchart TB
   end
 ```
 
-**Implication:** industry heat around graph engineering **validates keeping a graph/scheduling engine**. It does **not** require a chat default that forces users to pick "Planner" for every turn. Most tasks still want a strong loop; graphs earn their keep on parallel branches, fixed compliance paths, and multi-role orchestration.
+**结论：** 业界对图工程的热情**证明保留图／调度引擎是合理的**。这并不意味着聊天默认模式必须强迫用户每轮都选择“Planner”。大多数任务仍然需要强大的循环；图在并行分支、固定合规路径和多角色编排场景中才能真正发挥价值。
 
-### What FIM One can learn (empower ReAct, DAG, Workflow)
+### FIM One 可以学到什么（赋能 ReAct、DAG、Workflow）
 
-Concrete takeaways, not slogans. Ordered by leverage.
+具体的经验，而不是口号。按影响力排序。
 
-| # | Graph engineering idea | Apply to | Direction |
+| # | 图工程理念 | 应用于 | 方向 |
 |---|---|---|---|
-| 1 | **Graph over loop, not instead of** | Product + Auto routing | Default UX stays **ReAct** (loop + `update_plan` + `ask_user_question`). Use DAG/Workflow when topology earns cost. |
-| 2 | **Heterogeneous deep nodes** | DAG | **Already the status quo.** Each step is a full ReAct agent (`agent.run`, multi-iteration tools, general-or-better model by default), not a one-shot LLM call. The one exception is a step the planner tags `llm_direct` (pure transformation of upstream outputs), which runs as a single tool-less call. Remaining knobs are optional (e.g. plan board on long steps), not a structural gap. |
-| 3 | **Interrupt / resume as edges** | DAG + ReAct | Mid-run clarification belongs in the **outer** loop or as a first-class wait state. Avoid fake DAG steps that "ask the user" in text and then replan as "goal not achieved". |
-| 4 | **Controlled cycles vs whole-graph replan** | DAG | Prefer step-local retry / partial carryover (already partly true for completed steps) over dumping all step text as a failed final answer. |
-| 5 | **Typed shared state along edges** | DAG + Workflow | Stronger contracts for step I/O (schema, deliverables) reduce Analyzer false confidence and answer/source drift. |
-| 6 | **Topology as a versioned asset** | Workflow | Keep human-authored graphs for audit; do not expect runtime LLM DAGs to replace compliance blueprints. |
-| 7 | **Honest "most tasks never need a graph"** | Auto + docs | Route clarify-and-choose, short Q&A, and exploratory work to ReAct; reserve DAG for decomposable parallel work. |
+| 1 | **图优于循环，而不是取代循环** | 产品 + 自动路由 | 默认用户体验仍保持 **ReAct**（循环 + `update_plan` + `ask_user_question`）。只有当拓扑结构值得付出成本时，才使用 DAG/Workflow。 |
+| 2 | **异构的深层节点** | DAG | **现状已经如此。** 每个步骤都是完整的 ReAct 智能体（`agent.run`、多轮工具调用，默认使用通用或更强的模型），而不是一次性 LLM 调用。唯一的例外是规划器标记为 `llm_direct` 的步骤（仅对上游输出进行纯转换），该步骤会作为一次不带工具的调用运行。其余调整项都是可选的（例如为较长步骤启用计划看板），并非结构性缺陷。 |
+| 3 | **将中断／恢复作为边** | DAG + ReAct | 运行过程中的澄清应归属于**外部**循环，或作为一等等待状态。避免创建虚假的 DAG 步骤，在文本中“询问用户”，然后以“目标未达成”为由重新规划。 |
+| 4 | **受控循环，而不是对整个图重新规划** | DAG | 优先采用步骤级重试／部分沿用（已完成步骤目前已经部分支持），而不是将所有步骤文本倾倒为失败的最终答案。 |
+| 5 | **沿边传递的类型化共享状态** | DAG + Workflow | 为步骤输入／输出建立更强的契约（架构、交付物），可以减少 Analyzer 的虚假置信和答案／来源漂移。 |
+| 6 | **将拓扑作为版本化资产** | Workflow | 保留人工编写的图以便审计；不要期待运行时 LLM DAG 取代合规蓝图。 |
+| 7 | **坦诚面对“大多数任务根本不需要图”** | 自动化 + 文档 | 将澄清并选择、简短问答和探索性工作路由到 ReAct；仅将可拆分的并行工作交给 DAG。 |
 
-**Anti-patterns to avoid when "doing graph":**
+**“构建图”时应避免的反模式：**
 
-- Using a **dependency graph** to simulate a **human state machine** (multi-step "wait for answers" with no wait primitive).
-- Equating ReAct **`update_plan`** (checklist memory) with graph engineering (scheduling topology).
-- Shipping graph heat as a second chat personality instead of as **engine composition** (loop outside, schedule inside when needed).
-- Describing FIM One DAG steps as "shallow LLM calls": that understates the engine and misleads product decisions.
+- 使用**依赖图**来模拟**人类状态机**（没有等待原语，却实现多步骤“等待回答”）。
+- 将 ReAct 的 **`update_plan`**（检查清单记忆）等同于图工程（调度拓扑）。
+- 将图的热度作为第二种聊天人格推出，而不是作为**引擎组合**推出（外部负责循环，需要时内部负责调度）。
+- 将 FIM One 的 DAG 步骤描述为“浅层 LLM 调用”：这会低估引擎能力，并误导产品决策。
 
 ## AI工具生态中的五种"规划"
 
@@ -203,22 +203,22 @@ flowchart TB
 
 关键洞察：**Claude Code Teams和FIM One DAG实现相同的三层结构，只是第2层机制不同**——消息传递vs依赖边解决。
 
-## Full-Power Runtime: FIM One vs Claude Code Teams
+## 全功率运行时：FIM One 与 Claude Code Teams
 
-Both are genuine Agents — the core loop is identical: **Perceive → Reason → Act → Feedback**. The difference lies in how they orchestrate parallel work at full capacity.
+两者都是真正的智能体——核心循环完全相同：**感知 → 推理 → 执行 → 反馈**。差异在于它们如何在满负载下编排并行工作。
 
-| Dimension | Claude Code Teams | FIM One DAG |
+| 维度 | Claude Code Teams | FIM One DAG |
 |---|---|---|
-| **Parallel model** | Leader spawns SubAgents, assigns tasks via messages | Topological sort auto-parallelizes independent steps |
-| **Task graph** | TaskList with `blockedBy` / `blocks` edges (dynamic DAG) | Static JSON DAG with `dependencies` edges |
-| **Coordination** | Explicit message passing (SendMessage / Broadcast) | Implicit dependency edges — no messages, just data flow |
-| **Agent lifecycle** | Dynamic pool — agents spawned on demand, shut down when done | Per-step **ReAct agents** (fresh agent per step via `_resolve_agent`); each step runs a full multi-iteration tool loop |
-| **Feedback & correction** | Each SubAgent retries autonomously; Leader re-assigns on failure | PlanAnalyzer evaluates outcomes → Re-Planning loop (up to 3 rounds in total: the first plan plus 2 re-plans); completed steps can carry into the next plan |
-| **Human involvement** | Plan mode approval, then autonomous execution | Fully automatic — PlanAnalyzer decides pass/replan (chat-level ASK is ReAct-only) |
-| **Context management** | Each SubAgent gets isolated context window (no cross-contamination) | Shared DbMemory + LLM Compact across the turn; each step agent still sees its task + dependency results, not a full peer transcript |
-| **Token economics** | `N agents × per-agent tokens` — time↓ tokens↑ (multiplicative cost) | Parallel branches cost more than serial ReAct, but shared memory and step caps usually stay below multi-agent team spend |
-| **Scaling pattern** | Add more SubAgents (horizontal, message-coupled) | Add more DAG branches (horizontal, dependency-coupled) |
-| **Best suited for** | Diverse, loosely-related tasks (research + code + test) | Structured workflows with clear data dependencies |
+| **并行模型** | Leader 生成子智能体，并通过消息分配任务 | 拓扑排序自动并行化独立步骤 |
+| **任务图** | 通过`blockedBy` / `blocks`边连接的TaskList（动态DAG） | 通过`dependencies`边连接的静态JSON DAG |
+| **协调方式** | 显式消息传递（SendMessage / Broadcast） | 隐式依赖边——无需消息，仅通过数据流传递 |
+| **智能体生命周期** | 动态池——按需生成智能体，完成后关闭 | 每个步骤使用**ReAct 智能体**（通过`_resolve_agent`为每个步骤创建新的智能体）；每个步骤都会运行完整的多轮工具循环 |
+| **反馈与纠错** | 每个子智能体自主重试；失败时由Leader重新分配任务 | PlanAnalyzer评估结果 → 重新规划循环（总计最多3轮：首次规划加2次重新规划）；已完成的步骤可以延续到下一份计划中 |
+| **人工参与** | 先审批规划模式，然后自主执行 | 完全自动——由PlanAnalyzer决定通过或重新规划（聊天级ASK仅限ReAct） |
+| **上下文管理** | 每个子智能体获得隔离的上下文窗口（不会相互污染） | 在整个交互过程中共享DbMemory + LLM Compact；每个步骤智能体仍只能看到自己的任务及依赖步骤的结果，而不是完整的同级智能体对话记录 |
+| **Token经济性** | `N agents × per-agent tokens`——时间↓，Token↑（乘法成本） | 并行分支的成本高于串行ReAct，但共享内存和步骤上限通常仍低于多智能体团队的开销 |
+| **扩展模式** | 增加更多子智能体（水平扩展，由消息耦合） | 增加更多DAG分支（水平扩展，由依赖耦合） |
+| **最适用场景** | 多样化、松散相关的任务（研究 + 代码 + 测试） | 具有清晰数据依赖关系的结构化工作流 |
 
 ### 真实基准测试：v0.5 RAG 系统
 
@@ -241,19 +241,19 @@ Claude Code Teams 在单个会话中构建了 FIM One 的整个 v0.5 RAG 子系�
 
 **要点：** 相同的智能体本质，汇聚的平行理念。Claude Code 遵循**团队协作**模型——领导者委派给通过消息通信的工作人员。FIM One 遵循**管道调度**模型——DAG 执行器基于依赖解析分派 **ReAct 步骤**。实际上，两者都实现了依赖驱动的并行执行；区别在于协调开销（消息 vs 边）、隔离（对等智能体 vs 任务+依赖结果）和 token 经济学。产品差距不是"将节点变成智能体"，而是**何时调度图 vs 保持在一个聊天循环中**，加上**人工等待边**，其中图无法暂停。
 
-## Structured Output Degradation
+## 结构化输出降级
 
-All structured LLM call sites in the DAG pipeline (Planner, Analyzer, Tool Selection) use a unified `structured_llm_call()` utility that implements a 3-level degradation chain:
+DAG 管道中的所有结构化 LLM 调用点（规划器、分析器、工具选择）都使用统一的 `structured_llm_call()` 工具，该工具实现了 3 级降级链：
 
-| Level | Condition | How it works |
+| 级别 | 条件 | 工作方式 |
 |---|---|---|
-| **Native FC** | `llm.abilities["tool_call"]` (and `tool_choice` not disabled) | Forces a virtual tool call; extracts from `tool_calls[0].arguments` |
-| **JSON Mode** | `llm.abilities["json_mode"]` | Sets `response_format={"type":"json_object"}`; parses with `extract_json()` |
-| **Plain text** | always available | Parses free-form content with `extract_json()`, then optional `regex_fallback()` |
+| **原生 FC** | `llm.abilities["tool_call"]`（且未禁用 `tool_choice`） | 强制执行虚拟工具调用；从 `tool_calls[0].arguments` 中提取 |
+| **JSON 模式** | `llm.abilities["json_mode"]` | 设置 `response_format={"type":"json_object"}`；使用 `extract_json()` 进行解析 |
+| **纯文本** | 始终可用 | 使用 `extract_json()` 解析自由格式内容，然后可选使用 `regex_fallback()` |
 
-Each text-based level retries once with a reformat prompt before falling to the next. The result is a `StructuredCallResult` containing the parsed value, which extraction level succeeded, and accumulated token usage.
+每个基于文本的级别都会在降级到下一级之前，使用重新格式化提示词重试一次。结果是一个 `StructuredCallResult`，其中包含解析后的值、成功的提取级别以及累计的 token 用量。
 
-This design means the same prompt works reliably across GPT-4 (native FC), Claude (JSON mode), and local models (plain text), with consistent error handling and retry logic in one place instead of scattered across four call sites.
+这意味着，同一个提示词可以可靠地用于 GPT-4（原生 FC）、Claude（JSON 模式）和本地模型（纯文本），并在一个位置统一处理错误和重试逻辑，而不必将这些逻辑分散在四个调用点中。
 
 ## 三个执行层：控制谱
 

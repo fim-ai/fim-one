@@ -20,5 +20,8 @@
   "of": "von",
   "previousPage": "Vorherige Seite",
   "nextPage": "Nächste Seite",
-  "description": "Während Gesprächen generierte Dateien und Medien"
+  "description": "Während Gesprächen generierte Dateien und Medien",
+  "previewUnavailable": "Diese Datei kann nicht in der Vorschau angezeigt werden. Laden Sie sie herunter, um sie zu öffnen.",
+  "officePreviewNote": "Textvorschau: Layout, Formatierungen und eingebettete Diagramme werden nicht angezeigt. Laden Sie die Datei für das Original herunter.",
+  "previewTruncated": "Die Vorschau ist gekürzt; laden Sie die Datei herunter, um den restlichen Inhalt anzuzeigen."
 }

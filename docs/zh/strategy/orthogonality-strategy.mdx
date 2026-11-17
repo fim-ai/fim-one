@@ -21,17 +21,17 @@ description: "架构决策记录 — 根据功能与LLM进展的关系对其进�
 
 ## 分析
 
-### Why Connector Platform is fully orthogonal
+### 为什么 Connector Platform 完全正交
 
-Models will never natively:
-- Store and encrypt API credentials (Fernet)
-- Manage OAuth flows (authorization page → callback → refresh token)
-- Connect to a client's Kingdee/金蝶 ERP database
-- Push notifications to Lark/飞书 or WeCom/企微
-- Enforce RBAC on who can use which connector
-- Log every tool call for compliance auditing
+模型永远不会原生完成以下任务：
+- 存储并加密 API 凭据（Fernet）
+- 管理 OAuth 流程（授权页面 → 回调 → 刷新令牌）
+- 连接客户的 Kingdee/金蝶 ERP 数据库
+- 向 Lark/飞书或 WeCom/企微推送通知
+- 对哪些人可以使用哪些连接器实施 RBAC
+- 记录每次工具调用，以进行合规审计
 
-These are engineering problems, not intelligence problems. A model 10x smarter still can't do these things without infrastructure.
+这些是工程问题，而不是智能问题。即使模型的智能提升10倍，如果没有基础设施，仍然无法完成这些任务。
 
 ### 为什么 AI 连接器构建器是"顺风而行"而非"被吸收"
 
@@ -68,29 +68,29 @@ LLM 提供商正在原生构建编排功能：
 
 ## 功能级分类
 
-### Orthogonal (v0.6+)
+### 正交（v0.6+）
 
-| Feature | Version | Why orthogonal |
+| 功能 | 版本 | 为何正交 |
 |---------|---------|---------------|
-| Connector entity + CRUD | v0.6.1 | Enterprise integration, pure engineering |
-| Per-user credentials (Fernet) | v0.6.2 | Security infrastructure |
-| Confirmation Gate | v0.6.2 | Safety mechanism for write operations |
-| Connector Export/Import/Fork | v0.7 | Distribution mechanism |
-| OAuth 2.0 | v0.7 | Protocol implementation |
-| MCP Server Export | not implemented | Interoperability (depends on MCP adoption) |
-| Database Connector | v0.8 | Direct DB access, connection pools |
-| Message Push | v0.8 | Notification channels |
-| RBAC | v0.8 | Access control, governance |
-| Operation Audit Log | v0.8 | Compliance |
-| Sandbox Hardening | v0.9 | Security isolation |
-| Observability (circuit breaker shipped; OTel not implemented) | v0.9 | Production operations |
-| Connector Analytics | v0.9 | Usage tracking |
-| Docker Compose | v0.9 | Deployment |
-| Admin Dashboard | v1.0 | Management UI |
-| Scheduled Jobs / Webhooks | v1.0 | Automation triggers |
-| Batch Execution | v1.0 | Enterprise-scale processing |
-| Embeddable Widget / iframe | v1.0 | Delivery mode |
-| Enterprise Security | v1.0 | Compliance (encryption, IP whitelisting) |
+| 连接器实体 + CRUD | v0.6.1 | 企业集成，纯工程实现 |
+| 每用户凭据（Fernet） | v0.6.2 | 安全基础设施 |
+| 确认闸门 | v0.6.2 | 写入操作的安全机制 |
+| 连接器导出/导入/分叉 | v0.7 | 分发机制 |
+| OAuth 2.0 | v0.7 | 协议实现 |
+| MCP 服务器导出 | 未实现 | 互操作性（取决于 MCP 的采用情况） |
+| 数据库连接器 | v0.8 | 直接数据库访问、连接池 |
+| 消息推送 | v0.8 | 通知通道 |
+| RBAC | v0.8 | 访问控制、治理 |
+| 操作审计日志 | v0.8 | 合规 |
+| 沙箱强化 | v0.9 | 安全隔离 |
+| 可观测性（断路器已发布；OTel 未实现） | v0.9 | 生产运维 |
+| 连接器分析 | v0.9 | 使用情况跟踪 |
+| Docker Compose | v0.9 | 部署 |
+| 管理员仪表板 | v1.0 | 管理界面 |
+| 定时任务 / Webhooks | v1.0 | 自动化触发器 |
+| 批量执行 | v1.0 | 企业级规模处理 |
+| 可嵌入小组件 / iframe | v1.0 | 交付模式 |
+| 企业安全 | v1.0 | 合规（加密、IP 白名单） |
 
 ### Tailwind
 

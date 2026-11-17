@@ -279,13 +279,13 @@
     "dataExportSuccess": "データエクスポートが開始されました",
     "dataExportFailed": "データのエクスポートに失敗しました",
     "bindErrorTimeout": "プロバイダーの応答に時間がかかりすぎました。もう一度お試しください。",
-    "sessionsPendingSecondFactor": "Awaiting second factor",
-    "securityEventsTitle": "Security Events",
-    "securityEventsDescription": "Changes to your password, two-factor authentication, sign-in providers, API keys and sessions, with where each was made from.",
-    "securityEventsEvent": "Event",
-    "securityEventsByAdministrator": "By an administrator",
-    "securityEventsNoData": "No security events yet",
-    "securityEventsLoadFailed": "Failed to load security events"
+    "sessionsPendingSecondFactor": "第2要素を待機中",
+    "securityEventsTitle": "セキュリティイベント",
+    "securityEventsDescription": "パスワード、二要素認証、サインインプロバイダー、APIキー、セッションの変更と、それぞれが行われた場所。",
+    "securityEventsEvent": "イベント",
+    "securityEventsByAdministrator": "管理者による操作",
+    "securityEventsNoData": "セキュリティイベントはまだありません",
+    "securityEventsLoadFailed": "セキュリティイベントの読み込みに失敗しました"
   },
   "appearance": {
     "title": "外観",
@@ -378,11 +378,11 @@
     "unentitled": "続けるにはサブスクライブしてください",
     "unentitledHint": "このインスタンスでモデルを使用するには、有料プランへの加入が必要です。",
     "origins": {
-      "direct_chat": "Direct Chat",
-      "workflows": "Workflows",
-      "evaluations": "Evaluations",
-      "ai_assist": "AI assist",
-      "deleted_agents": "Deleted agents"
+      "direct_chat": "ダイレクトチャット",
+      "workflows": "ワークフロー",
+      "evaluations": "評価",
+      "ai_assist": "AIアシスト",
+      "deleted_agents": "削除されたエージェント"
     }
   },
   "notifications": {

@@ -1,0 +1,213 @@
+{
+  "title": "通道",
+  "description": "連接訊息平台、群組機器人 Webhook 或電子郵件，讓您的智慧體可以傳送通知，並在 Feishu 上接收互動操作。",
+  "docsLink": "檢視通道文件 →",
+  "create": "新增通道",
+  "empty": {
+    "title": "尚無通道",
+    "description": "連接 Feishu 應用程式、Lark、Slack 或 WeCom 群組機器人 Webhook，或電子郵件清單，以推送智慧體通知。",
+    "cta": "連接您的第一個通道"
+  },
+  "types": {
+    "feishu": "Feishu 應用程式",
+    "lark_webhook": "Lark／Feishu 網路掛鉤",
+    "slack_webhook": "Slack 網路掛鉤",
+    "wecom_webhook": "企業微信網路掛鉤",
+    "email": "電子郵件",
+    "wecom": "企業微信",
+    "slack": "Slack 連接器",
+    "teams": "Microsoft Teams 連接器"
+  },
+  "columns": {
+    "name": "名稱",
+    "type": "類型",
+    "chat": "目標",
+    "status": "狀態",
+    "updated": "最近更新"
+  },
+  "noChat": "—",
+  "webhookTarget": "網路掛鉤",
+  "status": {
+    "enabled": "已啟用",
+    "disabled": "已停用"
+  },
+  "orgSelector": {
+    "label": "組織",
+    "placeholder": "選取組織",
+    "loadFailed": "載入組織失敗",
+    "noOrgs": "您需要先建立或加入組織，才能設定通道。",
+    "goToOrgs": "前往組織",
+    "memberReadOnly": "您對此組織只有唯讀存取權限。只有管理員和所有者可以建立或編輯通道。請要求管理員授予您更高的角色，或切換至您是管理員的組織。",
+    "memberReadOnlyEmpty": "目前尚無通道，而您沒有權限在此組織中建立通道。只有管理員和所有者可以建立通道。"
+  },
+  "form": {
+    "createTitle": "新增通道",
+    "editTitle": "編輯通道",
+    "createDescription": "設定訊息通道，讓您的智慧體可以傳送通知並接收互動操作。",
+    "editDescription": "更新此通道的設定。留白的機密欄位將保留目前的值。",
+    "type": "通道類型",
+    "typePlaceholder": "選取通道類型",
+    "name": "通道名稱",
+    "namePlaceholder": "例如：Ops Team - Feishu",
+    "nameRequired": "請輸入名稱。",
+    "sectionGeneral": "一般",
+    "sectionFeishu": "Feishu 憑證",
+    "sectionFeishuDescription": "在 Feishu 開放平台中建立應用程式，並在下方貼上其憑證。",
+    "app_id": "應用程式 ID",
+    "app_id_placeholder": "cli_xxxxxxxxxxxx",
+    "app_id_required": "必須提供應用程式 ID。",
+    "app_secret": "應用程式密鑰",
+    "app_secret_placeholder": "您的應用程式密鑰",
+    "app_secret_edit_placeholder": "已設定——留白以保留目前值",
+    "app_secret_required": "必須提供應用程式密鑰。",
+    "chat_id": "聊天 ID",
+    "chat_id_placeholder": "oc_xxxxxxxxxxxx",
+    "chat_id_hint": "貼上智慧體應發文的 Feishu 群組之 open_chat_id。",
+    "chat_id_required": "必須提供聊天 ID。",
+    "verification_token": "驗證 Token",
+    "verification_token_placeholder": "貼上驗證 Token",
+    "verification_token_edit_placeholder": "已設定——留白以保留目前值",
+    "verification_token_required": "必須提供驗證 Token。",
+    "verification_token_hint": "您可以在 Feishu 開放平台 → 事件與回呼 → 加密策略分頁 → 驗證 Token 欄位中找到。點選眼睛圖示即可顯示。",
+    "encrypt_key": "加密金鑰",
+    "encrypt_key_placeholder": "貼上加密金鑰（回呼安全性所需）",
+    "encrypt_key_edit_placeholder": "已設定——留白以保留目前值",
+    "encrypt_key_required": "必須提供加密金鑰。在 Feishu 開放平台 → 事件與回呼 → 加密策略中啟用加密，然後在此貼上金鑰。",
+    "pickChat": "從群組清單中選取",
+    "typeHint": "只有 Feishu 應用程式能承載審批請求。Webhook 和電子郵件通道會傳送通知。",
+    "sectionWebhook": "網路掛鉤",
+    "sectionWebhookDescription": "在平台上的群組中新增自訂機器人（傳入 Webhook），並貼上平台提供的 URL。任何持有此 URL 的人都能向該群組發佈訊息。",
+    "webhook_url": "網路掛鉤 URL",
+    "webhook_url_edit_placeholder": "已設定——留白以保留目前設定",
+    "webhook_url_required": "Webhook URL 為必填項目。",
+    "webhook_url_invalid": "請輸入此平台核發的 HTTPS Webhook URL。",
+    "sectionEmail": "收件者",
+    "sectionEmailDescription": "訊息會從此執行個體的 SMTP 帳戶傳送。系統操作員的收件者允許清單會套用於此。",
+    "email_to": "收件者地址",
+    "email_to_placeholder": "ops@example.com, oncall@example.com",
+    "email_to_hint": "請以逗號分隔多個地址。",
+    "email_to_required": "請至少輸入一個收件者電子郵件地址。"
+  },
+  "picker": {
+    "title": "選取 Feishu 群組",
+    "description": "選擇要傳送確認卡片的群組。機器人必須已加入該群組。",
+    "loading": "正在載入群組……",
+    "empty": "找不到群組。請確認機器人至少已加入一個群組。",
+    "error": "無法載入群組：{error}",
+    "retry": "重試",
+    "memberCount": "{n} 位成員",
+    "externalBadge": "外部",
+    "needCredentials": "請先填寫 App ID 和 App Secret。",
+    "select": "選取"
+  },
+  "discard": {
+    "title": "要捨棄未儲存的變更嗎？",
+    "description": "您有尚未儲存的輸入內容。確定要關閉嗎？",
+    "confirm": "捨棄並關閉"
+  },
+  "details": {
+    "title": "通道詳細資料",
+    "callbackUrlLabel": "回呼 URL",
+    "callbackUrlHint": "請在平台的 Webhook 頁面上註冊此 URL。此 URL 為公開資訊；簽署的請求只包含平台知道的共用密鑰。",
+    "copyUrl": "複製 URL",
+    "chatIdLabel": "聊天 ID",
+    "chatNameLabel": "聊天名稱",
+    "appIdLabel": "應用程式 ID",
+    "secretsConfigured": "已設定密鑰",
+    "secretsMissing": "缺少密鑰",
+    "typeLabel": "類型",
+    "webhookUrlLabel": "網路掛鉤 URL",
+    "webhookConfigured": "已設定（已隱藏）",
+    "recipientsLabel": "收件者",
+    "testSendHintOutbound": "向此通道的目標傳送簡短通知，以確認通道能正常傳送。",
+    "howTo": "完成設定的方式",
+    "step1": "複製上方的回呼 URL。",
+    "step2": "在 Feishu 開放平台中，開啟左側邊欄的「應用程式」->「事件與回呼」。",
+    "step3": "切換至「回呼設定」分頁——不是「事件設定」。",
+    "step4": "選擇「將回呼傳送至開發者伺服器」，並將回呼 URL 貼到請求地址欄位。",
+    "step5": "點選「儲存」。Feishu 會立即 POST URL 驗證挑戰；FIM One 會自動回應，因此不需要手動操作。",
+    "step6": "在「已訂閱的回呼」下，點選「新增回呼」，並選取 Card Action Trigger (card.action.trigger)。",
+    "step7": "選用：如果您在「加密策略」分頁設定了 Encrypt Key，編輯此通道時，請將相同值貼到 Encrypt Key 欄位。",
+    "testSend": "傳送測試訊息",
+    "testing": "傳送中……",
+    "testSendHint": "向已設定的聊天傳送純文字通知——可在不涉及審批流程的情況下驗證憑證。",
+    "openPlayground": "測試審批流程",
+    "playgroundHint": "模擬敏感工具呼叫，將真實的審批卡片推送至 Feishu 群組，並即時查看決策結果。",
+    "copyToastSuccess": "回呼 URL 已複製",
+    "copyToastFailed": "複製失敗。請手動複製 URL。"
+  },
+  "actions": {
+    "viewDetails": "檢視詳細資料",
+    "edit": "編輯設定",
+    "enable": "啟用",
+    "disable": "停用",
+    "delete": "刪除"
+  },
+  "messages": {
+    "created": "通道已建立",
+    "updated": "通道已更新",
+    "deleted": "通道已刪除",
+    "enabled": "通道已啟用",
+    "disabled": "通道已停用",
+    "testSentWithChat": "測試訊息已傳送至{chat}",
+    "testSent": "測試訊息已傳送",
+    "testFailed": "測試訊息傳送失敗：{error}",
+    "loadFailed": "載入通道失敗"
+  },
+  "deleteDialog": {
+    "title": "刪除通道？",
+    "description": "這會永久移除通道「{name}」。向此通道發佈訊息的智能體將停止傳遞訊息。此操作無法復原。"
+  },
+  "playground": {
+    "title": "鉤子審批演練場",
+    "description": "將符合正式環境標準的審批卡片推送至{chat}，觀察實際審核者做出決策。",
+    "chatFallback": "已設定的Feishu群組",
+    "channelDisabledHint": "此通道已停用。請先啟用通道，再執行審批測試。",
+    "statusHeading": "往返狀態",
+    "form": {
+      "toolName": "模擬工具名稱",
+      "toolNameHint": "顯示在審批卡片上，作為目前審核中的動作。",
+      "toolArgs": "模擬工具引數（JSON）",
+      "toolArgsHint": "卡片上會以美化格式顯示，方便審核者評估此請求。"
+    },
+    "errors": {
+      "jsonInvalid": "JSON 無效——請修正語法後再傳送。",
+      "jsonNotObject": "工具引數必須是JSON 物件。",
+      "sendFailedUnknown": "審批卡片傳送失敗。"
+    },
+    "status": {
+      "unknownOperator": "Feishu 群組成員",
+      "sending": {
+        "title": "正在建立審批請求……",
+        "description": "正在記錄待處理的ConfirmationRequest，並將卡片傳送至Feishu。"
+      },
+      "waiting": {
+        "title": "等待審核者……",
+        "description": "卡片已傳遞。已經過{elapsed}秒——將持續輪詢{remaining}秒。"
+      },
+      "approved": {
+        "title": "已核准",
+        "description": "{operator}已核准此請求。在正式環境中，鉤子現在會放行工具呼叫。"
+      },
+      "rejected": {
+        "title": "已拒絕",
+        "description": "{operator}已拒絕此請求。在正式環境中，鉤子會根據此決策阻擋工具呼叫。"
+      },
+      "expired": {
+        "title": "逾時",
+        "description": "在輪詢時間範圍內未收到決策。在正式環境中，鉤子會採取失敗關閉策略並阻擋呼叫。"
+      },
+      "sendFailed": {
+        "title": "無法傳遞卡片"
+      }
+    },
+    "actions": {
+      "send": "傳送審批",
+      "sending": "傳送中……",
+      "inFlight": "等待中……",
+      "sendAgain": "再次傳送",
+      "close": "關閉",
+      "closeStopsPolling": "關閉"
+    }
+  }
+}

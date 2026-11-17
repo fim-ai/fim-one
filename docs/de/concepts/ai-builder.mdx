@@ -94,15 +94,15 @@ Der Builder liest die aktuellen Einstellungen, schreibt einen Systemprompt, hän
 
 ---
 
-## How it works
+## So funktioniert es
 
-Under the hood, the builders share the same infrastructure as regular agents:
+Im Hintergrund verwenden die Builder dieselbe Infrastruktur wie reguläre Agents:
 
-| Builder mode | Mechanism |
+| Builder-Modus | Mechanismus |
 |-------------|-----------|
-| **Quick suggestions** | A single LLM inference call generates the full configuration as structured JSON |
-| **Advanced builder** | A ReAct agent loop: Reason → call a builder tool → observe the result → decide next step |
+| **Schnelle Vorschläge** | Ein einzelner LLM-Inferenzaufruf generiert die vollständige Konfiguration als strukturiertes JSON |
+| **Erweiterter Builder** | Eine ReAct-Agent-Schleife: Reason → ein Builder-Tool aufrufen → das Ergebnis beobachten → den nächsten Schritt bestimmen |
 
-The advanced builder is a full ReAct agent that happens to have a restricted toolset — the 9 Connector or 6 Agent builder tools (the Connector builder also gets web search and fetch, to read API docs) and no code execution. A third builder with its own tool set configures database connectors: connection test, table listing, schema annotation and sample queries. It reads the current state of the target resource, plans what needs to change, calls the appropriate tools, and verifies the result before declaring it done.
+Der erweiterte Builder ist ein vollständiger ReAct-Agent mit einem eingeschränkten Toolset: den 9 Connector- oder 6 Agent-Builder-Tools (der Connector-Builder erhält außerdem Websuche und Abruf, um API-Dokumentationen zu lesen) und ohne Codeausführung. Ein dritter Builder mit einem eigenen Toolset konfiguriert Datenbank-Connectoren: Verbindung testen, Tabellen auflisten, Schema annotieren und Beispielabfragen ausführen. Er liest den aktuellen Zustand der Zielressource, plant die erforderlichen Änderungen, ruft die passenden Tools auf und überprüft das Ergebnis, bevor er den Vorgang als abgeschlossen meldet.
 
-This means the advanced builder can handle ambiguity: if the OpenAPI import creates 30 actions but only 5 are relevant, you can tell it "keep only the order-related endpoints" and it will delete the rest.
+Das bedeutet, dass der erweiterte Builder mit Mehrdeutigkeiten umgehen kann: Wenn der OpenAPI-Import 30 Aktionen erstellt, aber nur 5 davon relevant sind, können Sie ihm sagen: „Behalte nur die Endpunkte für Bestellungen“, und er löscht den Rest.

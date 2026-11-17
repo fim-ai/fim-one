@@ -36,56 +36,56 @@ Group: "Production"
 
 ---
 
-## Adding a Provider
+## 添加提供商
 
 <Steps>
-  <Step title="Open the Models page">
-    Open **Admin Panel** from the user menu and select the **Models** tab.
+  <Step title="打开模型页面">
+    从用户菜单中打开**管理面板**，然后选择**模型**选项卡。
   </Step>
-  <Step title="Click Add Provider">
-    Click the **Add Provider** button in the top-right area of the Providers section.
+  <Step title="点击添加提供商">
+    点击提供商部分右上方的**添加提供商**按钮。
   </Step>
-  <Step title="Select a preset or use a custom endpoint">
-    The dialog offers presets for 16 providers — **OpenAI**, **Anthropic (Claude)**, **Google Gemini**, **DeepSeek**, **Mistral AI**, **xAI (Grok)**, **OpenRouter**, **Ollama**, and the China and Global endpoints of **Qwen**, **GLM**, **Moonshot** and **MiniMax** — plus **OpenAI Compatible** (custom endpoint). Clicking a preset auto-fills the provider name and base URL.
+  <Step title="选择预设或使用自定义端点">
+    对话框为 16 个提供商提供预设——**OpenAI**、**Anthropic（Claude）**、**Google Gemini**、**DeepSeek**、**Mistral AI**、**xAI（Grok）**、**OpenRouter**、**Ollama**，以及 **Qwen**、**GLM**、**Moonshot** 和 **MiniMax** 的中国和全球端点——另外还提供**OpenAI 兼容**（自定义端点）选项。点击预设后会自动填充提供商名称和基础 URL。
 
-    Choose **OpenAI Compatible** if your provider is not listed (e.g., a third-party relay or any other OpenAI-compatible endpoint).
+    如果列表中没有你的提供商，请选择**OpenAI 兼容**（例如第三方中继服务或其他 OpenAI 兼容端点）。
   </Step>
-  <Step title="Enter credentials">
-    Fill in the required fields:
-    - **Provider Name** -- A friendly label (e.g., "My OpenAI Account"). This is for your reference only.
-    - **Base URL** -- The API endpoint. Presets fill this automatically. For custom endpoints, enter the full URL (e.g., `http://localhost:11434/v1` for Ollama).
-    - **API Key** -- Your provider's API key. With the Ollama preset the API key can be left empty.
+  <Step title="输入凭据">
+    填写必填字段：
+    - **提供商名称** —— 便于识别的标签（例如“我的 OpenAI 账户”）。此名称仅供你参考。
+    - **基础 URL** —— API 端点。选择预设后会自动填充。对于自定义端点，请输入完整 URL（例如 Ollama 的 `http://localhost:11434/v1`）。
+    - **API 密钥** —— 提供商的 API 密钥。使用 Ollama 预设时，可以将 API 密钥留空。
   </Step>
-  <Step title="Save">
-    Click **Create**. The provider appears in the list, ready for you to add models under it.
+  <Step title="保存">
+    点击**创建**。该提供商会显示在列表中，你可以在其下添加模型。
   </Step>
 </Steps>
 
 <Tip>
-You can create multiple providers for the same service. For example, two "OpenAI" providers with different API keys for separate billing accounts, or an "Anthropic (Direct)" and "Anthropic (via Bedrock)" with different base URLs.
+你可以为同一服务创建多个提供商。例如，为不同的计费账户创建两个使用不同 API 密钥的“OpenAI”提供商，或者创建基础 URL 不同的“Anthropic（直接连接）”和“Anthropic（通过 Bedrock）”提供商。
 </Tip>
 
 ---
 
-## Adding a Model
+## 添加模型
 
 <Steps>
-  <Step title="Expand a provider">
-    On the Models page, click the chevron next to an existing provider to expand it and see its models.
+  <Step title="展开提供商">
+    在“模型”页面中，点击现有提供商旁边的箭头，将其展开并查看其模型。
   </Step>
-  <Step title="Click Add Model">
-    Click the **Add Model** button that appears under the expanded provider.
+  <Step title="点击添加模型">
+    点击展开的提供商下方显示的 **添加模型** 按钮。
   </Step>
-  <Step title="Enter model details">
-    Fill in the two required fields:
-    - **Display Name** -- A human-readable name shown in the UI (e.g., "GPT-4o", "Claude Sonnet"). Can be anything you like.
-    - **Model ID** -- The exact model identifier sent to the API (e.g., `gpt-4o`, `claude-sonnet-4-6`, `deepseek-chat`). This must match what your provider expects.
+  <Step title="输入模型详细信息">
+    填写以下两个必填字段：
+    - **显示名称** —— 在界面中显示的易读名称（例如“GPT-4o”“Claude Sonnet”）。名称可以自定义。
+    - **模型 ID** —— 发送到 API 的确切模型标识符（例如 `gpt-4o`、`claude-sonnet-4-6`、`deepseek-chat`）。此标识符必须与提供商要求的值一致。
   </Step>
-  <Step title="Configure advanced settings (optional)">
-    Click the **Advanced** toggle to reveal additional settings: Max Output Tokens, Context Size, Temperature, Native Function Calling, JSON Mode, and Vision Support (whether the model accepts images; see [Document Processing](/concepts/document-processing)). See the [Advanced Settings](#advanced-settings) section below for details on each.
+  <Step title="配置高级设置（可选）">
+    点击 **高级** 开关以显示其他设置：最大输出 Token 数、上下文大小、温度、原生函数调用、JSON 模式和视觉支持（模型是否接受图像；请参阅[文档处理](/concepts/document-processing)）。有关每项设置的详细信息，请参阅下方的[高级设置](#advanced-settings)部分。
   </Step>
-  <Step title="Save">
-    Click **Create**. The model appears under its provider and is now available for assignment to model groups.
+  <Step title="保存">
+    点击 **创建**。模型会显示在其提供商下方，现在可以分配给模型组。
   </Step>
 </Steps>
 
@@ -130,14 +130,14 @@ You can create multiple providers for the same service. For example, two "OpenAI
 
 有关技术细节，请参阅 [LLM 提供商兼容性 -- json_mode_enabled](/architecture/llm-provider-guide#the-fix-json_mode_enabled)。
 
-### Temperature
+### 温度
 
-**Default:** 0.7 (inherited from the global setting if left unset)
+**默认值：** 0.7（如果未设置，则继承全局设置）
 
-Controls the randomness of model output. Range: 0 (deterministic) to 2 (highly creative).
+控制模型输出的随机性。范围：0（确定性）到2（高度创造性）。
 
 <Note>
-When reasoning/extended thinking is enabled for Anthropic models, the system handles temperature: Claude 4.5 and older are sent 1.0, and Claude 4.6 and newer have the parameter removed. You do not need to set this manually.
+对于启用了推理/扩展思考的 Anthropic 模型，系统会处理温度：Claude 4.5 及更早版本使用 1.0，Claude 4.6 及更高版本会移除该参数。你无需手动设置。
 </Note>
 
 ### 最大输出令牌数
@@ -272,15 +272,15 @@ When reasoning/extended thinking is enabled for Anthropic models, the system han
 
 模型组允许您将模型分配给特定角色，并通过单击切换配置。
 
-### Roles
+### 角色
 
-FIM One uses three model roles. Each role serves a different purpose in the execution pipeline:
+FIM One 使用三种模型角色。每种角色在执行流程中承担不同的用途：
 
-| Role | Used for | Recommendation |
+| 角色 | 用途 | 建议 |
 |---|---|---|
-| **General** | Planning, analysis, ReAct agent, DAG step execution (default) | Your most capable model (e.g., `gpt-4o`, `claude-sonnet-4-6`) |
-| **Fast** | `model_hint="fast"` DAG steps, context compaction, history summary | Optimized for speed and cost (e.g., `gpt-5-nano`, `deepseek-chat`). Falls back to General if not assigned. |
-| **Reasoning** | `model_hint="reasoning"` DAG steps, domain-escalated ReAct (legal, medical, financial, tax, compliance, patent by default) | A strong reasoning model (e.g., `o3`, `deepseek-reasoner`). Falls back to General if not assigned. |
+| **通用** | 规划、分析、ReAct 智能体、DAG 步骤执行（默认） | 功能最强的模型（例如 `gpt-4o`、`claude-sonnet-4-6`） |
+| **快速** | `model_hint="fast"` DAG 步骤、上下文压缩、历史记录摘要 | 针对速度和成本进行优化的模型（例如 `gpt-5-nano`、`deepseek-chat`）。未分配时回退到通用模型。 |
+| **推理** | `model_hint="reasoning"` DAG 步骤、按领域升级的 ReAct（默认适用于法律、医疗、金融、税务、合规、专利） | 强大的推理模型（例如 `o3`、`deepseek-reasoner`）。未分配时回退到通用模型。 |
 
 ### 创建模型组
 
@@ -302,36 +302,36 @@ FIM One uses three model roles. Each role serves a different purpose in the exec
   </Step>
 </Steps>
 
-### Activating a Group
+### 激活组
 
-To activate a model group, use the dropdown or activation control on the Models page. Only one group can be active at a time. Activating a group applies its model assignments to the next message in every conversation.
+要激活模型组，请使用模型页面上的下拉菜单或激活控件。一次只能激活一个组。激活组后，其模型分配将应用于每个对话中的下一条消息。
 
-To deactivate the current group (falling back to ENV-configured models), select the deactivate option.
+要停用当前组（回退到由 ENV 配置的模型），请选择停用选项。
 
 <Warning>
-Switching the active model group takes effect system-wide on the next message in every conversation, new or existing. A response that is already streaming finishes on the previous model.
+切换活动模型组将在每个对话（无论是新对话还是现有对话）的下一条消息中全局生效。已经在流式传输的响应将继续使用之前的模型完成。
 </Warning>
 
 ---
 
-## Domain-Aware Model Escalation
+## 基于领域的模型升级
 
-When the domain classifier detects a specialist domain — by default **legal**, **medical**, **financial**, **tax**, **compliance**, or **patent** (`ESCALATION_DOMAINS`) — the system automatically escalates model selection beyond the normal role assignments:
+当领域分类器检测到专业领域时——默认包括 **法律**、**医疗**、**金融**、**税务**、**合规**或**专利**（`ESCALATION_DOMAINS`）——系统会自动升级模型选择，超出常规角色分配范围：
 
-- **ReAct mode:** The general model is replaced by the **reasoning model** (`registry.get_by_role("reasoning")`). This means the Reasoning slot in your Model Group is not only used for DAG `model_hint="reasoning"` steps — it also serves as the escalation target for domain-specific ReAct tasks.
-- **DAG mode:** Domain context is injected into the planner prompt, guiding it to assign `model_hint="reasoning"` to steps requiring specialist accuracy.
+- **ReAct 模式：** 通用模型会被**推理模型**（`registry.get_by_role("reasoning")`）替代。这意味着，模型组中的推理插槽不仅用于DAG中 `model_hint="reasoning"` 的步骤，也会作为特定领域ReAct任务的升级目标。
+- **DAG 模式：** 领域上下文会注入规划器提示词，引导其为需要专业准确性的步骤分配 `model_hint="reasoning"`。
 
-This escalation is automatic and requires no configuration beyond having a Reasoning model assigned in your active Model Group (or via the `REASONING_LLM_MODEL` env var).
+此升级过程会自动执行。除了确保在活跃模型组中分配了推理模型（或通过 `REASONING_LLM_MODEL` 环境变量进行分配）之外，无需进行其他配置。
 
-**Related environment variables:**
+**相关环境变量：**
 
-| Variable | Default | Description |
+| 变量 | 默认值 | 描述 |
 |---|---|---|
-| `DAG_CITATION_VERIFICATION` | `true` | Enable post-step citation verification for specialist-domain content. Extracts citations via regex and verifies accuracy via LLM judgment. |
-| `DAG_STRUCTURED_CONTEXT_MULTIPLIER` | `3.0` | Truncation budget multiplier for structured content (citations, tables, code blocks) in DAG dependency context. Higher values preserve more structured data between steps. |
+| `DAG_CITATION_VERIFICATION` | `true` | 启用专业领域内容的步骤后引用验证。通过正则表达式提取引用，并通过LLM判断验证其准确性。 |
+| `DAG_STRUCTURED_CONTEXT_MULTIPLIER` | `3.0` | DAG依赖上下文中结构化内容（引用、表格、代码块）的截断预算乘数。值越高，步骤之间保留的结构化数据越多。 |
 
 <Tip>
-If your workload involves legal, medical, or financial queries, ensure your Reasoning model is a strong reasoner (e.g., `o3`, `claude-opus-4-6`, `deepseek-reasoner`). The automatic escalation relies on this slot being populated with a model that can handle domain-critical accuracy requirements.
+如果你的工作负载涉及法律、医疗或金融查询，请确保推理模型具备较强的推理能力（例如 `o3`、`claude-opus-4-6`、`deepseek-reasoner`）。自动升级依赖于此插槽中配置了能够满足领域关键准确性要求的模型。
 </Tip>
 
 ---
@@ -350,14 +350,14 @@ If your workload involves legal, medical, or financial queries, ensure your Reas
 
 有关完整的 ENV 参考，请参阅[环境变量](/configuration/environment-variables#llm-required)。
 
-## Export and Import
+## 导出和导入
 
-The Models page supports exporting your entire provider and model configuration (providers, models, and groups) as a JSON file, and importing it on another instance. This is useful for:
+模型页面支持将完整的提供商和模型配置（提供商、模型和分组）导出为 JSON 文件，并在其他实例上导入。这适用于：
 
-- Migrating configuration between development, staging, and production environments
-- Sharing a known-good model setup with team members
-- Backing up your configuration before making changes
+- 在开发、预发布和生产环境之间迁移配置
+- 与团队成员共享经过验证的模型设置
+- 在进行更改前备份配置
 
 <Warning>
-Exported configuration does **not** include API keys. The import dialog asks for a key for each new provider; providers that already exist keep theirs.
+导出的配置**不包含** API 密钥。导入对话框会要求为每个新提供商输入密钥；已存在的提供商会保留其密钥。
 </Warning>

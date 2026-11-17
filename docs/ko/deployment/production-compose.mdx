@@ -1,25 +1,25 @@
 ---
-title: "Production Compose File"
+title: "프로덕션 Compose 파일"
 icon: "server"
-description: "Run FIM One behind a reverse proxy on a shared Docker network with docker-compose.prod.yml: no host ports, fixed container names, the same sandbox and key store layout as the default file."
+description: "docker-compose.prod.yml을 사용하여 공유 Docker 네트워크에서 리버스 프록시 뒤에 FIM One을 실행합니다. 호스트 포트 없음, 고정 컨테이너 이름, 기본 파일과 동일한 샌드박스 및 키 저장소 레이아웃을 사용합니다."
 ---
 
-`docker-compose.prod.yml` is a second, self-contained compose file for hosts where the reverse proxy (Caddy, Nginx, Traefik) runs as a container of another compose project and reaches FIM One over a Docker network that both projects join. Use it **instead of** `docker-compose.yml`, not as an overlay.
+`docker-compose.prod.yml`은 리버스 프록시(Caddy, Nginx, Traefik)가 다른 compose 프로젝트의 컨테이너로 실행되고 두 프로젝트가 모두 연결된 Docker 네트워크를 통해 FIM One에 접근하는 호스트를 위한 독립적인 두 번째 compose 파일입니다. 오버레이가 아니라 `docker-compose.yml` **대신** 사용하세요.
 
-## When to use it
+## 사용 시점
 
 | | `docker-compose.yml` | `docker-compose.prod.yml` |
 |---|---|---|
-| Reached through | host ports `3000` and `8000` | a shared external network (`FIM_EDGE_NETWORK`); no host ports |
-| Container names | `<project>-<service>-1` | `fim-one`, `fim-one-db`, `fim-one-redis`, `fim-one-docker-socket-proxy` |
-| Database / cache services | `postgres`, `redis` | `fim-one-db`, `fim-one-redis` |
-| `POSTGRES_PASSWORD` | defaults to `fim` | required; compose stops with an error without it |
+| 접근 방식 | 호스트 포트 `3000` 및 `8000` | 공유 외부 네트워크(`FIM_EDGE_NETWORK`); 호스트 포트 없음 |
+| 컨테이너 이름 | `<project>-<service>-1` | `fim-one`, `fim-one-db`, `fim-one-redis`, `fim-one-docker-socket-proxy` |
+| 데이터베이스 / 캐시 서비스 | `postgres`, `redis` | `fim-one-db`, `fim-one-redis` |
+| `POSTGRES_PASSWORD` | 기본값은 `fim` | 필수 항목이며, 값이 없으면 compose가 오류와 함께 중지됨 |
 
-Everything else is the same as the default file: the application runs unprivileged and without the Docker socket, sandboxes are started by the `docker-socket-proxy` service, generated keys are kept in the `app_secrets` volume at `/var/lib/fim-one/secrets`. See [Security → Code execution and the Docker socket](/security#code-execution-and-the-docker-socket).
+그 외의 모든 사항은 기본 파일과 동일합니다. 애플리케이션은 비특권으로 Docker socket 없이 실행되며, 샌드박스는 `docker-socket-proxy` 서비스에서 시작됩니다. 생성된 키는 `/var/lib/fim-one/secrets`의 `app_secrets` 볼륨에 보관됩니다. [보안 → 코드 실행 및 Docker socket](/security#code-execution-and-the-docker-socket)을 참조하세요.
 
-Only the `fim-one` service joins the shared network. The database, the cache and the sandbox proxy stay on the project's own network, so other stacks on the shared network cannot reach them. The application addresses them by container name; container names are unique on a host, so a service of another stack on the shared network with a generic name such as `postgres` cannot answer in their place.
+공유 네트워크에 참여하는 서비스는 `fim-one`뿐입니다. 데이터베이스, 캐시 및 샌드박스 프록시는 프로젝트 자체 네트워크에 유지되므로 공유 네트워크의 다른 스택에서는 해당 서비스에 접근할 수 없습니다. 애플리케이션은 컨테이너 이름을 사용해 해당 서비스에 접근합니다. 컨테이너 이름은 호스트에서 고유하므로, 공유 네트워크의 다른 스택에 있는 `postgres`와 같은 일반적인 이름의 서비스가 그 대신 응답할 수 없습니다.
 
-## Settings in `.env`
+## `.env`의 설정
 
 ```bash
 COMPOSE_FILE=docker-compose.prod.yml
@@ -30,13 +30,13 @@ CREDENTIAL_ENCRYPTION_KEY=<64 hex characters>
 FORWARDED_ALLOW_IPS=127.0.0.1,172.16.0.0/12      # the shared network's range
 ```
 
-`COMPOSE_FILE` in `.env` makes plain `docker compose …` commands and `./deploy.sh` use this file in this directory. Optional: `DOCKER_HOST_DATA_DIR` (host path of `./data`, default `$PWD/data`), and the variables in [Environment Variables → Code execution](/configuration/environment-variables).
+`.env`의 `COMPOSE_FILE`은 일반 `docker compose …` 명령과 `./deploy.sh`가 이 디렉터리의 파일을 사용하도록 합니다. 선택 사항: `DOCKER_HOST_DATA_DIR`(`./data`의 호스트 경로, 기본값 `$PWD/data`) 및 [환경 변수 → 코드 실행](/configuration/environment-variables)에 있는 변수입니다.
 
-Point the reverse proxy at `fim-one:3000` (the frontend; it proxies `/api/*`). Point it at `fim-one:8000` as well only if it sends SSE streams to the API directly.
+리버스 프록시가 `fim-one:3000`(프런트엔드이며 `/api/*`를 프록시함)을 가리키도록 설정합니다. SSE 스트림을 API로 직접 전송하는 경우에만 `fim-one:8000`도 가리키도록 설정합니다.
 
-Keys: with both keys in `.env` the key store stays empty and nothing is generated. Without them, a first start (empty database) generates them into the `app_secrets` volume; back that volume up with `./data`.
+키: `.env`에 두 키가 모두 있으면 키 저장소는 비어 있는 상태로 유지되며 아무것도 생성되지 않습니다. 키가 없으면 최초 시작 시(데이터베이스가 비어 있는 경우) 키가 `app_secrets` 볼륨에 생성됩니다. 이 볼륨을 `./data`와 함께 백업하세요.
 
-## New installation
+## 새로 설치
 
 ```bash
 cp example.env .env        # set LLM_API_KEY and the settings above
@@ -44,18 +44,18 @@ DEPLOY_DRY_RUN=1 ./deploy.sh   # prints what it would remove and run; changes no
 ./deploy.sh
 ```
 
-## Switching an existing deployment (one time)
+## 기존 배포 전환(1회)
 
-The volumes of a compose project are named `<project>_<volume>`; the project name is the checkout directory's name unless `COMPOSE_PROJECT_NAME` says otherwise. Switch in the same directory, with the same project name, and the existing `postgres_data`, `redis_data`, `./data` and `./uploads` are reused. Check before and after: `docker volume ls | grep _postgres_data` and the `volumes:` section of `docker compose config`.
+Compose 프로젝트의 볼륨 이름은 `<project>_<volume>` 형식입니다. 프로젝트 이름은 `COMPOSE_PROJECT_NAME`으로 지정하지 않는 한 체크아웃 디렉터리의 이름입니다. 동일한 디렉터리에서 동일한 프로젝트 이름으로 전환하면 기존 `postgres_data`, `redis_data`, `./data`, `./uploads`가 재사용됩니다. 전후로 `docker volume ls | grep _postgres_data` 및 `docker compose config`의 `volumes:` 섹션을 확인하세요.
 
-1. **Keys.** If `JWT_SECRET_KEY` and `CREDENTIAL_ENCRYPTION_KEY` are not both in `.env`, copy them from the running container (`docker exec fim-one cat /app/.env`) into `.env` first. Older images generated missing keys inside the container, and they are gone when it is replaced. The new image refuses to start on a database with data when a key is missing, rather than generating a new one.
-2. **Back up** the database (`docker exec <db container> pg_dump -U fim -d fim_one -Fc > fim_one.dump`), `.env`, and any local changes to tracked files (`git diff > local.diff`).
-3. **Drop local edits** to `docker-compose.yml` and `deploy.sh` (`git checkout -- docker-compose.yml deploy.sh`) so that `git pull` succeeds and the bundled `deploy.sh` is used. Move `docker-compose.override.yml` out of the directory: with `COMPOSE_FILE` set, compose no longer reads it, and an override that replaces the `fim-one` volumes would drop the key store and token mounts if someone added it back to `COMPOSE_FILE`.
-4. **Coming from the default file** (services `postgres` and `redis`): stop and remove those two containers before the first deploy (`docker compose -f docker-compose.yml rm -s -f postgres redis`). The new services use the same volumes, and `deploy.sh` does not remove containers of services the file in use does not list, so the old database container would otherwise keep running on the same data directory.
-5. **Set** the `.env` values above, pull the release, and run `DEPLOY_DRY_RUN=1 ./deploy.sh`. It must list `fim-one`, `sandbox` and `docker-socket-proxy` under "recreating" and nothing else; the database and cache containers are not removed or recreated.
-6. **Deploy**: `./deploy.sh`. The first start hands `./data` and `./uploads` to uid 10001 (see [Security → Upgrading an existing deployment](/security#upgrading-an-existing-deployment)).
+1. **키.** `JWT_SECRET_KEY`와 `CREDENTIAL_ENCRYPTION_KEY`가 둘 다 `.env`에 없다면, 먼저 실행 중인 컨테이너에서 해당 값을 복사하여(`docker exec fim-one cat /app/.env`) `.env`에 추가하세요. 이전 이미지는 컨테이너 내부에서 누락된 키를 생성했으며, 컨테이너가 교체되면 해당 키가 사라집니다. 새 이미지는 키가 누락된 상태에서 데이터가 있는 데이터베이스로 시작할 때 새 키를 생성하는 대신 시작을 거부합니다.
+2. **백업.** 데이터베이스(`docker exec <db container> pg_dump -U fim -d fim_one -Fc > fim_one.dump`), `.env`, 추적되는 파일에 대한 모든 로컬 변경 사항(`git diff > local.diff`)을 백업하세요.
+3. `docker-compose.yml` 및 `deploy.sh`의 로컬 수정 사항을 삭제하여(`git checkout -- docker-compose.yml deploy.sh`) `git pull`이 성공하고 번들로 제공된 `deploy.sh`가 사용되도록 하세요. `docker-compose.override.yml`은 디렉터리 밖으로 옮기세요. `COMPOSE_FILE`이 설정되면 Compose는 더 이상 이 파일을 읽지 않으며, `fim-one`의 볼륨을 대체하는 오버라이드가 누군가에 의해 `COMPOSE_FILE`에 다시 추가될 경우 키 저장소와 토큰 마운트가 삭제됩니다.
+4. **기본 파일에서 전환하는 경우** (서비스가 `postgres` 및 `redis`인 경우): 첫 번째 배포 전에 해당 두 컨테이너를 중지하고 삭제하세요(`docker compose -f docker-compose.yml rm -s -f postgres redis`). 새 서비스는 동일한 볼륨을 사용하며, `deploy.sh`는 사용 중인 파일에 나열되지 않은 서비스의 컨테이너를 삭제하지 않습니다. 따라서 기존 데이터베이스 컨테이너가 동일한 데이터 디렉터리에서 계속 실행될 수 있습니다.
+5. 위의 `.env` 값을 설정하고 릴리스를 가져온 다음 `DEPLOY_DRY_RUN=1 ./deploy.sh`를 실행하세요. "recreating" 아래에 `fim-one`, `sandbox`, `docker-socket-proxy`만 나열되고 다른 항목은 없어야 합니다. 데이터베이스 및 캐시 컨테이너는 삭제되거나 다시 생성되지 않습니다.
+6. **배포**: `./deploy.sh`를 실행하세요. 처음 시작할 때 `./data` 및 `./uploads`의 소유자가 uid 10001로 변경됩니다([보안 → 기존 배포 업그레이드](/security#upgrading-an-existing-deployment) 참조).
 
-## Checks after a deploy
+## 배포 후 확인
 
 ```bash
 docker compose ps                                     # fim-one up, docker-socket-proxy up, sandbox exited 0
@@ -65,4 +65,4 @@ docker compose logs docker-socket-proxy | grep 'sandbox proxy on'             # 
 docker exec fim-one python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8000/api/version').status)"
 ```
 
-Then run a chat that uses a code tool and check that `docker compose logs docker-socket-proxy` shows no `refused` line for it.
+그런 다음 코드 도구를 사용하는 채팅을 실행하고 `docker compose logs docker-socket-proxy`에 해당 도구에 대한 `refused` 줄이 표시되지 않는지 확인합니다.

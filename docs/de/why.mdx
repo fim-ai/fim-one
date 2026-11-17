@@ -21,38 +21,38 @@ Jedes System ist eine **Informationsinsel**. Daten leben an einem Ort, Workflows
 
 **Jeder Systemanbieter hat jetzt sein eigenes KI-System.** Feishu hat seine KI. Salesforce hat Einstein. SAP hat Joule. Aber jede ist nur **innerhalb ihrer eigenen Mauern** intelligent. Feishu KI kann Ihren ERP-Saldo nicht überprüfen. Salesforce Einstein kann Ihre OA-Genehmigung nicht auslösen. Sie sind von Natur aus domänengebunden – weil die Verbindung zu Konkurrenten gegen ihre geschäftlichen Interessen verstößt.
 
-## What FIM One Does
+## Was FIM One tut
 
-FIM One is the **external, third-party, horizontal platform** that connects all of them.
+FIM One ist die **externe, horizontale Plattform eines Drittanbieters**, die all diese Systeme miteinander verbindet.
 
-Think of Eywa from *Avatar* — the neural network beneath Pandora that connects every tree, every creature, every memory into one living system. Each organism stays independent, but through Eywa they sense each other, share information, and act together when needed. No organism is modified; Eywa simply makes the connection possible.
+Stell dir Eywa aus *Avatar* vor – das neuronale Netzwerk unterhalb von Pandora, das jeden Baum, jedes Lebewesen und jede Erinnerung zu einem lebendigen System verbindet. Jeder Organismus bleibt unabhängig, aber über Eywa können sie einander wahrnehmen, Informationen austauschen und bei Bedarf gemeinsam handeln. Kein Organismus wird verändert; Eywa macht lediglich die Verbindung möglich.
 
-FIM One is your enterprise's Eywa. Your ERP, CRM, OA, and databases remain exactly as they are — FIM One weaves the intelligent network between them, so they can finally talk to each other through AI.
+FIM One ist das Eywa deines Unternehmens. Dein ERP, CRM, OA und deine Datenbanken bleiben genau so, wie sie sind – FIM One webt das intelligente Netzwerk zwischen ihnen, damit sie über KI endlich miteinander kommunizieren können.
 
 <Tip>
-**The client changes zero code.** FIM One bridges into existing systems proactively — reading databases, calling APIs, pushing notifications — using only the credentials and network access you provide.
+**Der Kunde muss keinen Code ändern.** FIM One bindet sich proaktiv in bestehende Systeme ein – liest Datenbanken, ruft APIs auf und versendet Benachrichtigungen – und verwendet dabei ausschließlich die von dir bereitgestellten Zugangsdaten und den gewährten Netzwerkzugriff.
 </Tip>
 
-What you provide:
-- Database credentials (read-only accounts recommended)
-- API endpoints and authentication keys
-- Network whitelist access
+Was du bereitstellst:
+- Datenbankzugangsdaten (Konten mit Leseberechtigung werden empfohlen)
+- API-Endpunkte und Authentifizierungsschlüssel
+- Zugriff über eine Netzwerk-Allowlist
 
-What FIM One delivers:
-- AI that understands and orchestrates across **all** your systems
-- Every connector call audited, sensitive actions gated by human confirmation
-- Your data stays in your systems — FIM One provides the intelligence layer, not a data lake
+Was FIM One bereitstellt:
+- KI, die alle deine Systeme versteht und systemübergreifend orchestriert
+- Jeder Connector-Aufruf wird protokolliert, und sensible Aktionen erfordern eine menschliche Bestätigung
+- Deine Daten bleiben in deinen Systemen – FIM One stellt die Intelligenzschicht bereit, keinen Data Lake
 
-## Two Modes, One Platform
+## Zwei Modi, eine Plattform
 
-| Mode | What it is | Start here |
-|------|-----------|------------|
-| **Copilot** | AI embedded inside one system — works alongside users in their existing UI (through the API today; a drop-in embed is planned) | Prove value fast: embed a "Finance Copilot" in your ERP |
-| **Hub** | Central AI portal connecting all systems — cross-system orchestration | Scale value: connect ERP + CRM + OA + Lark in one place |
+| Modus | Beschreibung | Hier starten |
+|------|--------------|--------------|
+| **Copilot** | KI direkt in ein System eingebettet – arbeitet neben den Benutzern in ihrer bestehenden Oberfläche (heute über die API; eine direkte Einbettung ist geplant) | Schnell Mehrwert nachweisen: Einen „Finance Copilot“ in Ihr ERP einbetten |
+| **Hub** | Zentrales KI-Portal, das alle Systeme verbindet – systemübergreifende Orchestrierung | Mehrwert skalieren: ERP + CRM + OA + Lark an einem Ort verbinden |
 
-**Land and Expand**: Start with a Copilot in one system. Users see immediate value without learning a new tool. When the ROI is proven, scale it to the cross-system agent platform — a central portal where every system you already run meets AI through one agent core. The Copilot keeps running; the platform adds cross-system intelligence.
+**Land and Expand**: Starten Sie mit einem Copilot in einem System. Benutzer erkennen sofort den Mehrwert, ohne ein neues Tool erlernen zu müssen. Sobald der ROI nachgewiesen ist, skalieren Sie auf die systemübergreifende Agentenplattform – ein zentrales Portal, in dem jedes bereits eingesetzte System über einen zentralen Agentenkern auf KI trifft. Der Copilot läuft weiter; die Plattform ergänzt systemübergreifende Intelligenz.
 
-> Copilot proves value inside one system. The agent platform unlocks value across all systems.
+> Der Copilot weist den Mehrwert innerhalb eines Systems nach. Die Agentenplattform erschließt den Mehrwert über alle Systeme hinweg.
 
 ## Warum nicht einfach...
 
@@ -78,9 +78,9 @@ Autonome Agenten sind leistungsstark, aber unkontrolliert. Sie verschwenden Toke
 
 Feishu AI funktioniert innerhalb von Feishu. Salesforce Einstein funktioniert innerhalb von Salesforce. Keiner kann die Grenze überschreiten. **Kein Anbieter wird echte systemübergreifende Integration aufbauen** — das widerspricht seinen Lock-in-Anreizen. FIM One ist der einzige Akteur ohne diesen Interessenskonflikt.
 
-## How FIM One Connects
+## So stellt FIM One Verbindungen her
 
-FIM One uses a three-layer architecture that separates transport from governance:
+FIM One verwendet eine dreischichtige Architektur, die Transport und Governance voneinander trennt:
 
 ```
 FIM One Platform (AI orchestration, multi-tenant, UI)
@@ -92,17 +92,17 @@ Connector (API / Database / MCP protocol)
 Your Systems (ERP, CRM, OA, databases, custom APIs)
 ```
 
-The **Governance Layer** is what makes this enterprise-ready:
+Die **Governance-Schicht** macht die Lösung für Unternehmen geeignet:
 
-| Capability | What it does |
+| Fähigkeit | Funktion |
 |-----------|-------------|
-| **Audit logging** | Every tool call recorded — who, what, when, result |
-| **Human confirmation** | Actions marked as requiring confirmation (or every tool call, when the agent is set to confirm all) wait for explicit approval before execution |
-| **Circuit breaker** | If a system goes down, FIM One stops retrying immediately instead of burning tokens |
-| **Credential encryption** | Fernet encryption at rest, per-user credential isolation |
-| **Read-only enforcement** | Database connectors default to read-only; the owner must switch writes on |
+| **Audit-Protokollierung** | Jeder Werkzeugaufruf wird protokolliert — wer, was, wann, Ergebnis |
+| **Bestätigung durch Menschen** | Als bestätigungspflichtig markierte Aktionen — oder jeder Werkzeugaufruf, wenn der Agent so eingestellt ist, dass er alle bestätigt — warten vor der Ausführung auf eine ausdrückliche Genehmigung |
+| **Sicherungsschalter** | Wenn ein System ausfällt, beendet FIM One Wiederholungsversuche sofort, anstatt Token zu verbrauchen |
+| **Verschlüsselung von Anmeldedaten** | Fernet-Verschlüsselung im Ruhezustand, Isolation der Anmeldedaten pro Benutzer |
+| **Erzwingung des Nur-Lese-Modus** | Datenbank-Connectoren sind standardmäßig schreibgeschützt; der Besitzer muss Schreibzugriffe aktivieren |
 
-The agent doesn't know or care whether it's talking to SAP, a PostgreSQL database, or a custom REST API. Connectors are standardized bridges — adding a new system requires only connector configuration, not code changes.
+Der Agent weiß und berücksichtigt nicht, ob er mit SAP, einer PostgreSQL-Datenbank oder einer benutzerdefinierten REST API kommuniziert. Connectoren sind standardisierte Brücken — das Hinzufügen eines neuen Systems erfordert lediglich die Konfiguration eines Connectors, keine Codeänderungen.
 
 ## Drei Möglichkeiten zum Erstellen von Konnektoren
 

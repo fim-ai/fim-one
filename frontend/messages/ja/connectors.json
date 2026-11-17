@@ -237,5 +237,9 @@
   "aiPartialFailure": "{count, plural, one {# 失敗} other {# 失敗}}で完了しました",
   "aiAllFailed": "すべての操作が失敗しました",
   "pii": "PII",
-  "piiTooltip": "クエリ結果でこの列の値をマスクします。エージェントには列が存在することはわかりますが、その内容は一切表示されません。"
+  "piiTooltip": "クエリ結果でこの列の値をマスクします。エージェントには列が存在することはわかりますが、その内容は一切表示されません。",
+  "authTypeOAuth2": "OAuth 2.0（ユーザーごとに認証）",
+  "exportAll": "すべてエクスポート",
+  "exportAllSuccess": "{count, plural, one {# connector} other {# connectors}}をエクスポートしました。認証情報は含まれません。",
+  "importBatchSuccess": "{count, plural, one {# connector} other {# connectors}}を下書きとしてインポートしました。使用する前に認証情報を入力してください。"
 }

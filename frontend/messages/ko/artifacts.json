@@ -3,7 +3,7 @@
   "count": "{count, plural, one {# 아티팩트} other {# 아티팩트}}",
   "filterAll": "모두",
   "filterImages": "이미지",
-  "filterHtml": "HTML",
+  "filterHtml": "HTML 형식",
   "filterCode": "코드",
   "filterFiles": "파일",
   "noArtifacts": "아티팩트가 아직 없습니다",
@@ -20,5 +20,8 @@
   "of": "의",
   "previousPage": "이전 페이지",
   "nextPage": "다음 페이지",
-  "description": "대화 중에 생성된 파일 및 미디어"
+  "description": "대화 중에 생성된 파일 및 미디어",
+  "previewUnavailable": "이 파일은 미리 볼 수 없습니다. 파일을 다운로드하여 여세요.",
+  "officePreviewNote": "텍스트 미리보기에서는 레이아웃, 스타일 및 포함된 차트가 표시되지 않습니다. 원본 파일을 다운로드하세요.",
+  "previewTruncated": "미리보기의 일부만 표시됩니다. 나머지 내용을 보려면 파일을 다운로드하세요."
 }

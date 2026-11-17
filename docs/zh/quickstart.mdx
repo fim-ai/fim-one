@@ -9,9 +9,9 @@ description: "在几分钟内运行 FIM One — 或立即尝试云版本。"
   不想自托管？立即在 [**cloud.fim.ai**](https://cloud.fim.ai/) 尝试 FIM One — 无需 Docker、无需 API 密钥、无需配置。登录即可开始使用。_早期访问。_
 </Tip>
 
-## Option A: Docker (Recommended)
+## 选项 A：Docker（推荐）
 
-No local Python or Node.js required — everything is built inside the container.
+无需本地安装 Python 或 Node.js——所有内容都在容器内构建。
 
 ```bash
 git clone https://github.com/fim-ai/fim-one.git
@@ -25,9 +25,9 @@ cp example.env .env
 docker compose up --build -d
 ```
 
-Open http://localhost:3000 — on first launch you'll be guided through creating an admin account. That's it.
+打开 http://localhost:3000——首次启动时，系统会引导你创建管理员账户。就是这么简单。
 
-After the initial build, subsequent starts only need:
+初始构建完成后，后续启动只需执行：
 
 ```bash
 docker compose up -d          # start (skip rebuild if image unchanged)
@@ -35,13 +35,13 @@ docker compose down           # stop
 docker compose logs -f        # view logs
 ```
 
-Data is persisted in the bind-mounted `./data` and `./uploads` directories and in the `postgres_data` / `redis_data` named volumes, and survives container restarts.
+数据会持久化存储在绑定挂载的 `./data` 和 `./uploads` 目录，以及名为 `postgres_data` / `redis_data` 的卷中，并且在容器重启后仍会保留。
 
-**Note:** Docker mode does not support hot reload. Code changes require rebuilding the image (`docker compose up --build -d`). For active development with live reload, use **Option B** below.
+**注意：** Docker 模式不支持热重载。代码变更需要重新构建镜像（`docker compose up --build -d`）。如需进行支持实时重载的活跃开发，请使用下方的**选项 B**。
 
-## Option B: Local Development
+## 选项 B：本地开发
 
-Prerequisites: Python 3.11+, [uv](https://docs.astral.sh/uv/), Node.js 18+, pnpm.
+先决条件：Python 3.11+、[uv](https://docs.astral.sh/uv/)、Node.js 18+、pnpm。
 
 ```bash
 git clone https://github.com/fim-ai/fim-one.git
@@ -58,13 +58,13 @@ cd frontend && pnpm install && cd ..
 ./start.sh dev
 ```
 
-| Command          | What starts                                             | URL                                      |
-| ---------------- | ------------------------------------------------------- | ---------------------------------------- |
-| `./start.sh`         | Next.js + FastAPI                                       | http://localhost:3000 (UI) + :8000 (API) |
-| `./start.sh dev`     | Same, with hot reload (Python `--reload` + Next.js HMR) | Same                                     |
-| `./start.sh dev:api` | API only, dev mode (`--reload`)                         | http://localhost:8000/api                |
-| `./start.sh dev:ui`  | Next.js only, dev mode (HMR)                           | http://localhost:3000                    |
-| `./start.sh api`     | FastAPI only (headless, for integration or testing)     | http://localhost:8000/api                |
+| 命令               | 启动内容                                             | URL                                      |
+| ------------------ | ---------------------------------------------------- | ---------------------------------------- |
+| `./start.sh`       | Next.js + FastAPI                                    | http://localhost:3000（UI）+ :8000（API） |
+| `./start.sh dev`   | 相同，但启用热重载（Python `--reload` + Next.js HMR） | 相同                                     |
+| `./start.sh dev:api` | 仅 API，开发模式（`--reload`）                       | http://localhost:8000/api                |
+| `./start.sh dev:ui`  | 仅 Next.js，开发模式（HMR）                          | http://localhost:3000                    |
+| `./start.sh api`   | 仅 FastAPI（无头模式，用于集成或测试）               | http://localhost:8000/api                |
 
 ## 配置
 
@@ -93,15 +93,15 @@ JINA_API_KEY=jina_...                       # unlocks web tools + RAG
 
 ## 生产部署
 
-### Docker (Recommended)
+### Docker（推荐）
 
-`docker compose up -d` brings up everything you need — **no manual service configuration required**:
+`docker compose up -d` 会启动所需的一切——**无需手动配置服务**：
 
-| Service | Purpose | Configured by |
+| 服务 | 用途 | 配置方式 |
 |---------|---------|---------------|
-| **fim-one** | API + Frontend | `.env` (your LLM keys, etc.) |
-| **PostgreSQL** | Application database | Auto-configured by compose (`POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB`) |
-| **Redis** | Cross-worker interrupt relay | Auto-configured by compose |
+| **fim-one** | API + 前端 | `.env`（你的 LLM 密钥等） |
+| **PostgreSQL** | 应用数据库 | 由 compose 自动配置（`POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB`） |
+| **Redis** | 跨工作进程中断中继 | 由 compose 自动配置 |
 
 ```bash
 docker compose up --build -d   # first time / after code changes
@@ -110,20 +110,20 @@ docker compose logs -f         # view logs
 docker compose down            # stop all services
 ```
 
-#### ARM64 Hosts
+#### ARM64 主机
 
-The images build for both `linux/amd64` and `linux/arm64` (e.g. Kunpeng servers) from the same `Dockerfile` and `Dockerfile.sandbox`. Every base image is multi-arch and every Python dependency in `uv.lock` ships a Linux ARM64 wheel, so nothing is compiled from source. On an ARM64 host, `docker compose up --build -d` or `./deploy.sh` builds ARM64 images with no extra steps.
+这些镜像使用同一个 `Dockerfile` 和 `Dockerfile.sandbox`，同时构建 `linux/amd64` 和 `linux/arm64` 镜像（例如用于鲲鹏服务器）。所有基础镜像都支持多架构，`uv.lock` 中的每个 Python 依赖都提供 Linux ARM64 wheel，因此无需从源代码编译任何内容。在 ARM64 主机上，`docker compose up --build -d` 或 `./deploy.sh` 会直接构建 ARM64 镜像，无需额外步骤。
 
-To build on one machine and run on another, for example ARM64 images for an offline server, use `scripts/build-images.sh` (requires `docker buildx`):
+如果要在一台机器上构建、在另一台机器上运行，例如为离线服务器构建 ARM64 镜像，请使用 `scripts/build-images.sh`（需要 `docker buildx`）：
 
 ```bash
 scripts/build-images.sh --platform arm64 --save ./images   # or amd64, or all
 # → fim-one:latest-arm64, fim-sandbox:python-arm64, ./images/fim-one-latest-arm64.tar
 ```
 
-A non-native architecture is built under QEMU emulation and takes several times longer. Docker Desktop includes QEMU; on Linux, register it once with `docker run --privileged --rm tonistiigi/binfmt --install arm64` (or `amd64`). The container is privileged because it registers the emulator in the host kernel.
+非原生架构会在 QEMU 模拟下构建，耗时会增加数倍。Docker Desktop 已包含 QEMU；在 Linux 上，请运行一次 `docker run --privileged --rm tonistiigi/binfmt --install arm64`（或 `amd64`）进行注册。容器需要特权，因为它会在主机内核中注册模拟器。
 
-On the target host, load the archive and give the images the names Docker Compose uses, then start without rebuilding. `docker compose config --images` prints those names; the app image is `<project>-fim-one`, where `<project>` is the Compose project name (the checkout directory name, lowercased and without characters such as dots).
+在目标主机上，加载归档并为镜像指定 Docker Compose 使用的名称，然后在不重新构建的情况下启动。`docker compose config --images` 会打印这些名称；应用镜像为 `<project>-fim-one`，其中 `<project>` 是 Compose 项目名称，即检出目录名称转换为小写并移除点号等字符后的结果。
 
 ```bash
 docker load -i fim-one-latest-arm64.tar
@@ -134,41 +134,41 @@ docker tag fim-sandbox:python-arm64 fim-sandbox:python
 docker compose up -d --no-build
 ```
 
-On a host without internet access:
+在无法访问互联网的主机上，请改用离线套餐：其中包含以下所有镜像、Compose 文件以及不会执行拉取操作的安装程序。请参阅[离线安装和 Kubernetes](/deployment/offline-install)。如需手动传输镜像：
 
-- `postgres:16-alpine` and `redis:7-alpine` are not in the archive. Pull them for the target architecture on a connected machine and transfer them with `docker save` / `docker load`.
-- With `CODE_EXEC_BACKEND=docker`, JavaScript execution uses `node:20-slim`, which is not in the archive either. Transfer it the same way, or the first JavaScript run fails on the image pull.
-- Do not use `./deploy.sh` there: it always rebuilds (`up -d --build`), which needs the network. Use `docker compose up -d --no-build`.
+- `postgres:16-alpine` 和 `redis:7-alpine` 不在归档中。请在联网机器上为目标架构拉取它们，然后使用 `docker save` / `docker load` 进行传输。
+- 使用 `CODE_EXEC_BACKEND=docker` 时，JavaScript 执行会使用 `node:20-slim`，该镜像也不在归档中。请以相同方式传输它，否则首次运行 JavaScript 时会因拉取镜像失败。
+- 请勿在此处使用 `./deploy.sh`：它始终会重新构建（`up -d --build`），因此需要网络。请使用 `docker compose up -d --no-build`。
 
-#### Scaling with Workers
+#### 使用工作进程扩展
 
-By default, the API runs with a single worker process. To handle more concurrent users, increase workers via `.env`:
+默认情况下，API 使用单个工作进程运行。要处理更多并发用户，请通过 `.env` 增加工作进程数：
 
 ```bash
 WORKERS=4   # number of Uvicorn worker processes
 ```
 
-Multi-worker requirements:
-- **PostgreSQL** — SQLite is single-writer and does not support concurrent writes. Docker Compose already runs PostgreSQL and points `DATABASE_URL` at it; on bare metal, set `DATABASE_URL` to a PostgreSQL connection string.
-- **Redis** — already included in Docker Compose (auto-configured). Handles cross-worker interrupt/inject relay.
+多工作进程要求：
+- **PostgreSQL** —— SQLite 仅支持单个写入者，不支持并发写入。Docker Compose 已运行 PostgreSQL，并将 `DATABASE_URL` 指向它；在裸机环境中，将 `DATABASE_URL` 设置为 PostgreSQL 连接字符串。
+- **Redis** —— 已包含在 Docker Compose 中（自动配置）。用于处理中断/注入的跨工作进程中继。
 
-With `WORKERS=1` (default) outside Docker Compose, no Redis or PostgreSQL is needed — SQLite works fine.
+在 Docker Compose 外使用 `WORKERS=1`（默认值）时，不需要 Redis 或 PostgreSQL——SQLite 即可正常工作。
 
-#### Nginx Reverse Proxy
+#### Nginx 反向代理
 
-For HTTPS and custom domain, put an Nginx reverse proxy in front:
+对于 HTTPS 和自定义域名，请在前面部署 Nginx 反向代理：
 
 ```
 User → Nginx (443/HTTPS) → localhost:3000
 ```
 
-The API runs internally on port 8000 — Next.js proxies `/api/*` requests automatically. Only port 3000 needs to be exposed.
+API 在内部端口 8000 上运行——Next.js 会自动代理 `/api/*` 请求。只需暴露端口 3000。
 
-Behind a reverse proxy, set `FORWARDED_ALLOW_IPS` to the proxy's address or network so FIM One sees the real client address. Without it every request appears to come from the proxy, which is what IP rules (admin Security → IP Rules) and login history would then record.
+在反向代理后运行时，请将 `FORWARDED_ALLOW_IPS` 设置为代理的地址或网络，以便 FIM One 获取真实的客户端地址。如果不设置，每个请求都会显示为来自代理，这也是 IP 规则（管理员安全 → IP 规则）和登录历史记录的来源。
 
-#### Code Execution Sandbox
+#### 代码执行沙箱
 
-With the bundled `docker-compose.yml`, code execution runs in throw-away sandbox containers without a network (`CODE_EXEC_BACKEND=docker`, the compose default). The application container does **not** get the Docker socket. A small `docker-socket-proxy` service holds it and only starts sandbox containers:
+使用随附的 `docker-compose.yml` 时，代码执行会在无网络的临时沙箱容器中运行（`CODE_EXEC_BACKEND=docker`，这是 compose 的默认设置）。应用容器不会获取 Docker socket。一个小型的 `docker-socket-proxy` 服务会持有该 socket，并且只启动沙箱容器：
 
 ```yaml
 # docker-compose.yml
@@ -181,7 +181,7 @@ fim-one:
     DOCKER_HOST: tcp://docker-socket-proxy:2375
 ```
 
-Do not add the socket to the `fim-one` service: access to it is equivalent to root on the host. The application runs as an unprivileged user (`fim`, uid 10001); on first start the entrypoint hands `./data` and `./uploads` over to that user. See [Security → Code execution and the Docker socket](/security#code-execution-and-the-docker-socket), which also has the upgrade steps for an existing deployment.
+不要将 socket 添加到 `fim-one` 服务中：访问它相当于获得主机上的 root 权限。应用以非特权用户（`fim`，uid 10001）运行；首次启动时，entrypoint 会将 `./data` 和 `./uploads` 的所有权交给该用户。请参阅[安全性 → 代码执行和 Docker socket](/security#code-execution-and-the-docker-socket)，其中还包含现有部署的升级步骤。
 
 #### Cloudflare Tunnel
 

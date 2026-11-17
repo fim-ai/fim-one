@@ -14,13 +14,13 @@ FIM One의 DAG 실행 엔진은 의도적인 절제로 설계되었습니다. �
 
 명시적 핸드오프 프로토콜을 추가하면 스텝 의존성이 이미 제공하는 기능이 중복되며, 추가적인 표현력도 없습니다.
 
-## Backflow — Not Needed
+## 백플로우 — 필요하지 않음
 
-**Pattern**: Downstream steps feeding results back to upstream steps for re-evaluation (also called backpropagation of results).
+**패턴**: 다운스트림 단계의 결과를 업스트림 단계로 다시 전달하여 재평가하는 방식(결과의 역전파라고도 함).
 
-**Why excluded**: The PlanAnalyzer re-plan loop already covers this use case. After all steps complete, the analyzer evaluates whether the original goal was achieved. If not (and the analyzer does not judge the goal unreachable), it triggers a re-plan of the remaining work with context from the previous round's results — including what went wrong and what was learned.
+**제외한 이유**: PlanAnalyzer의 재계획 루프가 이미 이 사용 사례를 처리합니다. 모든 단계가 완료되면 분석기는 원래 목표가 달성되었는지 평가합니다. 목표가 달성되지 않았고 분석기가 해당 목표를 달성할 수 없다고 판단하지 않는 경우, 이전 라운드 결과의 컨텍스트(무엇이 잘못되었고 무엇을 배웠는지에 대한 정보 포함)를 바탕으로 남은 작업을 재계획합니다.
 
-This is a coarser-grained but more robust approach than per-step backflow. Per-step backflow creates complex feedback loops that are hard to debug and can lead to infinite cycles. The re-plan loop achieves the same corrective effect with a cleaner execution model: plan, execute, evaluate, re-plan if needed.
+이는 단계별 백플로우보다 더 거칠지만 더욱 안정적인 접근 방식입니다. 단계별 백플로우는 디버깅하기 어려운 복잡한 피드백 루프를 만들며 무한 루프로 이어질 수 있습니다. 재계획 루프는 더 깔끔한 실행 모델을 통해 동일한 수정 효과를 달성합니다. 계획 수립, 실행, 평가, 필요 시 재계획의 순서로 진행됩니다.
 
 ## Teams (에이전트 간 통신) — 불필요
 

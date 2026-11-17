@@ -7,11 +7,15 @@ mode: "wide"
 
 Pour comprendre comment ce moteur se rapporte à l'**ingénierie graphique** industrielle, aux workflows visuels classiques et à la boucle ReAct, consultez [Planning Landscape](/architecture/planning-landscape).
 
-## The pipeline
+IMPORTANT : les espaces réservés `<!--CODE_BLOCK_N-->` représentent des blocs de code préextraits. Préservez chaque espace réservé exactement tel quel. Ne les traduisez pas, ne les modifiez pas et ne les supprimez pas.
 
-DAG mode decomposes a complex goal into a directed acyclic graph of steps, executes them with maximum parallelism, then reflects on whether the goal was actually achieved. If not, it re-plans and tries again — autonomously, up to a configurable budget.
+IMPORTANT : <!--CODE_BLOCK_N--> Les espaces réservés représentent des blocs de code préextraits. Préservez chaque espace réservé exactement tel quel. Ne les traduisez pas, ne les modifiez pas et ne les supprimez pas.
 
-The pipeline has four phases that form a loop:
+## Le pipeline
+
+Le mode DAG décompose un objectif complexe en un graphe orienté acyclique d'étapes, les exécute avec un parallélisme maximal, puis vérifie si l'objectif a effectivement été atteint. Dans le cas contraire, il replanifie et réessaie — de manière autonome, dans la limite d'un budget configurable.
+
+Le pipeline comporte quatre phases qui forment une boucle :
 
 ```mermaid
 flowchart TD
@@ -25,15 +29,15 @@ flowchart TD
     E -->|"No + judged unreachable"| H["Fallback answer"]
 ```
 
-**Plan.** The smart LLM decomposes the enriched query into steps (2-4 for simple goals, up to 10 for complex ones) with explicit dependency edges. Each step gets a task description, optional tool hint, and a model hint that controls whether it runs on the fast or smart LLM.
+**Planification.** Le LLM avancé décompose la requête enrichie en étapes (2 à 4 pour les objectifs simples, jusqu'à 10 pour les objectifs complexes), avec des dépendances explicites. Chaque étape reçoit une description de tâche, une indication d'outil facultative et une indication de modèle qui détermine si elle s'exécute sur le LLM rapide ou le LLM avancé.
 
-**Execute.** The DAGExecutor launches independent steps in parallel (up to 5 concurrent), respecting the dependency graph. Each step runs as a self-contained ReAct agent with no memory — it receives only its task description and the results of its completed dependencies. Steps the planner marks `llm_direct` (pure transformation of dependency outputs) run as a single tool-less LLM call instead.
+**Exécution.** Le `DAGExecutor` lance les étapes indépendantes en parallèle (jusqu'à 5 exécutions simultanées), tout en respectant le graphe de dépendances. Chaque étape s'exécute comme un agent ReAct autonome sans mémoire : elle reçoit uniquement sa description de tâche et les résultats de ses dépendances terminées. Les étapes que le planificateur marque `llm_direct` (transformation pure des sorties des dépendances) s'exécutent à la place sous la forme d'un appel unique au LLM, sans outil.
 
-**Analyze.** The PlanAnalyzer evaluates whether the executed plan achieved the original goal, producing a structured verdict: `achieved` (boolean), `confidence` (0.0-1.0), `reasoning`, and an optional `final_answer`.
+**Analyse.** Le `PlanAnalyzer` évalue si le plan exécuté a atteint l'objectif initial et produit une conclusion structurée : `achieved` (booléen), `confidence` (0.0-1.0), `reasoning` et un `final_answer` facultatif.
 
-**Re-plan.** If the goal was not achieved and the analyzer does not judge it unreachable, the pipeline loops back to planning with a replan context that summarizes what happened and what went wrong. `DAG_MAX_REPLAN_ROUNDS` (default 3) caps the rounds in total: the first plan plus up to N−1 autonomous re-plans.
+**Replanification.** Si l'objectif n'a pas été atteint et que l'analyseur ne le juge pas irréalisable, le pipeline revient à la planification avec un contexte de replanification qui résume ce qui s'est passé et ce qui n'a pas fonctionné. `DAG_MAX_REPLAN_ROUNDS` (3 par défaut) plafonne le nombre total de cycles : le premier plan, puis jusqu'à N−1 replanifications autonomes.
 
-Two LLMs collaborate throughout: a **smart LLM** handles planning, analysis, and answer synthesis (tasks requiring high reasoning capability), while the **general LLM** handles step execution by default (with `model_hint="fast"` steps delegated to the fast LLM for cost savings). Context compaction and history summary use the fast LLM. Every structured output call uses `structured_llm_call`, which provides a 3-level degradation chain (Native FC, JSON Mode, plain text with regex fallback) to handle model-specific output quirks.
+Deux LLM collaborent tout au long du processus : un **LLM avancé** prend en charge la planification, l'analyse et la synthèse de la réponse (les tâches nécessitant de grandes capacités de raisonnement), tandis que le **LLM général** prend par défaut en charge l'exécution des étapes (les étapes avec `model_hint="fast"` sont déléguées au LLM rapide afin de réduire les coûts). La réduction du contexte et le résumé de l'historique utilisent le LLM rapide. Chaque appel produisant une sortie structurée utilise `structured_llm_call`, qui fournit une chaîne de dégradation à 3 niveaux (Native FC, JSON Mode, texte brut avec solution de repli par expressions régulières) afin de gérer les particularités de sortie propres à chaque modèle.
 
 ## Carte des appels LLM
 
@@ -73,37 +77,37 @@ Les appels 1 et 5 sont **invisibles pour l'utilisateur** — ce sont des appels 
 
 ## DAGPlanner
 
-The planner's job is to turn a high-level goal into a valid DAG of concrete, actionable steps. It does this with a single `structured_llm_call` to the smart LLM.
+Le planificateur a pour rôle de transformer un objectif de haut niveau en un DAG valide composé d’étapes concrètes et exécutables. Il effectue cette opération au moyen d’un unique appel à `structured_llm_call` auprès du smart LLM.
 
-**Prompt design.** The planning prompt injects the current datetime and year (so the LLM can plan time-aware searches), enforces language matching (task descriptions must use the same language as the goal), and constrains step count (2-4 for simple goals, 5-8 for moderately complex ones, up to 10). Each step has six fields: `id`, `task`, `dependencies`, `tool_hint`, `model_hint`, and `step_type` (`react` or `llm_direct`). The prompt explicitly discourages splitting trivially related sub-tasks — "do NOT create separate steps for trivially related sub-tasks that can be done in a single script."
+**Conception du prompt.** Le prompt de planification injecte la date et l’heure ainsi que l’année actuelles (afin que le LLM puisse planifier des recherches tenant compte du temps), impose la correspondance de langue (les descriptions des tâches doivent utiliser la même langue que l’objectif) et limite le nombre d’étapes (2 à 4 pour les objectifs simples, 5 à 8 pour les objectifs de complexité modérée, et jusqu’à 10). Chaque étape possède six champs : `id`, `task`, `dependencies`, `tool_hint`, `model_hint` et `step_type` (`react` ou `llm_direct`). Le prompt déconseille explicitement de scinder des sous-tâches trivialement liées : « do NOT create separate steps for trivially related sub-tasks that can be done in a single script. »
 
-**Structured extraction.** The planner uses `structured_llm_call` with a `_PLAN_SCHEMA` that defines the `steps` array schema and a `parse_fn` that converts raw dicts to `PlanStep` objects. If the LLM returns a single step object instead of a `{"steps": [...]}` wrapper, the parser auto-recovers. The 3-level degradation chain documented in [ReAct Engine — structured\_llm\_call](/architecture/react-engine#structured_llm_call--unified-output-extraction) handles model output quirks across providers.
+**Extraction structurée.** Le planificateur utilise `structured_llm_call` avec un `_PLAN_SCHEMA` qui définit le schéma du tableau `steps`, ainsi qu’une fonction `parse_fn` qui convertit les dictionnaires bruts en objets `PlanStep`. Si le LLM renvoie un objet représentant une seule étape au lieu d’un conteneur `{"steps": [...]}`, l’analyseur effectue automatiquement la récupération. La chaîne de dégradation en trois niveaux documentée dans [ReAct Engine — structured\_llm\_call](/architecture/react-engine#structured_llm_call--unified-output-extraction) gère les particularités des sorties de modèle entre les différents fournisseurs.
 
-**DAG validation.** After extraction, the planner validates the graph structure using Kahn's algorithm for topological sorting. Two invariants are checked:
+**Validation du DAG.** Après l’extraction, le planificateur valide la structure du graphe à l’aide de l’algorithme de Kahn pour effectuer un tri topologique. Deux invariants sont vérifiés :
 
-1. **No dangling references.** If a step references a dependency ID that does not exist in the plan, the reference is silently pruned with a warning log. This is a recovery mechanism — LLMs sometimes omit steps they referenced, and hard-failing would waste the entire planning call.
+1. **Aucune référence orpheline.** Si une étape référence un ID de dépendance qui n’existe pas dans le plan, la référence est supprimée silencieusement et un avertissement est enregistré dans les logs. Il s’agit d’un mécanisme de récupération : les LLM omettent parfois des étapes auxquelles ils font référence, et un échec immédiat rendrait inutile l’intégralité de l’appel de planification.
 
-2. **No cycles.** If Kahn's algorithm cannot visit all nodes (meaning at least one cycle exists), the planner raises a `ValueError`. Cycles are unrecoverable — a cyclic plan cannot be executed.
+2. **Aucun cycle.** Si l’algorithme de Kahn ne peut pas parcourir tous les nœuds (ce qui signifie qu’au moins un cycle existe), le planificateur lève une `ValueError`. Les cycles sont irrécupérables : un plan cyclique ne peut pas être exécuté.
 
-**model\_hint.** The planner assigns `"fast"` to steps it considers simple and deterministic (data lookup, format conversion, straightforward retrieval), `null` to steps requiring standard reasoning (resolved to the general model), and `"reasoning"` to steps requiring deep analysis. The executor uses this hint to select the appropriate LLM per step via the `ModelRegistry`. When in doubt, the prompt instructs the LLM to use `null` — it is always safer to use the more capable model. For domain-specific tasks (legal, medical, financial), the planner receives domain context from the router and is guided to assign `model_hint="reasoning"` to steps requiring specialist accuracy.
+**model\_hint.** Le planificateur attribue `"fast"` aux étapes qu’il considère comme simples et déterministes (recherche de données, conversion de format, récupération directe), `null` aux étapes nécessitant un raisonnement standard (qui sont alors résolues avec le modèle général), et `"reasoning"` aux étapes nécessitant une analyse approfondie. L’exécuteur utilise cet indicateur pour sélectionner le LLM approprié pour chaque étape via le `ModelRegistry`. En cas de doute, le prompt demande au LLM d’utiliser `null` — il est toujours plus sûr d’utiliser le modèle le plus capable. Pour les tâches spécifiques à un domaine (juridique, médical ou financier), le planificateur reçoit le contexte du domaine depuis le routeur et est guidé pour attribuer `model_hint="reasoning"` aux étapes nécessitant une précision spécialisée.
 
-**Input construction.** The enriched query combines conversation history with the current request. If the conversation is long, history is loaded via `DbMemory` and formatted as `"Previous conversation: ..."`. When the resulting enriched query exceeds 16K tokens (estimated via `CompactUtils.estimate_tokens`), it is LLM-summarized using the `planner_input` hint prompt from ContextGuard before being passed to the planner. The fallback when no fast LLM is available: hard-truncate to the last 20K characters.
+**Construction de l’entrée.** La requête enrichie combine l’historique de la conversation avec la demande actuelle. Si la conversation est longue, l’historique est chargé via `DbMemory` et formaté sous la forme `"Previous conversation: ..."`. Lorsque la requête enrichie résultante dépasse 16K tokens (estimation effectuée via `CompactUtils.estimate_tokens`), elle est résumée par un LLM à l’aide du prompt d’indication `planner_input` de ContextGuard avant d’être transmise au planificateur. Si aucun fast LLM n’est disponible, la solution de repli consiste à tronquer directement le contenu pour ne conserver que les 20K derniers caractères.
 
 ## DAGExecutor
 
-The executor takes a validated `ExecutionPlan` and runs its steps concurrently, respecting dependency edges and enforcing resource limits.
+L’exécuteur prend un `ExecutionPlan` validé et exécute ses étapes en parallèle, tout en respectant les dépendances et en appliquant les limites de ressources.
 
-**Concurrency model.** An `asyncio.Semaphore` limits parallel step execution to `max_concurrency` (default 5, configurable via `MAX_CONCURRENCY` env var). The dispatch loop identifies all steps whose dependencies have completed, launches them as `asyncio.Task` instances, and waits for at least one to finish before checking again. Steps are launched in sorted ID order for deterministic behavior.
+**Modèle de concurrence.** Un `asyncio.Semaphore` limite l’exécution parallèle des étapes à `max_concurrency` (5 par défaut, configurable via la variable d’environnement `MAX_CONCURRENCY`). La boucle de distribution identifie toutes les étapes dont les dépendances sont terminées, les lance sous forme d’instances `asyncio.Task`, puis attend qu’au moins l’une d’elles se termine avant de vérifier à nouveau. Les étapes sont lancées dans l’ordre des ID triés afin de garantir un comportement déterministe.
 
-**Per-step ReAct agent.** Each step runs as an independent ReAct agent created by `_resolve_agent()`. If the step has a `model_hint` that matches a role in the `ModelRegistry`, a temporary agent is created with the corresponding LLM. With no hint the `general` role is used; if the requested role is not registered, the step falls back to the executor's base agent. These per-step agents have **no memory** — they start fresh with only their task description, the original goal, any tool hints, and the results of completed dependencies. This isolation is deliberate: DAG steps should be self-contained units of work that do not leak state across the graph. Because each step is a standard `ReActAgent` instance, it automatically inherits all harness features: [cycle detection](/architecture/react-engine#cycle-detection) prevents a step from looping on the same failing tool, and the [completion checklist](/architecture/react-engine#completion-checklist) verifies conclusions before a step finalizes its result.
+**Agent ReAct par étape.** Chaque étape s’exécute comme un agent ReAct indépendant créé par `_resolve_agent()`. Si l’étape possède un `model_hint` correspondant à un rôle dans le `ModelRegistry`, un agent temporaire est créé avec le LLM correspondant. En l’absence d’indication, le rôle `general` est utilisé ; si le rôle demandé n’est pas enregistré, l’étape utilise l’agent de base de l’exécuteur. Ces agents par étape n’ont **aucune mémoire** : ils démarrent avec uniquement la description de leur tâche, l’objectif initial, les éventuelles indications concernant les outils et les résultats des dépendances terminées. Cette isolation est intentionnelle : les étapes d’un DAG doivent être des unités de travail autonomes qui ne propagent pas leur état dans le graphe. Comme chaque étape est une instance standard de `ReActAgent`, elle hérite automatiquement de toutes les fonctionnalités du harness : la [détection des cycles](/architecture/react-engine#cycle-detection) empêche une étape de boucler sur le même outil défaillant, et la [liste de contrôle d’achèvement](/architecture/react-engine#completion-checklist) vérifie les conclusions avant qu’une étape ne finalise son résultat.
 
-**Dependency context injection.** `_build_step_context()` formats the results of all completed dependency steps into a text block: each dependency's ID, status, task description, and result. If a `ContextGuard` is configured and the combined context exceeds `max_message_chars`, it is hard-truncated with a `[Dependency context truncated]` suffix. This prevents a step that depends on multiple verbose predecessors from blowing out its own context window.
+**Injection du contexte des dépendances.** `_build_step_context()` met en forme les résultats de toutes les étapes dépendantes terminées dans un bloc de texte : l’ID de chaque dépendance, son statut, sa description de tâche et son résultat. Si un `ContextGuard` est configuré et que le contexte combiné dépasse `max_message_chars`, il est tronqué de manière stricte, avec le suffixe `[Dependency context truncated]`. Cela empêche une étape dépendant de plusieurs prédécesseurs verbeux de dépasser sa propre fenêtre de contexte.
 
-**Structured content multiplier.** When dependency results contain structured content — legal citations, markdown tables, or code blocks — `_build_step_context()` applies a multiplier to the truncation budget (default `3.0`, configurable via `DAG_STRUCTURED_CONTEXT_MULTIPLIER`). This ensures that citations, tabular data, and other structured artifacts are preserved across step boundaries rather than being truncated mid-reference.
+**Multiplicateur de contenu structuré.** Lorsque les résultats des dépendances contiennent du contenu structuré — citations juridiques, tableaux Markdown ou blocs de code — `_build_step_context()` applique un multiplicateur au budget de troncature (3.0 par défaut, configurable via `DAG_STRUCTURED_CONTEXT_MULTIPLIER`). Cela garantit que les citations, les données tabulaires et autres artefacts structurés sont préservés entre les étapes au lieu d’être tronqués au milieu d’une référence.
 
-**Step timeout.** Each step is wrapped in `asyncio.wait_for` with a default timeout of 600 seconds (10 minutes). If a step exceeds this, it is cancelled and marked as `"failed"` with a timeout message. The timeout is per-step, not per-plan — a 5-step plan can theoretically run for 50 minutes if steps execute sequentially.
+**Délai d’expiration d’une étape.** Chaque étape est encapsulée dans `asyncio.wait_for`, avec un délai d’expiration par défaut de 600 secondes (10 minutes). Si une étape dépasse ce délai, elle est annulée et marquée comme `"failed"` avec un message indiquant le dépassement du délai. Le délai s’applique à chaque étape, et non à l’ensemble du plan : un plan de 5 étapes peut théoriquement s’exécuter pendant 50 minutes si les étapes s’exécutent séquentiellement.
 
-**Interruption and cancellation.** The executor has two distinct cancellation paths, each triggered by a different event:
+**Interruption et annulation.** L’exécuteur dispose de deux chemins d’annulation distincts, chacun déclenché par un événement différent :
 
 ```mermaid
 flowchart LR
@@ -111,15 +115,15 @@ flowchart LR
     C["HTTP client disconnects"] -->|"run_task.cancel()"| D["Running step tasks cancelled\nasyncio.gather awaits cleanup"]
 ```
 
-*Graceful skip — stop event.* When a user sends a follow-up message during execution, the orchestrator in `chat.py` sets `exec_stop_event`. The executor checks this flag at the top of each dispatch cycle: if set, all remaining `pending` steps are immediately marked `"skipped"` with the reason `"Skipped — user changed requirements"`, and the loop exits. Steps already running are allowed to complete — only unstarted steps are abandoned. This fast-exit lets the pipeline re-plan around the user's updated intent without waiting for the full original plan to finish.
+*Ignorer progressivement — événement d’arrêt.* Lorsqu’un utilisateur envoie un message complémentaire pendant l’exécution, l’orchestrateur dans `chat.py` définit `exec_stop_event`. L’exécuteur vérifie cet indicateur au début de chaque cycle de distribution : s’il est défini, toutes les étapes `pending` restantes sont immédiatement marquées comme `"skipped"` avec la raison `"Skipped — user changed requirements"`, puis la boucle se termine. Les étapes déjà en cours d’exécution peuvent aller jusqu’à leur terme : seules les étapes qui n’ont pas encore démarré sont abandonnées. Cette sortie rapide permet au pipeline de replanifier en fonction de l’intention actualisée de l’utilisateur sans attendre la fin du plan initial.
 
-*Immediate abort — asyncio cancellation.* When the HTTP client disconnects, `chat.py` cancels the top-level `run_task` via `asyncio.Task.cancel()`. The executor catches `asyncio.CancelledError`, cancels all currently-running step tasks, waits for them to acknowledge via `asyncio.gather(..., return_exceptions=True)`, then re-raises. Client disconnect is detected by polling `await request.is_disconnected()` every 0.5 seconds inside the SSE event loop.
+*Abandon immédiat — annulation asyncio.* Lorsque le client HTTP se déconnecte, `chat.py` annule la tâche de niveau supérieur `run_task` via `asyncio.Task.cancel()`. L’exécuteur intercepte `asyncio.CancelledError`, annule toutes les tâches d’étapes actuellement en cours, attend qu’elles accusent réception via `asyncio.gather(..., return_exceptions=True)`, puis relance l’exception. La déconnexion du client est détectée en appelant périodiquement `await request.is_disconnected()` toutes les 0,5 secondes dans la boucle d’événements SSE.
 
-The semantic difference matters: **stop event** means "skip what hasn't started yet, but preserve what's already running" — completed step results remain available to inform re-planning. **CancelledError** means "abort everything immediately" — all in-flight work is dropped with no result recovery.
+La différence sémantique est importante : **l’événement d’arrêt** signifie « ignorer ce qui n’a pas encore démarré, mais préserver ce qui est déjà en cours » — les résultats des étapes terminées restent disponibles pour orienter la replanification. **`CancelledError`** signifie « tout interrompre immédiatement » — tout le travail en cours est abandonné sans récupération des résultats.
 
-**Deadlock detection.** If the dispatch loop finds no tasks running and no steps ready to launch (because their dependencies failed), all remaining pending steps are marked `"failed"` with a message explaining that their dependencies never completed. This prevents the executor from hanging indefinitely.
+**Détection des blocages.** Si la boucle de distribution ne trouve aucune tâche en cours et qu’aucune étape n’est prête à être lancée (parce que ses dépendances ont échoué), toutes les étapes `pending` restantes sont marquées comme `"failed"` avec un message expliquant que leurs dépendances ne se sont jamais terminées. Cela empêche l’exécuteur de rester bloqué indéfiniment.
 
-**Progress callbacks.** The executor fires `(step_id, event, data)` callbacks for three core event types: `"started"` (step launched), `"iteration"` (tool call within a step), and `"completed"` (step finished), plus verification events (`"verifying"`, `"verification"`, `"re_verification"`, `"citation_verification"`) and `"thinking_delta"`. The SSE layer in `chat.py` bridges these callbacks to `step_progress` events that the frontend uses to render real-time DAG visualization.
+**Callbacks de progression.** L’exécuteur déclenche des callbacks `(step_id, event, data)` pour trois types d’événements principaux : `"started"` (étape lancée), `"iteration"` (appel d’outil au sein d’une étape) et `"completed"` (étape terminée), ainsi que pour les événements de vérification (`"verifying"`, `"verification"`, `"re_verification"`, `"citation_verification"`) et `"thinking_delta"`. La couche SSE de `chat.py` relie ces callbacks à des événements `step_progress` que le frontend utilise pour afficher la visualisation du DAG en temps réel.
 
 ## Vérification des citations
 
@@ -133,88 +137,88 @@ Le vérificateur fonctionne en trois étapes :
 
 La vérification des citations ajoute une latence aux étapes qui contiennent des citations, mais n'affecte pas les étapes sans citations. Désactivez-la en définissant `DAG_CITATION_VERIFICATION=false` si votre cas d'usage n'implique pas de domaines sensibles aux citations.
 
-## Domain-aware routing
+## Routage selon le domaine
 
-Before execution, the ReAct and DAG endpoints each classify the query with `classify_domain()` on the fast LLM, producing a **`domain_hint`**; the auto-router only chooses the mode. Recognized domains default to `legal`, `medical`, `financial`, `tax`, `compliance`, and `patent` (`ESCALATION_DOMAINS`); queries outside these domains receive `null`.
+Avant l’exécution, les endpoints ReAct et DAG classifient chacun la requête avec `classify_domain()` sur le LLM rapide, ce qui produit un **`domain_hint`** ; l’auto-routeur choisit uniquement le mode. Les domaines reconnus sont par défaut `legal`, `medical`, `financial`, `tax`, `compliance` et `patent` (`ESCALATION_DOMAINS`) ; les requêtes qui ne relèvent d’aucun de ces domaines reçoivent `null`.
 
-Domain classification influences the pipeline in two ways:
+La classification du domaine influence le pipeline de deux façons :
 
-**DAG mode.** When a DAG request has a non-null `domain_hint`, the domain context is injected into the planner prompt. This guides the planner toward assigning `model_hint="reasoning"` for steps that require specialist accuracy and suggesting `tool_hint="read_skill"` for steps that match available domain skills.
+**Mode DAG.** Lorsqu’une requête DAG possède un `domain_hint` non nul, le contexte du domaine est injecté dans le prompt du planificateur. Cela guide le planificateur pour attribuer `model_hint="reasoning"` aux étapes qui nécessitent une précision spécialisée et pour suggérer `tool_hint="read_skill"` aux étapes correspondant aux compétences de domaine disponibles.
 
-**ReAct mode.** For a domain-specific ReAct request, the system escalates from the general model to the **reasoning model** via `registry.get_by_role("reasoning")`. Additionally, instructions are injected telling the agent to verify any cited laws, regulations, or precedents with `web_search` before writing, and to answer directly when the provided context is sufficient. The `read_skill` tool is pinned in tool selection (not filtered out), ensuring domain knowledge is always accessible.
+**Mode ReAct.** Pour une requête ReAct spécifique à un domaine, le système passe du modèle général au **modèle de raisonnement** via `registry.get_by_role("reasoning")`. De plus, des instructions sont injectées pour demander à l’agent de vérifier toute loi, réglementation ou jurisprudence citée avec `web_search` avant de rédiger, et de répondre directement lorsque le contexte fourni est suffisant. L’outil `read_skill` est imposé lors de la sélection des outils — il n’est pas filtré — afin de garantir que les connaissances du domaine restent toujours accessibles.
 
-In DAG mode the planner is also told to keep tightly-coupled domain analysis (where multiple sub-tasks share context and citations) together in fewer, deeper steps, to avoid losing context across step boundaries.
+En mode DAG, il est également demandé au planificateur de regrouper dans un nombre réduit d’étapes plus approfondies les analyses de domaine étroitement liées — lorsque plusieurs sous-tâches partagent le même contexte et les mêmes citations — afin d’éviter toute perte de contexte entre les étapes.
 
 ## PlanAnalyzer
 
-The analyzer evaluates whether the executed plan achieved the original goal. It produces a structured `AnalysisResult` with five fields (the four below plus `unrecoverable`, a boolean set when another round could not reach the goal):
+L’analyseur évalue si le plan exécuté a atteint l’objectif initial. Il produit une `AnalysisResult` structurée comportant cinq champs (les quatre ci-dessous, plus `unrecoverable`, une valeur booléenne définie lorsqu’un nouveau tour ne pourrait pas atteindre l’objectif) :
 
-- **`achieved`** (boolean) — `true` only if the goal was fully accomplished.
-- **`confidence`** (float, 0.0-1.0) — how certain the analyzer is in its assessment. Sources that contradict each other lower this score.
-- **`final_answer`** (string or null) — a synthesized answer when achieved, `null` otherwise.
-- **`reasoning`** (string) — the LLM's chain-of-thought justification.
+- **`achieved`** (booléen) — `true` uniquement si l’objectif a été entièrement atteint.
+- **`confidence`** (float, 0.0-1.0) — degré de certitude de l’analyseur dans son évaluation. Les sources qui se contredisent réduisent ce score.
+- **`final_answer`** (chaîne ou null) — réponse synthétisée lorsque l’objectif est atteint, `null` dans le cas contraire.
+- **`reasoning`** (chaîne) — justification du raisonnement étape par étape du LLM.
 
-**Structured extraction.** The analyzer uses `structured_llm_call` with `_ANALYSIS_SCHEMA`, a `parse_fn` that handles type coercion and confidence clamping, and a `regex_fallback` for malformed JSON. The regex fallback (`_regex_extract_analysis`) extracts `achieved`, `confidence`, `final_answer`, and `reasoning` fields from partially valid JSON using pattern matching. This matters because analysis responses tend to be longer and more complex than planning responses, making JSON formatting errors more likely.
+**Extraction structurée.** L’analyseur utilise `structured_llm_call` avec `_ANALYSIS_SCHEMA`, une fonction `parse_fn` qui gère la conversion des types et le plafonnement de la confiance, ainsi qu’un `regex_fallback` pour les fichiers JSON mal formés. Le fallback par expression régulière (`_regex_extract_analysis`) extrait les champs `achieved`, `confidence`, `final_answer` et `reasoning` à partir d’un fichier JSON partiellement valide à l’aide de la recherche de motifs. Cette approche est importante, car les réponses d’analyse ont tendance à être plus longues et plus complexes que les réponses de planification, ce qui augmente la probabilité d’erreurs de formatage JSON.
 
-**Safe default.** If all extraction levels fail (native FC, JSON mode, plain text, regex), the analyzer returns `AnalysisResult(achieved=False, confidence=0.0, reasoning="Could not parse analysis response")`. This ensures the pipeline always gets a usable result — a parse failure becomes a "not achieved" verdict, which triggers re-planning rather than crashing.
+**Valeur par défaut sûre.** Si tous les niveaux d’extraction échouent (FC native, mode JSON, texte brut, expression régulière), l’analyseur renvoie `AnalysisResult(achieved=False, confidence=0.0, reasoning="Could not parse analysis response")`. Ainsi, le pipeline reçoit toujours un résultat utilisable : un échec d’analyse devient une conclusion indiquant que l’objectif n’est pas atteint, ce qui déclenche une nouvelle planification au lieu de provoquer un plantage.
 
-**Step result formatting.** Each step's result is truncated to 10K characters in the analysis prompt. This prevents a single step's verbose output (e.g., a large web scrape or file dump) from dominating the analyzer's context window and crowding out other steps' results.
+**Formatage des résultats des étapes.** Le résultat de chaque étape est tronqué à 10K caractères dans le prompt d’analyse. Cela empêche la sortie verbeuse d’une seule étape (par exemple, une récupération Web volumineuse ou un vidage de fichier) de dominer la fenêtre de contexte de l’analyseur et d’évincer les résultats des autres étapes.
 
-**Multi-source comparison.** The analysis prompt includes a directive to explicitly compare results from different sources. When web search results, knowledge base retrieval, and file operations all contribute data, the analyzer must flag contradictions (different numbers, dates, claims) and indicate which source is likely more authoritative. Contradictions lower the confidence score, which in turn influences the re-planning decision.
+**Comparaison de plusieurs sources.** Le prompt d’analyse contient une directive demandant de comparer explicitement les résultats provenant de différentes sources. Lorsque les résultats de recherche Web, la récupération depuis une base de connaissances et les opérations sur des fichiers fournissent toutes des données, l’analyseur doit signaler les contradictions (nombres, dates ou affirmations différents) et indiquer quelle source est probablement la plus fiable. Les contradictions réduisent le score de confiance, ce qui influence ensuite la décision de replanification.
 
-## Re-planning
+## Replanification
 
-The re-planning loop is the DAG engine's most distinctive feature: it can autonomously recover from partial failures by reflecting on what went wrong and trying a different approach.
+La boucle de replanification est la fonctionnalité la plus distinctive du moteur DAG : elle peut récupérer automatiquement après des échecs partiels en analysant ce qui s’est mal passé et en essayant une autre approche.
 
-**Decision logic.** After each round of plan-execute-analyze, the orchestrator in `chat.py` evaluates the analysis result:
+**Logique de décision.** Après chaque cycle de planification-exécution-analyse, l’orchestrateur dans `chat.py` évalue le résultat de l’analyse :
 
-1. **`achieved == True`** — exit the loop, proceed to streaming synthesis.
-2. **User inject occurred during this round** — always re-plan, regardless of confidence or budget. User follow-up messages are treated as requirement changes that demand a fresh attempt. This does not consume the autonomous replan budget.
-3. **Autonomous replan budget exhausted** — exit the loop. The budget is `max_replan_rounds - 1` autonomous replans (default: 2 autonomous replans from a budget of 3 total rounds).
-4. **`unrecoverable` and `confidence >= replan_stop_confidence`** — exit the loop. The analyzer judged that another round cannot reach the goal (impossible request, missing capability, dead resource) and is confident about it (default threshold: 0.8, configurable via `DAG_REPLAN_STOP_CONFIDENCE`). A confident "not achieved yet" still re-plans.
-5. **Otherwise** — re-plan. The goal was not achieved, confidence is low, and budget remains.
+1. **`achieved == True`** — sortir de la boucle et passer à la synthèse en streaming.
+2. **Une injection utilisateur a eu lieu pendant ce cycle** — toujours replanifier, quels que soient le niveau de confiance ou le budget restants. Les messages de suivi de l’utilisateur sont traités comme des modifications des exigences nécessitant une nouvelle tentative. Cela ne consomme pas le budget de replanification autonome.
+3. **Le budget de replanification autonome est épuisé** — sortir de la boucle. Le budget correspond à `max_replan_rounds - 1` replanifications autonomes (par défaut : 2 replanifications autonomes sur un total de 3 cycles).
+4. **`unrecoverable` et `confidence >= replan_stop_confidence`** — sortir de la boucle. L’analyseur a déterminé qu’un nouveau cycle ne permettrait pas d’atteindre l’objectif (requête impossible, fonctionnalité manquante, ressource indisponible) et en est suffisamment certain (seuil par défaut : 0.8, configurable via `DAG_REPLAN_STOP_CONFIDENCE`). Un statut « objectif non encore atteint » assorti d’un niveau de confiance élevé déclenche tout de même une replanification.
+5. **Dans les autres cas** — replanifier. L’objectif n’a pas été atteint, le niveau de confiance est faible et le budget restant est suffisant.
 
-**Replan context.** When re-planning, the orchestrator calls `_format_replan_context()` to build a summary of the previous round. This includes the analyzer's reasoning and a truncated preview of each step's result (500 characters per step for the latest round, 200 for older rounds; `DAG_REPLAN_RECENT_TRUNCATION` / `DAG_REPLAN_OLDER_TRUNCATION`). Steps that already completed carry over into the next plan with their results. The aggressive truncation is deliberate: the planner needs to know *what happened* and *what went wrong*, not the full detail of every step's output. This context is passed to `DAGPlanner.plan()` as the `context` parameter, alongside the original enriched query.
+**Contexte de replanification.** Lors d’une replanification, l’orchestrateur appelle `_format_replan_context()` pour créer un résumé du cycle précédent. Celui-ci inclut le raisonnement de l’analyseur ainsi qu’un aperçu tronqué du résultat de chaque étape (500 caractères par étape pour le cycle le plus récent, 200 pour les cycles antérieurs ; `DAG_REPLAN_RECENT_TRUNCATION` / `DAG_REPLAN_OLDER_TRUNCATION`). Les étapes déjà terminées sont reprises dans le plan suivant avec leurs résultats. La troncature importante est intentionnelle : le planificateur doit savoir *ce qui s’est passé* et *ce qui s’est mal passé*, et non disposer de tous les détails de la sortie de chaque étape. Ce contexte est transmis à `DAGPlanner.plan()` en tant que paramètre `context`, avec la requête enrichie d’origine.
 
-**Max rounds.** The `DAG_MAX_REPLAN_ROUNDS` environment variable (default 3) controls the total number of planning rounds. With default settings, the first round is the initial plan, leaving up to 2 autonomous re-plans. User-triggered re-plans (via message injection) do not count against this budget — a user can steer the pipeline indefinitely.
+**Nombre maximal de cycles.** La variable d’environnement `DAG_MAX_REPLAN_ROUNDS` (3 par défaut) contrôle le nombre total de cycles de planification. Avec les paramètres par défaut, le premier cycle correspond au plan initial, ce qui laisse jusqu’à 2 replanifications autonomes. Les replanifications déclenchées par l’utilisateur (via l’injection d’un message) ne sont pas comptabilisées dans ce budget : l’utilisateur peut orienter le pipeline indéfiniment.
 
-**SSE event.** When the pipeline decides to re-plan, it emits a `replanning` phase event containing the analyzer's reasoning. The frontend uses this to show the user why the pipeline is retrying.
+**Événement SSE.** Lorsque le pipeline décide de replanifier, il émet un événement de phase `replanning` contenant le raisonnement de l’analyseur. Le frontend l’utilise pour expliquer à l’utilisateur pourquoi le pipeline effectue une nouvelle tentative.
 
-**enriched\_query accumulation.** User follow-up messages are appended to the enriched query across rounds: `enriched_query += "\n\n[User follow-up]: {content}"`. This means the planner sees the full evolution of the user's intent — the original request plus all subsequent clarifications — when building a revised plan.
+**Accumulation de `enriched\_query`.** Les messages de suivi de l’utilisateur sont ajoutés à la requête enrichie au fil des cycles : `enriched_query += "\n\n[User follow-up]: {content}"`. Le planificateur voit ainsi l’évolution complète de l’intention de l’utilisateur — la requête d’origine ainsi que toutes les clarifications ultérieures — lorsqu’il élabore un plan révisé.
 
-## Streaming synthesis
+## Synthèse en streaming
 
-When the analyzer confirms the goal was achieved (`analysis.achieved == True`), the pipeline streams a synthesized final answer to the user via `PlanAnalyzer.stream_synthesize()`.
+Lorsque l’analyseur confirme que l’objectif a été atteint (`analysis.achieved == True`), le pipeline diffuse une réponse finale synthétisée à l’utilisateur via `PlanAnalyzer.stream_synthesize()`.
 
-**Input.** The synthesis call receives three inputs: the original goal, the formatted step results (10K characters max per step), and the analyzer's reasoning from the non-streaming analysis call. The reasoning provides a "roadmap" for what the synthesis should cover.
+**Entrées.** L’appel de synthèse reçoit trois entrées : l’objectif d’origine, les résultats d’étapes formatés (10K caractères maximum par étape) et le raisonnement de l’analyseur issu de l’appel d’analyse sans streaming. Ce raisonnement fournit une « feuille de route » indiquant les éléments que la synthèse doit couvrir.
 
-**System prompt.** The synthesis prompt instructs the LLM to answer directly without meta-commentary ("do NOT include phrases like 'based on the results'"), match the language of the original goal, and compare results from different sources when applicable. A language directive from user preferences is appended if available.
+**Prompt système.** Le prompt de synthèse demande au LLM de répondre directement, sans commentaire méta (« n’incluez PAS de formulations telles que “d’après les résultats” »), de respecter la langue de l’objectif d’origine et de comparer les résultats provenant de différentes sources lorsque cela s’applique. Une directive de langue issue des préférences de l’utilisateur est ajoutée si elle est disponible.
 
-**Streaming.** The method uses `stream_chat()` to yield tokens incrementally. The SSE layer wraps each chunk in an `answer` event with `status: "delta"`, giving the frontend real-time rendering of the final answer.
+**Streaming.** La méthode utilise `stream_chat()` pour produire les tokens progressivement. La couche SSE encapsule chaque fragment dans un événement `answer` avec `status: "delta"`, ce qui permet au frontend d’afficher la réponse finale en temps réel.
 
-**Fallback chain.** Two fallback paths handle failure:
+**Chaîne de secours.** Deux chemins de secours gèrent les échecs :
 
-1. **stream\_synthesize raises an exception** — fall back to `analysis.final_answer` from the non-streaming `analyze()` call. This answer was already generated during analysis, so it is available even if the streaming call fails.
+1. **`stream_synthesize` lève une exception** — utiliser `analysis.final_answer` issu de l’appel non streaming `analyze()`. Cette réponse a déjà été générée pendant l’analyse ; elle reste donc disponible même si l’appel de streaming échoue.
 
-2. **Goal not achieved (no synthesis attempted)** — concatenate all completed step results, separated by horizontal rules. Each result is prefixed with its step ID. If no steps completed at all, return a short message saying the task could not be completed and suggesting the user rephrase or simplify the goal.
+2. **Objectif non atteint (aucune synthèse tentée)** — concaténer tous les résultats d’étapes terminées, en les séparant par des règles horizontales. Chaque résultat est précédé de l’identifiant de son étape. Si aucune étape n’est terminée, renvoyer un court message indiquant que la tâche n’a pas pu être accomplie et suggérant à l’utilisateur de reformuler ou de simplifier l’objectif.
 
-The fallback design ensures the user always gets an answer — degraded but never empty.
+Cette conception de secours garantit que l’utilisateur obtient toujours une réponse : dégradée, mais jamais vide.
 
-## Multi-LLM architecture
+## Architecture multi-LLM
 
-The DAG engine's cost and latency profile is shaped by its multi-model design. The division of labor is:
+Le profil de coût et de latence du moteur DAG est façonné par sa conception multi-modèle. La répartition des rôles est la suivante :
 
-| Role | Used for | Optimized for |
+| Rôle | Utilisé pour | Optimisé pour |
 |------|----------|---------------|
-| **Smart LLM** | Planning, analysis, answer synthesis | Reasoning capability |
-| **General LLM** | Step execution (default), ReAct agent | Balance of capability and cost |
-| **Fast LLM** | `model_hint="fast"` steps, context compaction, history summary | Cost and latency |
-| **Reasoning LLM** | `model_hint="reasoning"` steps, domain-escalated ReAct | Deep analysis capability |
+| **LLM intelligent** | Planification, analyse, synthèse de la réponse | Capacité de raisonnement |
+| **LLM généraliste** | Exécution des étapes (par défaut), agent ReAct | Équilibre entre capacité et coût |
+| **LLM rapide** | Étapes `model_hint="fast"`, compaction du contexte, résumé de l’historique | Coût et latence |
+| **LLM de raisonnement** | Étapes `model_hint="reasoning"`, ReAct avec escalade selon le domaine | Capacité d’analyse approfondie |
 
-The smart LLM handles the three calls that require the deepest reasoning: decomposing a goal into a coherent plan, judging whether the plan achieved the goal, and synthesizing a final answer that coherently integrates multiple step results. These calls happen once per round (or once total for synthesis), so their higher per-token cost is amortized.
+Le LLM intelligent gère les trois appels qui nécessitent le raisonnement le plus approfondi : décomposer un objectif en un plan cohérent, déterminer si le plan a atteint l’objectif et synthétiser une réponse finale intégrant de manière cohérente les résultats de plusieurs étapes. Ces appels ont lieu une fois par tour (ou une seule fois au total pour la synthèse), de sorte que leur coût par token plus élevé est amorti.
 
-The general LLM handles step execution by default — each DAG step's ReAct loop runs on the general model unless the planner explicitly assigns a different `model_hint`. The fast LLM is reserved for steps tagged `model_hint="fast"` (simple lookups, format conversions) and for infrastructure calls (context compaction, history summarization). The reasoning LLM is used for steps tagged `model_hint="reasoning"` and for domain-escalated ReAct tasks (see [Domain-aware routing](#domain-aware-routing)).
+Le LLM généraliste gère par défaut l’exécution des étapes — la boucle ReAct de chaque étape du DAG s’exécute sur le modèle généraliste, sauf si le planificateur attribue explicitement une autre valeur à `model_hint`. Le LLM rapide est réservé aux étapes marquées `model_hint="fast"` (recherches simples, conversions de format) ainsi qu’aux appels d’infrastructure (compaction du contexte, résumé de l’historique). Le LLM de raisonnement est utilisé pour les étapes marquées `model_hint="reasoning"` et pour les tâches ReAct avec escalade selon le domaine (voir [Routage tenant compte du domaine](#domain-aware-routing)).
 
-**Per-step override.** The `model_hint` field on each `PlanStep` controls which LLM runs that step. When `model_hint` is `null`, the executor uses the general model. When it is `"fast"`, the executor uses the fast LLM via the model registry. When it is `"reasoning"`, the executor uses the reasoning LLM. The planner is instructed to set `"fast"` for deterministic tasks, `null` for standard reasoning, and `"reasoning"` for deep analysis — but it can also be set to any custom role registered in the `ModelRegistry`. Model resolution happens **once per step** via `_resolve_agent()` immediately before that step's ReAct loop begins — all iterations within the step (tool selection, the ReAct loop) use the same resolved LLM; ContextGuard compaction uses the fast LLM. The model never changes mid-step.
+**Remplacement par étape.** Le champ `model_hint` de chaque `PlanStep` contrôle le LLM qui exécute cette étape. Lorsque `model_hint` vaut `null`, l’exécuteur utilise le modèle généraliste. Lorsqu’il vaut `"fast"`, l’exécuteur utilise le LLM rapide via le registre de modèles. Lorsqu’il vaut `"reasoning"`, l’exécuteur utilise le LLM de raisonnement. Le planificateur doit définir `"fast"` pour les tâches déterministes, `null` pour le raisonnement standard et `"reasoning"` pour les analyses approfondies — mais cette valeur peut également être définie sur n’importe quel rôle personnalisé enregistré dans le `ModelRegistry`. La résolution du modèle a lieu **une fois par étape** via `_resolve_agent()` immédiatement avant le début de la boucle ReAct de cette étape — toutes les itérations de l’étape (sélection des outils, boucle ReAct) utilisent le même LLM résolu ; la compaction effectuée par ContextGuard utilise le LLM rapide. Le modèle ne change jamais en cours d’étape.
 
-**Budget independence.** Each LLM role has an independent context budget, computed from its model configuration. DAG step execution uses the resolved step model's budget (general by default); planning and analysis calls use the smart LLM's budget. This is important because operators often pair a large-context model (128K+) for planning with different models for step execution. For details on how budgets are computed, see [Context Management — Budget Configuration](/architecture/context-management#layer-5--budget-configuration).
+**Indépendance des budgets.** Chaque rôle de LLM dispose d’un budget de contexte indépendant, calculé à partir de sa configuration de modèle. L’exécution des étapes du DAG utilise le budget du modèle résolu pour l’étape (le modèle généraliste par défaut) ; les appels de planification et d’analyse utilisent le budget du LLM intelligent. Cela est important, car les opérateurs associent souvent un modèle doté d’un contexte étendu (128K ou plus) à la planification, et utilisent d’autres modèles pour l’exécution des étapes. Pour plus de détails sur le calcul des budgets, voir [Gestion du contexte — Configuration du budget](/architecture/context-management#layer-5--budget-configuration).

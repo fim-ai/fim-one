@@ -10,34 +10,32 @@ Ils sont intentionnellement orthogonaux à la porte de permission d'outil exista
 `core/security/*` — les garde-fous inspectent *ce qui est dit*, non *ce qui est
 exécuté*.
 
-## The three layers
+## Les trois couches
 
-| Layer        | Owner                          | What it gates                              |
-| ------------ | ------------------------------ | ------------------------------------------ |
-| Permission   | `core/hooks/*`                 | Whether a specific tool call may execute   |
-| Security     | `core/security/*`              | Credentials, SSRF, MCP authentication      |
-| **Guardrail** | `core/agent/guardrail.py`     | Content of user input and model output     |
+| Couche       | Responsable                    | Ce qu’elle contrôle                         |
+| ------------ | ------------------------------ | ------------------------------------------- |
+| Permissions  | `core/hooks/*`                 | Si un appel d’outil spécifique peut être exécuté |
+| Sécurité     | `core/security/*`              | Identifiants, SSRF, authentification MCP   |
+| **Garde-fou** | `core/agent/guardrail.py`     | Contenu de l’entrée utilisateur et de la sortie du modèle |
 
-A turn passes through all three independently:
+Un tour passe indépendamment par ces trois couches :
 
-* Input guardrails run **before any LLM call**, so a tripwire aborts the
-  turn without spending tokens.
-* The permission gate runs **after** the model decides which tool to invoke.
-* Security checks run **inside** each connector / provider integration.
-* Output guardrails run **after** the agent has produced its final answer.
-  When the answer is streamed token by token, the check runs once the
-  stream completes, so text may already be on screen when the tripwire
-  fires.
+* Les garde-fous d’entrée s’exécutent **avant tout appel LLM**, de sorte qu’un déclencheur interrompt le tour sans consommer de tokens.
+* Le contrôle des permissions s’exécute **après** que le modèle a décidé quel outil appeler.
+* Les vérifications de sécurité s’exécutent **au sein de chaque intégration de connecteur ou de fournisseur**.
+* Les garde-fous de sortie s’exécutent **après** que l’agent a produit sa réponse finale.
+  Lorsque la réponse est diffusée token par token, la vérification s’exécute une fois le flux terminé ; du texte peut donc déjà être affiché à l’écran lorsque le déclencheur se déclenche.
 
-## Built-in guardrails
+IMPORTANT : <!--CODE_BLOCK_N--> les espaces réservés représentent des blocs de code préextraits. Préservez chaque espace réservé exactement tel quel. Ne les traduisez pas, ne les modifiez pas et ne les supprimez pas.
 
-| Name           | Side    | Behaviour |
-| -------------- | ------- | --------- |
-| `jailbreak`    | input   | Regex-based detector for known prompt-override phrases ("ignore previous instructions", DAN, developer-mode, etc.). Enabled by default. |
-| `max_length`   | output  | Tripwires when the agent answer exceeds `FIM_GUARDRAIL_MAX_OUTPUT_CHARS` (default 50 000 chars). Disabled by default. |
+## Garde-fous intégrés
 
-When a tripwire fires, the chat stream emits a structured
-`guardrail_tripwired` Server-Sent Event:
+| Nom           | Côté    | Comportement |
+| -------------- | ------- | ----------- |
+| `jailbreak`    | entrée   | Détecteur basé sur des expressions régulières pour les formulations connues visant à remplacer les instructions du prompt (« ignore previous instructions », DAN, mode développeur, etc.). Activé par défaut. |
+| `max_length`   | sortie   | Se déclenche lorsque la réponse de l’agent dépasse `FIM_GUARDRAIL_MAX_OUTPUT_CHARS` (50 000 caractères par défaut). Désactivé par défaut. |
+
+Lorsqu’un seuil se déclenche, le flux de chat émet un événement Server-Sent `guardrail_tripwired` structuré :
 
 ```json
 {
@@ -52,7 +50,7 @@ When a tripwire fires, the chat stream emits a structured
 }
 ```
 
-The frontend renders this as a "blocked" notice instead of a generic error.
+Le frontend l’affiche sous forme de notification « bloqué » au lieu d’une erreur générique.
 
 ## Configuration
 

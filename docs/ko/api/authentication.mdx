@@ -77,21 +77,22 @@ print(response.json())
 
 ### 범위
 
-범위는 API 키가 액세스할 수 있는 항목을 제한합니다. 범위를 설정하지 않으면 키는 전체 액세스 권한을 가집니다.
+범위는 API 키가 액세스할 수 있는 대상을 제한합니다. 범위를 설정하지 않으면 키에 모든 액세스 권한이 부여됩니다.
 
-범위가 있는 키는 해당 범위에서 허용하는 엔드포인트만 호출할 수 있습니다. 다른 모든 엔드포인트는 `/api/me/api-keys` 아래의 API 키 관리를 포함하여 `403`으로 응답하며, 이는 범위가 없는 키 또는 로그인된 세션이 필요합니다. 키는 자신의 범위보다 더 넓은 범위를 가진 키를 생성할 수 없습니다.
+범위가 있는 키는 해당 범위에서 허용하는 엔드포인트만 호출할 수 있습니다. 그 외의 모든 엔드포인트는 `403`을 반환합니다. 여기에는 `/api/me/api-keys`의 API 키 관리도 포함되며, 이 작업에는 범위가 없는 키 또는 로그인된 세션이 필요합니다. 키는 자신의 범위보다 더 광범위한 범위의 키를 생성할 수 없습니다.
 
 사용 가능한 범위:
 
-| 범위 | 허용 사항 |
+| 범위 | 허용되는 작업 |
 |-------|--------|
-| `chat` | POST /api/react, POST /api/dag, POST /api/auto, POST /api/chat/ticket, POST /api/chat/inject, POST /api/chat/inject/recall, POST /api/chat/resume, 및 GET/POST /api/conversations, GET/PATCH/DELETE /api/conversations/`{id}` |
+| `chat` | POST /api/react, POST /api/dag, POST /api/auto, POST /api/chat/ticket, POST /api/chat/inject, POST /api/chat/inject/recall, POST /api/chat/resume, POST /api/chat/stop 및 GET/POST /api/conversations, GET/PATCH/DELETE /api/conversations/`{id}`, GET /api/conversations/`{id}`/events, GET /api/conversations/`{id}`/active-turn |
 | `agents` | GET /api/agents, GET /api/agents/`{id}` |
+| `agents:invoke` | 게시된 API(POST /api/v1/agents/`{id}`/invoke, /invoke/stream, /invoke/async; /api/v1/workflows/`{id}`에도 동일하게 적용; GET /api/v1/runs/`{run_id}`, POST /api/v1/runs/`{run_id}`/cancel) 및 MCP 엔드포인트 /api/mcp |
 | `kb` | GET /api/knowledge-bases, POST /api/knowledge-bases/`{id}`/retrieve |
 | `connectors` | /api/connectors 아래의 모든 항목 |
-| `admin` | /api/admin 아래의 모든 항목 (키의 소유자는 관리자여야 함) |
+| `admin` | /api/admin 아래의 모든 항목(키 소유자는 관리자여야 함) |
 
-범위가 있는 키 생성:
+범위를 사용하여 키 생성:
 
 ```bash
 curl -X POST https://your-domain.com/api/me/api-keys \
@@ -103,12 +104,12 @@ curl -X POST https://your-domain.com/api/me/api-keys \
   }'
 ```
 
-## JWT Tokens
+## JWT 토큰
 
-JWT tokens are short-lived and issued at login. They're used for:
+JWT 토큰은 수명이 짧으며 로그인 시 발급됩니다. 다음 용도로 사용됩니다.
 
-- **SSE Streaming Endpoints**: Pass tokens in the request body for `/api/react`, `/api/dag` and `/api/auto`
-- **Portal Session**: Frontend authentication
+- **SSE 스트리밍 엔드포인트**: `/api/react`, `/api/dag` 및 `/api/auto`에 대한 요청 본문에 토큰 전달
+- **포털 세션**: 프런트엔드 인증
 
 ### JWT 토큰 가져오기
 
@@ -135,9 +136,9 @@ curl -X POST https://your-domain.com/api/auth/login \
 }
 ```
 
-### Two-factor authentication
+### 2단계 인증
 
-When the account has two-factor authentication enabled, sign-in does not return tokens. `POST /api/auth/login` and `POST /api/auth/login-with-code` answer with a short-lived temporary token instead:
+계정에 2단계 인증이 활성화되어 있으면 로그인 시 토큰이 반환되지 않습니다. `POST /api/auth/login` 및 `POST /api/auth/login-with-code`는 대신 짧은 기간 동안만 유효한 임시 토큰으로 응답합니다.
 
 ```json
 {
@@ -146,7 +147,7 @@ When the account has two-factor authentication enabled, sign-in does not return 
 }
 ```
 
-Send it with the TOTP code (or a backup code) to finish signing in. The response is the same token payload as a normal login:
+로그인을 완료하려면 TOTP 코드(또는 백업 코드)와 함께 임시 토큰을 전송합니다. 응답은 일반 로그인과 동일한 토큰 페이로드입니다.
 
 ```bash
 curl -X POST https://your-domain.com/api/auth/login/verify-2fa \
@@ -157,11 +158,11 @@ curl -X POST https://your-domain.com/api/auth/login/verify-2fa \
   }'
 ```
 
-The temporary token is valid for 5 minutes. Signing in through an OAuth provider (GitHub, Google, Discord, Feishu) stops at the same step: the callback hands the browser a 2FA challenge instead of tokens. After 5 incorrect codes within 15 minutes for the same account, the endpoint answers `429` with `error_code` `2fa_too_many_attempts`; starting a new sign-in does not reset the count.
+임시 토큰은 5분 동안 유효합니다. OAuth 제공업체(GitHub, Google, Discord, Feishu)를 통한 로그인도 동일한 단계에서 중단됩니다. 콜백은 토큰 대신 브라우저에 2FA 챌린지를 전달합니다. 동일한 계정에 대해 15분 이내에 코드를 5회 잘못 입력하면 엔드포인트는 `error_code`가 `2fa_too_many_attempts`인 `429`로 응답합니다. 새 로그인을 시작해도 횟수는 초기화되지 않습니다.
 
-### Using JWT for Streaming
+### 스트리밍에 JWT 사용
 
-For SSE endpoints, include the token in the request body. The field accepts a JWT access token or an API key (a scoped key needs the `chat` scope):
+SSE 엔드포인트의 경우 요청 본문에 토큰을 포함합니다. 이 필드에는 JWT 액세스 토큰 또는 API 키를 사용할 수 있습니다(범위가 지정된 키에는 `chat` 범위가 필요함).
 
 ```bash
 curl -X POST https://your-domain.com/api/react \
@@ -172,7 +173,7 @@ curl -X POST https://your-domain.com/api/react \
   }'
 ```
 
-Or from JavaScript using `fetch` with a readable stream (the endpoint is POST-only, so native `EventSource` which only supports GET cannot be used):
+또는 읽을 수 있는 스트림과 함께 JavaScript의 `fetch`를 사용할 수 있습니다(엔드포인트는 POST만 지원하므로 GET만 지원하는 기본 `EventSource`는 사용할 수 없음).
 
 ```javascript
 const response = await fetch("https://your-domain.com/api/react", {
@@ -258,11 +259,11 @@ curl -X POST https://your-domain.com/api/auth/refresh \
 
 키별 속도 제한은 향후 릴리스에서 계획되어 있습니다. 현재는 적용되는 키별 요청 제한이 없습니다.
 
-## Troubleshooting
+## 문제 해결
 
-Every error response has the shape `{"detail", "error_code", "error_args"}`. Errors raised while checking the `Authorization` header carry `error_code: null`; tell them apart by the status code and `detail`.
+모든 오류 응답은 `{"detail", "error_code", "error_args"}` 형식입니다. `Authorization` 헤더를 확인하는 동안 발생한 오류에는 `error_code: null`이 포함됩니다. 상태 코드와 `detail`을 사용하여 이러한 오류를 구분하세요.
 
-### Invalid Token Error
+### 잘못된 토큰 오류
 
 ```json
 {
@@ -272,14 +273,14 @@ Every error response has the shape `{"detail", "error_code", "error_args"}`. Err
 }
 ```
 
-**Causes** (`401`; `detail` is `Invalid token`, `Invalid API key`, `API key is disabled` or `API key has expired`):
-- API key prefix is wrong (must start with `fim_`)
-- Token is malformed or corrupted
-- API key has been deleted, disabled, or is past its expiration date
+**원인** (`401`; `detail`이 `Invalid token`, `Invalid API key`, `API key is disabled` 또는 `API key has expired`인 경우):
+- API 키 접두사가 잘못됨(`fim_`으로 시작해야 함)
+- 토큰 형식이 잘못되었거나 손상됨
+- API 키가 삭제되었거나 비활성화되었거나 만료일이 지남
 
-**Solution**: Verify your token format and re-generate if necessary
+**해결 방법**: 토큰 형식을 확인하고 필요한 경우 다시 생성하세요
 
-### Unauthorized Error
+### 인증되지 않은 오류
 
 ```json
 {
@@ -289,13 +290,13 @@ Every error response has the shape `{"detail", "error_code", "error_args"}`. Err
 }
 ```
 
-**Causes** (`401`):
-- Token is missing from the request body (SSE endpoints return the body above)
-- No `Authorization` header provided (other endpoints answer `Not authenticated` with `error_code: null`)
+**원인** (`401`):
+- 요청 본문에 Token이 없음 (SSE 엔드포인트는 위의 본문을 반환함)
+- `Authorization` 헤더가 제공되지 않음 (다른 엔드포인트는 `error_code: null`과 함께 `Not authenticated`로 응답함)
 
-**Solution**: Include a valid token in every request
+**해결 방법**: 모든 요청에 유효한 Token을 포함합니다
 
-### Forbidden Error
+### 금지된 오류
 
 ```json
 {
@@ -305,16 +306,16 @@ Every error response has the shape `{"detail", "error_code", "error_args"}`. Err
 }
 ```
 
-**Causes** (`403`):
-- API key has scoped access and lacks the required scope (`api_key_scope_denied`)
-- The client address is refused by the instance's IP rules (`ip_not_allowed`, see below)
-- The account is disabled (`detail`: `Account disabled`) or lacks the role the endpoint needs
+**원인** (`403`):
+- API key에 범위가 지정되어 있고 필요한 범위가 없음 (`api_key_scope_denied`)
+- 클라이언트 주소가 인스턴스의 IP 규칙에 의해 거부됨 (`ip_not_allowed`, 아래 참조)
+- 계정이 비활성화되었거나 (`detail`: `Account disabled`) 엔드포인트에 필요한 역할이 없음
 
-**Solution**: Use a key with the appropriate scope or increase key privileges
+**해결 방법**: 적절한 범위가 지정된 키를 사용하거나 키 권한을 높이세요
 
-### IP Rules
+### IP 규칙
 
-Administrators can restrict API access by client address under admin **Security → IP Rules**. A request from an address that matches a deny rule, or that matches no allow rule when allow rules exist, is refused before authentication:
+관리자는 관리자 **Security → IP Rules**에서 클라이언트 주소별 API 액세스를 제한할 수 있습니다. 거부 규칙과 일치하는 주소에서 전송된 요청 또는 허용 규칙이 존재할 때 어떤 허용 규칙과도 일치하지 않는 요청은 인증 전에 거부됩니다:
 
 ```json
 {
@@ -324,9 +325,9 @@ Administrators can restrict API access by client address under admin **Security 
 }
 ```
 
-`/api/version`, `/api/webhooks/` and CORS preflight requests are exempt. Behind a reverse proxy the instance must be told which proxy to trust (`FORWARDED_ALLOW_IPS`), otherwise every request appears to come from the proxy; see [Environment Variables](/configuration/environment-variables#platform).
+`/api/version`, `/api/webhooks/` 및 CORS 프리플라이트 요청은 예외입니다. 역방향 프록시 뒤에서 실행되는 경우 인스턴스에 신뢰할 프록시(`FORWARDED_ALLOW_IPS`)를 지정해야 합니다. 그렇지 않으면 모든 요청이 프록시에서 온 것으로 표시됩니다. 자세한 내용은 [환경 변수](/configuration/environment-variables#platform)를 참조하세요.
 
-### Expired Token
+### 만료된 Token
 
 ```json
 {
@@ -336,9 +337,9 @@ Administrators can restrict API access by client address under admin **Security 
 }
 ```
 
-On the SSE endpoints, which read the token from the request body, the same condition returns `error_code` `token_expired`.
+요청 본문에서 token을 읽는 SSE 엔드포인트에서는 동일한 조건에 대해 `error_code`가 `token_expired`로 반환됩니다.
 
-**Solution**: Use the refresh token to get a new access token:
+**해결 방법**: refresh token을 사용하여 새 액세스 token을 가져옵니다.
 
 ```bash
 curl -X POST https://your-domain.com/api/auth/refresh \
@@ -396,10 +397,10 @@ curl -H "Authorization: Bearer $FIM_API_KEY" \
   "$FIM_API_BASE_URL/agents"
 ```
 
-## Support
+## 지원
 
-For authentication issues:
+인증 문제가 발생한 경우:
 
-- Check the [API Overview](/api/overview) for response format details
-- Check that a token is still accepted with `GET /api/auth/me`
-- Contact support if you believe a key has been compromised
+- 응답 형식에 대한 자세한 내용은 [API 개요](/api/overview)를 확인하세요.
+- `GET /api/auth/me`를 사용하여 토큰이 여전히 허용되는지 확인하세요.
+- 키가 손상되었다고 생각되면 지원팀에 문의하세요.

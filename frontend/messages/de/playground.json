@@ -211,5 +211,7 @@
   },
   "imagesNotReadable": "Das ausgewählte Modell kann keine Bilder lesen. Es erhält nur den Dateinamen.",
   "sendButton": "Senden",
-  "stopButton": "Stopp"
+  "stopButton": "Stopp",
+  "keepRunning": "Weiterlaufen, wenn ich die Seite verlasse",
+  "keepRunningHint": "Die Aufgabe wird fortgesetzt, nachdem Sie die Seite geschlossen haben oder die Verbindung verloren wurde. Kehren Sie zur Unterhaltung zurück, um den Fortschritt zu sehen, und stoppen Sie sie mit der Stopptaste."
 }

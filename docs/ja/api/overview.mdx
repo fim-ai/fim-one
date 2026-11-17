@@ -1,16 +1,16 @@
 ---
 title: "API概要"
 icon: "book-open"
-description: "FIM One REST APIの開始"
+description: "FIM One REST APIを使い始める"
 ---
 
 <Info>
-API リファレンスドキュメントは現在**英語のみ**で利用可能です。このページを別の言語で表示している場合は、英語版に切り替えてください。左側のサイドバーに完全なAPIエンドポイントリストが表示されます。
+APIリファレンスのドキュメントは現在、**英語のみ**で提供されています。このページを別の言語で表示している場合は、英語版に切り替えてください — 完全なAPIエンドポイントの一覧が左側のサイドバーに表示されます。
 </Info>
 
-FIM One は、AI 智能体、会話、ナレッジベースなどへのプログラマティックアクセスのための REST API を提供します。
+FIM Oneは、AIエージェント、会話、ナレッジベースなどにプログラムからアクセスするためのREST APIを提供します。
 
-## ベースURL
+## ベース URL
 
 ```
 https://your-domain.com/api
@@ -18,20 +18,20 @@ https://your-domain.com/api
 
 ## 認証
 
-すべてのAPI リクエストは、APIキーまたはJWTトークンを使用した認証が必要です。
+すべての API リクエストには、API キーまたは JWT トークンによる認証が必要です。
 
-### APIキーの使用
+### API キーを使用する
 
-`Authorization`ヘッダーにAPIキーを含めます：
+`Authorization` ヘッダーに API キーを含めます：
 
 ```bash
 curl -H "Authorization: Bearer fim_your_api_key_here" \
   https://your-domain.com/api/agents
 ```
 
-### Using JWT Token
+### JWTトークンの使用
 
-The SSE streaming endpoints (`/api/react`, `/api/dag` and `/api/auto`) read the token from the request body, not from the `Authorization` header. The value can be a JWT access token or an API key:
+SSEストリーミングエンドポイント（`/api/react`、`/api/dag`、`/api/auto`）は、`Authorization` ヘッダーではなく、リクエストボディからトークンを読み取ります。値にはJWTアクセストークンまたはAPIキーを指定できます。
 
 ```json
 {
@@ -40,13 +40,13 @@ The SSE streaming endpoints (`/api/react`, `/api/dag` and `/api/auto`) read the 
 }
 ```
 
-See [Authentication](/api/authentication) for detailed setup instructions.
+詳細な設定手順については、[Authentication](/api/authentication)を参照してください。
 
 ## レスポンス形式
 
-### Success Response
+### 成功レスポンス
 
-Most endpoints that return a single resource or an acknowledgement wrap it in this structure (list endpoints and the sign-in endpoints return their payload directly):
+単一のリソースまたは確認応答を返すほとんどのエンドポイントでは、次の構造でラップされます（リストエンドポイントとサインインエンドポイントでは、ペイロードが直接返されます）。
 
 ```json
 {
@@ -59,9 +59,9 @@ Most endpoints that return a single resource or an acknowledgement wrap it in th
 }
 ```
 
-### Error Response
+### エラーレスポンス
 
-Error responses carry a human-readable `detail`, a machine-readable `error_code` (`null` for a few generic errors), and `error_args` with values for the message:
+エラーレスポンスには、人間が読める `detail`、機械可読な `error_code`（一部の一般的なエラーでは `null`）、およびメッセージの値を含む `error_args` が含まれます。
 
 ```json
 {
@@ -71,9 +71,9 @@ Error responses carry a human-readable `detail`, a machine-readable `error_code`
 }
 ```
 
-### ページネーション付きレスポンス
+### ページネーションされたレスポンス
 
-リストエンドポイントはページネーション付きの結果を返します:
+一覧エンドポイントはページネーションされた結果を返します：
 
 ```json
 {
@@ -88,28 +88,28 @@ Error responses carry a human-readable `detail`, a machine-readable `error_code`
 }
 ```
 
-## Streaming (Server-Sent Events)
+## ストリーミング（Server-Sent Events）
 
-Chat endpoints (`POST /api/react`, `POST /api/dag` and `POST /api/auto`) return Server-Sent Events for real-time streaming. Each event has a `type` field indicating its content:
+チャットエンドポイント（`POST /api/react`、`POST /api/dag`、`POST /api/auto`）は、リアルタイムストリーミング用の Server-Sent Events を返します。各イベントには、その内容を示す `type` フィールドがあります。
 
-| Event Type | Description |
+| イベントタイプ | 説明 |
 |-----------|-------------|
-| `step` | ReAct reasoning step (tool calls, thinking). For models with extended thinking (Claude, o-series, DeepSeek-R1), includes real-time `thinking_delta` content during tool-decision phases |
-| `step_title` | Short generated label for a ReAct iteration (`iteration`, `title`) |
-| `step_progress` | DAG step progress (started/iteration/completed). May include `thinking_delta` content when the underlying agent streams reasoning tokens |
-| `phase` | Pipeline phase transition (selecting_tools/planning/executing/analyzing) |
-| `compact` | Context compaction occurred |
-| `answer` | Streamed answer text (start/delta/done) |
-| `error` | Structured terminator, sent when the monthly token quota runs out mid-answer (`code: "QUOTA_EXCEEDED"`) or the run fails. Followed by `end` |
-| `guardrail_tripwired` | A content guardrail blocked the turn (`kind`, `guardrail_name`, `reason`) |
-| `done` | Final result payload |
-| `post_processing` | Marker between `done` and `end` while follow-up suggestions are generated |
-| `suggestions` | Suggested follow-up questions (`{"items": [...]}`) |
-| `end` | Stream terminator (always last) |
+| `step` | ReAct の推論ステップ（ツール呼び出し、思考）。拡張思考に対応するモデル（Claude、o-series、DeepSeek-R1）では、ツール決定フェーズ中のリアルタイムな `thinking_delta` の内容が含まれます |
+| `step_title` | ReAct の反復に付けられる短い生成ラベル（`iteration`、`title`） |
+| `step_progress` | DAG ステップの進捗（開始／反復／完了）。基盤となるエージェントが推論トークンをストリーミングする場合、`thinking_delta` の内容が含まれることがあります |
+| `phase` | パイプラインフェーズの遷移（selecting_tools/planning/executing/analyzing） |
+| `compact` | コンテキストの圧縮が行われた |
+| `answer` | ストリーミングされる回答テキスト（開始／差分／完了） |
+| `error` | 構造化された終了イベント。回答の途中で月間 Token クォータに達した場合（`code: "QUOTA_EXCEEDED"`）または実行に失敗した場合に送信されます。後続に `end` が送信されます |
+| `guardrail_tripwired` | コンテンツガードレールによってターンがブロックされた（`kind`、`guardrail_name`、`reason`） |
+| `done` | 最終結果のペイロード |
+| `post_processing` | フォローアップ候補の生成中に、`done` と `end` の間に送信されるマーカー |
+| `suggestions` | 提案されるフォローアップ質問（`{"items": [...]}`） |
+| `end` | ストリームの終了イベント（常に最後） |
 
-The conversation title is generated in the background after `end`; read it from `GET /api/conversations/{id}`.
+会話のタイトルは `end` の後にバックグラウンドで生成されます。`GET /api/conversations/{id}` から取得してください。
 
-### Example SSE Stream
+### SSEストリームの例
 
 ```
 event: step
@@ -131,9 +131,9 @@ event: end
 data: {}
 ```
 
-### Cursor-based resume
+### Cursorベースの再開
 
-Every persisted SSE event is sent as `{"cursor": <int>, "data": {...}}`; the cursor increases monotonically within the assistant turn. Clients should track the highest cursor seen. When the connection drops mid-turn (network error, proxy timeout, server restart), the client can re-subscribe without re-running the agent:
+永続化されたすべてのSSEイベントは `{"cursor": <int>, "data": {...}}` として送信されます。cursorはアシスタントターン内で単調増加します。クライアントは、受信した中で最も大きいcursorを追跡する必要があります。接続がターンの途中で切断された場合（ネットワークエラー、プロキシのタイムアウト、サーバーの再起動など）、エージェントを再実行せずにクライアントは再サブスクライブできます。
 
 ```http
 POST /api/chat/resume
@@ -146,26 +146,111 @@ Authorization: Bearer <jwt>
 }
 ```
 
-The response is an SSE stream that replays cached events with `cursor > 42` and ends with a terminal `event: resume_done` frame. Pass `cursor: -1` to request a full replay from the beginning.
+レスポンスは、`cursor > 42` のキャッシュ済みイベントを再生するSSEストリームで、最後に終端 `event: resume_done` フレームが送信されます。最初から完全に再生するには、`cursor: -1` を渡します。
 
-Error responses:
-- `404 conversation_not_found` — conversation id is invalid or not owned by the authenticated user
-- `404 no_recent_assistant_message` — conversation has no persisted assistant turn to resume from (e.g., a brand-new conversation with no user messages yet)
-- `400 invalid_cursor` — cursor is not a non-negative integer or `-1`
+エラーレスポンス:
+- `404 conversation_not_found` — conversation idが無効であるか、認証済みユーザーの所有ではありません
+- `404 no_recent_assistant_message` — 会話に再開元となる永続化されたアシスタントターンがありません（例: ユーザーメッセージがまだない新規会話）
+- `400 invalid_cursor` — cursorが0以上の整数でも `-1` でもありません
 
-The reference frontend implementation (`useSseResume` hook in the playground) auto-retries network disconnects with exponential backoff (300ms → 1s → 3s, max 3 attempts) and distinguishes user-initiated abort from network error to avoid unintended reconnects. See the `playground-page.tsx` integration for the full pattern.
+### 実行を継続するターン
+
+`"keep_running": true` を `/api/react`、`/api/dag`、または `/api/auto` のリクエストボディに指定して開始したターン（`conversation_id` が必要で、指定しない場合は `422` でリクエストが拒否されます）は、クライアントが切断しても実行を継続し、メッセージとイベントは通常どおり保存されます。指定しない場合、切断すると従来どおりターンがキャンセルされます。会話に紐づくすべてのターンは、レスポンスヘッダー `X-Turn-Id` にその ID を含めます。実行を継続するターンは、その会話内で単独で実行されます。実行中に別のターンを開始すると `409 turn_already_running` で拒否され、会話内の別のターンが実行中の場合は、それ自体が拒否されます。1 ユーザーにつき、同時に実行を継続できるターンは最大 5 件（`CHAT_MAX_BACKGROUND_TURNS_PER_USER`）です。6 件目は `429 too_many_background_turns` で拒否されます。
+
+- `GET /api/conversations/{id}/active-turn` は、`{"running": bool, "turn": {...}}` を返します。実行中のターンについて、`turn_id`、`mode`、`keep_running` が含まれます。会話内でクライアントに紐づく 2 つのターンが実行されている場合は、後から開始されたターンが示されます。
+- `POST /api/chat/resume` に `"turn_id"` を指定すると（または、会話内に実行中のターンがある場合は指定しなくても）、そのターンを追跡できます。`cursor` の後に生成されたフレーム、`event: resume_caught_up` フレーム（`{"turn_id", "replayed", "live"}`）、その後に生成されるフレーム、完了または失敗したときの `event: end`、そして最終的な `status`（`completed`、`failed`、`cancelled`、または `interrupted`）を含む `event: resume_done` が送信されます。別のサーバープロセスで実行されているターンは、その終了を待ってから送信されます（`live: false`）。そのターンがこの会話に属していない場合は `404 turn_not_found` になります。
+- `POST /api/chat/stop` に `{"conversation_id", "turn_id"?}` を指定するとそのターンを停止し、`turn_id` を指定しない場合は、どのサーバープロセスで実行されているかにかかわらず、その会話の実行中のすべてのターンを停止します。レスポンスは `{"stopped": true, "turn_ids": [...]}` です。停止された各ターンは `cancelled` として終了し、イベントログの `turn.ended` には `cancelled` の理由が記録され、`chat.turn_cancelled` 監査レコードが書き込まれます。停止処理が到達する前に完了したターンは、独自の終了状態を維持し、一覧には含まれません。何も停止されなかった場合は `404 no_active_execution` になります。
+
+各ターンには `turn.ended` が必ず 1 件だけ記録されます。これはレコードを閉じたプロセスによって書き込まれ、ターンのレコード、ログ、監査レコードは終了状態について一致します。プラットフォーム自体がターンを終了する場合もあり、その場合は `closed_because` とともに `interrupted` として終了し、`chat.turn_closed` 監査レコードが記録されます。サーバープロセスがターンを閉じずに停止した場合は `process_lost` となり、次回のスイープで検出されます（最長でも数分後、`CHAT_TURN_STALE_SECONDS`）。サーバーがシャットダウンした場合は `server_stopped`、ユーザーが無効化された場合は `user_disabled`、そのエージェントが無効化、非公開化、または購読解除された場合は `agent_unavailable` です。また、実行を継続するターンが `CHAT_BACKGROUND_TURN_MAX_SECONDS`（デフォルトでは開始から 60 分）を超えた場合、またはクライアントに紐づくターンが、接続を維持しているものの何も読み取らないクライアントを `CHAT_TURN_UNREAD_MAX_SECONDS`（デフォルト 5 分）を超えて待機した場合は `time_limit` になります。クライアントが読み取りを続けているターンには時間制限はありません。サーバーのシャットダウン時（イメージ内では、エントリーポイントがコンテナの停止シグナルを API と Web サーバーに転送します）は、開いているストリームの待機を 5 秒後に停止し、その後ターンを停止します。別のサーバープロセスから閉じられたターンでは、実行していたプロセスが終了を認識する前に、`turn.ended` の後へいくつかのイベントが記録されることがあります。`GET /api/conversations/{id}/events` は、ターンの `turn.ended` より後にあるイベントを除外します（`next_after_seq` はそれらを越えて進みます）。ログを読む他の処理も同様にする必要があります。この方法で終了したターンは継続されないため、メッセージを再送信してください。実行を継続するターンに対してクライアントが 2,000 フレームを超えて遅れると、そのストリームは終了します。その場合は `/chat/resume` を通じてターンを再度追跡します。ターンのレコードは、ターン終了から 30 日後に削除されます。
+
+リファレンスフロントエンド実装（playground の `useSseResume` フック）は、指数バックオフ（300 ミリ秒 → 1 秒 → 3 秒、最大 3 回の試行）でネットワーク切断を自動的に再試行し、意図しない再接続を避けるために、ユーザーによる中止とネットワークエラーを区別します。完全なパターンについては、`playground-page.tsx` の統合を参照してください。
 
 <Note>
-Resume is stateless — it replays from the assistant message's stored `sse_events` array. If the agent's turn was interrupted before any assistant message was persisted (e.g., a crash before `done`), the dangling `tool_use` block is auto-repaired by `DbMemory._repair_dangling_tool_calls` on the next turn. Synthetic `tool_result` rows are persisted with `metadata_.synthetic=true` and `metadata_.reason="interrupted"` for audit.
+Resume はステートレスです。アシスタントメッセージに保存された `sse_events` 配列から再生します。エージェントのターンがアシスタントメッセージを永続化する前に中断された場合（たとえば `done` の前にクラッシュした場合）、次のターンで `DbMemory._repair_dangling_tool_calls` によって孤立した `tool_use` ブロックが自動的に修復されます。合成された `tool_result` 行は、監査用に `metadata_.synthetic=true` および `metadata_.reason="interrupted"` として永続化されます。
 </Note>
 
-## Business References
+## 公開済みのエージェントとワークフロー
 
-A system that embeds FIM One can tag each conversation with the id of the business object it is about, such as a contract number or a ticket id, and later reopen the latest conversation for that object.
+ポータルで使用できるすべてのエージェントとワークフロー（自分で作成したもの、組織または部門と共有されているもの、購読したもののうち、公開され有効化されているもの）は、安定したエンドポイント経由で呼び出せます。呼び出しは API key の所有者として実行されます。つまり、その所有者のクォータ、使用記録（エントリ `api`）、およびポータルのチャットと同じ同時実行数の制限が適用されます。スコープ付きの key には `agents:invoke` が必要です。エージェントの設定ページでは、これらの呼び出しがツールバーメニューの **アクセス** に表示されます。ワークフローの場合は **API と MCP へのアクセス** に表示されます。
 
-- `business_ref` is optional text. It is normalized to Unicode NFC, then surrounding whitespace is trimmed; an empty value means no reference. A value longer than 200 characters after normalization, or one containing control characters (C0 or C1), zero-width or other format characters, or the line and paragraph separators U+2028 and U+2029, is refused with `422` (`invalid_business_ref` for query parameters). The value is otherwise stored as given: it is not unique, not interpreted, and never passed to the model.
-- Filters and lookups match exactly and case-sensitively, after the same NFC normalization: `HT-1` does not find `ht-1`, while a reference sent in decomposed form finds the one stored in composed form.
-- A reference belongs to the conversation's owner. Filters and lookups only ever consider the caller's own conversations, and administrator lists and exports do not show it. The administrators' full backup (`GET /api/admin/export/full-backup`) leaves it out, so anything rebuilt from that backup has no references. The owner's data export (`GET /api/auth/me/export`) includes it.
+| エンドポイント | 内容 |
+|----------|--------------|
+| `POST /api/v1/agents/{id}/invoke` | 1ターンを実行し、`{"run_id", "conversation_id", "status", "answer", "error_code", "usage"}` で応答します |
+| `POST /api/v1/agents/{id}/invoke/stream` | サーバー送信イベントとして同じターンを実行します（チャットストリームのイベント、`X-Turn-Id`、`X-Conversation-Id` ヘッダー） |
+| `POST /api/v1/agents/{id}/invoke/async` | ターンを受け付け、`{"run_id", "status": "running", "conversation_id", "status_url"}` とともに `202` を返します。ターンは接続なしで実行されます |
+| `POST /api/v1/workflows/{id}/invoke` (`/stream`, `/async`) | ワークフローに対して同じ処理を行います。Start ステップには `{"inputs": {...}}` を指定し、同期応答には `outputs` が含まれます |
+| `GET /api/v1/runs/{run_id}` | 自分の実行の1つを取得します。`status`（`running`、`completed`、`failed`、`cancelled`、`interrupted`。ワークフローが承認ステップで停止している場合は `waiting`）、完了後の `answer` または `outputs`、`started_at`、`ended_at` が含まれます |
+| `POST /api/v1/runs/{run_id}/cancel` | 実行中の実行を停止します。終了後は `409 run_already_finished` になります |
+
+エージェントの本文は `{"input": "...", "conversation_id": "..."}` です。`conversation_id` を指定しない場合、呼び出しごとにエージェントの新しい会話が開始されます。この会話はポータルでも確認できます。非同期ターンは、ユーザーが実行できる5つのバックグラウンドターンの上限（`429 too_many_background_turns`）にカウントされ、`CHAT_BACKGROUND_TURN_MAX_SECONDS` の経過後に停止します。無効化されたワークフローは `403 workflow_inactive` で拒否されます。失敗には常に安定した `error_code` が含まれ、ステップのエラーテキストが返されることはありません。
+
+```bash
+# Run and wait
+curl -X POST https://your-domain.com/api/v1/agents/AGENT_ID/invoke \
+  -H "Authorization: Bearer $FIM_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"input": "Summarize yesterday'"'"'s tickets"}'
+
+# Submit, then poll
+curl -X POST https://your-domain.com/api/v1/agents/AGENT_ID/invoke/async \
+  -H "Authorization: Bearer $FIM_API_KEY" -H "Content-Type: application/json" \
+  -d '{"input": "Prepare the weekly report"}'
+curl https://your-domain.com/api/v1/runs/RUN_ID -H "Authorization: Bearer $FIM_API_KEY"
+```
+
+OpenAPI（抜粋。完全なスキーマは API リファレンスにあります）:
+
+```yaml
+/api/v1/agents/{agent_id}/invoke:
+  post:
+    security: [{BearerAuth: []}]
+    requestBody:
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [input]
+            properties:
+              input: {type: string, maxLength: 100000}
+              conversation_id: {type: string, nullable: true}
+    responses:
+      "200":
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                run_id: {type: string}
+                conversation_id: {type: string}
+                status: {type: string}
+                answer: {type: string, nullable: true}
+                error_code: {type: string, nullable: true}
+```
+
+### MCP エンドポイント
+
+`/api/mcp` は MCP サーバーです（ステートレスな JSON レスポンスを返す Streamable HTTP、プロトコル `2025-06-18` に対応し、`2025-03-26` と `2024-11-05` にも応答します）。ここで提供されるツールは、その MCP サーバー上で提供されるエージェントとワークフローです。所有者はアクセスダイアログで **MCP ツールとして提供** をオンに切り替えます（`PUT /api/publishing/agents/{id}` または `PUT /api/publishing/workflows/{id}` に `{"mcp_enabled": true}` を指定）。呼び出し元には、使用できるツールのみが表示されます。エージェントツールは `input` を受け取り、エージェントの返信を返します（呼び出しごとに新しい会話が開始されます）。ワークフローツールは開始ステップの入力（`input_schema`）を受け取り、出力を JSON として返します。`initialize`、`ping`、`tools/list`、`tools/call` を実装しており、`GET` と `DELETE` には `405` で応答します。`Authorization: Bearer <API key>` で認証します。使用状況は `mcp` というエントリで記録されます。
+
+```json
+{"mcpServers": {"fim-one": {"type": "http", "url": "https://your-domain.com/api/mcp",
+  "headers": {"Authorization": "Bearer fim_..."}}}}
+```
+
+### タスクセンター
+
+**Tasks** ページには、スケジュール、トリガーキー、公開API、手動またはバッチで開始したワークフローの実行と、実行中またはAPIやMCP経由で受信したチャットターンが、ステータスと時刻とともに一覧表示されます。実行中のタスクは停止でき、終了したタスクは再試行できます。再試行すると、同じ入力、または同じ会話内のバックグラウンドターンとして同じメッセージを使用して、再度送信されます。`GET /api/tasks?group=scheduled|webhook|async`、`POST /api/tasks/{id}/stop`、`POST /api/tasks/{id}/retry`（サインイン済みセッション）。
+
+### レビュー Webhook
+
+組織のレビュアーは、レビューが必要な公開リクエストを外部の承認システムに送信できます（設定 → 組織 → レビュー Webhook）。各リクエストは POST で送信され、`"<timestamp>." + body` に対する HMAC-SHA256（`X-FIM-Timestamp`、`X-FIM-Signature`）で署名され、`delivery_id` が付与されます。システムはコールバックアドレスに `{"delivery_id", "resource_type", "resource_id", "decision": "approve" | "reject", "note", "reviewer"}` で応答し、同じ方法で署名します。リソースごとに最新のリクエストのみが一度だけ応答され、署名シークレットを作成したレビュアーが引き続きレビューを管理できる場合に限られます。アドレスだけを変更した場合、シークレットとその作成者は維持されるため、レビュアーが変わるときは新しいシークレットを作成してください。Webhook の設定時点ですでにレビュー待ちになっていたリソースは送信されません。ポータルでレビューしてください。
+
+## ビジネス参照
+
+FIM Oneを組み込むシステムでは、各会話に、その会話が対象とするビジネスオブジェクトのID（契約番号やチケットIDなど）を付与し、後からそのオブジェクトに関する最新の会話を再開できます。
+
+- `business_ref` は任意のテキストです。Unicode NFCに正規化された後、前後の空白がトリミングされます。空の値は参照なしを意味します。正規化後に200文字を超える値、制御文字（C0またはC1）、ゼロ幅文字などの書式文字、あるいは行区切り文字U+2028および段落区切り文字U+2029を含む値は、`422`（クエリパラメーターの場合は `invalid_business_ref`）で拒否されます。それ以外の値は指定されたまま保存されます。値は一意ではなく、解釈もされず、モデルに渡されることもありません。
+- フィルターと検索は、同じNFC正規化の後に完全一致かつ大文字と小文字を区別して行われます。`HT-1` では `ht-1` は見つかりませんが、分解形式で送信された参照では、合成形式で保存された参照が見つかります。
+- 参照は会話の所有者に属します。フィルターと検索で対象となるのは呼び出し元自身の会話のみで、管理者向けの一覧やエクスポートには表示されません。管理者用の完全バックアップ（`GET /api/admin/export/full-backup`）には含まれないため、そのバックアップから再構築されたデータには参照がありません。所有者のデータエクスポート（`GET /api/auth/me/export`）には含まれます。
 
 ```bash
 # Start a conversation for contract HT-2026-0042
@@ -189,15 +274,15 @@ curl -X PATCH "https://your-domain.com/api/conversations/<id>" \
   -d '{"business_ref": null}'
 ```
 
-`GET /api/conversations/latest` orders by the newest message, falling back to the creation time, and considers active conversations unless `status=archived` is given. The list keeps its own order (starred first, then newest created).
+`GET /api/conversations/latest` は最新のメッセージの順に並べ、メッセージがない場合は作成時刻を使用します。`status=archived` が指定されていない限り、アクティブな会話が対象になります。リスト自体の順序（スター付きが先、その後に作成日時の新しい順）は維持されます。
 
 ## レート制限
 
-キーごとのレート制限は将来のリリースで予定されています。現在、キーごとのリクエスト制限は強制されていませんが、APIを責任を持って使用してください。
+キーごとのレート制限は、今後のリリースで予定されています。現在、キーごとに適用されるリクエスト上限はありませんが、APIは責任を持ってご利用ください。
 
 ## ページネーション
 
-リストエンドポイントはクエリパラメータを使用したページネーションをサポートしています：
+リストエンドポイントは、クエリパラメータによるページネーションをサポートしています。
 
 ```bash
 curl "https://your-domain.com/api/conversations?page=2&size=50" \
@@ -205,12 +290,12 @@ curl "https://your-domain.com/api/conversations?page=2&size=50" \
 ```
 
 パラメータ：
-- `page` (デフォルト: 1) — ページ番号、1から始まります
-- `size` (デフォルト: 20) — ページあたりのアイテム数、最大 100
+- `page`（デフォルト: 1）— ページ番号。1から開始
+- `size`（デフォルト: 20）— 1ページあたりの項目数。最大100
 
 ## タイムスタンプ
 
-すべてのタイムスタンプはUTCタイムゾーン付きのISO 8601形式です:
+すべてのタイムスタンプは、UTCタイムゾーンの ISO 8601 形式です：
 
 ```json
 {
@@ -219,52 +304,52 @@ curl "https://your-domain.com/api/conversations?page=2&size=50" \
 }
 ```
 
-## Error Codes
+## エラーコード
 
-Common error codes and their meanings:
+一般的なエラーコードとその意味：
 
-| `error_code` | HTTP Status | Meaning |
+| `error_code` | HTTPステータス | 意味 |
 |-----------|-------------|---------|
-| `authentication_required` | 401 | A streaming endpoint was called without a token in the body |
-| `token_expired` / `invalid_token` | 401 | The JWT in a streaming request has expired or is malformed |
-| `invalid_credentials` | 401 | Wrong email or password at sign-in |
-| `api_key_scope_denied` | 403 | The API key's scopes do not allow this request |
-| `ip_not_allowed` | 403 | The client address is refused by the instance's IP rules |
-| `subscription_required` | 402 | The instance is paid-only and the user has no plan |
-| `token_quota_exceeded` | 429 | The user's monthly token quota is used up |
-| `2fa_too_many_attempts` | 429 | Five incorrect two-factor codes within 15 minutes |
+| `authentication_required` | 401 | ストリーミングエンドポイントが、リクエスト本文にトークンがない状態で呼び出された |
+| `token_expired` / `invalid_token` | 401 | ストリーミングリクエストのJWTが期限切れ、または不正な形式になっている |
+| `invalid_credentials` | 401 | サインイン時のメールアドレスまたはパスワードが間違っている |
+| `api_key_scope_denied` | 403 | API keyのスコープではこのリクエストが許可されていない |
+| `ip_not_allowed` | 403 | インスタンスのIPルールによってクライアントアドレスが拒否されている |
+| `subscription_required` | 402 | インスタンスが有料プラン専用で、ユーザーにプランがない |
+| `token_quota_exceeded` | 429 | ユーザーの月間トークンクォータを使い切っている |
+| `2fa_too_many_attempts` | 429 | 15分以内に二要素認証コードを5回間違えた |
 
-Errors raised by the authentication layer for a bad `Authorization` header (`Invalid token`, `Token has expired`, `Invalid API key`, `API key is disabled`) return `401` with `error_code: null`; rely on the status code and `detail` for those. Request validation failures return `422`.
+認証レイヤーが不正な `Authorization` ヘッダーに対して発生させるエラー（`Invalid token`、`Token has expired`、`Invalid API key`、`API key is disabled`）は、`error_code: null` とともに `401` を返します。これらについては、ステータスコードと `detail` を使用してください。リクエストのバリデーションエラーは `422` を返します。
 
-## API プレイグラウンド
+## API Playground
 
-各エンドポイントページには、以下のことができるインタラクティブな API プレイグラウンドが含まれています:
+各エンドポイントのページには、次の操作ができるインタラクティブな API Playground が含まれています。
 
 - ブラウザから直接リクエストをテストする
-- 実際のレスポンスを表示する
+- 実際のレスポンスを確認する
 - 複数の言語でリクエストコードをコピーする
-- API キーで認証する
+- APIキーで認証する
 
 <Note>
-API プレイグラウンドはブラウザからリクエストを実行するため、API キーに適切な CORS パーミッションがあることを確認してください (通常、同一オリジンのリクエストではデフォルトで有効になっています)。
+API Playground はブラウザからリクエストを実行するため、APIキーに適切な CORS 権限が設定されていることを確認してください（通常、same-origin リクエストではデフォルトで有効になっています）。
 </Note>
 
-## SDK の利用可能性
+## SDKの提供状況
 
-FIM One API は完全に REST ベースですが、一般的なプログラミング言語で SDK が利用可能です (またはまもなく利用可能になります):
+FIM One APIは完全にRESTベースですが、主要な言語向けのSDKを利用できます（または近日提供予定です）。
 
-- **Python**: 近日公開予定
-- **JavaScript/TypeScript**: 近日公開予定
-- **Go**: 近日公開予定
+- **Python**: 近日提供予定
+- **JavaScript/TypeScript**: 近日提供予定
+- **Go**: 近日提供予定
 
-## Versioning
+## バージョン管理
 
-The API carries the application version, reported by `GET /api/version`. Version is not included in the URL path; breaking changes will be signaled through major version bumps and a migration period.
+API は、`GET /api/version` で返されるアプリケーションのバージョンを保持します。バージョンは URL パスには含まれません。破壊的変更はメジャーバージョンの更新によって通知され、移行期間が設けられます。
 
 ## サポート
 
-API の問題または質問については:
+API に関する問題や質問については、以下をご覧ください。
 
-- **ドキュメント**: 各エンドポイントの詳細ガイドを参照してください
-- **GitHub Issues**: バグを報告してください https://github.com/fim-ai/fim-one/issues
-- **Discord コミュニティ**: コミュニティに参加して議論してください
+- **ドキュメント**: 各エンドポイントの詳細なガイドをご覧ください
+- **GitHub Issues**: https://github.com/fim-ai/fim-one/issues でバグを報告してください
+- **Discord Community**: ディスカッションに参加するには、コミュニティにご参加ください

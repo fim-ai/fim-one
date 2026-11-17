@@ -279,13 +279,13 @@
     "dataExportSuccess": "数据导出已启动",
     "dataExportFailed": "导出数据失败",
     "bindErrorTimeout": "提供商响应超时。请重试。",
-    "sessionsPendingSecondFactor": "Awaiting second factor",
-    "securityEventsTitle": "Security Events",
-    "securityEventsDescription": "Changes to your password, two-factor authentication, sign-in providers, API keys and sessions, with where each was made from.",
-    "securityEventsEvent": "Event",
-    "securityEventsByAdministrator": "By an administrator",
-    "securityEventsNoData": "No security events yet",
-    "securityEventsLoadFailed": "Failed to load security events"
+    "sessionsPendingSecondFactor": "等待第二因素",
+    "securityEventsTitle": "安全事件",
+    "securityEventsDescription": "密码、双因素身份验证、登录提供商、API 密钥和会话的变更，以及每项变更的来源。",
+    "securityEventsEvent": "事件",
+    "securityEventsByAdministrator": "由管理员执行",
+    "securityEventsNoData": "暂无安全事件",
+    "securityEventsLoadFailed": "加载安全事件失败"
   },
   "appearance": {
     "title": "外观",
@@ -378,11 +378,11 @@
     "unentitled": "订阅以继续使用",
     "unentitledHint": "此实例需要付费套餐才能使用模型。",
     "origins": {
-      "direct_chat": "Direct Chat",
-      "workflows": "Workflows",
-      "evaluations": "Evaluations",
-      "ai_assist": "AI assist",
-      "deleted_agents": "Deleted agents"
+      "direct_chat": "直接聊天",
+      "workflows": "工作流",
+      "evaluations": "评估",
+      "ai_assist": "AI 辅助",
+      "deleted_agents": "已删除的智能体"
     }
   },
   "notifications": {

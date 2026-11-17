@@ -1,30 +1,29 @@
 ---
-title: "Xinchuang (信创) Databases"
+title: "Xinchuang (信创) 데이터베이스"
 icon: "database"
-description: "Connect FIM One to domestic Chinese databases: KingbaseES, DM8, and HighGo."
+description: "FIM One을 중국 국내 데이터베이스인 KingbaseES, DM8, HighGo에 연결합니다."
 ---
 
-FIM One's Database Connector ships five drivers: PostgreSQL, MySQL,
-KingbaseES, HighGo, and DM8. KingbaseES and HighGo speak the PostgreSQL
-wire protocol, so two of the three supported Xinchuang (信创 —
-domestically-produced software) databases work with zero extra glue;
-only DM8 (达梦) needs a vendor driver.
+FIM One의 데이터베이스 커넥터는 PostgreSQL, MySQL, KingbaseES, HighGo, DM8의
+다섯 가지 드라이버를 제공합니다. KingbaseES와 HighGo는 PostgreSQL
+와이어 프로토콜을 사용하므로, 지원되는 세 가지 Xinchuang(信创—
+중국산 소프트웨어) 데이터베이스 중 두 가지는 추가 연결 작업 없이 사용할 수
+있습니다. DM8(达梦)에만 공급업체 드라이버가 필요합니다.
 
-This guide walks through connecting each one.
+이 가이드에서는 각 데이터베이스에 연결하는 방법을 설명합니다.
 
 <Info>
-  Looking for the driver architecture? See
-  [`src/fim_one/core/tool/connector/database/drivers/`](https://github.com/fim-ai/fim-one/tree/master/src/fim_one/core/tool/connector/database/drivers).
-  Adding another driver is ~60 lines when the wire protocol is Postgres-compatible.
+  드라이버 아키텍처를 찾고 계신가요? [`src/fim_one/core/tool/connector/database/drivers/`](https://github.com/fim-ai/fim-one/tree/master/src/fim_one/core/tool/connector/database/drivers)를 참조하세요.
+  와이어 프로토콜이 Postgres와 호환되는 경우 다른 드라이버를 추가하는 데 약 60줄이면 충분합니다.
 </Info>
 
-## Support matrix
+## 지원 매트릭스
 
-| Database       | Vendor                 | Protocol                 | Driver package                 | Status    |
+| 데이터베이스 | 공급업체                 | 프로토콜                 | 드라이버 패키지                 | 상태    |
 |----------------|------------------------|--------------------------|--------------------------------|-----------|
-| KingbaseES     | 人大金仓 / Kingbase     | PostgreSQL wire protocol | `asyncpg` (ships with `[postgres]`) | Production-ready |
-| HighGo         | 瀚高 / HighGo          | PostgreSQL wire protocol | `asyncpg` (ships with `[postgres]`) | Production-ready |
-| DM8            | 达梦 / DaMeng          | Native DM protocol       | `dmPython` (vendor wheel)      | Production-ready |
+| KingbaseES     | 人大金仓 / Kingbase     | PostgreSQL 와이어 프로토콜 | `asyncpg` (`[postgres]`에 포함) | 프로덕션 준비 완료 |
+| HighGo         | 瀚高 / HighGo          | PostgreSQL 와이어 프로토콜 | `asyncpg` (`[postgres]`에 포함) | 프로덕션 준비 완료 |
+| DM8            | 达梦 / DaMeng          | 네이티브 DM 프로토콜       | `dmPython` (공급업체 wheel)      | 프로덕션 준비 완료 |
 
 ## 1. KingbaseES (人大金仓)
 
@@ -89,9 +88,7 @@ uv run python scripts/test_xinchuang_dbs.py \
 
 ## 3. DM8 (达梦)
 
-DM8 is **not** PostgreSQL-compatible — it has its own wire protocol
-and its own catalog views (`ALL_TABLES`, `ALL_TAB_COLUMNS`, ...). FIM One ships a dedicated `DM8Driver` that wraps the
-official Python client.
+DM8은 PostgreSQL과 호환되지 않으며, 자체 wire 프로토콜과 자체 카탈로그 뷰(`ALL_TABLES`, `ALL_TAB_COLUMNS`, ...)를 사용합니다. FIM One은 공식 Python 클라이언트를 래핑하는 전용 `DM8Driver`를 제공합니다.
 
 ### 전제 조건: `dmPython` 설치
 
@@ -150,8 +147,8 @@ uv run python scripts/test_xinchuang_dbs.py \
 Progressive Disclosure가 활성화되면(`DATABASE_TOOL_MODE=progressive`,
 v0.8.1 이후 기본값), 이들은 `list_tables` / `discover` / `query` 하위 명령이 있는 단일 `database` 메타 도구로 통합됩니다.
 
-## Related
+## 관련 문서
 
-- [Database configuration](/configuration/database) — backend storage for FIM One itself
-- [Environment variables](/configuration/environment-variables) — `DATABASE_TOOL_MODE`, `CREDENTIAL_ENCRYPTION_KEY`
-- [Roadmap](/roadmap) — planned work; no further database drivers are on it
+- [데이터베이스 구성](/configuration/database) — FIM One 자체의 백엔드 저장소
+- [환경 변수](/configuration/environment-variables) — `DATABASE_TOOL_MODE`, `CREDENTIAL_ENCRYPTION_KEY`
+- [로드맵](/roadmap) — 계획된 작업이며, 추가 데이터베이스 드라이버는 포함되어 있지 않습니다.

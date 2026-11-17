@@ -1,10 +1,10 @@
 ---
-title: "Database"
+title: "데이터베이스"
 icon: "database"
-description: "Choose and configure the right database backend for your deployment"
+description: "배포에 적합한 데이터베이스 백엔드를 선택하고 구성합니다"
 ---
 
-FIM One supports two database backends: **SQLite** (default, zero-config) and **PostgreSQL** (recommended for production). The backend is determined by the `DATABASE_URL` environment variable.
+FIM One은 두 가지 데이터베이스 백엔드를 지원합니다. **SQLite**(기본값, 설정 불필요)와 **PostgreSQL**(프로덕션 환경에 권장)입니다. 백엔드는 `DATABASE_URL` 환경 변수에 따라 결정됩니다.
 
 ```bash
 # SQLite (default — no configuration needed)
@@ -14,7 +14,7 @@ DATABASE_URL=sqlite+aiosqlite:///./data/fim_one.db
 DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/fim_one
 ```
 
-`start.sh` and the Docker entrypoint run the Alembic migrations on every start, so tables are created automatically — no manual migration step is required.
+`start.sh`와 Docker 엔트리포인트는 시작할 때마다 Alembic 마이그레이션을 실행하므로 테이블이 자동으로 생성됩니다. 수동으로 마이그레이션 단계를 수행할 필요가 없습니다.
 
 ---
 
@@ -37,40 +37,40 @@ DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/fim_one
 
 ---
 
-## Known Limitation: SQLite Concurrent Streaming
+## 알려진 제한 사항: SQLite 동시 스트리밍
 
 <Warning>
-**SQLite can become a bottleneck under concurrent load.**
+**동시 로드가 발생하면 SQLite가 병목이 될 수 있습니다.**
 
-FIM One uses Server-Sent Events (SSE) for streaming AI responses. During streaming, each active SSE connection holds a database connection from the pool for the duration of the stream. SQLite enforces a global write lock, meaning only one write operation can proceed at a time — all other writes queue behind it.
+FIM One은 AI 응답을 스트리밍하기 위해 Server-Sent Events (SSE)를 사용합니다. 스트리밍 중에는 각 활성 SSE 연결이 스트리밍이 끝날 때까지 풀에서 데이터베이스 연결을 하나 점유합니다. SQLite는 전역 쓰기 잠금을 적용하므로 한 번에 하나의 쓰기 작업만 진행할 수 있으며, 다른 모든 쓰기 작업은 해당 작업 뒤에서 대기합니다.
 
-Even though the connection pool supports up to 15 simultaneous connections (`pool_size=10` + `max_overflow=5`), the bottleneck is the lock itself, not the pool. When multiple users are chatting simultaneously, their write operations (saving messages, updating token counts) serialize against each other.
+연결 풀은 최대 15개의 동시 연결(`pool_size=10` + `max_overflow=5`)을 지원하지만, 병목의 원인은 풀이 아니라 잠금 자체입니다. 여러 사용자가 동시에 채팅하면 메시지 저장, 토큰 수 업데이트와 같은 쓰기 작업이 서로에 대해 직렬화됩니다.
 
-**Symptoms you may observe:**
-- Conversation list loads slowly while another user is streaming
-- Settings pages feel sluggish during active chat sessions
-- API responses are delayed when multiple streams are active
+**다음과 같은 증상이 나타날 수 있습니다:**
+- 다른 사용자가 스트리밍 중일 때 대화 목록이 느리게 로드됨
+- 활성 채팅 세션 중 설정 페이지의 응답이 느려짐
+- 여러 스트림이 활성화되면 API 응답이 지연됨
 
-**Recommendation:** If you have more than 2-3 concurrent users, switch to PostgreSQL. PostgreSQL uses MVCC (Multi-Version Concurrency Control) with row-level locking, so concurrent reads and writes proceed independently without blocking each other.
+**권장 사항:** 동시 사용자가 2~3명을 초과하는 경우 PostgreSQL로 전환하세요. PostgreSQL은 행 수준 잠금과 MVCC(Multi-Version Concurrency Control)를 사용하므로 서로를 차단하지 않고 동시 읽기 및 쓰기를 독립적으로 처리할 수 있습니다.
 </Warning>
 
 ---
 
-## Connection Pool Configuration
+## 연결 풀 구성
 
-FIM One configures SQLAlchemy connection pool settings internally for each backend. These are tuned defaults that do not require environment variables (the SQLite pool can be resized with `SQLITE_POOL_SIZE` / `SQLITE_MAX_OVERFLOW`) — they are applied automatically based on the `DATABASE_URL` scheme. Understanding them helps explain runtime behavior.
+FIM One은 각 백엔드에 대해 SQLAlchemy 연결 풀 설정을 내부적으로 구성합니다. 이러한 설정은 환경 변수가 필요하지 않은 최적화된 기본값입니다(SQLite 풀 크기는 `SQLITE_POOL_SIZE` / `SQLITE_MAX_OVERFLOW`로 조정할 수 있음). 설정은 `DATABASE_URL` 스킴에 따라 자동으로 적용됩니다. 이러한 설정을 이해하면 런타임 동작을 파악하는 데 도움이 됩니다.
 
-### SQLite Pool Settings
+### SQLite 풀 설정
 
-| Setting | Value | Description |
+| 설정 | 값 | 설명 |
 |---|---|---|
-| `pool_size` | `10` | Base number of persistent connections in the pool |
-| `max_overflow` | `5` | Additional connections created under load (up to 15 total) |
-| WAL journal mode | Enabled | Write-Ahead Logging allows concurrent reads while a write is in progress, significantly reducing lock contention |
-| `busy_timeout` | `30s` | When the write lock is held, other writers wait up to 30 seconds before raising an error, instead of failing immediately |
-| `synchronous` | `NORMAL` | Safe with WAL mode; provides better write throughput than the default `FULL` |
+| `pool_size` | `10` | 풀의 영구 연결 기본 개수 |
+| `max_overflow` | `5` | 부하가 발생할 때 생성되는 추가 연결 수(총 최대 15개) |
+| WAL 저널 모드 | 활성화됨 | Write-Ahead Logging을 사용하면 쓰기 작업이 진행 중일 때도 동시 읽기가 가능해져 잠금 경합이 크게 줄어듭니다 |
+| `busy_timeout` | `30s` | 쓰기 잠금이 유지되는 동안 다른 쓰기 작업은 즉시 실패하지 않고 오류를 발생시키기 전에 최대 30초까지 대기합니다 |
+| `synchronous` | `NORMAL` | WAL 모드에서 안전하며 기본값인 `FULL`보다 더 높은 쓰기 처리량을 제공합니다 |
 
-WAL mode and the 30-second busy timeout are set via SQLite PRAGMAs on every new connection. This combination ensures that short-lived reads (loading a conversation list, fetching settings) are not blocked by long-running write transactions, and that concurrent writes queue gracefully instead of failing.
+WAL 모드와 30초의 busy timeout은 새 연결이 생성될 때마다 SQLite PRAGMAs를 통해 설정됩니다. 이 조합을 사용하면 수명이 짧은 읽기 작업(대화 목록 로드, 설정 조회)이 오래 실행되는 쓰기 트랜잭션으로 인해 차단되지 않으며, 동시 쓰기 작업도 실패하는 대신 원활하게 대기열에 추가됩니다.
 
 ### PostgreSQL 풀 설정
 
@@ -123,16 +123,16 @@ DATABASE_URL=postgresql+asyncpg://postgres:secret@localhost:5432/fim_one
 **기존 SQLite 데이터는 자동으로 마이그레이션되지 않습니다.** `DATABASE_URL`을 SQLite에서 PostgreSQL로 전환하면 새로운 데이터베이스로 시작됩니다. SQLite에 기존 대화, 에이전트 또는 커넥터가 있고 이를 보존해야 하는 경우 아래의 [데이터 마이그레이션](#data-migration) 섹션을 참조하세요.
 </Note>
 
-### Docker Compose (Recommended for Production)
+### Docker Compose (프로덕션에 권장)
 
-If you deploy with Docker Compose, **PostgreSQL and Redis are already included and auto-configured** — there is nothing extra to set up. The `docker-compose.yml` sets `DATABASE_URL` internally — your `.env` value is overridden:
+Docker Compose로 배포하면 **PostgreSQL 및 Redis가 이미 포함되어 자동으로 구성되므로** 추가로 설정할 필요가 없습니다. `docker-compose.yml`은 내부적으로 `DATABASE_URL`을 설정하므로 사용자의 `.env` 값은 덮어쓰입니다:
 
 ```yaml
 environment:
   DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-fim}:${POSTGRES_PASSWORD:-fim}@postgres:5432/${POSTGRES_DB:-fim_one}
 ```
 
-No additional database setup is needed when using Docker Compose.
+Docker Compose를 사용하는 경우 추가적인 데이터베이스 설정은 필요하지 않습니다.
 
 ---
 

@@ -1,32 +1,32 @@
 ---
-title: "Evaluation Center"
+title: "评估中心"
 icon: "flask"
-description: "Quantitatively benchmark your agents with test datasets and automated LLM grading."
+description: "使用测试数据集和自动 LLM 评分对智能体进行量化基准测试。"
 ---
 
-The Evaluation Center lets you verify agent quality **before** deploying to production. Create a dataset of test cases, run them against any agent you own, and get a quantitative report with per-case pass/fail verdicts, latency, and token usage.
+评估中心让你能够在部署到生产环境**之前**验证智能体质量。创建测试用例数据集，针对你拥有的任何智能体运行测试，并获取包含每个案例通过/失败判定、延迟和 token 使用量的量化报告。
 
 <Info>
-Designed for enterprise procurement review — every result is auditable, reproducible, and stored persistently.
+专为企业采购评审而设计——每项结果都可审计、可复现，并会持久存储。
 </Info>
 
-## How It Works
+## 工作原理
 
-Each evaluation run executes a **three-stage pipeline** for every test case:
+每次评估运行都会为每个测试用例执行一个**三阶段流水线**：
 
 <Steps>
-  <Step title="Agent Execution">
-    A real ReActAgent runs the test case prompt. Same engine as chat, with the agent's instructions and the built-in tools. No mocking, no shortcuts.
+  <Step title="智能体执行">
+    一个真实的 ReActAgent 会运行测试用例提示词。使用与聊天相同的引擎，以及智能体的指令和内置工具。不进行模拟，也不走捷径。
 
-    Produces: **answer**, **latency**, **token usage**.
+    生成：**答案**、**延迟**、**token 使用量**。
   </Step>
-  <Step title="LLM Grading">
-    A separate "grader" LLM (fast model) judges the answer against the expected behavior and assertions.
+  <Step title="LLM 评分">
+    一个独立的“评分器”LLM（快速模型）会根据预期行为和断言评判答案。
 
-    Input: prompt + expected behavior + assertions + answer. Output: `{ verdict: "pass"|"fail", reasoning: "..." }`.
+    输入：提示词 + 预期行为 + 断言 + 答案。输出：`{ verdict: "pass"|"fail", reasoning: "..." }`。
   </Step>
-  <Step title="Persist & Aggregate">
-    Each case result is saved to the database. After all cases finish: **pass rate**, **avg latency**, **total tokens** are computed and attached to the run.
+  <Step title="持久化与聚合">
+    每个用例的结果都会保存到数据库中。所有用例完成后，会计算**通过率**、**平均延迟**和**token 总数**，并将其附加到此次运行中。
   </Step>
 </Steps>
 
@@ -93,37 +93,37 @@ Each evaluation run executes a **three-stage pipeline** for every test case:
 
 ## 测试内容
 
-### Included
-- **Builtin tools**: calculator, web_search, web_fetch, python_exec, file_ops, etc.
-- **Agent instructions**: The agent's `instructions` are passed through
-- **Agent's configured model**: If the agent has an inline model config, that model is used; otherwise the system default model
+### 已包含
+- **内置工具**：calculator、web_search、web_fetch、python_exec、file_ops 等。
+- **智能体指令**：智能体的 `instructions` 会被传递
+- **智能体配置的模型**：如果智能体具有内联模型配置，则使用该模型；否则使用系统默认模型
 
-### Not Included (by design)
-- **Connectors**: External HTTP connectors require live third-party services — skipped in eval to avoid flaky tests
-- **MCP servers**: Same reason — external process dependencies
-- **Conversation history**: Each case runs in isolation with no prior context
-- **Knowledge bases**: The agent's knowledge bases are not attached in eval mode
+### 未包含的内容（出于设计考虑）
+- **连接器**：外部 HTTP 连接器需要实时的第三方服务——为避免测试不稳定，评估中跳过
+- **MCP servers**：原因相同——依赖外部进程
+- **对话历史**：每个案例都在隔离环境中运行，不包含之前的上下文
+- **知识库**：评估模式下不会为智能体附加知识库
 
 <Info>
-This means eval results reflect the agent's **reasoning and tool-use ability**, not its integration with external services. Test connectors separately via the Connector Test feature.
+这意味着评估结果反映的是智能体的**推理和工具使用能力**，而不是其与外部服务的集成能力。请通过连接器测试功能单独测试连接器。
 </Info>
 
-## The Grader
+## 评分器
 
-The grader is an LLM (the system's "fast" model) that receives four pieces of information and returns a structured JSON verdict:
+评分器是一个 LLM（系统的“快速”模型），接收四部分信息并返回结构化 JSON 判定：
 
-**System prompt:**
-> You are an impartial AI evaluator. Your job is to judge whether an AI agent's answer meets the expected behavior for a given prompt.
+**系统提示词：**
+> 你是一名公正的 AI 评估器。你的任务是判断 AI 智能体的回答是否满足给定提示词的预期行为。
 >
-> Be strict but fair. A "pass" requires the answer to genuinely address the prompt according to the expected behavior. A "fail" means the answer is wrong, incomplete, off-topic, or misses key requirements.
+> 评估时应严格但公正。只有当回答确实根据预期行为解决了提示词要求时，才能判定为“通过”。如果回答错误、不完整、偏离主题或遗漏关键要求，则判定为“失败”。
 
-**User message includes:**
-1. The original prompt
-2. The expected behavior
-3. The list of assertions (or "None specified")
-4. The agent's actual answer
+**用户消息包含：**
+1. 原始提示词
+2. 预期行为
+3. 断言列表（或“未指定”）
+4. 智能体的实际回答
 
-**Output schema:**
+**输出架构：**
 ```json
 {
   "verdict": "pass" | "fail",
@@ -131,7 +131,7 @@ The grader is an LLM (the system's "fast" model) that receives four pieces of in
 }
 ```
 
-The grader uses `structured_llm_call` with function calling to enforce the schema. If the grader produces no verdict (network error, malformed response), the case is recorded as `fail` with the reasoning "Grader failed to produce a verdict." `error` means the agent run itself raised.
+评分器使用 `structured_llm_call` 和函数调用来强制执行该架构。如果评分器未生成判定（网络错误、响应格式错误），则该案例会记录为 `fail`，理由为“评分器未能生成判定”。`error` 表示智能体运行本身引发了错误。
 
 ## 最佳实践
 

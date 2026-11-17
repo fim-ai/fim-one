@@ -24,19 +24,19 @@ FIM One 支持通过 GitHub、Google、Discord 和 Feishu（Lark）进行社交�
 
 ## GitHub
 
-**Developer console:** https://github.com/settings/developers
+**开发者控制台：** https://github.com/settings/developers
 
-1. Click **OAuth Apps** → **New OAuth App**.
-2. Fill in:
-   - **Application name** — any name (e.g. `FIM One`)
-   - **Homepage URL** — your frontend URL (e.g. `https://yourdomain.com`)
-   - **Authorization callback URL** — `https://yourdomain.com/api/auth/oauth/github/callback`
-3. Click **Register application**, then click **Generate a new client secret**.
-4. Copy the **Client ID** and the generated **Client Secret** into your `.env`.
+1. 点击 **OAuth 应用** → **新建 OAuth 应用**。
+2. 填写：
+   - **应用名称** —— 任意名称（例如 `FIM One`）
+   - **主页 URL** —— 前端 URL（例如 `https://yourdomain.com`）
+   - **授权回调 URL** —— `https://yourdomain.com/api/auth/oauth/github/callback`
+3. 点击 **注册应用**，然后点击 **生成新的客户端密钥**。
+4. 将 **客户端 ID** 和生成的 **客户端密钥** 复制到 `.env` 中。
 
-**Scopes requested automatically:** `read:user`, `user:email`
+**自动请求的权限范围：** `read:user`、`user:email`
 
-GitHub accounts with a private primary email are handled correctly — FIM One fetches the primary email from `/user/emails` (not the public profile email) and records whether GitHub marks it verified.
+主电子邮件地址设为私有的 GitHub 账户也能得到正确处理——FIM One 会从 `/user/emails` 获取主电子邮件地址（而不是公开个人资料中的电子邮件地址），并记录 GitHub 是否将其标记为已验证。
 
 ```env
 GITHUB_CLIENT_ID=Ov23li...
@@ -120,15 +120,15 @@ FEISHU_APP_ID=cli_a1b2c3d4e5f6...
 FEISHU_APP_SECRET=...
 ```
 
-### Important: Feishu Email Behavior
+### 重要：Feishu 电子邮件行为
 
-The Feishu user info API (`authen/v1/user_info`) returns an `email` and an **enterprise contact email** (联系邮箱, `enterprise_email`) — the address configured by the organization admin in the Feishu admin console. FIM One reads `email` first, then `enterprise_email`. The address counts as verified only when it is the enterprise email of a tenant listed in `FEISHU_TRUSTED_TENANT_KEYS`.
+Feishu 用户信息 API（`authen/v1/user_info`）会返回一个 `email` 和一个**企业联系邮箱**（联系邮箱，`enterprise_email`）——该地址由组织管理员在 Feishu 管理控制台中配置。FIM One 会先读取 `email`，然后读取 `enterprise_email`。只有当该地址是 `FEISHU_TRUSTED_TENANT_KEYS` 中所列租户的企业邮箱时，才会被视为已验证。
 
-Consequences:
-- Users whose org admin has not configured a contact email will get an empty email field from the API, even though they have a valid Feishu account.
-- Users on personal Feishu accounts (not part of an enterprise) will always get an empty email.
+后果：
+- 如果组织管理员未配置联系邮箱，即使用户拥有有效的 Feishu 账户，API 返回的邮箱字段也会为空。
+- 使用个人 Feishu 账户的用户（不属于任何企业）始终会得到空邮箱。
 
-FIM One handles this gracefully: see [Account Binding Rules](#account-binding-rules) below.
+FIM One 会妥善处理这种情况：请参阅下方的[账户绑定规则](#account-binding-rules)。
 
 ---
 
@@ -136,44 +136,42 @@ FIM One handles this gracefully: see [Account Binding Rules](#account-binding-ru
 
 注册用户可以从**设置 → 账户**链接其他 OAuth 提供商。当用户启动绑定时，以下规则适用：
 
-### Linking from Settings (all providers)
+### 从设置中绑定（所有提供商）
 
-Linking needs a full sign-in: a session that has passed two-factor authentication where it is enabled. API keys and the temporary 2FA token cannot link a provider.
+绑定需要完成完整的登录流程：在启用双因素身份验证的情况下，会话必须已通过双因素身份验证。API密钥和临时2FA令牌无法绑定提供商。
 
-- **Both sides have an email** → the email returned by the provider must match the FIM account's email. This prevents accidentally linking another person's social account to your FIM account. A mismatch is rejected with an `email_mismatch` error.
-- **Either side has no email** (the provider returned none, or the FIM account has no email) → binding succeeds on the signed-in session alone. In practice this affects Feishu accounts without an enterprise email and some Discord accounts.
+- **双方都有电子邮件** → 提供商返回的电子邮件必须与FIM账户的电子邮件匹配。这样可以防止意外将他人的社交账户绑定到你的FIM账户。匹配失败时会返回 `email_mismatch` 错误。
+- **任一方没有电子邮件**（提供商未返回电子邮件，或FIM账户没有电子邮件）→ 仅凭已登录会话即可完成绑定。实际上，这会影响没有企业电子邮件的Feishu账户以及部分Discord账户。
 
-### First sign-in with a provider (no binding yet)
+### 使用提供商首次登录（尚未绑定）
 
-When a user signs in through a provider that is not linked to any account yet:
+当用户通过尚未关联任何账户的提供商登录时：
 
-1. FIM One looks for an existing account with the same email. The match is used only when the address is verified on both sides: the provider reports it as verified, and the existing account's email is verified. For Feishu, "verified" means the enterprise email of a tenant listed in `FEISHU_TRUSTED_TENANT_KEYS`.
-2. If a match is found, the provider is linked to that existing FIM account and the user is logged in.
-3. Otherwise a new FIM account is created with whatever email the provider returned (none, if it returned none). This is refused with `registration_disabled` when registration is disabled or invite-only.
+1. FIM One 会查找电子邮件地址相同的现有账户。只有当该地址在两边都经过验证时，才会使用此匹配结果：提供商报告该地址已验证，并且现有账户的电子邮件地址也已验证。对于 Feishu，“已验证”是指租户的企业邮箱，该租户列在 `FEISHU_TRUSTED_TENANT_KEYS` 中。
+2. 如果找到匹配项，提供商会关联到该现有 FIM 账户，并且用户会登录。
+3. 否则，系统会使用提供商返回的电子邮件地址创建新的 FIM 账户（如果提供商没有返回电子邮件地址，则不设置地址）。当禁用注册或仅限邀请时，此操作会因 `registration_disabled` 而被拒绝。
 
-**When is an account's email verified?** When it was registered with the emailed verification code (`email_verification_enabled` on and SMTP configured), when an administrator created it, when it is the first account of the installation, or when it was created by a provider sign-in whose provider reported the address as verified. An account registered with an email and a password on a deployment that does not send verification codes holds an **unverified** address: a provider sign-in for that address is not linked to it and creates a separate account instead, so two accounts can then hold the same address. A password signs in to the account it was set on; an emailed sign-in or reset code goes to the account whose address is verified. To use one account with both, sign in with the password first and link the provider under Settings → Account, instead of using the provider's button on the sign-in page.
+**账户的电子邮件地址何时算作已验证？** 当账户通过电子邮件发送的验证码注册时（已启用 `email_verification_enabled` 且已配置 SMTP），当管理员创建账户时，当账户是安装中的首个账户时，或者当账户由提供商登录创建且该提供商报告地址已验证时。对于在不发送验证码的部署中使用电子邮件和密码注册的账户，其地址属于**未验证**地址：使用该地址通过提供商登录时，不会将其关联到该账户，而是创建单独的账户，因此两个账户之后可以持有相同的地址。密码会登录到设置该密码的账户；通过电子邮件发送的登录或重置验证码会发送到地址已验证的账户。若要在一个账户中同时使用两种方式，请先使用密码登录，然后在设置 → 账户中关联提供商，而不要使用登录页面上的提供商按钮。
 
-If the matched or linked account has two-factor authentication enabled, the sign-in stops at the 2FA step before a session is issued.
+如果匹配的账户或已关联的账户启用了双因素身份验证，登录会在发放会话前停留在 2FA 步骤。
 
----
+## 环境变量快速参考
 
-## Environment Variables Quick Reference
-
-| Variable | Provider | Required | Description |
+| 变量 | 提供商 | 必需 | 描述 |
 |---|---|---|---|
-| `GITHUB_CLIENT_ID` | GitHub | Both | GitHub OAuth App client ID |
-| `GITHUB_CLIENT_SECRET` | GitHub | Both | GitHub OAuth App client secret |
-| `GOOGLE_CLIENT_ID` | Google | Both | Google OAuth 2.0 client ID |
-| `GOOGLE_CLIENT_SECRET` | Google | Both | Google OAuth 2.0 client secret |
-| `DISCORD_CLIENT_ID` | Discord | Both | Discord OAuth2 application client ID |
-| `DISCORD_CLIENT_SECRET` | Discord | Both | Discord OAuth2 application client secret |
-| `FEISHU_APP_ID` | Feishu | Both | Feishu in-house app ID (note: not `CLIENT_ID`) |
-| `FEISHU_APP_SECRET` | Feishu | Both | Feishu in-house app secret |
-| `FEISHU_TRUSTED_TENANT_KEYS` | Feishu | No | Comma-separated `tenant_key` values whose enterprise email may match an existing account by email |
-| `FRONTEND_URL` | All | Prod | Where the browser is redirected after OAuth completes (e.g. `https://yourdomain.com`) |
-| `API_BASE_URL` | All | Prod | Externally reachable backend URL, used to build callback URLs |
-| `NEXT_PUBLIC_API_URL` | All | Prod | Browser-side API URL for OAuth redirects — baked in at build time |
+| `GITHUB_CLIENT_ID` | GitHub | 两者 | GitHub OAuth 应用客户端 ID |
+| `GITHUB_CLIENT_SECRET` | GitHub | 两者 | GitHub OAuth 应用客户端密钥 |
+| `GOOGLE_CLIENT_ID` | Google | 两者 | Google OAuth 2.0 客户端 ID |
+| `GOOGLE_CLIENT_SECRET` | Google | 两者 | Google OAuth 2.0 客户端密钥 |
+| `DISCORD_CLIENT_ID` | Discord | 两者 | Discord OAuth2 应用客户端 ID |
+| `DISCORD_CLIENT_SECRET` | Discord | 两者 | Discord OAuth2 应用客户端密钥 |
+| `FEISHU_APP_ID` | Feishu | 两者 | Feishu 自建应用 ID（注意：不是 `CLIENT_ID`） |
+| `FEISHU_APP_SECRET` | Feishu | 两者 | Feishu 自建应用密钥 |
+| `FEISHU_TRUSTED_TENANT_KEYS` | Feishu | 否 | 以逗号分隔的 `tenant_key` 值。其企业邮箱可以通过邮箱与现有帐户匹配 |
+| `FRONTEND_URL` | 全部 | 生产环境 | OAuth 完成后浏览器重定向到的地址（例如 `https://yourdomain.com`） |
+| `API_BASE_URL` | 全部 | 生产环境 | 外部可访问的后端 URL，用于构建回调 URL |
+| `NEXT_PUBLIC_API_URL` | 全部 | 生产环境 | 浏览器端用于 OAuth 重定向的 API URL——在构建时写入 |
 
-"Required: Both" means both the `_ID` and `_SECRET` (or `_APP_ID` and `_APP_SECRET` for Feishu) must be set together; setting only one has no effect.
+“必需：两者”表示必须同时设置 `_ID` 和 `_SECRET`（对于 Feishu，则为 `_APP_ID` 和 `_APP_SECRET`）；只设置其中一个不会生效。
 
-> See [Environment Variables](/configuration/environment-variables) for full documentation of `FRONTEND_URL`, `API_BASE_URL`, and `NEXT_PUBLIC_API_URL`.
+> 另请参阅[环境变量](/configuration/environment-variables)，了解 `FRONTEND_URL`、`API_BASE_URL` 和 `NEXT_PUBLIC_API_URL` 的完整文档。

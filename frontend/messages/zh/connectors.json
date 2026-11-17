@@ -237,5 +237,9 @@
   "aiAllFailed": "所有操作均失败",
   "aiNoChanges": "未应用任何变更。您的指令未匹配任何可执行操作——请尝试使用具体目标重新表述，例如“添加一个 GET /users 操作”。",
   "pii": "PII",
-  "piiTooltip": "在查询结果中遮盖此列的值。智能体仍能看到该列存在，但无法看到其内容。"
+  "piiTooltip": "在查询结果中遮盖此列的值。智能体仍能看到该列存在，但无法看到其内容。",
+  "authTypeOAuth2": "OAuth 2.0（每位用户授权）",
+  "exportAll": "导出全部",
+  "exportAllSuccess": "已导出 {count, plural, one {# 个连接器} other {# 个连接器}}。不包含凭据。",
+  "importBatchSuccess": "已将 {count, plural, one {# 个连接器} other {# 个连接器}} 导入为草稿。使用前请输入其凭据。"
 }

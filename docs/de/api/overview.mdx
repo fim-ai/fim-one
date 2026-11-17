@@ -5,10 +5,10 @@ description: "Erste Schritte mit der FIM One REST API"
 ---
 
 <Info>
-Die API-Referenzdokumentation ist derzeit nur in **Englisch** verfügbar. Wenn Sie diese Seite in einer anderen Sprache anzeigen, wechseln Sie bitte zur englischen Version — die vollständige Liste der API-Endpunkte wird in der linken Seitenleiste angezeigt.
+Die API-Referenzdokumentation ist derzeit nur auf **Englisch** verfügbar. Wenn Sie diese Seite in einer anderen Sprache anzeigen, wechseln Sie bitte zur englischen Version — die vollständige Liste der API-Endpunkte wird in der linken Seitenleiste angezeigt.
 </Info>
 
-FIM One bietet eine REST API für programmgesteuerten Zugriff auf KI-Agenten, Gespräche, Wissensdatenbanken und mehr.
+FIM One stellt eine REST API für den programmatischen Zugriff auf AI-Agenten, Unterhaltungen, Wissensdatenbanken und mehr bereit.
 
 ## Basis-URL
 
@@ -18,7 +18,7 @@ https://your-domain.com/api
 
 ## Authentifizierung
 
-Alle API-Anfragen erfordern eine Authentifizierung über einen API-Schlüssel oder JWT-Token.
+Alle API-Anfragen erfordern eine Authentifizierung mittels eines API-Schlüssels oder JWT-Tokens.
 
 ### API-Schlüssel verwenden
 
@@ -29,9 +29,9 @@ curl -H "Authorization: Bearer fim_your_api_key_here" \
   https://your-domain.com/api/agents
 ```
 
-### Using JWT Token
+### JWT-Token verwenden
 
-The SSE streaming endpoints (`/api/react`, `/api/dag` and `/api/auto`) read the token from the request body, not from the `Authorization` header. The value can be a JWT access token or an API key:
+Die SSE-Streaming-Endpunkte (`/api/react`, `/api/dag` und `/api/auto`) lesen das Token aus dem Anforderungstext und nicht aus dem `Authorization`-Header. Der Wert kann ein JWT-Zugriffstoken oder ein API-Schlüssel sein:
 
 ```json
 {
@@ -40,13 +40,13 @@ The SSE streaming endpoints (`/api/react`, `/api/dag` and `/api/auto`) read the 
 }
 ```
 
-See [Authentication](/api/authentication) for detailed setup instructions.
+Detaillierte Einrichtungsanweisungen finden Sie unter [Authentifizierung](/api/authentication).
 
 ## Antwortformat
 
-### Success Response
+### Erfolgreiche Antwort
 
-Most endpoints that return a single resource or an acknowledgement wrap it in this structure (list endpoints and the sign-in endpoints return their payload directly):
+Die meisten Endpoints, die eine einzelne Ressource oder eine Bestätigung zurückgeben, kapseln sie in dieser Struktur (Listen-Endpoints und die Sign-in-Endpoints geben ihre Nutzdaten direkt zurück):
 
 ```json
 {
@@ -59,9 +59,9 @@ Most endpoints that return a single resource or an acknowledgement wrap it in th
 }
 ```
 
-### Error Response
+### Fehlerantwort
 
-Error responses carry a human-readable `detail`, a machine-readable `error_code` (`null` for a few generic errors), and `error_args` with values for the message:
+Fehlerantworten enthalten ein für Menschen lesbares `detail`, einen maschinenlesbaren `error_code` (`null` bei einigen allgemeinen Fehlern) und `error_args` mit den Werten für die Nachricht:
 
 ```json
 {
@@ -73,7 +73,7 @@ Error responses carry a human-readable `detail`, a machine-readable `error_code`
 
 ### Paginierte Antworten
 
-List-Endpunkte geben paginierte Ergebnisse zurück:
+Listenendpunkte geben paginierte Ergebnisse zurück:
 
 ```json
 {
@@ -90,26 +90,26 @@ List-Endpunkte geben paginierte Ergebnisse zurück:
 
 ## Streaming (Server-Sent Events)
 
-Chat endpoints (`POST /api/react`, `POST /api/dag` and `POST /api/auto`) return Server-Sent Events for real-time streaming. Each event has a `type` field indicating its content:
+Chat-Endpunkte (`POST /api/react`, `POST /api/dag` und `POST /api/auto`) geben Server-Sent Events für Streaming in Echtzeit zurück. Jedes Ereignis verfügt über ein `type`-Feld, das seinen Inhalt angibt:
 
-| Event Type | Description |
+| Ereignistyp | Beschreibung |
 |-----------|-------------|
-| `step` | ReAct reasoning step (tool calls, thinking). For models with extended thinking (Claude, o-series, DeepSeek-R1), includes real-time `thinking_delta` content during tool-decision phases |
-| `step_title` | Short generated label for a ReAct iteration (`iteration`, `title`) |
-| `step_progress` | DAG step progress (started/iteration/completed). May include `thinking_delta` content when the underlying agent streams reasoning tokens |
-| `phase` | Pipeline phase transition (selecting_tools/planning/executing/analyzing) |
-| `compact` | Context compaction occurred |
-| `answer` | Streamed answer text (start/delta/done) |
-| `error` | Structured terminator, sent when the monthly token quota runs out mid-answer (`code: "QUOTA_EXCEEDED"`) or the run fails. Followed by `end` |
-| `guardrail_tripwired` | A content guardrail blocked the turn (`kind`, `guardrail_name`, `reason`) |
-| `done` | Final result payload |
-| `post_processing` | Marker between `done` and `end` while follow-up suggestions are generated |
-| `suggestions` | Suggested follow-up questions (`{"items": [...]}`) |
-| `end` | Stream terminator (always last) |
+| `step` | ReAct-Überlegungsschritt (Tool-Aufrufe, Überlegungen). Bei Modellen mit erweitertem Denken (Claude, o-series, DeepSeek-R1) umfasst dieser während der Phasen zur Tool-Entscheidung Echtzeitinhalte von `thinking_delta` |
+| `step_title` | Kurzbezeichnung für eine ReAct-Iteration (`iteration`, `title`) |
+| `step_progress` | Fortschritt eines DAG-Schritts (gestartet/Iteration/abgeschlossen). Kann `thinking_delta`-Inhalte enthalten, wenn der zugrunde liegende Agent Reasoning-Token streamt |
+| `phase` | Übergang der Pipeline-Phase (selecting_tools/planning/executing/analyzing) |
+| `compact` | Eine Kontextkomprimierung wurde durchgeführt |
+| `answer` | Gestreamter Antworttext (start/delta/done) |
+| `error` | Strukturierter Abschluss, der gesendet wird, wenn das monatliche Token-Kontingent während einer Antwort aufgebraucht ist (`code: "QUOTA_EXCEEDED"`) oder der Lauf fehlschlägt. Darauf folgt `end` |
+| `guardrail_tripwired` | Ein Inhalts-Guardrail hat den Durchlauf blockiert (`kind`, `guardrail_name`, `reason`) |
+| `done` | Nutzdaten des endgültigen Ergebnisses |
+| `post_processing` | Markierung zwischen `done` und `end`, während Folgeempfehlungen generiert werden |
+| `suggestions` | Vorgeschlagene Folgefragen (`{"items": [...]}`) |
+| `end` | Abschluss des Streams (immer zuletzt) |
 
-The conversation title is generated in the background after `end`; read it from `GET /api/conversations/{id}`.
+Der Titel der Unterhaltung wird nach `end` im Hintergrund generiert. Rufen Sie ihn über `GET /api/conversations/{id}` ab.
 
-### Example SSE Stream
+### Beispiel für einen SSE-Stream
 
 ```
 event: step
@@ -131,9 +131,9 @@ event: end
 data: {}
 ```
 
-### Cursor-based resume
+### Cursor-basierte Fortsetzung
 
-Every persisted SSE event is sent as `{"cursor": <int>, "data": {...}}`; the cursor increases monotonically within the assistant turn. Clients should track the highest cursor seen. When the connection drops mid-turn (network error, proxy timeout, server restart), the client can re-subscribe without re-running the agent:
+Jedes persistierte SSE-Ereignis wird als `{"cursor": <int>, "data": {...}}` gesendet; der Cursor wird innerhalb des Assistant-Turns monoton erhöht. Clients sollten den höchsten empfangenen Cursor nachverfolgen. Wenn die Verbindung während eines Turns unterbrochen wird (Netzwerkfehler, Proxy-Timeout, Serverneustart), kann der Client das Abonnement erneut herstellen, ohne den Agent erneut auszuführen:
 
 ```http
 POST /api/chat/resume
@@ -146,26 +146,111 @@ Authorization: Bearer <jwt>
 }
 ```
 
-The response is an SSE stream that replays cached events with `cursor > 42` and ends with a terminal `event: resume_done` frame. Pass `cursor: -1` to request a full replay from the beginning.
+Die Antwort ist ein SSE-Stream, der zwischengespeicherte Ereignisse mit `cursor > 42` erneut abspielt und mit einem abschließenden `event: resume_done`-Frame endet. Übergeben Sie `cursor: -1`, um eine vollständige Wiedergabe ab dem Anfang anzufordern.
 
-Error responses:
-- `404 conversation_not_found` — conversation id is invalid or not owned by the authenticated user
-- `404 no_recent_assistant_message` — conversation has no persisted assistant turn to resume from (e.g., a brand-new conversation with no user messages yet)
-- `400 invalid_cursor` — cursor is not a non-negative integer or `-1`
+Fehlerantworten:
+- `404 conversation_not_found` — Die Konversations-ID ist ungültig oder gehört nicht zum authentifizierten Benutzer.
+- `404 no_recent_assistant_message` — Die Konversation enthält keinen persistierten Assistant-Turn, von dem die Fortsetzung erfolgen kann (z. B. eine brandneue Konversation ohne bisherige Benutzernachrichten).
+- `400 invalid_cursor` — Der Cursor ist keine nichtnegative Ganzzahl oder `-1`.
 
-The reference frontend implementation (`useSseResume` hook in the playground) auto-retries network disconnects with exponential backoff (300ms → 1s → 3s, max 3 attempts) and distinguishes user-initiated abort from network error to avoid unintended reconnects. See the `playground-page.tsx` integration for the full pattern.
+### Turns, die weiter ausgeführt werden
+
+Ein Turn, der im Body von `/api/react`, `/api/dag` oder `/api/auto` mit `"keep_running": true` gestartet wurde (er benötigt eine `conversation_id`; ohne sie wird die Anfrage mit `422` abgelehnt), wird fortgesetzt, wenn die Verbindung des Clients getrennt wird: Seine Nachrichten und Ereignisse werden wie gewohnt gespeichert. Ohne diese Option bricht eine Verbindungsunterbrechung den Turn weiterhin ab. Jeder Turn mit einer Conversation führt seine ID im Response-Header `X-Turn-Id`, und ein Turn, der weiter ausgeführt wird, ist innerhalb seiner Conversation exklusiv: Während seiner Ausführung wird ein weiterer Turn mit `409 turn_already_running` abgelehnt, und er selbst wird abgelehnt, solange ein anderer Turn der Conversation ausgeführt wird. Pro Benutzer können höchstens 5 Turns gleichzeitig weiter ausgeführt werden (`CHAT_MAX_BACKGROUND_TURNS_PER_USER`); ein weiterer wird mit `429 too_many_background_turns` abgelehnt.
+
+- `GET /api/conversations/{id}/active-turn` gibt `{"running": bool, "turn": {...}}` mit `turn_id`, `mode` und `keep_running` des laufenden Turns zurück. Wenn in der Conversation zwei an ihre Clients gebundene Turns ausgeführt werden, wird der zuletzt gestartete benannt.
+- `POST /api/chat/resume` mit `"turn_id"` (oder ohne diese Angabe, solange die Conversation einen laufenden Turn hat) verfolgt diesen Turn: die von ihm erzeugten Frames nach `cursor`, einen `event: resume_caught_up`-Frame (`{"turn_id", "replayed", "live"}`), anschließend die nächsten von ihm erzeugten Frames, bei erfolgreichem Abschluss oder Fehler `event: end` und `event: resume_done` mit seinem finalen `status` (`completed`, `failed`, `cancelled` oder `interrupted`). Auf einen Turn, der von einem anderen Serverprozess ausgeführt wird, wird gewartet; er wird gesendet, sobald er beendet wurde (`live: false`). `404 turn_not_found`, wenn der Turn nicht zu dieser Conversation gehört.
+- `POST /api/chat/stop` mit `{"conversation_id", "turn_id"?}` beendet diesen Turn oder, ohne `turn_id`, jeden laufenden Turn der Conversation, unabhängig davon, welcher Serverprozess ihn ausführt, und gibt `{"stopped": true, "turn_ids": [...]}` zurück. Jeder beendete Turn endet als `cancelled`; sein Ereignisprotokoll endet mit `turn.ended` und dem Grund `cancelled`, und es wird ein Audit-Eintrag `chat.turn_cancelled` geschrieben. Ein Turn, der vor dem Eintreffen des Stopps beendet wurde, behält seinen eigenen Abschluss und wird nicht aufgeführt. `404 no_active_execution`, wenn nichts beendet wurde.
+
+Jeder Turn enthält genau ein `turn.ended`, das von dem Prozess geschrieben wird, der seinen Datensatz schließt; sein Datensatz, sein Protokoll und seine Audit-Einträge stimmen darin überein, wie er beendet wurde. Die Plattform beendet einen Turn außerdem selbst als `interrupted` mit `closed_because` (und einem Audit-Eintrag `chat.turn_closed`): `process_lost`, wenn der Serverprozess beendet wurde, ohne den Turn zu schließen (beim nächsten Sweep gefunden, höchstens einige Minuten später, `CHAT_TURN_STALE_SECONDS`), `server_stopped`, wenn der Server heruntergefahren wurde, `user_disabled`, wenn der Benutzer deaktiviert wurde, `agent_unavailable`, wenn der Agent deaktiviert, unveröffentlicht oder abgemeldet wurde, und `time_limit`, wenn ein Turn, der weiter ausgeführt wird, `CHAT_BACKGROUND_TURN_MAX_SECONDS` überschreitet (standardmäßig 60 Minuten ab seinem Start), oder wenn ein an seinen Client gebundener Turn länger als `CHAT_TURN_UNREAD_MAX_SECONDS` (standardmäßig 5 Minuten) auf einen verbundenen Client wartet, der nichts liest; ein Turn, dessen Client weiter liest, hat kein Zeitlimit. Beim Herunterfahren des Servers (im Image leitet der Entrypoint das Stoppsignal des Containers an die API und den Webserver weiter) wartet er 5 Sekunden lang nicht mehr auf offene Streams und beendet anschließend seine Turns. Ein von einem anderen Serverprozess geschlossener Turn kann einige seiner Ereignisse nach `turn.ended` protokollieren, und zwar durch den Prozess, der ihn ausgeführt hat, bevor dieser vom Schließen erfährt: `GET /api/conversations/{id}/events` lässt die Ereignisse eines Turns nach dessen `turn.ended` aus (`next_after_seq` wird dennoch über sie hinaus weitergesetzt), und ebenso sollte jeder andere Leser des Protokolls verfahren. Ein auf diese Weise beendeter Turn wird nicht fortgesetzt: Sende die Nachricht erneut. Wenn ein Client bei einem Turn, der weiter ausgeführt wird, mehr als 2.000 Frames zurückliegt, wird sein Stream beendet; der Client verfolgt den Turn anschließend erneut über `/chat/resume`. Turn-Datensätze werden 30 Tage nach dem Ende des Turns gelöscht.
+
+Die Referenzimplementierung des Frontends (der `useSseResume`-Hook im Playground) wiederholt Anfragen nach Netzwerkunterbrechungen automatisch mit exponentiellem Backoff (300 ms → 1 s → 3 s, maximal 3 Versuche) und unterscheidet einen vom Benutzer initiierten Abbruch von einem Netzwerkfehler, um unbeabsichtigte erneute Verbindungen zu vermeiden. Das vollständige Muster findest du in der Integration `playground-page.tsx`.
 
 <Note>
-Resume is stateless — it replays from the assistant message's stored `sse_events` array. If the agent's turn was interrupted before any assistant message was persisted (e.g., a crash before `done`), the dangling `tool_use` block is auto-repaired by `DbMemory._repair_dangling_tool_calls` on the next turn. Synthetic `tool_result` rows are persisted with `metadata_.synthetic=true` and `metadata_.reason="interrupted"` for audit.
+Resume ist zustandslos — die Wiedergabe erfolgt aus dem gespeicherten Array `sse_events` der Assistant-Nachricht. Wenn der Turn des Agents unterbrochen wurde, bevor eine Assistant-Nachricht persistiert werden konnte (z. B. durch einen Absturz vor `done`), wird der verwaiste `tool_use`-Block beim nächsten Turn automatisch durch `DbMemory._repair_dangling_tool_calls` repariert. Synthetische `tool_result`-Zeilen werden mit `metadata_.synthetic=true` und `metadata_.reason="interrupted"` für Audit-Zwecke persistiert.
 </Note>
 
-## Business References
+## Veröffentliche Agents und Workflows
 
-A system that embeds FIM One can tag each conversation with the id of the business object it is about, such as a contract number or a ticket id, and later reopen the latest conversation for that object.
+Jeder Agent und Workflow, den Sie im Portal verwenden können (Ihr eigener, ein mit Ihrer Organisation oder Abteilung geteilter oder ein abonnierter; veröffentlicht und aktiviert), kann über einen stabilen Endpunkt aufgerufen werden. Der Aufruf wird als Besitzer des API-Schlüssels ausgeführt: mit dessen Kontingent, dessen Nutzungsdatensatz (Eintrag `api`) und denselben Parallelitätslimits wie der Chat im Portal. Ein Schlüssel mit Scopes benötigt `agents:invoke`. Auf der Einstellungsseite des Agents werden diese Aufrufe unter **Access** angezeigt, bei einem Workflow im Menü der Symbolleiste unter **API & MCP access**.
 
-- `business_ref` is optional text. It is normalized to Unicode NFC, then surrounding whitespace is trimmed; an empty value means no reference. A value longer than 200 characters after normalization, or one containing control characters (C0 or C1), zero-width or other format characters, or the line and paragraph separators U+2028 and U+2029, is refused with `422` (`invalid_business_ref` for query parameters). The value is otherwise stored as given: it is not unique, not interpreted, and never passed to the model.
-- Filters and lookups match exactly and case-sensitively, after the same NFC normalization: `HT-1` does not find `ht-1`, while a reference sent in decomposed form finds the one stored in composed form.
-- A reference belongs to the conversation's owner. Filters and lookups only ever consider the caller's own conversations, and administrator lists and exports do not show it. The administrators' full backup (`GET /api/admin/export/full-backup`) leaves it out, so anything rebuilt from that backup has no references. The owner's data export (`GET /api/auth/me/export`) includes it.
+| Endpunkt | Funktion |
+|----------|----------|
+| `POST /api/v1/agents/{id}/invoke` | Führt einen Turn aus und antwortet mit `{"run_id", "conversation_id", "status", "answer", "error_code", "usage"}` |
+| `POST /api/v1/agents/{id}/invoke/stream` | Führt denselben Turn als Server-Sent Events aus (die Events des Chat-Streams; Header `X-Turn-Id`, `X-Conversation-Id`) |
+| `POST /api/v1/agents/{id}/invoke/async` | Nimmt den Turn an und antwortet mit `202` und `{"run_id", "status": "running", "conversation_id", "status_url"}`; der Turn wird unabhängig von der Verbindung ausgeführt |
+| `POST /api/v1/workflows/{id}/invoke` (`/stream`, `/async`)` | Dasselbe für einen Workflow mit `{"inputs": {...}}` für seinen Startschritt; die synchrone Antwort enthält `outputs` |
+| `GET /api/v1/runs/{run_id}` | Einer Ihrer Runs: `status` (`running`, `completed`, `failed`, `cancelled`, `interrupted`; `waiting` für einen Workflow an einem Genehmigungsschritt), nach Abschluss `answer` oder `outputs`, `started_at`, `ended_at` |
+| `POST /api/v1/runs/{run_id}/cancel` | Stoppt einen laufenden Run; nach dessen Ende `409 run_already_finished` |
+
+Der Body des Agents ist `{"input": "...", "conversation_id": "..."}`. Ohne `conversation_id` startet jeder Aufruf eine neue Konversation des Agents, die Sie ebenfalls im Portal sehen. Ein asynchroner Turn wird auf die 5 Hintergrund-Turns angerechnet, die ein Benutzer ausführen darf (`429 too_many_background_turns`), und nach `CHAT_BACKGROUND_TURN_MAX_SECONDS` beendet. Ein deaktivierter Workflow wird mit `403 workflow_inactive` abgelehnt. Fehler enthalten einen stabilen `error_code`, niemals den Fehlertext eines Schritts.
+
+```bash
+# Run and wait
+curl -X POST https://your-domain.com/api/v1/agents/AGENT_ID/invoke \
+  -H "Authorization: Bearer $FIM_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"input": "Summarize yesterday'"'"'s tickets"}'
+
+# Submit, then poll
+curl -X POST https://your-domain.com/api/v1/agents/AGENT_ID/invoke/async \
+  -H "Authorization: Bearer $FIM_API_KEY" -H "Content-Type: application/json" \
+  -d '{"input": "Prepare the weekly report"}'
+curl https://your-domain.com/api/v1/runs/RUN_ID -H "Authorization: Bearer $FIM_API_KEY"
+```
+
+OpenAPI (Auszug; das vollständige Schema finden Sie in der API-Referenz):
+
+```yaml
+/api/v1/agents/{agent_id}/invoke:
+  post:
+    security: [{BearerAuth: []}]
+    requestBody:
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [input]
+            properties:
+              input: {type: string, maxLength: 100000}
+              conversation_id: {type: string, nullable: true}
+    responses:
+      "200":
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                run_id: {type: string}
+                conversation_id: {type: string}
+                status: {type: string}
+                answer: {type: string, nullable: true}
+                error_code: {type: string, nullable: true}
+```
+
+### MCP-Endpunkt
+
+`/api/mcp` ist ein MCP-Server (Streamable HTTP, zustandslose JSON-Antworten, Protokoll `2025-06-18`, der auch auf `2025-03-26` und `2024-11-05` antwortet), dessen Tools die dort angebotenen Agents und Workflows sind: Deren Besitzer aktiviert **Als MCP-Tool anbieten** im Zugriffsdialog (`PUT /api/publishing/agents/{id}` oder `/api/publishing/workflows/{id}` mit `{"mcp_enabled": true}`). Ein Aufrufer sieht nur die Tools, die er verwenden kann. Ein Agent-Tool nimmt `input` entgegen und antwortet mit der Antwort des Agents (jeder Aufruf startet eine neue Konversation); ein Workflow-Tool nimmt die Eingaben seines Startschritts (`input_schema`) entgegen und antwortet mit seinen Ausgaben als JSON. Es implementiert `initialize`, `ping`, `tools/list` und `tools/call`; `GET` und `DELETE` antworten mit `405`. Die Authentifizierung erfolgt mit `Authorization: Bearer <API key>`; die Nutzung wird mit dem Eintrag `mcp` erfasst.
+
+```json
+{"mcpServers": {"fim-one": {"type": "http", "url": "https://your-domain.com/api/mcp",
+  "headers": {"Authorization": "Bearer fim_..."}}}}
+```
+
+### Aufgaben-Center
+
+Die Seite **Aufgaben** listet deine Workflow-Ausführungen auf, die durch einen Zeitplan, einen Trigger-Schlüssel, die veröffentlichte API, manuell oder als Batch gestartet wurden, sowie deine Chat-Runden, die weiterhin ausgeführt werden oder über die API oder MCP eingegangen sind, jeweils mit ihrem Status und ihren Zeitangaben. Eine laufende Ausführung kann gestoppt werden; eine beendete kann erneut versucht werden, wodurch sie erneut übermittelt wird (mit denselben Eingaben oder mit derselben Nachricht als Hintergrundrunde in derselben Unterhaltung). `GET /api/tasks?group=scheduled|webhook|async`, `POST /api/tasks/{id}/stop` und `POST /api/tasks/{id}/retry` (für angemeldete Sitzungen).
+
+### Review-Webhook
+
+Die Reviewer einer Organisation können Veröffentlichungsanfragen, die überprüft werden müssen, an ein externes Genehmigungssystem senden (Settings → Organizations → Review Webhook). Jede Anfrage wird per POST gesendet und mit HMAC-SHA256 signiert (`X-FIM-Timestamp`, `X-FIM-Signature` über `"<timestamp>." + body`) und enthält eine `delivery_id`. Das System antwortet an die Callback-Adresse mit `{"delivery_id", "resource_type", "resource_id", "decision": "approve" | "reject", "note", "reviewer"}` und signiert die Antwort auf dieselbe Weise. Nur die neueste Anfrage für eine Ressource wird genau einmal beantwortet – und nur solange der Reviewer, der das Signaturgeheimnis erstellt hat, noch Reviews verwalten darf. Wenn nur die Adresse geändert wird, bleiben das Geheimnis und dessen Ersteller erhalten. Erstellen Sie daher ein neues Geheimnis, wenn sich die Reviewer ändern. Ressourcen, die beim Einrichten des Webhooks bereits auf eine Überprüfung warteten, werden nicht gesendet: Überprüfen Sie sie im Portal.
+
+## Geschäftsreferenzen
+
+Ein System, das FIM One einbettet, kann jede Unterhaltung mit der ID des Geschäftsobjekts versehen, auf das sie sich bezieht, beispielsweise einer Vertragsnummer oder einer Ticket-ID, und später die letzte Unterhaltung für dieses Objekt erneut öffnen.
+
+- `business_ref` ist ein optionaler Textwert. Er wird auf Unicode-NFC normalisiert und anschließend werden umgebende Leerzeichen entfernt; ein leerer Wert bedeutet, dass keine Referenz vorhanden ist. Ein Wert mit mehr als 200 Zeichen nach der Normalisierung oder ein Wert, der Steuerzeichen (C0 oder C1), Leerzeichen mit Breite null oder andere Formatzeichen oder die Zeilen- und Absatztrennzeichen U+2028 und U+2029 enthält, wird mit `422` abgelehnt (`invalid_business_ref` bei Abfrageparametern). Der Wert wird ansonsten unverändert gespeichert: Er ist nicht eindeutig, wird nicht interpretiert und niemals an das Modell übergeben.
+- Filter und Suchvorgänge führen nach derselben NFC-Normalisierung einen exakten Vergleich unter Beachtung der Groß- und Kleinschreibung durch: `HT-1` findet `ht-1` nicht, während eine Referenz in zerlegter Form die in zusammengesetzter Form gespeicherte Referenz findet.
+- Eine Referenz gehört dem Besitzer der Unterhaltung. Filter und Suchvorgänge berücksichtigen ausschließlich die eigenen Unterhaltungen des Aufrufers, und sie wird in Administratorlisten und Exporten nicht angezeigt. Das vollständige Backup der Administratoren (`GET /api/admin/export/full-backup`) enthält sie nicht, sodass aus diesem Backup wiederhergestellte Daten keine Referenzen enthalten. Der Datenexport des Besitzers (`GET /api/auth/me/export`) enthält sie.
 
 ```bash
 # Start a conversation for contract HT-2026-0042
@@ -189,15 +274,15 @@ curl -X PATCH "https://your-domain.com/api/conversations/<id>" \
   -d '{"business_ref": null}'
 ```
 
-`GET /api/conversations/latest` orders by the newest message, falling back to the creation time, and considers active conversations unless `status=archived` is given. The list keeps its own order (starred first, then newest created).
+`GET /api/conversations/latest` sortiert nach der neuesten Nachricht und verwendet ersatzweise den Erstellungszeitpunkt. Dabei werden aktive Unterhaltungen berücksichtigt, sofern nicht `status=archived` angegeben ist. Die Liste behält ihre eigene Reihenfolge bei (zuerst markierte, anschließend die zuletzt erstellten).
 
 ## Ratenbegrenzung
 
-Die Ratenbegrenzung pro Schlüssel ist für eine zukünftige Version geplant. Derzeit gibt es keine durchgesetzten Anfragelimits pro Schlüssel, aber bitte nutzen Sie die API verantwortungsvoll.
+Eine Ratenbegrenzung pro Schlüssel ist für eine zukünftige Version geplant. Derzeit gibt es keine erzwungenen Anfragebegrenzungen pro Schlüssel. Bitte verwenden Sie die API dennoch verantwortungsvoll.
 
-## Pagination
+## Paginierung
 
-List-Endpunkte unterstützen Pagination über Abfrageparameter:
+Listen-Endpunkte unterstützen die Paginierung über Abfrageparameter:
 
 ```bash
 curl "https://your-domain.com/api/conversations?page=2&size=50" \
@@ -206,11 +291,11 @@ curl "https://your-domain.com/api/conversations?page=2&size=50" \
 
 Parameter:
 - `page` (Standard: 1) — Seitennummer, beginnend bei 1
-- `size` (Standard: 20) — Elemente pro Seite, max. 100
+- `size` (Standard: 20) — Einträge pro Seite, maximal 100
 
 ## Zeitstempel
 
-Alle Zeitstempel sind im ISO 8601-Format mit UTC-Zeitzone:
+Alle Zeitstempel verwenden das ISO-8601-Format mit der UTC-Zeitzone:
 
 ```json
 {
@@ -219,52 +304,52 @@ Alle Zeitstempel sind im ISO 8601-Format mit UTC-Zeitzone:
 }
 ```
 
-## Error Codes
+## Fehlercodes
 
-Common error codes and their meanings:
+Häufige Fehlercodes und ihre Bedeutungen:
 
-| `error_code` | HTTP Status | Meaning |
+| `error_code` | HTTP-Status | Bedeutung |
 |-----------|-------------|---------|
-| `authentication_required` | 401 | A streaming endpoint was called without a token in the body |
-| `token_expired` / `invalid_token` | 401 | The JWT in a streaming request has expired or is malformed |
-| `invalid_credentials` | 401 | Wrong email or password at sign-in |
-| `api_key_scope_denied` | 403 | The API key's scopes do not allow this request |
-| `ip_not_allowed` | 403 | The client address is refused by the instance's IP rules |
-| `subscription_required` | 402 | The instance is paid-only and the user has no plan |
-| `token_quota_exceeded` | 429 | The user's monthly token quota is used up |
-| `2fa_too_many_attempts` | 429 | Five incorrect two-factor codes within 15 minutes |
+| `authentication_required` | 401 | Ein Streaming-Endpunkt wurde ohne Token im Body aufgerufen |
+| `token_expired` / `invalid_token` | 401 | Das JWT in einer Streaming-Anfrage ist abgelaufen oder fehlerhaft formatiert |
+| `invalid_credentials` | 401 | Falsche E-Mail-Adresse oder falsches Passwort bei der Anmeldung |
+| `api_key_scope_denied` | 403 | Die Scopes des API-Schlüssels erlauben diese Anfrage nicht |
+| `ip_not_allowed` | 403 | Die Clientadresse wird von den IP-Regeln der Instanz abgelehnt |
+| `subscription_required` | 402 | Die Instanz ist ausschließlich kostenpflichtig, und der Nutzer hat keinen Tarif |
+| `token_quota_exceeded` | 429 | Das monatliche Token-Kontingent des Nutzers ist aufgebraucht |
+| `2fa_too_many_attempts` | 429 | Innerhalb von 15 Minuten wurden fünf falsche Zwei-Faktor-Codes eingegeben |
 
-Errors raised by the authentication layer for a bad `Authorization` header (`Invalid token`, `Token has expired`, `Invalid API key`, `API key is disabled`) return `401` with `error_code: null`; rely on the status code and `detail` for those. Request validation failures return `422`.
+Fehler, die die Authentifizierungsschicht aufgrund eines ungültigen `Authorization`-Headers auslöst (`Invalid token`, `Token has expired`, `Invalid API key`, `API key is disabled`), geben `401` mit `error_code: null` zurück. Verwenden Sie für diese Fehler den Statuscode und `detail`. Fehler bei der Anfragevalidierung geben `422` zurück.
 
-## API-Spielplatz
+## API Playground
 
-Jede Endpunkt-Seite enthält einen interaktiven API-Spielplatz, in dem Sie:
+Jede Endpunktseite enthält einen interaktiven API Playground, mit dem Sie:
 
-- Anfragen direkt von Ihrem Browser aus testen können
-- Echte Antworten anzeigen können
-- Anfrage-Code in mehreren Sprachen kopieren können
+- Anfragen direkt über Ihren Browser testen
+- Echte Antworten anzeigen
+- Anfragecode in mehreren Sprachen kopieren
 - Sich mit Ihrem API-Schlüssel authentifizieren können
 
 <Note>
-Der API-Spielplatz führt Anfragen von Ihrem Browser aus aus, daher stellen Sie sicher, dass Ihr API-Schlüssel über entsprechende CORS-Berechtigungen verfügt (normalerweise standardmäßig für Same-Origin-Anfragen aktiviert).
+Der API Playground führt Anfragen über Ihren Browser aus. Stellen Sie daher sicher, dass Ihr API-Schlüssel über geeignete CORS-Berechtigungen verfügt (für same-origin-Anfragen normalerweise standardmäßig aktiviert).
 </Note>
 
 ## SDK-Verfügbarkeit
 
-Obwohl die FIM One API vollständig REST-basiert ist, sind SDKs in beliebten Sprachen verfügbar (oder in Kürze verfügbar):
+Während die FIM One API vollständig auf REST basiert, sind SDKs in beliebten Programmiersprachen verfügbar (oder werden in Kürze verfügbar sein):
 
-- **Python**: In Kürze verfügbar
-- **JavaScript/TypeScript**: In Kürze verfügbar
-- **Go**: In Kürze verfügbar
+- **Python**: Demnächst verfügbar
+- **JavaScript/TypeScript**: Demnächst verfügbar
+- **Go**: Demnächst verfügbar
 
-## Versioning
+## Versionierung
 
-The API carries the application version, reported by `GET /api/version`. Version is not included in the URL path; breaking changes will be signaled through major version bumps and a migration period.
+Die API enthält die Anwendungsversion, die von `GET /api/version` gemeldet wird. Die Version ist nicht im URL-Pfad enthalten; Breaking Changes werden durch Erhöhungen der Hauptversion und einen Migrationszeitraum angekündigt.
 
-## Unterstützung
+## Support
 
 Bei API-Problemen oder Fragen:
 
-- **Dokumentation**: Siehe detaillierte Leitfäden zu jedem Endpunkt
+- **Dokumentation**: Detaillierte Anleitungen zu jedem Endpunkt finden Sie in der Dokumentation
 - **GitHub Issues**: Melden Sie Fehler unter https://github.com/fim-ai/fim-one/issues
-- **Discord Community**: Treten Sie unserer Community bei, um zu diskutieren
+- **Discord-Community**: Treten Sie unserer Community zum Austausch bei

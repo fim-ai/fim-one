@@ -237,5 +237,9 @@
   "aiPartialFailure": "Complété avec {count, plural, one {# échec} other {# échecs}}",
   "aiAllFailed": "Toutes les opérations ont échoué",
   "pii": "PII",
-  "piiTooltip": "Masquez les valeurs de cette colonne dans les résultats de requête. L’agent voit toujours que la colonne existe, mais jamais son contenu."
+  "piiTooltip": "Masquez les valeurs de cette colonne dans les résultats de requête. L’agent voit toujours que la colonne existe, mais jamais son contenu.",
+  "authTypeOAuth2": "OAuth 2.0 (chaque utilisateur autorise)",
+  "exportAll": "Tout exporter",
+  "exportAllSuccess": "{count, plural, one {# connecteur} other {# connecteurs}} exporté(s). Les identifiants ne sont pas inclus.",
+  "importBatchSuccess": "{count, plural, one {# connecteur} other {# connecteurs}} importé(s) en tant que brouillons. Saisissez leurs identifiants avant de les utiliser."
 }

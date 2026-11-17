@@ -77,21 +77,22 @@ print(response.json())
 
 ### Portées
 
-Les portées limitent ce qu'une clé API peut accéder. Si aucune portée n'est définie, la clé a un accès complet.
+Les portées limitent ce à quoi une clé API peut accéder. Si aucune portée n’est définie, la clé dispose d’un accès complet.
 
-Une clé avec des portées ne peut appeler que les points de terminaison que ses portées autorisent. Tous les autres points de terminaison répondent `403`, y compris la gestion des clés API sous `/api/me/api-keys`, qui nécessite une clé sans portées ou une session connectée. Une clé ne peut jamais créer une clé avec des portées plus larges que les siennes.
+Une clé avec des portées peut appeler uniquement les endpoints autorisés par ses portées. Tout autre endpoint renvoie `403`, y compris la gestion des clés API sous `/api/me/api-keys`, qui nécessite une clé sans portée ou une session ouverte. Une clé ne peut jamais créer une clé avec des portées plus larges que les siennes.
 
 Portées disponibles :
 
-| Portée | Autorise |
-|--------|----------|
-| `chat` | POST /api/react, POST /api/dag, POST /api/auto, POST /api/chat/ticket, POST /api/chat/inject, POST /api/chat/inject/recall, POST /api/chat/resume, et GET/POST /api/conversations, GET/PATCH/DELETE /api/conversations/`{id}` |
+| Portée | Autorisations |
+|-------|--------|
+| `chat` | POST /api/react, POST /api/dag, POST /api/auto, POST /api/chat/ticket, POST /api/chat/inject, POST /api/chat/inject/recall, POST /api/chat/resume, POST /api/chat/stop, et GET/POST /api/conversations, GET/PATCH/DELETE /api/conversations/`{id}`, GET /api/conversations/`{id}`/events, GET /api/conversations/`{id}`/active-turn |
 | `agents` | GET /api/agents, GET /api/agents/`{id}` |
+| `agents:invoke` | L’API publiée (POST /api/v1/agents/`{id}`/invoke, /invoke/stream, /invoke/async ; idem pour /api/v1/workflows/`{id}` ; GET /api/v1/runs/`{run_id}`, POST /api/v1/runs/`{run_id}`/cancel) et l’endpoint MCP /api/mcp |
 | `kb` | GET /api/knowledge-bases, POST /api/knowledge-bases/`{id}`/retrieve |
-| `connectors` | Tout sous /api/connectors |
-| `admin` | Tout sous /api/admin (le propriétaire de la clé doit être un administrateur) |
+| `connectors` | Tout ce qui se trouve sous /api/connectors |
+| `admin` | Tout ce qui se trouve sous /api/admin (le propriétaire de la clé doit être un administrateur) |
 
-Créer une clé avec des portées :
+Créez une clé avec des portées :
 
 ```bash
 curl -X POST https://your-domain.com/api/me/api-keys \
@@ -103,12 +104,12 @@ curl -X POST https://your-domain.com/api/me/api-keys \
   }'
 ```
 
-## JWT Tokens
+## Jetons JWT
 
-JWT tokens are short-lived and issued at login. They're used for:
+Les jetons JWT sont de courte durée et sont délivrés lors de la connexion. Ils sont utilisés pour :
 
-- **SSE Streaming Endpoints**: Pass tokens in the request body for `/api/react`, `/api/dag` and `/api/auto`
-- **Portal Session**: Frontend authentication
+- **Points de terminaison de streaming SSE** : transmettre les jetons dans le corps de la requête pour `/api/react`, `/api/dag` et `/api/auto`
+- **Session du portail** : authentification du frontend
 
 ### Obtenir un jeton JWT
 
@@ -135,9 +136,9 @@ Réponse :
 }
 ```
 
-### Two-factor authentication
+### Authentification à deux facteurs
 
-When the account has two-factor authentication enabled, sign-in does not return tokens. `POST /api/auth/login` and `POST /api/auth/login-with-code` answer with a short-lived temporary token instead:
+Lorsque l’authentification à deux facteurs est activée pour le compte, la connexion ne renvoie pas de tokens. `POST /api/auth/login` et `POST /api/auth/login-with-code` renvoient à la place un token temporaire de courte durée :
 
 ```json
 {
@@ -146,7 +147,7 @@ When the account has two-factor authentication enabled, sign-in does not return 
 }
 ```
 
-Send it with the TOTP code (or a backup code) to finish signing in. The response is the same token payload as a normal login:
+Envoyez-le avec le code TOTP (ou un code de secours) pour terminer la connexion. La réponse contient la même charge utile de token qu’une connexion normale :
 
 ```bash
 curl -X POST https://your-domain.com/api/auth/login/verify-2fa \
@@ -157,11 +158,11 @@ curl -X POST https://your-domain.com/api/auth/login/verify-2fa \
   }'
 ```
 
-The temporary token is valid for 5 minutes. Signing in through an OAuth provider (GitHub, Google, Discord, Feishu) stops at the same step: the callback hands the browser a 2FA challenge instead of tokens. After 5 incorrect codes within 15 minutes for the same account, the endpoint answers `429` with `error_code` `2fa_too_many_attempts`; starting a new sign-in does not reset the count.
+Le token temporaire est valide pendant 5 minutes. La connexion via un fournisseur OAuth (GitHub, Google, Discord, Feishu) s’arrête à la même étape : le callback transmet au navigateur un défi 2FA au lieu de tokens. Après 5 codes incorrects en 15 minutes pour le même compte, l’endpoint renvoie `429` avec `error_code` `2fa_too_many_attempts` ; démarrer une nouvelle connexion ne réinitialise pas le compteur.
 
-### Using JWT for Streaming
+### Utiliser JWT pour le streaming
 
-For SSE endpoints, include the token in the request body. The field accepts a JWT access token or an API key (a scoped key needs the `chat` scope):
+Pour les endpoints SSE, incluez le token dans le corps de la requête. Le champ accepte un token d’accès JWT ou une clé API (une clé avec portée nécessite la portée `chat`) :
 
 ```bash
 curl -X POST https://your-domain.com/api/react \
@@ -172,7 +173,7 @@ curl -X POST https://your-domain.com/api/react \
   }'
 ```
 
-Or from JavaScript using `fetch` with a readable stream (the endpoint is POST-only, so native `EventSource` which only supports GET cannot be used):
+Ou depuis JavaScript avec `fetch` et un flux lisible (l’endpoint accepte uniquement les requêtes POST, `EventSource` natif, qui ne prend en charge que GET, ne peut donc pas être utilisé) :
 
 ```javascript
 const response = await fetch("https://your-domain.com/api/react", {
@@ -258,11 +259,11 @@ curl -X POST https://your-domain.com/api/auth/refresh \
 
 La limitation de débit par clé est prévue pour une version future. Actuellement, il n'y a pas de limites de requêtes appliquées par clé.
 
-## Troubleshooting
+## Dépannage
 
-Every error response has the shape `{"detail", "error_code", "error_args"}`. Errors raised while checking the `Authorization` header carry `error_code: null`; tell them apart by the status code and `detail`.
+Chaque réponse d’erreur a la forme `{"detail", "error_code", "error_args"}`. Les erreurs générées lors de la vérification de l’en-tête `Authorization` contiennent `error_code: null` ; distinguez-les à l’aide du code d’état et de `detail`.
 
-### Invalid Token Error
+### Erreur de jeton non valide
 
 ```json
 {
@@ -272,14 +273,14 @@ Every error response has the shape `{"detail", "error_code", "error_args"}`. Err
 }
 ```
 
-**Causes** (`401`; `detail` is `Invalid token`, `Invalid API key`, `API key is disabled` or `API key has expired`):
-- API key prefix is wrong (must start with `fim_`)
-- Token is malformed or corrupted
-- API key has been deleted, disabled, or is past its expiration date
+**Causes** (`401` ; `detail` est `Invalid token`, `Invalid API key`, `API key is disabled` ou `API key has expired`) :
+- Le préfixe de la clé API est incorrect (elle doit commencer par `fim_`)
+- Le jeton est mal formé ou corrompu
+- La clé API a été supprimée, désactivée ou a dépassé sa date d’expiration
 
-**Solution**: Verify your token format and re-generate if necessary
+**Solution** : Vérifiez le format de votre jeton et générez-en un nouveau si nécessaire
 
-### Unauthorized Error
+### Erreur non autorisée
 
 ```json
 {
@@ -289,13 +290,13 @@ Every error response has the shape `{"detail", "error_code", "error_args"}`. Err
 }
 ```
 
-**Causes** (`401`):
-- Token is missing from the request body (SSE endpoints return the body above)
-- No `Authorization` header provided (other endpoints answer `Not authenticated` with `error_code: null`)
+**Causes** (`401`) :
+- Le token est absent du corps de la requête (les endpoints SSE renvoient le corps ci-dessus)
+- Aucun en-tête `Authorization` n’est fourni (les autres endpoints répondent `Not authenticated` avec `error_code: null`)
 
-**Solution**: Include a valid token in every request
+**Solution** : inclure un token valide dans chaque requête
 
-### Forbidden Error
+### Erreur interdite
 
 ```json
 {
@@ -305,16 +306,16 @@ Every error response has the shape `{"detail", "error_code", "error_args"}`. Err
 }
 ```
 
-**Causes** (`403`):
-- API key has scoped access and lacks the required scope (`api_key_scope_denied`)
-- The client address is refused by the instance's IP rules (`ip_not_allowed`, see below)
-- The account is disabled (`detail`: `Account disabled`) or lacks the role the endpoint needs
+**Causes** (`403`) :
+- La clé API dispose d’un accès limité et n’a pas la portée requise (`api_key_scope_denied`)
+- L’adresse du client est refusée par les règles IP de l’instance (`ip_not_allowed`, voir ci-dessous)
+- Le compte est désactivé (`detail` : `Account disabled`) ou ne possède pas le rôle requis par l’endpoint
 
-**Solution**: Use a key with the appropriate scope or increase key privileges
+**Solution** : utilisez une clé avec la portée appropriée ou augmentez les privilèges de la clé
 
-### IP Rules
+### Règles IP
 
-Administrators can restrict API access by client address under admin **Security → IP Rules**. A request from an address that matches a deny rule, or that matches no allow rule when allow rules exist, is refused before authentication:
+Les administrateurs peuvent restreindre l’accès à l’API par adresse client depuis **Sécurité → Règles IP**. Une requête provenant d’une adresse correspondant à une règle de refus, ou ne correspondant à aucune règle d’autorisation lorsqu’il existe des règles d’autorisation, est refusée avant l’authentification :
 
 ```json
 {
@@ -324,9 +325,9 @@ Administrators can restrict API access by client address under admin **Security 
 }
 ```
 
-`/api/version`, `/api/webhooks/` and CORS preflight requests are exempt. Behind a reverse proxy the instance must be told which proxy to trust (`FORWARDED_ALLOW_IPS`), otherwise every request appears to come from the proxy; see [Environment Variables](/configuration/environment-variables#platform).
+`/api/version`, `/api/webhooks/` et les requêtes de pré-vérification CORS sont exemptées. Derrière un proxy inverse, l’instance doit savoir quel proxy approuver (`FORWARDED_ALLOW_IPS`), sinon chaque requête semble provenir du proxy ; consultez [Variables d’environnement](/configuration/environment-variables#platform).
 
-### Expired Token
+### Token expiré
 
 ```json
 {
@@ -336,9 +337,9 @@ Administrators can restrict API access by client address under admin **Security 
 }
 ```
 
-On the SSE endpoints, which read the token from the request body, the same condition returns `error_code` `token_expired`.
+Sur les endpoints SSE, qui lisent le token dans le corps de la requête, la même condition renvoie `error_code` `token_expired`.
 
-**Solution**: Use the refresh token to get a new access token:
+**Solution** : utilisez le refresh token pour obtenir un nouveau access token :
 
 ```bash
 curl -X POST https://your-domain.com/api/auth/refresh \
@@ -396,10 +397,10 @@ curl -H "Authorization: Bearer $FIM_API_KEY" \
   "$FIM_API_BASE_URL/agents"
 ```
 
-## Support
+## Assistance
 
-For authentication issues:
+En cas de problèmes d’authentification :
 
-- Check the [API Overview](/api/overview) for response format details
-- Check that a token is still accepted with `GET /api/auth/me`
-- Contact support if you believe a key has been compromised
+- Consultez la [vue d’ensemble de l’API](/api/overview) pour plus de détails sur le format des réponses
+- Vérifiez qu’un token est toujours accepté avec `GET /api/auth/me`
+- Contactez l’assistance si vous pensez qu’une clé a été compromise

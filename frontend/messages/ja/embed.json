@@ -1,0 +1,21 @@
+{
+  "connecting": "接続中…",
+  "notEmbeddable": "このチャットは、埋め込みが許可されたアプリケーション内でのみ開けます。",
+  "agent": "エージェント",
+  "noAgents": "利用可能なエージェントはありません",
+  "history": "会話",
+  "newChat": "新しい会話",
+  "close": "閉じる",
+  "businessRef": "記録：{ref}",
+  "clearRef": "すべての会話を表示",
+  "expired": "セッションの有効期限が切れました。アプリケーションによる更新を待機しています…",
+  "emptyHistory": "会話はまだありません。",
+  "emptyChat": "質問して開始してください。",
+  "untitled": "無題の会話",
+  "failed": "返信を完了できませんでした。",
+  "contextAttached": "現在のページの詳細がメッセージとともに送信されます。",
+  "waitingApproval": "このステップはFIM Oneでの承認を待機しています。決定されると返信が続行されます。",
+  "placeholder": "質問してください…",
+  "send": "送信",
+  "stop": "停止"
+}

@@ -12,21 +12,21 @@ Vision-Inhalte bleiben über Gesprächsrunden hinweg erhalten, sodass das Modell
 Vision-Modus ist standardmäßig automatisch aktiviert. Wenn das von Ihnen konfigurierte Modell Vision-Unterstützung aktiviert hat, werden hochgeladene Dokumente die reichhaltigste verfügbare Verarbeitungs-Pipeline für dieses Format verwenden.
 </Info>
 
-## Format Support Matrix
+## Formatunterstützungsmatrix
 
-Each document format has a dedicated processing pipeline. The behavior changes depending on whether the model supports vision.
+Für jedes Dokumentformat gibt es eine eigene Verarbeitungspipeline. Das Verhalten hängt davon ab, ob das Modell Vision unterstützt.
 
-| Format | Text Extraction | Vision Mode (`supports_vision=ON`) | Fallback (`supports_vision=OFF`) |
-|--------|----------------|--------------------------------------|-----------------------------------|
-| **PDF** | pdfplumber (page-by-page text) | Smart processing: text-rich pages extract text + embedded images (token-efficient); scanned/image-only pages render as full-page PNG via PyMuPDF | Text extraction only; agent reads via `read_uploaded_file` tool |
-| **DOCX / DOC** | markitdown (Markdown conversion) | Embedded images extracted with `[Figure N]` positional markers via python-docx | Text extraction only; images lost |
-| **PPTX / PPT** | markitdown (text from each slide) | Embedded images extracted with `[Figure N]` markers and slide separators via python-pptx | Text extraction only; slide visuals lost |
-| **XLSX / XLS** | markitdown (table structure preserved) | Same as text mode (tables do not benefit from vision) | Same |
-| **Images** (JPG, PNG, GIF, WebP) | N/A | Sent as `image_url` vision content blocks | Annotated as `[Attached images (text-only model, not displayed): filename (file_id: ...)]` — model is aware but cannot see the content |
-| **Text files** (TXT, MD, PY, JS, HTML, CSV, JSON) | Direct read / parse | N/A (text is text) | Same |
+| Format | Textextraktion | Vision-Modus (`supports_vision=ON`) | Fallback (`supports_vision=OFF`) |
+|--------|-----------------|--------------------------------------|-----------------------------------|
+| **PDF** | pdfplumber (seitensweise Textextraktion) | Intelligente Verarbeitung: Textreiche Seiten extrahieren Text und eingebettete Bilder (token-effizient); gescannte Seiten oder Seiten, die nur Bilder enthalten, werden über PyMuPDF als ganzseitige PNG-Dateien gerendert | Nur Textextraktion; der Agent liest die Datei über das Tool `read_uploaded_file` |
+| **DOCX / DOC** | markitdown (Konvertierung in Markdown) | Eingebettete Bilder werden mit Positionsmarkierungen `[Figure N]` über python-docx extrahiert | Nur Textextraktion; Bilder gehen verloren |
+| **PPTX / PPT** | markitdown (Text aus jeder Folie) | Eingebettete Bilder werden mit Markierungen `[Figure N]` und Folientrennern über python-pptx extrahiert | Nur Textextraktion; visuelle Inhalte der Folien gehen verloren |
+| **XLSX / XLS** | markitdown (Tabellenstruktur bleibt erhalten) | Wie im Textmodus (Tabellen profitieren nicht von Vision) | Gleich |
+| **Bilder** (JPG, PNG, GIF, WebP) | k. A. | Werden als Vision-Inhaltsblöcke mit `image_url` gesendet | Werden als `[Attached images (text-only model, not displayed): filename (file_id: ...)]` annotiert — das Modell weiß, dass sie vorhanden sind, kann ihren Inhalt jedoch nicht sehen |
+| **Textdateien** (TXT, MD, PY, JS, HTML, CSV, JSON) | Direktes Lesen bzw. Parsen | k. A. (Text ist Text) | Gleich |
 
 <Tip>
-**For maximum visual fidelity**, export DOCX or PPTX files to PDF before uploading. PDF vision mode renders the full page layout — text, images, charts, and formatting — all in one image.
+**Für maximale visuelle Genauigkeit** exportieren Sie DOCX- oder PPTX-Dateien vor dem Hochladen als PDF. Der PDF-Vision-Modus rendert das vollständige Seitenlayout — Text, Bilder, Diagramme und Formatierung — in einem einzigen Bild.
 </Tip>
 
 ## Funktionsweise
@@ -77,9 +77,9 @@ DOCUMENT_PROCESSING_MODE=vision
 DOCUMENT_PROCESSING_MODE=text
 ```
 
-### 3. Per-Request Parameter
+### 3. Parameter pro Anfrage
 
-Pass the `doc_mode` parameter in the chat API to control processing for a single request:
+Übergeben Sie den Parameter `doc_mode` in der Chat-API, um die Verarbeitung für eine einzelne Anfrage zu steuern:
 
 ```json
 {
@@ -90,7 +90,7 @@ Pass the `doc_mode` parameter in the chat API to control processing for a single
 ```
 
 <Note>
-The `auto` mode (default) uses vision when the model has `supports_vision=true` **and** the document is a type that benefits from vision processing. This is the recommended setting for most deployments.
+Der Modus `auto` (Standard) verwendet Vision, wenn das Modell `supports_vision=true` unterstützt **und** das Dokument ein Typ ist, der von der Vision-Verarbeitung profitiert. Dies ist die empfohlene Einstellung für die meisten Bereitstellungen.
 </Note>
 
 ## Umgebungsvariablen
@@ -177,13 +177,13 @@ Dies hilft Benutzern, Dateiverarbeitungsprobleme ohne Ausprobieren zu verstehen 
 
 ## Best Practices
 
-### For Administrators
+### Für Administratoren
 
-- **Enable vision selectively.** Only enable `supports_vision` on models that genuinely support image input. Misconfiguration wastes tokens on the fallback retry cycle.
-- **Start with `auto` mode.** The default behavior is correct for most deployments — vision is used when beneficial and available.
-- **Monitor token usage.** After enabling vision, watch the token consumption dashboard. If costs spike unexpectedly, adjust `DOCUMENT_VISION_MAX_PAGES` or `DOCUMENT_VISION_DPI`.
+- **Vision gezielt aktivieren.** Aktivieren Sie `supports_vision` nur für Modelle, die tatsächlich Bildeingaben unterstützen. Eine Fehlkonfiguration verschwendet Token im Fallback-Wiederholungszyklus.
+- **Mit dem Modus `auto` beginnen.** Das Standardverhalten ist für die meisten Bereitstellungen geeignet — Vision wird verwendet, wenn dies sinnvoll und verfügbar ist.
+- **Tokenverbrauch überwachen.** Beobachten Sie nach der Aktivierung von Vision das Dashboard zum Tokenverbrauch. Wenn die Kosten unerwartet steigen, passen Sie `DOCUMENT_VISION_MAX_PAGES` oder `DOCUMENT_VISION_DPI` an.
 
-- **Use the pre-built sandbox image.** The `Dockerfile.sandbox` includes common data-science packages (pdfplumber, Pillow, pandas, etc.) needed for AI code execution against documents. Build it via `docker compose` or manually with `docker build -f Dockerfile.sandbox -t fim-sandbox:python .` to ensure code execution works in `--network=none` containers.
+- **Das vorgefertigte Sandbox-Image verwenden.** Die `Dockerfile.sandbox` enthält gängige Data-Science-Pakete (pdfplumber, Pillow, pandas usw.), die für die Ausführung von AI-Code mit Dokumenten benötigt werden. Erstellen Sie es über `docker compose` oder manuell mit `docker build -f Dockerfile.sandbox -t fim-sandbox:python .`, damit die Codeausführung in Containern mit `--network=none` funktioniert.
 
 ### Für Endbenutzer
 

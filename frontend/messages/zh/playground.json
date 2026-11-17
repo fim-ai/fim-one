@@ -203,7 +203,7 @@
     "expiredHint": "智能体已在没有答案的情况下继续。",
     "unansweredWarning": "某些问题未回答。",
     "errorToast": "提交答案失败",
-    "questionProgress": "{current} / {total}",
+    "questionProgress": "{current}/{total}",
     "prevButton": "上一步",
     "nextButton": "下一步",
     "noteButton": "添加备注",
@@ -211,5 +211,7 @@
   },
   "imagesNotReadable": "所选模型无法读取图片，仅会接收文件名。",
   "sendButton": "发送",
-  "stopButton": "停止"
+  "stopButton": "停止",
+  "keepRunning": "离开后继续运行",
+  "keepRunningHint": "关闭页面或失去连接后，任务仍会继续。返回对话即可查看进度；使用停止按钮将其停止。"
 }

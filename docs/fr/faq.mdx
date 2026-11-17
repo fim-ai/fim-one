@@ -78,124 +78,124 @@ description: "Questions fréquemment posées sur FIM One — configuration, fonc
   </Accordion>
 </AccordionGroup>
 
-## Deployment
+## Déploiement
 
 <AccordionGroup>
-  <Accordion title="What are the system requirements?">
-    **Minimum requirements:**
+  <Accordion title="Quelles sont les exigences système ?">
+    **Exigences minimales :**
 
-    | Resource | Requirement |
+    | Ressource | Exigence |
     |----------|-------------|
     | **Python** | 3.11+ |
-    | **RAM** | 2 GB minimum |
-    | **Disk** | 1 GB free (plus space for uploaded documents and vector store) |
-    | **Node.js** | 18+ (for local development) |
+    | **RAM** | 2 Go minimum |
+    | **Disque** | 1 Go disponible (plus l’espace nécessaire pour les documents importés et le magasin vectoriel) |
+    | **Node.js** | 18+ (pour le développement local) |
 
-    **Recommended for production:**
+    **Recommandations pour la production :**
 
-    | Resource | Recommendation |
+    | Ressource | Recommandation |
     |----------|----------------|
-    | **RAM** | 4 GB+ (especially if running embedding models locally) |
-    | **CPU** | 2+ cores |
-    | **Database** | PostgreSQL for multi-worker deployments |
+    | **RAM** | 4 Go et plus (en particulier si des modèles d’intégration sont exécutés localement) |
+    | **CPU** | 2 cœurs ou plus |
+    | **Base de données** | PostgreSQL pour les déploiements avec plusieurs workers |
 
-    **Docker alternative:** Docker 20+ and Docker Compose v2. No local Python or Node.js required — everything is built inside the container.
+    **Alternative Docker :** Docker 20+ et Docker Compose v2. Aucun Python ni Node.js local n’est requis — tout est compilé à l’intérieur du conteneur.
   </Accordion>
 
-  <Accordion title="Does FIM One work on ARM / Apple Silicon?">
-    Yes. Both Docker and local development work on ARM architectures, including Apple Silicon (M1/M2/M3/M4) Macs. The Docker image builds natively for `linux/arm64`, and all Python and Node.js dependencies have ARM-compatible wheels or fallbacks.
+  <Accordion title="FIM One fonctionne-t-il sur ARM / Apple Silicon ?">
+    Oui. Docker et le développement local fonctionnent tous deux sur les architectures ARM, notamment sur les Mac équipés d’Apple Silicon (M1/M2/M3/M4). L’image Docker est compilée nativement pour `linux/arm64`, et toutes les dépendances Python et Node.js disposent de wheels compatibles ARM ou de solutions de secours.
   </Accordion>
 
-  <Accordion title="What databases are supported?">
-    FIM One uses databases in two distinct ways:
+  <Accordion title="Quelles bases de données sont prises en charge ?">
+    FIM One utilise les bases de données de deux façons distinctes :
 
-    **1. Internal database (FIM One's own data):**
-    - **SQLite** — zero-config default, great for development and single-worker deployments.
-    - **PostgreSQL** — recommended for production, required for multi-worker setups (`WORKERS > 1`).
+    **1. Base de données interne (propres données de FIM One) :**
+    - **SQLite** — valeur par défaut sans configuration, idéale pour le développement et les déploiements avec un seul worker.
+    - **PostgreSQL** — recommandée pour la production, obligatoire pour les configurations avec plusieurs workers (`WORKERS > 1`).
 
-    **2. Connector targets (systems you connect to):**
+    **2. Cibles des connecteurs (systèmes auxquels vous vous connectez) :**
 
-    FIM One can connect to external databases as data sources via Database Connectors:
+    FIM One peut se connecter à des bases de données externes comme sources de données via des connecteurs de base de données :
 
-    | Database | Status |
+    | Base de données | État |
     |----------|--------|
-    | PostgreSQL | Supported |
-    | MySQL | Supported |
-    | DM (Dameng) | Supported |
-    | KingbaseES | Supported |
-    | Highgo | Supported |
+    | PostgreSQL | Prise en charge |
+    | MySQL | Prise en charge |
+    | DM (Dameng) | Prise en charge |
+    | KingbaseES | Prise en charge |
+    | Highgo | Prise en charge |
 
-    Database connectors are exposed to the agent through one `database` tool with `list_tables`, `discover`, and `query` operations (`DATABASE_TOOL_MODE=legacy` restores three tools per connector). Schema introspection and AI-powered annotation are included, and queries are read-only by default. A database connector is private to its owner and cannot be shared.
+    Les connecteurs de base de données sont exposés à l’agent via un seul outil `database` avec les opérations `list_tables`, `discover` et `query` (`DATABASE_TOOL_MODE=legacy` rétablit trois outils par connecteur). L’introspection des schémas et l’annotation assistée par l’IA sont incluses, et les requêtes sont en lecture seule par défaut. Un connecteur de base de données est privé pour son propriétaire et ne peut pas être partagé.
   </Accordion>
 
-  <Accordion title="Can multiple users share the same instance?">
-    Yes. FIM One is built for multi-tenant deployments from the ground up:
+  <Accordion title="Plusieurs utilisateurs peuvent-ils partager la même instance ?">
+    Oui. FIM One est conçu dès le départ pour les déploiements multi-locataires :
 
-    - **JWT authentication** — token-based auth with per-user session isolation.
-    - **Organization isolation** — resources (agents, connectors, MCP servers) are scoped to organizations. Knowledge bases stay private to their owner and are never shared directly.
-    - **Role-based access** — admin and user roles with appropriate permission boundaries.
-    - **Resource ownership** — conversations and configurations are isolated per user.
+    - **Authentification JWT** — authentification basée sur des tokens avec isolation des sessions par utilisateur.
+    - **Isolation des organisations** — les ressources (agents, connecteurs, serveurs MCP) sont limitées aux organisations. Les bases de connaissances restent privées pour leur propriétaire et ne sont jamais partagées directement.
+    - **Accès basé sur les rôles** — rôles d’administrateur et d’utilisateur avec des limites de permissions appropriées.
+    - **Propriété des ressources** — les conversations et les configurations sont isolées par utilisateur.
 
-    For multi-user production deployments, use PostgreSQL as the internal database and set `WORKERS` to match your expected concurrency.
+    Pour les déploiements de production multi-utilisateurs, utilisez PostgreSQL comme base de données interne et définissez `WORKERS` en fonction de la concurrence attendue.
   </Accordion>
 </AccordionGroup>
 
-## Features
+## Fonctionnalités
 
 <AccordionGroup>
-  <Accordion title="What is the difference between ReAct and DAG mode?">
-    FIM One offers two execution engines, each suited to different task types:
+  <Accordion title="Quelle est la différence entre les modes ReAct et DAG ?">
+    FIM One propose deux moteurs d’exécution, chacun adapté à différents types de tâches :
 
-    | | ReAct (Standard) | DAG (Planner) |
+    | | ReAct (standard) | DAG (planificateur) |
     |---|---|---|
-    | **How it works** | Single reasoning loop: Reason, Act, Observe, repeat | LLM decomposes the goal into a dependency graph; independent steps run in parallel |
-    | **Best for** | Focused queries, single-system lookups, conversational tasks | Multi-step tasks, cross-system orchestration, parallel data gathering |
-    | **Concurrency** | Sequential (one tool at a time) | Concurrent (independent steps run simultaneously via asyncio) |
-    | **Re-planning** | N/A | Up to 3 rounds in total (the first plan plus 2 automatic re-plans) if goals are not met |
+    | **Fonctionnement** | Boucle de raisonnement unique : raisonner, agir, observer, puis recommencer | Le LLM décompose l’objectif en graphe de dépendances ; les étapes indépendantes s’exécutent en parallèle |
+    | **Idéal pour** | Requêtes ciblées, recherches dans un système unique, tâches conversationnelles | Tâches en plusieurs étapes, orchestration intersystèmes, collecte de données en parallèle |
+    | **Concurrence** | Séquentielle (un outil à la fois) | Concurrente (les étapes indépendantes s’exécutent simultanément via asyncio) |
+    | **Replanification** | N/A | Jusqu’à 3 cycles au total (le premier plan suivi de 2 replanifications automatiques) si les objectifs ne sont pas atteints |
 
-    Chat and new agents start in **Standard** (ReAct) mode. **Auto mode** uses a fast LLM classifier to analyze each incoming query and routes it to the optimal engine automatically. Select the mode via the three-way toggle in the chat UI (Auto / Standard / Planner).
+    Les conversations et les nouveaux agents démarrent en mode **Standard** (ReAct). Le **mode Auto** utilise un classificateur LLM rapide pour analyser chaque requête entrante et la diriger automatiquement vers le moteur optimal. Sélectionnez le mode à l’aide du sélecteur à trois options dans l’interface de conversation (Auto / Standard / Planner).
 
-    For a deep dive, see [Execution Modes](/concepts/execution-modes).
+    Pour en savoir plus, consultez [Modes d’exécution](/concepts/execution-modes).
   </Accordion>
 
-  <Accordion title="How do I add a new connector?">
-    FIM One provides three ways to create connectors — no Python code required:
+  <Accordion title="Comment ajouter un nouveau connecteur ?">
+    FIM One propose trois façons de créer des connecteurs — sans écrire de code Python :
 
-    **1. Import an OpenAPI spec** — Upload a YAML, JSON, or URL pointing to an OpenAPI specification. FIM One parses the spec and generates connectors with all actions automatically.
+    **1. Importer une spécification OpenAPI** — Importez un fichier YAML, JSON ou une URL pointant vers une spécification OpenAPI. FIM One analyse la spécification et génère automatiquement les connecteurs avec toutes leurs actions.
 
-    **2. AI chat builder** — Describe the API you want to connect in natural language. The AI generates and iterates on the connector configuration in conversation, using 10 specialized builder tools for settings, actions, testing, and agent wiring.
+    **2. Générateur par conversation avec l’IA** — Décrivez en langage naturel l’API à laquelle vous souhaitez vous connecter. L’IA génère et fait évoluer la configuration du connecteur au fil de la conversation, en utilisant 10 outils spécialisés pour la configuration, les actions, les tests et le raccordement aux agents.
 
-    **3. MCP protocol** — Connect any MCP (Model Context Protocol) server directly. The third-party MCP ecosystem works out of the box.
+    **3. Protocole MCP** — Connectez directement n’importe quel serveur MCP (Model Context Protocol). L’écosystème MCP tiers fonctionne immédiatement.
 
-    For database connectors, configure the connection details (host, port, credentials) and FIM One auto-generates schema introspection and query tools.
+    Pour les connecteurs de bases de données, configurez les détails de connexion (hôte, port, identifiants) et FIM One génère automatiquement les outils d’introspection du schéma et d’interrogation.
 
-    See the [AI Builder](/concepts/ai-builder) documentation and the [Extension Guide](/extension-guide) for step-by-step instructions.
+    Consultez la documentation [Générateur IA](/concepts/ai-builder) et le [Guide des extensions](/extension-guide) pour obtenir des instructions détaillées.
   </Accordion>
 
-  <Accordion title="Can I embed FIM One into my existing system?">
-    Yes, through the API. FIM One's **Copilot mode** means putting the agent inside a host system's UI:
+  <Accordion title="Puis-je intégrer FIM One à mon système existant ?">
+    Oui. Le **mode Copilot** de FIM One consiste à placer l’agent dans l’interface utilisateur d’un système hôte :
 
-    - **API** — Call the FastAPI backend (`POST /api/react`, `/api/dag`, `/api/auto`, streamed over SSE) from your own page or widget. This is what works today.
-    - **iframe / Widget** — A drop-in embed snippet is planned and not shipped yet.
+    - **iframe / Widget** — Un administrateur de l’organisation crée une clé d’intégration (Paramètres → Organisations → Clés d’intégration) pour les agents partagés de l’organisation et les sites autorisés à les afficher. La page hôte charge `/embed/fim-embed-v1.js` ; le backend de l’hôte échange le secret de la clé contre un token à courte durée de validité pour chacun de ses utilisateurs connectés (`POST /api/embed/token`). La conversation intégrée conserve les conversations par enregistrement métier et reçoit les détails de la page actuelle avec chaque message. La création de comptes pour les utilisateurs de l’hôte nécessite l’approbation d’un administrateur de la plateforme, qui couvre les agents de la clé et les origines autorisées telles qu’elles ont été approuvées, mais pas les modifications ultérieures de la configuration de ces agents ; toute modification des agents ou des origines de la clé la révoque. Sur une instance qui vend l’accès par forfait (`paid_only`), une clé d’intégration ne crée pas de comptes : créez d’abord les comptes et attribuez-leur un forfait.
+    - **API** — Appelez le backend FastAPI (`POST /api/react`, `/api/dag`, `/api/auto`, streamed over SSE) depuis votre propre page ou widget.
 
-    In Copilot mode, the AI works alongside users in their familiar interface — querying data, generating reports, and orchestrating actions without forcing users to switch applications.
+    En mode Copilot, l’IA travaille aux côtés des utilisateurs dans leur interface habituelle : elle interroge les données, génère des rapports et orchestre des actions sans les obliger à changer d’application.
 
-    See [Execution Modes](/concepts/execution-modes) for the Standalone, Copilot, and Hub delivery modes, and the [API Overview](/api/overview) for the streaming endpoints.
+    Consultez [Modes d’exécution](/concepts/execution-modes) pour en savoir plus sur les modes de diffusion Standalone, Copilot et Hub, ainsi que la [Vue d’ensemble de l’API](/api/overview) pour les points de terminaison de streaming.
   </Accordion>
 
-  <Accordion title="How does the translation system work?">
-    FIM One supports 6 languages (English, Chinese, Japanese, Korean, German, French) with a fully automated translation pipeline:
+  <Accordion title="Comment fonctionne le système de traduction ?">
+    FIM One prend en charge 6 langues (anglais, chinois, japonais, coréen, allemand et français) grâce à un pipeline de traduction entièrement automatisé :
 
-    1. **Only edit English source files** — UI strings in `frontend/messages/en/*.json`, documentation in `docs/*.mdx` (root level), and `README.md`.
-    2. **Auto-translate on commit** — A pre-commit hook detects changes to English files and translates them via the project's Fast LLM. Translations are incremental: only new, modified, or deleted content is processed.
-    3. **Never manually edit translated files** — Files in `messages/zh/`, `messages/ja/`, `docs/zh/`, `docs/ja/`, etc. are all auto-generated and will be overwritten.
+    1. **Modifiez uniquement les fichiers sources en anglais** — Les chaînes de l’interface utilisateur se trouvent dans `frontend/messages/en/*.json`, la documentation dans `docs/*.mdx` (à la racine) et `README.md`.
+    2. **Traduction automatique lors de la validation** — Un hook pre-commit détecte les modifications apportées aux fichiers anglais et les traduit via le LLM rapide du projet. Les traductions sont incrémentielles : seuls les contenus nouveaux, modifiés ou supprimés sont traités.
+    3. **Ne modifiez jamais manuellement les fichiers traduits** — Les fichiers dans `messages/zh/`, `messages/ja/`, `docs/zh/`, `docs/ja/`, etc. sont tous générés automatiquement et seront remplacés.
 
-    To set up the translation hook after cloning:
+    Pour configurer le hook de traduction après le clonage :
     ```bash
     bash scripts/setup-hooks.sh
     ```
 
-    To force a full retranslation:
+    Pour forcer une retraduction complète :
     ```bash
     uv run scripts/translate.py --all
     ```

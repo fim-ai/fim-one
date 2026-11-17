@@ -1,10 +1,10 @@
 ---
-title: "Database"
+title: "数据库"
 icon: "database"
-description: "Choose and configure the right database backend for your deployment"
+description: "为部署选择并配置合适的数据库后端"
 ---
 
-FIM One supports two database backends: **SQLite** (default, zero-config) and **PostgreSQL** (recommended for production). The backend is determined by the `DATABASE_URL` environment variable.
+FIM One 支持两种数据库后端：**SQLite**（默认，无需配置）和 **PostgreSQL**（推荐用于生产环境）。后端由 `DATABASE_URL` 环境变量决定。
 
 ```bash
 # SQLite (default — no configuration needed)
@@ -14,7 +14,7 @@ DATABASE_URL=sqlite+aiosqlite:///./data/fim_one.db
 DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/fim_one
 ```
 
-`start.sh` and the Docker entrypoint run the Alembic migrations on every start, so tables are created automatically — no manual migration step is required.
+`start.sh` 和 Docker 入口点会在每次启动时运行 Alembic 迁移，因此会自动创建表——无需手动执行迁移步骤。
 
 ---
 
@@ -37,40 +37,40 @@ DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/fim_one
 
 ---
 
-## Known Limitation: SQLite Concurrent Streaming
+## 已知限制：SQLite 并发流式传输
 
 <Warning>
-**SQLite can become a bottleneck under concurrent load.**
+**SQLite 在并发负载下可能成为瓶颈。**
 
-FIM One uses Server-Sent Events (SSE) for streaming AI responses. During streaming, each active SSE connection holds a database connection from the pool for the duration of the stream. SQLite enforces a global write lock, meaning only one write operation can proceed at a time — all other writes queue behind it.
+FIM One 使用 Server-Sent Events（SSE）来流式传输 AI 响应。在流式传输期间，每个活跃的 SSE 连接都会在整个流式传输过程中占用连接池中的一个数据库连接。SQLite 强制执行全局写锁，这意味着同一时间只能进行一个写入操作——所有其他写入操作都会排队等待。
 
-Even though the connection pool supports up to 15 simultaneous connections (`pool_size=10` + `max_overflow=5`), the bottleneck is the lock itself, not the pool. When multiple users are chatting simultaneously, their write operations (saving messages, updating token counts) serialize against each other.
+即使连接池支持最多 15 个并发连接（`pool_size=10` + `max_overflow=5`），瓶颈也在于锁本身，而不是连接池。当多个用户同时聊天时，他们的写入操作（保存消息、更新 token 计数）会彼此串行执行。
 
-**Symptoms you may observe:**
-- Conversation list loads slowly while another user is streaming
-- Settings pages feel sluggish during active chat sessions
-- API responses are delayed when multiple streams are active
+**你可能会观察到以下现象：**
+- 另一位用户进行流式传输时，会话列表加载缓慢
+- 活跃聊天会话期间，设置页面响应迟缓
+- 多个流同时处于活跃状态时，API 响应延迟
 
-**Recommendation:** If you have more than 2-3 concurrent users, switch to PostgreSQL. PostgreSQL uses MVCC (Multi-Version Concurrency Control) with row-level locking, so concurrent reads and writes proceed independently without blocking each other.
+**建议：** 如果并发用户数超过 2～3 人，请切换到 PostgreSQL。PostgreSQL 使用 MVCC（多版本并发控制）和行级锁定，因此并发读取和写入可以独立进行，不会相互阻塞。
 </Warning>
 
 ---
 
-## Connection Pool Configuration
+## 连接池配置
 
-FIM One configures SQLAlchemy connection pool settings internally for each backend. These are tuned defaults that do not require environment variables (the SQLite pool can be resized with `SQLITE_POOL_SIZE` / `SQLITE_MAX_OVERFLOW`) — they are applied automatically based on the `DATABASE_URL` scheme. Understanding them helps explain runtime behavior.
+FIM One 会在内部为每个后端配置 SQLAlchemy 连接池设置。这些是经过调优的默认值，无需环境变量（SQLite 连接池可通过 `SQLITE_POOL_SIZE` / `SQLITE_MAX_OVERFLOW` 调整大小）——系统会根据 `DATABASE_URL` 方案自动应用这些设置。了解这些设置有助于解释运行时行为。
 
-### SQLite Pool Settings
+### SQLite 连接池设置
 
-| Setting | Value | Description |
+| 设置 | 值 | 描述 |
 |---|---|---|
-| `pool_size` | `10` | Base number of persistent connections in the pool |
-| `max_overflow` | `5` | Additional connections created under load (up to 15 total) |
-| WAL journal mode | Enabled | Write-Ahead Logging allows concurrent reads while a write is in progress, significantly reducing lock contention |
-| `busy_timeout` | `30s` | When the write lock is held, other writers wait up to 30 seconds before raising an error, instead of failing immediately |
-| `synchronous` | `NORMAL` | Safe with WAL mode; provides better write throughput than the default `FULL` |
+| `pool_size` | `10` | 连接池中持久连接的基础数量 |
+| `max_overflow` | `5` | 负载较高时创建的额外连接（总数最多为 15 个） |
+| WAL 日志模式 | 已启用 | 预写式日志记录允许在写入进行期间并发读取，从而显著减少锁竞争 |
+| `busy_timeout` | `30s` | 当写锁被占用时，其他写入者最多等待 30 秒后再引发错误，而不是立即失败 |
+| `synchronous` | `NORMAL` | 与 WAL 模式配合使用时安全；相比默认的 `FULL`，可提供更高的写入吞吐量 |
 
-WAL mode and the 30-second busy timeout are set via SQLite PRAGMAs on every new connection. This combination ensures that short-lived reads (loading a conversation list, fetching settings) are not blocked by long-running write transactions, and that concurrent writes queue gracefully instead of failing.
+WAL 模式和 30 秒的忙等待超时通过 SQLite PRAGMA 在每个新连接上设置。此组合可确保短时读取操作（加载对话列表、获取设置）不会被长时间运行的写事务阻塞，并让并发写入平稳排队，而不是失败。
 
 ### PostgreSQL 连接池设置
 
@@ -123,16 +123,16 @@ DATABASE_URL=postgresql+asyncpg://postgres:secret@localhost:5432/fim_one
 **现有 SQLite 数据不会自动迁移。** 将 `DATABASE_URL` 从 SQLite 切换到 PostgreSQL 会使用全新数据库启动。如果您在 SQLite 中有需要保留的现有对话、智能体或连接器，请参阅下面的[数据迁移](#data-migration)部分。
 </Note>
 
-### Docker Compose (Recommended for Production)
+### Docker Compose（生产环境推荐）
 
-If you deploy with Docker Compose, **PostgreSQL and Redis are already included and auto-configured** — there is nothing extra to set up. The `docker-compose.yml` sets `DATABASE_URL` internally — your `.env` value is overridden:
+如果使用 Docker Compose 部署，**PostgreSQL 和 Redis 已包含在内并会自动配置** —— 无需进行额外设置。`docker-compose.yml` 会在内部设置 `DATABASE_URL`，从而覆盖你的 `.env` 值：
 
 ```yaml
 environment:
   DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-fim}:${POSTGRES_PASSWORD:-fim}@postgres:5432/${POSTGRES_DB:-fim_one}
 ```
 
-No additional database setup is needed when using Docker Compose.
+使用 Docker Compose 时，无需进行其他数据库设置。
 
 ---
 

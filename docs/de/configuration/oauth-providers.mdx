@@ -24,19 +24,19 @@ FIM One unterstützt Social Login über GitHub, Google, Discord und Feishu (Lark
 
 ## GitHub
 
-**Developer console:** https://github.com/settings/developers
+**Entwicklerkonsole:** https://github.com/settings/developers
 
-1. Click **OAuth Apps** → **New OAuth App**.
-2. Fill in:
-   - **Application name** — any name (e.g. `FIM One`)
-   - **Homepage URL** — your frontend URL (e.g. `https://yourdomain.com`)
+1. Klicke auf **OAuth Apps** → **New OAuth App**.
+2. Fülle die folgenden Felder aus:
+   - **Application name** — beliebiger Name (z. B. `FIM One`)
+   - **Homepage URL** — deine Frontend-URL (z. B. `https://yourdomain.com`)
    - **Authorization callback URL** — `https://yourdomain.com/api/auth/oauth/github/callback`
-3. Click **Register application**, then click **Generate a new client secret**.
-4. Copy the **Client ID** and the generated **Client Secret** into your `.env`.
+3. Klicke auf **Register application** und anschließend auf **Generate a new client secret**.
+4. Kopiere die **Client ID** und das generierte **Client Secret** in deine `.env`.
 
-**Scopes requested automatically:** `read:user`, `user:email`
+**Automatisch angeforderte Scopes:** `read:user`, `user:email`
 
-GitHub accounts with a private primary email are handled correctly — FIM One fetches the primary email from `/user/emails` (not the public profile email) and records whether GitHub marks it verified.
+GitHub-Konten mit einer privaten primären E-Mail-Adresse werden korrekt verarbeitet — FIM One ruft die primäre E-Mail-Adresse von `/user/emails` ab (nicht die öffentliche Profil-E-Mail-Adresse) und erfasst, ob GitHub sie als verifiziert markiert.
 
 ```env
 GITHUB_CLIENT_ID=Ov23li...
@@ -118,15 +118,15 @@ FEISHU_APP_ID=cli_a1b2c3d4e5f6...
 FEISHU_APP_SECRET=...
 ```
 
-### Important: Feishu Email Behavior
+### Wichtig: Verhalten von Feishu-E-Mails
 
-The Feishu user info API (`authen/v1/user_info`) returns an `email` and an **enterprise contact email** (联系邮箱, `enterprise_email`) — the address configured by the organization admin in the Feishu admin console. FIM One reads `email` first, then `enterprise_email`. The address counts as verified only when it is the enterprise email of a tenant listed in `FEISHU_TRUSTED_TENANT_KEYS`.
+Die Feishu-Benutzerinformations-API (`authen/v1/user_info`) gibt eine `email` und eine **geschäftliche Kontakt-E-Mail-Adresse** (联系邮箱, `enterprise_email`) zurück – die von einem Organisationsadministrator in der Feishu-Administrationskonsole konfigurierte Adresse. FIM One liest zuerst `email` und anschließend `enterprise_email`. Die Adresse gilt nur dann als verifiziert, wenn sie die geschäftliche E-Mail-Adresse eines Mandanten ist, der in `FEISHU_TRUSTED_TENANT_KEYS` aufgeführt ist.
 
-Consequences:
-- Users whose org admin has not configured a contact email will get an empty email field from the API, even though they have a valid Feishu account.
-- Users on personal Feishu accounts (not part of an enterprise) will always get an empty email.
+Folgen:
+- Benutzer, deren Organisationsadministrator keine Kontakt-E-Mail-Adresse konfiguriert hat, erhalten von der API ein leeres E-Mail-Feld, obwohl sie über ein gültiges Feishu-Konto verfügen.
+- Benutzer mit persönlichen Feishu-Konten (die keinem Unternehmen angehören) erhalten immer eine leere E-Mail-Adresse.
 
-FIM One handles this gracefully: see [Account Binding Rules](#account-binding-rules) below.
+FIM One behandelt dies ordnungsgemäß: siehe unten [Regeln für die Kontoverknüpfung](#account-binding-rules).
 
 ---
 
@@ -134,44 +134,42 @@ FIM One handles this gracefully: see [Account Binding Rules](#account-binding-ru
 
 Registrierte Benutzer können zusätzliche OAuth-Anbieter über **Einstellungen → Konto** verknüpfen. Die folgenden Regeln gelten, wenn ein Benutzer eine Bindung initiiert:
 
-### Linking from Settings (all providers)
+### Verknüpfung über die Einstellungen (alle Anbieter)
 
-Linking needs a full sign-in: a session that has passed two-factor authentication where it is enabled. API keys and the temporary 2FA token cannot link a provider.
+Für die Verknüpfung ist eine vollständige Anmeldung erforderlich: eine Sitzung, die die Zwei-Faktor-Authentifizierung durchlaufen hat, sofern diese aktiviert ist. API-Schlüssel und das temporäre 2FA-Token können keinen Anbieter verknüpfen.
 
-- **Both sides have an email** → the email returned by the provider must match the FIM account's email. This prevents accidentally linking another person's social account to your FIM account. A mismatch is rejected with an `email_mismatch` error.
-- **Either side has no email** (the provider returned none, or the FIM account has no email) → binding succeeds on the signed-in session alone. In practice this affects Feishu accounts without an enterprise email and some Discord accounts.
+- **Beide Seiten haben eine E-Mail-Adresse** → Die vom Anbieter zurückgegebene E-Mail-Adresse muss mit der E-Mail-Adresse des FIM-Kontos übereinstimmen. Dadurch wird verhindert, dass versehentlich das Social-Konto einer anderen Person mit Ihrem FIM-Konto verknüpft wird. Bei einer Abweichung wird die Verknüpfung mit einem `email_mismatch`-Fehler abgelehnt.
+- **Mindestens eine Seite hat keine E-Mail-Adresse** (der Anbieter hat keine zurückgegeben oder das FIM-Konto hat keine E-Mail-Adresse) → Die Verknüpfung ist allein anhand der angemeldeten Sitzung erfolgreich. In der Praxis betrifft dies Feishu-Konten ohne geschäftliche E-Mail-Adresse sowie einige Discord-Konten.
 
-### First sign-in with a provider (no binding yet)
+### Erste Anmeldung mit einem Anbieter (noch keine Verknüpfung)
 
-When a user signs in through a provider that is not linked to any account yet:
+Wenn sich ein Benutzer über einen Anbieter anmeldet, der noch mit keinem Konto verknüpft ist:
 
-1. FIM One looks for an existing account with the same email. The match is used only when the address is verified on both sides: the provider reports it as verified, and the existing account's email is verified. For Feishu, "verified" means the enterprise email of a tenant listed in `FEISHU_TRUSTED_TENANT_KEYS`.
-2. If a match is found, the provider is linked to that existing FIM account and the user is logged in.
-3. Otherwise a new FIM account is created with whatever email the provider returned (none, if it returned none). This is refused with `registration_disabled` when registration is disabled or invite-only.
+1. FIM One sucht nach einem vorhandenen Konto mit derselben E-Mail-Adresse. Die Übereinstimmung wird nur verwendet, wenn die Adresse auf beiden Seiten verifiziert ist: Der Anbieter meldet sie als verifiziert, und die E-Mail-Adresse des vorhandenen Kontos ist verifiziert. Bei Feishu bedeutet „verifiziert“ die Unternehmens-E-Mail-Adresse eines in `FEISHU_TRUSTED_TENANT_KEYS` aufgeführten Mandanten.
+2. Wenn eine Übereinstimmung gefunden wird, wird der Anbieter mit diesem vorhandenen FIM-Konto verknüpft und der Benutzer wird angemeldet.
+3. Andernfalls wird ein neues FIM-Konto mit der vom Anbieter zurückgegebenen E-Mail-Adresse erstellt (oder ohne E-Mail-Adresse, wenn keine zurückgegeben wurde). Dies wird mit `registration_disabled` abgelehnt, wenn die Registrierung deaktiviert oder auf Einladungen beschränkt ist.
 
-**When is an account's email verified?** When it was registered with the emailed verification code (`email_verification_enabled` on and SMTP configured), when an administrator created it, when it is the first account of the installation, or when it was created by a provider sign-in whose provider reported the address as verified. An account registered with an email and a password on a deployment that does not send verification codes holds an **unverified** address: a provider sign-in for that address is not linked to it and creates a separate account instead, so two accounts can then hold the same address. A password signs in to the account it was set on; an emailed sign-in or reset code goes to the account whose address is verified. To use one account with both, sign in with the password first and link the provider under Settings → Account, instead of using the provider's button on the sign-in page.
+**Wann ist die E-Mail-Adresse eines Kontos verifiziert?** Wenn das Konto mit dem per E-Mail gesendeten Bestätigungscode registriert wurde (`email_verification_enabled` aktiviert und SMTP konfiguriert), wenn ein Administrator es erstellt hat, wenn es sich um das erste Konto der Installation handelt oder wenn es durch eine Anbieteranmeldung erstellt wurde, bei der der Anbieter die Adresse als verifiziert gemeldet hat. Ein Konto, das mit einer E-Mail-Adresse und einem Passwort in einer Bereitstellung registriert wurde, die keine Bestätigungscodes versendet, enthält eine **nicht verifizierte** Adresse: Eine Anbieteranmeldung für diese Adresse wird nicht damit verknüpft, sondern erstellt stattdessen ein separates Konto. Dadurch können anschließend zwei Konten dieselbe Adresse enthalten. Ein Passwort meldet den Benutzer bei dem Konto an, für das es festgelegt wurde; ein per E-Mail gesendeter Anmelde- oder Zurücksetzungscode wird an das Konto gesendet, dessen Adresse verifiziert ist. Um ein Konto mit beidem zu verwenden, melden Sie sich zuerst mit dem Passwort an und verknüpfen Sie den Anbieter unter Einstellungen → Konto, anstatt auf der Anmeldeseite die Schaltfläche des Anbieters zu verwenden.
 
-If the matched or linked account has two-factor authentication enabled, the sign-in stops at the 2FA step before a session is issued.
+Wenn für das übereinstimmende oder verknüpfte Konto die Zwei-Faktor-Authentifizierung aktiviert ist, wird die Anmeldung vor der Ausstellung einer Sitzung beim 2FA-Schritt angehalten.
 
----
+## Schnellreferenz für Umgebungsvariablen
 
-## Environment Variables Quick Reference
-
-| Variable | Provider | Required | Description |
+| Variable | Anbieter | Erforderlich | Beschreibung |
 |---|---|---|---|
-| `GITHUB_CLIENT_ID` | GitHub | Both | GitHub OAuth App client ID |
-| `GITHUB_CLIENT_SECRET` | GitHub | Both | GitHub OAuth App client secret |
-| `GOOGLE_CLIENT_ID` | Google | Both | Google OAuth 2.0 client ID |
-| `GOOGLE_CLIENT_SECRET` | Google | Both | Google OAuth 2.0 client secret |
-| `DISCORD_CLIENT_ID` | Discord | Both | Discord OAuth2 application client ID |
-| `DISCORD_CLIENT_SECRET` | Discord | Both | Discord OAuth2 application client secret |
-| `FEISHU_APP_ID` | Feishu | Both | Feishu in-house app ID (note: not `CLIENT_ID`) |
-| `FEISHU_APP_SECRET` | Feishu | Both | Feishu in-house app secret |
-| `FEISHU_TRUSTED_TENANT_KEYS` | Feishu | No | Comma-separated `tenant_key` values whose enterprise email may match an existing account by email |
-| `FRONTEND_URL` | All | Prod | Where the browser is redirected after OAuth completes (e.g. `https://yourdomain.com`) |
-| `API_BASE_URL` | All | Prod | Externally reachable backend URL, used to build callback URLs |
-| `NEXT_PUBLIC_API_URL` | All | Prod | Browser-side API URL for OAuth redirects — baked in at build time |
+| `GITHUB_CLIENT_ID` | GitHub | Beide | Client-ID der GitHub OAuth App |
+| `GITHUB_CLIENT_SECRET` | GitHub | Beide | Client-Secret der GitHub OAuth App |
+| `GOOGLE_CLIENT_ID` | Google | Beide | Client-ID des Google OAuth 2.0-Clients |
+| `GOOGLE_CLIENT_SECRET` | Google | Beide | Client-Secret des Google OAuth 2.0-Clients |
+| `DISCORD_CLIENT_ID` | Discord | Beide | Client-ID der Discord OAuth2-Anwendung |
+| `DISCORD_CLIENT_SECRET` | Discord | Beide | Client-Secret der Discord OAuth2-Anwendung |
+| `FEISHU_APP_ID` | Feishu | Beide | ID der internen Feishu-App (Hinweis: nicht `CLIENT_ID`) |
+| `FEISHU_APP_SECRET` | Feishu | Beide | Secret der internen Feishu-App |
+| `FEISHU_TRUSTED_TENANT_KEYS` | Feishu | Nein | Durch Kommas getrennte `tenant_key`-Werte, deren Unternehmens-E-Mail-Adresse per E-Mail mit einem bestehenden Konto abgeglichen werden darf |
+| `FRONTEND_URL` | Alle | Produktion | Ziel der Browser-Weiterleitung nach Abschluss von OAuth (z. B. `https://yourdomain.com`) |
+| `API_BASE_URL` | Alle | Produktion | Von außen erreichbare Backend-URL, die zum Erstellen von Callback-URLs verwendet wird |
+| `NEXT_PUBLIC_API_URL` | Alle | Produktion | API-URL auf Browser-Seite für OAuth-Weiterleitungen – wird zum Build-Zeitpunkt fest eingebunden |
 
-"Required: Both" means both the `_ID` and `_SECRET` (or `_APP_ID` and `_APP_SECRET` for Feishu) must be set together; setting only one has no effect.
+„Erforderlich: Beide“ bedeutet, dass sowohl `_ID` als auch `_SECRET` (oder `_APP_ID` und `_APP_SECRET` für Feishu) gemeinsam gesetzt werden müssen. Das Setzen von nur einem der beiden Werte hat keine Wirkung.
 
-> See [Environment Variables](/configuration/environment-variables) for full documentation of `FRONTEND_URL`, `API_BASE_URL`, and `NEXT_PUBLIC_API_URL`.
+> Siehe [Umgebungsvariablen](/configuration/environment-variables) für die vollständige Dokumentation von `FRONTEND_URL`, `API_BASE_URL` und `NEXT_PUBLIC_API_URL`.

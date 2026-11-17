@@ -16,5 +16,9 @@
   "deliverables": "成果物",
   "generatedFilesCount": "生成されたファイル ({count})",
   "verifyingStep": "結果を検証中...",
-  "verifyingCitations": "引用を確認中..."
+  "verifyingCitations": "引用を確認中...",
+  "progressPercent": "{percent}%",
+  "toolRetried": "{n, plural, one {1回再試行しました} other {#回再試行しました}}",
+  "toolTimedOut": "タイムアウトしました",
+  "toolCancelled": "停止しました"
 }

@@ -14,30 +14,30 @@ Diese Seite erläutert die interne Architektur des Market. Eine benutzerorientie
 
 Der Marketplace organisiert Ressourcen in zwei Kategorien basierend auf dem, was die Ressource tut, nicht auf ihrer Implementierung.
 
-### Solutions
+### Lösungen
 
-Solutions are things that **do work for you**. A user subscribes to a Solution and gets a ready-to-use capability.
+Lösungen sind Dinge, die **Arbeit für Sie erledigen**. Ein Benutzer abonniert eine Lösung und erhält eine sofort einsatzbereite Funktion.
 
-| Resource Type | What It Does |
+| Ressourcentyp | Funktion |
 |---|---|
-| **Agent** | A conversational AI assistant with bound tools, knowledge, and instructions |
-| **Skill** | A global SOP (Standard Operating Procedure) that can orchestrate multiple agents via `call_agent` |
-| **Workflow** | A DAG-based automation flow with visual editing and deterministic execution |
+| **Agent** | Ein dialogorientierter KI-Assistent mit verknüpften Tools, Wissen und Anweisungen |
+| **Skill** | Eine globale SOP (Standardarbeitsanweisung), die über `call_agent` mehrere Agents orchestrieren kann |
+| **Workflow** | Ein DAG-basierter Automatisierungsablauf mit visueller Bearbeitung und deterministischer Ausführung |
 
-Skills and Workflows are optional modules, off by default. While a module is off its resources are absent from the Market and cannot be subscribed to.
+Skills und Workflows sind optionale Module, die standardmäßig deaktiviert sind. Solange ein Modul deaktiviert ist, sind seine Ressourcen nicht auf dem Marktplatz verfügbar und können nicht abonniert werden.
 
-Solutions may depend on other resources. An Agent might require a specific Connector for its API calls and a Knowledge Base for its retrieval pipeline. The Market handles these dependencies automatically during subscription (see [Dependency resolution](#dependency-resolution) below).
+Lösungen können von anderen Ressourcen abhängen. Ein Agent benötigt möglicherweise einen bestimmten Connector für seine API-Aufrufe und eine Knowledge Base für seine Abrufpipeline. Der Marktplatz verwaltet diese Abhängigkeiten während des Abonnements automatisch (siehe [Auflösung von Abhängigkeiten](#dependency-resolution) unten).
 
-### Components
+### Komponenten
 
-Components are **reusable building blocks** for developers. They provide capabilities that Solutions consume.
+Komponenten sind **wiederverwendbare Bausteine** für Entwickler. Sie stellen Funktionen bereit, die von Lösungen genutzt werden.
 
-| Resource Type | What It Does |
+| Ressourcentyp | Funktion |
 |---|---|
-| **Connector** | An API integration adapter definition (database connectors cannot be published) |
-| **MCP Server** | A tool service configuration using the Model Context Protocol |
+| **Connector** | Definition eines Adapters für eine API-Integration (Datenbank-Connectoren können nicht veröffentlicht werden) |
+| **MCP Server** | Konfiguration eines Tool-Dienstes unter Verwendung des Model Context Protocol |
 
-Components are simpler to subscribe to — they have no internal dependencies, only credential requirements.
+Komponenten lassen sich einfacher abonnieren – sie haben keine internen Abhängigkeiten, sondern erfordern lediglich Zugangsdaten.
 
 ### Warum Knowledge Bases nicht unabhängig aufgelistet werden
 
@@ -94,11 +94,11 @@ Die Schlüsseldifferenzierung zwischen einer regulären Organisation und der Mar
 Da der Markt nur eine Organisation mit speziellen Regeln ist, funktioniert jede für Organisationen entwickelte Funktion — Überprüfungs-Workflows, Anmeldedatenverwaltung, Ressourcen-Lebenszyklus — automatisch für den Markt ohne zusätzliche Implementierung.
 </Tip>
 
-### How the visibility filter handles it
+### So funktioniert der Sichtbarkeitsfilter
 
-Nobody holds membership in the Market org. Users do not "join" the Market — they subscribe to individual resources. This means `MARKET_ORG_ID` is never present in a user's `user_org_ids` list, and the org-membership visibility condition is naturally skipped for Market resources.
+Niemand ist Mitglied in der Market-Organisation. Benutzer „treten“ dem Market nicht bei — sie abonnieren einzelne Ressourcen. Daher ist `MARKET_ORG_ID` niemals in der `user_org_ids`-Liste eines Benutzers enthalten, und die Sichtbarkeitsbedingung für die Organisationsmitgliedschaft wird bei Market-Ressourcen automatisch übersprungen.
 
-Instead, subscribed Market resources flow through the `subscribed_ids` path in `build_visibility_filter()`, the same path org-shared resources take:
+Stattdessen werden abonnierte Market-Ressourcen über den `subscribed_ids`-Pfad in `build_visibility_filter()` verarbeitet, also über denselben Pfad wie für organisationsweit freigegebene Ressourcen:
 
 ```mermaid
 flowchart LR
@@ -111,7 +111,7 @@ flowchart LR
     C2 -->|OR| Result
 ```
 
-This two-condition OR clause is the entire visibility model. Org membership alone grants nothing: org-shared and Market resources both reach a user through a subscription, and the share state is re-read on every query, so a subscription stops working as soon as the owner unpublishes the resource or it is awaiting or refused by review.
+Diese OR-Klausel mit zwei Bedingungen bildet das gesamte Sichtbarkeitsmodell. Die Organisationsmitgliedschaft allein gewährt keinen Zugriff: Sowohl organisationsweit freigegebene als auch Market-Ressourcen erreichen einen Benutzer über ein Abonnement. Der Freigabestatus wird bei jeder Abfrage erneut gelesen. Dadurch funktioniert ein Abonnement nicht mehr, sobald der Besitzer die Veröffentlichung der Ressource zurücknimmt oder sie auf eine Prüfung wartet bzw. von der Prüfung abgelehnt wurde.
 
 ### Bereichsbasiertes Durchsuchen
 
@@ -170,23 +170,23 @@ sequenceDiagram
 
 Komponenten (Konnektoren und MCP-Server) haben einen einfacheren Ablauf — keine Abhängigkeitsanalyse ist erforderlich. Der Benutzer abonniert, konfiguriert optional Anmeldedaten, und die Komponente ist einsatzbereit.
 
-### Credential configuration
+### Konfiguration von Zugangsdaten
 
-Credentials follow a **hybrid model** that balances convenience with flexibility:
+Zugangsdaten folgen einem **hybriden Modell**, das Komfort und Flexibilität miteinander verbindet:
 
-- **Offered during subscription.** When a connection-type dependency requires credentials, the onboarding wizard presents the credential form immediately.
-- **Skippable.** The user can choose "Skip, configure later." The resource is subscribed, but the tools that need those credentials stay out of the agent's toolset until the user configures them (or the publisher allows fallback).
-- **Deferred configuration.** Users can configure or update credentials at any time from their settings page.
+- **Während des Abonnements angeboten.** Wenn eine Abhängigkeit vom Verbindungstyp Zugangsdaten erfordert, zeigt der Onboarding-Assistent das Formular für die Zugangsdaten sofort an.
+- **Überspringbar.** Der Benutzer kann „Überspringen, später konfigurieren“ auswählen. Die Ressource wird abonniert, aber die Werkzeuge, die diese Zugangsdaten benötigen, bleiben aus dem Toolset des Agents ausgeschlossen, bis der Benutzer sie konfiguriert (oder der Herausgeber Fallback zulässt).
+- **Verzögerte Konfiguration.** Benutzer können Zugangsdaten jederzeit auf ihrer Einstellungsseite konfigurieren oder aktualisieren.
 
-This is the same `allow_fallback` mechanism used in organizations. If the publisher has enabled fallback and set a default credential, subscribers can use the resource immediately without providing their own key. If fallback is disabled, each subscriber must bring their own.
+Dies ist derselbe Mechanismus `allow_fallback`, der auch in Organisationen verwendet wird. Wenn der Herausgeber Fallback aktiviert und Standardzugangsdaten festgelegt hat, können Abonnenten die Ressource sofort verwenden, ohne ihren eigenen Schlüssel bereitzustellen. Wenn Fallback deaktiviert ist, muss jeder Abonnent eigene Zugangsdaten bereitstellen.
 
 <Warning>
-When using a Market resource with credential fallback enabled, your API requests flow through the publisher's credentials. For sensitive operations, consider providing your own credentials or verifying the publisher's trustworthiness.
+Wenn du eine Market-Ressource mit aktiviertem Credential-Fallback verwendest, laufen deine API-Anfragen über die Zugangsdaten des Herausgebers. Ziehe bei sensiblen Vorgängen in Betracht, eigene Zugangsdaten bereitzustellen oder die Vertrauenswürdigkeit des Herausgebers zu überprüfen.
 </Warning>
 
-### Unsubscribing
+### Abonnement kündigen
 
-Unsubscribing removes the `ResourceSubscription` record. The resource disappears from the user's visibility filter and is no longer loaded into tool sets. For Solutions, dependencies that were subscribed automatically (Skills, Connectors, MCP Servers) are removed as well when no other subscribed Solution needs them, along with the credentials saved for those Connectors and MCP Servers. Unsubscribing from a Connector or MCP Server directly removes the user's credential for it.
+Durch das Kündigen eines Abonnements wird der `ResourceSubscription`-Datensatz entfernt. Die Ressource verschwindet aus dem Sichtbarkeitsfilter des Benutzers und wird nicht mehr in Tool-Sets geladen. Bei Lösungen werden auch Abhängigkeiten, die automatisch abonniert wurden (Skills, Connectors, MCP-Server), entfernt, wenn sie von keiner anderen abonnierten Lösung benötigt werden. Dies gilt auch für die für diese Connectors und MCP-Server gespeicherten Anmeldedaten. Wenn ein Connector oder MCP-Server direkt abbestellt wird, werden die Anmeldedaten des Benutzers dafür entfernt.
 
 ## Abhängigkeitsauflösung
 
@@ -201,12 +201,12 @@ Wenn eine Lösung veröffentlicht oder abonniert wird, analysiert das System ihr
 - **Zugriffsmodell:** schreibgeschützter Verweis auf die Ressource des ursprünglichen Autors. Der Abonnent kann den Inhalt nicht ändern.
 - **Bei Abmeldung:** automatisch abonnierte Abhängigkeiten werden automatisch bereinigt, wenn die übergeordnete Solution abgemeldet wird.
 
-### Connection-type dependencies
+### Abhängigkeiten vom Verbindungstyp
 
-**Connectors** and **MCP Servers** referenced by a Solution are connection-type dependencies. They require credentials to function.
+**Konnektoren** und **MCP-Server**, auf die eine Lösung verweist, sind Abhängigkeiten vom Verbindungstyp. Sie benötigen Zugangsdaten, um zu funktionieren.
 
-- **On subscription:** subscribed together with the Solution and listed as requirements in the onboarding wizard. The user is prompted to configure credentials (or skip).
-- **On unsubscription:** a Connector or MCP Server that was subscribed automatically with the Solution is removed with it, credentials included, unless another subscribed Solution still needs it. One the user subscribed to on their own is left in place with its credentials.
+- **Beim Abonnieren:** Sie werden zusammen mit der Lösung abonniert und im Onboarding-Assistenten als Anforderungen aufgeführt. Der Benutzer wird aufgefordert, Zugangsdaten zu konfigurieren (oder diesen Schritt zu überspringen).
+- **Beim Kündigen des Abonnements:** Ein Konnektor oder MCP-Server, der automatisch mit der Lösung abonniert wurde, wird zusammen mit ihr entfernt, einschließlich der Zugangsdaten, sofern keine andere abonnierte Lösung ihn weiterhin benötigt. Ein Konnektor oder MCP-Server, den der Benutzer selbst abonniert hat, bleibt mit seinen Zugangsdaten bestehen.
 
 ```mermaid
 flowchart TD
@@ -263,9 +263,9 @@ Wenn eine genehmigte Ressource von ihrem Autor bearbeitet wird, setzt `check_edi
 
 ## Implementierungshinweise
 
-### The shadow org
+### Die Schattenorganisation
 
-The Market organization has a well-known fixed ID (`00000000-0000-0000-0000-000000000001`) and slug (`market`). It is created by `ensure_market_org()` during platform initialization, when the first user (the administrator) registers. The function is idempotent; calling it multiple times is safe.
+Die Market-Organisation hat eine bekannte feste ID (`00000000-0000-0000-0000-000000000001`) und einen Slug (`market`). Sie wird von `ensure_market_org()` während der Plattforminitialisierung erstellt, wenn sich der erste Benutzer (der Administrator) registriert. Die Funktion ist idempotent; sie kann sicher mehrmals aufgerufen werden.
 
 ### ResourceSubscription
 
@@ -280,14 +280,14 @@ Die `ResourceSubscription`-Tabelle ist die zentrale Datenstruktur für den Marke
 
 Eine eindeutige Einschränkung auf `(user_id, resource_type, resource_id)` verhindert doppelte Abonnements. Die `org_id`-Spalte verfolgt, woher das Abonnement stammt, und ermöglicht eine bereichsabhängige Abmeldung.
 
-### Visibility filter integration
+### Integration des Sichtbarkeitsfilters
 
-The `resolve_visibility()` function performs two lookups in a single call:
+Die Funktion `resolve_visibility()` führt in einem einzigen Aufruf zwei Abfragen durch:
 
-1. Fetches the user's org memberships (`user_org_ids`)
-2. Fetches the user's subscriptions (`subscribed_ids`)
+1. Ruft die Organisationsmitgliedschaften des Benutzers ab (`user_org_ids`)
+2. Ruft die Abonnements des Benutzers ab (`subscribed_ids`)
 
-These are passed to `build_visibility_filter()`, which produces a single SQL WHERE clause combining the two visibility conditions (own, or subscribed and still shared). This function is used everywhere resources are queried — agent lists, connector dropdowns, skill injection, auto-discovery mode — ensuring consistent visibility across the entire platform.
+Diese werden an `build_visibility_filter()` übergeben, das eine einzelne SQL-WHERE-Klausel erzeugt, die die beiden Sichtbarkeitsbedingungen kombiniert (eigene Ressourcen oder abonnierte und weiterhin freigegebene Ressourcen). Diese Funktion wird überall dort verwendet, wo Ressourcen abgefragt werden — in Agentenlisten, Connector-Dropdowns, bei der Skill-Injektion und im Auto-Discovery-Modus — und gewährleistet so eine konsistente Sichtbarkeit auf der gesamten Plattform.
 
 ### Anmeldedaten-Verschlüsselung
 

@@ -1,0 +1,21 @@
+{
+  "connecting": "正在连接……",
+  "notEmbeddable": "此聊天只能在获准嵌入它的应用中打开。",
+  "agent": "智能体",
+  "noAgents": "没有可用的智能体",
+  "history": "对话",
+  "newChat": "新建对话",
+  "close": "关闭",
+  "businessRef": "记录：{ref}",
+  "clearRef": "显示所有对话",
+  "expired": "会话已过期。正在等待应用续期……",
+  "emptyHistory": "暂无对话。",
+  "emptyChat": "提问以开始。",
+  "untitled": "未命名对话",
+  "failed": "无法完成回复。",
+  "contextAttached": "当前页面的详细信息会随您的消息一同发送。",
+  "waitingApproval": "此步骤正在等待FIM One中的审批。审批结果确定后，回复将继续。",
+  "placeholder": "提问……",
+  "send": "发送",
+  "stop": "停止"
+}

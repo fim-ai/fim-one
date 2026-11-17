@@ -9,9 +9,9 @@ description: "Lancez FIM One en quelques minutes — ou essayez la version cloud
   Vous ne voulez pas auto-héberger ? Essayez FIM One instantanément sur [**cloud.fim.ai**](https://cloud.fim.ai/) — pas de Docker, pas de clés API, pas de configuration. Connectez-vous et vous êtes prêt. _Accès anticipé._
 </Tip>
 
-## Option A: Docker (Recommended)
+## Option A : Docker (recommandé)
 
-No local Python or Node.js required — everything is built inside the container.
+Aucun environnement Python ou Node.js local n'est requis — tout est compilé à l'intérieur du conteneur.
 
 ```bash
 git clone https://github.com/fim-ai/fim-one.git
@@ -25,9 +25,9 @@ cp example.env .env
 docker compose up --build -d
 ```
 
-Open http://localhost:3000 — on first launch you'll be guided through creating an admin account. That's it.
+Ouvrez http://localhost:3000 — lors du premier lancement, vous serez guidé pour créer un compte administrateur. C'est tout.
 
-After the initial build, subsequent starts only need:
+Après la compilation initiale, les lancements suivants nécessitent uniquement :
 
 ```bash
 docker compose up -d          # start (skip rebuild if image unchanged)
@@ -35,13 +35,13 @@ docker compose down           # stop
 docker compose logs -f        # view logs
 ```
 
-Data is persisted in the bind-mounted `./data` and `./uploads` directories and in the `postgres_data` / `redis_data` named volumes, and survives container restarts.
+Les données sont conservées dans les répertoires montés `./data` et `./uploads`, ainsi que dans les volumes nommés `postgres_data` / `redis_data`, et persistent après les redémarrages du conteneur.
 
-**Note:** Docker mode does not support hot reload. Code changes require rebuilding the image (`docker compose up --build -d`). For active development with live reload, use **Option B** below.
+**Remarque :** le mode Docker ne prend pas en charge le rechargement à chaud. Les modifications du code nécessitent de reconstruire l'image (`docker compose up --build -d`). Pour un développement actif avec rechargement en direct, utilisez l'**Option B** ci-dessous.
 
-## Option B: Local Development
+## Option B : Développement local
 
-Prerequisites: Python 3.11+, [uv](https://docs.astral.sh/uv/), Node.js 18+, pnpm.
+Prérequis : Python 3.11+, [uv](https://docs.astral.sh/uv/), Node.js 18+, pnpm.
 
 ```bash
 git clone https://github.com/fim-ai/fim-one.git
@@ -58,13 +58,13 @@ cd frontend && pnpm install && cd ..
 ./start.sh dev
 ```
 
-| Command          | What starts                                             | URL                                      |
+| Commande          | Ce qui démarre                                         | URL                                      |
 | ---------------- | ------------------------------------------------------- | ---------------------------------------- |
-| `./start.sh`         | Next.js + FastAPI                                       | http://localhost:3000 (UI) + :8000 (API) |
-| `./start.sh dev`     | Same, with hot reload (Python `--reload` + Next.js HMR) | Same                                     |
-| `./start.sh dev:api` | API only, dev mode (`--reload`)                         | http://localhost:8000/api                |
-| `./start.sh dev:ui`  | Next.js only, dev mode (HMR)                           | http://localhost:3000                    |
-| `./start.sh api`     | FastAPI only (headless, for integration or testing)     | http://localhost:8000/api                |
+| `./start.sh`         | Next.js + FastAPI                                       | http://localhost:3000 (interface) + :8000 (API) |
+| `./start.sh dev`     | Même chose, avec rechargement à chaud (`--reload` Python + HMR Next.js) | Identique                                     |
+| `./start.sh dev:api` | API uniquement, mode développement (`--reload`)         | http://localhost:8000/api                |
+| `./start.sh dev:ui`  | Next.js uniquement, mode développement (HMR)           | http://localhost:3000                    |
+| `./start.sh api`     | FastAPI uniquement (sans interface, pour l’intégration ou les tests)     | http://localhost:8000/api                |
 
 ## Configuration
 
@@ -93,15 +93,15 @@ Pour une liste complète de toutes les options de configuration, consultez la r�
 
 ## Déploiement en production
 
-### Docker (Recommended)
+### Docker (Recommandé)
 
-`docker compose up -d` brings up everything you need — **no manual service configuration required**:
+`docker compose up -d` démarre tout ce dont vous avez besoin — **aucune configuration manuelle des services requise** :
 
-| Service | Purpose | Configured by |
+| Service | Fonction | Configuré par |
 |---------|---------|---------------|
-| **fim-one** | API + Frontend | `.env` (your LLM keys, etc.) |
-| **PostgreSQL** | Application database | Auto-configured by compose (`POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB`) |
-| **Redis** | Cross-worker interrupt relay | Auto-configured by compose |
+| **fim-one** | API + Frontend | `.env` (vos clés LLM, etc.) |
+| **PostgreSQL** | Base de données de l’application | Configuré automatiquement par compose (`POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB`) |
+| **Redis** | Relais d’interruption entre workers | Configuré automatiquement par compose |
 
 ```bash
 docker compose up --build -d   # first time / after code changes
@@ -110,20 +110,20 @@ docker compose logs -f         # view logs
 docker compose down            # stop all services
 ```
 
-#### ARM64 Hosts
+#### Hôtes ARM64
 
-The images build for both `linux/amd64` and `linux/arm64` (e.g. Kunpeng servers) from the same `Dockerfile` and `Dockerfile.sandbox`. Every base image is multi-arch and every Python dependency in `uv.lock` ships a Linux ARM64 wheel, so nothing is compiled from source. On an ARM64 host, `docker compose up --build -d` or `./deploy.sh` builds ARM64 images with no extra steps.
+Les images sont compilées pour `linux/amd64` et `linux/arm64` (par exemple, pour les serveurs Kunpeng) à partir du même `Dockerfile` et de `Dockerfile.sandbox`. Toutes les images de base sont multi-architecture et chaque dépendance Python dans `uv.lock` fournit une wheel Linux ARM64, si bien que rien n’est compilé depuis les sources. Sur un hôte ARM64, `docker compose up --build -d` ou `./deploy.sh` génère des images ARM64 sans étape supplémentaire.
 
-To build on one machine and run on another, for example ARM64 images for an offline server, use `scripts/build-images.sh` (requires `docker buildx`):
+Pour compiler sur une machine et exécuter sur une autre, par exemple pour créer des images ARM64 destinées à un serveur hors ligne, utilisez `scripts/build-images.sh` (nécessite `docker buildx`) :
 
 ```bash
 scripts/build-images.sh --platform arm64 --save ./images   # or amd64, or all
 # → fim-one:latest-arm64, fim-sandbox:python-arm64, ./images/fim-one-latest-arm64.tar
 ```
 
-A non-native architecture is built under QEMU emulation and takes several times longer. Docker Desktop includes QEMU; on Linux, register it once with `docker run --privileged --rm tonistiigi/binfmt --install arm64` (or `amd64`). The container is privileged because it registers the emulator in the host kernel.
+Une architecture non native est compilée sous émulation QEMU et prend plusieurs fois plus de temps. Docker Desktop inclut QEMU ; sous Linux, enregistrez-le une fois avec `docker run --privileged --rm tonistiigi/binfmt --install arm64` (ou `amd64`). Le conteneur est privilégié, car il enregistre l’émulateur dans le noyau de l’hôte.
 
-On the target host, load the archive and give the images the names Docker Compose uses, then start without rebuilding. `docker compose config --images` prints those names; the app image is `<project>-fim-one`, where `<project>` is the Compose project name (the checkout directory name, lowercased and without characters such as dots).
+Sur l’hôte cible, chargez l’archive et attribuez aux images les noms utilisés par Docker Compose, puis démarrez sans recompilation. `docker compose config --images` affiche ces noms ; le nom de l’image de l’application est `<project>-fim-one`, où `<project>` correspond au nom du projet Compose (le nom du répertoire de travail, converti en minuscules et sans caractères tels que les points).
 
 ```bash
 docker load -i fim-one-latest-arm64.tar
@@ -134,41 +134,41 @@ docker tag fim-sandbox:python-arm64 fim-sandbox:python
 docker compose up -d --no-build
 ```
 
-On a host without internet access:
+Sur un hôte sans accès à Internet, utilisez plutôt un bundle hors ligne : il contient toutes les images ci-dessous, les fichiers Compose et un programme d’installation qui n’effectue aucun téléchargement. Consultez [Installation hors ligne et Kubernetes](/deployment/offline-install). Pour transférer les images manuellement :
 
-- `postgres:16-alpine` and `redis:7-alpine` are not in the archive. Pull them for the target architecture on a connected machine and transfer them with `docker save` / `docker load`.
-- With `CODE_EXEC_BACKEND=docker`, JavaScript execution uses `node:20-slim`, which is not in the archive either. Transfer it the same way, or the first JavaScript run fails on the image pull.
-- Do not use `./deploy.sh` there: it always rebuilds (`up -d --build`), which needs the network. Use `docker compose up -d --no-build`.
+- `postgres:16-alpine` et `redis:7-alpine` ne sont pas inclus dans l’archive. Téléchargez-les pour l’architecture cible sur une machine connectée, puis transférez-les avec `docker save` / `docker load`.
+- Avec `CODE_EXEC_BACKEND=docker`, l’exécution JavaScript utilise `node:20-slim`, qui n’est pas inclus dans l’archive non plus. Transférez-le de la même manière, sinon la première exécution JavaScript échouera lors du téléchargement de l’image.
+- N’utilisez pas `./deploy.sh` dans ce cas : il reconstruit toujours les images (`up -d --build`), ce qui nécessite le réseau. Utilisez `docker compose up -d --no-build`.
 
-#### Scaling with Workers
+#### Mise à l’échelle avec des workers
 
-By default, the API runs with a single worker process. To handle more concurrent users, increase workers via `.env`:
+Par défaut, l’API s’exécute avec un seul processus worker. Pour gérer davantage d’utilisateurs simultanés, augmentez le nombre de workers via `.env` :
 
 ```bash
 WORKERS=4   # number of Uvicorn worker processes
 ```
 
-Multi-worker requirements:
-- **PostgreSQL** — SQLite is single-writer and does not support concurrent writes. Docker Compose already runs PostgreSQL and points `DATABASE_URL` at it; on bare metal, set `DATABASE_URL` to a PostgreSQL connection string.
-- **Redis** — already included in Docker Compose (auto-configured). Handles cross-worker interrupt/inject relay.
+Prérequis pour plusieurs workers :
+- **PostgreSQL** — SQLite n’autorise qu’un seul processus d’écriture et ne prend pas en charge les écritures simultanées. Docker Compose exécute déjà PostgreSQL et pointe `DATABASE_URL` vers celui-ci ; sur une machine bare metal, définissez `DATABASE_URL` sur une chaîne de connexion PostgreSQL.
+- **Redis** — déjà inclus dans Docker Compose (configuration automatique). Gère le relais des interruptions et des injections entre les workers.
 
-With `WORKERS=1` (default) outside Docker Compose, no Redis or PostgreSQL is needed — SQLite works fine.
+Avec `WORKERS=1` (valeur par défaut) en dehors de Docker Compose, Redis et PostgreSQL ne sont pas nécessaires — SQLite fonctionne parfaitement.
 
-#### Nginx Reverse Proxy
+#### Proxy inverse Nginx
 
-For HTTPS and custom domain, put an Nginx reverse proxy in front:
+Pour HTTPS et un domaine personnalisé, placez un proxy inverse Nginx en amont :
 
 ```
 User → Nginx (443/HTTPS) → localhost:3000
 ```
 
-The API runs internally on port 8000 — Next.js proxies `/api/*` requests automatically. Only port 3000 needs to be exposed.
+L’API s’exécute en interne sur le port 8000 — Next.js relaie automatiquement les requêtes vers `/api/*`. Seul le port 3000 doit être exposé.
 
-Behind a reverse proxy, set `FORWARDED_ALLOW_IPS` to the proxy's address or network so FIM One sees the real client address. Without it every request appears to come from the proxy, which is what IP rules (admin Security → IP Rules) and login history would then record.
+Derrière un proxy inverse, définissez `FORWARDED_ALLOW_IPS` sur l’adresse ou le réseau du proxy afin que FIM One identifie l’adresse réelle du client. Sans ce réglage, chaque requête semble provenir du proxy ; c’est donc cette adresse que les règles IP (admin Sécurité → Règles IP) et l’historique des connexions enregistrent.
 
-#### Code Execution Sandbox
+#### Bac à sable d’exécution du code
 
-With the bundled `docker-compose.yml`, code execution runs in throw-away sandbox containers without a network (`CODE_EXEC_BACKEND=docker`, the compose default). The application container does **not** get the Docker socket. A small `docker-socket-proxy` service holds it and only starts sandbox containers:
+Avec le fichier `docker-compose.yml` inclus, l’exécution du code s’effectue dans des conteneurs de bac à sable éphémères sans accès réseau (`CODE_EXEC_BACKEND=docker`, valeur par défaut de la configuration Compose). Le conteneur de l’application n’a pas accès au socket Docker. Un petit service `docker-socket-proxy` en détient l’accès et se contente de démarrer les conteneurs de bac à sable :
 
 ```yaml
 # docker-compose.yml
@@ -181,7 +181,7 @@ fim-one:
     DOCKER_HOST: tcp://docker-socket-proxy:2375
 ```
 
-Do not add the socket to the `fim-one` service: access to it is equivalent to root on the host. The application runs as an unprivileged user (`fim`, uid 10001); on first start the entrypoint hands `./data` and `./uploads` over to that user. See [Security → Code execution and the Docker socket](/security#code-execution-and-the-docker-socket), which also has the upgrade steps for an existing deployment.
+N’ajoutez pas le socket au service `fim-one` : son accès équivaut à un accès root sur l’hôte. L’application s’exécute avec un utilisateur non privilégié (`fim`, uid 10001) ; lors du premier démarrage, l’entrypoint cède les répertoires `./data` et `./uploads` à cet utilisateur. Consultez [Sécurité → Exécution du code et socket Docker](/security#code-execution-and-the-docker-socket), qui contient également les étapes de mise à niveau pour un déploiement existant.
 
 #### Tunnel Cloudflare
 

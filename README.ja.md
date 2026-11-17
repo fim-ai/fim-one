@@ -25,17 +25,21 @@ https://github.com/user-attachments/assets/8a0e1136-ffbc-4950-86bd-b2f8884214af
 
 ---
 
-## Overview
+重要: `<!--CODE_BLOCK_N-->` プレースホルダーは、あらかじめ抽出されたコードブロックを表します。各プレースホルダーをそのまま正確に保持してください。翻訳、変更、削除は行わないでください。
 
-Global enterprises run a sprawl of systems that don't talk to each other — ERP, CRM, OA, HR, finance, databases, IM platforms across regions. FIM One is the **all-in-one agent platform** that wires every system you already run into one agent core — global SaaS on one side, the full China stack (Feishu, WeCom, DingTalk, DM, Kingbase, etc.) on the other. One brain. Every system. Global SaaS × China Stack.
+重要: `<!--CODE_BLOCK_N-->` プレースホルダーは、抽出済みのコードブロックを表します。各プレースホルダーをそのまま正確に保持してください。翻訳、変更、削除はしないでください。
 
-| Mode           | What it is                                              | Access                  |
+## 概要
+
+グローバル企業では、互いに連携できないシステムが乱立しています。地域ごとのERP、CRM、OA、HR、財務、データベース、IMプラットフォームなどです。FIM Oneは、すでに運用しているすべてのシステムを1つのエージェントコアに接続する**オールインワンのエージェントプラットフォーム**です。一方にはグローバルSaaS、もう一方には中国のフルスタック（Feishu、WeCom、DingTalk、DM、Kingbaseなど）を統合します。1つの頭脳。すべてのシステム。グローバルSaaS × 中国スタック。
+
+| モード | 内容 | アクセス |
 | -------------- | ------------------------------------------------------- | ----------------------- |
-| **Standalone** | General-purpose AI assistant — search, code, KB         | Portal                  |
-| **Copilot**    | AI embedded in a host system's UI                       | API (embed planned)     |
-| **Hub**        | Central AI orchestration across all connected systems   | Portal / API            |
+| **スタンドアロン** | 汎用AIアシスタント — 検索、コード、KB | ポータル |
+| **コパイロット** | ホストシステムのUIに組み込まれたAI | API（組み込み予定） |
+| **ハブ** | 接続されたすべてのシステムを横断する中央AIオーケストレーション | ポータル / API |
 
-```mermaid
+````mermaid
 graph LR
     ERP <--> Hub["🧠 FIM One Agent Core"]
     Database <--> Hub
@@ -43,7 +47,7 @@ graph LR
     Hub <--> CRM
     Hub <--> OA
     Hub <--> API[Custom API]
-```
+````
 
 ### スクリーンショット
 
@@ -124,47 +128,47 @@ cd frontend && pnpm install && cd ..
 - **データベースコネクター** — PostgreSQL、MySQL、および中国で一般的なエンタープライズデータベース（DM、KingbaseES、HighGo）に対応します。これらは多くのグローバルプラットフォームからは接続できません。スキーマのイントロスペクションとAIによるアノテーションにも対応しています。
 - **構築方法は3つ** — OpenAPI仕様をインポートする、AIチャットビルダーを使用する、またはMCPサーバーに直接接続する。
 
-#### Planning & Execution
-- **Dynamic DAG planning** — LLM decomposes goals into dependency graphs at runtime. No hard-coded workflows.
-- **Concurrent execution** — Independent steps run in parallel via asyncio; auto re-plan up to 3 rounds in total (the first plan plus 2 re-plans).
-- **ReAct agent** — Structured reasoning-and-acting loop with automatic error recovery.
-- **Agent harness** — Production-grade execution environment: ContextGuard for 5-layer token-budget management, progressive-disclosure meta-tools to keep the tool surface tractable, and self-reflection loops to counter goal drift.
-- **Hook System** — Deterministic enforcement that runs outside the LLM loop. First shipped: `ApprovalGateHook` gates sensitive tool calls behind a human approval card in the chat or in a Feishu group. Extensible to audit logging, read-only-mode guards, and rate limits (v0.9).
-- **Content guardrails** — Three-layer safety: tool-permission hooks (actions), credential / SSRF / MCP-auth checks (protocols), and content guardrails (input/output text). Default jailbreak-phrase detector aborts the turn before the LLM is invoked, saving tokens and surfacing a clear blocked notice in chat. Output guardrails optional via `FIM_GUARDRAILS_OUTPUT`.
-- **Auto-routing** — Auto mode classifies each query and routes it to ReAct or DAG. Selectable per agent and per message; the default is ReAct.
-- **Extended thinking** — Chain-of-thought for OpenAI o-series, Gemini 2.5+, Claude.
-- **Prompt-cache observability** — Anthropic prompt-cache `read/create` token counts captured per turn, surfaced in the chat `done` payload and logged so operators can verify cache hits and detect relay stations that don't honor the discount.
+#### 計画と実行
+- **動的DAG計画** — LLMが実行時に目標を依存関係グラフへ分解します。ハードコードされたワークフローはありません。
+- **並行実行** — 独立したステップを asyncio 経由で並列実行します。合計で最大3ラウンド（初回計画と2回の再計画）まで自動的に再計画します。
+- **ReActエージェント** — 自動エラーリカバリを備えた、構造化された推論と行動のループです。
+- **エージェントハーネス** — 本番環境向けの実行環境です。5層の token-budget 管理を行う ContextGuard、ツールの範囲を扱いやすく保つ段階的開示型メタツール、目標の逸脱を抑制する自己内省ループを備えています。
+- **フックシステム** — LLMループの外部で実行される、決定論的な強制適用機構です。最初に提供された `ApprovalGateHook` は、チャットまたは Feishu グループ内の人間による承認カードを介して、機密性の高いツール呼び出しに承認を要求します。監査ログ、読み取り専用モードのガード、レート制限にも拡張できます（v0.9）。
+- **コンテンツガードレール** — 3層の安全対策です。ツール権限フック（アクション）、認証情報／SSRF／MCP認証チェック（プロトコル）、コンテンツガードレール（入力／出力テキスト）で構成されます。デフォルトの脱獄フレーズ検出器は、LLMが呼び出される前にターンを中止し、tokenを節約しながら、チャットに明確なブロック通知を表示します。出力ガードレールは `FIM_GUARDRAILS_OUTPUT` でオプション設定できます。
+- **自動ルーティング** — 自動モードでは各クエリを分類し、ReActまたはDAGにルーティングします。エージェント単位およびメッセージ単位で選択でき、デフォルトはReActです。
+- **拡張思考** — OpenAI o-series、Gemini 2.5以降、Claude向けのChain-of-thoughtです。
+- **プロンプトキャッシュの可観測性** — Anthropicのプロンプトキャッシュにおける `read/create` のtoken数をターンごとに取得し、チャットの `done` ペイロードに含めて表示するとともにログに記録します。これにより、運用担当者はキャッシュヒットを検証し、割引を適用しないリレーステーションを検出できます。
 
-#### Workflow & Tools
-- **Visual workflow editor** — 9 node types, drag-and-drop canvas (React Flow v12), import/export as JSON. Optional module, off by default; an admin enables it under Admin → Settings → Modules.
-- **Smart file handling** — Uploaded files auto-inlined into context (small) or readable on-demand via `read_uploaded_file` tool. Intelligent document processing: PDFs, DOCX, and PPTX files get vision-aware processing with embedded image extraction when the model supports vision. Smart PDF mode extracts text from text-rich pages and renders scanned pages as images.
-- **Universal document conversion** — Built-in `convert_to_markdown` tool turns PDF / Word / Excel / PowerPoint / HTML / images / audio / Outlook `.msg` / EPUB / YouTube transcripts into clean Markdown via Microsoft MarkItDown. Vision-capable LLMs OCR embedded images and scanned pages — works with Claude, Gemini, Bedrock, and any LiteLLM-supported provider, no per-provider adapter code.
-- **Pluggable tools** — Python, Node.js, shell exec with optional Docker sandbox (`CODE_EXEC_BACKEND=docker`).
-- **V4A patch editing** — Beyond `find_replace`, agents can apply line-hunk patches with fuzzy whitespace matching via `file_ops.apply_patch` — robust to multi-line edits where exact-substring match would be brittle.
-- **Full RAG pipeline** — Jina embedding + LanceDB + hybrid retrieval + reranker + inline `[N]` citations. Vision-aware ingestion routes scanned PDFs and Office embedded images through the workspace's default vision LLM for OCR.
-- **Tool artifacts** — Rich outputs (HTML previews, files) rendered in-chat.
+#### ワークフローとツール
+- **ビジュアルワークフローエディター** — 15種類のノード、ドラッグ＆ドロップ対応のキャンバス（React Flow v12）、JSONとしてのインポート／エクスポート。オプションモジュールで、デフォルトでは無効です。管理者は「管理」→「設定」→「モジュール」で有効化できます。
+- **スマートファイル処理** — アップロードされたファイルは、コンテキストに自動でインライン化（小さいファイルの場合）されるか、`read_uploaded_file` ツールで必要に応じて読み取れます。インテリジェントなドキュメント処理により、モデルがビジョンに対応している場合、PDF、DOCX、PPTX ファイルは埋め込み画像の抽出を含むビジョン対応処理が行われます。スマート PDF モードでは、テキスト量の多いページからテキストを抽出し、スキャンされたページを画像としてレンダリングします。
+- **ユニバーサルドキュメント変換** — 組み込みの `convert_to_markdown` ツールにより、PDF／Word／Excel／PowerPoint／HTML／画像／音声／Outlook の `.msg`／EPUB／YouTube の文字起こしを、Microsoft MarkItDown 経由でクリーンな Markdown に変換できます。ビジョン対応 LLM は埋め込み画像やスキャンされたページを OCR 処理します。Claude、Gemini、Bedrock、および LiteLLM がサポートする任意のプロバイダーで動作し、プロバイダーごとのアダプターコードは必要ありません。
+- **プラグイン可能なツール** — Python、Node.js、シェル実行に対応し、オプションで Docker サンドボックスを利用できます（`CODE_EXEC_BACKEND=docker`）。
+- **V4A パッチ編集** — `find_replace` に加えて、エージェントは `file_ops.apply_patch` を使用し、空白のあいまいマッチングに対応した行ハンクパッチを適用できます。完全一致の部分文字列マッチングでは脆弱になりやすい複数行の編集にも対応します。
+- **完全な RAG パイプライン** — Jina embedding、LanceDB、ハイブリッド検索、再ランキング、インライン `[N]` 引用に対応しています。ビジョン対応の取り込み処理では、スキャンされた PDF と Office の埋め込み画像を、ワークスペースのデフォルトのビジョン LLM 経由で OCR 処理します。
+- **ツールのアーティファクト** — リッチな出力（HTML プレビュー、ファイル）をチャット内にレンダリングできます。
 
-#### Messaging Channels (v0.8)
-- **Org-scoped IM bridge** — `BaseChannel` abstraction for outbound messaging across Slack, Microsoft Teams, Discord, Feishu (Lark), WeCom, and DingTalk. First shipping implementation is Feishu; Slack / Teams / WeCom / Email are planned.
-- **Fernet-encrypted credentials** — App secrets and encrypt keys encrypted at rest; every inbound callback signature-verified.
-- **Interactive approval cards** — Channel-native `GateHook` (Feishu today, Slack/Teams next) posts an Approve / Reject card to your group when a sensitive tool call fires; the tool blocks until a group member taps a verdict. Human-in-the-loop approval without a custom workflow engine.
-- **Configurable approval routing per agent** — Three modes (Auto / Inline only / Channel only) with an approver-scope selector (initiator / agent owner / any org member). One audit path stamps `approver_user_id` and `decided_at` whether the verdict came from chat or from the channel. Auto mode falls back to inline if no channel is linked, so agents always get a real approval UX.
-- **Task-completion notifications** — Long-running ReAct or DAG agents can push a summary card to the org's channel when work finishes. Configurable per-agent in Settings → Agent → Notifications.
-- **Browse-and-pick UI** — No copying raw channel IDs from the vendor console; the portal calls the IM platform's API and shows a group picker.
+#### メッセージングチャネル（v0.8）
+- **組織スコープのIMブリッジ** — Slack、Microsoft Teams、Discord、Feishu（Lark）、WeCom、DingTalk とのアウトバウンドメッセージングを実現する `BaseChannel` 抽象化。最初の提供実装は Feishu で、Slack / Teams / WeCom / Email は今後対応予定です。
+- **Fernetで暗号化された認証情報** — アプリシークレットと暗号化キーを保存時に暗号化し、すべての受信コールバックで署名を検証します。
+- **インタラクティブな承認カード** — チャネルネイティブの `GateHook`（現在は Feishu、次に Slack/Teams）が、機密性の高いツール呼び出しが発生すると、グループに「承認 / 拒否」カードを投稿します。グループメンバーが判定をタップするまで、ツールはブロックされます。カスタムワークフローエンジンを使わずに、Human-in-the-loop の承認を実現します。
+- **エージェントごとに設定可能な承認ルーティング** — 3つのモード（自動 / インラインのみ / チャネルのみ）と、承認者スコープのセレクター（開始者 / エージェント所有者 / 組織内の任意のメンバー）を提供します。判定がチャットから行われた場合でもチャネルから行われた場合でも、1つの監査経路で `approver_user_id` と `decided_at` を記録します。チャネルがリンクされていない場合、自動モードはインラインにフォールバックするため、エージェントは常に実際の承認UXを利用できます。
+- **タスク完了通知** — 長時間実行される ReAct または DAG エージェントは、処理の完了時に組織のチャネルへサマリーカードをプッシュできます。設定 → エージェント → 通知 でエージェントごとに設定できます。
+- **参照して選択できるUI** — ベンダーのコンソールから生のチャネルIDをコピーする必要はありません。ポータルがIMプラットフォームのAPIを呼び出し、グループ選択UIを表示します。
 
-#### Platform
-- **Multi-tenant** — JWT auth, org isolation, admin panel with usage analytics and connector metrics. Multi-worker support via `WORKERS=N` with a Redis interrupt broker for cross-worker relay.
-- **Marketplace** — Publish and subscribe to agents, API connectors and MCP servers, plus skills and workflows when those modules are enabled. Knowledge bases and database connectors stay private to their owner.
-- **Global skills (SOPs)** — Reusable operating procedures loaded for every user; progressive mode cuts tokens ~80%. Optional module, off by default.
-- **Stripe billing & per-user quotas** — Optional Pro-plan upgrade via Stripe Checkout + Customer Portal. Quota chain (per-user override → plan tier → system default) with `0` for unlimited. Admin feature flag gates the entire pipeline; private deployments without Stripe stay clean.
-- **Evaluation Center** — Test-dataset management, parallel eval runs with LLM-graded judgments, per-case pass/fail/latency/token results viewer with auto-polling.
-- **Conversation recovery** — Synthetic `tool_result` rows persist after interrupted turns; clients auto-reconnect dropped SSE streams via `/chat/resume` with exponential backoff and a "Reconnecting…" indicator.
-- **6 languages** — EN, ZH, JA, KO, DE, FR. Translations are [fully automated](https://docs.fim.ai/contributing#i18n) — single glossary drives every LLM translation call (JSON, MDX, README), pre-commit hook refuses manual edits to generated locale files.
-- **First-run setup wizard**, dark/light theme, command palette, streaming SSE, DAG visualization.
+#### プラットフォーム
+- **マルチテナント** — JWT 認証、組織分離、使用量分析とコネクタ指標を備えた管理パネル。`WORKERS=N` によるマルチワーカー対応と、ワーカー間のリレーを行う Redis 割り込みブローカー。
+- **マーケットプレイス** — エージェント、API コネクタ、MCP サーバーに加え、これらのモジュールが有効な場合はスキルとワークフローも公開・購読できます。ナレッジベースとデータベースコネクタは所有者の非公開データとして保持されます。
+- **グローバルスキル（SOP）** — すべてのユーザーに読み込まれる再利用可能な運用手順。プログレッシブモードではトークンを約 80% 削減できます。オプションモジュールで、デフォルトでは無効です。
+- **Stripe 請求とユーザーごとのクォータ** — Stripe Checkout + Customer Portal による Pro プランへのアップグレード（オプション）。クォータの適用順序は、ユーザーごとの上書き → プランティア → システムデフォルトで、`0` は無制限を意味します。管理者向け機能フラグでパイプライン全体を制御できます。Stripe を使用しないプライベートデプロイメントでも不要な設定は発生しません。
+- **評価センター** — テストデータセット管理、LLM による評価判定を用いた並列評価実行、ケースごとの合否・レイテンシ・トークン結果ビューア（自動ポーリング対応）。
+- **会話の復旧** — 中断されたターンの後も合成 `tool_result` 行を保持します。クライアントは指数バックオフと「再接続中…」インジケーターを使用し、`/chat/resume` 経由で切断された SSE ストリームに自動再接続します。
+- **6 言語** — EN、ZH、JA、KO、DE、FR。[完全に自動化された翻訳](https://docs.fim.ai/contributing#i18n)により、単一の用語集ですべての LLM 翻訳呼び出し（JSON、MDX、README）を統一します。pre-commit フックにより、生成されたロケールファイルへの手動編集は拒否されます。
+- **初回起動セットアップウィザード**、ダーク／ライトテーマ、コマンドパレット、ストリーミング SSE、DAG 可視化。
 
-> Deep dive: [Architecture](https://docs.fim.ai/architecture/system-overview) · [Hook System](https://docs.fim.ai/architecture/hook-system) · [Channels](https://docs.fim.ai/configuration/channels/overview) · [Execution Modes](https://docs.fim.ai/concepts/execution-modes) · [Why FIM One](https://docs.fim.ai/why) · [Competitive Landscape](https://docs.fim.ai/strategy/competitive-landscape)
+> 詳細：[アーキテクチャ](https://docs.fim.ai/architecture/system-overview) · [フックシステム](https://docs.fim.ai/architecture/hook-system) · [チャネル](https://docs.fim.ai/configuration/channels/overview) · [実行モード](https://docs.fim.ai/concepts/execution-modes) · [FIM One について](https://docs.fim.ai/why) · [競合環境](https://docs.fim.ai/strategy/competitive-landscape)
 
-## Architecture
+## アーキテクチャ
 
 ```mermaid
 graph TB
@@ -181,7 +185,7 @@ graph TB
     app --> mid --> biz
 ```
 
-Each connector and channel is a standardized bridge — the agent doesn't know or care whether it's talking to SAP, a custom contract system, or a Feishu group. The Hook System runs platform code outside the LLM loop for approvals, audit, and rate limits; Channels carry outbound notifications and approval cards to external IM platforms. See [Connector Architecture](https://docs.fim.ai/architecture/connector-architecture), [Hook System](https://docs.fim.ai/architecture/hook-system), and [Channels](https://docs.fim.ai/configuration/channels/overview) for details.
+各コネクタとチャネルは標準化されたブリッジです。エージェントは、SAP、カスタム契約システム、Feishu グループのいずれと通信しているのかを認識する必要も、気にする必要もありません。Hook System は承認、監査、レート制限のために LLM ループの外部でプラットフォームコードを実行します。チャネルは、外部 IM プラットフォームに送信する通知と承認カードを担います。詳しくは、[コネクタアーキテクチャ](https://docs.fim.ai/architecture/connector-architecture)、[Hook System](https://docs.fim.ai/architecture/hook-system)、[チャネル](https://docs.fim.ai/configuration/channels/overview) をご覧ください。
 
 ## 設定
 
@@ -205,16 +209,16 @@ JINA_API_KEY=jina_...                       # unlocks web tools + RAG
 
 > 完全なリファレンス: [環境変数](https://docs.fim.ai/configuration/environment-variables)
 
-## Tech Stack
+## 技術スタック
 
-| Layer       | Technology                                                          |
-| ----------- | ------------------------------------------------------------------- |
-| Backend     | Python 3.11+, FastAPI, SQLAlchemy, Alembic, asyncio                 |
-| Frontend    | Next.js 15, React 18, Tailwind CSS, shadcn/ui, React Flow v12      |
-| AI / RAG    | OpenAI-compatible LLMs, Jina AI (embed + search), LanceDB          |
-| Database    | SQLite (dev) / PostgreSQL (prod)                                    |
-| Messaging   | `BaseChannel` abstraction (Feishu/Lark shipped), Fernet-encrypted credentials, HMAC signature verification |
-| Infra       | Docker, uv, pnpm, SSE streaming                                    |
+| レイヤー     | 技術                                                               |
+| ------------ | ------------------------------------------------------------------ |
+| バックエンド | Python 3.11+、FastAPI、SQLAlchemy、Alembic、asyncio                 |
+| フロントエンド | Next.js 15、React 18、Tailwind CSS、shadcn/ui、React Flow v12      |
+| AI / RAG    | OpenAI互換 LLM、Jina AI（埋め込み + 検索）、LanceDB                 |
+| データベース | SQLite（開発） / PostgreSQL（本番）                                 |
+| メッセージング | `BaseChannel` 抽象化（Feishu/Lark を標準搭載）、Fernetで暗号化された認証情報、HMAC署名検証 |
+| インフラ     | Docker、uv、pnpm、SSEストリーミング                                  |
 
 ## 開発
 
@@ -235,28 +239,28 @@ bash scripts/setup-hooks.sh    # install git hooks (enables auto i18n)
 
 デプロイメント、LLMプロバイダー、システム要件など、よくある質問については、[FAQ](https://docs.fim.ai/faq)を参照してください。
 
-## Contributing
+## コントリビューション
 
-We welcome contributions of all kinds — code, docs, translations, bug reports, and ideas.
+コード、ドキュメント、翻訳、バグ報告、アイデアなど、あらゆる種類のコントリビューションを歓迎します。
 
-> **Pioneer Program**: The first 100 contributors who get a PR merged are recognized as **Founding Contributors** with permanent credits, a badge, and priority issue support. [Learn more &rarr;](CONTRIBUTING.md#-pioneer-program)
+> **先駆者プログラム**：PRがマージされた最初の100人のコントリビューターは、永久クレジット、バッジ、Issue対応の優先サポートを受けられる **創設コントリビューター** として認定されます。[詳細を見る &rarr;](CONTRIBUTING.md#-pioneer-program)
 
-**Quick links:**
+**クイックリンク：**
 
-- [**Contributing Guide**](CONTRIBUTING.md) — setup, conventions, PR process
-- [**Development Conventions**](https://docs.fim.ai/contributing) — type safety, testing, and code quality standards
-- [**Good First Issues**](https://github.com/fim-ai/fim-one/labels/good%20first%20issue) — curated for newcomers
-- [**Open Issues**](https://github.com/fim-ai/fim-one/issues) — bugs & feature requests
+- [**コントリビューションガイド**](CONTRIBUTING.md) — セットアップ、規約、PRプロセス
+- [**開発規約**](https://docs.fim.ai/contributing) — 型安全性、テスト、コード品質の基準
+- [**Good First Issues**](https://github.com/fim-ai/fim-one/labels/good%20first%20issue) — 初めての方におすすめのIssue
+- [**オープンIssue**](https://github.com/fim-ai/fim-one/issues) — バグと機能リクエスト
 
-**Security:** Do not open a public issue for a sensitive vulnerability. Report it privately through [GitHub Security Advisories](https://github.com/fim-ai/fim-one/security/advisories/new) or email security@fim.ai. See [SECURITY.md](SECURITY.md).
+**セキュリティ：** 機密性の高い脆弱性については、公開Issueを作成しないでください。[GitHub Security Advisories](https://github.com/fim-ai/fim-one/security/advisories/new) から非公開で報告するか、security@fim.ai までメールでご連絡ください。詳しくは [SECURITY.md](SECURITY.md) をご覧ください。
 
 ## アクティビティ
 
 ![Alt](https://repobeats.axiom.co/api/embed/49402c7d85e343e9cb5909da7b48db1930c76554.svg "Repobeats analytics image")
 
-## Contributors
+## コントリビューター
 
-Thanks to these wonderful people ([emoji key](https://allcontributors.org/docs/en/emoji-key)):
+素晴らしい皆さんに感謝します（[絵文字キー](https://allcontributors.org/docs/en/emoji-key)）：
 
 <!-- ALL-CONTRIBUTORS-LIST:START - Do not remove or modify this section -->
 <!-- prettier-ignore-start -->
@@ -281,7 +285,7 @@ Thanks to these wonderful people ([emoji key](https://allcontributors.org/docs/e
 
 <!-- ALL-CONTRIBUTORS-LIST:END -->
 
-This project follows the [all-contributors](https://allcontributors.org/) specification. Contributions of any kind welcome!
+このプロジェクトは [all-contributors](https://allcontributors.org/) 仕様に準拠しています。どのような貢献も歓迎します！
 
 ## FIMについて
 

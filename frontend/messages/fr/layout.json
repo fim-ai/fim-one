@@ -59,5 +59,6 @@
   "expandSidebarTooltipMac": "Développer la barre latérale ({shortcut})",
   "expandSidebarTooltipWin": "Développer la barre latérale ({shortcut})",
   "collapseSidebarTooltipMac": "Réduire la barre latérale ({shortcut})",
-  "collapseSidebarTooltipWin": "Réduire la barre latérale ({shortcut})"
+  "collapseSidebarTooltipWin": "Réduire la barre latérale ({shortcut})",
+  "tasks": "Tâches"
 }
