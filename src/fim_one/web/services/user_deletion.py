@@ -83,7 +83,7 @@ from fim_one.db.models.organization import (
 )
 from fim_one.db.models.resource_subscription import ResourceSubscription
 from fim_one.db.models.review_log import ReviewLog
-from fim_one.db.models.skill import Skill
+from fim_one.db.models.skill import Skill, SkillBlob, SkillOrgSetting, SkillVersion
 from fim_one.db.models.user import User
 from fim_one.db.models.workflow import Workflow, WorkflowRun, WorkflowVersion
 from fim_one.web.exceptions import AppError
@@ -530,6 +530,18 @@ async def purge_user_data(db: AsyncSession, user_id: str) -> PurgedUser:
         delete(AgentVersion).where(
             AgentVersion.agent_id.in_(select(Agent.id).where(Agent.user_id == user_id))
         )
+    )
+
+    # The kept versions, attached files and organization switches of the
+    # user's skills (versions and files hold the instructions). The foreign
+    # keys cascade from ``skills`` too; this does not depend on it. Switches
+    # the user set on other people's skills stay, without the user's id.
+    owned_skill_ids = select(Skill.id).where(Skill.user_id == user_id)
+    await db.execute(delete(SkillVersion).where(SkillVersion.skill_id.in_(owned_skill_ids)))
+    await db.execute(delete(SkillBlob).where(SkillBlob.skill_id.in_(owned_skill_ids)))
+    await db.execute(delete(SkillOrgSetting).where(SkillOrgSetting.skill_id.in_(owned_skill_ids)))
+    await db.execute(
+        update(SkillOrgSetting).where(SkillOrgSetting.updated_by == user_id).values(updated_by=None)
     )
 
     await db.execute(delete(ApiKey).where(ApiKey.user_id == user_id))

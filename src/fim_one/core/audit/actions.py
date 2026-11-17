@@ -104,6 +104,8 @@ ADMIN_ACTIONS: tuple[str, ...] = (
     "skill.admin_delete",
     "skill.admin_enable",
     "skill.admin_disable",
+    "skill.platform_enable",
+    "skill.platform_disable",
     "skill.admin_batch_delete",
     "skill.admin_batch_toggle",
     "workflow.admin_delete",
