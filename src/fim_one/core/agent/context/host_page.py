@@ -20,7 +20,9 @@ itself, and the user can change it. It is therefore:
 
 from __future__ import annotations
 
+import html
 import re
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -76,13 +78,28 @@ _PREAMBLE = (
 _CUT = "[truncated]"
 
 
-# The fragment's tags in any case and spacing (``</ HOST_PAGE_CONTEXT >``).
-_TAG_LIKE = re.compile(r"<\s*(/?)\s*host_page_context\b[^>]*>", re.IGNORECASE)
+# The fragment's tags in any case and spacing, ``-`` or ``_`` between the
+# words (``</ HOST-PAGE-CONTEXT >``), matched on text that has been
+# NFKC-normalized (full-width brackets) and HTML-unescaped (``&lt;``).
+_TAG_LIKE = re.compile(
+    r"<\s*(/?)\s*host[\s_-]*page[\s_-]*context\b[^>]*>", re.IGNORECASE
+)
+# Zero-width and other invisible format characters, which can split a tag.
+_INVISIBLE = re.compile(r"[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
 
 
 def _defuse(text: str) -> str:
-    """*text* unable to close the fragment early or open a second one."""
-    return _TAG_LIKE.sub(lambda m: f"<{m.group(1)}{_TAG}_>", text)
+    """*text* unable to close the fragment early or open a second one.
+
+    Text with nothing tag-like is returned as it is (less the invisible
+    characters); text with a tag-like run is returned normalized, with each
+    such run made inert.
+    """
+    visible = _INVISIBLE.sub("", text)
+    view = unicodedata.normalize("NFKC", html.unescape(visible))
+    if not _TAG_LIKE.search(view):
+        return visible
+    return _TAG_LIKE.sub(lambda m: f"[{m.group(1)}{_TAG}_]", view)
 
 
 def _clean(text: str) -> str:
