@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
+
+from fim_one.rag.document_access import MAX_SCOPE_ENTRIES
+
+_Id = Annotated[str, Field(min_length=1, max_length=36)]
 
 
 class KBCreate(BaseModel):
@@ -47,6 +51,17 @@ class KBResponse(BaseModel):
     updated_at: str | None
 
 
+class KBDocumentAccessScope(BaseModel):
+    """Who may retrieve a document besides the knowledge base's owner.
+
+    A department covers its subtree. Both lists empty: everyone who can
+    use the knowledge base.
+    """
+
+    unit_ids: list[_Id] = Field(default_factory=list, max_length=MAX_SCOPE_ENTRIES)
+    user_ids: list[_Id] = Field(default_factory=list, max_length=MAX_SCOPE_ENTRIES)
+
+
 class KBDocumentResponse(BaseModel):
     id: str
     kb_id: str
@@ -60,6 +75,8 @@ class KBDocumentResponse(BaseModel):
     # refusal code (``token_quota_exceeded``, ``subscription_required``,
     # ``quota_unavailable``).
     vision_notice: str | None = None
+    # ``None``: every user of the knowledge base retrieves the document.
+    access_scope: KBDocumentAccessScope | None = None
     created_at: str
 
 

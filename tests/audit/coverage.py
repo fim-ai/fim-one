@@ -318,6 +318,9 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("POST", "/api/knowledge-bases"): ("kb.create",),
     ("DELETE", "/api/knowledge-bases/{kb_id}"): ("kb.delete",),
     ("PUT", "/api/knowledge-bases/{kb_id}"): ("kb.update",),
+    ("PUT", "/api/knowledge-bases/{kb_id}/documents/{doc_id}/access"): (
+        "kb.document_access_update",
+    ),
     ("POST", "/api/knowledge-bases/{kb_id}/toggle"): ("kb.update",),
     ("POST", "/api/market/subscribe"): ("market.subscribe",),
     ("DELETE", "/api/market/unsubscribe"): ("market.unsubscribe",),
@@ -822,6 +825,7 @@ PROOF_TESTS = (
     "tests/test_csv_safe.py",
     "tests/test_audit_embed_keys.py",
     "tests/test_identity_providers_api.py",
+    "tests/test_kb_document_access.py",
     "tests/test_org_structure.py",
     "tests/test_sso_sign_in.py",
     "tests/test_sso_logout.py",

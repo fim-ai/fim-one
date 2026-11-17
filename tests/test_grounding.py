@@ -28,7 +28,7 @@ def _make_doc(content: str, score: float, metadata: dict | None = None) -> Docum
 def _mock_kb_manager(results_per_kb: dict[str, list[Document]]) -> AsyncMock:
     manager = AsyncMock()
 
-    async def _retrieve(query, *, kb_id, user_id, top_k=5):
+    async def _retrieve(query, *, kb_id, user_id, top_k=5, viewer_id=None):
         return results_per_kb.get(kb_id, [])
 
     manager.retrieve = AsyncMock(side_effect=_retrieve)

@@ -7,6 +7,7 @@ import hashlib
 import logging
 import re
 import uuid
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +28,20 @@ def _validate_id(value: str, name: str = "id") -> str:
     return value
 
 _TABLE_NAME = "chunks"
+
+
+def _search_filter(user_id: str, kb_id: str, exclude_document_ids: Collection[str]) -> str:
+    """The WHERE clause of a search: the knowledge base, less the excluded documents."""
+    clause = (
+        f"user_id = '{_validate_id(user_id, 'user_id')}'"
+        f" AND kb_id = '{_validate_id(kb_id, 'kb_id')}'"
+    )
+    if exclude_document_ids:
+        ids = ", ".join(
+            f"'{_validate_id(doc_id, 'document_id')}'" for doc_id in sorted(exclude_document_ids)
+        )
+        clause += f" AND document_id NOT IN ({ids})"
+    return clause
 
 
 def _list_table_names(db: lancedb.DBConnection) -> list[str]:
@@ -292,6 +307,7 @@ class LanceDBVectorStore:
         kb_id: str,
         user_id: str,
         top_k: int = 20,
+        exclude_document_ids: Collection[str] = (),
     ) -> list[Document]:
         """Search by vector similarity.
 
@@ -300,6 +316,9 @@ class LanceDBVectorStore:
             kb_id: Knowledge base ID.
             user_id: User ID.
             top_k: Number of results.
+            exclude_document_ids: Documents whose chunks are left out. The
+                filter is applied before the search, so up to *top_k*
+                results still come back from the other documents.
 
         Returns:
             List of Document objects with scores.
@@ -307,6 +326,7 @@ class LanceDBVectorStore:
         return await asyncio.to_thread(
             self._vector_search_sync,
             query_vector, kb_id=kb_id, user_id=user_id, top_k=top_k,
+            exclude_document_ids=exclude_document_ids,
         )
 
     def _vector_search_sync(
@@ -316,6 +336,7 @@ class LanceDBVectorStore:
         kb_id: str,
         user_id: str,
         top_k: int = 20,
+        exclude_document_ids: Collection[str] = (),
     ) -> list[Document]:
         import json
 
@@ -327,7 +348,7 @@ class LanceDBVectorStore:
         try:
             results = (
                 table.search(query_vector)
-                .where(f"user_id = '{_validate_id(user_id, 'user_id')}' AND kb_id = '{_validate_id(kb_id, 'kb_id')}'")
+                .where(_search_filter(user_id, kb_id, exclude_document_ids), prefilter=True)
                 .limit(top_k)
                 .to_list()
             )
@@ -357,6 +378,7 @@ class LanceDBVectorStore:
         kb_id: str,
         user_id: str,
         top_k: int = 20,
+        exclude_document_ids: Collection[str] = (),
     ) -> list[Document]:
         """Full-text search using LanceDB native FTS.
 
@@ -365,6 +387,8 @@ class LanceDBVectorStore:
             kb_id: Knowledge base ID.
             user_id: User ID.
             top_k: Number of results.
+            exclude_document_ids: Documents whose chunks are left out,
+                before the search (see :meth:`vector_search`).
 
         Returns:
             List of Document objects with normalized scores.
@@ -372,6 +396,7 @@ class LanceDBVectorStore:
         return await asyncio.to_thread(
             self._fts_search_sync,
             query_text, kb_id=kb_id, user_id=user_id, top_k=top_k,
+            exclude_document_ids=exclude_document_ids,
         )
 
     def _fts_search_sync(
@@ -381,6 +406,7 @@ class LanceDBVectorStore:
         kb_id: str,
         user_id: str,
         top_k: int = 20,
+        exclude_document_ids: Collection[str] = (),
     ) -> list[Document]:
         import json
 
@@ -399,7 +425,7 @@ class LanceDBVectorStore:
         try:
             results = (
                 table.search(query_text, query_type="fts")
-                .where(f"user_id = '{_validate_id(user_id, 'user_id')}' AND kb_id = '{_validate_id(kb_id, 'kb_id')}'")
+                .where(_search_filter(user_id, kb_id, exclude_document_ids), prefilter=True)
                 .limit(top_k)
                 .to_list()
             )

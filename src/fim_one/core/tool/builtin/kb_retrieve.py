@@ -110,6 +110,11 @@ class KBRetrieveTool(BaseTool):
 
         top_k: int = int(kwargs.get("top_k", 5))
         user_id = self._user_id or os.environ.get("_TOOL_USER_ID", "default")
+        # Whose search this is: the person the tool was built for (not the
+        # owner whose namespace is read). Documents limited to others are
+        # left out; with nobody known, only unlimited ones are returned. The
+        # process-wide fallback above is never a viewer.
+        viewer_id = self._user_id or None
 
         if not self._bound_kb_ids and self._kb_resolver is not None:
             try:
@@ -135,7 +140,7 @@ class KBRetrieveTool(BaseTool):
                 # falling back to current user for self-owned KBs.
                 _kb_user = self._kb_owner_map.get(kb_id, user_id)
                 documents = await manager.retrieve(
-                    query, kb_id=kb_id, user_id=_kb_user, top_k=top_k
+                    query, kb_id=kb_id, user_id=_kb_user, top_k=top_k, viewer_id=viewer_id
                 )
                 all_docs.extend(documents)
 

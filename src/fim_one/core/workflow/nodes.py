@@ -1467,11 +1467,15 @@ class KnowledgeRetrievalExecutor:
             # the workflow (the same delegation as an agent's bound knowledge
             # bases). One that is not usable fails the step.
             kb_owners: dict[str, str] = {}
+            step_context = _step_call_context(node, context)
+            # Whose search it is: the principal the run acts for. Documents
+            # limited to other people are left out of what the step reads.
+            viewer_id = step_context.principal.user_id or None
             if kb_ids:
                 async with create_session() as db:
                     decision = await authorize_use(
                         db,
-                        _step_call_context(node, context),
+                        step_context,
                         ResourceKind.KNOWLEDGE_BASE,
                         kb_ids,
                     )
@@ -1510,6 +1514,7 @@ class KnowledgeRetrievalExecutor:
                         user_id=kb_owners[kb_id],
                         top_k=top_k,
                         entry="workflow",
+                        viewer_id=viewer_id,
                     )
                     for r in results:
                         all_results.append({

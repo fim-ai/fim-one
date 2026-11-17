@@ -702,6 +702,7 @@
       "kb__create": "Create Knowledge Base",
       "kb__update": "Change Knowledge Base Settings",
       "kb__delete": "Delete Knowledge Base",
+      "kb__document_access_update": "Change Who Can Retrieve a Document",
       "skill__create": "Create Skill",
       "skill__update": "Change Skill Settings",
       "skill__delete": "Delete Skill",
