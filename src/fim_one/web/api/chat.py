@@ -1499,6 +1499,10 @@ class _TurnClient:
         self._request = request
         self.handle: chat_turns.TurnHandle | None = None
 
+    async def request_gone(self) -> bool:
+        """Whether the request's client went away (the request alone is asked)."""
+        return await self._request.is_disconnected()
+
     async def is_disconnected(self) -> bool:
         handle = self.handle
         if handle is not None:
@@ -1598,11 +1602,18 @@ async def _hand_over(
         while handle.watched and not handle.taken.is_set():
             waiter = asyncio.ensure_future(handle.taken.wait())
             try:
-                # Bounded, so that a response that went away without a
-                # word does not hold the turn for ever.
                 await asyncio.wait({waiter}, timeout=1.0)
             finally:
                 waiter.cancel()
+            # A response abandoned while it waited to send (Auto mode's
+            # stream wrapping this one) is not closed until it is garbage
+            # collected: the request says whether its client is gone.
+            if (
+                not handle.taken.is_set()
+                and handle.client_gone is not None
+                and await handle.client_gone()
+            ):
+                handle.watched = False
         return
     try:
         outbox.put_nowait(item)
@@ -1689,6 +1700,8 @@ async def _turn_response(
             headers=_STREAM_HEADERS,
         )
     client.handle = handle
+    if not keep_running:
+        handle.client_gone = client.request_gone
     outbox: asyncio.Queue[_OutboxItem] = asyncio.Queue(maxsize=_OUTBOX_FRAMES)
     stream = _metered_body(
         _logged_turn(generate, conversation_id, mode, agent_cfg, handle=handle), turn_meter

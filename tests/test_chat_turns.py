@@ -364,6 +364,21 @@ class TestAClientThatLeaves:
         await asyncio.sleep(1.0)
 
         assert provider.calls == at_close, "the model was called after the client left"
+        # And the turn ends: its record is not left running.
+        await until(lambda: not chat_turns._TURNS, "the turn to end")
+        async with create_session() as db:
+            statuses = (
+                (
+                    await db.execute(
+                        select(ChatTurnRun.status).where(
+                            ChatTurnRun.conversation_id == conversation.id
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        assert statuses == ["interrupted"]
 
     async def test_keep_running_needs_a_conversation(self, usage: Usage, alice: User) -> None:
         response = await usage.call(

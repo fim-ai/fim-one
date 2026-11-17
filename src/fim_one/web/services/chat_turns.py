@@ -54,7 +54,7 @@ import contextlib
 import logging
 import os
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, cast
@@ -191,6 +191,8 @@ class TurnHandle:
     observer_started: bool = False
     # Set by that response when its client asked for the next frame.
     taken: asyncio.Event = field(default_factory=asyncio.Event)
+    # Asks the request whether its client went away (a turn tied to it).
+    client_gone: Callable[[], Awaitable[bool]] | None = None
     created: float = field(default_factory=time.monotonic)
 
     def cancel_task(self) -> bool:
