@@ -11,6 +11,7 @@ import {
   Plus,
   Power,
   PowerOff,
+  Network,
   RefreshCw,
   Trash2,
 } from "lucide-react"
@@ -57,6 +58,7 @@ import { Switch } from "@/components/ui/switch"
 import {
   ApiError,
   identityProviderApi,
+  orgApi,
   type IdentityProvider,
   type IdentityProviderInput,
   type IdentityProviderType,
@@ -66,7 +68,12 @@ import { getErrorMessage } from "@/lib/error-utils"
 /** The settings each protocol takes, in the order the form shows them. */
 const FIELDS: Record<
   IdentityProviderType,
-  { main: { key: string; label: string; hint?: string; required: boolean }[]; mapping: { key: string; label: string }[] }
+  {
+    main: { key: string; label: string; hint?: string; required: boolean }[]
+    mapping: { key: string; label: string }[]
+    // Where departments and groups are read from (directory sync, groups claim).
+    directory: { key: string; label: string }[]
+  }
 > = {
   oidc: {
     main: [
@@ -79,6 +86,11 @@ const FIELDS: Record<
       { key: "email_claim", label: "fieldEmailClaim" },
       { key: "name_claim", label: "fieldNameClaim" },
     ],
+    directory: [
+      { key: "groups_claim", label: "fieldGroupsClaim" },
+      { key: "groups_prefix", label: "fieldGroupsPrefix" },
+      { key: "groups_auto_create", label: "fieldGroupsAutoCreate" },
+    ],
   },
   cas: {
     main: [
@@ -88,6 +100,7 @@ const FIELDS: Record<
       { key: "email_attr", label: "fieldEmailAttr" },
       { key: "name_attr", label: "fieldNameAttr" },
     ],
+    directory: [],
   },
   ldap: {
     main: [
@@ -103,6 +116,14 @@ const FIELDS: Record<
       { key: "username_attr", label: "fieldUsernameAttr" },
       { key: "email_attr", label: "fieldEmailAttr" },
       { key: "name_attr", label: "fieldNameAttr" },
+    ],
+    directory: [
+      { key: "department_base_dn", label: "fieldDepartmentBaseDn" },
+      { key: "group_base_dn", label: "fieldGroupBaseDn" },
+      { key: "group_filter", label: "fieldGroupFilter" },
+      { key: "group_member_attr", label: "fieldGroupMemberAttr" },
+      { key: "group_name_attr", label: "fieldGroupNameAttr" },
+      { key: "external_id_attr", label: "fieldExternalIdAttr" },
     ],
   },
 }
@@ -236,7 +257,7 @@ function ProviderFormDialog({
     }
 
     const config: Record<string, string> = {}
-    for (const field of [...fields.main, ...fields.mapping]) {
+    for (const field of [...fields.main, ...fields.mapping, ...fields.directory]) {
       const value = (form.config[field.key] ?? "").trim()
       if (value) config[field.key] = value
     }
@@ -445,6 +466,30 @@ function ProviderFormDialog({
               )}
             </div>
 
+            {fields.directory.length > 0 && (
+              <div className="space-y-3 rounded-md border border-border p-3">
+                <div>
+                  <p className="text-sm font-medium">{t("directory")}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {t(form.type === "oidc" ? "directoryHintOidc" : "directoryHintLdap")}
+                  </p>
+                </div>
+                {fields.directory.map((field) =>
+                  field.key === "groups_auto_create"
+                    ? switchField(
+                        "idp-groups-auto-create",
+                        t(field.label),
+                        t("fieldGroupsAutoCreateHint"),
+                        form.config[field.key] === "true",
+                        (checked) => changeConfig(field.key, checked ? "true" : ""),
+                      )
+                    : textField(field.key, t(field.label), form.config[field.key] ?? "", (value) =>
+                        changeConfig(field.key, value),
+                      ),
+                )}
+              </div>
+            )}
+
             <div className="space-y-4 rounded-md border border-border p-3">
               {switchField("idp-active", t("fieldActive"), null, form.isActive, (checked) =>
                 change({ isActive: checked }),
@@ -522,14 +567,18 @@ interface IdentityProvidersManagerProps {
   /** The organization's slug, to show where its members sign in. */
   orgSlug?: string | null
   platformAdmin: boolean
+  /** Whether the caller may sync the organization's departments and groups from its LDAP providers. */
+  canDirectorySync?: boolean
 }
 
 export function IdentityProvidersManager({
   orgId = null,
   orgSlug = null,
   platformAdmin,
+  canDirectorySync = false,
 }: IdentityProvidersManagerProps) {
   const t = useTranslations("identityProviders")
+  const tOrg = useTranslations("organizations")
   const tc = useTranslations("common")
   const tError = useTranslations("errors")
 
@@ -540,6 +589,8 @@ export function IdentityProvidersManager({
   const [deleteTarget, setDeleteTarget] = useState<IdentityProvider | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [syncTarget, setSyncTarget] = useState<IdentityProvider | null>(null)
+  const [directoryTarget, setDirectoryTarget] = useState<IdentityProvider | null>(null)
+  const [forceTarget, setForceTarget] = useState<{ provider: IdentityProvider; leaving: number; linked: number } | null>(null)
 
   const load = useCallback(async () => {
     setIsLoading(true)
@@ -608,6 +659,45 @@ export function IdentityProvidersManager({
     } finally {
       setBusyId(null)
     }
+  }
+
+  const runDirectorySync = async (target: IdentityProvider, force: boolean) => {
+    if (!orgId) return
+    setBusyId(target.id)
+    try {
+      const result = await orgApi.directorySync(orgId, target.id, force)
+      toast.success(
+        tOrg("directorySyncDone", {
+          created: result.created,
+          renamed: result.renamed,
+          moved: result.moved,
+          deactivated: result.deactivated,
+          placed: result.placed,
+          added: result.added,
+          removed: result.removed,
+        }),
+      )
+      if (result.dn_ids > 0) toast.warning(tOrg("directorySyncDnIds", { count: result.dn_ids }))
+      if (result.unmoved.length > 0) {
+        toast.warning(tOrg("directorySyncUnmoved", { names: result.unmoved.join(", ") }))
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.errorCode === "directory_sync_mass_removal") {
+        const args = (err.errorArgs ?? {}) as { leaving?: number; linked?: number }
+        setForceTarget({ provider: target, leaving: Number(args.leaving ?? 0), linked: Number(args.linked ?? 0) })
+      } else {
+        toast.error(getErrorMessage(err, tError))
+      }
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const handleDirectorySync = async () => {
+    if (!directoryTarget) return
+    const target = directoryTarget
+    setDirectoryTarget(null)
+    await runDirectorySync(target, false)
   }
 
   const handleCopyCallback = async (provider: IdentityProvider) => {
@@ -757,6 +847,12 @@ export function IdentityProvidersManager({
                             {t("sync")}
                           </DropdownMenuItem>
                         )}
+                        {provider.provider_type === "ldap" && orgId && (canDirectorySync || platformAdmin) && (
+                          <DropdownMenuItem onClick={() => setDirectoryTarget(provider)}>
+                            <Network className="mr-2 h-4 w-4" />
+                            {tOrg("directorySync")}
+                          </DropdownMenuItem>
+                        )}
                         <DropdownMenuItem onClick={() => handleToggle(provider)}>
                           {provider.is_active ? (
                             <PowerOff className="mr-2 h-4 w-4" />
@@ -803,6 +899,47 @@ export function IdentityProvidersManager({
           <AlertDialogFooter>
             <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
             <AlertDialogAction onClick={handleSync}>{t("syncConfirm")}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={!!directoryTarget} onOpenChange={(open) => !open && setDirectoryTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{tOrg("directorySyncTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {tOrg("directorySyncDescription", { name: directoryTarget?.name ?? "" })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDirectorySync}>{tOrg("directorySyncConfirm")}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={!!forceTarget} onOpenChange={(open) => !open && setForceTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{tOrg("directorySyncMassTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {tOrg("directorySyncMassDescription", {
+                leaving: forceTarget?.leaving ?? 0,
+                linked: forceTarget?.linked ?? 0,
+              })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const target = forceTarget
+                setForceTarget(null)
+                if (target) void runDirectorySync(target.provider, true)
+              }}
+            >
+              {tOrg("directorySyncMassConfirm")}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

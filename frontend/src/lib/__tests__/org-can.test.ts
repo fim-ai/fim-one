@@ -45,3 +45,14 @@ describe("permissionKey", () => {
     expect(permissionKey("identity_providers.manage")).toBe("perm_identity_providers__manage")
   })
 })
+
+describe("the group, workspace and directory points", () => {
+  it("are labelled and are not a plain member's", async () => {
+    const messages: Record<string, unknown> = (await import("../../../messages/en/organizations.json")).default
+    for (const point of ["groups.manage", "workspaces.manage", "directory_sync.manage"] as const) {
+      expect(messages[permissionKey(point)]).toBeTruthy()
+      expect(orgCan(org({ role: "member" }), point)).toBe(false)
+      expect(orgCan(org({ role: "admin" }), point)).toBe(true)
+    }
+  })
+})

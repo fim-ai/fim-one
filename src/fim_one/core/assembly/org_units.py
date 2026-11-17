@@ -1,25 +1,33 @@
-"""Department scopes: what of an organization a member's department reaches.
+"""Scopes: what of an organization a member's department, groups and workspaces reach.
 
 An organization may limit one of its shared resources, or one of the
-platform's models, to some of its departments. A limit is a set of
+platform's models, to some nodes of its tree. A limit is a set of
 ``org_unit_grants`` rows; no row means the whole organization, which is
-what everything had before departments existed. A grant to a department
-covers its whole subtree: a member placed in a department, or anywhere
-below it, is in scope. A member placed in no department is in scope only
-of what is not limited.
+what everything had before departments existed. A member is in scope when
+one of the nodes reaches them:
+
+- a department reaches every member placed in it or anywhere below it;
+- a workspace or a user group reaches its listed members
+  (``org_unit_members``) who are still members of the organization, and
+  nobody through the department tree.
+
+A node that is switched off (``is_active``, a node its directory no longer
+has) reaches nobody, and still counts as a limit: switching a node off
+never opens what was limited to it. A member reached by no node is in
+scope only of what is not limited.
 
 Both rules are SQL clauses correlated on the row being filtered, so the
 list pages, the use-time rule and the Market apply the same condition
 without loading anything first:
 
 - :func:`resource_scope_clause`: a shared resource is in scope of a user
-  who is in one of its departments, or when it has none. Added to the
+  one of its nodes reaches, or when it has none. Added to the
   subscription branch of the visibility clause; an owner always sees their
   own resources.
 - :func:`model_scope_clause`: an administrator's model is usable by a user
   unless an organization the user belongs to, whose model limits a platform
   administrator has switched on (``organizations.model_limits_enabled``),
-  limits it to departments the user is not in. Organizations only narrow
+  limits it to nodes none of which reaches the user. Organizations only narrow
   what the platform allows: nothing here makes a model usable that was not.
 """
 
@@ -67,9 +75,41 @@ def resource_type_of(model: Any) -> str | None:
     return _TABLE_TO_TYPE.get(getattr(model, "__tablename__", "") or "")
 
 
+def _listed_member_reached(
+    subject_type: str, subject_id: Any, org_id: Any, user_id: str
+) -> Any:
+    """EXISTS: a grant of *subject* in *org_id* to an active workspace or
+    group that lists *user_id*, who is still a member of the organization."""
+    from fim_one.db.models.organization import (
+        MEMBER_SET_TYPES,
+        OrgMembership,
+        OrgUnit,
+        OrgUnitGrant,
+        OrgUnitMember,
+    )
+
+    g = aliased(OrgUnitGrant)
+    granted = aliased(OrgUnit)
+    listed = aliased(OrgUnitMember)
+    member = aliased(OrgMembership)
+    return exists(
+        select(g.id)
+        .join(granted, granted.id == g.unit_id)
+        .join(listed, and_(listed.unit_id == g.unit_id, listed.user_id == user_id))
+        .join(member, and_(member.org_id == g.org_id, member.user_id == user_id))
+        .where(
+            g.subject_type == subject_type,
+            g.subject_id == subject_id,
+            g.org_id == org_id,
+            granted.is_active == True,  # noqa: E712
+            granted.unit_type.in_(MEMBER_SET_TYPES),
+        )
+    )
+
+
 def resource_scope_clause(model: Any, resource_type: str, user_id: str) -> Any:
-    """WHERE clause: rows of *model* whose department scope includes *user_id*."""
-    from fim_one.db.models.organization import OrgMembership, OrgUnit, OrgUnitGrant
+    """WHERE clause: rows of *model* whose scope includes *user_id*."""
+    from fim_one.db.models.organization import UNIT_DEPARTMENT, OrgMembership, OrgUnit, OrgUnitGrant
 
     grant = aliased(OrgUnitGrant)
     unlimited = not_(
@@ -92,22 +132,29 @@ def resource_scope_clause(model: Any, resource_type: str, user_id: str) -> Any:
             g.subject_type == resource_type,
             g.subject_id == model.id,
             g.org_id == model.org_id,
+            granted.is_active == True,  # noqa: E712
+            granted.unit_type == UNIT_DEPARTMENT,
             placed.path.like(granted.path.concat("%")),
         )
     )
-    return or_(unlimited, reached)
+    listed = _listed_member_reached(resource_type, model.id, model.org_id, user_id)
+    return or_(unlimited, reached, listed)
 
 
 def model_scope_clause(config_id: Any, user_id: str) -> Any:
     """WHERE clause: the model configuration *config_id* is not refused to *user_id*.
 
     *config_id* is a column or a value. Refused when some organization the
-    user belongs to has limited the model to departments and the user's
-    department in that organization is in none of them.
+    user belongs to has limited the model to nodes of its tree and none of
+    them reaches the user there (see the module's docstring).
     """
-    from fim_one.db.models.organization import OrgMembership, OrgUnit, OrgUnitGrant
-
-    from fim_one.db.models.organization import Organization
+    from fim_one.db.models.organization import (
+        UNIT_DEPARTMENT,
+        Organization,
+        OrgMembership,
+        OrgUnit,
+        OrgUnitGrant,
+    )
 
     member = aliased(OrgMembership)
     limit = aliased(OrgUnitGrant)
@@ -120,16 +167,21 @@ def model_scope_clause(config_id: Any, user_id: str) -> Any:
         limit.subject_type == MODEL_CONFIG,
         limit.subject_id == config_id,
     )
-    reached_here = exists(
-        select(g.id)
-        .join(granted, granted.id == g.unit_id)
-        .where(
-            placed.id == member.unit_id,
-            g.org_id == member.org_id,
-            g.subject_type == MODEL_CONFIG,
-            g.subject_id == config_id,
-            placed.path.like(granted.path.concat("%")),
-        )
+    reached_here = or_(
+        exists(
+            select(g.id)
+            .join(granted, granted.id == g.unit_id)
+            .where(
+                placed.id == member.unit_id,
+                g.org_id == member.org_id,
+                g.subject_type == MODEL_CONFIG,
+                g.subject_id == config_id,
+                granted.is_active == True,  # noqa: E712
+                granted.unit_type == UNIT_DEPARTMENT,
+                placed.path.like(granted.path.concat("%")),
+            )
+        ),
+        _listed_member_reached(MODEL_CONFIG, config_id, member.org_id, user_id),
     )
     # Only an organization a platform administrator allowed to limit models:
     # anyone can create an organization and add anyone to it.

@@ -182,12 +182,22 @@ ORG_MEMBER_REMOVE = "org.member_remove"
 # A member placed in another department, or in none; the change is the
 # department's name before and after.
 ORG_MEMBER_UNIT_CHANGE = "org.member_unit_change"
-# The department tree. The target is the department; a move records the
-# parent before and after.
+# The organization's tree: departments, workspaces and user groups. The
+# target is the node (its kind in the change as ``type``); a move records
+# the parent before and after.
 ORG_UNIT_CREATE = "org.unit_create"
 ORG_UNIT_UPDATE = "org.unit_update"
 ORG_UNIT_MOVE = "org.unit_move"
 ORG_UNIT_DELETE = "org.unit_delete"
+# A member added to or taken out of a workspace or a user group. The target
+# is the member; the change names the workspace or group.
+ORG_UNIT_MEMBER_ADD = "org.unit_member_add"
+ORG_UNIT_MEMBER_REMOVE = "org.unit_member_remove"
+# Departments and groups brought in from a directory: by an LDAP sync, or
+# from the groups an OIDC sign-in reports. The target is the identity
+# provider; the detail counts what was created, renamed, switched off and
+# which memberships changed.
+ORG_DIRECTORY_SYNC = "org.directory_sync"
 # Custom roles. The change lists the permission points before and after.
 ORG_ROLE_CREATE = "org.role_create"
 ORG_ROLE_UPDATE = "org.role_update"
