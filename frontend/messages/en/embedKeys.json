@@ -30,7 +30,7 @@
   "originsRequired": "Enter at least one origin.",
   "fieldActive": "Enabled",
   "fieldAllowSignup": "Create accounts for new users",
-  "fieldAllowSignupHint": "A user of the other system seen for the first time gets an account in this organization. Without it, such users are refused.",
+  "fieldAllowSignupHint": "A user of the other system seen for the first time gets an account in this organization. Without it, such users are refused. The approval covers these agents and these origins, not later changes to the agents' own settings.",
   "adminOnlySwitch": "Only a platform administrator can switch on account creation.",
   "approvalRevoked": "After this change, a platform administrator has to allow account creation again.",
   "required": "Required",
