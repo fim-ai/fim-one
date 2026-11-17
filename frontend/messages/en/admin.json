@@ -665,14 +665,17 @@
       "org__member_role_change": "Change Member Role",
       "org__member_remove": "Remove Organization Member",
       "org__member_unit_change": "Change Member Department",
-      "org__unit_create": "Create Department",
-      "org__unit_update": "Rename Department",
-      "org__unit_move": "Move Department",
-      "org__unit_delete": "Delete Department",
+      "org__unit_create": "Create Department, Workspace or Group",
+      "org__unit_update": "Rename Department, Workspace or Group",
+      "org__unit_move": "Move Department or Workspace",
+      "org__unit_delete": "Delete Department, Workspace or Group",
+      "org__unit_member_add": "Add Member to Workspace or Group",
+      "org__unit_member_remove": "Remove Member from Workspace or Group",
+      "org__directory_sync": "Sync Departments and Groups from Directory",
       "org__role_create": "Create Custom Role",
       "org__role_update": "Update Custom Role",
       "org__role_delete": "Delete Custom Role",
-      "org__resource_scope_change": "Change Resource Departments",
+      "org__resource_scope_change": "Change Resource Scope",
       "org__model_limit_change": "Change Model Department Limit",
       "channel__create": "Create Channel",
       "channel__update": "Update Channel",
@@ -1434,11 +1437,6 @@
     "updatedAt": "Updated"
   },
   "placeholders": {
-    "traces": {
-      "title": "Agent Trace Viewer",
-      "description": "View and debug detailed execution traces for agents, including tool calls, LLM interactions, and reasoning steps. Drill into individual conversation turns to analyze agent behavior.",
-      "version": "Planned for v0.9"
-    },
     "hooks": {
       "title": "Hook System Management",
       "description": "Configure event-driven hooks that trigger on system events such as conversation creation, user registration, or workflow completion. Integrate with external services via webhooks.",

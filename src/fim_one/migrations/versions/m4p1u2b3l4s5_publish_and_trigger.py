@@ -11,7 +11,7 @@
 Safe to run again. Downgrade drops the columns.
 
 Revision ID: m4p1u2b3l4s5
-Revises: d3s1c2t3r4n5
+Revises: t9o2b3c4d5e6
 Create Date: 2026-11-17
 """
 
@@ -26,7 +26,7 @@ from alembic import op
 from fim_one.migrations.helpers import table_exists, table_has_column
 
 revision: str = "m4p1u2b3l4s5"
-down_revision: str | None = "d3s1c2t3r4n5"
+down_revision: str | None = "t9o2b3c4d5e6"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

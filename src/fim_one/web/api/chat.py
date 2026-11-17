@@ -77,6 +77,7 @@ from fim_one.core.agent import ReActAgent
 from fim_one.core.agent.context.host_page import METADATA_KEY as HOST_PAGE_METADATA_KEY
 from fim_one.core.agent.context.host_page import HostPageContext
 from fim_one.core.agent.react import FINISH_SIGNAL_ENABLED
+from fim_one.core.agent.tuning import read_kb_top_k, read_tuning
 from fim_one.core.assembly.principal import (
     AuthMethod,
     CallContext,
@@ -104,6 +105,7 @@ from fim_one.core.conversation_events import (
     TURN_STARTED,
     TurnEventRecorder,
     enter_turn,
+    tool_source,
     inject_is_waiting,
     message_payload,
     record_event,
@@ -295,12 +297,21 @@ def _open_turn_events(
     agent_cfg: dict[str, Any] | None,
     turn_id: str | None = None,
 ) -> _TurnEvents:
-    """The event list of a turn that is starting; logged when it has a conversation."""
+    """The event list of a turn that is starting; logged when it has a conversation.
+
+    ``turn.started`` names the organization the turn runs through, as its
+    ledger rows and call records do (:func:`_turn_org_id`).
+    """
     events = _TurnEvents()
     if conversation_id:
         events.recorder = TurnEventRecorder(conversation_id, turn_id=turn_id)
         events.recorder.record(
-            TURN_STARTED, {"mode": mode, "agent_id": (agent_cfg or {}).get("agent_id")}
+            TURN_STARTED,
+            {
+                "mode": mode,
+                "agent_id": (agent_cfg or {}).get("agent_id"),
+                "org_id": _turn_org_id(agent_cfg),
+            },
         )
         # What the turn's tasks log on their own (a confirmation being
         # requested) names this turn.
@@ -308,8 +319,36 @@ def _open_turn_events(
     return events
 
 
+def _turn_org_id(agent_cfg: dict[str, Any] | None) -> str | None:
+    """The organization a turn runs through: its agent binding's, as
+    :func:`fim_one.web.services.agent_runtime.call_context` sets it (an agent
+    config without an owner binds nothing)."""
+    if not agent_cfg or not agent_cfg.get("owner_user_id"):
+        return None
+    org_id = agent_cfg.get("org_id")
+    return str(org_id) if org_id else None
+
+
+def _name_turn_on_meter(turn_meter: OpenMeter, turn_id: str) -> None:
+    """Have the ledger rows of the turn's meter name the turn (``usage_ledger.turn_id``)."""
+    scope = turn_meter.scope
+    if scope is not None:
+        turn_meter.bind(dataclasses.replace(scope, turn_id=turn_id))
+
+
 def _turn_recorder(sse_events: list[dict[str, Any]]) -> TurnEventRecorder | None:
     return getattr(sse_events, "recorder", None)
+
+
+def _note_tool_sources(sse_events: list[dict[str, Any]], tools: ToolRegistry) -> None:
+    """Have the turn's tool call events say where each tool comes from.
+
+    Looked up when the call is logged: the agent adds tools of its own to
+    the same registry once it starts.
+    """
+    recorder = _turn_recorder(sse_events)
+    if recorder is not None:
+        recorder.tool_source = lambda name: tool_source(tools.get(name))
 
 
 def _end_turn_events(sse_events: list[dict[str, Any]]) -> None:
@@ -1557,6 +1596,45 @@ async def _metered_body(
             await turn_meter.close()
 
 
+def _apply_agent_tuning(llm: BaseLLM, agent_cfg: dict[str, Any] | None) -> BaseLLM:
+    """*llm* with the agent's model parameters as its defaults.
+
+    Sampling (``temperature``, ``top_p``), the output cap and the reasoning
+    effort an agent's owner set; unset ones keep the model's own. The
+    shared instance is not changed. Parameters a model does not take are
+    dropped when its request is built.
+    """
+    from fim_one.core.model.base import REASONING_INHERIT
+    from fim_one.core.model.openai_compatible import OpenAICompatibleLLM
+
+    if not agent_cfg or not isinstance(llm, OpenAICompatibleLLM):
+        return llm
+    tuning = read_tuning(agent_cfg.get("model_config_json"))
+    effort: str | object | None = REASONING_INHERIT
+    if tuning.reasoning_effort == "off":
+        effort = None
+    elif tuning.reasoning_effort is not None:
+        effort = tuning.reasoning_effort
+    if (
+        tuning.temperature is None
+        and tuning.top_p is None
+        and tuning.max_output_tokens is None
+        and effort is REASONING_INHERIT
+    ):
+        return llm
+    # The agent may lower the model's output cap, not raise it: the
+    # context budget is computed from the model's own cap.
+    max_tokens = tuning.max_output_tokens
+    if max_tokens is not None and llm.max_output_tokens:
+        max_tokens = min(max_tokens, llm.max_output_tokens)
+    return llm.with_tuning(
+        temperature=tuning.temperature,
+        top_p=tuning.top_p,
+        max_tokens=max_tokens,
+        reasoning_effort=effort,
+    )
+
+
 _STREAM_HEADERS = {
     "X-Accel-Buffering": "no",
     "Cache-Control": "no-cache, no-store",
@@ -1808,6 +1886,7 @@ async def _turn_response(
             headers=_STREAM_HEADERS,
         )
     client.handle = handle
+    _name_turn_on_meter(turn_meter, handle.turn_id)
     if not keep_running:
         handle.client_gone = client.request_gone
     outbox: asyncio.Queue[_OutboxItem] = asyncio.Queue(maxsize=_OUTBOX_FRAMES)
@@ -1839,7 +1918,18 @@ async def _resolve_llm(
     agent_cfg: dict[str, Any] | None,
     db: AsyncSession,
 ) -> BaseLLM:
-    """Build an LLM with priority: agent config id > inline config > system default > ENV."""
+    """Build an LLM with priority: agent config id > inline config > system default > ENV.
+
+    The agent's model parameters are applied to whichever is chosen.
+    """
+    return _apply_agent_tuning(await _resolve_untuned_llm(agent_cfg, db), agent_cfg)
+
+
+async def _resolve_untuned_llm(
+    agent_cfg: dict[str, Any] | None,
+    db: AsyncSession,
+) -> BaseLLM:
+    """The model an agent runs on, before its parameters are applied."""
     if agent_cfg:
         cfg = agent_cfg.get("model_config_json") or {}
         model_config_id = cfg.get("model_config_id") if isinstance(cfg, dict) else None
@@ -2306,6 +2396,7 @@ async def _resolve_tools(
                     user_id=user_id,
                     kb_ids=kb_ids,
                     kb_owner_map=kb_owner_map,
+                    top_k=read_kb_top_k((agent_cfg or {}).get("grounding_config")),
                 )
             )
         else:
@@ -2319,6 +2410,7 @@ async def _resolve_tools(
                     user_id=user_id,
                     kb_owner_map=kb_owner_map,
                     confidence_threshold=confidence_threshold,
+                    top_k=read_kb_top_k(grounding_config),
                 )
             )
     elif user_id:
@@ -4027,6 +4119,7 @@ async def _react_turn_metered(
 
     async def generate(sse_events: list[dict[str, Any]]) -> AsyncGenerator[str, None]:
         t0 = time.time()
+        _note_tool_sources(sse_events, tools)
         yield _emit(sse_events, "step", {"type": "thinking", "status": "start", "iteration": 1})
 
         # -- MCP connection (must happen inside generator for anyio cancel scope) --
@@ -4462,7 +4555,11 @@ async def _react_turn_metered(
                 llm=llm,
                 tools=tools,
                 extra_instructions=extra_instructions,
-                max_iterations=get_react_max_iterations(),
+                max_iterations=min(
+                    read_tuning((agent_cfg or {}).get("model_config_json")).max_iterations
+                    or get_react_max_iterations(),
+                    get_react_max_iterations(),
+                ),
                 memory=memory,
                 context_guard=context_guard,
                 fast_llm=fast_llm,
@@ -5306,6 +5403,7 @@ async def _dag_turn_metered(
 
     async def generate(sse_events: list[dict[str, Any]]) -> AsyncGenerator[str, None]:
         t0 = time.time()
+        _note_tool_sources(sse_events, tools)
 
         # -- MCP connection (must happen inside generator for anyio cancel scope) --
         dag_user_mcp_client = await agent_runtime.connect_mcp(tools, agent_cfg)

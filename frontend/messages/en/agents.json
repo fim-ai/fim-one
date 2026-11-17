@@ -217,5 +217,111 @@
     "sectionTitle": "Follow-up Suggestions",
     "helperText": "After each answer, generate three follow-up questions the user might ask next. Uses the fast model for one extra round-trip — leave off for task-style agents that don't need conversational continuation.",
     "enabledLabel": "Suggest follow-up questions after each answer"
+  },
+
+  "viewMode": {
+    "label": "Settings view",
+    "simple": "Simple",
+    "advanced": "Advanced",
+    "simpleHint": "Showing the common settings. Switch to Advanced for the fast model, sampling, limits, knowledge-base search, sandbox, notifications and approvals.",
+    "advancedSet": "{count, plural, one {# advanced setting is set} other {# advanced settings are set}}",
+    "showAdvanced": "Show"
+  },
+
+  "tuning": {
+    "responseStyle": "Response style",
+    "responseStyleDescription": "A preset fills in temperature and top P; you can change them afterwards.",
+    "styles": {
+      "precise": "Precise",
+      "balanced": "Balanced",
+      "creative": "Creative",
+      "custom": "Custom",
+      "default": "Model default"
+    },
+    "topP": "Top P",
+    "topPDescription": "Considers only the most likely words whose probabilities add up to this value. Models that take temperature or top P, not both, receive temperature only.",
+    "maxOutputTokens": "Maximum output tokens",
+    "maxOutputTokensDescription": "The longest answer the model may write in one call. Empty uses the model's setting.",
+    "maxIterations": "Maximum tool rounds",
+    "maxIterationsDescription": "How many rounds of tool calls the agent may make for one answer (1 to {max}, the server's limit). Empty uses the limit.",
+    "reasoningEffort": "Reasoning effort",
+    "reasoningEffortDescription": "How much the model thinks before answering. Applies to models with a thinking mode; others ignore it.",
+    "reasoningDefault": "Model default",
+    "reasoningOff": "Off",
+    "reasoningLow": "Low",
+    "reasoningMedium": "Medium",
+    "reasoningHigh": "High",
+    "kbTopK": "Passages per search",
+    "kbTopKDescription": "The most knowledge-base passages one search returns (1 to 50). Empty lets the agent choose.",
+    "wholeNumberError": "Enter a whole number from 1 to {max}.",
+    "placeholderDefault": "Default"
+  },
+
+  "versions": {
+    "button": "Versions",
+    "title": "Version history",
+    "description": "A version is kept each time the settings are saved, up to the newest {max}. Restoring a version keeps the result as a new version.",
+    "empty": "No versions yet. Saving the settings keeps the first one.",
+    "notKept": "The current settings were changed without a version being kept (for example by the builder). The next save keeps them first.",
+    "loadFailed": "Could not load the versions.",
+    "versionColumn": "Version",
+    "versionNumber": "Version {number}",
+    "current": "Current",
+    "sources": {
+      "create": "Created",
+      "update": "Saved",
+      "restore": "Restored from version {number}",
+      "baseline": "Kept before a save",
+      "copy": "Copied"
+    },
+    "changed": "Changed: {fields}",
+    "viewChanges": "View changes",
+    "restore": "Restore",
+    "diffTitle": "Version {number} compared with the current settings",
+    "diffNone": "This version is the same as the current settings.",
+    "diffField": "Setting",
+    "diffVersion": "Version {number}",
+    "diffCurrent": "Current",
+    "restoreTitle": "Restore version {number}?",
+    "restoreDescription": "The agent's settings are replaced by this version and the result is kept as a new version. Publication and the on/off switch stay as they are; a published agent goes back to review.",
+    "restoreDirty": "Your unsaved changes in the form will be discarded.",
+    "restoreSuccess": "Restored version {number}.",
+    "restoreFailed": "Could not restore the version: {message}",
+    "empty_value": "(empty)",
+    "fields": {
+      "name": "Name",
+      "icon": "Icon",
+      "description": "Description",
+      "instructions": "Instructions",
+      "execution_mode": "Execution mode",
+      "model_config_json": "Model settings",
+      "tool_categories": "Built-in tools",
+      "suggested_prompts": "Suggested prompts",
+      "kb_ids": "Knowledge bases",
+      "connector_ids": "Connectors",
+      "mcp_server_ids": "MCP servers",
+      "grounding_config": "Knowledge-base search",
+      "sandbox_config": "Sandbox resources",
+      "compact_instructions": "Compaction instructions",
+      "confirmation_mode": "Approval mode",
+      "confirmation_approver_scope": "Approvers",
+      "require_confirmation_for_all": "Approve every tool call",
+      "approval_channel_id": "Approval channel",
+      "suggest_followups": "Follow-up suggestions",
+      "skill_ids": "Skills"
+    }
+  },
+
+  "copyToOrg": {
+    "menuItem": "Copy to organization",
+    "title": "Copy to another organization",
+    "description": "A copy of this agent is published to the organization you choose, through its review. The original stays where it is. The copy uses the same knowledge bases, connectors and MCP servers, which stay yours.",
+    "orgLabel": "Organization",
+    "nameLabel": "Name of the copy",
+    "noOrgs": "You are not a member of another organization.",
+    "requiresReview": "This organization reviews agents before members can use them.",
+    "confirm": "Copy",
+    "success": "Copied to {org}.",
+    "failed": "Could not copy the agent: {message}"
   }
 }

@@ -38,6 +38,7 @@ import { OrgEmbedKeysSheet } from "@/components/settings/org-embed-keys-sheet"
 import { OrgReviewWebhookSheet } from "@/components/settings/org-review-webhook-sheet"
 import {
   DepartmentsPanel,
+  MemberSetsPanel,
   OrgModelLimitsSheet,
   RolesPanel,
   useOrgUnits,
@@ -396,7 +397,7 @@ function MembersSheet({ open, onOpenChange, org, currentUserId }: MembersSheetPr
   const canManage = orgCan(org, "members.manage")
   const canPlace = orgCan(org, "departments.manage")
   const canSeeRoles = canManage || orgCan(org, "roles.manage")
-  const { units, reload: reloadUnits } = useOrgUnits(org.id, open && !isMarketOrg)
+  const { units, reload: reloadUnits } = useOrgUnits(org.id, open && !isMarketOrg, "department")
 
   const router = useRouter()
   const pathname = usePathname()
@@ -564,11 +565,19 @@ function MembersSheet({ open, onOpenChange, org, currentUserId }: MembersSheetPr
               <TabsList>
                 <TabsTrigger value="members">{t("tabMembers")}</TabsTrigger>
                 <TabsTrigger value="departments">{t("tabDepartments")}</TabsTrigger>
+                <TabsTrigger value="workspaces">{t("tabWorkspaces")}</TabsTrigger>
+                <TabsTrigger value="groups">{t("tabGroups")}</TabsTrigger>
                 {canSeeRoles && <TabsTrigger value="roles">{t("tabRoles")}</TabsTrigger>}
               </TabsList>
             )}
             <TabsContent value="departments" className="overflow-y-auto">
               <DepartmentsPanel org={org} canManage={canPlace} />
+            </TabsContent>
+            <TabsContent value="workspaces" className="overflow-y-auto">
+              <MemberSetsPanel org={org} kind="workspace" canManage={orgCan(org, "workspaces.manage")} />
+            </TabsContent>
+            <TabsContent value="groups" className="overflow-y-auto">
+              <MemberSetsPanel org={org} kind="group" canManage={orgCan(org, "groups.manage")} />
             </TabsContent>
             {canSeeRoles && (
               <TabsContent value="roles" className="overflow-y-auto">
@@ -1407,7 +1416,7 @@ function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageRevi
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {(orgCan(org, "members.manage") || orgCan(org, "departments.manage") || orgCan(org, "roles.manage")) && (
+          {(orgCan(org, "members.manage") || orgCan(org, "departments.manage") || orgCan(org, "roles.manage") || orgCan(org, "groups.manage") || orgCan(org, "workspaces.manage")) && (
             <DropdownMenuItem onClick={() => onManageMembers(org)}>
               <Users className="mr-2 h-4 w-4" />
               {t("manageMembers")}
@@ -1768,6 +1777,7 @@ export function OrganizationSettings() {
         open={identityTarget !== null}
         onClose={() => setIdentityTarget(null)}
         org={identityTarget}
+        canDirectorySync={identityTarget !== null && orgCan(identityTarget, "directory_sync.manage")}
       />
 
       {/* Embed keys sheet */}
