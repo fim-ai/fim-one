@@ -101,6 +101,33 @@ class AgentForkRequest(BaseModel):
     name: str | None = None  # Custom name; defaults to "{original} (Copy)"
 
 
+class AgentCopyToOrgRequest(BaseModel):
+    """Copy an agent of the caller's into an organization they belong to."""
+
+    org_id: str = Field(min_length=1, max_length=36)
+    name: str | None = Field(default=None, max_length=200)
+
+
+class AgentVersionSummary(BaseModel):
+    id: str
+    version_number: int
+    source: str
+    restored_from: int | None = None
+    changed_fields: list[str] = []
+    created_at: str
+
+
+class AgentVersionDiff(BaseModel):
+    field: str
+    version: Any = None
+    current: Any = None
+
+
+class AgentVersionDetail(AgentVersionSummary):
+    snapshot: dict[str, Any]
+    diff: list[AgentVersionDiff]
+
+
 class AICreateAgentRequest(BaseModel):
     instruction: str = Field(min_length=1, max_length=5000)
 
