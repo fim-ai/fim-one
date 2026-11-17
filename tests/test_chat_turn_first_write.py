@@ -1,8 +1,10 @@
 """A turn cancelled while it writes its user message leaves no transaction open.
 
 Its client goes away before the first frame, while the session that
-stores the user message holds the database's write lock: the session is
-closed, the turn's record is closed, and the next write goes through.
+stores the user message holds the database's write lock. The write is
+not interrupted (an interrupted commit can leave its connection checked
+out with the lock held): it finishes, its session is closed, the turn
+stops and its record is closed, and the next write goes through.
 """
 
 from __future__ import annotations
@@ -11,7 +13,7 @@ import asyncio
 import contextlib
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from fim_one.db import create_session
 from fim_one.db.models import User
@@ -41,13 +43,14 @@ class TestACancelledFirstWrite:
 
         conversation = await usage.conversation(alice)
         in_commit = asyncio.Event()
+        release = asyncio.Event()
         real_commit = AsyncSession.commit
 
         async def commit(self: AsyncSession) -> None:
             if any(isinstance(row, Message) and row.role == "user" for row in self.new):
                 await self.flush()  # holds the database's write lock from here
                 in_commit.set()
-                await asyncio.Event().wait()  # cancelled here
+                await release.wait()  # the client goes away meanwhile
             await real_commit(self)
 
         monkeypatch.setattr(AsyncSession, "commit", commit)
@@ -60,10 +63,19 @@ class TestACancelledFirstWrite:
         reader.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await reader
+        release.set()
         monkeypatch.setattr(AsyncSession, "commit", real_commit)
 
         await finished(turn_id)
         assert (await record(turn_id)).status == "interrupted"
+        # The write finished: the user message is stored.
+        async with create_session() as db:
+            stored = (
+                await db.execute(
+                    select(Message.role).where(Message.conversation_id == conversation.id)
+                )
+            ).scalars().all()
+        assert list(stored) == ["user"]
 
         async def write() -> None:
             async with create_session() as db:

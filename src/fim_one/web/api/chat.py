@@ -3800,99 +3800,108 @@ async def _react_turn_metered(
 
         # -- Optional persistence setup ------------------------------------
         db_session = None
-        if conversation_id:
-            try:
-                from fim_one.db import create_session
-                from fim_one.db.models import Message as MessageModel
 
-                db_session = create_session()
-                # Build final metadata by merging image info and caller-provided user_metadata
-                extra_meta: dict[str, Any] = {}
-                if user_metadata_str:
-                    try:
-                        parsed = json.loads(user_metadata_str)
-                        if isinstance(parsed, dict):
-                            extra_meta = parsed
-                    except json.JSONDecodeError:
-                        pass
-                final_metadata: dict[str, Any] = {}
-                all_images: list[dict[str, str]] = []
-                if image_data:
-                    all_images.extend(
-                        {
-                            "file_id": fid,
-                            "filename": fname,
-                            "mime_type": durl.split(";")[0].split(":", 1)[1] if ":" in durl else "application/octet-stream",
-                            "source": "upload",
-                        }
-                        for fid, fname, durl in image_data
-                    )
-                # Include document files that contributed vision content
-                # so embedded images can be reconstructed in later turns.
-                if doc_vision_urls and image_ids and current_user_id:
-                    from fim_one.web.api.files import _load_index as _dv_load_index
+        async def _persist_user_message() -> None:
+            nonlocal db_session
+            if conversation_id:
+                try:
+                    from fim_one.db import create_session
+                    from fim_one.db.models import Message as MessageModel
 
-                    _dv_index = _dv_load_index(current_user_id)
-                    _DOC_EXTS = {".pdf", ".docx", ".doc", ".pptx", ".ppt"}
-                    for _dfid in image_ids.split(","):
-                        _dfid = _dfid.strip()
-                        _dmeta = _dv_index.get(_dfid)
-                        if _dmeta:
-                            _dname = str(_dmeta.get("filename", ""))
-                            if Path(_dname).suffix.lower() in _DOC_EXTS:
-                                all_images.append(
-                                    {
-                                        "file_id": _dfid,
-                                        "filename": _dname,
-                                        "mime_type": str(_dmeta.get("mime_type", "")),
-                                        "source": "document",
-                                    }
-                                )
-                if all_images:
-                    final_metadata["images"] = all_images
-                if extra_meta:
-                    final_metadata.update(extra_meta)
-                user_msg_id = str(uuid.uuid4())
-                user_msg = MessageModel(
-                    id=user_msg_id,
-                    conversation_id=conversation_id,
-                    role="user",
-                    content=q,
-                    message_type="text",
-                    metadata_=final_metadata if final_metadata else None,
-                )
-                db_session.add(user_msg)
-                await db_session.commit()
-                _recorder = _turn_recorder(sse_events)
-                if _recorder is not None:
-                    _recorder.message(
-                        "user",
-                        message_id=user_msg_id,
+                    db_session = create_session()
+                    # Build final metadata by merging image info and caller-provided user_metadata
+                    extra_meta: dict[str, Any] = {}
+                    if user_metadata_str:
+                        try:
+                            parsed = json.loads(user_metadata_str)
+                            if isinstance(parsed, dict):
+                                extra_meta = parsed
+                        except json.JSONDecodeError:
+                            pass
+                    final_metadata: dict[str, Any] = {}
+                    all_images: list[dict[str, str]] = []
+                    if image_data:
+                        all_images.extend(
+                            {
+                                "file_id": fid,
+                                "filename": fname,
+                                "mime_type": durl.split(";")[0].split(":", 1)[1] if ":" in durl else "application/octet-stream",
+                                "source": "upload",
+                            }
+                            for fid, fname, durl in image_data
+                        )
+                    # Include document files that contributed vision content
+                    # so embedded images can be reconstructed in later turns.
+                    if doc_vision_urls and image_ids and current_user_id:
+                        from fim_one.web.api.files import _load_index as _dv_load_index
+
+                        _dv_index = _dv_load_index(current_user_id)
+                        _DOC_EXTS = {".pdf", ".docx", ".doc", ".pptx", ".ppt"}
+                        for _dfid in image_ids.split(","):
+                            _dfid = _dfid.strip()
+                            _dmeta = _dv_index.get(_dfid)
+                            if _dmeta:
+                                _dname = str(_dmeta.get("filename", ""))
+                                if Path(_dname).suffix.lower() in _DOC_EXTS:
+                                    all_images.append(
+                                        {
+                                            "file_id": _dfid,
+                                            "filename": _dname,
+                                            "mime_type": str(_dmeta.get("mime_type", "")),
+                                            "source": "document",
+                                        }
+                                    )
+                    if all_images:
+                        final_metadata["images"] = all_images
+                    if extra_meta:
+                        final_metadata.update(extra_meta)
+                    user_msg_id = str(uuid.uuid4())
+                    user_msg = MessageModel(
+                        id=user_msg_id,
+                        conversation_id=conversation_id,
+                        role="user",
                         content=q,
                         message_type="text",
-                        metadata=final_metadata or None,
+                        metadata_=final_metadata if final_metadata else None,
                     )
-                # Release connection back to pool immediately — the session
-                # is not needed during the long-running LLM execution phase.
-                await db_session.close()
-                db_session = None
-            except Exception:
-                logger.warning(
-                    "Failed to persist user message for conversation %s",
-                    conversation_id,
-                    exc_info=True,
-                )
-                if db_session:
+                    db_session.add(user_msg)
+                    await db_session.commit()
+                    _recorder = _turn_recorder(sse_events)
+                    if _recorder is not None:
+                        _recorder.message(
+                            "user",
+                            message_id=user_msg_id,
+                            content=q,
+                            message_type="text",
+                            metadata=final_metadata or None,
+                        )
+                    # Release connection back to pool immediately — the session
+                    # is not needed during the long-running LLM execution phase.
                     await db_session.close()
-                db_session = None
-            except BaseException:
-                # Cancelled on the way (its client went away before the
-                # first frame): the session is closed, not left holding
-                # the database's write lock with its transaction open.
-                if db_session:
-                    await asyncio.shield(db_session.close())
-                db_session = None
-                raise
+                    db_session = None
+                except Exception:
+                    logger.warning(
+                        "Failed to persist user message for conversation %s",
+                        conversation_id,
+                        exc_info=True,
+                    )
+                    if db_session:
+                        await db_session.close()
+                    db_session = None
+                except BaseException:
+                    # Cancelled on the way (its client went away before the
+                    # first frame): the session is closed, not left holding
+                    # the database's write lock with its transaction open.
+                    if db_session:
+                        await asyncio.shield(db_session.close())
+                    db_session = None
+                    raise
+
+        # Shielded: a cancel that lands on the write (the client went away
+        # before the first frame) waits for it instead of interrupting it.
+        # An interrupted commit can leave the connection checked out with
+        # its transaction open, holding SQLite's write lock.
+        await asyncio.shield(_persist_user_message())
 
         # Register interrupt queue for mid-stream injection.
         interrupt_queue: InterruptQueue | None = None
@@ -5058,97 +5067,106 @@ async def _dag_turn_metered(
 
         # -- Optional persistence setup ------------------------------------
         db_session = None
-        if conversation_id:
-            try:
-                from fim_one.db import create_session
-                from fim_one.db.models import Message as MessageModel
 
-                db_session = create_session()
-                # Build final metadata by merging image info and caller-provided user_metadata
-                dag_extra_meta: dict[str, Any] = {}
-                if dag_user_metadata_str:
-                    try:
-                        parsed = json.loads(dag_user_metadata_str)
-                        if isinstance(parsed, dict):
-                            dag_extra_meta = parsed
-                    except json.JSONDecodeError:
-                        pass
-                dag_final_metadata: dict[str, Any] = {}
-                dag_all_images: list[dict[str, str]] = []
-                if dag_image_data:
-                    dag_all_images.extend(
-                        {
-                            "file_id": fid,
-                            "filename": fname,
-                            "mime_type": durl.split(";")[0].split(":", 1)[1] if ":" in durl else "application/octet-stream",
-                            "source": "upload",
-                        }
-                        for fid, fname, durl in dag_image_data
-                    )
-                if dag_doc_vision_urls and image_ids and current_user_id:
-                    from fim_one.web.api.files import _load_index as _dag_dv_load
+        async def _persist_user_message() -> None:
+            nonlocal db_session
+            if conversation_id:
+                try:
+                    from fim_one.db import create_session
+                    from fim_one.db.models import Message as MessageModel
 
-                    _dag_dv_idx = _dag_dv_load(current_user_id)
-                    _DAG_DOC_EXTS = {".pdf", ".docx", ".doc", ".pptx", ".ppt"}
-                    for _dag_fid in image_ids.split(","):
-                        _dag_fid = _dag_fid.strip()
-                        _dag_meta = _dag_dv_idx.get(_dag_fid)
-                        if _dag_meta:
-                            _dag_name = str(_dag_meta.get("filename", ""))
-                            if Path(_dag_name).suffix.lower() in _DAG_DOC_EXTS:
-                                dag_all_images.append(
-                                    {
-                                        "file_id": _dag_fid,
-                                        "filename": _dag_name,
-                                        "mime_type": str(_dag_meta.get("mime_type", "")),
-                                        "source": "document",
-                                    }
-                                )
-                if dag_all_images:
-                    dag_final_metadata["images"] = dag_all_images
-                if dag_extra_meta:
-                    dag_final_metadata.update(dag_extra_meta)
-                user_msg_id = str(uuid.uuid4())
-                user_msg = MessageModel(
-                    id=user_msg_id,
-                    conversation_id=conversation_id,
-                    role="user",
-                    content=q,
-                    message_type="text",
-                    metadata_=dag_final_metadata if dag_final_metadata else None,
-                )
-                db_session.add(user_msg)
-                await db_session.commit()
-                _recorder = _turn_recorder(sse_events)
-                if _recorder is not None:
-                    _recorder.message(
-                        "user",
-                        message_id=user_msg_id,
+                    db_session = create_session()
+                    # Build final metadata by merging image info and caller-provided user_metadata
+                    dag_extra_meta: dict[str, Any] = {}
+                    if dag_user_metadata_str:
+                        try:
+                            parsed = json.loads(dag_user_metadata_str)
+                            if isinstance(parsed, dict):
+                                dag_extra_meta = parsed
+                        except json.JSONDecodeError:
+                            pass
+                    dag_final_metadata: dict[str, Any] = {}
+                    dag_all_images: list[dict[str, str]] = []
+                    if dag_image_data:
+                        dag_all_images.extend(
+                            {
+                                "file_id": fid,
+                                "filename": fname,
+                                "mime_type": durl.split(";")[0].split(":", 1)[1] if ":" in durl else "application/octet-stream",
+                                "source": "upload",
+                            }
+                            for fid, fname, durl in dag_image_data
+                        )
+                    if dag_doc_vision_urls and image_ids and current_user_id:
+                        from fim_one.web.api.files import _load_index as _dag_dv_load
+
+                        _dag_dv_idx = _dag_dv_load(current_user_id)
+                        _DAG_DOC_EXTS = {".pdf", ".docx", ".doc", ".pptx", ".ppt"}
+                        for _dag_fid in image_ids.split(","):
+                            _dag_fid = _dag_fid.strip()
+                            _dag_meta = _dag_dv_idx.get(_dag_fid)
+                            if _dag_meta:
+                                _dag_name = str(_dag_meta.get("filename", ""))
+                                if Path(_dag_name).suffix.lower() in _DAG_DOC_EXTS:
+                                    dag_all_images.append(
+                                        {
+                                            "file_id": _dag_fid,
+                                            "filename": _dag_name,
+                                            "mime_type": str(_dag_meta.get("mime_type", "")),
+                                            "source": "document",
+                                        }
+                                    )
+                    if dag_all_images:
+                        dag_final_metadata["images"] = dag_all_images
+                    if dag_extra_meta:
+                        dag_final_metadata.update(dag_extra_meta)
+                    user_msg_id = str(uuid.uuid4())
+                    user_msg = MessageModel(
+                        id=user_msg_id,
+                        conversation_id=conversation_id,
+                        role="user",
                         content=q,
                         message_type="text",
-                        metadata=dag_final_metadata or None,
+                        metadata_=dag_final_metadata if dag_final_metadata else None,
                     )
-                # Release connection back to pool immediately — the session
-                # is not needed during the long-running LLM/DAG execution.
-                await db_session.close()
-                db_session = None
-            except Exception:
-                logger.warning(
-                    "Failed to persist user message for conversation %s",
-                    conversation_id,
-                    exc_info=True,
-                )
-                if db_session:
+                    db_session.add(user_msg)
+                    await db_session.commit()
+                    _recorder = _turn_recorder(sse_events)
+                    if _recorder is not None:
+                        _recorder.message(
+                            "user",
+                            message_id=user_msg_id,
+                            content=q,
+                            message_type="text",
+                            metadata=dag_final_metadata or None,
+                        )
+                    # Release connection back to pool immediately — the session
+                    # is not needed during the long-running LLM/DAG execution.
                     await db_session.close()
-                db_session = None
-            except BaseException:
-                # Cancelled on the way (its client went away before the
-                # first frame): the session is closed, not left holding
-                # the database's write lock with its transaction open.
-                if db_session:
-                    await asyncio.shield(db_session.close())
-                db_session = None
-                raise
+                    db_session = None
+                except Exception:
+                    logger.warning(
+                        "Failed to persist user message for conversation %s",
+                        conversation_id,
+                        exc_info=True,
+                    )
+                    if db_session:
+                        await db_session.close()
+                    db_session = None
+                except BaseException:
+                    # Cancelled on the way (its client went away before the
+                    # first frame): the session is closed, not left holding
+                    # the database's write lock with its transaction open.
+                    if db_session:
+                        await asyncio.shield(db_session.close())
+                    db_session = None
+                    raise
+
+        # Shielded: a cancel that lands on the write (the client went away
+        # before the first frame) waits for it instead of interrupting it.
+        # An interrupted commit can leave the connection checked out with
+        # its transaction open, holding SQLite's write lock.
+        await asyncio.shield(_persist_user_message())
 
         # Register interrupt queue for mid-stream injection.
         dag_interrupt_queue: InterruptQueue | None = None
