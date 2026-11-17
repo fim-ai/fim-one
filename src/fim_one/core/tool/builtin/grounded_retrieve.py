@@ -23,11 +23,15 @@ class GroundedRetrieveTool(BaseTool):
         user_id: str | None = None,
         kb_owner_map: dict[str, str] | None = None,
         confidence_threshold: float | None = None,
+        top_k: int | None = None,
     ) -> None:
         self._bound_kb_ids = kb_ids or []
         self._user_id = user_id
         self._kb_owner_map = kb_owner_map or {}
         self._confidence_threshold = confidence_threshold
+        # The agent's setting: the default number of passages and the most
+        # a call may ask for. ``None`` leaves both to the model (default 10).
+        self._top_k = top_k
         self._source_offset: int = 0
         self._offset_lock: asyncio.Lock = asyncio.Lock()
         self._usage_tracker: Any = None
@@ -73,10 +77,15 @@ class GroundedRetrieveTool(BaseTool):
             }
             required.append("kb_ids")
 
+        default_top_k = self._top_k or 10
         props["top_k"] = {
             "type": "integer",
-            "description": "Number of results to retrieve (default: 10).",
-            "default": 10,
+            "description": (
+                f"Number of results to retrieve (default: {default_top_k}"
+                + (f", at most {self._top_k}" if self._top_k else "")
+                + ")."
+            ),
+            "default": default_top_k,
         }
 
         return {
@@ -94,7 +103,9 @@ class GroundedRetrieveTool(BaseTool):
         if not kb_ids:
             return "[Error] kb_ids is required (no bound knowledge bases)"
 
-        top_k: int = int(kwargs.get("top_k", 10))
+        top_k: int = int(kwargs.get("top_k", self._top_k or 10))
+        if self._top_k:
+            top_k = max(1, min(top_k, self._top_k))
         user_id = self._user_id or os.environ.get("_TOOL_USER_ID", "default")
 
         try:
