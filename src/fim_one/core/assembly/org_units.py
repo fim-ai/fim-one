@@ -17,9 +17,10 @@ without loading anything first:
   subscription branch of the visibility clause; an owner always sees their
   own resources.
 - :func:`model_scope_clause`: an administrator's model is usable by a user
-  unless an organization the user belongs to limits it to departments the
-  user is not in. Organizations only narrow what the platform allows:
-  nothing here makes a model usable that was not.
+  unless an organization the user belongs to, whose model limits a platform
+  administrator has switched on (``organizations.model_limits_enabled``),
+  limits it to departments the user is not in. Organizations only narrow
+  what the platform allows: nothing here makes a model usable that was not.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ __all__ = [
     "MODEL_CONFIG",
     "SCOPED_RESOURCE_TYPES",
     "model_config_refused",
+    "platform_models_selected",
     "model_scope_clause",
     "resource_scope_clause",
     "resource_type_of",
@@ -105,8 +107,11 @@ def model_scope_clause(config_id: Any, user_id: str) -> Any:
     """
     from fim_one.db.models.organization import OrgMembership, OrgUnit, OrgUnitGrant
 
+    from fim_one.db.models.organization import Organization
+
     member = aliased(OrgMembership)
     limit = aliased(OrgUnitGrant)
+    org = aliased(Organization)
     g = aliased(OrgUnitGrant)
     granted = aliased(OrgUnit)
     placed = aliased(OrgUnit)
@@ -126,8 +131,13 @@ def model_scope_clause(config_id: Any, user_id: str) -> Any:
             placed.path.like(granted.path.concat("%")),
         )
     )
+    # Only an organization a platform administrator allowed to limit models:
+    # anyone can create an organization and add anyone to it.
+    enabled_here = exists().where(org.id == member.org_id, org.model_limits_enabled == True)  # noqa: E712
     refused_somewhere = exists(
-        select(member.id).where(member.user_id == user_id, limited_here, not_(reached_here))
+        select(member.id).where(
+            member.user_id == user_id, enabled_here, limited_here, not_(reached_here)
+        )
     )
     return not_(refused_somewhere)
 
@@ -161,3 +171,36 @@ async def model_config_refused(
         if allowed is None:
             return True
     return False
+
+
+_CONFIG_ID_KEYS = ("model_config_id", "fast_model_config_id")
+
+
+async def platform_models_selected(db: AsyncSession, model_config_json: Any) -> list[str]:
+    """The administrator's model configurations an agent's settings would use.
+
+    The ones selected by id, and, for inline settings that name a model but
+    no endpoint of their own (they go to the platform's endpoint with its
+    key), every administrator configuration of that model name (and
+    provider, when the settings give one): naming the model is using it.
+    """
+    if not isinstance(model_config_json, dict):
+        return []
+    ids = [
+        value
+        for key in _CONFIG_ID_KEYS
+        if isinstance(value := model_config_json.get(key), str) and value
+    ]
+    base_url = model_config_json.get("base_url")
+    name = model_config_json.get("model_name") or model_config_json.get("model")
+    if isinstance(name, str) and name.strip() and not (isinstance(base_url, str) and base_url.strip()):
+        from fim_one.db.models.model_config import ModelConfig
+
+        query = select(ModelConfig.id).where(
+            ModelConfig.user_id.is_(None), ModelConfig.model_name == name.strip()
+        )
+        provider = model_config_json.get("provider")
+        if isinstance(provider, str) and provider.strip():
+            query = query.where(ModelConfig.provider == provider.strip())
+        ids.extend((await db.execute(query)).scalars().all())
+    return list(dict.fromkeys(ids))

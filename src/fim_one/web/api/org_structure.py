@@ -15,11 +15,12 @@ another organization's department, role or resource answers 404.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select
+from pydantic import BaseModel, Field, StringConstraints
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.core import org_permissions as perms
@@ -29,7 +30,13 @@ from fim_one.core.audit import writer as audit
 from fim_one.core.audit.redact import diff_changes
 from fim_one.db import get_session
 from fim_one.db.models.model_config import ModelConfig
-from fim_one.db.models.organization import OrgMembership, OrgRole, OrgUnit, OrgUnitGrant
+from fim_one.db.models.organization import (
+    Organization,
+    OrgMembership,
+    OrgRole,
+    OrgUnit,
+    OrgUnitGrant,
+)
 from fim_one.db.models.user import User
 from fim_one.web.audit_events import label_of
 from fim_one.web.auth import (
@@ -63,13 +70,17 @@ UNIT_TYPE_DEPARTMENT = "department"
 # ---------------------------------------------------------------------------
 
 
+# Names are stripped before their length is checked.
+_Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
 class UnitCreate(BaseModel):
-    name: str = Field(..., min_length=1, max_length=100)
+    name: _Name
     parent_id: str | None = Field(None, max_length=36)
 
 
 class UnitUpdate(BaseModel):
-    name: str = Field(..., min_length=1, max_length=100)
+    name: _Name
 
 
 class UnitMove(BaseModel):
@@ -83,7 +94,7 @@ class MemberUnitUpdate(BaseModel):
 
 
 class RoleBody(BaseModel):
-    name: str = Field(..., min_length=1, max_length=100)
+    name: _Name
     description: str | None = Field(None, max_length=1000)
     permissions: list[str] = Field(default_factory=list, max_length=len(perms.ALL_PERMISSIONS))
 
@@ -107,8 +118,30 @@ def _refuse_market(org_id: str) -> None:
         )
 
 
+async def _lock_org(db: AsyncSession, org_id: str) -> Organization:
+    """Lock the organization's row until the transaction ends, and return it.
+
+    Every change to the tree, and every write of a department scope, takes
+    this lock first, so two moves cannot each pass the cycle check against
+    the other's old tree, and a department cannot be deleted while a scope
+    naming it is being written. PostgreSQL: ``FOR UPDATE``. SQLite has no
+    row locks; a no-op ``UPDATE`` takes the database's write lock instead.
+    """
+    if db.bind.dialect.name == "sqlite":
+        await db.execute(
+            update(Organization).where(Organization.id == org_id).values(id=Organization.id)
+        )
+        org = await db.get(Organization, org_id, populate_existing=True)
+    else:
+        org = await db.get(Organization, org_id, with_for_update=True, populate_existing=True)
+    if org is None:
+        raise AppError("org_not_found", status_code=404)
+    return org
+
+
 async def _unit(db: AsyncSession, org_id: str, unit_id: str) -> OrgUnit:
-    unit = await db.get(OrgUnit, unit_id)
+    # Read again: a row loaded before the lock may describe an older tree.
+    unit = await db.get(OrgUnit, unit_id, populate_existing=True)
     if unit is None or unit.org_id != org_id:
         raise AppError("org_unit_not_found", status_code=404)
     return unit
@@ -227,6 +260,7 @@ async def write_scope(
         raise AppError("too_many_units", status_code=400)
     if wanted:
         _refuse_market(org_id)
+        await _lock_org(db, org_id)
         found = set(
             (
                 await db.execute(
@@ -289,14 +323,28 @@ async def publish_scope(
     resource: Any,
     unit_ids: list[str] | None,
 ) -> None:
-    """The department scope a resource is published with; none is the whole organization."""
+    """The department scope a resource is published with.
+
+    *unit_ids* ``None`` (the request named none) keeps the scope the resource
+    already has in *org_id*, and drops one it had in another organization;
+    an empty list opens it to the whole organization.
+    """
+    if unit_ids is None:
+        await db.execute(
+            delete(OrgUnitGrant).where(
+                OrgUnitGrant.subject_type == resource_type,
+                OrgUnitGrant.subject_id == resource.id,
+                OrgUnitGrant.org_id != org_id,
+            )
+        )
+        return
     await write_scope(
         db,
         actor,
         org_id=org_id,
         subject_type=resource_type,
         subject_id=resource.id,
-        unit_ids=list(unit_ids or []),
+        unit_ids=list(unit_ids),
         action=actions.ORG_RESOURCE_SCOPE_CHANGE,
         target_label=getattr(resource, "name", None),
     )
@@ -381,6 +429,7 @@ async def create_unit(
 ) -> ApiResponse:
     _refuse_market(org_id)
     await require_org_permission(org_id, current_user, db, perms.DEPARTMENTS_MANAGE)
+    await _lock_org(db, org_id)
     parent = await _unit(db, org_id, body.parent_id) if body.parent_id else None
     depth = (parent.depth + 1) if parent is not None else 1
     if depth > MAX_UNIT_DEPTH:
@@ -461,6 +510,7 @@ async def move_unit(
     from the tree on every query.
     """
     await require_org_permission(org_id, current_user, db, perms.DEPARTMENTS_MANAGE)
+    await _lock_org(db, org_id)
     unit = await _unit(db, org_id, unit_id)
     parent = await _unit(db, org_id, body.parent_id) if body.parent_id else None
     if parent is not None and parent.path.startswith(unit.path):
@@ -526,6 +576,7 @@ async def delete_unit(
     limited to would open it to the whole organization.
     """
     await require_org_permission(org_id, current_user, db, perms.DEPARTMENTS_MANAGE)
+    await _lock_org(db, org_id)
     unit = await _unit(db, org_id, unit_id)
     children = await _children_count(db, org_id, unit.id)
     members = (
@@ -553,7 +604,17 @@ async def delete_unit(
         target_label=unit.name,
     )
     await db.delete(unit)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        # Something came to name it after the check (the foreign keys of
+        # members and scopes refuse the delete rather than open a scope).
+        await db.rollback()
+        raise AppError(
+            "unit_not_empty",
+            status_code=409,
+            detail="Move its sub-departments and members out and lift its limits first",
+        ) from None
     return ApiResponse(data={"deleted": unit_id})
 
 
@@ -567,6 +628,7 @@ async def set_member_unit(
 ) -> ApiResponse:
     """Place a member in a department of this organization, or in none."""
     actor = await require_org_permission(org_id, current_user, db, perms.DEPARTMENTS_MANAGE)
+    await _lock_org(db, org_id)
     target = (
         await db.execute(
             select(OrgMembership).where(
@@ -686,7 +748,12 @@ async def create_role(
         raise AppError("too_many_roles", status_code=400)
     role = OrgRole(org_id=org_id, name=name, description=body.description, permissions=points)
     db.add(role)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError:
+        # Another request took the name between the check and the insert.
+        await db.rollback()
+        raise AppError("org_role_name_taken", status_code=409) from None
     await _record(
         db,
         current_user,
@@ -745,7 +812,11 @@ async def update_role(
             secret_fields=("description",),
         ),
     )
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise AppError("org_role_name_taken", status_code=409) from None
     await db.refresh(role)
     return ApiResponse(data=_role_out(role))
 
@@ -928,6 +999,13 @@ async def set_model_limit(
     """
     _refuse_market(org_id)
     await require_org_permission(org_id, current_user, db, perms.MODELS_MANAGE)
+    org = await _lock_org(db, org_id)
+    if not org.model_limits_enabled:
+        raise AppError(
+            "model_limits_disabled",
+            status_code=403,
+            detail="Model limits are not switched on for this organization",
+        )
     cfg = await _platform_model(db, model_config_id)
     wanted = sorted(dict.fromkeys(body.unit_ids))
     if len(wanted) > MAX_UNITS_PER_SCOPE:

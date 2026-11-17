@@ -388,22 +388,28 @@ async def _refuse_shared_custom_endpoint(db: AsyncSession, model_config_json: An
         )
 
 
-def _model_ids(model_config_json: Any) -> list[str]:
-    """The model configurations an agent's settings select."""
+def _model_choice(model_config_json: Any) -> tuple[Any, ...]:
+    """What in an agent's settings decides which model it uses."""
     if not isinstance(model_config_json, dict):
-        return []
-    return [
-        value
-        for key in ("model_config_id", "fast_model_config_id")
-        if isinstance(value := model_config_json.get(key), str) and value
-    ]
+        return ()
+    return tuple(
+        model_config_json.get(key)
+        for key in (
+            "model_config_id",
+            "fast_model_config_id",
+            "model_name",
+            "model",
+            "provider",
+            "base_url",
+        )
+    )
 
 
 async def _refuse_limited_model(db: AsyncSession, model_config_json: Any, user_id: str) -> None:
     """Refuse to select a model an organization of the user limits to other departments."""
-    from fim_one.core.assembly.org_units import model_config_refused
+    from fim_one.core.assembly.org_units import model_config_refused, platform_models_selected
 
-    for config_id in _model_ids(model_config_json):
+    for config_id in await platform_models_selected(db, model_config_json):
         if await model_config_refused(db, config_id, [user_id]):
             raise AppError(
                 "model_not_available",
@@ -580,9 +586,9 @@ async def update_agent(
         await _validate_model_endpoint(update_data["model_config_json"])
         if agent.visibility != "personal" or agent.org_id:
             await _refuse_shared_custom_endpoint(db, update_data["model_config_json"])
-    if "model_config_json" in update_data and _model_ids(
+    if "model_config_json" in update_data and _model_choice(
         update_data["model_config_json"]
-    ) != _model_ids(agent.model_config_json):
+    ) != _model_choice(agent.model_config_json):
         await _refuse_limited_model(db, update_data["model_config_json"], current_user.id)
     # Checked when it changes: the settings form sends the whole model config
     # with every save, and a channel that was deleted since must not block

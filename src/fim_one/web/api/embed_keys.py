@@ -21,7 +21,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.core.audit import actions
@@ -31,9 +31,10 @@ from fim_one.db import get_session
 from fim_one.db.models import Agent, User
 from fim_one.db.models.embed import EmbedGrant, EmbedKey
 from fim_one.db.models.identity import EMBED_PROVIDER_TYPE, ExternalIdentity, IdentityProvider
-from fim_one.db.models.organization import Organization
+from fim_one.db.models.organization import Organization, OrgUnitGrant
 from fim_one.web.api.oauth import _require_session_user
-from fim_one.web.auth import require_org_admin
+from fim_one.core import org_permissions as perms
+from fim_one.web.auth import require_org_permission
 from fim_one.web.embed import MAX_AGENTS, MAX_ALLOWED_ORIGINS, new_embed_secret, normalize_origin
 from fim_one.web.exceptions import AppError
 from fim_one.web.schemas.common import ApiResponse
@@ -71,7 +72,7 @@ class EmbedKeyUpdate(BaseModel):
 async def _authorize(org_id: str, user: User, db: AsyncSession) -> None:
     if user.is_admin:
         return
-    await require_org_admin(org_id, user, db)
+    await require_org_permission(org_id, user, db, perms.EMBED_KEYS_MANAGE)
 
 
 async def _load(
@@ -96,7 +97,7 @@ async def _load(
     key, provider = row
     if not user.is_admin:
         try:
-            await require_org_admin(key.org_id, user, db)
+            await require_org_permission(key.org_id, user, db, perms.EMBED_KEYS_MANAGE)
         except HTTPException:
             # Someone with no say over the organization learns nothing.
             raise AppError("embed_key_not_found", status_code=404) from None
@@ -111,6 +112,13 @@ def _bindable_clause(org_id: str) -> Any:
         or_(Agent.publish_status.is_(None), Agent.publish_status == "approved"),
         Agent.is_active == True,  # noqa: E712
         Agent.is_builder == False,  # noqa: E712
+        # An agent limited to departments is not for whoever the embedding
+        # system signs in; only one open to the whole organization is bound.
+        ~exists().where(
+            OrgUnitGrant.subject_type == "agent",
+            OrgUnitGrant.subject_id == Agent.id,
+            OrgUnitGrant.org_id == org_id,
+        ),
     )
 
 

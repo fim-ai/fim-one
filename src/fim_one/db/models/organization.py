@@ -64,6 +64,12 @@ class Organization(UUIDPKMixin, TimestampMixin, Base):
     review_skills: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False, server_default=sa.text("FALSE")
     )
+    # Whether the organization's model limits apply. Off by default and set
+    # by a platform administrator only: a limit narrows what the members
+    # can use, and anyone can create an organization and add anyone to it.
+    model_limits_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False, server_default=sa.text("FALSE")
+    )
 
     owner: Mapped[User] = relationship(foreign_keys=[owner_id], lazy="raise")
     memberships: Mapped[list[OrgMembership]] = relationship(
@@ -174,8 +180,11 @@ class OrgUnitGrant(UUIDPKMixin, Base):
     )
     subject_type: Mapped[str] = mapped_column(String(30), nullable=False)
     subject_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    # No ``ON DELETE``: a department that something is limited to is not
+    # deleted (deleting it would open the subject to the whole organization).
+    # Deleting the organization removes these through ``org_id``.
     unit_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("org_units.id", ondelete="CASCADE"), nullable=False, index=True
+        String(36), ForeignKey("org_units.id"), nullable=False, index=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

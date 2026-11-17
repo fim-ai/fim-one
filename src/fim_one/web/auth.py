@@ -587,34 +587,6 @@ async def require_org_member(
     return membership
 
 
-async def require_org_admin(
-    org_id: str, user: User, db: AsyncSession
-) -> "OrgMembership":
-    """Require admin or owner role. Returns membership or raises 403."""
-    membership = await require_org_member(org_id, user, db)
-    if membership.role not in ("admin", "owner"):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Organization admin access required",
-        )
-    return membership
-
-
-async def user_is_org_admin(org_id: str, user: User, db: AsyncSession) -> bool:
-    """Non-raising probe: is *user* an admin/owner of *org_id*?
-
-    Unlike :func:`require_org_admin` (which raises 403 on failure), this returns
-    a bool for permission checks that fall back to a non-admin path.  Only the
-    authorization rejection (``HTTPException``) is swallowed — unexpected errors
-    (DB failures, bugs) propagate instead of being silently masked.
-    """
-    try:
-        await require_org_admin(org_id, user, db)
-        return True
-    except HTTPException:
-        return False
-
-
 async def org_permissions_of(membership: "OrgMembership", db: AsyncSession) -> frozenset[str]:
     """The permission points *membership* holds (:mod:`fim_one.core.org_permissions`).
 
@@ -640,8 +612,8 @@ async def require_org_permission(
 ) -> "OrgMembership":
     """Require the member to hold *permission*. Returns membership or raises 403.
 
-    The refusal reads as :func:`require_org_admin`'s did, which is how the
-    built-in roles were answered before custom roles existed.
+    The refusal reads as the organization-admin check that preceded
+    permission points did.
     """
     membership = await require_org_member(org_id, user, db)
     if permission not in await org_permissions_of(membership, db):

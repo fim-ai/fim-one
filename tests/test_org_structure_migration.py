@@ -157,14 +157,25 @@ def test_members_keep_their_roles_again_down_and_up(database_url: str) -> None:
     engine.dispose()
     assert _members(database_url) == _EXPECTED
 
+    engine = sa.create_engine(database_url)
+    with engine.connect() as conn:
+        # Every existing organization starts with its model limits off.
+        assert conn.execute(text("SELECT model_limits_enabled FROM organizations")).scalar_one() in (
+            False,
+            0,
+        )
+    engine.dispose()
+
     _alembic("downgrade", _BEFORE)
     assert not _TABLES & _tables(database_url)
     engine = sa.create_engine(database_url)
     try:
         columns = {c["name"] for c in sa.inspect(engine).get_columns("org_memberships")}
+        org_columns = {c["name"] for c in sa.inspect(engine).get_columns("organizations")}
     finally:
         engine.dispose()
     assert not {"role_id", "unit_id"} & columns
+    assert "model_limits_enabled" not in org_columns
 
     _alembic("upgrade", "head")
     assert _members(database_url) == _EXPECTED

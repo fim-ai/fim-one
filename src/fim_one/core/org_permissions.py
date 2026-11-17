@@ -39,8 +39,10 @@ __all__ = [
     "ASSET_USAGE_READ",
     "AUDIT_READ",
     "BUILTIN_ROLES",
+    "MEMBER_BASELINE",
     "CHANNELS_MANAGE",
     "DEPARTMENTS_MANAGE",
+    "EMBED_KEYS_MANAGE",
     "IDENTITY_PROVIDERS_MANAGE",
     "MCP_HUB_READ",
     "MEMBERS_MANAGE",
@@ -82,6 +84,8 @@ MCP_HUB_READ = "mcp_hub.read"
 IDENTITY_PROVIDERS_MANAGE = "identity_providers.manage"
 #: Create, change and delete the organization's channels.
 CHANNELS_MANAGE = "channels.manage"
+#: Create, change and delete the organization's embed keys.
+EMBED_KEYS_MANAGE = "embed_keys.manage"
 
 #: Every permission point, in the order the interface lists them.
 ALL_PERMISSIONS: tuple[str, ...] = (
@@ -98,6 +102,7 @@ ALL_PERMISSIONS: tuple[str, ...] = (
     MCP_HUB_READ,
     IDENTITY_PROVIDERS_MANAGE,
     CHANNELS_MANAGE,
+    EMBED_KEYS_MANAGE,
 )
 
 _ADMIN = frozenset(ALL_PERMISSIONS)
@@ -109,6 +114,11 @@ BUILTIN_ROLES: dict[str, frozenset[str]] = {
     "admin": _ADMIN,
     "member": frozenset({RESOURCES_PUBLISH}),
 }
+
+
+#: What every plain member holds. Handing these out, or acting on someone
+#: who holds no more than these, needs none of them: they raise nobody.
+MEMBER_BASELINE: frozenset[str] = BUILTIN_ROLES["member"]
 
 
 def builtin_permissions(role: str | None) -> frozenset[str]:
@@ -129,8 +139,12 @@ def normalize(points: Iterable[str]) -> list[str]:
 
 
 def grantable(actor: Collection[str], points: Iterable[str]) -> bool:
-    """Whether an actor holding *actor* may hand out every one of *points*."""
-    return set(points) <= set(actor)
+    """Whether an actor holding *actor* may hand out every one of *points*.
+
+    The plain member's points (:data:`MEMBER_BASELINE`) need not be held:
+    giving them makes nobody more than a member.
+    """
+    return set(points) - MEMBER_BASELINE <= set(actor)
 
 
 def may_act_on(
@@ -143,11 +157,12 @@ def may_act_on(
     """Whether the actor may remove the target or move them between departments.
 
     Nobody acts on the owner. The owner acts on everyone else. Anyone else
-    needs every point the target holds, and may not act on a member who can
-    manage members (built-in: an admin cannot remove another admin).
+    needs every point the target holds beyond a plain member's, and may not
+    act on a member who can manage members (built-in: an admin cannot
+    remove another admin).
     """
     if target_is_owner:
         return False
     if actor_is_owner:
         return True
-    return set(target) <= set(actor) and MEMBERS_MANAGE not in target
+    return set(target) - MEMBER_BASELINE <= set(actor) and MEMBERS_MANAGE not in target

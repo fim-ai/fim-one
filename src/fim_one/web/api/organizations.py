@@ -70,6 +70,9 @@ class OrgUpdate(BaseModel):
     review_mcp_servers: bool | None = None
     review_workflows: bool | None = None
     review_skills: bool | None = None
+    # Platform administrators only (``PUT /api/admin/organizations/{id}``):
+    # whether the organization's model limits apply.
+    model_limits_enabled: bool | None = None
 
 
 class MemberAdd(BaseModel):
@@ -104,6 +107,7 @@ class OrgResponse(BaseModel):
     review_mcp_servers: bool = False
     review_workflows: bool = False
     review_skills: bool = False
+    model_limits_enabled: bool = False
     created_at: str
     updated_at: str | None = None
 
@@ -162,6 +166,7 @@ def _org_to_response(org: Organization) -> OrgResponse:
         review_mcp_servers=getattr(org, "review_mcp_servers", False),
         review_workflows=getattr(org, "review_workflows", False),
         review_skills=getattr(org, "review_skills", False),
+        model_limits_enabled=bool(getattr(org, "model_limits_enabled", False)),
         created_at=org.created_at.isoformat() if org.created_at else "",
         updated_at=org.updated_at.isoformat() if org.updated_at else None,
     )
@@ -193,6 +198,7 @@ def _org_with_role(
         review_mcp_servers=getattr(org, "review_mcp_servers", False),
         review_workflows=getattr(org, "review_workflows", False),
         review_skills=getattr(org, "review_skills", False),
+        model_limits_enabled=bool(getattr(org, "model_limits_enabled", False)),
         created_at=org.created_at.isoformat() if org.created_at else "",
         updated_at=org.updated_at.isoformat() if org.updated_at else None,
         role=role,
@@ -488,6 +494,14 @@ async def update_org(
         raise AppError("org_not_found", status_code=404)
 
     update_data = body.model_dump(exclude_unset=True)
+    if "model_limits_enabled" in update_data:
+        # A limit narrows what members can use, and anyone can create an
+        # organization and add anyone to it: the platform decides.
+        raise AppError(
+            "model_limits_admin_only",
+            status_code=403,
+            detail="Only a platform administrator can switch model limits on or off",
+        )
 
     # Market org review settings are locked — always require review
     if is_market_org(org_id):

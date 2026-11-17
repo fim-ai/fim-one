@@ -5,13 +5,15 @@
 - ``org_roles``: an organization's custom roles and their permission points.
 - ``org_unit_grants``: a shared resource or a platform model limited to
   departments of an organization.
+- ``organizations.model_limits_enabled``: whether the organization's model
+  limits apply; off, and switched by a platform administrator only.
 - ``org_memberships.role_id`` / ``unit_id``: a member's custom role and
   department; both empty for every existing member, so each keeps its
   built-in role and sits in no department, and nothing is limited: what
   everyone can see and do is what it was.
 
 Every step checks first, so the migration can run again. Downgrade drops
-the two columns and the three tables.
+the three columns and the three tables.
 
 Revision ID: t9o1a2b3c4d5
 Revises: t08e1a2b3c4d
@@ -110,10 +112,12 @@ def upgrade() -> None:
             ),
             sa.Column("subject_type", sa.String(30), nullable=False),
             sa.Column("subject_id", sa.String(36), nullable=False),
+            # No ON DELETE: a department something is limited to is not
+            # deleted; the organization's deletion removes these via org_id.
             sa.Column(
                 "unit_id",
                 sa.String(36),
-                sa.ForeignKey("org_units.id", ondelete="CASCADE"),
+                sa.ForeignKey("org_units.id"),
                 nullable=False,
             ),
             sa.Column(
@@ -131,6 +135,17 @@ def upgrade() -> None:
     ):
         if not index_exists(bind, "org_unit_grants", name):
             op.create_index(name, "org_unit_grants", columns)
+
+    if not table_has_column(bind, "organizations", "model_limits_enabled"):
+        op.add_column(
+            "organizations",
+            sa.Column(
+                "model_limits_enabled",
+                sa.Boolean(),
+                nullable=False,
+                server_default=sa.text("FALSE"),
+            ),
+        )
 
     missing = [
         column
@@ -183,3 +198,6 @@ def downgrade() -> None:
     for table in ("org_unit_grants", "org_roles", "org_units"):
         if table_exists(bind, table):
             op.drop_table(table)
+    if table_has_column(bind, "organizations", "model_limits_enabled"):
+        with op.batch_alter_table("organizations") as batch:
+            batch.drop_column("model_limits_enabled")

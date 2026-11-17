@@ -579,31 +579,21 @@ class ModelNotAvailableError(ValueError):
 async def refuse_limited_models(
     db: "AsyncSession", agent_cfg: dict[str, Any] | None, acting_user_id: str | None
 ) -> None:
-    """Raise :class:`ModelNotAvailableError` when the agent's model is limited away.
+    """Raise :class:`ModelNotAvailableError` when the agent's model is limited away
+    from *acting_user_id*, who is running it.
 
-    The models the agent selects (``model_config_id``, ``fast_model_config_id``)
-    are checked for the agent's owner and for *acting_user_id*, who runs it:
-    an organization of either that limits the model to departments that
-    person is not in refuses the run. Organizations only narrow what the
-    platform allows, so both must be allowed.
+    The administrator's models the agent's settings use (selected by id, or
+    named inline without an endpoint of their own) are checked for the
+    person running the agent only: the owner's organizations decide nothing
+    for other people, so an organization cannot break an agent for everyone
+    by limiting its owner.
     """
-    if not agent_cfg:
+    if not agent_cfg or not acting_user_id:
         return
-    cfg = agent_cfg.get("model_config_json")
-    if not isinstance(cfg, dict):
-        return
-    config_ids = [
-        value
-        for key in ("model_config_id", "fast_model_config_id")
-        if isinstance(value := cfg.get(key), str) and value
-    ]
-    if not config_ids:
-        return
-    from fim_one.core.assembly.org_units import model_config_refused
+    from fim_one.core.assembly.org_units import model_config_refused, platform_models_selected
 
-    people = [agent_cfg.get("owner_user_id"), acting_user_id]
-    for config_id in config_ids:
-        if await model_config_refused(db, config_id, people):
+    for config_id in await platform_models_selected(db, agent_cfg.get("model_config_json")):
+        if await model_config_refused(db, config_id, [acting_user_id]):
             raise ModelNotAvailableError("The agent's model is not available to your department.")
 
 

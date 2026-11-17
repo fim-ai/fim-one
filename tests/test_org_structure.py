@@ -111,6 +111,20 @@ async def _limit(
     )
 
 
+async def _enable_model_limits(world: World, org: Organization) -> None:
+    """What a platform administrator switches on in Admin → Organizations."""
+    async with world.factory() as db:
+        row = await db.get(Organization, org.id)
+        assert row is not None
+        row.model_limits_enabled = True
+        await db.commit()
+
+
+async def _models(world: World, user: User) -> set[str]:
+    data = (await world.call("GET", "/api/models", by=user)).json()["data"]
+    return {m["id"] for m in data}
+
+
 async def _visible_agent_ids(world: World, user: User) -> set[str]:
     resp = await world.call("GET", "/api/agents", by=user, params={"size": 100})
     return {item["id"] for item in resp.json()["items"]}
@@ -159,11 +173,12 @@ class TestBuiltinRoles:
         assert not act(admin, actor_is_owner=False, target=admin, target_is_owner=False)
         assert not act(admin, actor_is_owner=False, target=owner, target_is_owner=True)
         assert not act(owner, actor_is_owner=True, target=owner, target_is_owner=True)
-        hr = {perms.MEMBERS_MANAGE, perms.RESOURCES_PUBLISH}
+        # A plain member's points need not be held to act on a plain member.
+        hr = {perms.MEMBERS_MANAGE, perms.DEPARTMENTS_MANAGE}
         assert act(hr, actor_is_owner=False, target=member, target_is_owner=False)
-        assert not act(
-            {perms.MEMBERS_MANAGE}, actor_is_owner=False, target=member, target_is_owner=False
-        )
+        assert not act(hr, actor_is_owner=False, target={perms.AUDIT_READ}, target_is_owner=False)
+        assert perms.grantable(hr, member)
+        assert not perms.grantable(hr, admin)
 
     async def test_the_caller_sees_their_points(self, world: World) -> None:
         alice, bob, carol = (
@@ -483,6 +498,8 @@ class TestCrossOrganization:
             id=_id(), name="GPT", provider="openai", model_name="gpt", category="llm"
         )
         await world.add(model)
+        await _enable_model_limits(world, acme)
+        await _enable_model_limits(world, evil)
 
         # Zed, admin of Evil, aims at Acme's ids through Evil's paths.
         for method, path, body, code in (
@@ -855,6 +872,40 @@ class TestDepartmentScope:
         async with world.factory() as db:
             assert (await db.execute(select(func.count(OrgUnitGrant.id)))).scalar_one() == 0
 
+    async def test_republishing_without_departments_keeps_them(self, world: World) -> None:
+        alice = await world.user("alice")
+        acme = await world.org("Acme", alice)
+        unit = await _unit(world, acme, alice, "Eng")
+        agent = Agent(id=_id(), user_id=alice.id, name="A")
+        await world.add(agent)
+        publish = f"/api/agents/{agent.id}/publish"
+        scope = f"/api/orgs/{acme.id}/scopes/agent/{agent.id}"
+        await world.call(
+            "POST", publish, by=alice, json={"scope": "org", "org_id": acme.id, "unit_ids": [unit]}
+        )
+        await world.call("POST", publish, by=alice, json={"scope": "org", "org_id": acme.id})
+        assert (await world.call("GET", scope, by=alice)).json()["data"]["unit_ids"] == [unit]
+        await world.call(
+            "POST", publish, by=alice, json={"scope": "org", "org_id": acme.id, "unit_ids": []}
+        )
+        assert (await world.call("GET", scope, by=alice)).json()["data"]["unit_ids"] == []
+
+    async def test_an_agent_limited_to_departments_is_not_bound_to_an_embed_key(
+        self, world: World
+    ) -> None:
+        from fim_one.web.api.embed_keys import _bindable_clause
+
+        s = await self._setup(world)
+        open_agent = await _shared_agent(world, s["alice"], s["acme"], name="Open")
+        await _limit(world, s["acme"], s["alice"], "agent", s["agent"].id, [s["t"]["eng"]])
+        async with world.factory() as db:
+            ids = set(
+                (await db.execute(select(Agent.id).where(_bindable_clause(s["acme"].id))))
+                .scalars()
+                .all()
+            )
+        assert open_agent.id in ids and s["agent"].id not in ids
+
 
 # ---------------------------------------------------------------------------
 # Model limits
@@ -881,6 +932,7 @@ class TestModelLimits:
             id=_id(), name="Big", provider="openai", model_name="big", category="llm"
         )
         await world.add(model)
+        await _enable_model_limits(world, acme)
 
         async def listed(user: User) -> bool:
             data = (await world.call("GET", "/api/models", by=user)).json()["data"]
@@ -922,11 +974,11 @@ class TestModelLimits:
                 }
 
             await refuse_limited_models(db, agent(bea), bea.id)
-            with pytest.raises(ModelNotAvailableError):
-                await refuse_limited_models(db, agent(sam), None)
-            # Bea's agent run by Sam: refused too, the rule only narrows.
+            # The one running the agent decides, whoever owns it.
             with pytest.raises(ModelNotAvailableError):
                 await refuse_limited_models(db, agent(bea), sam.id)
+            await refuse_limited_models(db, agent(sam), bea.id)
+            await refuse_limited_models(db, agent(sam), outsider.id)
             # And through the runtime every chat turn and workflow agent step uses.
             from fim_one.web.services.agent_runtime import resolve_models
 
@@ -955,6 +1007,7 @@ class TestModelLimits:
             category="llm",
         )
         await world.add(own)
+        await _enable_model_limits(world, acme)
         await world.call(
             "PUT",
             f"/api/orgs/{acme.id}/model-limits/{own.id}",
@@ -962,6 +1015,306 @@ class TestModelLimits:
             json={"unit_ids": [unit]},
             expect=404,
         )
+
+    async def test_limits_need_a_platform_administrators_switch(self, world: World) -> None:
+        """Anyone can create an organization and add anyone to it: on its own
+        that takes no model away from anybody (review finding P1)."""
+        from fim_one.web.deps import refuse_limited_models
+
+        root = await world.user("root", admin=True)
+        alice, victim, bob, mallory = (
+            await world.user("alice"),
+            await world.user("victim"),
+            await world.user("bob"),
+            await world.user("mallory"),
+        )
+        acme = await world.org("Acme", alice, member=victim)
+        await world.add(OrgMembership(org_id=acme.id, user_id=bob.id, role="member"))
+        model = ModelConfig(
+            id=_id(), name="Big", provider="openai", model_name="big", category="llm"
+        )
+        await world.add(model)
+
+        evil = (await world.call("POST", "/api/orgs", by=mallory, json={"name": "Evil"})).json()[
+            "data"
+        ]
+        await world.call(
+            "POST", f"/api/orgs/{evil['id']}/members", by=mallory, json={"username": "victim"}
+        )
+        unit = (
+            await world.call(
+                "POST", f"/api/orgs/{evil['id']}/units", by=mallory, json={"name": "X"}
+            )
+        ).json()["data"]["id"]
+        # Off: the owner can neither switch it on nor set a limit.
+        await world.call(
+            "PUT",
+            f"/api/orgs/{evil['id']}",
+            by=mallory,
+            json={"model_limits_enabled": True},
+            expect=403,
+        )
+        await world.call(
+            "PUT",
+            f"/api/orgs/{evil['id']}/model-limits/{model.id}",
+            by=mallory,
+            json={"unit_ids": [unit]},
+            expect=403,
+        )
+        assert model.id in await _models(world, victim)
+
+        # Switched on by a platform administrator (audited), the limit applies
+        # to Evil's members only, and to the person running an agent only.
+        await world.call(
+            "PUT",
+            f"/api/admin/organizations/{evil['id']}",
+            by=root,
+            json={"model_limits_enabled": True},
+        )
+        switched = await world.events("org.admin_update")
+        assert switched[-1].changes == {"model_limits_enabled": {"from": False, "to": True}}
+        await world.call(
+            "PUT",
+            f"/api/orgs/{evil['id']}/model-limits/{model.id}",
+            by=mallory,
+            json={"unit_ids": [unit]},
+        )
+        assert model.id not in await _models(world, victim)
+        assert model.id in await _models(world, bob)
+        cfg = {"owner_user_id": victim.id, "model_config_json": {"model_config_id": model.id}}
+        async with world.factory() as db:
+            await refuse_limited_models(db, cfg, bob.id)
+        # Switched off again, the stored limit no longer applies.
+        await world.call(
+            "PUT",
+            f"/api/admin/organizations/{evil['id']}",
+            by=root,
+            json={"model_limits_enabled": False},
+        )
+        assert model.id in await _models(world, victim)
+
+    async def test_naming_a_limited_model_inline_is_refused_too(self, world: World) -> None:
+        """Review finding P2: an inline ``model_name`` goes to the platform's endpoint."""
+        from fim_one.web.deps import ModelNotAvailableError, refuse_limited_models
+
+        alice, sam = await world.user("alice"), await world.user("sam")
+        acme = await world.org("Acme", alice, member=sam)
+        model = ModelConfig(
+            id=_id(), name="Big", provider="openai", model_name="big", category="llm"
+        )
+        await world.add(model)
+        await _enable_model_limits(world, acme)
+        eng = await _unit(world, acme, alice, "Eng")
+        await world.call(
+            "PUT",
+            f"/api/orgs/{acme.id}/model-limits/{model.id}",
+            by=alice,
+            json={"unit_ids": [eng]},
+        )
+        for inline in (
+            {"model_name": "big"},
+            {"model": "big"},
+            {"model_name": "big", "provider": "openai"},
+        ):
+            await world.call(
+                "POST",
+                "/api/agents",
+                by=sam,
+                json={"name": "y", "model_config_json": inline},
+                expect=403,
+            )
+            async with world.factory() as db:
+                with pytest.raises(ModelNotAvailableError):
+                    await refuse_limited_models(
+                        db, {"owner_user_id": alice.id, "model_config_json": inline}, sam.id
+                    )
+        # Another provider's model of that name, and a user's own endpoint, are not it.
+        async with world.factory() as db:
+            await refuse_limited_models(
+                db, {"model_config_json": {"model_name": "big", "provider": "deepseek"}}, sam.id
+            )
+            await refuse_limited_models(
+                db,
+                {
+                    "model_config_json": {
+                        "model_name": "big",
+                        "base_url": "https://llm.example.test/v1",
+                        "api_key": "k",
+                    }
+                },
+                sam.id,
+            )
+        # Changing an existing agent to the inline name is refused as well.
+        agent = (await world.call("POST", "/api/agents", by=sam, json={"name": "z"})).json()["data"]
+        await world.call(
+            "PUT",
+            f"/api/agents/{agent['id']}",
+            by=sam,
+            json={"model_config_json": {"model_name": "big"}},
+            expect=403,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Narrow manager roles (review finding P3)
+# ---------------------------------------------------------------------------
+
+
+class TestNarrowManagers:
+    async def test_a_members_and_departments_manager_handles_plain_members(
+        self, world: World
+    ) -> None:
+        alice, hr, bea = await world.user("alice"), await world.user("hr"), await world.user("bea")
+        await world.user("newbie")
+        acme = await world.org("Acme", alice, member=bea)
+        role = OrgRole(
+            id=_id(),
+            org_id=acme.id,
+            name="HR",
+            permissions=[perms.MEMBERS_MANAGE, perms.DEPARTMENTS_MANAGE],
+        )
+        await world.add(role)
+        await world.add(
+            OrgMembership(org_id=acme.id, user_id=hr.id, role="member", role_id=role.id)
+        )
+        eng = await _unit(world, acme, hr, "Eng")
+        await _place(world, acme, hr, bea, eng)
+        await world.call("POST", f"/api/orgs/{acme.id}/members", by=hr, json={"username": "newbie"})
+        await _place(world, acme, hr, hr, eng)
+        await world.call("DELETE", f"/api/orgs/{acme.id}/members/{bea.id}", by=hr)
+        # Still no admin, nor anyone holding a point HR lacks.
+        await world.call(
+            "POST",
+            f"/api/orgs/{acme.id}/members",
+            by=hr,
+            json={"username": "bea", "role": "admin"},
+            expect=403,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Concurrency (review findings P4, P5, P5b)
+# ---------------------------------------------------------------------------
+
+
+class TestConcurrency:
+    async def test_two_crossing_moves_do_not_make_a_cycle(self, world: World) -> None:
+        import asyncio
+
+        alice = await world.user("alice")
+        acme = await world.org("Acme", alice)
+        a = await _unit(world, acme, alice, "A")
+        b = await _unit(world, acme, alice, "B")
+        results = await asyncio.gather(
+            world.call(
+                "POST",
+                f"/api/orgs/{acme.id}/units/{a}/move",
+                by=alice,
+                json={"parent_id": b},
+                expect=(200, 400),
+            ),
+            world.call(
+                "POST",
+                f"/api/orgs/{acme.id}/units/{b}/move",
+                by=alice,
+                json={"parent_id": a},
+                expect=(200, 400),
+            ),
+        )
+        assert sorted(r.status_code for r in results) == [200, 400]
+        listed = (await world.call("GET", f"/api/orgs/{acme.id}/units", by=alice)).json()["data"]
+        assert len(listed) == 2
+        async with world.factory() as db:
+            rows = (
+                (await db.execute(select(OrgUnit).where(OrgUnit.org_id == acme.id))).scalars().all()
+            )
+        top = [u for u in rows if u.parent_id is None]
+        assert len(top) == 1
+        child = next(u for u in rows if u.parent_id is not None)
+        assert child.path == f"{top[0].path}{child.id}/" and child.depth == 2
+
+    async def test_a_scope_and_a_department_delete_at_once(self, world: World) -> None:
+        import asyncio
+
+        alice, bea, sam = (
+            await world.user("alice"),
+            await world.user("bea"),
+            await world.user("sam"),
+        )
+        acme = await world.org("Acme", alice, member=bea)
+        await world.add(OrgMembership(org_id=acme.id, user_id=sam.id, role="member"))
+        eng = await _unit(world, acme, alice, "Eng")
+        agent = await _shared_agent(world, bea, acme, sam, name="Secret")
+        results = await asyncio.gather(
+            world.call(
+                "PUT",
+                f"/api/orgs/{acme.id}/scopes/agent/{agent.id}",
+                by=bea,
+                json={"unit_ids": [eng]},
+                expect=(200, 404),
+            ),
+            world.call("DELETE", f"/api/orgs/{acme.id}/units/{eng}", by=alice, expect=(200, 409)),
+        )
+        scope, deleted = (r.status_code for r in results)
+        async with world.factory() as db:
+            grants = (
+                (await db.execute(select(OrgUnitGrant).where(OrgUnitGrant.subject_id == agent.id)))
+                .scalars()
+                .all()
+            )
+            unit = await db.get(OrgUnit, eng)
+        # Either the scope was written and the department stayed, or the
+        # department went first and the scope was refused: never the agent
+        # open to everyone with its department gone.
+        assert (scope, deleted) in ((200, 409), (404, 200))
+        if scope == 200:
+            assert unit is not None and len(grants) == 1
+            assert agent.id not in await _visible_agent_ids(world, sam)
+        else:
+            assert unit is None and grants == []
+
+    async def test_a_delete_that_passed_its_check_does_not_drop_a_new_scope(
+        self, world: World
+    ) -> None:
+        """The emptiness check and the delete are two statements; the foreign
+        key refuses the delete rather than cascade to a grant written between."""
+        import asyncio
+
+        from sqlalchemy import delete as sa_delete
+        from sqlalchemy.exc import DBAPIError
+
+        alice = await world.user("alice")
+        acme = await world.org("Acme", alice)
+        eng = await _unit(world, acme, alice, "Eng")
+        agent_id = _id()
+        async with world.factory() as writer, world.factory() as deleter:
+            writer.add(
+                OrgUnitGrant(org_id=acme.id, subject_type="agent", subject_id=agent_id, unit_id=eng)
+            )
+            await writer.flush()
+            seen = (
+                await deleter.execute(
+                    select(func.count(OrgUnitGrant.id)).where(OrgUnitGrant.unit_id == eng)
+                )
+            ).scalar_one()
+            assert seen == 0
+
+            async def do_delete() -> None:
+                await deleter.execute(sa_delete(OrgUnit).where(OrgUnit.id == eng))
+                await deleter.commit()
+
+            task = asyncio.create_task(do_delete())
+            await asyncio.sleep(0.3)
+            await writer.commit()
+            with pytest.raises(DBAPIError):
+                await asyncio.wait_for(task, 30)
+        async with world.factory() as db:
+            left = (
+                await db.execute(
+                    select(func.count(OrgUnitGrant.id)).where(OrgUnitGrant.subject_id == agent_id)
+                )
+            ).scalar_one()
+            assert left == 1 and await db.get(OrgUnit, eng) is not None
 
 
 # ---------------------------------------------------------------------------
@@ -982,6 +1335,7 @@ class TestCleanup:
         await _limit(world, acme, alice, "agent", agent.id, [unit])
         model = ModelConfig(id=_id(), name="Big", provider="openai", model_name="b", category="llm")
         await world.add(model)
+        await _enable_model_limits(world, acme)
         await world.call(
             "PUT",
             f"/api/orgs/{acme.id}/model-limits/{model.id}",

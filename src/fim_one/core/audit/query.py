@@ -46,7 +46,6 @@ __all__ = [
     "Scope",
     "Source",
     "list_events",
-    "may_read_org_audit",
 ]
 
 Scope = Literal["platform", "org", "self"]
@@ -103,16 +102,6 @@ ADMIN_ON_ACCOUNT_ACTIONS: frozenset[str] = frozenset(
 # Keys of ``changes`` that hold where a request came from.
 _ADDRESS_KEYS = frozenset({"ip", "ip_address", "user_agent"})
 _MASKED = "[removed]"
-
-def may_read_org_audit(role: str | None) -> bool:
-    """Whether a member with the built-in *role* may read their organization's audit records.
-
-    The endpoint asks for the ``audit.read`` permission point, which a custom
-    role may also hold (:mod:`fim_one.core.org_permissions`).
-    """
-    from fim_one.core.org_permissions import AUDIT_READ, builtin_permissions
-
-    return AUDIT_READ in builtin_permissions(role)
 
 
 @dataclass(frozen=True)
