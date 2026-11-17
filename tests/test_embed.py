@@ -567,11 +567,25 @@ class TestTokenExchange:
         assert resp.status_code in (400, 401, 403, 422)
 
     @pytest.mark.parametrize(
+        "name",
+        ["\u5c71\u7530\u3000\u592a\u90ce", "Ana\u00a0Lima", "a\U0001f468\u200d\U0001f469", "Ann Lee"],
+    )
+    async def test_ordinary_display_names_are_accepted(
+        self, client: AsyncClient, world: World, name: str
+    ) -> None:
+        key = await _key(client, world)
+        resp = await client.post(
+            "/api/embed/token", headers=_bearer(key["secret"]), json={"user_id": "u-1", "display_name": name}
+        )
+        assert resp.status_code == 200, resp.text
+
+    @pytest.mark.parametrize(
         "body",
         [
             {"user_id": "ali\x00ce"},
             {"user_id": "ali\nce"},
             {"user_id": "alice", "display_name": "A\x1b[31m"},
+            {"user_id": "alice", "display_name": "evil\u202egnp.exe"},
         ],
     )
     async def test_control_characters_in_the_host_user_are_refused(

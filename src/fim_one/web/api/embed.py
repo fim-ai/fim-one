@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import unicodedata
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -118,8 +119,11 @@ def _org_lock(org_id: str) -> asyncio.Lock:
 
 
 def _plain(value: str) -> str:
-    if any(ch != " " and not ch.isprintable() for ch in value):
-        raise ValueError("must not contain control characters")
+    """*value*, refused when it holds a control character or a bidirectional
+    override; any kind of space and joiners (an emoji sequence) are fine."""
+    for ch in value:
+        if unicodedata.category(ch) == "Cc" or "\u202a" <= ch <= "\u202e" or "\u2066" <= ch <= "\u2069":
+            raise ValueError("must not contain control characters")
     return value
 
 
