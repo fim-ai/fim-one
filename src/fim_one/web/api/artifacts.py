@@ -345,12 +345,24 @@ def _office_markdown(path: Path) -> str:
     return convert_with_markitdown(path)
 
 
+def _cache_preview(digest: str, markdown: str) -> None:
+    _preview_cache[digest] = markdown[: PREVIEW_MAX_CHARS + 1]
+    _preview_cache.move_to_end(digest)
+    while len(_preview_cache) > PREVIEW_CACHE_ENTRIES or (
+        sum(len(v) for v in _preview_cache.values()) > PREVIEW_CACHE_MAX_CHARS
+        and len(_preview_cache) > 1
+    ):
+        _preview_cache.popitem(last=False)
+
+
 async def _cached_office_markdown(path: Path) -> str:
     """The Markdown of an Office file: from the cache by content hash, or converted.
 
-    At most :data:`PREVIEW_CONCURRENCY` conversions run at once; one that
-    takes longer than :data:`PREVIEW_TIMEOUT_SECONDS` is answered with a
-    timeout (its thread finishes in the background, holding its slot).
+    At most :data:`PREVIEW_CONCURRENCY` conversions run at once. Waiting for
+    a slot and converting share one :data:`PREVIEW_TIMEOUT_SECONDS` budget;
+    past it the request gets a timeout, the conversion (if it started)
+    finishes in the background holding its slot, and its result goes into
+    the cache, so asking again finds it.
     """
     from fim_one.core.tool.artifact_utils import file_sha256
 
@@ -359,18 +371,21 @@ async def _cached_office_markdown(path: Path) -> str:
     if cached is not None:
         _preview_cache.move_to_end(digest)
         return cached
-    await _preview_slots.acquire()
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + PREVIEW_TIMEOUT_SECONDS
+    await asyncio.wait_for(_preview_slots.acquire(), timeout=PREVIEW_TIMEOUT_SECONDS)
     task = asyncio.ensure_future(asyncio.to_thread(_office_markdown, path))
-    task.add_done_callback(lambda _t: _preview_slots.release())
-    markdown = await asyncio.wait_for(asyncio.shield(task), timeout=PREVIEW_TIMEOUT_SECONDS)
-    markdown = markdown[: PREVIEW_MAX_CHARS + 1]
-    _preview_cache[digest] = markdown
-    while len(_preview_cache) > PREVIEW_CACHE_ENTRIES or (
-        sum(len(v) for v in _preview_cache.values()) > PREVIEW_CACHE_MAX_CHARS
-        and len(_preview_cache) > 1
-    ):
-        _preview_cache.popitem(last=False)
-    return markdown
+
+    def _done(t: asyncio.Future[str]) -> None:
+        _preview_slots.release()
+        if not t.cancelled() and t.exception() is None:
+            _cache_preview(digest, t.result())
+
+    task.add_done_callback(_done)
+    markdown = await asyncio.wait_for(
+        asyncio.shield(task), timeout=max(0.0, deadline - loop.time())
+    )
+    return markdown[: PREVIEW_MAX_CHARS + 1]
 
 
 @router.get("/{conversation_id}/artifacts/{artifact_id}/preview", response_model=None)

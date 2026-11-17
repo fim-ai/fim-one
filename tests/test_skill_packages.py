@@ -195,6 +195,26 @@ class TestFragments:
         assert "call read_skill(name) for the full text" in text
         assert "more skills not shown" in text
 
+    @pytest.mark.parametrize("path", [None, "d/" + "f" * 250 + ".md"])
+    def test_long_names_page_on_within_the_cap(self, path: str | None) -> None:
+        name = "n" * 200
+        text = "y" * (READ_PAGE_CHARS * 3)
+        view = _view(name=name, content="body" if path else text)
+        pages = []
+        offset = 0
+        while True:
+            out = SkillDocument(view, offset=offset, path=path, file_text=text if path else None).render()
+            assert len(out) <= READ_PAGE_CHARS
+            body, sep, rest = out.partition("\n\n[")
+            pages.append(body)
+            if not sep:
+                break
+            assert f'name="{name}"' in rest
+            if path:
+                assert f'path="{path}"' in rest
+            offset = int(rest.split("offset=")[1].split(")")[0])
+        assert "".join(pages) == text
+
     def test_document_pages_through_long_content(self) -> None:
         text = "".join(chr(0x4E00 + i % 500) for i in range(READ_PAGE_CHARS * 2))
         files = [{"path": f"dir/{'p' * 200}-{i}.md", "size": 3} for i in range(100)]
