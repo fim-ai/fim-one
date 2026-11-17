@@ -1,10 +1,10 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, Suspense } from "react"
 import { useParams, useRouter } from "next/navigation"
 import Link from "next/link"
 import { useTranslations } from "next-intl"
-import { ArrowLeft, Loader2, Bot, MessageSquare } from "lucide-react"
+import { ArrowLeft, Loader2, Bot, MessageSquare, Waypoints } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import {
@@ -23,9 +23,11 @@ import { AgentSettingsForm } from "@/components/agents/agent-settings-form"
 import { AgentAIPanel } from "@/components/agents/agent-ai-panel"
 import type { AgentResponse } from "@/types/agent"
 import { usePageTitle } from "@/hooks/use-page-title"
+import { ACCESS_PARAM, AccessDialog } from "@/components/shared/access-dialog"
 
 export default function AgentEditorPage() {
   const t = useTranslations("agents")
+  const tp = useTranslations("publishing")
   const params = useParams()
   const router = useRouter()
   const { user, isLoading: authLoading } = useAuth()
@@ -152,6 +154,24 @@ export default function AgentEditorPage() {
                 className="gap-1.5 text-muted-foreground hover:text-primary"
                 asChild
               >
+                <Link href={`/agents/${agent.id}?${ACCESS_PARAM}=api`} scroll={false}>
+                  <Waypoints className="h-4 w-4" />
+                  {tp("accessButton")}
+                </Link>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{tp("accessTooltip")}</TooltipContent>
+          </Tooltip>
+        )}
+        {agent && !isNew && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="gap-1.5 text-muted-foreground hover:text-primary"
+                asChild
+              >
                 <Link href={`/new?agent=${agent.id}`}>
                   <MessageSquare className="h-4 w-4" />
                   {t("startChat")}
@@ -186,6 +206,12 @@ export default function AgentEditorPage() {
           />
         </div>
       </div>
+
+      {agent && !isNew && (
+        <Suspense fallback={null}>
+          <AccessDialog kind="agents" id={agent.id} name={agent.name} />
+        </Suspense>
+      )}
 
       <AlertDialog open={showLeaveDialog} onOpenChange={setShowLeaveDialog}>
         <AlertDialogContent>

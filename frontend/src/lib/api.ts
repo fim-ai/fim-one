@@ -3010,3 +3010,100 @@ export const embedKeyApi = {
 
   delete: (id: string) => apiFetch<void>(`/api/embed-keys/${id}`, { method: "DELETE" }),
 }
+
+// ---------------------------------------------------------------------------
+// Publishing: the published API, the MCP endpoint, embed keys of an agent
+// ---------------------------------------------------------------------------
+
+export interface PublishingEmbedKey {
+  id: string
+  name: string
+  org_id: string
+  is_active: boolean
+}
+
+export interface PublishingSettings {
+  mcp_enabled: boolean
+  embed_keys: PublishingEmbedKey[]
+}
+
+export type PublishableKind = "agents" | "workflows"
+
+export const publishingApi = {
+  get: (kind: PublishableKind, id: string) =>
+    apiFetch<{ data: PublishingSettings }>(`/api/publishing/${kind}/${id}`).then((r) => r.data),
+
+  setMcp: (kind: PublishableKind, id: string, enabled: boolean) =>
+    apiFetch<{ data: { mcp_enabled: boolean } }>(`/api/publishing/${kind}/${id}`, {
+      method: "PUT",
+      body: JSON.stringify({ mcp_enabled: enabled }),
+    }).then((r) => r.data),
+}
+
+// ---------------------------------------------------------------------------
+// Task center
+// ---------------------------------------------------------------------------
+
+export type TaskGroup = "scheduled" | "webhook" | "async"
+
+export interface TaskItem {
+  id: string
+  kind: "workflow_run" | "chat_turn"
+  trigger: "schedule" | "webhook" | "api" | "mcp" | "background" | "manual" | "batch"
+  name: string
+  workflow_id: string | null
+  conversation_id: string | null
+  status: string
+  error_code: string | null
+  started_at: string | null
+  ended_at: string | null
+  can_stop: boolean
+  can_retry: boolean
+}
+
+export const taskApi = {
+  list: (params: { group?: TaskGroup; page?: number; size?: number }) => {
+    const sp = new URLSearchParams()
+    if (params.group) sp.set("group", params.group)
+    sp.set("page", String(params.page ?? 1))
+    sp.set("size", String(params.size ?? 20))
+    return apiFetch<{ items: TaskItem[]; total: number; page: number; size: number; pages: number }>(
+      `/api/tasks?${sp}`,
+    )
+  },
+
+  stop: (id: string) => apiFetch<{ data: { id: string } }>(`/api/tasks/${id}/stop`, { method: "POST" }),
+
+  retry: (id: string) =>
+    apiFetch<{ data: { id: string; kind: TaskItem["kind"] } }>(`/api/tasks/${id}/retry`, {
+      method: "POST",
+    }).then((r) => r.data),
+}
+
+// ---------------------------------------------------------------------------
+// Review webhook of an organization
+// ---------------------------------------------------------------------------
+
+export interface ReviewWebhookView {
+  configured: boolean
+  has_secret: boolean
+  callback_url: string
+  /** Returned once, when a secret is made. */
+  secret?: string
+}
+
+export const reviewWebhookApi = {
+  get: (orgId: string) =>
+    apiFetch<{ data: ReviewWebhookView }>(`/api/orgs/${orgId}/reviews/webhook`).then((r) => r.data),
+
+  save: (orgId: string, body: { url: string; rotate_secret?: boolean }) =>
+    apiFetch<{ data: ReviewWebhookView }>(`/api/orgs/${orgId}/reviews/webhook`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }).then((r) => r.data),
+
+  remove: (orgId: string) =>
+    apiFetch<{ data: ReviewWebhookView }>(`/api/orgs/${orgId}/reviews/webhook`, {
+      method: "DELETE",
+    }).then((r) => r.data),
+}
