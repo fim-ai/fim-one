@@ -10,7 +10,7 @@ import { DocumentTable } from "@/components/kb/document-table"
 import type { KBDocumentResponse } from "@/types/kb"
 
 const api = vi.hoisted(() => ({
-  kb: { retryDocument: vi.fn(), setDocumentAccess: vi.fn() },
+  kb: { retryDocument: vi.fn(), setDocumentAccess: vi.fn(), removeDocumentAccess: vi.fn() },
   org: { list: vi.fn(), listUnits: vi.fn(), listMembers: vi.fn() },
 }))
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
@@ -40,15 +40,18 @@ const doc = (over: Partial<KBDocumentResponse> = {}): KBDocumentResponse => ({
   ...over,
 })
 
-const unit = (id: string, name: string, depth = 1) => ({
+const unit = (id: string, name: string, over: Record<string, unknown> = {}) => ({
   id,
   org_id: "acme",
   parent_id: null,
   name,
   unit_type: "department",
-  depth,
+  depth: 1,
   member_count: 0,
+  is_active: true,
+  external_provider_id: null,
   created_at: "",
+  ...over,
 })
 
 const member = (user_id: string, display_name: string) => ({
@@ -89,7 +92,12 @@ beforeAll(() => {
 beforeEach(() => {
   vi.clearAllMocks()
   api.org.list.mockResolvedValue([{ id: "acme", name: "Acme" }])
-  api.org.listUnits.mockResolvedValue([unit("eng", "Engineering"), unit("sales", "Sales")])
+  api.org.listUnits.mockResolvedValue([
+    unit("eng", "Engineering"),
+    unit("sales", "Sales"),
+    unit("ops", "Ops Group", { unit_type: "group" }),
+    unit("old", "Retired", { is_active: false }),
+  ])
   api.org.listMembers.mockResolvedValue([member("owner", "Alice"), member("bob", "Bob")])
 })
 afterEach(cleanup)
@@ -127,15 +135,29 @@ describe("Document retrieval access", () => {
     expect(toast.success).toHaveBeenCalledWith("Retrieval access saved")
   })
 
-  it("removes the limit by saving empty lists", async () => {
-    api.kb.setDocumentAccess.mockResolvedValue(doc())
-    renderTable([doc({ access_scope: { unit_ids: ["sales"], user_ids: [] } })])
+  it("offers groups and hides switched-off units", async () => {
+    renderTable([doc()])
+    await openDialog()
+    expect(screen.getByText("Ops Group")).toBeTruthy()
+    expect(screen.queryByText("Retired")).toBeNull()
+    // With nothing chosen, saving leaves the owner only.
+    expect(screen.getByText("Nothing selected: only you retrieve this document.")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Remove limit" })).toBeNull()
+  })
+
+  it("removes the limit only after confirming", async () => {
+    api.kb.removeDocumentAccess.mockResolvedValue(doc())
+    const { onDocumentChanged } = renderTable([doc({ access_scope: { unit_ids: ["sales"], user_ids: [] } })])
     await openDialog()
     fireEvent.click(screen.getByRole("button", { name: "Remove limit" }))
+    expect(screen.getByText("Remove the limit?")).toBeTruthy()
+    expect(api.kb.removeDocumentAccess).not.toHaveBeenCalled()
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Save" }))
+      fireEvent.click(screen.getAllByRole("button", { name: "Remove limit" }).at(-1)!)
     })
-    expect(api.kb.setDocumentAccess).toHaveBeenCalledWith("kb1", "d1", { unit_ids: [], user_ids: [] })
+    expect(api.kb.removeDocumentAccess).toHaveBeenCalledWith("kb1", "d1")
+    expect(api.kb.setDocumentAccess).not.toHaveBeenCalled()
+    expect(onDocumentChanged).toHaveBeenCalledWith(doc())
     expect(toast.success).toHaveBeenCalledWith(
       "Limit removed: everyone who uses this knowledge base retrieves the document",
     )
@@ -143,15 +165,15 @@ describe("Document retrieval access", () => {
 
   it("keeps ids it cannot name and says so", async () => {
     api.kb.setDocumentAccess.mockResolvedValue(doc())
-    renderTable([doc({ access_scope: { unit_ids: ["gone"], user_ids: [] } })])
+    renderTable([doc({ access_scope: { unit_ids: ["gone", "old"], user_ids: [] } })])
     await openDialog()
-    expect(screen.getByText(/1 selected entry no longer exists/)).toBeTruthy()
+    expect(screen.getByText(/2 selected entries no longer exist, are switched off/)).toBeTruthy()
     fireEvent.click(screen.getByRole("checkbox", { name: "Sales" }))
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Save" }))
     })
     expect(api.kb.setDocumentAccess).toHaveBeenCalledWith("kb1", "d1", {
-      unit_ids: ["gone", "sales"],
+      unit_ids: ["gone", "old", "sales"],
       user_ids: [],
     })
   })

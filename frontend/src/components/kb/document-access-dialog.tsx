@@ -73,6 +73,7 @@ export function DocumentAccessDialog({ kbId, document, onClose, onSaved }: Docum
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
   const [discardOpen, setDiscardOpen] = useState(false)
+  const [removeOpen, setRemoveOpen] = useState(false)
 
   // A new document: start from its stored scope and load what can be chosen.
   useEffect(() => {
@@ -88,10 +89,12 @@ export function DocumentAccessDialog({ kbId, document, onClose, onSaved }: Docum
         const mine = (await orgApi.list()).filter((o) => o.id !== MARKET_ORG_ID)
         const loaded = await Promise.all(
           mine.map(async (o) => {
-            const [units, members] = await Promise.all([
+            const [allUnits, members] = await Promise.all([
               orgApi.listUnits(o.id).catch(() => [] as OrgUnit[]),
               orgApi.listMembers(o.id).catch(() => [] as OrgMember[]),
             ])
+            // A switched-off unit reaches nobody and cannot be chosen.
+            const units = allUnits.filter((u) => u.is_active !== false)
             return [o.id, { units, members }] as const
           }),
         )
@@ -154,7 +157,25 @@ export function DocumentAccessDialog({ kbId, document, onClose, onSaved }: Docum
         unit_ids: unitIds,
         user_ids: userIds,
       })
-      toast.success(updated.access_scope ? t("saved") : t("cleared"))
+      toast.success(t("saved"))
+      setDirty(false)
+      onSaved(updated)
+      onClose()
+    } catch (err) {
+      toast.error(getErrorMessage(err, tError))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  // Opens the document to everyone who uses the knowledge base: asked first.
+  const removeLimit = async () => {
+    if (!document) return
+    setRemoveOpen(false)
+    setSaving(true)
+    try {
+      const updated = await kbApi.removeDocumentAccess(kbId, document.id)
+      toast.success(t("cleared"))
       setDirty(false)
       onSaved(updated)
       onClose()
@@ -200,7 +221,7 @@ export function DocumentAccessDialog({ kbId, document, onClose, onSaved }: Docum
                 )}
 
                 <div className="space-y-1.5">
-                  <Label className="text-sm font-medium">{t("departments")}</Label>
+                  <Label className="text-sm font-medium">{t("units")}</Label>
                   {(current?.units ?? []).length === 0 ? (
                     <p className="text-xs text-muted-foreground">{t("noDepartments")}</p>
                   ) : (
@@ -245,7 +266,9 @@ export function DocumentAccessDialog({ kbId, document, onClose, onSaved }: Docum
             )}
 
             <p className="text-xs text-muted-foreground">
-              {t("selected", { units: unitIds.length, users: userIds.length })}
+              {unitIds.length === 0 && userIds.length === 0
+                ? t("ownerOnly")
+                : t("selected", { units: unitIds.length, users: userIds.length })}
             </p>
             {!loading && unresolved > 0 && (
               <p className="text-xs text-amber-600 dark:text-amber-400">
@@ -255,13 +278,13 @@ export function DocumentAccessDialog({ kbId, document, onClose, onSaved }: Docum
           </div>
 
           <DialogFooter className="gap-2 sm:justify-between">
-            <Button
-              variant="ghost"
-              onClick={() => { setUnitIds([]); setUserIds([]); setDirty(true) }}
-              disabled={saving || (unitIds.length === 0 && userIds.length === 0)}
-            >
-              {t("clear")}
-            </Button>
+            {document?.access_scope ? (
+              <Button variant="ghost" onClick={() => setRemoveOpen(true)} disabled={saving}>
+                {t("clear")}
+              </Button>
+            ) : (
+              <span />
+            )}
             <div className="flex gap-2">
               <Button variant="outline" onClick={requestClose} disabled={saving}>{tc("cancel")}</Button>
               <Button onClick={save} disabled={saving || loading}>
@@ -271,6 +294,19 @@ export function DocumentAccessDialog({ kbId, document, onClose, onSaved }: Docum
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={removeOpen} onOpenChange={setRemoveOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("removeTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("removeDescription")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction onClick={removeLimit}>{t("clear")}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={discardOpen} onOpenChange={setDiscardOpen}>
         <AlertDialogContent>
