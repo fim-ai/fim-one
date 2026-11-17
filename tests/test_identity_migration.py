@@ -21,10 +21,12 @@ from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
-from sqlalchemy import make_url, text
+from sqlalchemy import text
 
 import fim_one
 from fim_one.db.models.identity import builtin_provider_id
+
+from .migration_db import migration_database
 
 pytestmark = pytest.mark.timeout(300)
 
@@ -49,27 +51,8 @@ def _params() -> list[Any]:
 def database_url(
     request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[str]:
-    if request.param == "sqlite":
-        url = f"sqlite:///{tmp_path / 'fim.db'}"
-        monkeypatch.setenv("DATABASE_URL", url)
-        yield url
-        return
-    assert _PG is not None
-    base = make_url(_PG).set(drivername="postgresql+psycopg2")
-    schema = f"idp_{uuid.uuid4().hex[:12]}"
-    admin = sa.create_engine(base)
-    with admin.begin() as conn:
-        conn.execute(text(f'CREATE SCHEMA "{schema}"'))
-    rendered = base.update_query_dict({"options": f"-csearch_path={schema}"}).render_as_string(
-        hide_password=False
-    )
-    monkeypatch.setenv("DATABASE_URL", rendered)
-    try:
-        yield rendered
-    finally:
-        with admin.begin() as conn:
-            conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
-        admin.dispose()
+    """An empty database, as ``DATABASE_URL`` for the migrations."""
+    yield from migration_database(request.param, tmp_path, monkeypatch, "idp")
 
 
 def _alembic(direction: str, revision: str) -> None:
