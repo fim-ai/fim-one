@@ -919,6 +919,9 @@ class ChatTurnSupervisor:
                 .all()
             )
         for handle in handles:
+            # A task that is closing its record has closed it itself.
+            if handle.finishing:
+                continue
             if handle.turn_id not in still_running and not handle.finished.is_set():
                 logger.info(
                     "Turn %s was closed from elsewhere; stopping it here", handle.turn_id

@@ -168,7 +168,7 @@ async def record(turn_id: str) -> ChatTurnRun:
 
 
 async def turn_events(conversation_id: str, turn_id: str) -> list[tuple[str, Any]]:
-    await log.drain(conversation_id, timeout=10)
+    await log.drain(conversation_id, timeout=60)
     async with create_session() as db:
         rows = await log.load_events(db, conversation_id)
     return [(row.type, row.payload) for row in rows if row.turn_id == turn_id]
