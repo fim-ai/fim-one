@@ -1516,10 +1516,25 @@ class _TurnEnd:
     failure: BaseException | None = None
 
 
+@dataclasses.dataclass(frozen=True)
+class _Overflow:
+    """The response read too slowly: its stream ends, the turn goes on."""
+
+
+# Frames waiting for the response that started a turn. A turn tied to its
+# client waits for the client to read (as when the response pulled the
+# stream itself); a turn that keeps running does not wait: when its client
+# falls this far behind, the response ends and the client follows the
+# turn again through ``/chat/resume``.
+_OUTBOX_FRAMES = 2000
+
+_OutboxItem = str | _TurnEnd | _Overflow
+
+
 async def _drive_turn(
     handle: chat_turns.TurnHandle,
     stream: AsyncGenerator[str, None],
-    outbox: asyncio.Queue[str | _TurnEnd],
+    outbox: asyncio.Queue[_OutboxItem],
     turn_meter: OpenMeter,
 ) -> None:
     """Run a turn to its end, whoever is watching; close its record.
@@ -1537,7 +1552,7 @@ async def _drive_turn(
         if not handle.stop_requested and not gone:
             async for frame in stream:
                 if handle.watched:
-                    outbox.put_nowait(frame)
+                    await _hand_over(handle, outbox, frame)
     except asyncio.CancelledError:
         # Asked to stop: the stream has run its clean-up. What follows (the
         # record, the meter) must still be written.
@@ -1558,11 +1573,29 @@ async def _drive_turn(
             await turn_meter.close()
         finally:
             await asyncio.shield(chat_turns.close_turn(handle))
-            outbox.put_nowait(_TurnEnd(failure))
+            if handle.watched:
+                await _hand_over(handle, outbox, _TurnEnd(failure))
+
+
+async def _hand_over(
+    handle: chat_turns.TurnHandle, outbox: asyncio.Queue[_OutboxItem], item: _OutboxItem
+) -> None:
+    """Put *item* on the queue of the response that started the turn."""
+    if not handle.keep_running:
+        await outbox.put(item)
+        return
+    try:
+        outbox.put_nowait(item)
+    except asyncio.QueueFull:
+        logger.info("The client of turn %s reads too slowly; ending its stream", handle.turn_id)
+        handle.watched = False
+        while not outbox.empty():
+            outbox.get_nowait()
+        outbox.put_nowait(_Overflow())
 
 
 async def _watch_turn(
-    handle: chat_turns.TurnHandle, outbox: asyncio.Queue[str | _TurnEnd]
+    handle: chat_turns.TurnHandle, outbox: asyncio.Queue[_OutboxItem]
 ) -> AsyncGenerator[str, None]:
     """The response of the request that started a turn: the turn's frames as they come.
 
@@ -1574,6 +1607,8 @@ async def _watch_turn(
     try:
         while True:
             item = await outbox.get()
+            if isinstance(item, _Overflow):
+                return
             if isinstance(item, _TurnEnd):
                 if item.failure is not None:
                     raise item.failure
@@ -1628,7 +1663,7 @@ async def _turn_response(
             headers=_STREAM_HEADERS,
         )
     client.handle = handle
-    outbox: asyncio.Queue[str | _TurnEnd] = asyncio.Queue()
+    outbox: asyncio.Queue[_OutboxItem] = asyncio.Queue(maxsize=_OUTBOX_FRAMES)
     stream = _metered_body(
         _logged_turn(generate, conversation_id, mode, agent_cfg, handle=handle), turn_meter
     )
