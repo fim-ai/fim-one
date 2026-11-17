@@ -144,8 +144,21 @@ async def check_quota(principal: Principal) -> QuotaStatus:
     if unentitled:
         raise AssemblyRefusal(SUBSCRIPTION_REQUIRED, 402)
     if status.exhausted:
+        _alert_quota_exhausted(principal.user_id, status)
         raise AssemblyRefusal(TOKEN_QUOTA_EXCEEDED, 429)
     return status
+
+
+def _alert_quota_exhausted(user_id: str, status: QuotaStatus) -> None:
+    """Raise the ``quota_exhausted`` alert (at most once a day per user)."""
+    from fim_one.core.alerts import QUOTA_EXHAUSTED, emit_alert
+
+    emit_alert(
+        QUOTA_EXHAUSTED,
+        subject_type="user",
+        subject_id=user_id,
+        details={"used": status.used, "cap": status.cap},
+    )
 
 
 class AssemblyRunGate:

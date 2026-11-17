@@ -507,12 +507,12 @@ class TestRecording:
             raise RuntimeError("the record store is gone")
 
         monkeypatch.setattr(manager_mod, "record_retrieval", _broken)
-        with caplog.at_level(logging.ERROR, logger="fim_one.core.utils"):
+        with caplog.at_level(logging.WARNING, logger="fim_one.rag.manager"):
             found = await manager.retrieve("q", kb_id=kb_id, user_id=owner.id)
             await _settle()
 
         assert len(found) == 1
-        assert any("kb-retrieval-event" in record.getMessage() for record in caplog.records)
+        assert any("could not be written" in record.getMessage() for record in caplog.records)
 
     @pytest.mark.timeout(60)
     async def test_a_caller_inside_a_write_transaction_is_not_made_to_wait(
@@ -1144,6 +1144,82 @@ class TestTheRecordQueue:
             *(manager.retrieve(f"q{i}", kb_id=kb_id, user_id=owner.id) for i in range(30))
         )
         writers = [t for t in utils._BACKGROUND_TASKS if t.get_name() == "kb-retrieval-events"]
-        assert len(writers) <= 1
+        assert len([t for t in writers if not t.done()]) <= 1
         assert len(await _events(kb_id)) == 30
+        assert not manager_module._pending_records
+
+    async def test_records_are_written_one_at_a_time(
+        self, db_env: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.rag import manager as manager_module
+
+        owner, _ = await _user()
+        kb_id = await _kb(owner)
+        manager = _manager(monkeypatch, [_doc(0.9)])
+        real = manager_module.record_retrieval
+        now = 0
+        most = 0
+
+        async def counted(**record: Any) -> None:
+            nonlocal now, most
+            now += 1
+            most = max(most, now)
+            try:
+                await asyncio.sleep(0.01)
+                await real(**record)
+            finally:
+                now -= 1
+
+        monkeypatch.setattr(manager_module, "record_retrieval", counted)
+        await asyncio.gather(
+            *(manager.retrieve(f"q{i}", kb_id=kb_id, user_id=owner.id) for i in range(30))
+        )
+        assert len(await _events(kb_id)) == 30
+        assert most == 1
+
+    async def test_a_record_is_dated_when_the_search_ran(
+        self, db_env: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.rag import manager as manager_module
+
+        owner, _ = await _user()
+        kb_id = await _kb(owner)
+        manager = _manager(monkeypatch, [_doc(0.9)])
+        real = manager_module.record_retrieval
+
+        async def late(**record: Any) -> None:
+            await asyncio.sleep(0.5)
+            await real(**record)
+
+        monkeypatch.setattr(manager_module, "record_retrieval", late)
+        before = datetime.now(UTC)
+        await manager.retrieve("q", kb_id=kb_id, user_id=owner.id)
+        (event,) = await _events(kb_id)
+        at = event.created_at if event.created_at.tzinfo else event.created_at.replace(tzinfo=UTC)
+        assert (at - before).total_seconds() < 0.4
+
+    async def test_a_failed_record_does_not_hold_up_the_rest(
+        self, db_env: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.rag import manager as manager_module
+
+        owner, _ = await _user()
+        kb_id = await _kb(owner)
+        manager = _manager(monkeypatch, [_doc(0.9)])
+        real = manager_module.record_retrieval
+
+        async def flaky(**record: Any) -> None:
+            if record["query"] == "bad":
+                raise RuntimeError("boom")
+            await real(**record)
+
+        monkeypatch.setattr(manager_module, "record_retrieval", flaky)
+        del manager
+        # Queued together, before the writer has run: nothing after "bad"
+        # starts another writer.
+        for q in ("a", "bad", "c"):
+            manager_module._queue_record(
+                kb_id=kb_id, entry="kb_test", query=q, documents=[], score_source="hybrid"
+            )
+        assert len(await _events(kb_id)) == 2
         assert not manager_module._pending_records

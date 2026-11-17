@@ -166,7 +166,9 @@ _I18N: dict[str, dict[str, str]] = {
 
 def _t(key: str, locale: str) -> str:
     """Get a translated string for the given locale."""
-    strings = _I18N.get(locale, _I18N["en"])
+    from fim_one.web.locales import pick_locale
+
+    strings = _I18N[pick_locale(locale, _I18N)]
     return strings.get(key, _I18N["en"].get(key, key))
 
 

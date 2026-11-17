@@ -175,6 +175,10 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("PATCH", "/api/admin/models/{model_id}/active"): ("model.disable", "model.enable"),
     ("PATCH", "/api/admin/models/{model_id}/role"): ("model.set_role",),
     ("PUT", "/api/admin/notifications/config"): ("notifications.config_update",),
+    ("POST", "/api/admin/alert-webhooks"): ("alert_webhook.create",),
+    ("PATCH", "/api/admin/alert-webhooks/{hook_id}"): ("alert_webhook.update",),
+    ("DELETE", "/api/admin/alert-webhooks/{hook_id}"): ("alert_webhook.delete",),
+    ("POST", "/api/admin/alert-webhooks/{hook_id}/test"): ("alert_webhook.test",),
     ("POST", "/api/admin/notifications/test"): ("notifications.test",),
     ("POST", "/api/admin/reviews/batch-approve"): (
         "review.admin_batch_approve",
@@ -243,6 +247,13 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("POST", "/api/auth/sso/logout"): ("auth.sessions_revoke",),
     ("POST", "/api/auth/sso/{provider_id}/backchannel-logout"): ("auth.sso_logout",),
     ("POST", "/api/auth/sso/{provider_id}/callback"): ("auth.sso_logout",),
+    ("POST", "/api/embed-keys"): ("embed_key.create",),
+    ("PATCH", "/api/embed-keys/{key_id}"): ("embed_key.update",),
+    ("DELETE", "/api/embed-keys/{key_id}"): ("embed_key.delete",),
+    # The first token for a host user creates the account; later ones record
+    # nothing. Also writes auth.embed_signup_limited, on a 429 that the route
+    # proofs do not count (NON_ROUTE_ACTIONS below).
+    ("POST", "/api/embed/token"): ("auth.embed_signup",),
     ("POST", "/api/identity-providers"): ("identity_provider.create",),
     ("PATCH", "/api/identity-providers/{provider_id}"): ("identity_provider.update",),
     ("DELETE", "/api/identity-providers/{provider_id}"): ("identity_provider.delete",),
@@ -408,6 +419,7 @@ EXEMPT: dict[Route, str] = {
     ("POST", "/api/auth/me/security-notice/restore"): CONTENT,
     ("POST", "/api/confirmations/{confirmation_id}/answer"): CONTENT,
     ("POST", "/api/conversations"): CONTENT,
+    ("POST", "/api/embed/conversations"): CONTENT,
     ("DELETE", "/api/conversations/batch"): CONTENT,
     ("DELETE", "/api/conversations/{conversation_id}"): CONTENT,
     ("PATCH", "/api/conversations/{conversation_id}"): CONTENT,
@@ -516,6 +528,16 @@ KNOWN_NON_ROUTE_GAPS: dict[str, Gap] = {}
 # Records written outside any route: action -> the test that shows it
 # (``tests/<file>.py::<Class>::<test>``).
 NON_ROUTE_ACTIONS: dict[str, str] = {
+    # The embed token route refusing a new account over the key's hourly
+    # limit (a 429, which the route proofs do not count).
+    "auth.embed_signup_limited": (
+        "tests/test_embed.py::TestTokenExchange::test_new_accounts_per_key_are_capped_per_hour"
+    ),
+    # An alert delivered to a webhook, from a background task.
+    "alert_webhook.delivery": (
+        "tests/test_alert_webhooks.py::TestDispatch::"
+        "test_an_alert_reaches_the_subscribed_webhook_once"
+    ),
     # The daily retention sweep, a background task.
     "audit.retention_sweep": (
         "tests/test_audit_retention.py::TestASweep::"
@@ -733,6 +755,9 @@ OTHER_WRITERS: dict[str, str] = {
         "starts scheduled runs through the run service, which records workflow.run_started"
     ),
     "web/audit_events.py": "helpers that record",
+    "web/alerts.py": (
+        "alert deliveries: the webhook's last delivery, recorded as alert_webhook.delivery"
+    ),
     "web/services/asset_bundle.py": (
         "creates the assets of an imported bundle and records the create action of each"
     ),
@@ -762,6 +787,7 @@ UNRECORDED_SCRIPTS = ("scripts/seed_workflow_examples.py", "scripts/smoke_feishu
 # reach the route with a request that succeeds and writes a row of each
 # listed action (``test_route_proofs.py``).
 PROOF_TESTS = (
+    "tests/test_alert_webhooks.py",
     "tests/test_asset_bundle.py",
     "tests/test_audit_account.py",
     "tests/test_audit_admin.py",
@@ -780,6 +806,7 @@ PROOF_TESTS = (
     "tests/test_audit_trigger_keys_schedules.py",
     "tests/test_audit_workflow_runs.py",
     "tests/test_csv_safe.py",
+    "tests/test_audit_embed_keys.py",
     "tests/test_identity_providers_api.py",
     "tests/test_org_structure.py",
     "tests/test_sso_sign_in.py",

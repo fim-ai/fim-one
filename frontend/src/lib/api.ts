@@ -1531,6 +1531,59 @@ export interface AdminNotificationConfig {
   enabled: boolean; new_user_registration: boolean; quota_hit: boolean; connector_failure: boolean
   schedule_failure: boolean; login_anomaly: boolean; smtp_configured: boolean
 }
+export type AlertCategory =
+  | "quota_exhausted"
+  | "call_failures"
+  | "login_locked"
+  | "retention_sweep"
+  | "background_task_exited"
+export interface AdminAlertWebhook {
+  id: string
+  name: string
+  url_preview: string
+  has_secret: boolean
+  categories: AlertCategory[]
+  is_active: boolean
+  last_delivery_at: string | null
+  last_delivery_ok: boolean | null
+  last_delivery_error_code: AlertDeliveryErrorCode | null
+  last_delivery_status_code: number | null
+  created_at: string | null
+  updated_at: string | null
+}
+export interface AdminAlertWebhookList {
+  items: AdminAlertWebhook[]
+  categories: { key: AlertCategory; window_seconds: number }[]
+  max_webhooks: number
+}
+export interface AdminAlertWebhookCreate {
+  name: string
+  url: string
+  secret?: string | null
+  categories: AlertCategory[]
+  is_active: boolean
+}
+export interface AdminAlertWebhookUpdate {
+  name?: string
+  url?: string
+  secret?: string
+  clear_secret?: boolean
+  categories?: AlertCategory[]
+  is_active?: boolean
+}
+export type AlertDeliveryErrorCode =
+  | "timed_out"
+  | "address_not_allowed"
+  | "invalid_address"
+  | "connection_failed"
+  | "http_status"
+  | "redirect_not_followed"
+  | "unexpected_error"
+export interface AdminAlertWebhookTestResult {
+  ok: boolean
+  status_code: number | null
+  error_code: AlertDeliveryErrorCode | null
+}
 export interface AdminNotificationEvent {
   id: string; type: string; description: string; user: string | null
   created_at: string
@@ -2071,6 +2124,18 @@ export const adminApi = {
   },
   sendTestNotification: () =>
     apiFetch<{ ok: boolean }>('/api/admin/notifications/test', { method: 'POST' }),
+
+  // --- Alert webhooks ---
+  listAlertWebhooks: () =>
+    apiFetch<AdminAlertWebhookList>('/api/admin/alert-webhooks'),
+  createAlertWebhook: (body: AdminAlertWebhookCreate) =>
+    apiFetch<AdminAlertWebhook>('/api/admin/alert-webhooks', { method: 'POST', body: JSON.stringify(body) }),
+  updateAlertWebhook: (id: string, body: AdminAlertWebhookUpdate) =>
+    apiFetch<AdminAlertWebhook>(`/api/admin/alert-webhooks/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteAlertWebhook: (id: string) =>
+    apiFetch<void>(`/api/admin/alert-webhooks/${id}`, { method: 'DELETE' }),
+  testAlertWebhook: (id: string) =>
+    apiFetch<AdminAlertWebhookTestResult>(`/api/admin/alert-webhooks/${id}/test`, { method: 'POST' }),
 
   // --- Enhanced Analytics ---
   getAnalyticsByAgent: (period: string) =>
@@ -2843,4 +2908,68 @@ export const identityProviderApi = {
     apiFetch<{ data: IdentityProviderSyncResult }>(`/api/identity-providers/${id}/sync`, {
       method: "POST",
     }).then((r) => r.data),
+}
+
+// ---------------------------------------------------------------------------
+// Embed keys (a host system's embedded chat)
+// ---------------------------------------------------------------------------
+
+export interface EmbedKey {
+  id: string
+  org_id: string
+  org_name: string | null
+  name: string
+  key_prefix: string
+  agent_ids: string[]
+  allowed_origins: string[]
+  is_active: boolean
+  allow_signup: boolean
+  /** What a platform administrator approves account creation for. */
+  config_fingerprint: string
+  linked_users: number
+  last_used_at: string | null
+  created_at: string | null
+}
+
+export interface EmbedKeyInput {
+  name?: string
+  agent_ids?: string[]
+  allowed_origins?: string[]
+  is_active?: boolean
+  allow_signup?: boolean
+  config_fingerprint?: string
+}
+
+export interface BindableAgent {
+  id: string
+  name: string
+  description: string | null
+}
+
+export const embedKeyApi = {
+  /** One organization's keys; with no organization, every key (platform administrators). */
+  list: (orgId?: string | null) =>
+    apiFetch<{ data: EmbedKey[] }>(
+      `/api/embed-keys${orgId ? `?org_id=${encodeURIComponent(orgId)}` : ""}`,
+    ).then((r) => r.data ?? []),
+
+  agents: (orgId: string) =>
+    apiFetch<{ data: BindableAgent[] }>(
+      `/api/embed-keys/agents?org_id=${encodeURIComponent(orgId)}`,
+    ).then((r) => r.data ?? []),
+
+  /** The response carries the secret, shown this once. */
+  create: (body: EmbedKeyInput & { org_id: string; name: string }) =>
+    apiFetch<{ data: EmbedKey & { secret: string } }>("/api/embed-keys", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }).then((r) => r.data),
+
+  update: (id: string, body: EmbedKeyInput) =>
+    apiFetch<{ data: EmbedKey }>(`/api/embed-keys/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }).then((r) => r.data),
+
+  delete: (id: string) => apiFetch<void>(`/api/embed-keys/${id}`, { method: "DELETE" }),
 }

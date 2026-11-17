@@ -37,9 +37,14 @@ from fim_one.core.security.encryption import get_credential_key
 from fim_one.db import get_session
 from fim_one.db.models.identity import (
     BUILTIN_PROVIDER_TYPES,
+    EMBED_PROVIDER_TYPE,
     ExternalIdentity,
     IdentityProvider,
 )
+
+# Managed elsewhere: built-in ones through the environment, an embed key's
+# through the key (``web/api/embed_keys.py``).
+_NOT_HERE = (*BUILTIN_PROVIDER_TYPES, EMBED_PROVIDER_TYPE)
 from fim_one.db.models.organization import Organization
 from fim_one.db.models.user import User
 from fim_one.web.api.oauth import _require_session_user
@@ -307,7 +312,7 @@ async def _load(
         IdentityProvider, provider_id, with_for_update=for_update, populate_existing=for_update
     )
     # A built-in provider is configured through the environment, not here.
-    if provider is None or provider.provider_type in BUILTIN_PROVIDER_TYPES:
+    if provider is None or provider.provider_type in _NOT_HERE:
         raise AppError("identity_provider_not_found", status_code=404)
     if not user.is_admin:
         # Someone with no say over the organization learns nothing about
@@ -386,7 +391,7 @@ async def list_identity_providers(
     stmt = (
         select(IdentityProvider, Organization.name)
         .outerjoin(Organization, Organization.id == IdentityProvider.org_id)
-        .where(IdentityProvider.provider_type.notin_(BUILTIN_PROVIDER_TYPES))
+        .where(IdentityProvider.provider_type.notin_(_NOT_HERE))
         .order_by(IdentityProvider.created_at.asc(), IdentityProvider.id.asc())
     )
     if org_id is not None:

@@ -420,6 +420,8 @@ async def get_current_user(
 
     # JWT authentication
     payload = decode_token(token)
+    if payload.get("type") == "embed":
+        return await _authenticate_embed_token(request, payload, db)
     # Token-type confinement: only genuine access tokens authenticate API
     # requests. Refresh tokens, SSE/bind tickets and the 2FA temp token are all
     # signed with the same key and carry a "sub", so without this check any of
@@ -467,6 +469,21 @@ async def get_current_user(
     # JWT users are unrestricted (no scope limitations)
     request.state.api_key_scopes = None
     request_auth.set((AuthMethod.SESSION.value, None))
+    return user
+
+
+async def _authenticate_embed_token(
+    request: Request, payload: dict[str, Any], db: AsyncSession
+) -> User:
+    """An embed token: the routes of the embedded chat only (``web/embed.py``)."""
+    from fim_one.web.embed import enforce_embed_routes, resolve_embed_token
+
+    user, session = await resolve_embed_token(db, payload)
+    enforce_embed_routes(request)
+    request.state.embed_session = session
+    # Not ``None`` (which reads as unrestricted): any scope check fails closed.
+    request.state.api_key_scopes = {"embed"}
+    request_auth.set((AuthMethod.EMBED.value, session.embed_key_id))
     return user
 
 

@@ -25,6 +25,7 @@ import {
   BarChart3,
   Server,
   Fingerprint,
+  AppWindow,
   Cpu,
   FolderTree,
 } from "lucide-react"
@@ -32,6 +33,7 @@ import { OrgAuditSheet } from "@/components/settings/org-audit-sheet"
 import { OrgAssetUsageSheet } from "@/components/settings/org-asset-usage-sheet"
 import { OrgMcpHubSheet } from "@/components/settings/org-mcp-hub-sheet"
 import { OrgIdentityProvidersSheet } from "@/components/settings/org-identity-providers-sheet"
+import { OrgEmbedKeysSheet } from "@/components/settings/org-embed-keys-sheet"
 import {
   DepartmentsPanel,
   OrgModelLimitsSheet,
@@ -1292,9 +1294,10 @@ interface OrgCardProps {
   onViewMcpHub: (org: UserOrg) => void
   onManageIdentityProviders: (org: UserOrg) => void
   onManageModelLimits: (org: UserOrg) => void
+  onManageEmbedKeys: (org: UserOrg) => void
 }
 
-function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageReviews, onViewReviewHistory, onViewAuditLog, onViewAssetUsage, onViewMcpHub, onManageIdentityProviders, onManageModelLimits }: OrgCardProps) {
+function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageReviews, onViewReviewHistory, onViewAuditLog, onViewAssetUsage, onViewMcpHub, onManageIdentityProviders, onManageModelLimits, onManageEmbedKeys }: OrgCardProps) {
   const t = useTranslations("organizations")
   const tc = useTranslations("common")
 
@@ -1449,6 +1452,12 @@ function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageRevi
               {t("modelLimits")}
             </DropdownMenuItem>
           )}
+          {orgCan(org, "embed_keys.manage") && (
+            <DropdownMenuItem onClick={() => onManageEmbedKeys(org)}>
+              <AppWindow className="mr-2 h-4 w-4" />
+              {t("embedKeys")}
+            </DropdownMenuItem>
+          )}
           {orgCan(org, "org.settings") && (
             <DropdownMenuItem onClick={() => onEdit(org)}>
               <Settings className="mr-2 h-4 w-4" />
@@ -1514,6 +1523,7 @@ export function OrganizationSettings() {
   const [mcpHubTarget, setMcpHubTarget] = useState<UserOrg | null>(null)
   const [identityTarget, setIdentityTarget] = useState<UserOrg | null>(null)
   const [modelLimitsTarget, setModelLimitsTarget] = useState<UserOrg | null>(null)
+  const [embedTarget, setEmbedTarget] = useState<UserOrg | null>(null)
 
   const loadOrgs = useCallback(async () => {
     setLoading(true)
@@ -1627,6 +1637,7 @@ export function OrganizationSettings() {
               onViewMcpHub={setMcpHubTarget}
               onManageIdentityProviders={setIdentityTarget}
               onManageModelLimits={setModelLimitsTarget}
+              onManageEmbedKeys={setEmbedTarget}
             />
           ))}
         </div>
@@ -1746,6 +1757,13 @@ export function OrganizationSettings() {
         open={identityTarget !== null}
         onClose={() => setIdentityTarget(null)}
         org={identityTarget}
+      />
+
+      {/* Embed keys sheet */}
+      <OrgEmbedKeysSheet
+        open={embedTarget !== null}
+        onClose={() => setEmbedTarget(null)}
+        org={embedTarget}
       />
     </div>
   )

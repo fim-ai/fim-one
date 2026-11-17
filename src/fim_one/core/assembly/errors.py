@@ -16,6 +16,7 @@ __all__ = [
     "CONFIRMATION_UNDELIVERABLE",
     "CREDENTIAL_REQUIRED",
     "CREDENTIAL_UNAVAILABLE",
+    "HOST_NOT_PERMITTED",
     "MCP_SERVER_ADDRESS_PRIVATE",
     "OWNER_ONLY",
     "QUOTA_UNAVAILABLE",
@@ -48,6 +49,8 @@ SUBSCRIPTION_REQUIRED = "subscription_required"
 TOKEN_QUOTA_EXCEEDED = "token_quota_exceeded"
 QUOTA_UNAVAILABLE = "quota_unavailable"
 WORKFLOW_OWNER_INACTIVE = "workflow_owner_inactive"
+# The host system that embeds the chat did not allow its user this resource.
+HOST_NOT_PERMITTED = "host_not_permitted"
 
 
 class AssemblyRefusal(Exception):  # noqa: N818 - a refusal is an outcome, not a fault

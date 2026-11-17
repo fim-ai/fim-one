@@ -199,6 +199,11 @@
   "node_not_testable": "This kind of step cannot be tested on its own.",
   "schedule_cron_required": "Enter a cron expression to enable the schedule.",
   "invalid_webhook_url": "The webhook URL is not allowed. Use a public http or https address.",
+  "alert_webhook_url_invalid": "Enter an https URL without a user name or password.",
+  "alert_webhook_url_not_allowed": "This address is internal or does not resolve; alerts can only go to public addresses.",
+  "alert_webhook_secret_invalid": "The signing secret must be at least {min} characters, without leading or trailing spaces.",
+  "alert_webhook_not_found": "The alert webhook no longer exists.",
+  "alert_webhook_limit_reached": "At most {max} alert webhooks can be configured.",
   "webhook_url_not_configured": "Set a webhook URL first.",
   "no_api_key": "This workflow has no trigger key.",
   "invalid_api_key": "The trigger key is not valid.",
@@ -227,5 +232,25 @@
 
   "someFilesFailedUpload": "Some files failed to upload. Remove them or retry before sending.",
   "workflow_trigger_suspended": "This workflow's trigger key is suspended. Its owner can turn it back on.",
-  "security_notice_nothing_to_restore": "There is nothing kept to restore."
+  "security_notice_nothing_to_restore": "There is nothing kept to restore.",
+
+  "embed_key_invalid": "The embed key is not valid or is switched off.",
+  "embed_session_invalid": "The embedded session has ended. The application needs to open it again.",
+  "embed_signup_disabled": "This embed key may not create accounts. A platform administrator has to allow it.",
+  "embed_signup_limited": "Too many new accounts were created through this embed key in the last hour. Try again later.",
+  "embed_user_invalid": "The host user id is missing.",
+  "embed_permissions_invalid": "The declared permissions are not valid.",
+  "embed_token_required": "This request needs an embed token.",
+  "embed_token_route_denied": "An embed token can only be used by the embedded chat.",
+  "embed_conversation_required": "The embedded chat sends each message in a conversation.",
+  "embed_conversation_agent_mismatch": "This conversation belongs to another agent. Start a new conversation.",
+  "embed_key_not_found": "Embed key not found.",
+  "embed_key_agents_invalid": "Only agents shared in this organization can be bound.",
+  "embed_key_origin_invalid": "Enter an origin such as https://app.example.com, without a path.",
+  "embed_key_signup_requires_admin": "Only a platform administrator can allow an embed key to create accounts.",
+  "host_not_permitted": "The application this chat is embedded in does not allow this.",
+  "page_context_unsupported": "Page details can only be sent to the ReAct mode.",
+  "page_context_embed_only": "Page details can only be sent by the embedded chat.",
+  "embed_signup_paid_only": "This instance sells access by plan, so an embed key cannot create accounts. Create the accounts and give them a plan first.",
+  "embed_key_config_changed": "The key's agents or origins changed since you opened it. Open it again before allowing accounts."
 }

@@ -29,7 +29,7 @@ pytestmark = pytest.mark.timeout(300)
 
 _PG = os.environ.get("FIM_TEST_PG_URL")
 _REVISION = "t9o1a2b3c4d5"
-_BEFORE = "d3q6a1b2c3d4"
+_BEFORE = "t08e1a2b3c4d"
 _MIGRATION = "fim_one.migrations.versions.t9o1a2b3c4d5_org_structure"
 _TABLES = {"org_units", "org_roles", "org_unit_grants"}
 

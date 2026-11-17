@@ -9,6 +9,7 @@ remains a thin back-compat shim re-exporting this package.
 from __future__ import annotations
 
 from .agent import Agent
+from .alert_webhook import AlertWebhook
 from .announcement import Announcement
 from .api_key import ApiKey
 from .audit_log import AuditLog
@@ -22,6 +23,7 @@ from .database_schema import DatabaseSchema, SchemaColumn
 from .conversation import Conversation
 from .conversation_event import ConversationEvent
 from .email_verification import EmailVerification
+from .embed import EmbedGrant, EmbedKey
 from .invite_code import InviteCode
 from .ip_rule import IpRule
 from .login_history import LoginHistory
@@ -47,6 +49,7 @@ from .workflow import Workflow, WorkflowRun, WorkflowTemplate, WorkflowVersion
 
 __all__ = [
     "Agent",
+    "AlertWebhook",
     "Announcement",
     "ApiKey",
     "AuditLog",
@@ -65,6 +68,8 @@ __all__ = [
     "ConversationEvent",
     "DatabaseSchema",
     "EmailVerification",
+    "EmbedGrant",
+    "EmbedKey",
     "InviteCode",
     "IpRule",
     "KBDocument",
