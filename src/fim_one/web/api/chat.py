@@ -1553,6 +1553,12 @@ async def _drive_turn(
             async for frame in stream:
                 if handle.watched:
                     await _hand_over(handle, outbox, frame)
+                elif not handle.keep_running:
+                    # Its client went away. The cancel that says so can be
+                    # lost (``asyncio.wait_for`` drops one that races its
+                    # own result), so the turn is also ended here, at its
+                    # next frame: closing the stream runs its clean-up.
+                    break
     except asyncio.CancelledError:
         # Asked to stop: the stream has run its clean-up. What follows (the
         # record, the meter) must still be written.
@@ -1580,9 +1586,23 @@ async def _drive_turn(
 async def _hand_over(
     handle: chat_turns.TurnHandle, outbox: asyncio.Queue[_OutboxItem], item: _OutboxItem
 ) -> None:
-    """Put *item* on the queue of the response that started the turn."""
+    """Put *item* on the queue of the response that started the turn.
+
+    A turn tied to its client goes on only once the client asked for the
+    next frame, as when the response pulled the stream itself: a client
+    that leaves stops the turn where it is, not some steps further on.
+    """
     if not handle.keep_running:
+        handle.taken.clear()
         await outbox.put(item)
+        while handle.watched and not handle.taken.is_set():
+            waiter = asyncio.ensure_future(handle.taken.wait())
+            try:
+                # Bounded, so that a response that went away without a
+                # word does not hold the turn for ever.
+                await asyncio.wait({waiter}, timeout=1.0)
+            finally:
+                waiter.cancel()
         return
     try:
         outbox.put_nowait(item)
@@ -1618,6 +1638,8 @@ async def _watch_turn(
                     raise item.failure
                 return
             yield item
+            # The client asked for the next frame.
+            handle.taken.set()
     finally:
         handle.watched = False
         if not handle.keep_running and handle.cancel_task():

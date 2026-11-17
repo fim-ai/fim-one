@@ -189,6 +189,8 @@ class TurnHandle:
     # to, and has not gone away).
     watched: bool = True
     observer_started: bool = False
+    # Set by that response when its client asked for the next frame.
+    taken: asyncio.Event = field(default_factory=asyncio.Event)
     created: float = field(default_factory=time.monotonic)
 
     def cancel_task(self) -> bool:

@@ -206,11 +206,14 @@ async def finished(turn_id: str) -> None:
 
 
 async def disconnect_mid_turn(
-    app: Any, path: str, payload: dict[str, Any], under_way: bytes
+    app: Any, path: str, payload: dict[str, Any], under_way: bytes | None
 ) -> dict[str, str]:
-    """POST through the whole app; the client goes once *under_way* was sent. Returns headers."""
+    """POST through the whole app; the client goes once *under_way* was sent
+    (``None``: at once, before any frame). Returns headers."""
     body = json.dumps(payload).encode()
     gone = asyncio.Event()
+    if under_way is None:
+        gone.set()
     delivered = False
     headers: dict[str, str] = {}
 
@@ -225,8 +228,10 @@ async def disconnect_mid_turn(
     async def send(message: dict[str, Any]) -> None:
         if message["type"] == "http.response.start":
             headers.update({k.decode(): v.decode() for k, v in message.get("headers", [])})
-        if message["type"] == "http.response.body" and message.get("body", b"").startswith(
-            under_way
+        if (
+            under_way is not None
+            and message["type"] == "http.response.body"
+            and message.get("body", b"").startswith(under_way)
         ):
             gone.set()
 
@@ -338,6 +343,27 @@ class TestAClientThatLeaves:
             == await usage.recorded()
         )
         assert sum(r.total_tokens for r in rows if not r.estimated) <= provider.billed
+
+    async def test_a_client_gone_before_the_first_frame_costs_no_further_call(
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
+    ) -> None:
+        """A turn tied to its client goes on only when the client reads on."""
+        conversation = await usage.conversation(alice)
+        provider.delay = 0.2
+
+        await disconnect_mid_turn(
+            usage.app,
+            "/api/auto",
+            {"q": "say pong", "conversation_id": conversation.id, "token": usage.token(alice)},
+            None,
+        )
+        at_close = provider.calls
+        await asyncio.sleep(1.0)
+
+        assert provider.calls == at_close, "the model was called after the client left"
 
     async def test_keep_running_needs_a_conversation(self, usage: Usage, alice: User) -> None:
         response = await usage.call(
