@@ -7,7 +7,8 @@ import { ComposerRow, ComposerSendButton, ComposerShell, ComposerTextarea } from
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Loader2, PanelRightOpen, PanelRightClose, ArrowDown, Zap, GitBranch, Bot, Paperclip, X, Plus, ChevronsUpDown, Check, Undo2, RotateCcw, Download, FileText, ChevronDown, ChevronUp, Sparkles, AlertTriangle } from "lucide-react"
+import { Loader2, PanelRightOpen, PanelRightClose, ArrowDown, Zap, GitBranch, Bot, Paperclip, X, Plus, ChevronsUpDown, Check, Undo2, RotateCcw, Download, FileText, ChevronDown, ChevronUp, Sparkles, AlertTriangle, Activity } from "lucide-react"
+import { TurnTraceSheet, type TraceSource } from "@/components/traces/turn-trace-sheet"
 import { UserAvatar } from "@/components/shared/user-avatar"
 import { toast } from "sonner"
 import { uploadFailure } from "@/lib/upload-errors"
@@ -895,6 +896,9 @@ function PlaygroundContent({
   draftEnabled,
 }: PlaygroundContentProps) {
   const t = useTranslations("playground")
+  const tTraces = useTranslations("traces")
+  // The turn whose call trace is open in the side sheet.
+  const [traceSource, setTraceSource] = useState<TraceSource | null>(null)
   const tc = useTranslations("common")
   const tError = useTranslations("errors")
   const { user } = useAuth()
@@ -1116,6 +1120,7 @@ function PlaygroundContent({
     const turns: Array<{
       user: MessageResponse | null
       orphanUsers: MessageResponse[]
+      assistantId: string
       assistantMetadata: Record<string, unknown> | null
       sseMessages: SSEMessage[]
     }> = []
@@ -1148,6 +1153,7 @@ function PlaygroundContent({
           turns.push({
             user: userMsg,
             orphanUsers,
+            assistantId: msg.id,
             assistantMetadata: msg.metadata,
             sseMessages: reconstructed,
           })
@@ -2484,6 +2490,25 @@ function PlaygroundContent({
                             hideDagGraph={hasLiveMessages}
                             onSuggestionSelect={idx === turnsArr.length - 1 && !hasCurrentTurn ? handleSuggestionSelect : undefined}
                           />
+                          {activeConversation?.id && (
+                            <div className="flex justify-end">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-6 gap-1 px-1.5 text-[11px] text-muted-foreground"
+                                onClick={() =>
+                                  setTraceSource({
+                                    kind: "message",
+                                    conversationId: activeConversation.id,
+                                    messageId: turn.assistantId,
+                                  })
+                                }
+                              >
+                                <Activity className="h-3 w-3" />
+                                {tTraces("openTrace")}
+                              </Button>
+                            </div>
+                          )}
                         </div>
                       </Fragment>
                     )
@@ -2687,6 +2712,11 @@ function PlaygroundContent({
         onOpenChange={setExportOpen}
       />
     )}
+    <TurnTraceSheet
+      open={traceSource !== null}
+      onOpenChange={(next) => { if (!next) setTraceSource(null) }}
+      source={traceSource}
+    />
     </>
   )
 }

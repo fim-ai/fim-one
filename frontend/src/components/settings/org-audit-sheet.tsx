@@ -6,6 +6,12 @@ import { Loader2, RefreshCw } from "lucide-react"
 import { toast } from "sonner"
 
 import { CallRecordsPanel } from "@/components/audit/call-records-panel"
+import {
+  DEFAULT_FILTERS,
+  type SelectedTurn,
+  type TurnFilters,
+  TurnListPanel,
+} from "@/components/traces/turn-list-panel"
 import { Button } from "@/components/ui/button"
 import {
   Select,
@@ -52,10 +58,17 @@ interface OrgAuditSheetProps {
 export function OrgAuditSheet({ open, onClose, org }: OrgAuditSheetProps) {
   const t = useTranslations("organizations")
   const ta = useTranslations("admin.audit")
-  const [tab, setTab] = useState<"events" | "calls">("events")
+  const tt = useTranslations("traces")
+  const [tab, setTab] = useState<"events" | "calls" | "traces">("events")
+  const [traceFilters, setTraceFilters] = useState<TurnFilters>(DEFAULT_FILTERS)
+  const [selectedTurn, setSelectedTurn] = useState<SelectedTurn | null>(null)
 
   useEffect(() => {
-    if (open) setTab("events")
+    if (open) {
+      setTab("events")
+      setTraceFilters(DEFAULT_FILTERS)
+      setSelectedTurn(null)
+    }
   }, [open, org?.id])
 
   return (
@@ -68,7 +81,7 @@ export function OrgAuditSheet({ open, onClose, org }: OrgAuditSheetProps) {
 
         <div className="space-y-4 px-4 pb-6">
           <div className="inline-flex items-center rounded-md border border-border bg-muted/40 p-0.5 gap-0.5">
-            {(["events", "calls"] as const).map((name) => (
+            {(["events", "calls", "traces"] as const).map((name) => (
               <button
                 key={name}
                 onClick={() => setTab(name)}
@@ -79,7 +92,7 @@ export function OrgAuditSheet({ open, onClose, org }: OrgAuditSheetProps) {
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                {name === "events" ? t("auditEvents") : ta("callLog")}
+                {name === "events" ? t("auditEvents") : name === "calls" ? ta("callLog") : tt("title")}
               </button>
             ))}
           </div>
@@ -87,6 +100,19 @@ export function OrgAuditSheet({ open, onClose, org }: OrgAuditSheetProps) {
           {org && open && tab === "events" && <OrgEventsPanel orgId={org.id} />}
           {org && open && tab === "calls" && (
             <CallRecordsPanel endpoint={`/api/orgs/${org.id}/audit-log`} viaSource />
+          )}
+          {org && open && tab === "traces" && (
+            <TurnListPanel
+              listUrl={`/api/orgs/${org.id}/traces`}
+              traceUrl={(turn) =>
+                `/api/orgs/${org.id}/traces/${encodeURIComponent(turn.conversationId)}/${encodeURIComponent(turn.turnId)}`
+              }
+              filters={traceFilters}
+              onFiltersChange={setTraceFilters}
+              selected={selectedTurn}
+              onSelect={setSelectedTurn}
+              description={tt("orgDescription")}
+            />
           )}
         </div>
       </SheetContent>
