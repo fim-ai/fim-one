@@ -54,19 +54,20 @@ def database_url(
         return
     assert _PG is not None
     base = make_url(_PG).set(drivername="postgresql+psycopg2")
-    schema = f"d3s1_{uuid.uuid4().hex[:12]}"
-    admin = sa.create_engine(base)
-    with admin.begin() as conn:
-        conn.execute(text(f'CREATE SCHEMA "{schema}"'))
-    rendered = base.update_query_dict({"options": f"-csearch_path={schema}"}).render_as_string(
-        hide_password=False
-    )
+    # A database of its own, not a schema: the timestamp migration on the
+    # way up converts what it finds in ``public``, and another test's tables
+    # there would be converted in this database's name.
+    database = f"d3s1_{uuid.uuid4().hex[:12]}"
+    admin = sa.create_engine(base, isolation_level="AUTOCOMMIT")
+    with admin.connect() as conn:
+        conn.execute(text(f'CREATE DATABASE "{database}"'))
+    rendered = base.set(database=database).render_as_string(hide_password=False)
     monkeypatch.setenv("DATABASE_URL", rendered)
     try:
         yield rendered
     finally:
-        with admin.begin() as conn:
-            conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+        with admin.connect() as conn:
+            conn.execute(text(f'DROP DATABASE IF EXISTS "{database}" WITH (FORCE)'))
         admin.dispose()
 
 
