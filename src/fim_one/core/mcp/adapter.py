@@ -126,6 +126,12 @@ class MCPToolAdapter(BaseTool):
         return self._read_only
 
     @property
+    def max_retries(self) -> int | None:
+        """Never retried: ``readOnlyHint`` is the server's own claim, trusted
+        to run calls side by side but not to run one twice."""
+        return 0
+
+    @property
     def description(self) -> str:
         return self._description or ""
 

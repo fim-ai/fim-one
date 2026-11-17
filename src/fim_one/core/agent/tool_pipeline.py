@@ -9,16 +9,20 @@ Rules (the ReAct loop applies them in ``_execute_native_tool_calls``):
   relative order, and a read the model placed after a write still sees
   what the write did. Results go back to the model in the model's order.
 - **Read-only** is what a tool declares (``read_only``); a tool that does
-  not say counts as a write.
+  not say counts as a write. At most ``REACT_READ_ONLY_CONCURRENCY``
+  (default 8) calls of one batch run at once.
 - **Time limit.** Each call is bounded by its tool's ``timeout_seconds``
   or the deployment's backstop (``REACT_TOOL_TIMEOUT``).
 - **Retry.** A read-only call that raised is run again, up to its tool's
   ``max_retries`` or ``REACT_TOOL_RETRIES``. A timeout is not retried (the
-  model is told to narrow the call instead), and a write is never retried:
-  running it twice could repeat its effect.
+  model is told to narrow the call instead), a write is never retried:
+  running it twice could repeat its effect, and no retry starts once the
+  attempts so far have taken the tool's time limit.
 - **Failure.** ``continue`` (default): the other calls of the step go on
   and the failure is an ordinary error result. ``cancel``: the first
-  failed call stops the step; calls still running are cancelled and calls
+  failed call (it raised, timed out, or its approval was refused; a call
+  the loop refused itself, such as an unknown tool or a repeated call,
+  does not count) stops the step; calls still running are cancelled and calls
   not started are not run, each answered with a notice. Set per agent
   (``model_config_json.tool_error_policy``) or for the deployment
   (``REACT_TOOL_ERROR_POLICY``).
@@ -47,6 +51,7 @@ __all__ = [
     "CallStats",
     "ProgressThrottle",
     "default_error_policy",
+    "read_only_concurrency",
     "is_read_only",
     "plan_batches",
     "resolve_error_policy",
@@ -72,6 +77,15 @@ PROGRESS_MAX_EVENTS = 100
 PROGRESS_MAX_MESSAGE_CHARS = 200
 
 T = TypeVar("T")
+
+
+def read_only_concurrency() -> int:
+    """Most read-only calls of one batch that run at once (``REACT_READ_ONLY_CONCURRENCY``)."""
+    try:
+        value = int(os.getenv("REACT_READ_ONLY_CONCURRENCY", "8"))
+    except ValueError:
+        return 8
+    return max(1, value)
 
 
 def _env_retries() -> int:
@@ -162,15 +176,18 @@ async def run_with_retries(
     retries: int,
     stats: CallStats,
     tool_name: str = "",
+    time_limit: float | None = None,
 ) -> T:
     """Await ``attempt()``; when it raises, run it again up to *retries* times.
 
     A :class:`TimeoutError` and a cancellation are not retried and
     propagate at once (``stats.timed_out`` marks the first). The last
-    exception propagates when every attempt raised. ``stats.retries`` counts
-    the attempts after the first.
+    exception propagates when every attempt raised, or when the attempts
+    so far have taken *time_limit* seconds (no retry then). ``stats.retries``
+    counts the attempts after the first.
     """
     tries = 0
+    began = time.monotonic()
     while True:
         try:
             return await attempt()
@@ -179,6 +196,8 @@ async def run_with_retries(
             raise
         except Exception as exc:
             if tries >= retries:
+                raise
+            if time_limit and time_limit > 0 and time.monotonic() - began >= time_limit:
                 raise
             tries += 1
             stats.retries = tries

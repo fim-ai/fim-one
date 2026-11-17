@@ -66,6 +66,9 @@ TOOL_STARTED = "tool.started"
 TOOL_FINISHED = "tool.finished"
 # What a running call said about itself (a message, a fraction done).
 TOOL_PROGRESS = "tool.progress"
+# Most ``tool.progress`` events one turn writes to the log; later ones are
+# still streamed, not logged.
+MAX_PROGRESS_EVENTS_PER_TURN = 500
 STEP_STARTED = "step.started"
 STEP_FINISHED = "step.finished"
 STEP_VERIFICATION = "step.verification"
@@ -1005,6 +1008,7 @@ class TurnEventRecorder:
         # The end is written by whoever closes the turn's run record
         # (:meth:`hold_end`); :meth:`end` then does nothing.
         self._end_held = False
+        self._progress_logged = 0
 
     @property
     def ended(self) -> bool:
@@ -1069,6 +1073,10 @@ class TurnEventRecorder:
             self._outcome = REASON_BLOCKED
         elif event == "error" and self._outcome is None:
             self._outcome = REASON_FAILED
+        if draft is not None and draft.type == TOOL_PROGRESS:
+            if self._progress_logged >= MAX_PROGRESS_EVENTS_PER_TURN:
+                return
+            self._progress_logged += 1
         if draft is not None:
             payload = draft.payload
             if (

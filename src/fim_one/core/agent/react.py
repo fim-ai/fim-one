@@ -69,6 +69,7 @@ from .tool_pipeline import (
     ProgressThrottle,
     is_read_only,
     plan_batches,
+    read_only_concurrency,
     resolve_error_policy,
     retries_for,
     run_with_retries,
@@ -3098,8 +3099,18 @@ class ReActAgent:
         blocked = blocked_call_ids or set()
         policy = self._tool_error_policy
 
+        # The id each call's events carry: the model's, made unique when the
+        # model gave two calls of the step the same one (the second gets
+        # ``<id>#2``). The tool message still answers the model's id.
+        event_ids: list[str] = []
+        seen_ids: dict[str, int] = {}
+        for tc in tool_calls:
+            count = seen_ids.get(tc.id, 0) + 1
+            seen_ids[tc.id] = count
+            event_ids.append(tc.id if count == 1 else f"{tc.id}#{count}")
+
         async def _run_single(
-            tc: ToolCallRequest, stats: CallStats
+            tc: ToolCallRequest, stats: CallStats, call_id: str
         ) -> tuple[StepResult, ChatMessage]:
             from fim_one.core.tool.base import ToolResult
 
@@ -3112,7 +3123,7 @@ class ReActAgent:
                 reasoning="",
                 tool_name=tc.name,
                 tool_args=tool_args,
-                tool_call_id=tc.id,
+                tool_call_id=call_id,
             )
 
             # --- Cycle guard refusal ---
@@ -3149,7 +3160,8 @@ class ReActAgent:
                 if not pre_result.allow:
                     error_msg = pre_result.error or "Tool call blocked by hook"
                     logger.info("Hook blocked tool '%s': %s", tc.name, error_msg)
-                    step = StepResult(action=action, error=error_msg)
+                    # A refused approval stops the step under ``cancel``.
+                    step = StepResult(action=action, error=error_msg, stops_step=True)
                     msg = ChatMessage(
                         role="tool",
                         content=f"Error: {error_msg}",
@@ -3213,7 +3225,7 @@ class ReActAgent:
                             type="tool_progress",
                             reasoning="",
                             tool_name=tc.name,
-                            tool_call_id=tc.id,
+                            tool_call_id=call_id,
                             progress={"message": message, "fraction": fraction},
                         ),
                         None,
@@ -3230,6 +3242,7 @@ class ReActAgent:
                     retries=retries_for(tool),
                     stats=stats,
                     tool_name=tc.name,
+                    time_limit=self._tool_time_limit(tool),
                 )
                 if reporter is not None:
                     reporter.close()
@@ -3337,7 +3350,7 @@ class ReActAgent:
                 return step, msg
             except TimeoutError:
                 error_msg = self._timeout_message(tool, tc.name)
-                step = StepResult(action=action, error=error_msg)
+                step = StepResult(action=action, error=error_msg, stops_step=True)
                 msg = ChatMessage(
                     role="tool",
                     content=f"Error: {error_msg}",
@@ -3347,7 +3360,7 @@ class ReActAgent:
             except Exception as exc:
                 error_msg = f"{type(exc).__name__}: {exc}"
                 logger.exception("Tool '%s' raised an exception", tc.name)
-                step = StepResult(action=action, error=error_msg)
+                step = StepResult(action=action, error=error_msg, stops_step=True)
                 msg = ChatMessage(
                     role="tool",
                     content=f"Error: {error_msg}",
@@ -3370,25 +3383,31 @@ class ReActAgent:
                     reasoning=reasoning if index == 0 else "",
                     tool_name=tc.name,
                     tool_args=tc.arguments,
-                    tool_call_id=tc.id,
+                    tool_call_id=event_ids[index],
                 ),
                 None,
                 None,
                 None,
             )
 
+        results: list[tuple[StepResult, ChatMessage] | None] = [None] * len(tool_calls)
+        failed_tool: str | None = None
+
         async def _tracked(index: int) -> tuple[StepResult, ChatMessage]:
+            nonlocal failed_tool
             stats = CallStats()
             stats.start()
-            step, msg = await _run_single(tool_calls[index], stats)
+            step, msg = await _run_single(tool_calls[index], stats, event_ids[index])
             stats.finish()
             step.elapsed = stats.elapsed
             step.retries = stats.retries
             step.timed_out = step.timed_out or stats.timed_out
+            # Said here, before this call gives up its slot, so a call
+            # waiting for the slot does not start after the step stopped.
+            if policy == ERROR_POLICY_CANCEL and failed_tool is None and step.stops_step:
+                failed_tool = tool_calls[index].name
             return step, msg
 
-        results: list[tuple[StepResult, ChatMessage] | None] = [None] * len(tool_calls)
-        failed_tool: str | None = None
 
         def _stopped(index: int, started: bool) -> tuple[StepResult, ChatMessage]:
             tc = tool_calls[index]
@@ -3403,7 +3422,7 @@ class ReActAgent:
                     reasoning="",
                     tool_name=tc.name,
                     tool_args=args,
-                    tool_call_id=tc.id,
+                    tool_call_id=event_ids[index],
                 ),
                 error=notice,
                 cancelled=True,
@@ -3412,34 +3431,39 @@ class ReActAgent:
             return step, msg
 
         def _settle(index: int, outcome: tuple[StepResult, ChatMessage]) -> None:
-            nonlocal failed_tool
             results[index] = outcome
             step = outcome[0]
             if on_iteration is not None:
                 on_iteration(iteration, step.action, step.observation, step.error, step)
-            if (
-                policy == ERROR_POLICY_CANCEL
-                and failed_tool is None
-                and step.error is not None
-                and not step.cancelled
-            ):
-                failed_tool = tool_calls[index].name
 
         parallel = [
             tc.id in blocked or is_read_only(self._tools.get(tc.name)) for tc in tool_calls
         ]
+        started: set[int] = set()
+        gate = asyncio.Semaphore(read_only_concurrency())
+
+        async def _gated(index: int) -> tuple[StepResult, ChatMessage]:
+            # A call waiting for a slot has not started: its start event
+            # goes out when it gets one.
+            async with gate:
+                _emit_start(index)
+                if failed_tool is not None:
+                    return _stopped(index, started=False)
+                started.add(index)
+                return await _tracked(index)
+
         for batch in plan_batches(parallel):
             if failed_tool is not None:
                 for index in batch:
                     _emit_start(index)
                     _settle(index, _stopped(index, started=False))
                 continue
-            for index in batch:
-                _emit_start(index)
             if len(batch) == 1:
+                started.add(batch[0])
+                _emit_start(batch[0])
                 _settle(batch[0], await _tracked(batch[0]))
                 continue
-            tasks = {asyncio.create_task(_tracked(index)): index for index in batch}
+            tasks = {asyncio.create_task(_gated(index)): index for index in batch}
             pending: set[asyncio.Task[tuple[StepResult, ChatMessage]]] = set(tasks)
             try:
                 while pending:
@@ -3455,7 +3479,10 @@ class ReActAgent:
                         for task in sorted(pending, key=lambda t: tasks[t]):
                             index = tasks[task]
                             if task.cancelled() or task.exception() is not None:
-                                _settle(index, _stopped(index, started=True))
+                                ran = index in started
+                                if not ran:
+                                    _emit_start(index)
+                                _settle(index, _stopped(index, started=ran))
                             else:
                                 _settle(index, task.result())
                         pending = set()
@@ -3677,6 +3704,14 @@ class ReActAgent:
                 "Tool '%s' timed out after %.0fs", tool_name, timeout,
             )
             raise
+
+    @staticmethod
+    def _tool_time_limit(tool: Any) -> float:
+        """Seconds the loop gives one call of *tool* (0: no limit)."""
+        timeout = getattr(tool, "timeout_seconds", None)
+        if timeout is None:
+            timeout = _TOOL_TIMEOUT_SECONDS
+        return float(timeout or 0)
 
     @staticmethod
     def _timeout_message(tool: Any, tool_name: str) -> str:

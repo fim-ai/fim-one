@@ -613,7 +613,10 @@ class DAGExecutor:
         # (lossy) final_answer propagates downstream — and a summary that
         # silently drops items or mislabels them cannot be caught or repaired
         # by the analyzer / synthesis, which would only see the summary.
-        evidence_parts: list[str] = []
+        # (iteration, order the call started in, text): calls of one
+        # iteration can finish in any order, the evidence keeps the model's.
+        evidence_parts: list[tuple[int, int, str]] = []
+        start_order: dict[str, int] = {}
         tools_used: set[str] = set()
 
         def _on_iteration(
@@ -651,6 +654,8 @@ class DAGExecutor:
             iter_elapsed: float | None = None
             if is_starting:
                 iter_start = now
+                if action.tool_call_id:
+                    start_order.setdefault(action.tool_call_id, len(start_order))
             else:
                 iter_elapsed = round(now - iter_start, 2)
             status = "start" if is_starting else "done"
@@ -684,7 +689,8 @@ class DAGExecutor:
             # completed iteration with an observation here is a tool result.
             if not is_starting and observation and _STEP_EVIDENCE_CHARS > 0:
                 tool_label = action.tool_name or action.type
-                evidence_parts.append(f"[{tool_label}] {observation}")
+                order = start_order.get(action.tool_call_id or "", len(start_order))
+                evidence_parts.append((iteration, order, f"[{tool_label}] {observation}"))
             if not is_starting and action.tool_name:
                 tools_used.add(action.tool_name)
             self._notify(step.id, "iteration", payload)
@@ -873,7 +879,9 @@ class DAGExecutor:
             # so the analyzer and synthesis can verify factual claims against
             # it rather than trusting the sub-agent's summary alone.
             if evidence_parts and step.result is not None:
-                evidence = "\n\n".join(evidence_parts)
+                evidence = "\n\n".join(
+                    text for _, _, text in sorted(evidence_parts, key=lambda p: (p[0], p[1]))
+                )
                 if len(evidence) > _STEP_EVIDENCE_CHARS:
                     evidence = evidence[:_STEP_EVIDENCE_CHARS] + "\n[evidence truncated]"
                 step.result.evidence = evidence

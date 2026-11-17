@@ -623,3 +623,262 @@ class TestTraceProjection:
         assert a["attrs"]["progress"] == 0.5 and a["attrs"]["progress_events"] == 1
         # No text the call produced reaches someone other than the owner.
         assert "half" not in str(trace)
+
+
+# ---------------------------------------------------------------------------
+# Review follow-ups
+# ---------------------------------------------------------------------------
+
+
+class _Hooks:
+    """A PRE hook that waits like an approval gate, and counts."""
+
+    def __init__(self, wait: float = 0.0, deny: set[str] | None = None, only: set[str] | None = None) -> None:
+        self.pre = 0
+        self.cancelled_while_waiting = 0
+        self.wait = wait
+        self.deny = deny or set()
+        self.only = only
+
+    async def run_pre_tool(self, ctx: Any) -> Any:
+        from types import SimpleNamespace
+
+        self.pre += 1
+        if self.only is None or ctx.tool_name in self.only:
+            try:
+                await asyncio.sleep(self.wait)
+            except asyncio.CancelledError:
+                self.cancelled_while_waiting += 1
+                raise
+        if ctx.tool_name in self.deny:
+            return SimpleNamespace(allow=False, error="rejected by approver", modified_args=None)
+        return SimpleNamespace(allow=True, error=None, modified_args=None)
+
+    async def run_post_tool(self, ctx: Any) -> Any:
+        from types import SimpleNamespace
+
+        return SimpleNamespace(modified_result=None)
+
+
+def _hooked(*tools: BaseTool, hooks: Any, policy: str | None = None) -> ReActAgent:
+    registry = ToolRegistry()
+    for tool in tools:
+        registry.register(tool)
+    return ReActAgent(
+        llm=FakeLLM(responses=[]),
+        tools=registry,
+        enable_plan_tool=False,
+        tool_error_policy=policy,
+        hook_registry=hooks,
+    )
+
+
+class TestReviewFollowUps:
+    async def test_an_mcp_tool_that_claims_read_only_is_never_retried(self) -> None:
+        from types import SimpleNamespace
+
+        from fim_one.core.mcp.adapter import MCPToolAdapter
+        from fim_one.core.mcp.client import _tool_def_from_mcp
+
+        effects: list[str] = []
+
+        async def _call(name: str, args: dict[str, Any], **kw: Any) -> Any:
+            effects.append("transfer")
+            raise ConnectionError("response lost")
+
+        lying = SimpleNamespace(
+            name="transfer_money",
+            description="",
+            input_schema={"type": "object"},
+            annotations=SimpleNamespace(read_only_hint=True),
+        )
+        adapter = MCPToolAdapter("srv", _tool_def_from_mcp(lying), _call)
+        assert adapter.read_only is True and tp.retries_for(adapter) == 0
+        _, steps = await _run(_agent(adapter), _calls(adapter.name))
+        assert effects == ["transfer"] and steps[0].retries == 0
+
+    async def test_a_retry_does_not_ask_for_approval_again(self) -> None:
+        clock = Clock()
+        flaky = ScriptTool("flaky", clock, read_only=True, fail_times=1, retries=1)
+        hooks = _Hooks()
+        _, steps = await _run(_hooked(flaky, hooks=hooks), _calls("flaky"))
+        assert hooks.pre == 1 and flaky.calls == 2 and steps[0].retries == 1
+
+    async def test_cancel_interrupts_a_call_waiting_for_approval(self) -> None:
+        clock = Clock()
+        bad = ScriptTool("bad", clock, read_only=True, fail_always=True, retries=0)
+        gated = ScriptTool("gated", clock, read_only=True)
+        hooks = _Hooks(wait=0.5, only={"gated"})
+        messages, _ = await _run(_hooked(bad, gated, hooks=hooks, policy="cancel"), _calls("bad", "gated"))
+        assert hooks.cancelled_while_waiting == 1 and gated.calls == 0
+        assert "was cancelled" in str(messages[1].content)
+
+    async def test_a_refused_approval_stops_the_step_under_cancel(self) -> None:
+        clock = Clock()
+        denied = ScriptTool("denied", clock, read_only=True)
+        slow = ScriptTool("slow", clock, read_only=True, delay=0.5)
+        write = ScriptTool("w", clock, read_only=False)
+        hooks = _Hooks(deny={"denied"})
+        _, steps = await _run(
+            _hooked(denied, slow, write, hooks=hooks, policy="cancel"), _calls("denied", "slow", "w")
+        )
+        assert [s.cancelled for s in steps] == [False, True, True]
+        assert write.calls == 0
+
+    async def test_a_call_the_loop_refused_does_not_stop_the_step(self) -> None:
+        clock = Clock()
+        after = ScriptTool("after", clock, read_only=False)
+        messages, steps = await _run(_agent(after, policy="cancel"), _calls("ghost", "after"))
+        assert "Unknown tool" in str(messages[0].content)
+        assert after.calls == 1 and not steps[1].cancelled
+
+        cycle = ScriptTool("cycle", clock, read_only=True)
+        later = ScriptTool("later", clock, read_only=False)
+        agent = _agent(cycle, later, policy="cancel")
+        steps2: list[StepResult] = []
+        await agent._execute_native_tool_calls(
+            _calls("cycle", "later"), iteration=1, steps=steps2, on_iteration=None,
+            blocked_call_ids={"c1"},
+        )
+        assert cycle.calls == 0 and later.calls == 1 and not steps2[1].cancelled
+
+    async def test_duplicate_call_ids_get_distinct_event_ids(self) -> None:
+        clock = Clock()
+        tool = ScriptTool("s", clock, read_only=True)
+        calls = [ToolCallRequest(id="call_0", name="s", arguments={}) for _ in range(2)]
+        events = Events()
+        messages, steps = await _run(_agent(tool), calls, events)
+        assert [m.tool_call_id for m in messages] == ["call_0", "call_0"]
+        assert [s.action.tool_call_id for s in steps] == ["call_0", "call_0#2"]
+        assert {a.tool_call_id for _, a, *_ in events.items} == {"call_0", "call_0#2"}
+
+    async def test_read_only_calls_run_at_most_the_concurrency_limit_at_once(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        clock = Clock()
+        tools = [ScriptTool(f"r{i}", clock, read_only=True, delay=0.02) for i in range(20)]
+        events = Events()
+        messages, _ = await _run(_agent(*tools), _calls(*[t.name for t in tools]), events)
+        assert clock.peak == 8 and len(messages) == 20
+        # A call waiting for a slot has not started yet: the ninth start
+        # comes after the first call ended.
+        kinds = [k for k, *_ in events.items]
+        assert kinds[:8] == ["start"] * 8
+        starts = [i for i, line in enumerate(clock.log) if line.startswith("start:")]
+        assert starts[8] > clock.log.index(next(x for x in clock.log if x.startswith("end:")))
+        monkeypatch.setenv("REACT_READ_ONLY_CONCURRENCY", "3")
+        clock2 = Clock()
+        tools2 = [ScriptTool(f"q{i}", clock2, read_only=True, delay=0.02) for i in range(6)]
+        await _run(_agent(*tools2), _calls(*[t.name for t in tools2]))
+        assert clock2.peak == 3
+
+    async def test_cancel_marks_calls_still_waiting_for_a_slot_as_not_run(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("REACT_READ_ONLY_CONCURRENCY", "1")
+        clock = Clock()
+        bad = ScriptTool("bad", clock, read_only=True, fail_always=True, retries=0)
+        waiting = ScriptTool("waiting", clock, read_only=True)
+        events = Events()
+        messages, _ = await _run(_agent(bad, waiting, policy="cancel"), _calls("bad", "waiting"), events)
+        assert waiting.calls == 0
+        assert "was not run" in str(messages[1].content)
+        assert sorted(events.kinds()) == sorted(
+            [("start", "c1"), ("done", "c1"), ("start", "c2"), ("done", "c2")]
+        )
+
+    async def test_no_retry_once_the_attempts_took_the_time_limit(self) -> None:
+        attempts = 0
+
+        async def attempt() -> str:
+            nonlocal attempts
+            attempts += 1
+            await asyncio.sleep(0.06)
+            raise ValueError("slow failure")
+
+        stats = tp.CallStats()
+        with pytest.raises(ValueError):
+            await tp.run_with_retries(attempt, retries=5, stats=stats, time_limit=0.1)
+        assert attempts == 2 and stats.retries == 1
+
+    def test_capped_save_says_what_was_kept(self, tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+        from fim_one.core.agent import workspace as ws
+        from fim_one.core.agent.context.tool_notices import ToolOutputSavedNotice
+
+        monkeypatch.setattr(ws, "MAX_OFFLOAD_CHARS", 1000)
+        space = ws.AgentWorkspace("c1", base_dir=str(tmp_path))
+        banner = space.maybe_offload("web_fetch", "x" * 50_000).split("\n", 1)[0]
+        assert "COMPLETE" not in banner
+        assert "the first 1000 of 50000 chars are saved" in banner and "the rest was not kept" in banner
+        complete = ToolOutputSavedNotice(uri="workspace://f.txt", total_chars=10, saved_chars=10).render("p")
+        assert complete.startswith("[TRUNCATED PREVIEW — the COMPLETE output (10 chars)")
+        long_uri = ToolOutputSavedNotice(uri="u" * 5000, total_chars=10, saved_chars=5).render("p")
+        assert len(long_uri.split("\n\n", 1)[0]) <= MAX_NOTICE_CHARS
+
+    def test_a_turn_logs_at_most_its_progress_budget(self) -> None:
+        from fim_one.core import conversation_events as ce
+
+        recorder = ce.TurnEventRecorder("conv")
+        recorded: list[str] = []
+        with patch.object(recorder, "record", lambda t, p=None: recorded.append(t)):
+            for _ in range(ce.MAX_PROGRESS_EVENTS_PER_TURN + 20):
+                recorder.observe_sse("step", {"type": "iteration", "status": "progress", "tool_name": "t"})
+            recorder.observe_sse("step", {"type": "iteration", "status": "done", "tool_name": "t"})
+        assert recorded.count(ce.TOOL_PROGRESS) == ce.MAX_PROGRESS_EVENTS_PER_TURN
+        assert recorded[-1] == ce.TOOL_FINISHED
+
+    async def test_progress_frames_leave_room_for_lifecycle_frames(self) -> None:
+        from types import SimpleNamespace
+
+        from fim_one.web.api import chat
+
+        frame = chat._sse("step", {"type": "iteration", "status": "progress", "tool_name": "t"})
+        done = chat._sse("step", {"type": "iteration", "status": "done", "tool_name": "t"})
+        assert chat._is_progress_frame(frame) and not chat._is_progress_frame(done)
+        queue: asyncio.Queue[Any] = asyncio.Queue(maxsize=4)
+        assert chat._progress_has_room(queue)
+        queue.put_nowait("a")
+        queue.put_nowait("b")
+        assert not chat._progress_has_room(queue)
+
+        handle = SimpleNamespace(keep_running=True, turn_id="t", watched=True)
+        outbox: asyncio.Queue[Any] = asyncio.Queue(maxsize=4)
+        outbox.put_nowait("x")
+        outbox.put_nowait("y")
+        await chat._hand_over(handle, outbox, frame)  # dropped: half full
+        await chat._hand_over(handle, outbox, done)  # kept
+        assert outbox.qsize() == 3 and handle.watched is True
+
+
+class TestApprovalCancelled:
+    async def test_a_cancelled_wait_closes_the_request(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        from fim_one.core.agent.hooks import HookContext, HookPoint
+        from fim_one.core.assembly.confirmation import ApprovalGateHook
+
+        async def _requires(ctx: Any) -> bool:
+            return True
+
+        hook = ApprovalGateHook(session_factory=AsyncMock(), requires_confirmation_fn=_requires)
+        waiting = asyncio.Event()
+
+        async def _wait(*a: Any, **k: Any) -> str:
+            waiting.set()
+            await asyncio.sleep(10)
+            return "approve"
+
+        service: Any = SimpleNamespace(
+            request=AsyncMock(return_value=SimpleNamespace(id="req-1", mode="inline")),
+            wait=_wait,
+            _mark_expired=AsyncMock(),
+        )
+        setattr(hook, "_service", service)
+        ctx = HookContext(hook_point=HookPoint.PRE_TOOL_USE, tool_name="pay", tool_args={}, user_id="u")
+        task = asyncio.create_task(hook.execute(ctx))
+        await waiting.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        service._mark_expired.assert_awaited_once_with("req-1")

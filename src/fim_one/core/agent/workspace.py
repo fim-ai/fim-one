@@ -209,16 +209,13 @@ class AgentWorkspace:
             return ToolOutputInlineNotice(
                 shown_chars=len(excerpt), total_chars=len(output)
             ).render(excerpt)
-        # The banner leads and is imperative on purpose: weaker models kept
-        # ignoring a trailing "was saved" note and re-fetched the same data
-        # page by page for a dozen iterations instead of reading the file.
-        return (
-            f"[TRUNCATED PREVIEW — the COMPLETE output ({len(output)} chars) "
-            f"is already saved to {uri}. Do NOT re-run this call and do NOT "
-            "re-fetch the same data in smaller pieces; call "
-            f"read_workspace_file on {uri} to get the rest.]\n\n"
-            f"{preview}"
-        )
+        from fim_one.core.agent.context.tool_notices import ToolOutputSavedNotice
+
+        return ToolOutputSavedNotice(
+            uri=uri,
+            total_chars=len(output),
+            saved_chars=min(len(output), MAX_OFFLOAD_CHARS) if MAX_OFFLOAD_CHARS > 0 else len(output),
+        ).render(preview)
 
     # ------------------------------------------------------------------
     # Transcript snapshots

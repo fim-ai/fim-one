@@ -56,6 +56,8 @@ class StepResult:
             cut or saved to the workspace for the model.
         cancelled: Whether the call was cancelled, or not run, because
             another call of its step failed.
+        stops_step: Whether the failure stops the rest of the step when the
+            agent's failure policy is ``cancel``.
     """
 
     action: Action
@@ -68,6 +70,9 @@ class StepResult:
     timed_out: bool = False
     result_chars: int | None = None
     cancelled: bool = False
+    # Whether this failure stops the step under the ``cancel`` policy: the
+    # call raised, timed out, or its approval was refused. Not an event field.
+    stops_step: bool = False
 
     def run_fields(self) -> dict[str, Any]:
         """How the call ran, for its ``tool.finished`` event (only what is known)."""

@@ -249,6 +249,22 @@ def _sse(event: str, data: Any) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
+def _progress_has_room(queue: asyncio.Queue[Any]) -> bool:
+    """Whether a tool's progress frame may go on *queue*: only while it is
+    less than half full, so progress never takes the room a call's start
+    or end needs."""
+    return queue.maxsize <= 0 or queue.qsize() < queue.maxsize // 2
+
+
+def _is_progress_frame(item: Any) -> bool:
+    """Whether *item* is the stream frame of a tool's progress report."""
+    return (
+        isinstance(item, str)
+        and (item.startswith("event: step\n") or item.startswith("event: step_progress\n"))
+        and '"status": "progress"' in item
+    )
+
+
 def _next_cursor(sse_events: list[dict[str, Any]]) -> int:
     """Return the next monotonic cursor for the given sse_events list.
 
@@ -1764,6 +1780,10 @@ async def _hand_over(
             await _wait_for_read(handle)
         finally:
             handle.waiting_since = None
+        return
+    if _is_progress_frame(item) and not _progress_has_room(outbox):
+        # Progress is dropped first: a slow reader keeps the frames that
+        # say a call started and ended.
         return
     try:
         outbox.put_nowait(item)
@@ -4405,10 +4425,8 @@ async def _react_turn_metered(
                 progress_recorder = _turn_recorder(sse_events)
                 if progress_recorder is not None:
                     progress_recorder.observe_sse("step", progress_payload)
-                try:
+                if _progress_has_room(progress_queue):
                     progress_queue.put_nowait(_sse("step", progress_payload))
-                except asyncio.QueueFull:
-                    logger.warning("SSE progress queue full, dropping event")
                 return
 
             # -- Tool call lifecycle --
@@ -5669,8 +5687,10 @@ async def _dag_turn_metered(
                 progress_recorder = _turn_recorder(sse_events)
                 if progress_recorder is not None:
                     progress_recorder.observe_sse("step_progress", step_payload)
-            else:
-                _append_event(sse_events, "step_progress", step_payload)
+                if _progress_has_room(progress_queue):
+                    progress_queue.put_nowait(_sse("step_progress", step_payload))
+                return
+            _append_event(sse_events, "step_progress", step_payload)
             try:
                 progress_queue.put_nowait(_sse("step_progress", step_payload))
             except asyncio.QueueFull:
