@@ -52,6 +52,7 @@ export function OrgReviewWebhookSheet({ open, onClose, org }: OrgReviewWebhookSh
   const [rotate, setRotate] = useState(false)
   const [urlError, setUrlError] = useState<string | null>(null)
   const [secret, setSecret] = useState<string | null>(null)
+  const [secretByOther, setSecretByOther] = useState(false)
   const [saving, setSaving] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
@@ -65,6 +66,7 @@ export function OrgReviewWebhookSheet({ open, onClose, org }: OrgReviewWebhookSh
     setRotate(false)
     setUrlError(null)
     setSecret(null)
+    setSecretByOther(false)
     let cancelled = false
     reviewWebhookApi
       .get(org.id)
@@ -95,6 +97,7 @@ export function OrgReviewWebhookSheet({ open, onClose, org }: OrgReviewWebhookSh
       const saved = await reviewWebhookApi.save(org.id, { url: url.trim(), rotate_secret: rotate })
       setView(saved)
       setSecret(saved.secret ?? null)
+      setSecretByOther(!!saved.secret_made_by_other)
       setUrl("")
       setRotate(false)
       toast.success(t("reviewWebhookSaved"))
@@ -154,6 +157,14 @@ export function OrgReviewWebhookSheet({ open, onClose, org }: OrgReviewWebhookSh
                     <p>{t("reviewWebhookRotateHint")}</p>
                   </div>
                 )}
+
+                {secretByOther && view.configured_by && (
+                  <p className="rounded-md border border-amber-400/40 bg-amber-50/40 p-2 text-xs dark:bg-amber-950/20">
+                    {t("reviewWebhookSecretByOther", { name: view.configured_by })}
+                  </p>
+                )}
+
+                <p className="text-xs text-muted-foreground">{t("reviewWebhookPendingBefore")}</p>
 
                 <div className="space-y-1.5">
                   <Label htmlFor="review-webhook-url">

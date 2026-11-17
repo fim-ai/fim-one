@@ -387,3 +387,81 @@ async def test_the_secret_lapses_when_its_reviewer_may_no_longer_review(
     assert await _status(agent.id) == "pending_review"
     view = (await usage.call("GET", f"/api/orgs/{org.id}/reviews/webhook", by=alice)).json()
     assert view["data"]["configured_by"] == "carol"
+
+
+async def test_changing_only_the_address_does_not_revive_a_leavers_secret(
+    usage: Usage, outbox: list[httpx.Request]  # noqa: F811
+) -> None:
+    alice, bob, org, agent = await _setup(usage)
+    carol = await usage.user("carol")
+    async with create_session() as db:
+        db.add(OrgMembership(id=str(uuid.uuid4()), org_id=org.id, user_id=carol.id, role="admin"))
+        await db.commit()
+    old_secret = (
+        await usage.call(
+            "PUT", f"/api/orgs/{org.id}/reviews/webhook", by=carol, json={"url": HOOK}
+        )
+    ).json()["data"]["secret"]
+    async with create_session() as db:
+        await db.execute(delete(OrgMembership).where(OrgMembership.user_id == carol.id))
+        await db.commit()
+    moved = (
+        await usage.call(
+            "PUT", f"/api/orgs/{org.id}/reviews/webhook", by=alice,
+            json={"url": "https://reviews.example.test/other"},
+        )
+    ).json()["data"]
+    assert "secret" not in moved
+    assert (moved["configured_by"], moved["secret_made_by_other"]) == ("carol", True)
+    await usage.call(
+        "POST", f"/api/agents/{agent.id}/publish", by=bob,
+        json={"scope": "org", "org_id": org.id},
+    )
+    await usage.settle()
+    decision = {
+        "delivery_id": _delivery(outbox, agent.id),
+        "resource_type": "agent",
+        "resource_id": agent.id,
+        "decision": "approve",
+    }
+    await usage.call(
+        "POST", f"/api/review-callbacks/{org.id}", expect=401, **_signed(old_secret, decision)
+    )
+    assert await _status(agent.id) == "pending_review"
+    rotated = (
+        await usage.call(
+            "PUT", f"/api/orgs/{org.id}/reviews/webhook", by=alice,
+            json={"url": HOOK, "rotate_secret": True},
+        )
+    ).json()["data"]
+    assert (rotated["configured_by"], rotated["secret_made_by_other"]) == ("alice", False)
+    await usage.call(
+        "POST", f"/api/review-callbacks/{org.id}", expect=401, **_signed(old_secret, decision)
+    )
+    await usage.call(
+        "POST", f"/api/review-callbacks/{org.id}", **_signed(rotated["secret"], decision)
+    )
+    assert await _status(agent.id) == "approved"
+
+
+async def test_deleting_a_resource_drops_its_review_requests(
+    usage: Usage, outbox: list[httpx.Request]  # noqa: F811
+) -> None:
+    from fim_one.db.models.review_webhook_delivery import ReviewWebhookDelivery
+
+    _alice, bob, _org, agent, _secret = await _published(usage, outbox)
+    async with create_session() as db:
+        before = (
+            await db.execute(
+                select(ReviewWebhookDelivery).where(ReviewWebhookDelivery.resource_id == agent.id)
+            )
+        ).scalars().all()
+    assert len(before) == 1
+    await usage.call("DELETE", f"/api/agents/{agent.id}", by=bob)
+    async with create_session() as db:
+        after = (
+            await db.execute(
+                select(ReviewWebhookDelivery).where(ReviewWebhookDelivery.resource_id == agent.id)
+            )
+        ).scalars().all()
+    assert after == []

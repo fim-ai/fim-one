@@ -156,6 +156,8 @@
   "reviewWebhookCallback": "Callback address",
   "reviewWebhookCallbackHint": "POST {\"delivery_id\", \"resource_type\", \"resource_id\", \"decision\": \"approve\" | \"reject\", \"note\", \"reviewer\"} here, signed with the secret, within 5 minutes of its timestamp. delivery_id is the request's own; only the latest request of a resource is answered, once.",
   "reviewWebhookConfiguredBy": "Set up by {name} on {date}. Decisions are accepted only while this person may manage reviews in the organization.",
+  "reviewWebhookSecretByOther": "The signing secret was made by {name}. Decisions are accepted only while {name} may manage reviews; save again with a new signing secret to take it over.",
+  "reviewWebhookPendingBefore": "Resources that were already waiting for review when the webhook was set up are not sent out; review them in the portal.",
   "reviewWebhookRotateHint": "When reviewers change, save the webhook again with a new signing secret.",
   "reviewWebhookDiscardTitle": "Discard the changes?",
   "reviewWebhookDiscardDescription": "The webhook URL you entered has not been saved.",

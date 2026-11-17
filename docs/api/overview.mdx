@@ -240,6 +240,10 @@ OpenAPI (excerpt; the full schema is in the API reference):
 
 The **Tasks** page lists your workflow runs started by a schedule, a trigger key, the published API, by hand or as a batch, and your chat turns that keep running or came through the API or MCP, with their status and times. A running one can be stopped; an ended one can be retried, which submits it again (the same inputs, or the same message as a background turn in the same conversation). `GET /api/tasks?group=scheduled|webhook|async`, `POST /api/tasks/{id}/stop` and `POST /api/tasks/{id}/retry` (signed-in sessions).
 
+### Review webhook
+
+An organization's reviewers can send publish requests that need review to an outside approval system (Settings → Organizations → Review Webhook). Each request is POSTed, signed with HMAC-SHA256 (`X-FIM-Timestamp`, `X-FIM-Signature` over `"<timestamp>." + body`), with a `delivery_id`; the system answers on the callback address with `{"delivery_id", "resource_type", "resource_id", "decision": "approve" | "reject", "note", "reviewer"}`, signed the same way. Only the latest request of a resource is answered, once, and only while the reviewer who made the signing secret may still manage reviews; changing only the address keeps the secret and its maker, so make a new secret when reviewers change. Resources that were already waiting for review when the webhook was set up are not sent out: review them in the portal.
+
 ## Business References
 
 A system that embeds FIM One can tag each conversation with the id of the business object it is about, such as a contract number or a ticket id, and later reopen the latest conversation for that object.

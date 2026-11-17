@@ -3165,6 +3165,8 @@ export interface ReviewWebhookView {
   callback_url: string
   configured_by: string | null
   configured_at: string | null
+  /** After a save that kept a secret someone else made. */
+  secret_made_by_other?: boolean
   /** Returned once, when a secret is made. */
   secret?: string
 }

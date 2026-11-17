@@ -418,9 +418,12 @@ async def put_review_webhook(
     if body.rotate_secret or not org.review_webhook_secret:
         secret = new_secret()
         org.review_webhook_secret = secret
+        # Whoever made the secret is the reviewer the callbacks are trusted
+        # for. Changing only the address leaves both as they are: a secret
+        # made by someone who has since left stays refused until rotated.
+        org.review_webhook_configured_by = current_user.id
+        org.review_webhook_configured_at = datetime.now(UTC)
     org.review_webhook_url = url
-    org.review_webhook_configured_by = current_user.id
-    org.review_webhook_configured_at = datetime.now(UTC)
     await audit.record(
         actions.ORG_UPDATE,
         actor=audit.actor_of(current_user),
@@ -435,7 +438,12 @@ async def put_review_webhook(
         db=db,
     )
     await db.commit()
-    return ApiResponse(data=await _webhook_view(org, db, secret))
+    view = await _webhook_view(org, db, secret)
+    # The secret still belongs to someone else: said, not forced.
+    view["secret_made_by_other"] = (
+        secret is None and org.review_webhook_configured_by != current_user.id
+    )
+    return ApiResponse(data=view)
 
 
 @router.delete("/webhook", response_model=ApiResponse)
