@@ -23,7 +23,13 @@ import { cn } from "@/lib/utils"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StaggerOnce, StaggerItem } from "@/components/ui/fade-in"
 import { apiFetch } from "@/lib/api"
-import { getApiBaseUrl, ACCESS_TOKEN_KEY } from "@/lib/constants"
+import {
+  HtmlArtifactFrame,
+  OfficeArtifactPreview,
+  fetchArtifact,
+  isOfficePreviewable,
+  openArtifactLink,
+} from "@/components/artifacts/artifact-rich-preview"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -81,21 +87,13 @@ function getFilter(mime: string): FilterType {
 }
 
 async function fetchArtifactBlob(url: string): Promise<string> {
-  const token = typeof window !== "undefined" ? localStorage.getItem(ACCESS_TOKEN_KEY) : null
-  const headers: Record<string, string> = {}
-  if (token) headers["Authorization"] = `Bearer ${token}`
-  const res = await fetch(`${getApiBaseUrl()}${url}`, { headers })
-  if (!res.ok) throw new Error(`Failed to fetch: ${res.status}`)
+  const res = await fetchArtifact(url)
   const blob = await res.blob()
   return URL.createObjectURL(blob)
 }
 
 async function fetchArtifactText(url: string): Promise<string> {
-  const token = typeof window !== "undefined" ? localStorage.getItem(ACCESS_TOKEN_KEY) : null
-  const headers: Record<string, string> = {}
-  if (token) headers["Authorization"] = `Bearer ${token}`
-  const res = await fetch(`${getApiBaseUrl()}${url}`, { headers })
-  if (!res.ok) throw new Error(`Failed to fetch: ${res.status}`)
+  const res = await fetchArtifact(url)
   return res.text()
 }
 
@@ -127,7 +125,7 @@ async function downloadArtifact(artifact: ArtifactItem) {
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
   } catch {
-    window.open(`${getApiBaseUrl()}${artifact.url}`, "_blank")
+    openArtifactLink(artifact.url).catch(() => {})
   }
 }
 
@@ -234,7 +232,8 @@ function PreviewPanel({
   const filter = getFilter(artifact.mime_type)
   const isText = isTextPreviewable(artifact.mime_type, artifact.name)
   const isMarkdown = isMarkdownFile(artifact.name, artifact.mime_type)
-  const needsBlob = filter === "images" || filter === "html"
+  const isOffice = isOfficePreviewable(artifact.name)
+  const needsBlob = filter === "images"
 
   useEffect(() => {
     setBlobUrl(null)
@@ -311,13 +310,10 @@ function PreviewPanel({
               className="max-w-full rounded object-contain"
             />
           </div>
-        ) : filter === "html" && blobUrl ? (
-          <iframe
-            src={blobUrl}
-            sandbox="allow-scripts"
-            className="h-full min-h-[400px] w-full rounded border border-border"
-            title={artifact.name}
-          />
+        ) : filter === "html" ? (
+          <HtmlArtifactFrame url={artifact.url} name={artifact.name} />
+        ) : isOffice ? (
+          <OfficeArtifactPreview url={artifact.url} />
         ) : isText && isMarkdown && textContent !== null ? (
           <MarkdownContent content={textContent} />
         ) : isText && highlightedHtml !== null ? (

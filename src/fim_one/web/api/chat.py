@@ -2628,7 +2628,9 @@ async def _resolve_tools(
 
         if _skills_on:
             _all_skill_ids = await _resolve_user_skill_ids(user_id)
-            if _all_skill_ids and get_skill_tool_mode(agent_cfg) != "inline":
+            # Registered in inline mode too: inline content is capped, and
+            # read_skill serves the rest and the attached files.
+            if _all_skill_ids:
                 from fim_one.core.tool.builtin.read_skill import ReadSkillTool
 
                 tools.register(
@@ -2959,66 +2961,66 @@ def _kb_system_hint(agent_cfg: dict[str, Any]) -> str:
     return hint
 
 
-async def _resolve_skill_stubs(skill_ids: list[str]) -> str:
-    """Return a compact stub block for all bound skills."""
+async def _resolve_skill_stubs(skill_ids: list[str], user_id: str) -> str:
+    """Return a compact stub block for the skills *user_id* gets."""
+    from fim_one.core.agent.context import SkillCatalog
+    from fim_one.core.skills.runtime import skill_views
     from fim_one.db import create_session
-    from fim_one.db.models.skill import Skill
 
     try:
         async with create_session() as session:
-            result = await session.execute(
-                sa_select(Skill.name, Skill.description).where(
-                    Skill.id.in_(skill_ids),
-                    Skill.is_active == True,  # noqa: E712
-                )
-            )
-            rows = result.all()
-        if not rows:
-            return ""
-        lines = [
-            "\n\n## Available Skills",
-            "Call read_skill(name) to load full content before executing any of these:",
-        ]
-        for name, desc in rows:
-            if desc and len(desc) > _SKILL_STUB_DESC_LEN:
-                desc = desc[: _SKILL_STUB_DESC_LEN - 3] + "..."
-            stub = f"- **{name}**" + (f": {desc}" if desc else "")
-            lines.append(stub)
-        return "\n".join(lines)
+            views = await skill_views(session, skill_ids, user_id)
+        return SkillCatalog(views, desc_chars=_SKILL_STUB_DESC_LEN).render()
     except Exception:
+        logger.warning("Failed to resolve skill stubs", exc_info=True)
         return ""
 
 
 async def _resolve_skill_descriptors(
     skill_ids: list[str],
+    user_id: str,
 ) -> list[dict[str, str]]:
-    """Return ``[{"name": ..., "description": ...}]`` for planner skill discovery."""
+    """Return ``[{"name": ..., "description": ...}]`` for planner skill discovery.
+
+    Capped like the skill catalog: at most ``CATALOG_MAX_SKILLS`` skills and
+    ``CATALOG_TOTAL_CHARS`` characters, descriptions cut to ``CATALOG_DESC_CHARS``.
+    """
+    from fim_one.core.agent.context.skills import (
+        CATALOG_DESC_CHARS,
+        CATALOG_MAX_SKILLS,
+        CATALOG_TOTAL_CHARS,
+    )
+    from fim_one.core.skills.runtime import skill_views
     from fim_one.db import create_session
-    from fim_one.db.models.skill import Skill
 
     try:
         async with create_session() as session:
-            result = await session.execute(
-                sa_select(Skill.name, Skill.description).where(
-                    Skill.id.in_(skill_ids),
-                    Skill.is_active == True,  # noqa: E712
-                )
-            )
-            return [{"name": name, "description": desc or ""} for name, desc in result.all()]
+            views = await skill_views(session, skill_ids, user_id)
+        out: list[dict[str, str]] = []
+        used = 0
+        for v in views[:CATALOG_MAX_SKILLS]:
+            item = {"name": v.name[:200], "description": (v.description or "")[:CATALOG_DESC_CHARS]}
+            used += len(item["name"]) + len(item["description"]) + 8
+            if used > CATALOG_TOTAL_CHARS:
+                break
+            out.append(item)
+        return out
     except Exception:
         logger.warning("Failed to resolve skill descriptors", exc_info=True)
         return []
 
 
 async def _resolve_user_skill_ids(user_id: str) -> list[str]:
-    """Fetch all active, visible skill IDs for a user (own + org + subscribed).
+    """Fetch the skill IDs a user may use (own + org + subscribed, every switch on).
 
     Returns ``[]`` while the Skills module is shelved, so no caller can
     advertise skills (prompt stubs or inline content) that the disabled
-    module's ``read_skill`` tool is not there to serve.
+    module's ``read_skill`` tool is not there to serve. The platform,
+    organization and personal switches are decided in
+    :mod:`fim_one.core.skills.runtime`.
     """
+    from fim_one.core.skills.runtime import usable_skill_ids
     from fim_one.db import create_session
-    from fim_one.db.models.skill import Skill
     from fim_one.web.services.feature_flags import (
         SETTING_FEATURE_SKILLS,
         is_feature_enabled,
@@ -3028,10 +3030,7 @@ async def _resolve_user_skill_ids(user_id: str) -> list[str]:
         async with create_session() as session:
             if not await is_feature_enabled(session, SETTING_FEATURE_SKILLS):
                 return []
-            rows = await list_usable(
-                session, _use_context(user_id, None), ResourceKind.SKILL, columns=(Skill.id,)
-            )
-            return [row[0] for row in rows]
+            return await usable_skill_ids(session, _use_context(user_id, None))
     except Exception:
         logger.warning("Failed to resolve user skill IDs", exc_info=True)
         return []
@@ -3149,39 +3148,18 @@ def get_skill_tool_mode(agent_cfg: dict[str, Any] | None = None) -> str:
     return "progressive"
 
 
-async def _resolve_skill_inline(skill_ids: list[str]) -> str:
-    """Return full skill content for inline injection into system prompt."""
+async def _resolve_skill_inline(skill_ids: list[str], user_id: str) -> str:
+    """Return the skills' content for inline injection into the system prompt (capped)."""
+    from fim_one.core.agent.context import SkillInline
+    from fim_one.core.skills.runtime import skill_views
     from fim_one.db import create_session
-    from fim_one.db.models.skill import Skill
 
     try:
         async with create_session() as session:
-            result = await session.execute(
-                sa_select(Skill).where(
-                    Skill.id.in_(skill_ids),
-                    Skill.is_active == True,  # noqa: E712
-                )
-            )
-            skills = result.scalars().all()
-        if not skills:
-            return ""
-        parts = ["\n\n## Skills (inline)"]
-        for skill in skills:
-            parts.append(f"\n### {skill.name}")
-            if skill.description:
-                parts.append(skill.description)
-            parts.append(skill.content or "")
-            if skill.script and skill.script_type:
-                parts.append(f"\n```{skill.script_type}\n{skill.script}\n```")
-            if skill.resource_refs:
-                parts.append("\nResource References:")
-                for ref in skill.resource_refs:
-                    alias = ref.get("alias", "")
-                    rtype = ref.get("type", "unknown")
-                    rname = ref.get("name", "")
-                    parts.append(f'- {alias}: {rtype} "{rname}"')
-        return "\n".join(parts)
+            views = await skill_views(session, skill_ids, user_id)
+        return SkillInline(views).render()
     except Exception:
+        logger.warning("Failed to resolve inline skills", exc_info=True)
         return ""
 
 
@@ -4073,9 +4051,9 @@ async def _react_turn_metered(
     if _react_skill_ids:
         _skill_mode = get_skill_tool_mode(agent_cfg)
         if _skill_mode == "inline":
-            _skill_block = await _resolve_skill_inline(_react_skill_ids)
+            _skill_block = await _resolve_skill_inline(_react_skill_ids, current_user_id)
         else:
-            _skill_block = await _resolve_skill_stubs(_react_skill_ids)
+            _skill_block = await _resolve_skill_stubs(_react_skill_ids, current_user_id)
         if _skill_block:
             extra_instructions = (extra_instructions or "") + _skill_block
 
@@ -5461,13 +5439,13 @@ async def _dag_turn_metered(
     if _dag_skill_ids:
         _skill_mode = get_skill_tool_mode(agent_cfg)
         if _skill_mode == "inline":
-            _skill_block = await _resolve_skill_inline(_dag_skill_ids)
+            _skill_block = await _resolve_skill_inline(_dag_skill_ids, current_user_id)
         else:
-            _skill_block = await _resolve_skill_stubs(_dag_skill_ids)
+            _skill_block = await _resolve_skill_stubs(_dag_skill_ids, current_user_id)
         if _skill_block:
             extra_instructions = (extra_instructions or "") + _skill_block
         # Also resolve compact descriptors for planner skill discovery.
-        _dag_skill_descs = await _resolve_skill_descriptors(_dag_skill_ids)
+        _dag_skill_descs = await _resolve_skill_descriptors(_dag_skill_ids, current_user_id)
 
     # Inject workflow stubs — static recipes, the deterministic twin of skills
     _dag_workflow_ids = (

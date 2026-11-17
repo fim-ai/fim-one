@@ -68,6 +68,8 @@ Rows that are not reached by the ORM cascade and are deleted explicitly:
 | knowledge base search records | `kb_retrieval_events` of the user's knowledge bases (they hold search text) | `DELETE`, and `ON DELETE CASCADE` from `knowledge_bases` |
 | knowledge base overviews | `kb_overviews` of the user's knowledge bases | `DELETE`, and `ON DELETE CASCADE` from `knowledge_bases` |
 | agent versions | `agent_versions` of the user's agents (they hold the instructions) | `DELETE`, and `ON DELETE CASCADE` from `agents` |
+| skill versions and files | `skill_versions`, `skill_blobs`, `skill_org_settings` of the user's skills | `DELETE`, and `ON DELETE CASCADE` from `skills` |
+| skill organization switches | `skill_org_settings.updated_by` of switches the user set | `UPDATE … SET updated_by = NULL`, and `ON DELETE SET NULL` |
 | chat turn records | `chat_turn_runs` of the user (a running turn in this process is stopped too) | `DELETE`, and `ON DELETE CASCADE` from `users` and `conversations` |
 | embed grants | `embed_grants` of the account (the host system's id for the person) | `DELETE`, and `ON DELETE CASCADE` from `users` |
 | workspace and group members | `org_unit_members` of the account | `DELETE`, and `ON DELETE CASCADE` from `users` |

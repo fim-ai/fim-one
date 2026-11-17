@@ -253,6 +253,11 @@ _EMBED_ROUTES: tuple[tuple[str, str], ...] = (
     ("POST", "/api/embed/conversations"),
     ("GET", "/api/embed/conversations/latest"),
     ("GET", "/api/embed/conversations/{conversation_id}"),
+    # Files the agent produced in one of the session's conversations
+    # (checked against the session in ``web/api/artifacts.py``).
+    ("GET", "/api/conversations/{conversation_id}/artifacts/{artifact_id}"),
+    ("GET", "/api/conversations/{conversation_id}/artifacts/{artifact_id}/preview"),
+    ("POST", "/api/conversations/{conversation_id}/artifacts/{artifact_id}/link"),
 )
 
 

@@ -20,5 +20,8 @@
   "page": "Page",
   "of": "of",
   "previousPage": "Previous page",
-  "nextPage": "Next page"
+  "nextPage": "Next page",
+  "previewUnavailable": "This file cannot be previewed. Download it to open it.",
+  "officePreviewNote": "Text preview: layout, styles and embedded charts are not shown. Download the file for the original.",
+  "previewTruncated": "The preview is cut short; download the file for the rest."
 }

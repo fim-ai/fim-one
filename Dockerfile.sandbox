@@ -34,6 +34,9 @@ RUN pip install --no-cache-dir \
     pandas \
     openpyxl \
     xlsxwriter \
+    # Office deliverables (Word, PowerPoint)
+    python-docx \
+    python-pptx \
     # Web / parsing
     beautifulsoup4 \
     lxml \

@@ -272,7 +272,20 @@ class TestArtifactDownloadIds:
             artifacts, "_artifacts_dir", lambda cid: uploads / "conversations" / cid / "artifacts"
         )
 
+        # Who may read is checked elsewhere (tests/test_artifact_access.py);
+        # here every caller passes, so only the id checks decide.
+        async def _anyone(*_args: object, **_kwargs: object) -> tuple[str, None]:
+            return "u1", None
+
+        async def _no_db() -> AsyncIterator[None]:
+            yield None
+
+        monkeypatch.setattr(artifacts, "_authorize", _anyone)
+
         app = FastAPI()
+        from fim_one.db import get_session
+
+        app.dependency_overrides[get_session] = _no_db
         app.include_router(artifacts.router)
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
             assert (await c.get("/api/conversations/c1/artifacts/abc")).status_code == 200

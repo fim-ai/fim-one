@@ -201,6 +201,10 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("POST", "/api/admin/skills/batch-toggle"): ("skill.admin_batch_toggle",),
     ("DELETE", "/api/admin/skills/{skill_id}"): ("skill.admin_delete",),
     ("PATCH", "/api/admin/skills/{skill_id}/active"): ("skill.admin_disable", "skill.admin_enable"),
+    ("PATCH", "/api/admin/skills/{skill_id}/platform"): (
+        "skill.platform_disable",
+        "skill.platform_enable",
+    ),
     ("DELETE", "/api/admin/storage/orphaned"): ("storage.cleanup_orphaned",),
     ("DELETE", "/api/admin/storage/user/{user_id}"): ("storage.clear_user",),
     ("POST", "/api/admin/system/billing/activate"): ("billing.activate",),
@@ -388,6 +392,11 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("POST", "/api/skills/{skill_id}/publish"): ("review_log:submitted", "org.resource_scope_change"),
     ("POST", "/api/skills/{skill_id}/resubmit"): ("review_log:resubmitted",),
     ("POST", "/api/skills/{skill_id}/toggle"): ("skill.update",),
+    ("POST", "/api/skills/upload"): ("skill.create",),
+    ("POST", "/api/skills/{skill_id}/upload"): ("skill.update",),
+    ("POST", "/api/skills/{skill_id}/versions/{version_number}/restore"): ("skill.update",),
+    ("PUT", "/api/skills/{skill_id}/rollout"): ("skill.update",),
+    ("PUT", "/api/orgs/{org_id}/skills/{skill_id}"): ("skill.update",),
     ("POST", "/api/skills/{skill_id}/unpublish"): (
         "review_log:unpublished",
         "skill.unpublish_by_admin",
@@ -537,6 +546,7 @@ EXEMPT: dict[Route, str] = {
     # browser to the provider. The sign-in is recorded when it comes back.
     ("POST", "/api/auth/sso/{provider_id}/authorize"): SESSION,
     ("POST", "/api/chat/ticket"): SESSION,
+    ("POST", "/api/conversations/{conversation_id}/artifacts/{artifact_id}/link"): SESSION,
     # payment_redirect
     ("POST", "/api/billing/checkout"): PAYMENT_REDIRECT,
     ("POST", "/api/billing/portal"): PAYMENT_REDIRECT,
@@ -886,6 +896,7 @@ UNRECORDED_SCRIPTS = ("scripts/seed_workflow_examples.py", "scripts/smoke_feishu
 # listed action (``test_route_proofs.py``).
 PROOF_TESTS = (
     "tests/test_agent_versions.py",
+    "tests/test_skill_packages.py",
     "tests/test_alert_webhooks.py",
     "tests/test_asset_bundle.py",
     "tests/test_audit_account.py",

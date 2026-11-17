@@ -111,6 +111,7 @@ from .api.eval_runs import router as eval_runs_router
 from .api.dashboard import router as dashboard_router
 from .api.market import router as market_router
 from .api.skills import router as skills_router
+from .api.org_skills import router as org_skills_router
 from .api.skill_templates import router as skill_templates_router
 from .api.workflows import router as workflows_router
 from .api.workflow_templates import (
@@ -730,6 +731,7 @@ def create_app() -> FastAPI:
     app.include_router(dashboard_router)
     app.include_router(market_router)
     app.include_router(skills_router)
+    app.include_router(org_skills_router)
     app.include_router(skill_templates_router)
     app.include_router(workflows_router)
     app.include_router(workflow_templates_router)

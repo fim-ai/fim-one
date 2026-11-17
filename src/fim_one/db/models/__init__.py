@@ -46,7 +46,7 @@ from .oauth_token import OAuthToken
 from .organization import Organization, OrgMembership
 from .org_token import OrgToken
 from .sensitive_word import SensitiveWord
-from .skill import Skill
+from .skill import Skill, SkillBlob, SkillOrgSetting, SkillVersion
 from .system_setting import SystemSetting
 from .usage_ledger import UsageLedger
 from .user import User
@@ -101,6 +101,9 @@ __all__ = [
     "SchemaColumn",
     "SensitiveWord",
     "Skill",
+    "SkillBlob",
+    "SkillOrgSetting",
+    "SkillVersion",
     "StripeWebhookEvent",
     "Subscription",
     "SystemSetting",

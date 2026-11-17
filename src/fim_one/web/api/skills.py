@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import math
 from datetime import UTC, datetime
+from typing import Any
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
+from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,10 +24,21 @@ from fim_one.web.audit_events import (
 from fim_one.web.auth import get_current_user, get_user_org_ids
 from fim_one.web.platform import MARKET_ORG_ID, is_market_org
 from fim_one.db.models import User
-from fim_one.db.models.skill import Skill
+from fim_one.core.skills.package import MAX_ARCHIVE_BYTES, PackageError, SkillPackage, parse_package
+from fim_one.db.models.skill import Skill, SkillBlob, SkillVersion
 from fim_one.db.models.resource_subscription import ResourceSubscription
 from fim_one.web.schemas.common import ApiResponse, PaginatedResponse, PublishRequest
-from fim_one.web.schemas.skill import SkillCreate, SkillForkRequest, SkillResponse, SkillUpdate
+from fim_one.web.schemas.skill import (
+    SkillCreate,
+    SkillForkRequest,
+    SkillResponse,
+    SkillRolloutRequest,
+    SkillUpdate,
+    SkillVersionDetail,
+    SkillVersionDiff,
+    SkillVersionSummary,
+)
+from fim_one.web.services import skill_versions
 from fim_one.web.visibility import build_visibility_filter
 from fim_one.web.services.feature_flags import require_skills_enabled
 
@@ -78,6 +92,10 @@ def _skill_to_response(skill: Skill, *, is_owner: bool) -> SkillResponse:
         ),
         review_note=getattr(skill, "review_note", None),
         resource_refs=getattr(skill, "resource_refs", None),
+        files=skill.files if is_owner else None,
+        canary_version=skill.canary_version if is_owner else None,
+        canary_percent=(skill.canary_percent or 0) if is_owner else 0,
+        platform_enabled=bool(skill.platform_enabled),
         created_at=skill.created_at.isoformat() if skill.created_at else "",
         updated_at=skill.updated_at.isoformat() if skill.updated_at else None,
     )
@@ -98,6 +116,23 @@ async def _get_owned_skill(
     return skill
 
 
+async def _get_reviewable_skill(skill_id: str, user: User, db: AsyncSession) -> Skill:
+    """A skill the user owns, or may review: a platform administrator, or a member
+    holding ``reviews.manage`` in the organization it is published to."""
+    skill = (await db.execute(select(Skill).where(Skill.id == skill_id))).scalar_one_or_none()
+    if skill is None:
+        raise AppError("skill_not_found", status_code=404)
+    if skill.user_id == user.id or user.is_admin:
+        return skill
+    if skill.org_id and not is_market_org(skill.org_id):
+        from fim_one.core import org_permissions as perms
+        from fim_one.web.auth import user_has_org_permission
+
+        if await user_has_org_permission(skill.org_id, user, db, perms.REVIEWS_MANAGE):
+            return skill
+    raise AppError("skill_not_found", status_code=404)
+
+
 async def _get_accessible_skill(
     skill_id: str,
     user_id: str,
@@ -113,6 +148,71 @@ async def _get_accessible_skill(
     if skill is None:
         raise AppError("skill_not_found", status_code=404)
     return skill
+
+
+async def _apply_content(
+    skill: Skill,
+    update_data: dict[str, Any],
+    current_user: User,
+    db: AsyncSession,
+    *,
+    source: str = skill_versions.SOURCE_UPDATE,
+    restored_from: int | None = None,
+) -> bool:
+    """Apply *update_data* to *skill*, keep a version, record it.
+
+    Returns whether the change sent a published skill back to review. The
+    caller commits.
+    """
+    before = snapshot(skill, SKILL_AUDITED_FIELDS)
+    before_version = skill_versions.skill_snapshot(skill)
+    for field, value in update_data.items():
+        setattr(skill, field, value)
+
+    reverted = False
+    if update_data.keys() - {"is_active"}:
+        from fim_one.web.publish_review import check_edit_revert
+
+        reverted = await check_edit_revert(skill, db)
+        await skill_versions.record_version(
+            db, skill, source=source, before=before_version, restored_from=restored_from
+        )
+    if restored_from is not None or source == skill_versions.SOURCE_UPLOAD:
+        # A restore or a package replaces what the skill does: always on the record.
+        await record_resource(
+            db, current_user, actions.SKILL_UPDATE, "skill", skill,
+            detail=(
+                f"restored version {restored_from}"
+                if restored_from is not None
+                else "uploaded a package"
+            ),
+        )
+    else:
+        await record_resource_change(
+            db, current_user, actions.SKILL_UPDATE, "skill", skill, before
+        )
+    return reverted
+
+
+async def _read_package(file: UploadFile) -> SkillPackage:
+    data = await file.read(MAX_ARCHIVE_BYTES + 1)
+    try:
+        return parse_package(data)
+    except PackageError as exc:
+        raise AppError(
+            "skill_package_invalid", status_code=400, detail=f"{exc.code}: {exc.detail}"
+        ) from exc
+
+
+def _package_values(package: SkillPackage, manifest: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "name": package.name,
+        "description": package.description,
+        "content": package.body,
+        "script": None,
+        "script_type": None,
+        "files": manifest or None,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -143,6 +243,8 @@ async def create_skill(
         status="draft",
     )
     db.add(skill)
+    await db.flush()
+    await skill_versions.record_version(db, skill, source=skill_versions.SOURCE_CREATE)
     await record_resource(db, current_user, actions.SKILL_CREATE, "skill", skill)
     await db.commit()
     result = await db.execute(select(Skill).where(Skill.id == skill.id))
@@ -230,22 +332,8 @@ async def update_skill(
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> ApiResponse:
     skill = await _get_owned_skill(skill_id, current_user.id, db)
-    before = snapshot(skill, SKILL_AUDITED_FIELDS)
-
-    update_data = body.model_dump(exclude_unset=True)
-    for field, value in update_data.items():
-        setattr(skill, field, value)
-
-    content_changed = bool(update_data.keys() - {"is_active"})
-    if content_changed:
-        from fim_one.web.publish_review import check_edit_revert
-
-        reverted = await check_edit_revert(skill, db)
-    else:
-        reverted = False
-
-    await record_resource_change(
-        db, current_user, actions.SKILL_UPDATE, "skill", skill, before
+    reverted = await _apply_content(
+        skill, body.model_dump(exclude_unset=True), current_user, db
     )
     await db.commit()
     result = await db.execute(select(Skill).where(Skill.id == skill.id))
@@ -306,6 +394,7 @@ async def fork_skill(
         script=source.script,
         script_type=source.script_type,
         resource_refs=source.resource_refs,
+        files=source.files,
         is_active=True,
         status="draft",
         forked_from=source.id,
@@ -314,6 +403,18 @@ async def fork_skill(
         publish_status=None,
     )
     db.add(forked)
+    await db.flush()
+    hashes = [f.get("sha256") for f in (source.files or [])]
+    if hashes:
+        for blob in (
+            await db.execute(
+                select(SkillBlob).where(SkillBlob.skill_id == source.id, SkillBlob.sha256.in_(hashes))
+            )
+        ).scalars():
+            db.add(
+                SkillBlob(skill_id=forked.id, sha256=blob.sha256, size=blob.size, content=blob.content)
+            )
+    await skill_versions.record_version(db, forked, source=skill_versions.SOURCE_COPY)
     await record_resource(
         db, current_user, actions.SKILL_CREATE, "skill", forked, detail=f"fork of {source.id}"
     )
@@ -493,3 +594,291 @@ async def toggle_skill(
     await db.commit()
     await db.refresh(skill)
     return ApiResponse(data=_skill_to_response(skill, is_owner=True).model_dump())
+
+
+# ---------------------------------------------------------------------------
+# Packages (a zip with SKILL.md and its files)
+# ---------------------------------------------------------------------------
+
+
+@router.post("/upload", response_model=ApiResponse)
+async def upload_skill_package(
+    file: UploadFile = File(...),  # noqa: B008
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Create a skill from a package; it becomes the skill's version 1."""
+    package = await _read_package(file)
+    skill = Skill(
+        user_id=current_user.id,
+        name=package.name,
+        description=package.description,
+        content=package.body,
+        is_active=True,
+        status="draft",
+    )
+    db.add(skill)
+    await db.flush()
+    skill.files = await skill_versions.store_files(db, skill.id, package.files) or None
+    await skill_versions.record_version(db, skill, source=skill_versions.SOURCE_UPLOAD)
+    await record_resource(db, current_user, actions.SKILL_CREATE, "skill", skill, detail="package")
+    await db.commit()
+    skill = (await db.execute(select(Skill).where(Skill.id == skill.id))).scalar_one()
+    return ApiResponse(data=_skill_to_response(skill, is_owner=True).model_dump())
+
+
+@router.post("/{skill_id}/upload", response_model=ApiResponse)
+async def upload_skill_version(
+    skill_id: str,
+    file: UploadFile = File(...),  # noqa: B008
+    activate: bool = Form(True),  # noqa: B008
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Upload a new version of a skill from a package.
+
+    ``activate`` (default): the package becomes the skill's content. Off:
+    it is only kept as a version, to be rolled out to some users
+    (``PUT /rollout``) or restored later.
+    """
+    skill = await _get_owned_skill(skill_id, current_user.id, db)
+    package = await _read_package(file)
+    manifest = await skill_versions.store_files(db, skill.id, package.files)
+    values = _package_values(package, manifest)
+    reverted = False
+    version_number: int | None
+    if activate:
+        reverted = await _apply_content(
+            skill, values, current_user, db, source=skill_versions.SOURCE_UPLOAD
+        )
+        version_number = await skill_versions.current_version_number(db, skill)
+    else:
+        version = await skill_versions.add_version(
+            db, skill, {**skill_versions.skill_snapshot(skill), **values},
+            source=skill_versions.SOURCE_UPLOAD,
+        )
+        version_number = version.version_number
+        await record_resource(
+            db, current_user, actions.SKILL_UPDATE, "skill", skill,
+            detail=f"uploaded version {version_number} (not activated)",
+        )
+    await db.commit()
+    skill = (await db.execute(select(Skill).where(Skill.id == skill.id))).scalar_one()
+    data = _skill_to_response(skill, is_owner=True).model_dump()
+    data["version_number"] = version_number
+    if reverted:
+        data["publish_status_reverted"] = True
+    return ApiResponse(data=data)
+
+
+@router.get("/{skill_id}/files/{path:path}")
+async def get_skill_file(
+    skill_id: str,
+    path: str,
+    version: int | None = Query(None),
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> Response:
+    """One attached file of the skill (or of one of its versions), for its owner or a reviewer."""
+    skill = await _get_reviewable_skill(skill_id, current_user, db)
+    files = skill.files or []
+    if version is not None:
+        row = await skill_versions.get_version(db, skill.id, version)
+        if row is None:
+            raise AppError("skill_version_not_found", status_code=404)
+        files = (row.snapshot or {}).get("files") or []
+    entry = next((f for f in files if f.get("path") == path), None)
+    if entry is None:
+        raise AppError("skill_file_not_found", status_code=404)
+    content = (
+        await db.execute(
+            select(SkillBlob.content).where(
+                SkillBlob.skill_id == skill.id, SkillBlob.sha256 == entry.get("sha256")
+            )
+        )
+    ).scalar_one_or_none()
+    if content is None:
+        raise AppError("skill_file_not_found", status_code=404)
+    return Response(
+        content=bytes(content),
+        media_type="application/octet-stream",
+        headers={
+            "Content-Disposition": attachment_disposition(path.rsplit("/", 1)[-1]),
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+def attachment_disposition(name: str) -> str:
+    """``Content-Disposition`` for a download: RFC 5987 ``filename*`` with an ASCII fallback."""
+    fallback = "".join(
+        ch if 32 <= ord(ch) < 127 and ch not in '"\\;' else "_" for ch in name
+    ) or "file"
+    return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(name, safe='')}"
+
+
+@router.get("/{skill_id}/review", response_model=ApiResponse)
+async def get_skill_for_review(
+    skill_id: str,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """What a reviewer approves: the content, the attached files and any rolled-out version.
+
+    For the owner, a platform administrator, or a member holding
+    ``reviews.manage`` in the organization the skill is published to.
+    Files are read with ``GET /{skill_id}/files/{path}`` (``?version=`` for
+    the rolled-out version).
+    """
+    skill = await _get_reviewable_skill(skill_id, current_user, db)
+    canary: dict[str, Any] | None = None
+    if skill.canary_version is not None and (skill.canary_percent or 0) > 0:
+        version = await skill_versions.get_version(db, skill.id, skill.canary_version)
+        if version is not None:
+            canary = {
+                "version_number": version.version_number,
+                "percent": skill.canary_percent,
+                "snapshot": version.snapshot or {},
+            }
+    return ApiResponse(
+        data={
+            **_skill_to_response(skill, is_owner=True).model_dump(),
+            "canary": canary,
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
+# Versions and rollout
+# ---------------------------------------------------------------------------
+
+
+def _version_summary(version: SkillVersion) -> SkillVersionSummary:
+    return SkillVersionSummary(
+        id=version.id,
+        version_number=version.version_number,
+        source=version.source,
+        restored_from=version.restored_from,
+        changed_fields=list(version.changed_fields or []),
+        file_count=len((version.snapshot or {}).get("files") or []),
+        created_at=version.created_at.isoformat() if version.created_at else "",
+    )
+
+
+async def _version_or_404(db: AsyncSession, skill_id: str, number: int) -> SkillVersion:
+    version = await skill_versions.get_version(db, skill_id, number)
+    if version is None:
+        raise AppError("skill_version_not_found", status_code=404)
+    return version
+
+
+@router.get("/{skill_id}/versions", response_model=ApiResponse)
+async def list_skill_versions(
+    skill_id: str,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """The kept versions of a skill of the caller's, newest first, and its rollout."""
+    skill = await _get_owned_skill(skill_id, current_user.id, db)
+    versions = list(
+        (
+            await db.execute(
+                select(SkillVersion)
+                .where(SkillVersion.skill_id == skill.id)
+                .order_by(SkillVersion.version_number.desc())
+            )
+        ).scalars()
+    )
+    return ApiResponse(
+        data={
+            "items": [_version_summary(v).model_dump() for v in versions],
+            "current_version": await skill_versions.current_version_number(db, skill),
+            "canary_version": skill.canary_version,
+            "canary_percent": skill.canary_percent or 0,
+            "max_versions": skill_versions.MAX_VERSIONS,
+        }
+    )
+
+
+@router.get("/{skill_id}/versions/{version_number}", response_model=ApiResponse)
+async def get_skill_version(
+    skill_id: str,
+    version_number: int,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    skill = await _get_owned_skill(skill_id, current_user.id, db)
+    version = await _version_or_404(db, skill.id, version_number)
+    detail = SkillVersionDetail(
+        **_version_summary(version).model_dump(),
+        snapshot=version.snapshot or {},
+        diff=[SkillVersionDiff(**d) for d in skill_versions.diff_against(version.snapshot or {}, skill)],
+    )
+    return ApiResponse(data=detail.model_dump())
+
+
+@router.post("/{skill_id}/versions/{version_number}/restore", response_model=ApiResponse)
+async def restore_skill_version(
+    skill_id: str,
+    version_number: int,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Make a version the skill's content; kept as a new version.
+
+    A canary of the restored version ends: everyone gets it now.
+    """
+    skill = await _get_owned_skill(skill_id, current_user.id, db)
+    version = await _version_or_404(db, skill.id, version_number)
+    if skill.canary_version == version.version_number:
+        skill.canary_version = None
+        skill.canary_percent = 0
+    reverted = await _apply_content(
+        skill,
+        skill_versions.restore_values(version.snapshot or {}),
+        current_user,
+        db,
+        source=skill_versions.SOURCE_RESTORE,
+        restored_from=version.version_number,
+    )
+    await db.commit()
+    skill = (await db.execute(select(Skill).where(Skill.id == skill.id))).scalar_one()
+    data = _skill_to_response(skill, is_owner=True).model_dump()
+    data["restored_from"] = version.version_number
+    if reverted:
+        data["publish_status_reverted"] = True
+    return ApiResponse(data=data)
+
+
+@router.put("/{skill_id}/rollout", response_model=ApiResponse)
+async def set_skill_rollout(
+    skill_id: str,
+    body: SkillRolloutRequest,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Roll a version out to a share of users (stable per user), or end the canary."""
+    skill = await _get_owned_skill(skill_id, current_user.id, db)
+    reverted = False
+    if body.canary_version is None or body.canary_percent == 0:
+        skill.canary_version = None
+        skill.canary_percent = 0
+        detail = "canary ended"
+    else:
+        await _version_or_404(db, skill.id, body.canary_version)
+        skill.canary_version = body.canary_version
+        skill.canary_percent = body.canary_percent
+        detail = f"canary version {body.canary_version} at {body.canary_percent}%"
+        # A rollout hands out content no reviewer has seen: a published skill
+        # in an organization that reviews skills goes back to review, as
+        # after an edit.
+        from fim_one.web.publish_review import check_edit_revert
+
+        reverted = await check_edit_revert(skill, db)
+    await record_resource(db, current_user, actions.SKILL_UPDATE, "skill", skill, detail=detail)
+    await db.commit()
+    skill = (await db.execute(select(Skill).where(Skill.id == skill.id))).scalar_one()
+    data = _skill_to_response(skill, is_owner=True).model_dump()
+    if reverted:
+        data["publish_status_reverted"] = True
+    return ApiResponse(data=data)

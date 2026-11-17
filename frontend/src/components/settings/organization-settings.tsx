@@ -28,14 +28,19 @@ import {
   Fingerprint,
   AppWindow,
   KeyRound,
+  Eye,
   Cpu,
   FolderTree,
+  BookOpen,
 } from "lucide-react"
 import { OrgAuditSheet } from "@/components/settings/org-audit-sheet"
 import { OrgAssetUsageSheet } from "@/components/settings/org-asset-usage-sheet"
 import { OrgMcpHubSheet } from "@/components/settings/org-mcp-hub-sheet"
 import { OrgIdentityProvidersSheet } from "@/components/settings/org-identity-providers-sheet"
 import { OrgEmbedKeysSheet } from "@/components/settings/org-embed-keys-sheet"
+import { OrgSkillsSheet } from "@/components/settings/org-skills-sheet"
+import { SkillReviewDialog } from "@/components/skills/skill-review-dialog"
+import { useModuleFlags } from "@/lib/module-flags"
 import { OrgTokensSheet } from "@/components/settings/org-tokens-sheet"
 import { OrgReviewWebhookSheet } from "@/components/settings/org-review-webhook-sheet"
 import {
@@ -802,6 +807,7 @@ function ReviewsSheet({ open, onOpenChange, org }: ReviewsSheetProps) {
   const t = useTranslations("organizations")
   const tc = useTranslations("common")
 
+  const [reviewSkillId, setReviewSkillId] = useState<string | null>(null)
   const [reviews, setReviews] = useState<ReviewItem[]>([])
   const [loading, setLoading] = useState(false)
   const [resourceTypeFilter, setResourceTypeFilter] = useState<string>("__default__")
@@ -967,6 +973,17 @@ function ReviewsSheet({ open, onOpenChange, org }: ReviewsSheetProps) {
                     {/* Action buttons -- only for pending items */}
                     {item.publish_status === "pending_review" && (
                       <div className="flex items-center gap-2 pt-1">
+                        {item.resource_type === "skill" && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-xs gap-1"
+                            onClick={() => setReviewSkillId(item.resource_id)}
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            {t("viewSkillContent")}
+                          </Button>
+                        )}
                         <Button
                           size="sm"
                           variant="outline"
@@ -994,6 +1011,10 @@ function ReviewsSheet({ open, onOpenChange, org }: ReviewsSheetProps) {
           </div>
         </SheetContent>
       </Sheet>
+      <SkillReviewDialog
+        skillId={reviewSkillId}
+        onOpenChange={(o) => { if (!o) setReviewSkillId(null) }}
+      />
 
       {/* Reject confirmation dialog -- sibling */}
       <Dialog open={!!rejectTarget} onOpenChange={(v) => { if (!v) { setRejectTarget(null); setRejectNote("") } }}>
@@ -1310,9 +1331,11 @@ interface OrgCardProps {
   onManageEmbedKeys: (org: UserOrg) => void
   onManageOrgTokens: (org: UserOrg) => void
   onManageReviewWebhook: (org: UserOrg) => void
+  /** Unset while the Skills module is off. */
+  onManageSkills?: (org: UserOrg) => void
 }
 
-function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageReviews, onViewReviewHistory, onViewAuditLog, onViewAssetUsage, onViewMcpHub, onManageIdentityProviders, onManageModelLimits, onManageEmbedKeys, onManageReviewWebhook, onManageOrgTokens }: OrgCardProps) {
+function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageReviews, onViewReviewHistory, onViewAuditLog, onViewAssetUsage, onViewMcpHub, onManageIdentityProviders, onManageModelLimits, onManageEmbedKeys, onManageReviewWebhook, onManageOrgTokens, onManageSkills }: OrgCardProps) {
   const t = useTranslations("organizations")
   const tc = useTranslations("common")
 
@@ -1485,6 +1508,12 @@ function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageRevi
               {t("orgTokens")}
             </DropdownMenuItem>
           )}
+          {onManageSkills && orgCan(org, "skills.manage") && (
+            <DropdownMenuItem onClick={() => onManageSkills(org)}>
+              <BookOpen className="mr-2 h-4 w-4" />
+              {t("skillSwitches.menuItem")}
+            </DropdownMenuItem>
+          )}
           {orgCan(org, "org.settings") && (
             <DropdownMenuItem onClick={() => onEdit(org)}>
               <Settings className="mr-2 h-4 w-4" />
@@ -1551,6 +1580,8 @@ export function OrganizationSettings() {
   const [identityTarget, setIdentityTarget] = useState<UserOrg | null>(null)
   const [modelLimitsTarget, setModelLimitsTarget] = useState<UserOrg | null>(null)
   const [embedTarget, setEmbedTarget] = useState<UserOrg | null>(null)
+  const [skillsTarget, setSkillsTarget] = useState<UserOrg | null>(null)
+  const modules = useModuleFlags()
   const [orgTokensTarget, setOrgTokensTarget] = useState<UserOrg | null>(null)
   const [reviewWebhookTarget, setReviewWebhookTarget] = useState<UserOrg | null>(null)
 
@@ -1667,6 +1698,7 @@ export function OrganizationSettings() {
               onManageIdentityProviders={setIdentityTarget}
               onManageModelLimits={setModelLimitsTarget}
               onManageEmbedKeys={setEmbedTarget}
+              onManageSkills={modules.skills ? setSkillsTarget : undefined}
               onManageOrgTokens={setOrgTokensTarget}
               onManageReviewWebhook={setReviewWebhookTarget}
             />
@@ -1796,6 +1828,13 @@ export function OrganizationSettings() {
         open={embedTarget !== null}
         onClose={() => setEmbedTarget(null)}
         org={embedTarget}
+      />
+
+      {/* Skill switches sheet */}
+      <OrgSkillsSheet
+        open={skillsTarget !== null}
+        onClose={() => setSkillsTarget(null)}
+        org={skillsTarget}
       />
 
       {/* Organization tokens sheet */}
