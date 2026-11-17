@@ -1562,6 +1562,9 @@ async def resubmit_workflow(
 
     if wf.org_id:
         from fim_one.web.api.reviews import log_review_event
+        from fim_one.web.review_webhook import announce_after_commit
+
+        announce_after_commit(db, wf, "workflow")
         await log_review_event(
             db=db,
             org_id=wf.org_id,

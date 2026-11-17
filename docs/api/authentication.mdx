@@ -87,6 +87,7 @@ Available scopes:
 |-------|--------|
 | `chat` | POST /api/react, POST /api/dag, POST /api/auto, POST /api/chat/ticket, POST /api/chat/inject, POST /api/chat/inject/recall, POST /api/chat/resume, POST /api/chat/stop, and GET/POST /api/conversations, GET/PATCH/DELETE /api/conversations/`{id}`, GET /api/conversations/`{id}`/events, GET /api/conversations/`{id}`/active-turn |
 | `agents` | GET /api/agents, GET /api/agents/`{id}` |
+| `agents:invoke` | The published API (POST /api/v1/agents/`{id}`/invoke, /invoke/stream, /invoke/async; the same for /api/v1/workflows/`{id}`; GET /api/v1/runs/`{run_id}`, POST /api/v1/runs/`{run_id}`/cancel) and the MCP endpoint /api/mcp |
 | `kb` | GET /api/knowledge-bases, POST /api/knowledge-bases/`{id}`/retrieve |
 | `connectors` | Everything under /api/connectors |
 | `admin` | Everything under /api/admin (the key's owner must be an administrator) |

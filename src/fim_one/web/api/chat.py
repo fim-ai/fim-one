@@ -1839,6 +1839,17 @@ async def _watch_turn(
                     pass
 
 
+# The entries a turn's record names (the portal's own leave it empty).
+_RECORDED_ENTRIES = frozenset({"api", "mcp"})
+
+
+def _record_entry(turn_meter: OpenMeter) -> str | None:
+    """Where the turn was asked for, for its run record, when not the portal's chat."""
+    scope = turn_meter.scope
+    entry = scope.entry if scope is not None else None
+    return entry if entry in _RECORDED_ENTRIES else None
+
+
 async def _turn_response(
     generate: Callable[[list[dict[str, Any]]], AsyncGenerator[str, None]],
     client: _TurnClient,
@@ -1866,6 +1877,7 @@ async def _turn_response(
             keep_running=keep_running,
             turn_id=str(uuid.uuid4()),
             agent_id=(agent_cfg or {}).get("agent_id"),
+            entry=_record_entry(turn_meter),
         )
     if handle is None:
         return StreamingResponse(

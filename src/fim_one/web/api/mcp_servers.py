@@ -960,6 +960,9 @@ async def resubmit_mcp_server(
 
     if server.org_id:
         from fim_one.web.api.reviews import log_review_event
+        from fim_one.web.review_webhook import announce_after_commit
+
+        announce_after_commit(db, server, "mcp_server")
         await log_review_event(
             db=db,
             org_id=server.org_id,

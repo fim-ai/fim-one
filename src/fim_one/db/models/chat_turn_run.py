@@ -53,6 +53,9 @@ class ChatTurnRun(UUIDPKMixin, Base):
     # ``react`` or ``dag``: the endpoint that runs the turn (Auto mode has
     # routed it by then).
     mode: Mapped[str] = mapped_column(String(10), nullable=False)
+    # Where the turn was asked for, when not the portal's chat: ``api``
+    # (the published API) or ``mcp`` (the MCP endpoint).
+    entry: Mapped[str | None] = mapped_column(String(20), nullable=True)
     # The turn goes on when its client disconnects.
     keep_running: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=sa.text("FALSE")

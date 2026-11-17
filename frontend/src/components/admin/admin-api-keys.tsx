@@ -42,7 +42,7 @@ import { adminApi } from "@/lib/api"
 import { getErrorMessage } from "@/lib/error-utils"
 import { cn } from "@/lib/utils"
 
-const AVAILABLE_SCOPES = ["chat", "agents", "kb", "connectors", "admin"] as const
+const AVAILABLE_SCOPES = ["chat", "agents", "agents:invoke", "kb", "connectors", "admin"] as const
 
 interface ApiKeyInfo {
   id: string

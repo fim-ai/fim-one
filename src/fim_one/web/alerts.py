@@ -87,6 +87,7 @@ __all__ = [
     "DeliveryResult",
     "build_payload",
     "deliver",
+    "deliver_signed",
     "emit_alert",
     "refresh_subscriptions",
     "sign",
@@ -506,6 +507,30 @@ async def deliver(
     attempts: int = DELIVERY_ATTEMPTS,
 ) -> DeliveryResult:
     """POST *body* to *url*, retrying a network error, a 429 or a 5xx."""
+    return await deliver_signed(
+        url,
+        secret,
+        body,
+        headers={ALERT_ID_HEADER: alert_id, CATEGORY_HEADER: category},
+        user_agent="FIM-One-Alerts/1",
+        attempts=attempts,
+    )
+
+
+async def deliver_signed(
+    url: str,
+    secret: str | None,
+    body: bytes,
+    *,
+    headers: dict[str, str],
+    user_agent: str,
+    attempts: int = DELIVERY_ATTEMPTS,
+) -> DeliveryResult:
+    """POST *body* to *url* with *headers*, signed with *secret* when there is one.
+
+    Through the SSRF-guarded client (an internal address is refused, a
+    redirect is not followed); a network error, a 429 or a 5xx is retried.
+    """
     error: str | None = None
     status: int | None = None
     tries = max(1, attempts)
@@ -513,20 +538,19 @@ async def deliver(
         if attempt:
             await asyncio.sleep(RETRY_DELAYS[min(attempt - 1, len(RETRY_DELAYS) - 1)])
         timestamp = str(int(time.time()))
-        headers = {
+        sent_headers = {
             "Content-Type": "application/json",
-            "User-Agent": "FIM-One-Alerts/1",
-            ALERT_ID_HEADER: alert_id,
-            CATEGORY_HEADER: category,
+            "User-Agent": user_agent,
+            **headers,
             TIMESTAMP_HEADER: timestamp,
         }
         if secret:
-            headers[SIGNATURE_HEADER] = sign(secret, timestamp, body)
+            sent_headers[SIGNATURE_HEADER] = sign(secret, timestamp, body)
         retry = False
         try:
             async with asyncio.timeout(ATTEMPT_TIMEOUT_SECONDS):
                 async with client_factory() as client:
-                    response = await client.post(url, content=body, headers=headers)
+                    response = await client.post(url, content=body, headers=sent_headers)
         except TimeoutError:
             status, error, retry = None, ERROR_TIMED_OUT, True
         except httpx.InvalidURL:

@@ -428,6 +428,22 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("POST", "/api/workflows/{workflow_id}/runs/{run_id}/cancel"): ("workflow.run_cancelled",),
     # Stopping a chat turn: recorded by the chat turn service (RECORDED_IN).
     ("POST", "/api/chat/stop"): ("chat.turn_cancelled",),
+    # Publishing (tests/test_audit_publishing.py): the owner's MCP switch,
+    # the review webhook and the decisions its approval system sends back.
+    ("PUT", "/api/publishing/agents/{agent_id}"): ("agent.update",),
+    ("PUT", "/api/publishing/workflows/{workflow_id}"): ("workflow.update",),
+    ("PUT", "/api/orgs/{org_id}/reviews/webhook"): ("org.update",),
+    ("DELETE", "/api/orgs/{org_id}/reviews/webhook"): ("org.update",),
+    ("POST", "/api/review-callbacks/{org_id}"): ("review_log:approved", "review_log:rejected"),
+    # Workflow runs through the published API and the task center: the run
+    # service records them (RECORDED_IN). A stop of an agent turn there is
+    # recorded by the chat turn service, as for /api/chat/stop.
+    ("POST", "/api/v1/workflows/{workflow_id}/invoke"): ("workflow.run_started",),
+    ("POST", "/api/v1/workflows/{workflow_id}/invoke/stream"): ("workflow.run_started",),
+    ("POST", "/api/v1/workflows/{workflow_id}/invoke/async"): ("workflow.run_started",),
+    ("POST", "/api/tasks/{task_id}/retry"): ("workflow.run_started",),
+    ("POST", "/api/v1/runs/{run_id}/cancel"): ("workflow.run_cancelled",),
+    ("POST", "/api/tasks/{task_id}/stop"): ("workflow.run_cancelled",),
 }
 
 EXEMPT: dict[Route, str] = {
@@ -472,6 +488,11 @@ EXEMPT: dict[Route, str] = {
     ("POST", "/api/knowledge-bases/{kb_id}/ai/chat"): MODEL_CALL,
     ("POST", "/api/knowledge-bases/{kb_id}/overview/generate"): MODEL_CALL,
     ("POST", "/api/react"): MODEL_CALL,
+    # The published API and the MCP endpoint run an agent turn for the caller.
+    ("POST", "/api/v1/agents/{agent_id}/invoke"): MODEL_CALL,
+    ("POST", "/api/v1/agents/{agent_id}/invoke/stream"): MODEL_CALL,
+    ("POST", "/api/v1/agents/{agent_id}/invoke/async"): MODEL_CALL,
+    ("POST", "/api/mcp"): MODEL_CALL,
     # disabled
     # ``auth.email_change`` is written by its code, which nothing reaches.
     ("POST", "/api/auth/change-email/confirm"): DISABLED,
@@ -497,6 +518,8 @@ EXEMPT: dict[Route, str] = {
     ("POST", "/api/oauth2/{resource_type}/{resource_id}/refresh"): SESSION,
     ("POST", "/api/workflows/validate"): PROBE,
     ("POST", "/api/workflows/{workflow_id}/validate"): PROBE,
+    # No session to end: answers 405.
+    ("DELETE", "/api/mcp"): PROBE,
     # code_delivery
     ("POST", "/api/auth/change-email/request"): CODE_DELIVERY,
     ("POST", "/api/auth/send-forgot-code"): CODE_DELIVERY,
@@ -661,6 +684,22 @@ RECORDED_IN: dict[Route, tuple[str, ...]] = {
     ("POST", "/api/workflows/{workflow_id}/runs/{run_id}/cancel"): (
         "fim_one.core.workflow.run_audit",
     ),
+    ("POST", "/api/v1/workflows/{workflow_id}/invoke"): ("fim_one.core.workflow.run_audit",),
+    ("POST", "/api/v1/workflows/{workflow_id}/invoke/stream"): (
+        "fim_one.core.workflow.run_audit",
+    ),
+    ("POST", "/api/v1/workflows/{workflow_id}/invoke/async"): (
+        "fim_one.core.workflow.run_audit",
+    ),
+    ("POST", "/api/tasks/{task_id}/retry"): ("fim_one.core.workflow.run_audit",),
+    ("POST", "/api/v1/runs/{run_id}/cancel"): (
+        "fim_one.core.workflow.run_audit",
+        "fim_one.web.services.chat_turns",
+    ),
+    ("POST", "/api/tasks/{task_id}/stop"): (
+        "fim_one.core.workflow.run_audit",
+        "fim_one.web.services.chat_turns",
+    ),
     # The schema form's saves and the database builder tools share the recorder.
     ("PUT", "/api/connectors/{connector_id}/schemas/bulk"): ("fim_one.core.audit.resources",),
     ("PUT", "/api/connectors/{connector_id}/schemas/{schema_id}"): (
@@ -812,6 +851,13 @@ OTHER_WRITERS: dict[str, str] = {
         "the run records of chat turns; a stop records chat.turn_cancelled, the sweep that "
         "closes the turns of a dead process chat.turn_closed"
     ),
+    "web/review_webhook.py": (
+        "the review requests sent out (review_webhook_deliveries), its own table; each "
+        "delivery is recorded as org.update"
+    ),
+    "web/services/published_runs.py": (
+        "the conversation an API or MCP call to an agent starts: content"
+    ),
     "web/services/verification_codes.py": (
         "the attempt counters of verification codes and of the second factor: "
         "counters, by design; the sign-in routes that call it record the outcome"
@@ -843,6 +889,7 @@ PROOF_TESTS = (
     "tests/test_audit_confirmations.py",
     "tests/test_audit_exports.py",
     "tests/test_audit_organizations.py",
+    "tests/test_audit_publishing.py",
     "tests/test_audit_plan_changes.py",
     "tests/test_audit_redact.py",
     "tests/test_audit_refusals.py",

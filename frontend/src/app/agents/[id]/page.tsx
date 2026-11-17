@@ -4,7 +4,7 @@ import { Suspense, useState, useEffect, useCallback } from "react"
 import { useParams, useRouter } from "next/navigation"
 import Link from "next/link"
 import { useTranslations } from "next-intl"
-import { ArrowLeft, Loader2, Bot, History, MessageSquare } from "lucide-react"
+import { ArrowLeft, Loader2, Bot, History, MessageSquare, Waypoints } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import {
@@ -24,9 +24,11 @@ import { AgentAIPanel } from "@/components/agents/agent-ai-panel"
 import { AgentVersionsSheet } from "@/components/agents/agent-versions-sheet"
 import type { AgentResponse } from "@/types/agent"
 import { usePageTitle } from "@/hooks/use-page-title"
+import { ACCESS_PARAM, AccessDialog } from "@/components/shared/access-dialog"
 
 export default function AgentEditorPage() {
   const t = useTranslations("agents")
+  const tp = useTranslations("publishing")
   const params = useParams()
   const router = useRouter()
   const { user, isLoading: authLoading } = useAuth()
@@ -160,6 +162,36 @@ export default function AgentEditorPage() {
         {agent && !isNew && (
           <Tooltip>
             <TooltipTrigger asChild>
+              {builderActive ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="gap-1.5 text-muted-foreground"
+                  disabled
+                >
+                  <Waypoints className="h-4 w-4" />
+                  {tp("accessButton")}
+                </Button>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="gap-1.5 text-muted-foreground hover:text-primary"
+                  asChild
+                >
+                  <Link href={`/agents/${agent.id}?${ACCESS_PARAM}=api`} scroll={false}>
+                    <Waypoints className="h-4 w-4" />
+                    {tp("accessButton")}
+                  </Link>
+                </Button>
+              )}
+            </TooltipTrigger>
+            <TooltipContent>{tp("accessTooltip")}</TooltipContent>
+          </Tooltip>
+        )}
+        {agent && !isNew && (
+          <Tooltip>
+            <TooltipTrigger asChild>
               <Button
                 variant="ghost"
                 size="sm"
@@ -211,6 +243,11 @@ export default function AgentEditorPage() {
           formDirty={formDirty}
           onRestored={(restored) => setAgent(restored)}
         />
+      )}
+      {agent && !isNew && (
+        <Suspense fallback={null}>
+          <AccessDialog kind="agents" id={agent.id} name={agent.name} />
+        </Suspense>
       )}
 
       <AlertDialog open={showLeaveDialog} onOpenChange={setShowLeaveDialog}>
