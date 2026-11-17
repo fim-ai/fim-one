@@ -83,6 +83,9 @@ class ConnectorCreate(BaseModel):
     auth_type: str = "none"
     auth_config: dict[str, Any] | None = None
     db_config: dict[str, Any] | None = None
+    # With ``auth_type == "oauth2"``: client id / secret and endpoints
+    # (``fim_one.core.oauth2.config``).
+    oauth_config: dict[str, Any] | None = None
     is_active: bool = True
     # Whether subscribers without their own credentials may fall back to the
     # owner's default credential. Defaults to False — sharing the owner's token
@@ -104,6 +107,7 @@ class ConnectorUpdate(BaseModel):
     auth_type: str | None = None
     auth_config: dict[str, Any] | None = None
     db_config: dict[str, Any] | None = None
+    oauth_config: dict[str, Any] | None = None
     allow_fallback: bool | None = None
     is_active: bool | None = None
 
@@ -124,6 +128,8 @@ class ConnectorResponse(BaseModel):
     auth_type: str
     auth_config: dict[str, Any] | None
     db_config: dict[str, Any] | None = None
+    # The owner only: the OAuth client and endpoints, never the client secret.
+    oauth_config: dict[str, Any] | None = None
     is_official: bool
     forked_from: str | None
     version: int
@@ -236,6 +242,8 @@ class ConnectorExportData(BaseModel):
     base_url: str | None = None
     auth_type: str = "none"
     auth_config: dict[str, Any] | None = None
+    # The OAuth client's endpoints and id; never its secret.
+    oauth_config: dict[str, Any] | None = None
     actions: list[ActionExportData] = []
     _meta: ConnectorExportMeta
 
@@ -252,6 +260,7 @@ class ConnectorImportRequest(BaseModel):
     base_url: str | None = None
     auth_type: str = "none"
     auth_config: dict[str, Any] | None = None
+    oauth_config: dict[str, Any] | None = None
     actions: list[ActionExportData] = Field(default_factory=list)
     _meta: dict[str, Any] | None = None
 
@@ -266,6 +275,24 @@ class ConnectorImportResult(BaseModel):
 
     connector: ConnectorResponse
     warnings: list[str] = Field(default_factory=list)
+
+
+# How many connectors one batch export or import may hold.
+MAX_BATCH_CONNECTORS = 100
+
+
+class ConnectorBatchExportRequest(BaseModel):
+    """Which of the caller's connectors to export; none named exports them all."""
+
+    connector_ids: list[str] | None = Field(default=None, max_length=MAX_BATCH_CONNECTORS)
+
+
+class ConnectorBatchImportRequest(BaseModel):
+    """Connectors to import at once, as a batch export wrote them."""
+
+    connectors: list[ConnectorImportRequest] = Field(
+        min_length=1, max_length=MAX_BATCH_CONNECTORS
+    )
 
 
 # --- Config Import ---

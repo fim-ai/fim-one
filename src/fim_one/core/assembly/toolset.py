@@ -20,6 +20,7 @@ from .calls import call_recorder
 from .credentials import CredentialSource, resolve_credential, resolve_credentials
 from .errors import AssemblyRefusal
 from .mcp_address import traceback_without_url_secrets
+from .mcp_health import record_connect_result
 from .stdio import stdio_refusals
 from .visibility import ResourceKind, authorize_use
 
@@ -334,6 +335,15 @@ async def _connect_mcp_server(
     )
 
 
+def _enabled_tools(server: Any, adapters: list[Any]) -> list[Any]:
+    """*adapters* without the tools the owner switched off (``disabled_tools``)."""
+    disabled = getattr(server, "disabled_tools", None)
+    if not isinstance(disabled, list) or not disabled:
+        return adapters
+    off = {str(name) for name in disabled}
+    return [adapter for adapter in adapters if getattr(adapter, "original_name", None) not in off]
+
+
 async def mcp_tools(
     ctx: CallContext,
     servers: Sequence[Any],
@@ -422,10 +432,21 @@ async def _open_mcp_servers(
                 raise not_start
             if isinstance(credential, AssemblyRefusal):
                 raise credential
-            adapters = await _connect_mcp_server(client, server, credential)
+            try:
+                adapters = await _connect_mcp_server(client, server, credential)
+            except ToolsetError:
+                raise
+            except Exception as exc:
+                await record_connect_result(server, ok=False, kind=type(exc).__name__)
+                raise
+            await record_connect_result(server, ok=True)
+            adapters = _enabled_tools(server, adapters)
             sources[server.id] = credential.source
+            timeout = getattr(server, "tool_timeout_seconds", None)
             for adapter in adapters:
                 adapter.record_calls(record, server_id=server.id)
+                if timeout:
+                    adapter.limit_call_time(timeout)
             connected[server.name] = adapters
         except Exception as exc:
             if strict:

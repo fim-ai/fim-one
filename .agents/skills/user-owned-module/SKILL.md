@@ -70,6 +70,7 @@ Rows that are not reached by the ORM cascade and are deleted explicitly:
 | chat turn records | `chat_turn_runs` of the user (a running turn in this process is stopped too) | `DELETE`, and `ON DELETE CASCADE` from `users` and `conversations` |
 | embed grants | `embed_grants` of the account (the host system's id for the person) | `DELETE`, and `ON DELETE CASCADE` from `users` |
 | embed keys | `embed_keys.created_by` of keys the user created (the key stays with its organization) | `UPDATE … SET created_by = NULL`, and `ON DELETE SET NULL` |
+| OAuth tokens | `oauth_tokens` of the user, and every user's for the connectors and MCP servers the user owned (named by `resource_id`, no foreign key) | `DELETE`, and `ON DELETE CASCADE` from `users` |
 
 ## Tables that keep their rows
 

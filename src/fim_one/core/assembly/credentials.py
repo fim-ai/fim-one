@@ -35,6 +35,12 @@ or streamable-HTTP server), and a personal credential may hold either. An
 ``env``-only credential on an HTTP server supplies nothing: counting it as
 "has a credential" would send the owner's headers under the user's name.
 
+An OAuth 2 resource (``auth_type == "oauth2"``, a connector or an HTTP MCP
+server) goes out with an access token instead: the acting user's own, or,
+with ``allow_fallback`` on, the owner's; otherwise
+``oauth_authorization_required``. Nothing else of the owner's is sent with
+it (see :func:`_oauth_credentials`).
+
 Database connectors are a separate case: their tools run raw SQL on the
 owner's database account with no per-caller scoping, so only the owner gets
 the connection config (``owner_only``).
@@ -56,6 +62,7 @@ from .errors import (
     CREDENTIAL_REQUIRED,
     CREDENTIAL_UNAVAILABLE,
     MCP_SERVER_ADDRESS_PRIVATE,
+    OAUTH_AUTHORIZATION_REQUIRED,
     OWNER_ONLY,
     AssemblyRefusal,
 )
@@ -159,8 +166,13 @@ async def resolve_credentials(
     answers: dict[int, ResolvedCredential | AssemblyRefusal] = {}
     connectors: list[tuple[int, Any]] = []
     servers: list[tuple[int, Any]] = []
+    oauth: list[tuple[int, Any]] = []
     for index, resource in enumerate(resources):
-        if hasattr(resource, "transport"):
+        if getattr(resource, "auth_type", None) == "oauth2" and (
+            getattr(resource, "type", None) != "database"
+        ):
+            oauth.append((index, resource))
+        elif hasattr(resource, "transport"):
             servers.append((index, resource))
         elif getattr(resource, "type", None) == "database":
             try:
@@ -171,6 +183,7 @@ async def resolve_credentials(
             connectors.append((index, resource))
     answers.update(await _connector_credentials(db, principal, connectors))
     answers.update(await _mcp_credentials(db, principal, servers))
+    answers.update(await _oauth_credentials(principal, oauth))
     return [answers[index] for index in range(len(resources))]
 
 
@@ -544,3 +557,90 @@ def _mcp_answer(
         env=server.env,
         headers=server.headers,
     )
+
+
+# ---------------------------------------------------------------------------
+# OAuth 2 (connectors and MCP servers alike)
+# ---------------------------------------------------------------------------
+
+
+def _authorization_required(label: str, resource: Any) -> AssemblyRefusal:
+    return AssemblyRefusal(
+        OAUTH_AUTHORIZATION_REQUIRED,
+        403,
+        f"{label} '{_name(resource)}' uses OAuth. Authorize it with your account "
+        "before using it.",
+    )
+
+
+async def _oauth_credentials(
+    principal: Principal, resources: Sequence[tuple[int, Any]]
+) -> dict[int, ResolvedCredential | AssemblyRefusal]:
+    """Answers for OAuth 2 resources: the access token of whoever authorized.
+
+    The acting user's own token first. Without one, the owner's token is
+    lent only when the owner switched ``allow_fallback`` on, as for any
+    other credential; the owner's token is never mixed with anything of the
+    user's. A token due to expire is refreshed on the way
+    (:func:`fim_one.core.oauth2.store.valid_access_token`). An MCP server
+    whose address carries a secret stays the owner's alone.
+    """
+    answers: dict[int, ResolvedCredential | AssemblyRefusal] = {}
+    if not resources:
+        return answers
+
+    from fim_one.core.oauth2 import OAuth2Error, OAuthClientConfig
+    from fim_one.core.oauth2.store import valid_access_token
+
+    for index, resource in resources:
+        is_server = hasattr(resource, "transport")
+        label = "MCP server" if is_server else "Connector"
+        resource_type = "mcp_server" if is_server else "connector"
+        is_owner = _is_owner(principal, resource)
+        if is_server and not is_owner and address_is_private(resource):
+            answers[index] = _address_private(resource)
+            continue
+        cfg = OAuthClientConfig.from_stored(getattr(resource, "oauth_config", None))
+        try:
+            source = CredentialSource.OWNER if is_owner else CredentialSource.PERSONAL
+            token: str | None = None
+            if principal.user_id:
+                token = await valid_access_token(
+                    user_id=principal.user_id,
+                    resource_type=resource_type,
+                    resource_id=resource.id,
+                    cfg=cfg,
+                )
+            owner_id = getattr(resource, "user_id", None)
+            if (
+                token is None
+                and not is_owner
+                and owner_id
+                and bool(getattr(resource, "allow_fallback", False))
+            ):
+                token = await valid_access_token(
+                    user_id=owner_id,
+                    resource_type=resource_type,
+                    resource_id=resource.id,
+                    cfg=cfg,
+                )
+                source = CredentialSource.OWNER_FALLBACK
+        except OAuth2Error as exc:
+            logger.warning("OAuth token of %s %r unavailable: %s", label, _name(resource), exc)
+            answers[index] = _credential_unavailable(label, resource)
+            continue
+        except Exception:
+            logger.warning(
+                "Failed to load the OAuth token of %s %r", label, _name(resource), exc_info=True
+            )
+            answers[index] = _credential_unavailable(label, resource)
+            continue
+        if token is None:
+            answers[index] = _authorization_required(label, resource)
+        elif is_server:
+            answers[index] = ResolvedCredential(
+                source=source, headers={"Authorization": f"Bearer {token}"}
+            )
+        else:
+            answers[index] = ResolvedCredential(source=source, connector={"token": token})
+    return answers
