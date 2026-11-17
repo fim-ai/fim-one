@@ -140,10 +140,13 @@ async def resolve_models(
     Raises ``ValueError`` when no model is configured, or when the agent's
     model is limited to departments its owner or *acting_user_id* is not in.
     """
+    from fim_one.web.deps import refuse_limited_models
+
+    await refuse_limited_models(db, agent_cfg, acting_user_id)
     chat = _chat()
     llm, fast_llm = await asyncio.gather(
-        chat._resolve_llm(agent_cfg, db, acting_user_id=acting_user_id),
-        chat._resolve_fast_llm(agent_cfg, db, acting_user_id=acting_user_id),
+        chat._resolve_llm(agent_cfg, db),
+        chat._resolve_fast_llm(agent_cfg, db),
     )
     return llm, fast_llm
 

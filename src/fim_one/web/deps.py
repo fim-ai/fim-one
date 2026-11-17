@@ -576,6 +576,37 @@ class ModelNotAvailableError(ValueError):
     """An organization limits the selected model to departments the user is not in."""
 
 
+async def refuse_limited_models(
+    db: "AsyncSession", agent_cfg: dict[str, Any] | None, acting_user_id: str | None
+) -> None:
+    """Raise :class:`ModelNotAvailableError` when the agent's model is limited away.
+
+    The models the agent selects (``model_config_id``, ``fast_model_config_id``)
+    are checked for the agent's owner and for *acting_user_id*, who runs it:
+    an organization of either that limits the model to departments that
+    person is not in refuses the run. Organizations only narrow what the
+    platform allows, so both must be allowed.
+    """
+    if not agent_cfg:
+        return
+    cfg = agent_cfg.get("model_config_json")
+    if not isinstance(cfg, dict):
+        return
+    config_ids = [
+        value
+        for key in ("model_config_id", "fast_model_config_id")
+        if isinstance(value := cfg.get(key), str) and value
+    ]
+    if not config_ids:
+        return
+    from fim_one.core.assembly.org_units import model_config_refused
+
+    people = [agent_cfg.get("owner_user_id"), acting_user_id]
+    for config_id in config_ids:
+        if await model_config_refused(db, config_id, people):
+            raise ModelNotAvailableError("The agent's model is not available to your department.")
+
+
 # Keys of ``model_config_json`` that choose where a request goes and what
 # authenticates it.  Everything else in the dict is tuning.
 _INLINE_ROUTING_KEYS = ("base_url", "api_key", "provider", "model_name", "model")
@@ -708,17 +739,12 @@ async def get_llm_by_config_id(
     config_id: str,
     *,
     owner_id: str | None,
-    acting_user_id: str | None = None,
 ) -> OpenAICompatibleLLM | None:
     """Look up a ModelConfig by id and build an LLM instance.
 
     Only a row an administrator created (``user_id IS NULL``) or one owned
     by *owner_id* (the agent's owner) is used; any other row is treated as
     not found.
-
-    A row an administrator created that an organization of the owner, or of
-    *acting_user_id* (who is running the agent), limits to departments that
-    person is not in raises :class:`ModelNotAvailableError`.
 
     A row an administrator created is trusted: its endpoint may be internal
     and may use the platform key.  A row owned by a user is a user-supplied
@@ -738,13 +764,6 @@ async def get_llm_by_config_id(
         return None
     if cfg.user_id is not None and (owner_id is None or cfg.user_id != owner_id):
         return None
-    if cfg.user_id is None:
-        from fim_one.core.assembly.org_units import model_config_refused
-
-        if await model_config_refused(db, cfg.id, [owner_id, acting_user_id]):
-            raise ModelNotAvailableError(
-                f"Model '{cfg.name}' is not available to your department."
-            )
     common: dict[str, Any] = dict(
         model=cfg.model_name,
         default_temperature=cfg.temperature if cfg.temperature is not None else _temperature(),

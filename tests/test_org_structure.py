@@ -865,7 +865,7 @@ class TestModelLimits:
     async def test_a_limited_model_is_hidden_and_refused_outside_its_departments(
         self, world: World
     ) -> None:
-        from fim_one.web.deps import ModelNotAvailableError, get_llm_by_config_id
+        from fim_one.web.deps import ModelNotAvailableError, refuse_limited_models
 
         alice, bea, sam, outsider = (
             await world.user("alice"),
@@ -914,12 +914,24 @@ class TestModelLimits:
             expect=403,
         )
         async with world.factory() as db:
-            assert await get_llm_by_config_id(db, model.id, owner_id=bea.id) is not None
+
+            def agent(owner: User) -> dict[str, Any]:
+                return {
+                    "owner_user_id": owner.id,
+                    "model_config_json": {"model_config_id": model.id},
+                }
+
+            await refuse_limited_models(db, agent(bea), bea.id)
             with pytest.raises(ModelNotAvailableError):
-                await get_llm_by_config_id(db, model.id, owner_id=sam.id)
+                await refuse_limited_models(db, agent(sam), None)
             # Bea's agent run by Sam: refused too, the rule only narrows.
             with pytest.raises(ModelNotAvailableError):
-                await get_llm_by_config_id(db, model.id, owner_id=bea.id, acting_user_id=sam.id)
+                await refuse_limited_models(db, agent(bea), sam.id)
+            # And through the runtime every chat turn and workflow agent step uses.
+            from fim_one.web.services.agent_runtime import resolve_models
+
+            with pytest.raises(ModelNotAvailableError):
+                await resolve_models(agent(bea), db, acting_user_id=sam.id)
 
         listing = (await world.call("GET", f"/api/orgs/{acme.id}/model-limits", by=alice)).json()
         assert next(m for m in listing["data"] if m["model_config_id"] == model.id)["unit_ids"] == [
