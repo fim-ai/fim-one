@@ -355,8 +355,11 @@ async def _logged_turn(
     if handle is not None:
         handle.events = sse_events
         handle.recorder = recorder
-        if handle.stop_requested and recorder is not None:
-            recorder.cancelled()
+        if recorder is not None:
+            # The end is written by whoever closes the turn's record.
+            recorder.hold_end()
+            if handle.closed_elsewhere:
+                recorder.close_silently()
     stream = turn(sse_events)
     try:
         async for frame in stream:
@@ -1485,8 +1488,11 @@ _STREAM_HEADERS = {
 class _TurnClient:
     """What a turn's stream asks whether its client is still there.
 
-    A turn that keeps running does not care; any turn stops when its user
-    stops it. Otherwise the request is asked, as before turns had records.
+    Asked before each model step and between the frames the turn sends.
+    A turn that keeps running does not care; any turn stops when it was
+    asked to stop (its user, the platform, a record closed elsewhere) and
+    when the server is stopping. Otherwise the request is asked, as before
+    turns had records.
     """
 
     def __init__(self, request: Request) -> None:
@@ -1496,7 +1502,7 @@ class _TurnClient:
     async def is_disconnected(self) -> bool:
         handle = self.handle
         if handle is not None:
-            if handle.stop_requested:
+            if handle.stop_requested or chat_turns.process_stopping():
                 return True
             if handle.keep_running:
                 return False
@@ -1613,6 +1619,7 @@ async def _turn_response(
             mode=mode,
             keep_running=keep_running,
             turn_id=str(uuid.uuid4()),
+            agent_id=(agent_cfg or {}).get("agent_id"),
         )
     if handle is None:
         return StreamingResponse(
@@ -3141,6 +3148,8 @@ class StopTurnRequest(BaseModel):
     """Request body for ``POST /chat/stop``."""
 
     conversation_id: str
+    # The turn to stop. Without it, every running turn of the conversation.
+    turn_id: str | None = None
 
 
 @router.post("/chat/stop")
@@ -3149,13 +3158,18 @@ async def stop_turn(
     current_user: User = Depends(get_current_user),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> dict[str, Any]:
-    """Stop the running turn of a conversation, whichever server process runs it.
+    """Stop a running turn of a conversation, whichever server process runs it.
 
-    The turn's record is closed as ``cancelled`` at once; the turn stops
-    now (this process) or at its process's next heartbeat. What it had
-    produced stays in the conversation's event log. 404
+    ``turn_id`` names the turn; without it every running turn of the
+    conversation is stopped (two turns tied to their clients can run side
+    by side). Returns the ids of the turns this request stopped: their
+    records say ``cancelled``, their logs end with ``turn.ended``
+    ``cancelled`` and each has a ``chat.turn_cancelled`` record. A turn run
+    by another process stops at that process's next heartbeat. What a turn
+    had produced stays in the conversation's event log. 404
     ``conversation_not_found`` for someone else's conversation, 404
-    ``no_active_execution`` when nothing is running.
+    ``no_active_execution`` when nothing was stopped (nothing was running,
+    or it ended before the stop reached it).
     """
     from fim_one.core.audit import writer as audit_writer
     from fim_one.db.models import Conversation as _ConvModel
@@ -3165,10 +3179,14 @@ async def stop_turn(
     ).scalar_one_or_none()
     if owner is None or str(owner) != str(current_user.id):
         raise AppError("conversation_not_found", status_code=404)
-    turn_id = await chat_turns.stop_turn(
-        body.conversation_id, str(current_user.id), audit_writer.actor_of(current_user)
+    actor = audit_writer.actor_of(current_user)
+    user_id = str(current_user.id)
+    # The stop can wait for the turn to wind down; it holds no transaction.
+    await db.rollback()
+    turn_ids = await chat_turns.stop_turn(
+        body.conversation_id, user_id, actor, turn_id=body.turn_id
     )
-    return {"stopped": True, "turn_id": turn_id}
+    return {"stopped": True, "turn_ids": turn_ids}
 
 
 # ---------------------------------------------------------------------------
@@ -3267,9 +3285,12 @@ async def _follow_turn(
     status = record.status
     if handle is not None:
         index = 0
+        # Held here: the handle lets go of the turn's frames when it ends.
+        events: list[dict[str, Any]] = []
         while True:
             frames: list[str] = []
-            events = handle.events or []
+            if not events and handle.events is not None:
+                events = handle.events
             while index < len(events):
                 evt = events[index]
                 index += 1
@@ -3285,7 +3306,7 @@ async def _follow_turn(
             if not caught_up:
                 caught_up = True
                 yield caught_up_frame(True)
-            if handle.finished.is_set() and index >= len(handle.events or []):
+            if handle.finished.is_set() and index >= len(events):
                 break
             if time.monotonic() - quiet_since >= _KEEPALIVE_SECONDS:
                 quiet_since = time.monotonic()

@@ -5,33 +5,41 @@ A chat turn that has a conversation runs in a task of its own (started by
 observer of that task. This module holds what the task is known by:
 
 - **The run record** (``chat_turn_runs``): inserted when the turn is
-  admitted, before its response starts, and closed by the task when the
-  turn ends: ``completed``, ``failed``, ``cancelled`` (its user stopped
-  it) or ``interrupted`` (its client went away, the server stopped, or its
-  process died). Closing is one ``UPDATE ... WHERE status = 'running'``, so
-  of the task, a stop from another process and the sweep, one closes it
-  and the others do nothing.
-- **A turn that keeps running is alone in its conversation.** No other
-  turn is admitted while one runs, and it is not admitted while any turn
-  runs. Two turns tied to their clients may run side by side, as they
-  could before records existed. Between two turns that keep running a
-  partial unique index decides, from any process; against a turn tied to
-  its client it is a check made at admission (two admissions at the same
-  instant can both pass it). A record left ``running`` by a dead process
-  does not block the conversation for longer than :data:`STALE_SECONDS`:
-  the admission that hits it closes it when its heartbeat is that old.
+  admitted, before its response starts, and closed when the turn ends:
+  ``completed``, ``failed``, ``cancelled`` (its user stopped it) or
+  ``interrupted`` (its client went away, the server stopped, its process
+  died, its user or agent was switched off, it ran past
+  :data:`MAX_BACKGROUND_SECONDS`). Closing is one ``UPDATE ... WHERE status
+  = 'running'``: of the task, a stop, the shutdown and the sweep, one closes
+  it and the others do nothing.
+- **One ``turn.ended`` per turn.** Whoever closes the record writes the
+  turn's ``turn.ended`` (after checking that the log has none), with the
+  status it wrote; the turn's own recorder writes nothing once someone else
+  closed the record. The record, the log and the audit records say the same.
+- **A turn that keeps running is alone in its conversation.** No other turn
+  is admitted while one runs, and it is not admitted while any turn runs.
+  Two turns tied to their clients may run side by side, as they could
+  before records existed. Admission takes a lock first (PostgreSQL: an
+  advisory lock per conversation, and per user for a turn that keeps
+  running; SQLite: the database's write lock), so the checks and the
+  insert are one step for every process. A record left ``running`` by a
+  dead process does not block the conversation for longer than
+  :data:`STALE_SECONDS`: the admission that hits it closes it.
 - **Heartbeat.** :class:`ChatTurnSupervisor` stamps the records of this
   process's turns every :data:`HEARTBEAT_SECONDS` with the database's
-  clock. The same pass finds this process's turns whose record was closed
-  by someone else (a stop that reached another process, the conversation
-  deleted) and stops them here.
+  clock. The same pass stops, here, the turns whose record was closed by
+  someone else, whose user was switched off or whose agent is no longer
+  usable, and turns that keep running past :data:`MAX_BACKGROUND_SECONDS`.
 - **Sweep**, at startup and every :data:`SWEEP_SECONDS`: a ``running``
   record whose heartbeat is older than :data:`STALE_SECONDS` was being run
   by a process that no longer exists. It is closed as ``interrupted``
-  (``process_lost``), the turn's log gets the ``turn.ended`` its task never
-  wrote, and ``chat.turn_closed`` is recorded. Nothing is written to the
-  usage ledger: what the dead process's meter had written stays, what it
-  had not written is lost (at most the meter's checkpoint interval).
+  (``process_lost``), the turn's log gets its ``turn.ended`` and
+  ``chat.turn_closed`` is recorded. Nothing is written to the usage
+  ledger: what the dead process's meter had written stays, what it had not
+  written is lost (at most the meter's checkpoint interval).
+- **Shutdown** (:func:`stop_local_turns`): this process's turns are asked
+  to stop and given a while; the records of those that do not stop in
+  time are closed by the shutdown itself.
 
 The mechanism is the one workflow runs use
 (``fim_one.core.workflow.run_recovery``): the database's clock on both
@@ -42,10 +50,11 @@ many heartbeats.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, cast
@@ -54,6 +63,8 @@ from fim_one.core.audit import actions
 from fim_one.core.audit import writer as audit
 from fim_one.core.audit.events import Actor, EventContext
 from fim_one.core.conversation_events import (
+    REASON_CANCELLED,
+    REASON_FAILED,
     REASON_INTERRUPTED,
     TURN_ENDED,
     EventDraft,
@@ -72,6 +83,7 @@ __all__ = [
     "active_turn",
     "local_turn",
     "open_turn",
+    "process_stopping",
     "stop_local_turns",
     "stop_turn",
 ]
@@ -84,10 +96,18 @@ STATUS_FAILED = "failed"
 STATUS_CANCELLED = "cancelled"
 STATUS_INTERRUPTED = "interrupted"
 
-# A turn whose process stopped (no heartbeat for STALE_SECONDS).
+# Why a turn was closed by the platform (``error_code`` of its record, and
+# ``closed_because`` of its ``turn.ended``).
 PROCESS_LOST = "process_lost"
+USER_DISABLED = "user_disabled"
+AGENT_UNAVAILABLE = "agent_unavailable"
+TIME_LIMIT = "time_limit"
+SERVER_STOPPED = "server_stopped"
 # A turn whose task raised.
 TURN_FAILED = "turn_failed"
+_PLATFORM_REASONS = frozenset(
+    {PROCESS_LOST, USER_DISABLED, AGENT_UNAVAILABLE, TIME_LIMIT, SERVER_STOPPED}
+)
 
 
 def _seconds(name: str, default: float) -> float:
@@ -108,16 +128,28 @@ STALE_SECONDS = max(_seconds("CHAT_TURN_STALE_SECONDS", 180.0), 4 * HEARTBEAT_SE
 SWEEP_SECONDS = 60.0
 # Turns of one user that may run on with no client watching, at once.
 MAX_KEEP_RUNNING_PER_USER = int(_seconds("CHAT_MAX_BACKGROUND_TURNS_PER_USER", 5))
+# Longest a turn that keeps running may run; the heartbeat stops it after.
+MAX_BACKGROUND_SECONDS = _seconds("CHAT_BACKGROUND_TURN_MAX_SECONDS", 3600.0)
 # A turn that is not to keep running, whose response never began to read
 # it, is stopped by the heartbeat after this long.
 UNWATCHED_SECONDS = 30.0
 # How long the shutdown waits for this process's turns to wind down.
 SHUTDOWN_GRACE_SECONDS = 10.0
+# How long a stop waits for a turn of this process to wind down before it
+# closes the record itself.
+STOP_WAIT_SECONDS = 10.0
 
 
 # ---------------------------------------------------------------------------
 # The turns of this process
 # ---------------------------------------------------------------------------
+
+_stopping = False
+
+
+def process_stopping() -> bool:
+    """Whether this process is shutting down: every turn's stream stops."""
+    return _stopping
 
 
 @dataclass(eq=False)
@@ -129,7 +161,9 @@ class TurnHandle:
     user_id: str
     mode: str
     keep_running: bool
-    # The turn's stream events (each with its ``cursor``), once it has started.
+    # The agent the turn runs, if any: the heartbeat checks it is still usable.
+    agent_id: str | None = None
+    # The turn's stream events (each with its ``cursor``), while it runs.
     events: list[dict[str, Any]] | None = None
     recorder: TurnEventRecorder | None = None
     # The task that runs the turn.
@@ -137,9 +171,14 @@ class TurnHandle:
     # The task began running the turn (a task cancelled before it starts
     # never runs its clean-up, so a stop before that only sets the flag).
     started: bool = False
+    # Asked to stop, and with which status and reason the record is closed.
     stop_requested: bool = False
-    # The record was closed by someone else (a stop that reached another
-    # process, the conversation deleted).
+    stop_status: str = STATUS_CANCELLED
+    stop_error: str | None = None
+    stop_actor: Actor | None = None
+    # The record was closed by someone else (a stop that could not wait,
+    # the shutdown, the sweep, the conversation deleted): this process
+    # writes nothing more of the turn.
     closed_elsewhere: bool = False
     # The task is closing the record: it is not cancelled from here on.
     finishing: bool = False
@@ -159,25 +198,46 @@ class TurnHandle:
         self.task.cancel()
         return True
 
-    def request_stop(self, *, closed_elsewhere: bool = False) -> None:
-        """Stop the turn: its task is cancelled; it ends as cancelled."""
+    def request_stop(
+        self,
+        status: str = STATUS_CANCELLED,
+        error_code: str | None = None,
+        *,
+        actor: Actor | None = None,
+        closed_elsewhere: bool = False,
+    ) -> None:
+        """Stop the turn: its task is cancelled; its record is closed with *status*.
+
+        The first request decides the status. With *closed_elsewhere* the
+        record is already closed and its end written: the turn's recorder
+        takes nothing more.
+        """
         if self.finished.is_set():
             return
-        self.stop_requested = True
-        self.closed_elsewhere = self.closed_elsewhere or closed_elsewhere
-        if self.recorder is not None:
-            self.recorder.cancelled()
+        if not self.stop_requested:
+            self.stop_requested = True
+            self.stop_status = status
+            self.stop_error = error_code
+            self.stop_actor = actor
+        if closed_elsewhere:
+            self.closed_elsewhere = True
+            if self.recorder is not None:
+                self.recorder.close_silently()
         self.cancel_task()
 
     def final_status(self) -> str:
-        """The status the turn's record is closed with, from how it ended."""
-        if self.stop_requested:
-            return STATUS_CANCELLED
+        """The status the turn's record is closed with, from how it ended.
+
+        A turn that finished, was blocked or failed before a stop reached
+        it keeps that.
+        """
         outcome = self.recorder.outcome if self.recorder is not None else None
         if outcome in ("completed", "blocked"):
             return STATUS_COMPLETED
         if outcome == "failed":
             return STATUS_FAILED
+        if self.stop_requested:
+            return self.stop_status
         return STATUS_INTERRUPTED
 
 
@@ -195,7 +255,7 @@ def local_turns_of(conversation_ids: Iterable[str]) -> list[TurnHandle]:
 
 
 def stop_local_turns_of(conversation_ids: Iterable[str]) -> None:
-    """Stop this process's turns of conversations that are being deleted."""
+    """Stop this process's turns of conversations that were deleted."""
     for handle in local_turns_of(conversation_ids):
         handle.request_stop(closed_elsewhere=True)
 
@@ -210,21 +270,48 @@ def _dialect(db: Any) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Admission and closing
+# Admission
 # ---------------------------------------------------------------------------
 
 
+async def _lock_admission(db: Any, conversation_id: str, user_id: str | None) -> None:
+    """Make this transaction's admission checks and insert one step.
+
+    PostgreSQL: transaction-level advisory locks, the user's first (taken
+    only for a turn that keeps running, which counts against the user's
+    limit), then the conversation's; always in that order, so two
+    admissions cannot wait for each other. SQLite: the database's write
+    lock, taken by a statement that writes nothing.
+    """
+    from sqlalchemy import func, select, text
+
+    if _dialect(db) == "postgresql":
+        keys = ([f"chat_turn_user:{user_id}"] if user_id else []) + [
+            f"chat_turn_conversation:{conversation_id}"
+        ]
+        for key in keys:
+            await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+    else:
+        await db.execute(text("UPDATE chat_turn_runs SET status = status WHERE 1 = 0"))
+
+
 async def open_turn(
-    *, conversation_id: str, user_id: str, mode: str, keep_running: bool, turn_id: str
+    *,
+    conversation_id: str,
+    user_id: str,
+    mode: str,
+    keep_running: bool,
+    turn_id: str,
+    agent_id: str | None = None,
 ) -> TurnHandle | None:
     """Insert the running record of a turn that is about to start.
 
-    Refuses with 409 ``turn_already_running`` when the conversation has a
-    running turn, and with 429 ``too_many_background_turns`` when a turn
-    that keeps running would be one too many for the user. ``None`` when
-    the record could not be written for another reason (the database is
-    failing): the turn then runs as before records existed, tied to its
-    connection.
+    Refuses with 409 ``turn_already_running`` when the conversation's
+    running turns do not allow this one, and with 429
+    ``too_many_background_turns`` when a turn that keeps running would be
+    one too many for the user. ``None`` when the record could not be
+    written for another reason (the database is failing): the turn then
+    runs as before records existed, tied to its connection.
     """
     from sqlalchemy import func, insert, select
     from sqlalchemy.exc import IntegrityError
@@ -238,10 +325,12 @@ async def open_turn(
         user_id=user_id,
         mode=mode,
         keep_running=keep_running,
+        agent_id=agent_id,
     )
     try:
         for attempt in range(2):
             async with create_session() as db:
+                await _lock_admission(db, conversation_id, user_id if keep_running else None)
                 if keep_running:
                     running = (
                         await db.execute(
@@ -255,6 +344,7 @@ async def open_turn(
                         )
                     ).scalar_one()
                     if running >= MAX_KEEP_RUNNING_PER_USER:
+                        await db.rollback()
                         raise AppError(
                             "too_many_background_turns",
                             status_code=429,
@@ -298,9 +388,12 @@ async def open_turn(
                         await db.commit()
                         return handle
                     except IntegrityError:
-                        # Another turn that keeps running got in first.
+                        # Another turn that keeps running got in first (a
+                        # database the lock does not cover).
                         _forget(handle)
                         await db.rollback()
+                else:
+                    await db.rollback()
             # The conversation has a running turn. If its process is gone,
             # its record is closed and the admission tries once more.
             if attempt == 0 and await _close_stale_turns_of(conversation_id):
@@ -325,24 +418,108 @@ async def open_turn(
     )
 
 
-async def close_turn(handle: TurnHandle, *, error_code: str | None = None) -> str:
+# ---------------------------------------------------------------------------
+# Closing
+# ---------------------------------------------------------------------------
+
+
+def _ended_payload(status: str, outcome: str | None, error_code: str | None) -> dict[str, Any]:
+    """The ``turn.ended`` payload of a turn closed with *status*."""
+    if status == STATUS_COMPLETED:
+        reason = outcome if outcome in ("completed", "blocked") else "completed"
+    elif status == STATUS_FAILED:
+        reason = REASON_FAILED
+    elif status == STATUS_CANCELLED:
+        reason = REASON_CANCELLED
+    else:
+        reason = REASON_INTERRUPTED
+    payload: dict[str, Any] = {"reason": reason}
+    if error_code in _PLATFORM_REASONS:
+        payload["closed_because"] = error_code
+    return payload
+
+
+async def close_turn(handle: TurnHandle) -> str:
     """Close *handle*'s record with how the turn ended; return that status.
 
-    A record someone else closed first (a stop from another process, the
-    sweep, the conversation deleted) keeps what they wrote. Never raises.
+    When this call closes the record it also writes the turn's
+    ``turn.ended`` and the audit record of a stop or of the platform
+    closing the turn. A record someone else closed first keeps what they
+    wrote, and so does the log. Never raises.
     """
     status = handle.final_status()
-    if status == STATUS_FAILED and error_code is None:
+    error_code: str | None = None
+    if status == STATUS_FAILED:
         error_code = TURN_FAILED
+    elif handle.stop_requested and status == handle.stop_status:
+        error_code = handle.stop_error
+    won = False
     try:
-        await _close_record(handle.turn_id, status, error_code)
+        if not handle.closed_elsewhere:
+            won = await _close_record(handle.turn_id, status, error_code)
     except Exception:
         logger.warning("Could not close the record of turn %s", handle.turn_id, exc_info=True)
+    try:
+        recorder = handle.recorder
+        if recorder is not None:
+            if won:
+                outcome = recorder.outcome
+                await recorder.flush(timeout=5.0)
+                if await _has_ended(handle.conversation_id, handle.turn_id):
+                    recorder.close_silently()
+                else:
+                    ended = _ended_payload(status, outcome, error_code)
+                    reason = ended.pop("reason")
+                    recorder.end_as(reason, ended)
+                await recorder.flush(timeout=5.0)
+            else:
+                recorder.close_silently()
+        if won:
+            await _record_closing(
+                handle.conversation_id,
+                status,
+                error_code,
+                handle.stop_actor,
+                keep_running=handle.keep_running,
+            )
+    except Exception:
+        logger.warning("Could not end turn %s in its log", handle.turn_id, exc_info=True)
     finally:
         handle.status = status
+        handle.events = None
         _forget(handle)
         handle.finished.set()
     return status
+
+
+async def _record_closing(
+    conversation_id: str,
+    status: str,
+    error_code: str | None,
+    actor: Actor | None,
+    *,
+    keep_running: bool,
+) -> None:
+    """The audit record of a turn that was stopped or that the platform closed."""
+    if status == STATUS_CANCELLED and actor is not None:
+        await audit.record(
+            actions.CHAT_TURN_CANCELLED,
+            actor=actor,
+            target_type="conversation",
+            target_id=conversation_id,
+            detail="kept running" if keep_running else None,
+            context=EventContext(conversation_id=conversation_id),
+        )
+    elif error_code in _PLATFORM_REASONS:
+        await audit.record(
+            actions.CHAT_TURN_CLOSED,
+            actor=audit.system_actor("chat turns"),
+            target_type="conversation",
+            target_id=conversation_id,
+            outcome="failed",
+            detail=error_code,
+            context=EventContext(conversation_id=conversation_id),
+        )
 
 
 async def _close_record(
@@ -379,53 +556,34 @@ async def _close_record(
     return (cast(CursorResult[Any], result).rowcount or 0) == 1
 
 
-async def _close_dead_turn(turn_id: str, conversation_id: str) -> bool:
-    """Close a turn whose process is gone, if it still is: record, log, audit."""
-    if turn_id in _TURNS:
-        return False
-    if not await _close_record(
-        turn_id, STATUS_INTERRUPTED, PROCESS_LOST, stale_seconds=STALE_SECONDS
-    ):
-        return False
-    await _end_in_log(conversation_id, turn_id)
-    await audit.record(
-        actions.CHAT_TURN_CLOSED,
-        actor=audit.system_actor("chat turns"),
-        target_type="conversation",
-        target_id=conversation_id,
-        outcome="failed",
-        detail=PROCESS_LOST,
-        context=EventContext(conversation_id=conversation_id),
-    )
-    logger.info("Closed turn %s of conversation %s: its process is gone", turn_id, conversation_id)
-    return True
-
-
-async def _end_in_log(conversation_id: str, turn_id: str) -> None:
-    """Give the turn the ``turn.ended`` its task did not write (if it did not)."""
+async def _has_ended(conversation_id: str, turn_id: str) -> bool:
+    """Whether the log already has the turn's ``turn.ended``."""
     from sqlalchemy import select
 
     from fim_one.db import create_session
     from fim_one.db.models import ConversationEvent
 
-    try:
-        async with create_session() as db:
-            ended = (
-                await db.execute(
-                    select(ConversationEvent.id)
-                    .where(
-                        ConversationEvent.conversation_id == conversation_id,
-                        ConversationEvent.turn_id == turn_id,
-                        ConversationEvent.type == TURN_ENDED,
-                    )
-                    .limit(1)
+    async with create_session() as db:
+        found = (
+            await db.execute(
+                select(ConversationEvent.id)
+                .where(
+                    ConversationEvent.conversation_id == conversation_id,
+                    ConversationEvent.turn_id == turn_id,
+                    ConversationEvent.type == TURN_ENDED,
                 )
-            ).scalar_one_or_none()
-        if ended is None:
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+    return found is not None
+
+
+async def _end_in_log(conversation_id: str, turn_id: str, payload: Mapping[str, Any]) -> None:
+    """Give the turn its ``turn.ended`` from outside its task, unless the log has one."""
+    try:
+        if not await _has_ended(conversation_id, turn_id):
             await append_events(
-                conversation_id,
-                [EventDraft(TURN_ENDED, {"reason": REASON_INTERRUPTED, "closed_because": PROCESS_LOST})],
-                turn_id=turn_id,
+                conversation_id, [EventDraft(TURN_ENDED, dict(payload))], turn_id=turn_id
             )
     except LookupError:
         pass  # the conversation is gone
@@ -433,6 +591,44 @@ async def _end_in_log(conversation_id: str, turn_id: str) -> None:
         if cancel_requested():
             raise
         logger.warning("Could not end turn %s in its log", turn_id, exc_info=True)
+
+
+async def _close_from_outside(
+    turn_id: str,
+    conversation_id: str,
+    status: str,
+    error_code: str | None,
+    *,
+    actor: Actor | None = None,
+    keep_running: bool = False,
+    stale_seconds: float | None = None,
+) -> bool:
+    """Close a turn's record without its task: record, log, audit. Whether this call did."""
+    if not await _close_record(turn_id, status, error_code, stale_seconds=stale_seconds):
+        return False
+    handle = _TURNS.get(turn_id)
+    if handle is not None:
+        # Its task, when it gets there, writes nothing more.
+        handle.closed_elsewhere = True
+        if handle.recorder is not None:
+            handle.recorder.close_silently()
+    await _end_in_log(conversation_id, turn_id, _ended_payload(status, None, error_code))
+    await _record_closing(conversation_id, status, error_code, actor, keep_running=keep_running)
+    return True
+
+
+async def _close_dead_turn(turn_id: str, conversation_id: str) -> bool:
+    """Close a turn whose process is gone, if it still is."""
+    if turn_id in _TURNS:
+        return False
+    closed = await _close_from_outside(
+        turn_id, conversation_id, STATUS_INTERRUPTED, PROCESS_LOST, stale_seconds=STALE_SECONDS
+    )
+    if closed:
+        logger.info(
+            "Closed turn %s of conversation %s: its process is gone", turn_id, conversation_id
+        )
+    return closed
 
 
 async def _close_stale_turns_of(conversation_id: str) -> bool:
@@ -504,24 +700,40 @@ def _record_of(row: Any) -> TurnRecord:
     )
 
 
-async def active_turn(conversation_id: str, user_id: str) -> TurnRecord | None:
-    """The running turn of the user's conversation, or ``None``."""
+async def running_turns(conversation_id: str, user_id: str) -> list[TurnRecord]:
+    """The running turns of the user's conversation, the latest started first."""
     from sqlalchemy import select
 
     from fim_one.db import create_session
     from fim_one.db.models import ChatTurnRun
 
     async with create_session() as db:
-        row = (
-            await db.execute(
-                select(ChatTurnRun).where(
-                    ChatTurnRun.conversation_id == conversation_id,
-                    ChatTurnRun.user_id == user_id,
-                    ChatTurnRun.status == STATUS_RUNNING,
+        rows = (
+            (
+                await db.execute(
+                    select(ChatTurnRun)
+                    .where(
+                        ChatTurnRun.conversation_id == conversation_id,
+                        ChatTurnRun.user_id == user_id,
+                        ChatTurnRun.status == STATUS_RUNNING,
+                    )
+                    .order_by(ChatTurnRun.started_at.desc(), ChatTurnRun.id.desc())
                 )
             )
-        ).scalar_one_or_none()
-    return _record_of(row) if row is not None else None
+            .scalars()
+            .all()
+        )
+    return [_record_of(row) for row in rows]
+
+
+async def active_turn(conversation_id: str, user_id: str) -> TurnRecord | None:
+    """The latest started running turn of the user's conversation, or ``None``.
+
+    Two turns tied to their clients can run in one conversation at once;
+    the latest is the one a client coming back follows.
+    """
+    turns = await running_turns(conversation_id, user_id)
+    return turns[0] if turns else None
 
 
 async def turn_record(turn_id: str, conversation_id: str, user_id: str) -> TurnRecord | None:
@@ -544,30 +756,47 @@ async def turn_record(turn_id: str, conversation_id: str, user_id: str) -> TurnR
     return _record_of(row) if row is not None else None
 
 
-async def stop_turn(conversation_id: str, user_id: str, actor: Actor) -> str:
-    """Stop the user's running turn in *conversation_id*; return its id.
+async def stop_turn(
+    conversation_id: str, user_id: str, actor: Actor, turn_id: str | None = None
+) -> list[str]:
+    """Stop the user's running turn *turn_id*, or all their running turns of the
+    conversation; return the ids of those this call stopped.
 
-    The record is closed as ``cancelled`` here, whichever process runs the
-    turn; the process that runs it stops it now (this one) or at its next
-    heartbeat (another one). ``chat.turn_cancelled`` is recorded by the
-    caller that closed the record, once. 404 ``no_active_execution`` when
-    the conversation has no running turn of this user.
+    A turn this process runs is cancelled and given
+    :data:`STOP_WAIT_SECONDS` to wind down, and its task closes the record
+    as ``cancelled``; one that does not finish in time, or that another
+    process runs, has its record closed here (that process stops it at its
+    next heartbeat). Whoever closes a record writes the turn's
+    ``turn.ended`` and ``chat.turn_cancelled``. A turn that finished before
+    the stop reached it is not counted. 404 ``no_active_execution`` when
+    nothing was stopped.
     """
-    record = await active_turn(conversation_id, user_id)
-    if record is None or not await _close_record(record.turn_id, STATUS_CANCELLED, None):
+    records = await running_turns(conversation_id, user_id)
+    if turn_id is not None:
+        records = [r for r in records if r.turn_id == turn_id]
+    stopped: list[str] = []
+    for record in records:
+        handle = _TURNS.get(record.turn_id)
+        if handle is not None:
+            handle.request_stop(STATUS_CANCELLED, actor=actor)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(asyncio.shield(handle.finished.wait()), STOP_WAIT_SECONDS)
+            if handle.finished.is_set():
+                if handle.status == STATUS_CANCELLED:
+                    stopped.append(record.turn_id)
+                continue
+        if await _close_from_outside(
+            record.turn_id,
+            conversation_id,
+            STATUS_CANCELLED,
+            None,
+            actor=actor,
+            keep_running=record.keep_running,
+        ):
+            stopped.append(record.turn_id)
+    if not stopped:
         raise AppError("no_active_execution", status_code=404)
-    handle = _TURNS.get(record.turn_id)
-    if handle is not None:
-        handle.request_stop()
-    await audit.record(
-        actions.CHAT_TURN_CANCELLED,
-        actor=actor,
-        target_type="conversation",
-        target_id=conversation_id,
-        detail="kept running" if record.keep_running else None,
-        context=EventContext(conversation_id=conversation_id),
-    )
-    return record.turn_id
+    return stopped
 
 
 # ---------------------------------------------------------------------------
@@ -578,6 +807,48 @@ async def stop_turn(conversation_id: str, user_id: str, actor: Actor) -> str:
 @dataclass
 class SweepReport:
     closed: list[str] = field(default_factory=list)
+
+
+async def _no_longer_allowed(handles: list[TurnHandle]) -> dict[str, str]:
+    """The turns whose user was switched off or whose agent is no longer usable.
+
+    The agent is judged as when the turn was admitted
+    (``fim_one.core.assembly.visibility.authorize_use``): one the user owns
+    or is subscribed to, published and switched on.
+    """
+    from sqlalchemy import select
+
+    from fim_one.core.assembly.principal import CallContext, provisional_principal
+    from fim_one.core.assembly.visibility import ResourceKind, authorize_use
+    from fim_one.db import create_session
+    from fim_one.db.models import User
+
+    found: dict[str, str] = {}
+    async with create_session() as db:
+        rows = (
+            await db.execute(
+                select(User.id, User.is_active).where(User.id.in_({h.user_id for h in handles}))
+            )
+        ).all()
+        active: dict[str, bool] = {str(row[0]): bool(row[1]) for row in rows}
+        for handle in handles:
+            if not active.get(handle.user_id, False):
+                found[handle.turn_id] = USER_DISABLED
+                continue
+            if handle.agent_id:
+                decision = await authorize_use(
+                    db,
+                    CallContext(
+                        principal=provisional_principal(handle.user_id),
+                        binding=None,
+                        entry="chat",
+                    ),
+                    ResourceKind.AGENT,
+                    [handle.agent_id],
+                )
+                if not decision.usable:
+                    found[handle.turn_id] = AGENT_UNAVAILABLE
+    return found
 
 
 class ChatTurnSupervisor:
@@ -594,13 +865,17 @@ class ChatTurnSupervisor:
         self._stopping = asyncio.Event()
 
     async def beat(self) -> list[str]:
-        """Stamp this process's turns; stop those closed elsewhere. Returns their ids."""
+        """Stamp this process's turns and stop those that must stop. Returns their ids."""
         from sqlalchemy import select, update
 
         from fim_one.db import create_session
         from fim_one.db.models import ChatTurnRun
 
         handles = [h for h in list(_TURNS.values()) if not h.finished.is_set()]
+        if not handles:
+            return []
+        stopped: list[str] = []
+        now = time.monotonic()
         for handle in handles:
             # A response that never began to read its turn (the client went
             # away before the stream started) cannot cancel it on the way
@@ -608,12 +883,20 @@ class ChatTurnSupervisor:
             if (
                 not handle.keep_running
                 and not handle.observer_started
-                and time.monotonic() - handle.created > UNWATCHED_SECONDS
+                and now - handle.created > UNWATCHED_SECONDS
             ):
                 logger.info("Turn %s was never read by its client; stopping it", handle.turn_id)
                 handle.cancel_task()
-        if not handles:
-            return []
+            if handle.keep_running and now - handle.created > MAX_BACKGROUND_SECONDS:
+                logger.info("Turn %s ran past its time limit; stopping it", handle.turn_id)
+                handle.request_stop(STATUS_INTERRUPTED, TIME_LIMIT)
+                stopped.append(handle.turn_id)
+        for turn_id, reason in (await _no_longer_allowed(handles)).items():
+            barred = _TURNS.get(turn_id)
+            if barred is not None and not barred.stop_requested:
+                logger.info("Turn %s may no longer run (%s); stopping it", turn_id, reason)
+                barred.request_stop(STATUS_INTERRUPTED, reason)
+                stopped.append(turn_id)
         ids = [h.turn_id for h in handles]
         async with create_session() as db:
             await db.execute(
@@ -635,14 +918,14 @@ class ChatTurnSupervisor:
                 .scalars()
                 .all()
             )
-        stopped: list[str] = []
         for handle in handles:
             if handle.turn_id not in still_running and not handle.finished.is_set():
                 logger.info(
                     "Turn %s was closed from elsewhere; stopping it here", handle.turn_id
                 )
                 handle.request_stop(closed_elsewhere=True)
-                stopped.append(handle.turn_id)
+                if handle.turn_id not in stopped:
+                    stopped.append(handle.turn_id)
         return stopped
 
     async def sweep(self) -> SweepReport:
@@ -706,15 +989,37 @@ class ChatTurnSupervisor:
 
 
 async def stop_local_turns(timeout: float = SHUTDOWN_GRACE_SECONDS) -> None:
-    """The server is stopping: cancel this process's turns and wait for them a while.
+    """The server is stopping: stop this process's turns, and close what does not stop.
 
-    Each closes its record as ``interrupted`` and writes its ``turn.ended``
-    on the way out; one that does not finish in time is left for the next
-    process's sweep.
+    Every turn is asked to stop (its stream's disconnect check says yes
+    from now on, and its task is cancelled) and given *timeout* seconds;
+    each closes its record as ``interrupted`` (``server_stopped``) and
+    writes its ``turn.ended``. The record of a turn that has not finished
+    by then is closed here, with its end, instead of being left for the
+    next process's sweep.
     """
-    handles = [h for h in list(_TURNS.values()) if h.task is not None and not h.task.done()]
-    for handle in handles:
-        handle.cancel_task()
-    tasks = {h.task for h in handles if h.task is not None}
-    if tasks:
-        await asyncio.wait(tasks, timeout=timeout)
+    global _stopping
+    _stopping = True
+    try:
+        handles = [h for h in list(_TURNS.values()) if not h.finished.is_set()]
+        for handle in handles:
+            handle.request_stop(STATUS_INTERRUPTED, SERVER_STOPPED)
+        tasks = {h.task for h in handles if h.task is not None and not h.task.done()}
+        if tasks:
+            await asyncio.wait(tasks, timeout=timeout)
+        for handle in handles:
+            if handle.finished.is_set():
+                continue
+            logger.warning("Turn %s did not stop with the server; closing it", handle.turn_id)
+            try:
+                await _close_from_outside(
+                    handle.turn_id,
+                    handle.conversation_id,
+                    STATUS_INTERRUPTED,
+                    SERVER_STOPPED,
+                    keep_running=handle.keep_running,
+                )
+            except Exception:
+                logger.warning("Could not close turn %s", handle.turn_id, exc_info=True)
+    finally:
+        _stopping = False

@@ -967,6 +967,9 @@ class TurnEventRecorder:
         self.turn_id = turn_id or str(uuid.uuid4())
         self._outcome: str | None = None
         self._closed = False
+        # The end is written by whoever closes the turn's run record
+        # (:meth:`hold_end`); :meth:`end` then does nothing.
+        self._end_held = False
 
     @property
     def ended(self) -> bool:
@@ -1060,11 +1063,27 @@ class TurnEventRecorder:
         A turn that neither finished, failed nor was blocked was cut
         short: its client went away or it was cancelled.
         """
-        if self._closed:
+        if self._closed or self._end_held:
             return
         self.record(TURN_ENDED, {"reason": self._outcome or REASON_INTERRUPTED})
         # A turn's task that is slow to stop may still report; ``turn.ended``
         # stays the turn's last event.
+        self._closed = True
+
+    def hold_end(self) -> None:
+        """Leave ``turn.ended`` to :meth:`end_as`: the turn has a run record,
+        and the end is written by whoever closes it, once."""
+        self._end_held = True
+
+    def end_as(self, reason: str, extra: Mapping[str, Any] | None = None) -> None:
+        """Record ``turn.ended`` with *reason* and close. Once; later calls do nothing."""
+        if self._closed:
+            return
+        self.record(TURN_ENDED, {"reason": reason, **(extra or {})})
+        self._closed = True
+
+    def close_silently(self) -> None:
+        """Take nothing more, and write no end: someone else ended the turn."""
         self._closed = True
 
     async def flush(self, *, timeout: float | None = None) -> bool:

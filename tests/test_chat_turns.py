@@ -24,7 +24,6 @@ from sqlalchemy import func, select, text, update
 import fim_one.db.models  # noqa: F401
 from fim_one.core import conversation_events as log
 from fim_one.core.model.usage import set_strict_metering
-from fim_one.core.usage import meter as usage_meter
 from fim_one.db import create_session, init_db, shutdown_db
 from fim_one.db.base import Base
 from fim_one.db.models import AuditLog, ChatTurnRun, ConversationEvent, Message, User
@@ -190,6 +189,12 @@ async def assistant_messages(conversation_id: str) -> list[Message]:
         )
 
 
+def _actor(user: User) -> Any:
+    from fim_one.core.audit import writer as audit_writer
+
+    return audit_writer.actor_of(user)
+
+
 async def _read_all(body: Any) -> list[str]:
     return [str(chunk) async for chunk in body]
 
@@ -260,7 +265,12 @@ class TestAClientThatLeaves:
         [("/api/react", b"event: phase"), ("/api/dag", b"event: step_progress")],
     )
     async def test_a_turn_that_keeps_running_finishes_and_is_stored(
-        self, path: str, under_way: bytes, usage: Usage, provider: Provider, alice: User  # noqa: F811
+        self,
+        path: str,
+        under_way: bytes,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
     ) -> None:
         conversation = await usage.conversation(alice)
         provider.delay = 0.2
@@ -294,7 +304,10 @@ class TestAClientThatLeaves:
         assert await usage.recorded() == provider.billed > 0
 
     async def test_without_keep_running_a_disconnect_cancels_the_turn(
-        self, usage: Usage, provider: Provider, alice: User  # noqa: F811
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
     ) -> None:
         conversation = await usage.conversation(alice)
         provider.delay = 0.2
@@ -319,9 +332,11 @@ class TestAClientThatLeaves:
             {"reason": "interrupted"},
         )
         rows = await usage.rows()
-        assert sum(r.total_tokens for r in rows if not r.estimated) + sum(
-            r.total_tokens for r in rows if r.estimated
-        ) == await usage.recorded()
+        assert (
+            sum(r.total_tokens for r in rows if not r.estimated)
+            + sum(r.total_tokens for r in rows if r.estimated)
+            == await usage.recorded()
+        )
         assert sum(r.total_tokens for r in rows if not r.estimated) <= provider.billed
 
     async def test_keep_running_needs_a_conversation(self, usage: Usage, alice: User) -> None:
@@ -349,7 +364,10 @@ def _cursors(sent: list[tuple[str, Any]]) -> list[int]:
 
 class TestComingBack:
     async def test_the_active_turn_is_named_while_it_runs(
-        self, usage: Usage, provider: Provider, alice: User  # noqa: F811
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
     ) -> None:
         conversation = await usage.conversation(alice)
         provider.delay = 0.2
@@ -371,7 +389,10 @@ class TestComingBack:
         assert active == {"running": False, "turn": None}
 
     async def test_following_a_running_turn_catches_up_and_follows_to_the_end(
-        self, usage: Usage, provider: Provider, alice: User  # noqa: F811
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
     ) -> None:
         conversation = await usage.conversation(alice)
         provider.delay = 0.2
@@ -407,7 +428,10 @@ class TestComingBack:
         assert set(stored) <= set(cursors)
 
     async def test_following_from_a_cursor_sends_only_what_came_after_it(
-        self, usage: Usage, provider: Provider, alice: User  # noqa: F811
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
     ) -> None:
         conversation = await usage.conversation(alice)
         turn_id, body = await start(usage, alice, conversation.id)
@@ -427,7 +451,11 @@ class TestComingBack:
         assert sent[-1][1]["status"] == "completed"
 
     async def test_a_turn_of_another_process_is_waited_for_and_then_sent(
-        self, usage: Usage, provider: Provider, alice: User, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,
+        monkeypatch: pytest.MonkeyPatch,  # noqa: F811
     ) -> None:
         conversation = await usage.conversation(alice)
         turn_id, body = await start(usage, alice, conversation.id)
@@ -476,7 +504,10 @@ class TestComingBack:
         assert cursors == list(range(len(cursors)))
 
     async def test_without_a_turn_id_the_running_turn_is_followed(
-        self, usage: Usage, provider: Provider, alice: User  # noqa: F811
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
     ) -> None:
         conversation = await usage.conversation(alice)
         provider.delay = 0.2
@@ -497,7 +528,10 @@ class TestComingBack:
 
 class TestStopping:
     async def test_stop_cancels_a_turn_that_keeps_running(
-        self, usage: Usage, provider: Provider, alice: User  # noqa: F811
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
     ) -> None:
         conversation = await usage.conversation(alice)
         # The turn's first streamed call sends two chunks and then hangs.
@@ -509,7 +543,7 @@ class TestStopping:
         response = await usage.call(
             "POST", "/api/chat/stop", by=alice, json={"conversation_id": conversation.id}
         )
-        assert response.json() == {"stopped": True, "turn_id": turn_id}
+        assert response.json() == {"stopped": True, "turn_ids": [turn_id]}
         await finished(turn_id)
 
         row = await record(turn_id)
@@ -520,11 +554,7 @@ class TestStopping:
         )
         async with create_session() as db:
             audits = (
-                (
-                    await db.execute(
-                        select(AuditLog).where(AuditLog.action == "chat.turn_cancelled")
-                    )
-                )
+                (await db.execute(select(AuditLog).where(AuditLog.action == "chat.turn_cancelled")))
                 .scalars()
                 .all()
             )
@@ -545,29 +575,36 @@ class TestStopping:
         )
 
     async def test_a_stop_from_another_process_reaches_the_turn_at_its_heartbeat(
-        self, usage: Usage, provider: Provider, alice: User  # noqa: F811
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
     ) -> None:
         conversation = await usage.conversation(alice)
         provider.hang_at = 3
         turn_id, body = await start(usage, alice, conversation.id)
         await body.aclose()
         await until(provider.hung.is_set, "the model call that hangs")
-        # What the stop endpoint of another process writes.
-        async with create_session() as db:
-            await db.execute(
-                update(ChatTurnRun).where(ChatTurnRun.turn_id == turn_id).values(status="cancelled")
-            )
-            await db.commit()
+        # The stop endpoint of another process: it does not run the turn.
+        handle = chat_turns._TURNS.pop(turn_id)
+        stopped_there = await chat_turns.stop_turn(conversation.id, alice.id, _actor(alice))
+        chat_turns._TURNS[turn_id] = handle
 
         stopped = await chat_turns.ChatTurnSupervisor().beat()
 
-        assert stopped == [turn_id]
+        assert stopped_there == [turn_id] and stopped == [turn_id]
         await finished(turn_id)
         assert (await record(turn_id)).status == "cancelled"
-        assert (await turn_events(conversation.id, turn_id))[-1][1] == {"reason": "cancelled"}
+        ended = [
+            p for kind, p in await turn_events(conversation.id, turn_id) if kind == "turn.ended"
+        ]
+        assert ended == [{"reason": "cancelled"}]
 
     async def test_stop_also_ends_a_turn_tied_to_its_client(
-        self, usage: Usage, provider: Provider, alice: User  # noqa: F811
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
     ) -> None:
         conversation = await usage.conversation(alice)
         provider.hang_at = 3
@@ -592,7 +629,10 @@ class TestStopping:
 
 class TestOneTurnPerConversation:
     async def test_a_second_turn_is_refused_while_one_runs(
-        self, usage: Usage, provider: Provider, alice: User  # noqa: F811
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
     ) -> None:
         conversation = await usage.conversation(alice)
         provider.hang_at = 3
@@ -604,7 +644,11 @@ class TestOneTurnPerConversation:
             response = await usage.call(
                 "POST",
                 path,
-                json={"q": "again", "conversation_id": conversation.id, "token": usage.token(alice)},
+                json={
+                    "q": "again",
+                    "conversation_id": conversation.id,
+                    "token": usage.token(alice),
+                },
                 expect=409,
             )
             assert response.json()["error_code"] == "turn_already_running"
@@ -614,11 +658,16 @@ class TestOneTurnPerConversation:
         sent = await usage.turn("/api/react", alice, conversation=other)
         assert "done" in [name for name, _ in sent]
 
-        await usage.call("POST", "/api/chat/stop", by=alice, json={"conversation_id": conversation.id})
+        await usage.call(
+            "POST", "/api/chat/stop", by=alice, json={"conversation_id": conversation.id}
+        )
         await finished(turn_id)
 
     async def test_a_turn_that_keeps_running_waits_for_a_turn_tied_to_its_client(
-        self, usage: Usage, provider: Provider, alice: User  # noqa: F811
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
     ) -> None:
         conversation = await usage.conversation(alice)
         provider.hang_at = 3
@@ -638,12 +687,17 @@ class TestOneTurnPerConversation:
             expect=409,
         )
         assert response.json()["error_code"] == "turn_already_running"
-        await usage.call("POST", "/api/chat/stop", by=alice, json={"conversation_id": conversation.id})
+        await usage.call(
+            "POST", "/api/chat/stop", by=alice, json={"conversation_id": conversation.id}
+        )
         await asyncio.wait_for(reader, timeout=30)
         await finished(turn_id)
 
     async def test_a_record_left_by_a_dead_process_does_not_block_the_conversation(
-        self, usage: Usage, provider: Provider, alice: User  # noqa: F811
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
     ) -> None:
         conversation = await usage.conversation(alice)
         dead = await _dead_record(conversation.id, alice.id)
@@ -655,7 +709,10 @@ class TestOneTurnPerConversation:
         assert (row.status, row.error_code) == ("interrupted", "process_lost")
 
     async def test_a_live_record_of_another_process_blocks_it(
-        self, usage: Usage, provider: Provider, alice: User  # noqa: F811
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
     ) -> None:
         conversation = await usage.conversation(alice)
         await _dead_record(conversation.id, alice.id, stale=False)
@@ -668,7 +725,11 @@ class TestOneTurnPerConversation:
         )
 
     async def test_too_many_background_turns_are_refused(
-        self, usage: Usage, provider: Provider, alice: User, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,
+        monkeypatch: pytest.MonkeyPatch,  # noqa: F811
     ) -> None:
         monkeypatch.setattr(chat_turns, "MAX_KEEP_RUNNING_PER_USER", 1)
         provider.hang_at = 3
@@ -696,7 +757,10 @@ class TestOneTurnPerConversation:
 
 class TestSomeoneElsesTurn:
     async def test_others_cannot_see_follow_or_stop_it(
-        self, usage: Usage, provider: Provider, alice: User  # noqa: F811
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
     ) -> None:
         bob = await usage.user("bob")
         carol = await usage.user("carol")
@@ -731,11 +795,16 @@ class TestSomeoneElsesTurn:
         handle = chat_turns.local_turn(turn_id)
         assert handle is not None and not handle.finished.is_set()
 
-        await usage.call("POST", "/api/chat/stop", by=alice, json={"conversation_id": conversation.id})
+        await usage.call(
+            "POST", "/api/chat/stop", by=alice, json={"conversation_id": conversation.id}
+        )
         await finished(turn_id)
 
     async def test_a_turn_id_of_another_conversation_is_not_found(
-        self, usage: Usage, provider: Provider, alice: User  # noqa: F811
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
     ) -> None:
         first = await usage.conversation(alice)
         second = await usage.conversation(alice)
@@ -792,7 +861,11 @@ async def _stamp(turn_id: str, *, long_ago: bool) -> None:
 
 class TestAProcessThatDies:
     async def test_its_turn_is_closed_as_interrupted_once_and_its_usage_kept(
-        self, usage: Usage, provider: Provider, alice: User, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,
+        monkeypatch: pytest.MonkeyPatch,  # noqa: F811
     ) -> None:
         conversation = await usage.conversation(alice)
         provider.hang_at = 3
@@ -830,14 +903,18 @@ class TestAProcessThatDies:
         assert report.closed == [turn_id] and again.closed == []
         row = await record(turn_id)
         assert (row.status, row.error_code) == ("interrupted", "process_lost")
-        ended = [p for kind, p in await turn_events(conversation.id, turn_id) if kind == "turn.ended"]
+        ended = [
+            p for kind, p in await turn_events(conversation.id, turn_id) if kind == "turn.ended"
+        ]
         assert ended == [{"reason": "interrupted", "closed_because": "process_lost"}]
         async with create_session() as db:
             closed = (
                 await db.execute(
                     select(func.count())
                     .select_from(AuditLog)
-                    .where(AuditLog.action == "chat.turn_closed", AuditLog.target_id == conversation.id)
+                    .where(
+                        AuditLog.action == "chat.turn_closed", AuditLog.target_id == conversation.id
+                    )
                 )
             ).scalar_one()
         assert closed == 1
@@ -851,7 +928,10 @@ class TestAProcessThatDies:
         assert "done" in [name for name, _ in sent]
 
     async def test_a_turn_with_a_fresh_stamp_or_run_here_is_not_taken_for_dead(
-        self, usage: Usage, provider: Provider, alice: User  # noqa: F811
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
     ) -> None:
         conversation = await usage.conversation(alice)
         fresh = await _dead_record(conversation.id, alice.id, stale=False)
@@ -875,7 +955,10 @@ class TestAProcessThatDies:
         await finished(mine)
 
     async def test_the_heartbeat_stamps_this_processs_turns(
-        self, usage: Usage, provider: Provider, alice: User  # noqa: F811
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
     ) -> None:
         from fim_one.core.workflow.run_service import db_seconds_ago
 
@@ -897,8 +980,7 @@ class TestAProcessThatDies:
                     .select_from(ChatTurnRun)
                     .where(
                         ChatTurnRun.turn_id == turn_id,
-                        ChatTurnRun.heartbeat_at
-                        < db_seconds_ago(db.get_bind().dialect.name, 600),
+                        ChatTurnRun.heartbeat_at < db_seconds_ago(db.get_bind().dialect.name, 600),
                     )
                 )
             ).scalar_one()
@@ -910,7 +992,10 @@ class TestAProcessThatDies:
         await finished(turn_id)
 
     async def test_shutdown_closes_the_turns_it_cuts_short(
-        self, usage: Usage, provider: Provider, alice: User  # noqa: F811
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
     ) -> None:
         conversation = await usage.conversation(alice)
         provider.hang_at = 3
@@ -920,14 +1005,18 @@ class TestAProcessThatDies:
 
         await chat_turns.stop_local_turns()
 
-        assert (await record(turn_id)).status == "interrupted"
+        row = await record(turn_id)
+        assert (row.status, row.error_code) == ("interrupted", "server_stopped")
         assert (await turn_events(conversation.id, turn_id))[-1] == (
             "turn.ended",
-            {"reason": "interrupted"},
+            {"reason": "interrupted", "closed_because": "server_stopped"},
         )
 
     async def test_a_turn_whose_response_is_never_read_is_stopped(
-        self, usage: Usage, provider: Provider, alice: User  # noqa: F811
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
     ) -> None:
         conversation = await usage.conversation(alice)
         provider.hang_at = 3
@@ -950,7 +1039,10 @@ class TestAProcessThatDies:
 
 class TestDeleting:
     async def test_deleting_the_conversation_stops_its_turn_and_removes_its_records(
-        self, usage: Usage, provider: Provider, alice: User  # noqa: F811
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
     ) -> None:
         conversation = await usage.conversation(alice)
         provider.hang_at = 3
@@ -962,13 +1054,14 @@ class TestDeleting:
 
         await finished(turn_id)
         async with create_session() as db:
-            left = (
-                await db.execute(select(func.count()).select_from(ChatTurnRun))
-            ).scalar_one()
+            left = (await db.execute(select(func.count()).select_from(ChatTurnRun))).scalar_one()
         assert left == 0
 
     async def test_deleting_the_account_leaves_nothing_behind(
-        self, usage: Usage, provider: Provider, alice: User  # noqa: F811
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
     ) -> None:
         from fim_one.web.services.user_deletion import purge_user_data
 
