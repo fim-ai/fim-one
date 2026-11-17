@@ -87,6 +87,9 @@ class UsageScope:
     entry: str
     agent_id: str | None = None
     workflow_id: str | None = None
+    # A chat turn: the event log's ``turn_id``, so the turn's rows can be
+    # found from its events.
+    turn_id: str | None = None
 
 
 def scope_from_context(
@@ -130,6 +133,7 @@ def _entries(scope: UsageScope, items: list[ModelUsage]) -> list[UsageEntry]:
             entry=scope.entry,
             agent_id=scope.agent_id,
             workflow_id=scope.workflow_id,
+            turn_id=scope.turn_id,
             model=item.model,
             prompt_tokens=item.prompt_tokens,
             completion_tokens=item.completion_tokens,

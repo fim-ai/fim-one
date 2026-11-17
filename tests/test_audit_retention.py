@@ -230,7 +230,7 @@ class TestASweep:
 
         assert counts == {
             "audit_logs": 1, "login_history": 1, "review_log": 1, "connector_call_logs": 1,
-            "confirmation_payloads": 0, "kb_retrieval_events": 0,
+            "confirmation_payloads": 0, "kb_retrieval_events": 0, "chat_turn_runs": 0,
         }  # fmt: skip
         async with factory() as db:
             for gone in (old_event, old_login, old_review, old_call):
@@ -250,8 +250,8 @@ class TestASweep:
         assert record.actor_id is None and record.ip_address is None
         assert record.detail == (
             "removed: audit_logs=2, login_history=0, review_log=0, connector_call_logs=1, "
-            "confirmation_payloads=0, kb_retrieval_events=0; "
-            "kept: audit 365 days, calls 180 days, searches 90 days"
+            "confirmation_payloads=0, kb_retrieval_events=0, chat_turn_runs=0; "
+            "kept: audit 365 days, calls 180 days, searches 90 days, chat turn records 30 days"
         )
 
     async def test_a_sweep_with_nothing_to_remove_still_says_it_ran(self, factory: Factory) -> None:
@@ -295,7 +295,8 @@ class TestASweep:
         assert await _count(factory, KBRetrievalEvent) == 1
         (record,) = await _sweeps(factory)
         assert record.detail is not None and record.detail.endswith(
-            "kept: audit unlimited days, calls unlimited days, searches 90 days"
+            "kept: audit unlimited days, calls unlimited days, searches 90 days, "
+            "chat turn records 30 days"
         )
 
 

@@ -15,6 +15,7 @@ from .api_key import ApiKey
 from .audit_log import AuditLog
 from .billing import BillingPlan, StripeWebhookEvent, Subscription
 from .channel import Channel, ConfirmationRequest
+from .chat_turn_run import ChatTurnRun
 from .connector import Connector, ConnectorAction
 from .connector_credential import ConnectorCredential
 from .eval import EvalDataset, EvalCase, EvalRun, EvalCaseResult
@@ -55,6 +56,7 @@ __all__ = [
     "AuditLog",
     "BillingPlan",
     "Channel",
+    "ChatTurnRun",
     "ConfirmationRequest",
     "Connector",
     "ConnectorAction",

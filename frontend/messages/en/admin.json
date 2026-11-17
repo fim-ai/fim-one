@@ -489,6 +489,7 @@
       "billing": "Billing",
       "billing_plan": "Billing Plans",
       "channel": "Channels",
+      "chat": "Chat Turns",
       "confirmation": "Approvals",
       "connector": "Connectors",
       "conversation": "Conversations",
@@ -724,6 +725,8 @@
       "workflow__run_refused": "Workflow Run Refused",
       "workflow__run_cancelled": "Cancel Workflow Run",
       "workflow__run_closed": "Workflow Run Closed by the Platform",
+      "chat__turn_cancelled": "Stop Chat Turn",
+      "chat__turn_closed": "Chat Turn Closed by the Platform",
       "market__subscribe": "Subscribe to Resource",
       "market__unsubscribe": "Unsubscribe from Resource",
       "billing__plan_change": "Plan Changed by Billing",
@@ -1434,11 +1437,6 @@
     "updatedAt": "Updated"
   },
   "placeholders": {
-    "traces": {
-      "title": "Agent Trace Viewer",
-      "description": "View and debug detailed execution traces for agents, including tool calls, LLM interactions, and reasoning steps. Drill into individual conversation turns to analyze agent behavior.",
-      "version": "Planned for v0.9"
-    },
     "hooks": {
       "title": "Hook System Management",
       "description": "Configure event-driven hooks that trigger on system events such as conversation creation, user registration, or workflow completion. Integrate with external services via webhooks.",
