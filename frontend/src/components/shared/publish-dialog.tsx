@@ -23,6 +23,7 @@ import {
 import { marketApi } from "@/lib/api"
 import type { UserOrg, DependencyManifest } from "@/lib/api"
 import { MARKET_ORG_ID } from "@/lib/constants"
+import { UnitChecklist, useOrgUnits } from "@/components/settings/org-structure"
 
 type PublishTarget = "organization" | "marketplace"
 
@@ -42,7 +43,8 @@ interface PublishDialogProps {
   fallbackLabel?: string
   noOrgsText: string
   selectOrgPlaceholder: string
-  onConfirm: () => void
+  /** Called with the departments chosen; empty is the whole organization. */
+  onConfirm: (unitIds: string[]) => void
   /** When true, hide the marketplace target and show org-only mode */
   hideMarketplace?: boolean
   /** Resource type being published (for dependency analysis) */
@@ -76,6 +78,17 @@ export function PublishDialog({
 
   const [publishTarget, setPublishTarget] = useState<PublishTarget>("organization")
   const [deps, setDeps] = useState<DependencyManifest | null>(null)
+  const [unitIds, setUnitIds] = useState<string[]>([])
+  const scopeOrgId =
+    open && publishTarget === "organization" && selectedOrgId && selectedOrgId !== MARKET_ORG_ID
+      ? selectedOrgId
+      : null
+  const { units } = useOrgUnits(scopeOrgId, scopeOrgId !== null)
+
+  // A department choice belongs to one organization.
+  useEffect(() => {
+    setUnitIds([])
+  }, [scopeOrgId])
 
   // When switching to marketplace, set org_id to MARKET_ORG_ID
   // When switching back, reset to first org or empty
@@ -187,6 +200,17 @@ export function PublishDialog({
                       </SelectContent>
                     </Select>
 
+                    {/* Department scope: only when the organization has departments */}
+                    {scopeOrgId && units.length > 0 && (
+                      <div className="space-y-1.5">
+                        <Label className="text-sm font-medium">{to("publishScopeLabel")}</Label>
+                        <p className="text-xs text-muted-foreground">
+                          {unitIds.length === 0 ? to("publishScopeWholeOrg") : to("publishScopeHint")}
+                        </p>
+                        <UnitChecklist units={units} value={unitIds} onChange={setUnitIds} />
+                      </div>
+                    )}
+
                     {/* Review notice */}
                     {effectiveRequiresReview && (
                       <div className="flex items-center gap-2 text-sm text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 p-2 rounded-md">
@@ -239,7 +263,7 @@ export function PublishDialog({
           <Button variant="ghost" className="px-6" onClick={() => onOpenChange(false)}>{tc("cancel")}</Button>
           <Button
             className="px-6"
-            onClick={onConfirm}
+            onClick={() => onConfirm(isMarketplace ? [] : unitIds)}
             disabled={!canConfirm}
           >
             {tc("publish")}
