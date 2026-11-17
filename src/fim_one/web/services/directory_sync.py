@@ -52,6 +52,7 @@ __all__ = [
     "apply_oidc_groups",
     "claimed_groups",
     "drop_listings",
+    "drop_provider_listings",
     "rebuild_paths",
 ]
 
@@ -75,9 +76,11 @@ class SyncCounts:
     placed: int = 0
     added: int = 0
     removed: int = 0
-    # Nodes not brought in because the organization is at its limit.
+    # Nodes not brought in, or not moved: the organization is at its limit,
+    # or the tree would be deeper than a department may sit.
     skipped: int = 0
-    notes: list[str] = field(default_factory=list)
+    # Nodes told apart by their DN (the id attribute had no value).
+    dn_ids: int = 0
 
     def changed(self) -> bool:
         return any(
@@ -104,6 +107,7 @@ class SyncCounts:
             "added": self.added,
             "removed": self.removed,
             "skipped": self.skipped,
+            "dn_ids": self.dn_ids,
         }
 
     def detail(self, prefix: str) -> str:
@@ -152,15 +156,11 @@ async def _synced(
     return {u.external_id: u for u in rows.all() if u.external_id}
 
 
-async def _room(db: AsyncSession, org_id: str) -> int:
-    from fim_one.web.api.org_structure import MAX_UNITS_PER_ORG
+async def _room(db: AsyncSession, org_id: str, unit_type: str) -> int:
+    """How many more nodes of *unit_type* the organization may hold."""
+    from fim_one.web.api.org_structure import unit_room
 
-    total = int(
-        (
-            await db.execute(select(func.count(OrgUnit.id)).where(OrgUnit.org_id == org_id))
-        ).scalar_one()
-    )
-    return max(0, MAX_UNITS_PER_ORG - total)
+    return await unit_room(db, org_id, unit_type)
 
 
 async def _upsert_nodes(
@@ -177,7 +177,17 @@ async def _upsert_nodes(
     from fim_one.web.api.org_structure import MAX_UNIT_DEPTH
 
     existing = await _synced(db, org_id, provider_id, unit_type)
-    room = await _room(db, org_id)
+    room = await _room(db, org_id, unit_type)
+    # The tree as it is, to tell how deep each node's subtree reaches.
+    tree = list(
+        (await db.execute(select(OrgUnit.path, OrgUnit.depth).where(OrgUnit.org_id == org_id)))
+        .tuples()
+        .all()
+    )
+
+    def height(unit: OrgUnit) -> int:
+        return max((d for p, d in tree if p.startswith(unit.path)), default=unit.depth) - unit.depth
+
     seen: dict[str, OrgUnit] = {}
     depth: dict[str, int] = {}
     for node in nodes:
@@ -194,6 +204,13 @@ async def _upsert_nodes(
             continue
         depth[node.external_id] = level
         unit = existing.get(node.external_id)
+        wanted_parent = parent.id if parent is not None else None
+        if unit is not None and unit.parent_id != wanted_parent and level + height(unit) > MAX_UNIT_DEPTH:
+            # Moving it would put what is below it (local departments and
+            # workspaces too) deeper than allowed: it stays where it is.
+            counts.skipped += 1
+            wanted_parent = unit.parent_id
+            depth[node.external_id] = unit.depth
         if unit is None:
             if room <= 0:
                 counts.skipped += 1
@@ -217,7 +234,6 @@ async def _upsert_nodes(
             if node.name and unit.name != node.name:
                 unit.name = node.name
                 counts.renamed += 1
-            wanted_parent = parent.id if parent is not None else None
             if unit.parent_id != wanted_parent:
                 unit.parent_id = wanted_parent
                 counts.moved += 1
@@ -275,7 +291,7 @@ async def apply_directory(
 ) -> SyncCounts:
     """Bring *snapshot* into *org_id*. The caller holds the organization's lock
     and commits. See the module docstring for what is and is not changed."""
-    counts = SyncCounts()
+    counts = SyncCounts(dn_ids=snapshot.dn_ids)
     members = await _linked_members(db, org_id, provider_id)
 
     if snapshot.departments is not None:
@@ -287,13 +303,13 @@ async def apply_directory(
         synced_ids = {
             u.id for u in (await _synced(db, org_id, provider_id, UNIT_DEPARTMENT)).values()
         }
-        for subject, department in snapshot.people.items():
-            membership = members.get(subject)
-            if membership is None:
-                continue
+        for subject, membership in members.items():
             # A member placed in a local department stays where they are.
             if membership.unit_id is not None and membership.unit_id not in synced_ids:
                 continue
+            # Someone the directory no longer has, like someone in no synced
+            # unit, is placed nowhere.
+            department = snapshot.people.get(subject)
             target = departments.get(department) if department else None
             target_id = target.id if target is not None else None
             if membership.unit_id != target_id:
@@ -316,11 +332,13 @@ async def apply_directory(
     return counts
 
 
-def claimed_groups(claims: dict[str, Any], claim: str) -> list[str]:
+def claimed_groups(claims: dict[str, Any], claim: str, prefix: str = "") -> list[str]:
     """The group names *claim* holds: a list of strings, or one string.
 
     Each trimmed, at most 255 characters (longer ones are ignored), once
-    each, at most :data:`MAX_CLAIMED_GROUPS`.
+    each, at most :data:`MAX_CLAIMED_GROUPS`. With *prefix*, only names
+    that start with it count (a Keycloak claim with full paths lists
+    ``/fim/staff``; the prefix ``/fim/`` keeps the groups under ``fim``).
     """
     value = claims.get(claim)
     items: Iterable[Any]
@@ -335,6 +353,8 @@ def claimed_groups(claims: dict[str, Any], claim: str) -> list[str]:
         if not isinstance(item, str):
             continue
         name = item.strip()
+        if prefix and not name.startswith(prefix):
+            continue
         if name and len(name) <= 255 and name not in names:
             names.append(name)
         if len(names) >= MAX_CLAIMED_GROUPS:
@@ -343,13 +363,22 @@ def claimed_groups(claims: dict[str, Any], claim: str) -> list[str]:
 
 
 async def apply_oidc_groups(
-    db: AsyncSession, org_id: str, provider_id: str, user_id: str, names: list[str]
+    db: AsyncSession,
+    org_id: str,
+    provider_id: str,
+    user_id: str,
+    names: list[str],
+    *,
+    create: bool = False,
 ) -> SyncCounts:
     """List *user_id* in exactly the provider's groups named *names* in *org_id*.
 
-    Groups that do not exist yet are created (the claim value is both the
-    external id and the name). Only rows this provider added are removed;
-    a group the person was added to here stays. Nothing happens for someone
+    Only groups this provider brought in count: a local group, or another
+    provider's, of the same name is never matched. With *create*, a name
+    with no such group yet gets one (the claim value is both its external
+    id and its name), within the organization's group limit; without it,
+    such a name is ignored. Only rows this provider added are removed; a
+    group the person was added to here stays. Nothing happens for someone
     who is not a member of the organization. The caller holds the lock and
     commits.
     """
@@ -364,11 +393,13 @@ async def apply_oidc_groups(
     if is_member is None:
         return counts
     existing = await _synced(db, org_id, provider_id, UNIT_GROUP)
-    room = await _room(db, org_id)
+    room = await _room(db, org_id, UNIT_GROUP) if create else 0
     wanted: set[str] = set()
     for name in names:
         unit = existing.get(name)
         if unit is None:
+            if not create:
+                continue
             if room <= 0:
                 counts.skipped += 1
                 continue
@@ -412,6 +443,16 @@ async def apply_oidc_groups(
         db.add(OrgUnitMember(org_id=org_id, unit_id=unit_id, user_id=user_id, source=provider_id))
         counts.added += 1
     return counts
+
+
+async def drop_provider_listings(db: AsyncSession, provider_id: str) -> int:
+    """Remove every listing *provider_id* made, in any organization. Returns how many.
+
+    For a provider deleted, or one whose groups claim is switched off: what
+    it put people in should not outlive its say. Groups themselves stay.
+    """
+    result = await db.execute(delete(OrgUnitMember).where(OrgUnitMember.source == provider_id))
+    return int(getattr(result, "rowcount", 0) or 0)
 
 
 async def drop_listings(db: AsyncSession, org_id: str, user_id: str) -> None:

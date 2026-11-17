@@ -662,8 +662,9 @@ async def _list_in_claimed_groups(
     db: AsyncSession, provider: IdentityProvider, user: User, identity: SSOIdentity
 ) -> None:
     """An OIDC provider of an organization with a groups claim: list the
-    person in the organization's groups of those names, and in no other
-    group this provider listed them in. Nothing for anyone else."""
+    person in the groups of those names that this provider brought in
+    (creating missing ones only with ``groups_auto_create``), and in no
+    other group this provider listed them in. Nothing for anyone else."""
     if provider.provider_type != "oidc" or provider.org_id is None:
         return
     claim = str((provider.config or {}).get("groups_claim") or "").strip()
@@ -672,10 +673,18 @@ async def _list_in_claimed_groups(
     from fim_one.web.api.org_structure import _lock_org
     from fim_one.web.services import directory_sync
 
-    names = directory_sync.claimed_groups(identity.attributes or {}, claim)
+    config = provider.config or {}
+    names = directory_sync.claimed_groups(
+        identity.attributes or {}, claim, str(config.get("groups_prefix") or "")
+    )
     await _lock_org(db, provider.org_id)
     counts = await directory_sync.apply_oidc_groups(
-        db, provider.org_id, provider.id, user.id, names
+        db,
+        provider.org_id,
+        provider.id,
+        user.id,
+        names,
+        create=str(config.get("groups_auto_create") or "") == "true",
     )
     if counts.changed():
         await audit.record(

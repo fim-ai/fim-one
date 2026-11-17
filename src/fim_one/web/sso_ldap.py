@@ -475,6 +475,24 @@ class DirectorySnapshot:
     people: dict[str, str | None] = field(default_factory=dict)
     # Each group's members, by subject.
     group_members: dict[str, set[str]] = field(default_factory=dict)
+    # Nodes that had no value for the id attribute and are told apart by
+    # their DN instead: renaming or moving one upstream makes it a new node.
+    dn_ids: int = 0
+
+
+def duplicate_external_id(snapshot: DirectorySnapshot) -> str | None:
+    """The first external id two departments, or two groups, share; ``None`` if none do.
+
+    Two nodes with one id would be written as one node, its members the
+    union of both: people would reach what was limited to the other.
+    """
+    for nodes in (snapshot.departments, snapshot.groups):
+        seen: set[str] = set()
+        for node in nodes or []:
+            if node.external_id in seen:
+                return node.external_id
+            seen.add(node.external_id)
+    return None
 
 
 def _dn_parts(dn: str) -> list[str]:
@@ -510,7 +528,7 @@ def _rdn_value(dn: str) -> str:
 
 
 def _external_id(entry: Any, attribute: str, dn: str) -> str:
-    """The directory's stable id for *entry*, or its DN when it has none."""
+    """The directory's stable id for *entry*, or ``dn:<its DN>`` when it has none."""
     value = (entry.get("attributes") or {}).get(attribute)
     if isinstance(value, (list, tuple)):
         value = value[0] if value else None
@@ -588,7 +606,9 @@ def fetch_directory(
     Nodes are told apart by ``external_id_attr`` (``entryUUID``; the DN
     when an entry has none), so a renamed or moved unit is the same node.
     Raises :class:`SSOError` when the directory cannot be asked, holds no
-    person at all, or holds more than :data:`MAX_DIRECTORY_ENTRIES` of a kind.
+    person at all, holds more than :data:`MAX_DIRECTORY_ENTRIES` of a kind,
+    or when two departments or two groups share an id (the attribute is not
+    unique: reading on would merge them).
     """
     id_attr = str(config.get("external_id_attr") or DEFAULT_EXTERNAL_ID_ATTR)
     subject_attr = str(config.get("subject_attr") or DEFAULT_SUBJECT_ATTR)
@@ -665,6 +685,19 @@ def fetch_directory(
                             members.add(subject)
                 snapshot.group_members[external_id] = members
             snapshot.groups = groups
+        snapshot.dn_ids = sum(
+            1
+            for node in (*(snapshot.departments or []), *(snapshot.groups or []))
+            if node.external_id.startswith("dn:")
+        )
+        duplicate = duplicate_external_id(snapshot)
+        if duplicate is not None:
+            raise SSOError(
+                "sso_provider_error",
+                f"two entries share the value {duplicate[:80]!r} of {id_attr!r}: "
+                "set external_id_attr to an attribute that is unique per entry "
+                "(entryUUID; objectGUID on Active Directory)",
+            )
         return snapshot
     finally:
         _close(service)

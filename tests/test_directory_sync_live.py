@@ -219,3 +219,25 @@ class TestSyncThroughTheApi:
             assert placed[ada.id] == platform.id
             assert listed[units["Reviewers"].id] == {ada.id, bob.id}
             assert units["Oncall"].is_active is False
+
+
+class TestIdsThatAreNotUnique:
+    def test_an_attribute_two_units_share_stops_the_read(self, tree: Tree) -> None:
+        from fim_one.web.sso import SSOError
+
+        deps = f"ou=departments,{tree.root}"
+        # A second unit named like one elsewhere: Team under Engineering and under Sales.
+        tree.add(f"ou=Team,ou=Engineering,{deps}", ["organizationalUnit"])
+        tree.add(f"ou=Team,ou=Sales,{deps}", ["organizationalUnit"])
+        with pytest.raises(SSOError) as refused:
+            sso_ldap.fetch_directory(
+                {**tree.config, "external_id_attr": "ou"}, _BIND_PASSWORD, internal_ok=True
+            )
+        assert "'ou'" in refused.value.detail and _BIND_PASSWORD not in refused.value.detail
+        # With entryUUID they are two units; an attribute no entry has falls
+        # back to DNs, which are unique, and says how many.
+        assert sso_ldap.fetch_directory(tree.config, _BIND_PASSWORD, internal_ok=True).dn_ids == 0
+        by_dn = sso_ldap.fetch_directory(
+            {**tree.config, "external_id_attr": "noSuchAttr"}, _BIND_PASSWORD, internal_ok=True
+        )
+        assert by_dn.dn_ids == len(by_dn.departments or []) + len(by_dn.groups or [])

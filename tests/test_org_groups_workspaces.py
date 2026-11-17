@@ -904,7 +904,12 @@ class TestOidcGroups:
             org_id=acme.id,
             name="Keycloak",
             provider_type="oidc",
-            config={"issuer": idp.issuer, "client_id": idp.client_id, "groups_claim": "groups"},
+            config={
+                "issuer": idp.issuer,
+                "client_id": idp.client_id,
+                "groups_claim": "groups",
+                "groups_auto_create": "true",
+            },
             secret=idp.client_secret,
             allow_signup=True,
         )
@@ -988,6 +993,10 @@ class TestOidcGroups:
         assert claimed_groups({}, "g") == []
         assert claimed_groups({"g": ["x" * 256, " a ", "a"]}, "g") == ["a"]
         assert len(claimed_groups({"g": [str(i) for i in range(500)]}, "g")) == MAX_CLAIMED_GROUPS
+        # A Keycloak claim with full paths, narrowed to one branch.
+        assert claimed_groups({"g": ["/fim/staff", "/other/x", "staff"]}, "g", "/fim/") == [
+            "/fim/staff"
+        ]
 
 
 # ---------------------------------------------------------------------------
@@ -1017,3 +1026,258 @@ class TestCleanup:
         async with world.factory() as db:
             assert (await db.execute(select(func.count(OrgUnitMember.id)))).scalar_one() == 0
             assert (await db.execute(select(func.count(OrgUnit.id)))).scalar_one() == 0
+
+
+# ---------------------------------------------------------------------------
+# Review findings (adversarial probes turned into tests)
+# ---------------------------------------------------------------------------
+
+
+async def _oidc_provider(world: World, org: Organization, **config: str) -> IdentityProvider:
+    provider = IdentityProvider(
+        org_id=org.id,
+        name="OIDC",
+        provider_type="oidc",
+        config={"issuer": "https://idp.example.test", "client_id": "c", "groups_claim": "groups", **config},
+    )
+    await world.add(provider)
+    return provider
+
+
+async def _claim(
+    world: World, org: Organization, provider: IdentityProvider, user: User, names: list[str], create: bool
+) -> dict[str, int]:
+    from fim_one.web.services import directory_sync
+
+    async with world.factory() as db:
+        counts = await directory_sync.apply_oidc_groups(
+            db, org.id, provider.id, user.id, names, create=create
+        )
+        await db.commit()
+    return counts.as_dict()
+
+
+class TestReviewFindings:
+    async def test_a_claim_named_like_a_local_group_lists_nobody_there(self, world: World) -> None:
+        owner, eve = await world.user("owner"), await world.user("eve")
+        acme = await world.org("Acme", owner, member=eve)
+        finance = await _unit(world, acme, owner, "finance", "group")
+        agent = await _shared_agent(world, owner, acme, eve)
+        await _limit(world, acme, owner, agent, [finance])
+        provider = await _oidc_provider(world, acme)
+        for create in (False, True):
+            await _claim(world, acme, provider, eve, ["finance", finance], create)
+            assert not await _sees(world, eve, agent)
+            assert await _listed(world, finance) == {}
+
+    async def test_without_auto_create_a_claim_makes_no_group(self, world: World) -> None:
+        owner, eve = await world.user("owner"), await world.user("eve")
+        acme = await world.org("Acme", owner, member=eve)
+        provider = await _oidc_provider(world, acme)
+        counts = await _claim(world, acme, provider, eve, ["a", "b"], False)
+        assert counts["created"] == 0 and counts["added"] == 0
+        assert [u for u in await _units(world, acme) if u.unit_type == "group"] == []
+
+    async def test_groups_are_capped_and_do_not_crowd_out_the_tree(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.web.api import org_structure
+
+        monkeypatch.setattr(org_structure, "MAX_GROUPS_PER_ORG", 150)
+        owner, eve = await world.user("owner"), await world.user("eve")
+        acme = await world.org("Acme", owner, member=eve)
+        provider = await _oidc_provider(world, acme, groups_auto_create="true")
+        await _claim(world, acme, provider, eve, [f"g{i}" for i in range(100)], True)
+        counts = await _claim(world, acme, provider, eve, [f"h{i}" for i in range(100)], True)
+        assert counts["created"] == 50 and counts["skipped"] == 50
+        groups = [u for u in await _units(world, acme) if u.unit_type == "group"]
+        assert len(groups) == 150
+        # 150 groups at the top; departments and workspaces still fit there.
+        await _unit(world, acme, owner, "HR")
+        await _unit(world, acme, owner, "Lab", "workspace")
+        await _unit(world, acme, owner, "One more", "group", expect=400)
+
+    async def test_the_group_limit_holds_for_a_directory_sync_too(
+        self, world: World, directory: FakeDirectory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.web.api import org_structure
+
+        monkeypatch.setattr(org_structure, "MAX_GROUPS_PER_ORG", 3)
+        alice = await world.user("alice")
+        acme = await world.org("Acme", alice)
+        provider = await _provider(world, acme)
+        directory.snapshot = DirectorySnapshot(
+            groups=[DirectoryNode(f"g{i}", f"G{i}") for i in range(5)], people={}
+        )
+        counts = await _sync(world, acme, alice, provider)
+        assert counts["created"] == 3 and counts["skipped"] == 2
+
+    async def test_a_person_gone_from_the_directory_is_unplaced(
+        self, world: World, directory: FakeDirectory
+    ) -> None:
+        alice, ann = await world.user("alice"), await world.user("ann")
+        acme = await world.org("Acme", alice)
+        await _members(world, acme, ann)
+        provider = await _provider(world, acme)
+        await _link(world, provider, ann, "ann")
+        directory.snapshot = DirectorySnapshot(
+            departments=[DirectoryNode("d-sec", "Security")],
+            groups=[DirectoryNode("g-x", "X")],
+            people={"ann": "d-sec", "keep": None},
+            group_members={"g-x": {"ann"}},
+        )
+        await _sync(world, acme, alice, provider)
+        sec = next(u for u in await _units(world, acme) if u.external_id == "d-sec")
+        agent = await _shared_agent(world, alice, acme, ann)
+        await _limit(world, acme, alice, agent, [sec.id])
+        assert await _sees(world, ann, agent)
+        directory.snapshot = DirectorySnapshot(
+            departments=[DirectoryNode("d-sec", "Security")],
+            groups=[DirectoryNode("g-x", "X")],
+            people={"keep": None},
+            group_members={"g-x": set()},
+        )
+        counts = await _sync(world, acme, alice, provider)
+        assert counts["placed"] == 1 and counts["removed"] == 1
+        async with world.factory() as db:
+            placed = (
+                await db.execute(
+                    select(OrgMembership.unit_id).where(
+                        OrgMembership.org_id == acme.id, OrgMembership.user_id == ann.id
+                    )
+                )
+            ).scalar_one()
+        assert placed is None
+        assert not await _sees(world, ann, agent)
+
+    async def test_someone_removed_from_the_organization_is_not_listed_again(
+        self, world: World, directory: FakeDirectory
+    ) -> None:
+        alice, ann = await world.user("alice"), await world.user("ann")
+        acme = await world.org("Acme", alice)
+        await _members(world, acme, ann)
+        provider = await _provider(world, acme)
+        await _link(world, provider, ann, "ann")
+        directory.snapshot = DirectorySnapshot(
+            groups=[DirectoryNode("g-x", "X")], people={"ann": None}, group_members={"g-x": {"ann"}}
+        )
+        await _sync(world, acme, alice, provider)
+        await world.call("DELETE", f"/api/orgs/{acme.id}/members/{ann.id}", by=alice)
+        await _sync(world, acme, alice, provider)
+        async with world.factory() as db:
+            left = (
+                await db.execute(
+                    select(func.count(OrgUnitMember.id)).where(OrgUnitMember.user_id == ann.id)
+                )
+            ).scalar_one()
+        assert left == 0
+
+    async def test_ids_shared_by_two_entries_stop_the_sync(
+        self, world: World, directory: FakeDirectory
+    ) -> None:
+        """A non-unique id attribute (``ou``) would merge Eng/Team and Sales/Team."""
+        alice, e1, s1 = await world.user("alice"), await world.user("e1"), await world.user("s1")
+        acme = await world.org("Acme", alice)
+        await _members(world, acme, e1, s1)
+        provider = await _provider(world, acme, external_id_attr="ou")
+        await _link(world, provider, e1, "eng1")
+        await _link(world, provider, s1, "sales1")
+        directory.snapshot = DirectorySnapshot(
+            departments=[
+                DirectoryNode("Sales", "Sales"),
+                DirectoryNode("Eng", "Eng"),
+                DirectoryNode("Team", "Team", "Sales"),
+                DirectoryNode("Team", "Team", "Eng"),
+            ],
+            groups=None,
+            people={"sales1": "Team", "eng1": "Team"},
+        )
+        resp = await world.call(
+            "POST",
+            f"/api/orgs/{acme.id}/directory-sync",
+            by=alice,
+            json={"provider_id": provider.id},
+            expect=502,
+        )
+        assert resp.json()["error_code"] == "directory_ids_not_unique"
+        assert await _units(world, acme) == []
+        assert await world.events("org.directory_sync") == []
+
+    async def test_ids_taken_from_dns_are_counted(
+        self, world: World, directory: FakeDirectory
+    ) -> None:
+        alice = await world.user("alice")
+        acme = await world.org("Acme", alice)
+        provider = await _provider(world, acme)
+        directory.snapshot = DirectorySnapshot(
+            groups=[DirectoryNode("dn:cn=a,ou=g", "A"), DirectoryNode("u-b", "B")], people={}
+        )
+        directory.snapshot.dn_ids = 1
+        assert (await _sync(world, acme, alice, provider))["dn_ids"] == 1
+
+    async def test_switching_the_claim_off_or_deleting_the_provider_drops_its_listings(
+        self, world: World
+    ) -> None:
+        owner, eve = await world.user("owner"), await world.user("eve")
+        acme = await world.org("Acme", owner, member=eve)
+        provider = await _oidc_provider(world, acme, groups_auto_create="true")
+        await _claim(world, acme, provider, eve, ["staff"], True)
+        staff = next(u for u in await _units(world, acme) if u.unit_type == "group")
+        await _list(world, acme, owner, staff.id, owner)
+        assert await _listed(world, staff.id) == {eve.id: provider.id, owner.id: "local"}
+        with patch("fim_one.web.api.identity_providers._check_address", return_value=None):
+            await world.call(
+                "PATCH",
+                f"/api/identity-providers/{provider.id}",
+                by=owner,
+                json={"config": {"issuer": "https://idp.example.test", "client_id": "c"}},
+            )
+        assert await _listed(world, staff.id) == {owner.id: "local"}
+
+        again = await _oidc_provider(world, acme, groups_auto_create="true")
+        await _claim(world, acme, again, eve, ["ops"], True)
+        ops = next(u for u in await _units(world, acme) if u.name == "ops")
+        await world.call("DELETE", f"/api/identity-providers/{again.id}", by=owner)
+        assert await _listed(world, ops.id) == {}
+        # The groups stay, as local ones would.
+        assert {u.name for u in await _units(world, acme)} >= {"staff", "ops"}
+
+    async def test_a_move_that_would_be_too_deep_is_skipped(
+        self, world: World, directory: FakeDirectory
+    ) -> None:
+        alice = await world.user("alice")
+        acme = await world.org("Acme", alice)
+        provider = await _provider(world, acme)
+        chain = [DirectoryNode("d0", "L0")] + [
+            DirectoryNode(f"d{i}", f"L{i}", f"d{i - 1}") for i in range(1, 4)
+        ] + [DirectoryNode("x", "X")]
+        directory.snapshot = DirectorySnapshot(departments=chain, people={})
+        await _sync(world, acme, alice, provider)
+        x = _by_external(await _units(world, acme), "x")
+        # Three local levels under X: X's subtree is four deep.
+        a = await _unit(world, acme, alice, "A", parent=x.id)
+        b = await _unit(world, acme, alice, "B", parent=a)
+        await _unit(world, acme, alice, "C", parent=b)
+        # Upstream X moves under L3 (depth 4): its subtree would reach 8.
+        directory.snapshot = DirectorySnapshot(
+            departments=[*chain[:4], DirectoryNode("x", "X", "d3")], people={}
+        )
+        counts = await _sync(world, acme, alice, provider)
+        assert counts["skipped"] == 1 and counts["moved"] == 0
+        units = await _units(world, acme)
+        assert _by_external(units, "x").parent_id is None
+        assert max(u.depth for u in units) <= 6
+
+    async def test_a_groups_manager_may_list_themselves(self, world: World) -> None:
+        """As with placing oneself in a department: documented, not refused."""
+        alice, gina, bob = await world.user("alice"), await world.user("gina"), await world.user("bob")
+        acme = await world.org("Acme", alice, member=bob)
+        role = OrgRole(id=_id(), org_id=acme.id, name="G", permissions=[perms.GROUPS_MANAGE])
+        await world.add(role)
+        await world.add(OrgMembership(org_id=acme.id, user_id=gina.id, role="member", role_id=role.id))
+        board = await _unit(world, acme, alice, "Board", "group")
+        agent = await _shared_agent(world, alice, acme, gina, bob)
+        await _limit(world, acme, alice, agent, [board])
+        assert not await _sees(world, gina, agent)
+        await _list(world, acme, gina, board, gina)
+        assert await _sees(world, gina, agent)

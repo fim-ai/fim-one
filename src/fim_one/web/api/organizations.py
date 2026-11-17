@@ -873,6 +873,12 @@ async def remove_member(
         # Self-leave — just need to be a member
         actor_membership = await require_org_member(org_id, current_user, db)
 
+    # One after the other with changes of placements and listings, and with
+    # a directory sync, which reads memberships to decide who it lists.
+    from fim_one.web.api.org_structure import _lock_org
+
+    await _lock_org(db, org_id)
+
     # Fetch the target membership
     result = await db.execute(
         select(OrgMembership).where(

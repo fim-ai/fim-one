@@ -74,6 +74,10 @@ MAX_UNIT_DEPTH = 6
 MAX_CHILDREN_PER_UNIT = 100
 #: Most departments in one organization.
 MAX_UNITS_PER_ORG = 1000
+#: Most user groups in one organization. Groups are counted apart from
+#: departments and workspaces (not in the two limits above), so that groups a
+#: directory or a sign-in brings in cannot crowd out the department tree.
+MAX_GROUPS_PER_ORG = 500
 #: Most custom roles in one organization.
 MAX_ROLES_PER_ORG = 50
 #: Most departments one resource or model may be limited to.
@@ -255,14 +259,36 @@ def _role_out(role: OrgRole, member_count: int = 0) -> dict[str, Any]:
 
 
 async def _children_count(db: AsyncSession, org_id: str, parent_id: str | None) -> int:
+    """Departments and workspaces directly under *parent_id* (groups are not counted)."""
     condition = OrgUnit.parent_id.is_(None) if parent_id is None else OrgUnit.parent_id == parent_id
     return int(
         (
             await db.execute(
-                select(func.count(OrgUnit.id)).where(OrgUnit.org_id == org_id, condition)
+                select(func.count(OrgUnit.id)).where(
+                    OrgUnit.org_id == org_id, condition, OrgUnit.unit_type != UNIT_GROUP
+                )
             )
         ).scalar_one()
     )
+
+
+async def unit_room(db: AsyncSession, org_id: str, unit_type: str) -> int:
+    """How many more nodes of *unit_type* the organization may hold: groups
+    against :data:`MAX_GROUPS_PER_ORG`, departments and workspaces together
+    against :data:`MAX_UNITS_PER_ORG`."""
+    is_group = OrgUnit.unit_type == UNIT_GROUP
+    total = int(
+        (
+            await db.execute(
+                select(func.count(OrgUnit.id)).where(
+                    OrgUnit.org_id == org_id,
+                    is_group if unit_type == UNIT_GROUP else ~is_group,
+                )
+            )
+        ).scalar_one()
+    )
+    limit = MAX_GROUPS_PER_ORG if unit_type == UNIT_GROUP else MAX_UNITS_PER_ORG
+    return max(0, limit - total)
 
 
 async def _record(
@@ -532,13 +558,16 @@ async def create_unit(
     depth = (parent.depth + 1) if parent is not None else 1
     if depth > MAX_UNIT_DEPTH:
         raise AppError("unit_too_deep", status_code=400, detail=f"At most {MAX_UNIT_DEPTH} levels")
-    if await _children_count(db, org_id, body.parent_id) >= MAX_CHILDREN_PER_UNIT:
+    if (
+        body.unit_type != UNIT_GROUP
+        and await _children_count(db, org_id, body.parent_id) >= MAX_CHILDREN_PER_UNIT
+    ):
         raise AppError("too_many_child_units", status_code=400)
-    total = (
-        await db.execute(select(func.count(OrgUnit.id)).where(OrgUnit.org_id == org_id))
-    ).scalar_one()
-    if total >= MAX_UNITS_PER_ORG:
-        raise AppError("too_many_units", status_code=400)
+    if await unit_room(db, org_id, body.unit_type) <= 0:
+        raise AppError(
+            "too_many_groups" if body.unit_type == UNIT_GROUP else "too_many_units",
+            status_code=400,
+        )
 
     unit = OrgUnit(
         org_id=org_id,
@@ -1003,8 +1032,16 @@ async def sync_directory(
             "identity_provider_unreachable", status_code=502, detail=exc.detail[:300]
         ) from exc
 
+    duplicate = sso_ldap.duplicate_external_id(snapshot)
+    if duplicate is not None:
+        raise AppError(
+            "directory_ids_not_unique",
+            status_code=502,
+            detail="Two directory entries share one id: set a unique id attribute",
+        )
     await _lock_org(db, org_id)
-    # The provider may have been deleted or pointed elsewhere meanwhile.
+    # Read again under the organization's lock (a change of an organization's
+    # provider takes the same lock): deleted or pointed elsewhere meanwhile.
     again = await db.get(IdentityProvider, provider_id, populate_existing=True)
     if (
         again is None
