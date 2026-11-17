@@ -23,13 +23,19 @@ class Action:
         tool_args: Keyword arguments to pass to the tool (only for
             ``tool_call``).
         answer: The final textual answer (only for ``final_answer``).
+        tool_call_id: The model's id of the call (native tool calls), which
+            tells two calls of one tool in one step apart.
+        progress: For ``tool_progress``: ``message`` and ``fraction``
+            (0 to 1, or ``None``) a running call reported.
     """
 
-    type: Literal["tool_call", "final_answer", "thinking"]
+    type: Literal["tool_call", "final_answer", "thinking", "tool_progress"]
     reasoning: str
     tool_name: str | None = None
     tool_args: dict[str, Any] | None = None
     answer: str | None = None
+    tool_call_id: str | None = None
+    progress: dict[str, Any] | None = None
 
 
 @dataclass
@@ -43,6 +49,15 @@ class StepResult:
         action: The action that was executed in this step.
         observation: The string result returned by the tool, if successful.
         error: An error message if the tool call failed.
+        elapsed: Seconds the call took, retries included.
+        retries: Attempts after the first (read-only calls that raised).
+        timed_out: Whether the call hit its time limit.
+        result_chars: Length of the result the tool returned, before it was
+            cut or saved to the workspace for the model.
+        cancelled: Whether the call was cancelled, or not run, because
+            another call of its step failed.
+        stops_step: Whether the failure stops the rest of the step when the
+            agent's failure policy is ``cancel``.
     """
 
     action: Action
@@ -50,6 +65,31 @@ class StepResult:
     error: str | None = None
     content_type: str | None = None
     artifacts: list[dict[str, Any]] | None = None  # serialised from Artifact
+    elapsed: float | None = None
+    retries: int = 0
+    timed_out: bool = False
+    result_chars: int | None = None
+    cancelled: bool = False
+    # Whether this failure stops the step under the ``cancel`` policy: the
+    # call raised, timed out, or its approval was refused. Not an event field.
+    stops_step: bool = False
+
+    def run_fields(self) -> dict[str, Any]:
+        """How the call ran, for its ``tool.finished`` event (only what is known)."""
+        fields: dict[str, Any] = {}
+        if self.action.tool_call_id:
+            fields["tool_call_id"] = self.action.tool_call_id
+        if self.elapsed is not None:
+            fields["duration_ms"] = int(round(self.elapsed * 1000))
+        if self.retries:
+            fields["retries"] = self.retries
+        if self.timed_out:
+            fields["timed_out"] = True
+        if self.result_chars is not None:
+            fields["result_chars"] = self.result_chars
+        if self.cancelled:
+            fields["cancelled"] = True
+        return fields
 
 
 @dataclass

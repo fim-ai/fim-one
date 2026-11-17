@@ -118,6 +118,8 @@ class GroundingPipeline:
         kb_ids: list[str],
         user_id: str,
         kb_owner_map: dict[str, str] | None = None,
+        *,
+        viewer_id: str | None = None,
     ) -> GroundedResult:
         """Run the grounding pipeline.
 
@@ -128,6 +130,8 @@ class GroundingPipeline:
             kb_owner_map: Mapping of kb_id -> owner user_id for cross-user
                 retrieval. When a KB is owned by a different user, the vector
                 store path uses the owner's ID instead of the current user's.
+            viewer_id: The person the search is for; documents limited to
+                others are left out (``KnowledgeBaseManager.retrieve``).
 
         Stages:
           1. Multi-KB retrieval
@@ -136,7 +140,7 @@ class GroundingPipeline:
         """
         # Stage 1 — multi-KB retrieval
         evidence = await self._multi_kb_retrieve(
-            query, kb_ids, user_id, kb_owner_map=kb_owner_map,
+            query, kb_ids, user_id, kb_owner_map=kb_owner_map, viewer_id=viewer_id,
         )
 
         # Stage 2 — citation extraction (batched)
@@ -163,6 +167,8 @@ class GroundingPipeline:
         kb_ids: list[str],
         user_id: str,
         kb_owner_map: dict[str, str] | None = None,
+        *,
+        viewer_id: str | None = None,
     ) -> list[EvidenceUnit]:
         top_k = self._config["top_k"]
         min_score = self._config["min_score"]
@@ -174,6 +180,7 @@ class GroundingPipeline:
                 kb_id=kid,
                 user_id=_owner_map.get(kid, user_id),
                 top_k=top_k,
+                viewer_id=viewer_id,
             )
             for kid in kb_ids
         ]

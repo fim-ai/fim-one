@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable, Coroutine
 from typing import Any
 
 from fim_one.core.assembly.mcp_address import strip_url_secrets
-from fim_one.core.tool.base import BaseTool
+from fim_one.core.tool.base import BaseTool, progress_reporter
 from fim_one.core.tool.truncation import truncate_tool_output
 
 logger = logging.getLogger(__name__)
@@ -77,9 +77,20 @@ class MCPToolAdapter(BaseTool):
             "inputSchema", {"type": "object", "properties": {}}
         )
         self._original_name: str = tool_def["name"]
+        self._read_only = tool_def.get("readOnly") is True
         self._call_fn = call_fn
         self._on_call_complete: Callable[..., Awaitable[None]] | None = None
         self._server_id: str | None = None
+        self._timeout_seconds: float | None = None
+
+    def limit_call_time(self, seconds: float | None) -> None:
+        """Give each call at most *seconds* to answer (``None``: no limit of its own).
+
+        Passed to the SDK as the request's read timeout, so a call that runs
+        past it fails with the SDK's timeout error and is recorded as failed.
+        """
+        usable = isinstance(seconds, (int, float)) and not isinstance(seconds, bool)
+        self._timeout_seconds = float(seconds) if usable and seconds and seconds > 0 else None
 
     def record_calls(
         self,
@@ -120,6 +131,17 @@ class MCPToolAdapter(BaseTool):
         return "mcp"
 
     @property
+    def read_only(self) -> bool:
+        """What the server declared (``readOnlyHint``); a write when it did not."""
+        return self._read_only
+
+    @property
+    def max_retries(self) -> int | None:
+        """Never retried: ``readOnlyHint`` is the server's own claim, trusted
+        to run calls side by side but not to run one twice."""
+        return 0
+
+    @property
     def description(self) -> str:
         return self._description or ""
 
@@ -133,7 +155,21 @@ class MCPToolAdapter(BaseTool):
         success = False
         error_message: str | None = None
         try:
-            result = await self._call_fn(self._original_name, kwargs)
+            call_kwargs: dict[str, Any] = {}
+            if self._timeout_seconds is not None:
+                call_kwargs["read_timeout_seconds"] = self._timeout_seconds
+            reporter = progress_reporter()
+            if reporter is not None:
+                _report = reporter
+
+                async def _on_progress(
+                    progress: float, total: float | None, message: str | None
+                ) -> None:
+                    fraction = progress / total if total else None
+                    _report(message, fraction)
+
+                call_kwargs["progress_callback"] = _on_progress
+            result = await self._call_fn(self._original_name, kwargs, **call_kwargs)
             output = self._extract_text(result)
             success = not _result_is_error(result)
             if not success:

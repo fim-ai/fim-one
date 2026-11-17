@@ -21,6 +21,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from fim_one.core.security.encryption import EncryptedString
 from fim_one.db.base import Base, TimestampMixin, UUIDPKMixin
 
 if TYPE_CHECKING:
@@ -63,6 +64,19 @@ class Organization(UUIDPKMixin, TimestampMixin, Base):
     )
     review_skills: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False, server_default=sa.text("FALSE")
+    )
+    # Where a publish waiting for review is announced, and the secret that
+    # signs the announcement and the reviewer system's answer
+    # (``fim_one.web.review_webhook``). Encrypted at rest; never returned.
+    review_webhook_url: Mapped[str | None] = mapped_column(EncryptedString(), nullable=True)
+    review_webhook_secret: Mapped[str | None] = mapped_column(
+        EncryptedString(), nullable=True
+    )
+    # Who set the webhook up, and when: a callback is accepted only while
+    # that person may still review in the organization.
+    review_webhook_configured_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    review_webhook_configured_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
     # Whether the organization's model limits apply. Off by default and set
     # by a platform administrator only: a limit narrows what the members

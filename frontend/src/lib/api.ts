@@ -24,6 +24,7 @@ import type {
   KBCreate,
   KBUpdate,
   KBDocumentResponse,
+  KBDocumentAccessScope,
   KBRetrieveResult,
   KBRetrievalStats,
   KBOverviewState,
@@ -60,7 +61,8 @@ import type {
   ConnectorTemplate,
 } from "@/types/connector"
 import type { AdminUser, AdminConversation, AdminMessage, StorageStats, InviteCode, IntegrationHealth, AdminModelsResponse, AdminModelCreate, AdminModelUpdate, AdminUserFile, AdminOrganization, OrgMember as AdminOrgMember, ReviewLogItem, AdminBillingPlan, AdminBillingPlanCreate, AdminBillingPlanUpdate, AdminBillingSubscription, AdminBillingSubscriptionListResponse } from "@/types/admin"
-import type { MCPServerResponse, MCPServerCreate, MCPServerUpdate, MCPMyCredentialStatus } from "@/types/mcp-server"
+import type { MCPServerResponse, MCPServerCreate, MCPServerUpdate, MCPMyCredentialStatus, MCPToolInfo } from "@/types/mcp-server"
+import type { OAuthResourceType, OAuthStatus } from "@/types/oauth"
 import type { ModelConfigResponse, ModelConfigCreate, ModelConfigUpdate } from "@/types/model_config"
 import type {
   EvalDatasetResponse,
@@ -781,6 +783,20 @@ export const kbApi = {
       { method: "DELETE" },
     ),
 
+  /** Limit who may retrieve a document; both lists empty removes the limit. */
+  setDocumentAccess: (kbId: string, docId: string, scope: KBDocumentAccessScope) =>
+    apiFetch<ApiResponse<KBDocumentResponse>>(
+      `/api/knowledge-bases/${kbId}/documents/${docId}/access`,
+      { method: "PUT", body: JSON.stringify(scope) },
+    ).then((r) => r.data),
+
+  /** Remove a document's limit: everyone who uses the knowledge base retrieves it again. */
+  removeDocumentAccess: (kbId: string, docId: string) =>
+    apiFetch<ApiResponse<KBDocumentResponse>>(
+      `/api/knowledge-bases/${kbId}/documents/${docId}/access`,
+      { method: "DELETE" },
+    ).then((r) => r.data),
+
   retryDocument: (kbId: string, docId: string) =>
     apiFetch<ApiResponse<KBDocumentResponse>>(
       `/api/knowledge-bases/${kbId}/documents/${docId}/retry`,
@@ -1103,6 +1119,19 @@ export const connectorApi = {
     apiFetch<ApiResponse<{ connector: ConnectorResponse; warnings: string[] }>>(
       "/api/connectors/import",
       { method: "POST", body: JSON.stringify(data) },
+    ).then((r) => r.data),
+
+  /** Several of the caller's own connectors in one file; none named exports them all. */
+  exportConnectors: (connectorIds?: string[]) =>
+    apiFetch<ApiResponse<{ connectors: Record<string, unknown>[]; _meta: Record<string, unknown> }>>(
+      "/api/connectors/export-batch",
+      { method: "POST", body: JSON.stringify(connectorIds ? { connector_ids: connectorIds } : {}) },
+    ).then((r) => r.data),
+
+  importConnectors: (connectors: unknown[]) =>
+    apiFetch<ApiResponse<{ imported: Array<{ connector: ConnectorResponse; warnings: string[] }> }>>(
+      "/api/connectors/import-batch",
+      { method: "POST", body: JSON.stringify({ connectors }) },
     ).then((r) => r.data),
 
   forkConnector: (id: string, name?: string) =>
@@ -1685,6 +1714,7 @@ export type AlertCategory =
   | "login_locked"
   | "retention_sweep"
   | "background_task_exited"
+  | "mcp_unreachable"
 export interface AdminAlertWebhook {
   id: string
   name: string
@@ -2459,6 +2489,55 @@ export const mcpServerApi = {
       method: "POST",
       body: JSON.stringify(name ? { name } : {}),
     }).then((r) => r.data),
+
+  /** Every tool of the server with whether it is offered (owner only; connects). */
+  listTools: (id: string) =>
+    apiFetch<ApiResponse<{ tools: MCPToolInfo[] }>>(`/api/mcp-servers/${id}/tools`).then(
+      (r) => r.data.tools,
+    ),
+
+  /** Create servers (switched off) from a registry server.json, a listing or an mcpServers file. */
+  importList: (document: unknown) =>
+    apiFetch<
+      ApiResponse<{
+        created: Array<MCPServerResponse & { needs: string[] }>
+        skipped: Array<{ name: string; reason: string }>
+      }>
+    >("/api/mcp-servers/import", {
+      method: "POST",
+      body: JSON.stringify({ document }),
+    }).then((r) => r.data),
+}
+
+// --- OAuth 2 authorization of connectors and MCP servers ---
+export const oauth2Api = {
+  /** Start an authorization; the browser is then sent to `authorize_url`. */
+  authorize: (type: OAuthResourceType, id: string) =>
+    apiFetch<ApiResponse<{ authorize_url: string }>>(
+      `/api/oauth2/${type}/${encodeURIComponent(id)}/authorize`,
+      { method: "POST" },
+    ).then((r) => r.data),
+
+  callback: (body: { state: string; code?: string | null; error?: string | null; iss?: string | null }) =>
+    apiFetch<
+      ApiResponse<{ resource_type: OAuthResourceType; resource_id: string; name: string; authorized: boolean }>
+    >("/api/oauth2/callback", { method: "POST", body: JSON.stringify(body) }).then((r) => r.data),
+
+  status: (type: OAuthResourceType, id: string) =>
+    apiFetch<ApiResponse<OAuthStatus>>(`/api/oauth2/${type}/${encodeURIComponent(id)}/status`).then(
+      (r) => r.data,
+    ),
+
+  refresh: (type: OAuthResourceType, id: string) =>
+    apiFetch<ApiResponse<OAuthStatus>>(`/api/oauth2/${type}/${encodeURIComponent(id)}/refresh`, {
+      method: "POST",
+    }).then((r) => r.data),
+
+  revoke: (type: OAuthResourceType, id: string) =>
+    apiFetch<ApiResponse<{ revoked: boolean; provider_revoked: boolean }>>(
+      `/api/oauth2/${type}/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+    ).then((r) => r.data),
 }
 
 // --- Model Config API ---
@@ -2581,6 +2660,7 @@ export type OrgPermission =
   | "channels.manage"
   | "embed_keys.manage"
   | "skills.manage"
+  | "org_tokens.manage"
 
 /** Whether *org* grants the current user *point* (built-in role fallback for older responses). */
 export function orgCan(org: UserOrg, point: OrgPermission): boolean {
@@ -3157,6 +3237,82 @@ export interface BindableAgent {
   description: string | null
 }
 
+export interface OrgToken {
+  id: string
+  org_id: string
+  name: string
+  key_prefix: string
+  agent_ids: string[]
+  unit_id: string | null
+  unit_name: string | null
+  /** ``null``: the instance default. */
+  rate_limit_per_minute: number | null
+  max_concurrent: number | null
+  effective_rate_limit_per_minute: number
+  effective_max_concurrent: number
+  is_active: boolean
+  total_requests: number
+  /** Model tokens recorded this calendar month (UTC). */
+  tokens_this_month: number
+  last_used_at: string | null
+  rotated_at: string | null
+  created_at: string | null
+}
+
+export interface OrgTokenInput {
+  name?: string
+  agent_ids?: string[]
+  unit_id?: string | null
+  rate_limit_per_minute?: number | null
+  max_concurrent?: number | null
+  is_active?: boolean
+}
+
+export interface OrgTokenOptions {
+  agents: BindableAgent[]
+  units: { id: string; name: string; depth: number }[]
+  limits: {
+    default_rate_limit_per_minute: number
+    default_max_concurrent: number
+    org_rate_limit_per_minute: number
+    org_max_concurrent: number
+  }
+  routes: { method: string; path: string }[]
+}
+
+export const orgTokenApi = {
+  list: (orgId: string) =>
+    apiFetch<{ data: OrgToken[] }>(`/api/org-tokens?org_id=${encodeURIComponent(orgId)}`).then(
+      (r) => r.data ?? [],
+    ),
+
+  options: (orgId: string) =>
+    apiFetch<{ data: OrgTokenOptions }>(
+      `/api/org-tokens/options?org_id=${encodeURIComponent(orgId)}`,
+    ).then((r) => r.data),
+
+  /** The response carries the secret, shown this once. */
+  create: (body: OrgTokenInput & { org_id: string; name: string; agent_ids: string[] }) =>
+    apiFetch<{ data: OrgToken & { secret: string } }>("/api/org-tokens", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }).then((r) => r.data),
+
+  update: (id: string, body: OrgTokenInput) =>
+    apiFetch<{ data: OrgToken }>(`/api/org-tokens/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }).then((r) => r.data),
+
+  /** A new secret, shown this once; the old one stops working. */
+  rotate: (id: string) =>
+    apiFetch<{ data: OrgToken & { secret: string } }>(`/api/org-tokens/${id}/rotate`, {
+      method: "POST",
+    }).then((r) => r.data),
+
+  delete: (id: string) => apiFetch<void>(`/api/org-tokens/${id}`, { method: "DELETE" }),
+}
+
 export const embedKeyApi = {
   /** One organization's keys; with no organization, every key (platform administrators). */
   list: (orgId?: string | null) =>
@@ -3183,4 +3339,105 @@ export const embedKeyApi = {
     }).then((r) => r.data),
 
   delete: (id: string) => apiFetch<void>(`/api/embed-keys/${id}`, { method: "DELETE" }),
+}
+
+// ---------------------------------------------------------------------------
+// Publishing: the published API, the MCP endpoint, embed keys of an agent
+// ---------------------------------------------------------------------------
+
+export interface PublishingEmbedKey {
+  id: string
+  name: string
+  org_id: string
+  is_active: boolean
+}
+
+export interface PublishingSettings {
+  mcp_enabled: boolean
+  embed_keys: PublishingEmbedKey[]
+}
+
+export type PublishableKind = "agents" | "workflows"
+
+export const publishingApi = {
+  get: (kind: PublishableKind, id: string) =>
+    apiFetch<{ data: PublishingSettings }>(`/api/publishing/${kind}/${id}`).then((r) => r.data),
+
+  setMcp: (kind: PublishableKind, id: string, enabled: boolean) =>
+    apiFetch<{ data: { mcp_enabled: boolean } }>(`/api/publishing/${kind}/${id}`, {
+      method: "PUT",
+      body: JSON.stringify({ mcp_enabled: enabled }),
+    }).then((r) => r.data),
+}
+
+// ---------------------------------------------------------------------------
+// Task center
+// ---------------------------------------------------------------------------
+
+export type TaskGroup = "scheduled" | "webhook" | "async"
+
+export interface TaskItem {
+  id: string
+  kind: "workflow_run" | "chat_turn"
+  trigger: "schedule" | "webhook" | "api" | "mcp" | "background" | "manual" | "batch"
+  name: string
+  workflow_id: string | null
+  conversation_id: string | null
+  status: string
+  error_code: string | null
+  started_at: string | null
+  ended_at: string | null
+  can_stop: boolean
+  can_retry: boolean
+}
+
+export const taskApi = {
+  list: (params: { group?: TaskGroup; page?: number; size?: number }) => {
+    const sp = new URLSearchParams()
+    if (params.group) sp.set("group", params.group)
+    sp.set("page", String(params.page ?? 1))
+    sp.set("size", String(params.size ?? 20))
+    return apiFetch<{ items: TaskItem[]; total: number; page: number; size: number; pages: number }>(
+      `/api/tasks?${sp}`,
+    )
+  },
+
+  stop: (id: string) => apiFetch<{ data: { id: string } }>(`/api/tasks/${id}/stop`, { method: "POST" }),
+
+  retry: (id: string) =>
+    apiFetch<{ data: { id: string; kind: TaskItem["kind"] } }>(`/api/tasks/${id}/retry`, {
+      method: "POST",
+    }).then((r) => r.data),
+}
+
+// ---------------------------------------------------------------------------
+// Review webhook of an organization
+// ---------------------------------------------------------------------------
+
+export interface ReviewWebhookView {
+  configured: boolean
+  has_secret: boolean
+  callback_url: string
+  configured_by: string | null
+  configured_at: string | null
+  /** After a save that kept a secret someone else made. */
+  secret_made_by_other?: boolean
+  /** Returned once, when a secret is made. */
+  secret?: string
+}
+
+export const reviewWebhookApi = {
+  get: (orgId: string) =>
+    apiFetch<{ data: ReviewWebhookView }>(`/api/orgs/${orgId}/reviews/webhook`).then((r) => r.data),
+
+  save: (orgId: string, body: { url: string; rotate_secret?: boolean }) =>
+    apiFetch<{ data: ReviewWebhookView }>(`/api/orgs/${orgId}/reviews/webhook`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }).then((r) => r.data),
+
+  remove: (orgId: string) =>
+    apiFetch<{ data: ReviewWebhookView }>(`/api/orgs/${orgId}/reviews/webhook`, {
+      method: "DELETE",
+    }).then((r) => r.data),
 }

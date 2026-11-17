@@ -52,6 +52,7 @@ __all__ = [
     "MEMBERS_MANAGE",
     "MODELS_MANAGE",
     "ORG_SETTINGS",
+    "ORG_TOKENS_MANAGE",
     "RESOURCES_PUBLISH",
     "RESOURCES_UNPUBLISH",
     "REVIEWS_MANAGE",
@@ -100,6 +101,8 @@ CHANNELS_MANAGE = "channels.manage"
 EMBED_KEYS_MANAGE = "embed_keys.manage"
 #: Switch skills on or off for the organization's members.
 SKILLS_MANAGE = "skills.manage"
+#: Create, change, rotate and delete the organization's tokens.
+ORG_TOKENS_MANAGE = "org_tokens.manage"
 
 #: Every permission point, in the order the interface lists them.
 ALL_PERMISSIONS: tuple[str, ...] = (
@@ -121,6 +124,7 @@ ALL_PERMISSIONS: tuple[str, ...] = (
     CHANNELS_MANAGE,
     EMBED_KEYS_MANAGE,
     SKILLS_MANAGE,
+    ORG_TOKENS_MANAGE,
 )
 
 _ADMIN = frozenset(ALL_PERMISSIONS)

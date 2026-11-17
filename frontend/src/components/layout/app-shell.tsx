@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from "react"
 import { usePathname, useRouter } from "next/navigation"
 import Link from "next/link"
 import { useTranslations } from "next-intl"
-import { BookOpen, Bot, Equal, FlaskConical, GitBranch, LayoutDashboard, Layers, Library, Loader2, Monitor, Moon, PanelLeftClose, Plug, Plus, Search, ShoppingBag, Sun, Wrench, X } from "lucide-react"
+import { BookOpen, Bot, Equal, FlaskConical, GitBranch, LayoutDashboard, Layers, Library, ListChecks, Loader2, Monitor, Moon, PanelLeftClose, Plug, Plus, Search, ShoppingBag, Sun, Wrench, X } from "lucide-react"
 import { getApiBaseUrl } from "@/lib/constants"
 import { setMaintenanceCallback } from "@/lib/api"
 import { cn } from "@/lib/utils"
@@ -400,6 +400,9 @@ function SidebarNav({ collapsed }: { collapsed: boolean }) {
       </SidebarTooltip>
       <SidebarTooltip label={t("artifacts")} collapsed={collapsed}>
         {navLink("/artifacts", pathname === "/artifacts", <Layers className="h-4 w-4" />, t("artifacts"))}
+      </SidebarTooltip>
+      <SidebarTooltip label={t("tasks")} collapsed={collapsed}>
+        {navLink("/tasks", pathname === "/tasks", <ListChecks className="h-4 w-4" />, t("tasks"))}
       </SidebarTooltip>
       <SidebarTooltip label={t("eval")} collapsed={collapsed}>
         {navLink("/eval", pathname === "/eval" || pathname.startsWith("/eval/"), <FlaskConical className="h-4 w-4" />, t("eval"))}

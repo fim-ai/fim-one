@@ -18,6 +18,7 @@ __all__ = [
     "CREDENTIAL_UNAVAILABLE",
     "HOST_NOT_PERMITTED",
     "MCP_SERVER_ADDRESS_PRIVATE",
+    "OAUTH_AUTHORIZATION_REQUIRED",
     "OWNER_ONLY",
     "QUOTA_UNAVAILABLE",
     "RESOURCE_INACTIVE",
@@ -38,6 +39,9 @@ OWNER_ONLY = "owner_only"
 CREDENTIAL_REQUIRED = "credential_required"
 CREDENTIAL_UNAVAILABLE = "credential_unavailable"
 MCP_SERVER_ADDRESS_PRIVATE = "mcp_server_address_private"
+# An OAuth 2 resource the acting user (or the owner it falls back to) has not
+# authorized, or whose authorization lapsed.
+OAUTH_AUTHORIZATION_REQUIRED = "oauth_authorization_required"
 CONFIRMATION_UNDELIVERABLE = "confirmation_undeliverable"
 CONFIRMATION_NOT_FOUND = "confirmation_not_found"
 CONFIRMATION_FORBIDDEN = "confirmation_forbidden"

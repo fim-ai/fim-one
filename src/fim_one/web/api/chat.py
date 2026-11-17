@@ -249,6 +249,32 @@ def _sse(event: str, data: Any) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
+def _progress_has_room(queue: asyncio.Queue[Any]) -> bool:
+    """Whether a tool's progress frame may go on *queue*: only while it is
+    less than half full, so progress never takes the room a call's start
+    or end needs."""
+    return queue.maxsize <= 0 or queue.qsize() < queue.maxsize // 2
+
+
+class _ProgressFrame(str):
+    """The stream frame of a tool's progress report.
+
+    A frame of its own type, so the queues can tell it from the frames
+    that say a call started or ended without reading its text (whose
+    arguments may hold anything).
+    """
+
+
+def _progress_frame(event: str, data: Any) -> _ProgressFrame:
+    """The frame of one progress report."""
+    return _ProgressFrame(_sse(event, data))
+
+
+def _is_progress_frame(item: Any) -> bool:
+    """Whether *item* is the stream frame of a tool's progress report."""
+    return isinstance(item, _ProgressFrame)
+
+
 def _next_cursor(sse_events: list[dict[str, Any]]) -> int:
     """Return the next monotonic cursor for the given sse_events list.
 
@@ -1076,10 +1102,41 @@ async def _resolve_user(
 
     An embed token (``web/embed.py``) is accepted only with *allow_embed*:
     the ReAct endpoint, the one the embedded chat streams from. Its
-    principal carries the host system's grant.
+    principal carries the host system's grant. So is an organization token
+    (``web/org_tokens.py``), whose principal carries the token's grant.
     """
     if not token:
         return None, None, None, None
+
+    # -- Organization token (``web/org_tokens.py``) -------------------------
+    from fim_one.web.org_tokens import is_org_token
+
+    if is_org_token(token):
+        if not allow_embed:
+            # The ReAct endpoint is the one chat stream an organization token runs.
+            raise AppError(
+                "org_token_route_denied",
+                status_code=403,
+                detail="An organization token can only call the chat and conversation routes",
+            )
+        from fim_one.db import create_session as _org_cs
+        from fim_one.web.org_tokens import ORG_TOKEN_SCOPES, authenticate_org_token
+
+        async with _org_cs() as session:
+            org_user, org_session = await authenticate_org_token(token, session)
+            return (
+                await resolve_principal(
+                    session,
+                    user_id=org_user.id,
+                    auth=AuthMethod.ORG_TOKEN,
+                    scopes=ORG_TOKEN_SCOPES,
+                    user=org_user,
+                    host_grant=org_session.host_grant(),
+                ),
+                org_user.system_instructions,
+                org_user.preferred_language,
+                getattr(org_user, "timezone", None),
+            )
 
     # -- API key authentication (fim_-prefixed tokens) ----------------------
     if token.startswith("fim_"):
@@ -1765,6 +1822,10 @@ async def _hand_over(
         finally:
             handle.waiting_since = None
         return
+    if _is_progress_frame(item) and not _progress_has_room(outbox):
+        # Progress is dropped first: a slow reader keeps the frames that
+        # say a call started and ended.
+        return
     try:
         outbox.put_nowait(item)
     except asyncio.QueueFull:
@@ -1839,6 +1900,17 @@ async def _watch_turn(
                     pass
 
 
+# The entries a turn's record names (the portal's own leave it empty).
+_RECORDED_ENTRIES = frozenset({"api", "mcp"})
+
+
+def _record_entry(turn_meter: OpenMeter) -> str | None:
+    """Where the turn was asked for, for its run record, when not the portal's chat."""
+    scope = turn_meter.scope
+    entry = scope.entry if scope is not None else None
+    return entry if entry in _RECORDED_ENTRIES else None
+
+
 async def _turn_response(
     generate: Callable[[list[dict[str, Any]]], AsyncGenerator[str, None]],
     client: _TurnClient,
@@ -1866,6 +1938,7 @@ async def _turn_response(
             keep_running=keep_running,
             turn_id=str(uuid.uuid4()),
             agent_id=(agent_cfg or {}).get("agent_id"),
+            entry=_record_entry(turn_meter),
         )
     if handle is None:
         return StreamingResponse(
@@ -3808,6 +3881,14 @@ async def _react_turn_metered(
     if principal is None:
         raise AppError("authentication_required", status_code=401)
     current_user_id: str = principal.user_id
+    if principal.auth is AuthMethod.ORG_TOKEN and body.keep_running:
+        # A turn that outlives its request would outlive the token's slot
+        # among its requests at once (``web/org_tokens.py``).
+        raise AppError(
+            "org_token_keep_running_unsupported",
+            status_code=422,
+            detail="An organization token's turn ends with its request; keep_running is not available",
+        )
     if principal.host_grant is not None:
         await _check_embedded_turn(principal, conversation_id, agent_id)
 
@@ -4351,6 +4432,25 @@ async def _react_turn_metered(
                     )
                 return
 
+            # -- Progress a running tool call reported --
+            # Streamed and logged (``tool.progress``), not kept with the
+            # message: a replay shows the finished call, not its progress.
+            if action.type == "tool_progress":
+                progress_payload: dict[str, Any] = {
+                    "type": "iteration",
+                    "status": "progress",
+                    "iteration": iteration,
+                    "tool_name": action.tool_name,
+                    "tool_call_id": action.tool_call_id,
+                    **(action.progress or {}),
+                }
+                progress_recorder = _turn_recorder(sse_events)
+                if progress_recorder is not None:
+                    progress_recorder.observe_sse("step", progress_payload)
+                if _progress_has_room(progress_queue):
+                    progress_queue.put_nowait(_progress_frame("step", progress_payload))
+                return
+
             # -- Tool call lifecycle --
             if action.type == "tool_call":
                 is_starting = observation is None and error is None
@@ -4382,19 +4482,26 @@ async def _react_turn_metered(
                     # record every call so order-of-first-use is stable.
                     if action.tool_name and action.tool_name not in tools_used_in_run:
                         tools_used_in_run.append(action.tool_name)
-                    _emit_step(
-                        {
-                            "type": "iteration",
-                            "status": "start",
-                            "iteration": iteration,
-                            "tool_name": action.tool_name,
-                            "tool_args": action.tool_args,
-                            "reasoning": action.reasoning,
-                        }
-                    )
+                    start_payload: dict[str, Any] = {
+                        "type": "iteration",
+                        "status": "start",
+                        "iteration": iteration,
+                        "tool_name": action.tool_name,
+                        "tool_args": action.tool_args,
+                        "reasoning": action.reasoning,
+                    }
+                    if getattr(action, "tool_call_id", None):
+                        start_payload["tool_call_id"] = action.tool_call_id
+                    _emit_step(start_payload)
                 else:
-                    # Emit iteration done
-                    iter_elapsed = round(time.time() - iter_start, 2)
+                    # Emit iteration done. Calls of one step can overlap, so
+                    # the call's own time is used when the loop measured it.
+                    own_elapsed = getattr(step_result, "elapsed", None)
+                    iter_elapsed = (
+                        round(own_elapsed, 2)
+                        if isinstance(own_elapsed, (int, float))
+                        else round(time.time() - iter_start, 2)
+                    )
                     payload: dict[str, Any] = {
                         "type": "iteration",
                         "status": "done",
@@ -4406,6 +4513,8 @@ async def _react_turn_metered(
                         "error": error,
                         "iter_elapsed": iter_elapsed,
                     }
+                    if step_result is not None and hasattr(step_result, "run_fields"):
+                        payload.update(step_result.run_fields())
                     if step_result is not None:
                         if getattr(step_result, "content_type", None):
                             payload["content_type"] = step_result.content_type
@@ -4531,6 +4640,9 @@ async def _react_turn_metered(
                 # streamed turn.  Safe here because this path ALWAYS calls
                 # stream_answer after run(); kill switch REACT_FINISH_SIGNAL=0.
                 finish_signal=FINISH_SIGNAL_ENABLED,
+                tool_error_policy=read_tuning(
+                    (agent_cfg or {}).get("model_config_json")
+                ).tool_error_policy,
             )
 
             # Only send images as vision content when model supports it
@@ -5591,6 +5703,15 @@ async def _dag_turn_metered(
                     for a in data["artifacts"]
                 ]
             step_payload = {"step_id": step_id, "event": event, **data}
+            if event == "iteration" and data.get("status") == "progress":
+                # Logged (``tool.progress``) and streamed, not kept with the
+                # message: a replay shows the finished call.
+                progress_recorder = _turn_recorder(sse_events)
+                if progress_recorder is not None:
+                    progress_recorder.observe_sse("step_progress", step_payload)
+                if _progress_has_room(progress_queue):
+                    progress_queue.put_nowait(_progress_frame("step_progress", step_payload))
+                return
             _append_event(sse_events, "step_progress", step_payload)
             try:
                 progress_queue.put_nowait(_sse("step_progress", step_payload))

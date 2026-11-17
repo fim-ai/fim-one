@@ -30,6 +30,12 @@ export function IterationCard({
   const { data: catalog } = useToolCatalog()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const isLoading = !!data.loading
+  // What a running call last reported about itself, if anything.
+  const percent = typeof data.progressFraction === "number"
+    ? t("progressPercent", { percent: Math.round(data.progressFraction * 100) })
+    : null
+  const progressText = data.progressMessage?.trim() || null
+  const progress = progressText && percent ? `${progressText} · ${percent}` : (progressText ?? percent)
 
   const hasDetail = !isLoading && (
     (data.tool_args && Object.keys(data.tool_args).length > 0) ||
@@ -53,9 +59,11 @@ export function IterationCard({
           <IterationHeader data={data} summary={summary} />
         </div>
         {isLoading && (
-          <div className="flex items-center gap-1.5 shrink-0">
-            <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
-            <span className="text-shimmer text-shimmer-warm text-[10px]">{t("executing")}</span>
+          <div className="flex items-center gap-1.5 shrink-0 min-w-0 max-w-[45%]">
+            <Loader2 className="h-3 w-3 animate-spin text-muted-foreground shrink-0" />
+            <span className="text-shimmer text-shimmer-warm text-[10px] truncate">
+              {progress ?? t("executing")}
+            </span>
           </div>
         )}
         {hasDetail && (

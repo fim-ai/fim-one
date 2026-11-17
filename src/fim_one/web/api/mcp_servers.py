@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.core.assembly.credentials import address_is_private, personal_credential_fits
-from fim_one.core.assembly.errors import MCP_SERVER_ADDRESS_PRIVATE
+from fim_one.core.assembly.errors import MCP_SERVER_ADDRESS_PRIVATE, AssemblyRefusal
 from fim_one.core.assembly.mcp_address import address_secret_reasons, error_without_url_secrets
 from fim_one.core.assembly.stdio import stdio_refusals
 from fim_one.core.security import is_stdio_allowed, validate_stdio_command, validate_url
@@ -25,6 +25,9 @@ from fim_one.core.security.mcp import (
     stdio_env_violations,
 )
 from fim_one.core.audit import actions
+from fim_one.core.oauth2 import OAuthClientConfig
+from fim_one.core.oauth2.config import public_view as oauth_public_view
+from fim_one.core.oauth2.discovery import canonical_resource
 from fim_one.db import get_session
 from fim_one.web.exceptions import AppError
 from fim_one.web.audit_events import (
@@ -42,10 +45,12 @@ from fim_one.web.schemas.common import ApiResponse, PaginatedResponse, PublishRe
 from fim_one.web.schemas.mcp_server import (
     MCPMyCredentialStatus,
     MCPMyCredentialUpsert,
+    MCPRegistryImportRequest,
     MCPServerCreate,
     MCPServerForkRequest,
     MCPServerResponse,
     MCPServerUpdate,
+    MCPToolInfo,
 )
 
 logger = logging.getLogger(__name__)
@@ -71,6 +76,7 @@ def _to_response(
     my_has_credentials: bool = False,
     bound_to_shared: bool = False,
     stdio_blocked: str | None = None,
+    my_oauth_authorized: bool = False,
 ) -> MCPServerResponse:
     # Non-owners: mask sensitive fields, strip internal content (command/args/url)
     if is_owner:
@@ -125,16 +131,60 @@ def _to_response(
             srv.reviewed_at.isoformat() if srv.reviewed_at else None
         ),
         review_note=getattr(srv, "review_note", None),
+        auth_type=getattr(srv, "auth_type", None) or "none",
+        oauth_config=oauth_public_view(srv.oauth_config) if is_owner else None,
+        my_oauth_authorized=my_oauth_authorized,
+        disabled_tools=list(srv.disabled_tools or []) if is_owner else [],
+        tool_timeout_seconds=srv.tool_timeout_seconds,
+        connect_failures=(srv.connect_failures or 0) if is_owner else 0,
         created_at=srv.created_at.isoformat() if srv.created_at else "",
         updated_at=srv.updated_at.isoformat() if srv.updated_at else None,
     )
+
+
+async def _oauth_authorized(db: AsyncSession, user_id: str, servers: list[MCPServer]) -> set[str]:
+    """Which of the OAuth servers among *servers* *user_id* holds a token for."""
+    from fim_one.core.oauth2.store import authorized_resource_ids
+
+    ids = [s.id for s in servers if getattr(s, "auth_type", None) == "oauth2"]
+    return await authorized_resource_ids(
+        db, user_id=user_id, resource_type="mcp_server", resource_ids=ids
+    )
+
+
+def _oauth_config_from_input(
+    value: dict[str, Any] | None,
+    *,
+    url: str | None,
+    previous: Any = None,
+    url_changed: bool = True,
+) -> dict[str, Any]:
+    """The ``oauth_config`` to store from what the owner submitted; 400 when a field is bad.
+
+    The resource indicator follows the URL. One the server's metadata named
+    for the same URL is kept (it may be spelled differently), so that saving
+    the form unchanged does not count as another server.
+    """
+    before = OAuthClientConfig.from_stored(previous) if previous else None
+    try:
+        cfg = OAuthClientConfig.from_owner_input(value, previous=before)
+    except ValueError as exc:
+        raise AppError(
+            "oauth_config_invalid",
+            status_code=400,
+            detail=str(exc),
+            detail_args={"reason": str(exc)},
+        ) from exc
+    if url and (url_changed or not cfg.resource):
+        cfg = cfg.with_updates(resource=canonical_resource(url))
+    return cfg.to_stored()
 
 
 # What an audit record compares of an MCP server: whether it is on, how and
 # where it is reached, and whether others may borrow the owner's credential.
 # The launch arguments, the environment and the headers can hold the
 # credential: each is recorded as changed, never by value.
-MCP_SERVER_SECRET_FIELDS = ("args", "env", "headers")
+MCP_SERVER_SECRET_FIELDS = ("args", "env", "headers", "oauth_config")
 MCP_SERVER_AUDITED_FIELDS = (
     "is_active",
     "allow_fallback",
@@ -142,6 +192,9 @@ MCP_SERVER_AUDITED_FIELDS = (
     "url",
     "command",
     "working_dir",
+    "auth_type",
+    "disabled_tools",
+    "tool_timeout_seconds",
     *MCP_SERVER_SECRET_FIELDS,
 )
 
@@ -315,6 +368,14 @@ async def create_mcp_server(
         headers=body.headers,
         is_active=body.is_active,
         allow_fallback=body.allow_fallback,
+        auth_type=body.auth_type,
+        oauth_config=(
+            _oauth_config_from_input(body.oauth_config, url=body.url)
+            if body.auth_type == "oauth2"
+            else None
+        ),
+        disabled_tools=body.disabled_tools or None,
+        tool_timeout_seconds=body.tool_timeout_seconds,
     )
     db.add(server)
     await record_resource_change(
@@ -331,6 +392,88 @@ async def create_mcp_server(
     result = await db.execute(select(MCPServer).where(MCPServer.id == server.id))
     server = result.scalar_one()
     return ApiResponse(data=_to_response(server, is_owner=True).model_dump())
+
+
+@router.post("/import", response_model=ApiResponse)
+async def import_mcp_servers(
+    body: MCPRegistryImportRequest,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Create servers from an MCP server list (registry ``server.json``,
+    a registry listing or an ``mcpServers`` file); nothing is fetched.
+
+    Every server is created switched off, for the owner to review, fill in
+    credentials and test first. A stdio entry is created only for a system
+    administrator with stdio enabled; an entry whose address or command is
+    refused is skipped, with the reason.
+    """
+    from fim_one.web.services.mcp_registry_import import parse_document
+
+    try:
+        entries, skipped = parse_document(body.document)
+    except ValueError as exc:
+        raise AppError(
+            "mcp_import_too_large", status_code=400, detail=str(exc)
+        ) from exc
+    skipped_out = [{"name": s.name, "reason": s.reason} for s in skipped]
+    created: list[MCPServer] = []
+    needs: dict[str, list[str]] = {}
+    for entry in entries:
+        try:
+            _enforce_stdio_policy(entry.transport, current_user)
+            _validate_mcp_url(entry.transport, entry.url)
+            if entry.transport == "stdio" and entry.command:
+                validate_stdio_command(entry.command)
+        except AppError as exc:
+            skipped_out.append({"name": entry.name, "reason": exc.error_code})
+            continue
+        except ValueError:
+            skipped_out.append({"name": entry.name, "reason": "stdio_command_not_allowed"})
+            continue
+        server = MCPServer(
+            user_id=current_user.id,
+            name=entry.name,
+            description=entry.description,
+            transport=entry.transport,
+            command=entry.command,
+            args=entry.args or None,
+            env=entry.env or None,
+            url=entry.url,
+            headers=entry.headers or None,
+            is_active=False,
+            allow_fallback=False,
+        )
+        db.add(server)
+        await db.flush()
+        await record_resource_change(
+            db,
+            current_user,
+            actions.MCP_SERVER_CREATE,
+            "mcp_server",
+            server,
+            dict.fromkeys(MCP_SERVER_AUDITED_FIELDS),
+            secret_fields=MCP_SERVER_SECRET_FIELDS,
+            detail="imported from a server list",
+        )
+        created.append(server)
+        if entry.needs:
+            needs[server.id] = entry.needs
+    await db.commit()
+    if created:
+        reloaded = await db.execute(
+            select(MCPServer)
+            .where(MCPServer.id.in_([s.id for s in created]))
+            .execution_options(populate_existing=True)
+        )
+        by_id = {s.id: s for s in reloaded.scalars().all()}
+        created = [by_id[s.id] for s in created if s.id in by_id]
+    items = []
+    for server in created:
+        item = _to_response(server, is_owner=True).model_dump()
+        item["needs"] = needs.get(server.id, [])
+        items.append(item)
+    return ApiResponse(data={"created": items, "skipped": skipped_out})
 
 
 @router.get("", response_model=PaginatedResponse)
@@ -392,6 +535,7 @@ async def list_mcp_servers(
     subscribed_mcp_ids_set = set(subscribed_mcp_ids)
     bound = await _bound_to_shared(db, current_user.id, list(servers))
     blocked = await _stdio_blocked(db, list(servers))
+    authorized = await _oauth_authorized(db, current_user.id, list(servers))
     items = []
     for s in servers:
         _is_owner = s.user_id == current_user.id
@@ -401,6 +545,7 @@ async def list_mcp_servers(
             my_has_credentials=s.id in cred_set,
             bound_to_shared=s.id in bound,
             stdio_blocked=blocked.get(s.id),
+            my_oauth_authorized=s.id in authorized,
         )
         if _is_owner:
             resp.source = "own"
@@ -454,6 +599,7 @@ async def get_mcp_server(
     _is_owner = server.user_id == current_user.id
     bound = await _bound_to_shared(db, current_user.id, [server])
     blocked = await _stdio_blocked(db, [server])
+    authorized = await _oauth_authorized(db, current_user.id, [server])
     return ApiResponse(
         data=_to_response(
             server,
@@ -461,6 +607,7 @@ async def get_mcp_server(
             my_has_credentials=my_has_credentials,
             bound_to_shared=server.id in bound,
             stdio_blocked=blocked.get(server.id),
+            my_oauth_authorized=server.id in authorized,
         ).model_dump()
     )
 
@@ -499,10 +646,50 @@ async def update_mcp_server(
                 detail=str(exc),
             ) from exc
 
+    new_auth = update_data.get("auth_type") or getattr(server, "auth_type", None) or "none"
+    if new_auth == "oauth2" and new_transport == "stdio":
+        raise AppError(
+            "oauth_transport_unsupported",
+            status_code=400,
+            detail="OAuth is available for SSE and Streamable HTTP servers only",
+        )
+    url_changed = "url" in update_data and update_data["url"] != server.url
+    previous_oauth = server.oauth_config
+    if new_auth != "oauth2":
+        if "oauth_config" in update_data or server.oauth_config is not None:
+            update_data["oauth_config"] = None
+    elif "oauth_config" in update_data:
+        update_data["oauth_config"] = _oauth_config_from_input(
+            update_data["oauth_config"],
+            url=new_url,
+            previous=previous_oauth,
+            url_changed=url_changed,
+        )
+    elif url_changed or server.auth_type != "oauth2":
+        # Another server: what was discovered and registered for the old
+        # address does not hold for the new one.
+        kept = OAuthClientConfig.from_stored(previous_oauth)
+        update_data["oauth_config"] = _oauth_config_from_input(
+            {} if kept.registered else {
+                "client_id": kept.client_id,
+                "scope": kept.scope,
+                "token_endpoint_auth_method": kept.token_endpoint_auth_method,
+            },
+            url=new_url,
+            previous=None if kept.registered else previous_oauth,
+        )
+    if "disabled_tools" in update_data:
+        update_data["disabled_tools"] = update_data["disabled_tools"] or None
+
+    from fim_one.core.oauth2.store import forget_if_retargeted, oauth_target
+
+    # Tokens are bound to the server and the client they were issued for.
+    target_before = oauth_target("mcp_server", server)
     for field, value in update_data.items():
         setattr(server, field, value)
+    await forget_if_retargeted(db, "mcp_server", server, target_before)
 
-    content_changed = bool(update_data.keys() - {"is_active"})
+    content_changed = bool(update_data.keys() - {"is_active", "disabled_tools"})
     if content_changed:
         from fim_one.web.publish_review import check_edit_revert
 
@@ -524,7 +711,13 @@ async def update_mcp_server(
     result = await db.execute(select(MCPServer).where(MCPServer.id == server.id))
     server = result.scalar_one()
     bound = await _bound_to_shared(db, current_user.id, [server])
-    data = _to_response(server, is_owner=True, bound_to_shared=server.id in bound).model_dump()
+    authorized = await _oauth_authorized(db, current_user.id, [server])
+    data = _to_response(
+        server,
+        is_owner=True,
+        bound_to_shared=server.id in bound,
+        my_oauth_authorized=server.id in authorized,
+    ).model_dump()
     if reverted:
         data["publish_status_reverted"] = True
     return ApiResponse(data=data)
@@ -558,43 +751,141 @@ async def test_mcp_server(
     except ImportError:
         return ApiResponse(data={"ok": False, "error": "mcp package not installed"})
 
+    from fim_one.core.assembly.mcp_health import last_http_status, record_connect_result
+
+    try:
+        headers = await _owner_headers(db, server, current_user)
+    except AssemblyRefusal as refusal:
+        return ApiResponse(
+            data={"ok": False, "error": refusal.detail, "error_code": refusal.error_code}
+        )
     client = MCPClient()
     try:
-        if server.transport == "stdio":
-            tools = await client.connect_stdio(
+        try:
+            tools = await _open_as_owner(client, server, headers)
+        except Exception as failure:
+            await record_connect_result(
+                server,
+                ok=False,
+                exc=failure,
+                http_status=last_http_status(client, server.name),
+            )
+            raise
+        await record_connect_result(server, ok=True)
+        disabled = set(server.disabled_tools or [])
+        count = len(tools)
+        server.tool_count = count
+        await db.commit()
+        tool_names = [t.name for t in tools]
+        enabled_count = sum(
+            1 for t in tools if getattr(t, "original_name", t.name) not in disabled
+        )
+        return ApiResponse(
+            data={
+                "ok": True,
+                "tool_count": count,
+                "enabled_tool_count": enabled_count,
+                "tools": tool_names,
+            }
+        )
+    except Exception as exc:
+        # The owner is shown the error without what the URL in it can
+        # authenticate with, and without the OAuth token it was sent.
+        logger.warning(
+            "MCP test failed for server %r: %s", server.name, error_without_url_secrets(exc)
+        )
+        error = str(exc) if server.auth_type != "oauth2" else error_without_url_secrets(exc)
+        return ApiResponse(data={"ok": False, "error": error})
+    finally:
+        await client.disconnect_all()
+
+
+async def _owner_headers(
+    db: AsyncSession, server: MCPServer, user: User
+) -> dict[str, str] | None:
+    """The headers the owner's own connection goes with: stored, or their OAuth token."""
+    if getattr(server, "auth_type", None) != "oauth2":
+        stored: dict[str, str] | None = server.headers
+        return stored
+    from fim_one.core.assembly.credentials import resolve_credential
+    from fim_one.core.assembly.principal import provisional_principal
+
+    credential = await resolve_credential(db, provisional_principal(user.id), server)
+    return credential.headers
+
+
+async def _open_as_owner(client: Any, server: MCPServer, headers: dict[str, str] | None) -> list[Any]:
+    if server.transport == "stdio":
+        return list(
+            await client.connect_stdio(
                 name=server.name,
                 command=server.command or "",
                 args=server.args or [],
                 env=server.env,
                 working_dir=server.working_dir,
             )
-        elif server.transport == "sse":
-            tools = await client.connect_sse(
-                name=server.name,
-                url=server.url or "",
-                headers=server.headers,
-            )
-        else:
-            tools = await client.connect_streamable_http(
-                name=server.name,
-                url=server.url or "",
-                headers=server.headers,
-            )
-
-        count = len(tools)
-        server.tool_count = count
-        await db.commit()
-        tool_names = [t.name for t in tools]
-        return ApiResponse(data={"ok": True, "tool_count": count, "tools": tool_names})
-    except Exception as exc:
-        # The owner is shown the error as it is; the log keeps it without
-        # what the URL in it can authenticate with.
-        logger.warning(
-            "MCP test failed for server %r: %s", server.name, error_without_url_secrets(exc)
         )
-        return ApiResponse(data={"ok": False, "error": str(exc)})
+    if server.transport == "sse":
+        return list(
+            await client.connect_sse(name=server.name, url=server.url or "", headers=headers)
+        )
+    return list(
+        await client.connect_streamable_http(
+            name=server.name, url=server.url or "", headers=headers
+        )
+    )
+
+
+@router.get("/{server_id}/tools", response_model=ApiResponse)
+async def list_mcp_server_tools(
+    server_id: str,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """The server's tools with whether each is offered (the owner's switches).
+
+    Connects as the owner, like the connection test, and lists every tool,
+    the switched-off ones included.
+    """
+    server = await _get_owned_server(server_id, current_user.id, db)
+    not_started = (await stdio_refusals(db, [server])).get(server.id)
+    if not_started is not None:
+        raise AppError(
+            not_started.error_code,
+            status_code=not_started.status_code,
+            detail=not_started.detail,
+            detail_args=not_started.detail_args,
+        )
+    from fim_one.core.mcp import MCPClient
+
+    headers = await _owner_headers(db, server, current_user)
+    disabled = set(server.disabled_tools or [])
+    client = MCPClient()
+    try:
+        tools = await _open_as_owner(client, server, headers)
+    except Exception as exc:
+        logger.warning(
+            "Listing the tools of MCP server %r failed: %s",
+            server.name,
+            error_without_url_secrets(exc),
+        )
+        raise AppError(
+            "mcp_tools_unavailable",
+            status_code=502,
+            detail=f"Could not list the tools of MCP server '{server.name}'",
+            detail_args={"name": server.name, "reason": type(exc).__name__},
+        ) from exc
     finally:
         await client.disconnect_all()
+    listed = [
+        MCPToolInfo(
+            name=getattr(tool, "original_name", tool.name),
+            description=(tool.description or "")[:1000],
+            enabled=getattr(tool, "original_name", tool.name) not in disabled,
+        ).model_dump()
+        for tool in tools
+    ]
+    return ApiResponse(data={"tools": listed})
 
 
 # ---------------------------------------------------------------------------
@@ -669,6 +960,9 @@ async def resubmit_mcp_server(
 
     if server.org_id:
         from fim_one.web.api.reviews import log_review_event
+        from fim_one.web.review_webhook import announce_after_commit
+
+        announce_after_commit(db, server, "mcp_server")
         await log_review_event(
             db=db,
             org_id=server.org_id,
@@ -759,6 +1053,9 @@ async def delete_mcp_server(
     await purge_resource_subscriptions(
         db, resource_type="mcp_server", resource_id=server_id
     )
+    from fim_one.core.oauth2.store import forget_resource
+
+    await forget_resource(db, "mcp_server", server_id)
     await record_resource(db, current_user, actions.MCP_SERVER_DELETE, "mcp_server", server)
     await db.delete(server)
     await db.commit()
@@ -768,6 +1065,17 @@ async def delete_mcp_server(
 # ---------------------------------------------------------------------------
 # Fork (clone)
 # ---------------------------------------------------------------------------
+
+
+def _forked_oauth_config(stored: Any) -> dict[str, Any] | None:
+    if stored is None:
+        return None
+    cfg = OAuthClientConfig.from_stored(stored)
+    if cfg.registered:
+        cfg = cfg.with_updates(
+            client_id=None, client_secret=None, token_endpoint_auth_method=None, registered=False
+        )
+    return cfg.with_updates(client_secret=None).to_stored()
 
 
 @router.post("/{server_id}/fork", response_model=ApiResponse)
@@ -809,6 +1117,12 @@ async def fork_mcp_server(
         org_id=None,
         publish_status=None,
         allow_fallback=source.allow_fallback,
+        auth_type=source.auth_type or "none",
+        # The endpoints, not the client: a client secret is a credential, and
+        # a registered client is registered again for the copy.
+        oauth_config=_forked_oauth_config(source.oauth_config),
+        disabled_tools=source.disabled_tools,
+        tool_timeout_seconds=source.tool_timeout_seconds,
     )
     db.add(forked)
     await db.flush()

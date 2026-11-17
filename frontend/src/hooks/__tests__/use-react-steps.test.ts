@@ -90,3 +90,39 @@ describe("useReactSteps dangling thinking rounds", () => {
     expect(thinking[1]?.status).toBe("start")
   })
 })
+
+describe("useReactSteps calls that run side by side", () => {
+  it("pairs each end with its own start by call id and shows progress on the running one", () => {
+    const messages: SSEMessage[] = [
+      msg("step", { type: "thinking", status: "start", iteration: 1 }),
+      msg("step", { type: "thinking", status: "done", iteration: 1 }),
+      msg("step", { type: "iteration", status: "start", iteration: 1, tool_name: "search", tool_call_id: "a" }),
+      msg("step", { type: "iteration", status: "start", iteration: 1, tool_name: "search", tool_call_id: "b" }),
+      msg("step", { type: "iteration", status: "progress", iteration: 1, tool_name: "search", tool_call_id: "a", message: "page 2", fraction: 0.5 }),
+      // b ends first.
+      msg("step", { type: "iteration", status: "done", iteration: 1, tool_name: "search", tool_call_id: "b", observation: "B", iter_elapsed: 0.2, retries: 1 }),
+    ]
+    const { result } = renderHook(() => useReactSteps(messages, true))
+    const calls = stepsOf(result.current.items).filter(s => s.type === "iteration")
+    expect(calls).toHaveLength(2)
+    const [a, b] = calls
+    expect(a.tool_call_id).toBe("a")
+    expect(a.status).toBe("start")
+    expect(a.message).toBe("page 2")
+    expect(a.fraction).toBe(0.5)
+    expect(b.status).toBe("done")
+    expect(b.observation).toBe("B")
+    expect(b.retries).toBe(1)
+  })
+
+  it("still pairs events without a call id by tool name", () => {
+    const messages: SSEMessage[] = [
+      msg("step", { type: "iteration", status: "start", iteration: 1, tool_name: "echo" }),
+      msg("step", { type: "iteration", status: "done", iteration: 1, tool_name: "echo", observation: "hi" }),
+    ]
+    const { result } = renderHook(() => useReactSteps(messages, true))
+    const calls = stepsOf(result.current.items).filter(s => s.type === "iteration")
+    expect(calls).toHaveLength(1)
+    expect(calls[0].status).toBe("done")
+  })
+})

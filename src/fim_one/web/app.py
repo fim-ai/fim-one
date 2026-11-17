@@ -78,6 +78,7 @@ from .api.chat import router as chat_router
 from .api.identity_providers import router as identity_providers_router
 from .api.embed import router as embed_router
 from .api.embed_keys import router as embed_keys_router
+from .api.org_tokens import router as org_tokens_router
 from .api.oauth import router as oauth_router
 from .api.sso import router as sso_router
 from .api.agent_ai import router as agent_ai_router
@@ -89,11 +90,17 @@ from .api.organizations import (
     admin_router as admin_organizations_router,
 )
 from .api.org_structure import router as org_structure_router
+from .api.reviews import callback_router as review_callbacks_router
 from .api.reviews import router as reviews_router
+from .api.published import router as published_router
+from .api.published import settings_router as publishing_router
+from .api.mcp_server import router as mcp_server_router
+from .api.tasks import router as tasks_router
 from .api.db_connectors import router as db_connectors_router
 from .api.conversations import router as conversations_router
 from .api.export import router as export_router
 from .api.mcp_servers import router as mcp_servers_router
+from .api.oauth2 import router as oauth2_router
 from .api.artifacts import router as artifacts_router, global_artifacts_router
 from .api.files import router as files_router
 from .api.knowledge_bases import router as kb_router
@@ -143,6 +150,16 @@ _PUBLIC_API: frozenset[tuple[str, str]] = frozenset({
     ("POST", "/api/me/api-keys"),
     ("DELETE", "/api/me/api-keys/{key_id}"),
     ("PATCH", "/api/me/api-keys/{key_id}/active"),
+    # The published API: agents and workflows as endpoints.
+    ("POST", "/api/v1/agents/{agent_id}/invoke"),
+    ("POST", "/api/v1/agents/{agent_id}/invoke/stream"),
+    ("POST", "/api/v1/agents/{agent_id}/invoke/async"),
+    ("POST", "/api/v1/workflows/{workflow_id}/invoke"),
+    ("POST", "/api/v1/workflows/{workflow_id}/invoke/stream"),
+    ("POST", "/api/v1/workflows/{workflow_id}/invoke/async"),
+    ("GET", "/api/v1/runs/{run_id}"),
+    ("POST", "/api/v1/runs/{run_id}/cancel"),
+    ("POST", "/api/mcp"),
 })
 
 _SCHEMA_REF_PREFIX = "#/components/schemas/"
@@ -579,6 +596,11 @@ def create_app() -> FastAPI:
     # endpoint runs with the request's address already set.
     from fim_one.web.request_meta import RequestMetaMiddleware
 
+    # Releases what an organization token's request took from its limits
+    # once the response (a stream included) has ended.
+    from fim_one.web.org_tokens import OrgTokenSlotMiddleware
+
+    app.add_middleware(OrgTokenSlotMiddleware)
     app.add_middleware(RequestMetaMiddleware)
 
     # -- Exception handlers -------------------------------------------------
@@ -593,6 +615,7 @@ def create_app() -> FastAPI:
                 "error_code": exc.error_code,
                 "error_args": exc.detail_args,
             },
+            headers=exc.headers,
         )
 
     @app.exception_handler(AssemblyRefusal)
@@ -680,6 +703,7 @@ def create_app() -> FastAPI:
     app.include_router(identity_providers_router)
     app.include_router(embed_router)
     app.include_router(embed_keys_router)
+    app.include_router(org_tokens_router)
     app.include_router(conversations_router)
     app.include_router(export_router)
     app.include_router(agents_router)
@@ -694,6 +718,7 @@ def create_app() -> FastAPI:
     app.include_router(connector_ai_router)
     app.include_router(connector_templates_router)
     app.include_router(mcp_servers_router)
+    app.include_router(oauth2_router)
     app.include_router(agent_ai_router)
     app.include_router(artifacts_router)
     app.include_router(global_artifacts_router)
@@ -721,6 +746,11 @@ def create_app() -> FastAPI:
     app.include_router(version_router)
     app.include_router(billing_router)
     app.include_router(webhooks_router)
+    app.include_router(review_callbacks_router)
+    app.include_router(published_router)
+    app.include_router(publishing_router)
+    app.include_router(mcp_server_router)
+    app.include_router(tasks_router)
 
     # ---------------------------------------------------------------------------
     # OpenAPI: custom schema limited to _PUBLIC_API, with security scheme and

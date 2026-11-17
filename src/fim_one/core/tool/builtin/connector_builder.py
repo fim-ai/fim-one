@@ -431,9 +431,16 @@ class ConnectorUpdateSettingsTool(_ConnectorBuilderBase):
             if connector is None:
                 return "[Error] Connector not found or access denied."
 
+            from fim_one.core.oauth2.store import forget_if_retargeted, oauth_target
+
             before = audited.snapshot(connector, audited.CONNECTOR_AUDITED_FIELDS)
+            target_before = oauth_target("connector", connector)
             for field, value in updates.items():
                 setattr(connector, field, value)
+            if (connector.auth_type or "none") != "oauth2":
+                connector.oauth_config = None
+            # Users' OAuth tokens are not sent to another address or client.
+            await forget_if_retargeted(db, "connector", connector, target_before)
 
             await audited.record_resource_change(
                 db,

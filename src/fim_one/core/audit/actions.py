@@ -235,6 +235,16 @@ EMBED_KEY_DELETE = "embed_key.delete"
 AUTH_EMBED_SIGNUP = "auth.embed_signup"
 AUTH_EMBED_SIGNUP_LIMITED = "auth.embed_signup_limited"
 
+# -- Organization tokens -------------------------------------------------------
+# A token a calling system uses to act as an organization. ``org_id`` is the
+# token's organization; the secret is never recorded. Rotating replaces the
+# secret (the old one stops working); deleting also deletes the token's
+# account and its conversations.
+ORG_TOKEN_CREATE = "org_token.create"
+ORG_TOKEN_UPDATE = "org_token.update"
+ORG_TOKEN_ROTATE = "org_token.rotate"
+ORG_TOKEN_DELETE = "org_token.delete"
+
 # -- Channels and credentials -------------------------------------------------
 # No record holds a credential: a config key or a secret field says only
 # that it changed.
@@ -251,6 +261,10 @@ CONNECTOR_CREDENTIAL_SET = "connector.credential_set"
 CONNECTOR_CREDENTIAL_DELETE = "connector.credential_delete"
 MCP_SERVER_CREDENTIAL_SET = "mcp_server.credential_set"
 MCP_SERVER_CREDENTIAL_DELETE = "mcp_server.credential_delete"
+# A user authorized a connector or an MCP server with OAuth 2, or revoked
+# that authorization. Neither record holds a token.
+OAUTH_AUTHORIZE = "oauth.authorize"
+OAUTH_REVOKE = "oauth.revoke"
 # The encrypted env vars of a workflow were replaced.
 WORKFLOW_ENV_UPDATE = "workflow.env_update"
 
@@ -302,6 +316,9 @@ MCP_SERVER_UNPUBLISH_BY_ADMIN = "mcp_server.unpublish_by_admin"
 KB_CREATE = "kb.create"
 KB_UPDATE = "kb.update"
 KB_DELETE = "kb.delete"
+# Who may retrieve one document of a knowledge base: the departments and
+# people it is limited to, or no limit.
+KB_DOCUMENT_ACCESS_UPDATE = "kb.document_access_update"
 SKILL_CREATE = "skill.create"
 SKILL_UPDATE = "skill.update"
 SKILL_DELETE = "skill.delete"

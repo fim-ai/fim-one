@@ -763,6 +763,10 @@ async def set_member_unit(
 ) -> ApiResponse:
     """Place a member in a department of this organization, or in none."""
     actor = await require_org_permission(org_id, current_user, db, perms.DEPARTMENTS_MANAGE)
+    from fim_one.web.org_tokens import refuse_org_token_account
+
+    # A token's department is set on the token (``/api/org-tokens``).
+    await refuse_org_token_account(db, user_id)
     await _lock_org(db, org_id)
     target = (
         await db.execute(
@@ -877,6 +881,10 @@ async def _member_change_target(
     ).scalar_one_or_none()
     if target is None:
         raise AppError("membership_not_found", status_code=404)
+    from fim_one.web.org_tokens import refuse_org_token_account
+
+    # A token reaches what its own department reaches, set on the token.
+    await refuse_org_token_account(db, user_id)
     if target.user_id != current_user.id and not perms.may_act_on(
         await org_permissions_of(actor, db),
         actor_is_owner=actor.role == "owner",

@@ -626,6 +626,15 @@ async def purge_resource_subscriptions(
             OrgUnitGrant.subject_id == resource_id,
         )
     )
+    # The review requests sent out for it (``fim_one.web.review_webhook``).
+    from fim_one.db.models.review_webhook_delivery import ReviewWebhookDelivery
+
+    await db.execute(
+        delete(ReviewWebhookDelivery).where(
+            ReviewWebhookDelivery.resource_type == resource_type,
+            ReviewWebhookDelivery.resource_id == resource_id,
+        )
+    )
 
 
 async def reclaim_org_subscriptions(

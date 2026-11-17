@@ -68,6 +68,17 @@ _RULES: tuple[_Rule, ...] = (
     # agents — read-only.
     _rule("agents", {"GET"}, "/api/agents"),
     _rule("agents", {"GET"}, "/api/agents/{agent_id}"),
+    # agents:invoke — run the agents and workflows the key's owner can use,
+    # through the published API and the MCP endpoint.
+    _rule("agents:invoke", {"POST"}, "/api/v1/agents/{agent_id}/invoke"),
+    _rule("agents:invoke", {"POST"}, "/api/v1/agents/{agent_id}/invoke/stream"),
+    _rule("agents:invoke", {"POST"}, "/api/v1/agents/{agent_id}/invoke/async"),
+    _rule("agents:invoke", {"POST"}, "/api/v1/workflows/{workflow_id}/invoke"),
+    _rule("agents:invoke", {"POST"}, "/api/v1/workflows/{workflow_id}/invoke/stream"),
+    _rule("agents:invoke", {"POST"}, "/api/v1/workflows/{workflow_id}/invoke/async"),
+    _rule("agents:invoke", {"GET"}, "/api/v1/runs/{run_id}"),
+    _rule("agents:invoke", {"POST"}, "/api/v1/runs/{run_id}/cancel"),
+    _rule("agents:invoke", {"GET", "POST", "DELETE"}, "/api/mcp"),
     # kb — list and retrieve.
     _rule("kb", {"GET"}, "/api/knowledge-bases"),
     _rule("kb", {"POST"}, "/api/knowledge-bases/{kb_id}/retrieve"),

@@ -5,12 +5,32 @@ export interface TokenUsage {
   total_tokens: number
 }
 
+/**
+ * How one tool call ran, on its `progress` and `done` events. Calls of one
+ * step can run side by side, so `tool_call_id` (when present) is what
+ * pairs a call's events, not its tool name.
+ */
+export interface ToolRunFields {
+  tool_call_id?: string
+  /** `progress` only: what the running call reported. */
+  message?: string | null
+  /** `progress` only: 0 to 1, when the call knows. */
+  fraction?: number | null
+  /** Attempts after the first (a read-only call that failed and was run again). */
+  retries?: number
+  timed_out?: boolean
+  /** Cancelled, or not run, because another call of the step failed. */
+  cancelled?: boolean
+  duration_ms?: number
+  result_chars?: number
+}
+
 // ReAct events
-export interface ReactStepEvent {
+export interface ReactStepEvent extends ToolRunFields {
   /** Step kind. V3: "thinking"/"iteration"/"answer". Legacy: "tool_start"/"tool_call"/"start"/"done". */
   type: "thinking" | "iteration" | "answer" | "start" | "done" | "tool_start" | "tool_call" | "final_answer"
   /** Lifecycle status (V3). Legacy events omit this; normalized by the hook. */
-  status?: "start" | "delta" | "done"
+  status?: "start" | "delta" | "progress" | "done"
   /** Thinking delta token (only present when type="thinking" and status="delta"). */
   content?: string
   iteration?: number
@@ -96,7 +116,7 @@ export interface DagPhaseEvent {
   reasoning?: string
 }
 
-export interface DagStepProgressEvent {
+export interface DagStepProgressEvent extends ToolRunFields {
   step_id: string
   event: "started" | "iteration" | "completed" | "verifying" | "thinking_delta"
   task?: string

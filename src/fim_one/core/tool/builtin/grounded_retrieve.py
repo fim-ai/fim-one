@@ -39,6 +39,13 @@ class GroundedRetrieveTool(BaseTool):
         self._offset_lock: asyncio.Lock = asyncio.Lock()
         self._usage_tracker: Any = None
 
+    def _viewer_id(self) -> str | None:
+        """The person the search is for: whoever the tool was built for.
+
+        Never the process-wide fallback ``run`` reads a namespace from.
+        """
+        return self._user_id or None
+
     def set_usage_tracker(self, tracker: Any) -> None:
         """Attach a UsageTracker for recording fast LLM token consumption."""
         self._usage_tracker = tracker
@@ -46,6 +53,10 @@ class GroundedRetrieveTool(BaseTool):
     @property
     def name(self) -> str:
         return "grounded_retrieve"
+
+    @property
+    def read_only(self) -> bool:
+        return True
 
     @property
     def display_name(self) -> str:
@@ -130,6 +141,7 @@ class GroundedRetrieveTool(BaseTool):
             )
             result = await pipeline.ground(
                 query, kb_ids, user_id, kb_owner_map=self._kb_owner_map,
+                viewer_id=self._viewer_id(),
             )
 
             # Hard gate: if confidence below threshold, refuse to answer

@@ -39,7 +39,7 @@ const KIND_ICONS: Record<string, React.ComponentType<{ className?: string }>> = 
 }
 
 const KNOWN_KINDS = new Set(Object.keys(KIND_ICONS))
-const KNOWN_STATUSES = new Set(["ok", "error", "unfinished", "waiting", "skipped", "rejected", "expired"])
+const KNOWN_STATUSES = new Set(["ok", "error", "unfinished", "waiting", "skipped", "rejected", "expired", "cancelled"])
 const KNOWN_CLOSE_REASONS = new Set(["process_lost", "user_disabled", "agent_unavailable", "time_limit", "server_stopped"])
 const KNOWN_OUTCOMES = new Set(["completed", "failed", "blocked", "interrupted", "cancelled"])
 
@@ -248,6 +248,8 @@ export function TurnTraceView({ trace }: { trace: TurnTrace }) {
             const iteration = typeof node.attrs.iteration === "number" ? node.attrs.iteration : null
             const round = typeof node.attrs.round === "number" ? node.attrs.round : null
             const reported = node.attrs.reported_usage as { total_tokens?: number | null } | undefined
+            const retries = typeof node.attrs.retries === "number" ? node.attrs.retries : 0
+            const timedOut = node.attrs.timed_out === true
             const details = hasDetails(node)
             return (
               <Fragment key={node.id}>
@@ -290,6 +292,8 @@ export function TurnTraceView({ trace }: { trace: TurnTrace }) {
                       {iteration != null && <span className="ml-1 text-muted-foreground">{t("iteration", { n: iteration })}</span>}
                       {round != null && <span className="ml-1 text-muted-foreground">{t("round", { n: round })}</span>}
                       {node.label && <span className="ml-1 text-muted-foreground">{node.label}</span>}
+                      {retries > 0 && <span className="ml-1 text-muted-foreground">{t("retries", { n: retries })}</span>}
+                      {timedOut && <span className="ml-1 text-muted-foreground">{t("timedOut")}</span>}
                     </button>
                     {node.status !== "ok" && (
                       <span

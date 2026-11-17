@@ -36,6 +36,10 @@ class ReadWorkspaceFileTool(BaseTool):
         return "read_workspace_file"
 
     @property
+    def read_only(self) -> bool:
+        return True
+
+    @property
     def category(self) -> str:
         return "workspace"
 
@@ -133,6 +137,10 @@ class ListWorkspaceFilesTool(BaseTool):
     @property
     def name(self) -> str:
         return "list_workspace_files"
+
+    @property
+    def read_only(self) -> bool:
+        return True
 
     @property
     def category(self) -> str:

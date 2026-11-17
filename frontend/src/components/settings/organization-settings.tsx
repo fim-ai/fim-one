@@ -19,6 +19,7 @@ import {
   X,
   ShieldCheck,
   History,
+  Webhook,
   Loader2,
   RefreshCw,
   ScrollText,
@@ -26,6 +27,7 @@ import {
   Server,
   Fingerprint,
   AppWindow,
+  KeyRound,
   Cpu,
   FolderTree,
   BookOpen,
@@ -37,6 +39,8 @@ import { OrgIdentityProvidersSheet } from "@/components/settings/org-identity-pr
 import { OrgEmbedKeysSheet } from "@/components/settings/org-embed-keys-sheet"
 import { OrgSkillsSheet } from "@/components/settings/org-skills-sheet"
 import { useModuleFlags } from "@/lib/module-flags"
+import { OrgTokensSheet } from "@/components/settings/org-tokens-sheet"
+import { OrgReviewWebhookSheet } from "@/components/settings/org-review-webhook-sheet"
 import {
   DepartmentsPanel,
   MemberSetsPanel,
@@ -1307,11 +1311,13 @@ interface OrgCardProps {
   onManageIdentityProviders: (org: UserOrg) => void
   onManageModelLimits: (org: UserOrg) => void
   onManageEmbedKeys: (org: UserOrg) => void
+  onManageOrgTokens: (org: UserOrg) => void
+  onManageReviewWebhook: (org: UserOrg) => void
   /** Unset while the Skills module is off. */
   onManageSkills?: (org: UserOrg) => void
 }
 
-function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageReviews, onViewReviewHistory, onViewAuditLog, onViewAssetUsage, onViewMcpHub, onManageIdentityProviders, onManageModelLimits, onManageEmbedKeys, onManageSkills }: OrgCardProps) {
+function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageReviews, onViewReviewHistory, onViewAuditLog, onViewAssetUsage, onViewMcpHub, onManageIdentityProviders, onManageModelLimits, onManageEmbedKeys, onManageReviewWebhook, onManageOrgTokens, onManageSkills }: OrgCardProps) {
   const t = useTranslations("organizations")
   const tc = useTranslations("common")
 
@@ -1436,6 +1442,12 @@ function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageRevi
               {t("reviewHistory")}
             </DropdownMenuItem>
           )}
+          {orgCan(org, "reviews.manage") && (
+            <DropdownMenuItem onClick={() => onManageReviewWebhook(org)}>
+              <Webhook className="mr-2 h-4 w-4" />
+              {t("reviewWebhook")}
+            </DropdownMenuItem>
+          )}
           {orgCan(org, "audit.read") && (
             <DropdownMenuItem onClick={() => onViewAuditLog(org)}>
               <ScrollText className="mr-2 h-4 w-4" />
@@ -1470,6 +1482,12 @@ function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageRevi
             <DropdownMenuItem onClick={() => onManageEmbedKeys(org)}>
               <AppWindow className="mr-2 h-4 w-4" />
               {t("embedKeys")}
+            </DropdownMenuItem>
+          )}
+          {orgCan(org, "org_tokens.manage") && (
+            <DropdownMenuItem onClick={() => onManageOrgTokens(org)}>
+              <KeyRound className="mr-2 h-4 w-4" />
+              {t("orgTokens")}
             </DropdownMenuItem>
           )}
           {onManageSkills && orgCan(org, "skills.manage") && (
@@ -1546,6 +1564,8 @@ export function OrganizationSettings() {
   const [embedTarget, setEmbedTarget] = useState<UserOrg | null>(null)
   const [skillsTarget, setSkillsTarget] = useState<UserOrg | null>(null)
   const modules = useModuleFlags()
+  const [orgTokensTarget, setOrgTokensTarget] = useState<UserOrg | null>(null)
+  const [reviewWebhookTarget, setReviewWebhookTarget] = useState<UserOrg | null>(null)
 
   const loadOrgs = useCallback(async () => {
     setLoading(true)
@@ -1661,6 +1681,8 @@ export function OrganizationSettings() {
               onManageModelLimits={setModelLimitsTarget}
               onManageEmbedKeys={setEmbedTarget}
               onManageSkills={modules.skills ? setSkillsTarget : undefined}
+              onManageOrgTokens={setOrgTokensTarget}
+              onManageReviewWebhook={setReviewWebhookTarget}
             />
           ))}
         </div>
@@ -1795,6 +1817,18 @@ export function OrganizationSettings() {
         open={skillsTarget !== null}
         onClose={() => setSkillsTarget(null)}
         org={skillsTarget}
+      {/* Organization tokens sheet */}
+      <OrgTokensSheet
+        open={orgTokensTarget !== null}
+        onClose={() => setOrgTokensTarget(null)}
+        org={orgTokensTarget}
+      />
+
+      {/* Review webhook sheet */}
+      <OrgReviewWebhookSheet
+        open={reviewWebhookTarget !== null}
+        onClose={() => setReviewWebhookTarget(null)}
+        org={reviewWebhookTarget}
       />
     </div>
   )

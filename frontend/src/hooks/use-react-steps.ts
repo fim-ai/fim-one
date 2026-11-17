@@ -43,6 +43,13 @@ function normalizeStep(step: ReactStepEvent): ReactStepEvent {
   }
 }
 
+/** Whether `start` is the still-running call that `event` (progress or done) belongs to. */
+function isRunningCall(start: ReactStepEvent, event: ReactStepEvent): boolean {
+  if (start.type !== "iteration" || start.status !== "start") return false
+  if (event.tool_call_id && start.tool_call_id) return start.tool_call_id === event.tool_call_id
+  return start.iteration === event.iteration && start.tool_name === event.tool_name
+}
+
 export function useReactSteps(messages: SSEMessage[], isRunning: boolean): ReactStepsResult {
   return useMemo(() => {
     const result: StepItem[] = []
@@ -156,15 +163,32 @@ export function useReactSteps(messages: SSEMessage[], isRunning: boolean): React
           continue
         }
 
-        // Merge "done" into its matching "start" by (type, iteration, tool_name)
+        // Progress of a running call: shown on its start item, never its own item.
+        if (step.type === "iteration" && step.status === "progress") {
+          const runningIdx = result.findIndex(item =>
+            item.event === "step" && isRunningCall(item.data as ReactStepEvent, step),
+          )
+          if (runningIdx !== -1) {
+            const running = result[runningIdx].data as ReactStepEvent
+            result[runningIdx] = {
+              ...result[runningIdx],
+              data: { ...running, message: step.message, fraction: step.fraction },
+            }
+          }
+          continue
+        }
+
+        // Merge "done" into its matching "start": by the call's id when the
+        // events carry one (calls of one step finish in any order), else by
+        // (type, iteration, tool_name)
         if (step.status === "done") {
           const matchIdx = result.findIndex(item => {
             if (item.event !== "step") return false
             const d = item.data as ReactStepEvent
+            if (step.type === "iteration") return isRunningCall(d, step)
             return d.type === step.type
               && d.status === "start"
               && d.iteration === step.iteration
-              && (step.type !== "iteration" || d.tool_name === step.tool_name)
           })
           if (matchIdx !== -1) {
             const clientDuration = (msg.timestamp - (result[matchIdx].timestamp ?? msg.timestamp)) / 1000

@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.db.models.organization import Organization
 from fim_one.web.platform import is_market_org
+from fim_one.web.review_webhook import announce_after_commit
 
 _REVIEW_COLUMN_MAP = {
     "agent": "review_agents",
@@ -74,6 +75,7 @@ async def apply_publish_status(
                 resource.publish_status = None
                 return
         resource.publish_status = "pending_review"
+        announce_after_commit(db, resource, resource_type)
         return
 
     # Org creator bypass: fetch org to compare owner_id
@@ -88,6 +90,7 @@ async def apply_publish_status(
 
     if await get_org_requires_review(org_id, db, resource_type):
         resource.publish_status = "pending_review"
+        announce_after_commit(db, resource, resource_type)
     else:
         resource.publish_status = None  # no review needed
 
@@ -118,4 +121,5 @@ async def check_edit_revert(
     resource.reviewed_by = None
     resource.reviewed_at = None
     resource.review_note = None
+    announce_after_commit(db, resource, resource_type)
     return True
