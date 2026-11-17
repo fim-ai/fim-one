@@ -339,3 +339,29 @@ async def test_an_approval_never_lands_on_a_configuration_it_did_not_read(
     assert len(agents) == 2
     # Account creation is not allowed for agents the administrator never saw.
     assert allowed is False, codes
+
+
+@pytest.mark.timeout(120)
+async def test_first_and_known_tokens_at_once_all_succeed(world: World, cast: Cast) -> None:
+    """New accounts being created while known users renew (SQLite: one writer)."""
+    import asyncio
+
+    created = (await world.call("POST", _BASE, by=cast.ann, json=_body(cast))).json()["data"]
+    await world.call(
+        "PATCH",
+        f"{_BASE}/{created['id']}",
+        by=cast.root,
+        json={"allow_signup": True, "config_fingerprint": created["config_fingerprint"]},
+    )
+    headers = {"Authorization": f"Bearer {created['secret']}"}
+    for i in range(3):
+        await world.client.post("/api/embed/token", headers=headers, json={"user_id": f"known{i}"})
+    jobs = [
+        world.client.post("/api/embed/token", headers=headers, json={"user_id": f"new{i}"})
+        for i in range(8)
+    ] + [
+        world.client.post("/api/embed/token", headers=headers, json={"user_id": f"known{i % 3}"})
+        for i in range(8)
+    ]
+    codes = [r.status_code for r in await asyncio.gather(*jobs)]
+    assert set(codes) == {200}, codes

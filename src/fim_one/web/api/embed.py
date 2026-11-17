@@ -414,6 +414,11 @@ async def _issue(
     response: Response,
     now: datetime,
 ) -> dict[str, Any]:
+    # Written first: on SQLite this takes the write lock before anything is
+    # read in the transaction, so two token requests wait for each other
+    # instead of both reading and then failing to write ("database is locked").
+    key.last_used_at = now
+    await db.flush()
     user = await _host_user(db, key, provider, body, now)
     await _subscribe(db, user.id, key)
     # Expired grants of this key go as new ones are made.
@@ -428,7 +433,6 @@ async def _issue(
         expires_at=grant_expiry(now),
     )
     db.add(grant)
-    key.last_used_at = now
     await db.flush()
     token = create_embed_token(grant, key)
     expires_at = grant.expires_at
