@@ -64,7 +64,7 @@ def _archive_limits() -> tuple[int, int, int]:
     )
 
 
-def check_archive_limits(source: str | Path | bytes) -> None:
+def check_archive_limits(source: str | Path | bytes, *, max_unpacked_bytes: int | None = None) -> None:
     """Refuse a ZIP-based document that unpacks beyond the configured limits.
 
     Applies to every ZIP container MarkItDown opens: ``.zip`` archives,
@@ -75,11 +75,14 @@ def check_archive_limits(source: str | Path | bytes) -> None:
     (``MARKITDOWN_MAX_ARCHIVE_MEMBERS``, 5000) and how deep archives are
     nested (``MARKITDOWN_MAX_ARCHIVE_DEPTH``, 3; the outer archive is 1).
     Anything that is not a ZIP file passes unchanged.
+    *max_unpacked_bytes* lowers the unpacked-size limit for one caller.
 
     Raises:
         ArchiveLimitError: when a limit is exceeded.
     """
     max_bytes, max_members, max_depth = _archive_limits()
+    if max_unpacked_bytes is not None:
+        max_bytes = min(max_bytes, max_unpacked_bytes)
     totals = {"bytes": 0, "members": 0}
 
     def walk(fileobj: Any, depth: int) -> None:

@@ -29,6 +29,7 @@ import math
 import os
 import re
 import zipfile
+from collections import OrderedDict
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -67,16 +68,32 @@ _LINK_TYPE = "artifact_link"
 
 #: The longest Markdown an Office preview returns.
 PREVIEW_MAX_CHARS = 500_000
+#: An Office file larger than this unpacked is not converted for a preview.
+PREVIEW_MAX_UNPACKED_BYTES = 20 * 1024 * 1024
+#: Conversions running at once in this process, and how long one may take.
+PREVIEW_CONCURRENCY = 2
+PREVIEW_TIMEOUT_SECONDS = 30.0
+#: Converted previews kept in memory, by content hash.
+PREVIEW_CACHE_ENTRIES = 32
+PREVIEW_CACHE_MAX_CHARS = 8_000_000
+
+_preview_slots = asyncio.Semaphore(PREVIEW_CONCURRENCY)
+_preview_cache: OrderedDict[str, str] = OrderedDict()
 
 # An HTML or SVG preview runs scripts (charts need them) in an opaque
-# origin: no access to the app's cookies, storage or parent page, and no
-# requests of its own (connect-src). Images, styles and scripts may come
-# from the page itself or a CDN.
+# origin: no access to the app's cookies, storage or parent page, no
+# requests of its own (connect-src), no forms, no pop-ups. Scripts, styles,
+# images and fonts may come from the page itself or the three public CDNs
+# chart libraries are loaded from. What this does not stop: the frame
+# navigating itself to another address, and the Referer such a request
+# sends (a page's own <meta name="referrer"> can widen it). The frame
+# holds nothing but the file itself.
+_CDNS = "https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com"
 _SANDBOX_CSP = (
-    "sandbox allow-scripts allow-popups; default-src 'none'; "
-    "script-src 'unsafe-inline' 'unsafe-eval' https: data: blob:; "
-    "style-src 'unsafe-inline' https: data:; img-src https: data: blob:; "
-    "font-src https: data:; media-src data: blob:; connect-src 'none'; "
+    "sandbox allow-scripts; default-src 'none'; "
+    f"script-src 'unsafe-inline' 'unsafe-eval' data: blob: {_CDNS}; "
+    f"style-src 'unsafe-inline' data: {_CDNS}; img-src data: blob: {_CDNS}; "
+    f"font-src data: {_CDNS}; media-src data: blob:; connect-src 'none'; "
     "form-action 'none'; base-uri 'none'"
 )
 
@@ -319,9 +336,41 @@ async def download_artifact(
 
 
 def _office_markdown(path: Path) -> str:
-    from fim_one.core.document.markitdown_core import convert_with_markitdown
+    from fim_one.core.document.markitdown_core import (
+        check_archive_limits,
+        convert_with_markitdown,
+    )
 
+    check_archive_limits(path, max_unpacked_bytes=PREVIEW_MAX_UNPACKED_BYTES)
     return convert_with_markitdown(path)
+
+
+async def _cached_office_markdown(path: Path) -> str:
+    """The Markdown of an Office file: from the cache by content hash, or converted.
+
+    At most :data:`PREVIEW_CONCURRENCY` conversions run at once; one that
+    takes longer than :data:`PREVIEW_TIMEOUT_SECONDS` is answered with a
+    timeout (its thread finishes in the background, holding its slot).
+    """
+    from fim_one.core.tool.artifact_utils import file_sha256
+
+    digest = await asyncio.to_thread(file_sha256, path)
+    cached = _preview_cache.get(digest)
+    if cached is not None:
+        _preview_cache.move_to_end(digest)
+        return cached
+    await _preview_slots.acquire()
+    task = asyncio.ensure_future(asyncio.to_thread(_office_markdown, path))
+    task.add_done_callback(lambda _t: _preview_slots.release())
+    markdown = await asyncio.wait_for(asyncio.shield(task), timeout=PREVIEW_TIMEOUT_SECONDS)
+    markdown = markdown[: PREVIEW_MAX_CHARS + 1]
+    _preview_cache[digest] = markdown
+    while len(_preview_cache) > PREVIEW_CACHE_ENTRIES or (
+        sum(len(v) for v in _preview_cache.values()) > PREVIEW_CACHE_MAX_CHARS
+        and len(_preview_cache) > 1
+    ):
+        _preview_cache.popitem(last=False)
+    return markdown
 
 
 @router.get("/{conversation_id}/artifacts/{artifact_id}/preview", response_model=None)
@@ -360,7 +409,9 @@ async def preview_artifact(
         if not await asyncio.to_thread(zipfile.is_zipfile, path):
             raise AppError("artifact_preview_failed", status_code=422)
         try:
-            markdown = await asyncio.to_thread(_office_markdown, path)
+            markdown = await _cached_office_markdown(path)
+        except TimeoutError as exc:
+            raise AppError("artifact_preview_timeout", status_code=503) from exc
         except Exception as exc:  # a damaged or hostile file must not 500
             logger.info("artifact preview conversion failed: %s", exc)
             raise AppError("artifact_preview_failed", status_code=422) from exc

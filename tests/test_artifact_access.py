@@ -181,8 +181,11 @@ class TestAccess:
         url = _store(uploads, cid, "page.html", b"<script>parent.x=1</script>")
         r = await world.call("GET", f"{url}/preview", by=alice)
         csp = r.headers["content-security-policy"]
-        assert csp.startswith("sandbox allow-scripts") and "allow-same-origin" not in csp
-        assert "connect-src 'none'" in csp
+        assert csp.startswith("sandbox allow-scripts;") and "allow-same-origin" not in csp
+        assert "allow-popups" not in csp and "connect-src 'none'" in csp
+        assert "https:" not in csp.replace("https://cdnjs.cloudflare.com", "").replace(
+            "https://cdn.jsdelivr.net", ""
+        ).replace("https://unpkg.com", "")
         assert r.headers["content-type"].startswith("text/html")
         assert "inline" in r.headers["content-disposition"]
 
@@ -204,6 +207,91 @@ class TestAccess:
         assert data["format"] == "markdown" and text in data["content"]
         listing = (await world.call("GET", f"/api/conversations/{cid}/artifacts", by=alice)).json()["data"]
         assert listing[0]["previewable"] is True
+
+    async def test_office_preview_limits(
+        self, world: World, uploads: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import asyncio
+        import time
+
+        alice = await world.user("alice")
+        cid = await _conv(world, alice)
+        artifacts._preview_cache.clear()
+        url = _store(uploads, cid, "r.docx", _docx())
+
+        # Cached by content: the second preview does not convert again.
+        calls: list[Path] = []
+        real = artifacts._office_markdown
+
+        def counting(path: Path) -> str:
+            calls.append(path)
+            return real(path)
+
+        monkeypatch.setattr(artifacts, "_office_markdown", counting)
+        for _ in range(2):
+            data = (await world.call("GET", f"{url}/preview", by=alice)).json()["data"]
+            assert "Quarterly report" in data["content"]
+        assert len(calls) == 1
+
+        # Larger than the preview's unpacked limit: refused.
+        artifacts._preview_cache.clear()
+        monkeypatch.setattr(artifacts, "_office_markdown", real)
+        monkeypatch.setattr(artifacts, "PREVIEW_MAX_UNPACKED_BYTES", 1000)
+        await world.call("GET", f"{url}/preview", by=alice, expect=422)
+
+        # Too slow: a timeout, and the slot comes back when the thread ends.
+        artifacts._preview_cache.clear()
+        def slow(_path: Path) -> str:
+            time.sleep(0.5)
+            return "x"
+
+        monkeypatch.setattr(artifacts, "_office_markdown", slow)
+        monkeypatch.setattr(artifacts, "PREVIEW_TIMEOUT_SECONDS", 0.05)
+        await world.call("GET", f"{url}/preview", by=alice, expect=503)
+        await asyncio.sleep(0.7)
+        assert artifacts._preview_slots._value == artifacts.PREVIEW_CONCURRENCY
+
+    async def test_office_preview_fetches_nothing(self, world: World, uploads: Path) -> None:
+        import http.server
+        import threading
+        import zipfile as zf
+
+        hits: list[str] = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                hits.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *_a: Any) -> None:
+                pass
+
+        srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            src = io.BytesIO(_docx())
+            out = io.BytesIO()
+            with zf.ZipFile(src) as zin, zf.ZipFile(out, "w") as zout:
+                for item in zin.infolist():
+                    data = zin.read(item)
+                    if item.filename == "word/_rels/document.xml.rels":
+                        data = data.replace(
+                            b"</Relationships>",
+                            b'<Relationship Id="rIdX" Type="http://schemas.openxmlformats.org/'
+                            b'officeDocument/2006/relationships/image" Target="http://127.0.0.1:'
+                            + str(srv.server_address[1]).encode()
+                            + b'/x.png" TargetMode="External"/></Relationships>',
+                        )
+                    zout.writestr(item, data)
+            alice = await world.user("alice")
+            cid = await _conv(world, alice)
+            artifacts._preview_cache.clear()
+            url = _store(uploads, cid, "ext.docx", out.getvalue())
+            await world.call("GET", f"{url}/preview", by=alice)
+            assert hits == []
+        finally:
+            srv.shutdown()
 
     async def test_damaged_office_file_is_a_422(self, world: World, uploads: Path) -> None:
         alice = await world.user("alice")
