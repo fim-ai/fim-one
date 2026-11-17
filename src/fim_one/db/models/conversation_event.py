@@ -24,6 +24,10 @@ class ConversationEvent(UUIDPKMixin, Base):
     __tablename__ = "conversation_events"
     __table_args__ = (
         sa.UniqueConstraint("conversation_id", "seq", name="uq_conversation_events_conv_seq"),
+        # A turn's events (its trace, and the counts of a list of turns).
+        sa.Index("ix_conversation_events_turn_type", "turn_id", "type"),
+        # The turns started in a period, newest first (the list of turns).
+        sa.Index("ix_conversation_events_type_created", "type", "created_at"),
     )
 
     conversation_id: Mapped[str] = mapped_column(

@@ -136,7 +136,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 // TraceSection (collapsible)
 // ---------------------------------------------------------------------------
 
-function TraceSection({
+export function TraceSection({
   title,
   data,
   defaultOpen = false,

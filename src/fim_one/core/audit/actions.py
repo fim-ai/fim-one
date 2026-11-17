@@ -331,6 +331,13 @@ WORKFLOW_RUN_CANCELLED = "workflow.run_cancelled"
 # it ended with approval requests still open, which were closed with it.
 # The actor is the system.
 WORKFLOW_RUN_CLOSED = "workflow.run_closed"
+# Someone stopped a chat turn through the stop endpoint (``/api/chat/stop``),
+# whichever server process ran it. The detail says whether it was a turn
+# that keeps running without its client.
+CHAT_TURN_CANCELLED = "chat.turn_cancelled"
+# The platform ended a chat turn on its own: the server process running it
+# stopped (no heartbeat). The actor is the system; the detail is the reason.
+CHAT_TURN_CLOSED = "chat.turn_closed"
 # Subscribing to a resource published to an organization or the Market, and
 # giving the subscription up.
 MARKET_SUBSCRIBE = "market.subscribe"

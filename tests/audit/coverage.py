@@ -413,6 +413,8 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("POST", "/api/workflows/trigger/{api_key}"): ("workflow.run_started",),
     ("POST", "/api/workflows/{workflow_id}/test-node"): ("workflow.run_started",),
     ("POST", "/api/workflows/{workflow_id}/runs/{run_id}/cancel"): ("workflow.run_cancelled",),
+    # Stopping a chat turn: recorded by the chat turn service (RECORDED_IN).
+    ("POST", "/api/chat/stop"): ("chat.turn_cancelled",),
 }
 
 EXEMPT: dict[Route, str] = {
@@ -594,6 +596,11 @@ NON_ROUTE_ACTIONS: dict[str, str] = {
         "tests/test_audit_workflow_runs.py::TestARunThePlatformCloses::"
         "test_a_run_whose_process_stopped"
     ),
+    # The platform closing a chat turn whose server process stopped (the sweep).
+    "chat.turn_closed": (
+        "tests/test_chat_turns.py::TestAProcessThatDies::"
+        "test_its_turn_is_closed_as_interrupted_once_and_its_usage_kept"
+    ),
     # Only the connector builder's test tool sends this request; no route does.
     "connector.action_test": (
         "tests/test_audit_builder_tools.py::TestConnectorBuilder::"
@@ -610,6 +617,9 @@ NON_ROUTE_ACTIONS: dict[str, str] = {
 # Where a route's record is written when not in the module of its endpoint
 # (a shared service): route -> the modules that hold the call.
 RECORDED_IN: dict[Route, tuple[str, ...]] = {
+    # The stop endpoint closes the turn's record through the chat turn
+    # service, which records the stop with it.
+    ("POST", "/api/chat/stop"): ("fim_one.web.services.chat_turns",),
     # Publishing writes the department scope through the organization module.
     ("POST", "/api/agents/{agent_id}/publish"): ("fim_one.web.api.org_structure",),
     ("POST", "/api/connectors/{connector_id}/publish"): ("fim_one.web.api.org_structure",),
@@ -774,6 +784,10 @@ OTHER_WRITERS: dict[str, str] = {
         "billing.activate / enable / disable"
     ),
     "web/services/subscription_lifecycle.py": "records billing.plan_change",
+    "web/services/chat_turns.py": (
+        "the run records of chat turns; a stop records chat.turn_cancelled, the sweep that "
+        "closes the turns of a dead process chat.turn_closed"
+    ),
     "web/services/verification_codes.py": (
         "the attempt counters of verification codes and of the second factor: "
         "counters, by design; the sign-in routes that call it record the outcome"
