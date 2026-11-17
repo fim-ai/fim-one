@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import { useTranslations } from "next-intl"
 import { Loader2 } from "lucide-react"
+import { toast } from "sonner"
 
 import { TurnTraceView } from "@/components/traces/turn-trace-view"
 import { ScrollArea } from "@/components/ui/scroll-area"
@@ -38,8 +39,10 @@ async function loadTrace(source: TraceSource): Promise<TurnTrace | null> {
     return res.data
   }
   const base = `/api/conversations/${encodeURIComponent(source.conversationId)}/turns`
-  const turns = await apiFetch<ApiResponse<{ items: TurnSummary[] }>>(`${base}?limit=200`)
-  const turn = turns.data.items.find((item) => item.message_ids?.includes(source.messageId))
+  const turns = await apiFetch<ApiResponse<{ items: TurnSummary[] }>>(
+    `${base}?message_id=${encodeURIComponent(source.messageId)}`,
+  )
+  const turn = turns.data.items[0]
   if (!turn) return null
   const res = await apiFetch<ApiResponse<TurnTrace>>(`${base}/${encodeURIComponent(turn.turn_id)}`)
   return res.data
@@ -92,7 +95,9 @@ export function TurnTraceLoader({ source }: { source: TraceSource }) {
           setState({ status: "missing" })
           return
         }
-        setState({ status: "failed", message: getErrorMessage(err, tError) })
+        const message = getErrorMessage(err, tError)
+        toast.error(message)
+        setState({ status: "failed", message })
       })
     return () => {
       cancelled = true

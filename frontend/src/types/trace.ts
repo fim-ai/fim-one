@@ -80,7 +80,8 @@ export interface TurnTrace {
 }
 
 export interface TurnSummary {
-  conversation_id: string
+  /** null in an organization's list for a turn of someone outside it: it cannot be opened. */
+  conversation_id: string | null
   turn_id: string
   started_at: string
   ended_at: string | null

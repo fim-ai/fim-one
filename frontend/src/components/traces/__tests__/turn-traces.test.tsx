@@ -168,7 +168,7 @@ describe("TurnTraceView", () => {
 describe("TurnTraceLoader", () => {
   it("finds the owner's turn by its assistant message", async () => {
     api.apiFetch.mockImplementation(async (url: string) => {
-      if (url.startsWith("/api/conversations/c1/turns?")) {
+      if (url === "/api/conversations/c1/turns?message_id=m1") {
         return { data: { items: [{ turn_id: "t9", message_ids: ["m1"] }] } }
       }
       if (url === "/api/conversations/c1/turns/t9") return { data: trace() }
@@ -176,6 +176,14 @@ describe("TurnTraceLoader", () => {
     })
     wrap(<TurnTraceLoader source={{ kind: "message", conversationId: "c1", messageId: "m1" }} />)
     await waitFor(() => expect(screen.getAllByTestId("trace-row")).toHaveLength(4))
+  })
+
+  it("reports a failed load with a toast as well as in place", async () => {
+    const { ApiError } = await import("@/lib/api")
+    api.apiFetch.mockRejectedValue(new ApiError(500, "boom"))
+    wrap(<TurnTraceLoader source={{ kind: "url", url: "/api/admin/traces/c/t" }} />)
+    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy())
+    expect(toast.error).toHaveBeenCalledTimes(1)
   })
 
   it("says the turn has no trace when no turn wrote the message", async () => {
@@ -200,7 +208,7 @@ describe("turn list filters", () => {
     api.apiFetch.mockResolvedValue({
       items: [
         {
-          conversation_id: "c1",
+          conversation_id: null,
           turn_id: "t1",
           started_at: "2026-11-17T10:00:00+00:00",
           ended_at: "2026-11-17T10:00:04+00:00",
@@ -219,8 +227,9 @@ describe("turn list filters", () => {
           agent_name: "Helper",
         },
       ],
-      total: 1,
-      pages: 1,
+      total: 10000,
+      total_capped: true,
+      pages: 200,
     })
     const onSelect = vi.fn()
     wrap(
@@ -237,6 +246,7 @@ describe("turn list filters", () => {
     await waitFor(() => expect(screen.getAllByTestId("turn-row")).toHaveLength(1))
     expect(api.apiFetch).toHaveBeenCalledWith("/api/orgs/o1/traces?days=7&page=1&size=50")
     expect(screen.getByText("Not a member")).toBeTruthy()
+    expect(screen.getByText("More than 10,000 turns")).toBeTruthy()
     expect(screen.getByText("No data")).toBeTruthy()
     expect(screen.getByText("Failed")).toBeTruthy()
   })

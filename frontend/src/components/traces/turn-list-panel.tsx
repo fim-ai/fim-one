@@ -100,6 +100,7 @@ export function filtersToParams(filters: TurnFilters, params: URLSearchParams): 
 interface Page {
   items: TurnSummary[]
   total: number
+  total_capped?: boolean
   pages: number
 }
 
@@ -342,7 +343,13 @@ export function TurnListPanel({
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
                             <DropdownMenuItem
-                              onClick={() => onSelect({ conversationId: item.conversation_id, turnId: item.turn_id })}
+                              disabled={item.conversation_id == null}
+                              title={item.conversation_id == null ? t("notOpenable") : undefined}
+                              onClick={() => {
+                                if (item.conversation_id) {
+                                  onSelect({ conversationId: item.conversation_id, turnId: item.turn_id })
+                                }
+                              }}
                             >
                               <Activity className="mr-2 h-4 w-4" />
                               {t("viewTrace")}
@@ -357,7 +364,11 @@ export function TurnListPanel({
             </table>
           </div>
           <div className="flex items-center justify-between text-sm text-muted-foreground">
-            <span>{t("total", { count: data.total })}</span>
+            <span>
+              {data.total_capped
+                ? t("totalCapped", { count: data.total.toLocaleString() })
+                : t("total", { count: data.total })}
+            </span>
             <div className="flex items-center gap-2">
               <Button
                 variant="outline"

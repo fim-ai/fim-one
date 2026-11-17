@@ -2,9 +2,9 @@
   "title": "Call trace",
   "openTrace": "Call trace",
   "description": "The model steps, tool calls and waits of this turn, timed from the conversation's event log.",
-  "adminDescription": "Every chat turn on the platform. Structure, timing, tool names, outcomes and tokens only: messages, tool arguments and results are not shown here.",
-  "orgDescription": "Turns that ran through this organization's agents. Structure, timing, tool names, outcomes and tokens only; users outside the organization are not named.",
-  "contentHidden": "Messages, tool arguments and results are not shown to administrators.",
+  "adminDescription": "Every chat turn on the platform: structure, timing, outcomes and tokens. Messages, tool arguments, results and error text are not shown here, plan steps are numbered instead of named, and a tool appears by name only when it is one of the turn's tools.",
+  "orgDescription": "Turns that ran through this organization's agents: structure, timing, outcomes and tokens. Users outside the organization are not named and their turns cannot be opened; MCP tools and connector actions appear by kind, not by name.",
+  "contentHidden": "Administrators are not shown messages, tool arguments, results or error text. Plan steps are numbered, and a tool's name is shown only for one of the turn's own tools (for an organization, only for tools the platform ships).",
   "loadFailed": "The trace could not be loaded.",
   "noTrace": "This turn has no trace. Turns from before the event log was added are not traced.",
   "noNodes": "The turn recorded no steps.",
@@ -97,5 +97,7 @@
   "unnamedUser": "Not a member",
   "viewTrace": "View trace",
   "back": "Back to the list",
-  "total": "{count} turns"
+  "total": "{count} turns",
+  "totalCapped": "More than {count} turns",
+  "notOpenable": "Turns of users outside the organization cannot be opened."
 }
