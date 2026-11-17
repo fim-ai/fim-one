@@ -1148,6 +1148,36 @@ async def load_events(
     return list((await db.execute(stmt)).scalars().all())
 
 
+async def ended_seqs(db: Any, conversation_id: str, turn_ids: Iterable[str]) -> dict[str, int]:
+    """The ``seq`` of each turn's first ``turn.ended`` in the conversation.
+
+    A turn closed from outside its task (a stop or the sweep from another
+    server process, the shutdown) gets its ``turn.ended`` from whoever
+    closed it, while the process that ran it may still log a few events
+    of it until it learns of the close. Readers of the log treat a turn's
+    events after its ``turn.ended`` as not part of it.
+    """
+    from sqlalchemy import func, select
+
+    from fim_one.db.models import ConversationEvent
+
+    wanted = {t for t in turn_ids if t}
+    if not wanted:
+        return {}
+    rows = (
+        await db.execute(
+            select(ConversationEvent.turn_id, func.min(ConversationEvent.seq))
+            .where(
+                ConversationEvent.conversation_id == conversation_id,
+                ConversationEvent.turn_id.in_(wanted),
+                ConversationEvent.type == TURN_ENDED,
+            )
+            .group_by(ConversationEvent.turn_id)
+        )
+    ).all()
+    return {str(turn): int(seq) for turn, seq in rows}
+
+
 async def inject_is_waiting(db: Any, conversation_id: str, inject_id: str) -> bool:
     """Whether the log has *inject_id* injected and neither absorbed nor recalled.
 
@@ -1202,7 +1232,15 @@ def project_history(events: Iterable[EventLike]) -> list[ProjectedMessage]:
     it is written, are taken from the ``suggestions.generated`` event.
     """
     history: list[ProjectedMessage] = []
+    ended: set[str] = set()
     for event in sorted(events, key=lambda e: e.seq):
+        # A turn's events after its ``turn.ended`` are not part of it (see
+        # :func:`ended_seqs`).
+        turn = getattr(event, "turn_id", None)
+        if turn and turn in ended:
+            continue
+        if turn and event.type == TURN_ENDED:
+            ended.add(turn)
         payload = event.payload if isinstance(event.payload, dict) else {}
         if event.type.startswith("message."):
             metadata = payload.get("metadata")

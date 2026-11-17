@@ -63,6 +63,7 @@ from fim_one.core.audit import actions
 from fim_one.core.audit import writer as audit
 from fim_one.core.audit.events import Actor, EventContext
 from fim_one.core.conversation_events import (
+    DIRECT_WRITE_WAIT_SECONDS,
     REASON_CANCELLED,
     REASON_FAILED,
     REASON_INTERRUPTED,
@@ -70,6 +71,7 @@ from fim_one.core.conversation_events import (
     EventDraft,
     TurnEventRecorder,
     append_events,
+    drain,
 )
 from fim_one.core.utils import cancel_requested, spawn_background
 from fim_one.core.workflow.run_service import WORKER_ID, db_now, db_seconds_ago
@@ -435,16 +437,15 @@ async def _admit(
                                 heartbeat_at=db_now(_dialect(db)),
                             )
                         )
-                        # Registered before the commit: the heartbeat must
-                        # know the record from the moment another process
-                        # can see it.
-                        _TURNS[turn_id] = handle
                         await db.commit()
+                        # Registered once committed, with no wait in between:
+                        # a heartbeat that ran before the commit would not
+                        # find the record and take the turn for closed.
+                        _TURNS[turn_id] = handle
                         return handle
                     except IntegrityError:
                         # Another turn that keeps running got in first (a
                         # database the lock does not cover).
-                        _forget(handle)
                         await db.rollback()
                 else:
                     await db.rollback()
@@ -662,10 +663,17 @@ async def _close_from_outside(
         return False
     handle = _TURNS.get(turn_id)
     if handle is not None:
-        # Its task, when it gets there, writes nothing more.
+        # Its task, when it gets there, writes nothing more; what it has
+        # recorded so far is written before the end, so the end stays last.
         handle.closed_elsewhere = True
         if handle.recorder is not None:
             handle.recorder.close_silently()
+        try:
+            await drain(conversation_id, timeout=DIRECT_WRITE_WAIT_SECONDS)
+        except Exception:
+            if cancel_requested():
+                raise
+            logger.warning("Could not write turn %s's events before its end", turn_id)
     await _end_in_log(conversation_id, turn_id, _ended_payload(status, None, error_code))
     await _record_closing(conversation_id, status, error_code, actor, keep_running=keep_running)
     return True
@@ -831,6 +839,22 @@ async def stop_turn(
     stopped: list[str] = []
     for record in records:
         handle = _TURNS.get(record.turn_id)
+        if handle is not None and handle.task is None:
+            # Admitted, and its response never began to be read: it has not
+            # started and has logged nothing. Its record is closed here,
+            # with no end in a log that has no start.
+            handle.request_stop(STATUS_CANCELLED, actor=actor)
+            handle.closed_elsewhere = True
+            if await _close_record(record.turn_id, STATUS_CANCELLED, None):
+                await _record_closing(
+                    conversation_id, STATUS_CANCELLED, None, actor,
+                    keep_running=record.keep_running,
+                )
+                stopped.append(record.turn_id)
+            _forget(handle)
+            handle.status = STATUS_CANCELLED
+            handle.finished.set()
+            continue
         if handle is not None:
             handle.request_stop(STATUS_CANCELLED, actor=actor)
             with contextlib.suppress(TimeoutError):
@@ -868,7 +892,9 @@ async def _no_longer_allowed(handles: list[TurnHandle]) -> dict[str, str]:
 
     The agent is judged as when the turn was admitted
     (``fim_one.core.assembly.visibility.authorize_use``): one the user owns
-    or is subscribed to, published and switched on.
+    or is subscribed to, published and switched on. A check that fails is
+    logged and the turn left alone until the next heartbeat; it does not
+    keep the others from being checked.
     """
     from sqlalchemy import select
 
@@ -878,18 +904,31 @@ async def _no_longer_allowed(handles: list[TurnHandle]) -> dict[str, str]:
     from fim_one.db.models import User
 
     found: dict[str, str] = {}
-    async with create_session() as db:
-        rows = (
-            await db.execute(
-                select(User.id, User.is_active).where(User.id.in_({h.user_id for h in handles}))
-            )
-        ).all()
+    if not handles:
+        return found
+    try:
+        async with create_session() as db:
+            rows = (
+                await db.execute(
+                    select(User.id, User.is_active).where(
+                        User.id.in_({h.user_id for h in handles})
+                    )
+                )
+            ).all()
         active: dict[str, bool] = {str(row[0]): bool(row[1]) for row in rows}
-        for handle in handles:
-            if not active.get(handle.user_id, False):
-                found[handle.turn_id] = USER_DISABLED
-                continue
-            if handle.agent_id:
+    except Exception:
+        if cancel_requested():
+            raise
+        logger.warning("Could not check the users of this process's turns", exc_info=True)
+        return found
+    for handle in handles:
+        if not active.get(handle.user_id, False):
+            found[handle.turn_id] = USER_DISABLED
+            continue
+        if not handle.agent_id:
+            continue
+        try:
+            async with create_session() as db:
                 decision = await authorize_use(
                     db,
                     CallContext(
@@ -900,8 +939,15 @@ async def _no_longer_allowed(handles: list[TurnHandle]) -> dict[str, str]:
                     ResourceKind.AGENT,
                     [handle.agent_id],
                 )
-                if not decision.usable:
-                    found[handle.turn_id] = AGENT_UNAVAILABLE
+        except Exception:
+            if cancel_requested():
+                raise
+            logger.warning(
+                "Could not check the agent of turn %s", handle.turn_id, exc_info=True
+            )
+            continue
+        if not decision.usable:
+            found[handle.turn_id] = AGENT_UNAVAILABLE
     return found
 
 
@@ -929,37 +975,8 @@ class ChatTurnSupervisor:
         if not handles:
             return []
         stopped: list[str] = []
-        now = time.monotonic()
-        for handle in handles:
-            # A response that never began to read its turn (the client went
-            # away before the stream started) cannot cancel it on the way
-            # out; a turn that is not to keep running is stopped here.
-            if (
-                not handle.keep_running
-                and not handle.observer_started
-                and now - handle.created > UNWATCHED_SECONDS
-            ):
-                logger.info("Turn %s was never read by its client; closing it", handle.turn_id)
-                if handle.task is None:
-                    # It never started (and logged nothing): nothing else
-                    # will close its record.
-                    handle.closed_elsewhere = True
-                    await _close_record(handle.turn_id, STATUS_INTERRUPTED, None)
-                    _forget(handle)
-                    handle.status = STATUS_INTERRUPTED
-                    handle.finished.set()
-                    continue
-                handle.cancel_task()
-            if handle.keep_running and now - handle.created > MAX_BACKGROUND_SECONDS:
-                logger.info("Turn %s ran past its time limit; stopping it", handle.turn_id)
-                handle.request_stop(STATUS_INTERRUPTED, TIME_LIMIT)
-                stopped.append(handle.turn_id)
-        for turn_id, reason in (await _no_longer_allowed(handles)).items():
-            barred = _TURNS.get(turn_id)
-            if barred is not None and not barred.stop_requested:
-                logger.info("Turn %s may no longer run (%s); stopping it", turn_id, reason)
-                barred.request_stop(STATUS_INTERRUPTED, reason)
-                stopped.append(turn_id)
+        # Stamped first: nothing checked after this can keep a live turn
+        # from looking alive to the other processes.
         ids = [h.turn_id for h in handles]
         async with create_session() as db:
             await db.execute(
@@ -990,8 +1007,49 @@ class ChatTurnSupervisor:
                     "Turn %s was closed from elsewhere; stopping it here", handle.turn_id
                 )
                 handle.request_stop(closed_elsewhere=True)
-                if handle.turn_id not in stopped:
-                    stopped.append(handle.turn_id)
+                stopped.append(handle.turn_id)
+        now = time.monotonic()
+        for handle in handles:
+            if handle.stop_requested or handle.finished.is_set():
+                continue
+            # A response that never began to read its turn (the client went
+            # away before the stream started) cannot cancel it on the way
+            # out; a turn that is not to keep running is stopped here.
+            if (
+                not handle.keep_running
+                and not handle.observer_started
+                and now - handle.created > UNWATCHED_SECONDS
+            ):
+                logger.info("Turn %s was never read by its client; closing it", handle.turn_id)
+                if handle.task is None:
+                    # It never started (and logged nothing): nothing else
+                    # will close its record.
+                    handle.closed_elsewhere = True
+                    try:
+                        await _close_record(handle.turn_id, STATUS_INTERRUPTED, None)
+                    except Exception:
+                        if cancel_requested():
+                            raise
+                        logger.warning("Could not close turn %s", handle.turn_id, exc_info=True)
+                    _forget(handle)
+                    handle.status = STATUS_INTERRUPTED
+                    handle.finished.set()
+                    continue
+                handle.cancel_task()
+            # Every turn has the limit: one tied to a client that stays
+            # connected without reading runs no longer than one that keeps
+            # running without a client.
+            if now - handle.created > MAX_BACKGROUND_SECONDS:
+                logger.info("Turn %s ran past its time limit; stopping it", handle.turn_id)
+                handle.request_stop(STATUS_INTERRUPTED, TIME_LIMIT)
+                stopped.append(handle.turn_id)
+        checked = [h for h in handles if not h.stop_requested and not h.finished.is_set()]
+        for turn_id, reason in (await _no_longer_allowed(checked)).items():
+            barred = _TURNS.get(turn_id)
+            if barred is not None and not barred.stop_requested:
+                logger.info("Turn %s may no longer run (%s); stopping it", turn_id, reason)
+                barred.request_stop(STATUS_INTERRUPTED, reason)
+                stopped.append(turn_id)
         return stopped
 
     async def sweep(self) -> SweepReport:

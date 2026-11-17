@@ -584,7 +584,7 @@ Every chat turn with a conversation has a run record. The server process running
 | `CHAT_TURN_HEARTBEAT_SECONDS` | No | `15` | How often a process stamps the turns it runs, by the database's clock. A turn stopped from another process stops at this pass at the latest |
 | `CHAT_TURN_STALE_SECONDS` | No | `180` | A `running` turn with no stamp for this long is taken for dead and closed as `interrupted`. Never less than four heartbeats. The stamping runs on the event loop: a process whose loop is blocked for this long loses its turns to another process's sweep |
 | `CHAT_MAX_BACKGROUND_TURNS_PER_USER` | No | `5` | Turns started with `keep_running` that one user may have running at once |
-| `CHAT_BACKGROUND_TURN_MAX_SECONDS` | No | `3600` | Longest a turn started with `keep_running` may run; it is then stopped and marked `interrupted` (`time_limit`) |
+| `CHAT_BACKGROUND_TURN_MAX_SECONDS` | No | `3600` | Longest a chat turn may run, one started with `keep_running` or one whose client stays connected without reading; it is then stopped and marked `interrupted` (`time_limit`) |
 
 ## Workflow Run Recovery
 

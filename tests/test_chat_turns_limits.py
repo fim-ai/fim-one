@@ -486,3 +486,264 @@ class TestAnAdmissionWhoseCallerLeaves:
 
         await until(closed, "the abandoned record to be closed")
         assert chat_turns.local_turn("left-behind") is None
+
+
+# ---------------------------------------------------------------------------
+# Recheck: admissions and heartbeats, outside closes, failing checks
+# ---------------------------------------------------------------------------
+
+
+class TestAHeartbeatDuringAnAdmission:
+    async def test_a_turn_whose_record_is_not_committed_yet_is_left_alone(
+        self,
+        usage: Usage,
+        provider: Provider,  # noqa: F811
+        alice: User,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The heartbeat runs while the admission commits (another task, same process)."""
+        from sqlalchemy.ext.asyncio import AsyncSession
+
+        conversation = await usage.conversation(alice)
+        real_commit = AsyncSession.commit
+        beats: list[list[str]] = []
+
+        async def commit(self: AsyncSession) -> None:
+            if not beats:
+                beats.append(await chat_turns.ChatTurnSupervisor().beat())
+            await real_commit(self)
+
+        monkeypatch.setattr(AsyncSession, "commit", commit)
+        handle = await chat_turns.open_turn(
+            conversation_id=conversation.id,
+            user_id=alice.id,
+            mode="react",
+            keep_running=True,
+            turn_id="mid-admission",
+        )
+        monkeypatch.setattr(AsyncSession, "commit", real_commit)
+
+        assert handle is not None and beats == [[]]
+        assert not handle.stop_requested and not handle.closed_elsewhere
+        assert await chat_turns.ChatTurnSupervisor().beat() == []
+        assert (await record("mid-admission")).status == "running"
+        await chat_turns.close_turn(handle)
+
+
+class TestAFailingCheck:
+    async def test_the_heartbeat_still_stamps_and_checks_the_other_turns(
+        self,
+        usage: Usage,
+        provider: Provider,  # noqa: F811
+        alice: User,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from fim_one.core.assembly import visibility
+
+        broken = await usage.agent(alice, name="Broken")
+        gone = await usage.agent(alice, name="Gone")
+        handles = []
+        for i, agent in enumerate((broken, gone)):
+            conversation = await usage.conversation(alice, agent=agent)
+            handle = await chat_turns.open_turn(
+                conversation_id=conversation.id,
+                user_id=alice.id,
+                mode="react",
+                keep_running=True,
+                turn_id=f"checked-{i}",
+                agent_id=agent.id,
+            )
+            assert handle is not None
+            handles.append(handle)
+            await _stamp(handle.turn_id, long_ago=True)
+        async with create_session() as db:
+            await db.execute(update(Agent).where(Agent.id == gone.id).values(is_active=False))
+            await db.commit()
+        real = visibility.authorize_use
+
+        async def authorize_use(db: Any, ctx: Any, kind: Any, ids: list[str]) -> Any:
+            if ids == [broken.id]:
+                raise RuntimeError("the check fell over")
+            return await real(db, ctx, kind, ids)
+
+        monkeypatch.setattr(visibility, "authorize_use", authorize_use)
+
+        stopped = await chat_turns.ChatTurnSupervisor().beat()
+
+        assert stopped == ["checked-1"]
+        assert not handles[0].stop_requested
+        # Stamped before the checks: neither looks dead to another process.
+        assert (await chat_turns.ChatTurnSupervisor().sweep()).closed == []
+        for handle in handles:
+            await chat_turns.close_turn(handle)
+
+
+class TestAnOutsideClose:
+    async def test_this_processs_events_are_written_before_the_end(
+        self,
+        usage: Usage,
+        provider: Provider,  # noqa: F811
+        alice: User,
+    ) -> None:
+        conversation = await usage.conversation(alice)
+        provider.hang_at = 3
+        turn_id, body = await start(usage, alice, conversation.id)
+        await body.aclose()
+        await until(provider.hung.is_set, "the model call that hangs")
+        handle = chat_turns.local_turn(turn_id)
+        assert handle is not None and handle.recorder is not None
+        # Something the turn records just before it is closed from outside.
+        handle.recorder.record("other", {"note": "late"})
+
+        assert await chat_turns._close_from_outside(
+            turn_id, conversation.id, chat_turns.STATUS_INTERRUPTED, chat_turns.SERVER_STOPPED
+        )
+        handle.request_stop(closed_elsewhere=True)
+        await finished(turn_id)
+
+        kinds = [kind for kind, _ in await turn_events(conversation.id, turn_id)]
+        assert kinds[-1] == "turn.ended" and kinds.count("turn.ended") == 1
+        assert "other" in kinds
+
+    async def test_events_written_after_the_end_are_not_read(
+        self, usage: Usage, alice: User
+    ) -> None:
+        from fim_one.core import conversation_events as log
+
+        conversation = await usage.conversation(alice)
+        # Another process closed the turn and wrote its end; this one
+        # logged a last event before it learned of it.
+        await log.append_events(
+            conversation.id,
+            [
+                log.EventDraft(log.TURN_STARTED, {"mode": "react"}),
+                log.EventDraft(
+                    log.MESSAGE_USER,
+                    log.message_payload(message_id="m1", content="hi", message_type="text"),
+                ),
+                log.EventDraft(log.TURN_ENDED, {"reason": "cancelled"}),
+                log.EventDraft(
+                    log.MESSAGE_ASSISTANT,
+                    log.message_payload(message_id="m2", content="late", message_type="done"),
+                ),
+            ],
+            turn_id="closed-elsewhere",
+        )
+
+        page = (
+            await usage.call("GET", f"/api/conversations/{conversation.id}/events", by=alice)
+        ).json()["data"]
+        async with create_session() as db:
+            rows = await log.load_events(db, conversation.id)
+
+        assert [e["type"] for e in page["events"]] == [
+            "turn.started",
+            "message.user",
+            "turn.ended",
+        ]
+        assert page["next_after_seq"] == 4
+        assert [m.content for m in log.project_history(rows)] == ["hi"]
+
+
+class TestStoppingATurnThatNeverStarted:
+    async def test_its_record_is_closed_at_once_and_nothing_is_logged(
+        self,
+        usage: Usage,
+        provider: Provider,  # noqa: F811
+        alice: User,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        import time
+
+        monkeypatch.setattr(chat_turns, "STOP_WAIT_SECONDS", 30.0)
+        conversation = await usage.conversation(alice)
+        turn_id, body = await start(usage, alice, conversation.id, keep_running=False)
+        handle = chat_turns.local_turn(turn_id)
+        assert handle is not None and handle.task is None
+
+        began = time.monotonic()
+        stopped = await chat_turns.stop_turn(conversation.id, alice.id, _actor(alice))
+        took = time.monotonic() - began
+
+        assert stopped == [turn_id] and took < 10
+        assert chat_turns.local_turn(turn_id) is None
+        assert (await record(turn_id)).status == "cancelled"
+        assert await turn_events(conversation.id, turn_id) == []
+        # Its response, read now, has nothing to show and starts nothing.
+        calls = provider.calls
+        assert await asyncio.wait_for(_read_all(body), 10) == []
+        assert provider.calls == calls
+
+
+class TestATurnTiedToAClientThatDoesNotRead:
+    async def test_it_has_the_time_limit_too(
+        self,
+        usage: Usage,
+        provider: Provider,  # noqa: F811
+        alice: User,
+    ) -> None:
+        conversation = await usage.conversation(alice)
+        provider.hang_at = 3
+        turn_id, body = await start(usage, alice, conversation.id, keep_running=False)
+        reader = asyncio.create_task(_read_all(body))
+        await until(provider.hung.is_set, "the model call that hangs")
+        handle = chat_turns.local_turn(turn_id)
+        assert handle is not None
+        handle.created -= chat_turns.MAX_BACKGROUND_SECONDS + 1
+
+        assert await chat_turns.ChatTurnSupervisor().beat() == [turn_id]
+        await asyncio.wait_for(reader, 30)
+        await finished(turn_id)
+        row = await record(turn_id)
+        assert (row.status, row.error_code) == ("interrupted", "time_limit")
+
+
+class TestTheModelLookupsOfATurn:
+    @pytest.mark.parametrize("endpoint", ["/api/react", "/api/dag"])
+    async def test_do_not_share_a_session_at_the_same_time(
+        self,
+        endpoint: str,
+        usage: Usage,
+        provider: Provider,  # noqa: F811
+        alice: User,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """One AsyncSession runs one statement at a time; the lookups wait for each other."""
+        from fim_one.web import deps
+
+        active: dict[int, int] = {}
+        overlapped: list[str] = []
+
+        def watched(name: str, real: Any) -> Any:
+            async def call(*args: Any, **kwargs: Any) -> Any:
+                db = next((a for a in args if hasattr(a, "execute")), None)
+                key = id(db)
+                active[key] = active.get(key, 0) + 1
+                if active[key] > 1:
+                    overlapped.append(name)
+                try:
+                    await asyncio.sleep(0.01)  # yield, as a query does
+                    return await real(*args, **kwargs)
+                finally:
+                    active[key] -= 1
+
+            return call
+
+        monkeypatch.setattr(
+            chat.agent_runtime,
+            "resolve_models",
+            watched("resolve_models", chat.agent_runtime.resolve_models),
+        )
+        for name in ("get_effective_context_budget", "get_effective_fast_context_budget"):
+            monkeypatch.setattr(chat, name, watched(name, getattr(deps, name)))
+        monkeypatch.setattr(
+            chat,
+            "_resolve_model_supports_vision",
+            watched("vision", chat._resolve_model_supports_vision),
+        )
+        conversation = await usage.conversation(alice)
+
+        sent = await usage.turn(endpoint, alice, conversation=conversation)
+
+        assert "done" in [name for name, _ in sent]
+        assert overlapped == []

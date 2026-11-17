@@ -1584,7 +1584,11 @@ async def _drive_turn(
         finally:
             await asyncio.shield(chat_turns.close_turn(handle))
             if handle.watched:
-                await _hand_over(handle, outbox, _TurnEnd(failure))
+                # The last item: nothing follows it to wait for a read.
+                try:
+                    outbox.put_nowait(_TurnEnd(failure))
+                except asyncio.QueueFull:
+                    await _hand_over(handle, outbox, _TurnEnd(failure))
 
 
 async def _hand_over(
@@ -1640,6 +1644,9 @@ async def _watch_turn(
     if start is not None:
         start()
     try:
+        if handle.task is None:
+            # Closed before its response began to be read: nothing to show.
+            return
         while True:
             item = await outbox.get()
             if isinstance(item, _Overflow):
@@ -1653,6 +1660,8 @@ async def _watch_turn(
             handle.taken.set()
     finally:
         handle.watched = False
+        # Whatever waits for a read waits no longer.
+        handle.taken.set()
         if not handle.keep_running and handle.cancel_task():
             logger.info("Stream ended before turn %s finished — cancelling it", handle.turn_id)
             task = handle.task
@@ -1708,7 +1717,8 @@ async def _turn_response(
     )
 
     def start() -> None:
-        if handle.task is None:
+        # Not once the turn was stopped or closed before its response was read.
+        if handle.task is None and not handle.finished.is_set():
             handle.task = spawn_background(
                 _drive_turn(handle, stream, outbox, turn_meter),
                 name=f"chat-turn-{handle.turn_id}",
@@ -3947,10 +3957,18 @@ async def _react_turn_metered(
                     raise
 
         # Shielded: a cancel that lands on the write (the client went away
-        # before the first frame) waits for it instead of interrupting it.
-        # An interrupted commit can leave the connection checked out with
-        # its transaction open, holding SQLite's write lock.
-        await asyncio.shield(_persist_user_message())
+        # before the first frame) does not interrupt it. An interrupted
+        # commit can leave the connection checked out with its transaction
+        # open, holding SQLite's write lock. The turn then waits (at most
+        # the grace period) for the write to finish before it winds down,
+        # so that the message is in the turn's log before the turn's end.
+        _persist = asyncio.ensure_future(_persist_user_message())
+        try:
+            await asyncio.shield(_persist)
+        except asyncio.CancelledError:
+            with suppress(asyncio.CancelledError):
+                await asyncio.wait({_persist}, timeout=_TURN_STOP_GRACE)
+            raise
 
         # Register interrupt queue for mid-stream injection.
         interrupt_queue: InterruptQueue | None = None
@@ -5209,10 +5227,18 @@ async def _dag_turn_metered(
                     raise
 
         # Shielded: a cancel that lands on the write (the client went away
-        # before the first frame) waits for it instead of interrupting it.
-        # An interrupted commit can leave the connection checked out with
-        # its transaction open, holding SQLite's write lock.
-        await asyncio.shield(_persist_user_message())
+        # before the first frame) does not interrupt it. An interrupted
+        # commit can leave the connection checked out with its transaction
+        # open, holding SQLite's write lock. The turn then waits (at most
+        # the grace period) for the write to finish before it winds down,
+        # so that the message is in the turn's log before the turn's end.
+        _persist = asyncio.ensure_future(_persist_user_message())
+        try:
+            await asyncio.shield(_persist)
+        except asyncio.CancelledError:
+            with suppress(asyncio.CancelledError):
+                await asyncio.wait({_persist}, timeout=_TURN_STOP_GRACE)
+            raise
 
         # Register interrupt queue for mid-stream injection.
         dag_interrupt_queue: InterruptQueue | None = None

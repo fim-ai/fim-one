@@ -18,7 +18,15 @@ from sqlalchemy import select, text
 from fim_one.db import create_session
 from fim_one.db.models import User
 
-from .test_chat_turns import _read_all, alice, finished, record, start, usage  # noqa: F401
+from .test_chat_turns import (  # noqa: F401
+    _read_all,
+    alice,
+    finished,
+    record,
+    start,
+    turn_events,
+    usage,
+)
 from .usage.harness import Usage
 from .usage.provider import Provider, provider  # noqa: F401
 
@@ -76,6 +84,10 @@ class TestACancelledFirstWrite:
                 )
             ).scalars().all()
         assert list(stored) == ["user"]
+        # And it is in the turn's log, before the turn's end.
+        kinds = [kind for kind, _ in await turn_events(conversation.id, turn_id)]
+        assert "message.user" in kinds
+        assert kinds[-1] == "turn.ended" and kinds.count("turn.ended") == 1
 
         async def write() -> None:
             async with create_session() as db:

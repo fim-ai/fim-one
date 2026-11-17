@@ -18,7 +18,7 @@ from sqlalchemy.orm import selectinload
 from fim_one.db import get_session
 from fim_one.web.exceptions import AppError
 from fim_one.web.auth import get_current_user
-from fim_one.core.conversation_events import load_events
+from fim_one.core.conversation_events import ended_seqs, load_events
 from fim_one.db.models import Agent, ChatTurnRun, Conversation, ConversationEvent, Message, User
 from fim_one.web.services import chat_turns
 from fim_one.web.schemas.common import ApiResponse, PaginatedResponse
@@ -348,6 +348,13 @@ async def list_conversation_events(
     rows = await load_events(db, conversation_id, after_seq=after_seq, limit=limit + 1)
     has_more = len(rows) > limit
     rows = rows[:limit]
+    # A turn's events written after its ``turn.ended`` (by a process that
+    # had not yet learned the turn was closed elsewhere) are left out; the
+    # page still advances past them.
+    ended = await ended_seqs(db, conversation_id, {row.turn_id for row in rows if row.turn_id})
+    shown = [
+        row for row in rows if not (row.turn_id in ended and row.seq > ended[row.turn_id])
+    ]
     events = [
         ConversationEventResponse(
             seq=row.seq,
@@ -357,7 +364,7 @@ async def list_conversation_events(
             truncated=bool(row.truncated),
             created_at=row.created_at.isoformat() if row.created_at else "",
         ).model_dump()
-        for row in rows
+        for row in shown
     ]
     return ApiResponse(
         data={
