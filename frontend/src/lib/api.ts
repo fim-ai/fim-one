@@ -2417,6 +2417,9 @@ export type OrgPermission =
   | "members.manage"
   | "roles.manage"
   | "departments.manage"
+  | "groups.manage"
+  | "workspaces.manage"
+  | "directory_sync.manage"
   | "models.manage"
   | "reviews.manage"
   | "resources.publish"
@@ -2435,15 +2438,43 @@ export function orgCan(org: UserOrg, point: OrgPermission): boolean {
   return point === "resources.publish"
 }
 
+export type OrgUnitType = "department" | "workspace" | "group"
+
 export interface OrgUnit {
   id: string
   org_id: string
   parent_id: string | null
   name: string
-  unit_type: string
+  unit_type: OrgUnitType
   depth: number
   member_count: number
+  /** False once the directory it came from no longer has it: it reaches nobody. */
+  is_active: boolean
+  /** The identity provider it was brought in from, or null for one made here. */
+  external_provider_id: string | null
   created_at: string
+}
+
+export interface OrgUnitMember {
+  user_id: string
+  username: string | null
+  display_name: string | null
+  email: string | null
+  /** "local", or the id of the identity provider whose directory listed them. */
+  source: string
+  added_at: string
+}
+
+export interface DirectorySyncResult {
+  created: number
+  renamed: number
+  moved: number
+  deactivated: number
+  reactivated: number
+  placed: number
+  added: number
+  removed: number
+  skipped: number
 }
 
 export interface OrgRole {
@@ -2522,10 +2553,30 @@ export const orgApi = {
       { method: "PUT", body: JSON.stringify({ unit_id: unitId }) },
     ).then(r => r.data),
 
-  listUnits: (orgId: string) =>
-    apiFetch<{ data: OrgUnit[] }>(`/api/orgs/${orgId}/units`).then(r => r.data ?? []),
+  listUnits: (orgId: string, unitType?: OrgUnitType) =>
+    apiFetch<{ data: OrgUnit[] }>(
+      `/api/orgs/${orgId}/units${unitType ? `?unit_type=${unitType}` : ""}`,
+    ).then(r => r.data ?? []),
 
-  createUnit: (orgId: string, body: { name: string; parent_id?: string | null }) =>
+  listUnitMembers: (orgId: string, unitId: string) =>
+    apiFetch<{ data: OrgUnitMember[] }>(`/api/orgs/${orgId}/units/${unitId}/members`).then(r => r.data ?? []),
+
+  addUnitMember: (orgId: string, unitId: string, userId: string) =>
+    apiFetch<{ data: { user_id: string; unit_id: string; source: string } }>(
+      `/api/orgs/${orgId}/units/${unitId}/members/${userId}`,
+      { method: "PUT" },
+    ).then(r => r.data),
+
+  removeUnitMember: (orgId: string, unitId: string, userId: string) =>
+    apiFetch<void>(`/api/orgs/${orgId}/units/${unitId}/members/${userId}`, { method: "DELETE" }),
+
+  directorySync: (orgId: string, providerId: string) =>
+    apiFetch<{ data: DirectorySyncResult }>(`/api/orgs/${orgId}/directory-sync`, {
+      method: "POST",
+      body: JSON.stringify({ provider_id: providerId }),
+    }).then(r => r.data),
+
+  createUnit: (orgId: string, body: { name: string; parent_id?: string | null; unit_type?: OrgUnitType }) =>
     apiFetch<{ data: OrgUnit }>(`/api/orgs/${orgId}/units`, {
       method: "POST",
       body: JSON.stringify(body),
