@@ -657,7 +657,14 @@ async def _apply_update(
         reverted = False
 
     await record_resource_change(
-        db, current_user, actions.AGENT_UPDATE, "agent", agent, before, after=agent_state(agent)
+        db,
+        current_user,
+        actions.AGENT_UPDATE,
+        "agent",
+        agent,
+        before,
+        after=agent_state(agent),
+        detail=f"restored version {restored_from}" if restored_from is not None else None,
     )
     return reverted
 

@@ -96,6 +96,20 @@ class TestVersions:
         assert newest["restored_from"] == 1
         assert listing["current_version"] == 4
 
+    async def test_a_restore_that_changes_what_the_agent_may_do_is_audited(
+        self, world: World
+    ) -> None:
+        alice = await world.user("alice")
+        aid = (await _create(world, alice))["id"]
+        await world.call(
+            "PUT", f"/api/agents/{aid}", by=alice, json={"require_confirmation_for_all": True}
+        )
+        first = (await _versions(world, alice, aid))["items"][-1]
+        await world.call("POST", f"/api/agents/{aid}/versions/{first['id']}/restore", by=alice)
+        assert (await world.get(Agent, aid)).require_confirmation_for_all is False
+        rows = await world.events("agent.update")
+        assert [r.detail for r in rows if r.target_id == aid] == [None, "restored version 1"]
+
     async def test_a_save_that_changes_nothing_keeps_no_version(self, world: World) -> None:
         alice = await world.user("alice")
         aid = (await _create(world, alice))["id"]
