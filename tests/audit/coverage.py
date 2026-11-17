@@ -288,6 +288,7 @@ AUDITED: dict[Route, tuple[str, ...]] = {
         "workflow.create",
     ),
     ("POST", "/api/connectors/import"): ("connector.create",),
+    ("POST", "/api/connectors/import-batch"): ("connector.create",),
     ("POST", "/api/connectors/import-openapi"): ("connector.create",),
     ("DELETE", "/api/connectors/{connector_id}"): ("connector.delete",),
     ("PUT", "/api/connectors/{connector_id}"): ("connector.update",),
@@ -324,6 +325,9 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("POST", "/api/market/subscribe"): ("market.subscribe",),
     ("DELETE", "/api/market/unsubscribe"): ("market.unsubscribe",),
     ("POST", "/api/mcp-servers"): ("mcp_server.create",),
+    ("POST", "/api/mcp-servers/import"): ("mcp_server.create",),
+    ("POST", "/api/oauth2/callback"): ("oauth.authorize",),
+    ("DELETE", "/api/oauth2/{resource_type}/{resource_id}"): ("oauth.revoke",),
     ("DELETE", "/api/mcp-servers/{server_id}"): ("mcp_server.delete",),
     ("PUT", "/api/mcp-servers/{server_id}"): ("mcp_server.update",),
     ("POST", "/api/mcp-servers/{server_id}/fork"): ("mcp_server.create",),
@@ -479,6 +483,12 @@ EXEMPT: dict[Route, str] = {
     ("POST", "/api/connectors/{connector_id}/test-connection"): PROBE,
     ("POST", "/api/knowledge-bases/{kb_id}/retrieve"): PROBE,
     ("POST", "/api/mcp-servers/{server_id}/test"): PROBE,
+    # Reads the caller's own connectors into a file; nothing changes.
+    ("POST", "/api/connectors/export-batch"): PROBE,
+    # Starts an authorization (a state good for ten minutes); the grant is
+    # recorded when the callback stores the tokens.
+    ("POST", "/api/oauth2/{resource_type}/{resource_id}/authorize"): SESSION,
+    ("POST", "/api/oauth2/{resource_type}/{resource_id}/refresh"): SESSION,
     ("POST", "/api/workflows/validate"): PROBE,
     ("POST", "/api/workflows/{workflow_id}/validate"): PROBE,
     # code_delivery
@@ -738,6 +748,14 @@ OTHER_WRITERS: dict[str, str] = {
     "core/audit/writer.py": "the audit writer itself",
     "core/audit/retention.py": "the retention sweep; records audit.retention_sweep",
     "core/assembly/calls.py": "the call record (connector_call_logs), its own table",
+    "core/assembly/mcp_health.py": (
+        "the failed-connection count of an MCP server (mcp_servers.connect_failures); "
+        "a status counter, raises the mcp_unreachable alert"
+    ),
+    "core/oauth2/store.py": (
+        "a user's OAuth token refreshed or dropped when the provider refuses it; "
+        "authorizing and revoking are recorded by the API (oauth.authorize / oauth.revoke)"
+    ),
     "core/assembly/confirmation.py": (
         "approval requests; decisions and expiries are recorded (confirmation.*)"
     ),

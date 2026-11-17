@@ -74,6 +74,7 @@ from fim_one.db.models.kb_retrieval_event import KBRetrievalEvent
 from fim_one.db.models.knowledge_base import KnowledgeBase
 from fim_one.db.models.login_history import LoginHistory
 from fim_one.db.models.oauth_binding import UserOAuthBinding
+from fim_one.db.models.oauth_token import OAuthToken
 from fim_one.db.models.mcp_server import MCPServer
 from fim_one.db.models.organization import (
     Organization,
@@ -574,6 +575,22 @@ async def purge_user_data(db: AsyncSession, user_id: str) -> PurgedUser:
         ("mcp_server", MCPServer),
         ("skill", Skill),
         ("workflow", Workflow),
+    )
+    # OAuth tokens: the user's own (the foreign key cascades too; this does
+    # not depend on it), and everybody's for the connectors and MCP servers
+    # that go with this user, which name them without a foreign key.
+    await db.execute(delete(OAuthToken).where(OAuthToken.user_id == user_id))
+    await db.execute(
+        delete(OAuthToken).where(
+            OAuthToken.resource_type == "connector",
+            OAuthToken.resource_id.in_(select(Connector.id).where(Connector.user_id == user_id)),
+        )
+    )
+    await db.execute(
+        delete(OAuthToken).where(
+            OAuthToken.resource_type == "mcp_server",
+            OAuthToken.resource_id.in_(select(MCPServer.id).where(MCPServer.user_id == user_id)),
+        )
     )
     for subject_type, owned in owned_models:
         await db.execute(

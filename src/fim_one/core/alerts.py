@@ -16,6 +16,7 @@ __all__ = [
     "CALL_FAILURES",
     "CONSECUTIVE_CALL_FAILURES",
     "LOGIN_LOCKED",
+    "MCP_UNREACHABLE",
     "QUOTA_EXHAUSTED",
     "RETENTION_SWEEP",
     "emit_alert",
@@ -28,6 +29,7 @@ CALL_FAILURES = "call_failures"
 LOGIN_LOCKED = "login_locked"
 RETENTION_SWEEP = "retention_sweep"
 BACKGROUND_TASK_EXITED = "background_task_exited"
+MCP_UNREACHABLE = "mcp_unreachable"
 
 #: How many recorded calls in a row to one resource must fail for ``call_failures``.
 CONSECUTIVE_CALL_FAILURES = 5

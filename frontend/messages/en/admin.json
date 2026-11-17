@@ -511,6 +511,7 @@
       "model_provider": "Model Providers",
       "model_provider_model": "Provider Models",
       "notifications": "Notifications",
+      "oauth": "OAuth Authorizations",
       "org": "Organizations",
       "review": "Reviews",
       "schedule": "Schedules",
@@ -758,7 +759,9 @@
       "auth__login_unknown_account": "Failed Sign-Ins for Unknown Accounts (Summary)",
       "auth__username_change": "Change Username",
       "workflow__webhook_test": "Test Workflow Webhook",
-      "confirmation__decision_denied": "Approval Decision Refused"
+      "confirmation__decision_denied": "Approval Decision Refused",
+      "oauth__authorize": "Authorize with OAuth",
+      "oauth__revoke": "Revoke OAuth Authorization"
     },
     "detailDialogTitle": "Audit Detail",
     "filterDateFrom": "From",
@@ -1397,14 +1400,16 @@
       "call_failures": "Connector or MCP server failing repeatedly",
       "login_locked": "Account locked after failed sign-ins",
       "retention_sweep": "Retention sweep finished",
-      "background_task_exited": "Background task stopped"
+      "background_task_exited": "Background task stopped",
+      "mcp_unreachable": "MCP server unreachable"
     },
     "categoryHints": {
       "quota_exhausted": "A model call was refused because the user's quota is used up.",
       "call_failures": "The last 5 calls to one connector, database connector or MCP server all failed.",
       "login_locked": "An account's password sign-in was locked after repeated wrong passwords.",
       "retention_sweep": "The daily audit retention sweep finished, with what it removed.",
-      "background_task_exited": "A background loop of the service stopped while the service was running."
+      "background_task_exited": "A background loop of the service stopped while the service was running.",
+      "mcp_unreachable": "Connecting to one MCP server failed several times in a row (MCP_CONNECT_FAILURE_ALERT_THRESHOLD, default 3)."
     },
     "window": "At most once per {hours} h per subject",
     "errors": {

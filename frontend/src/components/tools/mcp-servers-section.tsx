@@ -20,6 +20,7 @@ import { PublishDialog } from "@/components/shared/publish-dialog"
 import { MCPServerCard } from "@/components/tools/mcp-server-card"
 import { MCPServerDialog, type MCPServerInitialValues } from "@/components/tools/mcp-server-dialog"
 import { MCPHubDialog } from "@/components/tools/mcp-hub-dialog"
+import { MCPImportDialog } from "@/components/tools/mcp-import-dialog"
 import { EmptyState } from "@/components/shared/empty-state"
 import { MCP_SERVER_ADDRESS_PRIVATE, type StdioUnavailableReason } from "@/lib/mcp-server-notice"
 import { useAddressPrivateWarning } from "@/hooks/use-address-private-warning"
@@ -29,6 +30,7 @@ import type { ScopeValue } from "@/hooks/use-scope-filter"
 export interface MCPServersSectionActions {
   openAdd: () => void
   openHub: () => void
+  openImport: () => void
 }
 
 interface MCPServersSectionProps {
@@ -45,6 +47,7 @@ export function MCPServersSection({ onReady, currentUserId, scope = "all", searc
   const addressWarning = useAddressPrivateWarning()
   const tc = useTranslations("common")
   const [servers, setServers] = useState<MCPServerResponse[]>([])
+  const [importOpen, setImportOpen] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   // Not offered until the server says this user may: a stdio server runs a
   // command inside the application, which is a system administrator's to set up.
@@ -103,6 +106,7 @@ export function MCPServersSection({ onReady, currentUserId, scope = "all", searc
     onReady?.({
       openAdd: () => handleAdd(),
       openHub: () => setHubOpen(true),
+      openImport: () => setImportOpen(true),
     })
   }, [onReady, handleAdd])
 
@@ -301,6 +305,9 @@ export function MCPServersSection({ onReady, currentUserId, scope = "all", searc
                 onCredentialsSaved={(serverId, hasCredentials) => {
                   setServers((prev) => prev.map((s) => s.id === serverId ? { ...s, my_has_credentials: hasCredentials } : s))
                 }}
+                onUpdated={(changes) => {
+                  setServers((prev) => prev.map((s) => (s.id === server.id ? { ...s, ...changes } : s)))
+                }}
               />
             ))}
           </div>
@@ -327,6 +334,12 @@ export function MCPServersSection({ onReady, currentUserId, scope = "all", searc
         onSuccess={handleSuccess}
         allowStdio={allowStdio}
         stdioReason={stdioReason}
+      />
+
+      <MCPImportDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        onImported={(created) => setServers((prev) => [...created, ...prev])}
       />
 
       {/* MCP Hub / catalog dialog */}

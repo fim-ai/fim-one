@@ -11,6 +11,14 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Switch } from "@/components/ui/switch"
 import { EmojiPickerPopover } from "@/components/ui/emoji-picker-popover"
 import { connectorApi } from "@/lib/api"
+import {
+  EMPTY_OAUTH_FORM,
+  OAuthClientFields,
+  oauthFieldErrors,
+  oauthFormFrom,
+  oauthInputFrom,
+  type OAuthClientForm,
+} from "@/components/oauth/oauth-client-fields"
 import type { ConnectorCreate, ConnectorResponse } from "@/types/connector"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
@@ -27,6 +35,7 @@ export function ConnectorSettingsForm({
 }: ConnectorSettingsFormProps) {
   const t = useTranslations("connectors")
   const tc = useTranslations("common")
+  const to = useTranslations("oauth")
 
   const [name, setName] = useState("")
   const [icon, setIcon] = useState<string | null>(null)
@@ -45,8 +54,17 @@ export function ConnectorSettingsForm({
   // subscribers is opt-in, not the default.
   const [allowFallback, setAllowFallback] = useState(false)
 
+  const [oauthForm, setOauthForm] = useState<OAuthClientForm>({ ...EMPTY_OAUTH_FORM })
+
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [fieldErrors, setFieldErrors] = useState<{ baseUrl?: string }>({})
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const clearFieldError = (field: string) =>
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev
+      const next = { ...prev }
+      delete next[field]
+      return next
+    })
 
   // Pre-fill when connector prop changes (full sync)
   useEffect(() => {
@@ -66,6 +84,7 @@ export function ConnectorSettingsForm({
       setDefaultUsername(typeof cfg.default_username === "string" ? cfg.default_username : "")
       setDefaultPassword(typeof cfg.default_password === "string" ? cfg.default_password : "")
       setAllowFallback(connector.allow_fallback ?? false)
+      setOauthForm(oauthFormFrom(connector.oauth_config))
     } else {
       setName("")
       setIcon(null)
@@ -79,6 +98,7 @@ export function ConnectorSettingsForm({
       setDefaultUsername("")
       setDefaultPassword("")
       setAllowFallback(true)
+      setOauthForm({ ...EMPTY_OAUTH_FORM })
     }
   }, [connector])
 
@@ -87,7 +107,7 @@ export function ConnectorSettingsForm({
     if (!onDirtyChange) return
     if (!connector) {
       // Create mode: dirty if user typed anything required
-      onDirtyChange(name.trim() !== "" || baseUrl.trim() !== "")
+      onDirtyChange(name.trim() !== "" || baseUrl.trim() !== "" || authType !== "none")
       return
     }
     const cfg = connector.auth_config || {}
@@ -103,9 +123,10 @@ export function ConnectorSettingsForm({
       defaultApiKey !== (typeof cfg.default_api_key === "string" ? cfg.default_api_key : "") ||
       defaultUsername !== (typeof cfg.default_username === "string" ? cfg.default_username : "") ||
       defaultPassword !== (typeof cfg.default_password === "string" ? cfg.default_password : "") ||
-      allowFallback !== (connector.allow_fallback ?? true)
+      allowFallback !== (connector.allow_fallback ?? true) ||
+      JSON.stringify(oauthForm) !== JSON.stringify(oauthFormFrom(connector.oauth_config))
     onDirtyChange(dirty)
-  }, [connector, name, icon, description, baseUrl, authType, tokenPrefix, headerName, defaultToken, defaultApiKey, defaultUsername, defaultPassword, allowFallback, onDirtyChange])
+  }, [connector, name, icon, description, baseUrl, authType, tokenPrefix, headerName, defaultToken, defaultApiKey, defaultUsername, defaultPassword, allowFallback, oauthForm, onDirtyChange])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -123,6 +144,13 @@ export function ConnectorSettingsForm({
     } catch {
       setFieldErrors({ baseUrl: t("baseUrlInvalid") })
       return
+    }
+    if (authType === "oauth2") {
+      const errors = oauthFieldErrors(oauthForm, to)
+      if (Object.keys(errors).length > 0) {
+        setFieldErrors(errors)
+        return
+      }
     }
     setFieldErrors({})
 
@@ -157,6 +185,7 @@ export function ConnectorSettingsForm({
         base_url: trimmedUrl,
         auth_type: authType,
         ...(authConfig && { auth_config: authConfig }),
+        ...(authType === "oauth2" && { oauth_config: oauthInputFrom(oauthForm, true) }),
         ...(authType !== "none" && { allow_fallback: allowFallback }),
       }
 
@@ -239,7 +268,7 @@ export function ConnectorSettingsForm({
               value={baseUrl}
               onChange={(e) => {
                 setBaseUrl(e.target.value)
-                if (fieldErrors.baseUrl) setFieldErrors({})
+                clearFieldError("baseUrl")
               }}
               placeholder={t("baseUrlPlaceholder")}
               aria-invalid={!!fieldErrors.baseUrl}
@@ -264,9 +293,24 @@ export function ConnectorSettingsForm({
                 <SelectItem value="bearer">{t("authTypeBearer")}</SelectItem>
                 <SelectItem value="api_key">{t("authTypeApiKey")}</SelectItem>
                 <SelectItem value="basic">{t("authTypeBasic")}</SelectItem>
+                <SelectItem value="oauth2">{t("authTypeOAuth2")}</SelectItem>
               </SelectContent>
             </Select>
           </div>
+
+          {authType === "oauth2" && (
+            <div className="space-y-1.5">
+              <p className="text-xs text-muted-foreground">{to("useOAuthHint")}</p>
+              <OAuthClientFields
+                value={oauthForm}
+                onChange={setOauthForm}
+                stored={connector?.oauth_config}
+                discoverable={false}
+                errors={fieldErrors}
+                onClearError={clearFieldError}
+              />
+            </div>
+          )}
 
           {/* Bearer Token config */}
           {authType === "bearer" && (

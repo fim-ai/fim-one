@@ -52,7 +52,8 @@ import type {
   ConnectorTemplate,
 } from "@/types/connector"
 import type { AdminUser, AdminConversation, AdminMessage, StorageStats, InviteCode, IntegrationHealth, AdminModelsResponse, AdminModelCreate, AdminModelUpdate, AdminUserFile, AdminOrganization, OrgMember as AdminOrgMember, ReviewLogItem, AdminBillingPlan, AdminBillingPlanCreate, AdminBillingPlanUpdate, AdminBillingSubscription, AdminBillingSubscriptionListResponse } from "@/types/admin"
-import type { MCPServerResponse, MCPServerCreate, MCPServerUpdate, MCPMyCredentialStatus } from "@/types/mcp-server"
+import type { MCPServerResponse, MCPServerCreate, MCPServerUpdate, MCPMyCredentialStatus, MCPToolInfo } from "@/types/mcp-server"
+import type { OAuthResourceType, OAuthStatus } from "@/types/oauth"
 import type { ModelConfigResponse, ModelConfigCreate, ModelConfigUpdate } from "@/types/model_config"
 import type {
   EvalDatasetResponse,
@@ -1038,6 +1039,19 @@ export const connectorApi = {
       { method: "POST", body: JSON.stringify(data) },
     ).then((r) => r.data),
 
+  /** Several of the caller's own connectors in one file; none named exports them all. */
+  exportConnectors: (connectorIds?: string[]) =>
+    apiFetch<ApiResponse<{ connectors: Record<string, unknown>[]; _meta: Record<string, unknown> }>>(
+      "/api/connectors/export-batch",
+      { method: "POST", body: JSON.stringify(connectorIds ? { connector_ids: connectorIds } : {}) },
+    ).then((r) => r.data),
+
+  importConnectors: (connectors: unknown[]) =>
+    apiFetch<ApiResponse<{ imported: Array<{ connector: ConnectorResponse; warnings: string[] }> }>>(
+      "/api/connectors/import-batch",
+      { method: "POST", body: JSON.stringify({ connectors }) },
+    ).then((r) => r.data),
+
   forkConnector: (id: string, name?: string) =>
     apiFetch<ApiResponse<ConnectorResponse>>(`/api/connectors/${id}/fork`, {
       method: "POST",
@@ -1589,6 +1603,7 @@ export type AlertCategory =
   | "login_locked"
   | "retention_sweep"
   | "background_task_exited"
+  | "mcp_unreachable"
 export interface AdminAlertWebhook {
   id: string
   name: string
@@ -2361,6 +2376,55 @@ export const mcpServerApi = {
       method: "POST",
       body: JSON.stringify(name ? { name } : {}),
     }).then((r) => r.data),
+
+  /** Every tool of the server with whether it is offered (owner only; connects). */
+  listTools: (id: string) =>
+    apiFetch<ApiResponse<{ tools: MCPToolInfo[] }>>(`/api/mcp-servers/${id}/tools`).then(
+      (r) => r.data.tools,
+    ),
+
+  /** Create servers (switched off) from a registry server.json, a listing or an mcpServers file. */
+  importList: (document: unknown) =>
+    apiFetch<
+      ApiResponse<{
+        created: Array<MCPServerResponse & { needs: string[] }>
+        skipped: Array<{ name: string; reason: string }>
+      }>
+    >("/api/mcp-servers/import", {
+      method: "POST",
+      body: JSON.stringify({ document }),
+    }).then((r) => r.data),
+}
+
+// --- OAuth 2 authorization of connectors and MCP servers ---
+export const oauth2Api = {
+  /** Start an authorization; the browser is then sent to `authorize_url`. */
+  authorize: (type: OAuthResourceType, id: string) =>
+    apiFetch<ApiResponse<{ authorize_url: string }>>(
+      `/api/oauth2/${type}/${encodeURIComponent(id)}/authorize`,
+      { method: "POST" },
+    ).then((r) => r.data),
+
+  callback: (body: { state: string; code?: string | null; error?: string | null; iss?: string | null }) =>
+    apiFetch<
+      ApiResponse<{ resource_type: OAuthResourceType; resource_id: string; name: string; authorized: boolean }>
+    >("/api/oauth2/callback", { method: "POST", body: JSON.stringify(body) }).then((r) => r.data),
+
+  status: (type: OAuthResourceType, id: string) =>
+    apiFetch<ApiResponse<OAuthStatus>>(`/api/oauth2/${type}/${encodeURIComponent(id)}/status`).then(
+      (r) => r.data,
+    ),
+
+  refresh: (type: OAuthResourceType, id: string) =>
+    apiFetch<ApiResponse<OAuthStatus>>(`/api/oauth2/${type}/${encodeURIComponent(id)}/refresh`, {
+      method: "POST",
+    }).then((r) => r.data),
+
+  revoke: (type: OAuthResourceType, id: string) =>
+    apiFetch<ApiResponse<{ revoked: boolean; provider_revoked: boolean }>>(
+      `/api/oauth2/${type}/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+    ).then((r) => r.data),
 }
 
 // --- Model Config API ---
