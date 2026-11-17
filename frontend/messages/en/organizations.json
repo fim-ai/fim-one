@@ -277,6 +277,7 @@
   "perm_identity_providers__manage": "Manage identity providers",
   "perm_channels__manage": "Manage channels",
   "perm_embed_keys__manage": "Manage embed keys",
+  "perm_skills__manage": "Switch skills on or off for the organization",
   "perm_groups__manage": "Manage user groups and their members (including themselves, which shows them everything limited to a group)",
   "perm_workspaces__manage": "Manage workspaces and their members (including themselves, which shows them everything limited to a workspace)",
   "perm_directory_sync__manage": "Sync departments and groups from the organization's LDAP directory",
@@ -353,5 +354,17 @@
   "publishScopeLabel": "Available to",
   "publishScopeHint": "Select departments, workspaces or groups to limit who can use it. Leave all unselected for the whole organization.",
   "publishScopeWholeOrg": "Whole organization",
-  "needDepartmentsFirst": "Create departments, workspaces or groups first."
+  "needDepartmentsFirst": "Create departments, workspaces or groups first.",
+  "skillSwitches": {
+    "menuItem": "Skill switches",
+    "title": "Skills in {name}",
+    "description": "Switch a skill off and no member of the organization can use it, nor anyone using it through its publication here. Skills published to the organization and skills from the Market are listed.",
+    "empty": "No skills are published to this organization.",
+    "sourceOrg": "Organization",
+    "sourceMarket": "Market",
+    "platformBlocked": "Blocked on the platform",
+    "switchLabel": "Allow {name}",
+    "enabled": "\"{name}\" switched on for the organization",
+    "disabled": "\"{name}\" switched off for the organization"
+  }
 }

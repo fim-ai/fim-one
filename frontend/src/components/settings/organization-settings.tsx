@@ -28,12 +28,15 @@ import {
   AppWindow,
   Cpu,
   FolderTree,
+  BookOpen,
 } from "lucide-react"
 import { OrgAuditSheet } from "@/components/settings/org-audit-sheet"
 import { OrgAssetUsageSheet } from "@/components/settings/org-asset-usage-sheet"
 import { OrgMcpHubSheet } from "@/components/settings/org-mcp-hub-sheet"
 import { OrgIdentityProvidersSheet } from "@/components/settings/org-identity-providers-sheet"
 import { OrgEmbedKeysSheet } from "@/components/settings/org-embed-keys-sheet"
+import { OrgSkillsSheet } from "@/components/settings/org-skills-sheet"
+import { useModuleFlags } from "@/lib/module-flags"
 import {
   DepartmentsPanel,
   MemberSetsPanel,
@@ -1304,9 +1307,11 @@ interface OrgCardProps {
   onManageIdentityProviders: (org: UserOrg) => void
   onManageModelLimits: (org: UserOrg) => void
   onManageEmbedKeys: (org: UserOrg) => void
+  /** Unset while the Skills module is off. */
+  onManageSkills?: (org: UserOrg) => void
 }
 
-function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageReviews, onViewReviewHistory, onViewAuditLog, onViewAssetUsage, onViewMcpHub, onManageIdentityProviders, onManageModelLimits, onManageEmbedKeys }: OrgCardProps) {
+function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageReviews, onViewReviewHistory, onViewAuditLog, onViewAssetUsage, onViewMcpHub, onManageIdentityProviders, onManageModelLimits, onManageEmbedKeys, onManageSkills }: OrgCardProps) {
   const t = useTranslations("organizations")
   const tc = useTranslations("common")
 
@@ -1467,6 +1472,12 @@ function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageRevi
               {t("embedKeys")}
             </DropdownMenuItem>
           )}
+          {onManageSkills && orgCan(org, "skills.manage") && (
+            <DropdownMenuItem onClick={() => onManageSkills(org)}>
+              <BookOpen className="mr-2 h-4 w-4" />
+              {t("skillSwitches.menuItem")}
+            </DropdownMenuItem>
+          )}
           {orgCan(org, "org.settings") && (
             <DropdownMenuItem onClick={() => onEdit(org)}>
               <Settings className="mr-2 h-4 w-4" />
@@ -1533,6 +1544,8 @@ export function OrganizationSettings() {
   const [identityTarget, setIdentityTarget] = useState<UserOrg | null>(null)
   const [modelLimitsTarget, setModelLimitsTarget] = useState<UserOrg | null>(null)
   const [embedTarget, setEmbedTarget] = useState<UserOrg | null>(null)
+  const [skillsTarget, setSkillsTarget] = useState<UserOrg | null>(null)
+  const modules = useModuleFlags()
 
   const loadOrgs = useCallback(async () => {
     setLoading(true)
@@ -1647,6 +1660,7 @@ export function OrganizationSettings() {
               onManageIdentityProviders={setIdentityTarget}
               onManageModelLimits={setModelLimitsTarget}
               onManageEmbedKeys={setEmbedTarget}
+              onManageSkills={modules.skills ? setSkillsTarget : undefined}
             />
           ))}
         </div>
@@ -1774,6 +1788,13 @@ export function OrganizationSettings() {
         open={embedTarget !== null}
         onClose={() => setEmbedTarget(null)}
         org={embedTarget}
+      />
+
+      {/* Skill switches sheet */}
+      <OrgSkillsSheet
+        open={skillsTarget !== null}
+        onClose={() => setSkillsTarget(null)}
+        org={skillsTarget}
       />
     </div>
   )

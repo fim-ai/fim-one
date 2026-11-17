@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, Suspense, useMemo } from "react"
 import { useRouter } from "next/navigation"
 import { useTranslations } from "next-intl"
 import { toast } from "sonner"
-import { Plus, BookOpen, Search, LayoutTemplate } from "lucide-react"
+import { Plus, BookOpen, Search, LayoutTemplate, Upload } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -29,6 +29,8 @@ import { useAuth } from "@/contexts/auth-context"
 import { skillApi, marketApi, orgApi } from "@/lib/api"
 import type { UserOrg } from "@/lib/api"
 import { SkillCard } from "@/components/skills/skill-card"
+import { SkillUploadDialog } from "@/components/skills/skill-upload-dialog"
+import { SkillVersionsSheet } from "@/components/skills/skill-versions-sheet"
 import { SkillFormDialog } from "@/components/skills/skill-form-dialog"
 import { Skeleton } from "@/components/ui/skeleton"
 import { PublishDialog } from "@/components/shared/publish-dialog"
@@ -64,6 +66,9 @@ function SkillsPageInner() {
   const [editingSkill, setEditingSkill] = useState<SkillResponse | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [templateGalleryOpen, setTemplateGalleryOpen] = useState(false)
+  const [uploadOpen, setUploadOpen] = useState(false)
+  const [uploadTarget, setUploadTarget] = useState<SkillResponse | null>(null)
+  const [versionsSkillId, setVersionsSkillId] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState("")
   const [currentPage, setCurrentPage] = useState(1)
 
@@ -269,6 +274,18 @@ function SkillsPageInner() {
             <LayoutTemplate className="h-4 w-4" />
             {t("fromTemplate")}
           </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="gap-1.5"
+            onClick={() => {
+              setUploadTarget(null)
+              setUploadOpen(true)
+            }}
+          >
+            <Upload className="h-4 w-4" />
+            {t("upload.button")}
+          </Button>
           <Button size="sm" className="gap-1.5" onClick={handleCreate}>
             <Plus className="h-4 w-4" />
             {t("newSkill")}
@@ -333,6 +350,11 @@ function SkillsPageInner() {
                     onFork={handleFork}
                     onUninstall={handleUninstall}
                     onResubmit={handleResubmit}
+                    onVersions={(s) => setVersionsSkillId(s.id)}
+                    onUploadVersion={(s) => {
+                      setUploadTarget(s)
+                      setUploadOpen(true)
+                    }}
                   />
                 </StaggerItem>
               ))}
@@ -352,6 +374,20 @@ function SkillsPageInner() {
         skill={editingSkill}
         onSubmit={handleSubmit}
         isSubmitting={isSubmitting}
+      />
+
+      <SkillUploadDialog
+        open={uploadOpen}
+        onOpenChange={setUploadOpen}
+        skill={uploadTarget}
+        onUploaded={() => loadSkills()}
+      />
+
+      <SkillVersionsSheet
+        skillId={versionsSkillId}
+        open={versionsSkillId !== null}
+        onOpenChange={(o) => { if (!o) setVersionsSkillId(null) }}
+        onChanged={() => loadSkills()}
       />
 
       <SkillTemplateGallery

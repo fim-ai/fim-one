@@ -1190,7 +1190,12 @@
     "previous": "Previous",
     "pageOf": "Page {page} of {pages}",
     "detailTitle": "Skill Detail",
-    "detailSubtitle": "\"{name}\" by {owner}"
+    "detailSubtitle": "\"{name}\" by {owner}",
+    "platformEnable": "Allow on the platform",
+    "platformDisable": "Block on the platform",
+    "platformDisabled": "Blocked on the platform",
+    "platformEnabledToast": "Skill allowed on the platform",
+    "platformDisabledToast": "Skill blocked on the platform: nobody can use it"
   },
   "evaluations": {
     "title": "Evaluations",

@@ -11,7 +11,9 @@ import {
   Copy,
   Globe,
   GlobeLock,
+  History,
   MoreHorizontal,
+  Upload,
   PackageMinus,
   Pencil,
   RotateCw,
@@ -48,6 +50,8 @@ interface SkillCardProps {
   onFork?: (id: string) => void
   onUninstall?: (id: string) => void
   onResubmit?: (id: string) => void
+  onVersions?: (skill: SkillResponse) => void
+  onUploadVersion?: (skill: SkillResponse) => void
 }
 
 export function SkillCard({
@@ -60,6 +64,8 @@ export function SkillCard({
   onFork,
   onUninstall,
   onResubmit,
+  onVersions,
+  onUploadVersion,
 }: SkillCardProps) {
   const t = useTranslations("skills")
   const to = useTranslations("organizations")
@@ -99,6 +105,18 @@ export function SkillCard({
                 <Pencil className="h-4 w-4" />
                 {tc("edit")}
               </DropdownMenuItem>
+              {onVersions && (
+                <DropdownMenuItem onClick={() => onVersions(skill)}>
+                  <History className="h-4 w-4" />
+                  {t("versions.button")}
+                </DropdownMenuItem>
+              )}
+              {onUploadVersion && (
+                <DropdownMenuItem onClick={() => onUploadVersion(skill)}>
+                  <Upload className="h-4 w-4" />
+                  {t("upload.newVersion")}
+                </DropdownMenuItem>
+              )}
               {onFork && (
                 <DropdownMenuItem onClick={() => onFork(skill.id)}>
                   <Copy className="h-4 w-4" />

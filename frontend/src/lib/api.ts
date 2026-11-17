@@ -9,7 +9,15 @@ import type {
   PaginatedResponse,
 } from "@/types/conversation"
 import type { AgentResponse, AgentCreate, AgentUpdate, AgentTemplate, AICreateAgentResult, AIRefineAgentResult, AgentVersionList, AgentVersionDetail } from "@/types/agent"
-import type { SkillResponse, SkillCreate, SkillUpdate, SkillTemplate } from "@/types/skill"
+import type {
+  OrgSkillItem,
+  SkillResponse,
+  SkillCreate,
+  SkillUpdate,
+  SkillTemplate,
+  SkillVersionDetail,
+  SkillVersionList,
+} from "@/types/skill"
 import type { FileUploadResponse, FileListItem } from "@/types/file"
 import type {
   KBResponse,
@@ -603,6 +611,65 @@ export const agentApi = {
       `/api/agents/${id}/versions/${versionId}/restore`,
       { method: "POST" },
     ).then((r) => r.data),
+}
+
+/** POST one file (and optional form fields) as multipart; returns ``data`` of the envelope. */
+async function uploadForm<T>(path: string, file: File, fields: Record<string, string> = {}): Promise<T> {
+  const token = getAccessToken()
+  const formData = new FormData()
+  formData.append("file", file)
+  for (const [k, v] of Object.entries(fields)) formData.append(k, v)
+  const headers: Record<string, string> = {}
+  if (token) headers["Authorization"] = `Bearer ${token}`
+  const res = await fetch(`${getApiBaseUrl()}${path}`, { method: "POST", headers, body: formData })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    throw new ApiError(
+      res.status,
+      body.detail || res.statusText,
+      body.error_code ?? null,
+      body.error_args ?? {},
+    )
+  }
+  const json: ApiResponse<T> = await res.json()
+  return json.data
+}
+
+// --- Artifact API ---
+export interface ArtifactLink {
+  url: string
+  preview_url: string
+  expires_at: string
+}
+
+export interface ArtifactOfficePreview {
+  kind: "document" | "spreadsheet" | "presentation"
+  format: "markdown"
+  content: string
+  truncated: boolean
+}
+
+export const artifactApi = {
+  /** A short-lived signed link (for frames and plain links) to an artifact URL. */
+  link: (artifactUrl: string) =>
+    apiFetch<ApiResponse<ArtifactLink>>(`${artifactUrl}/link`, { method: "POST" }).then(
+      (r) => r.data,
+    ),
+  officePreview: (artifactUrl: string) =>
+    apiFetch<ApiResponse<ArtifactOfficePreview>>(`${artifactUrl}/preview`).then((r) => r.data),
+}
+
+// --- Organization skill switches ---
+export const orgSkillApi = {
+  list: (orgId: string) =>
+    apiFetch<ApiResponse<{ items: OrgSkillItem[] }>>(`/api/orgs/${orgId}/skills`).then(
+      (r) => r.data.items,
+    ),
+  set: (orgId: string, skillId: string, enabled: boolean) =>
+    apiFetch<ApiResponse<{ id: string; enabled: boolean }>>(`/api/orgs/${orgId}/skills/${skillId}`, {
+      method: "PUT",
+      body: JSON.stringify({ enabled }),
+    }).then((r) => r.data),
 }
 
 // --- File API ---
@@ -1376,6 +1443,33 @@ export const skillApi = {
       method: "POST",
     }).then((r) => r.data),
 
+  /** Create a skill from a zip package (SKILL.md and its files). */
+  uploadPackage: (file: File) =>
+    uploadForm<SkillResponse>("/api/skills/upload", file),
+  /** Upload a package as a new version; ``activate`` false keeps it for a canary or later. */
+  uploadVersion: (id: string, file: File, activate: boolean) =>
+    uploadForm<SkillResponse & { version_number: number | null; publish_status_reverted?: boolean }>(
+      `/api/skills/${id}/upload`,
+      file,
+      { activate: activate ? "true" : "false" },
+    ),
+  listVersions: (id: string) =>
+    apiFetch<ApiResponse<SkillVersionList>>(`/api/skills/${id}/versions`).then((r) => r.data),
+  getVersion: (id: string, versionNumber: number) =>
+    apiFetch<ApiResponse<SkillVersionDetail>>(`/api/skills/${id}/versions/${versionNumber}`).then(
+      (r) => r.data,
+    ),
+  restoreVersion: (id: string, versionNumber: number) =>
+    apiFetch<ApiResponse<SkillResponse & { restored_from: number; publish_status_reverted?: boolean }>>(
+      `/api/skills/${id}/versions/${versionNumber}/restore`,
+      { method: "POST" },
+    ).then((r) => r.data),
+  setRollout: (id: string, body: { canary_version: number | null; canary_percent: number }) =>
+    apiFetch<ApiResponse<SkillResponse>>(`/api/skills/${id}/rollout`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }).then((r) => r.data),
+
   getTemplates: () =>
     apiFetch<ApiResponse<SkillTemplate[]>>("/api/skill-templates").then((r) => r.data),
 
@@ -1535,6 +1629,8 @@ export interface ConnectorStats {
 // --- New Admin Types ---
 export interface AdminSkillInfo {
   id: string; name: string; description: string | null; is_active: boolean
+  /** The platform switch: off, nobody can use the skill. */
+  platform_enabled?: boolean
   agents_using: number; user_id: string; username: string | null; email: string | null
   created_at: string
 }
@@ -2092,6 +2188,8 @@ export const adminApi = {
     apiFetch<AdminSkillDetail>(`/api/admin/skills/${id}`),
   toggleSkillActive: (id: string, is_active: boolean) =>
     apiFetch<AdminSkillInfo>(`/api/admin/skills/${id}/active`, { method: 'PATCH', body: JSON.stringify({ is_active }) }),
+  setSkillPlatformEnabled: (id: string, enabled: boolean) =>
+    apiFetch<AdminSkillInfo>(`/api/admin/skills/${id}/platform`, { method: 'PATCH', body: JSON.stringify({ enabled }) }),
   adminDeleteSkill: (id: string) =>
     apiFetch(`/api/admin/skills/${id}`, { method: 'DELETE' }),
   batchDeleteSkills: (ids: string[]) =>
@@ -2482,6 +2580,7 @@ export type OrgPermission =
   | "identity_providers.manage"
   | "channels.manage"
   | "embed_keys.manage"
+  | "skills.manage"
 
 /** Whether *org* grants the current user *point* (built-in role fallback for older responses). */
 export function orgCan(org: UserOrg, point: OrgPermission): boolean {

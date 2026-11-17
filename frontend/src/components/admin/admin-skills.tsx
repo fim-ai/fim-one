@@ -9,6 +9,8 @@ import {
   MoreHorizontal,
   Eye,
   Power,
+  ShieldBan,
+  ShieldCheck,
   Trash2,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -108,6 +110,17 @@ export function AdminSkills() {
     try {
       const result = await adminApi.toggleSkillActive(skill.id, !skill.is_active)
       toast.success(result.is_active ? t("skillEnabled") : t("skillDisabled"))
+      await loadSkills()
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, tError))
+    }
+  }
+
+  // --- Platform switch ---
+  const handleTogglePlatform = async (skill: AdminSkillInfo) => {
+    try {
+      const result = await adminApi.setSkillPlatformEnabled(skill.id, skill.platform_enabled === false)
+      toast.success(result.platform_enabled ? t("platformEnabledToast") : t("platformDisabledToast"))
       await loadSkills()
     } catch (err: unknown) {
       toast.error(getErrorMessage(err, tError))
@@ -282,6 +295,11 @@ export function AdminSkills() {
                         {t("inactive")}
                       </Badge>
                     )}
+                    {skill.platform_enabled === false && (
+                      <Badge variant="outline" className="ml-1 border-red-500/40 text-red-600 dark:text-red-400">
+                        {t("platformDisabled")}
+                      </Badge>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-right">
                     <DropdownMenu>
@@ -298,6 +316,14 @@ export function AdminSkills() {
                         <DropdownMenuItem onClick={() => handleToggleActive(skill)}>
                           <Power className="mr-2 h-4 w-4" />
                           {skill.is_active ? tc("disable") : tc("enable")}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handleTogglePlatform(skill)}>
+                          {skill.platform_enabled === false ? (
+                            <ShieldCheck className="mr-2 h-4 w-4" />
+                          ) : (
+                            <ShieldBan className="mr-2 h-4 w-4" />
+                          )}
+                          {skill.platform_enabled === false ? t("platformEnable") : t("platformDisable")}
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
