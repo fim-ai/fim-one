@@ -25,13 +25,70 @@ MAX_ARTIFACTS_TOTAL = int(os.environ.get("MAX_ARTIFACTS_TOTAL", str(50 * 1024 * 
 _NON_ARTIFACT_PREFIXES = ("tool_result_", "transcript_", "HANDOFF_")
 
 
-_FALLBACK_MIMES: dict[str, str] = {
+# Types a minimal container's ``mimetypes`` table may not know (a slim
+# image has no /etc/mime.types, and Python's built-in table lacks the
+# Office Open XML types).
+FALLBACK_MIMES: dict[str, str] = {
     ".md": "text/markdown",
     ".yaml": "text/yaml",
     ".yml": "text/yaml",
     ".toml": "application/toml",
     ".csv": "text/csv",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".html": "text/html",
+    ".htm": "text/html",
+    ".pdf": "application/pdf",
 }
+# Kept for importers of the old name.
+_FALLBACK_MIMES = FALLBACK_MIMES
+
+#: How a deliverable is shown in the browser, by extension.
+#: ``document`` / ``spreadsheet`` / ``presentation``: converted on the server
+#: to Markdown; ``html``: an isolated frame; ``image``: shown as is
+#: (charts are PNG or SVG images); anything else: text or download only.
+_KINDS: dict[str, str] = {
+    ".docx": "document",
+    ".xlsx": "spreadsheet",
+    ".pptx": "presentation",
+    ".html": "html",
+    ".htm": "html",
+    ".png": "image",
+    ".jpg": "image",
+    ".jpeg": "image",
+    ".gif": "image",
+    ".webp": "image",
+    ".svg": "image",
+    ".pdf": "pdf",
+}
+
+#: Kinds with a server-side preview (``GET …/artifacts/{id}/preview``).
+PREVIEW_KINDS = frozenset({"document", "spreadsheet", "presentation", "html", "image"})
+
+
+def artifact_kind(name: str, mime_type: str = "") -> str:
+    """The kind of a file for preview: see :data:`_KINDS`; else ``text`` or ``file``."""
+    kind = _KINDS.get(Path(name).suffix.lower())
+    if kind:
+        return kind
+    if mime_type.startswith("text/") or mime_type == "application/json":
+        return "text"
+    return "file"
+
+
+def guess_mime(path: str | Path) -> str:
+    """The media type of a file name, with :data:`FALLBACK_MIMES` for what ``mimetypes`` misses."""
+    suffix = Path(path).suffix.lower()
+    if suffix in FALLBACK_MIMES and suffix in (".docx", ".xlsx", ".pptx", ".svg"):
+        return FALLBACK_MIMES[suffix]
+    mime, _ = mimetypes.guess_type(str(path))
+    if mime:
+        return mime
+    return FALLBACK_MIMES.get(suffix, "application/octet-stream")
 
 
 def file_sha256(path: Path) -> str:
@@ -47,10 +104,19 @@ def file_sha256(path: Path) -> str:
 
 def _guess_mime(path: Path) -> str:
     """Guess MIME type from file extension."""
-    mime, _ = mimetypes.guess_type(str(path))
-    if mime:
-        return mime
-    return _FALLBACK_MIMES.get(path.suffix.lower(), "application/octet-stream")
+    return guess_mime(path)
+
+
+def stored_bytes(artifacts_dir: Path) -> int:
+    """The total size of the files in a conversation's artifact directory."""
+    total = 0
+    try:
+        for entry in artifacts_dir.iterdir():
+            if entry.is_file() and not entry.is_symlink():
+                total += entry.stat().st_size
+    except OSError:
+        return total
+    return total
 
 
 def list_file_names(directory: Path) -> set[str]:
@@ -89,6 +155,8 @@ def scan_new_files(directory: Path, before: set[str], artifacts_dir: Path) -> li
 
     artifacts_dir.mkdir(parents=True, exist_ok=True)
     artifacts: list[Artifact] = []
+    # What the conversation already holds counts toward MAX_ARTIFACTS_TOTAL.
+    used = stored_bytes(artifacts_dir)
 
     for filename in sorted(new_files):
         if filename.startswith(_NON_ARTIFACT_PREFIXES):
@@ -97,12 +165,16 @@ def scan_new_files(directory: Path, before: set[str], artifacts_dir: Path) -> li
         artifact_id = uuid.uuid4().hex[:12]
         stored_name = f"{artifact_id}_{filename}"
         dest = artifacts_dir / stored_name
+        room = min(MAX_ARTIFACT_SIZE, MAX_ARTIFACTS_TOTAL - used)
+        if room <= 0:
+            break
         try:
-            size = safe_fs.copy_to(root, (*parts, filename), dest, max_bytes=MAX_ARTIFACT_SIZE)
+            size = safe_fs.copy_to(root, (*parts, filename), dest, max_bytes=room)
         except OSError:
             continue
         if size is None:
             continue
+        used += size
 
         # Build path relative to the uploads root (3 levels up from artifacts_dir:
         # uploads / conversations / {id} / artifacts).
