@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import contextlib
 import json
 import os
 import uuid
@@ -36,8 +37,12 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import event, func, select, update
-from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 import fim_one.db.models  # noqa: F401
 from fim_one.db import get_session
@@ -50,6 +55,8 @@ from fim_one.web.app import validation_error_handler
 from fim_one.web.auth import get_current_user
 from fim_one.web.exceptions import AppError
 from fim_one.web.services import verification_codes
+
+from .migration_db import own_pg_database
 
 _PG = os.environ.get("FIM_TEST_PG_URL")
 _BACKENDS = ["sqlite", pytest.param("postgresql", marks=pytest.mark.skipif(not _PG, reason="FIM_TEST_PG_URL not set"))]
@@ -119,12 +126,13 @@ async def env(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytes
             cursor.execute("PRAGMA busy_timeout=30000")
             cursor.close()
     else:
-        url = make_url(_PG or "").set(drivername="postgresql+asyncpg")
+        # A database of its own, dropped after the engine is disposed.
+        stack = contextlib.ExitStack()
+        request.addfinalizer(stack.close)
+        url = stack.enter_context(own_pg_database("pll")).set(drivername="postgresql+asyncpg")
         engine = create_async_engine(url, pool_size=20, max_overflow=40)
 
     async with engine.begin() as conn:
-        if request.param == "postgresql":
-            await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
 
@@ -177,9 +185,6 @@ async def env(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytes
 
         monkeypatch.setattr(auth_api, "send_verification_email", _send)
         yield e
-    if request.param == "postgresql":
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
 
 
