@@ -68,6 +68,7 @@ from fim_one.db.models.conversation_event import ConversationEvent
 from fim_one.db.models.database_schema import DatabaseSchema
 from fim_one.db.models.email_verification import EmailVerification
 from fim_one.db.models.embed import EmbedGrant, EmbedKey
+from fim_one.db.models.org_token import OrgToken
 from fim_one.db.models.eval import EvalCase, EvalCaseResult, EvalDataset, EvalRun
 from fim_one.db.models.kb_overview import KBOverview
 from fim_one.db.models.kb_retrieval_event import KBRetrievalEvent
@@ -540,6 +541,12 @@ async def purge_user_data(db: AsyncSession, user_id: str) -> PurgedUser:
     await db.execute(
         update(EmbedKey).where(EmbedKey.created_by == user_id).values(created_by=None)
     )
+    # Organization tokens the user created stay with their organization; a
+    # token acting through this account goes with it.
+    await db.execute(
+        update(OrgToken).where(OrgToken.created_by == user_id).values(created_by=None)
+    )
+    await db.execute(delete(OrgToken).where(OrgToken.service_user_id == user_id))
     await db.execute(
         delete(ResourceSubscription).where(ResourceSubscription.user_id == user_id)
     )

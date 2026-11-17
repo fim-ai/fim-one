@@ -289,5 +289,15 @@
   "page_context_unsupported": "Page details can only be sent to the ReAct mode.",
   "page_context_embed_only": "Page details can only be sent by the embedded chat.",
   "embed_signup_paid_only": "This instance sells access by plan, so an embed key cannot create accounts. Create the accounts and give them a plan first.",
-  "embed_key_config_changed": "The key's agents or origins changed since you opened it. Open it again before allowing accounts."
+  "embed_key_config_changed": "The key's agents or origins changed since you opened it. Open it again before allowing accounts.",
+  "org_token_not_found": "Organization token not found.",
+  "org_token_invalid": "The organization token is invalid or switched off.",
+  "org_token_route_denied": "An organization token can only call the chat and conversation routes.",
+  "org_token_agents_invalid": "Only agents shared in this organization, and open to the token's department, can be chosen: {agent_ids}",
+  "org_token_limit_too_high": "The limit can be at most {max}.",
+  "org_token_rate_limited": "Too many requests for this organization token. Try again later.",
+  "org_token_concurrency_limited": "Too many requests at once for this organization token.",
+  "org_token_keep_running_unsupported": "An organization token's turn ends with its request; keep running is not available.",
+  "org_token_account_locked": "This account belongs to an organization token. Change the token instead.",
+  "org_token_unit_out_of_reach": "You can place a token only in your own department or one below it."
 }

@@ -52,6 +52,7 @@ __all__ = [
     "MEMBERS_MANAGE",
     "MODELS_MANAGE",
     "ORG_SETTINGS",
+    "ORG_TOKENS_MANAGE",
     "RESOURCES_PUBLISH",
     "RESOURCES_UNPUBLISH",
     "REVIEWS_MANAGE",
@@ -97,6 +98,8 @@ IDENTITY_PROVIDERS_MANAGE = "identity_providers.manage"
 CHANNELS_MANAGE = "channels.manage"
 #: Create, change and delete the organization's embed keys.
 EMBED_KEYS_MANAGE = "embed_keys.manage"
+#: Create, change, rotate and delete the organization's tokens.
+ORG_TOKENS_MANAGE = "org_tokens.manage"
 
 #: Every permission point, in the order the interface lists them.
 ALL_PERMISSIONS: tuple[str, ...] = (
@@ -117,6 +120,7 @@ ALL_PERMISSIONS: tuple[str, ...] = (
     IDENTITY_PROVIDERS_MANAGE,
     CHANNELS_MANAGE,
     EMBED_KEYS_MANAGE,
+    ORG_TOKENS_MANAGE,
 )
 
 _ADMIN = frozenset(ALL_PERMISSIONS)

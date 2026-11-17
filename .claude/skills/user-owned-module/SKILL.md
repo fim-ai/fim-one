@@ -72,6 +72,7 @@ Rows that are not reached by the ORM cascade and are deleted explicitly:
 | embed grants | `embed_grants` of the account (the host system's id for the person) | `DELETE`, and `ON DELETE CASCADE` from `users` |
 | workspace and group members | `org_unit_members` of the account | `DELETE`, and `ON DELETE CASCADE` from `users` |
 | embed keys | `embed_keys.created_by` of keys the user created (the key stays with its organization) | `UPDATE … SET created_by = NULL`, and `ON DELETE SET NULL` |
+| organization tokens | `org_tokens.created_by` of tokens the user created (the token stays with its organization); `org_tokens` acting through the account (`service_user_id`) | `UPDATE … SET created_by = NULL` / `DELETE`, and `ON DELETE SET NULL` / `CASCADE` |
 | OAuth tokens | `oauth_tokens` of the user, and every user's for the connectors and MCP servers the user owned (named by `resource_id`, no foreign key) | `DELETE`, and `ON DELETE CASCADE` from `users` |
 
 ## Tables that keep their rows

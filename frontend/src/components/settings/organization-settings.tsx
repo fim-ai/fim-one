@@ -27,6 +27,7 @@ import {
   Server,
   Fingerprint,
   AppWindow,
+  KeyRound,
   Cpu,
   FolderTree,
 } from "lucide-react"
@@ -35,6 +36,7 @@ import { OrgAssetUsageSheet } from "@/components/settings/org-asset-usage-sheet"
 import { OrgMcpHubSheet } from "@/components/settings/org-mcp-hub-sheet"
 import { OrgIdentityProvidersSheet } from "@/components/settings/org-identity-providers-sheet"
 import { OrgEmbedKeysSheet } from "@/components/settings/org-embed-keys-sheet"
+import { OrgTokensSheet } from "@/components/settings/org-tokens-sheet"
 import { OrgReviewWebhookSheet } from "@/components/settings/org-review-webhook-sheet"
 import {
   DepartmentsPanel,
@@ -1306,10 +1308,11 @@ interface OrgCardProps {
   onManageIdentityProviders: (org: UserOrg) => void
   onManageModelLimits: (org: UserOrg) => void
   onManageEmbedKeys: (org: UserOrg) => void
+  onManageOrgTokens: (org: UserOrg) => void
   onManageReviewWebhook: (org: UserOrg) => void
 }
 
-function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageReviews, onViewReviewHistory, onViewAuditLog, onViewAssetUsage, onViewMcpHub, onManageIdentityProviders, onManageModelLimits, onManageEmbedKeys, onManageReviewWebhook }: OrgCardProps) {
+function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageReviews, onViewReviewHistory, onViewAuditLog, onViewAssetUsage, onViewMcpHub, onManageIdentityProviders, onManageModelLimits, onManageEmbedKeys, onManageReviewWebhook, onManageOrgTokens }: OrgCardProps) {
   const t = useTranslations("organizations")
   const tc = useTranslations("common")
 
@@ -1476,6 +1479,12 @@ function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageRevi
               {t("embedKeys")}
             </DropdownMenuItem>
           )}
+          {orgCan(org, "org_tokens.manage") && (
+            <DropdownMenuItem onClick={() => onManageOrgTokens(org)}>
+              <KeyRound className="mr-2 h-4 w-4" />
+              {t("orgTokens")}
+            </DropdownMenuItem>
+          )}
           {orgCan(org, "org.settings") && (
             <DropdownMenuItem onClick={() => onEdit(org)}>
               <Settings className="mr-2 h-4 w-4" />
@@ -1542,6 +1551,7 @@ export function OrganizationSettings() {
   const [identityTarget, setIdentityTarget] = useState<UserOrg | null>(null)
   const [modelLimitsTarget, setModelLimitsTarget] = useState<UserOrg | null>(null)
   const [embedTarget, setEmbedTarget] = useState<UserOrg | null>(null)
+  const [orgTokensTarget, setOrgTokensTarget] = useState<UserOrg | null>(null)
   const [reviewWebhookTarget, setReviewWebhookTarget] = useState<UserOrg | null>(null)
 
   const loadOrgs = useCallback(async () => {
@@ -1657,6 +1667,7 @@ export function OrganizationSettings() {
               onManageIdentityProviders={setIdentityTarget}
               onManageModelLimits={setModelLimitsTarget}
               onManageEmbedKeys={setEmbedTarget}
+              onManageOrgTokens={setOrgTokensTarget}
               onManageReviewWebhook={setReviewWebhookTarget}
             />
           ))}
@@ -1785,6 +1796,13 @@ export function OrganizationSettings() {
         open={embedTarget !== null}
         onClose={() => setEmbedTarget(null)}
         org={embedTarget}
+      />
+
+      {/* Organization tokens sheet */}
+      <OrgTokensSheet
+        open={orgTokensTarget !== null}
+        onClose={() => setOrgTokensTarget(null)}
+        org={orgTokensTarget}
       />
 
       {/* Review webhook sheet */}

@@ -33,6 +33,7 @@ from fim_one.db.models.embed import EmbedGrant, EmbedKey
 from fim_one.db.models.identity import EMBED_PROVIDER_TYPE, ExternalIdentity, IdentityProvider
 from fim_one.db.models.organization import Organization, OrgUnitGrant
 from fim_one.web.api.oauth import _require_session_user
+from fim_one.web.api.org_tokens import ManagerReach, manager_reach
 from fim_one.core import org_permissions as perms
 from fim_one.web.auth import require_org_permission
 from fim_one.web.embed import MAX_AGENTS, MAX_ALLOWED_ORIGINS, new_embed_secret, normalize_origin
@@ -122,14 +123,18 @@ def _bindable_clause(org_id: str) -> Any:
     )
 
 
-async def _checked_agents(db: AsyncSession, org_id: str, agent_ids: list[str]) -> list[str]:
+async def _checked_agents(
+    db: AsyncSession, org_id: str, agent_ids: list[str], reach: ManagerReach
+) -> list[str]:
     wanted = list(dict.fromkeys(a.strip() for a in agent_ids if a.strip()))
     if not wanted:
         raise AppError("embed_key_agents_invalid", status_code=422)
     found = set(
         (
             await db.execute(
-                select(Agent.id).where(Agent.id.in_(wanted), _bindable_clause(org_id))
+                select(Agent.id).where(
+                    Agent.id.in_(wanted), _bindable_clause(org_id), reach.agent_clause()
+                )
             )
         ).scalars()
     )
@@ -267,10 +272,11 @@ async def list_bindable_agents(
 ) -> ApiResponse:
     """The agents a key of *org_id* may be bound to."""
     await _authorize(org_id, current_user, db)
+    reach = await manager_reach(org_id, current_user, db)
     rows = (
         await db.execute(
             select(Agent.id, Agent.name, Agent.description)
-            .where(_bindable_clause(org_id))
+            .where(_bindable_clause(org_id), reach.agent_clause())
             .order_by(Agent.name.asc(), Agent.id.asc())
         )
     ).all()
@@ -291,7 +297,9 @@ async def create_embed_key(
         raise AppError("org_not_found", status_code=404)
     if body.allow_signup and not current_user.is_admin:
         raise AppError("embed_key_signup_requires_admin", status_code=403)
-    agent_ids = await _checked_agents(db, body.org_id, body.agent_ids)
+    agent_ids = await _checked_agents(
+        db, body.org_id, body.agent_ids, await manager_reach(body.org_id, current_user, db)
+    )
     origins = _checked_origins(body.allowed_origins)
 
     provider = IdentityProvider(
@@ -360,7 +368,9 @@ async def update_embed_key(
         provider.name = f"Embed: {key.name}"[:100]
     reconfigured = False
     if body.agent_ids is not None:
-        agents = await _checked_agents(db, key.org_id, body.agent_ids)
+        agents = await _checked_agents(
+            db, key.org_id, body.agent_ids, await manager_reach(key.org_id, current_user, db)
+        )
         reconfigured |= sorted(agents) != sorted(key.agent_ids or [])
         key.agent_ids = agents
     if body.allowed_origins is not None:

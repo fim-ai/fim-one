@@ -44,6 +44,7 @@ from .identity import ExternalIdentity, IdentityProvider
 from .oauth_binding import UserOAuthBinding
 from .oauth_token import OAuthToken
 from .organization import Organization, OrgMembership
+from .org_token import OrgToken
 from .sensitive_word import SensitiveWord
 from .skill import Skill
 from .system_setting import SystemSetting
@@ -96,6 +97,7 @@ __all__ = [
     "ModelProviderModel",
     "Organization",
     "OrgMembership",
+    "OrgToken",
     "SchemaColumn",
     "SensitiveWord",
     "Skill",

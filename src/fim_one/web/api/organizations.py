@@ -31,6 +31,7 @@ from fim_one.web.auth import (
 )
 from fim_one.core import org_permissions as perms
 from fim_one.web.exceptions import AppError
+from fim_one.db.models.org_token import OrgToken
 from fim_one.db.models.organization import (
     UNIT_DEPARTMENT,
     OrgMembership,
@@ -41,6 +42,8 @@ from fim_one.db.models.organization import (
 from fim_one.db.models.user import User
 from fim_one.web.platform import MARKET_ORG_ID, is_market_org
 from fim_one.web.api.market import reclaim_org_subscriptions
+from fim_one.web.api.org_tokens import purge_org_token_accounts
+from fim_one.web.org_tokens import refuse_org_token_account
 from fim_one.web.schemas.common import ApiResponse, PaginatedResponse
 
 # ---------------------------------------------------------------------------
@@ -611,6 +614,8 @@ async def delete_org(
     if org_id == MARKET_ORG_ID:
         raise AppError("cannot_delete_market_org", status_code=403)
     await require_org_owner(org_id, current_user, db)
+    # Before the organization is loaded: the accounts' memberships go first.
+    purged = await purge_org_token_accounts(db, org_id)
 
     result = await db.execute(
         select(Organization)
@@ -627,6 +632,8 @@ async def delete_org(
     )
     await db.delete(org)
     await db.commit()
+    for account in purged:
+        account.remove_files()
     return ApiResponse(data={"deleted": org_id})
 
 
@@ -646,7 +653,11 @@ async def list_members(
 
     result = await db.execute(
         select(OrgMembership)
-        .where(OrgMembership.org_id == org_id)
+        .where(
+            OrgMembership.org_id == org_id,
+            # The accounts organization tokens act through are not people.
+            OrgMembership.user_id.not_in(select(OrgToken.service_user_id)),
+        )
         .order_by(OrgMembership.created_at.asc())
     )
     memberships = result.scalars().all()
@@ -786,6 +797,7 @@ async def update_member_role(
 ) -> ApiResponse:
     """Update a member's role. Owner only. Cannot change own role."""
     await require_org_owner(org_id, current_user, db)
+    await refuse_org_token_account(db, user_id)
 
     if user_id == current_user.id:
         raise AppError(
@@ -869,6 +881,7 @@ async def remove_member(
         actor_membership = await require_org_permission(
             org_id, current_user, db, perms.MEMBERS_MANAGE
         )
+        await refuse_org_token_account(db, user_id)
     else:
         # Self-leave — just need to be a member
         actor_membership = await require_org_member(org_id, current_user, db)
@@ -1197,6 +1210,8 @@ async def admin_delete_org(
 
     if org_id == MARKET_ORG_ID:
         raise AppError("cannot_delete_market_org", status_code=403)
+    # Before the organization is loaded: the accounts' memberships go first.
+    purged = await purge_org_token_accounts(db, org_id)
     result = await db.execute(
         select(Organization)
         .options(selectinload(Organization.memberships))
@@ -1216,4 +1231,6 @@ async def admin_delete_org(
     )
     await db.delete(org)
     await db.commit()
+    for account in purged:
+        account.remove_files()
     return ApiResponse(data={"deleted": org_id})

@@ -233,6 +233,16 @@ EMBED_KEY_DELETE = "embed_key.delete"
 AUTH_EMBED_SIGNUP = "auth.embed_signup"
 AUTH_EMBED_SIGNUP_LIMITED = "auth.embed_signup_limited"
 
+# -- Organization tokens -------------------------------------------------------
+# A token a calling system uses to act as an organization. ``org_id`` is the
+# token's organization; the secret is never recorded. Rotating replaces the
+# secret (the old one stops working); deleting also deletes the token's
+# account and its conversations.
+ORG_TOKEN_CREATE = "org_token.create"
+ORG_TOKEN_UPDATE = "org_token.update"
+ORG_TOKEN_ROTATE = "org_token.rotate"
+ORG_TOKEN_DELETE = "org_token.delete"
+
 # -- Channels and credentials -------------------------------------------------
 # No record holds a credential: a config key or a secret field says only
 # that it changed.
