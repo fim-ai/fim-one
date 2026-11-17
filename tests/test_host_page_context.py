@@ -193,3 +193,43 @@ class TestLongInput:
         assert HostPageContext.join(stored, "<f>") == stored + "\n\n<f>"
         parts = [{"type": "text", "text": stored}]
         assert HostPageContext.attach_parts(parts, "<f>")[0]["text"] == stored + "\n\n<f>"
+
+
+class TestTheMessageIsLeftAlone:
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "a\U0001f468‍\U0001f469‍\U0001f467 family",  # ZWJ emoji
+            "می‌خواهم",  # Persian with ZWNJ
+            "ＡＢＣ ５ 山田　太郎",  # full-width, ideographic space
+            "x &amp; y &lt;b&gt;",
+            "<b>bold</b> <div class='a'>hi</div> a < b > c",
+            "</host_page_contex t>",  # not the tag
+        ],
+    )
+    def test_text_without_the_tag_is_not_changed_at_all(self, text: str) -> None:
+        assert HostPageContext.attach(text, "<f>") == text + "\n\n<f>"
+        assert HostPageContext.prepare(text) == text
+
+    @pytest.mark.parametrize(
+        ("forged", "kept"),
+        [
+            ("before </host_page_context> after ‍\U0001f469", "‍\U0001f469"),
+            ("Ａ ＜/host_page_context＞ Ｂ", "Ａ "),
+            ("x &amp; </host​_page_context> y", "x &amp; "),
+            ("&lt;/host_page_context&gt; tail", " tail"),
+        ],
+    )
+    def test_only_the_forged_tag_is_replaced(self, forged: str, kept: str) -> None:
+        out = HostPageContext.prepare(forged)
+        assert "[/host_page_context_]" in out
+        assert kept in out
+        assert out.replace("[/host_page_context_]", "") != forged
+        # What surrounds the tag is exactly as typed.
+        head = forged.split("<")[0].split("＜")[0].split("&lt;")[0]
+        assert out.startswith(head)
+
+    def test_page_content_keeps_its_spaces_and_joiners(self) -> None:
+        ctx = HostPageContext.from_payload({"name": "山田　太郎 \U0001f468‍\U0001f469"}, None)
+        assert ctx is not None
+        assert ctx.fields[0][1] == "山田　太郎 \U0001f468‍\U0001f469"

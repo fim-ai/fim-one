@@ -87,27 +87,110 @@ _TAG_LIKE = re.compile(
     re.IGNORECASE,
 )
 # Zero-width and other invisible format characters, which can split a tag.
-_INVISIBLE = re.compile(r"[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
+# Ignored when looking for tags; left where they are everywhere else.
+_INVISIBLE_CHARS = "\u00ad\u180e\u200b\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2060\u2061\u2062\u2063\u2064\ufeff"
+_INVISIBLE = re.compile(f"[{_INVISIBLE_CHARS}]")
+_ENTITY = re.compile(r"&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});")
+# What needs more than a one-to-one copy to build the view of a text.
+_SPECIAL = re.compile(f"[^\x00-\x7f]|&|[{_INVISIBLE_CHARS}]")
+# A tag-like run in the view is at most this long in the original (entities
+# and invisible characters included); windows overlap by it.
+_WINDOW = 8192
+_OVERLAP = 4096
+
+
+def _cheap_view(text: str) -> str:
+    return unicodedata.normalize("NFKC", html.unescape(_INVISIBLE.sub("", text)))
+
+
+def _mapped_view(text: str) -> tuple[str, list[int], list[int]]:
+    """The view of *text* (invisible characters dropped, entities unescaped,
+    NFKC), with where each view character starts and ends in *text*."""
+    chars: list[str] = []
+    starts: list[int] = []
+    ends: list[int] = []
+    pos = 0
+    for special in _SPECIAL.finditer(text):
+        i = special.start()
+        if i < pos:
+            continue
+        for j in range(pos, i):  # plain ASCII: one to one
+            chars.append(text[j])
+            starts.append(j)
+            ends.append(j + 1)
+        ch = text[i]
+        if ch in _INVISIBLE_CHARS:
+            pos = i + 1
+            continue
+        if ch == "&":
+            m = _ENTITY.match(text, i)
+            if m is not None and html.unescape(m.group(0)) != m.group(0):
+                for c in unicodedata.normalize("NFKC", html.unescape(m.group(0))):
+                    chars.append(c)
+                    starts.append(i)
+                    ends.append(m.end())
+                pos = m.end()
+                continue
+        for c in unicodedata.normalize("NFKC", ch):
+            chars.append(c)
+            starts.append(i)
+            ends.append(i + 1)
+        pos = i + 1
+    for j in range(pos, len(text)):
+        chars.append(text[j])
+        starts.append(j)
+        ends.append(j + 1)
+    return "".join(chars), starts, ends
+
+
+def _tag_spans(text: str) -> list[tuple[int, int, str]]:
+    """``(start, end, slash)`` in *text* of each run that reads as a tag."""
+    spans: list[tuple[int, int, str]] = []
+    step = _WINDOW - _OVERLAP
+    offset = 0
+    while True:
+        window = text[offset : offset + _WINDOW]
+        # Most text has no tag at all: one C-speed look settles it.
+        if _TAG_LIKE.search(_cheap_view(window)):
+            view, starts, ends = _mapped_view(window)
+            for m in _TAG_LIKE.finditer(view):
+                a, b = offset + starts[m.start()], offset + ends[m.end() - 1]
+                if not spans or a >= spans[-1][1]:
+                    spans.append((a, b, m.group(1)))
+        if offset + _WINDOW >= len(text):
+            return spans
+        offset += step
 
 
 def _defuse(text: str) -> str:
     """*text* unable to close the fragment early or open a second one.
 
-    Text with nothing tag-like is returned as it is (less the invisible
-    characters); text with a tag-like run is returned normalized, with each
-    such run made inert.
+    Only a run that reads as the fragment's tag (in any case or spacing,
+    full-width, split by invisible characters, written with entities or with
+    ``-``) is replaced, where it stands, by an inert marker. Everything else
+    is left exactly as it was; text with no such run comes back unchanged.
     """
-    visible = _INVISIBLE.sub("", text)
-    view = unicodedata.normalize("NFKC", html.unescape(visible))
-    if not _TAG_LIKE.search(view):
-        return visible
-    return _TAG_LIKE.sub(lambda m: f"[{m.group(1)}{_TAG}_]", view)
+    spans = _tag_spans(text)
+    if not spans:
+        return text
+    out: list[str] = []
+    pos = 0
+    for a, b, slash in spans:
+        out.append(text[pos:a])
+        out.append(f"[{slash}{_TAG}_]")
+        pos = b
+    out.append(text[pos:])
+    return "".join(out)
+
+
+# Characters page content may not carry: controls other than newline and
+# tab, and the bidirectional overrides and isolates.
+_STRIPPED = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
 
 
 def _clean(text: str) -> str:
-    """*text* with control characters removed and the fragment's tags defused."""
-    kept = "".join(ch for ch in text if ch in "\n\t" or ch.isprintable())
-    return _defuse(kept)
+    """*text* without control characters, and with the fragment's tags defused."""
+    return _defuse(_STRIPPED.sub("", text))
 
 
 def _clip(text: str, limit: int) -> tuple[str, bool]:
