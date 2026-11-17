@@ -70,8 +70,10 @@ class Workflow(UUIDPKMixin, TimestampMixin, Base):
 
     # Offered as a tool on the MCP endpoint (``/api/mcp``) to the callers
     # that can use the workflow. Set by the owner.
+    # The database fills it in (no Python default: an insert that names only
+    # older columns, as migration tests do, stays valid).
     mcp_enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False, server_default=sa.text("FALSE")
+        Boolean, nullable=False, server_default=sa.text("FALSE")
     )
 
     # Optional webhook URL — receives POST on run completion/failure
