@@ -8,7 +8,9 @@ counts the failed attempts since the last one that worked; when it reaches
 count back to 0, and costs no write when it already is 0.
 
 A refusal (no credential, stdio not allowed) is not a connection failure and
-is not reported. Nothing here raises: a count that cannot be written is
+is not reported. Nor is an answer that the request was not accepted (a 4xx,
+401 and 403 included: a credential problem, not an unreachable server);
+only network errors, timeouts and 5xx answers count (:func:`is_unreachable`). Nothing here raises: a count that cannot be written is
 logged and the run goes on.
 """
 
@@ -16,9 +18,10 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from typing import Any
 
-__all__ = ["THRESHOLD_ENV", "failure_threshold", "record_connect_result"]
+__all__ = ["THRESHOLD_ENV", "failure_threshold", "is_unreachable", "record_connect_result"]
 
 logger = logging.getLogger(__name__)
 
@@ -36,14 +39,59 @@ def failure_threshold() -> int:
     return max(1, value)
 
 
-async def record_connect_result(server: Any, *, ok: bool, kind: str | None = None) -> None:
+_CLIENT_ERROR_TEXT = re.compile(r"Client error '(\d{3})")
+
+
+def _status_codes(exc: BaseException) -> list[int]:
+    """HTTP status codes found on *exc*, its causes and the errors grouped in it."""
+    found: list[int] = []
+    seen: set[int] = set()
+    pending: list[BaseException] = [exc]
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        response = getattr(current, "response", None)
+        code = getattr(response, "status_code", None)
+        if isinstance(code, int):
+            found.append(code)
+        for match in _CLIENT_ERROR_TEXT.finditer(str(current)):
+            found.append(int(match.group(1)))
+        if isinstance(current, BaseExceptionGroup):
+            pending.extend(current.exceptions)
+        for linked in (current.__cause__, current.__context__):
+            if linked is not None:
+                pending.append(linked)
+    return found
+
+
+def is_unreachable(exc: BaseException | None) -> bool:
+    """Whether *exc* means the server could not be reached (network, timeout, 5xx).
+
+    An HTTP answer below 500 anywhere in the error (a 401 or 403 for a missing
+    or refused credential, a 404 for a wrong path) means the server answered.
+    """
+    if exc is None:
+        return True
+    codes = _status_codes(exc)
+    return not any(code < 500 for code in codes)
+
+
+async def record_connect_result(
+    server: Any, *, ok: bool, exc: BaseException | None = None
+) -> None:
     """Count a connection attempt to *server* (an ``MCPServer`` row); never raises.
 
-    *kind* is the failure's kind (an exception class name), put in the alert.
+    *exc* is why it failed; one that is not :func:`is_unreachable` is not
+    counted (and does not reset the count either).
     """
     server_id = getattr(server, "id", None)
     if not server_id:
         return
+    if not ok and not is_unreachable(exc):
+        return
+    kind = type(exc).__name__ if exc is not None else None
     failures = getattr(server, "connect_failures", 0)
     if ok and not (isinstance(failures, int) and failures > 0):
         return

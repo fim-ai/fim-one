@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from .client import OAuth2Error, TokenSet, new_pkce_pair, refresh_tokens, revoke_token
 from .config import OAuthClientConfig
@@ -46,7 +46,9 @@ __all__ = [
     "TokenStatus",
     "authorized_resource_ids",
     "begin_flow",
+    "forget_if_retargeted",
     "forget_resource",
+    "oauth_target",
     "revoke",
     "save_tokens",
     "state_hash",
@@ -135,19 +137,24 @@ async def take_flow(db: AsyncSession, *, user_id: str, state: str) -> tuple[OAut
 
     if not state or len(state) > 200:
         raise FlowError("oauth_state_invalid")
-    result = await db.execute(
-        select(OAuthToken).where(OAuthToken.flow_state_hash == state_hash(state))
-    )
+    hashed = state_hash(state)
+    result = await db.execute(select(OAuthToken).where(OAuthToken.flow_state_hash == hashed))
     row = result.scalar_one_or_none()
     if row is None or not secrets.compare_digest(row.user_id.encode(), user_id.encode()):
         raise FlowError("oauth_state_invalid")
     verifier = row.flow_verifier or ""
     expires = _aware(row.flow_expires_at)
-    row.flow_state_hash = None
-    row.flow_verifier = None
-    row.flow_expires_at = None
+    # Taken by a conditional update: of two callbacks with the same state,
+    # only the one whose update finds it still there goes on.
+    taken = await db.execute(
+        update(OAuthToken)
+        .where(OAuthToken.id == row.id, OAuthToken.flow_state_hash == hashed)
+        .values(flow_state_hash=None, flow_verifier=None, flow_expires_at=None)
+        .execution_options(synchronize_session=False)
+    )
+    if getattr(taken, "rowcount", 0) != 1:
+        raise FlowError("oauth_state_invalid")
     if not verifier or expires is None or expires <= datetime.now(UTC):
-        await db.flush()
         raise FlowError("oauth_state_expired")
     return row, verifier
 
@@ -308,3 +315,43 @@ async def forget_resource(db: AsyncSession, resource_type: str, resource_id: str
             OAuthToken.resource_type == resource_type, OAuthToken.resource_id == resource_id
         )
     )
+
+
+def oauth_target(resource_type: str, resource: Any) -> tuple[Any, ...]:
+    """What a resource's tokens were issued for: the address, the auth type, the client.
+
+    Two values that differ mean the tokens would go somewhere else, or were
+    issued to another client: :func:`forget_if_retargeted` drops them.
+    """
+    cfg = OAuthClientConfig.from_stored(getattr(resource, "oauth_config", None))
+    client = (
+        cfg.client_id,
+        cfg.authorization_endpoint,
+        cfg.token_endpoint,
+        cfg.resource,
+        (cfg.issuer or "").rstrip("/") or None,
+    )
+    if resource_type == "mcp_server":
+        address: tuple[Any, ...] = (
+            getattr(resource, "url", None),
+            getattr(resource, "transport", None),
+        )
+    else:
+        address = (getattr(resource, "base_url", None),)
+    return (*address, getattr(resource, "auth_type", None) or "none", *client)
+
+
+async def forget_if_retargeted(
+    db: AsyncSession, resource_type: str, resource: Any, before: tuple[Any, ...]
+) -> bool:
+    """Drop every user's tokens for *resource* when :func:`oauth_target` moved from *before*.
+
+    Every path that changes a connector or an MCP server (the forms, the
+    builder tools, the AI builder) calls this after applying its change, so
+    that no token goes to an address or a client other than the one it was
+    issued for. The caller commits. Returns whether tokens were dropped.
+    """
+    if oauth_target(resource_type, resource) == before:
+        return False
+    await forget_resource(db, resource_type, resource.id)
+    return True

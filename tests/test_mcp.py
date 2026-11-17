@@ -308,9 +308,12 @@ class TestMCPClient:
                 *,
                 headers: dict[str, str] | None = None,
                 timeout: object = None,
+                trust_env: bool = True,
             ) -> None:
                 self.headers = headers or {}
                 self.timeout = timeout
+                # No proxy from the environment (it would receive the headers).
+                assert trust_env is False
 
             async def __aenter__(self) -> _AsyncClient:
                 return self

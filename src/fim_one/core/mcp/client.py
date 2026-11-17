@@ -28,6 +28,30 @@ def _loggable_url(url: str) -> str:
     return strip_url_secrets(url) or ""
 
 
+def _no_proxy_client(
+    headers: dict[str, str] | None = None,
+    timeout: Any = None,
+    auth: Any = None,
+) -> Any:
+    """An HTTP client for the SSE transport that reads no proxy from the environment.
+
+    The SDK's default client honours ``HTTP(S)_PROXY`` and the operating
+    system's proxy settings, which would hand the request (and the credential
+    in its headers) to the proxy instead of the checked address.
+    """
+    import httpx2
+
+    kwargs: dict[str, Any] = {
+        "timeout": timeout if timeout is not None else httpx2.Timeout(30.0, read=300.0),
+        "trust_env": False,
+    }
+    if headers is not None:
+        kwargs["headers"] = headers
+    if auth is not None:
+        kwargs["auth"] = auth
+    return httpx2.AsyncClient(**kwargs)
+
+
 def _tool_def_from_mcp(tool: Any) -> dict[str, Any]:
     """Build the adapter's tool dict from an MCP ``Tool``.
 
@@ -375,7 +399,7 @@ class MCPClient:
         previous = self._sessions.get(name)
         try:
             read, write = await self._exit_stack.enter_async_context(
-                sse_client(url, headers=headers or {})
+                sse_client(url, headers=headers or {}, httpx_client_factory=_no_proxy_client)
             )
             session: ClientSession = await self._exit_stack.enter_async_context(
                 ClientSession(read, write)
@@ -457,9 +481,12 @@ class MCPClient:
         # (30s default, 300s read) now live on an httpx2 client, which
         # we own for the life of the connection. The transport does not
         # close a client it was given.
+        # No proxy from the environment: it would receive the request, and the
+        # credential in its headers, in place of the checked address.
         http_client = httpx2.AsyncClient(
             headers=headers or {},
             timeout=httpx2.Timeout(30.0, read=300.0),
+            trust_env=False,
         )
         mark = self._exit_stack.mark()
         previous = self._sessions.get(name)

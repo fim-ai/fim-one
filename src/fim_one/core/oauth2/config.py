@@ -10,7 +10,10 @@
   ``client_secret_post`` or ``none`` (a public client, PKCE only);
 - ``resource``: the RFC 8707 resource indicator sent with the authorization
   and token requests (an MCP server's URL);
-- ``issuer``: the authorization server the endpoints were discovered from.
+- ``issuer``: the authorization server the endpoints were discovered from,
+  or that the owner typed in; a callback's ``iss`` must match it;
+- ``iss_supported``: the server's metadata says its answers carry ``iss``
+  (RFC 9207), so a callback without one is refused.
 
 An MCP server may leave the endpoints and the client empty: they are
 discovered and, where the authorization server allows it, registered the
@@ -28,17 +31,33 @@ __all__ = [
     "AUTH_METHODS",
     "OAuthClientConfig",
     "check_endpoint",
+    "is_loopback_host",
     "public_view",
+    "same_issuer",
 ]
 
 AUTH_METHODS = ("client_secret_basic", "client_secret_post", "none")
 _MAX_FIELD = 2000
 
 
+_LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def is_loopback_host(host: str | None) -> bool:
+    """Whether *host* is this machine, the one place plain http is accepted."""
+    return (host or "").lower().strip("[]") in _LOOPBACK
+
+
+def same_issuer(a: str | None, b: str | None) -> bool:
+    """Whether two issuer identifiers name the same server (a trailing slash aside)."""
+    return bool(a) and bool(b) and (a or "").rstrip("/") == (b or "").rstrip("/")
+
+
 def check_endpoint(url: str | None, what: str) -> str | None:
     """*url* stripped, or ``None`` when blank; :class:`ValueError` when it is not usable.
 
-    An endpoint must be an http(s) address with a host and no user-info or
+    An endpoint must be an https address (plain http only on this machine:
+    ``localhost``, ``127.0.0.1``, ``::1``) with a host and no user-info or
     fragment. Whether its host may be reached is decided when it is called
     (the SSRF-safe client).
     """
@@ -52,6 +71,8 @@ def check_endpoint(url: str | None, what: str) -> str | None:
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ValueError(f"{what} must be an http or https address")
+    if parsed.scheme == "http" and not is_loopback_host(parsed.hostname):
+        raise ValueError(f"{what} must be an https address")
     if parsed.username or parsed.password:
         raise ValueError(f"{what} may not carry user credentials")
     if parsed.fragment:
@@ -77,6 +98,7 @@ class OAuthClientConfig:
     token_endpoint_auth_method: str | None = None
     resource: str | None = None
     issuer: str | None = None
+    iss_supported: bool = False
     registered: bool = False
 
     @classmethod
@@ -95,6 +117,7 @@ class OAuthClientConfig:
             token_endpoint_auth_method=method if method in AUTH_METHODS else None,
             resource=_text(value.get("resource")),
             issuer=_text(value.get("issuer")),
+            iss_supported=bool(value.get("iss_supported")),
             registered=bool(value.get("registered")),
         )
 
@@ -131,7 +154,14 @@ class OAuthClientConfig:
             scope=_text(value.get("scope")),
             token_endpoint_auth_method=method,
             resource=before.resource,
-            issuer=before.issuer,
+            # Typed in for a connector; an MCP server's is discovered, and its
+            # form does not send one.
+            issuer=(
+                check_endpoint(value.get("issuer"), "issuer")
+                if "issuer" in value
+                else before.issuer
+            ),
+            iss_supported=before.iss_supported if "issuer" not in value else False,
             registered=registered,
         )
 
@@ -153,6 +183,8 @@ class OAuthClientConfig:
         }
         if self.registered:
             stored["registered"] = True
+        if self.iss_supported:
+            stored["iss_supported"] = True
         return stored
 
     @property
@@ -179,4 +211,5 @@ def public_view(value: Any) -> dict[str, Any] | None:
     view.pop("client_secret", None)
     view["has_client_secret"] = bool(cfg.client_secret)
     view["registered"] = cfg.registered
+    view["iss_supported"] = cfg.iss_supported
     return view

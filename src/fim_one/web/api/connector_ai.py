@@ -676,16 +676,23 @@ async def ai_refine_action(
                 deleted.append(action_id)
 
             elif op == "update_connector":
+                from fim_one.core.oauth2.store import forget_if_retargeted, oauth_target
+
                 data = op_item.get("data", {})
                 connector_updatable = {
                     "name", "icon", "description", "base_url",
                     "auth_type", "auth_config",
                 }
+                target_before = oauth_target("connector", connector)
                 for field, value in data.items():
                     if field in connector_updatable:
                         setattr(connector, field, value)
                         if field == "auth_config":
                             auth_config_replaced = True
+                if (connector.auth_type or "none") != "oauth2":
+                    connector.oauth_config = None
+                # Users' OAuth tokens are not sent to another address or client.
+                await forget_if_retargeted(db, "connector", connector, target_before)
                 await db.flush()
                 connector_changed = True
 

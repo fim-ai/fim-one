@@ -24,7 +24,7 @@ from typing import Any
 from urllib.parse import urljoin, urlparse, urlunparse
 
 from .client import OAuth2Error, get_json, post_json
-from .config import OAuthClientConfig, check_endpoint
+from .config import OAuthClientConfig, check_endpoint, same_issuer
 
 __all__ = ["canonical_resource", "discover_mcp_client", "register_client"]
 
@@ -66,7 +66,7 @@ async def _protected_resource_metadata(server_url: str) -> dict[str, Any] | None
             _INITIALIZE,
             headers={"Accept": "application/json, text/event-stream"},
         )
-    except OAuth2Error:
+    except (OAuth2Error, ValueError):
         status, headers = 0, {}
     if status == 401:
         match = _RESOURCE_METADATA.search(headers.get("www-authenticate", ""))
@@ -78,9 +78,16 @@ async def _protected_resource_metadata(server_url: str) -> dict[str, Any] | None
         candidates.append(f"{origin}/.well-known/oauth-protected-resource{path}")
     candidates.append(f"{origin}/.well-known/oauth-protected-resource")
     for candidate in dict.fromkeys(candidates):
-        if check_endpoint(candidate, "resource metadata") is None:
+        try:
+            if check_endpoint(candidate, "resource metadata") is None:
+                continue
+        except ValueError:
+            # Plain http away from this machine: not asked.
             continue
-        status, body, _ = await get_json(candidate)
+        try:
+            status, body, _ = await get_json(candidate)
+        except OAuth2Error:
+            continue
         if status == 200 and body is not None:
             return body
     return None
@@ -102,9 +109,23 @@ def _as_metadata_candidates(issuer: str) -> list[str]:
 
 
 async def _authorization_server_metadata(issuer: str) -> dict[str, Any] | None:
+    """The metadata *issuer* publishes about itself.
+
+    RFC 8414 3.3: the ``issuer`` in the document must be the one it was
+    fetched for. A document naming another server is refused (a server that
+    lends its metadata to another is a mix-up in the making).
+    """
     for candidate in _as_metadata_candidates(issuer):
-        status, body, _ = await get_json(candidate)
+        try:
+            status, body, _ = await get_json(candidate)
+        except OAuth2Error:
+            continue
         if status == 200 and body is not None:
+            if not same_issuer(body.get("issuer") if isinstance(body.get("issuer"), str) else None, issuer):
+                raise OAuth2Error(
+                    "oauth_discovery_failed",
+                    "the authorization server metadata names another issuer",
+                )
             return body
     return None
 
@@ -143,7 +164,10 @@ async def discover_mcp_client(server_url: str, cfg: OAuthClientConfig) -> tuple[
             resource = named
     if issuer is None:
         issuer = _origin(server_url)
-    check_endpoint(issuer, "authorization server")
+    try:
+        check_endpoint(issuer, "authorization server")
+    except ValueError as exc:
+        raise OAuth2Error("oauth_discovery_failed", str(exc)) from exc
 
     metadata = await _authorization_server_metadata(issuer)
     if metadata is None:
@@ -169,6 +193,7 @@ async def discover_mcp_client(server_url: str, cfg: OAuthClientConfig) -> tuple[
         revocation_endpoint=cfg.revocation_endpoint or _endpoint(metadata, "revocation_endpoint"),
         resource=resource,
         issuer=metadata.get("issuer") if isinstance(metadata.get("issuer"), str) else issuer,
+        iss_supported=metadata.get("authorization_response_iss_parameter_supported") is True,
     )
     if not cfg.scope and prm is not None:
         scopes = prm.get("scopes_supported")

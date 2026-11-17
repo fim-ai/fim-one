@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fim_one.core.audit import actions
 from fim_one.core.oauth2 import OAuth2Error, OAuthClientConfig
 from fim_one.core.oauth2.client import authorization_url, exchange_code
+from fim_one.core.oauth2.config import same_issuer
 from fim_one.core.oauth2.discovery import canonical_resource, discover_mcp_client, register_client
 from fim_one.core.oauth2.store import (
     FlowError,
@@ -189,7 +190,12 @@ async def finish_authorization(
             detail="The authorization was not granted.",
             detail_args={"reason": (body.error or "")[:100]},
         )
-    if body.iss and cfg.issuer and body.iss.rstrip("/") != cfg.issuer.rstrip("/"):
+    # RFC 9207: the answer names the server that issued the code. A server
+    # that says it always does, answering without, is refused; so is one
+    # naming another server than the one this flow was started at.
+    if body.iss is None and cfg.iss_supported:
+        raise AppError("oauth_issuer_mismatch", status_code=400)
+    if body.iss is not None and cfg.issuer and not same_issuer(body.iss, cfg.issuer):
         raise AppError("oauth_issuer_mismatch", status_code=400)
     try:
         tokens = await exchange_code(

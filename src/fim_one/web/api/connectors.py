@@ -189,16 +189,6 @@ def _portable_oauth_config(value: Any) -> dict[str, Any] | None:
     return cfg.with_updates(client_secret=None, registered=False).to_stored() or None
 
 
-def _oauth_client_changed(before: Any, after: Any) -> bool:
-    a = OAuthClientConfig.from_stored(before)
-    b = OAuthClientConfig.from_stored(after)
-    return (a.client_id, a.token_endpoint, a.authorization_endpoint) != (
-        b.client_id,
-        b.token_endpoint,
-        b.authorization_endpoint,
-    )
-
-
 async def _upsert_default_credential(
     connector_id: str, cred_blob: dict[str, Any], db: AsyncSession
 ) -> None:
@@ -588,8 +578,7 @@ async def update_connector(
             await _upsert_default_credential(connector_id, cred_blob, db)
             secrets_replaced.append("default_credential")
 
-    # The OAuth client. Tokens are bound to the client and the service they
-    # were issued for: changing either forgets every user's.
+    # The OAuth client (stored encrypted, the secret kept when left out).
     new_auth = update_data.get("auth_type") or connector.auth_type
     previous_oauth = connector.oauth_config
     if new_auth != "oauth2":
@@ -601,26 +590,18 @@ async def update_connector(
         )
     if "oauth_config" in update_data and update_data["oauth_config"] != previous_oauth:
         secrets_replaced.append("oauth_config")
-    forget_tokens = (
-        new_auth != connector.auth_type
-        or ("base_url" in update_data and update_data["base_url"] != connector.base_url)
-        or (
-            "oauth_config" in update_data
-            and _oauth_client_changed(previous_oauth, update_data["oauth_config"])
-        )
-    )
-    if forget_tokens:
-        from fim_one.core.oauth2.store import forget_resource
-
-        await forget_resource(db, "connector", connector.id)
-
     # Handle allow_fallback separately (it's a direct column, not JSON)
     allow_fallback = update_data.pop("allow_fallback", None)
     if allow_fallback is not None:
         connector.allow_fallback = allow_fallback
 
+    from fim_one.core.oauth2.store import forget_if_retargeted, oauth_target
+
+    # Tokens are bound to the service and the client they were issued for.
+    target_before = oauth_target("connector", connector)
     for field, value in update_data.items():
         setattr(connector, field, value)
+    await forget_if_retargeted(db, "connector", connector, target_before)
 
     # Explicitly mark JSON columns as modified so SQLAlchemy flushes them
     # even when the dict content changes without an object identity change.
@@ -1325,7 +1306,8 @@ async def export_connectors(
         .options(selectinload(Connector.actions))
         .order_by(Connector.created_at)
     )
-    if body.connector_ids:
+    if body.connector_ids is not None:
+        # An empty list exports nothing; leaving the field out exports all.
         wanted = list(dict.fromkeys(body.connector_ids))
         rows = (await db.execute(query.where(Connector.id.in_(wanted)))).scalars().all()
         found = {c.id: c for c in rows}

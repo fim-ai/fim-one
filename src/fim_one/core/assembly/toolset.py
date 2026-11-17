@@ -437,7 +437,7 @@ async def _open_mcp_servers(
             except ToolsetError:
                 raise
             except Exception as exc:
-                await record_connect_result(server, ok=False, kind=type(exc).__name__)
+                await record_connect_result(server, ok=False, exc=exc)
                 raise
             await record_connect_result(server, ok=True)
             adapters = _enabled_tools(server, adapters)

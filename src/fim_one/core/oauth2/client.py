@@ -28,7 +28,7 @@ import httpx
 
 from fim_one.core.security.ssrf import get_safe_async_client
 
-from .config import OAuthClientConfig
+from .config import OAuthClientConfig, is_loopback_host
 
 __all__ = [
     "MAX_RESPONSE_BYTES",
@@ -103,6 +103,13 @@ async def _send(
 ) -> tuple[int, dict[str, str], bytes]:
     """One request: status, the headers kept, and the body read under the limits."""
     sent = {"Accept": "application/json", "Accept-Encoding": "identity", **(headers or {})}
+    parsed = urlparse(url)
+    if parsed.scheme != "https" and not (
+        parsed.scheme == "http" and is_loopback_host(parsed.hostname)
+    ):
+        # Tokens, codes and client secrets travel only encrypted, except to
+        # this machine.
+        raise OAuth2Error("oauth_provider_error", f"{method} {_where(url)}: not an https address")
     try:
         async with asyncio.timeout(REQUEST_DEADLINE_SECONDS):
             async with get_safe_async_client(timeout=_TIMEOUT, follow_redirects=False) as client:

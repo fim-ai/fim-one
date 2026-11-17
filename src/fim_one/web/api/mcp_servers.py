@@ -180,18 +180,6 @@ def _oauth_config_from_input(
     return cfg.to_stored()
 
 
-def _oauth_client_changed(before: Any, after: Any) -> bool:
-    """Whether tokens issued under *before* were issued to another client or server."""
-    a = OAuthClientConfig.from_stored(before)
-    b = OAuthClientConfig.from_stored(after)
-    return (a.client_id, a.token_endpoint, a.authorization_endpoint, a.resource) != (
-        b.client_id,
-        b.token_endpoint,
-        b.authorization_endpoint,
-        b.resource,
-    )
-
-
 # What an audit record compares of an MCP server: whether it is on, how and
 # where it is reached, and whether others may borrow the owner's credential.
 # The launch arguments, the environment and the headers can hold the
@@ -693,22 +681,13 @@ async def update_mcp_server(
     if "disabled_tools" in update_data:
         update_data["disabled_tools"] = update_data["disabled_tools"] or None
 
-    # Tokens are bound to the server and the client they were issued for.
-    forget_tokens = (
-        url_changed
-        or new_auth != (server.auth_type or "none")
-        or (
-            "oauth_config" in update_data
-            and _oauth_client_changed(previous_oauth, update_data["oauth_config"])
-        )
-    )
+    from fim_one.core.oauth2.store import forget_if_retargeted, oauth_target
 
+    # Tokens are bound to the server and the client they were issued for.
+    target_before = oauth_target("mcp_server", server)
     for field, value in update_data.items():
         setattr(server, field, value)
-    if forget_tokens:
-        from fim_one.core.oauth2.store import forget_resource
-
-        await forget_resource(db, "mcp_server", server.id)
+    await forget_if_retargeted(db, "mcp_server", server, target_before)
 
     content_changed = bool(update_data.keys() - {"is_active", "disabled_tools"})
     if content_changed:
@@ -784,8 +763,8 @@ async def test_mcp_server(
     try:
         try:
             tools = await _open_as_owner(client, server, headers)
-        except Exception:
-            await record_connect_result(server, ok=False)
+        except Exception as failure:
+            await record_connect_result(server, ok=False, exc=failure)
             raise
         await record_connect_result(server, ok=True)
         disabled = set(server.disabled_tools or [])
