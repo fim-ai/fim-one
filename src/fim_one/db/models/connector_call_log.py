@@ -29,6 +29,8 @@ class ConnectorCallLog(UUIDPKMixin, TimestampMixin, Base):
         Index("ix_connector_call_logs_created_at", "created_at"),
         # The latest call of an MCP server: one row read from the index's end.
         Index("ix_connector_call_logs_mcp_created", "mcp_server_id", "created_at"),
+        # The newest calls of a connector: the repeated-failure alert check.
+        Index("ix_connector_call_logs_connector_created", "connector_id", "created_at"),
     )
 
     # ``connector_id``, ``conversation_id`` and ``user_id`` are plain ids, not

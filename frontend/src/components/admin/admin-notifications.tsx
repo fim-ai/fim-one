@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useCallback, useRef } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
 import { useTranslations } from "next-intl"
 import { cn } from "@/lib/utils"
 import { toast } from "sonner"
@@ -17,6 +18,7 @@ import {
   Mail,
   MailX,
   Info,
+  Webhook,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -25,10 +27,12 @@ import { Label } from "@/components/ui/label"
 import { adminApi, type AdminNotificationConfig, type AdminNotificationEvent } from "@/lib/api"
 import { getErrorMessage } from "@/lib/error-utils"
 import { useDateFormatter } from "@/hooks/use-date-formatter"
+import { AdminAlertWebhooks } from "@/components/admin/admin-alert-webhooks"
 
 const PAGE_SIZE = 20
 
-type SubView = "events" | "config"
+type SubView = "events" | "config" | "webhooks"
+const SUB_VIEWS: readonly SubView[] = ["events", "config", "webhooks"]
 
 
 export function AdminNotifications() {
@@ -37,7 +41,19 @@ export function AdminNotifications() {
   const tError = useTranslations("errors")
   const { formatDateTimeFull } = useDateFormatter()
 
-  const [view, setView] = useState<SubView>("events")
+  const router = useRouter()
+  const searchParams = useSearchParams()
+  const requested = searchParams.get("view") as SubView | null
+  // The sub-view lives in the URL (?tab=notifications&view=…); events is the default.
+  const view: SubView = requested && SUB_VIEWS.includes(requested) ? requested : "events"
+  const setView = useCallback(
+    (next: SubView) => {
+      router.replace(
+        next === "events" ? "/admin?tab=notifications" : `/admin?tab=notifications&view=${next}`,
+      )
+    },
+    [router],
+  )
 
   // --- Events ---
   const [events, setEvents] = useState<AdminNotificationEvent[]>([])
@@ -167,6 +183,16 @@ export function AdminNotifications() {
         >
           <Settings2 className="h-3.5 w-3.5" />
           {t("configTab")}
+        </button>
+        <button
+          onClick={() => setView("webhooks")}
+          className={cn(
+            "inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-sm transition-colors font-medium",
+            view === "webhooks" ? "bg-background shadow-xs text-foreground" : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          <Webhook className="h-3.5 w-3.5" />
+          {t("webhooksTab")}
         </button>
       </div>
 
@@ -354,6 +380,9 @@ export function AdminNotifications() {
           ) : null}
         </>
       )}
+
+      {/* ===================== WEBHOOKS ===================== */}
+      {view === "webhooks" && <AdminAlertWebhooks />}
     </div>
   )
 }

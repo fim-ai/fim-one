@@ -341,6 +341,17 @@ MARKET_IMPORT_TEMPLATES = "market.import_templates"
 NOTIFICATIONS_INSTANCE_TEST = "notifications.instance_test"
 NOTIFICATIONS_INSTANCE_SEND = "notifications.instance_send"
 
+# -- Alert webhooks (``/api/admin/alert-webhooks``) ---------------------------------
+# A platform administrator adding, changing or deleting an alert webhook, and
+# sending it a test alert. The address and the signing key are never recorded.
+ALERT_WEBHOOK_CREATE = "alert_webhook.create"
+ALERT_WEBHOOK_UPDATE = "alert_webhook.update"
+ALERT_WEBHOOK_DELETE = "alert_webhook.delete"
+ALERT_WEBHOOK_TEST = "alert_webhook.test"
+# An alert delivered (or not) to a webhook. The actor is the system; the
+# detail says the category, the attempts and the response status.
+ALERT_WEBHOOK_DELIVERY = "alert_webhook.delivery"
+
 # -- Decisions on approval requests ------------------------------------------------
 # A tool call that asked a human first, or a workflow approval step. Written
 # by ``core/assembly/confirmation.py`` in the transaction of the decision,

@@ -19,6 +19,7 @@ from sqlalchemy import delete, func, select, update
 
 from fim_one.core.utils import spawn_background
 from fim_one.web.admin_notify import notify_admins
+from fim_one.web.alerts import LOGIN_LOCKED, emit_alert
 from fim_one.web.avatars import (
     AVATAR_ALLOWED_EXTENSIONS,
     avatars_dir,
@@ -765,6 +766,13 @@ async def _count_wrong_passwords(
                 account.id, until.isoformat(), limit,
             )
             await _record_login(db, request, account, method="password", success=False, failure_reason="account_locked_now")
+            emit_alert(
+                LOGIN_LOCKED,
+                subject_type="user",
+                subject_id=account.id,
+                subject_name=account.username,
+                details={"locked_until": until.isoformat(), "failed_attempts": limit},
+            )
 
 
 @router.post("/login", response_model=None)

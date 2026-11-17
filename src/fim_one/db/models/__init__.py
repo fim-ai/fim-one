@@ -9,6 +9,7 @@ remains a thin back-compat shim re-exporting this package.
 from __future__ import annotations
 
 from .agent import Agent
+from .alert_webhook import AlertWebhook
 from .announcement import Announcement
 from .api_key import ApiKey
 from .audit_log import AuditLog
@@ -48,6 +49,7 @@ from .workflow import Workflow, WorkflowRun, WorkflowTemplate, WorkflowVersion
 
 __all__ = [
     "Agent",
+    "AlertWebhook",
     "Announcement",
     "ApiKey",
     "AuditLog",

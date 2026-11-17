@@ -175,6 +175,10 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("PATCH", "/api/admin/models/{model_id}/active"): ("model.disable", "model.enable"),
     ("PATCH", "/api/admin/models/{model_id}/role"): ("model.set_role",),
     ("PUT", "/api/admin/notifications/config"): ("notifications.config_update",),
+    ("POST", "/api/admin/alert-webhooks"): ("alert_webhook.create",),
+    ("PATCH", "/api/admin/alert-webhooks/{hook_id}"): ("alert_webhook.update",),
+    ("DELETE", "/api/admin/alert-webhooks/{hook_id}"): ("alert_webhook.delete",),
+    ("POST", "/api/admin/alert-webhooks/{hook_id}/test"): ("alert_webhook.test",),
     ("POST", "/api/admin/notifications/test"): ("notifications.test",),
     ("POST", "/api/admin/reviews/batch-approve"): (
         "review.admin_batch_approve",
@@ -517,6 +521,11 @@ NON_ROUTE_ACTIONS: dict[str, str] = {
     "auth.embed_signup_limited": (
         "tests/test_embed.py::TestTokenExchange::test_new_accounts_per_key_are_capped_per_hour"
     ),
+    # An alert delivered to a webhook, from a background task.
+    "alert_webhook.delivery": (
+        "tests/test_alert_webhooks.py::TestDispatch::"
+        "test_an_alert_reaches_the_subscribed_webhook_once"
+    ),
     # The daily retention sweep, a background task.
     "audit.retention_sweep": (
         "tests/test_audit_retention.py::TestASweep::"
@@ -728,6 +737,9 @@ OTHER_WRITERS: dict[str, str] = {
         "starts scheduled runs through the run service, which records workflow.run_started"
     ),
     "web/audit_events.py": "helpers that record",
+    "web/alerts.py": (
+        "alert deliveries: the webhook's last delivery, recorded as alert_webhook.delivery"
+    ),
     "web/services/asset_bundle.py": (
         "creates the assets of an imported bundle and records the create action of each"
     ),
@@ -757,6 +769,7 @@ UNRECORDED_SCRIPTS = ("scripts/seed_workflow_examples.py", "scripts/smoke_feishu
 # reach the route with a request that succeeds and writes a row of each
 # listed action (``test_route_proofs.py``).
 PROOF_TESTS = (
+    "tests/test_alert_webhooks.py",
     "tests/test_asset_bundle.py",
     "tests/test_audit_account.py",
     "tests/test_audit_admin.py",
