@@ -1048,6 +1048,29 @@ async def unpublish_agent(
 # ---------------------------------------------------------------------------
 
 
+async def _drop_foreign_channels(db: AsyncSession, agent: Agent, org_id: str) -> None:
+    """Clear the approval and completion channels of *agent* that are not *org_id*'s."""
+    from fim_one.db.models.channel import Channel
+
+    ids = [
+        cid
+        for cid in (agent.approval_channel_id, completion_channel_id(agent.model_config_json))
+        if cid
+    ]
+    if not ids:
+        return
+    rows = await db.execute(select(Channel.id).where(Channel.id.in_(ids), Channel.org_id == org_id))
+    own = set(rows.scalars().all())
+    if agent.approval_channel_id and agent.approval_channel_id not in own:
+        agent.approval_channel_id = None
+    on_complete_id = completion_channel_id(agent.model_config_json)
+    if on_complete_id and on_complete_id not in own:
+        cfg = copy.deepcopy(agent.model_config_json)
+        cfg["notifications"]["on_complete"]["channel_id"] = None
+        cfg["notifications"]["on_complete"]["enabled"] = False
+        agent.model_config_json = cfg
+
+
 def _copy_of(source: Agent, owner_id: str, name: str) -> Agent:
     """A new, personal, unpublished agent of *owner_id*'s with *source*'s settings."""
     return Agent(
@@ -1125,11 +1148,13 @@ async def copy_agent_to_org(
 ) -> ApiResponse:
     """Copy an agent of the caller's and publish the copy to an organization.
 
-    The caller must own the agent and be a member of the organization; the
-    copy goes through the organization's review as a publish does. The
-    original stays as it is, wherever it is published. The Market is not
-    a target: publish there instead. The copy uses the same knowledge
-    bases, connectors and MCP servers, which stay the caller's.
+    The caller must own the agent and hold ``resources.publish`` in the
+    organization; the copy goes through the organization's review and takes
+    the department scope *unit_ids* as a publish does. The original stays
+    as it is, wherever it is published. The Market is not a target: publish
+    there instead. The copy uses the same knowledge bases, connectors and
+    MCP servers, which stay the caller's; approval and notification
+    channels of another organization are not carried over.
     """
     source = await _get_owned_agent(agent_id, current_user.id, db)
     if is_market_org(body.org_id):
@@ -1138,9 +1163,10 @@ async def copy_agent_to_org(
             status_code=400,
             detail="An agent is shared to the Market by publishing it, not by copying.",
         )
-    from fim_one.web.auth import require_org_member
+    from fim_one.core import org_permissions as perms
+    from fim_one.web.auth import require_org_permission
 
-    await require_org_member(body.org_id, current_user, db)
+    await require_org_permission(body.org_id, current_user, db, perms.RESOURCES_PUBLISH)
     if source.org_id == body.org_id:
         raise AppError(
             "copy_target_same_org",
@@ -1148,8 +1174,10 @@ async def copy_agent_to_org(
             detail="The agent is already published to this organization.",
         )
     await _refuse_shared_custom_endpoint(db, source.model_config_json)
+    await _refuse_limited_model(db, source.model_config_json, current_user.id)
 
     copied = _copy_of(source, current_user.id, body.name or source.name)
+    await _drop_foreign_channels(db, copied, body.org_id)
     db.add(copied)
     await record_resource(
         db,
@@ -1161,7 +1189,9 @@ async def copy_agent_to_org(
     )
     await db.flush()
     await agent_versions.record_version(db, copied, source=agent_versions.SOURCE_COPY)
-    warnings = await _publish_to_org(copied, body.org_id, current_user, db)
+    warnings = await _publish_to_org(
+        copied, body.org_id, current_user, db, unit_ids=body.unit_ids
+    )
     await db.commit()
 
     result = await db.execute(select(Agent).where(Agent.id == copied.id))

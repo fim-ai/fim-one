@@ -101,6 +101,44 @@ class TestRequestParameters:
         assert "top_p" not in _kwargs(llm)
 
 
+class TestClaudeBehindARelay:
+    def test_a_claude_model_on_a_generic_route_gets_temperature_only(self) -> None:
+        llm = _llm("https://my-relay.com/v1", "claude-sonnet-4-5", default_top_p=0.9)
+        kwargs = _kwargs(llm)
+        assert kwargs["model"].startswith("openai/")
+        assert kwargs["temperature"] == 0.7 and "top_p" not in kwargs
+
+
+class TestLimits:
+    def test_max_iterations_is_capped_by_the_deployment(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("REACT_MAX_ITERATIONS", "8")
+        assert read_tuning({"max_iterations": 30}).max_iterations == 8
+        with pytest.raises(TuningError):
+            check_tuning({"max_iterations": 9})
+        check_tuning({"max_iterations": 8})
+
+    async def test_the_output_cap_is_not_raised_above_the_models(self) -> None:
+        from fim_one.web.api import chat
+
+        base = _llm("https://my-proxy.com/v1", "qwen-max", default_max_tokens=4096)
+        with patch.object(chat, "_resolve_untuned_llm", AsyncMock(return_value=base)):
+            high = await chat._resolve_llm({"model_config_json": {"max_output_tokens": 100_000}}, MagicMock())
+            low = await chat._resolve_llm({"model_config_json": {"max_output_tokens": 1000}}, MagicMock())
+        assert isinstance(high, OpenAICompatibleLLM) and isinstance(low, OpenAICompatibleLLM)
+        assert _kwargs(high)["max_tokens"] == 4096
+        assert _kwargs(low)["max_tokens"] == 1000
+
+    async def test_without_a_setting_a_call_gets_at_most_50(self) -> None:
+        from fim_one.core.tool.builtin.kb_retrieve import KBRetrieveTool
+
+        tool = KBRetrieveTool(user_id="u", kb_ids=["kb-1"])
+        manager = MagicMock()
+        manager.retrieve = AsyncMock(return_value=[])
+        with patch("fim_one.web.deps.get_kb_manager", return_value=manager):
+            await tool.run(query="q", top_k=500)
+        assert manager.retrieve.await_args.kwargs["top_k"] == 50
+
+
 class TestWithTuning:
     def test_copy_carries_the_parameters_and_leaves_the_original(self) -> None:
         base = _llm("https://my-proxy.com/v1", "qwen-max", reasoning_effort="low")

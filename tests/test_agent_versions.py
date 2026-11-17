@@ -10,6 +10,7 @@ to.
 
 from __future__ import annotations
 
+import json
 import os
 import uuid
 from pathlib import Path
@@ -182,6 +183,40 @@ class TestVersions:
         ).json()["data"]
         assert restored["model_config_json"]["api_key"] == "sk-alice-secret-0123456789"
 
+    def test_more_secret_shapes_are_masked(self) -> None:
+        cfg = {
+            "api_key": "sk-1",
+            "extra_headers": {"Authorization": "Bearer sk-4"},
+            "headers": [{"name": "Authorization", "value": "Bearer sk-6"}, {"name": "X-Trace", "value": "on"}],
+            "auth": "sk-7",
+            "pwd": "sk-11",
+            "base_url": "https://user:sk-8@llm.example.com/v1?key=sk-9&region=eu",
+            "fast": {"api_key": "sk-10"},
+            "temperature": 0.2,
+        }
+        masked = agent_versions.mask_config(cfg)
+        text = json.dumps(masked)
+        for n in (1, 4, 6, 7, 8, 9, 10, 11):
+            assert f"sk-{n}\"" not in text and f"sk-{n}@" not in text and f"sk-{n}&" not in text
+        assert masked["headers"][1] == {"name": "X-Trace", "value": "on"}
+        assert masked["base_url"] == "https://****@llm.example.com/v1?key=****&region=eu"
+        assert masked["temperature"] == 0.2
+
+        agent = Agent(name="x", model_config_json=cfg)
+        assert agent_versions.restore_values({"model_config_json": masked}, agent)[
+            "model_config_json"
+        ] == cfg
+
+    def test_a_nested_secret_is_not_carried_to_another_endpoint(self) -> None:
+        stored = agent_versions.mask_config(
+            {"fast": {"base_url": "https://old.example.com/v1", "api_key": "sk-old"}}
+        )
+        agent = Agent(
+            name="x", model_config_json={"fast": {"base_url": "https://new.example.com/v1", "api_key": "sk-new"}}
+        )
+        values = agent_versions.restore_values({"model_config_json": stored}, agent)
+        assert values["model_config_json"] == {"fast": {"base_url": "https://old.example.com/v1"}}
+
     async def test_a_secret_is_not_carried_to_another_endpoint(self) -> None:
         stored = {"base_url": "https://old.example.com/v1", "api_key": "****", "model_name": "m"}
         agent = Agent(
@@ -253,7 +288,7 @@ class TestModelParameters:
             ({"top_p": 0}, None),
             ({"top_p": 1.5}, None),
             ({"temperature": 3}, None),
-            ({"max_iterations": 101}, None),
+            ({"max_iterations": 21}, None),
             ({"max_output_tokens": 0}, None),
             ({"reasoning_effort": "max"}, None),
             (None, {"top_k": 0}),
@@ -369,6 +404,71 @@ class TestCopyToOrg:
             json={"org_id": org.id}, expect=400,
         )
         assert r.json()["error_code"] == "copy_target_same_org"
+
+    async def test_publishing_and_copying_need_the_publish_permission(
+        self, world: World
+    ) -> None:
+        from fim_one.core import org_permissions as perms
+        from fim_one.db.models import OrgMembership
+        from fim_one.db.models.organization import OrgRole
+
+        alice = await world.user("alice")
+        dora = await world.user("dora")
+        acme = await world.org("acme", alice)
+        role = OrgRole(id=str(uuid.uuid4()), org_id=acme.id, name="Viewer",
+                       permissions=[perms.MEMBERS_MANAGE])
+        await world.add(role)
+        await world.add(OrgMembership(org_id=acme.id, user_id=dora.id, role="member", role_id=role.id))
+        aid = (await _create(world, dora))["id"]
+        await world.call(
+            "POST", f"/api/agents/{aid}/publish", by=dora,
+            json={"scope": "org", "org_id": acme.id}, expect=403,
+        )
+        await world.call(
+            "POST", f"/api/agents/{aid}/copy-to-org", by=dora,
+            json={"org_id": acme.id}, expect=403,
+        )
+
+    async def test_a_copy_takes_the_department_scope_and_drops_foreign_channels(
+        self, world: World
+    ) -> None:
+        from fim_one.db.models.channel import Channel
+        from fim_one.db.models.organization import OrgUnitGrant
+
+        alice = await world.user("alice")
+        first = await world.org("first", alice)
+        second = await world.org("second", alice)
+        channel = Channel(id=str(uuid.uuid4()), org_id=first.id, name="ops", type="feishu",
+                          config={}, created_by=alice.id)
+        await world.add(channel)
+        unit_id = (
+            await world.call("POST", f"/api/orgs/{second.id}/units", by=alice, json={"name": "Eng"})
+        ).json()["data"]["id"]
+        await world.add(
+            Agent(
+                id="src", user_id=alice.id, name="src", visibility="org", org_id=first.id,
+                approval_channel_id=channel.id,
+                model_config_json={"notifications": {"on_complete": {
+                    "enabled": True, "channel_id": channel.id}}},
+            )
+        )
+        copied = (
+            await world.call(
+                "POST", "/api/agents/src/copy-to-org", by=alice,
+                json={"org_id": second.id, "unit_ids": [unit_id]},
+            )
+        ).json()["data"]
+        assert copied["approval_channel_id"] is None
+        assert copied["model_config_json"]["notifications"]["on_complete"] == {
+            "enabled": False, "channel_id": None,
+        }
+        async with world.factory() as db:
+            grants = (
+                await db.scalars(select(OrgUnitGrant).where(OrgUnitGrant.subject_id == copied["id"]))
+            ).all()
+            assert [(g.org_id, g.unit_id) for g in grants] == [(second.id, unit_id)]
+        source = await world.get(Agent, "src")
+        assert source.approval_channel_id == channel.id
 
     async def test_a_fork_keeps_the_approval_settings(self, world: World) -> None:
         alice = await world.user("alice")

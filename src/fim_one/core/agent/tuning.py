@@ -12,6 +12,7 @@ does not take is left out of its request, not sent and rejected.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from typing import Any
 
@@ -19,13 +20,23 @@ from typing import Any
 TEMPERATURE_RANGE = (0.0, 2.0)
 TOP_P_RANGE = (0.0, 1.0)  # exclusive of 0
 MAX_OUTPUT_TOKENS_RANGE = (1, 1_000_000)
-MAX_ITERATIONS_RANGE = (1, 100)
+# The most tool rounds an agent may set is the deployment's own limit
+# (``REACT_MAX_ITERATIONS``): an agent can only lower it.
+MAX_ITERATIONS_MIN = 1
 KB_TOP_K_RANGE = (1, 50)
 # "off" switches reasoning off for the agent; unset keeps the model's setting.
 REASONING_EFFORTS = ("off", "low", "medium", "high")
 
 # The keys of ``model_config_json`` this module reads.
 MODEL_KEYS = ("temperature", "top_p", "max_output_tokens", "max_iterations", "reasoning_effort")
+
+
+def max_iterations_limit() -> int:
+    """The deployment's tool-round limit (``REACT_MAX_ITERATIONS``, default 20)."""
+    try:
+        return max(MAX_ITERATIONS_MIN, int(os.environ.get("REACT_MAX_ITERATIONS", "20")))
+    except ValueError:
+        return 20
 
 
 class TuningError(ValueError):
@@ -71,8 +82,9 @@ def read_tuning(model_config_json: Any) -> AgentTuning:
     ):
         max_output = None
     iterations = _integer(model_config_json.get("max_iterations"))
-    if iterations is not None and not MAX_ITERATIONS_RANGE[0] <= iterations <= MAX_ITERATIONS_RANGE[1]:
-        iterations = None
+    if iterations is not None:
+        # Above the deployment's limit (lowered since it was saved): the limit.
+        iterations = None if iterations < MAX_ITERATIONS_MIN else min(iterations, max_iterations_limit())
     effort = model_config_json.get("reasoning_effort")
     if effort not in REASONING_EFFORTS:
         effort = None
@@ -125,7 +137,7 @@ def check_tuning(model_config_json: Any, grounding_config: Any = None) -> None:
         _check_number(model_config_json, "temperature", *TEMPERATURE_RANGE)
         _check_number(model_config_json, "top_p", *TOP_P_RANGE, low_open=True)
         _check_integer(model_config_json, "max_output_tokens", *MAX_OUTPUT_TOKENS_RANGE)
-        _check_integer(model_config_json, "max_iterations", *MAX_ITERATIONS_RANGE)
+        _check_integer(model_config_json, "max_iterations", MAX_ITERATIONS_MIN, max_iterations_limit())
         effort = model_config_json.get("reasoning_effort")
         if effort is not None and effort not in REASONING_EFFORTS:
             raise TuningError("reasoning_effort must be one of: " + ", ".join(REASONING_EFFORTS) + ".")

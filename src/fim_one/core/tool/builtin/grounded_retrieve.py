@@ -8,6 +8,9 @@ from typing import Any
 
 from fim_one.core.tool.base import BaseTool
 
+# The most passages a call may ask for when the agent sets no limit.
+_MAX_TOP_K = 50
+
 
 class GroundedRetrieveTool(BaseTool):
     """Evidence-grounded retrieval with claim-level citations and confidence scoring.
@@ -104,8 +107,8 @@ class GroundedRetrieveTool(BaseTool):
             return "[Error] kb_ids is required (no bound knowledge bases)"
 
         top_k: int = int(kwargs.get("top_k", self._top_k or 10))
-        if self._top_k:
-            top_k = max(1, min(top_k, self._top_k))
+        # The agent's setting caps it; without one, at most _MAX_TOP_K.
+        top_k = max(1, min(top_k, self._top_k or _MAX_TOP_K))
         user_id = self._user_id or os.environ.get("_TOOL_USER_ID", "default")
 
         try:

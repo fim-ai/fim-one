@@ -1854,11 +1854,15 @@ class OpenAICompatibleLLM(BaseLLM):
                     kwargs["temperature"] = 1.0
                     kwargs.pop("top_p", None)
         # Claude 4.5 and later take temperature or top_p, not both; the
-        # temperature is kept.
+        # temperature is kept. Decided by the model name as well as the
+        # route, since a relay or a user's endpoint passes both through.
         if (
-            self._litellm_model.startswith("anthropic/")
-            and "temperature" in kwargs
+            "temperature" in kwargs
             and "top_p" in kwargs
+            and (
+                self._litellm_model.startswith("anthropic/")
+                or "claude" in self._model.lower()
+            )
         ):
             kwargs.pop("top_p", None)
         # drop_params=True strips reasoning_effort for ids LiteLLM does not

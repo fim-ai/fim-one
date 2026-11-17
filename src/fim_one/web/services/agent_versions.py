@@ -6,22 +6,28 @@ state are not part of it: restoring a version changes what the agent does,
 not who can use it. Subscribers of a published agent always use its
 current settings.
 
-Secret values in ``model_config_json`` (an inline ``api_key`` and the like,
-see :func:`fim_one.core.security.redact.is_secret_key`) are stored masked.
-A restore puts back the current value at the same place, provided the
-endpoint (``base_url``) is the one the version used; otherwise the value is
-left out and the owner enters it again.
+Secret values in ``model_config_json`` are stored masked (:func:`mask_config`):
+values of keys named like a secret (an inline ``api_key``, ``auth``,
+``pwd``), the value of a ``{"name": "Authorization", "value": ...}`` pair,
+and in a URL the user-info and the query values that look like a key. A
+restore puts back the current value at the same place when masking it
+gives what the version holds and the endpoint (``base_url``) at that level
+is the one the version used; otherwise the value is left out and the owner
+enters it again.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from fim_one.core.security.redact import MASK, is_secret_key, redact_secrets
+from fim_one.core.security.redact import MASK, is_secret_key
 from fim_one.db.models import Agent
 from fim_one.db.models.agent_version import AgentVersion
 
@@ -46,6 +52,7 @@ VERSIONED_FIELDS: tuple[str, ...] = (
     "require_confirmation_for_all",
     "approval_channel_id",
     "suggest_followups",
+    "skill_ids",
 )
 
 # How many versions an agent keeps; the oldest go first.
@@ -63,10 +70,74 @@ def _plain(value: Any) -> Any:
     return json.loads(json.dumps(value, default=str))
 
 
+# Key names that hold a secret besides those :func:`is_secret_key` knows.
+_MORE_SECRET_KEYS = frozenset({"auth", "pwd", "passwd", "password", "pass"})
+# The keys of a ``{name, value}`` pair that name what the value is.
+_PAIR_NAME_KEYS = ("name", "key", "header")
+# Query parameters that carry a credential by convention.
+_SECRET_QUERY_NAMES = frozenset({"key", "sig", "signature", "code", "auth", "access_token"})
+_KEY_LIKE = re.compile(r"^(?=.*[0-9])(?=.*[A-Za-z])[A-Za-z0-9_\-+/=.]{20,}$")
+
+
+def _secret_key(key: Any) -> bool:
+    return isinstance(key, str) and (is_secret_key(key) or key.lower() in _MORE_SECRET_KEYS)
+
+
+def _mask_url(text: str) -> str:
+    """*text* with a URL's user-info and key-like query values masked."""
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        return text
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        return text
+    netloc = parts.netloc
+    if "@" in netloc:
+        netloc = f"{MASK}@{netloc.rsplit('@', 1)[1]}"
+    query = parts.query
+    if query:
+        pairs = parse_qsl(query, keep_blank_values=True)
+        masked = [
+            (
+                name,
+                MASK
+                if value
+                and (_secret_key(name) or name.lower() in _SECRET_QUERY_NAMES or _KEY_LIKE.match(value))
+                else value,
+            )
+            for name, value in pairs
+        ]
+        if masked != pairs:
+            query = urlencode(masked, safe="*")
+    return urlunsplit((parts.scheme, netloc, parts.path, query, parts.fragment))
+
+
+def mask_config(value: Any) -> Any:
+    """A copy of *value* with its secrets masked (see the module docstring)."""
+    if isinstance(value, dict):
+        pair_name = next(
+            (value[k] for k in _PAIR_NAME_KEYS if isinstance(value.get(k), str)), None
+        )
+        out: dict[Any, Any] = {}
+        for key, item in value.items():
+            if _secret_key(key) and item not in (None, ""):
+                out[key] = MASK
+            elif key == "value" and pair_name is not None and _secret_key(pair_name) and item not in (None, ""):
+                out[key] = MASK
+            else:
+                out[key] = mask_config(item)
+        return out
+    if isinstance(value, list):
+        return [mask_config(item) for item in value]
+    if isinstance(value, str) and "://" in value:
+        return _mask_url(value)
+    return value
+
+
 def agent_snapshot(agent: Agent) -> dict[str, Any]:
     """The versioned fields of *agent* now, secrets masked."""
     values = {field: getattr(agent, field, None) for field in VERSIONED_FIELDS}
-    values["model_config_json"] = redact_secrets(values["model_config_json"])
+    values["model_config_json"] = mask_config(values["model_config_json"])
     snapshot: dict[str, Any] = _plain(values)
     return snapshot
 
@@ -122,7 +193,32 @@ async def record_version(
     is kept first as a ``baseline`` version, so the restore list has the
     state the save replaced. The agent must have been flushed (have an id).
     Versions beyond :data:`MAX_VERSIONS` are removed, oldest first.
+
+    The agent's row is locked first (PostgreSQL), so two saves of one agent
+    number their versions one after the other; where the lock does not
+    hold (SQLite), a clash on the number is retried once.
     """
+    await db.execute(select(Agent.id).where(Agent.id == agent.id).with_for_update())
+    try:
+        async with db.begin_nested():
+            return await _record_version(
+                db, agent, source=source, before=before, restored_from=restored_from
+            )
+    except IntegrityError:
+        async with db.begin_nested():
+            return await _record_version(
+                db, agent, source=source, before=before, restored_from=restored_from
+            )
+
+
+async def _record_version(
+    db: AsyncSession,
+    agent: Agent,
+    *,
+    source: str,
+    before: dict[str, Any] | None,
+    restored_from: int | None,
+) -> AgentVersion | None:
     latest = await latest_version(db, agent.id)
     latest_snapshot: dict[str, Any] | None = latest.snapshot if latest else None
     number = latest.version_number if latest else 0
@@ -134,6 +230,7 @@ async def record_version(
 
     snapshot = agent_snapshot(agent)
     if snapshot == latest_snapshot:
+        await db.flush()
         await _prune(db, agent.id, number)
         return None
     number += 1
@@ -156,17 +253,28 @@ async def _prune(db: AsyncSession, agent_id: str, newest: int) -> None:
 
 
 def _carry_secrets(stored: Any, current: Any) -> Any:
-    """*stored* with each masked secret replaced by the value at the same place in *current*.
+    """*stored* with each masked value replaced by the value at the same place in *current*.
 
-    A masked value with nothing at that place is left out.
+    A value is carried when masking it gives what *stored* holds there, and
+    only into a level whose ``base_url`` (masked) is the one *stored* has:
+    a key is never sent to another endpoint. A masked value with nothing
+    to carry is left out.
     """
     if isinstance(stored, dict):
+        here_dict = current if isinstance(current, dict) else {}
+        if "base_url" in stored or "base_url" in here_dict:
+            if mask_config(here_dict.get("base_url")) != stored.get("base_url"):
+                here_dict = {}
         out: dict[str, Any] = {}
         for key, value in stored.items():
-            here = current.get(key) if isinstance(current, dict) else None
-            if isinstance(key, str) and is_secret_key(key) and value == MASK:
-                if here not in (None, "", MASK):
+            here = here_dict.get(key)
+            if isinstance(value, str) and MASK in value:
+                if here not in (None, "") and mask_config({key: here}).get(key) == value:
                     out[key] = here
+                elif key == "value" and isinstance(here, str) and here:
+                    # The value of a {name, value} pair: masked whatever it was.
+                    if mask_config({**here_dict, "value": here}).get("value") == value:
+                        out[key] = here
                 continue
             out[key] = _carry_secrets(value, here)
         return out
@@ -178,26 +286,16 @@ def _carry_secrets(stored: Any, current: Any) -> Any:
     return stored
 
 
-def _endpoint(model_config_json: Any) -> str:
-    if not isinstance(model_config_json, dict):
-        return ""
-    return str(model_config_json.get("base_url") or "").strip()
-
-
 def restore_values(snapshot: dict[str, Any], agent: Agent) -> dict[str, Any]:
     """The field values that put *agent* back to *snapshot*.
 
-    Masked secrets are filled from the agent's current settings when the
-    endpoint is unchanged, and left out otherwise.
+    Masked secrets are filled from the agent's current settings where
+    :func:`_carry_secrets` allows, and left out otherwise.
     """
     values = {field: snapshot.get(field) for field in VERSIONED_FIELDS if field in snapshot}
     stored_cfg = values.get("model_config_json")
-    current_cfg = agent.model_config_json
     if stored_cfg is not None:
-        same_endpoint = _endpoint(stored_cfg) == _endpoint(current_cfg)
-        values["model_config_json"] = _carry_secrets(
-            stored_cfg, current_cfg if same_endpoint else None
-        )
+        values["model_config_json"] = _carry_secrets(stored_cfg, agent.model_config_json)
     return values
 
 

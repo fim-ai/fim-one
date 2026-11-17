@@ -1584,10 +1584,15 @@ def _apply_agent_tuning(llm: BaseLLM, agent_cfg: dict[str, Any] | None) -> BaseL
         and effort is REASONING_INHERIT
     ):
         return llm
+    # The agent may lower the model's output cap, not raise it: the
+    # context budget is computed from the model's own cap.
+    max_tokens = tuning.max_output_tokens
+    if max_tokens is not None and llm.max_output_tokens:
+        max_tokens = min(max_tokens, llm.max_output_tokens)
     return llm.with_tuning(
         temperature=tuning.temperature,
         top_p=tuning.top_p,
-        max_tokens=tuning.max_output_tokens,
+        max_tokens=max_tokens,
         reasoning_effort=effort,
     )
 
@@ -4498,9 +4503,10 @@ async def _react_turn_metered(
                 llm=llm,
                 tools=tools,
                 extra_instructions=extra_instructions,
-                max_iterations=(
+                max_iterations=min(
                     read_tuning((agent_cfg or {}).get("model_config_json")).max_iterations
-                    or get_react_max_iterations()
+                    or get_react_max_iterations(),
+                    get_react_max_iterations(),
                 ),
                 memory=memory,
                 context_guard=context_guard,
