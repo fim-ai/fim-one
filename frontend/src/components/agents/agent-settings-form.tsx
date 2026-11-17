@@ -27,7 +27,7 @@ import { cn } from "@/lib/utils"
 import { useToolCatalog } from "@/hooks/use-tool-catalog"
 import {
   KB_TOP_K_MAX,
-  MAX_ITERATIONS_MAX,
+  MAX_ITERATIONS_DEFAULT_LIMIT,
   MAX_OUTPUT_TOKENS_MAX,
   REASONING_EFFORTS,
   RESPONSE_STYLES,
@@ -132,6 +132,8 @@ export function AgentSettingsForm({
   const [maxIterations, setMaxIterations] = useState<string>("")
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort | null>(null)
   const [kbTopK, setKbTopK] = useState<string>("")
+  // The deployment's tool-round limit; an agent can only lower it.
+  const maxIterationsLimit = agent?.max_iterations_limit ?? MAX_ITERATIONS_DEFAULT_LIMIT
   const [sandboxMemory, setSandboxMemory] = useState<string>("")
   const [sandboxCpu, setSandboxCpu] = useState<string>("")
   const [sandboxTimeout, setSandboxTimeout] = useState<string>("")
@@ -359,6 +361,25 @@ export function AgentSettingsForm({
     onDirtyChange(dirty)
   }, [agent, name, icon, description, instructions, executionMode, toolCategories, suggestedPrompts, selectedKBs, selectedConnectors, selectedMCPServers, confidenceThreshold, temperature, topP, maxOutputTokens, maxIterations, reasoningEffort, kbTopK, sandboxMemory, sandboxCpu, sandboxTimeout, selectedModelConfigId, selectedFastModelConfigId, compactInstructions, notifyOnComplete, notifyChannelId, confirmationMode, confirmationApproverScope, requireConfirmationForAll, approvalChannelId, suggestFollowups, onDirtyChange])
 
+  // Advanced settings that hold something other than their default: the
+  // Simple view says how many, so they are not changed unseen.
+  const advancedSetCount = [
+    selectedFastModelConfigId !== "",
+    topP != null,
+    maxOutputTokens.trim() !== "",
+    maxIterations.trim() !== "",
+    reasoningEffort != null,
+    sandboxMemory !== "" || sandboxCpu !== "" || sandboxTimeout !== "",
+    selectedKBs.length > 0 && kbTopK.trim() !== "",
+    selectedKBs.length > 0 && confidenceThreshold != null,
+    notifyOnComplete,
+    confirmationMode !== "auto",
+    confirmationApproverScope !== "initiator",
+    requireConfirmationForAll,
+    approvalChannelId !== "",
+    compactInstructions.trim() !== "",
+  ].filter(Boolean).length
+
   const toggleCategory = (cat: string) => {
     setToolCategories((prev) =>
       prev.includes(cat)
@@ -408,14 +429,14 @@ export function AgentSettingsForm({
 
     // Whole-number parameters: checked here so the error sits under its field.
     const maxOutputValue = parseWholeNumber(maxOutputTokens, MAX_OUTPUT_TOKENS_MAX)
-    const maxIterationsValue = parseWholeNumber(maxIterations, MAX_ITERATIONS_MAX)
+    const maxIterationsValue = parseWholeNumber(maxIterations, maxIterationsLimit)
     const kbTopKValue = parseWholeNumber(kbTopK, KB_TOP_K_MAX)
     const numberErrors: Record<string, string> = {}
     if (maxOutputValue === "invalid") {
       numberErrors.maxOutputTokens = t("tuning.wholeNumberError", { max: MAX_OUTPUT_TOKENS_MAX })
     }
     if (maxIterationsValue === "invalid") {
-      numberErrors.maxIterations = t("tuning.wholeNumberError", { max: MAX_ITERATIONS_MAX })
+      numberErrors.maxIterations = t("tuning.wholeNumberError", { max: maxIterationsLimit })
     }
     if (kbTopKValue === "invalid" && selectedKBs.length > 0) {
       numberErrors.kbTopK = t("tuning.wholeNumberError", { max: KB_TOP_K_MAX })
@@ -546,6 +567,16 @@ export function AgentSettingsForm({
             </div>
             {!advanced && (
               <p className="text-xs text-muted-foreground">{t("viewMode.simpleHint")}</p>
+            )}
+            {!advanced && advancedSetCount > 0 && (
+              <div className="flex items-center justify-between gap-2 rounded-md border border-dashed px-3 py-1.5">
+                <span className="text-xs text-muted-foreground">
+                  {t("viewMode.advancedSet", { count: advancedSetCount })}
+                </span>
+                <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => setAdvanced(true)}>
+                  {t("viewMode.showAdvanced")}
+                </Button>
+              </div>
             )}
           </div>
 
@@ -841,7 +872,7 @@ export function AgentSettingsForm({
                   <label htmlFor="agent-max-iterations" className="text-sm font-medium">
                     {t("tuning.maxIterations")}
                   </label>
-                  <p className="text-xs text-muted-foreground">{t("tuning.maxIterationsDescription")}</p>
+                  <p className="text-xs text-muted-foreground">{t("tuning.maxIterationsDescription", { max: maxIterationsLimit })}</p>
                   <Input
                     id="agent-max-iterations"
                     inputMode="numeric"

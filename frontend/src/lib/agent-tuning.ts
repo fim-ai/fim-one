@@ -10,7 +10,8 @@
 
 export const TEMPERATURE_MAX = 2
 export const MAX_OUTPUT_TOKENS_MAX = 1_000_000
-export const MAX_ITERATIONS_MAX = 100
+/** The deployment's tool-round limit when the server does not say (REACT_MAX_ITERATIONS default). */
+export const MAX_ITERATIONS_DEFAULT_LIMIT = 20
 export const KB_TOP_K_MAX = 50
 
 export const REASONING_EFFORTS = ["off", "low", "medium", "high"] as const

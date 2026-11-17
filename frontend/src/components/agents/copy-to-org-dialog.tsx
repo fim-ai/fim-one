@@ -15,8 +15,19 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { agentApi, orgApi, type UserOrg } from "@/lib/api"
+import { UnitChecklist, useOrgUnits } from "@/components/settings/org-structure"
+import { agentApi, orgApi, orgCan, type UserOrg } from "@/lib/api"
 import { MARKET_ORG_ID } from "@/lib/constants"
 import { getErrorMessage } from "@/lib/error-utils"
 import type { AgentResponse } from "@/types/agent"
@@ -28,13 +39,20 @@ interface CopyToOrgDialogProps {
   onCopied: (copy: AgentResponse) => void
 }
 
-/** The organizations an agent can be copied into: the caller's, other than the Market and its own. */
+/**
+ * The organizations an agent can be copied into: those where the caller may
+ * publish, other than the Market and the one the agent is in.
+ */
 export function copyTargets(orgs: UserOrg[], agent: AgentResponse): UserOrg[] {
-  return orgs.filter((o) => o.id !== MARKET_ORG_ID && o.id !== agent.org_id)
+  return orgs.filter(
+    (o) => o.id !== MARKET_ORG_ID && o.id !== agent.org_id && orgCan(o, "resources.publish"),
+  )
 }
 
 export function CopyToOrgDialog({ agent, onClose, onCopied }: CopyToOrgDialogProps) {
   const t = useTranslations("agents.copyToOrg")
+  const ta = useTranslations("agents")
+  const to = useTranslations("organizations")
   const tc = useTranslations("common")
   const tError = useTranslations("errors")
   const [orgs, setOrgs] = useState<UserOrg[]>([])
@@ -42,6 +60,21 @@ export function CopyToOrgDialog({ agent, onClose, onCopied }: CopyToOrgDialogPro
   const [orgId, setOrgId] = useState("")
   const [name, setName] = useState("")
   const [isCopying, setIsCopying] = useState(false)
+  const [unitIds, setUnitIds] = useState<string[]>([])
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const { units } = useOrgUnits(agent && orgId ? orgId : null, agent !== null && orgId !== "")
+
+  // A department choice belongs to one organization.
+  useEffect(() => {
+    setUnitIds([])
+  }, [orgId])
+
+  const dirty = agent !== null && (name !== agent.name || unitIds.length > 0)
+  const requestClose = () => {
+    if (isCopying) return
+    if (dirty) setConfirmDiscard(true)
+    else onClose()
+  }
 
   useEffect(() => {
     if (!agent) return
@@ -71,6 +104,7 @@ export function CopyToOrgDialog({ agent, onClose, onCopied }: CopyToOrgDialogPro
       const copy = await agentApi.copyToOrg(agent.id, {
         org_id: orgId,
         ...(name.trim() && name.trim() !== agent.name ? { name: name.trim() } : {}),
+        ...(unitIds.length > 0 ? { unit_ids: unitIds } : {}),
       })
       toast.success(t("success", { org: selected?.name ?? "" }))
       onCopied(copy)
@@ -83,7 +117,8 @@ export function CopyToOrgDialog({ agent, onClose, onCopied }: CopyToOrgDialogPro
   }
 
   return (
-    <Dialog open={agent !== null} onOpenChange={(o) => { if (!o && !isCopying) onClose() }}>
+    <>
+    <Dialog open={agent !== null} onOpenChange={(o) => { if (!o) requestClose() }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -119,6 +154,15 @@ export function CopyToOrgDialog({ agent, onClose, onCopied }: CopyToOrgDialogPro
                 <p className="text-xs text-muted-foreground">{t("requiresReview")}</p>
               )}
             </div>
+            {units.length > 0 && (
+              <div className="space-y-1.5">
+                <Label>{to("publishScopeLabel")}</Label>
+                <p className="text-xs text-muted-foreground">
+                  {unitIds.length === 0 ? to("publishScopeWholeOrg") : to("publishScopeHint")}
+                </p>
+                <UnitChecklist units={units} value={unitIds} onChange={setUnitIds} />
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label htmlFor="copy-agent-name">{t("nameLabel")}</Label>
               <Input
@@ -131,7 +175,7 @@ export function CopyToOrgDialog({ agent, onClose, onCopied }: CopyToOrgDialogPro
           </div>
         )}
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose} disabled={isCopying}>
+          <Button variant="ghost" onClick={requestClose} disabled={isCopying}>
             {tc("cancel")}
           </Button>
           <Button onClick={confirm} disabled={isCopying || !orgId || orgs.length === 0}>
@@ -141,5 +185,25 @@ export function CopyToOrgDialog({ agent, onClose, onCopied }: CopyToOrgDialogPro
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    <AlertDialog open={confirmDiscard} onOpenChange={setConfirmDiscard}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{ta("unsavedChangesTitle")}</AlertDialogTitle>
+          <AlertDialogDescription>{ta("unsavedChangesDescription")}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{ta("stay")}</AlertDialogCancel>
+          <AlertDialogAction
+            onClick={() => {
+              setConfirmDiscard(false)
+              onClose()
+            }}
+          >
+            {ta("discardAndLeave")}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+    </>
   )
 }

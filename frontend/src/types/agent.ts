@@ -33,6 +33,8 @@ export interface AgentResponse {
   approval_channel_id?: string | null
   // Opt-in: emit follow-up question suggestions after answer (default false)
   suggest_followups?: boolean
+  /** The most tool rounds an agent of this deployment may set. */
+  max_iterations_limit?: number
   forked_from: string | null
   publish_status: string | null
   reviewed_by: string | null

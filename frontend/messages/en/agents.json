@@ -223,7 +223,9 @@
     "label": "Settings view",
     "simple": "Simple",
     "advanced": "Advanced",
-    "simpleHint": "Showing the common settings. Switch to Advanced for the fast model, sampling, limits, knowledge-base search, sandbox, notifications and approvals."
+    "simpleHint": "Showing the common settings. Switch to Advanced for the fast model, sampling, limits, knowledge-base search, sandbox, notifications and approvals.",
+    "advancedSet": "{count, plural, one {# advanced setting is set} other {# advanced settings are set}}",
+    "showAdvanced": "Show"
   },
 
   "tuning": {
@@ -241,7 +243,7 @@
     "maxOutputTokens": "Maximum output tokens",
     "maxOutputTokensDescription": "The longest answer the model may write in one call. Empty uses the model's setting.",
     "maxIterations": "Maximum tool rounds",
-    "maxIterationsDescription": "How many rounds of tool calls the agent may make for one answer (1 to 100). Empty uses the server setting.",
+    "maxIterationsDescription": "How many rounds of tool calls the agent may make for one answer (1 to {max}, the server's limit). Empty uses the limit.",
     "reasoningEffort": "Reasoning effort",
     "reasoningEffortDescription": "How much the model thinks before answering. Applies to models with a thinking mode; others ignore it.",
     "reasoningDefault": "Model default",
@@ -305,7 +307,8 @@
       "confirmation_approver_scope": "Approvers",
       "require_confirmation_for_all": "Approve every tool call",
       "approval_channel_id": "Approval channel",
-      "suggest_followups": "Follow-up suggestions"
+      "suggest_followups": "Follow-up suggestions",
+      "skill_ids": "Skills"
     }
   },
 
