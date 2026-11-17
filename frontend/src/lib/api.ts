@@ -281,6 +281,13 @@ export const authApi = {
       body: JSON.stringify(body),
     }),
 
+  /** Sign in with a directory (LDAP) username and password. */
+  loginWithDirectory: (providerId: string, body: { username: string; password: string }) =>
+    apiFetch<TokenResponse>(`/api/auth/sso/${providerId}/ldap`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
   register: (body: RegisterRequest) =>
     apiFetch<TokenResponse>("/api/auth/register", {
       method: "POST",
@@ -1550,6 +1557,59 @@ export interface AdminNotificationConfig {
   enabled: boolean; new_user_registration: boolean; quota_hit: boolean; connector_failure: boolean
   schedule_failure: boolean; login_anomaly: boolean; smtp_configured: boolean
 }
+export type AlertCategory =
+  | "quota_exhausted"
+  | "call_failures"
+  | "login_locked"
+  | "retention_sweep"
+  | "background_task_exited"
+export interface AdminAlertWebhook {
+  id: string
+  name: string
+  url_preview: string
+  has_secret: boolean
+  categories: AlertCategory[]
+  is_active: boolean
+  last_delivery_at: string | null
+  last_delivery_ok: boolean | null
+  last_delivery_error_code: AlertDeliveryErrorCode | null
+  last_delivery_status_code: number | null
+  created_at: string | null
+  updated_at: string | null
+}
+export interface AdminAlertWebhookList {
+  items: AdminAlertWebhook[]
+  categories: { key: AlertCategory; window_seconds: number }[]
+  max_webhooks: number
+}
+export interface AdminAlertWebhookCreate {
+  name: string
+  url: string
+  secret?: string | null
+  categories: AlertCategory[]
+  is_active: boolean
+}
+export interface AdminAlertWebhookUpdate {
+  name?: string
+  url?: string
+  secret?: string
+  clear_secret?: boolean
+  categories?: AlertCategory[]
+  is_active?: boolean
+}
+export type AlertDeliveryErrorCode =
+  | "timed_out"
+  | "address_not_allowed"
+  | "invalid_address"
+  | "connection_failed"
+  | "http_status"
+  | "redirect_not_followed"
+  | "unexpected_error"
+export interface AdminAlertWebhookTestResult {
+  ok: boolean
+  status_code: number | null
+  error_code: AlertDeliveryErrorCode | null
+}
 export interface AdminNotificationEvent {
   id: string; type: string; description: string; user: string | null
   created_at: string
@@ -2091,6 +2151,18 @@ export const adminApi = {
   sendTestNotification: () =>
     apiFetch<{ ok: boolean }>('/api/admin/notifications/test', { method: 'POST' }),
 
+  // --- Alert webhooks ---
+  listAlertWebhooks: () =>
+    apiFetch<AdminAlertWebhookList>('/api/admin/alert-webhooks'),
+  createAlertWebhook: (body: AdminAlertWebhookCreate) =>
+    apiFetch<AdminAlertWebhook>('/api/admin/alert-webhooks', { method: 'POST', body: JSON.stringify(body) }),
+  updateAlertWebhook: (id: string, body: AdminAlertWebhookUpdate) =>
+    apiFetch<AdminAlertWebhook>(`/api/admin/alert-webhooks/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteAlertWebhook: (id: string) =>
+    apiFetch<void>(`/api/admin/alert-webhooks/${id}`, { method: 'DELETE' }),
+  testAlertWebhook: (id: string) =>
+    apiFetch<AdminAlertWebhookTestResult>(`/api/admin/alert-webhooks/${id}/test`, { method: 'POST' }),
+
   // --- Enhanced Analytics ---
   getAnalyticsByAgent: (period: string) =>
     apiFetch<AdminAnalyticsByAgent[]>(`/api/admin/analytics/by-agent?period=${period}`),
@@ -2630,4 +2702,103 @@ export const api = {
 
   toggleKnowledgeBase: (kbId: string) =>
     apiFetch<ApiResponse<unknown>>(`/api/knowledge-bases/${kbId}/toggle`, { method: 'POST', body: JSON.stringify({}) }),
+}
+
+// ---------------------------------------------------------------------------
+// Identity providers (single sign-on)
+// ---------------------------------------------------------------------------
+
+export type IdentityProviderType = "oidc" | "cas" | "ldap"
+
+export interface IdentityProvider {
+  id: string
+  org_id: string | null
+  org_name: string | null
+  name: string
+  provider_type: IdentityProviderType
+  config: Record<string, string>
+  has_secret: boolean
+  is_active: boolean
+  allow_signup: boolean
+  email_trusted: boolean
+  /** A digest of the configuration and secret; sent back to switch trust on. */
+  config_fingerprint: string
+  callback_url: string
+  linked_users: number
+  created_at: string | null
+}
+
+export interface IdentityProviderInput {
+  name?: string
+  config?: Record<string, string>
+  /** Omitted keeps the stored secret; an empty string removes it. */
+  secret?: string
+  is_active?: boolean
+  allow_signup?: boolean
+  email_trusted?: boolean
+  /** The fingerprint of the provider as it was read: required to switch a trust flag on. */
+  config_fingerprint?: string
+}
+
+export interface IdentityProviderTestResult {
+  ok: boolean
+  error?: string
+  detail?: string
+  issuer?: string
+  single_logout?: boolean
+  /** LDAP: how many user entries the service account found (up to 5). */
+  entries?: number
+}
+
+export interface IdentityProviderSyncResult {
+  checked: number
+  missing: number
+  disabled: number
+}
+
+/** A provider the sign-in page offers. */
+export interface SignInProvider {
+  id: string
+  name: string
+  type: string
+}
+
+export const identityProviderApi = {
+  /** One organization's providers; with no organization, every provider (platform administrators). */
+  list: (orgId?: string | null) =>
+    apiFetch<{ data: IdentityProvider[] }>(
+      `/api/identity-providers${orgId ? `?org_id=${encodeURIComponent(orgId)}` : ""}`,
+    ).then((r) => r.data ?? []),
+
+  create: (
+    body: IdentityProviderInput & {
+      org_id: string | null
+      name: string
+      provider_type: IdentityProviderType
+    },
+  ) =>
+    apiFetch<{ data: IdentityProvider }>("/api/identity-providers", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }).then((r) => r.data),
+
+  update: (id: string, body: IdentityProviderInput) =>
+    apiFetch<{ data: IdentityProvider }>(`/api/identity-providers/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }).then((r) => r.data),
+
+  delete: (id: string) =>
+    apiFetch<void>(`/api/identity-providers/${id}`, { method: "DELETE" }),
+
+  test: (id: string) =>
+    apiFetch<{ data: IdentityProviderTestResult }>(`/api/identity-providers/${id}/test`, {
+      method: "POST",
+    }).then((r) => r.data),
+
+  /** LDAP, platform administrators: disable the accounts whose entry is gone. */
+  sync: (id: string) =>
+    apiFetch<{ data: IdentityProviderSyncResult }>(`/api/identity-providers/${id}/sync`, {
+      method: "POST",
+    }).then((r) => r.data),
 }

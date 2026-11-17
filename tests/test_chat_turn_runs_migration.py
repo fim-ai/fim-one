@@ -28,7 +28,7 @@ pytestmark = pytest.mark.timeout(300)
 
 _PG = os.environ.get("FIM_TEST_PG_URL")
 _REVISION = "d3s1c2t3r4n5"
-_BEFORE = "d3q6b2c3d4e5"
+_BEFORE = "t04m5a1b2c3d"
 _MIGRATION = "fim_one.migrations.versions.d3s1c2t3r4n5_chat_turn_runs"
 
 

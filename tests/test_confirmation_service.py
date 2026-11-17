@@ -35,6 +35,7 @@ from fim_one.db.models.agent import Agent
 from fim_one.db.models.channel import Channel, ConfirmationRequest
 from fim_one.db.models.organization import Organization, OrgMembership
 from fim_one.db.models.user import User
+from tests.identity_links import link_external
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -504,7 +505,6 @@ async def deciders(
         db.add(
             OrgMembership(id=str(uuid.uuid4()), org_id=world["org"], user_id=member2, role="member")
         )
-        from fim_one.db.models.oauth_binding import UserOAuthBinding
 
         users = {
             "initiator": world["member"],
@@ -514,7 +514,7 @@ async def deciders(
             "admin": admin,
         }
         for name, uid in users.items():
-            db.add(UserOAuthBinding(user_id=uid, provider="feishu", oauth_id=f"ou_{name}"))
+            await link_external(db, user_id=uid, provider="feishu", subject=f"ou_{name}")
         signed = Channel(
             id=str(uuid.uuid4()),
             name="signed",

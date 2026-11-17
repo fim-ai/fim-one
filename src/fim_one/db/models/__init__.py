@@ -9,6 +9,7 @@ remains a thin back-compat shim re-exporting this package.
 from __future__ import annotations
 
 from .agent import Agent
+from .alert_webhook import AlertWebhook
 from .announcement import Announcement
 from .api_key import ApiKey
 from .audit_log import AuditLog
@@ -36,6 +37,7 @@ from .message import Message
 from .resource_subscription import ResourceSubscription
 from .model_config import ModelConfig
 from .model_provider import ModelGroup, ModelProvider, ModelProviderModel
+from .identity import ExternalIdentity, IdentityProvider
 from .oauth_binding import UserOAuthBinding
 from .organization import Organization, OrgMembership
 from .sensitive_word import SensitiveWord
@@ -47,6 +49,7 @@ from .workflow import Workflow, WorkflowRun, WorkflowTemplate, WorkflowVersion
 
 __all__ = [
     "Agent",
+    "AlertWebhook",
     "Announcement",
     "ApiKey",
     "AuditLog",
@@ -92,6 +95,8 @@ __all__ = [
     "SystemSetting",
     "UsageLedger",
     "User",
+    "ExternalIdentity",
+    "IdentityProvider",
     "UserOAuthBinding",
     "Workflow",
     "WorkflowRun",

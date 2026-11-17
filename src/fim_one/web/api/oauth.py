@@ -27,6 +27,12 @@ from fim_one.web.exceptions import AppError
 from fim_one.web.api.admin import SETTING_REGISTRATION_ENABLED, SETTING_REGISTRATION_MODE
 from fim_one.web.api.admin_utils import get_setting
 from fim_one.web.services.default_plan import get_default_plan_id
+from fim_one.web.services.identity import (
+    ensure_builtin_provider,
+    find_identity,
+    identity_of_user,
+    link_identity,
+)
 from fim_one.web.services.user_deletion import is_reserved_username
 from fim_one.web.auth import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
@@ -36,7 +42,7 @@ from fim_one.web.auth import (
     get_current_user,
     hash_refresh_token,
 )
-from fim_one.db.models import User, UserOAuthBinding
+from fim_one.db.models import User
 from fim_one.web.oauth import (
     OAuthUserInfo,
     build_authorize_url,
@@ -274,39 +280,31 @@ async def _handle_bind(
                 url=f"{settings_url}&bind_error=email_mismatch", status_code=302
             )
 
-    # Check if a binding already exists for this (provider, oauth_id)
-    existing_binding_result = await db.execute(
-        select(UserOAuthBinding).where(
-            UserOAuthBinding.provider == user_info.provider,
-            UserOAuthBinding.oauth_id == user_info.id,
-        )
-    )
-    if existing_binding_result.scalar_one_or_none() is not None:
+    identity_provider = await ensure_builtin_provider(db, user_info.provider)
+
+    # Check if a link already exists for this (provider, subject)
+    if await find_identity(db, identity_provider.id, user_info.id) is not None:
         return RedirectResponse(
             url=f"{settings_url}&bind_error=already_bound", status_code=302
         )
 
-    # Check if this user already has a binding for this provider
-    user_provider_result = await db.execute(
-        select(UserOAuthBinding).where(
-            UserOAuthBinding.user_id == user.id,
-            UserOAuthBinding.provider == user_info.provider,
-        )
-    )
-    if user_provider_result.scalar_one_or_none() is not None:
+    # Check if this user already has a link at this provider
+    if await identity_of_user(db, user.id, identity_provider.id) is not None:
         return RedirectResponse(
             url=f"{settings_url}&bind_error=already_connected", status_code=302
         )
 
-    # Create the binding
-    new_binding = UserOAuthBinding(
+    # Create the link
+    link_identity(
+        db,
         user_id=user.id,
-        provider=user_info.provider,
-        oauth_id=user_info.id,
+        provider=identity_provider,
+        subject=user_info.id,
+        source="bind",
         email=user_info.email,
         display_name=user_info.display_name,
+        alt_subject=user_info.alt_id,
     )
-    db.add(new_binding)
 
     # Keep legacy columns in sync if user has no oauth_provider yet
     if not user.oauth_provider:
@@ -355,15 +353,10 @@ async def _handle_login(
     request being served.
     """
     method = f"oauth:{user_info.provider}"
-    # --- Find or create user via OAuth binding ---
-    # 1. Look up by (provider, oauth_id) in bindings table
-    binding_result = await db.execute(
-        select(UserOAuthBinding).where(
-            UserOAuthBinding.provider == user_info.provider,
-            UserOAuthBinding.oauth_id == user_info.id,
-        )
-    )
-    binding = binding_result.scalar_one_or_none()
+    # --- Find or create user via the external identity ---
+    # 1. Look up by (provider, subject)
+    identity_provider = await ensure_builtin_provider(db, user_info.provider)
+    binding = await find_identity(db, identity_provider.id, user_info.id)
 
     if binding is not None:
         # Existing binding -> login as that user
@@ -373,7 +366,10 @@ async def _handle_login(
         if user_info.email and binding.email != user_info.email:
             binding.email = user_info.email
         if user_info.display_name and binding.display_name != user_info.display_name:
-            binding.display_name = user_info.display_name
+            binding.display_name = user_info.display_name[:100]
+        if user_info.alt_id and binding.alt_subject != user_info.alt_id:
+            binding.alt_subject = user_info.alt_id
+        binding.last_login_at = datetime.now(UTC)
     else:
         # 2. No binding found -- check if a local account with this *verified*
         #    email exists. If found, auto-bind: log in as that existing user.
@@ -476,19 +472,60 @@ async def _handle_login(
                 db=db,
             )
 
-        # Create binding for this user
-        new_binding = UserOAuthBinding(
+        # Link the identity to this user. An account matched by address may
+        # already hold another subject of the same provider; it keeps that
+        # one, and this subject is not signed in as it.
+        if await identity_of_user(db, user.id, identity_provider.id) is not None:
+            refused_email = user_info.email
+            await db.rollback()
+            await audit.record_login(
+                user_id=None,
+                username=None,
+                email=refused_email,
+                success=False,
+                method=method,
+                failure_reason="provider_already_linked",
+                db=db,
+            )
+            await db.commit()
+            return RedirectResponse(
+                url=f"{frontend_url}/auth/callback?error=oauth_failed", status_code=302
+            )
+        new_binding = link_identity(
+            db,
             user_id=user.id,
-            provider=user_info.provider,
-            oauth_id=user_info.id,
+            provider=identity_provider,
+            subject=user_info.id,
+            source="login",
             email=user_info.email,
             display_name=user_info.display_name,
+            alt_subject=user_info.alt_id,
         )
-        db.add(new_binding)
+        new_binding.last_login_at = datetime.now(UTC)
         await db.flush()
 
-    # Keep legacy columns in sync for backward compatibility
     assert user is not None  # guaranteed by above branches
+    return await _finish_sign_in(
+        db, user, method, frontend_url, legacy=(user_info.provider, user_info.id)
+    )
+
+
+async def _finish_sign_in(
+    db: AsyncSession,
+    user: User,
+    method: str,
+    frontend_url: str,
+    *,
+    legacy: tuple[str, str] | None = None,
+) -> RedirectResponse:
+    """Finish a sign-in a provider vouched for: the same last steps for every provider.
+
+    A disabled account is refused and nothing added to the session so far is
+    kept; an account with a second factor gets the 2FA hand-off instead of a
+    session; otherwise session tokens. Every outcome is written to the
+    sign-in history under *method*. *legacy* is the (provider, id) pair a
+    built-in OAuth provider still mirrors into the user's legacy columns.
+    """
     if not user.is_active:
         # A disabled account does not sign in, whatever the provider says:
         # no tokens, and the stored refresh token is left alone. Nothing
@@ -508,9 +545,9 @@ async def _handle_login(
         return RedirectResponse(
             url=f"{frontend_url}/auth/callback?error=account_disabled", status_code=302
         )
-    if not user.oauth_provider:
-        user.oauth_provider = user_info.provider
-        user.oauth_id = user_info.id
+    # Keep legacy columns in sync for backward compatibility
+    if legacy is not None and not user.oauth_provider:
+        user.oauth_provider, user.oauth_id = legacy
     # The stored email is never updated from the OAuth provider; it changes
     # only through the account's own email-change flow.
 

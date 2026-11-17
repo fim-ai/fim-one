@@ -18,11 +18,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pyotp
 from sqlalchemy import select
 
-from fim_one.db.models import User, UserOAuthBinding
+from fim_one.db.models import User
 from fim_one.db.models.api_key import ApiKey
 from fim_one.db.models.email_verification import EmailVerification
 from fim_one.web.auth import create_oauth_state
 from fim_one.web.oauth import OAuthProvider, OAuthUserInfo
+from tests.identity_links import link_external
 from tests.audit.harness import PASSWORD, World, world  # noqa: F401
 from tests.totp import current_code
 
@@ -200,7 +201,10 @@ class TestTwoFactor:
 class TestLinkedProviders:
     async def test_unlinking_one(self, world: World) -> None:
         alice = await world.user("alice", password=PASSWORD)
-        await world.add(UserOAuthBinding(user_id=alice.id, provider="github", oauth_id="gh-7"))
+        async with world.factory() as db:
+            await link_external(
+                db, user_id=alice.id, provider="github", subject="gh-7", commit=True
+            )
 
         await world.call("DELETE", "/api/auth/oauth-bindings/github", by=alice)
 

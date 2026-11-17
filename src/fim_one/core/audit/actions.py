@@ -135,6 +135,16 @@ ACCOUNT_SELF_DELETE = "account.self_delete"
 # method), not events here.
 # A first sign-in through an OAuth provider created the account.
 AUTH_OAUTH_SIGNUP = "auth.oauth_signup"
+# A first sign-in through a configured identity provider created the account.
+AUTH_SSO_SIGNUP = "auth.sso_signup"
+# A first sign-in through a configured identity provider was refused because
+# the provider had created its hourly number of accounts. The actor is the
+# system; the target is the provider.
+AUTH_SSO_SIGNUP_LIMITED = "auth.sso_signup_limited"
+# The identity provider said the person signed out there (OIDC back-channel
+# logout, CAS single logout): the account's sessions here were ended. The
+# actor is the system.
+AUTH_SSO_LOGOUT = "auth.sso_logout"
 
 # -- A user's own account -----------------------------------------------------
 # The target is the user; the record never holds a password, a code or a key.
@@ -169,6 +179,18 @@ ORG_MEMBER_ADD = "org.member_add"
 ORG_MEMBER_ROLE_CHANGE = "org.member_role_change"
 # Removed by an administrator of the organization, or left (detail ``left``).
 ORG_MEMBER_REMOVE = "org.member_remove"
+
+# -- Identity providers ---------------------------------------------------------
+# A configured source of sign-in (OIDC, CAS). ``org_id`` is the organization
+# it belongs to, empty for an instance-wide one. The secret is recorded as
+# changed, never by value.
+IDENTITY_PROVIDER_CREATE = "identity_provider.create"
+IDENTITY_PROVIDER_UPDATE = "identity_provider.update"
+IDENTITY_PROVIDER_DELETE = "identity_provider.delete"
+# The accounts linked to an LDAP provider were checked against the
+# directory; the detail says how many were checked, missing and disabled.
+# Each account disabled leaves its own ``user.disable``.
+IDENTITY_PROVIDER_SYNC = "identity_provider.sync"
 
 # -- Channels and credentials -------------------------------------------------
 # No record holds a credential: a config key or a secret field says only
@@ -313,6 +335,17 @@ MARKET_IMPORT_TEMPLATES = "market.import_templates"
 # A message sent through an instance-wide webhook (``/api/notifications``).
 NOTIFICATIONS_INSTANCE_TEST = "notifications.instance_test"
 NOTIFICATIONS_INSTANCE_SEND = "notifications.instance_send"
+
+# -- Alert webhooks (``/api/admin/alert-webhooks``) ---------------------------------
+# A platform administrator adding, changing or deleting an alert webhook, and
+# sending it a test alert. The address and the signing key are never recorded.
+ALERT_WEBHOOK_CREATE = "alert_webhook.create"
+ALERT_WEBHOOK_UPDATE = "alert_webhook.update"
+ALERT_WEBHOOK_DELETE = "alert_webhook.delete"
+ALERT_WEBHOOK_TEST = "alert_webhook.test"
+# An alert delivered (or not) to a webhook. The actor is the system; the
+# detail says the category, the attempts and the response status.
+ALERT_WEBHOOK_DELIVERY = "alert_webhook.delivery"
 
 # -- Decisions on approval requests ------------------------------------------------
 # A tool call that asked a human first, or a workflow approval step. Written

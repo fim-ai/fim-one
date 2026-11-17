@@ -29,13 +29,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from fim_one.core.audit import refusals
-from fim_one.db.models import User, UserOAuthBinding
+from fim_one.db.models import User
 from fim_one.db.models.connector import Connector
 from fim_one.db.models.conversation import Conversation
 from fim_one.db.models.workflow import Workflow
 from fim_one.web.auth import create_oauth_state
 from fim_one.web.ip_rules import parse_rules
 from fim_one.web.oauth import OAuthProvider, OAuthUserInfo
+from tests.identity_links import link_external
 from tests.audit.harness import CLIENT_IP, World, _row_text, world  # noqa: F401
 from tests.totp import current_code
 
@@ -186,7 +187,10 @@ async def test_no_secret_reaches_a_row_the_export_or_the_list(world: World, gith
 
     # ---- OAuth -----------------------------------------------------------
     octo = await world.user("octo")
-    await world.add(UserOAuthBinding(user_id=octo.id, provider="github", oauth_id="gh-1001", email=octo.email))
+    async with world.factory() as db:
+        await link_external(
+            db, user_id=octo.id, provider="github", subject="gh-1001", email=octo.email, commit=True
+        )
     state = create_oauth_state("login", None)
     DYN["oauth_state"] = state
     r = await do(world, "O1 oauth callback", "GET", "/api/auth/oauth/github/callback",

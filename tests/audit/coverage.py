@@ -175,6 +175,10 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("PATCH", "/api/admin/models/{model_id}/active"): ("model.disable", "model.enable"),
     ("PATCH", "/api/admin/models/{model_id}/role"): ("model.set_role",),
     ("PUT", "/api/admin/notifications/config"): ("notifications.config_update",),
+    ("POST", "/api/admin/alert-webhooks"): ("alert_webhook.create",),
+    ("PATCH", "/api/admin/alert-webhooks/{hook_id}"): ("alert_webhook.update",),
+    ("DELETE", "/api/admin/alert-webhooks/{hook_id}"): ("alert_webhook.delete",),
+    ("POST", "/api/admin/alert-webhooks/{hook_id}/test"): ("alert_webhook.test",),
     ("POST", "/api/admin/notifications/test"): ("notifications.test",),
     ("POST", "/api/admin/reviews/batch-approve"): (
         "review.admin_batch_approve",
@@ -240,6 +244,20 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("POST", "/api/auth/login-with-code"): (LOGIN,),
     ("POST", "/api/auth/login/verify-2fa"): (LOGIN,),
     ("DELETE", "/api/auth/oauth-bindings/{provider}"): ("auth.oauth_unbind",),
+    ("POST", "/api/auth/sso/logout"): ("auth.sessions_revoke",),
+    ("POST", "/api/auth/sso/{provider_id}/backchannel-logout"): ("auth.sso_logout",),
+    ("POST", "/api/auth/sso/{provider_id}/callback"): ("auth.sso_logout",),
+    ("POST", "/api/identity-providers"): ("identity_provider.create",),
+    ("PATCH", "/api/identity-providers/{provider_id}"): ("identity_provider.update",),
+    ("DELETE", "/api/identity-providers/{provider_id}"): ("identity_provider.delete",),
+    ("POST", "/api/identity-providers/{provider_id}/sync"): (
+        "identity_provider.sync",
+        "user.disable",
+    ),
+    # Also writes auth.sso_signup_limited, on a 403 that the route proofs do
+    # not count; it is proven at the OIDC and CAS callback below and by
+    # tests/test_sso_ldap.py.
+    ("POST", "/api/auth/sso/{provider_id}/ldap"): (LOGIN, "auth.sso_signup"),
     ("POST", "/api/auth/register"): ("auth.register",),
     ("POST", "/api/auth/reset-password"): ("auth.password_reset",),
     ("POST", "/api/auth/set-password"): ("auth.password_set",),
@@ -425,6 +443,7 @@ EXEMPT: dict[Route, str] = {
     ("PATCH", "/api/admin/agents/{agent_id}/active"): PROBE,
     ("POST", "/api/admin/sensitive-words/check"): PROBE,
     ("POST", "/api/auth/2fa/setup"): PROBE,
+    ("POST", "/api/identity-providers/{provider_id}/test"): PROBE,
     ("POST", "/api/auth/verify-forgot-code"): PROBE,
     ("POST", "/api/channels/discover-chats"): PROBE,
     ("POST", "/api/connectors/test-connection"): PROBE,
@@ -444,6 +463,9 @@ EXEMPT: dict[Route, str] = {
     # session
     ("POST", "/api/auth/oauth/bind-ticket"): SESSION,
     ("POST", "/api/auth/refresh"): SESSION,
+    # Starts a single sign-on: sets the short-lived flow cookie and sends the
+    # browser to the provider. The sign-in is recorded when it comes back.
+    ("POST", "/api/auth/sso/{provider_id}/authorize"): SESSION,
     ("POST", "/api/chat/ticket"): SESSION,
     # payment_redirect
     ("POST", "/api/billing/checkout"): PAYMENT_REDIRECT,
@@ -473,6 +495,13 @@ AUDITED_READS: dict[Route, tuple[str, ...]] = {
         "auth.oauth_signup",
         "auth.oauth_bind",
     ),
+    # A sign-in through a configured identity provider, and the account it
+    # may create.
+    ("GET", "/api/auth/sso/{provider_id}/callback"): (
+        LOGIN,
+        "auth.sso_signup",
+        "auth.sso_signup_limited",
+    ),
 }
 
 # Read routes and other entry points that should leave a record and do not yet.
@@ -481,6 +510,11 @@ KNOWN_NON_ROUTE_GAPS: dict[str, Gap] = {}
 # Records written outside any route: action -> the test that shows it
 # (``tests/<file>.py::<Class>::<test>``).
 NON_ROUTE_ACTIONS: dict[str, str] = {
+    # An alert delivered to a webhook, from a background task.
+    "alert_webhook.delivery": (
+        "tests/test_alert_webhooks.py::TestDispatch::"
+        "test_an_alert_reaches_the_subscribed_webhook_once"
+    ),
     # The daily retention sweep, a background task.
     "audit.retention_sweep": (
         "tests/test_audit_retention.py::TestASweep::"
@@ -700,6 +734,9 @@ OTHER_WRITERS: dict[str, str] = {
         "starts scheduled runs through the run service, which records workflow.run_started"
     ),
     "web/audit_events.py": "helpers that record",
+    "web/alerts.py": (
+        "alert deliveries: the webhook's last delivery, recorded as alert_webhook.delivery"
+    ),
     "web/services/asset_bundle.py": (
         "creates the assets of an imported bundle and records the create action of each"
     ),
@@ -733,6 +770,7 @@ UNRECORDED_SCRIPTS = ("scripts/seed_workflow_examples.py", "scripts/smoke_feishu
 # reach the route with a request that succeeds and writes a row of each
 # listed action (``test_route_proofs.py``).
 PROOF_TESTS = (
+    "tests/test_alert_webhooks.py",
     "tests/test_asset_bundle.py",
     "tests/test_audit_account.py",
     "tests/test_audit_admin.py",
@@ -751,6 +789,10 @@ PROOF_TESTS = (
     "tests/test_audit_trigger_keys_schedules.py",
     "tests/test_audit_workflow_runs.py",
     "tests/test_csv_safe.py",
+    "tests/test_identity_providers_api.py",
+    "tests/test_sso_sign_in.py",
+    "tests/test_sso_logout.py",
+    "tests/test_sso_ldap.py",
     "tests/audit/test_route_smoke.py",
 )
 # The plain smoke requests, as opposed to the tests written for a group of

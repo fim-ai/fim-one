@@ -16,7 +16,9 @@ import {
   ACCESS_TOKEN_KEY,
   REFRESH_TOKEN_KEY,
   USER_KEY,
+  getApiBaseUrl,
 } from "@/lib/constants"
+import { providerLogoutUrl, usesIdentityProvider } from "@/lib/sso"
 import type { UserInfo, TokenResponse, LoginRequest, LoginWithCodeRequest, RegisterRequest } from "@/types/auth"
 
 /** Decode JWT payload and return the `exp` field in milliseconds, or null on failure. */
@@ -41,6 +43,12 @@ interface AuthContextValue {
   meLoaded: boolean   // true once /api/auth/me has responded with fresh server data
   login: (body: LoginRequest) => Promise<TwoFactorChallenge | void>
   loginWithCode: (body: LoginWithCodeRequest) => Promise<TwoFactorChallenge | void>
+  /** Sign in with a directory (LDAP) username and password at one identity provider. */
+  loginWithDirectory: (
+    providerId: string,
+    username: string,
+    password: string,
+  ) => Promise<TwoFactorChallenge | void>
   register: (body: RegisterRequest) => Promise<void>
   verify2fa: (tempToken: string, code: string) => Promise<void>
   logout: () => void
@@ -188,6 +196,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [saveTokens, syncLocaleCookie, scheduleRefresh, refreshMe],
   )
 
+  const loginWithDirectory = useCallback(
+    async (providerId: string, username: string, password: string): Promise<TwoFactorChallenge | void> => {
+      const data = await authApi.loginWithDirectory(providerId, { username, password }) as TokenResponse & { requires_2fa?: boolean; temp_token?: string }
+      if (data.requires_2fa && data.temp_token) {
+        return { requires2fa: true, tempToken: data.temp_token }
+      }
+      saveTokens(data.access_token, data.refresh_token, data.user)
+      syncLocaleCookie(data.user.preferred_language)
+      scheduleRefresh(data.expires_in)
+      refreshMe()
+    },
+    [saveTokens, syncLocaleCookie, scheduleRefresh, refreshMe],
+  )
+
   const register = useCallback(
     async (body: RegisterRequest) => {
       const data = await authApi.register(body)
@@ -223,12 +245,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   )
 
   const logout = useCallback(() => {
-    clearAuth()
-    router.replace("/login")
-  }, [clearAuth, router])
+    if (!usesIdentityProvider(user)) {
+      clearAuth()
+      router.replace("/login")
+      return
+    }
+    // The account signs in through an identity provider: the server ends
+    // the session and says where the provider's own session ends. A plain
+    // fetch, so that a session that is already gone still signs out here.
+    const token = localStorage.getItem(ACCESS_TOKEN_KEY)
+    fetch(`${getApiBaseUrl()}/api/auth/sso/logout`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null)
+      .then((answer) => {
+        const url = providerLogoutUrl(answer)
+        clearAuth()
+        if (url) window.location.href = url
+        else router.replace("/login")
+      })
+  }, [clearAuth, router, user])
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, meLoaded, login, loginWithCode, register, verify2fa, logout, updateUser }}>
+    <AuthContext.Provider value={{ user, isLoading, meLoaded, login, loginWithCode, loginWithDirectory, register, verify2fa, logout, updateUser }}>
       {children}
     </AuthContext.Provider>
   )

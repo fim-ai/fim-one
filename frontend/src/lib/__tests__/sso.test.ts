@@ -1,0 +1,66 @@
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+import { providerLogoutUrl, startSsoSignIn, usesIdentityProvider } from "@/lib/sso"
+
+const binding = (provider: string) => ({ provider, bound_at: "2026-01-01T00:00:00Z" })
+
+describe("usesIdentityProvider", () => {
+  it("is false without bindings or with built-in providers only", () => {
+    expect(usesIdentityProvider(null)).toBe(false)
+    expect(usesIdentityProvider({})).toBe(false)
+    expect(usesIdentityProvider({ oauth_bindings: [binding("github"), binding("feishu")] })).toBe(false)
+  })
+
+  it("is true when a configured provider is linked", () => {
+    expect(
+      usesIdentityProvider({ oauth_bindings: [binding("github"), binding("0b5e6c1e-7f8e-4b62-9f0e-2f2f2f2f2f2f")] }),
+    ).toBe(true)
+  })
+})
+
+describe("providerLogoutUrl", () => {
+  it("returns an http(s) address", () => {
+    expect(providerLogoutUrl({ logout_url: "https://idp.example.test/logout?x=1" })).toBe(
+      "https://idp.example.test/logout?x=1",
+    )
+  })
+
+  it("returns nothing for anything else", () => {
+    expect(providerLogoutUrl(null)).toBeNull()
+    expect(providerLogoutUrl({ logout_url: null })).toBeNull()
+    expect(providerLogoutUrl({ logout_url: "javascript:alert(1)" })).toBeNull()
+    expect(providerLogoutUrl({ logout_url: "/relative" })).toBeNull()
+  })
+})
+
+describe("startSsoSignIn", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    document.body.innerHTML = ""
+  })
+
+  it("posts a form to the provider's authorize address", () => {
+    const submit = vi.spyOn(HTMLFormElement.prototype, "submit").mockImplementation(() => {})
+
+    startSsoSignIn("https://api.example.test", "0b5e6c1e-7f8e-4b62-9f0e-2f2f2f2f2f2f")
+
+    const form = document.querySelector("form")
+    expect(form?.method).toBe("post")
+    expect(form?.action).toBe(
+      "https://api.example.test/api/auth/sso/0b5e6c1e-7f8e-4b62-9f0e-2f2f2f2f2f2f/authorize",
+    )
+    expect(submit).toHaveBeenCalledTimes(1)
+    // The callback page takes the tokens of this sign-in only.
+    expect(sessionStorage.getItem("fim_sign_in_pending")).toMatch(/^[0-9a-f]{32}\.\d+$/)
+  })
+
+  it("keeps a provider id inside its path segment", () => {
+    vi.spyOn(HTMLFormElement.prototype, "submit").mockImplementation(() => {})
+
+    startSsoSignIn("https://api.example.test", "../../evil?x=1")
+
+    expect(document.querySelector("form")?.action).toBe(
+      "https://api.example.test/api/auth/sso/..%2F..%2Fevil%3Fx%3D1/authorize",
+    )
+  })
+})

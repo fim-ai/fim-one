@@ -11,6 +11,7 @@ import ipaddress
 import logging
 import os
 import socket
+from collections.abc import Awaitable, Callable
 from typing import Any
 from urllib.parse import urlparse
 
@@ -251,6 +252,25 @@ def _resolve_and_pin(hostname: str) -> str:
     return first_ipv4 or first_ip
 
 
+def resolve_public_address(hostname: str) -> str:
+    """Resolve *hostname* once, check every address, return the one to dial.
+
+    For callers that open their own connection (anything that is not HTTP):
+    dialling the returned address, not the name, is what keeps a second
+    lookup from answering differently than the one that was checked.
+
+    Raises:
+        ValueError: If the name does not resolve or resolves to a
+            private/internal address.
+    """
+    return _resolve_and_pin(hostname)
+
+
+def resolve_and_pin(hostname: str) -> str:
+    """Resolve *hostname*, refuse it if any address is internal, return the one to use."""
+    return _resolve_and_pin(hostname)
+
+
 class SSRFSafeTransport(httpx.AsyncHTTPTransport):
     """httpx transport that pins DNS resolution to prevent rebinding.
 
@@ -259,7 +279,20 @@ class SSRFSafeTransport(httpx.AsyncHTTPTransport):
     to use the resolved IP directly (preserving the original Host header).
     IP-literal hosts are checked against the same blocklist, so a redirect
     to e.g. ``http://169.254.169.254/`` is refused like a hostname would be.
+
+    *resolver* replaces how a host name is resolved and checked (it must
+    raise ``ValueError`` like :func:`resolve_and_pin`); by default that runs
+    in the event loop's default thread pool.
     """
+
+    def __init__(
+        self,
+        *args: Any,
+        resolver: Callable[[str], Awaitable[str]] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(*args, **kwargs)
+        self._resolver = resolver
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         host = request.url.host
@@ -270,7 +303,10 @@ class SSRFSafeTransport(httpx.AsyncHTTPTransport):
                 )
         elif host:
             # getaddrinfo blocks; keep it off the event loop.
-            ip = await asyncio.to_thread(_resolve_and_pin, host)
+            if self._resolver is not None:
+                ip = await self._resolver(host)
+            else:
+                ip = await asyncio.to_thread(_resolve_and_pin, host)
             # Rewrite URL to use the pinned IP; preserve original Host header
             request.url = request.url.copy_with(host=ip)
             # Preserve original hostname for TLS SNI so certificate verification
