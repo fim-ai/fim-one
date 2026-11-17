@@ -148,6 +148,25 @@ function ClickableImage({ src, alt }: { src: string; alt: string }) {
 interface MarkdownContentProps {
   content: string
   className?: string
+  /**
+   * Load only images of this site or `data:` images; any other image shows
+   * as a link instead (the embedded chat, where loading one would tell a
+   * third party who is reading).
+   */
+  localImagesOnly?: boolean
+}
+
+/** Whether *src* is an image of this site or a `data:` image. */
+export function isLocalImageSrc(src: string): boolean {
+  if (/^data:image\//i.test(src)) return true
+  if (typeof window === "undefined") return false
+  try {
+    const url = new URL(src, window.location.href)
+    return (url.protocol === "http:" || url.protocol === "https:" || url.protocol === "blob:") &&
+      url.origin === window.location.origin
+  } catch {
+    return false
+  }
 }
 
 /** Extract plain text from React children recursively */
@@ -875,14 +894,27 @@ export const StreamingMarkdownContent = React.memo(function StreamingMarkdownCon
   )
 })
 
-export const MarkdownContent = React.memo(function MarkdownContent({ content, className }: MarkdownContentProps) {
+const localImageComponents = {
+  ...markdownComponents,
+  img({ src, alt }: React.ComponentProps<"img">) {
+    const href = typeof src === "string" ? src : ""
+    if (isLocalImageSrc(href)) return <ClickableImage src={href} alt={alt ?? ""} />
+    return (
+      <a href={href} target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-2">
+        {alt || href}
+      </a>
+    )
+  },
+}
+
+export const MarkdownContent = React.memo(function MarkdownContent({ content, className, localImagesOnly }: MarkdownContentProps) {
   const normalized = normalizeHeadings(normalizeMathDelimiters(content))
   return (
     <div className={`min-w-0 overflow-hidden ${className ?? ""}`}>
       <Markdown
         remarkPlugins={remarkPlugins}
         rehypePlugins={rehypePlugins}
-        components={markdownComponents}
+        components={localImagesOnly ? localImageComponents : markdownComponents}
       >
         {normalized}
       </Markdown>

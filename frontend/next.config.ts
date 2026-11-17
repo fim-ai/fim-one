@@ -28,6 +28,19 @@ const nextConfig: NextConfig = {
     "/*": ["./messages/**/*.json"],
   },
   allowedDevOrigins: ["192.168.9.114"],
+  // Pages may be framed by this origin only. The embedded chat (/embed/*)
+  // is the exception: src/middleware.ts allows the origins of its embed key.
+  async headers() {
+    return [
+      {
+        source: "/((?!embed/).*)",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+        ],
+      },
+    ]
+  },
   async rewrites() {
     return [
       { source: "/api/:path*", destination: `${API_BACKEND}/api/:path*` },

@@ -479,6 +479,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const { user, isLoading } = useAuth()
 
+  // The embedded chat: its own page, never the site's navigation or sign-in.
+  if (pathname?.startsWith("/embed/")) {
+    return <main className="h-screen bg-background">{children}</main>
+  }
+
   // Loading state during auth check
   if (isLoading) {
     return (

@@ -44,6 +44,7 @@ from fim_one.db import get_session
 from fim_one.db.models import User
 from fim_one.db.models.identity import (
     BUILTIN_PROVIDER_TYPES,
+    EMBED_PROVIDER_TYPE,
     ExternalIdentity,
     IdentityProvider,
 )
@@ -224,6 +225,7 @@ async def _sign_in_provider(db: AsyncSession, provider_id: str) -> IdentityProvi
         provider is None
         or not provider.is_active
         or provider.provider_type in BUILTIN_PROVIDER_TYPES
+        or provider.provider_type == EMBED_PROVIDER_TYPE
     ):
         return None
     if provider.org_id is not None:
@@ -248,6 +250,8 @@ async def list_sign_in_providers(
         .where(
             IdentityProvider.is_active.is_(True),
             IdentityProvider.provider_type.notin_(BUILTIN_PROVIDER_TYPES),
+            # An embed key's users come only through their host system.
+            IdentityProvider.provider_type != EMBED_PROVIDER_TYPE,
         )
         # Instance-wide providers first, then by name: the same order on every load.
         .order_by(

@@ -192,6 +192,18 @@ IDENTITY_PROVIDER_DELETE = "identity_provider.delete"
 # Each account disabled leaves its own ``user.disable``.
 IDENTITY_PROVIDER_SYNC = "identity_provider.sync"
 
+# -- Embed keys ---------------------------------------------------------------
+# A key a host system uses to embed the chat in its pages. ``org_id`` is the
+# key's organization; the secret is never recorded.
+EMBED_KEY_CREATE = "embed_key.create"
+EMBED_KEY_UPDATE = "embed_key.update"
+EMBED_KEY_DELETE = "embed_key.delete"
+# A host user seen for the first time got an account (``credential_ref`` is
+# the key); and the same refused because the key's hourly number of new
+# accounts was reached.
+AUTH_EMBED_SIGNUP = "auth.embed_signup"
+AUTH_EMBED_SIGNUP_LIMITED = "auth.embed_signup_limited"
+
 # -- Channels and credentials -------------------------------------------------
 # No record holds a credential: a config key or a secret field says only
 # that it changed.

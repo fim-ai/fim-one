@@ -2776,3 +2776,67 @@ export const identityProviderApi = {
       method: "POST",
     }).then((r) => r.data),
 }
+
+// ---------------------------------------------------------------------------
+// Embed keys (a host system's embedded chat)
+// ---------------------------------------------------------------------------
+
+export interface EmbedKey {
+  id: string
+  org_id: string
+  org_name: string | null
+  name: string
+  key_prefix: string
+  agent_ids: string[]
+  allowed_origins: string[]
+  is_active: boolean
+  allow_signup: boolean
+  /** What a platform administrator approves account creation for. */
+  config_fingerprint: string
+  linked_users: number
+  last_used_at: string | null
+  created_at: string | null
+}
+
+export interface EmbedKeyInput {
+  name?: string
+  agent_ids?: string[]
+  allowed_origins?: string[]
+  is_active?: boolean
+  allow_signup?: boolean
+  config_fingerprint?: string
+}
+
+export interface BindableAgent {
+  id: string
+  name: string
+  description: string | null
+}
+
+export const embedKeyApi = {
+  /** One organization's keys; with no organization, every key (platform administrators). */
+  list: (orgId?: string | null) =>
+    apiFetch<{ data: EmbedKey[] }>(
+      `/api/embed-keys${orgId ? `?org_id=${encodeURIComponent(orgId)}` : ""}`,
+    ).then((r) => r.data ?? []),
+
+  agents: (orgId: string) =>
+    apiFetch<{ data: BindableAgent[] }>(
+      `/api/embed-keys/agents?org_id=${encodeURIComponent(orgId)}`,
+    ).then((r) => r.data ?? []),
+
+  /** The response carries the secret, shown this once. */
+  create: (body: EmbedKeyInput & { org_id: string; name: string }) =>
+    apiFetch<{ data: EmbedKey & { secret: string } }>("/api/embed-keys", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }).then((r) => r.data),
+
+  update: (id: string, body: EmbedKeyInput) =>
+    apiFetch<{ data: EmbedKey }>(`/api/embed-keys/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }).then((r) => r.data),
+
+  delete: (id: string) => apiFetch<void>(`/api/embed-keys/${id}`, { method: "DELETE" }),
+}

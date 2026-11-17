@@ -64,16 +64,19 @@ if TYPE_CHECKING:
     from fim_one.core.model.openai_compatible import OpenAICompatibleLLM
 
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select as sa_select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.core.agent import ReActAgent
+from fim_one.core.agent.context.host_page import METADATA_KEY as HOST_PAGE_METADATA_KEY
+from fim_one.core.agent.context.host_page import HostPageContext
 from fim_one.core.agent.react import FINISH_SIGNAL_ENABLED
 from fim_one.core.assembly.principal import (
     AuthMethod,
     CallContext,
     Entry,
+    HostGrant,
     Principal,
     provisional_principal,
     resolve_principal,
@@ -992,6 +995,8 @@ async def _classify_deliverables(
 
 async def _resolve_user(
     token: str | None,
+    *,
+    allow_embed: bool = False,
 ) -> tuple[Principal | None, str | None, str | None, str | None]:
     """Validate a JWT/API-key token and return
     ``(principal, system_instructions, preferred_language, timezone)``.
@@ -1004,6 +1009,10 @@ async def _resolve_user(
     Returns ``(None, None, None, None)`` when *token* is not provided, the
     account is switched off, or the token was revoked.
     Raises HTTPException(401) on invalid/expired tokens.
+
+    An embed token (``web/embed.py``) is accepted only with *allow_embed*:
+    the ReAct endpoint, the one the embedded chat streams from. Its
+    principal carries the host system's grant.
     """
     if not token:
         return None, None, None, None
@@ -1044,6 +1053,28 @@ async def _resolve_user(
         raise AppError("token_expired", status_code=401)
     except pyjwt.InvalidTokenError:
         raise AppError("invalid_token", status_code=401)
+
+    if allow_embed and payload.get("type") == "embed":
+        from fim_one.core.audit.context import request_auth
+        from fim_one.db import create_session as _embed_cs
+        from fim_one.web.embed import resolve_embed_token
+
+        async with _embed_cs() as session:
+            embed_user, embed_session = await resolve_embed_token(session, payload)
+            request_auth.set((AuthMethod.EMBED.value, embed_session.embed_key_id))
+            return (
+                await resolve_principal(
+                    session,
+                    user_id=embed_user.id,
+                    auth=AuthMethod.EMBED,
+                    scopes=frozenset({"embed"}),
+                    user=embed_user,
+                    host_grant=embed_session.host_grant(),
+                ),
+                embed_user.system_instructions,
+                embed_user.preferred_language,
+                getattr(embed_user, "timezone", None),
+            )
 
     # Token-type confinement: the SSE endpoints accept either a normal access
     # token (Authorization header) or a short-lived sse_ticket (query param).
@@ -1105,6 +1136,44 @@ async def _resolve_user(
     if principal is None:
         principal = provisional_principal(user_id)
     return principal, system_instructions, preferred_language, user_timezone
+
+
+def _bearer_token(request: Request) -> str | None:
+    scheme, _, credential = request.headers.get("authorization", "").partition(" ")
+    return credential.strip() or None if scheme.lower() == "bearer" else None
+
+
+async def _check_embedded_turn(
+    principal: Principal, conversation_id: str | None, agent_id: str | None
+) -> None:
+    """An embedded session's turn: one of its key's agents, in its own conversation.
+
+    The agent is named and is the conversation's: the embedded chat never
+    runs without an agent (which would offer every connector the account
+    can see) and never switches a conversation to another agent.
+    """
+    from fim_one.db import create_session
+    from fim_one.db.models import Conversation
+
+    grant = principal.host_grant
+    assert grant is not None
+    if not agent_id or agent_id not in grant.agent_ids:
+        raise AppError("resource_not_found", status_code=404, detail="Agent not found")
+    if not conversation_id:
+        raise AppError("embed_conversation_required", status_code=422)
+    async with create_session() as session:
+        row = (
+            await session.execute(
+                sa_select(Conversation.agent_id).where(
+                    Conversation.id == conversation_id,
+                    Conversation.user_id == principal.user_id,
+                )
+            )
+        ).one_or_none()
+    if row is None:
+        raise AppError("conversation_not_found", status_code=404)
+    if row[0] != agent_id:
+        raise AppError("embed_conversation_agent_mismatch", status_code=409)
 
 
 async def _validate_conversation_ownership(
@@ -1187,15 +1256,20 @@ def _use_context(
     *,
     conversation_id: str | None = None,
     entry: Entry | None = None,
+    host_grant: HostGrant | None = None,
 ) -> CallContext:
     """The assembly-layer context of a resource lookup made for a chat turn.
 
     The caller is the principal. A resource reached through an agent is
     judged by the agent owner's view (the binding is a delegation); with no
     agent, or an agent config that names no owner, by the caller's own.
+    *host_grant* is the embedded session's, which narrows what is usable.
     """
+    principal = provisional_principal(user_id or "")
+    if host_grant is not None:
+        principal = dataclasses.replace(principal, host_grant=host_grant)
     return agent_runtime.call_context(
-        provisional_principal(user_id or ""),
+        principal,
         agent_cfg,
         conversation_id=conversation_id,
         entry=entry,
@@ -1829,6 +1903,8 @@ async def _resolve_tools(
     _tool_ctx = ctx or _use_context(
         user_id, agent_cfg, conversation_id=conversation_id, entry=entry
     )
+    # An embedded session's host system narrows every lookup below.
+    _grant = _tool_ctx.principal.host_grant
     sandbox_config = agent_cfg.get("sandbox_config") if agent_cfg else None
     sandbox_root: Path | None
     uploads_root: Path | None = None
@@ -1954,7 +2030,9 @@ async def _resolve_tools(
             async with _own_kb_cs() as _own_kb_db:
                 return await kb_binding(
                     _own_kb_db,
-                    _use_context(user_id, None, conversation_id=conversation_id),
+                    _use_context(
+                        user_id, None, conversation_id=conversation_id, host_grant=_grant
+                    ),
                     named_kb_ids,
                 )
 
@@ -1996,7 +2074,7 @@ async def _resolve_tools(
                 if _conn_user_id:
                     _conn_decision = await authorize_use(
                         session,
-                        _use_context(user_id, agent_cfg, conversation_id=conversation_id),
+                        _use_context(user_id, agent_cfg, conversation_id=conversation_id, host_grant=_grant),
                         ResourceKind.CONNECTOR,
                         connector_ids,
                         options=_conn_options,
@@ -2050,7 +2128,9 @@ async def _resolve_tools(
             async with create_session() as _ad_session:
                 _ad_connectors = await list_usable(
                     _ad_session,
-                    _use_context(user_id, None, conversation_id=conversation_id),
+                    _use_context(
+                        user_id, None, conversation_id=conversation_id, host_grant=_grant
+                    ),
                     ResourceKind.CONNECTOR,
                     options=(
                         selectinload(ConnectorModel.actions),
@@ -2271,7 +2351,7 @@ async def _resolve_tools(
                     if _mcp_owner_id:
                         _mcp_decision = await authorize_use(
                             _mcp_db,
-                            _use_context(user_id, agent_cfg, conversation_id=conversation_id),
+                            _use_context(user_id, agent_cfg, conversation_id=conversation_id, host_grant=_grant),
                             ResourceKind.MCP_SERVER,
                             _agent_mcp_ids,
                         )
@@ -2280,7 +2360,9 @@ async def _resolve_tools(
                     # No-agent mode: load all visible active MCP servers
                     _user_servers = await list_usable(
                         _mcp_db,
-                        _use_context(user_id, None, conversation_id=conversation_id),
+                        _use_context(
+                        user_id, None, conversation_id=conversation_id, host_grant=_grant
+                    ),
                         ResourceKind.MCP_SERVER,
                     )
 
@@ -2304,7 +2386,9 @@ async def _resolve_tools(
             async with _cs_agents() as _cat_db:
                 _visible_agents = await list_usable(
                     _cat_db,
-                    _use_context(user_id, None, conversation_id=conversation_id),
+                    _use_context(
+                        user_id, None, conversation_id=conversation_id, host_grant=_grant
+                    ),
                     ResourceKind.AGENT,
                     where=(AgentModel.is_builder == False,),  # noqa: E712
                 )
@@ -2820,6 +2904,34 @@ async def issue_sse_ticket(
 # ---------------------------------------------------------------------------
 
 
+class PageContextIn(BaseModel):
+    """What a host page shows, sent with a message (ReAct only).
+
+    Plain fields and one text, nothing else: the server reads none of it,
+    and :class:`~fim_one.core.agent.context.HostPageContext` caps what the
+    model is shown. The bounds here only stop an oversized request.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    fields: dict[str, str | int | float | bool] | None = Field(default=None, max_length=200)
+    text: str | None = Field(default=None, max_length=20000)
+
+    @field_validator("fields")
+    @classmethod
+    def _bounded_fields(
+        cls, value: dict[str, str | int | float | bool] | None
+    ) -> dict[str, str | int | float | bool] | None:
+        for key, item in (value or {}).items():
+            if len(key) > 200:
+                raise ValueError("a page field name is longer than 200 characters")
+            if isinstance(item, str) and len(item) > 5000:
+                raise ValueError("a page field value is longer than 5000 characters")
+            if isinstance(item, int) and not isinstance(item, bool) and abs(item) >= 10**18:
+                raise ValueError("a page field number is too large")
+        return value
+
+
 class ChatStreamRequest(BaseModel):
     """Request body for ReAct/DAG streaming endpoints."""
 
@@ -2830,6 +2942,7 @@ class ChatStreamRequest(BaseModel):
     image_ids: str | None = None
     user_metadata: str | None = None
     doc_mode: str | None = None  # "vision" | "text" | None (auto)
+    page_context: PageContextIn | None = None
 
 
 class InjectMessageRequest(BaseModel):
@@ -3108,7 +3221,9 @@ async def _react_turn_metered(
     q = body.q
     conversation_id = body.conversation_id
     agent_id = body.agent_id
-    token = body.token
+    # The token in the body (an SSE ticket, an API key) or, for a caller
+    # that sends it as a header (the embedded chat), the bearer token.
+    token = body.token or _bearer_token(request)
     image_ids = body.image_ids
     user_metadata_str = body.user_metadata
     doc_mode = body.doc_mode
@@ -3138,10 +3253,34 @@ async def _react_turn_metered(
             user_system_instructions,
             preferred_language,
             user_timezone,
-        ) = await _resolve_user(token)
+        ) = await _resolve_user(token, allow_embed=True)
     if principal is None:
         raise AppError("authentication_required", status_code=401)
     current_user_id: str = principal.user_id
+    if principal.host_grant is not None:
+        await _check_embedded_turn(principal, conversation_id, agent_id)
+
+    # What the host page showed, for the model: capped and labelled here,
+    # appended to this turn's message, stored with it for later turns.
+    _page_fragment: str | None = None
+    if body.page_context is not None:
+        if principal.host_grant is None:
+            # Page content comes from a host page: the embedded chat only.
+            raise AppError("page_context_embed_only", status_code=422)
+        _page_ctx = HostPageContext.from_payload(
+            body.page_context.fields, body.page_context.text
+        )
+        _page_fragment = _page_ctx.render() if _page_ctx is not None else None
+        if _page_fragment:
+            # The same word list as the message itself.
+            async with _create_sw_session() as _pc_sw_db:
+                _page_matched = await _check_sensitive_words(_page_fragment, _pc_sw_db)
+            if _page_matched:
+                raise AppError(
+                    "sensitive_word_blocked",
+                    status_code=400,
+                    detail_args={"words": ", ".join(_page_matched)},
+                )
 
     # Bind the user id to the rate-limiter contextvar so per-user token
     # buckets can partition state without threading user_id through every
@@ -3210,19 +3349,21 @@ async def _react_turn_metered(
     # sees it: mid-plan questions don't fit a precomputed DAG.  Needs a
     # session factory independent of the request session because it polls
     # the confirmation_requests table while the response is streaming.
+    # The embedded chat has no question cards to answer it with.
     try:
         from fim_one.core.tool.builtin.ask_user_question import AskUserQuestionTool
         from fim_one.db import create_session as _auq_create_session
 
-        tools.register(
-            AskUserQuestionTool(
-                session_factory=_auq_create_session,
-                user_id=str(current_user_id),
-                agent_id=(agent_cfg or {}).get("agent_id"),
-                org_id=(agent_cfg or {}).get("org_id"),
-                conversation_id=conversation_id,
+        if principal.host_grant is None:
+            tools.register(
+                AskUserQuestionTool(
+                    session_factory=_auq_create_session,
+                    user_id=str(current_user_id),
+                    agent_id=(agent_cfg or {}).get("agent_id"),
+                    org_id=(agent_cfg or {}).get("org_id"),
+                    conversation_id=conversation_id,
+                )
             )
-        )
     except Exception:
         logger.warning(
             "Failed to register AskUserQuestionTool — agent cannot ask "
@@ -3362,6 +3503,13 @@ async def _react_turn_metered(
                 "read_uploaded_file to access content:\n" + "\n".join(unhandled) + "]"
             )
 
+    # The message the model reads this turn: the query, then the page.
+    # With page content, the message is prepared once (it cannot carry a
+    # fragment of its own) and stored that way, so history replays it as sent.
+    if _page_fragment:
+        q = HostPageContext.prepare(q)
+    model_q = HostPageContext.join(q, _page_fragment)
+
     async def generate(sse_events: list[dict[str, Any]]) -> AsyncGenerator[str, None]:
         t0 = time.time()
         yield _emit(sse_events, "step", {"type": "thinking", "status": "start", "iteration": 1})
@@ -3386,6 +3534,8 @@ async def _react_turn_metered(
                             extra_meta = parsed
                     except json.JSONDecodeError:
                         pass
+                # Only the server writes what history replays to the model.
+                extra_meta.pop(HOST_PAGE_METADATA_KEY, None)
                 final_metadata: dict[str, Any] = {}
                 all_images: list[dict[str, str]] = []
                 if image_data:
@@ -3423,6 +3573,8 @@ async def _react_turn_metered(
                     final_metadata["images"] = all_images
                 if extra_meta:
                     final_metadata.update(extra_meta)
+                if _page_fragment:
+                    final_metadata[HOST_PAGE_METADATA_KEY] = _page_fragment
                 user_msg_id = str(uuid.uuid4())
                 user_msg = MessageModel(
                     id=user_msg_id,
@@ -3851,7 +4003,7 @@ async def _react_turn_metered(
                 nonlocal image_urls
                 try:
                     return await agent.run(
-                        q,
+                        model_q,
                         on_iteration=on_iteration,
                         image_urls=image_urls,
                         interrupt_queue=interrupt_queue,
@@ -3872,7 +4024,7 @@ async def _react_turn_metered(
                         else:
                             image_urls = None
                         return await agent.run(
-                            q,
+                            model_q,
                             on_iteration=on_iteration,
                             image_urls=image_urls,
                             interrupt_queue=interrupt_queue,
@@ -3932,7 +4084,7 @@ async def _react_turn_metered(
             _streamed_chars_since_check = 0
             try:
                 async for _token in agent.stream_answer(
-                    q,
+                    model_q,
                     result,
                     language_directive=lang_directive,
                 ):
@@ -4466,6 +4618,9 @@ async def _dag_turn_metered(
     image_ids = body.image_ids
     dag_user_metadata_str = body.user_metadata
     dag_doc_mode = body.doc_mode
+    if body.page_context is not None and admitted is None:
+        # Page content reaches the model through the ReAct turn only.
+        raise AppError("page_context_unsupported", status_code=422)
 
     # -- Pre-stream resolution ----------------------------------------------
     principal: Principal | None
@@ -4664,6 +4819,8 @@ async def _dag_turn_metered(
                                 )
                 if dag_all_images:
                     dag_final_metadata["images"] = dag_all_images
+                # Only the server writes what history replays to the model.
+                dag_extra_meta.pop(HOST_PAGE_METADATA_KEY, None)
                 if dag_extra_meta:
                     dag_final_metadata.update(dag_extra_meta)
                 user_msg_id = str(uuid.uuid4())
@@ -5804,6 +5961,10 @@ async def auto_endpoint(
     )
     if principal is None:
         raise AppError("authentication_required", status_code=401)
+    if body.page_context is not None:
+        # Auto mode never runs an embedded session, and page content comes
+        # from the embedded chat only: refused before anything is spent.
+        raise AppError("page_context_embed_only", status_code=422)
 
     # The admission of the endpoint this turn is routed to, before the
     # classification below spends a model call: the conversation is the

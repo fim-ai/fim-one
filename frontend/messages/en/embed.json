@@ -1,0 +1,21 @@
+{
+  "connecting": "Connecting…",
+  "notEmbeddable": "This chat opens only inside an application that is allowed to embed it.",
+  "agent": "Agent",
+  "noAgents": "No agent available",
+  "history": "Conversations",
+  "newChat": "New conversation",
+  "close": "Close",
+  "businessRef": "Record: {ref}",
+  "clearRef": "Show all conversations",
+  "expired": "The session has expired. Waiting for the application to renew it…",
+  "emptyHistory": "No conversations yet.",
+  "emptyChat": "Ask a question to start.",
+  "untitled": "Untitled conversation",
+  "failed": "The reply could not be completed.",
+  "contextAttached": "Details of the current page are sent with your message.",
+  "waitingApproval": "This step waits for an approval in FIM One. The reply continues once it is decided.",
+  "placeholder": "Ask a question…",
+  "send": "Send",
+  "stop": "Stop"
+}

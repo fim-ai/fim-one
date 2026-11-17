@@ -117,7 +117,7 @@ def test_the_model_and_the_migration_agree() -> None:
 def test_it_follows_the_previous_head_on_the_single_head() -> None:
     script = ScriptDirectory(str(Path(fim_one.__file__).parent / "migrations"))
     (head,) = script.get_heads()
-    assert head == "t04m5a1b2c3d"
+    assert "t04m5a1b2c3d" in {r.revision for r in script.iterate_revisions(head, "base")}
     revision = script.get_revision("t04m5a1b2c3d")
     assert revision is not None and revision.down_revision == "d3q6a1b2c3d4"
 
