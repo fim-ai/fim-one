@@ -3829,6 +3829,14 @@ async def _react_turn_metered(
                 if db_session:
                     await db_session.close()
                 db_session = None
+            except BaseException:
+                # Cancelled on the way (its client went away before the
+                # first frame): the session is closed, not left holding
+                # the database's write lock with its transaction open.
+                if db_session:
+                    await asyncio.shield(db_session.close())
+                db_session = None
+                raise
 
         # Register interrupt queue for mid-stream injection.
         interrupt_queue: InterruptQueue | None = None
@@ -5077,6 +5085,14 @@ async def _dag_turn_metered(
                 if db_session:
                     await db_session.close()
                 db_session = None
+            except BaseException:
+                # Cancelled on the way (its client went away before the
+                # first frame): the session is closed, not left holding
+                # the database's write lock with its transaction open.
+                if db_session:
+                    await asyncio.shield(db_session.close())
+                db_session = None
+                raise
 
         # Register interrupt queue for mid-stream injection.
         dag_interrupt_queue: InterruptQueue | None = None
