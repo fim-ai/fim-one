@@ -2427,6 +2427,7 @@ export type OrgPermission =
   | "identity_providers.manage"
   | "channels.manage"
   | "embed_keys.manage"
+  | "org_tokens.manage"
 
 /** Whether *org* grants the current user *point* (built-in role fallback for older responses). */
 export function orgCan(org: UserOrg, point: OrgPermission): boolean {
@@ -2949,6 +2950,82 @@ export interface BindableAgent {
   id: string
   name: string
   description: string | null
+}
+
+export interface OrgToken {
+  id: string
+  org_id: string
+  name: string
+  key_prefix: string
+  agent_ids: string[]
+  unit_id: string | null
+  unit_name: string | null
+  /** ``null``: the instance default. */
+  rate_limit_per_minute: number | null
+  max_concurrent: number | null
+  effective_rate_limit_per_minute: number
+  effective_max_concurrent: number
+  is_active: boolean
+  total_requests: number
+  /** Model tokens recorded this calendar month (UTC). */
+  tokens_this_month: number
+  last_used_at: string | null
+  rotated_at: string | null
+  created_at: string | null
+}
+
+export interface OrgTokenInput {
+  name?: string
+  agent_ids?: string[]
+  unit_id?: string | null
+  rate_limit_per_minute?: number | null
+  max_concurrent?: number | null
+  is_active?: boolean
+}
+
+export interface OrgTokenOptions {
+  agents: BindableAgent[]
+  units: { id: string; name: string; depth: number }[]
+  limits: {
+    default_rate_limit_per_minute: number
+    default_max_concurrent: number
+    org_rate_limit_per_minute: number
+    org_max_concurrent: number
+  }
+  routes: { method: string; path: string }[]
+}
+
+export const orgTokenApi = {
+  list: (orgId: string) =>
+    apiFetch<{ data: OrgToken[] }>(`/api/org-tokens?org_id=${encodeURIComponent(orgId)}`).then(
+      (r) => r.data ?? [],
+    ),
+
+  options: (orgId: string) =>
+    apiFetch<{ data: OrgTokenOptions }>(
+      `/api/org-tokens/options?org_id=${encodeURIComponent(orgId)}`,
+    ).then((r) => r.data),
+
+  /** The response carries the secret, shown this once. */
+  create: (body: OrgTokenInput & { org_id: string; name: string; agent_ids: string[] }) =>
+    apiFetch<{ data: OrgToken & { secret: string } }>("/api/org-tokens", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }).then((r) => r.data),
+
+  update: (id: string, body: OrgTokenInput) =>
+    apiFetch<{ data: OrgToken }>(`/api/org-tokens/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }).then((r) => r.data),
+
+  /** A new secret, shown this once; the old one stops working. */
+  rotate: (id: string) =>
+    apiFetch<{ data: OrgToken & { secret: string } }>(`/api/org-tokens/${id}/rotate`, {
+      method: "POST",
+    }).then((r) => r.data),
+
+  delete: (id: string) => apiFetch<void>(`/api/org-tokens/${id}`, { method: "DELETE" }),
 }
 
 export const embedKeyApi = {
