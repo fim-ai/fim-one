@@ -11,7 +11,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.db import get_session
-from fim_one.web.auth import get_current_user, require_org_admin
+from fim_one.core import org_permissions as perms
+from fim_one.web.auth import get_current_user, require_org_permission
 from fim_one.web.exceptions import AppError
 from fim_one.db.models.agent import Agent
 from fim_one.db.models.connector import Connector
@@ -83,7 +84,7 @@ async def _check_review_permission(
     """Verify user is org admin+ or system admin."""
     if current_user.is_admin:
         return
-    await require_org_admin(org_id, current_user, db)
+    await require_org_permission(org_id, current_user, db, perms.REVIEWS_MANAGE)
 
 
 async def log_review_event(

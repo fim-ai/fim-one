@@ -618,14 +618,20 @@ async def publish_mcp_server(
     if body.scope == "org":
         if not body.org_id:
             raise AppError("org_id_required", status_code=400)
-        from fim_one.web.auth import require_org_member
+        from fim_one.core import org_permissions as perms
+        from fim_one.web.auth import require_org_permission
         if not is_market_org(body.org_id):
-            await require_org_member(body.org_id, current_user, db)
+            await require_org_permission(body.org_id, current_user, db, perms.RESOURCES_PUBLISH)
         server.visibility = "org"
         server.org_id = body.org_id
         # allow_fallback is now managed via server settings (update endpoint), not at publish time
         from fim_one.web.publish_review import apply_publish_status
         await apply_publish_status(server, body.org_id, db, resource_type="mcp_server", publisher_id=current_user.id)
+        from fim_one.web.api.org_structure import publish_scope
+        await publish_scope(
+            db, current_user, org_id=body.org_id, resource_type="mcp_server",
+            resource=server, unit_ids=body.unit_ids,
+        )
 
         from fim_one.web.api.reviews import log_review_event
         await log_review_event(
@@ -695,9 +701,12 @@ async def unpublish_mcp_server(
     is_org_admin = False
 
     if getattr(server, "visibility", "personal") == "org" and server.org_id and not is_owner:
-        from fim_one.web.auth import user_is_org_admin
+        from fim_one.core import org_permissions as perms
+        from fim_one.web.auth import user_has_org_permission
 
-        is_org_admin = await user_is_org_admin(server.org_id, current_user, db)
+        is_org_admin = await user_has_org_permission(
+            server.org_id, current_user, db, perms.RESOURCES_UNPUBLISH
+        )
 
     if not (is_owner or is_admin or is_org_admin):
         raise AppError("unpublish_denied", status_code=403)
@@ -719,6 +728,9 @@ async def unpublish_mcp_server(
             actor=current_user,
         )
 
+    from fim_one.web.api.org_structure import clear_scope
+
+    await clear_scope(db, "mcp_server", server.id)
     server.visibility = "personal"
     server.org_id = None
     server.publish_status = None

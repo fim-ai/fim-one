@@ -374,6 +374,18 @@ async def create_run(
         for c in cases_result.scalars().all()
     ]
 
+    # A model an organization of the user limits away is refused here as in chat.
+    from fim_one.web.deps import ModelNotAvailableError, refuse_limited_models
+
+    try:
+        await refuse_limited_models(
+            db,
+            {"owner_user_id": agent.user_id, "model_config_json": agent.model_config_json},
+            current_user.id,
+        )
+    except ModelNotAvailableError as exc:
+        raise AppError("model_not_available", status_code=403, detail=str(exc)) from exc
+
     # Build LLMs while we still have a DB session for system model config lookup
     try:
         llm = get_llm_from_config(agent.model_config_json or {})

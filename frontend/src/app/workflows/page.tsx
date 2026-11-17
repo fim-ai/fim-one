@@ -145,7 +145,7 @@ function WorkflowsPageInner() {
     }
   }
 
-  const confirmPublish = async () => {
+  const confirmPublish = async (unitIds: string[] = []) => {
     if (!pendingPublishId || !publishOrgId) return
     const id = pendingPublishId
     setPendingPublishId(null)
@@ -153,6 +153,7 @@ function WorkflowsPageInner() {
       const updated = await workflowApi.publish(id, {
         scope: "org",
         org_id: publishOrgId,
+        ...(unitIds.length > 0 ? { unit_ids: unitIds } : {}),
       })
       setWorkflows((prev) => prev.map((w) => (w.id === id ? updated : w)))
       toast.success(t("workflowPublished"))

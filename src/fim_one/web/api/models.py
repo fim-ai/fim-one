@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from fim_one.core.assembly.org_units import model_scope_clause
 from fim_one.db import get_session
 from fim_one.web.exceptions import AppError
 from fim_one.web.auth import get_current_user
@@ -14,6 +17,15 @@ from fim_one.web.schemas.common import ApiResponse
 from fim_one.web.schemas.model_config import ModelConfigResponse
 
 router = APIRouter(prefix="/api/models", tags=["models"])
+
+
+def _available_to(user_id: str) -> Any:
+    """The user's own model configurations, and the administrator's that no
+    organization of the user limits to departments the user is not in."""
+    return or_(
+        ModelConfig.user_id == user_id,
+        and_(ModelConfig.user_id.is_(None), model_scope_clause(ModelConfig.id, user_id)),
+    )
 
 
 def _config_to_response(cfg: ModelConfig) -> ModelConfigResponse:
@@ -43,12 +55,7 @@ async def list_model_configs(
     current_user: User = Depends(get_current_user),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> ApiResponse:
-    base = select(ModelConfig).where(
-        or_(
-            ModelConfig.user_id == current_user.id,
-            ModelConfig.user_id.is_(None),
-        )
-    )
+    base = select(ModelConfig).where(_available_to(current_user.id))
     if category is not None:
         base = base.where(ModelConfig.category == category)
 
@@ -95,10 +102,7 @@ async def get_model_config(
     result = await db.execute(
         select(ModelConfig).where(
             ModelConfig.id == model_id,
-            or_(
-                ModelConfig.user_id == current_user.id,
-                ModelConfig.user_id.is_(None),
-            ),
+            _available_to(current_user.id),
         )
     )
     cfg = result.scalar_one_or_none()

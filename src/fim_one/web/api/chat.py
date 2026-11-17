@@ -148,6 +148,7 @@ from ..deps import (
     get_effective_context_budget,
     get_effective_fast_context_budget,
     get_llm_by_config_id,
+    refuse_limited_models,
     get_llm_from_config,
     get_max_concurrency,
     get_model_registry_with_group,
@@ -3311,7 +3312,9 @@ async def _react_turn_metered(
     try:
         async with _create_session() as _llm_db:
             (llm, fast_llm), _context_budget, model_supports_vision = await asyncio.gather(
-                agent_runtime.resolve_models(agent_cfg, _llm_db),
+                agent_runtime.resolve_models(
+                    agent_cfg, _llm_db, acting_user_id=principal.user_id
+                ),
                 get_effective_context_budget(_llm_db),
                 _resolve_model_supports_vision(agent_cfg, _llm_db),
             )
@@ -4671,7 +4674,9 @@ async def _dag_turn_metered(
                 _context_budget,
                 dag_model_supports_vision,
             ) = await asyncio.gather(
-                agent_runtime.resolve_models(agent_cfg, _llm_db),
+                agent_runtime.resolve_models(
+                    agent_cfg, _llm_db, acting_user_id=principal.user_id
+                ),
                 get_effective_fast_context_budget(_llm_db),
                 get_effective_context_budget(_llm_db),
                 _resolve_model_supports_vision(agent_cfg, _llm_db),
@@ -6013,6 +6018,7 @@ async def _auto_turn(
     from fim_one.db import create_session as _create_session
 
     async with _create_session() as _llm_db:
+        await refuse_limited_models(_llm_db, agent_cfg, admitted.principal.user_id)
         fast_llm = await _resolve_fast_llm(agent_cfg, _llm_db)
 
     decision = await classify_execution_mode(q, fast_llm)

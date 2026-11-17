@@ -208,7 +208,7 @@ function ConnectorsPageInner() {
     }
   }
 
-  const confirmPublish = async () => {
+  const confirmPublish = async (unitIds: string[] = []) => {
     if (!pendingPublishId) return
     const id = pendingPublishId
     setPendingPublishId(null)
@@ -216,6 +216,7 @@ function ConnectorsPageInner() {
       const updated = await connectorApi.publish(id, {
         scope: "org",
         org_id: publishOrgId,
+        ...(unitIds.length > 0 ? { unit_ids: unitIds } : {}),
       })
       setConnectors((prev) => prev.map((c) => (c.id === id ? updated : c)))
       toast.success(t("connectorPublished"))

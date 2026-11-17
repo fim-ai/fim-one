@@ -534,7 +534,7 @@ export const agentApi = {
       method: "DELETE",
     }),
 
-  publish: (id: string, body: { scope: "org"; org_id?: string }) =>
+  publish: (id: string, body: { scope: "org"; org_id?: string; unit_ids?: string[] }) =>
     apiFetch<ApiResponse<AgentResponse>>(`/api/agents/${id}/publish`, {
       method: "POST",
       body: JSON.stringify(body),
@@ -983,7 +983,7 @@ export const connectorApi = {
     ).then(() => undefined),
 
   // Publish / Unpublish
-  publish: (id: string, body: { scope: string; org_id?: string; allow_fallback?: boolean }) =>
+  publish: (id: string, body: { scope: string; org_id?: string; allow_fallback?: boolean; unit_ids?: string[] }) =>
     apiFetch<ApiResponse<ConnectorResponse>>(`/api/connectors/${id}/publish`, {
       method: "POST",
       body: JSON.stringify(body),
@@ -1158,7 +1158,7 @@ export const workflowApi = {
       body: JSON.stringify(fileData),
     }).then((r) => r.data),
 
-  publish: (id: string, body: { scope: "org"; org_id?: string }) =>
+  publish: (id: string, body: { scope: "org"; org_id?: string; unit_ids?: string[] }) =>
     apiFetch<ApiResponse<WorkflowResponse>>(`/api/workflows/${id}/publish`, {
       method: "POST",
       body: JSON.stringify(body),
@@ -1338,7 +1338,7 @@ export const skillApi = {
     apiFetch<ApiResponse<{ deleted: string }>>(`/api/skills/${id}`, {
       method: "DELETE",
     }),
-  publish: (id: string, body: { scope: "org"; org_id?: string }) =>
+  publish: (id: string, body: { scope: "org"; org_id?: string; unit_ids?: string[] }) =>
     apiFetch<ApiResponse<SkillResponse>>(`/api/skills/${id}/publish`, {
       method: "POST",
       body: JSON.stringify(body),
@@ -2001,7 +2001,7 @@ export const adminApi = {
   // --- Organizations (regular CRUD) ---
   createOrganization: (data: { name: string; description?: string; icon?: string; review_agents?: boolean; review_connectors?: boolean; review_kbs?: boolean; review_mcp_servers?: boolean; review_workflows?: boolean; review_skills?: boolean }) =>
     apiFetch<AdminOrganization>('/api/orgs', { method: 'POST', body: JSON.stringify(data) }),
-  updateOrganization: (orgId: string, data: { name?: string; description?: string; icon?: string; review_agents?: boolean; review_connectors?: boolean; review_kbs?: boolean; review_mcp_servers?: boolean; review_workflows?: boolean; review_skills?: boolean }) =>
+  updateOrganization: (orgId: string, data: { name?: string; description?: string; icon?: string; review_agents?: boolean; review_connectors?: boolean; review_kbs?: boolean; review_mcp_servers?: boolean; review_workflows?: boolean; review_skills?: boolean; model_limits_enabled?: boolean }) =>
     apiFetch<AdminOrganization>(`/api/admin/organizations/${orgId}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteOrganization: (orgId: string) =>
     apiFetch(`/api/orgs/${orgId}`, { method: 'DELETE' }),
@@ -2293,7 +2293,7 @@ export const mcpServerApi = {
       body: JSON.stringify(body),
     }).then((r) => r.data),
 
-  publish: (id: string, body: { scope: "org"; org_id: string; allow_fallback?: boolean }) =>
+  publish: (id: string, body: { scope: "org"; org_id: string; allow_fallback?: boolean; unit_ids?: string[] }) =>
     apiFetch<ApiResponse<MCPServerResponse>>(`/api/mcp-servers/${id}/publish`, {
       method: "POST",
       body: JSON.stringify(body),
@@ -2372,6 +2372,13 @@ export interface UserOrg {
   member_count: number
   created_at: string
   role: "owner" | "admin" | "member"
+  /** A custom role the user holds in this org, replacing the built-in role's points. */
+  role_id?: string | null
+  role_name?: string | null
+  /** The permission points the user holds in this org. */
+  permissions?: OrgPermission[]
+  /** Whether a platform administrator switched this org's model limits on. */
+  model_limits_enabled?: boolean
   review_agents: boolean
   review_connectors: boolean
   review_kbs: boolean
@@ -2398,7 +2405,65 @@ export interface OrgMember {
   email: string | null
   avatar: string | null
   role: "owner" | "admin" | "member"
+  role_id?: string | null
+  role_name?: string | null
+  unit_id?: string | null
+  unit_name?: string | null
   joined_at: string
+}
+
+export type OrgPermission =
+  | "org.settings"
+  | "members.manage"
+  | "roles.manage"
+  | "departments.manage"
+  | "models.manage"
+  | "reviews.manage"
+  | "resources.publish"
+  | "resources.unpublish"
+  | "audit.read"
+  | "asset_usage.read"
+  | "mcp_hub.read"
+  | "identity_providers.manage"
+  | "channels.manage"
+  | "embed_keys.manage"
+
+/** Whether *org* grants the current user *point* (built-in role fallback for older responses). */
+export function orgCan(org: UserOrg, point: OrgPermission): boolean {
+  if (org.permissions) return org.permissions.includes(point)
+  if (org.role === "owner" || org.role === "admin") return true
+  return point === "resources.publish"
+}
+
+export interface OrgUnit {
+  id: string
+  org_id: string
+  parent_id: string | null
+  name: string
+  unit_type: string
+  depth: number
+  member_count: number
+  created_at: string
+}
+
+export interface OrgRole {
+  id: string
+  org_id: string
+  name: string
+  description: string | null
+  permissions: OrgPermission[]
+  member_count: number
+  created_at: string
+}
+
+export interface OrgModelLimit {
+  model_config_id: string
+  name: string
+  model_name: string
+  is_active: boolean
+  unit_ids: string[]
+  /** Whether the organization's model limits apply (switched on by a platform administrator). */
+  enabled: boolean
 }
 
 export const orgApi = {
@@ -2423,11 +2488,15 @@ export const orgApi = {
   listMembers: (orgId: string) =>
     apiFetch<{ data: OrgMember[] }>(`/api/orgs/${orgId}/members`).then(r => r.data ?? []),
 
-  addMember: (orgId: string, body: { username_or_email: string; role: string }) => {
+  addMember: (orgId: string, body: { username_or_email: string; role: string; role_id?: string; unit_id?: string }) => {
     const isEmail = body.username_or_email.includes("@")
+    const extra = {
+      ...(body.role_id ? { role_id: body.role_id } : {}),
+      ...(body.unit_id ? { unit_id: body.unit_id } : {}),
+    }
     const payload = isEmail
-      ? { email: body.username_or_email, role: body.role }
-      : { username: body.username_or_email, role: body.role }
+      ? { email: body.username_or_email, role: body.role, ...extra }
+      : { username: body.username_or_email, role: body.role, ...extra }
     return apiFetch<{ data: OrgMember }>(`/api/orgs/${orgId}/members`, {
       method: "POST",
       body: JSON.stringify(payload),
@@ -2439,6 +2508,75 @@ export const orgApi = {
       method: "PATCH",
       body: JSON.stringify({ role }),
     }).then(r => r.data),
+
+  /** Give a member a custom role of the organization. */
+  changeCustomRole: (orgId: string, userId: string, roleId: string) =>
+    apiFetch<{ data: OrgMember }>(`/api/orgs/${orgId}/members/${userId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ role_id: roleId }),
+    }).then(r => r.data),
+
+  setMemberUnit: (orgId: string, userId: string, unitId: string | null) =>
+    apiFetch<{ data: { user_id: string; unit_id: string | null } }>(
+      `/api/orgs/${orgId}/members/${userId}/unit`,
+      { method: "PUT", body: JSON.stringify({ unit_id: unitId }) },
+    ).then(r => r.data),
+
+  listUnits: (orgId: string) =>
+    apiFetch<{ data: OrgUnit[] }>(`/api/orgs/${orgId}/units`).then(r => r.data ?? []),
+
+  createUnit: (orgId: string, body: { name: string; parent_id?: string | null }) =>
+    apiFetch<{ data: OrgUnit }>(`/api/orgs/${orgId}/units`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }).then(r => r.data),
+
+  renameUnit: (orgId: string, unitId: string, name: string) =>
+    apiFetch<{ data: OrgUnit }>(`/api/orgs/${orgId}/units/${unitId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    }).then(r => r.data),
+
+  moveUnit: (orgId: string, unitId: string, parentId: string | null) =>
+    apiFetch<{ data: OrgUnit }>(`/api/orgs/${orgId}/units/${unitId}/move`, {
+      method: "POST",
+      body: JSON.stringify({ parent_id: parentId }),
+    }).then(r => r.data),
+
+  deleteUnit: (orgId: string, unitId: string) =>
+    apiFetch<void>(`/api/orgs/${orgId}/units/${unitId}`, { method: "DELETE" }),
+
+  permissionCatalog: (orgId: string) =>
+    apiFetch<{ data: { permissions: OrgPermission[]; builtin_roles: Record<string, OrgPermission[]>; mine: OrgPermission[] } }>(
+      `/api/orgs/${orgId}/permissions`,
+    ).then(r => r.data),
+
+  listRoles: (orgId: string) =>
+    apiFetch<{ data: OrgRole[] }>(`/api/orgs/${orgId}/roles`).then(r => r.data ?? []),
+
+  createRole: (orgId: string, body: { name: string; description?: string | null; permissions: OrgPermission[] }) =>
+    apiFetch<{ data: OrgRole }>(`/api/orgs/${orgId}/roles`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }).then(r => r.data),
+
+  updateRole: (orgId: string, roleId: string, body: { name: string; description?: string | null; permissions: OrgPermission[] }) =>
+    apiFetch<{ data: OrgRole }>(`/api/orgs/${orgId}/roles/${roleId}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }).then(r => r.data),
+
+  deleteRole: (orgId: string, roleId: string) =>
+    apiFetch<void>(`/api/orgs/${orgId}/roles/${roleId}`, { method: "DELETE" }),
+
+  listModelLimits: (orgId: string) =>
+    apiFetch<{ data: OrgModelLimit[] }>(`/api/orgs/${orgId}/model-limits`).then(r => r.data ?? []),
+
+  setModelLimit: (orgId: string, modelConfigId: string, unitIds: string[]) =>
+    apiFetch<{ data: { model_config_id: string; unit_ids: string[] } }>(
+      `/api/orgs/${orgId}/model-limits/${modelConfigId}`,
+      { method: "PUT", body: JSON.stringify({ unit_ids: unitIds }) },
+    ).then(r => r.data),
 
   removeMember: (orgId: string, userId: string) =>
     apiFetch<void>(`/api/orgs/${orgId}/members/${userId}`, { method: "DELETE" }),

@@ -154,7 +154,7 @@ function SkillsPageInner() {
     }
   }
 
-  const confirmPublish = async () => {
+  const confirmPublish = async (unitIds: string[] = []) => {
     if (!pendingPublishId || !publishOrgId) return
     const id = pendingPublishId
     setPendingPublishId(null)
@@ -162,6 +162,7 @@ function SkillsPageInner() {
       const updated = await skillApi.publish(id, {
         scope: "org",
         org_id: publishOrgId,
+        ...(unitIds.length > 0 ? { unit_ids: unitIds } : {}),
       })
       setSkills((prev) => prev.map((s) => (s.id === id ? updated : s)))
       toast.success(t("skillPublished"))
