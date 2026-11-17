@@ -37,13 +37,14 @@ times, names, outcomes and tokens, and no text the conversation produced.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, case, exists, func, or_, select
+from sqlalchemy import String, all_, and_, any_, bindparam, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -78,9 +79,45 @@ _LOOSE_TYPES = (
     ce.QUESTION_ANSWERED,
     ce.INJECT_RECALLED,
 )
-# A short identifier an event carries (an error code, a status): kept for
-# every reader only when it looks like one.
+# A short identifier an event carries (an error code, a status). The
+# conversation's owner is shown one when it looks like one; anyone else
+# only when it is one of the values the server itself writes (below),
+# since a step id, a tool name or an error code can be text a model or a
+# remote server produced.
 _IDENTIFIER = re.compile(r"[A-Za-z0-9_.:\-]{1,64}")
+_UUID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+
+# The values the server writes, by field.
+TURN_MODES = frozenset({"react", "dag"})
+OUTCOMES = frozenset({ce.REASON_COMPLETED, ce.REASON_FAILED, ce.REASON_BLOCKED, ce.REASON_INTERRUPTED})
+PHASE_NAMES = frozenset(
+    {"planning", "executing", "analyzing", "replanning", "checkpoint_resume", "selecting_tools", "done"}
+)
+STEP_STATUSES = frozenset({"completed", "failed", "skipped", "running"})
+STEP_TYPES = frozenset({"react", "llm_direct"})
+VERIFICATION_EVENTS = frozenset(
+    {"verifying", "verification", "re_verification", "citation_verification"}
+)
+DECISIONS = frozenset({"approved", "rejected", "expired", "answered", "dismissed"})
+REQUEST_KINDS = frozenset({"confirmation", "user_question", "workflow_approval"})
+REQUEST_MODES = frozenset({"channel", "inline"})
+ERROR_CODES = frozenset({"AGENT_ERROR", "QUOTA_EXCEEDED", "structured_output_failed", "turn_failed"})
+CONTENT_TYPES = frozenset({"text", "html", "markdown", "json"})
+GUARDRAIL_KINDS = frozenset({"input", "output"})
+TOOL_SOURCES = frozenset({ce.TOOL_BUILTIN, ce.TOOL_MCP, ce.TOOL_CONNECTOR, ce.TOOL_UNREGISTERED})
+# What a tool is called for an organization when its own name is not shown.
+_TOOL_KIND_NAMES = {ce.TOOL_MCP: "mcp tool", ce.TOOL_CONNECTOR: "connector action"}
+
+
+def _guardrail_names() -> frozenset[str]:
+    """The names of the guardrails the platform ships (the only ones a turn can name)."""
+    from fim_one.core.agent import builtin_guardrails as guardrails
+
+    return frozenset(
+        str(getattr(cls, "name", ""))
+        for registry in (guardrails._INPUT_REGISTRY, guardrails._OUTPUT_REGISTRY)
+        for cls in registry.values()
+    )
 
 
 # A tool's name: no white space, at most 128 characters.
@@ -107,11 +144,12 @@ def _ident(value: Any) -> str | None:
 
 
 def _number(value: Any) -> int | float | None:
+    """A finite number, or ``None`` (``NaN`` and infinities are no data)."""
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
         return int(value)
-    if isinstance(value, float):
+    if isinstance(value, float) and math.isfinite(value):
         return float(value)
     return None
 
@@ -148,6 +186,9 @@ class _Node:
     children: list[_Node] = field(default_factory=list)
     instant: bool = False
     seq: int = 0
+    # What the node is matched by while the events are walked (a tool's or
+    # a phase's own name); never sent.
+    raw: str = ""
 
     def to_dict(self, t0: datetime, t_end: datetime) -> dict[str, Any]:
         end = self.started_at if self.instant else (self.ended_at or t_end)
@@ -159,7 +200,7 @@ class _Node:
             "status": self.status,
             "started_at": self.started_at.isoformat(),
             "ended_at": None if self.ended_at is None else self.ended_at.isoformat(),
-            "offset_ms": _ms(self.started_at - t0),
+            "offset_ms": max(0, _ms(self.started_at - t0)),
             "duration_ms": max(0, _ms(end - self.started_at)),
             "instant": self.instant,
             "attrs": self.attrs,
@@ -177,8 +218,11 @@ def _ms(delta: timedelta) -> int:
 class _Builder:
     """Walks one turn's events in order and hangs each node where it belongs."""
 
-    def __init__(self, with_content: bool) -> None:
+    def __init__(self, with_content: bool, org_view: bool = False) -> None:
         self.with_content = with_content
+        self.org_view = org_view
+        self.step_numbers: dict[str, int] = {}
+        self.guardrails = _guardrail_names()
         self.roots: list[_Node] = []
         self.models: dict[tuple[Any, Any], _Node] = {}
         self.tools: dict[tuple[Any, Any, Any], list[_Node]] = {}
@@ -193,7 +237,7 @@ class _Builder:
 
     def _executing_phase(self) -> _Node | None:
         for node in reversed(self.roots):
-            if node.kind == "phase" and node.name == "executing":
+            if node.kind == "phase" and node.raw == "executing":
                 return node if node.ended_at is None else None
         return None
 
@@ -207,6 +251,38 @@ class _Builder:
 
     def _place(self, node: _Node, parent: _Node | None) -> None:
         (parent.children if parent is not None else self.roots).append(node)
+
+    # -- what a reader other than the owner is shown ---------------------
+
+    def _value(self, value: Any, allowed: frozenset[str]) -> str | None:
+        """*value* when it is an identifier and, for anyone but the owner, one the server writes."""
+        found = _ident(value)
+        if found is None or self.with_content or found in allowed:
+            return found
+        return None
+
+    def _step_name(self, step_id: str) -> str:
+        """A plan step's id for its owner; ``step N`` (order of appearance) for anyone else."""
+        number = self.step_numbers.setdefault(step_id, len(self.step_numbers) + 1)
+        return step_id if self.with_content else f"step {number}"
+
+    def _tool_display(self, name: Any, source: Any) -> str:
+        """A tool's name, or what it is called when its own name is not shown.
+
+        The owner sees every name. Anyone else sees the name of a tool the
+        platform ships; the name of an MCP server's tool or a connector's
+        action to a platform administrator, and the kind of tool to an
+        organization; and ``tool`` for a name that is not one of the
+        turn's tools (a model can make one up) or a call logged before
+        events said where the tool came from.
+        """
+        if self.with_content:
+            return _tool_name(name)
+        if source == ce.TOOL_BUILTIN:
+            return _tool_name(name)
+        if source in _TOOL_KIND_NAMES:
+            return _TOOL_KIND_NAMES[str(source)] if self.org_view else _tool_name(name)
+        return "tool"
 
     # -- content ----------------------------------------------------------
 
@@ -255,12 +331,13 @@ class _Builder:
             self._content(made_or_open, output=payload.get("reasoning") or None)
             return
         if kind == ce.TOOL_STARTED:
-            name = _tool_name(payload.get("tool_name"))
+            source = self._value(payload.get("tool_source"), TOOL_SOURCES)
             step_id = payload.get("step_id")
             made = node(
                 "tool",
-                name,
-                attrs={"iteration": _number(payload.get("iteration"))},
+                self._tool_display(payload.get("tool_name"), source),
+                attrs={"iteration": _number(payload.get("iteration")), "source": source},
+                raw=str(payload.get("tool_name")),
             )
             self._content(made, input=payload.get("tool_args"))
             key = (_key(step_id), _key(payload.get("iteration")), _key(payload.get("tool_name")))
@@ -275,10 +352,12 @@ class _Builder:
             if waiting:
                 made = waiting.pop(0)
             else:
+                source = self._value(payload.get("tool_source"), TOOL_SOURCES)
                 made = node(
                     "tool",
-                    _tool_name(payload.get("tool_name")),
-                    attrs={"iteration": _number(payload.get("iteration"))},
+                    self._tool_display(payload.get("tool_name"), source),
+                    attrs={"iteration": _number(payload.get("iteration")), "source": source},
+                    raw=str(payload.get("tool_name")),
                 )
                 self._content(made, input=payload.get("tool_args"))
                 self._place(made, self._parent_of_step(step_id))
@@ -289,7 +368,7 @@ class _Builder:
             made.status = "error" if failed else "ok"
             if truncated:
                 made.attrs["truncated"] = True
-            content_type = _ident(payload.get("content_type"))
+            content_type = self._value(payload.get("content_type"), CONTENT_TYPES)
             if content_type:
                 made.attrs["content_type"] = content_type
             artifacts = payload.get("artifacts")
@@ -306,8 +385,8 @@ class _Builder:
             step_id = str(payload.get("step_id") or "step")[:64]
             made = node(
                 "step",
-                step_id,
-                attrs={"step_type": _ident(payload.get("step_type"))},
+                self._step_name(step_id),
+                attrs={"step_type": self._value(payload.get("step_type"), STEP_TYPES)},
             )
             if self.with_content and isinstance(payload.get("task"), str):
                 made.label = _preview(payload["task"])
@@ -323,13 +402,13 @@ class _Builder:
             else:
                 # Finished without starting: a step skipped or failed
                 # because a step it depends on failed.
-                made = node("step", step_id)
+                made = node("step", self._step_name(step_id))
                 if self.with_content and isinstance(payload.get("task"), str):
                     made.label = _preview(payload["task"])
                 self.last_step[step_id] = made
                 self._place(made, self._executing_phase())
             made.ended_at = at
-            status = _ident(payload.get("status")) or "completed"
+            status = self._value(payload.get("status"), STEP_STATUSES) or "completed"
             made.status = {"completed": "ok", "failed": "error"}.get(status, status)
             usage = payload.get("usage")
             if isinstance(usage, dict):
@@ -343,7 +422,7 @@ class _Builder:
             step_id = payload.get("step_id")
             made = node(
                 "verification",
-                _ident(payload.get("event")) or "verification",
+                self._value(payload.get("event"), VERIFICATION_EVENTS) or "verification",
                 instant=True,
             )
             passed = payload.get("passed")
@@ -358,13 +437,21 @@ class _Builder:
         if kind in (ce.CONFIRMATION_REQUESTED, ce.QUESTION_ASKED):
             is_question = kind == ce.QUESTION_ASKED
             wait_id = str(payload.get("question_id" if is_question else "confirmation_id") or "")
+            parent = self._open_tool(payload.get("tool_name"))
+            if is_question:
+                wait_name = "question"
+            elif self.with_content:
+                wait_name = _tool_name(payload.get("tool_name"))
+            else:
+                # Named as the call it holds up is named for this reader.
+                wait_name = parent.name if parent is not None else "tool"
             made = node(
                 "question" if is_question else "confirmation",
-                "question" if is_question else _tool_name(payload.get("tool_name")),
+                wait_name,
                 status="waiting",
                 attrs={
-                    "kind": _ident(payload.get("kind")),
-                    "mode": _ident(payload.get("mode")),
+                    "kind": self._value(payload.get("kind"), REQUEST_KINDS),
+                    "mode": self._value(payload.get("mode"), REQUEST_MODES),
                 },
             )
             if is_question:
@@ -375,7 +462,7 @@ class _Builder:
                     made.label = payload["title"]
             if wait_id:
                 self.waits[wait_id] = made
-            self._place(made, self._open_tool(payload.get("tool_name")))
+            self._place(made, parent)
             return
         if kind in (ce.CONFIRMATION_RESOLVED, ce.QUESTION_ANSWERED):
             is_question = kind == ce.QUESTION_ANSWERED
@@ -384,7 +471,7 @@ class _Builder:
             if waited is None:
                 return
             waited.ended_at = at
-            decision = _ident(payload.get("status")) or "decided"
+            decision = self._value(payload.get("status"), DECISIONS) or "decided"
             waited.attrs["decision"] = decision
             waited.status = {"approved": "ok", "answered": "ok"}.get(decision, decision)
             if is_question:
@@ -404,7 +491,9 @@ class _Builder:
             return
         if kind == ce.TURN_ERROR:
             made = node("error", "error", instant=True, status="error")
-            code = _ident(payload.get("code")) or _ident(payload.get("error_code"))
+            code = self._value(payload.get("code"), ERROR_CODES) or self._value(
+                payload.get("error_code"), ERROR_CODES
+            )
             if code:
                 made.attrs["code"] = code
             text = payload.get("detail") or payload.get("error") or payload.get("message")
@@ -413,8 +502,11 @@ class _Builder:
             return
         if kind == ce.TURN_BLOCKED:
             made = node("blocked", "blocked", instant=True, status="error")
-            for field_name in ("kind", "guardrail_name"):
-                value = _ident(payload.get(field_name))
+            for field_name, allowed in (
+                ("kind", GUARDRAIL_KINDS),
+                ("guardrail_name", self.guardrails),
+            ):
+                value = self._value(payload.get(field_name), allowed)
                 if value:
                     made.attrs[field_name] = value
             self._content(made, output=payload.get("reason"))
@@ -436,7 +528,7 @@ class _Builder:
 
     def _open_tool(self, tool_name: Any) -> _Node | None:
         for tool in reversed(self.open_tools):
-            if tool_name is None or tool.name == tool_name:
+            if tool_name is None or tool.raw == tool_name:
                 return tool
         return None
 
@@ -445,12 +537,13 @@ class _Builder:
         return max(ends) if ends else None
 
     def _phase(self, payload: dict[str, Any], node: Any, at: datetime) -> None:
-        name = _ident(payload.get("name")) or _ident(payload.get("phase")) or "phase"
+        raw = _ident(payload.get("name")) or _ident(payload.get("phase")) or "phase"
+        name = raw if (self.with_content or raw in PHASE_NAMES) else "phase"
         status = payload.get("status")
         round_num = _number(payload.get("round"))
-        key = (name, round_num)
+        key = (raw, round_num)
         if status == "start":
-            made = node("phase", name, attrs={"round": round_num})
+            made = node("phase", name, attrs={"round": round_num}, raw=raw)
             self.phases[key] = made
             self._place(made, None)
             return
@@ -468,11 +561,19 @@ class _Builder:
                 output=payload.get("steps") or payload.get("results") or payload.get("reasoning"),
             )
             return
-        made = node("phase", name, instant=True, attrs={"round": round_num})
+        made = node("phase", name, instant=True, attrs={"round": round_num}, raw=raw)
         total = _number(payload.get("total_tools"))
         if total is not None:
             made.attrs["total_tools"] = total
         self._place(made, None)
+
+
+def _agent_id(value: Any, with_content: bool) -> str | None:
+    """The agent a turn ran through: for anyone but the owner, only an id the server wrote."""
+    found = _ident(value)
+    if found is None or with_content or _UUID.fullmatch(found):
+        return found
+    return None
 
 
 def _walk(nodes: Iterable[_Node]) -> Iterable[_Node]:
@@ -481,11 +582,19 @@ def _walk(nodes: Iterable[_Node]) -> Iterable[_Node]:
         yield from _walk(node.children)
 
 
-def _union_ms(spans: list[tuple[datetime, datetime]]) -> int:
-    """How long at least one of *spans* was running."""
+def _union_ms(spans: list[tuple[datetime, datetime]], t0: datetime) -> int:
+    """How long at least one of *spans* was running, counted from *t0* on.
+
+    A span that starts before the turn, or ends before it starts (clocks of
+    two processes), counts from *t0* and for no less than nothing.
+    """
     total = 0
     current: tuple[datetime, datetime] | None = None
-    for start, end in sorted(spans):
+    clamped = []
+    for start, end in spans:
+        start = max(start, t0)
+        clamped.append((start, max(end, start)))
+    for start, end in sorted(clamped):
         if current is None or start > current[1]:
             if current is not None:
                 total += _ms(current[1] - current[0])
@@ -537,16 +646,19 @@ def project_turn(
     usage_rows: Sequence[Any],
     *,
     with_content: bool,
+    org_view: bool = False,
     events_truncated: bool = False,
 ) -> dict[str, Any]:
     """One turn's events (in ``seq`` order) and ledger rows as a trace.
 
     *events* are rows of ``conversation_events`` or anything with their
     attributes. ``with_content=False`` leaves out every text the
-    conversation produced; see the module's description.
+    conversation produced, and names only what the server itself writes;
+    *org_view* (with it) also leaves out the names of MCP tools and
+    connector actions. See the module's description.
     """
     ordered = sorted(events, key=lambda e: int(e.seq))
-    builder = _Builder(with_content)
+    builder = _Builder(with_content, org_view)
     started = next((e for e in ordered if e.type == ce.TURN_STARTED), None)
     ended = next((e for e in reversed(ordered) if e.type == ce.TURN_ENDED), None)
     head = started if started is not None else (ordered[0] if ordered else None)
@@ -575,12 +687,12 @@ def project_turn(
 
     return {
         "turn_id": head.turn_id if head is not None else None,
-        "mode": _ident(start_payload.get("mode")),
-        "agent_id": _ident(start_payload.get("agent_id")),
+        "mode": builder._value(start_payload.get("mode"), TURN_MODES),
+        "agent_id": _agent_id(start_payload.get("agent_id"), with_content),
         "started_at": t0.isoformat(),
         "ended_at": t_end.isoformat() if ended is not None else None,
         "duration_ms": max(0, _ms(t_end - t0)),
-        "outcome": _ident(end_payload.get("reason")),
+        "outcome": builder._value(end_payload.get("reason"), OUTCOMES),
         "event_count": len(ordered),
         "events_truncated": events_truncated,
         "max_events": MAX_TRACE_EVENTS,
@@ -595,10 +707,10 @@ def project_turn(
             "waits": sum(1 for n in every if n.kind in ("confirmation", "question")),
         },
         "breakdown": {
-            "model_ms": _union_ms(spans("model")),
-            "tool_ms": _union_ms(spans("tool")),
-            "wait_ms": _union_ms(spans("confirmation", "question")),
-            "answer_ms": _union_ms(spans("answer")),
+            "model_ms": _union_ms(spans("model"), t0),
+            "tool_ms": _union_ms(spans("tool"), t0),
+            "wait_ms": _union_ms(spans("confirmation", "question"), t0),
+            "answer_ms": _union_ms(spans("answer"), t0),
         },
         "usage": _usage(usage_rows),
         "nodes": [node.to_dict(t0, t_end) for node in nodes],
@@ -686,8 +798,12 @@ async def load_turn_trace(
     """The trace of one turn, or ``None`` when the conversation has no such turn.
 
     With *org_id*, also ``None`` unless the turn ran through that
-    organization (``turn.started`` names it).
+    organization (``turn.started`` names it) and the conversation's owner
+    is a member of it: an organization does not open a non-member's turns,
+    whose list rows carry no conversation to open them by.
     """
+    if org_id is not None and not await _owner_is_member(db, conversation_id, org_id):
+        return None
     events, truncated = await _turn_events(db, conversation_id, turn_id)
     if not events:
         return None
@@ -700,10 +816,45 @@ async def load_turn_trace(
         events,
         await _usage_rows(db, [turn_id]),
         with_content=with_content,
+        org_view=org_id is not None,
         events_truncated=truncated,
     )
     trace["conversation_id"] = conversation_id
     return trace
+
+
+async def _owner_is_member(db: AsyncSession, conversation_id: str, org_id: str) -> bool:
+    found = (
+        await db.execute(
+            select(Conversation.id)
+            .join(
+                OrgMembership,
+                and_(
+                    OrgMembership.user_id == Conversation.user_id,
+                    OrgMembership.org_id == org_id,
+                ),
+            )
+            .where(Conversation.id == conversation_id)
+        )
+    ).first()
+    return found is not None
+
+
+async def turn_of_message(db: AsyncSession, conversation_id: str, message_id: str) -> str | None:
+    """The turn that wrote assistant message *message_id* of the conversation."""
+    found = (
+        await db.execute(
+            select(ConversationEvent.turn_id)
+            .where(
+                ConversationEvent.conversation_id == conversation_id,
+                ConversationEvent.type == ce.MESSAGE_ASSISTANT,
+                ConversationEvent.payload["message_id"].as_string() == message_id,
+                ConversationEvent.turn_id.is_not(None),
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    return str(found) if found is not None else None
 
 
 # ---------------------------------------------------------------------------
@@ -718,20 +869,28 @@ class TurnFilter:
     since: datetime | None = None
     until: datetime | None = None
     conversation_id: str | None = None
-    # Text in the user's name or address / the agent's name.
+    turn_id: str | None = None
+    # Text in the user's name or address / the name of the agent the turn
+    # ran through (``turn.started``, not the conversation's agent).
     user: str | None = None
     agent: str | None = None
     errored: bool | None = None
     min_duration_ms: int | None = None
     # Only turns that ran through this organization; the user filter then
-    # matches its members only.
+    # matches its members only, the agent filter its agents only.
     org_id: str | None = None
+
+
+# A list counts its turns up to this many; past it the total says "more".
+COUNT_CAP = 10_000
 
 
 @dataclass
 class TurnPage:
     items: list[dict[str, Any]]
+    # At most :data:`COUNT_CAP`; ``capped`` says there are more.
     total: int
+    capped: bool = False
 
 
 def _seconds_between(dialect: str, start: Any, end: Any) -> Any:
@@ -740,21 +899,30 @@ def _seconds_between(dialect: str, start: Any, end: Any) -> Any:
     return func.extract("epoch", end - start)
 
 
-def _errored_clause(started: Any) -> Any:
-    """The turn of *started* reported an error, or one of its tool calls failed."""
-    event = aliased(ConversationEvent)
-    return exists(
-        select(event.id).where(
-            event.turn_id == started.turn_id,
-            or_(
-                event.type == ce.TURN_ERROR,
-                and_(
-                    event.type == ce.TOOL_FINISHED,
-                    event.payload["error"].as_string().is_not(None),
-                    event.payload["error"].as_string() != "",
-                ),
+def _errored_turns(filters: TurnFilter) -> Any:
+    """The ids of the turns that reported an error or had a tool call fail.
+
+    A set read once, by the event types' index over the same period (an
+    error is logged after its turn started), not a lookup per listed turn:
+    PostgreSQL misjudges how many turns such a lookup keeps and runs one
+    for every turn of the period before it can pick the newest.
+    """
+    failed = aliased(ConversationEvent)
+    bounds: list[Any] = [failed.turn_id.is_not(None)]
+    if filters.since is not None:
+        bounds.append(failed.created_at >= filters.since)
+    if filters.conversation_id is not None:
+        bounds.append(failed.conversation_id == filters.conversation_id)
+    return select(failed.turn_id).distinct().where(
+        *bounds,
+        or_(
+            failed.type == ce.TURN_ERROR,
+            and_(
+                failed.type == ce.TOOL_FINISHED,
+                failed.payload["error"].as_string().is_not(None),
+                failed.payload["error"].as_string() != "",
             ),
-        )
+        ),
     )
 
 
@@ -777,6 +945,8 @@ async def list_turns(
         clauses.append(started.created_at < filters.until)
     if filters.conversation_id is not None:
         clauses.append(started.conversation_id == filters.conversation_id)
+    if filters.turn_id is not None:
+        clauses.append(started.turn_id == filters.turn_id)
     if filters.org_id is not None:
         clauses.append(started.payload["org_id"].as_string() == filters.org_id)
     if filters.user:
@@ -797,35 +967,49 @@ async def list_turns(
         )
     if filters.agent:
         agents = select(Agent.id).where(Agent.name.ilike(_like(filters.agent), escape="\\"))
-        clauses.append(
-            started.conversation_id.in_(
-                select(Conversation.id).where(Conversation.agent_id.in_(agents))
+        if filters.org_id is not None:
+            agents = agents.where(Agent.org_id == filters.org_id)
+        clauses.append(started.payload["agent_id"].as_string().in_(agents))
+    if filters.errored is not None:
+        # The period's failed turns are read once and handed back as a
+        # value: as a subquery or a correlated test, PostgreSQL either looks
+        # one up per turn of the period or hashes it against every turn
+        # before it can pick the newest. Given an array it walks the turns
+        # newest first and stops at the page.
+        failed = [str(t) for t in (await db.execute(_errored_turns(filters))).scalars().all()]
+        if dialect == "postgresql":
+            from sqlalchemy.dialects.postgresql import ARRAY
+
+            array = bindparam("failed_turns", failed, type_=ARRAY(String(36)))
+            clauses.append(
+                started.turn_id == any_(array) if filters.errored else started.turn_id != all_(array)
             )
-        )
-    if filters.errored is True:
-        clauses.append(_errored_clause(started))
-    elif filters.errored is False:
-        clauses.append(~_errored_clause(started))
+        else:
+            clauses.append(
+                started.turn_id.in_(failed) if filters.errored else started.turn_id.not_in(failed)
+            )
     if filters.min_duration_ms:
-        clauses.append(ended.id.is_not(None))
         clauses.append(
             _seconds_between(dialect, started.created_at, ended.created_at)
             >= filters.min_duration_ms / 1000.0
         )
 
-    base = (
-        select(
-            started.conversation_id,
-            started.turn_id,
-            started.created_at,
-            started.payload["mode"].as_string().label("mode"),
-            ended.created_at.label("ended_at"),
-            ended.payload["reason"].as_string().label("reason"),
-        )
-        # No join to ``conversations`` here: with a period of many turns
-        # PostgreSQL misjudges the row count of the join below and loops
-        # over the whole table. The owners are read for the page alone.
-        .outerjoin(
+    # Only plain columns: what the payload says of a turn is read for the
+    # page alone, not for every turn of the period the sort has to see.
+    base = select(
+        started.id,
+        started.conversation_id,
+        started.turn_id,
+        started.created_at,
+    )
+    # No join to ``conversations`` here: with a period of many turns
+    # PostgreSQL misjudges the row count of that join and loops over the
+    # whole table. The owners, like the ends of the turns, are read for the
+    # page alone; the end is joined only to filter by duration, since
+    # joining it for every turn of the period costs one lookup per turn
+    # before the newest ones can be picked.
+    if filters.min_duration_ms:
+        base = base.join(
             ended,
             and_(
                 ended.turn_id == started.turn_id,
@@ -833,20 +1017,49 @@ async def list_turns(
                 ended.type == ce.TURN_ENDED,
             ),
         )
-        .where(*clauses)
-    )
+    base = base.where(*clauses)
+    counted_rows = base.with_only_columns(started.id).limit(COUNT_CAP + 1).subquery()
     total = int(
-        (await db.execute(select(func.count()).select_from(base.subquery()))).scalar_one() or 0
+        (await db.execute(select(func.count()).select_from(counted_rows))).scalar_one() or 0
     )
+    capped = total > COUNT_CAP
+    total = min(total, COUNT_CAP)
     rows = (
         await db.execute(
             base.order_by(started.created_at.desc(), started.seq.desc()).offset(offset).limit(limit)
         )
     ).all()
     if not rows:
-        return TurnPage(items=[], total=total)
+        return TurnPage(items=[], total=total, capped=capped)
 
     turn_ids = [str(r.turn_id) for r in rows]
+    heads = {
+        str(event_id): (mode, agent_id)
+        for event_id, mode, agent_id in (
+            await db.execute(
+                select(
+                    ConversationEvent.id,
+                    ConversationEvent.payload["mode"].as_string(),
+                    ConversationEvent.payload["agent_id"].as_string(),
+                ).where(ConversationEvent.id.in_([str(r.id) for r in rows]))
+            )
+        ).all()
+    }
+    ends = {
+        str(turn_id): (created_at, reason)
+        for turn_id, created_at, reason in (
+            await db.execute(
+                select(
+                    ConversationEvent.turn_id,
+                    ConversationEvent.created_at,
+                    ConversationEvent.payload["reason"].as_string(),
+                ).where(
+                    ConversationEvent.turn_id.in_(turn_ids),
+                    ConversationEvent.type == ce.TURN_ENDED,
+                )
+            )
+        ).all()
+    }
     counted = (
         await db.execute(
             select(
@@ -900,10 +1113,10 @@ async def list_turns(
         tokens[str(turn_id)] = int(total_tokens or 0)
 
     owners = {
-        str(conversation_id): (user_id, agent_id)
-        for conversation_id, user_id, agent_id in (
+        str(conversation_id): user_id
+        for conversation_id, user_id in (
             await db.execute(
-                select(Conversation.id, Conversation.user_id, Conversation.agent_id).where(
+                select(Conversation.id, Conversation.user_id).where(
                     Conversation.id.in_({str(r.conversation_id) for r in rows})
                 )
             )
@@ -912,10 +1125,12 @@ async def list_turns(
 
     items: list[dict[str, Any]] = []
     for r in rows:
-        user_id, agent_id = owners.get(str(r.conversation_id), (None, None))
+        user_id = owners.get(str(r.conversation_id))
+        mode, agent_id = heads.get(str(r.id), (None, None))
         turn_id = str(r.turn_id)
         start = _aware(r.created_at)
-        end = _aware(r.ended_at) if r.ended_at is not None else None
+        ended_at, reason = ends.get(turn_id, (None, None))
+        end = _aware(ended_at) if ended_at is not None else None
         per_turn = counts.get(turn_id, {})
         tool_errors = per_turn.get("tool_errors", 0)
         errors = per_turn.get(ce.TURN_ERROR, 0)
@@ -926,10 +1141,10 @@ async def list_turns(
                 "started_at": start.isoformat(),
                 "ended_at": end.isoformat() if end is not None else None,
                 "duration_ms": max(0, _ms(end - start)) if end is not None else None,
-                "mode": _ident(r.mode),
-                "outcome": _ident(r.reason),
+                "mode": mode if mode in TURN_MODES else None,
+                "outcome": reason if reason in OUTCOMES else None,
                 "user_id": user_id,
-                "agent_id": agent_id,
+                "agent_id": _agent_id(agent_id, False),
                 "model_steps": per_turn.get(ce.MODEL_STARTED, 0),
                 "plan_steps": per_turn.get(ce.STEP_STARTED, 0),
                 "tool_calls": per_turn.get(ce.TOOL_STARTED, 0),
@@ -938,7 +1153,7 @@ async def list_turns(
                 "total_tokens": tokens.get(turn_id),
             }
         )
-    return TurnPage(items=items, total=total)
+    return TurnPage(items=items, total=total, capped=capped)
 
 
 async def assistant_messages(db: AsyncSession, turn_ids: Sequence[str]) -> dict[str, list[str]]:
@@ -974,7 +1189,10 @@ async def labels(
     """Add ``user_label`` and ``agent_name`` to each listed turn, in place.
 
     With *org_id* a user is named only when they are a member of that
-    organization, as the organization's audit records name callers.
+    organization, as the organization's audit records name callers; the
+    turn of anyone else carries neither their id nor its conversation's
+    (so their turns cannot be told apart as one person's), and cannot be
+    opened. An agent is named only when it belongs to the organization.
     """
     user_ids = {i["user_id"] for i in items if i.get("user_id")}
     agent_ids = {i["agent_id"] for i in items if i.get("agent_id")}
@@ -994,11 +1212,19 @@ async def labels(
         agents = {
             str(aid): str(name)
             for aid, name in (
-                await db.execute(select(Agent.id, Agent.name).where(Agent.id.in_(agent_ids)))
+                await db.execute(
+                    select(Agent.id, Agent.name).where(
+                        Agent.id.in_(agent_ids),
+                        *(() if org_id is None else (Agent.org_id == org_id,)),
+                    )
+                )
             ).all()
         }
     for item in items:
         item["user_label"] = names.get(item.get("user_id") or "")
         if org_id is not None and item["user_label"] is None:
             item["user_id"] = None
+            item["conversation_id"] = None
         item["agent_name"] = agents.get(item.get("agent_id") or "")
+        if org_id is not None and item["agent_name"] is None:
+            item["agent_id"] = None

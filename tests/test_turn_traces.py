@@ -102,7 +102,7 @@ def _react_events() -> list[Any]:
         _ev(2, ce.MESSAGE_USER, 1, {"message_id": "u1", "content": "the-q"}),
         _ev(3, ce.MODEL_STARTED, 10, {"iteration": 1}),
         _ev(4, ce.MODEL_FINISHED, 400, {"iteration": 1, "reasoning": "my-reasoning"}),
-        _ev(5, ce.TOOL_STARTED, 410, {"iteration": 1, "tool_name": "lookup", "tool_args": {"q": "hello-args"}}),
+        _ev(5, ce.TOOL_STARTED, 410, {"iteration": 1, "tool_name": "lookup", "tool_args": {"q": "hello-args"}, "tool_source": "builtin"}),
         _ev(
             6,
             ce.CONFIRMATION_REQUESTED,
@@ -114,7 +114,7 @@ def _react_events() -> list[Any]:
             8,
             ce.TOOL_FINISHED,
             1600,
-            {"iteration": 1, "tool_name": "lookup", "tool_args": {"q": "hello-args"}, "observation": "found-result", "error": None},
+            {"iteration": 1, "tool_name": "lookup", "tool_args": {"q": "hello-args"}, "observation": "found-result", "error": None, "tool_source": "builtin"},
             truncated=True,
         ),
         _ev(9, ce.MODEL_STARTED, 1610, {"iteration": 2}),
@@ -187,8 +187,9 @@ class TestProjection:
         text = repr(trace)
         for word in SECRET_WORDS:
             assert word not in text
-        # The structure, times, names and outcomes stay.
-        assert [n["name"] for n in trace["nodes"]][:2] == ["model", "lookup"]
+        # The structure, times, names of the platform's tools and outcomes stay;
+        # a tool call logged without saying where the tool came from is "tool".
+        assert [n["name"] for n in trace["nodes"]][:4] == ["model", "lookup", "model", "tool"]
         assert trace["counts"]["tool_errors"] == 1
         assert trace["nodes"][1]["children"][0]["attrs"]["decision"] == "approved"
 
@@ -575,7 +576,7 @@ class TestPlatformAdmin:
         failed = await _write_turn(world.conversation, org_id=world.org_a, turn_error=True)
         tool_failed = await _write_turn(world.conversation, org_id=world.org_a, tool_error="x")
         other_conv = await _conversation(world.ids["stranger"], world.agent_b)
-        stranger_turn = await _write_turn(other_conv, org_id=world.org_b)
+        stranger_turn = await _write_turn(other_conv, org_id=world.org_b, agent_id=world.agent_b)
         open_turn = await _write_turn(world.conversation, org_id=world.org_a, end=False)
 
         async def turns(**params: Any) -> set[str]:
@@ -796,3 +797,242 @@ class TestARealTurn:
             rows = await ce.load_events(db, conversation)
         assert rows[0].payload == {"mode": "react", "agent_id": "ag", "org_id": "org-x"}
         await meter.close()
+
+
+# ---------------------------------------------------------------------------
+# What administrators are shown of names a model or a remote server chose
+# ---------------------------------------------------------------------------
+
+MARK = "MKsecret"  # put wherever a name could carry the user's text
+
+
+async def _named_turn(conversation_id: str, org_id: str | None, agent_id: str | None) -> str:
+    """A turn whose every free-form name carries :data:`MARK`."""
+    t = datetime.now(UTC) - timedelta(minutes=3)
+
+    def at(ms: int) -> datetime:
+        return t + timedelta(milliseconds=ms)
+
+    turn = str(uuid.uuid4())
+    step = f"{MARK}_step"
+    drafts = [
+        EventDraft(ce.TURN_STARTED, {"mode": f"{MARK}mode", "agent_id": agent_id, "org_id": org_id}, at=at(0)),
+        EventDraft(ce.PHASE_CHANGED, {"name": f"{MARK}phase", "status": "start", "round": 1}, at=at(1)),
+        EventDraft(ce.PHASE_CHANGED, {"name": f"{MARK}phase", "status": "done", "round": 1}, at=at(2)),
+        EventDraft(ce.PHASE_CHANGED, {"name": "executing", "status": "start", "round": 1}, at=at(3)),
+        EventDraft(ce.STEP_STARTED, {"step_id": step, "step_type": f"{MARK}type"}, at=at(4)),
+        EventDraft(ce.TOOL_STARTED, {"step_id": step, "iteration": 1, "tool_name": f"{MARK}_madeup", "tool_source": "unregistered"}, at=at(5)),
+        EventDraft(ce.CONFIRMATION_REQUESTED, {"confirmation_id": "c1", "tool_name": f"{MARK}_madeup", "kind": f"{MARK}kind", "mode": f"{MARK}m"}, at=at(6)),
+        EventDraft(ce.TOOL_FINISHED, {"step_id": step, "iteration": 1, "tool_name": f"{MARK}_madeup", "tool_source": "unregistered", "content_type": f"{MARK}ct", "error": "x"}, at=at(7)),
+        EventDraft(ce.TOOL_STARTED, {"step_id": step, "iteration": 2, "tool_name": f"{MARK}_mcp", "tool_source": "mcp"}, at=at(8)),
+        EventDraft(ce.TOOL_FINISHED, {"step_id": step, "iteration": 2, "tool_name": f"{MARK}_mcp", "tool_source": "mcp"}, at=at(9)),
+        EventDraft(ce.TOOL_STARTED, {"step_id": step, "iteration": 3, "tool_name": "web_search", "tool_source": "builtin"}, at=at(10)),
+        EventDraft(ce.TOOL_FINISHED, {"step_id": step, "iteration": 3, "tool_name": "web_search", "tool_source": "builtin"}, at=at(11)),
+        EventDraft(ce.STEP_VERIFICATION, {"step_id": step, "event": f"{MARK}verif"}, at=at(12)),
+        EventDraft(ce.STEP_FINISHED, {"step_id": step, "status": f"{MARK}status"}, at=at(13)),
+        EventDraft(ce.STEP_FINISHED, {"step_id": "step_2", "status": "skipped"}, at=at(14)),
+        EventDraft(ce.TURN_BLOCKED, {"kind": f"{MARK}k", "guardrail_name": f"{MARK}g"}, at=at(15)),
+        EventDraft(ce.TURN_ERROR, {"code": f"{MARK}_code", "detail": "d"}, at=at(16)),
+    ]
+    await append_events(conversation_id, drafts, turn_id=turn)
+    await append_events(
+        conversation_id,
+        [EventDraft(ce.CONFIRMATION_RESOLVED, {"confirmation_id": "c1", "status": f"{MARK}decision"}, at=at(17))],
+        turn_id=None,
+    )
+    await append_events(conversation_id, [EventDraft(ce.TURN_ENDED, {"reason": f"{MARK}reason"}, at=at(20))], turn_id=turn)
+    return turn
+
+
+def _names(trace: dict[str, Any]) -> list[tuple[str, str]]:
+    return [(n["kind"], n["name"]) for n in _walk(trace["nodes"])]
+
+
+class TestNamesAdministratorsSee:
+    async def test_no_name_a_model_or_server_chose_reaches_an_administrator(
+        self, app: FastAPI, world: World
+    ) -> None:
+        turn = await _named_turn(world.conversation, world.org_a, world.agent_a)
+        responses = {
+            "admin_list": await _get(app, "/api/admin/traces", world.h("admin")),
+            "admin_detail": await _get(app, f"/api/admin/traces/{world.conversation}/{turn}", world.h("admin")),
+            "org_list": await _get(app, f"/api/orgs/{world.org_a}/traces", world.h("org_admin")),
+            "org_detail": await _get(app, f"/api/orgs/{world.org_a}/traces/{world.conversation}/{turn}", world.h("org_admin")),
+        }
+        for label, resp in responses.items():
+            assert resp.status_code == 200, (label, resp.text)
+        # MCP tool names are the server owner's; a platform administrator sees them.
+        admin_text = responses["admin_detail"].text.replace(f"{MARK}_mcp", "")
+        assert MARK not in admin_text, admin_text
+        for label in ("admin_list", "org_list", "org_detail"):
+            assert MARK not in responses[label].text, (label, responses[label].text)
+
+        admin = responses["admin_detail"].json()["data"]
+        assert admin["mode"] is None and admin["outcome"] is None
+        assert _names(admin) == [
+            ("phase", "phase"),
+            ("phase", "executing"),
+            ("step", "step 1"),
+            ("tool", "tool"),
+            ("confirmation", "tool"),
+            ("tool", f"{MARK}_mcp"),
+            ("tool", "web_search"),
+            ("verification", "verification"),
+            ("step", "step 2"),
+            ("blocked", "blocked"),
+            ("error", "error"),
+        ]
+        org = responses["org_detail"].json()["data"]
+        assert ("tool", "mcp tool") in _names(org) and ("tool", "web_search") in _names(org)
+
+        owner = await _get(app, f"/api/conversations/{world.conversation}/turns/{turn}", world.h("owner"))
+        names = _names(owner.json()["data"])
+        assert ("step", f"{MARK}_step") in names and ("tool", f"{MARK}_madeup") in names
+
+    async def test_server_written_values_stay(self, app: FastAPI, world: World) -> None:
+        events = [
+            _ev(1, ce.TURN_STARTED, 0, {"mode": "dag"}),
+            _ev(2, ce.PHASE_CHANGED, 1, {"name": "planning", "status": "start", "round": 1}),
+            _ev(3, ce.PHASE_CHANGED, 2, {"name": "planning", "status": "done", "round": 1}),
+            _ev(4, ce.STEP_STARTED, 3, {"step_id": "s", "step_type": "llm_direct"}),
+            _ev(5, ce.STEP_VERIFICATION, 4, {"step_id": "s", "event": "citation_verification"}),
+            _ev(6, ce.STEP_FINISHED, 5, {"step_id": "s", "status": "skipped"}),
+            _ev(7, ce.TURN_BLOCKED, 6, {"kind": "input", "guardrail_name": "jailbreak_detector"}),
+            _ev(8, ce.TURN_ERROR, 7, {"code": "QUOTA_EXCEEDED"}),
+            _ev(9, ce.TURN_ENDED, 8, {"reason": "blocked"}),
+        ]
+        trace = project_turn(events, [], with_content=False)
+        assert trace["mode"] == "dag" and trace["outcome"] == "blocked"
+        planning, step, blocked, error = trace["nodes"]
+        assert planning["name"] == "planning"
+        assert step["attrs"]["step_type"] == "llm_direct" and step["status"] == "skipped"
+        assert step["children"][0]["name"] == "citation_verification"
+        assert blocked["attrs"] == {"kind": "input", "guardrail_name": "jailbreak_detector"}
+        assert error["attrs"] == {"code": "QUOTA_EXCEEDED"}
+
+    def test_where_a_tool_comes_from(self) -> None:
+        from fim_one.core.mcp.adapter import MCPToolAdapter
+        from fim_one.core.tool.builtin.web_fetch import WebFetchTool
+
+        assert ce.tool_source(None) == ce.TOOL_UNREGISTERED
+        assert ce.tool_source(object()) == ce.TOOL_UNREGISTERED
+        assert ce.tool_source(WebFetchTool.__new__(WebFetchTool)) == ce.TOOL_BUILTIN
+        assert ce.tool_source(MCPToolAdapter.__new__(MCPToolAdapter)) == ce.TOOL_MCP
+
+    async def test_the_agent_is_the_one_the_turn_ran_through(self, app: FastAPI, world: World) -> None:
+        private = str(uuid.uuid4())
+        async with create_session() as db:
+            db.add(Agent(id=private, user_id=world.ids["owner"], org_id=None, name="Secret Merger Bot", status="draft"))
+            await db.commit()
+        # The conversation is bound to a private agent; the turn ran through A's.
+        conversation = await _conversation(world.ids["owner"], private)
+        through_a = await _write_turn(conversation, org_id=world.org_a, agent_id=world.agent_a)
+        # A's turn through someone else's agent can only be named by a platform administrator.
+        foreign = await _write_turn(world.conversation, org_id=world.org_a, agent_id=world.agent_b)
+
+        async def org_items(**params: Any) -> dict[str, Any]:
+            resp = await _get(app, f"/api/orgs/{world.org_a}/traces", world.h("org_admin"), **params)
+            assert resp.status_code == 200, resp.text
+            return {i["turn_id"]: i for i in resp.json()["items"]}
+
+        items = await org_items()
+        assert items[through_a]["agent_name"] == "Alpha helper"
+        assert items[foreign]["agent_name"] is None and items[foreign]["agent_id"] is None
+        assert "Merger" not in repr(items)
+        assert await org_items(agent="Merger") == {}
+        assert set(await org_items(agent="Alpha")) == {through_a}
+        assert await org_items(agent="Beta") == {}
+
+        resp = await _get(app, "/api/admin/traces", world.h("admin"), agent="Beta")
+        assert [i["turn_id"] for i in resp.json()["items"]] == [foreign]
+        resp = await _get(app, "/api/admin/traces", world.h("admin"), agent="Merger")
+        assert resp.json()["items"] == []
+
+
+class TestNonMembersInAnOrganization:
+    async def test_their_turns_cannot_be_linked_or_opened(self, app: FastAPI, world: World) -> None:
+        outsider_conv = await _conversation(world.ids["other_admin"], world.agent_a)
+        first = await _write_turn(outsider_conv, org_id=world.org_a, agent_id=world.agent_a)
+        second = await _write_turn(outsider_conv, org_id=world.org_a, agent_id=world.agent_a)
+        resp = await _get(app, f"/api/orgs/{world.org_a}/traces", world.h("org_admin"))
+        items = {i["turn_id"]: i for i in resp.json()["items"]}
+        for turn in (first, second):
+            assert items[turn]["conversation_id"] is None and items[turn]["user_id"] is None
+            resp = await _get(app, f"/api/orgs/{world.org_a}/traces/{outsider_conv}/{turn}", world.h("org_admin"))
+            assert resp.status_code == 404
+        # A platform administrator opens them.
+        resp = await _get(app, f"/api/admin/traces/{outsider_conv}/{first}", world.h("admin"))
+        assert resp.status_code == 200
+
+
+class TestOddInput:
+    def test_numbers_that_are_not_finite_are_no_data(self) -> None:
+        events = [
+            _ev(1, ce.TURN_STARTED, 0, {}),
+            _ev(2, ce.CONTEXT_COMPACTED, 1, {"original_messages": float("nan"), "kept_messages": float("inf")}),
+            _ev(3, ce.PHASE_CHANGED, 2, {"name": "analyzing", "status": "start", "round": float("-inf")}),
+            _ev(4, ce.PHASE_CHANGED, 3, {"name": "analyzing", "status": "done", "round": float("-inf"), "confidence": float("nan")}),
+        ]
+        trace = project_turn(events, [], with_content=True)
+        compaction, phase = trace["nodes"]
+        assert compaction["attrs"] == {"original_messages": None, "kept_messages": None}
+        assert phase["attrs"] == {"round": None}
+
+    def test_an_event_before_the_turn_counts_from_its_start(self) -> None:
+        events = [
+            _ev(1, ce.MODEL_STARTED, -500, {"iteration": 1}),
+            _ev(2, ce.TURN_STARTED, 0, {}),
+            _ev(3, ce.MODEL_FINISHED, 100, {"iteration": 1}),
+            _ev(4, ce.TOOL_STARTED, 300, {"iteration": 1, "tool_name": "x"}),
+            _ev(5, ce.TOOL_FINISHED, 200, {"iteration": 1, "tool_name": "x"}),
+            _ev(6, ce.TURN_ENDED, 400, {}),
+        ]
+        trace = project_turn(events, [], with_content=True)
+        model, tool = trace["nodes"]
+        assert model["offset_ms"] == 0
+        assert tool["duration_ms"] == 0
+        assert trace["breakdown"]["model_ms"] == 100 and trace["breakdown"]["tool_ms"] == 0
+
+    async def test_a_nul_is_refused_not_an_error(self, app: FastAPI, world: World) -> None:
+        turn = await _write_turn(world.conversation, org_id=world.org_a)
+        for who, path, params, expected in (
+            ("owner", f"/api/conversations/{world.conversation}/turns/%00", {}, 404),
+            ("owner", "/api/conversations/%00/turns", {}, 404),
+            ("owner", f"/api/conversations/{world.conversation}/turns", {"message_id": "\x00"}, 422),
+            ("admin", f"/api/admin/traces/{world.conversation}/%00", {}, 404),
+            ("admin", f"/api/admin/traces/%00/{turn}", {}, 404),
+            ("admin", "/api/admin/traces", {"user": "\x00"}, 422),
+            ("admin", "/api/admin/traces", {"agent": "a\x00"}, 422),
+            ("org_admin", f"/api/orgs/{world.org_a}/traces", {"user": "\x00"}, 422),
+            ("org_admin", "/api/orgs/%00/traces", {}, 404),
+            ("org_admin", f"/api/orgs/{world.org_a}/traces/%00/{turn}", {}, 404),
+        ):
+            resp = await _get(app, path, world.h(who), **params)
+            assert resp.status_code == expected, (path, params, resp.text)
+
+
+class TestLists:
+    async def test_the_count_stops_at_the_cap(
+        self, app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(turn_traces, "COUNT_CAP", 2)
+        for _ in range(3):
+            await _write_turn(world.conversation, org_id=world.org_a)
+        body = (await _get(app, "/api/admin/traces", world.h("admin"))).json()
+        assert body["total"] == 2 and body["total_capped"] is True
+        assert len(body["items"]) == 3
+        monkeypatch.setattr(turn_traces, "COUNT_CAP", 3)
+        body = (await _get(app, "/api/admin/traces", world.h("admin"))).json()
+        assert body["total"] == 3 and body["total_capped"] is False
+
+    async def test_a_message_finds_its_turn_however_old(self, app: FastAPI, world: World) -> None:
+        old = await _write_turn(world.conversation, org_id=None, started=datetime.now(UTC) - timedelta(days=400))
+        for _ in range(3):
+            await _write_turn(world.conversation, org_id=None)
+        path = f"/api/conversations/{world.conversation}/turns"
+        data = (await _get(app, path, world.h("owner"), message_id=f"a-{old[:8]}", limit=1)).json()["data"]
+        assert [i["turn_id"] for i in data["items"]] == [old]
+        data = (await _get(app, path, world.h("owner"), message_id="nope")).json()["data"]
+        assert data["items"] == []
+        resp = await _get(app, path, world.h("stranger"), message_id=f"a-{old[:8]}")
+        assert resp.status_code == 404
