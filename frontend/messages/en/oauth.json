@@ -44,5 +44,5 @@
   "callbackBack": "Back",
   "callbackMissing": "The provider did not return an authorization code.",
   "issuer": "Issuer (optional)",
-  "issuerHint": "The authorization server's issuer identifier. When set, an answer naming another issuer is refused."
+  "issuerHint": "The authorization server's issuer identifier. Left empty, the authorization endpoint's address is used. An answer naming another server is refused."
 }

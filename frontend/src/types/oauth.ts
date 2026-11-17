@@ -10,6 +10,8 @@ export interface OAuthClientView {
   issuer?: string
   registered?: boolean
   iss_supported?: boolean
+  /** The issuer was left blank and is the authorization endpoint's origin. */
+  issuer_defaulted?: boolean
   has_client_secret?: boolean
 }
 

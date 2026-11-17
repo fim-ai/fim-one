@@ -41,7 +41,9 @@ export function oauthFormFrom(view: OAuthClientView | null | undefined): OAuthCl
     token_endpoint: view.token_endpoint ?? "",
     revocation_endpoint: view.revocation_endpoint ?? "",
     scope: view.scope ?? "",
-    issuer: view.issuer ?? "",
+    // An issuer the server filled in from the authorization endpoint stays
+    // blank here, so that it keeps following that endpoint.
+    issuer: view.issuer_defaulted ? "" : view.issuer ?? "",
   }
 }
 
