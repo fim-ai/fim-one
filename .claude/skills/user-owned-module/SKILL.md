@@ -69,6 +69,7 @@ Rows that are not reached by the ORM cascade and are deleted explicitly:
 | knowledge base overviews | `kb_overviews` of the user's knowledge bases | `DELETE`, and `ON DELETE CASCADE` from `knowledge_bases` |
 | embed grants | `embed_grants` of the account (the host system's id for the person) | `DELETE`, and `ON DELETE CASCADE` from `users` |
 | embed keys | `embed_keys.created_by` of keys the user created (the key stays with its organization) | `UPDATE … SET created_by = NULL`, and `ON DELETE SET NULL` |
+| organization tokens | `org_tokens.created_by` of tokens the user created (the token stays with its organization); `org_tokens` acting through the account (`service_user_id`) | `UPDATE … SET created_by = NULL` / `DELETE`, and `ON DELETE SET NULL` / `CASCADE` |
 
 ## Tables that keep their rows
 

@@ -42,6 +42,9 @@ class AuthMethod(StrEnum):
     SYSTEM = "system"
     # An embed token: a host system vouched for the user (``web/embed.py``).
     EMBED = "embed"
+    # An organization token: a calling system acting as an organization
+    # (``web/org_tokens.py``).
+    ORG_TOKEN = "org_token"
 
 
 @dataclass(frozen=True)
@@ -57,6 +60,10 @@ class HostGrant:
     (``connector:<connector id>:<action name or id>``) or an MCP server
     (``mcp:<server id>``). ``None``: the host declared nothing, the agents'
     own tools apply.
+
+    An organization token's principal carries one too: ``embed_key_id`` is
+    then the token's id, ``agent_ids`` the token's agents, and ``tools`` is
+    ``None``.
     """
 
     embed_key_id: str

@@ -1013,10 +1013,41 @@ async def _resolve_user(
 
     An embed token (``web/embed.py``) is accepted only with *allow_embed*:
     the ReAct endpoint, the one the embedded chat streams from. Its
-    principal carries the host system's grant.
+    principal carries the host system's grant. So is an organization token
+    (``web/org_tokens.py``), whose principal carries the token's grant.
     """
     if not token:
         return None, None, None, None
+
+    # -- Organization token (``web/org_tokens.py``) -------------------------
+    from fim_one.web.org_tokens import is_org_token
+
+    if is_org_token(token):
+        if not allow_embed:
+            # The ReAct endpoint is the one chat stream an organization token runs.
+            raise AppError(
+                "org_token_route_denied",
+                status_code=403,
+                detail="An organization token can only call the chat and conversation routes",
+            )
+        from fim_one.db import create_session as _org_cs
+        from fim_one.web.org_tokens import ORG_TOKEN_SCOPES, authenticate_org_token
+
+        async with _org_cs() as session:
+            org_user, org_session = await authenticate_org_token(token, session)
+            return (
+                await resolve_principal(
+                    session,
+                    user_id=org_user.id,
+                    auth=AuthMethod.ORG_TOKEN,
+                    scopes=ORG_TOKEN_SCOPES,
+                    user=org_user,
+                    host_grant=org_session.host_grant(),
+                ),
+                org_user.system_instructions,
+                org_user.preferred_language,
+                getattr(org_user, "timezone", None),
+            )
 
     # -- API key authentication (fim_-prefixed tokens) ----------------------
     if token.startswith("fim_"):

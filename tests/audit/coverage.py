@@ -250,6 +250,10 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("POST", "/api/embed-keys"): ("embed_key.create",),
     ("PATCH", "/api/embed-keys/{key_id}"): ("embed_key.update",),
     ("DELETE", "/api/embed-keys/{key_id}"): ("embed_key.delete",),
+    ("POST", "/api/org-tokens"): ("org_token.create",),
+    ("PATCH", "/api/org-tokens/{token_id}"): ("org_token.update",),
+    ("POST", "/api/org-tokens/{token_id}/rotate"): ("org_token.rotate",),
+    ("DELETE", "/api/org-tokens/{token_id}"): ("org_token.delete",),
     # The first token for a host user creates the account; later ones record
     # nothing. Also writes auth.embed_signup_limited, on a 429 that the route
     # proofs do not count (NON_ROUTE_ACTIONS below).
@@ -762,6 +766,9 @@ OTHER_WRITERS: dict[str, str] = {
         "creates the assets of an imported bundle and records the create action of each"
     ),
     "web/auth.py": "an API key's last-used time and request count: a counter, by design",
+    "web/org_tokens.py": (
+        "an organization token's last-used time and request count: a counter, by design"
+    ),
     "web/services/billing_flag.py": (
         "the billing switch, called from the administration routes that record "
         "billing.activate / enable / disable"
@@ -807,6 +814,7 @@ PROOF_TESTS = (
     "tests/test_audit_workflow_runs.py",
     "tests/test_csv_safe.py",
     "tests/test_audit_embed_keys.py",
+    "tests/test_audit_org_tokens.py",
     "tests/test_identity_providers_api.py",
     "tests/test_org_structure.py",
     "tests/test_sso_sign_in.py",

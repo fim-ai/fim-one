@@ -77,6 +77,7 @@ from .api.chat import router as chat_router
 from .api.identity_providers import router as identity_providers_router
 from .api.embed import router as embed_router
 from .api.embed_keys import router as embed_keys_router
+from .api.org_tokens import router as org_tokens_router
 from .api.oauth import router as oauth_router
 from .api.sso import router as sso_router
 from .api.agent_ai import router as agent_ai_router
@@ -559,6 +560,11 @@ def create_app() -> FastAPI:
     # endpoint runs with the request's address already set.
     from fim_one.web.request_meta import RequestMetaMiddleware
 
+    # Releases what an organization token's request took from its limits
+    # once the response (a stream included) has ended.
+    from fim_one.web.org_tokens import OrgTokenSlotMiddleware
+
+    app.add_middleware(OrgTokenSlotMiddleware)
     app.add_middleware(RequestMetaMiddleware)
 
     # -- Exception handlers -------------------------------------------------
@@ -573,6 +579,7 @@ def create_app() -> FastAPI:
                 "error_code": exc.error_code,
                 "error_args": exc.detail_args,
             },
+            headers=exc.headers,
         )
 
     @app.exception_handler(AssemblyRefusal)
@@ -658,6 +665,7 @@ def create_app() -> FastAPI:
     app.include_router(identity_providers_router)
     app.include_router(embed_router)
     app.include_router(embed_keys_router)
+    app.include_router(org_tokens_router)
     app.include_router(conversations_router)
     app.include_router(export_router)
     app.include_router(agents_router)

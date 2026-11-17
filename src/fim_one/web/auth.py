@@ -30,6 +30,12 @@ from fim_one.db import create_session, get_session
 from fim_one.db.models.api_key import ApiKey
 from fim_one.db.models.user import User
 from fim_one.web.api_key_scopes import enforce_api_key_scopes, parse_scopes
+from fim_one.web.org_tokens import (
+    ORG_TOKEN_SCOPES,
+    authenticate_org_token,
+    enforce_org_token_routes,
+    is_org_token,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -394,6 +400,21 @@ async def _authenticate_api_key(
     return user, parse_scopes(api_key.scopes)
 
 
+async def _authenticate_org_token_request(
+    request: Request, token: str, db: AsyncSession
+) -> User:
+    """An organization token (``web/org_tokens.py``): its routes only.
+
+    The route is checked before the token, so a request the token could
+    never make does not count against its limits.
+    """
+    enforce_org_token_routes(request)
+    user, session = await authenticate_org_token(token, db)
+    request.state.api_key_scopes = set(ORG_TOKEN_SCOPES)
+    request.state.org_token = session
+    return user
+
+
 # ---------------------------------------------------------------------------
 # FastAPI dependencies
 # ---------------------------------------------------------------------------
@@ -405,6 +426,9 @@ async def get_current_user(
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> User:
     token = credentials.credentials
+
+    if is_org_token(token):
+        return await _authenticate_org_token_request(request, token, db)
 
     # API key authentication (fim_-prefixed tokens)
     if token.startswith("fim_"):
@@ -498,6 +522,13 @@ async def get_current_user_optional(
         return None
 
     token = credentials.credentials
+
+    if is_org_token(token):
+        enforce_org_token_routes(request)
+        try:
+            return await _authenticate_org_token_request(request, token, db)
+        except HTTPException:
+            return None
 
     # API key authentication (fim_-prefixed tokens)
     if token.startswith("fim_"):
