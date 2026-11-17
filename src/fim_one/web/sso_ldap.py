@@ -480,6 +480,13 @@ class DirectorySnapshot:
     dn_ids: int = 0
 
 
+class DirectoryNotUnique(SSOError):
+    """Two entries of one kind share the value that tells them apart."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__("sso_provider_error", detail)
+
+
 def duplicate_external_id(snapshot: DirectorySnapshot) -> str | None:
     """The first external id two departments, or two groups, share; ``None`` if none do.
 
@@ -489,9 +496,11 @@ def duplicate_external_id(snapshot: DirectorySnapshot) -> str | None:
     for nodes in (snapshot.departments, snapshot.groups):
         seen: set[str] = set()
         for node in nodes or []:
-            if node.external_id in seen:
+            # Directories compare most ids without case: so does this.
+            key = node.external_id.casefold()
+            if key in seen:
                 return node.external_id
-            seen.add(node.external_id)
+            seen.add(key)
     return None
 
 
@@ -623,11 +632,20 @@ def fetch_directory(
             raise SSOError("sso_provider_error", "the directory returned no user entry at all")
         by_dn: dict[str, str] = {}
         person_parent: dict[str, str] = {}
+        subjects_seen: set[str] = set()
         for entry in people_entries:
             subject = _first(entry, subject_attr)
             dn = str(entry.get("dn", ""))
             if not subject or not dn or len(subject) > 255:
                 continue
+            if subject.casefold() in subjects_seen:
+                # Two people with one subject: one would be given the
+                # other's department and groups.
+                raise DirectoryNotUnique(
+                    f"two people share the value {subject[:80]!r} of {subject_attr!r}: "
+                    "set subject_attr to an attribute that is unique per person",
+                )
+            subjects_seen.add(subject.casefold())
             normal = _normal_dn(dn)
             by_dn[normal] = subject
             person_parent[subject] = _parent_dn(dn)
@@ -692,8 +710,7 @@ def fetch_directory(
         )
         duplicate = duplicate_external_id(snapshot)
         if duplicate is not None:
-            raise SSOError(
-                "sso_provider_error",
+            raise DirectoryNotUnique(
                 f"two entries share the value {duplicate[:80]!r} of {id_attr!r}: "
                 "set external_id_attr to an attribute that is unique per entry "
                 "(entryUUID; objectGUID on Active Directory)",

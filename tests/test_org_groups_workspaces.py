@@ -1264,6 +1264,7 @@ class TestReviewFindings:
         )
         counts = await _sync(world, acme, alice, provider)
         assert counts["skipped"] == 1 and counts["moved"] == 0
+        assert counts["unmoved"] == ["X"]
         units = await _units(world, acme)
         assert _by_external(units, "x").parent_id is None
         assert max(u.depth for u in units) <= 6
@@ -1281,3 +1282,114 @@ class TestReviewFindings:
         assert not await _sees(world, gina, agent)
         await _list(world, acme, gina, board, gina)
         assert await _sees(world, gina, agent)
+
+
+class TestSecondReview:
+    async def test_a_sync_that_would_empty_most_groups_needs_force(
+        self, world: World, directory: FakeDirectory
+    ) -> None:
+        alice = await world.user("alice")
+        acme = await world.org("Acme", alice)
+        people = [await world.user(f"p{i}") for i in range(6)]
+        await _members(world, acme, *people)
+        provider = await _provider(world, acme)
+        for person in people:
+            await _link(world, provider, person, person.username or "")
+        subjects = {p.username or "" for p in people}
+        directory.snapshot = DirectorySnapshot(
+            groups=[DirectoryNode("g", "G")],
+            people=dict.fromkeys(subjects),
+            group_members={"g": set(subjects)},
+        )
+        await _sync(world, acme, alice, provider)
+        group = _by_external(await _units(world, acme), "g").id
+        # The directory now answers with an empty group (an access rule, say).
+        directory.snapshot = DirectorySnapshot(
+            groups=[DirectoryNode("g", "G")], people=dict.fromkeys(subjects), group_members={}
+        )
+        resp = await world.call(
+            "POST",
+            f"/api/orgs/{acme.id}/directory-sync",
+            by=alice,
+            json={"provider_id": provider.id},
+            expect=409,
+        )
+        body = resp.json()
+        assert body["error_code"] == "directory_sync_mass_removal"
+        assert body["error_args"] == {"leaving": 6, "linked": 6}
+        assert len(await _listed(world, group)) == 6
+        assert len(await world.events("org.directory_sync")) == 1
+        # Confirmed: it goes through, and the record says it was forced.
+        resp = await world.call(
+            "POST",
+            f"/api/orgs/{acme.id}/directory-sync",
+            by=alice,
+            json={"provider_id": provider.id, "force": True},
+        )
+        assert resp.json()["data"]["removed"] == 6
+        assert await _listed(world, group) == {}
+        records = await world.events("org.directory_sync")
+        assert any("(forced)" in (r.detail or "") for r in records)
+
+    async def test_deleting_the_provider_during_a_sign_in_does_not_deadlock(
+        self, world: World
+    ) -> None:
+        """PostgreSQL: deleting the provider locks the organization and then the
+        links (their cascade); a sign-in with a groups claim must take the
+        organization's lock before it stamps the link, or the two wait on
+        each other."""
+        import asyncio
+
+        from fim_one.web.api.org_structure import _lock_org
+        from fim_one.web.api.sso import sign_in_with_identity
+        from fim_one.web.services import directory_sync
+        from fim_one.web.sso import SSOIdentity
+
+        async with world.factory() as probe:
+            if probe.bind.dialect.name == "sqlite":
+                pytest.skip("row locks: PostgreSQL only")
+        owner, eve = await world.user("owner"), await world.user("eve")
+        acme = await world.org("Acme", owner, member=eve)
+        provider = IdentityProvider(
+            org_id=acme.id,
+            name="OIDC",
+            provider_type="oidc",
+            config={"issuer": "https://x", "client_id": "c", "groups_claim": "groups"},
+        )
+        await world.add(provider)
+        await world.add(
+            ExternalIdentity(user_id=eve.id, provider_id=provider.id, subject="eve", source="login")
+        )
+        identity = SSOIdentity(subject="eve", email="eve@example.test", attributes={"groups": ["x"]})
+        async with world.factory() as signing, world.factory() as deleting:
+            # The delete has the organization's lock and is about to delete.
+            await _lock_org(deleting, acme.id)
+            await directory_sync.drop_provider_listings(deleting, provider.id)
+
+            async def sign_in() -> str:
+                try:
+                    row = await signing.get(IdentityProvider, provider.id)
+                    assert row is not None
+                    await sign_in_with_identity(signing, row, identity)
+                    return "ok"
+                except Exception as exc:  # noqa: BLE001 - reported below
+                    return f"{type(exc).__name__}: {exc}"
+
+            started = asyncio.create_task(sign_in())
+            await asyncio.sleep(1.5)
+
+            async def delete() -> str:
+                try:
+                    row = await deleting.get(IdentityProvider, provider.id)
+                    await deleting.delete(row)
+                    await deleting.commit()
+                    return "ok"
+                except Exception as exc:  # noqa: BLE001 - reported below
+                    return f"{type(exc).__name__}: {exc}"
+
+            deleted, signed = await asyncio.wait_for(
+                asyncio.gather(delete(), started), timeout=60
+            )
+        assert deleted == "ok", deleted
+        assert "deadlock" not in signed.lower(), signed
+        assert await world.get(IdentityProvider, provider.id) is None

@@ -635,6 +635,14 @@ async def sign_in_with_identity(
     method = sign_in_method(provider)
     # Read now: after a rollback the provider's attributes are expired.
     provider_id, provider_name, org_id = provider.id, provider.name, provider.org_id
+    if _claims_groups(provider) and org_id is not None:
+        # Before any row of the sign-in is written: deleting the provider
+        # takes this lock and then the links (through their cascade), and
+        # the groups below take it after the link is stamped. Taken here,
+        # both go organization first, links second.
+        from fim_one.web.api.org_structure import _lock_org
+
+        await _lock_org(db, org_id)
     try:
         user = await resolve_user(db, provider, identity)
     except SignInRefused as refused:
@@ -658,6 +666,15 @@ async def sign_in_with_identity(
     return await _finish_sign_in(db, user, method, _get_frontend_url())
 
 
+def _claims_groups(provider: IdentityProvider) -> bool:
+    """An organization's OIDC provider with a groups claim configured."""
+    return (
+        provider.provider_type == "oidc"
+        and provider.org_id is not None
+        and bool(str((provider.config or {}).get("groups_claim") or "").strip())
+    )
+
+
 async def _list_in_claimed_groups(
     db: AsyncSession, provider: IdentityProvider, user: User, identity: SSOIdentity
 ) -> None:
@@ -665,11 +682,9 @@ async def _list_in_claimed_groups(
     person in the groups of those names that this provider brought in
     (creating missing ones only with ``groups_auto_create``), and in no
     other group this provider listed them in. Nothing for anyone else."""
-    if provider.provider_type != "oidc" or provider.org_id is None:
+    if not _claims_groups(provider) or provider.org_id is None:
         return
     claim = str((provider.config or {}).get("groups_claim") or "").strip()
-    if not claim:
-        return
     from fim_one.web.api.org_structure import _lock_org
     from fim_one.web.services import directory_sync
 

@@ -241,3 +241,45 @@ class TestIdsThatAreNotUnique:
             {**tree.config, "external_id_attr": "noSuchAttr"}, _BIND_PASSWORD, internal_ok=True
         )
         assert by_dn.dn_ids == len(by_dn.departments or []) + len(by_dn.groups or [])
+
+
+class TestSubjectsThatAreNotUnique:
+    def test_two_people_with_one_subject_stop_the_read(self, tree: Tree) -> None:
+        from fim_one.web.sso import SSOError
+
+        deps = f"ou=departments,{tree.root}"
+        # A second "ada", in Sales: she would get the first one's groups.
+        tree.add(
+            f"uid=ada,ou=Sales,{deps}",
+            ["inetOrgPerson"],
+            {"cn": "Other Ada", "sn": "ada", "userPassword": "x"},
+        )
+        with pytest.raises(SSOError) as refused:
+            sso_ldap.fetch_directory(tree.config, _BIND_PASSWORD, internal_ok=True)
+        assert isinstance(refused.value, sso_ldap.DirectoryNotUnique)
+        assert "'uid'" in refused.value.detail and _BIND_PASSWORD not in refused.value.detail
+
+    async def test_the_sync_answers_502_and_changes_nothing(
+        self, world: World, tree: Tree
+    ) -> None:
+        deps = f"ou=departments,{tree.root}"
+        tree.add(f"uid=ada,ou=Sales,{deps}", ["inetOrgPerson"], {"cn": "A2", "sn": "a"})
+        owner = await world.user("owner")
+        acme = await world.org("Acme", owner)
+        provider = IdentityProvider(
+            org_id=None, name="Live LDAP", provider_type="ldap", config=tree.config,
+            secret=_BIND_PASSWORD,
+        )
+        await world.add(provider)
+        root = await world.user("root", admin=True)
+        with patch.object(sso_ldap, "available", lambda: True):
+            resp = await world.call(
+                "POST",
+                f"/api/orgs/{acme.id}/directory-sync",
+                by=root,
+                json={"provider_id": provider.id},
+                expect=502,
+            )
+        assert resp.json()["error_code"] == "directory_ids_not_unique"
+        async with world.factory() as db:
+            assert (await db.execute(select(OrgUnit).where(OrgUnit.org_id == acme.id))).first() is None

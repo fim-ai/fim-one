@@ -47,6 +47,7 @@ from fim_one.web.sso_ldap import DirectoryNode, DirectorySnapshot
 __all__ = [
     "MAX_CLAIMED_GROUPS",
     "SyncCounts",
+    "TooManyLeaving",
     "TreeTooDeep",
     "apply_directory",
     "apply_oidc_groups",
@@ -66,6 +67,23 @@ class TreeTooDeep(Exception):
     """A sync would put a local subtree deeper than a path can hold."""
 
 
+class TooManyLeaving(Exception):
+    """A sync would take more than half of the provider's linked members out
+    of their department or groups: more likely a directory that answered
+    with too little (an access rule, a wrong subject attribute) than that
+    many people leaving at once."""
+
+    def __init__(self, leaving: int, linked: int) -> None:
+        super().__init__(f"{leaving} of {linked}")
+        self.leaving = leaving
+        self.linked = linked
+
+
+#: A sync that would take out at least this many people, and more than half
+#: of the provider's linked members, needs ``force``.
+MASS_LEAVING_MIN = 5
+
+
 @dataclass
 class SyncCounts:
     created: int = 0
@@ -81,6 +99,11 @@ class SyncCounts:
     skipped: int = 0
     # Nodes told apart by their DN (the id attribute had no value).
     dn_ids: int = 0
+    # Names of synced departments left where they were because moving them
+    # would have put their subtree too deep.
+    unmoved: list[str] = field(default_factory=list)
+    # Members taken out of a synced department or out of a group.
+    leaving: set[str] = field(default_factory=set)
 
     def changed(self) -> bool:
         return any(
@@ -209,6 +232,7 @@ async def _upsert_nodes(
             # Moving it would put what is below it (local departments and
             # workspaces too) deeper than allowed: it stays where it is.
             counts.skipped += 1
+            counts.unmoved.append(unit.name)
             wanted_parent = unit.parent_id
             depth[node.external_id] = unit.depth
         if unit is None:
@@ -281,16 +305,29 @@ async def _set_listed(
         if row.source == provider_id and row.user_id not in wanted:
             await db.delete(row)
             counts.removed += 1
+            counts.leaving.add(row.user_id)
     for user_id in sorted(wanted - present):
         db.add(OrgUnitMember(org_id=org_id, unit_id=unit.id, user_id=user_id, source=provider_id))
         counts.added += 1
 
 
 async def apply_directory(
-    db: AsyncSession, org_id: str, provider_id: str, snapshot: DirectorySnapshot
+    db: AsyncSession,
+    org_id: str,
+    provider_id: str,
+    snapshot: DirectorySnapshot,
+    *,
+    force: bool = False,
 ) -> SyncCounts:
     """Bring *snapshot* into *org_id*. The caller holds the organization's lock
-    and commits. See the module docstring for what is and is not changed."""
+    and commits (or rolls back). See the module docstring for what is and is
+    not changed.
+
+    Raises :class:`TooManyLeaving`, having changed rows the caller must roll
+    back, when more than half of the provider's linked members (and at least
+    :data:`MASS_LEAVING_MIN`) would be taken out of a synced department or a
+    group, unless *force*.
+    """
     counts = SyncCounts(dn_ids=snapshot.dn_ids)
     members = await _linked_members(db, org_id, provider_id)
 
@@ -313,6 +350,8 @@ async def apply_directory(
             target = departments.get(department) if department else None
             target_id = target.id if target is not None else None
             if membership.unit_id != target_id:
+                if target_id is None:
+                    counts.leaving.add(membership.user_id)
                 membership.unit_id = target_id
                 counts.placed += 1
 
@@ -329,6 +368,9 @@ async def apply_directory(
                 if subject in members
             }
             await _set_listed(db, org_id, unit, provider_id, wanted, counts)
+    leaving = len(counts.leaving)
+    if not force and leaving >= MASS_LEAVING_MIN and leaving * 2 > len(members):
+        raise TooManyLeaving(leaving, len(members))
     return counts
 
 

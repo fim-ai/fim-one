@@ -971,6 +971,8 @@ async def remove_unit_member(
 
 class DirectorySyncBody(BaseModel):
     provider_id: str = Field(..., min_length=1, max_length=36)
+    # Confirmed by the caller after a 409 ``directory_sync_mass_removal``.
+    force: bool = False
 
 
 @router.post("/{org_id}/directory-sync", response_model=ApiResponse)
@@ -1027,6 +1029,10 @@ async def sync_directory(
         snapshot = await asyncio.to_thread(
             sso_ldap.fetch_directory, config, secret, internal_ok=inside_ok
         )
+    except sso_ldap.DirectoryNotUnique as exc:
+        raise AppError(
+            "directory_ids_not_unique", status_code=502, detail=exc.detail[:300]
+        ) from exc
     except SSOError as exc:
         raise AppError(
             "identity_provider_unreachable", status_code=502, detail=exc.detail[:300]
@@ -1055,7 +1061,22 @@ async def sync_directory(
             detail="The provider changed during the sync; run it again",
         )
     try:
-        counts = await directory_sync.apply_directory(db, org_id, provider_id, snapshot)
+        counts = await directory_sync.apply_directory(
+            db, org_id, provider_id, snapshot, force=body.force
+        )
+    except directory_sync.TooManyLeaving as exc:
+        await db.rollback()
+        raise AppError(
+            "directory_sync_mass_removal",
+            status_code=409,
+            detail=(
+                f"This sync would take {exc.leaving} of {exc.linked} linked members out of "
+                "their department or groups. The directory may be answering with too little "
+                "(an access rule on the service account, a wrong subject attribute). Check it, "
+                "or run the sync again with force."
+            ),
+            detail_args={"leaving": exc.leaving, "linked": exc.linked},
+        ) from None
     except directory_sync.TreeTooDeep as exc:
         await db.rollback()
         raise AppError(
@@ -1071,10 +1092,10 @@ async def sync_directory(
         target_type="identity_provider",
         target_id=provider_id,
         target_label=provider_name,
-        detail=counts.detail("ldap"),
+        detail=counts.detail("ldap" + (" (forced)" if body.force else "")),
     )
     await db.commit()
-    return ApiResponse(data=counts.as_dict())
+    return ApiResponse(data={**counts.as_dict(), "unmoved": counts.unmoved[:20]})
 
 
 # ---------------------------------------------------------------------------
