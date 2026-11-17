@@ -31,12 +31,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 import fim_one.db.models  # noqa: F401
 from fim_one.db import get_session
 from fim_one.db.base import Base
-from fim_one.db.models import User, UserOAuthBinding
+from fim_one.db.models import User
+from fim_one.db.models.identity import ExternalIdentity
 from fim_one.db.models.email_verification import EmailVerification
 from fim_one.web.api import auth as auth_api
 from fim_one.web.api.oauth import _handle_login
 from fim_one.web.exceptions import AppError
 from fim_one.web.oauth import OAuthUserInfo
+from tests.identity_links import external_link_for, link_external
 
 _ADDRESS = "owner@example.com"
 _FIRST_PW = "first-password-1"
@@ -63,8 +65,8 @@ class _Env:
                 provider,
                 "http://frontend",
             )
-            binding = (await s.scalars(select(UserOAuthBinding).where(
-                UserOAuthBinding.provider == provider, UserOAuthBinding.oauth_id == oauth_id))).one()
+            binding = await external_link_for(s, provider, oauth_id)
+            assert binding is not None
             return str(binding.user_id)
 
     async def add_code(self, purpose: str, email: str = _ADDRESS, code: str = "424242") -> None:
@@ -480,7 +482,9 @@ class TestFirstProofOfAnAddress:
             user.totp_backup_codes = '["x"]'
             user.oauth_provider, user.oauth_id = "github", "gh-other"
             s.add(ApiKey(user_id=unproven.id, name="k", key_prefix="fim_abcd", key_hash="h1", is_active=True))
-            s.add(UserOAuthBinding(user_id=unproven.id, provider="github", oauth_id="gh-other", email=_ADDRESS))
+            await link_external(
+                s, user_id=unproven.id, provider="github", subject="gh-other", email=_ADDRESS
+            )
             await s.commit()
             old_refresh = user.refresh_token
             await self._set_up_on_behalf(s, user)
@@ -679,7 +683,7 @@ class TestFirstProofOfAnAddress:
             assert user.totp_enabled is False and user.totp_secret is None and user.totp_backup_codes is None
             assert user.oauth_provider is None and user.oauth_id is None
             assert (await s.scalars(select(ApiKey.is_active).where(ApiKey.user_id == user.id))).all() == [False]
-            assert (await s.scalars(select(UserOAuthBinding).where(UserOAuthBinding.user_id == user.id))).all() == []
+            assert (await s.scalars(select(ExternalIdentity).where(ExternalIdentity.user_id == user.id))).all() == []
             if password_cleared:
                 assert user.password_hash is None
             await self._assert_switched_off(s, user.id)

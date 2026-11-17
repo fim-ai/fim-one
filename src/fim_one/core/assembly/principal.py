@@ -151,25 +151,53 @@ async def resolve_external_actor(
     *,
     provider: str,
     subject: str,
+    alt_subject: str | None = None,
 ) -> Principal | None:
     """The local user an outside system's actor is linked to, if any.
 
-    Looks the actor up in ``user_oauth_bindings``; ``None`` when no account
-    is linked. A linked account that is missing or switched off raises
+    Looks the actor up in ``external_identities`` among the providers of
+    type *provider*: by *subject* first, then by *alt_subject* (an id the
+    outside system keeps the same across its applications, a Feishu
+    ``union_id``), which is how a person who signed in through one
+    application is recognised by another. An *alt_subject* that more than
+    one account carries identifies nobody. ``None`` when no account is linked. A linked account that is missing or switched off raises
     ``account_disabled`` like any other principal.
     """
     from sqlalchemy import select
 
-    from fim_one.db.models.oauth_binding import UserOAuthBinding
+    from fim_one.db.models.identity import ExternalIdentity, IdentityProvider
 
     linked_user_id = (
         await db.execute(
-            select(UserOAuthBinding.user_id).where(
-                UserOAuthBinding.provider == provider,
-                UserOAuthBinding.oauth_id == subject,
+            select(ExternalIdentity.user_id)
+            .join(IdentityProvider, IdentityProvider.id == ExternalIdentity.provider_id)
+            .where(
+                IdentityProvider.provider_type == provider,
+                ExternalIdentity.subject == subject,
             )
+            .order_by(ExternalIdentity.linked_at.asc(), ExternalIdentity.id.asc())
+            .limit(1)
         )
     ).scalar_one_or_none()
+    if linked_user_id is None and alt_subject:
+        candidates = (
+            (
+                await db.execute(
+                    select(ExternalIdentity.user_id)
+                    .join(IdentityProvider, IdentityProvider.id == ExternalIdentity.provider_id)
+                    .where(
+                        IdentityProvider.provider_type == provider,
+                        ExternalIdentity.alt_subject == alt_subject,
+                    )
+                    .distinct()
+                    .limit(2)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if len(candidates) == 1:
+            linked_user_id = candidates[0]
     if linked_user_id is None:
         return None
     return await resolve_principal(db, user_id=linked_user_id, auth=AuthMethod.CHANNEL)

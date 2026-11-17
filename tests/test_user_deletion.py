@@ -52,6 +52,7 @@ from fim_one.db.models.mcp_server import MCPServer
 from fim_one.db.models.message import Message
 from fim_one.db.models.model_config import ModelConfig
 from fim_one.db.models.notification_preference import NotificationPreference
+from fim_one.db.models.identity import ExternalIdentity, IdentityProvider
 from fim_one.db.models.oauth_binding import UserOAuthBinding
 from fim_one.db.models.organization import Organization, OrgMembership
 from fim_one.db.models.resource_subscription import ResourceSubscription
@@ -211,6 +212,8 @@ async def test_purge_fully_loaded_user_removes_everything(db: AsyncSession) -> N
 
     # --- UserOAuthBinding ---
     oauth = UserOAuthBinding(id=_uid(), user_id=user_id, provider="google", oauth_id=_uid())
+    idp = IdentityProvider(id=_uid(), name="Google", provider_type="google")
+    identity = ExternalIdentity(id=_uid(), user_id=user_id, provider_id=idp.id, subject=_uid())
 
     # --- Workflow ---
     wf = Workflow(id=_uid(), user_id=user_id, name="wf", blueprint={"nodes": [], "edges": []})
@@ -302,6 +305,8 @@ async def test_purge_fully_loaded_user_removes_everything(db: AsyncSession) -> N
             mc,
             mcp,
             oauth,
+            idp,
+            identity,
             wf,
             skill,
             notif,
@@ -338,6 +343,8 @@ async def test_purge_fully_loaded_user_removes_everything(db: AsyncSession) -> N
     assert await _count(db, ModelConfig, id=mc.id) == 0
     assert await _count(db, MCPServer, id=mcp.id) == 0
     assert await _count(db, UserOAuthBinding, id=oauth.id) == 0
+    assert await _count(db, ExternalIdentity, id=identity.id) == 0
+    assert await _count(db, IdentityProvider, id=idp.id) == 1
     assert await _count(db, Workflow, id=wf.id) == 0
     assert await _count(db, Skill, id=skill.id) == 0
     assert await _count(db, NotificationPreference, id=notif.id) == 0

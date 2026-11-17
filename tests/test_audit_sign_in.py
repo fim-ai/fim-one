@@ -14,10 +14,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pyotp
 import pytest
 
-from fim_one.db.models import User, UserOAuthBinding
+from fim_one.db.models import User
+from fim_one.db.models.identity import ExternalIdentity
 from fim_one.db.models.email_verification import EmailVerification
 from fim_one.web.auth import create_oauth_state
 from fim_one.web.oauth import OAuthProvider, OAuthUserInfo
+from tests.identity_links import link_external
 from tests.audit.harness import CLIENT_IP, PASSWORD, USER_AGENT, World, world  # noqa: F401
 from tests.totp import current_code
 
@@ -63,11 +65,15 @@ def _row(row: Any) -> tuple[Any, ...]:
 class TestOAuthSignIn:
     async def test_oauth_login_recorded(self, world: World, github: dict[str, Any]) -> None:
         octo = await world.user("octo")
-        await world.add(
-            UserOAuthBinding(
-                user_id=octo.id, provider="github", oauth_id="gh-1001", email=octo.email
+        async with world.factory() as db:
+            await link_external(
+                db,
+                user_id=octo.id,
+                provider="github",
+                subject="gh-1001",
+                email=octo.email,
+                commit=True,
             )
-        )
 
         response = await _callback(world)
 
@@ -124,7 +130,10 @@ class TestOAuthSignIn:
     ) -> None:
         secret = pyotp.random_base32()
         octo = await world.user("octo", totp_enabled=True, totp_secret=secret)
-        await world.add(UserOAuthBinding(user_id=octo.id, provider="github", oauth_id="gh-1001"))
+        async with world.factory() as db:
+            await link_external(
+                db, user_id=octo.id, provider="github", subject="gh-1001", commit=True
+            )
 
         response = await _callback(world)
         temp_token = response.headers["location"].split("temp_token=")[1]
@@ -225,7 +234,10 @@ class TestADisabledAccount:
         """Tokens were issued (every API then answered 403), the stored
         refresh token was overwritten and the attempt recorded as a success."""
         octo = await world.user("octo", is_active=False, refresh_token="kept-digest")
-        await world.add(UserOAuthBinding(user_id=octo.id, provider="github", oauth_id="gh-1001"))
+        async with world.factory() as db:
+            await link_external(
+                db, user_id=octo.id, provider="github", subject="gh-1001", commit=True
+            )
 
         response = await _callback(world)
 
@@ -246,7 +258,7 @@ class TestADisabledAccount:
 
         assert "error=account_disabled" in response.headers["location"]
         async with world.factory() as db:
-            assert (await db.execute(select(UserOAuthBinding))).scalars().all() == []
+            assert (await db.execute(select(ExternalIdentity))).scalars().all() == []
         (row,) = await world.logins()
         assert _row(row) == (octo.id, octo.email, "oauth:github", False, "account_disabled")
 

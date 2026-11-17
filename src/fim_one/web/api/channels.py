@@ -809,6 +809,7 @@ async def channel_callback(
                 confirmation_id=confirmation_id,
                 decision=decision,
                 open_id=open_id,
+                union_id=carrier_decision.actor_alt,
             )
         else:
             # Unknown / malformed payload — still return a well-formed
@@ -891,12 +892,15 @@ async def _decide_from_click(
     confirmation_id: str,
     decision: Literal["approve", "reject"],
     open_id: str | None,
+    union_id: str | None = None,
 ) -> dict[str, Any]:
     """Record an Approve / Reject click, or say why it does not count.
 
     The clicker is identified by the app-scoped Feishu ``open_id``; it maps
-    to a FIM user via the ``feishu`` OAuth binding (which requires the login
-    and channel integrations to share one Feishu app).  Unmappable clickers
+    to a FIM user via that user's ``feishu`` external identity.  When the
+    channel's app is not the app the user signed in through, the ``open_id``
+    is unknown here and the ``union_id`` (the same for both apps of one
+    developer, recorded at sign-in) identifies the user.  Unmappable clickers
     are denied — chat membership alone must never satisfy the rule, or any
     member of the target group could approve.  Who may decide is read off
     the row by ``ConfirmationService.may_decide``, the same rule the portal
@@ -912,7 +916,7 @@ async def _decide_from_click(
 
     try:
         actor: Principal | None = await resolve_external_actor(
-            db, provider="feishu", subject=open_id
+            db, provider="feishu", subject=open_id, alt_subject=union_id
         )
     except AssemblyRefusal:
         await _record_denied_click(channel, confirmation_id, "linked account is disabled")

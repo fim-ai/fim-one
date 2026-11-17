@@ -281,6 +281,13 @@ export const authApi = {
       body: JSON.stringify(body),
     }),
 
+  /** Sign in with a directory (LDAP) username and password. */
+  loginWithDirectory: (providerId: string, body: { username: string; password: string }) =>
+    apiFetch<TokenResponse>(`/api/auth/sso/${providerId}/ldap`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
   register: (body: RegisterRequest) =>
     apiFetch<TokenResponse>("/api/auth/register", {
       method: "POST",
@@ -2604,4 +2611,103 @@ export const api = {
 
   toggleKnowledgeBase: (kbId: string) =>
     apiFetch<ApiResponse<unknown>>(`/api/knowledge-bases/${kbId}/toggle`, { method: 'POST', body: JSON.stringify({}) }),
+}
+
+// ---------------------------------------------------------------------------
+// Identity providers (single sign-on)
+// ---------------------------------------------------------------------------
+
+export type IdentityProviderType = "oidc" | "cas" | "ldap"
+
+export interface IdentityProvider {
+  id: string
+  org_id: string | null
+  org_name: string | null
+  name: string
+  provider_type: IdentityProviderType
+  config: Record<string, string>
+  has_secret: boolean
+  is_active: boolean
+  allow_signup: boolean
+  email_trusted: boolean
+  /** A digest of the configuration and secret; sent back to switch trust on. */
+  config_fingerprint: string
+  callback_url: string
+  linked_users: number
+  created_at: string | null
+}
+
+export interface IdentityProviderInput {
+  name?: string
+  config?: Record<string, string>
+  /** Omitted keeps the stored secret; an empty string removes it. */
+  secret?: string
+  is_active?: boolean
+  allow_signup?: boolean
+  email_trusted?: boolean
+  /** The fingerprint of the provider as it was read: required to switch a trust flag on. */
+  config_fingerprint?: string
+}
+
+export interface IdentityProviderTestResult {
+  ok: boolean
+  error?: string
+  detail?: string
+  issuer?: string
+  single_logout?: boolean
+  /** LDAP: how many user entries the service account found (up to 5). */
+  entries?: number
+}
+
+export interface IdentityProviderSyncResult {
+  checked: number
+  missing: number
+  disabled: number
+}
+
+/** A provider the sign-in page offers. */
+export interface SignInProvider {
+  id: string
+  name: string
+  type: string
+}
+
+export const identityProviderApi = {
+  /** One organization's providers; with no organization, every provider (platform administrators). */
+  list: (orgId?: string | null) =>
+    apiFetch<{ data: IdentityProvider[] }>(
+      `/api/identity-providers${orgId ? `?org_id=${encodeURIComponent(orgId)}` : ""}`,
+    ).then((r) => r.data ?? []),
+
+  create: (
+    body: IdentityProviderInput & {
+      org_id: string | null
+      name: string
+      provider_type: IdentityProviderType
+    },
+  ) =>
+    apiFetch<{ data: IdentityProvider }>("/api/identity-providers", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }).then((r) => r.data),
+
+  update: (id: string, body: IdentityProviderInput) =>
+    apiFetch<{ data: IdentityProvider }>(`/api/identity-providers/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }).then((r) => r.data),
+
+  delete: (id: string) =>
+    apiFetch<void>(`/api/identity-providers/${id}`, { method: "DELETE" }),
+
+  test: (id: string) =>
+    apiFetch<{ data: IdentityProviderTestResult }>(`/api/identity-providers/${id}/test`, {
+      method: "POST",
+    }).then((r) => r.data),
+
+  /** LDAP, platform administrators: disable the accounts whose entry is gone. */
+  sync: (id: string) =>
+    apiFetch<{ data: IdentityProviderSyncResult }>(`/api/identity-providers/${id}/sync`, {
+      method: "POST",
+    }).then((r) => r.data),
 }

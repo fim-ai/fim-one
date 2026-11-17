@@ -24,9 +24,9 @@ from fim_one.core.assembly.principal import (
 )
 from fim_one.core.workflow.run_service import RunRefusedError
 from fim_one.db.base import Base
-from fim_one.db.models.oauth_binding import UserOAuthBinding
 from fim_one.db.models.organization import OrgMembership
 from fim_one.db.models.user import User
+from tests.identity_links import link_external
 
 
 @pytest.fixture()
@@ -43,8 +43,9 @@ async def session() -> AsyncIterator[AsyncSession]:
         s.add(User(id="u-off", email="off@x.io", is_active=False))
         s.add(OrgMembership(org_id="org-1", user_id="u-plain"))
         s.add(OrgMembership(org_id="org-2", user_id="u-plain"))
-        s.add(UserOAuthBinding(user_id="u-plain", provider="feishu", oauth_id="ou_plain"))
-        s.add(UserOAuthBinding(user_id="u-off", provider="feishu", oauth_id="ou_off"))
+        await s.flush()
+        await link_external(s, user_id="u-plain", provider="feishu", subject="ou_plain")
+        await link_external(s, user_id="u-off", provider="feishu", subject="ou_off")
         await s.commit()
         yield s
     await engine.dispose()

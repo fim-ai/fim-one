@@ -36,6 +36,7 @@ dependencies = [
     "pyotp>=2.9.0",
     "stripe>=11.0,<13",
     "jmespath>=1.0.1",
+    "ldap3>=2.9.1",
 ]
 
 [project.optional-dependencies]
@@ -157,6 +158,11 @@ warn_unused_configs = true
 module = "evals.*"
 warn_unused_ignores = false
 disallow_subclassing_any = false
+
+[[tool.mypy.overrides]]
+# ldap3 ships no type information.
+module = ["ldap3", "ldap3.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

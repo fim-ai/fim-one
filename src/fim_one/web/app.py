@@ -73,7 +73,9 @@ from .api.agents import router as agents_router
 from .api.auth import router as auth_router
 from .api.billing import router as billing_router
 from .api.chat import router as chat_router
+from .api.identity_providers import router as identity_providers_router
 from .api.oauth import router as oauth_router
+from .api.sso import router as sso_router
 from .api.agent_ai import router as agent_ai_router
 from .api.connector_ai import router as connector_ai_router
 from .api.builder import router as builder_router
@@ -625,6 +627,8 @@ def create_app() -> FastAPI:
     app.include_router(chat_router)
     app.include_router(auth_router)
     app.include_router(oauth_router)
+    app.include_router(sso_router)
+    app.include_router(identity_providers_router)
     app.include_router(conversations_router)
     app.include_router(export_router)
     app.include_router(agents_router)

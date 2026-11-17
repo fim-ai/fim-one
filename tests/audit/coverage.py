@@ -240,6 +240,20 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("POST", "/api/auth/login-with-code"): (LOGIN,),
     ("POST", "/api/auth/login/verify-2fa"): (LOGIN,),
     ("DELETE", "/api/auth/oauth-bindings/{provider}"): ("auth.oauth_unbind",),
+    ("POST", "/api/auth/sso/logout"): ("auth.sessions_revoke",),
+    ("POST", "/api/auth/sso/{provider_id}/backchannel-logout"): ("auth.sso_logout",),
+    ("POST", "/api/auth/sso/{provider_id}/callback"): ("auth.sso_logout",),
+    ("POST", "/api/identity-providers"): ("identity_provider.create",),
+    ("PATCH", "/api/identity-providers/{provider_id}"): ("identity_provider.update",),
+    ("DELETE", "/api/identity-providers/{provider_id}"): ("identity_provider.delete",),
+    ("POST", "/api/identity-providers/{provider_id}/sync"): (
+        "identity_provider.sync",
+        "user.disable",
+    ),
+    # Also writes auth.sso_signup_limited, on a 403 that the route proofs do
+    # not count; it is proven at the OIDC and CAS callback below and by
+    # tests/test_sso_ldap.py.
+    ("POST", "/api/auth/sso/{provider_id}/ldap"): (LOGIN, "auth.sso_signup"),
     ("POST", "/api/auth/register"): ("auth.register",),
     ("POST", "/api/auth/reset-password"): ("auth.password_reset",),
     ("POST", "/api/auth/set-password"): ("auth.password_set",),
@@ -423,6 +437,7 @@ EXEMPT: dict[Route, str] = {
     ("PATCH", "/api/admin/agents/{agent_id}/active"): PROBE,
     ("POST", "/api/admin/sensitive-words/check"): PROBE,
     ("POST", "/api/auth/2fa/setup"): PROBE,
+    ("POST", "/api/identity-providers/{provider_id}/test"): PROBE,
     ("POST", "/api/auth/verify-forgot-code"): PROBE,
     ("POST", "/api/channels/discover-chats"): PROBE,
     ("POST", "/api/connectors/test-connection"): PROBE,
@@ -442,6 +457,9 @@ EXEMPT: dict[Route, str] = {
     # session
     ("POST", "/api/auth/oauth/bind-ticket"): SESSION,
     ("POST", "/api/auth/refresh"): SESSION,
+    # Starts a single sign-on: sets the short-lived flow cookie and sends the
+    # browser to the provider. The sign-in is recorded when it comes back.
+    ("POST", "/api/auth/sso/{provider_id}/authorize"): SESSION,
     ("POST", "/api/chat/ticket"): SESSION,
     # payment_redirect
     ("POST", "/api/billing/checkout"): PAYMENT_REDIRECT,
@@ -470,6 +488,13 @@ AUDITED_READS: dict[Route, tuple[str, ...]] = {
         LOGIN,
         "auth.oauth_signup",
         "auth.oauth_bind",
+    ),
+    # A sign-in through a configured identity provider, and the account it
+    # may create.
+    ("GET", "/api/auth/sso/{provider_id}/callback"): (
+        LOGIN,
+        "auth.sso_signup",
+        "auth.sso_signup_limited",
     ),
 }
 
@@ -737,6 +762,10 @@ PROOF_TESTS = (
     "tests/test_audit_trigger_keys_schedules.py",
     "tests/test_audit_workflow_runs.py",
     "tests/test_csv_safe.py",
+    "tests/test_identity_providers_api.py",
+    "tests/test_sso_sign_in.py",
+    "tests/test_sso_logout.py",
+    "tests/test_sso_ldap.py",
     "tests/audit/test_route_smoke.py",
 )
 # The plain smoke requests, as opposed to the tests written for a group of
