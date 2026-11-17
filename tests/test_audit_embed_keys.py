@@ -204,3 +204,70 @@ async def test_the_hourly_cap_holds_under_concurrent_first_tokens(
             await db.execute(select(func.count()).select_from(ExternalIdentity))
         ).scalar_one()
     assert accounts == 3
+
+
+@pytest.mark.timeout(180)
+async def test_first_tokens_and_key_edits_at_once_do_not_deadlock(world: World, cast: Cast) -> None:
+    """First tokens (new accounts) racing an org admin's edits of the key (PostgreSQL)."""
+    if world.backend == "sqlite":
+        pytest.skip("row locks are PostgreSQL's")
+    import asyncio
+
+    created = (await world.call("POST", _BASE, by=cast.ann, json=_body(cast))).json()["data"]
+    await world.call(
+        "PATCH",
+        f"{_BASE}/{created['id']}",
+        by=cast.root,
+        json={"allow_signup": True, "config_fingerprint": created["config_fingerprint"]},
+    )
+    headers = {"Authorization": f"Bearer {created['secret']}"}
+    statuses: list[int] = []
+    for rnd in range(5):
+        jobs = [
+            world.client.post("/api/embed/token", headers=headers, json={"user_id": f"r{rnd}-{i}"})
+            for i in range(6)
+        ] + [
+            world.client.patch(
+                f"{_BASE}/{created['id']}", headers=world.auth(cast.ann), json={"name": f"n{rnd}{i}"}
+            )
+            for i in range(3)
+        ]
+        statuses += [r.status_code for r in await asyncio.gather(*jobs)]
+    assert set(statuses) == {200}, statuses
+
+
+@pytest.mark.timeout(120)
+async def test_the_row_lock_alone_holds_the_cap(
+    world: World, cast: Cast, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Across workers only the organization's row lock serializes (PostgreSQL)."""
+    if world.backend == "sqlite":
+        pytest.skip("row locks are PostgreSQL's")
+    import asyncio
+
+    from sqlalchemy import func, select
+
+    from fim_one.web.api import embed as embed_api
+
+    # A fresh lock per request: as if each came to another worker.
+    monkeypatch.setattr(embed_api, "_org_lock", lambda org_id: asyncio.Lock())
+    monkeypatch.setattr(embed_api, "SIGNUPS_PER_KEY_HOUR", 3)
+    created = (await world.call("POST", _BASE, by=cast.ann, json=_body(cast))).json()["data"]
+    await world.call(
+        "PATCH",
+        f"{_BASE}/{created['id']}",
+        by=cast.root,
+        json={"allow_signup": True, "config_fingerprint": created["config_fingerprint"]},
+    )
+    headers = {"Authorization": f"Bearer {created['secret']}"}
+    codes = await asyncio.gather(
+        *(
+            world.client.post("/api/embed/token", headers=headers, json={"user_id": f"w{i}"})
+            for i in range(16)
+        )
+    )
+    assert sorted(r.status_code for r in codes) == [200] * 3 + [429] * 13
+    async with world.factory() as db:
+        assert (
+            await db.execute(select(func.count()).select_from(ExternalIdentity))
+        ).scalar_one() == 3

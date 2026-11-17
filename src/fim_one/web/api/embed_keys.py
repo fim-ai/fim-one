@@ -86,7 +86,10 @@ async def _load(
         .where(EmbedKey.id == key_id)
     )
     if for_update:
-        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+        # FOR NO KEY UPDATE: a first token inserting rows that reference the
+        # key (a grant, an identity link) takes KEY SHARE, which this does not
+        # block, so the two never deadlock.
+        stmt = stmt.with_for_update(key_share=True).execution_options(populate_existing=True)
     row = (await db.execute(stmt)).one_or_none()
     if row is None:
         raise AppError("embed_key_not_found", status_code=404)

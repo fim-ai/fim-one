@@ -225,7 +225,9 @@ async def _host_user(
     # Counted and created under the organization's lock (held to the commit):
     # requests that arrive together see each other's accounts.
     await db.execute(
-        select(Organization.id).where(Organization.id == key.org_id).with_for_update()
+        # NO KEY UPDATE: inserts that reference the organization (a
+        # membership) only need KEY SHARE on it.
+        select(Organization.id).where(Organization.id == key.org_id).with_for_update(key_share=True)
     )
     refused: str | None = None
     if await _signups_in_the_last_hour(db, provider.id, now) >= SIGNUPS_PER_KEY_HOUR:
