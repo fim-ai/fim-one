@@ -41,7 +41,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { useDateFormatter } from "@/hooks/use-date-formatter"
-import { orgApi, type UserOrg } from "@/lib/api"
+import { orgApi, orgCan, type UserOrg } from "@/lib/api"
 import { channelsApi } from "@/lib/api/channels"
 import { getErrorMessage } from "@/lib/error-utils"
 import { ChannelDetailsSheet } from "@/components/channels/channel-details-sheet"
@@ -63,8 +63,7 @@ export function ChannelsSettings() {
   const [loading, setLoading] = useState(true)
 
   const currentOrg = orgs.find((o) => o.id === orgId) ?? null
-  const canManage =
-    currentOrg?.role === "owner" || currentOrg?.role === "admin"
+  const canManage = currentOrg !== null && orgCan(currentOrg, "channels.manage")
 
   // Dialog / sheet targets
   const [formOpen, setFormOpen] = useState(false)

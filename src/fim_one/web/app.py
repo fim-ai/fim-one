@@ -87,6 +87,7 @@ from .api.organizations import (
     router as organizations_router,
     admin_router as admin_organizations_router,
 )
+from .api.org_structure import router as org_structure_router
 from .api.reviews import router as reviews_router
 from .api.db_connectors import router as db_connectors_router
 from .api.conversations import router as conversations_router
@@ -292,6 +293,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
     run_supervisor = WorkflowRunSupervisor.from_env()
     run_supervisor_task = asyncio.create_task(run_supervisor.run_loop())
 
+    # Chat turns: stamp the records of this process's turns, stop those
+    # stopped or deleted from another process, and close the turns of a
+    # process that died (sweep at startup and periodically).
+    from fim_one.web.services.chat_turns import ChatTurnSupervisor, stop_local_turns
+
+    chat_turn_supervisor = ChatTurnSupervisor()
+    chat_turn_supervisor_task = asyncio.create_task(chat_turn_supervisor.run_loop())
+
     # Start periodic expiry sweep for stale confirmation requests.
     confirmation_expirer = ConfirmationRequestExpirer(
         max_age_minutes=int(
@@ -368,6 +377,16 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
         run_supervisor_task, timeout=15, name="Workflow run supervisor", cancel=False
     ):
         await stop_background(run_supervisor_task, timeout=5, name="Workflow run supervisor")
+
+    # Turns still running (some kept running for a client that left) are
+    # cancelled: each closes its record as interrupted and logs its end.
+    # Then the loop that stamps them stops.
+    await stop_local_turns()
+    chat_turn_supervisor.stop()
+    if not await stop_background(
+        chat_turn_supervisor_task, timeout=15, name="Chat turn supervisor", cancel=False
+    ):
+        await stop_background(chat_turn_supervisor_task, timeout=5, name="Chat turn supervisor")
 
     await stop_background(cleanup_task, timeout=10, name="Workflow run cleaner")
     await stop_background(audit_retention_task, timeout=10, name="Audit retention sweeper")
@@ -624,8 +643,9 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        # Read by the admin page after an export, to say when it was cut short.
-        expose_headers=["X-Export-Truncated", "X-Export-Rows", "X-Export-Total"],
+        # Read by the admin page after an export, to say when it was cut short;
+        # X-Turn-Id by the chat page, to follow the turn it started again.
+        expose_headers=["X-Export-Truncated", "X-Export-Rows", "X-Export-Total", "X-Turn-Id"],
     )
 
     # -- Routers ------------------------------------------------------------
@@ -664,6 +684,7 @@ def create_app() -> FastAPI:
     app.include_router(connectors_router)
     app.include_router(organizations_router)
     app.include_router(admin_organizations_router)
+    app.include_router(org_structure_router)
     app.include_router(reviews_router)
     app.include_router(db_connectors_router)
     app.include_router(connector_ai_router)

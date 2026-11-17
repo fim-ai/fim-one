@@ -193,7 +193,7 @@ export function MCPServersSection({ onReady, currentUserId, scope = "all", searc
     }
   }
 
-  const confirmPublish = async () => {
+  const confirmPublish = async (unitIds: string[] = []) => {
     if (!pendingPublishId || !publishOrgId) return
     const id = pendingPublishId
     setPendingPublishId(null)
@@ -201,6 +201,7 @@ export function MCPServersSection({ onReady, currentUserId, scope = "all", searc
       const updated = await mcpServerApi.publish(id, {
         scope: "org",
         org_id: publishOrgId,
+        ...(unitIds.length > 0 ? { unit_ids: unitIds } : {}),
       })
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       setServers((prev) => prev.map((s) => (s.id === id ? { ...updated, source: (s as any).source } : s)))

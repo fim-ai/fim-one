@@ -24,13 +24,24 @@ import {
   ScrollText,
   BarChart3,
   Server,
-  AppWindow, Fingerprint,
+  Fingerprint,
+  AppWindow,
+  Cpu,
+  FolderTree,
 } from "lucide-react"
 import { OrgAuditSheet } from "@/components/settings/org-audit-sheet"
 import { OrgAssetUsageSheet } from "@/components/settings/org-asset-usage-sheet"
 import { OrgMcpHubSheet } from "@/components/settings/org-mcp-hub-sheet"
 import { OrgIdentityProvidersSheet } from "@/components/settings/org-identity-providers-sheet"
 import { OrgEmbedKeysSheet } from "@/components/settings/org-embed-keys-sheet"
+import {
+  DepartmentsPanel,
+  OrgModelLimitsSheet,
+  RolesPanel,
+  useOrgUnits,
+} from "@/components/settings/org-structure"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -78,7 +89,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { useAuth } from "@/contexts/auth-context"
-import { orgApi, type UserOrg, type OrgMember, type ReviewItem } from "@/lib/api"
+import { orgApi, orgCan, type UserOrg, type OrgMember, type OrgRole, type ReviewItem } from "@/lib/api"
 import type { ReviewLogItem } from "@/types/admin"
 import { MARKET_ORG_ID } from "@/lib/constants"
 import { EmojiPickerPopover } from "@/components/ui/emoji-picker-popover"
@@ -359,6 +370,9 @@ interface MembersSheetProps {
   currentUserId: string
 }
 
+const CUSTOM_PREFIX = "custom:"
+const NO_UNIT = "__none__"
+
 function MembersSheet({ open, onOpenChange, org, currentUserId }: MembersSheetProps) {
   const t = useTranslations("organizations")
   const tc = useTranslations("common")
@@ -370,10 +384,42 @@ function MembersSheet({ open, onOpenChange, org, currentUserId }: MembersSheetPr
   const [addError, setAddError] = useState("")
   const [adding, setAdding] = useState(false)
   const [removeTarget, setRemoveTarget] = useState<OrgMember | null>(null)
+  const [customRoles, setCustomRoles] = useState<OrgRole[]>([])
+  const [unitTarget, setUnitTarget] = useState<OrgMember | null>(null)
+  const [unitChoice, setUnitChoice] = useState<string>(NO_UNIT)
+  const [unitSaving, setUnitSaving] = useState(false)
 
   const isMarketOrg = org.id === MARKET_ORG_ID
   const myRole = org.role
-  const canManage = myRole === "owner" || myRole === "admin"
+  const canManage = orgCan(org, "members.manage")
+  const canPlace = orgCan(org, "departments.manage")
+  const canSeeRoles = canManage || orgCan(org, "roles.manage")
+  const { units, reload: reloadUnits } = useOrgUnits(org.id, open && !isMarketOrg)
+
+  const router = useRouter()
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+  const tab = searchParams.get("orgTab") ?? "members"
+  const setTab = (next: string) => {
+    const params = new URLSearchParams(searchParams.toString())
+    if (next === "members") params.delete("orgTab")
+    else params.set("orgTab", next)
+    const qs = params.toString()
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
+  }
+
+  const loadRoles = useCallback(async () => {
+    if (!canSeeRoles || isMarketOrg) return
+    try {
+      setCustomRoles(await orgApi.listRoles(org.id))
+    } catch {
+      setCustomRoles([])
+    }
+  }, [org.id, canSeeRoles, isMarketOrg])
+
+  useEffect(() => {
+    if (open) void loadRoles()
+  }, [open, loadRoles])
 
   const loadMembers = useCallback(async () => {
     setLoading(true)
@@ -403,9 +449,11 @@ function MembersSheet({ open, onOpenChange, org, currentUserId }: MembersSheetPr
     }
     setAdding(true)
     try {
+      const custom = addRole.startsWith(CUSTOM_PREFIX) ? addRole.slice(CUSTOM_PREFIX.length) : null
       await orgApi.addMember(org.id, {
         username_or_email: usernameOrEmail.trim(),
-        role: addRole,
+        role: custom ? "member" : addRole,
+        ...(custom ? { role_id: custom } : {}),
       })
       toast.success(t("memberAdded"))
       setUsernameOrEmail("")
@@ -422,13 +470,40 @@ function MembersSheet({ open, onOpenChange, org, currentUserId }: MembersSheetPr
 
   const handleChangeRole = async (member: OrgMember, newRole: string) => {
     try {
-      const updated = await orgApi.changeRole(org.id, member.user_id, newRole)
+      const custom = newRole.startsWith(CUSTOM_PREFIX) ? newRole.slice(CUSTOM_PREFIX.length) : null
+      const updated = custom
+        ? await orgApi.changeCustomRole(org.id, member.user_id, custom)
+        : await orgApi.changeRole(org.id, member.user_id, newRole)
       setMembers((prev) =>
-        prev.map((m) => (m.user_id === member.user_id ? { ...m, role: updated.role } : m)),
+        prev.map((m) =>
+          m.user_id === member.user_id
+            ? { ...m, role: updated.role, role_id: updated.role_id, role_name: updated.role_name }
+            : m,
+        ),
       )
       toast.success(t("roleChanged"))
     } catch {
       toast.error(t("changeRoleFailed"))
+    }
+  }
+
+  const handleSetUnit = async () => {
+    if (!unitTarget) return
+    setUnitSaving(true)
+    try {
+      const unitId = unitChoice === NO_UNIT ? null : unitChoice
+      await orgApi.setMemberUnit(org.id, unitTarget.user_id, unitId)
+      const unitName = units.find((u) => u.id === unitId)?.name ?? null
+      setMembers((prev) =>
+        prev.map((m) => (m.user_id === unitTarget.user_id ? { ...m, unit_id: unitId, unit_name: unitName } : m)),
+      )
+      toast.success(t("memberDepartmentChanged"))
+      setUnitTarget(null)
+      void reloadUnits()
+    } catch (err) {
+      toast.error((err as { message?: string })?.message || t("memberDepartmentFailed"))
+    } finally {
+      setUnitSaving(false)
     }
   }
 
@@ -446,10 +521,16 @@ function MembersSheet({ open, onOpenChange, org, currentUserId }: MembersSheetPr
   }
 
   // Determine which roles the current user can assign to a specific member
-  const assignableRoles = (targetRole: "owner" | "admin" | "member"): string[] => {
+  const assignableRoles = (member: OrgMember): string[] => {
+    const targetRole = member.role
     if (myRole === "owner") {
-      // Owner can set admin or member (cannot set owner via this UI)
-      return ["admin", "member"].filter((r) => r !== targetRole)
+      // Owner can set admin, member or a custom role (cannot set owner via this UI)
+      const current = member.role_id ? CUSTOM_PREFIX + member.role_id : targetRole
+      return [
+        "admin",
+        "member",
+        ...customRoles.map((r) => CUSTOM_PREFIX + r.id),
+      ].filter((r) => r !== current)
     }
     if (myRole === "admin") {
       // Admin can only set member (cannot touch owner or other admins)
@@ -463,14 +544,36 @@ function MembersSheet({ open, onOpenChange, org, currentUserId }: MembersSheetPr
 
   return (
     <>
-      <Sheet open={open} onOpenChange={onOpenChange}>
+      <Sheet
+        open={open}
+        onOpenChange={(v) => {
+          if (!v && tab !== "members") setTab("members")
+          onOpenChange(v)
+        }}
+      >
         <SheetContent className="w-full sm:max-w-lg flex flex-col">
           <SheetHeader className="shrink-0">
             <SheetTitle>{t("membersSheetTitle", { name: org.name })}</SheetTitle>
             <SheetDescription>{t("membersSheetDescription")}</SheetDescription>
           </SheetHeader>
 
-          <div className="flex-1 overflow-y-auto space-y-4 mt-4">
+          <Tabs value={isMarketOrg ? "members" : tab} onValueChange={setTab} className="flex-1 min-h-0 mt-4">
+            {!isMarketOrg && (
+              <TabsList>
+                <TabsTrigger value="members">{t("tabMembers")}</TabsTrigger>
+                <TabsTrigger value="departments">{t("tabDepartments")}</TabsTrigger>
+                {canSeeRoles && <TabsTrigger value="roles">{t("tabRoles")}</TabsTrigger>}
+              </TabsList>
+            )}
+            <TabsContent value="departments" className="overflow-y-auto">
+              <DepartmentsPanel org={org} canManage={canPlace} />
+            </TabsContent>
+            {canSeeRoles && (
+              <TabsContent value="roles" className="overflow-y-auto">
+                <RolesPanel org={org} canManage={orgCan(org, "roles.manage")} onChanged={loadRoles} />
+              </TabsContent>
+            )}
+            <TabsContent value="members" className="overflow-y-auto space-y-4">
             {/* Add member form */}
             {canManage && isMarketOrg && (
               <div className="rounded-md border border-amber-400/40 bg-amber-500/5 p-3">
@@ -502,6 +605,9 @@ function MembersSheet({ open, onOpenChange, org, currentUserId }: MembersSheetPr
                     <SelectContent>
                       <SelectItem value="admin">{t("roleAdmin")}</SelectItem>
                       <SelectItem value="member">{t("roleMember")}</SelectItem>
+                      {customRoles.map((role) => (
+                        <SelectItem key={role.id} value={CUSTOM_PREFIX + role.id}>{role.name}</SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                   <Button onClick={handleAdd} disabled={adding} size="sm">
@@ -521,9 +627,10 @@ function MembersSheet({ open, onOpenChange, org, currentUserId }: MembersSheetPr
               <div className="space-y-2">
                 {members.map((member) => {
                   const isSelf = member.user_id === currentUserId
-                  const rolesCanAssign = assignableRoles(member.role)
+                  const rolesCanAssign = assignableRoles(member)
                   const canRemove = canManage && !isSelf && member.role !== "owner"
                   const canChangeRole = canManage && !isSelf && rolesCanAssign.length > 0 && member.role !== "owner"
+                  const canSetUnit = canPlace && !isMarketOrg && (member.role !== "owner" || isSelf)
 
                   return (
                     <div
@@ -548,11 +655,18 @@ function MembersSheet({ open, onOpenChange, org, currentUserId }: MembersSheetPr
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
+                        {member.unit_name && (
+                          <Badge variant="secondary" className="font-normal max-w-[120px] truncate">
+                            <FolderTree className="mr-1 h-3 w-3" />
+                            {member.unit_name}
+                          </Badge>
+                        )}
                         <Badge variant="outline" className={roleBadgeClass(member.role)}>
-                          {t(`role${member.role.charAt(0).toUpperCase()}${member.role.slice(1)}` as "roleOwner" | "roleAdmin" | "roleMember")}
+                          {member.role_name
+                            ?? t(`role${member.role.charAt(0).toUpperCase()}${member.role.slice(1)}` as "roleOwner" | "roleAdmin" | "roleMember")}
                         </Badge>
 
-                        {(canChangeRole || canRemove) && (
+                        {(canChangeRole || canRemove || canSetUnit) && (
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                               <Button
@@ -572,10 +686,20 @@ function MembersSheet({ open, onOpenChange, org, currentUserId }: MembersSheetPr
                                     onClick={() => handleChangeRole(member, r)}
                                   >
                                     <Shield className="mr-2 h-4 w-4" />
-                                    {t("changeRole")}: {t(`role${r.charAt(0).toUpperCase()}${r.slice(1)}` as "roleOwner" | "roleAdmin" | "roleMember")}
+                                    {t("changeRole")}: {r.startsWith(CUSTOM_PREFIX)
+                                      ? customRoles.find((c) => CUSTOM_PREFIX + c.id === r)?.name
+                                      : t(`role${r.charAt(0).toUpperCase()}${r.slice(1)}` as "roleOwner" | "roleAdmin" | "roleMember")}
                                   </DropdownMenuItem>
                                 ))}
-                              {canChangeRole && canRemove && <DropdownMenuSeparator />}
+                              {canSetUnit && (
+                                <DropdownMenuItem
+                                  onClick={() => { setUnitTarget(member); setUnitChoice(member.unit_id ?? NO_UNIT) }}
+                                >
+                                  <FolderTree className="mr-2 h-4 w-4" />
+                                  {t("setDepartment")}
+                                </DropdownMenuItem>
+                              )}
+                              {(canChangeRole || canSetUnit) && canRemove && <DropdownMenuSeparator />}
                               {canRemove && (
                                 <DropdownMenuItem
                                   variant="destructive"
@@ -594,9 +718,37 @@ function MembersSheet({ open, onOpenChange, org, currentUserId }: MembersSheetPr
                 })}
               </div>
             )}
-          </div>
+            </TabsContent>
+          </Tabs>
         </SheetContent>
       </Sheet>
+
+      {/* Member department */}
+      <Dialog open={unitTarget !== null} onOpenChange={(v) => { if (!v) setUnitTarget(null) }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{t("setDepartmentTitle")}</DialogTitle>
+            <DialogDescription>
+              {t("setDepartmentDescription", { name: unitTarget ? displayName(unitTarget) : "" })}
+            </DialogDescription>
+          </DialogHeader>
+          <Select value={unitChoice} onValueChange={setUnitChoice}>
+            <SelectTrigger className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NO_UNIT}>{t("noDepartment")}</SelectItem>
+              {units.map((u) => (
+                <SelectItem key={u.id} value={u.id}>{"\u00a0\u00a0".repeat(u.depth - 1)}{u.name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setUnitTarget(null)} disabled={unitSaving}>{tc("cancel")}</Button>
+            <Button onClick={handleSetUnit} disabled={unitSaving}>{unitSaving ? tc("saving") : tc("save")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Remove member confirmation */}
       <AlertDialog open={!!removeTarget} onOpenChange={(v) => { if (!v) setRemoveTarget(null) }}>
@@ -1141,10 +1293,11 @@ interface OrgCardProps {
   onViewAssetUsage: (org: UserOrg) => void
   onViewMcpHub: (org: UserOrg) => void
   onManageIdentityProviders: (org: UserOrg) => void
+  onManageModelLimits: (org: UserOrg) => void
   onManageEmbedKeys: (org: UserOrg) => void
 }
 
-function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageReviews, onViewReviewHistory, onViewAuditLog, onViewAssetUsage, onViewMcpHub, onManageIdentityProviders, onManageEmbedKeys }: OrgCardProps) {
+function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageReviews, onViewReviewHistory, onViewAuditLog, onViewAssetUsage, onViewMcpHub, onManageIdentityProviders, onManageModelLimits, onManageEmbedKeys }: OrgCardProps) {
   const t = useTranslations("organizations")
   const tc = useTranslations("common")
 
@@ -1251,55 +1404,61 @@ function OrgCard({ org, onEdit, onDelete, onLeave, onManageMembers, onManageRevi
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {isAdminOrOwner && (
+          {(orgCan(org, "members.manage") || orgCan(org, "departments.manage") || orgCan(org, "roles.manage")) && (
             <DropdownMenuItem onClick={() => onManageMembers(org)}>
               <Users className="mr-2 h-4 w-4" />
               {t("manageMembers")}
             </DropdownMenuItem>
           )}
-          {isAdminOrOwner && (org.review_agents || org.review_connectors || org.review_mcp_servers || org.review_workflows) && (
+          {orgCan(org, "reviews.manage") && (org.review_agents || org.review_connectors || org.review_mcp_servers || org.review_workflows) && (
             <DropdownMenuItem onClick={() => onManageReviews(org)}>
               <ClipboardCheck className="mr-2 h-4 w-4" />
               {t("reviewManagement")}
             </DropdownMenuItem>
           )}
-          {isAdminOrOwner && (
+          {orgCan(org, "reviews.manage") && (
             <DropdownMenuItem onClick={() => onViewReviewHistory(org)}>
               <History className="mr-2 h-4 w-4" />
               {t("reviewHistory")}
             </DropdownMenuItem>
           )}
-          {isAdminOrOwner && (
+          {orgCan(org, "audit.read") && (
             <DropdownMenuItem onClick={() => onViewAuditLog(org)}>
               <ScrollText className="mr-2 h-4 w-4" />
               {t("auditLog")}
             </DropdownMenuItem>
           )}
-          {isAdminOrOwner && (
+          {orgCan(org, "asset_usage.read") && (
             <DropdownMenuItem onClick={() => onViewAssetUsage(org)}>
               <BarChart3 className="mr-2 h-4 w-4" />
               {t("assetUsage")}
             </DropdownMenuItem>
           )}
-          {isAdminOrOwner && (
+          {orgCan(org, "mcp_hub.read") && (
             <DropdownMenuItem onClick={() => onViewMcpHub(org)}>
               <Server className="mr-2 h-4 w-4" />
               {t("mcpHub")}
             </DropdownMenuItem>
           )}
-          {isAdminOrOwner && (
+          {orgCan(org, "identity_providers.manage") && (
             <DropdownMenuItem onClick={() => onManageIdentityProviders(org)}>
               <Fingerprint className="mr-2 h-4 w-4" />
               {t("identityProviders")}
             </DropdownMenuItem>
           )}
-          {isAdminOrOwner && (
+          {orgCan(org, "models.manage") && (
+            <DropdownMenuItem onClick={() => onManageModelLimits(org)}>
+              <Cpu className="mr-2 h-4 w-4" />
+              {t("modelLimits")}
+            </DropdownMenuItem>
+          )}
+          {orgCan(org, "embed_keys.manage") && (
             <DropdownMenuItem onClick={() => onManageEmbedKeys(org)}>
               <AppWindow className="mr-2 h-4 w-4" />
               {t("embedKeys")}
             </DropdownMenuItem>
           )}
-          {isAdminOrOwner && (
+          {orgCan(org, "org.settings") && (
             <DropdownMenuItem onClick={() => onEdit(org)}>
               <Settings className="mr-2 h-4 w-4" />
               {tc("edit")}
@@ -1363,6 +1522,7 @@ export function OrganizationSettings() {
   const [usageTarget, setUsageTarget] = useState<UserOrg | null>(null)
   const [mcpHubTarget, setMcpHubTarget] = useState<UserOrg | null>(null)
   const [identityTarget, setIdentityTarget] = useState<UserOrg | null>(null)
+  const [modelLimitsTarget, setModelLimitsTarget] = useState<UserOrg | null>(null)
   const [embedTarget, setEmbedTarget] = useState<UserOrg | null>(null)
 
   const loadOrgs = useCallback(async () => {
@@ -1430,7 +1590,7 @@ export function OrganizationSettings() {
     setReviewHistoryOpen(true)
   }
 
-  const adminOrOwnerOrgs = orgs.filter((o) => o.role === "owner" || o.role === "admin")
+  const adminOrOwnerOrgs = orgs.filter((o) => orgCan(o, "reviews.manage"))
 
   return (
     <div className="space-y-6">
@@ -1476,6 +1636,7 @@ export function OrganizationSettings() {
               onViewAssetUsage={setUsageTarget}
               onViewMcpHub={setMcpHubTarget}
               onManageIdentityProviders={setIdentityTarget}
+              onManageModelLimits={setModelLimitsTarget}
               onManageEmbedKeys={setEmbedTarget}
             />
           ))}
@@ -1582,6 +1743,13 @@ export function OrganizationSettings() {
         open={mcpHubTarget !== null}
         onClose={() => setMcpHubTarget(null)}
         org={mcpHubTarget}
+      />
+
+      {/* Model limits sheet */}
+      <OrgModelLimitsSheet
+        open={modelLimitsTarget !== null}
+        onClose={() => setModelLimitsTarget(null)}
+        org={modelLimitsTarget}
       />
 
       {/* Identity providers sheet */}

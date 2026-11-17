@@ -382,7 +382,9 @@ class TestTheOwnerOfAnAccount:
 
 class TestWhoMayReadAnOrganization:
     def test_owners_and_administrators_and_nobody_else(self) -> None:
-        assert audit_query.may_read_org_audit("owner")
-        assert audit_query.may_read_org_audit("admin")
-        assert not audit_query.may_read_org_audit("member")
-        assert not audit_query.may_read_org_audit(None)
+        from fim_one.core.org_permissions import AUDIT_READ, builtin_permissions
+
+        assert AUDIT_READ in builtin_permissions("owner")
+        assert AUDIT_READ in builtin_permissions("admin")
+        assert AUDIT_READ not in builtin_permissions("member")
+        assert AUDIT_READ not in builtin_permissions(None)

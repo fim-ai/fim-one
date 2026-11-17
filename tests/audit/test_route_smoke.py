@@ -188,6 +188,22 @@ class TestSettingsAndContent:
 
         await _wrote(world, "conversation.viewed", "conversation.delete")
 
+    async def test_stopping_a_chat_turn(self, world: World, root: Any) -> None:
+        from fim_one.db.models import ChatTurnRun
+
+        await world.add(Conversation(id="cv-2", user_id=root.id, title="t", mode="react"))
+        # A turn another server process runs: the stop closes its record here.
+        await world.add(
+            ChatTurnRun(
+                id="turn-1", turn_id="turn-1", conversation_id="cv-2", user_id=root.id,
+                mode="react", keep_running=True, status="running", worker_id="elsewhere-1",
+            )
+        )
+
+        await world.call("POST", "/api/chat/stop", by=root, json={"conversation_id": "cv-2"})
+
+        await _wrote(world, "chat.turn_cancelled")
+
     @pytest.mark.skipif(
         not (
             os.environ.get("STRIPE_SECRET_KEY", "").strip()

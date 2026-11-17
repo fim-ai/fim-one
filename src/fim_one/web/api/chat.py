@@ -36,9 +36,14 @@ Both endpoints stream Server-Sent Events with the following event names:
 A keepalive comment (``": keepalive\\n\\n"``) is emitted every 15 seconds of
 inactivity to prevent proxy/browser timeouts during long LLM calls.
 
-When the SSE client disconnects, running agent tasks are cancelled promptly
-(checked every 0.5 s) so that LLM and tool work does not continue in the
-background.
+A turn that has a conversation runs in a task of its own; the response is
+one observer of it (``_drive_turn`` / ``_watch_turn``) and its run record is
+kept by :mod:`fim_one.web.services.chat_turns`. When the SSE client
+disconnects, the turn is cancelled promptly (checked every 0.5 s) so that
+LLM and tool work does not continue in the background, unless the request
+asked for ``keep_running``: the turn then runs to its end, its messages and
+events are stored as usual, and ``/chat/resume`` (with the turn's id, sent
+in the ``X-Turn-Id`` response header) follows it again.
 """
 
 from __future__ import annotations
@@ -64,7 +69,7 @@ if TYPE_CHECKING:
     from fim_one.core.model.openai_compatible import OpenAICompatibleLLM
 
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import select as sa_select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -138,6 +143,7 @@ from fim_one.db import get_session
 from fim_one.web.auth import get_current_user
 from fim_one.web.exceptions import AppError
 from fim_one.web.services import agent_runtime
+from fim_one.web.services import chat_turns
 from fim_one.db.models import User
 
 from ..deps import (
@@ -149,6 +155,7 @@ from ..deps import (
     get_effective_context_budget,
     get_effective_fast_context_budget,
     get_llm_by_config_id,
+    refuse_limited_models,
     get_llm_from_config,
     get_max_concurrency,
     get_model_registry_with_group,
@@ -278,15 +285,21 @@ class _TurnEvents(list[dict[str, Any]]):
     """
 
     recorder: TurnEventRecorder | None = None
+    # The write of the turn's user message, while it runs: the turn's close
+    # waits for it before it writes the turn's end.
+    pending_write: asyncio.Future[None] | None = None
 
 
 def _open_turn_events(
-    conversation_id: str | None, mode: str, agent_cfg: dict[str, Any] | None
+    conversation_id: str | None,
+    mode: str,
+    agent_cfg: dict[str, Any] | None,
+    turn_id: str | None = None,
 ) -> _TurnEvents:
     """The event list of a turn that is starting; logged when it has a conversation."""
     events = _TurnEvents()
     if conversation_id:
-        events.recorder = TurnEventRecorder(conversation_id)
+        events.recorder = TurnEventRecorder(conversation_id, turn_id=turn_id)
         events.recorder.record(
             TURN_STARTED, {"mode": mode, "agent_id": (agent_cfg or {}).get("agent_id")}
         )
@@ -333,16 +346,28 @@ async def _logged_turn(
     conversation_id: str | None,
     mode: str,
     agent_cfg: dict[str, Any] | None,
+    handle: chat_turns.TurnHandle | None = None,
 ) -> AsyncGenerator[str, None]:
     """A turn's stream, with the turn's start and end in the conversation's log.
 
     The turn's own clean-up logs the end. It is logged here when the turn
     never got that far: it failed before its first step (an MCP server
     that could not be reached) or was closed there. Every ``turn.started``
-    has its ``turn.ended``.
+    has its ``turn.ended``. With *handle* the turn's events carry the id
+    of its run record, and the handle sees its stream events.
     """
-    sse_events = _open_turn_events(conversation_id, mode, agent_cfg)
+    sse_events = _open_turn_events(
+        conversation_id, mode, agent_cfg, turn_id=handle.turn_id if handle else None
+    )
     recorder = _turn_recorder(sse_events)
+    if handle is not None:
+        handle.events = sse_events
+        handle.recorder = recorder
+        if recorder is not None:
+            # The end is written by whoever closes the turn's record.
+            recorder.hold_end()
+            if handle.closed_elsewhere:
+                recorder.close_silently()
     stream = turn(sse_events)
     try:
         async for frame in stream:
@@ -1564,6 +1589,272 @@ def _apply_agent_tuning(llm: BaseLLM, agent_cfg: dict[str, Any] | None) -> BaseL
         top_p=tuning.top_p,
         max_tokens=tuning.max_output_tokens,
         reasoning_effort=effort,
+    )
+
+
+_STREAM_HEADERS = {
+    "X-Accel-Buffering": "no",
+    "Cache-Control": "no-cache, no-store",
+}
+
+
+class _TurnClient:
+    """What a turn's stream asks whether its client is still there.
+
+    Asked before each model step and between the frames the turn sends.
+    A turn that keeps running does not care; any turn stops when it was
+    asked to stop (its user, the platform, a record closed elsewhere) and
+    when the server is stopping. Otherwise the request is asked, as before
+    turns had records.
+    """
+
+    def __init__(self, request: Request) -> None:
+        self._request = request
+        self.handle: chat_turns.TurnHandle | None = None
+
+    async def request_gone(self) -> bool:
+        """Whether the request's client went away (the request alone is asked)."""
+        return await self._request.is_disconnected()
+
+    async def is_disconnected(self) -> bool:
+        handle = self.handle
+        if handle is not None:
+            if handle.stop_requested or chat_turns.process_stopping():
+                return True
+            if handle.keep_running:
+                return False
+        return await self._request.is_disconnected()
+
+
+@dataclasses.dataclass(frozen=True)
+class _TurnEnd:
+    """The last item a turn's task puts on its response's queue."""
+
+    failure: BaseException | None = None
+
+
+@dataclasses.dataclass(frozen=True)
+class _Overflow:
+    """The response read too slowly: its stream ends, the turn goes on."""
+
+
+# Frames waiting for the response that started a turn. A turn tied to its
+# client waits for the client to read (as when the response pulled the
+# stream itself); a turn that keeps running does not wait: when its client
+# falls this far behind, the response ends and the client follows the
+# turn again through ``/chat/resume``.
+_OUTBOX_FRAMES = 2000
+
+_OutboxItem = str | _TurnEnd | _Overflow
+
+
+async def _drive_turn(
+    handle: chat_turns.TurnHandle,
+    stream: AsyncGenerator[str, None],
+    outbox: asyncio.Queue[_OutboxItem],
+    turn_meter: OpenMeter,
+) -> None:
+    """Run a turn to its end, whoever is watching; close its record.
+
+    The frames go to the response that started the turn for as long as it
+    reads them. Cancelled (its client went away from a turn that does not
+    keep running, its user stopped it, the server is stopping), the turn's
+    own clean-up runs and its record says how it ended.
+    """
+    handle.started = True
+    failure: BaseException | None = None
+    # Stopped, or left by its client, before this task got to run.
+    gone = not handle.keep_running and handle.observer_started and not handle.watched
+    try:
+        if not handle.stop_requested and not gone:
+            async for frame in stream:
+                if handle.watched:
+                    await _hand_over(handle, outbox, frame)
+                elif not handle.keep_running:
+                    # Its client went away. The cancel that says so can be
+                    # lost (``asyncio.wait_for`` drops one that races its
+                    # own result), so the turn is also ended here, at its
+                    # next frame: closing the stream runs its clean-up.
+                    break
+    except asyncio.CancelledError:
+        # Asked to stop: the stream has run its clean-up. What follows (the
+        # record, the meter) must still be written.
+        task = asyncio.current_task()
+        if task is not None:
+            task.uncancel()
+    except Exception as exc:
+        failure = exc
+        logger.warning("Turn %s failed", handle.turn_id, exc_info=not handle.watched)
+    finally:
+        handle.finishing = True
+        try:
+            await stream.aclose()
+        except Exception:
+            logger.debug("Closing the stream of turn %s failed", handle.turn_id, exc_info=True)
+        try:
+            # A stream that never started has not closed its meter.
+            await turn_meter.close()
+        finally:
+            await asyncio.shield(chat_turns.close_turn(handle))
+            if handle.watched:
+                # The last item: nothing follows it to wait for a read.
+                try:
+                    outbox.put_nowait(_TurnEnd(failure))
+                except asyncio.QueueFull:
+                    await _hand_over(handle, outbox, _TurnEnd(failure))
+
+
+async def _hand_over(
+    handle: chat_turns.TurnHandle, outbox: asyncio.Queue[_OutboxItem], item: _OutboxItem
+) -> None:
+    """Put *item* on the queue of the response that started the turn.
+
+    A turn tied to its client goes on only once the client asked for the
+    next frame, as when the response pulled the stream itself: a client
+    that leaves stops the turn where it is, not some steps further on.
+    """
+    if not handle.keep_running:
+        handle.taken.clear()
+        await outbox.put(item)
+        handle.waiting_since = time.monotonic()
+        try:
+            await _wait_for_read(handle)
+        finally:
+            handle.waiting_since = None
+        return
+    try:
+        outbox.put_nowait(item)
+    except asyncio.QueueFull:
+        logger.info("The client of turn %s reads too slowly; ending its stream", handle.turn_id)
+        handle.watched = False
+        while not outbox.empty():
+            outbox.get_nowait()
+        outbox.put_nowait(_Overflow())
+
+
+async def _wait_for_read(handle: chat_turns.TurnHandle) -> None:
+    """Until the client of a turn tied to it read the frame handed over, or left."""
+    while handle.watched and not handle.taken.is_set():
+        waiter = asyncio.ensure_future(handle.taken.wait())
+        try:
+            await asyncio.wait({waiter}, timeout=1.0)
+        finally:
+            waiter.cancel()
+        # A response abandoned while it waited to send (Auto mode's stream
+        # wrapping this one) is not closed until it is garbage collected:
+        # the request says whether its client is gone.
+        if (
+            not handle.taken.is_set()
+            and handle.client_gone is not None
+            and await handle.client_gone()
+        ):
+            handle.watched = False
+
+
+async def _watch_turn(
+    handle: chat_turns.TurnHandle,
+    outbox: asyncio.Queue[_OutboxItem],
+    start: Callable[[], None] | None = None,
+) -> AsyncGenerator[str, None]:
+    """The response of the request that started a turn: the turn's frames as they come.
+
+    When the client goes away from a turn that does not keep running, the
+    turn is cancelled and given ``_TURN_STOP_GRACE`` to wind down; one that
+    keeps running is left to finish on its own.
+    """
+    handle.observer_started = True
+    if start is not None:
+        start()
+    try:
+        if handle.task is None:
+            # Closed before its response began to be read: nothing to show.
+            return
+        while True:
+            item = await outbox.get()
+            if isinstance(item, _Overflow):
+                return
+            if isinstance(item, _TurnEnd):
+                if item.failure is not None:
+                    raise item.failure
+                return
+            yield item
+            # The client asked for the next frame.
+            handle.taken.set()
+    finally:
+        handle.watched = False
+        # Whatever waits for a read waits no longer.
+        handle.taken.set()
+        if not handle.keep_running and handle.cancel_task():
+            logger.info("Stream ended before turn %s finished — cancelling it", handle.turn_id)
+            task = handle.task
+            if task is not None:
+                try:
+                    await asyncio.wait({task}, timeout=_TURN_STOP_GRACE)
+                except asyncio.CancelledError:
+                    # This response's own task is being cancelled: the turn
+                    # winds down on its own.
+                    pass
+
+
+async def _turn_response(
+    generate: Callable[[list[dict[str, Any]]], AsyncGenerator[str, None]],
+    client: _TurnClient,
+    *,
+    conversation_id: str | None,
+    user_id: str,
+    mode: str,
+    agent_cfg: dict[str, Any] | None,
+    turn_meter: OpenMeter,
+    keep_running: bool,
+) -> StreamingResponse:
+    """The response of a ReAct or DAG turn, with the turn admitted and recorded.
+
+    A turn without a conversation has no record and streams from the
+    response itself, as before. One with a conversation gets its run
+    record (refused when the conversation already has a running turn) and
+    runs in a task of its own; the response watches it.
+    """
+    handle: chat_turns.TurnHandle | None = None
+    if conversation_id:
+        handle = await chat_turns.open_turn(
+            conversation_id=conversation_id,
+            user_id=user_id,
+            mode=mode,
+            keep_running=keep_running,
+            turn_id=str(uuid.uuid4()),
+            agent_id=(agent_cfg or {}).get("agent_id"),
+        )
+    if handle is None:
+        return StreamingResponse(
+            _metered_body(_logged_turn(generate, conversation_id, mode, agent_cfg), turn_meter),
+            media_type="text/event-stream",
+            headers=_STREAM_HEADERS,
+        )
+    client.handle = handle
+    if not keep_running:
+        handle.client_gone = client.request_gone
+    outbox: asyncio.Queue[_OutboxItem] = asyncio.Queue(maxsize=_OUTBOX_FRAMES)
+    stream = _metered_body(
+        _logged_turn(generate, conversation_id, mode, agent_cfg, handle=handle), turn_meter
+    )
+
+    def start() -> None:
+        # Not once the turn was stopped or closed before its response was read.
+        if handle.task is None and not handle.finished.is_set():
+            handle.task = spawn_background(
+                _drive_turn(handle, stream, outbox, turn_meter),
+                name=f"chat-turn-{handle.turn_id}",
+            )
+
+    # A turn that keeps running starts now, whoever reads it. One tied to
+    # its client starts when its response begins to be read, as when the
+    # response ran the turn itself: a client gone before that costs nothing.
+    if keep_running:
+        start()
+    return StreamingResponse(
+        _watch_turn(handle, outbox, None if keep_running else start),
+        media_type="text/event-stream",
+        headers={**_STREAM_HEADERS, "X-Turn-Id": handle.turn_id},
     )
 
 
@@ -2991,6 +3282,15 @@ class ChatStreamRequest(BaseModel):
     user_metadata: str | None = None
     doc_mode: str | None = None  # "vision" | "text" | None (auto)
     page_context: PageContextIn | None = None
+    # The turn goes on when the client disconnects (stopped only through
+    # ``/chat/stop``). Off: a disconnect cancels the turn.
+    keep_running: bool = False
+
+    @model_validator(mode="after")
+    def _keep_running_needs_a_conversation(self) -> ChatStreamRequest:
+        if self.keep_running and not self.conversation_id:
+            raise ValueError("keep_running needs a conversation_id: the turn's results are kept there")
+        return self
 
 
 class InjectMessageRequest(BaseModel):
@@ -3112,6 +3412,51 @@ async def recall_inject(
     return {"success": recalled}
 
 
+class StopTurnRequest(BaseModel):
+    """Request body for ``POST /chat/stop``."""
+
+    conversation_id: str
+    # The turn to stop. Without it, every running turn of the conversation.
+    turn_id: str | None = None
+
+
+@router.post("/chat/stop")
+async def stop_turn(
+    body: StopTurnRequest,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> dict[str, Any]:
+    """Stop a running turn of a conversation, whichever server process runs it.
+
+    ``turn_id`` names the turn; without it every running turn of the
+    conversation is stopped (two turns tied to their clients can run side
+    by side). Returns the ids of the turns this request stopped: their
+    records say ``cancelled``, their logs end with ``turn.ended``
+    ``cancelled`` and each has a ``chat.turn_cancelled`` record. A turn run
+    by another process stops at that process's next heartbeat. What a turn
+    had produced stays in the conversation's event log. 404
+    ``conversation_not_found`` for someone else's conversation, 404
+    ``no_active_execution`` when nothing was stopped (nothing was running,
+    or it ended before the stop reached it).
+    """
+    from fim_one.core.audit import writer as audit_writer
+    from fim_one.db.models import Conversation as _ConvModel
+
+    owner = (
+        await db.execute(sa_select(_ConvModel.user_id).where(_ConvModel.id == body.conversation_id))
+    ).scalar_one_or_none()
+    if owner is None or str(owner) != str(current_user.id):
+        raise AppError("conversation_not_found", status_code=404)
+    actor = audit_writer.actor_of(current_user)
+    user_id = str(current_user.id)
+    # The stop can wait for the turn to wind down; it holds no transaction.
+    await db.rollback()
+    turn_ids = await chat_turns.stop_turn(
+        body.conversation_id, user_id, actor, turn_id=body.turn_id
+    )
+    return {"stopped": True, "turn_ids": turn_ids}
+
+
 # ---------------------------------------------------------------------------
 # Resume endpoint (Conversation Recovery MVP)
 # ---------------------------------------------------------------------------
@@ -3128,6 +3473,142 @@ class ResumeStreamRequest(BaseModel):
 
     conversation_id: str
     cursor: int = -1  # -1 replays the full event log
+    # The turn to follow. Without it, the conversation's running turn if it
+    # has one, else the most recent assistant message (as before turns had
+    # records).
+    turn_id: str | None = None
+
+
+# Following a turn this process runs: how often its new frames are looked for.
+FOLLOW_POLL_SECONDS = 0.25
+# Following a turn another process runs: how often its record is read, at
+# first and at most (the wait grows by half each time).
+REMOTE_POLL_SECONDS = 2.0
+REMOTE_POLL_MAX_SECONDS = 10.0
+# A comment line on a follow stream that has been quiet this long.
+_KEEPALIVE_SECONDS = 15.0
+
+
+def _replay_frame(evt: dict[str, Any]) -> str:
+    return _sse(str(evt.get("event", "message")), {"cursor": evt.get("cursor"), "data": evt.get("data")})
+
+
+async def _stored_turn_events(conversation_id: str, turn_id: str) -> list[dict[str, Any]]:
+    """The stream events stored with the assistant message of *turn_id* (none: ``[]``)."""
+    from fim_one.db import create_session
+    from fim_one.db.models import ConversationEvent
+    from fim_one.db.models import Message as MessageModel
+
+    async with create_session() as db:
+        payload = (
+            await db.execute(
+                sa_select(ConversationEvent.payload)
+                .where(
+                    ConversationEvent.conversation_id == conversation_id,
+                    ConversationEvent.turn_id == turn_id,
+                    ConversationEvent.type == "message.assistant",
+                )
+                .order_by(ConversationEvent.seq.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        message_id = payload.get("message_id") if isinstance(payload, dict) else None
+        if not message_id:
+            return []
+        message = (
+            await db.execute(
+                sa_select(MessageModel).where(
+                    MessageModel.id == message_id,
+                    MessageModel.conversation_id == conversation_id,
+                )
+            )
+        ).scalar_one_or_none()
+    meta = message.metadata_ if message is not None and isinstance(message.metadata_, dict) else {}
+    stored = meta.get("sse_events") if meta else None
+    return [evt for evt in stored if isinstance(evt, dict)] if isinstance(stored, list) else []
+
+
+async def _follow_turn(
+    record: chat_turns.TurnRecord, cursor: int, user_id: str
+) -> AsyncGenerator[str, None]:
+    """A turn's frames after *cursor*: what it has produced, then what it produces.
+
+    A turn this process runs is read from its frames in memory as they are
+    added. A turn another process runs is waited for (its record is read
+    every few seconds) and its frames are sent when it has ended, from its
+    stored assistant message. ``resume_caught_up`` separates what was there
+    when the follow began from what came after it; ``end`` closes a turn
+    that finished or failed; ``resume_done`` closes the stream.
+    """
+    turn_id = record.turn_id
+    replayed = 0
+    last = cursor
+    caught_up = False
+    quiet_since = time.monotonic()
+
+    def caught_up_frame(live: bool) -> str:
+        return _sse("resume_caught_up", {"turn_id": turn_id, "replayed": replayed, "live": live})
+
+    handle = chat_turns.local_turn(turn_id)
+    status = record.status
+    if handle is not None:
+        index = 0
+        # Held here: the handle lets go of the turn's frames when it ends.
+        events: list[dict[str, Any]] = []
+        while True:
+            frames: list[str] = []
+            if not events and handle.events is not None:
+                events = handle.events
+            while index < len(events):
+                evt = events[index]
+                index += 1
+                position = evt.get("cursor")
+                if isinstance(position, int) and position > cursor:
+                    frames.append(_replay_frame(evt))
+                    last = position
+            replayed += len(frames)
+            for frame in frames:
+                yield frame
+            if frames:
+                quiet_since = time.monotonic()
+            if not caught_up:
+                caught_up = True
+                yield caught_up_frame(True)
+            if handle.finished.is_set() and index >= len(events):
+                break
+            if time.monotonic() - quiet_since >= _KEEPALIVE_SECONDS:
+                quiet_since = time.monotonic()
+                yield ": keepalive\n\n"
+            waiter = asyncio.ensure_future(handle.finished.wait())
+            try:
+                await asyncio.wait({waiter}, timeout=FOLLOW_POLL_SECONDS)
+            finally:
+                waiter.cancel()
+        status = handle.status
+    else:
+        delay = REMOTE_POLL_SECONDS
+        current: chat_turns.TurnRecord | None = record
+        while current is not None and current.status == chat_turns.STATUS_RUNNING:
+            await asyncio.sleep(delay)
+            delay = min(delay * 1.5, REMOTE_POLL_MAX_SECONDS)
+            if time.monotonic() - quiet_since >= _KEEPALIVE_SECONDS:
+                quiet_since = time.monotonic()
+                yield ": keepalive\n\n"
+            current = await chat_turns.turn_record(turn_id, record.conversation_id, user_id)
+        status = current.status if current is not None else chat_turns.STATUS_INTERRUPTED
+        for evt in await _stored_turn_events(record.conversation_id, turn_id):
+            position = evt.get("cursor")
+            if isinstance(position, int) and position > cursor:
+                replayed += 1
+                last = position
+                yield _replay_frame(evt)
+        yield caught_up_frame(False)
+    if status in (chat_turns.STATUS_COMPLETED, chat_turns.STATUS_FAILED):
+        yield _sse("end", {})
+    yield _sse(
+        "resume_done",
+        {"replayed": replayed, "last_cursor": last, "turn_id": turn_id, "status": status},
+    )
 
 
 @router.post("/chat/resume")
@@ -3163,6 +3644,23 @@ async def resume_stream(
     ).scalar_one_or_none()
     if _owner is None or str(_owner) != str(current_user.id):
         raise AppError("conversation_not_found", status_code=404)
+
+    # -- A turn with a run record: followed while it runs -----------------
+    record: chat_turns.TurnRecord | None
+    if body.turn_id:
+        record = await chat_turns.turn_record(
+            body.turn_id, body.conversation_id, str(current_user.id)
+        )
+        if record is None:
+            raise AppError("turn_not_found", status_code=404)
+    else:
+        record = await chat_turns.active_turn(body.conversation_id, str(current_user.id))
+    if record is not None:
+        return StreamingResponse(
+            _follow_turn(record, body.cursor, str(current_user.id)),
+            media_type="text/event-stream",
+            headers=_STREAM_HEADERS,
+        )
 
     # -- Load the most recent assistant message with persisted events ------
     stmt = (
@@ -3358,11 +3856,13 @@ async def _react_turn_metered(
 
     try:
         async with _create_session() as _llm_db:
-            (llm, fast_llm), _context_budget, model_supports_vision = await asyncio.gather(
-                agent_runtime.resolve_models(agent_cfg, _llm_db),
-                get_effective_context_budget(_llm_db),
-                _resolve_model_supports_vision(agent_cfg, _llm_db),
+            # One after another: an AsyncSession runs one statement at a
+            # time, and concurrent use of it fails or leaks its connection.
+            llm, fast_llm = await agent_runtime.resolve_models(
+                agent_cfg, _llm_db, acting_user_id=principal.user_id
             )
+            _context_budget = await get_effective_context_budget(_llm_db)
+            model_supports_vision = await _resolve_model_supports_vision(agent_cfg, _llm_db)
             # Budget against the models this turn resolved, not the system
             # default.  The loop sends one message list to both, so it must
             # fit the smaller window.
@@ -3558,6 +4058,9 @@ async def _react_turn_metered(
         q = HostPageContext.prepare(q)
     model_q = HostPageContext.join(q, _page_fragment)
 
+    # What the stream asks whether to go on; told about the turn's record below.
+    client = _TurnClient(request)
+
     async def generate(sse_events: list[dict[str, Any]]) -> AsyncGenerator[str, None]:
         t0 = time.time()
         yield _emit(sse_events, "step", {"type": "thinking", "status": "start", "iteration": 1})
@@ -3567,95 +4070,117 @@ async def _react_turn_metered(
 
         # -- Optional persistence setup ------------------------------------
         db_session = None
-        if conversation_id:
-            try:
-                from fim_one.db import create_session
-                from fim_one.db.models import Message as MessageModel
 
-                db_session = create_session()
-                # Build final metadata by merging image info and caller-provided user_metadata
-                extra_meta: dict[str, Any] = {}
-                if user_metadata_str:
-                    try:
-                        parsed = json.loads(user_metadata_str)
-                        if isinstance(parsed, dict):
-                            extra_meta = parsed
-                    except json.JSONDecodeError:
-                        pass
-                # Only the server writes what history replays to the model.
-                extra_meta.pop(HOST_PAGE_METADATA_KEY, None)
-                final_metadata: dict[str, Any] = {}
-                all_images: list[dict[str, str]] = []
-                if image_data:
-                    all_images.extend(
-                        {
-                            "file_id": fid,
-                            "filename": fname,
-                            "mime_type": durl.split(";")[0].split(":", 1)[1] if ":" in durl else "application/octet-stream",
-                            "source": "upload",
-                        }
-                        for fid, fname, durl in image_data
-                    )
-                # Include document files that contributed vision content
-                # so embedded images can be reconstructed in later turns.
-                if doc_vision_urls and image_ids and current_user_id:
-                    from fim_one.web.api.files import _load_index as _dv_load_index
+        async def _persist_user_message() -> None:
+            nonlocal db_session
+            if conversation_id:
+                try:
+                    from fim_one.db import create_session
+                    from fim_one.db.models import Message as MessageModel
 
-                    _dv_index = _dv_load_index(current_user_id)
-                    _DOC_EXTS = {".pdf", ".docx", ".doc", ".pptx", ".ppt"}
-                    for _dfid in image_ids.split(","):
-                        _dfid = _dfid.strip()
-                        _dmeta = _dv_index.get(_dfid)
-                        if _dmeta:
-                            _dname = str(_dmeta.get("filename", ""))
-                            if Path(_dname).suffix.lower() in _DOC_EXTS:
-                                all_images.append(
-                                    {
-                                        "file_id": _dfid,
-                                        "filename": _dname,
-                                        "mime_type": str(_dmeta.get("mime_type", "")),
-                                        "source": "document",
-                                    }
-                                )
-                if all_images:
-                    final_metadata["images"] = all_images
-                if extra_meta:
-                    final_metadata.update(extra_meta)
-                if _page_fragment:
-                    final_metadata[HOST_PAGE_METADATA_KEY] = _page_fragment
-                user_msg_id = str(uuid.uuid4())
-                user_msg = MessageModel(
-                    id=user_msg_id,
-                    conversation_id=conversation_id,
-                    role="user",
-                    content=q,
-                    message_type="text",
-                    metadata_=final_metadata if final_metadata else None,
-                )
-                db_session.add(user_msg)
-                await db_session.commit()
-                _recorder = _turn_recorder(sse_events)
-                if _recorder is not None:
-                    _recorder.message(
-                        "user",
-                        message_id=user_msg_id,
+                    db_session = create_session()
+                    # Build final metadata by merging image info and caller-provided user_metadata
+                    extra_meta: dict[str, Any] = {}
+                    if user_metadata_str:
+                        try:
+                            parsed = json.loads(user_metadata_str)
+                            if isinstance(parsed, dict):
+                                extra_meta = parsed
+                        except json.JSONDecodeError:
+                            pass
+                    # Only the server writes what history replays to the model.
+                    extra_meta.pop(HOST_PAGE_METADATA_KEY, None)
+                    final_metadata: dict[str, Any] = {}
+                    all_images: list[dict[str, str]] = []
+                    if image_data:
+                        all_images.extend(
+                            {
+                                "file_id": fid,
+                                "filename": fname,
+                                "mime_type": durl.split(";")[0].split(":", 1)[1] if ":" in durl else "application/octet-stream",
+                                "source": "upload",
+                            }
+                            for fid, fname, durl in image_data
+                        )
+                    # Include document files that contributed vision content
+                    # so embedded images can be reconstructed in later turns.
+                    if doc_vision_urls and image_ids and current_user_id:
+                        from fim_one.web.api.files import _load_index as _dv_load_index
+
+                        _dv_index = _dv_load_index(current_user_id)
+                        _DOC_EXTS = {".pdf", ".docx", ".doc", ".pptx", ".ppt"}
+                        for _dfid in image_ids.split(","):
+                            _dfid = _dfid.strip()
+                            _dmeta = _dv_index.get(_dfid)
+                            if _dmeta:
+                                _dname = str(_dmeta.get("filename", ""))
+                                if Path(_dname).suffix.lower() in _DOC_EXTS:
+                                    all_images.append(
+                                        {
+                                            "file_id": _dfid,
+                                            "filename": _dname,
+                                            "mime_type": str(_dmeta.get("mime_type", "")),
+                                            "source": "document",
+                                        }
+                                    )
+                    if all_images:
+                        final_metadata["images"] = all_images
+                    if extra_meta:
+                        final_metadata.update(extra_meta)
+                    if _page_fragment:
+                        final_metadata[HOST_PAGE_METADATA_KEY] = _page_fragment
+                    user_msg_id = str(uuid.uuid4())
+                    user_msg = MessageModel(
+                        id=user_msg_id,
+                        conversation_id=conversation_id,
+                        role="user",
                         content=q,
                         message_type="text",
-                        metadata=final_metadata or None,
+                        metadata_=final_metadata if final_metadata else None,
                     )
-                # Release connection back to pool immediately — the session
-                # is not needed during the long-running LLM execution phase.
-                await db_session.close()
-                db_session = None
-            except Exception:
-                logger.warning(
-                    "Failed to persist user message for conversation %s",
-                    conversation_id,
-                    exc_info=True,
-                )
-                if db_session:
+                    db_session.add(user_msg)
+                    await db_session.commit()
+                    _recorder = _turn_recorder(sse_events)
+                    if _recorder is not None:
+                        _recorder.message(
+                            "user",
+                            message_id=user_msg_id,
+                            content=q,
+                            message_type="text",
+                            metadata=final_metadata or None,
+                        )
+                    # Release connection back to pool immediately — the session
+                    # is not needed during the long-running LLM execution phase.
                     await db_session.close()
-                db_session = None
+                    db_session = None
+                except Exception:
+                    logger.warning(
+                        "Failed to persist user message for conversation %s",
+                        conversation_id,
+                        exc_info=True,
+                    )
+                    if db_session:
+                        await db_session.close()
+                    db_session = None
+                except BaseException:
+                    # Cancelled on the way (its client went away before the
+                    # first frame): the session is closed, not left holding
+                    # the database's write lock with its transaction open.
+                    if db_session:
+                        await asyncio.shield(db_session.close())
+                    db_session = None
+                    raise
+
+        # Shielded: a cancel that lands on the write (the client went away
+        # before the first frame) does not interrupt it. An interrupted
+        # commit can leave the connection checked out with its transaction
+        # open, holding SQLite's write lock. The write goes on; the turn's
+        # close waits for it (``chat_turns.close_turn``), so that the message
+        # is in the turn's log before the turn's end.
+        _persist = asyncio.ensure_future(_persist_user_message())
+        if isinstance(sse_events, _TurnEvents):
+            sse_events.pending_write = _persist
+        await asyncio.shield(_persist)
 
         # Register interrupt queue for mid-stream injection.
         interrupt_queue: InterruptQueue | None = None
@@ -4092,7 +4617,7 @@ async def _react_turn_metered(
                 try:
                     item = await asyncio.wait_for(progress_queue.get(), timeout=0.5)
                 except TimeoutError:
-                    if await request.is_disconnected():
+                    if await client.is_disconnected():
                         logger.info("Client disconnected")
                         # The turn's task and the pump are cancelled in the
                         # outer ``finally``.
@@ -4609,13 +5134,15 @@ async def _react_turn_metered(
                     finally:
                         await _flush_turn_events(sse_events)
 
-    return StreamingResponse(
-        _metered_body(_logged_turn(generate, conversation_id, "react", agent_cfg), turn_meter),
-        media_type="text/event-stream",
-        headers={
-            "X-Accel-Buffering": "no",
-            "Cache-Control": "no-cache, no-store",
-        },
+    return await _turn_response(
+        generate,
+        client,
+        conversation_id=conversation_id,
+        user_id=current_user_id,
+        mode="react",
+        agent_cfg=agent_cfg,
+        turn_meter=turn_meter,
+        keep_running=body.keep_running,
     )
 
 
@@ -4716,16 +5243,15 @@ async def _dag_turn_metered(
 
     try:
         async with _create_session() as _llm_db:
-            (
-                (llm, fast_llm),
-                _fast_context_budget,
-                _context_budget,
-                dag_model_supports_vision,
-            ) = await asyncio.gather(
-                agent_runtime.resolve_models(agent_cfg, _llm_db),
-                get_effective_fast_context_budget(_llm_db),
-                get_effective_context_budget(_llm_db),
-                _resolve_model_supports_vision(agent_cfg, _llm_db),
+            # One after another: an AsyncSession runs one statement at a
+            # time, and concurrent use of it fails or leaks its connection.
+            llm, fast_llm = await agent_runtime.resolve_models(
+                agent_cfg, _llm_db, acting_user_id=principal.user_id
+            )
+            _fast_context_budget = await get_effective_fast_context_budget(_llm_db)
+            _context_budget = await get_effective_context_budget(_llm_db)
+            dag_model_supports_vision = await _resolve_model_supports_vision(
+                agent_cfg, _llm_db
             )
             # Budget against the models this turn resolved, not the system
             # defaults: history and planning on the main model, steps and
@@ -4814,6 +5340,9 @@ async def _dag_turn_metered(
             model_supports_vision=dag_model_supports_vision,
         )
 
+    # What the stream asks whether to go on; told about the turn's record below.
+    client = _TurnClient(request)
+
     async def generate(sse_events: list[dict[str, Any]]) -> AsyncGenerator[str, None]:
         t0 = time.time()
 
@@ -4822,91 +5351,113 @@ async def _dag_turn_metered(
 
         # -- Optional persistence setup ------------------------------------
         db_session = None
-        if conversation_id:
-            try:
-                from fim_one.db import create_session
-                from fim_one.db.models import Message as MessageModel
 
-                db_session = create_session()
-                # Build final metadata by merging image info and caller-provided user_metadata
-                dag_extra_meta: dict[str, Any] = {}
-                if dag_user_metadata_str:
-                    try:
-                        parsed = json.loads(dag_user_metadata_str)
-                        if isinstance(parsed, dict):
-                            dag_extra_meta = parsed
-                    except json.JSONDecodeError:
-                        pass
-                dag_final_metadata: dict[str, Any] = {}
-                dag_all_images: list[dict[str, str]] = []
-                if dag_image_data:
-                    dag_all_images.extend(
-                        {
-                            "file_id": fid,
-                            "filename": fname,
-                            "mime_type": durl.split(";")[0].split(":", 1)[1] if ":" in durl else "application/octet-stream",
-                            "source": "upload",
-                        }
-                        for fid, fname, durl in dag_image_data
-                    )
-                if dag_doc_vision_urls and image_ids and current_user_id:
-                    from fim_one.web.api.files import _load_index as _dag_dv_load
+        async def _persist_user_message() -> None:
+            nonlocal db_session
+            if conversation_id:
+                try:
+                    from fim_one.db import create_session
+                    from fim_one.db.models import Message as MessageModel
 
-                    _dag_dv_idx = _dag_dv_load(current_user_id)
-                    _DAG_DOC_EXTS = {".pdf", ".docx", ".doc", ".pptx", ".ppt"}
-                    for _dag_fid in image_ids.split(","):
-                        _dag_fid = _dag_fid.strip()
-                        _dag_meta = _dag_dv_idx.get(_dag_fid)
-                        if _dag_meta:
-                            _dag_name = str(_dag_meta.get("filename", ""))
-                            if Path(_dag_name).suffix.lower() in _DAG_DOC_EXTS:
-                                dag_all_images.append(
-                                    {
-                                        "file_id": _dag_fid,
-                                        "filename": _dag_name,
-                                        "mime_type": str(_dag_meta.get("mime_type", "")),
-                                        "source": "document",
-                                    }
-                                )
-                if dag_all_images:
-                    dag_final_metadata["images"] = dag_all_images
-                # Only the server writes what history replays to the model.
-                dag_extra_meta.pop(HOST_PAGE_METADATA_KEY, None)
-                if dag_extra_meta:
-                    dag_final_metadata.update(dag_extra_meta)
-                user_msg_id = str(uuid.uuid4())
-                user_msg = MessageModel(
-                    id=user_msg_id,
-                    conversation_id=conversation_id,
-                    role="user",
-                    content=q,
-                    message_type="text",
-                    metadata_=dag_final_metadata if dag_final_metadata else None,
-                )
-                db_session.add(user_msg)
-                await db_session.commit()
-                _recorder = _turn_recorder(sse_events)
-                if _recorder is not None:
-                    _recorder.message(
-                        "user",
-                        message_id=user_msg_id,
+                    db_session = create_session()
+                    # Build final metadata by merging image info and caller-provided user_metadata
+                    dag_extra_meta: dict[str, Any] = {}
+                    if dag_user_metadata_str:
+                        try:
+                            parsed = json.loads(dag_user_metadata_str)
+                            if isinstance(parsed, dict):
+                                dag_extra_meta = parsed
+                        except json.JSONDecodeError:
+                            pass
+                    # Only the server writes what history replays to the model.
+                    dag_extra_meta.pop(HOST_PAGE_METADATA_KEY, None)
+                    dag_final_metadata: dict[str, Any] = {}
+                    dag_all_images: list[dict[str, str]] = []
+                    if dag_image_data:
+                        dag_all_images.extend(
+                            {
+                                "file_id": fid,
+                                "filename": fname,
+                                "mime_type": durl.split(";")[0].split(":", 1)[1] if ":" in durl else "application/octet-stream",
+                                "source": "upload",
+                            }
+                            for fid, fname, durl in dag_image_data
+                        )
+                    if dag_doc_vision_urls and image_ids and current_user_id:
+                        from fim_one.web.api.files import _load_index as _dag_dv_load
+
+                        _dag_dv_idx = _dag_dv_load(current_user_id)
+                        _DAG_DOC_EXTS = {".pdf", ".docx", ".doc", ".pptx", ".ppt"}
+                        for _dag_fid in image_ids.split(","):
+                            _dag_fid = _dag_fid.strip()
+                            _dag_meta = _dag_dv_idx.get(_dag_fid)
+                            if _dag_meta:
+                                _dag_name = str(_dag_meta.get("filename", ""))
+                                if Path(_dag_name).suffix.lower() in _DAG_DOC_EXTS:
+                                    dag_all_images.append(
+                                        {
+                                            "file_id": _dag_fid,
+                                            "filename": _dag_name,
+                                            "mime_type": str(_dag_meta.get("mime_type", "")),
+                                            "source": "document",
+                                        }
+                                    )
+                    if dag_all_images:
+                        dag_final_metadata["images"] = dag_all_images
+                    if dag_extra_meta:
+                        dag_final_metadata.update(dag_extra_meta)
+                    user_msg_id = str(uuid.uuid4())
+                    user_msg = MessageModel(
+                        id=user_msg_id,
+                        conversation_id=conversation_id,
+                        role="user",
                         content=q,
                         message_type="text",
-                        metadata=dag_final_metadata or None,
+                        metadata_=dag_final_metadata if dag_final_metadata else None,
                     )
-                # Release connection back to pool immediately — the session
-                # is not needed during the long-running LLM/DAG execution.
-                await db_session.close()
-                db_session = None
-            except Exception:
-                logger.warning(
-                    "Failed to persist user message for conversation %s",
-                    conversation_id,
-                    exc_info=True,
-                )
-                if db_session:
+                    db_session.add(user_msg)
+                    await db_session.commit()
+                    _recorder = _turn_recorder(sse_events)
+                    if _recorder is not None:
+                        _recorder.message(
+                            "user",
+                            message_id=user_msg_id,
+                            content=q,
+                            message_type="text",
+                            metadata=dag_final_metadata or None,
+                        )
+                    # Release connection back to pool immediately — the session
+                    # is not needed during the long-running LLM/DAG execution.
                     await db_session.close()
-                db_session = None
+                    db_session = None
+                except Exception:
+                    logger.warning(
+                        "Failed to persist user message for conversation %s",
+                        conversation_id,
+                        exc_info=True,
+                    )
+                    if db_session:
+                        await db_session.close()
+                    db_session = None
+                except BaseException:
+                    # Cancelled on the way (its client went away before the
+                    # first frame): the session is closed, not left holding
+                    # the database's write lock with its transaction open.
+                    if db_session:
+                        await asyncio.shield(db_session.close())
+                    db_session = None
+                    raise
+
+        # Shielded: a cancel that lands on the write (the client went away
+        # before the first frame) does not interrupt it. An interrupted
+        # commit can leave the connection checked out with its transaction
+        # open, holding SQLite's write lock. The write goes on; the turn's
+        # close waits for it (``chat_turns.close_turn``), so that the message
+        # is in the turn's log before the turn's end.
+        _persist = asyncio.ensure_future(_persist_user_message())
+        if isinstance(sse_events, _TurnEvents):
+            sse_events.pending_write = _persist
+        await asyncio.shield(_persist)
 
         # Register interrupt queue for mid-stream injection.
         dag_interrupt_queue: InterruptQueue | None = None
@@ -5126,7 +5677,7 @@ async def _dag_turn_metered(
                     "phase",
                     {"name": "planning", "status": "start", "round": round_num},
                 )
-                if await request.is_disconnected():
+                if await client.is_disconnected():
                     logger.info("Client disconnected before planning round %d", round_num)
                     return
 
@@ -5264,7 +5815,7 @@ async def _dag_turn_metered(
                     try:
                         item = await asyncio.wait_for(progress_queue.get(), timeout=0.5)
                     except TimeoutError:
-                        if await request.is_disconnected():
+                        if await client.is_disconnected():
                             logger.info("Client disconnected")
                             # The exec task is cancelled in the outer ``finally``.
                             return
@@ -5319,7 +5870,7 @@ async def _dag_turn_metered(
                     },
                 )
 
-                if await request.is_disconnected():
+                if await client.is_disconnected():
                     logger.info("Client disconnected — skipping DAG analysis phase")
                     return
 
@@ -5342,7 +5893,7 @@ async def _dag_turn_metered(
                     "phase",
                     {"name": "analyzing", "status": "start", "round": round_num},
                 )
-                if await request.is_disconnected():
+                if await client.is_disconnected():
                     logger.info("Client disconnected before analysis round %d", round_num)
                     return
 
@@ -5971,13 +6522,15 @@ async def _dag_turn_metered(
                     finally:
                         await _flush_turn_events(sse_events)
 
-    return StreamingResponse(
-        _metered_body(_logged_turn(generate, conversation_id, "dag", agent_cfg), turn_meter),
-        media_type="text/event-stream",
-        headers={
-            "X-Accel-Buffering": "no",
-            "Cache-Control": "no-cache, no-store",
-        },
+    return await _turn_response(
+        generate,
+        client,
+        conversation_id=conversation_id,
+        user_id=current_user_id,
+        mode="dag",
+        agent_cfg=agent_cfg,
+        turn_meter=turn_meter,
+        keep_running=body.keep_running,
     )
 
 
@@ -6064,6 +6617,7 @@ async def _auto_turn(
     from fim_one.db import create_session as _create_session
 
     async with _create_session() as _llm_db:
+        await refuse_limited_models(_llm_db, agent_cfg, admitted.principal.user_id)
         fast_llm = await _resolve_fast_llm(agent_cfg, _llm_db)
 
     decision = await classify_execution_mode(q, fast_llm)
@@ -6108,11 +6662,8 @@ async def _auto_turn(
             if close_inner is not None:
                 await close_inner()
 
-    return StreamingResponse(
-        auto_generate(),
-        media_type="text/event-stream",
-        headers={
-            "X-Accel-Buffering": "no",
-            "Cache-Control": "no-cache, no-store",
-        },
-    )
+    headers = dict(_STREAM_HEADERS)
+    turn_id = inner_response.headers.get("x-turn-id")
+    if turn_id:
+        headers["X-Turn-Id"] = turn_id
+    return StreamingResponse(auto_generate(), media_type="text/event-stream", headers=headers)

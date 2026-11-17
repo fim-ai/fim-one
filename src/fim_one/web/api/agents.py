@@ -401,6 +401,36 @@ async def _refuse_shared_custom_endpoint(db: AsyncSession, model_config_json: An
         )
 
 
+def _model_choice(model_config_json: Any) -> tuple[Any, ...]:
+    """What in an agent's settings decides which model it uses."""
+    if not isinstance(model_config_json, dict):
+        return ()
+    return tuple(
+        model_config_json.get(key)
+        for key in (
+            "model_config_id",
+            "fast_model_config_id",
+            "model_name",
+            "model",
+            "provider",
+            "base_url",
+        )
+    )
+
+
+async def _refuse_limited_model(db: AsyncSession, model_config_json: Any, user_id: str) -> None:
+    """Refuse to select a model an organization of the user limits to other departments."""
+    from fim_one.core.assembly.org_units import model_config_refused, platform_models_selected
+
+    for config_id in await platform_models_selected(db, model_config_json):
+        if await model_config_refused(db, config_id, [user_id]):
+            raise AppError(
+                "model_not_available",
+                status_code=403,
+                detail="This model is not available to your department",
+            )
+
+
 async def _validate_model_endpoint(model_config_json: Any) -> None:
     """Refuse inline model settings that break the custom-endpoint rules.
 
@@ -467,6 +497,7 @@ async def create_agent(
     )
     await _validate_model_endpoint(body.model_config_json)
     _check_tuning(body.model_config_json, body.grounding_config)
+    await _refuse_limited_model(db, body.model_config_json, current_user.id)
     agent = Agent(
         user_id=current_user.id,
         name=body.name,
@@ -606,6 +637,10 @@ async def _apply_update(
             update_data.get("grounding_config", agent.grounding_config),
             stored=agent,
         )
+    if "model_config_json" in update_data and _model_choice(
+        update_data["model_config_json"]
+    ) != _model_choice(agent.model_config_json):
+        await _refuse_limited_model(db, update_data["model_config_json"], current_user.id)
     # Checked when it changes: the settings form sends the whole model config
     # with every save, and a channel that was deleted since must not block
     # saving something else (it is skipped at send time).
@@ -820,19 +855,30 @@ async def delete_agent(
 
 
 async def _publish_to_org(
-    agent: Agent, org_id: str, current_user: User, db: AsyncSession
+    agent: Agent,
+    org_id: str,
+    current_user: User,
+    db: AsyncSession,
+    *,
+    unit_ids: list[str] | None = None,
 ) -> list[str]:
     """Share *agent* with an organization (or the Market) as its owner.
 
-    The caller has checked that the owner may publish there. Returns the
-    warnings about private resources the agent uses. The caller commits.
+    The caller has checked that the owner may publish there. *unit_ids*
+    is the department scope (see ``org_structure.publish_scope``). Returns
+    the warnings about private resources the agent uses. The caller commits.
     """
     agent.visibility = "org"
     agent.org_id = org_id
+    from fim_one.web.api.org_structure import publish_scope
     from fim_one.web.publish_review import apply_publish_status
 
     await apply_publish_status(
         agent, org_id, db, resource_type="agent", publisher_id=current_user.id
+    )
+    await publish_scope(
+        db, current_user, org_id=org_id, resource_type="agent",
+        resource=agent, unit_ids=unit_ids,
     )
     agent.published_at = datetime.now(UTC)
     agent.status = "published"
@@ -890,11 +936,14 @@ async def publish_agent(
         raise AppError("invalid_scope", status_code=400)
     if not body.org_id:
         raise AppError("org_id_required", status_code=400)
-    from fim_one.web.auth import require_org_member
+    from fim_one.core import org_permissions as perms
+    from fim_one.web.auth import require_org_permission
 
     if not is_market_org(body.org_id):
-        await require_org_member(body.org_id, current_user, db)
-    warnings = await _publish_to_org(agent, body.org_id, current_user, db)
+        await require_org_permission(body.org_id, current_user, db, perms.RESOURCES_PUBLISH)
+    warnings = await _publish_to_org(
+        agent, body.org_id, current_user, db, unit_ids=body.unit_ids
+    )
 
     await db.commit()
     await db.refresh(agent)
@@ -954,9 +1003,12 @@ async def unpublish_agent(
     is_org_admin = False
 
     if agent.visibility == "org" and agent.org_id and not is_owner:
-        from fim_one.web.auth import user_is_org_admin
+        from fim_one.core import org_permissions as perms
+        from fim_one.web.auth import user_has_org_permission
 
-        is_org_admin = await user_is_org_admin(agent.org_id, current_user, db)
+        is_org_admin = await user_has_org_permission(
+            agent.org_id, current_user, db, perms.RESOURCES_UNPUBLISH
+        )
 
     if not (is_owner or is_admin or is_org_admin):
         raise AppError("unpublish_denied", status_code=403)
@@ -977,6 +1029,9 @@ async def unpublish_agent(
             actor=current_user,
         )
 
+    from fim_one.web.api.org_structure import clear_scope
+
+    await clear_scope(db, "agent", agent.id)
     agent.visibility = "personal"
     agent.org_id = None
     agent.published_at = None

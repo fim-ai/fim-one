@@ -344,15 +344,21 @@ async def publish_skill(
     if body.scope == "org":
         if not body.org_id:
             raise AppError("org_id_required", status_code=400)
-        from fim_one.web.auth import require_org_member
+        from fim_one.core import org_permissions as perms
+        from fim_one.web.auth import require_org_permission
 
         if not is_market_org(body.org_id):
-            await require_org_member(body.org_id, current_user, db)
+            await require_org_permission(body.org_id, current_user, db, perms.RESOURCES_PUBLISH)
         skill.visibility = "org"
         skill.org_id = body.org_id
         from fim_one.web.publish_review import apply_publish_status
 
         await apply_publish_status(skill, body.org_id, db, resource_type="skill", publisher_id=current_user.id)
+        from fim_one.web.api.org_structure import publish_scope
+        await publish_scope(
+            db, current_user, org_id=body.org_id, resource_type="skill",
+            resource=skill, unit_ids=body.unit_ids,
+        )
     else:
         raise AppError("invalid_scope", status_code=400)
 
@@ -429,9 +435,12 @@ async def unpublish_skill(
     is_org_admin = False
 
     if skill.visibility == "org" and skill.org_id and not is_owner:
-        from fim_one.web.auth import user_is_org_admin
+        from fim_one.core import org_permissions as perms
+        from fim_one.web.auth import user_has_org_permission
 
-        is_org_admin = await user_is_org_admin(skill.org_id, current_user, db)
+        is_org_admin = await user_has_org_permission(
+            skill.org_id, current_user, db, perms.RESOURCES_UNPUBLISH
+        )
 
     if not (is_owner or is_admin or is_org_admin):
         raise AppError("unpublish_denied", status_code=403)
@@ -453,6 +462,9 @@ async def unpublish_skill(
             actor=current_user,
         )
 
+    from fim_one.web.api.org_structure import clear_scope
+
+    await clear_scope(db, "skill", skill.id)
     skill.visibility = "personal"
     skill.org_id = None
     skill.published_at = None

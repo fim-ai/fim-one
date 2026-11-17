@@ -2,10 +2,23 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 import sqlalchemy as sa
-from sqlalchemy import JSON, Boolean, Column, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from fim_one.db.base import Base, TimestampMixin, UUIDPKMixin
@@ -51,6 +64,12 @@ class Organization(UUIDPKMixin, TimestampMixin, Base):
     review_skills: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False, server_default=sa.text("FALSE")
     )
+    # Whether the organization's model limits apply. Off by default and set
+    # by a platform administrator only: a limit narrows what the members
+    # can use, and anyone can create an organization and add anyone to it.
+    model_limits_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False, server_default=sa.text("FALSE")
+    )
 
     owner: Mapped[User] = relationship(foreign_keys=[owner_id], lazy="raise")
     memberships: Mapped[list[OrgMembership]] = relationship(
@@ -79,8 +98,94 @@ class OrgMembership(UUIDPKMixin, TimestampMixin, Base):
     invited_by: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("users.id"), nullable=True
     )
+    # A custom role of the same organization; when set it replaces the
+    # built-in role's points (``role`` is then ``member``).
+    role_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("org_roles.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    # The member's department; ``None`` is the organization itself (no department).
+    unit_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("org_units.id", ondelete="SET NULL"), nullable=True, index=True
+    )
 
     organization: Mapped[Organization] = relationship(
         back_populates="memberships", lazy="raise"
     )
     user: Mapped[User] = relationship(foreign_keys=[user_id], lazy="raise")
+
+
+class OrgUnit(UUIDPKMixin, TimestampMixin, Base):
+    """A node of an organization's tree: a department.
+
+    ``path`` lists the ids from the top-level node down to this one,
+    ``/a/b/c/``; a node's subtree is every node whose path starts with its
+    own. ``unit_type`` is ``department``; other kinds of node are reserved.
+    """
+
+    __tablename__ = "org_units"
+
+    org_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    parent_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("org_units.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    unit_type: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="department", server_default="department"
+    )
+    path: Mapped[str] = mapped_column(String(400), nullable=False, index=True)
+    depth: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+
+
+class OrgRole(UUIDPKMixin, TimestampMixin, Base):
+    """A custom role of an organization: a name and its permission points."""
+
+    __tablename__ = "org_roles"
+    __table_args__ = (UniqueConstraint("org_id", "name", name="uq_org_role_name"),)
+
+    org_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    permissions: Any = Column(JSON, nullable=False, default=list)
+
+
+class OrgUnitGrant(UUIDPKMixin, Base):
+    """Something of an organization limited to a department and its subtree.
+
+    ``subject_type`` is a resource kind (``agent``, ``skill``, ``workflow``,
+    ``connector``, ``mcp_server``) or ``model_config``. A subject with no
+    row is available to the whole organization.
+    """
+
+    __tablename__ = "org_unit_grants"
+    __table_args__ = (
+        UniqueConstraint("subject_type", "subject_id", "unit_id", name="uq_org_unit_grant"),
+        Index("ix_org_unit_grants_subject", "subject_type", "subject_id"),
+    )
+
+    org_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    subject_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    subject_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    # No ``ON DELETE``: a department that something is limited to is not
+    # deleted (deleting it would open the subject to the whole organization).
+    # Deleting the organization removes these through ``org_id``.
+    unit_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("org_units.id"), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

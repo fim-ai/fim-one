@@ -1996,8 +1996,13 @@ async def admin_delete_conversation(
     await db.execute(
         sa_delete(ConversationEvent).where(ConversationEvent.conversation_id == conv_id)
     )
+    from fim_one.db.models import ChatTurnRun
+    from fim_one.web.services import chat_turns
+
+    await db.execute(sa_delete(ChatTurnRun).where(ChatTurnRun.conversation_id == conv_id))
     await db.delete(conv)
     await db.commit()
+    chat_turns.stop_local_turns_of([conv_id])
 
     # Clean up file system
     sandbox_dir = _CONVERSATIONS_DIR / conv_id
@@ -2490,6 +2495,15 @@ async def admin_delete_model(
         raise AppError("admin_model_not_found", status_code=404)
 
     name = cfg.name
+    # Organizations' department limits on the model go with it.
+    from fim_one.core.assembly.org_units import MODEL_CONFIG
+    from fim_one.db.models.organization import OrgUnitGrant
+
+    await db.execute(
+        sa_delete(OrgUnitGrant).where(
+            OrgUnitGrant.subject_type == MODEL_CONFIG, OrgUnitGrant.subject_id == model_id
+        )
+    )
     await db.delete(cfg)
     await db.commit()
     await write_audit(
