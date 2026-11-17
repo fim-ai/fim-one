@@ -323,6 +323,9 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("PUT", "/api/knowledge-bases/{kb_id}/documents/{doc_id}/access"): (
         "kb.document_access_update",
     ),
+    ("DELETE", "/api/knowledge-bases/{kb_id}/documents/{doc_id}/access"): (
+        "kb.document_access_update",
+    ),
     ("POST", "/api/knowledge-bases/{kb_id}/toggle"): ("kb.update",),
     ("POST", "/api/market/subscribe"): ("market.subscribe",),
     ("DELETE", "/api/market/unsubscribe"): ("market.unsubscribe",),

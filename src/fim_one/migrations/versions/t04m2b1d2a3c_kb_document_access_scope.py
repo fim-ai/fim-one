@@ -9,7 +9,7 @@ A nullable column without a default: on PostgreSQL a change to the
 catalogue only. Safe to run again. Downgrade drops the column.
 
 Revision ID: t04m2b1d2a3c
-Revises: t04m7a1b2c3d
+Revises: t9o2b3c4d5e6
 Create Date: 2026-11-17
 """
 
@@ -23,7 +23,7 @@ from alembic import op
 from fim_one.migrations.helpers import table_exists, table_has_column
 
 revision: str = "t04m2b1d2a3c"
-down_revision: str | None = "t04m7a1b2c3d"
+down_revision: str | None = "t9o2b3c4d5e6"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

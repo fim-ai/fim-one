@@ -27,7 +27,7 @@ pytestmark = pytest.mark.timeout(300)
 
 _PG = os.environ.get("FIM_TEST_PG_URL")
 _REVISION = "t04m2b1d2a3c"
-_BEFORE = "t04m7a1b2c3d"
+_BEFORE = "t9o2b3c4d5e6"
 _MIGRATION = "fim_one.migrations.versions.t04m2b1d2a3c_kb_document_access_scope"
 
 

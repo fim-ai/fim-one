@@ -54,8 +54,8 @@ class KBResponse(BaseModel):
 class KBDocumentAccessScope(BaseModel):
     """Who may retrieve a document besides the knowledge base's owner.
 
-    A department covers its subtree. Both lists empty: everyone who can
-    use the knowledge base.
+    A department covers its subtree; a group or a workspace, the people it
+    lists. Both lists empty: the owner only.
     """
 
     unit_ids: list[_Id] = Field(default_factory=list, max_length=MAX_SCOPE_ENTRIES)
