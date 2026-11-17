@@ -94,11 +94,11 @@ describe("host messages", () => {
 describe("frame policy", () => {
   it("lists the key's origins or nobody", () => {
     expect(frameAncestors([HOST, "http://localhost:5173"])).toBe(
-      "frame-ancestors https://host.example.com http://localhost:5173",
+      "frame-ancestors https://host.example.com http://localhost:5173; img-src 'self' data: blob:",
     )
-    expect(frameAncestors([])).toBe("frame-ancestors 'none'")
+    expect(frameAncestors([])).toBe("frame-ancestors 'none'; img-src 'self' data: blob:")
     // Nothing that would widen the directive gets through.
-    expect(frameAncestors(["*", "https:", "https://a.com https://b.com", "'self'"])).toBe("frame-ancestors 'none'")
+    expect(frameAncestors(["*", "https:", "https://a.com https://b.com", "'self'"])).toBe("frame-ancestors 'none'; img-src 'self' data: blob:")
   })
 
   it("reads a well-formed key from the URL", () => {

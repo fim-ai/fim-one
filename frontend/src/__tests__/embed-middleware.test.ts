@@ -22,19 +22,19 @@ describe("the embedded page's frame policy header", () => {
   it("allows exactly the key's origins", async () => {
     const fetchMock = stubPolicy(["https://host.example.com"])
     const res = await middleware(new NextRequest("http://fim.test/embed/chat?key=key-a"))
-    expect(res.headers.get("Content-Security-Policy")).toBe("frame-ancestors https://host.example.com")
+    expect(res.headers.get("Content-Security-Policy")).toBe("frame-ancestors https://host.example.com; img-src 'self' data: blob:")
     expect(String(fetchMock.mock.calls[0][0])).toContain("/api/embed/frame-policy?key=key-a")
   })
 
   it("allows nobody for a key with no origins, no key, or when the policy cannot be read", async () => {
     stubPolicy([])
     let res = await middleware(new NextRequest("http://fim.test/embed/chat?key=key-b"))
-    expect(res.headers.get("Content-Security-Policy")).toBe("frame-ancestors 'none'")
+    expect(res.headers.get("Content-Security-Policy")).toBe("frame-ancestors 'none'; img-src 'self' data: blob:")
     res = await middleware(new NextRequest("http://fim.test/embed/chat"))
-    expect(res.headers.get("Content-Security-Policy")).toBe("frame-ancestors 'none'")
+    expect(res.headers.get("Content-Security-Policy")).toBe("frame-ancestors 'none'; img-src 'self' data: blob:")
     stubPolicy("fail")
     res = await middleware(new NextRequest("http://fim.test/embed/chat?key=key-c"))
-    expect(res.headers.get("Content-Security-Policy")).toBe("frame-ancestors 'none'")
+    expect(res.headers.get("Content-Security-Policy")).toBe("frame-ancestors 'none'; img-src 'self' data: blob:")
   })
 
   it("runs on the embedded pages only", () => {

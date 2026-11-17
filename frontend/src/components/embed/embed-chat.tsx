@@ -467,7 +467,7 @@ export function EmbedChat({ embedKey }: { embedKey: string | null }) {
               >
                 {line.role === "assistant" ? (
                   line.content ? (
-                    <MarkdownContent content={line.content} />
+                    <MarkdownContent content={line.content} localImagesOnly />
                   ) : (
                     <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
                   )

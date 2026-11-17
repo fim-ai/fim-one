@@ -11,7 +11,8 @@ export function frameAncestors(origins: readonly string[]): string {
   // The server checked them; this only refuses anything that would widen
   // the directive (a space, a `*`, a scheme-only source).
   const safe = origins.filter((o) => ORIGIN.test(o))
-  return `frame-ancestors ${safe.length ? safe.join(" ") : "'none'"}`
+  // Images only from this site: a picture the model wrote cannot call out.
+  return `frame-ancestors ${safe.length ? safe.join(" ") : "'none'"}; img-src 'self' data: blob:`
 }
 
 /** The embed key id named by an embedded page's URL (`?key=`), if well formed. */
