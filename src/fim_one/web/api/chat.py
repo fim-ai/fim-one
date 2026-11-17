@@ -256,13 +256,23 @@ def _progress_has_room(queue: asyncio.Queue[Any]) -> bool:
     return queue.maxsize <= 0 or queue.qsize() < queue.maxsize // 2
 
 
+class _ProgressFrame(str):
+    """The stream frame of a tool's progress report.
+
+    A frame of its own type, so the queues can tell it from the frames
+    that say a call started or ended without reading its text (whose
+    arguments may hold anything).
+    """
+
+
+def _progress_frame(event: str, data: Any) -> _ProgressFrame:
+    """The frame of one progress report."""
+    return _ProgressFrame(_sse(event, data))
+
+
 def _is_progress_frame(item: Any) -> bool:
     """Whether *item* is the stream frame of a tool's progress report."""
-    return (
-        isinstance(item, str)
-        and (item.startswith("event: step\n") or item.startswith("event: step_progress\n"))
-        and '"status": "progress"' in item
-    )
+    return isinstance(item, _ProgressFrame)
 
 
 def _next_cursor(sse_events: list[dict[str, Any]]) -> int:
@@ -4438,7 +4448,7 @@ async def _react_turn_metered(
                 if progress_recorder is not None:
                     progress_recorder.observe_sse("step", progress_payload)
                 if _progress_has_room(progress_queue):
-                    progress_queue.put_nowait(_sse("step", progress_payload))
+                    progress_queue.put_nowait(_progress_frame("step", progress_payload))
                 return
 
             # -- Tool call lifecycle --
@@ -5700,7 +5710,7 @@ async def _dag_turn_metered(
                 if progress_recorder is not None:
                     progress_recorder.observe_sse("step_progress", step_payload)
                 if _progress_has_room(progress_queue):
-                    progress_queue.put_nowait(_sse("step_progress", step_payload))
+                    progress_queue.put_nowait(_progress_frame("step_progress", step_payload))
                 return
             _append_event(sse_events, "step_progress", step_payload)
             try:

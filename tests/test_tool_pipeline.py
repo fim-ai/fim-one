@@ -832,9 +832,16 @@ class TestReviewFollowUps:
 
         from fim_one.web.api import chat
 
-        frame = chat._sse("step", {"type": "iteration", "status": "progress", "tool_name": "t"})
+        frame = chat._progress_frame("step", {"type": "iteration", "status": "progress", "tool_name": "t"})
         done = chat._sse("step", {"type": "iteration", "status": "done", "tool_name": "t"})
         assert chat._is_progress_frame(frame) and not chat._is_progress_frame(done)
+        # A start whose arguments happen to hold the same text is not progress.
+        tricky = chat._sse(
+            "step",
+            {"type": "iteration", "status": "start", "tool_name": "t", "tool_args": {"status": "progress"}},
+        )
+        assert '"status": "progress"' in tricky
+        assert not chat._is_progress_frame(tricky)
         queue: asyncio.Queue[Any] = asyncio.Queue(maxsize=4)
         assert chat._progress_has_room(queue)
         queue.put_nowait("a")
@@ -882,3 +889,36 @@ class TestApprovalCancelled:
         with pytest.raises(asyncio.CancelledError):
             await task
         service._mark_expired.assert_awaited_once_with("req-1")
+
+
+    async def test_the_cancel_still_surfaces_when_closing_the_request_fails(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        from fim_one.core.agent.hooks import HookContext, HookPoint
+        from fim_one.core.assembly.confirmation import ApprovalGateHook
+
+        async def _requires(ctx: Any) -> bool:
+            return True
+
+        hook = ApprovalGateHook(session_factory=AsyncMock(), requires_confirmation_fn=_requires)
+        waiting = asyncio.Event()
+
+        async def _wait(*a: Any, **k: Any) -> str:
+            waiting.set()
+            await asyncio.sleep(10)
+            return "approve"
+
+        service: Any = SimpleNamespace(
+            request=AsyncMock(return_value=SimpleNamespace(id="req-2", mode="inline")),
+            wait=_wait,
+            _mark_expired=AsyncMock(side_effect=RuntimeError("db down")),
+        )
+        setattr(hook, "_service", service)
+        ctx = HookContext(hook_point=HookPoint.PRE_TOOL_USE, tool_name="pay", tool_args={}, user_id="u")
+        task = asyncio.create_task(hook.execute(ctx))
+        await waiting.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        service._mark_expired.assert_awaited_once_with("req-2")

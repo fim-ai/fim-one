@@ -1225,7 +1225,11 @@ class ApprovalGateHook(PreToolUseHook):
             # sibling failed under the ``cancel`` policy): close the request,
             # so a later click finds it expired rather than approving a call
             # that will never run. Shielded: the cancel must not cut it short.
-            await asyncio.shield(self._service._mark_expired(str(row.id)))
+            try:
+                await asyncio.shield(self._service._mark_expired(str(row.id)))
+            except Exception:
+                # The cancel is what the caller must see, not this.
+                logger.exception("Could not close confirmation %s on cancel", row.id)
             raise
         return self._result_for(str(row.id), outcome, mode=str(row.mode))
 
