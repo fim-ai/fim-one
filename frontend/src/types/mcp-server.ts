@@ -1,3 +1,5 @@
+import type { OAuthClientInput, OAuthClientView } from "./oauth"
+
 export interface MCPServerResponse {
   id: string
   user_id: string
@@ -32,8 +34,25 @@ export interface MCPServerResponse {
   my_has_credentials: boolean
   visibility?: string
   org_id?: string | null
+  /** "oauth2": each user authorizes with their own account. */
+  auth_type?: "none" | "oauth2"
+  /** The owner only: the OAuth client and endpoints, never the secret. */
+  oauth_config?: OAuthClientView | null
+  /** Whether the current user holds an OAuth token for this server. */
+  my_oauth_authorized?: boolean
+  /** Tools (by their name on the server) that are not offered. */
+  disabled_tools?: string[]
+  tool_timeout_seconds?: number | null
+  /** Connection attempts in a row that failed. */
+  connect_failures?: number
   created_at: string
   updated_at: string | null
+}
+
+export interface MCPToolInfo {
+  name: string
+  description: string
+  enabled: boolean
 }
 
 export interface MCPMyCredentialStatus {
@@ -56,6 +75,10 @@ export interface MCPServerCreate {
   headers?: Record<string, string> | null
   is_active?: boolean
   allow_fallback?: boolean
+  auth_type?: "none" | "oauth2"
+  oauth_config?: OAuthClientInput | null
+  disabled_tools?: string[] | null
+  tool_timeout_seconds?: number | null
 }
 
 export interface MCPServerUpdate {
@@ -70,4 +93,8 @@ export interface MCPServerUpdate {
   headers?: Record<string, string> | null
   is_active?: boolean
   allow_fallback?: boolean
+  auth_type?: "none" | "oauth2"
+  oauth_config?: OAuthClientInput | null
+  disabled_tools?: string[] | null
+  tool_timeout_seconds?: number | null
 }

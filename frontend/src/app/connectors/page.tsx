@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo, Suspense } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
-import { Plus, Plug, Trash2, LayoutTemplate, Database, Globe, ChevronDown, Upload, Search, Server } from "lucide-react"
+import { Plus, Plug, Trash2, LayoutTemplate, Database, Globe, ChevronDown, Upload, Download, Search, Server } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent } from "@/components/ui/tabs"
@@ -157,6 +157,22 @@ function ConnectorsPageInner() {
     }
   }
 
+  const handleExportAll = async () => {
+    try {
+      const data = await connectorApi.exportConnectors()
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement("a")
+      a.href = url
+      a.download = "connectors.json"
+      a.click()
+      URL.revokeObjectURL(url)
+      toast.success(t("exportAllSuccess", { count: data.connectors.length }))
+    } catch {
+      toast.error(t("exportFailed"))
+    }
+  }
+
   const handleFork = async (id: string) => {
     try {
       const forked = await connectorApi.forkConnector(id)
@@ -184,10 +200,22 @@ function ConnectorsPageInner() {
         toast.error(t("importFileInvalid"))
         return
       }
-      const result = await connectorApi.importConnector(parsed)
-      setConnectors((prev) => [result.connector, ...prev])
-      toast.success(t("importSuccess"))
-      router.push(`/connectors/${result.connector.id}`)
+      const batch =
+        parsed && typeof parsed === "object" && Array.isArray((parsed as { connectors?: unknown }).connectors)
+          ? (parsed as { connectors: unknown[] }).connectors
+          : null
+      if (batch) {
+        // A file from "Export all": every connector in it, all or none.
+        const result = await connectorApi.importConnectors(batch)
+        const made = result.imported.map((item) => item.connector)
+        setConnectors((prev) => [...made, ...prev])
+        toast.success(t("importBatchSuccess", { count: made.length }))
+      } else {
+        const result = await connectorApi.importConnector(parsed)
+        setConnectors((prev) => [result.connector, ...prev])
+        toast.success(t("importSuccess"))
+        router.push(`/connectors/${result.connector.id}`)
+      }
     } catch {
       toast.error(t("importFailed"))
     }
@@ -292,6 +320,10 @@ function ConnectorsPageInner() {
                 <Upload className="h-3.5 w-3.5" />
                 {t("importConnector")}
               </Button>
+              <Button variant="outline" size="sm" className="gap-1.5" onClick={handleExportAll}>
+                <Download className="h-3.5 w-3.5" />
+                {t("exportAll")}
+              </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button size="sm" className="gap-1.5">
@@ -322,6 +354,10 @@ function ConnectorsPageInner() {
               <Button variant="outline" size="sm" className="gap-1.5" onClick={() => mcpActionsRef.current?.openHub()}>
                 <LayoutTemplate className="h-3.5 w-3.5" />
                 {t("fromTemplate")}
+              </Button>
+              <Button variant="outline" size="sm" className="gap-1.5" onClick={() => mcpActionsRef.current?.openImport()}>
+                <Upload className="h-3.5 w-3.5" />
+                {tt("importList")}
               </Button>
               <Button size="sm" className="gap-1.5" onClick={() => mcpActionsRef.current?.openAdd()}>
                 <Plus className="h-4 w-4" />
