@@ -34,6 +34,7 @@ without loading anything first:
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import and_, exists, literal, not_, or_, select
@@ -47,6 +48,8 @@ __all__ = [
     "SCOPED_RESOURCE_TYPES",
     "model_config_refused",
     "LIMITED_MODEL",
+    "ModelChoice",
+    "check_model_choice",
     "UNKNOWN_MODEL",
     "limits_models",
     "model_choice_refused",
@@ -245,50 +248,6 @@ def _model_key(name: str) -> str:
     return key
 
 
-def _inline_names(model_config_json: dict[str, Any]) -> set[str]:
-    """Inline model names that go to the platform's endpoint with its key.
-
-    Settings with an endpoint of their own (``base_url``) name none.
-    """
-    base_url = model_config_json.get("base_url")
-    if isinstance(base_url, str) and base_url.strip():
-        return set()
-    names: set[str] = set()
-    for field in ("model_name", "model"):
-        value = model_config_json.get(field)
-        if isinstance(value, str) and (key := _model_key(value)):
-            names.add(key)
-    return names
-
-
-async def _resolve_selection(
-    db: AsyncSession, model_config_json: Any
-) -> tuple[list[str], set[str]]:
-    """``(configuration ids selected, inline names no configuration matches)``."""
-    if not isinstance(model_config_json, dict):
-        return [], set()
-    ids = [
-        value
-        for key in _CONFIG_ID_KEYS
-        if isinstance(value := model_config_json.get(key), str) and value
-    ]
-    wanted = _inline_names(model_config_json)
-    unmatched = set(wanted)
-    if wanted:
-        from fim_one.db.models.model_config import ModelConfig
-
-        rows = (
-            await db.execute(
-                select(ModelConfig.id, ModelConfig.model_name).where(ModelConfig.user_id.is_(None))
-            )
-        ).all()
-        for cid, name in rows:
-            if isinstance(name, str) and (key := _model_key(name)) in wanted:
-                ids.append(cid)
-                unmatched.discard(key)
-    return list(dict.fromkeys(ids)), unmatched
-
-
 async def limits_models(db: AsyncSession, user_id: str) -> bool:
     """Whether an organization of *user_id* has model limits switched on and set.
 
@@ -318,27 +277,92 @@ async def limits_models(db: AsyncSession, user_id: str) -> bool:
 
 
 #: :func:`model_choice_refused` answers: an inline name the platform has no
-#: configuration of, or a configured model limited away from the user.
+#: configuration of (or more than one), or a configured model limited away
+#: from the user.
 UNKNOWN_MODEL = "unknown_model"
 LIMITED_MODEL = "limited_model"
+
+
+@dataclass(frozen=True)
+class ModelChoice:
+    """What :func:`check_model_choice` decided for an agent's model settings."""
+
+    # Why the settings may not be used, or ``None``.
+    refused: str | None
+    # The settings to store and to build the request from: for a user in an
+    # organization with model limits, an inline name is replaced by the one
+    # configuration it matched (its ``model_name``, and its ``provider`` when
+    # it has one), so what is sent is what was checked.
+    settings: Any
+
+
+async def check_model_choice(
+    db: AsyncSession, model_config_json: Any, user_id: str | None
+) -> ModelChoice:
+    """Check, and where limits apply canonicalise, an agent's model settings for *user_id*.
+
+    The one check behind creating, changing, restoring and copying an agent,
+    every run (chat, workflow steps, published invocations) and evaluation
+    runs.
+
+    - A user in no organization with model limits: settings unchanged; a
+      model selected by id (or matched by an inline name) is still checked
+      against limits elsewhere, which apply to nobody here.
+    - A user in such an organization: each inline name that goes to the
+      platform's endpoint must match exactly one administrator configuration
+      (compared as :func:`_model_key` does); none or several is refused. The
+      name is replaced by that configuration's own, and the configuration
+      is checked against the department limits.
+    """
+    if not user_id or not isinstance(model_config_json, dict):
+        return ModelChoice(None, model_config_json)
+    settings: dict[str, Any] = dict(model_config_json)
+    ids = [
+        value for key in _CONFIG_ID_KEYS if isinstance(value := settings.get(key), str) and value
+    ]
+    inline = {
+        field: key
+        for field in ("model_name", "model")
+        if isinstance(value := settings.get(field), str) and (key := _model_key(value))
+    }
+    base_url = settings.get("base_url")
+    if isinstance(base_url, str) and base_url.strip():
+        inline = {}
+    if inline:
+        from fim_one.db.models.model_config import ModelConfig
+
+        rows = (
+            await db.execute(
+                select(ModelConfig.id, ModelConfig.model_name, ModelConfig.provider).where(
+                    ModelConfig.user_id.is_(None)
+                )
+            )
+        ).all()
+        limited = await limits_models(db, user_id)
+        for field, key in inline.items():
+            matches = [
+                row for row in rows if isinstance(row[1], str) and _model_key(row[1]) == key
+            ]
+            ids.extend(row[0] for row in matches)
+            if not limited:
+                continue
+            if len(matches) != 1:
+                return ModelChoice(UNKNOWN_MODEL, model_config_json)
+            _cid, name, provider = matches[0]
+            settings[field] = name
+            if isinstance(provider, str) and provider.strip():
+                settings["provider"] = provider
+            else:
+                settings.pop("provider", None)
+    for config_id in dict.fromkeys(ids):
+        if await model_config_refused(db, config_id, [user_id]):
+            return ModelChoice(LIMITED_MODEL, model_config_json)
+    return ModelChoice(None, settings if inline else model_config_json)
 
 
 async def model_choice_refused(
     db: AsyncSession, model_config_json: Any, user_id: str | None
 ) -> str | None:
-    """Why *user_id* may not use what an agent's model settings select, or ``None``.
-
-    The one check behind creating, changing, restoring and copying an
-    agent, every run (chat, workflow steps, published invocations) and
-    evaluation runs. Users in no organization with model limits are not
-    affected.
-    """
-    if not user_id or not isinstance(model_config_json, dict):
-        return None
-    ids, unmatched = await _resolve_selection(db, model_config_json)
-    if unmatched and await limits_models(db, user_id):
-        return UNKNOWN_MODEL
-    for config_id in ids:
-        if await model_config_refused(db, config_id, [user_id]):
-            return LIMITED_MODEL
-    return None
+    """Why *user_id* may not use an agent's model settings, or ``None`` (see
+    :func:`check_model_choice`)."""
+    return (await check_model_choice(db, model_config_json, user_id)).refused

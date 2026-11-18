@@ -1316,6 +1316,110 @@ class TestModelLimits:
             json={"name": "k", "model_config_json": {"model_name": "azure/big"}},
         )
 
+    async def test_a_matched_inline_name_is_sent_as_the_configuration_names_it(
+        self, world: World
+    ) -> None:
+        """Fourth review: what is checked is what is sent. In an organization
+        with model limits an inline name must match one configuration, and
+        the request, and the stored agent, carry that configuration's name."""
+        from fim_one.web.api.chat import _resolve_llm
+        from fim_one.web.deps import ModelNotAvailableError, refuse_limited_models
+
+        alice, sam, free = (
+            await world.user("alice"),
+            await world.user("sam"),
+            await world.user("free"),
+        )
+        acme = await world.org("Acme", alice, member=sam)
+        await _enable_model_limits(world, acme)
+        small = ModelConfig(
+            id=_id(), name="L3", provider="openai", model_name="llama3", category="llm"
+        )
+        big = ModelConfig(
+            id=_id(), name="L3-70", provider="openai", model_name="llama3:70b", category="llm"
+        )
+        gpt = ModelConfig(
+            id=_id(), name="G", provider="openai", model_name="gpt-4o", category="llm"
+        )
+        await world.add(small, big, gpt)
+        eng = await _unit(world, acme, alice, "Eng")
+        await world.call(
+            "PUT",
+            f"/api/orgs/{acme.id}/model-limits/{big.id}",
+            by=alice,
+            json={"unit_ids": [eng]},
+        )
+        sent_as = {
+            "llama3": "llama3",
+            "llama3:latest": "llama3",
+            "vendora/llama3": "llama3",
+            "llama3:70b/llama3": "llama3",
+            "azure/gpt-4o": "gpt-4o",
+            "GPT-4O": "gpt-4o",
+            "ｇｐｔ－４ｏ": "gpt-4o",
+        }
+        refused = [
+            "llama3:70b",
+            "llama3:70b:latest",
+            "LLAMA3:70B",
+            "gpt-4o/../llama3:70b",
+            "llama3:70b-instruct",
+            "llama3-70b",
+            "mystery",
+        ]
+        for written, canonical in sent_as.items():
+            created = await world.call(
+                "POST",
+                "/api/agents",
+                by=sam,
+                json={"name": "x", "model_config_json": {"model_name": written}},
+            )
+            stored = created.json()["data"]["model_config_json"]
+            assert stored["model_name"] == canonical, written
+            assert stored["provider"] == "openai", written
+            cfg = {"owner_user_id": sam.id, "model_config_json": {"model_name": written}}
+            async with world.factory() as db:
+                await refuse_limited_models(db, cfg, sam.id)
+                llm = await _resolve_llm(cfg, db)
+            assert getattr(llm, "model_id", None) == canonical, written
+        for written in refused:
+            await world.call(
+                "POST",
+                "/api/agents",
+                by=sam,
+                json={"name": "x", "model_config_json": {"model_name": written}},
+                expect=403,
+            )
+            async with world.factory() as db:
+                with pytest.raises(ModelNotAvailableError):
+                    await refuse_limited_models(
+                        db, {"model_config_json": {"model_name": written}}, sam.id
+                    )
+        # Two configurations of one name: ambiguous, so refused.
+        await world.add(
+            ModelConfig(id=_id(), name="G2", provider="openai", model_name="GPT-4o", category="llm")
+        )
+        await world.call(
+            "POST",
+            "/api/agents",
+            by=sam,
+            json={"name": "x", "model_config_json": {"model_name": "gpt-4o"}},
+            expect=403,
+        )
+        # Outside organizations with limits, the settings are left as written.
+        created = await world.call(
+            "POST",
+            "/api/agents",
+            by=free,
+            json={"name": "x", "model_config_json": {"model_name": "vendora/llama3"}},
+        )
+        assert created.json()["data"]["model_config_json"]["model_name"] == "vendora/llama3"
+        cfg = {"owner_user_id": free.id, "model_config_json": {"model_name": "mystery"}}
+        async with world.factory() as db:
+            await refuse_limited_models(db, cfg, free.id)
+            llm = await _resolve_llm(cfg, db)
+        assert getattr(llm, "model_id", None) == "mystery"
+
     async def test_an_organization_with_the_switch_on_but_no_limit_changes_nothing(
         self, world: World
     ) -> None:

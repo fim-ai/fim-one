@@ -585,25 +585,31 @@ class ModelNotAvailableError(ValueError):
 
 async def refuse_limited_models(
     db: "AsyncSession", agent_cfg: dict[str, Any] | None, acting_user_id: str | None
-) -> None:
+) -> Any:
     """Raise :class:`ModelNotAvailableError` when the agent's model is limited away
-    from *acting_user_id*, who is running it.
+    from *acting_user_id*, who is running it; return the model settings to run with.
 
-    The administrator's models the agent's settings use (selected by id, or
-    named inline without an endpoint of their own) are checked for the
-    person running the agent only: the owner's organizations decide nothing
-    for other people, so an organization cannot break an agent for everyone
-    by limiting its owner.
+    Checked for the person running the agent only: the owner's
+    organizations decide nothing for other people. For a person in an
+    organization with model limits, an inline model name is replaced by the
+    configuration it matched (``check_model_choice``), and *agent_cfg* is
+    updated in place, so the request carries the name that was checked.
     """
-    if not agent_cfg or not acting_user_id:
-        return
-    from fim_one.core.assembly.org_units import UNKNOWN_MODEL, model_choice_refused
+    if not agent_cfg:
+        return None
+    settings = agent_cfg.get("model_config_json")
+    if not acting_user_id:
+        return settings
+    from fim_one.core.assembly.org_units import UNKNOWN_MODEL, check_model_choice
 
-    refused = await model_choice_refused(db, agent_cfg.get("model_config_json"), acting_user_id)
-    if refused == UNKNOWN_MODEL:
+    choice = await check_model_choice(db, settings, acting_user_id)
+    if choice.refused == UNKNOWN_MODEL:
         raise ModelNotAvailableError(UNKNOWN_MODEL_MESSAGE)
-    if refused is not None:
+    if choice.refused is not None:
         raise ModelNotAvailableError("The agent's model is not available to your department.")
+    if choice.settings is not settings:
+        agent_cfg["model_config_json"] = choice.settings
+    return choice.settings
 
 
 # Keys of ``model_config_json`` that choose where a request goes and what
