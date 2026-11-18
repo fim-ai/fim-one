@@ -46,7 +46,10 @@ __all__ = [
     "MODEL_CONFIG",
     "SCOPED_RESOURCE_TYPES",
     "model_config_refused",
-    "platform_models_selected",
+    "LIMITED_MODEL",
+    "UNKNOWN_MODEL",
+    "limits_models",
+    "model_choice_refused",
     "model_scope_clause",
     "resource_scope_clause",
     "resource_type_of",
@@ -228,44 +231,49 @@ async def model_config_refused(
 _CONFIG_ID_KEYS = ("model_config_id", "fast_model_config_id")
 
 
-def _model_keys(name: str) -> set[str]:
-    """How a model name is compared: trimmed, case folded, and without a
-    known provider's ``provider/`` prefix as well as with it."""
-    from fim_one.core.model.openai_compatible import KNOWN_DOMAINS, PATH_PROVIDER_HINTS
+def _model_key(name: str) -> str:
+    """How a model name is compared: NFKC-normalised, trimmed, case folded, every ``xxx/``
+    prefix removed (``openrouter/openai/big`` is ``big``) and a ``:latest``
+    tag dropped (``llama3:latest`` is ``llama3``)."""
+    import unicodedata
 
-    key = name.strip().casefold()
-    keys = {key} if key else set()
-    prefix, sep, rest = key.partition("/")
-    providers = {p.casefold() for p in (*KNOWN_DOMAINS.values(), *PATH_PROVIDER_HINTS.values())}
-    if sep and rest and prefix in providers:
-        keys.add(rest.strip())
-    return keys
+    key = unicodedata.normalize("NFKC", name).strip().casefold()
+    while "/" in key:
+        key = key.split("/", 1)[1].strip()
+    if key.endswith(":latest"):
+        key = key[: -len(":latest")].strip()
+    return key
 
 
-async def platform_models_selected(db: AsyncSession, model_config_json: Any) -> list[str]:
-    """The administrator's model configurations an agent's settings would use.
+def _inline_names(model_config_json: dict[str, Any]) -> set[str]:
+    """Inline model names that go to the platform's endpoint with its key.
 
-    The ones selected by id, and, for inline settings that name a model but
-    no endpoint of their own (they go to the platform's endpoint with the
-    platform's key, whatever ``provider`` they name), every administrator
-    configuration whose model name is the same: trimmed, case folded, with
-    or without a known provider's ``provider/`` prefix on either side.
+    Settings with an endpoint of their own (``base_url``) name none.
     """
+    base_url = model_config_json.get("base_url")
+    if isinstance(base_url, str) and base_url.strip():
+        return set()
+    names: set[str] = set()
+    for field in ("model_name", "model"):
+        value = model_config_json.get(field)
+        if isinstance(value, str) and (key := _model_key(value)):
+            names.add(key)
+    return names
+
+
+async def _resolve_selection(
+    db: AsyncSession, model_config_json: Any
+) -> tuple[list[str], set[str]]:
+    """``(configuration ids selected, inline names no configuration matches)``."""
     if not isinstance(model_config_json, dict):
-        return []
+        return [], set()
     ids = [
         value
         for key in _CONFIG_ID_KEYS
         if isinstance(value := model_config_json.get(key), str) and value
     ]
-    base_url = model_config_json.get("base_url")
-    own_endpoint = isinstance(base_url, str) and bool(base_url.strip())
-    wanted: set[str] = set()
-    if not own_endpoint:
-        for field in ("model_name", "model"):
-            value = model_config_json.get(field)
-            if isinstance(value, str):
-                wanted |= _model_keys(value)
+    wanted = _inline_names(model_config_json)
+    unmatched = set(wanted)
     if wanted:
         from fim_one.db.models.model_config import ModelConfig
 
@@ -274,5 +282,63 @@ async def platform_models_selected(db: AsyncSession, model_config_json: Any) -> 
                 select(ModelConfig.id, ModelConfig.model_name).where(ModelConfig.user_id.is_(None))
             )
         ).all()
-        ids.extend(cid for cid, name in rows if isinstance(name, str) and _model_keys(name) & wanted)
-    return list(dict.fromkeys(ids))
+        for cid, name in rows:
+            if isinstance(name, str) and (key := _model_key(name)) in wanted:
+                ids.append(cid)
+                unmatched.discard(key)
+    return list(dict.fromkeys(ids)), unmatched
+
+
+async def limits_models(db: AsyncSession, user_id: str) -> bool:
+    """Whether an organization of *user_id* has model limits switched on and set.
+
+    Such a user may only name, inline, a model the platform has configured:
+    a name the platform does not know cannot be checked against the limits
+    (a gateway answers ``llama3`` and ``llama3:latest``, ``azure/…`` and
+    ``vertex_ai/…`` alike), so it is refused rather than let through.
+    """
+    from fim_one.db.models.organization import Organization, OrgMembership, OrgUnitGrant
+
+    row = (
+        await db.execute(
+            select(OrgMembership.id)
+            .join(Organization, Organization.id == OrgMembership.org_id)
+            .where(
+                OrgMembership.user_id == user_id,
+                Organization.model_limits_enabled == True,  # noqa: E712
+                exists().where(
+                    OrgUnitGrant.org_id == OrgMembership.org_id,
+                    OrgUnitGrant.subject_type == MODEL_CONFIG,
+                ),
+            )
+            .limit(1)
+        )
+    ).first()
+    return row is not None
+
+
+#: :func:`model_choice_refused` answers: an inline name the platform has no
+#: configuration of, or a configured model limited away from the user.
+UNKNOWN_MODEL = "unknown_model"
+LIMITED_MODEL = "limited_model"
+
+
+async def model_choice_refused(
+    db: AsyncSession, model_config_json: Any, user_id: str | None
+) -> str | None:
+    """Why *user_id* may not use what an agent's model settings select, or ``None``.
+
+    The one check behind creating, changing, restoring and copying an
+    agent, every run (chat, workflow steps, published invocations) and
+    evaluation runs. Users in no organization with model limits are not
+    affected.
+    """
+    if not user_id or not isinstance(model_config_json, dict):
+        return None
+    ids, unmatched = await _resolve_selection(db, model_config_json)
+    if unmatched and await limits_models(db, user_id):
+        return UNKNOWN_MODEL
+    for config_id in ids:
+        if await model_config_refused(db, config_id, [user_id]):
+            return LIMITED_MODEL
+    return None

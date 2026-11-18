@@ -419,16 +419,23 @@ def _model_choice(model_config_json: Any) -> tuple[Any, ...]:
 
 
 async def _refuse_limited_model(db: AsyncSession, model_config_json: Any, user_id: str) -> None:
-    """Refuse to select a model an organization of the user limits to other departments."""
-    from fim_one.core.assembly.org_units import model_config_refused, platform_models_selected
+    """Refuse a model an organization of the user limits to other departments,
+    and, in such an organization, an inline model name the platform has not
+    configured (see :func:`fim_one.core.assembly.org_units.model_choice_refused`)."""
+    from fim_one.core.assembly.org_units import UNKNOWN_MODEL, model_choice_refused
+    from fim_one.web.deps import UNKNOWN_MODEL_MESSAGE
 
-    for config_id in await platform_models_selected(db, model_config_json):
-        if await model_config_refused(db, config_id, [user_id]):
-            raise AppError(
-                "model_not_available",
-                status_code=403,
-                detail="This model is not available to your department",
-            )
+    refused = await model_choice_refused(db, model_config_json, user_id)
+    if refused is not None:
+        raise AppError(
+            "model_not_available",
+            status_code=403,
+            detail=(
+                UNKNOWN_MODEL_MESSAGE
+                if refused == UNKNOWN_MODEL
+                else "This model is not available to your department"
+            ),
+        )
 
 
 async def _validate_model_endpoint(model_config_json: Any) -> None:

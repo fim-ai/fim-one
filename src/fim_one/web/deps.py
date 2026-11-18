@@ -572,6 +572,13 @@ class InlineModelConfigError(ValueError):
     """An agent's inline model settings may not be used as written."""
 
 
+#: Said when an organization with model limits needs a configured model.
+UNKNOWN_MODEL_MESSAGE = (
+    "This model is not one the platform has configured. Your organization limits "
+    "models by department, so choose a model from the model list."
+)
+
+
 class ModelNotAvailableError(ValueError):
     """An organization limits the selected model to departments the user is not in."""
 
@@ -590,11 +597,13 @@ async def refuse_limited_models(
     """
     if not agent_cfg or not acting_user_id:
         return
-    from fim_one.core.assembly.org_units import model_config_refused, platform_models_selected
+    from fim_one.core.assembly.org_units import UNKNOWN_MODEL, model_choice_refused
 
-    for config_id in await platform_models_selected(db, agent_cfg.get("model_config_json")):
-        if await model_config_refused(db, config_id, [acting_user_id]):
-            raise ModelNotAvailableError("The agent's model is not available to your department.")
+    refused = await model_choice_refused(db, agent_cfg.get("model_config_json"), acting_user_id)
+    if refused == UNKNOWN_MODEL:
+        raise ModelNotAvailableError(UNKNOWN_MODEL_MESSAGE)
+    if refused is not None:
+        raise ModelNotAvailableError("The agent's model is not available to your department.")
 
 
 # Keys of ``model_config_json`` that choose where a request goes and what
