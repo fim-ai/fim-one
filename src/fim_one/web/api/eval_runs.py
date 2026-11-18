@@ -378,7 +378,7 @@ async def create_run(
     from fim_one.web.deps import ModelNotAvailableError, refuse_limited_models
 
     try:
-        await refuse_limited_models(
+        run_settings = await refuse_limited_models(
             db,
             {"owner_user_id": agent.user_id, "model_config_json": agent.model_config_json},
             current_user.id,
@@ -388,7 +388,7 @@ async def create_run(
 
     # Build LLMs while we still have a DB session for system model config lookup
     try:
-        llm = get_llm_from_config(agent.model_config_json or {})
+        llm = get_llm_from_config(run_settings or {})
     except InlineModelConfigError as exc:
         raise AppError(
             "agent_config_error",

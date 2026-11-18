@@ -309,9 +309,15 @@ def _refuse_org_email_trust(org_id: str | None, email_trusted: bool | None) -> N
 async def _lock_provider_org(db: AsyncSession, provider: IdentityProvider) -> None:
     """Take the provider's organization lock, so that a change of the
     provider and a directory sync or sign-in that writes groups for it
-    happen one after the other. Taken after the provider's row; the sync
-    and the sign-in take the organization's lock and read the provider
-    without locking it, so no cycle forms."""
+    happen one after the other.
+
+    Taken after the provider's row (FOR NO KEY UPDATE, see :func:`_load`).
+    A sign-in takes the organization's lock first and then KEY SHARE on the
+    provider's row, by inserting the account's link (``external_identities``)
+    and, for an embed key, nothing else that references the provider; KEY
+    SHARE does not conflict with NO KEY UPDATE, so the two orders form no
+    cycle. Group rows a sign-in or sync writes (``org_units``) name the
+    provider without a foreign key and take no lock on it."""
     if provider.org_id is not None:
         from fim_one.web.api.org_structure import _lock_org
 
@@ -345,9 +351,18 @@ async def _load(
     provider_id: str, user: User, db: AsyncSession, *, for_update: bool = False
 ) -> IdentityProvider:
     """The provider *user* may manage; with *for_update*, its row locked
-    until the transaction ends (PostgreSQL; SQLite takes no row locks)."""
+    until the transaction ends (PostgreSQL; SQLite takes no row locks).
+
+    The lock is FOR NO KEY UPDATE: a sign-in linking an account inserts an
+    ``external_identities`` row, whose foreign key takes KEY SHARE on the
+    provider's row. A plain FOR UPDATE would wait for that sign-in, which
+    holds the organization's lock this change takes next, and the two would
+    deadlock."""
     provider = await db.get(
-        IdentityProvider, provider_id, with_for_update=for_update, populate_existing=for_update
+        IdentityProvider,
+        provider_id,
+        with_for_update={"key_share": True} if for_update else None,
+        populate_existing=for_update,
     )
     # A built-in provider is configured through the environment, not here.
     if provider is None or provider.provider_type in _NOT_HERE:

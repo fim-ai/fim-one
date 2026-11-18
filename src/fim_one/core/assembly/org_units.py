@@ -34,6 +34,7 @@ without loading anything first:
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import and_, exists, literal, not_, or_, select
@@ -46,7 +47,12 @@ __all__ = [
     "MODEL_CONFIG",
     "SCOPED_RESOURCE_TYPES",
     "model_config_refused",
-    "platform_models_selected",
+    "LIMITED_MODEL",
+    "ModelChoice",
+    "check_model_choice",
+    "UNKNOWN_MODEL",
+    "limits_models",
+    "model_choice_refused",
     "model_scope_clause",
     "resource_scope_clause",
     "resource_type_of",
@@ -228,51 +234,135 @@ async def model_config_refused(
 _CONFIG_ID_KEYS = ("model_config_id", "fast_model_config_id")
 
 
-def _model_keys(name: str) -> set[str]:
-    """How a model name is compared: trimmed, case folded, and without a
-    known provider's ``provider/`` prefix as well as with it."""
-    from fim_one.core.model.openai_compatible import KNOWN_DOMAINS, PATH_PROVIDER_HINTS
+def _model_key(name: str) -> str:
+    """How a model name is compared: NFKC-normalised, trimmed, case folded, every ``xxx/``
+    prefix removed (``openrouter/openai/big`` is ``big``) and a ``:latest``
+    tag dropped (``llama3:latest`` is ``llama3``)."""
+    import unicodedata
 
-    key = name.strip().casefold()
-    keys = {key} if key else set()
-    prefix, sep, rest = key.partition("/")
-    providers = {p.casefold() for p in (*KNOWN_DOMAINS.values(), *PATH_PROVIDER_HINTS.values())}
-    if sep and rest and prefix in providers:
-        keys.add(rest.strip())
-    return keys
+    key = unicodedata.normalize("NFKC", name).strip().casefold()
+    while "/" in key:
+        key = key.split("/", 1)[1].strip()
+    if key.endswith(":latest"):
+        key = key[: -len(":latest")].strip()
+    return key
 
 
-async def platform_models_selected(db: AsyncSession, model_config_json: Any) -> list[str]:
-    """The administrator's model configurations an agent's settings would use.
+async def limits_models(db: AsyncSession, user_id: str) -> bool:
+    """Whether an organization of *user_id* has model limits switched on and set.
 
-    The ones selected by id, and, for inline settings that name a model but
-    no endpoint of their own (they go to the platform's endpoint with the
-    platform's key, whatever ``provider`` they name), every administrator
-    configuration whose model name is the same: trimmed, case folded, with
-    or without a known provider's ``provider/`` prefix on either side.
+    Such a user may only name, inline, a model the platform has configured:
+    a name the platform does not know cannot be checked against the limits
+    (a gateway answers ``llama3`` and ``llama3:latest``, ``azure/…`` and
+    ``vertex_ai/…`` alike), so it is refused rather than let through.
     """
-    if not isinstance(model_config_json, dict):
-        return []
+    from fim_one.db.models.organization import Organization, OrgMembership, OrgUnitGrant
+
+    row = (
+        await db.execute(
+            select(OrgMembership.id)
+            .join(Organization, Organization.id == OrgMembership.org_id)
+            .where(
+                OrgMembership.user_id == user_id,
+                Organization.model_limits_enabled == True,  # noqa: E712
+                exists().where(
+                    OrgUnitGrant.org_id == OrgMembership.org_id,
+                    OrgUnitGrant.subject_type == MODEL_CONFIG,
+                ),
+            )
+            .limit(1)
+        )
+    ).first()
+    return row is not None
+
+
+#: :func:`model_choice_refused` answers: an inline name the platform has no
+#: configuration of (or more than one), or a configured model limited away
+#: from the user.
+UNKNOWN_MODEL = "unknown_model"
+LIMITED_MODEL = "limited_model"
+
+
+@dataclass(frozen=True)
+class ModelChoice:
+    """What :func:`check_model_choice` decided for an agent's model settings."""
+
+    # Why the settings may not be used, or ``None``.
+    refused: str | None
+    # The settings to store and to build the request from: for a user in an
+    # organization with model limits, an inline name is replaced by the one
+    # configuration it matched (its ``model_name``, and its ``provider`` when
+    # it has one), so what is sent is what was checked.
+    settings: Any
+
+
+async def check_model_choice(
+    db: AsyncSession, model_config_json: Any, user_id: str | None
+) -> ModelChoice:
+    """Check, and where limits apply canonicalise, an agent's model settings for *user_id*.
+
+    The one check behind creating, changing, restoring and copying an agent,
+    every run (chat, workflow steps, published invocations) and evaluation
+    runs.
+
+    - A user in no organization with model limits: settings unchanged; a
+      model selected by id (or matched by an inline name) is still checked
+      against limits elsewhere, which apply to nobody here.
+    - A user in such an organization: each inline name that goes to the
+      platform's endpoint must match exactly one administrator configuration
+      (compared as :func:`_model_key` does); none or several is refused. The
+      name is replaced by that configuration's own, and the configuration
+      is checked against the department limits.
+    """
+    if not user_id or not isinstance(model_config_json, dict):
+        return ModelChoice(None, model_config_json)
+    settings: dict[str, Any] = dict(model_config_json)
     ids = [
-        value
-        for key in _CONFIG_ID_KEYS
-        if isinstance(value := model_config_json.get(key), str) and value
+        value for key in _CONFIG_ID_KEYS if isinstance(value := settings.get(key), str) and value
     ]
-    base_url = model_config_json.get("base_url")
-    own_endpoint = isinstance(base_url, str) and bool(base_url.strip())
-    wanted: set[str] = set()
-    if not own_endpoint:
-        for field in ("model_name", "model"):
-            value = model_config_json.get(field)
-            if isinstance(value, str):
-                wanted |= _model_keys(value)
-    if wanted:
+    inline = {
+        field: key
+        for field in ("model_name", "model")
+        if isinstance(value := settings.get(field), str) and (key := _model_key(value))
+    }
+    base_url = settings.get("base_url")
+    if isinstance(base_url, str) and base_url.strip():
+        inline = {}
+    if inline:
         from fim_one.db.models.model_config import ModelConfig
 
         rows = (
             await db.execute(
-                select(ModelConfig.id, ModelConfig.model_name).where(ModelConfig.user_id.is_(None))
+                select(ModelConfig.id, ModelConfig.model_name, ModelConfig.provider).where(
+                    ModelConfig.user_id.is_(None)
+                )
             )
         ).all()
-        ids.extend(cid for cid, name in rows if isinstance(name, str) and _model_keys(name) & wanted)
-    return list(dict.fromkeys(ids))
+        limited = await limits_models(db, user_id)
+        for field, key in inline.items():
+            matches = [
+                row for row in rows if isinstance(row[1], str) and _model_key(row[1]) == key
+            ]
+            ids.extend(row[0] for row in matches)
+            if not limited:
+                continue
+            if len(matches) != 1:
+                return ModelChoice(UNKNOWN_MODEL, model_config_json)
+            _cid, name, provider = matches[0]
+            settings[field] = name
+            if isinstance(provider, str) and provider.strip():
+                settings["provider"] = provider
+            else:
+                settings.pop("provider", None)
+    for config_id in dict.fromkeys(ids):
+        if await model_config_refused(db, config_id, [user_id]):
+            return ModelChoice(LIMITED_MODEL, model_config_json)
+    return ModelChoice(None, settings if inline else model_config_json)
+
+
+async def model_choice_refused(
+    db: AsyncSession, model_config_json: Any, user_id: str | None
+) -> str | None:
+    """Why *user_id* may not use an agent's model settings, or ``None`` (see
+    :func:`check_model_choice`)."""
+    return (await check_model_choice(db, model_config_json, user_id)).refused

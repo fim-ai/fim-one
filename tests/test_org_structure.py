@@ -1204,6 +1204,239 @@ class TestModelLimits:
         listing = (await world.call("GET", f"/api/orgs/{acme.id}/model-limits", by=alice)).json()
         assert {m["enabled"] for m in listing["data"]} == {True}
 
+    async def test_an_organization_with_limits_allows_only_configured_models_inline(
+        self, world: World
+    ) -> None:
+        """Third review: a name list cannot know a gateway's aliases, so in an
+        organization with model limits an inline name that goes to the
+        platform's endpoint must be one the platform configured."""
+        from fim_one.core.assembly.org_units import UNKNOWN_MODEL, model_choice_refused
+        from fim_one.web.deps import ModelNotAvailableError, refuse_limited_models
+
+        alice, sam, eva, out = (
+            await world.user("alice"),
+            await world.user("sam"),
+            await world.user("eva"),
+            await world.user("out"),
+        )
+        acme = await world.org("Acme", alice, member=sam)
+        await world.add(OrgMembership(org_id=acme.id, user_id=eva.id, role="member"))
+        await _enable_model_limits(world, acme)
+        models = [
+            ModelConfig(id=_id(), name="Big", provider="openai", model_name="big", category="llm"),
+            ModelConfig(id=_id(), name="NoProv", provider="", model_name="np", category="llm"),
+            ModelConfig(
+                id=_id(), name="Pref", provider="openai", model_name="openai/Pref-M", category="llm"
+            ),
+            ModelConfig(
+                id=_id(), name="Upper", provider="openai", model_name="UPPER", category="llm"
+            ),
+            ModelConfig(
+                id=_id(), name="Tag", provider="openai", model_name="llama3:latest", category="llm"
+            ),
+        ]
+        await world.add(*models)
+        eng = await _unit(world, acme, alice, "Eng")
+        await _place(world, acme, alice, eva, eng)
+        for m in models:
+            await world.call(
+                "PUT",
+                f"/api/orgs/{acme.id}/model-limits/{m.id}",
+                by=alice,
+                json={"unit_ids": [eng]},
+            )
+        matching = [
+            {"model_name": "big"},
+            {"model": "big"},
+            {"model_name": " big "},
+            {"model_name": "BIG"},
+            {"model_name": "\tbig\n"},
+            {"model_name": "ＢＩＧ"},
+            {"model_name": "openai/big"},
+            {"model_name": "OPENAI/BIG"},
+            {"model_name": "openai/openai/big"},
+            {"model_name": "azure/big"},
+            {"model_name": "bedrock/big"},
+            {"model_name": "vertex_ai/big"},
+            {"model_name": "openrouter/openai/big"},
+            {"model_name": "big:latest"},
+            {"model_name": "big", "provider": "deepseek"},
+            {"model_name": "big", "provider": "anthropic"},
+            {"model_name": "np", "provider": "openai"},
+            {"model_name": "pref-m"},
+            {"model_name": "openai/pref-m"},
+            {"model_name": "upper"},
+            {"model_name": "llama3"},
+            {"model_name": "LLAMA3:LATEST"},
+        ]
+        unknown = [
+            {"model_name": "BİG"},
+            {"model_name": "b\u200big"},
+            {"model_name": "small"},
+            {"model_name": "small", "model": "big"},
+            {"model_name": "ollama/llama3.1"},
+        ]
+        for inline in matching + unknown:
+            # Sam is outside Eng: every spelling is refused, by its limit or as unknown.
+            await world.call(
+                "POST",
+                "/api/agents",
+                by=sam,
+                json={"name": "x", "model_config_json": inline},
+                expect=403,
+            )
+            async with world.factory() as db:
+                with pytest.raises(ModelNotAvailableError):
+                    await refuse_limited_models(db, {"model_config_json": inline}, sam.id)
+                # Eva is in Eng: the configured spellings pass, unknown names do not.
+                expected = UNKNOWN_MODEL if inline in unknown else None
+                assert await model_choice_refused(db, inline, eva.id) == expected, inline
+                # Out is in no organization with limits: nothing changes for them.
+                assert await model_choice_refused(db, inline, out.id) is None, inline
+        # Eva's own endpoint and key are her business.
+        async with world.factory() as db:
+            own = {
+                "model_name": "anything",
+                "base_url": "https://llm.example.test/v1",
+                "api_key": "k",
+            }
+            assert await model_choice_refused(db, own, sam.id) is None
+        refused = await world.call(
+            "POST",
+            "/api/agents",
+            by=eva,
+            json={"name": "u", "model_config_json": {"model_name": "small"}},
+            expect=403,
+        )
+        assert "choose a model from the model list" in refused.json()["detail"]
+        await world.call(
+            "POST",
+            "/api/agents",
+            by=eva,
+            json={"name": "k", "model_config_json": {"model_name": "azure/big"}},
+        )
+
+    async def test_a_matched_inline_name_is_sent_as_the_configuration_names_it(
+        self, world: World
+    ) -> None:
+        """Fourth review: what is checked is what is sent. In an organization
+        with model limits an inline name must match one configuration, and
+        the request, and the stored agent, carry that configuration's name."""
+        from fim_one.web.api.chat import _resolve_llm
+        from fim_one.web.deps import ModelNotAvailableError, refuse_limited_models
+
+        alice, sam, free = (
+            await world.user("alice"),
+            await world.user("sam"),
+            await world.user("free"),
+        )
+        acme = await world.org("Acme", alice, member=sam)
+        await _enable_model_limits(world, acme)
+        small = ModelConfig(
+            id=_id(), name="L3", provider="openai", model_name="llama3", category="llm"
+        )
+        big = ModelConfig(
+            id=_id(), name="L3-70", provider="openai", model_name="llama3:70b", category="llm"
+        )
+        gpt = ModelConfig(
+            id=_id(), name="G", provider="openai", model_name="gpt-4o", category="llm"
+        )
+        await world.add(small, big, gpt)
+        eng = await _unit(world, acme, alice, "Eng")
+        await world.call(
+            "PUT",
+            f"/api/orgs/{acme.id}/model-limits/{big.id}",
+            by=alice,
+            json={"unit_ids": [eng]},
+        )
+        sent_as = {
+            "llama3": "llama3",
+            "llama3:latest": "llama3",
+            "vendora/llama3": "llama3",
+            "llama3:70b/llama3": "llama3",
+            "azure/gpt-4o": "gpt-4o",
+            "GPT-4O": "gpt-4o",
+            "ｇｐｔ－４ｏ": "gpt-4o",
+        }
+        refused = [
+            "llama3:70b",
+            "llama3:70b:latest",
+            "LLAMA3:70B",
+            "gpt-4o/../llama3:70b",
+            "llama3:70b-instruct",
+            "llama3-70b",
+            "mystery",
+        ]
+        for written, canonical in sent_as.items():
+            created = await world.call(
+                "POST",
+                "/api/agents",
+                by=sam,
+                json={"name": "x", "model_config_json": {"model_name": written}},
+            )
+            stored = created.json()["data"]["model_config_json"]
+            assert stored["model_name"] == canonical, written
+            assert stored["provider"] == "openai", written
+            cfg = {"owner_user_id": sam.id, "model_config_json": {"model_name": written}}
+            async with world.factory() as db:
+                await refuse_limited_models(db, cfg, sam.id)
+                llm = await _resolve_llm(cfg, db)
+            assert getattr(llm, "model_id", None) == canonical, written
+        for written in refused:
+            await world.call(
+                "POST",
+                "/api/agents",
+                by=sam,
+                json={"name": "x", "model_config_json": {"model_name": written}},
+                expect=403,
+            )
+            async with world.factory() as db:
+                with pytest.raises(ModelNotAvailableError):
+                    await refuse_limited_models(
+                        db, {"model_config_json": {"model_name": written}}, sam.id
+                    )
+        # Two configurations of one name: ambiguous, so refused.
+        await world.add(
+            ModelConfig(id=_id(), name="G2", provider="openai", model_name="GPT-4o", category="llm")
+        )
+        await world.call(
+            "POST",
+            "/api/agents",
+            by=sam,
+            json={"name": "x", "model_config_json": {"model_name": "gpt-4o"}},
+            expect=403,
+        )
+        # Outside organizations with limits, the settings are left as written.
+        created = await world.call(
+            "POST",
+            "/api/agents",
+            by=free,
+            json={"name": "x", "model_config_json": {"model_name": "vendora/llama3"}},
+        )
+        assert created.json()["data"]["model_config_json"]["model_name"] == "vendora/llama3"
+        cfg = {"owner_user_id": free.id, "model_config_json": {"model_name": "mystery"}}
+        async with world.factory() as db:
+            await refuse_limited_models(db, cfg, free.id)
+            llm = await _resolve_llm(cfg, db)
+        assert getattr(llm, "model_id", None) == "mystery"
+
+    async def test_an_organization_with_the_switch_on_but_no_limit_changes_nothing(
+        self, world: World
+    ) -> None:
+        from fim_one.core.assembly.org_units import model_choice_refused
+
+        alice, sam = await world.user("alice"), await world.user("sam")
+        acme = await world.org("Acme", alice, member=sam)
+        await _enable_model_limits(world, acme)
+        async with world.factory() as db:
+            assert await model_choice_refused(db, {"model_name": "small"}, sam.id) is None
+        await world.call(
+            "POST",
+            "/api/agents",
+            by=sam,
+            json={"name": "x", "model_config_json": {"model_name": "small"}},
+        )
+
 
 # ---------------------------------------------------------------------------
 # Narrow manager roles (review finding P3)
@@ -1344,6 +1577,62 @@ class TestConcurrency:
             assert [r.status_code for r in results] == [200, 200]
             await world.call("POST", f"/api/agents/{a1.id}/unpublish", by=alice)
             await world.call("POST", f"/api/agents/{a2.id}/unpublish", by=bea)
+
+    async def test_a_provider_change_and_a_sign_in_that_links_do_not_deadlock(
+        self, world: World
+    ) -> None:
+        """Third review: changing a provider locks its row and then the
+        organization; a sign-in with a groups claim locks the organization
+        and then links the account, whose foreign key takes KEY SHARE on
+        the provider's row. The provider's lock must not conflict with
+        that (FOR NO KEY UPDATE), or PostgreSQL detects a deadlock."""
+        import asyncio
+
+        if world.backend == "sqlite":
+            pytest.skip("row locks are PostgreSQL only")
+        from fim_one.db.models.identity import ExternalIdentity, IdentityProvider
+        from fim_one.web.api.identity_providers import _load, _lock_provider_org
+        from fim_one.web.api.org_structure import _lock_org
+
+        root = await world.user("root", admin=True)
+        alice, carl = await world.user("alice"), await world.user("carl")
+        acme = await world.org("Acme", alice)
+        provider = IdentityProvider(
+            id=_id(),
+            org_id=acme.id,
+            provider_type="oidc",
+            name="idp",
+            config={"groups_claim": "groups"},
+        )
+        await world.add(provider)
+        async with world.factory() as change, world.factory() as sign_in:
+            # The change (update_identity_provider): the provider's row first ...
+            locked = await _load(provider.id, root, change, for_update=True)
+            # ... while a sign-in already holds the organization's lock.
+            await _lock_org(sign_in, acme.id)
+
+            async def link() -> None:
+                sign_in.add(
+                    ExternalIdentity(user_id=carl.id, provider_id=provider.id, subject="s1")
+                )
+                await sign_in.flush()
+                await sign_in.commit()
+
+            async def then_the_org() -> None:
+                await asyncio.sleep(0.3)
+                await _lock_provider_org(change, locked)
+                await change.commit()
+
+            await asyncio.wait_for(asyncio.gather(link(), then_the_org()), 30)
+        async with world.factory() as db:
+            linked = (
+                await db.execute(
+                    select(func.count(ExternalIdentity.id)).where(
+                        ExternalIdentity.provider_id == provider.id
+                    )
+                )
+            ).scalar_one()
+        assert linked == 1
 
     async def test_a_delete_that_passed_its_check_does_not_drop_a_new_scope(
         self, world: World

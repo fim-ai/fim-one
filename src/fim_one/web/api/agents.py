@@ -418,17 +418,27 @@ def _model_choice(model_config_json: Any) -> tuple[Any, ...]:
     )
 
 
-async def _refuse_limited_model(db: AsyncSession, model_config_json: Any, user_id: str) -> None:
-    """Refuse to select a model an organization of the user limits to other departments."""
-    from fim_one.core.assembly.org_units import model_config_refused, platform_models_selected
+async def _refuse_limited_model(db: AsyncSession, model_config_json: Any, user_id: str) -> Any:
+    """Refuse a model an organization of the user limits to other departments,
+    and, in such an organization, an inline model name that does not match
+    exactly one configuration the platform has; return the settings to store
+    (an inline name replaced by the configuration's own, see
+    :func:`fim_one.core.assembly.org_units.check_model_choice`)."""
+    from fim_one.core.assembly.org_units import UNKNOWN_MODEL, check_model_choice
+    from fim_one.web.deps import UNKNOWN_MODEL_MESSAGE
 
-    for config_id in await platform_models_selected(db, model_config_json):
-        if await model_config_refused(db, config_id, [user_id]):
-            raise AppError(
-                "model_not_available",
-                status_code=403,
-                detail="This model is not available to your department",
-            )
+    choice = await check_model_choice(db, model_config_json, user_id)
+    if choice.refused is not None:
+        raise AppError(
+            "model_not_available",
+            status_code=403,
+            detail=(
+                UNKNOWN_MODEL_MESSAGE
+                if choice.refused == UNKNOWN_MODEL
+                else "This model is not available to your department"
+            ),
+        )
+    return choice.settings
 
 
 async def _validate_model_endpoint(model_config_json: Any) -> None:
@@ -497,7 +507,9 @@ async def create_agent(
     )
     await _validate_model_endpoint(body.model_config_json)
     _check_tuning(body.model_config_json, body.grounding_config)
-    await _refuse_limited_model(db, body.model_config_json, current_user.id)
+    body.model_config_json = await _refuse_limited_model(
+        db, body.model_config_json, current_user.id
+    )
     agent = Agent(
         user_id=current_user.id,
         name=body.name,
@@ -640,7 +652,9 @@ async def _apply_update(
     if "model_config_json" in update_data and _model_choice(
         update_data["model_config_json"]
     ) != _model_choice(agent.model_config_json):
-        await _refuse_limited_model(db, update_data["model_config_json"], current_user.id)
+        update_data["model_config_json"] = await _refuse_limited_model(
+            db, update_data["model_config_json"], current_user.id
+        )
     # Checked when it changes: the settings form sends the whole model config
     # with every save, and a channel that was deleted since must not block
     # saving something else (it is skipped at send time).
@@ -1177,9 +1191,10 @@ async def copy_agent_to_org(
             detail="The agent is already published to this organization.",
         )
     await _refuse_shared_custom_endpoint(db, source.model_config_json)
-    await _refuse_limited_model(db, source.model_config_json, current_user.id)
+    copied_settings = await _refuse_limited_model(db, source.model_config_json, current_user.id)
 
     copied = _copy_of(source, current_user.id, body.name or source.name)
+    copied.model_config_json = copied_settings
     await _drop_foreign_channels(db, copied, body.org_id)
     db.add(copied)
     await record_resource(
