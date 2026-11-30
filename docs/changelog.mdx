@@ -191,6 +191,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 - **A subscription gives access only while you could still subscribe.** A subscription to an agent, skill, workflow, connector or MCP server stops working when its owner publishes it to an organization you are not in, or when you leave the organization, as it already did on unpublishing and for a department outside its limit. Subscriptions kept from before are ignored rather than deleted, and listed under your subscriptions without the name of a resource you can no longer see.
 
+- **Subscribing to a skill or a workflow brings along only what you could subscribe to yourself.** A resource the solution names is subscribed with it only when the solution's author can use it and it is shared with you (in the Market or an organization of yours, within your department). Anything else it names is reported as a count, with no name, address or other detail, and gives no access. Saving a skill that references a resource you cannot use is refused.
+
 ### Fixed
 
 - **A long tool result that cannot be saved to the workspace no longer fails the call.** The model is shown the start of the result, with a note that the rest could not be saved; a result saved to the workspace is cut at `WORKSPACE_OFFLOAD_MAX_CHARS`.

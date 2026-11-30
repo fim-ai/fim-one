@@ -57,6 +57,19 @@ async def is_feature_enabled(db: AsyncSession, key: str) -> bool:
     return raw.strip().lower() == "true"
 
 
+async def resource_module_enabled(db: AsyncSession, resource_type: str) -> bool:
+    """False when *resource_type* belongs to a module that is switched off.
+
+    Listing, subscribing and pulling a resource in as a dependency all ask
+    here: a shelved module's rows are unreachable by every one of them.
+    """
+    if resource_type == "skill":
+        return await is_feature_enabled(db, SETTING_FEATURE_SKILLS)
+    if resource_type == "workflow":
+        return await is_feature_enabled(db, SETTING_FEATURE_WORKFLOWS)
+    return True
+
+
 async def are_features_enabled(db: AsyncSession) -> dict[str, bool]:
     """Read every module flag at once — shaped for the frontend bootstrap.
 

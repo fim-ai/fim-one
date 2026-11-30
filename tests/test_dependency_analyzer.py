@@ -280,7 +280,7 @@ class TestDependencyManifest:
 
     def test_to_dict_empty(self) -> None:
         d = DependencyManifest().to_dict()
-        assert d == {"content_deps": [], "connection_deps": []}
+        assert d == {"content_deps": [], "connection_deps": [], "unavailable": 0}
 
 
 # ---------------------------------------------------------------------------
