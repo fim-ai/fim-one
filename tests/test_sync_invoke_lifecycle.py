@@ -502,3 +502,53 @@ class TestAWorkflowRunWhoseCallerGoesAway:
         [run] = await _runs()
         assert run.status == "completed"
 
+
+# ---------------------------------------------------------------------------
+# A refused call leaves nothing behind
+# ---------------------------------------------------------------------------
+
+
+class TestACallRefusedForABlockedWord:
+    @pytest.mark.parametrize("mode", ["react", "dag", "auto"])
+    async def test_it_leaves_no_conversation(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        mode: str,
+    ) -> None:
+        agent = await usage.agent(alice, execution_mode=mode, mcp_enabled=True)
+        key = await _key(usage, alice)
+        tool = await _mcp_tool(usage, key)
+        await usage.add(SensitiveWord(word="forbiddenword", is_active=True))
+        calls = provider.calls
+
+        refused = await usage.call(
+            "POST",
+            f"/api/v1/agents/{agent.id}/invoke",
+            json={"input": "tell me about ForbiddenWord"},
+            headers=key,
+            expect=400,
+        )
+        assert refused.json()["error_code"] == "sensitive_word_blocked"
+        for path in ("stream", "async"):
+            again = await usage.call(
+                "POST",
+                f"/api/v1/agents/{agent.id}/invoke/{path}",
+                json={"input": "forbiddenword"},
+                headers=key,
+                expect=400,
+            )
+            assert again.json()["error_code"] == "sensitive_word_blocked"
+        message = _mcp_call(tool)
+        message["params"]["arguments"] = {"input": "x forbiddenword y"}
+        called = await usage.call("POST", "/api/mcp", json=message, headers=key)
+        result = called.json()["result"]
+        assert result["isError"] is True
+        assert "sensitive_word_blocked" in result["content"][0]["text"]
+
+        async with create_session() as db:
+            left = (await db.execute(select(Conversation.title))).scalars().all()
+        assert left == []
+        assert await _records() == []
+        assert provider.calls == calls

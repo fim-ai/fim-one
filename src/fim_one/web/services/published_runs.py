@@ -220,6 +220,8 @@ async def start_agent_turn(
 
     principal = caller.principal
     check_input(query)
+    # Before a conversation is made for the call: its title is the message.
+    await chat._refuse_sensitive_words(query)
     if conversation_id is not None:
         bound_agent, conversation_mode = await _conversation_of(
             conversation_id, principal.user_id
