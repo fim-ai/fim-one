@@ -397,6 +397,24 @@ async def _handle_login(
                 .limit(1)
             )
             matched = email_result.scalars().first()
+            if matched is not None and await provider_holding(db, matched) is not None:
+                # The account signs in through its configured provider only;
+                # a social sign-in is a way in that provider cannot close.
+                refused = (matched.id, matched.username, matched.email)
+                await audit.record_login(
+                    user_id=refused[0],
+                    username=refused[1],
+                    email=refused[2],
+                    success=False,
+                    method=method,
+                    failure_reason="account_held_by_provider",
+                    db=db,
+                )
+                await db.commit()
+                return RedirectResponse(
+                    url=f"{frontend_url}/auth/callback?error=account_held_by_provider",
+                    status_code=302,
+                )
             if matched is not None:
                 user = matched
 

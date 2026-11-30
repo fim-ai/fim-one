@@ -7,6 +7,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 import jwt
 import pyotp
+import pytest
 from sqlalchemy import select
 
 from fim_one.db.models import EmailVerification, User
@@ -15,6 +16,8 @@ from fim_one.web.auth import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
     ALGORITHM,
     SECRET_KEY,
+    hash_password,
+    hash_refresh_token,
     held_by_provider,
     start_session,
 )
@@ -115,12 +118,51 @@ class TestAProviderSessionIsNotRenewed:
             assert left > timedelta(days=6)
 
 
-class TestAnAccountAProviderHolds:
-    async def _held(self, stage: Stage) -> tuple[User, dict[str, str]]:  # noqa: F811
-        tokens = _signed_in(await stage.oidc_sign_in())
-        return await _ada(stage), tokens
+async def _code(stage: Stage, email: str, purpose: str) -> None:  # noqa: F811
+    await stage.world.add(
+        EmailVerification(email=email, code="424242", purpose=purpose,
+                          expires_at=datetime.now(UTC) + timedelta(minutes=5))
+    )
 
-    async def test_sets_no_password_without_the_emailed_code(self, stage: Stage) -> None:  # noqa: F811
+
+def _legacy_refresh_token(user: User) -> str:
+    """A refresh token as issued before tokens said how their session started."""
+    return jwt.encode(
+        {"sub": user.id, "email": user.email, "type": "refresh",
+         "exp": datetime.now(UTC) + timedelta(days=7), "jti": "old"},
+        SECRET_KEY, algorithm=ALGORITHM,
+    )
+
+
+async def _store_refresh(world: World, user: User, token: str) -> None:  # noqa: F811
+    async with world.factory() as db:
+        row = await db.get(User, user.id)
+        assert row is not None
+        row.refresh_token = hash_refresh_token(token)
+        row.refresh_token_expires_at = datetime.now(UTC) + timedelta(days=7)
+        await db.commit()
+
+
+class TestAnAccountAProviderHolds:
+    """No password, every link to a configured provider: it signs in through
+    that provider only, and leaves only when whoever manages the provider
+    removes the link."""
+
+    async def _held(self, stage: Stage, *, proven: bool = False) -> tuple[User, dict[str, str]]:  # noqa: F811
+        if proven:
+            # Trusted for addresses: the account's address counts as proven.
+            await stage.set(stage.oidc, email_trusted=True)
+            stage.idp.claims.update(email_verified=True)
+        tokens = _signed_in(await stage.oidc_sign_in())
+        ada = await _ada(stage)
+        assert ada.email_verified is proven and ada.password_hash is None
+        return ada, tokens
+
+    async def _unchanged(self, stage: Stage, ada: User) -> None:  # noqa: F811
+        assert await stage.links() == [(stage.oidc.id, "kc-1001", ada.id)]
+        assert (await _ada(stage)).password_hash is None
+
+    async def test_sets_no_password(self, stage: Stage) -> None:  # noqa: F811
         ada, tokens = await self._held(stage)
 
         refused = await stage.world.call(
@@ -132,7 +174,7 @@ class TestAnAccountAProviderHolds:
         )
 
         assert refused.json()["error_code"] == "account_held_by_provider"
-        assert (await _ada(stage)).password_hash is None
+        await self._unchanged(stage, ada)
 
     async def test_does_not_remove_the_providers_link(self, stage: Stage) -> None:  # noqa: F811
         ada, tokens = await self._held(stage)
@@ -141,8 +183,8 @@ class TestAnAccountAProviderHolds:
             "DELETE", f"/api/auth/oauth-bindings/{stage.oidc.id}", headers=_bearer(tokens), expect=403
         )
 
-        assert refused.json()["error_code"] == "account_held_by_provider"
-        assert await stage.links() == [(stage.oidc.id, "kc-1001", ada.id)]
+        assert refused.json()["error_code"] == "identity_link_managed"
+        await self._unchanged(stage, ada)
 
     async def test_links_no_social_sign_in(self, stage: Stage) -> None:  # noqa: F811
         from fim_one.web.api.oauth import _handle_bind
@@ -156,53 +198,201 @@ class TestAnAccountAProviderHolds:
             )
 
         assert "bind_error=held_by_provider" in response.headers["location"]
-        assert await stage.links() == [(stage.oidc.id, "kc-1001", ada.id)]
+        await self._unchanged(stage, ada)
 
-    async def test_with_a_password_set_by_emailed_code_is_its_holders(self, stage: Stage) -> None:  # noqa: F811
-        # Trusted for addresses: the first proof by code does not reset the account.
-        await stage.set(stage.oidc, email_trusted=True)
-        ada, tokens = await self._held(stage)
+    async def test_is_not_matched_by_address_to_a_social_sign_in(self, stage: Stage) -> None:  # noqa: F811
+        from fim_one.web.api.oauth import _handle_login
+
+        ada, _ = await self._held(stage, proven=True)
+        info = OAuthUserInfo(provider="github", id="gh-ada", username="ada", email=ada.email,
+                             display_name="Ada", email_verified=True)
+        async with stage.world.factory() as db:
+            response = await _handle_login(db, info, "github", "http://frontend")
+
+        assert response.headers["location"].endswith("/auth/callback?error=account_held_by_provider")
+        await self._unchanged(stage, ada)
+        last = (await stage.world.logins())[-1]
+        assert (last.user_id, last.method, last.success, last.failure_reason) == (
+            ada.id, "oauth:github", False, "account_held_by_provider")
+
+    @pytest.mark.parametrize("proven", [True, False])
+    async def test_does_not_sign_in_with_an_emailed_code(self, stage: Stage, proven: bool) -> None:  # noqa: F811
+        ada, _ = await self._held(stage, proven=proven)
+        await _code(stage, ada.email, "login")
+
+        refused = await stage.world.call(
+            "POST", "/api/auth/login-with-code", json={"email": ada.email, "code": "424242"}, expect=403
+        )
+
+        assert refused.json()["error_code"] == "account_held_by_provider"
+        await self._unchanged(stage, ada)
+        assert (await _ada(stage)).email_verified is proven
+        last = (await stage.world.logins())[-1]
+        assert (last.method, last.success, last.failure_reason) == (
+            "email_code", False, "account_held_by_provider")
+
+    @pytest.mark.parametrize("proven", [True, False])
+    async def test_gets_no_password_through_forgot_password(self, stage: Stage, proven: bool) -> None:  # noqa: F811
+        ada, _ = await self._held(stage, proven=proven)
+        await _code(stage, ada.email, "reset_password")
+
+        refused = await stage.world.call(
+            "POST", "/api/auth/verify-forgot-code", json={"email": ada.email, "code": "424242"}, expect=403
+        )
+
+        assert refused.json()["error_code"] == "account_held_by_provider"
+        await self._unchanged(stage, ada)
+
+    async def test_nor_with_a_reset_token_from_before(self, stage: Stage) -> None:  # noqa: F811
+        ada, _ = await self._held(stage, proven=True)
         await stage.world.add(
             EmailVerification(email=ada.email, code="424242", purpose="reset_password",
-                              expires_at=datetime.now(UTC) + timedelta(minutes=5))
-        )
-        token = (
-            await stage.world.call(
-                "POST", "/api/auth/verify-forgot-code", json={"email": ada.email, "code": "424242"}
-            )
-        ).json()["data"]["reset_token"]
-        await stage.world.call(
-            "POST",
-            "/api/auth/forgot-password",
-            json={"email": ada.email, "reset_token": token, "new_password": "holders-new-password"},
+                              expires_at=datetime.now(UTC) + timedelta(minutes=5),
+                              verified_at=datetime.now(UTC), reset_token="0b5e6c1e-7f8e-4b62-9f0e-2f2f2f2f2f2f")
         )
 
-        signed_in = (
-            await stage.world.call(
-                "POST", "/api/auth/login", json={"email": ada.email, "password": "holders-new-password"}
-            )
+        refused = await stage.world.call(
+            "POST", "/api/auth/forgot-password", expect=403,
+            json={"email": ada.email, "reset_token": "0b5e6c1e-7f8e-4b62-9f0e-2f2f2f2f2f2f", "new_password": "My-own-pass-123"},
+        )
+
+        assert refused.json()["error_code"] == "account_held_by_provider"
+        await self._unchanged(stage, ada)
+
+    async def test_nor_with_a_code_asked_for_while_signed_in(self, stage: Stage) -> None:  # noqa: F811
+        ada, tokens = await self._held(stage, proven=True)
+
+        asked = await stage.world.call(
+            "POST", "/api/auth/send-reset-code", headers=_bearer(tokens), json={}, expect=(403, 503)
+        )
+        await _code(stage, ada.email, "reset_password")
+        refused = await stage.world.call(
+            "POST", "/api/auth/reset-password", headers=_bearer(tokens), expect=403,
+            json={"code": "424242", "new_password": "My-own-pass-123"},
+        )
+
+        assert asked.status_code == 503 or asked.json()["error_code"] == "account_held_by_provider"
+        assert refused.json()["error_code"] == "account_held_by_provider"
+        await self._unchanged(stage, ada)
+
+    async def test_has_no_session_renewed_whatever_the_token_says(self, stage: Stage) -> None:  # noqa: F811
+        ada, _ = await self._held(stage)
+        old = _legacy_refresh_token(ada)
+        await _store_refresh(stage.world, ada, old)
+
+        refused = await stage.world.call(
+            "POST", "/api/auth/refresh", json={"refresh_token": old}, expect=401
+        )
+
+        assert refused.json()["error_code"] == "sso_session_ended"
+
+    async def test_a_password_account_keeps_a_session_from_before(self, stage: Stage) -> None:  # noqa: F811
+        bob = await stage.world.user("bob", password="correct horse battery")
+        old = _legacy_refresh_token(bob)
+        await _store_refresh(stage.world, bob, old)
+
+        renewed = (
+            await stage.world.call("POST", "/api/auth/refresh", json={"refresh_token": old})
         ).json()
-        await stage.world.call(
-            "DELETE", f"/api/auth/oauth-bindings/{stage.oidc.id}", headers=_bearer(signed_in)
+        again = await stage.world.call(
+            "POST", "/api/auth/refresh", json={"refresh_token": renewed["refresh_token"]}
         )
 
-        assert await stage.links() == []
+        assert again.json()["access_token"]
 
 
-class TestAnAccountThatOnlyLinkedAProvider:
-    async def test_with_a_password_removes_the_link_as_before(self, stage: Stage) -> None:  # noqa: F811
+class TestALinkToAConfiguredProvider:
+    """Removed by whoever manages the provider, never by the account, with or
+    without a password, and not by the first proof of the address."""
+
+    async def _linked_with_password(self, stage: Stage) -> tuple[User, dict[str, str]]:  # noqa: F811
         await stage.set(stage.oidc, email_trusted=True)
         local = await stage.world.user("lin", password="correct horse battery")
         stage.idp.claims.update(email=local.email, email_verified=True)
-
         tokens = _signed_in(await stage.oidc_sign_in())
-        await stage.world.call(
-            "DELETE", f"/api/auth/oauth-bindings/{stage.oidc.id}", headers=_bearer(tokens)
+        assert await stage.links() == [(stage.oidc.id, "kc-1001", local.id)]
+        return local, tokens
+
+    async def test_an_account_with_a_password_does_not_remove_it(self, stage: Stage) -> None:  # noqa: F811
+        local, _ = await self._linked_with_password(stage)
+        signed_in = (
+            await stage.world.call(
+                "POST", "/api/auth/login",
+                json={"email": local.email, "password": "correct horse battery"},
+            )
+        ).json()
+
+        refused = await stage.world.call(
+            "DELETE", f"/api/auth/oauth-bindings/{stage.oidc.id}", headers=_bearer(signed_in),
+            expect=403,
         )
 
-        assert await stage.links() == []
+        assert refused.json()["error_code"] == "identity_link_managed"
+        assert len(await stage.links()) == 1
 
-    async def test_with_a_social_sign_in_sets_a_password_as_before(self, stage: Stage) -> None:  # noqa: F811
+    async def test_a_social_link_is_removed_as_before(self, stage: Stage) -> None:  # noqa: F811
+        local, _ = await self._linked_with_password(stage)
+        async with stage.world.factory() as db:
+            github = await ensure_builtin_provider(db, "github")
+            link_identity(db, user_id=local.id, provider=github, subject="gh-lin", source="bind")
+            await db.commit()
+
+        await stage.world.call("DELETE", "/api/auth/oauth-bindings/github", by=local)
+
+        assert await stage.links() == [(stage.oidc.id, "kc-1001", local.id)]
+
+    async def test_the_first_proof_of_the_address_keeps_it(self, stage: Stage) -> None:  # noqa: F811
+        """An organization provider's account an administrator gave a password:
+        the address is unproven, the account is not held."""
+        _signed_in(await stage.cas_sign_in())
+        ((_, subject, created),) = await stage.links()
+        async with stage.world.factory() as db:
+            row = await db.get(User, created)
+            assert row is not None and row.email_verified is False
+            row.password_hash = hash_password("set by an administrator")
+            github = await ensure_builtin_provider(db, "github")
+            link_identity(db, user_id=created, provider=github, subject="gh-ada", source="bind")
+            await db.commit()
+            email = row.email
+        await _code(stage, email, "reset_password")
+        token = (
+            await stage.world.call(
+                "POST", "/api/auth/verify-forgot-code", json={"email": email, "code": "424242"}
+            )
+        ).json()["data"]["reset_token"]
+
+        await stage.world.call(
+            "POST", "/api/auth/forgot-password",
+            json={"email": email, "reset_token": token, "new_password": "holders-new-password"},
+        )
+
+        # The social link went with the other earlier ways in; the provider's stayed.
+        assert await stage.links() == [(stage.campus.id, subject, created)]
+        assert (await stage.world.get(User, created)).email_verified is True
+
+    async def test_a_code_sign_in_that_would_leave_only_the_link_is_refused(self, stage: Stage) -> None:  # noqa: F811
+        """The first proof by a sign-in code closes the password. What would
+        be left is an account the provider holds, so nothing is changed."""
+        _signed_in(await stage.cas_sign_in())
+        ((_, subject, created),) = await stage.links()
+        async with stage.world.factory() as db:
+            row = await db.get(User, created)
+            assert row is not None
+            row.password_hash = hash_password("set by an administrator")
+            await db.commit()
+            email = row.email
+        await _code(stage, email, "login")
+
+        refused = await stage.world.call(
+            "POST", "/api/auth/login-with-code", json={"email": email, "code": "424242"}, expect=403
+        )
+
+        assert refused.json()["error_code"] == "account_held_by_provider"
+        after = await stage.world.get(User, created)
+        assert after.password_hash is not None and after.email_verified is False
+        assert await stage.links() == [(stage.campus.id, subject, created)]
+
+    async def test_an_account_with_a_social_sign_in_sets_a_password_as_before(self, stage: Stage) -> None:  # noqa: F811
         await stage.set(stage.oidc, email_trusted=True)
         social = await stage.world.user("lin")
         stage.idp.claims.update(email=social.email, email_verified=True)

@@ -176,7 +176,7 @@
     "bindErrorAlreadyBound": "This OAuth account is already bound to another user.",
     "bindErrorAlreadyConnected": "You already have a connection for this provider.",
     "bindErrorFeishuEmailRequired": "Your Feishu account has no verified email. Please add one in Feishu settings before linking.",
-    "bindErrorHeldByProvider": "This account signs in through your organization's identity provider. Set a password with Forgot password on the sign-in page before connecting another sign-in.",
+    "bindErrorHeldByProvider": "This account signs in through your organization's identity provider only, so no other sign-in can be connected to it.",
     "bindErrorTimeout": "The provider took too long to respond. Please try again.",
     "bindErrorGeneric": "Failed to connect account: {error}",
 

@@ -138,12 +138,14 @@ async def provider_holding(db: AsyncSession, user: User) -> ExternalIdentity | N
     An account is held when the only ways into it are providers an
     administrator configured (OIDC, CAS, LDAP): it has no local password and
     no link to a built-in social sign-in. That is what a provider's first
-    sign-in creates, and what stays true until the holder sets a password
-    through a code sent to the account's address. The provider is then the
-    one that says whether the person may still sign in, so a held account
-    does not give itself another way in (a password without the emailed
-    code, a social sign-in) and does not remove the provider's link; an
-    administrator who manages the provider removes the link.
+    sign-in creates. The provider is the one that says whether the person
+    may still sign in, so a held account signs in through it only: no
+    emailed sign-in code, no password by emailed code or by the
+    password-less shortcut, no social sign-in linked or matched by address,
+    and no session renewed. It stops being held when whoever manages the
+    provider removes the link, or when an administrator sets a password for
+    it. (A link to a configured provider is never removed by the account,
+    held or not; see ``unbind_oauth``.)
 
     ``None`` for an account that is not held: one with a password, with a
     social sign-in, or with no link at all.

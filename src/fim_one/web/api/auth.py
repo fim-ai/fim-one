@@ -43,6 +43,7 @@ from fim_one.web.api.admin import (
 from fim_one.web.api.admin_utils import get_setting
 from fim_one.web.services.address_claim import notice_for_display
 from fim_one.web.services.default_plan import get_default_plan_id
+from fim_one.web.services.identity import provider_holding
 from fim_one.web.services.verification_codes import (
     check_emailed_code,
     window_seconds_left,
@@ -86,6 +87,7 @@ from fim_one.db.models.eval import EvalCase, EvalDataset, EvalRun
 from fim_one.db.models.knowledge_base import KnowledgeBase
 from fim_one.db.models.model_config import ModelConfig
 from fim_one.db.models.identity import (
+    CONFIGURED_PROVIDER_TYPES,
     ExternalIdentity,
     IdentityProvider,
     builtin_provider_id,
@@ -385,9 +387,10 @@ async def _first_proof_of_address(
     * the password, unless this request is replacing it (*keep_password*);
       the holder sets a new one;
     * the refresh token and every access token issued so far;
-    * the second factor and the linked provider sign-ins, which were
+    * the second factor and the linked social sign-ins, which were
       enrolled by whoever held the account before; the holder enrolls and
-      links them again;
+      links them again. A link to a provider an administrator configured
+      (OIDC, CAS, LDAP) is kept;
     * API keys created so far are deactivated; the holder turns each back
       on in Settings.
 
@@ -475,7 +478,14 @@ async def _first_proof_of_address(
                 IdentityProvider.name,
             )
             .join(IdentityProvider, IdentityProvider.id == ExternalIdentity.provider_id)
-            .where(ExternalIdentity.user_id == user.id, ExternalIdentity.linked_at <= now)
+            .where(
+                ExternalIdentity.user_id == user.id,
+                ExternalIdentity.linked_at <= now,
+                # A link to a provider an administrator configured stays:
+                # it is how that provider's deactivation reaches the
+                # account, and only whoever manages the provider removes it.
+                IdentityProvider.provider_type.not_in(CONFIGURED_PROVIDER_TYPES),
+            )
         )
     ).all()
     # A built-in provider is named by its type, a configured one by its name.
@@ -950,6 +960,10 @@ async def login_with_code(
     if not user.is_active:
         await _record_login(db, request, user, method="email_code", success=False, failure_reason="account_disabled")
         raise AppError("account_disabled", status_code=403)
+    if await provider_holding(db, user) is not None:
+        # Said only to whoever holds a code mailed to the account's address.
+        await _record_login(db, request, user, method="email_code", success=False, failure_reason="account_held_by_provider")
+        raise AppError("account_held_by_provider", status_code=403)
 
     # The address is proven: earlier failed password attempts are forgotten.
     await clear_password_failures(db, user_id=user.id)
@@ -957,6 +971,16 @@ async def login_with_code(
     if not user.email_verified:
         await _first_proof_of_address(db, user, keep_password=False, issues_session=True)
         db.expire(user, ["oauth_bindings"])
+        if await provider_holding(db, user) is not None:
+            # With its password closed, what is left of the account is the
+            # provider's link: nothing above is kept.
+            held_id = user.id
+            await db.rollback()
+            await _record_login(
+                db, request, await db.get(User, held_id), method="email_code",
+                success=False, failure_reason="account_held_by_provider",
+            )
+            raise AppError("account_held_by_provider", status_code=403)
 
     # 2FA check, same as /login: the email code replaces the password, not
     # the second factor.
@@ -1014,8 +1038,11 @@ async def refresh_token(
         raise AppError("refresh_token_expired", status_code=401)
 
     renewed = str(payload.get("method") or "unknown")
-    if held_by_provider(renewed):
-        # Only the provider knows whether this person may still sign in.
+    # Only the provider knows whether this person may still sign in. A token
+    # that does not say so (issued before tokens named how their session
+    # started) is still not renewed for an account whose only way in is a
+    # provider: no session of such an account started anywhere else.
+    if held_by_provider(renewed) or await provider_holding(db, user) is not None:
         raise AppError("sso_session_ended", status_code=401)
 
     # Token rotation: issue new pair
@@ -1673,11 +1700,8 @@ async def set_password(
     user = result.scalar_one()
     if user.password_hash is not None:
         raise AppError("password_already_set")
-    from fim_one.web.services.identity import provider_holding
-
     if await provider_holding(db, user) is not None:
-        # A password is a way in the provider cannot close; the holder gets
-        # one through a code sent to the account's address.
+        # A password is a way in the provider cannot close.
         raise AppError("account_held_by_provider", status_code=403)
     user.password_hash = await hash_password_async(body.new_password)
     await record_account(db, user, actions.AUTH_PASSWORD_SET)
@@ -1704,6 +1728,8 @@ async def send_reset_code(
 
     if not current_user.email:
         raise AppError("email_not_set", status_code=400)
+    if await provider_holding(db, current_user) is not None:
+        raise AppError("account_held_by_provider", status_code=403)
     await _admit_code_send(
         db, request, address=current_user.email, purpose="reset_password",
         signed_in_user_id=current_user.id,
@@ -1737,6 +1763,8 @@ async def reset_password(
     """Reset password using OTP verification (authenticated users who forgot their password)."""
     if not current_user.email:
         raise AppError("email_not_set", status_code=400)
+    if await provider_holding(db, current_user) is not None:
+        raise AppError("account_held_by_provider", status_code=403)
 
     # Find the latest unexpired, unverified code for this email+purpose
     verif_result = await db.execute(
@@ -1851,6 +1879,12 @@ async def verify_forgot_code(
     if not user.is_active:
         await db.rollback()
         raise AppError("account_disabled", status_code=403)
+    if await provider_holding(db, user) is not None:
+        # Said only to whoever holds a code mailed to the account's address.
+        # The code is spent: it does not become a reset token.
+        verif.reset_token = None
+        await db.commit()
+        raise AppError("account_held_by_provider", status_code=403)
     await db.commit()
 
     return ApiResponse(data={"reset_token": reset_token})
@@ -1892,6 +1926,8 @@ async def forgot_password(
         raise AppError("verification_code_expired")
     if not user.is_active:
         raise AppError("account_disabled", status_code=403)
+    if await provider_holding(db, user) is not None:
+        raise AppError("account_held_by_provider", status_code=403)
 
     if not user.email_verified:
         await _first_proof_of_address(db, user, keep_password=True, issues_session=False)
@@ -1941,12 +1977,13 @@ async def unbind_oauth(
     )
     binding_count = binding_count_result.scalar_one()
 
-    from fim_one.web.services.identity import provider_holding, remove_legacy_bindings
+    from fim_one.web.services.identity import remove_legacy_bindings
 
-    if await provider_holding(db, user) is not None:
-        # The link is how the provider's deactivation reaches the account;
-        # an administrator who manages the provider removes it.
-        raise AppError("account_held_by_provider", status_code=403)
+    if binding.provider_type in CONFIGURED_PROVIDER_TYPES:
+        # The link is how the provider's deactivation reaches the account,
+        # with or without a password; whoever manages the provider removes
+        # it (``DELETE /api/identity-providers/{id}/links/{user_id}``).
+        raise AppError("identity_link_managed", status_code=403)
     has_password = user.password_hash is not None
     if not has_password and binding_count <= 1:
         raise AppError("cannot_unbind_only_login")
