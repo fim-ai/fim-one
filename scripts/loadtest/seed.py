@@ -154,6 +154,11 @@ async def seed_rows(scale: float) -> None:
     from fim_one.web.auth import hash_password
 
     v = {k: (max(1, int(n * scale)) if k not in ("msgs_per_conv",) else n) for k, n in BASE.items()}
+    if v["users"] <= BENCH_USERS:
+        sys.exit(
+            f"--scale {scale} leaves {v['users']} users, and {BENCH_USERS} of them are bench users: "
+            f"use a scale above {BENCH_USERS / BASE['users']}"
+        )
     engine = get_engine()
     async with engine.connect() as conn:
         foreign = (
