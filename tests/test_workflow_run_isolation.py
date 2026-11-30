@@ -10,7 +10,8 @@ Users in these tests:
 
 - ``author``      owns the workflow (org-shared, published to org ``O1``)
 - ``member``      same org, subscribed to the workflow
-- ``market_sub``  another org, subscribed through the Market
+- ``market_sub``  subscribed too, and also in another org (a subscription
+  only holds in an organization its holder belongs to)
 - ``colleague``   same org, not subscribed
 - ``stranger``    another org, not subscribed
 """
@@ -36,7 +37,6 @@ from fim_one.db.models.user import User
 from fim_one.db.models.workflow import Workflow, WorkflowRun, WorkflowVersion
 from fim_one.web.api import workflows as wf_api
 from fim_one.web.exceptions import AppError
-from fim_one.web.platform import MARKET_ORG_ID
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -120,6 +120,7 @@ async def world(session: AsyncSession) -> World:
     author = await _user(session, o1.id)
     member = await _user(session, o1.id)
     market_sub = await _user(session, o2.id)
+    session.add(OrgMembership(org_id=o1.id, user_id=market_sub.id, role="member"))
     colleague = await _user(session, o1.id)
     stranger = await _user(session, o2.id)
 
@@ -134,7 +135,7 @@ async def world(session: AsyncSession) -> World:
     session.add(wf)
     await session.flush()
     _subscribe(session, member, wf, o1.id)
-    _subscribe(session, market_sub, wf, MARKET_ORG_ID)
+    _subscribe(session, market_sub, wf, o1.id)
 
     runs = {
         "author": _run(wf, author, "completed", 100),

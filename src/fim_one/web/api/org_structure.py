@@ -1270,7 +1270,12 @@ async def delete_role(
 ) -> ApiResponse:
     """Delete a role no member holds (409 ``org_role_in_use`` otherwise)."""
     actor = await require_org_permission(org_id, current_user, db, perms.ROLES_MANAGE)
+    # Giving a member a role takes the same lock: without it a role handed
+    # out while this request counts its holders is deleted under the member,
+    # who is left with no role and no error.
+    await _lock_org(db, org_id)
     role = await _role(db, org_id, role_id)
+    await db.refresh(role)
     _checked_points(await org_permissions_of(actor, db), list(role.permissions or []))
     in_use = (
         await db.execute(

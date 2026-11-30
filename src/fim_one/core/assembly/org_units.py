@@ -54,6 +54,7 @@ __all__ = [
     "limits_models",
     "model_choice_refused",
     "model_scope_clause",
+    "narrowing_org_ids",
     "resource_scope_clause",
     "resource_type_of",
 ]
@@ -246,6 +247,28 @@ def _model_key(name: str) -> str:
     if key.endswith(":latest"):
         key = key[: -len(":latest")].strip()
     return key
+
+
+async def narrowing_org_ids(db: AsyncSession, user_id: str) -> set[str]:
+    """The organizations of *user_id* that may narrow what the user can use.
+
+    Anyone can create an organization and add anyone to it, so belonging to
+    one gives it no say over what the member already has. An organization
+    takes something away from its members (a platform model, a Market
+    skill) only once a platform administrator has switched that on for it
+    (``organizations.model_limits_enabled``).
+    """
+    from fim_one.db.models.organization import Organization, OrgMembership
+
+    rows = await db.execute(
+        select(OrgMembership.org_id)
+        .join(Organization, Organization.id == OrgMembership.org_id)
+        .where(
+            OrgMembership.user_id == user_id,
+            Organization.model_limits_enabled == True,  # noqa: E712
+        )
+    )
+    return set(rows.scalars().all())
 
 
 async def limits_models(db: AsyncSession, user_id: str) -> bool:

@@ -26,6 +26,7 @@ import fim_one.db.models  # noqa: F401
 from fim_one.db.base import Base
 from fim_one.db.models.connector import Connector
 from fim_one.db.models.connector_credential import ConnectorCredential
+from fim_one.db.models.organization import OrgMembership
 from fim_one.db.models.resource_subscription import ResourceSubscription
 from fim_one.web.api import connectors as api
 from fim_one.web.exceptions import AppError
@@ -74,6 +75,8 @@ async def _shared_connector(db: AsyncSession) -> str:
             org_id=ORG,
         )
     )
+    # A subscription holds while its holder belongs to the organization.
+    db.add(OrgMembership(org_id=ORG, user_id=SUBSCRIBER, role="member"))
     db.add(
         ResourceSubscription(
             user_id=SUBSCRIBER,

@@ -75,6 +75,10 @@ export function OrgSkillsSheet({ open, onClose, org }: OrgSkillsSheetProps) {
           ) : items.length === 0 ? (
             <p className="py-6 text-center text-sm text-muted-foreground">{t("empty")}</p>
           ) : (
+            <>
+            {items.some((i) => i.switchable === false) && (
+              <p className="pt-3 text-sm text-amber-600 dark:text-amber-400">{t("marketLocked")}</p>
+            )}
             <ul className="divide-y divide-border/60">
               {items.map((item) => (
                 <li key={item.id} className="flex items-center gap-3 py-3">
@@ -97,13 +101,14 @@ export function OrgSkillsSheet({ open, onClose, org }: OrgSkillsSheetProps) {
                   {savingId === item.id && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
                   <Switch
                     checked={item.enabled}
-                    disabled={savingId === item.id}
+                    disabled={savingId === item.id || item.switchable === false}
                     aria-label={t("switchLabel", { name: item.name })}
                     onCheckedChange={(v) => toggle(item, v)}
                   />
                 </li>
               ))}
             </ul>
+            </>
           )}
         </div>
       </SheetContent>

@@ -215,6 +215,49 @@ def _package_values(package: SkillPackage, manifest: list[dict[str, Any]]) -> di
     }
 
 
+async def _check_resource_refs(
+    db: AsyncSession,
+    user_id: str,
+    refs: list[dict[str, Any]] | None,
+    *,
+    stored: list[dict[str, Any]] | None = None,
+) -> None:
+    """Refuse a reference to a resource the skill's owner cannot use.
+
+    The same condition as binding a resource to an agent
+    (``usable_reference_ids``): the owner's own, or one they are subscribed
+    to while it is shared with them. References the skill already *stored*
+    are not asked again, so a skill whose resource has since gone can still
+    be edited; such a reference is ignored wherever dependencies are read.
+    Raises 403 ``skill_reference_denied`` without saying which or why.
+    """
+    from fim_one.core.assembly.visibility import ResourceKind, usable_reference_ids
+    from fim_one.web.dependency_analyzer import SKILL_REF_TYPES
+
+    def _ids(items: list[dict[str, Any]] | None) -> dict[str, set[str]]:
+        found: dict[str, set[str]] = {}
+        for ref in items or []:
+            if not isinstance(ref, dict):
+                continue
+            ref_type, ref_id = ref.get("type"), ref.get("id")
+            if ref_type in SKILL_REF_TYPES and isinstance(ref_id, str) and ref_id:
+                found.setdefault(ref_type, set()).add(ref_id)
+        return found
+
+    known = _ids(stored)
+    for ref_type, ids in _ids(refs).items():
+        asked = sorted(ids - known.get(ref_type, set()))
+        if not asked:
+            continue
+        usable = await usable_reference_ids(db, ResourceKind(ref_type), user_id, asked)
+        if usable != set(asked):
+            raise AppError(
+                "skill_reference_denied",
+                status_code=403,
+                detail="A referenced resource was not found or is not available to you",
+            )
+
+
 # ---------------------------------------------------------------------------
 # CRUD endpoints
 # ---------------------------------------------------------------------------
@@ -231,6 +274,7 @@ async def create_skill(
     current_user: User = Depends(get_current_user),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> ApiResponse:
+    await _check_resource_refs(db, current_user.id, body.resource_refs)
     skill = Skill(
         user_id=current_user.id,
         name=body.name,
@@ -332,6 +376,9 @@ async def update_skill(
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> ApiResponse:
     skill = await _get_owned_skill(skill_id, current_user.id, db)
+    await _check_resource_refs(
+        db, current_user.id, body.resource_refs, stored=skill.resource_refs
+    )
     reverted = await _apply_content(
         skill, body.model_dump(exclude_unset=True), current_user, db
     )
@@ -496,6 +543,9 @@ async def resubmit_skill(
     skill = await _get_owned_skill(skill_id, current_user.id, db)
     if skill.publish_status != "rejected":
         raise AppError("not_rejected", status_code=400)
+    from fim_one.web.publish_review import require_may_resubmit
+
+    await require_may_resubmit(skill, current_user, db)
     skill.publish_status = "pending_review"
     skill.reviewed_by = None
     skill.reviewed_at = None
@@ -679,10 +729,23 @@ async def get_skill_file(
     current_user: User = Depends(get_current_user),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> Response:
-    """One attached file of the skill (or of one of its versions), for its owner or a reviewer."""
+    """One attached file of the skill, for its owner or a reviewer.
+
+    ``?version=`` reads the file from a stored version: any of them for the
+    owner, as the version list is theirs alone; for a reviewer only the
+    current version and the one being rolled out, which is what
+    ``GET /review`` shows them.
+    """
     skill = await _get_reviewable_skill(skill_id, current_user, db)
     files = skill.files or []
     if version is not None:
+        if skill.user_id != current_user.id:
+            rolled_out = skill.canary_version is not None and (skill.canary_percent or 0) > 0
+            reviewed = {await skill_versions.current_version_number(db, skill)}
+            if rolled_out:
+                reviewed.add(skill.canary_version)
+            if version not in reviewed:
+                raise AppError("skill_version_not_found", status_code=404)
         row = await skill_versions.get_version(db, skill.id, version)
         if row is None:
             raise AppError("skill_version_not_found", status_code=404)

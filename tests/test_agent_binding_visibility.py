@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from fim_one.db.base import Base
 from fim_one.db.models.connector import Connector
 from fim_one.db.models.knowledge_base import KnowledgeBase
+from fim_one.db.models.organization import OrgMembership
 from fim_one.db.models.resource_subscription import ResourceSubscription
 from fim_one.web.api.agents import _validate_binding_ownership
 from fim_one.web.exceptions import AppError
@@ -52,7 +53,9 @@ async def session() -> AsyncIterator[AsyncSession]:
                 org_id="org-1",
             )
         )
-        # SUBSCRIBER has an explicit subscription to OWNER's connector.
+        # SUBSCRIBER belongs to the organization and has an explicit
+        # subscription to OWNER's connector.
+        s.add(OrgMembership(org_id="org-1", user_id=SUBSCRIBER, role="member"))
         s.add(
             ResourceSubscription(
                 user_id=SUBSCRIBER,

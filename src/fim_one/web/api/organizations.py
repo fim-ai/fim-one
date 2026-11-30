@@ -274,6 +274,22 @@ async def _org_role(db: AsyncSession, org_id: str, role_id: str) -> OrgRole:
     return role
 
 
+async def _locked_org_role(db: AsyncSession, org_id: str, role_id: str) -> OrgRole:
+    """:func:`_org_role`, read under the organization's lock, for giving it to a member.
+
+    Deleting a role takes the same lock before it counts the role's
+    holders, so the role cannot be deleted between this read and the
+    membership being written.
+    """
+    from fim_one.web.api.org_structure import _lock_org
+
+    await _lock_org(db, org_id)
+    role = await db.get(OrgRole, role_id, populate_existing=True)
+    if role is None or role.org_id != org_id:
+        raise AppError("org_role_not_found", status_code=404)
+    return role
+
+
 async def _org_unit(db: AsyncSession, org_id: str, unit_id: str) -> OrgUnit:
     """The department *unit_id* of *org_id*; another organization's is not found."""
     unit = await db.get(OrgUnit, unit_id)
@@ -745,7 +761,7 @@ async def add_member(
     actor_points = await org_permissions_of(actor_membership, db)
     custom_role: OrgRole | None = None
     if body.role_id:
-        custom_role = await _org_role(db, org_id, body.role_id)
+        custom_role = await _locked_org_role(db, org_id, body.role_id)
         _refuse_escalation(actor_points, custom_role.permissions or [])
     else:
         _refuse_escalation(actor_points, perms.builtin_permissions(body.role))
@@ -833,7 +849,7 @@ async def update_member_role(
     previous_custom = (
         await db.get(OrgRole, membership.role_id) if membership.role_id else None
     )
-    custom_role = await _org_role(db, org_id, body.role_id) if body.role_id else None
+    custom_role = await _locked_org_role(db, org_id, body.role_id) if body.role_id else None
     membership.role = "member" if custom_role is not None else str(body.role)
     membership.role_id = custom_role.id if custom_role is not None else None
     await _record_member(

@@ -953,6 +953,9 @@ async def resubmit_mcp_server(
     _enforce_stdio_policy(server.transport, current_user)
     if server.publish_status != "rejected":
         raise AppError("not_rejected", status_code=400)
+    from fim_one.web.publish_review import require_may_resubmit
+
+    await require_may_resubmit(server, current_user, db)
     server.publish_status = "pending_review"
     server.reviewed_by = None
     server.reviewed_at = None

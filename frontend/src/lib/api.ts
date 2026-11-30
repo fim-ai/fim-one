@@ -3065,6 +3065,8 @@ export interface MarketItem {
 export interface DependencyManifest {
   content_deps: Array<{ resource_type: string; resource_id: string; resource_name: string }>
   connection_deps: Array<{ resource_type: string; resource_id: string; resource_name: string; credential_schema: Record<string, unknown>; allow_fallback: boolean; address_private?: boolean }>
+  /** How many more resources it names that the viewer cannot have; nothing else about them is sent. */
+  unavailable?: number
 }
 
 // --- Market API ---

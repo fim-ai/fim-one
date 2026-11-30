@@ -104,6 +104,8 @@
   "copy_target_is_market": "An agent is shared to the Market by publishing it, not by copying.",
   "copy_target_same_org": "The agent is already published to this organization.",
   "connector_ownership_denied": "You do not own connector \"{name}\".",
+  "skill_reference_denied": "A resource this skill references was not found or is not available to you.",
+  "skill_switch_not_allowed": "Market skills cannot be switched for this organization. A platform administrator can allow it.",
   "kb_ownership_denied": "You do not own knowledge base \"{name}\".",
   "agent_connector_names_collide": "Connectors \"{first}\" and \"{second}\" would both be offered to the agent as \"{tool_name}\", so it could not tell them apart. Rename one of them or bind only one.",
   "agent_mcp_server_names_collide": "MCP servers \"{first}\" and \"{second}\" would both offer their tools to the agent as \"{tool_name}\", so it could not tell them apart. Rename one of them or bind only one.",

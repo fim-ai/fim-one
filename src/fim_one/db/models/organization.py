@@ -78,9 +78,10 @@ class Organization(UUIDPKMixin, TimestampMixin, Base):
     review_webhook_configured_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    # Whether the organization's model limits apply. Off by default and set
-    # by a platform administrator only: a limit narrows what the members
-    # can use, and anyone can create an organization and add anyone to it.
+    # Whether the organization may narrow what its members can use: its
+    # model limits, and its switches on Market skills. Off by default and
+    # set by a platform administrator only: anyone can create an
+    # organization and add anyone to it.
     model_limits_enabled: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False, server_default=sa.text("FALSE")
     )

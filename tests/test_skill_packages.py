@@ -593,6 +593,38 @@ class TestReview:
         admin = await world.user("root", admin=True)
         await world.call("GET", f"/api/skills/{sid}/review", by=admin)
 
+    async def test_a_reviewer_reads_no_other_stored_version(self, world: World) -> None:
+        """The version list is the owner's alone; so are the files of what it lists."""
+        owner, _member, reviewer, sid = await self._published(world)
+        for name in ("draft.md", "next.md"):
+            await _upload(world, owner, _zip({"SKILL.md": SKILL_MD, name: name}),
+                          f"/api/skills/{sid}/upload", activate=False)
+        await world.call(
+            "PUT", f"/api/skills/{sid}/rollout", by=owner,
+            json={"canary_version": 3, "canary_percent": 10},
+        )
+        # Version 1 is the current content, 3 is being rolled out, 2 is neither.
+        r = await world.call("GET", f"/api/skills/{sid}/files/data.csv?version=1", by=reviewer)
+        assert r.content == b"a,b\n"
+        r = await world.call("GET", f"/api/skills/{sid}/files/next.md?version=3", by=reviewer)
+        assert r.content == b"next.md"
+        r = await world.call(
+            "GET", f"/api/skills/{sid}/files/draft.md?version=2", by=reviewer, expect=404
+        )
+        assert r.json()["error_code"] == "skill_version_not_found"
+        admin = await world.user("root", admin=True)
+        await world.call("GET", f"/api/skills/{sid}/files/draft.md?version=2", by=admin, expect=404)
+        r = await world.call("GET", f"/api/skills/{sid}/files/draft.md?version=2", by=owner)
+        assert r.content == b"draft.md"
+        # With the rollout ended, version 3 is no longer under review.
+        await world.call(
+            "PUT", f"/api/skills/{sid}/rollout", by=owner,
+            json={"canary_version": None, "canary_percent": 0},
+        )
+        await world.call(
+            "GET", f"/api/skills/{sid}/files/next.md?version=3", by=reviewer, expect=404
+        )
+
 
 class TestPlannerDescriptors:
     async def test_descriptors_are_capped(self, world: World) -> None:

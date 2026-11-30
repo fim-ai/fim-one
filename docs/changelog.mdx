@@ -196,6 +196,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 - **With email verification on, an email address names only an account that has confirmed it.** Adding an organization member by email and naming a workflow approval assignee by email no longer find an account whose address is unconfirmed (`user_not_found`, `approval_assignee_not_in_org`); a username or user id still names it.
 
+- **A subscription gives access only while you could still subscribe.** A subscription to an agent, skill, workflow, connector or MCP server stops working when its owner publishes it to an organization you are not in, or when you leave the organization, as it already did on unpublishing and for a department outside its limit. Subscriptions kept from before are ignored rather than deleted, and listed under your subscriptions without the name of a resource you can no longer see.
+
+- **Subscribing to a skill or a workflow brings along only what you could subscribe to yourself.** A resource the solution names is subscribed with it only when the solution's author can use it and it is shared with you (in the Market or an organization of yours, within your department). Anything else it names is reported as a count, with no name, address or other detail, and gives no access. Saving a skill that references a resource you cannot use is refused.
+
+- **An organization switches Market skills off for its members only where a platform administrator allows it.** The switch under Admin → Organizations that allows model limits (now labelled Limits on members) allows this too. Elsewhere switching a Market skill is refused and switches stored earlier do not apply, so an organization you were added to cannot take a Market skill away from you. Skills published to the organization itself are switched as before. The Skill switches list shows only skills that are shared now, not ones waiting for review, rejected or unpublished.
+
+- **Resubmitting a rejected resource for review needs the permission to publish in that organization, checked when it is resubmitted.** An owner who has left the organization, or whose role no longer allows publishing, cannot send an agent, connector, MCP server, skill or workflow back to its reviewers.
+
+- **Deleting a role while it is being given to a member no longer leaves the member without it.** One of the two requests now sees the other: the delete answers that the role is in use, or the assignment that the role was not found.
+
+- **A skill's reviewer downloads files only of the current version and the version being rolled out.** Files of other stored versions are for the owner, like the version list itself.
+
 ### Fixed
 
 - **The administrator's user list and the quota reset time follow the UTC month.** On a server whose clock is ahead of UTC, the list showed 0 tokens for the month during the first hours of each month, and the reset time named the month after next; both now use the same UTC month as the usage ledger.

@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from fim_one.db.base import Base
 from fim_one.db.models.mcp_server import MCPServer
 from fim_one.db.models.mcp_server_credential import MCPServerCredential
+from fim_one.db.models.organization import OrgMembership
 from fim_one.db.models.resource_subscription import ResourceSubscription
 from fim_one.web.api.mcp_servers import (
     get_mcp_server,
@@ -75,6 +76,8 @@ async def session() -> AsyncIterator[AsyncSession]:
                 allow_fallback=False,
             )
         )
+        # A subscription holds while its holder belongs to the organization.
+        s.add(OrgMembership(org_id="org-1", user_id=SUBSCRIBER, role="member"))
         for sid in (HTTP_ID, STDIO_ID):
             s.add(
                 ResourceSubscription(
