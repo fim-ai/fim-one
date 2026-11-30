@@ -208,6 +208,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 - **A skill's reviewer downloads files only of the current version and the version being rolled out.** Files of other stored versions are for the owner, like the version list itself.
 
+- **Changing a role that is deleted at the same moment answers that the role was not found**, instead of failing with a server error.
+
 ### Fixed
 
 - **The administrator's user list and the quota reset time follow the UTC month.** On a server whose clock is ahead of UTC, the list showed 0 tokens for the month during the first hours of each month, and the reset time named the month after next; both now use the same UTC month as the usage ledger.

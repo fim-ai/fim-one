@@ -195,6 +195,21 @@ async def _role(db: AsyncSession, org_id: str, role_id: str) -> OrgRole:
     return role
 
 
+async def _locked_role(db: AsyncSession, org_id: str, role_id: str) -> OrgRole:
+    """:func:`_role`, read under the organization's lock, for changing or deleting it.
+
+    Changing a role, deleting it and giving it to a member all take the
+    lock before they read the role, so each sees what the one before it
+    committed: a role deleted meanwhile is not found, instead of the write
+    failing on a row that is gone.
+    """
+    await _lock_org(db, org_id)
+    role = await db.get(OrgRole, role_id, populate_existing=True)
+    if role is None or role.org_id != org_id:
+        raise AppError("org_role_not_found", status_code=404)
+    return role
+
+
 def _unit_out(unit: OrgUnit, member_count: int = 0) -> dict[str, Any]:
     return {
         "id": unit.id,
@@ -1220,7 +1235,7 @@ async def update_role(
     """Change a role. Its current points, and the new ones, must all be the actor's."""
     actor = await require_org_permission(org_id, current_user, db, perms.ROLES_MANAGE)
     actor_points = await org_permissions_of(actor, db)
-    role = await _role(db, org_id, role_id)
+    role = await _locked_role(db, org_id, role_id)
     _checked_points(actor_points, list(role.permissions or []))
     points = _checked_points(actor_points, body.permissions)
     name = body.name.strip()
@@ -1252,13 +1267,16 @@ async def update_role(
             secret_fields=("description",),
         ),
     )
+    # Read back under the lock: once it is released the role may be deleted.
     try:
+        await db.flush()
+        await db.refresh(role)
+        out = _role_out(role)
         await db.commit()
     except IntegrityError:
         await db.rollback()
         raise AppError("org_role_name_taken", status_code=409) from None
-    await db.refresh(role)
-    return ApiResponse(data=_role_out(role))
+    return ApiResponse(data=out)
 
 
 @router.delete("/{org_id}/roles/{role_id}", response_model=ApiResponse)
@@ -1273,9 +1291,7 @@ async def delete_role(
     # Giving a member a role takes the same lock: without it a role handed
     # out while this request counts its holders is deleted under the member,
     # who is left with no role and no error.
-    await _lock_org(db, org_id)
-    role = await _role(db, org_id, role_id)
-    await db.refresh(role)
+    role = await _locked_role(db, org_id, role_id)
     _checked_points(await org_permissions_of(actor, db), list(role.permissions or []))
     in_use = (
         await db.execute(
