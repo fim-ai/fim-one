@@ -543,6 +543,9 @@ async def resubmit_skill(
     skill = await _get_owned_skill(skill_id, current_user.id, db)
     if skill.publish_status != "rejected":
         raise AppError("not_rejected", status_code=400)
+    from fim_one.web.publish_review import require_may_resubmit
+
+    await require_may_resubmit(skill, current_user, db)
     skill.publish_status = "pending_review"
     skill.reviewed_by = None
     skill.reviewed_at = None

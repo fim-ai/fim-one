@@ -195,6 +195,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 - **An organization switches Market skills off for its members only where a platform administrator allows it.** The switch under Admin → Organizations that allows model limits (now labelled Limits on members) allows this too. Elsewhere switching a Market skill is refused and switches stored earlier do not apply, so an organization you were added to cannot take a Market skill away from you. Skills published to the organization itself are switched as before. The Skill switches list shows only skills that are shared now, not ones waiting for review, rejected or unpublished.
 
+- **Resubmitting a rejected resource for review needs the permission to publish in that organization, checked when it is resubmitted.** An owner who has left the organization, or whose role no longer allows publishing, cannot send an agent, connector, MCP server, skill or workflow back to its reviewers.
+
 ### Fixed
 
 - **A long tool result that cannot be saved to the workspace no longer fails the call.** The model is shown the start of the result, with a note that the rest could not be saved; a result saved to the workspace is cut at `WORKSPACE_OFFLOAD_MAX_CHARS`.

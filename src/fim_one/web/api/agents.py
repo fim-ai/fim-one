@@ -977,6 +977,9 @@ async def resubmit_agent(
     agent = await _get_owned_agent(agent_id, current_user.id, db)
     if agent.publish_status != "rejected":
         raise AppError("not_rejected", status_code=400)
+    from fim_one.web.publish_review import require_may_resubmit
+
+    await require_may_resubmit(agent, current_user, db)
     await _refuse_shared_custom_endpoint(db, agent.model_config_json)
     agent.publish_status = "pending_review"
     agent.reviewed_by = None

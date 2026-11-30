@@ -95,6 +95,23 @@ async def apply_publish_status(
         resource.publish_status = None  # no review needed
 
 
+async def require_may_resubmit(resource: Any, user: Any, db: AsyncSession) -> None:
+    """Refuse a resubmission by an owner who may no longer publish there.
+
+    Resubmitting asks the organization's reviewers again, which is what
+    publishing does: it takes the same permission, checked now and not when
+    the resource was first published. The Market takes submissions from
+    everyone. Raises 403.
+    """
+    org_id = getattr(resource, "org_id", None)
+    if not org_id or is_market_org(org_id):
+        return
+    from fim_one.core import org_permissions as perms
+    from fim_one.web.auth import require_org_permission
+
+    await require_org_permission(org_id, user, db, perms.RESOURCES_PUBLISH)
+
+
 async def check_edit_revert(
     resource: Any, db: AsyncSession, resource_type: str | None = None
 ) -> bool:

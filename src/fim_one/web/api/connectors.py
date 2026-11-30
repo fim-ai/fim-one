@@ -770,6 +770,9 @@ async def resubmit_connector(
     connector = await _get_owned_connector(connector_id, current_user.id, db)
     if connector.publish_status != "rejected":
         raise AppError("not_rejected", status_code=400)
+    from fim_one.web.publish_review import require_may_resubmit
+
+    await require_may_resubmit(connector, current_user, db)
     connector.publish_status = "pending_review"
     connector.reviewed_by = None
     connector.reviewed_at = None

@@ -1555,6 +1555,9 @@ async def resubmit_workflow(
     wf = await _get_owned_workflow(workflow_id, current_user.id, db)
     if wf.publish_status != "rejected":
         raise AppError("not_rejected", status_code=400)
+    from fim_one.web.publish_review import require_may_resubmit
+
+    await require_may_resubmit(wf, current_user, db)
     wf.publish_status = "pending_review"
     wf.reviewed_by = None
     wf.reviewed_at = None
