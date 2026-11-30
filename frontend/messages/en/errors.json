@@ -123,6 +123,7 @@
   "identity_provider_unreachable": "The directory could not be asked. Nothing was changed.",
   "sso_provider_error": "The identity provider could not be reached or answered unexpectedly.",
   "sso_provider_unavailable": "This sign-in method is not available.",
+  "sso_provider_insecure": "This sign-in method is unavailable: the identity provider's address does not use https. An administrator has to change it under identity providers.",
   "sso_session_ended": "Your session has ended. Sign in again through your organization's sign-in.",
   "account_held_by_provider": "This account signs in through your organization's identity provider. To set a password, use Forgot password on the sign-in page; to remove the link, ask an administrator.",
   "identity_link_not_found": "This account is not linked to the identity provider.",

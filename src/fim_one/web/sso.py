@@ -17,6 +17,7 @@ so only for a provider that belongs to no organization.
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import logging
 import os
 import re
@@ -140,18 +141,58 @@ def host_is_allowed_internal(host: str | None, port: int | None) -> bool:
     return host in allowed or (port is not None and f"{host}:{port}" in allowed)
 
 
+def _is_this_machine(host: str) -> bool:
+    host = host.lower().rstrip(".")
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def insecure_transport(url: str) -> str | None:
+    """Why *url* may not carry a sign-in, or ``None`` when it may.
+
+    Codes, tokens, tickets and the keys that verify them travel to these
+    addresses, so they are https. Plain http is accepted for this machine
+    only (``localhost``, a loopback address), which is what a provider run
+    for development listens on. Every request to a provider and every
+    address a browser is sent to for sign-in is held to this, so a provider
+    stored with an http address before the rule existed still loads and is
+    refused when someone signs in through it.
+    """
+    parsed = urlparse(url)
+    if parsed.scheme == "http" and parsed.hostname and not _is_this_machine(parsed.hostname):
+        return (
+            f"The address {parsed.scheme}://{parsed.netloc} does not use https. "
+            "Change the provider's address to https; http is accepted for localhost only."
+        )
+    return None
+
+
+def _secure_or_refuse(url: str) -> None:
+    reason = insecure_transport(url)
+    if reason is not None:
+        raise SSOError("sso_provider_insecure", reason)
+
+
 def check_provider_url(url: str, *, internal_ok: bool = False) -> None:
-    """Refuse a provider address that is not http(s) or points inside.
+    """Refuse a provider address that is not https or points inside.
 
     Raises :class:`ValueError`. With *internal_ok* (an instance-wide
     provider), a host named in ``SSO_INTERNAL_HOSTS`` is let through
-    without the address check.
+    without the address check. Plain http is for this machine only
+    (:func:`insecure_transport`).
     """
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ValueError("Only http and https addresses with a host are allowed.")
     if parsed.username or parsed.password:
         raise ValueError("Addresses with embedded credentials are not allowed.")
+    reason = insecure_transport(url)
+    if reason is not None:
+        raise ValueError(reason)
     if internal_ok and host_is_allowed_internal(parsed.hostname, parsed.port):
         return
     validate_url(url)
@@ -176,6 +217,7 @@ def _client_for(url: str, internal_ok: bool) -> httpx.AsyncClient:
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise SSOError("sso_provider_error", f"bad provider address: {url!r}")
+    _secure_or_refuse(url)
     if internal_ok and host_is_allowed_internal(parsed.hostname, parsed.port):
         return httpx.AsyncClient(timeout=_HTTP_TIMEOUT, trust_env=False, follow_redirects=False)
     return get_safe_async_client(timeout=_HTTP_TIMEOUT, follow_redirects=False)
@@ -730,6 +772,7 @@ def oidc_end_session_url(
 
 
 def cas_login_url(server_url: str, service: str) -> str:
+    _secure_or_refuse(server_url)
     return f"{server_url.rstrip('/')}/login?{urlencode({'service': service})}"
 
 

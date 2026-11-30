@@ -192,6 +192,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 - **A session started through an OIDC, CAS or LDAP identity provider ends after 120 minutes and is not renewed in the background.** The browser goes back through the provider, which refuses a person it has deactivated. Sessions started with a password, an emailed code or GitHub, Google, Discord and Feishu sign-in are renewed as before. An account whose only way in is such a provider cannot give itself a password without a code sent to its address, connect a social sign-in, or remove the provider's link; whoever manages the provider removes the link with `DELETE /api/identity-providers/{id}/links/{user_id}`, which also ends the account's sessions. API keys are not affected: to cut off a person the provider has deactivated, disable the account under Admin, Users.
 
+- **OIDC and CAS identity providers must use https.** The issuer, the endpoints its discovery document names, and a CAS server address are refused over plain http unless the host is this machine (`localhost`, a loopback address), including hosts named in `SSO_INTERNAL_HOSTS`. A provider saved earlier with an http address stays in the list, but sign-in through it is refused with "the identity provider's address does not use https", and its Test button reports the same until the address is changed.
+
 ### Fixed
 
 - **A long tool result that cannot be saved to the workspace no longer fails the call.** The model is shown the start of the result, with a note that the rest could not be saved; a result saved to the workspace is cut at `WORKSPACE_OFFLOAD_MAX_CHARS`.
