@@ -764,11 +764,11 @@ class TestCasSignIn:
 
 
 class TestAnAddressProvenLaterByAnEmailedCode:
-    """An account a provider created holds an address nobody proved. The first
-    emailed code accepted for it hands the account to whoever holds the
-    address, and removes every way in that was set up before, the provider
-    link included: the provider is not trusted for addresses, so the person
-    behind the link need not be the person behind the address."""
+    """An account an organization's provider created holds an address nobody
+    proved. The first emailed code accepted for it hands the account to
+    whoever holds the address, and removes every way in that was set up
+    before, the provider link included: the person behind the link need not
+    be the person behind the address."""
 
     async def _prove_by_code(self, stage: Stage, email: str) -> dict[str, Any]:
         from datetime import UTC, datetime, timedelta
@@ -791,7 +791,7 @@ class TestAnAddressProvenLaterByAnEmailedCode:
         return body
 
     async def test_the_link_is_removed_with_the_other_ways_in(self, stage: Stage) -> None:
-        _signed_in(await stage.oidc_sign_in())
+        _signed_in(await stage.cas_sign_in())
         ((_, _, created),) = await stage.links()
 
         proven = await self._prove_by_code(stage, "ada@example.test")
@@ -801,25 +801,32 @@ class TestAnAddressProvenLaterByAnEmailedCode:
         user = next(u for u in await stage.users() if u.id == created)
         assert user.email_verified is True
 
-    async def test_whoever_made_the_account_through_the_provider_no_longer_reaches_it(
+    async def test_an_instance_wide_providers_account_is_not_handed_over(
         self, stage: Stage
     ) -> None:
-        """Someone signs up through the provider under another person's
-        address. That person proves the address; the provider's subject must
-        not open the account any more."""
+        """An instance-wide provider gives no organization to take back: what
+        it gives is the account. A code does not open it; an administrator
+        who manages the provider frees the address."""
+        from datetime import UTC, datetime, timedelta
+
+        from fim_one.db.models import EmailVerification
+
         _signed_in(await stage.oidc_sign_in())
         ((_, _, created),) = await stage.links()
-        await self._prove_by_code(stage, "ada@example.test")
+        await stage.world.add(
+            EmailVerification(email="ada@example.test", code="424242", purpose="login",
+                              expires_at=datetime.now(UTC) + timedelta(minutes=5))
+        )
 
+        refused = await stage.world.call(
+            "POST", "/api/auth/login-with-code",
+            json={"email": "ada@example.test", "code": "424242"}, expect=403,
+        )
+
+        assert refused.json()["error_code"] == "account_held_by_provider"
+        assert await stage.links() == [(stage.oidc.id, "kc-1001", created)]
         again = _signed_in(await stage.oidc_sign_in())
-
-        # An instance-wide provider that is not trusted for addresses gives
-        # the subject an account of its own, apart from the proven one.
-        ((_, subject, other),) = await stage.links()
-        assert subject == "kc-1001" and other != created
-        assert json.loads(again["user"])["id"] == other
-        mine = next(u for u in await stage.users() if u.id == other)
-        assert mine.email_verified is False
+        assert json.loads(again["user"])["id"] == created
 
     async def test_an_organizations_provider_is_refused_instead(self, stage: Stage) -> None:
         """No second account: the address now belongs to the proven one."""

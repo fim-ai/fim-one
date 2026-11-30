@@ -544,19 +544,37 @@ async def _first_proof_of_address(
     )
 
 
-async def _held_with_proven_address(db: AsyncSession, user: User) -> bool:
-    """Whether an emailed code is refused for *user*: held, and the address proven.
+async def _emailed_code_is_refused(db: AsyncSession, user: User) -> bool:
+    """Whether an emailed code (sign-in or password reset) is refused for *user*.
 
-    A held account (:func:`provider_holding`) signs in through its provider
-    only. While its address is unproven, though, nothing says the person
-    the provider signed in owns the address; an organization's provider can
-    create an account under any address. So the first emailed code accepted
-    for it still hands the account to whoever holds the address
-    (:func:`_first_proof_of_address`), which removes the provider's link and
-    what the provider gave: the code is a way out for the address, not for
-    the person the provider vouched for.
+    Refused for a held account (:func:`provider_holding`: no password, every
+    link to a configured provider) when its address is proven, or when any
+    of its links is to an instance-wide provider. Such an account signs in
+    through its provider only and leaves when whoever manages the provider
+    unlinks it.
+
+    Accepted for a held account whose address is unproven and whose every
+    link is to an organization's provider: an organization's provider can
+    create an account under any address, so the first code accepted for it
+    still hands the account to whoever holds the address
+    (:func:`_first_proof_of_address`). That removes the link and the
+    membership the provider gave, so the code is a way out for the address
+    and not for the person the provider vouched for. An instance-wide
+    provider gives no organization to take back; what it gives is the
+    account itself, and an address taken through it is freed by an
+    administrator.
     """
-    return bool(user.email_verified) and await provider_holding(db, user) is not None
+    if await provider_holding(db, user) is None:
+        return False
+    if user.email_verified:
+        return True
+    instance_wide = await db.scalar(
+        select(ExternalIdentity.id)
+        .join(IdentityProvider, IdentityProvider.id == ExternalIdentity.provider_id)
+        .where(ExternalIdentity.user_id == user.id, IdentityProvider.org_id.is_(None))
+        .limit(1)
+    )
+    return instance_wide is not None
 
 
 def _by_email(email: str) -> Any:
@@ -995,7 +1013,7 @@ async def login_with_code(
     if not user.is_active:
         await _record_login(db, request, user, method="email_code", success=False, failure_reason="account_disabled")
         raise AppError("account_disabled", status_code=403)
-    if await _held_with_proven_address(db, user):
+    if await _emailed_code_is_refused(db, user):
         # Said only to whoever holds a code mailed to the account's address.
         await _record_login(db, request, user, method="email_code", success=False, failure_reason="account_held_by_provider")
         raise AppError("account_held_by_provider", status_code=403)
@@ -1753,7 +1771,7 @@ async def send_reset_code(
 
     if not current_user.email:
         raise AppError("email_not_set", status_code=400)
-    if await _held_with_proven_address(db, current_user):
+    if await _emailed_code_is_refused(db, current_user):
         raise AppError("account_held_by_provider", status_code=403)
     await _admit_code_send(
         db, request, address=current_user.email, purpose="reset_password",
@@ -1788,7 +1806,7 @@ async def reset_password(
     """Reset password using OTP verification (authenticated users who forgot their password)."""
     if not current_user.email:
         raise AppError("email_not_set", status_code=400)
-    if await _held_with_proven_address(db, current_user):
+    if await _emailed_code_is_refused(db, current_user):
         raise AppError("account_held_by_provider", status_code=403)
 
     # Find the latest unexpired, unverified code for this email+purpose
@@ -1904,7 +1922,7 @@ async def verify_forgot_code(
     if not user.is_active:
         await db.rollback()
         raise AppError("account_disabled", status_code=403)
-    if await _held_with_proven_address(db, user):
+    if await _emailed_code_is_refused(db, user):
         # Said only to whoever holds a code mailed to the account's address.
         # The code is spent: it does not become a reset token.
         verif.reset_token = None
@@ -1951,7 +1969,7 @@ async def forgot_password(
         raise AppError("verification_code_expired")
     if not user.is_active:
         raise AppError("account_disabled", status_code=403)
-    if await _held_with_proven_address(db, user):
+    if await _emailed_code_is_refused(db, user):
         raise AppError("account_held_by_provider", status_code=403)
 
     if not user.email_verified:

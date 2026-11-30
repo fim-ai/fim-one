@@ -141,15 +141,16 @@ async def provider_holding(db: AsyncSession, user: User) -> ExternalIdentity | N
     sign-in creates. The provider is the one that says whether the person
     may still sign in, so a held account signs in through it only: no
     password by the password-less shortcut, no social sign-in linked or
-    matched by address, no session renewed, and, once its address is
-    proven, no emailed sign-in code and no password by emailed code. It
+    matched by address, no session renewed, and no emailed sign-in code or
+    password by emailed code (with one exception, below). It
     stops being held when whoever manages the provider removes the link, or
     when an administrator sets a password for it. (A link to a configured
     provider is never removed by the account, held or not; see
     ``unbind_oauth``.)
 
-    While the address is unproven, the first emailed code accepted for it
-    hands the account to whoever holds the address, and takes away what the
+    The exception: while the address is unproven and every link is to an
+    organization's provider, the first emailed code accepted for it hands
+    the account to whoever holds the address, and takes away what the
     provider gave: the link, and the membership of the provider's
     organization (``_first_proof_of_address`` in ``web/api/auth.py``).
 

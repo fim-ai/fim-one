@@ -409,6 +409,49 @@ class TestTheOwnerOfAnAddress:
         assert (await stage.world.get(User, created)).email_verified is True
 
 
+class TestAnInstanceWideProvidersAccountWithAnUnprovenAddress:
+    """The default: an instance-wide provider not trusted for addresses. Its
+    account's address is unproven, and it gives no organization the claim
+    could take back, so an emailed code is refused as for a proven address."""
+
+    async def test_does_not_leave_by_emailed_code(self, stage: Stage) -> None:  # noqa: F811
+        from fim_one.db.models.organization import OrgMembership
+
+        tokens = _signed_in(await stage.oidc_sign_in())
+        ada = await _ada(stage)
+        assert ada.email_verified is False
+        # A membership an administrator gave, not the provider.
+        await stage.world.add(OrgMembership(org_id=stage.acme.id, user_id=ada.id, role="admin"))
+
+        await _code(stage, ada.email, "login")
+        by_code = await stage.world.call(
+            "POST", "/api/auth/login-with-code", json={"email": ada.email, "code": "424242"}, expect=403
+        )
+        await _code(stage, ada.email, "reset_password")
+        by_reset = await stage.world.call(
+            "POST", "/api/auth/verify-forgot-code", json={"email": ada.email, "code": "424242"}, expect=403
+        )
+        password = await stage.world.call(
+            "POST", "/api/auth/set-password", headers=_bearer(tokens),
+            json={"new_password": "My-own-pass-123"}, expect=403,
+        )
+        renewed = await stage.world.call(
+            "POST", "/api/auth/refresh", json={"refresh_token": tokens["refresh_token"]}, expect=401
+        )
+
+        for refused in (by_code, by_reset, password):
+            assert refused.json()["error_code"] == "account_held_by_provider"
+        assert renewed.json()["error_code"] == "sso_session_ended"
+        assert await stage.links() == [(stage.oidc.id, "kc-1001", ada.id)]
+        after = await _ada(stage)
+        assert (after.email_verified, after.password_hash) == (False, None)
+        async with stage.world.factory() as db:
+            roles = (await db.scalars(select(OrgMembership.role).where(OrgMembership.user_id == ada.id))).all()
+        assert list(roles) == ["admin"]
+        # The session of the provider sign-in is untouched.
+        await stage.world.call("GET", "/api/auth/me", headers=_bearer(tokens))
+
+
 class TestLeavingAnOrganizationsProviderByEmailedCode:
     """The code hands over the address, and takes away what the provider
     gave: the place in its organization and every earlier way in."""
