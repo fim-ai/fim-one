@@ -197,6 +197,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 - **Resubmitting a rejected resource for review needs the permission to publish in that organization, checked when it is resubmitted.** An owner who has left the organization, or whose role no longer allows publishing, cannot send an agent, connector, MCP server, skill or workflow back to its reviewers.
 
+- **Deleting a role while it is being given to a member no longer leaves the member without it.** One of the two requests now sees the other: the delete answers that the role is in use, or the assignment that the role was not found.
+
 ### Fixed
 
 - **A long tool result that cannot be saved to the workspace no longer fails the call.** The model is shown the start of the result, with a note that the rest could not be saved; a result saved to the workspace is cut at `WORKSPACE_OFFLOAD_MAX_CHARS`.
