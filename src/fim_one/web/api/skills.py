@@ -729,10 +729,23 @@ async def get_skill_file(
     current_user: User = Depends(get_current_user),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> Response:
-    """One attached file of the skill (or of one of its versions), for its owner or a reviewer."""
+    """One attached file of the skill, for its owner or a reviewer.
+
+    ``?version=`` reads the file from a stored version: any of them for the
+    owner, as the version list is theirs alone; for a reviewer only the
+    current version and the one being rolled out, which is what
+    ``GET /review`` shows them.
+    """
     skill = await _get_reviewable_skill(skill_id, current_user, db)
     files = skill.files or []
     if version is not None:
+        if skill.user_id != current_user.id:
+            rolled_out = skill.canary_version is not None and (skill.canary_percent or 0) > 0
+            reviewed = {await skill_versions.current_version_number(db, skill)}
+            if rolled_out:
+                reviewed.add(skill.canary_version)
+            if version not in reviewed:
+                raise AppError("skill_version_not_found", status_code=404)
         row = await skill_versions.get_version(db, skill.id, version)
         if row is None:
             raise AppError("skill_version_not_found", status_code=404)

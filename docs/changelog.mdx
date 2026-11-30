@@ -199,6 +199,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 - **Deleting a role while it is being given to a member no longer leaves the member without it.** One of the two requests now sees the other: the delete answers that the role is in use, or the assignment that the role was not found.
 
+- **A skill's reviewer downloads files only of the current version and the version being rolled out.** Files of other stored versions are for the owner, like the version list itself.
+
 ### Fixed
 
 - **A long tool result that cannot be saved to the workspace no longer fails the call.** The model is shown the start of the result, with a note that the rest could not be saved; a result saved to the workspace is cut at `WORKSPACE_OFFLOAD_MAX_CHARS`.
