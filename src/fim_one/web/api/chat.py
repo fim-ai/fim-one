@@ -227,6 +227,23 @@ async def _check_sensitive_words(text: str, db: AsyncSession) -> list[str]:
     return [w.word for w in words if w.word.lower() in text_lower]
 
 
+async def _refuse_sensitive_words(text: str) -> None:
+    """Refuse a turn whose message holds a blocked word (400
+    ``sensitive_word_blocked``). Every entry that admits a user's message
+    to a turn calls this before anything is spent: ReAct, plan and Auto,
+    and through them the published API and the MCP endpoint."""
+    from fim_one.db import create_session as _create_sw_session
+
+    async with _create_sw_session() as _sw_db:
+        matched = await _check_sensitive_words(text, _sw_db)
+    if matched:
+        raise AppError(
+            "sensitive_word_blocked",
+            status_code=400,
+            detail_args={"words": ", ".join(matched)},
+        )
+
+
 # ---------------------------------------------------------------------------
 # Interrupt broker
 # ---------------------------------------------------------------------------
@@ -3920,14 +3937,7 @@ async def _react_turn_metered(
     # Sensitive word check — block before starting the agent
     from fim_one.db import create_session as _create_sw_session
 
-    async with _create_sw_session() as _sw_db:
-        matched = await _check_sensitive_words(q, _sw_db)
-    if matched:
-        raise AppError(
-            "sensitive_word_blocked",
-            status_code=400,
-            detail_args={"words": ", ".join(matched)},
-        )
+    await _refuse_sensitive_words(q)
 
     # -- Pre-stream resolution (before StreamingResponse) -------------------
     principal: Principal | None
@@ -5394,6 +5404,9 @@ async def _dag_turn_metered(
         # Page content reaches the model through the ReAct turn only.
         raise AppError("page_context_unsupported", status_code=422)
 
+    # The same word list as a ReAct turn, before the planner is asked.
+    await _refuse_sensitive_words(q)
+
     # -- Pre-stream resolution ----------------------------------------------
     principal: Principal | None
     if admitted is not None:
@@ -6815,6 +6828,9 @@ async def _auto_turn(
     """Ask the routing model, then hand the admitted turn to the endpoint it names."""
     q = body.q
     agent_cfg = admitted.agent_cfg
+
+    # Before the routing model is asked: a blocked message spends nothing.
+    await _refuse_sensitive_words(q)
 
     # Determine execution mode
     from fim_one.core.planner.router import classify_execution_mode
