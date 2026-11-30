@@ -526,6 +526,12 @@ class TestCalling:
     async def test_the_newer_call_surfaces_refuse_it(
         self, client: AsyncClient, world: World, method: str, path: str
     ) -> None:
+        from fim_one.db.models import SystemSetting
+
+        # With the Workflows module on: off, its routes answer 404 to anyone.
+        async with create_session() as db:
+            db.add(SystemSetting(key="feature.workflows", value="true"))
+            await db.commit()
         created = await _create(client, world)
         resp = await client.request(
             method, path.format(agent=world.agent), headers=_bearer(created["secret"]),
@@ -1079,6 +1085,105 @@ class TestManagerReach:
                 "allowed_origins": ["https://host.example.com"],
             },
         )
+        assert resp.status_code == 200, resp.text
+
+    async def test_a_token_out_of_the_holders_reach_is_listed_and_nothing_more(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        a = await _unit(world.org, "A")
+        b = await _unit(world.org, "B")
+        hidden = await _agent(world.owner, world.org)
+        await _limit_to(world.org, hidden, b)
+        h = await _holder(world, a)
+        # Out of reach by its agent, and by its department alone.
+        by_agent = await _create(client, world, agent_ids=[hidden], unit_id=b.id)
+        by_unit = await _create(client, world, unit_id=b.id)
+
+        listed = (await client.get(_BASE, headers=h, params={"org_id": world.org})).json()
+        assert {t["id"] for t in listed["data"]} == {by_agent["id"], by_unit["id"]}
+        for token in (by_agent, by_unit):
+            url = f"{_BASE}/{token['id']}"
+            attempts = [
+                await client.post(f"{url}/rotate", headers=h),
+                await client.patch(url, headers=h, json={"is_active": False}),
+                await client.patch(url, headers=h, json={"is_active": True}),
+                await client.patch(url, headers=h, json={"name": "mine now"}),
+                await client.patch(url, headers=h, json={"unit_id": a.id}),
+                await client.delete(url, headers=h),
+            ]
+            for resp in attempts:
+                assert resp.status_code == 403, resp.text
+                assert resp.json()["error_code"] == "org_token_out_of_reach"
+                assert "secret" not in resp.text
+            # Untouched: the secret it was created with still works.
+            resp = await client.get("/api/agents", headers=_bearer(token["secret"]))
+            assert resp.status_code == 200, resp.text
+        async with create_session() as db:
+            row = await db.get(OrgToken, by_agent["id"])
+        assert row is not None and row.rotated_at is None and row.name == "ERP"
+
+    async def test_a_holder_manages_a_token_within_reach(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        a = await _unit(world.org, "A")
+        a1 = await _unit(world.org, "A1", a)
+        h = await _holder(world, a)
+        # Made by the owner, in the holder's own sub-department, with an agent they see.
+        token = await _create(client, world, unit_id=a1.id)
+        url = f"{_BASE}/{token['id']}"
+        resp = await client.post(f"{url}/rotate", headers=h)
+        assert resp.status_code == 200 and resp.json()["data"]["secret"] != token["secret"]
+        assert (await client.patch(url, headers=h, json={"is_active": False})).status_code == 200
+        assert (await client.delete(url, headers=h)).status_code == 200
+
+    async def test_a_deleted_agent_does_not_lock_the_holder_out(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        h = await _holder(world, None)
+        gone = await _agent(world.owner, world.org)
+        token = await _create(client, world, by=h, agent_ids=[world.agent, gone])
+        async with create_session() as db:
+            agent = await db.get(Agent, gone)
+            await db.delete(agent)
+            await db.commit()
+        assert (await client.delete(f"{_BASE}/{token['id']}", headers=h)).status_code == 200
+
+    async def test_unlimited_managers_still_manage_every_token(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        b = await _unit(world.org, "B")
+        hidden = await _agent(world.owner, world.org)
+        await _limit_to(world.org, hidden, b)
+        admin_h = await _holder(world, None, builtin="admin")
+        for h in (world.owner_h, admin_h, world.admin_h):
+            token = await _create(client, world, agent_ids=[hidden], unit_id=b.id)
+            resp = await client.post(f"{_BASE}/{token['id']}/rotate", headers=h)
+            assert resp.status_code == 200, resp.text
+
+    async def test_an_embed_key_out_of_the_holders_reach_cannot_be_changed(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        b = await _unit(world.org, "B")
+        h = await _holder(world, None)
+        body = {
+            "org_id": world.org, "name": "k", "agent_ids": [world.agent],
+            "allowed_origins": ["https://host.example.com"],
+        }
+        key = (await client.post("/api/embed-keys", headers=world.owner_h, json=body)).json()["data"]
+        url = f"/api/embed-keys/{key['id']}"
+        # Within reach while the agent is open to the whole organization.
+        assert (await client.patch(url, headers=h, json={"name": "k2"})).status_code == 200
+        # The agent is limited to a department afterwards: the key is no longer theirs.
+        await _limit_to(world.org, world.agent, b)
+        attempts = [
+            await client.patch(url, headers=h, json={"is_active": False}),
+            await client.patch(url, headers=h, json={"allowed_origins": ["https://evil.example.com"]}),
+            await client.delete(url, headers=h),
+        ]
+        for resp in attempts:
+            assert resp.status_code == 403, resp.text
+            assert resp.json()["error_code"] == "embed_key_out_of_reach"
+        resp = await client.patch(url, headers=world.owner_h, json={"is_active": False})
         assert resp.status_code == 200, resp.text
 
 

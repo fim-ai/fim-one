@@ -274,7 +274,10 @@ async def retry_task(
 
     from fim_one.core.workflow.run_service import RunMode, RunRefusedError, get_run_service
     from fim_one.web.api.workflows import _get_accessible_workflow, _refused
+    from fim_one.web.services.feature_flags import require_workflows_enabled
 
+    # Starting a run again is starting a run: not with the module switched off.
+    await require_workflows_enabled(db)
     wf = await _get_accessible_workflow(run.workflow_id, current_user.id, db)
     try:
         started_run = await get_run_service().start_run(

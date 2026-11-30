@@ -184,7 +184,11 @@ async def _embed_grant_agents(db: AsyncSession, grant_id: str, user_id: str) -> 
 
 
 def _create_link_token(
-    user_id: str, conversation_id: str, artifact_id: str, embed_grant_id: str | None
+    user_id: str,
+    conversation_id: str,
+    artifact_id: str,
+    embed_grant_id: str | None,
+    api_key_id: str | None = None,
 ) -> tuple[str, datetime]:
     now = datetime.now(UTC)
     expires = now + timedelta(seconds=LINK_TTL_SECONDS)
@@ -198,6 +202,9 @@ def _create_link_token(
     }
     if embed_grant_id:
         payload["eg"] = embed_grant_id
+    if api_key_id:
+        # Asked for with an API key: the link stops working when the key does.
+        payload["ak"] = api_key_id
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM), expires
 
 
@@ -238,6 +245,8 @@ async def _authorize(
             agents = await _embed_grant_agents(db, grant_id, user_id)
             await _check_embed_scope(db, conversation_id, user_id, agents)
             return user_id, grant_id
+        if "ak" in payload:
+            await _check_link_api_key(request, db, payload["ak"], user_id)
         await _validate_conversation_ownership(conversation_id, user_id)
         return user_id, None
 
@@ -250,6 +259,22 @@ async def _authorize(
         return current.id, str(embed.grant_id)
     await _validate_conversation_ownership(conversation_id, current.id)
     return current.id, None
+
+
+async def _check_link_api_key(
+    request: Request, db: AsyncSession, key_id: Any, user_id: str
+) -> None:
+    """A link asked for with an API key reaches what the key reaches now."""
+    from fim_one.web.api_key_scopes import enforce_api_key_scopes
+    from fim_one.web.derived_credentials import resolve_minting_api_key
+
+    if not isinstance(key_id, str) or not key_id:
+        raise AppError("artifact_link_invalid", status_code=401)
+    try:
+        _, scopes = await resolve_minting_api_key(db, key_id, user_id)
+    except AppError as exc:
+        raise AppError("artifact_link_invalid", status_code=401) from exc
+    enforce_api_key_scopes(request, scopes)
 
 
 def _find_artifact(conversation_id: str, artifact_id: str) -> tuple[Path, str]:
@@ -303,7 +328,14 @@ async def create_artifact_link(
     _check_ids(conversation_id, artifact_id)
     user_id, grant_id = await _authorize(request, conversation_id, artifact_id, None, credentials, db)
     _find_artifact(conversation_id, artifact_id)
-    token, expires = _create_link_token(user_id, conversation_id, artifact_id, grant_id)
+    api_key_id: str | None = None
+    if grant_id is None:
+        from fim_one.web.derived_credentials import minting_credential
+
+        _, api_key_id = minting_credential()
+    token, expires = _create_link_token(
+        user_id, conversation_id, artifact_id, grant_id, api_key_id
+    )
     base = f"/api/conversations/{conversation_id}/artifacts/{artifact_id}"
     return ApiResponse(
         data={

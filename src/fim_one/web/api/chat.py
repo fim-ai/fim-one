@@ -227,6 +227,23 @@ async def _check_sensitive_words(text: str, db: AsyncSession) -> list[str]:
     return [w.word for w in words if w.word.lower() in text_lower]
 
 
+async def _refuse_sensitive_words(text: str) -> None:
+    """Refuse a turn whose message holds a blocked word (400
+    ``sensitive_word_blocked``). Every entry that admits a user's message
+    to a turn calls this before anything is spent: ReAct, plan and Auto,
+    and through them the published API and the MCP endpoint."""
+    from fim_one.db import create_session as _create_sw_session
+
+    async with _create_sw_session() as _sw_db:
+        matched = await _check_sensitive_words(text, _sw_db)
+    if matched:
+        raise AppError(
+            "sensitive_word_blocked",
+            status_code=400,
+            detail_args={"words": ", ".join(matched)},
+        )
+
+
 # ---------------------------------------------------------------------------
 # Interrupt broker
 # ---------------------------------------------------------------------------
@@ -1087,9 +1104,21 @@ async def _resolve_user(
     token: str | None,
     *,
     allow_embed: bool = False,
+    allow_ticket: bool = False,
 ) -> tuple[Principal | None, str | None, str | None, str | None]:
     """Validate a JWT/API-key token and return
     ``(principal, system_instructions, preferred_language, timezone)``.
+
+    Which credentials are accepted is decided here, not by the routes:
+
+    - an access token (a signed-in session) and an API key holding the
+      ``chat`` scope: always;
+    - a stream ticket (``POST /api/chat/ticket``): only with *allow_ticket*,
+      which the chat stream endpoints pass and nothing else does. A ticket
+      minted with an API key acts as that key: its scopes as they are now,
+      refused once the key is switched off (``web/derived_credentials.py``);
+    - an embed token and an organization token: only with *allow_embed*;
+    - every other token type: never.
 
     The principal is who the turn acts as: the account, its organizations,
     how it authenticated and, for an API key, the key's scopes. Decoding
@@ -1197,18 +1226,51 @@ async def _resolve_user(
                 getattr(embed_user, "timezone", None),
             )
 
-    # Token-type confinement: the SSE endpoints accept either a normal access
-    # token (Authorization header) or a short-lived sse_ticket (query param).
-    # Every other token type (refresh / bind_ticket / oauth_state / 2fa temp
-    # token) shares the signing key and carries "sub", so without this check it
+    # Token-type confinement: an access token, or a stream ticket where the
+    # caller takes one (the chat stream endpoints). Every other token type
+    # (refresh / bind_ticket / oauth_state / 2fa temp token / artifact link)
+    # shares the signing key and carries "sub", so without this check it
     # could be replayed here as an access token.
-    if payload.get("type") not in ("access", "sse_ticket"):
+    from fim_one.web.derived_credentials import (
+        STREAM_TICKET_TYPE,
+        resolve_minting_api_key,
+        ticket_api_key_id,
+    )
+
+    token_type = payload.get("type")
+    if token_type != "access" and not (allow_ticket and token_type == STREAM_TICKET_TYPE):
         raise AppError("invalid_token_type", status_code=401)
 
     # SSE ticket or normal access token — both have "sub" as user_id
     user_id: str | None = payload.get("sub")
-    if not user_id:
+    if not user_id or not isinstance(user_id, str):
         raise AppError("invalid_token_payload", status_code=401)
+
+    ticket_key_id = ticket_api_key_id(payload) if token_type == STREAM_TICKET_TYPE else None
+    if ticket_key_id is not None:
+        # Minted with an API key: the turn runs as that key, read again now.
+        from fim_one.core.audit.context import request_auth as _ticket_auth
+        from fim_one.db import create_session as _ticket_cs
+        from fim_one.web.api_key_scopes import enforce_scope as _enforce_scope
+
+        async with _ticket_cs() as session:
+            key_user, key_scopes = await resolve_minting_api_key(
+                session, ticket_key_id, user_id
+            )
+            _enforce_scope(key_scopes, "chat")
+            _ticket_auth.set((AuthMethod.API_KEY.value, ticket_key_id))
+            return (
+                await resolve_principal(
+                    session,
+                    user_id=key_user.id,
+                    auth=AuthMethod.API_KEY,
+                    scopes=frozenset(key_scopes) if key_scopes is not None else None,
+                    user=key_user,
+                ),
+                key_user.system_instructions,
+                key_user.preferred_language,
+                getattr(key_user, "timezone", None),
+            )
 
     # -- Fetch full user record from DB ------------------------------------
     system_instructions: str | None = None
@@ -3326,11 +3388,14 @@ async def issue_sse_ticket(
     """Generate a short-lived JWT ticket for SSE authentication.
 
     The ticket is valid for 60 seconds and can be passed as the ``token``
-    field in the JSON body of ``POST /api/react`` or ``POST /api/dag``.
+    field in the JSON body of ``POST /api/react``, ``POST /api/dag`` or
+    ``POST /api/auto``; nothing else accepts it. Asked for with an API key,
+    it acts as that key and stops working when the key does.
     """
-    from fim_one.web.auth import create_sse_ticket
+    from fim_one.web.derived_credentials import create_stream_ticket, minting_credential
 
-    return {"ticket": create_sse_ticket(str(current_user.id))}
+    _, api_key_id = minting_credential()
+    return {"ticket": create_stream_ticket(str(current_user.id), api_key_id=api_key_id)}
 
 
 # ---------------------------------------------------------------------------
@@ -3872,14 +3937,7 @@ async def _react_turn_metered(
     # Sensitive word check — block before starting the agent
     from fim_one.db import create_session as _create_sw_session
 
-    async with _create_sw_session() as _sw_db:
-        matched = await _check_sensitive_words(q, _sw_db)
-    if matched:
-        raise AppError(
-            "sensitive_word_blocked",
-            status_code=400,
-            detail_args={"words": ", ".join(matched)},
-        )
+    await _refuse_sensitive_words(q)
 
     # -- Pre-stream resolution (before StreamingResponse) -------------------
     principal: Principal | None
@@ -3894,7 +3952,7 @@ async def _react_turn_metered(
             user_system_instructions,
             preferred_language,
             user_timezone,
-        ) = await _resolve_user(token, allow_embed=True)
+        ) = await _resolve_user(token, allow_embed=True, allow_ticket=True)
     if principal is None:
         raise AppError("authentication_required", status_code=401)
     current_user_id: str = principal.user_id
@@ -3905,6 +3963,16 @@ async def _react_turn_metered(
             "org_token_keep_running_unsupported",
             status_code=422,
             detail="An organization token's turn ends with its request; keep_running is not available",
+        )
+    if body.keep_running and principal.auth not in (AuthMethod.SESSION, AuthMethod.API_KEY):
+        # Only an account's own credentials start a turn that goes on
+        # without its connection. An embedded session's turn ends when the
+        # host page leaves: it would otherwise run on after the embed key
+        # is switched off, with nobody able to stop it.
+        raise AppError(
+            "embed_keep_running_unsupported",
+            status_code=422,
+            detail="An embedded chat's turn ends with its connection; keep_running is not available",
         )
     if principal.host_grant is not None:
         await _check_embedded_turn(principal, conversation_id, agent_id)
@@ -5336,6 +5404,9 @@ async def _dag_turn_metered(
         # Page content reaches the model through the ReAct turn only.
         raise AppError("page_context_unsupported", status_code=422)
 
+    # The same word list as a ReAct turn, before the planner is asked.
+    await _refuse_sensitive_words(q)
+
     # -- Pre-stream resolution ----------------------------------------------
     principal: Principal | None
     if admitted is not None:
@@ -5349,7 +5420,7 @@ async def _dag_turn_metered(
             user_system_instructions,
             preferred_language,
             user_timezone,
-        ) = await _resolve_user(token)
+        ) = await _resolve_user(token, allow_ticket=True)
     if principal is None:
         raise AppError("authentication_required", status_code=401)
     current_user_id: str = principal.user_id
@@ -6707,7 +6778,7 @@ async def auto_endpoint(
 
     # -- Pre-stream: resolve auth to get fast_llm for classification --------
     principal, system_instructions, preferred_language, user_timezone = await _resolve_user(
-        token
+        token, allow_ticket=True
     )
     if principal is None:
         raise AppError("authentication_required", status_code=401)
@@ -6757,6 +6828,9 @@ async def _auto_turn(
     """Ask the routing model, then hand the admitted turn to the endpoint it names."""
     q = body.q
     agent_cfg = admitted.agent_cfg
+
+    # Before the routing model is asked: a blocked message spends nothing.
+    await _refuse_sensitive_words(q)
 
     # Determine execution mode
     from fim_one.core.planner.router import classify_execution_mode

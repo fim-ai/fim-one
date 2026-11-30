@@ -33,7 +33,7 @@ from fim_one.db.models.embed import EmbedGrant, EmbedKey
 from fim_one.db.models.identity import EMBED_PROVIDER_TYPE, ExternalIdentity, IdentityProvider
 from fim_one.db.models.organization import Organization, OrgUnitGrant
 from fim_one.web.api.oauth import _require_session_user
-from fim_one.web.api.org_tokens import ManagerReach, manager_reach
+from fim_one.web.api.org_tokens import ManagerReach, agents_out_of_reach, manager_reach
 from fim_one.core import org_permissions as perms
 from fim_one.web.auth import require_org_permission
 from fim_one.web.embed import MAX_AGENTS, MAX_ALLOWED_ORIGINS, new_embed_secret, normalize_origin
@@ -79,7 +79,9 @@ async def _authorize(org_id: str, user: User, db: AsyncSession) -> None:
 async def _load(
     key_id: str, user: User, db: AsyncSession, *, for_update: bool = False
 ) -> tuple[EmbedKey, IdentityProvider]:
-    """The key *user* may manage, with its provider; 404 for anyone else.
+    """The key *user* may manage, with its provider; 404 for anyone without
+    the permission, 403 ``embed_key_out_of_reach`` for a key bound to agents
+    a department-limited manager does not see.
     With *for_update* both rows stay locked until the transaction ends
     (PostgreSQL; SQLite takes no row locks)."""
     stmt = (
@@ -102,6 +104,19 @@ async def _load(
         except HTTPException:
             # Someone with no say over the organization learns nothing.
             raise AppError("embed_key_not_found", status_code=404) from None
+    # As for organization tokens (``org_tokens._load``): a manager limited to
+    # a department manages only a key whose agents they see. Every route
+    # that changes or deletes a key loads it here.
+    reach = await manager_reach(key.org_id, user, db)
+    if await agents_out_of_reach(db, reach, list(key.agent_ids or [])):
+        raise AppError(
+            "embed_key_out_of_reach",
+            status_code=403,
+            detail=(
+                "This key is bound to agents outside your department; "
+                "an organization administrator can manage it"
+            ),
+        )
     return key, provider
 
 
