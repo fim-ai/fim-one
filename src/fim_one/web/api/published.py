@@ -45,11 +45,18 @@ from fim_one.web.auth import get_current_user
 from fim_one.web.exceptions import AppError
 from fim_one.web.schemas.common import ApiResponse
 from fim_one.web.services import published_runs as runs
+from fim_one.web.services.feature_flags import require_workflows_enabled
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1", tags=["published"])
 settings_router = APIRouter(prefix="/api/publishing", tags=["publishing"])
+# Every route that starts a workflow run is declared on this router: with
+# the Workflows module switched off they answer 404 ``module_disabled``,
+# like the portal's workflow routes (the same dependency).
+workflow_router = APIRouter(
+    prefix="/workflows", dependencies=[Depends(require_workflows_enabled)]
+)
 
 ENTRY = "api"
 
@@ -248,7 +255,7 @@ async def _start_workflow(
             raise _refused(exc) from None
 
 
-@router.post("/workflows/{workflow_id}/invoke", response_model=WorkflowInvokeResponse)
+@workflow_router.post("/{workflow_id}/invoke", response_model=WorkflowInvokeResponse)
 async def invoke_workflow(
     workflow_id: str, body: WorkflowInvokeRequest, request: Request
 ) -> WorkflowInvokeResponse:
@@ -263,7 +270,7 @@ async def invoke_workflow(
     return WorkflowInvokeResponse(**runs.workflow_result(outcome))
 
 
-@router.post("/workflows/{workflow_id}/invoke/stream")
+@workflow_router.post("/{workflow_id}/invoke/stream")
 async def invoke_workflow_stream(
     workflow_id: str, body: WorkflowInvokeRequest, request: Request
 ) -> StreamingResponse:
@@ -294,8 +301,8 @@ async def invoke_workflow_stream(
     )
 
 
-@router.post(
-    "/workflows/{workflow_id}/invoke/async",
+@workflow_router.post(
+    "/{workflow_id}/invoke/async",
     status_code=202,
     response_model=AsyncSubmitResponse,
 )
@@ -312,6 +319,9 @@ async def invoke_workflow_async(
         status_url=f"/api/v1/runs/{started.run_id}",
     )
     return JSONResponse(status_code=202, content=payload.model_dump())
+
+
+router.include_router(workflow_router)
 
 
 # ---------------------------------------------------------------------------

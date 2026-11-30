@@ -282,6 +282,55 @@ class TestAgentInvoke:
 
 
 class TestWorkflowInvoke:
+    async def test_the_workflows_switch_closes_every_way_to_start_a_run(
+        self, usage: Usage, alice: User, provider: Provider, service: Any  # noqa: F811
+    ) -> None:
+        from sqlalchemy import func, update
+
+        from fim_one.db.models import SystemSetting
+
+        wf = await _workflow(usage, alice, mcp_enabled=True)
+        key = await _key(usage, alice)
+        base = f"/api/v1/workflows/{wf.id}/invoke"
+        run = (
+            await usage.call("POST", base, json={"inputs": {}}, headers=_bearer(key))
+        ).json()
+        assert run["status"] == "completed", run
+
+        async def switch(value: str) -> None:
+            async with create_session() as db:
+                await db.execute(
+                    update(SystemSetting)
+                    .where(SystemSetting.key == "feature.workflows")
+                    .values(value=value)
+                )
+                await db.commit()
+
+        async def runs() -> int:
+            async with create_session() as db:
+                return int(
+                    await db.scalar(select(func.count()).select_from(WorkflowRun)) or 0
+                )
+
+        await switch("false")
+        for suffix in ("", "/stream", "/async"):
+            for auth in ({"headers": _bearer(key)}, {"by": alice}):
+                refused = await usage.call(
+                    "POST", base + suffix, json={"inputs": {}}, expect=404, **auth
+                )
+                assert refused.json()["detail"] == "module_disabled"
+        refused = await usage.call(
+            "POST", f"/api/tasks/{run['run_id']}/retry", by=alice, expect=404
+        )
+        assert refused.json()["detail"] == "module_disabled"
+        assert await runs() == 1
+
+        await switch("true")
+        again = await usage.call(
+            "POST", f"/api/tasks/{run['run_id']}/retry", by=alice, expect=202
+        )
+        assert again.json()["data"]["kind"] == "workflow_run"
+
     async def test_sync_invoke_runs_it_as_the_caller_in_api_mode(
         self, usage: Usage, alice: User, provider: Provider, service: Any  # noqa: F811
     ) -> None:
