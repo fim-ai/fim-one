@@ -613,7 +613,9 @@ async def list_my_subscriptions(
     items: list[SubscriptionInfo] = []
     for row in rows:
         # Try to resolve the resource name based on type
-        resource_name = await _resolve_resource_name(db, row.resource_type, row.resource_id)
+        resource_name = await _resolve_resource_name(
+            db, row.resource_type, row.resource_id, current_user.id
+        )
         items.append(
             SubscriptionInfo(
                 id=row.id,
@@ -629,23 +631,23 @@ async def list_my_subscriptions(
 
 
 async def _resolve_resource_name(
-    db: AsyncSession, resource_type: str, resource_id: str
+    db: AsyncSession, resource_type: str, resource_id: str, user_id: str
 ) -> str | None:
-    """Best-effort lookup of a subscription's resource name."""
-    from typing import Any
+    """The name of a subscription's resource, while the subscription still grants it.
 
-    from fim_one.db.models.connector import Connector
-    from fim_one.db.models.mcp_server import MCPServer
+    A row can outlive what it gave access to (unpublished, moved to another
+    organization, the user left): such a row is listed so it can be
+    removed, without the name of a resource the user can no longer see.
+    """
+    from fim_one.core.assembly.visibility import ResourceKind, model_for, visible_clause_for
 
     # knowledge_base is absent: KBs are not shareable, so no KB
     # subscription rows can exist.
-    model_map: dict[str, Any] = {
-        "agent": Agent,
-        "connector": Connector,
-        "mcp_server": MCPServer,
-    }
-    model = model_map.get(resource_type)
-    if model is None:
+    if resource_type not in ("agent", "connector", "mcp_server"):
         return None
-    result = await db.execute(select(model.name).where(model.id == resource_id))
-    return result.scalar_one_or_none()
+    kind = ResourceKind(resource_type)
+    model = model_for(kind)
+    clause = await visible_clause_for(db, kind, user_id)
+    result = await db.execute(select(model.name).where(model.id == resource_id, clause))
+    name: str | None = result.scalar_one_or_none()
+    return name

@@ -1,0 +1,217 @@
+"""A subscription grants access only while its holder could still subscribe.
+
+Run against the real application on SQLite, and on PostgreSQL when
+``FIM_TEST_PG_URL`` is set. A subscription row is the user's choice, not a
+grant: where the resource is shared is read on every query. So the row
+stops granting anything when the owner publishes the resource to another
+organization, when the holder leaves the organization, or when the
+resource is limited to departments the holder is not in; a row left behind
+by any of those is inert and needs no cleanup.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+import pytest
+from sqlalchemy import select
+
+from fim_one.core.assembly.errors import AssemblyRefusal
+from fim_one.core.assembly.principal import AuthMethod, CallContext, resolve_principal
+from fim_one.core.assembly.visibility import (
+    MARKET_ORG_ID,
+    ResourceKind,
+    authorize_entry,
+    authorize_use,
+)
+from fim_one.db.models.agent import Agent
+from fim_one.db.models.connector import Connector
+from fim_one.db.models.organization import Organization
+from fim_one.db.models.resource_subscription import ResourceSubscription
+from tests.audit.harness import World, backends, world  # noqa: F401
+
+
+@pytest.fixture(params=backends())
+def audit_backend(request: pytest.FixtureRequest) -> str:
+    return str(request.param)
+
+
+def _id() -> str:
+    return str(uuid.uuid4())
+
+
+async def _agent(world: World, owner: Any) -> str:
+    r = await world.call("POST", "/api/agents", by=owner, json={"name": "Helper"})
+    return str(r.json()["data"]["id"])
+
+
+async def _listed(world: World, user: Any) -> set[str]:
+    r = await world.call("GET", "/api/agents", by=user, params={"size": 100})
+    return {item["id"] for item in r.json()["items"]}
+
+
+async def _enters(world: World, user: Any, agent_id: str) -> bool:
+    async with world.factory() as db:
+        principal = await resolve_principal(
+            db, user_id=user.id, auth=AuthMethod.SESSION, user=user
+        )
+        try:
+            await authorize_entry(db, principal, ResourceKind.AGENT, agent_id)
+        except AssemblyRefusal as refusal:
+            assert refusal.error_code == "resource_not_found"
+            return False
+        return True
+
+
+async def _uses(world: World, user: Any, kind: ResourceKind, rid: str) -> bool:
+    async with world.factory() as db:
+        principal = await resolve_principal(
+            db, user_id=user.id, auth=AuthMethod.SESSION, user=user
+        )
+        ctx = CallContext(principal=principal, binding=None, entry="chat")
+        return bool((await authorize_use(db, ctx, kind, [rid])).usable)
+
+
+async def _subscribe(world: World, user: Any, agent_id: str, org_id: str) -> None:
+    await world.call(
+        "POST",
+        "/api/market/subscribe",
+        by=user,
+        json={"resource_type": "agent", "resource_id": agent_id, "org_id": org_id},
+    )
+
+
+class TestSubscriptionFollowsTheOrganization:
+    async def test_republishing_elsewhere_ends_the_old_subscribers_access(
+        self, world: World
+    ) -> None:
+        alice, bob = await world.user("alice"), await world.user("bob")
+        first = await world.org("First", alice, member=bob)
+        second = await world.org("Second", alice)  # bob is not a member
+        agent_id = await _agent(world, alice)
+        await world.call(
+            "POST", f"/api/agents/{agent_id}/publish", by=alice,
+            json={"scope": "org", "org_id": first.id},
+        )
+        await _subscribe(world, bob, agent_id, first.id)
+        assert agent_id in await _listed(world, bob)
+        assert await _enters(world, bob, agent_id)
+
+        await world.call(
+            "POST", f"/api/agents/{agent_id}/publish", by=alice,
+            json={"scope": "org", "org_id": second.id},
+        )
+
+        assert agent_id not in await _listed(world, bob)
+        assert not await _enters(world, bob, agent_id)
+        await world.call("GET", f"/api/agents/{agent_id}", by=bob, expect=404)
+
+    async def test_leaving_the_organization_ends_access(self, world: World) -> None:
+        alice, bob = await world.user("alice"), await world.user("bob")
+        org = await world.org("Acme", alice, member=bob)
+        agent_id = await _agent(world, alice)
+        await world.call(
+            "POST", f"/api/agents/{agent_id}/publish", by=alice,
+            json={"scope": "org", "org_id": org.id},
+        )
+        await _subscribe(world, bob, agent_id, org.id)
+        assert await _enters(world, bob, agent_id)
+
+        await world.call("DELETE", f"/api/orgs/{org.id}/members/{bob.id}", by=alice)
+        # Removal cleans the member's rows up; the rule does not depend on
+        # it. Put one back, as a database from before the cleanup has them.
+        async with world.factory() as db:
+            left = (
+                await db.execute(
+                    select(ResourceSubscription.id).where(
+                        ResourceSubscription.user_id == bob.id,
+                        ResourceSubscription.resource_id == agent_id,
+                    )
+                )
+            ).first()
+            if left is None:
+                db.add(
+                    ResourceSubscription(
+                        user_id=bob.id, resource_type="agent",
+                        resource_id=agent_id, org_id=org.id, source="direct",
+                    )
+                )
+                await db.commit()
+
+        assert agent_id not in await _listed(world, bob)
+        assert not await _enters(world, bob, agent_id)
+
+    async def test_a_row_for_another_organizations_resource_is_inert(
+        self, world: World
+    ) -> None:
+        """A row that exists without the holder ever having been entitled to it."""
+        vera, mallory = await world.user("vera"), await world.user("mallory")
+        theirs = await world.org("Theirs", vera)
+        await world.org("Mine", mallory)
+        connector = Connector(
+            id=_id(), user_id=vera.id, name="Payroll API", type="api",
+            base_url="https://payroll.internal.example/v1", auth_type="bearer",
+            visibility="org", org_id=theirs.id, status="published", is_active=True,
+        )
+        await world.add(
+            connector,
+            ResourceSubscription(
+                user_id=mallory.id, resource_type="connector",
+                resource_id=connector.id, org_id=theirs.id, source="auto",
+            ),
+        )
+
+        await world.call("GET", f"/api/connectors/{connector.id}", by=mallory, expect=404)
+        assert not await _uses(world, mallory, ResourceKind.CONNECTOR, connector.id)
+        r = await world.call(
+            "POST", "/api/agents", by=mallory,
+            json={"name": "m", "connector_ids": [connector.id]}, expect=403,
+        )
+        assert r.json()["error_code"] == "connector_ownership_denied"
+        # The row is listed so it can be removed, without the resource's name.
+        listing = (await world.call("GET", "/api/me/subscriptions", by=mallory)).json()
+        assert [item["resource_id"] for item in listing["items"]] == [connector.id]
+        assert "Payroll" not in str(listing)
+
+    async def test_a_market_subscription_needs_no_membership(self, world: World) -> None:
+        root, carol = await world.user("root", admin=True), await world.user("carol")
+        async with world.factory() as db:
+            if await db.get(Organization, MARKET_ORG_ID) is None:
+                db.add(
+                    Organization(id=MARKET_ORG_ID, name="Market", slug="market", owner_id=root.id)
+                )
+                await db.commit()
+        agent = Agent(
+            id=_id(), user_id=root.id, name="Public helper", visibility="org",
+            org_id=MARKET_ORG_ID, status="published", is_active=True,
+        )
+        await world.add(agent)
+        await _subscribe(world, carol, agent.id, MARKET_ORG_ID)
+
+        assert agent.id in await _listed(world, carol)
+        assert await _enters(world, carol, agent.id)
+        listing = (await world.call("GET", "/api/me/subscriptions", by=carol)).json()
+        assert [item["resource_name"] for item in listing["items"]] == ["Public helper"]
+
+    async def test_a_department_limit_still_narrows_a_members_subscription(
+        self, world: World
+    ) -> None:
+        alice, bob = await world.user("alice"), await world.user("bob")
+        org = await world.org("Acme", alice, member=bob)
+        unit = (
+            await world.call("POST", f"/api/orgs/{org.id}/units", by=alice, json={"name": "Eng"})
+        ).json()["data"]["id"]
+        agent_id = await _agent(world, alice)
+        await world.call(
+            "POST", f"/api/agents/{agent_id}/publish", by=alice,
+            json={"scope": "org", "org_id": org.id},
+        )
+        await _subscribe(world, bob, agent_id, org.id)
+        assert await _enters(world, bob, agent_id)
+
+        await world.call(
+            "PUT", f"/api/orgs/{org.id}/scopes/agent/{agent_id}", by=alice,
+            json={"unit_ids": [unit]},
+        )
+        assert not await _enters(world, bob, agent_id)

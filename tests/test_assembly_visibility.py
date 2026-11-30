@@ -37,6 +37,7 @@ from fim_one.db.models.agent import Agent
 from fim_one.db.models.connector import Connector, ConnectorAction
 from fim_one.db.models.knowledge_base import KnowledgeBase
 from fim_one.db.models.mcp_server import MCPServer
+from fim_one.db.models.organization import OrgMembership
 from fim_one.db.models.resource_subscription import ResourceSubscription
 from fim_one.db.models.skill import Skill
 from fim_one.db.models.workflow import Workflow
@@ -101,6 +102,8 @@ async def session() -> AsyncIterator[AsyncSession]:
                         user_id=SUBSCRIBER, resource_type=kind.value, resource_id=rid, org_id=ORG
                     )
                 )
+        # A subscription holds while its holder belongs to the organization.
+        s.add(OrgMembership(org_id=ORG, user_id=SUBSCRIBER, role="member"))
         s.add(_shared(ResourceKind.CONNECTOR, "db-conn", type="database"))
         s.add(ConnectorAction(connector_id="connector-on", name="ping", method="GET", path="/p"))
         s.add(

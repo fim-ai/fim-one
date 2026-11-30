@@ -57,6 +57,7 @@ from fim_one.db.models.mcp_server import MCPServer
 from fim_one.db.models.mcp_server_credential import MCPServerCredential
 from fim_one.db.models.organization import Organization, OrgMembership
 from fim_one.db.models.resource_subscription import ResourceSubscription
+from fim_one.web.platform import MARKET_ORG_ID
 from fim_one.db.models.skill import Skill
 from fim_one.db.models.user import User
 from fim_one.db.models.workflow import Workflow, WorkflowRun
@@ -550,13 +551,21 @@ async def seed_scene(factory: async_sessionmaker[AsyncSession], key: SceneKey) -
                 mcp_server_ids=[ids[resource] for resource in MCP_SERVERS],
                 kb_ids=[ids["kb"]],
                 grounding_config={"retrieval_mode": "simple"},
-                **shared,
+                # In the Market: the outsider belongs to another organization,
+                # and a subscription only holds for what one may subscribe to.
+                visibility="org",
+                org_id=MARKET_ORG_ID,
             )
         )
+        if await s.get(Organization, MARKET_ORG_ID) is None:
+            s.add(Organization(id=MARKET_ORG_ID, name="Market", slug="market", owner_id=owner))
         for role in ("member", "subscriber", "outsider"):
             s.add(
                 ResourceSubscription(
-                    user_id=users[role], resource_type="agent", resource_id=carrier, org_id=org
+                    user_id=users[role],
+                    resource_type="agent",
+                    resource_id=carrier,
+                    org_id=MARKET_ORG_ID,
                 )
             )
         await s.commit()

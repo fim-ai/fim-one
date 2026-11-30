@@ -189,6 +189,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 - **With email verification on, an email address names only an account that has confirmed it.** Adding an organization member by email and naming a workflow approval assignee by email no longer find an account whose address is unconfirmed (`user_not_found`, `approval_assignee_not_in_org`); a username or user id still names it.
 
+- **A subscription gives access only while you could still subscribe.** A subscription to an agent, skill, workflow, connector or MCP server stops working when its owner publishes it to an organization you are not in, or when you leave the organization, as it already did on unpublishing and for a department outside its limit. Subscriptions kept from before are ignored rather than deleted, and listed under your subscriptions without the name of a resource you can no longer see.
+
 ### Fixed
 
 - **A long tool result that cannot be saved to the workspace no longer fails the call.** The model is shown the start of the result, with a note that the rest could not be saved; a result saved to the workspace is cut at `WORKSPACE_OFFLOAD_MAX_CHARS`.

@@ -3,10 +3,12 @@
 Two layers:
 
 - **The visibility clause** (:func:`visibility_clause`): a resource is
-  visible to a user who owns it, or who holds a subscription to it while it
-  is still shared (:func:`is_shared_clause`). The share state is re-read on
-  every query, so unpublishing takes effect for running conversations too.
-  List pages filter with it directly.
+  visible to a user who owns it, or who holds a subscription to it while
+  they could still subscribe to it (:func:`subscribable_clause`: shared,
+  in the Market or in an organization they belong to, within their
+  department). The share state is re-read on every query, so unpublishing,
+  republishing elsewhere and leaving the organization take effect for
+  running conversations too. List pages filter with it directly.
 - **The use-time rule** (:func:`authorize_use`, :func:`list_usable`,
   :func:`authorize_entry`): what a running agent, workflow node or tool may
   actually use. One rule for every resource kind and every entry point:
@@ -62,6 +64,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 __all__ = [
+    "MARKET_ORG_ID",
     "ResourceKind",
     "UseDecision",
     "authorize_entry",
@@ -69,12 +72,20 @@ __all__ = [
     "build_visibility_filter",
     "is_shared_clause",
     "list_usable",
+    "model_for",
     "resolve_visibility",
     "shared_with_clause",
+    "subscribable_clause",
+    "usable_reference_ids",
     "use_clause_for",
     "visibility_clause",
     "visible_clause_for",
 ]
+
+
+#: The Market: the built-in organization whose shared resources every
+#: signed-in user may subscribe to. Nobody needs a membership in it.
+MARKET_ORG_ID = "00000000-0000-0000-0000-000000000001"
 
 
 class ResourceKind(StrEnum):
@@ -128,6 +139,11 @@ def _model_for(kind: ResourceKind) -> Any:
     return Workflow
 
 
+def model_for(kind: ResourceKind) -> Any:
+    """The ORM model of *kind*."""
+    return _model_for(kind)
+
+
 # ---------------------------------------------------------------------------
 # The visibility clause
 # ---------------------------------------------------------------------------
@@ -160,27 +176,51 @@ def shared_with_clause(model: Any, user_id: str) -> Any:
     return and_(is_shared_clause(model), resource_scope_clause(model, resource_type, user_id))
 
 
+def subscribable_clause(model: Any, user_id: str) -> Any:
+    """WHERE clause: *model*'s row is one *user_id* may subscribe to right now.
+
+    Shared, within the user's department (:func:`shared_with_clause`), and
+    published to the Market or to an organization the user belongs to. This
+    is the one condition behind a subscription: the Market accepts a
+    subscription under it, a dependency of a solution is subscribed along
+    with it under it, and a subscription row grants access only while it
+    holds (:func:`visibility_clause`).
+    """
+    from fim_one.db.models.organization import OrgMembership
+
+    return and_(
+        shared_with_clause(model, user_id),
+        or_(
+            model.org_id == MARKET_ORG_ID,
+            model.org_id.in_(
+                select(OrgMembership.org_id).where(OrgMembership.user_id == user_id)
+            ),
+        ),
+    )
+
+
 def visibility_clause(model: Any, user_id: str, subscribed_ids: Sequence[str] | None) -> Any:
     """WHERE clause: rows of *model* visible to *user_id*.
 
     - the user owns the resource (any visibility), OR
-    - the resource is in the user's subscription list **and** is still
-      shared (see :func:`is_shared_clause`).
+    - the resource is in the user's subscription list **and** the user could
+      still subscribe to it (see :func:`subscribable_clause`).
 
-    A subscription does not survive the owner unpublishing: the share state
-    is checked here on every query rather than trusted from the subscription
-    row. Nor does it survive the resource being limited to departments the
-    user is not in (:mod:`fim_one.core.assembly.org_units`).
+    A subscription row is a choice the user made, not a grant: whether the
+    resource is shared, where, and to which departments is read here on
+    every query. So a subscription stops granting access when the owner
+    unpublishes, publishes to another organization the user is not in,
+    limits the resource to departments the user is not in
+    (:mod:`fim_one.core.assembly.org_units`), or when the user leaves the
+    organization; a row left behind by any of those is inert.
     """
     conditions = [
         model.user_id == user_id,  # own resources (any visibility)
     ]
     if subscribed_ids:
-        shared = [model.id.in_(subscribed_ids), is_shared_clause(model)]
-        resource_type = resource_type_of(model)
-        if resource_type is not None:
-            shared.append(resource_scope_clause(model, resource_type, user_id))
-        conditions.append(and_(*shared))
+        conditions.append(
+            and_(model.id.in_(subscribed_ids), subscribable_clause(model, user_id))
+        )
     return or_(*conditions)
 
 
@@ -278,6 +318,26 @@ async def use_clause_for(db: AsyncSession, kind: ResourceKind, subject_id: str) 
         # Not shareable: a subscription row, should one exist, grants nothing.
         return and_(clause, _model_for(kind).user_id == subject_id)
     return clause
+
+
+async def usable_reference_ids(
+    db: AsyncSession, kind: ResourceKind, owner_id: str, resource_ids: Sequence[str]
+) -> set[str]:
+    """The ids among *resource_ids* that a resource owned by *owner_id* may reference.
+
+    A reference (an agent's connector, a skill's resource, a workflow
+    step's agent) is a delegation from the referencing resource's owner: it
+    holds only for what that owner can use (:func:`use_clause_for`). Saving
+    a reference and reading a solution's dependencies both ask here, so a
+    resource cannot be reached by naming its id in something one owns.
+    """
+    ids = [rid for rid in dict.fromkeys(resource_ids) if rid]
+    if not ids:
+        return set()
+    model = _model_for(kind)
+    clause = await use_clause_for(db, kind, owner_id)
+    rows = await db.execute(select(model.id).where(model.id.in_(ids), clause))
+    return set(rows.scalars().all())
 
 
 def _host_refusal(kind: ResourceKind, row: Any, principal: Principal) -> AssemblyRefusal | None:
