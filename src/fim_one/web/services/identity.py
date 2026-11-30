@@ -15,11 +15,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.db.models.identity import (
     BUILTIN_PROVIDER_TYPES,
+    CONFIGURED_PROVIDER_TYPES,
     ExternalIdentity,
     IdentityProvider,
     builtin_provider_id,
 )
 from fim_one.db.models.oauth_binding import UserOAuthBinding
+from fim_one.db.models.user import User
 
 _BUILTIN_NAMES = {
     "github": "GitHub",
@@ -128,3 +130,37 @@ async def remove_legacy_bindings(
     if provider_type is not None:
         stmt = stmt.where(UserOAuthBinding.provider == provider_type)
     await db.execute(stmt.execution_options(synchronize_session=False))
+
+
+async def provider_holding(db: AsyncSession, user: User) -> ExternalIdentity | None:
+    """The link through which a configured provider holds *user*'s account.
+
+    An account is held when the only ways into it are providers an
+    administrator configured (OIDC, CAS, LDAP): it has no local password and
+    no link to a built-in social sign-in. That is what a provider's first
+    sign-in creates, and what stays true until the holder sets a password
+    through a code sent to the account's address. The provider is then the
+    one that says whether the person may still sign in, so a held account
+    does not give itself another way in (a password without the emailed
+    code, a social sign-in) and does not remove the provider's link; an
+    administrator who manages the provider removes the link.
+
+    ``None`` for an account that is not held: one with a password, with a
+    social sign-in, or with no link at all.
+    """
+    if user.password_hash is not None:
+        return None
+    links = list(
+        (
+            await db.execute(
+                select(ExternalIdentity)
+                .where(ExternalIdentity.user_id == user.id)
+                .order_by(ExternalIdentity.linked_at.asc(), ExternalIdentity.id.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not links or any(link.provider_type not in CONFIGURED_PROVIDER_TYPES for link in links):
+        return None
+    return links[0]

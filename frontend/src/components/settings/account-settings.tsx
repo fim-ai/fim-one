@@ -254,6 +254,7 @@ export function AccountSettings() {
     already_bound: t("bindErrorAlreadyBound"),
     already_connected: t("bindErrorAlreadyConnected"),
     feishu_email_required: t("bindErrorFeishuEmailRequired"),
+    held_by_provider: t("bindErrorHeldByProvider"),
     oauth_timeout: t("bindErrorTimeout"),
   }
 

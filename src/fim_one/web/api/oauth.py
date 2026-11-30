@@ -32,15 +32,13 @@ from fim_one.web.services.identity import (
     find_identity,
     identity_of_user,
     link_identity,
+    provider_holding,
 )
 from fim_one.web.services.user_deletion import is_reserved_username
 from fim_one.web.auth import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
-    REFRESH_TOKEN_EXPIRE_DAYS,
-    create_access_token,
-    create_refresh_token,
     get_current_user,
-    hash_refresh_token,
+    start_session,
 )
 from fim_one.db.models import User
 from fim_one.web.oauth import (
@@ -261,6 +259,12 @@ async def _handle_bind(
         logger.warning("Bind flow: user_id %s not found or inactive", state_entry["sub"])
         return RedirectResponse(
             url=f"{settings_url}&bind_error=user_not_found", status_code=302
+        )
+
+    if await provider_holding(db, user) is not None:
+        # A social sign-in is a way in the provider cannot close.
+        return RedirectResponse(
+            url=f"{settings_url}&bind_error=held_by_provider", status_code=302
         )
 
     # Email matching: only enforced when BOTH sides have an email.
@@ -568,14 +572,7 @@ async def _finish_sign_in(
         )
 
     # Issue JWT tokens
-    jwt_access = create_access_token(user.id, user.email)
-    jwt_refresh = create_refresh_token(user.id, user.email)
-    # Store the SHA-256 digest, never the raw token: the /refresh endpoint
-    # compares against hash_refresh_token(...), so storing the plaintext here
-    # both leaks a long-lived credential into the DB and permanently breaks
-    # token rotation for OAuth users (the hash comparison would never match).
-    user.refresh_token = hash_refresh_token(jwt_refresh)
-    user.refresh_token_expires_at = datetime.now(UTC) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
+    jwt_access, jwt_refresh = start_session(user, method=method)
     await _record_sign_in(db, user, method)
     await db.commit()
 

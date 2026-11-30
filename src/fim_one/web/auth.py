@@ -190,21 +190,62 @@ def create_access_token(user_id: str, email: str) -> str:
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
-def create_refresh_token(user_id: str, email: str) -> str:
-    expires = datetime.now(UTC) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
+# How a sign-in through a provider an administrator configured (OIDC, CAS,
+# LDAP) is named: ``sso:<provider type>``. See ``web/api/sso.py``.
+PROVIDER_SIGN_IN_PREFIX = "sso:"
+
+
+def held_by_provider(method: str | None) -> bool:
+    """Whether a session started by *method* lasts only as long as one access token.
+
+    The provider is the only one who knows whether the person may still sign
+    in, and it is asked at sign-in only. Such a session is therefore not
+    renewed here: when its access token runs out the browser goes back
+    through the provider, which refuses a person it has deactivated. A
+    session started with a local password, an emailed code or a built-in
+    social sign-in is renewed as before.
+    """
+    return bool(method) and str(method).startswith(PROVIDER_SIGN_IN_PREFIX)
+
+
+def _refresh_lifetime(method: str | None) -> timedelta:
+    if held_by_provider(method):
+        return timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    return timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
+
+
+def create_refresh_token(user_id: str, email: str, *, method: str | None = None) -> str:
+    """A refresh token of a session started by *method* (see :func:`start_session`)."""
     payload = {
         "sub": user_id,
         "email": email,
         "type": "refresh",
-        "exp": expires,
+        "exp": datetime.now(UTC) + _refresh_lifetime(method),
         # jti 是必需的，不是装饰。exp 只精确到秒，同一秒内为同一用户签发的
         # refresh token 载荷完全一致，编码出来逐字节相同。于是 /refresh 的
         # 「轮转 + 旧 token 立即作废」静默失效：新旧 token 是同一个，
         # user.refresh_token 存的哈希也一样，本该作废的旧 token 照样能用，
         # 被偷走的 refresh token 因此可以无限续期。
         "jti": secrets.token_urlsafe(8),
+        # How the session was started; a renewed token repeats it.
+        **({"method": method} if method else {}),
     }
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+
+
+def start_session(user: User, *, method: str) -> tuple[str, str]:
+    """Issue the (access, refresh) pair of a session of *user* started by *method*.
+
+    Every place that signs someone in, or renews a session, issues its
+    tokens here, so that the rule in :func:`held_by_provider` cannot be
+    missed by a new one. The refresh token is stored on *user* by its
+    digest; the caller commits.
+    """
+    access = create_access_token(user.id, user.email)
+    refresh = create_refresh_token(user.id, user.email, method=method)
+    user.refresh_token = hash_refresh_token(refresh)
+    user.refresh_token_expires_at = datetime.now(UTC) + _refresh_lifetime(method)
+    return access, refresh
 
 
 # ---------------------------------------------------------------------------

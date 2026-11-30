@@ -60,9 +60,8 @@ from fim_one.db.models.email_verification import EmailVerification
 from fim_one.db.models.invite_code import InviteCode
 from fim_one.web.auth import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
-    REFRESH_TOKEN_EXPIRE_DAYS,
-    create_access_token,
-    create_refresh_token,
+    held_by_provider,
+    start_session,
     decode_token,
     dummy_password_hash,
     get_current_user,
@@ -710,13 +709,7 @@ async def register(
     if is_first_user_check:
         await ensure_market_org(db, owner_id=user.id)
 
-    access = create_access_token(user.id, user.email)
-    refresh = create_refresh_token(user.id, user.email)
-
-    user.refresh_token = hash_refresh_token(refresh)
-    user.refresh_token_expires_at = datetime.now(UTC) + timedelta(
-        days=REFRESH_TOKEN_EXPIRE_DAYS
-    )
+    access, refresh = start_session(user, method="register")
     await record_account(
         db,
         user,
@@ -854,13 +847,7 @@ async def login(
         await _record_login(db, request, user, method="password", success=False, failure_reason=audit.PENDING_SECOND_FACTOR)
         return JSONResponse(content={"requires_2fa": True, "temp_token": temp_token})
 
-    access = create_access_token(user.id, user.email)
-    refresh = create_refresh_token(user.id, user.email)
-
-    user.refresh_token = hash_refresh_token(refresh)
-    user.refresh_token_expires_at = datetime.now(UTC) + timedelta(
-        days=REFRESH_TOKEN_EXPIRE_DAYS
-    )
+    access, refresh = start_session(user, method="password")
     await db.commit()
 
     await _record_login(db, request, user, method="password", success=True)
@@ -980,13 +967,7 @@ async def login_with_code(
         return JSONResponse(content={"requires_2fa": True, "temp_token": temp_token})
 
     # Issue tokens (same pattern as /login)
-    access = create_access_token(user.id, user.email)
-    refresh = create_refresh_token(user.id, user.email)
-
-    user.refresh_token = hash_refresh_token(refresh)
-    user.refresh_token_expires_at = datetime.now(UTC) + timedelta(
-        days=REFRESH_TOKEN_EXPIRE_DAYS
-    )
+    access, refresh = start_session(user, method="email_code")
     await db.commit()
 
     await _record_login(db, request, user, method="email_code", success=True)
@@ -1032,14 +1013,13 @@ async def refresh_token(
     ):
         raise AppError("refresh_token_expired", status_code=401)
 
-    # Token rotation: issue new pair
-    access = create_access_token(user.id, user.email)
-    refresh = create_refresh_token(user.id, user.email)
+    renewed = str(payload.get("method") or "unknown")
+    if held_by_provider(renewed):
+        # Only the provider knows whether this person may still sign in.
+        raise AppError("sso_session_ended", status_code=401)
 
-    user.refresh_token = hash_refresh_token(refresh)
-    user.refresh_token_expires_at = datetime.now(UTC) + timedelta(
-        days=REFRESH_TOKEN_EXPIRE_DAYS
-    )
+    # Token rotation: issue new pair
+    access, refresh = start_session(user, method=renewed)
     await db.commit()
 
     # Reload with oauth_bindings (commit expires loaded attributes)
@@ -1693,6 +1673,12 @@ async def set_password(
     user = result.scalar_one()
     if user.password_hash is not None:
         raise AppError("password_already_set")
+    from fim_one.web.services.identity import provider_holding
+
+    if await provider_holding(db, user) is not None:
+        # A password is a way in the provider cannot close; the holder gets
+        # one through a code sent to the account's address.
+        raise AppError("account_held_by_provider", status_code=403)
     user.password_hash = await hash_password_async(body.new_password)
     await record_account(db, user, actions.AUTH_PASSWORD_SET)
     await db.commit()
@@ -1955,12 +1941,17 @@ async def unbind_oauth(
     )
     binding_count = binding_count_result.scalar_one()
 
+    from fim_one.web.services.identity import provider_holding, remove_legacy_bindings
+
+    if await provider_holding(db, user) is not None:
+        # The link is how the provider's deactivation reaches the account;
+        # an administrator who manages the provider removes it.
+        raise AppError("account_held_by_provider", status_code=403)
     has_password = user.password_hash is not None
     if not has_password and binding_count <= 1:
         raise AppError("cannot_unbind_only_login")
 
     # Delete the binding
-    from fim_one.web.services.identity import remove_legacy_bindings
 
     await db.delete(binding)
     await remove_legacy_bindings(db, user.id, binding.provider_type)
@@ -2015,13 +2006,7 @@ async def setup(
     db.add(user)
     await db.flush()
 
-    access = create_access_token(user.id, user.email)
-    refresh = create_refresh_token(user.id, user.email)
-
-    user.refresh_token = hash_refresh_token(refresh)
-    user.refresh_token_expires_at = datetime.now(UTC) + timedelta(
-        days=REFRESH_TOKEN_EXPIRE_DAYS
-    )
+    access, refresh = start_session(user, method="setup")
     await record_account(db, user, actions.AUTH_SETUP_ADMIN)
     await db.commit()
 
@@ -2369,13 +2354,7 @@ async def verify_2fa_login(
     await release_second_factor_attempt(db, user_id=user.id)
 
     # Issue tokens (same as normal login)
-    access = create_access_token(user.id, user.email)
-    refresh = create_refresh_token(user.id, user.email)
-
-    user.refresh_token = hash_refresh_token(refresh)
-    user.refresh_token_expires_at = datetime.now(UTC) + timedelta(
-        days=REFRESH_TOKEN_EXPIRE_DAYS
-    )
+    access, refresh = start_session(user, method=method)
     await db.commit()
 
     await _record_login(db, request, user, method=method, success=True)

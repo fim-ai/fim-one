@@ -190,6 +190,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 - **With email verification on, an email address names only an account that has confirmed it.** Adding an organization member by email and naming a workflow approval assignee by email no longer find an account whose address is unconfirmed (`user_not_found`, `approval_assignee_not_in_org`); a username or user id still names it.
 - **Verifying an account's email address for the first time also deletes its OAuth authorizations for other people's connectors and MCP servers**, as it already deleted the stored credentials for them. The notice lists those tools; authorize them again when you next use them.
 
+- **A session started through an OIDC, CAS or LDAP identity provider ends after 120 minutes and is not renewed in the background.** The browser goes back through the provider, which refuses a person it has deactivated. Sessions started with a password, an emailed code or GitHub, Google, Discord and Feishu sign-in are renewed as before. An account whose only way in is such a provider cannot give itself a password without a code sent to its address, connect a social sign-in, or remove the provider's link; whoever manages the provider removes the link with `DELETE /api/identity-providers/{id}/links/{user_id}`, which also ends the account's sessions. API keys are not affected: to cut off a person the provider has deactivated, disable the account under Admin, Users.
+
 ### Fixed
 
 - **A long tool result that cannot be saved to the workspace no longer fails the call.** The model is shown the start of the result, with a note that the rest could not be saved; a result saved to the workspace is cut at `WORKSPACE_OFFLOAD_MAX_CHARS`.

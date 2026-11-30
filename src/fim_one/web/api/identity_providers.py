@@ -679,6 +679,48 @@ async def delete_identity_provider(
     return ApiResponse(data={"deleted": provider_id})
 
 
+@router.delete("/{provider_id}/links/{user_id}", response_model=ApiResponse)
+async def remove_identity_link(
+    provider_id: str,
+    user_id: str,
+    current_user: User = Depends(_require_session_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Remove the link between an account and this provider.
+
+    An account the provider holds (see
+    :func:`fim_one.web.services.identity.provider_holding`) cannot remove the
+    link itself; whoever manages the provider does it here. The account's
+    sessions are ended: a session started through the provider does not
+    outlive the link. The account itself is left as it is; a platform
+    administrator disables it under Admin, Users.
+    """
+    from fim_one.web.services.identity import identity_of_user, remove_legacy_bindings
+
+    provider = await _load(provider_id, current_user, db)
+    link = await identity_of_user(db, user_id, provider.id)
+    user = await db.get(User, user_id) if link is not None else None
+    if link is None or user is None:
+        raise AppError("identity_link_not_found", status_code=404)
+    await db.delete(link)
+    await remove_legacy_bindings(db, user.id, provider.provider_type)
+    user.refresh_token = None
+    user.refresh_token_expires_at = None
+    user.tokens_invalidated_at = datetime.now(UTC)
+    await audit.record(
+        actions.AUTH_OAUTH_UNBIND,
+        actor=audit.actor_of(current_user),
+        org_id=provider.org_id,
+        target_type="user",
+        target_id=user.id,
+        target_label=user.username or user.email,
+        detail=f"provider={provider.name} ({provider.provider_type}), removed by an administrator",
+        db=db,
+    )
+    await db.commit()
+    return ApiResponse(data={"removed": True})
+
+
 @router.post("/{provider_id}/test", response_model=ApiResponse)
 async def test_identity_provider(
     provider_id: str,
