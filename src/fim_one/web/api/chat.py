@@ -140,7 +140,7 @@ from fim_one.core.utils import (
     spawn_background,
     strip_tool_protocol,
 )
-from fim_one.db import get_session
+from fim_one.db import get_session, release_session
 from fim_one.web.auth import get_current_user
 from fim_one.web.exceptions import AppError
 from fim_one.web.services import agent_runtime
@@ -3544,8 +3544,8 @@ async def stop_turn(
         raise AppError("conversation_not_found", status_code=404)
     actor = audit_writer.actor_of(current_user)
     user_id = str(current_user.id)
-    # The stop can wait for the turn to wind down; it holds no transaction.
-    await db.rollback()
+    # The stop can wait for the turn to wind down; it holds no connection.
+    await release_session(db)
     turn_ids = await chat_turns.stop_turn(
         body.conversation_id, user_id, actor, turn_id=body.turn_id
     )
@@ -3739,20 +3739,24 @@ async def resume_stream(
     ).scalar_one_or_none()
     if _owner is None or str(_owner) != str(current_user.id):
         raise AppError("conversation_not_found", status_code=404)
+    user_id = str(current_user.id)
 
     # -- A turn with a run record: followed while it runs -----------------
     record: chat_turns.TurnRecord | None
     if body.turn_id:
         record = await chat_turns.turn_record(
-            body.turn_id, body.conversation_id, str(current_user.id)
+            body.turn_id, body.conversation_id, user_id
         )
         if record is None:
             raise AppError("turn_not_found", status_code=404)
     else:
-        record = await chat_turns.active_turn(body.conversation_id, str(current_user.id))
+        record = await chat_turns.active_turn(body.conversation_id, user_id)
     if record is not None:
+        # Following lasts as long as the turn does: the request's session
+        # holds no connection meanwhile.
+        await release_session(db)
         return StreamingResponse(
-            _follow_turn(record, body.cursor, str(current_user.id)),
+            _follow_turn(record, body.cursor, user_id),
             media_type="text/event-stream",
             headers=_STREAM_HEADERS,
         )
@@ -3787,6 +3791,8 @@ async def resume_stream(
         cursor_val = raw_cursor if isinstance(raw_cursor, int) else idx
         if cursor_val > body.cursor:
             filtered.append({**evt, "cursor": cursor_val})
+    # Everything to replay is in memory: the stream holds no connection.
+    await release_session(db)
 
     async def _replay() -> AsyncGenerator[str, None]:
         for evt in filtered:

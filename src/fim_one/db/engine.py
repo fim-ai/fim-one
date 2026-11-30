@@ -99,6 +99,23 @@ async def get_session() -> AsyncGenerator[AsyncSession, None]:
         yield session
 
 
+async def release_session(session: AsyncSession) -> None:
+    """Give a request's session back its connection before a long wait.
+
+    The session of ``Depends(get_session)`` is closed only once the response
+    has been sent in full. A handler that streams, follows a turn or waits
+    for a run would keep its connection checked out (on PostgreSQL: idle in
+    a transaction) for all of that time, and a pool's worth of such
+    requests leaves none for anyone else. Such a handler does its reads,
+    calls this, and only then starts to wait or returns its stream.
+
+    What was loaded stays readable (unlike after ``rollback()``, which
+    expires it); unflushed changes are dropped, so commit first. The session
+    takes a new connection if it is used again.
+    """
+    await session.close()
+
+
 def create_session() -> AsyncSession:
     """Create an ``AsyncSession`` directly — caller must close it.
 

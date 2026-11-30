@@ -26,7 +26,7 @@ from fim_one.core.audit import writer as audit
 from fim_one.core.audit.context import current_request_meta
 from fim_one.core.audit.redact import hint as redact_hint
 from fim_one.core.audit.refusals import record_refusal
-from fim_one.db import get_session
+from fim_one.db import get_session, release_session
 from fim_one.core.security import get_safe_async_client, is_private_ip
 from fim_one.web.exceptions import AppError
 from fim_one.web.audit_events import (
@@ -893,6 +893,8 @@ async def trigger_workflow(
     raw_key = parse_bearer(request.headers.get("authorization"))
     wf = await _resolve_trigger_workflow(raw_key, db)
     logger.info("Workflow %s triggered by key %s", wf.id, wf.api_key_prefix)
+    # The run is waited for: the request's session holds no connection meanwhile.
+    await release_session(db)
     return await _execute_trigger(wf, body)
 
 
@@ -917,6 +919,7 @@ async def trigger_workflow_legacy(
         wf.id,
         wf.api_key_prefix,
     )
+    await release_session(db)
     return await _execute_trigger(wf, body)
 
 
@@ -1885,10 +1888,14 @@ async def run_workflow(
         return ApiResponse(data=dry_result.model_dump())  # type: ignore[return-value]
 
     # --- Normal execution mode (SSE streaming) ---
+    caller_id = current_user.id
+    # The stream lasts as long as the run: the request's session holds no
+    # connection meanwhile.
+    await release_session(db)
     try:
         started = await get_run_service().start_run(
             wf,
-            caller_id=current_user.id,
+            caller_id=caller_id,
             inputs=body.inputs,
             mode=RunMode.INTERACTIVE,
         )
@@ -1966,6 +1973,8 @@ async def batch_run_workflow(
     run at once.
     """
     wf = await _get_accessible_workflow(workflow_id, current_user.id, db)
+    # The batch is waited for: the request's session holds no connection meanwhile.
+    await release_session(db)
 
     from fim_one.core.workflow.run_service import (
         RUN_WAITING_LIMIT,
@@ -2285,6 +2294,8 @@ async def test_node(
 
     from fim_one.core.workflow.run_service import RunRefusedError, get_run_service
 
+    # The node is waited for: the request's session holds no connection meanwhile.
+    await release_session(db)
     # Same principal, quota, plan and env rules as a full run; the tokens a
     # model-backed node uses count toward the tester's quota.
     try:
