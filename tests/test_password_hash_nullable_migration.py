@@ -78,6 +78,37 @@ def test_null_refused_before_taken_after_and_rows_kept(engine: sa.Engine) -> Non
     assert [tuple(r) for r in rows] == [("u1", "a@x.io", None), ("u2", "b@x.io", None)]
 
 
+def test_rows_that_refer_to_a_user_are_kept(engine: sa.Engine) -> None:
+    """SQLite rebuilds ``users`` for this change. With foreign keys enforced
+    on the migration's connection, dropping the old table would delete the
+    rows that refer to it; the count of one such table is the same after."""
+    _alembic("upgrade", _BEFORE)
+    with engine.begin() as conn:
+        conn.execute(text(_INSERT), {"id": "u1", "email": "a@x.io", "username": "a", "pw": "h"})
+        # Every required column of the child table, whatever it holds by now.
+        values: dict[str, Any] = {}
+        for col in sa.inspect(conn).get_columns("conversations"):
+            if col["nullable"] or col.get("default") is not None:
+                continue
+            kind = col["type"]
+            if isinstance(kind, (sa.Integer, sa.Numeric, sa.Boolean)):
+                values[col["name"]] = 0
+            elif isinstance(kind, sa.DateTime):
+                values[col["name"]] = "2026-01-01 00:00:00"
+            else:
+                values[col["name"]] = "x"
+        values.update(id="c1", user_id="u1")
+        names = ", ".join(values)
+        conn.execute(
+            text(f"INSERT INTO conversations ({names}) VALUES ({', '.join(':' + n for n in values)})"),
+            values,
+        )
+    _alembic("upgrade", _REVISION)
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT user_id FROM conversations")).scalars().all() == ["u1"]
+        assert conn.execute(text("PRAGMA foreign_key_check")).all() == []
+
+
 def test_down_and_up_again_keeps_rows_without_a_password(engine: sa.Engine) -> None:
     _alembic("upgrade", _REVISION)
     with engine.begin() as conn:
