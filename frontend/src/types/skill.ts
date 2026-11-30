@@ -70,6 +70,8 @@ export interface OrgSkillItem {
   description: string | null
   source: "org" | "market"
   enabled: boolean
+  /** False for a Market skill in an organization the platform has not allowed to switch them. */
+  switchable?: boolean
   platform_enabled: boolean
   is_active: boolean
   updated_at: string | null

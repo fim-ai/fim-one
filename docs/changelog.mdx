@@ -193,6 +193,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 - **Subscribing to a skill or a workflow brings along only what you could subscribe to yourself.** A resource the solution names is subscribed with it only when the solution's author can use it and it is shared with you (in the Market or an organization of yours, within your department). Anything else it names is reported as a count, with no name, address or other detail, and gives no access. Saving a skill that references a resource you cannot use is refused.
 
+- **An organization switches Market skills off for its members only where a platform administrator allows it.** The switch under Admin → Organizations that allows model limits (now labelled Limits on members) allows this too. Elsewhere switching a Market skill is refused and switches stored earlier do not apply, so an organization you were added to cannot take a Market skill away from you. Skills published to the organization itself are switched as before. The Skill switches list shows only skills that are shared now, not ones waiting for review, rejected or unpublished.
+
 ### Fixed
 
 - **A long tool result that cannot be saved to the workspace no longer fails the call.** The model is shown the start of the result, with a note that the rest could not be saved; a result saved to the workspace is cut at `WORKSPACE_OFFLOAD_MAX_CHARS`.

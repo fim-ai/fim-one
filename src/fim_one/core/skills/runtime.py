@@ -6,8 +6,13 @@ decides it (chat, the planner and ``read_skill`` all come through here):
 1. *Platform*: ``Skill.platform_enabled``, the platform administrator's
    switch.
 2. *Organization*: a ``skill_org_settings`` row with ``enabled = false``
-   for an organization the user belongs to, or for the organization the
-   skill is published to, switches it off. No row means on.
+   switches a skill off when it is the row of the organization the skill
+   is published to (for everyone using it through that publication), or,
+   for a Market skill, of an organization the user belongs to that a
+   platform administrator has allowed to narrow what its members use
+   (:func:`fim_one.core.assembly.org_units.narrowing_org_ids`). Belonging
+   to an organization is not enough: anyone can create one and add anyone
+   to it. No row means on.
 3. *Personal*: what the user may use at all — their own skills and the
    ones they hold a subscription to while still shared, switched on by the
    owner (``Skill.is_active``). This is the assembly layer's use-time rule
@@ -92,7 +97,8 @@ async def disabled_by_org(
     """The ids among *skills* an organization switched off for *user_id* (rule 2)."""
     if not skills:
         return set()
-    from fim_one.core.assembly.principal import user_org_ids
+    from fim_one.core.assembly.org_units import narrowing_org_ids
+    from fim_one.core.assembly.visibility import MARKET_ORG_ID
     from fim_one.db.models.skill import SkillOrgSetting
 
     by_id = {s.id: s for s in skills}
@@ -106,12 +112,16 @@ async def disabled_by_org(
     ).all()
     if not rows:
         return set()
-    orgs = set(await user_org_ids(session, user_id))
-    return {
-        skill_id
+    off = {skill_id for skill_id, org_id in rows if org_id == by_id[skill_id].org_id}
+    elsewhere = [
+        (skill_id, org_id)
         for skill_id, org_id in rows
-        if org_id in orgs or org_id == by_id[skill_id].org_id
-    }
+        if skill_id not in off and by_id[skill_id].org_id == MARKET_ORG_ID
+    ]
+    if elsewhere:
+        narrowing = await narrowing_org_ids(session, user_id)
+        off |= {skill_id for skill_id, org_id in elsewhere if org_id in narrowing}
+    return off
 
 
 async def _enabled(session: AsyncSession, user_id: str, skills: Sequence[Skill]) -> list[Skill]:
