@@ -336,3 +336,169 @@ class TestTheTimeLimit:
         [record] = await _records()
         assert (record.status, record.error_code) == ("interrupted", "time_limit")
 
+
+# ---------------------------------------------------------------------------
+# Workflow runs answered in one piece
+# ---------------------------------------------------------------------------
+
+THREE_STEPS = _blueprint(_llm("llm_1"), _llm("llm_2"), _llm("llm_3"))
+
+
+@pytest.fixture
+async def service(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Any:
+    """The run service with its limits out of the way."""
+    from fim_one.core.workflow import run_service as rs
+    from fim_one.core.workflow.rate_limiter import WorkflowRateLimiter
+
+    svc = rs.WorkflowRunService(
+        rate_limiter=WorkflowRateLimiter(max_runs_per_minute=100_000, max_concurrent_runs=1000)
+    )
+    monkeypatch.setattr(rs, "_default_service", svc)
+    monkeypatch.setattr("fim_one.core.assembly.sandbox._BASE", tmp_path / "run-sandboxes")
+    yield svc
+    for _ in range(200):
+        if not svc.active_run_ids():
+            break
+        await asyncio.sleep(0.02)
+
+
+async def _workflow(usage: Usage, owner: User) -> Workflow:  # noqa: F811
+    row = Workflow(
+        id=str(uuid.uuid4()),
+        user_id=owner.id,
+        name="Three steps",
+        blueprint=THREE_STEPS,
+        status="active",
+        is_active=True,
+        mcp_enabled=True,
+    )
+    await usage.add(row, SystemSetting(key="feature.workflows", value="true"))
+    return row
+
+
+async def _runs() -> list[WorkflowRun]:
+    async with create_session() as db:
+        return list((await db.execute(select(WorkflowRun))).scalars().all())
+
+
+async def _ended_runs() -> list[WorkflowRun]:
+    return [r for r in await _runs() if r.status not in ("pending", "running")]
+
+
+def _steps_run(run: WorkflowRun) -> set[str]:
+    results = run.node_results if isinstance(run.node_results, dict) else {}
+    return {
+        node
+        for node, result in results.items()
+        if node.startswith("llm_") and isinstance(result, dict) and result.get("status") == "completed"
+    }
+
+
+class TestAWorkflowRunWhoseCallerGoesAway:
+    async def _leave_during_the_first_step(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        service: Any,
+        request: HeldRequest,
+        before: int,
+    ) -> WorkflowRun:
+        await until(lambda: provider.calls > before, "the first step to ask the model")
+        assert request.status is None
+        calls = provider.calls
+
+        request.leave.set()
+
+        await until(_ended_runs, "the run to end", 15)
+        await request.end()
+        assert service.active_run_ids() == []
+        await asyncio.sleep(4.0)
+        # No further step: no model call after the one that was under way.
+        assert provider.calls == calls
+        [run] = await _runs()
+        assert run.status == "cancelled"
+        assert _steps_run(run) <= {"llm_1"}
+        return run
+
+    async def test_a_synchronous_invoke_is_cancelled(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        service: Any,
+    ) -> None:
+        wf = await _workflow(usage, alice)
+        key = await _key(usage, alice)
+        # Every model call takes a while: the first step is under way when
+        # the caller leaves.
+        provider.delay = 3.0
+        before = provider.calls
+        request = HeldRequest(
+            usage.app, "POST", f"/api/v1/workflows/{wf.id}/invoke", {"inputs": {}}, key
+        )
+        await self._leave_during_the_first_step(usage, provider, service, request, before)
+
+    async def test_an_mcp_tool_call_is_cancelled(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        service: Any,
+    ) -> None:
+        await _workflow(usage, alice)
+        key = await _key(usage, alice)
+        tool = await _mcp_tool(usage, key)
+        provider.delay = 3.0
+        before = provider.calls
+        message = _mcp_call(tool)
+        message["params"]["arguments"] = {}
+        request = HeldRequest(usage.app, "POST", "/api/mcp", message, key)
+        await self._leave_during_the_first_step(usage, provider, service, request, before)
+
+    async def test_a_caller_that_stays_gets_the_outputs(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        service: Any,
+    ) -> None:
+        wf = await _workflow(usage, alice)
+        key = await _key(usage, alice)
+        tool = await _mcp_tool(usage, key)
+        request = HeldRequest(
+            usage.app, "POST", f"/api/v1/workflows/{wf.id}/invoke", {"inputs": {}}, key
+        )
+        await until(lambda: request.status is not None, "the answer")
+        await request.end()
+        assert request.status == 200
+        assert request.json()["status"] == "completed", request.json()
+        message = _mcp_call(tool)
+        message["params"]["arguments"] = {}
+        called = HeldRequest(usage.app, "POST", "/api/mcp", message, key)
+        await until(lambda: called.status is not None, "the tool result")
+        await called.end()
+        assert called.json()["result"]["isError"] is False
+        assert {r.status for r in await _runs()} == {"completed"}
+        assert all(_steps_run(r) == {"llm_1", "llm_2", "llm_3"} for r in await _runs())
+
+    async def test_a_submitted_run_goes_on_without_its_caller(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        service: Any,
+    ) -> None:
+        wf = await _workflow(usage, alice)
+        key = await _key(usage, alice)
+        submitted = await usage.call(
+            "POST",
+            f"/api/v1/workflows/{wf.id}/invoke/async",
+            json={"inputs": {}},
+            headers=key,
+            expect=202,
+        )
+        assert submitted.json()["status"] == "running"
+        await until(_ended_runs, "the run to end")
+        [run] = await _runs()
+        assert run.status == "completed"
+

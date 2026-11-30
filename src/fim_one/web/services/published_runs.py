@@ -40,6 +40,7 @@ __all__ = [
     "authenticate",
     "read_turn",
     "run_turn_to_end",
+    "run_workflow_to_end",
     "start_agent_turn",
 ]
 
@@ -605,6 +606,35 @@ def workflow_mode(caller: Caller, *, mcp: bool = False) -> Any:
     if caller.principal.auth == AuthMethod.SESSION:
         return RunMode.INTERACTIVE
     return RunMode.MCP if mcp else RunMode.API
+
+
+async def run_workflow_to_end(request: Request, started: Any) -> Any:
+    """Wait for a workflow run tied to *request*; its outcome.
+
+    For the entries that answer in one piece (a synchronous invoke, an MCP
+    tool call). The run is cancelled when the request's client goes away:
+    a caller that sends the call again must not find the earlier run still
+    executing its steps. The run service ends it as any cancelled run
+    (``cancelled``, one terminal state). Not for trigger keys, whose
+    senders drop the connection as a matter of course, nor for a submitted
+    run.
+    """
+    from fim_one.core.workflow.run_service import get_run_service
+
+    waiting = asyncio.ensure_future(started.wait())
+    leaving = asyncio.ensure_future(_client_left(request))
+    try:
+        done, _ = await asyncio.wait({waiting, leaving}, return_when=asyncio.FIRST_COMPLETED)
+        if waiting not in done:
+            logger.info("Workflow run %s: its caller went away; cancelling it", started.run_id)
+            get_run_service().cancel_run(started.run_id)
+        return await waiting
+    finally:
+        leaving.cancel()
+        if not waiting.done():
+            # This request's own task is being cancelled.
+            get_run_service().cancel_run(started.run_id)
+            waiting.cancel()
 
 
 def workflow_result(outcome: Any) -> dict[str, Any]:

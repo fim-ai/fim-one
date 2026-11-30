@@ -178,7 +178,7 @@ Every agent and workflow you can use in the portal (your own, one shared with yo
 | `POST /api/v1/agents/{id}/invoke` | Runs one turn, answers with `{"run_id", "conversation_id", "status", "answer", "error_code", "usage"}` |
 | `POST /api/v1/agents/{id}/invoke/stream` | The same turn as server-sent events (the chat stream's events; `X-Turn-Id`, `X-Conversation-Id` headers) |
 | `POST /api/v1/agents/{id}/invoke/async` | Admits the turn and answers `202` with `{"run_id", "status": "running", "conversation_id", "status_url"}`; the turn runs without the connection |
-| `POST /api/v1/workflows/{id}/invoke` (`/stream`, `/async`) | The same for a workflow, with `{"inputs": {...}}` for its Start step; the sync answer carries `outputs` |
+| `POST /api/v1/workflows/{id}/invoke` (`/stream`, `/async`) | The same for a workflow, with `{"inputs": {...}}` for its Start step; the sync answer carries `outputs`. The sync call is tied to its connection: a client that disconnects cancels the run (the step under way finishes, no further step starts). A streamed or async run goes on without its client |
 | `GET /api/v1/runs/{run_id}` | One of your runs: `status` (`running`, `completed`, `failed`, `cancelled`, `interrupted`; `waiting` for a workflow at an approval step), `answer` or `outputs` once completed, `started_at`, `ended_at` |
 | `POST /api/v1/runs/{run_id}/cancel` | Stops a running run; `409 run_already_finished` once it has ended |
 
