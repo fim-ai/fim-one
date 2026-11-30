@@ -141,8 +141,8 @@ async def set_org_skill(
             "skill_switch_not_allowed",
             status_code=403,
             detail=(
-                "Switching Market skills is not switched on for this organization; "
-                "a platform administrator can allow it"
+                "Market skills cannot be switched off for this organization; a platform "
+                "administrator can switch on Limits on members for it under Admin > Organizations"
             ),
         )
     row = (

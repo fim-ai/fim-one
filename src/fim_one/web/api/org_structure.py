@@ -1472,7 +1472,10 @@ async def set_model_limit(
         raise AppError(
             "model_limits_disabled",
             status_code=403,
-            detail="Model limits are not switched on for this organization",
+            detail=(
+                "Model limits are off for this organization; a platform administrator "
+                "can switch on Limits on members for it under Admin > Organizations"
+            ),
         )
     cfg = await _platform_model(db, model_config_id)
     wanted = sorted(dict.fromkeys(body.unit_ids))
