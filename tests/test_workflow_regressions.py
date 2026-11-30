@@ -593,7 +593,7 @@ class TestInteractiveRunQuota:
             pytest.raises(AppError) as exc,
         ):
             await wf_api.run_workflow(
-                "wf-1", WorkflowRunRequest(inputs={}), MagicMock(), user, MagicMock()
+                "wf-1", WorkflowRunRequest(inputs={}), MagicMock(), user, AsyncMock()
             )
         assert exc.value.error_code == "token_quota_exceeded"
         acquire.assert_not_awaited()

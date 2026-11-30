@@ -19,6 +19,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -236,9 +237,18 @@ class TestNextMonthResetIso:
     """December rollover is the easiest place to introduce off-by-one
     bugs — pin it down explicitly."""
 
+    @staticmethod
+    def _at(moment: datetime) -> type[datetime]:
+        class _Clock(datetime):
+            @classmethod
+            def now(cls, tz: Any = None) -> "_Clock":
+                return cls.fromtimestamp(moment.timestamp(), tz)
+
+        return _Clock
+
     def test_december_rolls_into_next_year(self) -> None:
-        with patch("fim_one.web.services.quota_backend.date") as mock_date:
-            mock_date.today.return_value = datetime(2026, 12, 15).date()
+        clock = self._at(datetime(2026, 12, 15, tzinfo=UTC))
+        with patch("fim_one.web.services.quota_backend.datetime", clock):
             iso = next_month_reset().isoformat()
         # Should be 2027-01-01T00:00:00+00:00 (or equivalent).
         parsed = datetime.fromisoformat(iso)
@@ -247,8 +257,8 @@ class TestNextMonthResetIso:
         assert parsed.day == 1
 
     def test_mid_year_rolls_to_next_month(self) -> None:
-        with patch("fim_one.web.services.quota_backend.date") as mock_date:
-            mock_date.today.return_value = datetime(2026, 5, 15).date()
+        clock = self._at(datetime(2026, 5, 15, tzinfo=UTC))
+        with patch("fim_one.web.services.quota_backend.datetime", clock):
             iso = next_month_reset().isoformat()
         parsed = datetime.fromisoformat(iso)
         assert parsed.year == 2026
