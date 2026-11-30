@@ -10,7 +10,7 @@ import pyotp
 import pytest
 from sqlalchemy import select
 
-from fim_one.db.models import EmailVerification, User
+from fim_one.db.models import EmailVerification, LoginHistory, User
 from fim_one.db.models.identity import ExternalIdentity
 from fim_one.web.auth import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
@@ -23,9 +23,15 @@ from fim_one.web.auth import (
 )
 from fim_one.web.oauth import OAuthUserInfo
 from fim_one.web.services.identity import ensure_builtin_provider, link_identity
-from tests.audit.harness import World, world  # noqa: F401
+from tests.audit.harness import World, backends, world  # noqa: F401
 from tests.test_sso_sign_in import Stage, _signed_in, stage  # noqa: F401
 from tests.totp import current_code
+
+
+@pytest.fixture(params=backends())
+def audit_backend(request: pytest.FixtureRequest) -> str:
+    """Also on PostgreSQL when ``FIM_TEST_PG_URL`` is set."""
+    return str(request.param)
 
 
 def _bearer(tokens: dict[str, str]) -> dict[str, str]:
@@ -39,6 +45,14 @@ async def _session_of(world: World, user: User, method: str) -> dict[str, str]: 
         access, refresh = start_session(row, method=method)
         await db.commit()
     return {"access_token": access, "refresh_token": refresh}
+
+
+async def _refused_login(world: World) -> LoginHistory:  # noqa: F811
+    """The one refused sign-in on record (``World.logins`` orders by SQLite's rowid)."""
+    async with world.factory() as db:
+        return (
+            await db.execute(select(LoginHistory).where(LoginHistory.success.is_(False)))
+        ).scalars().one()
 
 
 async def _ada(stage: Stage) -> User:  # noqa: F811
@@ -146,7 +160,8 @@ async def _store_refresh(world: World, user: User, token: str) -> None:  # noqa:
 class TestAnAccountAProviderHolds:
     """No password, every link to a configured provider: it signs in through
     that provider only, and leaves only when whoever manages the provider
-    removes the link."""
+    removes the link. (While its address is unproven, the first emailed code
+    still hands the address to its owner: ``TestTheOwnerOfAnAddress``.)"""
 
     async def _held(self, stage: Stage, *, proven: bool = False) -> tuple[User, dict[str, str]]:  # noqa: F811
         if proven:
@@ -211,12 +226,12 @@ class TestAnAccountAProviderHolds:
 
         assert response.headers["location"].endswith("/auth/callback?error=account_held_by_provider")
         await self._unchanged(stage, ada)
-        last = (await stage.world.logins())[-1]
+        last = await _refused_login(stage.world)
         assert (last.user_id, last.method, last.success, last.failure_reason) == (
             ada.id, "oauth:github", False, "account_held_by_provider")
 
-    @pytest.mark.parametrize("proven", [True, False])
-    async def test_does_not_sign_in_with_an_emailed_code(self, stage: Stage, proven: bool) -> None:  # noqa: F811
+    async def test_does_not_sign_in_with_an_emailed_code(self, stage: Stage) -> None:  # noqa: F811
+        proven = True
         ada, _ = await self._held(stage, proven=proven)
         await _code(stage, ada.email, "login")
 
@@ -227,13 +242,12 @@ class TestAnAccountAProviderHolds:
         assert refused.json()["error_code"] == "account_held_by_provider"
         await self._unchanged(stage, ada)
         assert (await _ada(stage)).email_verified is proven
-        last = (await stage.world.logins())[-1]
+        last = await _refused_login(stage.world)
         assert (last.method, last.success, last.failure_reason) == (
             "email_code", False, "account_held_by_provider")
 
-    @pytest.mark.parametrize("proven", [True, False])
-    async def test_gets_no_password_through_forgot_password(self, stage: Stage, proven: bool) -> None:  # noqa: F811
-        ada, _ = await self._held(stage, proven=proven)
+    async def test_gets_no_password_through_forgot_password(self, stage: Stage) -> None:  # noqa: F811
+        ada, _ = await self._held(stage, proven=True)
         await _code(stage, ada.email, "reset_password")
 
         refused = await stage.world.call(
@@ -303,7 +317,7 @@ class TestAnAccountAProviderHolds:
 
 class TestALinkToAConfiguredProvider:
     """Removed by whoever manages the provider, never by the account, with or
-    without a password, and not by the first proof of the address."""
+    without a password."""
 
     async def _linked_with_password(self, stage: Stage) -> tuple[User, dict[str, str]]:  # noqa: F811
         await stage.set(stage.oidc, email_trusted=True)
@@ -341,57 +355,6 @@ class TestALinkToAConfiguredProvider:
 
         assert await stage.links() == [(stage.oidc.id, "kc-1001", local.id)]
 
-    async def test_the_first_proof_of_the_address_keeps_it(self, stage: Stage) -> None:  # noqa: F811
-        """An organization provider's account an administrator gave a password:
-        the address is unproven, the account is not held."""
-        _signed_in(await stage.cas_sign_in())
-        ((_, subject, created),) = await stage.links()
-        async with stage.world.factory() as db:
-            row = await db.get(User, created)
-            assert row is not None and row.email_verified is False
-            row.password_hash = hash_password("set by an administrator")
-            github = await ensure_builtin_provider(db, "github")
-            link_identity(db, user_id=created, provider=github, subject="gh-ada", source="bind")
-            await db.commit()
-            email = row.email
-        await _code(stage, email, "reset_password")
-        token = (
-            await stage.world.call(
-                "POST", "/api/auth/verify-forgot-code", json={"email": email, "code": "424242"}
-            )
-        ).json()["data"]["reset_token"]
-
-        await stage.world.call(
-            "POST", "/api/auth/forgot-password",
-            json={"email": email, "reset_token": token, "new_password": "holders-new-password"},
-        )
-
-        # The social link went with the other earlier ways in; the provider's stayed.
-        assert await stage.links() == [(stage.campus.id, subject, created)]
-        assert (await stage.world.get(User, created)).email_verified is True
-
-    async def test_a_code_sign_in_that_would_leave_only_the_link_is_refused(self, stage: Stage) -> None:  # noqa: F811
-        """The first proof by a sign-in code closes the password. What would
-        be left is an account the provider holds, so nothing is changed."""
-        _signed_in(await stage.cas_sign_in())
-        ((_, subject, created),) = await stage.links()
-        async with stage.world.factory() as db:
-            row = await db.get(User, created)
-            assert row is not None
-            row.password_hash = hash_password("set by an administrator")
-            await db.commit()
-            email = row.email
-        await _code(stage, email, "login")
-
-        refused = await stage.world.call(
-            "POST", "/api/auth/login-with-code", json={"email": email, "code": "424242"}, expect=403
-        )
-
-        assert refused.json()["error_code"] == "account_held_by_provider"
-        after = await stage.world.get(User, created)
-        assert after.password_hash is not None and after.email_verified is False
-        assert await stage.links() == [(stage.campus.id, subject, created)]
-
     async def test_an_account_with_a_social_sign_in_sets_a_password_as_before(self, stage: Stage) -> None:  # noqa: F811
         await stage.set(stage.oidc, email_trusted=True)
         social = await stage.world.user("lin")
@@ -408,6 +371,108 @@ class TestALinkToAConfiguredProvider:
         )
 
         assert (await stage.world.get(User, social.id)).password_hash is not None
+
+
+class TestTheOwnerOfAnAddress:
+    """A provider with sign-up on creates an account under whatever address
+    it reports, unproven. Whoever holds the address gets it back with an
+    emailed code, and the provider's link goes."""
+
+    @pytest.mark.parametrize("route", ["login", "forgot"])
+    async def test_takes_it_back(self, stage: Stage, route: str) -> None:  # noqa: F811
+        _signed_in(await stage.cas_sign_in())
+        ((_, _, created),) = await stage.links()
+        email = (await stage.world.get(User, created)).email
+
+        if route == "login":
+            await _code(stage, email, "login")
+            answer = await stage.world.call(
+                "POST", "/api/auth/login-with-code", json={"email": email, "code": "424242"}
+            )
+            assert answer.json()["user"]["id"] == created
+        else:
+            await _code(stage, email, "reset_password")
+            token = (
+                await stage.world.call(
+                    "POST", "/api/auth/verify-forgot-code", json={"email": email, "code": "424242"}
+                )
+            ).json()["data"]["reset_token"]
+            await stage.world.call(
+                "POST", "/api/auth/forgot-password",
+                json={"email": email, "reset_token": token, "new_password": "owners-new-password"},
+            )
+            await stage.world.call(
+                "POST", "/api/auth/login", json={"email": email, "password": "owners-new-password"}
+            )
+
+        assert await stage.links() == []
+        assert (await stage.world.get(User, created)).email_verified is True
+
+
+class TestLeavingAnOrganizationsProviderByEmailedCode:
+    """The code hands over the address, and takes away what the provider
+    gave: the place in its organization and every earlier way in."""
+
+    async def test_is_worth_nothing(self, stage: Stage) -> None:  # noqa: F811
+        import asyncio
+        import hashlib
+
+        from fim_one.db.models import Agent, ApiKey
+        from fim_one.db.models.organization import OrgMembership, OrgUnit, OrgUnitMember
+        from fim_one.db.models.resource_subscription import ResourceSubscription
+
+        tokens = _signed_in(await stage.cas_sign_in())
+        ((_, _, created),) = await stage.links()
+        email = (await stage.world.get(User, created)).email
+        key = "fim_" + "k" * 40
+        await stage.world.add(
+            Agent(id="ag-org", user_id=stage.root.id, name="org agent", visibility="org",
+                  org_id=stage.acme.id, status="published", publish_status="approved"),
+            ApiKey(user_id=created, name="k", key_prefix=key[:8],
+                   key_hash=hashlib.sha256(key.encode()).hexdigest(), is_active=True),
+            ResourceSubscription(user_id=created, resource_type="agent", resource_id="ag-org",
+                                 org_id=stage.acme.id),
+            OrgUnit(id="unit-1", org_id=stage.acme.id, name="Team", unit_type="group", path="/unit-1/"),
+        )
+        await stage.world.add(OrgUnitMember(org_id=stage.acme.id, unit_id="unit-1", user_id=created))
+        # As a member: the organization's agent is there, the key works.
+        await stage.world.call("GET", "/api/agents/ag-org", headers=_bearer(tokens))
+        await stage.world.call("GET", "/api/auth/me", headers={"Authorization": f"Bearer {key}"})
+
+        await asyncio.sleep(2.1)  # the earlier tokens are from an earlier second
+        await _code(stage, email, "login")
+        claimed = (
+            await stage.world.call(
+                "POST", "/api/auth/login-with-code", json={"email": email, "code": "424242"}
+            )
+        ).json()
+
+        async with stage.world.factory() as db:
+            assert (await db.scalars(select(OrgMembership).where(OrgMembership.user_id == created))).all() == []
+            assert (await db.scalars(select(OrgUnitMember).where(OrgUnitMember.user_id == created))).all() == []
+        assert await stage.links() == []
+        # The new session is an ordinary account's: the organization's agent is gone.
+        await stage.world.call("GET", "/api/agents/ag-org", headers=_bearer(claimed), expect=(403, 404))
+        # Every earlier way in is closed.
+        await stage.world.call("GET", "/api/auth/me", headers=_bearer(tokens), expect=401)
+        await stage.world.call(
+            "POST", "/api/auth/refresh", json={"refresh_token": tokens["refresh_token"]}, expect=401
+        )
+        await stage.world.call(
+            "GET", "/api/auth/me", headers={"Authorization": f"Bearer {key}"}, expect=(401, 403)
+        )
+        notice = (
+            await stage.world.call("GET", "/api/auth/me", headers=_bearer(claimed))
+        ).json()["data"]["security_notice"]
+        assert notice["sign_in"]["organizations_left"] == [{"id": stage.acme.id, "name": "Acme"}]
+        assert [k["name"] for k in notice["sign_in"]["api_keys"]] == ["k"]
+        (event,) = await stage.world.events("org.member_remove")
+        assert (event.org_id, event.target_id) == (stage.acme.id, created)
+        assert "address proven by emailed code" in (event.detail or "")
+        # Through the provider again: the address is the claimed account's now.
+        from tests.test_sso_sign_in import _refused
+
+        assert _refused(await stage.cas_sign_in()) == "sso_email_taken"
 
 
 class TestAnAdministratorRemovesTheLink:

@@ -387,10 +387,12 @@ async def _first_proof_of_address(
     * the password, unless this request is replacing it (*keep_password*);
       the holder sets a new one;
     * the refresh token and every access token issued so far;
-    * the second factor and the linked social sign-ins, which were
+    * the second factor and the linked provider sign-ins, which were
       enrolled by whoever held the account before; the holder enrolls and
-      links them again. A link to a provider an administrator configured
-      (OIDC, CAS, LDAP) is kept;
+      links them again. With the link to an organization's identity
+      provider goes the membership of that organization the provider gave
+      (subscriptions, credentials, workspace, group and department
+      placements held through it; an owner stays);
     * API keys created so far are deactivated; the holder turns each back
       on in Settings.
 
@@ -431,7 +433,8 @@ async def _first_proof_of_address(
     caller commits with the rest of its work.
     """
     from fim_one.db.models import ApiKey
-    from fim_one.web.services.identity import remove_legacy_bindings
+    from fim_one.db.models.organization import Organization
+    from fim_one.web.services.identity import drop_org_membership, remove_legacy_bindings
     from fim_one.web.services.address_claim import switch_off_earlier_setup
 
     now = datetime.now(UTC)
@@ -476,22 +479,38 @@ async def _first_proof_of_address(
                 IdentityProvider.id,
                 IdentityProvider.provider_type,
                 IdentityProvider.name,
+                IdentityProvider.org_id,
             )
             .join(IdentityProvider, IdentityProvider.id == ExternalIdentity.provider_id)
-            .where(
-                ExternalIdentity.user_id == user.id,
-                ExternalIdentity.linked_at <= now,
-                # A link to a provider an administrator configured stays:
-                # it is how that provider's deactivation reaches the
-                # account, and only whoever manages the provider removes it.
-                IdentityProvider.provider_type.not_in(CONFIGURED_PROVIDER_TYPES),
-            )
+            .where(ExternalIdentity.user_id == user.id, ExternalIdentity.linked_at <= now)
         )
     ).all()
     # A built-in provider is named by its type, a configured one by its name.
     providers = [
-        ptype if pid == builtin_provider_id(ptype) else name for _, pid, ptype, name in linked
+        ptype if pid == builtin_provider_id(ptype) else name for _, pid, ptype, name, _ in linked
     ]
+    # What an organization's provider gave the account goes with its link:
+    # the address is the code holder's, the place in the organization was
+    # the provider's to give. Leaving a provider this way is worth nothing.
+    # Before the links are deleted: the organization's lock is taken first,
+    # links second, as a sign-in and a provider's deletion take them.
+    left: list[dict[str, str]] = []
+    for org_id in sorted({row[4] for row in linked if row[4]}):
+        role = await drop_org_membership(db, org_id, user.id)
+        if role is None:
+            continue
+        org = await db.get(Organization, org_id)
+        left.append({"id": org_id, "name": org.name if org is not None else org_id})
+        await audit.record(
+            actions.ORG_MEMBER_REMOVE,
+            actor=audit.actor_of(user),
+            org_id=org_id,
+            target_type="user",
+            target_id=user.id,
+            target_label=user.username or user.email,
+            detail=f"role={role}; address proven by emailed code, identity provider link removed",
+            db=db,
+        )
     if linked:
         await db.execute(
             delete(ExternalIdentity)
@@ -507,6 +526,7 @@ async def _first_proof_of_address(
             "password_removed": had_password and not keep_password,
             "second_factor_removed": had_second_factor,
             "providers_unlinked": sorted(set(providers)),
+            "organizations_left": left,
             "api_keys": [{"id": k.id, "name": k.name} for k in api_keys],
         },
     )
@@ -522,6 +542,21 @@ async def _first_proof_of_address(
         ),
         auth="email_code",
     )
+
+
+async def _held_with_proven_address(db: AsyncSession, user: User) -> bool:
+    """Whether an emailed code is refused for *user*: held, and the address proven.
+
+    A held account (:func:`provider_holding`) signs in through its provider
+    only. While its address is unproven, though, nothing says the person
+    the provider signed in owns the address; an organization's provider can
+    create an account under any address. So the first emailed code accepted
+    for it still hands the account to whoever holds the address
+    (:func:`_first_proof_of_address`), which removes the provider's link and
+    what the provider gave: the code is a way out for the address, not for
+    the person the provider vouched for.
+    """
+    return bool(user.email_verified) and await provider_holding(db, user) is not None
 
 
 def _by_email(email: str) -> Any:
@@ -960,7 +995,7 @@ async def login_with_code(
     if not user.is_active:
         await _record_login(db, request, user, method="email_code", success=False, failure_reason="account_disabled")
         raise AppError("account_disabled", status_code=403)
-    if await provider_holding(db, user) is not None:
+    if await _held_with_proven_address(db, user):
         # Said only to whoever holds a code mailed to the account's address.
         await _record_login(db, request, user, method="email_code", success=False, failure_reason="account_held_by_provider")
         raise AppError("account_held_by_provider", status_code=403)
@@ -971,16 +1006,6 @@ async def login_with_code(
     if not user.email_verified:
         await _first_proof_of_address(db, user, keep_password=False, issues_session=True)
         db.expire(user, ["oauth_bindings"])
-        if await provider_holding(db, user) is not None:
-            # With its password closed, what is left of the account is the
-            # provider's link: nothing above is kept.
-            held_id = user.id
-            await db.rollback()
-            await _record_login(
-                db, request, await db.get(User, held_id), method="email_code",
-                success=False, failure_reason="account_held_by_provider",
-            )
-            raise AppError("account_held_by_provider", status_code=403)
 
     # 2FA check, same as /login: the email code replaces the password, not
     # the second factor.
@@ -1728,7 +1753,7 @@ async def send_reset_code(
 
     if not current_user.email:
         raise AppError("email_not_set", status_code=400)
-    if await provider_holding(db, current_user) is not None:
+    if await _held_with_proven_address(db, current_user):
         raise AppError("account_held_by_provider", status_code=403)
     await _admit_code_send(
         db, request, address=current_user.email, purpose="reset_password",
@@ -1763,7 +1788,7 @@ async def reset_password(
     """Reset password using OTP verification (authenticated users who forgot their password)."""
     if not current_user.email:
         raise AppError("email_not_set", status_code=400)
-    if await provider_holding(db, current_user) is not None:
+    if await _held_with_proven_address(db, current_user):
         raise AppError("account_held_by_provider", status_code=403)
 
     # Find the latest unexpired, unverified code for this email+purpose
@@ -1879,7 +1904,7 @@ async def verify_forgot_code(
     if not user.is_active:
         await db.rollback()
         raise AppError("account_disabled", status_code=403)
-    if await provider_holding(db, user) is not None:
+    if await _held_with_proven_address(db, user):
         # Said only to whoever holds a code mailed to the account's address.
         # The code is spent: it does not become a reset token.
         verif.reset_token = None
@@ -1926,7 +1951,7 @@ async def forgot_password(
         raise AppError("verification_code_expired")
     if not user.is_active:
         raise AppError("account_disabled", status_code=403)
-    if await provider_holding(db, user) is not None:
+    if await _held_with_proven_address(db, user):
         raise AppError("account_held_by_provider", status_code=403)
 
     if not user.email_verified:

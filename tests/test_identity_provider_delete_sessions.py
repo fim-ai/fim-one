@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
+import pytest
+
 from fim_one.db.models import User
-from tests.audit.harness import World, world  # noqa: F401
+from tests.audit.harness import World, backends, world  # noqa: F401
 from tests.test_sso_session_bound import _ada, _bearer, _session_of
 from tests.test_sso_sign_in import Stage, _signed_in, stage  # noqa: F401
+
+
+@pytest.fixture(params=backends())
+def audit_backend(request: pytest.FixtureRequest) -> str:
+    """Also on PostgreSQL when ``FIM_TEST_PG_URL`` is set."""
+    return str(request.param)
 
 
 class TestDeletingAProvider:

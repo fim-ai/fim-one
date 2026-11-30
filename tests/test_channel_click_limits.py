@@ -7,15 +7,23 @@ platform administrator's right to decide any request."""
 
 from __future__ import annotations
 
+import pytest
+
 from typing import Any
 
 from fim_one.db.models import User
 from fim_one.db.models.channel import Channel, ConfirmationRequest
 from fim_one.db.models.organization import Organization
 from fim_one.web.api.channels import _decide_from_click
-from tests.audit.harness import World, world  # noqa: F401
+from tests.audit.harness import World, backends, world  # noqa: F401
 from tests.identity_links import link_external
 from tests.test_audit_confirmations import _request
+
+
+@pytest.fixture(params=backends())
+def audit_backend(request: pytest.FixtureRequest) -> str:
+    """Also on PostgreSQL when ``FIM_TEST_PG_URL`` is set."""
+    return str(request.param)
 
 
 class _Scene:

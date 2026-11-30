@@ -127,6 +127,11 @@ export function NoticeBody({ notice, onDismissed }: { notice: SecurityNotice; on
   if (signIn.providers_unlinked?.length) {
     lines.push(t("signInProviders", { providers: signIn.providers_unlinked.join(", ") }))
   }
+  if (signIn.organizations_left?.length) {
+    lines.push(
+      t("signInOrganizations", { names: signIn.organizations_left.map((o) => o.name).join(", ") }),
+    )
+  }
   const entries: { key: string; text: string; kind: string; items: SecurityNoticeItem["items"] }[] = []
   if (signIn.api_keys?.length) {
     const keys = signIn.api_keys
