@@ -21,13 +21,16 @@ import pytest
 from sqlalchemy import select
 
 from fim_one.db import create_session
-from fim_one.db.models import ApiKey, ChatTurnRun, User
+from fim_one.db.models import ApiKey, ChatTurnRun, Conversation, SystemSetting, User
+from fim_one.db.models.sensitive_word import SensitiveWord
+from fim_one.db.models.workflow import Workflow, WorkflowRun
 from fim_one.web.services import chat_turns
 
 from .held_request import HeldRequest
 from .test_chat_turns import alice, until, usage  # noqa: F401
 from .usage.harness import Usage
 from .usage.provider import Provider, provider  # noqa: F401
+from .usage.test_entry_matrix import _blueprint, _llm
 
 pytestmark = pytest.mark.timeout(120)
 
@@ -146,6 +149,32 @@ class TestTheCallerGoesAway:
         assert request.status == 200
         assert request.json()["status"] == "completed"
         assert "pong" in request.json()["answer"]
+
+
+    async def test_a_receive_channel_that_fails_does_not_stop_the_turn(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        agent = await usage.agent(alice)
+        key = await _key(usage, alice)
+        provider.pieces = 8
+        provider.chunk_delay = 0.1
+        request = HeldRequest(
+            usage.app, "POST", f"/api/v1/agents/{agent.id}/invoke", {"input": "say pong"}, key
+        )
+        request.fail = RuntimeError("Unexpected message received: http.request")
+        with caplog.at_level("WARNING", logger="fim_one.web.services.published_runs"):
+            await until(lambda: request.status is not None, "the answer")
+            await request.end()
+        assert request.status == 200
+        assert request.json()["status"] == "completed"
+        told = [r.getMessage() for r in caplog.records if "still there" in r.getMessage()]
+        assert len(told) == 1 and "RuntimeError" in told[0]
+        [record] = await _records()
+        assert record.status == "completed"
 
 
 class TestTheLimitOfCallsAtOnce:
@@ -306,3 +335,4 @@ class TestTheTimeLimit:
         assert "interrupted, time_limit" in result["content"][0]["text"]
         [record] = await _records()
         assert (record.status, record.error_code) == ("interrupted", "time_limit")
+

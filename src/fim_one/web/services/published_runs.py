@@ -345,11 +345,30 @@ async def _client_left(request: Request) -> None:
     look that does not wait never reaches the server, so it answers
     ``False`` for as long as no response is being sent. A streamed response
     waits on the channel itself; an entry that answers in one piece has to.
+
+    A channel that fails (it raises, for instance on a message it did not
+    expect after the body) says nothing about the client: the caller is
+    taken to be still there, and this never returns. Stopping would end a
+    turn someone may be waiting for; the time limit of an invoke still
+    bounds the wait.
     """
-    while True:
-        message = await request.receive()
-        if message["type"] == "http.disconnect":
-            return
+    try:
+        while True:
+            message = await request.receive()
+            if message["type"] == "http.disconnect":
+                return
+    except Exception as exc:
+        # The middleware's task group wraps what the channel raised.
+        cause: BaseException = exc
+        while isinstance(cause, BaseExceptionGroup) and len(cause.exceptions) == 1:
+            cause = cause.exceptions[0]
+        logger.warning(
+            "Cannot tell whether the caller of %s is still there (%s); "
+            "taking it to be",
+            request.url.path,
+            type(cause).__name__,
+        )
+    await asyncio.Event().wait()
 
 
 def _stop_turn(started: StartedTurn, reason: str | None) -> bool:

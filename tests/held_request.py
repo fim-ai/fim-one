@@ -27,6 +27,8 @@ class HeldRequest:
         self.headers: dict[str, str] = {}
         self.status: int | None = None
         self.leave = asyncio.Event()
+        # Raised by the receive channel once the body has been delivered.
+        self.fail: BaseException | None = None
         self._body = json.dumps(payload).encode()
         self._scope = {
             "type": "http",
@@ -55,6 +57,8 @@ class HeldRequest:
         if not self._delivered:
             self._delivered = True
             return {"type": "http.request", "body": self._body, "more_body": False}
+        if self.fail is not None:
+            raise self.fail
         await self.leave.wait()
         return {"type": "http.disconnect"}
 
