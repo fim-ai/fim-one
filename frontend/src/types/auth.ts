@@ -47,6 +47,7 @@ export interface SecurityNotice {
     password_removed?: boolean
     second_factor_removed?: boolean
     providers_unlinked?: string[]
+    organizations_left?: { id: string; name: string }[]
     api_keys?: { id: string; name: string }[]
   }
   items: SecurityNoticeItem[]

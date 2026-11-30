@@ -54,10 +54,7 @@ from fim_one.web.api.oauth import _finish_sign_in, _get_frontend_url, _require_s
 from fim_one.web import sso_ldap
 from fim_one.web.audit_events import label_of, record_account
 from fim_one.web.auth import (
-    REFRESH_TOKEN_EXPIRE_DAYS,
-    create_access_token,
-    create_refresh_token,
-    hash_refresh_token,
+    start_session,
 )
 from fim_one.web.exceptions import AppError
 from fim_one.web.schemas.auth import TokenResponse
@@ -1095,10 +1092,7 @@ async def ldap_sign_in(
             }
         )
 
-    access = create_access_token(user.id, user.email)
-    refresh = create_refresh_token(user.id, user.email)
-    user.refresh_token = hash_refresh_token(refresh)
-    user.refresh_token_expires_at = datetime.now(UTC) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
+    access, refresh = start_session(user, method=method)
     await db.commit()
     await _record_login(db, request, user, success=True, method=method)
     user = (

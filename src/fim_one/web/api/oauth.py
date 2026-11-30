@@ -32,15 +32,13 @@ from fim_one.web.services.identity import (
     find_identity,
     identity_of_user,
     link_identity,
+    provider_holding,
 )
 from fim_one.web.services.user_deletion import is_reserved_username
 from fim_one.web.auth import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
-    REFRESH_TOKEN_EXPIRE_DAYS,
-    create_access_token,
-    create_refresh_token,
     get_current_user,
-    hash_refresh_token,
+    start_session,
 )
 from fim_one.db.models import User
 from fim_one.web.oauth import (
@@ -263,6 +261,12 @@ async def _handle_bind(
             url=f"{settings_url}&bind_error=user_not_found", status_code=302
         )
 
+    if await provider_holding(db, user) is not None:
+        # A social sign-in is a way in the provider cannot close.
+        return RedirectResponse(
+            url=f"{settings_url}&bind_error=held_by_provider", status_code=302
+        )
+
     # Email matching: only enforced when BOTH sides have an email.
     # Some providers (e.g. Feishu personal accounts) return an empty email even
     # when the user has a login email. Binding such an identity is safe only
@@ -393,6 +397,24 @@ async def _handle_login(
                 .limit(1)
             )
             matched = email_result.scalars().first()
+            if matched is not None and await provider_holding(db, matched) is not None:
+                # The account signs in through its configured provider only;
+                # a social sign-in is a way in that provider cannot close.
+                refused = (matched.id, matched.username, matched.email)
+                await audit.record_login(
+                    user_id=refused[0],
+                    username=refused[1],
+                    email=refused[2],
+                    success=False,
+                    method=method,
+                    failure_reason="account_held_by_provider",
+                    db=db,
+                )
+                await db.commit()
+                return RedirectResponse(
+                    url=f"{frontend_url}/auth/callback?error=account_held_by_provider",
+                    status_code=302,
+                )
             if matched is not None:
                 user = matched
 
@@ -568,14 +590,7 @@ async def _finish_sign_in(
         )
 
     # Issue JWT tokens
-    jwt_access = create_access_token(user.id, user.email)
-    jwt_refresh = create_refresh_token(user.id, user.email)
-    # Store the SHA-256 digest, never the raw token: the /refresh endpoint
-    # compares against hash_refresh_token(...), so storing the plaintext here
-    # both leaks a long-lived credential into the DB and permanently breaks
-    # token rotation for OAuth users (the hash comparison would never match).
-    user.refresh_token = hash_refresh_token(jwt_refresh)
-    user.refresh_token_expires_at = datetime.now(UTC) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
+    jwt_access, jwt_refresh = start_session(user, method=method)
     await _record_sign_in(db, user, method)
     await db.commit()
 

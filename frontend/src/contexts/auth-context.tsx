@@ -18,7 +18,7 @@ import {
   USER_KEY,
   getApiBaseUrl,
 } from "@/lib/constants"
-import { providerLogoutUrl, usesIdentityProvider } from "@/lib/sso"
+import { providerLogoutUrl, sessionIsNotRenewed, usesIdentityProvider } from "@/lib/sso"
 import type { UserInfo, TokenResponse, LoginRequest, LoginWithCodeRequest, RegisterRequest } from "@/types/auth"
 
 /** Decode JWT payload and return the `exp` field in milliseconds, or null on failure. */
@@ -94,6 +94,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       refreshTimerRef.current = setTimeout(async () => {
         const rt = localStorage.getItem(REFRESH_TOKEN_KEY)
         if (!rt) return
+        // A provider session runs to the end of its access token; the first
+        // request after that is answered 401 and leads to the sign-in page.
+        if (sessionIsNotRenewed(rt)) return
         try {
           const data = await authApi.refresh(rt)
           saveTokens(data.access_token, data.refresh_token, data.user)

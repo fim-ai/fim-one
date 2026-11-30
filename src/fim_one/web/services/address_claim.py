@@ -19,8 +19,8 @@ could run inline are set back to draft until the holder sets them active.
 Deleted, because kept they would send the new holder's data to a third
 party:
 
-* the account's own stored credentials for connectors and MCP servers that
-  belong to another user or to an organization. Those are third-party
+* the account's own stored credentials and OAuth tokens for connectors and
+  MCP servers that belong to another user or to an organization. Those are third-party
   tokens of whoever held the account before; kept, they would send the new
   holder's requests to that third party. The holder authorises again.
 * the account's subscriptions to resources others published. In a chat
@@ -100,6 +100,7 @@ async def switch_off_earlier_setup(
     from fim_one.db.models.mcp_server import MCPServer
     from fim_one.db.models.mcp_server_credential import MCPServerCredential
     from fim_one.db.models.model_config import ModelConfig
+    from fim_one.db.models.oauth_token import OAuthToken
     from fim_one.db.models.organization import Organization, OrgMembership
 
     items: list[dict[str, Any]] = []
@@ -397,6 +398,28 @@ async def switch_off_earlier_setup(
         if cred_rows:
             await db.execute(_off(delete(cred).where(cred.id.in_([r[0] for r in cred_rows]))))
             removed.extend((r[1], r[2]) for r in cred_rows)
+    # Its OAuth tokens for others' tools are the same kind of credential. A
+    # token whose tool is gone goes too: nothing is left to say whose it was.
+    for rtype, tool in (("connector", Connector), ("mcp_server", MCPServer)):
+        own_tools = select(tool.id).where(tool.user_id == user.id, tool.org_id.is_(None))
+        token_rows = (
+            await db.execute(
+                select(OAuthToken.id, OAuthToken.resource_id, tool.name)
+                .outerjoin(tool, tool.id == OAuthToken.resource_id)
+                .where(
+                    OAuthToken.user_id == user.id,
+                    OAuthToken.resource_type == rtype,
+                    OAuthToken.created_at <= now,
+                    OAuthToken.resource_id.not_in(own_tools),
+                )
+            )
+        ).all()
+        if token_rows:
+            await db.execute(
+                _off(delete(OAuthToken).where(OAuthToken.id.in_([r[0] for r in token_rows])))
+            )
+            listed = {rid for rid, _ in removed}
+            removed.extend((r[1], r[2]) for r in token_rows if r[1] not in listed)
     if removed:
         items.append(_item("credentials_removed", removed))
 

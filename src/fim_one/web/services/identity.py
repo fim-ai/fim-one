@@ -15,11 +15,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.db.models.identity import (
     BUILTIN_PROVIDER_TYPES,
+    CONFIGURED_PROVIDER_TYPES,
     ExternalIdentity,
     IdentityProvider,
     builtin_provider_id,
 )
 from fim_one.db.models.oauth_binding import UserOAuthBinding
+from fim_one.db.models.user import User
 
 _BUILTIN_NAMES = {
     "github": "GitHub",
@@ -128,3 +130,79 @@ async def remove_legacy_bindings(
     if provider_type is not None:
         stmt = stmt.where(UserOAuthBinding.provider == provider_type)
     await db.execute(stmt.execution_options(synchronize_session=False))
+
+
+async def provider_holding(db: AsyncSession, user: User) -> ExternalIdentity | None:
+    """The link through which a configured provider holds *user*'s account.
+
+    An account is held when the only ways into it are providers an
+    administrator configured (OIDC, CAS, LDAP): it has no local password and
+    no link to a built-in social sign-in. That is what a provider's first
+    sign-in creates. The provider is the one that says whether the person
+    may still sign in, so a held account signs in through it only: no
+    password by the password-less shortcut, no social sign-in linked or
+    matched by address, no session renewed, and no emailed sign-in code or
+    password by emailed code (with one exception, below). It
+    stops being held when whoever manages the provider removes the link, or
+    when an administrator sets a password for it. (A link to a configured
+    provider is never removed by the account, held or not; see
+    ``unbind_oauth``.)
+
+    The exception: while the address is unproven and every link is to an
+    organization's provider, the first emailed code accepted for it hands
+    the account to whoever holds the address, and takes away what the
+    provider gave: the link, and the membership of the provider's
+    organization (``_first_proof_of_address`` in ``web/api/auth.py``).
+
+    ``None`` for an account that is not held: one with a password, with a
+    social sign-in, or with no link at all.
+    """
+    if user.password_hash is not None:
+        return None
+    links = list(
+        (
+            await db.execute(
+                select(ExternalIdentity)
+                .where(ExternalIdentity.user_id == user.id)
+                .order_by(ExternalIdentity.linked_at.asc(), ExternalIdentity.id.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not links or any(link.provider_type not in CONFIGURED_PROVIDER_TYPES for link in links):
+        return None
+    return links[0]
+
+
+async def drop_org_membership(db: AsyncSession, org_id: str, user_id: str) -> str | None:
+    """Take *user_id* out of *org_id* with what hangs off the membership.
+
+    The subscriptions and per-user credentials held through the
+    organization, the workspaces, groups and department that listed the
+    member, and the membership row with its role. Returns the role the
+    member had, or ``None`` when there was no membership. The organization's
+    owner is not removed: ownership is transferred first. Not committed.
+    """
+    from fim_one.db.models.organization import OrgMembership
+    from fim_one.web.api.market import reclaim_org_subscriptions
+    from fim_one.web.api.org_structure import _lock_org
+    from fim_one.web.services.directory_sync import drop_listings
+
+    # One after the other with changes of placements and listings, and with
+    # a directory sync, which reads memberships to decide who it lists.
+    await _lock_org(db, org_id)
+    membership = (
+        await db.execute(
+            select(OrgMembership).where(
+                OrgMembership.org_id == org_id, OrgMembership.user_id == user_id
+            )
+        )
+    ).scalar_one_or_none()
+    if membership is None or membership.role == "owner":
+        return None
+    role = str(membership.role)
+    await reclaim_org_subscriptions(db, user_id=user_id, org_id=org_id)
+    await drop_listings(db, org_id, user_id)
+    await db.delete(membership)
+    return role

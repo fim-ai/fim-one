@@ -645,8 +645,10 @@ async def delete_identity_provider(
 ) -> ApiResponse:
     """Delete a provider and every link made through it.
 
-    Accounts stay. One that could only sign in through this provider needs
-    a password reset by emailed code to get back in.
+    Accounts stay, and their sessions are ended: a session started through
+    the provider does not outlive it. One that could only sign in through
+    this provider gets back in with a code sent to its address, or with a
+    password an administrator sets.
     """
     provider = await _load(provider_id, current_user, db)
     await _lock_provider_org(db, provider)
@@ -654,10 +656,20 @@ async def delete_identity_provider(
 
     # Group and workspace listings it made go with it; the groups stay.
     listings = await drop_provider_listings(db, provider.id)
-    links = await db.scalar(
-        select(func.count())
-        .select_from(ExternalIdentity)
-        .where(ExternalIdentity.provider_id == provider.id)
+    linked_users = select(ExternalIdentity.user_id).where(
+        ExternalIdentity.provider_id == provider.id
+    )
+    links = await db.scalar(select(func.count()).select_from(linked_users.subquery()))
+    # Before the links go: afterwards nothing says whose sessions these were.
+    await db.execute(
+        update(User)
+        .where(User.id.in_(linked_users))
+        .values(
+            refresh_token=None,
+            refresh_token_expires_at=None,
+            tokens_invalidated_at=datetime.now(UTC),
+        )
+        .execution_options(synchronize_session=False)
     )
     await db.execute(
         delete(ExternalIdentity)
@@ -671,12 +683,55 @@ async def delete_identity_provider(
         provider,
         detail=(
             f"type={provider.provider_type}; links removed: {links or 0}; "
+            f"accounts signed out: {links or 0}; "
             f"group listings removed: {listings}"
         ),
     )
     await db.delete(provider)
     await db.commit()
     return ApiResponse(data={"deleted": provider_id})
+
+
+@router.delete("/{provider_id}/links/{user_id}", response_model=ApiResponse)
+async def remove_identity_link(
+    provider_id: str,
+    user_id: str,
+    current_user: User = Depends(_require_session_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Remove the link between an account and this provider.
+
+    An account the provider holds (see
+    :func:`fim_one.web.services.identity.provider_holding`) cannot remove the
+    link itself; whoever manages the provider does it here. The account's
+    sessions are ended: a session started through the provider does not
+    outlive the link. The account itself is left as it is; a platform
+    administrator disables it under Admin, Users.
+    """
+    from fim_one.web.services.identity import identity_of_user, remove_legacy_bindings
+
+    provider = await _load(provider_id, current_user, db)
+    link = await identity_of_user(db, user_id, provider.id)
+    user = await db.get(User, user_id) if link is not None else None
+    if link is None or user is None:
+        raise AppError("identity_link_not_found", status_code=404)
+    await db.delete(link)
+    await remove_legacy_bindings(db, user.id, provider.provider_type)
+    user.refresh_token = None
+    user.refresh_token_expires_at = None
+    user.tokens_invalidated_at = datetime.now(UTC)
+    await audit.record(
+        actions.AUTH_OAUTH_UNBIND,
+        actor=audit.actor_of(current_user),
+        org_id=provider.org_id,
+        target_type="user",
+        target_id=user.id,
+        target_label=user.username or user.email,
+        detail=f"provider={provider.name} ({provider.provider_type}), removed by an administrator",
+        db=db,
+    )
+    await db.commit()
+    return ApiResponse(data={"removed": True})
 
 
 @router.post("/{provider_id}/test", response_model=ApiResponse)

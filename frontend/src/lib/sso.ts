@@ -13,6 +13,24 @@ export function usesIdentityProvider(user: Pick<UserInfo, "oauth_bindings"> | nu
   return (user?.oauth_bindings ?? []).some((binding) => !BUILT_IN_PROVIDERS.includes(binding.provider))
 }
 
+/**
+ * Whether a session started through a configured identity provider: its
+ * refresh token says `sso:<type>`. The server does not renew such a session
+ * (401 `sso_session_ended`); when its access token runs out the user signs in
+ * through the provider again, so the page does not ask for a renewal ahead of
+ * time, which would only end the session early.
+ */
+export function sessionIsNotRenewed(refreshToken: string | null | undefined): boolean {
+  try {
+    const part = (refreshToken ?? "").split(".")[1]
+    if (!part) return false
+    const payload = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/"))) as { method?: unknown }
+    return typeof payload.method === "string" && payload.method.startsWith("sso:")
+  } catch {
+    return false
+  }
+}
+
 /** The provider's logout address from the server's answer, if it is an http(s) address. */
 export function providerLogoutUrl(answer: unknown): string | null {
   if (typeof answer !== "object" || answer === null) return null

@@ -687,7 +687,10 @@ class TestMayDecideTable:
 
         assert resp.status_code == 200, resp.text
         stored = await _row(factory, row.id)
-        if MAY_DECIDE[(scope, actor)]:
+        # A platform administrator's right to decide any request is for the
+        # portal: the clicker's id comes from a body the channel's managers
+        # can sign.
+        if MAY_DECIDE[(scope, actor)] and actor != "admin":
             assert stored.status == "rejected"
             assert stored.decided_by_user_id == deciders["users"][actor]
             assert stored.responded_by_open_id == f"ou_{actor}"

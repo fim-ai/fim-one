@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { providerLogoutUrl, startSsoSignIn, usesIdentityProvider } from "@/lib/sso"
+import { providerLogoutUrl, sessionIsNotRenewed, startSsoSignIn, usesIdentityProvider } from "@/lib/sso"
 
 const binding = (provider: string) => ({ provider, bound_at: "2026-01-01T00:00:00Z" })
 
@@ -15,6 +15,25 @@ describe("usesIdentityProvider", () => {
     expect(
       usesIdentityProvider({ oauth_bindings: [binding("github"), binding("0b5e6c1e-7f8e-4b62-9f0e-2f2f2f2f2f2f")] }),
     ).toBe(true)
+  })
+})
+
+const refreshToken = (payload: object) =>
+  `h.${btoa(JSON.stringify(payload)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}.s`
+
+describe("sessionIsNotRenewed", () => {
+  it("is true for a session started through a configured provider", () => {
+    expect(sessionIsNotRenewed(refreshToken({ type: "refresh", method: "sso:oidc" }))).toBe(true)
+    expect(sessionIsNotRenewed(refreshToken({ type: "refresh", method: "sso:ldap" }))).toBe(true)
+  })
+
+  it("is false for every other session and for anything unreadable", () => {
+    for (const method of ["password", "email_code", "oauth:github", undefined]) {
+      expect(sessionIsNotRenewed(refreshToken({ type: "refresh", method }))).toBe(false)
+    }
+    expect(sessionIsNotRenewed(null)).toBe(false)
+    expect(sessionIsNotRenewed("not-a-token")).toBe(false)
+    expect(sessionIsNotRenewed("a.%%%.c")).toBe(false)
   })
 })
 
