@@ -3,6 +3,21 @@
 from __future__ import annotations
 
 from .base import Base
-from .engine import create_session, get_session, init_db, is_sqlite_db, shutdown_db
+from .engine import (
+    create_session,
+    get_session,
+    init_db,
+    is_sqlite_db,
+    release_session,
+    shutdown_db,
+)
 
-__all__ = ["Base", "create_session", "get_session", "init_db", "is_sqlite_db", "shutdown_db"]
+__all__ = [
+    "Base",
+    "create_session",
+    "get_session",
+    "init_db",
+    "is_sqlite_db",
+    "release_session",
+    "shutdown_db",
+]

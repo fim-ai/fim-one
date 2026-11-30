@@ -15,6 +15,7 @@ run record.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -335,13 +336,103 @@ class TurnResult:
         }
 
 
-async def run_turn_to_end(started: StartedTurn) -> TurnResult:
-    """Read a turn's stream to its end; how it ended.
+async def _client_left(request: Request) -> None:
+    """Return once the request's client has gone away.
+
+    Waits on the request's receive channel. ``request.is_disconnected()``
+    cannot be asked instead: it looks at the channel without waiting, and
+    behind the application's HTTP middleware (``BaseHTTPMiddleware``) a
+    look that does not wait never reaches the server, so it answers
+    ``False`` for as long as no response is being sent. A streamed response
+    waits on the channel itself; an entry that answers in one piece has to.
+    """
+    while True:
+        message = await request.receive()
+        if message["type"] == "http.disconnect":
+            return
+
+
+def _stop_turn(started: StartedTurn, reason: str | None) -> bool:
+    """Ask the turn to stop, as ``interrupted``; whether this process runs it."""
+    from fim_one.web.services import chat_turns
+
+    handle = chat_turns.local_turn(started.turn_id) if started.turn_id else None
+    if handle is None:
+        return False
+    handle.request_stop(chat_turns.STATUS_INTERRUPTED, reason)
+    return True
+
+
+async def run_turn_to_end(request: Request, started: StartedTurn) -> TurnResult:
+    """Wait for a turn tied to *request* and say how it ended.
+
+    For the entries that answer in one piece (a synchronous invoke, an MCP
+    tool call). The turn is stopped when the request's client goes away,
+    and when it has run for ``chat_turns.MAX_INVOKE_SECONDS`` (its record
+    then says ``interrupted``, with ``time_limit``): nobody is waiting for
+    a turn whose caller left, and a caller that sends the call again must
+    not find the earlier one still working.
 
     The status is the run record's (``completed``, ``failed``, ``cancelled``,
     ``interrupted``); a turn without a record is ``completed`` when it sent
     its answer.
     """
+    from fim_one.web.services import chat_turns
+
+    reader = asyncio.ensure_future(_read_turn(started))
+    leaving = asyncio.ensure_future(_client_left(request))
+    try:
+        done, _ = await asyncio.wait(
+            {reader, leaving},
+            timeout=chat_turns.MAX_INVOKE_SECONDS,
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        if reader not in done:
+            left = leaving in done
+            logger.info(
+                "Turn %s: %s; stopping it",
+                started.turn_id,
+                "its caller went away" if left else "it ran past the time limit of an invoke",
+            )
+            if _stop_turn(started, None if left else chat_turns.TIME_LIMIT):
+                # The turn winds down and ends its stream itself.
+                await asyncio.wait({reader}, timeout=chat_turns.STOP_WAIT_SECONDS)
+            if not reader.done():
+                # No record to stop it by (or it is slow to stop): closing
+                # its stream stops a turn tied to its connection.
+                reader.cancel()
+                await asyncio.wait({reader})
+            if reader.cancelled():
+                return await _unread_result(started)
+        return reader.result()
+    finally:
+        leaving.cancel()
+        if not reader.done():
+            # This request's own task is being cancelled.
+            _stop_turn(started, None)
+            reader.cancel()
+
+
+async def _unread_result(started: StartedTurn) -> TurnResult:
+    """How a turn ended whose stream was closed before its end."""
+    from fim_one.web.services import chat_turns
+
+    status = chat_turns.STATUS_INTERRUPTED
+    error_code: str | None = None
+    if started.turn_id is not None:
+        record = await _turn_row(started.turn_id)
+        if record is not None and record.status != chat_turns.STATUS_RUNNING:
+            status, error_code = str(record.status), record.error_code
+    return TurnResult(
+        run_id=started.turn_id,
+        conversation_id=started.conversation_id,
+        status=status,
+        error_code=error_code,
+    )
+
+
+async def _read_turn(started: StartedTurn) -> TurnResult:
+    """Read a turn's stream to its end; how it ended."""
     done: dict[str, Any] | None = None
     error_code: str | None = None
     buffer = ""

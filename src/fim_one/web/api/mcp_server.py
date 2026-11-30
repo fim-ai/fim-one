@@ -200,7 +200,7 @@ async def _call_agent(
         keep_running=False,
         entry=ENTRY,
     )
-    result = await runs.run_turn_to_end(started)
+    result = await runs.run_turn_to_end(request, started)
     if result.status != "completed":
         return _text(
             f"The agent did not finish ({result.status}"

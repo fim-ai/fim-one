@@ -133,6 +133,13 @@ MAX_KEEP_RUNNING_PER_USER = int(_seconds("CHAT_MAX_BACKGROUND_TURNS_PER_USER", 5
 # Longest a turn that keeps running may run, from its admission; the
 # heartbeat stops it after.
 MAX_BACKGROUND_SECONDS = _seconds("CHAT_BACKGROUND_TURN_MAX_SECONDS", 3600.0)
+# Turns of one user asked for through a published entry (the published
+# API, the MCP endpoint) and tied to their connection, at once. A caller
+# that times out and sends again cannot pile up turns past this.
+MAX_INVOKES_PER_USER = int(_seconds("PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER", 10))
+# Longest a published entry waits for a turn it answers in one piece (a
+# synchronous invoke, an MCP tool call); the turn is stopped after.
+MAX_INVOKE_SECONDS = _seconds("PUBLISHED_INVOKE_MAX_SECONDS", 600.0)
 # Longest a turn tied to its client waits for that client to read its next
 # frame; the heartbeat stops it after. A turn whose client reads runs as
 # long as it runs.
@@ -300,8 +307,9 @@ async def _lock_admission(db: Any, conversation_id: str, user_id: str | None) ->
     """Make this transaction's admission checks and insert one step.
 
     PostgreSQL: transaction-level advisory locks, the user's first (taken
-    only for a turn that keeps running, which counts against the user's
-    limit), then the conversation's; always in that order, so two
+    only for a turn that counts against one of the user's limits: one that
+    keeps running, one asked for through a published entry), then the
+    conversation's; always in that order, so two
     admissions cannot wait for each other. SQLite: the database's write
     lock, taken by a statement that writes nothing.
     """
@@ -335,7 +343,10 @@ async def open_turn(
     Refuses with 409 ``turn_already_running`` when the conversation's
     running turns do not allow this one, and with 429
     ``too_many_background_turns`` when a turn that keeps running would be
-    one too many for the user. ``None`` when the record could not be
+    one too many for the user. A turn with an *entry* that does not keep
+    running (a synchronous or streamed invoke, an MCP tool call) is refused
+    with 429 ``too_many_concurrent_invokes`` past
+    :data:`MAX_INVOKES_PER_USER` of them. ``None`` when the record could not be
     written for another reason (the database is failing): the turn then
     runs as before records existed, tied to its connection.
 
@@ -400,10 +411,44 @@ async def _admit(
         keep_running=keep_running,
         agent_id=agent_id,
     )
+    # Asked for through a published entry and tied to its connection: it
+    # counts against the user's limit of such turns.
+    invoked = entry is not None and not keep_running
     try:
         for attempt in range(2):
             async with create_session() as db:
-                await _lock_admission(db, conversation_id, user_id if keep_running else None)
+                await _lock_admission(
+                    db, conversation_id, user_id if keep_running or invoked else None
+                )
+                if invoked:
+                    # Records whose process is gone do not count: the sweep
+                    # has yet to close them.
+                    running = (
+                        await db.execute(
+                            select(func.count())
+                            .select_from(ChatTurnRun)
+                            .where(
+                                ChatTurnRun.user_id == user_id,
+                                ChatTurnRun.status == STATUS_RUNNING,
+                                ChatTurnRun.keep_running.is_(False),
+                                ChatTurnRun.entry.is_not(None),
+                                func.coalesce(ChatTurnRun.heartbeat_at, ChatTurnRun.started_at)
+                                >= db_seconds_ago(_dialect(db), STALE_SECONDS),
+                            )
+                        )
+                    ).scalar_one()
+                    if running >= MAX_INVOKES_PER_USER:
+                        await db.rollback()
+                        raise AppError(
+                            "too_many_concurrent_invokes",
+                            status_code=429,
+                            detail=(
+                                f"{running} of your calls are already running. Wait for "
+                                "one to finish, or submit the call with /invoke/async."
+                            ),
+                            detail_args={"limit": MAX_INVOKES_PER_USER},
+                            headers={"Retry-After": "5"},
+                        )
                 if keep_running:
                     running = (
                         await db.execute(
