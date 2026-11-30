@@ -1,0 +1,308 @@
+"""A turn answered in one piece (a synchronous invoke, an MCP tool call) is
+tied to its caller: it stops when the caller goes away, it stops at the
+time limit of an invoke, and a caller has only so many of them at once.
+
+The application runs as it is assembled for production (its HTTP
+middleware included: behind it a handler that is not streaming cannot ask
+the request whether its client left), on SQLite and (with
+``FIM_TEST_PG_URL``) on PostgreSQL.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import secrets
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from sqlalchemy import select
+
+from fim_one.db import create_session
+from fim_one.db.models import ApiKey, ChatTurnRun, User
+from fim_one.web.services import chat_turns
+
+from .held_request import HeldRequest
+from .test_chat_turns import alice, until, usage  # noqa: F401
+from .usage.harness import Usage
+from .usage.provider import Provider, provider  # noqa: F401
+
+pytestmark = pytest.mark.timeout(120)
+
+
+async def _key(usage: Usage, user: User) -> dict[str, str]:  # noqa: F811
+    raw = "fim_" + secrets.token_hex(24)
+    await usage.add(
+        ApiKey(
+            id=str(uuid.uuid4()),
+            user_id=user.id,
+            name="published",
+            key_prefix=raw[:8],
+            key_hash=hashlib.sha256(raw.encode()).hexdigest(),
+            scopes="agents:invoke",
+            is_active=True,
+        )
+    )
+    return {"Authorization": f"Bearer {raw}"}
+
+
+async def _records(**where: Any) -> list[ChatTurnRun]:
+    async with create_session() as db:
+        rows = (await db.execute(select(ChatTurnRun))).scalars().all()
+    return [r for r in rows if all(getattr(r, k) == v for k, v in where.items())]
+
+
+async def _running() -> int:
+    return len(await _records(status="running"))
+
+
+async def _mcp_tool(usage: Usage, key: dict[str, str]) -> str:  # noqa: F811
+    listed = await usage.call(
+        "POST",
+        "/api/mcp",
+        json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+        headers=key,
+    )
+    return str(listed.json()["result"]["tools"][0]["name"])
+
+
+def _mcp_call(tool: str) -> dict[str, Any]:
+    return {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/call",
+        "params": {"name": tool, "arguments": {"input": "say pong"}},
+    }
+
+
+def _slow(provider: Provider) -> None:  # noqa: F811
+    """Every model call takes many seconds: a turn is still running when looked at."""
+    provider.pieces = 40
+    provider.chunk_delay = 0.5
+
+
+class TestTheCallerGoesAway:
+    async def test_a_synchronous_invoke_stops(
+        self, usage: Usage, provider: Provider, alice: User  # noqa: F811
+    ) -> None:
+        agent = await usage.agent(alice)
+        key = await _key(usage, alice)
+        _slow(provider)
+        request = HeldRequest(
+            usage.app, "POST", f"/api/v1/agents/{agent.id}/invoke", {"input": "say pong"}, key
+        )
+        await until(_running, "the turn to be running")
+        await until(lambda: len(provider.streamed) > 2, "the model to be answering")
+        assert request.status is None
+
+        request.leave.set()
+
+        await until(
+            lambda: _records(status="interrupted", entry="api"), "the turn to be stopped", 10
+        )
+        assert chat_turns._TURNS == {}
+        calls, chunks = provider.calls, len(provider.streamed)
+        await asyncio.sleep(1.5)
+        # Nothing of the turn goes on: no further model call, no further output.
+        assert (provider.calls, len(provider.streamed)) == (calls, chunks)
+        await request.end()
+        [record] = await _records()
+        assert (record.status, record.error_code) == ("interrupted", None)
+
+    async def test_an_mcp_tool_call_stops(
+        self, usage: Usage, provider: Provider, alice: User  # noqa: F811
+    ) -> None:
+        await usage.agent(alice, mcp_enabled=True)
+        key = await _key(usage, alice)
+        tool = await _mcp_tool(usage, key)
+        _slow(provider)
+        request = HeldRequest(usage.app, "POST", "/api/mcp", _mcp_call(tool), key)
+        await until(_running, "the turn to be running")
+        await until(lambda: len(provider.streamed) > 2, "the model to be answering")
+
+        request.leave.set()
+
+        await until(
+            lambda: _records(status="interrupted", entry="mcp"), "the turn to be stopped", 10
+        )
+        assert chat_turns._TURNS == {}
+        calls = provider.calls
+        await asyncio.sleep(1.5)
+        assert provider.calls == calls
+        await request.end()
+
+    async def test_a_caller_that_stays_gets_the_answer(
+        self, usage: Usage, provider: Provider, alice: User  # noqa: F811
+    ) -> None:
+        agent = await usage.agent(alice)
+        key = await _key(usage, alice)
+        request = HeldRequest(
+            usage.app, "POST", f"/api/v1/agents/{agent.id}/invoke", {"input": "say pong"}, key
+        )
+        await until(lambda: request.task.done() or request.status is not None, "the answer")
+        await request.end()
+        assert request.status == 200
+        assert request.json()["status"] == "completed"
+        assert "pong" in request.json()["answer"]
+
+
+class TestTheLimitOfCallsAtOnce:
+    async def test_one_call_too_many_is_refused_on_every_entry(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(chat_turns, "MAX_INVOKES_PER_USER", 2)
+        agent = await usage.agent(alice, mcp_enabled=True)
+        key = await _key(usage, alice)
+        tool = await _mcp_tool(usage, key)
+        bob = await usage.user("bob")
+        bobs = await usage.agent(bob)
+        bob_key = await _key(usage, bob)
+        _slow(provider)
+        invoke = f"/api/v1/agents/{agent.id}/invoke"
+        held = [
+            HeldRequest(usage.app, "POST", invoke, {"input": "say pong"}, key),
+            HeldRequest(usage.app, "POST", "/api/mcp", _mcp_call(tool), key),
+        ]
+        try:
+            await until(lambda: _records(status="running", entry="api"), "the invoke to run")
+            await until(lambda: _records(status="running", entry="mcp"), "the tool call to run")
+
+            refused = await usage.call(
+                "POST", invoke, json={"input": "say pong"}, headers=key, expect=429
+            )
+            assert refused.json()["error_code"] == "too_many_concurrent_invokes"
+            assert refused.json()["error_args"] == {"limit": 2}
+            assert refused.headers["retry-after"] == "5"
+            streamed = await usage.call(
+                "POST", f"{invoke}/stream", json={"input": "say pong"}, headers=key, expect=429
+            )
+            assert streamed.json()["error_code"] == "too_many_concurrent_invokes"
+            tool_call = await usage.call("POST", "/api/mcp", json=_mcp_call(tool), headers=key)
+            result = tool_call.json()["result"]
+            assert result["isError"] is True
+            assert "too_many_concurrent_invokes" in result["content"][0]["text"]
+            # A refused call left no record and no conversation running.
+            assert await _running() == 2
+
+            # Someone else's calls are their own; a submitted turn has its own limit.
+            other = HeldRequest(
+                usage.app,
+                "POST",
+                f"/api/v1/agents/{bobs.id}/invoke",
+                {"input": "say pong"},
+                bob_key,
+            )
+            held.append(other)
+            await until(
+                lambda: _records(status="running", user_id=bob.id), "the other user's call"
+            )
+            submitted = await usage.call(
+                "POST", f"{invoke}/async", json={"input": "say pong"}, headers=key, expect=202
+            )
+            assert submitted.json()["status"] == "running"
+        finally:
+            for request in held:
+                request.leave.set()
+            await chat_turns.stop_local_turns(timeout=10)
+            for request in held:
+                await request.end()
+
+        # The calls ended: the next one is admitted.
+        provider.chunk_delay = 0.0
+        again = await usage.call("POST", invoke, json={"input": "say pong"}, headers=key)
+        assert again.json()["status"] == "completed"
+
+    async def test_records_of_a_process_that_is_gone_do_not_count(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(chat_turns, "MAX_INVOKES_PER_USER", 1)
+        agent = await usage.agent(alice)
+        key = await _key(usage, alice)
+        conversation = await usage.conversation(alice, agent=agent)
+        long_ago = datetime.now(UTC) - timedelta(seconds=chat_turns.STALE_SECONDS + 600)
+        lost = str(uuid.uuid4())
+        await usage.add(
+            ChatTurnRun(
+                id=lost,
+                turn_id=lost,
+                conversation_id=conversation.id,
+                user_id=alice.id,
+                mode="react",
+                entry="api",
+                keep_running=False,
+                status="running",
+                worker_id="a-process-that-died",
+                started_at=long_ago,
+                heartbeat_at=long_ago,
+            )
+        )
+        answered = await usage.call(
+            "POST",
+            f"/api/v1/agents/{agent.id}/invoke",
+            json={"input": "say pong"},
+            headers=key,
+        )
+        assert answered.json()["status"] == "completed"
+
+
+class TestTheTimeLimit:
+    async def test_a_synchronous_invoke_is_stopped_at_it(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(chat_turns, "MAX_INVOKE_SECONDS", 1.5)
+        agent = await usage.agent(alice)
+        key = await _key(usage, alice)
+        _slow(provider)
+        answered = await asyncio.wait_for(
+            usage.call(
+                "POST",
+                f"/api/v1/agents/{agent.id}/invoke",
+                json={"input": "say pong"},
+                headers=key,
+            ),
+            30,
+        )
+        body = answered.json()
+        assert (body["status"], body["error_code"], body["answer"]) == (
+            "interrupted",
+            "time_limit",
+            None,
+        )
+        [record] = await _records()
+        assert (record.status, record.error_code) == ("interrupted", "time_limit")
+        assert chat_turns._TURNS == {}
+
+    async def test_an_mcp_tool_call_is_stopped_at_it(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        await usage.agent(alice, mcp_enabled=True)
+        key = await _key(usage, alice)
+        tool = await _mcp_tool(usage, key)
+        monkeypatch.setattr(chat_turns, "MAX_INVOKE_SECONDS", 1.5)
+        _slow(provider)
+        answered = await asyncio.wait_for(
+            usage.call("POST", "/api/mcp", json=_mcp_call(tool), headers=key), 30
+        )
+        result = answered.json()["result"]
+        assert result["isError"] is True
+        assert "interrupted, time_limit" in result["content"][0]["text"]
+        [record] = await _records()
+        assert (record.status, record.error_code) == ("interrupted", "time_limit")

@@ -138,7 +138,11 @@ async def invoke_agent(
     """Run one turn of the agent and answer with its result.
 
     The connection is held for the whole turn; a client that goes away
-    stops it. For long turns use ``/invoke/async``.
+    stops it, and so does the time limit of an invoke
+    (``PUBLISHED_INVOKE_MAX_SECONDS``; the answer then says ``interrupted``,
+    ``time_limit``). Calls tied to their connection count against the
+    caller's limit (``429`` ``too_many_concurrent_invokes`` past it). For
+    long turns use ``/invoke/async``.
     """
     caller = await runs.authenticate(request)
     started = await runs.start_agent_turn(
@@ -150,7 +154,7 @@ async def invoke_agent(
         keep_running=False,
         entry=ENTRY,
     )
-    result = await runs.run_turn_to_end(started)
+    result = await runs.run_turn_to_end(request, started)
     return AgentInvokeResponse(**{k: v for k, v in result.as_dict().items() if k != "kind"})
 
 

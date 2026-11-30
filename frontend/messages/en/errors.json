@@ -51,6 +51,7 @@
   "no_active_execution": "No active execution to cancel.",
   "turn_already_running": "A turn is already running in this conversation. Wait for it to finish or stop it.",
   "too_many_background_turns": "You already have {limit} turns running in the background. Wait for one to finish or stop one.",
+  "too_many_concurrent_invokes": "You already have {limit} calls running. Wait for one to finish.",
   "turn_not_found": "That turn was not found in this conversation.",
   "conversation_not_found": "Conversation not found.",
   "invalid_business_ref": "Invalid business reference.",
