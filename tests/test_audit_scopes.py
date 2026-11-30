@@ -194,6 +194,28 @@ class TestAnOrganizationsAdministrators:
             "agent_id": "agent-1",
         }
 
+        # The same for a call record made in a member's conversation.
+        async with world.factory() as db:
+            db.add(
+                _call(
+                    org_id=cast.acme.id,
+                    user_id=cast.mia.id,
+                    connector_name="Ledger",
+                    conversation_id="conv-mia-2",
+                    workflow_run_id="run-2",
+                    agent_id="agent-2",
+                )
+            )
+            await db.commit()
+        base = "source=call"
+        org = await _page(world, cast.ann, f"/api/orgs/{cast.acme.id}/audit-log?{base}")
+        call = next(i for i in org["items"] if i["target_label"] == "Ledger")
+        assert "conversation_id" not in call["extra"] and "conv-mia-2" not in json.dumps(org)
+        assert (call["extra"]["workflow_run_id"], call["extra"]["agent_id"]) == ("run-2", "agent-2")
+        platform = await _page(world, cast.root, f"/api/admin/audit-log?{base}")
+        call = next(i for i in platform["items"] if i["target_label"] == "Ledger")
+        assert call["extra"]["conversation_id"] == "conv-mia-2"
+
     async def test_no_address_and_no_device_anywhere_in_the_answer(
         self, world: World, cast: Cast
     ) -> None:

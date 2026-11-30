@@ -101,9 +101,10 @@ ADMIN_ON_ACCOUNT_ACTIONS: frozenset[str] = frozenset(
 
 # Keys of ``changes`` that hold where a request came from.
 _ADDRESS_KEYS = frozenset({"ip", "ip_address", "user_agent"})
-# What an audit record says about where it ran that an organization's
-# administrator is not shown: a conversation is its member's own, and the id
-# would only tie several records to the same private conversation.
+# What a record (an audit record or a call record) says about where it ran
+# that an organization's administrator is not shown: a conversation is its
+# member's own, and the id would only tie several records to the same
+# private conversation.
 _MEMBERS_OWN_KEYS = frozenset({"conversation_id"})
 _MASKED = "[removed]"
 
@@ -237,7 +238,7 @@ def _for_org(row: EventRow) -> EventRow:
         extra={
             k: v
             for k, v in row.extra.items()
-            if k not in _ADDRESS_KEYS and not (row.source == "audit" and k in _MEMBERS_OWN_KEYS)
+            if k not in _ADDRESS_KEYS and k not in _MEMBERS_OWN_KEYS
         },
     )
 
