@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 import os
 import uuid
+from dataclasses import replace
 from datetime import datetime, UTC
 from typing import Any, Literal
 
@@ -903,7 +904,9 @@ async def _decide_from_click(
     is unknown here and the ``union_id`` (the same for both apps of one
     developer, recorded at sign-in) identifies the user.  Unmappable clickers
     are denied — chat membership alone must never satisfy the rule, or any
-    member of the target group could approve.  Who may decide is read off
+    member of the target group could approve.  A click decides only a request
+    of the channel's own organization, and never by a platform
+    administrator's right to decide any request.  Who may decide is read off
     the row by ``ConfirmationService.may_decide``, the same rule the portal
     applies.  Only a request this channel carried can be decided here: the
     signature proves which organization's app is calling, not that the
@@ -928,6 +931,19 @@ async def _decide_from_click(
             "Your Feishu account is not linked to FIM One — link it "
             "(or decide in the portal) to respond to approvals."
         )
+
+    # The callback's signature is made with a key the channel's managers
+    # entered, so the body, the clicker's id included, is as trustworthy as
+    # they are. Two limits follow. A click counts only for a request of the
+    # channel's own organization (a request with none: of a member of it,
+    # who chose this channel), whatever the request row says about where it
+    # was sent. And a platform administrator's right to decide any request
+    # is not exercised through a click: they decide in the portal.
+    if not await _request_is_of_channel_org(db, channel, confirmation_id):
+        await _record_denied_click(channel, confirmation_id, "request of another organization")
+        return _denied("Confirmation request not found.")
+    if actor.is_admin:
+        actor = replace(actor, is_admin=False)
 
     try:
         row = await _confirmation_service().decide(
@@ -972,6 +988,38 @@ async def _decide_from_click(
         tool_name=str(raw_tool) if raw_tool else None,
         decided_by=open_id,
     )
+
+
+async def _request_is_of_channel_org(
+    db: AsyncSession, channel: Channel, confirmation_id: str
+) -> bool:
+    """Whether the request is one the channel's organization may see decided here.
+
+    A request that does not exist passes: ``decide`` answers for it.
+    """
+    from fim_one.db.models.organization import OrgMembership
+
+    found = (
+        await db.execute(
+            select(ConfirmationRequest.org_id, ConfirmationRequest.user_id).where(
+                ConfirmationRequest.id == confirmation_id
+            )
+        )
+    ).one_or_none()
+    if found is None:
+        return True
+    if found.org_id:
+        return bool(found.org_id == channel.org_id)
+    if not found.user_id:
+        return False
+    return (
+        await db.scalar(
+            select(OrgMembership.id).where(
+                OrgMembership.org_id == channel.org_id,
+                OrgMembership.user_id == found.user_id,
+            ).limit(1)
+        )
+    ) is not None
 
 
 async def _record_denied_click(channel: Channel, confirmation_id: str, why: str) -> None:
