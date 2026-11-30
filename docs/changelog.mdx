@@ -193,6 +193,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 - **The notice shown after an address is first verified keeps track of what is on again.** Items switched back on (from the notice or from their own page) are shown as on after a reload instead of being offered again.
 - **Saving personal keys for an MCP server no longer stops at rows left empty.** The form lists every header or variable the owner uses; rows without a value are now skipped, and only a form with no value at all is refused.
+- **An audit record written inside a workflow run names the run.** The administrator's audit list returns the run, conversation and agent a record belongs to (`extra`), and the record's details show the run ID.
 - **Signing in with an emailed code no longer fails on SQLite databases built by the migrations.** `users.password_hash` kept its NOT NULL there, so clearing a password (the first proof of an address, an account without one) returned a server error; a migration makes the column nullable on SQLite, as it already was on PostgreSQL.
 - **A long tool result that cannot be saved to the workspace no longer fails the call.** The model is shown the start of the result, with a note that the rest could not be saved; a result saved to the workspace is cut at `WORKSPACE_OFFLOAD_MAX_CHARS`.
 - **`SANDBOX_PROXY_ALLOW_PULL` in `.env` takes effect.** The bundled compose files now pass it to the sandbox proxy; before, the proxy never saw it and always allowed pulling a missing sandbox image.

@@ -308,6 +308,13 @@ def _audit_query(
 
 
 def _audit_row(r: Any) -> EventRow:
+    # Where the action ran, when it ran inside something: the ids are the
+    # way from the record to the run or the conversation it belongs to.
+    ran_in = {
+        key: value
+        for key in ("workflow_run_id", "conversation_id", "agent_id")
+        if (value := getattr(r, key, None))
+    }
     return EventRow(
         id=r.id,
         source="audit",
@@ -325,6 +332,7 @@ def _audit_row(r: Any) -> EventRow:
         detail=r.detail,
         ip_address=r.ip_address,
         user_agent=r.user_agent,
+        extra=ran_in,
     )
 
 
