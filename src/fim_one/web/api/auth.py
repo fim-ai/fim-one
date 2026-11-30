@@ -414,8 +414,8 @@ async def _first_proof_of_address(
     Ended: the account's workflow runs and confirmation requests still
     open are cancelled or closed.
 
-    Deleted: the account's stored credentials on connectors and MCP
-    servers of other users or of organizations (third-party tokens of the
+    Deleted: the account's stored credentials and OAuth tokens on connectors
+    and MCP servers of other users or of organizations (third-party tokens of the
     earlier holder), and its subscriptions to resources others published,
     which are offered to the model in a chat without an agent. The holder
     authorises those tools again; subscriptions are kept in the notice and

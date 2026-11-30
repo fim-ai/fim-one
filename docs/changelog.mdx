@@ -188,6 +188,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 - **An agent uses only model configurations an administrator or its owner created.** An agent whose `model_config_id` or `fast_model_config_id` names another user's model configuration is answered by the default model instead. Selecting a model configuration of the owner's that has its own `base_url` counts as a custom model endpoint: such an agent cannot be published and a shared one is refused to others (`agent_model_endpoint_private`) unless `shared_custom_model_endpoints` is on, and the upgrade check lists it.
 
 - **With email verification on, an email address names only an account that has confirmed it.** Adding an organization member by email and naming a workflow approval assignee by email no longer find an account whose address is unconfirmed (`user_not_found`, `approval_assignee_not_in_org`); a username or user id still names it.
+- **Verifying an account's email address for the first time also deletes its OAuth authorizations for other people's connectors and MCP servers**, as it already deleted the stored credentials for them. The notice lists those tools; authorize them again when you next use them.
 
 ### Fixed
 
