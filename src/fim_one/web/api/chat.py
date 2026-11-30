@@ -3954,6 +3954,16 @@ async def _react_turn_metered(
             status_code=422,
             detail="An organization token's turn ends with its request; keep_running is not available",
         )
+    if body.keep_running and principal.auth not in (AuthMethod.SESSION, AuthMethod.API_KEY):
+        # Only an account's own credentials start a turn that goes on
+        # without its connection. An embedded session's turn ends when the
+        # host page leaves: it would otherwise run on after the embed key
+        # is switched off, with nobody able to stop it.
+        raise AppError(
+            "embed_keep_running_unsupported",
+            status_code=422,
+            detail="An embedded chat's turn ends with its connection; keep_running is not available",
+        )
     if principal.host_grant is not None:
         await _check_embedded_turn(principal, conversation_id, agent_id)
 

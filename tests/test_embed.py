@@ -1161,6 +1161,29 @@ class TestEmbeddedTurn:
             assert resp.json()["error_code"] == "sensitive_word_blocked"
         assert llm_calls["loops"] == []
 
+    async def test_an_embedded_turn_cannot_keep_running_past_its_connection(
+        self, client: AsyncClient, world: World, llm_calls: dict[str, Any]
+    ) -> None:
+        key = await _key(client, world)
+        token = (await _token(client, key["secret"]))["token"]
+        conv = await _new(client, token, world.agent, None)
+        resp = await _react(client, token, conv["id"], world.agent, keep_running=True)
+        assert resp.status_code == 422, resp.text
+        assert resp.json()["error_code"] == "embed_keep_running_unsupported"
+        assert llm_calls["loops"] == []
+        async with create_session() as db:
+            from fim_one.db.models import ChatTurnRun
+
+            recorded = (
+                await db.execute(
+                    select(ChatTurnRun.id).where(ChatTurnRun.conversation_id == conv["id"])
+                )
+            ).all()
+        assert recorded == []
+        # Without it the turn runs as before.
+        resp = await _react(client, token, conv["id"], world.agent)
+        assert resp.status_code == 200, resp.text
+
     async def test_an_agent_republished_to_another_organization_leaves_the_key(
         self, client: AsyncClient, world: World, llm_calls: dict[str, Any]
     ) -> None:

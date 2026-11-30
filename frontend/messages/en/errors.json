@@ -300,6 +300,7 @@
   "org_token_keep_running_unsupported": "An organization token's turn ends with its request; keep running is not available.",
   "org_token_out_of_reach": "This token names agents or a department outside your own. An organization administrator can manage it.",
   "embed_key_out_of_reach": "This key is bound to agents outside your department. An organization administrator can manage it.",
+  "embed_keep_running_unsupported": "An embedded chat's turn ends with its connection; keep running is not available.",
   "api_key_revoked": "The API key this token was issued with is no longer valid.",
   "credential_cannot_mint": "This credential cannot be exchanged for another token.",
   "org_token_account_locked": "This account belongs to an organization token. Change the token instead.",
