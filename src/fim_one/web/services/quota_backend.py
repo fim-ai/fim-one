@@ -8,8 +8,10 @@ start-up by :func:`fim_one.web.services.assembly_ports.register_assembly_ports`.
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
+
+from fim_one.web.services.quota_window import calendar_month_window
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -87,10 +89,7 @@ async def unentitled(user_id: str) -> bool:
 
 def next_month_reset() -> datetime:
     """The first day of next calendar month, 00:00 UTC."""
-    today = date.today()
-    if today.month == 12:
-        return datetime(today.year + 1, 1, 1, tzinfo=UTC)
-    return datetime(today.year, today.month + 1, 1, tzinfo=UTC)
+    return calendar_month_window(datetime.now(UTC))[1]
 
 
 async def reset_at(user_id: str) -> datetime:

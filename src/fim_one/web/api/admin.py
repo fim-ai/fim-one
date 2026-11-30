@@ -44,6 +44,7 @@ from fim_one.web.schemas.billing import (
 from fim_one.web.schemas.common import ApiResponse, PaginatedResponse
 from fim_one.web.schemas.model_config import ModelConfigResponse
 from fim_one.web.services.call_log_stats import any_database, is_mcp, kind_of, not_http
+from fim_one.web.services.quota_window import calendar_month_window
 from fim_one.web.services.user_deletion import is_reserved_username, purge_user_data
 from fim_one.web.services.verification_codes import clear_password_failures
 
@@ -633,7 +634,9 @@ async def list_users(
 
     # What each listed user consumed this calendar month, from the usage
     # ledger: it does not fall when their conversations are deleted.
-    first_of_month = datetime(date.today().year, date.today().month, 1, tzinfo=timezone.utc)
+    # The month in UTC, like the ledger's timestamps: a server whose clock is
+    # ahead of UTC is in the previous UTC month for the first hours of its own.
+    first_of_month, _ = calendar_month_window(datetime.now(timezone.utc))
     monthly_tokens_map = await usage_ledger.used_by_users_since(
         db, first_of_month, user_ids=[u.id for u in users]
     )
