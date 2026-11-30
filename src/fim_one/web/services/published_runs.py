@@ -40,6 +40,7 @@ __all__ = [
     "authenticate",
     "read_turn",
     "run_turn_to_end",
+    "run_workflow_to_end",
     "start_agent_turn",
 ]
 
@@ -219,6 +220,8 @@ async def start_agent_turn(
 
     principal = caller.principal
     check_input(query)
+    # Before a conversation is made for the call: its title is the message.
+    await chat._refuse_sensitive_words(query)
     if conversation_id is not None:
         bound_agent, conversation_mode = await _conversation_of(
             conversation_id, principal.user_id
@@ -345,11 +348,30 @@ async def _client_left(request: Request) -> None:
     look that does not wait never reaches the server, so it answers
     ``False`` for as long as no response is being sent. A streamed response
     waits on the channel itself; an entry that answers in one piece has to.
+
+    A channel that fails (it raises, for instance on a message it did not
+    expect after the body) says nothing about the client: the caller is
+    taken to be still there, and this never returns. Stopping would end a
+    turn someone may be waiting for; the time limit of an invoke still
+    bounds the wait.
     """
-    while True:
-        message = await request.receive()
-        if message["type"] == "http.disconnect":
-            return
+    try:
+        while True:
+            message = await request.receive()
+            if message["type"] == "http.disconnect":
+                return
+    except Exception as exc:
+        # The middleware's task group wraps what the channel raised.
+        cause: BaseException = exc
+        while isinstance(cause, BaseExceptionGroup) and len(cause.exceptions) == 1:
+            cause = cause.exceptions[0]
+        logger.warning(
+            "Cannot tell whether the caller of %s is still there (%s); "
+            "taking it to be",
+            request.url.path,
+            type(cause).__name__,
+        )
+    await asyncio.Event().wait()
 
 
 def _stop_turn(started: StartedTurn, reason: str | None) -> bool:
@@ -586,6 +608,35 @@ def workflow_mode(caller: Caller, *, mcp: bool = False) -> Any:
     if caller.principal.auth == AuthMethod.SESSION:
         return RunMode.INTERACTIVE
     return RunMode.MCP if mcp else RunMode.API
+
+
+async def run_workflow_to_end(request: Request, started: Any) -> Any:
+    """Wait for a workflow run tied to *request*; its outcome.
+
+    For the entries that answer in one piece (a synchronous invoke, an MCP
+    tool call). The run is cancelled when the request's client goes away:
+    a caller that sends the call again must not find the earlier run still
+    executing its steps. The run service ends it as any cancelled run
+    (``cancelled``, one terminal state). Not for trigger keys, whose
+    senders drop the connection as a matter of course, nor for a submitted
+    run.
+    """
+    from fim_one.core.workflow.run_service import get_run_service
+
+    waiting = asyncio.ensure_future(started.wait())
+    leaving = asyncio.ensure_future(_client_left(request))
+    try:
+        done, _ = await asyncio.wait({waiting, leaving}, return_when=asyncio.FIRST_COMPLETED)
+        if waiting not in done:
+            logger.info("Workflow run %s: its caller went away; cancelling it", started.run_id)
+            get_run_service().cancel_run(started.run_id)
+        return await waiting
+    finally:
+        leaving.cancel()
+        if not waiting.done():
+            # This request's own task is being cancelled.
+            get_run_service().cancel_run(started.run_id)
+            waiting.cancel()
 
 
 def workflow_result(outcome: Any) -> dict[str, Any]:

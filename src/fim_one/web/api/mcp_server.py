@@ -219,7 +219,9 @@ async def _call_agent(
     )
 
 
-async def _call_workflow(caller: runs.Caller, tool: Tool, arguments: dict[str, Any]) -> dict[str, Any]:
+async def _call_workflow(
+    request: Request, caller: runs.Caller, tool: Tool, arguments: dict[str, Any]
+) -> dict[str, Any]:
     from fim_one.core.workflow.run_service import RunRefusedError, get_run_service
     from fim_one.db import create_session
     from fim_one.db.models.workflow import Workflow
@@ -239,7 +241,7 @@ async def _call_workflow(caller: runs.Caller, tool: Tool, arguments: dict[str, A
             )
         except RunRefusedError as exc:
             return _text(f"The run was refused ({exc.error_code}).", is_error=True)
-    outcome = await started.wait()
+    outcome = await runs.run_workflow_to_end(request, started)
     summary = runs.workflow_result(outcome)
     if outcome.status == "waiting":
         return _text(
@@ -304,7 +306,7 @@ async def _handle(request: Request, caller: runs.Caller, message: dict[str, Any]
         try:
             if tool.kind == "agent":
                 return _result(message_id, await _call_agent(request, caller, tool, arguments))
-            return _result(message_id, await _call_workflow(caller, tool, arguments))
+            return _result(message_id, await _call_workflow(request, caller, tool, arguments))
         except (AppError, AssemblyRefusal) as exc:
             # A refusal of the run (quota, a turn already running, a word the
             # platform blocks): a tool result the model can read.

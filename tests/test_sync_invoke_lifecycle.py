@@ -21,13 +21,16 @@ import pytest
 from sqlalchemy import select
 
 from fim_one.db import create_session
-from fim_one.db.models import ApiKey, ChatTurnRun, User
+from fim_one.db.models import ApiKey, ChatTurnRun, Conversation, SystemSetting, User
+from fim_one.db.models.sensitive_word import SensitiveWord
+from fim_one.db.models.workflow import Workflow, WorkflowRun
 from fim_one.web.services import chat_turns
 
 from .held_request import HeldRequest
 from .test_chat_turns import alice, until, usage  # noqa: F401
 from .usage.harness import Usage
 from .usage.provider import Provider, provider  # noqa: F401
+from .usage.test_entry_matrix import _blueprint, _llm
 
 pytestmark = pytest.mark.timeout(120)
 
@@ -146,6 +149,32 @@ class TestTheCallerGoesAway:
         assert request.status == 200
         assert request.json()["status"] == "completed"
         assert "pong" in request.json()["answer"]
+
+
+    async def test_a_receive_channel_that_fails_does_not_stop_the_turn(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        agent = await usage.agent(alice)
+        key = await _key(usage, alice)
+        provider.pieces = 8
+        provider.chunk_delay = 0.1
+        request = HeldRequest(
+            usage.app, "POST", f"/api/v1/agents/{agent.id}/invoke", {"input": "say pong"}, key
+        )
+        request.fail = RuntimeError("Unexpected message received: http.request")
+        with caplog.at_level("WARNING", logger="fim_one.web.services.published_runs"):
+            await until(lambda: request.status is not None, "the answer")
+            await request.end()
+        assert request.status == 200
+        assert request.json()["status"] == "completed"
+        told = [r.getMessage() for r in caplog.records if "still there" in r.getMessage()]
+        assert len(told) == 1 and "RuntimeError" in told[0]
+        [record] = await _records()
+        assert record.status == "completed"
 
 
 class TestTheLimitOfCallsAtOnce:
@@ -306,3 +335,220 @@ class TestTheTimeLimit:
         assert "interrupted, time_limit" in result["content"][0]["text"]
         [record] = await _records()
         assert (record.status, record.error_code) == ("interrupted", "time_limit")
+
+
+# ---------------------------------------------------------------------------
+# Workflow runs answered in one piece
+# ---------------------------------------------------------------------------
+
+THREE_STEPS = _blueprint(_llm("llm_1"), _llm("llm_2"), _llm("llm_3"))
+
+
+@pytest.fixture
+async def service(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Any:
+    """The run service with its limits out of the way."""
+    from fim_one.core.workflow import run_service as rs
+    from fim_one.core.workflow.rate_limiter import WorkflowRateLimiter
+
+    svc = rs.WorkflowRunService(
+        rate_limiter=WorkflowRateLimiter(max_runs_per_minute=100_000, max_concurrent_runs=1000)
+    )
+    monkeypatch.setattr(rs, "_default_service", svc)
+    monkeypatch.setattr("fim_one.core.assembly.sandbox._BASE", tmp_path / "run-sandboxes")
+    yield svc
+    for _ in range(200):
+        if not svc.active_run_ids():
+            break
+        await asyncio.sleep(0.02)
+
+
+async def _workflow(usage: Usage, owner: User) -> Workflow:  # noqa: F811
+    row = Workflow(
+        id=str(uuid.uuid4()),
+        user_id=owner.id,
+        name="Three steps",
+        blueprint=THREE_STEPS,
+        status="active",
+        is_active=True,
+        mcp_enabled=True,
+    )
+    await usage.add(row, SystemSetting(key="feature.workflows", value="true"))
+    return row
+
+
+async def _runs() -> list[WorkflowRun]:
+    async with create_session() as db:
+        return list((await db.execute(select(WorkflowRun))).scalars().all())
+
+
+async def _ended_runs() -> list[WorkflowRun]:
+    return [r for r in await _runs() if r.status not in ("pending", "running")]
+
+
+def _steps_run(run: WorkflowRun) -> set[str]:
+    results = run.node_results if isinstance(run.node_results, dict) else {}
+    return {
+        node
+        for node, result in results.items()
+        if node.startswith("llm_") and isinstance(result, dict) and result.get("status") == "completed"
+    }
+
+
+class TestAWorkflowRunWhoseCallerGoesAway:
+    async def _leave_during_the_first_step(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        service: Any,
+        request: HeldRequest,
+        before: int,
+    ) -> WorkflowRun:
+        await until(lambda: provider.calls > before, "the first step to ask the model")
+        assert request.status is None
+        calls = provider.calls
+
+        request.leave.set()
+
+        await until(_ended_runs, "the run to end", 15)
+        await request.end()
+        assert service.active_run_ids() == []
+        await asyncio.sleep(4.0)
+        # No further step: no model call after the one that was under way.
+        assert provider.calls == calls
+        [run] = await _runs()
+        assert run.status == "cancelled"
+        assert _steps_run(run) <= {"llm_1"}
+        return run
+
+    async def test_a_synchronous_invoke_is_cancelled(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        service: Any,
+    ) -> None:
+        wf = await _workflow(usage, alice)
+        key = await _key(usage, alice)
+        # Every model call takes a while: the first step is under way when
+        # the caller leaves.
+        provider.delay = 3.0
+        before = provider.calls
+        request = HeldRequest(
+            usage.app, "POST", f"/api/v1/workflows/{wf.id}/invoke", {"inputs": {}}, key
+        )
+        await self._leave_during_the_first_step(usage, provider, service, request, before)
+
+    async def test_an_mcp_tool_call_is_cancelled(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        service: Any,
+    ) -> None:
+        await _workflow(usage, alice)
+        key = await _key(usage, alice)
+        tool = await _mcp_tool(usage, key)
+        provider.delay = 3.0
+        before = provider.calls
+        message = _mcp_call(tool)
+        message["params"]["arguments"] = {}
+        request = HeldRequest(usage.app, "POST", "/api/mcp", message, key)
+        await self._leave_during_the_first_step(usage, provider, service, request, before)
+
+    async def test_a_caller_that_stays_gets_the_outputs(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        service: Any,
+    ) -> None:
+        wf = await _workflow(usage, alice)
+        key = await _key(usage, alice)
+        tool = await _mcp_tool(usage, key)
+        request = HeldRequest(
+            usage.app, "POST", f"/api/v1/workflows/{wf.id}/invoke", {"inputs": {}}, key
+        )
+        await until(lambda: request.status is not None, "the answer")
+        await request.end()
+        assert request.status == 200
+        assert request.json()["status"] == "completed", request.json()
+        message = _mcp_call(tool)
+        message["params"]["arguments"] = {}
+        called = HeldRequest(usage.app, "POST", "/api/mcp", message, key)
+        await until(lambda: called.status is not None, "the tool result")
+        await called.end()
+        assert called.json()["result"]["isError"] is False
+        assert {r.status for r in await _runs()} == {"completed"}
+        assert all(_steps_run(r) == {"llm_1", "llm_2", "llm_3"} for r in await _runs())
+
+    async def test_a_submitted_run_goes_on_without_its_caller(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        service: Any,
+    ) -> None:
+        wf = await _workflow(usage, alice)
+        key = await _key(usage, alice)
+        submitted = await usage.call(
+            "POST",
+            f"/api/v1/workflows/{wf.id}/invoke/async",
+            json={"inputs": {}},
+            headers=key,
+            expect=202,
+        )
+        assert submitted.json()["status"] == "running"
+        await until(_ended_runs, "the run to end")
+        [run] = await _runs()
+        assert run.status == "completed"
+
+
+# ---------------------------------------------------------------------------
+# A refused call leaves nothing behind
+# ---------------------------------------------------------------------------
+
+
+class TestACallRefusedForABlockedWord:
+    @pytest.mark.parametrize("mode", ["react", "dag", "auto"])
+    async def test_it_leaves_no_conversation(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        mode: str,
+    ) -> None:
+        agent = await usage.agent(alice, execution_mode=mode, mcp_enabled=True)
+        key = await _key(usage, alice)
+        tool = await _mcp_tool(usage, key)
+        await usage.add(SensitiveWord(word="forbiddenword", is_active=True))
+        calls = provider.calls
+
+        refused = await usage.call(
+            "POST",
+            f"/api/v1/agents/{agent.id}/invoke",
+            json={"input": "tell me about ForbiddenWord"},
+            headers=key,
+            expect=400,
+        )
+        assert refused.json()["error_code"] == "sensitive_word_blocked"
+        for path in ("stream", "async"):
+            again = await usage.call(
+                "POST",
+                f"/api/v1/agents/{agent.id}/invoke/{path}",
+                json={"input": "forbiddenword"},
+                headers=key,
+                expect=400,
+            )
+            assert again.json()["error_code"] == "sensitive_word_blocked"
+        message = _mcp_call(tool)
+        message["params"]["arguments"] = {"input": "x forbiddenword y"}
+        called = await usage.call("POST", "/api/mcp", json=message, headers=key)
+        result = called.json()["result"]
+        assert result["isError"] is True
+        assert "sensitive_word_blocked" in result["content"][0]["text"]
+
+        async with create_session() as db:
+            left = (await db.execute(select(Conversation.title))).scalars().all()
+        assert left == []
+        assert await _records() == []
+        assert provider.calls == calls

@@ -267,10 +267,12 @@ async def invoke_workflow(
 
     A run that stops at an approval step answers ``waiting``; it goes on
     once the decision is made, and ``GET /api/v1/runs/{run_id}`` reports it.
+    The connection is held for the whole run; a client that goes away
+    cancels it. For long runs use ``/invoke/async``.
     """
     caller = await runs.authenticate(request)
     started = await _start_workflow(workflow_id, caller, body.inputs)
-    outcome = await started.wait()
+    outcome = await runs.run_workflow_to_end(request, started)
     return WorkflowInvokeResponse(**runs.workflow_result(outcome))
 
 
