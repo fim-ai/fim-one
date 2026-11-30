@@ -41,7 +41,7 @@ from fim_one.web.api.admin import (
     SETTING_REGISTRATION_ENABLED,
 )
 from fim_one.web.api.admin_utils import get_setting
-from fim_one.web.services.address_claim import notice_for_display
+from fim_one.web.services.address_claim import notice_for_display, turned_back_on
 from fim_one.web.services.default_plan import get_default_plan_id
 from fim_one.web.services.verification_codes import (
     check_emailed_code,
@@ -1068,12 +1068,17 @@ async def me(
     has_agent_row = await db.execute(select(Agent.id).where(Agent.user_id == uid).limit(1))
     has_conversation_row = await db.execute(select(Conversation.id).where(Conversation.user_id == uid).limit(1))
 
-    return ApiResponse(data=_build_user_info(
+    info = _build_user_info(
         user,
         has_connector=has_connector_row.first() is not None,
         has_agent=has_agent_row.first() is not None,
         has_conversation=has_conversation_row.first() is not None,
-    ).model_dump())
+    )
+    if info.security_notice is not None:
+        # Which of the notice's items are on again, read from the rows: the
+        # notice keeps offering only what is still off after a reload.
+        info.security_notice["turned_back_on"] = await turned_back_on(db, user)
+    return ApiResponse(data=info.model_dump())
 
 
 @router.post("/me/security-notice/dismiss", response_model=ApiResponse)

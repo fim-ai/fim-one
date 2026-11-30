@@ -160,6 +160,62 @@ class TestAnOrganizationsAdministrators:
         assert role["actor_label"] == "ann" and role["target_label"] == "adam"
         assert role["changes"] == {"role": {"from": "member", "to": "admin"}}
 
+    async def test_the_run_and_the_agent_of_a_record_but_not_the_conversation(
+        self, world: World, cast: Cast
+    ) -> None:
+        from fim_one.core.assembly.principal import CallContext, provisional_principal
+
+        await _event(
+            actions.WORKFLOW_RUN_STARTED,
+            cast.mia,
+            ip=ANN_IP,
+            org_id=cast.acme.id,
+            target_type="workflow",
+            target_id="wf1",
+            context=CallContext(
+                principal=provisional_principal(cast.mia.id),
+                binding=None,
+                entry="chat",
+                conversation_id="conv-mia",
+                agent_id="agent-1",
+                workflow_run_id="run-1",
+            ),
+        )
+        where = "action=" + actions.WORKFLOW_RUN_STARTED
+
+        org = await _page(world, cast.ann, f"/api/orgs/{cast.acme.id}/audit-log?{where}")
+        assert org["items"][0]["extra"] == {"workflow_run_id": "run-1", "agent_id": "agent-1"}
+        assert "conv-mia" not in json.dumps(org)
+
+        platform = await _page(world, cast.root, f"/api/admin/audit-log?{where}")
+        assert platform["items"][0]["extra"] == {
+            "workflow_run_id": "run-1",
+            "conversation_id": "conv-mia",
+            "agent_id": "agent-1",
+        }
+
+        # The same for a call record made in a member's conversation.
+        async with world.factory() as db:
+            db.add(
+                _call(
+                    org_id=cast.acme.id,
+                    user_id=cast.mia.id,
+                    connector_name="Ledger",
+                    conversation_id="conv-mia-2",
+                    workflow_run_id="run-2",
+                    agent_id="agent-2",
+                )
+            )
+            await db.commit()
+        base = "source=call"
+        org = await _page(world, cast.ann, f"/api/orgs/{cast.acme.id}/audit-log?{base}")
+        call = next(i for i in org["items"] if i["target_label"] == "Ledger")
+        assert "conversation_id" not in call["extra"] and "conv-mia-2" not in json.dumps(org)
+        assert (call["extra"]["workflow_run_id"], call["extra"]["agent_id"]) == ("run-2", "agent-2")
+        platform = await _page(world, cast.root, f"/api/admin/audit-log?{base}")
+        call = next(i for i in platform["items"] if i["target_label"] == "Ledger")
+        assert call["extra"]["conversation_id"] == "conv-mia-2"
+
     async def test_no_address_and_no_device_anywhere_in_the_answer(
         self, world: World, cast: Cast
     ) -> None:

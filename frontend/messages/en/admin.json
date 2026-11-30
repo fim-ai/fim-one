@@ -439,6 +439,7 @@
     "actionColumn": "Action",
     "targetColumn": "Target",
     "detailColumn": "Detail",
+    "runIdColumn": "Run ID",
     "changesColumn": "Changes",
     "changedValue": "changed",
     "outcomeColumn": "Outcome",

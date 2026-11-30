@@ -79,6 +79,30 @@ class TestThePlatformList:
         # New on every row: where it came from and which table it is.
         assert newest["user_agent"] == "UA/1" and newest["source"] == "audit"
 
+    async def test_a_record_names_the_run_it_was_written_in(self, world: World) -> None:
+        from fim_one.core.assembly.principal import CallContext, provisional_principal
+
+        admin = await world.user("root", admin=True)
+        await _event(
+            "workflow.run_started",
+            admin,
+            target_type="workflow",
+            target_id="wf1",
+            context=CallContext(
+                principal=provisional_principal(admin.id),
+                binding=None,
+                entry="workflow",
+                workflow_run_id="run-1",
+            ),
+        )
+        await _event("settings.update", admin)
+
+        run, plain = (await world.call("GET", "/api/admin/audit-log", by=admin)).json()["items"]
+        if run["action"] != "workflow.run_started":
+            run, plain = plain, run
+        assert run["extra"] == {"workflow_run_id": "run-1"}
+        assert plain["extra"] == {}
+
     async def test_filters_narrow_by_organization_target_outcome_and_address(
         self, world: World
     ) -> None:

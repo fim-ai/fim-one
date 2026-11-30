@@ -62,6 +62,8 @@ interface AuditEntry {
   changes?: Record<string, { from?: unknown; to?: unknown; changed?: boolean }> | null
   ip_address?: string | null
   user_agent?: string | null
+  // Where the action ran, when inside a run or a conversation.
+  extra?: { workflow_run_id?: string; conversation_id?: string; agent_id?: string } | null
 }
 
 /** What the list and the export are filtered by. */
@@ -838,6 +840,13 @@ export function AdminAudit() {
               <span className="whitespace-pre-wrap break-words">
                 {selected.detail || "\u2014"}
               </span>
+
+              {selected.extra?.workflow_run_id && (
+                <>
+                  <span className="text-muted-foreground">{t("runIdColumn")}</span>
+                  <span className="font-mono text-xs text-muted-foreground break-all">{selected.extra.workflow_run_id}</span>
+                </>
+              )}
 
               {selected.changes && Object.keys(selected.changes).length > 0 && (
                 <>

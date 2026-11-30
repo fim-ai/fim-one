@@ -524,6 +524,57 @@ def notice_for_display(user: User) -> dict[str, Any] | None:
     }
 
 
+async def turned_back_on(db: AsyncSession, user: User) -> list[str]:
+    """``kind:id`` of the notice's items that are switched on again now.
+
+    Read from the rows themselves, so an item turned on from its own page
+    counts as well, and one switched off again afterwards does not. Only
+    the kinds the notice offers a switch for; an item that no longer exists
+    is not listed.
+    """
+    notice = user.security_notice
+    if not isinstance(notice, dict) or notice.get("dismissed_at"):
+        return []
+    from fim_one.db.models import Agent, Workflow
+    from fim_one.db.models.api_key import ApiKey
+    from fim_one.db.models.channel import Channel
+    from fim_one.db.models.connector import Connector
+    from fim_one.db.models.mcp_server import MCPServer
+    from fim_one.db.models.skill import Skill
+
+    ids: dict[str, list[str]] = {}
+    for item in notice.get("items") or []:
+        if isinstance(item, dict) and isinstance(item.get("items"), list):
+            ids[str(item.get("kind"))] = [
+                str(i["id"]) for i in item["items"] if isinstance(i, dict) and i.get("id")
+            ]
+    sign_in = notice.get("sign_in")
+    keys = sign_in.get("api_keys") if isinstance(sign_in, dict) else None
+    if isinstance(keys, list):
+        ids["api_keys"] = [str(k["id"]) for k in keys if isinstance(k, dict) and k.get("id")]
+
+    checks: tuple[tuple[str, Any, Any, Any], ...] = (
+        ("workflow_access", Workflow, Workflow.user_id, Workflow.access_suspended_at.is_(None)),
+        ("workflows_inline", Workflow, Workflow.user_id, Workflow.status == "active"),
+        ("agents_custom_endpoint", Agent, Agent.user_id, Agent.is_active.is_(True)),
+        ("connectors", Connector, Connector.user_id, Connector.is_active.is_(True)),
+        ("mcp_servers", MCPServer, MCPServer.user_id, MCPServer.is_active.is_(True)),
+        ("channels", Channel, Channel.created_by, Channel.is_active.is_(True)),
+        ("skills", Skill, Skill.user_id, Skill.is_active.is_(True)),
+        ("api_keys", ApiKey, ApiKey.user_id, ApiKey.is_active.is_(True)),
+    )
+    on: list[str] = []
+    for kind, model, owner, is_on in checks:
+        wanted = ids.get(kind)
+        if not wanted:
+            continue
+        rows = await db.scalars(
+            select(model.id).where(model.id.in_(wanted), owner == user.id, is_on)
+        )
+        on.extend(f"{kind}:{rid}" for rid in rows.all())
+    return sorted(on)
+
+
 async def put_back(db: AsyncSession, user: User, item: str, entry: dict[str, Any]) -> str | None:
     """Share again, or subscribe again to, one *entry* the notice kept.
 
@@ -556,7 +607,9 @@ async def put_back(db: AsyncSession, user: User, item: str, entry: dict[str, Any
             return "resource_not_found"
         from fim_one.web.schemas.common import PublishRequest
 
-        body = PublishRequest(scope="org", org_id=org_id)
+        # No scope named: the department scope the item had there is kept
+        # (setting it back to personal did not remove it).
+        body = PublishRequest(scope="org", org_id=org_id, unit_ids=None)
         if rtype == "agent":
             from fim_one.web.api.agents import publish_agent
 

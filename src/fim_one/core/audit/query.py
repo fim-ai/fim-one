@@ -101,6 +101,11 @@ ADMIN_ON_ACCOUNT_ACTIONS: frozenset[str] = frozenset(
 
 # Keys of ``changes`` that hold where a request came from.
 _ADDRESS_KEYS = frozenset({"ip", "ip_address", "user_agent"})
+# What a record (an audit record or a call record) says about where it ran
+# that an organization's administrator is not shown: a conversation is its
+# member's own, and the id would only tie several records to the same
+# private conversation.
+_MEMBERS_OWN_KEYS = frozenset({"conversation_id"})
 _MASKED = "[removed]"
 
 
@@ -230,7 +235,11 @@ def _for_org(row: EventRow) -> EventRow:
         target_label=_without(row.target_label, row.ip_address, row.user_agent),
         detail=_without(row.detail, row.ip_address, row.user_agent),
         changes=_changes_without(row.changes, row.ip_address, row.user_agent),
-        extra={k: v for k, v in row.extra.items() if k not in _ADDRESS_KEYS},
+        extra={
+            k: v
+            for k, v in row.extra.items()
+            if k not in _ADDRESS_KEYS and k not in _MEMBERS_OWN_KEYS
+        },
     )
 
 
@@ -308,6 +317,13 @@ def _audit_query(
 
 
 def _audit_row(r: Any) -> EventRow:
+    # Where the action ran, when it ran inside something: the ids are the
+    # way from the record to the run or the conversation it belongs to.
+    ran_in = {
+        key: value
+        for key in ("workflow_run_id", "conversation_id", "agent_id")
+        if (value := getattr(r, key, None))
+    }
     return EventRow(
         id=r.id,
         source="audit",
@@ -325,6 +341,7 @@ def _audit_row(r: Any) -> EventRow:
         detail=r.detail,
         ip_address=r.ip_address,
         user_agent=r.user_agent,
+        extra=ran_in,
     )
 
 
