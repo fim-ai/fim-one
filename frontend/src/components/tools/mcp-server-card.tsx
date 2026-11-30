@@ -308,21 +308,25 @@ export function MCPServerCard({
   }
 
   const handleSaveMyKeys = async () => {
-    // Validate: skip blank-key rows, reject empty-value rows
+    // Rows without a name are skipped. Rows without a value are skipped too
+    // (the form is prefilled with every name the owner uses, and a user may
+    // fill only some), unless no row has a value: then there is nothing to
+    // save and the empty rows are pointed out.
     const errors: Record<string, string> = {}
     const env: Record<string, string> = {}
     for (const [k, v] of Object.entries(myKeysEnv)) {
-      if (!k.trim()) continue  // blank key row → silently skip
+      if (!k.trim()) continue
       if (!v.trim()) {
         errors[k] = t("myKeysValueRequired")
       } else {
         env[k.trim()] = v
       }
     }
-    if (Object.keys(errors).length > 0) {
+    if (Object.keys(env).length === 0 && Object.keys(errors).length > 0) {
       setMyKeysEnvErrors(errors)
       return
     }
+    setMyKeysEnvErrors({})
     setMyKeysSaving(true)
     try {
       await mcpServerApi.upsertMyCredentials(server.id, usesHeaders ? { headers: env } : { env })

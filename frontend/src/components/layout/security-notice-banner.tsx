@@ -119,6 +119,7 @@ export function NoticeBody({ notice, onDismissed }: { notice: SecurityNotice; on
   }
 
   const more = (count: number) => t("more", { count })
+  const alreadyOn = new Set(notice.turned_back_on ?? [])
   const date = format.dateTime(new Date(notice.at), { dateStyle: "medium", timeStyle: "short" })
   const signIn = notice.sign_in ?? {}
   const lines: string[] = []
@@ -201,15 +202,16 @@ export function NoticeBody({ notice, onDismissed }: { notice: SecurityNotice; on
                       <span className="ml-2 inline-flex flex-wrap gap-2">
                         {entry.items.map((it) => {
                           const doneKey = `${entry.kind}:${it.id}`
+                          const isOn = done[doneKey] || alreadyOn.has(doneKey)
                           return (
                             <button
                               key={it.id}
                               type="button"
-                              disabled={done[doneKey]}
+                              disabled={isOn}
                               className="rounded border border-amber-600/40 px-1.5 py-0.5 text-xs hover:bg-amber-500/20 disabled:opacity-60"
                               onClick={() => run(doneKey, () => turnOn(it.id))}
                             >
-                              {it.name}: {done[doneKey] ? t("resumed") : t("resume")}
+                              {it.name}: {isOn ? t("resumed") : t("resume")}
                             </button>
                           )
                         })}

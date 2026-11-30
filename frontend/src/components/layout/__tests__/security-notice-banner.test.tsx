@@ -93,6 +93,15 @@ describe("security notice", () => {
     )
   })
 
+  it("shows an item the server reports as on again as on, and offers the rest", () => {
+    renderNotice(vi.fn(), { ...notice, turned_back_on: ["skills:sk1", "api_keys:k1"] })
+    fireEvent.click(screen.getByText("Details"))
+    const skill = screen.getByText(/Tone: On/) as HTMLButtonElement
+    expect(skill.disabled).toBe(true)
+    expect((screen.getByText(/ci: On/) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByText(/CRM: Turn back on/) as HTMLButtonElement).disabled).toBe(false)
+  })
+
   it("restores kept settings and can be dismissed", async () => {
     const onDismissed = renderNotice()
     fireEvent.click(screen.getByText("Restore system instructions"))

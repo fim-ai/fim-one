@@ -780,6 +780,51 @@ class TestFirstProofOfAnAddress:
             user = await s.get(User, unproven["id"])
             assert user is not None and user.default_agent_id == "ag-plain"
 
+    async def test_the_notice_says_which_items_are_on_again(self, env: _Env) -> None:
+        """Read from the rows on every load, so a reload keeps offering only
+        what is still off, however the item was switched back on."""
+        from sqlalchemy import update
+
+        from fim_one.db.models import ApiKey, Workflow
+        from fim_one.db.models.connector import Connector
+        from fim_one.db.models.skill import Skill
+
+        await self._unproven_with_every_way_in(env)
+        await env.add_code("login")
+        r = await env.client.post("/api/auth/login-with-code", json={"email": _ADDRESS, "code": "424242"})
+        headers = {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+        async def notice() -> dict[str, Any]:
+            me = (await env.client.get("/api/auth/me", headers=headers)).json()["data"]
+            return dict(me["security_notice"])
+
+        first = await notice()
+        assert first["turned_back_on"] == []
+        kinds = {item["kind"]: [i["id"] for i in item["items"]] for item in first["items"]}
+        connector, access = kinds["connectors"][0], kinds["workflow_access"][0]
+        key = first["sign_in"]["api_keys"][0]["id"]
+
+        async with env.sessions() as s:
+            await s.execute(update(Skill).where(Skill.id == "sk-own").values(is_active=True))
+            await s.execute(update(Workflow).where(Workflow.id == "wf-inline").values(status="active"))
+            await s.execute(update(Workflow).where(Workflow.id == access).values(access_suspended_at=None))
+            await s.execute(update(Connector).where(Connector.id == connector).values(is_active=True))
+            await s.execute(update(ApiKey).where(ApiKey.id == key).values(is_active=True))
+            await s.commit()
+        assert (await notice())["turned_back_on"] == sorted([
+            f"api_keys:{key}", f"connectors:{connector}", "skills:sk-own",
+            f"workflow_access:{access}", "workflows_inline:wf-inline",
+        ])
+
+        # Switched off again, it is offered again; a row that is gone is not listed.
+        async with env.sessions() as s:
+            await s.execute(update(Skill).where(Skill.id == "sk-own").values(is_active=False))
+            await s.execute(delete(Connector).where(Connector.id == connector))
+            await s.commit()
+        again = (await notice())["turned_back_on"]
+        assert "skills:sk-own" not in again and f"connectors:{connector}" not in again
+        assert "workflows_inline:wf-inline" in again
+
     async def test_shared_items_and_subscriptions_are_put_back_from_the_notice(self, env: _Env) -> None:
         from fim_one.db.models import Agent, Workflow
         from fim_one.db.models.resource_subscription import ResourceSubscription

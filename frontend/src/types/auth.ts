@@ -55,6 +55,8 @@ export interface SecurityNotice {
   restorable_shared?: string[]
   /** `type:id` of the subscriptions that can be taken out again from the notice. */
   restorable_subscriptions?: string[]
+  /** `kind:id` of the items that are switched on again (read when the notice is loaded). */
+  turned_back_on?: string[]
 }
 
 export interface ChangePasswordRequest {
