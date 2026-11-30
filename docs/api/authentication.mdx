@@ -136,6 +136,10 @@ Response:
 }
 ```
 
+### Stream tickets
+
+`POST /api/chat/ticket` exchanges your credential for a ticket that is valid for 60 seconds. A ticket is accepted in the `token` field of `/api/react`, `/api/dag` and `/api/auto` and nowhere else: every other endpoint answers `401`. A ticket requested with an API key acts as that key. It carries the key's scopes, and stops working when the key is disabled, deleted or expired.
+
 ### Two-factor authentication
 
 When the account has two-factor authentication enabled, sign-in does not return tokens. `POST /api/auth/login` and `POST /api/auth/login-with-code` answer with a short-lived temporary token instead:

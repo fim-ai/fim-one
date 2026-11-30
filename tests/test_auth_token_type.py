@@ -119,15 +119,23 @@ class TestGetCurrentUserOptionalTokenType:
 
 
 class TestResolveUserTokenType:
-    """``chat._resolve_user`` accepts access tokens and sse_tickets only.
+    """``chat._resolve_user`` accepts access tokens, and stream tickets where
+    the caller asks for them (``tests/test_derived_credentials.py``).
 
     The disallowed-type check runs before any DB session is opened, so these
     cases need no database.
     """
 
-    @pytest.mark.parametrize("kind", ["refresh", "bind_ticket", "2fa_temp"])
+    @pytest.mark.parametrize("kind", ["refresh", "sse_ticket", "bind_ticket", "2fa_temp"])
     async def test_disallowed_type_rejected(self, kind: str) -> None:
         token = _non_access_tokens("user-123")[kind]
         with pytest.raises(AppError) as exc:
             await _resolve_user(token)
+        assert exc.value.status_code == 401
+
+    @pytest.mark.parametrize("kind", ["refresh", "bind_ticket", "2fa_temp"])
+    async def test_asking_for_tickets_admits_no_other_type(self, kind: str) -> None:
+        token = _non_access_tokens("user-123")[kind]
+        with pytest.raises(AppError) as exc:
+            await _resolve_user(token, allow_ticket=True, allow_embed=True)
         assert exc.value.status_code == 401

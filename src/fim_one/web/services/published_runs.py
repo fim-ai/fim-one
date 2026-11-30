@@ -67,8 +67,10 @@ async def authenticate(request: Request) -> Caller:
     """The caller of a published entry: an API key, or a signed-in session.
 
     A scoped key reaches these routes only with ``agents:invoke``
-    (``fim_one.web.api_key_scopes``). An embed token is refused: the
-    embedded chat has its own routes.
+    (``fim_one.web.api_key_scopes``). Nothing else is accepted: an embed
+    token and an organization token have their own routes, and a stream
+    ticket is for the chat stream endpoints (it would otherwise carry a
+    key holding only ``chat`` past the scope check above).
     """
     from fim_one.db import create_session
     from fim_one.web.api import chat
@@ -96,7 +98,10 @@ async def authenticate(request: Request) -> Caller:
                 timezone=getattr(user, "timezone", None),
                 label=user.username or user.email,
             )
-    principal_or_none, instructions, language, timezone = await chat._resolve_user(token)
+    # Not an API key: an access token only (the resolver's defaults).
+    principal_or_none, instructions, language, timezone = await chat._resolve_user(
+        token, allow_embed=False, allow_ticket=False
+    )
     if principal_or_none is None:
         raise AppError("authentication_required", status_code=401)
     return Caller(
@@ -482,10 +487,12 @@ async def user_message_of_turn(conversation_id: str, turn_id: str) -> str | None
 
 def workflow_mode(caller: Caller, *, mcp: bool = False) -> Any:
     """The run mode of a caller's workflow run: ``api`` (``mcp`` from the MCP
-    endpoint) for a key, else interactive."""
+    endpoint) unless the caller is a signed-in session, whose run is
+    interactive. A credential added later is therefore held to the rules of
+    ``api`` runs (only workflows that are switched on) until it is named here."""
     from fim_one.core.workflow.run_service import RunMode
 
-    if caller.principal.auth != AuthMethod.API_KEY:
+    if caller.principal.auth == AuthMethod.SESSION:
         return RunMode.INTERACTIVE
     return RunMode.MCP if mcp else RunMode.API
 
