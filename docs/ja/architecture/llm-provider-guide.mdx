@@ -316,25 +316,25 @@ FIM One は、4 つある `tool_choice` の状態のうち 3 つを出力しま�
 
 ### 表 C: 思考プロトコル
 
-`LLM_REASONING_EFFORT` は `low`、`medium`、`high` を受け付けます。それ以外の値は未設定として扱われます（`deps.py::_reasoning_effort`）。その後、FIM One が実際に送信する内容はプロバイダーごとに異なり、この表ではその内容を記録しています。replay 列は `reasoning_replay_policy` の戻り値です。これはプロバイダーごとのリストではなく、4 つの状態からなる小さな閉じた集合です。
+`LLM_REASONING_EFFORT` は `low`、`medium`、`high` を受け付けます。その他の値は未設定として扱われます（`deps.py::_reasoning_effort`）。その後、FIM One が実際にワイヤー上へ送信する内容はプロバイダーごとに異なり、この表ではその内容を記録しています。replay 列は `reasoning_replay_policy` の戻り値です。これはプロバイダーごとのリストではなく、4 つの状態からなる小さな閉じた集合です。
 
-| Provider | Thinking enabled by | Accepted `effort` values | Replay policy | Where the output lands | Code anchor |
+| プロバイダー | 思考を有効にする方法 | 受け付ける `effort` の値 | Replay ポリシー | 出力先 | コードアンカー |
 |---|---|---|---|---|---|
-| **OpenAI GPT-5.x** | Responses では `{effort, summary: "auto"}` の `reasoning`、chat completions では `reasoning_effort` | 設定からの `low`、`medium`、`high` に加え、chat completions でツールが存在する場合は強制的に `none` | `openai_responses`: Responses では不透明な reasoning 項目がそのまま再生され、chat completions では `informational_only` の場合とまったく同じように、可読テキストが破棄される | 暗号化された項目と可読な要約が Reasoning パネルに表示される。chat completions では reasoning テキストを返さない | `_build_responses_kwargs`, `reasoning_replay_policy` |
+| **OpenAI GPT-5.x** | Responses では `{effort, summary: "auto"}` の `reasoning`、チャット補完では `reasoning_effort` | 設定からの `low`、`medium`、`high` に加え、チャット補完でツールが存在する場合は強制的に `none` | `openai_responses`: Responses では不透明な reasoning item がそのまま再生され、チャット補完では `informational_only` の場合と同様に可読テキストが破棄される | 暗号化された item と可読な要約が Reasoning パネルに表示される。チャット補完では reasoning テキストは返されない | `_build_responses_kwargs`、`reasoning_replay_policy` |
 | **OpenAI o-series** | 常に有効 | `reasoning_effort` を変更せずに渡す | `o1`、`o3`、`o4` のフラグメントに一致する `informational_only` | 内部で処理される。トークンは課金されるが返されない | `reasoning_replay_policy` |
-| **Anthropic, adaptive** (Opus 4.6 / 4.7 / 4.8, Sonnet 4.6, Fable 5, Mythos 5) | `adaptive` 型の `thinking` と `output_config.effort` | `low`、`medium`、`high` | `anthropic_thinking`: ブロックとその `signature` がそのまま再生されるか、API がターンを拒否する | `reasoning_content` と `signature` が Reasoning パネルに表示される | `_uses_adaptive_thinking`, `_extract_thinking_signature` |
-| **Anthropic, legacy** (4.5 以前) | `LLM_REASONING_BUDGET_TOKENS` が設定されている場合は `budget_tokens` を伴う `enabled` 型の `thinking`、それ以外の場合は `reasoning_effort` を LiteLLM に渡す | `low`、`medium`、`high`、または最小値 1024 の明示的なトークン予算 | `anthropic_thinking` | adaptive と同じ | `_build_request_kwargs` |
-| **Gemini** | 互換エンドポイントの `reasoning_effort` | `low`、`medium`、`high` | `flash-thinking` フラグメントを含む ID では `informational_only`。その他の Gemini ID は `unsupported` になり、同様にフィールドが削除される | 内部で処理される | `reasoning_replay_policy` |
-| **xAI (Grok)** | LiteLLM 経由の `reasoning_effort` | プロバイダー定義 | 汎用の `reasoning` フラグメントが、単語を含むすべての ID に一致するため `informational_only` | 内部で処理される | `reasoning_replay_policy` |
-| **DeepSeek** | モデル ID：V3.2 の思考モードでは `deepseek-reasoner`、非思考モードでは `deepseek-chat` | なし。effort パラメーターは存在しない | `informational_only` | `reasoning_content` フィールドに入り、Reasoning パネルに表示される | `_parse_choice_message` |
-| **Qwen** | プロバイダー側の `enable_thinking`。FIM One はこれを送信しない | 該当なし | `qwq` ID では `informational_only`、それ以外では `unsupported` | コンテンツ内の `<think>` タグに入り、推論ストリームに振り分けられる | `_ThinkTagStreamParser` |
+| **Anthropic、adaptive**（Opus 4.6 / 4.7 / 4.8、Sonnet 4.6、Fable 5、Mythos 5） | `adaptive` 型の `thinking` と `output_config.effort` | `low`、`medium`、`high` | `anthropic_thinking`: ブロックとその `signature` がそのまま再生される。そうでなければ API がターンを拒否する | `reasoning_content` と `signature` が Reasoning パネルに表示される | `_uses_adaptive_thinking`、`_extract_thinking_signature` |
+| **Anthropic、legacy**（4.5 以前） | `LLM_REASONING_BUDGET_TOKENS` が設定されている場合は `budget_tokens` を伴う `enabled` 型の `thinking`、それ以外の場合は `reasoning_effort` を LiteLLM に渡す | `low`、`medium`、`high`、または最小値 1024 の明示的なトークン予算 | `anthropic_thinking` | adaptive と同じ | `_build_request_kwargs` |
+| **Gemini** | 互換エンドポイントの `reasoning_effort` | `low`、`medium`、`high` | `flash-thinking` フラグメントを含む ID では `informational_only`。その他の Gemini ID は `unsupported` となり、同様にフィールドが削除される | 内部で処理される | `reasoning_replay_policy` |
+| **xAI（Grok）** | LiteLLM 経由の `reasoning_effort` | プロバイダー定義 | 汎用の `reasoning` フラグメントがその単語を含むすべての ID に一致するため、`informational_only` | 内部で処理される | `reasoning_replay_policy` |
+| **DeepSeek** | モデル ID により指定：V3.2 の思考モードでは `deepseek-reasoner`、非思考モードでは `deepseek-chat`。V4 / flash モデルはデフォルトで思考する | なし。effort パラメーターは存在しない | `deepseek-reasoner` では `informational_only`。V4 / flash ID（`deepseek-v4*`、`deepseek-flash`）では `replay_text`。これらの思考モードのガイドでは、ツール呼び出しを含むターンで `reasoning_content` を送り返す必要がある（テキストは再生され、`signature` は存在しない） | `reasoning_content` フィールドが Reasoning パネルに表示される | `_parse_choice_message` |
+| **Qwen** | プロバイダー側の `enable_thinking`。FIM One はこれを送信しない | 該当なし | `qwq` ID では `informational_only`、それ以外では `unsupported` | コンテンツ内の `<think>` タグが reasoning ストリームへ振り分けられる | `_ThinkTagStreamParser` |
 | **GLM** | `glm-5` に組み込まれている。API による切り替えはない | 該当なし | `unsupported` | 外部には出力されない | `reasoning_replay_policy` |
-| **MiniMax** | 常に有効。切り替えはない | 該当なし | `unsupported` | コンテンツ内の `<think>` タグに入り、振り分けられる | `_ThinkTagStreamParser`, `_THINK_RE` |
-| **Kimi** (Moonshot) | モデル ID：`kimi-k2-thinking`。`kimi-k2.5` はデフォルトで思考する | 該当なし | `unsupported` | API の reasoning フィールドに入り、`reasoning_content` または `reasoning` として読み取られる | `_parse_choice_message` |
-| **Doubao** | `reasoning_effort` | プロバイダーのドキュメントでは `minimal`、`low`、`medium`、`high` が定義されている。FIM One が出力するのは後半 3 つのみ | `unsupported` | 内部で処理される | `_build_request_kwargs` |
+| **MiniMax** | 常に有効。切り替えはない | 該当なし | `unsupported` | コンテンツ内の `<think>` タグが振り分けられる | `_ThinkTagStreamParser`、`_THINK_RE` |
+| **Kimi**（Moonshot） | モデル ID は `kimi-k2-thinking`。`kimi-k2.5` はデフォルトで思考する | 該当なし | `kimi-k2` フラグメントに一致する `replay_text`。思考ガイドでは、reasoning content をリクエストとともに送り返すよう求めている | API の reasoning フィールド。`reasoning_content` または `reasoning` として読み取られる | `_parse_choice_message` |
+| **Doubao** | `reasoning_effort` | プロバイダーは `minimal`、`low`、`medium`、`high` を文書化している。FIM One が出力するのは中間の 3 つだけ | `unsupported` | 内部で処理される | `_build_request_kwargs` |
 | **Mistral** | 思考モードなし | 該当なし | `unsupported` | 該当なし | `reasoning_replay_policy` |
-| **Ollama / local** | モデルに依存 | 該当なし | `deepseek-r1` の蒸留モデルと `qwq` ビルドでは `informational_only`、それ以外では `unsupported` | チェックポイントが出力する場合は `<think>` タグに入る | `_ThinkTagStreamParser` |
-| **Relay / proxy** | 上流が受け付けるものに準じる | 上流が受け付けるものに準じる | 直接ルートの場合と同じく、モデル ID から解決される | 上流に依存する。汎用の `openai/` リレーの背後にある Claude の adaptive-thinking モデルでは、思考は一切有効にならず、コンストラクターはその旨の警告をログに記録する | `OpenAICompatibleLLM.__init__` |
+| **Ollama / ローカル** | モデルによって異なる | 該当なし | `deepseek-r1` の蒸留モデルと `qwq` ビルドでは `informational_only`、それ以外では `unsupported` | チェックポイントが出力する場合は `<think>` タグ | `_ThinkTagStreamParser` |
+| **Relay / プロキシ** | 上流が受け付ける内容に依存 | 上流が受け付ける内容に依存 | 直接ルートの場合と同様に、モデル ID から解決される | 上流に依存する。汎用の `openai/` リレー経由の Claude adaptive-thinking モデルでは思考はまったく有効にならず、コンストラクターはその旨の警告をログに出力する | `OpenAICompatibleLLM.__init__` |
 
 ### 表D: エージェントのサンプリングパラメータ
 

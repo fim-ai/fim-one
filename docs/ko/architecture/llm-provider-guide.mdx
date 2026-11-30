@@ -318,25 +318,25 @@ FIM One은 네 가지 `tool_choice` 상태 중 세 가지를 생성합니다. Re
 
 ### 표 C: 추론 프로토콜
 
-`LLM_REASONING_EFFORT`는 `low`, `medium`, `high`를 허용하며, 그 외의 값은 설정되지 않은 것으로 처리됩니다(`deps.py::_reasoning_effort`). 이후 FIM One이 실제로 전송하는 값은 provider별로 다르며, 이 표에는 그 내용이 기록되어 있습니다. replay 열은 `reasoning_replay_policy`의 반환값으로, provider별 목록이 아니라 네 가지 상태로 구성된 제한된 집합입니다.
+`LLM_REASONING_EFFORT`는 `low`, `medium`, `high`를 허용하며, 그 외의 값은 설정되지 않은 것으로 처리됩니다(`deps.py::_reasoning_effort`). 이후 FIM One이 실제로 전송하는 내용은 제공업체별로 다르며, 이 표에는 그 차이가 기록되어 있습니다. replay 열은 `reasoning_replay_policy`의 반환값으로, 제공업체별 목록이 아니라 네 가지 상태로 구성된 작은 폐쇄 집합입니다.
 
-| Provider | 추론 활성화 방식 | 허용되는 `effort` 값 | Replay 정책 | 출력 위치 | 코드 앵커 |
+| 제공업체 | 추론 활성화 방식 | 허용되는 `effort` 값 | Replay 정책 | 출력이 저장되는 위치 | 코드 앵커 |
 |---|---|---|---|---|---|
-| **OpenAI GPT-5.x** | Responses에서는 `{effort, summary: "auto"}` 형식의 `reasoning`; chat completions에서는 `reasoning_effort` | 설정에서 가져온 `low`, `medium`, `high`, 그리고 chat completions에서 도구가 있으면 강제로 `none` | `openai_responses`: Responses에서는 불투명한 추론 항목을 그대로 재생하고, chat completions에서는 읽을 수 있는 텍스트를 `informational_only`와 동일하게 삭제 | 암호화된 항목과 읽을 수 있는 요약이 Reasoning 패널에 렌더링됩니다. Chat completions는 추론 텍스트를 반환하지 않음 | `_build_responses_kwargs`, `reasoning_replay_policy` |
-| **OpenAI o-series** | 항상 활성화 | `reasoning_effort`를 변경 없이 전달 | `o1`, `o3`, `o4` 조각과 일치하는 `informational_only` | 내부 처리되며, 토큰은 과금되지만 반환되지 않음 | `reasoning_replay_policy` |
-| **Anthropic, adaptive** (Opus 4.6 / 4.7 / 4.8, Sonnet 4.6, Fable 5, Mythos 5) | `adaptive` 유형의 `thinking`과 `output_config.effort` | `low`, `medium`, `high` | `anthropic_thinking`: 블록과 해당 `signature`를 그대로 재생하거나 API가 해당 턴을 거부 | `reasoning_content`와 `signature`가 Reasoning 패널에 렌더링됨 | `_uses_adaptive_thinking`, `_extract_thinking_signature` |
-| **Anthropic, legacy** (4.5 및 이전 버전) | `LLM_REASONING_BUDGET_TOKENS`가 설정된 경우 `budget_tokens`를 사용하는 `enabled` 유형의 `thinking`, 그렇지 않으면 `reasoning_effort`를 LiteLLM에 전달 | `low`, `medium`, `high`, 또는 최소값이 1024인 명시적 토큰 예산 | `anthropic_thinking` | adaptive와 동일 | `_build_request_kwargs` |
-| **Gemini** | 호환성 엔드포인트의 `reasoning_effort` | `low`, `medium`, `high` | `flash-thinking` 조각을 포함하는 id에는 `informational_only`. 그 외 Gemini id는 `unsupported`로 확인되며, 동일한 방식으로 필드가 삭제됨 | 내부 처리 | `reasoning_replay_policy` |
-| **xAI (Grok)** | LiteLLM을 통한 `reasoning_effort` | provider에서 정의 | 일반적인 `reasoning` 조각이 해당 단어를 포함하는 모든 id와 일치하므로 `informational_only` | 내부 처리 | `reasoning_replay_policy` |
-| **DeepSeek** | 모델 id: V3.2 사고 모드에는 `deepseek-reasoner`, 비사고 모드에는 `deepseek-chat` | 없음. effort 매개변수 없음 | `informational_only` | `reasoning_content` 필드가 Reasoning 패널에 렌더링됨 | `_parse_choice_message` |
-| **Qwen** | provider 측의 `enable_thinking`. FIM One은 이를 전송하지 않음 | 해당 없음 | `qwq` id에는 `informational_only`, 그 외에는 `unsupported` | 콘텐츠 내부의 `<think>` 태그가 추론 스트림으로 재라우팅됨 | `_ThinkTagStreamParser` |
+| **OpenAI GPT-5.x** | Responses에서는 `{effort, summary: "auto"}` 형식의 `reasoning`; Chat Completions에서는 `reasoning_effort` | 구성에서 전달되는 `low`, `medium`, `high`와, Chat Completions에서 도구가 있을 때 강제로 지정되는 `none` | `openai_responses`: 불투명한 추론 항목은 Responses에서 그대로 replay되며, 읽을 수 있는 텍스트는 Chat Completions에서 `informational_only`와 동일한 방식으로 삭제됨 | 암호화된 항목과 읽을 수 있는 요약이 Reasoning 패널에 표시됨. Chat Completions는 추론 텍스트를 반환하지 않음 | `_build_responses_kwargs`, `reasoning_replay_policy` |
+| **OpenAI o-series** | 항상 활성화 | `reasoning_effort`를 변경 없이 전달 | `o1`, `o3`, `o4` 조각과 일치하는 `informational_only` | 내부 처리됨. 토큰은 과금되지만 반환되지 않음 | `reasoning_replay_policy` |
+| **Anthropic, adaptive** (Opus 4.6 / 4.7 / 4.8, Sonnet 4.6, Fable 5, Mythos 5) | `adaptive` 유형의 `thinking`과 `output_config.effort` | `low`, `medium`, `high` | `anthropic_thinking`: 블록과 해당 `signature`가 그대로 replay되며, 그렇지 않으면 API가 해당 턴을 거부함 | `reasoning_content`와 `signature`가 Reasoning 패널에 표시됨 | `_uses_adaptive_thinking`, `_extract_thinking_signature` |
+| **Anthropic, legacy** (4.5 및 이전 버전) | `LLM_REASONING_BUDGET_TOKENS`가 설정된 경우 `budget_tokens`가 포함된 `enabled` 유형의 `thinking`을 사용하고, 그렇지 않으면 `reasoning_effort`를 LiteLLM에 전달 | `low`, `medium`, `high` 또는 최소값이 1024인 명시적 토큰 예산 | `anthropic_thinking` | adaptive와 동일 | `_build_request_kwargs` |
+| **Gemini** | 호환성 엔드포인트에서 `reasoning_effort` 사용 | `low`, `medium`, `high` | `flash-thinking` 조각이 포함된 ID에는 `informational_only`를 적용함. 그 외 Gemini ID는 `unsupported`로 처리되어 동일한 방식으로 필드가 삭제됨 | 내부 처리됨 | `reasoning_replay_policy` |
+| **xAI (Grok)** | LiteLLM을 통한 `reasoning_effort` | 제공업체에서 정의 | 일반 `reasoning` 조각이 해당 단어를 포함하는 모든 ID와 일치하므로 `informational_only` | 내부 처리됨 | `reasoning_replay_policy` |
+| **DeepSeek** | 모델 ID로 지정: V3.2 추론 모드에는 `deepseek-reasoner`, 비추론 모드에는 `deepseek-chat`; V4 / flash 모델은 기본적으로 추론함 | 없음. effort 매개변수는 존재하지 않음 | `deepseek-reasoner`에는 `informational_only`를 적용하고, 도구 호출이 포함된 턴에서 추론 모드 가이드가 `reasoning_content`를 다시 전달하도록 요구하는 V4 / flash ID(`deepseek-v4*`, `deepseek-flash`)에는 `replay_text`를 적용함(텍스트는 replay되며 `signature`는 없음) | `reasoning_content` 필드에 저장되며 Reasoning 패널에 표시됨 | `_parse_choice_message` |
+| **Qwen** | 제공업체 측의 `enable_thinking`. FIM One은 이를 전송하지 않음 | 해당 없음 | `qwq` ID에는 `informational_only`, 그 외에는 `unsupported` | 콘텐츠 내부의 `<think>` 태그가 추론 스트림으로 재라우팅됨 | `_ThinkTagStreamParser` |
 | **GLM** | `glm-5`에 내장되어 있으며 API 토글 없음 | 해당 없음 | `unsupported` | 외부에 노출되지 않음 | `reasoning_replay_policy` |
 | **MiniMax** | 항상 활성화되며 토글 없음 | 해당 없음 | `unsupported` | 콘텐츠 내부의 `<think>` 태그가 재라우팅됨 | `_ThinkTagStreamParser`, `_THINK_RE` |
-| **Kimi** (Moonshot) | 모델 id: `kimi-k2-thinking`, `kimi-k2.5`는 기본적으로 사고 수행 | 해당 없음 | `unsupported` | API 추론 필드를 `reasoning_content` 또는 `reasoning`으로 읽음 | `_parse_choice_message` |
-| **Doubao** | `reasoning_effort` | provider 문서에는 `minimal`, `low`, `medium`, `high`가 정의되어 있지만 FIM One은 가운데 세 값만 전송 | `unsupported` | 내부 처리 | `_build_request_kwargs` |
-| **Mistral** | 사고 모드 없음 | 해당 없음 | `unsupported` | 해당 없음 | `reasoning_replay_policy` |
-| **Ollama / local** | 모델에 따라 다름 | 해당 없음 | `deepseek-r1` distill 모델과 `qwq` 빌드에는 `informational_only`, 그 외에는 `unsupported` | 체크포인트가 생성하는 경우 `<think>` 태그 | `_ThinkTagStreamParser` |
-| **Relay / proxy** | upstream이 허용하는 방식 | upstream이 허용하는 값 | 직접 라우팅할 때와 동일하게 모델 id에서 확인 | upstream에 따라 다름. 일반적인 `openai/` relay 뒤에 있는 Claude adaptive-thinking 모델은 추론을 전혀 사용하지 않으며, 생성자가 이를 알리는 경고를 로그에 기록함 | `OpenAICompatibleLLM.__init__` |
+| **Kimi** (Moonshot) | 모델 ID로 지정: `kimi-k2-thinking`; `kimi-k2.5`는 기본적으로 추론함 | 해당 없음 | `kimi-k2` 조각과 일치하는 `replay_text`: 추론 가이드에 따라 요청과 함께 추론 콘텐츠를 다시 전송함 | API 추론 필드이며 `reasoning_content` 또는 `reasoning`으로 읽음 | `_parse_choice_message` |
+| **Doubao** | `reasoning_effort` | 제공업체는 `minimal`, `low`, `medium`, `high`를 문서화하지만 FIM One은 가운데 세 값만 출력함 | `unsupported` | 내부 처리됨 | `_build_request_kwargs` |
+| **Mistral** | 추론 모드 없음 | 해당 없음 | `unsupported` | 해당 없음 | `reasoning_replay_policy` |
+| **Ollama / 로컬** | 모델에 따라 다름 | 해당 없음 | `deepseek-r1` distill 모델과 `qwq` 빌드에는 `informational_only`, 그 외에는 `unsupported` | 체크포인트가 출력하는 경우 `<think>` 태그에 저장됨 | `_ThinkTagStreamParser` |
+| **Relay / 프록시** | 업스트림이 허용하는 값 | 업스트림이 허용하는 값 | 직접 라우트에서와 마찬가지로 모델 ID에서 확인함 | 업스트림에 따라 다름. 일반 `openai/` relay 뒤에 있는 Claude adaptive-thinking 모델은 추론을 전혀 사용하지 않으며, 생성자가 이를 알리는 경고를 로그에 기록함 | `OpenAICompatibleLLM.__init__` |
 
 ### 표 D: 에이전트 샘플링 매개변수
 

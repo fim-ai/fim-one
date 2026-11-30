@@ -316,25 +316,25 @@ FIM One 发出四个 `tool_choice` 状态中的三个：来自 ReAct 循环的 `
 
 ### 表 C：思考协议
 
-`LLM_REASONING_EFFORT` 接受 `low`、`medium` 和 `high`；任何其他值都会被视为未设置（`deps.py::_reasoning_effort`）。FIM One 随后在线路上发送的内容因提供商而异，本表记录的正是这些内容。replay 列是 `reasoning_replay_policy` 的返回值，它是由四种状态组成的小型固定集合，而不是按提供商划分的列表。
+`LLM_REASONING_EFFORT` 接受 `low`、`medium` 和 `high`；任何其他值都会被视为未设置（`deps.py::_reasoning_effort`）。FIM One 随后在线路上发送的内容因提供商而异，本表记录的正是这些内容。replay 列是 `reasoning_replay_policy` 的返回值，这是由四种状态组成的小型封闭集合，而不是按提供商划分的列表。
 
 | 提供商 | 启用思考的方式 | 接受的 `effort` 值 | Replay 策略 | 输出位置 | 代码锚点 |
 |---|---|---|---|---|---|
-| **OpenAI GPT-5.x** | Responses 上使用 `reasoning`，值为 `{effort, summary: "auto"}`；聊天补全上使用 `reasoning_effort` | 配置中的 `low`、`medium`、`high`，以及聊天补全存在工具时强制使用的 `none` | `openai_responses`：在 Responses 上逐字重放不透明的 reasoning 项；在聊天补全上则丢弃可读文本，与 `informational_only` 的行为完全一致 | 加密项和可读摘要会呈现在推理面板中。聊天补全不返回推理文本 | `_build_responses_kwargs`、`reasoning_replay_policy` |
+| **OpenAI GPT-5.x** | Responses 中使用 `reasoning`，其值为 `{effort, summary: "auto"}`；聊天补全中使用 `reasoning_effort` | 配置中的 `low`、`medium`、`high`；聊天补全存在工具时，另外强制使用 `none` | `openai_responses`：在 Responses 中，原样重放不透明的推理项；在聊天补全中，按照 `informational_only` 的行为完全丢弃可读文本 | 加密项和可读摘要会显示在“推理”面板中。聊天补全不会返回推理文本 | `_build_responses_kwargs`、`reasoning_replay_policy` |
 | **OpenAI o-series** | 始终启用 | 原样传递 `reasoning_effort` | `informational_only`，匹配 `o1`、`o3` 和 `o4` 片段 | 内部使用；这些 token 会计费，但不会返回 | `reasoning_replay_policy` |
-| **Anthropic，自适应模式**（Opus 4.6 / 4.7 / 4.8、Sonnet 4.6、Fable 5、Mythos 5） | 使用类型为 `adaptive` 的 `thinking`，以及 `output_config.effort` | `low`、`medium`、`high` | `anthropic_thinking`：逐字重放该块及其 `signature`，否则 API 会拒绝此次轮次 | `reasoning_content` 加上 `signature`，呈现在推理面板中 | `_uses_adaptive_thinking`、`_extract_thinking_signature` |
-| **Anthropic，旧版模式**（4.5 及更早版本） | 设置 `LLM_REASONING_BUDGET_TOKENS` 时，使用带有 `budget_tokens` 的 `thinking`，类型为 `enabled`；否则将 `reasoning_effort` 交给 LiteLLM | `low`、`medium`、`high`，或显式指定 token 预算，最低为 1024 | `anthropic_thinking` | 与自适应模式相同 | `_build_request_kwargs` |
-| **Gemini** | 在兼容性端点上使用 `reasoning_effort` | `low`、`medium`、`high` | 对包含 `flash-thinking` 片段的 id 使用 `informational_only`。其他 Gemini id 会解析为 `unsupported`，同样会丢弃该字段 | 内部使用 | `reasoning_replay_policy` |
-| **xAI（Grok）** | 通过 LiteLLM 使用 `reasoning_effort` | 由提供商定义 | `informational_only`，因为通用的 `reasoning` 片段会匹配任何包含该单词的 id | 内部使用 | `reasoning_replay_policy` |
-| **DeepSeek** | 模型 id：V3.2 思考模式使用 `deepseek-reasoner`，非思考模式使用 `deepseek-chat` | 无。不存在 effort 参数 | `informational_only` | `reasoning_content` 字段，呈现在推理面板中 | `_parse_choice_message` |
-| **Qwen** | 由提供商一侧使用 `enable_thinking`。FIM One 不发送该参数 | 不适用 | 对 `qwq` id 使用 `informational_only`，否则使用 `unsupported` | 内容中的 `<think>` 标签会被重新路由到推理流 | `_ThinkTagStreamParser` |
-| **GLM** | 内置于 `glm-5`；没有 API 开关 | 不适用 | `unsupported` | 不对外呈现 | `reasoning_replay_policy` |
+| **Anthropic，自适应**（Opus 4.6 / 4.7 / 4.8、Sonnet 4.6、Fable 5、Mythos 5） | 使用类型为 `adaptive` 的 `thinking`，以及 `output_config.effort` | `low`、`medium`、`high` | `anthropic_thinking`：原样重放该区块及其 `signature`，否则 API 会拒绝此次轮次 | `reasoning_content` 加上 `signature`，显示在“推理”面板中 | `_uses_adaptive_thinking`、`_extract_thinking_signature` |
+| **Anthropic，旧版**（4.5 及更早版本） | 设置 `LLM_REASONING_BUDGET_TOKENS` 时，使用带有 `budget_tokens` 的 `enabled` 类型 `thinking`；否则将 `reasoning_effort` 交给 LiteLLM | `low`、`medium`、`high`，或显式 token 预算，最低为 1024 | `anthropic_thinking` | 与自适应模式相同 | `_build_request_kwargs` |
+| **Gemini** | 兼容端点上的 `reasoning_effort` | `low`、`medium`、`high` | 对包含 `flash-thinking` 片段的 ID 使用 `informational_only`。其他 Gemini ID 会解析为 `unsupported`，同样会丢弃该字段 | 内部使用 | `reasoning_replay_policy` |
+| **xAI（Grok）** | 通过 LiteLLM 使用 `reasoning_effort` | 由提供商定义 | `informational_only`，因为通用的 `reasoning` 片段会匹配任何包含该单词的 ID | 内部使用 | `reasoning_replay_policy` |
+| **DeepSeek** | 模型 ID：V3.2 思考模式使用 `deepseek-reasoner`，非思考模式使用 `deepseek-chat`；V4 / flash 模型默认进行思考 | 无。没有 effort 参数 | `deepseek-reasoner` 使用 `informational_only`；V4 / flash ID（`deepseek-v4*`、`deepseek-flash`）使用 `replay_text`。其思考模式指南要求在包含工具调用的轮次中传回 `reasoning_content`（会重放文本，但没有 `signature`） | `reasoning_content` 字段，显示在“推理”面板中 | `_parse_choice_message` |
+| **Qwen** | 由提供商一侧通过 `enable_thinking` 启用。FIM One 不会发送该字段 | 不适用 | `qwq` ID 使用 `informational_only`，其他情况使用 `unsupported` | 内容中的 `<think>` 标签会被重新路由到推理流 | `_ThinkTagStreamParser` |
+| **GLM** | 内置于 `glm-5`；没有 API 开关 | 不适用 | `unsupported` | 不会外部化 | `reasoning_replay_policy` |
 | **MiniMax** | 始终启用；没有开关 | 不适用 | `unsupported` | 内容中的 `<think>` 标签会被重新路由 | `_ThinkTagStreamParser`、`_THINK_RE` |
-| **Kimi**（Moonshot） | 模型 id：`kimi-k2-thinking`；`kimi-k2.5` 默认进行思考 | 不适用 | `unsupported` | API 推理字段，读取为 `reasoning_content` 或 `reasoning` | `_parse_choice_message` |
-| **Doubao** | `reasoning_effort` | 提供商文档规定为 `minimal`、`low`、`medium` 和 `high`；FIM One 仅发送中间三个值 | `unsupported` | 内部使用 | `_build_request_kwargs` |
+| **Kimi**（Moonshot） | 模型 ID：`kimi-k2-thinking`；`kimi-k2.5` 默认进行思考 | 不适用 | `replay_text`，匹配 `kimi-k2` 片段：思考指南要求将推理内容随请求一同传回 | API 推理字段，读取为 `reasoning_content` 或 `reasoning` | `_parse_choice_message` |
+| **Doubao** | `reasoning_effort` | 提供商文档规定了 `minimal`、`low`、`medium` 和 `high`；FIM One 只发送中间三个值 | `unsupported` | 内部使用 | `_build_request_kwargs` |
 | **Mistral** | 没有思考模式 | 不适用 | `unsupported` | 不适用 | `reasoning_replay_policy` |
-| **Ollama / 本地模型** | 取决于模型 | 不适用 | 对 `deepseek-r1` 蒸馏模型和 `qwq` 构建使用 `informational_only`，否则使用 `unsupported` | 检查点输出 `<think>` 标签时使用这些标签 | `_ThinkTagStreamParser` |
-| **中继 / 代理** | 上游接受什么就使用什么 | 上游接受什么就使用什么 | 根据模型 id 解析，方式与直接路由完全相同 | 取决于上游。通用 `openai/` 中继后的 Claude 自适应思考模型完全不会获得思考能力，构造函数会记录一条相应的警告 | `OpenAICompatibleLLM.__init__` |
+| **Ollama / 本地** | 取决于模型 | 不适用 | `deepseek-r1` 蒸馏模型和 `qwq` 构建版本使用 `informational_only`，其他情况使用 `unsupported` | 检查点输出这些标签时使用 `<think>` 标签 | `_ThinkTagStreamParser` |
+| **Relay / 代理** | 上游接受什么就使用什么 | 上游接受什么就使用什么 | 与直接路由完全相同，根据模型 ID 解析 | 取决于上游。通用 `openai/` relay 后面的 Claude 自适应思考模型完全不会获得思考能力，构造函数会记录一条警告说明这一点 | `OpenAICompatibleLLM.__init__` |
 
 ### 表 D：智能体采样参数
 
