@@ -139,8 +139,34 @@ async def manager_reach(org_id: str, user: User, db: AsyncSession) -> ManagerRea
     return ManagerReach(user.id, unit if unit is not None and unit.org_id == org_id else None)
 
 
+async def agents_out_of_reach(
+    db: AsyncSession, reach: ManagerReach, agent_ids: list[str] | None
+) -> list[str]:
+    """Those of *agent_ids* that exist and the manager behind *reach* does
+    not see. An agent deleted since is nobody's to protect and is left out."""
+    named = [str(a) for a in (agent_ids or [])]
+    if not reach.restricted or not named:
+        return []
+    existing = set((await db.execute(select(Agent.id).where(Agent.id.in_(named)))).scalars())
+    seen = set(
+        (
+            await db.execute(select(Agent.id).where(Agent.id.in_(named), reach.agent_clause()))
+        ).scalars()
+    )
+    return [a for a in named if a in existing and a not in seen]
+
+
 async def _load(token_id: str, user: User, db: AsyncSession) -> OrgToken:
-    """The token *user* may manage; 404 for anyone else."""
+    """The token *user* may manage; 404 for anyone without the permission.
+
+    Every route that changes a token, deletes it or returns its secret
+    loads it here, so each holds to what create and update hold to: a
+    manager limited to a department (:class:`ManagerReach`) manages only a
+    token they could have created, one whose agents they see and whose
+    department is theirs or below. Any other token of the organization
+    answers 403 ``org_token_out_of_reach``: they can see it in the list
+    and nothing more.
+    """
     token = await db.get(OrgToken, token_id)
     if token is None:
         raise AppError("org_token_not_found", status_code=404)
@@ -149,6 +175,20 @@ async def _load(token_id: str, user: User, db: AsyncSession) -> OrgToken:
             await require_org_permission(token.org_id, user, db, perms.ORG_TOKENS_MANAGE)
         except HTTPException:
             raise AppError("org_token_not_found", status_code=404) from None
+    reach = await manager_reach(token.org_id, user, db)
+    if reach.restricted:
+        unit = await _unit_of(db, token)
+        if (unit is not None and not reach.allows_unit(unit)) or await agents_out_of_reach(
+            db, reach, list(token.agent_ids or [])
+        ):
+            raise AppError(
+                "org_token_out_of_reach",
+                status_code=403,
+                detail=(
+                    "This token names agents or a department outside your own; "
+                    "an organization administrator can manage it"
+                ),
+            )
     return token
 
 
