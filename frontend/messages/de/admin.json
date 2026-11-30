@@ -797,7 +797,8 @@
       "call__database": "Datenbankaufruf",
       "call__mcp": "MCP-Server-Aufruf",
       "call__http": "Workflow-HTTP-Anfrage"
-    }
+    },
+    "runIdColumn": "Ausführungs-ID"
   },
   "storage": {
     "title": "Speicher",

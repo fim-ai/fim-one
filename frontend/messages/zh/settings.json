@@ -68,7 +68,7 @@
     "defaultAgentSaveFailed": "保存默认智能体失败",
     "executionModeLabel": "执行模式",
     "executionModeAuto": "自动",
-    "executionModeReact": "ReAct",
+    "executionModeReact": "ReAct（推理与行动）",
     "executionModeDag": "DAG 规划器",
     "executionModeSaved": "执行模式已保存",
     "executionModeSaveFailed": "保存执行模式失败",
@@ -285,7 +285,8 @@
     "securityEventsEvent": "事件",
     "securityEventsByAdministrator": "由管理员执行",
     "securityEventsNoData": "暂无安全事件",
-    "securityEventsLoadFailed": "加载安全事件失败"
+    "securityEventsLoadFailed": "加载安全事件失败",
+    "bindErrorHeldByProvider": "此账户仅可通过组织的身份提供商登录，因此无法将其他登录方式与其关联。"
   },
   "appearance": {
     "title": "外观",

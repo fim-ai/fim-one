@@ -171,18 +171,18 @@ Resume はステートレスです。アシスタントメッセージに保存�
 
 ## 公開済みのエージェントとワークフロー
 
-ポータルで使用できるすべてのエージェントとワークフロー（自分で作成したもの、組織または部門と共有されているもの、購読したもののうち、公開され有効化されているもの）は、安定したエンドポイント経由で呼び出せます。呼び出しは API key の所有者として実行されます。つまり、その所有者のクォータ、使用記録（エントリ `api`）、およびポータルのチャットと同じ同時実行数の制限が適用されます。スコープ付きの key には `agents:invoke` が必要です。エージェントの設定ページでは、これらの呼び出しがツールバーメニューの **アクセス** に表示されます。ワークフローの場合は **API と MCP へのアクセス** に表示されます。
+ポータルで利用できるすべてのエージェントとワークフロー（自分で作成したもの、組織または部門と共有されているもの、サブスクライブしたもののうち、公開されていて有効になっているもの）は、安定したエンドポイントを通じて呼び出すことができます。呼び出しは API キーの所有者として実行され、そのユーザーのクォータ、使用記録（エントリ `api`）、およびポータルのチャットと同じ同時実行制限が適用されます。スコープを持つキーには `agents:invoke` が必要です。エージェントの設定ページではこれらの呼び出しが **アクセス** の下に表示され、ワークフローではツールバーメニューの **API と MCP のアクセス** の下に表示されます。
 
-| エンドポイント | 内容 |
+| エンドポイント | 動作 |
 |----------|--------------|
-| `POST /api/v1/agents/{id}/invoke` | 1ターンを実行し、`{"run_id", "conversation_id", "status", "answer", "error_code", "usage"}` で応答します |
+| `POST /api/v1/agents/{id}/invoke` | 1 回のターンを実行し、`{"run_id", "conversation_id", "status", "answer", "error_code", "usage"}` を返します |
 | `POST /api/v1/agents/{id}/invoke/stream` | サーバー送信イベントとして同じターンを実行します（チャットストリームのイベント、`X-Turn-Id`、`X-Conversation-Id` ヘッダー） |
-| `POST /api/v1/agents/{id}/invoke/async` | ターンを受け付け、`{"run_id", "status": "running", "conversation_id", "status_url"}` とともに `202` を返します。ターンは接続なしで実行されます |
-| `POST /api/v1/workflows/{id}/invoke` (`/stream`, `/async`) | ワークフローに対して同じ処理を行います。Start ステップには `{"inputs": {...}}` を指定し、同期応答には `outputs` が含まれます |
-| `GET /api/v1/runs/{run_id}` | 自分の実行の1つを取得します。`status`（`running`、`completed`、`failed`、`cancelled`、`interrupted`。ワークフローが承認ステップで停止している場合は `waiting`）、完了後の `answer` または `outputs`、`started_at`、`ended_at` が含まれます |
-| `POST /api/v1/runs/{run_id}/cancel` | 実行中の実行を停止します。終了後は `409 run_already_finished` になります |
+| `POST /api/v1/agents/{id}/invoke/async` | ターンを受け付け、`{"run_id", "status": "running", "conversation_id", "status_url"}` とともに `202` を返します。ターンは接続とは無関係に実行されます |
+| `POST /api/v1/workflows/{id}/invoke` (`/stream`, `/async`)` | ワークフローに対して同じ処理を行います。Start ステップには `{"inputs": {...}}` を使用します。同期レスポンスには `outputs` が含まれます。同期呼び出しは接続に紐付けられているため、クライアントが切断すると実行がキャンセルされます（実行中のステップは完了しますが、それ以降のステップは開始されません）。ストリーミングまたは非同期の実行は、クライアントが切断した後も継続します |
+| `GET /api/v1/runs/{run_id}` | 自分の実行の 1 つを取得します。完了すると `status`（`running`、`completed`、`failed`、`cancelled`、`interrupted`、ワークフローが承認ステップで待機中の場合は `waiting`）、`answer` または `outputs`、`started_at`、`ended_at` が返されます |
+| `POST /api/v1/runs/{run_id}/cancel` | 実行中の実行を停止します。実行終了後は `409 run_already_finished` が返されます |
 
-エージェントの本文は `{"input": "...", "conversation_id": "..."}` です。`conversation_id` を指定しない場合、呼び出しごとにエージェントの新しい会話が開始されます。この会話はポータルでも確認できます。非同期ターンは、ユーザーが実行できる5つのバックグラウンドターンの上限（`429 too_many_background_turns`）にカウントされ、`CHAT_BACKGROUND_TURN_MAX_SECONDS` の経過後に停止します。無効化されたワークフローは `403 workflow_inactive` で拒否されます。失敗には常に安定した `error_code` が含まれ、ステップのエラーテキストが返されることはありません。
+エージェントのリクエスト本文は `{"input": "...", "conversation_id": "..."}` です。`conversation_id` を指定しない場合、呼び出しごとにエージェントの新しい会話が開始され、ポータルでもその会話を確認できます。同期呼び出しまたはストリーミング呼び出しは接続に紐付けられており、クライアントが切断すると停止します。そのため、タイムアウトしたクライアントが呼び出しを再送しても、先行するターンが実行されたままになることはありません。1 ユーザーが同時に実行できるこのような呼び出しは 10 件までです（`PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER`）。これを超える 1 件の呼び出しは `429 too_many_concurrent_invokes` と `Retry-After` ヘッダーを伴って拒否されます。また、同期呼び出しは 600 秒後に停止します（`PUBLISHED_INVOKE_MAX_SECONDS`）。その場合は `interrupted` と `time_limit` が返されます。非同期ターンは、ユーザーが実行できるバックグラウンドターン 5 件の制限にカウントされ（`429 too_many_background_turns`）、`CHAT_BACKGROUND_TURN_MAX_SECONDS` の経過後に停止します。有効になっていないワークフローは `403 workflow_inactive` で拒否されます。失敗には安定した `error_code` が含まれ、ステップのエラーテキストが返されることはありません。
 
 ```bash
 # Run and wait

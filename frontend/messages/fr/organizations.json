@@ -365,9 +365,9 @@
   "modelLimits": "Limites des modèles",
   "modelLimitsTitle": "Limites des modèles",
   "modelLimitsDescription": "Limitez un modèle à certains départements, espaces de travail ou groupes. Les membres qui n’en font pas partie ne voient pas le modèle, ne peuvent pas le sélectionner et ne peuvent pas exécuter un agent qui l’utilise. Les modèles sans limite sont disponibles pour toute l’organisation. Les modèles par défaut de la plateforme, utilisés lorsqu’un agent ou une étape de workflow ne sélectionne aucun modèle, ne sont pas limités ici.",
-  "modelLimitsOff": "Les limites de modèles sont désactivées pour cette organisation. Un administrateur de la plateforme peut les activer sous Admin → Organisations ; jusque-là, les limites enregistrées ici ne s’appliquent pas et ne peuvent pas être modifiées.",
-  "modelLimitsEnabledLabel": "Limites de modèles",
-  "modelLimitsEnabledHint": "Permettre aux administrateurs de cette organisation de limiter les modèles de la plateforme à leurs services. Les membres de l’organisation qui ne font pas partie de ces services n’auront plus accès aux modèles limités.",
+  "modelLimitsOff": "Les limites de modèles sont désactivées pour cette organisation. Un administrateur de la plateforme peut activer l’option Limites pour les membres dans Administration → Organisations ; jusque-là, les limites enregistrées ici ne s’appliquent pas et ne peuvent pas être modifiées.",
+  "modelLimitsEnabledLabel": "Limites pour les membres",
+  "modelLimitsEnabledHint": "Permettre aux administrateurs de cette organisation de limiter les modèles de la plateforme à certains départements, espaces de travail ou groupes (Limites de modèles), et de désactiver les compétences Market pour leurs membres (Désactivation des compétences). Les membres qui ne sont pas concernés par une limite perdent l’accès aux modèles limités, et tous les membres perdent l’accès aux compétences désactivées. Lorsque cette option est désactivée, l’organisation ne peut effectuer aucune de ces actions, et les limites et désactivations enregistrées précédemment ne s’appliquent pas.",
   "noModels": "Aucun modèle configuré par l’administrateur.",
   "modelLimitWholeOrg": "Toute l’organisation",
   "modelLimitDepartments": "{count} unités",
@@ -391,6 +391,7 @@
     "platformBlocked": "Bloquée sur la plateforme",
     "switchLabel": "Autoriser {name}",
     "enabled": "« {name} » activée pour l’organisation",
-    "disabled": "« {name} » désactivée pour l’organisation"
+    "disabled": "« {name} » désactivée pour l’organisation",
+    "marketLocked": "Les compétences Market ne peuvent pas être désactivées pour cette organisation. Un administrateur de la plateforme peut activer l’option Limites pour les membres dans Administration → Organisations ; jusque-là, les désactivations précédemment enregistrées pour les compétences Market ne s’appliquent pas et ne peuvent pas être modifiées."
   }
 }

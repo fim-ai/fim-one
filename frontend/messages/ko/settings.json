@@ -285,7 +285,8 @@
     "securityEventsEvent": "이벤트",
     "securityEventsByAdministrator": "관리자에 의해",
     "securityEventsNoData": "아직 보안 이벤트가 없습니다",
-    "securityEventsLoadFailed": "보안 이벤트를 불러오지 못했습니다"
+    "securityEventsLoadFailed": "보안 이벤트를 불러오지 못했습니다",
+    "bindErrorHeldByProvider": "이 계정은 조직의 identity provider를 통해서만 로그인할 수 있으므로 다른 로그인 방법을 연결할 수 없습니다."
   },
   "appearance": {
     "title": "모양",

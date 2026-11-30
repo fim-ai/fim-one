@@ -797,7 +797,8 @@
       "call__database": "Appel de la base de données",
       "call__mcp": "Appel du serveur MCP",
       "call__http": "Requête HTTP du workflow"
-    }
+    },
+    "runIdColumn": "ID d’exécution"
   },
   "storage": {
     "title": "Stockage",

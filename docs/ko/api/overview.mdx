@@ -171,18 +171,18 @@ Authorization: Bearer <jwt>
 
 ## 게시된 에이전트 및 워크플로
 
-포털에서 사용할 수 있는 모든 에이전트와 워크플로(직접 만든 항목, 조직 또는 부서와 공유된 항목, 구독한 항목 중 게시되어 활성화된 항목)는 안정적인 엔드포인트를 통해 호출할 수 있습니다. 호출은 API 키 소유자의 권한으로 실행됩니다. 즉, 해당 소유자의 할당량과 사용 기록(`api` 항목), 포털 채팅과 동일한 동시성 제한이 적용됩니다. 범위가 설정된 키에는 `agents:invoke` 권한이 필요합니다. 에이전트의 설정 페이지에서는 이러한 호출이 **Access** 아래에 표시되고, 워크플로에서는 도구 모음 메뉴의 **API & MCP access** 아래에 표시됩니다.
+포털에서 사용할 수 있는 모든 에이전트와 워크플로(직접 만든 것, 조직 또는 부서와 공유된 것, 구독한 것 중 게시되고 활성화된 것)는 안정적인 엔드포인트를 통해 호출할 수 있습니다. 호출은 API 키 소유자의 권한으로 실행됩니다. 즉, 해당 소유자의 할당량과 사용 기록(항목 `api`), 포털 채팅과 동일한 동시성 제한이 적용됩니다. scope가 있는 키에는 `agents:invoke`가 필요합니다. 에이전트의 설정 페이지에서는 이러한 호출을 **액세스** 아래에서 확인할 수 있으며, 워크플로에서는 도구 모음 메뉴의 **API 및 MCP 액세스** 아래에서 확인할 수 있습니다.
 
 | 엔드포인트 | 기능 |
 |----------|--------------|
-| `POST /api/v1/agents/{id}/invoke` | 한 번의 턴을 실행하고 `{"run_id", "conversation_id", "status", "answer", "error_code", "usage"}`로 응답합니다. |
+| `POST /api/v1/agents/{id}/invoke` | 한 턴을 실행하고 `{"run_id", "conversation_id", "status", "answer", "error_code", "usage"}`로 응답합니다. |
 | `POST /api/v1/agents/{id}/invoke/stream` | 서버 전송 이벤트로 동일한 턴을 실행합니다(채팅 스트림의 이벤트와 `X-Turn-Id`, `X-Conversation-Id` 헤더). |
-| `POST /api/v1/agents/{id}/invoke/async` | 턴을 수락하고 `{"run_id", "status": "running", "conversation_id", "status_url"}`와 함께 `202`로 응답합니다. 턴은 연결과 무관하게 실행됩니다. |
-| `POST /api/v1/workflows/{id}/invoke` (`/stream`, `/async`) | 워크플로에 대해서도 동일하게 동작하며, Start 단계에 `{"inputs": {...}}`를 사용합니다. 동기 응답에는 `outputs`가 포함됩니다. |
-| `GET /api/v1/runs/{run_id}` | 실행 중 하나의 정보를 반환합니다. 완료되면 `status`(`running`, `completed`, `failed`, `cancelled`, `interrupted`; 승인 단계에서 대기 중인 워크플로의 경우 `waiting`), `answer` 또는 `outputs`, `started_at`, `ended_at`이 포함됩니다. |
-| `POST /api/v1/runs/{run_id}/cancel` | 실행 중인 실행을 중지합니다. 실행이 종료된 후에는 `409 run_already_finished`를 반환합니다. |
+| `POST /api/v1/agents/{id}/invoke/async` | 턴을 수락하고 `{"run_id", "status": "running", "conversation_id", "status_url"}`와 함께 `202`로 응답합니다. 턴은 연결과 관계없이 실행됩니다. |
+| `POST /api/v1/workflows/{id}/invoke` (`/stream`, `/async`) | 워크플로에 대해서도 동일하게 동작하며, Start 단계에는 `{"inputs": {...}}`를 사용합니다. 동기 응답에는 `outputs`가 포함됩니다. 동기 호출은 연결에 종속되므로 클라이언트의 연결이 끊기면 실행이 취소됩니다(진행 중인 단계는 완료되지만 이후 단계는 시작되지 않음). 스트리밍 또는 비동기 실행은 클라이언트 연결이 끊겨도 계속됩니다. |
+| `GET /api/v1/runs/{run_id}` | 실행 중 하나의 상태를 조회합니다. `status`는 `running`, `completed`, `failed`, `cancelled`, `interrupted` 중 하나이며, 승인 단계에서 대기 중인 워크플로의 경우 `waiting`입니다. 완료되면 `answer` 또는 `outputs`, `started_at`, `ended_at`도 포함됩니다. |
+| `POST /api/v1/runs/{run_id}/cancel` | 실행 중인 실행을 중지합니다. 실행이 종료된 후에는 `409 run_already_finished`가 반환됩니다. |
 
-에이전트 본문은 `{"input": "...", "conversation_id": "..."}`입니다. `conversation_id`가 없으면 호출할 때마다 에이전트의 새 대화가 시작되며, 이 대화는 포털에서도 확인할 수 있습니다. 비동기 턴은 사용자가 실행할 수 있는 백그라운드 턴 5개의 한도에 포함되며(`429 too_many_background_turns`), `CHAT_BACKGROUND_TURN_MAX_SECONDS` 이후 중지됩니다. 비활성화된 워크플로는 `403 workflow_inactive`와 함께 거부됩니다. 실패에는 단계의 오류 텍스트가 아닌 안정적인 `error_code`가 포함됩니다.
+에이전트 본문은 `{"input": "...", "conversation_id": "..."}` 형식입니다. `conversation_id`가 없으면 호출할 때마다 에이전트의 새 대화가 시작되며, 이 대화는 포털에서도 확인할 수 있습니다. 동기 호출 또는 스트리밍 호출은 연결에 종속됩니다. 클라이언트의 연결이 끊기면 호출도 중지되므로, 시간 초과 후 클라이언트가 호출을 다시 보내더라도 이전 턴이 계속 실행되지 않습니다. 사용자는 이러한 호출을 한 번에 10개까지 실행할 수 있습니다(`PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER`; 하나를 더 실행하면 `429 too_many_concurrent_invokes`와 `Retry-After` 헤더가 반환됩니다). 동기 호출은 600초 후 중지되며(`PUBLISHED_INVOKE_MAX_SECONDS`), `interrupted` 및 `time_limit`과 함께 응답합니다. 비동기 턴은 사용자가 실행할 수 있는 백그라운드 턴 5개의 제한에 포함되며(`429 too_many_background_turns`), `CHAT_BACKGROUND_TURN_MAX_SECONDS` 후 중지됩니다. 비활성화된 워크플로는 `403 workflow_inactive`와 함께 거부됩니다. 오류에는 항상 안정적인 `error_code`가 포함되며, 단계의 오류 텍스트는 포함되지 않습니다.
 
 ```bash
 # Run and wait
@@ -198,7 +198,7 @@ curl -X POST https://your-domain.com/api/v1/agents/AGENT_ID/invoke/async \
 curl https://your-domain.com/api/v1/runs/RUN_ID -H "Authorization: Bearer $FIM_API_KEY"
 ```
 
-OpenAPI(발췌본, 전체 스키마는 API reference에 있음):
+OpenAPI(발췌본, 전체 스키마는 API 참조에 있음):
 
 ```yaml
 /api/v1/agents/{agent_id}/invoke:

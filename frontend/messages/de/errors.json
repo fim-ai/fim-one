@@ -280,5 +280,19 @@
   "org_token_concurrency_limited": "Zu viele gleichzeitige Anfragen für dieses Organisationstoken.",
   "org_token_keep_running_unsupported": "Die Ausführung eines Organisationstokens endet mit seiner Anfrage. „Weiter ausführen“ ist nicht verfügbar.",
   "org_token_account_locked": "Dieses Konto gehört zu einem Organisationstoken. Ändere stattdessen das Token.",
-  "org_token_unit_out_of_reach": "Du kannst ein Token nur in deiner eigenen Abteilung oder einer ihr untergeordneten Abteilung platzieren."
+  "org_token_unit_out_of_reach": "Du kannst ein Token nur in deiner eigenen Abteilung oder einer ihr untergeordneten Abteilung platzieren.",
+  "too_many_concurrent_invokes": "Du hast bereits {limit} Aufrufe gleichzeitig aktiv. Warte, bis einer abgeschlossen ist.",
+  "skill_reference_denied": "Eine von diesem Skill referenzierte Ressource wurde nicht gefunden oder ist für dich nicht verfügbar.",
+  "skill_switch_not_allowed": "Markt-Skills können für diese Organisation nicht deaktiviert werden. Ein Plattformadministrator kann dafür unter Administration → Organisationen die Option „Limits für Mitglieder“ aktivieren.",
+  "model_limits_disabled": "Modelllimits sind für diese Organisation deaktiviert. Ein Plattformadministrator kann unter Administration → Organisationen die Option „Limits für Mitglieder“ aktivieren.",
+  "sso_provider_insecure": "Diese Anmeldemethode ist nicht verfügbar: Die Adresse des Identitätsanbieters verwendet kein https. Ein Administrator muss sie unter Identitätsanbieter ändern.",
+  "sso_session_ended": "Deine Sitzung ist abgelaufen. Melde dich erneut über die Anmeldung deiner Organisation an.",
+  "account_held_by_provider": "Dieses Konto meldet sich ausschließlich über den Identitätsanbieter deiner Organisation an. Verwende diese Anmeldung. Ein Administrator, der den Anbieter verwaltet, kann dies ändern.",
+  "identity_link_managed": "Nur ein Administrator, der diesen Identitätsanbieter verwaltet, kann die Verknüpfung entfernen.",
+  "identity_link_not_found": "Dieses Konto ist nicht mit dem Identitätsanbieter verknüpft.",
+  "org_token_out_of_reach": "Dieses Token verweist auf Agents oder eine Abteilung außerhalb deines eigenen Bereichs. Ein Organisationsadministrator kann es verwalten.",
+  "embed_key_out_of_reach": "Dieser Schlüssel ist an Agents außerhalb deiner Abteilung gebunden. Ein Organisationsadministrator kann ihn verwalten.",
+  "embed_keep_running_unsupported": "Der Durchlauf eines eingebetteten Chats endet mit seiner Verbindung. Das Weiterlaufen ist nicht verfügbar.",
+  "api_key_revoked": "Der API-Schlüssel, mit dem dieses Token ausgestellt wurde, ist nicht mehr gültig.",
+  "credential_cannot_mint": "Mit dieser Anmeldedaten können keine weiteren Tokens ausgestellt werden."
 }

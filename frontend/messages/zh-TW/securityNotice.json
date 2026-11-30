@@ -33,5 +33,6 @@
   "shareAgain": "再次共用",
   "subscribeAgain": "再次訂閱",
   "notPutBack": "未還原，因為您已無法使用：{names}。",
-  "failed": "無法完成此請求。請再試一次。"
+  "failed": "無法完成此請求。請再試一次。",
+  "signInOrganizations": "您已不再是以下組織的成員：{names}。該成員資格隨組織登入而來，但組織登入已解除連結；組織管理員可以再次將您加入。"
 }

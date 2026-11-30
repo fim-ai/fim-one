@@ -57,5 +57,6 @@
     "mcp_server": "MCP 伺服器",
     "skill": "技能",
     "workflow": "工作流程"
-  }
+  },
+  "unavailableDeps": "您無法使用此資源所使用的{count, plural, one {# 個資源} other {# 個資源}}，因此會在沒有{count, plural, one {它} other {它們}}的情況下執行。"
 }

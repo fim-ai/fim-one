@@ -797,7 +797,8 @@
       "call__database": "데이터베이스 호출",
       "call__mcp": "MCP 서버 호출",
       "call__http": "워크플로 HTTP 요청"
-    }
+    },
+    "runIdColumn": "실행 ID"
   },
   "storage": {
     "title": "저장소",

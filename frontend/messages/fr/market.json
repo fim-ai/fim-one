@@ -57,5 +57,6 @@
   "configureDep": "Configurer",
   "yours": "Le vôtre",
   "ownerOnlyDeps": "Seul leur propriétaire peut utiliser les serveurs MCP suivants ; cette ressource s’exécute donc sans eux. Leur adresse ou leurs arguments de lancement peuvent contenir un identifiant d’authentification, et le propriétaire a désactivé le recours aux identifiants de secours ; vos propres clés n’y changent rien.",
-  "ownerOnlyServer": "Seul son propriétaire peut actuellement utiliser ce serveur MCP : son adresse ou ses arguments de lancement peuvent contenir un identifiant d’authentification, et le propriétaire a désactivé le recours aux identifiants de secours. S’abonner et enregistrer vos propres clés n’y changent rien."
+  "ownerOnlyServer": "Seul son propriétaire peut actuellement utiliser ce serveur MCP : son adresse ou ses arguments de lancement peuvent contenir un identifiant d’authentification, et le propriétaire a désactivé le recours aux identifiants de secours. S’abonner et enregistrer vos propres clés n’y changent rien.",
+  "unavailableDeps": "{count, plural, one {La ressource utilisée par cette exécution n’est} other {Les # ressources utilisées par cette exécution ne sont}} pas disponible à votre intention, elle s’exécute donc sans {count, plural, one {elle} other {elles}}."
 }

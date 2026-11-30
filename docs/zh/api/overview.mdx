@@ -171,18 +171,18 @@ Authorization: Bearer <jwt>
 
 ## 已发布的智能体和工作流
 
-你可以在门户中使用的每个智能体和工作流（包括你自己的、与你的组织或部门共享的、你订阅的，以及已发布并启用的）都可以通过稳定的端点调用。调用将以 API 密钥所有者的身份运行：使用其配额、其用量记录（条目为 `api`），并遵循与门户聊天相同的并发限制。具有作用域的密钥需要 `agents:invoke`。智能体的设置页面会在**访问**下显示这些调用，工作流则会在其工具栏菜单中的**API 和 MCP 访问**下显示。
+门户中可使用的每个智能体和工作流（你自己的、与你的组织或部门共享的、或你订阅的，以及已发布且已启用的）都可以通过稳定的端点调用。调用会以 API 密钥所有者的身份运行：使用其配额、其使用记录（条目为 `api`），并遵循与门户聊天相同的并发限制。具有作用域的密钥需要 `agents:invoke`。智能体的设置页面会在**访问权限**下显示这些调用；工作流则会在工具栏菜单的**API 和 MCP 访问权限**下显示。
 
 | 端点 | 功能 |
 |----------|--------------|
 | `POST /api/v1/agents/{id}/invoke` | 运行一轮对话，并返回 `{"run_id", "conversation_id", "status", "answer", "error_code", "usage"}` |
-| `POST /api/v1/agents/{id}/invoke/stream` | 以服务器发送事件的形式运行同一轮对话（聊天流中的事件；`X-Turn-Id`、`X-Conversation-Id` 标头） |
-| `POST /api/v1/agents/{id}/invoke/async` | 接受这一轮对话并返回 `202` 和 `{"run_id", "status": "running", "conversation_id", "status_url"}`；该轮对话会在连接之外运行 |
-| `POST /api/v1/workflows/{id}/invoke`（`/stream`、`/async`） | 对工作流执行相同操作，并使用 `{"inputs": {...}}` 作为其 Start 步骤的输入；同步响应会携带 `outputs` |
-| `GET /api/v1/runs/{run_id}` | 你的某次运行：`status`（`running`、`completed`、`failed`、`cancelled`、`interrupted`；工作流处于审批步骤时为 `waiting`），完成后会返回 `answer` 或 `outputs`，以及 `started_at`、`ended_at` |
+| `POST /api/v1/agents/{id}/invoke/stream` | 以服务器发送事件的形式运行同一轮对话（聊天流的事件；包含 `X-Turn-Id`、`X-Conversation-Id` 请求头） |
+| `POST /api/v1/agents/{id}/invoke/async` | 接受该轮对话，并返回包含 `{"run_id", "status": "running", "conversation_id", "status_url"}` 的 `202`；该轮对话会在连接之外运行 |
+| `POST /api/v1/workflows/{id}/invoke` (`/stream`, `/async`) | 对工作流执行相同操作；其 Start 步骤使用 `{"inputs": {...}}`；同步响应会携带 `outputs`。同步调用与其连接绑定：客户端断开连接后会取消运行（当前正在执行的步骤会完成，但不会启动后续步骤）。流式或异步运行会在客户端断开后继续执行 |
+| `GET /api/v1/runs/{run_id}` | 获取你发起的一次运行：`status`（`running`、`completed`、`failed`、`cancelled`、`interrupted`；工作流在审批步骤处等待时为 `waiting`）、完成后提供的 `answer` 或 `outputs`、`started_at`、`ended_at` |
 | `POST /api/v1/runs/{run_id}/cancel` | 停止正在运行的任务；任务结束后会返回 `409 run_already_finished` |
 
-智能体请求体为 `{"input": "...", "conversation_id": "..."}`；如果没有 `conversation_id`，每次调用都会为该智能体启动一个新会话，你也可以在门户中看到这些会话。异步轮次会计入用户可运行的 5 个后台轮次（`429 too_many_background_turns`），并在达到 `CHAT_BACKGROUND_TURN_MAX_SECONDS` 后停止。已停用的工作流会被拒绝，并返回 `403 workflow_inactive`。失败会携带稳定的 `error_code`，不会携带步骤的错误文本。
+智能体请求体为 `{"input": "...", "conversation_id": "..."}`；不提供 `conversation_id` 时，每次调用都会为该智能体启动一个新的对话，你也可以在门户中看到该对话。同步或流式调用与其连接绑定：客户端断开连接后调用就会停止，因此客户端超时并重新发送调用时，不会遗留仍在运行的前一轮对话。用户最多可以同时运行 10 个此类调用（`PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER`；超出一个后会返回 `429 too_many_concurrent_invokes` 以及 `Retry-After` 请求头），同步调用会在 600 秒后停止（`PUBLISHED_INVOKE_MAX_SECONDS`），并返回 `interrupted` 和 `time_limit`。异步轮次计入用户可运行的 5 个后台轮次（`429 too_many_background_turns`），并会在 `CHAT_BACKGROUND_TURN_MAX_SECONDS` 后停止。已停用的工作流会被拒绝，并返回 `403 workflow_inactive`。失败会携带稳定的 `error_code`，不会携带步骤的错误文本。
 
 ```bash
 # Run and wait
@@ -198,7 +198,7 @@ curl -X POST https://your-domain.com/api/v1/agents/AGENT_ID/invoke/async \
 curl https://your-domain.com/api/v1/runs/RUN_ID -H "Authorization: Bearer $FIM_API_KEY"
 ```
 
-OpenAPI（摘录；完整架构请参阅 API 参考）：
+OpenAPI（节选；完整架构请参阅 API 参考）：
 
 ```yaml
 /api/v1/agents/{agent_id}/invoke:

@@ -797,7 +797,8 @@
       "call__database": "数据库调用",
       "call__mcp": "MCP服务器调用",
       "call__http": "工作流HTTP请求"
-    }
+    },
+    "runIdColumn": "运行 ID"
   },
   "storage": {
     "title": "存储",

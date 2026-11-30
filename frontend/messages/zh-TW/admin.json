@@ -222,7 +222,7 @@
     "conversationDeleted": "對話已刪除",
     "view": "檢視",
     "viewTitle": "對話訊息",
-    "viewSubtitle": "{title} —— {username}",
+    "viewSubtitle": "{title}——{username}",
     "messageRole": {
       "user": "使用者",
       "assistant": "助理",
@@ -245,7 +245,7 @@
     "topConnectors": "熱門連接器",
     "topConnectorsDesc": "依呼叫次數排列的最常用連接器和 MCP 伺服器。",
     "noConnectorUsage": "目前尚無連接器或 MCP 使用量資料。",
-    "mcpServerName": "{name}（MCP）",
+    "mcpServerName": "{name} (MCP)",
     "chartCalls": "呼叫次數",
     "topActions": "熱門動作",
     "topActionsDesc": "最常呼叫的連接器動作和 MCP 工具。",
@@ -807,7 +807,8 @@
       "call__database": "資料庫呼叫",
       "call__mcp": "MCP 伺服器呼叫",
       "call__http": "工作流程 HTTP 請求"
-    }
+    },
+    "runIdColumn": "執行 ID"
   },
   "storage": {
     "title": "儲存空間",
@@ -1481,7 +1482,7 @@
     "colTotalTokens": "Token 總數",
     "colAvgTokens": "平均 Token／對話",
     "colConnectorName": "連接器名稱",
-    "mcpServerName": "{name}（MCP）",
+    "mcpServerName": "{name} (MCP)",
     "colTotalCalls": "呼叫總數",
     "colSuccessRate": "成功率",
     "colAvgResponseTime": "平均回應時間",

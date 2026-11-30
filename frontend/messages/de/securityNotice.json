@@ -33,5 +33,6 @@
   "shareAgain": "Erneut teilen",
   "subscribeAgain": "Erneut abonnieren",
   "notPutBack": "Nicht wiederhergestellt, da für Sie nicht mehr verfügbar: {names}.",
-  "failed": "Die Anfrage konnte nicht abgeschlossen werden. Versuchen Sie es erneut."
+  "failed": "Die Anfrage konnte nicht abgeschlossen werden. Versuchen Sie es erneut.",
+  "signInOrganizations": "Nicht mehr Mitglied von: {names}. Die Mitgliedschaft war mit der Anmeldung bei der Organisation verknüpft, die aufgehoben wurde. Ein Administrator der Organisation kann Sie erneut hinzufügen."
 }

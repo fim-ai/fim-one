@@ -280,5 +280,19 @@
   "org_token_concurrency_limited": "此组织token同时处理的请求过多。",
   "org_token_keep_running_unsupported": "组织token的运行轮次会随其请求结束；无法继续运行。",
   "org_token_account_locked": "此账户属于组织token。请改用其他token。",
-  "org_token_unit_out_of_reach": "你只能将token放置在自己的部门或其下属部门中。"
+  "org_token_unit_out_of_reach": "你只能将token放置在自己的部门或其下属部门中。",
+  "too_many_concurrent_invokes": "您已有{limit}个调用正在运行。请等待其中一个完成。",
+  "skill_reference_denied": "此技能引用的资源未找到或您无权访问。",
+  "skill_switch_not_allowed": "市场技能无法在此组织中关闭。组织管理员可以在管理员→组织下为其开启成员限制。",
+  "model_limits_disabled": "模型限制已在此组织中关闭。组织管理员可以在管理员→组织下开启成员限制。",
+  "sso_provider_insecure": "此登录方式不可用：身份提供商的地址未使用https。管理员必须在身份提供商设置下进行更改。",
+  "sso_session_ended": "您的会话已结束。请通过您所在组织的登录方式重新登录。",
+  "account_held_by_provider": "此账户只能通过您所在组织的身份提供商登录。请使用该登录方式；管理该提供商的管理员可以更改此设置。",
+  "identity_link_managed": "只有管理此身份提供商的管理员才能移除其关联。",
+  "identity_link_not_found": "此账户未与该身份提供商关联。",
+  "org_token_out_of_reach": "此token包含您所属范围之外的智能体或部门。组织管理员可以对其进行管理。",
+  "embed_key_out_of_reach": "此密钥绑定了您所在部门之外的智能体。组织管理员可以对其进行管理。",
+  "embed_keep_running_unsupported": "嵌入式聊天的回合会随连接结束；不支持保持运行。",
+  "api_key_revoked": "签发此token所使用的API密钥已失效。",
+  "credential_cannot_mint": "此凭据无法兑换为其他token。"
 }

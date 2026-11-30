@@ -33,5 +33,6 @@
   "shareAgain": "Partager de nouveau",
   "subscribeAgain": "S’abonner de nouveau",
   "notPutBack": "Non rétabli, car il ne vous est plus accessible : {names}.",
-  "failed": "Impossible de traiter la demande. Réessayez."
+  "failed": "Impossible de traiter la demande. Réessayez.",
+  "signInOrganizations": "Vous n’êtes plus membre de : {names}. L’adhésion était liée à la connexion de l’organisation, qui a été dissociée ; un administrateur de l’organisation peut vous ajouter à nouveau."
 }

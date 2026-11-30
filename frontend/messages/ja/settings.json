@@ -285,7 +285,8 @@
     "securityEventsEvent": "イベント",
     "securityEventsByAdministrator": "管理者による操作",
     "securityEventsNoData": "セキュリティイベントはまだありません",
-    "securityEventsLoadFailed": "セキュリティイベントの読み込みに失敗しました"
+    "securityEventsLoadFailed": "セキュリティイベントの読み込みに失敗しました",
+    "bindErrorHeldByProvider": "このアカウントは組織のIDプロバイダー経由でのみサインインするため、他のサインイン方法を接続することはできません。"
   },
   "appearance": {
     "title": "外観",

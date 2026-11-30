@@ -206,7 +206,7 @@
   "reviewWebhookDescription": "将需要审核的发布请求发送到外部审批系统。该系统会在回调地址返回审批或拒绝结果。",
   "reviewWebhookOn": "正在发送审核请求",
   "reviewWebhookOff": "未配置",
-  "reviewWebhookUrl": "Webhook URL",
+  "reviewWebhookUrl": "Webhook地址（URL）",
   "reviewWebhookReplaceUrl": "新的Webhook URL",
   "reviewWebhookUrlHint": "仅限https，且必须位于公共主机上。该地址会加密存储，之后不会再次显示。",
   "reviewWebhookUrlRequired": "请输入Webhook URL。",
@@ -365,9 +365,9 @@
   "modelLimits": "模型限制",
   "modelLimitsTitle": "模型限制",
   "modelLimitsDescription": "将模型限定到某些部门、工作区或组。它们之外的成员看不到该模型、无法选择该模型，也无法运行使用该模型的智能体。未设置限制的模型对整个组织可用。平台的默认模型——当智能体或工作流步骤未选择模型时使用的模型——不会在此处设置限制。",
-  "modelLimitsOff": "此组织的模型限制已关闭。平台管理员可以在“管理员→组织”中将其开启；在此之前，此处保存的限制不会生效，也无法更改。",
-  "modelLimitsEnabledLabel": "模型限制",
-  "modelLimitsEnabledHint": "允许此组织的管理员将平台模型限制到其部门。组织中不属于这些部门的成员将无法访问受限模型。",
+  "modelLimitsOff": "该组织的模型限制已关闭。平台管理员可以在“管理员 → 组织”中为其开启“成员限制”；在此之前，此处保存的限制不会生效，也无法更改。",
+  "modelLimitsEnabledLabel": "成员限制",
+  "modelLimitsEnabledHint": "允许该组织的管理员将平台模型限制为仅对某些部门、工作区或群组可用（模型限制），并为其成员关闭市场技能（技能开关）。不在限制范围内的成员将无法使用受限模型，所有成员都将无法使用已关闭的技能。关闭此选项后，该组织无法执行上述操作，之前保存的限制和开关也不会生效。",
   "noModels": "管理员未配置任何模型。",
   "modelLimitWholeOrg": "整个组织",
   "modelLimitDepartments": "{count} 个单位",
@@ -391,6 +391,7 @@
     "platformBlocked": "已在平台上阻止",
     "switchLabel": "允许{ name }",
     "enabled": "“{name}”已为组织开启",
-    "disabled": "“{name}”已为组织关闭"
+    "disabled": "“{name}”已为组织关闭",
+    "marketLocked": "无法为该组织关闭市场技能。平台管理员可以在“管理员 → 组织”中为其开启“成员限制”；在此之前，之前为市场技能保存的开关不会生效，也无法更改。"
   }
 }

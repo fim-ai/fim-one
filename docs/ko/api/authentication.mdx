@@ -136,6 +136,10 @@ curl -X POST https://your-domain.com/api/auth/login \
 }
 ```
 
+### 스트림 티켓
+
+`POST /api/chat/ticket`은 자격 증명을 60초 동안 유효한 티켓으로 교환합니다. 티켓은 `/api/react`, `/api/dag`, `/api/auto`의 `token` 필드에서만 허용되며 다른 곳에서는 사용할 수 없습니다. 다른 모든 엔드포인트는 `401`을 반환합니다. API 키로 요청한 티켓은 해당 키로 동작합니다. 키의 스코프를 전달하며, 키가 비활성화되거나 삭제 또는 만료되면 더 이상 작동하지 않습니다.
+
 ### 2단계 인증
 
 계정에 2단계 인증이 활성화되어 있으면 로그인 시 토큰이 반환되지 않습니다. `POST /api/auth/login` 및 `POST /api/auth/login-with-code`는 대신 짧은 기간 동안만 유효한 임시 토큰으로 응답합니다.

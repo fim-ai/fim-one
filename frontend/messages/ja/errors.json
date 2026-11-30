@@ -280,5 +280,19 @@
   "org_token_concurrency_limited": "この組織トークンへの同時リクエストが多すぎます。",
   "org_token_keep_running_unsupported": "組織トークンのターンはリクエストとともに終了するため、実行の継続は利用できません。",
   "org_token_account_locked": "このアカウントは組織トークンに属しています。トークンを変更してください。",
-  "org_token_unit_out_of_reach": "トークンを配置できるのは、自分の部署またはその下位の部署のみです。"
+  "org_token_unit_out_of_reach": "トークンを配置できるのは、自分の部署またはその下位の部署のみです。",
+  "too_many_concurrent_invokes": "すでに{limit}件の呼び出しを実行中です。いずれかが完了するまでお待ちください。",
+  "skill_reference_denied": "このスキルが参照するリソースが見つからないか、利用できません。",
+  "skill_switch_not_allowed": "この組織ではマーケットスキルをオフにできません。プラットフォーム管理者は、管理 → 組織で「メンバーの上限」をオンにできます。",
+  "model_limits_disabled": "この組織ではモデルの上限がオフになっています。プラットフォーム管理者は、管理 → 組織で「メンバーの上限」をオンにできます。",
+  "sso_provider_insecure": "このサインイン方法は利用できません。IDプロバイダーのアドレスで https が使用されていません。管理者はIDプロバイダーの設定で変更する必要があります。",
+  "sso_session_ended": "セッションが終了しました。組織のサインインからもう一度サインインしてください。",
+  "account_held_by_provider": "このアカウントは組織のIDプロバイダー経由でのみサインインできます。そのサインイン方法を使用してください。プロバイダーを管理する管理者がこの設定を変更できます。",
+  "identity_link_managed": "このIDプロバイダーを管理する管理者のみが、そのリンクを削除できます。",
+  "identity_link_not_found": "このアカウントはIDプロバイダーにリンクされていません。",
+  "org_token_out_of_reach": "このtokenは、自分の組織外のエージェントまたは部門を指定しています。組織管理者が管理できます。",
+  "embed_key_out_of_reach": "このキーは、自分の部門外のエージェントに紐付けられています。組織管理者が管理できます。",
+  "embed_keep_running_unsupported": "埋め込みチャットは接続が終了するとターンも終了するため、実行の継続は利用できません。",
+  "api_key_revoked": "このtokenの発行に使用されたAPIキーは、無効になっています。",
+  "credential_cannot_mint": "この認証情報を別のtokenと交換することはできません。"
 }

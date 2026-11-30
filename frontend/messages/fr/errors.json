@@ -280,5 +280,19 @@
   "org_token_concurrency_limited": "Trop de requêtes simultanées pour ce jeton d'organisation.",
   "org_token_keep_running_unsupported": "Le tour d'un jeton d'organisation se termine avec sa requête ; l'exécution continue n'est pas disponible.",
   "org_token_account_locked": "Ce compte appartient à un jeton d'organisation. Modifiez plutôt le jeton.",
-  "org_token_unit_out_of_reach": "Vous ne pouvez placer un jeton que dans votre propre service ou dans l'un de ses sous-services."
+  "org_token_unit_out_of_reach": "Vous ne pouvez placer un jeton que dans votre propre service ou dans l'un de ses sous-services.",
+  "too_many_concurrent_invokes": "Vous avez déjà {limit} appels en cours. Attendez que l’un d’eux se termine.",
+  "skill_reference_denied": "Une ressource référencée par cette compétence est introuvable ou ne vous est pas accessible.",
+  "skill_switch_not_allowed": "Les compétences de la marketplace ne peuvent pas être désactivées pour cette organisation. Un administrateur de la plateforme peut activer l’option Limites des membres dans Administration → Organisations.",
+  "model_limits_disabled": "Les limites de modèle sont désactivées pour cette organisation. Un administrateur de la plateforme peut activer l’option Limites des membres dans Administration → Organisations.",
+  "sso_provider_insecure": "Cette méthode de connexion n’est pas disponible : l’adresse du fournisseur d’identité n’utilise pas https. Un administrateur doit la modifier dans les fournisseurs d’identité.",
+  "sso_session_ended": "Votre session a pris fin. Connectez-vous à nouveau via la connexion de votre organisation.",
+  "account_held_by_provider": "Ce compte se connecte uniquement via le fournisseur d’identité de votre organisation. Utilisez cette méthode de connexion ; un administrateur qui gère le fournisseur peut modifier ce paramètre.",
+  "identity_link_managed": "Seul un administrateur qui gère ce fournisseur d’identité peut supprimer le lien associé.",
+  "identity_link_not_found": "Ce compte n’est pas lié au fournisseur d’identité.",
+  "org_token_out_of_reach": "Ce token désigne des agents ou un service qui ne relèvent pas de votre organisation. Un administrateur de l’organisation peut le gérer.",
+  "embed_key_out_of_reach": "Cette clé est associée à des agents qui ne relèvent pas de votre service. Un administrateur de l’organisation peut la gérer.",
+  "embed_keep_running_unsupported": "Le tour d’un chat intégré se termine avec sa connexion ; l’exécution continue n’est pas disponible.",
+  "api_key_revoked": "La clé API avec laquelle ce token a été émis n’est plus valide.",
+  "credential_cannot_mint": "Cet identifiant ne peut pas être échangé contre un autre token."
 }

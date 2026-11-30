@@ -171,18 +171,18 @@ Resume est sans état : il rejoue les événements à partir du tableau `sse_eve
 
 ## Agents et workflows publiés
 
-Chaque agent et workflow que vous pouvez utiliser dans le portail (le vôtre, un agent ou workflow partagé avec votre organisation ou votre service, ou un agent ou workflow auquel vous êtes abonné ; publié et activé) peut être appelé via un endpoint stable. L’appel s’exécute en tant que propriétaire de la clé API : son quota, son historique d’utilisation (entrée `api`) et les mêmes limites de simultanéité que celles du chat du portail. Une clé dotée de scopes doit disposer de `agents:invoke`. La page des paramètres de l’agent affiche ces appels sous **Accès**, et ceux d’un workflow sous **Accès API et MCP** dans le menu de sa barre d’outils.
+Chaque agent et workflow que vous pouvez utiliser dans le portail (le vôtre, un agent ou workflow partagé avec votre organisation ou votre service, ou un agent ou workflow auquel vous vous êtes abonné ; publié et activé) peut être appelé via un point de terminaison stable. L’appel s’exécute en tant que propriétaire de la clé API : avec son quota, son relevé d’utilisation (entrée `api`) et les mêmes limites de concurrence que le chat du portail. Une clé avec des scopes doit disposer de `agents:invoke`. La page des paramètres de l’agent affiche ces appels sous **Accès**, et ceux d’un workflow sous **Accès API et MCP** dans le menu de sa barre d’outils.
 
-| Endpoint | Fonction |
-|----------|----------|
+| Endpoint | Ce qu’il fait |
+|----------|--------------|
 | `POST /api/v1/agents/{id}/invoke` | Exécute un tour et renvoie `{"run_id", "conversation_id", "status", "answer", "error_code", "usage"}` |
-| `POST /api/v1/agents/{id}/invoke/stream` | Exécute le même tour sous forme d’événements envoyés par le serveur (les événements du flux de chat, avec les en-têtes `X-Turn-Id`, `X-Conversation-Id`) |
+| `POST /api/v1/agents/{id}/invoke/stream` | Le même tour sous forme d’événements envoyés par le serveur (les événements du flux de chat ; en-têtes `X-Turn-Id`, `X-Conversation-Id`) |
 | `POST /api/v1/agents/{id}/invoke/async` | Accepte le tour et renvoie `202` avec `{"run_id", "status": "running", "conversation_id", "status_url"}` ; le tour s’exécute sans la connexion |
-| `POST /api/v1/workflows/{id}/invoke` (`/stream`, `/async`)` | Même fonctionnement pour un workflow, avec `{"inputs": {...}}` pour son étape Start ; la réponse synchrone contient `outputs` |
-| `GET /api/v1/runs/{run_id}` | L’une de vos exécutions : `status` (`running`, `completed`, `failed`, `cancelled`, `interrupted` ; `waiting` pour un workflow en attente à une étape d’approbation), `answer` ou `outputs` une fois terminée, `started_at`, `ended_at` |
+| `POST /api/v1/workflows/{id}/invoke` (`/stream`, `/async`) | Même fonctionnement pour un workflow, avec `{"inputs": {...}}` pour son étape Start ; la réponse synchrone contient `outputs`. L’appel synchrone est lié à sa connexion : si un client se déconnecte, l’exécution est annulée (l’étape en cours se termine, mais aucune étape supplémentaire ne démarre). Une exécution en streaming ou asynchrone se poursuit sans son client |
+| `GET /api/v1/runs/{run_id}` | L’une de vos exécutions : `status` (`running`, `completed`, `failed`, `cancelled`, `interrupted` ; `waiting` pour un workflow à une étape d’approbation), `answer` ou `outputs` une fois terminée, `started_at`, `ended_at` |
 | `POST /api/v1/runs/{run_id}/cancel` | Arrête une exécution en cours ; renvoie `409 run_already_finished` une fois celle-ci terminée |
 
-Le corps de la requête de l’agent est `{"input": "...", "conversation_id": "..."}` ; sans `conversation_id`, chaque appel démarre une nouvelle conversation avec l’agent, que vous voyez également dans le portail. Un tour asynchrone est comptabilisé parmi les 5 tours en arrière-plan qu’un utilisateur peut exécuter (`429 too_many_background_turns`) et s’arrête après `CHAT_BACKGROUND_TURN_MAX_SECONDS`. Un workflow désactivé est refusé avec `403 workflow_inactive`. Les échecs contiennent un `error_code` stable, et jamais le texte d’erreur d’une étape.
+Le corps de la requête de l’agent est `{"input": "...", "conversation_id": "..."}` ; sans `conversation_id`, chaque appel démarre une nouvelle conversation de l’agent, que vous pouvez également voir dans le portail. Un appel synchrone ou en streaming est lié à sa connexion : il s’arrête lorsque le client se déconnecte. Ainsi, si un client expire et renvoie l’appel, le tour précédent ne continue pas de s’exécuter. Un utilisateur peut avoir 10 de ces appels en cours simultanément (`PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER` ; un appel supplémentaire est refusé avec `429 too_many_concurrent_invokes` et un en-tête `Retry-After`), et un appel synchrone est arrêté après 600 secondes (`PUBLISHED_INVOKE_MAX_SECONDS`); il renvoie `interrupted` avec `time_limit`. Un tour asynchrone est comptabilisé dans les 5 tours en arrière-plan qu’un utilisateur peut exécuter (`429 too_many_background_turns`) et s’arrête après `CHAT_BACKGROUND_TURN_MAX_SECONDS`. Un workflow désactivé est refusé avec `403 workflow_inactive`. Les échecs comportent un `error_code` stable, jamais le texte d’erreur d’une étape.
 
 ```bash
 # Run and wait
@@ -198,7 +198,7 @@ curl -X POST https://your-domain.com/api/v1/agents/AGENT_ID/invoke/async \
 curl https://your-domain.com/api/v1/runs/RUN_ID -H "Authorization: Bearer $FIM_API_KEY"
 ```
 
-OpenAPI (extrait ; le schéma complet se trouve dans la référence de l’API) :
+OpenAPI (extrait ; le schéma complet se trouve dans la référence API) :
 
 ```yaml
 /api/v1/agents/{agent_id}/invoke:

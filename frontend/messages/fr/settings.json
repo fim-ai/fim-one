@@ -285,7 +285,8 @@
     "securityEventsEvent": "Événement",
     "securityEventsByAdministrator": "Par un administrateur",
     "securityEventsNoData": "Aucun événement de sécurité pour le moment",
-    "securityEventsLoadFailed": "Échec du chargement des événements de sécurité"
+    "securityEventsLoadFailed": "Échec du chargement des événements de sécurité",
+    "bindErrorHeldByProvider": "Ce compte se connecte uniquement via le fournisseur d’identité de votre organisation ; aucune autre méthode de connexion ne peut donc lui être associée."
   },
   "appearance": {
     "title": "Apparence",

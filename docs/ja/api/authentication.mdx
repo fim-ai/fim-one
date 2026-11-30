@@ -136,6 +136,10 @@ curl -X POST https://your-domain.com/api/auth/login \
 }
 ```
 
+### ストリームチケット
+
+`POST /api/chat/ticket` は、認証情報を有効期間60秒のチケットと交換します。チケットを受け付けるのは、`/api/react`、`/api/dag`、`/api/auto` の `token` フィールドのみで、それ以外では受け付けません。他のすべてのエンドポイントは `401` を返します。API key を使用してリクエストされたチケットは、その API key として機能します。API key のスコープを引き継ぎ、API key が無効化、削除、または期限切れになると機能しなくなります。
+
 ### 二要素認証
 
 アカウントで二要素認証が有効になっている場合、ログイン時にトークンは返されません。`POST /api/auth/login` と `POST /api/auth/login-with-code` は、代わりに短時間のみ有効な一時トークンを返します。

@@ -136,6 +136,10 @@ curl -X POST https://your-domain.com/api/auth/login \
 }
 ```
 
+### 流式票据
+
+`POST /api/chat/ticket` 会将您的凭证交换为一个有效期为60秒的票据。票据可在`/api/react`、`/api/dag`和`/api/auto`的`token`字段中使用，除此之外不接受票据：其他所有端点都会返回`401`。使用 API 密钥请求的票据将作为该密钥使用。它继承该密钥的作用域，并会在密钥被禁用、删除或过期时停止工作。
+
 ### 双因素身份验证
 
 启用双因素身份验证后，登录不会返回令牌。`POST /api/auth/login` 和 `POST /api/auth/login-with-code` 会改为返回一个短期临时令牌：

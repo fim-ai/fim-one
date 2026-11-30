@@ -243,7 +243,7 @@
     "callTrend": "コールトレンド",
     "callTrendDesc": "過去14日間における、コネクタとMCPの1日あたりの呼び出し量。",
     "noRecentActivity": "最近のアクティビティがありません。",
-    "mcpServerName": "{name}（MCP）"
+    "mcpServerName": "{name} (MCP)"
   },
   "models": {
     "title": "モデル管理",
@@ -797,7 +797,8 @@
       "call__database": "データベース呼び出し",
       "call__mcp": "MCPサーバー呼び出し",
       "call__http": "ワークフローHTTPリクエスト"
-    }
+    },
+    "runIdColumn": "実行ID"
   },
   "storage": {
     "title": "ストレージ",
@@ -1352,7 +1353,7 @@
     "dailyAverage": "日平均",
     "trailingTotal": "累計合計",
     "noCostData": "コスト予測に不十分なデータです。",
-    "mcpServerName": "{name}（MCP）"
+    "mcpServerName": "{name} (MCP)"
   },
   "resourcesBatch": {
     "batchToggle": "選択項目を切り替え",

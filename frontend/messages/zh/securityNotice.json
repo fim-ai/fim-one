@@ -33,5 +33,6 @@
   "shareAgain": "再次分享",
   "subscribeAgain": "再次订阅",
   "notPutBack": "未恢复，因为你已无法使用：{names}。",
-  "failed": "无法完成请求。请重试。"
+  "failed": "无法完成请求。请重试。",
+  "signInOrganizations": "您不再是以下组织的成员：{names}。该成员资格随组织的登录一并提供，但登录已解除关联；组织管理员可以再次将您添加进去。"
 }

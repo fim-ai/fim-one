@@ -526,45 +526,45 @@ DB_CONNECTOR_ALLOWED_HOSTS=10.20.0.0/16,erp-db.corp.internal:3306
 
 | 変数 | 必須 | デフォルト | 説明 |
 |---|---|---|---|
-| `DATABASE_URL` | いいえ | `sqlite+aiosqlite:///./data/fim_one.db` | データベース接続文字列。**SQLite**（設定不要）：`sqlite+aiosqlite:///./data/fim_one.db`。**PostgreSQL**（本番環境）：`postgresql+asyncpg://user:pass@localhost:5432/fim_one`。Docker Compose により PostgreSQL が自動設定されます。 |
+| `DATABASE_URL` | いいえ | `sqlite+aiosqlite:///./data/fim_one.db` | データベース接続文字列。**SQLite**（設定不要）：`sqlite+aiosqlite:///./data/fim_one.db`。**PostgreSQL**（本番環境）：`postgresql+asyncpg://user:pass@localhost:5432/fim_one`。Docker Compose が PostgreSQL を自動設定します。 |
 | `SQLITE_POOL_SIZE` | いいえ | `10` | `DATABASE_URL` が SQLite の場合の接続プールサイズ |
 | `SQLITE_MAX_OVERFLOW` | いいえ | `5` | SQLite のプールサイズを超えて許可される追加接続数 |
-| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | いいえ | `fim` / `fim` / `fim_one` | Docker Compose 専用：組み込み PostgreSQL サービスの認証情報。compose の `DATABASE_URL` はこれらの値から生成されます。データベースポートを公開する前にパスワードを変更してください |
-| `JWT_SECRET_KEY` | いいえ | `CHANGE_ME` | JWT token の署名に使用する秘密鍵。プレースホルダー値 `CHANGE_ME`（または以前のデフォルト値）を指定すると、初回起動時に安全な 256 ビットのランダムキーが自動生成され、`.env` に書き戻されます。再起動やレプリカ間で token を有効に保つには、本番環境で明示的に設定してください。Docker イメージでは、`CREDENTIAL_ENCRYPTION_KEY` と同じルールが適用されます。 |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | いいえ | `fim` / `fim` / `fim_one` | Docker Compose 専用：バンドルされた PostgreSQL サービスの認証情報。compose の `DATABASE_URL` はこれらの値から生成されます。データベースポートを公開する前にパスワードを変更してください |
+| `JWT_SECRET_KEY` | いいえ | `CHANGE_ME` | JWT token の署名に使用する秘密鍵。プレースホルダー値 `CHANGE_ME`（または従来のデフォルト値）が設定されている場合、初回起動時に安全な 256 ビットのランダムキーが自動生成され、`.env` に書き戻されます。本番環境では、再起動やレプリカ間でも token を有効に保つため、明示的に設定してください。Docker イメージでは、`CREDENTIAL_ENCRYPTION_KEY` と同じルールが適用されます。 |
 | `FIM_ALLOW_NEW_KEYS` | いいえ | *(未設定)* | Docker イメージ専用。`true` にすると、データベースにすでにデータがある場合でも、コンテナによる不足キーの生成を許可します。以前の `CREDENTIAL_ENCRYPTION_KEY` で暗号化されたデータは読み取れなくなります。一度設定したら削除してください |
-| `FIM_ALLOW_UNMOUNTED_KEY_STORE` | いいえ | *(未設定)* | Docker イメージ専用。不足しているキーは、専用のマウント上のキーストア（`/var/lib/fim-one/secrets`、`app_secrets` ボリューム、またはその上位ディレクトリにマウントされた永続ボリューム）にのみ生成されます。tmpfs は対象外です。該当するマウントがない場合、次回の再作成でキーが削除されるのを防ぐため、コンテナは起動を拒否します。`true` にすると、コンテナ内への生成を許可します。ボリュームをマウントするか、`.env` にキーを設定することを推奨します |
-| `FIM_SECRETS_DIR` | いいえ | `/var/lib/fim-one/secrets` | Docker イメージ専用。キーストアのディレクトリ。root が所有し、アプリケーションのユーザーからは読み取れないディレクトリです。このディレクトリにボリュームをマウントしてください。実際のパスで `data/` または uploads ディレクトリ以下にある場合、またはマウントポイントからこのディレクトリまでの途中にあるディレクトリが root 所有でないか、グループまたはその他のユーザーによる書き込み可能な場合は拒否されます |
-| `FIM_BCRYPT_COST` | いいえ | `12` | パスワードハッシュに使用する bcrypt のワークファクター。4～31 に制限されます。デフォルトの 12 では、最新の CPU で 1 回のハッシュにおよそ 200 ms かかります。性能の低いハードウェアでは値を下げ、セキュリティを強化したデプロイでは値を上げてください。 |
-| `CORS_ORIGINS` | いいえ | — | デフォルトの localhost エントリに加えて許可する CORS origin のカンマ区切りリスト。フロントエンドを localhost 以外のドメイン（例：`https://app.example.com`）で実行する場合に必要です。 |
-| `IP_RULES_ENFORCED` | いいえ | `true` | 管理者のセキュリティ設定にある IP ルールを API リクエストに適用します。拒否ルールは一致するクライアントをブロックし、有効な許可ルールが 1 つでもある場合は、どのルールにも一致しないすべてのクライアントをブロックします。管理者を締め出すルールから復旧するには、ルールを削除せずに `false` に設定してください |
-| `ORG_TOKEN_RPM` | いいえ | `60` | 独自の上限が設定されていない organization token の 1 分あたりのリクエスト数。上限を超えると、リクエストは `Retry-After` とともに 429 を返します |
-| `ORG_TOKEN_CONCURRENCY` | いいえ | `5` | 独自の上限が設定されていない organization token の同時リクエスト数 |
-| `ORG_TOKEN_ORG_RPM` | いいえ | `600` | 1 つの organization に属するすべての token の合計 1 分あたりのリクエスト数。同時に、各 token に設定できる独自の上限の最大値でもあります |
-| `ORG_TOKEN_ORG_CONCURRENCY` | いいえ | `20` | 1 つの organization に属するすべての token の合計同時リクエスト数。同時に、各 token に設定できる独自の上限の最大値でもあります。4 つの上限は各 worker プロセスのメモリに保持されます。`WORKERS>1` の場合、各 worker がそれぞれ独立してカウントします |
-| `FORWARDED_ALLOW_IPS` | いいえ | `127.0.0.1` | uvicorn によって読み取られます。`X-Forwarded-For` を信頼するプロキシアドレスまたは CIDR。Docker ネットワーク経由でコンテナに到達するリバースプロキシの背後では、そのネットワークを追加してください（例：`127.0.0.1,172.16.0.0/12`）。設定しない場合、すべてのリクエストがプロキシから来たように見え、IP ルールはプロキシに一致し、ログイン履歴にもプロキシが記録されます |
-| `UPLOADS_DIR` | いいえ | `./uploads` | アップロードされたファイルの保存先ディレクトリ |
-| `EXPORT_FONT_DIR` | いいえ | *(自動検出)* | PDF エクスポート用の `NotoSansSC-Regular.ttf` / `NotoSansSC-Bold.ttf` を格納するディレクトリ。`python scripts/fetch_export_fonts.py` で取得できます。Docker イメージにはすでに含まれています。埋め込み可能な TrueType CJK フォントがない場合、PDF エクスポートは埋め込みなしの CID フォントにフォールバックし、文字間隔が劣化し、太字が使用できなくなります。 |
-| `MAX_UPLOAD_SIZE_MB` | いいえ | `50` | ファイルアップロードの最大サイズ（メガバイト、バックエンドで適用） |
-| `NEXT_PUBLIC_MAX_UPLOAD_SIZE_MB` | いいえ | `50` | フロントエンド UI に表示するファイルアップロードの最大サイズ。**ビルド時変数** — `MAX_UPLOAD_SIZE_MB` と一致させる必要があります。 |
-| `MARKITDOWN_MAX_DOWNLOAD_BYTES` | いいえ | `52428800` | `convert_to_markdown` ツールが URL からダウンロードするドキュメントの最大サイズ（バイト）。これを超えるレスポンスは拒否され、60 秒経過しても完了していないダウンロードは停止されます。 |
-| `MARKITDOWN_MAX_UNPACKED_BYTES` | いいえ | `268435456` | Markdown に変換される ZIP ベースのドキュメント（`.zip`、Word、Excel、PowerPoint、EPUB）の、展開後の合計最大サイズ（バイト）。ネストされたアーカイブのすべてのメンバーを含めてカウントされます。`convert_to_markdown`、ナレッジベースへの取り込み、アップロードプレビューに適用され、これを超えるドキュメントは展開前に拒否されます。 |
-| `MARKITDOWN_MAX_ARCHIVE_MEMBERS` | いいえ | `5000` | ZIP ベースのドキュメントに格納できるファイル数の上限。ネストされたアーカイブも含みます。 |
-| `MARKITDOWN_MAX_ARCHIVE_DEPTH` | いいえ | `3` | ZIP ベースのドキュメント内でアーカイブをネストできる深さ。外側のアーカイブを 1 として数えます。 |
-| `SSRF_ALLOW_FAKE_IP_RANGE` | いいえ | `false` | ユーザーに代わって実行される外向きリクエスト（Web fetch、HTTP リクエスト、connector、URL インポート、データベース connector）では、内部アドレスを拒否します。`198.18.0.0/15` は内部アドレスとして扱われます。DNS プロキシ（Surge、Clash などの「fake-IP」モード）がパブリックホスト名をその範囲に解決するマシンでのみ `true` に設定してください。この場合、その範囲だけが許可され、それ以外は許可されません。 |
-| `SSO_INTERNAL_HOSTS` | いいえ | — | 内部アドレス上に存在する可能性がある、インスタンス全体のシングルサインオン ID プロバイダー（OIDC、CAS、LDAP）のホスト。`host` または `host:port` のカンマ区切りリストです。LDAP では、アドレスにポートが指定されていない場合、`ldap://` は 389、`ldaps://` は 636 として扱われます。それ以外の場合、プロバイダーのアドレスにも、ユーザーに代わって実行される他のリクエストと同じ外向きチェックが適用されます。そのため、内部ネットワーク上のプロバイダーは、ここにホストを登録するまで拒否されます。チェックをスキップするのは、リストされたホストのプロバイダーエンドポイントだけです。このリストはインスタンス全体に設定されたプロバイダーにのみ適用されます。organization 独自のプロバイダーは、リストにあるかどうかにかかわらず、常にパブリックアドレスに制限されます。リストにある LDAP ホストには通常の `ldap://` で接続できますが、それ以外の LDAP プロバイダーには `ldaps://` または StartTLS が必要です。 |
-| `ALLOW_STDIO_MCP` | いいえ | `false` | stdio MCP サーバーを許可します。stdio サーバーはアプリケーションコンテナ内で実行されるコマンドです。`true` の場合、**システム管理者はそこで任意のコマンドを実行できます**。stdio サーバーの作成、編集、コピー、公開を行えるのは管理者だけです。また、所有者がアクティブな管理者でないサーバーは、「接続をテスト」から実行した場合も含め、決して起動されません。他のユーザーは、管理者が共有した stdio サーバーを使用できます |
-| `ALLOWED_STDIO_COMMANDS` | いいえ | `npx,uvx,node,python,python3,deno,bun` | 管理者が stdio サーバーのコマンドとして使用できるベース名。入力ミスを防ぐためのものであり、**セキュリティ境界ではありません**。`python -c`、`node -e`、`npx <any package>` は任意のコードを実行します。`ALLOW_STDIO_MCP=true` の場合にのみ有効です |
-| `MCP_CONNECT_FAILURE_ALERT_THRESHOLD` | いいえ | `3` | 1 つの MCP サーバーへの連続した接続試行が失敗した回数。この回数に達すると、プラットフォームアラート `mcp_unreachable` が登録済みのアラート Webhook に送信されます（サーバーごとに 1 時間に最大 1 回）。接続に成功するとカウントはリセットされます |
-| `LOG_LEVEL` | いいえ | `INFO` | ログレベル：`DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL` |
-| `REDIS_URL` | いいえ | — | worker 間の割り込みリレーに使用する Redis 接続 URL。**`WORKERS>1` の場合は必須** — これがないと、ストリーム途中の割り込みまたは inject リクエストが別の worker に送られ、何も通知されずに失敗する可能性があります。Docker Compose により自動設定されます。 |
-| `WORKERS` | いいえ | `1` | Uvicorn の worker プロセス数。`1` は安全で、外部サービスも必要ありません。本番環境で複数 worker を使用する場合は PostgreSQL を使用してください（SQLite は単一 writer です）。SQLite は低負荷のローカル開発で使用できます。認証、OAuth、ファイル操作は JWT ベースで、複数 worker に完全対応しています。Docker Compose により PostgreSQL と Redis の両方が自動設定されます。 |
+| `FIM_ALLOW_UNMOUNTED_KEY_STORE` | いいえ | *(未設定)* | Docker イメージ専用。不足キーは、専用のマウント上のキーストア（`/var/lib/fim-one/secrets`、`app_secrets` ボリューム、またはその上位ディレクトリにマウントされた永続ボリューム）にのみ生成されます。tmpfs は対象外です。これがない場合、次回の再作成で削除されるキーを保持することを避けるため、コンテナは起動を拒否します。`true` にすると、コンテナ内にも生成します。ボリュームをマウントするか、`.env` にキーを設定することを推奨します |
+| `FIM_SECRETS_DIR` | いいえ | `/var/lib/fim-one/secrets` | Docker イメージ専用。キーストアです。アプリケーションユーザーが読み取れない、root 所有のディレクトリである必要があります。このディレクトリにボリュームをマウントしてください。実パスで `data/` または uploads ディレクトリ内、あるいはその下にある場合、またはマウント先からこのディレクトリまでの途中にあるディレクトリが root 所有でないか、グループまたはその他のユーザーによる書き込み可能な場合は拒否されます |
+| `FIM_BCRYPT_COST` | いいえ | `12` | パスワードハッシュ化に使用する bcrypt の work factor。4～31 に制限されます。デフォルトの 12 は、最新の CPU でハッシュ 1 回あたりおよそ 200 ミリ秒かかります。低性能なハードウェアでは下げ、セキュリティ強化されたデプロイでは上げてください。 |
+| `CORS_ORIGINS` | いいえ | — | デフォルトの localhost エントリ以外に許可する CORS origin の追加リスト。カンマ区切りで指定します。フロントエンドが localhost 以外のドメイン（例：`https://app.example.com`）で実行される場合に必要です。 |
+| `IP_RULES_ENFORCED` | いいえ | `true` | 管理者の Security にある IP ルールを API リクエストに適用します。deny ルールは一致するクライアントをブロックし、active な allow ルールはどのルールにも一致しないすべてのクライアントをブロックします。管理者を締め出すルールから復旧する場合は、ルールを削除せずに `false` に設定してください |
+| `ORG_TOKEN_RPM` | いいえ | `60` | 独自の制限が設定されていない organization token の 1 分あたりのリクエスト数。制限を超えると、リクエストは `Retry-After` とともに 429 を返します |
+| `ORG_TOKEN_CONCURRENCY` | いいえ | `5` | 独自の制限が設定されていない organization token に対して同時に実行できるリクエスト数 |
+| `ORG_TOKEN_ORG_RPM` | いいえ | `600` | 1 つの organization に属するすべての token の合計 1 分あたりのリクエスト数。token 自身に設定できる制限の上限でもあります |
+| `ORG_TOKEN_ORG_CONCURRENCY` | いいえ | `20` | 1 つの organization に属するすべての token の合計同時リクエスト数。token 自身に設定できる制限の上限でもあります。4 つの制限は各 worker process のメモリに保持されます。`WORKERS>1` の場合、各 worker は独自にカウントします |
+| `FORWARDED_ALLOW_IPS` | いいえ | `127.0.0.1` | uvicorn が読み取ります。`X-Forwarded-For` を信頼する proxy アドレスまたは CIDR を指定します。Docker network 経由で reverse proxy からコンテナに到達する場合は、その network（例：`127.0.0.1,172.16.0.0/12`）を追加してください。そうしないと、すべてのリクエストが proxy から来たように見え、IP ルールが proxy に適用され、ログイン履歴にも proxy が記録されます |
+| `UPLOADS_DIR` | いいえ | `./uploads` | upload されたファイルの保存先ディレクトリ |
+| `EXPORT_FONT_DIR` | いいえ | *(自動検出)* | PDF export 用の `NotoSansSC-Regular.ttf` / `NotoSansSC-Bold.ttf` を格納するディレクトリ。`python scripts/fetch_export_fonts.py` で取得できます。Docker イメージにはすでに含まれています。埋め込み可能な TrueType CJK font がない場合、PDF export は埋め込みなしの CID font にフォールバックし、間隔が劣化して太字も使用できなくなります。 |
+| `MAX_UPLOAD_SIZE_MB` | いいえ | `50` | ファイル upload の最大サイズ（メガバイト単位、backend による適用） |
+| `NEXT_PUBLIC_MAX_UPLOAD_SIZE_MB` | いいえ | `50` | frontend UI に表示するファイル upload の最大サイズ。**ビルド時変数**です。`MAX_UPLOAD_SIZE_MB` と一致させる必要があります。 |
+| `MARKITDOWN_MAX_DOWNLOAD_BYTES` | いいえ | `52428800` | `convert_to_markdown` tool が URL から download するドキュメントの最大サイズ（バイト単位）。これを超えるレスポンスは拒否され、60 秒経過しても完了していない download は停止されます。 |
+| `MARKITDOWN_MAX_UNPACKED_BYTES` | いいえ | `268435456` | Markdown に変換する ZIP ベースのドキュメント（`.zip`、Word、Excel、PowerPoint、EPUB）の最大展開後合計サイズ（バイト単位）。ネストされた archive のすべての member を対象に合計されます。`convert_to_markdown`、knowledge-base ingestion、upload preview に適用され、これを超えるドキュメントは展開前に拒否されます。 |
+| `MARKITDOWN_MAX_ARCHIVE_MEMBERS` | いいえ | `5000` | ZIP ベースのドキュメントに格納できるファイル数の最大値。ネストされた archive も含みます。 |
+| `MARKITDOWN_MAX_ARCHIVE_DEPTH` | いいえ | `3` | ZIP ベースのドキュメント内で archive をネストできる深さ。外側の archive を 1 と数えます。 |
+| `SSRF_ALLOW_FAKE_IP_RANGE` | いいえ | `false` | ユーザーに代わって実行される outbound request（web fetch、HTTP request、connector、URL import、database connector）は、内部アドレスを拒否します。`198.18.0.0/15` は内部アドレスとして扱われます。DNS proxy（Surge、Clash などの「fake-IP」モード）が公開ホスト名をこの範囲に解決するマシンでのみ `true` に設定してください。この範囲以外は開放されません。 |
+| `SSO_INTERNAL_HOSTS` | いいえ | — | インスタンス全体の single sign-on identity provider（OIDC、CAS、LDAP）のホストを指定します。内部アドレス上に配置できます。`host` または `host:port` をカンマ区切りで指定します。LDAP では、アドレスにポートが指定されていない場合、`ldap://` は 389、`ldaps://` は 636 として扱われます。それ以外の場合、provider アドレスはユーザーに代わって実行される他のリクエストと同じ outbound check の対象となるため、ホストをここに記載するまで内部 network 上の provider は拒否されます。check をスキップできるのは、記載されたホストの provider endpoint のみです。このリストはインスタンス全体に設定された provider にのみ適用されます。organization 独自の provider は、リストにあるかどうかにかかわらず、常に公開アドレスに制限されます。リストにある LDAP ホストには通常の `ldap://` で接続できます。それ以外の LDAP provider には `ldaps://` または StartTLS が必要です。リストにあるホスト上の OIDC および CAS アドレスにも、ホストが `localhost` または loopback アドレスでない限り https が必要です。 |
+| `ALLOW_STDIO_MCP` | いいえ | `false` | stdio MCP server を許可します。stdio server は application container 内で実行される command です。`true` の場合、**system administrator はコンテナ内で任意の command を実行できます**。stdio server の作成、編集、コピー、公開を行えるのは administrator のみです。owner が active な administrator でない server は、「Test connection」からであっても決して起動されません。他のユーザーは administrator が共有した stdio server を使用できます |
+| `ALLOWED_STDIO_COMMANDS` | いいえ | `npx,uvx,node,python,python3,deno,bun` | administrator が stdio server の command として使用できる base name。入力ミスに対するガードであり、**セキュリティ境界ではありません**。`python -c`、`node -e`、`npx <any package>` は任意のコードを実行します。`ALLOW_STDIO_MCP=true` の場合にのみ有効です |
+| `MCP_CONNECT_FAILURE_ALERT_THRESHOLD` | いいえ | `3` | 1 つの MCP server への連続した接続試行が失敗してから、購読している alert webhook に platform alert `mcp_unreachable` が送信されるまでの回数（server ごとに最大 1 時間に 1 回）。接続に成功するとカウントはリセットされます |
+| `LOG_LEVEL` | いいえ | `INFO` | logging level：`DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL` |
+| `REDIS_URL` | いいえ | — | worker 間の interrupt relay に使用する Redis 接続 URL。**`WORKERS>1` の場合に必須**です。これがないと、stream 中の interrupt/inject リクエストが別の worker に到達して、気付かないまま失敗する可能性があります。Docker Compose が自動設定します。 |
+| `WORKERS` | いいえ | `1` | Uvicorn worker process 数。`1` は安全で、外部サービスも必要ありません。本番環境で複数 worker を使用する場合は PostgreSQL を使用してください（SQLite は single-writer です）。SQLite は低負荷のローカル開発環境で使用できます。Auth、OAuth、file operation は JWT ベースで完全に multi-worker safe です。Docker Compose が PostgreSQL と Redis の両方を自動設定します。 |
 
 <Warning>
-**複数 worker のチェックリスト**（`WORKERS>1`）：
-- **停止（ストリーミングを中止）** — 常に動作し、追加設定は不要です（シグナルは同じ TCP 接続を通過します）。
-- **Inject（ストリーム途中のフォローアップ）** — **`REDIS_URL` が必要です**。Redis がない場合、inject リクエストが実行中の処理を把握していない別の worker に送られ、何も通知されずに失敗する可能性があります。
-- **本番環境**：PostgreSQL（`DATABASE_URL`）を使用してください。SQLite の単一 writer ロックは、同時書き込み時に競合を引き起こす可能性があります。
-- **ローカル開発**：低負荷であれば SQLite + 複数 worker で問題ありません。inject 機能を使用する場合は `REDIS_URL` を追加してください。
+**Multi-worker checklist** (`WORKERS>1`):
+- **停止（streaming の中止）** — 追加設定なしで常に機能します（signal は同じ TCP connection を通過します）。
+- **Inject（stream 中の follow-up）** — **`REDIS_URL` が必要です**。Redis がない場合、inject リクエストが実行中の execution を認識していない別の worker に到達し、気付かないまま失敗する可能性があります。
+- **本番環境**：PostgreSQL（`DATABASE_URL`）を使用してください。SQLite の single-writer lock は、同時書き込み時に競合を引き起こす可能性があります。
+- **ローカル開発**：低負荷であれば SQLite + multi-worker で問題ありません。inject 機能を使用する場合は `REDIS_URL` を追加してください。
 </Warning>
 
 ---
@@ -580,15 +580,17 @@ DB_CONNECTOR_ALLOWED_HOSTS=10.20.0.0/16,erp-db.corp.internal:3306
 
 ## チャットターン
 
-会話を伴うすべてのチャットターンには、実行レコードがあります。ターンを実行しているサーバープロセスがレコードにスタンプを付けます。存在しなくなったプロセスによって `running` のまま残されたレコードは、スタンプが古くなると、起動時にも実行されるスイープによって `interrupted` としてクローズされます。
+会話を含むすべてのチャットターンには、実行記録があります。実行中のサーバープロセスがこの記録にタイムスタンプを付けます。プロセスが存在しなくなった後も `running` のまま残った記録は、タイムスタンプが古くなると、起動時にも実行されるスイープによって `interrupted` として終了します。
 
 | 変数 | 必須 | デフォルト | 説明 |
 |---|---|---|---|
-| `CHAT_TURN_HEARTBEAT_SECONDS` | いいえ | `15` | プロセスが実行中のターンにスタンプを付ける頻度。データベースの時刻を使用します。別のプロセスから停止されたターンは、遅くともこのパスで停止します |
-| `CHAT_TURN_STALE_SECONDS` | いいえ | `180` | この期間スタンプのない `running` ターンは、停止したものとして扱われ、`interrupted` としてクローズされます。4回のハートビート未満にすることはできません。スタンプ処理はイベントループ上で実行されるため、この期間ループがブロックされたプロセスのターンは、別のプロセスのスイープによって失われます |
+| `CHAT_TURN_HEARTBEAT_SECONDS` | いいえ | `15` | プロセスが実行中のターンにデータベースの時計でタイムスタンプを付ける間隔。別のプロセスから停止されたターンも、遅くともこの処理で停止します |
+| `CHAT_TURN_STALE_SECONDS` | いいえ | `180` | この時間タイムスタンプが付かない `running` ターンは、プロセスが停止したものとみなされ、`interrupted` として終了します。4回分のハートビート未満にはできません。タイムスタンプの処理はイベントループ上で実行されるため、この時間だけループがブロックされたプロセスのターンは、別のプロセスのスイープによって引き継がれます |
 | `CHAT_MAX_BACKGROUND_TURNS_PER_USER` | いいえ | `5` | 1人のユーザーが同時に実行できる、`keep_running` で開始されたターンの最大数 |
-| `CHAT_BACKGROUND_TURN_MAX_SECONDS` | いいえ | `3600` | `keep_running` で開始されたターンを実行できる最長時間。開始時点からカウントされます。この時間が経過するとターンは停止され、`interrupted`（`time_limit`）としてマークされます |
-| `CHAT_TURN_UNREAD_MAX_SECONDS` | いいえ | `300` | クライアントに紐付けられたターンが、そのクライアントによる次のフレームの読み取りを待機できる最長時間（クライアントは接続されたまま、何も読み取りません）。この時間が経過するとターンは停止され、`interrupted`（`time_limit`）としてマークされます。クライアントが読み取りを続けているターンには時間制限がありません |
+| `CHAT_BACKGROUND_TURN_MAX_SECONDS` | いいえ | `3600` | `keep_running` で開始されたターンの実行可能な最長時間。開始時点から計測され、この時間が経過すると停止され、`interrupted`（`time_limit`）としてマークされます |
+| `CHAT_TURN_UNREAD_MAX_SECONDS` | いいえ | `300` | クライアントとの接続が維持されているものの何も読み取らず、クライアントに紐付いたターンが次のフレームを読み取るまで待機できる最長時間。この時間が経過すると停止され、`interrupted`（`time_limit`）としてマークされます。クライアントが読み取りを続けているターンには時間制限がありません |
+| `PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER` | いいえ | `10` | 公開 API および MCP エンドポイントへの呼び出しのうち、接続に紐付いたもの（`/invoke`、`/invoke/stream`、エージェントの MCP `tools/call`）を、1人のユーザーが同時に実行できる最大数。これを超える呼び出しは `429 too_many_concurrent_invokes` で拒否されます。`/invoke/async` で送信されたターンは、代わりに `CHAT_MAX_BACKGROUND_TURNS_PER_USER` の対象になります |
+| `PUBLISHED_INVOKE_MAX_SECONDS` | いいえ | `600` | 同期 `/invoke` またはエージェントの MCP `tools/call` がターンを待機できる最長時間。この時間が経過するとターンは停止され、`interrupted`（`time_limit`）としてマークされます。ストリーミング呼び出しと非同期呼び出しには影響しません |
 
 ## ワークフロー実行の復旧
 

@@ -365,9 +365,9 @@
   "modelLimits": "Modellbeschränkungen",
   "modelLimitsTitle": "Modellbeschränkungen",
   "modelLimitsDescription": "Beschränken Sie ein Modell auf bestimmte Abteilungen, Arbeitsbereiche oder Gruppen. Mitglieder außerhalb dieser Bereiche sehen das Modell nicht, können es nicht auswählen und keinen Agenten ausführen, der es verwendet. Modelle ohne Beschränkung sind in der gesamten Organisation verfügbar. Die Standardmodelle der Plattform, die verwendet werden, wenn ein Agent oder ein Workflow-Schritt kein Modell auswählt, werden hier nicht beschränkt.",
-  "modelLimitsOff": "Modelllimits sind für diese Organisation deaktiviert. Ein Plattformadministrator kann sie unter Admin → Organisationen aktivieren. Bis dahin gelten die hier gespeicherten Limits nicht und können nicht geändert werden.",
-  "modelLimitsEnabledLabel": "Modelllimits",
-  "modelLimitsEnabledHint": "Ermöglichen Sie den Administratoren dieser Organisation, Plattformmodelle auf ihre Abteilungen zu beschränken. Mitgliedern der Organisation außerhalb dieser Abteilungen wird der Zugriff auf die eingeschränkten Modelle entzogen.",
+  "modelLimitsOff": "Modelllimits sind für diese Organisation deaktiviert. Ein Plattformadministrator kann unter Admin → Organisationen die Option „Limits für Mitglieder“ aktivieren. Bis dahin werden hier gespeicherte Limits nicht angewendet und können nicht geändert werden.",
+  "modelLimitsEnabledLabel": "Limits für Mitglieder",
+  "modelLimitsEnabledHint": "Ermöglicht den Administratoren dieser Organisation, Plattformmodelle auf bestimmte Abteilungen, Arbeitsbereiche oder Gruppen zu beschränken (Modelllimits) und Market-Skills für ihre Mitglieder zu deaktivieren (Skill-Schalter). Mitglieder außerhalb eines Limits verlieren den Zugriff auf die eingeschränkten Modelle, und jedes Mitglied verliert die deaktivierten Skills. Solange diese Option deaktiviert ist, kann die Organisation weder das eine noch das andere tun; zuvor gespeicherte Limits und Schalter werden nicht angewendet.",
   "noModels": "Keine vom Administrator konfigurierten Modelle.",
   "modelLimitWholeOrg": "Gesamte Organisation",
   "modelLimitDepartments": "{count} Einheiten",
@@ -391,6 +391,7 @@
     "platformBlocked": "Auf der Plattform blockiert",
     "switchLabel": "{name} erlauben",
     "enabled": "„{name}“ für die Organisation aktiviert",
-    "disabled": "„{name}“ für die Organisation deaktiviert"
+    "disabled": "„{name}“ für die Organisation deaktiviert",
+    "marketLocked": "Market-Skills können für diese Organisation nicht deaktiviert werden. Ein Plattformadministrator kann unter Admin → Organisationen die Option „Limits für Mitglieder“ aktivieren. Bis dahin werden zuvor für Market-Skills gespeicherte Schalter nicht angewendet und können nicht geändert werden."
   }
 }

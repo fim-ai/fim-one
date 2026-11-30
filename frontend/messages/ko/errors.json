@@ -280,5 +280,19 @@
   "org_token_concurrency_limited": "이 조직 토큰에 대해 동시에 처리 중인 요청이 너무 많습니다.",
   "org_token_keep_running_unsupported": "조직 토큰의 턴은 요청과 함께 종료되므로 계속 실행할 수 없습니다.",
   "org_token_account_locked": "이 계정은 조직 토큰에 속합니다. 대신 토큰을 변경하세요.",
-  "org_token_unit_out_of_reach": "토큰은 자신의 부서 또는 그 하위 부서에만 배치할 수 있습니다."
+  "org_token_unit_out_of_reach": "토큰은 자신의 부서 또는 그 하위 부서에만 배치할 수 있습니다.",
+  "too_many_concurrent_invokes": "이미 {limit}개의 호출이 실행 중입니다. 하나가 완료될 때까지 기다려 주세요.",
+  "skill_reference_denied": "이 스킬이 참조하는 리소스를 찾을 수 없거나 사용할 수 없습니다.",
+  "skill_switch_not_allowed": "이 조직에서는 마켓 스킬을 끌 수 없습니다. 조직 관리자는 관리자 → 조직에서 멤버 제한을 켤 수 있습니다.",
+  "model_limits_disabled": "이 조직에서는 모델 제한이 꺼져 있습니다. 조직 관리자는 관리자 → 조직에서 멤버 제한을 켤 수 있습니다.",
+  "sso_provider_insecure": "이 로그인 방법은 사용할 수 없습니다. ID 공급자의 주소가 https를 사용하지 않습니다. 관리자가 ID 공급자에서 주소를 변경해야 합니다.",
+  "sso_session_ended": "세션이 종료되었습니다. 조직의 로그인 페이지를 통해 다시 로그인하세요.",
+  "account_held_by_provider": "이 계정은 조직의 ID 공급자를 통해서만 로그인할 수 있습니다. 해당 로그인 방법을 사용하세요. ID 공급자를 관리하는 관리자가 이 설정을 변경할 수 있습니다.",
+  "identity_link_managed": "이 ID 공급자를 관리하는 관리자만 연결을 해제할 수 있습니다.",
+  "identity_link_not_found": "이 계정은 ID 공급자에 연결되어 있지 않습니다.",
+  "org_token_out_of_reach": "이 토큰은 자신이 속한 조직 외부의 에이전트 또는 부서를 지정합니다. 조직 관리자가 이를 관리할 수 있습니다.",
+  "embed_key_out_of_reach": "이 키는 소속 부서 외부의 에이전트에 연결되어 있습니다. 조직 관리자가 이를 관리할 수 있습니다.",
+  "embed_keep_running_unsupported": "임베디드 채팅은 연결이 끊어지면 해당 턴이 종료되므로 계속 실행할 수 없습니다.",
+  "api_key_revoked": "이 토큰을 발급하는 데 사용된 API 키가 더 이상 유효하지 않습니다.",
+  "credential_cannot_mint": "이 자격 증명으로는 다른 토큰을 발급할 수 없습니다."
 }

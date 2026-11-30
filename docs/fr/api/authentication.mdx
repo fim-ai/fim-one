@@ -136,6 +136,10 @@ Réponse :
 }
 ```
 
+### Tickets de streaming
+
+`POST /api/chat/ticket` échange vos identifiants d’authentification contre un ticket valide pendant 60 secondes. Un ticket est accepté dans le champ `token` de `/api/react`, `/api/dag` et `/api/auto`, et nulle part ailleurs : tous les autres endpoints renvoient `401`. Un ticket demandé avec une clé API agit comme cette clé. Il possède les portées de la clé et cesse de fonctionner lorsque la clé est désactivée, supprimée ou arrive à expiration.
+
 ### Authentification à deux facteurs
 
 Lorsque l’authentification à deux facteurs est activée pour le compte, la connexion ne renvoie pas de tokens. `POST /api/auth/login` et `POST /api/auth/login-with-code` renvoient à la place un token temporaire de courte durée :
