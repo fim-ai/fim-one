@@ -748,8 +748,10 @@ class TestFirstProofOfAnAddress:
         assert {(i["type"], i["id"], i["org_name"]) for i in kinds["shared"]["items"]} == {
             ("agent", "ag-shared", "Theirs"), ("knowledge_base", "kb-shared", "Own"),
             ("skill", "sk-shared", "Own"), ("workflow", "wf-shared", "Theirs")}
+        # ``cn-theirs`` is its owner's personal connector: the row grants nothing,
+        # so the notice gives its id and not its name.
         assert {(i["type"], i["name"]) for i in kinds["subscriptions"]["items"]} == {
-            ("agent", "their agent"), ("connector", "theirs")}
+            ("agent", "their agent"), ("connector", "cn-theirs")}
         # Knowledge bases can no longer be shared: listed, not offered back.
         assert notice["restorable_shared"] == ["agent:ag-shared", "skill:sk-shared", "workflow:wf-shared"]
         assert notice["restorable_subscriptions"] == ["agent:ag-admin", "connector:cn-theirs"]

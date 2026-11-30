@@ -43,6 +43,7 @@ from typing import Any
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from fim_one.core.assembly.visibility import ResourceKind, visible_clause_for
 from fim_one.db.models import User
 
 # How many names the notice lists per kind; the count is always exact.
@@ -351,8 +352,17 @@ async def switch_off_earlier_setup(
             if sub_model is None:
                 continue
             ids = [r.resource_id for r in subs if r.resource_type == rtype]
+            # A row that no longer grants anything (the resource moved to
+            # an organization the account is not in) keeps its id in the
+            # notice, not the resource's name.
+            try:
+                kind = ResourceKind(rtype)
+            except ValueError:
+                continue
             found = await db.execute(
-                select(sub_model.id, sub_model.name).where(sub_model.id.in_(ids))
+                select(sub_model.id, sub_model.name).where(
+                    sub_model.id.in_(ids), await visible_clause_for(db, kind, user.id)
+                )
             )
             for rid, name in found.all():
                 names[(rtype, rid)] = name
