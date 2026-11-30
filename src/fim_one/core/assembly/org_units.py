@@ -83,7 +83,7 @@ def resource_type_of(model: Any) -> str | None:
 
 
 def _listed_member_reached(
-    subject_type: str, subject_id: Any, org_id: Any, user_id: str
+    subject_type: str, subject_id: Any, org_id: Any, user_id: Any
 ) -> Any:
     """EXISTS: a grant of *subject* in *org_id* to an active workspace or
     group that lists *user_id*, who is still a member of the organization."""
@@ -114,7 +114,7 @@ def _listed_member_reached(
     )
 
 
-def resource_scope_clause(model: Any, resource_type: str, user_id: str) -> Any:
+def resource_scope_clause(model: Any, resource_type: str, user_id: Any) -> Any:
     """WHERE clause: rows of *model* whose scope includes *user_id*."""
     from fim_one.db.models.organization import UNIT_DEPARTMENT, OrgMembership, OrgUnit, OrgUnitGrant
 

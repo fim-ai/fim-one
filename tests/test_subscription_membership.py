@@ -27,6 +27,9 @@ from fim_one.core.assembly.visibility import (
 )
 from fim_one.db.models.agent import Agent
 from fim_one.db.models.connector import Connector
+from fim_one.db.models.connector_credential import ConnectorCredential
+from fim_one.db.models.mcp_server import MCPServer
+from fim_one.db.models.mcp_server_credential import MCPServerCredential
 from fim_one.db.models.organization import Organization
 from fim_one.db.models.resource_subscription import ResourceSubscription
 from tests.audit.harness import World, backends, world  # noqa: F401
@@ -173,6 +176,52 @@ class TestSubscriptionFollowsTheOrganization:
         listing = (await world.call("GET", "/api/me/subscriptions", by=mallory)).json()
         assert [item["resource_id"] for item in listing["items"]] == [connector.id]
         assert "Payroll" not in str(listing)
+
+    async def test_a_credential_kept_for_an_unreachable_resource_is_listed_unnamed(
+        self, world: World
+    ) -> None:
+        vera, mallory, bob = (
+            await world.user("vera"), await world.user("mallory"), await world.user("bob"),
+        )
+        theirs = await world.org("Theirs", vera, member=bob)
+        connector = Connector(
+            id=_id(), user_id=vera.id, name="Payroll API", type="api",
+            base_url="https://payroll.internal.example/v1", auth_type="bearer",
+            visibility="org", org_id=theirs.id, status="published", is_active=True,
+        )
+        server = MCPServer(
+            id=_id(), user_id=vera.id, name="Payroll MCP", transport="streamable_http",
+            url="https://mcp.example.test/mcp", visibility="org", org_id=theirs.id,
+            is_active=True,
+        )
+        rows: list[Any] = [connector, server]
+        for user in (mallory, bob):
+            rows += [
+                ResourceSubscription(
+                    user_id=user.id, resource_type="connector",
+                    resource_id=connector.id, org_id=theirs.id,
+                ),
+                ResourceSubscription(
+                    user_id=user.id, resource_type="mcp_server",
+                    resource_id=server.id, org_id=theirs.id,
+                ),
+                ConnectorCredential(
+                    connector_id=connector.id, user_id=user.id, credentials_blob="{}"
+                ),
+                MCPServerCredential(server_id=server.id, user_id=user.id),
+            ]
+        await world.add(*rows)
+
+        # A member's subscription holds: the names are theirs to see.
+        mine = (await world.call("GET", "/api/me/credentials", by=bob)).json()
+        assert [c["name"] for c in mine["connector_credentials"]] == ["Payroll API"]
+        assert [c["name"] for c in mine["mcp_credentials"]] == ["Payroll MCP"]
+        # Mallory was never in the organization: listed, to be removed, unnamed.
+        r = await world.call("GET", "/api/me/credentials", by=mallory)
+        kept = r.json()
+        assert [c["resource_id"] for c in kept["connector_credentials"]] == [connector.id]
+        assert [c["resource_id"] for c in kept["mcp_credentials"]] == [server.id]
+        assert "Payroll" not in r.text
 
     async def test_a_market_subscription_needs_no_membership(self, world: World) -> None:
         root, carol = await world.user("root", admin=True), await world.user("carol")
