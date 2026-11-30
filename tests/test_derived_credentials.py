@@ -1,14 +1,17 @@
-"""Tokens minted from another credential: the stream ticket.
+"""Tokens minted from another credential: the stream ticket and the artifact link.
 
 A stream ticket (``POST /api/chat/ticket``) is accepted by the chat stream
 endpoints and by nothing else. One asked for with an API key acts as that
-key: it carries the key's scopes and stops with the key.
+key: it carries the key's scopes and stops with the key. An artifact link
+asked for with an API key stops with the key too.
 """
 
 from __future__ import annotations
 
 import hashlib
+import os
 import uuid
+from pathlib import Path
 from typing import Any
 
 import jwt
@@ -18,7 +21,7 @@ from sqlalchemy import update
 
 from fim_one.core.assembly.principal import AuthMethod
 from fim_one.db import create_session
-from fim_one.db.models import ApiKey
+from fim_one.db.models import ApiKey, Conversation
 from fim_one.web.api.chat import _resolve_user
 from fim_one.web.auth import ALGORITHM, SECRET_KEY, create_sse_ticket
 from fim_one.web.derived_credentials import create_stream_ticket
@@ -166,3 +169,59 @@ class TestStreamTicketConfinement:
         principal, *_ = await _resolve_user(create_sse_ticket(user_id), allow_ticket=True)
         assert principal is not None and principal.auth is AuthMethod.SESSION
 
+
+class TestArtifactLinkFollowsItsKey:
+    async def _artifact(self, user_id: str) -> str:
+        conversation_id = str(uuid.uuid4())
+        async with create_session() as db:
+            db.add(Conversation(id=conversation_id, user_id=user_id, title="t", mode="react"))
+            await db.commit()
+        folder = Path(os.environ["UPLOADS_DIR"]) / "conversations" / conversation_id / "artifacts"
+        folder.mkdir(parents=True)
+        (folder / "a1_note.txt").write_text("hello")
+        return f"/api/conversations/{conversation_id}/artifacts/a1"
+
+    @pytest.fixture(autouse=True)
+    def _uploads(self, monkeypatch: pytest.MonkeyPatch, db_env: None) -> None:  # noqa: F811
+        from fim_one.web.api import artifacts
+
+        monkeypatch.setattr(artifacts, "UPLOAD_ROOT", Path(os.environ["UPLOADS_DIR"]))
+
+    async def test_a_link_from_a_key_stops_when_the_key_is_switched_off(
+        self, client: AsyncClient  # noqa: F811
+    ) -> None:
+        user_id, _ = await _user()
+        base = await self._artifact(user_id)
+        chat_key, key_id = await _api_key(user_id, "chat")
+        resp = await client.post(f"{base}/link", headers=_bearer(chat_key))
+        assert resp.status_code == 200, resp.text
+        link = resp.json()["data"]
+        assert _claims(link["url"].split("token=")[1])["ak"] == key_id
+        assert (await client.get(link["url"])).status_code == 200
+
+        async with create_session() as db:
+            await db.execute(update(ApiKey).where(ApiKey.id == key_id).values(is_active=False))
+            await db.commit()
+        for url in (link["url"], link["preview_url"]):
+            resp = await client.get(url)
+            assert resp.status_code == 401, resp.text
+            assert resp.json()["error_code"] == "artifact_link_invalid"
+
+    async def test_a_link_from_a_key_that_lost_the_scope_is_refused(
+        self, client: AsyncClient  # noqa: F811
+    ) -> None:
+        user_id, _ = await _user()
+        base = await self._artifact(user_id)
+        chat_key, key_id = await _api_key(user_id, "chat")
+        link = (await client.post(f"{base}/link", headers=_bearer(chat_key))).json()["data"]
+        async with create_session() as db:
+            await db.execute(update(ApiKey).where(ApiKey.id == key_id).values(scopes="agents"))
+            await db.commit()
+        assert (await client.get(link["url"])).status_code == 403
+
+    async def test_a_sessions_link_is_unchanged(self, client: AsyncClient) -> None:  # noqa: F811
+        user_id, session_h = await _user()
+        base = await self._artifact(user_id)
+        link = (await client.post(f"{base}/link", headers=session_h)).json()["data"]
+        assert "ak" not in _claims(link["url"].split("token=")[1])
+        assert (await client.get(link["url"])).status_code == 200
