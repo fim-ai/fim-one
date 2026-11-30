@@ -39,6 +39,7 @@ from typing import Any, Literal
 from sqlalchemy import String, cast, distinct, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from fim_one.core.assembly.visibility import subscribable_clause
 from fim_one.db.models.agent import Agent
 from fim_one.db.models.connector import Connector
 from fim_one.db.models.connector_call_log import ConnectorCallLog
@@ -284,18 +285,30 @@ def _users_query(
 
 
 def _subscriptions_query(resource_type: str, scope: UsageScope, only: Any | None = None) -> Any:
-    """``(resource_id, org_id, subscribers)`` per asset and organization."""
+    """``(resource_id, org_id, subscribers)`` per asset and organization.
+
+    Only subscriptions that still grant access are counted: the holder
+    could subscribe to the asset now (``subscribable_clause``, the rule the
+    visibility clause applies). A row left behind after the asset was
+    unpublished or moved, or after its holder left the organization, is not
+    a subscriber. The organization is the one the asset is shared in now.
+    """
+    model = _MODELS[resource_type]
     query = (
         select(
             ResourceSubscription.resource_id.label("resource_id"),
-            ResourceSubscription.org_id.label("org_id"),
+            model.org_id.label("org_id"),
             func.count(ResourceSubscription.id).label("subscribers"),
         )
-        .where(ResourceSubscription.resource_type == resource_type)
-        .group_by(ResourceSubscription.resource_id, ResourceSubscription.org_id)
+        .join(model, model.id == ResourceSubscription.resource_id)
+        .where(
+            ResourceSubscription.resource_type == resource_type,
+            subscribable_clause(model, ResourceSubscription.user_id),
+        )
+        .group_by(ResourceSubscription.resource_id, model.org_id)
     )
     if scope.kind == "org":
-        query = query.where(ResourceSubscription.org_id == scope.org_id)
+        query = query.where(model.org_id == scope.org_id)
     if only is not None:
         query = query.where(ResourceSubscription.resource_id.in_(only))
     return query

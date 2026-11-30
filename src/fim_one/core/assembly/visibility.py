@@ -165,7 +165,7 @@ def is_shared_clause(model: Any) -> Any:
     )
 
 
-def shared_with_clause(model: Any, user_id: str) -> Any:
+def shared_with_clause(model: Any, user_id: Any) -> Any:
     """WHERE clause: *model*'s row is shared and its department scope includes *user_id*.
 
     What the Market lists to a user and lets them subscribe to.
@@ -176,7 +176,7 @@ def shared_with_clause(model: Any, user_id: str) -> Any:
     return and_(is_shared_clause(model), resource_scope_clause(model, resource_type, user_id))
 
 
-def subscribable_clause(model: Any, user_id: str) -> Any:
+def subscribable_clause(model: Any, user_id: Any) -> Any:
     """WHERE clause: *model*'s row is one *user_id* may subscribe to right now.
 
     Shared, within the user's department (:func:`shared_with_clause`), and
@@ -185,6 +185,9 @@ def subscribable_clause(model: Any, user_id: str) -> Any:
     subscription under it, a dependency of a solution is subscribed along
     with it under it, and a subscription row grants access only while it
     holds (:func:`visibility_clause`).
+
+    *user_id* is a user's id, or a column holding one (a subscription
+    row's ``user_id``, to ask the question of every row's holder at once).
     """
     from fim_one.db.models.organization import OrgMembership
 

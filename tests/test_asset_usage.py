@@ -2,8 +2,10 @@
 
 Driven through the three endpoints on SQLite and (with ``FIM_TEST_PG_URL``)
 PostgreSQL. The world: Acme and Globex, an agent / connector / MCP server /
-skill / workflow of Olive's published to Acme, subscriptions made in both
-organizations and calls recorded for both.
+skill / workflow of Olive's published to Acme, subscriptions held by Acme's
+members, rows left by someone outside Acme (which are not subscribers: only
+a subscription that still grants access is counted) and calls recorded for
+both organizations.
 """
 
 from __future__ import annotations
@@ -122,6 +124,7 @@ async def scene(world: World) -> Scene:  # noqa: F811
     await world.add(
         sub(mel, "agent", agent, acme),
         sub(ada, "agent", agent, acme),
+        # Gus is not in Acme: these two rows grant nothing and are not counted.
         sub(gus, "agent", agent, globex),
         sub(mel, "connector", connector, acme),
         sub(gus, "connector", connector, globex),
@@ -206,10 +209,10 @@ class TestPlatformAdministrator:
         )
 
         helper = items[scene.agent.id]
-        assert (helper["calls"], helper["users"], helper["subscribers"]) == (3, 2, 3)
+        assert (helper["calls"], helper["users"], helper["subscribers"]) == (3, 2, 2)
         assert helper["owner_name"] == "olive" and helper["org_name"] == "Acme"
         assert helper["last_used_at"]
-        assert _orgs(helper) == {"Acme": (2, 3), "Globex": (1, 0)}
+        assert _orgs(helper) == {"Acme": (2, 3)}
         assert items[scene.other_agent.id]["calls"] == 1
 
     async def test_most_called_first(self, world: World, scene: Scene) -> None:  # noqa: F811
@@ -225,8 +228,8 @@ class TestPlatformAdministrator:
 
         # Four calls in the period (the one with no organization included),
         # by four people; two agents name it.
-        assert (crm["calls"], crm["users"], crm["subscribers"], crm["references"]) == (4, 4, 2, 2)
-        assert _orgs(crm) == {"Acme": (1, 2), "Globex": (1, 1)}
+        assert (crm["calls"], crm["users"], crm["subscribers"], crm["references"]) == (4, 4, 1, 2)
+        assert _orgs(crm) == {"Acme": (1, 2), "Globex": (0, 1)}
 
     async def test_the_period_narrows_the_calls(self, world: World, scene: Scene) -> None:  # noqa: F811
         (crm,) = await _items(
@@ -305,11 +308,11 @@ class TestOrganizationAdministrator:
 class TestOwner:
     async def test_own_assets_with_every_number(self, world: World, scene: Scene) -> None:  # noqa: F811
         (helper,) = await _items(world, "/api/asset-usage/mine", scene.olive, resource_type="agent")
-        assert (helper["calls"], helper["users"], helper["subscribers"]) == (3, 2, 3)
+        assert (helper["calls"], helper["users"], helper["subscribers"]) == (3, 2, 2)
         # By name for the organization Olive is a member of; the rest as one
         # share that says how many they are and what they add up to.
         assert _orgs(helper) == {"Acme": (2, 3)}
-        assert helper["other_orgs"] == {"count": 1, "subscribers": 1, "calls": 0}
+        assert helper["other_orgs"] == {"count": 0, "subscribers": 0, "calls": 0}
         # Who else there is is not said.
         assert helper["owner_name"] is None
 
@@ -320,9 +323,9 @@ class TestOwner:
             world, "/api/asset-usage/mine", scene.olive, resource_type="connector"
         )
         assert _orgs(crm) == {"Acme": (1, 2)}
-        assert crm["other_orgs"] == {"count": 1, "subscribers": 1, "calls": 1}
+        assert crm["other_orgs"] == {"count": 1, "subscribers": 0, "calls": 1}
         # The totals still count every organization.
-        assert (crm["calls"], crm["subscribers"]) == (4, 2)
+        assert (crm["calls"], crm["subscribers"]) == (4, 1)
 
         for kind in ("agent", "connector", "mcp_server", "workflow", "skill"):
             response = await world.call(
@@ -338,7 +341,7 @@ class TestOwner:
             world, "/api/admin/asset-usage", scene.root, resource_type="connector"
         )
         assert crm["other_orgs"] is None
-        assert _orgs(crm) == {"Acme": (1, 2), "Globex": (1, 1)}
+        assert _orgs(crm) == {"Acme": (1, 2), "Globex": (0, 1)}
         (crm,) = await _items(
             world, f"/api/orgs/{scene.acme.id}/asset-usage", scene.ada, resource_type="connector"
         )

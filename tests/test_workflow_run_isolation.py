@@ -8,12 +8,19 @@ workflow response that strips the blueprint for non-authors.
 
 Users in these tests:
 
-- ``author``      owns the workflow (org-shared, published to org ``O1``)
+- ``author``      owns the workflow (a member of org ``O1``)
 - ``member``      same org, subscribed to the workflow
-- ``market_sub``  subscribed too, and also in another org (a subscription
-  only holds in an organization its holder belongs to)
+- ``market_sub``  subscribed, from outside the author's team
 - ``colleague``   same org, not subscribed
 - ``stranger``    another org, not subscribed
+
+Every test runs in two worlds, since a subscription only holds for what its
+holder may subscribe to:
+
+- ``org``: the workflow is shared in ``O1``; ``market_sub`` belongs to
+  ``O1`` and to ``O2``.
+- ``market``: the workflow is shared in the Market; ``member`` subscribes
+  there too, and ``market_sub`` belongs to no organization.
 """
 
 from __future__ import annotations
@@ -34,6 +41,7 @@ from fim_one.db.base import Base
 from fim_one.db.models.organization import Organization, OrgMembership
 from fim_one.db.models.resource_subscription import ResourceSubscription
 from fim_one.db.models.user import User
+from fim_one.web.platform import MARKET_ORG_ID
 from fim_one.db.models.workflow import Workflow, WorkflowRun, WorkflowVersion
 from fim_one.web.api import workflows as wf_api
 from fim_one.web.exceptions import AppError
@@ -107,8 +115,9 @@ def _run(wf: Workflow, user: User, status: str, duration_ms: int) -> WorkflowRun
     )
 
 
-@pytest.fixture()
-async def world(session: AsyncSession) -> World:
+@pytest.fixture(params=["org", "market"])
+async def world(session: AsyncSession, request: pytest.FixtureRequest) -> World:
+    in_market = request.param == "market"
     owner_seed = User(id=str(uuid.uuid4()), email="seed@x.io")
     session.add(owner_seed)
     await session.flush()
@@ -119,8 +128,10 @@ async def world(session: AsyncSession) -> World:
 
     author = await _user(session, o1.id)
     member = await _user(session, o1.id)
-    market_sub = await _user(session, o2.id)
-    session.add(OrgMembership(org_id=o1.id, user_id=market_sub.id, role="member"))
+    market_sub = await _user(session, None if in_market else o2.id)
+    if not in_market:
+        session.add(OrgMembership(org_id=o1.id, user_id=market_sub.id, role="member"))
+    shared_in = MARKET_ORG_ID if in_market else o1.id
     colleague = await _user(session, o1.id)
     stranger = await _user(session, o2.id)
 
@@ -129,13 +140,13 @@ async def world(session: AsyncSession) -> World:
         name="shared",
         blueprint={"nodes": [{"id": "llm_1", "type": "llm", "data": {}}], "edges": []},
         visibility="org",
-        org_id=o1.id,
+        org_id=shared_in,
         status="active",
     )
     session.add(wf)
     await session.flush()
-    _subscribe(session, member, wf, o1.id)
-    _subscribe(session, market_sub, wf, o1.id)
+    _subscribe(session, member, wf, shared_in)
+    _subscribe(session, market_sub, wf, shared_in)
 
     runs = {
         "author": _run(wf, author, "completed", 100),

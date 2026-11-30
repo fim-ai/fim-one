@@ -12,7 +12,7 @@ import secrets
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query, Request
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.core.audit import actions
@@ -342,18 +342,30 @@ async def list_my_credentials(
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> CredentialsResponse:
     """List the user's connector and MCP server credentials (no secrets)."""
-    # Join with Connector to get the connector name
+    # A credential can outlive the user's access to what it is for (the
+    # resource was unpublished, moved to another organization, the user
+    # left): it is still listed, so that it can be removed, without the
+    # name of a resource the user can no longer see.
+    from fim_one.core.assembly.visibility import ResourceKind, visible_clause_for
+
+    connector_visible = await visible_clause_for(db, ResourceKind.CONNECTOR, current_user.id)
     cc_result = await db.execute(
         select(ConnectorCredential, Connector.name)
-        .outerjoin(Connector, ConnectorCredential.connector_id == Connector.id)
+        .outerjoin(
+            Connector,
+            and_(ConnectorCredential.connector_id == Connector.id, connector_visible),
+        )
         .where(ConnectorCredential.user_id == current_user.id)
     )
     cc_rows = cc_result.all()
 
-    # Join with MCPServer to get the server name
+    server_visible = await visible_clause_for(db, ResourceKind.MCP_SERVER, current_user.id)
     mcp_result = await db.execute(
         select(MCPServerCredential, MCPServer.name)
-        .outerjoin(MCPServer, MCPServerCredential.server_id == MCPServer.id)
+        .outerjoin(
+            MCPServer,
+            and_(MCPServerCredential.server_id == MCPServer.id, server_visible),
+        )
         .where(MCPServerCredential.user_id == current_user.id)
     )
     mcp_rows = mcp_result.all()
