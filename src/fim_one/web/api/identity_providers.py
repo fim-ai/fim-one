@@ -645,8 +645,10 @@ async def delete_identity_provider(
 ) -> ApiResponse:
     """Delete a provider and every link made through it.
 
-    Accounts stay. One that could only sign in through this provider needs
-    a password reset by emailed code to get back in.
+    Accounts stay, and their sessions are ended: a session started through
+    the provider does not outlive it. One that could only sign in through
+    this provider gets back in with a code sent to its address, or with a
+    password an administrator sets.
     """
     provider = await _load(provider_id, current_user, db)
     await _lock_provider_org(db, provider)
@@ -654,10 +656,20 @@ async def delete_identity_provider(
 
     # Group and workspace listings it made go with it; the groups stay.
     listings = await drop_provider_listings(db, provider.id)
-    links = await db.scalar(
-        select(func.count())
-        .select_from(ExternalIdentity)
-        .where(ExternalIdentity.provider_id == provider.id)
+    linked_users = select(ExternalIdentity.user_id).where(
+        ExternalIdentity.provider_id == provider.id
+    )
+    links = await db.scalar(select(func.count()).select_from(linked_users.subquery()))
+    # Before the links go: afterwards nothing says whose sessions these were.
+    await db.execute(
+        update(User)
+        .where(User.id.in_(linked_users))
+        .values(
+            refresh_token=None,
+            refresh_token_expires_at=None,
+            tokens_invalidated_at=datetime.now(UTC),
+        )
+        .execution_options(synchronize_session=False)
     )
     await db.execute(
         delete(ExternalIdentity)
@@ -671,6 +683,7 @@ async def delete_identity_provider(
         provider,
         detail=(
             f"type={provider.provider_type}; links removed: {links or 0}; "
+            f"accounts signed out: {links or 0}; "
             f"group listings removed: {listings}"
         ),
     )
