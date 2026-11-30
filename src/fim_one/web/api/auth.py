@@ -434,10 +434,32 @@ async def _first_proof_of_address(
     """
     from fim_one.db.models import ApiKey
     from fim_one.db.models.organization import Organization
+    from fim_one.web.api.org_structure import _lock_org
     from fim_one.web.services.identity import drop_org_membership, remove_legacy_bindings
     from fim_one.web.services.address_claim import switch_off_earlier_setup
 
     now = datetime.now(UTC)
+    linked = (
+        await db.execute(
+            select(
+                ExternalIdentity.id,
+                IdentityProvider.id,
+                IdentityProvider.provider_type,
+                IdentityProvider.name,
+                IdentityProvider.org_id,
+            )
+            .join(IdentityProvider, IdentityProvider.id == ExternalIdentity.provider_id)
+            .where(ExternalIdentity.user_id == user.id, ExternalIdentity.linked_at <= now)
+        )
+    ).all()
+    # The locks of the organizations whose membership goes below, before
+    # anything is written to the account's row and in a fixed order: whoever
+    # holds an organization's lock and then writes this row (a directory
+    # sync, a member's removal) would otherwise wait on this transaction
+    # while it waits on theirs.
+    leaving_orgs = sorted({row[4] for row in linked if row[4]})
+    for org_id in leaving_orgs:
+        await _lock_org(db, org_id)
     user.email_verified = True
     had_password = user.password_hash is not None
     if not keep_password:
@@ -472,19 +494,6 @@ async def _first_proof_of_address(
             .values(is_active=False)
             .execution_options(synchronize_session=False)
         )
-    linked = (
-        await db.execute(
-            select(
-                ExternalIdentity.id,
-                IdentityProvider.id,
-                IdentityProvider.provider_type,
-                IdentityProvider.name,
-                IdentityProvider.org_id,
-            )
-            .join(IdentityProvider, IdentityProvider.id == ExternalIdentity.provider_id)
-            .where(ExternalIdentity.user_id == user.id, ExternalIdentity.linked_at <= now)
-        )
-    ).all()
     # A built-in provider is named by its type, a configured one by its name.
     providers = [
         ptype if pid == builtin_provider_id(ptype) else name for _, pid, ptype, name, _ in linked
@@ -492,10 +501,8 @@ async def _first_proof_of_address(
     # What an organization's provider gave the account goes with its link:
     # the address is the code holder's, the place in the organization was
     # the provider's to give. Leaving a provider this way is worth nothing.
-    # Before the links are deleted: the organization's lock is taken first,
-    # links second, as a sign-in and a provider's deletion take them.
     left: list[dict[str, str]] = []
-    for org_id in sorted({row[4] for row in linked if row[4]}):
+    for org_id in leaving_orgs:
         role = await drop_org_membership(db, org_id, user.id)
         if role is None:
             continue

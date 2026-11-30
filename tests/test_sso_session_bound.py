@@ -409,6 +409,67 @@ class TestTheOwnerOfAnAddress:
         assert (await stage.world.get(User, created)).email_verified is True
 
 
+class TestTheClaimAndTheOrganizationsLock:
+    async def test_does_not_deadlock_with_a_change_that_holds_the_lock(self, stage: Stage) -> None:  # noqa: F811
+        """PostgreSQL: a directory sync or a member's removal locks the
+        organization and then writes the account's row. The claim leaves the
+        organization, so it takes that lock before it writes the row, or the
+        two wait on each other."""
+        import asyncio
+
+        from sqlalchemy import update
+
+        from fim_one.db.models.organization import OrgMembership
+        from fim_one.web.api.auth import _first_proof_of_address
+        from fim_one.web.api.org_structure import _lock_org
+
+        async with stage.world.factory() as probe:
+            if probe.bind.dialect.name == "sqlite":
+                pytest.skip("row locks: PostgreSQL only")
+        _signed_in(await stage.cas_sign_in())
+        ((_, _, created),) = await stage.links()
+        async with stage.world.factory() as claiming, stage.world.factory() as holding:
+            # The other change has the organization's lock and is about to
+            # write the account's row.
+            await _lock_org(holding, stage.acme.id)
+
+            async def claim() -> str:
+                try:
+                    user = await claiming.get(User, created)
+                    assert user is not None
+                    await _first_proof_of_address(
+                        claiming, user, keep_password=False, issues_session=True
+                    )
+                    await claiming.commit()
+                    return "ok"
+                except Exception as exc:  # noqa: BLE001 - reported below
+                    return f"{type(exc).__name__}: {exc}"
+
+            started = asyncio.create_task(claim())
+            await asyncio.sleep(1.5)
+
+            async def other_change() -> str:
+                try:
+                    await holding.execute(
+                        update(User).where(User.id == created).values(display_name="Renamed")
+                    )
+                    await holding.commit()
+                    return "ok"
+                except Exception as exc:  # noqa: BLE001 - reported below
+                    return f"{type(exc).__name__}: {exc}"
+
+            changed, claimed = await asyncio.wait_for(
+                asyncio.gather(other_change(), started), timeout=60
+            )
+        assert changed == "ok", changed
+        assert claimed == "ok", claimed
+        async with stage.world.factory() as db:
+            assert (await db.scalars(select(OrgMembership).where(OrgMembership.user_id == created))).all() == []
+        after = await stage.world.get(User, created)
+        assert (after.email_verified, after.display_name) == (True, "Renamed")
+        assert await stage.links() == []
+
+
 class TestAnInstanceWideProvidersAccountWithAnUnprovenAddress:
     """The default: an instance-wide provider not trusted for addresses. Its
     account's address is unproven, and it gives no organization the claim
