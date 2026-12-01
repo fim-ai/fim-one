@@ -8,7 +8,7 @@ version = "0.9.4"
 description = "LLM-powered Agent Runtime with dynamic DAG planning and concurrent execution"
 readme = "README.md"
 license = "LicenseRef-FIM-One"
-requires-python = ">=3.11"
+requires-python = ">=3.11.5"
 authors = [
     { name = "FIM", email = "dev@fim.ai" },
 ]
@@ -127,7 +127,7 @@ constraint-dependencies = [
     "filelock>=4.2.10",
     "mako>=1.4.2",
     "pillow>=13.0.0",
-    "soupsieve>=2.9.0",
+    "soupsieve>=4.0",
     "starlette>=1.3.1",
     "urllib3>=2.8.0",
 ]
