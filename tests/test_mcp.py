@@ -271,6 +271,46 @@ class TestMCPClient:
         # After exit, should be cleaned up
         assert client.connected_servers == []
 
+    async def test_connect_follows_tools_list_pagination(self) -> None:
+        """Tools past the first ``tools/list`` page are registered too."""
+        pages = {None: ("first", "p2"), "p2": ("second", None)}
+
+        class _Session:
+            def __init__(self, read: object, write: object) -> None:
+                pass
+
+            async def __aenter__(self) -> _Session:
+                return self
+
+            async def __aexit__(self, *_exc: object) -> None:
+                return None
+
+            async def initialize(self) -> None:
+                return None
+
+            async def list_tools(self, *, params: Any = None) -> Any:
+                name, next_cursor = pages[params.cursor if params else None]
+                tool = types.SimpleNamespace(name=name, description="", input_schema={})
+                return types.SimpleNamespace(tools=[tool], next_cursor=next_cursor)
+
+            async def call_tool(self, *_args: object, **_kwargs: object) -> None:
+                return None
+
+        @asynccontextmanager
+        async def _transport(url: str, **_kwargs: object):
+            yield "read-stream", "write-stream"
+
+        client = MCPClient()
+        with (
+            patch("mcp.ClientSession", _Session),
+            patch("mcp.client.sse.sse_client", _transport),
+            patch("fim_one.core.mcp.client._validate_url"),
+        ):
+            tools = await client.connect_sse(name="remote", url="https://mcp.example.com/sse")
+
+        assert [tool.name for tool in tools] == ["remote__first", "remote__second"]
+        await client.disconnect_all()
+
     async def test_streamable_http_uses_mcp2_transport(self) -> None:
         """mcp 2 yields a 2-tuple and takes headers on an httpx2 client."""
         captured: dict[str, Any] = {}
