@@ -133,6 +133,24 @@ def _traceback_without_url_secrets(exc: BaseException) -> str:
     return traceback_without_url_secrets(exc)
 
 
+async def _list_all_tools(session: Any) -> list[Any]:
+    """Return every tool a server exposes, following ``tools/list`` pagination."""
+    result = await session.list_tools()
+    tools = list(result.tools)
+    seen: set[str] = set()
+    while (cursor := getattr(result, "next_cursor", None)) is not None:
+        # A server that hands back a cursor again would be paged forever.
+        if cursor in seen:
+            break
+        seen.add(cursor)
+
+        from mcp.types import PaginatedRequestParams
+
+        result = await session.list_tools(params=PaginatedRequestParams(cursor=cursor))
+        tools.extend(result.tools)
+    return tools
+
+
 class MCPClient:
     """Manages connections to one or more MCP servers and provides tool adapters.
 
@@ -305,13 +323,13 @@ class MCPClient:
             self._sessions[name] = session
 
             # Discover tools exposed by the server.
-            tools_result = await session.list_tools()
+            tools = await _list_all_tools(session)
         except BaseException as exc:
             await self._give_up_connecting(name, mark, exc, previous)
             raise
 
         adapters: list[Tool] = []
-        for tool in tools_result.tools:
+        for tool in tools:
             adapter = MCPToolAdapter(
                 server_name=name,
                 tool_def=_tool_def_from_mcp(tool),
@@ -383,13 +401,13 @@ class MCPClient:
             await session.initialize()
             self._sessions[name] = session
 
-            tools_result = await session.list_tools()
+            tools = await _list_all_tools(session)
         except BaseException as exc:
             await self._give_up_connecting(name, mark, exc, previous)
             raise
 
         adapters: list[Tool] = []
-        for tool in tools_result.tools:
+        for tool in tools:
             adapter = MCPToolAdapter(
                 server_name=name,
                 tool_def=_tool_def_from_mcp(tool),
@@ -474,13 +492,13 @@ class MCPClient:
             await session.initialize()
             self._sessions[name] = session
 
-            tools_result = await session.list_tools()
+            tools = await _list_all_tools(session)
         except BaseException as exc:
             await self._give_up_connecting(name, mark, exc, previous)
             raise
 
         adapters: list[Tool] = []
-        for tool in tools_result.tools:
+        for tool in tools:
             adapter = MCPToolAdapter(
                 server_name=name,
                 tool_def=_tool_def_from_mcp(tool),
