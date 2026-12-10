@@ -308,30 +308,8 @@ def _dialect(db: Any) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Admission
+# Turns at once, of every kind: the pool a turn is counted in
 # ---------------------------------------------------------------------------
-
-
-async def _lock_admission(db: Any, conversation_id: str, user_id: str | None) -> None:
-    """Make this transaction's admission checks and insert one step.
-
-    PostgreSQL: transaction-level advisory locks, the user's first (every
-    turn counts against the user's limit of turns at once), then the
-    conversation's; always in that order, so two admissions cannot wait
-    for each other. SQLite: the database's write
-    lock, taken by a statement that writes nothing.
-    """
-    from sqlalchemy import func, select, text
-
-    if _dialect(db) == "postgresql":
-        keys = ([f"chat_turn_user:{user_id}"] if user_id else []) + [
-            f"chat_turn_conversation:{conversation_id}"
-        ]
-        for key in keys:
-            await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
-    else:
-        await db.execute(text("UPDATE chat_turn_runs SET status = status WHERE 1 = 0"))
-
 
 # Turns of this process that have no record (no conversation, or the
 # record could not be written), by user: they count against
@@ -375,23 +353,29 @@ class _TurnPool:
     limit: int
 
 
+async def _turn_pool_on(db: Any, user_id: str) -> _TurnPool:
+    """The pool of *user_id*, read on *db*."""
+    from fim_one.web.org_tokens import instance_limits
+    from fim_one.web.services.quota_backend import org_token_pool
+
+    found = await org_token_pool(db, user_id)
+    if found is None:
+        return _TurnPool(user_id, (user_id,), MAX_TURNS_PER_USER)
+    creator_id, accounts = found
+    return _TurnPool(
+        f"org-tokens-of:{creator_id}", tuple(accounts), instance_limits().org_concurrency
+    )
+
+
 async def _turn_pool(user_id: str) -> _TurnPool:
     own = _TurnPool(user_id, (user_id,), MAX_TURNS_PER_USER)
     if MAX_TURNS_PER_USER <= 0:
         return own
     try:
         from fim_one.db import create_session
-        from fim_one.web.org_tokens import instance_limits
-        from fim_one.web.services.quota_backend import org_token_pool
 
         async with create_session() as db:
-            found = await org_token_pool(db, user_id)
-        if found is None:
-            return own
-        creator_id, accounts = found
-        return _TurnPool(
-            f"org-tokens-of:{creator_id}", tuple(accounts), instance_limits().org_concurrency
-        )
+            return await _turn_pool_on(db, user_id)
     except Exception:
         if cancel_requested():
             raise
@@ -399,32 +383,66 @@ async def _turn_pool(user_id: str) -> _TurnPool:
         return own
 
 
+def _count_running_turns_of_pool(db: Any, accounts: tuple[str, ...]) -> Any:
+    """Count the running turns of *accounts*, of every kind. Records whose
+    process is gone do not count: the sweep has yet to close them."""
+    from sqlalchemy import func, select
+
+    from fim_one.db.models import ChatTurnRun
+
+    return (
+        select(func.count())
+        .select_from(ChatTurnRun)
+        .where(
+            ChatTurnRun.user_id.in_(accounts),
+            ChatTurnRun.status == STATUS_RUNNING,
+            func.coalesce(ChatTurnRun.heartbeat_at, ChatTurnRun.started_at)
+            >= db_seconds_ago(_dialect(db), STALE_SECONDS),
+        )
+    )
+
+
+async def _refuse_past_pool_limit(db: Any, user_id: str) -> None:
+    """Inside an admission's transaction: refuse (429
+    ``too_many_concurrent_turns``, after rolling back) a turn past the
+    limit of its user's pool.
+
+    On PostgreSQL the count and the insert that follows are one step for
+    the pool: its advisory lock is taken here, after the admission's own
+    (the user's, then the conversation's), and no lock is taken after it,
+    so admissions cannot wait for each other. On SQLite the admission
+    already holds the write lock.
+    """
+    if MAX_TURNS_PER_USER <= 0:
+        return
+    from sqlalchemy import func, select
+
+    pool = await _turn_pool_on(db, user_id)
+    if _dialect(db) == "postgresql":
+        await db.execute(
+            select(
+                func.pg_advisory_xact_lock(func.hashtextextended(f"chat_turn_pool:{pool.key}", 0))
+            )
+        )
+    running = (await db.execute(_count_running_turns_of_pool(db, pool.accounts))).scalar_one()
+    running += unrecorded_turns(pool.key) + _reserved_turns(pool.key)
+    if running >= pool.limit:
+        await db.rollback()
+        raise _too_many_turns(running, pool.limit)
+
+
 async def _recorded_turns(accounts: tuple[str, ...]) -> int:
     """The running turns of *accounts* that have a record, in any process.
 
-    Records whose process is gone do not count. ``0`` when they cannot be
-    read: the count then rests on what this process knows.
+    ``0`` when they cannot be read: the count then rests on what this
+    process knows.
     """
     try:
-        from sqlalchemy import func, select
-
         from fim_one.db import create_session
-        from fim_one.db.models import ChatTurnRun
 
         async with create_session() as db:
             return int(
-                (
-                    await db.execute(
-                        select(func.count())
-                        .select_from(ChatTurnRun)
-                        .where(
-                            ChatTurnRun.user_id.in_(accounts),
-                            ChatTurnRun.status == STATUS_RUNNING,
-                            func.coalesce(ChatTurnRun.heartbeat_at, ChatTurnRun.started_at)
-                            >= db_seconds_ago(_dialect(db), STALE_SECONDS),
-                        )
-                    )
-                ).scalar_one()
+                (await db.execute(_count_running_turns_of_pool(db, accounts))).scalar_one()
             )
     except Exception:
         if cancel_requested():
@@ -519,6 +537,33 @@ async def claim_unrecorded_turn(user_id: str) -> Callable[[], None]:
     return release
 
 
+# ---------------------------------------------------------------------------
+# Admission
+# ---------------------------------------------------------------------------
+
+
+async def _lock_admission(db: Any, conversation_id: str, user_id: str | None) -> None:
+    """Make this transaction's admission checks and insert one step.
+
+    PostgreSQL: transaction-level advisory locks, the user's first (taken
+    only for a turn that counts against one of the user's limits: one that
+    keeps running, one asked for through a published entry), then the
+    conversation's; always in that order, so two
+    admissions cannot wait for each other. SQLite: the database's write
+    lock, taken by a statement that writes nothing.
+    """
+    from sqlalchemy import func, select, text
+
+    if _dialect(db) == "postgresql":
+        keys = ([f"chat_turn_user:{user_id}"] if user_id else []) + [
+            f"chat_turn_conversation:{conversation_id}"
+        ]
+        for key in keys:
+            await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+    else:
+        await db.execute(text("UPDATE chat_turn_runs SET status = status WHERE 1 = 0"))
+
+
 async def open_turn(
     *,
     conversation_id: str,
@@ -610,32 +655,15 @@ async def _admit(
     # Asked for through a published entry and tied to its connection: it
     # counts against the user's limit of such turns.
     invoked = entry is not None and not keep_running
-    # Whose turns this one is counted with (its user's; for an organization
-    # token, those of every token its creator made).
-    pool = await _turn_pool(user_id)
     try:
         for attempt in range(2):
             async with create_session() as db:
-                await _lock_admission(db, conversation_id, pool.key)
-                if MAX_TURNS_PER_USER > 0:
-                    # Every kind of turn. Records whose process is gone do
-                    # not count: the sweep has yet to close them.
-                    running = (
-                        await db.execute(
-                            select(func.count())
-                            .select_from(ChatTurnRun)
-                            .where(
-                                ChatTurnRun.user_id.in_(pool.accounts),
-                                ChatTurnRun.status == STATUS_RUNNING,
-                                func.coalesce(ChatTurnRun.heartbeat_at, ChatTurnRun.started_at)
-                                >= db_seconds_ago(_dialect(db), STALE_SECONDS),
-                            )
-                        )
-                    ).scalar_one()
-                    running += unrecorded_turns(pool.key) + _reserved_turns(pool.key)
-                    if running >= pool.limit:
-                        await db.rollback()
-                        raise _too_many_turns(running, pool.limit)
+                await _lock_admission(
+                    db, conversation_id, user_id if keep_running or invoked else None
+                )
+                # -- Turns at once, of every kind (the user's pool) ---------
+                await _refuse_past_pool_limit(db, user_id)
+                # -----------------------------------------------------------
                 if invoked:
                     # Records whose process is gone do not count: the sweep
                     # has yet to close them.
