@@ -83,6 +83,9 @@ __all__ = [
     "ChatTurnSupervisor",
     "TurnHandle",
     "active_turn",
+    "claim_unrecorded_turn",
+    "release_reserved_turn",
+    "reserve_turn",
     "local_turn",
     "open_turn",
     "process_stopping",
@@ -137,6 +140,12 @@ MAX_BACKGROUND_SECONDS = _seconds("CHAT_BACKGROUND_TURN_MAX_SECONDS", 3600.0)
 # API, the MCP endpoint) and tied to their connection, at once. A caller
 # that times out and sends again cannot pile up turns past this.
 MAX_INVOKES_PER_USER = int(_seconds("PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER", 10))
+# Turns of one user that may run at once, of every kind together (the
+# portal's, those that keep running, those asked for through a published
+# entry). Each running turn may consume what was left of the user's quota
+# when it was admitted, so this bounds how far turns started side by side
+# can take the user past their cap. 0 = no limit.
+MAX_TURNS_PER_USER = int(_seconds("CHAT_MAX_CONCURRENT_TURNS_PER_USER", 12))
 # Longest a published entry waits for a turn it answers in one piece (a
 # synchronous invoke, an MCP tool call); the turn is stopped after.
 MAX_INVOKE_SECONDS = _seconds("PUBLISHED_INVOKE_MAX_SECONDS", 600.0)
@@ -299,6 +308,236 @@ def _dialect(db: Any) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Turns at once, of every kind: the pool a turn is counted in
+# ---------------------------------------------------------------------------
+
+# Turns of this process that have no record (no conversation, or the
+# record could not be written), by user: they count against
+# :data:`MAX_TURNS_PER_USER` too. Other processes' are not seen from here.
+_UNRECORDED: dict[str, int] = {}
+
+
+def unrecorded_turns(key: str) -> int:
+    """This process's running turns of a user (or pool) that have no record."""
+    return _UNRECORDED.get(key, 0)
+
+
+def _too_many_turns(running: int, limit: int) -> AppError:
+    return AppError(
+        "too_many_concurrent_turns",
+        status_code=429,
+        detail=(
+            f"{running} of your turns are already running. Wait for one to "
+            "finish or stop one."
+        ),
+        detail_args={"limit": limit},
+        headers={"Retry-After": "5"},
+    )
+
+
+@dataclass(frozen=True)
+class _TurnPool:
+    """The accounts whose turns are counted together, and how many may run at once.
+
+    A person's turns are their own account's, at most
+    :data:`MAX_TURNS_PER_USER`. Organization tokens act through accounts
+    of their own and spend the quota of the member who created them: the
+    tokens one member created are counted together, across organizations,
+    and run at most as many turns at once as one organization's tokens may
+    (``ORG_TOKEN_ORG_CONCURRENCY``), so creating tokens or organizations
+    does not add turns running against the same quota.
+    """
+
+    key: str
+    accounts: tuple[str, ...]
+    limit: int
+
+
+async def _turn_pool_on(db: Any, user_id: str) -> _TurnPool:
+    """The pool of *user_id*, read on *db*."""
+    from fim_one.web.org_tokens import instance_limits
+    from fim_one.web.services.quota_backend import org_token_pool
+
+    found = await org_token_pool(db, user_id)
+    if found is None:
+        return _TurnPool(user_id, (user_id,), MAX_TURNS_PER_USER)
+    creator_id, accounts = found
+    return _TurnPool(
+        f"org-tokens-of:{creator_id}", tuple(accounts), instance_limits().org_concurrency
+    )
+
+
+async def _turn_pool(user_id: str) -> _TurnPool:
+    own = _TurnPool(user_id, (user_id,), MAX_TURNS_PER_USER)
+    if MAX_TURNS_PER_USER <= 0:
+        return own
+    try:
+        from fim_one.db import create_session
+
+        async with create_session() as db:
+            return await _turn_pool_on(db, user_id)
+    except Exception:
+        if cancel_requested():
+            raise
+        logger.warning("Turn pool of user %s could not be read", user_id, exc_info=True)
+        return own
+
+
+def _count_running_turns_of_pool(db: Any, accounts: tuple[str, ...]) -> Any:
+    """Count the running turns of *accounts*, of every kind. Records whose
+    process is gone do not count: the sweep has yet to close them."""
+    from sqlalchemy import func, select
+
+    from fim_one.db.models import ChatTurnRun
+
+    return (
+        select(func.count())
+        .select_from(ChatTurnRun)
+        .where(
+            ChatTurnRun.user_id.in_(accounts),
+            ChatTurnRun.status == STATUS_RUNNING,
+            func.coalesce(ChatTurnRun.heartbeat_at, ChatTurnRun.started_at)
+            >= db_seconds_ago(_dialect(db), STALE_SECONDS),
+        )
+    )
+
+
+async def _refuse_past_pool_limit(db: Any, user_id: str) -> None:
+    """Inside an admission's transaction: refuse (429
+    ``too_many_concurrent_turns``, after rolling back) a turn past the
+    limit of its user's pool.
+
+    On PostgreSQL the count and the insert that follows are one step for
+    the pool: its advisory lock is taken here, after the admission's own
+    (the user's, then the conversation's), and no lock is taken after it,
+    so admissions cannot wait for each other. On SQLite the admission
+    already holds the write lock.
+    """
+    if MAX_TURNS_PER_USER <= 0:
+        return
+    from sqlalchemy import func, select
+
+    pool = await _turn_pool_on(db, user_id)
+    if _dialect(db) == "postgresql":
+        await db.execute(
+            select(
+                func.pg_advisory_xact_lock(func.hashtextextended(f"chat_turn_pool:{pool.key}", 0))
+            )
+        )
+    running = (await db.execute(_count_running_turns_of_pool(db, pool.accounts))).scalar_one()
+    running += unrecorded_turns(pool.key) + _reserved_turns(pool.key)
+    if running >= pool.limit:
+        await db.rollback()
+        raise _too_many_turns(running, pool.limit)
+
+
+async def _recorded_turns(accounts: tuple[str, ...]) -> int:
+    """The running turns of *accounts* that have a record, in any process.
+
+    ``0`` when they cannot be read: the count then rests on what this
+    process knows.
+    """
+    try:
+        from fim_one.db import create_session
+
+        async with create_session() as db:
+            return int(
+                (await db.execute(_count_running_turns_of_pool(db, accounts))).scalar_one()
+            )
+    except Exception:
+        if cancel_requested():
+            raise
+        logger.warning("Running turns of %s could not be counted", accounts, exc_info=True)
+        return 0
+
+
+# Turns of this process that passed :func:`reserve_turn` and have not yet
+# been admitted or given up, by user: when each was reserved. A turn calls
+# a model before its record exists (the domain of the question, Auto
+# mode's routing), so its place is held from before that call. A place
+# nobody took or gave back is forgotten after :data:`RESERVED_SECONDS`.
+_RESERVED: dict[str, list[float]] = {}
+RESERVED_SECONDS = 60.0
+
+
+def _reserved_turns(key: str) -> int:
+    stamps = _RESERVED.get(key)
+    if not stamps:
+        return 0
+    horizon = time.monotonic() - RESERVED_SECONDS
+    stamps[:] = [stamp for stamp in stamps if stamp > horizon]
+    if not stamps:
+        del _RESERVED[key]
+    return len(stamps)
+
+
+async def reserve_turn(user_id: str) -> str | None:
+    """Hold a place for a turn of *user_id* that is about to be prepared.
+
+    Called by the chat endpoints before the turn's first model call.
+    Refuses with 429 ``too_many_concurrent_turns`` when the running turns
+    of the user's pool (:class:`_TurnPool`; recorded ones in any process,
+    unrecorded and reserved ones in this one) already number its limit.
+    Returns what :func:`release_reserved_turn` gives the place up with:
+    when the turn is admitted (:func:`open_turn`,
+    :func:`claim_unrecorded_turn`) or refused. ``None``: nothing is held.
+    """
+    if MAX_TURNS_PER_USER <= 0:
+        return None
+    pool = await _turn_pool(user_id)
+    recorded = await _recorded_turns(pool.accounts)
+    # No wait between this count and the reservation: one step in this process.
+    running = recorded + unrecorded_turns(pool.key) + _reserved_turns(pool.key)
+    if running >= pool.limit:
+        raise _too_many_turns(running, pool.limit)
+    _RESERVED.setdefault(pool.key, []).append(time.monotonic())
+    return pool.key
+
+
+def release_reserved_turn(key: str | None) -> None:
+    """Give up one place held with :func:`reserve_turn` (none held: nothing)."""
+    stamps = _RESERVED.get(key) if key is not None else None
+    if stamps and key is not None:
+        stamps.pop(0)
+        if not stamps:
+            del _RESERVED[key]
+
+
+async def claim_unrecorded_turn(user_id: str) -> Callable[[], None]:
+    """Count a turn that has no record against the user's limit of turns at once.
+
+    Refuses with 429 ``too_many_concurrent_turns`` past the limit of the
+    user's pool, counting its recorded turns and the places held for
+    turns being prepared as well. Returns what releases the claim; calling
+    it twice releases once.
+    """
+    key = user_id
+    if MAX_TURNS_PER_USER > 0:
+        pool = await _turn_pool(user_id)
+        key = pool.key
+        recorded = await _recorded_turns(pool.accounts)
+        # No wait between this check and the claim: one step in this process.
+        running = recorded + unrecorded_turns(key) + _reserved_turns(key)
+        if running >= pool.limit:
+            raise _too_many_turns(running, pool.limit)
+    _UNRECORDED[key] = _UNRECORDED.get(key, 0) + 1
+    released = False
+
+    def release() -> None:
+        nonlocal released
+        if released:
+            return
+        released = True
+        left = _UNRECORDED.get(key, 0) - 1
+        if left > 0:
+            _UNRECORDED[key] = left
+        else:
+            _UNRECORDED.pop(key, None)
+
+    return release
+
+
+# ---------------------------------------------------------------------------
 # Admission
 # ---------------------------------------------------------------------------
 
@@ -340,7 +579,9 @@ async def open_turn(
     *entry* names where the turn was asked for when it is not the portal's
     chat (``api``, ``mcp``); it is stored on the record.
 
-    Refuses with 409 ``turn_already_running`` when the conversation's
+    Refuses with 429 ``too_many_concurrent_turns`` when the user already
+    runs :data:`MAX_TURNS_PER_USER` turns of any kind, with 409
+    ``turn_already_running`` when the conversation's
     running turns do not allow this one, and with 429
     ``too_many_background_turns`` when a turn that keeps running would be
     one too many for the user. A turn with an *entry* that does not keep
@@ -420,6 +661,9 @@ async def _admit(
                 await _lock_admission(
                     db, conversation_id, user_id if keep_running or invoked else None
                 )
+                # -- Turns at once, of every kind (the user's pool) ---------
+                await _refuse_past_pool_limit(db, user_id)
+                # -----------------------------------------------------------
                 if invoked:
                     # Records whose process is gone do not count: the sweep
                     # has yet to close them.

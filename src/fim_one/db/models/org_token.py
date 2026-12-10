@@ -6,8 +6,12 @@ token acts through its own account (``service_user_id``): an account no one
 signs in to, a member of the organization, placed in a department when the
 token is limited to one. The account owns the conversations the token
 creates and is what usage is recorded against; the organization is recorded
-with every usage row. The token survives its creator: disabling or deleting
-the member who made it changes nothing.
+with every usage row. What the token consumes counts against the token quota
+of the member who created it (``created_by``): a token has no quota of its
+own to spend. The token's row survives its creator, but a token whose
+creator was deleted (``created_by`` is then empty) or is switched off
+refuses turns until it is created anew
+(``web/services/quota_backend.py``).
 
 The secret (``fimorg_…``) is stored only as its SHA-256 and shown once, when
 the token is created or rotated.

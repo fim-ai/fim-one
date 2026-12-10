@@ -21,7 +21,7 @@ from fim_one.core.memory.context_guard import ContextGuard
 from fim_one.core.model import ChatMessage
 from fim_one.core.model.base import BaseLLM
 from fim_one.core.model.registry import ModelRegistry
-from fim_one.core.model.usage import UsageSummary
+from fim_one.core.model.usage import UsageSummary, scope_budget_spent
 from fim_one.core.tool import ToolRegistry
 
 from .tool_cache import ToolCache, wrap_tools_with_cache
@@ -160,14 +160,22 @@ class DAGExecutor:
 
         try:
             while pending_ids or running_tasks:
-                # If stop was requested (user inject), skip all remaining pending steps.
-                if self._stop_event is not None and self._stop_event.is_set() and pending_ids:
+                # If stop was requested (user inject), or the token budget
+                # of the turn is used up, skip all remaining pending steps:
+                # a step that has not started makes no model call.
+                stop_requested = self._stop_event is not None and self._stop_event.is_set()
+                if pending_ids and (stop_requested or scope_budget_spent()):
+                    skip_reason = (
+                        "Skipped — user changed requirements"
+                        if stop_requested
+                        else "Skipped — the token quota is used up"
+                    )
                     for sid in sorted(pending_ids):
                         step_index[sid].status = "skipped"
                         self._notify(sid, "completed", {
                             "task": step_index[sid].task,
                             "status": "skipped",
-                            "result": "Skipped — user changed requirements",
+                            "result": skip_reason,
                         })
                     pending_ids.clear()
 
@@ -604,6 +612,16 @@ class DAGExecutor:
             step: The plan step to execute.
             context: Contextual information from completed dependency steps.
         """
+        # A step launched alongside others may only get its turn once the
+        # token budget is gone: it then makes no model call at all.
+        if scope_budget_spent():
+            step.status = "failed"
+            step.result = StepOutput(summary="Not run: the token quota is used up")
+            step.completed_at = time.time()
+            if step.started_at is not None:
+                step.duration = round(step.completed_at - step.started_at, 2)
+            return
+
         if step.step_type == "llm_direct":
             await self._execute_direct_step(step, context)
             return
@@ -730,7 +748,12 @@ class DAGExecutor:
             )
 
             # Post-step verification (opt-in via verify_llm)
-            if self._verify_llm and step.status == "completed" and step.result:
+            if (
+                self._verify_llm
+                and step.status == "completed"
+                and step.result
+                and not scope_budget_spent()
+            ):
                 from fim_one.core.planner.step_verifier import verify_step
 
                 self._notify(step.id, "verifying", {"type": "step"})
@@ -805,6 +828,7 @@ class DAGExecutor:
                 step.status == "completed"
                 and step.result
                 and self._enable_citation_verification
+                and not scope_budget_spent()
             ):
                 from fim_one.core.planner.citation_verifier import (
                     should_verify_citations,

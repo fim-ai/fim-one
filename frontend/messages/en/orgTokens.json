@@ -14,6 +14,8 @@
   "colLastUsed": "Last Used",
   "never": "Never",
   "wholeOrganization": "Whole organization",
+  "nameHidden": "Outside your department",
+  "departmentHidden": "Not shown",
   "rotate": "Rotate Secret",
   "howToCall": "How to Call",
   "createTitle": "Add Organization Token",
