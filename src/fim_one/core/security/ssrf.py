@@ -32,6 +32,9 @@ _BLOCKED_IPV4_NETWORKS = [
     ipaddress.IPv4Network("0.0.0.0/8"),
     # Shared address space; Alibaba Cloud's metadata service is 100.100.100.200.
     ipaddress.IPv4Network("100.64.0.0/10"),
+    # Azure's host endpoint (WireServer): a public address that answers
+    # only from inside an Azure virtual machine, with the VM's configuration.
+    ipaddress.IPv4Network("168.63.129.16/32"),
     ipaddress.IPv4Network("192.0.0.0/24"),
     ipaddress.IPv4Network("224.0.0.0/4"),
     ipaddress.IPv4Network("240.0.0.0/4"),

@@ -361,6 +361,9 @@ class TestRemoteSourcesGoThroughTheSsrfGuard:
         captured: dict[str, Any] = {}
 
         def _handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/a.txt":
+                # Redirects are followed, one checked hop at a time.
+                return httpx.Response(302, headers={"location": "/b.txt"})
             return httpx.Response(
                 200, headers={"content-type": "text/plain"}, content=b"hello world"
             )
@@ -375,7 +378,6 @@ class TestRemoteSourcesGoThroughTheSsrfGuard:
 
         out = _text(await MarkItDownTool().run(uri="https://docs.example.com/a.txt"))
         assert "hello world" in out
-        assert captured["follow_redirects"] is True
         assert "transport" not in captured  # the factory's own SSRF transport
 
     async def test_oversized_download_is_refused(
