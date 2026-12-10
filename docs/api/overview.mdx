@@ -31,7 +31,7 @@ curl -H "Authorization: Bearer fim_your_api_key_here" \
 
 ### Using JWT Token
 
-The SSE streaming endpoints (`/api/react`, `/api/dag` and `/api/auto`) read the token from the request body, not from the `Authorization` header. The value can be a JWT access token or an API key:
+The SSE streaming endpoints (`/api/react`, `/api/dag` and `/api/auto`) read the token from the request body (`token`) or, when the body has none, from the `Authorization: Bearer` header. The value can be a JWT access token or an API key:
 
 ```json
 {
@@ -312,7 +312,7 @@ Common error codes and their meanings:
 
 | `error_code` | HTTP Status | Meaning |
 |-----------|-------------|---------|
-| `authentication_required` | 401 | A streaming endpoint was called without a token in the body |
+| `authentication_required` | 401 | A streaming endpoint was called without a token in the body or the `Authorization` header |
 | `token_expired` / `invalid_token` | 401 | The JWT in a streaming request has expired or is malformed |
 | `invalid_credentials` | 401 | Wrong email or password at sign-in |
 | `api_key_scope_denied` | 403 | The API key's scopes do not allow this request |

@@ -5403,7 +5403,7 @@ async def _dag_turn_metered(
     q = body.q
     conversation_id = body.conversation_id
     agent_id = body.agent_id
-    token = body.token
+    token = body.token or _bearer_token(request)
     image_ids = body.image_ids
     dag_user_metadata_str = body.user_metadata
     dag_doc_mode = body.doc_mode
@@ -6781,7 +6781,7 @@ async def auto_endpoint(
         JSON request body containing the query and optional parameters.
     """
     q = body.q
-    token = body.token
+    token = body.token or _bearer_token(request)
 
     # -- Pre-stream: resolve auth to get fast_llm for classification --------
     principal, system_instructions, preferred_language, user_timezone = await _resolve_user(
