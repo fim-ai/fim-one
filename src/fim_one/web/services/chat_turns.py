@@ -325,158 +325,6 @@ async def _lock_admission(db: Any, conversation_id: str, user_id: str | None) ->
         await db.execute(text("UPDATE chat_turn_runs SET status = status WHERE 1 = 0"))
 
 
-def _running_invokes(db: Any, user_id: str) -> Any:
-    """Count the user's running turns asked for through a published entry and
-    tied to their connection. Records whose process is gone do not count: the
-    sweep has yet to close them."""
-    from sqlalchemy import func, select
-
-    from fim_one.db.models import ChatTurnRun
-
-    return (
-        select(func.count())
-        .select_from(ChatTurnRun)
-        .where(
-            ChatTurnRun.user_id == user_id,
-            ChatTurnRun.status == STATUS_RUNNING,
-            ChatTurnRun.keep_running.is_(False),
-            ChatTurnRun.entry.is_not(None),
-            func.coalesce(ChatTurnRun.heartbeat_at, ChatTurnRun.started_at)
-            >= db_seconds_ago(_dialect(db), STALE_SECONDS),
-        )
-    )
-
-
-def _running_background(user_id: str) -> Any:
-    """Count the user's running turns that keep running."""
-    from sqlalchemy import func, select
-
-    from fim_one.db.models import ChatTurnRun
-
-    return (
-        select(func.count())
-        .select_from(ChatTurnRun)
-        .where(
-            ChatTurnRun.user_id == user_id,
-            ChatTurnRun.status == STATUS_RUNNING,
-            ChatTurnRun.keep_running.is_(True),
-        )
-    )
-
-
-def _blocking_turns(conversation_id: str, keep_running: bool) -> list[Any]:
-    """The running turns of the conversation that do not allow a new one.
-
-    A turn that keeps running is alone in its conversation; two turns tied
-    to their clients may run side by side, as before.
-    """
-    from fim_one.db.models import ChatTurnRun
-
-    blocking: list[Any] = [
-        ChatTurnRun.conversation_id == conversation_id,
-        ChatTurnRun.status == STATUS_RUNNING,
-    ]
-    if not keep_running:
-        blocking.append(ChatTurnRun.keep_running.is_(True))
-    return blocking
-
-
-def _too_many_invokes(running: int) -> AppError:
-    return AppError(
-        "too_many_concurrent_invokes",
-        status_code=429,
-        detail=(
-            f"{running} of your calls are already running. Wait for "
-            "one to finish, or submit the call with /invoke/async."
-        ),
-        detail_args={"limit": MAX_INVOKES_PER_USER},
-        headers={"Retry-After": "5"},
-    )
-
-
-def _too_many_background(running: int) -> AppError:
-    return AppError(
-        "too_many_background_turns",
-        status_code=429,
-        detail=(
-            f"{running} of your turns are already running in the "
-            "background. Wait for one to finish or stop one."
-        ),
-        detail_args={"limit": MAX_KEEP_RUNNING_PER_USER},
-    )
-
-
-def _turn_already_running() -> AppError:
-    return AppError(
-        "turn_already_running",
-        status_code=409,
-        detail="A turn is already running in this conversation. Wait for it or stop it.",
-    )
-
-
-async def refuse_early(
-    *,
-    user_id: str,
-    conversation_id: str | None,
-    keep_running: bool,
-    entry: str | None,
-) -> None:
-    """Refuse now a turn that :func:`open_turn` would refuse anyway.
-
-    A look without the admission's lock, for an entry that does work before
-    the turn is admitted (it makes a conversation for the call, it asks a
-    model how to route or classify the message): a call past one of the
-    user's limits, or into a conversation whose running turn does not allow
-    it, is answered with the same error before any of that is done.
-
-    :func:`open_turn` still decides. Two calls can pass here together and
-    one of them be refused there; a running turn whose process is gone is
-    not counted here, so that the admission can close its record and go on.
-    When the look itself fails, nothing is refused.
-    """
-    from sqlalchemy import func, select
-
-    from fim_one.db import create_session
-    from fim_one.db.models import ChatTurnRun
-
-    invoked = entry is not None and not keep_running
-    refusal: AppError | None = None
-    try:
-        async with create_session() as db:
-            if invoked:
-                running = (await db.execute(_running_invokes(db, user_id))).scalar_one()
-                if running >= MAX_INVOKES_PER_USER:
-                    refusal = _too_many_invokes(running)
-            if refusal is None and keep_running:
-                running = (await db.execute(_running_background(user_id))).scalar_one()
-                if running >= MAX_KEEP_RUNNING_PER_USER:
-                    refusal = _too_many_background(running)
-            if refusal is None and conversation_id is not None:
-                alive = func.coalesce(
-                    ChatTurnRun.heartbeat_at, ChatTurnRun.started_at
-                ) >= db_seconds_ago(_dialect(db), STALE_SECONDS)
-                blocked = (
-                    await db.execute(
-                        select(ChatTurnRun.turn_id)
-                        .where(*_blocking_turns(conversation_id, keep_running), alive)
-                        .limit(1)
-                    )
-                ).scalar_one_or_none() is not None
-                if blocked:
-                    refusal = _turn_already_running()
-    except Exception:
-        if cancel_requested():
-            raise
-        logger.warning(
-            "Could not look at the running turns of user %s; the admission decides",
-            user_id,
-            exc_info=True,
-        )
-        return
-    if refusal is not None:
-        raise refusal
-
-
 async def open_turn(
     *,
     conversation_id: str,
@@ -549,7 +397,7 @@ async def _admit(
     entry: str | None = None,
 ) -> TurnHandle | None:
     """The body of :func:`open_turn`."""
-    from sqlalchemy import insert, select
+    from sqlalchemy import func, insert, select
     from sqlalchemy.exc import IntegrityError
 
     from fim_one.db import create_session
@@ -573,16 +421,65 @@ async def _admit(
                     db, conversation_id, user_id if keep_running or invoked else None
                 )
                 if invoked:
-                    running = (await db.execute(_running_invokes(db, user_id))).scalar_one()
+                    # Records whose process is gone do not count: the sweep
+                    # has yet to close them.
+                    running = (
+                        await db.execute(
+                            select(func.count())
+                            .select_from(ChatTurnRun)
+                            .where(
+                                ChatTurnRun.user_id == user_id,
+                                ChatTurnRun.status == STATUS_RUNNING,
+                                ChatTurnRun.keep_running.is_(False),
+                                ChatTurnRun.entry.is_not(None),
+                                func.coalesce(ChatTurnRun.heartbeat_at, ChatTurnRun.started_at)
+                                >= db_seconds_ago(_dialect(db), STALE_SECONDS),
+                            )
+                        )
+                    ).scalar_one()
                     if running >= MAX_INVOKES_PER_USER:
                         await db.rollback()
-                        raise _too_many_invokes(running)
+                        raise AppError(
+                            "too_many_concurrent_invokes",
+                            status_code=429,
+                            detail=(
+                                f"{running} of your calls are already running. Wait for "
+                                "one to finish, or submit the call with /invoke/async."
+                            ),
+                            detail_args={"limit": MAX_INVOKES_PER_USER},
+                            headers={"Retry-After": "5"},
+                        )
                 if keep_running:
-                    running = (await db.execute(_running_background(user_id))).scalar_one()
+                    running = (
+                        await db.execute(
+                            select(func.count())
+                            .select_from(ChatTurnRun)
+                            .where(
+                                ChatTurnRun.user_id == user_id,
+                                ChatTurnRun.status == STATUS_RUNNING,
+                                ChatTurnRun.keep_running.is_(True),
+                            )
+                        )
+                    ).scalar_one()
                     if running >= MAX_KEEP_RUNNING_PER_USER:
                         await db.rollback()
-                        raise _too_many_background(running)
-                blocking = _blocking_turns(conversation_id, keep_running)
+                        raise AppError(
+                            "too_many_background_turns",
+                            status_code=429,
+                            detail=(
+                                f"{running} of your turns are already running in the "
+                                "background. Wait for one to finish or stop one."
+                            ),
+                            detail_args={"limit": MAX_KEEP_RUNNING_PER_USER},
+                        )
+                # A turn that keeps running is alone in its conversation; two
+                # turns tied to their clients may run side by side, as before.
+                blocking = [
+                    ChatTurnRun.conversation_id == conversation_id,
+                    ChatTurnRun.status == STATUS_RUNNING,
+                ]
+                if not keep_running:
+                    blocking.append(ChatTurnRun.keep_running.is_(True))
                 blocked = (
                     await db.execute(select(ChatTurnRun.turn_id).where(*blocking).limit(1))
                 ).scalar_one_or_none() is not None
@@ -632,7 +529,11 @@ async def _admit(
             exc_info=True,
         )
         return None
-    raise _turn_already_running()
+    raise AppError(
+        "turn_already_running",
+        status_code=409,
+        detail="A turn is already running in this conversation. Wait for it or stop it.",
+    )
 
 
 # ---------------------------------------------------------------------------

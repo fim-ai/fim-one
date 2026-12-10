@@ -25,7 +25,7 @@ from fim_one.db.models import ApiKey, ChatTurnRun, Conversation, SystemSetting, 
 from fim_one.db.models.usage_ledger import UsageLedger
 from fim_one.db.models.sensitive_word import SensitiveWord
 from fim_one.db.models.workflow import Workflow, WorkflowRun
-from fim_one.web.services import chat_turns
+from fim_one.web.services import chat_turns, published_runs
 
 from .held_request import HeldRequest
 from .test_chat_turns import alice, until, usage  # noqa: F401
@@ -332,7 +332,7 @@ class TestTheLimitOfCallsAtOnce:
             async def _passes(**_kwargs: Any) -> None:
                 return None
 
-            monkeypatch.setattr(chat_turns, "refuse_early", _passes)
+            monkeypatch.setattr(published_runs, "_refuse_early", _passes)
             refused = await usage.call(
                 "POST", invoke, json={"input": "again"}, headers=key, expect=429
             )
