@@ -45,6 +45,7 @@
   "forbidden": "Forbidden.",
   "token_quota_exceeded": "Token quota exceeded.",
   "subscription_required": "A paid subscription is required to use models.",
+  "org_token_creator_inactive": "The member who created this organization token no longer has an active account. Delete the token and create a new one.",
   "quota_unavailable": "Your plan and token quota could not be checked. Try again shortly.",
   "billing_plan_is_default": "The included default plan cannot be disabled or deleted. Switch the access model instead.",
   "invalid_access_model": "Invalid access model.",

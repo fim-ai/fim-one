@@ -19,6 +19,7 @@ __all__ = [
     "HOST_NOT_PERMITTED",
     "MCP_SERVER_ADDRESS_PRIVATE",
     "OAUTH_AUTHORIZATION_REQUIRED",
+    "ORG_TOKEN_CREATOR_INACTIVE",
     "OWNER_ONLY",
     "QUOTA_UNAVAILABLE",
     "RESOURCE_INACTIVE",
@@ -52,6 +53,9 @@ AGENT_MODEL_ENDPOINT_PRIVATE = "agent_model_endpoint_private"
 SUBSCRIPTION_REQUIRED = "subscription_required"
 TOKEN_QUOTA_EXCEEDED = "token_quota_exceeded"
 QUOTA_UNAVAILABLE = "quota_unavailable"
+# An organization token spends its creator's quota; the creator was deleted
+# or is switched off.
+ORG_TOKEN_CREATOR_INACTIVE = "org_token_creator_inactive"
 WORKFLOW_OWNER_INACTIVE = "workflow_owner_inactive"
 # The host system that embeds the chat did not allow its user this resource.
 HOST_NOT_PERMITTED = "host_not_permitted"

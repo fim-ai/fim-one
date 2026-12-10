@@ -618,9 +618,11 @@ class TestCalling:
         assert resp.status_code == 401
         assert wrong not in resp.text and created["secret"] not in resp.text
 
-    async def test_the_creator_leaving_or_being_disabled_changes_nothing(
+    async def test_the_token_outlives_its_creator(
         self, client: AsyncClient, world: World
     ) -> None:
+        """It stays, signs in and reads; turns need the creator's quota
+        (``tests/usage/test_org_token_quota.py``)."""
         creator, creator_h = await _user()
         await _member(world.org, creator, role="admin")
         created = await _create(client, world, by=creator_h)

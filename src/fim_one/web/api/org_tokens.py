@@ -44,6 +44,7 @@ from fim_one.web.org_tokens import (
 )
 from fim_one.web.schemas.common import ApiResponse
 from fim_one.web.services.default_plan import get_default_plan_id
+from fim_one.web.services.quota_backend import ORG_TOKEN_ACCOUNT_KEY
 from fim_one.web.services.user_deletion import purge_user_data
 
 router = APIRouter(prefix="/api/org-tokens", tags=["org-tokens"])
@@ -564,7 +565,12 @@ async def create_org_token(
         current_user,
         actions.ORG_TOKEN_CREATE,
         token,
-        changes=diff_changes(None, _audited(token, unit_id)),
+        # The account is named here because the quota check reads it back:
+        # what the token consumes counts against its creator, also once
+        # the token and its account are deleted (``quota_backend``).
+        changes=diff_changes(
+            None, {**_audited(token, unit_id), ORG_TOKEN_ACCOUNT_KEY: account.id}
+        ),
     )
     await db.commit()
     await db.refresh(token)
