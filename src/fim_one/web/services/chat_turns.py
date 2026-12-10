@@ -84,6 +84,7 @@ __all__ = [
     "TurnHandle",
     "active_turn",
     "claim_unrecorded_turn",
+    "ReservedTurn",
     "release_reserved_turn",
     "reserve_turn",
     "local_turn",
@@ -456,22 +457,38 @@ async def _recorded_turns(accounts: tuple[str, ...]) -> int:
 # a model before its record exists (the domain of the question, Auto
 # mode's routing), so its place is held from before that call. A place
 # nobody took or gave back is forgotten after :data:`RESERVED_SECONDS`.
-_RESERVED: dict[str, list[float]] = {}
 RESERVED_SECONDS = 60.0
 
 
+@dataclass(eq=False)
+class ReservedTurn:
+    """One place held with :func:`reserve_turn`: whose pool, and since when.
+
+    Compared by identity: a release gives up this place and no other, so a
+    request whose own place was forgotten (its preparation took longer than
+    :data:`RESERVED_SECONDS`) does not give up the place of another request
+    of the same pool.
+    """
+
+    key: str
+    at: float
+
+
+_RESERVED: dict[str, list[ReservedTurn]] = {}
+
+
 def _reserved_turns(key: str) -> int:
-    stamps = _RESERVED.get(key)
-    if not stamps:
+    places = _RESERVED.get(key)
+    if not places:
         return 0
     horizon = time.monotonic() - RESERVED_SECONDS
-    stamps[:] = [stamp for stamp in stamps if stamp > horizon]
-    if not stamps:
+    places[:] = [place for place in places if place.at > horizon]
+    if not places:
         del _RESERVED[key]
-    return len(stamps)
+    return len(places)
 
 
-async def reserve_turn(user_id: str) -> str | None:
+async def reserve_turn(user_id: str) -> ReservedTurn | None:
     """Hold a place for a turn of *user_id* that is about to be prepared.
 
     Called by the chat endpoints before the turn's first model call.
@@ -490,17 +507,25 @@ async def reserve_turn(user_id: str) -> str | None:
     running = recorded + unrecorded_turns(pool.key) + _reserved_turns(pool.key)
     if running >= pool.limit:
         raise _too_many_turns(running, pool.limit)
-    _RESERVED.setdefault(pool.key, []).append(time.monotonic())
-    return pool.key
+    place = ReservedTurn(key=pool.key, at=time.monotonic())
+    _RESERVED.setdefault(pool.key, []).append(place)
+    return place
 
 
-def release_reserved_turn(key: str | None) -> None:
-    """Give up one place held with :func:`reserve_turn` (none held: nothing)."""
-    stamps = _RESERVED.get(key) if key is not None else None
-    if stamps and key is not None:
-        stamps.pop(0)
-        if not stamps:
-            del _RESERVED[key]
+def release_reserved_turn(place: ReservedTurn | None) -> None:
+    """Give up the place :func:`reserve_turn` returned (none held: nothing).
+
+    Only that place: one that was already forgotten, or given up before,
+    releases nothing.
+    """
+    if place is None:
+        return
+    places = _RESERVED.get(place.key)
+    if not places:
+        return
+    places[:] = [held for held in places if held is not place]
+    if not places:
+        del _RESERVED[place.key]
 
 
 async def claim_unrecorded_turn(user_id: str) -> Callable[[], None]:

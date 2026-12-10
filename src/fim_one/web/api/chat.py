@@ -1600,7 +1600,7 @@ async def _admit_turn(
 # The place among a user's turns at once that this request holds, from
 # ``_admit_turn`` until ``_turn_response`` admits the turn or the request
 # fails before that (``chat_turns.reserve_turn``).
-_held_place: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+_held_place: contextvars.ContextVar[chat_turns.ReservedTurn | None] = contextvars.ContextVar(
     "fim_one_chat_held_place", default=None
 )
 
