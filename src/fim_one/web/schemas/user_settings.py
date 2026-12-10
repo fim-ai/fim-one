@@ -119,6 +119,11 @@ class ConnectorCredentialInfo(BaseModel):
     resource_type: str = "connector"
     resource_id: str
     status: str = "configured"
+    # False when the resource is no longer visible to the user: the name is
+    # then a placeholder, and the credential can only be deleted.
+    available: bool = True
+    # True when the row includes an OAuth token the user authorized.
+    oauth: bool = False
     created_at: str | None = None
     updated_at: str | None = None
 
@@ -129,6 +134,11 @@ class McpCredentialInfo(BaseModel):
     resource_type: str = "mcp"
     resource_id: str
     status: str = "configured"
+    # False when the resource is no longer visible to the user: the name is
+    # then a placeholder, and the credential can only be deleted.
+    available: bool = True
+    # True when the row includes an OAuth token the user authorized.
+    oauth: bool = False
     created_at: str | None = None
     updated_at: str | None = None
 

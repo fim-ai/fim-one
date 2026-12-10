@@ -21,11 +21,16 @@ if TYPE_CHECKING:
     from .credentials import CredentialSource
     from .principal import CallContext
 
-__all__ = ["RecordKind", "call_recorder"]
+__all__ = ["CONNECT_ACTION_NAME", "RecordKind", "call_recorder"]
 
 logger = logging.getLogger(__name__)
 
 RecordKind = Literal["connector", "database", "mcp", "http"]
+
+# The action a failed connection to an MCP server is recorded under
+# (``toolset``). Such a record is not a call of a tool: it has its own alert
+# (``mcp_unreachable``) and does not count in the ``call_failures`` streak.
+CONNECT_ACTION_NAME = "(connect)"
 
 
 def _where_it_went(url: Any) -> Any:
@@ -80,7 +85,10 @@ def call_recorder(
     own. *credential_source* is whose credential the calls go out with; a
     tool that serves several resources passes a mapping keyed by resource id
     (connector id or MCP server id). A record that cannot be written is
-    logged and dropped: it never fails the call it describes.
+    logged and dropped: it never fails the call it describes. A failed
+    call passed with ``alert_on_failure=False`` (a server that could not be
+    connected, which has an alert of its own) does not count towards
+    ``call_failures``.
     """
     user_id = ctx.principal.user_id or None
     org_id = ctx.binding.org_id if ctx.binding is not None else None
@@ -130,7 +138,7 @@ def call_recorder(
                     )
                 )
                 await session.commit()
-                if not call.get("success", False):
+                if not call.get("success", False) and call.get("alert_on_failure", True):
                     await _alert_on_repeated_failures(
                         session,
                         kind=kind,
@@ -187,7 +195,7 @@ async def _alert_on_repeated_failures(
         recent = (
             await session.scalars(
                 select(ConnectorCallLog.success)
-                .where(column == resource_id)
+                .where(column == resource_id, ConnectorCallLog.action_name != CONNECT_ACTION_NAME)
                 .order_by(ConnectorCallLog.created_at.desc())
                 .limit(CONSECUTIVE_CALL_FAILURES)
             )

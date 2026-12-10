@@ -9,10 +9,12 @@ from __future__ import annotations
 import hashlib
 import math
 import secrets
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
-from sqlalchemy import and_, func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.core.audit import actions
@@ -36,6 +38,7 @@ from fim_one.db.models import (
 from fim_one.db.models.agent import Agent
 from fim_one.db.models.connector import Connector
 from fim_one.db.models.mcp_server import MCPServer
+from fim_one.db.models.oauth_token import OAuthToken
 from fim_one.web.services.quota_enforcer import get_user_quota_by_id
 from fim_one.web.services import quota_backend
 from fim_one.web.schemas.user_settings import (
@@ -336,62 +339,229 @@ async def revoke_all_sessions(
 # ---------------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class _CredentialKind:
+    """One kind of resource a personal credential is kept for."""
+
+    resource: Any  # Connector or MCPServer
+    visibility: str  # a ResourceKind value
+    credential: Any  # ConnectorCredential or MCPServerCredential
+    credential_resource: Any  # the credential's column naming the resource
+    oauth_type: str  # OAuthToken.resource_type
+    delete_action: str
+    target_type: str
+
+
+_CREDENTIAL_KINDS: dict[str, _CredentialKind] = {
+    "connector": _CredentialKind(
+        Connector,
+        "connector",
+        ConnectorCredential,
+        ConnectorCredential.connector_id,
+        "connector",
+        actions.CONNECTOR_CREDENTIAL_DELETE,
+        "connector",
+    ),
+    "mcp": _CredentialKind(
+        MCPServer,
+        "mcp_server",
+        MCPServerCredential,
+        MCPServerCredential.server_id,
+        "mcp_server",
+        actions.MCP_SERVER_CREDENTIAL_DELETE,
+        "mcp_server",
+    ),
+}
+
+
+async def _visible_names(
+    db: AsyncSession, kind: _CredentialKind, user_id: str, resource_ids: set[str]
+) -> dict[str, tuple[str, str | None]]:
+    """``{resource id: (name, org id)}`` for those of *resource_ids* *user_id* can see."""
+    from fim_one.core.assembly.visibility import ResourceKind, visible_clause_for
+
+    if not resource_ids:
+        return {}
+    visible = await visible_clause_for(db, ResourceKind(kind.visibility), user_id)
+    rows = await db.execute(
+        select(kind.resource.id, kind.resource.name, kind.resource.org_id).where(
+            kind.resource.id.in_(resource_ids), visible
+        )
+    )
+    return {rid: (name, org_id) for rid, name, org_id in rows.all()}
+
+
+async def _my_credentials(
+    db: AsyncSession, kind: _CredentialKind, user_id: str, unknown: str
+) -> list[dict[str, Any]]:
+    """The user's credentials of *kind*: saved values and OAuth tokens, one row per resource.
+
+    A row's id is the saved credential's when there is one, else the OAuth
+    token's; deleting it removes both (``delete_my_credential``).
+    """
+    saved = (
+        (await db.execute(select(kind.credential).where(kind.credential.user_id == user_id)))
+        .scalars()
+        .all()
+    )
+    tokens = (
+        (
+            await db.execute(
+                select(OAuthToken).where(
+                    OAuthToken.user_id == user_id,
+                    OAuthToken.resource_type == kind.oauth_type,
+                    # A flow that never finished holds no token.
+                    or_(
+                        OAuthToken.access_token.isnot(None),
+                        OAuthToken.refresh_token.isnot(None),
+                    ),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    by_resource: dict[str, dict[str, Any]] = {}
+    for row in saved:
+        rid = getattr(row, kind.credential_resource.key)
+        by_resource[rid] = {"id": row.id, "resource_id": rid, "oauth": False, "row": row}
+    for token in tokens:
+        entry = by_resource.setdefault(
+            token.resource_id, {"id": token.id, "resource_id": token.resource_id, "row": token}
+        )
+        entry["oauth"] = True
+    names = await _visible_names(db, kind, user_id, set(by_resource))
+    out = []
+    for rid, entry in by_resource.items():
+        row = entry["row"]
+        found = names.get(rid)
+        out.append(
+            {
+                "id": entry["id"],
+                # A resource the user can no longer see is not named.
+                "name": found[0] if found is not None else unknown,
+                "resource_id": rid,
+                "available": found is not None,
+                "oauth": entry["oauth"],
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+                "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+            }
+        )
+    return out
+
+
 @router.get("/credentials", response_model=CredentialsResponse)
 async def list_my_credentials(
     current_user: User = Depends(get_current_user),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> CredentialsResponse:
-    """List the user's connector and MCP server credentials (no secrets)."""
-    # A credential can outlive the user's access to what it is for (the
-    # resource was unpublished, moved to another organization, the user
-    # left): it is still listed, so that it can be removed, without the
-    # name of a resource the user can no longer see.
-    from fim_one.core.assembly.visibility import ResourceKind, visible_clause_for
+    """List the user's connector and MCP server credentials (no secrets).
 
-    connector_visible = await visible_clause_for(db, ResourceKind.CONNECTOR, current_user.id)
-    cc_result = await db.execute(
-        select(ConnectorCredential, Connector.name)
-        .outerjoin(
-            Connector,
-            and_(ConnectorCredential.connector_id == Connector.id, connector_visible),
-        )
-        .where(ConnectorCredential.user_id == current_user.id)
+    Saved values and OAuth tokens alike. A credential can outlive the
+    user's access to what it is for (the resource was unpublished, moved to
+    another organization, the user left): it is still listed, so that it
+    can be removed, without the name of a resource the user can no longer
+    see.
+    """
+    connectors = await _my_credentials(
+        db, _CREDENTIAL_KINDS["connector"], current_user.id, "Unknown Connector"
     )
-    cc_rows = cc_result.all()
-
-    server_visible = await visible_clause_for(db, ResourceKind.MCP_SERVER, current_user.id)
-    mcp_result = await db.execute(
-        select(MCPServerCredential, MCPServer.name)
-        .outerjoin(
-            MCPServer,
-            and_(MCPServerCredential.server_id == MCPServer.id, server_visible),
-        )
-        .where(MCPServerCredential.user_id == current_user.id)
+    servers = await _my_credentials(
+        db, _CREDENTIAL_KINDS["mcp"], current_user.id, "Unknown MCP Server"
     )
-    mcp_rows = mcp_result.all()
-
     return CredentialsResponse(
-        connector_credentials=[
-            ConnectorCredentialInfo(
-                id=c.id,
-                name=name or "Unknown Connector",
-                resource_id=c.connector_id,
-                created_at=c.created_at.isoformat() if c.created_at else None,
-                updated_at=c.updated_at.isoformat() if c.updated_at else None,
-            )
-            for c, name in cc_rows
-        ],
-        mcp_credentials=[
-            McpCredentialInfo(
-                id=m.id,
-                name=name or "Unknown MCP Server",
-                resource_id=m.server_id,
-                created_at=m.created_at.isoformat() if m.created_at else None,
-                updated_at=m.updated_at.isoformat() if m.updated_at else None,
-            )
-            for m, name in mcp_rows
-        ],
+        connector_credentials=[ConnectorCredentialInfo(**item) for item in connectors],
+        mcp_credentials=[McpCredentialInfo(**item) for item in servers],
     )
+
+
+@router.delete("/credentials/{kind}/{credential_id}")
+async def delete_my_credential(
+    kind: str,
+    credential_id: str,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> dict[str, bool]:
+    """Delete one of the user's own personal credentials for a resource.
+
+    *kind* is ``connector`` or ``mcp``; *credential_id* is a row id of
+    ``GET /credentials``: a saved credential's or an OAuth token's. Both the
+    saved credential and the OAuth token the user holds for that resource
+    are removed. The rows are authorized by who owns them, not by whether
+    the resource is still visible: a credential kept for a connector or MCP
+    server the user can no longer reach must still be removable. The OAuth
+    token is forgotten here, not revoked at the provider. When the resource
+    is not visible to the user, the audit records carry its id only, never
+    its name or organization.
+    """
+    spec = _CREDENTIAL_KINDS.get(kind)
+    if spec is None:
+        raise AppError("credential_not_found", status_code=404)
+    saved = (
+        await db.execute(
+            select(spec.credential).where(
+                spec.credential.id == credential_id,
+                spec.credential.user_id == current_user.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if saved is not None:
+        resource_id: str = getattr(saved, spec.credential_resource.key)
+    else:
+        token_row = (
+            await db.execute(
+                select(OAuthToken).where(
+                    OAuthToken.id == credential_id,
+                    OAuthToken.user_id == current_user.id,
+                    OAuthToken.resource_type == spec.oauth_type,
+                )
+            )
+        ).scalar_one_or_none()
+        if token_row is None:
+            raise AppError("credential_not_found", status_code=404)
+        resource_id = token_row.resource_id
+    token = (
+        await db.execute(
+            select(OAuthToken).where(
+                OAuthToken.user_id == current_user.id,
+                OAuthToken.resource_type == spec.oauth_type,
+                OAuthToken.resource_id == resource_id,
+            )
+        )
+    ).scalar_one_or_none()
+
+    found = (await _visible_names(db, spec, current_user.id, {resource_id})).get(resource_id)
+    # Only a resource the user can still see names its organization and
+    # itself in the record.
+    org_id = found[1] if found is not None else None
+    label = found[0] if found is not None else None
+    if saved is not None:
+        await db.delete(saved)
+        await audit.record(
+            spec.delete_action,
+            actor=audit.actor_of(current_user),
+            target_type=spec.target_type,
+            target_id=resource_id,
+            org_id=org_id,
+            target_label=label,
+            db=db,
+        )
+    if token is not None:
+        had = bool(token.access_token or token.refresh_token)
+        await db.delete(token)
+        if had:
+            await audit.record(
+                actions.OAUTH_REVOKE,
+                actor=audit.actor_of(current_user),
+                target_type=spec.target_type,
+                target_id=resource_id,
+                detail="forgotten locally",
+                org_id=org_id,
+                target_label=label,
+                db=db,
+            )
+    await db.commit()
+    return {"deleted": True}
 
 
 # ---------------------------------------------------------------------------

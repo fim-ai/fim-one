@@ -6,6 +6,7 @@ import logging
 import re
 import time
 from collections.abc import Awaitable, Callable, Coroutine
+from dataclasses import dataclass
 from typing import Any
 
 from fim_one.core.assembly.mcp_address import strip_url_secrets
@@ -23,8 +24,34 @@ class MCPCallError(RuntimeError):
     with that part cut.
     """
 
+
+# What the text of an error result starts with.
+ERROR_PREFIX = "[MCP Error] "
+
+
+@dataclass(frozen=True)
+class MCPCallOutcome:
+    """What one call of an MCP tool answered.
+
+    ``text`` is what :meth:`MCPToolAdapter.run` returns (an error result
+    starts with :data:`ERROR_PREFIX`); ``is_error`` is the server's own
+    ``isError`` flag.
+    """
+
+    text: str
+    is_error: bool
+
+    @property
+    def error_text(self) -> str:
+        """The error result's text without :data:`ERROR_PREFIX`."""
+        return self.text.removeprefix(ERROR_PREFIX)
+
+
 # How much of a failed call's output is kept in its record.
 _ERROR_MESSAGE_MAX_CHARS = 500
+# How much longer than a server's own call limit the agent loop waits, so
+# that the SDK's read timeout ends the call first (see ``timeout_seconds``).
+_LOOP_GRACE_SECONDS = 5.0
 
 
 def _sanitize_tool_name(name: str) -> str:
@@ -92,6 +119,20 @@ class MCPToolAdapter(BaseTool):
         usable = isinstance(seconds, (int, float)) and not isinstance(seconds, bool)
         self._timeout_seconds = float(seconds) if usable and seconds and seconds > 0 else None
 
+    @property
+    def timeout_seconds(self) -> float | None:
+        """How long the agent loop waits for one call: the server's own limit.
+
+        Without it the loop's backstop (``REACT_TOOL_TIMEOUT``) applies, and
+        a server limit above the backstop would never be reached. The loop
+        waits a little longer than the SDK's read timeout, so that a call
+        running past the limit fails in the SDK and is recorded as failed,
+        rather than being cancelled from outside first.
+        """
+        if self._timeout_seconds is None:
+            return None
+        return self._timeout_seconds + _LOOP_GRACE_SECONDS
+
     def record_calls(
         self,
         on_call_complete: Callable[..., Awaitable[None]],
@@ -150,7 +191,20 @@ class MCPToolAdapter(BaseTool):
         return self._schema
 
     async def run(self, **kwargs: Any) -> str:
-        """Call the MCP server's ``tools/call`` endpoint and extract text."""
+        """Call the MCP server's ``tools/call`` endpoint and extract text.
+
+        An error result is text too (``[MCP Error] ...``): the model reads
+        it and decides. A caller that must tell the two apart (a workflow
+        step) uses :meth:`call`.
+        """
+        return (await self.call(**kwargs)).text
+
+    async def call(self, **kwargs: Any) -> MCPCallOutcome:
+        """Call the tool; its text and whether the server reported an error (``isError``).
+
+        A call that raises (the server cannot be reached, the call timed
+        out) raises here too. Either way the call is recorded.
+        """
         started = time.monotonic_ns()
         success = False
         error_message: str | None = None
@@ -176,7 +230,7 @@ class MCPToolAdapter(BaseTool):
                 # An error result can quote the address it failed at.
                 output = strip_url_secrets(output) or ""
                 error_message = output[:_ERROR_MESSAGE_MAX_CHARS]
-            return truncate_tool_output(output)
+            return MCPCallOutcome(text=truncate_tool_output(output), is_error=not success)
         except Exception as exc:
             # Whoever called is shown this text (the model, the chat, a
             # workflow step) and may not be the server's owner; the error
@@ -229,7 +283,7 @@ class MCPToolAdapter(BaseTool):
                 parts.append(f"[{item.type}: {len(item.data)} bytes]")
         output = "\n".join(parts)
         if _result_is_error(result):
-            output = f"[MCP Error] {output}"
+            output = f"{ERROR_PREFIX}{output}"
         return output
 
     def __repr__(self) -> str:
