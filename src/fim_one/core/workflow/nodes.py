@@ -1293,10 +1293,13 @@ async def _confirmed(
     asked = context.suspensions.get(node.id)
     if asked is None:
         if context.db_session_factory is None or not context.can_suspend:
+            reason = context.cannot_suspend_reason or (
+                "a single-step test and a workflow run by an agent as a tool cannot "
+                "wait for a person. Run the workflow itself to be asked"
+            )
             return failed(
                 f"Action '{action.name}' requires confirmation, and there is nobody to ask "
-                "here: a single-step test and a workflow run by an agent as a tool cannot "
-                "wait for a person. Run the workflow itself to be asked."
+                f"here: {reason}."
             )
         binding = call_context.binding
         principal = call_context.principal

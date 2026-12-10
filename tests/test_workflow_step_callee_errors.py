@@ -299,3 +299,48 @@ class TestAKnowledgeStepFailsWhenTheSearchFails:
 
         assert result.status == NodeStatus.COMPLETED
         assert await store.get("kb_1.output") == "a chunk"
+
+
+# ---------------------------------------------------------------------------
+# Batch step whose every item fails
+# ---------------------------------------------------------------------------
+
+
+class TestABatchWhoseEveryItemFails:
+    async def test_the_error_says_all_items_failed_and_why(
+        self, factory: async_sessionmaker[AsyncSession]
+    ) -> None:
+        """Each item runs an action that needs a confirmation nobody can give there."""
+        from fim_one.core.workflow.iteration_node import IterationExecutor
+
+        scene = await m.seed_scene(factory, OWNER_SCENE)
+        node = WorkflowNodeDef(
+            id="batch_1",
+            type=NodeType.ITERATION,
+            data={
+                "items": "{{input.rows}}",
+                "on_item_error": "skip",
+                "step": {
+                    "type": "connector",
+                    "data": {
+                        "connector_id": scene.ids["api_bearer"],
+                        "action_id": scene.actions["api_bearer"]["wipe"],
+                        "parameters": {},
+                    },
+                },
+            },
+        )
+        store = VariableStore()
+        await store.set("input.rows", ["a", "b", "c"])
+        context = _context(scene)
+        context.can_suspend = True
+        with m.outside_world(factory) as out:
+            result = await IterationExecutor().execute(node, store, context)
+
+        assert result.status == NodeStatus.FAILED
+        error = result.error or ""
+        assert error.startswith("All 3 items failed.")
+        assert "requires confirmation" in error
+        assert "for each item" in error
+        assert "Run the workflow itself" not in error
+        assert out.http == []
