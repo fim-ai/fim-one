@@ -1434,6 +1434,34 @@ async def _run_bound_query(tool: BaseTool, sql: str, store: VariableStore) -> An
 # model reads these in chat; a step has no reader, so it fails.
 _DATABASE_TOOL_ERRORS = ("[SQL Safety Error]", "[Timeout]", "[Error]")
 
+# How an API connector's tool (``ConnectorToolAdapter.run``) reports a call
+# that did not succeed: an answer of 400 or more, a timeout, a network
+# error or a refusal of its own, the circuit breaker being open. In chat
+# the model reads the text and decides; a step fails, as the HTTP Request
+# step does on a 4xx / 5xx unless its author turned that off.
+_CONNECTOR_TOOL_ERROR = re.compile(r"\[(?:HTTP [45]\d\d|Timeout|Error|CircuitBreaker)\]")
+
+# How much of a callee's error text a failed step keeps.
+STEP_ERROR_MAX_CHARS = 500
+
+
+def _failed_call_text(category: str, output: Any) -> str | None:
+    """*output* when it is a connector or database tool's report of a failed call."""
+    if not isinstance(output, str):
+        return None
+    if category == "database":
+        return output if output.startswith(_DATABASE_TOOL_ERRORS) else None
+    if category == "connector":
+        return output if _CONNECTOR_TOOL_ERROR.match(output) else None
+    return None
+
+
+def _bounded_error(text: str) -> str:
+    """*text* cut to :data:`STEP_ERROR_MAX_CHARS` for the step's record."""
+    if len(text) <= STEP_ERROR_MAX_CHARS:
+        return text
+    return text[: STEP_ERROR_MAX_CHARS - 3] + "..."
+
 
 class KnowledgeRetrievalExecutor:
     """Query the RAG pipeline for relevant knowledge."""
@@ -1467,6 +1495,7 @@ class KnowledgeRetrievalExecutor:
             # the workflow (the same delegation as an agent's bound knowledge
             # bases). One that is not usable fails the step.
             kb_owners: dict[str, str] = {}
+            kb_names: dict[str, str] = {}
             step_context = _step_call_context(node, context)
             # Whose search it is: the principal the run acts for. Documents
             # limited to other people are left out of what the step reads.
@@ -1489,6 +1518,7 @@ class KnowledgeRetrievalExecutor:
                         )
                 # Content lives under the owner's namespace.
                 kb_owners = {kb.id: kb.user_id for kb in decision.usable}
+                kb_names = {kb.id: str(getattr(kb, "name", "") or kb.id) for kb in decision.usable}
                 kb_ids = [kb_id for kb_id in kb_ids if kb_id in kb_owners]
             query_template = node.data.get("query_template", "")
             top_k = node.data.get("top_k", 5)
@@ -1523,7 +1553,21 @@ class KnowledgeRetrievalExecutor:
                             "score": r.score if hasattr(r, "score") else 0,
                         })
                 except Exception as e:
-                    logger.warning("KB search failed for %s: %s", kb_id, e)
+                    # One knowledge base that cannot be searched fails the
+                    # step: an empty result would read as "nothing found".
+                    from fim_one.core.assembly.mcp_address import strip_url_secrets
+
+                    logger.warning("KB search failed for %s: %s", kb_id, type(e).__name__)
+                    detail = strip_url_secrets(f"{type(e).__name__}: {e}") or type(e).__name__
+                    return NodeResult(
+                        node_id=node.id,
+                        status=NodeStatus.FAILED,
+                        error=_bounded_error(
+                            f"Searching knowledge base '{kb_names.get(kb_id, kb_id)}' "
+                            f"failed: {detail}"
+                        ),
+                        duration_ms=_ms_since(t0),
+                    )
 
             # Sort by score descending, limit to top_k
             all_results.sort(key=lambda x: x.get("score", 0), reverse=True)
@@ -1696,15 +1740,13 @@ class ConnectorExecutor:
                     )
             else:
                 output = await adapter.run(**params)
-            if (
-                adapter.category == "database"
-                and isinstance(output, str)
-                and output.startswith(_DATABASE_TOOL_ERRORS)
-            ):
+            if (failed_call := _failed_call_text(adapter.category, output)) is not None:
+                # The step fails, so its retries and error strategy apply;
+                # the answer is not passed on as the step's output.
                 return NodeResult(
                     node_id=node.id,
                     status=NodeStatus.FAILED,
-                    error=output,
+                    error=_bounded_error(failed_call),
                     duration_ms=_ms_since(t0),
                 )
             await _store_output(node, store, output)
@@ -2140,7 +2182,24 @@ class MCPExecutor:
                 tool_name,
                 list(params.keys()),
             )
-            output = await target_tool.run(**params)
+            from fim_one.core.mcp.adapter import MCPToolAdapter
+
+            if isinstance(target_tool, MCPToolAdapter):
+                outcome = await target_tool.call(**params)
+                if outcome.is_error:
+                    # The server answered that the call failed: the step
+                    # fails, so its retries and error strategy apply.
+                    return NodeResult(
+                        node_id=node.id,
+                        status=NodeStatus.FAILED,
+                        error=_bounded_error(
+                            f"MCP tool '{tool_name}' returned an error: {outcome.error_text}"
+                        ),
+                        duration_ms=_ms_since(t0),
+                    )
+                output = outcome.text
+            else:
+                output = await target_tool.run(**params)
 
             # Store output
             await _store_output(node, store, output)
