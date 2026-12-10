@@ -16,6 +16,7 @@ import {
   Calendar, Bell, Scan, Webhook, Package, Store, Receipt, CreditCard, Repeat2, Server,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { parseEnumParam } from "@/lib/url-filters"
 import { useAuth } from "@/contexts/auth-context"
 import { usePageTitle } from "@/hooks/use-page-title"
 import { AdminOverview } from "@/components/admin/admin-overview"
@@ -145,8 +146,6 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ]
 
-// Flatten for type safety
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const ALL_TAB_KEYS = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.key))
 type TabKey = (typeof ALL_TAB_KEYS)[number]
 
@@ -156,7 +155,9 @@ function AdminPanelContent() {
   const searchParams = useSearchParams()
   const t = useTranslations("admin")
 
-  const activeTab = (searchParams.get("tab") as TabKey) || "overview"
+  // A tab key this page does not know (a mistyped or outdated link) shows
+  // the overview rather than an empty panel.
+  const activeTab: TabKey = parseEnumParam(searchParams.get("tab"), ALL_TAB_KEYS, "overview")
 
   // Admin Billing nav group is gated on the system-level
   // ``billing_enabled`` flag — hidden by default so private deployments
