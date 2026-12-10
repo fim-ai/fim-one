@@ -315,3 +315,42 @@ class TestACallersOwnCredential:
         (record,) = await _records(factory)
         assert record.success is False
 
+
+class TestTheCallFailureStreak:
+    async def test_connection_failures_do_not_count_in_it(
+        self,
+        factory: async_sessionmaker[AsyncSession],
+        raised: list[tuple[str, dict[str, Any]]],
+    ) -> None:
+        from fim_one.core.assembly.calls import call_recorder
+
+        await _server(factory)
+        for _ in range(alerts.CONSECUTIVE_CALL_FAILURES):
+            toolset._connect_failure_recorded.clear()
+            await _open(factory, _DownClient)
+        raised.clear()
+
+        # One failed tool call after the outage: a streak of one, not N + 1.
+        record = call_recorder(_ctx(), kind="mcp")
+        await record(
+            mcp_server_id=SERVER,
+            connector_name="search",
+            action_name="echo",
+            request_method="MCP",
+            request_url="mcp://search/echo",
+            success=False,
+            error_message="boom",
+        )
+        assert [c for c, _ in raised if c == alerts.CALL_FAILURES] == []
+
+        for _ in range(alerts.CONSECUTIVE_CALL_FAILURES - 1):
+            await record(
+                mcp_server_id=SERVER,
+                connector_name="search",
+                action_name="echo",
+                request_method="MCP",
+                request_url="mcp://search/echo",
+                success=False,
+                error_message="boom",
+            )
+        assert [c for c, _ in raised if c == alerts.CALL_FAILURES] == [alerts.CALL_FAILURES]

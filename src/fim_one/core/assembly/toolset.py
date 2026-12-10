@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from fim_one.core.security.mcp import STDIO_MCP_DISABLED
 
-from .calls import call_recorder
+from .calls import CONNECT_ACTION_NAME, call_recorder
 from .credentials import CredentialSource, resolve_credential, resolve_credentials
 from .errors import AssemblyRefusal
 from .mcp_address import error_without_url_secrets, traceback_without_url_secrets
@@ -54,9 +54,6 @@ logger = logging.getLogger(__name__)
 # ``progressive``: one meta-tool for all resources of a kind, with
 # discover / execute subcommands. ``legacy``: one tool per action.
 ToolMode = Literal["progressive", "legacy"]
-
-# The action a failed connection to an MCP server is recorded under.
-CONNECT_ACTION_NAME = "(connect)"
 
 # What a database connector offers: in ``legacy`` mode, one tool for each.
 DATABASE_OPERATIONS = ("list_tables", "describe_table", "query")

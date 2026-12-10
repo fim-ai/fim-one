@@ -21,11 +21,16 @@ if TYPE_CHECKING:
     from .credentials import CredentialSource
     from .principal import CallContext
 
-__all__ = ["RecordKind", "call_recorder"]
+__all__ = ["CONNECT_ACTION_NAME", "RecordKind", "call_recorder"]
 
 logger = logging.getLogger(__name__)
 
 RecordKind = Literal["connector", "database", "mcp", "http"]
+
+# The action a failed connection to an MCP server is recorded under
+# (``toolset``). Such a record is not a call of a tool: it has its own alert
+# (``mcp_unreachable``) and does not count in the ``call_failures`` streak.
+CONNECT_ACTION_NAME = "(connect)"
 
 
 def _where_it_went(url: Any) -> Any:
@@ -190,7 +195,7 @@ async def _alert_on_repeated_failures(
         recent = (
             await session.scalars(
                 select(ConnectorCallLog.success)
-                .where(column == resource_id)
+                .where(column == resource_id, ConnectorCallLog.action_name != CONNECT_ACTION_NAME)
                 .order_by(ConnectorCallLog.created_at.desc())
                 .limit(CONSECUTIVE_CALL_FAILURES)
             )
