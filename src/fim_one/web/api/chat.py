@@ -4031,10 +4031,7 @@ async def _react_turn_metered(
     user_metadata_str = body.user_metadata
     doc_mode = body.doc_mode
 
-    # Sensitive word check — block before starting the agent
     from fim_one.db import create_session as _create_sw_session
-
-    await _refuse_sensitive_words(q)
 
     # -- Pre-stream resolution (before StreamingResponse) -------------------
     principal: Principal | None
@@ -4052,6 +4049,10 @@ async def _react_turn_metered(
         ) = await _resolve_user(token, allow_embed=True, allow_ticket=True)
     if principal is None:
         raise AppError("authentication_required", status_code=401)
+    # Sensitive word check: block before starting the agent, and only once
+    # the caller is known. Asked before, the answer would tell anyone
+    # whether a word is on the administrator's list.
+    await _refuse_sensitive_words(q)
     current_user_id: str = principal.user_id
     if principal.auth is AuthMethod.ORG_TOKEN and body.keep_running:
         # A turn that outlives its request would outlive the token's slot
@@ -5516,16 +5517,13 @@ async def _dag_turn_metered(
     q = body.q
     conversation_id = body.conversation_id
     agent_id = body.agent_id
-    token = body.token
+    token = body.token or _bearer_token(request)
     image_ids = body.image_ids
     dag_user_metadata_str = body.user_metadata
     dag_doc_mode = body.doc_mode
     if body.page_context is not None and admitted is None:
         # Page content reaches the model through the ReAct turn only.
         raise AppError("page_context_unsupported", status_code=422)
-
-    # The same word list as a ReAct turn, before the planner is asked.
-    await _refuse_sensitive_words(q)
 
     # -- Pre-stream resolution ----------------------------------------------
     principal: Principal | None
@@ -5543,6 +5541,9 @@ async def _dag_turn_metered(
         ) = await _resolve_user(token, allow_ticket=True)
     if principal is None:
         raise AppError("authentication_required", status_code=401)
+    # The same word list as a ReAct turn, before the planner is asked and
+    # after the caller is known.
+    await _refuse_sensitive_words(q)
     current_user_id: str = principal.user_id
 
     # Bind the user id to the rate-limiter contextvar (see ReAct handler
@@ -6943,7 +6944,7 @@ async def auto_endpoint(
         JSON request body containing the query and optional parameters.
     """
     q = body.q
-    token = body.token
+    token = body.token or _bearer_token(request)
 
     # -- Pre-stream: resolve auth to get fast_llm for classification --------
     principal, system_instructions, preferred_language, user_timezone = await _resolve_user(

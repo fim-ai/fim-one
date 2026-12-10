@@ -268,7 +268,10 @@ async def invoke_workflow(
     A run that stops at an approval step answers ``waiting``; it goes on
     once the decision is made, and ``GET /api/v1/runs/{run_id}`` reports it.
     The connection is held for the whole run; a client that goes away
-    cancels it. For long runs use ``/invoke/async``.
+    cancels it (no further step starts; the step under way runs to its
+    end). The limits are a workflow run's: the caller's runs at once and
+    per minute, and the run's time limit. The limits of an agent invoke
+    (``PUBLISHED_*``) do not apply. For long runs use ``/invoke/async``.
     """
     caller = await runs.authenticate(request)
     started = await _start_workflow(workflow_id, caller, body.inputs)
