@@ -134,15 +134,69 @@ class TestAConnectorStepFailsWhenItsCallFails:
         # Nothing downstream reads the error as if it were the answer.
         assert await store.get("conn_1.output") is None
 
+    @pytest.mark.parametrize(
+        "body",
+        [
+            '["Error", "ok"]',
+            "[Error] is how this service starts every log line",
+            "[HTTP 500] was the status yesterday",
+            "[Timeout] and [CircuitBreaker] are words in this answer",
+        ],
+    )
     async def test_an_answer_that_worked_still_completes(
+        self, factory: async_sessionmaker[AsyncSession], body: str
+    ) -> None:
+        """Whatever its text: success is the adapter's flag, not a prefix."""
+        scene = await m.seed_scene(factory, OWNER_SCENE)
+        with m.outside_world(factory):
+            result, store = await _run_connector(scene, _status(200, body))
+
+        assert result.status == NodeStatus.COMPLETED
+        assert await store.get("conn_1.output") == body
+
+    async def test_a_long_error_page_is_cut_on_the_step(
         self, factory: async_sessionmaker[AsyncSession]
     ) -> None:
         scene = await m.seed_scene(factory, OWNER_SCENE)
         with m.outside_world(factory):
-            result, store = await _run_connector(scene, _status(200, '["Error", "ok"]'))
+            result, _ = await _run_connector(scene, _status(502, "x" * 5000))
 
-        assert result.status == NodeStatus.COMPLETED
-        assert await store.get("conn_1.output") == '["Error", "ok"]'
+        assert result.status == NodeStatus.FAILED
+        assert (result.error or "").startswith("[HTTP 502] xxx")
+        assert len(result.error or "") == 500
+
+    async def test_an_answer_too_large_to_read_fails_the_step(
+        self, factory: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.core.tool.connector import adapter as adapter_module
+
+        monkeypatch.setattr(adapter_module, "CONNECTOR_RESPONSE_MAX_BYTES", 100)
+        scene = await m.seed_scene(factory, OWNER_SCENE)
+        with m.outside_world(factory):
+            result, _ = await _run_connector(scene, _status(200, "y" * 1000))
+
+        assert result.status == NodeStatus.FAILED
+        assert (result.error or "").startswith("[Error]")
+
+    async def test_an_address_the_policy_refuses_fails_the_step(
+        self, factory: async_sessionmaker[AsyncSession]
+    ) -> None:
+        checked: list[str] = []
+
+        def _refuse(url: str) -> None:
+            # The tool is built (the base address is checked) and then the
+            # request's address is refused, as when DNS changed in between.
+            checked.append(url)
+            if len(checked) > 1:
+                raise ValueError("The address is not allowed")
+
+        scene = await m.seed_scene(factory, OWNER_SCENE)
+        with m.outside_world(factory):
+            with patch("fim_one.core.tool.connector.adapter.validate_url", _refuse):
+                result, _ = await _run_connector(scene, _status(200, "ok"))
+
+        assert result.status == NodeStatus.FAILED
+        assert result.error == "[Error] The address is not allowed"
 
     async def test_the_circuit_breaker_refusal_fails_the_step(
         self, factory: async_sessionmaker[AsyncSession]

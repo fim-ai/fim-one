@@ -1437,25 +1437,36 @@ async def _run_bound_query(tool: BaseTool, sql: str, store: VariableStore) -> An
 # model reads these in chat; a step has no reader, so it fails.
 _DATABASE_TOOL_ERRORS = ("[SQL Safety Error]", "[Timeout]", "[Error]")
 
-# How an API connector's tool (``ConnectorToolAdapter.run``) reports a call
-# that did not succeed: an answer of 400 or more, a timeout, a network
-# error or a refusal of its own, the circuit breaker being open. In chat
-# the model reads the text and decides; a step fails, as the HTTP Request
-# step does on a 4xx / 5xx unless its author turned that off.
-_CONNECTOR_TOOL_ERROR = re.compile(r"\[(?:HTTP [45]\d\d|Timeout|Error|CircuitBreaker)\]")
-
 # How much of a callee's error text a failed step keeps.
 STEP_ERROR_MAX_CHARS = 500
 
 
+async def _run_action(adapter: BaseTool, params: dict[str, Any]) -> tuple[Any, str | None]:
+    """Run a connector step's tool: ``(output, error)``, *error* ``None`` when it worked.
+
+    An API connector's tool says itself whether its call failed
+    (``ConnectorToolAdapter.call``: a 4xx / 5xx answer, a timeout, a
+    network error, an address refused, the circuit breaker open); its text
+    is the error. A database tool reports a failed query only in its text
+    (:data:`_DATABASE_TOOL_ERRORS`). In chat the model reads either and
+    decides; a step fails, as the HTTP Request step does on a 4xx / 5xx
+    unless its author turned that off.
+    """
+    from fim_one.core.tool.connector.adapter import ConnectorToolAdapter
+
+    if isinstance(adapter, ConnectorToolAdapter):
+        outcome = await adapter.call(**params)
+        return outcome.text, (outcome.text if outcome.failed else None)
+    output = await adapter.run(**params)
+    return output, _failed_call_text(adapter.category, output)
+
+
 def _failed_call_text(category: str, output: Any) -> str | None:
-    """*output* when it is a connector or database tool's report of a failed call."""
-    if not isinstance(output, str):
-        return None
-    if category == "database":
-        return output if output.startswith(_DATABASE_TOOL_ERRORS) else None
-    if category == "connector":
-        return output if _CONNECTOR_TOOL_ERROR.match(output) else None
+    """*output* when it is a database tool's report of a query that failed."""
+    if category == "database" and isinstance(output, str) and output.startswith(
+        _DATABASE_TOOL_ERRORS
+    ):
+        return output
     return None
 
 
@@ -1741,9 +1752,10 @@ class ConnectorExecutor:
                         error=failed_step.detail,
                         duration_ms=_ms_since(t0),
                     )
+                failed_call = _failed_call_text(adapter.category, output)
             else:
-                output = await adapter.run(**params)
-            if (failed_call := _failed_call_text(adapter.category, output)) is not None:
+                output, failed_call = await _run_action(adapter, params)
+            if failed_call is not None:
                 # The step fails, so its retries and error strategy apply;
                 # the answer is not passed on as the step's output.
                 return NodeResult(
