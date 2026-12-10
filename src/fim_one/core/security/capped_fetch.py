@@ -219,6 +219,15 @@ def _asks_encoding(headers: Any) -> bool:
     return "accept-encoding" in httpx.Headers(headers)
 
 
+def _origin(url: httpx.URL) -> tuple[str, str, int | None]:
+    port = url.port or {"http": 80, "https": 443}.get(url.scheme)
+    return url.scheme, url.host.lower(), port
+
+
+class _NoAuth(httpx.Auth):
+    """Sends no credentials, whatever the client or the URL carries."""
+
+
 async def fetch_capped(
     client: httpx.AsyncClient,
     method: str,
@@ -234,10 +243,16 @@ async def fetch_capped(
     """Send one request with *client* and read the answer under both limits.
 
     *request_kwargs* are those of :meth:`httpx.AsyncClient.build_request`
-    (``headers``, ``params``, ``content``, ``json``, ``auth`` is not one of
-    them: pass it to the client). Raises :class:`ResponseTooLarge` (unless
-    *truncate*), :class:`DeadlineExceeded`, ``httpx.TooManyRedirects`` and
-    whatever the client raises.
+    (``headers``, ``params``, ``content``, ``json``, ``cookies``; ``auth`` is
+    not one of them: pass it to the client). Raises :class:`ResponseTooLarge`
+    (unless *truncate*), :class:`DeadlineExceeded`, ``httpx.TooManyRedirects``
+    and whatever the client raises.
+
+    Credentials go only to the origin (scheme, host and port) of the first
+    request. Once a redirect leads elsewhere, that hop and every later one
+    are sent without the client's ``auth``, without credentials in the
+    URL, without cookies and with none of the caller's headers but those in
+    :data:`_CROSS_ORIGIN_HEADERS`, even if a later redirect leads back.
     """
     hop_limit = client.max_redirects if max_redirects is None else max_redirects
     try:
@@ -247,9 +262,14 @@ async def fetch_capped(
                 # Only what can be decompressed in bounded steps.
                 request.headers["Accept-Encoding"] = ACCEPTED_ENCODINGS
             target = request.url
+            first_origin = _origin(target)
+            credentials: Any = httpx.USE_CLIENT_DEFAULT
             hops = 0
             while True:
-                response = await client.send(request, stream=True, follow_redirects=False)
+                sent_headers = httpx.Headers(request.headers)
+                response = await client.send(
+                    request, stream=True, follow_redirects=False, auth=credentials
+                )
                 try:
                     following = response.next_request
                     if follow_redirects and following is not None:
@@ -265,6 +285,14 @@ async def fetch_capped(
                             following.url = target.join(location)
                         elif location.scheme and not location.host:
                             following.url = following.url.copy_with(host=target.host)
+                        if _origin(following.url) != first_origin:
+                            credentials = _NO_AUTH
+                        following.headers = _next_headers(
+                            sent_headers,
+                            request.method,
+                            following,
+                            same_origin=credentials is not _NO_AUTH,
+                        )
                         # The next hop names its own TLS server name.
                         following.extensions = {
                             k: v for k, v in following.extensions.items() if k != "sni_hostname"
@@ -282,3 +310,49 @@ async def fetch_capped(
         if limit.expired():
             raise DeadlineExceeded(deadline) from exc
         raise
+
+
+_NO_AUTH = _NoAuth()
+
+# What a hop to another origin still carries of the previous request's
+# headers. A 307 or 308 keeps its body, as httpx does, so its framing stays.
+_CROSS_ORIGIN_HEADERS = frozenset(
+    {
+        "accept",
+        "accept-encoding",
+        "accept-language",
+        "user-agent",
+        "content-type",
+        "content-length",
+        "transfer-encoding",
+    }
+)
+# Headers that describe the body; dropped when a redirect turns the request into a GET.
+_BODY_HEADERS = ("content-length", "transfer-encoding", "content-type")
+
+
+def _next_headers(
+    sent: httpx.Headers, sent_method: str, following: httpx.Request, *, same_origin: bool
+) -> httpx.Headers:
+    """The headers of the next hop, worked out from those of the hop just sent.
+
+    httpx's own choice compares the next address with the pinned IP address
+    the transport rewrote the request to, and keeps the client's ``auth``
+    for every hop; both are decided here instead.
+    """
+    if same_origin:
+        headers = httpx.Headers(sent)
+        jar = following.headers.get("cookie")
+        if jar is not None:
+            # The client's cookie jar, with what the redirect answer set.
+            headers["Cookie"] = jar
+    else:
+        headers = httpx.Headers(
+            {k: v for k, v in sent.items() if k.lower() in _CROSS_ORIGIN_HEADERS}
+        )
+    if following.method != sent_method:
+        # A redirect that turns the request into a GET; httpx dropped the body.
+        for name in _BODY_HEADERS:
+            headers.pop(name, None)
+    headers["Host"] = following.url.netloc.decode("ascii")
+    return headers

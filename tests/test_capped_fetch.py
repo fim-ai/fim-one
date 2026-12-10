@@ -47,6 +47,8 @@ _BOMB = _gzip_of_zeros(256 * MB)  # about 250 KB on the wire
 
 class _Handler(http.server.BaseHTTPRequestHandler):
     seen: list[tuple[str, str | None]] = []
+    # Path, Authorization and Cookie of every request.
+    credentials: list[tuple[str, str | None, str | None]] = []
 
     def log_message(self, *args: Any) -> None:
         pass
@@ -64,6 +66,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         _Handler.seen.append((self.path, self.headers.get("Host")))
+        _Handler.credentials.append(
+            (self.path, self.headers.get("Authorization"), self.headers.get("Cookie"))
+        )
+        port = self.server.server_address[1]
         if self.path.startswith("/gz"):
             self._send(200, _BOMB, {"Content-Encoding": "gzip"})
         elif self.path == "/big":
@@ -95,10 +101,24 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._send(302, _BOMB, {"Location": "/ok", "Content-Encoding": "gzip"})
         elif self.path == "/redirect-loop":
             self._send(302, b"", {"Location": "/redirect-loop"})
+        elif self.path == "/to-other-host":
+            self._send(302, b"", {"Location": f"http://b.test:{port}/ok"})
+        elif self.path == "/to-same-host":
+            self._send(302, b"", {"Location": f"http://a.test:{port}/ok"})
+        elif self.path == "/to-no-host":
+            self._send(302, b"", {"Location": "http:/ok"})
+        elif self.path == "/huge-declared":
+            # Declares 1 GB and sends nothing (a HEAD answer).
+            self.send_response(200)
+            self.send_header("Content-Length", str(1024 * MB))
+            self.end_headers()
         elif self.path == "/ok":
             self._send(200, b"ok", {"Content-Type": "text/plain"})
         else:
             self._send(404, b"", {})
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        self.do_GET()
 
     def do_POST(self) -> None:  # noqa: N802
         length = int(self.headers.get("Content-Length") or 0)
@@ -489,3 +509,77 @@ class TestFetchers:
         out, peak = await _peak_mb(tool.run)
         assert out == f"[Error] The response is larger than the limit of {MB} bytes"
         assert peak < 16, peak
+
+
+# ---------------------------------------------------------------------------
+# Credentials across redirects
+# ---------------------------------------------------------------------------
+
+
+def _two_hosts_client(server: str, **kw: Any) -> httpx.AsyncClient:
+    """a.test and b.test both resolve to the test server: two origins, one socket."""
+
+    async def resolver(host: str) -> str:
+        assert host in ("a.test", "b.test")
+        return "127.0.0.1"
+
+    return ssrf.get_safe_async_client(
+        transport=ssrf.SSRFSafeTransport(resolver=resolver), timeout=10, **kw
+    )
+
+
+_CREDENTIAL_KINDS = {
+    "client_auth": ({"auth": httpx.BasicAuth("user", "pw")}, {}),
+    "header": ({}, {"headers": {"Authorization": "Bearer SECRET"}}),
+    "cookie": ({}, {"headers": {"Cookie": "sid=SECRET"}}),
+    "client_cookie": ({"cookies": {"sid": "SECRET"}}, {}),
+}
+
+
+class TestCredentialsAcrossRedirects:
+    @pytest.mark.parametrize("kind", sorted(_CREDENTIAL_KINDS))
+    @pytest.mark.parametrize(
+        ("path", "same_origin"),
+        [("/to-other-host", False), ("/to-same-host", True), ("/redirect-relative", True)],
+    )
+    async def test_credentials_stay_with_their_origin(
+        self, server: str, kind: str, path: str, same_origin: bool
+    ) -> None:
+        port = server.rsplit(":", 1)[1]
+        client_kw, request_kw = _CREDENTIAL_KINDS[kind]
+        _Handler.credentials.clear()
+        async with _two_hosts_client(server, **client_kw) as client:
+            got = await fetch_capped(
+                client,
+                "GET",
+                f"http://a.test:{port}{path}",
+                max_bytes=MB,
+                deadline=10,
+                follow_redirects=True,
+                **request_kw,
+            )
+        assert got.content == b"ok"
+        (first_path, *first), (last_path, *last) = _Handler.credentials[-2:]
+        assert (first_path, last_path) == (path, "/ok")
+        assert any(first), first  # the first request carries the credential
+        if same_origin:
+            assert last == first
+        else:
+            assert last == [None, None]
+
+    async def test_credentials_do_not_come_back_after_leaving(self, server: str) -> None:
+        """Hop 1 leaves the origin; hop 2 returns to it and still carries nothing."""
+        port = server.rsplit(":", 1)[1]
+        _Handler.credentials.clear()
+        async with _two_hosts_client(server, auth=httpx.BasicAuth("user", "pw")) as client:
+            # b.test redirects back to a.test.
+            got = await fetch_capped(
+                client,
+                "GET",
+                f"http://b.test:{port}/to-same-host",
+                max_bytes=MB,
+                deadline=10,
+                follow_redirects=True,
+            )
+        assert got.content == b"ok"
+        assert _Handler.credentials[-1][1] is None
