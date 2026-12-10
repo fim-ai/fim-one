@@ -423,6 +423,17 @@ async def _record(
     )
 
 
+async def _described(db: AsyncSession, token: OrgToken) -> dict[str, Any]:
+    """One token as the list shows it: with its department and this
+    calendar month's model tokens (UTC)."""
+    used = await used_by_users_since(db, _month_start(), user_ids=[token.service_user_id])
+    return _out(
+        token,
+        unit=await _unit_of(db, token),
+        tokens_this_month=used.get(token.service_user_id, 0),
+    )
+
+
 async def _unit_of(db: AsyncSession, token: OrgToken) -> OrgUnit | None:
     membership = await _membership(db, token)
     if membership is None or not membership.unit_id:
@@ -591,8 +602,7 @@ async def create_org_token(
     )
     await db.commit()
     await db.refresh(token)
-    unit = await db.get(OrgUnit, unit_id) if unit_id else None
-    return ApiResponse(data={**_out(token, unit=unit), "secret": secret})
+    return ApiResponse(data={**await _described(db, token), "secret": secret})
 
 
 @router.patch("/{token_id}", response_model=ApiResponse)
@@ -655,7 +665,7 @@ async def update_org_token(
     )
     await db.commit()
     await db.refresh(token)
-    return ApiResponse(data=_out(token, unit=await _unit_of(db, token)))
+    return ApiResponse(data=await _described(db, token))
 
 
 @router.post("/{token_id}/rotate", response_model=ApiResponse)
@@ -673,7 +683,7 @@ async def rotate_org_token(
     await _record(db, current_user, actions.ORG_TOKEN_ROTATE, token, detail=f"prefix={prefix}")
     await db.commit()
     await db.refresh(token)
-    return ApiResponse(data={**_out(token, unit=await _unit_of(db, token)), "secret": secret})
+    return ApiResponse(data={**await _described(db, token), "secret": secret})
 
 
 @router.delete("/{token_id}", response_model=ApiResponse)

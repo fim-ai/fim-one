@@ -896,6 +896,14 @@ class TestTurn:
             await db.commit()
         listed = (await client.get(_BASE, headers=world.owner_h, params={"org_id": world.org})).json()
         assert listed["data"][0]["tokens_this_month"] == 42
+        # An update and a rotation answer with the same figure as the list.
+        updated = await client.patch(
+            f"{_BASE}/{created['id']}", headers=world.owner_h, json={"name": "renamed"}
+        )
+        assert updated.json()["data"]["tokens_this_month"] == 42
+        rotated = await client.post(f"{_BASE}/{created['id']}/rotate", headers=world.owner_h)
+        assert rotated.json()["data"]["tokens_this_month"] == 42
+        assert created["tokens_this_month"] == 0
 
     async def test_moving_the_token_out_of_an_agents_department_stops_the_agent(
         self, client: AsyncClient, world: World, llm_calls: dict[str, Any]
