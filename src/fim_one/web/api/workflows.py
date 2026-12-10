@@ -3102,6 +3102,10 @@ async def export_workflow_runs(
         "runs": export_runs,
     }
 
+    # The record is written on a session of its own: this one gives its
+    # connection back first, so the request never waits for a second
+    # connection while holding one.
+    await release_session(db)
     await audit.record(
         actions.EXPORT_WORKFLOW_RUNS,
         actor=audit.actor_of(current_user),

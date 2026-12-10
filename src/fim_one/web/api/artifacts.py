@@ -223,7 +223,24 @@ async def _authorize(
     credentials: HTTPAuthorizationCredentials | None,
     db: AsyncSession,
 ) -> tuple[str, str | None]:
-    """The reading user's id and embed grant id, or a refusal (see the module docstring)."""
+    """The reading user's id and embed grant id, or a refusal (see the module docstring).
+
+    The session's connection is given back before returning: the file is
+    sent at the pace its reader takes it, and no connection is held meanwhile.
+    """
+    reader = await _reader(request, conversation_id, artifact_id, token, credentials, db)
+    await release_session(db)
+    return reader
+
+
+async def _reader(
+    request: Request,
+    conversation_id: str,
+    artifact_id: str,
+    token: str | None,
+    credentials: HTTPAuthorizationCredentials | None,
+    db: AsyncSession,
+) -> tuple[str, str | None]:
     if token:
         try:
             payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
@@ -365,8 +382,6 @@ async def download_artifact(
     """Download a specific artifact (as an attachment), with credentials or a link token."""
     _check_ids(conversation_id, artifact_id)
     await _authorize(request, conversation_id, artifact_id, token, credentials, db)
-    # The file is sent at the pace its reader takes it: no connection is held meanwhile.
-    await release_session(db)
     path, original_name = _find_artifact(conversation_id, artifact_id)
     return FileResponse(
         path=str(path),
@@ -441,8 +456,6 @@ async def preview_artifact(
     """Show an artifact in the browser: see the module docstring."""
     _check_ids(conversation_id, artifact_id)
     await _authorize(request, conversation_id, artifact_id, token, credentials, db)
-    # The file is sent at the pace its reader takes it: no connection is held meanwhile.
-    await release_session(db)
     path, original_name = _find_artifact(conversation_id, artifact_id)
     mime = _guess_mime(str(path))
     kind = artifact_kind(original_name, mime)

@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.core.audit import actions
 from fim_one.core.audit import writer as audit
-from fim_one.db import get_session
+from fim_one.db import get_session, release_session
 from fim_one.db.models import User
 from fim_one.web.auth import get_current_user
 from fim_one.web.exceptions import AppError
@@ -168,6 +168,10 @@ async def export_bundle(
         key: len(bundle[key])
         for key in ("skills", "workflows", "connectors", "mcp_servers", "knowledge_bases")
     }
+    # The record is written on a session of its own: this one gives its
+    # connection back first, so the request never waits for a second
+    # connection while holding one.
+    await release_session(db)
     await audit.record(
         actions.EXPORT_ASSET_BUNDLE,
         actor=audit.actor_of(current_user),

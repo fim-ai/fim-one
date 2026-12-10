@@ -226,16 +226,18 @@ async def retry_task(
     if turn is not None:
         if turn.status == "running":
             raise AppError("task_still_running", status_code=409)
-        message = await runs.user_message_of_turn(turn.conversation_id, turn.turn_id)
+        caller = await _session_caller(current_user, db)
+        conversation_id = turn.conversation_id
+        # What follows reads and writes on sessions of its own: this one
+        # gives its connection back first.
+        await db.close()
+        message = await runs.user_message_of_turn(conversation_id, turn.turn_id)
         if not message:
             raise AppError(
                 "task_retry_unavailable",
                 status_code=409,
                 detail="The turn's message is no longer stored",
             )
-        caller = await _session_caller(current_user, db)
-        conversation_id = turn.conversation_id
-        await db.close()
         started = await runs.start_agent_turn(
             request,
             caller,
@@ -280,6 +282,9 @@ async def retry_task(
     await require_workflows_enabled(db)
     wf = await _get_accessible_workflow(run.workflow_id, current_user.id, db)
     try:
+        # Starting a run opens sessions of its own (the quota, the run's
+        # record): this one gives its connection back first.
+        await db.close()
         started_run = await get_run_service().start_run(
             wf,
             caller_id=current_user.id,
