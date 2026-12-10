@@ -17,6 +17,11 @@ jobs:
       matrix:
         python-version: ["3.11", "3.12", "3.13"]
     name: Python ${{ matrix.python-version }}
+    env:
+      # `.python-version` pins 3.11 for development; without this, `uv sync`
+      # and `uv run` use 3.11 in every job of the matrix, whatever was
+      # installed in the step below.
+      UV_PYTHON: ${{ matrix.python-version }}
 
     steps:
       - uses: actions/checkout@v4

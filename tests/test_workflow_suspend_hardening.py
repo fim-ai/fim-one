@@ -13,7 +13,7 @@ import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from sqlalchemy import select, update
@@ -1254,10 +1254,12 @@ class TestARunClosedUnderItsProcessDoesNothingMore:
         from fim_one.core.workflow.types import NodeResult, NodeStatus
 
         a, b = _new_service(), _new_service()
+        entered = asyncio.Event()
         release = asyncio.Event()
         ran: list[str] = []
 
         async def in_flight(node: Any, store: Any, ctx: Any) -> Any:
+            entered.set()
             await release.wait()
             ran.append("first step")
             return NodeResult(node_id=node.id, status=NodeStatus.COMPLETED, output="ok")
@@ -1282,11 +1284,14 @@ class TestARunClosedUnderItsProcessDoesNothingMore:
             patch("fim_one.core.workflow.nodes.ConnectorExecutor.execute", side_effect=in_flight),
             patch("fim_one.core.workflow.nodes.EndExecutor.execute", side_effect=side_effect),
             patch.object(a, "_fire_webhook") as webhook,
+            # A cannot stamp: a progress save of its own, landing after the
+            # stamp is aged below, would make the run look alive to B.
+            patch.object(a, "_save_progress", AsyncMock()),
         ):
             started = await a.start_run(
                 await rig.workflow(), caller_id=rig.owner.id, inputs={}, mode=rs.RunMode.INTERACTIVE
             )
-            await asyncio.sleep(0.2)
+            await asyncio.wait_for(entered.wait(), timeout=10)
             sandbox = rig.sandboxes / f"wfrun-{started.run_id}"
             sandbox.mkdir(exist_ok=True)
             (sandbox / "work.txt").write_text("x")
@@ -1815,6 +1820,11 @@ class TestARunClosedOnItsRecordIsAnnounced:
         with patch.object(rig.service, "_fire_webhook") as webhook:
             await rig.decide(request.id, "approve", by=rig.admin)
             await rig.ended(outcome.run_id)
+            # The record is closed first and announced after: the webhook
+            # follows the status the line above waited for.
+            deadline = time.monotonic() + 10.0
+            while not webhook.call_args_list and time.monotonic() < deadline:
+                await asyncio.sleep(0.02)
 
         (call,) = webhook.call_args_list
         assert call.args[1].status == "failed"

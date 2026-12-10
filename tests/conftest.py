@@ -186,7 +186,8 @@ def _no_real_network() -> Iterator[None]:
     The operating system's proxy settings are ignored as well: httpx and
     urllib read them (on macOS and Windows) when no proxy variable is set,
     and a local proxy is a loopback address that would carry the request
-    out. ``NO_PROXY=*`` is set for the session so no client picks one up.
+    out. ``NO_PROXY=*`` is set for the session so no client picks one up,
+    and the proxy variables of the shell that started the tests are removed.
     """
     patch = pytest.MonkeyPatch()
     real_connect = socket.socket.connect
@@ -215,6 +216,11 @@ def _no_real_network() -> Iterator[None]:
     # with a proxy variable present the system settings are not consulted.
     patch.setenv("NO_PROXY", "*")
     patch.setenv("no_proxy", "*")
+    # A developer's own proxy (``HTTPS_PROXY=...`` in the shell) is bypassed
+    # by the line above, but is still configuration a client could read.
+    for scheme in ("http", "https", "all"):
+        patch.delenv(f"{scheme}_proxy", raising=False)
+        patch.delenv(f"{scheme.upper()}_PROXY", raising=False)
     patch.setattr(urllib.request, "getproxies", urllib.request.getproxies_environment)
     patch.setattr(socket.socket, "connect", connect)
     patch.setattr(socket.socket, "connect_ex", connect_ex)

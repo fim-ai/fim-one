@@ -1216,7 +1216,13 @@ class TestOverTheWire:
             )
             port = server.sockets[0].getsockname()[1]
             try:
-                answer = await _send(port, _request("GET", "/_ping"))
+                # Refused on who it is, before anything it sends is read:
+                # the answer comes without a request. (A request sent first
+                # and left unread makes the close a reset, which can discard
+                # the answer on its way; whether it does depends on timing.)
+                reader, writer = await asyncio.open_connection("127.0.0.1", port)
+                answer = await reader.read()
+                writer.close()
             finally:
                 server.close()
                 upstream.close()
