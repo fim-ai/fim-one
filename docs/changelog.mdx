@@ -220,6 +220,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 ### Fixed
 
+- **An MCP server that cannot be connected shows as failing in the MCP hub.** A connection that fails when a chat, agent or workflow step opens the server is now recorded as a failed call of that server, with the kind of error, at most once a minute per server until a connection works again; before, such a server left no call record and stayed "unknown". These records do not send the "Repeated call failures" alert, since the "MCP server unreachable" alert covers the outage.
 - **A workflow step fails when what it calls fails.** An MCP step whose tool returns an error, a connector step that gets a 4xx or 5xx answer, cannot connect, times out or finds the connector's circuit breaker open, and a knowledge-retrieval step whose search raises an error now fail with the error text (up to 500 characters) on the step, so the step's retries and error strategy apply; before, the step completed with the error text, or no results, as its output.
 - **The administrator's user list and the quota reset time follow the UTC month.** On a server whose clock is ahead of UTC, the list showed 0 tokens for the month during the first hours of each month, and the reset time named the month after next; both now use the same UTC month as the usage ledger.
 - **The notice shown after an address is first verified keeps track of what is on again.** Items switched back on (from the notice or from their own page) are shown as on after a reload instead of being offered again.

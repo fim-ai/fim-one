@@ -80,7 +80,10 @@ def call_recorder(
     own. *credential_source* is whose credential the calls go out with; a
     tool that serves several resources passes a mapping keyed by resource id
     (connector id or MCP server id). A record that cannot be written is
-    logged and dropped: it never fails the call it describes.
+    logged and dropped: it never fails the call it describes. A failed
+    call passed with ``alert_on_failure=False`` (a server that could not be
+    connected, which has an alert of its own) does not count towards
+    ``call_failures``.
     """
     user_id = ctx.principal.user_id or None
     org_id = ctx.binding.org_id if ctx.binding is not None else None
@@ -130,7 +133,7 @@ def call_recorder(
                     )
                 )
                 await session.commit()
-                if not call.get("success", False):
+                if not call.get("success", False) and call.get("alert_on_failure", True):
                     await _alert_on_repeated_failures(
                         session,
                         kind=kind,
