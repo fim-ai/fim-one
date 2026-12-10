@@ -32,6 +32,7 @@ from fim_one.db.models.mcp_server import MCPServer
 from fim_one.db.models.mcp_server_credential import MCPServerCredential
 from fim_one.db.models.organization import Organization
 from fim_one.db.models.resource_subscription import ResourceSubscription
+from fim_one.db.models.system_setting import SystemSetting
 from tests.audit.harness import World, backends, world  # noqa: F401
 
 
@@ -345,7 +346,7 @@ class TestListingSubscriptions:
             base_url="https://payroll.internal.example/v1", auth_type="bearer",
             visibility="org", org_id=theirs.id, status="published", is_active=True,
         )
-        gone, skill = _id(), _id()
+        gone, skill, workflow = _id(), _id(), _id()
         await world.add(
             server,
             connector,
@@ -362,16 +363,30 @@ class TestListingSubscriptions:
                 user_id=carol.id, resource_type="agent", resource_id=gone,
                 org_id=MARKET_ORG_ID, source="manual",
             ),
-            # A type whose names this listing never gave.
+            # Skills and workflows: their modules are switched off.
             ResourceSubscription(
                 user_id=carol.id, resource_type="skill", resource_id=skill,
+                org_id=MARKET_ORG_ID, source="manual",
+            ),
+            ResourceSubscription(
+                user_id=carol.id, resource_type="workflow", resource_id=workflow,
                 org_id=MARKET_ORG_ID, source="manual",
             ),
         )
 
         listing = (await world.call("GET", "/api/me/subscriptions", by=carol)).json()
 
-        assert listing["total"] == 5
+        # What a switched-off module holds is not listed, nor counted.
+        assert listing["total"] == len(listing["items"]) == 4
+        assert {skill, workflow}.isdisjoint(item["resource_id"] for item in listing["items"])
+
+        # Switched on: listed. These two name nothing that exists, so unnamed.
+        await world.add(
+            SystemSetting(key="feature.skills", value="true"),
+            SystemSetting(key="feature.workflows", value="true"),
+        )
+        listing = (await world.call("GET", "/api/me/subscriptions", by=carol)).json()
+        assert listing["total"] == len(listing["items"]) == 6
         by_id = {item["resource_id"]: item for item in listing["items"]}
         assert by_id[agent_id]["resource_name"].startswith("Helper ")
         assert by_id[server.id]["resource_name"] == "Public MCP"
@@ -380,4 +395,42 @@ class TestListingSubscriptions:
         )
         assert (by_id[gone]["resource_type"], by_id[gone]["resource_name"]) == ("agent", None)
         assert (by_id[skill]["resource_type"], by_id[skill]["resource_name"]) == ("skill", None)
+        assert by_id[workflow]["resource_name"] is None
         assert "Payroll" not in str(listing)
+
+        # Every row can be removed from here, the ones that grant nothing included.
+        for item in listing["items"]:
+            await world.call(
+                "DELETE", "/api/market/unsubscribe", by=carol,
+                json={
+                    "resource_type": item["resource_type"],
+                    "resource_id": item["resource_id"],
+                    "org_id": item["org_id"],
+                },
+            )
+        listing = (await world.call("GET", "/api/me/subscriptions", by=carol)).json()
+        assert (listing["items"], listing["total"]) == ([], 0)
+
+    async def test_a_workflow_of_a_module_that_is_on_is_named(self, world: World) -> None:
+        from fim_one.db.models.workflow import Workflow
+
+        root, carol = await world.user("root", admin=True), await world.user("carol")
+        await self._market(world, root)
+        workflow = Workflow(
+            id=_id(), user_id=root.id, name="Public flow", blueprint={"nodes": [], "edges": []},
+            visibility="org", org_id=MARKET_ORG_ID, status="active", is_active=True,
+        )
+        await world.add(
+            workflow,
+            ResourceSubscription(
+                user_id=carol.id, resource_type="workflow", resource_id=workflow.id,
+                org_id=MARKET_ORG_ID, source="manual",
+            ),
+        )
+        listing = (await world.call("GET", "/api/me/subscriptions", by=carol)).json()
+        assert listing == {"items": [], "total": 0}
+
+        await world.add(SystemSetting(key="feature.workflows", value="true"))
+        listing = (await world.call("GET", "/api/me/subscriptions", by=carol)).json()
+        assert [item["resource_name"] for item in listing["items"]] == ["Public flow"]
+        assert listing["total"] == 1

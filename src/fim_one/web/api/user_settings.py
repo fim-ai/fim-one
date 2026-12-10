@@ -614,13 +614,24 @@ async def list_my_subscriptions(
     current_user: User = Depends(get_current_user),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> SubscriptionListResponse:
-    """List the user's Market resource subscriptions."""
+    """List the user's Market resource subscriptions.
+
+    A subscription that no longer grants its resource (unpublished, moved
+    to another organization, the user left, deleted) is listed with its id
+    and type and no name: this listing is where the user removes it, the
+    Market no longer shows the resource. ``total`` counts what is listed.
+
+    Subscriptions to skills and workflows are left out while that module
+    is switched off, as the module's own lists are: they are not stale and
+    work again when it is switched back on.
+    """
     result = await db.execute(
         select(ResourceSubscription)
         .where(ResourceSubscription.user_id == current_user.id)
         .order_by(ResourceSubscription.created_at.desc())
     )
-    rows = result.scalars().all()
+    shelved = await _shelved_resource_types(db)
+    rows = [row for row in result.scalars().all() if row.resource_type not in shelved]
 
     names = await _resolve_resource_names(
         db, [(row.resource_type, row.resource_id) for row in rows], current_user.id
@@ -638,6 +649,17 @@ async def list_my_subscriptions(
     ]
 
     return SubscriptionListResponse(items=items, total=len(items))
+
+
+async def _shelved_resource_types(db: AsyncSession) -> set[str]:
+    """The resource types whose module is switched off."""
+    from fim_one.web.services.feature_flags import resource_module_enabled
+
+    return {
+        resource_type
+        for resource_type in ("skill", "workflow")
+        if not await resource_module_enabled(db, resource_type)
+    }
 
 
 # Ids looked up per query: well under every database's limit of bound values.
@@ -665,7 +687,7 @@ async def _resolve_resource_names(
     # subscription rows can exist.
     wanted: dict[str, dict[str, None]] = {}
     for resource_type, resource_id in resources:
-        if resource_type in ("agent", "connector", "mcp_server"):
+        if resource_type in ("agent", "connector", "mcp_server", "skill", "workflow"):
             wanted.setdefault(resource_type, {})[resource_id] = None
 
     names: dict[tuple[str, str], str] = {}
