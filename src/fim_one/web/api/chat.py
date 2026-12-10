@@ -3047,11 +3047,12 @@ async def _react_turn_metered(
 
     try:
         async with _create_session() as _llm_db:
-            (llm, fast_llm), _context_budget, model_supports_vision = await asyncio.gather(
-                agent_runtime.resolve_models(agent_cfg, _llm_db),
-                get_effective_context_budget(_llm_db),
-                _resolve_model_supports_vision(agent_cfg, _llm_db),
-            )
+            # One after the other: they share the session, which takes one
+            # operation at a time, and one that fails must not leave the
+            # others running on a session that is being closed.
+            llm, fast_llm = await agent_runtime.resolve_models(agent_cfg, _llm_db)
+            _context_budget = await get_effective_context_budget(_llm_db)
+            model_supports_vision = await _resolve_model_supports_vision(agent_cfg, _llm_db)
             # Budget against the models this turn resolved, not the system
             # default.  The loop sends one message list to both, so it must
             # fit the smaller window.
@@ -4361,16 +4362,12 @@ async def _dag_turn_metered(
 
     try:
         async with _create_session() as _llm_db:
-            (
-                (llm, fast_llm),
-                _fast_context_budget,
-                _context_budget,
-                dag_model_supports_vision,
-            ) = await asyncio.gather(
-                agent_runtime.resolve_models(agent_cfg, _llm_db),
-                get_effective_fast_context_budget(_llm_db),
-                get_effective_context_budget(_llm_db),
-                _resolve_model_supports_vision(agent_cfg, _llm_db),
+            # One after the other, as in the ReAct turn: one session.
+            llm, fast_llm = await agent_runtime.resolve_models(agent_cfg, _llm_db)
+            _fast_context_budget = await get_effective_fast_context_budget(_llm_db)
+            _context_budget = await get_effective_context_budget(_llm_db)
+            dag_model_supports_vision = await _resolve_model_supports_vision(
+                agent_cfg, _llm_db
             )
             # Budget against the models this turn resolved, not the system
             # defaults: history and planning on the main model, steps and
