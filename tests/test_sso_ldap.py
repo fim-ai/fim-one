@@ -465,6 +465,49 @@ class TestSync:
         refused = await stage.sign_in("ada", "ada-password", expect=401)
         assert refused.json()["error_code"] == "invalid_credentials"
 
+    async def test_an_account_gone_from_the_directory_has_its_api_keys_deactivated(
+        self, stage: Stage
+    ) -> None:
+        import hashlib
+
+        from fim_one.db.models import ApiKey
+
+        await stage.sign_in("ada", "ada-password")
+        await stage.sign_in("bob", "bob-password")
+        ada, bob = await stage.user("ada"), await stage.user("bob")
+        for person in (ada, bob):
+            await stage.world.add(
+                ApiKey(
+                    name="ci",
+                    user_id=person.id,
+                    key_prefix=f"fim_{person.username}"[:8],
+                    key_hash=hashlib.sha256(f"fim_{person.username}".encode()).hexdigest(),
+                )
+            )
+        del stage.directory.people["ada"]
+
+        await self._sync(stage, stage.root)
+
+        async with stage.world.factory() as db:
+            keys = {
+                row.user_id: row.is_active
+                for row in (await db.execute(select(ApiKey))).scalars()
+            }
+        assert keys == {ada.id: False, bob.id: True}
+        row = await stage.world.one("user.disable", actor=stage.root, target=("user", ada.id))
+        assert "API keys deactivated: 1" in (row.detail or "")
+        # Enabled again by an administrator, the key stays off until someone
+        # switches it on.
+        async with stage.world.factory() as db:
+            account = await db.get(User, ada.id)
+            assert account is not None
+            account.is_active = True
+            await db.commit()
+        await stage.world.call(
+            "GET", "/api/auth/me", headers={"Authorization": "Bearer fim_ada"}, expect=401
+        )
+        await stage.world.call("GET", "/api/auth/me", headers={"Authorization": "Bearer fim_bob"})
+
     async def test_a_platform_administrator_is_never_disabled_by_a_sync(
         self, stage: Stage
     ) -> None:

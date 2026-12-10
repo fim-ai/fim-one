@@ -52,6 +52,7 @@ from fim_one.core import org_permissions as perms
 from fim_one.web.auth import require_org_permission
 from fim_one.web.exceptions import AppError
 from fim_one.web.schemas.common import ApiResponse
+from fim_one.web.services.identity import end_provider_access
 from fim_one.web import sso_ldap
 from fim_one.web.sso import SSOError, cas_probe, check_provider_url, oidc_discover
 
@@ -645,8 +646,10 @@ async def delete_identity_provider(
 ) -> ApiResponse:
     """Delete a provider and every link made through it.
 
-    Accounts stay, and their sessions are ended: a session started through
-    the provider does not outlive it. One that could only sign in through
+    Accounts stay; their sessions are ended and their API keys deactivated
+    (:func:`fim_one.web.services.identity.end_provider_access`): neither a
+    session started through the provider nor a key made in one outlives it.
+    One that could only sign in through
     this provider gets back in with a code sent to its address, or with a
     password an administrator sets.
     """
@@ -660,17 +663,9 @@ async def delete_identity_provider(
         ExternalIdentity.provider_id == provider.id
     )
     links = await db.scalar(select(func.count()).select_from(linked_users.subquery()))
-    # Before the links go: afterwards nothing says whose sessions these were.
-    await db.execute(
-        update(User)
-        .where(User.id.in_(linked_users))
-        .values(
-            refresh_token=None,
-            refresh_token_expires_at=None,
-            tokens_invalidated_at=datetime.now(UTC),
-        )
-        .execution_options(synchronize_session=False)
-    )
+    # Before the links go: afterwards nothing says whose sessions and keys
+    # these were.
+    keys = await end_provider_access(db, linked_users)
     await db.execute(
         delete(ExternalIdentity)
         .where(ExternalIdentity.provider_id == provider.id)
@@ -684,6 +679,7 @@ async def delete_identity_provider(
         detail=(
             f"type={provider.provider_type}; links removed: {links or 0}; "
             f"accounts signed out: {links or 0}; "
+            f"API keys deactivated: {keys}; "
             f"group listings removed: {listings}"
         ),
     )
@@ -717,9 +713,7 @@ async def remove_identity_link(
         raise AppError("identity_link_not_found", status_code=404)
     await db.delete(link)
     await remove_legacy_bindings(db, user.id, provider.provider_type)
-    user.refresh_token = None
-    user.refresh_token_expires_at = None
-    user.tokens_invalidated_at = datetime.now(UTC)
+    keys = await end_provider_access(db, [user.id])
     await audit.record(
         actions.AUTH_OAUTH_UNBIND,
         actor=audit.actor_of(current_user),
@@ -727,7 +721,10 @@ async def remove_identity_link(
         target_type="user",
         target_id=user.id,
         target_label=user.username or user.email,
-        detail=f"provider={provider.name} ({provider.provider_type}), removed by an administrator",
+        detail=(
+            f"provider={provider.name} ({provider.provider_type}), removed by an administrator; "
+            f"API keys deactivated: {keys}"
+        ),
         db=db,
     )
     await db.commit()
@@ -777,7 +774,8 @@ async def sync_identity_provider(
     """Check every linked account against the directory (LDAP).
 
     An account whose entry is gone, moved out of the base or no longer
-    passes the active filter is disabled here and its sessions are ended;
+    passes the active filter is disabled here, its sessions are ended and
+    its API keys deactivated (they stay off if the account is enabled again);
     the others get their link's address and name refreshed. Platform
     administrators are never disabled this way. Nothing is created: a new
     person in the directory gets an account at their first sign-in.
@@ -832,9 +830,7 @@ async def sync_identity_provider(
         if user is None or not user.is_active or user.is_admin:
             continue
         user.is_active = False
-        user.refresh_token = None
-        user.refresh_token_expires_at = None
-        user.tokens_invalidated_at = now
+        keys = await end_provider_access(db, [user.id], now=now)
         disabled.append(user.id)
         await audit.record(
             "user.disable",
@@ -843,7 +839,10 @@ async def sync_identity_provider(
             target_type="user",
             target_id=user.id,
             target_label=user.username or user.email,
-            detail=f"identity provider sync: no longer in {provider.name}",
+            detail=(
+                f"identity provider sync: no longer in {provider.name}; "
+                f"API keys deactivated: {keys}"
+            ),
             db=db,
         )
     await _record(
