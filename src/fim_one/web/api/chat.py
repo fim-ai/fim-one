@@ -51,12 +51,14 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import base64
+import contextvars
 import json
 import logging
 import os
 import time
 import uuid
-from collections.abc import AsyncGenerator, Callable, Coroutine, Sequence
+import weakref
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine, Sequence
 from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
@@ -1577,15 +1579,47 @@ async def _admit_turn(
     """
     if conversation_id:
         await _validate_conversation_ownership(conversation_id, principal.user_id)
-    quota, agent_cfg = await asyncio.gather(
-        check_quota(principal),
-        agent_runtime.resolve_agent(
-            CallContext(principal=principal, binding=None, entry="chat"),
-            agent_id,
-            conversation_id=conversation_id,
-        ),
-    )
+    # A place among the user's turns at once, held from before the turn's
+    # first model call until ``_turn_response`` admits it.
+    _held_place.set(await chat_turns.reserve_turn(principal.user_id))
+    try:
+        quota, agent_cfg = await asyncio.gather(
+            check_quota(principal),
+            agent_runtime.resolve_agent(
+                CallContext(principal=principal, binding=None, entry="chat"),
+                agent_id,
+                conversation_id=conversation_id,
+            ),
+        )
+    except BaseException:
+        _give_up_place()
+        raise
     return agent_cfg, quota
+
+
+# The place among a user's turns at once that this request holds, from
+# ``_admit_turn`` until ``_turn_response`` admits the turn or the request
+# fails before that (``chat_turns.reserve_turn``).
+_held_place: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "fim_one_chat_held_place", default=None
+)
+
+
+def _give_up_place() -> None:
+    """Give back the place this request holds, if it holds one."""
+    held = _held_place.get()
+    if held is not None:
+        _held_place.set(None)
+        chat_turns.release_reserved_turn(held)
+
+
+def _quota_stopped_analysis() -> AnalysisResult:
+    """What stands in for a plan's analysis when the quota ran out before it."""
+    return AnalysisResult(
+        achieved=False,
+        confidence=0.0,
+        reasoning="The token quota was used up before the plan could be finished.",
+    )
 
 
 def _used_by_now(quota: QuotaStatus, turn_meter: OpenMeter) -> int:
@@ -1599,6 +1633,35 @@ def _used_by_now(quota: QuotaStatus, turn_meter: OpenMeter) -> int:
     turn's admission sees it.
     """
     return quota.used + turn_meter.used_so_far()
+
+
+async def _quota_stop(
+    quota: QuotaStatus, turn_meter: OpenMeter, user_id: str
+) -> dict[str, Any] | None:
+    """The ``error`` payload that ends a turn whose user has reached their
+    cap by now, or ``None`` while they have not.
+
+    Asked between the parts of a turn that call a model (the tool loop and
+    the answer; a plan's planning, execution and analysis): once the cap is
+    reached the next part is not started, and the turn ends the way the
+    answer stream's guard ends it, with this payload before ``done``.
+    """
+    if quota.unlimited:
+        return None
+    used = _used_by_now(quota, turn_meter)
+    if used < quota.cap:
+        return None
+    logger.info(
+        "Token quota exhausted during the turn for user=%s (used=%s, quota=%s)",
+        user_id,
+        used,
+        quota.cap,
+    )
+    return _build_quota_terminator_payload(
+        monthly_tokens=used,
+        user_quota=quota.cap,
+        reset_at=(await quota_reset_at(user_id)).isoformat(),
+    )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1715,6 +1778,20 @@ async def _metered_body(
             await body.aclose()
         finally:
             await turn_meter.close()
+
+
+async def _released_after(
+    body: AsyncGenerator[str, None], release: Callable[[], None]
+) -> AsyncGenerator[str, None]:
+    """*body*, then *release*, however the stream ends."""
+    try:
+        async for chunk in body:
+            yield chunk
+    finally:
+        try:
+            await body.aclose()
+        finally:
+            release()
 
 
 def _apply_agent_tuning(llm: BaseLLM, agent_cfg: dict[str, Any] | None) -> BaseLLM:
@@ -1994,6 +2071,8 @@ async def _turn_response(
     runs in a task of its own; the response watches it.
     """
     handle: chat_turns.TurnHandle | None = None
+    # The place held since ``_admit_turn`` becomes the turn's own count.
+    _give_up_place()
     if conversation_id:
         handle = await chat_turns.open_turn(
             conversation_id=conversation_id,
@@ -2005,11 +2084,22 @@ async def _turn_response(
             entry=_record_entry(turn_meter),
         )
     if handle is None:
-        return StreamingResponse(
-            _metered_body(_logged_turn(generate, conversation_id, mode, agent_cfg), turn_meter),
+        # No record: counted in this process against the same limit.
+        release = await chat_turns.claim_unrecorded_turn(user_id)
+        response = StreamingResponse(
+            _released_after(
+                _metered_body(
+                    _logged_turn(generate, conversation_id, mode, agent_cfg), turn_meter
+                ),
+                release,
+            ),
             media_type="text/event-stream",
             headers=_STREAM_HEADERS,
         )
+        # A response that is never read (its client went away before the
+        # first byte) never runs its stream: the claim goes back with it.
+        weakref.finalize(response, release)
+        return response
     client.handle = handle
     _name_turn_on_meter(turn_meter, handle.turn_id)
     if not keep_running:
@@ -3926,6 +4016,7 @@ async def _react_turn(
     try:
         return await _react_turn_metered(request, body, admitted, turn_meter)
     except BaseException:
+        _give_up_place()
         await turn_meter.close()
         raise
 
@@ -4027,6 +4118,9 @@ async def _react_turn_metered(
         agent_cfg, quota_at_start = admitted.agent_cfg, admitted.quota
     else:
         agent_cfg, quota_at_start = await _admit_turn(principal, conversation_id, agent_id)
+    # The turn may consume what was left of the quota when it was admitted:
+    # its agents stop starting model calls once that is used up.
+    turn_meter.limit(quota_at_start.remaining)
     # The context this turn's resources are used and recorded under.
     turn_ctx = agent_runtime.call_context(
         principal, agent_cfg, conversation_id=conversation_id
@@ -4871,15 +4965,29 @@ async def _react_turn_metered(
             # -- Stream answer to client (DAG-style) -----------------------
             yield _emit(sse_events, "answer", {"status": "start"})
             answer_chunks: list[str] = []
-            quota_exceeded_mid_stream = False
-            quota_terminator_payload: dict[str, Any] | None = None
+            # The tool loop may have used up the quota: the answer is then
+            # not asked of a model, the turn ends on what the loop returned.
+            quota_terminator_payload: dict[str, Any] | None = await _quota_stop(
+                quota_at_start, turn_meter, current_user_id
+            )
+            quota_exceeded_mid_stream = quota_terminator_payload is not None
+            _stopped_by_loop = quota_exceeded_mid_stream
             _streamed_chars_since_check = 0
-            try:
-                async for _token in agent.stream_answer(
+
+            async def _answer_tokens() -> AsyncIterator[str]:
+                if _stopped_by_loop:
+                    for _chunk in _chunk_answer(strip_tool_protocol(result.answer or "")):
+                        yield _chunk
+                    return
+                async for _piece in agent.stream_answer(
                     model_q,
                     result,
                     language_directive=lang_directive,
                 ):
+                    yield _piece
+
+            try:
+                async for _token in _answer_tokens():
                     answer_chunks.append(_token)
                     yield _emit(
                         sse_events,
@@ -4894,7 +5002,7 @@ async def _react_turn_metered(
                     # When the quota is exhausted we emit a structured
                     # terminator instead of letting the connection drop
                     # into a generic network error on the client.
-                    if not quota_at_start.unlimited:
+                    if not quota_at_start.unlimited and not _stopped_by_loop:
                         _streamed_chars_since_check += len(_token)
                         if _streamed_chars_since_check >= 200:
                             _streamed_chars_since_check = 0
@@ -4960,7 +5068,8 @@ async def _react_turn_metered(
             all_artifacts_with_context = _dedupe_artifacts(all_artifacts_with_context)
 
             deliverables: list[dict[str, Any]] = []
-            if all_artifacts_with_context and fast_llm:
+            # Not after a quota stop: classifying is a further model call.
+            if all_artifacts_with_context and fast_llm and not quota_exceeded_mid_stream:
                 deliverables = await _classify_deliverables(
                     fast_llm,
                     answer,
@@ -5143,7 +5252,11 @@ async def _react_turn_metered(
             _suggest_usage_tracker = UsageTracker()
             _suggest_followups_on = _suggest_followups_enabled(agent_cfg)
             _react_suggestions: list[str] = []
-            if _suggest_followups_on and (result.answer or "").strip():
+            if (
+                _suggest_followups_on
+                and (result.answer or "").strip()
+                and not quota_exceeded_mid_stream
+            ):
                 yield _emit(sse_events, "post_processing", {})
                 try:
                     _react_suggestions = await _generate_suggestions(
@@ -5395,6 +5508,7 @@ async def _dag_turn(
     try:
         return await _dag_turn_metered(request, body, admitted, turn_meter)
     except BaseException:
+        _give_up_place()
         await turn_meter.close()
         raise
 
@@ -5450,6 +5564,9 @@ async def _dag_turn_metered(
         agent_cfg, quota_at_start = admitted.agent_cfg, admitted.quota
     else:
         agent_cfg, quota_at_start = await _admit_turn(principal, conversation_id, agent_id)
+    # The turn may consume what was left of the quota when it was admitted:
+    # its agents stop starting model calls once that is used up.
+    turn_meter.limit(quota_at_start.remaining)
     # The context this turn's resources are used and recorded under.
     turn_ctx = agent_runtime.call_context(
         principal, agent_cfg, conversation_id=conversation_id
@@ -5846,6 +5963,10 @@ async def _dag_turn_metered(
             # Accumulate (plan, analysis) from every completed round so
             # the re-planner can see the full execution history.
             round_history: list[tuple[ExecutionPlan, AnalysisResult]] = []
+            # Set once the user's cap is reached: the part of the turn that
+            # would call a model next is not started, and the turn ends
+            # with this payload (see ``_quota_stop``).
+            dag_quota_stop: dict[str, Any] | None = None
 
             # -- Incremental replan carryover ---------------------------
             # Completed steps survive replan rounds (and crashes, via the
@@ -5878,7 +5999,13 @@ async def _dag_turn_metered(
 
             _domain_hint = await classify_domain(q, fast_llm)
 
-            while True:
+            dag_quota_stop = await _quota_stop(quota_at_start, turn_meter, current_user_id)
+            if dag_quota_stop is not None:
+                # Nothing left to plan with: the turn ends with no plan.
+                plan = ExecutionPlan(goal=enriched_query)
+                analysis = _quota_stopped_analysis()
+
+            while dag_quota_stop is None:
                 round_num += 1
                 inject_in_round = False
                 # -- Build replan context from ALL previous rounds ---------
@@ -5961,6 +6088,12 @@ async def _dag_turn_metered(
                         ],
                     },
                 )
+
+                dag_quota_stop = await _quota_stop(quota_at_start, turn_meter, current_user_id)
+                if dag_quota_stop is not None:
+                    # Planning used up the quota: nothing is executed.
+                    analysis = _quota_stopped_analysis()
+                    break
 
                 # Phase 2: Execute — fast LLM (with real-time step progress)
                 done_event.clear()
@@ -6103,6 +6236,18 @@ async def _dag_turn_metered(
                     logger.info("Client disconnected — skipping DAG analysis phase")
                     return
 
+                dag_quota_stop = await _quota_stop(quota_at_start, turn_meter, current_user_id)
+                if dag_quota_stop is not None:
+                    # The steps used up the quota: the plan is not analysed.
+                    analysis = _quota_stopped_analysis()
+                    if plan.total_usage is not None:
+                        cumulative_usage = (
+                            cumulative_usage + plan.total_usage
+                            if cumulative_usage is not None
+                            else plan.total_usage
+                        )
+                    break
+
                 # Drain any injected messages before analysis.
                 if dag_interrupt_queue is not None:
                     for injected in await dag_interrupt_queue.drain():
@@ -6170,6 +6315,11 @@ async def _dag_turn_metered(
                 if analysis.achieved:
                     break
 
+                dag_quota_stop = await _quota_stop(quota_at_start, turn_meter, current_user_id)
+                if dag_quota_stop is not None:
+                    # No quota left to plan another round with.
+                    break
+
                 if inject_in_round:
                     # User-initiated replan — always allowed, does not
                     # consume autonomous replan budget.
@@ -6230,11 +6380,16 @@ async def _dag_turn_metered(
             # -- Stream answer to client immediately --------------------
             yield _emit(sse_events, "answer", {"status": "start"})
 
-            dag_quota_exceeded_mid_stream = False
-            dag_quota_terminator_payload: dict[str, Any] | None = None
+            if dag_quota_stop is None:
+                # The analysis may have used up the quota: the answer is
+                # then its own draft, not a further model call.
+                dag_quota_stop = await _quota_stop(quota_at_start, turn_meter, current_user_id)
+            dag_quota_terminator_payload: dict[str, Any] | None = dag_quota_stop
+            dag_quota_exceeded_mid_stream = dag_quota_stop is not None
             _dag_streamed_chars_since_check = 0
+            answer = ""
 
-            if analysis.achieved:
+            if analysis.achieved and not dag_quota_exceeded_mid_stream:
                 # Real streaming synthesis from LLM
                 answer_chunks = []
                 try:
@@ -6290,9 +6445,13 @@ async def _dag_turn_metered(
                             {"status": "delta", "content": _ans_chunk},
                         )
             else:
+                if analysis.achieved:
+                    answer = strip_tool_protocol(analysis.final_answer or "")
                 # Goal not achieved — use fallback answer
                 completed = [s for s in plan.steps if s.status == "completed" and s.result]
-                if completed:
+                if answer:
+                    pass
+                elif completed:
                     answer = "\n\n---\n\n".join(f"**{s.id}**: {s.result}" for s in completed)
                 else:
                     answer = "The task could not be completed — none of the planned steps produced a result. You can try rephrasing the goal or breaking it into simpler steps."
@@ -6351,7 +6510,7 @@ async def _dag_turn_metered(
                 # 'rendered.html' next to the specifically named save) that
                 # the exact-hash dedup above cannot catch.  Falls back to
                 # the full list on any failure.
-                if len(dag_deliverables) > 1 and fast_llm:
+                if len(dag_deliverables) > 1 and fast_llm and not dag_quota_exceeded_mid_stream:
                     dag_deliverables = await _classify_deliverables(
                         fast_llm,
                         answer,
@@ -6531,7 +6690,11 @@ async def _dag_turn_metered(
             _dag_suggest_usage_tracker = UsageTracker()
             _dag_suggest_followups_on = _suggest_followups_enabled(agent_cfg)
             _dag_suggestions: list[str] = []
-            if _dag_suggest_followups_on and (answer or "").strip():
+            if (
+                _dag_suggest_followups_on
+                and (answer or "").strip()
+                and not dag_quota_exceeded_mid_stream
+            ):
                 yield _emit(sse_events, "post_processing", {})
                 try:
                     _dag_suggestions = await _generate_suggestions(
@@ -6830,6 +6993,7 @@ async def auto_endpoint(
             ),
         )
     except BaseException:
+        _give_up_place()
         await turn_meter.close()
         raise
 

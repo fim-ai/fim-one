@@ -131,7 +131,7 @@ function TokenFormDialog({ open, onOpenChange, initial, orgId, options, onSaved 
     setForm(
       initial
         ? {
-            name: initial.name,
+            name: initial.name ?? "",
             agentIds: [...initial.agent_ids],
             unitId: initial.unit_id ?? NO_UNIT,
             rpm: initial.rate_limit_per_minute?.toString() ?? "",
@@ -573,10 +573,10 @@ export function OrgTokensManager({ orgId }: OrgTokensManagerProps) {
               {tokens.map((token) => (
                 <tr key={token.id} className="hover:bg-muted/20 transition-colors">
                   <td className="px-4 py-3">
-                    <div className="font-medium text-foreground">{token.name}</div>
+                    <div className="font-medium text-foreground">{token.name ?? t("nameHidden")}</div>
                     <div className="font-mono text-xs text-muted-foreground">{token.key_prefix}…</div>
                   </td>
-                  <td className="px-4 py-3 text-muted-foreground">{token.unit_name ?? t("wholeOrganization")}</td>
+                  <td className="px-4 py-3 text-muted-foreground">{token.out_of_reach ? t("departmentHidden") : (token.unit_name ?? t("wholeOrganization"))}</td>
                   <td className="px-4 py-3 text-muted-foreground tabular-nums">
                     {t("limitsValue", {
                       rpm: token.effective_rate_limit_per_minute,

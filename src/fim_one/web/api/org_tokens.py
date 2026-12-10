@@ -31,7 +31,12 @@ from fim_one.core.usage.ledger import used_by_users_since
 from fim_one.db import get_session
 from fim_one.db.models import Agent, User
 from fim_one.db.models.org_token import OrgToken
-from fim_one.db.models.organization import Organization, OrgMembership, OrgUnit
+from fim_one.db.models.organization import (
+    UNIT_DEPARTMENT,
+    Organization,
+    OrgMembership,
+    OrgUnit,
+)
 from fim_one.db.models.resource_subscription import ResourceSubscription
 from fim_one.web.api.oauth import _require_session_user
 from fim_one.web.auth import require_org_permission
@@ -44,6 +49,7 @@ from fim_one.web.org_tokens import (
 )
 from fim_one.web.schemas.common import ApiResponse
 from fim_one.web.services.default_plan import get_default_plan_id
+from fim_one.web.services.quota_backend import ORG_TOKEN_ACCOUNT_KEY
 from fim_one.web.services.user_deletion import purge_user_data
 
 router = APIRouter(prefix="/api/org-tokens", tags=["org-tokens"])
@@ -260,6 +266,14 @@ async def _checked_unit(
     unit = await db.get(OrgUnit, unit_id)
     if unit is None or unit.org_id != org_id:
         raise AppError("org_unit_not_found", status_code=404)
+    # As for a member: only a department is a placement. A workspace or a
+    # user group lists its members; a token's account is not one of them.
+    if unit.unit_type != UNIT_DEPARTMENT:
+        raise AppError(
+            "unit_not_a_department",
+            status_code=400,
+            detail="A token is placed in a department; workspaces and groups list their members",
+        )
     if not reach.allows_unit(unit):
         raise AppError(
             "org_token_unit_out_of_reach",
@@ -349,16 +363,21 @@ def _out(
     *,
     unit: OrgUnit | None = None,
     tokens_this_month: int = 0,
+    out_of_reach: bool = False,
 ) -> dict[str, Any]:
+    """A token as the API shows it. *out_of_reach*: the reader may not
+    manage it (:func:`_load` would answer 403), and is shown its prefix
+    and status without its name or its department's."""
     limits = instance_limits()
     return {
         "id": token.id,
         "org_id": token.org_id,
-        "name": token.name,
+        "name": None if out_of_reach else token.name,
+        "out_of_reach": out_of_reach,
         "key_prefix": token.key_prefix,
         "agent_ids": list(token.agent_ids or []),
         "unit_id": unit.id if unit is not None else None,
-        "unit_name": unit.name if unit is not None else None,
+        "unit_name": unit.name if unit is not None and not out_of_reach else None,
         "rate_limit_per_minute": token.rate_limit_per_minute,
         "max_concurrent": token.max_concurrent,
         "effective_rate_limit_per_minute": min(
@@ -409,6 +428,17 @@ async def _record(
     )
 
 
+async def _described(db: AsyncSession, token: OrgToken) -> dict[str, Any]:
+    """One token as the list shows it: with its department and this
+    calendar month's model tokens (UTC)."""
+    used = await used_by_users_since(db, _month_start(), user_ids=[token.service_user_id])
+    return _out(
+        token,
+        unit=await _unit_of(db, token),
+        tokens_this_month=used.get(token.service_user_id, 0),
+    )
+
+
 async def _unit_of(db: AsyncSession, token: OrgToken) -> OrgUnit | None:
     membership = await _membership(db, token)
     if membership is None or not membership.unit_id:
@@ -422,7 +452,11 @@ async def list_org_tokens(
     current_user: User = Depends(_require_session_user),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> ApiResponse:
-    """The organization's tokens, with this calendar month's model tokens (UTC)."""
+    """The organization's tokens, with this calendar month's model tokens (UTC).
+
+    A manager limited to a department sees every token's prefix, status and
+    figures, and the name and department only of those they may manage.
+    """
     await _authorize(org_id, current_user, db)
     tokens = (
         (
@@ -449,12 +483,30 @@ async def list_org_tokens(
     used = await used_by_users_since(
         db, _month_start(), user_ids=[t.service_user_id for t in tokens]
     )
+    # The test ``_load`` makes: a manager limited to a department manages a
+    # token whose agents they see and whose department is theirs or below.
+    reach = await manager_reach(org_id, current_user, db)
+    unseen_agents = set(
+        await agents_out_of_reach(
+            db, reach, sorted({str(a) for t in tokens for a in (t.agent_ids or [])})
+        )
+    )
+
+    def out_of_reach(token: OrgToken) -> bool:
+        if not reach.restricted:
+            return False
+        unit = units.get(token.service_user_id)
+        return (unit is not None and not reach.allows_unit(unit)) or any(
+            str(a) in unseen_agents for a in (token.agent_ids or [])
+        )
+
     return ApiResponse(
         data=[
             _out(
                 t,
                 unit=units.get(t.service_user_id),
                 tokens_this_month=used.get(t.service_user_id, 0),
+                out_of_reach=out_of_reach(t),
             )
             for t in tokens
         ]
@@ -482,7 +534,11 @@ async def org_token_options(
         (
             await db.execute(
                 select(OrgUnit)
-                .where(OrgUnit.org_id == org_id, reach.unit_clause())
+                .where(
+                    OrgUnit.org_id == org_id,
+                    OrgUnit.unit_type == UNIT_DEPARTMENT,
+                    reach.unit_clause(),
+                )
                 .order_by(OrgUnit.path.asc())
             )
         )
@@ -564,12 +620,16 @@ async def create_org_token(
         current_user,
         actions.ORG_TOKEN_CREATE,
         token,
-        changes=diff_changes(None, _audited(token, unit_id)),
+        # The account is named here because the quota check reads it back:
+        # what the token consumes counts against its creator, also once
+        # the token and its account are deleted (``quota_backend``).
+        changes=diff_changes(
+            None, {**_audited(token, unit_id), ORG_TOKEN_ACCOUNT_KEY: account.id}
+        ),
     )
     await db.commit()
     await db.refresh(token)
-    unit = await db.get(OrgUnit, unit_id) if unit_id else None
-    return ApiResponse(data={**_out(token, unit=unit), "secret": secret})
+    return ApiResponse(data={**await _described(db, token), "secret": secret})
 
 
 @router.patch("/{token_id}", response_model=ApiResponse)
@@ -586,6 +646,9 @@ async def update_org_token(
     sent = body.model_fields_set
 
     if "unit_id" in sent:
+        # A token placed in a workspace or a group before that was refused
+        # keeps working as it is; an edit that sends the field has to name
+        # a department, or none.
         unit_id = await _checked_unit(db, token.org_id, body.unit_id, reach)
         if membership is None:
             membership = OrgMembership(
@@ -629,7 +692,7 @@ async def update_org_token(
     )
     await db.commit()
     await db.refresh(token)
-    return ApiResponse(data=_out(token, unit=await _unit_of(db, token)))
+    return ApiResponse(data=await _described(db, token))
 
 
 @router.post("/{token_id}/rotate", response_model=ApiResponse)
@@ -647,7 +710,7 @@ async def rotate_org_token(
     await _record(db, current_user, actions.ORG_TOKEN_ROTATE, token, detail=f"prefix={prefix}")
     await db.commit()
     await db.refresh(token)
-    return ApiResponse(data={**_out(token, unit=await _unit_of(db, token)), "secret": secret})
+    return ApiResponse(data={**await _described(db, token), "secret": secret})
 
 
 @router.delete("/{token_id}", response_model=ApiResponse)

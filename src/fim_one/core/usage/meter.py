@@ -181,6 +181,20 @@ class OpenMeter:
         flight have produced: the figure to hold against a quota mid-turn."""
         return self.meter.total() + self.meter.in_flight()
 
+    def limit(self, tokens: int | None) -> None:
+        """Let the scope consume at most *tokens* more (``None``: no limit).
+
+        Set by the entry point from the quota the scope was admitted on
+        (``QuotaStatus.remaining``): the agent loop and the plan executor
+        stop starting model calls once it is used up
+        (``core.model.usage.scope_budget_spent``).
+        """
+        self.meter.set_budget(tokens)
+
+    def budget_spent(self) -> bool:
+        """Whether the limit set with :meth:`limit` is used up."""
+        return self.meter.over_budget()
+
     def enter(self) -> OpenMeter:
         """Make this the scope model calls report to, from here on in this context."""
         self._token = current_meter.set(self.meter)

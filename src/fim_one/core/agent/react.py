@@ -32,7 +32,7 @@ from fim_one.core.model import BaseLLM, ChatMessage, LLMResult
 from fim_one.core.model.retry import is_context_overflow
 from fim_one.core.model.structured import StructuredCallResult, structured_llm_call
 from fim_one.core.model.types import ToolCallRequest
-from fim_one.core.model.usage import UsageTracker
+from fim_one.core.model.usage import UsageTracker, scope_budget_spent
 from fim_one.core.prompt import is_cache_capable
 from fim_one.core.tool import ToolRegistry
 from fim_one.core.tool.base import reset_progress_reporter, set_progress_reporter
@@ -167,6 +167,10 @@ _STALL_ROUNDS = int(os.getenv("REACT_STALL_ROUNDS", "3"))
 # Wall-clock limit for a single run() comes from REACT_MAX_TURN_SECONDS
 # (read per agent, like REACT_MAX_TURN_TOKENS) and is checked between
 # iterations; a tool call in flight is bounded by REACT_TOOL_TIMEOUT.
+
+
+# Why a run stopped when its scope's token budget ran out.
+_QUOTA_STOP_REASON = "The token quota for this account is used up."
 
 
 def _now() -> float:
@@ -1621,6 +1625,10 @@ class ReActAgent:
                 return filtered
 
         # --- Slow path: LLM-based selection ---
+        # Not when the scope's token budget is already used up: the loop
+        # is about to stop on it, and choosing tools would be a model call.
+        if scope_budget_spent():
+            return self._tools
         catalog = self._tools.to_compact_catalog()
         prompt = _TOOL_SELECTION_PROMPT.format(
             query=query,
@@ -4351,6 +4359,11 @@ class ReActAgent:
         Returns:
             A sentence fragment naming the limit, or ``None``.
         """
+        # The budget of the turn or run this agent works in (what was left
+        # of the payer's quota when it was admitted), shared with every
+        # other agent of that turn.
+        if scope_budget_spent():
+            return _QUOTA_STOP_REASON
         if self._max_turn_tokens > 0:
             used = usage_tracker.get_summary().total_tokens
             if used >= self._max_turn_tokens:

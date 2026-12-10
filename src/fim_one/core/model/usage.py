@@ -43,6 +43,7 @@ __all__ = [
     "estimate_tokens",
     "estimated_usage",
     "report_usage",
+    "scope_budget_spent",
     "set_strict_metering",
     "unattributed_tokens",
 ]
@@ -139,12 +140,14 @@ class UsageTracker:
         """
         if not usage:
             return
+        prompt = _count(usage, "prompt_tokens")
+        completion = _count(usage, "completion_tokens")
         record = _UsageRecord(
-            prompt_tokens=usage.get("prompt_tokens", 0),
-            completion_tokens=usage.get("completion_tokens", 0),
-            total_tokens=usage.get("total_tokens", 0),
-            cache_read_input_tokens=usage.get("cache_read_input_tokens", 0),
-            cache_creation_input_tokens=usage.get("cache_creation_input_tokens", 0),
+            prompt_tokens=prompt,
+            completion_tokens=completion,
+            total_tokens=_call_total(usage, prompt, completion),
+            cache_read_input_tokens=_count(usage, "cache_read_input_tokens"),
+            cache_creation_input_tokens=_count(usage, "cache_creation_input_tokens"),
             model=model,
         )
         async with self._lock:
@@ -193,12 +196,47 @@ class ModelUsage:
     calls: int = 0
 
 
+# The largest count kept for one model call: what the ledger's 32-bit columns hold.
+MAX_CALL_TOKENS = 2**31 - 1
+
+
 def _count(usage: Mapping[str, Any], key: str) -> int:
-    """A token count out of a usage mapping: an integer, never negative."""
+    """A token count out of a usage mapping: an integer from 0 to
+    :data:`MAX_CALL_TOKENS`.
+
+    A provider's numbers are not trusted to be numbers: a negative count,
+    one that is not finite and one that is not a number at all read as 0,
+    and one too large to store is cut to the largest that can be. Each is
+    said at WARNING. A count the provider left out is 0 and says nothing.
+    """
     value = usage.get(key)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if value is None:
         return 0
-    return max(int(value), 0)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        logger.warning("Usage count %s is not a number (%r): counted as 0", key, value)
+        return 0
+    if isinstance(value, float) and not math.isfinite(value):
+        logger.warning("Usage count %s is not finite (%r): counted as 0", key, value)
+        return 0
+    if value < 0:
+        logger.warning("Usage count %s is negative (%r): counted as 0", key, value)
+        return 0
+    if value > MAX_CALL_TOKENS:
+        logger.warning(
+            "Usage count %s is larger than can be stored (%r): counted as %d",
+            key,
+            value,
+            MAX_CALL_TOKENS,
+        )
+        return MAX_CALL_TOKENS
+    return int(value)
+
+
+def _call_total(usage: Mapping[str, Any], prompt: int, completion: int) -> int:
+    """What one call counts for: the provider's own total (some count
+    reasoning tokens there that are in neither part), and never less than
+    what it says it was sent and wrote."""
+    return min(max(_count(usage, "total_tokens"), prompt + completion), MAX_CALL_TOKENS)
 
 
 class UsageMeter:
@@ -220,6 +258,8 @@ class UsageMeter:
         self._pending: dict[tuple[str | None, bool], ModelUsage] = {}
         self._total = 0
         self._in_flight = 0
+        # Tokens this scope may consume; ``None`` is no limit.
+        self._budget: int | None = None
         # Called (outside the lock) after every ``add``; ``core.usage.meter``
         # uses it to store usage that arrives once the scope has ended.
         self.on_add: Callable[[], None] | None = None
@@ -234,9 +274,7 @@ class UsageMeter:
         """Count one model call's usage. A call that consumed nothing is ignored."""
         prompt = _count(usage, "prompt_tokens")
         completion = _count(usage, "completion_tokens")
-        # The provider's own total when it gives one; some count reasoning
-        # tokens there that are in neither part.
-        total = _count(usage, "total_tokens") or (prompt + completion)
+        total = _call_total(usage, prompt, completion)
         if total <= 0:
             return
         key = (model, estimated)
@@ -274,6 +312,27 @@ class UsageMeter:
         with self._lock:
             return self._in_flight
 
+    def set_budget(self, tokens: int | None) -> None:
+        """Limit the scope to *tokens* (``None`` lifts the limit).
+
+        The entry point sets it to what was left of the payer's quota when
+        the scope was admitted. Nothing here refuses a call: the loops that
+        make model calls ask :func:`scope_budget_spent` before each round.
+        """
+        with self._lock:
+            self._budget = None if tokens is None else max(int(tokens), 0)
+
+    def budget(self) -> int | None:
+        """The limit set with :meth:`set_budget`, if any."""
+        with self._lock:
+            return self._budget
+
+    def over_budget(self) -> bool:
+        """Whether the scope has consumed its budget: what was reported plus
+        the estimate of the streams in flight. Never with no budget set."""
+        with self._lock:
+            return self._budget is not None and self._total + self._in_flight >= self._budget
+
     def drain(self) -> list[ModelUsage]:
         """Take what was reported since the last drain, one item per model."""
         with self._lock:
@@ -289,6 +348,19 @@ current_meter: contextvars.ContextVar[UsageMeter | None] = contextvars.ContextVa
     "fim_one_usage_meter",
     default=None,
 )
+
+
+def scope_budget_spent() -> bool:
+    """Whether the scope being served has a token budget and has used it up.
+
+    Asked by whatever makes model calls in a loop (an agent's tool loop, a
+    plan's executor) before it starts another round, so that a scope
+    consumes at most its budget plus the calls already under way. A
+    delegated agent and a plan's step agents report to the meter of the
+    turn they belong to, and so share its budget.
+    """
+    meter = current_meter.get()
+    return meter is not None and meter.over_budget()
 
 
 class UnmeteredUsageError(RuntimeError):
@@ -330,8 +402,8 @@ def _report_to(
         except Exception:
             logger.error("Usage of model %s could not be metered: %r", model, dict(usage))
         return
-    total = _count(usage, "total_tokens") or (
-        _count(usage, "prompt_tokens") + _count(usage, "completion_tokens")
+    total = _call_total(
+        usage, _count(usage, "prompt_tokens"), _count(usage, "completion_tokens")
     )
     if total <= 0:
         return

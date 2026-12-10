@@ -3226,7 +3226,9 @@ export interface EmbedKey {
   id: string
   org_id: string
   org_name: string | null
-  name: string
+  /** ``null`` in the list for a key the reader may not manage. */
+  name: string | null
+  out_of_reach?: boolean
   key_prefix: string
   agent_ids: string[]
   allowed_origins: string[]
@@ -3257,7 +3259,9 @@ export interface BindableAgent {
 export interface OrgToken {
   id: string
   org_id: string
-  name: string
+  /** ``null`` in the list for a token the reader may not manage. */
+  name: string | null
+  out_of_reach?: boolean
   key_prefix: string
   agent_ids: string[]
   unit_id: string | null
