@@ -1922,11 +1922,21 @@ async def verify_forgot_code(
     if verif.expires_at.replace(tzinfo=UTC) < datetime.now(UTC):
         raise AppError("verification_code_expired")
 
+    # Decided before the code is checked and said only after it: for an
+    # account that takes no emailed code, no reset token is ever written to
+    # the row, so there is nothing to clear afterwards.
+    refused = (
+        user is not None and user.is_active and await _emailed_code_is_refused(db, user)
+    )
     # Spends an attempt atomically, then compares; marks the code used and
     # stores the reset token with it.
     reset_token = str(uuid.uuid4())
     await check_emailed_code(
-        db, verif, body.code, reset_token=reset_token, **_client_tries(request)
+        db,
+        verif,
+        body.code,
+        reset_token=None if refused else reset_token,
+        **_client_tries(request),
     )
     if user is None:
         await db.rollback()
@@ -1934,10 +1944,9 @@ async def verify_forgot_code(
     if not user.is_active:
         await db.rollback()
         raise AppError("account_disabled", status_code=403)
-    if await _emailed_code_is_refused(db, user):
+    if refused:
         # Said only to whoever holds a code mailed to the account's address.
-        # The code is spent: it does not become a reset token.
-        verif.reset_token = None
+        # The code is spent: it did not become a reset token.
         await db.commit()
         raise AppError("account_held_by_provider", status_code=403)
     await db.commit()
