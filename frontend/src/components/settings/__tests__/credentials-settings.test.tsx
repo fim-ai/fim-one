@@ -30,7 +30,7 @@ const listing = {
   mcp_credentials: [
     {
       id: "mc1", name: "Unknown MCP Server", resource_type: "mcp", resource_id: "srv-1",
-      status: "configured", available: false, created_at: null, updated_at: null,
+      status: "configured", available: false, oauth: true, created_at: null, updated_at: null,
     },
   ],
 }
@@ -76,6 +76,7 @@ describe("CredentialsSettings", () => {
 
     const row = (await screen.findByText(t.unknownMcpServer)).closest("tr") as HTMLElement
     expect(within(row).getByText(t.unavailableHint)).toBeTruthy()
+    expect(within(row).getByText(t.oauthBadge)).toBeTruthy()
     openMenu(row)
     // No link to a server the user cannot open; only Delete.
     expect(screen.queryByRole("menuitem", { name: t.manage })).toBeNull()
@@ -97,6 +98,7 @@ describe("CredentialsSettings", () => {
     show()
 
     const row = (await screen.findByText("CRM")).closest("tr") as HTMLElement
+    expect(within(row).queryByText(t.oauthBadge)).toBeNull()
     openMenu(row)
     const manage = await screen.findByRole("menuitem", { name: t.manage })
     expect(manage.getAttribute("href")).toBe("/connectors/conn-1")

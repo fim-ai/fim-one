@@ -26,6 +26,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { apiFetch, ApiError } from "@/lib/api"
+import { cn } from "@/lib/utils"
 
 type CredKind = "connector" | "mcp"
 
@@ -38,6 +39,9 @@ interface CredItem {
   // False when the user can no longer see the connector or MCP server: the
   // credential is listed only so that it can be deleted.
   available?: boolean
+  // True when the row includes an OAuth token the user authorized; deleting
+  // the row removes it too.
+  oauth?: boolean
   created_at: string | null
   updated_at: string | null
 }
@@ -136,8 +140,13 @@ export function CredentialsSettings() {
               {items.map((cred) => (
                 <tr key={cred.id} className="hover:bg-muted/20 transition-colors">
                   <td className="px-4 py-3">
-                    <div className={cred.available === false ? "text-muted-foreground" : "font-medium text-foreground"}>
+                    <div className={cn("flex items-center gap-2", cred.available === false ? "text-muted-foreground" : "font-medium text-foreground")}>
                       {displayName(kind, cred)}
+                      {cred.oauth && (
+                        <Badge variant="outline" className="text-xs font-normal">
+                          {t("oauthBadge")}
+                        </Badge>
+                      )}
                     </div>
                     {cred.available === false && (
                       <p className="text-xs text-muted-foreground">{t("unavailableHint")}</p>

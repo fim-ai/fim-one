@@ -12,11 +12,14 @@ from __future__ import annotations
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
+from sqlalchemy import select
+
 from fim_one.core.channels.base import ChannelSendResult as SendResult
 from fim_one.db.models import ConnectorCredential, MCPServerCredential, ResourceSubscription
 from fim_one.db.models.channel import Channel
 from fim_one.db.models.connector import Connector
 from fim_one.db.models.mcp_server import MCPServer
+from fim_one.db.models.oauth_token import OAuthToken
 from fim_one.db.models.workflow import Workflow
 from tests.audit.harness import World, world  # noqa: F401
 
@@ -387,6 +390,101 @@ class TestRemovingACredentialFromMyCredentials:
         listed = (await world.call("GET", "/api/me/credentials", by=mallory)).json()
         assert len(listed["connector_credentials"]) == len(listed["mcp_credentials"]) == 1
         assert await world.events("connector.credential_delete") == []
+
+
+class TestRemovingAnOAuthTokenFromMyCredentials:
+    """OAuth tokens (``oauth_tokens``) are personal credentials too: listed on
+    "My Credentials" and removed by the same route, whether or not the
+    resource is still visible."""
+
+    async def _setup(self, world: World) -> tuple[Any, Any, Any]:
+        vera, mallory = await world.user("vera"), await world.user("mallory")
+        theirs = await world.org("Theirs", vera)  # mallory is not a member
+        await world.add(
+            _connector(vera.id, visibility="org", org_id=theirs.id, publish_status="approved"),
+            MCPServer(
+                id="srv-1", user_id=vera.id, name="Payroll MCP",
+                transport="streamable_http", url="https://mcp.example.test/mcp",
+                visibility="org", org_id=theirs.id,
+            ),
+        )
+        return vera, mallory, theirs
+
+    @staticmethod
+    def _token(user_id: str, resource_type: str, resource_id: str) -> OAuthToken:
+        return OAuthToken(
+            user_id=user_id, resource_type=resource_type, resource_id=resource_id,
+            access_token="oauth-access-7f6e5d", refresh_token="oauth-refresh-1a2b3c",
+        )
+
+    async def _tokens(self, world: World) -> list[OAuthToken]:
+        async with world.factory() as db:
+            return list((await db.execute(select(OAuthToken))).scalars().all())
+
+    async def test_a_token_for_an_unreachable_resource_is_listed_unnamed_and_deleted(
+        self, world: World
+    ) -> None:
+        _vera, mallory, _ = await self._setup(world)
+        mcp_token = self._token(mallory.id, "mcp_server", "srv-1")
+        conn_token = self._token(mallory.id, "connector", "conn-1")
+        # A flow that never finished is not a credential: not listed.
+        pending = OAuthToken(
+            user_id=mallory.id, resource_type="mcp_server", resource_id="srv-other",
+            flow_state_hash="h" * 64,
+        )
+        await world.add(mcp_token, conn_token, pending)
+
+        r = await world.call("GET", "/api/me/credentials", by=mallory)
+        listed = r.json()
+        assert [(c["id"], c["available"], c["oauth"]) for c in listed["mcp_credentials"]] == [
+            (mcp_token.id, False, True)
+        ]
+        assert [(c["id"], c["available"], c["oauth"]) for c in listed["connector_credentials"]] == [
+            (conn_token.id, False, True)
+        ]
+        assert "Payroll" not in r.text and "crm" not in r.text
+
+        await world.call("DELETE", f"/api/me/credentials/mcp/{mcp_token.id}", by=mallory)
+        await world.call("DELETE", f"/api/me/credentials/connector/{conn_token.id}", by=mallory)
+
+        assert [t.id for t in await self._tokens(world)] == [pending.id]
+        for row in await world.events("oauth.revoke"):
+            assert (row.actor_id, row.org_id, row.target_label) == (mallory.id, None, None)
+            world.assert_absent(row, "oauth-access-7f6e5d", "oauth-refresh-1a2b3c")
+        assert len(await world.events("oauth.revoke")) == 2
+
+    async def test_deleting_a_saved_credential_also_removes_the_token(
+        self, world: World
+    ) -> None:
+        _vera, mallory, _ = await self._setup(world)
+        cred = MCPServerCredential(server_id="srv-1", user_id=mallory.id, headers_blob={"X": "v"})
+        token = self._token(mallory.id, "mcp_server", "srv-1")
+        await world.add(cred, token)
+
+        listed = (await world.call("GET", "/api/me/credentials", by=mallory)).json()
+        # One row per resource.
+        assert [(c["id"], c["oauth"]) for c in listed["mcp_credentials"]] == [(cred.id, True)]
+
+        await world.call("DELETE", f"/api/me/credentials/mcp/{cred.id}", by=mallory)
+
+        assert await self._tokens(world) == []
+        await world.one("mcp_server.credential_delete", actor=mallory, org=None,
+                        target=("mcp_server", "srv-1"))
+        await world.one("oauth.revoke", actor=mallory, org=None, target=("mcp_server", "srv-1"))
+
+    async def test_someone_elses_token_is_not_found(self, world: World) -> None:
+        vera, mallory, _ = await self._setup(world)
+        token = self._token(mallory.id, "mcp_server", "srv-1")
+        await world.add(token)
+
+        for by, kind in ((vera, "mcp"), (mallory, "connector")):
+            # Another user's token, or the right token under the wrong kind.
+            r = await world.call(
+                "DELETE", f"/api/me/credentials/{kind}/{token.id}", by=by, expect=404
+            )
+            assert r.json()["error_code"] == "credential_not_found"
+        assert [t.id for t in await self._tokens(world)] == [token.id]
+        assert await world.events("oauth.revoke") == []
 
 
 class TestWorkflowEnvVars:
