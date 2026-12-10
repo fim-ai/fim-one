@@ -850,6 +850,7 @@ class TestSubscriptions:
             assert (await db.execute(select(ResourceSubscription))).scalars().all() == []
 
 
+@pytest.mark.usefixtures("nested_checkouts")
 class TestWorkflowRunRecords:
     async def _runs(self, world: World, alice: Any) -> str:
         workflow_id = await _create(world, "workflow", alice)
