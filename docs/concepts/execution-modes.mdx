@@ -11,13 +11,13 @@ FIM One operates in three modes, determined by how the agent is deployed and use
 | Mode | What it is | Delivery | Example |
 |------|-----------|----------|---------|
 | **Standalone** | General-purpose AI assistant | Portal | Chat, search, code execution, knowledge base Q&A |
-| **Copilot** | AI embedded in a host system | API today; iframe / widget embed is planned | "Finance Copilot" embedded in ERP web UI |
+| **Copilot** | AI embedded in a host system | Embed script (iframe) with an embed key, or the API | "Finance Copilot" embedded in ERP web UI |
 | **Hub** | Central cross-system orchestration | Portal / API | Agent queries ERP, checks OA approvals, notifies via Lark |
 
 The progression is natural: start standalone, embed into a host system as a Copilot, then set up a Hub for cross-system orchestration. The Copilot keeps running embedded; the Hub adds a central orchestration layer.
 
 <Note>
-FIM One does not ship an embeddable iframe or widget yet. Today a Copilot is built by calling the API from the host system's own UI; the drop-in embed is planned.
+A Copilot is built in one of two ways. With the embed script, an organization administrator creates an embed key (Settings → Organizations → Embed Keys) for the organization's shared agents and the sites allowed to frame them, the host's backend exchanges the key secret for a 15-minute token for each signed-in user (`POST /api/embed/token`), and the host page loads `/embed/fim-embed-v1.js`. Or the host system's own UI calls the API.
 </Note>
 
 ## Mode details

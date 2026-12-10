@@ -32,7 +32,7 @@ Global enterprises run a sprawl of systems that don't talk to each other — ERP
 | Mode           | What it is                                              | Access                  |
 | -------------- | ------------------------------------------------------- | ----------------------- |
 | **Standalone** | General-purpose AI assistant — search, code, KB         | Portal                  |
-| **Copilot**    | AI embedded in a host system's UI                       | API (embed planned)     |
+| **Copilot**    | AI embedded in a host system's UI                       | Embed script / API      |
 | **Hub**        | Central AI orchestration across all connected systems   | Portal / API            |
 
 ```mermaid
