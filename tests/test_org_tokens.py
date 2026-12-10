@@ -643,6 +643,10 @@ class TestCalling:
         created = await _create(client, world)
         for _ in range(3):
             await client.get("/api/agents", headers=_bearer(created["secret"]))
+        # Counted in memory; the background loop's write is what stores it.
+        from fim_one.web import api_key_usage
+
+        await api_key_usage.flush()
         listed = (await client.get(_BASE, headers=world.owner_h, params={"org_id": world.org})).json()["data"]
         assert listed[0]["total_requests"] == 3 and listed[0]["last_used_at"]
 

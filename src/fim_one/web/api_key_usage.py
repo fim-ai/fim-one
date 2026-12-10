@@ -1,6 +1,5 @@
-"""API-key usage stats (``last_used_at`` / ``total_requests``): buffered in
-memory, written by a background loop. Organization tokens carry the same two
-columns and have a buffer of their own here (:func:`record_org_token`).
+"""Usage stats of API keys and organization tokens (``last_used_at`` /
+``total_requests``): buffered in memory, written by a background loop.
 
 Why authentication does not write them inline: ``_authenticate_api_key`` runs on
 the request session, which already holds one pooled connection. Opening a second
@@ -9,7 +8,8 @@ connections at once. As soon as the number of in-flight requests exceeds the
 pool (10 + 20 per process), each request holds one connection while waiting for
 another, nothing is left to hand out, and all of them stall until
 ``pool_timeout`` expires. Requests using the same key also queue on one
-``api_keys`` row lock. Measured in a downstream project that carries this code:
+``api_keys`` row lock. The same holds for an organization token
+(``org_tokens.authenticate_org_token``). Measured in a downstream project that carries this code:
 2000 clients polling every 3 s went from 16% to 100% success once the inline
 write was removed; connection hold time dropped from the pool timeout to 3 ms.
 
@@ -19,8 +19,8 @@ closes (rolls back) on exit, so read-only endpoints would lose the increment.
 Trade-offs of buffering:
 
 - The two values lag by up to ``FLUSH_INTERVAL`` seconds. Nothing decides on
-  them: validity and scopes are checked on every request from the row, never
-  from here.
+  them: validity, scopes and the organization-token limits are checked on
+  every request from the row and from in-process counters, never from here.
 - A killed process loses the last interval of counts; a clean shutdown flushes.
   The values are display statistics, not billing or audit records.
 - If the connection drops after COMMIT is sent but before it is acknowledged,

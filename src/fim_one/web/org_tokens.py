@@ -37,12 +37,10 @@ import time
 from collections import defaultdict, deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from fastapi import Request
 from sqlalchemy import select
-from sqlalchemy import update as sa_update
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from fim_one.core.assembly.principal import AuthMethod, HostGrant
@@ -50,6 +48,7 @@ from fim_one.core.audit.context import request_auth
 from fim_one.db.models.org_token import ORG_TOKEN_PREFIX, OrgToken
 from fim_one.db.models.organization import Organization
 from fim_one.db.models.user import User
+from fim_one.web import api_key_usage
 from fim_one.web.exceptions import AppError
 
 if TYPE_CHECKING:
@@ -410,25 +409,8 @@ async def authenticate_org_token(raw: str, db: AsyncSession) -> tuple[User, OrgT
     )
     request_auth.set((AuthMethod.ORG_TOKEN.value, token.id))
     _admit(session)
-    await _record_use(token.id)
+    # Counted in memory and written by a background loop: a write on a second
+    # session here would make every request hold two pooled connections at
+    # once (see ``web/api_key_usage.py``).
+    api_key_usage.record_org_token(token.id)
     return user, session
-
-
-async def _record_use(token_id: str) -> None:
-    """Last-used time and request count, on a session of their own (see
-    ``web/auth.py::_authenticate_api_key`` for why). Best effort."""
-    from fim_one.db import create_session
-
-    stats = create_session()
-    try:
-        await stats.execute(
-            sa_update(OrgToken)
-            .where(OrgToken.id == token_id)
-            .values(last_used_at=datetime.now(UTC), total_requests=OrgToken.total_requests + 1)
-        )
-        await stats.commit()
-    except Exception:  # noqa: BLE001 — usage stats are non-critical
-        await stats.rollback()
-        logger.warning("Failed to record organization token usage", exc_info=True)
-    finally:
-        await stats.close()

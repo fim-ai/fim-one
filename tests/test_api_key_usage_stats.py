@@ -34,7 +34,7 @@ from fim_one.db.models.org_token import OrgToken
 from fim_one.db.models.organization import Organization
 from fim_one.web import api_key_usage
 from fim_one.web.auth import _authenticate_api_key
-from fim_one.web.org_tokens import hash_org_token
+from fim_one.web.org_tokens import authenticate_org_token, hash_org_token
 
 
 @pytest_asyncio.fixture()
@@ -380,6 +380,72 @@ async def test_disabled_key_is_refused_at_once_and_not_counted(db_env: None) -> 
 
     await api_key_usage.flush()
     assert (await _read_key(raw_key)).total_requests == 1
+
+
+@pytest.mark.asyncio()
+async def test_org_token_auth_counts_without_a_second_session(
+    db_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Authenticating an organization token opens no session of its own; the
+    count reaches the database with the flush, also when the request session
+    closes without committing."""
+    import fim_one.db as db_pkg
+
+    raw = "fimorg_auth_probe_token"
+    token_id = await _seed_org_token(raw)
+
+    def _no_session() -> None:
+        raise AssertionError("authentication opened a second session")
+
+    for _ in range(2):
+        agen = get_session()
+        db = await agen.__anext__()
+        with monkeypatch.context() as patched:
+            patched.setattr(db_pkg, "create_session", _no_session)
+            patched.setattr(api_key_usage, "create_session", _no_session)
+            _user, session = await authenticate_org_token(raw, db)
+        assert session.token_id == token_id
+        await agen.aclose()
+
+    assert (await _read_org_token(token_id)).total_requests == 0
+    await api_key_usage.flush()
+    token = await _read_org_token(token_id)
+    assert token.total_requests == 2
+    assert token.last_used_at is not None
+
+
+@pytest.mark.asyncio()
+async def test_switched_off_token_is_refused_at_once_and_not_counted(db_env: None) -> None:
+    """A token switched off is refused by the next request, before any flush,
+    and the refusal is not counted."""
+    from fim_one.web.exceptions import AppError
+
+    raw = "fimorg_switched_off_token"
+    token_id = await _seed_org_token(raw)
+
+    agen = get_session()
+    db = await agen.__anext__()
+    await authenticate_org_token(raw, db)
+    await agen.aclose()
+
+    session = create_session()
+    try:
+        row = await session.get(OrgToken, token_id)
+        assert row is not None
+        row.is_active = False
+        await session.commit()
+    finally:
+        await session.close()
+
+    agen = get_session()
+    db = await agen.__anext__()
+    with pytest.raises(AppError) as refused:
+        await authenticate_org_token(raw, db)
+    assert refused.value.status_code == 401
+    await agen.aclose()
+
+    await api_key_usage.flush()
+    assert (await _read_org_token(token_id)).total_requests == 1
 
 
 @pytest.mark.asyncio()
