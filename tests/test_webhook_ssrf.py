@@ -72,13 +72,48 @@ class TestWebhookDeliverySSRF:
 
 
 class TestWebhookUrlValidation:
-    def test_alibaba_metadata_rejected_at_save_time(self) -> None:
+    async def test_alibaba_metadata_rejected_at_save_time(self) -> None:
         from fim_one.web.api.workflows import _validate_webhook_url
         from fim_one.web.exceptions import AppError
 
         with patch(
-            "fim_one.web.api.workflows.socket.getaddrinfo",
+            "fim_one.core.security.ssrf.socket.getaddrinfo",
             return_value=[(2, 1, 6, "", ("100.100.100.200", 0))],
         ):
             with pytest.raises(AppError):
-                _validate_webhook_url("http://meta.example/")
+                await _validate_webhook_url("http://meta.example/")
+
+    async def test_internal_and_unresolvable_names_get_the_same_answer(self) -> None:
+        import socket
+
+        from fim_one.web.api.workflows import _validate_webhook_url
+        from fim_one.web.exceptions import AppError
+
+        details = []
+        for outcome in (
+            {"return_value": [(2, 1, 6, "", ("10.0.0.7", 0))]},
+            {"side_effect": socket.gaierror("no such name")},
+            {"return_value": []},
+        ):
+            with patch("fim_one.core.security.ssrf.socket.getaddrinfo", **outcome):
+                with pytest.raises(AppError) as caught:
+                    await _validate_webhook_url("http://db.internal.example/")
+            details.append((caught.value.status_code, caught.value.detail))
+        assert len(set(details)) == 1
+        assert "10.0.0.7" not in str(details[0])
+
+    async def test_lookup_runs_off_the_event_loop(self) -> None:
+        import threading
+
+        from fim_one.web.api.workflows import _validate_webhook_url
+
+        loop_thread = threading.get_ident()
+        seen: list[int] = []
+
+        def fake_getaddrinfo(*_a: Any, **_k: Any) -> list[Any]:
+            seen.append(threading.get_ident())
+            return _PUBLIC
+
+        with patch("fim_one.core.security.ssrf.socket.getaddrinfo", fake_getaddrinfo):
+            await _validate_webhook_url("https://hooks.example/x")
+        assert seen and seen[0] != loop_thread

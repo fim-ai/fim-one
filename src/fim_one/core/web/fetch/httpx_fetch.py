@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from html.parser import HTMLParser
 
-import httpx
-
-from fim_one.core.security import get_safe_async_client
+from fim_one.core.security import fetch_capped, get_safe_async_client
 
 from .base import BaseWebFetch
 
 _DEFAULT_TIMEOUT = 30
+# The most of a page that is read: the web_fetch tool returns 20,000
+# characters of its text.
+MAX_PAGE_BYTES = 5 * 1024 * 1024
 _DEFAULT_HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; FIM-One/1.0; +https://fim.ai)",
     "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8",
@@ -54,14 +55,20 @@ class HttpxFetch(BaseWebFetch):
         self._timeout = timeout
 
     async def fetch(self, url: str) -> str:
-        async with get_safe_async_client(
-            timeout=self._timeout,
-            follow_redirects=True,
-            headers=_DEFAULT_HEADERS,
-        ) as client:
-            resp = await client.get(url)
-            resp.raise_for_status()
-            content_type = resp.headers.get("content-type", "")
-            if "html" in content_type:
-                return _strip_html(resp.text)
-            return resp.text
+        # The timeout also bounds the whole exchange; a page longer than
+        # the limit is read up to it (the tool shows far less of it).
+        async with get_safe_async_client(timeout=self._timeout, headers=_DEFAULT_HEADERS) as client:
+            resp = await fetch_capped(
+                client,
+                "GET",
+                url,
+                max_bytes=MAX_PAGE_BYTES,
+                deadline=self._timeout,
+                truncate=True,
+                follow_redirects=True,
+            )
+        resp.raise_for_status()
+        content_type = resp.headers.get("content-type", "")
+        if "html" in content_type:
+            return _strip_html(resp.text)
+        return resp.text

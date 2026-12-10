@@ -8,7 +8,12 @@ from urllib.parse import urlparse
 
 import httpx
 
-from fim_one.core.security import get_safe_async_client, resolve_and_check
+from fim_one.core.security import (
+    CappedResponse,
+    fetch_capped,
+    get_safe_async_client,
+    resolve_and_check,
+)
 
 from ..base import BaseTool
 from ..truncation import truncate_tool_output
@@ -173,15 +178,19 @@ class HttpRequestTool(BaseTool):
             content_bytes = body.encode("utf-8")
 
         # --- Send request ---
+        # The timeout bounds each network operation and the whole exchange;
+        # only the first 200 KB of the body are read.
         try:
-            async with get_safe_async_client(
-                timeout=timeout_val,
-                follow_redirects=True,
-                max_redirects=_MAX_REDIRECTS,
-            ) as client:
-                resp = await client.request(
-                    method=method,
-                    url=url,
+            async with get_safe_async_client(timeout=timeout_val) as client:
+                resp = await fetch_capped(
+                    client,
+                    method,
+                    url,
+                    max_bytes=_MAX_RESPONSE_BYTES,
+                    deadline=timeout_val,
+                    truncate=True,
+                    follow_redirects=True,
+                    max_redirects=_MAX_REDIRECTS,
                     headers=req_headers,
                     params=req_params,
                     content=content_bytes,
@@ -201,7 +210,7 @@ class HttpRequestTool(BaseTool):
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _format_response(resp: httpx.Response) -> str:
+    def _format_response(resp: CappedResponse) -> str:
         """Format an httpx Response into a human-readable string."""
         parts: list[str] = []
 
@@ -228,15 +237,8 @@ class HttpRequestTool(BaseTool):
         if header_lines:
             parts.append("\nHeaders:\n" + "\n".join(header_lines))
 
-        # Body — byte-level safety cut, then JSON-aware truncation.
-        raw_body = resp.content
-        if len(raw_body) > _MAX_RESPONSE_BYTES:
-            raw_body = raw_body[:_MAX_RESPONSE_BYTES]
-
-        try:
-            text = raw_body.decode(resp.encoding or "utf-8", errors="replace")
-        except (UnicodeDecodeError, LookupError):
-            text = raw_body.decode("utf-8", errors="replace")
+        # Body — at most the first 200 KB were read; then JSON-aware truncation.
+        text = resp.text
 
         # Pretty-print JSON responses for readability.
         content_type = resp.headers.get("content-type", "")
