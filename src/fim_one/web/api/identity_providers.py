@@ -697,23 +697,93 @@ async def remove_identity_link(
 ) -> ApiResponse:
     """Remove the link between an account and this provider.
 
-    An account the provider holds (see
-    :func:`fim_one.web.services.identity.provider_holding`) cannot remove the
-    link itself; whoever manages the provider does it here. The account's
-    sessions are ended: a session started through the provider does not
-    outlive the link. The account itself is left as it is; a platform
-    administrator disables it under Admin, Users.
+    For whoever manages the provider: a platform administrator, or for an
+    organization's provider someone holding its identity-provider point. An
+    account the provider holds (see
+    :func:`fim_one.web.services.identity.provider_holding`) cannot remove
+    the link itself, here or anywhere else (403 ``account_held_by_provider``).
+
+    What goes with the link:
+
+    * the account's sessions end and its API keys are deactivated
+      (:func:`fim_one.web.services.identity.end_provider_access`);
+    * for an organization's provider, the account's membership of that
+      organization, with the subscriptions, credentials, workspace, group
+      and department placements held through it. The organization's owner
+      stays a member.
+
+    What is left is an account with no link to this provider. If it has a
+    password or another sign-in, those work as before. If it has neither,
+    the only way in is a code emailed to its address: unlinking hands the
+    account, with its content, to whoever reads that mailbox. For an
+    instance-wide provider and a verified address that is what this route
+    is for (the person keeps the account after leaving the provider). To
+    cut a person off instead, disable the account under Admin, Users.
+
+    Refused with 409 ``cannot_unlink_last_admin`` when the account is the
+    only active platform administrator and would be left with neither a
+    password nor another link.
     """
-    from fim_one.web.services.identity import identity_of_user, remove_legacy_bindings
+    from fim_one.web.services.identity import (
+        drop_org_membership,
+        identity_of_user,
+        provider_holding,
+        remove_legacy_bindings,
+    )
 
     provider = await _load(provider_id, current_user, db)
+    # The organization's lock before the account's row is written, the order
+    # in which the first proof of an address takes them (``web/api/auth.py``).
+    await _lock_provider_org(db, provider)
     link = await identity_of_user(db, user_id, provider.id)
     user = await db.get(User, user_id) if link is not None else None
     if link is None or user is None:
         raise AppError("identity_link_not_found", status_code=404)
+    if user.id == current_user.id and await provider_holding(db, user) is not None:
+        raise AppError(
+            "account_held_by_provider",
+            status_code=403,
+            detail="An account its identity provider holds does not remove its own link",
+        )
+    if user.is_admin and user.is_active and user.password_hash is None:
+        other_link = await db.scalar(
+            select(ExternalIdentity.id)
+            .where(ExternalIdentity.user_id == user.id, ExternalIdentity.id != link.id)
+            .limit(1)
+        )
+        other_admin = await db.scalar(
+            select(User.id)
+            .where(User.is_admin.is_(True), User.is_active.is_(True), User.id != user.id)
+            .limit(1)
+        )
+        if other_link is None and other_admin is None:
+            raise AppError(
+                "cannot_unlink_last_admin",
+                status_code=409,
+                detail=(
+                    "This is the only active platform administrator and the link is its "
+                    "only sign-in. Set a password for it or make another administrator first."
+                ),
+            )
     await db.delete(link)
     await remove_legacy_bindings(db, user.id, provider.provider_type)
     keys = await end_provider_access(db, [user.id])
+    left = ""
+    if provider.org_id is not None:
+        # The place in the organization was the provider's to give.
+        role = await drop_org_membership(db, provider.org_id, user.id)
+        if role is not None:
+            left = "; organization membership removed"
+            await audit.record(
+                actions.ORG_MEMBER_REMOVE,
+                actor=audit.actor_of(current_user),
+                org_id=provider.org_id,
+                target_type="user",
+                target_id=user.id,
+                target_label=user.username or user.email,
+                detail=f"role={role}; identity provider link removed by an administrator",
+                db=db,
+            )
     await audit.record(
         actions.AUTH_OAUTH_UNBIND,
         actor=audit.actor_of(current_user),
@@ -723,7 +793,7 @@ async def remove_identity_link(
         target_label=user.username or user.email,
         detail=(
             f"provider={provider.name} ({provider.provider_type}), removed by an administrator; "
-            f"API keys deactivated: {keys}"
+            f"API keys deactivated: {keys}{left}"
         ),
         db=db,
     )
