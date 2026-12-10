@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # The transports the MCP client can open.  Anything else could be stored but
 # never connected, and no personal credential would fit it.
@@ -55,8 +55,12 @@ class MCPServerCreate(BaseModel):
             raise ValueError("url is required for sse/streamable_http transport")
         if self.auth_type == "oauth2" and self.transport == "stdio":
             raise ValueError("OAuth is available for SSE and Streamable HTTP servers only")
-        self.disabled_tools = _check_disabled_tools(self.disabled_tools)
         return self
+
+    @field_validator("disabled_tools")
+    @classmethod
+    def _clean_disabled_tools(cls, names: list[str] | None) -> list[str] | None:
+        return _check_disabled_tools(names)
 
 
 class MCPServerUpdate(BaseModel):
@@ -76,10 +80,13 @@ class MCPServerUpdate(BaseModel):
     disabled_tools: list[str] | None = None
     tool_timeout_seconds: ToolTimeout = None
 
-    @model_validator(mode="after")
-    def validate_lists(self) -> MCPServerUpdate:
-        self.disabled_tools = _check_disabled_tools(self.disabled_tools)
-        return self
+    # Cleaned where it is parsed, never assigned afterwards: an assignment
+    # would count the field as sent, and the update would write it (an
+    # unrelated edit used to clear the switched-off tools that way).
+    @field_validator("disabled_tools")
+    @classmethod
+    def _clean_disabled_tools(cls, names: list[str] | None) -> list[str] | None:
+        return _check_disabled_tools(names)
 
 
 class MCPServerResponse(BaseModel):
