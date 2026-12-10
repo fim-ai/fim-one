@@ -34,7 +34,7 @@ from fim_one.web.exceptions import AppError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from fim_one.db import get_session
+from fim_one.db import get_session, release_session
 from fim_one.web.api.admin import (
     SETTING_ANNOUNCEMENT_ENABLED,
     SETTING_ANNOUNCEMENT_TEXT,
@@ -1532,6 +1532,10 @@ async def export_my_data(
         "eval_runs": eval_runs,
     }
 
+    # The record is written on a session of its own: this one gives its
+    # connection back first, so the request never waits for a second
+    # connection while holding one.
+    await release_session(db)
     # Written on its own: the export changed nothing, and its record must
     # not be able to fail it.
     await audit.record(

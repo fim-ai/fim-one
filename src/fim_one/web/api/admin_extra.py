@@ -18,7 +18,7 @@ from fim_one.core.audit import actions
 from fim_one.core.audit import writer as audit
 from fim_one.core.usage import ledger as usage_ledger
 from fim_one.web.csv_safe import safe_writer
-from fim_one.db import get_session
+from fim_one.db import get_session, release_session
 from fim_one.db.dates import utc_date
 from fim_one.web.auth import get_current_admin
 from fim_one.web.exceptions import AppError
@@ -634,6 +634,10 @@ async def system_logs(
 
     # Reverse back to chronological order
     entries.reverse()
+    # The record is written on a session of its own: this one gives its
+    # connection back first, so the request never waits for a second
+    # connection while holding one.
+    await release_session(db)
     # The application log names users, connectors and key prefixes.
     await audit.record(
         actions.SYSTEM_LOGS_READ,

@@ -32,7 +32,8 @@ from fim_one.db.models.workflow import Workflow
 from fim_one.web.services.asset_bundle import MAX_BUNDLE_BYTES, MAX_ITEMS
 from tests.audit.harness import World, backends, world  # noqa: F401
 
-pytestmark = pytest.mark.timeout(120)
+# No request of these holds one connection while it asks for another (tests/pool_guard.py).
+pytestmark = [pytest.mark.timeout(120), pytest.mark.usefixtures("nested_checkouts")]
 
 # Every value that must never be in a bundle.
 SECRETS = {

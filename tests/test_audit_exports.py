@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.db.models.connector import Connector
@@ -22,6 +23,7 @@ from tests.audit.harness import World, world  # noqa: F401
 
 
 class TestAUsersOwnExports:
+    @pytest.mark.usefixtures("nested_checkouts")
     async def test_everything_held_about_them(self, world: World) -> None:
         alice = await world.user("alice")
 
@@ -31,6 +33,7 @@ class TestAUsersOwnExports:
         row = await world.one("export.own_data", actor=alice, target=("user", alice.id))
         assert row.target_label == "alice"
 
+    @pytest.mark.usefixtures("nested_checkouts")
     async def test_a_conversation(self, world: World) -> None:
         alice = await world.user("alice")
         await world.add(Conversation(id="conv-1", user_id=alice.id, title="Plans", mode="react"))
@@ -82,6 +85,7 @@ class TestAUsersOwnExports:
         world.assert_absent(row, "ACME-CONFIDENTIAL")
 
 
+@pytest.mark.usefixtures("nested_checkouts")
 class TestAnAdministratorsReads:
     async def test_exporting_the_audit_log(self, world: World) -> None:
         root = await world.user("root", admin=True)
@@ -225,6 +229,7 @@ class TestTheRecordCannotFailTheExport:
         assert await world.events() == []
 
 
+@pytest.mark.usefixtures("nested_checkouts")
 class TestAnExportThatIsCutShort:
     async def test_it_says_so_in_the_file_and_in_the_response(
         self, world: World, monkeypatch: Any

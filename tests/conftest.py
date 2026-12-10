@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import os
 import socket
 import urllib.request
+from collections import Counter
 from collections.abc import Iterator
 from typing import Any
 
@@ -16,6 +18,7 @@ from fim_one.core.model import ChatMessage, LLMResult
 from fim_one.core.tool import BaseTool, ToolRegistry
 
 from .fake_llm import FakeLLM
+from .pool_guard import Nested, Watch, watch
 
 
 # ---------------------------------------------------------------------------
@@ -333,3 +336,68 @@ def audit_backend() -> str:
     ``@pytest.fixture(params=backends())``.
     """
     return "sqlite"
+
+
+# ---------------------------------------------------------------------------
+# One pooled connection per task at a time (tests/pool_guard.py)
+# ---------------------------------------------------------------------------
+
+_POOL_GUARD_REPORT = os.environ.get("FIM_POOL_GUARD") == "report"
+_nested_by_site: Counter[Nested] = Counter()
+_nested_by_test: Counter[str] = Counter()
+
+
+@pytest.fixture()
+def nested_checkouts() -> Iterator[Watch]:
+    """Fail the test if the application checked out a second connection while holding one.
+
+    A module whose requests must each get by on one connection asks for it
+    in every test::
+
+        pytestmark = pytest.mark.usefixtures("nested_checkouts")
+    """
+    with watch() as seen:
+        yield seen
+    assert not seen.unknown(), (
+        "a task checked out a pooled connection while it held another "
+        "(release the first, or do both reads on one session):\n" + seen.describe()
+    )
+
+
+@pytest.fixture(autouse=True)
+def _nested_checkout_report(request: pytest.FixtureRequest) -> Iterator[None]:
+    """With ``FIM_POOL_GUARD=report``: watch every test, fail none, list the sites at the end."""
+    if not _POOL_GUARD_REPORT or "nested_checkouts" in request.fixturenames:
+        yield
+        return
+    with watch() as seen:
+        yield
+    if seen.found:
+        _nested_by_site.update(seen.found)
+        _nested_by_test[request.node.nodeid] += len(seen.found)
+        out = os.environ.get("FIM_POOL_GUARD_OUT")
+        if out:
+            # One line per nested checkout: a run cut short keeps what it saw.
+            with open(out, "a", encoding="utf-8") as handle:
+                for nested in seen.found:
+                    handle.write(
+                        json.dumps(
+                            {"test": request.node.nodeid, "held": nested.held, "asked": nested.asked}
+                        )
+                        + "\n"
+                    )
+
+
+def pytest_terminal_summary(terminalreporter: Any) -> None:
+    if not _POOL_GUARD_REPORT:
+        return
+    terminalreporter.section("nested pool checkouts")
+    terminalreporter.write_line(
+        f"{sum(_nested_by_site.values())} nested checkouts at {len(_nested_by_site)} sites "
+        f"in {len(_nested_by_test)} tests"
+    )
+    for site, count in _nested_by_site.most_common():
+        terminalreporter.write_line(f"{count:6d}  {site}")
+    terminalreporter.write_line("tests:")
+    for nodeid, count in _nested_by_test.most_common():
+        terminalreporter.write_line(f"{count:6d}  {nodeid}")

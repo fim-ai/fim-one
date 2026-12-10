@@ -21,7 +21,7 @@ from sqlalchemy.orm import selectinload
 
 from fim_one.core.audit import actions
 from fim_one.core.audit import writer as audit
-from fim_one.db import get_session
+from fim_one.db import get_session, release_session
 from fim_one.web.auth import get_current_user
 from fim_one.web.exceptions import AppError
 from fim_one.web.export_fonts import (
@@ -2065,6 +2065,10 @@ async def export_conversation(
     utf8_filename = quote(filename)
     disposition = f"attachment; filename=\"{ascii_filename}\"; filename*=UTF-8''{utf8_filename}"
 
+    # The record is written on a session of its own: this one gives its
+    # connection back first, so the request never waits for a second
+    # connection while holding one.
+    await release_session(db)
     await audit.record(
         actions.EXPORT_CONVERSATION,
         actor=audit.actor_of(current_user),

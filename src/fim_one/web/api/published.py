@@ -248,15 +248,17 @@ async def _start_workflow(
 
     async with create_session() as db:
         wf = await _workflow_for(workflow_id, caller.principal.user_id, db)
-        try:
-            return await get_run_service().start_run(
-                wf,
-                caller_id=caller.principal.user_id,
-                inputs=inputs,
-                mode=runs.workflow_mode(caller),
-            )
-        except RunRefusedError as exc:
-            raise _refused(exc) from None
+    # Started once the session above is closed: starting a run opens
+    # sessions of its own, and must not wait for one while holding this one.
+    try:
+        return await get_run_service().start_run(
+            wf,
+            caller_id=caller.principal.user_id,
+            inputs=inputs,
+            mode=runs.workflow_mode(caller),
+        )
+    except RunRefusedError as exc:
+        raise _refused(exc) from None
 
 
 @workflow_router.post("/{workflow_id}/invoke", response_model=WorkflowInvokeResponse)
