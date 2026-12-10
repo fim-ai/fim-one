@@ -170,6 +170,7 @@ class TestBlocklistRanges:
         "ip",
         [
             "100.100.100.200",  # Alibaba Cloud metadata
+            "168.63.129.16",  # Azure host endpoint (WireServer)
             "100.64.0.1",
             "224.0.0.1",
             "255.255.255.255",
@@ -182,7 +183,9 @@ class TestBlocklistRanges:
 
         assert is_private_ip(ip) is True
 
-    @pytest.mark.parametrize("ip", ["93.184.216.34", "100.63.255.255", "2606:4700::1111"])
+    @pytest.mark.parametrize(
+        "ip", ["93.184.216.34", "100.63.255.255", "2606:4700::1111", "168.63.129.15", "168.63.129.17"]
+    )
     def test_public_allowed(self, ip: str) -> None:
         from fim_one.core.security.ssrf import is_private_ip
 
