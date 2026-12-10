@@ -376,6 +376,7 @@ async def list_my_credentials(
                 id=c.id,
                 name=name or "Unknown Connector",
                 resource_id=c.connector_id,
+                available=name is not None,
                 created_at=c.created_at.isoformat() if c.created_at else None,
                 updated_at=c.updated_at.isoformat() if c.updated_at else None,
             )
@@ -386,12 +387,92 @@ async def list_my_credentials(
                 id=m.id,
                 name=name or "Unknown MCP Server",
                 resource_id=m.server_id,
+                available=name is not None,
                 created_at=m.created_at.isoformat() if m.created_at else None,
                 updated_at=m.updated_at.isoformat() if m.updated_at else None,
             )
             for m, name in mcp_rows
         ],
     )
+
+
+@router.delete("/credentials/{kind}/{credential_id}")
+async def delete_my_credential(
+    kind: str,
+    credential_id: str,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> dict[str, bool]:
+    """Delete one of the user's own personal credentials.
+
+    *kind* is ``connector`` or ``mcp``. The credential row is authorized by
+    who owns it, not by whether its resource is still visible: a credential
+    kept for a connector or MCP server the user can no longer reach must
+    still be removable. When the resource is not visible to the user, the
+    audit record carries its id only, never its name.
+    """
+    from fim_one.core.assembly.visibility import ResourceKind, visible_clause_for
+
+    row: ConnectorCredential | MCPServerCredential | None
+    if kind == "connector":
+        row = (
+            await db.execute(
+                select(ConnectorCredential).where(
+                    ConnectorCredential.id == credential_id,
+                    ConnectorCredential.user_id == current_user.id,
+                )
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            raise AppError("credential_not_found", status_code=404)
+        resource_id = row.connector_id
+        visible = await visible_clause_for(db, ResourceKind.CONNECTOR, current_user.id)
+        found = (
+            await db.execute(
+                select(Connector.name, Connector.org_id).where(
+                    Connector.id == resource_id, visible
+                )
+            )
+        ).one_or_none()
+        action, target_type = actions.CONNECTOR_CREDENTIAL_DELETE, "connector"
+    elif kind == "mcp":
+        row = (
+            await db.execute(
+                select(MCPServerCredential).where(
+                    MCPServerCredential.id == credential_id,
+                    MCPServerCredential.user_id == current_user.id,
+                )
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            raise AppError("credential_not_found", status_code=404)
+        resource_id = row.server_id
+        visible = await visible_clause_for(db, ResourceKind.MCP_SERVER, current_user.id)
+        found = (
+            await db.execute(
+                select(MCPServer.name, MCPServer.org_id).where(
+                    MCPServer.id == resource_id, visible
+                )
+            )
+        ).one_or_none()
+        action, target_type = actions.MCP_SERVER_CREDENTIAL_DELETE, "mcp_server"
+    else:
+        raise AppError("credential_not_found", status_code=404)
+
+    await db.delete(row)
+    await audit.record(
+        action,
+        actor=audit.actor_of(current_user),
+        # Only a resource the user can still see names its organization and
+        # itself in the record.
+        org_id=found.org_id if found is not None else None,
+        target_type=target_type,
+        target_id=resource_id,
+        target_label=found.name if found is not None else None,
+        db=db,
+    )
+    await db.commit()
+    return {"deleted": True}
 
 
 # ---------------------------------------------------------------------------

@@ -13,7 +13,7 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 from fim_one.core.channels.base import ChannelSendResult as SendResult
-from fim_one.db.models import ConnectorCredential, ResourceSubscription
+from fim_one.db.models import ConnectorCredential, MCPServerCredential, ResourceSubscription
 from fim_one.db.models.channel import Channel
 from fim_one.db.models.connector import Connector
 from fim_one.db.models.mcp_server import MCPServer
@@ -296,6 +296,97 @@ class TestPersonalCredentials:
         await world.one(
             "mcp_server.credential_delete", actor=alice, target=("mcp_server", "srv-1")
         )
+
+
+class TestRemovingACredentialFromMyCredentials:
+    """``DELETE /api/me/credentials/{kind}/{id}``: authorized on the row's owner.
+
+    A credential kept for a resource the user can no longer see is listed on
+    "My Credentials" so that it can be removed; the per-resource routes
+    answer 404 for such a resource, so this one must not depend on it.
+    """
+
+    async def _unreachable(self, world: World) -> tuple[Any, Any, str, str]:
+        vera, mallory = await world.user("vera"), await world.user("mallory")
+        theirs = await world.org("Theirs", vera)  # mallory is not a member
+        await world.add(
+            _connector(vera.id, visibility="org", org_id=theirs.id, publish_status="approved"),
+            MCPServer(
+                id="srv-1", user_id=vera.id, name="Payroll MCP",
+                transport="streamable_http", url="https://mcp.example.test/mcp",
+                visibility="org", org_id=theirs.id,
+            ),
+        )
+        conn_cred = ConnectorCredential(
+            connector_id="conn-1", user_id=mallory.id, credentials_blob="x"
+        )
+        mcp_cred = MCPServerCredential(
+            server_id="srv-1", user_id=mallory.id, headers_blob={"X-Key": "v"}
+        )
+        await world.add(conn_cred, mcp_cred)
+        return vera, mallory, conn_cred.id, mcp_cred.id
+
+    async def test_one_kept_for_an_unreachable_resource_can_be_deleted(
+        self, world: World
+    ) -> None:
+        _vera, mallory, conn_cred, mcp_cred = await self._unreachable(world)
+        # The per-resource route does not reach it.
+        await world.call(
+            "PUT", "/api/mcp-servers/srv-1/my-credentials", by=mallory,
+            json={"headers": {}}, expect=404,
+        )
+        listed = (await world.call("GET", "/api/me/credentials", by=mallory)).json()
+        assert [c["available"] for c in listed["connector_credentials"]] == [False]
+        assert [c["available"] for c in listed["mcp_credentials"]] == [False]
+
+        r1 = await world.call("DELETE", f"/api/me/credentials/connector/{conn_cred}", by=mallory)
+        r2 = await world.call("DELETE", f"/api/me/credentials/mcp/{mcp_cred}", by=mallory)
+        for r in (r1, r2):
+            assert r.json() == {"deleted": True}
+            assert "Payroll" not in r.text and "crm" not in r.text
+
+        listed = (await world.call("GET", "/api/me/credentials", by=mallory)).json()
+        assert listed == {"connector_credentials": [], "mcp_credentials": []}
+        # Recorded by id; neither the name nor the organization of a
+        # resource the user cannot see.
+        for action, target in (
+            ("connector.credential_delete", ("connector", "conn-1")),
+            ("mcp_server.credential_delete", ("mcp_server", "srv-1")),
+        ):
+            row = await world.one(action, actor=mallory, org=None, target=target)
+            assert row.target_label is None
+
+    async def test_one_for_a_visible_resource_is_recorded_with_its_name(
+        self, world: World
+    ) -> None:
+        alice = await world.user("alice")
+        await world.add(_connector(alice.id))
+        cred = ConnectorCredential(connector_id="conn-1", user_id=alice.id, credentials_blob="x")
+        await world.add(cred)
+
+        listed = (await world.call("GET", "/api/me/credentials", by=alice)).json()
+        assert [c["available"] for c in listed["connector_credentials"]] == [True]
+        await world.call("DELETE", f"/api/me/credentials/connector/{cred.id}", by=alice)
+
+        row = await world.one(
+            "connector.credential_delete", actor=alice, target=("connector", "conn-1")
+        )
+        assert row.target_label == "crm"
+
+    async def test_someone_elses_credential_is_not_found(self, world: World) -> None:
+        vera, mallory, conn_cred, mcp_cred = await self._unreachable(world)
+        for kind, cred in (("connector", conn_cred), ("mcp", mcp_cred)):
+            r = await world.call(
+                "DELETE", f"/api/me/credentials/{kind}/{cred}", by=vera, expect=404
+            )
+            assert r.json()["error_code"] == "credential_not_found"
+        await world.call(
+            "DELETE", f"/api/me/credentials/skill/{conn_cred}", by=mallory, expect=404
+        )
+        # Both rows are still there.
+        listed = (await world.call("GET", "/api/me/credentials", by=mallory)).json()
+        assert len(listed["connector_credentials"]) == len(listed["mcp_credentials"]) == 1
+        assert await world.events("connector.credential_delete") == []
 
 
 class TestWorkflowEnvVars:

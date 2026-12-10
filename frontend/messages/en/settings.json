@@ -389,7 +389,14 @@
     "manage": "Manage",
     "noConnectorCredentials": "No connector credentials configured.",
     "noMcpCredentials": "No MCP server credentials configured.",
-    "loadFailed": "Failed to load credentials"
+    "loadFailed": "Failed to load credentials",
+    "unknownConnector": "Unknown connector",
+    "unknownMcpServer": "Unknown MCP server",
+    "unavailableHint": "You no longer have access to this resource. You can delete the credential you saved for it.",
+    "deleteConfirmTitle": "Delete this credential?",
+    "deleteConfirmDescription": "Your saved credential for {name} will be removed. This cannot be undone.",
+    "deleteSuccess": "Credential deleted",
+    "deleteFailed": "Failed to delete credential"
   },
 
   "usage": {

@@ -359,6 +359,10 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("POST", "/api/me/api-keys"): ("api_key.create",),
     ("DELETE", "/api/me/api-keys/{key_id}"): ("api_key.delete",),
     ("PATCH", "/api/me/api-keys/{key_id}/active"): ("api_key.enable", "api_key.disable"),
+    ("DELETE", "/api/me/credentials/{kind}/{credential_id}"): (
+        "connector.credential_delete",
+        "mcp_server.credential_delete",
+    ),
     ("POST", "/api/me/sessions/revoke-all"): ("auth.sessions_revoke",),
     ("POST", "/api/orgs"): ("org.create",),
     ("DELETE", "/api/orgs/{org_id}"): ("org.delete",),
