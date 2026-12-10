@@ -46,6 +46,7 @@ __all__ = [
     "kb_binding",
     "mcp_tools",
     "narrow_to_host_grant",
+    "tool_switched_off",
 ]
 
 logger = logging.getLogger(__name__)
@@ -395,12 +396,30 @@ async def _record_connect_failure(
         )
 
 
-def _enabled_tools(server: Any, adapters: list[Any]) -> list[Any]:
-    """*adapters* without the tools the owner switched off (``disabled_tools``)."""
+def _switched_off(server: Any) -> set[str]:
+    """The names of the tools *server*'s owner switched off (``disabled_tools``)."""
     disabled = getattr(server, "disabled_tools", None)
-    if not isinstance(disabled, list) or not disabled:
+    if not isinstance(disabled, list):
+        return set()
+    return {str(name) for name in disabled}
+
+
+def tool_switched_off(server: Any, tool_name: str) -> bool:
+    """Whether *server*'s owner switched off its tool *tool_name* (its name on the server)."""
+    return tool_name in _switched_off(server)
+
+
+def _enabled_tools(server: Any, adapters: list[Any]) -> list[Any]:
+    """*adapters* without the tools the owner switched off (``disabled_tools``).
+
+    The one place the switch is applied: every caller that opens a server
+    for a run (chat, agents, sub-agents, workflow steps and the step
+    editor's tool listing) gets its tools from :func:`mcp_tools`, in either
+    tool mode.
+    """
+    off = _switched_off(server)
+    if not off:
         return adapters
-    off = {str(name) for name in disabled}
     return [adapter for adapter in adapters if getattr(adapter, "original_name", None) not in off]
 
 

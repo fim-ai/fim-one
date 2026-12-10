@@ -2134,7 +2134,7 @@ class MCPExecutor:
             # Whose credential the server is opened with, or why the runner
             # may not open it, is decided in core/assembly.
             from fim_one.core.assembly.errors import AssemblyRefusal
-            from fim_one.core.assembly.toolset import ToolsetError, mcp_tools
+            from fim_one.core.assembly.toolset import ToolsetError, mcp_tools, tool_switched_off
 
             try:
                 tools, mcp_client = await mcp_tools(
@@ -2157,6 +2157,19 @@ class MCPExecutor:
                     target_tool = t
                     break
 
+            if target_tool is None and tool_switched_off(server, tool_name):
+                # Switched off by the server's owner after the step was
+                # written: not offered, so not run.
+                return NodeResult(
+                    node_id=node.id,
+                    status=NodeStatus.FAILED,
+                    error=(
+                        f"Tool '{tool_name}' of MCP server '{server.name}' is switched off "
+                        "by the server's owner. Turn it back on in the server's Manage "
+                        "Tools, or choose another tool for this step."
+                    ),
+                    duration_ms=_ms_since(t0),
+                )
             if target_tool is None:
                 available = [getattr(t, "_original_name", t.name) for t in tools]
                 return NodeResult(
