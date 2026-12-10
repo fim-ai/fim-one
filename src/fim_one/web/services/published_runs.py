@@ -198,6 +198,42 @@ async def _new_conversation(
         return str(conversation.id)
 
 
+async def _discard_conversation(conversation_id: str) -> None:
+    """Remove the conversation made for a call whose turn did not start.
+
+    Only while it is still empty: no run record (an admitted turn has one,
+    also when its caller went away at once) and no message.
+    """
+    from sqlalchemy import delete
+
+    from fim_one.db import create_session
+    from fim_one.db.models import ChatTurnRun, Conversation, Message
+
+    try:
+        async with create_session() as session:
+            used = (
+                await session.execute(
+                    select(ChatTurnRun.turn_id)
+                    .where(ChatTurnRun.conversation_id == conversation_id)
+                    .limit(1)
+                )
+            ).first() or (
+                await session.execute(
+                    select(Message.id).where(Message.conversation_id == conversation_id).limit(1)
+                )
+            ).first()
+            if used:
+                return
+            await session.execute(delete(Conversation).where(Conversation.id == conversation_id))
+            await session.commit()
+    except Exception:
+        logger.warning(
+            "Could not remove conversation %s of a call that did not start",
+            conversation_id,
+            exc_info=True,
+        )
+
+
 async def start_agent_turn(
     request: Request,
     caller: Caller,
@@ -211,17 +247,24 @@ async def start_agent_turn(
     """Admit and start one turn of *agent_id* for *caller*.
 
     With no *conversation_id* a new conversation of the agent is made, once
-    the agent is known to be usable (so a refused call leaves nothing
-    behind). A given conversation must be the caller's and the agent's.
+    the agent is known to be usable and the turn is not one its admission
+    would refuse (one call too many for the caller, a conversation whose
+    running turn does not allow it): a refused call leaves no conversation
+    behind, asks no model and meters nothing. The admission itself comes
+    later, after the turn's first model call; a call it refuses all the
+    same (another call got in between) has its conversation removed again.
+    A given conversation must be the caller's and the agent's.
     The turn runs in the agent's execution mode (ReAct, plan or Auto).
     """
     from fim_one.web.api import chat
-    from fim_one.web.services import agent_runtime
+    from fim_one.web.services import agent_runtime, chat_turns
 
     principal = caller.principal
     check_input(query)
     # Before a conversation is made for the call: its title is the message.
     await chat._refuse_sensitive_words(query)
+    recorded_entry = entry if entry in chat._RECORDED_ENTRIES else None
+    created = False
     if conversation_id is not None:
         bound_agent, conversation_mode = await _conversation_of(
             conversation_id, principal.user_id
@@ -234,6 +277,12 @@ async def start_agent_turn(
             )
         agent_id = bound_agent
         agent_cfg, quota = await chat._admit_turn(principal, conversation_id, agent_id)
+        await chat_turns.refuse_early(
+            user_id=principal.user_id,
+            conversation_id=conversation_id,
+            keep_running=keep_running,
+            entry=recorded_entry,
+        )
         mode = await _agent_mode(agent_id) if agent_id else conversation_mode
     else:
         if agent_id is None:
@@ -241,8 +290,15 @@ async def start_agent_turn(
         agent_cfg, quota = await chat._admit_turn(principal, None, agent_id)
         if agent_cfg is None:
             raise AppError("resource_not_found", status_code=404, detail="Agent not found")
+        await chat_turns.refuse_early(
+            user_id=principal.user_id,
+            conversation_id=None,
+            keep_running=keep_running,
+            entry=recorded_entry,
+        )
         mode = await _agent_mode(agent_id)
         conversation_id = await _new_conversation(principal.user_id, agent_cfg, query, mode)
+        created = True
 
     ctx = agent_runtime.call_context(principal, agent_cfg, conversation_id=conversation_id)
     meter = open_meter(chat._turn_scope(ctx, conversation_id, entry))
@@ -269,7 +325,15 @@ async def start_agent_turn(
         else:
             response = await chat._react_turn(request, body, admitted)
     except BaseException:
-        await meter.close()
+        try:
+            await meter.close()
+        finally:
+            if created:
+                # In a task of its own: a caller that went away does not
+                # stop the removal half-way.
+                await asyncio.shield(
+                    asyncio.ensure_future(_discard_conversation(conversation_id))
+                )
         raise
     turn_id = response.headers.get("x-turn-id")
     response.headers["X-Conversation-Id"] = conversation_id
