@@ -25,6 +25,7 @@ from fim_one.db.models import ApiKey, ChatTurnRun, Conversation, SystemSetting, 
 from fim_one.db.models.usage_ledger import UsageLedger
 from fim_one.db.models.sensitive_word import SensitiveWord
 from fim_one.db.models.workflow import Workflow, WorkflowRun
+from fim_one.web.exceptions import AppError
 from fim_one.web.services import chat_turns, published_runs
 
 from .held_request import HeldRequest
@@ -726,3 +727,132 @@ class TestACallRefusedForABlockedWord:
         assert left == []
         assert await _records() == []
         assert provider.calls == calls
+
+
+class TestACallThatFailsBeforeItsTurnStarts:
+    """Between its admission and its turn starting, a call holds a place
+    among the caller's turns at once. Whatever stops it there gives the
+    place back at once and leaves no conversation."""
+
+    async def _nothing_is_left(self, provider: Provider, calls: int) -> None:  # noqa: F811
+        assert chat_turns._RESERVED == {}
+        async with create_session() as db:
+            assert (await db.execute(select(Conversation.id))).scalars().all() == []
+        assert await _records() == []
+        assert provider.calls == calls
+
+    async def test_the_conversation_cannot_be_made(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        agent = await usage.agent(alice, mcp_enabled=True)
+        key = await _key(usage, alice)
+        tool = await _mcp_tool(usage, key)
+        calls = provider.calls
+
+        async def _fails(*_args: Any, **_kwargs: Any) -> str:
+            assert chat_turns._RESERVED != {}, "the place is held while the call is prepared"
+            raise AppError("invoke_unavailable", status_code=503)
+
+        monkeypatch.setattr(published_runs, "_new_conversation", _fails)
+        for path in ("", "/stream", "/async"):
+            await usage.call(
+                "POST",
+                f"/api/v1/agents/{agent.id}/invoke{path}",
+                json={"input": "say pong"},
+                headers=key,
+                expect=503,
+            )
+            assert chat_turns._RESERVED == {}
+        called = await usage.call("POST", "/api/mcp", json=_mcp_call(tool), headers=key)
+        assert called.json()["result"]["isError"] is True
+        await self._nothing_is_left(provider, calls)
+
+    async def test_the_turn_fails_before_it_is_admitted(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The conversation exists by then: it is removed, the place given back."""
+        from fim_one.web.api import chat
+
+        key = await _key(usage, alice)
+        calls = provider.calls
+
+        async def _fails(*_args: Any, **_kwargs: Any) -> Any:
+            assert chat_turns._RESERVED != {}
+            raise AppError("agent_config_error", status_code=500)
+
+        for mode, starter in (("react", "_react_turn"), ("dag", "_dag_turn"), ("auto", "_auto_turn")):
+            agent = await usage.agent(alice, execution_mode=mode)
+            monkeypatch.setattr(chat, starter, _fails)
+            await usage.call(
+                "POST",
+                f"/api/v1/agents/{agent.id}/invoke",
+                json={"input": "say pong"},
+                headers=key,
+                expect=500,
+            )
+            assert chat_turns._RESERVED == {}
+        await self._nothing_is_left(provider, calls)
+
+    async def test_a_call_refused_early_gives_its_place_back(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(chat_turns, "MAX_INVOKES_PER_USER", 0)
+        agent = await usage.agent(alice)
+        key = await _key(usage, alice)
+        calls = provider.calls
+        refused = await usage.call(
+            "POST",
+            f"/api/v1/agents/{agent.id}/invoke",
+            json={"input": "say pong"},
+            headers=key,
+            expect=429,
+        )
+        assert refused.json()["error_code"] == "too_many_concurrent_invokes"
+        await self._nothing_is_left(provider, calls)
+
+    async def test_a_token_whose_creator_is_switched_off(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """403 ``org_token_creator_inactive`` comes from the quota check of the
+        admission: before a conversation is made, and the place is given back."""
+        from fim_one.web.api import chat
+
+        agent = await usage.agent(alice, mcp_enabled=True)
+        key = await _key(usage, alice)
+        tool = await _mcp_tool(usage, key)
+        calls = provider.calls
+
+        async def _creator_off(*_args: Any, **_kwargs: Any) -> Any:
+            raise AppError("org_token_creator_inactive", status_code=403)
+
+        monkeypatch.setattr(chat, "check_quota", _creator_off)
+        for path in ("", "/stream", "/async"):
+            refused = await usage.call(
+                "POST",
+                f"/api/v1/agents/{agent.id}/invoke{path}",
+                json={"input": "say pong"},
+                headers=key,
+                expect=403,
+            )
+            assert refused.json()["error_code"] == "org_token_creator_inactive"
+        called = await usage.call("POST", "/api/mcp", json=_mcp_call(tool), headers=key)
+        result = called.json()["result"]
+        assert result["isError"] is True
+        assert "org_token_creator_inactive" in result["content"][0]["text"]
+        await self._nothing_is_left(provider, calls)

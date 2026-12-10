@@ -213,6 +213,11 @@ async def _refuse_early(
     turn does not allow it, is answered here with the admission's own error
     before any of that is done.
 
+    Three of the admission's refusals: calls tied to their connection,
+    background turns, the conversation's running turn. The fourth, the
+    caller's turns at once of every kind, is not repeated here:
+    ``chat._admit_turn`` refuses it before this is called.
+
     A read without the admission's lock, of the same records with the same
     conditions. The admission still decides: two calls can pass here
     together and one of them be refused there. A running turn whose process
@@ -367,9 +372,14 @@ async def start_agent_turn(
     the agent is known to be usable and the turn is not one its admission
     would refuse (one call too many for the caller, a conversation whose
     running turn does not allow it): a refused call leaves no conversation
-    behind, asks no model and meters nothing. The admission itself comes
-    later, after the turn's first model call; a call it refuses all the
-    same (another call got in between) has its conversation removed again.
+    behind, asks no model and meters nothing. ``chat._admit_turn`` refuses
+    a call past the caller's turns at once of every kind and holds the
+    call's place from there; the limits of calls tied to their connection
+    and of background turns, and the conversation's running turn, are
+    decided by the turn's own admission, after its first model call, so
+    they are looked at here first (``_refuse_early``). A call refused all
+    the same, or that fails before its turn starts, gives its place back
+    and has the conversation made for it removed.
     A given conversation must be the caller's and the agent's.
     The turn runs in the agent's execution mode (ReAct, plan or Auto).
     """
@@ -381,7 +391,7 @@ async def start_agent_turn(
     # Before a conversation is made for the call: its title is the message.
     await chat._refuse_sensitive_words(query)
     recorded_entry = entry if entry in chat._RECORDED_ENTRIES else None
-    created = False
+    created: str | None = None
     if conversation_id is not None:
         bound_agent, conversation_mode = await _conversation_of(
             conversation_id, principal.user_id
@@ -393,48 +403,55 @@ async def start_agent_turn(
                 detail="The conversation belongs to another agent",
             )
         agent_id = bound_agent
-        agent_cfg, quota = await chat._admit_turn(principal, conversation_id, agent_id)
-        await _refuse_early(
-            user_id=principal.user_id,
-            conversation_id=conversation_id,
-            keep_running=keep_running,
-            entry=recorded_entry,
-        )
-        mode = await _agent_mode(agent_id) if agent_id else conversation_mode
-    else:
-        if agent_id is None:
-            raise AppError("resource_not_found", status_code=404, detail="Agent not found")
-        agent_cfg, quota = await chat._admit_turn(principal, None, agent_id)
-        if agent_cfg is None:
-            raise AppError("resource_not_found", status_code=404, detail="Agent not found")
-        await _refuse_early(
-            user_id=principal.user_id,
-            conversation_id=None,
-            keep_running=keep_running,
-            entry=recorded_entry,
-        )
-        mode = await _agent_mode(agent_id)
-        conversation_id = await _new_conversation(principal.user_id, agent_cfg, query, mode)
-        created = True
-
-    ctx = agent_runtime.call_context(principal, agent_cfg, conversation_id=conversation_id)
-    meter = open_meter(chat._turn_scope(ctx, conversation_id, entry))
-    admitted = chat._AdmittedTurn(
-        principal=principal,
-        system_instructions=caller.system_instructions,
-        preferred_language=caller.preferred_language,
-        timezone=caller.timezone,
-        agent_cfg=agent_cfg,
-        quota=quota,
-        meter=meter,
-    )
-    body = chat.ChatStreamRequest(
-        q=query,
-        conversation_id=conversation_id,
-        agent_id=agent_id,
-        keep_running=keep_running,
-    )
+    elif agent_id is None:
+        raise AppError("resource_not_found", status_code=404, detail="Agent not found")
+    # Takes the call's place among the caller's turns at once (refused with
+    # 429 ``too_many_concurrent_turns`` past it) and holds it until the
+    # turn's own admission; gives it back itself when it refuses.
+    agent_cfg, quota = await chat._admit_turn(principal, conversation_id, agent_id)
+    meter = None
     try:
+        if conversation_id is not None:
+            await _refuse_early(
+                user_id=principal.user_id,
+                conversation_id=conversation_id,
+                keep_running=keep_running,
+                entry=recorded_entry,
+            )
+            mode = await _agent_mode(agent_id) if agent_id else conversation_mode
+        else:
+            assert agent_id is not None
+            if agent_cfg is None:
+                raise AppError("resource_not_found", status_code=404, detail="Agent not found")
+            await _refuse_early(
+                user_id=principal.user_id,
+                conversation_id=None,
+                keep_running=keep_running,
+                entry=recorded_entry,
+            )
+            mode = await _agent_mode(agent_id)
+            conversation_id = await _new_conversation(
+                principal.user_id, agent_cfg, query, mode
+            )
+            created = conversation_id
+
+        ctx = agent_runtime.call_context(principal, agent_cfg, conversation_id=conversation_id)
+        meter = open_meter(chat._turn_scope(ctx, conversation_id, entry))
+        admitted = chat._AdmittedTurn(
+            principal=principal,
+            system_instructions=caller.system_instructions,
+            preferred_language=caller.preferred_language,
+            timezone=caller.timezone,
+            agent_cfg=agent_cfg,
+            quota=quota,
+            meter=meter,
+        )
+        body = chat.ChatStreamRequest(
+            q=query,
+            conversation_id=conversation_id,
+            agent_id=agent_id,
+            keep_running=keep_running,
+        )
         if mode == "dag":
             response = await chat._dag_turn(request, body, admitted)
         elif mode == "auto":
@@ -442,15 +459,18 @@ async def start_agent_turn(
         else:
             response = await chat._react_turn(request, body, admitted)
     except BaseException:
+        # Whatever stopped the call between its admission and its turn
+        # starting: the place it held is free again at once (not when the
+        # reservation would lapse), and nothing made for it stays.
+        chat._give_up_place()
         try:
-            await meter.close()
+            if meter is not None:
+                await meter.close()
         finally:
-            if created:
+            if created is not None:
                 # In a task of its own: a caller that went away does not
                 # stop the removal half-way.
-                await asyncio.shield(
-                    asyncio.ensure_future(_discard_conversation(conversation_id))
-                )
+                await asyncio.shield(asyncio.ensure_future(_discard_conversation(created)))
         raise
     turn_id = response.headers.get("x-turn-id")
     response.headers["X-Conversation-Id"] = conversation_id
