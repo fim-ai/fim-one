@@ -132,7 +132,11 @@ async def read_capped(
     and the rest is not read; otherwise :class:`ResponseTooLarge` is raised.
     The response must have been sent with ``stream=True`` and not read yet.
     """
-    if not truncate:
+    bodiless = response.request.method == "HEAD" or response.status_code in (204, 304) or (
+        100 <= response.status_code < 200
+    )
+    if not truncate and not bodiless:
+        # A HEAD, 204 or 304 answer declares the length of a body it does not send.
         declared = response.headers.get("content-length", "")
         if declared.isdigit() and int(declared) > max_bytes:
             raise ResponseTooLarge(max_bytes)

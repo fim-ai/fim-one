@@ -583,3 +583,25 @@ class TestCredentialsAcrossRedirects:
             )
         assert got.content == b"ok"
         assert _Handler.credentials[-1][1] is None
+
+
+class TestBodilessAnswers:
+    async def test_head_is_not_judged_by_its_declared_length(
+        self, server: str, loopback_allowed: None
+    ) -> None:
+        async with ssrf.get_safe_async_client(timeout=10) as client:
+            got = await fetch_capped(
+                client, "HEAD", f"{server}/huge-declared", max_bytes=MB, deadline=10
+            )
+        assert (got.status_code, got.content) == (200, b"")
+
+    @pytest.mark.parametrize("status", [204, 304])
+    async def test_no_content_answers_are_not_judged_by_a_declared_length(
+        self, status: int
+    ) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(status, headers={"Content-Length": str(1024 * MB)}, stream=_Wire(b""))
+
+        async with _mock_client(handler) as client:
+            got = await fetch_capped(client, "GET", "http://x.test/", max_bytes=MB, deadline=10)
+        assert got.content == b""
