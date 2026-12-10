@@ -18,11 +18,19 @@ _MAX_CONCURRENT = 3
 # Callers pass their own limit (the knowledge-base upload limit); this is the
 # fallback for one that does not.
 DEFAULT_MAX_BYTES = 50 * 1024 * 1024
-# One deadline per URL, redirects and body included.
-_FILE_DEADLINE_SECONDS = 120.0
+# One deadline per URL, redirects and body included. A file download gets
+# at least 120 s, and longer for a larger limit: enough for the whole limit
+# at 256 KB/s (about 2 Mbit/s), so 200 s for the default 50 MB.
+_MIN_FILE_DEADLINE_SECONDS = 120.0
+_SLOWEST_DOWNLOAD_BYTES_PER_SECOND = 256 * 1024
 _PAGE_DEADLINE_SECONDS = 60.0
 
 _FILE_EXTENSIONS = {".pdf", ".docx", ".xlsx", ".xls", ".pptx", ".csv", ".txt", ".md", ".markdown"}
+
+
+def file_deadline_seconds(max_bytes: int) -> float:
+    """How long a file download with this size limit may take in all."""
+    return max(_MIN_FILE_DEADLINE_SECONDS, max_bytes / _SLOWEST_DOWNLOAD_BYTES_PER_SECOND)
 
 
 async def fetch_url_as_markdown(
@@ -85,7 +93,7 @@ async def resolve_url(
         filename = Path(parsed.path).name or "download"
         async with get_safe_async_client(timeout=60) as client:
             resp = await fetch_capped(
-                client, "GET", url, max_bytes=max_bytes, deadline=_FILE_DEADLINE_SECONDS
+                client, "GET", url, max_bytes=max_bytes, deadline=file_deadline_seconds(max_bytes)
             )
         resp.raise_for_status()
         return {

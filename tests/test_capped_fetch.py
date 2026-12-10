@@ -618,3 +618,12 @@ class TestBodilessAnswers:
         async with _mock_client(handler) as client:
             got = await fetch_capped(client, "GET", "http://x.test/", max_bytes=MB, deadline=10)
         assert got.content == b""
+
+
+class TestKnowledgeBaseImportDeadline:
+    def test_scales_with_the_size_limit(self) -> None:
+        from fim_one.rag.url_importer import file_deadline_seconds
+
+        assert file_deadline_seconds(MB) == 120.0
+        assert file_deadline_seconds(50 * MB) == 200.0
+        assert file_deadline_seconds(200 * MB) == 800.0
