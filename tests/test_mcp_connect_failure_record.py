@@ -268,3 +268,50 @@ class TestTheUnreachableAlert:
         assert alerts.CALL_FAILURES not in categories
         (subject,) = {fields["subject_id"] for _, fields in raised}
         assert subject == SERVER
+
+
+def _personal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The caller connects with a credential of their own."""
+    from fim_one.core.assembly.credentials import CredentialSource, ResolvedCredential
+
+    async def _resolve(_db: Any, _principal: Any, servers: Any) -> list[Any]:
+        return [
+            ResolvedCredential(
+                source=CredentialSource.PERSONAL, headers={"Authorization": "Bearer mine"}
+            )
+            for _ in servers
+        ]
+
+    monkeypatch.setattr(toolset, "resolve_credentials", _resolve)
+
+
+class TestACallersOwnCredential:
+    @pytest.mark.parametrize("status", [401, 403])
+    async def test_refused_is_not_held_against_the_server(
+        self,
+        factory: async_sessionmaker[AsyncSession],
+        monkeypatch: pytest.MonkeyPatch,
+        status: int,
+    ) -> None:
+        await _server(factory)
+        _personal(monkeypatch)
+
+        class _Refused(_DownClient):
+            last_status = status
+
+        await _open(factory, _Refused)
+
+        assert await _records(factory) == []
+        assert await _health(factory) == "unknown"
+
+    async def test_a_server_that_is_down_still_counts(
+        self, factory: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await _server(factory)
+        _personal(monkeypatch)
+
+        await _open(factory, _DownClient)
+
+        (record,) = await _records(factory)
+        assert record.success is False
+

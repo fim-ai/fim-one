@@ -21,7 +21,7 @@ from .calls import call_recorder
 from .credentials import CredentialSource, resolve_credential, resolve_credentials
 from .errors import AssemblyRefusal
 from .mcp_address import error_without_url_secrets, traceback_without_url_secrets
-from .mcp_health import last_http_status, record_connect_result
+from .mcp_health import is_auth_refusal, last_http_status, record_connect_result
 from .stdio import stdio_refusals
 from .visibility import ResourceKind, authorize_use
 
@@ -517,10 +517,16 @@ async def _open_mcp_servers(
             except ToolsetError:
                 raise
             except Exception as exc:
-                await record_connect_result(
-                    server, ok=False, exc=exc, http_status=last_http_status(client, server.name)
-                )
-                await _record_connect_failure(record, server, exc, started)
+                status = last_http_status(client, server.name)
+                await record_connect_result(server, ok=False, exc=exc, http_status=status)
+                if not (
+                    credential.source == CredentialSource.PERSONAL
+                    and is_auth_refusal(exc, status)
+                ):
+                    # A caller's own credential refused says nothing about
+                    # the server: it is not recorded against it (the hub
+                    # would show the owner's server failing).
+                    await _record_connect_failure(record, server, exc, started)
                 raise
             _connect_failure_recorded.pop(server.id, None)
             await record_connect_result(server, ok=True)
