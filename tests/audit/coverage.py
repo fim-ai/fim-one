@@ -940,6 +940,7 @@ PROOF_TESTS = (
     "tests/test_sso_logout.py",
     "tests/test_sso_ldap.py",
     "tests/test_sso_session_bound.py",
+    "tests/test_identity_link_removal.py",
     "tests/audit/test_route_smoke.py",
 )
 # The plain smoke requests, as opposed to the tests written for a group of
