@@ -767,15 +767,28 @@ async def remove_identity_link(
     What is left is an account with no link to this provider. If it has a
     password or another sign-in, those work as before. If it has neither,
     the only way in is a code emailed to its address: unlinking hands the
-    account, with its content, to whoever reads that mailbox. For an
-    instance-wide provider and a verified address that is what this route
-    is for (the person keeps the account after leaving the provider). To
-    cut a person off instead, disable the account under Admin, Users.
+    account, with its content, to whoever reads that mailbox.
+
+    * With a verified address that is what this route is for: the person
+      keeps the account, with its memberships and roles, after leaving the
+      provider.
+    * With an unverified address nothing shows that the mailbox is the
+      person's the provider vouched for, so what administrators gave that
+      person goes here, at the unlink: platform administrator status, and
+      for an instance-wide provider every organization membership the
+      account does not own (an organization's provider takes its own
+      organization's, as above). The first code accepted for the address
+      then closes the rest as for any unproven address
+      (``_first_proof_of_address`` in ``web/api/auth.py``).
+
+    To cut a person off instead, disable the account under Admin, Users.
 
     Refused with 409 ``cannot_unlink_last_admin`` when the account is the
     only active platform administrator and would be left with neither a
     password nor another link.
     """
+    from fim_one.db.models.organization import OrgMembership
+    from fim_one.web.api.org_structure import _lock_org
     from fim_one.web.services.identity import (
         drop_org_membership,
         identity_of_user,
@@ -797,18 +810,21 @@ async def remove_identity_link(
             status_code=403,
             detail="An account its identity provider holds does not remove its own link",
         )
-    if user.is_admin and user.is_active and user.password_hash is None:
-        other_link = await db.scalar(
-            select(ExternalIdentity.id)
-            .where(ExternalIdentity.user_id == user.id, ExternalIdentity.id != link.id)
-            .limit(1)
-        )
+    other_link = await db.scalar(
+        select(ExternalIdentity.id)
+        .where(ExternalIdentity.user_id == user.id, ExternalIdentity.id != link.id)
+        .limit(1)
+    )
+    # Left with no password and no other link: a code emailed to the
+    # account's address is then the only way in.
+    bare = user.password_hash is None and other_link is None
+    if bare and user.is_admin and user.is_active:
         other_admin = await db.scalar(
             select(User.id)
             .where(User.is_admin.is_(True), User.is_active.is_(True), User.id != user.id)
             .limit(1)
         )
-        if other_link is None and other_admin is None:
+        if other_admin is None:
             raise AppError(
                 "cannot_unlink_last_admin",
                 status_code=409,
@@ -817,25 +833,64 @@ async def remove_identity_link(
                     "only sign-in. Set a password for it or make another administrator first."
                 ),
             )
+    # Nothing shows that the person the provider vouched for reads the
+    # address. What administrators gave that person is not handed on with
+    # the mailbox: see the docstring.
+    unvouched = bare and not user.email_verified
+    leaving: list[str] = [provider.org_id] if provider.org_id is not None else []
+    if unvouched and provider.org_id is None:
+        leaving = sorted(
+            (
+                await db.scalars(
+                    select(OrgMembership.org_id).where(
+                        OrgMembership.user_id == user.id, OrgMembership.role != "owner"
+                    )
+                )
+            ).all()
+        )
+        # Every lock before the account's row is written, in a fixed order.
+        for org_id in leaving:
+            await _lock_org(db, org_id)
     await db.delete(link)
     await remove_legacy_bindings(db, user.id, provider.provider_type)
     keys = await end_provider_access(db, [user.id])
-    left = ""
-    if provider.org_id is not None:
-        # The place in the organization was the provider's to give.
-        role = await drop_org_membership(db, provider.org_id, user.id)
-        if role is not None:
-            left = "; organization membership removed"
-            await audit.record(
-                actions.ORG_MEMBER_REMOVE,
-                actor=audit.actor_of(current_user),
-                org_id=provider.org_id,
-                target_type="user",
-                target_id=user.id,
-                target_label=user.username or user.email,
-                detail=f"role={role}; identity provider link removed by an administrator",
-                db=db,
-            )
+    notes = ""
+    if unvouched and user.is_admin:
+        user.is_admin = False
+        notes += "; administrator status removed (address unverified, no other sign-in)"
+        await audit.record(
+            "user.revoke_admin",
+            actor=audit.actor_of(current_user),
+            org_id=provider.org_id,
+            target_type="user",
+            target_id=user.id,
+            target_label=user.username or user.email,
+            detail=(
+                "identity provider link removed by an administrator; "
+                "address unverified, no other sign-in"
+            ),
+            db=db,
+        )
+    left = 0
+    for org_id in leaving:
+        # The place in the organization was given to the person the
+        # provider vouched for.
+        role = await drop_org_membership(db, org_id, user.id)
+        if role is None:
+            continue
+        left += 1
+        await audit.record(
+            actions.ORG_MEMBER_REMOVE,
+            actor=audit.actor_of(current_user),
+            org_id=org_id,
+            target_type="user",
+            target_id=user.id,
+            target_label=user.username or user.email,
+            detail=f"role={role}; identity provider link removed by an administrator",
+            db=db,
+        )
+    if left:
+        notes += f"; organization memberships removed: {left}"
     await audit.record(
         actions.AUTH_OAUTH_UNBIND,
         actor=audit.actor_of(current_user),
@@ -845,7 +900,7 @@ async def remove_identity_link(
         target_label=user.username or user.email,
         detail=(
             f"provider={provider.name} ({provider.provider_type}), removed by an administrator; "
-            f"API keys deactivated: {keys}{left}"
+            f"API keys deactivated: {keys}{notes}"
         ),
         db=db,
     )

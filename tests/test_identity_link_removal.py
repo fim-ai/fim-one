@@ -60,6 +60,15 @@ async def _link(world: World, user: User, provider: IdentityProvider, subject: s
         await db.commit()
 
 
+async def _set(world: World, user: User, **fields: object) -> None:  # noqa: F811
+    async with world.factory() as db:
+        row = await db.get(User, user.id)
+        assert row is not None
+        for key, value in fields.items():
+            setattr(row, key, value)
+        await db.commit()
+
+
 async def _code_sign_in(world: World, email: str, expect: int = 200) -> None:  # noqa: F811
     await world.add(
         EmailVerification(
@@ -92,7 +101,7 @@ class TestAnOrganizationsProvider:
         unbound = await stage.world.one(
             "auth.oauth_unbind", actor=stage.root, org=stage.acme, target=("user", member.id)
         )
-        assert "organization membership removed" in (unbound.detail or "")
+        assert "organization memberships removed: 1" in (unbound.detail or "")
 
     async def test_an_emailed_code_afterwards_finds_no_membership(self, stage: Stage) -> None:  # noqa: F811
         member = await _campus_account(stage)
@@ -134,26 +143,27 @@ class TestAnOrganizationsProvider:
 
 
 class TestAnInstanceWideProvider:
-    async def test_memberships_are_left_alone(self, stage: Stage) -> None:  # noqa: F811
+    async def test_with_a_verified_address_memberships_and_roles_are_left_alone(
+        self, stage: Stage  # noqa: F811
+    ) -> None:
         _signed_in(await stage.oidc_sign_in())
         ada = await _ada(stage)
+        await _set(stage.world, ada, email_verified=True, is_admin=True)
         await _join(stage.world, stage.acme.id, ada)
 
         await stage.world.call("DELETE", f"{_IDP}/{stage.oidc.id}/links/{ada.id}", by=stage.root)
 
         assert await _memberships(stage.world, ada) == [(stage.acme.id, "member")]
+        assert (await stage.world.get(User, ada.id)).is_admin is True
         assert await stage.world.events("org.member_remove") == []
+        assert await stage.world.events("user.revoke_admin") == []
 
     async def test_the_account_goes_back_to_whoever_reads_its_mailbox(
         self, stage: Stage  # noqa: F811
     ) -> None:
         _signed_in(await stage.oidc_sign_in())
         ada = await _ada(stage)
-        async with stage.world.factory() as db:
-            row = await db.get(User, ada.id)
-            assert row is not None
-            row.email_verified = True
-            await db.commit()
+        await _set(stage.world, ada, email_verified=True)
         # Held: a code is refused while the link stands.
         await _code_sign_in(stage.world, ada.email, expect=403)
 
@@ -170,6 +180,88 @@ class TestAnInstanceWideProvider:
         await stage.world.call(
             "POST", "/api/auth/login", json={"email": bob.email, "password": _PASSWORD}
         )
+
+
+class TestAnAccountLeftWithAnUnverifiedAddressAndNoOtherSignIn:
+    """What administrators gave the person the provider vouched for is not
+    handed on with the mailbox."""
+
+    async def _unvouched(self, stage: Stage) -> User:  # noqa: F811
+        _signed_in(await stage.oidc_sign_in())
+        ada = await _ada(stage)
+        await _set(stage.world, ada, email_verified=False, is_admin=True)
+        await _join(stage.world, stage.acme.id, ada, role="admin")
+        return ada
+
+    async def test_administrator_status_and_memberships_go_at_the_unlink(
+        self, stage: Stage  # noqa: F811
+    ) -> None:
+        ada = await self._unvouched(stage)
+        owned = await stage.world.org("Adas", ada)
+
+        await stage.world.call("DELETE", f"{_IDP}/{stage.oidc.id}/links/{ada.id}", by=stage.root)
+
+        assert (await stage.world.get(User, ada.id)).is_admin is False
+        # The organization the account owns stays its own.
+        assert await _memberships(stage.world, ada) == [(owned.id, "owner")]
+        revoked = await stage.world.one(
+            "user.revoke_admin", actor=stage.root, target=("user", ada.id)
+        )
+        assert "address unverified" in (revoked.detail or "")
+        removed = await stage.world.one(
+            "org.member_remove", actor=stage.root, org=stage.acme, target=("user", ada.id)
+        )
+        assert "role=admin" in (removed.detail or "")
+        unbound = await stage.world.one(
+            "auth.oauth_unbind", actor=stage.root, target=("user", ada.id)
+        )
+        assert "administrator status removed" in (unbound.detail or "")
+        assert "organization memberships removed: 1" in (unbound.detail or "")
+
+    async def test_the_first_emailed_code_gets_an_ordinary_account(self, stage: Stage) -> None:  # noqa: F811
+        ada = await self._unvouched(stage)
+        await stage.world.call("DELETE", f"{_IDP}/{stage.oidc.id}/links/{ada.id}", by=stage.root)
+
+        await _code_sign_in(stage.world, ada.email)
+
+        claimed = await stage.world.get(User, ada.id)
+        assert (claimed.email_verified, claimed.is_admin) == (True, False)
+        assert await _memberships(stage.world, ada) == []
+
+    async def test_a_password_keeps_what_the_account_has(self, stage: Stage) -> None:  # noqa: F811
+        bob = await stage.world.user("bob", admin=True, password=_PASSWORD)
+        await _set(stage.world, bob, email_verified=False)
+        await _join(stage.world, stage.acme.id, bob)
+        await _link(stage.world, bob, stage.oidc, "kc-bob")
+
+        await stage.world.call("DELETE", f"{_IDP}/{stage.oidc.id}/links/{bob.id}", by=stage.root)
+
+        assert (await stage.world.get(User, bob.id)).is_admin is True
+        assert await _memberships(stage.world, bob) == [(stage.acme.id, "member")]
+
+    async def test_another_link_keeps_what_the_account_has(self, stage: Stage) -> None:  # noqa: F811
+        ada = await self._unvouched(stage)
+        await _link(stage.world, ada, stage.campus, "ada")
+
+        await stage.world.call("DELETE", f"{_IDP}/{stage.oidc.id}/links/{ada.id}", by=stage.root)
+
+        assert (await stage.world.get(User, ada.id)).is_admin is True
+        assert await _memberships(stage.world, ada) == [(stage.acme.id, "admin")]
+
+    async def test_an_organizations_provider_takes_its_own_organization_only(
+        self, stage: Stage  # noqa: F811
+    ) -> None:
+        member = await _campus_account(stage)
+        await _set(stage.world, member, email_verified=False, is_admin=True)
+        globex = await stage.world.org("Globex", stage.root)
+        await _join(stage.world, globex.id, member)
+
+        await stage.world.call(
+            "DELETE", f"{_IDP}/{stage.campus.id}/links/{member.id}", by=stage.root
+        )
+
+        assert (await stage.world.get(User, member.id)).is_admin is False
+        assert await _memberships(stage.world, member) == [(globex.id, "member")]
 
 
 class TestWhoIsRefused:

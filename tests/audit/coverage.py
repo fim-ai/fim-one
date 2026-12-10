@@ -267,11 +267,13 @@ AUDITED: dict[Route, tuple[str, ...]] = {
     ("POST", "/api/identity-providers"): ("identity_provider.create",),
     ("PATCH", "/api/identity-providers/{provider_id}"): ("identity_provider.update",),
     ("DELETE", "/api/identity-providers/{provider_id}"): ("identity_provider.delete",),
-    # org.member_remove when the provider is an organization's and the
-    # account was a member.
+    # org.member_remove when a membership goes with the link (an
+    # organization's provider, or an account left with an unverified
+    # address and no other sign-in); user.revoke_admin for the latter.
     ("DELETE", "/api/identity-providers/{provider_id}/links/{user_id}"): (
         "auth.oauth_unbind",
         "org.member_remove",
+        "user.revoke_admin",
     ),
     ("POST", "/api/identity-providers/{provider_id}/sync"): (
         "identity_provider.sync",
