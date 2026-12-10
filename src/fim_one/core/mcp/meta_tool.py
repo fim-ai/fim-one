@@ -105,9 +105,12 @@ class MCPServerMetaTool(BaseTool):
             for adapter in tools.values()
             if (limit := adapter.timeout_seconds) is not None
         ]
-        if not own:
+        backstop = _loop_backstop_seconds()
+        if not own or backstop <= 0:
+            # No limit of its own anywhere, or the loop sets none: the loop
+            # decides (each server's own limit still ends its calls in the SDK).
             return None
-        return max([*own, _loop_backstop_seconds()])
+        return max([*own, backstop])
 
     @property
     def display_name(self) -> str:
@@ -281,8 +284,9 @@ class MCPServerMetaTool(BaseTool):
         backstop: float | None = None
         if adapter.timeout_seconds is None and self.timeout_seconds is not None:
             # The loop waits as long as the slowest server is allowed; this
-            # server has no limit of its own and keeps the backstop.
-            backstop = _loop_backstop_seconds() or None
+            # server has no limit of its own and keeps the backstop (set,
+            # or ``timeout_seconds`` would be ``None``).
+            backstop = _loop_backstop_seconds()
         limit = asyncio.timeout(backstop)
         try:
             async with limit:

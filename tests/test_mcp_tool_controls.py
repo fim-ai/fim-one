@@ -237,6 +237,31 @@ class TestTimeoutInTheAgentLoop:
         with pytest.raises(TimeoutError):
             await meta.run(subcommand="call", server="plain", tool="work")
 
+    async def test_with_no_backstop_a_server_without_a_limit_stays_unlimited(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import asyncio
+
+        from fim_one.core.mcp.meta_tool import build_mcp_meta_tool
+
+        # REACT_TOOL_TIMEOUT=0: the loop sets no limit.
+        monkeypatch.setenv("REACT_TOOL_TIMEOUT", "0")
+
+        async def sleepy(*_args: Any, **_kwargs: Any) -> Any:
+            await asyncio.sleep(0.2)
+            return SimpleNamespace(content=[], is_error=False)
+
+        (limited,) = _adapters(MCPServer(name="limited"), AsyncMock(side_effect=sleepy), "work")
+        (plain,) = _adapters(MCPServer(name="plain"), AsyncMock(side_effect=sleepy), "work")
+        # A limit far below the call's duration would cut the plain server
+        # if it were applied to it.
+        limited.limit_call_time(0.05)
+        meta = build_mcp_meta_tool({"limited": [limited], "plain": [plain]})
+
+        assert meta.timeout_seconds is None
+        result = await meta.run(subcommand="call", server="plain", tool="work")
+        assert not result.startswith("[Error]")
+
     async def test_a_timeout_inside_the_call_is_still_a_failed_call(self) -> None:
         from fim_one.core.mcp.meta_tool import build_mcp_meta_tool
 
