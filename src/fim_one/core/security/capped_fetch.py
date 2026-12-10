@@ -249,7 +249,8 @@ async def fetch_capped(
     *request_kwargs* are those of :meth:`httpx.AsyncClient.build_request`
     (``headers``, ``params``, ``content``, ``json``, ``cookies``; ``auth`` is
     not one of them: pass it to the client). Raises :class:`ResponseTooLarge`
-    (unless *truncate*), :class:`DeadlineExceeded`, ``httpx.TooManyRedirects``
+    (unless *truncate*), :class:`DeadlineExceeded`, ``httpx.TooManyRedirects``,
+    ``httpx.RemoteProtocolError`` for a redirect without a usable address,
     and whatever the client raises.
 
     Credentials go only to the origin (scheme, host and port) of the first
@@ -283,12 +284,17 @@ async def fetch_capped(
                                 "Exceeded maximum allowed redirects.", request=request
                             )
                         location = httpx.URL(response.headers["location"])
+                        if location.scheme and not location.host:
+                            # ``http:/path`` names no host; httpx would fill
+                            # in the pinned IP address. Refused.
+                            raise httpx.RemoteProtocolError(
+                                "The redirect's Location has a scheme but no host",
+                                request=request,
+                            )
                         if location.is_relative_url:
                             # Joined to the address asked for: *request* now
                             # holds the IP address the transport pinned.
                             following.url = target.join(location)
-                        elif location.scheme and not location.host:
-                            following.url = following.url.copy_with(host=target.host)
                         if _origin(following.url) != first_origin:
                             credentials = _NO_AUTH
                         following.headers = _next_headers(

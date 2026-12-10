@@ -584,6 +584,19 @@ class TestCredentialsAcrossRedirects:
         assert got.content == b"ok"
         assert _Handler.credentials[-1][1] is None
 
+    async def test_location_with_scheme_and_no_host_is_refused(self, server: str) -> None:
+        port = server.rsplit(":", 1)[1]
+        async with _two_hosts_client(server) as client:
+            with pytest.raises(httpx.RemoteProtocolError):
+                await fetch_capped(
+                    client,
+                    "GET",
+                    f"http://a.test:{port}/to-no-host",
+                    max_bytes=MB,
+                    deadline=10,
+                    follow_redirects=True,
+                )
+
 
 class TestBodilessAnswers:
     async def test_head_is_not_judged_by_its_declared_length(
