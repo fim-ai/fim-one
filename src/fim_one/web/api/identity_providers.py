@@ -818,21 +818,6 @@ async def remove_identity_link(
     # Left with no password and no other link: a code emailed to the
     # account's address is then the only way in.
     bare = user.password_hash is None and other_link is None
-    if bare and user.is_admin and user.is_active:
-        other_admin = await db.scalar(
-            select(User.id)
-            .where(User.is_admin.is_(True), User.is_active.is_(True), User.id != user.id)
-            .limit(1)
-        )
-        if other_admin is None:
-            raise AppError(
-                "cannot_unlink_last_admin",
-                status_code=409,
-                detail=(
-                    "This is the only active platform administrator and the link is its "
-                    "only sign-in. Set a password for it or make another administrator first."
-                ),
-            )
     # Nothing shows that the person the provider vouched for reads the
     # address. What administrators gave that person is not handed on with
     # the mailbox: see the docstring.
@@ -848,9 +833,43 @@ async def remove_identity_link(
                 )
             ).all()
         )
-        # Every lock before the account's row is written, in a fixed order.
+        # Every organization's lock before any account's row is locked or
+        # written, in a fixed order.
         for org_id in leaving:
             await _lock_org(db, org_id)
+    if bare and user.is_admin and user.is_active:
+        # The rows of the active administrators, locked in the order of
+        # their ids until the transaction ends. Two removals that would
+        # each leave the other's account as the last administrator run one
+        # after the other, and the second counts what the first left. FOR
+        # NO KEY UPDATE: rows that reference an administrator can still be
+        # added. SQLite has no row locks; a no-op ``UPDATE`` takes the
+        # database's write lock instead (as ``_lock_org`` does).
+        is_active_admin = (User.is_admin.is_(True), User.is_active.is_(True))
+        if db.bind.dialect.name == "sqlite":
+            await db.execute(
+                update(User)
+                .where(*is_active_admin)
+                .values(id=User.id)
+                .execution_options(synchronize_session=False)
+            )
+        admins = (
+            await db.scalars(
+                select(User.id)
+                .where(*is_active_admin)
+                .order_by(User.id.asc())
+                .with_for_update(key_share=True)
+            )
+        ).all()
+        if not any(admin_id != user.id for admin_id in admins):
+            raise AppError(
+                "cannot_unlink_last_admin",
+                status_code=409,
+                detail=(
+                    "This is the only active platform administrator and the link is its "
+                    "only sign-in. Set a password for it or make another administrator first."
+                ),
+            )
     await db.delete(link)
     await remove_legacy_bindings(db, user.id, provider.provider_type)
     keys = await end_provider_access(db, [user.id])

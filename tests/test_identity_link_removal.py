@@ -364,3 +364,47 @@ class TestWhoIsRefused:
 
         assert await stage.links() == []
 
+
+
+class TestTwoRemovalsAtOnce:
+    async def test_two_administrators_unlinking_each_other_leave_one(
+        self, stage: Stage  # noqa: F811
+    ) -> None:
+        """Each would otherwise count the other as the administrator that stays."""
+        import asyncio
+
+        await _set(stage.world, stage.root, is_admin=False)
+        pair = []
+        for name in ("xena", "yuri"):
+            account = await stage.world.user(name, admin=True)
+            await _set(stage.world, account, email_verified=False)
+            await _link(stage.world, account, stage.oidc, f"kc-{name}")
+            pair.append(account)
+        xena, yuri = pair
+        start = asyncio.Event()
+
+        async def unlink(by: User, target: User) -> int:
+            await start.wait()
+            response = await stage.world.call(
+                "DELETE",
+                f"{_IDP}/{stage.oidc.id}/links/{target.id}",
+                by=by,
+                expect=(200, 404, 409),
+            )
+            return int(response.status_code)
+
+        tasks = [
+            asyncio.create_task(unlink(xena, yuri)),
+            asyncio.create_task(unlink(yuri, xena)),
+        ]
+        await asyncio.sleep(0)
+        start.set()
+        outcomes = sorted(await asyncio.gather(*tasks))
+
+        admins = [u.username for u in await stage.users() if u.is_admin and u.is_active]
+        assert len(admins) == 1, (outcomes, admins)
+        # One removal went through; the other found the last administrator
+        # (or, where requests run one after the other, a caller who no
+        # longer manages the provider).
+        assert outcomes[0] == 200 and outcomes[1] in (404, 409)
+        assert len(await stage.links()) == 1
