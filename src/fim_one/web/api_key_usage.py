@@ -192,6 +192,7 @@ async def flush() -> None:
     failed: list[tuple[str, str]] = []
     first_error: BaseException | None = None
     wrote_any = False
+    outage = False
     session: Any = None
     try:
         try:
@@ -199,10 +200,10 @@ async def flush() -> None:
         except Exception as exc:
             first_error = exc
         for model, _, batch, settled in batches:
-            if session is None:
+            if session is None or outage:
                 break
             for row_id in sorted(batch):
-                if _closed:
+                if _closed or outage:
                     break
                 count, last_used = batch[row_id]
                 try:
@@ -222,6 +223,11 @@ async def flush() -> None:
                     logger.debug("Usage stats of %s %s not written", *failed[-1], exc_info=True)
                     with contextlib.suppress(Exception):
                         await session.rollback()
+                    # No answer from the database: the remaining rows would
+                    # each wait a full checkout timeout. End the round; all
+                    # of them are kept and none is counted as failing.
+                    if not await _database_answers(session):
+                        outage = True
                     continue
                 wrote_any = True
                 _failed_rounds.pop((model.__tablename__, row_id), None)
@@ -229,7 +235,7 @@ async def flush() -> None:
             kept = sum(len(batch) - len(settled) for _, _, batch, settled in batches)
             # The rows are at fault only if the database answers: during an
             # outage every row fails and none of them is given up.
-            if failed and (wrote_any or await _database_answers(session)):
+            if failed and not outage and (wrote_any or await _database_answers(session)):
                 kept -= _give_up_on_repeated_failures(failed, batches)
             logger.warning(
                 "API key usage stats: %d row(s) not written, kept for the next round (%r)",

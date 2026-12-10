@@ -687,6 +687,47 @@ async def test_an_outage_gives_up_on_nothing(
     assert (await _read_key(raw_key)).total_requests == 5
 
 
+class _CountingDownSession:
+    """A session of a database that does not answer; counts the statements
+    it was asked to run."""
+
+    def __init__(self) -> None:
+        self.statements = 0
+
+    async def execute(self, *args: Any, **kwargs: Any) -> Any:
+        self.statements += 1
+        raise RuntimeError("db down")
+
+    async def commit(self) -> None:
+        raise RuntimeError("db down")
+
+    async def rollback(self) -> None:
+        return None
+
+    async def close(self) -> None:
+        return None
+
+
+@pytest.mark.asyncio()
+async def test_an_outage_ends_the_round_at_the_first_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With the database down, every further row would wait a full checkout
+    timeout: the round stops after one row and the probe, and keeps them all."""
+    session = _CountingDownSession()
+    monkeypatch.setattr(api_key_usage, "create_session", lambda: session)
+    for i in range(6):
+        api_key_usage.record(f"key-{i}")
+    api_key_usage.record_org_token("token-0")
+
+    await api_key_usage.flush()
+
+    assert session.statements == 2  # the first row, then SELECT 1
+    assert len(api_key_usage._pending) == 6
+    assert len(api_key_usage._pending_org_tokens) == 1
+    assert not api_key_usage._failed_rounds
+
+
 # ---------------------------------------------------------------------------
 # Shutdown
 # ---------------------------------------------------------------------------
