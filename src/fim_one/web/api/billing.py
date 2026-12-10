@@ -20,7 +20,7 @@ import asyncio
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.db import end_read, get_session
@@ -197,13 +197,27 @@ async def create_checkout(
     # Lazily create the Stripe Customer the first time a user hits
     # checkout. We persist immediately so the next call (or a webhook
     # arriving before the user finishes the redirect) can find them.
+    #
+    # Two checkouts of one user can get here together (a double click, two
+    # tabs, two server processes). They must end with one customer:
+    # - the idempotency key makes Stripe answer both with the same customer;
+    # - the id is stored only where none is stored yet, and the one that is
+    #   stored is read back and used, so requests that were given different
+    #   customers all the same (the key is kept by Stripe for a day) still
+    #   open their checkout for the same one.
     if not user.stripe_customer_id:
         customer = await asyncio.to_thread(
             stripe.Customer.create,
             email=user.email,
             metadata={"user_id": user.id},
+            idempotency_key=f"fim-customer-{user.id}",
         )
-        user.stripe_customer_id = customer.id
+        await db.execute(
+            update(User)
+            .where(User.id == user.id, User.stripe_customer_id.is_(None))
+            .values(stripe_customer_id=customer.id)
+            .execution_options(synchronize_session=False)
+        )
         await db.commit()
         await db.refresh(user)
         await end_read(db)

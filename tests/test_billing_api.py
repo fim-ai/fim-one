@@ -329,8 +329,13 @@ async def test_checkout_creates_customer_and_returns_url(
     assert resp.status_code == 200
     assert resp.json()["url"] == "https://checkout.stripe.com/c/test"
     customer_create.assert_called_once()
+    # Stripe answers a second request of the same user with the same customer.
+    assert customer_create.call_args.kwargs["idempotency_key"] == (
+        f"fim-customer-{regular_user.id}"
+    )
     session_create.assert_called_once()
     kwargs = session_create.call_args.kwargs
+    assert kwargs["customer"] == "cus_alice"
     assert kwargs["mode"] == "subscription"
     assert kwargs["line_items"] == [
         {"price": pro_plan.stripe_price_id, "quantity": 1}
