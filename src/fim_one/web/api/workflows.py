@@ -27,7 +27,7 @@ from fim_one.core.audit.context import current_request_meta
 from fim_one.core.audit.redact import hint as redact_hint
 from fim_one.core.audit.refusals import record_refusal
 from fim_one.db import get_session, release_session
-from fim_one.core.security import get_safe_async_client, is_private_ip
+from fim_one.core.security import fetch_capped, get_safe_async_client, is_private_ip
 from fim_one.web.exceptions import AppError
 from fim_one.web.audit_events import (
     record_resource,
@@ -2165,8 +2165,16 @@ async def _send_test_webhook(workflow_id: str, current_user: User, db: AsyncSess
 
     try:
         async with get_safe_async_client(timeout=10.0) as client:
-            resp = await client.post(
+            # The answer's body is not used: only its start is read, 10 s in all.
+            from fim_one.core.workflow.run_service import WEBHOOK_RESPONSE_MAX_BYTES
+
+            resp = await fetch_capped(
+                client,
+                "POST",
                 webhook_url,
+                max_bytes=WEBHOOK_RESPONSE_MAX_BYTES,
+                deadline=10.0,
+                truncate=True,
                 json=test_payload,
                 headers={
                     "Content-Type": "application/json",

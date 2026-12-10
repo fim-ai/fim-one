@@ -2219,14 +2219,24 @@ async def requests_settled(state: dict[str, Any]) -> bool:
     return settled_given(state, await request_states(waited_request_ids(state)))
 
 
+# How much of a webhook endpoint's answer is read (it is not used).
+WEBHOOK_RESPONSE_MAX_BYTES = 64 * 1024
+
+
 async def deliver_webhook(webhook_url: str, payload: dict[str, Any]) -> None:
     """POST a run result to the workflow's webhook URL; log, never raise."""
-    from fim_one.core.security import get_safe_async_client
+    from fim_one.core.security import fetch_capped, get_safe_async_client
 
     try:
         async with get_safe_async_client(timeout=10.0) as client:
-            resp = await client.post(
+            # The answer's body is not used: only its start is read, 10 s in all.
+            resp = await fetch_capped(
+                client,
+                "POST",
                 webhook_url,
+                max_bytes=WEBHOOK_RESPONSE_MAX_BYTES,
+                deadline=10.0,
+                truncate=True,
                 json=payload,
                 headers={
                     "Content-Type": "application/json",

@@ -23,6 +23,7 @@ from fim_one.core.assembly.errors import TOKEN_QUOTA_EXCEEDED, AssemblyRefusal
 from fim_one.core.assembly.principal import provisional_principal
 from fim_one.core.assembly.quota import check_quota
 from fim_one.core.audit import actions
+from fim_one.core.security import ResponseTooLarge
 from fim_one.core.model.usage import current_meter
 from fim_one.db import get_session
 from fim_one.core.utils import spawn_background
@@ -58,6 +59,11 @@ router = APIRouter(prefix="/api/knowledge-bases", tags=["knowledge-bases"])
 
 _UPLOADS_DIR = Path("uploads") / "kb"
 _MAX_FILE_SIZE = int(os.environ.get("MAX_UPLOAD_SIZE_MB", "50")) * 1024 * 1024
+
+
+def _file_too_large_detail() -> str:
+    """What an upload, or a URL import, over :data:`_MAX_FILE_SIZE` is told."""
+    return f"File exceeds the {_MAX_FILE_SIZE // (1024 * 1024)} MB limit"
 _SUPPORTED_EXTENSIONS = {
     ".pdf", ".docx", ".md", ".markdown", ".html", ".htm", ".csv", ".txt",
     ".xlsx", ".xls", ".pptx",
@@ -366,7 +372,7 @@ async def upload_document(
         raise AppError(
             "file_too_large",
             status_code=413,
-            detail=f"File exceeds the {max_mb} MB limit",
+            detail=_file_too_large_detail(),
             detail_args={"max_mb": max_mb},
         )
     file_path.write_bytes(content)
@@ -796,7 +802,11 @@ async def import_urls(
     for url in urls:
         # Resolve URL — direct file download or Jina markdown fetch
         try:
-            fetched = await resolve_url(url, jina_api_key)
+            # Read no further than an upload may be long.
+            fetched = await resolve_url(url, jina_api_key, max_bytes=_MAX_FILE_SIZE)
+        except ResponseTooLarge:
+            results.append(UrlImportResult(url=url, status="failed", error=_file_too_large_detail()))
+            continue
         except Exception as exc:
             logger.warning("URL fetch failed for %s: %s", url, exc)
             results.append(UrlImportResult(url=url, status="failed", error=str(exc)[:300]))
@@ -855,6 +865,11 @@ async def import_urls(
             # Prepend source URL as metadata comment
             md_content = f"<!-- source: {url} -->\n\n# {title}\n\n{content}"
             content_bytes = md_content.encode("utf-8")
+            if len(content_bytes) > _MAX_FILE_SIZE:
+                results.append(
+                    UrlImportResult(url=url, status="failed", error=_file_too_large_detail())
+                )
+                continue
             file_path.write_bytes(content_bytes)
 
             # Create DB record

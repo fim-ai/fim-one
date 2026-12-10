@@ -689,7 +689,7 @@ class TestWorkflowSettings:
         answers = [httpx.Response(204), httpx.Response(500)]
         with (
             patch("fim_one.web.api.workflows._validate_webhook_url"),
-            patch("httpx.AsyncClient.post", AsyncMock(side_effect=answers)),
+            patch("fim_one.web.api.workflows.fetch_capped", AsyncMock(side_effect=answers)),
         ):
             for _ in answers:
                 await world.call("POST", f"/api/workflows/{workflow_id}/test-webhook", by=alice)
