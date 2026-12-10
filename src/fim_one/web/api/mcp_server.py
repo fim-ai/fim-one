@@ -230,17 +230,21 @@ async def _call_workflow(
         wf = (
             await db.execute(select(Workflow).where(Workflow.id == tool.resource_id))
         ).scalar_one_or_none()
-        if wf is None:
-            return _text("The workflow is no longer available.", is_error=True)
-        try:
-            started = await get_run_service().start_run(
-                wf,
-                caller_id=caller.principal.user_id,
-                inputs=arguments,
-                mode=runs.workflow_mode(caller, mcp=True),
-            )
-        except RunRefusedError as exc:
-            return _text(f"The run was refused ({exc.error_code}).", is_error=True)
+    if wf is None:
+        return _text("The workflow is no longer available.", is_error=True)
+    # Started once the session above has given its connection back: starting
+    # a run opens sessions of its own (the quota, the run's record), and a
+    # call that waited for those while holding one stalls the pool when as
+    # many calls arrive together as it has connections.
+    try:
+        started = await get_run_service().start_run(
+            wf,
+            caller_id=caller.principal.user_id,
+            inputs=arguments,
+            mode=runs.workflow_mode(caller, mcp=True),
+        )
+    except RunRefusedError as exc:
+        return _text(f"The run was refused ({exc.error_code}).", is_error=True)
     outcome = await runs.run_workflow_to_end(request, started)
     summary = runs.workflow_result(outcome)
     if outcome.status == "waiting":

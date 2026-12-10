@@ -404,6 +404,7 @@ def _cursors(sent: list[tuple[str, Any]]) -> list[int]:
 
 
 class TestComingBack:
+    @pytest.mark.usefixtures("nested_checkouts")
     async def test_the_active_turn_is_named_while_it_runs(
         self,
         usage: Usage,

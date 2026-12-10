@@ -14,6 +14,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 from unittest.mock import patch
 
+import pytest
 from sqlalchemy import text
 
 from fim_one.db import create_session, release_session
@@ -61,6 +62,7 @@ async def _quiet(base: int) -> bool:
     return bool(_pool().checkedout() <= base)
 
 
+@pytest.mark.usefixtures("nested_checkouts")
 class TestFollowingATurn:
     async def test_followers_hold_no_connection(
         self,
@@ -136,8 +138,9 @@ class TestFollowingATurn:
                 json={"conversation_id": conversation.id, "cursor": -1},
             )
         assert "resume_done" in response.text
-        # Released before the stream began, not when it ended.
-        assert seen == [base]
+        # Released before the turn's record was looked for and again before
+        # the stream began, not when it ended.
+        assert seen == [base, base]
 
 
 class TestWaitingForAWorkflowRun:

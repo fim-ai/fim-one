@@ -42,7 +42,7 @@ from fim_one.core.channels.feishu import (
 from fim_one.core.audit import actions
 from fim_one.core.audit import writer as audit
 from fim_one.core.audit.redact import diff_changes
-from fim_one.db import get_session
+from fim_one.db import get_session, release_session
 from fim_one.web.audit_events import record_resource
 from fim_one.web.exceptions import AppError
 from fim_one.core import org_permissions as perms
@@ -328,6 +328,9 @@ async def test_channel(
     # check, so users who don't want approval gates aren't confused by
     # Approve/Reject buttons on a "test" message.
     sender = user.email or user.username
+    # The message is sent, and its record written on a session of its own,
+    # with this one's connection given back.
+    await release_session(db)
     result = await adapter.send_notice(
         "FIM One test message",
         f"Sent by {sender} to check that this channel can deliver.",

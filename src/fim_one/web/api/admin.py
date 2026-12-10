@@ -29,7 +29,7 @@ from fim_one.core.audit import query as audit_query
 from fim_one.core.audit import writer as audit
 from fim_one.core.usage import ledger as usage_ledger
 from fim_one.web.csv_safe import safe_writer
-from fim_one.db import get_session
+from fim_one.db import get_session, release_session
 from fim_one.web.auth import get_current_admin, hash_password, hash_password_async
 from fim_one.db.models import Agent, Connector, ConnectorCallLog, Conversation, ConversationEvent, InviteCode, KnowledgeBase, MCPServer as MCPServerModel, Message, ModelConfig, Organization, SystemSetting, User
 from fim_one.db.models.billing import BillingPlan, Subscription
@@ -1453,6 +1453,10 @@ async def export_audit_log(
             r.ip_address or "",
         ])
 
+    # The record is written on a session of its own: this one gives its
+    # connection back first, so the request never waits for a second
+    # connection while holding one.
+    await release_session(db)
     # The audit log leaving the system is itself an event; it is written
     # after the rows were read, so an export does not contain its own record.
     await audit.record(
