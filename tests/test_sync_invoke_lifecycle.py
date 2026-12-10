@@ -62,6 +62,17 @@ async def _running() -> int:
     return len(await _records(status="running"))
 
 
+async def _no_turn_is_registered() -> None:
+    """The process has let go of every turn.
+
+    A turn's record is closed a moment before its handle leaves the
+    registry (the task that ran it is still returning): waited for, not
+    asserted on the spot.
+    """
+    await until(lambda: not chat_turns._TURNS, "the turn to leave the registry", 10)
+    assert chat_turns._TURNS == {}
+
+
 async def _mcp_tool(usage: Usage, key: dict[str, str]) -> str:  # noqa: F811
     listed = await usage.call(
         "POST",
@@ -122,7 +133,7 @@ class TestTheCallerGoesAway:
         await until(
             lambda: _records(status="interrupted", entry="api"), "the turn to be stopped", 10
         )
-        assert chat_turns._TURNS == {}
+        await _no_turn_is_registered()
         calls, chunks = provider.calls, len(provider.streamed)
         await asyncio.sleep(1.5)
         # Nothing of the turn goes on: no further model call, no further output.
@@ -147,7 +158,7 @@ class TestTheCallerGoesAway:
         await until(
             lambda: _records(status="interrupted", entry="mcp"), "the turn to be stopped", 10
         )
-        assert chat_turns._TURNS == {}
+        await _no_turn_is_registered()
         calls = provider.calls
         await asyncio.sleep(1.5)
         assert provider.calls == calls
@@ -475,7 +486,7 @@ class TestTheTimeLimit:
         )
         [record] = await _records()
         assert (record.status, record.error_code) == ("interrupted", "time_limit")
-        assert chat_turns._TURNS == {}
+        await _no_turn_is_registered()
 
     async def test_an_mcp_tool_call_is_stopped_at_it(
         self,
