@@ -34,7 +34,8 @@ from .usage.harness import Usage
 from .usage.provider import Provider, provider  # noqa: F401
 from .usage.test_entry_matrix import _blueprint, _llm
 
-pytestmark = pytest.mark.timeout(120)
+# No request of these holds one connection while it asks for another (tests/pool_guard.py).
+pytestmark = [pytest.mark.timeout(120), pytest.mark.usefixtures("nested_checkouts")]
 
 
 async def _key(usage: Usage, user: User) -> dict[str, str]:  # noqa: F811
