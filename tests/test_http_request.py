@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 
+from fim_one.core.security import CappedResponse
 from fim_one.core.tool.builtin.http_request import (
     HttpRequestTool,
     _looks_like_json,
@@ -267,17 +268,16 @@ def _make_mock_response(
     headers: dict[str, str] | None = None,
     content: bytes = b"",
     encoding: str = "utf-8",
-) -> httpx.Response:
-    """Build a fake ``httpx.Response`` for testing."""
+) -> CappedResponse:
+    """An answer as ``fetch_capped`` hands it to the tool (positional args: client, method, url)."""
     resp = MagicMock(spec=httpx.Response)
     resp.status_code = status_code
     resp.reason_phrase = reason_phrase
-    resp.content = content
-    resp.encoding = encoding
-
-    resp_headers = httpx.Headers(headers or {})
-    resp.headers = resp_headers
-    return resp
+    resp.charset_encoding = encoding
+    resp.headers = httpx.Headers(headers or {})
+    return CappedResponse(
+        response=resp, content=content, truncated=False, url=httpx.URL("https://example.com")
+    )
 
 
 class TestSuccessfulRequests:
@@ -290,7 +290,7 @@ class TestSuccessfulRequests:
         )
         with patch("fim_one.core.tool.builtin.http_request.resolve_and_check"):
             with patch(
-                "httpx.AsyncClient.request",
+                "fim_one.core.tool.builtin.http_request.fetch_capped",
                 new_callable=AsyncMock,
                 return_value=mock_resp,
             ):
@@ -307,7 +307,7 @@ class TestSuccessfulRequests:
         )
         with patch("fim_one.core.tool.builtin.http_request.resolve_and_check"):
             with patch(
-                "httpx.AsyncClient.request",
+                "fim_one.core.tool.builtin.http_request.fetch_capped",
                 new_callable=AsyncMock,
                 return_value=mock_resp,
             ):
@@ -327,7 +327,7 @@ class TestSuccessfulRequests:
         )
         with patch("fim_one.core.tool.builtin.http_request.resolve_and_check"):
             with patch(
-                "httpx.AsyncClient.request",
+                "fim_one.core.tool.builtin.http_request.fetch_capped",
                 new_callable=AsyncMock,
                 return_value=mock_resp,
             ) as mock_req:
@@ -347,7 +347,7 @@ class TestSuccessfulRequests:
         mock_resp = _make_mock_response(content=b"ok")
         with patch("fim_one.core.tool.builtin.http_request.resolve_and_check"):
             with patch(
-                "httpx.AsyncClient.request",
+                "fim_one.core.tool.builtin.http_request.fetch_capped",
                 new_callable=AsyncMock,
                 return_value=mock_resp,
             ) as mock_req:
@@ -364,7 +364,7 @@ class TestSuccessfulRequests:
         mock_resp = _make_mock_response(content=b"ok")
         with patch("fim_one.core.tool.builtin.http_request.resolve_and_check"):
             with patch(
-                "httpx.AsyncClient.request",
+                "fim_one.core.tool.builtin.http_request.fetch_capped",
                 new_callable=AsyncMock,
                 return_value=mock_resp,
             ) as mock_req:
@@ -385,7 +385,7 @@ class TestSuccessfulRequests:
         )
         with patch("fim_one.core.tool.builtin.http_request.resolve_and_check"):
             with patch(
-                "httpx.AsyncClient.request",
+                "fim_one.core.tool.builtin.http_request.fetch_capped",
                 new_callable=AsyncMock,
                 return_value=mock_resp,
             ) as mock_req:
@@ -399,7 +399,7 @@ class TestSuccessfulRequests:
         method = (
             call_kwargs.kwargs.get("method")
             or call_kwargs[1].get("method")
-            or call_kwargs[0][0]
+            or call_kwargs[0][1]
         )
         assert method == "DELETE"
 
@@ -407,7 +407,7 @@ class TestSuccessfulRequests:
         mock_resp = _make_mock_response(content=b"ok")
         with patch("fim_one.core.tool.builtin.http_request.resolve_and_check"):
             with patch(
-                "httpx.AsyncClient.request",
+                "fim_one.core.tool.builtin.http_request.fetch_capped",
                 new_callable=AsyncMock,
                 return_value=mock_resp,
             ) as mock_req:
@@ -417,7 +417,7 @@ class TestSuccessfulRequests:
         method = (
             call_kwargs.kwargs.get("method")
             or call_kwargs[1].get("method")
-            or call_kwargs[0][0]
+            or call_kwargs[0][1]
         )
         assert method == "GET"
 
@@ -438,7 +438,7 @@ class TestResponseTruncation:
         )
         with patch("fim_one.core.tool.builtin.http_request.resolve_and_check"):
             with patch(
-                "httpx.AsyncClient.request",
+                "fim_one.core.tool.builtin.http_request.fetch_capped",
                 new_callable=AsyncMock,
                 return_value=mock_resp,
             ):
@@ -459,7 +459,7 @@ class TestErrorHandling:
     async def test_timeout(self, tool: HttpRequestTool) -> None:
         with patch("fim_one.core.tool.builtin.http_request.resolve_and_check"):
             with patch(
-                "httpx.AsyncClient.request",
+                "fim_one.core.tool.builtin.http_request.fetch_capped",
                 new_callable=AsyncMock,
                 side_effect=httpx.TimeoutException("timed out"),
             ):
@@ -471,7 +471,7 @@ class TestErrorHandling:
     async def test_custom_timeout(self, tool: HttpRequestTool) -> None:
         with patch("fim_one.core.tool.builtin.http_request.resolve_and_check"):
             with patch(
-                "httpx.AsyncClient.request",
+                "fim_one.core.tool.builtin.http_request.fetch_capped",
                 new_callable=AsyncMock,
                 side_effect=httpx.TimeoutException("timed out"),
             ):
@@ -484,7 +484,7 @@ class TestErrorHandling:
         """Timeout values above 120s should be capped."""
         with patch("fim_one.core.tool.builtin.http_request.resolve_and_check"):
             with patch(
-                "httpx.AsyncClient.request",
+                "fim_one.core.tool.builtin.http_request.fetch_capped",
                 new_callable=AsyncMock,
                 side_effect=httpx.TimeoutException("timed out"),
             ):
@@ -496,7 +496,7 @@ class TestErrorHandling:
     async def test_too_many_redirects(self, tool: HttpRequestTool) -> None:
         with patch("fim_one.core.tool.builtin.http_request.resolve_and_check"):
             with patch(
-                "httpx.AsyncClient.request",
+                "fim_one.core.tool.builtin.http_request.fetch_capped",
                 new_callable=AsyncMock,
                 side_effect=httpx.TooManyRedirects("too many redirects"),
             ):
@@ -508,7 +508,7 @@ class TestErrorHandling:
     async def test_connection_error(self, tool: HttpRequestTool) -> None:
         with patch("fim_one.core.tool.builtin.http_request.resolve_and_check"):
             with patch(
-                "httpx.AsyncClient.request",
+                "fim_one.core.tool.builtin.http_request.fetch_capped",
                 new_callable=AsyncMock,
                 side_effect=httpx.ConnectError("connection refused"),
             ):
@@ -541,7 +541,7 @@ class TestContentTypeAutoDetection:
         mock_resp = _make_mock_response(content=b"ok")
         with patch("fim_one.core.tool.builtin.http_request.resolve_and_check"):
             with patch(
-                "httpx.AsyncClient.request",
+                "fim_one.core.tool.builtin.http_request.fetch_capped",
                 new_callable=AsyncMock,
                 return_value=mock_resp,
             ) as mock_req:
@@ -561,7 +561,7 @@ class TestContentTypeAutoDetection:
         mock_resp = _make_mock_response(content=b"ok")
         with patch("fim_one.core.tool.builtin.http_request.resolve_and_check"):
             with patch(
-                "httpx.AsyncClient.request",
+                "fim_one.core.tool.builtin.http_request.fetch_capped",
                 new_callable=AsyncMock,
                 return_value=mock_resp,
             ) as mock_req:
@@ -581,7 +581,7 @@ class TestContentTypeAutoDetection:
         mock_resp = _make_mock_response(content=b"ok")
         with patch("fim_one.core.tool.builtin.http_request.resolve_and_check"):
             with patch(
-                "httpx.AsyncClient.request",
+                "fim_one.core.tool.builtin.http_request.fetch_capped",
                 new_callable=AsyncMock,
                 return_value=mock_resp,
             ) as mock_req:
@@ -616,7 +616,7 @@ class TestResponseFormatting:
         )
         with patch("fim_one.core.tool.builtin.http_request.resolve_and_check"):
             with patch(
-                "httpx.AsyncClient.request",
+                "fim_one.core.tool.builtin.http_request.fetch_capped",
                 new_callable=AsyncMock,
                 return_value=mock_resp,
             ):
@@ -631,7 +631,7 @@ class TestResponseFormatting:
         mock_resp = _make_mock_response(content=b"response content")
         with patch("fim_one.core.tool.builtin.http_request.resolve_and_check"):
             with patch(
-                "httpx.AsyncClient.request",
+                "fim_one.core.tool.builtin.http_request.fetch_capped",
                 new_callable=AsyncMock,
                 return_value=mock_resp,
             ):

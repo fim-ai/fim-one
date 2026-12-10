@@ -27,7 +27,12 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
-from fim_one.core.security import get_safe_async_client, resolve_and_check
+from fim_one.core.security import (
+    ResponseTooLarge,
+    get_safe_async_client,
+    read_capped,
+    resolve_and_check,
+)
 
 from .limits import (
     HTTP_DEFAULT_RESPONSE_BYTES,
@@ -58,9 +63,9 @@ _METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"})
 _NO_VALUE = object()
 _ERROR_BODY_PREVIEW = 300
 _REDIRECTS = frozenset({301, 302, 303, 307, 308})
-# What the step itself sends. No compression unless the author asks for it:
-# the size limit is then a limit on what is received, not on what it
-# expands to.
+# What the step itself sends. No compression unless the author asks for it;
+# an answer compressed all the same is decompressed in bounded steps, and the
+# size limit counts what it expands to.
 _OWN_HEADERS = {"User-Agent": _USER_AGENT, "Accept-Encoding": "identity"}
 # The author's headers a redirect to another origin still carries, and only
 # with a value written as plain text. Any header can hold a secret, whatever
@@ -576,21 +581,16 @@ def _bounded(raw: Any, default: float, maximum: float) -> float:
 
 
 async def _read_capped(response: httpx.Response, max_bytes: int) -> bytes:
-    """The response body, or a failure once it is longer than *max_bytes*."""
-    declared = response.headers.get("content-length")
-    if declared and declared.isdigit() and int(declared) > max_bytes:
+    """The response body, or a failure once it is longer than *max_bytes*.
+
+    Counted after decompression, while it is decompressed: a server may
+    compress although the step asked it not to.
+    """
+    try:
+        body, _cut = await read_capped(response, max_bytes)
+    except ResponseTooLarge:
         raise _Refused(
             f"The response is larger than the step's limit of {max_bytes} bytes",
             "response_too_large",
-        )
-    chunks: list[bytes] = []
-    size = 0
-    async for chunk in response.aiter_bytes():
-        size += len(chunk)
-        if size > max_bytes:
-            raise _Refused(
-                f"The response is larger than the step's limit of {max_bytes} bytes",
-                "response_too_large",
-            )
-        chunks.append(chunk)
-    return b"".join(chunks)
+        ) from None
+    return body
