@@ -227,3 +227,95 @@ class TestWaitingForAWorkflowRun:
                 finish.set()
                 await request.end()
         assert request.status == 200
+
+
+class TestPublishedWorkflowInvoke:
+    """``/api/v1/workflows/{id}/invoke`` and ``/invoke/stream`` wait for the run.
+
+    Their handlers take no session; the module check declared on their
+    router must not leave one open for them either.
+    """
+
+    WAITING = 6
+
+    async def _held(self, usage: Usage, alice: User, suffix: str) -> None:  # noqa: F811
+        from .test_sync_invoke_lifecycle import _key
+
+        wf = Workflow(user_id=alice.id, name="hooked", blueprint={"nodes": [], "edges": []})
+        await usage.add(wf, SystemSetting(key=SETTING_FEATURE_WORKFLOWS, value="true"))
+        key = await _key(usage, alice)
+        finish = asyncio.Event()
+        waiting = 0
+
+        class _Outcome:
+            run_id = "run-1"
+            status = "completed"
+            outputs: dict[str, Any] = {}
+            error_code = None
+            duration_ms = 1
+
+        class _Started:
+            run_id = "run-1"
+
+            async def wait(self) -> _Outcome:
+                nonlocal waiting
+                waiting += 1
+                await finish.wait()
+                return _Outcome()
+
+            async def events(self, keepalive: float) -> AsyncIterator[tuple[str, Any]]:
+                nonlocal waiting
+                waiting += 1
+                yield "node_started", {"node_id": "n1"}
+                await finish.wait()
+
+        class _Service:
+            async def start_run(self, workflow: Workflow, **_kwargs: Any) -> _Started:
+                assert workflow.id == wf.id
+                return _Started()
+
+            def cancel_run(self, run_id: str, **_kwargs: Any) -> bool:
+                return False
+
+        async def _all_waiting() -> bool:
+            return waiting == self.WAITING
+
+        base = _pool().checkedout()
+        with patch("fim_one.core.workflow.run_service.get_run_service", lambda: _Service()):
+            requests = [
+                HeldRequest(
+                    usage.app,
+                    "POST",
+                    f"/api/v1/workflows/{wf.id}/{suffix}",
+                    {"inputs": {}},
+                    key,
+                )
+                for _ in range(self.WAITING)
+            ]
+            try:
+                await until(_all_waiting, "every invoke to be waiting for its run")
+                await until(lambda: _quiet(base), "the invokes' connections to be given back")
+                # Still waiting a moment later, and still holding nothing.
+                await asyncio.sleep(0.5)
+                assert all(not r.task.done() for r in requests)
+                assert _pool().checkedout() <= base
+                assert await _idle_in_transaction() == 0
+            finally:
+                finish.set()
+                for request in requests:
+                    await request.end()
+        assert [r.status for r in requests] == [200] * self.WAITING
+
+    async def test_invoke_holds_no_connection_while_the_run_goes_on(
+        self,
+        usage: Usage,  # noqa: F811
+        alice: User,  # noqa: F811
+    ) -> None:
+        await self._held(usage, alice, "invoke")
+
+    async def test_invoke_stream_holds_no_connection(
+        self,
+        usage: Usage,  # noqa: F811
+        alice: User,  # noqa: F811
+    ) -> None:
+        await self._held(usage, alice, "invoke/stream")

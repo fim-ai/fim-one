@@ -123,3 +123,68 @@ class TestSensitiveWordsInEveryMode:
         assert result["isError"] is True
         assert "sensitive_word_blocked" in result["content"][0]["text"]
         assert _no_model_was_asked(llm_calls)
+
+
+class TestTheWordListIsNotToldToStrangers:
+    """Whether a word is on the list is answered to a known caller only."""
+
+    @pytest.mark.parametrize("endpoint", ["react", "dag", "auto"])
+    async def test_an_unauthenticated_message_is_refused_as_unauthenticated(
+        self,
+        client: AsyncClient,  # noqa: F811
+        world: World,  # noqa: F811
+        llm_calls: dict[str, Any],  # noqa: F811
+        endpoint: str,
+    ) -> None:
+        await _block("secretprojectname")
+        blocked = await client.post(
+            f"/api/{endpoint}", json={"q": "x SecretProjectName y"}
+        )
+        harmless = await client.post(f"/api/{endpoint}", json={"q": "harmless"})
+        # The same answer with and without the word: nothing to tell apart.
+        assert blocked.status_code == 401, blocked.text
+        assert harmless.status_code == 401, harmless.text
+        assert blocked.json() == harmless.json()
+        assert "sensitive_word_blocked" not in blocked.text
+        assert _no_model_was_asked(llm_calls)
+
+    @pytest.mark.parametrize("endpoint", ["react", "dag", "auto"])
+    async def test_an_invalid_token_is_refused_before_the_word_list_is_asked(
+        self,
+        client: AsyncClient,  # noqa: F811
+        world: World,  # noqa: F811
+        endpoint: str,
+    ) -> None:
+        await _block("secretprojectname")
+        resp = await client.post(
+            f"/api/{endpoint}",
+            json={"q": "x SecretProjectName y", "token": "not-a-token"},
+        )
+        assert resp.status_code == 401, resp.text
+        assert "sensitive_word_blocked" not in resp.text
+
+    @pytest.mark.parametrize("endpoint", ["react", "dag", "auto"])
+    async def test_a_bearer_header_authenticates_like_a_token_in_the_body(
+        self,
+        client: AsyncClient,  # noqa: F811
+        world: World,  # noqa: F811
+        llm_calls: dict[str, Any],  # noqa: F811
+        endpoint: str,
+    ) -> None:
+        """The caller is known from ``Authorization: Bearer`` on every chat
+        endpoint: the word list answers them (and would not answer a stranger)."""
+        await _block("forbiddenword")
+        conversation_id = await _conversation(world.owner, world.agent, endpoint)
+        resp = await client.post(
+            f"/api/{endpoint}",
+            headers=world.owner_h,
+            json={
+                "q": "tell me about ForbiddenWord please",
+                "conversation_id": conversation_id,
+                "agent_id": world.agent,
+            },
+        )
+        assert resp.status_code == 400, resp.text
+        assert resp.json()["error_code"] == "sensitive_word_blocked"
+        assert _no_model_was_asked(llm_calls)
+

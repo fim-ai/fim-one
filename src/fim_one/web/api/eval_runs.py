@@ -5,9 +5,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import os
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
@@ -46,6 +47,28 @@ from fim_one.web.schemas.eval import (
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/eval/runs", tags=["eval"])
+
+
+def _max_runs_per_user() -> int:
+    """Evaluation runs one user may have running at once
+    (``EVAL_MAX_CONCURRENT_RUNS_PER_USER``; 0 = no limit).
+
+    A run works on five cases at a time and may consume what was left of
+    the user's quota when it started; this bounds how far runs started
+    side by side can take the user past their cap.
+    """
+    try:
+        return max(int(os.environ.get("EVAL_MAX_CONCURRENT_RUNS_PER_USER", "2")), 0)
+    except ValueError:
+        return 2
+
+
+# A run still ``pending`` or ``running`` this long after it was created was
+# being run by a process that is gone (nothing closes such a run): it no
+# longer counts against the limit.
+_RUN_COUNTED_FOR = timedelta(hours=2)
+# The count and the insert of a new run are one step in this process.
+_run_admission = asyncio.Lock()
 
 _GRADER_SYSTEM = """\
 You are an impartial AI evaluator. Your job is to judge whether an AI agent's answer meets the expected behavior for a given prompt.
@@ -198,6 +221,9 @@ async def _execute_eval_run(
     """
     async with metered(usage_scope) as opened:
         quota = await _quota_at_start(usage_scope.user_id)
+        # A case's agent stops calling the model once the run has consumed
+        # what was left; the check between cases then starts no further one.
+        opened.limit(quota.remaining if quota is not None else None)
 
         def _over_quota() -> bool:
             # The chat turn's arithmetic: what the user had used when the run
@@ -400,16 +426,40 @@ async def create_run(
         llm = await get_effective_llm(db)
     grader_llm = await get_effective_fast_llm(db)
 
-    # Create the EvalRun record
-    run = EvalRun(
-        user_id=current_user.id,
-        agent_id=body.agent_id,
-        dataset_id=body.dataset_id,
-        status="pending",
-        total_cases=case_count,
-    )
-    db.add(run)
-    await db.commit()
+    # Create the EvalRun record, unless the user already runs as many as
+    # they may at once.
+    limit = _max_runs_per_user()
+    async with _run_admission:
+        if limit > 0:
+            running = (
+                await db.execute(
+                    select(func.count(EvalRun.id)).where(
+                        EvalRun.user_id == current_user.id,
+                        EvalRun.status.in_(("pending", "running")),
+                        EvalRun.created_at >= datetime.now(UTC) - _RUN_COUNTED_FOR,
+                    )
+                )
+            ).scalar_one()
+            if running >= limit:
+                raise AppError(
+                    "too_many_concurrent_eval_runs",
+                    status_code=429,
+                    detail=(
+                        f"{running} of your evaluation runs are still running. "
+                        "Wait for one to finish."
+                    ),
+                    detail_args={"limit": limit},
+                    headers={"Retry-After": "30"},
+                )
+        run = EvalRun(
+            user_id=current_user.id,
+            agent_id=body.agent_id,
+            dataset_id=body.dataset_id,
+            status="pending",
+            total_cases=case_count,
+        )
+        db.add(run)
+        await db.commit()
     await db.refresh(run)
 
     run_response = _run_to_response(run, agent_name=agent.name, dataset_name=dataset.name)

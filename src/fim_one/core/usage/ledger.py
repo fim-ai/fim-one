@@ -64,6 +64,24 @@ def _fit(value: str | None, length: int) -> str | None:
     return value[:length] if isinstance(value, str) else value
 
 
+# What the columns hold: the parts are 32-bit, the total 64-bit.
+_MAX_PART = 2**31 - 1
+_MAX_TOTAL = 2**63 - 1
+
+
+def _part(value: int | None) -> int | None:
+    """A prompt, completion or cache count that fits its column."""
+    if value is None:
+        return None
+    return min(max(int(value), 0), _MAX_PART)
+
+
+def _total(entry: UsageEntry) -> int:
+    """A total that fits its column; only an adjustment may be negative."""
+    floor = -_MAX_TOTAL if entry.kind == "adjustment" else 0
+    return min(max(int(entry.total_tokens), floor), _MAX_TOTAL)
+
+
 def _own_session() -> Any:
     """A session of the ledger's own: a row never joins a caller's transaction."""
     from fim_one.db import create_session
@@ -86,11 +104,11 @@ def _rows(entries: Iterable[tuple[str, UsageEntry]]) -> list[Any]:
             workflow_id=_fit(entry.workflow_id, 36),
             turn_id=_fit(entry.turn_id, 36),
             model=_fit(entry.model, 100),
-            prompt_tokens=entry.prompt_tokens,
-            completion_tokens=entry.completion_tokens,
-            cache_read_tokens=entry.cache_read_tokens,
-            cache_creation_tokens=entry.cache_creation_tokens,
-            total_tokens=int(entry.total_tokens),
+            prompt_tokens=_part(entry.prompt_tokens),
+            completion_tokens=_part(entry.completion_tokens),
+            cache_read_tokens=_part(entry.cache_read_tokens),
+            cache_creation_tokens=_part(entry.cache_creation_tokens),
+            total_tokens=_total(entry),
             estimated=bool(entry.estimated),
             kind=entry.kind,
         )
@@ -98,13 +116,48 @@ def _rows(entries: Iterable[tuple[str, UsageEntry]]) -> list[Any]:
     ]
 
 
+async def _stored_ids(session: Any, row_ids: list[str]) -> set[str]:
+    from sqlalchemy import select
+
+    from fim_one.db.models.usage_ledger import UsageLedger
+
+    return set(
+        (await session.execute(select(UsageLedger.id).where(UsageLedger.id.in_(row_ids)))).scalars()
+    )
+
+
+async def _write_one_by_one(
+    pending: list[tuple[str, UsageEntry]],
+) -> tuple[list[UsageEntry], Exception | None]:
+    """Insert each of *pending* in a transaction of its own, so that a row
+    the database refuses takes no other row with it. Returns the entries
+    that could not be stored and the last failure."""
+    lost: list[UsageEntry] = []
+    failure: Exception | None = None
+    for row_id, entry in pending:
+        try:
+            async with _own_session() as session:
+                if not await _stored_ids(session, [row_id]):
+                    session.add_all(_rows([(row_id, entry)]))
+                    await session.commit()
+        except Exception as exc:
+            failure = exc
+            lost.append(entry)
+    return lost, failure
+
+
 async def write_entries(entries: Sequence[UsageEntry]) -> bool:
     """Insert *entries*, in a session and transaction of their own.
 
     Never raises: recording usage must not fail the turn that consumed it.
     A failed insert is tried once more; if that fails too, every entry is
+    tried alone, in a transaction of its own, so that a row the database
+    refuses does not take the others with it; what still cannot be stored is
     written to the log at ERROR with its numbers, so the usage can be
-    restored with an ``adjustment`` row. Returns whether the rows were stored.
+    restored with an ``adjustment`` row. Returns whether every row was stored.
+
+    Counts are cut to what their columns hold (the parts 32-bit, the total
+    64-bit) before the insert.
 
     The retry cannot write a row twice: each row's id is chosen here, once,
     and the second attempt leaves out the ids already stored (a commit that
@@ -118,32 +171,26 @@ async def write_entries(entries: Sequence[UsageEntry]) -> bool:
     ]
     if not wanted:
         return True
-    from sqlalchemy import select
-
-    from fim_one.db.models.usage_ledger import UsageLedger
-
     pending = [(str(uuid.uuid4()), entry) for entry in wanted]
     failure: Exception | None = None
     for attempt in range(2):
         try:
             async with _own_session() as session:
                 if attempt:
-                    stored = set(
-                        (
-                            await session.execute(
-                                select(UsageLedger.id).where(
-                                    UsageLedger.id.in_([row_id for row_id, _ in pending])
-                                )
-                            )
-                        ).scalars()
-                    )
+                    stored = await _stored_ids(session, [row_id for row_id, _ in pending])
                     pending = [(row_id, entry) for row_id, entry in pending if row_id not in stored]
                 session.add_all(_rows(pending))
                 await session.commit()
             return True
         except Exception as exc:
             failure = exc
-    for entry in wanted:
+    # The batch failed twice. One row the database refuses must not cost the
+    # others their place: each is tried alone.
+    lost = [entry for _, entry in pending]
+    if len(pending) > 1:
+        lost, last = await _write_one_by_one(pending)
+        failure = last or failure
+    for entry in lost:
         logger.error(
             "Usage not recorded (%s): user=%s org=%s source=%s:%s entry=%s model=%s "
             "prompt=%s completion=%s total=%s estimated=%s",
@@ -159,7 +206,7 @@ async def write_entries(entries: Sequence[UsageEntry]) -> bool:
             entry.total_tokens,
             entry.estimated,
         )
-    return False
+    return not lost
 
 
 async def used_since(db: AsyncSession, user_id: str, since: datetime) -> int:

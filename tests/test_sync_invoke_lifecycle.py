@@ -18,13 +18,15 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from fim_one.db import create_session
 from fim_one.db.models import ApiKey, ChatTurnRun, Conversation, SystemSetting, User
+from fim_one.db.models.usage_ledger import UsageLedger
 from fim_one.db.models.sensitive_word import SensitiveWord
 from fim_one.db.models.workflow import Workflow, WorkflowRun
-from fim_one.web.services import chat_turns
+from fim_one.web.exceptions import AppError
+from fim_one.web.services import chat_turns, published_runs
 
 from .held_request import HeldRequest
 from .test_chat_turns import alice, until, usage  # noqa: F401
@@ -61,6 +63,17 @@ async def _running() -> int:
     return len(await _records(status="running"))
 
 
+async def _no_turn_is_registered() -> None:
+    """The process has let go of every turn.
+
+    A turn's record is closed a moment before its handle leaves the
+    registry (the task that ran it is still returning): waited for, not
+    asserted on the spot.
+    """
+    await until(lambda: not chat_turns._TURNS, "the turn to leave the registry", 10)
+    assert chat_turns._TURNS == {}
+
+
 async def _mcp_tool(usage: Usage, key: dict[str, str]) -> str:  # noqa: F811
     listed = await usage.call(
         "POST",
@@ -78,6 +91,22 @@ def _mcp_call(tool: str) -> dict[str, Any]:
         "method": "tools/call",
         "params": {"name": tool, "arguments": {"input": "say pong"}},
     }
+
+
+async def _left_behind(provider: Provider) -> tuple[int, int, int]:  # noqa: F811
+    """Conversations, model calls and ledger rows so far."""
+    async with create_session() as db:
+        conversations = (
+            await db.execute(select(func.count()).select_from(Conversation))
+        ).scalar_one()
+        metered = (await db.execute(select(func.count()).select_from(UsageLedger))).scalar_one()
+    return int(conversations), provider.calls, int(metered)
+
+
+async def _frozen(provider: Provider) -> None:  # noqa: F811
+    """The turns that are running stop asking the model: what moves now is new."""
+    provider.chunk_delay = 60.0
+    await asyncio.sleep(1.0)
 
 
 def _slow(provider: Provider) -> None:  # noqa: F811
@@ -105,7 +134,7 @@ class TestTheCallerGoesAway:
         await until(
             lambda: _records(status="interrupted", entry="api"), "the turn to be stopped", 10
         )
-        assert chat_turns._TURNS == {}
+        await _no_turn_is_registered()
         calls, chunks = provider.calls, len(provider.streamed)
         await asyncio.sleep(1.5)
         # Nothing of the turn goes on: no further model call, no further output.
@@ -130,7 +159,7 @@ class TestTheCallerGoesAway:
         await until(
             lambda: _records(status="interrupted", entry="mcp"), "the turn to be stopped", 10
         )
-        assert chat_turns._TURNS == {}
+        await _no_turn_is_registered()
         calls = provider.calls
         await asyncio.sleep(1.5)
         assert provider.calls == calls
@@ -247,6 +276,151 @@ class TestTheLimitOfCallsAtOnce:
         again = await usage.call("POST", invoke, json={"input": "say pong"}, headers=key)
         assert again.json()["status"] == "completed"
 
+    async def test_a_refused_call_leaves_nothing_behind(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """No conversation, no model call, nothing metered: a caller that
+        sends again and again while refused costs nothing."""
+        monkeypatch.setattr(chat_turns, "MAX_INVOKES_PER_USER", 1)
+        agent = await usage.agent(alice, mcp_enabled=True)
+        key = await _key(usage, alice)
+        tool = await _mcp_tool(usage, key)
+        _slow(provider)
+        invoke = f"/api/v1/agents/{agent.id}/invoke"
+        held = HeldRequest(usage.app, "POST", invoke, {"input": "say pong"}, key)
+        try:
+            await until(lambda: _records(status="running", entry="api"), "the invoke to run")
+            await _frozen(provider)
+            before = await _left_behind(provider)
+            assert before[0] == 1
+
+            for _ in range(3):
+                refused = await usage.call(
+                    "POST", invoke, json={"input": "again"}, headers=key, expect=429
+                )
+                assert refused.json()["error_code"] == "too_many_concurrent_invokes"
+                assert refused.json()["error_args"] == {"limit": 1}
+                assert refused.headers["retry-after"] == "5"
+            await usage.call(
+                "POST", f"{invoke}/stream", json={"input": "again"}, headers=key, expect=429
+            )
+            tool_call = await usage.call("POST", "/api/mcp", json=_mcp_call(tool), headers=key)
+            result = tool_call.json()["result"]
+            assert result["isError"] is True
+            assert "too_many_concurrent_invokes" in result["content"][0]["text"]
+
+            assert await _left_behind(provider) == before
+            assert len(await _records()) == 1
+        finally:
+            held.leave.set()
+            await chat_turns.stop_local_turns(timeout=10)
+            await held.end()
+
+    async def test_a_call_the_admission_refuses_after_all_keeps_no_conversation(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Two calls passed the early look together: the admission, under its
+        lock, refuses one, and the conversation made for it is removed."""
+        monkeypatch.setattr(chat_turns, "MAX_INVOKES_PER_USER", 1)
+        agent = await usage.agent(alice, mcp_enabled=True)
+        key = await _key(usage, alice)
+        tool = await _mcp_tool(usage, key)
+        _slow(provider)
+        invoke = f"/api/v1/agents/{agent.id}/invoke"
+        held = HeldRequest(usage.app, "POST", invoke, {"input": "say pong"}, key)
+        try:
+            await until(lambda: _records(status="running", entry="api"), "the invoke to run")
+            await _frozen(provider)
+            conversations = (await _left_behind(provider))[0]
+
+            async def _passes(**_kwargs: Any) -> None:
+                return None
+
+            monkeypatch.setattr(published_runs, "_refuse_early", _passes)
+            refused = await usage.call(
+                "POST", invoke, json={"input": "again"}, headers=key, expect=429
+            )
+            assert refused.json()["error_code"] == "too_many_concurrent_invokes"
+            await usage.call(
+                "POST", f"{invoke}/stream", json={"input": "again"}, headers=key, expect=429
+            )
+            tool_call = await usage.call("POST", "/api/mcp", json=_mcp_call(tool), headers=key)
+            assert tool_call.json()["result"]["isError"] is True
+
+            assert (await _left_behind(provider))[0] == conversations
+            assert len(await _records()) == 1
+        finally:
+            held.leave.set()
+            await chat_turns.stop_local_turns(timeout=10)
+            await held.end()
+
+    async def test_one_background_turn_too_many_leaves_nothing_behind(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(chat_turns, "MAX_KEEP_RUNNING_PER_USER", 1)
+        agent = await usage.agent(alice)
+        key = await _key(usage, alice)
+        _slow(provider)
+        submit = f"/api/v1/agents/{agent.id}/invoke/async"
+        try:
+            await usage.call("POST", submit, json={"input": "say pong"}, headers=key, expect=202)
+            await until(lambda: len(provider.streamed) > 1, "the model to be answering")
+            await _frozen(provider)
+            before = await _left_behind(provider)
+
+            refused = await usage.call(
+                "POST", submit, json={"input": "again"}, headers=key, expect=429
+            )
+            assert refused.json()["error_code"] == "too_many_background_turns"
+            assert await _left_behind(provider) == before
+        finally:
+            await chat_turns.stop_local_turns(timeout=10)
+
+    async def test_a_call_into_a_busy_conversation_asks_no_model(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+    ) -> None:
+        """409 ``turn_already_running`` is answered before the turn's first model call."""
+        agent = await usage.agent(alice)
+        key = await _key(usage, alice)
+        _slow(provider)
+        invoke = f"/api/v1/agents/{agent.id}/invoke"
+        try:
+            submitted = await usage.call(
+                "POST", f"{invoke}/async", json={"input": "say pong"}, headers=key, expect=202
+            )
+            conversation_id = submitted.json()["conversation_id"]
+            await until(lambda: len(provider.streamed) > 1, "the model to be answering")
+            await _frozen(provider)
+            before = await _left_behind(provider)
+
+            for path in ("", "/stream"):
+                refused = await usage.call(
+                    "POST",
+                    invoke + path,
+                    json={"input": "again", "conversation_id": conversation_id},
+                    headers=key,
+                    expect=409,
+                )
+                assert refused.json()["error_code"] == "turn_already_running"
+            assert await _left_behind(provider) == before
+        finally:
+            await chat_turns.stop_local_turns(timeout=10)
+
     async def test_records_of_a_process_that_is_gone_do_not_count(
         self,
         usage: Usage,  # noqa: F811
@@ -313,7 +487,7 @@ class TestTheTimeLimit:
         )
         [record] = await _records()
         assert (record.status, record.error_code) == ("interrupted", "time_limit")
-        assert chat_turns._TURNS == {}
+        await _no_turn_is_registered()
 
     async def test_an_mcp_tool_call_is_stopped_at_it(
         self,
@@ -417,7 +591,8 @@ class TestAWorkflowRunWhoseCallerGoesAway:
         assert provider.calls == calls
         [run] = await _runs()
         assert run.status == "cancelled"
-        assert _steps_run(run) <= {"llm_1"}
+        # The step that was under way ran to its end; the later ones never started.
+        assert _steps_run(run) == {"llm_1"}
         return run
 
     async def test_a_synchronous_invoke_is_cancelled(
@@ -552,3 +727,132 @@ class TestACallRefusedForABlockedWord:
         assert left == []
         assert await _records() == []
         assert provider.calls == calls
+
+
+class TestACallThatFailsBeforeItsTurnStarts:
+    """Between its admission and its turn starting, a call holds a place
+    among the caller's turns at once. Whatever stops it there gives the
+    place back at once and leaves no conversation."""
+
+    async def _nothing_is_left(self, provider: Provider, calls: int) -> None:  # noqa: F811
+        assert chat_turns._RESERVED == {}
+        async with create_session() as db:
+            assert (await db.execute(select(Conversation.id))).scalars().all() == []
+        assert await _records() == []
+        assert provider.calls == calls
+
+    async def test_the_conversation_cannot_be_made(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        agent = await usage.agent(alice, mcp_enabled=True)
+        key = await _key(usage, alice)
+        tool = await _mcp_tool(usage, key)
+        calls = provider.calls
+
+        async def _fails(*_args: Any, **_kwargs: Any) -> str:
+            assert chat_turns._RESERVED != {}, "the place is held while the call is prepared"
+            raise AppError("invoke_unavailable", status_code=503)
+
+        monkeypatch.setattr(published_runs, "_new_conversation", _fails)
+        for path in ("", "/stream", "/async"):
+            await usage.call(
+                "POST",
+                f"/api/v1/agents/{agent.id}/invoke{path}",
+                json={"input": "say pong"},
+                headers=key,
+                expect=503,
+            )
+            assert chat_turns._RESERVED == {}
+        called = await usage.call("POST", "/api/mcp", json=_mcp_call(tool), headers=key)
+        assert called.json()["result"]["isError"] is True
+        await self._nothing_is_left(provider, calls)
+
+    async def test_the_turn_fails_before_it_is_admitted(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The conversation exists by then: it is removed, the place given back."""
+        from fim_one.web.api import chat
+
+        key = await _key(usage, alice)
+        calls = provider.calls
+
+        async def _fails(*_args: Any, **_kwargs: Any) -> Any:
+            assert chat_turns._RESERVED != {}
+            raise AppError("agent_config_error", status_code=500)
+
+        for mode, starter in (("react", "_react_turn"), ("dag", "_dag_turn"), ("auto", "_auto_turn")):
+            agent = await usage.agent(alice, execution_mode=mode)
+            monkeypatch.setattr(chat, starter, _fails)
+            await usage.call(
+                "POST",
+                f"/api/v1/agents/{agent.id}/invoke",
+                json={"input": "say pong"},
+                headers=key,
+                expect=500,
+            )
+            assert chat_turns._RESERVED == {}
+        await self._nothing_is_left(provider, calls)
+
+    async def test_a_call_refused_early_gives_its_place_back(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(chat_turns, "MAX_INVOKES_PER_USER", 0)
+        agent = await usage.agent(alice)
+        key = await _key(usage, alice)
+        calls = provider.calls
+        refused = await usage.call(
+            "POST",
+            f"/api/v1/agents/{agent.id}/invoke",
+            json={"input": "say pong"},
+            headers=key,
+            expect=429,
+        )
+        assert refused.json()["error_code"] == "too_many_concurrent_invokes"
+        await self._nothing_is_left(provider, calls)
+
+    async def test_a_token_whose_creator_is_switched_off(
+        self,
+        usage: Usage,  # noqa: F811
+        provider: Provider,  # noqa: F811
+        alice: User,  # noqa: F811
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """403 ``org_token_creator_inactive`` comes from the quota check of the
+        admission: before a conversation is made, and the place is given back."""
+        from fim_one.web.api import chat
+
+        agent = await usage.agent(alice, mcp_enabled=True)
+        key = await _key(usage, alice)
+        tool = await _mcp_tool(usage, key)
+        calls = provider.calls
+
+        async def _creator_off(*_args: Any, **_kwargs: Any) -> Any:
+            raise AppError("org_token_creator_inactive", status_code=403)
+
+        monkeypatch.setattr(chat, "check_quota", _creator_off)
+        for path in ("", "/stream", "/async"):
+            refused = await usage.call(
+                "POST",
+                f"/api/v1/agents/{agent.id}/invoke{path}",
+                json={"input": "say pong"},
+                headers=key,
+                expect=403,
+            )
+            assert refused.json()["error_code"] == "org_token_creator_inactive"
+        called = await usage.call("POST", "/api/mcp", json=_mcp_call(tool), headers=key)
+        result = called.json()["result"]
+        assert result["isError"] is True
+        assert "org_token_creator_inactive" in result["content"][0]["text"]
+        await self._nothing_is_left(provider, calls)

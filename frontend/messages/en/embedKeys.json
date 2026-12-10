@@ -5,6 +5,7 @@
   "sheetTitle": "Embed Keys — {name}",
   "add": "Add Key",
   "empty": "No embed keys yet.",
+  "nameHidden": "Outside your department",
   "colName": "Name",
   "colOrg": "Organization",
   "colOrigins": "Allowed Origins",

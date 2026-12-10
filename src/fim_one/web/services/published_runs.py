@@ -198,6 +198,164 @@ async def _new_conversation(
         return str(conversation.id)
 
 
+async def _refuse_early(
+    *,
+    user_id: str,
+    conversation_id: str | None,
+    keep_running: bool,
+    entry: str | None,
+) -> None:
+    """Refuse now a turn that its admission (``chat_turns.open_turn``) would refuse anyway.
+
+    The admission comes after work this entry does for the call: it makes
+    a conversation, and the turn asks a model before it is admitted. A call
+    past one of the caller's limits, or into a conversation whose running
+    turn does not allow it, is answered here with the admission's own error
+    before any of that is done.
+
+    Three of the admission's refusals: calls tied to their connection,
+    background turns, the conversation's running turn. The fourth, the
+    caller's turns at once of every kind, is not repeated here:
+    ``chat._admit_turn`` refuses it before this is called.
+
+    A read without the admission's lock, of the same records with the same
+    conditions. The admission still decides: two calls can pass here
+    together and one of them be refused there. A running turn whose process
+    is gone is not counted here, so that the admission can close its record
+    and go on. When the read itself fails, nothing is refused.
+    """
+    from sqlalchemy import func
+
+    from fim_one.core.utils import cancel_requested
+    from fim_one.core.workflow.run_service import db_seconds_ago
+    from fim_one.db import create_session
+    from fim_one.db.models import ChatTurnRun
+    from fim_one.web.services import chat_turns
+
+    invoked = entry is not None and not keep_running
+    refusal: AppError | None = None
+    try:
+        async with create_session() as db:
+            alive = func.coalesce(
+                ChatTurnRun.heartbeat_at, ChatTurnRun.started_at
+            ) >= db_seconds_ago(db.get_bind().dialect.name, chat_turns.STALE_SECONDS)
+            running = [
+                ChatTurnRun.user_id == user_id,
+                ChatTurnRun.status == chat_turns.STATUS_RUNNING,
+            ]
+            if invoked:
+                count = (
+                    await db.execute(
+                        select(func.count())
+                        .select_from(ChatTurnRun)
+                        .where(
+                            *running,
+                            ChatTurnRun.keep_running.is_(False),
+                            ChatTurnRun.entry.is_not(None),
+                            alive,
+                        )
+                    )
+                ).scalar_one()
+                if count >= chat_turns.MAX_INVOKES_PER_USER:
+                    refusal = AppError(
+                        "too_many_concurrent_invokes",
+                        status_code=429,
+                        detail=(
+                            f"{count} of your calls are already running. Wait for "
+                            "one to finish, or submit the call with /invoke/async."
+                        ),
+                        detail_args={"limit": chat_turns.MAX_INVOKES_PER_USER},
+                        headers={"Retry-After": "5"},
+                    )
+            if refusal is None and keep_running:
+                count = (
+                    await db.execute(
+                        select(func.count())
+                        .select_from(ChatTurnRun)
+                        .where(*running, ChatTurnRun.keep_running.is_(True))
+                    )
+                ).scalar_one()
+                if count >= chat_turns.MAX_KEEP_RUNNING_PER_USER:
+                    refusal = AppError(
+                        "too_many_background_turns",
+                        status_code=429,
+                        detail=(
+                            f"{count} of your turns are already running in the "
+                            "background. Wait for one to finish or stop one."
+                        ),
+                        detail_args={"limit": chat_turns.MAX_KEEP_RUNNING_PER_USER},
+                    )
+            if refusal is None and conversation_id is not None:
+                # A turn that keeps running is alone in its conversation; two
+                # turns tied to their clients may run side by side.
+                blocking = [
+                    ChatTurnRun.conversation_id == conversation_id,
+                    ChatTurnRun.status == chat_turns.STATUS_RUNNING,
+                    alive,
+                ]
+                if not keep_running:
+                    blocking.append(ChatTurnRun.keep_running.is_(True))
+                blocked = (
+                    await db.execute(select(ChatTurnRun.turn_id).where(*blocking).limit(1))
+                ).scalar_one_or_none() is not None
+                if blocked:
+                    refusal = AppError(
+                        "turn_already_running",
+                        status_code=409,
+                        detail=(
+                            "A turn is already running in this conversation. "
+                            "Wait for it or stop it."
+                        ),
+                    )
+    except Exception:
+        if cancel_requested():
+            raise
+        logger.warning(
+            "Could not look at the running turns of user %s; the admission decides",
+            user_id,
+            exc_info=True,
+        )
+        return
+    if refusal is not None:
+        raise refusal
+
+
+async def _discard_conversation(conversation_id: str) -> None:
+    """Remove the conversation made for a call whose turn did not start.
+
+    Only while it is still empty: no run record (an admitted turn has one,
+    also when its caller went away at once) and no message.
+    """
+    from sqlalchemy import delete
+
+    from fim_one.db import create_session
+    from fim_one.db.models import ChatTurnRun, Conversation, Message
+
+    try:
+        async with create_session() as session:
+            used = (
+                await session.execute(
+                    select(ChatTurnRun.turn_id)
+                    .where(ChatTurnRun.conversation_id == conversation_id)
+                    .limit(1)
+                )
+            ).first() or (
+                await session.execute(
+                    select(Message.id).where(Message.conversation_id == conversation_id).limit(1)
+                )
+            ).first()
+            if used:
+                return
+            await session.execute(delete(Conversation).where(Conversation.id == conversation_id))
+            await session.commit()
+    except Exception:
+        logger.warning(
+            "Could not remove conversation %s of a call that did not start",
+            conversation_id,
+            exc_info=True,
+        )
+
+
 async def start_agent_turn(
     request: Request,
     caller: Caller,
@@ -211,8 +369,18 @@ async def start_agent_turn(
     """Admit and start one turn of *agent_id* for *caller*.
 
     With no *conversation_id* a new conversation of the agent is made, once
-    the agent is known to be usable (so a refused call leaves nothing
-    behind). A given conversation must be the caller's and the agent's.
+    the agent is known to be usable and the turn is not one its admission
+    would refuse (one call too many for the caller, a conversation whose
+    running turn does not allow it): a refused call leaves no conversation
+    behind, asks no model and meters nothing. ``chat._admit_turn`` refuses
+    a call past the caller's turns at once of every kind and holds the
+    call's place from there; the limits of calls tied to their connection
+    and of background turns, and the conversation's running turn, are
+    decided by the turn's own admission, after its first model call, so
+    they are looked at here first (``_refuse_early``). A call refused all
+    the same, or that fails before its turn starts, gives its place back
+    and has the conversation made for it removed.
+    A given conversation must be the caller's and the agent's.
     The turn runs in the agent's execution mode (ReAct, plan or Auto).
     """
     from fim_one.web.api import chat
@@ -222,6 +390,8 @@ async def start_agent_turn(
     check_input(query)
     # Before a conversation is made for the call: its title is the message.
     await chat._refuse_sensitive_words(query)
+    recorded_entry = entry if entry in chat._RECORDED_ENTRIES else None
+    created: str | None = None
     if conversation_id is not None:
         bound_agent, conversation_mode = await _conversation_of(
             conversation_id, principal.user_id
@@ -233,35 +403,55 @@ async def start_agent_turn(
                 detail="The conversation belongs to another agent",
             )
         agent_id = bound_agent
-        agent_cfg, quota = await chat._admit_turn(principal, conversation_id, agent_id)
-        mode = await _agent_mode(agent_id) if agent_id else conversation_mode
-    else:
-        if agent_id is None:
-            raise AppError("resource_not_found", status_code=404, detail="Agent not found")
-        agent_cfg, quota = await chat._admit_turn(principal, None, agent_id)
-        if agent_cfg is None:
-            raise AppError("resource_not_found", status_code=404, detail="Agent not found")
-        mode = await _agent_mode(agent_id)
-        conversation_id = await _new_conversation(principal.user_id, agent_cfg, query, mode)
-
-    ctx = agent_runtime.call_context(principal, agent_cfg, conversation_id=conversation_id)
-    meter = open_meter(chat._turn_scope(ctx, conversation_id, entry))
-    admitted = chat._AdmittedTurn(
-        principal=principal,
-        system_instructions=caller.system_instructions,
-        preferred_language=caller.preferred_language,
-        timezone=caller.timezone,
-        agent_cfg=agent_cfg,
-        quota=quota,
-        meter=meter,
-    )
-    body = chat.ChatStreamRequest(
-        q=query,
-        conversation_id=conversation_id,
-        agent_id=agent_id,
-        keep_running=keep_running,
-    )
+    elif agent_id is None:
+        raise AppError("resource_not_found", status_code=404, detail="Agent not found")
+    # Takes the call's place among the caller's turns at once (refused with
+    # 429 ``too_many_concurrent_turns`` past it) and holds it until the
+    # turn's own admission; gives it back itself when it refuses.
+    agent_cfg, quota = await chat._admit_turn(principal, conversation_id, agent_id)
+    meter = None
     try:
+        if conversation_id is not None:
+            await _refuse_early(
+                user_id=principal.user_id,
+                conversation_id=conversation_id,
+                keep_running=keep_running,
+                entry=recorded_entry,
+            )
+            mode = await _agent_mode(agent_id) if agent_id else conversation_mode
+        else:
+            assert agent_id is not None
+            if agent_cfg is None:
+                raise AppError("resource_not_found", status_code=404, detail="Agent not found")
+            await _refuse_early(
+                user_id=principal.user_id,
+                conversation_id=None,
+                keep_running=keep_running,
+                entry=recorded_entry,
+            )
+            mode = await _agent_mode(agent_id)
+            conversation_id = await _new_conversation(
+                principal.user_id, agent_cfg, query, mode
+            )
+            created = conversation_id
+
+        ctx = agent_runtime.call_context(principal, agent_cfg, conversation_id=conversation_id)
+        meter = open_meter(chat._turn_scope(ctx, conversation_id, entry))
+        admitted = chat._AdmittedTurn(
+            principal=principal,
+            system_instructions=caller.system_instructions,
+            preferred_language=caller.preferred_language,
+            timezone=caller.timezone,
+            agent_cfg=agent_cfg,
+            quota=quota,
+            meter=meter,
+        )
+        body = chat.ChatStreamRequest(
+            q=query,
+            conversation_id=conversation_id,
+            agent_id=agent_id,
+            keep_running=keep_running,
+        )
         if mode == "dag":
             response = await chat._dag_turn(request, body, admitted)
         elif mode == "auto":
@@ -269,7 +459,18 @@ async def start_agent_turn(
         else:
             response = await chat._react_turn(request, body, admitted)
     except BaseException:
-        await meter.close()
+        # Whatever stopped the call between its admission and its turn
+        # starting: the place it held is free again at once (not when the
+        # reservation would lapse), and nothing made for it stays.
+        chat._give_up_place()
+        try:
+            if meter is not None:
+                await meter.close()
+        finally:
+            if created is not None:
+                # In a task of its own: a caller that went away does not
+                # stop the removal half-way.
+                await asyncio.shield(asyncio.ensure_future(_discard_conversation(created)))
         raise
     turn_id = response.headers.get("x-turn-id")
     response.headers["X-Conversation-Id"] = conversation_id
@@ -617,7 +818,11 @@ async def run_workflow_to_end(request: Request, started: Any) -> Any:
     tool call). The run is cancelled when the request's client goes away:
     a caller that sends the call again must not find the earlier run still
     executing its steps. The run service ends it as any cancelled run
-    (``cancelled``, one terminal state). Not for trigger keys, whose
+    (``cancelled``, one terminal state): the engine starts no further
+    step, lets the step under way run to its end and, when several steps
+    were running side by side, stops the others once the first has ended.
+    Nothing here limits the wait; the run's own time limit does
+    (``run_service.run_timeout_ms``). Not for trigger keys, whose
     senders drop the connection as a matter of course, nor for a submitted
     run.
     """

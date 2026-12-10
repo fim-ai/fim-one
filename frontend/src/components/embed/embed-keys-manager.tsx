@@ -107,7 +107,7 @@ function KeyFormDialog({ open, onOpenChange, initial, orgId, platformAdmin, onSa
     setForm(
       initial
         ? {
-            name: initial.name,
+            name: initial.name ?? "",
             agentIds: [...initial.agent_ids],
             origins: initial.allowed_origins.join("\n"),
             isActive: initial.is_active,
@@ -506,7 +506,7 @@ export function EmbedKeysManager({ orgId = null, platformAdmin }: EmbedKeysManag
               {keys.map((key) => (
                 <tr key={key.id} className="hover:bg-muted/20 transition-colors">
                   <td className="px-4 py-3">
-                    <div className="font-medium text-foreground">{key.name}</div>
+                    <div className="font-medium text-foreground">{key.name ?? t("nameHidden")}</div>
                     <div className="font-mono text-xs text-muted-foreground">{key.key_prefix}…</div>
                   </td>
                   {!orgId && <td className="px-4 py-3 text-muted-foreground">{key.org_name ?? key.org_id}</td>}

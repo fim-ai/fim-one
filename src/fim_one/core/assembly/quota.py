@@ -91,6 +91,12 @@ class QuotaStatus:
     def exhausted(self) -> bool:
         return not self.unlimited and self.used >= self.cap
 
+    @property
+    def remaining(self) -> int | None:
+        """Tokens left before the cap; ``None`` with no cap. What a turn or
+        run admitted on this status may consume (``OpenMeter.limit``)."""
+        return None if self.unlimited else max(self.cap - self.used, 0)
+
     def exhausted_after(self, consumed: int) -> bool:
         """Whether the cap is reached once *consumed* is added to what was used
         at the check: the mid-run test of a long piece of work (a chat

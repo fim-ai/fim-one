@@ -45,6 +45,7 @@
   "forbidden": "Forbidden.",
   "token_quota_exceeded": "Token quota exceeded.",
   "subscription_required": "A paid subscription is required to use models.",
+  "org_token_creator_inactive": "The member who created this organization token no longer has an active account. Delete the token and create a new one.",
   "quota_unavailable": "Your plan and token quota could not be checked. Try again shortly.",
   "billing_plan_is_default": "The included default plan cannot be disabled or deleted. Switch the access model instead.",
   "invalid_access_model": "Invalid access model.",
@@ -52,6 +53,8 @@
   "turn_already_running": "A turn is already running in this conversation. Wait for it to finish or stop it.",
   "too_many_background_turns": "You already have {limit} turns running in the background. Wait for one to finish or stop one.",
   "too_many_concurrent_invokes": "You already have {limit} calls running. Wait for one to finish.",
+  "too_many_concurrent_turns": "You already have {limit} turns running. Wait for one to finish or stop one.",
+  "too_many_concurrent_eval_runs": "You already have {limit} evaluation runs running. Wait for one to finish.",
   "turn_not_found": "That turn was not found in this conversation.",
   "conversation_not_found": "Conversation not found.",
   "invalid_business_ref": "Invalid business reference.",
@@ -315,5 +318,6 @@
   "api_key_revoked": "The API key this token was issued with is no longer valid.",
   "credential_cannot_mint": "This credential cannot be exchanged for another token.",
   "org_token_account_locked": "This account belongs to an organization token. Change the token instead.",
-  "org_token_unit_out_of_reach": "You can place a token only in your own department or one below it."
+  "org_token_unit_out_of_reach": "You can place a token only in your own department or one below it.",
+  "unit_not_a_department": "Only a department can be chosen as a placement; workspaces and groups list their members."
 }

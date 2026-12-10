@@ -784,52 +784,94 @@ async def list_my_subscriptions(
     current_user: User = Depends(get_current_user),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> SubscriptionListResponse:
-    """List the user's Market resource subscriptions."""
+    """List the user's Market resource subscriptions.
+
+    A subscription that no longer grants its resource (unpublished, moved
+    to another organization, the user left, deleted) is listed with its id
+    and type and no name: this listing is where the user removes it, the
+    Market no longer shows the resource. ``total`` counts what is listed.
+
+    Subscriptions to skills and workflows are left out while that module
+    is switched off, as the module's own lists are: they are not stale and
+    work again when it is switched back on.
+    """
     result = await db.execute(
         select(ResourceSubscription)
         .where(ResourceSubscription.user_id == current_user.id)
         .order_by(ResourceSubscription.created_at.desc())
     )
-    rows = result.scalars().all()
+    shelved = await _shelved_resource_types(db)
+    rows = [row for row in result.scalars().all() if row.resource_type not in shelved]
 
-    items: list[SubscriptionInfo] = []
-    for row in rows:
-        # Try to resolve the resource name based on type
-        resource_name = await _resolve_resource_name(
-            db, row.resource_type, row.resource_id, current_user.id
+    names = await _resolve_resource_names(
+        db, [(row.resource_type, row.resource_id) for row in rows], current_user.id
+    )
+    items: list[SubscriptionInfo] = [
+        SubscriptionInfo(
+            id=row.id,
+            resource_type=row.resource_type,
+            resource_id=row.resource_id,
+            resource_name=names.get((row.resource_type, row.resource_id)),
+            org_id=row.org_id,
+            subscribed_at=row.created_at.isoformat() if row.created_at else "",
         )
-        items.append(
-            SubscriptionInfo(
-                id=row.id,
-                resource_type=row.resource_type,
-                resource_id=row.resource_id,
-                resource_name=resource_name,
-                org_id=row.org_id,
-                subscribed_at=row.created_at.isoformat() if row.created_at else "",
-            )
-        )
+        for row in rows
+    ]
 
     return SubscriptionListResponse(items=items, total=len(items))
 
 
-async def _resolve_resource_name(
-    db: AsyncSession, resource_type: str, resource_id: str, user_id: str
-) -> str | None:
-    """The name of a subscription's resource, while the subscription still grants it.
+async def _shelved_resource_types(db: AsyncSession) -> set[str]:
+    """The resource types whose module is switched off."""
+    from fim_one.web.services.feature_flags import resource_module_enabled
+
+    return {
+        resource_type
+        for resource_type in ("skill", "workflow")
+        if not await resource_module_enabled(db, resource_type)
+    }
+
+
+# Ids looked up per query: well under every database's limit of bound values.
+_NAME_LOOKUP_CHUNK = 500
+
+
+async def _resolve_resource_names(
+    db: AsyncSession, resources: list[tuple[str, str]], user_id: str
+) -> dict[tuple[str, str], str]:
+    """The names of subscriptions' resources, by ``(type, id)``, while each
+    subscription still grants its resource.
 
     A row can outlive what it gave access to (unpublished, moved to another
     organization, the user left): such a row is listed so it can be
-    removed, without the name of a resource the user can no longer see.
+    removed, without the name of a resource the user can no longer see. It
+    has no entry here.
+
+    What the user can see is worked out once per resource type, and the
+    names of a type are read together: the number of queries follows the
+    number of types, not of subscriptions.
     """
     from fim_one.core.assembly.visibility import ResourceKind, model_for, visible_clause_for
 
     # knowledge_base is absent: KBs are not shareable, so no KB
     # subscription rows can exist.
-    if resource_type not in ("agent", "connector", "mcp_server"):
-        return None
-    kind = ResourceKind(resource_type)
-    model = model_for(kind)
-    clause = await visible_clause_for(db, kind, user_id)
-    result = await db.execute(select(model.name).where(model.id == resource_id, clause))
-    name: str | None = result.scalar_one_or_none()
-    return name
+    wanted: dict[str, dict[str, None]] = {}
+    for resource_type, resource_id in resources:
+        if resource_type in ("agent", "connector", "mcp_server", "skill", "workflow"):
+            wanted.setdefault(resource_type, {})[resource_id] = None
+
+    names: dict[tuple[str, str], str] = {}
+    for resource_type, unique in wanted.items():
+        ids = list(unique)
+        kind = ResourceKind(resource_type)
+        model = model_for(kind)
+        clause = await visible_clause_for(db, kind, user_id)
+        for start in range(0, len(ids), _NAME_LOOKUP_CHUNK):
+            chunk = ids[start : start + _NAME_LOOKUP_CHUNK]
+            result = await db.execute(
+                select(model.id, model.name).where(model.id.in_(chunk), clause)
+            )
+            for resource_id, name in result.all():
+                if name is not None:
+                    names[(resource_type, resource_id)] = name
+    return names
