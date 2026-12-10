@@ -192,7 +192,11 @@ def _out(
     *,
     org_name: str | None = None,
     linked: int = 0,
+    out_of_reach: bool = False,
 ) -> dict[str, Any]:
+    """A key as the API shows it. *out_of_reach*: the reader may not manage
+    it (:func:`_load` would answer 403), and is shown its prefix and status
+    without its name."""
     def _iso(value: datetime | None) -> str | None:
         return value.isoformat() if value else None
 
@@ -200,7 +204,8 @@ def _out(
         "id": key.id,
         "org_id": key.org_id,
         "org_name": org_name,
-        "name": key.name,
+        "name": None if out_of_reach else key.name,
+        "out_of_reach": out_of_reach,
         "key_prefix": key.key_prefix,
         "agent_ids": list(key.agent_ids or []),
         "allowed_origins": list(key.allowed_origins or []),
@@ -251,7 +256,11 @@ async def list_embed_keys(
     current_user: User = Depends(_require_session_user),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> ApiResponse:
-    """One organization's keys, or (platform administrators) every key."""
+    """One organization's keys, or (platform administrators) every key.
+
+    A manager limited to a department sees every key's prefix and status,
+    and the name only of those they may manage.
+    """
     if org_id is None:
         if not current_user.is_admin:
             raise AppError("admin_required", status_code=403, detail="Admin access required")
@@ -274,8 +283,28 @@ async def list_embed_keys(
             .group_by(ExternalIdentity.provider_id)
         )
         counts = {pid: int(n) for pid, n in counted.all()}
+    # The test ``_load`` makes: a manager limited to a department manages a
+    # key only when they see every agent it is bound to. Platform
+    # administrators (the only readers of the list of every key) see all.
+    unseen_agents: set[str] = set()
+    if org_id is not None:
+        reach = await manager_reach(org_id, current_user, db)
+        unseen_agents = set(
+            await agents_out_of_reach(
+                db, reach, sorted({str(a) for k, _, _ in rows for a in (k.agent_ids or [])})
+            )
+        )
     return ApiResponse(
-        data=[_out(k, p, org_name=name, linked=counts.get(p.id, 0)) for k, p, name in rows]
+        data=[
+            _out(
+                k,
+                p,
+                org_name=name,
+                linked=counts.get(p.id, 0),
+                out_of_reach=any(str(a) in unseen_agents for a in (k.agent_ids or [])),
+            )
+            for k, p, name in rows
+        ]
     )
 
 

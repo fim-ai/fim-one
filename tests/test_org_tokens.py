@@ -22,7 +22,7 @@ import pytest_asyncio
 from alembic.script import ScriptDirectory
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 import fim_one
 import fim_one.db.models  # noqa: F401
@@ -358,6 +358,69 @@ class TestAdministration:
             ).scalars().all()
         assert subs == [world.other_agent]
 
+    async def test_only_a_department_is_a_placement(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        sales = await _unit(world.org, "Sales")
+        group = await _unit(world.org, "On call")
+        space = await _unit(world.org, "Launch", sales)
+        async with create_session() as db:
+            await db.execute(update(OrgUnit).where(OrgUnit.id == group.id).values(unit_type="group"))
+            await db.execute(
+                update(OrgUnit).where(OrgUnit.id == space.id).values(unit_type="workspace")
+            )
+            await db.commit()
+        body = {"org_id": world.org, "name": "x", "agent_ids": [world.agent]}
+
+        for unit in (group, space):
+            resp = await client.post(_BASE, headers=world.owner_h, json={**body, "unit_id": unit.id})
+            assert resp.status_code == 400, resp.text
+            assert resp.json()["error_code"] == "unit_not_a_department"
+        created = await _create(client, world, unit_id=sales.id)
+        resp = await client.patch(
+            f"{_BASE}/{created['id']}", headers=world.owner_h, json={"unit_id": group.id}
+        )
+        assert resp.status_code == 400 and resp.json()["error_code"] == "unit_not_a_department"
+        # Only departments are offered.
+        options = (
+            await client.get(f"{_BASE}/options", headers=world.owner_h, params={"org_id": world.org})
+        ).json()["data"]
+        assert [u["name"] for u in options["units"]] == ["Sales"]
+
+    async def test_a_token_already_placed_in_a_group_works_until_its_placement_is_edited(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        sales = await _unit(world.org, "Sales")
+        group = await _unit(world.org, "On call")
+        created = await _create(client, world)
+        account = await _account(created["id"])
+        async with create_session() as db:
+            await db.execute(update(OrgUnit).where(OrgUnit.id == group.id).values(unit_type="group"))
+            await db.execute(
+                update(OrgMembership)
+                .where(OrgMembership.user_id == account)
+                .values(unit_id=group.id)
+            )
+            await db.commit()
+
+        # It signs in, and an edit that leaves the placement alone goes through.
+        assert (await client.get("/api/agents", headers=_bearer(created["secret"]))).status_code == 200
+        renamed = await client.patch(
+            f"{_BASE}/{created['id']}", headers=world.owner_h, json={"name": "renamed"}
+        )
+        assert renamed.status_code == 200 and renamed.json()["data"]["unit_id"] == group.id
+        # Sending the placement again, unchanged, is refused; a department
+        # or none is accepted.
+        again = await client.patch(
+            f"{_BASE}/{created['id']}", headers=world.owner_h, json={"unit_id": group.id}
+        )
+        assert again.status_code == 400
+        for placement in (sales.id, None):
+            fixed = await client.patch(
+                f"{_BASE}/{created['id']}", headers=world.owner_h, json={"unit_id": placement}
+            )
+            assert fixed.status_code == 200 and fixed.json()["data"]["unit_id"] == placement
+
     async def test_another_organizations_department_is_not_found(
         self, client: AsyncClient, world: World
     ) -> None:
@@ -618,9 +681,11 @@ class TestCalling:
         assert resp.status_code == 401
         assert wrong not in resp.text and created["secret"] not in resp.text
 
-    async def test_the_creator_leaving_or_being_disabled_changes_nothing(
+    async def test_the_token_outlives_its_creator(
         self, client: AsyncClient, world: World
     ) -> None:
+        """It stays, signs in and reads; turns need the creator's quota
+        (``tests/usage/test_org_token_quota.py``)."""
         creator, creator_h = await _user()
         await _member(world.org, creator, role="admin")
         created = await _create(client, world, by=creator_h)
@@ -831,6 +896,14 @@ class TestTurn:
             await db.commit()
         listed = (await client.get(_BASE, headers=world.owner_h, params={"org_id": world.org})).json()
         assert listed["data"][0]["tokens_this_month"] == 42
+        # An update and a rotation answer with the same figure as the list.
+        updated = await client.patch(
+            f"{_BASE}/{created['id']}", headers=world.owner_h, json={"name": "renamed"}
+        )
+        assert updated.json()["data"]["tokens_this_month"] == 42
+        rotated = await client.post(f"{_BASE}/{created['id']}/rotate", headers=world.owner_h)
+        assert rotated.json()["data"]["tokens_this_month"] == 42
+        assert created["tokens_this_month"] == 0
 
     async def test_moving_the_token_out_of_an_agents_department_stops_the_agent(
         self, client: AsyncClient, world: World, llm_calls: dict[str, Any]
@@ -1121,6 +1194,87 @@ class TestManagerReach:
         async with create_session() as db:
             row = await db.get(OrgToken, by_agent["id"])
         assert row is not None and row.rotated_at is None and row.name == "ERP"
+
+    async def test_the_list_names_only_the_tokens_within_reach(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        a = await _unit(world.org, "A")
+        a1 = await _unit(world.org, "A1", a)
+        b = await _unit(world.org, "B")
+        hidden = await _agent(world.owner, world.org)
+        await _limit_to(world.org, hidden, b)
+        h = await _holder(world, a)
+        admin_h = await _holder(world, None, builtin="admin")
+        by_agent = await _create(client, world, agent_ids=[hidden], unit_id=b.id)
+        by_unit = await _create(client, world, unit_id=b.id)
+        mine = await _create(client, world, unit_id=a1.id)
+        nowhere = await _create(client, world)
+
+        async def listed(headers: dict[str, str]) -> dict[str, dict[str, Any]]:
+            data = (await client.get(_BASE, headers=headers, params={"org_id": world.org})).json()
+            return {t["id"]: t for t in data["data"]}
+
+        seen = await listed(h)
+        for token in (by_agent, by_unit):
+            row = seen[token["id"]]
+            assert row["out_of_reach"] is True
+            assert row["name"] is None and row["unit_name"] is None
+            # Prefix and status stay.
+            assert row["key_prefix"] == token["key_prefix"] and row["is_active"] is True
+            assert "ERP" not in str(row) and '"B"' not in str(row)
+        assert seen[mine["id"]]["out_of_reach"] is False
+        assert seen[mine["id"]]["name"] == "ERP" and seen[mine["id"]]["unit_name"] == "A1"
+        assert seen[nowhere["id"]]["name"] == "ERP" and seen[nowhere["id"]]["unit_name"] is None
+        # The owner, an organization administrator and a platform
+        # administrator see every name and department.
+        for headers in (world.owner_h, admin_h, world.admin_h):
+            everything = await listed(headers)
+            assert {row["name"] for row in everything.values()} == {"ERP"}
+            assert not any(row["out_of_reach"] for row in everything.values())
+            assert everything[by_unit["id"]]["unit_name"] == "B"
+
+    async def test_the_embed_key_list_names_only_the_keys_within_reach(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        b = await _unit(world.org, "B")
+        h = await _holder(world, None)
+        admin_h = await _holder(world, None, builtin="admin")
+        body = {"org_id": world.org, "allowed_origins": ["https://host.example.com"]}
+        out = (
+            await client.post(
+                "/api/embed-keys", headers=world.owner_h,
+                json={**body, "name": "Back office", "agent_ids": [world.other_agent]},
+            )
+        ).json()["data"]  # fmt: skip
+        # Its agent is limited to a department afterwards (a key can only
+        # be bound to an agent open to the whole organization).
+        await _limit_to(world.org, world.other_agent, b)
+        within = (
+            await client.post(
+                "/api/embed-keys", headers=world.owner_h,
+                json={**body, "name": "Front desk", "agent_ids": [world.agent]},
+            )
+        ).json()["data"]  # fmt: skip
+
+        async def listed(headers: dict[str, str], **params: str) -> dict[str, dict[str, Any]]:
+            data = (await client.get("/api/embed-keys", headers=headers, params=params)).json()
+            return {k["id"]: k for k in data["data"]}
+
+        seen = await listed(h, org_id=world.org)
+        assert seen[out["id"]]["name"] is None and seen[out["id"]]["out_of_reach"] is True
+        assert seen[out["id"]]["key_prefix"] == out["key_prefix"]
+        assert seen[out["id"]]["is_active"] is True
+        assert "Back office" not in str(seen)
+        assert seen[within["id"]]["name"] == "Front desk"
+        assert seen[within["id"]]["out_of_reach"] is False
+        for headers in (world.owner_h, admin_h, world.admin_h):
+            everything = await listed(headers, org_id=world.org)
+            assert {k["name"] for k in everything.values()} == {"Back office", "Front desk"}
+        # The list of every key is the platform administrators'.
+        assert {k["name"] for k in (await listed(world.admin_h)).values()} == {
+            "Back office",
+            "Front desk",
+        }
 
     async def test_a_holder_manages_a_token_within_reach(
         self, client: AsyncClient, world: World
