@@ -265,6 +265,19 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
     except Exception:
         logger.exception("Context budget sanity check failed (non-fatal)")
 
+    # Identity providers stored with an address sign-in now refuses
+    # (non-fatal): the accounts they hold have no other way in.
+    from fim_one.web.api.identity_providers import warn_on_insecure_provider_addresses
+
+    try:
+        _idp_db = create_session()
+        try:
+            await warn_on_insecure_provider_addresses(_idp_db)
+        finally:
+            await _idp_db.close()
+    except Exception:
+        logger.exception("Identity provider address check failed (non-fatal)")
+
     # The assembly layer's ports (quota numbers, agent runtime). Registered
     # in create_app(); checked here so a process that would refuse every
     # turn does not come up at all.

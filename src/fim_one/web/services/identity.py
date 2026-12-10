@@ -7,9 +7,11 @@ directory sync. This module is the only place that reads or writes it.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import Select, delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -173,6 +175,65 @@ async def provider_holding(db: AsyncSession, user: User) -> ExternalIdentity | N
     if not links or any(link.provider_type not in CONFIGURED_PROVIDER_TYPES for link in links):
         return None
     return links[0]
+
+
+def end_local_sessions(user: User, *, issues_session: bool = False) -> None:
+    """Every session of *user* stops working: access tokens and the refresh token.
+
+    A sign-out, whoever asked for it, and what a change of password or an
+    administrator switching the account off does. API keys are left as they
+    are; when the sessions end because a provider no longer stands behind
+    the account, use :func:`end_provider_access` instead.
+
+    With *issues_session* the caller goes on to issue a session in the same
+    request (``start_session``). Tokens carry their issue time in whole
+    seconds and one issued in the second of the cut-off counts as older, so
+    the cut-off is then set one second earlier.
+    """
+    now = datetime.now(UTC)
+    user.refresh_token = None
+    user.refresh_token_expires_at = None
+    user.tokens_invalidated_at = (
+        now.replace(microsecond=0) - timedelta(seconds=1) if issues_session else now
+    )
+
+
+async def end_provider_access(
+    db: AsyncSession, who: Sequence[str] | Select[Any], *, now: datetime | None = None
+) -> int:
+    """End what the accounts *who* hold because a provider let them in.
+
+    For when the relationship with an identity provider ends, not for a
+    sign-out: the link is removed, the provider is deleted, a directory
+    sync finds the person gone. The sessions end (as
+    :func:`end_local_sessions`), and the accounts' personal API keys are
+    deactivated: a key is a way in the provider cannot close, and it was
+    made in a session the provider opened. Keys are kept, not deleted; they
+    show as disabled to the account and to administrators, and either can
+    switch one back on.
+
+    *who* is a list of user ids or a select of them. Returns how many keys
+    were deactivated, for the caller's audit entry. Not committed.
+    """
+    from fim_one.db.models.api_key import ApiKey
+
+    await db.execute(
+        update(User)
+        .where(User.id.in_(who))
+        .values(
+            refresh_token=None,
+            refresh_token_expires_at=None,
+            tokens_invalidated_at=now or datetime.now(UTC),
+        )
+        .execution_options(synchronize_session="fetch")
+    )
+    result = await db.execute(
+        update(ApiKey)
+        .where(ApiKey.user_id.in_(who), ApiKey.is_active.is_(True))
+        .values(is_active=False)
+        .execution_options(synchronize_session="fetch")
+    )
+    return int(getattr(result, "rowcount", 0) or 0)
 
 
 async def drop_org_membership(db: AsyncSession, org_id: str, user_id: str) -> str | None:

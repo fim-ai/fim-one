@@ -47,3 +47,13 @@ class TestSubscriptionNamesAtFirstProof:
         headers = {"Authorization": f"Bearer {r.json()['access_token']}"}
         shown = (await env.client.get("/api/auth/me", headers=headers)).json()["data"]["security_notice"]
         assert _NAME not in json.dumps(shown, ensure_ascii=False)
+        # Listed by its id, and not offered back.
+        listed = next(i for i in shown["items"] if i["kind"] == "subscriptions")
+        assert "ag-elsewhere" in {i["id"] for i in listed["items"]}
+        assert "agent:ag-elsewhere" not in shown["restorable_subscriptions"]
+        assert "agent:ag-elsewhere" not in (stored["saved"].get("subscriptions") or {})
+        restored = await env.client.post(
+            "/api/auth/me/security-notice/restore", headers=headers,
+            json={"item": "subscription", "resource_type": "agent", "resource_id": "ag-elsewhere"},
+        )
+        assert restored.status_code == 404

@@ -42,6 +42,7 @@ import { toast } from "sonner"
 import { useAuth } from "@/contexts/auth-context"
 import { ACCESS_TOKEN_KEY, getApiDirectUrl } from "@/lib/constants"
 import type { UserInfo } from "@/types/auth"
+import { heldByIdentityProvider } from "@/lib/sso"
 
 const MIN_PASSWORD_LENGTH = 8
 const SUPPORTED_PROVIDERS = ["github", "google", "discord", "feishu"] as const
@@ -360,6 +361,9 @@ export function AccountSettings() {
   const [resetResendCountdown, setResetResendCountdown] = useState(0)
 
   const hasPassword = user?.has_password ?? !user?.oauth_provider
+  // A held account signs in through its provider only: the server refuses a
+  // password for it, so the form is not offered.
+  const heldByProvider = !hasPassword && heldByIdentityProvider(user)
 
   const confirmMismatch =
     confirmPassword.length > 0 && newPassword !== confirmPassword
@@ -707,6 +711,13 @@ export function AccountSettings() {
               )}
             </div>
           )}
+        </div>
+      ) : heldByProvider ? (
+        <div className="space-y-4">
+          <div>
+            <h3 className="text-base font-medium">{t("passwordHeldTitle")}</h3>
+            <p className="text-sm text-muted-foreground">{t("passwordHeldDescription")}</p>
+          </div>
         </div>
       ) : (
         <div className="space-y-4">

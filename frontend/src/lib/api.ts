@@ -143,6 +143,21 @@ function getRefreshToken(): string | null {
   return localStorage.getItem(REFRESH_TOKEN_KEY)
 }
 
+/**
+ * Setting or changing the password ends the account's sessions; the answer
+ * carries a new one for this browser. Stored here, so the next request and
+ * the next renewal use it; without it the page would be signed out.
+ */
+function keepNewSession<T>(data: T): T {
+  if (typeof window === "undefined" || typeof data !== "object" || data === null) return data
+  const { access_token: access, refresh_token: refresh } = data as { access_token?: unknown; refresh_token?: unknown }
+  if (typeof access === "string" && access && typeof refresh === "string" && refresh) {
+    localStorage.setItem(ACCESS_TOKEN_KEY, access)
+    localStorage.setItem(REFRESH_TOKEN_KEY, refresh)
+  }
+  return data
+}
+
 function clearTokens(): void {
   if (typeof window === "undefined") return
   localStorage.removeItem(ACCESS_TOKEN_KEY)
@@ -368,13 +383,13 @@ export const authApi = {
     apiFetch<ApiResponse<{ message: string }>>("/api/auth/change-password", {
       method: "POST",
       body: JSON.stringify(body),
-    }).then((r) => r.data),
+    }).then((r) => keepNewSession(r.data)),
 
   setPassword: (body: SetPasswordRequest) =>
     apiFetch<ApiResponse<UserInfo>>("/api/auth/set-password", {
       method: "POST",
       body: JSON.stringify(body),
-    }).then((r) => r.data),
+    }).then((r) => keepNewSession(r.data)),
 
   sendResetCode: (locale?: string) =>
     apiFetch<{ message: string; expires_in: number }>("/api/auth/send-reset-code", {
@@ -404,7 +419,7 @@ export const authApi = {
     apiFetch<ApiResponse<{ message: string }>>("/api/auth/reset-password", {
       method: "POST",
       body: JSON.stringify(body),
-    }).then((r) => r.data),
+    }).then((r) => keepNewSession(r.data)),
 
   unbindOAuth: (provider: string) =>
     apiFetch<ApiResponse<UserInfo>>(`/api/auth/oauth-bindings/${provider}`, {

@@ -135,6 +135,7 @@
   "account_held_by_provider": "This account signs in through your organization's identity provider only. Use that sign-in; an administrator who manages the provider can change this.",
   "identity_link_managed": "Only an administrator who manages this identity provider can remove its link.",
   "identity_link_not_found": "This account is not linked to the identity provider.",
+  "cannot_unlink_last_admin": "This is the only active platform administrator and the link is its only sign-in. Set a password for it or make another administrator first.",
   "sso_account_not_found": "No account here is linked to this identity.",
   "sso_email_required": "The identity provider did not share an email address.",
   "sso_ldap_unavailable": "LDAP sign-in is not available on this deployment. Ask the operator to install the LDAP client library.",

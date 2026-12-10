@@ -257,6 +257,51 @@ class TestAnAccountAProviderHolds:
         assert refused.json()["error_code"] == "account_held_by_provider"
         await self._unchanged(stage, ada)
 
+    async def test_the_refused_code_is_spent_and_leaves_no_reset_token(
+        self, stage: Stage  # noqa: F811
+    ) -> None:
+        ada, _ = await self._held(stage, proven=True)
+        await _code(stage, ada.email, "reset_password")
+
+        await stage.world.call(
+            "POST", "/api/auth/verify-forgot-code", json={"email": ada.email, "code": "424242"}, expect=403
+        )
+
+        async with stage.world.factory() as db:
+            row = (
+                await db.execute(
+                    select(EmailVerification).where(
+                        EmailVerification.email == ada.email,
+                        EmailVerification.purpose == "reset_password",
+                    )
+                )
+            ).scalars().one()
+        assert row.verified_at is not None
+        assert row.reset_token is None
+
+    async def test_an_account_with_a_password_still_gets_its_reset_token(
+        self, stage: Stage  # noqa: F811
+    ) -> None:
+        bob = await stage.world.user("bob", password="correct horse battery")
+        await _code(stage, bob.email, "reset_password")
+
+        answer = await stage.world.call(
+            "POST", "/api/auth/verify-forgot-code", json={"email": bob.email, "code": "424242"}
+        )
+
+        token = answer.json()["data"]["reset_token"]
+        async with stage.world.factory() as db:
+            row = (
+                await db.execute(
+                    select(EmailVerification).where(EmailVerification.email == bob.email)
+                )
+            ).scalars().one()
+        assert token and row.reset_token == token
+        await stage.world.call(
+            "POST", "/api/auth/forgot-password",
+            json={"email": bob.email, "reset_token": token, "new_password": "My-own-pass-123"},
+        )
+
     async def test_nor_with_a_reset_token_from_before(self, stage: Stage) -> None:  # noqa: F811
         ada, _ = await self._held(stage, proven=True)
         await stage.world.add(

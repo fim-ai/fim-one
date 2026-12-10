@@ -377,7 +377,11 @@ async def switch_off_earlier_setup(
                 "org_name": org_names.get(r.org_id),
                 "source": r.source,
             }
-            subs_saved[saved_key(r.resource_type, r.resource_id)] = entry
+            if (r.resource_type, r.resource_id) in names:
+                # Offered back only when the row granted something: for one
+                # that did not, subscribing again would be refused, and the
+                # notice has only an id to offer it under.
+                subs_saved[saved_key(r.resource_type, r.resource_id)] = entry
             if len(shown) < _NAMES_SHOWN:
                 shown.append(entry)
         await db.execute(
@@ -541,7 +545,8 @@ def notice_for_display(user: User) -> dict[str, Any] | None:
 
     The saved values are not repeated: only which of them can be restored
     (``restorable``), and the ``type:id`` keys of the shared items and the
-    subscriptions that can still be put back.
+    subscriptions that can still be put back. A subscription that granted
+    nothing when it was removed is listed in ``items`` and not kept.
     """
     notice = user.security_notice
     if not isinstance(notice, dict) or notice.get("dismissed_at"):

@@ -865,9 +865,11 @@ async def toggle_user_active(
 
     target_user.is_active = body.is_active
     if not body.is_active:
-        # Invalidate refresh token to kick the user offline
-        target_user.refresh_token = None
-        target_user.refresh_token_expires_at = None
+        # The refresh token and every access token issued so far: enabled
+        # again, the account signs in anew.
+        from fim_one.web.services.identity import end_local_sessions
+
+        end_local_sessions(target_user)
     await db.flush()
     await stage_audit(
         db, current_user,

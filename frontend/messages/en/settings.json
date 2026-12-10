@@ -216,6 +216,8 @@
 
     "setPasswordTitle": "Set Password",
     "setPasswordDescription": "Your account uses OAuth login only. Set a password to enable email/password login and allow disconnecting OAuth providers.",
+    "passwordHeldTitle": "Password",
+    "passwordHeldDescription": "This account signs in through your organization's identity provider only, so it has no password here. An administrator who manages the provider can change this.",
     "confirmSetPasswordLabel": "Confirm Password",
     "confirmSetPasswordPlaceholder": "Confirm new password",
     "passwordSet": "Password set successfully",

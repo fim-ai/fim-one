@@ -59,7 +59,12 @@ from fim_one.web.auth import (
 from fim_one.web.exceptions import AppError
 from fim_one.web.schemas.auth import TokenResponse
 from fim_one.web.services.default_plan import get_default_plan_id
-from fim_one.web.services.identity import find_identity, identity_of_user, link_identity
+from fim_one.web.services.identity import (
+    end_local_sessions,
+    find_identity,
+    identity_of_user,
+    link_identity,
+)
 from fim_one.web.services.user_deletion import is_reserved_username
 from fim_one.web.services.verification_codes import claim_from_window, release_to_window
 from fim_one.web.sso import (
@@ -716,13 +721,6 @@ async def _list_in_claimed_groups(
 # ---------------------------------------------------------------------------
 
 
-def _end_local_sessions(user: User) -> None:
-    """Every session of *user* stops working: access tokens and the refresh token."""
-    user.refresh_token = None
-    user.refresh_token_expires_at = None
-    user.tokens_invalidated_at = datetime.now(UTC)
-
-
 @router.post("/logout")
 async def logout(
     current_user: User = Depends(_require_session_user),  # noqa: B008
@@ -776,7 +774,7 @@ async def logout(
         link.id_token_hint = None
         signed_out_of.append(provider.name)
 
-    _end_local_sessions(user)
+    end_local_sessions(user)
     await record_account(
         db,
         user,
@@ -790,7 +788,12 @@ async def logout(
 async def _upstream_logout(
     db: AsyncSession, provider: IdentityProvider, links: list[ExternalIdentity], how: str
 ) -> int:
-    """End the sessions of the accounts behind *links*; return how many accounts."""
+    """End the sessions of the accounts behind *links*; return how many accounts.
+
+    A sign-out, as the account's own: the provider says a session ended,
+    which it also says when the person signed out here or of another
+    application. API keys stay as they are.
+    """
     ended = 0
     for link in links:
         user = await db.get(User, link.user_id)
@@ -798,7 +801,7 @@ async def _upstream_logout(
         link.id_token_hint = None
         if user is None:
             continue
-        _end_local_sessions(user)
+        end_local_sessions(user)
         ended += 1
         await audit.record(
             actions.AUTH_SSO_LOGOUT,

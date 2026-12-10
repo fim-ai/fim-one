@@ -21,6 +21,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import logging
 import os
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -52,8 +53,17 @@ from fim_one.core import org_permissions as perms
 from fim_one.web.auth import require_org_permission
 from fim_one.web.exceptions import AppError
 from fim_one.web.schemas.common import ApiResponse
+from fim_one.web.services.identity import end_provider_access
 from fim_one.web import sso_ldap
-from fim_one.web.sso import SSOError, cas_probe, check_provider_url, oidc_discover
+from fim_one.web.sso import (
+    SSOError,
+    cas_probe,
+    check_provider_url,
+    insecure_transport,
+    oidc_discover,
+)
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/identity-providers", tags=["identity-providers"])
 
@@ -322,6 +332,49 @@ async def _lock_provider_org(db: AsyncSession, provider: IdentityProvider) -> No
         from fim_one.web.api.org_structure import _lock_org
 
         await _lock_org(db, provider.org_id)
+
+
+async def warn_on_insecure_provider_addresses(db: AsyncSession) -> list[str]:
+    """Log the stored OIDC and CAS providers whose address sign-in refuses.
+
+    A provider saved before addresses had to be https still loads, and
+    every sign-in through it is refused (:func:`fim_one.web.sso.insecure_transport`).
+    The accounts it holds have no other way in, so the operator is told
+    which providers to change: one warning naming each provider's id, name
+    and organization. Called once at app startup; logging only, never
+    raises. Returns the ids it named.
+    """
+    try:
+        rows = (
+            await db.execute(
+                select(IdentityProvider)
+                .where(IdentityProvider.provider_type.in_(("oidc", "cas")))
+                .order_by(IdentityProvider.created_at.asc(), IdentityProvider.id.asc())
+            )
+        ).scalars()
+        refused: list[IdentityProvider] = []
+        for provider in rows:
+            config = provider.config or {}
+            key = "issuer" if provider.provider_type == "oidc" else "server_url"
+            if insecure_transport(str(config.get(key) or "")) is not None:
+                refused.append(provider)
+        if refused:
+            logger.warning(
+                "%d identity provider(s) are stored with an address that does not use "
+                "https; sign-in through them is refused until the address is changed "
+                "under Admin, Identity Providers: %s",
+                len(refused),
+                "; ".join(
+                    f"id={p.id} name={p.name!r} type={p.provider_type} "
+                    f"org={p.org_id or 'instance-wide'}"
+                    + ("" if p.is_active else " (switched off)")
+                    for p in refused
+                ),
+            )
+        return [p.id for p in refused]
+    except Exception:
+        logger.exception("Identity provider address check failed (non-fatal)")
+        return []
 
 
 def require_ldap_client() -> None:
@@ -645,8 +698,10 @@ async def delete_identity_provider(
 ) -> ApiResponse:
     """Delete a provider and every link made through it.
 
-    Accounts stay, and their sessions are ended: a session started through
-    the provider does not outlive it. One that could only sign in through
+    Accounts stay; their sessions are ended and their API keys deactivated
+    (:func:`fim_one.web.services.identity.end_provider_access`): neither a
+    session started through the provider nor a key made in one outlives it.
+    One that could only sign in through
     this provider gets back in with a code sent to its address, or with a
     password an administrator sets.
     """
@@ -660,17 +715,9 @@ async def delete_identity_provider(
         ExternalIdentity.provider_id == provider.id
     )
     links = await db.scalar(select(func.count()).select_from(linked_users.subquery()))
-    # Before the links go: afterwards nothing says whose sessions these were.
-    await db.execute(
-        update(User)
-        .where(User.id.in_(linked_users))
-        .values(
-            refresh_token=None,
-            refresh_token_expires_at=None,
-            tokens_invalidated_at=datetime.now(UTC),
-        )
-        .execution_options(synchronize_session=False)
-    )
+    # Before the links go: afterwards nothing says whose sessions and keys
+    # these were.
+    keys = await end_provider_access(db, linked_users)
     await db.execute(
         delete(ExternalIdentity)
         .where(ExternalIdentity.provider_id == provider.id)
@@ -684,6 +731,7 @@ async def delete_identity_provider(
         detail=(
             f"type={provider.provider_type}; links removed: {links or 0}; "
             f"accounts signed out: {links or 0}; "
+            f"API keys deactivated: {keys}; "
             f"group listings removed: {listings}"
         ),
     )
@@ -701,25 +749,167 @@ async def remove_identity_link(
 ) -> ApiResponse:
     """Remove the link between an account and this provider.
 
-    An account the provider holds (see
-    :func:`fim_one.web.services.identity.provider_holding`) cannot remove the
-    link itself; whoever manages the provider does it here. The account's
-    sessions are ended: a session started through the provider does not
-    outlive the link. The account itself is left as it is; a platform
-    administrator disables it under Admin, Users.
+    For whoever manages the provider: a platform administrator, or for an
+    organization's provider someone holding its identity-provider point. An
+    account the provider holds (see
+    :func:`fim_one.web.services.identity.provider_holding`) cannot remove
+    the link itself, here or anywhere else (403 ``account_held_by_provider``).
+
+    What goes with the link:
+
+    * the account's sessions end and its API keys are deactivated
+      (:func:`fim_one.web.services.identity.end_provider_access`);
+    * for an organization's provider, the account's membership of that
+      organization, with the subscriptions, credentials, workspace, group
+      and department placements held through it. The organization's owner
+      stays a member.
+
+    What is left is an account with no link to this provider. If it has a
+    password or another sign-in, those work as before. If it has neither,
+    the only way in is a code emailed to its address: unlinking hands the
+    account, with its content, to whoever reads that mailbox.
+
+    * With a verified address that is what this route is for: the person
+      keeps the account, with its memberships and roles, after leaving the
+      provider.
+    * With an unverified address nothing shows that the mailbox is the
+      person's the provider vouched for, so what administrators gave that
+      person goes here, at the unlink: platform administrator status, and
+      for an instance-wide provider every organization membership the
+      account does not own (an organization's provider takes its own
+      organization's, as above). The first code accepted for the address
+      then closes the rest as for any unproven address
+      (``_first_proof_of_address`` in ``web/api/auth.py``).
+
+    To cut a person off instead, disable the account under Admin, Users.
+
+    Refused with 409 ``cannot_unlink_last_admin`` when the account is the
+    only active platform administrator and would be left with neither a
+    password nor another link.
     """
-    from fim_one.web.services.identity import identity_of_user, remove_legacy_bindings
+    from fim_one.db.models.organization import OrgMembership
+    from fim_one.web.api.org_structure import _lock_org
+    from fim_one.web.services.identity import (
+        drop_org_membership,
+        identity_of_user,
+        provider_holding,
+        remove_legacy_bindings,
+    )
 
     provider = await _load(provider_id, current_user, db)
+    # The organization's lock before the account's row is written, the order
+    # in which the first proof of an address takes them (``web/api/auth.py``).
+    await _lock_provider_org(db, provider)
     link = await identity_of_user(db, user_id, provider.id)
     user = await db.get(User, user_id) if link is not None else None
     if link is None or user is None:
         raise AppError("identity_link_not_found", status_code=404)
+    if user.id == current_user.id and await provider_holding(db, user) is not None:
+        raise AppError(
+            "account_held_by_provider",
+            status_code=403,
+            detail="An account its identity provider holds does not remove its own link",
+        )
+    other_link = await db.scalar(
+        select(ExternalIdentity.id)
+        .where(ExternalIdentity.user_id == user.id, ExternalIdentity.id != link.id)
+        .limit(1)
+    )
+    # Left with no password and no other link: a code emailed to the
+    # account's address is then the only way in.
+    bare = user.password_hash is None and other_link is None
+    # Nothing shows that the person the provider vouched for reads the
+    # address. What administrators gave that person is not handed on with
+    # the mailbox: see the docstring.
+    unvouched = bare and not user.email_verified
+    leaving: list[str] = [provider.org_id] if provider.org_id is not None else []
+    if unvouched and provider.org_id is None:
+        leaving = sorted(
+            (
+                await db.scalars(
+                    select(OrgMembership.org_id).where(
+                        OrgMembership.user_id == user.id, OrgMembership.role != "owner"
+                    )
+                )
+            ).all()
+        )
+        # Every organization's lock before any account's row is locked or
+        # written, in a fixed order.
+        for org_id in leaving:
+            await _lock_org(db, org_id)
+    if bare and user.is_admin and user.is_active:
+        # The rows of the active administrators, locked in the order of
+        # their ids until the transaction ends. Two removals that would
+        # each leave the other's account as the last administrator run one
+        # after the other, and the second counts what the first left. FOR
+        # NO KEY UPDATE: rows that reference an administrator can still be
+        # added. SQLite has no row locks; a no-op ``UPDATE`` takes the
+        # database's write lock instead (as ``_lock_org`` does).
+        is_active_admin = (User.is_admin.is_(True), User.is_active.is_(True))
+        if db.bind.dialect.name == "sqlite":
+            await db.execute(
+                update(User)
+                .where(*is_active_admin)
+                .values(id=User.id)
+                .execution_options(synchronize_session=False)
+            )
+        admins = (
+            await db.scalars(
+                select(User.id)
+                .where(*is_active_admin)
+                .order_by(User.id.asc())
+                .with_for_update(key_share=True)
+            )
+        ).all()
+        if not any(admin_id != user.id for admin_id in admins):
+            raise AppError(
+                "cannot_unlink_last_admin",
+                status_code=409,
+                detail=(
+                    "This is the only active platform administrator and the link is its "
+                    "only sign-in. Set a password for it or make another administrator first."
+                ),
+            )
     await db.delete(link)
     await remove_legacy_bindings(db, user.id, provider.provider_type)
-    user.refresh_token = None
-    user.refresh_token_expires_at = None
-    user.tokens_invalidated_at = datetime.now(UTC)
+    keys = await end_provider_access(db, [user.id])
+    notes = ""
+    if unvouched and user.is_admin:
+        user.is_admin = False
+        notes += "; administrator status removed (address unverified, no other sign-in)"
+        await audit.record(
+            "user.revoke_admin",
+            actor=audit.actor_of(current_user),
+            org_id=provider.org_id,
+            target_type="user",
+            target_id=user.id,
+            target_label=user.username or user.email,
+            detail=(
+                "identity provider link removed by an administrator; "
+                "address unverified, no other sign-in"
+            ),
+            db=db,
+        )
+    left = 0
+    for org_id in leaving:
+        # The place in the organization was given to the person the
+        # provider vouched for.
+        role = await drop_org_membership(db, org_id, user.id)
+        if role is None:
+            continue
+        left += 1
+        await audit.record(
+            actions.ORG_MEMBER_REMOVE,
+            actor=audit.actor_of(current_user),
+            org_id=org_id,
+            target_type="user",
+            target_id=user.id,
+            target_label=user.username or user.email,
+            detail=f"role={role}; identity provider link removed by an administrator",
+            db=db,
+        )
+    if left:
+        notes += f"; organization memberships removed: {left}"
     await audit.record(
         actions.AUTH_OAUTH_UNBIND,
         actor=audit.actor_of(current_user),
@@ -727,7 +917,10 @@ async def remove_identity_link(
         target_type="user",
         target_id=user.id,
         target_label=user.username or user.email,
-        detail=f"provider={provider.name} ({provider.provider_type}), removed by an administrator",
+        detail=(
+            f"provider={provider.name} ({provider.provider_type}), removed by an administrator; "
+            f"API keys deactivated: {keys}{notes}"
+        ),
         db=db,
     )
     await db.commit()
@@ -777,7 +970,8 @@ async def sync_identity_provider(
     """Check every linked account against the directory (LDAP).
 
     An account whose entry is gone, moved out of the base or no longer
-    passes the active filter is disabled here and its sessions are ended;
+    passes the active filter is disabled here, its sessions are ended and
+    its API keys deactivated (they stay off if the account is enabled again);
     the others get their link's address and name refreshed. Platform
     administrators are never disabled this way. Nothing is created: a new
     person in the directory gets an account at their first sign-in.
@@ -832,9 +1026,7 @@ async def sync_identity_provider(
         if user is None or not user.is_active or user.is_admin:
             continue
         user.is_active = False
-        user.refresh_token = None
-        user.refresh_token_expires_at = None
-        user.tokens_invalidated_at = now
+        keys = await end_provider_access(db, [user.id], now=now)
         disabled.append(user.id)
         await audit.record(
             "user.disable",
@@ -843,7 +1035,10 @@ async def sync_identity_provider(
             target_type="user",
             target_id=user.id,
             target_label=user.username or user.email,
-            detail=f"identity provider sync: no longer in {provider.name}",
+            detail=(
+                f"identity provider sync: no longer in {provider.name}; "
+                f"API keys deactivated: {keys}"
+            ),
             db=db,
         )
     await _record(

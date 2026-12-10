@@ -4,12 +4,14 @@ refused at sign-in."""
 
 from __future__ import annotations
 
-from unittest.mock import patch
+import logging
+from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 
 from fim_one.web import sso
+from fim_one.web.api.identity_providers import warn_on_insecure_provider_addresses
 from tests.audit.harness import World, world  # noqa: F401
 from tests.sso_fakes import from_sign_in_page
 from tests.test_sso_sign_in import Stage, stage  # noqa: F401
@@ -126,3 +128,58 @@ class TestAProviderStoredWithAnHttpAddress:
                 )
             ).json()["data"]
         assert tested["ok"] is False and tested["error"] == "sso_provider_insecure"
+
+
+class TestStartupNamesTheProvidersThatWillBeRefused:
+    _LOGGER = "fim_one.web.api.identity_providers"
+
+    async def test_nothing_is_said_when_every_address_is_accepted(
+        self, stage: Stage, caplog: pytest.LogCaptureFixture  # noqa: F811
+    ) -> None:
+        # http on this machine is accepted, so it is not named either.
+        await stage.set(stage.campus, config={"server_url": "http://localhost:8443/cas"})
+
+        with caplog.at_level(logging.WARNING, logger=self._LOGGER):
+            async with stage.world.factory() as db:
+                named = await warn_on_insecure_provider_addresses(db)
+
+        assert named == []
+        assert not [r for r in caplog.records if r.name == self._LOGGER]
+
+    async def test_one_warning_names_each_provider_with_its_organization(
+        self, stage: Stage, caplog: pytest.LogCaptureFixture  # noqa: F811
+    ) -> None:
+        await stage.set(
+            stage.oidc, config={"issuer": "http://idp.example.test/realms/acme", "client_id": "c"}
+        )
+        await stage.set(
+            stage.campus, config={"server_url": "http://cas.example.test/cas"}, is_active=False
+        )
+
+        with caplog.at_level(logging.WARNING, logger=self._LOGGER):
+            async with stage.world.factory() as db:
+                named = await warn_on_insecure_provider_addresses(db)
+
+        assert sorted(named) == sorted([stage.oidc.id, stage.campus.id])
+        (record,) = [r for r in caplog.records if r.name == self._LOGGER]
+        message = record.getMessage()
+        assert record.levelno == logging.WARNING
+        assert f"id={stage.oidc.id} name='Keycloak' type=oidc org=instance-wide" in message
+        assert (
+            f"id={stage.campus.id} name='Campus CAS' type=cas org={stage.acme.id} (switched off)"
+            in message
+        )
+        # The address itself, which may carry a realm or tenant name, is not logged.
+        assert "example.test" not in message
+
+    async def test_a_database_that_cannot_be_read_does_not_stop_startup(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        db = AsyncMock()
+        db.execute.side_effect = RuntimeError("no such table")
+
+        with caplog.at_level(logging.ERROR, logger=self._LOGGER):
+            named = await warn_on_insecure_provider_addresses(db)
+
+        assert named == []
+        assert any("non-fatal" in r.getMessage() for r in caplog.records)
