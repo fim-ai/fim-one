@@ -220,6 +220,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 ### Fixed
 
+- **Token counts a model provider reports wrongly no longer lose or shrink usage.** A total smaller than the prompt and completion counts is raised to their sum; a negative, non-finite or non-numeric count is read as 0 and logged; a count too large to store is cut to the largest storable value; and a usage row the database refuses no longer takes the other rows of the same write with it.
 - **The administrator's user list and the quota reset time follow the UTC month.** On a server whose clock is ahead of UTC, the list showed 0 tokens for the month during the first hours of each month, and the reset time named the month after next; both now use the same UTC month as the usage ledger.
 - **The notice shown after an address is first verified keeps track of what is on again.** Items switched back on (from the notice or from their own page) are shown as on after a reload instead of being offered again.
 - **Saving personal keys for an MCP server no longer stops at rows left empty.** The form lists every header or variable the owner uses; rows without a value are now skipped, and only a form with no value at all is refused.
