@@ -605,7 +605,8 @@ class TestFirstProofOfAnAddress:
         assert set(saved["shared"]) == {"skill:sk-shared", "workflow:wf-shared", "agent:ag-shared"}
         assert saved["shared"]["workflow:wf-shared"]["org_id"] == "org-theirs"
         assert saved["shared"]["workflow:wf-shared"]["publish_status"] == "approved"
-        assert set(saved["subscriptions"]) == {"agent:ag-admin", "connector:cn-theirs"}
+        # ``cn-theirs`` granted nothing: removed and listed, not kept.
+        assert set(saved["subscriptions"]) == {"agent:ag-admin"}
         # Each one set back to personal is in its organization's review trail.
         from fim_one.db.models.review_log import ReviewLog
 
@@ -754,7 +755,8 @@ class TestFirstProofOfAnAddress:
             ("agent", "their agent"), ("connector", "cn-theirs")}
         # Knowledge bases can no longer be shared: listed, not offered back.
         assert notice["restorable_shared"] == ["agent:ag-shared", "skill:sk-shared", "workflow:wf-shared"]
-        assert notice["restorable_subscriptions"] == ["agent:ag-admin", "connector:cn-theirs"]
+        # Listed above, not offered back: subscribing again would be refused.
+        assert notice["restorable_subscriptions"] == ["agent:ag-admin"]
         assert {i["id"] for i in kinds["credentials_removed"]["items"]} == {"cn-theirs", "mcp-org"}
         assert {(i["id"], i["role"]) for i in kinds["memberships"]["items"]} == {
             ("org-theirs", "admin"), ("org-own", "owner")}
@@ -854,10 +856,8 @@ class TestFirstProofOfAnAddress:
         assert (await restore("shared", "knowledge_base", "kb-shared")).status_code == 404
         r = await restore("subscription", "agent", "ag-admin")
         assert r.json()["data"] == {"restored": "subscription", "skipped": []}
-        # No longer shared with the account: refused, kept for later.
-        r = await restore("subscription", "connector", "cn-theirs")
-        assert r.json()["data"] == {"restored": None, "skipped": [
-            {"item": "subscription", "id": "connector:cn-theirs", "reason": "resource_not_found"}]}
+        # It granted nothing when it was removed, so the notice did not keep it.
+        assert (await restore("subscription", "connector", "cn-theirs")).status_code == 404
 
         async with env.sessions() as s:
             agent = await s.get(Agent, "ag-shared")
@@ -869,7 +869,7 @@ class TestFirstProofOfAnAddress:
             assert set(subs) == {("agent", "ag-admin")}
         notice = (await env.client.get("/api/auth/me", headers=headers)).json()["data"]["security_notice"]
         assert notice["restorable_shared"] == ["skill:sk-shared"]
-        assert notice["restorable_subscriptions"] == ["connector:cn-theirs"]
+        assert notice["restorable_subscriptions"] == []
 
     async def test_a_restore_keeps_what_another_restore_changed_meanwhile(
         self, env: _Env, monkeypatch: pytest.MonkeyPatch
