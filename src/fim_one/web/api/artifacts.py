@@ -42,7 +42,7 @@ from sqlalchemy import select as sa_select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.core.tool.artifact_utils import PREVIEW_KINDS, artifact_kind, guess_mime
-from fim_one.db import get_session
+from fim_one.db import get_session, release_session
 from fim_one.db.models import Conversation, User
 from fim_one.web.auth import (
     ALGORITHM,
@@ -125,20 +125,27 @@ def _artifact_entry(conversation_id: str, f: Path) -> dict[str, Any]:
 
 
 async def _validate_conversation_ownership(
-    conversation_id: str, user_id: str,
+    conversation_id: str, user_id: str, db: AsyncSession | None = None
 ) -> None:
-    """Ensure the conversation belongs to *user_id*."""
-    from fim_one.db import create_session
+    """Ensure the conversation belongs to *user_id*.
 
-    async with create_session() as session:
-        result = await session.execute(
-            sa_select(Conversation.id).where(
-                Conversation.id == conversation_id,
-                Conversation.user_id == user_id,
-            )
-        )
-        if result.scalar_one_or_none() is None:
-            raise AppError("conversation_not_found", status_code=404)
+    Read on *db* when the caller has a session (one that has already read
+    holds its connection: a second session would wait for another while
+    holding it), else on a short session of its own.
+    """
+    query = sa_select(Conversation.id).where(
+        Conversation.id == conversation_id,
+        Conversation.user_id == user_id,
+    )
+    if db is not None:
+        found = (await db.execute(query)).scalar_one_or_none()
+    else:
+        from fim_one.db import create_session
+
+        async with create_session() as session:
+            found = (await session.execute(query)).scalar_one_or_none()
+    if found is None:
+        raise AppError("conversation_not_found", status_code=404)
 
 
 async def _check_embed_scope(
@@ -247,7 +254,7 @@ async def _authorize(
             return user_id, grant_id
         if "ak" in payload:
             await _check_link_api_key(request, db, payload["ak"], user_id)
-        await _validate_conversation_ownership(conversation_id, user_id)
+        await _validate_conversation_ownership(conversation_id, user_id, db)
         return user_id, None
 
     if credentials is None:
@@ -257,7 +264,7 @@ async def _authorize(
     if embed is not None:
         await _check_embed_scope(db, conversation_id, current.id, tuple(embed.agent_ids))
         return current.id, str(embed.grant_id)
-    await _validate_conversation_ownership(conversation_id, current.id)
+    await _validate_conversation_ownership(conversation_id, current.id, db)
     return current.id, None
 
 
@@ -358,6 +365,8 @@ async def download_artifact(
     """Download a specific artifact (as an attachment), with credentials or a link token."""
     _check_ids(conversation_id, artifact_id)
     await _authorize(request, conversation_id, artifact_id, token, credentials, db)
+    # The file is sent at the pace its reader takes it: no connection is held meanwhile.
+    await release_session(db)
     path, original_name = _find_artifact(conversation_id, artifact_id)
     return FileResponse(
         path=str(path),
@@ -432,6 +441,8 @@ async def preview_artifact(
     """Show an artifact in the browser: see the module docstring."""
     _check_ids(conversation_id, artifact_id)
     await _authorize(request, conversation_id, artifact_id, token, credentials, db)
+    # The file is sent at the pace its reader takes it: no connection is held meanwhile.
+    await release_session(db)
     path, original_name = _find_artifact(conversation_id, artifact_id)
     mime = _guess_mime(str(path))
     kind = artifact_kind(original_name, mime)

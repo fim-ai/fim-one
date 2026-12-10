@@ -116,6 +116,7 @@ class TestKinds:
         assert [a.name for a in found] == ["a.txt"]
 
 
+@pytest.mark.usefixtures("nested_checkouts")
 class TestAccess:
     async def test_owner_downloads_others_cannot(self, world: World, uploads: Path) -> None:
         alice = await world.user("alice")

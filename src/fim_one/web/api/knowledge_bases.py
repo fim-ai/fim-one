@@ -24,7 +24,7 @@ from fim_one.core.assembly.principal import provisional_principal
 from fim_one.core.assembly.quota import check_quota
 from fim_one.core.audit import actions
 from fim_one.core.model.usage import current_meter
-from fim_one.db import get_session
+from fim_one.db import get_session, release_session
 from fim_one.core.utils import spawn_background
 from fim_one.web.audit_events import record_resource, record_resource_change, snapshot
 from fim_one.web.auth import get_current_user
@@ -1195,6 +1195,9 @@ async def retrieve_from_kb(
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> ApiResponse:
     kb = await _get_owned_kb(kb_id, current_user.id, db)
+    # The search embeds the query (a call to a model) and reads on sessions
+    # of its own: this one holds no connection meanwhile.
+    await release_session(db)
 
     manager = get_kb_manager()
     documents = await manager.retrieve(

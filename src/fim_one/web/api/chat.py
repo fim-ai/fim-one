@@ -1524,7 +1524,9 @@ async def _resolve_agent_config(
                 )
                 # The explicit agent and the conversation's own are told
                 # apart only now, so a turn that goes through costs no
-                # extra query.
+                # extra query. The lookup opens a session of its own: this
+                # one gives its connection back first (it is not used again).
+                await session.close()
                 if not agent_id or await _bound_agent_id() == resolved_id:
                     # The conversation's own agent: nothing the user can do
                     # in this conversation puts it back.

@@ -806,6 +806,7 @@ class TestEndpoint:
         _, headers = await _user()
         assert (await client.get(_url(str(uuid.uuid4())), headers=headers)).status_code == 404
 
+    @pytest.mark.usefixtures("nested_checkouts")
     async def test_the_retrieval_test_is_counted_as_kb_test(
         self, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:

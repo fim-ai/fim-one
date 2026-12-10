@@ -15,7 +15,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from fim_one.db import get_session
+from fim_one.db import get_session, release_session
 from fim_one.web.exceptions import AppError
 from fim_one.web.auth import get_current_user
 from fim_one.core.conversation_events import ended_seqs, load_events
@@ -458,6 +458,10 @@ async def get_active_turn(
     ``turn_id``; what the turn logged so far is also in ``/events``.
     """
     await _get_owned_conversation(conversation_id, current_user.id, db)
+    # The turn's record is read on a session of its own: this one gives its
+    # connection back first, so the request never waits for a second
+    # connection while holding one.
+    await release_session(db)
     record = await chat_turns.active_turn(conversation_id, current_user.id)
     return ApiResponse(
         data={"running": record is not None, "turn": record.as_dict() if record else None}
