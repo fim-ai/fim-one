@@ -51,11 +51,13 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import base64
+import contextvars
 import json
 import logging
 import os
 import time
 import uuid
+import weakref
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine, Sequence
 from contextlib import suppress
 from datetime import UTC, datetime
@@ -1575,15 +1577,39 @@ async def _admit_turn(
     """
     if conversation_id:
         await _validate_conversation_ownership(conversation_id, principal.user_id)
-    quota, agent_cfg = await asyncio.gather(
-        check_quota(principal),
-        agent_runtime.resolve_agent(
-            CallContext(principal=principal, binding=None, entry="chat"),
-            agent_id,
-            conversation_id=conversation_id,
-        ),
-    )
+    # A place among the user's turns at once, held from before the turn's
+    # first model call until ``_turn_response`` admits it.
+    await chat_turns.reserve_turn(principal.user_id)
+    _held_place.set(principal.user_id)
+    try:
+        quota, agent_cfg = await asyncio.gather(
+            check_quota(principal),
+            agent_runtime.resolve_agent(
+                CallContext(principal=principal, binding=None, entry="chat"),
+                agent_id,
+                conversation_id=conversation_id,
+            ),
+        )
+    except BaseException:
+        _give_up_place()
+        raise
     return agent_cfg, quota
+
+
+# The user a place among their turns at once is held for, from
+# ``_admit_turn`` until ``_turn_response`` admits the turn or the request
+# fails before that (``chat_turns.reserve_turn``).
+_held_place: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "fim_one_chat_held_place", default=None
+)
+
+
+def _give_up_place() -> None:
+    """Give back the place this request holds, if it holds one."""
+    user_id = _held_place.get()
+    if user_id is not None:
+        _held_place.set(None)
+        chat_turns.release_reserved_turn(user_id)
 
 
 def _quota_stopped_analysis() -> AnalysisResult:
@@ -1751,6 +1777,20 @@ async def _metered_body(
             await body.aclose()
         finally:
             await turn_meter.close()
+
+
+async def _released_after(
+    body: AsyncGenerator[str, None], release: Callable[[], None]
+) -> AsyncGenerator[str, None]:
+    """*body*, then *release*, however the stream ends."""
+    try:
+        async for chunk in body:
+            yield chunk
+    finally:
+        try:
+            await body.aclose()
+        finally:
+            release()
 
 
 def _apply_agent_tuning(llm: BaseLLM, agent_cfg: dict[str, Any] | None) -> BaseLLM:
@@ -2030,6 +2070,8 @@ async def _turn_response(
     runs in a task of its own; the response watches it.
     """
     handle: chat_turns.TurnHandle | None = None
+    # The place held since ``_admit_turn`` becomes the turn's own count.
+    _give_up_place()
     if conversation_id:
         handle = await chat_turns.open_turn(
             conversation_id=conversation_id,
@@ -2041,11 +2083,22 @@ async def _turn_response(
             entry=_record_entry(turn_meter),
         )
     if handle is None:
-        return StreamingResponse(
-            _metered_body(_logged_turn(generate, conversation_id, mode, agent_cfg), turn_meter),
+        # No record: counted in this process against the same limit.
+        release = await chat_turns.claim_unrecorded_turn(user_id)
+        response = StreamingResponse(
+            _released_after(
+                _metered_body(
+                    _logged_turn(generate, conversation_id, mode, agent_cfg), turn_meter
+                ),
+                release,
+            ),
             media_type="text/event-stream",
             headers=_STREAM_HEADERS,
         )
+        # A response that is never read (its client went away before the
+        # first byte) never runs its stream: the claim goes back with it.
+        weakref.finalize(response, release)
+        return response
     client.handle = handle
     _name_turn_on_meter(turn_meter, handle.turn_id)
     if not keep_running:
@@ -3958,6 +4011,7 @@ async def _react_turn(
     try:
         return await _react_turn_metered(request, body, admitted, turn_meter)
     except BaseException:
+        _give_up_place()
         await turn_meter.close()
         raise
 
@@ -5449,6 +5503,7 @@ async def _dag_turn(
     try:
         return await _dag_turn_metered(request, body, admitted, turn_meter)
     except BaseException:
+        _give_up_place()
         await turn_meter.close()
         raise
 
@@ -6933,6 +6988,7 @@ async def auto_endpoint(
             ),
         )
     except BaseException:
+        _give_up_place()
         await turn_meter.close()
         raise
 

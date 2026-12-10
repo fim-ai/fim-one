@@ -769,3 +769,245 @@ class TestTheModelLookupsOfATurn:
 
         assert "done" in [name for name, _ in sent]
         assert overlapped == []
+
+
+# ---------------------------------------------------------------------------
+# Turns of one user at once, of every kind
+# ---------------------------------------------------------------------------
+
+
+class TestTurnsOfOneUserAtOnce:
+    """Each running turn may consume what was left of the quota when it was
+    admitted; the number of them a user runs at once is what bounds the sum."""
+
+    async def test_fifty_turns_tied_to_their_clients_admit_exactly_the_limit(
+        self, usage: Usage, alice: User
+    ) -> None:
+        conversations = [await usage.conversation(alice) for _ in range(50)]
+
+        results = await asyncio.gather(
+            *[
+                chat_turns.open_turn(
+                    conversation_id=c.id,
+                    user_id=alice.id,
+                    mode="react",
+                    keep_running=False,
+                    turn_id=f"tied-{i:03d}",
+                )
+                for i, c in enumerate(conversations)
+            ],
+            return_exceptions=True,
+        )
+
+        admitted = [r for r in results if isinstance(r, chat_turns.TurnHandle)]
+        refused = [getattr(r, "error_code", repr(r)) for r in results if r not in admitted]
+        assert len(admitted) == chat_turns.MAX_TURNS_PER_USER == 12
+        assert set(refused) == {"too_many_concurrent_turns"}
+        # One ends, one more is admitted.
+        await chat_turns.close_turn(admitted.pop())
+        extra = await usage.conversation(alice)
+        again = await chat_turns.open_turn(
+            conversation_id=extra.id,
+            user_id=alice.id,
+            mode="react",
+            keep_running=False,
+            turn_id="tied-again",
+        )
+        assert isinstance(again, chat_turns.TurnHandle)
+        for handle in [*admitted, again]:
+            await chat_turns.close_turn(handle)
+
+    async def test_every_kind_of_turn_counts_and_another_user_is_not_affected(
+        self, usage: Usage, alice: User, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(chat_turns, "MAX_TURNS_PER_USER", 3)
+        bob = await usage.user("bob")
+        kinds: list[dict[str, Any]] = [
+            {"keep_running": True},
+            {"keep_running": False, "entry": "api"},
+            {"keep_running": False},
+        ]
+        handles = []
+        for i, kind in enumerate(kinds):
+            conversation = await usage.conversation(alice)
+            handles.append(
+                await chat_turns.open_turn(
+                    conversation_id=conversation.id,
+                    user_id=alice.id,
+                    mode="react",
+                    turn_id=f"kind-{i}",
+                    **kind,
+                )
+            )
+        assert all(isinstance(h, chat_turns.TurnHandle) for h in handles)
+
+        for i, kind in enumerate(kinds):
+            conversation = await usage.conversation(alice)
+            with pytest.raises(chat_turns.AppError) as refused:
+                await chat_turns.open_turn(
+                    conversation_id=conversation.id,
+                    user_id=alice.id,
+                    mode="react",
+                    turn_id=f"over-{i}",
+                    **kind,
+                )
+            assert refused.value.error_code == "too_many_concurrent_turns"
+            assert refused.value.status_code == 429
+
+        theirs = await chat_turns.open_turn(
+            conversation_id=(await usage.conversation(bob)).id,
+            user_id=bob.id,
+            mode="react",
+            keep_running=False,
+            turn_id="bob-0",
+        )
+        assert isinstance(theirs, chat_turns.TurnHandle)
+        for handle in [*handles, theirs]:
+            assert handle is not None
+            await chat_turns.close_turn(handle)
+
+    async def test_a_record_of_a_dead_process_does_not_count(
+        self, usage: Usage, alice: User, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(chat_turns, "MAX_TURNS_PER_USER", 1)
+        first = await chat_turns.open_turn(
+            conversation_id=(await usage.conversation(alice)).id,
+            user_id=alice.id,
+            mode="react",
+            keep_running=False,
+            turn_id="dead",
+        )
+        assert first is not None
+        await _stamp("dead", long_ago=True)
+
+        second = await chat_turns.open_turn(
+            conversation_id=(await usage.conversation(alice)).id,
+            user_id=alice.id,
+            mode="react",
+            keep_running=False,
+            turn_id="alive",
+        )
+
+        assert isinstance(second, chat_turns.TurnHandle)
+        await chat_turns.close_turn(second)
+        await chat_turns.close_turn(first)
+
+    async def test_turns_without_a_conversation_count_too(
+        self, usage: Usage, provider: Provider, alice: User, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(chat_turns, "MAX_TURNS_PER_USER", 2)
+
+        async def ask() -> Any:
+            return await chat.react_endpoint(
+                _Client(), chat.ChatStreamRequest(q="say pong", token=usage.token(alice))
+            )
+
+        first, second = await ask(), await ask()
+        assert chat_turns.unrecorded_turns(alice.id) == 2
+        with pytest.raises(chat_turns.AppError) as refused:
+            await ask()
+        assert refused.value.error_code == "too_many_concurrent_turns"
+        # A recorded turn is refused on the same count.
+        with pytest.raises(chat_turns.AppError):
+            await chat_turns.open_turn(
+                conversation_id=(await usage.conversation(alice)).id,
+                user_id=alice.id,
+                mode="react",
+                keep_running=False,
+                turn_id="recorded",
+            )
+
+        # Read to the end, the first gives its place back.
+        sent = [item async for chunk in first.body_iterator for item in events(str(chunk))]
+        assert "done" in [name for name, _ in sent]
+        assert chat_turns.unrecorded_turns(alice.id) == 1
+        third = await ask()
+        # Never read: the place goes back with the response.
+        await second.body_iterator.aclose()
+        del second
+        async for _ in third.body_iterator:
+            pass
+        del third
+        import gc
+
+        gc.collect()
+        assert chat_turns.unrecorded_turns(alice.id) == 0
+
+    async def test_the_parallel_probe_is_bounded(
+        self, usage: Usage, provider: Provider
+    ) -> None:
+        """Twenty turns sent at once by a user one token short of the cap:
+        at most the limit run, and each consumes what was left plus one call."""
+        from fim_one.db.models.usage_ledger import UsageLedger
+
+        from .usage.provider import UNIT
+
+        cap = 100_000
+        await usage.cap(cap)
+        carol = await usage.user("carol")
+        await usage.add(
+            UsageLedger(user_id=carol.id, source_type="endpoint", entry="before", total_tokens=cap - 1)
+        )
+        provider.delay = 0.2
+
+        results = await asyncio.gather(
+            *[
+                usage.call(
+                    "POST",
+                    "/api/react",
+                    json={"q": "say pong", "token": usage.token(carol)},
+                    expect=(200, 429),
+                )
+                for _ in range(20)
+            ]
+        )
+
+        codes = [r.status_code for r in results]
+        assert codes.count(200) == chat_turns.MAX_TURNS_PER_USER
+        refused = {r.json()["error_code"] for r in results if r.status_code == 429}
+        assert refused == {"too_many_concurrent_turns"}
+        over = await usage.quota_used(carol) - cap
+        assert over < chat_turns.MAX_TURNS_PER_USER * (1 + UNIT)
+
+    async def test_a_turn_refused_or_failed_before_it_streams_holds_no_place(
+        self, usage: Usage, provider: Provider, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.db.models.usage_ledger import UsageLedger
+
+        monkeypatch.setattr(chat_turns, "MAX_TURNS_PER_USER", 2)
+        await usage.cap(100)
+        dave = await usage.user("dave")
+        erin = await usage.user("erin")
+        await usage.add(
+            UsageLedger(user_id=dave.id, source_type="endpoint", entry="before", total_tokens=100)
+        )
+        for _ in range(5):
+            refused = await usage.call(
+                "POST", "/api/react", json={"q": "x", "token": usage.token(dave)}, expect=429
+            )
+            assert refused.json()["error_code"] == "token_quota_exceeded"
+        # Failing after admission, before the response: the provider is down
+        # for the call that classifies the question.
+        monkeypatch.setattr(
+            chat.agent_runtime,
+            "resolve_toolset",
+            lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("no tools today")),
+        )
+        for _ in range(5):
+            with pytest.raises(RuntimeError):
+                await chat.react_endpoint(
+                    _Client(), chat.ChatStreamRequest(q="say pong", token=usage.token(erin))
+                )
+        assert chat_turns._RESERVED == {}
+
+    async def test_a_place_nobody_took_is_forgotten(
+        self, usage: Usage, alice: User, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(chat_turns, "MAX_TURNS_PER_USER", 1)
+        await chat_turns.reserve_turn(alice.id)
+        with pytest.raises(chat_turns.AppError):
+            await chat_turns.reserve_turn(alice.id)
+        monkeypatch.setattr(chat_turns, "RESERVED_SECONDS", 0.0)
+        await chat_turns.reserve_turn(alice.id)
+        chat_turns.release_reserved_turn(alice.id)
+        assert chat_turns._RESERVED == {}
