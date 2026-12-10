@@ -1815,6 +1815,11 @@ class TestARunClosedOnItsRecordIsAnnounced:
         with patch.object(rig.service, "_fire_webhook") as webhook:
             await rig.decide(request.id, "approve", by=rig.admin)
             await rig.ended(outcome.run_id)
+            # The record is closed first and announced after: the webhook
+            # follows the status the line above waited for.
+            deadline = time.monotonic() + 10.0
+            while not webhook.call_args_list and time.monotonic() < deadline:
+                await asyncio.sleep(0.02)
 
         (call,) = webhook.call_args_list
         assert call.args[1].status == "failed"
