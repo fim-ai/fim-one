@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { providerLogoutUrl, sessionIsNotRenewed, startSsoSignIn, usesIdentityProvider } from "@/lib/sso"
+import {
+  heldByIdentityProvider,
+  providerLogoutUrl,
+  sessionIsNotRenewed,
+  startSsoSignIn,
+  usesIdentityProvider,
+} from "@/lib/sso"
 
 const binding = (provider: string) => ({ provider, bound_at: "2026-01-01T00:00:00Z" })
 
@@ -15,6 +21,24 @@ describe("usesIdentityProvider", () => {
     expect(
       usesIdentityProvider({ oauth_bindings: [binding("github"), binding("0b5e6c1e-7f8e-4b62-9f0e-2f2f2f2f2f2f")] }),
     ).toBe(true)
+  })
+})
+
+describe("heldByIdentityProvider", () => {
+  const configured = binding("0b5e6c1e-7f8e-4b62-9f0e-2f2f2f2f2f2f")
+
+  it("is true without a password when every link is a configured provider", () => {
+    expect(heldByIdentityProvider({ has_password: false, oauth_bindings: [configured] })).toBe(true)
+    expect(heldByIdentityProvider({ oauth_bindings: [configured, binding("another-configured-id")] })).toBe(true)
+  })
+
+  it("is false with a password, with a social sign-in or without any link", () => {
+    expect(heldByIdentityProvider(null)).toBe(false)
+    expect(heldByIdentityProvider({ has_password: false })).toBe(false)
+    expect(heldByIdentityProvider({ has_password: false, oauth_bindings: [] })).toBe(false)
+    expect(heldByIdentityProvider({ has_password: true, oauth_bindings: [configured] })).toBe(false)
+    expect(heldByIdentityProvider({ has_password: false, oauth_bindings: [configured, binding("github")] })).toBe(false)
+    expect(heldByIdentityProvider({ has_password: false, oauth_bindings: [binding("github")] })).toBe(false)
   })
 })
 

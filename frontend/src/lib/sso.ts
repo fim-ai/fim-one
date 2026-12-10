@@ -14,6 +14,21 @@ export function usesIdentityProvider(user: Pick<UserInfo, "oauth_bindings"> | nu
 }
 
 /**
+ * Whether a configured identity provider holds the account: it has no
+ * password and every sign-in linked to it is such a provider. The server
+ * refuses to set a password for a held account, to connect a social sign-in
+ * to it and to let it remove the provider's link (403
+ * `account_held_by_provider`), so the page does not offer those.
+ */
+export function heldByIdentityProvider(
+  user: Pick<UserInfo, "oauth_bindings" | "has_password"> | null | undefined,
+): boolean {
+  const bindings = user?.oauth_bindings ?? []
+  if (!user || user.has_password || bindings.length === 0) return false
+  return bindings.every((binding) => !BUILT_IN_PROVIDERS.includes(binding.provider))
+}
+
+/**
  * Whether a session started through a configured identity provider: its
  * refresh token says `sso:<type>`. The server does not renew such a session
  * (401 `sso_session_ended`); when its access token runs out the user signs in
