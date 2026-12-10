@@ -3805,6 +3805,11 @@ async def resume_stream(
     if _owner is None or str(_owner) != str(current_user.id):
         raise AppError("conversation_not_found", status_code=404)
     user_id = str(current_user.id)
+    # The turn's record is read on a session of its own: this request's
+    # gives its connection back first. A request that held one while it
+    # waited for a second would, with a pool's worth arriving together,
+    # wait for connections only those same requests could return.
+    await release_session(db)
 
     # -- A turn with a run record: followed while it runs -----------------
     record: chat_turns.TurnRecord | None
@@ -3817,9 +3822,8 @@ async def resume_stream(
     else:
         record = await chat_turns.active_turn(body.conversation_id, user_id)
     if record is not None:
-        # Following lasts as long as the turn does: the request's session
-        # holds no connection meanwhile.
-        await release_session(db)
+        # Following lasts as long as the turn does; the request's session
+        # was released above and holds no connection meanwhile.
         return StreamingResponse(
             _follow_turn(record, body.cursor, user_id),
             media_type="text/event-stream",

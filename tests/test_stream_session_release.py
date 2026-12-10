@@ -136,8 +136,9 @@ class TestFollowingATurn:
                 json={"conversation_id": conversation.id, "cursor": -1},
             )
         assert "resume_done" in response.text
-        # Released before the stream began, not when it ended.
-        assert seen == [base]
+        # Released before the turn's record was looked for and again before
+        # the stream began, not when it ended.
+        assert seen == [base, base]
 
 
 class TestWaitingForAWorkflowRun:
