@@ -439,6 +439,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
         api_key_usage_task, timeout=10, name="API key usage writer", cancel=False
     ):
         await stop_background(api_key_usage_task, timeout=5, name="API key usage writer")
+    # Whatever it could not write in that time stays unwritten: nothing may
+    # use the engine once it is disposed.
+    api_key_usage.close()
     await shutdown_db()
 
 

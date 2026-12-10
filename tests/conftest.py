@@ -132,6 +132,21 @@ def human_intervention_enabled(
     monkeypatch.setenv("WORKFLOW_HUMAN_INTERVENTION_ENABLED", "true")
 
 
+@pytest.fixture(autouse=True)
+def _fresh_api_key_usage() -> Iterator[None]:
+    """Start and end every test with nothing counted in the usage buffers.
+
+    They are per process and nothing writes them when no app lifespan runs:
+    without this, the uses one test counted would be written by the next
+    test that flushes.
+    """
+    from fim_one.web import api_key_usage
+
+    api_key_usage.reset()
+    yield
+    api_key_usage.reset()
+
+
 @pytest.fixture(autouse=True, scope="session")
 def _uploads_outside_the_checkout(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
     """Point ``UPLOADS_DIR`` at the test session's temporary directory.

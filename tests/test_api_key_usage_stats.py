@@ -20,6 +20,7 @@ import os
 import tempfile
 import uuid
 from collections.abc import AsyncIterator
+from typing import Any
 
 import pytest
 import pytest_asyncio
@@ -50,8 +51,7 @@ async def db_env() -> AsyncIterator[None]:
     os.close(fd)
     prev_url = os.environ.get("DATABASE_URL")
     os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{path}"
-    api_key_usage._pending.clear()
-    api_key_usage._pending_org_tokens.clear()
+    api_key_usage.reset()
     await init_db()
 
     # Import the engine lazily so create_all runs against the just-built engine.
@@ -209,7 +209,16 @@ async def test_failed_flush_keeps_counts(
     api_key_usage.record(key_id)
     api_key_usage.record(key_id)
 
-    broken = _FailingSession(RuntimeError("db down"), lambda: api_key_usage.record(key_id))
+    arrived: list[None] = []
+
+    def _one_more_request() -> None:
+        # Once, on the write: the check that the database answers runs a
+        # statement of its own.
+        if not arrived:
+            arrived.append(None)
+            api_key_usage.record(key_id)
+
+    broken = _FailingSession(RuntimeError("db down"), _one_more_request)
     monkeypatch.setattr(api_key_usage, "create_session", lambda: broken)
     await api_key_usage.flush()
     assert api_key_usage._pending[key_id][0] == 3
@@ -514,3 +523,262 @@ async def test_cancel_also_writes_what_is_buffered(db_env: None) -> None:
     with pytest.raises(asyncio.CancelledError):
         await task
     assert (await _read_key(raw_key)).total_requests == 1
+
+
+# ---------------------------------------------------------------------------
+# A row that cannot be written
+# ---------------------------------------------------------------------------
+
+
+async def _two_keys() -> tuple[str, str]:
+    """Two seeded keys' ids, in the order the flush writes them."""
+    ids = []
+    for raw_key in ("fim_row_failure_a", "fim_row_failure_b"):
+        key_hash = hashlib.sha256(raw_key.encode()).hexdigest()
+        session = create_session()
+        try:
+            uid, key_id = str(uuid.uuid4()), str(uuid.uuid4())
+            session.add(
+                User(
+                    id=uid,
+                    email=f"{raw_key}@example.com",
+                    username=raw_key,
+                    password_hash="x",
+                    is_active=True,
+                )
+            )
+            await session.flush()
+            session.add(
+                ApiKey(
+                    id=key_id,
+                    key_hash=key_hash,
+                    user_id=uid,
+                    name="t",
+                    key_prefix="fim_test",
+                    is_active=True,
+                    total_requests=0,
+                    scopes=None,
+                )
+            )
+            await session.commit()
+            ids.append(key_id)
+        finally:
+            await session.close()
+    first, second = sorted(ids)
+    return first, second
+
+
+async def _total(key_id: str) -> int:
+    session = create_session()
+    try:
+        row = await session.get(ApiKey, key_id)
+        assert row is not None
+        return row.total_requests
+    finally:
+        await session.close()
+
+
+def _fail_for(monkeypatch: pytest.MonkeyPatch, bad_id: str) -> None:
+    real = api_key_usage._write_row
+
+    async def _write(session: Any, model: Any, row_id: str, *rest: Any) -> None:
+        if row_id == bad_id:
+            raise RuntimeError("integer out of range")
+        await real(session, model, row_id, *rest)
+
+    monkeypatch.setattr(api_key_usage, "_write_row", _write)
+
+
+@pytest.mark.asyncio()
+async def test_a_failing_row_does_not_hold_up_the_rest(
+    db_env: None, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The row written first fails: the key after it and the organization
+    token are written all the same, the failed one waits for the next round,
+    and the round logs one warning without a traceback."""
+    import logging
+
+    bad, good = await _two_keys()
+    token_id = await _seed_org_token("fimorg_after_a_bad_key")
+    api_key_usage.record(bad)
+    api_key_usage.record(good)
+    api_key_usage.record_org_token(token_id)
+    _fail_for(monkeypatch, bad)
+
+    with caplog.at_level(logging.WARNING, logger=api_key_usage.logger.name):
+        await api_key_usage.flush()
+
+    assert await _total(good) == 1
+    assert (await _read_org_token(token_id)).total_requests == 1
+    assert await _total(bad) == 0
+    assert api_key_usage._pending == {bad: api_key_usage._pending[bad]}
+    assert api_key_usage._pending[bad][0] == 1
+    assert not api_key_usage._pending_org_tokens
+    records = [r for r in caplog.records if r.name == api_key_usage.logger.name]
+    assert len(records) == 1
+    assert records[0].levelno == logging.WARNING and records[0].exc_info is None
+    assert "1 row(s)" in records[0].getMessage()
+
+    # The fault gone, the next round writes it, with what arrived meanwhile.
+    monkeypatch.undo()
+    api_key_usage.record(bad)
+    await api_key_usage.flush()
+    assert await _total(bad) == 2
+    assert not api_key_usage._failed_rounds
+
+
+@pytest.mark.asyncio()
+async def test_a_row_that_keeps_failing_is_given_up(
+    db_env: None, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """After ``_MAX_FAILED_ROUNDS`` rounds in a row its count is dropped with
+    an error, so it cannot be retried and grow for ever."""
+    import logging
+
+    bad, good = await _two_keys()
+    monkeypatch.setattr(api_key_usage, "_MAX_FAILED_ROUNDS", 3)
+    _fail_for(monkeypatch, bad)
+
+    for round_no in (1, 2):
+        api_key_usage.record(bad)
+        api_key_usage.record(good)
+        await api_key_usage.flush()
+        assert api_key_usage._pending[bad][0] == round_no
+
+    api_key_usage.record(bad)
+    with caplog.at_level(logging.ERROR, logger=api_key_usage.logger.name):
+        await api_key_usage.flush()
+    assert bad not in api_key_usage._pending
+    assert not api_key_usage._failed_rounds
+    errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(errors) == 1 and "3 use(s) dropped" in errors[0].getMessage()
+    assert await _total(bad) == 0
+    assert await _total(good) == 2
+
+
+@pytest.mark.asyncio()
+async def test_an_outage_gives_up_on_nothing(
+    db_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """While the database does not answer at all, rows fail for a reason
+    that is not theirs: none is dropped, however long it lasts."""
+    raw_key = "fim_outage_key"
+    await _seed_key(raw_key)
+    key_id = (await _read_key(raw_key)).id
+    monkeypatch.setattr(api_key_usage, "_MAX_FAILED_ROUNDS", 3)
+    monkeypatch.setattr(
+        api_key_usage, "create_session", lambda: _FailingSession(RuntimeError("db down"))
+    )
+    for _ in range(5):
+        api_key_usage.record(key_id)
+        await api_key_usage.flush()
+    assert api_key_usage._pending[key_id][0] == 5
+    assert not api_key_usage._failed_rounds
+
+    def _no_engine() -> None:
+        raise RuntimeError("no engine")
+
+    monkeypatch.setattr(api_key_usage, "create_session", _no_engine)
+    await api_key_usage.flush()
+    assert api_key_usage._pending[key_id][0] == 5
+
+    monkeypatch.undo()
+    await api_key_usage.flush()
+    assert (await _read_key(raw_key)).total_requests == 5
+
+
+# ---------------------------------------------------------------------------
+# Shutdown
+# ---------------------------------------------------------------------------
+
+
+class _CancelledAfterCommit:
+    """A real session whose first commit is stored and then reports a cancel,
+    as when the shutdown's cancel arrives while the commit is in flight."""
+
+    def __init__(self) -> None:
+        self._session = create_session()
+        self._cancelled = False
+
+    async def execute(self, *args: Any, **kwargs: Any) -> Any:
+        return await self._session.execute(*args, **kwargs)
+
+    async def commit(self) -> None:
+        await self._session.commit()
+        if not self._cancelled:
+            self._cancelled = True
+            import asyncio
+
+            raise asyncio.CancelledError
+
+    async def rollback(self) -> None:
+        await self._session.rollback()
+
+    async def close(self) -> None:
+        await self._session.close()
+
+
+@pytest.mark.asyncio()
+async def test_a_cancel_during_commit_does_not_count_twice(
+    db_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The row whose commit was under way is not put back; the rows after it
+    are, and the closing flush writes them once."""
+    import asyncio
+
+    first, second = await _two_keys()
+    api_key_usage.record(first)
+    api_key_usage.record(first)
+    api_key_usage.record(second)
+
+    monkeypatch.setattr(api_key_usage, "create_session", _CancelledAfterCommit)
+    with pytest.raises(asyncio.CancelledError):
+        await api_key_usage.flush()
+    assert first not in api_key_usage._pending
+    assert api_key_usage._pending[second][0] == 1
+
+    monkeypatch.undo()
+    await api_key_usage.flush()
+    assert await _total(first) == 2
+    assert await _total(second) == 1
+
+
+@pytest.mark.asyncio()
+async def test_nothing_is_written_after_close(
+    db_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``close()`` (the engine is about to be disposed) stops a flush under
+    way before its next row, and later flushes open no session."""
+    first, second = await _two_keys()
+    api_key_usage.record(first)
+    api_key_usage.record(second)
+
+    real = api_key_usage._write_row
+
+    async def _write_then_close(*args: Any) -> None:
+        await real(*args)
+        api_key_usage.close()
+
+    monkeypatch.setattr(api_key_usage, "_write_row", _write_then_close)
+    await api_key_usage.flush()
+    assert await _total(first) == 1
+    assert await _total(second) == 0
+    assert api_key_usage._pending[second][0] == 1
+
+    def _no_session() -> None:
+        raise AssertionError("a session was opened after close()")
+
+    monkeypatch.setattr(api_key_usage, "create_session", _no_session)
+    await api_key_usage.flush()
+    assert api_key_usage._pending[second][0] == 1
+
+
+def test_reset_forgets_counts_and_flags() -> None:
+    api_key_usage.record("k")
+    api_key_usage.record_org_token("t")
+    api_key_usage._failed_rounds[("api_keys", "k")] = 2
+    api_key_usage.close()
+    api_key_usage.reset()
+    assert not api_key_usage._pending and not api_key_usage._pending_org_tokens
+    assert not api_key_usage._failed_rounds
+    assert api_key_usage._closed is False and api_key_usage._stop is None
