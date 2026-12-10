@@ -579,7 +579,8 @@ class TestAWorkflowRunWhoseCallerGoesAway:
         assert provider.calls == calls
         [run] = await _runs()
         assert run.status == "cancelled"
-        assert _steps_run(run) <= {"llm_1"}
+        # The step that was under way ran to its end; the later ones never started.
+        assert _steps_run(run) == {"llm_1"}
         return run
 
     async def test_a_synchronous_invoke_is_cancelled(

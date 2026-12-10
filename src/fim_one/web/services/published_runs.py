@@ -681,7 +681,11 @@ async def run_workflow_to_end(request: Request, started: Any) -> Any:
     tool call). The run is cancelled when the request's client goes away:
     a caller that sends the call again must not find the earlier run still
     executing its steps. The run service ends it as any cancelled run
-    (``cancelled``, one terminal state). Not for trigger keys, whose
+    (``cancelled``, one terminal state): the engine starts no further
+    step, lets the step under way run to its end and, when several steps
+    were running side by side, stops the others once the first has ended.
+    Nothing here limits the wait; the run's own time limit does
+    (``run_service.run_timeout_ms``). Not for trigger keys, whose
     senders drop the connection as a matter of course, nor for a submitted
     run.
     """
