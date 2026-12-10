@@ -398,3 +398,216 @@ class TestABatchWhoseEveryItemFails:
         assert "for each item" in error
         assert "Run the workflow itself" not in error
         assert out.http == []
+
+
+# ---------------------------------------------------------------------------
+# Retries: only what running the call again can fix
+# ---------------------------------------------------------------------------
+
+
+def _retried_blueprint(step: dict[str, Any]) -> Any:
+    from fim_one.core.workflow.parser import parse_blueprint
+
+    return parse_blueprint(
+        {
+            "nodes": [
+                {"id": "start_1", "type": "start", "position": {"x": 0, "y": 0},
+                 "data": {"type": "START"}},
+                {"id": "step_1", "type": step["type"].lower(), "position": {"x": 1, "y": 0},
+                 "data": {**step, "retry_count": 2, "retry_delay_ms": 0}},
+                {"id": "end_1", "type": "end", "position": {"x": 2, "y": 0},
+                 "data": {"type": "END"}},
+            ],
+            "edges": [
+                {"id": "e1", "source": "start_1", "target": "step_1"},
+                {"id": "e2", "source": "step_1", "target": "end_1"},
+            ],
+        }
+    )
+
+
+async def _run_with_retries(scene: m.Scene, step: dict[str, Any]) -> list[str]:
+    """Run start -> *step* (2 retries) -> end; the step's final status events."""
+    from fim_one.core.workflow.engine import WorkflowEngine
+
+    events = []
+    async for name, data in WorkflowEngine(max_concurrency=1).execute_streaming(
+        _retried_blueprint(step), {}, _context(scene)
+    ):
+        if data.get("node_id") == "step_1":
+            events.append(name)
+    return events
+
+
+def _counting(handler: Any, calls: list[int]) -> Any:
+    def counted(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return handler(request)
+
+    return counted
+
+
+class TestAConnectorStepIsRetriedOnlyWhenThatCanHelp:
+    @pytest.mark.parametrize(
+        ("handler", "sent"),
+        [
+            (_status(404, "no such order"), 1),
+            (_status(409, "conflict"), 1),
+            (_status(500, "database is down"), 3),
+            (_status(503, "maintenance"), 3),
+            (_raising(httpx.ConnectError("Connection refused")), 3),
+            (_raising(httpx.ReadTimeout("slow")), 3),
+        ],
+        ids=["404", "409", "500", "503", "network", "timeout"],
+    )
+    async def test_requests_sent_with_two_retries(
+        self, factory: async_sessionmaker[AsyncSession], handler: Any, sent: int
+    ) -> None:
+        scene = await m.seed_scene(factory, OWNER_SCENE)
+        calls: list[int] = []
+        step = {
+            "type": "CONNECTOR",
+            "connector_id": scene.ids["api_bearer"],
+            "action_id": scene.actions["api_bearer"]["ping"],
+            "parameters": {},
+        }
+        with (
+            m.outside_world(factory),
+            patch(
+                "fim_one.core.tool.connector.adapter.get_safe_async_client",
+                _answering(_counting(handler, calls)),
+            ),
+        ):
+            events = await _run_with_retries(scene, step)
+
+        assert len(calls) == sent
+        assert events.count("node_retrying") == sent - 1
+        assert events[-1] == "node_failed"
+
+    @pytest.mark.parametrize(
+        ("kind", "attempts"),
+        [("refused", 1), ("too_large", 1), ("circuit_open", 3)],
+    )
+    async def test_failures_before_or_after_the_exchange(
+        self,
+        factory: async_sessionmaker[AsyncSession],
+        monkeypatch: pytest.MonkeyPatch,
+        kind: str,
+        attempts: int,
+    ) -> None:
+        from fim_one.core.tool.connector import adapter as adapter_module
+        from fim_one.core.tool.connector.adapter import ConnectorToolAdapter
+
+        scene = await m.seed_scene(factory, OWNER_SCENE)
+        tried: list[int] = []
+        original = ConnectorToolAdapter.call
+
+        async def counted(self: Any, **kwargs: Any) -> Any:
+            tried.append(1)
+            return await original(self, **kwargs)
+
+        monkeypatch.setattr(ConnectorToolAdapter, "call", counted)
+        handler = _status(200, "ok")
+        if kind == "too_large":
+            monkeypatch.setattr(adapter_module, "CONNECTOR_RESPONSE_MAX_BYTES", 10)
+            handler = _status(200, "y" * 1000)
+        step = {
+            "type": "CONNECTOR",
+            "connector_id": scene.ids["api_bearer"],
+            "action_id": scene.actions["api_bearer"]["ping"],
+            "parameters": {},
+        }
+        with m.outside_world(factory):
+            checked: list[str] = []
+
+            def _refuse_requests(url: str) -> None:
+                checked.append(url)
+                if len(checked) % 2 == 0:
+                    raise ValueError("The address is not allowed")
+
+            class _Open:
+                async def check_and_acquire(self, _key: str) -> None:
+                    from fim_one.core.tool.connector.circuit_breaker import CircuitOpenError
+
+                    raise CircuitOpenError("open", 0.0)
+
+            async def _registry() -> Any:
+                return _Open()
+
+            if kind == "refused":
+                monkeypatch.setattr(adapter_module, "validate_url", _refuse_requests)
+            if kind == "circuit_open":
+                monkeypatch.setattr(adapter_module, "get_circuit_breaker_registry", _registry)
+            with patch(
+                "fim_one.core.tool.connector.adapter.get_safe_async_client", _answering(handler)
+            ):
+                events = await _run_with_retries(scene, step)
+
+        assert len(tried) == attempts
+        assert events[-1] == "node_failed"
+
+
+class TestAnMcpStepIsRetriedOnlyWhenThatCanHelp:
+    @pytest.mark.parametrize(
+        ("outcome", "attempts"),
+        [("is_error", 1), ("transport", 3)],
+    )
+    async def test_calls_made_with_two_retries(
+        self, factory: async_sessionmaker[AsyncSession], outcome: str, attempts: int
+    ) -> None:
+        tried: list[int] = []
+
+        async def call(_name: str, _args: dict[str, Any], **_: Any) -> Any:
+            tried.append(1)
+            if outcome == "transport":
+                raise ConnectionError("server went away")
+            return _tool_result("quota exceeded", is_error=True)
+
+        scene = await m.seed_scene(factory, OWNER_SCENE)
+        step = {
+            "type": "MCP",
+            "server_id": scene.ids["mcp_http"],
+            "tool_name": "echo",
+            "parameters": {},
+        }
+        with m.outside_world(factory), patch("fim_one.core.mcp.MCPClient", _mcp_client(call)):
+            events = await _run_with_retries(scene, step)
+
+        assert len(tried) == attempts
+        assert events[-1] == "node_failed"
+
+
+class TestAnApprovedActionRunsOnce:
+    async def test_a_failure_after_approval_is_not_retried(
+        self, factory: async_sessionmaker[AsyncSession]
+    ) -> None:
+        scene = await m.seed_scene(factory, OWNER_SCENE)
+        node = WorkflowNodeDef(
+            id="conn_1",
+            type=NodeType.CONNECTOR,
+            data={
+                "connector_id": scene.ids["api_bearer"],
+                "action_id": scene.actions["api_bearer"]["wipe"],
+                "parameters": {},
+            },
+        )
+        context = _context(scene)
+        context.can_suspend = True
+        context.db_session_factory = factory
+        calls: list[int] = []
+        with (
+            m.outside_world(factory),
+            patch(
+                "fim_one.core.tool.connector.adapter.get_safe_async_client",
+                _answering(_counting(_status(503, "busy"), calls)),
+            ),
+        ):
+            asked = await ConnectorExecutor().execute(node, VariableStore(), context)
+            assert asked.status == NodeStatus.WAITING
+            context.suspensions[node.id] = dict(asked.suspension or {})
+            result = await ConnectorExecutor().execute(node, VariableStore(), context)
+
+        assert len(calls) == 1
+        assert result.status == NodeStatus.FAILED
+        # A 503 is retried, except after an approval: one approval, one call.
+        assert result.no_retry is True

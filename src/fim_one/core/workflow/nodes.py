@@ -1441,24 +1441,40 @@ _DATABASE_TOOL_ERRORS = ("[SQL Safety Error]", "[Timeout]", "[Error]")
 STEP_ERROR_MAX_CHARS = 500
 
 
-async def _run_action(adapter: BaseTool, params: dict[str, Any]) -> tuple[Any, str | None]:
-    """Run a connector step's tool: ``(output, error)``, *error* ``None`` when it worked.
+# Failures of a connector call that running it again can fix: the other
+# side was down, slow or unreachable (``ConnectorCallOutcome.failure``; a
+# 5xx answer too). A 4xx answer, a refused address and an answer too large
+# to read would be the same again, and a request that was answered may have
+# done something: those are not retried.
+_RETRYABLE_CONNECTOR_FAILURES = frozenset({"timeout", "network", "circuit_open"})
+
+
+async def _run_action(
+    adapter: BaseTool, params: dict[str, Any]
+) -> tuple[Any, str | None, bool]:
+    """Run a connector step's tool: ``(output, error, retryable)``.
+
+    *error* is ``None`` when it worked; *retryable* says whether the step's
+    retries may send it again (:data:`_RETRYABLE_CONNECTOR_FAILURES`).
 
     An API connector's tool says itself whether its call failed
     (``ConnectorToolAdapter.call``: a 4xx / 5xx answer, a timeout, a
     network error, an address refused, the circuit breaker open); its text
     is the error. A database tool reports a failed query only in its text
-    (:data:`_DATABASE_TOOL_ERRORS`). In chat the model reads either and
-    decides; a step fails, as the HTTP Request step does on a 4xx / 5xx
-    unless its author turned that off.
+    (:data:`_DATABASE_TOOL_ERRORS`), and is retried as before. In chat the
+    model reads either and decides; a step fails, as the HTTP Request step
+    does on a 4xx / 5xx unless its author turned that off.
     """
     from fim_one.core.tool.connector.adapter import ConnectorToolAdapter
 
     if isinstance(adapter, ConnectorToolAdapter):
         outcome = await adapter.call(**params)
-        return outcome.text, (outcome.text if outcome.failed else None)
+        retryable = outcome.failure in _RETRYABLE_CONNECTOR_FAILURES or (
+            outcome.failure == "http_status" and (outcome.status or 0) >= 500
+        )
+        return outcome.text, (outcome.text if outcome.failed else None), retryable
     output = await adapter.run(**params)
-    return output, _failed_call_text(adapter.category, output)
+    return output, _failed_call_text(adapter.category, output), True
 
 
 def _failed_call_text(category: str, output: Any) -> str | None:
@@ -1643,6 +1659,7 @@ class ConnectorExecutor:
         t0 = time.time()
         if (failed := _missing_identity(node, context, t0)) is not None:
             return failed
+        approved = False
         try:
             from fim_one.db import create_session
 
@@ -1733,6 +1750,9 @@ class ConnectorExecutor:
                     return confirmed
                 # The arguments the approver was shown, not a fresh filling-in.
                 params = confirmed
+                # One approval, one execution: whatever happens next, the
+                # step's retries do not send the approved call again.
+                approved = True
 
             sql_template = params_template.get("sql")
             if (
@@ -1752,17 +1772,19 @@ class ConnectorExecutor:
                         error=failed_step.detail,
                         duration_ms=_ms_since(t0),
                     )
-                failed_call = _failed_call_text(adapter.category, output)
+                failed_call, retryable = _failed_call_text(adapter.category, output), True
             else:
-                output, failed_call = await _run_action(adapter, params)
+                output, failed_call, retryable = await _run_action(adapter, params)
             if failed_call is not None:
-                # The step fails, so its retries and error strategy apply;
-                # the answer is not passed on as the step's output.
+                # The step fails, so its error strategy applies, and its
+                # retries when running the call again can help; the answer
+                # is not passed on as the step's output.
                 return NodeResult(
                     node_id=node.id,
                     status=NodeStatus.FAILED,
                     error=_bounded_error(failed_call),
                     duration_ms=_ms_since(t0),
+                    no_retry=approved or not retryable,
                 )
             await _store_output(node, store, output)
 
@@ -1779,6 +1801,7 @@ class ConnectorExecutor:
                 status=NodeStatus.FAILED,
                 error=f"Connector error: {exc}",
                 duration_ms=_ms_since(t0),
+                no_retry=approved,
             )
 class HumanInterventionExecutor:
     """Stop the run until a human has approved.
@@ -2216,7 +2239,9 @@ class MCPExecutor:
                 outcome = await target_tool.call(**params)
                 if outcome.is_error:
                     # The server answered that the call failed: the step
-                    # fails, so its retries and error strategy apply.
+                    # fails and its error strategy applies. It is not
+                    # retried: the tool ran and answered, and may have done
+                    # something (a transport error, raised below, is).
                     return NodeResult(
                         node_id=node.id,
                         status=NodeStatus.FAILED,
@@ -2224,6 +2249,7 @@ class MCPExecutor:
                             f"MCP tool '{tool_name}' returned an error: {outcome.error_text}"
                         ),
                         duration_ms=_ms_since(t0),
+                        no_retry=True,
                     )
                 output = outcome.text
             else:
