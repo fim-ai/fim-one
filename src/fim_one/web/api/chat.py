@@ -1579,8 +1579,7 @@ async def _admit_turn(
         await _validate_conversation_ownership(conversation_id, principal.user_id)
     # A place among the user's turns at once, held from before the turn's
     # first model call until ``_turn_response`` admits it.
-    await chat_turns.reserve_turn(principal.user_id)
-    _held_place.set(principal.user_id)
+    _held_place.set(await chat_turns.reserve_turn(principal.user_id))
     try:
         quota, agent_cfg = await asyncio.gather(
             check_quota(principal),
@@ -1596,7 +1595,7 @@ async def _admit_turn(
     return agent_cfg, quota
 
 
-# The user a place among their turns at once is held for, from
+# The place among a user's turns at once that this request holds, from
 # ``_admit_turn`` until ``_turn_response`` admits the turn or the request
 # fails before that (``chat_turns.reserve_turn``).
 _held_place: contextvars.ContextVar[str | None] = contextvars.ContextVar(
@@ -1606,10 +1605,10 @@ _held_place: contextvars.ContextVar[str | None] = contextvars.ContextVar(
 
 def _give_up_place() -> None:
     """Give back the place this request holds, if it holds one."""
-    user_id = _held_place.get()
-    if user_id is not None:
+    held = _held_place.get()
+    if held is not None:
         _held_place.set(None)
-        chat_turns.release_reserved_turn(user_id)
+        chat_turns.release_reserved_turn(held)
 
 
 def _quota_stopped_analysis() -> AnalysisResult:

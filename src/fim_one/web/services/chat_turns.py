@@ -339,12 +339,12 @@ async def _lock_admission(db: Any, conversation_id: str, user_id: str | None) ->
 _UNRECORDED: dict[str, int] = {}
 
 
-def unrecorded_turns(user_id: str) -> int:
-    """This process's running turns of *user_id* that have no record."""
-    return _UNRECORDED.get(user_id, 0)
+def unrecorded_turns(key: str) -> int:
+    """This process's running turns of a user (or pool) that have no record."""
+    return _UNRECORDED.get(key, 0)
 
 
-def _too_many_turns(running: int) -> AppError:
+def _too_many_turns(running: int, limit: int) -> AppError:
     return AppError(
         "too_many_concurrent_turns",
         status_code=429,
@@ -352,13 +352,55 @@ def _too_many_turns(running: int) -> AppError:
             f"{running} of your turns are already running. Wait for one to "
             "finish or stop one."
         ),
-        detail_args={"limit": MAX_TURNS_PER_USER},
+        detail_args={"limit": limit},
         headers={"Retry-After": "5"},
     )
 
 
-async def _recorded_turns(user_id: str) -> int:
-    """The running turns of *user_id* that have a record, in any process.
+@dataclass(frozen=True)
+class _TurnPool:
+    """The accounts whose turns are counted together, and how many may run at once.
+
+    A person's turns are their own account's, at most
+    :data:`MAX_TURNS_PER_USER`. Organization tokens act through accounts
+    of their own and spend the quota of the member who created them: the
+    tokens one member created are counted together, across organizations,
+    and run at most as many turns at once as one organization's tokens may
+    (``ORG_TOKEN_ORG_CONCURRENCY``), so creating tokens or organizations
+    does not add turns running against the same quota.
+    """
+
+    key: str
+    accounts: tuple[str, ...]
+    limit: int
+
+
+async def _turn_pool(user_id: str) -> _TurnPool:
+    own = _TurnPool(user_id, (user_id,), MAX_TURNS_PER_USER)
+    if MAX_TURNS_PER_USER <= 0:
+        return own
+    try:
+        from fim_one.db import create_session
+        from fim_one.web.org_tokens import instance_limits
+        from fim_one.web.services.quota_backend import org_token_pool
+
+        async with create_session() as db:
+            found = await org_token_pool(db, user_id)
+        if found is None:
+            return own
+        creator_id, accounts = found
+        return _TurnPool(
+            f"org-tokens-of:{creator_id}", tuple(accounts), instance_limits().org_concurrency
+        )
+    except Exception:
+        if cancel_requested():
+            raise
+        logger.warning("Turn pool of user %s could not be read", user_id, exc_info=True)
+        return own
+
+
+async def _recorded_turns(accounts: tuple[str, ...]) -> int:
+    """The running turns of *accounts* that have a record, in any process.
 
     Records whose process is gone do not count. ``0`` when they cannot be
     read: the count then rests on what this process knows.
@@ -376,7 +418,7 @@ async def _recorded_turns(user_id: str) -> int:
                         select(func.count())
                         .select_from(ChatTurnRun)
                         .where(
-                            ChatTurnRun.user_id == user_id,
+                            ChatTurnRun.user_id.in_(accounts),
                             ChatTurnRun.status == STATUS_RUNNING,
                             func.coalesce(ChatTurnRun.heartbeat_at, ChatTurnRun.started_at)
                             >= db_seconds_ago(_dialect(db), STALE_SECONDS),
@@ -387,7 +429,7 @@ async def _recorded_turns(user_id: str) -> int:
     except Exception:
         if cancel_requested():
             raise
-        logger.warning("Running turns of user %s could not be counted", user_id, exc_info=True)
+        logger.warning("Running turns of %s could not be counted", accounts, exc_info=True)
         return 0
 
 
@@ -400,61 +442,67 @@ _RESERVED: dict[str, list[float]] = {}
 RESERVED_SECONDS = 60.0
 
 
-def _reserved_turns(user_id: str) -> int:
-    stamps = _RESERVED.get(user_id)
+def _reserved_turns(key: str) -> int:
+    stamps = _RESERVED.get(key)
     if not stamps:
         return 0
     horizon = time.monotonic() - RESERVED_SECONDS
     stamps[:] = [stamp for stamp in stamps if stamp > horizon]
     if not stamps:
-        del _RESERVED[user_id]
+        del _RESERVED[key]
     return len(stamps)
 
 
-async def reserve_turn(user_id: str) -> None:
+async def reserve_turn(user_id: str) -> str | None:
     """Hold a place for a turn of *user_id* that is about to be prepared.
 
     Called by the chat endpoints before the turn's first model call.
-    Refuses with 429 ``too_many_concurrent_turns`` when the user's running
-    turns (recorded, in any process; unrecorded and reserved, in this one)
-    already number :data:`MAX_TURNS_PER_USER`. The place is given up with
-    :func:`release_reserved_turn`: when the turn is admitted
-    (:func:`open_turn`, :func:`claim_unrecorded_turn`) or refused.
+    Refuses with 429 ``too_many_concurrent_turns`` when the running turns
+    of the user's pool (:class:`_TurnPool`; recorded ones in any process,
+    unrecorded and reserved ones in this one) already number its limit.
+    Returns what :func:`release_reserved_turn` gives the place up with:
+    when the turn is admitted (:func:`open_turn`,
+    :func:`claim_unrecorded_turn`) or refused. ``None``: nothing is held.
     """
     if MAX_TURNS_PER_USER <= 0:
-        return
-    recorded = await _recorded_turns(user_id)
+        return None
+    pool = await _turn_pool(user_id)
+    recorded = await _recorded_turns(pool.accounts)
     # No wait between this count and the reservation: one step in this process.
-    running = recorded + unrecorded_turns(user_id) + _reserved_turns(user_id)
-    if running >= MAX_TURNS_PER_USER:
-        raise _too_many_turns(running)
-    _RESERVED.setdefault(user_id, []).append(time.monotonic())
+    running = recorded + unrecorded_turns(pool.key) + _reserved_turns(pool.key)
+    if running >= pool.limit:
+        raise _too_many_turns(running, pool.limit)
+    _RESERVED.setdefault(pool.key, []).append(time.monotonic())
+    return pool.key
 
 
-def release_reserved_turn(user_id: str) -> None:
+def release_reserved_turn(key: str | None) -> None:
     """Give up one place held with :func:`reserve_turn` (none held: nothing)."""
-    stamps = _RESERVED.get(user_id)
-    if stamps:
+    stamps = _RESERVED.get(key) if key is not None else None
+    if stamps and key is not None:
         stamps.pop(0)
         if not stamps:
-            del _RESERVED[user_id]
+            del _RESERVED[key]
 
 
 async def claim_unrecorded_turn(user_id: str) -> Callable[[], None]:
     """Count a turn that has no record against the user's limit of turns at once.
 
-    Refuses with 429 ``too_many_concurrent_turns`` past
-    :data:`MAX_TURNS_PER_USER`, counting the user's recorded turns and the
-    places held for turns being prepared as well. Returns what releases
-    the claim; calling it twice releases once.
+    Refuses with 429 ``too_many_concurrent_turns`` past the limit of the
+    user's pool, counting its recorded turns and the places held for
+    turns being prepared as well. Returns what releases the claim; calling
+    it twice releases once.
     """
+    key = user_id
     if MAX_TURNS_PER_USER > 0:
-        recorded = await _recorded_turns(user_id)
+        pool = await _turn_pool(user_id)
+        key = pool.key
+        recorded = await _recorded_turns(pool.accounts)
         # No wait between this check and the claim: one step in this process.
-        running = recorded + unrecorded_turns(user_id) + _reserved_turns(user_id)
-        if running >= MAX_TURNS_PER_USER:
-            raise _too_many_turns(running)
-    _UNRECORDED[user_id] = _UNRECORDED.get(user_id, 0) + 1
+        running = recorded + unrecorded_turns(key) + _reserved_turns(key)
+        if running >= pool.limit:
+            raise _too_many_turns(running, pool.limit)
+    _UNRECORDED[key] = _UNRECORDED.get(key, 0) + 1
     released = False
 
     def release() -> None:
@@ -462,11 +510,11 @@ async def claim_unrecorded_turn(user_id: str) -> Callable[[], None]:
         if released:
             return
         released = True
-        left = _UNRECORDED.get(user_id, 0) - 1
+        left = _UNRECORDED.get(key, 0) - 1
         if left > 0:
-            _UNRECORDED[user_id] = left
+            _UNRECORDED[key] = left
         else:
-            _UNRECORDED.pop(user_id, None)
+            _UNRECORDED.pop(key, None)
 
     return release
 
@@ -562,10 +610,13 @@ async def _admit(
     # Asked for through a published entry and tied to its connection: it
     # counts against the user's limit of such turns.
     invoked = entry is not None and not keep_running
+    # Whose turns this one is counted with (its user's; for an organization
+    # token, those of every token its creator made).
+    pool = await _turn_pool(user_id)
     try:
         for attempt in range(2):
             async with create_session() as db:
-                await _lock_admission(db, conversation_id, user_id)
+                await _lock_admission(db, conversation_id, pool.key)
                 if MAX_TURNS_PER_USER > 0:
                     # Every kind of turn. Records whose process is gone do
                     # not count: the sweep has yet to close them.
@@ -574,17 +625,17 @@ async def _admit(
                             select(func.count())
                             .select_from(ChatTurnRun)
                             .where(
-                                ChatTurnRun.user_id == user_id,
+                                ChatTurnRun.user_id.in_(pool.accounts),
                                 ChatTurnRun.status == STATUS_RUNNING,
                                 func.coalesce(ChatTurnRun.heartbeat_at, ChatTurnRun.started_at)
                                 >= db_seconds_ago(_dialect(db), STALE_SECONDS),
                             )
                         )
                     ).scalar_one()
-                    running += unrecorded_turns(user_id) + _reserved_turns(user_id)
-                    if running >= MAX_TURNS_PER_USER:
+                    running += unrecorded_turns(pool.key) + _reserved_turns(pool.key)
+                    if running >= pool.limit:
                         await db.rollback()
-                        raise _too_many_turns(running)
+                        raise _too_many_turns(running, pool.limit)
                 if invoked:
                     # Records whose process is gone do not count: the sweep
                     # has yet to close them.

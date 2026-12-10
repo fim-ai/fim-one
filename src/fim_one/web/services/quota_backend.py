@@ -26,6 +26,7 @@ __all__ = [
     "WebQuotaBackend",
     "next_month_reset",
     "org_token_accounts_of",
+    "org_token_pool",
     "reset_at",
     "unentitled",
     "usage_and_cap",
@@ -101,6 +102,33 @@ async def org_token_accounts_of(session: AsyncSession, creator_id: str) -> list[
             accounts.add(account)
     accounts.discard(creator_id)
     return sorted(accounts)
+
+
+async def org_token_pool(session: AsyncSession, account_id: str) -> tuple[str, list[str]] | None:
+    """For the account of an organization token: its creator, and the
+    accounts of every live token that member created (this one included).
+
+    ``None`` for any other account and for a token whose creator was
+    deleted. These accounts spend one quota, so what is limited per payer
+    (the turns running at once) is counted over all of them.
+    """
+    from sqlalchemy import select
+
+    from fim_one.db.models.org_token import OrgToken
+
+    creator_id = (
+        await session.execute(
+            select(OrgToken.created_by).where(OrgToken.service_user_id == account_id)
+        )
+    ).scalar_one_or_none()
+    if not creator_id:
+        return None
+    accounts = (
+        await session.execute(
+            select(OrgToken.service_user_id).where(OrgToken.created_by == creator_id)
+        )
+    ).scalars()
+    return str(creator_id), sorted({account_id, *accounts})
 
 
 @dataclass(frozen=True)

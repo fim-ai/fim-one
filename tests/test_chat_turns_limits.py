@@ -1011,3 +1011,61 @@ class TestTurnsOfOneUserAtOnce:
         await chat_turns.reserve_turn(alice.id)
         chat_turns.release_reserved_turn(alice.id)
         assert chat_turns._RESERVED == {}
+
+
+class TestTurnsOfOneMembersTokens:
+    """Organization tokens spend their creator's quota: the tokens one
+    member created are counted together, whatever organization they are in."""
+
+    async def _token_account(self, usage: Usage, creator: User, org_id: str, name: str) -> User:
+        from fim_one.db.models.org_token import OrgToken
+
+        account = await usage.user(name)
+        await usage.add(
+            OrgToken(
+                org_id=org_id,
+                name=name,
+                key_prefix=name[:8],
+                key_hash=name * 4,
+                service_user_id=account.id,
+                agent_ids=[],
+                created_by=creator.id,
+            )
+        )
+        return account
+
+    async def test_tokens_in_two_organizations_share_one_limit(
+        self, usage: Usage, alice: User, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("ORG_TOKEN_ORG_CONCURRENCY", "3")
+        bob = await usage.user("bob")
+        first_org = await usage.org("first", alice)
+        second_org = await usage.org("second", alice)
+        accounts = [
+            await self._token_account(usage, alice, first_org.id, "tok-a"),
+            await self._token_account(usage, alice, second_org.id, "tok-b"),
+        ]
+        theirs = await self._token_account(usage, bob, second_org.id, "tok-c")
+
+        async def open_for(account: User, turn_id: str) -> Any:
+            return await chat_turns.open_turn(
+                conversation_id=(await usage.conversation(account)).id,
+                user_id=account.id,
+                mode="react",
+                keep_running=False,
+                turn_id=turn_id,
+            )
+
+        handles = [await open_for(accounts[i % 2], f"pool-{i}") for i in range(3)]
+        assert all(isinstance(h, chat_turns.TurnHandle) for h in handles)
+        for account in accounts:
+            with pytest.raises(chat_turns.AppError) as refused:
+                await open_for(account, f"over-{account.username}")
+            assert refused.value.error_code == "too_many_concurrent_turns"
+            with pytest.raises(chat_turns.AppError):
+                await chat_turns.reserve_turn(account.id)
+        # The creator's own turns, and another member's tokens, are counted apart.
+        others = [await open_for(alice, "own"), await open_for(theirs, "theirs")]
+        assert all(isinstance(h, chat_turns.TurnHandle) for h in others)
+        for handle in [*handles, *others]:
+            await chat_turns.close_turn(handle)
