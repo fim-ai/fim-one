@@ -43,6 +43,7 @@ __all__ = [
     "estimate_tokens",
     "estimated_usage",
     "report_usage",
+    "scope_budget_spent",
     "set_strict_metering",
     "unattributed_tokens",
 ]
@@ -257,6 +258,8 @@ class UsageMeter:
         self._pending: dict[tuple[str | None, bool], ModelUsage] = {}
         self._total = 0
         self._in_flight = 0
+        # Tokens this scope may consume; ``None`` is no limit.
+        self._budget: int | None = None
         # Called (outside the lock) after every ``add``; ``core.usage.meter``
         # uses it to store usage that arrives once the scope has ended.
         self.on_add: Callable[[], None] | None = None
@@ -309,6 +312,27 @@ class UsageMeter:
         with self._lock:
             return self._in_flight
 
+    def set_budget(self, tokens: int | None) -> None:
+        """Limit the scope to *tokens* (``None`` lifts the limit).
+
+        The entry point sets it to what was left of the payer's quota when
+        the scope was admitted. Nothing here refuses a call: the loops that
+        make model calls ask :func:`scope_budget_spent` before each round.
+        """
+        with self._lock:
+            self._budget = None if tokens is None else max(int(tokens), 0)
+
+    def budget(self) -> int | None:
+        """The limit set with :meth:`set_budget`, if any."""
+        with self._lock:
+            return self._budget
+
+    def over_budget(self) -> bool:
+        """Whether the scope has consumed its budget: what was reported plus
+        the estimate of the streams in flight. Never with no budget set."""
+        with self._lock:
+            return self._budget is not None and self._total + self._in_flight >= self._budget
+
     def drain(self) -> list[ModelUsage]:
         """Take what was reported since the last drain, one item per model."""
         with self._lock:
@@ -324,6 +348,19 @@ current_meter: contextvars.ContextVar[UsageMeter | None] = contextvars.ContextVa
     "fim_one_usage_meter",
     default=None,
 )
+
+
+def scope_budget_spent() -> bool:
+    """Whether the scope being served has a token budget and has used it up.
+
+    Asked by whatever makes model calls in a loop (an agent's tool loop, a
+    plan's executor) before it starts another round, so that a scope
+    consumes at most its budget plus the calls already under way. A
+    delegated agent and a plan's step agents report to the meter of the
+    turn they belong to, and so share its budget.
+    """
+    meter = current_meter.get()
+    return meter is not None and meter.over_budget()
 
 
 class UnmeteredUsageError(RuntimeError):

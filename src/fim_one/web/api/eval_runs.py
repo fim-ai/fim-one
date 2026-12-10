@@ -198,6 +198,9 @@ async def _execute_eval_run(
     """
     async with metered(usage_scope) as opened:
         quota = await _quota_at_start(usage_scope.user_id)
+        # A case's agent stops calling the model once the run has consumed
+        # what was left; the check between cases then starts no further one.
+        opened.limit(quota.remaining if quota is not None else None)
 
         def _over_quota() -> bool:
             # The chat turn's arithmetic: what the user had used when the run
