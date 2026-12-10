@@ -20,15 +20,16 @@ import bcrypt
 import jwt
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select, update as sa_update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.core.assembly.principal import AuthMethod
 from fim_one.core.audit.context import request_auth
-from fim_one.db import create_session, get_session
+from fim_one.db import get_session
 
 from fim_one.db.models.api_key import ApiKey
 from fim_one.db.models.user import User
+from fim_one.web import api_key_usage
 from fim_one.web.api_key_scopes import enforce_api_key_scopes, parse_scopes
 from fim_one.db.engine import end_read
 from fim_one.web.org_tokens import (
@@ -408,31 +409,13 @@ async def _authenticate_api_key(
             detail="Account disabled",
         )
 
-    # Update usage stats in an INDEPENDENT, self-committing session.
-    #
-    # The request session (``db``) is yielded by ``get_session`` under an
-    # ``async with`` that only *closes* — i.e. rolls back uncommitted work — on
-    # exit; there is no request-end auto-commit. Issuing the increment on ``db``
-    # therefore only persists when the endpoint handler happens to commit for
-    # its own reasons. Every read-only API-key endpoint (dashboard, files,
-    # models, exports, …) never commits, so the counter was silently rolled
-    # back on each call. Committing on a separate session also decouples usage
-    # tracking from request success: a later failure in the handler must not
-    # roll back the "this key was used" fact. Best-effort — a stats write
-    # failure must never break authentication.
-    stats_session = create_session()
-    try:
-        await stats_session.execute(
-            sa_update(ApiKey)
-            .where(ApiKey.id == api_key.id)
-            .values(last_used_at=datetime.now(UTC), total_requests=ApiKey.total_requests + 1)
-        )
-        await stats_session.commit()
-    except Exception:  # noqa: BLE001 — usage stats are non-critical
-        await stats_session.rollback()
-        logger.warning("Failed to record API key usage stats", exc_info=True)
-    finally:
-        await stats_session.close()
+    # Usage stats are only counted in memory here; a background loop writes
+    # them (``api_key_usage``). Writing inline on a second session made every
+    # API-key request need two pooled connections at once, which stalls all of
+    # them once in-flight requests exceed the pool. Writing on ``db`` is not an
+    # option either: ``get_session`` only closes (rolls back) on exit, so
+    # read-only endpoints would lose the increment.
+    api_key_usage.record(api_key.id)
 
     # For the audit record of whatever this request goes on to do: the key
     # is named by its row id, never by its value.

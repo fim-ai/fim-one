@@ -1097,15 +1097,14 @@ class TestBindRequiresFullSession:
         user = await _seed_user(session, "ticket-key@example.com")
         await _seed_api_key(session, user, "fim_ticket_probe_key")
         app = _bind_app(session)
-        # API-key auth records usage stats on its own session; stub it out.
-        with patch("fim_one.web.auth.create_session", return_value=AsyncMock()):
-            async with httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=app), base_url="http://api.test"
-            ) as client:
-                resp = await client.post(
-                    "/api/auth/oauth/bind-ticket",
-                    headers={"Authorization": "Bearer fim_ticket_probe_key"},
-                )
+        # API-key auth only counts usage in memory, so nothing needs stubbing.
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://api.test"
+        ) as client:
+            resp = await client.post(
+                "/api/auth/oauth/bind-ticket",
+                headers={"Authorization": "Bearer fim_ticket_probe_key"},
+            )
         assert resp.status_code == 403
         assert resp.json()["error_code"] == "session_required"
 
