@@ -145,6 +145,26 @@ const TYPE_LABEL: Record<IdentityProviderType, "typeOidc" | "typeCas" | "typeLda
   ldap: "typeLdap",
 }
 
+/**
+ * Whether *url* is plain http to a host other than this machine. The server
+ * refuses such an OIDC or CAS address because it does not use https (http is
+ * accepted for localhost and loopback addresses only), under the same error
+ * code as an address it refuses for where it points; this tells the two apart.
+ */
+export function plainHttpOffThisMachine(url: string): boolean {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return false
+  }
+  if (parsed.protocol !== "http:") return false
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, "").replace(/^\[|\]$/g, "")
+  if (host === "localhost" || host.endsWith(".localhost")) return false
+  if (/^127\.\d+\.\d+\.\d+$/.test(host) || host === "::1") return false
+  return true
+}
+
 interface FormState {
   name: string
   type: IdentityProviderType
@@ -305,7 +325,9 @@ function ProviderFormDialog({
               ? t("configInvalid")
               : form.type === "ldap"
                 ? t("urlBlockedLdap")
-                : t("urlBlocked"),
+                : plainHttpOffThisMachine(config[field] ?? "")
+                  ? t("urlInsecure")
+                  : t("urlBlocked"),
         })
       } else if (
         err instanceof ApiError &&
