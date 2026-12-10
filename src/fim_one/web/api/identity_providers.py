@@ -21,6 +21,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import logging
 import os
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -54,7 +55,15 @@ from fim_one.web.exceptions import AppError
 from fim_one.web.schemas.common import ApiResponse
 from fim_one.web.services.identity import end_provider_access
 from fim_one.web import sso_ldap
-from fim_one.web.sso import SSOError, cas_probe, check_provider_url, oidc_discover
+from fim_one.web.sso import (
+    SSOError,
+    cas_probe,
+    check_provider_url,
+    insecure_transport,
+    oidc_discover,
+)
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/identity-providers", tags=["identity-providers"])
 
@@ -323,6 +332,49 @@ async def _lock_provider_org(db: AsyncSession, provider: IdentityProvider) -> No
         from fim_one.web.api.org_structure import _lock_org
 
         await _lock_org(db, provider.org_id)
+
+
+async def warn_on_insecure_provider_addresses(db: AsyncSession) -> list[str]:
+    """Log the stored OIDC and CAS providers whose address sign-in refuses.
+
+    A provider saved before addresses had to be https still loads, and
+    every sign-in through it is refused (:func:`fim_one.web.sso.insecure_transport`).
+    The accounts it holds have no other way in, so the operator is told
+    which providers to change: one warning naming each provider's id, name
+    and organization. Called once at app startup; logging only, never
+    raises. Returns the ids it named.
+    """
+    try:
+        rows = (
+            await db.execute(
+                select(IdentityProvider)
+                .where(IdentityProvider.provider_type.in_(("oidc", "cas")))
+                .order_by(IdentityProvider.created_at.asc(), IdentityProvider.id.asc())
+            )
+        ).scalars()
+        refused: list[IdentityProvider] = []
+        for provider in rows:
+            config = provider.config or {}
+            key = "issuer" if provider.provider_type == "oidc" else "server_url"
+            if insecure_transport(str(config.get(key) or "")) is not None:
+                refused.append(provider)
+        if refused:
+            logger.warning(
+                "%d identity provider(s) are stored with an address that does not use "
+                "https; sign-in through them is refused until the address is changed "
+                "under Admin, Identity Providers: %s",
+                len(refused),
+                "; ".join(
+                    f"id={p.id} name={p.name!r} type={p.provider_type} "
+                    f"org={p.org_id or 'instance-wide'}"
+                    + ("" if p.is_active else " (switched off)")
+                    for p in refused
+                ),
+            )
+        return [p.id for p in refused]
+    except Exception:
+        logger.exception("Identity provider address check failed (non-fatal)")
+        return []
 
 
 def require_ldap_client() -> None:
