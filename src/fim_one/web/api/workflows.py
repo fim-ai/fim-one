@@ -3180,17 +3180,23 @@ async def cancel_workflow_run(
     # process (which stops it when it sees the record). Whoever stores the
     # run as cancelled records workflow.run_cancelled with who asked.
     by = audit.actor_of(current_user)
+    # Closing a stored run writes on sessions of its own: this one gives its
+    # connection back first, so the request never waits for a second
+    # connection while holding one.
+    await release_session(db)
     if service.cancel_run(run_id, by=by) or await service.cancel_stored_run(run_id, by=by):
         return ApiResponse(data={"cancelled": True, "run_id": run_id})
 
     # Nothing was cancelled: the run had ended by the time the cancel got
     # to it (it may have been continued and finished in that moment).
-    await db.refresh(run)
+    status = (
+        await db.execute(select(WorkflowRun.status).where(WorkflowRun.id == run_id))
+    ).scalar_one_or_none() or run.status
     raise AppError(
         "workflow_run_already_finished",
         status_code=409,
-        detail=f"The run has already ended ({run.status}); there is nothing to cancel.",
-        detail_args={"status": run.status},
+        detail=f"The run has already ended ({status}); there is nothing to cancel.",
+        detail_args={"status": status},
     )
 
 

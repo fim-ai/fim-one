@@ -12,6 +12,7 @@ config singleton (``settings.reset()`` after env mutation).
 
 from __future__ import annotations
 
+import threading
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -328,8 +329,13 @@ async def test_checkout_creates_customer_and_returns_url(
     assert resp.status_code == 200
     assert resp.json()["url"] == "https://checkout.stripe.com/c/test"
     customer_create.assert_called_once()
+    # Stripe answers a second request of the same user with the same customer.
+    assert customer_create.call_args.kwargs["idempotency_key"] == (
+        f"fim-customer-{regular_user.id}"
+    )
     session_create.assert_called_once()
     kwargs = session_create.call_args.kwargs
+    assert kwargs["customer"] == "cus_alice"
     assert kwargs["mode"] == "subscription"
     assert kwargs["line_items"] == [
         {"price": pro_plan.stripe_price_id, "quantity": 1}
@@ -438,3 +444,101 @@ async def test_portal_returns_url_when_customer_exists(
         customer="cus_alice",
         return_url="http://localhost:3000/settings?tab=billing",
     )
+
+
+# ---------------------------------------------------------------------------
+# The calls to Stripe hold no connection and do not stop the event loop
+# ---------------------------------------------------------------------------
+
+
+class _Seen:
+    """Where each call to Stripe was made from."""
+
+    def __init__(self, db_session: AsyncSession) -> None:
+        self._db = db_session
+        self.calls: list[tuple[str, bool, bool]] = []
+
+    def stub(self, name: str, answer: object) -> MagicMock:
+        def _call(**_kwargs: object) -> object:
+            self.calls.append(
+                (
+                    name,
+                    # A session in a transaction is holding its connection.
+                    self._db.in_transaction(),
+                    threading.current_thread() is threading.main_thread(),
+                )
+            )
+            return answer
+
+        return MagicMock(side_effect=_call)
+
+
+@pytest.mark.asyncio
+async def test_checkout_calls_stripe_off_the_loop_with_no_connection_held(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    regular_user: User,
+    pro_plan: BillingPlan,
+) -> None:
+    seen = _Seen(db_session)
+    fake_stripe = SimpleNamespace(
+        Customer=SimpleNamespace(create=seen.stub("customer", SimpleNamespace(id="cus_alice"))),
+        checkout=SimpleNamespace(
+            Session=SimpleNamespace(
+                create=seen.stub("checkout", SimpleNamespace(url="https://checkout.stripe.com/c/x"))
+            )
+        ),
+    )
+    with patch("fim_one.web.api.billing.get_stripe", return_value=fake_stripe):
+        resp = await client.post(
+            "/api/billing/checkout",
+            headers=_auth_headers(regular_user),
+            json={"plan_slug": "pro"},
+        )
+    assert resp.status_code == 200
+    assert seen.calls == [("customer", False, False), ("checkout", False, False)]
+    await db_session.refresh(regular_user)
+    assert regular_user.stripe_customer_id == "cus_alice"
+
+
+@pytest.mark.asyncio
+async def test_portal_calls_stripe_off_the_loop_with_no_connection_held(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    regular_user: User,
+) -> None:
+    regular_user.stripe_customer_id = "cus_alice"
+    await db_session.commit()
+    seen = _Seen(db_session)
+    fake_stripe = SimpleNamespace(
+        billing_portal=SimpleNamespace(
+            Session=SimpleNamespace(
+                create=seen.stub("portal", SimpleNamespace(url="https://billing.stripe.com/p/x"))
+            )
+        ),
+    )
+    with patch("fim_one.web.api.billing.get_stripe", return_value=fake_stripe):
+        resp = await client.post("/api/billing/portal", headers=_auth_headers(regular_user))
+    assert resp.status_code == 200
+    assert seen.calls == [("portal", False, False)]
+
+
+@pytest.mark.asyncio
+async def test_a_stripe_error_at_checkout_is_answered_as_before(
+    client: AsyncClient,
+    regular_user: User,
+    pro_plan: BillingPlan,
+) -> None:
+    class _Refused(Exception):
+        pass
+
+    fake_stripe = SimpleNamespace(
+        Customer=SimpleNamespace(create=MagicMock(side_effect=_Refused("card_declined"))),
+    )
+    with patch("fim_one.web.api.billing.get_stripe", return_value=fake_stripe):
+        with pytest.raises(_Refused):
+            await client.post(
+                "/api/billing/checkout",
+                headers=_auth_headers(regular_user),
+                json={"plan_slug": "pro"},
+            )

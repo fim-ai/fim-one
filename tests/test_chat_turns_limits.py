@@ -1008,8 +1008,28 @@ class TestTurnsOfOneUserAtOnce:
         with pytest.raises(chat_turns.AppError):
             await chat_turns.reserve_turn(alice.id)
         monkeypatch.setattr(chat_turns, "RESERVED_SECONDS", 0.0)
-        await chat_turns.reserve_turn(alice.id)
-        chat_turns.release_reserved_turn(alice.id)
+        place = await chat_turns.reserve_turn(alice.id)
+        chat_turns.release_reserved_turn(place)
+        assert chat_turns._RESERVED == {}
+
+    async def test_a_late_release_gives_up_its_own_place_and_no_other(
+        self, usage: Usage, alice: User, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(chat_turns, "MAX_TURNS_PER_USER", 1)
+        slow = await chat_turns.reserve_turn(alice.id)
+        assert slow is not None
+        # Its preparation took longer than a place is kept: forgotten.
+        slow.at -= chat_turns.RESERVED_SECONDS + 1
+        other = await chat_turns.reserve_turn(alice.id)
+        assert other is not None
+        # The slow request ends at last and gives back what it held.
+        chat_turns.release_reserved_turn(slow)
+        # The other request's place is still held: no third turn gets in.
+        assert chat_turns._RESERVED[other.key] == [other]
+        with pytest.raises(chat_turns.AppError):
+            await chat_turns.reserve_turn(alice.id)
+        chat_turns.release_reserved_turn(other)
+        chat_turns.release_reserved_turn(other)
         assert chat_turns._RESERVED == {}
 
 

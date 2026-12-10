@@ -589,6 +589,7 @@ class TestARunThatIsRefused:
         assert answer.json()["error_code"] == "blueprint_empty"
 
 
+@pytest.mark.usefixtures("nested_checkouts")
 class TestARunThatIsCancelled:
     async def _waiting_run(self, world: World, owner: User, org: Any = None) -> None:
         await _workflow(world, owner, org_id=org.id if org else None)
@@ -834,6 +835,7 @@ class TestARunThePlatformCloses:
         assert await world.events("workflow.run_closed") == []
 
 
+@pytest.mark.usefixtures("nested_checkouts")
 class TestACancelIsRecordedWhenTheRunEndsCancelled:
     """Review F1: the record is written where the run is stored as
     cancelled, once, with who asked. Asking again, or asking a run that
@@ -1276,6 +1278,7 @@ class TestAContinuationCancelledWhileReadmittedIsNotFailed:
         assert await world.events("workflow.run_closed") == []
 
 
+@pytest.mark.usefixtures("nested_checkouts")
 class TestTheFirstCancellerIsRecorded:
     """Recheck R3. Two people cancel the same executing run (its runner and
     the workflow's author, in one server process): the record names the

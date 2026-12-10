@@ -29,6 +29,10 @@ from fim_one.web import alerts
 from fim_one.web.alerts import sign
 from tests.audit.harness import World, backends, world  # noqa: F401
 
+# No request of these holds one connection while it asks for another (tests/pool_guard.py).
+pytestmark = pytest.mark.usefixtures("nested_checkouts")
+
+
 PLAIN = {
     "schema_version": 2,
     "nodes": [

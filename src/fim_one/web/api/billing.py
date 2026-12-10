@@ -16,13 +16,14 @@ service stays bootable without Stripe credentials.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from fim_one.db import get_session
+from fim_one.db import end_read, get_session
 from fim_one.web.auth import get_current_user
 from fim_one.web.config import settings
 from fim_one.db.models import BillingPlan, Subscription, User
@@ -186,34 +187,57 @@ async def create_checkout(
         )
 
     stripe = get_stripe()
+    price_id, plan_slug, plan_id = plan.stripe_price_id, plan.slug, plan.id
+    # The calls to Stripe below take as long as Stripe takes. They are made
+    # with the session's connection given back (the user stays attached,
+    # for the write that follows) and on a worker thread: the client is
+    # synchronous and would stop every other request of this process.
+    await end_read(db)
 
     # Lazily create the Stripe Customer the first time a user hits
     # checkout. We persist immediately so the next call (or a webhook
     # arriving before the user finishes the redirect) can find them.
+    #
+    # Two checkouts of one user can get here together (a double click, two
+    # tabs, two server processes). They must end with one customer:
+    # - the idempotency key makes Stripe answer both with the same customer;
+    # - the id is stored only where none is stored yet, and the one that is
+    #   stored is read back and used, so requests that were given different
+    #   customers all the same (the key is kept by Stripe for a day) still
+    #   open their checkout for the same one.
     if not user.stripe_customer_id:
-        customer = stripe.Customer.create(
+        customer = await asyncio.to_thread(
+            stripe.Customer.create,
             email=user.email,
             metadata={"user_id": user.id},
+            idempotency_key=f"fim-customer-{user.id}",
         )
-        user.stripe_customer_id = customer.id
+        await db.execute(
+            update(User)
+            .where(User.id == user.id, User.stripe_customer_id.is_(None))
+            .values(stripe_customer_id=customer.id)
+            .execution_options(synchronize_session=False)
+        )
         await db.commit()
         await db.refresh(user)
+        await end_read(db)
 
     # ``STRIPE_BILLING_RETURN_URL`` may already carry a query string
     # (e.g. ``…/settings?tab=billing``), so use the right separator.
     return_url = settings.STRIPE_BILLING_RETURN_URL
     sep = "&" if "?" in return_url else "?"
-    session = stripe.checkout.Session.create(
+    session = await asyncio.to_thread(
+        stripe.checkout.Session.create,
         customer=user.stripe_customer_id,
         mode="subscription",
-        line_items=[{"price": plan.stripe_price_id, "quantity": 1}],
+        line_items=[{"price": price_id, "quantity": 1}],
         # Include the plan slug so the success page can greet the user
         # with the plan they just subscribed to without waiting for the
         # webhook + /api/billing/subscription round-trip.
-        success_url=f"{return_url}{sep}status=success&plan={plan.slug}",
+        success_url=f"{return_url}{sep}status=success&plan={plan_slug}",
         cancel_url=f"{return_url}{sep}status=cancel",
         client_reference_id=str(user.id),
-        metadata={"user_id": user.id, "plan_id": plan.id},
+        metadata={"user_id": user.id, "plan_id": plan_id},
     )
     url = getattr(session, "url", None)
     if not url:
@@ -247,7 +271,10 @@ async def create_portal(
         )
 
     stripe = get_stripe()
-    session = stripe.billing_portal.Session.create(
+    # No connection is held here (authentication gave it back, and this
+    # handler reads nothing); the synchronous client runs on a worker thread.
+    session = await asyncio.to_thread(
+        stripe.billing_portal.Session.create,
         customer=user.stripe_customer_id,
         return_url=settings.STRIPE_BILLING_RETURN_URL,
     )
