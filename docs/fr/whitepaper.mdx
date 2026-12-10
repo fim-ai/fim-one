@@ -118,13 +118,13 @@ FIM One n'est délibérément pas une iPaaS, et cette distinction n'est pas cosm
 
 ## 5. Trois modes de déploiement — un seul cœur d’agent
 
-Le même planificateur, la même mémoire et la même bibliothèque de connecteurs alimentent trois formes de produit distinctes. Le choix relève du déploiement, et non d’une bifurcation du code.
+Le même planificateur, la même mémoire et la même bibliothèque de connecteurs alimentent trois formes de produit distinctes. Le choix relève du déploiement, et non d’une séparation du code.
 
-**Autonome** — un portail autonome. L’acheteur souhaite une interface de chat s’appuyant sur une base de connaissances sélectionnée, un bac à sable de code ou un assistant généraliste. Aucun système hôte n’est impliqué. Convient aux services d’assistance informatique internes, à la productivité des équipes d’ingénierie et aux bases de connaissances du support client.
+**Standalone** — un portail autonome. L’acheteur souhaite une interface de chat au-dessus d’une base de connaissances sélectionnée, un bac à sable de code ou un assistant généraliste. Aucun système hôte n’est impliqué. Convient aux services d’assistance informatique internes, à la productivité des équipes d’ingénierie et aux bases de connaissances du support client.
 
-**Copilot** — l’agent intégré à un système hôte existant. Aujourd’hui, l’interface du système hôte appelle l’API FIM One ; une intégration iframe / widget prête à l’emploi, avec transmission de l’identité de l’utilisateur par le système hôte, est prévue. Convient à Finance Copilot dans SAP Fiori, à Sales Copilot dans Salesforce et à DevOps Copilot dans un portail interne pour développeurs.
+**Copilot** — l’agent intégré à un système hôte existant. La page hôte charge un script d’intégration qui ouvre le chat de l’agent dans un iframe, l’identité de l’utilisateur étant transmise par l’hôte sous la forme d’un token à durée de vie courte ; ou l’interface hôte appelle l’API FIM One. Convient à Finance Copilot dans SAP Fiori, Sales Copilot dans Salesforce et DevOps Copilot dans un portail de développement interne.
 
-**Hub** — la surface centrale d’orchestration. Chaque système connecté aboutit ici. Les utilisateurs posent des questions intersystèmes ; l’agent planifie et exécute des actions sur l’ensemble des systèmes. Convient à des demandes telles que « clôturer le premier trimestre pour toutes les entités de la région APAC », « trouver chaque client ayant manqué un renouvellement et rédiger un message de suivi » ou « rapprocher les paiements d’hier entre la passerelle et le grand livre ».
+**Hub** — la surface centrale d’orchestration. Chaque système connecté aboutit ici. Les utilisateurs posent des questions intersystèmes ; l’agent planifie et exécute des actions sur plusieurs systèmes. Convient à des demandes telles que « clôturer le T1 pour toutes les entités d’APAC », « trouver chaque client ayant manqué un renouvellement et rédiger une prise de contact » ou « rapprocher les paiements d’hier entre la passerelle et le grand livre ».
 
 ```mermaid
 flowchart LR

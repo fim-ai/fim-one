@@ -31,7 +31,7 @@ curl -H "Authorization: Bearer fim_your_api_key_here" \
 
 ### JWT 토큰 사용
 
-SSE 스트리밍 엔드포인트(`/api/react`, `/api/dag` 및 `/api/auto`)는 `Authorization` 헤더가 아닌 요청 본문에서 토큰을 읽습니다. 값은 JWT 액세스 토큰 또는 API 키일 수 있습니다.
+SSE 스트리밍 엔드포인트(`/api/react`, `/api/dag` 및 `/api/auto`)는 요청 본문(`token`)에서 토큰을 읽거나, 본문에 토큰이 없는 경우 `Authorization: Bearer` 헤더에서 토큰을 읽습니다. 값은 JWT 액세스 토큰 또는 API 키일 수 있습니다.
 
 ```json
 {
@@ -40,7 +40,7 @@ SSE 스트리밍 엔드포인트(`/api/react`, `/api/dag` 및 `/api/auto`)는 `A
 }
 ```
 
-자세한 설정 지침은 [인증](/api/authentication)을 참조하세요.
+자세한 설정 방법은 [인증](/api/authentication)을 참조하세요.
 
 ## 응답 형식
 
@@ -171,18 +171,20 @@ Authorization: Bearer <jwt>
 
 ## 게시된 에이전트 및 워크플로
 
-포털에서 사용할 수 있는 모든 에이전트와 워크플로(직접 만든 것, 조직 또는 부서와 공유된 것, 구독한 것 중 게시되고 활성화된 것)는 안정적인 엔드포인트를 통해 호출할 수 있습니다. 호출은 API 키 소유자의 권한으로 실행됩니다. 즉, 해당 소유자의 할당량과 사용 기록(항목 `api`), 포털 채팅과 동일한 동시성 제한이 적용됩니다. scope가 있는 키에는 `agents:invoke`가 필요합니다. 에이전트의 설정 페이지에서는 이러한 호출을 **액세스** 아래에서 확인할 수 있으며, 워크플로에서는 도구 모음 메뉴의 **API 및 MCP 액세스** 아래에서 확인할 수 있습니다.
+포털에서 사용할 수 있는 모든 에이전트와 워크플로(직접 만든 것, 조직 또는 부서와 공유된 것, 구독한 것 중 게시되고 활성화된 것)는 안정적인 엔드포인트를 통해 호출할 수 있습니다. 호출은 API 키 소유자의 권한으로 실행됩니다. 즉, 해당 소유자의 할당량과 사용량 기록(`api` 항목)을 사용하며, 포털 채팅과 동일한 동시성 제한이 적용됩니다. 스코프가 있는 키에는 `agents:invoke`가 필요합니다. 에이전트의 설정 페이지에서는 이러한 호출이 **액세스** 아래에 표시되고, 워크플로에서는 도구 모음 메뉴의 **API 및 MCP 액세스** 아래에 표시됩니다.
 
 | 엔드포인트 | 기능 |
 |----------|--------------|
-| `POST /api/v1/agents/{id}/invoke` | 한 턴을 실행하고 `{"run_id", "conversation_id", "status", "answer", "error_code", "usage"}`로 응답합니다. |
+| `POST /api/v1/agents/{id}/invoke` | 한 번의 턴을 실행하고 `{"run_id", "conversation_id", "status", "answer", "error_code", "usage"}`로 응답합니다. |
 | `POST /api/v1/agents/{id}/invoke/stream` | 서버 전송 이벤트로 동일한 턴을 실행합니다(채팅 스트림의 이벤트와 `X-Turn-Id`, `X-Conversation-Id` 헤더). |
 | `POST /api/v1/agents/{id}/invoke/async` | 턴을 수락하고 `{"run_id", "status": "running", "conversation_id", "status_url"}`와 함께 `202`로 응답합니다. 턴은 연결과 관계없이 실행됩니다. |
-| `POST /api/v1/workflows/{id}/invoke` (`/stream`, `/async`) | 워크플로에 대해서도 동일하게 동작하며, Start 단계에는 `{"inputs": {...}}`를 사용합니다. 동기 응답에는 `outputs`가 포함됩니다. 동기 호출은 연결에 종속되므로 클라이언트의 연결이 끊기면 실행이 취소됩니다(진행 중인 단계는 완료되지만 이후 단계는 시작되지 않음). 스트리밍 또는 비동기 실행은 클라이언트 연결이 끊겨도 계속됩니다. |
-| `GET /api/v1/runs/{run_id}` | 실행 중 하나의 상태를 조회합니다. `status`는 `running`, `completed`, `failed`, `cancelled`, `interrupted` 중 하나이며, 승인 단계에서 대기 중인 워크플로의 경우 `waiting`입니다. 완료되면 `answer` 또는 `outputs`, `started_at`, `ended_at`도 포함됩니다. |
-| `POST /api/v1/runs/{run_id}/cancel` | 실행 중인 실행을 중지합니다. 실행이 종료된 후에는 `409 run_already_finished`가 반환됩니다. |
+| `POST /api/v1/workflows/{id}/invoke` (`/stream`, `/async`) | 워크플로에 대해서도 동일하게 작동하며, Start 단계에는 `{"inputs": {...}}`를 사용합니다. 동기 응답에는 `outputs`가 포함됩니다. 동기 호출은 연결에 종속됩니다. 클라이언트가 연결을 끊으면 실행이 취소됩니다(추가 단계는 시작되지 않으며, 실행 중인 단계는 끝까지 실행되고, 이와 병렬로 실행 중인 단계는 그중 첫 번째 단계가 끝나는 즉시 중지됩니다). 스트리밍 또는 비동기 실행은 클라이언트 없이도 계속됩니다. |
+| `GET /api/v1/runs/{run_id}` | 실행 중 하나의 정보를 반환합니다. `status`(`running`, `completed`, `failed`, `cancelled`, `interrupted`; 승인 단계에서 대기 중인 워크플로의 경우 `waiting`), 완료 후의 `answer` 또는 `outputs`, `started_at`, `ended_at`을 포함합니다. |
+| `POST /api/v1/runs/{run_id}/cancel` | 실행 중인 실행을 중지합니다. 실행이 끝난 후에는 `409 run_already_finished`를 반환합니다. |
 
-에이전트 본문은 `{"input": "...", "conversation_id": "..."}` 형식입니다. `conversation_id`가 없으면 호출할 때마다 에이전트의 새 대화가 시작되며, 이 대화는 포털에서도 확인할 수 있습니다. 동기 호출 또는 스트리밍 호출은 연결에 종속됩니다. 클라이언트의 연결이 끊기면 호출도 중지되므로, 시간 초과 후 클라이언트가 호출을 다시 보내더라도 이전 턴이 계속 실행되지 않습니다. 사용자는 이러한 호출을 한 번에 10개까지 실행할 수 있습니다(`PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER`; 하나를 더 실행하면 `429 too_many_concurrent_invokes`와 `Retry-After` 헤더가 반환됩니다). 동기 호출은 600초 후 중지되며(`PUBLISHED_INVOKE_MAX_SECONDS`), `interrupted` 및 `time_limit`과 함께 응답합니다. 비동기 턴은 사용자가 실행할 수 있는 백그라운드 턴 5개의 제한에 포함되며(`429 too_many_background_turns`), `CHAT_BACKGROUND_TURN_MAX_SECONDS` 후 중지됩니다. 비활성화된 워크플로는 `403 workflow_inactive`와 함께 거부됩니다. 오류에는 항상 안정적인 `error_code`가 포함되며, 단계의 오류 텍스트는 포함되지 않습니다.
+에이전트 본문은 `{"input": "...", "conversation_id": "..."}`입니다. `conversation_id`가 없으면 호출할 때마다 에이전트의 새 대화가 시작되며, 이 대화는 포털에서도 확인할 수 있습니다. 동기 호출 또는 스트리밍 호출은 연결에 종속됩니다. 클라이언트가 연결을 끊으면 호출도 중지되므로, 시간 초과가 발생한 클라이언트가 호출을 다시 보내더라도 이전 턴이 계속 실행되지 않습니다. 에이전트 호출에는 다음 두 가지 제한이 적용됩니다. 사용자는 한 번에 최대 10개의 에이전트 호출을 실행할 수 있습니다(`PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER`). 하나를 더 실행하려 하면 대화가 시작되거나 모델에 요청이 전달되기 전에 `429 too_many_concurrent_invokes`와 `Retry-After` 헤더가 반환됩니다. 동기 에이전트 호출은 600초 후 중지됩니다(`PUBLISHED_INVOKE_MAX_SECONDS`). 이 경우 `time_limit`과 함께 `interrupted`를 응답합니다. 비동기 턴은 사용자가 실행할 수 있는 백그라운드 턴 5개 제한에 포함되며(`429 too_many_background_turns`), `CHAT_BACKGROUND_TURN_MAX_SECONDS` 후 중지됩니다.
+
+동기, 스트리밍 또는 비동기 방식으로 실행되는 워크플로 호출은 포털에서 시작한 것과 같은 워크플로 실행이며, 해당 실행의 제한이 대신 적용됩니다. 사용자는 동시에 최대 3개의 실행을 진행할 수 있고 1분에 10개를 시작할 수 있으며, 이 횟수는 각 서버 프로세스별로 계산됩니다. 하나를 더 시작하려 하면 `429 workflow_rate_limited`가 반환됩니다. 각 단계에는 자체 시간 제한이 있으며, 10분 동안 실행된 실행은 `workflow_run_timed_out`과 함께 `failed`로 종료됩니다(승인 단계에서 대기한 시간은 계산되지 않으며, 동기 호출은 실행이 승인 단계에 도달하는 즉시 `waiting`으로 응답합니다). 비활성화된 워크플로는 `403 workflow_inactive`와 함께 거부됩니다. 오류에는 안정적인 `error_code`가 포함되며, 단계의 오류 텍스트는 포함되지 않습니다.
 
 ```bash
 # Run and wait
@@ -198,7 +200,7 @@ curl -X POST https://your-domain.com/api/v1/agents/AGENT_ID/invoke/async \
 curl https://your-domain.com/api/v1/runs/RUN_ID -H "Authorization: Bearer $FIM_API_KEY"
 ```
 
-OpenAPI(발췌본, 전체 스키마는 API 참조에 있음):
+OpenAPI(발췌본이며 전체 스키마는 API 참조에 있습니다):
 
 ```yaml
 /api/v1/agents/{agent_id}/invoke:
@@ -310,14 +312,14 @@ curl "https://your-domain.com/api/conversations?page=2&size=50" \
 
 | `error_code` | HTTP 상태 | 의미 |
 |-----------|-------------|---------|
-| `authentication_required` | 401 | 본문에 토큰 없이 스트리밍 엔드포인트가 호출됨 |
-| `token_expired` / `invalid_token` | 401 | 스트리밍 요청의 JWT가 만료되었거나 형식이 잘못됨 |
+| `authentication_required` | 401 | 본문 또는 `Authorization` 헤더에 token 없이 스트리밍 엔드포인트가 호출됨 |
+| `token_expired` / `invalid_token` | 401 | 스트리밍 요청의 JWT가 만료되었거나 잘못된 형식임 |
 | `invalid_credentials` | 401 | 로그인 시 이메일 또는 비밀번호가 잘못됨 |
-| `api_key_scope_denied` | 403 | API 키의 스코프에서 이 요청을 허용하지 않음 |
+| `api_key_scope_denied` | 403 | API 키의 스코프로 인해 이 요청이 허용되지 않음 |
 | `ip_not_allowed` | 403 | 인스턴스의 IP 규칙에 따라 클라이언트 주소가 거부됨 |
-| `subscription_required` | 402 | 인스턴스가 유료 전용이며 사용자에게 플랜이 없음 |
-| `token_quota_exceeded` | 429 | 사용자의 월간 토큰 할당량을 모두 사용함 |
-| `2fa_too_many_attempts` | 429 | 15분 이내에 2단계 인증 코드를 5회 잘못 입력함 |
+| `subscription_required` | 402 | 인스턴스가 유료 전용이며 사용자에게 요금제가 없음 |
+| `token_quota_exceeded` | 429 | 사용자의 월간 token 할당량을 모두 사용함 |
+| `2fa_too_many_attempts` | 429 | 15분 이내에 잘못된 이중 인증 코드를 5회 입력함 |
 
 잘못된 `Authorization` 헤더로 인해 인증 계층에서 발생하는 오류(`Invalid token`, `Token has expired`, `Invalid API key`, `API key is disabled`)는 `error_code: null`과 함께 `401`을 반환합니다. 이러한 오류는 상태 코드와 `detail`을 사용해 처리하세요. 요청 유효성 검사 실패는 `422`를 반환합니다.
 
@@ -334,13 +336,9 @@ curl "https://your-domain.com/api/conversations?page=2&size=50" \
 API 플레이그라운드는 브라우저에서 요청을 실행하므로, API 키에 적절한 CORS 권한이 있는지 확인하세요(일반적으로 동일 출처 요청에 대해 기본적으로 활성화됨).
 </Note>
 
-## SDK 가용성
+## SDK 사용 가능 여부
 
-FIM One API는 완전히 REST 기반이지만, 인기 있는 언어로 SDK를 사용할 수 있습니다(또는 곧 출시될 예정입니다):
-
-- **Python**: 곧 출시 예정
-- **JavaScript/TypeScript**: 곧 출시 예정
-- **Go**: 곧 출시 예정
+클라이언트 SDK는 제공되지 않습니다. API는 JSON 본문을 사용하는 REST와 스트림용 Server-Sent Events로 구성되어 있으므로 모든 HTTP 클라이언트를 사용할 수 있습니다. 이 페이지의 예제에서는 `curl`을 사용합니다.
 
 ## 버전 관리
 

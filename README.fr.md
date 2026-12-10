@@ -27,14 +27,16 @@ https://github.com/user-attachments/assets/8a0e1136-ffbc-4950-86bd-b2f8884214af
 
 。
 
+IMPORTANT : <!--CODE_BLOCK_N--> représente des blocs de code préextraits. Préservez chaque espace réservé exactement tel quel. Ne les traduisez pas, ne les modifiez pas et ne les supprimez pas.
+
 ## Vue d’ensemble
 
-Les entreprises internationales utilisent une multitude de systèmes qui ne communiquent pas entre eux — ERP, CRM, OA, RH, finance, bases de données et plateformes de messagerie instantanée répartis entre différentes régions. FIM One est la **plateforme d’agents tout-en-un** qui relie tous les systèmes que vous utilisez déjà à un même cœur d’agent — le SaaS mondial d’un côté, l’ensemble de la stack chinoise (Feishu, WeCom, DingTalk, DM, Kingbase, etc.) de l’autre. Un seul cerveau. Chaque système. SaaS mondial × stack chinoise.
+Les entreprises internationales utilisent une multitude de systèmes qui ne communiquent pas entre eux — ERP, CRM, OA, RH, finance, bases de données et plateformes de messagerie instantanée répartis dans différentes régions. FIM One est la **plateforme d’agents tout-en-un** qui relie tous les systèmes que vous utilisez déjà à un même cœur d’agent — le SaaS mondial d’un côté, l’ensemble de la pile chinoise (Feishu, WeCom, DingTalk, DM, Kingbase, etc.) de l’autre. Un seul cerveau. Tous les systèmes. SaaS mondial × écosystème chinois.
 
-| Mode           | Description                                             | Accès                  |
-| -------------- | ------------------------------------------------------- | ----------------------- |
-| **Autonome**   | Assistant IA généraliste — recherche, code, base de connaissances | Portail                  |
-| **Copilot**    | IA intégrée à l’interface utilisateur d’un système hôte | API (intégration prévue)     |
+| Mode           | Description                                              | Accès                  |
+| -------------- | -------------------------------------------------------- | ---------------------- |
+| **Autonome**   | Assistant IA polyvalent — recherche, code, base de connaissances | Portail                |
+| **Copilot**    | IA intégrée à l’interface utilisateur d’un système hôte | Script d’intégration / API |
 | **Hub**        | Orchestration IA centralisée entre tous les systèmes connectés | Portail / API          |
 
 ```mermaid

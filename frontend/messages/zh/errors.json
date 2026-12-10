@@ -294,5 +294,11 @@
   "embed_key_out_of_reach": "此密钥绑定了您所在部门之外的智能体。组织管理员可以对其进行管理。",
   "embed_keep_running_unsupported": "嵌入式聊天的回合会随连接结束；不支持保持运行。",
   "api_key_revoked": "签发此token所使用的API密钥已失效。",
-  "credential_cannot_mint": "此凭据无法兑换为其他token。"
+  "credential_cannot_mint": "此凭据无法兑换为其他token。",
+  "org_token_creator_inactive": "创建此组织令牌的成员已没有活跃账户。请删除该令牌并创建一个新的令牌。",
+  "too_many_concurrent_turns": "您已有{limit}个回合正在运行。请等待其中一个完成，或停止其中一个。",
+  "too_many_concurrent_eval_runs": "您已有{limit}个评估运行正在进行。请等待其中一个完成。",
+  "cannot_unlink_last_admin": "这是唯一一位活跃的平台管理员，而该管理员唯一的登录方式就是此关联。请为其设置密码，或先添加另一位管理员。",
+  "credential_not_found": "未找到凭据。",
+  "unit_not_a_department": "只能选择部门作为归属单位；工作区和群组会列出其成员。"
 }

@@ -48,5 +48,7 @@
   "rotateTitle": "輪替 Token 密鑰",
   "rotateDescription": "要取代「{name}」的密鑰嗎？目前的密鑰會立即失效。",
   "deleteTitle": "刪除組織 Token",
-  "deleteDescription": "要刪除「{name}」嗎？其密鑰會立即失效，並且會刪除它建立的對話。"
+  "deleteDescription": "要刪除「{name}」嗎？其密鑰會立即失效，並且會刪除它建立的對話。",
+  "nameHidden": "不在您的部門內",
+  "departmentHidden": "未顯示"
 }

@@ -289,7 +289,9 @@
     "deleteAccountCountdown": "刪除（{seconds} 秒）",
     "deleteAccountFinal": "永久刪除",
     "deleteAccountDeleting": "正在刪除……",
-    "bindErrorHeldByProvider": "此帳戶只能透過您組織的身分識別提供者登入，因此無法將其他登入方式與此帳戶連結。"
+    "bindErrorHeldByProvider": "此帳戶只能透過您組織的身分識別提供者登入，因此無法將其他登入方式與此帳戶連結。",
+    "passwordHeldTitle": "密碼",
+    "passwordHeldDescription": "此帳戶僅能透過您組織的身分識別提供者登入，因此此處沒有密碼。管理該提供者的管理員可以變更密碼。"
   },
   "appearance": {
     "title": "外觀",
@@ -360,7 +362,15 @@
     "manage": "管理",
     "noConnectorCredentials": "尚未設定連接器憑證。",
     "noMcpCredentials": "尚未設定 MCP 伺服器憑證。",
-    "loadFailed": "載入憑證失敗"
+    "loadFailed": "載入憑證失敗",
+    "unknownConnector": "未知的連接器",
+    "unknownMcpServer": "未知的MCP伺服器",
+    "unavailableHint": "您已無法存取此資源。您可以刪除為其儲存的憑證。",
+    "deleteConfirmTitle": "要刪除此憑證嗎？",
+    "deleteConfirmDescription": "您為{ name }儲存的憑證將會移除。此操作無法復原。",
+    "deleteSuccess": "已刪除憑證",
+    "deleteFailed": "刪除憑證失敗",
+    "oauthBadge": "OAuth"
   },
   "usage": {
     "title": "使用量",
@@ -427,6 +437,12 @@
     "unsubscribeFailed": "取消訂閱失敗",
     "noSubscriptions": "目前尚未有訂閱。瀏覽市集以探索共用資源。",
     "browseMarket": "瀏覽市集",
-    "loadFailed": "載入訂閱失敗"
+    "loadFailed": "載入訂閱失敗",
+    "typeSkill": "技能",
+    "unavailable": "已無法使用",
+    "unavailableHint": "此訂閱已無法讓您存取該資源。您可以將其移除。",
+    "removeConfirmTitle": "移除訂閱",
+    "removeConfirmDescription": "此訂閱已無法讓您存取任何內容。要從清單中移除嗎？",
+    "remove": "移除"
   }
 }

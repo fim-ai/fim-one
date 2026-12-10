@@ -294,5 +294,11 @@
   "embed_key_out_of_reach": "Dieser Schlüssel ist an Agents außerhalb deiner Abteilung gebunden. Ein Organisationsadministrator kann ihn verwalten.",
   "embed_keep_running_unsupported": "Der Durchlauf eines eingebetteten Chats endet mit seiner Verbindung. Das Weiterlaufen ist nicht verfügbar.",
   "api_key_revoked": "Der API-Schlüssel, mit dem dieses Token ausgestellt wurde, ist nicht mehr gültig.",
-  "credential_cannot_mint": "Mit dieser Anmeldedaten können keine weiteren Tokens ausgestellt werden."
+  "credential_cannot_mint": "Mit dieser Anmeldedaten können keine weiteren Tokens ausgestellt werden.",
+  "org_token_creator_inactive": "Das Mitglied, das dieses Organisations-Token erstellt hat, verfügt nicht mehr über ein aktives Konto. Löschen Sie das Token und erstellen Sie ein neues.",
+  "too_many_concurrent_turns": "Sie haben bereits {limit} Durchläufe ausgeführt. Warten Sie, bis einer abgeschlossen ist, oder beenden Sie einen.",
+  "too_many_concurrent_eval_runs": "Sie haben bereits {limit} Evaluierungsläufe ausgeführt. Warten Sie, bis einer abgeschlossen ist.",
+  "cannot_unlink_last_admin": "Dies ist der einzige aktive Plattformadministrator, und die Verknüpfung ist seine einzige Anmeldemöglichkeit. Legen Sie ein Passwort für ihn fest oder erstellen Sie zuerst einen weiteren Administrator.",
+  "credential_not_found": "Anmeldedaten nicht gefunden.",
+  "unit_not_a_department": "Als Zuordnung kann nur eine Abteilung ausgewählt werden; Arbeitsbereiche und Gruppen listen ihre Mitglieder auf."
 }

@@ -31,7 +31,7 @@ curl -H "Authorization: Bearer fim_your_api_key_here" \
 
 ### JWT-Token verwenden
 
-Die SSE-Streaming-Endpunkte (`/api/react`, `/api/dag` und `/api/auto`) lesen das Token aus dem Anforderungstext und nicht aus dem `Authorization`-Header. Der Wert kann ein JWT-Zugriffstoken oder ein API-Schlüssel sein:
+Die SSE-Streaming-Endpunkte (`/api/react`, `/api/dag` und `/api/auto`) lesen das Token aus dem Anforderungstext (`token`) oder, wenn der Text kein Token enthält, aus dem Header `Authorization: Bearer`. Der Wert kann ein JWT-Zugriffstoken oder ein API-Schlüssel sein:
 
 ```json
 {
@@ -40,7 +40,7 @@ Die SSE-Streaming-Endpunkte (`/api/react`, `/api/dag` und `/api/auto`) lesen das
 }
 ```
 
-Detaillierte Einrichtungsanweisungen finden Sie unter [Authentifizierung](/api/authentication).
+Ausführliche Anweisungen zur Einrichtung finden Sie unter [Authentifizierung](/api/authentication).
 
 ## Antwortformat
 
@@ -171,18 +171,20 @@ Resume ist zustandslos — die Wiedergabe erfolgt aus dem gespeicherten Array `s
 
 ## Veröffentliche Agents und Workflows
 
-Jeder Agent und Workflow, den Sie im Portal verwenden können (Ihr eigener, einer, der mit Ihrer Organisation oder Abteilung geteilt wurde, oder einer, den Sie abonniert haben; veröffentlicht und aktiviert), kann über einen stabilen Endpunkt aufgerufen werden. Der Aufruf wird als Besitzer des API-Schlüssels ausgeführt: mit dessen Kontingent, dessen Nutzungsdatensatz (Eintrag `api`) und denselben Nebenläufigkeitslimits wie der Chat im Portal. Ein Schlüssel mit Scopes benötigt `agents:invoke`. Auf der Einstellungsseite des Agents werden diese Aufrufe unter **Zugriff** angezeigt, bei einem Workflow im Symbolleistenmenü unter **API- und MCP-Zugriff**.
+Jeder Agent und Workflow, den Sie im Portal verwenden können (eigene, mit Ihrer Organisation oder Abteilung geteilte oder abonnierte; veröffentlicht und aktiviert), kann über einen stabilen Endpunkt aufgerufen werden. Der Aufruf wird als Besitzer des API-Schlüssels ausgeführt: mit dessen Kontingent, dessen Nutzungsaufzeichnung (Eintrag `api`) und denselben Parallelitätslimits wie beim Chat im Portal. Ein Schlüssel mit Berechtigungsbereichen benötigt `agents:invoke`. Auf der Einstellungsseite des Agents werden diese Aufrufe unter **Zugriff** angezeigt, bei einem Workflow im Symbolleistenmenü unter **API- und MCP-Zugriff**.
 
 | Endpunkt | Funktion |
-|----------|----------|
+|----------|--------------|
 | `POST /api/v1/agents/{id}/invoke` | Führt einen Durchlauf aus und antwortet mit `{"run_id", "conversation_id", "status", "answer", "error_code", "usage"}` |
-| `POST /api/v1/agents/{id}/invoke/stream` | Derselbe Durchlauf als Server-Sent Events (die Events des Chat-Streams; Header `X-Turn-Id`, `X-Conversation-Id`) |
-| `POST /api/v1/agents/{id}/invoke/async` | Nimmt den Durchlauf an und antwortet mit `202` und `{"run_id", "status": "running", "conversation_id", "status_url"}`; der Durchlauf wird ohne die Verbindung ausgeführt |
-| `POST /api/v1/workflows/{id}/invoke` (`/stream`, `/async`) | Dasselbe für einen Workflow, mit `{"inputs": {...}}` für den Startschritt; die synchrone Antwort enthält `outputs`. Der synchrone Aufruf ist an seine Verbindung gebunden: Wenn ein Client die Verbindung trennt, wird der Durchlauf abgebrochen (der gerade ausgeführte Schritt wird beendet, kein weiterer Schritt wird gestartet). Ein gestreamter oder asynchroner Durchlauf wird ohne seinen Client fortgesetzt |
-| `GET /api/v1/runs/{run_id}` | Einer Ihrer Durchläufe: `status` (`running`, `completed`, `failed`, `cancelled`, `interrupted`; `waiting` bei einem Workflow an einem Genehmigungsschritt), nach Abschluss `answer` oder `outputs`, `started_at`, `ended_at` |
+| `POST /api/v1/agents/{id}/invoke/stream` | Derselbe Durchlauf als serverseitige Events (die Events des Chat-Streams; Header `X-Turn-Id`, `X-Conversation-Id`) |
+| `POST /api/v1/agents/{id}/invoke/async` | Nimmt den Durchlauf an und antwortet mit `202` sowie `{"run_id", "status": "running", "conversation_id", "status_url"}`; der Durchlauf wird unabhängig von der Verbindung ausgeführt |
+| `POST /api/v1/workflows/{id}/invoke` (`/stream`, `/async`) | Dasselbe für einen Workflow, mit `{"inputs": {...}}` für den Startschritt; die synchrone Antwort enthält `outputs`. Der synchrone Aufruf ist an seine Verbindung gebunden: Wenn ein Client die Verbindung trennt, wird der Durchlauf abgebrochen (es werden keine weiteren Schritte gestartet; der gerade ausgeführte Schritt läuft bis zum Ende, und parallel dazu laufende Schritte werden beendet, sobald der erste von ihnen endet). Ein gestreamter oder asynchroner Durchlauf wird unabhängig von seinem Client fortgesetzt |
+| `GET /api/v1/runs/{run_id}` | Einer Ihrer Durchläufe: `status` (`running`, `completed`, `failed`, `cancelled`, `interrupted`; `waiting` bei einem Workflow an einem Genehmigungsschritt), `answer` oder `outputs` nach Abschluss, `started_at`, `ended_at` |
 | `POST /api/v1/runs/{run_id}/cancel` | Beendet einen laufenden Durchlauf; `409 run_already_finished`, sobald er beendet wurde |
 
-Der Body des Agents ist `{"input": "...", "conversation_id": "..."}`; ohne `conversation_id` startet jeder Aufruf eine neue Unterhaltung des Agents, die ebenfalls im Portal angezeigt wird. Ein synchroner oder gestreamter Aufruf ist an seine Verbindung gebunden: Er wird beendet, sobald der Client die Verbindung trennt. Dadurch lässt ein Client, der eine Zeitüberschreitung erreicht und den Aufruf erneut sendet, den vorherigen Durchlauf nicht weiterlaufen. Ein Benutzer kann gleichzeitig 10 solcher Aufrufe ausführen (`PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER`; ein weiterer wird mit `429 too_many_concurrent_invokes` und einem `Retry-After`-Header abgelehnt), und ein synchroner Aufruf wird nach 600 Sekunden beendet (`PUBLISHED_INVOKE_MAX_SECONDS`); er antwortet mit `interrupted` und `time_limit`. Ein asynchroner Durchlauf wird auf die 5 Hintergrunddurchläufe angerechnet, die ein Benutzer ausführen darf (`429 too_many_background_turns`), und nach `CHAT_BACKGROUND_TURN_MAX_SECONDS` beendet. Ein deaktivierter Workflow wird mit `403 workflow_inactive` abgelehnt. Fehler enthalten einen stabilen `error_code`, niemals den Fehlertext eines Schritts.
+Der Body des Agents ist `{"input": "...", "conversation_id": "..."}`; ohne `conversation_id` startet jeder Aufruf eine neue Unterhaltung des Agents, die Sie ebenfalls im Portal sehen. Ein synchroner oder gestreamter Aufruf ist an seine Verbindung gebunden: Er wird beendet, sobald der Client die Verbindung trennt. Dadurch lässt ein Client, der eine Zeitüberschreitung erreicht und den Aufruf erneut sendet, den vorherigen Durchlauf nicht weiterlaufen. Für Agent-Aufrufe gelten zwei Limits: Ein Benutzer darf 10 davon gleichzeitig ausführen (`PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER`; ein weiterer wird mit `429 too_many_concurrent_invokes` und einem `Retry-After`-Header abgelehnt, bevor eine Unterhaltung gestartet oder ein Modell angefragt wird), und ein synchroner Agent-Aufruf wird nach 600 Sekunden beendet (`PUBLISHED_INVOKE_MAX_SECONDS`); er antwortet mit `interrupted` und `time_limit`. Ein asynchroner Durchlauf wird auf die 5 Hintergrunddurchläufe angerechnet, die ein Benutzer ausführen darf (`429 too_many_background_turns`), und nach `CHAT_BACKGROUND_TURN_MAX_SECONDS` beendet.
+
+Ein Workflow-Aufruf – synchron, gestreamt oder asynchron – ist ein Workflow-Durchlauf wie einer, der im Portal gestartet wurde, und unterliegt stattdessen den Limits dieses Durchlaufs: Ein Benutzer darf gleichzeitig 3 Durchläufe ausführen und 10 pro Minute starten, gezählt von jedem Serverprozess (ein weiterer wird mit `429 workflow_rate_limited` abgelehnt); jeder Schritt hat sein eigenes Zeitlimit, und ein Durchlauf, der 10 Minuten lang ausgeführt wurde, wird mit `workflow_run_timed_out` als `failed` beendet (die Wartezeit an einem Genehmigungsschritt wird nicht angerechnet, und der synchrone Aufruf antwortet mit `waiting`, sobald der Durchlauf diesen erreicht). Ein deaktivierter Workflow wird mit `403 workflow_inactive` abgelehnt. Fehler enthalten einen stabilen `error_code`, niemals den Fehlertext eines Schritts.
 
 ```bash
 # Run and wait
@@ -310,16 +312,16 @@ Häufige Fehlercodes und ihre Bedeutungen:
 
 | `error_code` | HTTP-Status | Bedeutung |
 |-----------|-------------|---------|
-| `authentication_required` | 401 | Ein Streaming-Endpunkt wurde ohne Token im Body aufgerufen |
+| `authentication_required` | 401 | Ein Streaming-Endpunkt wurde ohne Token im Body oder im `Authorization`-Header aufgerufen |
 | `token_expired` / `invalid_token` | 401 | Das JWT in einer Streaming-Anfrage ist abgelaufen oder fehlerhaft formatiert |
 | `invalid_credentials` | 401 | Falsche E-Mail-Adresse oder falsches Passwort bei der Anmeldung |
 | `api_key_scope_denied` | 403 | Die Scopes des API-Schlüssels erlauben diese Anfrage nicht |
-| `ip_not_allowed` | 403 | Die Clientadresse wird von den IP-Regeln der Instanz abgelehnt |
-| `subscription_required` | 402 | Die Instanz ist ausschließlich kostenpflichtig, und der Nutzer hat keinen Tarif |
-| `token_quota_exceeded` | 429 | Das monatliche Token-Kontingent des Nutzers ist aufgebraucht |
+| `ip_not_allowed` | 403 | Die Client-Adresse wird durch die IP-Regeln der Instanz abgewiesen |
+| `subscription_required` | 402 | Die Instanz ist kostenpflichtig, und der Benutzer hat keinen Tarif |
+| `token_quota_exceeded` | 429 | Das monatliche Token-Kontingent des Benutzers ist aufgebraucht |
 | `2fa_too_many_attempts` | 429 | Innerhalb von 15 Minuten wurden fünf falsche Zwei-Faktor-Codes eingegeben |
 
-Fehler, die die Authentifizierungsschicht aufgrund eines ungültigen `Authorization`-Headers auslöst (`Invalid token`, `Token has expired`, `Invalid API key`, `API key is disabled`), geben `401` mit `error_code: null` zurück. Verwenden Sie für diese Fehler den Statuscode und `detail`. Fehler bei der Anfragevalidierung geben `422` zurück.
+Fehler, die die Authentifizierungsschicht aufgrund eines fehlerhaften `Authorization`-Headers auslöst (`Invalid token`, `Token has expired`, `Invalid API key`, `API key is disabled`), werden mit `401` und `error_code: null` zurückgegeben. Verwenden Sie für diese Fehler den Statuscode und `detail`. Fehler bei der Anfragevalidierung werden mit `422` zurückgegeben.
 
 ## API Playground
 
@@ -336,11 +338,7 @@ Der API Playground führt Anfragen über Ihren Browser aus. Stellen Sie daher si
 
 ## SDK-Verfügbarkeit
 
-Während die FIM One API vollständig auf REST basiert, sind SDKs in beliebten Programmiersprachen verfügbar (oder werden in Kürze verfügbar sein):
-
-- **Python**: Demnächst verfügbar
-- **JavaScript/TypeScript**: Demnächst verfügbar
-- **Go**: Demnächst verfügbar
+Es gibt keine Client-SDKs. Die API verwendet REST mit JSON-Bodies und Server-Sent Events für Streams, sodass jeder HTTP-Client funktioniert. Die Beispiele auf diesen Seiten verwenden `curl`.
 
 ## Versionierung
 

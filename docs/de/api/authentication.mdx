@@ -104,12 +104,12 @@ curl -X POST https://your-domain.com/api/me/api-keys \
   }'
 ```
 
-## JWT-Token
+## JWT-Tokens
 
-JWT-Token sind kurzlebig und werden bei der Anmeldung ausgestellt. Sie werden verwendet für:
+JWT-Tokens sind kurzlebig und werden bei der Anmeldung ausgestellt. Sie werden verwendet für:
 
-- **SSE-Streaming-Endpunkte**: Übergeben Sie Token im Anfragerumpf für `/api/react`, `/api/dag` und `/api/auto`
-- **Portal-Sitzung**: Authentifizierung des Frontends
+- **SSE-Streaming-Endpunkte**: Übergeben Sie die Tokens im Anforderungstext für `/api/react`, `/api/dag` und `/api/auto` oder im Header `Authorization: Bearer`, wenn der Textkörper keine Daten enthält
+- **Portalsitzung**: Authentifizierung des Frontends
 
 ### JWT-Token abrufen
 
@@ -166,7 +166,7 @@ Der temporäre Token ist 5 Minuten lang gültig. Die Anmeldung über einen OAuth
 
 ### JWT für Streaming verwenden
 
-Für SSE-Endpunkte fügen Sie das Token in den Anfragetext ein. Das Feld akzeptiert ein JWT-Zugriffstoken oder einen API-Schlüssel (ein bereichsgebundener Schlüssel benötigt den Bereich `chat`):
+Fügen Sie bei SSE-Endpunkten das Token in den Request-Body ein (ein `Authorization: Bearer`-Header wird verwendet, wenn der Body kein Token enthält). Das Feld akzeptiert ein JWT-Zugriffstoken oder einen API-Schlüssel (ein Schlüssel mit Scope benötigt den `chat`-Scope):
 
 ```bash
 curl -X POST https://your-domain.com/api/react \
@@ -177,7 +177,7 @@ curl -X POST https://your-domain.com/api/react \
   }'
 ```
 
-Oder aus JavaScript mit `fetch` und einem lesbaren Stream (der Endpunkt akzeptiert ausschließlich POST-Anfragen, daher kann `EventSource`, das nur GET unterstützt, nicht verwendet werden):
+Oder aus JavaScript mit `fetch` und einem lesbaren Stream (der Endpunkt akzeptiert ausschließlich POST, daher kann `EventSource`, das nur GET unterstützt, nicht verwendet werden):
 
 ```javascript
 const response = await fetch("https://your-domain.com/api/react", {
@@ -331,7 +331,7 @@ Administratoren können den API-Zugriff anhand der Client-Adresse unter **Sicher
 
 `/api/version`, `/api/webhooks/` und CORS-Preflight-Anfragen sind davon ausgenommen. Hinter einem Reverse-Proxy muss der Instanz mitgeteilt werden, welchem Proxy sie vertrauen soll (`FORWARDED_ALLOW_IPS`), andernfalls scheint jede Anfrage vom Proxy zu kommen. Siehe [Umgebungsvariablen](/configuration/environment-variables#platform).
 
-### Abgelaufenes Token
+### Abgelaufener Token
 
 ```json
 {
@@ -341,9 +341,9 @@ Administratoren können den API-Zugriff anhand der Client-Adresse unter **Sicher
 }
 ```
 
-Bei den SSE-Endpunkten, die das Token aus dem Anforderungstext lesen, gibt dieselbe Bedingung den `error_code` `token_expired` zurück.
+Bei den SSE-Endpunkten gibt dieselbe Bedingung `error_code` `token_expired` zurück.
 
-**Lösung**: Verwenden Sie das Refresh-Token, um ein neues Zugriffstoken abzurufen:
+**Lösung**: Verwende den Refresh-Token, um einen neuen Access-Token abzurufen:
 
 ```bash
 curl -X POST https://your-domain.com/api/auth/refresh \

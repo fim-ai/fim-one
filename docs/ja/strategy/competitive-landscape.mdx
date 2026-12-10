@@ -19,16 +19,16 @@ Dify / Manusは**置き換え製品**です——ユーザーに新しいプラ�
 
 | 比較項目 | Dify | Manus | Coze | FIM One |
 |-----------|------|-------|------|-----------|
-| **アプローチ** | ビジュアルDAGワークフロービルダー | 自律型コンシューマー向けエージェント | ビジュアルビルダー + エージェントスペース | クロスボーダーエージェントプラットフォーム |
-| **提供形態** | スタンドアロンプラットフォーム | Cloud SaaS + API | Cloud SaaS + セルフホスト（Coze Studio） | プラットフォーム / API（埋め込みを予定） |
-| **計画** | 人間が設計した静的DAG | マルチエージェントChain-of-Thought | 静的ワークフロー + 動的エージェント | LLMによるDAG計画 + ReActループ |
-| **レガシーシステム連携** | APIノード（手動接続） | なし | プラグインマーケットプレイス | Connector Platform（標準化済み） |
+| **アプローチ** | ビジュアル DAG ワークフロービルダー | 自律型コンシューマーエージェント | ビジュアルビルダー + エージェントスペース | クロスボーダーエージェントプラットフォーム |
+| **提供形態** | スタンドアロンプラットフォーム | Cloud SaaS + API | Cloud SaaS + セルフホスト型（Coze Studio） | プラットフォーム / API / 埋め込みスクリプト |
+| **計画** | 人間が設計した静的 DAG | マルチエージェント Chain-of-Thought | 静的ワークフロー + 動的エージェント | LLM による DAG 計画 + ReAct ループ |
+| **レガシーシステム統合** | API ノード（手動接続） | なし | プラグインマーケットプレイス | Connector Platform（標準化済み） |
 | **システム横断オーケストレーション** | なし | なし | なし | あり（1つのエージェントで複数のシステムを横断） |
-| **埋め込み対応** | iframe + スクリプト埋め込み | APIのみ | Chat SDK + 10以上のチャネル | API（iframe / ウィジェットを予定） |
-| **人間による確認** | なし | なし | なし | あり（実行前ゲート） |
+| **埋め込み対応** | iframe + スクリプト埋め込み | API のみ | Chat SDK + 10以上のチャネル | API（iframe / ウィジェットを計画中） |
+| **人による確認** | なし | なし | なし | あり（実行前ゲート） |
 | **セルフホスト** | あり（Docker Compose） | なし | あり（Coze Studio、Apache 2.0） | あり（Docker Compose） |
-| **ライセンス** | Apache 2.0 | プロプライエタリ | Apache 2.0（Coze Studio） | ソース公開 |
-| **実績** | 121K+ stars | Metaが買収（20億ドル超、中国での規制審査） | ByteDanceが支援、20K+ stars（Studio） | 初期段階 |
+| **ライセンス** | Apache 2.0 | プロプライエタリ | Apache 2.0（Coze Studio） | ソース利用可能 |
+| **実績** | 121K以上のスター | Meta に買収（20億ドル超、中国での規制審査） | ByteDance の支援、Studio は2万以上のスター | 初期段階 |
 
 ## ベンチマーク戦略
 
@@ -56,12 +56,13 @@ Legacy System (DB / API)
 
 API およびデータベースのコネクタは、ガバナンスの対象となるツールとして同一プロセス内で実行されます。外部の **MCP サーバー** は、同じガバナンスのもとで MCP クライアントを介して接続されます。エージェントはレガシーシステムと通信していることを認識しません——コネクタは ToolRegistry 内で通常のツールとして公開されます。この領域で、エンタープライズ向けのガバナンスを組み込んだ標準化されたコネクタアーキテクチャを備えているプラットフォームは、ほかにありません。設計の詳細については、[コネクタアーキテクチャ](/architecture/connector-architecture)を参照してください。
 
-### 2. デュアルモード提供（埋め込みモードを計画中）
+### 2. デュアルモード配信
 
 ```
 Standalone:  Full web UI, independent AI assistant
-Embedded:    host page calls the API today; a drop-in script / iframe
-             embed with identity passed from the host is planned
+Embedded:    an embed script opens the agent's chat in an iframe, with
+             the user's identity passed from the host; or the host
+             page calls the API
 ```
 
 ### 3. 人間による確認ゲート

@@ -294,5 +294,11 @@
   "embed_key_out_of_reach": "このキーは、自分の部門外のエージェントに紐付けられています。組織管理者が管理できます。",
   "embed_keep_running_unsupported": "埋め込みチャットは接続が終了するとターンも終了するため、実行の継続は利用できません。",
   "api_key_revoked": "このtokenの発行に使用されたAPIキーは、無効になっています。",
-  "credential_cannot_mint": "この認証情報を別のtokenと交換することはできません。"
+  "credential_cannot_mint": "この認証情報を別のtokenと交換することはできません。",
+  "org_token_creator_inactive": "この組織トークンを作成したメンバーは、現在アクティブなアカウントを持っていません。トークンを削除して、新しいトークンを作成してください。",
+  "too_many_concurrent_turns": "すでに{limit}件のターンを実行中です。いずれかが完了するまで待つか、1つを停止してください。",
+  "too_many_concurrent_eval_runs": "すでに{limit}件の評価実行を実行中です。いずれかが完了するまで待ってください。",
+  "cannot_unlink_last_admin": "これは唯一のアクティブなプラットフォーム管理者であり、このリンクが唯一のサインイン方法です。パスワードを設定するか、先に別の管理者を追加してください。",
+  "credential_not_found": "認証情報が見つかりません。",
+  "unit_not_a_department": "配置先として選択できるのは部署のみです。ワークスペースとグループにはメンバーが一覧表示されます。"
 }

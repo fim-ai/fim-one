@@ -47,5 +47,6 @@
   "snippetPage": "Auf der Seite",
   "snippetServer": "Auf dem Server",
   "deleteTitle": "Einbettungsschlüssel löschen",
-  "deleteDescription": "„{name}“ löschen? Die zugehörigen Tokens funktionieren sofort nicht mehr und die Verknüpfung mit den {count} verknüpften Benutzern wird aufgehoben. Ihre Konten und Unterhaltungen bleiben erhalten."
+  "deleteDescription": "„{name}“ löschen? Die zugehörigen Tokens funktionieren sofort nicht mehr und die Verknüpfung mit den {count} verknüpften Benutzern wird aufgehoben. Ihre Konten und Unterhaltungen bleiben erhalten.",
+  "nameHidden": "Außerhalb Ihrer Abteilung"
 }

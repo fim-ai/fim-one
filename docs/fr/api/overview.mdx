@@ -31,7 +31,7 @@ curl -H "Authorization: Bearer fim_your_api_key_here" \
 
 ### Utiliser un token JWT
 
-Les endpoints de streaming SSE (`/api/react`, `/api/dag` et `/api/auto`) lisent le token dans le corps de la requête, et non dans l’en-tête `Authorization`. La valeur peut être un token d’accès JWT ou une clé API :
+Les endpoints de streaming SSE (`/api/react`, `/api/dag` et `/api/auto`) lisent le token dans le corps de la requête (`token`) ou, lorsque le corps n’en contient aucun, dans l’en-tête `Authorization: Bearer`. La valeur peut être un token d’accès JWT ou une clé API :
 
 ```json
 {
@@ -171,18 +171,20 @@ Resume est sans état : il rejoue les événements à partir du tableau `sse_eve
 
 ## Agents et workflows publiés
 
-Chaque agent et workflow que vous pouvez utiliser dans le portail (le vôtre, un agent ou workflow partagé avec votre organisation ou votre service, ou un agent ou workflow auquel vous vous êtes abonné ; publié et activé) peut être appelé via un point de terminaison stable. L’appel s’exécute en tant que propriétaire de la clé API : avec son quota, son relevé d’utilisation (entrée `api`) et les mêmes limites de concurrence que le chat du portail. Une clé avec des scopes doit disposer de `agents:invoke`. La page des paramètres de l’agent affiche ces appels sous **Accès**, et ceux d’un workflow sous **Accès API et MCP** dans le menu de sa barre d’outils.
+Chaque agent et workflow que vous pouvez utiliser dans le portail (le vôtre, un agent ou workflow partagé avec votre organisation ou votre service, ou un agent ou workflow auquel vous êtes abonné ; publié et activé) peut être appelé via un endpoint stable. L'appel s'exécute en tant que propriétaire de la clé API : avec son quota, son historique d'utilisation (entrée `api`) et les mêmes limites de concurrence que le chat du portail. Une clé avec des scopes doit disposer de `agents:invoke`. La page de paramètres de l'agent affiche ces appels sous **Accès**, et ceux d'un workflow sous **Accès API et MCP** dans le menu de la barre d'outils.
 
-| Endpoint | Ce qu’il fait |
-|----------|--------------|
-| `POST /api/v1/agents/{id}/invoke` | Exécute un tour et renvoie `{"run_id", "conversation_id", "status", "answer", "error_code", "usage"}` |
-| `POST /api/v1/agents/{id}/invoke/stream` | Le même tour sous forme d’événements envoyés par le serveur (les événements du flux de chat ; en-têtes `X-Turn-Id`, `X-Conversation-Id`) |
-| `POST /api/v1/agents/{id}/invoke/async` | Accepte le tour et renvoie `202` avec `{"run_id", "status": "running", "conversation_id", "status_url"}` ; le tour s’exécute sans la connexion |
-| `POST /api/v1/workflows/{id}/invoke` (`/stream`, `/async`) | Même fonctionnement pour un workflow, avec `{"inputs": {...}}` pour son étape Start ; la réponse synchrone contient `outputs`. L’appel synchrone est lié à sa connexion : si un client se déconnecte, l’exécution est annulée (l’étape en cours se termine, mais aucune étape supplémentaire ne démarre). Une exécution en streaming ou asynchrone se poursuit sans son client |
-| `GET /api/v1/runs/{run_id}` | L’une de vos exécutions : `status` (`running`, `completed`, `failed`, `cancelled`, `interrupted` ; `waiting` pour un workflow à une étape d’approbation), `answer` ou `outputs` une fois terminée, `started_at`, `ended_at` |
-| `POST /api/v1/runs/{run_id}/cancel` | Arrête une exécution en cours ; renvoie `409 run_already_finished` une fois celle-ci terminée |
+| Endpoint | Fonction |
+|----------|----------|
+| `POST /api/v1/agents/{id}/invoke` | Exécute un tour et répond avec `{"run_id", "conversation_id", "status", "answer", "error_code", "usage"}` |
+| `POST /api/v1/agents/{id}/invoke/stream` | Le même tour sous forme d'événements envoyés par le serveur (les événements du flux de chat ; en-têtes `X-Turn-Id`, `X-Conversation-Id`) |
+| `POST /api/v1/agents/{id}/invoke/async` | Accepte le tour et répond avec `202` et `{"run_id", "status": "running", "conversation_id", "status_url"}` ; le tour s'exécute sans la connexion |
+| `POST /api/v1/workflows/{id}/invoke` (`/stream`, `/async`) | Même fonctionnement pour un workflow, avec `{"inputs": {...}}` pour son étape Start ; la réponse synchrone contient `outputs`. L'appel synchrone est lié à sa connexion : si un client se déconnecte, l'exécution est annulée (aucune étape supplémentaire ne démarre ; l'étape en cours va jusqu'à son terme, et les étapes exécutées en parallèle avec celle-ci sont arrêtées dès que la première se termine). Une exécution en flux ou asynchrone se poursuit sans son client |
+| `GET /api/v1/runs/{run_id}` | L'une de vos exécutions : `status` (`running`, `completed`, `failed`, `cancelled`, `interrupted` ; `waiting` pour un workflow à une étape d'approbation), `answer` ou `outputs` une fois terminée, `started_at`, `ended_at` |
+| `POST /api/v1/runs/{run_id}/cancel` | Arrête une exécution en cours ; `409 run_already_finished` une fois celle-ci terminée |
 
-Le corps de la requête de l’agent est `{"input": "...", "conversation_id": "..."}` ; sans `conversation_id`, chaque appel démarre une nouvelle conversation de l’agent, que vous pouvez également voir dans le portail. Un appel synchrone ou en streaming est lié à sa connexion : il s’arrête lorsque le client se déconnecte. Ainsi, si un client expire et renvoie l’appel, le tour précédent ne continue pas de s’exécuter. Un utilisateur peut avoir 10 de ces appels en cours simultanément (`PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER` ; un appel supplémentaire est refusé avec `429 too_many_concurrent_invokes` et un en-tête `Retry-After`), et un appel synchrone est arrêté après 600 secondes (`PUBLISHED_INVOKE_MAX_SECONDS`); il renvoie `interrupted` avec `time_limit`. Un tour asynchrone est comptabilisé dans les 5 tours en arrière-plan qu’un utilisateur peut exécuter (`429 too_many_background_turns`) et s’arrête après `CHAT_BACKGROUND_TURN_MAX_SECONDS`. Un workflow désactivé est refusé avec `403 workflow_inactive`. Les échecs comportent un `error_code` stable, jamais le texte d’erreur d’une étape.
+Le corps de la requête de l'agent est `{"input": "...", "conversation_id": "..."}` ; sans `conversation_id`, chaque appel démarre une nouvelle conversation avec l'agent, que vous pouvez également voir dans le portail. Un appel synchrone ou en flux est lié à sa connexion : il s'arrête lorsque le client se déconnecte. Ainsi, un client qui expire le délai d'attente et renvoie l'appel ne laisse pas le tour précédent s'exécuter. Ces deux limites s'appliquent aux appels d'agents : un utilisateur peut en exécuter 10 simultanément (`PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER`) ; une exécution supplémentaire est refusée avec `429 too_many_concurrent_invokes` et un en-tête `Retry-After`, avant le démarrage d'une conversation ou l'interrogation d'un modèle. Un appel d'agent synchrone est arrêté après 600 secondes (`PUBLISHED_INVOKE_MAX_SECONDS`) ; il répond alors avec `interrupted` et `time_limit`. Un tour asynchrone est comptabilisé dans les 5 tours en arrière-plan qu'un utilisateur peut exécuter (`429 too_many_background_turns`) et s'arrête après `CHAT_BACKGROUND_TURN_MAX_SECONDS`.
+
+Un appel de workflow, qu'il soit synchrone, en flux ou asynchrone, est une exécution de workflow comme celle démarrée dans le portail et est soumis aux limites de cette exécution : un utilisateur peut avoir 3 exécutions en cours simultanément et en démarrer 10 par minute, comptabilisées par chaque processus serveur (une exécution supplémentaire est refusée avec `429 workflow_rate_limited`), chaque étape possède son propre délai d'expiration, et une exécution qui s'est déroulée pendant 10 minutes est terminée avec l'état `failed` et le code `workflow_run_timed_out` (le temps passé en attente à une étape d'approbation n'est pas comptabilisé, et l'appel synchrone répond avec `waiting` dès que l'exécution atteint une telle étape). Un workflow désactivé est refusé avec `403 workflow_inactive`. Les échecs contiennent toujours un `error_code` stable, jamais le texte d'erreur d'une étape.
 
 ```bash
 # Run and wait
@@ -308,18 +310,18 @@ Tous les horodatages sont au format ISO 8601, avec le fuseau horaire UTC :
 
 Codes d’erreur courants et leur signification :
 
-| `error_code` | HTTP Status | Signification |
+| `error_code` | Statut HTTP | Signification |
 |-----------|-------------|---------|
-| `authentication_required` | 401 | Un endpoint de streaming a été appelé sans token dans le corps de la requête |
-| `token_expired` / `invalid_token` | 401 | Le JWT d’une requête de streaming a expiré ou est mal formé |
+| `authentication_required` | 401 | Un endpoint de streaming a été appelé sans token dans le corps de la requête ou l’en-tête `Authorization` |
+| `token_expired` / `invalid_token` | 401 | Le JWT d’une requête de streaming a expiré ou est malformé |
 | `invalid_credentials` | 401 | Adresse e-mail ou mot de passe incorrect lors de la connexion |
 | `api_key_scope_denied` | 403 | Les scopes de la clé API n’autorisent pas cette requête |
 | `ip_not_allowed` | 403 | L’adresse du client est refusée par les règles IP de l’instance |
-| `subscription_required` | 402 | L’instance est réservée aux utilisateurs payants et l’utilisateur n’a aucun forfait |
+| `subscription_required` | 402 | L’instance est réservée aux utilisateurs payants et l’utilisateur n’a aucun abonnement |
 | `token_quota_exceeded` | 429 | Le quota mensuel de tokens de l’utilisateur est épuisé |
-| `2fa_too_many_attempts` | 429 | Cinq codes d’authentification à deux facteurs incorrects en l’espace de 15 minutes |
+| `2fa_too_many_attempts` | 429 | Cinq codes à deux facteurs incorrects ont été saisis en l’espace de 15 minutes |
 
-Les erreurs générées par la couche d’authentification en cas d’en-tête `Authorization` incorrect (`Invalid token`, `Token has expired`, `Invalid API key`, `API key is disabled`) renvoient `401` avec `error_code: null` ; pour ces erreurs, fiez-vous au code d’état et à `detail`. Les échecs de validation de la requête renvoient `422`.
+Les erreurs générées par la couche d’authentification pour un en-tête `Authorization` incorrect (`Invalid token`, `Token has expired`, `Invalid API key`, `API key is disabled`) renvoient `401` avec `error_code: null` ; utilisez le code d’état et le champ `detail` pour les identifier. Les échecs de validation de la requête renvoient `422`.
 
 ## Environnement de test API
 
@@ -336,11 +338,7 @@ L’environnement de test API exécute les requêtes depuis votre navigateur. V�
 
 ## Disponibilité du SDK
 
-Bien que l’API FIM One soit entièrement basée sur REST, des SDK sont disponibles (ou le seront bientôt) dans les langages populaires :
-
-- **Python** : bientôt disponible
-- **JavaScript/TypeScript** : bientôt disponible
-- **Go** : bientôt disponible
+Il n’existe aucun SDK client. L’API est basée sur REST avec des corps JSON et des Server-Sent Events pour les flux. N’importe quel client HTTP convient donc ; les exemples de ces pages utilisent `curl`.
 
 ## Gestion des versions
 

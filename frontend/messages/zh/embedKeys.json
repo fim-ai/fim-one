@@ -47,5 +47,6 @@
   "snippetPage": "在页面中",
   "snippetServer": "在服务器上",
   "deleteTitle": "删除嵌入密钥",
-  "deleteDescription": "确定要删除“{name}”吗？其 token 将立即停止工作，并解除与{count}位关联用户的关联。他们的账户和对话会保留。"
+  "deleteDescription": "确定要删除“{name}”吗？其 token 将立即停止工作，并解除与{count}位关联用户的关联。他们的账户和对话会保留。",
+  "nameHidden": "部门外部"
 }

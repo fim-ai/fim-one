@@ -104,11 +104,11 @@ curl -X POST https://your-domain.com/api/me/api-keys \
   }'
 ```
 
-## Jetons JWT
+## Tokens JWT
 
-Les jetons JWT sont de courte durée et sont délivrés lors de la connexion. Ils sont utilisés pour :
+Les tokens JWT sont de courte durée et sont émis lors de la connexion. Ils sont utilisés pour :
 
-- **Points de terminaison de streaming SSE** : transmettre les jetons dans le corps de la requête pour `/api/react`, `/api/dag` et `/api/auto`
+- **Points de terminaison de streaming SSE** : transmettre les tokens dans le corps de la requête pour `/api/react`, `/api/dag` et `/api/auto`, ou dans l’en-tête `Authorization: Bearer` lorsque le corps est absent
 - **Session du portail** : authentification du frontend
 
 ### Obtenir un jeton JWT
@@ -166,7 +166,7 @@ Le token temporaire est valide pendant 5 minutes. La connexion via un fournisseu
 
 ### Utiliser JWT pour le streaming
 
-Pour les endpoints SSE, incluez le token dans le corps de la requête. Le champ accepte un token d’accès JWT ou une clé API (une clé avec portée nécessite la portée `chat`) :
+Pour les endpoints SSE, incluez le token dans le corps de la requête (un en-tête `Authorization: Bearer` est lu lorsque le corps n’en contient aucun). Le champ accepte un token d’accès JWT ou une clé API (une clé avec portée nécessite la portée `chat`) :
 
 ```bash
 curl -X POST https://your-domain.com/api/react \
@@ -177,7 +177,7 @@ curl -X POST https://your-domain.com/api/react \
   }'
 ```
 
-Ou depuis JavaScript avec `fetch` et un flux lisible (l’endpoint accepte uniquement les requêtes POST, `EventSource` natif, qui ne prend en charge que GET, ne peut donc pas être utilisé) :
+Ou depuis JavaScript avec `fetch` et un flux lisible (l’endpoint accepte uniquement les requêtes POST, de sorte que `EventSource` natif, qui ne prend en charge que GET, ne peut pas être utilisé) :
 
 ```javascript
 const response = await fetch("https://your-domain.com/api/react", {
@@ -341,9 +341,9 @@ Les administrateurs peuvent restreindre l’accès à l’API par adresse client
 }
 ```
 
-Sur les endpoints SSE, qui lisent le token dans le corps de la requête, la même condition renvoie `error_code` `token_expired`.
+Sur les endpoints SSE, la même condition renvoie `error_code` `token_expired`.
 
-**Solution** : utilisez le refresh token pour obtenir un nouveau access token :
+**Solution** : utilisez le refresh token pour obtenir un nouvel access token :
 
 ```bash
 curl -X POST https://your-domain.com/api/auth/refresh \

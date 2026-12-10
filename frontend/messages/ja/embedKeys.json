@@ -47,5 +47,6 @@
   "snippetPage": "ページ内",
   "snippetServer": "サーバー上",
   "deleteTitle": "埋め込みキーを削除",
-  "deleteDescription": "「{name}」を削除しますか？トークンは直ちに使用できなくなり、{count}人のリンク済みユーザーのリンクが解除されます。ユーザーのアカウントと会話は保持されます。"
+  "deleteDescription": "「{name}」を削除しますか？トークンは直ちに使用できなくなり、{count}人のリンク済みユーザーのリンクが解除されます。ユーザーのアカウントと会話は保持されます。",
+  "nameHidden": "所属部署外"
 }

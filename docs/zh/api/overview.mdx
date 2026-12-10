@@ -31,7 +31,7 @@ curl -H "Authorization: Bearer fim_your_api_key_here" \
 
 ### 使用 JWT Token
 
-SSE 流式端点（`/api/react`、`/api/dag` 和 `/api/auto`）从请求正文中读取令牌，而不是从 `Authorization` 标头中读取。该值可以是 JWT 访问令牌或 API 密钥：
+SSE 流式端点（`/api/react`、`/api/dag` 和 `/api/auto`）从请求体（`token`）中读取令牌；如果请求体中没有令牌，则从 `Authorization: Bearer` 请求头中读取。该值可以是 JWT 访问令牌或 API 密钥：
 
 ```json
 {
@@ -40,7 +40,7 @@ SSE 流式端点（`/api/react`、`/api/dag` 和 `/api/auto`）从请求正文�
 }
 ```
 
-有关详细设置说明，请参阅[身份验证](/api/authentication)。
+请参阅[身份验证](/api/authentication)了解详细的设置说明。
 
 ## 响应格式
 
@@ -171,18 +171,20 @@ Authorization: Bearer <jwt>
 
 ## 已发布的智能体和工作流
 
-门户中可使用的每个智能体和工作流（你自己的、与你的组织或部门共享的、或你订阅的，以及已发布且已启用的）都可以通过稳定的端点调用。调用会以 API 密钥所有者的身份运行：使用其配额、其使用记录（条目为 `api`），并遵循与门户聊天相同的并发限制。具有作用域的密钥需要 `agents:invoke`。智能体的设置页面会在**访问权限**下显示这些调用；工作流则会在工具栏菜单的**API 和 MCP 访问权限**下显示。
+门户中所有可供你使用的智能体和工作流——包括你自己的、与你的组织或部门共享的，以及你订阅的，并且已发布且已启用的——都可以通过稳定的端点调用。调用将以 API 密钥所有者的身份运行：使用其配额、其使用记录（条目为 `api`），并遵循与门户聊天相同的并发限制。具有作用域的密钥需要 `agents:invoke`。智能体的设置页面会在**访问权限**下显示这些调用，工作流则会在其工具栏菜单中的**API 和 MCP 访问权限**下显示。
 
 | 端点 | 功能 |
 |----------|--------------|
-| `POST /api/v1/agents/{id}/invoke` | 运行一轮对话，并返回 `{"run_id", "conversation_id", "status", "answer", "error_code", "usage"}` |
-| `POST /api/v1/agents/{id}/invoke/stream` | 以服务器发送事件的形式运行同一轮对话（聊天流的事件；包含 `X-Turn-Id`、`X-Conversation-Id` 请求头） |
-| `POST /api/v1/agents/{id}/invoke/async` | 接受该轮对话，并返回包含 `{"run_id", "status": "running", "conversation_id", "status_url"}` 的 `202`；该轮对话会在连接之外运行 |
-| `POST /api/v1/workflows/{id}/invoke` (`/stream`, `/async`) | 对工作流执行相同操作；其 Start 步骤使用 `{"inputs": {...}}`；同步响应会携带 `outputs`。同步调用与其连接绑定：客户端断开连接后会取消运行（当前正在执行的步骤会完成，但不会启动后续步骤）。流式或异步运行会在客户端断开后继续执行 |
-| `GET /api/v1/runs/{run_id}` | 获取你发起的一次运行：`status`（`running`、`completed`、`failed`、`cancelled`、`interrupted`；工作流在审批步骤处等待时为 `waiting`）、完成后提供的 `answer` 或 `outputs`、`started_at`、`ended_at` |
-| `POST /api/v1/runs/{run_id}/cancel` | 停止正在运行的任务；任务结束后会返回 `409 run_already_finished` |
+| `POST /api/v1/agents/{id}/invoke` | 运行一个轮次，并返回 `{"run_id", "conversation_id", "status", "answer", "error_code", "usage"}` |
+| `POST /api/v1/agents/{id}/invoke/stream` | 以服务器发送事件的形式运行相同的轮次（聊天流中的事件；包含 `X-Turn-Id`、`X-Conversation-Id` 标头） |
+| `POST /api/v1/agents/{id}/invoke/async` | 接受该轮次并返回 `202` 以及 `{"run_id", "status": "running", "conversation_id", "status_url"}`；该轮次会在连接之外运行 |
+| `POST /api/v1/workflows/{id}/invoke` (`/stream`, `/async`)` | 对工作流执行相同操作，其 Start 步骤使用 `{"inputs": {...}}`；同步响应包含 `outputs`。同步调用与其连接绑定：客户端断开连接后会取消运行（不会启动后续步骤；正在执行的步骤会运行至结束，与其并行运行的步骤会在其中第一个结束后停止）。流式或异步运行会在没有客户端连接的情况下继续执行 |
+| `GET /api/v1/runs/{run_id}` | 获取你的某个运行：`status`（`running`、`completed`、`failed`、`cancelled`、`interrupted`；工作流在审批步骤处等待时为 `waiting`）、完成后返回的 `answer` 或 `outputs`、`started_at`、`ended_at` |
+| `POST /api/v1/runs/{run_id}/cancel` | 停止正在运行的任务；结束后会返回 `409 run_already_finished` |
 
-智能体请求体为 `{"input": "...", "conversation_id": "..."}`；不提供 `conversation_id` 时，每次调用都会为该智能体启动一个新的对话，你也可以在门户中看到该对话。同步或流式调用与其连接绑定：客户端断开连接后调用就会停止，因此客户端超时并重新发送调用时，不会遗留仍在运行的前一轮对话。用户最多可以同时运行 10 个此类调用（`PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER`；超出一个后会返回 `429 too_many_concurrent_invokes` 以及 `Retry-After` 请求头），同步调用会在 600 秒后停止（`PUBLISHED_INVOKE_MAX_SECONDS`），并返回 `interrupted` 和 `time_limit`。异步轮次计入用户可运行的 5 个后台轮次（`429 too_many_background_turns`），并会在 `CHAT_BACKGROUND_TURN_MAX_SECONDS` 后停止。已停用的工作流会被拒绝，并返回 `403 workflow_inactive`。失败会携带稳定的 `error_code`，不会携带步骤的错误文本。
+智能体请求体为 `{"input": "...", "conversation_id": "..."}`；不提供 `conversation_id` 时，每次调用都会为该智能体启动新的对话，你也可以在门户中看到这些对话。同步或流式调用与其连接绑定：客户端断开连接后调用会停止，因此客户端超时并再次发送调用时，不会留下仍在运行的早先轮次。智能体调用有以下两项限制：用户最多可以同时运行 10 个调用（`PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER`；超出一个时会在启动对话或请求模型之前拒绝，并返回 `429 too_many_concurrent_invokes` 以及 `Retry-After` 标头）；同步智能体调用在 600 秒后停止（`PUBLISHED_INVOKE_MAX_SECONDS`），并返回 `interrupted` 和 `time_limit`。异步轮次会计入用户最多可运行的 5 个后台轮次（`429 too_many_background_turns`），并在 `CHAT_BACKGROUND_TURN_MAX_SECONDS` 后停止。
+
+工作流调用无论是同步、流式还是异步，都是与门户中启动的工作流相同的工作流运行，因此遵循该运行自身的限制：用户最多可以同时执行 3 个运行，并且每分钟最多启动 10 个运行，按每个服务器进程分别计数（超出一个时会返回 `429 workflow_rate_limited`）；每个步骤都有自己的超时限制；运行执行 10 分钟后会以 `failed` 结束，并返回 `workflow_run_timed_out`（在审批步骤处等待的时间不计入其中；同步调用会在运行到达该步骤后立即返回 `waiting`）。已停用的工作流会被拒绝，并返回 `403 workflow_inactive`。失败会携带稳定的 `error_code`，不会携带步骤的错误文本。
 
 ```bash
 # Run and wait
@@ -198,7 +200,7 @@ curl -X POST https://your-domain.com/api/v1/agents/AGENT_ID/invoke/async \
 curl https://your-domain.com/api/v1/runs/RUN_ID -H "Authorization: Bearer $FIM_API_KEY"
 ```
 
-OpenAPI（节选；完整架构请参阅 API 参考）：
+OpenAPI（节选；完整架构位于 API 参考中）：
 
 ```yaml
 /api/v1/agents/{agent_id}/invoke:
@@ -308,18 +310,18 @@ curl "https://your-domain.com/api/conversations?page=2&size=50" \
 
 常见错误代码及其含义：
 
-| `error_code` | HTTP 状态 | 含义 |
+| `error_code` | HTTP 状态码 | 含义 |
 |-----------|-------------|---------|
-| `authentication_required` | 401 | 调用流式端点时，请求正文中未提供 token |
+| `authentication_required` | 401 | 调用流式端点时，请求正文或 `Authorization` 标头中未提供 token |
 | `token_expired` / `invalid_token` | 401 | 流式请求中的 JWT 已过期或格式错误 |
-| `invalid_credentials` | 401 | 登录时使用了错误的电子邮件或密码 |
-| `api_key_scope_denied` | 403 | API 密钥的作用域不允许此请求 |
+| `invalid_credentials` | 401 | 登录时电子邮件或密码错误 |
+| `api_key_scope_denied` | 403 | API 密钥的权限范围不允许此请求 |
 | `ip_not_allowed` | 403 | 客户端地址被实例的 IP 规则拒绝 |
-| `subscription_required` | 402 | 实例仅供付费使用，用户没有套餐 |
+| `subscription_required` | 402 | 该实例仅面向付费用户，而用户没有套餐 |
 | `token_quota_exceeded` | 429 | 用户的月度 token 配额已用尽 |
-| `2fa_too_many_attempts` | 429 | 15 分钟内输入了 5 次错误的双因素验证码 |
+| `2fa_too_many_attempts` | 429 | 15 分钟内输入了五次错误的双因素验证码 |
 
-身份验证层针对错误的 `Authorization` 标头引发的错误（`Invalid token`、`Token has expired`、`Invalid API key`、`API key is disabled`）会返回 `401`，其 `error_code: null`；对于这些错误，请依据状态代码和 `detail` 进行判断。请求验证失败会返回 `422`。
+身份验证层针对错误的 `Authorization` 标头引发的错误（`Invalid token`、`Token has expired`、`Invalid API key`、`API key is disabled`）会返回 `401`，且 `error_code: null`；对于这些错误，请依据状态码和 `detail` 进行判断。请求验证失败会返回 `422`。
 
 ## API 游乐场
 
@@ -336,11 +338,7 @@ API 游乐场从您的浏览器运行请求，因此请确保您的 API 密钥�
 
 ## SDK 可用性
 
-虽然 FIM One API 完全基于 REST，但流行语言的 SDK 已可用（或即将推出）：
-
-- **Python**：即将推出
-- **JavaScript/TypeScript**：即将推出
-- **Go**：即将推出
+没有客户端 SDK。API 使用 REST 和 JSON 请求体，并通过 Server-Sent Events 传输流，因此任何 HTTP 客户端都可以使用；这些页面中的示例使用 `curl`。
 
 ## 版本控制
 

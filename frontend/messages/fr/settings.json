@@ -286,7 +286,9 @@
     "securityEventsByAdministrator": "Par un administrateur",
     "securityEventsNoData": "Aucun événement de sécurité pour le moment",
     "securityEventsLoadFailed": "Échec du chargement des événements de sécurité",
-    "bindErrorHeldByProvider": "Ce compte se connecte uniquement via le fournisseur d’identité de votre organisation ; aucune autre méthode de connexion ne peut donc lui être associée."
+    "bindErrorHeldByProvider": "Ce compte se connecte uniquement via le fournisseur d’identité de votre organisation ; aucune autre méthode de connexion ne peut donc lui être associée.",
+    "passwordHeldTitle": "Mot de passe",
+    "passwordHeldDescription": "Ce compte se connecte uniquement via le fournisseur d’identité de votre organisation et ne possède donc aucun mot de passe ici. Un administrateur qui gère ce fournisseur peut modifier ce paramètre."
   },
   "appearance": {
     "title": "Apparence",
@@ -357,7 +359,15 @@
     "manage": "Gérer",
     "noConnectorCredentials": "Aucun identifiant de connecteur configuré.",
     "noMcpCredentials": "Aucun identifiant de serveur MCP configuré.",
-    "loadFailed": "Échec du chargement des identifiants"
+    "loadFailed": "Échec du chargement des identifiants",
+    "unknownConnector": "Connecteur inconnu",
+    "unknownMcpServer": "Serveur MCP inconnu",
+    "unavailableHint": "Vous n’avez plus accès à cette ressource. Vous pouvez supprimer l’identifiant que vous avez enregistré pour celle-ci.",
+    "deleteConfirmTitle": "Supprimer cet identifiant ?",
+    "deleteConfirmDescription": "L’identifiant enregistré pour {name} sera supprimé. Cette action est irréversible.",
+    "deleteSuccess": "Identifiant supprimé",
+    "deleteFailed": "Échec de la suppression de l’identifiant",
+    "oauthBadge": "OAuth"
   },
   "usage": {
     "title": "Utilisation",
@@ -424,7 +434,13 @@
     "unsubscribeFailed": "Échec de la désinscription",
     "noSubscriptions": "Aucun abonnement pour le moment. Parcourez le Marché pour découvrir les ressources partagées.",
     "browseMarket": "Parcourir le Marché",
-    "loadFailed": "Échec du chargement des abonnements"
+    "loadFailed": "Échec du chargement des abonnements",
+    "typeSkill": "Compétence",
+    "unavailable": "N’est plus disponible",
+    "unavailableHint": "Cet abonnement ne vous donne plus accès à la ressource. Vous pouvez le supprimer.",
+    "removeConfirmTitle": "Supprimer l’abonnement",
+    "removeConfirmDescription": "Cet abonnement ne vous donne plus accès à aucun contenu. Voulez-vous le supprimer de votre liste ?",
+    "remove": "Supprimer"
   },
   "sidebar": {
     "billing": "Plan & Facturation"

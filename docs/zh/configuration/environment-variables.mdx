@@ -520,47 +520,48 @@ DB_CONNECTOR_ALLOWED_HOSTS=10.20.0.0/16,erp-db.corp.internal:3306
 
 ## 平台
 
-| 变量 | 必填 | 默认值 | 描述 |
+| 变量 | 必需 | 默认值 | 描述 |
 |---|---|---|---|
 | `DATABASE_URL` | 否 | `sqlite+aiosqlite:///./data/fim_one.db` | 数据库连接字符串。**SQLite**（零配置）：`sqlite+aiosqlite:///./data/fim_one.db`。**PostgreSQL**（生产环境）：`postgresql+asyncpg://user:pass@localhost:5432/fim_one`。Docker Compose 会自动设置 PostgreSQL。 |
-| `SQLITE_POOL_SIZE` | 否 | `10` | 当`DATABASE_URL`为 SQLite 时的连接池大小 |
+| `SQLITE_POOL_SIZE` | 否 | `10` | `DATABASE_URL` 为 SQLite 时的连接池大小 |
 | `SQLITE_MAX_OVERFLOW` | 否 | `5` | 超出 SQLite 连接池大小后允许的额外连接数 |
-| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | 否 | `fim` / `fim` / `fim_one` | 仅限 Docker Compose：内置 PostgreSQL 服务的凭据；compose 中的`DATABASE_URL`由这些值派生。公开数据库端口前请修改密码 |
-| `JWT_SECRET_KEY` | 否 | `CHANGE_ME` | 用于 JWT token 签名的密钥。占位值`CHANGE_ME`（或任何旧版默认值）会在首次启动时触发安全的 256 位随机密钥自动生成，并写回`.env`。在生产环境中显式设置此值，以确保 token 在重启和副本之间保持有效。在 Docker 镜像中，与`CREDENTIAL_ENCRYPTION_KEY`遵循相同规则。 |
-| `FIM_ALLOW_NEW_KEYS` | 否 | *(未设置)* | 仅限 Docker 镜像。当数据库已有数据时，`true`允许容器生成缺失的密钥。之前使用`CREDENTIAL_ENCRYPTION_KEY`加密的内容将保持不可读。设置一次后请移除 |
-| `FIM_ALLOW_UNMOUNTED_KEY_STORE` | 否 | *(未设置)* | 仅限 Docker 镜像。缺失的密钥仅会生成到独立挂载的密钥存储中（`/var/lib/fim-one/secrets`、`app_secrets`卷，或挂载在其上级目录的持久化卷；tmpfs 不计入）；没有此类挂载时，容器会拒绝启动，而不是保留下次重建时会被删除的密钥。`true`会将密钥生成到容器中。建议挂载卷或在`.env`中设置密钥 |
-| `FIM_SECRETS_DIR` | 否 | `/var/lib/fim-one/secrets` | 密钥存储：root 所有且应用用户无法读取的目录。请在其上挂载卷。当它位于`data/`或上传目录内或其下（按真实路径判断），或者其挂载点与该目录之间的任一目录不属于 root，或对组用户或其他用户可写时，将拒绝使用 |
-| `FIM_BCRYPT_COST` | 否 | `12` | 密码哈希的 bcrypt 工作因子，范围限制为 4-31。默认值 12 在现代 CPU 上每次哈希大约耗时 200 毫秒；在硬件性能较弱时可以降低，在安全强化部署中可以提高。 |
-| `CORS_ORIGINS` | 否 | — | 除默认 localhost 条目外，额外允许的 CORS 来源列表，以逗号分隔。当前端运行在非 localhost 域名上时必需（例如`https://app.example.com`）。 |
-| `IP_RULES_ENFORCED` | 否 | `true` | 将管理员安全设置下的 IP 规则应用于 API 请求；拒绝规则会阻止匹配的客户端；任何生效的允许规则都会阻止所有不匹配的客户端。设置为`false`可在规则导致管理员无法登录时恢复访问，无需删除规则 |
-| `ORG_TOKEN_RPM` | 否 | `60` | 自身未设置限制的组织 token 每分钟的请求数。超过限制时，请求会收到 429，并附带`Retry-After` |
-| `ORG_TOKEN_CONCURRENCY` | 否 | `5` | 自身未设置限制的组织 token 同时进行的请求数 |
-| `ORG_TOKEN_ORG_RPM` | 否 | `600` | 一个组织的所有 token 合计每分钟的请求数；同时也是单个 token 自身限制可以设置的最高值 |
-| `ORG_TOKEN_ORG_CONCURRENCY` | 否 | `20` | 一个组织的所有 token 合计同时进行的请求数；同时也是单个 token 自身限制可以设置的最高值。这四项限制保存在每个工作进程的内存中：当`WORKERS>1`时，每个工作进程分别计数 |
-| `FORWARDED_ALLOW_IPS` | 否 | `127.0.0.1` | 由 uvicorn 读取：信任其`X-Forwarded-For`的代理地址或 CIDR。位于通过 Docker 网络访问容器的反向代理之后时，请添加该网络（例如`127.0.0.1,172.16.0.0/12`）；否则每个请求都会显示为来自代理，IP 规则会匹配代理，并且登录历史会记录代理 |
+| `API_KEY_USAGE_FLUSH_SEC` | 否 | `5` | API 密钥和组织令牌使用统计信息（请求数、最后使用时间）的写入间隔秒数。统计信息在内存中计数，并在后台写入，因此验证请求时不会额外占用数据库连接；这两个值最多会滞后指定的秒数，而被终止的进程会丢失最后一个时间间隔内的计数。最小值为 `1`；较低值或非数字值会被替换并记录日志 |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | 否 | `fim` / `fim` / `fim_one` | 仅限 Docker Compose：内置 PostgreSQL 服务的凭据；compose 的 `DATABASE_URL` 根据这些值派生。公开数据库端口前请更改密码 |
+| `JWT_SECRET_KEY` | 否 | `CHANGE_ME` | 用于签署 JWT 令牌的密钥。占位值 `CHANGE_ME`（或任何旧版默认值）会在首次启动时触发自动生成安全的 256 位随机密钥，并将其写回 `.env`。在生产环境中显式设置，以便令牌在重启和副本之间保持有效。在 Docker 镜像中，适用与 `CREDENTIAL_ENCRYPTION_KEY` 相同的规则。 |
+| `FIM_ALLOW_NEW_KEYS` | 否 | *(未设置)* | 仅限 Docker 镜像。当数据库已有数据时，`true` 允许容器生成缺失的密钥。使用之前的 `CREDENTIAL_ENCRYPTION_KEY` 加密的内容将保持不可读。设置一次后请移除 |
+| `FIM_ALLOW_UNMOUNTED_KEY_STORE` | 否 | *(未设置)* | 仅限 Docker 镜像。缺失的密钥仅会生成到独立挂载的密钥存储中（`/var/lib/fim-one/secrets`、`app_secrets` 卷，或挂载在其上层目录的持久化卷；tmpfs 不计入）；没有此类挂载时，容器会拒绝启动，而不是保留会在下次重建时被删除的密钥。`true` 会将密钥生成到容器中。建议挂载卷或在 `.env` 中设置密钥 |
+| `FIM_SECRETS_DIR` | 否 | `/var/lib/fim-one/secrets` | 仅限 Docker 镜像。密钥存储：root 所有且应用用户无法读取的目录。请在此目录上挂载卷。当该目录位于 `data/` 或上传目录中或其下方（按真实路径判断），或者从其挂载点到该目录之间存在非 root 所有、或对组用户或其他用户可写的目录时，将拒绝使用该目录 |
+| `FIM_BCRYPT_COST` | 否 | `12` | 密码哈希的 bcrypt 工作因子，限制在 4-31 之间。默认值 12 在现代 CPU 上每次哈希大约耗时 200 毫秒；在性能较弱的硬件上可降低该值，在经过安全加固的部署中可提高该值。 |
+| `CORS_ORIGINS` | 否 | — | 除默认 localhost 条目之外的额外允许 CORS 来源列表，以逗号分隔。当前端运行在非 localhost 域名上时必需（例如 `https://app.example.com`）。 |
+| `IP_RULES_ENFORCED` | 否 | `true` | 将管理员“安全”下的 IP 规则应用于 API 请求。拒绝规则会阻止匹配的客户端；任何有效的允许规则都会阻止所有不匹配的客户端。设置为 `false` 可在规则导致管理员无法登录时恢复访问，而无需删除规则 |
+| `ORG_TOKEN_RPM` | 否 | `60` | 未设置自身限制的组织令牌每分钟的请求数。超过限制时，请求会收到 429 响应以及 `Retry-After` |
+| `ORG_TOKEN_CONCURRENCY` | 否 | `5` | 未设置自身限制的组织令牌可同时处理的请求数 |
+| `ORG_TOKEN_ORG_RPM` | 否 | `600` | 一个组织的所有令牌合计每分钟的请求数；同时也是单个令牌自身限制可设置的最高值 |
+| `ORG_TOKEN_ORG_CONCURRENCY` | 否 | `20` | 一个组织的所有令牌合计可同时处理的请求数；同时也是单个令牌自身限制可设置的最高值。这四个限制保存在每个工作进程的内存中：当 `WORKERS>1` 时，每个工作进程分别计数 |
+| `FORWARDED_ALLOW_IPS` | 否 | `127.0.0.1` | 由 uvicorn 读取：信任其 `X-Forwarded-For` 的代理地址或 CIDR。位于通过 Docker 网络连接容器的反向代理之后时，请添加该网络（例如 `127.0.0.1,172.16.0.0/12`）；否则每个请求都会显示为来自代理，IP 规则会匹配代理，并且登录历史会记录代理地址 |
 | `UPLOADS_DIR` | 否 | `./uploads` | 上传文件的目录 |
-| `EXPORT_FONT_DIR` | 否 | *(自动检测)* | 存放用于 PDF 导出的`NotoSansSC-Regular.ttf` / `NotoSansSC-Bold.ttf`的目录。使用`python scripts/fetch_export_fonts.py`获取；Docker 镜像已内置这些字体。没有可嵌入的 TrueType CJK 字体时，PDF 导出会回退到未嵌入的 CID 字体，导致间距变差且不支持粗体。 |
+| `EXPORT_FONT_DIR` | 否 | *(自动检测)* | 存放用于 PDF 导出的 `NotoSansSC-Regular.ttf` / `NotoSansSC-Bold.ttf` 的目录。使用 `python scripts/fetch_export_fonts.py` 获取；Docker 镜像已自带这些字体。没有可嵌入的 TrueType CJK 字体时，PDF 导出会回退到不嵌入字体的 CID 字体，从而导致间距变差且不支持粗体。 |
 | `MAX_UPLOAD_SIZE_MB` | 否 | `50` | 文件上传大小上限，单位为 MB（后端强制执行） |
-| `NEXT_PUBLIC_MAX_UPLOAD_SIZE_MB` | 否 | `50` | 前端 UI 中显示的文件上传大小上限。**构建时变量**——必须与`MAX_UPLOAD_SIZE_MB`一致。 |
-| `MARKITDOWN_MAX_DOWNLOAD_BYTES` | 否 | `52428800` | `convert_to_markdown`工具从 URL 下载的文档大小上限，单位为字节。更大的响应会被拒绝，超过 60 秒仍未完成的下载会被停止。 |
-| `MARKITDOWN_MAX_UNPACKED_BYTES` | 否 | `268435456` | 转换为 Markdown 的基于 ZIP 的文档（`.zip`、Word、Excel、PowerPoint、EPUB）的未压缩总大小上限，单位为字节；计算每个嵌套存档中的所有成员。适用于`convert_to_markdown`、知识库摄取和上传预览；文档较大时，会在解包前被拒绝。 |
-| `MARKITDOWN_MAX_ARCHIVE_MEMBERS` | 否 | `5000` | 基于 ZIP 的文档可包含的最大文件数，包括嵌套存档。 |
-| `MARKITDOWN_MAX_ARCHIVE_DEPTH` | 否 | `3` | ZIP 文档中存档的最大嵌套深度；外层存档计为 1。 |
-| `SSRF_ALLOW_FAKE_IP_RANGE` | 否 | `false` | 为用户发起的出站请求（网页获取、HTTP 请求、连接器、URL 导入、数据库连接器）拒绝内部地址。`198.18.0.0/15`视为内部地址。仅当机器的 DNS 代理（Surge、Clash 以及类似的“fake-IP”模式）会将公共主机名解析到该范围时，才设置为`true`；这只会开放该范围，不会开放其他范围。 |
-| `SSO_INTERNAL_HOSTS` | 否 | — | 实例级单点登录身份提供商（OIDC、CAS、LDAP）的主机，这些主机可能位于内部地址。以逗号分隔，可使用`host`或`host:port`；对于 LDAP，如果地址未指定端口，则端口按 389（`ldap://`）或 636（`ldaps://`）计算。否则，提供商地址会与其他用户发起的请求一样受到相同的出站检查，因此内部网络中的提供商在其主机列于此处之前会被拒绝。只有所列主机的提供商端点会跳过检查。此列表仅适用于为整个实例配置的提供商：组织自有的提供商始终只能使用公共地址，无论是否列出。列表中的 LDAP 主机可以通过普通的`ldap://`访问；任何其他 LDAP 提供商都需要使用`ldaps://`或 StartTLS。列出主机上的 OIDC 和 CAS 地址仍需要使用 https，除非主机是`localhost`或环回地址。 |
-| `ALLOW_STDIO_MCP` | 否 | `false` | 允许 stdio MCP 服务器。stdio 服务器是在应用容器内运行的命令：设置为`true`时，**系统管理员可以在其中运行任意命令**。只有管理员可以创建、编辑、复制或发布 stdio 服务器；所有者不是活跃管理员的服务器永远不会启动，即使通过“测试连接”也不会启动；其他用户可以使用管理员共享的 stdio 服务器 |
-| `ALLOWED_STDIO_COMMANDS` | 否 | `npx,uvx,node,python,python3,deno,bun` | 管理员可以用作 stdio 服务器命令的基本名称。它用于防止拼写错误，**不是安全边界**：`python -c`、`node -e`和`npx <any package>`都可以运行任意代码。仅在`ALLOW_STDIO_MCP=true`时生效 |
-| `MCP_CONNECT_FAILURE_ALERT_THRESHOLD` | 否 | `3` | 对一个 MCP 服务器连续失败的连接尝试次数；达到该次数后，平台会向已订阅的告警 Webhook 发送`mcp_unreachable`告警（每个服务器每小时最多一次）。连接成功后会重置计数 |
+| `NEXT_PUBLIC_MAX_UPLOAD_SIZE_MB` | 否 | `50` | 前端 UI 中显示的文件上传大小上限。**构建时变量**——必须与 `MAX_UPLOAD_SIZE_MB` 匹配。 |
+| `MARKITDOWN_MAX_DOWNLOAD_BYTES` | 否 | `52428800` | `convert_to_markdown` 工具从 URL 下载的文档大小上限，单位为字节。更大的响应会被拒绝，下载超过 60 秒仍未完成时会被停止。 |
+| `MARKITDOWN_MAX_UNPACKED_BYTES` | 否 | `268435456` | 转换为 Markdown 的基于 ZIP 的文档（`.zip`、Word、Excel、PowerPoint、EPUB）的未压缩总大小上限，单位为字节；该值会统计每个嵌套归档中的所有成员。适用于 `convert_to_markdown`、知识库摄取和上传预览；更大的文档会在解包前被拒绝。 |
+| `MARKITDOWN_MAX_ARCHIVE_MEMBERS` | 否 | `5000` | 基于 ZIP 的文档可包含的最大文件数，包括嵌套归档。 |
+| `MARKITDOWN_MAX_ARCHIVE_DEPTH` | 否 | `3` | 基于 ZIP 的文档中归档的最大嵌套深度；外层归档计为 1。 |
+| `SSRF_ALLOW_FAKE_IP_RANGE` | 否 | `false` | 为用户发起的出站请求（网页获取、HTTP 请求、连接器、URL 导入、数据库连接器）会拒绝内部地址。`198.18.0.0/15` 被视为内部地址。仅当 DNS 代理（Surge、Clash 以及类似的“fake-IP”模式）会将公共主机名解析到该范围内时，才设置为 `true`；这只会开放该范围，不会开放其他范围。 |
+| `SSO_INTERNAL_HOSTS` | 否 | — | 实例范围的单点登录身份提供商（OIDC、CAS、LDAP）的主机，这些主机可能位于内部地址上。以逗号分隔，格式为 `host` 或 `host:port`；对于 LDAP，如果地址未指定端口，则根据协议将端口视为 389（`ldap://`）或 636（`ldaps://`）。为用户发起的其他请求所执行的相同出站检查也适用于提供商地址，因此内部网络上的提供商在其主机列于此处之前会被拒绝。只有列出主机的提供商端点会跳过检查。该列表仅适用于为整个实例配置的提供商：组织自己的提供商始终必须使用公共地址，无论是否列出。列表中的 LDAP 主机可以通过普通 `ldap://` 访问；其他 LDAP 提供商需要使用 `ldaps://` 或 StartTLS。列出主机上的 OIDC 和 CAS 地址仍需要 https，除非该主机是 `localhost` 或环回地址。 |
+| `ALLOW_STDIO_MCP` | 否 | `false` | 允许使用 stdio MCP 服务器。stdio 服务器是在应用容器内运行的命令：设置为 `true` 时，**系统管理员可以在其中运行任意命令**。只有管理员可以创建、编辑、复制或发布 stdio 服务器；所有者不是活跃管理员的服务器永远不会启动，即使通过“测试连接”也不会启动；其他用户可以使用管理员共享的 stdio 服务器 |
+| `ALLOWED_STDIO_COMMANDS` | 否 | `npx,uvx,node,python,python3,deno,bun` | 管理员可用作 stdio 服务器命令的基本名称。这是防止拼写错误的保护措施，**不是安全边界**：`python -c`、`node -e` 和 `npx <any package>` 都可以运行任意代码。仅在 `ALLOW_STDIO_MCP=true` 时生效 |
+| `MCP_CONNECT_FAILURE_ALERT_THRESHOLD` | 否 | `3` | 同一个 MCP 服务器连续连接失败的次数。达到该次数后，平台会向已订阅的告警 Webhook 发送 `mcp_unreachable` 告警（每个服务器最多每小时一次）。连接成功后会重置计数 |
 | `LOG_LEVEL` | 否 | `INFO` | 日志级别：`DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL` |
-| `REDIS_URL` | 否 | — | 用于跨工作进程中断转发的 Redis 连接 URL。**当`WORKERS>1`时必需**——没有它，中途流式传输的中断/注入请求可能会到达其他工作进程并静默失败。Docker Compose 会自动配置。 |
-| `WORKERS` | 否 | `1` | Uvicorn 工作进程数。`1`最安全，且不需要外部服务。生产环境使用多工作进程时，请使用 PostgreSQL（SQLite 是单写入者）。在负载较低的本地开发环境中可以使用 SQLite。身份验证、OAuth 和文件操作完全支持多工作进程（基于 JWT）。Docker Compose 会自动配置 PostgreSQL 和 Redis。 |
+| `REDIS_URL` | 否 | — | 用于跨工作进程中断中继的 Redis 连接 URL。**当 `WORKERS>1` 时必需**——没有它，中途流式中断/注入请求可能会到达其他工作进程并静默失败。Docker Compose 会自动配置。 |
+| `WORKERS` | 否 | `1` | Uvicorn 工作进程数。`1` 是安全设置，不需要外部服务。生产环境使用多工作进程时，请使用 PostgreSQL（SQLite 仅支持单写入者）。SQLite 适用于低负载的本地开发。身份验证、OAuth 和文件操作完全支持多工作进程（基于 JWT）。Docker Compose 会自动配置 PostgreSQL 和 Redis。 |
 
 <Warning>
 **多工作进程检查清单**（`WORKERS>1`）：
-- **停止（中止流式传输）**——始终有效，无需额外配置（信号会通过同一个 TCP 连接传递）。
-- **注入（流式传输中途的后续操作）**——**需要`REDIS_URL`**。没有 Redis 时，注入请求可能会到达不了解正在运行的执行任务的其他工作进程，从而静默失败。
-- **生产环境**：使用 PostgreSQL（`DATABASE_URL`）。SQLite 的单写入者锁在并发写入时可能导致争用。
-- **本地开发**：SQLite 加多工作进程适合低负载使用；如果使用注入功能，请添加`REDIS_URL`。
+- **停止（中止流式传输）**——始终有效，无需额外配置（信号通过同一个 TCP 连接传递）。
+- **注入（中途跟进）**——**需要 `REDIS_URL`**。没有 Redis 时，注入请求可能会到达不知道正在运行的执行任务的其他工作进程，从而静默失败。
+- **生产环境**：使用 PostgreSQL（`DATABASE_URL`）。SQLite 的单写入者锁可能会在并发写入时造成争用。
+- **本地开发**：SQLite + 多工作进程适用于低负载场景；如果使用注入功能，请添加 `REDIS_URL`。
 </Warning>
 
 ---
@@ -576,17 +577,19 @@ DB_CONNECTOR_ALLOWED_HOSTS=10.20.0.0/16,erp-db.corp.internal:3306
 
 ## 聊天轮次
 
-每个包含对话的聊天轮次都有一条运行记录。运行该轮次的服务器进程会为记录添加时间戳；如果进程不再存在而记录仍为`running`，则在其时间戳过期后，由清理任务将其关闭并标记为`interrupted`。该清理任务也会在启动时运行。
+每个包含对话的聊天轮次都有一条运行记录。运行该轮次的服务器进程会为记录写入时间戳；如果某个进程已不存在，但它留下的记录仍为 `running`，则启动时也会运行的扫描任务会在时间戳过期后将其关闭为 `interrupted`。
 
 | 变量 | 必填 | 默认值 | 描述 |
 |---|---|---|---|
-| `CHAT_TURN_HEARTBEAT_SECONDS` | 否 | `15` | 进程为其运行的轮次添加时间戳的频率，使用数据库的时钟。由其他进程停止的轮次最迟会在本次检查时停止 |
-| `CHAT_TURN_STALE_SECONDS` | 否 | `180` | `running`轮次在这段时间内没有时间戳后，会被判定为已失效，并关闭为`interrupted`。不得小于四次心跳。时间戳操作在事件循环上运行：如果进程的事件循环阻塞了这么长时间，该进程的轮次就会被另一个进程的清理任务接管 |
-| `CHAT_MAX_BACKGROUND_TURNS_PER_USER` | 否 | `5` | 单个用户一次最多可以运行的、使用`keep_running`启动的轮次数量 |
-| `CHAT_BACKGROUND_TURN_MAX_SECONDS` | 否 | `3600` | 使用`keep_running`启动的轮次最长可运行的时间，从启动时开始计算；超过后会停止，并标记为`interrupted`（`time_limit`） |
-| `CHAT_TURN_UNREAD_MAX_SECONDS` | 否 | `300` | 与客户端关联的轮次等待客户端读取下一帧的最长时间（客户端保持连接但不读取任何内容）；超过后会停止，并标记为`interrupted`（`time_limit`）。如果客户端持续读取，轮次不会受到时间限制 |
-| `PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER` | 否 | `10` | 单个用户一次最多可以运行的、与连接关联的已发布 API 和 MCP 端点调用（`/invoke`、`/invoke/stream`、MCP 对智能体执行的`tools/call`）；超过此数量的调用会被拒绝，并返回`429 too_many_concurrent_invokes`。通过`/invoke/async`提交的轮次则计入`CHAT_MAX_BACKGROUND_TURNS_PER_USER` |
-| `PUBLISHED_INVOKE_MAX_SECONDS` | 否 | `600` | 同步`/invoke`或 MCP 对智能体执行的`tools/call`等待其轮次的最长时间；超过后轮次会停止，并标记为`interrupted`（`time_limit`）。流式和异步调用不受影响 |
+| `CHAT_TURN_HEARTBEAT_SECONDS` | 否 | `15` | 进程为其运行的轮次写入时间戳的频率，使用数据库的时钟。来自其他进程的轮次停止后，最迟会在这次扫描时停止 |
+| `CHAT_TURN_STALE_SECONDS` | 否 | `180` | `running` 轮次在这么长时间内没有时间戳后，会被视为已失效并关闭为 `interrupted`。不得小于四次心跳间隔。时间戳写入在事件循环上运行：如果某个进程的事件循环阻塞了这么长时间，该进程的轮次就会被另一个进程的扫描任务接管 |
+| `CHAT_MAX_CONCURRENT_TURNS_PER_USER` | 否 | `12` | 单个用户同时可以运行的所有类型聊天轮次的数量：包括门户中的轮次、使用 `keep_running` 启动的轮次，以及已发布 API 和 MCP 端点的调用，这些调用也有各自更低的限制。超过一个的轮次会在调用模型前被拒绝，并返回 `429 too_many_concurrent_turns`。每个正在运行的轮次都可能消耗其启动时用户剩余的 token 配额，因此该限制控制了同时启动的轮次最多可以超出配额多少。`0` 表示移除限制。没有对话的轮次按服务器进程分别计数。组织 token 与个人 token 分开计数：由同一成员创建的 token 无论属于哪个组织，合计同时最多运行 `ORG_TOKEN_ORG_CONCURRENCY` 个轮次，因为这些轮次消耗的是该成员的配额 |
+| `CHAT_MAX_BACKGROUND_TURNS_PER_USER` | 否 | `5` | 单个用户使用 `keep_running` 启动后可以同时运行的轮次数量 |
+| `CHAT_BACKGROUND_TURN_MAX_SECONDS` | 否 | `3600` | 使用 `keep_running` 启动的轮次最长可以运行的时间，从启动时开始计算；超过后会停止并标记为 `interrupted`（`time_limit`） |
+| `CHAT_TURN_UNREAD_MAX_SECONDS` | 否 | `300` | 与客户端绑定的轮次等待客户端读取下一帧的最长时间（客户端保持连接但不读取任何内容）；超过后会停止并标记为 `interrupted`（`time_limit`）。如果客户端持续读取，轮次没有时间限制 |
+| `PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER` | 否 | `10` | 单个用户通过已发布 API 和 MCP 端点发起、且与连接绑定的调用（`/invoke`、`/invoke/stream`、MCP `tools/call` 智能体）可以同时运行的数量；超过一个的调用会被拒绝，并返回 `429 too_many_concurrent_invokes`。通过 `/invoke/async` 提交的轮次改为计入 `CHAT_MAX_BACKGROUND_TURNS_PER_USER` |
+| `PUBLISHED_INVOKE_MAX_SECONDS` | 否 | `600` | 同步 `/invoke` 或 MCP `tools/call` 智能体等待其轮次的最长时间；超过后会停止并标记为 `interrupted`（`time_limit`）。流式调用和异步调用不受影响，工作流调用也不受影响：工作流运行有自己的限制（同时运行 3 个，每个用户每分钟启动 10 个，每次运行执行 10 分钟） |
+| `EVAL_MAX_CONCURRENT_RUNS_PER_USER` | 否 | `2` | 单个用户可以同时运行的评估运行数量（一次运行同时处理五个用例）；超过一个的运行会被拒绝，并返回 `429 too_many_concurrent_eval_runs`。启动两小时后仍未完成的运行不再计入。`0` 表示移除限制 |
 
 ## 工作流运行恢复
 

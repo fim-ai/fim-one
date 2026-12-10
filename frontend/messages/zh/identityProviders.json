@@ -91,7 +91,7 @@
   "adminOnlySwitch": "只有平台管理员才能开启此设置。如果其他人员更改了提供商的地址、客户端或密钥，此设置会再次关闭。",
   "required": "此字段为必填项。",
   "urlBlockedLdap": "不允许使用此地址。请使用 ldaps://，或在可从互联网访问的主机上使用将 StartTLS 设置为 true 的 ldap://；也可以请求操作员允许此主机。",
-  "urlBlocked": "不允许使用此地址。请使用可从互联网访问的 http(s) 地址，或请求操作员允许此主机。",
+  "urlBlocked": "此地址不被允许。请使用可从互联网访问的https地址，或请求操作员允许该主机。",
   "configInvalid": "不接受此值。",
   "created": "已添加身份提供商。",
   "updated": "已保存身份提供商。",
@@ -99,5 +99,6 @@
   "disabled": "已关闭身份提供商。",
   "deleted": "已删除身份提供商。",
   "deleteTitle": "删除此身份提供商？",
-  "deleteDescription": "“{name}”将不再提供登录，且与其关联的{count, plural, =0 {没有用户} one {# 位用户} other {# 位用户}}将被移除。他们的帐户会保留；没有密码的帐户需要通过电子邮件重置密码才能再次登录。"
+  "deleteDescription": "“{name}”将不再提供登录，且与其关联的{count, plural, =0 {没有用户} one {# 位用户} other {# 位用户}}将被移除。他们的帐户会保留；没有密码的帐户需要通过电子邮件重置密码才能再次登录。",
+  "urlInsecure": "此地址必须使用https。纯http地址仅适用于localhost。"
 }

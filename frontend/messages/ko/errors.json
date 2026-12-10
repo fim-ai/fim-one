@@ -294,5 +294,11 @@
   "embed_key_out_of_reach": "이 키는 소속 부서 외부의 에이전트에 연결되어 있습니다. 조직 관리자가 이를 관리할 수 있습니다.",
   "embed_keep_running_unsupported": "임베디드 채팅은 연결이 끊어지면 해당 턴이 종료되므로 계속 실행할 수 없습니다.",
   "api_key_revoked": "이 토큰을 발급하는 데 사용된 API 키가 더 이상 유효하지 않습니다.",
-  "credential_cannot_mint": "이 자격 증명으로는 다른 토큰을 발급할 수 없습니다."
+  "credential_cannot_mint": "이 자격 증명으로는 다른 토큰을 발급할 수 없습니다.",
+  "org_token_creator_inactive": "이 조직 토큰을 만든 구성원은 더 이상 활성 계정을 보유하고 있지 않습니다. 토큰을 삭제하고 새 토큰을 만드세요.",
+  "too_many_concurrent_turns": "이미 {limit}개의 턴을 실행하고 있습니다. 하나가 완료될 때까지 기다리거나 하나를 중지하세요.",
+  "too_many_concurrent_eval_runs": "이미 {limit}개의 평가 실행을 진행하고 있습니다. 하나가 완료될 때까지 기다리세요.",
+  "cannot_unlink_last_admin": "이 계정은 유일한 활성 플랫폼 관리자이며 링크가 유일한 로그인 수단입니다. 비밀번호를 설정하거나 먼저 다른 관리자를 추가하세요.",
+  "credential_not_found": "자격 증명을 찾을 수 없습니다.",
+  "unit_not_a_department": "배치 위치로는 부서만 선택할 수 있습니다. 워크스페이스와 그룹에는 구성원이 나열됩니다."
 }

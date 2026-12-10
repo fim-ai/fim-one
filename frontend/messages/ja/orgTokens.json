@@ -48,5 +48,7 @@
   "rotateTitle": "トークンシークレットをローテーション",
   "rotateDescription": "「{name}」のシークレットを置き換えますか？現在のシークレットは直ちに使用できなくなります。",
   "deleteTitle": "組織トークンを削除",
-  "deleteDescription": "「{name}」を削除しますか？そのシークレットは直ちに使用できなくなり、このトークンで作成された会話も削除されます。"
+  "deleteDescription": "「{name}」を削除しますか？そのシークレットは直ちに使用できなくなり、このトークンで作成された会話も削除されます。",
+  "nameHidden": "所属部署外",
+  "departmentHidden": "非表示"
 }

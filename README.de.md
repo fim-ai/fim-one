@@ -29,13 +29,13 @@ WICHTIG: <!--CODE_BLOCK_N--> Platzhalter stehen für vorab extrahierte Codeblöc
 
 ## Übersicht
 
-Globale Unternehmen betreiben eine Vielzahl von Systemen, die nicht miteinander kommunizieren — ERP, CRM, OA, HR, Finanzen, Datenbanken und IM-Plattformen in verschiedenen Regionen. FIM One ist die **All-in-one-Agentenplattform**, die jedes bereits von Ihnen eingesetzte System mit einem zentralen Agentenkern verbindet — globale SaaS auf der einen Seite, der gesamte China-Stack (Feishu, WeCom, DingTalk, DM, Kingbase usw.) auf der anderen. Ein Gehirn. Jedes System. Globale SaaS × China-Stack.
+Globale Unternehmen betreiben eine Vielzahl von Systemen, die nicht miteinander kommunizieren — ERP, CRM, OA, HR, Finanzen, Datenbanken und IM-Plattformen in verschiedenen Regionen. FIM One ist die **All-in-One-Agentenplattform**, die jedes bereits eingesetzte System mit einem zentralen Agentenkern verbindet — globale SaaS auf der einen Seite, der vollständige China-Stack (Feishu, WeCom, DingTalk, DM, Kingbase usw.) auf der anderen. Ein Gehirn. Jedes System. Globales SaaS × China-Stack.
 
-| Modus         | Beschreibung                                             | Zugriff                 |
-| ------------- | -------------------------------------------------------- | ----------------------- |
-| **Standalone** | KI-Assistent für allgemeine Zwecke — Suche, Code, KB   | Portal                  |
-| **Copilot**   | In die Benutzeroberfläche eines Hostsystems eingebettete KI | API (Einbettung geplant) |
-| **Hub**       | Zentrale KI-Orchestrierung über alle verbundenen Systeme | Portal / API            |
+| Modus          | Beschreibung                                             | Zugriff                 |
+| -------------- | -------------------------------------------------------- | ----------------------- |
+| **Eigenständig** | KI-Assistent für allgemeine Zwecke — Suche, Code, Wissensdatenbank | Portal                  |
+| **Copilot**    | KI, die in die Benutzeroberfläche eines Hostsystems eingebettet ist | Embed-Skript / API      |
+| **Hub**        | Zentrale KI-Orchestrierung über alle verbundenen Systeme | Portal / API            |
 
 ```mermaid
 graph LR

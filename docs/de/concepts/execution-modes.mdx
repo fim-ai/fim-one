@@ -10,14 +10,14 @@ FIM One arbeitet in drei Modi, die davon abhängen, wie der Agent bereitgestellt
 
 | Modus | Beschreibung | Bereitstellung | Beispiel |
 |------|-----------|----------|---------|
-| **Standalone** | KI-Assistent für allgemeine Zwecke | Portal | Chat, Suche, Codeausführung, Fragen und Antworten zur Wissensdatenbank |
-| **Copilot** | In ein Hostsystem eingebettete KI | Heute über API; die Einbettung per iframe / Widget ist geplant | „Finance Copilot“, eingebettet in die Weboberfläche eines ERP-Systems |
+| **Standalone** | Universeller KI-Assistent | Portal | Chat, Suche, Codeausführung, Fragen und Antworten zur Wissensdatenbank |
+| **Copilot** | In ein Hostsystem eingebettete KI | Embed-Skript (iframe) mit einem Embed-Key oder über die API | „Finance Copilot“, eingebettet in die Weboberfläche eines ERP-Systems |
 | **Hub** | Zentrale systemübergreifende Orchestrierung | Portal / API | Der Agent fragt das ERP ab, prüft OA-Genehmigungen und benachrichtigt über Lark |
 
-Die Entwicklung ist naheliegend: Zunächst wird der Agent als Standalone verwendet, anschließend als Copilot in ein Hostsystem eingebettet und schließlich als Hub für die systemübergreifende Orchestrierung eingerichtet. Der Copilot läuft weiterhin eingebettet; der Hub ergänzt eine zentrale Orchestrierungsebene.
+Die Entwicklung ist naheliegend: zunächst Standalone verwenden, anschließend als Copilot in ein Hostsystem einbetten und dann einen Hub für die systemübergreifende Orchestrierung einrichten. Der Copilot läuft weiterhin eingebettet; der Hub ergänzt eine zentrale Orchestrierungsebene.
 
 <Note>
-FIM One wird derzeit noch nicht mit einem einbettbaren iframe oder Widget ausgeliefert. Heute wird ein Copilot erstellt, indem das Hostsystem die API aus seiner eigenen Benutzeroberfläche aufruft; die direkte Einbettung ist geplant.
+Ein Copilot kann auf zwei Arten erstellt werden. Beim Embed-Skript erstellt ein Organisationsadministrator einen Embed-Key (Einstellungen → Organisationen → Embed Keys) für die gemeinsam genutzten Agenten der Organisation und die Websites, die sie per Frame einbinden dürfen. Das Backend des Hostsystems tauscht das Key-Secret für jeden angemeldeten Benutzer gegen ein 15-minütiges Token aus (`POST /api/embed/token`), und die Hostseite lädt `/embed/fim-embed-v1.js`. Alternativ ruft die eigene Benutzeroberfläche des Hostsystems die API auf.
 </Note>
 
 ## Modusdetails

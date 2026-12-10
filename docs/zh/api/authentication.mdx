@@ -104,11 +104,11 @@ curl -X POST https://your-domain.com/api/me/api-keys \
   }'
 ```
 
-## JWT Token
+## JWT Tokens
 
-JWT Token 有效期较短，并在登录时签发。它们用于：
+JWT tokens 生命周期较短，会在登录时签发。它们用于：
 
-- **SSE 流式传输端点**：在请求正文中为 `/api/react`、`/api/dag` 和 `/api/auto` 传递 Token
+- **SSE 流式端点**：对于 `/api/react`、`/api/dag` 和 `/api/auto`，将 Token 传递到请求正文中；如果请求正文为空，则在 `Authorization: Bearer` 标头中传递
 - **门户会话**：前端身份验证
 
 ### 获取 JWT Token
@@ -166,7 +166,7 @@ curl -X POST https://your-domain.com/api/auth/login/verify-2fa \
 
 ### 使用 JWT 进行流式传输
 
-对于 SSE 端点，请将令牌包含在请求正文中。该字段接受 JWT 访问令牌或 API 密钥（具有作用域的密钥需要 `chat` 作用域）：
+对于 SSE 端点，请将令牌包含在请求正文中（如果请求正文中没有令牌，则会读取 `Authorization: Bearer` 标头）。该字段接受 JWT 访问令牌或 API 密钥（带范围的密钥需要 `chat` 范围）：
 
 ```bash
 curl -X POST https://your-domain.com/api/react \
@@ -177,7 +177,7 @@ curl -X POST https://your-domain.com/api/react \
   }'
 ```
 
-或者，使用 JavaScript 通过 `fetch` 和可读流发送请求（该端点仅支持 POST，因此无法使用仅支持 GET 的原生 `EventSource`）：
+或者，在 JavaScript 中使用带有可读流的 `fetch`（该端点仅支持 POST，因此无法使用只支持 GET 的原生 `EventSource`）：
 
 ```javascript
 const response = await fetch("https://your-domain.com/api/react", {
@@ -331,7 +331,7 @@ curl -X POST https://your-domain.com/api/auth/refresh \
 
 `/api/version`、`/api/webhooks/`和 CORS 预检请求不受此限制。实例位于反向代理之后时，必须指定要信任的代理（`FORWARDED_ALLOW_IPS`），否则所有请求都会显示为来自该代理；请参阅[环境变量](/configuration/environment-variables#platform)。
 
-### Token 已过期
+### 过期 Token
 
 ```json
 {
@@ -341,7 +341,7 @@ curl -X POST https://your-domain.com/api/auth/refresh \
 }
 ```
 
-对于从请求正文中读取 token 的 SSE 端点，相同条件会返回 `error_code` `token_expired`。
+在 SSE 端点上，相同的条件会返回 `error_code` `token_expired`。
 
 **解决方案**：使用 refresh token 获取新的 access token：
 

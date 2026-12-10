@@ -29,11 +29,11 @@ flowchart TD
     end
 ```
 
-**Copilot** platziert den Agenten in der Benutzeroberfläche eines Hostsystems, indem die Hostseite heute die FIM One API aufruft (ein direkt einbindbares iframe-/Widget-Embedding ist geplant). Benutzer können mit der KI interagieren, ohne ihre vertraute Oberfläche zu verlassen. Dabei können mehrere Konnektoren verwendet werden (Host-Datenbank + Benachrichtigungsdienst usw.).
+**Copilot** platziert den Agenten in der Benutzeroberfläche eines Hostsystems – entweder mit dem Embed-Skript (ein iframe, das mit einem Embed-Schlüssel und einem kurzlebigen Token für den angemeldeten Benutzer geöffnet wird) oder indem die Hostseite die FIM One API aufruft. Benutzer können mit der AI interagieren, ohne ihre vertraute Oberfläche zu verlassen. Dabei können mehrere Connectoren verwendet werden (Hostdatenbank plus Benachrichtigungsdienst usw.).
 
-**Hub** ist ein eigenständiges Portal, das alle Systeme miteinander verbindet. Es ist nicht in ein einzelnes System eingebettet – vielmehr bildet es die zentrale Intelligenzschicht, in der Systeme auf KI treffen.
+**Hub** ist ein eigenständiges Portal, das alle Systeme miteinander verbindet. Es ist nicht in ein einzelnes System eingebettet, sondern die zentrale Intelligenzebene, auf der Systeme auf AI treffen.
 
-Gleiche Konnektor-Architektur, unterschiedliche Bereitstellung. Ein Copilot verwendet denselben `ConnectorToolAdapter` wie ein Hub.
+Dieselbe Connector-Architektur, eine andere Bereitstellung. Ein Copilot verwendet denselben `ConnectorToolAdapter` wie ein Hub.
 
 ## Kernprinzip
 

@@ -116,15 +116,15 @@ FIM One ist bewusst keine iPaaS, und dieser Unterschied ist nicht kosmetisch. iP
   </Card>
 </CardGroup>
 
-## 5. Drei Bereitstellungsmodi — ein Agent-Kern
+## 5. Drei Bereitstellungsmodi – ein Agent-Kern
 
-Dieselbe Bibliothek für Planung, Speicher und Konnektoren bildet die Grundlage für drei unterschiedliche Produktformen. Die Wahl ist eine Bereitstellungsentscheidung, keine Aufteilung des Codes.
+Dieselbe Planer-, Speicher- und Connector-Bibliothek bildet die Grundlage für drei unterschiedliche Produktformen. Die Wahl ist eine Bereitstellungsentscheidung, keine Code-Aufspaltung.
 
-**Standalone** — ein eigenständiges Portal. Der Käufer möchte eine Chat-Oberfläche für eine kuratierte Wissensdatenbank, eine Code-Sandbox oder einen allgemeinen Assistenten. Es ist kein Hostsystem beteiligt. Geeignet für interne IT-Helpdesks, die Produktivität von Engineering-Teams und Wissensdatenbanken im Kundensupport.
+**Standalone** – ein eigenständiges Portal. Der Käufer möchte eine Chat-Oberfläche für eine kuratierte Wissensdatenbank, eine Code-Sandbox oder einen allgemeinen Assistenten. Es ist kein Host-System beteiligt. Geeignet für interne IT-Helpdesks, die Produktivität von Entwicklerteams und Wissensdatenbanken im Kundensupport.
 
-**Copilot** — der Agent ist in ein bestehendes Hostsystem eingebettet. Heute ruft die Benutzeroberfläche des Hostsystems die FIM One API auf; ein direkt einbindbares iframe- bzw. Widget-Embed mit Übergabe der Benutzeridentität aus dem Hostsystem ist geplant. Geeignet für Finance Copilot innerhalb von SAP Fiori, Sales Copilot innerhalb von Salesforce und DevOps Copilot innerhalb eines internen Entwicklerportals.
+**Copilot** – der Agent ist in ein bestehendes Host-System eingebettet. Die Host-Seite lädt ein Embed-Skript, das den Chat des Agents in einem iframe öffnet, wobei die Identität des Benutzers vom Host als kurzlebiges Token übergeben wird; alternativ ruft die Host-Oberfläche die FIM One API auf. Geeignet für Finance Copilot in SAP Fiori, Sales Copilot in Salesforce und DevOps Copilot in einem internen Entwicklerportal.
 
-**Hub** — die zentrale Orchestrierungsoberfläche. Jedes verbundene System endet hier. Benutzer stellen systemübergreifende Fragen; der Agent plant und führt Aktionen über mehrere Systeme hinweg aus. Geeignet für „Q1 für alle APAC-Einheiten abschließen“, „jeden Kunden finden, der eine Verlängerung verpasst hat, und eine Kontaktaufnahme entwerfen“ sowie „die Zahlungen von gestern zwischen Gateway und Hauptbuch abgleichen“.
+**Hub** – die zentrale Orchestrierungsoberfläche. Jedes verbundene System endet hier. Benutzer stellen systemübergreifende Fragen; der Agent plant und führt Aktionen über mehrere Systeme hinweg aus. Geeignet für Aufgaben wie „Q1 für alle APAC-Einheiten abschließen“, „alle Kunden finden, die eine Verlängerung verpasst haben, und eine Kontaktaufnahme entwerfen“ oder „die Zahlungen von gestern zwischen Gateway und Hauptbuch abgleichen“.
 
 ```mermaid
 flowchart LR

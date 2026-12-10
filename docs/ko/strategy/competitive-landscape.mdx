@@ -19,15 +19,15 @@ Dify / Manus는 **대체 제품**입니다. 사용자에게 새로운 플랫폼�
 
 | 차원 | Dify | Manus | Coze | FIM One |
 |-----------|------|-------|------|-----------|
-| **접근 방식** | 시각적 DAG 워크플로 빌더 | 자율형 소비자 에이전트 | 시각적 빌더 + 에이전트 공간 | 국경 간 에이전트 플랫폼 |
-| **제공 방식** | 독립형 플랫폼 | 클라우드 SaaS + API | 클라우드 SaaS + 셀프 호스팅(Co­ze Studio) | 플랫폼 / API(임베드 예정) |
+| **접근 방식** | 시각적 DAG 워크플로 빌더 | 자율형 소비자 에이전트 | 시각적 빌더 + 에이전트 공간 | 크로스보더 에이전트 플랫폼 |
+| **제공 형태** | 독립형 플랫폼 | 클라우드 SaaS + API | 클라우드 SaaS + 자체 호스팅(CoZe Studio) | 플랫폼 / API / 임베드 스크립트 |
 | **계획 수립** | 사람이 설계한 정적 DAG | 멀티 에이전트 Chain-of-Thought | 정적 워크플로 + 동적 에이전트 | LLM DAG 계획 수립 + ReAct 루프 |
-| **레거시 시스템 통합** | API 노드(수동 연결) | 없음 | 플러그인 마켓플레이스 | 커넥터 플랫폼(표준화) |
-| **시스템 간 오케스트레이션** | 아니요 | 아니요 | 아니요 | 예(여러 시스템을 아우르는 단일 에이전트) |
-| **임베드 가능** | iframe + 스크립트 임베드 | API만 제공 | Chat SDK + 10개 이상의 채널 | API(iframe / 위젯 예정) |
-| **사람의 확인** | 아니요 | 아니요 | 아니요 | 예(실행 전 게이트) |
-| **셀프 호스팅** | 예(Docker Compose) | 아니요 | 예(Co­ze Studio, Apache 2.0) | 예(Docker Compose) |
-| **라이선스** | Apache 2.0 | 독점 라이선스 | Apache 2.0(Co­ze Studio) | 소스 공개 |
+| **레거시 시스템 통합** | API 노드(수동 연결) | 없음 | 플러그인 마켓플레이스 | Connector Platform(표준화) |
+| **시스템 간 오케스트레이션** | 아니요 | 아니요 | 아니요 | 예(여러 시스템에서 하나의 에이전트 사용) |
+| **임베드 가능** | iframe + 스크립트 임베드 | API만 지원 | Chat SDK + 10개 이상의 채널 | API(iframe / 위젯 예정) |
+| **사용자 확인** | 아니요 | 아니요 | 아니요 | 예(실행 전 게이트) |
+| **자체 호스팅** | 예(Docker Compose) | 아니요 | 예(CoZe Studio, Apache 2.0) | 예(Docker Compose) |
+| **라이선스** | Apache 2.0 | 독점 | Apache 2.0(CoZe Studio) | Source Available |
 | **성과** | 121K+ 스타 | Meta에 인수됨(20억 달러 이상, 중국 규제 검토) | ByteDance 지원, 20K+ 스타(Studio) | 초기 단계 |
 
 ## 벤치마킹 전략
@@ -58,12 +58,15 @@ API 및 데이터베이스 커넥터는 거버넌스가 적용된 도구로 프�
 
 중요: <!--CODE_BLOCK_N--> 자리표시자는 사전 추출된 코드 블록을 나타냅니다. 각 자리표시자를 있는 그대로 정확히 보존하세요. 번역하거나 수정하거나 삭제하지 마세요.
 
-### 2. 이중 모드 제공(임베디드 모드 예정)
+중요: <!--CODE_BLOCK_N--> 플레이스홀더는 사전 추출된 코드 블록을 나타냅니다. 각 플레이스홀더를 있는 그대로 정확하게 유지하세요. 번역하거나 수정하거나 제거하지 마세요.
+
+### 2. 이중 모드 제공
 
 ```
 Standalone:  Full web UI, independent AI assistant
-Embedded:    host page calls the API today; a drop-in script / iframe
-             embed with identity passed from the host is planned
+Embedded:    an embed script opens the agent's chat in an iframe, with
+             the user's identity passed from the host; or the host
+             page calls the API
 ```
 
 ### 3. 사용자 확인 게이트

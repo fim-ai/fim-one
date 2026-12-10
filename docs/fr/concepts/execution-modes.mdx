@@ -8,16 +8,16 @@ description: "Autonome, Copilot et Hub — trois façons de déployer FIM One."
 
 FIM One fonctionne selon trois modes, déterminés par la manière dont l’agent est déployé et utilisé :
 
-| Mode | Description | Mise à disposition | Exemple |
-|------|-------------|---------------------|---------|
-| **Standalone** | Assistant IA polyvalent | Portail | Chat, recherche, exécution de code, questions-réponses sur la base de connaissances |
-| **Copilot** | IA intégrée à un système hôte | API aujourd’hui ; intégration iframe / widget prévue | « Finance Copilot » intégré à l’interface web d’un ERP |
-| **Hub** | Orchestration centralisée entre plusieurs systèmes | Portail / API | L’agent interroge l’ERP, vérifie les approbations OA et envoie des notifications via Lark |
+| Mode | Description | Distribution | Exemple |
+|------|-------------|--------------|---------|
+| **Standalone** | Assistant IA polyvalent | Portail | Discussion, recherche, exécution de code, questions-réponses sur la base de connaissances |
+| **Copilot** | IA intégrée à un système hôte | Script d’intégration (iframe) avec une clé d’intégration, ou l’API | « Finance Copilot » intégré à l’interface Web d’un ERP |
+| **Hub** | Orchestration centralisée entre plusieurs systèmes | Portail / API | L’agent interroge l’ERP, vérifie les approbations dans OA et envoie des notifications via Lark |
 
-La progression est naturelle : commencez en mode Standalone, intégrez ensuite l’agent à un système hôte en tant que Copilot, puis configurez un Hub pour l’orchestration entre plusieurs systèmes. Le Copilot continue de fonctionner au sein du système hôte ; le Hub ajoute une couche d’orchestration centralisée.
+La progression est naturelle : commencez en mode autonome, intégrez ensuite l’agent à un système hôte en tant que Copilot, puis configurez un Hub pour l’orchestration entre plusieurs systèmes. Le Copilot continue de fonctionner intégré au système hôte ; le Hub ajoute une couche d’orchestration centralisée.
 
 <Note>
-FIM One ne fournit pas encore d’iframe ni de widget intégrable. Aujourd’hui, un Copilot est créé en appelant l’API depuis l’interface propre au système hôte ; l’intégration prête à l’emploi est prévue.
+Un Copilot peut être créé de deux façons. Avec le script d’intégration, un administrateur de l’organisation crée une clé d’intégration (Settings → Organizations → Embed Keys) pour les agents partagés de l’organisation et les sites autorisés à les afficher dans une iframe. Le backend de l’hôte échange le secret de la clé contre un jeton de 15 minutes pour chaque utilisateur connecté (`POST /api/embed/token`), puis la page hôte charge `/embed/fim-embed-v1.js`. L’interface utilisateur du système hôte peut également appeler l’API.
 </Note>
 
 ## Détails du mode

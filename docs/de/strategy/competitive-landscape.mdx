@@ -19,16 +19,16 @@ Dify / Manus sind **Ersatzprodukte** — sie fordern Benutzer auf, ihre Arbeit a
 
 | Dimension | Dify | Manus | Coze | FIM One |
 |-----------|------|-------|------|-----------|
-| **Ansatz** | Visueller DAG-Workflow-Builder | Autonomer Verbraucher-Agent | Visueller Builder + Agentenbereich | Grenzüberschreitende Agent-Plattform |
-| **Bereitstellung** | Eigenständige Plattform | Cloud-SaaS + API | Cloud-SaaS + Self-hosted (Coze Studio) | Plattform / API (Einbettung geplant) |
+| **Ansatz** | Visueller DAG-Workflow-Builder | Autonomer Consumer-Agent | Visueller Builder + Agentenbereich | Grenzüberschreitende Agent-Plattform |
+| **Bereitstellung** | Eigenständige Plattform | Cloud-SaaS + API | Cloud-SaaS + Self-Hosting (Coze Studio) | Plattform / API / Einbettungsskript |
 | **Planung** | Von Menschen entworfene statische DAGs | Multi-Agent-Chain-of-Thought | Statische Workflows + dynamische Agenten | LLM-DAG-Planung + ReAct-Schleifen |
-| **Integration von Altsystemen** | API-Knoten (manuelle Verdrahtung) | Keine | Plugin-Marktplatz | Connector Platform (standardisiert) |
+| **Integration von Altsystemen** | API-Knoten (manuelle Verdrahtung) | Keine | Plugin-Marktplatz | Connector-Plattform (standardisiert) |
 | **Systemübergreifende Orchestrierung** | Nein | Nein | Nein | Ja (ein Agent über mehrere Systeme hinweg) |
-| **Einbettbar** | iframe + Script-Einbettung | Nur API | Chat SDK + 10+ Kanäle | API (iframe / Widget geplant) |
-| **Menschliche Bestätigung** | Nein | Nein | Nein | Ja (Gate vor der Ausführung) |
-| **Self-hosted** | Ja (Docker Compose) | Nein | Ja (Coze Studio, Apache 2.0) | Ja (Docker Compose) |
-| **Lizenz** | Apache 2.0 | Proprietär | Apache 2.0 (Coze Studio) | Quellcode verfügbar |
-| **Marktresonanz** | 121K+ Sterne | Von Meta übernommen (mehr als 2 Mrd. USD, regulatorische Prüfung in China) | Von ByteDance unterstützt, 20K+ Sterne (Studio) | Frühphase |
+| **Einbettbar** | iframe + Skript-Einbettung | Nur API | Chat SDK + mehr als 10 Kanäle | API (iframe / Widget geplant) |
+| **Menschliche Bestätigung** | Nein | Nein | Nein | Ja (Bestätigung vor der Ausführung) |
+| **Self-Hosting** | Ja (Docker Compose) | Nein | Ja (Coze Studio, Apache 2.0) | Ja (Docker Compose) |
+| **Lizenz** | Apache 2.0 | Proprietär | Apache 2.0 (Coze Studio) | Source Available |
+| **Verbreitung** | Über 121.000 Sterne | Von Meta übernommen (mehr als 2 Mrd. US-Dollar, regulatorische Prüfung in China) | Von ByteDance unterstützt, über 20.000 Sterne (Studio) | Frühphase |
 
 ## Benchmarking-Strategie
 
@@ -56,12 +56,13 @@ Legacy System (DB / API)
 
 API- und Datenbank-Connectoren laufen als verwaltete Tools im selben Prozess; externe **MCP-Server** werden über den MCP-Client unter derselben Governance eingebunden. Der Agent weiß nicht, dass er mit einem Altsystem kommuniziert – Connectoren erscheinen als gewöhnliche Tools in der ToolRegistry. Keine andere Plattform in diesem Bereich verfügt über eine standardisierte Connector-Architektur mit integrierter Governance für Unternehmen. Weitere Informationen zum vollständigen Design finden Sie unter [Connector-Architektur](/architecture/connector-architecture).
 
-### 2. Bereitstellung in zwei Modi (eingebetteter Modus geplant)
+### 2. Bereitstellung in zwei Modi
 
 ```
 Standalone:  Full web UI, independent AI assistant
-Embedded:    host page calls the API today; a drop-in script / iframe
-             embed with identity passed from the host is planned
+Embedded:    an embed script opens the agent's chat in an iframe, with
+             the user's identity passed from the host; or the host
+             page calls the API
 ```
 
 ### 3. Manuelles Bestätigungs-Gate

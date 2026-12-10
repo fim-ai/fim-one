@@ -48,5 +48,7 @@
   "rotateTitle": "Renouveler le secret du jeton",
   "rotateDescription": "Remplacer le secret de « {name} » ? Le secret actuel cessera immédiatement de fonctionner.",
   "deleteTitle": "Supprimer le jeton d’organisation",
-  "deleteDescription": "Supprimer « {name} » ? Son secret cessera immédiatement de fonctionner et les conversations qu’il a créées seront supprimées."
+  "deleteDescription": "Supprimer « {name} » ? Son secret cessera immédiatement de fonctionner et les conversations qu’il a créées seront supprimées.",
+  "nameHidden": "En dehors de votre service",
+  "departmentHidden": "Non affiché"
 }

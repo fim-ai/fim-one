@@ -19,16 +19,16 @@ Dify / Manus是**替代产品**——它们要求用户将工作迁移到新平�
 
 | 维度 | Dify | Manus | Coze | FIM One |
 |-----------|------|-------|------|-----------|
-| **方法** | 可视化DAG工作流构建器 | 自主消费者智能体 | 可视化构建器＋智能体空间 | 跨境智能体平台 |
-| **交付方式** | 独立平台 | 云SaaS＋API | 云SaaS＋自托管（Coze Studio） | 平台／API（计划支持嵌入） |
-| **规划** | 人工设计的静态DAG | 多智能体思维链 | 静态工作流＋动态智能体 | LLM DAG规划＋ReAct循环 |
-| **遗留系统集成** | API节点（手动连接） | 无 | 插件市场 | 连接器平台（标准化） |
-| **跨系统编排** | 否 | 否 | 否 | 是（一个智能体跨多个系统运行） |
-| **可嵌入** | iframe＋脚本嵌入 | 仅API | Chat SDK＋10多个通道 | API（计划支持iframe／小组件） |
+| **方法** | 可视化 DAG 工作流构建器 | 自主型消费者智能体 | 可视化构建器＋智能体空间 | 跨境智能体平台 |
+| **交付方式** | 独立平台 | 云 SaaS＋API | 云 SaaS＋自托管（Coze Studio） | 平台／API／嵌入脚本 |
+| **规划** | 人工设计的静态 DAG | 多智能体思维链 | 静态工作流＋动态智能体 | LLM DAG 规划＋ReAct 循环 |
+| **旧系统集成** | API 节点（手动连接） | 无 | 插件市场 | 连接器平台（标准化） |
+| **跨系统编排** | 否 | 否 | 否 | 是（一个智能体跨多个系统） |
+| **可嵌入** | iframe＋脚本嵌入 | 仅 API | Chat SDK＋10 多个通道 | API（计划支持 iframe／小组件） |
 | **人工确认** | 否 | 否 | 否 | 是（执行前闸门） |
 | **自托管** | 是（Docker Compose） | 否 | 是（Coze Studio，Apache 2.0） | 是（Docker Compose） |
 | **许可证** | Apache 2.0 | 专有 | Apache 2.0（Coze Studio） | 源代码可用 |
-| **市场表现** | 121K＋星标 | 被Meta收购（超过20亿美元，正在接受中国监管审查） | 字节跳动支持，Studio拥有2万多个星标 | 早期阶段 |
+| **市场表现** | 121K＋stars | 被 Meta 收购（超过 20 亿美元，接受中国监管审查） | 字节跳动支持，Studio 拥有 20K＋stars | 早期阶段 |
 
 ## 基准测试策略
 
@@ -56,12 +56,13 @@ Legacy System (DB / API)
 
 API 和数据库连接器作为受治理的工具在进程内运行；外部 **MCP 服务器** 通过 MCP 客户端接入，并遵循同一套治理机制。智能体不知道自己正在与旧系统通信——连接器在 ToolRegistry 中以普通工具的形式呈现。在这一领域，没有其他平台具备内置企业级治理的标准化连接器架构。有关完整设计，请参阅[连接器架构](/architecture/connector-architecture)。
 
-### 2. 双模式交付（嵌入模式规划中）
+### 2. 双模式交付
 
 ```
 Standalone:  Full web UI, independent AI assistant
-Embedded:    host page calls the API today; a drop-in script / iframe
-             embed with identity passed from the host is planned
+Embedded:    an embed script opens the agent's chat in an iframe, with
+             the user's identity passed from the host; or the host
+             page calls the API
 ```
 
 ### 3. 人工确认闸门

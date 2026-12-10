@@ -294,5 +294,11 @@
   "embed_key_out_of_reach": "此金鑰繫結至您所屬部門以外的智能體。組織管理員可以管理此金鑰。",
   "embed_keep_running_unsupported": "嵌入式聊天的回合會隨其連線結束；不提供持續執行。",
   "api_key_revoked": "核發此 token 所使用的 API 金鑰已失效。",
-  "credential_cannot_mint": "此憑證無法交換成其他 token。"
+  "credential_cannot_mint": "此憑證無法交換成其他 token。",
+  "org_token_creator_inactive": "建立此組織權杖的成員已不再擁有啟用中的帳戶。請刪除該權杖並建立新的權杖。",
+  "too_many_concurrent_turns": "您已有{limit}個執行中的回合。請等待其中一個完成，或停止其中一個。",
+  "too_many_concurrent_eval_runs": "您已有{limit}個執行中的評估工作。請等待其中一個完成。",
+  "cannot_unlink_last_admin": "這是唯一啟用中的平台管理員，而此連結是其唯一的登入方式。請為其設定密碼，或先新增其他管理員。",
+  "credential_not_found": "找不到認證資料。",
+  "unit_not_a_department": "只能選擇部門作為隸屬單位；工作區和群組會列出其成員。"
 }

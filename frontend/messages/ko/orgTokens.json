@@ -48,5 +48,7 @@
   "rotateTitle": "토큰 시크릿 교체",
   "rotateDescription": "\"{name}\"의 시크릿을 교체하시겠습니까? 현재 시크릿은 즉시 사용할 수 없게 됩니다.",
   "deleteTitle": "조직 토큰 삭제",
-  "deleteDescription": "\"{name}\"을(를) 삭제하시겠습니까? 해당 시크릿은 즉시 사용할 수 없게 되며, 이 토큰으로 생성된 대화도 삭제됩니다."
+  "deleteDescription": "\"{name}\"을(를) 삭제하시겠습니까? 해당 시크릿은 즉시 사용할 수 없게 되며, 이 토큰으로 생성된 대화도 삭제됩니다.",
+  "nameHidden": "부서 외부",
+  "departmentHidden": "표시되지 않음"
 }

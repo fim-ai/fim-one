@@ -91,7 +91,7 @@
   "adminOnlySwitch": "Nur ein Plattformadministrator kann dies aktivieren. Es wird wieder deaktiviert, wenn die Adresse, der Client oder das Secret des Anbieters von einer anderen Person geändert wird.",
   "required": "Dieses Feld ist erforderlich.",
   "urlBlockedLdap": "Diese Adresse ist nicht zulässig. Verwenden Sie ldaps:// oder ldap:// mit auf true gesetztem StartTLS auf einem Host, der aus dem Internet erreichbar ist, oder bitten Sie den Betreiber, den Host zuzulassen.",
-  "urlBlocked": "Diese Adresse ist nicht zulässig. Verwenden Sie eine aus dem Internet erreichbare http(s)-Adresse oder bitten Sie den Betreiber, den Host zuzulassen.",
+  "urlBlocked": "Diese Adresse ist nicht zulässig. Verwenden Sie eine über das Internet erreichbare HTTPS-Adresse oder bitten Sie den Betreiber, den Host freizugeben.",
   "configInvalid": "Dieser Wert wird nicht akzeptiert.",
   "created": "Identitätsanbieter hinzugefügt.",
   "updated": "Identitätsanbieter gespeichert.",
@@ -99,5 +99,6 @@
   "disabled": "Identitätsanbieter deaktiviert.",
   "deleted": "Identitätsanbieter gelöscht.",
   "deleteTitle": "Diesen Identitätsanbieter löschen?",
-  "deleteDescription": "\"{name}\" wird nicht mehr zur Anmeldung angeboten, und die Verknüpfungen von {count, plural, =0 {keinen Benutzern} one {# Benutzer} other {# Benutzern}} mit ihm werden entfernt. Ihre Konten bleiben bestehen; ein Konto ohne Passwort benötigt eine per E-Mail angeforderte Passwortzurücksetzung, um sich erneut anzumelden."
+  "deleteDescription": "\"{name}\" wird nicht mehr zur Anmeldung angeboten, und die Verknüpfungen von {count, plural, =0 {keinen Benutzern} one {# Benutzer} other {# Benutzern}} mit ihm werden entfernt. Ihre Konten bleiben bestehen; ein Konto ohne Passwort benötigt eine per E-Mail angeforderte Passwortzurücksetzung, um sich erneut anzumelden.",
+  "urlInsecure": "Diese Adresse muss HTTPS verwenden. Unverschlüsseltes HTTP ist nur für localhost zulässig."
 }

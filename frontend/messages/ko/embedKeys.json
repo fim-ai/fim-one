@@ -47,5 +47,6 @@
   "snippetPage": "페이지에서",
   "snippetServer": "서버에서",
   "deleteTitle": "임베드 키 삭제",
-  "deleteDescription": "\"{name}\"을(를) 삭제하시겠습니까? 해당 키의 토큰은 즉시 작동하지 않으며 연결된 사용자 {count}명이 연결 해제됩니다. 사용자의 계정과 대화는 유지됩니다."
+  "deleteDescription": "\"{name}\"을(를) 삭제하시겠습니까? 해당 키의 토큰은 즉시 작동하지 않으며 연결된 사용자 {count}명이 연결 해제됩니다. 사용자의 계정과 대화는 유지됩니다.",
+  "nameHidden": "부서 외부"
 }

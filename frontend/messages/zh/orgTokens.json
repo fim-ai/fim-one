@@ -48,5 +48,7 @@
   "rotateTitle": "轮换Token密钥",
   "rotateDescription": "要替换“{name}”的密钥吗？当前密钥将立即失效。",
   "deleteTitle": "删除组织Token",
-  "deleteDescription": "要删除“{name}”吗？其密钥将立即失效，并且由它创建的对话也会被删除。"
+  "deleteDescription": "要删除“{name}”吗？其密钥将立即失效，并且由它创建的对话也会被删除。",
+  "nameHidden": "部门外不可见",
+  "departmentHidden": "不显示"
 }

@@ -294,5 +294,11 @@
   "embed_key_out_of_reach": "Cette clé est associée à des agents qui ne relèvent pas de votre service. Un administrateur de l’organisation peut la gérer.",
   "embed_keep_running_unsupported": "Le tour d’un chat intégré se termine avec sa connexion ; l’exécution continue n’est pas disponible.",
   "api_key_revoked": "La clé API avec laquelle ce token a été émis n’est plus valide.",
-  "credential_cannot_mint": "Cet identifiant ne peut pas être échangé contre un autre token."
+  "credential_cannot_mint": "Cet identifiant ne peut pas être échangé contre un autre token.",
+  "org_token_creator_inactive": "Le membre qui a créé ce jeton d’organisation n’a plus de compte actif. Supprimez le jeton et créez-en un nouveau.",
+  "too_many_concurrent_turns": "Vous avez déjà {limit} tours en cours. Attendez que l’un d’eux se termine ou arrêtez-en un.",
+  "too_many_concurrent_eval_runs": "Vous avez déjà {limit} évaluations en cours. Attendez que l’une d’elles se termine.",
+  "cannot_unlink_last_admin": "Il s’agit du seul administrateur actif de la plateforme et ce lien est son seul moyen de connexion. Définissez-lui un mot de passe ou désignez d’abord un autre administrateur.",
+  "credential_not_found": "Informations d’identification introuvables.",
+  "unit_not_a_department": "Seul un département peut être choisi comme unité de rattachement ; les espaces de travail et les groupes listent leurs membres."
 }

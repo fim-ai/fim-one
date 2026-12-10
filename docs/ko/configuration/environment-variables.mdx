@@ -530,43 +530,44 @@ DB_CONNECTOR_ALLOWED_HOSTS=10.20.0.0/16,erp-db.corp.internal:3306
 |---|---|---|---|
 | `DATABASE_URL` | 아니요 | `sqlite+aiosqlite:///./data/fim_one.db` | 데이터베이스 연결 문자열입니다. **SQLite** (구성 불필요): `sqlite+aiosqlite:///./data/fim_one.db`. **PostgreSQL** (프로덕션): `postgresql+asyncpg://user:pass@localhost:5432/fim_one`. Docker Compose가 PostgreSQL을 자동으로 설정합니다. |
 | `SQLITE_POOL_SIZE` | 아니요 | `10` | `DATABASE_URL`이 SQLite일 때의 연결 풀 크기 |
-| `SQLITE_MAX_OVERFLOW` | 아니요 | `5` | SQLite 풀 크기를 초과해 허용되는 추가 연결 수 |
-| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | 아니요 | `fim` / `fim` / `fim_one` | Docker Compose 전용: 번들로 제공되는 PostgreSQL 서비스의 자격 증명입니다. compose `DATABASE_URL`은 이 값에서 파생됩니다. 데이터베이스 포트를 외부에 노출하기 전에 비밀번호를 변경하세요 |
-| `JWT_SECRET_KEY` | 아니요 | `CHANGE_ME` | JWT token 서명에 사용하는 비밀 키입니다. 자리 표시자 값 `CHANGE_ME`(또는 기존의 다른 기본값)를 사용하면 최초 시작 시 보안 256비트 임의 키가 자동으로 생성되고 `.env`에 다시 기록됩니다. 재시작 및 replica 간에 token을 유효하게 유지하려면 프로덕션에서 명시적으로 설정하세요. Docker 이미지에서는 `CREDENTIAL_ENCRYPTION_KEY`와 동일한 규칙이 적용됩니다. |
-| `FIM_ALLOW_NEW_KEYS` | 아니요 | *(설정되지 않음)* | Docker 이미지 전용입니다. `true`로 설정하면 데이터베이스에 이미 데이터가 있더라도 컨테이너가 누락된 키를 생성할 수 있습니다. 이전 `CREDENTIAL_ENCRYPTION_KEY`로 암호화된 데이터는 읽을 수 없게 됩니다. 한 번 설정한 후 제거하세요 |
-| `FIM_ALLOW_UNMOUNTED_KEY_STORE` | 아니요 | *(설정되지 않음)* | Docker 이미지 전용입니다. 누락된 키는 자체 mount(`/var/lib/fim-one/secrets`, `app_secrets` volume 또는 그 상위 디렉터리에 mount된 persistent volume)에 있는 key store에만 생성됩니다. tmpfs는 해당하지 않습니다. 이러한 mount가 없으면 다음 recreate 시 삭제될 키를 유지하지 않도록 컨테이너가 시작을 거부합니다. `true`로 설정하면 컨테이너 내부에 키를 생성합니다. volume을 mount하거나 `.env`에 키를 설정하는 방법을 권장합니다 |
-| `FIM_SECRETS_DIR` | 아니요 | `/var/lib/fim-one/secrets` | Docker 이미지 전용입니다. key store입니다. 애플리케이션 사용자가 읽을 수 없는 root 소유 디렉터리입니다. 여기에 volume을 mount하세요. 실제 경로 기준으로 `data/` 또는 uploads 디렉터리 안이나 하위에 있거나, 해당 mount와 이 디렉터리 사이의 디렉터리가 root 소유가 아니거나 group 또는 다른 사용자가 쓸 수 있으면 거부됩니다 |
-| `FIM_BCRYPT_COST` | 아니요 | `12` | 비밀번호 해싱에 사용하는 bcrypt work factor이며 4~31로 제한됩니다. 기본값 12는 최신 CPU에서 해시당 약 200ms가 걸립니다. 성능이 낮은 하드웨어에서는 값을 낮추고, 보안이 강화된 배포에서는 높이세요. |
+| `SQLITE_MAX_OVERFLOW` | 아니요 | `5` | SQLite 풀 크기를 초과하여 허용되는 추가 연결 수 |
+| `API_KEY_USAGE_FLUSH_SEC` | 아니요 | `5` | API 키 및 조직 토큰의 사용 통계(요청 수, 마지막 사용 시간)를 기록하는 간격(초)입니다. 통계는 메모리에서 집계된 후 백그라운드에서 기록되므로 요청을 인증할 때 두 번째 데이터베이스 연결이 필요하지 않습니다. 따라서 두 값이 최대 이 시간만큼 지연될 수 있으며, 프로세스가 강제 종료되면 마지막 간격의 집계가 손실됩니다. 최솟값은 `1`이며, 이보다 작거나 숫자가 아닌 값은 대체되고 로그에 기록됩니다. |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | 아니요 | `fim` / `fim` / `fim_one` | Docker Compose 전용입니다. 번들로 제공되는 PostgreSQL 서비스의 자격 증명이며, compose의 `DATABASE_URL`은 이 값에서 생성됩니다. 데이터베이스 포트를 외부에 노출하기 전에 비밀번호를 변경하세요. |
+| `JWT_SECRET_KEY` | 아니요 | `CHANGE_ME` | JWT 토큰 서명에 사용하는 비밀 키입니다. 자리 표시자 값 `CHANGE_ME`(또는 기존 기본값)를 사용하면 첫 시작 시 안전한 256비트 무작위 키가 자동으로 생성되고 `.env`에 다시 기록됩니다. 재시작 및 복제본 간에 토큰을 유효하게 유지하려면 프로덕션 환경에서 명시적으로 설정하세요. Docker 이미지에서는 `CREDENTIAL_ENCRYPTION_KEY`와 동일한 규칙이 적용됩니다. |
+| `FIM_ALLOW_NEW_KEYS` | 아니요 | *(설정되지 않음)* | Docker 이미지 전용입니다. `true`로 설정하면 데이터베이스에 이미 데이터가 있더라도 컨테이너가 누락된 키를 생성합니다. 이전 `CREDENTIAL_ENCRYPTION_KEY`로 암호화된 데이터는 계속 읽을 수 없습니다. 한 번 설정한 후 제거하세요. |
+| `FIM_ALLOW_UNMOUNTED_KEY_STORE` | 아니요 | *(설정되지 않음)* | Docker 이미지 전용입니다. 누락된 키는 자체 마운트된 키 저장소(`/var/lib/fim-one/secrets`, `app_secrets` 볼륨 또는 그 상위 디렉터리에 마운트된 영구 볼륨)에만 생성됩니다. tmpfs는 해당하지 않습니다. 이러한 마운트가 없으면 다음에 컨테이너를 다시 생성할 때 키가 삭제되므로 컨테이너는 키를 유지하는 대신 시작을 거부합니다. `true`로 설정하면 컨테이너 내부에 키를 생성합니다. 볼륨을 마운트하거나 `.env`에 키를 설정하는 방법을 권장합니다. |
+| `FIM_SECRETS_DIR` | 아니요 | `/var/lib/fim-one/secrets` | Docker 이미지 전용입니다. 애플리케이션 사용자가 읽을 수 없는 root 소유 디렉터리인 키 저장소입니다. 여기에 볼륨을 마운트하세요. 실제 경로 기준으로 `data/` 또는 업로드 디렉터리 내부나 그 하위에 있거나, 해당 마운트 지점과 이 디렉터리 사이의 디렉터리가 root 소유가 아니거나 그룹 또는 다른 사용자에게 쓰기 권한이 있으면 거부됩니다. |
+| `FIM_BCRYPT_COST` | 아니요 | `12` | 비밀번호 해싱에 사용하는 bcrypt 작업 인수이며, 4~31 범위로 제한됩니다. 기본값 12는 최신 CPU에서 해시당 대략 200ms가 소요됩니다. 성능이 낮은 하드웨어에서는 값을 낮추고, 보안이 강화된 배포 환경에서는 높이세요. |
 | `CORS_ORIGINS` | 아니요 | — | 기본 localhost 항목 외에 허용할 CORS origin의 쉼표로 구분된 목록입니다. 프런트엔드가 localhost가 아닌 도메인(예: `https://app.example.com`)에서 실행될 때 필요합니다. |
-| `IP_RULES_ENFORCED` | 아니요 | `true` | admin의 Security에 설정된 IP 규칙을 API 요청에 적용합니다. deny 규칙은 일치하는 클라이언트를 차단하고, 활성 allow 규칙이 하나라도 있으면 어떤 규칙과도 일치하지 않는 모든 클라이언트를 차단합니다. 관리자가 잠기는 규칙에서 복구하려면 규칙을 삭제하지 않고 `false`로 설정하세요 |
-| `ORG_TOKEN_RPM` | 아니요 | `60` | 자체 제한이 설정되지 않은 organization token의 분당 요청 수입니다. 제한을 초과하면 요청에 `Retry-After`와 함께 429가 반환됩니다 |
-| `ORG_TOKEN_CONCURRENCY` | 아니요 | `5` | 자체 제한이 설정되지 않은 organization token의 동시 요청 수입니다 |
-| `ORG_TOKEN_ORG_RPM` | 아니요 | `600` | 하나의 organization에 속한 모든 token의 합산 분당 요청 수이며, token 자체 제한을 설정할 수 있는 최대값이기도 합니다 |
-| `ORG_TOKEN_ORG_CONCURRENCY` | 아니요 | `20` | 하나의 organization에 속한 모든 token의 합산 동시 요청 수이며, token 자체 제한을 설정할 수 있는 최대값이기도 합니다. 네 가지 제한은 각 worker 프로세스의 메모리에 저장됩니다. `WORKERS>1`이면 각 worker가 자체적으로 계산합니다 |
-| `FORWARDED_ALLOW_IPS` | 아니요 | `127.0.0.1` | uvicorn이 읽는 값입니다. `X-Forwarded-For`를 신뢰할 proxy 주소 또는 CIDR입니다. Docker network를 통해 컨테이너에 연결되는 reverse proxy 뒤에서 실행할 경우 해당 network(예: `127.0.0.1,172.16.0.0/12`)를 추가하세요. 그렇지 않으면 모든 요청이 proxy에서 온 것으로 표시되고, IP 규칙이 proxy에 적용되며, 로그인 기록에도 proxy가 기록됩니다 |
+| `IP_RULES_ENFORCED` | 아니요 | `true` | 관리자 Security에 설정된 IP 규칙을 API 요청에 적용합니다. 거부 규칙은 일치하는 클라이언트를 차단하고, 활성 허용 규칙이 하나라도 있으면 어떤 규칙과도 일치하지 않는 모든 클라이언트를 차단합니다. 관리자가 잠기는 규칙에서 복구하려면 규칙을 삭제하지 않고 `false`로 설정하세요. |
+| `ORG_TOKEN_RPM` | 아니요 | `60` | 자체 제한이 설정되지 않은 조직 토큰의 분당 요청 수입니다. 제한을 초과하면 요청에 `Retry-After`와 함께 429가 반환됩니다. |
+| `ORG_TOKEN_CONCURRENCY` | 아니요 | `5` | 자체 제한이 설정되지 않은 조직 토큰의 동시 요청 수입니다. |
+| `ORG_TOKEN_ORG_RPM` | 아니요 | `600` | 한 조직의 모든 토큰에 대한 총 분당 요청 수이며, 토큰 자체 제한에 설정할 수 있는 최대값이기도 합니다. |
+| `ORG_TOKEN_ORG_CONCURRENCY` | 아니요 | `20` | 한 조직의 모든 토큰에 대한 총 동시 요청 수이며, 토큰 자체 제한에 설정할 수 있는 최대값이기도 합니다. 네 가지 제한은 각 worker 프로세스의 메모리에 저장되므로 `WORKERS>1`이면 각 worker가 자체적으로 집계합니다. |
+| `FORWARDED_ALLOW_IPS` | 아니요 | `127.0.0.1` | uvicorn이 읽는 값으로, `X-Forwarded-For`를 신뢰할 프록시 주소 또는 CIDR입니다. Docker 네트워크를 통해 컨테이너에 연결되는 reverse proxy 뒤에서 실행할 때는 해당 네트워크를 추가하세요(예: `127.0.0.1,172.16.0.0/12`). 그렇지 않으면 모든 요청이 프록시에서 온 것으로 표시되고, IP 규칙이 프록시에 적용되며, 로그인 기록에도 프록시가 기록됩니다. |
 | `UPLOADS_DIR` | 아니요 | `./uploads` | 업로드된 파일을 저장하는 디렉터리 |
-| `EXPORT_FONT_DIR` | 아니요 | *(자동 감지)* | PDF export에 사용할 `NotoSansSC-Regular.ttf` / `NotoSansSC-Bold.ttf`가 있는 디렉터리입니다. `python scripts/fetch_export_fonts.py`로 가져올 수 있으며, Docker 이미지에는 이미 포함되어 있습니다. 임베드 가능한 TrueType CJK font가 없으면 PDF export는 임베드되지 않은 CID font로 대체되어 자간이 저하되고 굵은 글꼴을 사용할 수 없습니다. |
-| `MAX_UPLOAD_SIZE_MB` | 아니요 | `50` | 업로드할 수 있는 파일의 최대 크기(MB)입니다(backend에서 적용). |
-| `NEXT_PUBLIC_MAX_UPLOAD_SIZE_MB` | 아니요 | `50` | 프런트엔드 UI에 표시되는 파일의 최대 업로드 크기입니다. **빌드 시점 변수**이므로 `MAX_UPLOAD_SIZE_MB`와 일치해야 합니다. |
-| `MARKITDOWN_MAX_DOWNLOAD_BYTES` | 아니요 | `52428800` | `convert_to_markdown` tool이 URL에서 다운로드하는 문서의 최대 크기(바이트)입니다. 더 큰 응답은 거부되며, 60초 후에도 완료되지 않은 다운로드는 중지됩니다. |
-| `MARKITDOWN_MAX_UNPACKED_BYTES` | 아니요 | `268435456` | Markdown으로 변환되는 ZIP 기반 문서(`.zip`, Word, Excel, PowerPoint, EPUB)의 압축 해제 후 전체 최대 크기(바이트)입니다. 중첩된 모든 archive의 모든 member를 합산합니다. `convert_to_markdown`, knowledge-base 수집 및 업로드 미리보기에 적용되며, 더 큰 문서는 압축을 해제하기 전에 거부됩니다. |
-| `MARKITDOWN_MAX_ARCHIVE_MEMBERS` | 아니요 | `5000` | 중첩 archive를 포함해 ZIP 기반 문서에 포함될 수 있는 최대 파일 수 |
-| `MARKITDOWN_MAX_ARCHIVE_DEPTH` | 아니요 | `3` | ZIP 기반 문서에서 archive를 중첩할 수 있는 깊이입니다. 바깥쪽 archive가 1로 계산됩니다. |
-| `SSRF_ALLOW_FAKE_IP_RANGE` | 아니요 | `false` | 사용자 대신 수행되는 outbound 요청(web fetch, HTTP request, connector, URL import, database connector)은 내부 주소를 거부합니다. `198.18.0.0/15`는 내부 주소로 간주됩니다. DNS proxy(Surge, Clash 및 유사한 "fake-IP" 모드)가 public host name을 해당 범위로 확인하는 머신에서만 `true`로 설정하세요. 그러면 해당 범위만 허용되고 다른 범위는 허용되지 않습니다. |
-| `SSO_INTERNAL_HOSTS` | 아니요 | — | 내부 주소에 있을 수 있는 인스턴스 전체 single sign-on identity provider(OIDC, CAS, LDAP)의 host입니다. 쉼표로 구분하며 `host` 또는 `host:port` 형식입니다. LDAP의 경우 주소에 port가 지정되지 않으면 `ldap://`는 389, `ldaps://`는 636으로 간주됩니다. 그 외에는 provider 주소에도 사용자 대신 수행되는 다른 요청과 동일한 outbound 검사가 적용되므로, 내부 network의 provider는 해당 host가 여기에 나열될 때까지 거부됩니다. 나열된 host의 provider endpoint만 검사를 건너뜁니다. 이 목록은 전체 인스턴스에 대해 구성된 provider에만 적용됩니다. organization 자체의 provider는 목록에 있든 없든 항상 public 주소로 제한됩니다. 목록에 있는 LDAP host는 일반 `ldap://`로 연결할 수 있으며, 그 외의 LDAP provider는 `ldaps://` 또는 StartTLS가 필요합니다. 목록에 있는 host의 OIDC 및 CAS 주소에도 `https`가 필요합니다. 단, host가 `localhost` 또는 loopback 주소인 경우는 예외입니다. |
-| `ALLOW_STDIO_MCP` | 아니요 | `false` | stdio MCP server를 허용합니다. stdio server는 애플리케이션 컨테이너 내부에서 실행되는 명령입니다. `true`이면 **system administrator가 해당 컨테이너에서 임의의 명령을 실행할 수 있습니다**. administrator만 stdio server를 생성, 편집, 복사 또는 게시할 수 있으며, owner가 활성 administrator가 아닌 server는 "Test connection"을 사용하더라도 절대 시작되지 않습니다. 다른 사용자는 administrator가 공유한 stdio server를 사용할 수 있습니다 |
-| `ALLOWED_STDIO_COMMANDS` | 아니요 | `npx,uvx,node,python,python3,deno,bun` | administrator가 stdio server의 명령으로 사용할 수 있는 기본 이름입니다. 오타를 방지하기 위한 검사일 뿐이며, **security boundary가 아닙니다**. `python -c`, `node -e`, `npx <any package>`는 임의의 코드를 실행합니다. `ALLOW_STDIO_MCP=true`일 때만 적용됩니다 |
-| `MCP_CONNECT_FAILURE_ALERT_THRESHOLD` | 아니요 | `3` | 하나의 MCP server에 대한 연결 시도가 연속으로 실패한 횟수입니다. 이 횟수에 도달하면 구독 중인 alert webhook으로 플랫폼 alert `mcp_unreachable`이 전송됩니다(server당 최대 시간당 한 번). 연결에 성공하면 횟수가 초기화됩니다 |
-| `LOG_LEVEL` | 아니요 | `INFO` | 로깅 수준입니다: `DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL` |
-| `REDIS_URL` | 아니요 | — | worker 간 interrupt relay에 사용할 Redis 연결 URL입니다. **`WORKERS>1`일 때 필요합니다**. 이 값이 없으면 stream 중간의 interrupt/inject 요청이 다른 worker로 전달되어 조용히 실패할 수 있습니다. Docker Compose가 자동으로 구성합니다. |
-| `WORKERS` | 아니요 | `1` | Uvicorn worker 프로세스 수입니다. `1`은 안전하며 외부 서비스가 필요하지 않습니다. 프로덕션에서 여러 worker를 사용하려면 PostgreSQL을 사용하세요(SQLite는 단일 writer만 지원). SQLite는 부하가 적은 로컬 개발 환경에서 사용할 수 있습니다. Auth, OAuth 및 파일 작업은 JWT 기반으로 완전히 여러 worker를 지원합니다. Docker Compose가 PostgreSQL과 Redis를 모두 자동으로 구성합니다. |
+| `EXPORT_FONT_DIR` | 아니요 | *(자동 감지)* | PDF 내보내기에 사용할 `NotoSansSC-Regular.ttf` / `NotoSansSC-Bold.ttf`가 있는 디렉터리입니다. `python scripts/fetch_export_fonts.py`로 가져올 수 있으며, Docker 이미지에는 이미 포함되어 있습니다. 삽입 가능한 TrueType CJK 글꼴이 없으면 PDF 내보내기가 삽입되지 않은 CID 글꼴로 대체되어 간격이 저하되고 굵은 글꼴을 사용할 수 없습니다. |
+| `MAX_UPLOAD_SIZE_MB` | 아니요 | `50` | 파일 업로드의 최대 크기(메가바이트, backend에서 적용) |
+| `NEXT_PUBLIC_MAX_UPLOAD_SIZE_MB` | 아니요 | `50` | 프런트엔드 UI에 표시되는 파일 업로드 최대 크기입니다. **빌드 시점 변수**이므로 `MAX_UPLOAD_SIZE_MB`와 일치해야 합니다. |
+| `MARKITDOWN_MAX_DOWNLOAD_BYTES` | 아니요 | `52428800` | `convert_to_markdown` 도구가 URL에서 다운로드하는 문서의 최대 크기(바이트)입니다. 더 큰 응답은 거부되며, 60초 후에도 완료되지 않은 다운로드는 중지됩니다. |
+| `MARKITDOWN_MAX_UNPACKED_BYTES` | 아니요 | `268435456` | Markdown으로 변환되는 ZIP 기반 문서(`.zip`, Word, Excel, PowerPoint, EPUB)의 압축 해제 후 총 최대 크기(바이트)입니다. 중첩된 모든 아카이브의 모든 항목을 합산합니다. `convert_to_markdown`, 지식 베이스 수집 및 업로드 미리보기에 적용되며, 더 큰 문서는 압축을 해제하기 전에 거부됩니다. |
+| `MARKITDOWN_MAX_ARCHIVE_MEMBERS` | 아니요 | `5000` | 중첩된 아카이브를 포함하여 ZIP 기반 문서에 포함할 수 있는 최대 파일 수입니다. |
+| `MARKITDOWN_MAX_ARCHIVE_DEPTH` | 아니요 | `3` | ZIP 기반 문서 안에 아카이브를 중첩할 수 있는 최대 깊이입니다. 외부 아카이브의 깊이는 1로 계산됩니다. |
+| `SSRF_ALLOW_FAKE_IP_RANGE` | 아니요 | `false` | 사용자 대신 실행되는 outbound 요청(web fetch, HTTP 요청, connector, URL 가져오기, 데이터베이스 connector)은 내부 주소를 거부합니다. `198.18.0.0/15`는 내부 주소로 간주됩니다. DNS 프록시(Surge, Clash 및 이와 유사한 "fake-IP" 모드)가 공용 호스트 이름을 해당 범위로 확인하는 컴퓨터에서만 `true`로 설정하세요. 그러면 해당 범위만 허용되고 다른 범위는 허용되지 않습니다. |
+| `SSO_INTERNAL_HOSTS` | 아니요 | — | 내부 주소에 있을 수 있는 인스턴스 전체 single sign-on identity provider(OIDC, CAS, LDAP)의 호스트입니다. `host` 또는 `host:port` 형식으로 쉼표로 구분합니다. LDAP의 경우 주소에 포트가 지정되지 않으면 `ldap://`는 389, `ldaps://`는 636으로 계산됩니다. 그 외 provider 주소에는 사용자 대신 실행되는 다른 요청과 동일한 outbound 검사가 적용되므로, 내부 네트워크의 provider는 해당 호스트가 여기에 나열될 때까지 거부됩니다. 나열된 호스트의 provider endpoint만 이 검사를 건너뜁니다. 이 목록은 전체 인스턴스에 구성된 provider에만 적용됩니다. 조직 자체의 provider는 목록에 있든 없든 항상 공용 주소만 사용할 수 있습니다. 목록에 있는 LDAP 호스트는 일반 `ldap://`로 연결할 수 있으며, 그 외 LDAP provider는 `ldaps://` 또는 StartTLS가 필요합니다. 목록에 있는 호스트의 OIDC 및 CAS 주소도 호스트가 `localhost` 또는 loopback 주소가 아닌 한 https가 필요합니다. |
+| `ALLOW_STDIO_MCP` | 아니요 | `false` | stdio MCP 서버를 허용합니다. stdio 서버는 애플리케이션 컨테이너 내부에서 실행되는 명령입니다. `true`로 설정하면 **시스템 관리자가 그곳에서 임의의 명령을 실행할 수 있습니다**. 관리자만 stdio 서버를 생성, 편집, 복사 또는 게시할 수 있으며, 소유자가 활성 관리자가 아닌 서버는 "Test connection"을 통해서도 시작되지 않습니다. 다른 사용자는 관리자가 공유한 stdio 서버를 사용할 수 있습니다. |
+| `ALLOWED_STDIO_COMMANDS` | 아니요 | `npx,uvx,node,python,python3,deno,bun` | 관리자가 stdio 서버의 명령으로 사용할 수 있는 기본 이름입니다. 오타를 방지하기 위한 장치일 뿐 **보안 경계가 아닙니다**. `python -c`, `node -e` 및 `npx <any package>`는 임의의 코드를 실행합니다. `ALLOW_STDIO_MCP=true`일 때만 적용됩니다. |
+| `MCP_CONNECT_FAILURE_ALERT_THRESHOLD` | 아니요 | `3` | 하나의 MCP 서버에 대한 연결 시도가 연속으로 실패한 횟수입니다. 이 횟수에 도달하면 플랫폼 알림 `mcp_unreachable`이 구독된 alert webhook으로 전송됩니다(서버별 최대 시간당 한 번). 연결에 성공하면 횟수가 초기화됩니다. |
+| `LOG_LEVEL` | 아니요 | `INFO` | 로그 수준: `DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL` |
+| `REDIS_URL` | 아니요 | — | worker 간 interrupt relay에 사용하는 Redis 연결 URL입니다. **`WORKERS>1`일 때 필요합니다.** 이 값이 없으면 스트림 중간의 interrupt/inject 요청이 다른 worker로 전달되어 조용히 실패할 수 있습니다. Docker Compose가 자동으로 구성합니다. |
+| `WORKERS` | 아니요 | `1` | Uvicorn worker 프로세스 수입니다. `1`은 안전하며 외부 서비스가 필요하지 않습니다. 프로덕션에서 여러 worker를 사용하려면 PostgreSQL을 사용하세요(SQLite는 단일 writer만 지원). SQLite는 부하가 적은 로컬 개발 환경에서 사용할 수 있습니다. 인증, OAuth 및 파일 작업은 JWT 기반으로 완전한 멀티 worker를 지원합니다. Docker Compose가 PostgreSQL과 Redis를 모두 자동으로 구성합니다. |
 
 <Warning>
-**여러 worker 사용 시 체크리스트** (`WORKERS>1`):
-- **Stop(stream 중단)** — 항상 작동하며 추가 구성이 필요하지 않습니다(신호가 동일한 TCP 연결을 통해 전달됩니다).
-- **Inject(stream 중 후속 요청)** — **`REDIS_URL`이 필요합니다**. Redis가 없으면 inject 요청이 실행 중인 실행 정보를 알지 못하는 다른 worker로 전달될 수 있으며, 이 경우 조용히 실패합니다.
-- **프로덕션**: PostgreSQL(`DATABASE_URL`)을 사용하세요. SQLite의 단일 writer 잠금은 동시 write에서 경합을 일으킬 수 있습니다.
-- **로컬 개발**: SQLite + 여러 worker 조합은 사용량이 적다면 괜찮습니다. inject 기능을 사용하는 경우에만 `REDIS_URL`을 추가하세요.
+**멀티 worker 체크리스트** (`WORKERS>1`):
+- **Stop(스트리밍 중단)** — 항상 작동하며 추가 구성이 필요하지 않습니다(신호가 동일한 TCP 연결을 통해 전달됩니다).
+- **Inject(스트리밍 중 후속 요청)** — **`REDIS_URL`이 필요합니다**. Redis가 없으면 inject 요청이 실행 중인 실행 정보를 알지 못하는 다른 worker에 도착할 수 있어 조용히 실패합니다.
+- **프로덕션**: PostgreSQL(`DATABASE_URL`)을 사용하세요. SQLite의 단일 writer 잠금으로 인해 동시에 쓰기가 발생할 때 경합이 발생할 수 있습니다.
+- **로컬 개발**: 사용량이 적다면 SQLite + 멀티 worker 조합을 사용할 수 있습니다. inject 기능을 사용한다면 `REDIS_URL`만 추가하세요.
 </Warning>
 
 ---
@@ -582,17 +583,19 @@ DB_CONNECTOR_ALLOWED_HOSTS=10.20.0.0/16,erp-db.corp.internal:3306
 
 ## 채팅 턴
 
-대화가 포함된 모든 채팅 턴에는 실행 기록이 있습니다. 이를 실행하는 서버 프로세스가 해당 기록에 타임스탬프를 기록합니다. 더 이상 존재하지 않는 프로세스가 `running` 상태로 남긴 기록은 타임스탬프가 오래되면 중단된 것으로 간주되어 `interrupted` 상태로 종료되며, 이 작업은 시작 시에도 실행되는 정리 작업을 통해 수행됩니다.
+대화가 포함된 모든 채팅 턴에는 실행 레코드가 있습니다. 해당 턴을 실행하는 서버 프로세스가 레코드에 타임스탬프를 기록합니다. 더 이상 존재하지 않는 프로세스가 `running` 상태로 남긴 레코드는 타임스탬프가 오래되면, 시작 시에도 실행되는 정리 작업에 의해 `interrupted` 상태로 종료됩니다.
 
 | 변수 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `CHAT_TURN_HEARTBEAT_SECONDS` | 아니요 | `15` | 프로세스가 실행 중인 턴에 데이터베이스 시계 기준으로 타임스탬프를 기록하는 주기입니다. 다른 프로세스에서 중지된 턴은 늦어도 이 검사 시점에 중지됩니다 |
-| `CHAT_TURN_STALE_SECONDS` | 아니요 | `180` | 이 시간 동안 타임스탬프가 기록되지 않은 `running` 턴은 프로세스가 종료된 것으로 간주되어 `interrupted` 상태로 종료됩니다. 하트비트 4회 미만으로 설정할 수 없습니다. 타임스탬프 기록은 이벤트 루프에서 실행되므로, 이벤트 루프가 이 시간 동안 차단된 프로세스의 턴은 다른 프로세스의 정리 작업에 의해 종료됩니다 |
-| `CHAT_MAX_BACKGROUND_TURNS_PER_USER` | 아니요 | `5` | 한 사용자가 동시에 실행할 수 있는 `keep_running`으로 시작된 턴의 수입니다 |
-| `CHAT_BACKGROUND_TURN_MAX_SECONDS` | 아니요 | `3600` | `keep_running`으로 시작된 턴이 실행될 수 있는 최대 시간입니다. 시작 시점부터 계산하며, 이 시간이 지나면 턴이 중지되고 `interrupted` 상태로 표시됩니다(`time_limit`) |
-| `CHAT_TURN_UNREAD_MAX_SECONDS` | 아니요 | `300` | 클라이언트에 연결된 턴이 클라이언트에서 다음 프레임을 읽을 때까지 기다릴 수 있는 최대 시간입니다(클라이언트는 연결된 상태지만 아무것도 읽지 않음). 이 시간이 지나면 턴이 중지되고 `interrupted` 상태로 표시됩니다(`time_limit`). 클라이언트가 계속 읽는 턴에는 시간 제한이 없습니다 |
-| `PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER` | 아니요 | `10` | 연결에 연결된 게시된 API 및 MCP 엔드포인트 호출(`/invoke`, `/invoke/stream`, 에이전트의 MCP `tools/call`)을 한 사용자가 동시에 실행할 수 있는 최대 횟수입니다. 한도를 초과하는 호출은 `429 too_many_concurrent_invokes`로 거부됩니다. `/invoke/async`로 제출된 턴은 대신 `CHAT_MAX_BACKGROUND_TURNS_PER_USER`에 포함됩니다 |
-| `PUBLISHED_INVOKE_MAX_SECONDS` | 아니요 | `600` | 동기 `/invoke` 또는 에이전트의 MCP `tools/call`이 턴을 기다릴 수 있는 최대 시간입니다. 이 시간이 지나면 턴이 중지되고 `interrupted` 상태로 표시됩니다(`time_limit`). 스트리밍 및 비동기 호출에는 적용되지 않습니다 |
+| `CHAT_TURN_HEARTBEAT_SECONDS` | 아니요 | `15` | 프로세스가 실행 중인 턴에 데이터베이스 시계 기준으로 타임스탬프를 기록하는 간격입니다. 다른 프로세스에서 중지된 턴은 늦어도 이 작업이 실행될 때 중지됩니다 |
+| `CHAT_TURN_STALE_SECONDS` | 아니요 | `180` | 이 시간 동안 타임스탬프가 기록되지 않은 `running` 상태의 턴은 프로세스가 종료된 것으로 간주되어 `interrupted` 상태로 종료됩니다. 하트비트 4회 미만으로 설정할 수 없습니다. 타임스탬프 기록은 이벤트 루프에서 실행되므로, 이 시간 동안 루프가 차단된 프로세스의 턴은 다른 프로세스의 정리 작업에 의해 종료됩니다 |
+| `CHAT_MAX_CONCURRENT_TURNS_PER_USER` | 아니요 | `12` | 한 사용자가 동시에 실행할 수 있는 모든 종류의 채팅 턴 수입니다. 포털의 턴, `keep_running`으로 시작된 턴, 게시된 API 및 MCP 엔드포인트 호출이 포함되며, 후자의 자체 제한도 이 제한보다 낮게 적용됩니다. 하나를 더 시작하려는 요청은 모델을 호출하기 전에 `429 too_many_concurrent_turns`로 거부됩니다. 실행 중인 각 턴은 시작 당시 사용자의 token 할당량에 남아 있던 양을 소비할 수 있으므로, 이 값은 동시에 시작된 턴이 할당량을 얼마나 초과할 수 있는지를 제한합니다. `0`으로 설정하면 제한이 제거됩니다. 대화가 없는 턴은 서버 프로세스별로 계산됩니다. 조직 token은 사용자와 별도로 계산됩니다. 어떤 조직에서 생성했는지와 관계없이 한 구성원이 생성한 token은 모두 합쳐 동시에 최대 `ORG_TOKEN_ORG_CONCURRENCY`개의 턴을 실행할 수 있으며, 해당 구성원의 할당량을 소비하기 때문입니다 |
+| `CHAT_MAX_BACKGROUND_TURNS_PER_USER` | 아니요 | `5` | 한 사용자가 `keep_running`으로 시작하여 동시에 실행할 수 있는 턴 수입니다 |
+| `CHAT_BACKGROUND_TURN_MAX_SECONDS` | 아니요 | `3600` | `keep_running`으로 시작된 턴이 실행될 수 있는 최대 시간입니다. 시작 시점부터 계산되며, 시간이 지나면 턴이 중지되고 `interrupted` (`time_limit`)로 표시됩니다 |
+| `CHAT_TURN_UNREAD_MAX_SECONDS` | 아니요 | `300` | 클라이언트에 연결된 턴이 클라이언트가 다음 프레임을 읽을 때까지 기다릴 수 있는 최대 시간입니다. 클라이언트가 연결된 상태에서 아무것도 읽지 않으면 턴이 중지되고 `interrupted` (`time_limit`)로 표시됩니다. 클라이언트가 계속 읽는 턴에는 시간 제한이 없습니다 |
+| `PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER` | 아니요 | `10` | 연결에 종속된 게시된 API 및 MCP 엔드포인트 호출(`/invoke`, `/invoke/stream`, 에이전트의 MCP `tools/call`)을 한 사용자가 동시에 실행할 수 있는 최대 수입니다. 하나를 더 시작하려는 요청은 `429 too_many_concurrent_invokes`로 거부됩니다. `/invoke/async`로 제출된 턴은 대신 `CHAT_MAX_BACKGROUND_TURNS_PER_USER` 제한에 포함됩니다 |
+| `PUBLISHED_INVOKE_MAX_SECONDS` | 아니요 | `600` | 동기 `/invoke` 또는 에이전트의 MCP `tools/call`이 해당 턴을 기다릴 수 있는 최대 시간입니다. 시간이 지나면 턴이 중지되고 `interrupted` (`time_limit`)로 표시됩니다. 스트리밍 및 비동기 호출에는 적용되지 않으며, 워크플로 호출에도 적용되지 않습니다. 워크플로 실행에는 자체 제한이 있습니다(동시 실행 3개, 사용자당 분당 시작 10개, 실행당 실행 시간 10분) |
+| `EVAL_MAX_CONCURRENT_RUNS_PER_USER` | 아니요 | `2` | 한 사용자가 동시에 실행할 수 있는 평가 실행 수입니다. 하나의 실행은 한 번에 5개의 케이스를 처리합니다. 하나를 더 시작하려는 요청은 `429 too_many_concurrent_eval_runs`로 거부됩니다. 시작 후 2시간이 지나도록 완료되지 않은 실행은 더 이상 이 수에 포함되지 않습니다. `0`으로 설정하면 제한이 제거됩니다 |
 
 ## 워크플로 실행 복구
 

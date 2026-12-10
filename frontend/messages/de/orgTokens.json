@@ -48,5 +48,7 @@
   "rotateTitle": "Token-Geheimnis rotieren",
   "rotateDescription": "Das Geheimnis von „{name}“ ersetzen? Das aktuelle Geheimnis funktioniert sofort nicht mehr.",
   "deleteTitle": "Organisationstoken löschen",
-  "deleteDescription": "„{name}“ löschen? Das Geheimnis funktioniert sofort nicht mehr und die von ihm erstellten Unterhaltungen werden gelöscht."
+  "deleteDescription": "„{name}“ löschen? Das Geheimnis funktioniert sofort nicht mehr und die von ihm erstellten Unterhaltungen werden gelöscht.",
+  "nameHidden": "Außerhalb Ihrer Abteilung",
+  "departmentHidden": "Nicht angezeigt"
 }

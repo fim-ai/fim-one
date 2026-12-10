@@ -47,5 +47,6 @@
   "snippetPage": "在頁面中",
   "snippetServer": "在伺服器上",
   "deleteTitle": "刪除嵌入金鑰",
-  "deleteDescription": "要刪除「{name}」嗎？其權杖會立即停止運作，且{count}位已連結的使用者會解除連結。他們的帳戶和對話會保留。"
+  "deleteDescription": "要刪除「{name}」嗎？其權杖會立即停止運作，且{count}位已連結的使用者會解除連結。他們的帳戶和對話會保留。",
+  "nameHidden": "不在您的部門內"
 }

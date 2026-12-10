@@ -4,9 +4,9 @@ icon: "link"
 description: "Comment FIM One connecte les systèmes existants aux agents : connecteurs API, connecteurs de bases de données et serveurs MCP."
 ---
 
-## Copilot ou Hub
+## Copilot et Hub
 
-L’architecture prend en charge deux niveaux d’intégration :
+L’architecture prend en charge deux échelles d’intégration :
 
 ```mermaid
 flowchart TD
@@ -29,11 +29,11 @@ flowchart TD
     end
 ```
 
-**Copilot** place l’agent dans l’interface utilisateur d’un système hôte, en demandant aujourd’hui à la page hôte d’appeler l’API FIM One (l’intégration par iframe / widget prêt à l’emploi est prévue). Les utilisateurs interagissent avec l’IA sans quitter leur interface familière. Il peut utiliser plusieurs connecteurs (base de données de l’hôte + service de notification, etc.).
+**Copilot** place l’agent dans l’interface utilisateur d’un système hôte, soit à l’aide du script d’intégration (un iframe ouvert avec une clé d’intégration et un jeton de courte durée pour l’utilisateur connecté), soit en permettant à la page hôte d’appeler l’API FIM One. Les utilisateurs interagissent avec l’IA sans quitter leur interface habituelle. Il peut utiliser plusieurs connecteurs (base de données de l’hôte + service de notification, etc.).
 
-**Hub** est un portail autonome qui connecte tous les systèmes. Il n’est intégré à aucun système particulier : c’est la couche d’intelligence centrale où les systèmes rencontrent l’IA.
+**Hub** est un portail autonome qui connecte tous les systèmes. Il n’est intégré à aucun système en particulier : c’est la couche d’intelligence centrale où les systèmes rencontrent l’IA.
 
-Même architecture de connecteurs, mode de diffusion différent. Un Copilot utilise le même `ConnectorToolAdapter` qu’un Hub.
+Même architecture de connecteurs, mode de déploiement différent. Un Copilot utilise le même `ConnectorToolAdapter` qu’un Hub.
 
 ## Principe fondamental
 

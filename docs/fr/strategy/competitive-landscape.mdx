@@ -19,16 +19,16 @@ Dify / Manus sont des **produits de remplacement** — ils demandent aux utilisa
 
 | Dimension | Dify | Manus | Coze | FIM One |
 |-----------|------|-------|------|-----------|
-| **Approche** | Créateur visuel de workflows DAG | Agent autonome grand public | Créateur visuel + espace d’agents | Plateforme d’agents transfrontalière |
-| **Déploiement** | Plateforme autonome | SaaS cloud + API | SaaS cloud + auto-hébergement (Coze Studio) | Plateforme / API (intégration prévue) |
-| **Planification** | DAG statiques conçus par l’utilisateur | Chaîne de pensée multi-agents | Workflows statiques + agents dynamiques | Planification de DAG par LLM + boucles ReAct |
-| **Intégration aux systèmes existants** | Nœuds API (câblage manuel) | Aucune | Marketplace de plugins | Plateforme de connecteurs (standardisée) |
-| **Orchestration intersystèmes** | Non | Non | Non | Oui (un agent sur plusieurs systèmes) |
-| **Intégrable** | Intégration par iframe + script | API uniquement | Chat SDK + plus de 10 canaux | API (iframe / widget prévus) |
-| **Confirmation humaine** | Non | Non | Non | Oui (barrière avant exécution) |
-| **Auto-hébergement** | Oui (Docker Compose) | Non | Oui (Coze Studio, Apache 2.0) | Oui (Docker Compose) |
-| **Licence** | Apache 2.0 | Propriétaire | Apache 2.0 (Coze Studio) | Code source disponible |
-| **Adoption** | Plus de 121 k étoiles | Racheté par Meta (plus de 2 milliards de dollars, examen réglementaire en Chine) | Soutenu par ByteDance, plus de 20 k étoiles (Studio) | Phase initiale |
+| **Approche** | Générateur visuel de workflows DAG | Agent grand public autonome | Générateur visuel + espace d’agent | Plateforme d’agents transfrontalière |
+| **Mode de mise à disposition** | Plateforme autonome | SaaS cloud + API | SaaS cloud + auto-hébergé (Coze Studio) | Plateforme / API / script intégrable |
+| **Planification** | DAG statiques conçus par des humains | Chaîne de raisonnement multi-agents | Workflows statiques + agents dynamiques | Planification de DAG par LLM + boucles ReAct |
+| **Intégration des systèmes existants** | Nœuds API (câblage manuel) | Aucune | Marketplace de plugins | Connector Platform (standardisée) |
+| **Orchestration inter-systèmes** | Non | Non | Non | Oui (un agent sur plusieurs systèmes) |
+| **Intégrable** | Intégration iframe + script | API uniquement | Chat SDK + plus de 10 canaux | API (iframe / widget prévu) |
+| **Confirmation humaine** | Non | Non | Non | Oui (contrôle avant exécution) |
+| **Auto-hébergé** | Oui (Docker Compose) | Non | Oui (Coze Studio, Apache 2.0) | Oui (Docker Compose) |
+| **Licence** | Apache 2.0 | Propriétaire | Apache 2.0 (Coze Studio) | Source disponible |
+| **Adoption** | Plus de 121 K étoiles | Acquis par Meta (plus de 2 milliards de dollars, examen réglementaire en Chine) | Soutenu par ByteDance, plus de 20 K étoiles (Studio) | Premiers stades |
 
 ## Stratégie d'analyse comparative
 
@@ -56,12 +56,13 @@ Legacy System (DB / API)
 
 Les connecteurs d’API et de bases de données s’exécutent dans le processus en tant qu’outils gouvernés ; les **serveurs MCP** externes se connectent via le client MCP, sous la même gouvernance. L’agent ne sait pas qu’il communique avec un système historique — les connecteurs apparaissent comme des outils ordinaires dans ToolRegistry. Aucune autre plateforme dans ce domaine ne dispose d’une architecture de connecteurs standardisée intégrant une gouvernance d’entreprise. Consultez [Architecture des connecteurs](/architecture/connector-architecture) pour découvrir la conception complète.
 
-### 2. Livraison à double mode (mode intégré prévu)
+### 2. Livraison en double mode
 
 ```
 Standalone:  Full web UI, independent AI assistant
-Embedded:    host page calls the API today; a drop-in script / iframe
-             embed with identity passed from the host is planned
+Embedded:    an embed script opens the agent's chat in an iframe, with
+             the user's identity passed from the host; or the host
+             page calls the API
 ```
 
 ### 3. Passerelle de confirmation humaine

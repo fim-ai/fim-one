@@ -29,9 +29,11 @@ curl -H "Authorization: Bearer fim_your_api_key_here" \
   https://your-domain.com/api/agents
 ```
 
+重要: <!--CODE_BLOCK_N--> プレースホルダーは、あらかじめ抽出されたコードブロックを表します。各プレースホルダーをそのまま正確に保持してください。翻訳、変更、削除は行わないでください。
+
 ### JWTトークンの使用
 
-SSEストリーミングエンドポイント（`/api/react`、`/api/dag`、`/api/auto`）は、`Authorization` ヘッダーではなく、リクエストボディからトークンを読み取ります。値にはJWTアクセストークンまたはAPIキーを指定できます。
+SSEストリーミングエンドポイント（`/api/react`、`/api/dag`、`/api/auto`）は、リクエストボディ（`token`）からトークンを読み取ります。ボディにトークンがない場合は、`Authorization: Bearer` ヘッダーから読み取ります。この値には、JWTアクセストークンまたはAPIキーを指定できます。
 
 ```json
 {
@@ -40,7 +42,7 @@ SSEストリーミングエンドポイント（`/api/react`、`/api/dag`、`/ap
 }
 ```
 
-詳細な設定手順については、[Authentication](/api/authentication)を参照してください。
+詳しい設定手順については、[Authentication](/api/authentication)を参照してください。
 
 ## レスポンス形式
 
@@ -171,18 +173,20 @@ Resume はステートレスです。アシスタントメッセージに保存�
 
 ## 公開済みのエージェントとワークフロー
 
-ポータルで利用できるすべてのエージェントとワークフロー（自分で作成したもの、組織または部門と共有されているもの、サブスクライブしたもののうち、公開されていて有効になっているもの）は、安定したエンドポイントを通じて呼び出すことができます。呼び出しは API キーの所有者として実行され、そのユーザーのクォータ、使用記録（エントリ `api`）、およびポータルのチャットと同じ同時実行制限が適用されます。スコープを持つキーには `agents:invoke` が必要です。エージェントの設定ページではこれらの呼び出しが **アクセス** の下に表示され、ワークフローではツールバーメニューの **API と MCP のアクセス** の下に表示されます。
+ポータルで利用できるすべてのエージェントとワークフロー（自分で作成したもの、組織または部門と共有されているもの、購読したもののうち、公開されて有効になっているもの）は、安定したエンドポイントを介して呼び出せます。この呼び出しは API キーの所有者として実行されます。つまり、その所有者のクォータ、使用状況の記録（エントリ `api`）、およびポータルのチャットと同じ同時実行数の制限が適用されます。スコープが設定されたキーには `agents:invoke` が必要です。エージェントの設定ページではこれらの呼び出しが **アクセス** の下に表示され、ワークフローではツールバーメニューの **API と MCP のアクセス** の下に表示されます。
 
-| エンドポイント | 動作 |
+| Endpoint | What it does |
 |----------|--------------|
-| `POST /api/v1/agents/{id}/invoke` | 1 回のターンを実行し、`{"run_id", "conversation_id", "status", "answer", "error_code", "usage"}` を返します |
+| `POST /api/v1/agents/{id}/invoke` | 1 ターンを実行し、`{"run_id", "conversation_id", "status", "answer", "error_code", "usage"}` を返します |
 | `POST /api/v1/agents/{id}/invoke/stream` | サーバー送信イベントとして同じターンを実行します（チャットストリームのイベント、`X-Turn-Id`、`X-Conversation-Id` ヘッダー） |
-| `POST /api/v1/agents/{id}/invoke/async` | ターンを受け付け、`{"run_id", "status": "running", "conversation_id", "status_url"}` とともに `202` を返します。ターンは接続とは無関係に実行されます |
-| `POST /api/v1/workflows/{id}/invoke` (`/stream`, `/async`)` | ワークフローに対して同じ処理を行います。Start ステップには `{"inputs": {...}}` を使用します。同期レスポンスには `outputs` が含まれます。同期呼び出しは接続に紐付けられているため、クライアントが切断すると実行がキャンセルされます（実行中のステップは完了しますが、それ以降のステップは開始されません）。ストリーミングまたは非同期の実行は、クライアントが切断した後も継続します |
-| `GET /api/v1/runs/{run_id}` | 自分の実行の 1 つを取得します。完了すると `status`（`running`、`completed`、`failed`、`cancelled`、`interrupted`、ワークフローが承認ステップで待機中の場合は `waiting`）、`answer` または `outputs`、`started_at`、`ended_at` が返されます |
-| `POST /api/v1/runs/{run_id}/cancel` | 実行中の実行を停止します。実行終了後は `409 run_already_finished` が返されます |
+| `POST /api/v1/agents/{id}/invoke/async` | ターンを受け付け、`{"run_id", "status": "running", "conversation_id", "status_url"}` を含む `202` を返します。ターンは接続なしで実行されます |
+| `POST /api/v1/workflows/{id}/invoke` (`/stream`, `/async`)` | ワークフローに対して同じ処理を行います。Start ステップには `{"inputs": {...}}` を指定します。同期レスポンスには `outputs` が含まれます。同期呼び出しは接続に関連付けられているため、クライアントが切断すると実行がキャンセルされます（以降のステップは開始されず、実行中のステップは最後まで実行され、並列で実行中のステップはそのうちの最初のステップが終了した時点で停止します）。ストリーミングまたは非同期の実行は、クライアントが切断されても継続します |
+| `GET /api/v1/runs/{run_id}` | 自分の実行の 1 つを取得します。`status`（`running`、`completed`、`failed`、`cancelled`、`interrupted`。ワークフローが承認ステップで待機している場合は `waiting`）、完了後の `answer` または `outputs`、`started_at`、`ended_at` が含まれます |
+| `POST /api/v1/runs/{run_id}/cancel` | 実行中の実行を停止します。終了後は `409 run_already_finished` が返されます |
 
-エージェントのリクエスト本文は `{"input": "...", "conversation_id": "..."}` です。`conversation_id` を指定しない場合、呼び出しごとにエージェントの新しい会話が開始され、ポータルでもその会話を確認できます。同期呼び出しまたはストリーミング呼び出しは接続に紐付けられており、クライアントが切断すると停止します。そのため、タイムアウトしたクライアントが呼び出しを再送しても、先行するターンが実行されたままになることはありません。1 ユーザーが同時に実行できるこのような呼び出しは 10 件までです（`PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER`）。これを超える 1 件の呼び出しは `429 too_many_concurrent_invokes` と `Retry-After` ヘッダーを伴って拒否されます。また、同期呼び出しは 600 秒後に停止します（`PUBLISHED_INVOKE_MAX_SECONDS`）。その場合は `interrupted` と `time_limit` が返されます。非同期ターンは、ユーザーが実行できるバックグラウンドターン 5 件の制限にカウントされ（`429 too_many_background_turns`）、`CHAT_BACKGROUND_TURN_MAX_SECONDS` の経過後に停止します。有効になっていないワークフローは `403 workflow_inactive` で拒否されます。失敗には安定した `error_code` が含まれ、ステップのエラーテキストが返されることはありません。
+エージェントの本文は `{"input": "...", "conversation_id": "..."}` です。`conversation_id` を指定しない場合、呼び出しごとにエージェントの新しい会話が開始され、ポータルでもその会話を確認できます。同期呼び出しまたはストリーミング呼び出しは接続に関連付けられているため、クライアントが切断すると停止します。そのため、タイムアウトしたクライアントが呼び出しを再送しても、先のターンが実行されたままになることはありません。エージェント呼び出しには次の 2 つの制限があります。ユーザーは同時に 10 件まで実行できます（`PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER`）。11 件目は、会話が開始される前、またはモデルにリクエストが送られる前に、`Retry-After` ヘッダー付きの `429 too_many_concurrent_invokes` で拒否されます。また、同期エージェント呼び出しは 600 秒後に停止します（`PUBLISHED_INVOKE_MAX_SECONDS`）。この場合、`time_limit` とともに `interrupted` が返されます。非同期ターンは、ユーザーが実行できる 5 件のバックグラウンドターンの上限にカウントされ（`429 too_many_background_turns`）、`CHAT_BACKGROUND_TURN_MAX_SECONDS` の経過後に停止します。
+
+同期、ストリーミング、非同期のいずれであっても、ワークフロー呼び出しはポータルで開始したものと同じワークフロー実行であり、その実行の制限が適用されます。ユーザーは同時に 3 件まで実行でき、1 分あたり 10 件まで開始できます。これらは各サーバープロセス単位でカウントされます（11 件目は `429 workflow_rate_limited` で拒否されます）。各ステップには独自のタイムアウトがあり、10 分間実行された実行は `workflow_run_timed_out` とともに `failed` で終了します（承認ステップでの待機時間はカウントされず、実行が承認ステップに到達すると、同期呼び出しは直ちに `waiting` を返します）。無効になっているワークフローは `403 workflow_inactive` で拒否されます。失敗には安定した `error_code` が含まれ、ステップのエラーテキストが返されることはありません。
 
 ```bash
 # Run and wait
@@ -306,20 +310,20 @@ curl "https://your-domain.com/api/conversations?page=2&size=50" \
 
 ## エラーコード
 
-一般的なエラーコードとその意味：
+一般的なエラーコードとその意味は次のとおりです。
 
 | `error_code` | HTTPステータス | 意味 |
 |-----------|-------------|---------|
-| `authentication_required` | 401 | ストリーミングエンドポイントが、リクエスト本文にトークンがない状態で呼び出された |
-| `token_expired` / `invalid_token` | 401 | ストリーミングリクエストのJWTが期限切れ、または不正な形式になっている |
-| `invalid_credentials` | 401 | サインイン時のメールアドレスまたはパスワードが間違っている |
-| `api_key_scope_denied` | 403 | API keyのスコープではこのリクエストが許可されていない |
-| `ip_not_allowed` | 403 | インスタンスのIPルールによってクライアントアドレスが拒否されている |
+| `authentication_required` | 401 | ストリーミングエンドポイントが、本文または `Authorization` ヘッダーにトークンがない状態で呼び出された |
+| `token_expired` / `invalid_token` | 401 | ストリーミングリクエストの JWT の有効期限が切れているか、形式が不正である |
+| `invalid_credentials` | 401 | ログイン時のメールアドレスまたはパスワードが正しくない |
+| `api_key_scope_denied` | 403 | APIキーのスコープではこのリクエストが許可されていない |
+| `ip_not_allowed` | 403 | クライアントのアドレスが、インスタンスの IP ルールによって拒否された |
 | `subscription_required` | 402 | インスタンスが有料プラン専用で、ユーザーにプランがない |
-| `token_quota_exceeded` | 429 | ユーザーの月間トークンクォータを使い切っている |
+| `token_quota_exceeded` | 429 | ユーザーの月間トークン割り当てを使い切った |
 | `2fa_too_many_attempts` | 429 | 15分以内に二要素認証コードを5回間違えた |
 
-認証レイヤーが不正な `Authorization` ヘッダーに対して発生させるエラー（`Invalid token`、`Token has expired`、`Invalid API key`、`API key is disabled`）は、`error_code: null` とともに `401` を返します。これらについては、ステータスコードと `detail` を使用してください。リクエストのバリデーションエラーは `422` を返します。
+不正な `Authorization` ヘッダー（`Invalid token`、`Token has expired`、`Invalid API key`、`API key is disabled`）に対して認証レイヤーが発生させるエラーは、`error_code: null` とともに `401` を返します。これらについては、ステータスコードと `detail` を使用してください。リクエストのバリデーションエラーは `422` を返します。
 
 ## API Playground
 
@@ -334,13 +338,9 @@ curl "https://your-domain.com/api/conversations?page=2&size=50" \
 API Playground はブラウザからリクエストを実行するため、APIキーに適切な CORS 権限が設定されていることを確認してください（通常、same-origin リクエストではデフォルトで有効になっています）。
 </Note>
 
-## SDKの提供状況
+## SDK の利用可能性
 
-FIM One APIは完全にRESTベースですが、主要な言語向けのSDKを利用できます（または近日提供予定です）。
-
-- **Python**: 近日提供予定
-- **JavaScript/TypeScript**: 近日提供予定
-- **Go**: 近日提供予定
+クライアント SDK はありません。API は JSON ボディを使用する REST で、ストリームには Server-Sent Events を使用するため、任意の HTTP クライアントを利用できます。このページの例では `curl` を使用しています。
 
 ## バージョン管理
 
