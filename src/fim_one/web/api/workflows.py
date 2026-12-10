@@ -2151,10 +2151,14 @@ async def _send_test_webhook(workflow_id: str, current_user: User, db: AsyncSess
 
     # Validate against SSRF before making the request
     _validate_webhook_url(webhook_url)
+    workflow_ref = wf.id
+    # The delivery is waited for (up to 10 s): the request's session holds
+    # no connection meanwhile.
+    await release_session(db)
 
     test_payload = {
         "event": "test",
-        "workflow_id": wf.id,
+        "workflow_id": workflow_ref,
         "run_id": "test-00000000-0000-0000-0000-000000000000",
         "status": "completed",
         "outputs": {"message": "This is a test webhook delivery from FIM One."},
