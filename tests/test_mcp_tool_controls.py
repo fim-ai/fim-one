@@ -179,6 +179,77 @@ class TestTimeout:
         assert recorded.await_args.kwargs["success"] is False
 
 
+class TestTimeoutInTheAgentLoop:
+    """The loop's backstop (``REACT_TOOL_TIMEOUT``) used to cut every MCP call
+    at 180 seconds: the server's own limit reached the SDK only, so a limit
+    above the backstop was never reached."""
+
+    def test_the_loop_waits_for_the_servers_own_limit(self) -> None:
+        from fim_one.core.agent.react import _TOOL_TIMEOUT_SECONDS, ReActAgent
+
+        call = AsyncMock()
+        (tool,) = _adapters(MCPServer(name="s"), call, "slow")
+        assert tool.timeout_seconds is None
+        assert ReActAgent._tool_time_limit(tool) == _TOOL_TIMEOUT_SECONDS
+        tool.limit_call_time(900)
+        # A little longer than the SDK's read timeout, which ends it first.
+        assert tool.timeout_seconds == 905.0
+        assert ReActAgent._tool_time_limit(tool) == 905.0
+
+    def test_the_meta_tool_waits_for_the_longest_limit_behind_it(self) -> None:
+        from fim_one.core.mcp.meta_tool import _loop_backstop_seconds, build_mcp_meta_tool
+
+        call = AsyncMock()
+        (slow,) = _adapters(MCPServer(name="slow"), call, "work")
+        (plain,) = _adapters(MCPServer(name="plain"), call, "work")
+        assert build_mcp_meta_tool({"slow": [slow], "plain": [plain]}).timeout_seconds is None
+        slow.limit_call_time(900)
+        assert build_mcp_meta_tool({"slow": [slow], "plain": [plain]}).timeout_seconds == 905.0
+        # A limit under the backstop does not shorten the others' wait.
+        slow.limit_call_time(10)
+        assert build_mcp_meta_tool(
+            {"slow": [slow], "plain": [plain]}
+        ).timeout_seconds == _loop_backstop_seconds()
+
+    async def test_behind_the_meta_tool_a_server_without_a_limit_keeps_the_backstop(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import asyncio
+
+        from fim_one.core.mcp.meta_tool import build_mcp_meta_tool
+
+        monkeypatch.setenv("REACT_TOOL_TIMEOUT", "0.05")
+
+        async def sleepy(*_args: Any, **_kwargs: Any) -> Any:
+            await asyncio.sleep(0.3)
+            return SimpleNamespace(content=[], is_error=False)
+
+        (slow,) = _adapters(MCPServer(name="slow"), AsyncMock(side_effect=sleepy), "work")
+        (plain,) = _adapters(MCPServer(name="plain"), AsyncMock(side_effect=sleepy), "work")
+        slow.limit_call_time(900)
+        meta = build_mcp_meta_tool({"slow": [slow], "plain": [plain]})
+
+        # The server allowed 900 seconds is not cut at the backstop ...
+        assert not (await meta.run(subcommand="call", server="slow", tool="work")).startswith(
+            "[Error]"
+        )
+        # ... the one with no limit of its own is, and the loop sees a timeout.
+        with pytest.raises(TimeoutError):
+            await meta.run(subcommand="call", server="plain", tool="work")
+
+    async def test_a_timeout_inside_the_call_is_still_a_failed_call(self) -> None:
+        from fim_one.core.mcp.meta_tool import build_mcp_meta_tool
+
+        (tool,) = _adapters(
+            MCPServer(name="s"), AsyncMock(side_effect=TimeoutError("read timed out")), "work"
+        )
+        tool.limit_call_time(900)
+        result = await build_mcp_meta_tool({"s": [tool]}).run(
+            subcommand="call", server="s", tool="work"
+        )
+        assert result.startswith("[Error] MCP call failed")
+
+
 class TestUnreachable:
     async def test_failures_in_a_row_raise_the_alert_and_a_success_resets(
         self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
