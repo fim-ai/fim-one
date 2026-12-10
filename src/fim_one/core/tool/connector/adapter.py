@@ -9,12 +9,18 @@ import os
 import re
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 import httpx
 
-from fim_one.core.security import get_safe_async_client, validate_url
+from fim_one.core.security import (
+    ResponseTooLarge,
+    fetch_capped,
+    get_safe_async_client,
+    validate_url,
+)
 from fim_one.core.tool.base import BaseTool
 from fim_one.core.tool.connector.circuit_breaker import (
     CircuitBreakerRegistry,
@@ -31,6 +37,9 @@ CONNECTOR_RESPONSE_MAX_CHARS = int(
     os.environ.get("CONNECTOR_RESPONSE_MAX_CHARS", "50000")
 )
 CONNECTOR_RESPONSE_MAX_ITEMS = int(os.environ.get("CONNECTOR_RESPONSE_MAX_ITEMS", "10"))
+# An answer longer than this (after decompression) is refused, not read:
+# the extract and the truncation above need the whole of it.
+CONNECTOR_RESPONSE_MAX_BYTES = 10 * 1024 * 1024
 
 
 def connector_tool_prefix(connector_name: str) -> str:
@@ -57,6 +66,37 @@ def _origin(url: str) -> tuple[str, str, int | None] | None:
     if not parts.scheme or not host:
         return None
     return parts.scheme.lower(), host.lower(), port
+
+
+# Why a connector call failed (``ConnectorCallOutcome.failure``):
+# ``circuit_open``: the circuit breaker refused it, nothing was sent;
+# ``refused``: the address was refused before sending (another host, an
+# address the outbound policy does not allow);
+# ``http_status``: the answer's status was 400 or more (``status``);
+# ``too_large``: the answer was larger than the connector may read;
+# ``timeout``: no complete answer in time;
+# ``network``: the request could not be made (connection refused, DNS ...).
+ConnectorFailure = Literal[
+    "circuit_open", "refused", "http_status", "too_large", "timeout", "network"
+]
+
+
+@dataclass(frozen=True)
+class ConnectorCallOutcome:
+    """What one call of a connector action answered.
+
+    ``text`` is exactly what :meth:`ConnectorToolAdapter.run` returns (what
+    the model reads). ``failure`` is ``None`` when the call succeeded, else
+    why it failed; ``status`` is the HTTP status when an answer came.
+    """
+
+    text: str
+    failure: ConnectorFailure | None = None
+    status: int | None = None
+
+    @property
+    def failed(self) -> bool:
+        return self.failure is not None
 
 
 class ConnectorToolAdapter(BaseTool):
@@ -157,7 +197,16 @@ class ConnectorToolAdapter(BaseTool):
         return enrich_parameters_schema(self._parameters_schema_val)
 
     async def run(self, **kwargs: Any) -> str:
-        """Execute the HTTP request to the target system.
+        """Execute the HTTP request to the target system and return its text.
+
+        A call that failed is text too (``[HTTP 404] ...``, ``[Timeout] ...``):
+        the model reads it and decides. A caller that must tell the two apart
+        (a workflow step) uses :meth:`call`.
+        """
+        return (await self.call(**kwargs)).text
+
+    async def call(self, **kwargs: Any) -> ConnectorCallOutcome:
+        """Execute the HTTP request; the text :meth:`run` returns, and whether it failed.
 
         The call is guarded by a per-connector circuit breaker.  When the
         external service has accumulated too many consecutive failures the
@@ -180,10 +229,13 @@ class ConnectorToolAdapter(BaseTool):
                 connector_key,
                 exc,
             )
-            return (
-                f"[CircuitBreaker] The connector '{self._connector_name_raw}' "
-                f"is temporarily unavailable due to repeated failures. "
-                f"The system will automatically retry after a cooldown period."
+            return ConnectorCallOutcome(
+                text=(
+                    f"[CircuitBreaker] The connector '{self._connector_name_raw}' "
+                    f"is temporarily unavailable due to repeated failures. "
+                    f"The system will automatically retry after a cooldown period."
+                ),
+                failure="circuit_open",
             )
 
         # 1. Build URL with path parameters
@@ -211,13 +263,16 @@ class ConnectorToolAdapter(BaseTool):
         # (and the credentials injected below) must go to the host the
         # connector was configured with.
         if _origin(url) != _origin(self._base_url):
-            return "[Error] Path parameters may not change the request host."
+            return ConnectorCallOutcome(
+                text="[Error] Path parameters may not change the request host.",
+                failure="refused",
+            )
 
         try:
             validate_url(url)
         except ValueError as exc:
             # The message says what was refused (as ``http_request`` reports it).
-            return f"[Error] {exc}"
+            return ConnectorCallOutcome(text=f"[Error] {exc}", failure="refused")
 
         # 2. Build headers with auth
         headers: dict[str, str] = {"Accept": "application/json"}
@@ -246,9 +301,13 @@ class ConnectorToolAdapter(BaseTool):
 
         try:
             async with get_safe_async_client(timeout=30) as client:
-                resp = await client.request(
-                    method=self._method,
-                    url=url,
+                # 30 seconds for the whole exchange, body included.
+                resp = await fetch_capped(
+                    client,
+                    self._method,
+                    url,
+                    max_bytes=CONNECTOR_RESPONSE_MAX_BYTES,
+                    deadline=30,
                     headers=headers,
                     params=query_params if query_params else None,
                     json=body,
@@ -261,12 +320,16 @@ class ConnectorToolAdapter(BaseTool):
                     is_server_failure = True
                     error_message = content[:500]
                     result = f"[HTTP {resp.status_code}] {content[:2000]}"
-                    return result
+                    return ConnectorCallOutcome(
+                        text=result, failure="http_status", status=resp.status_code
+                    )
                 if resp.status_code >= 400:
                     # Client error — NOT a service failure
                     error_message = content[:500]
                     result = f"[HTTP {resp.status_code}] {content[:2000]}"
-                    return result
+                    return ConnectorCallOutcome(
+                        text=result, failure="http_status", status=resp.status_code
+                    )
 
                 success = True
 
@@ -282,9 +345,9 @@ class ConnectorToolAdapter(BaseTool):
                         if extracted is not None:
                             if isinstance(extracted, str):
                                 result = extracted
-                                return result
+                                return ConnectorCallOutcome(text=result, status=response_status)
                             result = json.dumps(extracted, ensure_ascii=False, indent=2)
-                            return result
+                            return ConnectorCallOutcome(text=result, status=response_status)
                     except ImportError:
                         logger.debug(
                             "jmespath not installed — skipping response_extract"
@@ -299,18 +362,25 @@ class ConnectorToolAdapter(BaseTool):
                     max_items=CONNECTOR_RESPONSE_MAX_ITEMS,
                 )
                 result = content
-                return result
+                return ConnectorCallOutcome(text=result, status=response_status)
 
+        except ResponseTooLarge as exc:
+            # Not a failure of the service: the answer is not read.
+            error_message = str(exc)
+            result = f"[Error] {error_message}"
+            return ConnectorCallOutcome(
+                text=result, failure="too_large", status=response_status
+            )
         except httpx.TimeoutException:
             is_server_failure = True
             error_message = "Request exceeded 30 seconds"
             result = f"[Timeout] {error_message}."
-            return result
+            return ConnectorCallOutcome(text=result, failure="timeout")
         except httpx.RequestError as exc:
             is_server_failure = True
             error_message = f"{type(exc).__name__}: {exc}"
             result = f"[Error] {error_message}"
-            return result
+            return ConnectorCallOutcome(text=result, failure="network")
         finally:
             # 5. Update circuit breaker state
             if is_server_failure:

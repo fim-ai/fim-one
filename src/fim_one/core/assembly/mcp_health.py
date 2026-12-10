@@ -24,6 +24,7 @@ from typing import Any
 __all__ = [
     "THRESHOLD_ENV",
     "failure_threshold",
+    "is_auth_refusal",
     "is_unreachable",
     "last_http_status",
     "record_connect_result",
@@ -98,6 +99,17 @@ def is_unreachable(exc: BaseException | None, http_status: int | None = None) ->
         return True
     codes = _status_codes(exc)
     return not any(code < 500 for code in codes)
+
+
+def is_auth_refusal(exc: BaseException | None, http_status: int | None = None) -> bool:
+    """Whether the server answered 401 or 403: the credential sent was refused.
+
+    *http_status* is the status the connection last received; a status
+    anywhere in *exc* counts too.
+    """
+    if http_status in (401, 403):
+        return True
+    return exc is not None and any(code in (401, 403) for code in _status_codes(exc))
 
 
 async def record_connect_result(

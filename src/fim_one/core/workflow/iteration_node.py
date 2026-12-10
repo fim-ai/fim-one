@@ -67,6 +67,13 @@ def get_executor(node_type: NodeType) -> NodeExecutor:
     return registered(node_type)
 
 
+# Why a held step cannot ask a person (see the module docstring).
+HELD_STEP_CANNOT_WAIT = (
+    "a step run for each item of a Batch or Loop step cannot wait for a person. "
+    "Move the step out of the Batch or Loop step to have it confirmed"
+)
+
+
 class SubStepError(Exception):
     """The held step did not complete; ``detail`` says why."""
 
@@ -108,7 +115,12 @@ async def run_held_step(
     store = VariableStore()
     await store.set_many(variables)
     # Nobody can be asked from inside the list (see the module docstring).
-    sub_context = dataclasses.replace(context, can_suspend=False, suspensions={})
+    sub_context = dataclasses.replace(
+        context,
+        can_suspend=False,
+        suspensions={},
+        cannot_suspend_reason=HELD_STEP_CANNOT_WAIT,
+    )
     try:
         result = await asyncio.wait_for(
             get_executor(node_type).execute(sub_node, store, sub_context),
@@ -400,7 +412,7 @@ class IterationExecutor:
                         else f"Timed out: not started before {_timeout_text(node)} was reached"
                     )
         if items and len(errors) == len(items):
-            return failure(f"All {len(items)} items failed. Item 0: {errors[0]}")
+            return failure(f"All {len(items)} items failed. First error (item 0): {errors[0]}")
 
         error_list = [{"index": index, "error": errors[index]} for index in sorted(errors)]
         await _store_output(node, store, outputs)

@@ -163,6 +163,7 @@
   "agent_model_endpoint_not_shareable": "This agent cannot be published while its model settings name a custom endpoint. Select a model configured by an administrator, or ask an administrator to allow shared agents with custom endpoints.",
   "mcp_tools_unavailable": "MCP server \"{name}\" did not answer ({reason}).",
   "mcp_tools_busy": "Too many MCP servers are being asked for their tools at once. Wait for one to answer and try again.",
+  "credential_not_found": "Credential not found.",
   "credential_required": "This resource needs your own credentials: its owner has switched fallback off. Save your own credentials for it.",
   "oauth_authorization_required": "Authorize this resource with your account first (OAuth).",
   "oauth_not_enabled": "This resource does not use OAuth.",
