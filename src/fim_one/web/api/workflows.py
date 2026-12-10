@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import json
 import logging
 import math
-import socket
 import uuid
 from collections import defaultdict
 from collections.abc import AsyncGenerator
@@ -27,7 +25,7 @@ from fim_one.core.audit.context import current_request_meta
 from fim_one.core.audit.redact import hint as redact_hint
 from fim_one.core.audit.refusals import record_refusal
 from fim_one.db import get_session, release_session
-from fim_one.core.security import fetch_capped, get_safe_async_client, is_private_ip
+from fim_one.core.security import fetch_capped, get_safe_async_client, resolve_and_check
 from fim_one.web.exceptions import AppError
 from fim_one.web.audit_events import (
     record_resource,
@@ -122,11 +120,12 @@ def _percentile(sorted_values: list[int], pct: int) -> int:
     return sorted_values[idx]
 
 
-def _validate_webhook_url(url: str) -> None:
+async def _validate_webhook_url(url: str) -> None:
     """Validate a webhook URL to prevent SSRF attacks.
 
     Only allows ``http://`` and ``https://`` schemes and rejects URLs
-    that resolve to private/loopback IP ranges or ``localhost``.
+    whose host does not resolve to a public address
+    (:func:`fim_one.core.security.resolve_and_check`).
 
     Raises
     ------
@@ -158,43 +157,17 @@ def _validate_webhook_url(url: str) -> None:
             detail="Webhook URL must include a hostname",
         )
 
-    # Reject localhost by name
-    if hostname.lower() in ("localhost", "localhost.localdomain"):
-        raise AppError(
-            "invalid_webhook_url",
-            status_code=400,
-            detail="Webhook URL must not point to localhost",
-        )
-
-    # Resolve hostname to IP and check for private/loopback ranges
+    # The shared outbound check, off the event loop. One answer whether the
+    # name resolves to an internal address or does not resolve at all: two
+    # answers would tell a user which internal names exist.
     try:
-        addr_infos = socket.getaddrinfo(hostname, None, proto=socket.IPPROTO_TCP)
-    except socket.gaierror:
+        await asyncio.to_thread(resolve_and_check, hostname)
+    except ValueError as exc:
         raise AppError(
             "invalid_webhook_url",
             status_code=400,
-            detail="Could not resolve webhook URL hostname",
-        )
-
-    for family, _type, _proto, _canonname, sockaddr in addr_infos:
-        ip_str = sockaddr[0]
-        try:
-            ip = ipaddress.ip_address(ip_str)
-        except ValueError:
-            continue
-
-        if (
-            ip.is_loopback
-            or ip.is_private
-            or ip.is_reserved
-            or ip.is_link_local
-            or is_private_ip(str(ip))
-        ):
-            raise AppError(
-                "invalid_webhook_url",
-                status_code=400,
-                detail="Webhook URL must not point to a private or internal address",
-            )
+            detail=str(exc),
+        ) from None
 
 
 def _sse(event: str, data: Any) -> str:
@@ -1318,7 +1291,7 @@ async def update_workflow(
 
     # Validate webhook URL against SSRF before applying
     if "webhook_url" in update_data and update_data["webhook_url"] is not None:
-        _validate_webhook_url(update_data["webhook_url"])
+        await _validate_webhook_url(update_data["webhook_url"])
 
     # Capture old blueprint BEFORE applying updates (for diff computation)
     old_blueprint: dict[str, Any] | None = None
@@ -2150,7 +2123,7 @@ async def _send_test_webhook(workflow_id: str, current_user: User, db: AsyncSess
         raise AppError("webhook_url_not_configured", status_code=400)
 
     # Validate against SSRF before making the request
-    _validate_webhook_url(webhook_url)
+    await _validate_webhook_url(webhook_url)
 
     test_payload = {
         "event": "test",
