@@ -818,6 +818,10 @@ TOOL_WRITERS_EXEMPT: dict[str, str] = {
 # what it writes. A new module that commits must be listed (``test_coverage``).
 OTHER_WRITERS: dict[str, str] = {
     "core/audit/writer.py": "the audit writer itself",
+    "web/api_key_usage.py": (
+        "display statistics of API keys and organization tokens (last used, request count), "
+        "written by a background loop; not an action anyone took"
+    ),
     "db/engine.py": (
         "end_read: ends the read transaction of a dependency so the handler starts with "
         "no connection held; refuses to run when the session has changes waiting"
@@ -871,10 +875,6 @@ OTHER_WRITERS: dict[str, str] = {
     ),
     "web/services/asset_bundle.py": (
         "creates the assets of an imported bundle and records the create action of each"
-    ),
-    "web/auth.py": "an API key's last-used time and request count: a counter, by design",
-    "web/org_tokens.py": (
-        "an organization token's last-used time and request count: a counter, by design"
     ),
     "web/services/billing_flag.py": (
         "the billing switch, called from the administration routes that record "

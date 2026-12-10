@@ -169,7 +169,8 @@ class TestUsageTracker:
         summary = tracker.get_summary()
         assert summary.prompt_tokens == 42
         assert summary.completion_tokens == 0
-        assert summary.total_tokens == 0
+        # The total is never less than what the parts add up to.
+        assert summary.total_tokens == 42
         assert summary.llm_calls == 1
 
     async def test_reset(self) -> None:

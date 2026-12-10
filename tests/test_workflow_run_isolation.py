@@ -384,8 +384,9 @@ class TestRunMutations:
                 world.wf.id, run.id, current_user=world.member, db=session
             )
         assert resp.data["cancelled"] is True
-        await session.refresh(run)
-        assert run.status == "cancelled"
+        # The handler gave its session back before cancelling: read the run again.
+        stored = await session.get(WorkflowRun, run.id, populate_existing=True)
+        assert stored is not None and stored.status == "cancelled"
 
     @pytest.mark.asyncio
     async def test_subscriber_cannot_cancel_others_run(
