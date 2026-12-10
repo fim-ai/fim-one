@@ -29,7 +29,7 @@ flowchart TD
     end
 ```
 
-**Copilot** puts the agent inside a host system's UI, today by having the host page call the FIM One API (a drop-in iframe / widget embed is planned). Users interact with AI without leaving their familiar interface. It can use multiple connectors (host DB + notification service, etc.).
+**Copilot** puts the agent inside a host system's UI, either with the embed script (an iframe opened with an embed key and a short-lived token for the signed-in user) or by having the host page call the FIM One API. Users interact with AI without leaving their familiar interface. It can use multiple connectors (host DB + notification service, etc.).
 
 **Hub** is a standalone portal that connects all systems. It's not embedded in any single system -- it's the central intelligence layer where systems meet AI.
 

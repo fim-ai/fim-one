@@ -20,7 +20,7 @@ Dify / Manus are **replacement products** — they ask users to move work into a
 | Dimension | Dify | Manus | Coze | FIM One |
 |-----------|------|-------|------|-----------|
 | **Approach** | Visual DAG workflow builder | Autonomous consumer agent | Visual builder + agent space | Cross-Border Agent Platform |
-| **Delivery** | Standalone platform | Cloud SaaS + API | Cloud SaaS + self-hosted (Coze Studio) | Platform / API (embed planned) |
+| **Delivery** | Standalone platform | Cloud SaaS + API | Cloud SaaS + self-hosted (Coze Studio) | Platform / API / embed script |
 | **Planning** | Human-designed static DAGs | Multi-agent Chain-of-Thought | Static workflows + dynamic agents | LLM DAG planning + ReAct loops |
 | **Legacy system integration** | API nodes (manual wiring) | None | Plugin marketplace | Connector Platform (standardized) |
 | **Cross-system orchestration** | No | No | No | Yes (one agent across several systems) |
@@ -56,12 +56,13 @@ Legacy System (DB / API)
 
 API and database connectors run in-process as governed tools; external **MCP servers** attach through the MCP client under the same governance. The agent doesn't know it's talking to a legacy system -- connectors surface as ordinary tools in the ToolRegistry. No other platform in this space has a standardized connector architecture with enterprise governance built in. See [Connector Architecture](/architecture/connector-architecture) for the full design.
 
-### 2. Dual-Mode Delivery (embedded mode planned)
+### 2. Dual-Mode Delivery
 
 ```
 Standalone:  Full web UI, independent AI assistant
-Embedded:    host page calls the API today; a drop-in script / iframe
-             embed with identity passed from the host is planned
+Embedded:    an embed script opens the agent's chat in an iframe, with
+             the user's identity passed from the host; or the host
+             page calls the API
 ```
 
 ### 3. Human Confirmation Gate
