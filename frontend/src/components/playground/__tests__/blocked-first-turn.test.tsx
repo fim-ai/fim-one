@@ -25,6 +25,8 @@ const conv = vi.hoisted(() => ({
   select: vi.fn(),
 }))
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }))
+// What the conversation context reports as active.
+const active = vi.hoisted(() => ({ id: null as string | null }))
 
 vi.mock("sonner", () => ({ toast }))
 vi.mock("next/navigation", () => ({
@@ -38,7 +40,7 @@ vi.mock("@/contexts/auth-context", () => ({
 vi.mock("@/contexts/conversation-context", () => ({
   useConversation: () => ({
     activeConversation: null,
-    activeId: null,
+    activeId: active.id,
     createConversation: conv.create,
     deleteConversation: conv.delete,
     selectConversation: conv.select,
@@ -110,6 +112,12 @@ beforeEach(() => {
   vi.clearAllMocks()
   conv.create.mockResolvedValue({ id: "c-new", title: "x", mode: "react" })
   conv.delete.mockResolvedValue(undefined)
+  active.id = null
+  // Creating the conversation makes it the active one.
+  conv.create.mockImplementation(async () => {
+    active.id = "c-new"
+    return { id: "c-new", title: "x", mode: "react" }
+  })
 })
 afterEach(cleanup)
 
@@ -119,6 +127,8 @@ describe("a first message the sensitive-word check refuses", () => {
     const options = await send("say blockedword please")
     expect(conv.create).toHaveBeenCalledWith("react", "say blockedword please", undefined)
 
+    // The /new page clears the active conversation once on mount.
+    conv.clearActive.mockClear()
     await act(async () => {
       options.onError?.(
         new ApiError(400, "Your message was blocked", "sensitive_word_blocked", {}),
@@ -133,6 +143,37 @@ describe("a first message the sensitive-word check refuses", () => {
         "say blockedword please",
       ),
     )
+  })
+
+  it("leaves another conversation alone when the user switched before the delete finished", async () => {
+    let finish: () => void = () => {}
+    conv.delete.mockReturnValue(new Promise<void>((resolve) => { finish = resolve }))
+    const { rerender } = render(
+      <NextIntlClientProvider locale="en" messages={{ playground, common, errors }} timeZone="UTC">
+        <PlaygroundPage isNewChat />
+      </NextIntlClientProvider>,
+    )
+    const options = await send("say blockedword please")
+    // The /new page clears the active conversation once on mount.
+    conv.clearActive.mockClear()
+    await act(async () => {
+      options.onError?.(
+        new ApiError(400, "Your message was blocked", "sensitive_word_blocked", {}),
+      )
+    })
+    // The user opens another conversation; then the delete returns.
+    active.id = "c-other"
+    rerender(
+      <NextIntlClientProvider locale="en" messages={{ playground, common, errors }} timeZone="UTC">
+        <PlaygroundPage isNewChat />
+      </NextIntlClientProvider>,
+    )
+    await act(async () => {
+      finish()
+    })
+
+    expect(conv.delete).toHaveBeenCalledWith("c-new")
+    expect(conv.clearActive).not.toHaveBeenCalled()
   })
 
   it("keeps the conversation when the refusal is for another reason", async () => {

@@ -557,6 +557,9 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
             const blockedId = convId
             void deleteConversation(blockedId).then(
               () => {
+                // The user may have opened another conversation meanwhile:
+                // that one, its address and its composer are left alone.
+                if (activeIdRef.current !== blockedId) return
                 // The callback above may predate this conversation being
                 // the active one, so it is cleared here, not by it.
                 clearActive()
