@@ -5,6 +5,10 @@ from __future__ import annotations
 import re
 from typing import Any
 
+# A spec fetched from a URL is read up to this size (after decompression);
+# large public specs are around 10 MB.
+OPENAPI_SPEC_MAX_BYTES = 20 * 1024 * 1024
+
 
 def parse_openapi_spec(spec: dict[str, Any]) -> list[dict[str, Any]]:
     """Extract actions from an OpenAPI 3.x specification.

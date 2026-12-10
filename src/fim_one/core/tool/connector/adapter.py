@@ -14,7 +14,12 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from fim_one.core.security import get_safe_async_client, validate_url
+from fim_one.core.security import (
+    ResponseTooLarge,
+    fetch_capped,
+    get_safe_async_client,
+    validate_url,
+)
 from fim_one.core.tool.base import BaseTool
 from fim_one.core.tool.connector.circuit_breaker import (
     CircuitBreakerRegistry,
@@ -31,6 +36,9 @@ CONNECTOR_RESPONSE_MAX_CHARS = int(
     os.environ.get("CONNECTOR_RESPONSE_MAX_CHARS", "50000")
 )
 CONNECTOR_RESPONSE_MAX_ITEMS = int(os.environ.get("CONNECTOR_RESPONSE_MAX_ITEMS", "10"))
+# An answer longer than this (after decompression) is refused, not read:
+# the extract and the truncation above need the whole of it.
+CONNECTOR_RESPONSE_MAX_BYTES = 10 * 1024 * 1024
 
 
 def connector_tool_prefix(connector_name: str) -> str:
@@ -246,9 +254,13 @@ class ConnectorToolAdapter(BaseTool):
 
         try:
             async with get_safe_async_client(timeout=30) as client:
-                resp = await client.request(
-                    method=self._method,
-                    url=url,
+                # 30 seconds for the whole exchange, body included.
+                resp = await fetch_capped(
+                    client,
+                    self._method,
+                    url,
+                    max_bytes=CONNECTOR_RESPONSE_MAX_BYTES,
+                    deadline=30,
                     headers=headers,
                     params=query_params if query_params else None,
                     json=body,
@@ -301,6 +313,11 @@ class ConnectorToolAdapter(BaseTool):
                 result = content
                 return result
 
+        except ResponseTooLarge as exc:
+            # Not a failure of the service: the answer is not read.
+            error_message = str(exc)
+            result = f"[Error] {error_message}"
+            return result
         except httpx.TimeoutException:
             is_server_failure = True
             error_message = "Request exceeded 30 seconds"

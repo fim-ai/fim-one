@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import math
@@ -16,9 +17,12 @@ from sqlalchemy.orm import selectinload
 
 from fim_one.core.oauth2 import OAuthClientConfig
 from fim_one.core.oauth2.config import public_view as oauth_public_view
-from fim_one.core.security import get_safe_async_client, validate_url
+from fim_one.core.security import fetch_capped, get_safe_async_client, validate_url
 from fim_one.core.tool.connector.circuit_breaker import get_circuit_breaker_registry
-from fim_one.core.tool.connector.openapi_parser import parse_openapi_spec
+from fim_one.core.tool.connector.openapi_parser import (
+    OPENAPI_SPEC_MAX_BYTES,
+    parse_openapi_spec,
+)
 from fim_one.core.tool.connector.semantic_tags import get_all_semantic_tags
 from fim_one.web.exceptions import AppError
 from fim_one.core.audit import actions
@@ -1065,6 +1069,11 @@ async def unpublish_connector(
 # ---------------------------------------------------------------------------
 
 
+# A spec fetched from ``spec_url`` is read within this time (redirects and
+# body included), up to ``OPENAPI_SPEC_MAX_BYTES``.
+_SPEC_URL_DEADLINE_SECONDS = 60.0
+
+
 async def _resolve_openapi_spec(body: OpenAPIImportRequest) -> dict[str, Any]:
     """Resolve OpenAPI spec from one of three input modes.
 
@@ -1077,7 +1086,7 @@ async def _resolve_openapi_spec(body: OpenAPIImportRequest) -> dict[str, Any]:
 
     if raw is None and body.spec_url:
         try:
-            validate_url(body.spec_url)
+            await asyncio.to_thread(validate_url, body.spec_url)
         except ValueError as exc:
             raise AppError(
                 "spec_url_blocked",
@@ -1086,9 +1095,15 @@ async def _resolve_openapi_spec(body: OpenAPIImportRequest) -> dict[str, Any]:
             ) from exc
         try:
             async with get_safe_async_client(timeout=15) as client:
-                resp = await client.get(body.spec_url)
-                resp.raise_for_status()
-                raw = resp.text
+                resp = await fetch_capped(
+                    client,
+                    "GET",
+                    body.spec_url,
+                    max_bytes=OPENAPI_SPEC_MAX_BYTES,
+                    deadline=_SPEC_URL_DEADLINE_SECONDS,
+                )
+            resp.raise_for_status()
+            raw = resp.text
         except httpx.HTTPError as exc:
             raise AppError(
                 "spec_fetch_failed",
