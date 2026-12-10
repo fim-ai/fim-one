@@ -320,7 +320,7 @@ class TestFailedItems:
     async def test_skip_with_every_item_failing_fails_the_step(self, step: FakeStep) -> None:
         result, _, _ = await _run(_node(on_item_error="skip"), ["bad", "bad"])
         assert result.status == NodeStatus.FAILED
-        assert result.error == "All 2 items failed. Item 0: no good"
+        assert result.error == "All 2 items failed. First error (item 0): no good"
 
 
 class TestCancellation:
@@ -433,7 +433,7 @@ class TestTheStepsOwnTimeLimit:
         result, _, _ = await _run(self._timed(100, on_item_error="skip"), ["slow", "slow"])
         assert result.status == NodeStatus.FAILED
         assert result.error is not None
-        assert result.error.startswith("All 2 items failed. Item 0: Timed out: cancelled")
+        assert result.error.startswith("All 2 items failed. First error (item 0): Timed out: cancelled")
 
     async def test_the_engine_keeps_the_finished_items(self, step: FakeStep) -> None:
         """Through the engine, whose own timeout would have left nothing."""

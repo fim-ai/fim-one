@@ -168,6 +168,10 @@ class ExecutionContext:
     # needs a decision fails (or, for an approval step with no database,
     # approves itself).
     can_suspend: bool = False
+    # Why nobody can be asked here, when ``can_suspend`` is False for a
+    # reason the step's own message should name (a step run for each item
+    # of a Batch or Loop step); ``None``: the general reason.
+    cannot_suspend_reason: str | None = None
     # Asked before every step: is this run still this process's to
     # execute? False once someone else closed its record (cancelled from
     # another process, or taken for dead). The step is then not run.
