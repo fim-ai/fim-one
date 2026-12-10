@@ -18,15 +18,23 @@ from typing import Any
 
 import pytest
 
+from fastapi.security import HTTPAuthorizationCredentials
+from sqlalchemy import select
+from starlette.requests import Request
+
+from fim_one.db import create_session, end_read, init_db, shutdown_db
 from fim_one.db import engine as engine_mod
-from fim_one.db import init_db, shutdown_db
 from fim_one.db.models import User
+from fim_one.web.auth import get_current_user, get_current_user_optional
 from fim_one.web.services import chat_turns
 
 from .held_request import HeldRequest
 from .test_chat_turns import alice, start, until, usage  # noqa: F401
 from .usage.harness import Usage
 from .usage.provider import Provider, provider  # noqa: F401
+
+# Nothing here holds one connection while it asks for another (tests/pool_guard.py).
+pytestmark = pytest.mark.usefixtures("nested_checkouts")
 
 # The pool's connections, overflow included, and how long a checkout waits.
 POOL = 4
@@ -102,3 +110,84 @@ class TestSimultaneousResume:
             await chat_turns.stop_local_turns(timeout=10)
             for follower in followers:
                 await follower.end()
+
+
+def _checked_out() -> int:
+    assert engine_mod._engine is not None
+    return int(engine_mod._engine.pool.checkedout())  # type: ignore[attr-defined]
+
+
+def _request(app: Usage, user: User) -> tuple[Request, HTTPAuthorizationCredentials]:
+    scope = {"type": "http", "method": "GET", "path": "/api/me", "headers": [], "state": {}}
+    return Request(scope), HTTPAuthorizationCredentials(
+        scheme="Bearer", credentials=app.token(user)
+    )
+
+
+class TestDependenciesLeaveNoConnectionHeld:
+    """A dependency that reads on the request's session gives the connection back."""
+
+    @pytest.mark.parametrize("dependency", [get_current_user, get_current_user_optional])
+    async def test_authentication(
+        self,
+        usage: Usage,  # noqa: F811
+        alice: User,  # noqa: F811
+        dependency: Any,
+    ) -> None:
+        request, credentials = _request(usage, alice)
+        async with create_session() as db:
+            base = _checked_out()
+            user = await dependency(request, credentials, db)
+            assert user.id == alice.id
+            assert _checked_out() == base
+            # The user is still the session's: the handler changes and commits it.
+            assert user in db
+            user.display_name = "Alice"
+            await db.commit()
+        async with create_session() as db:
+            stored = (await db.execute(select(User).where(User.id == alice.id))).scalar_one()
+            assert stored.display_name == "Alice"
+
+    async def test_changes_waiting_on_the_session_are_left_alone(
+        self,
+        usage: Usage,  # noqa: F811
+        alice: User,  # noqa: F811
+    ) -> None:
+        async with create_session() as db:
+            user = (await db.execute(select(User).where(User.id == alice.id))).scalar_one()
+            user.display_name = "not yet"
+            await end_read(db)
+            # Still the caller's transaction: nothing was committed for it.
+            assert db.in_transaction()
+            await db.rollback()
+        async with create_session() as db:
+            stored = (await db.execute(select(User).where(User.id == alice.id))).scalar_one()
+            assert stored.display_name != "not yet"
+
+    async def test_a_handler_with_a_session_of_its_own_gets_by_on_one_connection(
+        self,
+        small_pool: Usage,
+        alice: User,  # noqa: F811
+    ) -> None:
+        """Authenticated routes that read on a session of their own, arriving together."""
+        app = small_pool
+        conversation = await app.conversation(alice)
+        began = time.monotonic()
+        answers = await asyncio.wait_for(
+            asyncio.gather(
+                *[
+                    app.call(
+                        "GET",
+                        f"/api/conversations/{conversation.id}/artifacts",
+                        by=alice,
+                        expect=(200, 500),
+                    )
+                    for _ in range(SIMULTANEOUS)
+                ],
+                return_exceptions=True,
+            ),
+            POOL_TIMEOUT * 4,
+        )
+        took = time.monotonic() - began
+        assert [getattr(a, "status_code", a) for a in answers] == [200] * SIMULTANEOUS
+        assert took < PROMPT_SECONDS, f"the requests waited {took:.1f}s for connections"

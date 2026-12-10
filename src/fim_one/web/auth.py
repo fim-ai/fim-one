@@ -30,6 +30,7 @@ from fim_one.db import create_session, get_session
 from fim_one.db.models.api_key import ApiKey
 from fim_one.db.models.user import User
 from fim_one.web.api_key_scopes import enforce_api_key_scopes, parse_scopes
+from fim_one.db.engine import end_read
 from fim_one.web.org_tokens import (
     ORG_TOKEN_SCOPES,
     authenticate_org_token,
@@ -466,6 +467,21 @@ async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(_bearer_scheme),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> User:
+    """Who is calling. The handler starts with no connection held.
+
+    Authentication reads on the request's session; its connection is given
+    back before the handler runs (:func:`fim_one.db.end_read`), so a handler
+    that opens a session of its own does not wait for a second connection
+    while holding this one.
+    """
+    user = await _authenticate_request(request, credentials, db)
+    await end_read(db)
+    return user
+
+
+async def _authenticate_request(
+    request: Request, credentials: HTTPAuthorizationCredentials, db: AsyncSession
+) -> User:
     token = credentials.credentials
 
     if is_org_token(token):
@@ -558,6 +574,16 @@ async def get_current_user_optional(
         _bearer_scheme_optional
     ),
     db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> User | None:
+    """Who is calling, or ``None``; the connection is given back as in :func:`get_current_user`."""
+    user = await _authenticate_request_optional(request, credentials, db)
+    if user is not None:
+        await end_read(db)
+    return user
+
+
+async def _authenticate_request_optional(
+    request: Request, credentials: HTTPAuthorizationCredentials | None, db: AsyncSession
 ) -> User | None:
     if credentials is None:
         return None

@@ -806,6 +806,10 @@ TOOL_WRITERS_EXEMPT: dict[str, str] = {
 # what it writes. A new module that commits must be listed (``test_coverage``).
 OTHER_WRITERS: dict[str, str] = {
     "core/audit/writer.py": "the audit writer itself",
+    "db/engine.py": (
+        "end_read: ends the read transaction of a dependency so the handler starts with "
+        "no connection held; refuses to run when the session has changes waiting"
+    ),
     "core/audit/retention.py": "the retention sweep; records audit.retention_sweep",
     "core/assembly/calls.py": "the call record (connector_call_logs), its own table",
     "core/assembly/mcp_health.py": (

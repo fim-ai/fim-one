@@ -116,6 +116,36 @@ async def release_session(session: AsyncSession) -> None:
     await session.close()
 
 
+async def end_read(session: AsyncSession) -> None:
+    """Give a request's session back its connection once a dependency has read.
+
+    A session that has run a query keeps its connection, in an open
+    transaction, until it commits, rolls back or is closed. A dependency
+    that reads on the request's session (who is calling, is the module
+    switched on) would leave the handler holding that connection from its
+    first line. Any code the handler then calls that opens a session of its
+    own (an audit record, a quota check, a run record) waits for a second
+    connection while holding the first, and as many such requests as the
+    pool has connections, arriving together, wait for each other until the
+    pool's timeout. So a dependency that reads calls this before it
+    returns: the handler starts with no connection and takes one when it
+    first needs it.
+
+    The read's transaction is committed, so what was loaded stays attached
+    to the session and can be changed and committed by the handler (unlike
+    after :func:`release_session`, which detaches it). Nothing is done when
+    the session has changes waiting, runs inside a savepoint, or expires
+    what it loaded on commit: those belong to whoever set them up.
+    """
+    if not session.in_transaction() or session.in_nested_transaction():
+        return
+    if session.sync_session.expire_on_commit:
+        return
+    if session.new or session.dirty or session.deleted:
+        return
+    await session.commit()
+
+
 def create_session() -> AsyncSession:
     """Create an ``AsyncSession`` directly — caller must close it.
 
