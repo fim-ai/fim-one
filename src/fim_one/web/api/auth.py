@@ -43,7 +43,7 @@ from fim_one.web.api.admin import (
 from fim_one.web.api.admin_utils import get_setting
 from fim_one.web.services.address_claim import notice_for_display, turned_back_on
 from fim_one.web.services.default_plan import get_default_plan_id
-from fim_one.web.services.identity import provider_holding
+from fim_one.web.services.identity import end_local_sessions, provider_holding
 from fim_one.web.services.verification_codes import (
     check_emailed_code,
     window_seconds_left,
@@ -178,6 +178,35 @@ def _build_token_response(user: User, access: str, refresh: str) -> TokenRespons
         expires_in=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         user=_build_user_info(user),
     )
+
+
+def _end_other_sessions(user: User, *, method: str) -> dict[str, Any]:
+    """The account's password was just set or changed: end its sessions.
+
+    The refresh token and every access token issued so far stop working, so
+    a session someone else holds does not outlive the old password. API
+    keys are not touched. A caller signed in with a session stays signed
+    in: a new session started by *method* is issued, and its tokens are
+    returned for the response (``access_token``, ``refresh_token``,
+    ``token_type``, ``expires_in``). A caller that authenticated any other
+    way (an API key) gets no session out of the request; the result is
+    empty. Not committed.
+    """
+    from fim_one.core.assembly.principal import AuthMethod
+    from fim_one.core.audit.context import request_auth
+
+    how = request_auth.get()
+    if how is None or how[0] != AuthMethod.SESSION.value:
+        end_local_sessions(user)
+        return {}
+    end_local_sessions(user, issues_session=True)
+    access, refresh = start_session(user, method=method)
+    return {
+        "access_token": access,
+        "refresh_token": refresh,
+        "token_type": "bearer",
+        "expires_in": ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    }
 
 
 # Enough for the administrators' failed-sign-in panel, which looks for five
@@ -1739,9 +1768,12 @@ async def change_password(
     if not await verify_password_async(body.current_password, user.password_hash):
         raise AppError("current_password_incorrect")
     user.password_hash = await hash_password_async(body.new_password)
+    # Whoever else holds a session of the account loses it; the caller
+    # gets a new one.
+    session = _end_other_sessions(user, method="password")
     await record_account(db, user, actions.AUTH_PASSWORD_CHANGE)
     await db.commit()
-    return ApiResponse(data={"message": "Password changed successfully"})
+    return ApiResponse(data={"message": "Password changed successfully", **session})
 
 
 @router.post("/set-password", response_model=ApiResponse)
@@ -1759,6 +1791,7 @@ async def set_password(
         # A password is a way in the provider cannot close.
         raise AppError("account_held_by_provider", status_code=403)
     user.password_hash = await hash_password_async(body.new_password)
+    session = _end_other_sessions(user, method="password")
     await record_account(db, user, actions.AUTH_PASSWORD_SET)
     await db.commit()
 
@@ -1767,7 +1800,7 @@ async def set_password(
         select(User).options(selectinload(User.oauth_bindings)).where(User.id == user.id)
     )
     user = result.scalar_one()
-    return ApiResponse(data=_build_user_info(user).model_dump())
+    return ApiResponse(data={**_build_user_info(user).model_dump(), **session})
 
 
 @router.post("/send-reset-code")
@@ -1850,10 +1883,11 @@ async def reset_password(
         await _first_proof_of_address(db, user, keep_password=True, issues_session=False)
     user.password_hash = await hash_password_async(body.new_password)
     await clear_password_failures(db, user_id=user.id)
+    session = _end_other_sessions(user, method="email_code")
     await record_account(db, user, actions.AUTH_PASSWORD_RESET, detail="emailed code, signed in")
     await db.commit()
 
-    return ApiResponse(data={"message": "Password reset successfully"})
+    return ApiResponse(data={"message": "Password reset successfully", **session})
 
 
 @router.post("/send-forgot-code")
@@ -1999,6 +2033,8 @@ async def forgot_password(
     # Set new password
     user.password_hash = await hash_password_async(body.new_password)
     await clear_password_failures(db, user_id=user.id)
+    # Nobody is signed in here, and nobody who was stays signed in.
+    end_local_sessions(user)
     # Clear the reset token so it can't be reused
     verif.reset_token = None
     # Nobody is signed in here: the emailed code is what proved the account.

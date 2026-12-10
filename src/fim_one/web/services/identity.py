@@ -8,7 +8,7 @@ directory sync. This module is the only place that reads or writes it.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import Select, delete, select, update
@@ -177,16 +177,25 @@ async def provider_holding(db: AsyncSession, user: User) -> ExternalIdentity | N
     return links[0]
 
 
-def end_local_sessions(user: User) -> None:
+def end_local_sessions(user: User, *, issues_session: bool = False) -> None:
     """Every session of *user* stops working: access tokens and the refresh token.
 
-    A sign-out, whoever asked for it. API keys are left as they are; when
-    the sessions end because a provider no longer stands behind the account,
-    use :func:`end_provider_access` instead.
+    A sign-out, whoever asked for it, and what a change of password or an
+    administrator switching the account off does. API keys are left as they
+    are; when the sessions end because a provider no longer stands behind
+    the account, use :func:`end_provider_access` instead.
+
+    With *issues_session* the caller goes on to issue a session in the same
+    request (``start_session``). Tokens carry their issue time in whole
+    seconds and one issued in the second of the cut-off counts as older, so
+    the cut-off is then set one second earlier.
     """
+    now = datetime.now(UTC)
     user.refresh_token = None
     user.refresh_token_expires_at = None
-    user.tokens_invalidated_at = datetime.now(UTC)
+    user.tokens_invalidated_at = (
+        now.replace(microsecond=0) - timedelta(seconds=1) if issues_session else now
+    )
 
 
 async def end_provider_access(
