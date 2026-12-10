@@ -220,6 +220,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 ### Fixed
 
+- **A first message blocked by the sensitive-word check no longer leaves an empty conversation named after it.** The conversation opened for the message is removed again and the text is put back in the composer.
 - **An unknown `tab` value on the admin page shows the overview.** A mistyped or outdated link such as `/admin?tab=identity-providers` rendered an empty panel.
 - **An OIDC or CAS provider saved with a plain http address says that https is required.** The dialog showed a general "address not allowed" message; plain http is accepted for localhost only.
 - **A personal credential kept for a connector or MCP server you can no longer see can be deleted.** Settings → Credentials listed it as an unknown connector or MCP server with no way to remove it, and the server's own credential route answered 404. Each row now has a Delete action with a confirmation, backed by `DELETE /api/me/credentials/{connector|mcp}/{id}`, which checks only that the credential is yours and does not reveal the resource.

@@ -142,6 +142,7 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
     activeConversation,
     activeId,
     createConversation,
+    deleteConversation,
     selectConversation,
     reconcileActiveDetail,
     animateTitle,
@@ -487,6 +488,8 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
       setPendingQuery(trimmed)
 
       let convId = activeId
+      // Whether this send opened the conversation: its first turn.
+      const createdForThisTurn = !convId
 
       // Auto-create conversation if none selected
       if (!convId) {
@@ -542,6 +545,33 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
           sendingRef.current = false
           const message = getErrorMessage(err, tError)
           toast.error(message)
+          if (
+            createdForThisTurn &&
+            convId &&
+            err instanceof ApiError &&
+            err.errorCode === "sensitive_word_blocked"
+          ) {
+            // The server records nothing for a blocked turn, so the
+            // conversation opened for it is empty, and its title is the
+            // blocked text: remove it and give the text back to edit.
+            const blockedId = convId
+            void deleteConversation(blockedId).then(
+              () => {
+                // The callback above may predate this conversation being
+                // the active one, so it is cleared here, not by it.
+                clearActive()
+                if (!embedded && window.location.search.includes(blockedId)) {
+                  window.history.replaceState(null, "", "/")
+                }
+                setQuery(trimmed)
+              },
+              () => {
+                // Not removed: it stays, with the refusal under the message.
+                setRefusal({ query: trimmed, message, retryable: false })
+              },
+            )
+            return
+          }
           if (err instanceof ApiError) {
             setRefusal({ query: trimmed, message, retryable: isRetryableRefusal(err) })
           }
@@ -551,7 +581,7 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
       sendingRef.current = false
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isRunning, mode, start, activeId, createConversation, selectConversation, selectedAgent, setInjectedMessages, isPostProcessing, keepRunning],
+    [isRunning, mode, start, activeId, createConversation, deleteConversation, clearActive, selectConversation, selectedAgent, setInjectedMessages, isPostProcessing, keepRunning, embedded],
   )
 
   // Stop: a turn tied to its stream stops when the stream closes; one that
