@@ -22,7 +22,7 @@ import pytest_asyncio
 from alembic.script import ScriptDirectory
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 import fim_one
 import fim_one.db.models  # noqa: F401
@@ -357,6 +357,69 @@ class TestAdministration:
                 )
             ).scalars().all()
         assert subs == [world.other_agent]
+
+    async def test_only_a_department_is_a_placement(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        sales = await _unit(world.org, "Sales")
+        group = await _unit(world.org, "On call")
+        space = await _unit(world.org, "Launch", sales)
+        async with create_session() as db:
+            await db.execute(update(OrgUnit).where(OrgUnit.id == group.id).values(unit_type="group"))
+            await db.execute(
+                update(OrgUnit).where(OrgUnit.id == space.id).values(unit_type="workspace")
+            )
+            await db.commit()
+        body = {"org_id": world.org, "name": "x", "agent_ids": [world.agent]}
+
+        for unit in (group, space):
+            resp = await client.post(_BASE, headers=world.owner_h, json={**body, "unit_id": unit.id})
+            assert resp.status_code == 400, resp.text
+            assert resp.json()["error_code"] == "unit_not_a_department"
+        created = await _create(client, world, unit_id=sales.id)
+        resp = await client.patch(
+            f"{_BASE}/{created['id']}", headers=world.owner_h, json={"unit_id": group.id}
+        )
+        assert resp.status_code == 400 and resp.json()["error_code"] == "unit_not_a_department"
+        # Only departments are offered.
+        options = (
+            await client.get(f"{_BASE}/options", headers=world.owner_h, params={"org_id": world.org})
+        ).json()["data"]
+        assert [u["name"] for u in options["units"]] == ["Sales"]
+
+    async def test_a_token_already_placed_in_a_group_works_until_its_placement_is_edited(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        sales = await _unit(world.org, "Sales")
+        group = await _unit(world.org, "On call")
+        created = await _create(client, world)
+        account = await _account(created["id"])
+        async with create_session() as db:
+            await db.execute(update(OrgUnit).where(OrgUnit.id == group.id).values(unit_type="group"))
+            await db.execute(
+                update(OrgMembership)
+                .where(OrgMembership.user_id == account)
+                .values(unit_id=group.id)
+            )
+            await db.commit()
+
+        # It signs in, and an edit that leaves the placement alone goes through.
+        assert (await client.get("/api/agents", headers=_bearer(created["secret"]))).status_code == 200
+        renamed = await client.patch(
+            f"{_BASE}/{created['id']}", headers=world.owner_h, json={"name": "renamed"}
+        )
+        assert renamed.status_code == 200 and renamed.json()["data"]["unit_id"] == group.id
+        # Sending the placement again, unchanged, is refused; a department
+        # or none is accepted.
+        again = await client.patch(
+            f"{_BASE}/{created['id']}", headers=world.owner_h, json={"unit_id": group.id}
+        )
+        assert again.status_code == 400
+        for placement in (sales.id, None):
+            fixed = await client.patch(
+                f"{_BASE}/{created['id']}", headers=world.owner_h, json={"unit_id": placement}
+            )
+            assert fixed.status_code == 200 and fixed.json()["data"]["unit_id"] == placement
 
     async def test_another_organizations_department_is_not_found(
         self, client: AsyncClient, world: World

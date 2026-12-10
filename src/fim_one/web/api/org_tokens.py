@@ -31,7 +31,12 @@ from fim_one.core.usage.ledger import used_by_users_since
 from fim_one.db import get_session
 from fim_one.db.models import Agent, User
 from fim_one.db.models.org_token import OrgToken
-from fim_one.db.models.organization import Organization, OrgMembership, OrgUnit
+from fim_one.db.models.organization import (
+    UNIT_DEPARTMENT,
+    Organization,
+    OrgMembership,
+    OrgUnit,
+)
 from fim_one.db.models.resource_subscription import ResourceSubscription
 from fim_one.web.api.oauth import _require_session_user
 from fim_one.web.auth import require_org_permission
@@ -261,6 +266,14 @@ async def _checked_unit(
     unit = await db.get(OrgUnit, unit_id)
     if unit is None or unit.org_id != org_id:
         raise AppError("org_unit_not_found", status_code=404)
+    # As for a member: only a department is a placement. A workspace or a
+    # user group lists its members; a token's account is not one of them.
+    if unit.unit_type != UNIT_DEPARTMENT:
+        raise AppError(
+            "unit_not_a_department",
+            status_code=400,
+            detail="A token is placed in a department; workspaces and groups list their members",
+        )
     if not reach.allows_unit(unit):
         raise AppError(
             "org_token_unit_out_of_reach",
@@ -483,7 +496,11 @@ async def org_token_options(
         (
             await db.execute(
                 select(OrgUnit)
-                .where(OrgUnit.org_id == org_id, reach.unit_clause())
+                .where(
+                    OrgUnit.org_id == org_id,
+                    OrgUnit.unit_type == UNIT_DEPARTMENT,
+                    reach.unit_clause(),
+                )
                 .order_by(OrgUnit.path.asc())
             )
         )
@@ -592,6 +609,9 @@ async def update_org_token(
     sent = body.model_fields_set
 
     if "unit_id" in sent:
+        # A token placed in a workspace or a group before that was refused
+        # keeps working as it is; an edit that sends the field has to name
+        # a department, or none.
         unit_id = await _checked_unit(db, token.org_id, body.unit_id, reach)
         if membership is None:
             membership = OrgMembership(

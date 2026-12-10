@@ -316,5 +316,6 @@
   "api_key_revoked": "The API key this token was issued with is no longer valid.",
   "credential_cannot_mint": "This credential cannot be exchanged for another token.",
   "org_token_account_locked": "This account belongs to an organization token. Change the token instead.",
-  "org_token_unit_out_of_reach": "You can place a token only in your own department or one below it."
+  "org_token_unit_out_of_reach": "You can place a token only in your own department or one below it.",
+  "unit_not_a_department": "Only a department can be chosen as a placement; workspaces and groups list their members."
 }
