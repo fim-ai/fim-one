@@ -223,6 +223,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 ### Fixed
 
+- **An MCP server's tool call timeout can be longer than the chat tool limit.** A call was still cut off after 180 seconds (`REACT_TOOL_TIMEOUT`) when the server allowed more, including through the `mcp` tool; a server without its own timeout keeps the 180-second limit.
+- **A first message blocked by the sensitive-word check no longer leaves an empty conversation named after it.** The conversation opened for the message is removed again and the text is put back in the composer.
+- **An unknown `tab` value on the admin page shows the overview.** A mistyped or outdated link such as `/admin?tab=identity-providers` rendered an empty panel.
+- **An OIDC or CAS provider saved with a plain http address says that https is required.** The dialog showed a general "address not allowed" message; plain http is accepted for localhost only.
+- **A personal credential kept for a connector or MCP server you can no longer see can be deleted.** Settings → Credentials listed it as an unknown connector or MCP server with no way to remove it, and the server's own credential route answered 404. OAuth tokens you authorized are now listed there as well. Each row now has a Delete action with a confirmation, backed by `DELETE /api/me/credentials/{connector|mcp}/{id}`, which removes the saved credential and the OAuth token for that resource, checks only that they are yours and does not reveal the resource.
 - **The administrator's user list and the quota reset time follow the UTC month.** On a server whose clock is ahead of UTC, the list showed 0 tokens for the month during the first hours of each month, and the reset time named the month after next; both now use the same UTC month as the usage ledger.
 - **The notice shown after an address is first verified keeps track of what is on again.** Items switched back on (from the notice or from their own page) are shown as on after a reload instead of being offered again.
 - **Saving personal keys for an MCP server no longer stops at rows left empty.** The form lists every header or variable the owner uses; rows without a value are now skipped, and only a form with no value at all is refused.

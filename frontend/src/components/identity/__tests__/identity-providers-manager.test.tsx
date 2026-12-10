@@ -5,7 +5,10 @@ import { NextIntlClientProvider } from "next-intl"
 import common from "../../../../messages/en/common.json"
 import errors from "../../../../messages/en/errors.json"
 import identityProviders from "../../../../messages/en/identityProviders.json"
-import { IdentityProvidersManager } from "@/components/identity/identity-providers-manager"
+import {
+  IdentityProvidersManager,
+  plainHttpOffThisMachine,
+} from "@/components/identity/identity-providers-manager"
 import { ApiError, type IdentityProvider } from "@/lib/api"
 
 const api = vi.hoisted(() => ({
@@ -221,12 +224,38 @@ describe("IdentityProvidersManager", () => {
     show()
     fireEvent.click(await screen.findByRole("button", { name: "Add provider" }))
     fireEvent.change(field("Name"), { target: { value: "x" } })
-    fireEvent.change(field("Issuer URL"), { target: { value: "http://10.0.0.5/" } })
+    fireEvent.change(field("Issuer URL"), { target: { value: "https://10.0.0.5/" } })
     fireEvent.change(field("Client ID"), { target: { value: "fim-one" } })
     save()
 
     expect(await screen.findByText(/This address is not allowed/)).toBeTruthy()
     expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it("says https is required when a plain http address is refused", async () => {
+    api.list.mockResolvedValue([])
+    api.create.mockRejectedValue(
+      new ApiError(400, "insecure", "identity_provider_url_blocked", { field: "issuer" }),
+    )
+    show()
+    fireEvent.click(await screen.findByRole("button", { name: "Add provider" }))
+    fireEvent.change(field("Name"), { target: { value: "x" } })
+    fireEvent.change(field("Issuer URL"), { target: { value: "http://idp.example.com" } })
+    fireEvent.change(field("Client ID"), { target: { value: "fim-one" } })
+    save()
+
+    expect(await screen.findByText(/must use https/)).toBeTruthy()
+    expect(screen.queryByText(/This address is not allowed/)).toBeNull()
+  })
+
+  it("tells plain http off this machine from loopback and https", () => {
+    expect(plainHttpOffThisMachine("http://idp.example.com")).toBe(true)
+    expect(plainHttpOffThisMachine("HTTP://10.0.0.5:8080/realms/x")).toBe(true)
+    expect(plainHttpOffThisMachine("http://localhost:8080")).toBe(false)
+    expect(plainHttpOffThisMachine("http://127.0.0.1:8080")).toBe(false)
+    expect(plainHttpOffThisMachine("http://[::1]:8080")).toBe(false)
+    expect(plainHttpOffThisMachine("https://idp.example.com")).toBe(false)
+    expect(plainHttpOffThisMachine("not a url")).toBe(false)
   })
 
   const ldap = () =>

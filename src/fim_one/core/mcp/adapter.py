@@ -25,6 +25,9 @@ class MCPCallError(RuntimeError):
 
 # How much of a failed call's output is kept in its record.
 _ERROR_MESSAGE_MAX_CHARS = 500
+# How much longer than a server's own call limit the agent loop waits, so
+# that the SDK's read timeout ends the call first (see ``timeout_seconds``).
+_LOOP_GRACE_SECONDS = 5.0
 
 
 def _sanitize_tool_name(name: str) -> str:
@@ -91,6 +94,20 @@ class MCPToolAdapter(BaseTool):
         """
         usable = isinstance(seconds, (int, float)) and not isinstance(seconds, bool)
         self._timeout_seconds = float(seconds) if usable and seconds and seconds > 0 else None
+
+    @property
+    def timeout_seconds(self) -> float | None:
+        """How long the agent loop waits for one call: the server's own limit.
+
+        Without it the loop's backstop (``REACT_TOOL_TIMEOUT``) applies, and
+        a server limit above the backstop would never be reached. The loop
+        waits a little longer than the SDK's read timeout, so that a call
+        running past the limit fails in the SDK and is recorded as failed,
+        rather than being cancelled from outside first.
+        """
+        if self._timeout_seconds is None:
+            return None
+        return self._timeout_seconds + _LOOP_GRACE_SECONDS
 
     def record_calls(
         self,
