@@ -363,16 +363,21 @@ def _out(
     *,
     unit: OrgUnit | None = None,
     tokens_this_month: int = 0,
+    out_of_reach: bool = False,
 ) -> dict[str, Any]:
+    """A token as the API shows it. *out_of_reach*: the reader may not
+    manage it (:func:`_load` would answer 403), and is shown its prefix
+    and status without its name or its department's."""
     limits = instance_limits()
     return {
         "id": token.id,
         "org_id": token.org_id,
-        "name": token.name,
+        "name": None if out_of_reach else token.name,
+        "out_of_reach": out_of_reach,
         "key_prefix": token.key_prefix,
         "agent_ids": list(token.agent_ids or []),
         "unit_id": unit.id if unit is not None else None,
-        "unit_name": unit.name if unit is not None else None,
+        "unit_name": unit.name if unit is not None and not out_of_reach else None,
         "rate_limit_per_minute": token.rate_limit_per_minute,
         "max_concurrent": token.max_concurrent,
         "effective_rate_limit_per_minute": min(
@@ -447,7 +452,11 @@ async def list_org_tokens(
     current_user: User = Depends(_require_session_user),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> ApiResponse:
-    """The organization's tokens, with this calendar month's model tokens (UTC)."""
+    """The organization's tokens, with this calendar month's model tokens (UTC).
+
+    A manager limited to a department sees every token's prefix, status and
+    figures, and the name and department only of those they may manage.
+    """
     await _authorize(org_id, current_user, db)
     tokens = (
         (
@@ -474,12 +483,30 @@ async def list_org_tokens(
     used = await used_by_users_since(
         db, _month_start(), user_ids=[t.service_user_id for t in tokens]
     )
+    # The test ``_load`` makes: a manager limited to a department manages a
+    # token whose agents they see and whose department is theirs or below.
+    reach = await manager_reach(org_id, current_user, db)
+    unseen_agents = set(
+        await agents_out_of_reach(
+            db, reach, sorted({str(a) for t in tokens for a in (t.agent_ids or [])})
+        )
+    )
+
+    def out_of_reach(token: OrgToken) -> bool:
+        if not reach.restricted:
+            return False
+        unit = units.get(token.service_user_id)
+        return (unit is not None and not reach.allows_unit(unit)) or any(
+            str(a) in unseen_agents for a in (token.agent_ids or [])
+        )
+
     return ApiResponse(
         data=[
             _out(
                 t,
                 unit=units.get(t.service_user_id),
                 tokens_this_month=used.get(t.service_user_id, 0),
+                out_of_reach=out_of_reach(t),
             )
             for t in tokens
         ]

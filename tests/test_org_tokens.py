@@ -1195,6 +1195,87 @@ class TestManagerReach:
             row = await db.get(OrgToken, by_agent["id"])
         assert row is not None and row.rotated_at is None and row.name == "ERP"
 
+    async def test_the_list_names_only_the_tokens_within_reach(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        a = await _unit(world.org, "A")
+        a1 = await _unit(world.org, "A1", a)
+        b = await _unit(world.org, "B")
+        hidden = await _agent(world.owner, world.org)
+        await _limit_to(world.org, hidden, b)
+        h = await _holder(world, a)
+        admin_h = await _holder(world, None, builtin="admin")
+        by_agent = await _create(client, world, agent_ids=[hidden], unit_id=b.id)
+        by_unit = await _create(client, world, unit_id=b.id)
+        mine = await _create(client, world, unit_id=a1.id)
+        nowhere = await _create(client, world)
+
+        async def listed(headers: dict[str, str]) -> dict[str, dict[str, Any]]:
+            data = (await client.get(_BASE, headers=headers, params={"org_id": world.org})).json()
+            return {t["id"]: t for t in data["data"]}
+
+        seen = await listed(h)
+        for token in (by_agent, by_unit):
+            row = seen[token["id"]]
+            assert row["out_of_reach"] is True
+            assert row["name"] is None and row["unit_name"] is None
+            # Prefix and status stay.
+            assert row["key_prefix"] == token["key_prefix"] and row["is_active"] is True
+            assert "ERP" not in str(row) and '"B"' not in str(row)
+        assert seen[mine["id"]]["out_of_reach"] is False
+        assert seen[mine["id"]]["name"] == "ERP" and seen[mine["id"]]["unit_name"] == "A1"
+        assert seen[nowhere["id"]]["name"] == "ERP" and seen[nowhere["id"]]["unit_name"] is None
+        # The owner, an organization administrator and a platform
+        # administrator see every name and department.
+        for headers in (world.owner_h, admin_h, world.admin_h):
+            everything = await listed(headers)
+            assert {row["name"] for row in everything.values()} == {"ERP"}
+            assert not any(row["out_of_reach"] for row in everything.values())
+            assert everything[by_unit["id"]]["unit_name"] == "B"
+
+    async def test_the_embed_key_list_names_only_the_keys_within_reach(
+        self, client: AsyncClient, world: World
+    ) -> None:
+        b = await _unit(world.org, "B")
+        h = await _holder(world, None)
+        admin_h = await _holder(world, None, builtin="admin")
+        body = {"org_id": world.org, "allowed_origins": ["https://host.example.com"]}
+        out = (
+            await client.post(
+                "/api/embed-keys", headers=world.owner_h,
+                json={**body, "name": "Back office", "agent_ids": [world.other_agent]},
+            )
+        ).json()["data"]  # fmt: skip
+        # Its agent is limited to a department afterwards (a key can only
+        # be bound to an agent open to the whole organization).
+        await _limit_to(world.org, world.other_agent, b)
+        within = (
+            await client.post(
+                "/api/embed-keys", headers=world.owner_h,
+                json={**body, "name": "Front desk", "agent_ids": [world.agent]},
+            )
+        ).json()["data"]  # fmt: skip
+
+        async def listed(headers: dict[str, str], **params: str) -> dict[str, dict[str, Any]]:
+            data = (await client.get("/api/embed-keys", headers=headers, params=params)).json()
+            return {k["id"]: k for k in data["data"]}
+
+        seen = await listed(h, org_id=world.org)
+        assert seen[out["id"]]["name"] is None and seen[out["id"]]["out_of_reach"] is True
+        assert seen[out["id"]]["key_prefix"] == out["key_prefix"]
+        assert seen[out["id"]]["is_active"] is True
+        assert "Back office" not in str(seen)
+        assert seen[within["id"]]["name"] == "Front desk"
+        assert seen[within["id"]]["out_of_reach"] is False
+        for headers in (world.owner_h, admin_h, world.admin_h):
+            everything = await listed(headers, org_id=world.org)
+            assert {k["name"] for k in everything.values()} == {"Back office", "Front desk"}
+        # The list of every key is the platform administrators'.
+        assert {k["name"] for k in (await listed(world.admin_h)).values()} == {
+            "Back office",
+            "Front desk",
+        }
+
     async def test_a_holder_manages_a_token_within_reach(
         self, client: AsyncClient, world: World
     ) -> None:
