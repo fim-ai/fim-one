@@ -636,6 +636,15 @@ class OpenAICompatibleLLM(BaseLLM):
                 model,
                 provider,
             )
+            # Ollama / vLLM need no key, but the OpenAI SDK behind LiteLLM
+            # refuses an empty one before sending anything.
+            if (
+                not api_key
+                and self._api_base is not None
+                and self._litellm_model.startswith("openai/")
+                and not os.environ.get("OPENAI_API_KEY")
+            ):
+                self._api_key = "not-needed"
         self._default_temperature = default_temperature
         self._default_max_tokens = default_max_tokens
         self._retry_config = retry_config or RetryConfig(max_retries=0)
