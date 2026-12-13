@@ -418,3 +418,34 @@ class TestTheQuotaHolds:
         assert card["window_tokens"] == await usage.quota_used(alice) == provider.billed
         assert card["quota"] == 10_000_000
         assert card["quota_used_pct"] == round(provider.billed / 10_000_000 * 100, 2)
+
+
+async def test_a_turn_that_cannot_be_assembled_gives_its_connection_back(
+    usage: Usage, provider: Provider, alice: User, monkeypatch: Any  # noqa: F811
+) -> None:
+    """The turn's models, budgets and vision support were looked up together
+    on one session. When one lookup failed the session was closed with the
+    others still running on it; they took a connection again, and it stayed
+    out until the garbage collector found it."""
+    from fim_one.db import engine as engine_mod
+    from fim_one.web.exceptions import AppError
+    from fim_one.web.services import agent_runtime
+
+    async def _no_models(*_args: Any, **_kwargs: Any) -> Any:
+        raise AppError("agent_config_error", status_code=500)
+
+    monkeypatch.setattr(agent_runtime, "resolve_models", _no_models)
+    conversation = await usage.conversation(alice)
+    assert engine_mod._engine is not None
+    pool: Any = engine_mod._engine.pool
+
+    for path in ("/api/react", "/api/dag"):
+        await usage.call(
+            "POST",
+            path,
+            json={"q": "say pong", "conversation_id": conversation.id, "token": usage.token(alice)},
+            expect=500,
+        )
+        # Whatever was still under way has had its turn.
+        await asyncio.sleep(0.1)
+        assert pool.checkedout() == 0, f"{path} left a connection checked out"
