@@ -42,8 +42,8 @@ async def test_official_endpoint_keeps_empty_key(
     assert await _sent_api_key("https://api.openai.com/v1") == ""
 
 
-async def test_env_openai_key_is_not_overridden(
+async def test_env_openai_key_is_not_sent_to_custom_endpoint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("OPENAI_API_KEY", "sk-from-env")
-    assert await _sent_api_key("http://localhost:11434/v1") == ""
+    assert await _sent_api_key("http://localhost:11434/v1") == "not-needed"
