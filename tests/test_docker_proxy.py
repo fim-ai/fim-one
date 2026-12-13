@@ -12,6 +12,7 @@ import asyncio
 import copy
 import json
 import tempfile
+import time
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from pathlib import Path
@@ -1216,18 +1217,140 @@ class TestOverTheWire:
             )
             port = server.sockets[0].getsockname()[1]
             try:
-                # Refused on who it is, before anything it sends is read:
-                # the answer comes without a request. (A request sent first
-                # and left unread makes the close a reset, which can discard
-                # the answer on its way; whether it does depends on timing.)
-                reader, writer = await asyncio.open_connection("127.0.0.1", port)
-                answer = await reader.read()
-                writer.close()
+                answer = await _send(port, _request("GET", "/_ping"))
             finally:
                 server.close()
                 upstream.close()
 
         assert answer.startswith(b"HTTP/1.1 403") and daemon.requests == []
+
+    async def test_a_refusal_arrives_though_the_request_was_not_read(
+        self, proxy: tuple[int, _Daemon]
+    ) -> None:
+        """No token: refused on the head, with the body still on its way.
+        Closed with the body unread, the connection was reset and the 401
+        could be lost before the client read it."""
+        port, daemon = proxy
+        head = (
+            "POST /v1.47/containers/create HTTP/1.1\r\nHost: docker\r\n"
+            "Content-Type: application/json\r\nContent-Length: 200000\r\n\r\n"
+        ).encode()
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        writer.write(head + b"x" * 200000)
+        await writer.drain()
+        answer = await asyncio.wait_for(reader.read(), 5)
+        writer.close()
+
+        assert answer.startswith(b"HTTP/1.1 401") and daemon.requests == []
+
+    async def test_a_refused_connection_gives_its_place_up_while_it_is_waited_for(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.core.tool.sandbox import docker_proxy
+
+        monkeypatch.setattr(docker_proxy, "_REFUSAL_LINGER", 5.0)
+        daemon = _Daemon()
+        with tempfile.TemporaryDirectory(prefix="fp", dir="/tmp") as directory:
+            path = str(Path(directory) / "docker.sock")
+            upstream = await asyncio.start_unix_server(daemon.handle, path)
+            server = await serve(
+                WIRE_POLICY,
+                host="127.0.0.1",
+                port=0,
+                docker_socket=path,
+                client_hosts=["192.0.2.1"],
+                max_pending=1,
+            )
+            port = server.sockets[0].getsockname()[1]
+            opened: list[asyncio.StreamWriter] = []
+            try:
+                answers = []
+                for _ in range(3):
+                    # Each stays open after its answer: the first is waited
+                    # for, and holds neither the one pending place nor, past
+                    # the first, a place among those waited for.
+                    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+                    opened.append(writer)
+                    answers.append(await asyncio.wait_for(reader.read(), 2))
+            finally:
+                for writer in opened:
+                    writer.close()
+                server.close()
+                upstream.close()
+
+        assert [answer[:12] for answer in answers] == [b"HTTP/1.1 403"] * 3
+
+
+class _Sink:
+    """The writer of a connection that is turned away."""
+
+    def __init__(self) -> None:
+        self.sent = b""
+        self.eof = False
+
+    def write(self, data: bytes) -> None:
+        self.sent += data
+
+    async def drain(self) -> None:
+        pass
+
+    def can_write_eof(self) -> bool:
+        return True
+
+    def write_eof(self) -> None:
+        self.eof = True
+
+
+class TestAConnectionTurnedAway:
+    async def _turn_away(self, reader: asyncio.StreamReader, linger: Any = None) -> tuple[_Sink, float]:
+        from fim_one.core.tool.sandbox.docker_proxy import _turn_away
+
+        sink = _Sink()
+        started = time.monotonic()
+        await asyncio.wait_for(_turn_away(reader, sink, b"refused", linger), 5)  # type: ignore[arg-type]
+        return sink, time.monotonic() - started
+
+    async def test_it_is_closed_once_the_client_has_stopped_sending(self) -> None:
+        reader = asyncio.StreamReader()
+        reader.feed_data(b"the rest of the request")
+        reader.feed_eof()
+
+        sink, took = await self._turn_away(reader)
+
+        assert (sink.sent, sink.eof) == (b"refused", True) and took < 0.2
+
+    async def test_a_client_that_does_not_stop_is_not_waited_for(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.core.tool.sandbox import docker_proxy
+
+        monkeypatch.setattr(docker_proxy, "_REFUSAL_LINGER", 0.1)
+        silent = asyncio.StreamReader()  # sends nothing and does not close
+
+        _, took = await self._turn_away(silent)
+
+        assert 0.05 < took < 2
+
+    async def test_a_client_that_keeps_sending_is_not_read_for_ever(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.core.tool.sandbox import docker_proxy
+
+        monkeypatch.setattr(docker_proxy, "_REFUSAL_LINGER", 30.0)
+        monkeypatch.setattr(docker_proxy, "_REFUSAL_LINGER_BYTES", 1000)
+        reader = asyncio.StreamReader()
+        reader.feed_data(b"x" * 5000)  # more than is read, and no end
+
+        _, took = await self._turn_away(reader)
+
+        assert took < 2
+
+    async def test_with_no_place_to_wait_in_it_is_closed_at_once(self) -> None:
+        silent = asyncio.StreamReader()
+
+        sink, took = await self._turn_away(silent, lambda: False)
+
+        assert (sink.sent, sink.eof) == (b"refused", False) and took < 0.2
 
 
 def test_the_reference_body_is_not_mutated() -> None:
