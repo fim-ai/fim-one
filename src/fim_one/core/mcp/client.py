@@ -20,6 +20,10 @@ logger = logging.getLogger(__name__)
 # MCP server (a web worker, a scheduler, a script) has them stripped.
 install_url_secret_log_filter()
 
+# Pages of ``tools/list`` read from one server. A server handing out a new
+# cursor every time would otherwise keep the connect call going for ever.
+_MAX_TOOL_PAGES = 100
+
 
 def _loggable_url(url: str) -> str:
     """*url* without what can authenticate: user-info, query string, fragment."""
@@ -53,15 +57,25 @@ async def _list_all_tools(session: Any) -> list[Any]:
     # By name, so that a server repeating a page does not list a tool twice.
     tools = {tool.name: tool for tool in result.tools}
     seen: set[str] = set()
+    pages = 1
     # Only an absent cursor ends the listing; an empty string is a cursor.
     while (cursor := getattr(result, "next_cursor", None)) is not None:
         if cursor in seen:
             logger.warning("MCP server repeated a tools/list cursor; listing stopped there")
             break
+        if pages >= _MAX_TOOL_PAGES:
+            logger.warning(
+                "MCP server still had a tools/list cursor after %d pages; "
+                "listing stopped with %d tools",
+                pages,
+                len(tools),
+            )
+            break
         seen.add(cursor)
         from mcp.types import PaginatedRequestParams
 
         result = await session.list_tools(params=PaginatedRequestParams(cursor=cursor))
+        pages += 1
         tools.update((tool.name, tool) for tool in result.tools)
     return list(tools.values())
 

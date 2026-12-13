@@ -116,3 +116,21 @@ async def test_a_repeated_cursor_ends_the_listing(monkeypatch: pytest.MonkeyPatc
         names = await _connect(client, "sse")
 
     assert names == ["srv__a", "srv__b"]
+
+
+async def test_a_server_that_never_runs_out_of_cursors_is_cut_off(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    class _Endless(dict[str | None, ListToolsResult]):
+        def __missing__(self, cursor: str | None) -> ListToolsResult:
+            number = int(cursor or 0)
+            assert number < 1000, "the listing has no page limit"
+            return _page(f"t{number}", next_cursor=str(number + 1))
+
+    _serve(monkeypatch, _Endless())
+
+    async with MCPClient() as client:
+        names = await _connect(client, "sse")
+
+    assert names == [f"srv__t{number}" for number in range(100)]
+    assert "after 100 pages" in caplog.text
