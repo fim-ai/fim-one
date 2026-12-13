@@ -51,7 +51,7 @@ echo 'NEXT_PUBLIC_API_URL=http://localhost:9000' > frontend/.env.local
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `LLM_API_KEY` | **Yes** | — | API key for the LLM provider |
+| `LLM_API_KEY` | **Yes** | — | API key for the LLM provider. Sent only to the `LLM_BASE_URL` host: a provider configured in Admin → Models with a different base URL needs its own key |
 | `LLM_BASE_URL` | No | `https://api.openai.com/v1` | Base URL of any OpenAI-compatible API |
 | `LLM_MODEL` | No | `gpt-4o` | Main model — used for planning, analysis, and ReAct agent |
 | `FAST_LLM_MODEL` | No | *(falls back to `LLM_MODEL`)* | Fast model — used for DAG step execution (cheaper, faster) |
