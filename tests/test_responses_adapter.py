@@ -454,6 +454,18 @@ class TestStreamToChunks:
                 ]
             )
 
+    async def test_top_level_error_event_with_a_nested_message(self) -> None:
+        """Some providers put the message on a nested ``error`` object."""
+        with pytest.raises(ResponsesStreamError, match="server overloaded"):
+            await _collect(
+                [
+                    {
+                        "type": "error",
+                        "error": {"type": "server_error", "message": "server overloaded"},
+                    }
+                ]
+            )
+
     async def test_top_level_error_event_without_message(self) -> None:
         with pytest.raises(ResponsesStreamError, match="Responses stream failed"):
             await _collect([{"type": "error"}])
