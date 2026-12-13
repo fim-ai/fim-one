@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import codecs
 import csv
 import io
 import json
@@ -291,7 +292,11 @@ class FileOpsTool(BaseTool):
         data = data[:_MAX_READ_BYTES]
 
         try:
-            text = data.decode("utf-8")
+            # When truncated at _MAX_READ_BYTES, the slice may split a multi-byte
+            # UTF-8 character; an incremental decoder with final=not truncated
+            # drops only an incomplete trailing sequence while still rejecting
+            # genuinely invalid UTF-8 bytes.
+            text = codecs.getincrementaldecoder("utf-8")().decode(data, final=not truncated)
         except UnicodeDecodeError:
             return "[Error] File is not valid UTF-8 text."
 
