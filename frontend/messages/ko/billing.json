@@ -10,7 +10,8 @@
     "noPlan": "활성 플랜 없음",
     "monthlyQuota": "월간 토큰 할당량",
     "unlimited": "무제한",
-    "currentBadge": "현재"
+    "currentBadge": "현재",
+    "accountOverride": "Set for your account by an administrator; differs from the plan's standard quota."
   },
   "usage": {
     "title": "이 기간의 사용량",

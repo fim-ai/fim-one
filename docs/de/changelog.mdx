@@ -148,6 +148,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 ### Behoben
 
+- **Plan & Billing shows the token quota your account actually has.** The Current Plan card showed the plan's standard quota even when an administrator had set a different limit for the account, so it could read "5M" next to a usage card saying "Unlimited". It now shows the enforced quota, the same one the usage card uses, and notes when it differs from the plan.
 - **Exporting a workflow with a non-Latin name no longer fails.** A name in Chinese, Cyrillic or another non-Latin script made the export answer HTTP 500; the download now carries the name.
 - **MCP servers that return their tool list in pages now expose all their tools.** Only the first page of `tools/list` was loaded, so the remaining tools were missing from agents and workflows.
 - **DeepSeek V4 / flash and Kimi K2 agents no longer fail after the first tool call.** The reasoning text these models return next to a tool call was dropped from the history, and DeepSeek answers a request without it with a 400. It is now sent back on later turns for `deepseek-v4*`, `deepseek-flash` and `kimi-k2*` models.

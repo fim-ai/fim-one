@@ -10,7 +10,8 @@
     "noPlan": "Kein aktiver Plan",
     "monthlyQuota": "Monatliches Token-Kontingent",
     "unlimited": "Unbegrenzt",
-    "currentBadge": "Aktuell"
+    "currentBadge": "Aktuell",
+    "accountOverride": "Set for your account by an administrator; differs from the plan's standard quota."
   },
   "usage": {
     "title": "Nutzung in diesem Zeitraum",
