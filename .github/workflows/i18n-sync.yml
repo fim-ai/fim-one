@@ -20,9 +20,13 @@ on:
 
 # Same group as Add Contributors, so only one of them pushes to master at a
 # time. cancel-in-progress stays off. queue: max keeps every waiting run.
-# Waiting is not enough on its own: a push run checks out the triggering
-# commit, which can be behind master by the time it pushes. The push step
-# rebases onto origin/master and retries.
+# Waiting is not enough on its own: a push run is started for the triggering
+# commit, which can be behind master by the time the run gets its turn. The
+# changed files are worked out from that push, but they are translated as
+# they are at the tip of master (see "Move to the tip of master"), so a run
+# that waited does not redo, from an older text, what the run before it
+# already pushed. The push step still rebases onto origin/master and retries,
+# for a commit that lands while the translation runs.
 concurrency:
   group: master-auto-push
   cancel-in-progress: false
@@ -115,6 +119,20 @@ jobs:
             echo "has_any_changes=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Move to the tip of master
+        if: steps.changes.outputs.has_any_changes == 'true' && github.event_name == 'push'
+        run: |
+          git fetch origin master
+          git checkout --detach origin/master
+          # A source this push changed and a later push removed has nothing
+          # left to translate.
+          if [ -f /tmp/changed-files.txt ]; then
+            while IFS= read -r file; do
+              if [ -f "$file" ]; then echo "$file"; fi
+            done < /tmp/changed-files.txt > /tmp/changed-files.now.txt
+            mv /tmp/changed-files.now.txt /tmp/changed-files.txt
+          fi
+
       - name: Install uv
         if: steps.changes.outputs.has_any_changes == 'true'
         uses: astral-sh/setup-uv@v4
@@ -148,6 +166,10 @@ jobs:
           fi
           # Pass changed files via xargs to handle any volume; translate.py
           # accepts --files with a space-separated list.
+          if [ ! -s /tmp/changed-files.txt ]; then
+            echo "The changed EN sources are no longer on master; nothing to translate."
+            exit 0
+          fi
           xargs -a /tmp/changed-files.txt uv run scripts/translate.py --files
 
       - name: Commit and push if anything changed
