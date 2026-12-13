@@ -476,18 +476,19 @@ FIM One从`LLM_BASE_URL`解析提供商（加上配置时的显式提供商字�
 |---|---|---|---|
 | `CONNECTOR_RESPONSE_MAX_CHARS` | 否 | `50000` | 非数组 JSON／纯文本连接器响应的最大字符数 |
 | `CONNECTOR_RESPONSE_MAX_ITEMS` | 否 | `10` | 当连接器响应为 JSON 数组时，保留的最大数组项数 |
-| `CREDENTIAL_ENCRYPTION_KEY` | 否 | *（自动生成）* | 用于派生连接器和 MCP 凭据数据块的 Fernet 密钥的密钥材料。凭据始终会进行静态加密：未设置此变量时，系统会在首次启动时生成随机密钥并写入 `.env`。请备份该密钥，并在多副本部署中显式设置它；更改或丢失该密钥会使所有已存储的凭据无法读取。在 Docker 镜像中，生成的密钥会保存在密钥存储中（`/var/lib/fim-one/secrets`，即 `app_secrets` 卷），而不是 `.env` 中；仅当数据库为空时才会生成密钥。如果数据库中已有数据且密钥既不在密钥存储中，也不在 `.env` 中，容器将拒绝启动。 |
-| `CONNECTOR_TOOL_MODE` | 否 | `progressive` | 连接器工具向智能体公开的方式。`progressive`：使用单个 `ConnectorMetaTool`，包含 `discover`／`execute` 子命令（每个连接器约占用30个 token）。`classic`：每个操作使用一个工具（旧版，每个操作约占用250个 token）。 |
-| `DATABASE_TOOL_MODE` | 否 | `progressive` | 数据库连接器工具向智能体公开的方式。`progressive`：使用单个 `DatabaseMetaTool`，包含 `list_tables`／`discover`／`query` 子命令。`legacy`：每个数据库连接器的每个操作使用一个工具（每个连接器3个工具）。 |
-| `DB_CONNECTOR_ALLOWED_HOSTS` | 否 | *（空）* | 数据库连接器可以连接的内部数据库主机。默认情况下，数据库连接器只能访问公共地址：系统会在每次连接时，根据主机名解析出的地址拒绝私有地址、回环地址、链路本地地址、共享地址和云元数据地址范围。请将部署所需的内部数据库以逗号分隔的条目列出：IP 地址（`10.20.30.40`）、CIDR 网络（`10.20.0.0/16`）、主机名（`db.corp.internal`）或通配符（`*.rds.internal`），每项还可以选择限制端口（`db.corp.internal:5432`、`[fd00::5]:5432`）。应用自身数据库和 Redis 的主机（`DATABASE_URL`、`REDIS_URL`）在任何端口上都不允许访问。无法解析的条目会导致所有数据库连接器失败，包括公共目标，直到该条目被修正；该条目会写入服务器日志，不会向用户显示。请勿使用 `0.0.0.0/0` 或 `::/0`：它们会允许访问云元数据地址和所有内部服务。请参阅[内部网络上的数据库连接器](#database-connectors-on-internal-networks)。 |
-| `MCP_TOOL_MODE` | 否 | `progressive` | MCP 服务器工具向智能体公开的方式。`progressive`：使用单个 `MCPServerMetaTool`，包含 `discover`／`call` 子命令。`legacy`：每个 MCP 服务器操作使用一个工具（原始的独立工具）。 |
-| `SKILL_TOOL_MODE` | 否 | `progressive` | Skills 访问智能体的方式。`progressive`：在系统提示词中列出简要存根，并按需使用 `read_skill`。`inline`：在系统提示词中包含完整的 Skill 内容。仅在 Skills 模块启用期间生效 |
-| `CONNECTOR_DISCOVER_INDENT` | 否 | `2` | API 连接器元工具的 `discover` 输出使用的 JSON 缩进。较小的值会使用更少的 token |
-| `DATABASE_DISCOVER_INDENT` | 否 | `2` | 数据库元工具的 `discover` 输出使用的 JSON 缩进 |
-| `MCP_DISCOVER_INDENT` | 否 | `2` | MCP 元工具的 `discover` 输出使用的 JSON 缩进 |
-| `SKILL_STUB_DESC_LENGTH` | 否 | `120` | 系统提示词存根中保留的每个 Skill 描述的字符数。`0` 表示禁用截断 |
+| `CREDENTIAL_ENCRYPTION_KEY` | 否 | *(auto-generated)* | 用于派生连接器和 MCP 凭据数据块的 Fernet 密钥的密钥材料。凭据始终会在静态存储时加密：未设置此变量时，系统会在首次启动时生成随机密钥并写入`.env`。请备份该密钥，并在多副本部署中显式设置它；更改或丢失该密钥会导致所有已存储凭据无法读取。在 Docker 镜像中，生成的密钥会保存在密钥存储中（`/var/lib/fim-one/secrets`，即`app_secrets`卷），而不是`.env`中；仅当数据库为空时才会生成密钥，并且当数据库中已有数据且密钥不在上述任一位置时，容器会拒绝启动。 |
+| `CONNECTOR_TOOL_MODE` | 否 | `progressive` | 连接器工具向智能体公开的方式。`progressive`：使用包含`discover`／`execute`子命令的单个`ConnectorMetaTool`（每个连接器约占用30个 token）。`classic`：每个操作使用一个工具（旧版，每个操作约占用250个 token）。 |
+| `DATABASE_TOOL_MODE` | 否 | `progressive` | 数据库连接器工具向智能体公开的方式。`progressive`：使用包含`list_tables`／`discover`／`query`子命令的单个`DatabaseMetaTool`。`legacy`：每个数据库连接器的每个操作使用一个工具（每个连接器3个工具）。 |
+| `DB_CONNECTOR_ALLOWED_HOSTS` | 否 | *(empty)* | 数据库连接器可以连接的内部数据库主机。默认情况下，数据库连接器只能访问公共地址：私有地址、回环地址、链路本地地址、共享地址和云元数据地址范围都会被拒绝。判断依据是主机名解析到的地址，并且会在每次连接时执行。请将部署所需的内部数据库以逗号分隔的条目列出：IP 地址（`10.20.30.40`）、CIDR 网络（`10.20.0.0/16`）、主机名（`db.corp.internal`）或通配符（`*.rds.internal`），每项还可以限制端口（`db.corp.internal:5432`、`[fd00::5]:5432`）。应用自身数据库和 Redis（`DATABASE_URL`、`REDIS_URL`）的主机在任何端口上都不允许访问。无法解析的条目会导致所有数据库连接器失败，包括公共目标，直到该条目被修正；该条目会写入服务器日志，不会展示给用户。请勿使用`0.0.0.0/0`或`::/0`：它们会允许访问云元数据地址和所有内部服务。请参阅[内部网络上的数据库连接器](#database-connectors-on-internal-networks)。 |
+| `MCP_TOOL_MODE` | 否 | `progressive` | MCP 服务器工具向智能体公开的方式。`progressive`：使用包含`discover`／`call`子命令的单个`MCPServerMetaTool`。`legacy`：每个 MCP 服务器操作使用一个工具（原始的独立工具）。 |
+| `SKILL_TOOL_MODE` | 否 | `progressive` | Skills 访问智能体的方式。`progressive`：在系统提示词中列出简要占位信息，并按需使用`read_skill`。`inline`：将完整的 Skill 内容放入系统提示词中。仅在 Skills 模块启用期间生效 |
+| `CONNECTOR_DISCOVER_INDENT` | 否 | `2` | API 连接器元工具的`discover`输出使用的 JSON 缩进。值越小，占用的 token 越少 |
+| `DATABASE_DISCOVER_INDENT` | 否 | `2` | 数据库元工具的`discover`输出使用的 JSON 缩进 |
+| `MCP_DISCOVER_INDENT` | 否 | `2` | MCP 元工具的`discover`输出使用的 JSON 缩进 |
+| `MCP_CONNECT_TIMEOUT` | 否 | `120` | MCP 服务器响应`initialize`握手以及再次返回完整工具列表的最长秒数；超时后连接将放弃，并跳过该服务器。`0`表示禁用此限制 |
+| `SKILL_STUB_DESC_LENGTH` | 否 | `120` | 每个 Skill 描述在其系统提示词占位信息中保留的字符数。`0`表示禁用截断 |
 | `COMPACT_CATALOG_DESC_LENGTH` | 否 | `80` | 用于 ReAct 工具选择的目录中，每个工具描述的字符数 |
-| `COMPACT_SCHEMA_DESC_LENGTH` | 否 | `200` | 紧凑工具架构中，每个工具描述的字符数 |
+| `COMPACT_SCHEMA_DESC_LENGTH` | 否 | `200` | 紧凑工具架构中每个工具描述的字符数 |
 
 ---
 

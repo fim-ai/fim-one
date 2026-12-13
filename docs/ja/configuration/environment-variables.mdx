@@ -472,22 +472,23 @@ ReAct と DAG 実行の**前に**実行される独立した LLM ベースのド
 
 ## コネクタ
 
-| Variable | Required | Default | Description |
+| 変数 | 必須 | デフォルト | 説明 |
 |---|---|---|---|
-| `CONNECTOR_RESPONSE_MAX_CHARS` | No | `50000` | 配列ではない JSON またはプレーンテキストのコネクタレスポンスにおける最大文字数 |
-| `CONNECTOR_RESPONSE_MAX_ITEMS` | No | `10` | コネクタレスポンスが JSON 配列の場合に保持する配列要素の最大数 |
-| `CREDENTIAL_ENCRYPTION_KEY` | No | *(自動生成)* | コネクタおよび MCP のクレデンシャル blob 用 Fernet キーの導出元となるシークレット。クレデンシャルは常に保存時に暗号化されます。この変数が設定されていない場合、初回起動時にランダムなキーが生成され、`.env` に書き込まれます。マルチレプリカ環境ではバックアップを作成し、明示的に設定してください。キーを変更または紛失すると、保存済みのすべてのクレデンシャルが読み取れなくなります。Docker イメージでは、生成されたキーは `.env` ではなくキーストア（`/var/lib/fim-one/secrets`、`app_secrets` ボリューム）に保持されます。また、キーが生成されるのはデータベースが空の場合のみで、データベースにデータがあり、どちらの場所にもキーがない場合、コンテナは起動を拒否します。 |
-| `CONNECTOR_TOOL_MODE` | No | `progressive` | コネクタツールをエージェントに公開する方法。`progressive`: `discover`/`execute` サブコマンドを持つ単一の `ConnectorMetaTool`（コネクタあたり約 30 トークン）。`classic`: アクションごとに 1 つのツール（レガシー、アクションあたり約 250 トークン）。 |
-| `DATABASE_TOOL_MODE` | No | `progressive` | データベースコネクタツールをエージェントに公開する方法。`progressive`: `list_tables`/`discover`/`query` サブコマンドを持つ単一の `DatabaseMetaTool`。`legacy`: データベースコネクタのアクションごとに 1 つのツール（各コネクタ 3 ツール）。 |
-| `DB_CONNECTOR_ALLOWED_HOSTS` | No | *(空)* | データベースコネクタが接続できる内部データベースホスト。デフォルトでは、データベースコネクタはパブリックアドレスにのみアクセスできます。プライベート、ループバック、リンクローカル、共有アドレス、クラウドメタデータの各範囲は、ホスト名が解決されるアドレスに基づいて、接続ごとに拒否されます。デプロイメントで必要な内部データベースを、カンマ区切りのエントリとして指定してください。指定できる形式は、IP アドレス（`10.20.30.40`）、CIDR ネットワーク（`10.20.0.0/16`）、ホスト名（`db.corp.internal`）、ワイルドカード（`*.rds.internal`）で、各エントリにはポートを任意で限定できます（`db.corp.internal:5432`、`[fd00::5]:5432`）。アプリケーション自身のデータベースおよび Redis（`DATABASE_URL`、`REDIS_URL`）のホストは、どのポートでも決して許可されません。解析できないエントリがあると、修正されるまで、パブリックターゲットを含むすべてのデータベースコネクタが失敗します。そのエントリはサーバーログに記録され、ユーザーには表示されません。`0.0.0.0/0` や `::/0` は使用しないでください。これらはクラウドメタデータアドレスとすべての内部サービスへのアクセスを許可します。[内部ネットワーク上のデータベースコネクタ](#database-connectors-on-internal-networks)を参照してください。 |
-| `MCP_TOOL_MODE` | No | `progressive` | MCP サーバーツールをエージェントに公開する方法。`progressive`: `discover`/`call` サブコマンドを持つ単一の `MCPServerMetaTool`。`legacy`: MCP サーバーのアクションごとに 1 つのツール（従来の個別ツール）。 |
-| `SKILL_TOOL_MODE` | No | `progressive` | スキルがエージェントに到達する方法。`progressive`: システムプロンプトに一覧のスタブを含め、必要に応じて `read_skill` を実行します。`inline`: システムプロンプトにスキルの全内容を含めます。Skills モジュールが有効な場合にのみ適用されます |
-| `CONNECTOR_DISCOVER_INDENT` | No | `2` | API コネクタのメタツールにおける `discover` 出力の JSON インデント。値を小さくすると使用するトークンが少なくなります |
-| `DATABASE_DISCOVER_INDENT` | No | `2` | データベースメタツールにおける `discover` 出力の JSON インデント |
-| `MCP_DISCOVER_INDENT` | No | `2` | MCP メタツールにおける `discover` 出力の JSON インデント |
-| `SKILL_STUB_DESC_LENGTH` | No | `120` | システムプロンプトのスタブに保持する各スキルの説明文の文字数。`0` にすると省略が無効になります |
-| `COMPACT_CATALOG_DESC_LENGTH` | No | `80` | ReAct ツール選択に使用するカタログ内の各ツール説明文の文字数 |
-| `COMPACT_SCHEMA_DESC_LENGTH` | No | `200` | コンパクトなツールスキーマ内の各ツール説明文の文字数 |
+| `CONNECTOR_RESPONSE_MAX_CHARS` | いいえ | `50000` | 配列ではない JSON またはプレーンテキストのコネクタレスポンスの最大文字数 |
+| `CONNECTOR_RESPONSE_MAX_ITEMS` | いいえ | `10` | コネクタレスポンスが JSON 配列の場合に保持する配列項目の最大数 |
+| `CREDENTIAL_ENCRYPTION_KEY` | いいえ | *(自動生成)* | コネクタおよび MCP の認証情報 blob 用の Fernet キーの導出元となるシークレット。認証情報は常に保存時に暗号化されます。この変数が設定されていない場合、初回起動時にランダムキーが生成され、`.env` に書き込まれます。複数レプリカのデプロイでは、このキーをバックアップして明示的に設定してください。キーを変更または紛失すると、保存済みの認証情報を読み取れなくなります。Docker イメージでは、生成されたキーは `.env` ではなくキーストア（`/var/lib/fim-one/secrets`、`app_secrets` ボリューム）に保持されます。キーが生成されるのはデータベースが空の場合のみで、データベースにデータがあり、どちらの場所にもキーがない場合、コンテナは起動を拒否します。 |
+| `CONNECTOR_TOOL_MODE` | いいえ | `progressive` | コネクタツールをエージェントに公開する方法。`progressive`: `discover`/`execute` サブコマンドを持つ単一の `ConnectorMetaTool`（コネクタあたり約 30 トークン）。`classic`: アクションごとに 1 つのツール（レガシー、アクションあたり約 250 トークン）。 |
+| `DATABASE_TOOL_MODE` | いいえ | `progressive` | データベースコネクタツールをエージェントに公開する方法。`progressive`: `list_tables`/`discover`/`query` サブコマンドを持つ単一の `DatabaseMetaTool`。`legacy`: データベースコネクタごとに、アクションごとに 1 つのツール（各 3 ツール）。 |
+| `DB_CONNECTOR_ALLOWED_HOSTS` | いいえ | *(空)* | データベースコネクタが接続できる内部データベースホスト。デフォルトでは、データベースコネクタはパブリックアドレスにのみ接続できます。プライベート、ループバック、リンクローカル、共有アドレス、クラウドメタデータの各範囲は、ホスト名が解決されるアドレスに基づいて、接続ごとに拒否されます。デプロイで必要な内部データベースを、カンマ区切りのエントリとして指定します。指定できる形式は、IP アドレス（`10.20.30.40`）、CIDR ネットワーク（`10.20.0.0/16`）、ホスト名（`db.corp.internal`）、ワイルドカード（`*.rds.internal`）で、ポートを付けることもできます（`db.corp.internal:5432`、`[fd00::5]:5432`）。アプリケーション自身のデータベースと Redis（`DATABASE_URL`、`REDIS_URL`）のホストは、どのポートでも許可されません。解析できないエントリがあると、修正されるまで、パブリックターゲットを含むすべてのデータベースコネクタが失敗します。エントリはサーバーログに記録され、ユーザーには表示されません。`0.0.0.0/0` や `::/0` は使用しないでください。これらを使用すると、クラウドメタデータアドレスおよびすべての内部サービスへのアクセスが許可されます。[内部ネットワーク上のデータベースコネクタ](#database-connectors-on-internal-networks)を参照してください。 |
+| `MCP_TOOL_MODE` | いいえ | `progressive` | MCP サーバーツールをエージェントに公開する方法。`progressive`: `discover`/`call` サブコマンドを持つ単一の `MCPServerMetaTool`。`legacy`: MCP サーバーのアクションごとに 1 つのツール（元の個別ツール）。 |
+| `SKILL_TOOL_MODE` | いいえ | `progressive` | Skill がエージェントに到達する方法。`progressive`: システムプロンプトに一覧のスタブを含め、必要に応じて `read_skill` を使用します。`inline`: システムプロンプトに Skill の完全な内容を含めます。Skills モジュールが有効な場合にのみ適用されます |
+| `CONNECTOR_DISCOVER_INDENT` | いいえ | `2` | API コネクタのメタツールにおける `discover` 出力の JSON インデント。値を小さくすると使用するトークン数が減ります |
+| `DATABASE_DISCOVER_INDENT` | いいえ | `2` | データベースメタツールにおける `discover` 出力の JSON インデント |
+| `MCP_DISCOVER_INDENT` | いいえ | `2` | MCP メタツールにおける `discover` 出力の JSON インデント |
+| `MCP_CONNECT_TIMEOUT` | いいえ | `120` | 接続を諦めてサーバーをスキップするまでに、MCP サーバーが `initialize` ハンドシェイクに応答し、続けて完全なツール一覧を返すために与えられる秒数。`0` にすると制限が無効になります |
+| `SKILL_STUB_DESC_LENGTH` | いいえ | `120` | システムプロンプトのスタブに保持する各 Skill の説明の文字数。`0` にすると切り詰めが無効になります |
+| `COMPACT_CATALOG_DESC_LENGTH` | いいえ | `80` | ReAct のツール選択に使用するカタログ内の各ツール説明の文字数 |
+| `COMPACT_SCHEMA_DESC_LENGTH` | いいえ | `200` | コンパクトなツールスキーマ内の各ツール説明の文字数 |
 
 ---
 
