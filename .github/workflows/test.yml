@@ -43,6 +43,13 @@ jobs:
       - name: Run tests
         run: uv run pytest -x -q --tb=short -m "not docker"
 
+      # Findings recorded in scripts/ruff-baseline.json pass; a file with
+      # more findings of a rule than recorded fails. Once is enough: ruff's
+      # result does not depend on the interpreter.
+      - name: Lint (ruff, no new findings)
+        if: ${{ !cancelled() && matrix.python-version == '3.11' }}
+        run: uv run python scripts/ruff_baseline.py
+
   frontend:
     runs-on: ubuntu-latest
     name: Frontend

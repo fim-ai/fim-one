@@ -225,8 +225,9 @@ uv sync --all-extras
 # Run tests
 uv run pytest
 
-# Run linter
-uv run ruff check src/ tests/
+# Run linter: what CI checks. Findings that predate the check are recorded
+# in scripts/ruff-baseline.json and pass; new ones fail.
+uv run python scripts/ruff_baseline.py
 
 # Run type checker
 uv run mypy src/
@@ -362,7 +363,7 @@ feat: add Slack connector with OAuth2 support
 
 Before submitting, ensure:
 
-- [ ] `uv run ruff check src/ tests/` passes
+- [ ] `uv run python scripts/ruff_baseline.py` passes (no new ruff findings)
 - [ ] `uv run pytest` passes
 - [ ] `cd frontend && pnpm build` passes (if frontend changes)
 - [ ] i18n strings added to `messages/en/` only — other locales auto-translate on commit (if UI text changed)
