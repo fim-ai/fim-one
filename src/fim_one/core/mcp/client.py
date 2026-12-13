@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from typing import Any
+import os
+from collections.abc import Awaitable
+from typing import Any, TypeVar
 
 from fim_one.core.security import validate_url as _validate_url
 from fim_one.core.security.log_secrets import install_url_secret_log_filter
@@ -15,6 +17,8 @@ from .adapter import MCPToolAdapter
 
 logger = logging.getLogger(__name__)
 
+_T = TypeVar("_T")
+
 # The HTTP client under the SDK logs each request with its full URL, and
 # the SDK logs failed connections with theirs. Whatever process opens an
 # MCP server (a web worker, a scheduler, a script) has them stripped.
@@ -23,6 +27,32 @@ install_url_secret_log_filter()
 # Pages of ``tools/list`` read from one server. A server handing out a new
 # cursor every time would otherwise keep the connect call going for ever.
 _MAX_TOOL_PAGES = 100
+
+# Seconds a server has to answer ``initialize``, and again to hand over its
+# whole tool list. A server that accepts a request and never answers it would
+# otherwise keep the connect call, and the chat turn behind it, waiting.
+_DEFAULT_CONNECT_TIMEOUT = 120.0
+
+
+def _connect_timeout() -> float | None:
+    """``MCP_CONNECT_TIMEOUT`` in seconds; ``None`` (no limit) when it is 0."""
+    raw = os.environ.get("MCP_CONNECT_TIMEOUT", "").strip()
+    try:
+        seconds = float(raw) if raw else _DEFAULT_CONNECT_TIMEOUT
+    except ValueError:
+        logger.warning("MCP_CONNECT_TIMEOUT is not a number; using the default")
+        seconds = _DEFAULT_CONNECT_TIMEOUT
+    return seconds if seconds > 0 else None
+
+
+async def _answered(call: Awaitable[_T], what: str) -> _T:
+    """The result of *call*, or ``TimeoutError`` if the server takes too long."""
+    limit = _connect_timeout()
+    try:
+        async with asyncio.timeout(limit):
+            return await call
+    except TimeoutError:
+        raise TimeoutError(f"MCP server did not answer {what} within {limit:g}s") from None
 
 
 def _loggable_url(url: str) -> str:
@@ -52,6 +82,11 @@ def _tool_def_from_mcp(tool: Any) -> dict[str, Any]:
 
 
 async def _list_all_tools(session: Any) -> list[Any]:
+    """Every tool of the server, within the connect time limit."""
+    return await _answered(_list_tool_pages(session), "tools/list")
+
+
+async def _list_tool_pages(session: Any) -> list[Any]:
     """Every tool of the server: ``tools/list`` may answer in pages."""
     result = await session.list_tools()
     # By name, so that a server repeating a page does not list a tool twice.
@@ -334,7 +369,7 @@ class MCPClient:
             session: ClientSession = await self._exit_stack.enter_async_context(
                 ClientSession(read, write)
             )
-            await session.initialize()
+            await _answered(session.initialize(), "initialize")
             self._sessions[name] = session
 
             # Discover tools exposed by the server.
@@ -413,7 +448,7 @@ class MCPClient:
             session: ClientSession = await self._exit_stack.enter_async_context(
                 ClientSession(read, write)
             )
-            await session.initialize()
+            await _answered(session.initialize(), "initialize")
             self._sessions[name] = session
 
             server_tools = await _list_all_tools(session)
@@ -504,7 +539,7 @@ class MCPClient:
             session: ClientSession = await self._exit_stack.enter_async_context(
                 ClientSession(read, write)
             )
-            await session.initialize()
+            await _answered(session.initialize(), "initialize")
             self._sessions[name] = session
 
             server_tools = await _list_all_tools(session)
