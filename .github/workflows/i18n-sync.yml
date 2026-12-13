@@ -46,18 +46,30 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          # Push events stay on the triggering commit so before..HEAD is that
-          # push. Manual backfill checks out master, not a pull request head.
+          # Always translate on top of the latest master, never the triggering
+          # commit. Runs queue behind each other, so by the time one starts,
+          # earlier runs have already pushed translation commits. Translating
+          # a stale checkout re-renders the whole locale section (for example
+          # every changelog.mdx), which then conflicts with master on rebase.
+          # The push's own diff is still before..github.sha (see below).
           persist-credentials: true
-          ref: ${{ github.event_name == 'workflow_dispatch' && 'master' || github.sha }}
+          ref: master
 
       - name: Compute changed EN source files
         id: changes
         env:
           EVENT_NAME: ${{ github.event_name }}
           PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
           SINCE: ${{ github.event.inputs.since }}
         run: |
+          # End of the diff: the pushed commit for push events (the checkout
+          # is master, which may already be ahead of it), master for backfill.
+          TARGET=HEAD
+          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            TARGET="$PUSH_SHA"
+          fi
+
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             if ! [[ "$SINCE" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
               echo "::error::since must be a 7-40 character commit SHA"
@@ -85,11 +97,11 @@ jobs:
             fi
           done
 
-          CHANGED=$(git diff --name-only --diff-filter=ACM "$BEFORE" HEAD \
+          CHANGED=$(git diff --name-only --diff-filter=ACM "$BEFORE" "$TARGET" \
             | grep -E '^(frontend/messages/en/.*\.json|docs/.*\.mdx|README\.md)$' || true)
 
           # docs.json nav sources (base metadata, template, glossary, overrides)
-          NAV_CHANGED=$(git diff --name-only --diff-filter=ACM "$BEFORE" HEAD \
+          NAV_CHANGED=$(git diff --name-only --diff-filter=ACM "$BEFORE" "$TARGET" \
             | grep -E '^(docs/docs\.base\.json|docs/nav\.template\.json|scripts/docs-nav-glossary\.json|docs/nav-overrides/.+\.json)$' || true)
           if [ -n "$NAV_CHANGED" ]; then
             echo "nav_changed=true" >> "$GITHUB_OUTPUT"
@@ -99,6 +111,11 @@ jobs:
 
           if [ -n "$LOCALE_EXCLUDE" ] && [ -n "$CHANGED" ]; then
             CHANGED=$(echo "$CHANGED" | grep -vE "$LOCALE_EXCLUDE" || true)
+          fi
+
+          # A later push on master may have removed a file this push changed.
+          if [ -n "$CHANGED" ]; then
+            CHANGED=$(echo "$CHANGED" | while IFS= read -r f; do [ -f "$f" ] && echo "$f"; done || true)
           fi
 
           if [ -z "$CHANGED" ]; then
