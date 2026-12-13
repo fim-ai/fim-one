@@ -1232,9 +1232,9 @@ class TestOverTheWire:
         could be lost before the client read it."""
         port, daemon = proxy
         head = (
-            "POST /v1.47/containers/create HTTP/1.1\r\nHost: docker\r\n"
-            "Content-Type: application/json\r\nContent-Length: 200000\r\n\r\n"
-        ).encode()
+            b"POST /v1.47/containers/create HTTP/1.1\r\nHost: docker\r\n"
+            b"Content-Type: application/json\r\nContent-Length: 200000\r\n\r\n"
+        )
         reader, writer = await asyncio.open_connection("127.0.0.1", port)
         writer.write(head + b"x" * 200000)
         await writer.drain()
@@ -1302,7 +1302,9 @@ class _Sink:
 
 
 class TestAConnectionTurnedAway:
-    async def _turn_away(self, reader: asyncio.StreamReader, linger: Any = None) -> tuple[_Sink, float]:
+    async def _turn_away(
+        self, reader: asyncio.StreamReader, linger: Any = None
+    ) -> tuple[_Sink, float]:
         from fim_one.core.tool.sandbox.docker_proxy import _turn_away
 
         sink = _Sink()

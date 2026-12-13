@@ -1166,7 +1166,7 @@ async def _turn_away(
     answer: bytes,
     linger: Callable[[], bool] | None,
 ) -> None:
-    """Answer a connection whose request was not read (or not all of it), so that the answer arrives.
+    """Answer a connection whose request was not read, or not all of it.
 
     The answer is sent and the sending side closed; what the client is
     still sending is then read and dropped until it closes its side, for at
