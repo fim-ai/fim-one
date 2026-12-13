@@ -4,20 +4,20 @@ icon: "route"
 description: "スタンドアロン、コパイロット、ハブ — FIM Oneをデプロイする3つの方法。"
 ---
 
-## Three modes
+## 3つのモード
 
-FIM One operates in three modes, determined by how the agent is deployed and used:
+FIM Oneは、エージェントのデプロイ方法と利用方法に応じて、次の3つのモードで動作します。
 
-| Mode | What it is | Delivery | Example |
+| モード | 概要 | 提供方法 | 例 |
 |------|-----------|----------|---------|
-| **Standalone** | General-purpose AI assistant | Portal | Chat, search, code execution, knowledge base Q&A |
-| **Copilot** | AI embedded in a host system | API today; iframe / widget embed is planned | "Finance Copilot" embedded in ERP web UI |
-| **Hub** | Central cross-system orchestration | Portal / API | Agent queries ERP, checks OA approvals, notifies via Lark |
+| **スタンドアロン** | 汎用AIアシスタント | ポータル | チャット、検索、コード実行、ナレッジベースへのQ&A |
+| **コパイロット** | ホストシステムに組み込まれたAI | 現在はAPI、iframe / ウィジェットの埋め込みを予定 | ERPのWeb UIに組み込まれた「Finance Copilot」 |
+| **ハブ** | システム間の一元的なオーケストレーション | ポータル / API | エージェントがERPに問い合わせ、OAの承認を確認し、Larkで通知 |
 
-The progression is natural: start standalone, embed into a host system as a Copilot, then set up a Hub for cross-system orchestration. The Copilot keeps running embedded; the Hub adds a central orchestration layer.
+自然な流れとして、まずスタンドアロンで開始し、コパイロットとしてホストシステムに組み込み、その後、システム間のオーケストレーションを行うハブを構築します。コパイロットは組み込まれた状態で動作し続け、ハブは一元的なオーケストレーション層を追加します。
 
 <Note>
-FIM One does not ship an embeddable iframe or widget yet. Today a Copilot is built by calling the API from the host system's own UI; the drop-in embed is planned.
+FIM Oneでは、現時点で埋め込み可能なiframeやウィジェットは提供していません。現在、コパイロットはホストシステム独自のUIからAPIを呼び出して構築します。ドロップイン形式の埋め込みは予定されています。
 </Note>
 
 ## モードの詳細
@@ -33,9 +33,9 @@ FIM One does not ship an embeddable iframe or widget yet. Today a Copilot is bui
 
 外部システムへのアクセスは不要です。一般的な分析、リサーチ、コードタスクに有用です。
 
-### Copilot (embedded)
+### Copilot（埋め込み）
 
-Put FIM One inside a host system's web UI, today by having the host page call the API. The agent works alongside users in their familiar interface — no context switching required. Copilot mode can use multiple connectors (e.g., the host system's DB + a notification service).
+ホストシステムのページからAPIを呼び出すことで、FIM OneをホストシステムのWeb UIに組み込めます。エージェントはユーザーが使い慣れたインターフェース上で動作するため、コンテキストを切り替える必要はありません。Copilotモードでは、複数のコネクタ（ホストシステムのDBと通知サービスなど）を使用できます。
 
 ```mermaid
 flowchart LR
@@ -47,12 +47,12 @@ flowchart LR
   Copilot -- Connectors --> Lark["Lark"]
 ```
 
-Examples:
-- **Finance Copilot**: Connected to Kingdee (金蝶) via DB connector → query financial statements, generate analysis reports
-- **Contract Copilot**: Connected to contract management system via API connector → search contracts, extract clauses, assess risk
-- **HR Copilot**: Connected to HR system via API connector → query employee info, generate statistics
+例：
+- **Finance Copilot**：DBコネクタ経由でKingdee (金蝶)に接続 → 財務諸表を照会し、分析レポートを生成
+- **Contract Copilot**：APIコネクタ経由で契約管理システムに接続 → 契約を検索し、条項を抽出してリスクを評価
+- **HR Copilot**：APIコネクタ経由でHRシステムに接続 → 従業員情報を照会し、統計を生成
 
-The agent uses the same ReAct/DAG engine as Standalone mode, but now has access to real business data through the connector.
+エージェントはStandaloneモードと同じReAct/DAGエンジンを使用しますが、コネクタを通じて実際の業務データにアクセスできるようになっています。
 
 ### Hub（中央オーケストレーション）
 
@@ -75,24 +75,24 @@ flowchart LR
 
 各コネクタは独立したブリッジです。1つを追加または削除しても、他には影響しません。
 
-## Delivery methods
+## 配信方法
 
-| Delivery | Description | Typical mode |
+| 配信 | 説明 | 典型的なモード |
 |----------|-------------|-------------|
-| **Portal (Web UI)** | Built-in Next.js interface | Standalone, Hub |
-| **API (headless)** | HTTP/SSE endpoints (`POST /api/react`, `/api/dag`, `/api/auto`) | Hub (programmatic access), Copilot |
-| **iframe / Embed** | Injected into host system pages (planned, not shipped) | Copilot |
+| **Portal（Web UI）** | 組み込みの Next.js インターフェース | スタンドアロン、Hub |
+| **API（ヘッドレス）** | HTTP/SSE エンドポイント（`POST /api/react`、`/api/dag`、`/api/auto`） | Hub（プログラムによるアクセス）、Copilot |
+| **iframe / Embed** | ホストシステムのページに挿入（計画中、未リリース） | Copilot |
 
-Delivery and mode are related but not locked: you can access a Hub via API, or use a standalone agent through the Portal. But the typical pattern is Portal for Hub and the API for Copilot.
+配信方法とモードには関連がありますが、固定された関係ではありません。API 経由で Hub にアクセスしたり、Portal を通じてスタンドアロンのエージェントを使用したりできます。ただし、一般的なパターンは Hub には Portal、Copilot には API を使用する方法です。
 
-## Execution engines (internal implementation)
+## 実行エンジン（内部実装）
 
-Under the hood, FIM One provides two execution engines:
+内部では、FIM One は 2 つの実行エンジンを提供します。
 
-| Engine | Best for | How it works |
+| エンジン | 最適な用途 | 仕組み |
 |--------|----------|-------------|
-| **ReAct** | Single complex queries | Reason → Act → Observe loop with tools |
-| **DAG Planning** | Multi-step parallel tasks | LLM generates dependency graph, independent steps run concurrently |
+| **ReAct** | 複雑な単一クエリ | ツールを使った Reason → Act → Observe のループ |
+| **DAG Planning** | 複数ステップの並列タスク | LLM が依存関係グラフを生成し、独立したステップを同時に実行 |
 
 ```mermaid
 flowchart TD
@@ -105,29 +105,29 @@ flowchart TD
   step_3 --> ReAct3["ReAct Agent"] --> Tools3["Tools"]
 ```
 
-ReAct is the atomic unit; DAG is the orchestration layer. Both engines work in all three modes (Standalone, Copilot, Hub). In Hub mode, a single DAG step might call connectors to different systems.
+ReAct はアトミックな単位であり、DAG はオーケストレーション層です。どちらのエンジンも、3 つすべてのモード（Standalone、Copilot、Hub）で動作します。Hub モードでは、1 つの DAG ステップから異なるシステムのコネクターを呼び出すこともできます。
 
-New agents and plain chat run on ReAct by default. DAG can be selected per agent or per message, and Auto lets a fast model pick between the two for each request.
+新しいエージェントと通常のチャットは、デフォルトで ReAct 上で実行されます。DAG はエージェント単位またはメッセージ単位で選択でき、Auto を使用すると、高速なモデルがリクエストごとに 2 つのエンジンのいずれかを選択します。
 
-## Two execution paradigms
+## 2つの実行パラダイム
 
-FIM One provides two complementary paradigms for getting work done:
+FIM Oneでは、作業を実行するための相補的な2つのパラダイムを提供しています。
 
-| Paradigm | Orchestration | Best for |
+| パラダイム | オーケストレーション | 適している用途 |
 |----------|--------------|----------|
-| **Agent (Chat)** | LLM decides next step dynamically (ReAct or DAG) | Exploratory tasks, conversations, flexible reasoning |
-| **Workflow** | Fixed DAG defined at design time (visual editor, 9 node types) | Approval chains, scheduled runs, multi-step automations |
+| **Agent（チャット）** | LLMが次のステップを動的に決定（ReActまたはDAG） | 探索的なタスク、会話、柔軟な推論 |
+| **Workflow** | 設計時に定義された固定DAG（ビジュアルエディター、9種類のノード） | 承認チェーン、スケジュール実行、複数ステップの自動化 |
 
-**Agents** excel when the task is open-ended — "analyze this quarter's data and recommend actions." The LLM plans and adapts on the fly.
+**Agent** は、タスクが自由形式の場合に優れています。たとえば、「今四半期のデータを分析して、推奨アクションを提示する」といったタスクです。LLMがその場で計画を立て、状況に応じて適応します。
 
-**Workflows** excel when the process is known and repeatable — "every Monday, pull invoices from ERP, run compliance checks, route exceptions to a reviewer." The visual editor lets you wire nodes (Start, End, LLM, Condition Branch, Agent, Knowledge Retrieval, Connector, MCP, Human Intervention) into a fixed DAG.
+**Workflow** は、プロセスが既知で繰り返し実行される場合に優れています。たとえば、「毎週月曜日にERPから請求書を取得し、コンプライアンスチェックを実行して、例外をレビュー担当者に回す」といった処理です。ビジュアルエディターでは、ノード（Start、End、LLM、Condition Branch、Agent、Knowledge Retrieval、Connector、MCP、Human Intervention）を接続して、固定DAGを構築できます。
 
-**Runs, approvals and inputs.** A run belongs to whoever started it (for a trigger key or a schedule, the workflow's owner) and does not depend on the browser tab that started it: close the tab and it continues; reopen the workflow or its Run History to see where it is. A run that reaches a Human Intervention step, or a Connector step whose action requires confirmation, is stored as *waiting* (encrypted) and takes no server resources while it waits. Whoever may decide (the assignee of an approval step, otherwise the person the run belongs to) finds the request under Workflows → Approvals and approves or rejects it there. The run then continues after the step, or fails at it when the request is rejected or runs out of time, including when the server was restarted in between. Before it continues, the run is checked like a new run would be (accounts, quota, plan) and it takes a concurrent-run slot; what a confirmed connector action sends is exactly what the request showed. The Start step lists the workflow's inputs with a type (Text, Number, Boolean, JSON, List) and whether each is required; with its "Check inputs before a run starts" switch on, a run whose inputs do not fit is refused before any step runs, with an error naming the input. A required input must be given (or have a default); an optional input left empty is not passed to the steps, except a Text input, for which empty text is itself a value. A run that was executing when the server stopped is closed as failed and can be started again.
+**実行、承認、入力。** 実行は、それを開始したユーザー（トリガーキーまたはスケジュールによる実行の場合は、ワークフローの所有者）に属し、開始元のブラウザタブには依存しません。タブを閉じても実行は継続し、ワークフローまたはその実行履歴を再度開くと、現在の状態を確認できます。Human Interventionステップ、またはアクションに確認を必要とするConnectorステップに到達した実行は、*待機中*（暗号化済み）として保存され、待機中はサーバーリソースを消費しません。判断権限を持つユーザー（承認ステップの担当者、または実行の所属ユーザー）は、ワークフロー → 承認からリクエストを確認し、そこで承認または拒否できます。リクエストが拒否された場合、または時間切れになった場合（その間にサーバーが再起動された場合を含む）、実行はそのステップの後から継続するか、そのステップで失敗します。継続する前に、実行は新しい実行と同じように（アカウント、クォータ、プランについて）チェックされ、同時実行スロットを使用します。確認済みのConnectorアクションが送信する内容は、リクエストに表示された内容と完全に同じです。Startステップには、ワークフローの入力が型（Text、Number、Boolean、JSON、List）とともに一覧表示され、各入力が必須かどうかも示されます。「実行開始前に入力をチェック」スイッチをオンにすると、入力が適合しない実行は、どのステップも実行される前に拒否され、入力名を示すエラーが表示されます。必須入力には値を指定する（またはデフォルト値を設定する）必要があります。空のままの任意入力はステップに渡されません。ただし、Text入力の場合は、空のテキスト自体が値として扱われます。サーバー停止時に実行中だった実行は、失敗として終了し、再度開始できます。
 
-Workflows are an optional module, off by default. An administrator turns it on under Admin → Settings → Modules; until then the Workflows page, its APIs and triggers are unavailable.
+Workflowはオプションのモジュールであり、デフォルトでは無効になっています。管理者は管理者 → 設定 → モジュールで有効にできます。有効になるまで、ワークフローページ、そのAPI、トリガーは利用できません。
 
-The two paradigms compose in both directions. A Workflow can invoke an Agent at any step that needs flexible reasoning within an otherwise fixed pipeline. An Agent can run a Workflow mid-conversation through the `run_workflow` tool, which is offered for active workflows without a Human Intervention step that the user owns or has subscribed to; the run uses the chatting user's credentials and token quota.
+2つのパラダイムは、双方向に組み合わせることができます。Workflowは、固定されたパイプライン内で柔軟な推論が必要な任意のステップでAgentを呼び出せます。Agentは、`run_workflow` ツールを使って会話の途中でWorkflowを実行できます。このツールは、Human Interventionステップがなく、かつユーザーが所有またはサブスクライブしているアクティブなワークフローに対して提供されます。実行には、チャット中のユーザーの認証情報とトークンクォータが使用されます。
 
 <Tip>
-**When to choose which:** If you find yourself writing very specific, step-by-step instructions for an Agent, that process probably belongs in a Workflow. If the task requires judgment, exploration, or adapting to unexpected data, keep it as an Agent.
+**どちらを選ぶべきか：** Agentに非常に具体的な手順を一つずつ記述していることに気づいた場合、そのプロセスはおそらくWorkflowに適しています。タスクに判断、探索、または予期しないデータへの適応が必要な場合は、Agentとして維持してください。
 </Tip>

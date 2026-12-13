@@ -93,38 +93,38 @@ FIM One刻意不是iPaaS，这种区别不仅仅是表面的。iPaaS是字段级
 | 治理 | 外部附加组件 | 内置钩子 |
 | 分类（Gartner 2025） | iPaaS MQ（衰退中） | AI Agent Platform |
 
-## 4. Architecture Principles
+## 4. 架构原则
 
 <CardGroup cols={2}>
-  <Card title="Provider-Agnostic" icon="shuffle">
-    Any OpenAI-compatible LLM — OpenAI, Anthropic, DeepSeek, Qwen, local Ollama, Xinchuang-certified models. Model choice is a deployment variable, not an architectural commitment.
+  <Card title="与提供商无关" icon="shuffle">
+    任何兼容 OpenAI 的 LLM——OpenAI、Anthropic、DeepSeek、Qwen、本地 Ollama 以及通过信创认证的模型均可使用。模型选择是部署变量，而不是架构承诺。
   </Card>
-  <Card title="Protocol-First" icon="network-wired">
-    Every connector publishes a typed schema. The agent sees actions, parameters, and return types — never raw HTTP. OpenAPI, MCP, and direct database connections are first-class.
+  <Card title="协议优先" icon="network-wired">
+    每个连接器都会发布类型化架构。智能体可以看到操作、参数和返回类型，而不是原始 HTTP。OpenAPI、MCP 和直接数据库连接都是一等公民。
   </Card>
-  <Card title="Three Execution Engines" icon="sitemap">
-    **ReAct** for exploratory tasks, **DAG** for structured pipelines, **Workflow** (visual editor, 9 node types, an optional module) for deterministic human-designed pipelines. One agent core picks the engine per task.
+  <Card title="三种执行引擎" icon="sitemap">
+    **ReAct** 用于探索性任务，**DAG** 用于结构化流水线，**工作流**（可视化编辑器，包含 9 种节点类型的可选模块）用于确定性的人为设计流水线。一个智能体核心会根据任务选择执行引擎。
   </Card>
-  <Card title="Schema-First Tool Loading" icon="bolt">
-    Tool schemas are pre-seeded at ~30 tokens each; the agent expands on demand. Per-session prompt overhead drops ~80%, and the platform scales to **10,000+ APIs** without blowing the context window.
+  <Card title="架构优先的工具加载" icon="bolt">
+    工具架构会预先注入，每个约占 30 个 token；智能体按需展开。每个会话的提示词开销降低约 80%，平台可以扩展到 **10,000+ 个 API**，而不会超出上下文窗口。
   </Card>
-  <Card title="Hook-Governed" icon="shield-halved">
-    Every tool call passes through a configurable hook chain: audit, policy, human-in-the-loop approval. Hooks run outside the LLM loop — deterministic and auditable.
+  <Card title="钩子治理" icon="shield-halved">
+    每次工具调用都会经过可配置的钩子链：审计、策略以及人在环审批。钩子在 LLM 循环之外运行，具有确定性且可审计。
   </Card>
-  <Card title="Memory-Aware" icon="brain">
-    Short-term conversation, long-term knowledge base, and cross-session memory are first-class primitives, not bolt-ons.
+  <Card title="具备记忆感知能力" icon="brain">
+    短期对话、长期知识库和跨会话记忆都是一等原语，而不是后加的功能。
   </Card>
 </CardGroup>
 
-## 5. Three Delivery Modes — One Agent Core
+## 5. 三种交付模式——一个智能体核心
 
-The same planner, memory, and connector library power three distinct product shapes. The choice is a deployment decision, not a code fork.
+相同的规划器、记忆和连接器库支持三种截然不同的产品形态。选择哪种模式取决于部署决策，而不是代码分支。
 
-**Standalone** — a self-contained portal. The buyer wants a chat interface over a curated knowledge base, or a code sandbox, or a general assistant. No host system involved. Fits internal IT help desks, engineering productivity, customer-support KBs.
+**独立模式** —— 自包含的门户。买方需要在精选知识库之上提供聊天界面，或提供代码沙箱，或提供通用助手。不涉及主机系统。适用于内部IT帮助台、工程生产力和客户支持知识库。
 
-**Copilot** — the agent embedded inside an existing host system. Today the host UI calls the FIM One API; a drop-in iframe / widget embed, with the user's identity passed from the host, is planned. Fits Finance Copilot inside SAP Fiori, Sales Copilot inside Salesforce, DevOps Copilot inside an internal developer portal.
+**Copilot** —— 嵌入现有主机系统中的智能体。目前，主机UI调用FIM One API；后续计划支持即插即用的iframe／小组件嵌入，并从主机传递用户身份。适用于SAP Fiori中的Finance Copilot、Salesforce中的Sales Copilot，以及内部开发者门户中的DevOps Copilot。
 
-**Hub** — the central orchestration surface. Every connected system terminates here. Users ask cross-system questions; the agent plans and executes across systems. Fits "close out Q1 for all APAC entities", "find every customer who missed a renewal and draft outreach", "reconcile yesterday's payments between gateway and ledger".
+**Hub** —— 中央编排界面。所有已连接的系统都在此汇聚。用户可以提出跨系统问题，智能体则跨系统进行规划和执行。适用于“为所有APAC实体完成Q1结算”“找出所有错过续订的客户并起草外联消息”“核对网关与账本之间的昨日付款”等场景。
 
 ```mermaid
 flowchart LR
@@ -153,83 +153,83 @@ flowchart LR
   C --> Reports
 ```
 
-## 6. Connector Alignment Model
+## 6. 连接器对齐模型
 
-A connector is a typed action surface backed by an auth strategy. FIM One defines three auth tiers that cover the vast majority of enterprise systems.
+连接器是由身份验证策略支持的类型化操作界面。FIM One 定义了三种身份验证层级，覆盖绝大多数企业系统。
 
 <AccordionGroup>
-  <Accordion title="Tier 1 — Database Connectors">
-    Direct connection to a relational database. The agent writes SQL against the introspected schema; a connector is read-only by default, stays private to its owner, and columns marked as personal data come back masked. Native support for **Xinchuang-compliant databases — Dameng (DM8), KingbaseES, HighGo** — alongside PostgreSQL and MySQL. Central/state-owned and regulated customers pass compliance procurement day-one.
+  <Accordion title="第 1 层——数据库连接器">
+    直接连接关系型数据库。智能体根据内省后的架构编写 SQL；连接器默认只读，仅对其所有者保持私有，标记为个人数据的列返回时会进行掩码处理。原生支持 **符合 Xinchuang 要求的数据库——Dameng（DM8）、KingbaseES、HighGo**，以及 PostgreSQL 和 MySQL。中央企业、国有企业和受监管客户从第一天起即可通过合规采购。
   </Accordion>
-  <Accordion title="Tier 2 — OpenAPI Connectors (User-Key)">
-    Any REST API with an OpenAPI specification. The agent reads the spec, selects the endpoint, and calls it with the logged-in user's key. Covers modern SaaS (Slack, Linear, GitHub) and well-documented internal APIs.
+  <Accordion title="第 2 层——OpenAPI 连接器（用户密钥）">
+    任何具有 OpenAPI 规范的 REST API。智能体读取规范，选择端点，并使用已登录用户的密钥进行调用。覆盖现代 SaaS（Slack、Linear、GitHub）以及文档完善的内部 API。
   </Accordion>
-  <Accordion title="Tier 3 — Login-Ticket / Legacy Connectors (planned)">
-    For systems — particularly common in the Chinese market — that authenticate via a login-ticket service rather than OAuth2. The connector will manage the ticket lifecycle (acquire, refresh, invalidate) and present a normal typed surface upward. Not shipped yet: today API connectors authenticate with a bearer token, an API key, or basic auth.
+  <Accordion title="第 3 层——登录票据／旧系统连接器（计划中）">
+    面向通过登录票据服务而非 OAuth2 进行身份验证的系统——这类系统在中国市场尤其常见。连接器将管理票据生命周期（获取、刷新、失效），并向上层提供标准的类型化界面。尚未发布：目前 API 连接器使用 bearer token、API key 或基本身份验证进行身份验证。
   </Accordion>
 </AccordionGroup>
 
-Each connector also declares a **Channel/Integration duality**: the same underlying system can appear both as a *channel* (notification sink, approval surface) and as an *integration* (data source, action target). Feishu is both a notification channel and a group-chat data source; DingTalk and WeCom follow the same pattern.
+每个连接器还会声明 **Channel/Integration 二元性**：同一个底层系统既可以作为*通道*（通知接收端、审批界面），也可以作为*集成*（数据源、操作目标）出现。Feishu既是通知通道，也是群聊数据源；DingTalk和WeCom遵循相同模式。
 
-## 7. Trustworthy Enterprise AI — Three Pillars
+## 7. 可信企业级 AI——三大支柱
 
-Enterprise AI fails in production not because the model is wrong but because the organization cannot prove it is right. FIM One treats trust as architecture, expressed in three pillars.
+企业级 AI 在生产环境中失败，并不是因为模型错误，而是因为组织无法证明模型是正确的。FIM One 将信任视为架构，并通过三大支柱加以体现。
 
 <CardGroup cols={3}>
-  <Card title="Every Conclusion Is Cited" icon="paperclip">
-    RAG retrieval + citation chain lets the agent reference a specific paragraph in a specific document for every claim. Conclusions are traceable and auditable. No black-box output.
+  <Card title="每个结论都有引用" icon="paperclip">
+    RAG检索+引用链让智能体能够针对每条声明，引用特定文档中的特定段落。结论可追溯、可审计，不存在黑箱输出。
   </Card>
-  <Card title="Sensitive Actions Are Confirmed" icon="hand">
-    Actions marked as requiring confirmation (or every tool call, when an agent is set to confirm all) pause before execution, waiting for a human approval — inline in the portal or out-of-band via a Feishu approval group. The hook chain is an architectural constraint, not a policy suggestion. It cannot be bypassed.
+  <Card title="敏感操作需要确认" icon="hand">
+    标记为需要确认的操作（或者在智能体设置为确认所有工具调用时的每个工具调用）会在执行前暂停，等待人工审批——审批可以直接在门户内完成，也可以通过 Feishu 审批群以带外方式完成。钩子链是架构约束，而非策略建议，无法绕过。
   </Card>
-  <Card title="Every Release Is Measured" icon="chart-bar">
-    Dataset-driven evaluation quantifies quality before each release. Every iteration is measurable; enterprise procurement gets evidence, not promises.
+  <Card title="每个版本都经过度量" icon="chart-bar">
+    基于数据集的评估会在每次发布前量化质量。每次迭代都可度量；企业采购获得的是证据，而不是承诺。
   </Card>
 </CardGroup>
 
-Supporting this, every agent run emits a structured trace: plan, tool calls, arguments, observations, approvals, final answer. Traces are the unit of audit. Credentials use Fernet encryption (AES-128-CBC + HMAC-SHA256). Full audit logs are stored and exportable.
+作为支撑，每次智能体运行都会生成结构化跟踪记录：计划、工具调用、参数、观察结果、审批和最终答案。跟踪记录是审计的基本单元。凭据使用 Fernet 加密（AES-128-CBC + HMAC-SHA256）。完整的审计日志会被存储并支持导出。
 
-When an operator rejects a tool call, the agent stops — it does not paraphrase and retry. Rejection is a policy decision, not an error to recover from.
+当操作员拒绝工具调用时，智能体会停止，而不会改述请求后重试。拒绝是一项策略决策，而不是需要恢复的错误。
 
-## 8. Deployment and Business Model
+## 8. 部署与商业模式
 
-FIM One ships with public source under the FIM One Source Available License (FIM-SAL) — source-available, not OSI-approved open source — with three deployment shapes and three edition tiers.
+FIM One 随附基于 FIM One Source Available License（FIM-SAL）的公开源代码——可获取源代码，但并非经 OSI 认可的开源软件——提供三种部署形态和三个版本层级。
 
 <CardGroup cols={3}>
   <Card title="Community" icon="code">
-    Free forever. Self-hosted. For developers and evaluation teams.
+    永久免费。自行托管。面向开发者和评估团队。
   </Card>
   <Card title="Cloud" icon="cloud">
-    FIM.AI-hosted on cloud.fim.ai. Per-user + per-connector subscription. Singapore entity handles overseas contracts.
+    由 FIM.AI 托管于 cloud.fim.ai。按用户+连接器订阅收费。由新加坡实体负责海外合同。
   </Card>
   <Card title="Enterprise" icon="briefcase">
-    Private deployment, custom pricing, compliance tooling, dedicated technical support. For large enterprises and government/state-owned customers.
+    私有部署、定制定价、合规工具和专属技术支持。面向大型企业以及政府和国有企业客户。
   </Card>
 </CardGroup>
 
-The backend is ~106,000 lines of Python across 440+ modules, with 230+ test files and built-in support for 6 UI languages. Source is publicly available under FIM-SAL — enterprises can audit security themselves. The dominant runtime cost is LLM tokens, not infrastructure; provider-agnosticism means you benefit as the frontier pushes prices down, without migration.
+后端包含约 106,000 行 Python 代码，分布在 440 多个模块中，并配有 230 多个测试文件和对 6 种 UI 语言的内置支持。源代码依据 FIM-SAL 公开提供——企业可以自行审计安全性。运行时成本主要来自 LLM token，而非基础设施；提供商无关性意味着，随着前沿模型推动价格下降，您无需迁移即可从中受益。
 
-## 9. Delivery Path
+## 9. 交付路径
 
-Production deployment follows a three-step path that keeps risk bounded and time-to-value short.
+生产部署遵循三步路径，在控制风险的同时缩短价值实现时间。
 
-| Step | Timeline | What happens |
+| 步骤 | 时间线 | 具体内容 |
 |---|---|---|
-| **1. PoC** | 2 weeks | 1–2 representative scenarios (finance audit, contract review, data reporting), end-to-end on real data. First version in 7 days, validation report in 14. |
-| **2. Pilot** | 1–2 months | Private deployment to your servers. First 3–5 connectors (ERP / OA / Feishu / DingTalk / database). One business line covered. Audit and approval baselines established. |
-| **3. Scale** | 3–6 months | Expansion to more business lines and connectors. Industry Skill packs accumulated. Internal administrators trained. Operations runbook and SLA delivered. |
+| **1. PoC** | 2周 | 针对1–2个代表性场景（财务审计、合同审查、数据报告），基于真实数据完成端到端验证。7天内交付首个版本，14天内提供验证报告。 |
+| **2. 试点** | 1–2个月 | 私有化部署到您的服务器。接入前3–5个连接器（ERP／OA／Feishu／DingTalk／数据库）。覆盖一条业务线，建立审计和审批基线。 |
+| **3. 规模化** | 3–6个月 | 扩展到更多业务线和连接器。积累行业技能包。培训内部管理员，交付运维手册和SLA。 |
 
-Eight pre-built Solution templates cover common scenarios: financial audit, contract review, data reporting, IT operations, HR onboarding, sales proposals, content creation, and meeting summaries.
+8个预构建的解决方案模板覆盖常见场景：财务审计、合同审查、数据报告、IT运维、HR入职、销售提案、内容创作和会议摘要。
 
-## 10. Where This Goes
+## 10. 未来走向
 
-**Near-term — connector depth.** Tier-3 legacy connectors for the Chinese market, deeper Xinchuang certification, and an AI Builder that turns an OpenAPI spec or a database schema screenshot into a working connector in minutes.
+**近期——连接器深度。** 面向中国市场的第三级旧版连接器、更深入的信创认证，以及一个能将 OpenAPI 规范或数据库架构截图在几分钟内转换为可用连接器的 AI Builder。
 
-**Near-term — governance depth.** Richer RBAC, four-tier connector permissions, independent IdP, SSO by default, SOC 2 and ISO 27001 posture.
+**近期——治理深度。** 更完善的 RBAC、四级连接器权限、独立身份提供商、默认启用 SSO，以及符合 SOC 2 和 ISO 27001 要求的安全态势。
 
-**Mid-term — ecosystem.** Cloud SaaS, a Connector Marketplace, and industry Solution packs — the infrastructure layer that third parties build on top of.
+**中期——生态系统。** 云端 SaaS、连接器市场和行业解决方案包——这是第三方构建于其上的基础设施层。
 
-The longer-term bet is that the shape of enterprise AI will look far more like a cross-system agent platform than a CLI. Knowledge workers will not install ten AI assistants; they will ask their company's agent platform, and the platform will know how to reach whatever system holds the answer — global SaaS, the China enterprise stack, or anything in between. FIM One is building that platform.
+更长期的判断是，企业 AI 的形态将更像一个跨系统智能体平台，而不是 CLI。知识工作者不会安装十个 AI 助手；他们会向公司的智能体平台提出请求，而平台将知道如何访问任何存有答案的系统——全球 SaaS、中国企业技术栈，或介于两者之间的任何系统。FIM One 正在构建这样的平台。
 
 ## 11. 附录——深入了解
 

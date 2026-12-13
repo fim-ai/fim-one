@@ -1,20 +1,20 @@
 ---
-title: "Market"
+title: "Markt"
 icon: "store"
-description: "Discover, subscribe to, and publish Solutions and Components across your organization and the global community."
+description: "Entdecke, abonniere und veröffentliche Lösungen und Komponenten in deiner Organisation und in der globalen Community."
 ---
 
-The Market is FIM One's built-in resource marketplace. It organizes shared resources into two tiers:
+Der Markt ist der integrierte Ressourcenmarktplatz von FIM One. Er organisiert gemeinsam genutzte Ressourcen in zwei Ebenen:
 
-- **Solutions** -- high-level resources that deliver end-to-end capabilities: Agents, Skills, and Workflows.
-- **Components** -- building blocks that Solutions depend on: Connectors and MCP Servers.
+- **Lösungen** -- übergeordnete Ressourcen, die durchgängige Funktionen bereitstellen: Agenten, Skills und Workflows.
+- **Komponenten** -- Bausteine, von denen Lösungen abhängig sind: Konnektoren und MCP-Server.
 
-Skills and Workflows are optional modules, off by default. They appear in the Market only after an administrator enables them under Admin → Settings → Modules.
+Skills und Workflows sind optionale Module, die standardmäßig deaktiviert sind. Sie erscheinen erst im Markt, nachdem ein Administrator sie unter Admin → Einstellungen → Module aktiviert hat.
 
-You browse by scope (your Organization or the Global Market), find what you need, subscribe, and start using it -- all without leaving FIM One.
+Du kannst nach Bereich suchen (deine Organisation oder der globale Markt), die benötigten Ressourcen finden, abonnieren und sofort verwenden -- alles, ohne FIM One zu verlassen.
 
 <Info>
-The Market uses a **pull model**: resources are discovered by browsing and explicitly subscribed to. There is no auto-join or push mechanism -- you choose what to install, and you can filter by scope at any time.
+Der Markt verwendet ein **Pull-Modell**: Ressourcen werden durch das Durchsuchen des Marktes entdeckt und ausdrücklich abonniert. Es gibt keinen automatischen Beitritt und keinen Push-Mechanismus -- du entscheidest, was installiert werden soll, und kannst jederzeit nach Bereich filtern.
 </Info>
 
 ## Was kann ich hier finden?
@@ -29,27 +29,27 @@ Lösungen sind vollständige, einsatzbereite Funktionen, die Sie abonnieren und 
 | **Skill** | Lösung | Ein globales SOP, das in System-Prompts eingefügt wird und Agenten orchestrieren kann |
 | **Workflow** | Lösung | Ein DAG-Automatisierungsfluss für geplante oder ausgelöste Ausführung |
 
-### Components
+### Komponenten
 
-Components are the integrations and tool services that Solutions are built from.
+Komponenten sind die Integrationen und Tool-Dienste, aus denen Solutions erstellt werden.
 
-| Resource | Category | What you get |
+| Ressource | Kategorie | Was du erhältst |
 |---|---|---|
-| **Connector** | Component | API integration available as agent tools (database connectors cannot be published) |
-| **MCP Server** | Component | Third-party tool service loaded into sessions |
+| **Connector** | Komponente | Als Agent-Tools verfügbare API-Integration (Datenbank-Connectoren können nicht veröffentlicht werden) |
+| **MCP Server** | Komponente | Dienst eines Drittanbieters, der in Sitzungen geladen wird |
 
 <Tip>
-Knowledge Bases never appear in the Market and are never subscribed. An Agent that uses a KB delegates its owner's content at run time, so subscribing to the Agent is all you need.
+Wissensdatenbanken erscheinen nie im Market und werden nie abonniert. Ein Agent, der eine KB verwendet, delegiert die Inhalte seines Besitzers zur Laufzeit. Daher musst du nur den Agent abonnieren.
 </Tip>
 
-## Scope
+## Umfang
 
-The Market has a scope selector at the top of the page. The UI and subscription flow are identical in both scopes -- only the visibility of resources changes.
+Der Market verfügt oben auf der Seite über eine Bereichsauswahl. Die Benutzeroberfläche und der Abonnementprozess sind in beiden Bereichen identisch – nur die Sichtbarkeit der Ressourcen ändert sich.
 
-- **Organization** -- resources shared within your team or company. Publishing here does not require review unless the organization has turned review on for that resource type.
-- **Global Market** -- resources from the entire FIM One community. Publishing here requires admin approval.
+- **Organisation** – Ressourcen, die innerhalb deines Teams oder Unternehmens geteilt werden. Das Veröffentlichen hier erfordert keine Prüfung, es sei denn, die Organisation hat die Prüfung für diesen Ressourcentyp aktiviert.
+- **Global Market** – Ressourcen aus der gesamten FIM One-Community. Das Veröffentlichen hier erfordert die Genehmigung durch einen Administrator.
 
-Switch between scopes at any time to explore what is available.
+Wechsle jederzeit zwischen den Bereichen, um zu erkunden, was verfügbar ist.
 
 ## Wie abonniere ich?
 
@@ -67,9 +67,9 @@ Wenn eine Lösung von Komponenten abhängt (z. B. ein Agent, der bestimmte Conne
 
 Abonnements sind sofort wirksam – keine Genehmigung des Herausgebers erforderlich. Sie können das Abonnement jederzeit kündigen, um die Ressource aus Ihrem Arbeitsbereich zu entfernen.
 
-## How Do I Publish?
+## Wie veröffentliche ich?
 
-Any resource owner can publish to make their resource discoverable. Publishing can target either your Organization or the Global Market.
+Jeder Ressourceninhaber kann seine Ressource veröffentlichen, damit sie auffindbar wird. Die Veröffentlichung kann entweder für Ihre Organisation oder den globalen Markt erfolgen.
 
 ```mermaid
 flowchart LR
@@ -79,25 +79,25 @@ flowchart LR
     R -->|"Approved"| V["Visible in Market"]
 ```
 
-| Target | Who can see it | Review required? |
+| Ziel | Wer kann die Ressource sehen? | Überprüfung erforderlich? |
 |---|---|---|
-| **Organization** | All members of your org | No by default; an org can require review per resource type |
-| **Global Market** | All authenticated users | Yes -- admin approval required |
+| **Organisation** | Alle Mitglieder Ihrer Organisation | Standardmäßig nein; eine Organisation kann für jeden Ressourcentyp eine Überprüfung verlangen |
+| **Globaler Markt** | Alle authentifizierten Benutzer | Ja – die Genehmigung durch einen Administrator ist erforderlich |
 
-Publishing to the Global Market always goes through a review gate. Admins can approve, reject (with a note), or leave the resource pending. Rejected resources can be revised and resubmitted.
+Die Veröffentlichung auf dem globalen Markt durchläuft immer einen Prüfprozess. Administratoren können die Ressource genehmigen, mit einer Notiz ablehnen oder ausstehend lassen. Abgelehnte Ressourcen können überarbeitet und erneut eingereicht werden.
 
-## What About Credentials?
+## Was ist mit Zugangsdaten?
 
-When you subscribe to a resource that requires credentials (API keys, OAuth tokens), the onboarding wizard collects them during subscription. Credentials are stored securely and scoped to your account -- no one else can see them.
+Wenn Sie eine Ressource abonnieren, für die Zugangsdaten erforderlich sind (API-Schlüssel, OAuth-Tokens), erfasst der Einrichtungsassistent diese während des Abonnements. Zugangsdaten werden sicher gespeichert und sind auf Ihr Konto beschränkt – niemand sonst kann sie sehen.
 
-You can update or rotate credentials at any time from the resource's settings page.
+Sie können Zugangsdaten jederzeit auf der Einstellungsseite der Ressource aktualisieren oder rotieren.
 
-## How It Integrates
+## Integration
 
-Under the hood, the Market is implemented as a **shadow organization** -- an invisible system org that holds no members. Resources published to the Global Market are set to `visibility: "org"` within this shadow org, which allows the existing visibility system to include them naturally.
+Unter der Haube ist der Market als **Schattenorganisation** implementiert – eine unsichtbare Systemorganisation, die keine Mitglieder enthält. Ressourcen, die im Global Market veröffentlicht werden, erhalten innerhalb dieser Schattenorganisation `visibility: "org"`, sodass sie vom bestehenden Sichtbarkeitssystem automatisch berücksichtigt werden.
 
-This means the Market requires **zero special-case code** in the tool assembly pipeline. The same visibility filter (own, or subscribed and still shared) that loads personal and org resources also loads Market resources. When you subscribe, a subscription record is created, and the resource appears in your visibility filter automatically.
+Das bedeutet, dass der Market **keinen Sonderfallcode** in der Pipeline zur Tool-Zusammenstellung benötigt. Derselbe Sichtbarkeitsfilter (eigene oder abonnierte und weiterhin geteilte Ressourcen), der persönliche Ressourcen und Organisationsressourcen lädt, lädt auch Market-Ressourcen. Wenn Sie ein Abonnement abschließen, wird ein Abonnementdatensatz erstellt, und die Ressource erscheint automatisch in Ihrem Sichtbarkeitsfilter.
 
-For Solutions that bundle dependencies (e.g., an Agent with bound Connectors and Knowledge Bases), the subscription process resolves and provisions those dependencies so everything works out of the box.
+Bei Lösungen, die Abhängigkeiten bündeln (z. B. einen Agent mit gebundenen Connectors und Wissensdatenbanken), löst der Abonnementprozess diese Abhängigkeiten auf und stellt sie bereit, sodass alles sofort einsatzbereit ist.
 
-For technical details on how the visibility filter works across all resource types, see [Agent & Resource Discovery -- Visibility Model](/architecture/agent-discovery#visibility-model).
+Technische Details zur Funktionsweise des Sichtbarkeitsfilters für alle Ressourcentypen finden Sie unter [Erkennung von Agents und Ressourcen – Sichtbarkeitsmodell](/architecture/agent-discovery#visibility-model).

@@ -6,34 +6,32 @@ description: "在不安全的输入或输出到达智能体或用户之前，检
 
 内容护栏是FIM One中第三层、**以内容为中心**的安全层。它们有意与现有的工具权限闸门（`core/hooks/*`）和`core/security/*`中的凭证/SSRF保护正交——护栏检查的是*正在说什么*，而不是*正在执行什么*。
 
-## The three layers
+## 三层防护
 
-| Layer        | Owner                          | What it gates                              |
+| 层级        | 所有者                          | 防护内容                              |
 | ------------ | ------------------------------ | ------------------------------------------ |
-| Permission   | `core/hooks/*`                 | Whether a specific tool call may execute   |
-| Security     | `core/security/*`              | Credentials, SSRF, MCP authentication      |
-| **Guardrail** | `core/agent/guardrail.py`     | Content of user input and model output     |
+| 权限   | `core/hooks/*`                 | 是否允许执行特定的工具调用   |
+| 安全     | `core/security/*`              | 凭据、SSRF、MCP 身份验证      |
+| **防护栏** | `core/agent/guardrail.py`     | 用户输入和模型输出的内容     |
 
-A turn passes through all three independently:
+一个回合会独立经过这三层：
 
-* Input guardrails run **before any LLM call**, so a tripwire aborts the
-  turn without spending tokens.
-* The permission gate runs **after** the model decides which tool to invoke.
-* Security checks run **inside** each connector / provider integration.
-* Output guardrails run **after** the agent has produced its final answer.
-  When the answer is streamed token by token, the check runs once the
-  stream completes, so text may already be on screen when the tripwire
-  fires.
+* 输入防护栏会在**任何 LLM 调用之前**运行，因此触发器一旦触发，就会中止该回合，而不会消耗 token。
+* 权限闸门会在模型决定调用哪个工具之后运行。
+* 安全检查会在每个连接器／提供商集成内部运行。
+* 输出防护栏会在智能体生成最终答案之后运行。当答案按 token 逐个流式传输时，检查会在流传输完成后运行，因此触发器触发时，文本可能已经显示在屏幕上。
 
-## Built-in guardrails
+重要提示：`<!--CODE_BLOCK_N-->` 占位符代表预提取的代码块。请完全按原样保留每个占位符。不要翻译、修改或移除它们。
 
-| Name           | Side    | Behaviour |
+## 内置防护措施
+
+| 名称           | 侧       | 行为           |
 | -------------- | ------- | --------- |
-| `jailbreak`    | input   | Regex-based detector for known prompt-override phrases ("ignore previous instructions", DAN, developer-mode, etc.). Enabled by default. |
-| `max_length`   | output  | Tripwires when the agent answer exceeds `FIM_GUARDRAIL_MAX_OUTPUT_CHARS` (default 50 000 chars). Disabled by default. |
+| `jailbreak`    | 输入   | 基于正则表达式的检测器，用于检测已知的提示词覆盖短语（“忽略之前的指令”、DAN、开发者模式等）。默认启用。 |
+| `max_length`   | 输出   | 当智能体回答超过 `FIM_GUARDRAIL_MAX_OUTPUT_CHARS`（默认 50 000 个字符）时触发。默认禁用。 |
 
-When a tripwire fires, the chat stream emits a structured
-`guardrail_tripwired` Server-Sent Event:
+当触发闸门时，聊天流会发出结构化的
+`guardrail_tripwired` Server-Sent Event：
 
 ```json
 {
@@ -48,7 +46,7 @@ When a tripwire fires, the chat stream emits a structured
 }
 ```
 
-The frontend renders this as a "blocked" notice instead of a generic error.
+前端会将其渲染为“已阻止”提示，而不是通用错误。
 
 ## 配置
 

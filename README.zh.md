@@ -25,17 +25,19 @@ https://github.com/user-attachments/assets/8a0e1136-ffbc-4950-86bd-b2f8884214af
 
 ---
 
-## Overview
+重要：`<!--CODE_BLOCK_N-->` 占位符表示预先提取的代码块。请完整保留每个占位符。请勿翻译、修改或删除它们。
 
-Global enterprises run a sprawl of systems that don't talk to each other — ERP, CRM, OA, HR, finance, databases, IM platforms across regions. FIM One is the **all-in-one agent platform** that wires every system you already run into one agent core — global SaaS on one side, the full China stack (Feishu, WeCom, DingTalk, DM, Kingbase, etc.) on the other. One brain. Every system. Global SaaS × China Stack.
+## 概览
 
-| Mode           | What it is                                              | Access                  |
+全球企业运行着大量彼此无法通信的系统——ERP、CRM、OA、HR、财务系统、数据库，以及分布于各个地区的 IM 平台。FIM One 是**一体化智能体平台**，可将你现有的所有系统接入同一个智能体核心——一端是全球 SaaS，另一端是完整的中国技术栈（Feishu、WeCom、DingTalk、DM、Kingbase 等）。一个大脑。每个系统。全球 SaaS × 中国技术栈。
+
+| 模式 | 说明 | 访问方式 |
 | -------------- | ------------------------------------------------------- | ----------------------- |
-| **Standalone** | General-purpose AI assistant — search, code, KB         | Portal                  |
-| **Copilot**    | AI embedded in a host system's UI                       | API (embed planned)     |
-| **Hub**        | Central AI orchestration across all connected systems   | Portal / API            |
+| **独立模式** | 通用 AI 助手——搜索、代码、知识库 | 门户 |
+| **Copilot** | 嵌入宿主系统 UI 的 AI | API（计划支持嵌入） |
+| **中枢** | 跨所有已连接系统的中央 AI 编排 | 门户 / API |
 
-```mermaid
+````mermaid
 graph LR
     ERP <--> Hub["🧠 FIM One Agent Core"]
     Database <--> Hub
@@ -43,7 +45,7 @@ graph LR
     Hub <--> CRM
     Hub <--> OA
     Hub <--> API[Custom API]
-```
+````
 
 ### 截图
 
@@ -124,47 +126,47 @@ cd frontend && pnpm install && cd ..
 - **数据库连接器** —— PostgreSQL、MySQL，以及全球大多数平台无法连接的中国常见企业数据库（DM、KingbaseES、HighGo）。支持模式内省和 AI 驱动的注释。
 - **三种构建方式** —— 导入 OpenAPI 规范、使用 AI 聊天构建器，或直接连接 MCP 服务器。
 
-#### Planning & Execution
-- **Dynamic DAG planning** — LLM decomposes goals into dependency graphs at runtime. No hard-coded workflows.
-- **Concurrent execution** — Independent steps run in parallel via asyncio; auto re-plan up to 3 rounds in total (the first plan plus 2 re-plans).
-- **ReAct agent** — Structured reasoning-and-acting loop with automatic error recovery.
-- **Agent harness** — Production-grade execution environment: ContextGuard for 5-layer token-budget management, progressive-disclosure meta-tools to keep the tool surface tractable, and self-reflection loops to counter goal drift.
-- **Hook System** — Deterministic enforcement that runs outside the LLM loop. First shipped: `ApprovalGateHook` gates sensitive tool calls behind a human approval card in the chat or in a Feishu group. Extensible to audit logging, read-only-mode guards, and rate limits (v0.9).
-- **Content guardrails** — Three-layer safety: tool-permission hooks (actions), credential / SSRF / MCP-auth checks (protocols), and content guardrails (input/output text). Default jailbreak-phrase detector aborts the turn before the LLM is invoked, saving tokens and surfacing a clear blocked notice in chat. Output guardrails optional via `FIM_GUARDRAILS_OUTPUT`.
-- **Auto-routing** — Auto mode classifies each query and routes it to ReAct or DAG. Selectable per agent and per message; the default is ReAct.
-- **Extended thinking** — Chain-of-thought for OpenAI o-series, Gemini 2.5+, Claude.
-- **Prompt-cache observability** — Anthropic prompt-cache `read/create` token counts captured per turn, surfaced in the chat `done` payload and logged so operators can verify cache hits and detect relay stations that don't honor the discount.
+#### 规划与执行
+- **动态DAG规划** —— LLM在运行时将目标分解为依赖图。不使用硬编码工作流。
+- **并发执行** —— 独立步骤通过asyncio并行运行；总共最多自动重新规划3轮（首次规划加2次重新规划）。
+- **ReAct智能体** —— 采用结构化的推理与行动循环，并支持自动错误恢复。
+- **智能体运行框架** —— 生产级执行环境：使用ContextGuard进行5层token预算管理，使用渐进式披露元工具控制工具表面的复杂度，并通过自我反思循环应对目标漂移。
+- **钩子系统** —— 在LLM循环之外运行的确定性强制机制。首个已发布的钩子是`ApprovalGateHook`，它会要求敏感工具调用先通过聊天中的人工审批卡片或Feishu群中的审批。可扩展用于审计日志、只读模式防护和速率限制（v0.9）。
+- **内容防护** —— 三层安全机制：工具权限钩子（操作）、凭据／SSRF／MCP身份验证检查（协议），以及内容防护（输入／输出文本）。默认的越狱短语检测器会在调用LLM前中止本轮请求，从而节省token，并在聊天中显示清晰的拦截通知。可通过`FIM_GUARDRAILS_OUTPUT`选择启用输出防护。
+- **自动路由** —— 自动模式会对每个查询进行分类，并将其路由至ReAct或DAG。可按智能体和消息分别选择；默认使用ReAct。
+- **扩展思考** —— 支持OpenAI o系列、Gemini 2.5+和Claude的思维链。
+- **提示词缓存可观测性** —— 按轮次捕获Anthropic提示词缓存的`read/create` token计数，在聊天的`done`负载中提供并记录，以便运营人员验证缓存命中情况，并检测未遵守折扣的中继站。
 
-#### Workflow & Tools
-- **Visual workflow editor** — 9 node types, drag-and-drop canvas (React Flow v12), import/export as JSON. Optional module, off by default; an admin enables it under Admin → Settings → Modules.
-- **Smart file handling** — Uploaded files auto-inlined into context (small) or readable on-demand via `read_uploaded_file` tool. Intelligent document processing: PDFs, DOCX, and PPTX files get vision-aware processing with embedded image extraction when the model supports vision. Smart PDF mode extracts text from text-rich pages and renders scanned pages as images.
-- **Universal document conversion** — Built-in `convert_to_markdown` tool turns PDF / Word / Excel / PowerPoint / HTML / images / audio / Outlook `.msg` / EPUB / YouTube transcripts into clean Markdown via Microsoft MarkItDown. Vision-capable LLMs OCR embedded images and scanned pages — works with Claude, Gemini, Bedrock, and any LiteLLM-supported provider, no per-provider adapter code.
-- **Pluggable tools** — Python, Node.js, shell exec with optional Docker sandbox (`CODE_EXEC_BACKEND=docker`).
-- **V4A patch editing** — Beyond `find_replace`, agents can apply line-hunk patches with fuzzy whitespace matching via `file_ops.apply_patch` — robust to multi-line edits where exact-substring match would be brittle.
-- **Full RAG pipeline** — Jina embedding + LanceDB + hybrid retrieval + reranker + inline `[N]` citations. Vision-aware ingestion routes scanned PDFs and Office embedded images through the workspace's default vision LLM for OCR.
-- **Tool artifacts** — Rich outputs (HTML previews, files) rendered in-chat.
+#### 工作流与工具
+- **可视化工作流编辑器** —— 支持9种节点类型、拖放式画布（React Flow v12），并可导入/导出为 JSON。可选模块，默认关闭；管理员可在管理员 → 设置 → 模块中启用。
+- **智能文件处理** —— 上传的文件会自动内联到上下文中（小型文件），或通过 `read_uploaded_file` 工具按需读取。智能文档处理：当模型支持视觉能力时，PDF、DOCX 和 PPTX 文件会进行视觉感知处理，并提取其中的嵌入图像。智能 PDF 模式会从文本丰富的页面中提取文本，并将扫描页面渲染为图像。
+- **通用文档转换** —— 内置 `convert_to_markdown` 工具通过 Microsoft MarkItDown，将 PDF / Word / Excel / PowerPoint / HTML / 图像 / 音频 / Outlook `.msg` / EPUB / YouTube 字幕转换为整洁的 Markdown。支持视觉能力的 LLM 可对嵌入图像和扫描页面执行 OCR——兼容 Claude、Gemini、Bedrock 以及任何 LiteLLM 支持的提供商，无需为每个提供商编写适配器代码。
+- **可插拔工具** —— 支持 Python、Node.js 和 shell 执行，并可选用 Docker 沙箱（`CODE_EXEC_BACKEND=docker`）。
+- **V4A 补丁编辑** —— 除了 `find_replace` 外，智能体还可以通过 `file_ops.apply_patch` 应用支持模糊空白匹配的行块补丁——对于多行编辑更加稳健，因为这类编辑使用精确子字符串匹配时容易失败。
+- **完整的 RAG 管道** —— Jina 嵌入 + LanceDB + 混合检索 + 重排器 + 内联 `[N]` 引用。具备视觉感知能力的数据摄取流程会将扫描 PDF 和 Office 嵌入图像交由工作区的默认视觉 LLM 执行 OCR。
+- **工具产物** —— 丰富的输出（HTML 预览、文件）会直接在聊天中渲染。
 
-#### Messaging Channels (v0.8)
-- **Org-scoped IM bridge** — `BaseChannel` abstraction for outbound messaging across Slack, Microsoft Teams, Discord, Feishu (Lark), WeCom, and DingTalk. First shipping implementation is Feishu; Slack / Teams / WeCom / Email are planned.
-- **Fernet-encrypted credentials** — App secrets and encrypt keys encrypted at rest; every inbound callback signature-verified.
-- **Interactive approval cards** — Channel-native `GateHook` (Feishu today, Slack/Teams next) posts an Approve / Reject card to your group when a sensitive tool call fires; the tool blocks until a group member taps a verdict. Human-in-the-loop approval without a custom workflow engine.
-- **Configurable approval routing per agent** — Three modes (Auto / Inline only / Channel only) with an approver-scope selector (initiator / agent owner / any org member). One audit path stamps `approver_user_id` and `decided_at` whether the verdict came from chat or from the channel. Auto mode falls back to inline if no channel is linked, so agents always get a real approval UX.
-- **Task-completion notifications** — Long-running ReAct or DAG agents can push a summary card to the org's channel when work finishes. Configurable per-agent in Settings → Agent → Notifications.
-- **Browse-and-pick UI** — No copying raw channel IDs from the vendor console; the portal calls the IM platform's API and shows a group picker.
+#### 消息通道（v0.8）
+- **组织级 IM 桥接** —— 使用 `BaseChannel` 抽象，为 Slack、Microsoft Teams、Discord、Feishu（Lark）、WeCom 和 DingTalk 提供跨平台出站消息能力。首个上线实现为 Feishu；Slack / Teams / WeCom / 电子邮件计划后续支持。
+- **Fernet 加密凭据** —— 应用密钥和加密密钥在静态存储时均经过加密；每个入站回调都会进行签名验证。
+- **交互式审批卡片** —— 通道原生的 `GateHook`（当前支持 Feishu，接下来支持 Slack/Teams）会在敏感工具调用触发时向你的群组发送“审批 / 拒绝”卡片；在群组成员点击作出决定前，工具调用会保持阻塞。无需自定义工作流引擎即可实现人在回路中的审批。
+- **按智能体配置审批路由** —— 提供三种模式（自动 / 仅内联 / 仅通道）以及审批人范围选择器（发起者 / 智能体所有者 / 任意组织成员）。无论结果来自聊天还是通道，统一的审计路径都会记录 `approver_user_id` 和 `decided_at`。如果未关联通道，自动模式会回退到内联审批，确保智能体始终获得真实的审批体验。
+- **任务完成通知** —— 长时间运行的 ReAct 或 DAG 智能体可以在工作完成时向组织的通道推送摘要卡片。可在设置 → 智能体 → 通知中按智能体进行配置。
+- **浏览并选择界面** —— 无需再从供应商控制台复制原始通道 ID；门户会调用 IM 平台的 API，并显示群组选择器。
 
-#### Platform
-- **Multi-tenant** — JWT auth, org isolation, admin panel with usage analytics and connector metrics. Multi-worker support via `WORKERS=N` with a Redis interrupt broker for cross-worker relay.
-- **Marketplace** — Publish and subscribe to agents, API connectors and MCP servers, plus skills and workflows when those modules are enabled. Knowledge bases and database connectors stay private to their owner.
-- **Global skills (SOPs)** — Reusable operating procedures loaded for every user; progressive mode cuts tokens ~80%. Optional module, off by default.
-- **Stripe billing & per-user quotas** — Optional Pro-plan upgrade via Stripe Checkout + Customer Portal. Quota chain (per-user override → plan tier → system default) with `0` for unlimited. Admin feature flag gates the entire pipeline; private deployments without Stripe stay clean.
-- **Evaluation Center** — Test-dataset management, parallel eval runs with LLM-graded judgments, per-case pass/fail/latency/token results viewer with auto-polling.
-- **Conversation recovery** — Synthetic `tool_result` rows persist after interrupted turns; clients auto-reconnect dropped SSE streams via `/chat/resume` with exponential backoff and a "Reconnecting…" indicator.
-- **6 languages** — EN, ZH, JA, KO, DE, FR. Translations are [fully automated](https://docs.fim.ai/contributing#i18n) — single glossary drives every LLM translation call (JSON, MDX, README), pre-commit hook refuses manual edits to generated locale files.
-- **First-run setup wizard**, dark/light theme, command palette, streaming SSE, DAG visualization.
+#### 平台
+- **多租户** —— JWT 身份验证、组织隔离、带有使用情况分析和连接器指标的管理员面板。通过 `WORKERS=N` 支持多工作进程，并使用 Redis 中断代理在不同工作进程之间中继。
+- **市场** —— 发布和订阅智能体、API 连接器和 MCP 服务器；启用相应模块后，还可发布和订阅技能与工作流。知识库和数据库连接器对其所有者保持私有。
+- **全局技能（SOP）** —— 为每位用户加载的可复用操作流程；渐进模式可将 token 使用量减少约 80%。可选模块，默认关闭。
+- **Stripe 计费与每用户配额** —— 通过 Stripe Checkout 和 Customer Portal 可选升级 Pro 套餐。配额链（每用户覆盖值 → 套餐层级 → 系统默认值）使用 `0` 表示无限制。管理员功能标志控制整个流程；不使用 Stripe 的私有部署保持简洁。
+- **评测中心** —— 测试数据集管理、由 LLM 评测判断结果的并行评测运行，以及按用例查看通过/失败、延迟和 token 结果，并支持自动轮询。
+- **对话恢复** —— 中断轮次后会持久化合成的 `tool_result` 行；客户端会通过 `/chat/resume` 使用指数退避自动重新连接断开的 SSE 流，并显示“正在重新连接……”指示器。
+- **6 种语言** —— EN、ZH、JA、KO、DE、FR。翻译[完全自动化](https://docs.fim.ai/contributing#i18n)——单一术语表驱动每次 LLM 翻译调用（JSON、MDX、README），预提交钩子会拒绝手动编辑生成的语言环境文件。
+- **首次运行设置向导**、深色/浅色主题、命令面板、流式 SSE、DAG 可视化。
 
-> Deep dive: [Architecture](https://docs.fim.ai/architecture/system-overview) · [Hook System](https://docs.fim.ai/architecture/hook-system) · [Channels](https://docs.fim.ai/configuration/channels/overview) · [Execution Modes](https://docs.fim.ai/concepts/execution-modes) · [Why FIM One](https://docs.fim.ai/why) · [Competitive Landscape](https://docs.fim.ai/strategy/competitive-landscape)
+> 深入了解：[架构](https://docs.fim.ai/architecture/system-overview) · [钩子系统](https://docs.fim.ai/architecture/hook-system) · [通道](https://docs.fim.ai/configuration/channels/overview) · [执行模式](https://docs.fim.ai/concepts/execution-modes) · [为什么选择 FIM One](https://docs.fim.ai/why) · [竞争格局](https://docs.fim.ai/strategy/competitive-landscape)
 
-## Architecture
+## 架构
 
 ```mermaid
 graph TB
@@ -181,7 +183,7 @@ graph TB
     app --> mid --> biz
 ```
 
-Each connector and channel is a standardized bridge — the agent doesn't know or care whether it's talking to SAP, a custom contract system, or a Feishu group. The Hook System runs platform code outside the LLM loop for approvals, audit, and rate limits; Channels carry outbound notifications and approval cards to external IM platforms. See [Connector Architecture](https://docs.fim.ai/architecture/connector-architecture), [Hook System](https://docs.fim.ai/architecture/hook-system), and [Channels](https://docs.fim.ai/configuration/channels/overview) for details.
+每个连接器和通道都是标准化的桥梁——智能体无需了解或关心它正在与 SAP、自定义合同系统还是 Feishu 群组进行通信。钩子系统在 LLM 循环之外运行平台代码，用于处理审批、审计和速率限制；通道则将出站通知和审批卡片发送到外部 IM 平台。详情请参阅[连接器架构](https://docs.fim.ai/architecture/connector-architecture)、[钩子系统](https://docs.fim.ai/architecture/hook-system)和[通道](https://docs.fim.ai/configuration/channels/overview)。
 
 ## 配置
 
@@ -205,16 +207,16 @@ JINA_API_KEY=jina_...                       # unlocks web tools + RAG
 
 > 完整参考：[环境变量](https://docs.fim.ai/configuration/environment-variables)
 
-## Tech Stack
+## 技术栈
 
-| Layer       | Technology                                                          |
-| ----------- | ------------------------------------------------------------------- |
-| Backend     | Python 3.11+, FastAPI, SQLAlchemy, Alembic, asyncio                 |
-| Frontend    | Next.js 15, React 18, Tailwind CSS, shadcn/ui, React Flow v12      |
-| AI / RAG    | OpenAI-compatible LLMs, Jina AI (embed + search), LanceDB          |
-| Database    | SQLite (dev) / PostgreSQL (prod)                                    |
-| Messaging   | `BaseChannel` abstraction (Feishu/Lark shipped), Fernet-encrypted credentials, HMAC signature verification |
-| Infra       | Docker, uv, pnpm, SSE streaming                                    |
+| 层级       | 技术                                                               |
+| ---------- | ------------------------------------------------------------------ |
+| 后端       | Python 3.11+、FastAPI、SQLAlchemy、Alembic、asyncio                |
+| 前端       | Next.js 15、React 18、Tailwind CSS、shadcn/ui、React Flow v12      |
+| AI / RAG   | 兼容 OpenAI 的 LLM、Jina AI（嵌入 + 搜索）、LanceDB                |
+| 数据库     | SQLite（开发）/ PostgreSQL（生产）                                  |
+| 消息传递   | `BaseChannel` 抽象（已提供 Feishu/Lark 支持）、使用 Fernet 加密的凭据、HMAC 签名验证 |
+| 基础设施   | Docker、uv、pnpm、SSE 流式传输                                     |
 
 ## 开发
 
@@ -235,28 +237,28 @@ bash scripts/setup-hooks.sh    # install git hooks (enables auto i18n)
 
 关于部署、LLM 提供商、系统要求等常见问题 — 请查看 [常见问题](https://docs.fim.ai/faq)。
 
-## Contributing
+## 贡献
 
-We welcome contributions of all kinds — code, docs, translations, bug reports, and ideas.
+我们欢迎各种形式的贡献——代码、文档、翻译、错误报告和想法。
 
-> **Pioneer Program**: The first 100 contributors who get a PR merged are recognized as **Founding Contributors** with permanent credits, a badge, and priority issue support. [Learn more &rarr;](CONTRIBUTING.md#-pioneer-program)
+> **先锋计划**：前100位成功合并PR的贡献者将被授予**创始贡献者**称号，享有永久署名、徽章和优先问题支持。[了解更多 &rarr;](CONTRIBUTING.md#-pioneer-program)
 
-**Quick links:**
+**快速链接：**
 
-- [**Contributing Guide**](CONTRIBUTING.md) — setup, conventions, PR process
-- [**Development Conventions**](https://docs.fim.ai/contributing) — type safety, testing, and code quality standards
-- [**Good First Issues**](https://github.com/fim-ai/fim-one/labels/good%20first%20issue) — curated for newcomers
-- [**Open Issues**](https://github.com/fim-ai/fim-one/issues) — bugs & feature requests
+- [**贡献指南**](CONTRIBUTING.md) —— 设置、约定和PR流程
+- [**开发约定**](https://docs.fim.ai/contributing) —— 类型安全、测试和代码质量标准
+- [**适合新手的问题**](https://github.com/fim-ai/fim-one/labels/good%20first%20issue) —— 为新贡献者精选
+- [**未解决的问题**](https://github.com/fim-ai/fim-one/issues) —— 错误和功能请求
 
-**Security:** Do not open a public issue for a sensitive vulnerability. Report it privately through [GitHub Security Advisories](https://github.com/fim-ai/fim-one/security/advisories/new) or email security@fim.ai. See [SECURITY.md](SECURITY.md).
+**安全性：** 请勿针对敏感漏洞创建公开问题。请通过 [GitHub 安全公告](https://github.com/fim-ai/fim-one/security/advisories/new) 私下报告，或发送邮件至 security@fim.ai。请参阅 [SECURITY.md](SECURITY.md)。
 
 ## 活动
 
 ![Alt](https://repobeats.axiom.co/api/embed/49402c7d85e343e9cb5909da7b48db1930c76554.svg "Repobeats analytics image")
 
-## Contributors
+## 贡献者
 
-Thanks to these wonderful people ([emoji key](https://allcontributors.org/docs/en/emoji-key)):
+感谢这些优秀的贡献者（[表情符号说明](https://allcontributors.org/docs/en/emoji-key)）：
 
 <!-- ALL-CONTRIBUTORS-LIST:START - Do not remove or modify this section -->
 <!-- prettier-ignore-start -->
@@ -264,7 +266,7 @@ Thanks to these wonderful people ([emoji key](https://allcontributors.org/docs/e
 <table>
   <tbody>
     <tr>
-      <td align="center" valign="top" width="12.5%"><a href="https://github.com/tao-hpu"><img src="https://avatars.githubusercontent.com/u/1250043?v=4?s=80" width="80px;" alt="Tao An"/><br /><sub><b>Tao An</b></sub></a><br /><a href="https://github.com/fim-ai/fim-one/commits?author=tao-hpu" title="Code">💻</a> <a href="#maintenance-tao-hpu" title="Maintenance">🚧</a> <a href="#design-tao-hpu" title="Design">🎨</a> <a href="https://github.com/fim-ai/fim-one/commits?author=tao-hpu" title="Documentation">📖</a> <a href="#projectManagement-tao-hpu" title="Project Management">📆</a> <a href="#ideas-tao-hpu" title="Ideas, Planning, & Feedback">🤔</a> <a href="#infra-tao-hpu" title="Infrastructure (Hosting, Build-Tools, etc)">🚇</a> <a href="https://github.com/fim-ai/fim-one/issues?q=author%3Atao-hpu" title="Bug reports">🐛</a> <a href="https://github.com/fim-ai/fim-one/commits?author=tao-hpu" title="Tests">⚠️</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/tao-hpu"><img src="https://avatars.githubusercontent.com/u/1250043?v=4?s=80" width="80px;" alt="Tao An"/><br /><sub><b>Tao An</b></sub></a><br /><a href="https://github.com/fim-ai/fim-one/commits?author=tao-hpu" title="Code">💻</a> <a href="#maintenance-tao-hpu" title="Maintenance">🚧</a> <a href="#design-tao-hpu" title="Design">🎨</a> <a href="https://github.com/fim-ai/fim-one/commits?author=tao-hpu" title="Documentation">📖</a> <a href="#projectManagement-tao-hpu" title="Project Management">📆</a> <a href="#ideas-tao-hpu" title="Ideas, Planning, & Feedback">🤔</a> <a href="#infra-tao-hpu" title="Infrastructure (Hosting, Build-Tools, etc)">🚇</a> <a href="https://github.com/fim-ai/fim-one/issues?q=author%3Atao-hpu" title="Bug reports">🐛</a> <a href="https://github.com/fim-ai/fim-one/commits?author=tao-hpu" title="Tests">⚠️</a> <a href="#security-tao-hpu" title="Security">🛡️</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/tgonzalezc5"><img src="https://avatars.githubusercontent.com/u/102870299?v=4?s=80" width="80px;" alt="Teo Gonzalez Collazo"/><br /><sub><b>Teo Gonzalez Collazo</b></sub></a><br /><a href="https://github.com/fim-ai/fim-one/commits?author=tgonzalezc5" title="Code">💻</a> <a href="https://github.com/fim-ai/fim-one/commits?author=tgonzalezc5" title="Tests">⚠️</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/Houjiawei330"><img src="https://avatars.githubusercontent.com/u/49180524?v=4?s=80" width="80px;" alt="Houx."/><br /><sub><b>Houx.</b></sub></a><br /><a href="https://github.com/fim-ai/fim-one/commits?author=Houjiawei330" title="Code">💻</a> <a href="https://github.com/fim-ai/fim-one/issues?q=author%3AHoujiawei330" title="Bug reports">🐛</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/wcboy"><img src="https://avatars.githubusercontent.com/u/85050716?v=4?s=80" width="80px;" alt="Chenying Wang"/><br /><sub><b>Chenying Wang</b></sub></a><br /><a href="https://github.com/fim-ai/fim-one/commits?author=wcboy" title="Code">💻</a></td>
@@ -272,6 +274,9 @@ Thanks to these wonderful people ([emoji key](https://allcontributors.org/docs/e
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/Aryan-theccool"><img src="https://avatars.githubusercontent.com/u/146411259?v=4?s=80" width="80px;" alt="Aryan singh Bhadoria"/><br /><sub><b>Aryan singh Bhadoria</b></sub></a><br /><a href="https://github.com/fim-ai/fim-one/issues?q=author%3AAryan-theccool" title="Bug reports">🐛</a> <a href="https://github.com/fim-ai/fim-one/commits?author=Aryan-theccool" title="Documentation">📖</a> <a href="https://github.com/fim-ai/fim-one/commits?author=Aryan-theccool" title="Tests">⚠️</a> <a href="https://github.com/fim-ai/fim-one/commits?author=Aryan-theccool" title="Code">💻</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://portfolio-alexgonzalez33.vercel.app/"><img src="https://avatars.githubusercontent.com/u/82875882?v=4?s=80" width="80px;" alt="alexcastgonz"/><br /><sub><b>alexcastgonz</b></sub></a><br /><a href="https://github.com/fim-ai/fim-one/issues?q=author%3Apcbeingused333" title="Bug reports">🐛</a> <a href="https://github.com/fim-ai/fim-one/commits?author=pcbeingused333" title="Documentation">📖</a> <a href="https://github.com/fim-ai/fim-one/commits?author=pcbeingused333" title="Tests">⚠️</a> <a href="https://github.com/fim-ai/fim-one/commits?author=pcbeingused333" title="Code">💻</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/ryangoho"><img src="https://avatars.githubusercontent.com/u/320067612?v=4?s=80" width="80px;" alt="Ryan Goh"/><br /><sub><b>Ryan Goh</b></sub></a><br /><a href="https://github.com/fim-ai/fim-one/issues?q=author%3Aryangoho" title="Bug reports">🐛</a> <a href="https://github.com/fim-ai/fim-one/commits?author=ryangoho" title="Documentation">📖</a> <a href="https://github.com/fim-ai/fim-one/commits?author=ryangoho" title="Tests">⚠️</a> <a href="https://github.com/fim-ai/fim-one/commits?author=ryangoho" title="Code">💻</a></td>
+    </tr>
+    <tr>
+      <td align="center" valign="top" width="12.5%"><a href="https://portfolio-alexgonzalez33.vercel.app/"><img src="https://avatars.githubusercontent.com/u/82875882?v=4?s=80" width="80px;" alt="Alex Castillo González"/><br /><sub><b>Alex Castillo González</b></sub></a><br /><a href="https://github.com/fim-ai/fim-one/issues?q=author%3Apcbeingused33" title="Bug reports">🐛</a> <a href="https://github.com/fim-ai/fim-one/commits?author=pcbeingused33" title="Documentation">📖</a> <a href="https://github.com/fim-ai/fim-one/commits?author=pcbeingused33" title="Tests">⚠️</a> <a href="https://github.com/fim-ai/fim-one/commits?author=pcbeingused33" title="Code">💻</a></td>
     </tr>
   </tbody>
 </table>
@@ -281,7 +286,7 @@ Thanks to these wonderful people ([emoji key](https://allcontributors.org/docs/e
 
 <!-- ALL-CONTRIBUTORS-LIST:END -->
 
-This project follows the [all-contributors](https://allcontributors.org/) specification. Contributions of any kind welcome!
+本项目遵循 [all-contributors](https://allcontributors.org/) 规范。欢迎任何形式的贡献！
 
 ## 关于 FIM
 
