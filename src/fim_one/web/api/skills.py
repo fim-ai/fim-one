@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from typing import Any
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Query
@@ -125,12 +126,57 @@ async def _get_accessible_skill(
 SKILL_AUDITED_FIELDS = ("is_active",)
 
 
+async def _validate_resource_refs(
+    user_id: str, resource_refs: list[dict[str, Any]] | None, db: AsyncSession
+) -> None:
+    """What a skill references must be usable by its author.
+
+    Connectors, MCP servers, agents and knowledge bases follow the rule an
+    agent's bindings do (``use_clause_for``): the author owns it, or holds a
+    subscription to one that is still shared. A reference is what a
+    subscriber to the skill is later given access to, so an id the author
+    could not use must not be stored.
+
+    Raises HTTP 403 naming the kind of the first reference that fails.
+    """
+    if not resource_refs:
+        return
+    from fim_one.core.assembly.visibility import ResourceKind, use_clause_for
+    from fim_one.db.models.agent import Agent
+    from fim_one.db.models.connector import Connector
+    from fim_one.db.models.knowledge_base import KnowledgeBase
+    from fim_one.db.models.mcp_server import MCPServer
+
+    kinds: dict[str, tuple[Any, ResourceKind]] = {
+        "connector": (Connector, ResourceKind.CONNECTOR),
+        "mcp_server": (MCPServer, ResourceKind.MCP_SERVER),
+        "knowledge_base": (KnowledgeBase, ResourceKind.KNOWLEDGE_BASE),
+        "agent": (Agent, ResourceKind.AGENT),
+    }
+    wanted: dict[str, set[str]] = {}
+    for ref in resource_refs:
+        if not isinstance(ref, dict):
+            continue
+        ref_type, ref_id = ref.get("type"), ref.get("id")
+        if isinstance(ref_type, str) and ref_type in kinds and isinstance(ref_id, str) and ref_id:
+            wanted.setdefault(ref_type, set()).add(ref_id)
+    for ref_type, ids in wanted.items():
+        model, kind = kinds[ref_type]
+        clause = await use_clause_for(db, kind, user_id)
+        usable = await db.execute(
+            select(func.count()).select_from(model).where(model.id.in_(ids), clause)
+        )
+        if usable.scalar_one() != len(ids):
+            raise AppError(f"{ref_type}_ownership_denied", status_code=403)
+
+
 @router.post("", response_model=ApiResponse)
 async def create_skill(
     body: SkillCreate,
     current_user: User = Depends(get_current_user),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> ApiResponse:
+    await _validate_resource_refs(current_user.id, body.resource_refs, db)
     skill = Skill(
         user_id=current_user.id,
         name=body.name,
@@ -233,6 +279,21 @@ async def update_skill(
     before = snapshot(skill, SKILL_AUDITED_FIELDS)
 
     update_data = body.model_dump(exclude_unset=True)
+    if "resource_refs" in update_data:
+        # Only what this save adds: the form sends every reference with each
+        # save, and one stored before this check existed must not block an
+        # unrelated edit.
+        stored = {
+            (r.get("type"), r.get("id"))
+            for r in (skill.resource_refs or [])
+            if isinstance(r, dict)
+        }
+        added = [
+            r
+            for r in (update_data["resource_refs"] or [])
+            if isinstance(r, dict) and (r.get("type"), r.get("id")) not in stored
+        ]
+        await _validate_resource_refs(current_user.id, added, db)
     for field, value in update_data.items():
         setattr(skill, field, value)
 

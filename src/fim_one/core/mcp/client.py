@@ -426,6 +426,8 @@ class MCPClient:
         try:
             from mcp import ClientSession
             from mcp.client.sse import sse_client
+
+            from fim_one.core.mcp.safe_http import safe_mcp_http_client
         except ImportError as exc:
             raise ImportError(
                 "The 'mcp' package is required for MCP integration. "
@@ -443,7 +445,11 @@ class MCPClient:
         previous = self._sessions.get(name)
         try:
             read, write = await self._exit_stack.enter_async_context(
-                sse_client(url, headers=headers or {})
+                sse_client(
+                    url,
+                    headers=headers or {},
+                    httpx_client_factory=safe_mcp_http_client,
+                )
             )
             session: ClientSession = await self._exit_stack.enter_async_context(
                 ClientSession(read, write)
@@ -505,6 +511,8 @@ class MCPClient:
             import httpx2
             from mcp import ClientSession
             from mcp.client.streamable_http import streamable_http_client
+
+            from fim_one.core.mcp.safe_http import safe_mcp_http_client
         except ImportError as exc:
             raise ImportError(
                 "The 'mcp' package is required for MCP integration. "
@@ -525,7 +533,10 @@ class MCPClient:
         # (30s default, 300s read) now live on an httpx2 client, which
         # we own for the life of the connection. The transport does not
         # close a client it was given.
-        http_client = httpx2.AsyncClient(
+        # The URL check above resolved the name once; the client resolves it
+        # again for every connection, so it pins each one to an address it
+        # checked (DNS rebinding).
+        http_client = safe_mcp_http_client(
             headers=headers or {},
             timeout=httpx2.Timeout(30.0, read=300.0),
         )
