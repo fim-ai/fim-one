@@ -192,12 +192,15 @@ python -m fim_one.web.services.upgrade_check --json   # for scripts
 
 ## セキュリティ殿堂
 
-確認された脆弱性報告者全員にクレジットを付与します（匿名を希望する場合を除く）。報告者は[パイオニアプログラム](/contributing)の対象にもなります。
+確認された脆弱性を報告したすべての報告者に謝意を表します（匿名を希望する場合を除く）。報告者は [パイオニアプログラム](/contributing) の対象にもなります。
 
 | 研究者 | 発見内容 | 重大度 |
 | --- | --- | --- |
-| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | IPv4マップIPv6アドレス（`::ffff:` リテラル）経由のSSRFバイパスがデュアルスタックホスト上の内部サービスに到達 | High |
-| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | 検証されていないMCP SSE / Streamable-HTTPサーバーURLを経由するSSRF | High |
+| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | IPv4-mapped IPv6 アドレス（`::ffff:` リテラル）を介した SSRF のバイパスにより、デュアルスタックホスト上の内部サービスに到達可能 | 高 |
+| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | MCP SSE / Streamable-HTTP サーバー URL の検証不備による SSRF | 高 |
+| [Muhammad Subhan](https://github.com/Subhan1794) | データベースビルダーツールが別ユーザーのコネクタースキーマに対して操作を実行 | 高 |
+| [Muhammad Subhan](https://github.com/Subhan1794) | MCP サーバー URL のチェックを回避する DNS リバインディング | 高 |
+| [Muhammad Subhan](https://github.com/Subhan1794) | スキルおよびワークフローのサブスクリプションが、別の組織の共有リソースに到達可能 | 中 |
 
 ## セキュリティポリシー全体
 

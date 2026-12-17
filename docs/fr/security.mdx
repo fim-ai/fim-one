@@ -186,14 +186,17 @@ La vérification est en lecture seule : elle exécute des instructions `SELECT`,
 | Agents avec un endpoint de modèle personnalisé (`base_url` dans leurs paramètres de modèle intégrés) | Un endpoint sans clé propre ou situé à une adresse interne est refusé. | Le propriétaire sélectionne un modèle configuré sous Admin → Modèles, ou ajoute une clé. |
 | Comptes dont la photo de profil stockée n’est ni un avatar intégré ni une image importée | Aucune photo n’est affichée. | L’utilisateur sélectionne à nouveau une photo. |
 
-## Security Hall of Fame
+## Palmarès de la sécurité
 
-Nous créditions tous les chercheurs en sécurité ayant signalé une vulnérabilité confirmée (sauf s'ils préfèrent rester anonymes). Les rapporteurs sont également éligibles au [Pioneer Program](/contributing).
+Nous remercions toutes les personnes ayant signalé des vulnérabilités confirmées (sauf si elles préfèrent rester anonymes). Les personnes ayant effectué ces signalements peuvent également participer au [programme Pioneer](/contributing).
 
-| Researcher | Finding | Severity |
+| Chercheur | Vulnérabilité | Gravité |
 | --- | --- | --- |
-| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | SSRF bypass via IPv4-mapped IPv6 addresses (`::ffff:` literals) reaching internal services on dual-stack hosts | High |
-| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | SSRF via unvalidated MCP SSE / Streamable-HTTP server URLs | High |
+| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | Contournement de SSRF via des adresses IPv6 mappées en IPv4 (littéraux `::ffff:`) permettant d'atteindre des services internes sur des hôtes à double pile | Élevée |
+| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | SSRF via des URL de serveurs MCP SSE / Streamable-HTTP non validées | Élevée |
+| [Muhammad Subhan](https://github.com/Subhan1794) | Outils de création de bases de données agissant sur le schéma de connecteur d'un autre utilisateur | Élevée |
+| [Muhammad Subhan](https://github.com/Subhan1794) | Rebattement DNS contournant la vérification de l'URL du serveur MCP | Élevée |
+| [Muhammad Subhan](https://github.com/Subhan1794) | Abonnements à des skills et workflows permettant d'atteindre les ressources partagées d'une autre organisation | Moyenne |
 
 ## Politique de sécurité complète
 

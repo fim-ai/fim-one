@@ -184,14 +184,17 @@ Die Prüfung liest ausschließlich Daten: Sie führt `SELECT`-Anweisungen aus, l
 | Agents mit einem benutzerdefinierten Model-Endpunkt (`base_url` in ihren Inline-Model-Einstellungen) | Ein Endpunkt ohne eigenen Schlüssel oder mit einer internen Adresse wird abgelehnt. | Der Besitzer wählt ein unter Administrator → Modelle konfiguriertes Model aus oder fügt einen Schlüssel hinzu. |
 | Konten, deren gespeichertes Profilbild weder ein integrierter Avatar noch ein hochgeladenes Bild ist | Es wird kein Bild angezeigt. | Der Benutzer wählt erneut ein Bild aus. |
 
-## Security Hall of Fame
+## Ruhmeshalle der Sicherheit
 
-Wir würdigen alle bestätigten Sicherheitslückenmelder (sofern sie nicht anonym bleiben möchten). Melder qualifizieren sich auch für das [Pioneer Program](/contributing).
+Wir würdigen alle Personen, die bestätigte Sicherheitslücken melden (sofern sie nicht anonym bleiben möchten). Meldende qualifizieren sich außerdem für das [Pioneer-Programm](/contributing).
 
-| Researcher | Finding | Severity |
+| Sicherheitsforscher | Fund | Schweregrad |
 | --- | --- | --- |
-| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | SSRF-Umgehung über IPv4-gemappte IPv6-Adressen (`::ffff:` Literale) zum Erreichen interner Dienste auf Dual-Stack-Hosts | High |
-| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | SSRF über nicht validierte MCP SSE / Streamable-HTTP Server-URLs | High |
+| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | SSRF-Umgehung über auf IPv4 abgebildete IPv6-Adressen (`::ffff:`-Literale), die interne Dienste auf Dual-Stack-Hosts erreichen | Hoch |
+| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | SSRF über nicht validierte MCP-SSE- / Streamable-HTTP-Server-URLs | Hoch |
+| [Muhammad Subhan](https://github.com/Subhan1794) | Datenbank-Builder-Tools, die auf das Connector-Schema eines anderen Benutzers zugreifen | Hoch |
+| [Muhammad Subhan](https://github.com/Subhan1794) | DNS-Rebinding, das die Prüfung der MCP-Server-URL umgeht | Hoch |
+| [Muhammad Subhan](https://github.com/Subhan1794) | Skill- und Workflow-Abonnements, die auf gemeinsam genutzte Ressourcen einer anderen Organisation zugreifen | Mittel |
 
 ## Vollständige Sicherheitsrichtlinie
 

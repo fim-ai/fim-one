@@ -186,12 +186,15 @@ python -m fim_one.web.services.upgrade_check --json   # for scripts
 
 ## 보안 명예의 전당
 
-확인된 취약점 보고자 모두에게 크레딧을 부여합니다(익명 유지를 원하는 경우 제외). 보고자는 [Pioneer Program](/contributing)의 자격도 갖춥니다.
+확인된 모든 취약점 제보자에게 감사의 뜻을 전합니다(익명으로 남기를 원하는 경우는 제외). 제보자는 [Pioneer Program](/contributing)의 자격도 얻습니다.
 
-| 연구원 | 발견 사항 | 심각도 |
+| 연구자 | 발견 사항 | 심각도 |
 | --- | --- | --- |
-| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | IPv4 매핑 IPv6 주소(`::ffff:` 리터럴)를 통한 SSRF 우회로 듀얼 스택 호스트의 내부 서비스 접근 | High |
-| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | 검증되지 않은 MCP SSE / Streamable-HTTP 서버 URL을 통한 SSRF | High |
+| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | 이중 스택 호스트에서 내부 서비스에 연결되는 IPv4 매핑 IPv6 주소(`::ffff:` 리터럴)를 통한 SSRF 우회 | 높음 |
+| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | 검증되지 않은 MCP SSE / Streamable-HTTP 서버 URL을 통한 SSRF | 높음 |
+| [Muhammad Subhan](https://github.com/Subhan1794) | 다른 사용자의 커넥터 스키마에 대해 동작하는 데이터베이스 빌더 도구 | 높음 |
+| [Muhammad Subhan](https://github.com/Subhan1794) | MCP 서버 URL 검사를 우회하는 DNS 리바인딩 | 높음 |
+| [Muhammad Subhan](https://github.com/Subhan1794) | 다른 조직의 공유 리소스에 접근하는 스킬 및 워크플로 구독 | 중간 |
 
 ## 전체 보안 정책
 

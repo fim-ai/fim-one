@@ -188,14 +188,17 @@ python -m fim_one.web.services.upgrade_check --json   # for scripts
 | 使用自定义模型端点的智能体（其内联模型设置中的`base_url`） | 没有自身密钥的端点，或位于内部地址的端点，会被拒绝。 | 所有者选择在管理员 → 模型中配置的模型，或者添加密钥。 |
 | 存储的个人资料图片既不是内置头像，也不是上传图片的账户 | 不会显示图片。 | 用户重新选择图片。 |
 
-## 安全名人堂
+## 安全荣誉榜
 
-我们感谢所有已确认的漏洞报告者（除非他们选择保持匿名）。报告者还可以获得[先锋计划](/contributing)的资格。
+我们会感谢所有经确认的漏洞报告者（除非他们希望保持匿名）。报告者还符合参加[先锋计划](/contributing)的资格。
 
-| 研究员 | 发现 | 严重程度 |
+| 研究人员 | 发现 | 严重性 |
 | --- | --- | --- |
-| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | 通过IPv4映射IPv6地址（`::ffff:` 字面量）绕过SSRF，到达双栈主机上的内部服务 | 高 |
-| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | 通过未验证的MCP SSE / Streamable-HTTP服务器URL进行SSRF | 高 |
+| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky)（FailSafe） | 通过 IPv4 映射的 IPv6 地址（`::ffff:` 字面量）绕过 SSRF 防护，在双栈主机上访问内部服务 | 高 |
+| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky)（FailSafe） | 通过未经验证的 MCP SSE / Streamable-HTTP 服务器 URL 发起 SSRF | 高 |
+| [Muhammad Subhan](https://github.com/Subhan1794) | 数据库构建器工具作用于其他用户的连接器模式 | 高 |
+| [Muhammad Subhan](https://github.com/Subhan1794) | DNS 重绑定绕过 MCP 服务器 URL 检查 | 高 |
+| [Muhammad Subhan](https://github.com/Subhan1794) | 技能和工作流订阅访问其他组织的共享资源 | 中 |
 
 ## 完整安全政策
 
