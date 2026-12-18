@@ -15,13 +15,13 @@
 **All-in-One-Agent-Plattform für globale Unternehmen und Unternehmen in China.**
 *Verbinden Sie jedes bereits eingesetzte System — von globaler SaaS bis zum China-Stack — über einen einzigen Agent-Kern.*
 
-🌐 [Website](https://one.fim.ai/) · 📖 [Dokumentation](https://docs.fim.ai) · 📋 [Änderungsprotokoll](https://docs.fim.ai/changelog) · 🐛 [Fehler melden](https://github.com/fim-ai/fim-one/issues) · 💬 [Discord](https://discord.gg/z64czxdC7z) · 🐦 [X](https://x.com/FIM_Labs) · 🏆 [Product Hunt](https://www.producthunt.com/products/fim-one)
+🌐 [Website](https://one.fim.ai/) · 📖 [Dokumentation](https://docs.one.fim.ai) · 📋 [Änderungsprotokoll](https://docs.one.fim.ai/changelog) · 🐛 [Fehler melden](https://github.com/fim-ai/fim-one/issues) · 💬 [Discord](https://discord.gg/z64czxdC7z) · 🐦 [X](https://x.com/FIM_Labs) · 🏆 [Product Hunt](https://www.producthunt.com/products/fim-one)
 
 </div>
 
 > [!TIP]
 > **☁️ Überspringen Sie die Einrichtung — testen Sie FIM One in der Cloud.**
-> Eine verwaltete Version ist unter [cloud.fim.ai](https://cloud.fim.ai/) verfügbar — kein Docker, keine API-Schlüssel, keine Konfiguration. Melden Sie sich an und beginnen Sie innerhalb weniger Sekunden, Ihre Systeme zu verbinden. _Früher Zugriff, Feedback willkommen._
+> Eine verwaltete Version ist unter [cloud.one.fim.ai](https://cloud.one.fim.ai/) verfügbar — kein Docker, keine API-Schlüssel, keine Konfiguration. Melden Sie sich an und beginnen Sie innerhalb weniger Sekunden, Ihre Systeme zu verbinden. _Früher Zugriff, Feedback willkommen._
 
 https://github.com/user-attachments/assets/8a0e1136-ffbc-4950-86bd-b2f8884214af
 
@@ -116,7 +116,7 @@ cd frontend && pnpm install && cd ..
 | `./start.sh dev:ui`  | Nur Frontend, Entwicklungsmodus (HMR)    | localhost:3000                 |
 | `./start.sh api`     | FastAPI nur (headless)           | localhost:8000/api             |
 
-> Für die Produktionsbereitstellung (Docker, Reverse Proxy, unterbrechungsfreie Updates) siehe das [Deployment-Handbuch](https://docs.fim.ai/quickstart#production-deployment).
+> Für die Produktionsbereitstellung (Docker, Reverse Proxy, unterbrechungsfreie Updates) siehe das [Deployment-Handbuch](https://docs.one.fim.ai/quickstart#production-deployment).
 
 ## Hauptfunktionen
 
@@ -161,10 +161,10 @@ cd frontend && pnpm install && cd ..
 - **Stripe-Abrechnung und Benutzerkontingente** — Optionales Upgrade auf den Pro-Tarif über Stripe Checkout und Customer Portal. Kontingentkette (benutzerdefinierte Überschreibung → Tarifstufe → Systemstandard) mit `0` für unbegrenzt. Ein Admin-Feature-Flag steuert die gesamte Pipeline; private Deployments ohne Stripe bleiben schlank.
 - **Evaluierungszentrum** — Verwaltung von Testdatensätzen, parallele Evaluierungsläufe mit durch LLM bewerteten Beurteilungen sowie eine Ansicht der Ergebnisse pro Fall für bestanden/nicht bestanden, Latenz und Token mit automatischer Abfrage.
 - **Wiederherstellung von Unterhaltungen** — Synthetische `tool_result`-Einträge bleiben nach unterbrochenen Durchläufen erhalten; Clients verbinden getrennte SSE-Streams über `/chat/resume` automatisch mit exponentiellem Backoff und einem Indikator „Erneute Verbindung …“ wieder.
-- **6 Sprachen** — EN, ZH, JA, KO, DE, FR. Übersetzungen sind [vollständig automatisiert](https://docs.fim.ai/contributing#i18n) — ein einziges Glossar steuert jeden LLM-Übersetzungsaufruf (JSON, MDX, README), und ein Pre-Commit-Hook lehnt manuelle Änderungen an generierten Sprachdateien ab.
+- **6 Sprachen** — EN, ZH, JA, KO, DE, FR. Übersetzungen sind [vollständig automatisiert](https://docs.one.fim.ai/contributing#i18n) — ein einziges Glossar steuert jeden LLM-Übersetzungsaufruf (JSON, MDX, README), und ein Pre-Commit-Hook lehnt manuelle Änderungen an generierten Sprachdateien ab.
 - **Einrichtungsassistent für den ersten Start**, Dunkel-/Hell-Theme, Befehlspalette, Streaming über SSE und DAG-Visualisierung.
 
-> Mehr erfahren: [Architektur](https://docs.fim.ai/architecture/system-overview) · [Hook-System](https://docs.fim.ai/architecture/hook-system) · [Kanäle](https://docs.fim.ai/configuration/channels/overview) · [Ausführungsmodi](https://docs.fim.ai/concepts/execution-modes) · [Warum FIM One](https://docs.fim.ai/why) · [Wettbewerbslandschaft](https://docs.fim.ai/strategy/competitive-landscape)
+> Mehr erfahren: [Architektur](https://docs.one.fim.ai/architecture/system-overview) · [Hook-System](https://docs.one.fim.ai/architecture/hook-system) · [Kanäle](https://docs.one.fim.ai/configuration/channels/overview) · [Ausführungsmodi](https://docs.one.fim.ai/concepts/execution-modes) · [Warum FIM One](https://docs.one.fim.ai/why) · [Wettbewerbslandschaft](https://docs.one.fim.ai/strategy/competitive-landscape)
 
 ## Architektur
 
@@ -183,7 +183,7 @@ graph TB
     app --> mid --> biz
 ```
 
-Jeder Connector und Channel ist eine standardisierte Brücke – der Agent weiß und kümmert sich nicht darum, ob er mit SAP, einem benutzerdefinierten Vertragssystem oder einer Feishu-Gruppe kommuniziert. Das Hook-System führt Plattformcode außerhalb der LLM-Schleife für Freigaben, Auditing und Rate-Limits aus; Channels übertragen ausgehende Benachrichtigungen und Freigabekarten an externe IM-Plattformen. Weitere Informationen finden Sie unter [Connector-Architektur](https://docs.fim.ai/architecture/connector-architecture), [Hook-System](https://docs.fim.ai/architecture/hook-system) und [Channels](https://docs.fim.ai/configuration/channels/overview).
+Jeder Connector und Channel ist eine standardisierte Brücke – der Agent weiß und kümmert sich nicht darum, ob er mit SAP, einem benutzerdefinierten Vertragssystem oder einer Feishu-Gruppe kommuniziert. Das Hook-System führt Plattformcode außerhalb der LLM-Schleife für Freigaben, Auditing und Rate-Limits aus; Channels übertragen ausgehende Benachrichtigungen und Freigabekarten an externe IM-Plattformen. Weitere Informationen finden Sie unter [Connector-Architektur](https://docs.one.fim.ai/architecture/connector-architecture), [Hook-System](https://docs.one.fim.ai/architecture/hook-system) und [Channels](https://docs.one.fim.ai/configuration/channels/overview).
 
 ## Konfiguration
 
@@ -205,7 +205,7 @@ LLM_API_KEY=sk-your-key
 JINA_API_KEY=jina_...                       # unlocks web tools + RAG
 ```
 
-> Vollständige Referenz: [Umgebungsvariablen](https://docs.fim.ai/configuration/environment-variables)
+> Vollständige Referenz: [Umgebungsvariablen](https://docs.one.fim.ai/configuration/environment-variables)
 
 ## Technologie-Stack
 
@@ -231,11 +231,11 @@ bash scripts/setup-hooks.sh    # install git hooks (enables auto i18n)
 
 ## Roadmap
 
-Siehe die vollständige [Roadmap](https://docs.fim.ai/roadmap) für Versionshistorie und geplante Funktionen.
+Siehe die vollständige [Roadmap](https://docs.one.fim.ai/roadmap) für Versionshistorie und geplante Funktionen.
 
 ## Häufig gestellte Fragen
 
-Häufig gestellte Fragen zu Bereitstellung, LLM-Anbietern, Systemanforderungen und mehr – siehe [Häufig gestellte Fragen](https://docs.fim.ai/faq).
+Häufig gestellte Fragen zu Bereitstellung, LLM-Anbietern, Systemanforderungen und mehr – siehe [Häufig gestellte Fragen](https://docs.one.fim.ai/faq).
 
 ## Mitwirken
 
@@ -246,7 +246,7 @@ Wir freuen uns über Beiträge jeder Art — Code, Dokumentation, Übersetzungen
 **Schnellzugriff:**
 
 - [**Leitfaden zum Mitwirken**](CONTRIBUTING.md) — Einrichtung, Konventionen, PR-Prozess
-- [**Entwicklungskonventionen**](https://docs.fim.ai/contributing) — Typsicherheit, Tests und Standards für Codequalität
+- [**Entwicklungskonventionen**](https://docs.one.fim.ai/contributing) — Typsicherheit, Tests und Standards für Codequalität
 - [**Gute Issues für den Einstieg**](https://github.com/fim-ai/fim-one/labels/good%20first%20issue) — ausgewählt für Neueinsteiger
 - [**Offene Issues**](https://github.com/fim-ai/fim-one/issues) — Fehler und Feature-Anfragen
 
@@ -308,6 +308,6 @@ Siehe [LICENSE](LICENSE) für vollständige Bedingungen.
 
 <div align="center">
 
-🌐 [Website](https://one.fim.ai/) · 📖 [Docs](https://docs.fim.ai) · 📋 [Changelog](https://docs.fim.ai/changelog) · 🐛 [Bug melden](https://github.com/fim-ai/fim-one/issues) · 💬 [Discord](https://discord.gg/z64czxdC7z) · 🐦 [X](https://x.com/FIM_Labs) · 🏆 [Product Hunt](https://www.producthunt.com/products/fim-one)
+🌐 [Website](https://one.fim.ai/) · 📖 [Docs](https://docs.one.fim.ai) · 📋 [Changelog](https://docs.one.fim.ai/changelog) · 🐛 [Bug melden](https://github.com/fim-ai/fim-one/issues) · 💬 [Discord](https://discord.gg/z64czxdC7z) · 🐦 [X](https://x.com/FIM_Labs) · 🏆 [Product Hunt](https://www.producthunt.com/products/fim-one)
 
 </div>

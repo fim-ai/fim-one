@@ -15,13 +15,13 @@
 **グローバル × 中国企業向けのオールインワン エージェントプラットフォーム。**  
 *すでに運用しているあらゆるシステムを、グローバル SaaS から中国向けスタックまで、1つのエージェントコアで接続します。*
 
-🌐 [ウェブサイト](https://one.fim.ai/) · 📖 [ドキュメント](https://docs.fim.ai) · 📋 [変更履歴](https://docs.fim.ai/changelog) · 🐛 [バグを報告](https://github.com/fim-ai/fim-one/issues) · 💬 [Discord](https://discord.gg/z64czxdC7z) · 🐦 [X](https://x.com/FIM_Labs) · 🏆 [Product Hunt](https://www.producthunt.com/products/fim-one)
+🌐 [ウェブサイト](https://one.fim.ai/) · 📖 [ドキュメント](https://docs.one.fim.ai) · 📋 [変更履歴](https://docs.one.fim.ai/changelog) · 🐛 [バグを報告](https://github.com/fim-ai/fim-one/issues) · 💬 [Discord](https://discord.gg/z64czxdC7z) · 🐦 [X](https://x.com/FIM_Labs) · 🏆 [Product Hunt](https://www.producthunt.com/products/fim-one)
 
 </div>
 
 > [!TIP]
 > **☁️ セットアップを省略 — FIM One を Cloud でお試しください。**
-> マネージド版を [cloud.fim.ai](https://cloud.fim.ai/) で提供しています — Docker、API キー、設定は不要です。サインインして、数秒でシステムの接続を始められます。_アーリーアクセス中。フィードバックをお待ちしています。_
+> マネージド版を [cloud.one.fim.ai](https://cloud.one.fim.ai/) で提供しています — Docker、API キー、設定は不要です。サインインして、数秒でシステムの接続を始められます。_アーリーアクセス中。フィードバックをお待ちしています。_
 
 https://github.com/user-attachments/assets/8a0e1136-ffbc-4950-86bd-b2f8884214af
 
@@ -116,7 +116,7 @@ cd frontend && pnpm install && cd ..
 | `./start.sh dev:ui`  | フロントエンドのみ、開発モード (HMR)    | localhost:3000                 |
 | `./start.sh api`     | FastAPI のみ (ヘッドレス)           | localhost:8000/api             |
 
-> 本番環境へのデプロイ (Docker、リバースプロキシ、ゼロダウンタイム更新) については、[デプロイメントガイド](https://docs.fim.ai/quickstart#production-deployment)を参照してください。
+> 本番環境へのデプロイ (Docker、リバースプロキシ、ゼロダウンタイム更新) については、[デプロイメントガイド](https://docs.one.fim.ai/quickstart#production-deployment)を参照してください。
 
 ## 主な機能
 
@@ -161,10 +161,10 @@ cd frontend && pnpm install && cd ..
 - **Stripe 請求とユーザーごとのクォータ** — Stripe Checkout + Customer Portal による Pro プランへのアップグレード（オプション）。クォータの適用順序は、ユーザーごとのオーバーライド → プランのティア → システムのデフォルトで、`0` は無制限を意味します。管理者向け機能フラグによってパイプライン全体を制御できます。Stripe を使用しないプライベートデプロイメントでも、余計な設定は発生しません。
 - **評価センター** — テストデータセットの管理、LLM による評価判定を伴う並列評価の実行、ケースごとの合否・レイテンシー・Token 結果を自動ポーリングで表示するビューアー。
 - **会話の復旧** — 中断されたターンの後も合成 `tool_result` 行を保持します。クライアントは指数バックオフと「再接続中…」インジケーターを使用して、切断された SSE ストリームに `/chat/resume` 経由で自動再接続します。
-- **6 言語** — EN、ZH、JA、KO、DE、FR。[翻訳は完全に自動化](https://docs.fim.ai/contributing#i18n)されており、単一の用語集ですべての LLM 翻訳呼び出し（JSON、MDX、README）を制御します。プレコミットフックにより、生成された言語環境ファイルへの手動編集を拒否します。
+- **6 言語** — EN、ZH、JA、KO、DE、FR。[翻訳は完全に自動化](https://docs.one.fim.ai/contributing#i18n)されており、単一の用語集ですべての LLM 翻訳呼び出し（JSON、MDX、README）を制御します。プレコミットフックにより、生成された言語環境ファイルへの手動編集を拒否します。
 - **初回起動セットアップウィザード**、ダーク／ライトテーマ、コマンドパレット、ストリーミング SSE、DAG の可視化。
 
-> 詳細：[アーキテクチャ](https://docs.fim.ai/architecture/system-overview) · [フックシステム](https://docs.fim.ai/architecture/hook-system) · [チャネル](https://docs.fim.ai/configuration/channels/overview) · [実行モード](https://docs.fim.ai/concepts/execution-modes) · [FIM One が選ばれる理由](https://docs.fim.ai/why) · [競合状況](https://docs.fim.ai/strategy/competitive-landscape)
+> 詳細：[アーキテクチャ](https://docs.one.fim.ai/architecture/system-overview) · [フックシステム](https://docs.one.fim.ai/architecture/hook-system) · [チャネル](https://docs.one.fim.ai/configuration/channels/overview) · [実行モード](https://docs.one.fim.ai/concepts/execution-modes) · [FIM One が選ばれる理由](https://docs.one.fim.ai/why) · [競合状況](https://docs.one.fim.ai/strategy/competitive-landscape)
 
 ## アーキテクチャ
 
@@ -183,7 +183,7 @@ graph TB
     app --> mid --> biz
 ```
 
-各コネクタとチャネルは標準化されたブリッジです。エージェントは、SAP、カスタム契約システム、Feishu グループのいずれと通信しているかを認識する必要も、気にする必要もありません。フックシステムは、承認、監査、レート制限のためのプラットフォームコードを LLM ループの外部で実行します。チャネルは、外部 IM プラットフォームに送信する通知や承認カードを伝送します。詳しくは、[Connector Architecture](https://docs.fim.ai/architecture/connector-architecture)、[Hook System](https://docs.fim.ai/architecture/hook-system)、[Channels](https://docs.fim.ai/configuration/channels/overview) をご覧ください。
+各コネクタとチャネルは標準化されたブリッジです。エージェントは、SAP、カスタム契約システム、Feishu グループのいずれと通信しているかを認識する必要も、気にする必要もありません。フックシステムは、承認、監査、レート制限のためのプラットフォームコードを LLM ループの外部で実行します。チャネルは、外部 IM プラットフォームに送信する通知や承認カードを伝送します。詳しくは、[Connector Architecture](https://docs.one.fim.ai/architecture/connector-architecture)、[Hook System](https://docs.one.fim.ai/architecture/hook-system)、[Channels](https://docs.one.fim.ai/configuration/channels/overview) をご覧ください。
 
 ## 設定
 
@@ -205,7 +205,7 @@ LLM_API_KEY=sk-your-key
 JINA_API_KEY=jina_...                       # unlocks web tools + RAG
 ```
 
-> 完全なリファレンス: [環境変数](https://docs.fim.ai/configuration/environment-variables)
+> 完全なリファレンス: [環境変数](https://docs.one.fim.ai/configuration/environment-variables)
 
 ## 技術スタック
 
@@ -231,11 +231,11 @@ bash scripts/setup-hooks.sh    # install git hooks (enables auto i18n)
 
 ## ロードマップ
 
-バージョン履歴と計画中の機能については、完全な[ロードマップ](https://docs.fim.ai/roadmap)を参照してください。
+バージョン履歴と計画中の機能については、完全な[ロードマップ](https://docs.one.fim.ai/roadmap)を参照してください。
 
 ## FAQ
 
-デプロイメント、LLMプロバイダー、システム要件など、よくある質問については、[FAQ](https://docs.fim.ai/faq)を参照してください。
+デプロイメント、LLMプロバイダー、システム要件など、よくある質問については、[FAQ](https://docs.one.fim.ai/faq)を参照してください。
 
 ## コントリビューション
 
@@ -246,7 +246,7 @@ bash scripts/setup-hooks.sh    # install git hooks (enables auto i18n)
 **クイックリンク：**
 
 - [**コントリビューションガイド**](CONTRIBUTING.md) — セットアップ、規約、PRプロセス
-- [**開発規約**](https://docs.fim.ai/contributing) — 型安全性、テスト、コード品質の基準
+- [**開発規約**](https://docs.one.fim.ai/contributing) — 型安全性、テスト、コード品質の基準
 - [**初心者向けIssue**](https://github.com/fim-ai/fim-one/labels/good%20first%20issue) — 初めての方におすすめ
 - [**オープンIssue**](https://github.com/fim-ai/fim-one/issues) — バグと機能リクエスト
 
@@ -308,6 +308,6 @@ FIM One Source Available License。これは**OSI認定のオープンソース�
 
 <div align="center">
 
-🌐 [ウェブサイト](https://one.fim.ai/) · 📖 [ドキュメント](https://docs.fim.ai) · 📋 [変更履歴](https://docs.fim.ai/changelog) · 🐛 [バグ報告](https://github.com/fim-ai/fim-one/issues) · 💬 [Discord](https://discord.gg/z64czxdC7z) · 🐦 [X](https://x.com/FIM_Labs) · 🏆 [Product Hunt](https://www.producthunt.com/products/fim-one)
+🌐 [ウェブサイト](https://one.fim.ai/) · 📖 [ドキュメント](https://docs.one.fim.ai) · 📋 [変更履歴](https://docs.one.fim.ai/changelog) · 🐛 [バグ報告](https://github.com/fim-ai/fim-one/issues) · 💬 [Discord](https://discord.gg/z64czxdC7z) · 🐦 [X](https://x.com/FIM_Labs) · 🏆 [Product Hunt](https://www.producthunt.com/products/fim-one)
 
 </div>

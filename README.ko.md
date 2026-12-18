@@ -15,13 +15,13 @@
 **글로벌 × 중국 기업을 위한 올인원 에이전트 플랫폼.**
 *하나의 에이전트 코어를 통해 이미 사용 중인 모든 시스템을 연결하세요 — 글로벌 SaaS부터 중국 스택까지.*
 
-🌐 [웹사이트](https://one.fim.ai/) · 📖 [문서](https://docs.fim.ai) · 📋 [변경 로그](https://docs.fim.ai/changelog) · 🐛 [버그 신고](https://github.com/fim-ai/fim-one/issues) · 💬 [Discord](https://discord.gg/z64czxdC7z) · 🐦 [X](https://x.com/FIM_Labs) · 🏆 [Product Hunt](https://www.producthunt.com/products/fim-one)
+🌐 [웹사이트](https://one.fim.ai/) · 📖 [문서](https://docs.one.fim.ai) · 📋 [변경 로그](https://docs.one.fim.ai/changelog) · 🐛 [버그 신고](https://github.com/fim-ai/fim-one/issues) · 💬 [Discord](https://discord.gg/z64czxdC7z) · 🐦 [X](https://x.com/FIM_Labs) · 🏆 [Product Hunt](https://www.producthunt.com/products/fim-one)
 
 </div>
 
 > [!TIP]
 > **☁️ 설정을 건너뛰고 Cloud에서 FIM One을 사용해 보세요.**
-> [cloud.fim.ai](https://cloud.fim.ai/)에서 관리형 버전을 이용할 수 있습니다 — Docker, API 키, 구성 설정이 필요하지 않습니다. 로그인하고 몇 초 만에 시스템 연결을 시작하세요. _얼리 액세스 단계이며, 여러분의 피드백을 환영합니다._
+> [cloud.one.fim.ai](https://cloud.one.fim.ai/)에서 관리형 버전을 이용할 수 있습니다 — Docker, API 키, 구성 설정이 필요하지 않습니다. 로그인하고 몇 초 만에 시스템 연결을 시작하세요. _얼리 액세스 단계이며, 여러분의 피드백을 환영합니다._
 
 https://github.com/user-attachments/assets/8a0e1136-ffbc-4950-86bd-b2f8884214af
 
@@ -116,7 +116,7 @@ cd frontend && pnpm install && cd ..
 | `./start.sh dev:ui`  | 프론트엔드만, 개발 모드 (HMR)    | localhost:3000                 |
 | `./start.sh api`     | FastAPI만 (헤드리스)           | localhost:8000/api             |
 
-> 프로덕션 배포(Docker, 리버스 프록시, 무중단 업데이트)의 경우 [배포 가이드](https://docs.fim.ai/quickstart#production-deployment)를 참조하세요.
+> 프로덕션 배포(Docker, 리버스 프록시, 무중단 업데이트)의 경우 [배포 가이드](https://docs.one.fim.ai/quickstart#production-deployment)를 참조하세요.
 
 ## 주요 기능
 
@@ -161,10 +161,10 @@ cd frontend && pnpm install && cd ..
 - **Stripe 결제 및 사용자별 쿼터** — Stripe Checkout + Customer Portal을 통한 선택적 Pro 플랜 업그레이드. 쿼터 적용 순서(사용자별 재정의 → 플랜 등급 → 시스템 기본값)에서 `0`은 무제한을 의미합니다. 관리자 기능 플래그가 전체 파이프라인을 제어하므로 Stripe를 사용하지 않는 프라이빗 배포 환경에서도 불필요한 요소가 남지 않습니다.
 - **평가 센터** — 테스트 데이터셋 관리, LLM이 평가한 판단을 활용한 병렬 평가 실행, 케이스별 통과/실패/지연 시간/토큰 결과 뷰어와 자동 폴링을 제공합니다.
 - **대화 복구** — 중단된 턴 이후에도 합성 `tool_result` 행이 유지됩니다. 클라이언트는 지수 백오프와 "다시 연결 중…" 표시기를 사용해 `/chat/resume`을 통해 끊어진 SSE 스트림에 자동으로 재연결합니다.
-- **6개 언어** — EN, ZH, JA, KO, DE, FR. 번역은 [완전히 자동화](https://docs.fim.ai/contributing#i18n)되어 있으며, 하나의 용어집이 모든 LLM 번역 호출(JSON, MDX, README)을 관리합니다. 커밋 전 훅은 생성된 로케일 파일의 수동 편집을 거부합니다.
+- **6개 언어** — EN, ZH, JA, KO, DE, FR. 번역은 [완전히 자동화](https://docs.one.fim.ai/contributing#i18n)되어 있으며, 하나의 용어집이 모든 LLM 번역 호출(JSON, MDX, README)을 관리합니다. 커밋 전 훅은 생성된 로케일 파일의 수동 편집을 거부합니다.
 - **최초 실행 설정 마법사**, 다크/라이트 테마, 명령 팔레트, 스트리밍 SSE, DAG 시각화.
 
-> 자세히 알아보기: [아키텍처](https://docs.fim.ai/architecture/system-overview) · [훅 시스템](https://docs.fim.ai/architecture/hook-system) · [채널](https://docs.fim.ai/configuration/channels/overview) · [실행 모드](https://docs.fim.ai/concepts/execution-modes) · [FIM One을 선택해야 하는 이유](https://docs.fim.ai/why) · [경쟁 환경](https://docs.fim.ai/strategy/competitive-landscape)
+> 자세히 알아보기: [아키텍처](https://docs.one.fim.ai/architecture/system-overview) · [훅 시스템](https://docs.one.fim.ai/architecture/hook-system) · [채널](https://docs.one.fim.ai/configuration/channels/overview) · [실행 모드](https://docs.one.fim.ai/concepts/execution-modes) · [FIM One을 선택해야 하는 이유](https://docs.one.fim.ai/why) · [경쟁 환경](https://docs.one.fim.ai/strategy/competitive-landscape)
 
 ## 아키텍처
 
@@ -183,7 +183,7 @@ graph TB
     app --> mid --> biz
 ```
 
-각 커넥터와 채널은 표준화된 브리지입니다. 에이전트는 SAP, 사용자 지정 계약 시스템 또는 Feishu 그룹 중 어디와 통신하는지 알 필요도, 신경 쓸 필요도 없습니다. Hook System은 승인, 감사 및 속도 제한을 위해 LLM 루프 외부에서 플랫폼 코드를 실행하며, 채널은 외부 메신저 플랫폼으로 보내는 알림과 승인 카드를 전달합니다. 자세한 내용은 [Connector Architecture](https://docs.fim.ai/architecture/connector-architecture), [Hook System](https://docs.fim.ai/architecture/hook-system) 및 [Channels](https://docs.fim.ai/configuration/channels/overview)를 참조하세요.
+각 커넥터와 채널은 표준화된 브리지입니다. 에이전트는 SAP, 사용자 지정 계약 시스템 또는 Feishu 그룹 중 어디와 통신하는지 알 필요도, 신경 쓸 필요도 없습니다. Hook System은 승인, 감사 및 속도 제한을 위해 LLM 루프 외부에서 플랫폼 코드를 실행하며, 채널은 외부 메신저 플랫폼으로 보내는 알림과 승인 카드를 전달합니다. 자세한 내용은 [Connector Architecture](https://docs.one.fim.ai/architecture/connector-architecture), [Hook System](https://docs.one.fim.ai/architecture/hook-system) 및 [Channels](https://docs.one.fim.ai/configuration/channels/overview)를 참조하세요.
 
 ## 설정
 
@@ -205,7 +205,7 @@ LLM_API_KEY=sk-your-key
 JINA_API_KEY=jina_...                       # unlocks web tools + RAG
 ```
 
-> 전체 참고: [환경 변수](https://docs.fim.ai/configuration/environment-variables)
+> 전체 참고: [환경 변수](https://docs.one.fim.ai/configuration/environment-variables)
 
 ## 기술 스택
 
@@ -231,11 +231,11 @@ bash scripts/setup-hooks.sh    # install git hooks (enables auto i18n)
 
 ## 로드맵
 
-전체 [로드맵](https://docs.fim.ai/roadmap)에서 버전 히스토리 및 계획된 기능을 확인하세요.
+전체 [로드맵](https://docs.one.fim.ai/roadmap)에서 버전 히스토리 및 계획된 기능을 확인하세요.
 
 ## FAQ
 
-배포, LLM 제공자, 시스템 요구사항 등에 대한 일반적인 질문 — [FAQ](https://docs.fim.ai/faq)를 참조하세요.
+배포, LLM 제공자, 시스템 요구사항 등에 대한 일반적인 질문 — [FAQ](https://docs.one.fim.ai/faq)를 참조하세요.
 
 ## 기여
 
@@ -246,7 +246,7 @@ bash scripts/setup-hooks.sh    # install git hooks (enables auto i18n)
 **빠른 링크:**
 
 - [**기여 가이드**](CONTRIBUTING.md) — 설정, 규칙, PR 프로세스
-- [**개발 규칙**](https://docs.fim.ai/contributing) — 타입 안전성, 테스트 및 코드 품질 기준
+- [**개발 규칙**](https://docs.one.fim.ai/contributing) — 타입 안전성, 테스트 및 코드 품질 기준
 - [**초보자를 위한 좋은 첫 이슈**](https://github.com/fim-ai/fim-one/labels/good%20first%20issue) — 신규 기여자를 위해 엄선된 이슈
 - [**열린 이슈**](https://github.com/fim-ai/fim-one/issues) — 버그 및 기능 요청
 
@@ -308,6 +308,6 @@ FIM One Source Available License. 이는 **OSI 승인 오픈 소스 라이선스
 
 <div align="center">
 
-🌐 [웹사이트](https://one.fim.ai/) · 📖 [문서](https://docs.fim.ai) · 📋 [변경 로그](https://docs.fim.ai/changelog) · 🐛 [버그 보고](https://github.com/fim-ai/fim-one/issues) · 💬 [Discord](https://discord.gg/z64czxdC7z) · 🐦 [X](https://x.com/FIM_Labs) · 🏆 [Product Hunt](https://www.producthunt.com/products/fim-one)
+🌐 [웹사이트](https://one.fim.ai/) · 📖 [문서](https://docs.one.fim.ai) · 📋 [변경 로그](https://docs.one.fim.ai/changelog) · 🐛 [버그 보고](https://github.com/fim-ai/fim-one/issues) · 💬 [Discord](https://discord.gg/z64czxdC7z) · 🐦 [X](https://x.com/FIM_Labs) · 🏆 [Product Hunt](https://www.producthunt.com/products/fim-one)
 
 </div>

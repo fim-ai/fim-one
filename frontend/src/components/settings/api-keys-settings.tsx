@@ -190,7 +190,7 @@ export function ApiKeysSettings() {
         <p className="text-sm text-emerald-800 dark:text-emerald-300">
           {t.rich("activeBanner", {
             link: (chunks) => (
-              <a href="https://docs.fim.ai/api/authentication" target="_blank" rel="noopener noreferrer" className="underline hover:text-emerald-900 dark:hover:text-emerald-200">
+              <a href="https://docs.one.fim.ai/api/authentication" target="_blank" rel="noopener noreferrer" className="underline hover:text-emerald-900 dark:hover:text-emerald-200">
                 {chunks}
               </a>
             ),

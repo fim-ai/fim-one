@@ -1,6 +1,6 @@
 # Security Policy
 
-> See also: [Security on the docs site](https://docs.fim.ai/security) for a quick overview with self-hosted best practices.
+> See also: [Security on the docs site](https://docs.one.fim.ai/security) for a quick overview with self-hosted best practices.
 
 ## Supported Versions
 
