@@ -1,54 +1,54 @@
 ---
 title: "Sicherheit"
 icon: "shield"
-description: "Wie Sie Sicherheitslücken melden, Reaktionszeiten und Best Practices für die Sicherheit von selbst gehosteten FIM One-Bereitstellungen."
+description: "So melden Sie Sicherheitslücken, welche Reaktionszeiten gelten und welche Best Practices für selbst gehostete FIM One-Bereitstellungen empfohlen werden."
 ---
 
-FIM One nimmt Sicherheit ernst. Wenn Sie eine Sicherheitslücke entdecken, möchten wir davon erfahren – und wir werden Sie für verantwortungsvolle Offenlegung anerkennen.
+FIM One nimmt Sicherheit ernst. Wenn Sie eine Sicherheitslücke entdecken, möchten wir davon erfahren — und werden Sie für eine verantwortungsvolle Offenlegung namentlich erwähnen.
 
 ## Sicherheitslücken melden
 
 <Warning>
-  **Öffnen Sie KEIN öffentliches GitHub-Issue für Sicherheitslücken.** Verwenden Sie einen der privaten Kanäle unten.
+  **Öffnen Sie KEIN öffentliches GitHub-Issue für Sicherheitslücken.** Nutzen Sie einen der privaten Kanäle unten.
 </Warning>
 
 **Zwei Möglichkeiten zum Melden:**
 
-1. **GitHub Security Advisories** (bevorzugt) — [Erstellen Sie eine private Empfehlung](https://github.com/fim-ai/fim-one/security/advisories/new). Nur Betreuer können diese sehen, bis ein Fix veröffentlicht wird.
-2. **E-Mail** — Senden Sie Details an **security@fim.ai** mit einer Beschreibung, Reproduktionsschritten, betroffenen Versionen und einer Auswirkungsbewertung.
+1. **GitHub Security Advisories** (bevorzugt) — [Erstellen Sie ein privates Advisory](https://github.com/fim-ai/fim-one/security/advisories/new). Nur Maintainer können es sehen, bis ein Fix veröffentlicht wird.
+2. **E-Mail** — Senden Sie die Details an **security@fim.ai** mit einer Beschreibung, Reproduktionsschritten, den betroffenen Versionen und einer Einschätzung der Auswirkungen.
 
-Bei Problemen mit niedriger Schweregrad (z. B. fehlende Sicherheits-Header, die keine sensiblen Daten offenlegen), können Sie ein reguläres GitHub-Issue mit dem Label `security` öffnen.
+Bei Problemen mit geringer Schwere (z. B. fehlenden Sicherheits-Headern, durch die keine vertraulichen Daten offengelegt werden) können Sie ein reguläres GitHub-Issue mit dem Label `security` eröffnen.
 
-## Antwort-Zeitplan
+## Zeitplan für Antworten
 
 | Phase | Ziel |
 |---|---|
-| **Bestätigung** | Innerhalb von 48 Stunden (Geschäftstage) |
-| **Erste Bewertung** | Innerhalb von 5 Geschäftstagen |
-| **Fehlerbehebung** | Kritisch: Sofort. Hoch: 2 Wochen. Mittel/Niedrig: nächste Version. |
-| **Öffentliche Offenlegung** | Nach der Veröffentlichung der Fehlerbehebung und nachdem Benutzer Zeit zum Aktualisieren hatten |
+| **Bestätigung** | Innerhalb von 48 Stunden (an Werktagen) |
+| **Erste Bewertung** | Innerhalb von 5 Werktagen |
+| **Entwicklung der Behebung** | Kritisch: so schnell wie möglich. Hoch: 2 Wochen. Mittel/Niedrig: nächste Version. |
+| **Öffentliche Bekanntgabe** | Nachdem die Behebung veröffentlicht wurde und die Benutzer Zeit zur Aktualisierung hatten |
 
-## Umfang
+## Geltungsbereich
 
 ### Im Geltungsbereich
 
 - Umgehung von Authentifizierung und Autorisierung
-- SQL-Injection, Command-Injection oder Code-Ausführung
+- SQL-Injection, Command Injection oder Codeausführung
 - Cross-Site-Scripting (XSS) oder Cross-Site-Request-Forgery (CSRF)
-- Offenlegung von Anmeldedaten oder API-Schlüsseln
-- Privilegienerweiterung zwischen Benutzern oder Organisationen
+- Offenlegung von Zugangsdaten oder API-Schlüsseln
+- Rechteausweitung zwischen Benutzern oder Organisationen
 - Datenlecks über Mandantengrenzen hinweg
 
-### Außerhalb des Geltungsbereichs
+### Nicht im Umfang enthalten
 
-- Sicherheitslücken in Abhängigkeiten von Drittanbietern (bitte upstream melden; wir überwachen über Dependabot)
+- Schwachstellen in Abhängigkeiten von Drittanbietern (upstream melden; wir überwachen sie über Dependabot)
 - Social-Engineering-Angriffe
-- Denial-of-Service-Angriffe (DoS) ohne realistischen Angriffsvektor
-- Probleme in der Demo-/Cloud-Umgebung, die sich nicht auf selbstgehostete Bereitstellungen auswirken
+- Denial-of-Service-Angriffe (DoS) ohne einen realistischen Angriffsvektor
+- Probleme in der Demo-/Cloud-Umgebung, die selbst gehostete Bereitstellungen nicht betreffen
 
 ## Best Practices für die Sicherheit bei Self-Hosting
 
-Wenn Sie FIM One in Ihrer eigenen Infrastruktur betreiben, befolgen Sie diese Empfehlungen, um Ihre Bereitstellung abzusichern.
+Wenn Sie FIM One auf Ihrer eigenen Infrastruktur betreiben, befolgen Sie diese Empfehlungen, um Ihre Bereitstellung abzusichern.
 
 <Tip>
   Diese Maßnahmen gelten für Produktionsbereitstellungen. Für die lokale Entwicklung sind die Standardeinstellungen ausreichend.
@@ -56,43 +56,43 @@ Wenn Sie FIM One in Ihrer eigenen Infrastruktur betreiben, befolgen Sie diese Em
 
 | Maßnahme | Details |
 |---|---|
-| **`.env` schützen** | Halten Sie die Datei aus der Versionsverwaltung heraus (`.gitignore` enthält sie standardmäßig). Beschränken Sie die Dateiberechtigungen auf den Anwendungsbenutzer. |
-| **Starker `JWT_SECRET_KEY`** | Verwenden Sie einen kryptografisch zufälligen Wert mit mindestens 32 Zeichen. Verwenden Sie Geheimnisse niemals in mehreren Umgebungen wieder. |
+| **`.env` schützen** | Halten Sie die Datei aus der Versionskontrolle heraus (`.gitignore` enthält sie standardmäßig). Beschränken Sie die Dateiberechtigungen auf den Anwendungsbenutzer. |
+| **Starken `JWT_SECRET_KEY` verwenden** | Verwenden Sie einen kryptografisch zufälligen Wert mit mindestens 32 Zeichen. Verwenden Sie Geheimnisse niemals in mehreren Umgebungen wieder. |
 | **Reverse-Proxy mit TLS** | Betreiben Sie die Anwendung hinter nginx, Caddy oder einem Cloud-Load-Balancer mit aktiviertem HTTPS. Setzen Sie den Anwendungsport niemals direkt dem Internet aus. |
-| **PostgreSQL verwenden** | SQLite eignet sich für die Entwicklung und Einzelbenutzer-Setups. Verwenden Sie in Produktionsbereitstellungen mit mehreren Benutzern PostgreSQL, um eine ordnungsgemäße Nebenläufigkeit und Datenintegrität sicherzustellen. |
-| **Aktuell bleiben** | Rufen Sie regelmäßig die neueste Version ab. Sicherheits-Patches werden nach Möglichkeit auf die vorherige Minor-Version zurückportiert. |
-| **Netzwerkzugriff beschränken** | Beschränken Sie Datenbank- und Anwendungsports auf vertrauenswürdige Netzwerke. Verwenden Sie Firewall-Regeln oder Sicherheitsgruppen. Admins können unter **Sicherheit → IP-Regeln** den API-Zugriff auch nach Clientadresse beschränken. Wenn Sie einen Reverse-Proxy verwenden, setzen Sie `FORWARDED_ALLOW_IPS`, damit die Regeln den tatsächlichen Client erkennen. |
+| **PostgreSQL verwenden** | SQLite eignet sich für die Entwicklung und Setups mit nur einem Benutzer. Verwenden Sie für Produktionsbereitstellungen mit mehreren Benutzern PostgreSQL, um eine zuverlässige Nebenläufigkeit und Datenintegrität zu gewährleisten. |
+| **Aktuell bleiben** | Rufen Sie regelmäßig die neueste Version ab. Sicherheitspatches werden nach Möglichkeit auf die vorherige Minor-Version zurückportiert. |
+| **Netzwerkzugriff beschränken** | Beschränken Sie Datenbank- und Anwendungsports auf vertrauenswürdige Netzwerke. Verwenden Sie Firewall-Regeln oder Sicherheitsgruppen. Administratoren können unter **Security → IP Rules** den API-Zugriff außerdem nach Clientadresse beschränken. Hinter einem Reverse-Proxy müssen Sie `FORWARDED_ALLOW_IPS` setzen, damit die Regeln den tatsächlichen Client erkennen. |
 | **Zwei-Faktor-Authentifizierung aktivieren** | 2FA gilt gleichermaßen für die Anmeldung per Passwort, E-Mail-Code und OAuth. Falsche Codes sind auf 5 pro 15 Minuten und Konto begrenzt. |
-| **API-Schlüssel mit passenden Scopes versehen** | Ein Schlüssel mit Scopes kann nur die Endpunkte aufrufen, die diese Scopes erlauben. Geben Sie Integrationen den engsten möglichen Scope, der funktioniert. |
-| **Tools für ausgehende Nachrichten nur bei Bedarf aktivieren** | `send_notification` (`NOTIFICATION_TOOL_ENABLED`) ermöglicht es einem Modell, Nachrichten in die Kanäle der Organisationen des aufrufenden Benutzers zu posten; `email_send` (Empfänger-Allowlist oder `EMAIL_TOOL_ENABLED`) versendet E-Mails über das SMTP-Konto der Instanz. Verschieben Sie alle instanzweiten `SLACK_WEBHOOK_URL` / `LARK_WEBHOOK_URL` / `WECOM_WEBHOOK_URL` in die Kanäle einer Organisation: Solange diese gesetzt sind, kann jeder Benutzer der Instanz dort Nachrichten posten. |
+| **API-Schlüssel mit passenden Berechtigungsbereichen versehen** | Ein Schlüssel mit Berechtigungsbereichen kann nur die von diesen Bereichen erlaubten Endpunkte aufrufen. Geben Sie Integrationen den engsten Berechtigungsbereich, der funktioniert. |
+| **Tools für ausgehende Nachrichten nur bei Bedarf aktivieren** | `send_notification` (`NOTIFICATION_TOOL_ENABLED`) ermöglicht es einem Modell, Nachrichten an die Kanäle der Organisationen des aufrufenden Benutzers zu senden. `email_send` (Empfänger-Allowlist oder `EMAIL_TOOL_ENABLED`) versendet E-Mails über das SMTP-Konto der Instanz. Verschieben Sie ein instanzweites `SLACK_WEBHOOK_URL` / `LARK_WEBHOOK_URL` / `WECOM_WEBHOOK_URL` in die Kanäle einer Organisation: Solange diese URLs gesetzt sind, kann jeder Benutzer der Instanz Nachrichten an sie senden. |
 
 | **Codeausführung in Sandbox-Containern durchführen** | Lassen Sie `CODE_EXEC_BACKEND=docker` aktiviert (der Standardwert der enthaltenen `docker-compose.yml`). `local` führt den Code der Benutzer innerhalb des Anwendungscontainers aus. Siehe unten. |
-| **Den Docker-Socket niemals in die Anwendung einbinden** | Nur der Dienst `docker-socket-proxy` hält `/var/run/docker.sock`. Der Zugriff darauf entspricht Root-Rechten auf dem Host. |
-| **Stdio-MCP-Server deaktiviert lassen, sofern Sie keinen benötigen** | `ALLOW_STDIO_MCP=true` ermöglicht es Systemadministratoren, beliebige Befehle im Anwendungscontainer auszuführen. Halten Sie die Anzahl der Administratoren gering. |
+| **Den Docker-Socket niemals in die Anwendung einbinden** | Nur der Dienst `docker-socket-proxy` hält `/var/run/docker.sock`. Der Zugriff darauf entspricht Root-Zugriff auf dem Host. |
+| **stdio-MCP-Server deaktiviert lassen, sofern Sie keinen benötigen** | `ALLOW_STDIO_MCP=true` ermöglicht Systemadministratoren, beliebige Befehle im Anwendungscontainer auszuführen. Halten Sie die Anzahl der Administratoren gering. |
 
 ## Codeausführung und der Docker-Socket
 
 Drei Arten von Code werden auf Anfrage eines Benutzers ausgeführt. Wo sie jeweils ausgeführt werden, bestimmt, worauf sie zugreifen können.
 
-| Was | Wo wird es ausgeführt? | Wer kann es auslösen? |
+| Was | Wo es ausgeführt wird | Wer es auslösen kann |
 |---|---|---|
-| `python_exec`, `node_exec`, `shell_exec` mit `CODE_EXEC_BACKEND=docker` | Ein kurzlebiger Sandbox-Container: der eigene Arbeitsbereich der Unterhaltung unter `/workspace`, kein Netzwerk, Einschränkungen für Arbeitsspeicher, CPU und Prozesse, `no-new-privileges`, kein Root-Benutzer, keine Capabilities | Jeder Benutzer, dessen Agent über die Tools verfügt |
-| Dieselben Tools mit `CODE_EXEC_BACKEND=local` | Innerhalb des Anwendungsprozesses und -containers als Benutzer der Anwendung | Jeder Benutzer, dessen Agent über die Tools verfügt |
-| Ein stdio-MCP-Server (`ALLOW_STDIO_MCP=true`) | Ein untergeordneter Prozess der Anwendung in deren Container | Nur von Systemadministratoren konfiguriert; verwendet von denjenigen, mit denen sie ihn teilen |
+| `python_exec`, `node_exec`, `shell_exec` mit `CODE_EXEC_BACKEND=docker` | Ein kurzlebiger Sandbox-Container: der eigene Arbeitsbereich der Unterhaltung unter `/workspace`, kein Netzwerk, Speicher-, CPU- und Prozesslimits, `no-new-privileges`, kein Root-Benutzer, keine Capabilities | Jeder Benutzer, dessen Agent über die Tools verfügt |
+| Dieselben Tools mit `CODE_EXEC_BACKEND=local` | Kindprozesse der Anwendung in ihrem Container, als Anwendungsbenutzer, ohne die Schlüssel der Anwendung in ihrer Umgebung | Jeder Benutzer, dessen Agent über die Tools verfügt |
+| Ein stdio-MCP-Server (`ALLOW_STDIO_MCP=true`) | Ein Kindprozess der Anwendung in ihrem Container | Nur von Systemadministratoren konfiguriert; verwendet von denjenigen, mit denen sie ihn teilen |
 
-**Der Docker-Socket.** Der Zugriff auf `/var/run/docker.sock` entspricht Root-Zugriff auf dem Host. Der Anwendungscontainer verfügt nie darüber, und sein Image enthält keine Docker CLI. Beim `docker`-Backend kommuniziert die Anwendung mit dem Dienst `docker-socket-proxy`, der eine Anfrage nur dann weiterleitet, wenn sie einen Container startet, der:
+**Der Docker-Socket.** Der Zugriff auf `/var/run/docker.sock` entspricht Root-Zugriff auf dem Host. Der Anwendungscontainer verfügt nie über diesen Socket, und sein Image enthält keine Docker CLI. Beim `docker`-Backend kommuniziert die Anwendung mit dem Dienst `docker-socket-proxy`. Dieser leitet eine Anfrage nur dann weiter, wenn sie einen Container startet, der:
 
 - `fim-sandbox-<hex>` heißt und eines der konfigurierten Sandbox-Images verwendet;
-- ausschließlich `<data dir>/sandbox/<conversation>/workspace` nach `/workspace` mountet;
-- kein Netzwerk (`none`) oder ausschließlich das von Ihnen benannte und mit einem Label versehene Egress-Netzwerk verwendet (siehe unten);
-- als der auf dem Proxy konfigurierte eine Nicht-Root-Benutzer ausgeführt wird (`SANDBOX_PROXY_USER`, standardmäßig 10001:10001), mit einer innerhalb der Grenzwerte liegenden Speicher-, CPU- und Prozessbeschränkung, `no-new-privileges` und vollständig entfernten Capabilities, und beim Beenden entfernt wird;
-- nichts anderes anfordert: keinen privilegierten Modus, keinen Host-PID-/IPC-/UTS-/User-Namespace, kein Host- oder Containernetzwerk, keine hinzugefügte Capability, kein Gerät, keinen zusätzlichen Mount, kein Volume, keinen veröffentlichten Port, kein Label, keine benutzerdefinierte Runtime und keine andere Sicherheitsoption.
+- ausschließlich `<data dir>/sandbox/<conversation>/workspace` unter `/workspace` einbindet;
+- kein Netzwerk (`none`) oder das eine von Ihnen benannte und gekennzeichnete Egress-Netzwerk verwendet (siehe unten);
+- als der eine auf dem Proxy konfigurierte Nicht-Root-Benutzer ausgeführt wird (`SANDBOX_PROXY_USER`, standardmäßig 10001:10001), mit einem innerhalb der Grenzen liegenden Speicher-, CPU- und Prozesslimit, `no-new-privileges` und entfernten Capabilities, und beim Beenden entfernt wird;
+- nichts anderes anfordert: keinen privilegierten Modus, keinen Host-PID-/IPC-/UTS-/Benutzernamespace, kein Host- oder Containernetzwerk, keine hinzugefügte Capability, kein Gerät, keinen zusätzlichen Mount, kein Volume, keinen veröffentlichten Port, kein Label, keine benutzerdefinierte Runtime und keine andere Sicherheitsoption.
 
-Das Auflisten, Inspizieren, Ausführen von Befehlen in oder Stoppen anderer Container, das Erstellen von Images sowie das Erstellen von Volumes oder Netzwerken werden abgelehnt.
+Das Auflisten, Inspizieren, Ausführen von Befehlen in oder Stoppen anderer Container, das Erstellen von Images sowie das Erstellen von Volumes oder Netzwerken werden verweigert.
 
-Der Proxy reicht die Anfrage der Anwendung nicht weiter. Er analysiert sie strikt, lehnt jede Anfrage ab, die nicht genau der einzigen akzeptierten Form entspricht, und sendet dem Docker-Daemon eine Anfrage, die er selbst aus den geprüften Werten erstellt. Er fordert von jedem Client ein Token an: Der Proxy erzeugt es in einem Volume, das nur von Root gelesen werden kann; der Entry Point der Anwendung liest es als Root und übergibt es ausschließlich dem API-Prozess; und die API stellt die Anfragen selbst, sodass kein untergeordneter Prozess das Token jemals besitzt. Der Proxy wird nicht an einem Host-Port veröffentlicht und lehnt alles ab, wenn `CODE_EXEC_BACKEND` nicht `docker` ist.
+Der Proxy leitet die Anfrage der Anwendung nicht weiter. Er analysiert sie strikt, verweigert Anfragen, die nicht der einzigen akzeptierten Form entsprechen, und sendet dem Docker-Daemon eine Anfrage, die er selbst aus den geprüften Werten erstellt. Er verlangt von jedem Client ein Token: Der Proxy erzeugt es in einem Volume, das nur Root lesen kann; der Entrypoint der Anwendung liest es als Root und übergibt es ausschließlich dem API-Prozess; und die API stellt die Anfragen selbst, sodass kein Kindprozess das Token jemals enthält. Der Proxy wird nicht an einem Host-Port veröffentlicht und verweigert alles, wenn `CODE_EXEC_BACKEND` nicht `docker` ist.
 
-**Kein Netzwerk in der Sandbox.** Sowohl Code als auch Shell-Befehle werden ohne Netzwerk ausgeführt. Die von der Anwendung auf ihre eigenen Anfragen angewendeten Regeln für ausgehenden Datenverkehr gelten nicht innerhalb eines Containers, daher erhält eine Sandbox überhaupt keinen Netzwerkzugriff. Wenn Shell-Befehle das Internet erreichen müssen, entscheiden Sie selbst darüber und konfigurieren Ihre Firewall:
+**Kein Netzwerk in der Sandbox.** Sowohl Code als auch Shell-Befehle werden ohne Netzwerk ausgeführt. Die ausgehenden Regeln, die die Anwendung auf ihre eigenen Anfragen anwendet, gelten nicht innerhalb eines Containers. Eine Sandbox erhält daher überhaupt kein Netzwerk. Wenn Shell-Befehle das Internet erreichen müssen, entscheiden Sie selbst darüber und konfigurieren Ihre Firewall:
 
 ```bash
 # A network of its own, labelled so the proxy accepts it
@@ -108,36 +108,36 @@ done
 iptables -I INPUT -s 172.30.250.0/24 -j DROP
 ```
 
-Setzen Sie anschließend `DOCKER_SHELL_NETWORK=fim-sandbox-egress` in `.env`. Der Proxy verbindet `shell_exec`-Container nur dann mit diesem Netzwerk und nur solange es das Label trägt und mit `enable_icc=false` erstellt wurde (ein ohne diese Option erstelltes Netzwerk muss entfernt und neu erstellt werden: Die Option kann später nicht geändert werden); `bridge`, `host`, das Compose-Netzwerk und Netzwerke ohne Label werden abgelehnt. Das Label ist Ihre Zusicherung, dass die Regeln vorhanden sind: Der Proxy kann Ihre Firewall nicht einsehen. Fügen Sie diesem Netzwerk nichts anderes hinzu (der Proxy lehnt es ab, solange ein anderer Container damit verbunden ist), und verwenden Sie es ausschließlich mit IPv4: Die obigen Regeln gelten für IPv4, und der Proxy lehnt ein Netzwerk mit aktiviertem IPv6 ab. Wenn Sie IPv6 benötigen, schreiben Sie zuerst die entsprechenden `ip6tables`-Regeln und verwenden Sie Ihre eigene Proxy-Richtlinie. Die Regeln müssen nach einem Neustart wiederhergestellt werden (`iptables-persistent` oder Ihr Firewall-Manager). Die Codeausführung (`python_exec`, `node_exec`) bleibt in jedem Fall ohne Netzwerk.
+Setzen Sie anschließend `DOCKER_SHELL_NETWORK=fim-sandbox-egress` in `.env`. Der Proxy verbindet nur `shell_exec`-Container mit diesem Netzwerk und auch nur dann, wenn es das Label trägt und mit `enable_icc=false` erstellt wurde (ein Netzwerk, das ohne diese Option erstellt wurde, muss entfernt und neu erstellt werden; die Option kann später nicht geändert werden); `bridge`, `host`, das Compose-Netzwerk und Netzwerke ohne Label werden verweigert. Das Label ist Ihre Erklärung, dass die Regeln vorhanden sind: Der Proxy kann Ihre Firewall nicht sehen. Platzieren Sie nichts anderes in diesem Netzwerk (der Proxy verweigert es, solange ein anderer Container verbunden ist), und verwenden Sie es ausschließlich mit IPv4: Die obigen Regeln gelten für IPv4, und der Proxy verweigert ein Netzwerk mit aktiviertem IPv6. Wenn Sie IPv6 benötigen, schreiben Sie zuerst die entsprechenden `ip6tables`-Regeln und verwenden Sie Ihre eigene Proxy-Richtlinie. Die Regeln müssen nach einem Neustart wiederhergestellt werden (`iptables-persistent` oder Ihr Firewall-Manager). Die Codeausführung (`python_exec`, `node_exec`) bleibt unabhängig davon ohne Netzwerk.
 
-**Der Arbeitsbereich wird gelesen, ohne ihm zu vertrauen.** Die Anwendung liest, listet auf und schreibt in das Verzeichnis, in dem Sandbox-Code arbeitet (Artefakte, ausgelagerte Toolausgaben, gerenderte Vorlagen, das Datei-Tool, generierte Bilder). Sie öffnet jeden Pfad unterhalb des Arbeitsbereichs, ohne symbolischen Links zu folgen, und arbeitet ausschließlich mit regulären Dateien.
+**Der Arbeitsbereich wird gelesen, ohne ihm zu vertrauen.** Die Anwendung liest, listet auf und schreibt in das Verzeichnis, in dem Sandbox-Code arbeitet (Artefakte, ausgelagerte Toolausgaben, gerenderte Templates, das Dateitool, generierte Bilder). Sie öffnet jeden Pfad unterhalb des Arbeitsbereichs, ohne symbolischen Links zu folgen, und arbeitet ausschließlich mit regulären Dateien.
 
-**`local` ist keine Isolierung.** Die Python-Einschränkungen und die Wortliste für Shell-Befehle des `local`-Backends sind Komfortfunktionen für das Modell, keine Sicherheitsgrenze. Ein Benutzer, der Code mit `local` ausführen kann, kann alles lesen und ändern, worauf die Anwendung zugreifen kann: das Daten-Volume und die von anderen Benutzern hochgeladenen Dateien. Wenn der Anwendungscontainer eine Container-Runtime erreichen kann (einen Docker-, Podman- oder containerd-Socket oder einen `DOCKER_HOST`, der auf einen Daemon und nicht auf den Sandbox-Proxy zeigt), werden die `local`-Codeausführung und stdio-MCP-Server nicht gestartet.
+**`local` ist keine Isolation.** Die Python-Einschränkungen und die Wortliste für Shell-Befehle des `local`-Backends sind Hilfestellungen für das Modell, keine Sicherheitsgrenze. Ein Benutzer, der Code mit `local` ausführen kann, kann lesen und ändern, worauf die Anwendung zugreifen kann: das Daten-Volume und die hochgeladenen Dateien anderer Benutzer. Wenn der Anwendungscontainer eine Container-Runtime erreichen kann (einen Docker-, Podman- oder containerd-Socket oder einen `DOCKER_HOST`, der auf einen Daemon und nicht auf den Sandbox-Proxy zeigt), verweigern die lokale Codeausführung und stdio-MCP-Server den Start.
 
-**Schlüssel.** Das Setzen von `JWT_SECRET_KEY` und `CREDENTIAL_ENCRYPTION_KEY` in `.env` wird empfohlen. Wenn einer dieser Schlüssel nicht gesetzt ist, liest der Entry Point des Containers ihn als Root aus einem eigenen Schlüsselspeicher (`/var/lib/fim-one/secrets`, dem Volume `app_secrets` in der mitgelieferten Compose-Datei; sichern Sie dieses Volume zusammen mit Ihren Daten). Ein fehlender Schlüssel wird nur beim ersten Start generiert, solange die Datenbank noch leer ist, und vor seiner Verwendung gespeichert. Wenn die Datenbank bereits Daten enthält und ein Schlüssel an keinem der beiden Orte vorhanden ist, verweigert der Container den Start und nennt den Schlüssel: Gespeicherte Anmeldedaten können nur mit dem `CREDENTIAL_ENCRYPTION_KEY` gelesen werden, mit dem sie verschlüsselt wurden. `FIM_ALLOW_NEW_KEYS=true` ermöglicht die einmalige Generierung neuer Schlüssel, wodurch der Zugriff auf die mit den alten Schlüsseln verschlüsselten Daten aufgegeben wird. Ein Schlüssel wird nur in einen Schlüsselspeicher generiert, der auf einem eigenen Mount liegt (einem Volume oder Bind-Mount unter `/var/lib/fim-one/secrets` oder in einem darüberliegenden Verzeichnis; ein tmpfs zählt nicht): Wenn dort kein Mount vorhanden ist (eine Compose-Datei ohne das Volume `app_secrets`), würde ein generierter Schlüssel im eigenen Dateisystem des Containers liegen und beim nächsten Neuerstellen verloren gehen. Daher verweigert der Container den Start und weist darauf hin; mounten Sie das Volume, setzen Sie die Schlüssel in `.env` oder setzen Sie `FIM_ALLOW_UNMOUNTED_KEY_STORE=true`, um Schlüssel zu akzeptieren, die einen erneuten Containeraufbau nicht überleben. Ein in `.env` gesetzter Schlüssel, der vom gespeicherten Schlüssel abweicht, wird verwendet, und das Startprotokoll gibt eine Warnung mit dessen Namen aus. Bevor der Entry Point entscheidet, dass die Datenbank leer ist, fragt er sie bis zu fünfmal ab (jeweils 5 Sekunden, mit einem Abstand von 3 Sekunden); antwortet eine Datenbank nicht, wird der Start ohne jegliche Generierung beendet. Der Entry Point löscht, verschiebt oder ersetzt niemals Schlüsselmaterial. Ein Schlüsselspeicher, der nicht den erwarteten Eigenschaften entspricht (nicht Root gehört, für andere beschreibbar ist, sich innerhalb des `data/`- oder Uploads-Verzeichnisses befindet oder unterhalb eines Verzeichnisses liegt, das ab seinem Mount nicht Root gehört oder für andere beschreibbar ist), beendet den Start ebenfalls. Die API erhält die Schlüssel in ihrer Umgebung, auf die die von ihr gestarteten Befehle nicht zugreifen können; der Frontend-Prozess erhält keine Schlüssel.
+**Schlüssel.** Das Setzen von `JWT_SECRET_KEY` und `CREDENTIAL_ENCRYPTION_KEY` in `.env` wird empfohlen. Wenn einer dieser Werte nicht gesetzt ist, liest der Entrypoint des Containers ihn als Root aus einem eigenen Schlüsselspeicher (`/var/lib/fim-one/secrets`, dem `app_secrets`-Volume in der gebündelten Compose-Datei; sichern Sie dieses Volume zusammen mit Ihren Daten). Ein fehlender Schlüssel wird nur beim ersten Start generiert, solange die Datenbank noch leer ist, und vor seiner Verwendung gespeichert. Wenn die Datenbank bereits Daten enthält und sich ein Schlüssel an keinem der beiden Orte befindet, verweigert der Container den Start und nennt den betreffenden Schlüssel: Gespeicherte Anmeldedaten können nur mit dem `CREDENTIAL_ENCRYPTION_KEY` gelesen werden, mit dem sie geschrieben wurden. Mit `FIM_ALLOW_NEW_KEYS=true` können einmalig neue Schlüssel generiert werden, wodurch der Zugriff auf die mit den alten Schlüsseln verschlüsselten Daten aufgegeben wird. Ein Schlüssel wird nur in einem Schlüsselspeicher generiert, der sich auf einem eigenen Mount befindet (einem Volume oder Bind-Mount unter `/var/lib/fim-one/secrets` oder in einem darüberliegenden Verzeichnis; ein tmpfs zählt nicht): Wenn dort kein Mount vorhanden ist (eine Compose-Datei ohne das `app_secrets`-Volume), würde ein generierter Schlüssel im eigenen Dateisystem des Containers liegen und beim nächsten Neuerstellen verloren gehen. Daher verweigert der Container den Start und weist darauf hin; binden Sie das Volume ein, setzen Sie die Schlüssel in `.env` oder setzen Sie `FIM_ALLOW_UNMOUNTED_KEY_STORE=true`, um Schlüssel zu akzeptieren, die eine Neuerstellung nicht überstehen. Ein in `.env` gesetzter Schlüssel, der vom gespeicherten Schlüssel abweicht, wird verwendet, und das Startprotokoll gibt eine Warnung mit dem Namen des Schlüssels aus. Bevor der Entrypoint entscheidet, dass die Datenbank leer ist, fragt er sie bis zu fünfmal ab (jeweils 5 Sekunden lang, mit 3 Sekunden Abstand); eine Datenbank, die nicht antwortet, beendet den Start, ohne etwas zu generieren. Der Entrypoint löscht, verschiebt oder ersetzt niemals Schlüsselmaterial. Ein Schlüsselspeicher, der nicht den erwarteten Eigenschaften entspricht (nicht Root gehört, für andere beschreibbar ist, sich innerhalb des Anwendungsverzeichnisses `data/` oder des Uploadsverzeichnisses befindet oder unterhalb eines Verzeichnisses liegt, das vom Mount abwärts nicht Root gehört oder für andere beschreibbar ist), beendet den Start ebenfalls. Die API erhält die Schlüssel in ihrer Umgebung, auf die die von ihr gestarteten Befehle nicht zugreifen können; der Frontend-Prozess erhält keine Schlüssel.
 
-**stdio-MCP-Server.** Ein stdio-Server ist eine Befehlszeile. `ALLOWED_STDIO_COMMANDS` macht sie nicht sicher: `python -c`, `node -e` und `npx <any package>` führen beliebigen Code aus. Die Regel, die den Container schützt, ist, wer einen solchen Server konfigurieren darf:
+**stdio-MCP-Server.** Ein stdio-Server ist eine Befehlszeile. `ALLOWED_STDIO_COMMANDS` macht sie nicht sicher: `python -c`, `node -e` und `npx <any package>` führen beliebigen Code aus. Die Regel, die den Container schützt, besteht darin, wer einen solchen Server konfigurieren darf:
 
 - Nur ein Systemadministrator kann einen stdio-Server erstellen, bearbeiten, kopieren oder veröffentlichen.
-- Ein stdio-Server wird nur gestartet, solange sein Besitzer ein aktiver Systemadministrator ist; auch „Verbindung testen“ startet ihn: Für einen Server, dessen Besitzer kein aktiver Administrator ist, antwortet er mit `stdio_mcp_owner_not_admin`, und dieser Grund wird in der Serverliste angezeigt. Ein Server, der von einer anderen Person erstellt wurde oder von einem Administrator stammt, der die Rolle inzwischen verloren hat oder deaktiviert wurde, bleibt in der Datenbank und wird nie gestartet. Sein Besitzer sieht ihn als „Nicht gestartet“ markiert und kann ihn löschen oder in einen HTTP-Server umwandeln.
-- Ein Benutzer, der seine eigenen Anmeldedaten für einen gemeinsam genutzten stdio-Server bereitstellt, kann nur die Umgebungsvariablen festlegen, die der Administrator dafür deklariert hat, und keine Variablen, die ändern, was der Prozess lädt, abruft oder als vertrauenswürdig behandelt (`PATH`, `NODE_OPTIONS`, `PYTHONPATH`, `LD_PRELOAD`, Proxy- und Zertifikatsvariablen und Ähnliches). Listen Sie auf dem Server jede Variable auf, die Benutzer ausfüllen sollen, und verwenden Sie einen Platzhalterwert.
+- Ein stdio-Server wird nur gestartet, solange sein Besitzer ein aktiver Systemadministrator ist; auch „Verbindung testen“ startet ihn. Für einen Server, dessen Besitzer kein aktiver Administrator ist, wird `stdio_mcp_owner_not_admin` zurückgegeben — der Grund, der in der Serverliste angezeigt wird. Ein Server, der von einer anderen Person oder von einem Administrator erstellt wurde, der die Rolle inzwischen verloren hat oder deaktiviert wurde, bleibt in der Datenbank und wird niemals gestartet. Sein Besitzer sieht ihn als „Nicht gestartet“ markiert und kann ihn löschen oder in einen HTTP-Server umwandeln.
+- Ein Benutzer, der eigene Anmeldedaten für einen gemeinsam genutzten stdio-Server verwendet, kann nur die Umgebungsvariablen setzen, die der Administrator auf diesem Server deklariert hat, und keine Variablen, die ändern, was der Prozess lädt, abruft oder als vertrauenswürdig einstuft (`PATH`, `NODE_OPTIONS`, `PYTHONPATH`, `LD_PRELOAD`, Proxy- und Zertifikatsvariablen sowie ähnliche). Listen Sie auf dem Server jede Variable auf, die Benutzer ausfüllen sollen, und verwenden Sie einen Platzhalterwert.
 
-Das Aktivieren von stdio bedeutet, dass Sie Ihren Administratoren die Ausführung von Befehlen im Anwendungscontainer anvertrauen und jedem von ihnen installierten MCP-Server Zugriff auf die Daten gewähren, die seinen Tools übergeben werden.
+Die Aktivierung von stdio bedeutet, dass Sie Ihren Administratoren die Ausführung von Befehlen im Anwendungscontainer anvertrauen und jedem von ihnen installierten MCP-Server die Daten anvertrauen, die seine Tools erhalten.
 
-**Was bleibt.** Dem Anwendungsprozess selbst wird vertraut: Jemand, der ihn bereits kontrolliert (ein Administrator über einen stdio-Server, der den API-Prozess angreift, oder eine Schwachstelle an anderer Stelle), besitzt das Token des Proxys und kann einen Sandbox-Container anfordern, dessen Arbeitsbereichsverzeichnis zuvor durch einen symbolischen Link ersetzt wurde, und auf diesem Weg den Host erreichen. Der Proxy hält Benutzer, Sandbox-Code und untergeordnete Prozesse der Anwendung vom Docker-Daemon fern; er schützt keine kompromittierte Anwendung.
+**Was bleibt.** Dem Anwendungsprozess selbst wird vertraut: Jemand, der ihn bereits kontrolliert (ein Administrator über einen stdio-Server, der den API-Prozess angreift, oder eine Schwachstelle an anderer Stelle), besitzt das Token des Proxys und kann einen Sandbox-Container anfordern, dessen Arbeitsbereichsverzeichnis zuvor durch einen symbolischen Link ersetzt wurde, und auf diesem Weg den Host erreichen. Der Proxy hält Benutzer, Sandbox-Code und die Kindprozesse der Anwendung vom Docker-Daemon fern; er kann eine kompromittierte Anwendung nicht eindämmen.
 
 ### Aktualisieren einer bestehenden Bereitstellung
 
-1. **Bevor Sie den alten Container stoppen**, prüfen Sie, ob sich `JWT_SECRET_KEY` und `CREDENTIAL_ENCRYPTION_KEY` beide in Ihrer `.env` befinden. Falls nicht, kopieren Sie sie heraus (`docker compose exec fim-one cat /app/.env`) und fügen Sie sie in `.env` ein. Sie wurden im alten Container generiert und überleben dessen Ersetzung nicht. Ohne den Verschlüsselungsschlüssel können gespeicherte Zugangsdaten von Connectors nicht gelesen werden. Der neue Container prüft dies für Sie: Wenn Daten in der Datenbank vorhanden sind und ein Schlüssel fehlt, wird er mit einer entsprechenden Meldung beendet, anstatt mit einem neuen Schlüssel zu starten.
-2. **Ersetzen Sie `docker-compose.yml`** durch die neue Version. Alternativ können Sie den Service `docker-socket-proxy`, das Volume `sandbox_proxy_secret` (in beiden Services eingebunden), das Volume `app_secrets`, die Umgebungsvariablen `DOCKER_HOST` / `CODE_EXEC_BACKEND` / `DOCKER_NODE_IMAGE` / `DOCKER_SHELL_NETWORK` sowie den Eintrag `depends_on` übernehmen und **die Zeile `/var/run/docker.sock` aus dem Service `fim-one` löschen**. Entfernen Sie alle Override-Dateien, die diesen Mount hinzufügen oder entfernen.
-3. **Prüfen Sie `CODE_EXEC_BACKEND` in `.env`.** Ein nicht gesetzter Wert bedeutet unter Compose jetzt `docker` (zuvor `local`). Wenn dort `local` steht, führt jeder Benutzer mit den Code-Tools Befehle im Anwendungscontainer aus: Ändern Sie den Wert in `docker`, es sei denn, die Instanz hat nur einen vertrauenswürdigen Benutzer.
+1. **Bevor Sie den alten Container stoppen**, müssen Sie `JWT_SECRET_KEY` und `CREDENTIAL_ENCRYPTION_KEY` auslesen (`docker compose exec fim-one cat /app/.env`) und in `.env` eintragen, falls nicht beide dort vorhanden sind. Sie wurden im alten Container generiert und überleben dessen Austausch nicht. Ohne den Verschlüsselungsschlüssel können gespeicherte Connector-Anmeldedaten nicht gelesen werden. Der neue Container prüft dies für Sie: Wenn Daten in der Datenbank vorhanden sind und ein Schlüssel fehlt, wird der Start mit einer entsprechenden Meldung abgebrochen, statt mit einem neuen Schlüssel zu starten.
+2. **Ersetzen Sie `docker-compose.yml`** durch die neue Datei oder übernehmen Sie den Service `docker-socket-proxy`, das Volume `sandbox_proxy_secret` (in beide Services eingebunden), das Volume `app_secrets`, die Umgebungseinträge `DOCKER_HOST` / `CODE_EXEC_BACKEND` / `DOCKER_NODE_IMAGE` / `DOCKER_SHELL_NETWORK` sowie den Eintrag `depends_on`. **Löschen Sie außerdem die Zeile `/var/run/docker.sock` aus dem Service `fim-one`**. Entfernen Sie jede Override-Datei, die diesen Mount hinzufügt oder entfernt.
+3. **Prüfen Sie `CODE_EXEC_BACKEND` in `.env`.** Ohne gesetzten Wert bedeutet die Einstellung unter Compose jetzt `docker` (zuvor `local`). Wenn dort `local` steht, führt jeder Benutzer mit den Code-Tools Befehle im Anwendungscontainer aus. Ändern Sie den Wert in `docker`, es sei denn, die Instanz hat nur einen vertrauenswürdigen Benutzer.
 4. **Neu erstellen und starten**: `docker compose up -d --build`.
-   - **Besitz der Datenverzeichnisse.** Die Anwendung läuft jetzt als UID 10001. Beim ersten Start ändert der Entry-Point, der zu diesem Zeitpunkt noch als Root läuft, den Besitzer aller Dateien unter `./data` und `./uploads` in 10001:10001. Auf einem Linux-Host ist dies auf dem Host sichtbar: Die Verzeichnisse gehören nicht mehr dem Benutzer, der sie erstellt hat, und hostseitige Skripte (Backups, Importe), die dort schreiben, müssen als UID 10001 oder als Root ausgeführt werden. Ein großer Verzeichnisbaum benötigt einmalig etwas Zeit. Wenn sich die Verzeichnisse auf einem Dateisystem befinden, auf dem Root im Container den Besitz nicht ändern kann (NFS mit `root_squash`, einige CIFS-Mounts), schlägt die Änderung fehl und der Container wird beendet: Führen Sie zuerst `chown -R 10001:10001 data uploads` auf dem Host oder dem Dateiserver aus. Bei aktiviertem SELinux benötigen die Bind-Mounts wie bisher das Label `:z`.
-   - **Ihre eigene Compose-Datei** (mit festen `container_name`s und eigenen Services): Binden Sie im Anwendungsservice ein Volume unter `/var/lib/fim-one/secrets` ein, wie es die mitgelieferte Datei mit `app_secrets` tut, oder setzen Sie beide Schlüssel in `.env`. Ohne eine dieser beiden Optionen verweigert ein erster Start die Generierung von Schlüsseln (siehe oben unter **Schlüssel**).
-   - **Der Sandbox-Benutzer.** Setzen Sie `DOCKER_SANDBOX_USER` der Anwendung auf den Wert von `SANDBOX_PROXY_USER` des Proxys (dieselbe `uid:gid`; die mitgelieferte Datei leitet beide Werte von `DOCKER_SANDBOX_USER` ab, standardmäßig `10001:10001`). Der Proxy lehnt jeden anderen Benutzer ab. Wenn eine Compose-Datei also `SANDBOX_PROXY_USER` selbst setzt und die Anwendung bei einem anderen Wert belässt, schlägt jede Codeausführung mit einer Meldung `User must be …` fehl.
-   - **Ausführen des Containers als ein anderer Benutzer** (`user:` in Compose): Der Entry-Point ändert dann nichts und liest keine Dateien, die nur für Root zugänglich sind. Machen Sie die Datenverzeichnisse selbst für diesen Benutzer beschreibbar und setzen Sie `JWT_SECRET_KEY`, `CREDENTIAL_ENCRYPTION_KEY` (der Container startet in diesem Modus ohne sie nicht) sowie ein eigenes `SANDBOX_PROXY_TOKEN` (mindestens 32 Zeichen, für beide Services identisch) in `.env`.
-5. **Shell-Befehle haben keinen Netzwerkzugriff.** `shell_exec`-Container werden jetzt wie bei der Codeausführung ohne Netzwerk ausgeführt. Wenn Sie ausgehenden Netzwerkzugriff benötigen, lesen Sie oben den Abschnitt „Kein Netzwerk in der Sandbox“.
-6. **stdio MCP-Server.** Wenn `ALLOW_STDIO_MCP=true` gilt, funktionieren Server im Besitz von Benutzern, die keine Systemadministratoren sind, nicht mehr (Agents und Workflows, die sie verwenden, erhalten einen Fehler mit dem Namen des Servers). Um einen solchen Server beizubehalten, erstellt ein Administrator ihn unter dem eigenen Konto neu und gibt ihn frei. Die betroffenen Zeilen können Sie wie folgt auflisten:
+   - **Eigentümerschaft der Datenverzeichnisse.** Die Anwendung läuft jetzt als UID 10001. Beim ersten Start ändert der Entry Point, der zu diesem Zeitpunkt noch als root läuft, den Eigentümer aller Inhalte unter `./data` und `./uploads` in 10001:10001. Auf einem Linux-Host ist dies auf dem Host sichtbar: Die Verzeichnisse gehören dann nicht mehr dem Benutzer, der sie erstellt hat, und hostseitige Skripte (Backups, Importe), die dort schreiben, müssen als UID 10001 oder als root ausgeführt werden. Bei einem großen Verzeichnisbaum dauert dies einmalig eine Weile. Wenn sich die Verzeichnisse auf einem Dateisystem befinden, auf dem root im Container die Eigentümerschaft nicht ändern kann (NFS mit `root_squash`, bestimmte CIFS-Mounts), schlägt die Änderung fehl und der Container wird beendet: Führen Sie zuerst `chown -R 10001:10001 data uploads` auf dem Host oder dem Dateiserver aus. Bei aktiviertem SELinux benötigen die Bind-Mounts wie zuvor das Label `:z`.
+   - **Ihre eigene Compose-Datei** (feste `container_name`s, eigene Services): Binden Sie im Anwendungsservice ein Volume unter `/var/lib/fim-one/secrets` ein, wie es die mitgelieferte Datei mit `app_secrets` tut, oder setzen Sie beide Schlüssel in `.env`. Ohne eine dieser beiden Optionen verweigert der erste Start die Generierung von Schlüsseln (siehe oben unter **Schlüssel**).
+   - **Der Sandbox-Benutzer.** Setzen Sie `DOCKER_SANDBOX_USER` der Anwendung auf den Wert von `SANDBOX_PROXY_USER` des Proxys (dieselbe `uid:gid`; die mitgelieferte Datei leitet beide Werte aus `DOCKER_SANDBOX_USER` ab, standardmäßig `10001:10001`). Der Proxy lehnt jeden anderen Benutzer ab. Wenn eine Compose-Datei `SANDBOX_PROXY_USER` unabhängig setzt und für die Anwendung einen anderen Wert verwendet, schlägt jeder Code-Lauf mit einer Meldung der Form `User must be …` fehl.
+   - **Ausführen des Containers als anderer Benutzer** (`user:` in Compose): Der Entry Point ändert dann nichts und liest keine Dateien, auf die nur root zugreifen kann. Machen Sie die Datenverzeichnisse selbst für diesen Benutzer beschreibbar und setzen Sie `JWT_SECRET_KEY`, `CREDENTIAL_ENCRYPTION_KEY` (der Container startet in diesem Modus ohne diese Schlüssel nicht) sowie ein eigenes `SANDBOX_PROXY_TOKEN` (mindestens 32 Zeichen, für beide Services identisch) in `.env`.
+5. **Shell-Befehle haben keinen Netzwerkzugriff.** `shell_exec`-Container laufen jetzt wie bei der Codeausführung ohne Netzwerk. Wenn Sie ausgehende Verbindungen benötigen, lesen Sie oben den Abschnitt „Kein Netzwerk in der Sandbox“.
+6. **stdio-MCP-Server.** Wenn `ALLOW_STDIO_MCP=true` gilt, funktionieren Server, deren Besitzer keine Systemadministratoren sind, nicht mehr (Agenten und Workflows, die sie verwenden, erhalten einen Fehler mit dem Namen des Servers). Um einen solchen Server beizubehalten, muss ein Administrator ihn unter dem eigenen Konto neu erstellen und freigeben. Die betroffenen Zeilen können Sie wie folgt auflisten:
 
    ```sql
    SELECT s.id, s.name, s.command, s.args, u.email
@@ -145,57 +145,57 @@ Das Aktivieren von stdio bedeutet, dass Sie Ihren Administratoren die Ausführun
    WHERE s.transport = 'stdio' AND (u.is_admin IS NOT TRUE OR u.is_active IS NOT TRUE);
    ```
 
-   Prüfen Sie diese vor dem Löschen. Gespeicherte Zugangsdaten von Benutzern für einen freigegebenen stdio-Server, die Variablen setzen, die der Server nicht deklariert, werden abgelehnt, bis der Administrator diese Namen auf dem Server deklariert. Die Umgebungsvariable `MCP_SERVERS` wird nicht mehr gelesen.
-7. **Überprüfen**: `docker compose exec fim-one ls /var/run/docker.sock` muss fehlschlagen; `docker compose top fim-one` zeigt die API unter UID 10001 und das Frontend unter UID 10002, ohne Prozesse unter Root. Ein Chat, der ein Code-Tool verwendet, wird ausgeführt, und `docker compose logs docker-socket-proxy` zeigt dafür keine Zeile mit `refused`.
+   Prüfen Sie diese, bevor Sie sie löschen. Gespeicherte Anmeldedaten von Benutzern für einen freigegebenen stdio-Server, die Variablen setzen, die der Server nicht deklariert, werden abgelehnt, bis der Administrator diese Namen auf dem Server deklariert. Die Umgebungsvariable `MCP_SERVERS` wird nicht mehr gelesen.
+7. **Überprüfen**: `docker compose exec fim-one ls /var/run/docker.sock` muss fehlschlagen; `docker compose top fim-one` zeigt die API unter UID 10001 und das Frontend unter UID 10002, ohne Prozesse unter root. Ein Chat, der ein Code-Tool verwendet, wird ausgeführt, und `docker compose logs docker-socket-proxy` zeigt dafür keine Zeile mit `refused`.
 
 Wenn Sie nicht die mitgelieferte Compose-Datei verwenden (Kubernetes, eine selbst geschriebene Unit): Führen Sie `python /app/docker_proxy.py` aus demselben Image als separaten Container oder Sidecar mit dem Docker-Socket, `DOCKER_HOST_DATA_DIR` und einem `SANDBOX_PROXY_TOKEN` aus. Geben Sie der Anwendung dasselbe Token und `DOCKER_HOST=tcp://<proxy>:2375`; halten Sie den Socket aus dem Anwendungscontainer heraus.
 
 ## Gespeicherte Daten vor einem Upgrade prüfen
 
-Einige Releases schränken ein, was gespeicherte Einstellungen bewirken dürfen. Unter den früheren Regeln gespeicherte Zeilen funktionieren dann möglicherweise nicht mehr. Führen Sie nach der Installation des neuen Releases und mit derselben Umgebung wie die Anwendung (`DATABASE_URL`, `DB_CONNECTOR_ALLOWED_HOSTS`, `REDIS_URL`) Folgendes aus:
+Einige Releases schränken ein, was gespeicherte Einstellungen tun dürfen. Dadurch funktionieren Zeilen, die nach den vorherigen Regeln gespeichert wurden, anschließend nicht mehr. Führen Sie bei installiertem neuen Release und in derselben Umgebung wie die Anwendung (`DATABASE_URL`, `DB_CONNECTOR_ALLOWED_HOSTS`, `REDIS_URL`) Folgendes aus:
 
 ```bash
 python -m fim_one.web.services.upgrade_check          # readable list
 python -m fim_one.web.services.upgrade_check --json   # for scripts
 ```
 
-Die Prüfung liest ausschließlich Daten: Sie führt `SELECT`-Anweisungen aus, löst Hostnamen auf und gibt die gefundenen Daten aus, ohne Anmeldedaten, Modellschlüssel oder gespeicherte Avatarwerte. Sie listet Folgendes auf:
+Die Prüfung liest nur Daten: Sie führt `SELECT`-Anweisungen aus, löst Hostnamen auf und gibt die gefundenen Ergebnisse aus — ohne Anmeldedaten, Model-Keys oder gespeicherte Avatarwerte. Aufgelistet werden:
 
 | Zeilen | Was mit ihnen geschieht | Was zu tun ist |
 |---|---|---|
-| Datenbank-Connectoren, deren Host abgelehnt wird | Sie können keine Verbindung herstellen. | Fügen Sie den Host oder das Netzwerk zu `DB_CONNECTOR_ALLOWED_HOSTS` hinzu und starten Sie die Anwendung neu, oder verweisen Sie den Connector auf ein anderes Ziel. Die Hosts der anwendungseigenen Datenbank und von Redis dürfen nicht freigegeben werden. |
-| Agents mit einem benutzerdefinierten Modellendpunkt (`base_url` in ihren Inline-Modelleinstellungen oder einer ausgewählten Modellkonfiguration des Eigentümers mit eigener `base_url`) | Ein gemeinsam genutzter Endpunkt wird für alle außer seinem Eigentümer abgelehnt. Ein Endpunkt ohne eigenen Schlüssel oder mit einer internen Adresse wird für alle abgelehnt. | Der Eigentümer wählt ein unter Admin → Modelle konfiguriertes Modell aus oder fügt einen Schlüssel hinzu. Ein Administrator, der akzeptiert, dass die Unterhaltungen dieser Mitglieder an solche Endpunkte gesendet werden, setzt `shared_custom_model_endpoints`. |
+| Datenbank-Connectoren, deren Host abgelehnt wird | Sie können keine Verbindung herstellen. | Fügen Sie den Host oder das Netzwerk zu `DB_CONNECTOR_ALLOWED_HOSTS` hinzu und starten Sie die Anwendung neu, oder verweisen Sie den Connector auf ein anderes Ziel. Die Hosts der eigenen Datenbank und von Redis der Anwendung dürfen nicht zugelassen werden. |
+| Agents mit einem benutzerdefinierten Model-Endpunkt (`base_url` in ihren Inline-Model-Einstellungen oder einer ausgewählten Model-Konfiguration des Besitzers mit eigener `base_url`) | Ein gemeinsam genutzter Endpunkt wird für alle außer seinen Besitzer abgelehnt; ein Endpunkt ohne eigenen Key oder mit einer internen Adresse wird für alle abgelehnt. | Der Besitzer wählt ein unter Admin → Models konfiguriertes Model aus oder fügt einen Key hinzu. Ein Administrator, der akzeptiert, dass die Unterhaltungen dieser Mitglieder an solche Endpunkte gesendet werden, setzt `shared_custom_model_endpoints`. |
 | Konten, deren gespeichertes Profilbild weder ein integrierter Avatar noch ein hochgeladenes Bild ist | Es wird kein Bild angezeigt. | Der Benutzer wählt erneut ein Bild aus. |
 
 ## Gespeicherte Daten vor einem Upgrade prüfen
 
-Einige Releases schränken ein, was gespeicherte Einstellungen bewirken dürfen. Daher funktionieren Zeilen, die nach den früheren Regeln gespeichert wurden, anschließend möglicherweise nicht mehr. Führen Sie nach der Installation des neuen Releases und mit derselben Umgebung wie die Anwendung (`DATABASE_URL`, `DB_CONNECTOR_ALLOWED_HOSTS`, `REDIS_URL`) Folgendes aus:
+Einige Releases schränken ein, was gespeicherte Einstellungen bewirken dürfen. Dadurch funktionieren Zeilen, die unter den früheren Regeln gespeichert wurden, anschließend nicht mehr. Führen Sie mit installiertem neuen Release und derselben Umgebung wie die Anwendung (`DATABASE_URL`, `DB_CONNECTOR_ALLOWED_HOSTS`, `REDIS_URL`) Folgendes aus:
 
 ```bash
 python -m fim_one.web.services.upgrade_check          # readable list
 python -m fim_one.web.services.upgrade_check --json   # for scripts
 ```
 
-Die Prüfung liest ausschließlich Daten: Sie führt `SELECT`-Anweisungen aus, löst Hostnamen auf und gibt die gefundenen Ergebnisse aus – ohne Anmeldedaten, Model-Schlüssel oder gespeicherte Avatar-Werte. Aufgelistet werden:
+Die Prüfung liest ausschließlich Daten: Sie führt `SELECT`-Anweisungen aus, löst Hostnamen auf und gibt die gefundenen Ergebnisse aus – ohne Anmeldedaten, Model-Schlüssel oder gespeicherte Avatarwerte. Sie listet Folgendes auf:
 
 | Zeilen | Was mit ihnen geschieht | Was zu tun ist |
 |---|---|---|
-| Datenbank-Connectoren, deren Host abgelehnt wird | Sie können keine Verbindung herstellen. | Fügen Sie den Host oder das Netzwerk zu `DB_CONNECTOR_ALLOWED_HOSTS` hinzu und starten Sie die Anwendung neu, oder verweisen Sie den Connector an einen anderen Ort. Die Hosts der eigenen Datenbank der Anwendung und von Redis können nicht freigegeben werden. |
-| Agents mit einem benutzerdefinierten Model-Endpunkt (`base_url` in ihren Inline-Model-Einstellungen) | Ein Endpunkt ohne eigenen Schlüssel oder mit einer internen Adresse wird abgelehnt. | Der Besitzer wählt ein unter Administrator → Modelle konfiguriertes Model aus oder fügt einen Schlüssel hinzu. |
+| Datenbank-Connectoren, deren Host abgelehnt wird | Sie können keine Verbindung herstellen. | Fügen Sie den Host oder das Netzwerk zu `DB_CONNECTOR_ALLOWED_HOSTS` hinzu und starten Sie neu, oder verweisen Sie den Connector auf einen anderen Ort. Die Hosts der eigenen Datenbank und von Redis der Anwendung können nicht zugelassen werden. |
+| Agents mit einem benutzerdefinierten Model-Endpunkt (`base_url` in den Inline-Modelleinstellungen) | Ein Endpunkt ohne eigenen Schlüssel oder mit einer internen Adresse wird abgelehnt. | Der Eigentümer wählt ein unter „Administrator → Modelle“ konfiguriertes Model aus oder fügt einen Schlüssel hinzu. |
 | Konten, deren gespeichertes Profilbild weder ein integrierter Avatar noch ein hochgeladenes Bild ist | Es wird kein Bild angezeigt. | Der Benutzer wählt erneut ein Bild aus. |
 
 ## Ruhmeshalle der Sicherheit
 
-Wir würdigen alle Personen, die bestätigte Sicherheitslücken melden (sofern sie nicht anonym bleiben möchten). Meldende qualifizieren sich außerdem für das [Pioneer-Programm](/contributing).
+Wir nennen alle Personen, die bestätigte Sicherheitslücken gemeldet haben (sofern sie anonym bleiben möchten). Meldende qualifizieren sich außerdem für das [Pionierprogramm](/contributing).
 
-| Sicherheitsforscher | Fund | Schweregrad |
+| Forscher | Fund | Schweregrad |
 | --- | --- | --- |
-| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | SSRF-Umgehung über auf IPv4 abgebildete IPv6-Adressen (`::ffff:`-Literale), die interne Dienste auf Dual-Stack-Hosts erreichen | Hoch |
-| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | SSRF über nicht validierte MCP-SSE- / Streamable-HTTP-Server-URLs | Hoch |
+| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | SSRF-Umgehung über IPv4-zugeordneten IPv6-Adressen (`::ffff:`-Literale), die interne Dienste auf Dual-Stack-Hosts erreichen | Hoch |
+| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | SSRF über nicht validierte MCP-SSE-/Streamable-HTTP-Server-URLs | Hoch |
 | [Muhammad Subhan](https://github.com/Subhan1794) | Datenbank-Builder-Tools, die auf das Connector-Schema eines anderen Benutzers zugreifen | Hoch |
-| [Muhammad Subhan](https://github.com/Subhan1794) | DNS-Rebinding, das die Prüfung der MCP-Server-URL umgeht | Hoch |
+| [Muhammad Subhan](https://github.com/Subhan1794) | DNS-Rebinding, das die MCP-Server-URL-Prüfung umgeht | Hoch |
 | [Muhammad Subhan](https://github.com/Subhan1794) | Skill- und Workflow-Abonnements, die auf gemeinsam genutzte Ressourcen einer anderen Organisation zugreifen | Mittel |
 
 ## Vollständige Sicherheitsrichtlinie
 
-Diese Seite fasst die wichtigsten Punkte zusammen. Die vollständige Sicherheitsrichtlinie finden Sie unter [SECURITY.md auf GitHub](https://github.com/fim-ai/fim-one/blob/master/SECURITY.md).
+Diese Seite fasst die wichtigsten Punkte zusammen. Die vollständige Sicherheitsrichtlinie findest du unter [SECURITY.md auf GitHub](https://github.com/fim-ai/fim-one/blob/master/SECURITY.md).

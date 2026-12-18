@@ -272,8 +272,7 @@
   "SIM105": 1
  },
  "src/fim_one/core/tool/sandbox/local_backend.py": {
-  "E501": 3,
-  "I001": 1,
+  "E501": 1,
   "SIM105": 4
  },
  "src/fim_one/core/tool/sandbox/protocol.py": {

@@ -77,7 +77,7 @@ Three kinds of code run at a user's request. Where each runs decides what it can
 | What | Where it runs | Who can cause it |
 |---|---|---|
 | `python_exec`, `node_exec`, `shell_exec` with `CODE_EXEC_BACKEND=docker` | A throw-away sandbox container: the conversation's own workspace at `/workspace`, no network, memory, CPU and process limits, `no-new-privileges`, not root, no capabilities | Any user whose agent has the tools |
-| The same tools with `CODE_EXEC_BACKEND=local` | Inside the application process and container, as the application's user | Any user whose agent has the tools |
+| The same tools with `CODE_EXEC_BACKEND=local` | Child processes of the application, in its container, as the application's user, without the application's keys in their environment | Any user whose agent has the tools |
 | A stdio MCP server (`ALLOW_STDIO_MCP=true`) | A child process of the application, in its container | Configured by system administrators only; used by whoever they share it with |
 
 **The Docker socket.** Access to `/var/run/docker.sock` is equivalent to root on the host. The application container never has it, and its image has no Docker CLI. With the `docker` backend the application talks to the `docker-socket-proxy` service, which forwards a request only when it starts a container that:
