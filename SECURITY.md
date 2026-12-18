@@ -75,3 +75,11 @@ We appreciate responsible disclosure. Contributors who report valid security vul
 | Reporter | Advisory | Fixed in |
 |----------|----------|----------|
 | [kta1kri](https://github.com/kta1kri) | [GHSA-fr6j-vx23-x4c7](https://github.com/fim-ai/fim-one/security/advisories/GHSA-fr6j-vx23-x4c7): stored database connector password sent to an attacker-chosen host via test-connection | 0.9.1 |
+| [hackchang](https://github.com/hackchang) | [GHSA-4q6v-4jvw-h98p](https://github.com/fim-ai/fim-one/security/advisories/GHSA-4q6v-4jvw-h98p): DNS rebinding in workflow webhook delivery | 0.9.2 |
+| [ttyang57](https://github.com/ttyang57) | [GHSA-j575-3grh-pvcw](https://github.com/fim-ai/fim-one/security/advisories/GHSA-j575-3grh-pvcw): API key scopes stored but not enforced | 0.9.3 |
+| [ttyang57](https://github.com/ttyang57) | [GHSA-x8r3-xjc7-ph3c](https://github.com/fim-ai/fim-one/security/advisories/GHSA-x8r3-xjc7-ph3c): two-factor temporary token accepted for linking a sign-in provider | 0.9.3 |
+| [Muhammad Subhan](https://github.com/Subhan1794) | [GHSA-8f8r-cj2j-6672](https://github.com/fim-ai/fim-one/security/advisories/GHSA-8f8r-cj2j-6672): database builder tools do not check connector ownership | next release |
+| [Muhammad Subhan](https://github.com/Subhan1794) | [GHSA-v979-wqwc-p93p](https://github.com/fim-ai/fim-one/security/advisories/GHSA-v979-wqwc-p93p): MCP server URLs reaching internal addresses via DNS rebinding | next release |
+| [Muhammad Subhan](https://github.com/Subhan1794) | [GHSA-jj7x-hp5r-4mfc](https://github.com/fim-ai/fim-one/security/advisories/GHSA-jj7x-hp5r-4mfc): subscriptions granting another organization's shared resources | next release |
+| Zachariah Mithani (AploSec) | [GHSA-pxc2-cgp6-88fp](https://github.com/fim-ai/fim-one/security/advisories/GHSA-pxc2-cgp6-88fp): OAuth sign-in state not bound to the browser | next release |
+| [Wei Wang](https://github.com/curryadmin) (CAICT) | [GHSA-8fc7-58fm-rg55](https://github.com/fim-ai/fim-one/security/advisories/GHSA-8fc7-58fm-rg55): `python_exec` on the `local` backend reaching the application's keys | next release |

@@ -190,15 +190,21 @@ python -m fim_one.web.services.upgrade_check --json   # for scripts
 
 ## 安全名人堂
 
-我们会致谢所有经确认的漏洞报告者（除非他们希望保持匿名）。报告者也有资格参加[先锋计划](/contributing)。
+我们会感谢所有已确认漏洞的报告者（除非他们希望保持匿名）。报告者还符合参加[先锋计划](/contributing)的资格。
 
-| 研究人员 | 发现 | 严重程度 |
+| 研究人员 | 发现 | 严重性 |
 | --- | --- | --- |
-| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky)（FailSafe） | 通过IPv4映射的IPv6地址（`::ffff:`字面量）绕过SSRF防护，访问双栈主机上的内部服务 | 高 |
-| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky)（FailSafe） | 通过未经验证的MCP SSE/Streamable-HTTP服务器URL发起SSRF | 高 |
-| [Muhammad Subhan](https://github.com/Subhan1794) | 数据库构建器工具作用于其他用户的连接器架构 | 高 |
+| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky)（FailSafe） | 通过IPv4映射的IPv6地址（`::ffff:`字面量）绕过SSRF防护，在双栈主机上访问内部服务 | 高 |
+| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky)（FailSafe） | 通过未经验证的MCP SSE / Streamable-HTTP服务器URL执行SSRF | 高 |
+| [Muhammad Subhan](https://github.com/Subhan1794) | 数据库构建器工具使用另一用户的连接器架构执行操作 | 高 |
 | [Muhammad Subhan](https://github.com/Subhan1794) | DNS重绑定绕过MCP服务器URL检查 | 高 |
-| [Muhammad Subhan](https://github.com/Subhan1794) | 技能和工作流订阅访问其他组织的共享资源 | 中 |
+| [Muhammad Subhan](https://github.com/Subhan1794) | 技能和工作流订阅访问另一组织的共享资源 | 中 |
+| [kta1kri](https://github.com/kta1kri) | 连接测试将存储的数据库连接器密码发送到攻击者指定的主机 | 中 |
+| [hackchang](https://github.com/hackchang) | 工作流Webhook交付中的DNS重绑定访问内部地址 | 中 |
+| [ttyang57](https://github.com/ttyang57) | API密钥范围已存储但未得到强制执行 | 高 |
+| [ttyang57](https://github.com/ttyang57) | 接受用于关联登录提供商的双因素临时令牌 | 高 |
+| Zachariah Mithani（AploSec） | OAuth登录状态未与发起登录的浏览器绑定 | 中 |
+| [Wei Wang](https://github.com/curryadmin)（CAICT） | `local`后端上的`python_exec`可访问应用程序密钥 | 高 |
 
 ## 完整安全政策
 
