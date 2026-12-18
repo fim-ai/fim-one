@@ -1,7 +1,7 @@
 {
   "README.md": {
     "de": [
-      "b95e6e6981676b0a",
+      "06629e30f789ad6b",
       "5ec6fc0e5c30d959",
       "7a9a91a01e0b588b",
       "cb7340baf301ccf1",
@@ -24,10 +24,10 @@
       "7a0b8241d7d67190",
       "df1ce388593eb6d3",
       "a4e3e09d9cf42fbc",
-      "e34aee4844ff2f8d"
+      "cceb772936f0746b"
     ],
     "fr": [
-      "b95e6e6981676b0a",
+      "06629e30f789ad6b",
       "5ec6fc0e5c30d959",
       "7a9a91a01e0b588b",
       "cb7340baf301ccf1",
@@ -50,10 +50,10 @@
       "7a0b8241d7d67190",
       "df1ce388593eb6d3",
       "a4e3e09d9cf42fbc",
-      "e34aee4844ff2f8d"
+      "cceb772936f0746b"
     ],
     "ja": [
-      "b95e6e6981676b0a",
+      "06629e30f789ad6b",
       "5ec6fc0e5c30d959",
       "7a9a91a01e0b588b",
       "cb7340baf301ccf1",
@@ -76,10 +76,10 @@
       "7a0b8241d7d67190",
       "df1ce388593eb6d3",
       "a4e3e09d9cf42fbc",
-      "e34aee4844ff2f8d"
+      "cceb772936f0746b"
     ],
     "ko": [
-      "b95e6e6981676b0a",
+      "06629e30f789ad6b",
       "5ec6fc0e5c30d959",
       "7a9a91a01e0b588b",
       "cb7340baf301ccf1",
@@ -102,10 +102,10 @@
       "7a0b8241d7d67190",
       "df1ce388593eb6d3",
       "a4e3e09d9cf42fbc",
-      "e34aee4844ff2f8d"
+      "cceb772936f0746b"
     ],
     "zh": [
-      "b95e6e6981676b0a",
+      "06629e30f789ad6b",
       "5ec6fc0e5c30d959",
       "7a9a91a01e0b588b",
       "cb7340baf301ccf1",
@@ -128,7 +128,7 @@
       "7a0b8241d7d67190",
       "df1ce388593eb6d3",
       "a4e3e09d9cf42fbc",
-      "e34aee4844ff2f8d"
+      "cceb772936f0746b"
     ]
   },
   "docs/api/authentication.mdx": {
@@ -4006,68 +4006,68 @@
       "7ae15b622b890b83",
       "3940e35871627607",
       "f0a161dacace6473",
-      "7b25c60cc6951f81"
+      "20a1991fe49512b3"
     ],
     "fr": [
       "dc547618d91debf3",
       "7ae15b622b890b83",
       "3940e35871627607",
       "f0a161dacace6473",
-      "7b25c60cc6951f81"
+      "20a1991fe49512b3"
     ],
     "ja": [
       "dc547618d91debf3",
       "7ae15b622b890b83",
       "3940e35871627607",
       "f0a161dacace6473",
-      "7b25c60cc6951f81"
+      "20a1991fe49512b3"
     ],
     "ko": [
       "dc547618d91debf3",
       "7ae15b622b890b83",
       "3940e35871627607",
       "f0a161dacace6473",
-      "7b25c60cc6951f81"
+      "20a1991fe49512b3"
     ],
     "zh": [
       "dc547618d91debf3",
       "7ae15b622b890b83",
       "3940e35871627607",
       "f0a161dacace6473",
-      "7b25c60cc6951f81"
+      "20a1991fe49512b3"
     ]
   },
   "docs/index.mdx": {
     "de": [
-      "cfdcacf4bafe4464",
+      "c50e0b87eb2408ef",
       "01a64c61609b80d4",
       "0b4521ec6b9d219b",
       "e422f4fbffbb14a2",
       "5e8200564871d885"
     ],
     "fr": [
-      "cfdcacf4bafe4464",
+      "c50e0b87eb2408ef",
       "01a64c61609b80d4",
       "0b4521ec6b9d219b",
       "e422f4fbffbb14a2",
       "5e8200564871d885"
     ],
     "ja": [
-      "cfdcacf4bafe4464",
+      "c50e0b87eb2408ef",
       "01a64c61609b80d4",
       "0b4521ec6b9d219b",
       "e422f4fbffbb14a2",
       "5e8200564871d885"
     ],
     "ko": [
-      "cfdcacf4bafe4464",
+      "c50e0b87eb2408ef",
       "01a64c61609b80d4",
       "0b4521ec6b9d219b",
       "e422f4fbffbb14a2",
       "5e8200564871d885"
     ],
     "zh": [
-      "cfdcacf4bafe4464",
+      "c50e0b87eb2408ef",
       "01a64c61609b80d4",
       "0b4521ec6b9d219b",
       "e422f4fbffbb14a2",

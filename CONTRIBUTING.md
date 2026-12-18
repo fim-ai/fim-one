@@ -383,6 +383,7 @@ Before submitting, ensure:
 - [Discord](https://discord.gg/z64czxdC7z) — chat with the maintainer and other users
 - [GitHub Issues](https://github.com/fim-ai/fim-one/issues) — bugs, security, and field test reports
 - [GitHub Discussions](https://github.com/fim-ai/fim-one/discussions) — questions, ideas, and use case sharing
+- [FIM Labs on X](https://x.com/FIM_Labs) — announcements and updates
 - [Documentation](https://docs.fim.ai) — guides and API reference
 
 ## License
