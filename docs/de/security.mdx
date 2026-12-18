@@ -186,15 +186,21 @@ Die Prüfung liest ausschließlich Daten: Sie führt `SELECT`-Anweisungen aus, l
 
 ## Ruhmeshalle der Sicherheit
 
-Wir nennen alle Personen, die bestätigte Sicherheitslücken gemeldet haben (sofern sie anonym bleiben möchten). Meldende qualifizieren sich außerdem für das [Pionierprogramm](/contributing).
+Wir würdigen alle bestätigten Meldenden von Sicherheitslücken, sofern sie nicht anonym bleiben möchten. Meldende qualifizieren sich außerdem für das [Pioneer-Programm](/contributing).
 
-| Forscher | Fund | Schweregrad |
+| Forschende | Fund | Schweregrad |
 | --- | --- | --- |
-| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | SSRF-Umgehung über IPv4-zugeordneten IPv6-Adressen (`::ffff:`-Literale), die interne Dienste auf Dual-Stack-Hosts erreichen | Hoch |
-| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | SSRF über nicht validierte MCP-SSE-/Streamable-HTTP-Server-URLs | Hoch |
+| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | SSRF-Umgehung über IPv4-zugeordneten IPv6-Adressen (`::ffff:`-Literale), die auf Dual-Stack-Hosts interne Dienste erreichen | Hoch |
+| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | SSRF über nicht validierte MCP-SSE- / Streamable-HTTP-Server-URLs | Hoch |
 | [Muhammad Subhan](https://github.com/Subhan1794) | Datenbank-Builder-Tools, die auf das Connector-Schema eines anderen Benutzers zugreifen | Hoch |
 | [Muhammad Subhan](https://github.com/Subhan1794) | DNS-Rebinding, das die MCP-Server-URL-Prüfung umgeht | Hoch |
 | [Muhammad Subhan](https://github.com/Subhan1794) | Skill- und Workflow-Abonnements, die auf gemeinsam genutzte Ressourcen einer anderen Organisation zugreifen | Mittel |
+| [kta1kri](https://github.com/kta1kri) | Beim Verbindungstest an einen vom Angreifer ausgewählten Host gesendetes, gespeichertes Passwort eines Datenbank-Connectors | Mittel |
+| [hackchang](https://github.com/hackchang) | DNS-Rebinding bei der Zustellung von Workflow-Webhooks, die interne Adressen erreicht | Mittel |
+| [ttyang57](https://github.com/ttyang57) | API-Key-Bereiche gespeichert, aber nicht durchgesetzt | Hoch |
+| [ttyang57](https://github.com/ttyang57) | Temporäres Zwei-Faktor-Token zum Verknüpfen eines Anmeldeanbieters akzeptiert | Hoch |
+| Zachariah Mithani (AploSec) | OAuth-Anmeldestatus nicht an den Browser gebunden, der die Anmeldung gestartet hat | Mittel |
+| [Wei Wang](https://github.com/curryadmin) (CAICT) | `python_exec` im `local`-Backend kann auf die Schlüssel der Anwendung zugreifen | Hoch |
 
 ## Vollständige Sicherheitsrichtlinie
 

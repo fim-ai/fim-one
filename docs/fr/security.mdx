@@ -184,17 +184,23 @@ La vérification est en lecture seule : elle exécute des instructions `SELECT`,
 | Agents avec un endpoint de modèle personnalisé (`base_url` dans leurs paramètres de modèle intégrés) | Un endpoint sans clé propre ou situé à une adresse interne est refusé. | Le propriétaire sélectionne un modèle configuré sous Administration → Modèles, ou ajoute une clé. |
 | Comptes dont l’image de profil stockée n’est ni un avatar intégré ni une image importée | Aucune image n’est affichée. | L’utilisateur choisit à nouveau une image. |
 
-## Panthéon de la sécurité
+## Palmarès de la sécurité
 
-Nous remercions tous les chercheurs ayant signalé des vulnérabilités confirmées (sauf s’ils préfèrent rester anonymes). Les chercheurs sont également éligibles au [programme Pioneer](/contributing).
+Nous remercions toutes les personnes ayant signalé des vulnérabilités confirmées (sauf si elles préfèrent rester anonymes). Les personnes ayant effectué ces signalements sont également éligibles au [Programme Pioneer](/contributing).
 
-| Chercheur | Découverte | Gravité |
+| Chercheur | Vulnérabilité | Gravité |
 | --- | --- | --- |
-| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | Contournement de SSRF via des adresses IPv6 mappées en IPv4 (littéraux `::ffff:`) permettant d’atteindre des services internes sur des hôtes à double pile | Élevée |
+| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | Contournement de SSRF via des adresses IPv6 mappées en IPv4 (littéraux `::ffff:`) permettant d'atteindre des services internes sur des hôtes à double pile | Élevée |
 | [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | SSRF via des URL de serveur MCP SSE / Streamable-HTTP non validées | Élevée |
-| [Muhammad Subhan](https://github.com/Subhan1794) | Outils de création de bases de données agissant sur le schéma de connecteur d’un autre utilisateur | Élevée |
-| [Muhammad Subhan](https://github.com/Subhan1794) | Rebinding DNS contournant la vérification de l’URL du serveur MCP | Élevée |
-| [Muhammad Subhan](https://github.com/Subhan1794) | Abonnements à des skills et workflows permettant d’atteindre les ressources partagées d’une autre organisation | Moyenne |
+| [Muhammad Subhan](https://github.com/Subhan1794) | Outils de création de bases de données agissant sur le schéma de connecteur d'un autre utilisateur | Élevée |
+| [Muhammad Subhan](https://github.com/Subhan1794) | Reboutage DNS contournant la vérification de l'URL du serveur MCP | Élevée |
+| [Muhammad Subhan](https://github.com/Subhan1794) | Abonnements à des skills et workflows permettant d'atteindre les ressources partagées d'une autre organisation | Moyenne |
+| [kta1kri](https://github.com/kta1kri) | Mot de passe de connecteur de base de données stocké et envoyé à un hôte choisi par l'attaquant par le test de connexion | Moyenne |
+| [hackchang](https://github.com/hackchang) | Reboutage DNS lors de la livraison d'un webhook de workflow permettant d'atteindre des adresses internes | Moyenne |
+| [ttyang57](https://github.com/ttyang57) | Portées de clé API stockées mais non appliquées | Élevée |
+| [ttyang57](https://github.com/ttyang57) | Jeton temporaire d'authentification à deux facteurs accepté pour associer un fournisseur de connexion | Élevée |
+| Zachariah Mithani (AploSec) | État de connexion OAuth non lié au navigateur à l'origine de la connexion | Moyenne |
+| [Wei Wang](https://github.com/curryadmin) (CAICT) | `python_exec` sur le backend `local` permettant d'atteindre les clés de l'application | Élevée |
 
 ## Politique de sécurité complète
 

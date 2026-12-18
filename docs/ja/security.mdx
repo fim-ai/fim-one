@@ -190,15 +190,21 @@ python -m fim_one.web.services.upgrade_check --json   # for scripts
 
 ## セキュリティ殿堂
 
-確認された脆弱性を報告したすべての報告者に謝意を表します（匿名を希望する場合を除く）。報告者は [Pioneer Program](/contributing) の対象にもなります。
+匿名を希望する場合を除き、確認された脆弱性の報告者全員に謝意を表します。報告者は [Pioneer Program](/contributing) の対象にもなります。
 
 | 研究者 | 発見内容 | 深刻度 |
 | --- | --- | --- |
-| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | IPv4-mapped IPv6 アドレス（`::ffff:` リテラル）を介した SSRF バイパスにより、デュアルスタックホスト上の内部サービスに到達できる問題 | 高 |
+| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | IPv4-mapped IPv6 アドレス（`::ffff:` リテラル）を介した SSRF バイパスにより、デュアルスタックホスト上の内部サービスに到達可能 | 高 |
 | [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | MCP SSE / Streamable-HTTP サーバー URL の検証不備による SSRF | 高 |
-| [Muhammad Subhan](https://github.com/Subhan1794) | データベースビルダーツールが別のユーザーのコネクタースキーマに対して操作を実行できる問題 | 高 |
+| [Muhammad Subhan](https://github.com/Subhan1794) | 別のユーザーのコネクタースキーマに対して動作するデータベースビルダーツール | 高 |
 | [Muhammad Subhan](https://github.com/Subhan1794) | MCP サーバー URL のチェックを回避する DNS リバインディング | 高 |
-| [Muhammad Subhan](https://github.com/Subhan1794) | スキルおよびワークフローのサブスクリプションが、別の組織の共有リソースに到達できる問題 | 中 |
+| [Muhammad Subhan](https://github.com/Subhan1794) | スキルとワークフローのサブスクリプションが、別の組織の共有リソースに到達可能 | 中 |
+| [kta1kri](https://github.com/kta1kri) | 接続テストによって、保存されたデータベースコネクターのパスワードが攻撃者の指定したホストに送信される | 中 |
+| [hackchang](https://github.com/hackchang) | ワークフローの Webhook 配信における DNS リバインディングにより、内部アドレスに到達可能 | 中 |
+| [ttyang57](https://github.com/ttyang57) | API キーのスコープが保存されるものの、適用されない | 高 |
+| [ttyang57](https://github.com/ttyang57) | サインインプロバイダーのリンク時に、2 要素認証の一時トークンが受け入れられる | 高 |
+| Zachariah Mithani (AploSec) | OAuth サインインの state が、サインインを開始したブラウザーにバインドされていない | 中 |
+| [Wei Wang](https://github.com/curryadmin) (CAICT) | `local` バックエンド上の `python_exec` により、アプリケーションのキーに到達可能 | 高 |
 
 ## セキュリティポリシーの全体像
 
