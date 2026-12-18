@@ -15,13 +15,13 @@
 **面向全球与中国企业的一体化智能体平台。**
 *通过一个智能体核心，连接您现有的所有系统——从全球 SaaS 到中国技术栈。*
 
-🌐 [网站](https://one.fim.ai/) · 📖 [文档](https://docs.fim.ai) · 📋 [变更日志](https://docs.fim.ai/changelog) · 🐛 [报告 Bug](https://github.com/fim-ai/fim-one/issues) · 💬 [Discord](https://discord.gg/z64czxdC7z) · 🐦 [X](https://x.com/FIM_Labs) · 🏆 [Product Hunt](https://www.producthunt.com/products/fim-one)
+🌐 [网站](https://one.fim.ai/) · 📖 [文档](https://docs.one.fim.ai) · 📋 [变更日志](https://docs.one.fim.ai/changelog) · 🐛 [报告 Bug](https://github.com/fim-ai/fim-one/issues) · 💬 [Discord](https://discord.gg/z64czxdC7z) · 🐦 [X](https://x.com/FIM_Labs) · 🏆 [Product Hunt](https://www.producthunt.com/products/fim-one)
 
 </div>
 
 > [!TIP]
 > **☁️ 跳过设置——立即在云端试用 FIM One。**
-> 托管版本已上线：[cloud.fim.ai](https://cloud.fim.ai/)——无需 Docker、无需 API 密钥、无需配置。登录后即可在几秒钟内开始连接您的系统。_抢先体验，欢迎反馈。_
+> 托管版本已上线：[cloud.one.fim.ai](https://cloud.one.fim.ai/)——无需 Docker、无需 API 密钥、无需配置。登录后即可在几秒钟内开始连接您的系统。_抢先体验，欢迎反馈。_
 
 https://github.com/user-attachments/assets/8a0e1136-ffbc-4950-86bd-b2f8884214af
 
@@ -118,7 +118,7 @@ cd frontend && pnpm install && cd ..
 | `./start.sh dev:ui`  | 仅前端，开发模式（HMR）    | localhost:3000                 |
 | `./start.sh api`     | FastAPI 仅（无界面）           | localhost:8000/api             |
 
-> 关于生产部署（Docker、反向代理、零停机更新），请参阅[部署指南](https://docs.fim.ai/quickstart#production-deployment)。
+> 关于生产部署（Docker、反向代理、零停机更新），请参阅[部署指南](https://docs.one.fim.ai/quickstart#production-deployment)。
 
 ## 主要功能
 
@@ -163,10 +163,10 @@ cd frontend && pnpm install && cd ..
 - **Stripe 计费与每用户配额** —— 通过 Stripe Checkout 和 Customer Portal 可选升级 Pro 套餐。配额链（每用户覆盖值 → 套餐层级 → 系统默认值）使用 `0` 表示无限制。管理员功能标志控制整个流程；不使用 Stripe 的私有部署保持简洁。
 - **评测中心** —— 测试数据集管理、由 LLM 评测判断结果的并行评测运行，以及按用例查看通过/失败、延迟和 token 结果，并支持自动轮询。
 - **对话恢复** —— 中断轮次后会持久化合成的 `tool_result` 行；客户端会通过 `/chat/resume` 使用指数退避自动重新连接断开的 SSE 流，并显示“正在重新连接……”指示器。
-- **6 种语言** —— EN、ZH、JA、KO、DE、FR。翻译[完全自动化](https://docs.fim.ai/contributing#i18n)——单一术语表驱动每次 LLM 翻译调用（JSON、MDX、README），预提交钩子会拒绝手动编辑生成的语言环境文件。
+- **6 种语言** —— EN、ZH、JA、KO、DE、FR。翻译[完全自动化](https://docs.one.fim.ai/contributing#i18n)——单一术语表驱动每次 LLM 翻译调用（JSON、MDX、README），预提交钩子会拒绝手动编辑生成的语言环境文件。
 - **首次运行设置向导**、深色/浅色主题、命令面板、流式 SSE、DAG 可视化。
 
-> 深入了解：[架构](https://docs.fim.ai/architecture/system-overview) · [钩子系统](https://docs.fim.ai/architecture/hook-system) · [通道](https://docs.fim.ai/configuration/channels/overview) · [执行模式](https://docs.fim.ai/concepts/execution-modes) · [为什么选择 FIM One](https://docs.fim.ai/why) · [竞争格局](https://docs.fim.ai/strategy/competitive-landscape)
+> 深入了解：[架构](https://docs.one.fim.ai/architecture/system-overview) · [钩子系统](https://docs.one.fim.ai/architecture/hook-system) · [通道](https://docs.one.fim.ai/configuration/channels/overview) · [执行模式](https://docs.one.fim.ai/concepts/execution-modes) · [为什么选择 FIM One](https://docs.one.fim.ai/why) · [竞争格局](https://docs.one.fim.ai/strategy/competitive-landscape)
 
 ## 架构
 
@@ -185,7 +185,7 @@ graph TB
     app --> mid --> biz
 ```
 
-每个连接器和通道都是标准化的桥梁——智能体无需了解或关心它正在与 SAP、自定义合同系统还是 Feishu 群组进行通信。钩子系统在 LLM 循环之外运行平台代码，用于处理审批、审计和速率限制；通道则将出站通知和审批卡片发送到外部 IM 平台。详情请参阅[连接器架构](https://docs.fim.ai/architecture/connector-architecture)、[钩子系统](https://docs.fim.ai/architecture/hook-system)和[通道](https://docs.fim.ai/configuration/channels/overview)。
+每个连接器和通道都是标准化的桥梁——智能体无需了解或关心它正在与 SAP、自定义合同系统还是 Feishu 群组进行通信。钩子系统在 LLM 循环之外运行平台代码，用于处理审批、审计和速率限制；通道则将出站通知和审批卡片发送到外部 IM 平台。详情请参阅[连接器架构](https://docs.one.fim.ai/architecture/connector-architecture)、[钩子系统](https://docs.one.fim.ai/architecture/hook-system)和[通道](https://docs.one.fim.ai/configuration/channels/overview)。
 
 ## 配置
 
@@ -207,7 +207,7 @@ LLM_API_KEY=sk-your-key
 JINA_API_KEY=jina_...                       # unlocks web tools + RAG
 ```
 
-> 完整参考：[环境变量](https://docs.fim.ai/configuration/environment-variables)
+> 完整参考：[环境变量](https://docs.one.fim.ai/configuration/environment-variables)
 
 ## 技术栈
 
@@ -233,11 +233,11 @@ bash scripts/setup-hooks.sh    # install git hooks (enables auto i18n)
 
 ## 路线图
 
-查看完整的[路线图](https://docs.fim.ai/roadmap)了解版本历史和计划功能。
+查看完整的[路线图](https://docs.one.fim.ai/roadmap)了解版本历史和计划功能。
 
 ## 常见问题
 
-关于部署、LLM 提供商、系统要求等常见问题 — 请查看 [常见问题](https://docs.fim.ai/faq)。
+关于部署、LLM 提供商、系统要求等常见问题 — 请查看 [常见问题](https://docs.one.fim.ai/faq)。
 
 ## 贡献
 
@@ -248,7 +248,7 @@ bash scripts/setup-hooks.sh    # install git hooks (enables auto i18n)
 **快速链接：**
 
 - [**贡献指南**](CONTRIBUTING.md) —— 设置、约定和PR流程
-- [**开发约定**](https://docs.fim.ai/contributing) —— 类型安全、测试和代码质量标准
+- [**开发约定**](https://docs.one.fim.ai/contributing) —— 类型安全、测试和代码质量标准
 - [**适合新手的问题**](https://github.com/fim-ai/fim-one/labels/good%20first%20issue) —— 为新贡献者精选
 - [**未解决的问题**](https://github.com/fim-ai/fim-one/issues) —— 错误和功能请求
 
@@ -310,6 +310,6 @@ FIM One 源代码可用许可证。这**不是** OSI 批准的开源许可证。
 
 <div align="center">
 
-🌐 [网站](https://one.fim.ai/) · 📖 [文档](https://docs.fim.ai) · 📋 [更新日志](https://docs.fim.ai/changelog) · 🐛 [报告问题](https://github.com/fim-ai/fim-one/issues) · 💬 [Discord](https://discord.gg/z64czxdC7z) · 🐦 [X](https://x.com/FIM_Labs) · 🏆 [Product Hunt](https://www.producthunt.com/products/fim-one)
+🌐 [网站](https://one.fim.ai/) · 📖 [文档](https://docs.one.fim.ai) · 📋 [更新日志](https://docs.one.fim.ai/changelog) · 🐛 [报告问题](https://github.com/fim-ai/fim-one/issues) · 💬 [Discord](https://discord.gg/z64czxdC7z) · 🐦 [X](https://x.com/FIM_Labs) · 🏆 [Product Hunt](https://www.producthunt.com/products/fim-one)
 
 </div>

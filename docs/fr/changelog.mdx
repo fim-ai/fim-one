@@ -148,6 +148,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/). Les versions cor
 
 ### Corrigé
 
+- Les liens vers le cloud et la documentation utilisent désormais les domaines actuels de FIM One.
 - **Un serveur MCP qui accepte une connexion puis cesse de répondre ne bloque plus la conversation.** La négociation et la liste des outils disposent chacune d’une limite de temps (120 secondes, `MCP_CONNECT_TIMEOUT`) ; une fois ce délai dépassé, la connexion est fermée et le serveur est considéré comme inaccessible.
 - **Une erreur de modèle au milieu d’une réponse diffusée via l’API Responses est désormais signalée.** Lorsque le fournisseur envoyait un événement `error` au milieu du flux (limitation de débit ou erreur serveur), le tour se terminait silencieusement sans réponse ni erreur ; il échoue maintenant avec le message du fournisseur.
 - **La lecture d’un fichier volumineux contenant des caractères chinois, accentués ou emoji n’échoue plus avec « File is not valid UTF-8 text ».** Lorsque la limite de lecture de 50 Ko tombait au milieu d’un caractère multioctet, l’outil de fichiers rejetait tout le fichier ; il renvoie maintenant les 50 premiers Ko et supprime uniquement le caractère tronqué.

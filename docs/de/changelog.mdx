@@ -148,6 +148,7 @@ Das Format folgt [Keep a Changelog](https://keepachangelog.com/). Die Versionen 
 
 ### Behoben
 
+- Die Links zur Cloud und zur Dokumentation verwenden jetzt die aktuellen Domains von FIM One.
 - **Ein MCP-Server, der eine Verbindung annimmt und anschließend nicht mehr antwortet, lässt den Chat nicht mehr hängen.** Für den Handshake und die Auflistung der Tools gilt jeweils ein Zeitlimit von 120 Sekunden (`MCP_CONNECT_TIMEOUT`); danach wird die Verbindung geschlossen und der Server als nicht erreichbar behandelt.
 - **Ein Modellfehler mitten in einer gestreamten Responses-API-Antwort wird jetzt gemeldet.** Wenn der Provider während des Streams ein `error`-Ereignis sendete (etwa wegen eines Rate-Limits oder eines Serverfehlers), endete der Durchlauf bisher ohne Antwort und ohne Fehler; jetzt schlägt er mit der Meldung des Providers fehl.
 - **Das Lesen einer großen Datei mit chinesischem Text, Akzenten oder Emojis schlägt nicht mehr mit „File is not valid UTF-8 text“ fehl.** Wenn das Leselimit von 50 KB mitten in ein Mehrbytezeichen fiel, lehnte das Dateitool die gesamte Datei ab; jetzt gibt es die ersten 50 KB zurück und entfernt nur das abgeschnittene Zeichen.
