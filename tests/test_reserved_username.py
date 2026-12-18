@@ -98,7 +98,8 @@ async def test_a_provider_login_with_it_gets_another_name(world: World) -> None:
     ):
         await world.call(
             "GET", "/api/auth/oauth/github/callback",
-            params={"code": "abc", "state": create_oauth_state("login", None)}, expect=302,
+            params={"code": "abc", "state": create_oauth_state("login", None, nonce="test-nonce")},
+            headers={"Cookie": "fim_oauth_nonce=test-nonce"}, expect=302,
         )  # fmt: skip
 
     async with world.factory() as db:
