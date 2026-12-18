@@ -18,6 +18,7 @@ environment that has had the keys removed.
 from __future__ import annotations
 
 import ast
+import contextlib
 import importlib.abc
 import io
 import os
@@ -151,7 +152,11 @@ def _validate_python_ast(code: str) -> str | None:
         return None  # Let exec() handle syntax errors with proper tracebacks
 
     for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node.attr.startswith("__") and node.attr.endswith("__"):
+        if (
+            isinstance(node, ast.Attribute)
+            and node.attr.startswith("__")
+            and node.attr.endswith("__")
+        ):
             return (
                 f"Access to dunder attribute '{node.attr}' is not allowed. "
                 "Direct attribute access to double-underscore names is blocked for security."
@@ -233,7 +238,11 @@ def execute_restricted(code: str, exec_dir: Path) -> str:
     stdout_capture = io.StringIO()
     stderr_capture = io.StringIO()
     # Build a restricted builtins dict with safe import and sandboxed open
-    _sandbox_builtins = {**_SAFE_BUILTINS, "__import__": _safe_import, "open": _make_safe_open(exec_dir)}
+    _sandbox_builtins = {
+        **_SAFE_BUILTINS,
+        "__import__": _safe_import,
+        "open": _make_safe_open(exec_dir),
+    }
     namespace: dict[str, Any] = {"__builtins__": _sandbox_builtins}
 
     # AST validation — block dunder attribute access patterns
@@ -268,10 +277,8 @@ def execute_restricted(code: str, exec_dir: Path) -> str:
                 os.chdir(old_cwd)
     finally:
         sys.modules.update(_saved_modules)
-        try:
+        with contextlib.suppress(ValueError):
             sys.meta_path.remove(import_blocker)
-        except ValueError:
-            pass
 
     output = stdout_capture.getvalue()
     stderr_text = stderr_capture.getvalue()
