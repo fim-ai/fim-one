@@ -120,8 +120,7 @@ async def list_all_skills(
     count_base = select(Skill)
 
     if q:
-        pattern = f"%{q}%"
-        filter_clause = Skill.name.ilike(pattern)
+        filter_clause = Skill.name.icontains(q, autoescape=True)
         stmt = stmt.where(filter_clause)
         count_base = count_base.where(filter_clause)
 

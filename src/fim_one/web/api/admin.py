@@ -614,8 +614,10 @@ async def list_users(
     count_query = select(func.count()).select_from(User)
 
     if q:
-        pattern = f"%{q}%"
-        filter_clause = or_(User.username.ilike(pattern), User.email.ilike(pattern))
+        filter_clause = or_(
+            User.username.icontains(q, autoescape=True),
+            User.email.icontains(q, autoescape=True),
+        )
         query = query.where(filter_clause)
         count_query = count_query.where(filter_clause)
 
@@ -1893,8 +1895,13 @@ async def list_all_conversations(
     if user_id:
         stmt = stmt.where(Conversation.user_id == user_id)
     if q:
-        like = f"%{q}%"
-        stmt = stmt.where(or_(Conversation.title.ilike(like), User.username.ilike(like), User.email.ilike(like)))
+        stmt = stmt.where(
+            or_(
+                Conversation.title.icontains(q, autoescape=True),
+                User.username.icontains(q, autoescape=True),
+                User.email.icontains(q, autoescape=True),
+            )
+        )
 
     count_stmt = select(func.count()).select_from(stmt.subquery())
     total = (await db.execute(count_stmt)).scalar_one()
@@ -4156,9 +4163,9 @@ async def list_billing_subscriptions(
         base_stmt = base_stmt.where(BillingPlan.slug == plan_slug)
         count_stmt = count_stmt.where(BillingPlan.slug == plan_slug)
     if search:
-        pattern = f"%{search}%"
-        base_stmt = base_stmt.where(User.email.ilike(pattern))
-        count_stmt = count_stmt.where(User.email.ilike(pattern))
+        email_match = User.email.icontains(search, autoescape=True)
+        base_stmt = base_stmt.where(email_match)
+        count_stmt = count_stmt.where(email_match)
 
     total_result = await db.execute(count_stmt)
     total = int(total_result.scalar_one() or 0)
