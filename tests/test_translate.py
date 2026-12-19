@@ -616,3 +616,58 @@ class TestTranslatorInstructionLeaks:
         assert "重要: <!--CODE_BLOCK_N--> プレースホルダーは残す。" in out
         assert out.count("CODE_BLOCK_N") == 1
         assert self._JA_LEAK not in out
+
+    def test_strip_keeps_inline_code_html_comment(self) -> None:
+        src = "サンプルでは `<!-- keep -->` を使います。\n" + self._JA_LEAK
+        out = translate._strip_translator_leaks(src, mdx=True)
+        assert "サンプルでは `<!-- keep -->` を使います。" in out
+        assert self._JA_LEAK not in out
+
+    def test_source_code_comment_does_not_allow_prose_html_comment(self) -> None:
+        en = "# Notes\n\n```html\n<!-- keep -->\n```\n"
+        translated = (
+            "# ノート\n\n"
+            "See <!-- leaked --> in the prose.\n\n"
+            "```html\n<!-- keep -->\n```\n"
+        )
+        issues = translate._validate_mdx_section(en, translated)
+        assert issues
+        assert any("HTML comment" in issue for issue in issues)
+        issue = translate._translator_artifact_issue(
+            translated, allow_html_comments=False
+        )
+        assert issue == "HTML comment leaked into MDX"
+
+    def test_prose_html_comment_is_rejected_even_when_source_has_code_comment(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        en = "# Notes\n\n```html\n<!-- keep -->\n```\n"
+
+        def fake_llm(
+            config: dict[str, str],
+            system: str,
+            content: str,
+            temperature: float = 0.3,
+        ) -> str:
+            body = (
+                content.split("\n\n", 1)[-1]
+                if "@@CODE_BLOCK_" in content
+                else content
+            )
+            return body.replace(
+                "# Notes",
+                "# ノート\n\nSee <!-- leaked --> in the prose.",
+            )
+
+        monkeypatch.setattr(translate, "llm_chat", fake_llm)
+        result = translate._translate_sections(
+            tmp_path / "src.mdx",
+            en,
+            "ja",
+            {},
+            "sys",
+            cache_key="test/prose-html-despite-source-code",
+            validate_fn=translate._validate_mdx_section,
+        )
+        assert "See <!-- leaked -->" not in result
+        assert "<!-- keep -->" in result

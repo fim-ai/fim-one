@@ -342,27 +342,29 @@ _INSTRUCTION_LEAK_RE = re.compile(
     r"placeholders? represent pre-extracted|"
     r"pre-extracted (?:code blocks|JSX comments)|"
     r"Preserve each placeholder exactly as-is|"
-    r"Do NOT translate, modify, or remove them"
+    r"Do NOT translate, modify, or remove them|"
+    r"Never emit HTML comments"
     r")"
 )
 
 def _source_allows_html_comments(src_path: Path, en_text: str) -> bool:
-    """README keeps source HTML comments; MDX may keep them only if EN had them.
+    """README keeps source HTML comments; MDX may keep them only in prose from EN.
 
-    After restore, fenced or inline code from the English source can put
-    ``<!--`` back into an MDX section. Rejecting every restored ``<!--``
-    would discard a faithful translation and fall back to English.
+    A source ``<!--`` inside fenced or inline code must not license a raw
+    comment in the translated prose. Mintlify still rejects that.
     """
-    return src_path.name.startswith("README") or "<!--" in en_text
+    if src_path.name.startswith("README"):
+        return True
+    return "<!--" in _mdx_prose(en_text)
 
 
 def _translator_artifact_issue(text: str, *, allow_html_comments: bool) -> str | None:
     """Return a reason if translator internals leaked into model output.
 
-    MDX rejects HTML comments, so locale docs must not contain ``<!--``.
-    README files keep the All-Contributors HTML comments from the English
-    source, so ``allow_html_comments`` is true there — the instruction leak
-    is still rejected.
+    MDX rejects HTML comments in prose. Comments that appear only inside
+    fenced or inline code are kept. README files keep the All-Contributors
+    HTML comments from the English source, so ``allow_html_comments`` is
+    true there — the instruction leak is still rejected.
     """
     if _GENERIC_SHIELD_RE.search(text):
         return "generic shield token leaked (CODE_BLOCK_N / JSX_N)"
@@ -370,7 +372,7 @@ def _translator_artifact_issue(text: str, *, allow_html_comments: bool) -> str |
         return "translator instruction text leaked into output"
     if _PLACEHOLDER_RE.search(text):
         return "unrestored shield placeholder leaked into output"
-    if not allow_html_comments and "<!--" in text:
+    if not allow_html_comments and "<!--" in _mdx_prose(text):
         return "HTML comment leaked into MDX"
     return None
 
@@ -381,7 +383,7 @@ def _line_is_translator_leak(line: str, *, mdx: bool) -> bool:
         return False
     if _GENERIC_SHIELD_RE.search(stripped) or _INSTRUCTION_LEAK_RE.search(stripped):
         return True
-    if mdx and "<!--" in stripped:
+    if mdx and "<!--" in _strip_inline_code(stripped):
         return True
     return False
 
@@ -408,6 +410,39 @@ def _is_closing_fence(stripped: str, char: str, open_length: int) -> bool:
     if stripped.rstrip(char) != "":
         return False
     return len(stripped) >= open_length
+
+
+def _strip_inline_code(text: str) -> str:
+    """Remove inline-code spans so HTML comments inside them are ignored."""
+    spans = _inline_code_spans(text)
+    if not spans:
+        return text
+    out: list[str] = []
+    last = 0
+    for start, end in spans:
+        out.append(text[last:start])
+        last = end
+    out.append(text[last:])
+    return "".join(out)
+
+
+def _mdx_prose(text: str) -> str:
+    """Return MDX text with fenced blocks and inline code removed."""
+    parts: list[str] = []
+    fence_char = ""
+    fence_length = 0
+    for line in text.splitlines(keepends=True):
+        stripped = line.strip()
+        if fence_length == 0:
+            opener = _opening_fence(stripped)
+            if opener is not None:
+                fence_char, fence_length = opener
+                continue
+            parts.append(_strip_inline_code(line))
+        elif _is_closing_fence(stripped, fence_char, fence_length):
+            fence_char = ""
+            fence_length = 0
+    return "".join(parts)
 
 
 def _strip_translator_leaks(text: str, *, mdx: bool) -> str:
@@ -1164,7 +1199,7 @@ def _validate_mdx_section(en: str, translated: str) -> list[str]:
 
     # 4. Translator internals / HTML comments. MDX cannot parse `<!--`.
     artifact = _translator_artifact_issue(
-        translated, allow_html_comments="<!--" in en
+        translated, allow_html_comments="<!--" in _mdx_prose(en)
     )
     if artifact:
         issues.append(artifact)
