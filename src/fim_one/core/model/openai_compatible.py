@@ -1868,6 +1868,10 @@ class OpenAICompatibleLLM(BaseLLM):
         # Strip <think>...</think> from content (providers like MiniMax embed
         # CoT this way instead of using an API-level reasoning field).
         content = msg.content
+        if not content:
+            refusal = getattr(msg, "refusal", None)
+            if isinstance(refusal, str) and refusal:
+                content = refusal
         if isinstance(content, str) and "<think>" in content:
             think_parts: list[str] = []
 
