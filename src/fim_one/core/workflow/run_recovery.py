@@ -143,7 +143,7 @@ def sync_engine_for(database_url: str) -> Any:
         url = url.set(drivername="sqlite")
     elif backend == "postgresql":
         url = url.set(drivername="postgresql+psycopg2")
-    return create_engine(
+    engine = create_engine(
         url,
         connect_args=sync_connect_args(backend),
         pool_size=1,
@@ -151,6 +151,23 @@ def sync_engine_for(database_url: str) -> Any:
         pool_pre_ping=True,
         isolation_level="AUTOCOMMIT",
     )
+    if backend == "sqlite":
+        from sqlalchemy import event
+
+        # ``timeout`` already sets this, but a later connect listener can
+        # replace ``busy_timeout``. Put the heartbeat limit back on every
+        # new connection so a blocked stamp still gives up after 5 seconds.
+        @event.listens_for(engine, "connect")
+        def _keep_short_busy_timeout(dbapi_conn: Any, _record: Any) -> None:
+            cursor = dbapi_conn.cursor()
+            try:
+                cursor.execute(
+                    f"PRAGMA busy_timeout={HEARTBEAT_CONNECT_TIMEOUT_SECONDS * 1000}"
+                )
+            finally:
+                cursor.close()
+
+    return engine
 
 
 class HeartbeatThread(threading.Thread):

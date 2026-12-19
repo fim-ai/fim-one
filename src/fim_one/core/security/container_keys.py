@@ -310,6 +310,26 @@ def generate(environ: dict[str, str] | None = None) -> dict[str, str]:
     return created
 
 
+def _schema_check_url(url: str) -> str:
+    """Open a SQLite database read-only. Looking must not change the file."""
+    if not url.startswith("sqlite"):
+        return url
+    from sqlalchemy.engine import make_url
+
+    parsed = make_url(url)
+    database = parsed.database
+    if not database or database == ":memory:" or database.startswith("file:"):
+        return url
+    from urllib.parse import quote
+
+    # ``#`` and ``%`` are significant in a SQLite ``file:`` URI.
+    readonly = parsed.set(
+        database=f"file:{quote(os.path.abspath(database), safe='/')}",
+        query={**dict(parsed.query), "mode": "ro", "uri": "true"},
+    )
+    return readonly.render_as_string(hide_password=False)
+
+
 def _has_schema(url: str, timeout: float) -> bool:
     """One look: whether the database at *url* has a schema. Raises when it cannot be asked."""
     import asyncio
@@ -318,7 +338,7 @@ def _has_schema(url: str, timeout: float) -> bool:
     from sqlalchemy.ext.asyncio import create_async_engine
 
     async def _look() -> bool:
-        engine = create_async_engine(url)
+        engine = create_async_engine(_schema_check_url(url))
         try:
             async with engine.connect() as connection:
                 return bool(

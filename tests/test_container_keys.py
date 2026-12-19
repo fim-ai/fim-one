@@ -442,6 +442,31 @@ class TestTheCommands:
         with sqlite3.connect(path) as db:
             db.execute("create table alembic_version (version_num varchar(32))")
         assert await state() == "existing"
+        # Looking is read-only: the rollback journal stays, and no WAL files appear.
+        with sqlite3.connect(path) as db:
+            assert db.execute("PRAGMA journal_mode").fetchone() == ("delete",)
+        assert not (tmp_path / "fim.db-wal").exists()
+        assert not (tmp_path / "fim.db-shm").exists()
+        path.chmod(0o444)
+        assert await state() == "existing"
+        path.chmod(0o644)
+
+    @pytest.mark.parametrize("name", ["hash#db.db", "pct%41.db"])
+    async def test_schema_check_opens_a_path_with_uri_characters(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
+        import asyncio
+        import sqlite3
+
+        path = tmp_path / name
+        with sqlite3.connect(path) as db:
+            db.execute("create table alembic_version (version_num varchar(32))")
+        monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{path}")
+
+        async def state() -> str:
+            return await asyncio.to_thread(keys._db_state)
+
+        assert await state() == "existing"
 
 
 REPO = Path(__file__).resolve().parents[1]
