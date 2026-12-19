@@ -56,7 +56,9 @@ class OpenAIReranker(BaseReranker):
             or os.environ.get("OPENAI_API_KEY")
             or os.environ.get("LLM_API_KEY", "")
         )
-        resolved_url = base_url or os.environ.get("LLM_BASE_URL", "https://api.openai.com/v1")
+        resolved_url = (
+            base_url or os.environ.get("LLM_BASE_URL", "") or "https://api.openai.com/v1"
+        )
         self._client = AsyncOpenAI(api_key=resolved_key, base_url=resolved_url)
         self._model = model
 
