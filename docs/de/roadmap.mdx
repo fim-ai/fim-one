@@ -343,23 +343,27 @@ darum, das, was bereits in der Codebasis vorhanden ist, fertigzustellen und korr
 nicht darum, neue Funktionsbereiche zu eröffnen. Alles, was unten nicht aufgeführt ist, ist nicht
 geplant; siehe den abschließenden Hinweis.
 
-### v0.9.5 — Das Vorhandene abschließen
+### v0.9.5 — Das Vorhandene fertigstellen
 
-**Ziel**: Die bereits im Code vorhandenen, halbfertigen Pfade abschließen.
+**Ziel**: Die bereits im Tree vorhandenen, halb fertigen Pfade abschließen.
 
-- [x] Chunked-Kompaktierung der Eingaben und modellbewusste Budgets im zentralen Chat-Pfad, damit jede Modellkombination innerhalb des Kontextfensters bleibt
-- [x] Eine Credential-Regel und ein Aufrufdatensatz für Chat, delegierte Agenten und Workflow-Schritte; MCP-Aufrufe werden erfasst
-- [x] Ein gemeinsam genutzter MCP-Server mit einem Credential in seiner URL oder seinen Startargumenten ist nur für den Besitzer verfügbar, solange der Fallback deaktiviert ist
+- [x] Chunked-Compaction-Eingaben und modellabhängige Budgets im Haupt-Chat-Pfad, damit jede Modellkombination innerhalb des Kontextfensters bleibt
+- [x] Eine Credential-Regel und ein Aufrufprotokoll für Chat, delegierte Agenten und Workflow-Schritte; MCP-Aufrufe werden protokolliert
+- [x] Ein gemeinsam genutzter MCP-Server mit einer Credential in seiner URL oder seinen Startargumenten ist nur für den Besitzer zugänglich, solange der Fallback deaktiviert ist
 - [x] Schreibgeschützte Datenbank-Connectoren werden durch eine schreibgeschützte Transaktion erzwungen (PostgreSQL-Familie, MySQL), nicht allein durch eine Schlüsselwortprüfung
-- [x] Workflow-Datenbankschritte binden `{{variable}}`-Werte als Abfrageparameter; Triggerantworten enthalten einen Fehlercode statt Schrittdetails
-- [x] Workflow-Genehmigungen halten die Ausführung an und setzen sie nach der Entscheidung fort, auch über Neustarts hinweg; Genehmigungs-Posteingang; Wiederherstellung nach Abstürzen für unterbrochene Ausführungen
-- [x] Eingabetypen des Workflow-Startschritts werden vor Beginn einer Ausführung geprüft; Connector-Aktionen, die eine Bestätigung erfordern, können in Workflows verwendet werden
-- [x] Ein Audit-Datensatz für Konto-, Organisations-, Credential-, Ressourcen- und Genehmigungsaktionen mit IP-Adresse und Ergebnis; OAuth-Anmeldungen werden protokolliert
-- [x] Nutzung wird aus einem Append-only-Ledger gelesen: Das Löschen verringert „used“ nicht; angehaltene und fehlgeschlagene Durchläufe sowie die KI-Hilfsfunktionen werden gezählt
-- [x] Audit-Aufbewahrung mit einer täglichen Bereinigung; Organisationsadministratoren und Benutzer können ihre eigenen Audits lesen; gelöschte Benutzer werden in aufbewahrten Datensätzen de-identifiziert
-- [ ] Streaming-Nutzungszahlen der Responses-Bridge beim nächsten LiteLLM-Upgrade überprüfen (eine fehlerhafte Zuordnung im Upstream wird vermutet)
-- [ ] Die LiteLLM-Chat→Responses-Bridge zurückziehen, sobald der native GPT-5.x-Pfad eine vollständige Veröffentlichung durchlaufen hat
-- [ ] Stripe-Abrechnung produktiv schalten — nächtlicher Abgleich mit Stripe für verpasste Webhooks, vollständige Regressionstests über den gesamten Stack, Live-Preis-ID
+- [x] Workflow-Datenbankschritte binden `{{variable}}`-Werte als Abfrageparameter; Trigger-Antworten enthalten einen Fehlercode statt Schrittdetails
+- [x] Workflow-Genehmigungen halten den Lauf an und setzen ihn bei einer Entscheidung fort, auch über Neustarts hinweg; Genehmigungs-Posteingang; Absturz-Wiederherstellung für unterbrochene Läufe
+- [x] Eingabetypen des Workflow-Startschritts werden vor dem Start eines Laufs geprüft; Connector-Aktionen, die eine Bestätigung erfordern, können in Workflows verwendet werden
+- [x] Ein Audit-Eintrag für Konto-, Organisations-, Credential-, Ressourcen- und Genehmigungsaktionen mit IP-Adresse und Ergebnis; OAuth-Anmeldungen werden protokolliert
+- [x] Nutzung wird aus einem Append-only-Ledger gelesen: Löschen verringert den Wert für „verwendet“ nicht; angehaltene und fehlgeschlagene Durchläufe sowie KI-Helfer werden gezählt
+- [x] Audit-Aufbewahrung mit einer täglichen Bereinigung; Organisationsadministratoren und Benutzer können ihre eigenen Audits lesen; gelöschte Benutzer werden in aufbewahrten Einträgen de-identifiziert
+- [x] In einem Container verwendet die Codeausführung die Sandbox, sofern `ALLOW_LOCAL_CODE_EXEC=true` nicht gesetzt ist; ein verbliebenes `local` in `.env` hat keine Wirkung
+- [x] Passwortänderungen, Abmeldung und Deaktivierung eines Kontos weisen bereits ausgestellte Token zurück, einschließlich solcher aus derselben Sekunde
+- [x] Für den ersten Administrator ist `FIM_SETUP_TOKEN` erforderlich, und nur eine Einrichtung kann erfolgreich sein
+- [x] MCP-HTTP- und SSE-Verbindungen prüfen die Hostadresse bei jeder Anfrage erneut
+- [ ] Streaming-Nutzungszahlen der Responses-bridge beim nächsten LiteLLM-Upgrade überprüfen (eine fehlerhafte Zuordnung im Upstream wird vermutet)
+- [ ] Die LiteLLM-Chat→Responses-bridge zurückziehen, sobald der native GPT-5.x-Pfad einen vollständigen Release durchlaufen hat
+- [ ] Stripe-Abrechnung produktiv schalten — nächtlicher Abgleich mit Stripe für verpasste Webhooks, vollständige Regressionstests über den gesamten Stack, Live-Price-ID
 
 ### Aus dem Pre-Replan-Plan v0.9 ausgeliefert
 
