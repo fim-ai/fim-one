@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 
 from fim_one.core.model.retry import (
@@ -87,6 +88,14 @@ class TestIsRetryableError:
 
     def test_overloaded_529_is_retryable(self) -> None:
         assert is_retryable_error(_make_status_error(529)) is True
+
+    @pytest.mark.parametrize("status_code", [429, 500, 502, 503, 504, 529])
+    def test_httpx_status_error_retryable(self, status_code: int) -> None:
+        assert is_retryable_error(_make_httpx_status_error(status_code)) is True
+
+    @pytest.mark.parametrize("status_code", [400, 401, 403, 404])
+    def test_httpx_status_error_not_retryable(self, status_code: int) -> None:
+        assert is_retryable_error(_make_httpx_status_error(status_code)) is False
 
 
 # ======================================================================
@@ -226,6 +235,29 @@ class TestRetryAsyncCall:
         func = AsyncMock(side_effect=[TimeoutError("timeout"), "ok"])
         result = await retry_async_call(func, RetryConfig(max_retries=1))
         assert result == "ok"
+
+    @patch("fim_one.core.model.retry.asyncio.sleep", new_callable=AsyncMock)
+    async def test_retries_on_httpx_status_error(self, mock_sleep: AsyncMock) -> None:
+        func = AsyncMock(
+            side_effect=[
+                _make_httpx_status_error(429, headers={"Retry-After": "2"}),
+                _make_httpx_status_error(503),
+                "ok",
+            ]
+        )
+        result = await retry_async_call(func, RetryConfig(max_retries=3))
+        assert result == "ok"
+        assert func.call_count == 3
+        assert mock_sleep.call_count == 2
+        assert mock_sleep.call_args_list[0].args == (2.0,)
+
+    async def test_no_retry_on_httpx_client_error(self) -> None:
+        error = _make_httpx_status_error(400)
+        func = AsyncMock(side_effect=error)
+        with pytest.raises(httpx.HTTPStatusError) as exc_info:
+            await retry_async_call(func, RetryConfig(max_retries=3))
+        assert exc_info.value is error
+        assert func.call_count == 1
 
     async def test_zero_retries_raises_immediately(self) -> None:
         error = _make_status_error(500)
@@ -368,6 +400,18 @@ def _make_status_error(status_code: int) -> Exception:
     err = Exception(f"HTTP {status_code}")
     err.status_code = status_code  # type: ignore[attr-defined]
     return err
+
+
+def _make_httpx_status_error(
+    status_code: int,
+    headers: dict[str, str] | None = None,
+) -> httpx.HTTPStatusError:
+    """Create a real ``httpx.HTTPStatusError`` with ``response.status_code``."""
+    request = httpx.Request("POST", "https://api.example.com/v1/rerank")
+    response = httpx.Response(status_code, headers=headers, request=request)
+    return httpx.HTTPStatusError(
+        f"HTTP {status_code}", request=request, response=response
+    )
 
 
 def _make_named_error(class_name: str) -> Exception:
