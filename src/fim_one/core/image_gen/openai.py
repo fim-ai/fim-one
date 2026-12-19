@@ -34,9 +34,9 @@ class OpenAIImageGen(BaseImageGen):
         base_url: str | None = None,
     ) -> None:
         self._api_key = api_key or os.environ.get("IMAGE_GEN_API_KEY", "")
-        self._model = model or os.environ.get("IMAGE_GEN_MODEL", "dall-e-3")
+        self._model = model or os.environ.get("IMAGE_GEN_MODEL", "") or "dall-e-3"
         self._base_url = (
-            base_url or os.environ.get("IMAGE_GEN_BASE_URL", _DEFAULT_BASE)
+            base_url or os.environ.get("IMAGE_GEN_BASE_URL", "") or _DEFAULT_BASE
         ).rstrip("/")
 
     async def generate(
