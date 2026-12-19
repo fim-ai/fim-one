@@ -33,11 +33,13 @@ class GoogleImageGen(BaseImageGen):
         base_url: str | None = None,
     ) -> None:
         self._api_key = api_key or os.environ.get("IMAGE_GEN_API_KEY", "")
-        self._model = model or os.environ.get(
-            "IMAGE_GEN_MODEL", "gemini-3.1-flash-image-preview"
+        self._model = (
+            model
+            or os.environ.get("IMAGE_GEN_MODEL", "")
+            or "gemini-3.1-flash-image-preview"
         )
         self._base_url = (
-            base_url or os.environ.get("IMAGE_GEN_BASE_URL", _GEMINI_BASE)
+            base_url or os.environ.get("IMAGE_GEN_BASE_URL", "") or _GEMINI_BASE
         ).rstrip("/")
 
     async def generate(

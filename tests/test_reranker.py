@@ -58,3 +58,13 @@ async def test_jina_reranker_empty_docs():
     reranker = JinaReranker(api_key="fake-key")
     results = await reranker.rerank("test", [])
     assert results == []
+
+
+def test_openai_reranker_blank_llm_base_url_falls_back_to_default(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from fim_one.core.reranker.openai import OpenAIReranker
+
+    monkeypatch.setenv("LLM_BASE_URL", "")
+    reranker = OpenAIReranker(api_key="sk-test")
+    assert str(reranker._client.base_url).rstrip("/") == "https://api.openai.com/v1"

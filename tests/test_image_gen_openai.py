@@ -68,3 +68,55 @@ async def test_dalle_request_keeps_response_format(tmp_path: Any) -> None:
     body = post.call_args.kwargs["json"]
     assert body["response_format"] == "b64_json"
     assert body["size"] == "1792x1024"
+
+
+@pytest.mark.asyncio
+async def test_openai_image_gen_blank_env_vars_fall_back_to_defaults(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    monkeypatch.setenv("IMAGE_GEN_BASE_URL", "")
+    monkeypatch.setenv("IMAGE_GEN_MODEL", "")
+    payload = {"data": [{"b64_json": base64.b64encode(b"png").decode()}]}
+    client, post = _client_returning(payload)
+    gen = OpenAIImageGen(api_key="sk-test")
+    assert gen._base_url == "https://api.openai.com/v1"
+    assert gen._model == "dall-e-3"
+    with patch("fim_one.core.image_gen.openai.httpx.AsyncClient", return_value=client):
+        await gen.generate("a cat", output_dir=str(tmp_path))
+    assert post.call_args.args[0] == "https://api.openai.com/v1/images/generations"
+
+
+@pytest.mark.asyncio
+async def test_google_image_gen_blank_env_vars_fall_back_to_defaults(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    from fim_one.core.image_gen.google import GoogleImageGen
+
+    monkeypatch.setenv("IMAGE_GEN_BASE_URL", "")
+    monkeypatch.setenv("IMAGE_GEN_MODEL", "")
+    payload = {
+        "candidates": [
+            {
+                "content": {
+                    "parts": [
+                        {
+                            "inlineData": {
+                                "data": base64.b64encode(b"png").decode(),
+                                "mimeType": "image/png",
+                            }
+                        }
+                    ]
+                }
+            }
+        ]
+    }
+    client, post = _client_returning(payload)
+    gen = GoogleImageGen(api_key="gk-test")
+    assert gen._base_url == "https://generativelanguage.googleapis.com/v1beta"
+    assert gen._model == "gemini-3.1-flash-image-preview"
+    with patch("fim_one.core.image_gen.google.httpx.AsyncClient", return_value=client):
+        await gen.generate("a cat", output_dir=str(tmp_path))
+    assert (
+        post.call_args.args[0]
+        == "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image-preview:generateContent"
+    )
