@@ -179,5 +179,9 @@
   "unpublish_denied": "Sie sind nicht berechtigt, die Veröffentlichung aufzuheben.",
   "org_id_required": "Wählen Sie eine Organisation aus.",
   "invalid_scope": "Unbekannter Veröffentlichungsbereich.",
-  "not_rejected": "Nur eine abgelehnte Einreichung kann erneut eingereicht werden."
+  "not_rejected": "Nur eine abgelehnte Einreichung kann erneut eingereicht werden.",
+  "system_not_initialized": "Das Administratorkonto wurde noch nicht erstellt.",
+  "setup_token_not_configured": "Auf dem Server ist kein Einrichtungstoken konfiguriert. Setzen Sie FIM_SETUP_TOKEN und starten Sie den Server neu. Geben Sie das Token anschließend hier ein.",
+  "setup_token_invalid": "Das Einrichtungstoken stimmt nicht überein.",
+  "session_invalidated": "Diese Sitzung ist nicht mehr gültig. Melden Sie sich erneut an."
 }

@@ -345,32 +345,33 @@ FIM One从`LLM_BASE_URL`解析提供商（加上配置时的显式提供商字�
 
 | 变量 | 必填 | 默认值 | 描述 |
 |---|---|---|---|
-| `CODE_EXEC_BACKEND` | 否 | 使用捆绑的 `docker-compose.yml` 时为 `docker`，否则为 `local` | `docker`：每次执行都在一次性沙箱容器中进行，并通过沙箱代理启动。`local`：在应用进程和容器内部执行，不提供隔离 |
+| `CODE_EXEC_BACKEND` | 否 | 容器内为`docker`，其他情况为`local` | `docker`：每次执行都在一次性沙箱容器中进行，并通过沙箱代理启动。`local`：作为应用的子进程运行，不进行操作系统隔离。在容器内，除非`ALLOW_LOCAL_CODE_EXEC=true`，否则会忽略遗留的`local`配置 |
+| `ALLOW_LOCAL_CODE_EXEC` | 否 | 关闭 | 设置为`true`，即可在容器内运行`CODE_EXEC_BACKEND=local`。此时代码将作为应用的子进程运行，不进行操作系统隔离。在容器外无效 |
 | `DOCKER_PYTHON_IMAGE` | 否 | `python:3.11-slim` | 用于 Python 执行的 Docker 镜像 |
 | `DOCKER_NODE_IMAGE` | 否 | `node:20-slim` | 用于 Node.js 执行的 Docker 镜像 |
-| `DOCKER_SHELL_IMAGE` | 否 | `python:3.11-slim` | 用于 Shell 执行的 Docker 镜像 |
-| `DOCKER_MEMORY` | 否 | `256m` | 每个容器的内存上限（例如 `256m`、`512m`、`1g`） |
-| `DOCKER_CPUS` | 否 | `0.5` | 每个容器的 CPU 配额（例如 `0.5`、`1.0`） |
+| `DOCKER_SHELL_IMAGE` | 否 | `python:3.11-slim` | 用于 shell 执行的 Docker 镜像 |
+| `DOCKER_MEMORY` | 否 | `256m` | 每个容器的 RAM 上限（例如`256m`、`512m`、`1g`） |
+| `DOCKER_CPUS` | 否 | `0.5` | 每个容器的 CPU 配额（例如`0.5`、`1.0`） |
 | `SANDBOX_TIMEOUT` | 否 | `120` | 默认执行超时时间，单位为秒 |
-| `DOCKER_HOST_DATA_DIR` | 否 | *(未设置)* | `./data` 卷挂载在主机上的绝对路径。应用在容器中运行时必填；`docker-compose.yml` 会将其设置为 `${PWD}/data`。沙箱代理只允许挂载 `<this>/sandbox/<conversation>/workspace` |
-| `DOCKER_SANDBOX_USER` | 否 | 应用不是以 root 身份运行时使用应用的 `uid:gid`（镜像中为 `10001:10001`） | 沙箱容器运行时使用的 `uid:gid`。捆绑的 compose 文件会将相同的值传递给代理，作为 `SANDBOX_PROXY_USER`；代理会以该用户运行沙箱，并拒绝其他用户 |
-| `DOCKER_PIDS_LIMIT` | 否 | `256` | 每个沙箱容器的进程数限制 |
-| `DOCKER_SHELL_NETWORK` | 否 | *(未设置：无网络)* | `shell_exec` 容器加入的 Docker 网络。它必须是标记为 `fim-one.sandbox-egress=filtered` 的 bridge 网络，并使用 `-o com.docker.network.bridge.enable_icc=false` 创建，同时配置你自己的防火墙规则；请参阅[安全](/security#code-execution-and-the-docker-socket)。代码执行永远不会访问网络 |
-| `DOCKER_HOST` | 否 | `docker-compose.yml` 中为 `tcp://docker-socket-proxy:2375` | `tcp://…`：沙箱代理，应用通过它与自身通信（不使用 Docker CLI）。绝不能是守护进程的套接字 |
-| `SANDBOX_PROXY_TOKEN` | 否 | 由代理写入仅 root 可访问的卷中 | 代理要求每个客户端提供的密钥。仅当由你自行管理时才设置它（两个服务使用相同的值，且长度至少为 32 个字符） |
-| `SANDBOX_PROXY_EXTRA_IMAGES` | 否 | — | 由 `docker-socket-proxy` 服务读取：允许其启动的其他镜像，以逗号分隔。三个 `DOCKER_*_IMAGE` 值始终允许使用 |
-| `SANDBOX_PROXY_ALLOW_PULL` | 否 | `true` | 由代理读取：缺少已配置的镜像时是否允许拉取。一次拉取指定一个仓库和一个标签（镜像没有标签时使用 `latest`）；带端口的 registry 也可以。固定摘要的镜像（`repo@sha256:…`）以及需要 registry 凭据的镜像不会通过代理拉取：请在主机上拉取 |
-| `SANDBOX_PROXY_USER` | 否 | `10001:10001` | 由代理读取：每个沙箱容器运行时使用的非 root `uid:gid` |
-| `SANDBOX_PROXY_MAX_CONNECTIONS` | 否 | `64` | 由代理读取：同时为已提供令牌的连接提供服务的数量（运行中的沙箱会占用两个连接）。超过此数量时，代理会返回带有 `Retry-After` 的 `503`，应用会再次请求几次 |
-| `SANDBOX_PROXY_MAX_PENDING` | 否 | `16` | 由代理读取：尚未检查令牌的连接数。每个连接有 5 秒时间发送请求头；这些连接不计入 `SANDBOX_PROXY_MAX_CONNECTIONS`。当所有名额都被占用时，新连接会取代一个已等待至少 250 毫秒的连接（优先取代来自 `SANDBOX_PROXY_CLIENT_HOSTS` 之外对等端的连接，否则取代来自持有连接数最多的对等地址的最旧连接），被取代的连接会收到 `503`；当所有待处理连接的等待时间都少于该时长时，新连接也会收到 `503` |
-| `SANDBOX_PROXY_MAX_LIFETIME` | 否 | `1800` | 由代理读取：创建沙箱后经过指定秒数时，代理会停止并移除其创建的沙箱容器（通过其 Id），无论应用执行了什么操作（移除失败时会重试三次）。计时起点是守护进程接受创建请求、请求失败并返回 5xx，或在 120 秒内未作出响应的时刻；如果代理以 4xx 拒绝请求，则不从该时刻计时。应用自行移除的容器不会再次被移除。该值应高于 `SANDBOX_TIMEOUT` 加上镜像拉取所需的时间。代理重启时，尚未达到限制的计时不会延续 |
-| `SANDBOX_PROXY_PROJECT` | 否 | 代理容器所属的 compose 项目 | 由代理读取：它为每个沙箱容器设置的 `fim-one.project` 标签值（同时设置 `fim-one.sandbox=1`）。`deploy.sh` 会通过此标签移除其自身项目的沙箱 |
-| `SANDBOX_MAX_OUTPUT_BYTES` | 否 | `10485760` | 在工具级截断生效前，沙箱容器 stdout 和 stderr 各自最多保留的字节数 |
-| `SANDBOX_PROXY_MAX_MEMORY` / `SANDBOX_PROXY_MAX_CPUS` / `SANDBOX_PROXY_MAX_PIDS` | 否 | 4 GiB / `4` / `4096` | 由代理读取：沙箱容器最多可以请求的资源。若智能体的 `sandbox_config` 需要更多资源，请提高这些值 |
-| `SANDBOX_PROXY_CLIENT_HOSTS` | 否 | `docker-compose.yml` 中为 `fim-one` | 由代理读取：允许连接到它的主机名及其地址 |
-| `FIM_EDGE_NETWORK` | 使用 `docker-compose.prod.yml` 时必填 | 无 | 由 `docker-compose.prod.yml` 读取：反向代理用于访问应用的现有外部网络名称。请参阅[生产环境 compose 文件](/deployment/production-compose) |
+| `DOCKER_HOST_DATA_DIR` | 否 | *（未设置）* | `./data` 卷挂载在主机端的绝对路径。应用在容器内运行时必填；`docker-compose.yml`会将其设置为`${PWD}/data`。沙箱代理只允许挂载`<this>/sandbox/<conversation>/workspace` |
+| `DOCKER_SANDBOX_USER` | 否 | 应用不是以 root 运行时使用应用的`uid:gid`（镜像中为`10001:10001`） | 沙箱容器运行时使用的`uid:gid`。随附的 compose 文件会将相同的值传递给代理，作为`SANDBOX_PROXY_USER`；代理会以该用户运行沙箱，并拒绝任何其他用户 |
+| `DOCKER_PIDS_LIMIT` | 否 | `256` | 每个沙箱容器的进程数上限 |
+| `DOCKER_SHELL_NETWORK` | 否 | *（未设置：无网络）* | `shell_exec`容器加入的 Docker 网络。它必须是一个标记为`fim-one.sandbox-egress=filtered`的 bridge 网络，并使用`-o com.docker.network.bridge.enable_icc=false`创建，同时配置你自己的防火墙规则；请参阅[安全性](/security#code-execution-and-the-docker-socket)。代码执行永远不会使用网络 |
+| `DOCKER_HOST` | 否 | `docker-compose.yml`中的`tcp://docker-socket-proxy:2375` | `tcp://…`：沙箱代理，应用通过它与自身通信（不使用 Docker CLI）。绝不能是守护进程的套接字 |
+| `SANDBOX_PROXY_TOKEN` | 否 | 由代理生成并写入仅 root 可访问的卷 | 代理要求每个客户端提供的密钥。仅当由你自行管理时才设置此值（长度至少为 32 个字符，两个服务使用相同的值） |
+| `SANDBOX_PROXY_EXTRA_IMAGES` | 否 | — | 由`docker-socket-proxy`服务读取：它可以启动的其他镜像，以逗号分隔。三个`DOCKER_*_IMAGE`值始终允许使用 |
+| `SANDBOX_PROXY_ALLOW_PULL` | 否 | `true` | 由代理读取：是否可以拉取缺失的已配置镜像。一次拉取指定一个仓库和一个标签（镜像没有标签时使用`latest`）；带端口的注册表也可以使用。固定了摘要的镜像（`repo@sha256:…`）以及需要注册表凭据的镜像不会通过代理拉取：请在主机上拉取 |
+| `SANDBOX_PROXY_USER` | 否 | `10001:10001` | 由代理读取：每个沙箱容器运行时使用的非 root`uid:gid` |
+| `SANDBOX_PROXY_MAX_CONNECTIONS` | 否 | `64` | 由代理读取：已提供令牌且可同时服务的连接数（运行中的沙箱会占用两个连接）。超过此数量时，代理会以`503`响应并附带`Retry-After`，应用会再次请求数次 |
+| `SANDBOX_PROXY_MAX_PENDING` | 否 | `16` | 由代理读取：尚未验证令牌的连接数。每个连接有 5 秒时间发送请求头；这些连接不计入`SANDBOX_PROXY_MAX_CONNECTIONS`。当所有名额都被占用时，新连接会取代一个已等待至少 250 毫秒的连接（优先取代来自`SANDBOX_PROXY_CLIENT_HOSTS`之外对等端的连接，否则取代来自持有连接数最多的对等地址的最旧连接），被取代的连接会收到`503`响应；如果所有待处理连接的等待时间都短于该时长，则新连接直接收到`503`响应 |
+| `SANDBOX_PROXY_MAX_LIFETIME` | 否 | `1800` | 由代理读取：创建沙箱容器后经过指定秒数，代理会停止并通过其 Id 移除所创建的沙箱容器，无论应用执行了什么操作（移除失败时会重试三次）。计时起点是守护进程接受创建请求、以 5xx 失败，或在 120 秒内未响应的时刻；如果守护进程以 4xx 拒绝请求，则不从该时刻计时。应用自行移除的容器不会再次被移除。请将此值设置为高于`SANDBOX_TIMEOUT`加上镜像拉取所需的时间。代理重启时，未完成的生命周期限制不会延续 |
+| `SANDBOX_PROXY_PROJECT` | 否 | 代理容器所属的 compose 项目 | 由代理读取：它为每个沙箱容器设置的`fim-one.project`标签值（同时设置`fim-one.sandbox=1`）。`deploy.sh`会通过此标签移除其自身项目的沙箱 |
+| `SANDBOX_MAX_OUTPUT_BYTES` | 否 | `10485760` | 在工具级截断生效前，沙箱容器标准输出和标准错误中最多保留的字节数 |
+| `SANDBOX_PROXY_MAX_MEMORY` / `SANDBOX_PROXY_MAX_CPUS` / `SANDBOX_PROXY_MAX_PIDS` | 否 | 4 GiB / `4` / `4096` | 由代理读取：沙箱容器可以请求的资源上限。如果智能体的`sandbox_config`需要更多资源，请提高这些值 |
+| `SANDBOX_PROXY_CLIENT_HOSTS` | 否 | `docker-compose.yml`中的`fim-one` | 由代理读取：其地址可以连接到代理的主机名 |
+| `FIM_EDGE_NETWORK` | 使用`docker-compose.prod.yml`时必填 | 无 | 由`docker-compose.prod.yml`读取：反向代理用于访问应用的现有外部网络名称。请参阅[生产环境 compose 文件](/deployment/production-compose) |
 
-> **安全**：`local` 会以应用用户身份在应用容器中运行 AI 生成的代码：任何能够使用代码工具的用户都可以读取和修改应用能够读取和修改的所有内容。它对 Python 的限制和 Shell 单词列表都不是安全边界。仅将其用于单用户或开发环境。应用容器永远不会获得 Docker 套接字；如果它仍能访问容器运行时（Docker、Podman 或 containerd 套接字，或作为守护进程的 `DOCKER_HOST`），`local` 代码执行和 stdio MCP 服务器会拒绝启动。请参阅[安全 → 代码执行和 Docker 套接字](/security#code-execution-and-the-docker-socket)。
+> **安全性**：`local`会以应用用户的身份在应用容器内运行 AI 生成的代码：任何能够使用代码工具的用户都可以读取和修改应用可访问的内容。它的 Python 限制和 shell 词列表不是安全边界。仅在单用户或开发环境中使用。应用容器永远不会获得 Docker 套接字；如果它仍然能够访问容器运行时（Docker、Podman 或 containerd 套接字，或作为守护进程的`DOCKER_HOST`），则`local`代码执行和 stdio MCP 服务器会拒绝启动。请参阅[安全性 → 代码执行和 Docker 套接字](/security#code-execution-and-the-docker-socket)。
 
 ---
 
@@ -519,38 +520,39 @@ DB_CONNECTOR_ALLOWED_HOSTS=10.20.0.0/16,erp-db.corp.internal:3306
 
 | 变量 | 必填 | 默认值 | 描述 |
 |---|---|---|---|
-| `DATABASE_URL` | 否 | `sqlite+aiosqlite:///./data/fim_one.db` | 数据库连接字符串。**SQLite**（零配置）：`sqlite+aiosqlite:///./data/fim_one.db`。**PostgreSQL**（生产环境）：`postgresql+asyncpg://user:pass@localhost:5432/fim_one`。Docker Compose 会自动设置 PostgreSQL。 |
-| `SQLITE_POOL_SIZE` | 否 | `10` | `DATABASE_URL` 使用 SQLite 时的连接池大小 |
+| `DATABASE_URL` | 否 | `sqlite+aiosqlite:///./data/fim_one.db` | 数据库连接字符串。**SQLite** （零配置）：`sqlite+aiosqlite:///./data/fim_one.db`。**PostgreSQL** （生产环境）：`postgresql+asyncpg://user:pass@localhost:5432/fim_one`。Docker Compose 会自动设置 PostgreSQL。 |
+| `SQLITE_POOL_SIZE` | 否 | `10` | 当 `DATABASE_URL` 为 SQLite 时的连接池大小 |
 | `SQLITE_MAX_OVERFLOW` | 否 | `5` | 超出 SQLite 连接池大小后允许的额外连接数 |
-| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | 否 | `fim` / `fim` / `fim_one` | 仅限 Docker Compose：内置 PostgreSQL 服务的凭据；compose 中的 `DATABASE_URL` 根据这些值派生。对外暴露数据库端口前请修改密码 |
-| `JWT_SECRET_KEY` | 否 | `CHANGE_ME` | 用于 JWT token 签名的密钥。占位值 `CHANGE_ME`（或任何旧版默认值）会触发应用在首次启动时自动生成安全的 256 位随机密钥，并将其写回 `.env`。在生产环境中显式设置此值，以便在重启和副本之间保持 token 有效。在 Docker 镜像中，适用与 `CREDENTIAL_ENCRYPTION_KEY` 相同的规则。 |
-| `FIM_ALLOW_NEW_KEYS` | 否 | *(未设置)* | 仅限 Docker 镜像。当数据库已有数据时，`true` 允许容器生成缺失的密钥。使用之前的 `CREDENTIAL_ENCRYPTION_KEY` 加密的数据将保持不可读。设置一次后请移除此变量 |
-| `FIM_ALLOW_UNMOUNTED_KEY_STORE` | 否 | *(未设置)* | 仅限 Docker 镜像。缺失的密钥仅会生成到独立挂载的密钥存储中（`/var/lib/fim-one/secrets`、`app_secrets` 卷，或挂载在其上级目录的持久化卷；tmpfs 不计入其中）；如果没有此类挂载，容器会拒绝启动，而不是保留在下一次重新创建时会被删除的密钥。`true` 会将密钥生成到容器中。建议挂载卷或在 `.env` 中设置密钥 |
-| `FIM_SECRETS_DIR` | 否 | `/var/lib/fim-one/secrets` | 密钥存储：root 所有且应用用户无法读取的目录。请在此目录上挂载卷。如果该目录位于 `data/` 或 uploads 目录之内或其下方（按真实路径判断），或者从其挂载点到该目录之间存在不属于 root、或对组用户或其他用户可写的目录，则会拒绝使用 |
-| `FIM_BCRYPT_COST` | 否 | `12` | 用于密码哈希的 bcrypt 工作因子，范围限制为 4-31。默认值 12 在现代 CPU 上每次哈希大约耗时 200 毫秒；在硬件性能较弱时可调低，在安全强化部署中可调高。 |
-| `CORS_ORIGINS` | 否 | — | 除默认 localhost 条目之外，额外允许的 CORS origin 列表，以逗号分隔。当前端运行在非 localhost 域名上时必须设置（例如 `https://app.example.com`）。 |
-| `IP_RULES_ENFORCED` | 否 | `true` | 将管理员“安全”下的 IP 规则应用于 API 请求；拒绝规则会阻止匹配的客户端，任何活动的允许规则都会阻止所有不匹配的客户端。设置为 `false` 可在规则导致管理员无法登录时恢复访问，无需删除规则 |
-| `FORWARDED_ALLOW_IPS` | 否 | `127.0.0.1` | 由 Uvicorn 读取：信任其 `X-Forwarded-For` 的代理地址或 CIDR。位于反向代理之后且反向代理通过 Docker 网络访问容器时，请添加该网络（例如 `127.0.0.1,172.16.0.0/12`）；否则每个请求都会显示为来自代理，IP 规则会匹配代理，并且登录历史会记录代理地址 |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | 否 | `fim` / `fim` / `fim_one` | 仅限 Docker Compose：内置 PostgreSQL 服务的凭据；compose 中的 `DATABASE_URL` 根据这些值派生。公开数据库端口前请修改密码 |
+| `JWT_SECRET_KEY` | 否 | `CHANGE_ME` | 用于签署 JWT token 的密钥。占位值 `CHANGE_ME`（或任何旧版默认值）会在首次启动时触发安全的 256 位随机密钥自动生成，并写回 `.env`。在生产环境中显式设置，以确保 token 在重启和副本之间保持有效。在 Docker 镜像中，适用与 `CREDENTIAL_ENCRYPTION_KEY` 相同的规则。 |
+| `FIM_SETUP_TOKEN` | 是，直到第一个管理员存在 | — | 在设置页面输入的密钥，用于创建第一个管理员。请使用较长的随机值。注册和提供商登录无法创建该账户。管理员存在后不再使用此 token |
+| `FIM_ALLOW_NEW_KEYS` | 否 | *（未设置）* | 仅限 Docker 镜像。当数据库已有数据时，`true` 允许容器生成缺失的密钥。使用之前的 `CREDENTIAL_ENCRYPTION_KEY` 加密的内容将继续无法读取。设置一次后请移除 |
+| `FIM_ALLOW_UNMOUNTED_KEY_STORE` | 否 | *（未设置）* | 仅限 Docker 镜像。缺失的密钥仅会生成到独立挂载的密钥存储中（`/var/lib/fim-one/secrets`、`app_secrets` 卷，或挂载到其上级目录的持久化卷；tmpfs 不计入）；没有此类挂载时，容器会拒绝启动，而不是保留会在下一次重新创建时被删除的密钥。`true` 会将密钥生成到容器中。建议挂载卷或在 `.env` 中设置密钥 |
+| `FIM_SECRETS_DIR` | 否 | `/var/lib/fim-one/secrets` | 密钥存储：root 所有且应用程序用户无法读取的目录。请在此目录上挂载卷。如果该目录按真实路径位于 `data/` 或上传目录中或其下，或者从其挂载点到该目录之间存在非 root 所有、或对组用户或其他用户可写的目录，则会拒绝使用 |
+| `FIM_BCRYPT_COST` | 否 | `12` | 用于密码哈希的 bcrypt 工作因子，限制在 4—31 之间。默认值 12 在现代 CPU 上每次哈希大约耗时 200 毫秒；在硬件性能较弱时可以降低，在强化安全的部署中可以提高。 |
+| `CORS_ORIGINS` | 否 | — | 除默认 localhost 条目之外的额外允许 CORS 来源列表，以逗号分隔。当前端运行在非 localhost 域名上时必需（例如 `https://app.example.com`）。 |
+| `IP_RULES_ENFORCED` | 否 | `true` | 将管理员安全设置下的 IP 规则应用于 API 请求。拒绝规则会阻止匹配的客户端；任何处于启用状态的允许规则都会阻止所有不匹配任何规则的客户端。设置为 `false` 可在规则导致管理员无法登录时恢复访问，无需删除规则 |
+| `FORWARDED_ALLOW_IPS` | 否 | `127.0.0.1` | 由 uvicorn 读取：信任其 `X-Forwarded-For` 的代理地址或 CIDR。位于反向代理之后且反向代理通过 Docker 网络访问容器时，请添加该网络（例如 `127.0.0.1,172.16.0.0/12`）；否则每个请求都会显示为来自代理，IP 规则会匹配代理，登录历史也会记录代理 |
 | `UPLOADS_DIR` | 否 | `./uploads` | 上传文件的目录 |
-| `EXPORT_FONT_DIR` | 否 | *(自动检测)* | 存放用于 PDF 导出的 `NotoSansSC-Regular.ttf` / `NotoSansSC-Bold.ttf` 的目录。使用 `python scripts/fetch_export_fonts.py` 获取；Docker 镜像已内置这些字体。如果没有可嵌入的 TrueType CJK 字体，PDF 导出会回退到未嵌入的 CID 字体，导致间距变差且不支持粗体。 |
-| `MAX_UPLOAD_SIZE_MB` | 否 | `50` | 文件上传大小上限，单位为 MB（后端强制执行） |
-| `NEXT_PUBLIC_MAX_UPLOAD_SIZE_MB` | 否 | `50` | 前端 UI 中显示的文件上传大小上限。**构建时变量**——必须与 `MAX_UPLOAD_SIZE_MB` 一致。 |
-| `MARKITDOWN_MAX_DOWNLOAD_BYTES` | 否 | `52428800` | `convert_to_markdown` 工具从 URL 下载的最大文档大小，单位为字节。更大的响应会被拒绝，超过 60 秒仍未完成的下载会被停止。 |
-| `MARKITDOWN_MAX_UNPACKED_BYTES` | 否 | `268435456` | 转换为 Markdown 的基于 ZIP 的文档（`.zip`、Word、Excel、PowerPoint、EPUB）的最大总解压大小，单位为字节；该大小会统计每个嵌套归档中的所有成员。适用于 `convert_to_markdown`、知识库摄取和上传预览；文档较大时会在解压前被拒绝。 |
+| `EXPORT_FONT_DIR` | 否 | *（自动检测）* | 存放用于 PDF 导出的 `NotoSansSC-Regular.ttf` / `NotoSansSC-Bold.ttf` 的目录。使用 `python scripts/fetch_export_fonts.py` 获取；Docker 镜像已内置这些字体。没有可嵌入的 TrueType CJK 字体时，PDF 导出会回退到未嵌入的 CID 字体，导致间距变差且不支持粗体。 |
+| `MAX_UPLOAD_SIZE_MB` | 否 | `50` | 最大文件上传大小，单位为 MB（后端强制执行） |
+| `NEXT_PUBLIC_MAX_UPLOAD_SIZE_MB` | 否 | `50` | 前端界面显示的最大文件上传大小。**构建时变量** —— 必须与 `MAX_UPLOAD_SIZE_MB` 匹配。 |
+| `MARKITDOWN_MAX_DOWNLOAD_BYTES` | 否 | `52428800` | `convert_to_markdown` 工具从 URL 下载的最大文档大小，单位为字节。更大的响应会被拒绝，超过 60 秒仍未完成的下载会被终止。 |
+| `MARKITDOWN_MAX_UNPACKED_BYTES` | 否 | `268435456` | 转换为 Markdown 的基于 ZIP 的文档（`.zip`、Word、Excel、PowerPoint、EPUB）的最大总解压大小，单位为字节，统计每个嵌套归档中的所有成员。适用于 `convert_to_markdown`、知识库摄取和上传预览；文档较大时会在解压前被拒绝。 |
 | `MARKITDOWN_MAX_ARCHIVE_MEMBERS` | 否 | `5000` | 基于 ZIP 的文档最多可包含的文件数，包括嵌套归档。 |
-| `MARKITDOWN_MAX_ARCHIVE_DEPTH` | 否 | `3` | 基于 ZIP 的文档中归档允许嵌套的最大深度；外层归档计为 1。 |
-| `SSRF_ALLOW_FAKE_IP_RANGE` | 否 | `false` | 为用户发起的出站请求（网页获取、HTTP 请求、连接器、URL 导入、数据库连接器）会拒绝内部地址。`198.18.0.0/15` 视为内部地址。仅当机器的 DNS 代理（Surge、Clash 及类似的“fake-IP”模式）将公共主机名解析到该范围时，才设置为 `true`；它只会开放该范围，不会开放其他范围。 |
-| `ALLOW_STDIO_MCP` | 否 | `false` | 允许使用 stdio MCP 服务器。stdio 服务器是在应用容器内运行的命令：设置为 `true` 后，**系统管理员可以在其中运行任意命令**。只有管理员可以创建、编辑、复制或发布 stdio 服务器；所有者不是活动管理员的 stdio 服务器永远不会启动，即使通过“测试连接”也不会启动；其他用户可以使用管理员共享的 stdio 服务器 |
-| `ALLOWED_STDIO_COMMANDS` | 否 | `npx,uvx,node,python,python3,deno,bun` | 管理员可以用作 stdio 服务器命令的基本名称。这是防止拼写错误的保护措施，**不是安全边界**：`python -c`、`node -e` 和 `npx <any package>` 都可以运行任意代码。仅在 `ALLOW_STDIO_MCP=true` 时生效 |
+| `MARKITDOWN_MAX_ARCHIVE_DEPTH` | 否 | `3` | 基于 ZIP 的文档中归档的最大嵌套深度；外层归档计为 1。 |
+| `SSRF_ALLOW_FAKE_IP_RANGE` | 否 | `false` | 为用户发起的出站请求（网页抓取、HTTP 请求、连接器、URL 导入、数据库连接器）会拒绝内部地址。`198.18.0.0/15` 被视为内部地址。仅当机器上的 DNS 代理（Surge、Clash 及类似的“fake-IP”模式）会将公共主机名解析到该范围时，才设置为 `true`；这只会开放该范围，不会开放其他范围。 |
+| `ALLOW_STDIO_MCP` | 否 | `false` | 允许 stdio MCP 服务器。stdio 服务器是在应用程序容器内运行的命令：设置为 `true` 后，**系统管理员可以在其中运行任意命令**。只有管理员可以创建、编辑、复制或发布 stdio 服务器；所有者不是活跃管理员的服务器永远不会启动，即使通过“测试连接”也是如此；其他用户可以使用管理员共享的 stdio 服务器 |
+| `ALLOWED_STDIO_COMMANDS` | 否 | `npx,uvx,node,python,python3,deno,bun` | 管理员可以用作 stdio 服务器命令的基本名称。它用于防止拼写错误，**不是安全边界**：`python -c`、`node -e` 和 `npx <any package>` 都可以运行任意代码。仅当 `ALLOW_STDIO_MCP=true` 时有效 |
 | `LOG_LEVEL` | 否 | `INFO` | 日志级别：`DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL` |
-| `REDIS_URL` | 否 | — | 用于跨工作进程中断中继的 Redis 连接 URL。**当 `WORKERS>1` 时必填**——没有它，中途的中断或注入请求可能会到达不同的工作进程并静默失败。Docker Compose 会自动配置。 |
-| `WORKERS` | 否 | `1` | Uvicorn 工作进程数。`1` 最安全，且不需要外部服务。生产环境使用多工作进程时，请使用 PostgreSQL（SQLite 只能单写入）。在低负载下，SQLite 适合本地开发。身份验证、OAuth 和文件操作完全支持多工作进程（基于 JWT）。Docker Compose 会自动配置 PostgreSQL 和 Redis。 |
+| `REDIS_URL` | 否 | — | 用于跨工作进程中断中继的 Redis 连接 URL。**当 `WORKERS>1` 时必需** —— 没有它，中途的中断／注入请求可能会到达其他工作进程并静默失败。Docker Compose 会自动配置。 |
+| `WORKERS` | 否 | `1` | Uvicorn 工作进程数。`1` 安全且不需要外部服务。生产环境使用多工作进程时，请使用 PostgreSQL（SQLite 只能单写入）。在低负载下，SQLite 适用于本地开发。身份验证、OAuth 和文件操作完全支持多工作进程（基于 JWT）。Docker Compose 会自动配置 PostgreSQL 和 Redis。 |
 
 <Warning>
 **多工作进程检查清单**（`WORKERS>1`）：
-- **停止（中止流式传输）**——始终有效，无需额外配置（信号会通过同一 TCP 连接传递）。
-- **注入（流式传输期间的后续操作）**——**需要 `REDIS_URL`**。没有 Redis 时，注入请求可能会到达不了解正在运行的执行过程的另一个工作进程，从而静默失败。
-- **生产环境**：使用 PostgreSQL（`DATABASE_URL`）。SQLite 的单写入锁在并发写入时可能导致争用。
+- **停止（中止流式传输）** —— 始终有效，无需额外配置（信号会通过同一个 TCP 连接传递）。
+- **注入（流式传输中跟进）** —— **需要 `REDIS_URL`**。没有 Redis 时，注入请求可能会到达不了解正在运行的执行过程的其他工作进程，从而静默失败。
+- **生产环境**：使用 PostgreSQL（`DATABASE_URL`）。SQLite 的单写入者锁在并发写入时可能导致争用。
 - **本地开发**：SQLite + 多工作进程适用于低负载场景；如果使用注入功能，只需添加 `REDIS_URL`。
 </Warning>
 
