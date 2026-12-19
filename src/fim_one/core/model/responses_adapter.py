@@ -329,10 +329,15 @@ def parse_response(response: Any) -> LLMResult:
             summary_parts.extend(_summary_text(item))
         elif item_type == "message":
             for part in _get(item, "content") or []:
-                if _get(part, "type") == "output_text":
+                part_type = _get(part, "type")
+                if part_type == "output_text":
                     text = _get(part, "text")
                     if text:
                         content_parts.append(text)
+                elif part_type == "refusal":
+                    refusal = _get(part, "refusal")
+                    if refusal:
+                        content_parts.append(refusal)
         elif item_type == "function_call":
             tool_calls.append(
                 ToolCallRequest(
@@ -412,7 +417,7 @@ async def stream_to_chunks(
         raw_type = _get(event, "type") or ""
         event_type = getattr(raw_type, "value", raw_type)
 
-        if event_type == "response.output_text.delta":
+        if event_type in ("response.output_text.delta", "response.refusal.delta"):
             delta = _get(event, "delta")
             if delta:
                 yield StreamChunk(delta_content=delta)
