@@ -1,12 +1,12 @@
 ---
-title: "Feishu (Lark) Channel"
+title: "Feishu (Lark)-Kanal"
 icon: "comment-dots"
-description: "Wire FIM One to a Feishu app for outbound messages and interactive approval cards."
+description: "Verbindet FIM One mit einer Feishu-App für ausgehende Nachrichten und interaktive Genehmigungskarten."
 ---
 
-A Feishu Channel gives agents in one org a single hotline into a Feishu group: outbound notifications and interactive Approve / Reject cards (via the `approval_gate` hook).
+Ein Feishu-Kanal bietet Agenten in einer Organisation eine direkte Hotline zu einer Feishu-Gruppe: ausgehende Benachrichtigungen und interaktive Karten zum Genehmigen/Ablehnen (über den `approval_gate`-Hook).
 
-This guide walks through the end-to-end setup. It assumes FIM One is reachable at a stable HTTPS origin — call this `API_BASE_URL` (e.g. `https://one.yourdomain.com`).
+Dieser Leitfaden führt durch die Einrichtung von Anfang bis Ende. Er setzt voraus, dass FIM One unter einer stabilen HTTPS-Adresse erreichbar ist – nennen wir diese `API_BASE_URL` (z. B. `https://one.yourdomain.com`).
 
 ## 1. Erstelle eine Feishu-App
 
@@ -30,37 +30,37 @@ Aktivieren Sie unter **Permissions & Scopes** die folgenden Bereiche und reichen
 | `im:chat:readonly` | Minimaler Lesezugriff für Gruppenerkennung |
 | `im:resource` | (Optional) Bilder/Dateien hochladen, die auf Karten angezeigt werden |
 
-## 3. Enable event subscriptions (leave the Request URL blank for now)
+## 3. Ereignisabonnements aktivieren (die Request URL vorerst leer lassen)
 
-Open **Event Subscriptions**, but **don't fill in the Request URL yet** — you get it from FIM One in step 5.
+Öffne **Event Subscriptions**, aber **fülle die Request URL noch nicht aus** — du erhältst sie in Schritt 5 von FIM One.
 
-Subscribe the following events:
+Abonniere die folgenden Ereignisse:
 
-- `card.action.trigger` — Approve / Reject button clicks
+- `card.action.trigger` — Klicks auf die Schaltflächen „Approve“ / „Reject“
 
-Under the same page, set an **Encrypt Key** (required: FIM One rejects a Feishu channel without one, and uses it to verify and decrypt callbacks) and optionally a **Verification Token**.
+Lege auf derselben Seite einen **Encrypt Key** fest (erforderlich: FIM One weist einen Feishu-Kanal ohne diesen Schlüssel zurück und verwendet ihn zur Überprüfung und Entschlüsselung von Rückrufen) und optional ein **Verification Token**.
 
-## 4. Add the Channel in FIM One
+## 4. Den Kanal in FIM One hinzufügen
 
-1. Sign in as an **Org Owner** or **Admin**.
-2. Go to **Organization Settings → Channels → New Channel**.
-3. Pick **Feishu** as the type, then fill in:
+1. Melden Sie sich als **Organisationsinhaber** oder **Administrator** an.
+2. Gehen Sie zu **Organisationseinstellungen → Kanäle → Neuer Kanal**.
+3. Wählen Sie **Feishu** als Typ aus und geben Sie anschließend Folgendes ein:
 
-   | Field | Source |
+   | Feld | Quelle |
    |---|---|
-   | **Name** | Any internal label (e.g. `Ops team Feishu`) |
-   | **App ID** | From step 1 (`cli_xxxxxxxxxxxxxxxx`) |
-   | **App Secret** | From step 1 |
-   | **Verification Token** | (Optional) From step 3 |
-   | **Encrypt Key** | Required. From step 3 |
+   | **Name** | Eine beliebige interne Bezeichnung (z. B. `Ops team Feishu`) |
+   | **App ID** | Aus Schritt 1 (`cli_xxxxxxxxxxxxxxxx`) |
+   | **App Secret** | Aus Schritt 1 |
+   | **Verification Token** | (Optional) Aus Schritt 3 |
+   | **Encrypt Key** | Erforderlich. Aus Schritt 3 |
 
-4. Click **Browse chats** — FIM One calls Feishu with your credentials and lists every group the bot is currently a member of.
+4. Klicken Sie auf **Chats durchsuchen** — FIM One ruft Feishu mit Ihren Zugangsdaten auf und listet alle Gruppen auf, denen der Bot derzeit angehört.
 
 <Tip>
-If the list is empty, the bot hasn't been added to any group yet. Open Feishu, add the bot to the target group, then reopen the picker.
+Wenn die Liste leer ist, wurde der Bot noch keiner Gruppe hinzugefügt. Öffnen Sie Feishu, fügen Sie den Bot zur Zielgruppe hinzu und öffnen Sie die Auswahl anschließend erneut.
 </Tip>
 
-5. Pick the group chat you want to route to, click **Save**.
+5. Wählen Sie den Gruppenchat aus, an den Sie weiterleiten möchten, und klicken Sie auf **Speichern**.
 
 ## 5. Callback-URL bei Feishu registrieren
 
@@ -82,15 +82,15 @@ Falls nicht:
 - **Stille Fehler** — bestätigen Sie, dass der Bot tatsächlich in der Gruppe ist (Schritt 4 Picker) und dass `is_active` in der Kanalzeile true ist.
 - **Verifizierung schlägt in Schritt 5 fehl** — bestätigen Sie, dass `API_BASE_URL` HTTPS ist und öffentlich erreichbar ist; Feishu lehnt Anfrage-URLs ohne HTTPS ab.
 
-## 7. Wire up an agent (optional — approvals)
+## 7. Einen Agenten einrichten (optional – Genehmigungen)
 
-To gate tool calls behind group approval:
+So können Sie Tool-Aufrufe durch eine Gruppenfreigabe absichern:
 
-1. On the tool / connector action, flip **Requires confirmation** on.
-2. In the agent editor's **Approval** section, pick this channel as the **Approval channel** and set the mode to **Auto** or **Channel only**. The gate is attached to every agent automatically; no hook configuration is needed.
-3. Set the **Approver scope** (initiator, agent owner, or any org member). Approvers must have linked their Feishu account to their FIM One user, otherwise their click is ignored.
+1. Aktivieren Sie bei der Tool- oder Connector-Aktion **Bestätigung erforderlich**.
+2. Wählen Sie im Abschnitt **Genehmigung** des Agenten-Editors diesen Kanal als **Genehmigungskanal** aus und setzen Sie den Modus auf **Automatisch** oder **Nur Kanal**. Das Gate wird automatisch an jeden Agenten angehängt; eine Hook-Konfiguration ist nicht erforderlich.
+3. Legen Sie den **Genehmigerbereich** fest (Initiator, Agentenbesitzer oder beliebiges Organisationsmitglied). Genehmiger müssen ihr Feishu-Konto mit ihrem FIM One-Benutzer verknüpft haben, andernfalls wird ihr Klick ignoriert.
 
-When the agent tries to run a gated tool, an interactive card posts to the group with **Approve** / **Reject**. The tool waits (SSE stream pauses) until a permitted approver taps one; the verdict streams back and the agent either completes or aborts.
+Wenn der Agent versucht, ein Tool mit Genehmigungspflicht auszuführen, wird eine interaktive Karte in der Gruppe veröffentlicht, die **Genehmigen** / **Ablehnen** enthält. Das Tool wartet (der SSE-Stream wird pausiert), bis ein berechtigter Genehmiger eine Option auswählt. Anschließend wird das Ergebnis über den Stream zurückgegeben und der Agent führt den Vorgang entweder erfolgreich aus oder bricht ihn ab.
 
 ## Fehlerbehebung
 
@@ -137,6 +137,6 @@ Wenn das Klicken auf **Genehmigen** oder **Ablehnen** auf einer Karte `出错了
 
 Der Webhook gibt jetzt beim ersten Entscheidungsfall eine Ersatzkarte zurück – die Schaltflächen werden entfernt und die Kartenüberschrift wechselt zu Grün (genehmigt) oder Rot (abgelehnt). Falls Sie nach dem ersten Klick immer noch anklickbare Schaltflächen sehen, zeigt Ihr Feishu-Client möglicherweise eine zwischengespeicherte Kopie an; öffnen Sie den Chat erneut und die entschiedene Karte wird korrekt angezeigt.
 
-### One org, two Feishu channels
+### Eine Organisation, zwei Feishu-Kanäle
 
-An approval goes to the channel chosen as the agent's **Approval channel**, and to no other. Several Feishu channels in one org (staging and production groups, say) coexist; bind each agent to the one it should use. A click counts only on the channel that delivered the card.
+Eine Genehmigungsanfrage wird an den als **Genehmigungskanal** des Agents ausgewählten Kanal gesendet – und an keinen anderen. Mehrere Feishu-Kanäle innerhalb einer Organisation (etwa für Staging- und Produktionsgruppen) können parallel existieren. Verknüpfe jeden Agenten mit dem Kanal, den er verwenden soll. Ein Klick zählt nur in dem Kanal, der die Karte zugestellt hat.

@@ -207,9 +207,11 @@ class WeComWebhookChannel(WebhookChannel):
         # WeCom markdown supports: bold, links, quotes, colored text
         # ``<@userid>`` in WeCom markdown notifies that member.
         content = self.neutralise_mentions(f"**{title}**\n\n{body}")
+        # WeCom markdown limit is 4096 UTF-8 bytes; ignore drops any split trailing char.
+        truncated = content.encode("utf-8")[:4096].decode("utf-8", "ignore")
         return {
             "msgtype": "markdown",
-            "markdown": {"content": content[:4096]},  # WeCom limit
+            "markdown": {"content": truncated},
         }
 
     @staticmethod

@@ -14,13 +14,13 @@ FIM Ones DAG-Ausführungsmodul wurde mit bewusster Zurückhaltung entworfen. Meh
 
 Das Hinzufügen eines expliziten Handoff-Protokolls würde duplizieren, was Schrittabhängigkeiten bereits bieten, ohne zusätzliche Ausdruckskraft zu bringen.
 
-## Backflow — Not Needed
+## Backflow — Nicht erforderlich
 
-**Pattern**: Downstream steps feeding results back to upstream steps for re-evaluation (also called backpropagation of results).
+**Muster**: Nachgelagerte Schritte geben Ergebnisse an vorgelagerte Schritte zurück, damit diese erneut bewertet werden (auch als Backpropagation von Ergebnissen bezeichnet).
 
-**Why excluded**: The PlanAnalyzer re-plan loop already covers this use case. After all steps complete, the analyzer evaluates whether the original goal was achieved. If not (and the analyzer does not judge the goal unreachable), it triggers a re-plan of the remaining work with context from the previous round's results — including what went wrong and what was learned.
+**Warum ausgeschlossen**: Die Re-Plan-Schleife des PlanAnalyzer deckt diesen Anwendungsfall bereits ab. Nachdem alle Schritte abgeschlossen sind, bewertet der Analyzer, ob das ursprüngliche Ziel erreicht wurde. Falls nicht (und der Analyzer das Ziel nicht als unerreichbar einstuft), löst er eine Neuplanung der verbleibenden Aufgaben aus – mit dem Kontext aus den Ergebnissen der vorherigen Runde, einschließlich dessen, was schiefgelaufen ist und was gelernt wurde.
 
-This is a coarser-grained but more robust approach than per-step backflow. Per-step backflow creates complex feedback loops that are hard to debug and can lead to infinite cycles. The re-plan loop achieves the same corrective effect with a cleaner execution model: plan, execute, evaluate, re-plan if needed.
+Dies ist ein gröberer, aber robusterer Ansatz als Backflow pro Schritt. Backflow pro Schritt erzeugt komplexe Feedbackschleifen, die schwer zu debuggen sind und zu Endlosschleifen führen können. Die Re-Plan-Schleife erzielt denselben korrigierenden Effekt mit einem übersichtlicheren Ausführungsmodell: planen, ausführen, bewerten und bei Bedarf neu planen.
 
 ## Teams (Agent-Kommunikation) — Nicht erforderlich
 

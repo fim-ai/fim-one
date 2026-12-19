@@ -14,30 +14,30 @@ Market は FIM One のリソースマーケットプレイスです。ユーザ�
 
 マーケットプレイスは、リソースがどのように実装されているかではなく、リソースが何をするかに基づいて、リソースを2つのカテゴリに整理しています。
 
-### Solutions
+### ソリューション
 
-Solutions are things that **do work for you**. A user subscribes to a Solution and gets a ready-to-use capability.
+ソリューションとは、**あなたの代わりに作業を行ってくれる** ものです。ユーザーはソリューションをサブスクライブすることで、すぐに使える機能を利用できます。
 
-| Resource Type | What It Does |
+| リソースタイプ | 機能 |
 |---|---|
-| **Agent** | A conversational AI assistant with bound tools, knowledge, and instructions |
-| **Skill** | A global SOP (Standard Operating Procedure) that can orchestrate multiple agents via `call_agent` |
-| **Workflow** | A DAG-based automation flow with visual editing and deterministic execution |
+| **Agent** | ツール、ナレッジ、指示が紐付けられた、会話型の AI アシスタント |
+| **Skill** | `call_agent` を介して複数の Agent をオーケストレーションできる、グローバルな SOP（標準作業手順） |
+| **Workflow** | ビジュアル編集と決定論的な実行が可能な、DAG ベースの自動化フロー |
 
-Skills and Workflows are optional modules, off by default. While a module is off its resources are absent from the Market and cannot be subscribed to.
+Skills と Workflows はオプションのモジュールで、デフォルトでは無効になっています。モジュールが無効な間、そのリソースはマーケットに表示されず、サブスクライブすることもできません。
 
-Solutions may depend on other resources. An Agent might require a specific Connector for its API calls and a Knowledge Base for its retrieval pipeline. The Market handles these dependencies automatically during subscription (see [Dependency resolution](#dependency-resolution) below).
+ソリューションは、他のリソースに依存する場合があります。Agent が API 呼び出し用の特定の Connector と、検索パイプライン用の Knowledge Base を必要とすることがあります。マーケットは、サブスクリプション時にこれらの依存関係を自動的に処理します（以下の [依存関係の解決](#dependency-resolution) を参照）。
 
-### Components
+### コンポーネント
 
-Components are **reusable building blocks** for developers. They provide capabilities that Solutions consume.
+コンポーネントは、開発者向けの**再利用可能な構成要素**です。ソリューションはこれらの機能を利用します。
 
-| Resource Type | What It Does |
+| リソースタイプ | 機能 |
 |---|---|
-| **Connector** | An API integration adapter definition (database connectors cannot be published) |
-| **MCP Server** | A tool service configuration using the Model Context Protocol |
+| **コネクタ** | API 統合アダプターの定義（データベースコネクタは公開できません） |
+| **MCP サーバー** | Model Context Protocol を使用するツールサービスの設定 |
 
-Components are simpler to subscribe to — they have no internal dependencies, only credential requirements.
+コンポーネントは内部依存関係がなく、必要なのは認証情報だけなので、より簡単にサブスクライブできます。
 
 ### Knowledge Basesが独立してリストされない理由
 
@@ -94,11 +94,11 @@ flowchart TD
 マーケットプレイスは特別なルールを持つ単なる組織であるため、組織向けに構築されたすべての機能 — レビューワークフロー、認証情報管理、リソースライフサイクル — は、追加の実装なしで自動的にマーケットプレイスで機能します。
 </Tip>
 
-### How the visibility filter handles it
+### 可視性フィルターの処理
 
-Nobody holds membership in the Market org. Users do not "join" the Market — they subscribe to individual resources. This means `MARKET_ORG_ID` is never present in a user's `user_org_ids` list, and the org-membership visibility condition is naturally skipped for Market resources.
+Market org のメンバーシップを持つユーザーはいません。ユーザーは Market に「参加」するのではなく、個々のリソースをサブスクライブします。そのため、`MARKET_ORG_ID` がユーザーの `user_org_ids` リストに存在することはなく、Market リソースでは組織メンバーシップの可視性条件が自然にスキップされます。
 
-Instead, subscribed Market resources flow through the `subscribed_ids` path in `build_visibility_filter()`, the same path org-shared resources take:
+その代わり、サブスクライブされた Market リソースは、組織共有リソースと同じく、`build_visibility_filter()` の `subscribed_ids` パスを通ります。
 
 ```mermaid
 flowchart LR
@@ -111,7 +111,7 @@ flowchart LR
     C2 -->|OR| Result
 ```
 
-This two-condition OR clause is the entire visibility model. Org membership alone grants nothing: org-shared and Market resources both reach a user through a subscription, and the share state is re-read on every query, so a subscription stops working as soon as the owner unpublishes the resource or it is awaiting or refused by review.
+この 2 つの条件による OR 句が、可視性モデルのすべてです。組織のメンバーシップだけでは何も許可されません。組織共有リソースと Market リソースはどちらもサブスクリプションを通じてユーザーに届き、共有状態はクエリごとに再読み込みされるため、所有者がリソースの公開を取り消した場合、またはレビュー待ちやレビュー拒否の状態になった場合、サブスクリプションは直ちに機能しなくなります。
 
 ### スコープベースのブラウジング
 
@@ -170,23 +170,23 @@ sequenceDiagram
 
 コンポーネント（コネクタと MCP サーバー）はより単純なフローを持っています — 依存関係分析は不要です。ユーザーがサブスクライブし、必要に応じて認証情報を設定すると、コンポーネントは使用可能になります。
 
-### Credential configuration
+### 認証情報の設定
 
-Credentials follow a **hybrid model** that balances convenience with flexibility:
+認証情報は、利便性と柔軟性のバランスを取る**ハイブリッドモデル** です。
 
-- **Offered during subscription.** When a connection-type dependency requires credentials, the onboarding wizard presents the credential form immediately.
-- **Skippable.** The user can choose "Skip, configure later." The resource is subscribed, but the tools that need those credentials stay out of the agent's toolset until the user configures them (or the publisher allows fallback).
-- **Deferred configuration.** Users can configure or update credentials at any time from their settings page.
+- **サブスクリプション登録時に提示。** 接続タイプの依存関係で認証情報が必要な場合、オンボーディングウィザードに認証情報フォームがすぐに表示されます。
+- **スキップ可能。** ユーザーは「スキップして、後で設定」を選択できます。リソースはサブスクライブされますが、ユーザーが認証情報を設定するまで（またはパブリッシャーがフォールバックを許可するまで）、その認証情報を必要とするツールはエージェントのツールセットに含まれません。
+- **後から設定。** ユーザーは設定ページから、いつでも認証情報を設定または更新できます。
 
-This is the same `allow_fallback` mechanism used in organizations. If the publisher has enabled fallback and set a default credential, subscribers can use the resource immediately without providing their own key. If fallback is disabled, each subscriber must bring their own.
+これは、組織で使用されるものと同じ `allow_fallback` メカニズムです。パブリッシャーがフォールバックを有効にし、デフォルトの認証情報を設定している場合、サブスクライバーは自分のキーを提供せずに、すぐにリソースを使用できます。フォールバックが無効になっている場合は、各サブスクライバーが自分の認証情報を用意する必要があります。
 
 <Warning>
-When using a Market resource with credential fallback enabled, your API requests flow through the publisher's credentials. For sensitive operations, consider providing your own credentials or verifying the publisher's trustworthiness.
+認証情報のフォールバックが有効になっている Market リソースを使用する場合、API リクエストはパブリッシャーの認証情報を経由します。機密性の高い操作では、自分の認証情報を提供するか、パブリッシャーが信頼できることを確認することを検討してください。
 </Warning>
 
-### Unsubscribing
+### 購読解除
 
-Unsubscribing removes the `ResourceSubscription` record. The resource disappears from the user's visibility filter and is no longer loaded into tool sets. For Solutions, dependencies that were subscribed automatically (Skills, Connectors, MCP Servers) are removed as well when no other subscribed Solution needs them, along with the credentials saved for those Connectors and MCP Servers. Unsubscribing from a Connector or MCP Server directly removes the user's credential for it.
+購読を解除すると、`ResourceSubscription` レコードが削除されます。リソースはユーザーの可視性フィルターから表示されなくなり、ツールセットにも読み込まれなくなります。ソリューションの場合、他に購読中のソリューションが必要としていない依存関係（自動的に購読されたスキル、コネクタ、MCP サーバー）も削除され、それらのコネクタと MCP サーバーに保存されている認証情報も削除されます。コネクタまたは MCP サーバーの購読を直接解除すると、そのユーザーの認証情報が削除されます。
 
 ## 依存関係の解決
 
@@ -201,12 +201,12 @@ Unsubscribing removes the `ResourceSubscription` record. The resource disappears
 - **アクセスモデル:** 元の作成者のリソースへの読み取り専用参照。サブスクライバーはコンテンツを変更できません。
 - **サブスクリプション解除時:** 親ソリューションがサブスクリプション解除されると、自動サブスクライブされた依存関係は自動的にクリーンアップされます。
 
-### Connection-type dependencies
+### 接続タイプの依存関係
 
-**Connectors** and **MCP Servers** referenced by a Solution are connection-type dependencies. They require credentials to function.
+**コネクタ**と、ソリューションから参照される**MCP サーバー**は、接続タイプの依存関係です。機能させるには認証情報が必要です。
 
-- **On subscription:** subscribed together with the Solution and listed as requirements in the onboarding wizard. The user is prompted to configure credentials (or skip).
-- **On unsubscription:** a Connector or MCP Server that was subscribed automatically with the Solution is removed with it, credentials included, unless another subscribed Solution still needs it. One the user subscribed to on their own is left in place with its credentials.
+- **サブスクリプション登録時:** ソリューションと一緒にサブスクリプション登録され、オンボーディングウィザードに要件として一覧表示されます。ユーザーには認証情報の設定（またはスキップ）が求められます。
+- **サブスクリプション解除時:** ソリューションと同時に自動的にサブスクリプション登録されたコネクタまたはMCP サーバーは、認証情報を含めてソリューションとともに削除されます。ただし、別のサブスクリプション登録済みソリューションが引き続き必要としている場合を除きます。ユーザーが個別にサブスクリプション登録したものは、認証情報とともにそのまま残ります。
 
 ```mermaid
 flowchart TD
@@ -263,9 +263,9 @@ Market組織は6つのレビューフラグすべてが`true`に設定された�
 
 ## 実装に関する注記
 
-### The shadow org
+### シャドウ組織
 
-The Market organization has a well-known fixed ID (`00000000-0000-0000-0000-000000000001`) and slug (`market`). It is created by `ensure_market_org()` during platform initialization, when the first user (the administrator) registers. The function is idempotent; calling it multiple times is safe.
+Market organization には、既知の固定 ID（`00000000-0000-0000-0000-000000000001`）とスラッグ（`market`）があります。プラットフォームの初期化時に、最初のユーザー（管理者）が登録されると `ensure_market_org()` によって作成されます。この関数はべき等であり、複数回呼び出しても安全です。
 
 ### ResourceSubscription
 
@@ -280,14 +280,14 @@ The Market organization has a well-known fixed ID (`00000000-0000-0000-0000-0000
 
 `(user_id, resource_type, resource_id)`に対するユニーク制約により、重複したサブスクリプションを防ぎます。`org_id`カラムはサブスクリプションの出所を追跡し、スコープ対応のアンサブスクリプションを可能にします。
 
-### Visibility filter integration
+### 可視性フィルターの統合
 
-The `resolve_visibility()` function performs two lookups in a single call:
+`resolve_visibility()` 関数は、1 回の呼び出しで 2 つの検索を実行します。
 
-1. Fetches the user's org memberships (`user_org_ids`)
-2. Fetches the user's subscriptions (`subscribed_ids`)
+1. ユーザーの組織メンバーシップを取得（`user_org_ids`）
+2. ユーザーのサブスクリプションを取得（`subscribed_ids`）
 
-These are passed to `build_visibility_filter()`, which produces a single SQL WHERE clause combining the two visibility conditions (own, or subscribed and still shared). This function is used everywhere resources are queried — agent lists, connector dropdowns, skill injection, auto-discovery mode — ensuring consistent visibility across the entire platform.
+これらは `build_visibility_filter()` に渡され、2 つの可視性条件（自身が所有している、またはサブスクライブ済みで引き続き共有されている）を組み合わせた 1 つの SQL WHERE 句が生成されます。この関数はリソースをクエリするあらゆる場所（エージェント一覧、コネクターのドロップダウン、スキルの注入、自動検出モード）で使用され、プラットフォーム全体で一貫した可視性を保証します。
 
 ### 認証情報の暗号化
 

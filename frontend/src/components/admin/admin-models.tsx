@@ -291,7 +291,7 @@ function ProviderFormDialog({ open, onOpenChange, provider, onSuccess }: Provide
                 {t.rich("addProviderHint", {
                   link: (chunks) => (
                     <a
-                      href="https://docs.fim.ai/architecture/llm-provider-guide"
+                      href="https://docs.one.fim.ai/architecture/llm-provider-guide"
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-primary underline underline-offset-4 hover:text-primary/80"

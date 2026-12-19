@@ -440,6 +440,36 @@ class TestStreamToChunks:
                 ]
             )
 
+    async def test_top_level_error_event_raises(self) -> None:
+        """A bare ``error`` event ends the turn instead of being ignored."""
+        with pytest.raises(ResponsesStreamError, match="rate limited"):
+            await _collect(
+                [
+                    {"type": "response.output_text.delta", "delta": "par"},
+                    {
+                        "type": "error",
+                        "code": "rate_limit_exceeded",
+                        "message": "rate limited",
+                    },
+                ]
+            )
+
+    async def test_top_level_error_event_with_a_nested_message(self) -> None:
+        """Some providers put the message on a nested ``error`` object."""
+        with pytest.raises(ResponsesStreamError, match="server overloaded"):
+            await _collect(
+                [
+                    {
+                        "type": "error",
+                        "error": {"type": "server_error", "message": "server overloaded"},
+                    }
+                ]
+            )
+
+    async def test_top_level_error_event_without_message(self) -> None:
+        with pytest.raises(ResponsesStreamError, match="Responses stream failed"):
+            await _collect([{"type": "error"}])
+
     async def test_full_tool_round_script(self) -> None:
         """A realistic event script: reason, call a tool, complete."""
         chunks = await _collect(

@@ -1,27 +1,27 @@
 {
   "title": "채널",
-  "description": "외부 메시징 플랫폼을 연결하여 에이전트로부터 알림 및 대화형 작업을 받습니다.",
+  "description": "메시징 플랫폼, 그룹 봇 웹훅 또는 이메일을 연결하여 에이전트가 알림을 보내고 Feishu에서는 대화형 작업을 수신할 수 있습니다.",
   "docsLink": "채널 문서 보기 →",
   "create": "새 채널",
   "empty": {
     "title": "아직 채널이 없습니다",
-    "description": "Feishu 그룹 또는 다른 메시징 플랫폼을 연결하여 에이전트 알림을 푸시하고 카드 작업을 받습니다.",
+    "description": "Feishu 앱, Lark, Slack 또는 WeCom 그룹 봇 웹훅이나 이메일 목록을 연결하여 에이전트 알림을 전송합니다.",
     "cta": "첫 번째 채널 연결"
   },
   "types": {
-    "feishu": "Feishu",
-    "wecom": "WeCom",
-    "slack": "Slack",
-    "teams": "Microsoft Teams",
-    "lark_webhook": "Lark / Feishu webhook",
-    "slack_webhook": "Slack webhook",
-    "wecom_webhook": "WeCom webhook",
-    "email": "Email"
+    "feishu": "Feishu 앱",
+    "wecom": "위컴",
+    "slack": "슬랙",
+    "teams": "마이크로소프트 팀즈",
+    "lark_webhook": "Lark / Feishu 웹훅",
+    "slack_webhook": "Slack 웹훅",
+    "wecom_webhook": "WeCom 웹훅",
+    "email": "이메일"
   },
   "columns": {
     "name": "이름",
     "type": "유형",
-    "chat": "채팅",
+    "chat": "대상",
     "status": "상태",
     "updated": "마지막 업데이트"
   },
@@ -73,19 +73,19 @@
     "pickChat": "그룹 목록에서 선택",
     "verification_token_hint": "Feishu Open Platform -> Events & Callbacks -> Encryption Strategy 탭 -> Verification Token 필드에서 찾을 수 있습니다. 눈 아이콘을 클릭하여 표시합니다.",
     "encrypt_key_required": "암호화 키가 필요합니다. Feishu Open Platform -> Events & Callbacks -> Encryption Strategy에서 암호화를 활성화한 후 키를 여기에 붙여넣으세요.",
-    "typeHint": "Only a Feishu app can carry approval requests. Webhook and email channels send notifications.",
-    "sectionWebhook": "Webhook",
-    "sectionWebhookDescription": "Add a custom bot (incoming webhook) to the group on the platform and paste the URL it gives you. Anyone holding this URL can post to that group.",
-    "webhook_url": "Webhook URL",
-    "webhook_url_edit_placeholder": "Configured - leave blank to keep",
-    "webhook_url_required": "Webhook URL is required.",
-    "webhook_url_invalid": "Enter the https webhook URL issued by this platform.",
-    "sectionEmail": "Recipients",
-    "sectionEmailDescription": "Messages are sent from this instance's SMTP account. The operator's recipient allowlist applies.",
-    "email_to": "Recipient addresses",
+    "typeHint": "Feishu 앱만 승인 요청을 전달할 수 있습니다. 웹훅 및 이메일 채널은 알림을 전송합니다.",
+    "sectionWebhook": "웹훅",
+    "sectionWebhookDescription": "플랫폼의 그룹에 사용자 지정 봇(수신 웹훅)을 추가한 다음 봇이 제공하는 URL을 붙여넣으세요. 이 URL을 가진 사람은 누구나 해당 그룹에 게시할 수 있습니다.",
+    "webhook_url": "웹훅 URL",
+    "webhook_url_edit_placeholder": "구성됨 - 유지하려면 비워 두세요",
+    "webhook_url_required": "웹훅 URL은 필수입니다.",
+    "webhook_url_invalid": "이 플랫폼에서 발급한 https 웹훅 URL을 입력하세요.",
+    "sectionEmail": "수신자",
+    "sectionEmailDescription": "메시지는 이 인스턴스의 SMTP 계정에서 전송됩니다. 운영자의 수신자 허용 목록이 적용됩니다.",
+    "email_to": "수신자 주소",
     "email_to_placeholder": "ops@example.com, oncall@example.com",
-    "email_to_hint": "Separate several addresses with commas.",
-    "email_to_required": "Enter at least one recipient email address."
+    "email_to_hint": "여러 주소는 쉼표로 구분하세요.",
+    "email_to_required": "수신자 이메일 주소를 하나 이상 입력하세요."
   },
   "discard": {
     "title": "저장하지 않은 변경사항을 버릴까요?",
@@ -117,11 +117,11 @@
     "testSend": "테스트 메시지 전송",
     "testing": "전송 중...",
     "testSendHint": "구성된 채팅으로 일반 알림을 전송합니다 — 승인 흐름을 포함하지 않고 자격 증명을 확인하는 데 유용합니다.",
-    "typeLabel": "Type",
-    "webhookUrlLabel": "Webhook URL",
-    "webhookConfigured": "Configured (hidden)",
-    "recipientsLabel": "Recipients",
-    "testSendHintOutbound": "Send a short notice to this channel's target to check that it can deliver."
+    "typeLabel": "유형",
+    "webhookUrlLabel": "웹훅 URL",
+    "webhookConfigured": "구성됨(숨김)",
+    "recipientsLabel": "수신자",
+    "testSendHintOutbound": "이 채널의 대상에 짧은 알림을 보내 전송이 가능한지 확인하세요."
   },
   "actions": {
     "viewDetails": "상세정보 보기",
@@ -209,5 +209,5 @@
       "closeStopsPolling": "닫기"
     }
   },
-  "webhookTarget": "Webhook"
+  "webhookTarget": "웹훅"
 }

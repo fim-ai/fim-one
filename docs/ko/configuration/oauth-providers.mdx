@@ -24,19 +24,19 @@ FIM One은 GitHub, Google, Discord, Feishu(Lark)를 통한 소셜 로그인을 �
 
 ## GitHub
 
-**Developer console:** https://github.com/settings/developers
+**개발자 콘솔:** https://github.com/settings/developers
 
-1. Click **OAuth Apps** → **New OAuth App**.
-2. Fill in:
-   - **Application name** — any name (e.g. `FIM One`)
-   - **Homepage URL** — your frontend URL (e.g. `https://yourdomain.com`)
+1. **OAuth 앱** → **새 OAuth 앱**을 클릭합니다.
+2. 다음 정보를 입력합니다.
+   - **애플리케이션 이름** — 원하는 이름(예: `FIM One`)
+   - **홈페이지 URL** — 프런트엔드 URL(예: `https://yourdomain.com`)
    - **Authorization callback URL** — `https://yourdomain.com/api/auth/oauth/github/callback`
-3. Click **Register application**, then click **Generate a new client secret**.
-4. Copy the **Client ID** and the generated **Client Secret** into your `.env`.
+3. **애플리케이션 등록**을 클릭한 다음 **새 클라이언트 시크릿 생성**을 클릭합니다.
+4. **Client ID**와 생성된 **Client Secret**을 `.env`에 복사합니다.
 
-**Scopes requested automatically:** `read:user`, `user:email`
+**자동으로 요청되는 Scopes:** `read:user`, `user:email`
 
-GitHub accounts with a private primary email are handled correctly — FIM One fetches the primary email from `/user/emails` (not the public profile email) and records whether GitHub marks it verified.
+기본 이메일이 비공개로 설정된 GitHub 계정도 올바르게 처리됩니다. FIM One은 공개 프로필의 이메일이 아닌 `/user/emails`에서 기본 이메일을 가져오고, GitHub에서 해당 이메일을 인증됨으로 표시하는지도 기록합니다.
 
 ```env
 GITHUB_CLIENT_ID=Ov23li...
@@ -118,15 +118,15 @@ FEISHU_APP_ID=cli_a1b2c3d4e5f6...
 FEISHU_APP_SECRET=...
 ```
 
-### Important: Feishu Email Behavior
+### 중요: Feishu 이메일 동작
 
-The Feishu user info API (`authen/v1/user_info`) returns an `email` and an **enterprise contact email** (联系邮箱, `enterprise_email`) — the address configured by the organization admin in the Feishu admin console. FIM One reads `email` first, then `enterprise_email`. The address counts as verified only when it is the enterprise email of a tenant listed in `FEISHU_TRUSTED_TENANT_KEYS`.
+Feishu 사용자 정보 API(`authen/v1/user_info`)는 `email`과 **기업 연락처 이메일**(연락처 이메일, `enterprise_email`)을 반환합니다. 이 주소는 조직 관리자가 Feishu 관리자 콘솔에서 구성한 주소입니다. FIM One은 먼저 `email`을 읽은 다음 `enterprise_email`을 읽습니다. 해당 주소는 `FEISHU_TRUSTED_TENANT_KEYS`에 등록된 테넌트의 기업 이메일인 경우에만 인증된 것으로 간주됩니다.
 
-Consequences:
-- Users whose org admin has not configured a contact email will get an empty email field from the API, even though they have a valid Feishu account.
-- Users on personal Feishu accounts (not part of an enterprise) will always get an empty email.
+결과:
+- 조직 관리자가 연락처 이메일을 구성하지 않은 경우, 유효한 Feishu 계정이 있더라도 API에서 빈 이메일 필드를 반환합니다.
+- 개인 Feishu 계정(기업에 속하지 않은 계정)을 사용하는 사용자는 항상 빈 이메일을 받게 됩니다.
 
-FIM One handles this gracefully: see [Account Binding Rules](#account-binding-rules) below.
+FIM One은 이 상황을 정상적으로 처리합니다. 자세한 내용은 아래의 [계정 바인딩 규칙](#account-binding-rules)을 참조하세요.
 
 ---
 
@@ -134,44 +134,42 @@ FIM One handles this gracefully: see [Account Binding Rules](#account-binding-ru
 
 등록된 사용자는 **설정 → 계정**에서 추가 OAuth 제공자를 연결할 수 있습니다. 사용자가 연결을 시작할 때 다음 규칙이 적용됩니다:
 
-### Linking from Settings (all providers)
+### 설정에서 연결하기(모든 제공업체)
 
-Linking needs a full sign-in: a session that has passed two-factor authentication where it is enabled. API keys and the temporary 2FA token cannot link a provider.
+연결하려면 완전한 로그인이 필요합니다. 즉, 2단계 인증이 활성화된 경우 이를 통과한 세션이어야 합니다. API 키와 임시 2FA 토큰으로는 제공업체를 연결할 수 없습니다.
 
-- **Both sides have an email** → the email returned by the provider must match the FIM account's email. This prevents accidentally linking another person's social account to your FIM account. A mismatch is rejected with an `email_mismatch` error.
-- **Either side has no email** (the provider returned none, or the FIM account has no email) → binding succeeds on the signed-in session alone. In practice this affects Feishu accounts without an enterprise email and some Discord accounts.
+- **양쪽 모두 이메일이 있는 경우** → 제공업체가 반환한 이메일이 FIM 계정의 이메일과 일치해야 합니다. 이는 다른 사람의 소셜 계정을 실수로 자신의 FIM 계정에 연결하는 것을 방지합니다. 이메일이 일치하지 않으면 `email_mismatch` 오류와 함께 거부됩니다.
+- **한쪽이라도 이메일이 없는 경우**(제공업체가 이메일을 반환하지 않았거나 FIM 계정에 이메일이 없는 경우) → 로그인한 세션만으로 바인딩이 성공합니다. 실제로는 회사 이메일이 없는 Feishu 계정과 일부 Discord 계정에 해당합니다.
 
-### First sign-in with a provider (no binding yet)
+### 제공업체를 통한 첫 로그인(아직 연결되지 않음)
 
-When a user signs in through a provider that is not linked to any account yet:
+아직 어떤 계정에도 연결되지 않은 제공업체를 통해 사용자가 로그인하는 경우:
 
-1. FIM One looks for an existing account with the same email. The match is used only when the address is verified on both sides: the provider reports it as verified, and the existing account's email is verified. For Feishu, "verified" means the enterprise email of a tenant listed in `FEISHU_TRUSTED_TENANT_KEYS`.
-2. If a match is found, the provider is linked to that existing FIM account and the user is logged in.
-3. Otherwise a new FIM account is created with whatever email the provider returned (none, if it returned none). This is refused with `registration_disabled` when registration is disabled or invite-only.
+1. FIM One은 동일한 이메일을 사용하는 기존 계정을 찾습니다. 양쪽에서 주소가 확인된 경우에만 일치하는 것으로 간주합니다. 즉, 제공업체가 해당 주소를 확인된 것으로 보고하고 기존 계정의 이메일도 확인된 상태여야 합니다. Feishu에서 "확인됨"은 `FEISHU_TRUSTED_TENANT_KEYS`에 나열된 테넌트의 기업 이메일을 의미합니다.
+2. 일치하는 계정을 찾으면 제공업체가 해당 기존 FIM 계정에 연결되고 사용자가 로그인됩니다.
+3. 그렇지 않으면 제공업체가 반환한 이메일(반환하지 않은 경우에는 이메일 없음)로 새 FIM 계정이 생성됩니다. 회원가입이 비활성화되어 있거나 초대 전용인 경우에는 `registration_disabled`와 함께 이 작업이 거부됩니다.
 
-**When is an account's email verified?** When it was registered with the emailed verification code (`email_verification_enabled` on and SMTP configured), when an administrator created it, when it is the first account of the installation, or when it was created by a provider sign-in whose provider reported the address as verified. An account registered with an email and a password on a deployment that does not send verification codes holds an **unverified** address: a provider sign-in for that address is not linked to it and creates a separate account instead, so two accounts can then hold the same address. A password signs in to the account it was set on; an emailed sign-in or reset code goes to the account whose address is verified. To use one account with both, sign in with the password first and link the provider under Settings → Account, instead of using the provider's button on the sign-in page.
+**계정의 이메일은 언제 확인된 것으로 간주되나요?** 이메일로 전송된 확인 코드로 등록된 경우(`email_verification_enabled`가 켜져 있고 SMTP가 구성된 경우), 관리자가 계정을 생성한 경우, 설치 후 첫 번째 계정인 경우, 또는 제공업체가 해당 주소를 확인된 것으로 보고한 제공업체 로그인을 통해 생성된 경우입니다. 확인 코드를 전송하지 않는 배포 환경에서 이메일과 비밀번호로 등록된 계정은 **확인되지 않은** 주소를 보유합니다. 이 주소로 제공업체 로그인을 시도해도 해당 계정에 연결되지 않고 대신 별도의 계정이 생성되므로, 이후 두 계정이 동일한 주소를 보유할 수 있습니다. 비밀번호로 로그인하면 해당 비밀번호가 설정된 계정으로 로그인됩니다. 이메일로 전송된 로그인 또는 재설정 코드는 주소가 확인된 계정으로 전송됩니다. 하나의 계정에서 두 가지 방법을 모두 사용하려면 로그인 페이지에서 제공업체 버튼을 사용하는 대신 먼저 비밀번호로 로그인한 다음 Settings → Account에서 제공업체를 연결하세요.
 
-If the matched or linked account has two-factor authentication enabled, the sign-in stops at the 2FA step before a session is issued.
+일치하거나 연결된 계정에서 2단계 인증이 활성화되어 있으면 세션이 발급되기 전에 로그인 절차가 2FA 단계에서 중단됩니다.
 
----
+## 환경 변수 빠른 참조
 
-## Environment Variables Quick Reference
-
-| Variable | Provider | Required | Description |
+| 변수 | 제공업체 | 필수 | 설명 |
 |---|---|---|---|
-| `GITHUB_CLIENT_ID` | GitHub | Both | GitHub OAuth App client ID |
-| `GITHUB_CLIENT_SECRET` | GitHub | Both | GitHub OAuth App client secret |
-| `GOOGLE_CLIENT_ID` | Google | Both | Google OAuth 2.0 client ID |
-| `GOOGLE_CLIENT_SECRET` | Google | Both | Google OAuth 2.0 client secret |
-| `DISCORD_CLIENT_ID` | Discord | Both | Discord OAuth2 application client ID |
-| `DISCORD_CLIENT_SECRET` | Discord | Both | Discord OAuth2 application client secret |
-| `FEISHU_APP_ID` | Feishu | Both | Feishu in-house app ID (note: not `CLIENT_ID`) |
-| `FEISHU_APP_SECRET` | Feishu | Both | Feishu in-house app secret |
-| `FEISHU_TRUSTED_TENANT_KEYS` | Feishu | No | Comma-separated `tenant_key` values whose enterprise email may match an existing account by email |
-| `FRONTEND_URL` | All | Prod | Where the browser is redirected after OAuth completes (e.g. `https://yourdomain.com`) |
-| `API_BASE_URL` | All | Prod | Externally reachable backend URL, used to build callback URLs |
-| `NEXT_PUBLIC_API_URL` | All | Prod | Browser-side API URL for OAuth redirects — baked in at build time |
+| `GITHUB_CLIENT_ID` | GitHub | 둘 다 | GitHub OAuth App 클라이언트 ID |
+| `GITHUB_CLIENT_SECRET` | GitHub | 둘 다 | GitHub OAuth App 클라이언트 시크릿 |
+| `GOOGLE_CLIENT_ID` | Google | 둘 다 | Google OAuth 2.0 클라이언트 ID |
+| `GOOGLE_CLIENT_SECRET` | Google | 둘 다 | Google OAuth 2.0 클라이언트 시크릿 |
+| `DISCORD_CLIENT_ID` | Discord | 둘 다 | Discord OAuth2 애플리케이션 클라이언트 ID |
+| `DISCORD_CLIENT_SECRET` | Discord | 둘 다 | Discord OAuth2 애플리케이션 클라이언트 시크릿 |
+| `FEISHU_APP_ID` | Feishu | 둘 다 | Feishu 사내 앱 ID (`CLIENT_ID`가 아님) |
+| `FEISHU_APP_SECRET` | Feishu | 둘 다 | Feishu 사내 앱 시크릿 |
+| `FEISHU_TRUSTED_TENANT_KEYS` | Feishu | 아니요 | 쉼표로 구분된 `tenant_key` 값입니다. 해당 기업 이메일은 이메일을 기준으로 기존 계정과 일치할 수 있습니다 |
+| `FRONTEND_URL` | 모두 | 프로덕션 | OAuth가 완료된 후 브라우저가 리디렉션되는 위치입니다(예: `https://yourdomain.com`) |
+| `API_BASE_URL` | 모두 | 프로덕션 | 콜백 URL을 생성하는 데 사용되는 외부에서 접근 가능한 백엔드 URL |
+| `NEXT_PUBLIC_API_URL` | 모두 | 프로덕션 | OAuth 리디렉션에 사용되는 브라우저 측 API URL입니다. 빌드 시점에 삽입됩니다 |
 
-"Required: Both" means both the `_ID` and `_SECRET` (or `_APP_ID` and `_APP_SECRET` for Feishu) must be set together; setting only one has no effect.
+"필수: 둘 다"는 `_ID`와 `_SECRET`(Feishu의 경우 `_APP_ID`와 `_APP_SECRET`)를 모두 함께 설정해야 한다는 의미입니다. 하나만 설정하면 아무런 효과가 없습니다.
 
-> See [Environment Variables](/configuration/environment-variables) for full documentation of `FRONTEND_URL`, `API_BASE_URL`, and `NEXT_PUBLIC_API_URL`.
+> `FRONTEND_URL`, `API_BASE_URL`, `NEXT_PUBLIC_API_URL`에 대한 전체 문서는 [환경 변수](/configuration/environment-variables)를 참조하세요.

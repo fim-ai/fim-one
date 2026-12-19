@@ -369,7 +369,11 @@ export function BillingPage() {
               per-agent breakdowns live on the Usage tab to avoid
               duplicating the same data twice in the same page. */}
           <div className="grid gap-4 md:grid-cols-2">
-            <CurrentPlanCard plan={currentPlan} locale={locale} />
+            <CurrentPlanCard
+              plan={currentPlan}
+              usage={usage}
+              locale={locale}
+            />
             <UsageCard
               usage={usage}
               percent={usagePercent}
@@ -510,12 +514,28 @@ function Banner({ tone, title, body }: BannerProps) {
 
 function CurrentPlanCard({
   plan,
+  usage,
   locale,
 }: {
   plan: PlanInfo | null
+  usage: UsageData | null
   locale: string
 }) {
   const t = useTranslations("billing")
+
+  // Show the quota the backend actually enforces for this account (the
+  // same number the usage card reads), not the plan's catalogue value:
+  // an admin override on the user row wins over the plan, and showing
+  // the plan's figure next to an "unlimited" usage card contradicts
+  // itself. Fall back to the plan value until usage has loaded.
+  const planQuota =
+    plan && plan.monthly_token_quota > 0 ? plan.monthly_token_quota : null
+  const effectiveQuota = usage
+    ? usage.quota != null && usage.quota > 0
+      ? usage.quota
+      : null
+    : planQuota
+  const overridden = usage != null && plan != null && effectiveQuota !== planQuota
   return (
     <div className="rounded-md border border-border p-5 space-y-3">
       <div className="flex items-center justify-between gap-2">
@@ -543,10 +563,15 @@ function CurrentPlanCard({
           {t("currentPlan.monthlyQuota")}
         </p>
         <p className="mt-1 text-sm font-medium tabular-nums">
-          {plan && plan.monthly_token_quota > 0
-            ? formatTokens(plan.monthly_token_quota, locale)
+          {effectiveQuota != null
+            ? formatTokens(effectiveQuota, locale)
             : t("currentPlan.unlimited")}
         </p>
+        {overridden && (
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t("currentPlan.accountOverride")}
+          </p>
+        )}
       </div>
     </div>
   )

@@ -11,6 +11,7 @@
     "noPlan": "No active plan",
     "monthlyQuota": "Monthly token quota",
     "unlimited": "Unlimited",
+    "accountOverride": "Set for your account by an administrator; differs from the plan's standard quota.",
     "currentBadge": "Current"
   },
 
