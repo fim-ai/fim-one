@@ -346,6 +346,16 @@ _INSTRUCTION_LEAK_RE = re.compile(
     r")"
 )
 
+def _source_allows_html_comments(src_path: Path, en_text: str) -> bool:
+    """README keeps source HTML comments; MDX may keep them only if EN had them.
+
+    After restore, fenced or inline code from the English source can put
+    ``<!--`` back into an MDX section. Rejecting every restored ``<!--``
+    would discard a faithful translation and fall back to English.
+    """
+    return src_path.name.startswith("README") or "<!--" in en_text
+
+
 def _translator_artifact_issue(text: str, *, allow_html_comments: bool) -> str | None:
     """Return a reason if translator internals leaked into model output.
 
@@ -376,6 +386,30 @@ def _line_is_translator_leak(line: str, *, mdx: bool) -> bool:
     return False
 
 
+def _opening_fence(stripped: str) -> tuple[str, int] | None:
+    """Return ``(fence_char, length)`` when ``stripped`` opens a code fence."""
+    if not stripped or stripped[0] not in "`~":
+        return None
+    char = stripped[0]
+    length = 0
+    for ch in stripped:
+        if ch != char:
+            break
+        length += 1
+    if length < 3:
+        return None
+    return char, length
+
+
+def _is_closing_fence(stripped: str, char: str, open_length: int) -> bool:
+    """A closing fence is the same character, at least as long as the opener."""
+    if not stripped or stripped[0] != char:
+        return False
+    if stripped.rstrip(char) != "":
+        return False
+    return len(stripped) >= open_length
+
+
 def _strip_translator_leaks(text: str, *, mdx: bool) -> str:
     """Drop leaked translator-instruction lines from a committed translation.
 
@@ -384,20 +418,19 @@ def _strip_translator_leaks(text: str, *, mdx: bool) -> str:
     does not change when the model echoed the prompt.
     """
     out: list[str] = []
-    in_fence = False
     fence_char = ""
+    fence_length = 0
     for line in text.splitlines(keepends=True):
         stripped = line.strip()
-        if stripped.startswith("```") or stripped.startswith("~~~"):
-            if not in_fence:
-                in_fence = True
-                fence_char = stripped[0]
-            elif stripped[0] == fence_char and stripped.rstrip(fence_char) == "":
-                in_fence = False
-            out.append(line)
-            continue
-        if not in_fence and _line_is_translator_leak(line, mdx=mdx):
-            continue
+        opener = _opening_fence(stripped)
+        if fence_length == 0:
+            if opener is not None:
+                fence_char, fence_length = opener
+            elif _line_is_translator_leak(line, mdx=mdx):
+                continue
+        elif _is_closing_fence(stripped, fence_char, fence_length):
+            fence_char = ""
+            fence_length = 0
         out.append(line)
     return "".join(out)
 
@@ -1226,7 +1259,8 @@ def _translate_sections(
     for i, (section, h) in enumerate(zip(sections, hashes)):
         reused = reuse_map.get(h)
         if reused is not None and _translator_artifact_issue(
-            reused, allow_html_comments=src_path.name.startswith("README")
+            reused,
+            allow_html_comments=_source_allows_html_comments(src_path, section),
         ):
             # A previous run cached a prompt echo. Retranslate instead of
             # shipping HTML comments that Mintlify cannot parse.
@@ -1313,7 +1347,9 @@ def _translate_sections(
                         translated = _restore_code_blocks(translated, code_blocks)
                     artifact = _translator_artifact_issue(
                         translated,
-                        allow_html_comments=src_path.name.startswith("README"),
+                        allow_html_comments=_source_allows_html_comments(
+                            src_path, section
+                        ),
                     )
                     if artifact:
                         if attempt < attempts_allowed - 1:
