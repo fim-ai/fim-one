@@ -11,7 +11,9 @@ from fim_one.db.models import User
 from fim_one.db.models.organization import OrgMembership
 from fim_one.web.platform import MARKET_ORG_ID
 from fim_one.web.services.bootstrap import setup_token_matches
-from tests.audit.harness import PASSWORD, World, world  # noqa: F401
+from tests.audit.harness import PASSWORD, World
+
+pytest_plugins = ("tests.audit.harness",)
 
 TOKEN = "bootstrap-token-for-tests"
 

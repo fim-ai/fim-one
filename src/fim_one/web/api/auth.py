@@ -46,6 +46,7 @@ from fim_one.web.services.bootstrap import (
     locked_user_count,
     setup_token_configured,
     setup_token_matches,
+    user_count,
 )
 from fim_one.web.services.default_plan import get_default_plan_id
 from fim_one.web.services.verification_codes import (
@@ -579,9 +580,11 @@ async def register(
     request: Request,
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> TokenResponse:
-    # The first administrator is created only by /setup. This lock is the
+    # The first administrator is created only by /setup. The lock is the
     # same one /setup takes, so a registration cannot slip in as that account.
-    if await locked_user_count(db) == 0:
+    # Once any account exists, the unlocked count is enough and registration
+    # does not hold the instance lock through the rest of the request.
+    if await user_count(db) == 0 and await locked_user_count(db) == 0:
         raise AppError(
             "system_not_initialized",
             status_code=403,
@@ -805,7 +808,11 @@ async def login(
 
     # 2FA check: if TOTP is enabled, return a temp token instead of full auth
     if user.totp_enabled:
-        temp_token = _create_2fa_temp_token(user.id, method="password")
+        temp_token = _create_2fa_temp_token(
+            user.id,
+            method="password",
+            session_generation=int(user.session_generation or 0),
+        )
         await _record_login(db, request, user, method="password", success=False, failure_reason=audit.PENDING_SECOND_FACTOR)
         return JSONResponse(content={"requires_2fa": True, "temp_token": temp_token})
 
@@ -929,7 +936,11 @@ async def login_with_code(
     # the second factor.
     if user.totp_enabled:
         await db.commit()
-        temp_token = _create_2fa_temp_token(user.id, method="email_code")
+        temp_token = _create_2fa_temp_token(
+            user.id,
+            method="email_code",
+            session_generation=int(user.session_generation or 0),
+        )
         await _record_login(db, request, user, method="email_code", success=False, failure_reason=audit.PENDING_SECOND_FACTOR)
         return JSONResponse(content={"requires_2fa": True, "temp_token": temp_token})
 
@@ -1905,9 +1916,10 @@ async def setup(
 
     Requires ``FIM_SETUP_TOKEN``. The user count is taken under the instance
     lock, so two concurrent calls cannot both create an administrator.
+    Once any account exists, the unlocked count is enough and a later setup
+    request does not take that lock.
     """
-    count = await locked_user_count(db)
-    if count > 0:
+    if await user_count(db) > 0 or await locked_user_count(db) > 0:
         raise AppError("system_already_initialized", status_code=403)
     if not setup_token_configured():
         raise AppError(
@@ -2032,11 +2044,15 @@ _2FA_MAX_FAILURES = 5
 _2FA_FAILURE_WINDOW_MINUTES = 15
 
 
-def _create_2fa_temp_token(user_id: str, *, method: str | None = None) -> str:
+def _create_2fa_temp_token(
+    user_id: str, *, method: str | None = None, session_generation: int = 0
+) -> str:
     """Create a short-lived JWT for 2FA verification step.
 
     *method* is how the first step was passed (``password``, ``email_code``,
     ``oauth:<provider>``); the sign-in record of the second step repeats it.
+    ``gen`` ties the challenge to the session generation, so a password
+    change or sign-out after the first factor cannot be finished with it.
     """
     from fim_one.web.auth import ALGORITHM, SECRET_KEY
 
@@ -2047,12 +2063,13 @@ def _create_2fa_temp_token(user_id: str, *, method: str | None = None) -> str:
         **({"method": method} if method else {}),
         "exp": now + timedelta(minutes=_2FA_TEMP_TOKEN_EXPIRE_MINUTES),
         "iat": now,
+        "gen": session_generation,
     }
     return _jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
-def _decode_2fa_temp_token(token: str) -> str:
-    """Decode a 2FA temp token. Returns user_id or raises."""
+def _decode_2fa_temp_payload(token: str) -> dict[str, Any]:
+    """Decode a 2FA temp token. Returns the claims or raises."""
     from fim_one.web.auth import ALGORITHM, SECRET_KEY
 
     try:
@@ -2067,7 +2084,12 @@ def _decode_2fa_temp_token(token: str) -> str:
     user_id = payload.get("sub")
     if not user_id:
         raise AppError("2fa_token_invalid", status_code=401)
-    return str(user_id)
+    return payload
+
+
+def _decode_2fa_temp_token(token: str) -> str:
+    """Decode a 2FA temp token. Returns user_id or raises."""
+    return str(_decode_2fa_temp_payload(token)["sub"])
 
 
 def _2fa_token_method(token: str) -> str:
@@ -2203,7 +2225,8 @@ async def verify_2fa_login(
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> TokenResponse:
     """Complete login with 2FA verification using TOTP code or backup code."""
-    user_id = _decode_2fa_temp_token(body.temp_token)
+    payload = _decode_2fa_temp_payload(body.temp_token)
+    user_id = str(payload["sub"])
     # The record of this step names the sign-in it completes.
     method = _2fa_token_method(body.temp_token)
 
@@ -2216,6 +2239,10 @@ async def verify_2fa_login(
 
     if not user.is_active:
         raise AppError("account_disabled", status_code=403)
+
+    # A password change or sign-out after the first factor ends this challenge.
+    if session_token_revoked(user, payload):
+        raise AppError("session_invalidated", status_code=401)
 
     if not user.totp_enabled or not user.totp_secret:
         raise AppError("2fa_not_enabled")

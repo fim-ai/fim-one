@@ -462,9 +462,9 @@ async def _handle_login(
             # 3. No email match -- create new user, but check registration_mode first.
             # An instance with no account yet has no administrator; creating one
             # here would close /setup without ever granting that role.
-            from fim_one.web.services.bootstrap import locked_user_count
+            from fim_one.web.services.bootstrap import locked_user_count, user_count
 
-            if await locked_user_count(db) == 0:
+            if await user_count(db) == 0 and await locked_user_count(db) == 0:
                 await audit.record_login(
                     user_id=None,
                     username=None,
@@ -602,7 +602,12 @@ async def _handle_login(
         return RedirectResponse(
             url=(
                 f"{frontend_url}/auth/callback"
-                f"#requires_2fa=1&temp_token={_create_2fa_temp_token(user.id, method=method)}"
+                "#requires_2fa=1&temp_token="
+                + _create_2fa_temp_token(
+                    user.id,
+                    method=method,
+                    session_generation=int(user.session_generation or 0),
+                )
             ),
             status_code=302,
         )

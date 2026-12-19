@@ -45,11 +45,19 @@ def setup_token_matches(provided: str | None) -> bool:
     )
 
 
+async def user_count(db: AsyncSession) -> int:
+    """How many users exist, without taking the instance lock."""
+    result = await db.execute(select(func.count(User.id)))
+    return int(result.scalar_one())
+
+
 async def locked_user_count(db: AsyncSession) -> int:
     """How many users exist, after taking the instance lock.
 
     The lock is held until this session commits or rolls back. Callers that
-    create the first account must do so before that.
+    create the first account must do so before that. Registration and
+    provider sign-in take this lock only when ``user_count`` is still 0, so
+    an ordinary signup does not hold the writer lock through password hashing.
     """
     connection = await db.connection()
     insert = pg_insert if connection.dialect.name == "postgresql" else sqlite_insert

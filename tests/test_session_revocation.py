@@ -14,7 +14,9 @@ import jwt
 
 from fim_one.db.models import User
 from fim_one.web.auth import ALGORITHM, SECRET_KEY, create_refresh_token, hash_refresh_token
-from tests.audit.harness import PASSWORD, World, world  # noqa: F401
+from tests.audit.harness import PASSWORD, World
+
+pytest_plugins = ("tests.audit.harness",)
 
 NEW_PASSWORD = "a brand new passphrase 42"
 

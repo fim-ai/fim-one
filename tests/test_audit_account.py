@@ -11,13 +11,12 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-
-import pytest
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pyotp
+import pytest
 from sqlalchemy import select
 
 from fim_one.db.models import User, UserOAuthBinding
@@ -76,7 +75,10 @@ class TestCreatingAnAccount:
             expect=403,
         )
         async with world.factory() as db:
-            assert (await db.execute(select(User).where(User.email == "first@example.test"))).scalar_one_or_none() is None
+            found = (
+                await db.execute(select(User).where(User.email == "first@example.test"))
+            ).scalar_one_or_none()
+            assert found is None
 
 
 class TestPasswords:
