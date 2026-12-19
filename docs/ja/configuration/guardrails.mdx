@@ -8,34 +8,30 @@ description: "エージェントまたはユーザーに到達する前に、安
 これらは既存のツール許可ゲート
 （`core/hooks/*`）および`core/security/*`内の認証情報/SSRF保護と意図的に直交しています——ガードレールは*何が実行されているか*ではなく、*何が言われているか*を検査します。
 
-## The three layers
+## 3つのレイヤー
 
-| Layer        | Owner                          | What it gates                              |
+| レイヤー | 所有者 | 制御対象 |
 | ------------ | ------------------------------ | ------------------------------------------ |
-| Permission   | `core/hooks/*`                 | Whether a specific tool call may execute   |
-| Security     | `core/security/*`              | Credentials, SSRF, MCP authentication      |
-| **Guardrail** | `core/agent/guardrail.py`     | Content of user input and model output     |
+| 権限 | `core/hooks/*` | 特定のツール呼び出しを実行できるかどうか |
+| セキュリティ | `core/security/*` | 認証情報、SSRF、MCP authentication |
+| **ガードレール** | `core/agent/guardrail.py` | ユーザー入力とモデル出力の内容 |
 
-A turn passes through all three independently:
+1ターンは、3つすべてを個別に通過します。
 
-* Input guardrails run **before any LLM call**, so a tripwire aborts the
-  turn without spending tokens.
-* The permission gate runs **after** the model decides which tool to invoke.
-* Security checks run **inside** each connector / provider integration.
-* Output guardrails run **after** the agent has produced its final answer.
-  When the answer is streamed token by token, the check runs once the
-  stream completes, so text may already be on screen when the tripwire
-  fires.
+* 入力ガードレールは **LLM の呼び出し前に実行される** ため、トリップワイヤーが作動すると、tokens を消費せずにターンを中断します。
+* 権限ゲートは、モデルが呼び出すツールを決定した **後に** 実行されます。
+* セキュリティチェックは、各コネクターやプロバイダーの統合処理 **内部で** 実行されます。
+* 出力ガードレールは、エージェントが最終回答を生成した **後に** 実行されます。回答がトークン単位でストリーミングされる場合、チェックはストリームの完了時に1回実行されるため、トリップワイヤーが作動した時点で、テキストがすでに画面に表示されている可能性があります。
 
-## Built-in guardrails
+## 組み込みガードレール
 
-| Name           | Side    | Behaviour |
+| 名前           | 位置    | 動作 |
 | -------------- | ------- | --------- |
-| `jailbreak`    | input   | Regex-based detector for known prompt-override phrases ("ignore previous instructions", DAN, developer-mode, etc.). Enabled by default. |
-| `max_length`   | output  | Tripwires when the agent answer exceeds `FIM_GUARDRAIL_MAX_OUTPUT_CHARS` (default 50 000 chars). Disabled by default. |
+| `jailbreak`    | 入力   | 既知のプロンプト上書きフレーズ（「以前の指示を無視する」、DAN、開発者モードなど）を検出する正規表現ベースの検出器。デフォルトで有効です。 |
+| `max_length`   | 出力   | エージェントの回答が `FIM_GUARDRAIL_MAX_OUTPUT_CHARS`（デフォルトは 50 000 文字）を超えるとトリップします。デフォルトでは無効です。 |
 
-When a tripwire fires, the chat stream emits a structured
-`guardrail_tripwired` Server-Sent Event:
+トリップワイヤーが作動すると、チャットストリームは構造化された
+`guardrail_tripwired` Server-Sent Event を送信します。
 
 ```json
 {
@@ -50,7 +46,7 @@ When a tripwire fires, the chat stream emits a structured
 }
 ```
 
-The frontend renders this as a "blocked" notice instead of a generic error.
+フロントエンドはこれを一般的なエラーではなく、「ブロック済み」の通知として表示します。
 
 ## 設定
 

@@ -15,20 +15,20 @@ FIM One:  "All-in-one agent platform for Global × China enterprises"
 
 Dify / Manusは**置き換え製品**です——ユーザーに新しいプラットフォームへの移行を求めます。FIM Oneは**クロスボーダーエージェントプラットフォーム**です——ユーザーが既に持っているシステムを橋渡しし、AIを通じたコミュニケーションを実現します。
 
-## Competitive Matrix
+## 競合比較表
 
-| Dimension | Dify | Manus | Coze | FIM One |
+| 比較項目 | Dify | Manus | Coze | FIM One |
 |-----------|------|-------|------|-----------|
-| **Approach** | Visual DAG workflow builder | Autonomous consumer agent | Visual builder + agent space | Cross-Border Agent Platform |
-| **Delivery** | Standalone platform | Cloud SaaS + API | Cloud SaaS + self-hosted (Coze Studio) | Platform / API (embed planned) |
-| **Planning** | Human-designed static DAGs | Multi-agent Chain-of-Thought | Static workflows + dynamic agents | LLM DAG planning + ReAct loops |
-| **Legacy system integration** | API nodes (manual wiring) | None | Plugin marketplace | Connector Platform (standardized) |
-| **Cross-system orchestration** | No | No | No | Yes (one agent across several systems) |
-| **Embeddable** | iframe + script embed | API only | Chat SDK + 10+ channels | API (iframe / widget planned) |
-| **Human confirmation** | No | No | No | Yes (pre-execution gate) |
-| **Self-hosted** | Yes (Docker Compose) | No | Yes (Coze Studio, Apache 2.0) | Yes (Docker Compose) |
-| **License** | Apache 2.0 | Proprietary | Apache 2.0 (Coze Studio) | Source Available |
-| **Traction** | 121K+ stars | Acquired by Meta ($2B+, China regulatory review) | ByteDance backed, 20K+ stars (Studio) | Early stage |
+| **アプローチ** | ビジュアル DAG ワークフロービルダー | 自律型コンシューマー向けエージェント | ビジュアルビルダー + エージェントスペース | 越境エージェントプラットフォーム |
+| **提供形態** | スタンドアロンプラットフォーム | Cloud SaaS + API | Cloud SaaS + セルフホスト（Coze Studio） | プラットフォーム / API（埋め込み予定） |
+| **プランニング** | 人が設計した静的 DAG | マルチエージェント Chain-of-Thought | 静的ワークフロー + 動的エージェント | LLM による DAG プランニング + ReAct ループ |
+| **レガシーシステム連携** | API ノード（手動接続） | なし | プラグインマーケットプレイス | Connector Platform（標準化済み） |
+| **システム横断オーケストレーション** | なし | なし | なし | あり（1 つのエージェントで複数のシステムを横断） |
+| **埋め込み対応** | iframe + スクリプト埋め込み | API のみ | Chat SDK + 10 以上のチャネル | API（iframe / ウィジェットを予定） |
+| **人による確認** | なし | なし | なし | あり（実行前ゲート） |
+| **セルフホスト** | あり（Docker Compose） | なし | あり（Coze Studio、Apache 2.0） | あり（Docker Compose） |
+| **ライセンス** | Apache 2.0 | プロプライエタリ | Apache 2.0（Coze Studio） | ソース公開 |
+| **実績** | 121K 以上のスター | Meta に買収（20 億ドル超、中国での規制審査） | ByteDance の支援、Studio は 20K 以上のスター | 初期段階 |
 
 ## ベンチマーク戦略
 
@@ -42,7 +42,7 @@ Dify / Manusは**置き換え製品**です——ユーザーに新しいプラ�
 
 ## FIM One の独自の差別化要因
 
-### 1. Connector Architecture (Adapters + Governance)
+### 1. コネクターアーキテクチャ（アダプター + ガバナンス）
 
 ```
 Platform (ReAct / DAG / Portal)
@@ -54,9 +54,9 @@ Integration adapters (API connector, database connector, MCP server)
 Legacy System (DB / API)
 ```
 
-API and database connectors run in-process as governed tools; external **MCP servers** attach through the MCP client under the same governance. The agent doesn't know it's talking to a legacy system -- connectors surface as ordinary tools in the ToolRegistry. No other platform in this space has a standardized connector architecture with enterprise governance built in. See [Connector Architecture](/architecture/connector-architecture) for the full design.
+APIおよびデータベースのコネクターは、ガバナンスの対象となるツールとしてプロセス内で実行されます。外部の **MCPサーバー** は、同じガバナンスの下でMCPクライアントを介して接続されます。エージェントはレガシーシステムと通信していることを認識しません。コネクターは、ToolRegistry内の通常のツールとして公開されます。この分野で、エンタープライズ向けガバナンスを組み込んだ標準化されたコネクターアーキテクチャを備えているプラットフォームは、ほかにありません。設計の詳細については、[コネクターアーキテクチャ](/architecture/connector-architecture)を参照してください。
 
-### 2. Dual-Mode Delivery (embedded mode planned)
+### 2. デュアルモード配信（組み込みモードを予定）
 
 ```
 Standalone:  Full web UI, independent AI assistant
@@ -64,13 +64,13 @@ Embedded:    host page calls the API today; a drop-in script / iframe
              embed with identity passed from the host is planned
 ```
 
-### 3. Human Confirmation Gate
+### 3. 人間による確認ゲート
 
-Connector actions marked as requiring confirmation need explicit user approval. Implemented as a pre-execution hook -- does not modify the agent loop. SSE event `awaiting_confirmation` pauses execution until user responds.
+確認が必要とマークされたコネクターアクションには、ユーザーによる明示的な承認が必要です。実行前フックとして実装されており、エージェントループは変更しません。SSE イベント `awaiting_confirmation` により、ユーザーが応答するまで実行を一時停止します。
 
-### 4. Page Context Injection (planned)
+### 4. ページコンテキストの注入（予定）
 
-Not shipped; it depends on the embed. When embedded, the widget will read context from the host page (current contract ID, page URL, DOM selectors) and inject it into the agent's context. The agent understands *where* the user is, not just *what* they asked.
+未リリースです。埋め込み機能に依存します。埋め込まれると、ウィジェットはホストページからコンテキスト（現在の契約 ID、ページ URL、DOM セレクター）を読み取り、エージェントのコンテキストに注入します。エージェントは、ユーザーが何を尋ねたかだけでなく、ユーザーが*どこにいるか*も理解します。
 
 ## カテゴリー耐久性分析
 
@@ -113,16 +113,16 @@ Not shipped; it depends on the embed. When embedded, the widget will read contex
 - 強み: ByteDanceのリソース、広範なチャネルエコシステム、オープンソースの勢い
 - 当社の見方: 最強の埋め込み/チャネルカバレッジ; エンタープライズ統合パターンに注視
 
-## The MuleSoft Analogy
+## MuleSoftとの類似性
 
-FIM One's Connector architecture is conceptually **AI-era MuleSoft**:
+FIM Oneのコネクタアーキテクチャは、概念的には **AI時代のMuleSoft** です。
 
 | | MuleSoft | FIM One |
 |-|----------|-----------|
-| **What** | System-to-system API integration | Cross-Border Agent Platform for system integration |
-| **How** | Connectors + declarative mapping | API / database connectors and MCP servers + Connector Governance Layer |
-| **Protocol** | Anypoint SDK | HTTP, SQL drivers, MCP (open standard) + governance layer |
-| **Standardization** | Anypoint connectors | Manual config, OpenAPI import, or AI builder |
-| **Value** | "Connect everything" | "All-in-one agent platform for Global × China enterprises" |
+| **内容** | システム間のAPI統合 | システム統合のための国境を越えたエージェントプラットフォーム |
+| **方法** | コネクタ + 宣言的マッピング | API / データベースコネクタとMCPサーバー + コネクタガバナンスレイヤー |
+| **プロトコル** | Anypoint SDK | HTTP、SQLドライバー、MCP（オープン標準）+ ガバナンスレイヤー |
+| **標準化** | Anypointコネクタ | 手動設定、OpenAPIインポート、またはAIビルダー |
+| **価値** | 「あらゆるものを接続」 | 「グローバル × 中国企業のためのオールインワンエージェントプラットフォーム」 |
 
-This analogy is powerful for enterprise positioning.
+この類似性は、エンタープライズ向けのポジショニングにおいて強力です。

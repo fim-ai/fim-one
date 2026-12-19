@@ -123,12 +123,12 @@
   "kbToggleFailed": "Échec de la mise à jour du statut de la base de connaissances",
   "emptyTitle": "Aucune base de connaissances pour le moment",
   "emptyDescription": "Créez votre première base de connaissances pour organiser et récupérer les informations.",
-  "retryWithImageRecognition": "Read again with image recognition",
-  "visionNoticeLabel": "Read as text only",
+  "retryWithImageRecognition": "Relire avec reconnaissance d’image",
+  "visionNoticeLabel": "Lire uniquement sous forme de texte",
   "visionNotice": {
-    "token_quota_exceeded": "Read as text only. Images and scanned pages were not recognised because your token quota was used up. Retry after your quota resets.",
-    "subscription_required": "Read as text only. Images and scanned pages were not recognised because your account has no plan that includes model use. Retry after you subscribe.",
-    "quota_unavailable": "Read as text only. Images and scanned pages were not recognised because your plan and token quota could not be checked. Retry shortly.",
-    "other": "Read as text only. Images and scanned pages were not recognised. Retry later."
+    "token_quota_exceeded": "Lire uniquement sous forme de texte. Les images et les pages numérisées n’ont pas été reconnues, car votre quota de tokens a été épuisé. Réessayez une fois votre quota réinitialisé.",
+    "subscription_required": "Lire uniquement sous forme de texte. Les images et les pages numérisées n’ont pas été reconnues, car votre compte ne dispose d’aucun forfait incluant l’utilisation de modèles. Réessayez après vous être abonné.",
+    "quota_unavailable": "Lire uniquement sous forme de texte. Les images et les pages numérisées n’ont pas été reconnues, car votre forfait et votre quota de tokens n’ont pas pu être vérifiés. Réessayez dans quelques instants.",
+    "other": "Lire uniquement sous forme de texte. Les images et les pages numérisées n’ont pas été reconnues. Réessayez plus tard."
   }
 }

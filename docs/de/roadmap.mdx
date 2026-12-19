@@ -343,23 +343,23 @@ darum, das, was bereits in der Codebasis vorhanden ist, fertigzustellen und korr
 nicht darum, neue Funktionsbereiche zu eröffnen. Alles, was unten nicht aufgeführt ist, ist nicht
 geplant; siehe den abschließenden Hinweis.
 
-### v0.9.5 — Finishing What Is In
+### v0.9.5 — Das Vorhandene abschließen
 
-**Goal**: close out the half-finished paths already in the tree.
+**Ziel**: Die bereits im Code vorhandenen, halbfertigen Pfade abschließen.
 
-- [x] Chunked compaction input and model-aware budgets on the main chat path, so any model mix stays within window
-- [x] One credential rule and one call record for chat, delegated agents and workflow steps; MCP calls recorded
-- [x] A shared MCP server with a credential in its URL or launch arguments is owner-only while fallback is off
-- [x] Read-only database connectors enforced by a read-only transaction (PostgreSQL family, MySQL), not by keyword check alone
-- [x] Workflow database steps bind `{{variable}}` values as query parameters; trigger responses carry an error code, not step details
-- [x] Workflow approvals suspend the run and resume it on decision, across restarts; approval inbox; crash recovery for interrupted runs
-- [x] Workflow Start step input types checked before a run starts; connector actions that require confirmation usable in workflows
-- [x] One audit record for account, organization, credential, resource and approval actions, with IP address and outcome; OAuth sign-ins logged
-- [x] Usage read from an append-only ledger: deleting does not lower "used"; stopped and failed turns and the AI helpers count
-- [x] Audit retention with a daily sweep; organization admins and users read their own audit; deleted users de-identified in kept records
-- [ ] Verify Responses-bridge streaming usage numbers on the next LiteLLM upgrade (upstream mis-mapping suspected)
-- [ ] Retire the LiteLLM chat→responses bridge once the native GPT-5.x path has run a full release
-- [ ] Stripe billing go-live — nightly reconcile against Stripe for missed webhooks, full-stack regression tests, live price ID
+- [x] Chunked-Kompaktierung der Eingaben und modellbewusste Budgets im zentralen Chat-Pfad, damit jede Modellkombination innerhalb des Kontextfensters bleibt
+- [x] Eine Credential-Regel und ein Aufrufdatensatz für Chat, delegierte Agenten und Workflow-Schritte; MCP-Aufrufe werden erfasst
+- [x] Ein gemeinsam genutzter MCP-Server mit einem Credential in seiner URL oder seinen Startargumenten ist nur für den Besitzer verfügbar, solange der Fallback deaktiviert ist
+- [x] Schreibgeschützte Datenbank-Connectoren werden durch eine schreibgeschützte Transaktion erzwungen (PostgreSQL-Familie, MySQL), nicht allein durch eine Schlüsselwortprüfung
+- [x] Workflow-Datenbankschritte binden `{{variable}}`-Werte als Abfrageparameter; Triggerantworten enthalten einen Fehlercode statt Schrittdetails
+- [x] Workflow-Genehmigungen halten die Ausführung an und setzen sie nach der Entscheidung fort, auch über Neustarts hinweg; Genehmigungs-Posteingang; Wiederherstellung nach Abstürzen für unterbrochene Ausführungen
+- [x] Eingabetypen des Workflow-Startschritts werden vor Beginn einer Ausführung geprüft; Connector-Aktionen, die eine Bestätigung erfordern, können in Workflows verwendet werden
+- [x] Ein Audit-Datensatz für Konto-, Organisations-, Credential-, Ressourcen- und Genehmigungsaktionen mit IP-Adresse und Ergebnis; OAuth-Anmeldungen werden protokolliert
+- [x] Nutzung wird aus einem Append-only-Ledger gelesen: Das Löschen verringert „used“ nicht; angehaltene und fehlgeschlagene Durchläufe sowie die KI-Hilfsfunktionen werden gezählt
+- [x] Audit-Aufbewahrung mit einer täglichen Bereinigung; Organisationsadministratoren und Benutzer können ihre eigenen Audits lesen; gelöschte Benutzer werden in aufbewahrten Datensätzen de-identifiziert
+- [ ] Streaming-Nutzungszahlen der Responses-Bridge beim nächsten LiteLLM-Upgrade überprüfen (eine fehlerhafte Zuordnung im Upstream wird vermutet)
+- [ ] Die LiteLLM-Chat→Responses-Bridge zurückziehen, sobald der native GPT-5.x-Pfad eine vollständige Veröffentlichung durchlaufen hat
+- [ ] Stripe-Abrechnung produktiv schalten — nächtlicher Abgleich mit Stripe für verpasste Webhooks, vollständige Regressionstests über den gesamten Stack, Live-Preis-ID
 
 ### Aus dem Pre-Replan-Plan v0.9 ausgeliefert
 

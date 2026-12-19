@@ -1,32 +1,32 @@
 ---
-title: "Evaluation Center"
+title: "평가 센터"
 icon: "flask"
-description: "Quantitatively benchmark your agents with test datasets and automated LLM grading."
+description: "테스트 데이터셋과 자동화된 LLM 평가를 사용해 에이전트를 정량적으로 벤치마크합니다."
 ---
 
-The Evaluation Center lets you verify agent quality **before** deploying to production. Create a dataset of test cases, run them against any agent you own, and get a quantitative report with per-case pass/fail verdicts, latency, and token usage.
+평가 센터를 사용하면 에이전트를 프로덕션에 배포하기 **전에** 품질을 검증할 수 있습니다. 테스트 사례로 데이터셋을 만들고, 소유한 모든 에이전트를 대상으로 실행한 다음, 사례별 통과/실패 판정, 지연 시간, token 사용량이 포함된 정량적 보고서를 확인할 수 있습니다.
 
 <Info>
-Designed for enterprise procurement review — every result is auditable, reproducible, and stored persistently.
+기업 조달 검토를 위해 설계되었으며, 모든 결과를 감사할 수 있고 재현 가능하며 영구적으로 저장합니다.
 </Info>
 
-## How It Works
+## 작동 방식
 
-Each evaluation run executes a **three-stage pipeline** for every test case:
+각 평가 실행은 모든 테스트 케이스에 대해 **3단계 파이프라인**을 실행합니다.
 
 <Steps>
-  <Step title="Agent Execution">
-    A real ReActAgent runs the test case prompt. Same engine as chat, with the agent's instructions and the built-in tools. No mocking, no shortcuts.
+  <Step title="에이전트 실행">
+    실제 ReActAgent가 테스트 케이스 프롬프트를 실행합니다. 에이전트의 지침과 기본 제공 도구를 사용하는 채팅과 동일한 엔진입니다. 모킹이나 지름길은 없습니다.
 
-    Produces: **answer**, **latency**, **token usage**.
+    생성 결과: **답변**, **지연 시간**, **token 사용량**.
   </Step>
-  <Step title="LLM Grading">
-    A separate "grader" LLM (fast model) judges the answer against the expected behavior and assertions.
+  <Step title="LLM 채점">
+    별도의 "채점기" LLM(빠른 모델)이 예상 동작 및 어설션과 비교하여 답변을 평가합니다.
 
-    Input: prompt + expected behavior + assertions + answer. Output: `{ verdict: "pass"|"fail", reasoning: "..." }`.
+    입력: 프롬프트 + 예상 동작 + 어설션 + 답변. 출력: `{ verdict: "pass"|"fail", reasoning: "..." }`.
   </Step>
-  <Step title="Persist & Aggregate">
-    Each case result is saved to the database. After all cases finish: **pass rate**, **avg latency**, **total tokens** are computed and attached to the run.
+  <Step title="저장 및 집계">
+    각 케이스의 결과가 데이터베이스에 저장됩니다. 모든 케이스가 완료되면 **통과율**, **평균 지연 시간**, **총 token 수**가 계산되어 실행 결과에 연결됩니다.
   </Step>
 </Steps>
 
@@ -93,37 +93,37 @@ Each evaluation run executes a **three-stage pipeline** for every test case:
 
 ## 테스트되는 항목
 
-### Included
-- **Builtin tools**: calculator, web_search, web_fetch, python_exec, file_ops, etc.
-- **Agent instructions**: The agent's `instructions` are passed through
-- **Agent's configured model**: If the agent has an inline model config, that model is used; otherwise the system default model
+### 포함 항목
+- **기본 제공 도구**: `calculator`, `web_search`, `web_fetch`, `python_exec`, `file_ops` 등
+- **에이전트 지침**: 에이전트의 `instructions`가 전달됩니다.
+- **에이전트에 구성된 모델**: 에이전트에 인라인 모델 구성이 있으면 해당 모델이 사용되고, 그렇지 않으면 시스템 기본 모델이 사용됩니다.
 
-### Not Included (by design)
-- **Connectors**: External HTTP connectors require live third-party services — skipped in eval to avoid flaky tests
-- **MCP servers**: Same reason — external process dependencies
-- **Conversation history**: Each case runs in isolation with no prior context
-- **Knowledge bases**: The agent's knowledge bases are not attached in eval mode
+### 포함되지 않는 항목(의도적으로 제외)
+- **커넥터**: 외부 HTTP 커넥터는 실제 타사 서비스가 필요하므로, 불안정한 테스트를 방지하기 위해 평가에서 제외됩니다.
+- **MCP 서버**: 동일한 이유로 외부 프로세스 종속성이 필요하므로 제외됩니다.
+- **대화 기록**: 각 사례는 이전 컨텍스트 없이 독립적으로 실행됩니다.
+- **지식 베이스**: 평가 모드에서는 에이전트의 지식 베이스가 연결되지 않습니다.
 
 <Info>
-This means eval results reflect the agent's **reasoning and tool-use ability**, not its integration with external services. Test connectors separately via the Connector Test feature.
+즉, 평가 결과는 외부 서비스와의 통합이 아니라 에이전트의 **추론 및 도구 사용 능력**을 반영합니다. 커넥터는 Connector Test 기능을 통해 별도로 테스트하세요.
 </Info>
 
-## The Grader
+## 평가기
 
-The grader is an LLM (the system's "fast" model) that receives four pieces of information and returns a structured JSON verdict:
+평가기(시스템의 "fast" 모델)는 네 가지 정보를 받아 구조화된 JSON 판정을 반환하는 LLM입니다.
 
-**System prompt:**
-> You are an impartial AI evaluator. Your job is to judge whether an AI agent's answer meets the expected behavior for a given prompt.
+**시스템 프롬프트:**
+> 귀하는 공정한 AI 평가자입니다. 주어진 프롬프트에 대한 예상 동작을 AI 에이전트의 답변이 충족하는지 판단하는 것이 귀하의 역할입니다.
 >
-> Be strict but fair. A "pass" requires the answer to genuinely address the prompt according to the expected behavior. A "fail" means the answer is wrong, incomplete, off-topic, or misses key requirements.
+> 엄격하되 공정하게 평가하세요. `pass`는 답변이 예상 동작에 따라 프롬프트를 실제로 충족하는 경우에 해당합니다. `fail`은 답변이 잘못되었거나, 불완전하거나, 주제에서 벗어났거나, 주요 요구 사항을 놓친 경우를 의미합니다.
 
-**User message includes:**
-1. The original prompt
-2. The expected behavior
-3. The list of assertions (or "None specified")
-4. The agent's actual answer
+**사용자 메시지에 포함되는 항목:**
+1. 원래 프롬프트
+2. 예상 동작
+3. 어설션 목록(또는 "지정되지 않음")
+4. 에이전트의 실제 답변
 
-**Output schema:**
+**출력 스키마:**
 ```json
 {
   "verdict": "pass" | "fail",
@@ -131,7 +131,7 @@ The grader is an LLM (the system's "fast" model) that receives four pieces of in
 }
 ```
 
-The grader uses `structured_llm_call` with function calling to enforce the schema. If the grader produces no verdict (network error, malformed response), the case is recorded as `fail` with the reasoning "Grader failed to produce a verdict." `error` means the agent run itself raised.
+평가기는 함수 호출을 사용한 `structured_llm_call`로 스키마를 강제합니다. 평가기가 판정을 생성하지 못하면(네트워크 오류 또는 형식이 잘못된 응답) 해당 케이스는 `"Grader failed to produce a verdict."`라는 추론과 함께 `fail`로 기록됩니다. `error`는 에이전트 실행 자체에서 오류가 발생했음을 의미합니다.
 
 ## 모범 사례
 

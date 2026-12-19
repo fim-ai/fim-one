@@ -10,7 +10,8 @@
     "noPlan": "无活跃套餐",
     "monthlyQuota": "每月token配额",
     "unlimited": "无限制",
-    "currentBadge": "当前"
+    "currentBadge": "当前",
+    "accountOverride": "由管理员为您的账户设置；不同于套餐的标准配额。"
   },
   "usage": {
     "title": "本期使用情况",

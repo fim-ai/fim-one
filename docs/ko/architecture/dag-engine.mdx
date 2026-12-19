@@ -7,11 +7,13 @@ mode: "wide"
 
 이 엔진이 업계 **그래프 엔지니어링**, 클래식 시각적 워크플로우, ReAct 루프와 어떻게 관련되는지는 [Planning Landscape](/architecture/planning-landscape)를 참조하세요.
 
-## The pipeline
+중요: <!--CODE_BLOCK_N--> 플레이스홀더는 사전 추출된 코드 블록을 나타냅니다. 각 플레이스홀더를 있는 그대로 정확히 보존하세요. 번역하거나 수정하거나 삭제하지 마세요.
 
-DAG mode decomposes a complex goal into a directed acyclic graph of steps, executes them with maximum parallelism, then reflects on whether the goal was actually achieved. If not, it re-plans and tries again — autonomously, up to a configurable budget.
+## 파이프라인
 
-The pipeline has four phases that form a loop:
+DAG 모드는 복잡한 목표를 단계로 구성된 방향성 비순환 그래프로 분해하고, 최대한의 병렬성으로 실행한 다음 목표가 실제로 달성되었는지 검토합니다. 달성되지 않은 경우 파이프라인은 자율적으로 다시 계획을 수립하고 재시도하며, 설정 가능한 예산 내에서 이를 수행합니다.
+
+파이프라인은 루프를 구성하는 네 가지 단계로 이루어집니다.
 
 ```mermaid
 flowchart TD
@@ -25,15 +27,15 @@ flowchart TD
     E -->|"No + judged unreachable"| H["Fallback answer"]
 ```
 
-**Plan.** The smart LLM decomposes the enriched query into steps (2-4 for simple goals, up to 10 for complex ones) with explicit dependency edges. Each step gets a task description, optional tool hint, and a model hint that controls whether it runs on the fast or smart LLM.
+**계획.** 스마트 LLM은 보강된 쿼리를 명시적인 종속성 엣지가 포함된 단계로 분해합니다(간단한 목표는 2~4개, 복잡한 목표는 최대 10개). 각 단계에는 작업 설명, 선택적 도구 힌트, 그리고 빠른 LLM에서 실행할지 스마트 LLM에서 실행할지를 제어하는 모델 힌트가 할당됩니다.
 
-**Execute.** The DAGExecutor launches independent steps in parallel (up to 5 concurrent), respecting the dependency graph. Each step runs as a self-contained ReAct agent with no memory — it receives only its task description and the results of its completed dependencies. Steps the planner marks `llm_direct` (pure transformation of dependency outputs) run as a single tool-less LLM call instead.
+**실행.** DAGExecutor는 종속성 그래프를 준수하면서 독립적인 단계를 병렬로 실행합니다(동시 실행 최대 5개). 각 단계는 메모리가 없는 독립적인 ReAct 에이전트로 실행되며, 자체 작업 설명과 완료된 종속 단계의 결과만 전달받습니다. 플래너가 `llm_direct`로 표시한 단계(종속성 출력의 순수 변환)는 대신 도구를 사용하지 않는 단일 LLM 호출로 실행됩니다.
 
-**Analyze.** The PlanAnalyzer evaluates whether the executed plan achieved the original goal, producing a structured verdict: `achieved` (boolean), `confidence` (0.0-1.0), `reasoning`, and an optional `final_answer`.
+**분석.** PlanAnalyzer는 실행된 계획이 원래 목표를 달성했는지 평가하고 구조화된 판정을 생성합니다. 판정에는 `achieved`(부울), `confidence`(0.0~1.0), `reasoning`, 선택적 `final_answer`가 포함됩니다.
 
-**Re-plan.** If the goal was not achieved and the analyzer does not judge it unreachable, the pipeline loops back to planning with a replan context that summarizes what happened and what went wrong. `DAG_MAX_REPLAN_ROUNDS` (default 3) caps the rounds in total: the first plan plus up to N−1 autonomous re-plans.
+**재계획.** 목표가 달성되지 않았고 분석기가 목표를 달성할 수 없다고 판단하지 않은 경우, 파이프라인은 발생한 일과 문제를 요약하는 재계획 컨텍스트와 함께 계획 단계로 되돌아갑니다. `DAG_MAX_REPLAN_ROUNDS`(기본값 3)는 전체 라운드 수를 제한합니다. 즉, 최초 계획 1회와 최대 N−1회의 자율 재계획이 허용됩니다.
 
-Two LLMs collaborate throughout: a **smart LLM** handles planning, analysis, and answer synthesis (tasks requiring high reasoning capability), while the **general LLM** handles step execution by default (with `model_hint="fast"` steps delegated to the fast LLM for cost savings). Context compaction and history summary use the fast LLM. Every structured output call uses `structured_llm_call`, which provides a 3-level degradation chain (Native FC, JSON Mode, plain text with regex fallback) to handle model-specific output quirks.
+두 LLM은 전체 과정에서 협력합니다. **스마트 LLM**은 계획 수립, 분석, 답변 종합 등 높은 추론 능력이 필요한 작업을 처리하고, **일반 LLM**은 기본적으로 단계 실행을 처리합니다(`model_hint="fast"`인 단계는 비용 절감을 위해 빠른 LLM에 위임됨). 컨텍스트 압축과 기록 요약에는 빠른 LLM이 사용됩니다. 모든 구조화된 출력 호출은 `structured_llm_call`을 사용하며, 모델별 출력 특성에 대응하기 위해 3단계 성능 저하 체인(Native FC, JSON Mode, 정규식 폴백을 사용하는 일반 텍스트)을 제공합니다.
 
 ## LLM 호출 맵
 
@@ -73,37 +75,37 @@ flowchart TD
 
 ## DAGPlanner
 
-The planner's job is to turn a high-level goal into a valid DAG of concrete, actionable steps. It does this with a single `structured_llm_call` to the smart LLM.
+플래너의 역할은 상위 수준의 목표를 구체적이고 실행 가능한 단계로 구성된 유효한 DAG로 변환하는 것입니다. 이를 위해 smart LLM에 단일 `structured_llm_call`을 수행합니다.
 
-**Prompt design.** The planning prompt injects the current datetime and year (so the LLM can plan time-aware searches), enforces language matching (task descriptions must use the same language as the goal), and constrains step count (2-4 for simple goals, 5-8 for moderately complex ones, up to 10). Each step has six fields: `id`, `task`, `dependencies`, `tool_hint`, `model_hint`, and `step_type` (`react` or `llm_direct`). The prompt explicitly discourages splitting trivially related sub-tasks — "do NOT create separate steps for trivially related sub-tasks that can be done in a single script."
+**프롬프트 설계.** 계획 수립 프롬프트에는 현재 날짜와 연도가 주입되므로 LLM이 시간 정보를 고려한 검색을 계획할 수 있습니다. 또한 언어 일치 규칙을 적용하여 작업 설명이 목표와 동일한 언어를 사용하도록 하고, 단계 수를 제한합니다(간단한 목표는 2~4개, 중간 정도로 복잡한 목표는 5~8개, 최대 10개). 각 단계에는 `id`, `task`, `dependencies`, `tool_hint`, `model_hint`, `step_type`(`react` 또는 `llm_direct`)의 6개 필드가 있습니다. 프롬프트는 사소하게 관련된 하위 작업을 분리하지 않도록 명시적으로 안내합니다. — "do NOT create separate steps for trivially related sub-tasks that can be done in a single script."
 
-**Structured extraction.** The planner uses `structured_llm_call` with a `_PLAN_SCHEMA` that defines the `steps` array schema and a `parse_fn` that converts raw dicts to `PlanStep` objects. If the LLM returns a single step object instead of a `{"steps": [...]}` wrapper, the parser auto-recovers. The 3-level degradation chain documented in [ReAct Engine — structured\_llm\_call](/architecture/react-engine#structured_llm_call--unified-output-extraction) handles model output quirks across providers.
+**구조화된 추출.** 플래너는 `steps` 배열 스키마를 정의하는 `_PLAN_SCHEMA`와 원시 dict를 `PlanStep` 객체로 변환하는 `parse_fn`을 사용하여 `structured_llm_call`을 수행합니다. LLM이 `{"steps": [...]}` 래퍼 대신 단일 단계 객체를 반환하면 파서가 자동으로 복구합니다. [ReAct Engine — structured\_llm\_call](/architecture/react-engine#structured_llm_call--unified-output-extraction)에 설명된 3단계 성능 저하 체인은 여러 provider에서 발생하는 모델 출력 특성을 처리합니다.
 
-**DAG validation.** After extraction, the planner validates the graph structure using Kahn's algorithm for topological sorting. Two invariants are checked:
+**DAG 검증.** 추출 후 플래너는 위상 정렬을 위한 Kahn 알고리즘을 사용하여 그래프 구조를 검증합니다. 다음 두 가지 불변 조건을 확인합니다.
 
-1. **No dangling references.** If a step references a dependency ID that does not exist in the plan, the reference is silently pruned with a warning log. This is a recovery mechanism — LLMs sometimes omit steps they referenced, and hard-failing would waste the entire planning call.
+1. **존재하지 않는 참조가 없어야 합니다.** 단계가 계획에 존재하지 않는 dependency ID를 참조하면 해당 참조를 경고 로그와 함께 조용히 제거합니다. 이는 복구 메커니즘입니다. LLM이 참조한 단계를 누락하는 경우가 있으며, 이때 전체 계획 수립 호출을 실패 처리하면 리소스가 낭비되기 때문입니다.
 
-2. **No cycles.** If Kahn's algorithm cannot visit all nodes (meaning at least one cycle exists), the planner raises a `ValueError`. Cycles are unrecoverable — a cyclic plan cannot be executed.
+2. **순환이 없어야 합니다.** Kahn 알고리즘이 모든 노드를 방문하지 못하면(즉, 하나 이상의 순환이 존재하면) 플래너는 `ValueError`를 발생시킵니다. 순환은 복구할 수 없습니다. 순환형 계획은 실행할 수 없기 때문입니다.
 
-**model\_hint.** The planner assigns `"fast"` to steps it considers simple and deterministic (data lookup, format conversion, straightforward retrieval), `null` to steps requiring standard reasoning (resolved to the general model), and `"reasoning"` to steps requiring deep analysis. The executor uses this hint to select the appropriate LLM per step via the `ModelRegistry`. When in doubt, the prompt instructs the LLM to use `null` — it is always safer to use the more capable model. For domain-specific tasks (legal, medical, financial), the planner receives domain context from the router and is guided to assign `model_hint="reasoning"` to steps requiring specialist accuracy.
+**model\_hint.** 플래너는 단순하고 결정적인 작업(데이터 조회, 형식 변환, 간단한 검색)으로 판단한 단계에 `"fast"`를 할당하고, 일반적인 추론이 필요한 단계에는 `null`을 할당합니다(일반 모델로 해결됨). 심층 분석이 필요한 단계에는 `"reasoning"`을 할당합니다. 실행기는 이 힌트를 사용하여 `ModelRegistry`를 통해 단계별로 적절한 LLM을 선택합니다. 판단이 어려운 경우 프롬프트는 LLM이 `null`을 사용하도록 안내합니다. 더 성능이 뛰어난 모델을 사용하는 편이 항상 더 안전하기 때문입니다. 법률, 의료, 금융과 같은 도메인별 작업의 경우 플래너는 라우터로부터 도메인 컨텍스트를 전달받으며, 전문적인 정확성이 필요한 단계에는 `model_hint="reasoning"`을 할당하도록 안내받습니다.
 
-**Input construction.** The enriched query combines conversation history with the current request. If the conversation is long, history is loaded via `DbMemory` and formatted as `"Previous conversation: ..."`. When the resulting enriched query exceeds 16K tokens (estimated via `CompactUtils.estimate_tokens`), it is LLM-summarized using the `planner_input` hint prompt from ContextGuard before being passed to the planner. The fallback when no fast LLM is available: hard-truncate to the last 20K characters.
+**입력 구성.** 확장된 쿼리는 대화 기록과 현재 요청을 결합합니다. 대화가 긴 경우 기록은 `DbMemory`를 통해 로드되고 `"Previous conversation: ..."` 형식으로 구성됩니다. 이렇게 확장된 쿼리가 16K 토큰을 초과하면(`CompactUtils.estimate_tokens`로 추정), ContextGuard의 `planner_input` 힌트 프롬프트를 사용하여 LLM이 요약한 후 플래너에 전달합니다. 사용 가능한 fast LLM이 없을 때의 대체 동작은 마지막 20K자로 하드 잘라내기입니다.
 
 ## DAGExecutor
 
-The executor takes a validated `ExecutionPlan` and runs its steps concurrently, respecting dependency edges and enforcing resource limits.
+이 실행기는 검증된 `ExecutionPlan`을 받아 종속성 엣지를 준수하고 리소스 제한을 적용하면서 해당 단계를 동시에 실행합니다.
 
-**Concurrency model.** An `asyncio.Semaphore` limits parallel step execution to `max_concurrency` (default 5, configurable via `MAX_CONCURRENCY` env var). The dispatch loop identifies all steps whose dependencies have completed, launches them as `asyncio.Task` instances, and waits for at least one to finish before checking again. Steps are launched in sorted ID order for deterministic behavior.
+**동시성 모델.** `asyncio.Semaphore`가 병렬 단계 실행 수를 `max_concurrency`로 제한합니다(기본값 5, `MAX_CONCURRENCY` 환경 변수로 구성 가능). 디스패치 루프는 종속성이 모두 완료된 단계를 식별하고 `asyncio.Task` 인스턴스로 실행한 다음, 하나 이상의 단계가 완료될 때까지 기다렸다가 다시 확인합니다. 결정적 동작을 위해 단계는 정렬된 ID 순서로 실행됩니다.
 
-**Per-step ReAct agent.** Each step runs as an independent ReAct agent created by `_resolve_agent()`. If the step has a `model_hint` that matches a role in the `ModelRegistry`, a temporary agent is created with the corresponding LLM. With no hint the `general` role is used; if the requested role is not registered, the step falls back to the executor's base agent. These per-step agents have **no memory** — they start fresh with only their task description, the original goal, any tool hints, and the results of completed dependencies. This isolation is deliberate: DAG steps should be self-contained units of work that do not leak state across the graph. Because each step is a standard `ReActAgent` instance, it automatically inherits all harness features: [cycle detection](/architecture/react-engine#cycle-detection) prevents a step from looping on the same failing tool, and the [completion checklist](/architecture/react-engine#completion-checklist) verifies conclusions before a step finalizes its result.
+**단계별 ReAct 에이전트.** 각 단계는 `_resolve_agent()`로 생성된 독립적인 ReAct 에이전트로 실행됩니다. 단계에 `ModelRegistry`의 역할과 일치하는 `model_hint`가 있으면 해당 LLM을 사용하는 임시 에이전트가 생성됩니다. 힌트가 없으면 `general` 역할이 사용되며, 요청한 역할이 등록되어 있지 않으면 해당 단계는 실행기의 기본 에이전트로 대체됩니다. 이러한 단계별 에이전트에는 **메모리가 없습니다**. 각 에이전트는 작업 설명, 원래 목표, 도구 힌트(있는 경우), 완료된 종속성의 결과만을 사용해 새로 시작합니다. 이러한 격리는 의도된 것입니다. DAG 단계는 그래프 전체에 상태를 누출하지 않는 독립적인 작업 단위여야 하기 때문입니다. 각 단계는 표준 `ReActAgent` 인스턴스이므로 모든 하네스 기능을 자동으로 상속합니다. [cycle detection](/architecture/react-engine#cycle-detection)은 단계가 동일한 실패한 도구를 반복 호출하는 것을 방지하고, [completion checklist](/architecture/react-engine#completion-checklist)는 단계가 결과를 확정하기 전에 결론을 검증합니다.
 
-**Dependency context injection.** `_build_step_context()` formats the results of all completed dependency steps into a text block: each dependency's ID, status, task description, and result. If a `ContextGuard` is configured and the combined context exceeds `max_message_chars`, it is hard-truncated with a `[Dependency context truncated]` suffix. This prevents a step that depends on multiple verbose predecessors from blowing out its own context window.
+**종속성 컨텍스트 주입.** `_build_step_context()`는 완료된 모든 종속성 단계의 결과를 텍스트 블록으로 형식화합니다. 여기에는 각 종속성의 ID, 상태, 작업 설명 및 결과가 포함됩니다. `ContextGuard`가 구성되어 있고 결합된 컨텍스트가 `max_message_chars`를 초과하면 `[Dependency context truncated]` 접미사를 붙여 강제로 잘라냅니다. 이를 통해 여러 개의 장황한 선행 단계에 의존하는 단계가 자체 컨텍스트 창을 초과하는 것을 방지합니다.
 
-**Structured content multiplier.** When dependency results contain structured content — legal citations, markdown tables, or code blocks — `_build_step_context()` applies a multiplier to the truncation budget (default `3.0`, configurable via `DAG_STRUCTURED_CONTEXT_MULTIPLIER`). This ensures that citations, tabular data, and other structured artifacts are preserved across step boundaries rather than being truncated mid-reference.
+**구조화된 콘텐츠 배수.** 종속성 결과에 구조화된 콘텐츠(법률 인용, Markdown 표 또는 코드 블록)가 포함된 경우 `_build_step_context()`는 잘라내기 예산에 배수를 적용합니다(기본값 `3.0`, `DAG_STRUCTURED_CONTEXT_MULTIPLIER`로 구성 가능). 이를 통해 인용, 표 형식 데이터 및 기타 구조화된 아티팩트가 단계 경계를 넘어 보존되며, 참조 중간에서 잘리지 않습니다.
 
-**Step timeout.** Each step is wrapped in `asyncio.wait_for` with a default timeout of 600 seconds (10 minutes). If a step exceeds this, it is cancelled and marked as `"failed"` with a timeout message. The timeout is per-step, not per-plan — a 5-step plan can theoretically run for 50 minutes if steps execute sequentially.
+**단계 타임아웃.** 각 단계는 기본 타임아웃이 600초(10분)인 `asyncio.wait_for`로 감싸집니다. 단계가 이 시간을 초과하면 취소되고 타임아웃 메시지와 함께 `"failed"`로 표시됩니다. 타임아웃은 계획 단위가 아니라 단계 단위입니다. 따라서 5단계 계획도 단계가 순차적으로 실행되면 이론적으로 50분 동안 실행될 수 있습니다.
 
-**Interruption and cancellation.** The executor has two distinct cancellation paths, each triggered by a different event:
+**중단 및 취소.** 실행기에는 서로 다른 이벤트에 의해 트리거되는 두 가지 별도의 취소 경로가 있습니다.
 
 ```mermaid
 flowchart LR
@@ -111,15 +113,15 @@ flowchart LR
     C["HTTP client disconnects"] -->|"run_task.cancel()"| D["Running step tasks cancelled\nasyncio.gather awaits cleanup"]
 ```
 
-*Graceful skip — stop event.* When a user sends a follow-up message during execution, the orchestrator in `chat.py` sets `exec_stop_event`. The executor checks this flag at the top of each dispatch cycle: if set, all remaining `pending` steps are immediately marked `"skipped"` with the reason `"Skipped — user changed requirements"`, and the loop exits. Steps already running are allowed to complete — only unstarted steps are abandoned. This fast-exit lets the pipeline re-plan around the user's updated intent without waiting for the full original plan to finish.
+*정상적인 건너뛰기 — 중지 이벤트.* 사용자가 실행 중 후속 메시지를 보내면 `chat.py`의 오케스트레이터가 `exec_stop_event`를 설정합니다. 실행기는 각 디스패치 주기의 시작 부분에서 이 플래그를 확인합니다. 플래그가 설정되어 있으면 남아 있는 모든 `pending` 단계를 즉시 `"skipped"`로 표시하고 사유를 `"Skipped — user changed requirements"`로 설정한 다음 루프를 종료합니다. 이미 실행 중인 단계는 완료될 때까지 실행되며, 아직 시작되지 않은 단계만 중단됩니다. 이렇게 빠르게 종료하면 원래 계획 전체가 완료될 때까지 기다리지 않고 사용자의 변경된 의도를 중심으로 파이프라인을 다시 계획할 수 있습니다.
 
-*Immediate abort — asyncio cancellation.* When the HTTP client disconnects, `chat.py` cancels the top-level `run_task` via `asyncio.Task.cancel()`. The executor catches `asyncio.CancelledError`, cancels all currently-running step tasks, waits for them to acknowledge via `asyncio.gather(..., return_exceptions=True)`, then re-raises. Client disconnect is detected by polling `await request.is_disconnected()` every 0.5 seconds inside the SSE event loop.
+*즉시 중단 — asyncio 취소.* HTTP 클라이언트의 연결이 끊기면 `chat.py`는 `asyncio.Task.cancel()`을 통해 최상위 `run_task`를 취소합니다. 실행기는 `asyncio.CancelledError`를 catch하고 현재 실행 중인 모든 단계 태스크를 취소한 다음, `asyncio.gather(..., return_exceptions=True)`를 통해 해당 태스크가 취소를 인식할 때까지 기다린 뒤 예외를 다시 발생시킵니다. 클라이언트 연결 끊김은 SSE 이벤트 루프 내부에서 0.5초마다 `await request.is_disconnected()`를 폴링하여 감지합니다.
 
-The semantic difference matters: **stop event** means "skip what hasn't started yet, but preserve what's already running" — completed step results remain available to inform re-planning. **CancelledError** means "abort everything immediately" — all in-flight work is dropped with no result recovery.
+의미상의 차이는 중요합니다. **stop event**는 "아직 시작되지 않은 작업은 건너뛰되 이미 실행 중인 작업은 유지"하는 것을 의미하므로, 완료된 단계 결과를 다시 계획하는 데 사용할 수 있습니다. **CancelledError**는 "모든 작업을 즉시 중단"하는 것을 의미하므로, 진행 중인 모든 작업이 결과 복구 없이 폐기됩니다.
 
-**Deadlock detection.** If the dispatch loop finds no tasks running and no steps ready to launch (because their dependencies failed), all remaining pending steps are marked `"failed"` with a message explaining that their dependencies never completed. This prevents the executor from hanging indefinitely.
+**교착 상태 감지.** 디스패치 루프에서 실행 중인 태스크가 없고 실행할 준비가 된 단계도 없는 경우(종속성이 실패했기 때문), 남아 있는 모든 `pending` 단계를 종속성이 완료되지 않았음을 설명하는 메시지와 함께 `"failed"`로 표시합니다. 이를 통해 실행기가 무기한 대기하는 것을 방지합니다.
 
-**Progress callbacks.** The executor fires `(step_id, event, data)` callbacks for three core event types: `"started"` (step launched), `"iteration"` (tool call within a step), and `"completed"` (step finished), plus verification events (`"verifying"`, `"verification"`, `"re_verification"`, `"citation_verification"`) and `"thinking_delta"`. The SSE layer in `chat.py` bridges these callbacks to `step_progress` events that the frontend uses to render real-time DAG visualization.
+**진행률 콜백.** 실행기는 세 가지 핵심 이벤트 유형인 `"started"`(단계 실행 시작), `"iteration"`(단계 내 도구 호출), `"completed"`(단계 완료)에 대해 `(step_id, event, data)` 콜백을 호출합니다. 또한 검증 이벤트(`"verifying"`, `"verification"`, `"re_verification"`, `"citation_verification"`)와 `"thinking_delta"`도 호출합니다. `chat.py`의 SSE 계층은 이러한 콜백을 `step_progress` 이벤트로 연결하며, 프런트엔드는 이를 사용해 DAG를 실시간으로 시각화합니다.
 
 ## 인용 검증
 
@@ -133,88 +135,88 @@ The semantic difference matters: **stop event** means "skip what hasn't started 
 
 인용 검증은 인용을 포함하는 단계에 지연을 추가하지만 인용이 없는 단계에는 영향을 주지 않습니다. 사용 사례에 인용에 민감한 영역이 포함되지 않는 경우 `DAG_CITATION_VERIFICATION=false`를 설정하여 비활성화하십시오.
 
-## Domain-aware routing
+## 도메인 기반 라우팅
 
-Before execution, the ReAct and DAG endpoints each classify the query with `classify_domain()` on the fast LLM, producing a **`domain_hint`**; the auto-router only chooses the mode. Recognized domains default to `legal`, `medical`, `financial`, `tax`, `compliance`, and `patent` (`ESCALATION_DOMAINS`); queries outside these domains receive `null`.
+실행 전에 ReAct 및 DAG 엔드포인트는 각각 빠른 LLM에서 `classify_domain()`을 사용해 쿼리를 분류하고 **`domain_hint`** 를 생성합니다. 자동 라우터는 모드만 선택합니다. 인식되는 도메인은 기본적으로 `legal`, `medical`, `financial`, `tax`, `compliance`, `patent`(`ESCALATION_DOMAINS`)이며, 이러한 도메인에 해당하지 않는 쿼리는 `null`을 받습니다.
 
-Domain classification influences the pipeline in two ways:
+도메인 분류는 다음 두 가지 방식으로 파이프라인에 영향을 줍니다.
 
-**DAG mode.** When a DAG request has a non-null `domain_hint`, the domain context is injected into the planner prompt. This guides the planner toward assigning `model_hint="reasoning"` for steps that require specialist accuracy and suggesting `tool_hint="read_skill"` for steps that match available domain skills.
+**DAG 모드.** DAG 요청에 null이 아닌 `domain_hint`가 있으면 도메인 컨텍스트가 플래너 프롬프트에 주입됩니다. 이를 통해 플래너는 전문적인 정확성이 필요한 단계에 `model_hint="reasoning"`을 할당하고, 사용 가능한 도메인 스킬과 일치하는 단계에 `tool_hint="read_skill"`을 제안할 수 있습니다.
 
-**ReAct mode.** For a domain-specific ReAct request, the system escalates from the general model to the **reasoning model** via `registry.get_by_role("reasoning")`. Additionally, instructions are injected telling the agent to verify any cited laws, regulations, or precedents with `web_search` before writing, and to answer directly when the provided context is sufficient. The `read_skill` tool is pinned in tool selection (not filtered out), ensuring domain knowledge is always accessible.
+**ReAct 모드.** 도메인별 ReAct 요청의 경우 시스템은 `registry.get_by_role("reasoning")`을 통해 일반 모델에서 **추론 모델** 로 에스컬레이션합니다. 또한 작성 전에 인용된 법률, 규정 또는 판례를 `web_search`로 확인하고, 제공된 컨텍스트만으로 충분한 경우 직접 답변하도록 지시를 주입합니다. 도구 선택에서는 `read_skill` 도구를 고정합니다(필터링하지 않음). 이를 통해 도메인 지식에 항상 접근할 수 있습니다.
 
-In DAG mode the planner is also told to keep tightly-coupled domain analysis (where multiple sub-tasks share context and citations) together in fewer, deeper steps, to avoid losing context across step boundaries.
+DAG 모드에서는 플래너가 밀접하게 결합된 도메인 분석(여러 하위 작업이 컨텍스트와 인용을 공유하는 경우)을 더 적은 수의 심층 단계로 함께 유지하도록 안내받습니다. 이를 통해 단계 경계를 넘나들 때 컨텍스트가 손실되는 것을 방지합니다.
 
 ## PlanAnalyzer
 
-The analyzer evaluates whether the executed plan achieved the original goal. It produces a structured `AnalysisResult` with five fields (the four below plus `unrecoverable`, a boolean set when another round could not reach the goal):
+분석기는 실행된 계획이 원래 목표를 달성했는지 평가합니다. 분석기는 다음 다섯 개 필드를 포함하는 구조화된 `AnalysisResult`를 생성합니다(아래 네 필드와 다른 라운드로는 목표에 도달할 수 없을 때 설정되는 불리언 값 `unrecoverable`):
 
-- **`achieved`** (boolean) — `true` only if the goal was fully accomplished.
-- **`confidence`** (float, 0.0-1.0) — how certain the analyzer is in its assessment. Sources that contradict each other lower this score.
-- **`final_answer`** (string or null) — a synthesized answer when achieved, `null` otherwise.
-- **`reasoning`** (string) — the LLM's chain-of-thought justification.
+- **`achieved`** (불리언) — 목표가 완전히 달성된 경우에만 `true`입니다.
+- **`confidence`** (부동 소수점, 0.0-1.0) — 분석기의 평가에 대한 확신 정도입니다. 서로 모순되는 소스가 있으면 이 점수가 낮아집니다.
+- **`final_answer`** (문자열 또는 null) — 목표가 달성된 경우 종합된 답변이며, 그렇지 않으면 `null`입니다.
+- **`reasoning`** (문자열) — LLM의 사고 과정에 따른 근거입니다.
 
-**Structured extraction.** The analyzer uses `structured_llm_call` with `_ANALYSIS_SCHEMA`, a `parse_fn` that handles type coercion and confidence clamping, and a `regex_fallback` for malformed JSON. The regex fallback (`_regex_extract_analysis`) extracts `achieved`, `confidence`, `final_answer`, and `reasoning` fields from partially valid JSON using pattern matching. This matters because analysis responses tend to be longer and more complex than planning responses, making JSON formatting errors more likely.
+**구조화된 추출.** 분석기는 `_ANALYSIS_SCHEMA`와 함께 `structured_llm_call`을 사용하며, 유형 강제 변환과 confidence 클램핑을 처리하는 `parse_fn`, 잘못된 JSON을 위한 `regex_fallback`을 사용합니다. 정규식 폴백(`_regex_extract_analysis`)은 패턴 매칭을 사용해 부분적으로 유효한 JSON에서 `achieved`, `confidence`, `final_answer`, `reasoning` 필드를 추출합니다. 분석 응답은 계획 응답보다 더 길고 복잡한 경향이 있으므로 JSON 형식 오류가 발생할 가능성이 높다는 점에서 이 기능이 중요합니다.
 
-**Safe default.** If all extraction levels fail (native FC, JSON mode, plain text, regex), the analyzer returns `AnalysisResult(achieved=False, confidence=0.0, reasoning="Could not parse analysis response")`. This ensures the pipeline always gets a usable result — a parse failure becomes a "not achieved" verdict, which triggers re-planning rather than crashing.
+**안전한 기본값.** 모든 추출 단계(native FC, JSON mode, plain text, regex)가 실패하면 분석기는 `AnalysisResult(achieved=False, confidence=0.0, reasoning="Could not parse analysis response")`를 반환합니다. 이를 통해 파이프라인은 항상 사용할 수 있는 결과를 받습니다. 즉, 파싱 실패가 "달성되지 않음" 판정으로 처리되어 충돌하는 대신 재계획을 트리거합니다.
 
-**Step result formatting.** Each step's result is truncated to 10K characters in the analysis prompt. This prevents a single step's verbose output (e.g., a large web scrape or file dump) from dominating the analyzer's context window and crowding out other steps' results.
+**단계 결과 형식 지정.** 분석 프롬프트에서 각 단계의 결과는 10K자로 잘립니다. 이를 통해 단일 단계의 지나치게 긴 출력(예: 대규모 웹 스크래핑 결과 또는 파일 덤프)이 분석기의 컨텍스트 창을 독점하고 다른 단계의 결과가 들어갈 공간을 차지하는 것을 방지합니다.
 
-**Multi-source comparison.** The analysis prompt includes a directive to explicitly compare results from different sources. When web search results, knowledge base retrieval, and file operations all contribute data, the analyzer must flag contradictions (different numbers, dates, claims) and indicate which source is likely more authoritative. Contradictions lower the confidence score, which in turn influences the re-planning decision.
+**다중 소스 비교.** 분석 프롬프트에는 서로 다른 소스의 결과를 명시적으로 비교하라는 지시가 포함되어 있습니다. 웹 검색 결과, 지식 베이스 검색, 파일 작업이 모두 데이터를 제공하는 경우 분석기는 모순(서로 다른 숫자, 날짜, 주장)을 표시하고 어느 소스가 더 신뢰할 수 있는지 나타내야 합니다. 모순은 confidence 점수를 낮추며, 이는 다시 계획 수립 여부에 영향을 줍니다.
 
-## Re-planning
+## 재계획
 
-The re-planning loop is the DAG engine's most distinctive feature: it can autonomously recover from partial failures by reflecting on what went wrong and trying a different approach.
+재계획 루프는 DAG 엔진의 가장 독특한 기능입니다. 문제가 발생한 원인을 되돌아보고 다른 접근 방식을 시도함으로써 부분적인 실패에서 자율적으로 복구할 수 있습니다.
 
-**Decision logic.** After each round of plan-execute-analyze, the orchestrator in `chat.py` evaluates the analysis result:
+**결정 로직.** 각 계획-실행-분석 라운드가 끝나면 `chat.py`의 오케스트레이터가 분석 결과를 평가합니다.
 
-1. **`achieved == True`** — exit the loop, proceed to streaming synthesis.
-2. **User inject occurred during this round** — always re-plan, regardless of confidence or budget. User follow-up messages are treated as requirement changes that demand a fresh attempt. This does not consume the autonomous replan budget.
-3. **Autonomous replan budget exhausted** — exit the loop. The budget is `max_replan_rounds - 1` autonomous replans (default: 2 autonomous replans from a budget of 3 total rounds).
-4. **`unrecoverable` and `confidence >= replan_stop_confidence`** — exit the loop. The analyzer judged that another round cannot reach the goal (impossible request, missing capability, dead resource) and is confident about it (default threshold: 0.8, configurable via `DAG_REPLAN_STOP_CONFIDENCE`). A confident "not achieved yet" still re-plans.
-5. **Otherwise** — re-plan. The goal was not achieved, confidence is low, and budget remains.
+1. **`achieved == True`** — 루프를 종료하고 스트리밍 종합 단계로 진행합니다.
+2. **이번 라운드 중 사용자 주입이 발생함** — 신뢰도나 예산과 관계없이 항상 재계획합니다. 사용자의 후속 메시지는 새로운 시도를 요구하는 요구 사항 변경으로 처리됩니다. 이는 자율 재계획 예산을 소모하지 않습니다.
+3. **자율 재계획 예산이 소진됨** — 루프를 종료합니다. 예산은 `max_replan_rounds - 1`회의 자율 재계획입니다(기본값: 총 3회 라운드 중 자율 재계획 2회).
+4. **`unrecoverable`이고 `confidence >= replan_stop_confidence`** — 루프를 종료합니다. 분석기는 다른 라운드로는 목표를 달성할 수 없다고 판단했으며(불가능한 요청, 누락된 기능, 사용할 수 없는 리소스) 그 판단에 확신이 있습니다(기본 임계값: 0.8, `DAG_REPLAN_STOP_CONFIDENCE`를 통해 구성 가능). 확신이 높은 "아직 달성되지 않음" 결과는 여전히 재계획합니다.
+5. **그 외** — 재계획합니다. 목표는 달성되지 않았고, 신뢰도는 낮으며, 예산이 남아 있습니다.
 
-**Replan context.** When re-planning, the orchestrator calls `_format_replan_context()` to build a summary of the previous round. This includes the analyzer's reasoning and a truncated preview of each step's result (500 characters per step for the latest round, 200 for older rounds; `DAG_REPLAN_RECENT_TRUNCATION` / `DAG_REPLAN_OLDER_TRUNCATION`). Steps that already completed carry over into the next plan with their results. The aggressive truncation is deliberate: the planner needs to know *what happened* and *what went wrong*, not the full detail of every step's output. This context is passed to `DAGPlanner.plan()` as the `context` parameter, alongside the original enriched query.
+**재계획 컨텍스트.** 재계획할 때 오케스트레이터는 `_format_replan_context()`를 호출하여 이전 라운드의 요약을 작성합니다. 여기에는 분석기의 추론과 각 단계 결과의 잘린 미리보기가 포함됩니다(최신 라운드는 단계당 500자, 이전 라운드는 200자; `DAG_REPLAN_RECENT_TRUNCATION` / `DAG_REPLAN_OLDER_TRUNCATION`). 이미 완료된 단계는 해당 결과와 함께 다음 계획으로 이어집니다. 이러한 적극적인 잘라내기는 의도된 동작입니다. 플래너에게 필요한 것은 각 단계 출력의 전체 세부 정보가 아니라 *무슨 일이 있었는지*와 *무엇이 잘못되었는지*이기 때문입니다. 이 컨텍스트는 원래의 보강된 쿼리와 함께 `DAGPlanner.plan()`의 `context` 매개변수로 전달됩니다.
 
-**Max rounds.** The `DAG_MAX_REPLAN_ROUNDS` environment variable (default 3) controls the total number of planning rounds. With default settings, the first round is the initial plan, leaving up to 2 autonomous re-plans. User-triggered re-plans (via message injection) do not count against this budget — a user can steer the pipeline indefinitely.
+**최대 라운드 수.** `DAG_MAX_REPLAN_ROUNDS` 환경 변수(기본값 3)는 전체 계획 라운드 수를 제어합니다. 기본 설정에서는 첫 번째 라운드가 초기 계획이므로 최대 2회의 자율 재계획이 가능합니다. 사용자 트리거 재계획(메시지 주입을 통한 재계획)은 이 예산에 포함되지 않으므로 사용자는 파이프라인을 무기한 조정할 수 있습니다.
 
-**SSE event.** When the pipeline decides to re-plan, it emits a `replanning` phase event containing the analyzer's reasoning. The frontend uses this to show the user why the pipeline is retrying.
+**SSE 이벤트.** 파이프라인이 재계획을 결정하면 분석기의 추론이 포함된 `replanning` 단계 이벤트를 내보냅니다. 프런트엔드는 이 이벤트를 사용하여 파이프라인이 재시도하는 이유를 사용자에게 표시합니다.
 
-**enriched\_query accumulation.** User follow-up messages are appended to the enriched query across rounds: `enriched_query += "\n\n[User follow-up]: {content}"`. This means the planner sees the full evolution of the user's intent — the original request plus all subsequent clarifications — when building a revised plan.
+**`enriched_query` 누적.** 사용자 후속 메시지는 라운드마다 보강된 쿼리에 추가됩니다: `enriched_query += "\n\n[User follow-up]: {content}"`. 따라서 플래너는 수정된 계획을 작성할 때 사용자의 의도가 변화해 온 전체 과정, 즉 원래 요청과 이후의 모든 구체화 내용을 확인할 수 있습니다.
 
-## Streaming synthesis
+## 스트리밍 합성
 
-When the analyzer confirms the goal was achieved (`analysis.achieved == True`), the pipeline streams a synthesized final answer to the user via `PlanAnalyzer.stream_synthesize()`.
+분석기가 목표가 달성되었음을 확인하면(`analysis.achieved == True`), 파이프라인은 `PlanAnalyzer.stream_synthesize()`를 통해 합성된 최종 답변을 사용자에게 스트리밍합니다.
 
-**Input.** The synthesis call receives three inputs: the original goal, the formatted step results (10K characters max per step), and the analyzer's reasoning from the non-streaming analysis call. The reasoning provides a "roadmap" for what the synthesis should cover.
+**입력.** 합성 호출은 원래 목표, 형식이 지정된 단계 결과(단계당 최대 10K자), 그리고 비스트리밍 분석 호출에서 분석기가 생성한 추론이라는 세 가지 입력을 받습니다. 이 추론은 합성 결과에서 다뤄야 할 내용을 안내하는 "로드맵"을 제공합니다.
 
-**System prompt.** The synthesis prompt instructs the LLM to answer directly without meta-commentary ("do NOT include phrases like 'based on the results'"), match the language of the original goal, and compare results from different sources when applicable. A language directive from user preferences is appended if available.
+**시스템 프롬프트.** 합성 프롬프트는 LLM이 메타 설명 없이 직접 답변하도록 지시합니다("결과를 바탕으로"와 같은 문구를 포함하지 **마세요**). 또한 원래 목표의 언어를 따르고, 해당되는 경우 서로 다른 출처의 결과를 비교하도록 지시합니다. 사용자의 환경설정에서 언어 지시가 제공되면 이를 추가합니다.
 
-**Streaming.** The method uses `stream_chat()` to yield tokens incrementally. The SSE layer wraps each chunk in an `answer` event with `status: "delta"`, giving the frontend real-time rendering of the final answer.
+**스트리밍.** 이 메서드는 `stream_chat()`을 사용해 토큰을 점진적으로 생성합니다. SSE 계층은 각 청크를 `status: "delta"`가 포함된 `answer` 이벤트로 감싸므로, 프런트엔드에서 최종 답변을 실시간으로 렌더링할 수 있습니다.
 
-**Fallback chain.** Two fallback paths handle failure:
+**대체 경로 체인.** 실패를 처리하기 위해 두 가지 대체 경로를 사용합니다.
 
-1. **stream\_synthesize raises an exception** — fall back to `analysis.final_answer` from the non-streaming `analyze()` call. This answer was already generated during analysis, so it is available even if the streaming call fails.
+1. **stream\_synthesize에서 예외 발생** — 비스트리밍 `analyze()` 호출의 `analysis.final_answer`로 대체합니다. 이 답변은 분석 중에 이미 생성되었으므로 스트리밍 호출이 실패하더라도 사용할 수 있습니다.
 
-2. **Goal not achieved (no synthesis attempted)** — concatenate all completed step results, separated by horizontal rules. Each result is prefixed with its step ID. If no steps completed at all, return a short message saying the task could not be completed and suggesting the user rephrase or simplify the goal.
+2. **목표가 달성되지 않음(합성을 시도하지 않음)** — 완료된 모든 단계 결과를 가로줄로 구분해 연결합니다. 각 결과 앞에는 해당 단계 ID를 붙입니다. 완료된 단계가 전혀 없으면 작업을 완료할 수 없으며 사용자가 목표를 다시 표현하거나 단순화해 보라는 짧은 메시지를 반환합니다.
 
-The fallback design ensures the user always gets an answer — degraded but never empty.
+이 대체 설계를 통해 사용자는 항상 답변을 받을 수 있습니다. 품질이 저하될 수는 있지만 빈 답변이 반환되지는 않습니다.
 
-## Multi-LLM architecture
+## 다중 LLM 아키텍처
 
-The DAG engine's cost and latency profile is shaped by its multi-model design. The division of labor is:
+DAG 엔진의 비용 및 지연 시간 특성은 다중 모델 설계에 따라 결정됩니다. 역할 분담은 다음과 같습니다.
 
-| Role | Used for | Optimized for |
-|------|----------|---------------|
-| **Smart LLM** | Planning, analysis, answer synthesis | Reasoning capability |
-| **General LLM** | Step execution (default), ReAct agent | Balance of capability and cost |
-| **Fast LLM** | `model_hint="fast"` steps, context compaction, history summary | Cost and latency |
-| **Reasoning LLM** | `model_hint="reasoning"` steps, domain-escalated ReAct | Deep analysis capability |
+| 역할 | 사용 용도 | 최적화 대상 |
+|------|----------|-------------|
+| **스마트 LLM** | 계획 수립, 분석, 답변 종합 | 추론 능력 |
+| **일반 LLM** | 단계 실행(기본값), ReAct 에이전트 | 성능과 비용의 균형 |
+| **빠른 LLM** | `model_hint="fast"` 단계, 컨텍스트 압축, 기록 요약 | 비용 및 지연 시간 |
+| **추론 LLM** | `model_hint="reasoning"` 단계, 도메인별로 상향 조정된 ReAct | 심층 분석 능력 |
 
-The smart LLM handles the three calls that require the deepest reasoning: decomposing a goal into a coherent plan, judging whether the plan achieved the goal, and synthesizing a final answer that coherently integrates multiple step results. These calls happen once per round (or once total for synthesis), so their higher per-token cost is amortized.
+스마트 LLM은 가장 깊은 추론이 필요한 세 가지 호출을 처리합니다. 즉, 목표를 일관된 계획으로 분해하고, 계획이 목표를 달성했는지 판단하며, 여러 단계의 결과를 일관되게 통합한 최종 답변을 종합합니다. 이러한 호출은 라운드당 한 번(또는 종합의 경우 전체 과정에서 한 번)만 발생하므로, 토큰당 비용이 더 높더라도 전체적으로는 상쇄됩니다.
 
-The general LLM handles step execution by default — each DAG step's ReAct loop runs on the general model unless the planner explicitly assigns a different `model_hint`. The fast LLM is reserved for steps tagged `model_hint="fast"` (simple lookups, format conversions) and for infrastructure calls (context compaction, history summarization). The reasoning LLM is used for steps tagged `model_hint="reasoning"` and for domain-escalated ReAct tasks (see [Domain-aware routing](#domain-aware-routing)).
+일반 LLM은 기본적으로 단계 실행을 처리합니다. 즉, 플래너가 다른 `model_hint`를 명시적으로 할당하지 않는 한 각 DAG 단계의 ReAct 루프는 일반 모델에서 실행됩니다. 빠른 LLM은 `model_hint="fast"`로 태그된 단계(간단한 조회, 형식 변환)와 인프라 호출(컨텍스트 압축, 기록 요약)에 사용됩니다. 추론 LLM은 `model_hint="reasoning"`으로 태그된 단계와 도메인별로 상향 조정된 ReAct 작업에 사용됩니다([도메인 인식 라우팅](#domain-aware-routing) 참조).
 
-**Per-step override.** The `model_hint` field on each `PlanStep` controls which LLM runs that step. When `model_hint` is `null`, the executor uses the general model. When it is `"fast"`, the executor uses the fast LLM via the model registry. When it is `"reasoning"`, the executor uses the reasoning LLM. The planner is instructed to set `"fast"` for deterministic tasks, `null` for standard reasoning, and `"reasoning"` for deep analysis — but it can also be set to any custom role registered in the `ModelRegistry`. Model resolution happens **once per step** via `_resolve_agent()` immediately before that step's ReAct loop begins — all iterations within the step (tool selection, the ReAct loop) use the same resolved LLM; ContextGuard compaction uses the fast LLM. The model never changes mid-step.
+**단계별 재정의.** 각 `PlanStep`의 `model_hint` 필드는 해당 단계를 실행할 LLM을 제어합니다. `model_hint`가 `null`이면 실행기는 일반 모델을 사용합니다. `"fast"`이면 실행기는 모델 레지스트리를 통해 빠른 LLM을 사용합니다. `"reasoning"`이면 실행기는 추론 LLM을 사용합니다. 플래너는 결정론적 작업에는 `"fast"`, 일반적인 추론에는 `null`, 심층 분석에는 `"reasoning"`을 설정하도록 지시받지만, `ModelRegistry`에 등록된 사용자 지정 역할을 지정할 수도 있습니다. 모델 확인은 각 단계가 시작되기 직전 `_resolve_agent()`를 통해 **단계당 한 번** 수행됩니다. 해당 단계 내의 모든 반복(도구 선택 및 ReAct 루프)은 동일하게 확인된 LLM을 사용하며, ContextGuard의 압축에는 빠른 LLM이 사용됩니다. 단계 실행 중에 모델은 변경되지 않습니다.
 
-**Budget independence.** Each LLM role has an independent context budget, computed from its model configuration. DAG step execution uses the resolved step model's budget (general by default); planning and analysis calls use the smart LLM's budget. This is important because operators often pair a large-context model (128K+) for planning with different models for step execution. For details on how budgets are computed, see [Context Management — Budget Configuration](/architecture/context-management#layer-5--budget-configuration).
+**예산 독립성.** 각 LLM 역할은 해당 모델 구성에서 계산된 독립적인 컨텍스트 예산을 가집니다. DAG 단계 실행에는 확인된 단계 모델의 예산이 사용되며(기본값은 일반 모델), 계획 수립 및 분석 호출에는 스마트 LLM의 예산이 사용됩니다. 이는 운영자가 계획 수립에는 대규모 컨텍스트 모델(128K 이상)을 사용하고 단계 실행에는 다른 모델을 함께 사용하는 경우가 많기 때문에 중요합니다. 예산 계산 방식에 대한 자세한 내용은 [컨텍스트 관리 — 예산 구성](/architecture/context-management#layer-5--budget-configuration)을 참조하세요.

@@ -10,14 +10,14 @@ FIM One은 인스턴스 액세스 모델 뒤에 완전한 Stripe 청구 파이�
 소프트웨어 기본값은 **No subscriptions**입니다(`access_model = off`, `default_token_quota = 0`은 무제한을 의미). 새로운 설치 및 기존 셀프호스트는 여기서 시작합니다. 관리자가 Stripe 정책을 선택할 때까지 청구 UI가 표시되지 않습니다.
 </Note>
 
-## What you get
+## 제공되는 기능
 
-- **Three access postures**: no subscriptions, included + paid, or paid only
-- **Stripe-hosted Checkout** — users upgrade without your code ever touching card data
-- **Customer Portal** — users update payment methods, download invoices, cancel — all on Stripe's UI
-- **Webhook-driven lifecycle** — subscriptions provision and renew automatically; canceled paid users return to the included tier (or become unentitled in paid-only) at period end
-- **Quota enforcement** — token usage recorded in an append-only ledger and summed per period; mid-stream cutoff with a structured upgrade prompt
-- **Admin pages** for plan CRUD and subscription monitoring
+- **세 가지 접근 방식**: 구독 없음, 포함 요금제 + 유료, 또는 유료 전용
+- **Stripe-hosted Checkout** — 사용자는 카드 데이터가 코드에 전혀 닿지 않는 상태에서 업그레이드할 수 있습니다
+- **Customer Portal** — 사용자는 Stripe UI에서 결제 수단 업데이트, 청구서 다운로드, 구독 취소를 모두 수행할 수 있습니다
+- **Webhook 기반 수명 주기 관리** — 구독이 자동으로 프로비저닝되고 갱신됩니다. 유료 사용자가 취소하면 기간 종료 시 포함 요금제로 돌아가거나(유료 전용인 경우) 이용 권한이 없어집니다
+- **쿼터 적용** — token 사용량을 추가 전용 원장에 기록하고 기간별로 합산합니다. 스트리밍 중단 시 구조화된 업그레이드 프롬프트를 표시합니다
+- **관리자 페이지** — 요금제 CRUD 및 구독 모니터링 지원
 
 ## 전제 조건
 
@@ -147,45 +147,45 @@ Admin → System Settings → Billing에서 **Enable Stripe Billing** 스위치�
 
 이것은 사용자가 소비할 수 있는 것, 카운터가 언제 재설정되는지, 그리고 해결 체인이 어떻게 구성되는지를 결정하는 모든 숫자 규칙의 권위 있는 참고 자료입니다. 가격 책정을 변경하거나, 할당량을 조정하거나, 사용량 대시보드를 구축하거나, v2/v3 작업을 계획하기 전에 이것을 읽으세요. 아직 배포되지 않은 향후 규칙은 예약된 슬롯에 문서화되어 있으므로 기여자들이 새로운 로직이 어디에 연결되는지 알 수 있습니다.
 
-### Glossary
+### 용어집
 
-| Variable | Storage | Semantics | Range |
+| 변수 | 저장 범위 | 의미 | 범위 |
 |---|---|---|---|
-| `users.token_quota` | per-user (override) | Three-state override; see semantics below | `NULL`, `0`, or positive int |
-| `usage_ledger` | one row per turn, run or request and model | What was consumed, by whom. Append-only; "used" is the sum of a user's rows since their window began | rows are never updated or deleted |
-| `users.tokens_used_this_period` | per-user | Legacy column. Nothing adds to it and nothing reads it; "used" comes from `usage_ledger` | — |
-| `users.quota_reset_at` | per-user (anchor) | Mirrors `Subscription.current_period_end` for paid users | timestamp |
-| `users.plan_id` | per-user (FK) | Active plan | FK `billing_plans.id` |
-| `billing_plans.monthly_token_quota` | per-plan | Hard cap for users on this plan | non-negative int |
-| `system_settings.default_token_quota` | singleton | Defensive fallback when no plan applies | non-negative int |
-| `system_settings.default_plan_id` | singleton | Free-plan pointer for new/unassigned users | FK or `NULL` |
-| `system_settings.billing_enabled` | singleton | Master switch — gates step 2 of the chain | boolean |
+| `users.token_quota` | 사용자별(재정의) | 세 가지 상태의 재정의. 아래 의미 참고 | `NULL`, `0` 또는 양의 정수 |
+| `usage_ledger` | 턴, 실행 또는 요청과 모델마다 한 행 | 누가 무엇을 소비했는지 기록. 추가 전용이며, "사용량"은 해당 기간이 시작된 이후 사용자의 행을 합산한 값 | 행은 업데이트되거나 삭제되지 않음 |
+| `users.tokens_used_this_period` | 사용자별 | 레거시 열. 이 열에 값을 추가하는 곳도, 읽는 곳도 없음. "사용량"은 `usage_ledger`에서 가져옴 | — |
+| `users.quota_reset_at` | 사용자별(기준점) | 유료 사용자의 경우 `Subscription.current_period_end`를 반영 | 타임스탬프 |
+| `users.plan_id` | 사용자별(FK) | 활성 플랜 | FK `billing_plans.id` |
+| `billing_plans.monthly_token_quota` | 플랜별 | 이 플랜을 사용하는 사용자에게 적용되는 상한 | 음이 아닌 정수 |
+| `system_settings.default_token_quota` | 단일 값 | 적용되는 플랜이 없을 때의 방어적 대체값 | 음이 아닌 정수 |
+| `system_settings.default_plan_id` | 단일 값 | 신규 사용자 또는 미할당 사용자를 위한 무료 플랜 포인터 | FK 또는 `NULL` |
+| `system_settings.billing_enabled` | 단일 값 | 마스터 스위치 — 체인의 2단계를 제어 | 부울 |
 
-### What counts as a token
+### token으로 집계되는 항목
 
-Token consumption is metered in the model client, from the provider's `usage` object on every call, and written to the **usage ledger** (`usage_ledger`): an append-only table with one row per turn, run or request and model. A user's "used" is the sum of their ledger rows since their window began. The quota check, the Usage card in Settings, Admin → Users and the user export all read that sum. The token figures of the platform statistics (Admin → Overview, Analytics, the metrics API) and of each user's dashboard are read from the same ledger, by the time the usage was recorded; the evaluation center's tokens consumed is the one figure still summed from the evaluation runs.
+token 사용량은 모델 클라이언트에서 매 호출마다 provider의 `usage` 객체를 기준으로 측정되며, **사용량 원장**(`usage_ledger`)에 기록됩니다. 사용량 원장은 턴, 실행 또는 요청과 모델마다 한 행을 갖는 추가 전용 테이블입니다. 사용자의 "사용량"은 해당 window가 시작된 이후 원장 행을 합산한 값입니다. quota 확인, Settings의 Usage 카드, Admin → Users 및 사용자 내보내기는 모두 이 합계를 읽습니다. 플랫폼 통계(Admin → Overview, Analytics, metrics API)와 각 사용자의 대시보드에 표시되는 token 수치는 사용량이 기록된 시점에 동일한 원장에서 읽습니다. 단, evaluation center의 tokens consumed는 여전히 evaluation 실행에서 합산된 수치입니다.
 
-- **Counted**: prompt tokens + completion tokens of every model call made on the user's account (the provider's own `total_tokens` when it reports one)
-- **Counted**: every model call of a chat turn, not only the answer: the agent's tool rounds, routing in Auto mode, domain classification, step titles, context compaction, follow-up suggestions, the conversation title, and the calls of an agent the turn delegated to with `call_agent`
-- **Counted**: a turn that was stopped or abandoned and a turn that failed, for what they consumed up to that point. When the provider sends no usage for a call (a stream cut short, or a provider that reports none), the call is estimated and its row is marked `estimated`. The estimate counts the messages sent, the tool calls in their history, the tool definitions sent with the call, a fixed 1,100 tokens per image, and the text, reasoning and tool-call arguments that had come back, and is rounded up. Against OpenAI's `o200k_base` tokenizer it comes within about 10% on a tool-heavy agent call, and between 0.8 and 1.5 times the real count on English, Chinese, Japanese, Korean, Russian, Greek, Arabic, Hebrew, Thai and Hindi text, code, JSON, emoji, base64, hex, random identifiers and whitespace
-- **Counted**: a chat request sent without a `conversation_id`
-- **Counted**: workflow runs, against whoever ran them; a run started by a trigger key or a schedule counts against the workflow's author. Single-step tests count too
-- **Counted**: the model-backed helper endpoints (AI-assisted agent and connector create and refine, connector action generation, database chat and schema annotation, knowledge-base chat), evaluation runs (the agent and the grader), and the vision model reading images and scanned pages while a document is added to a knowledge base
-- **Over quota or without a plan**: adding a document to a knowledge base is not refused, but the document is read without the vision model (text only: no reading of images or scanned pages), the server logs it, and the document shows a warning with the reason; retrying the document once the quota allows reads it with the vision model
-- **Not counted**: embedding, reranking and image generation requests
-- **Counted**: a model call that had been sent but had returned nothing yet when its turn was stopped or abandoned (a call still waiting for its response, a stream before its first chunk, or a tool-call round whose arguments the model was still writing). The provider bills what it was sent, so the prompt is recorded, estimated, plus any tool-call arguments already received; the row is marked `estimated`. The client cannot tell whether the request had reached the provider: a turn stopped while the call is still connecting is counted the same way, though the provider received nothing. During a provider outage, a user who presses Stop is therefore charged the prompt, and one who waits for the error is not
-- **Not counted**: requests that fail before reaching the provider (auth error, rate-limit pre-check, a call still waiting for the local rate limiter), and a call the provider refused or that broke on an error before its first chunk
-- **Cached input**: counted at full price (no provider cache discount is applied). The ledger records cache-read and cache-creation tokens per row for later use.
+- **집계됨**: 사용자 계정에서 이루어진 모든 모델 호출의 prompt token + completion token(provider가 `total_tokens`를 보고하는 경우에는 해당 값)
+- **집계됨**: chat 턴의 모든 모델 호출. 답변만이 아니라 agent의 도구 라운드, Auto 모드의 라우팅, 도메인 분류, 단계 제목, context compaction, 후속 제안, 대화 제목, 그리고 `call_agent`로 해당 턴이 위임한 agent의 호출까지 포함
+- **집계됨**: 중지되거나 중단된 턴과 실패한 턴에서 그 시점까지 소비된 사용량. provider가 호출에 대한 사용량을 보내지 않는 경우(stream이 조기에 끊기거나 사용량을 보고하지 않는 provider), 호출을 추정하고 해당 행을 `estimated`로 표시합니다. 추정값에는 전송된 메시지, 메시지 기록에 포함된 도구 호출, 호출과 함께 전송된 도구 정의, 이미지당 고정 1,100 token, 그리고 수신된 텍스트, reasoning 및 도구 호출 인수가 포함되며, 올림 처리됩니다. OpenAI의 `o200k_base` tokenizer를 기준으로 도구를 많이 사용하는 agent 호출에서는 실제 값의 약 10% 이내이며, 영어, 중국어, 일본어, 한국어, 러시아어, 그리스어, 아랍어, 히브리어, 태국어 및 힌디어 텍스트, 코드, JSON, emoji, base64, hex, 임의 식별자와 공백에서는 실제 수치의 0.8~1.5배 범위입니다
+- **집계됨**: `conversation_id` 없이 전송된 chat 요청
+- **집계됨**: 실행한 사용자를 기준으로 하는 workflow 실행. trigger key 또는 schedule로 시작된 실행은 workflow 작성자의 사용량에 포함됩니다. 단일 단계 테스트도 포함됩니다
+- **집계됨**: 모델을 사용하는 helper endpoint(AI-assisted agent 및 connector 생성과 개선, connector action 생성, database chat 및 schema annotation, knowledge-base chat), evaluation 실행(agent 및 grader), 그리고 문서를 knowledge base에 추가하는 동안 이미지를 읽는 vision model
+- **quota 초과 또는 plan 없음**: knowledge base에 문서를 추가하는 작업 자체는 거부되지 않지만, 문서는 vision model 없이 읽힙니다(텍스트만 처리되며 이미지나 스캔 페이지는 읽지 않음). 서버는 이를 로그에 기록하고 문서에는 사유와 함께 경고를 표시합니다. quota가 허용된 후 문서를 다시 처리하면 vision model을 사용해 읽습니다
+- **집계되지 않음**: embedding, reranking 및 image generation 요청
+- **집계됨**: 전송되었지만 턴이 중지되거나 중단될 때 아직 아무것도 반환하지 않은 모델 호출(응답을 기다리는 호출, 첫 번째 chunk가 도착하기 전의 stream, 또는 모델이 인수를 아직 작성 중인 도구 호출 라운드). provider는 전송된 내용을 청구하므로 prompt가 기록되고 추정되며, 이미 수신한 도구 호출 인수가 더해집니다. 해당 행은 `estimated`로 표시됩니다. 클라이언트는 요청이 provider에 도달했는지 알 수 없습니다. 호출이 아직 연결 중일 때 턴이 중지되어 provider가 아무것도 받지 못한 경우에도 동일하게 집계됩니다. 따라서 provider 장애 중 Stop을 누른 사용자는 prompt에 대해 청구되고, 오류를 기다린 사용자는 청구되지 않습니다
+- **집계되지 않음**: provider에 도달하기 전에 실패한 요청(auth error, rate-limit 사전 확인, 로컬 rate limiter에서 아직 대기 중인 호출) 및 provider가 거부했거나 첫 번째 chunk 전에 오류로 중단된 호출
+- **캐시된 입력**: 전체 가격으로 집계됩니다(provider 캐시 할인은 적용되지 않음). 원장에는 추후 사용할 수 있도록 각 행의 cache-read 및 cache-creation token이 기록됩니다.
 
-**Usage never goes down within a window.** Deleting a conversation, a workflow run or a workflow, the retention clean-up of old runs, and deleting an agent leave "used" where it was: the ledger row has no link to what it was recorded for. Usage belongs to the window in which it was recorded, so a turn in a conversation created months ago counts in the current window.
+**window 내에서 사용량은 절대 줄어들지 않습니다.** 대화, workflow 실행 또는 workflow를 삭제하거나, 오래된 실행을 보존 기간 정리하거나, agent를 삭제해도 "사용량"은 그대로 유지됩니다. 원장 행에는 해당 행이 무엇에 대해 기록되었는지 가리키는 링크가 없기 때문입니다. 사용량은 기록된 window에 귀속되므로, 몇 달 전에 생성된 대화의 턴도 현재 window에 포함됩니다.
 
-Where each row comes from is on the row: `source_type` (`conversation`, `workflow_run`, `eval_run` or `endpoint`) with the id, `entry` (`chat`, `dag`, `auto`, `background`, a run mode such as `trigger` or `schedule`, `ai_assist.*`, `kb_chat`, `db_chat`, `kb_ingest`, `eval`), the model, and the organization of the agent, workflow, connector or knowledge base it ran through. `conversations.total_tokens` and `workflow_runs.total_tokens` are still kept as "what this conversation / this run reported" and can be lower than the ledger, which also holds interrupted turns, delegated agents and the streamed answer.
+각 행의 출처는 해당 행에 기록됩니다. `source_type`(`conversation`, `workflow_run`, `eval_run` 또는 `endpoint`)와 id, `entry`(`chat`, `dag`, `auto`, `background`, `trigger` 또는 `schedule`과 같은 실행 모드, `ai_assist.*`, `kb_chat`, `db_chat`, `kb_ingest`, `eval`), 모델, 그리고 해당 agent, workflow, connector 또는 knowledge base가 속한 organization이 포함됩니다. `conversations.total_tokens`와 `workflow_runs.total_tokens`는 여전히 "이 대화 / 이 실행이 보고한 값"으로 유지되며, 원장보다 낮을 수 있습니다. 원장에는 중단된 턴, 위임된 agent 및 스트리밍된 답변도 포함되기 때문입니다.
 
-Rows are written when a turn, run or request ends, however it ends; a long one is also written as it goes, at most every 30 seconds. If the server process is killed, what its in-flight turns consumed in the last 30 seconds at most is not recorded. A write that fails is retried once and then logged at ERROR with the user and the numbers (`Usage not recorded`), and the turn is not failed for it.
+행은 턴, 실행 또는 요청이 어떤 방식으로 종료되든 종료될 때 기록됩니다. 단, 긴 작업은 진행 중에도 최대 30초마다 한 번씩 기록됩니다. 서버 프로세스가 강제 종료되면, 최대 최근 30초 동안 실행 중이던 턴이 소비한 사용량은 기록되지 않습니다. 기록에 실패하면 한 번 재시도한 다음 사용자와 수치(`Usage not recorded`)를 포함해 ERROR로 로그에 남기며, 이 때문에 턴 자체를 실패 처리하지는 않습니다.
 
-**Upgrading to the release that adds the ledger.** The migration carries every conversation's and run's `total_tokens` into the ledger, so each user's "used" is the same before and after. It then compares the result per user with the source tables once. If an instance of the previous release is still serving and changed a total while the migration ran, each user that differs is carried over again and compared in a single transaction (one snapshot on PostgreSQL), so a writer that keeps running does not stop the migration from finishing. The migration fails only if a user's carry-over does not match the sources it read, which points to a fault, not to a running writer; it resumes where it was when run again. What an old instance writes after that has no ledger row: for a user who was carried over again, what was committed after their carry-over began; for everyone else, what was committed after the comparison, and everything written once the migration has finished. Once the last old instance has stopped, run the top-up command described in the next paragraph.
+**원장을 추가하는 release로 업그레이드하는 경우.** migration은 모든 대화와 실행의 `total_tokens`를 원장으로 옮기므로 각 사용자의 "사용량"은 전후로 동일합니다. 그런 다음 사용자별 결과를 source table과 한 번 비교합니다. 이전 release의 instance가 여전히 요청을 처리하면서 migration 실행 중 total을 변경한 경우, 값이 다른 각 사용자는 다시 이관하고 단일 transaction(PostgreSQL에서는 하나의 snapshot)에서 비교합니다. 따라서 계속 실행 중인 writer가 migration 완료를 막지 않습니다. migration은 사용자의 이관 결과가 읽어 온 source와 일치하지 않을 때만 실패합니다. 이는 실행 중인 writer가 아니라 오류를 의미하며, 다시 실행하면 중단된 지점부터 재개합니다. 이후 이전 instance가 기록하는 내용에는 원장 행이 없습니다. 다시 이관된 사용자의 경우에는 이관이 시작된 후 commit된 내용이, 나머지 사용자의 경우에는 비교 후 commit된 내용이 원장에 없으며, migration 완료 후 기록된 내용도 모두 없습니다. 마지막 이전 instance가 중지되면 다음 단락에 설명된 top-up 명령을 실행합니다.
 
-**After rolling back and upgrading again.** A release older than the ledger keeps adding to `conversations.total_tokens` and `workflow_runs.total_tokens` without writing ledger rows. If you roll back to one and later upgrade again, run `python -m fim_one.core.usage.topup` (with the application's `DATABASE_URL`) to see what the ledger is missing, and again with `--apply` to record it: one `adjustment` row per conversation or run whose ledger rows add up to less than its total. It only adds rows, and a second run finds nothing left. The added usage counts in the window in which the command is run. Run it with the application stopped: against a live one it can count a turn twice whose conversation total was saved a moment before its ledger rows. It compares sums per conversation or run, so where the ledger already holds usage the total never reported (an interrupted turn, a delegated agent), that much of a gap is not recovered: a conversation reporting 180 whose rows add up to 170, 20 of them a delegated agent's, is missing 30 and gets 10.
+**롤백 후 다시 업그레이드하는 경우.** ledger보다 오래된 release는 원장 행을 기록하지 않고 `conversations.total_tokens`와 `workflow_runs.total_tokens`를 계속 증가시킵니다. 해당 release로 롤백한 후 나중에 다시 업그레이드하는 경우, 애플리케이션의 `DATABASE_URL`을 사용해 `python -m fim_one.core.usage.topup`을 실행하여 원장에 누락된 내용을 확인하고, 다시 `--apply`와 함께 실행하여 기록합니다. 이 명령은 원장 행의 합계가 total보다 작은 각 대화 또는 실행마다 `adjustment` 행 하나를 추가합니다. 행만 추가하므로 두 번째 실행에서는 남은 항목을 찾지 못합니다. 추가된 사용량은 명령을 실행한 window에 집계됩니다. 애플리케이션을 중지한 상태에서 실행해야 합니다. 실행 중인 애플리케이션을 대상으로 하면, 대화 total이 원장 행보다 잠시 먼저 저장된 턴이 두 번 집계될 수 있습니다. 이 명령은 대화 또는 실행별 합계를 비교하므로, 원장에 이미 사용량이 기록되어 있지만 total에는 보고되지 않은 사용량(중단된 턴, 위임된 agent)은 복구되지 않습니다. 예를 들어 대화가 180을 보고하고 그 행의 합계가 170이며 그중 20이 위임된 agent의 사용량이라면, 누락된 값은 30으로 계산되지만 10만 추가됩니다.
 
 ### 3단계 오버라이드 의미론
 
@@ -213,21 +213,21 @@ Rows are written when a turn, run or request ends, however it ends; a long one i
 
 4단계는 **구독 없음**에 대한 인스턴스 전체 상한입니다. **유료만** 설정에서는 `default_token_quota`가 0이더라도 요금제가 없는 사용자는 권한이 없습니다(채팅이 402를 반환).
 
-### Period reset
+### 기간 재설정
 
-- "Used" is not a counter that is reset: it is the sum of the user's ledger rows from the start of their current window. A new window starts with nothing in it.
-- For paid users the window is the subscription period: it starts on the monthly anniversary of the subscription and ends at `Subscription.current_period_end` (mirrored on `users.quota_reset_at`), which the `invoice.payment_succeeded` webhook advances on each renewal.
-- For users without a Stripe subscription the window is the calendar month (UTC).
-- Plan changes mid-period **do not** start a new window, only renewals do. This prevents quota-cycling exploits ("subscribe → use Pro quota → cancel → subscribe again").
+- "Used"는 재설정되는 카운터가 아닙니다. 현재 윈도우가 시작된 시점부터 사용자의 원장 행을 합산한 값입니다. 새 윈도우는 아무 항목도 없는 상태로 시작합니다.
+- 유료 사용자의 경우 윈도우는 구독 기간입니다. 구독의 월간 갱신일에 시작하여 `Subscription.current_period_end`에 종료됩니다(`users.quota_reset_at`에 반영됨). `invoice.payment_succeeded` 웹훅이 갱신될 때마다 이 값이 갱신됩니다.
+- Stripe 구독이 없는 사용자의 경우 윈도우는 UTC 기준 달력상의 한 달입니다.
+- 기간 중 플랜 변경은 **새 윈도우를 시작하지 않으며**, 갱신 시에만 새 윈도우가 시작됩니다. 이를 통해 쿼터 순환 악용("구독 → Pro 쿼터 사용 → 취소 → 다시 구독")을 방지합니다.
 
-### Mid-stream enforcement
+### 스트림 중 집행
 
-- Pre-flight check at chat-call entry: cheapest path, blocks requests the user can't afford to start.
-- While an answer streams, the turn compares what the user had used when it started, plus what the turn itself has consumed so far (the calls that have finished, and an estimate of the answer being written), with the cap, about every 200 characters. No database query is made for this. Crossing the cap closes the stream with a **structured terminator frame**, not a network error. Usage from the same user's other tabs during the turn is seen by the next turn's pre-flight check.
-- The frontend interprets the terminator and surfaces `<QuotaExceededDialog>` with a deep link to `/settings?tab=billing`.
-- An evaluation run and a workflow batch are admitted once, and checked again the same way before each case or item starts: what the user had used when the run or batch started plus what it has consumed since (for an evaluation, its own meter; for a batch, the totals of the items that have finished). Once the cap is reached no further case or item starts; those under way finish. The evaluation run ends `failed` with `token_quota_exceeded` and the number of cases not run in its error; each batch item not started is `failed` with `token_quota_exceeded`. A single workflow run is checked only when it starts (and when it continues after waiting for a decision).
-- A request made when the quota is already used up is refused before any stream starts: HTTP `429` with `error_code` `token_quota_exceeded`. Under **Paid only**, a user with no plan gets HTTP `402` with `error_code` `subscription_required`.
-- The same pre-flight check guards the other endpoints that call a model: AI-assisted agent and connector create and refine, connector action generation, database chat and schema annotation, knowledge-base chat, starting an eval run, and every way of starting a workflow. What they consume counts against the quota like a chat turn does.
+- 채팅 호출 진입 시 사전 검사: 가장 비용이 적은 경로로, 사용자가 시작할 여유가 없는 요청을 차단합니다.
+- 답변이 스트리밍되는 동안 각 턴은 사용자가 시작 시점까지 사용한 양에 해당 턴 자체가 지금까지 소비한 양(완료된 호출과 작성 중인 답변의 추정치)을 더해 한도와 비교하며, 약 200자마다 확인합니다. 이를 위해 데이터베이스를 조회하지 않습니다. 한도를 초과하면 네트워크 오류가 아니라 **구조화된 종료자 프레임** 으로 스트림을 닫습니다. 해당 턴 동안 같은 사용자의 다른 탭에서 발생한 사용량은 다음 턴의 사전 검사에서 반영됩니다.
+- 프런트엔드는 종료자 프레임을 해석하고 `/settings?tab=billing`로 연결되는 `<QuotaExceededDialog>`를 표시합니다.
+- 평가 실행과 워크플로 일괄 처리는 한 번 승인된 후, 각 케이스나 항목이 시작되기 전에 동일한 방식으로 다시 확인됩니다. 즉, 실행 또는 일괄 처리가 시작될 때 사용자가 이미 사용한 양에 그 이후 소비된 양(평가의 경우 자체 미터, 일괄 처리의 경우 완료된 항목의 합계)을 더해 확인합니다. 한도에 도달하면 더 이상 케이스나 항목을 시작하지 않으며, 이미 진행 중인 작업은 완료됩니다. 평가 실행은 `token_quota_exceeded`와 실행되지 않은 케이스 수를 오류에 포함하여 `failed` 상태로 종료되고, 시작되지 않은 각 일괄 처리 항목은 `token_quota_exceeded`와 함께 `failed` 상태가 됩니다. 단일 워크플로 실행은 시작할 때와 의사 결정을 기다린 후 계속될 때만 확인합니다.
+- quota를 이미 모두 사용한 상태에서 요청하면 스트림이 시작되기 전에 거부됩니다. 이때 `error_code`가 `token_quota_exceeded`인 HTTP `429`가 반환됩니다. **Paid only** 사용자의 경우 플랜이 없으면 `error_code`가 `subscription_required`인 HTTP `402`가 반환됩니다.
+- 동일한 사전 검사가 모델을 호출하는 다른 엔드포인트에도 적용됩니다. 여기에는 AI 지원 에이전트 및 커넥터 생성과 개선, 커넥터 액션 생성, 데이터베이스 채팅 및 스키마 주석 추가, 지식 베이스 채팅, 평가 실행 시작, 모든 워크플로 시작 방식이 포함됩니다. 이러한 작업에서 소비되는 양도 채팅 턴과 마찬가지로 quota에 포함됩니다.
 
 ### 청구 비활성화 폴백
 

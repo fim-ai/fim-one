@@ -14,19 +14,19 @@ LLMには有限のコンテキストウィンドウがあります。128Kトー�
 
 FIM Oneはこれを5層の多層防御アーキテクチャで解決します。各層は問題の異なるスケールに対処し、きれいに構成されます — 単一の層が完璧である必要はありません。次の層がそれが見落とすものをキャッチするからです。
 
-## Five layers of defense
+## 5つの防御レイヤー
 
-Context management is not a single mechanism. It is a stack, where each layer handles a specific concern at a specific granularity:
+コンテキスト管理は単一のメカニズムではありません。これはスタック構造になっており、各レイヤーが特定の粒度で特定の問題を処理します。
 
-| Layer | Component | What it does | When it acts |
+| レイヤー | コンポーネント | 処理内容 | 動作タイミング |
 |-------|-----------|-------------|-------------|
-| **5** | Budget Configuration | Computes usable input token budget from model specs | At startup / per-request |
-| **4** | DbMemory | Loads persisted history, compacts on load | Once per request |
-| **3** | ContextGuard | Per-iteration budget enforcement | Every ReAct iteration |
-| **2** | CompactUtils | Token estimation, smart truncation, LLM compaction | Called by layers 3 and 4 |
-| **1** | Memory Implementations | Abstract interface + concrete strategies | Framework-level |
+| **5** | Budget Configuration | モデル仕様から使用可能な入力トークン予算を計算 | 起動時 / リクエストごと |
+| **4** | DbMemory | 永続化された履歴を読み込み、読み込み時に圧縮 | リクエストごとに1回 |
+| **3** | ContextGuard | イテレーションごとの予算を適用 | ReActの各イテレーション |
+| **2** | CompactUtils | トークン推定、スマートな切り詰め、LLMによる圧縮 | レイヤー3および4から呼び出し |
+| **1** | Memory Implementations | 抽象インターフェースと具象的な戦略 | フレームワークレベル |
 
-The layers are numbered bottom-up because higher layers depend on lower ones. Layer 5 sets the budget. Layer 4 does the initial load-time compaction. Layer 3 enforces the budget on every iteration. Layers 2 and 1 provide the primitives that layers 3 and 4 use.
+上位のレイヤーは下位のレイヤーに依存するため、レイヤーには下から上へ番号が付けられています。レイヤー5が予算を設定します。レイヤー4が読み込み時に初期圧縮を行います。レイヤー3が各イテレーションで予算を適用します。レイヤー2と1は、レイヤー3と4が使用する基本機能を提供します。
 
 ```mermaid
 flowchart TD
@@ -43,102 +43,102 @@ flowchart TD
     L4 -.->|"implements"| L1
 ```
 
-### Layer 5 — Budget Configuration
+### レイヤー 5 — 予算設定
 
-The budget is computed from two values of the model in use:
+予算は、使用中のモデルの次の 2 つの値から計算されます。
 
 ```
 usable_input_tokens = (context_size - max_output_tokens) × 0.92
 ```
 
-With defaults: `(128,000 - 64,000) × 0.92 = 58,880 tokens`. The 8% margin absorbs the error of heuristic token estimation, so compaction triggers before the provider's hard limit.
+デフォルトでは、`(128,000 - 64,000) × 0.92 = 58,880 tokens` です。8% のマージンによってヒューリスティックなトークン推定の誤差を吸収し、プロバイダーのハードリミットに達する前に圧縮が開始されます。
 
-No static system prompt reserve is subtracted. The system prompt (agent instructions, tool descriptions, formatting overhead) is included in the message list that ContextGuard estimates dynamically — subtracting a fixed reserve on top would double-count it and waste budget. A typical system prompt consumes 3K-5K tokens; agents with many tools or long instructions may use more. ContextGuard accounts for the actual size automatically.
+静的なシステムプロンプト用の予約分は差し引かれません。システムプロンプト（エージェントの指示、ツールの説明、フォーマットに伴うオーバーヘッド）は、ContextGuard が動的に推定するメッセージリストに含まれています。その上で固定の予約分を差し引くと二重にカウントされ、予算を無駄に消費することになります。一般的なシステムプロンプトは 3K〜5K トークンを消費しますが、多数のツールや長い指示を持つエージェントでは、さらに多く使用する場合があります。ContextGuard は実際のサイズを自動的に考慮します。
 
-The values come from the models a chat turn resolved: the agent's own model and fast model when it sets them, otherwise the active model group, otherwise the system default. Each resolved model reports its own `context_size` and `max_output_tokens`, so two agents on different models get different budgets in the same deployment.
+値は、チャットターンで解決されたモデルから取得されます。エージェントが独自のモデルと高速モデルを設定している場合はそれらを使用し、設定していない場合はアクティブなモデルグループ、さらにそれがない場合はシステムのデフォルトを使用します。解決された各モデルは独自の `context_size` と `max_output_tokens` を報告するため、異なるモデルを使用する 2 つのエージェントは、同じデプロイメント内でも異なる予算を持つことになります。
 
-A model with no context size configured (the field left empty in its model configuration) falls back to the system budget for its role, resolved in priority order:
+コンテキストサイズが設定されていないモデル（モデル設定でこのフィールドが空のままになっている場合）は、次の優先順位で解決された、その役割のシステム予算にフォールバックします。
 
-1. **System ModelConfig for the role** — `context_size` and `max_output_tokens` of the system `general` or `fast` model set by the admin.
-2. **Environment variables** — `LLM_CONTEXT_SIZE` / `FAST_LLM_CONTEXT_SIZE` and `LLM_MAX_OUTPUT_TOKENS`.
-3. **Hardcoded defaults** — 128K context, 64K output.
+1. **その役割の System ModelConfig** — 管理者が設定したシステムの `general` または `fast` モデルの `context_size` と `max_output_tokens`。
+2. **環境変数** — `LLM_CONTEXT_SIZE` / `FAST_LLM_CONTEXT_SIZE` および `LLM_MAX_OUTPUT_TOKENS`。
+3. **ハードコードされたデフォルト** — コンテキスト 128K、出力 64K。
 
-The main LLM and fast LLM have independent budgets, and which one applies depends on who reads the message list:
+メイン LLM と高速 LLM にはそれぞれ独立した予算があり、どちらが適用されるかは、メッセージリストを読み取るモデルによって決まります。
 
-- **ReAct mode** sends one message list to both models: the fast model decides tool calls, the main model writes the final answer (and the fast model stands in when the main model is unavailable). The list is budgeted against the **smaller** of the two budgets, so any mix of windows stays within both. When a legal, medical or similar domain query escalates the turn to the reasoning model, that model's window replaces the main model's in the comparison.
-- **DAG mode** budgets history loading and planning against the main model, and each step against the model that runs it (the general model by default, or the one the step's `model_hint` selects).
+- **ReAct モード**では、両方のモデルに 1 つのメッセージリストを送信します。高速モデルがツール呼び出しを決定し、メインモデルが最終回答を作成します（メインモデルを利用できない場合は、高速モデルが代わりに処理します）。メッセージリストは 2 つの予算のうち**小さい方**を基準に予算化されるため、どのようなウィンドウの組み合わせでも両方の範囲内に収まります。法律、医療、その他これに類する分野のクエリによってターンが推論モデルにエスカレーションされた場合は、比較においてメインモデルのウィンドウではなく、そのモデルのウィンドウが使用されます。
+- **DAG モード**では、履歴の読み込みと計画はメインモデルを基準に予算化され、各ステップはそのステップを実行するモデルを基準に予算化されます（デフォルトでは汎用モデル、またはステップの `model_hint` が選択したモデル）。
 
-At startup the backend logs a warning when the system fast model's window is smaller than the general model's budget: nothing overflows, but conversations compact earlier than the general model alone would need.
+起動時に、システムの高速モデルのウィンドウが汎用モデルの予算より小さい場合、バックエンドは警告をログに記録します。オーバーフローが発生することはありませんが、汎用モデルだけを使用する場合よりも早く会話が圧縮されます。
 
-A floor of 4,000 tokens is enforced — if misconfigured values would produce a smaller budget, the system clamps to 4K rather than failing silently. One misconfiguration is handled before the floor: when the output reserve is as large as the window itself (a small model whose max output tokens was left at the 64K default), half the window is reserved instead. Set the model's max output tokens to get an exact budget.
+最低 4,000 トークンの下限が適用されます。設定ミスによって予算がこれより小さくなる場合、システムは暗黙的に失敗するのではなく、予算を 4K に切り上げます。下限を適用する前に処理される設定ミスが 1 つあります。出力予約がウィンドウ自体と同じ大きさの場合（小規模なモデルで、最大出力トークン数がデフォルトの 64K のままになっている場合）、代わりにウィンドウの半分が予約されます。正確な予算を設定するには、モデルの最大出力トークン数を設定してください。
 
-### Layer 4 — DbMemory
+### レイヤー 4 — DbMemory
 
-`DbMemory` is the production memory implementation. It loads persisted conversation history from the database and compacts it to fit the token budget before the agent sees it.
+`DbMemory` は本番環境向けのメモリ実装です。データベースに保存された会話履歴を読み込み、エージェントが参照する前にトークン予算に収まるよう圧縮します。
 
-The design is **read-only by intention**. Persistence is handled by `chat.py` — the API layer that owns the full message lifecycle (including metadata, usage tracking, and image attachments). `DbMemory` does not persist conversation turns: its `add_message()` and `clear()` methods are no-ops, and its only write is a synthetic `tool` result row for a tool call left dangling by an interrupted turn. This separation prevents double-writes and keeps the persistence logic in one place.
+この設計は、意図的に**読み取り専用**となっています。永続化は、メッセージのライフサイクル全体（メタデータ、使用量の追跡、画像添付ファイルを含む）を管理する API レイヤーの `chat.py` が担当します。`DbMemory` は会話ターンを永続化しません。`add_message()` と `clear()` メソッドは何も行わず、唯一の書き込みは、中断されたターンによって未完了のまま残されたツール呼び出しに対する合成 `tool` 結果行です。この分離により二重書き込みを防ぎ、永続化ロジックを一箇所に集約できます。
 
-On load, `DbMemory`:
+読み込み時に、`DbMemory` は次の処理を行います。
 
-1. Queries all `user`, `assistant` and `tool` messages for the conversation, ordered by creation time.
-2. Drops the trailing user message (the current query, which the agent will re-append).
-3. Reconstructs image attachments — user messages that included images store metadata (`file_id`, `mime_type`) in the database, and `DbMemory` rebuilds the base64 data-URLs from disk so the LLM can "see" images from earlier turns.
-4. Compacts: if a `compact_llm` was provided, uses `CompactUtils.llm_compact()`. Otherwise, falls back to `CompactUtils.smart_truncate()`. The whole stored conversation is the input here, so this is where the history most often exceeds the summarising model's window; it is then summarised in parts (see [Chunked compaction input](#chunked-compaction-input)).
+1. 会話内のすべての `user`、`assistant`、`tool` メッセージを、作成時刻順にクエリします。
+2. 末尾の user メッセージ（現在のクエリであり、エージェントが再度追加するもの）を削除します。
+3. 画像添付ファイルを再構築します。画像を含む user メッセージは、メタデータ（`file_id`、`mime_type`）をデータベースに保存しています。`DbMemory` はディスクから base64 データ URL を再構築するため、LLM は以前のターンの画像を「見る」ことができます。
+4. 圧縮します。`compact_llm` が指定されている場合は `CompactUtils.llm_compact()` を使用し、それ以外の場合は `CompactUtils.smart_truncate()` にフォールバックします。ここでは保存されている会話全体が入力となるため、履歴が要約モデルのウィンドウを超えることが最も多い箇所です。その場合は、会話を複数の部分に分けて要約します（[チャンク化された圧縮入力](#chunked-compaction-input) を参照）。
 
-After compaction, `DbMemory` sets tracking flags (`was_compacted`, `_original_count`, `_compacted_count`) that the SSE layer uses to emit a `compact` event to the frontend.
+圧縮後、`DbMemory` は追跡フラグ（`was_compacted`、`_original_count`、`_compacted_count`）を設定します。SSE レイヤーはこれらを使用して、フロントエンドに `compact` イベントを送信します。
 
 ### Layer 3 — ContextGuard
 
-`ContextGuard` is the per-iteration budget enforcer. It is called at the top of every ReAct iteration — both in standalone ReAct mode and inside each DAG step's agent. This is the last line of defense before the messages hit the LLM API.
+`ContextGuard` は、イテレーションごとの予算を適用する仕組みです。スタンドアロンの ReAct モードでも、各 DAG ステップ内のエージェントでも、すべての ReAct イテレーションの冒頭で呼び出されます。これは、メッセージが LLM API に到達する前の最後の防衛線です。
 
-The enforcement follows a three-step process:
+適用処理は、次の 3 つのステップで行われます。
 
-1. **Truncate oversized individual messages.** Any single message exceeding 50K characters is hard-truncated with a `[Truncated]` suffix. This catches runaway tool outputs — a web scrape that returns an entire webpage, a file read that dumps a large dataset.
+1. **サイズ超過した個々のメッセージを切り詰める。** 50K 文字を超えるメッセージは、`[Truncated]` サフィックスを付けて強制的に切り詰めます。これにより、Web スクレイピングで Web ページ全体が返された場合や、大規模なデータセットをファイル読み取りでダンプした場合など、暴走したツール出力を検出できます。
 
-2. **Estimate total tokens.** If the total fits within budget, return immediately. Most iterations pass here — compaction is the exception, not the norm.
+2. **合計トークン数を推定する。** 合計が予算内に収まっていれば、すぐに返します。ほとんどのイテレーションはここを通過します。コンパクションが必要になるケースは例外であり、通常の動作ではありません。
 
-3. **Compact if over budget.** If a `compact_llm` is available, use LLM-powered compaction with a hint-specific prompt. Otherwise, fall back to `smart_truncate`.
+3. **予算を超えている場合はコンパクションする。** `compact_llm` が利用可能であれば、ヒントに応じたプロンプトを使って LLM ベースのコンパクションを実行します。それ以外の場合は、`smart_truncate` にフォールバックします。
 
-The **hint system** is what makes ContextGuard context-aware rather than one-size-fits-all. Different situations need different compaction strategies:
+**ヒントシステム** によって、ContextGuard は一律の処理ではなく、コンテキストを認識した処理を行えます。状況ごとに、適したコンパクション戦略が異なります。
 
-| Hint | Used by | Preserves | Drops |
+| ヒント | 使用箇所 | 保持する内容 | 破棄する内容 |
 |------|---------|-----------|-------|
-| `react_iteration` | ReAct agent loop | Recent reasoning chain, current goal, critical data | Old redundant steps, failed retries, verbose tool outputs |
-| `planner_input` | DAG enriched query | User intent evolution, key decisions, constraints | Dialogue details, greetings, tool call mechanics |
-| `step_dependency` | Defined, no caller today | Key data, numbers, conclusions | Reasoning process, failed attempts, verbose formatting |
-| `general` | Default fallback | Key facts, decisions, tool results | Greetings, filler, redundant back-and-forth |
+| `react_iteration` | ReAct エージェントループ | 直近の推論チェーン、現在の目標、重要なデータ | 古く重複したステップ、失敗した再試行、冗長なツール出力 |
+| `planner_input` | DAG の拡張クエリ | ユーザー意図の変化、重要な判断、制約 | 対話の詳細、あいさつ、ツール呼び出しの仕組み |
+| `step_dependency` | 定義済みだが、現在呼び出している箇所はない | 重要なデータ、数値、結論 | 推論プロセス、失敗した試行、冗長な書式 |
+| `general` | デフォルトのフォールバック | 重要な事実、判断、ツールの結果 | あいさつ、冗長な内容、重複したやり取り |
 
-Each hint maps to a carefully worded system prompt that tells the compaction LLM what to keep and what to discard. Each prompt instructs the LLM to write in the same language as the conversation — a detail that matters for CJK users whose summaries would otherwise default to English.
+各ヒントは、コンパクション LLM に保持すべき内容と破棄すべき内容を指示する、慎重に作成されたシステムプロンプトに対応しています。各プロンプトは、会話と同じ言語で記述するよう LLM に指示します。これは、そうしなければ要約が英語になってしまう CJK ユーザーにとって重要な点です。
 
-If LLM compaction fails (network error, empty response, any exception), ContextGuard falls back to `smart_truncate` silently. The agent never sees the failure. This is a deliberate reliability choice: better to lose some context via heuristic truncation than to crash the iteration.
+LLM によるコンパクションが失敗した場合（ネットワークエラー、空のレスポンス、その他の例外を含む）、ContextGuard は何も通知せずに `smart_truncate` へフォールバックします。エージェントがその失敗を認識することはありません。これは意図的な信頼性の設計です。イテレーションをクラッシュさせるよりも、ヒューリスティックな切り詰めによって一部のコンテキストを失うほうが適切だからです。
 
-#### Chunked compaction input
+#### チャンク化されたコンパクション入力
 
-The summariser is the fast model, and its window can be smaller than the history it is asked to condense: a large main model paired with a small fast one, or a long stored conversation loaded by `DbMemory`. Sending that history as one request overflows the summariser, and compaction degrades to truncation exactly when it is needed.
+要約モデルは高速モデルであり、そのコンテキストウィンドウは、要約を求められた履歴より小さい場合があります。たとえば、大規模なメインモデルと小規模な高速モデルを組み合わせている場合や、`DbMemory` によって長い保存済み会話を読み込む場合です。その履歴を 1 つのリクエストとして送信すると要約モデルの上限を超え、まさに必要なときにコンパクションが切り捨てにフォールバックしてしまいます。
 
-`CompactUtils.summarize_history()` is the single summarising step behind `ContextGuard`, `DbMemory` and the DAG planner-input summary. It takes the summariser's own input budget (from the window that model declares) and guarantees no request exceeds it:
+`CompactUtils.summarize_history()` は、`ContextGuard`、`DbMemory`、および DAG のプランナー入力要約で使用される単一の要約ステップです。要約モデル自身の入力予算（モデルが宣言するウィンドウから取得）を使用し、どのリクエストもその予算を超えないことを保証します。
 
-1. History that fits goes out as one request, as before.
-2. Longer history is cut into consecutive parts. A tool call and its results always land in the same part; only a single exchange larger than a whole part is split, and an over-long message is cut rather than dropped.
-3. The parts are folded in order: the first is summarised on its own, and each later request carries the summary so far (capped at 10K tokens, or a quarter of the summariser's budget if smaller) plus the next part, and asks for one updated summary in the same format.
-4. `CONTEXT_GUARD_MAX_COMPACT_CHUNKS` (default 8) bounds the number of requests. History needing more parts keeps the first part and the most recent ones, and the summariser is told there is a gap.
+1. 履歴が収まる場合は、これまでどおり 1 つのリクエストとして送信されます。
+2. 履歴がそれより長い場合は、連続する複数の部分に分割されます。ツール呼び出しとその結果は必ず同じ部分に含まれます。ただし、1 つのやり取りだけで 1 つの部分全体より大きくなる場合は分割され、長すぎるメッセージも削除されずに分割されます。
+3. 各部分は順番に統合されます。最初の部分だけを要約し、それ以降の各リクエストでは、これまでの要約（最大 10K トークン、または要約モデルの予算の 4 分の 1 のうち小さい方）に次の部分を加え、同じ形式で更新された 1 つの要約を求めます。
+4. `CONTEXT_GUARD_MAX_COMPACT_CHUNKS`（デフォルトは 8）によってリクエスト数に上限が設けられます。より多くの部分を必要とする履歴では、最初の部分と直近の部分が保持され、間に欠落があることを要約モデルに伝えます。
 
-If the compact prompt alone leaves no room for history in the summariser's window, or any part fails, the result is the same `smart_truncate` fallback. The split only concerns the text the summariser reads: the message list kept for the main model still never starts with tool results whose tool call was summarised away.
+コンパクション用のプロンプトだけで要約モデルのウィンドウを使い切り、履歴を入れる余地がない場合や、いずれかの部分の処理に失敗した場合、結果は従来と同じ `smart_truncate` フォールバックになります。分割の対象となるのは要約モデルが読み取るテキストだけです。メインモデル向けに保持されるメッセージリストが、要約によってツール呼び出しが取り除かれたツール結果から始まることはありません。
 
-### Layer 2 — CompactUtils
+### レイヤー 2 — CompactUtils
 
-`CompactUtils` is a stateless utility class — no instances, no state, just pure functions. It provides three capabilities that layers 3 and 4 build on.
+`CompactUtils` はステートレスなユーティリティクラスです。インスタンスも状態も持たず、純粋関数だけを提供します。レイヤー 3 と 4 は、このクラスが提供する 3 つの機能を基盤として構築されています。
 
-**Token estimation** converts text to an approximate token count without importing a tokenizer library. The heuristic:
+**トークン推定**は、トークナイザーライブラリをインポートせずに、テキストをおおよそのトークン数に変換します。ヒューリスティックは次のとおりです。
 
-- ASCII characters: ~4 characters per token
-- CJK / non-ASCII characters: ~1.5 characters per token
-- Images: 765 tokens per image (flat cost)
-- Per-message overhead: 4 tokens (role marker, delimiters)
+- ASCII 文字: 1 トークンあたり約 4 文字
+- CJK / 非 ASCII 文字: 1 トークンあたり約 1.5 文字
+- 画像: 画像 1 枚あたり 765 トークン（固定コスト）
+- メッセージごとのオーバーヘッド: 4 トークン（ロールマーカー、区切り文字）
 
-**`smart_truncate`** is the heuristic fallback. It keeps pinned messages unconditionally, then walks backward through non-pinned messages, accumulating until the budget is exhausted. The result is a suffix of the conversation that fits. It also ensures the result never starts with an assistant message — an orphaned assistant turn with no preceding user message confuses LLMs.
+**`smart_truncate`** は、ヒューリスティックに基づくフォールバックです。まずピン留めされたメッセージを無条件に保持し、その後、ピン留めされていないメッセージを後ろから順にたどり、予算を使い切るまで累積します。その結果、会話の末尾部分が予算内に収まる形で残ります。また、結果が assistant メッセージで始まらないようにします。直前の user メッセージがない孤立した assistant ターンは、LLM を混乱させるためです。
 
-**`llm_compact`** is the LLM-powered path. It splits messages into three groups — system messages (always kept), pinned messages (always kept), and compactable messages. The oldest compactable messages are summarized into a single `[Conversation summary]` system message (in parts when they exceed the summariser's window); the most recent 4 messages are kept verbatim, more when the cut would otherwise separate a tool call from its results. If the compacted result is still too long, it falls back to `smart_truncate` on the compacted output — belt and suspenders.
+**`llm_compact`** は、LLM を利用するパスです。メッセージを 3 つのグループ — 常に保持するシステムメッセージ、常に保持するピン留めメッセージ、圧縮可能なメッセージ — に分割します。最も古い圧縮可能なメッセージは、単一の `[Conversation summary]` システムメッセージに要約されます（要約モデルのウィンドウを超える場合は複数のパートに分割されます）。最新の 4 件のメッセージはそのまま保持し、カットによってツール呼び出しとその結果が分離される場合は、さらに多く保持します。圧縮後の結果がまだ長すぎる場合は、圧縮済みの出力に対して `smart_truncate` を実行するフォールバックに切り替えます。念のための二重の安全策です。
 
 ### レイヤー 1 — メモリ実装
 
@@ -152,9 +152,9 @@ If the compact prompt alone leaves no room for history in the summariser's windo
 
 WindowMemory と SummaryMemory はコードベースに残っています。これらはテストに役立つプリミティブとして機能し、Web レイヤーなしで FIM One のコアライブラリを組み込むユーザーにとって有用だからです。これらはデッドコードではなく、アーキテクチャが成長した単純なケースです。
 
-## How context flows through ReAct
+## ReAct を通じたコンテキストの流れ
 
-The ReAct agent uses context management at two distinct phases: load time and iteration time.
+ReAct エージェントは、ロード時と反復時という 2 つの異なるフェーズでコンテキスト管理を行います。
 
 ```mermaid
 sequenceDiagram
@@ -198,15 +198,15 @@ sequenceDiagram
     Chat->>Chat: Persist, emit compact SSE if compacted
 ```
 
-Tool iterations run on the fast model when one is configured (non-streaming `chat()` in JSON mode, `stream_chat()` in native mode); the answer is streamed through `stream_answer()`. This two-phase split — tool loop followed by a streamed answer — optimizes both latency and user experience. For full ReAct engine architecture including dual-mode execution and tool selection, see [ReAct Engine](/architecture/react-engine).
+ツールの反復処理は、設定されている場合は高速モデルで実行されます（JSON モードでは非ストリーミングの `chat()`、ネイティブモードでは `stream_chat()`）。回答は `stream_answer()` を通じてストリーミングされます。この 2 フェーズの分割——ツールループに続いてストリーミング回答を行う構成——により、レイテンシーとユーザー体験の両方が最適化されます。デュアルモード実行やツール選択を含む ReAct エンジンのアーキテクチャ全体については、[ReAct エンジン](/architecture/react-engine)を参照してください。
 
-The key insight: **DbMemory handles the historical context problem (turns from previous requests), while ContextGuard handles the within-request growth problem (tool results accumulating during an agent loop).** They operate at different timescales and catch different failure modes.
+重要なポイントは、**DbMemory は過去のコンテキストに関する問題（以前のリクエストからのターン）を処理し、ContextGuard はリクエスト内での増加に関する問題（エージェントループ中に蓄積するツール結果）を処理します。** 両者は異なる時間スケールで動作し、それぞれ異なる障害モードを検出します。
 
-The user's current query is always marked as `pinned=True`. This ensures it survives all compaction — both `smart_truncate` and `llm_compact` preserve pinned messages unconditionally. No matter how aggressively the history is compressed, the user's actual question is never lost.
+ユーザーの現在のクエリには常に `pinned=True` が設定されます。これにより、すべての圧縮処理を通じて保持されます。`smart_truncate` と `llm_compact` は、ピン留めされたメッセージを例外なく保持するためです。履歴がどれほど積極的に圧縮されても、ユーザーの実際の質問が失われることはありません。
 
-## How context flows through DAG
+## DAG を通じたコンテキストの流れ
 
-DAG mode has a fundamentally different context shape than ReAct. Instead of one long conversation thread, it has a tree: a planning phase, multiple parallel execution steps, and an analysis phase. Each phase has its own context management strategy.
+DAG モードでは、ReAct とは根本的に異なるコンテキスト構造を使用します。1 つの長い会話スレッドではなく、計画フェーズ、複数の並列実行ステップ、分析フェーズからなるツリー構造です。各フェーズには、それぞれ独自のコンテキスト管理戦略があります。
 
 ```mermaid
 flowchart TD
@@ -229,19 +229,19 @@ flowchart TD
     L -->|Yes| N["stream_synthesize → Final answer"]
 ```
 
-**Phase 1 — History loading.** DbMemory loads and compacts conversation history, same as ReAct. The compacted history is formatted into a text block prefixed with `"Previous conversation:"`.
+**フェーズ 1 — 履歴の読み込み。** DbMemory は ReAct と同様に、会話履歴を読み込んで圧縮します。圧縮された履歴は、`"Previous conversation:"` をプレフィックスとするテキストブロックに整形されます。
 
-**Phase 2 — Enriched query construction.** The history text and current query are combined into an `enriched_query`. If this exceeds 16K tokens, it is LLM-summarized using the `planner_input` hint prompt, in parts when the history exceeds the fast model's window. The 16K threshold is chosen because the planner needs to read the entire query in a single pass — unlike ReAct, there is no iterative compaction during planning.
+**フェーズ 2 — 拡張クエリの構築。** 履歴テキストと現在のクエリを組み合わせて、`enriched_query` を作成します。これが 16K トークンを超える場合は、`planner_input` ヒントプロンプトを使用して LLM による要約を行います。履歴が高速モデルのコンテキストウィンドウを超える場合は、複数の部分に分けて要約します。この 16K というしきい値は、プランナーがクエリ全体を 1 回のパスで読み取る必要があるために設定されています。ReAct とは異なり、計画中に反復的な圧縮は行われません。
 
-**Phase 3 — Planning.** The planner receives a 2-message prompt: system prompt plus enriched query. No ContextGuard here — the enriched query is already size-controlled by the 16K check.
+**フェーズ 3 — 計画。** プランナーは、システムプロンプトと拡張クエリで構成される 2 メッセージのプロンプトを受け取ります。ここでは ContextGuard は使用しません。拡張クエリは、すでに 16K のチェックによってサイズが制御されているためです。
 
-**Phase 4 — Step execution.** Each DAG step runs as an independent ReAct agent with its own ContextGuard. Critically, these step agents have **no memory** — they start fresh with only their task description and dependency context. This is by design: DAG steps should be self-contained units of work. Dependency results are injected via `_build_step_context`, which character-truncates at 50K (the ContextGuard's `max_message_chars` limit).
+**フェーズ 4 — ステップの実行。** 各 DAG ステップは、それぞれ独自の ContextGuard を持つ独立した ReAct エージェントとして実行されます。重要なのは、これらのステップエージェントには**メモリがない**という点です。タスクの説明と依存関係のコンテキストだけを使って、毎回新たに開始します。これは意図的な設計です。DAG の各ステップは、自己完結した作業単位であるべきだからです。依存関係の結果は `_build_step_context` を介して注入され、文字数は 50K で切り詰められます（ContextGuard の `max_message_chars` 制限）。
 
-**Phase 5 — Analysis.** Step results are formatted for the analyzer LLM with per-step truncation at 10K characters. This prevents a single step's verbose output from dominating the analysis context.
+**フェーズ 5 — 分析。** ステップの結果は、ステップごとに 10K 文字で切り詰めてから、分析用の LLM 向けに整形されます。これにより、1 つのステップの冗長な出力が分析コンテキストを過度に占有するのを防ぎます。
 
-**Phase 6 — Replanning.** When the analyzer determines the goal was not achieved and does not judge it unreachable, step results are truncated to 500 characters each for the latest round (200 for older rounds) in the replanning context. Replanning needs to know *what happened* and *what went wrong*, not the full detail of every step's output. This aggressive truncation keeps the replan prompt compact enough for the planner to process efficiently.
+**フェーズ 6 — 再計画。** 分析担当が目標は達成されていないものの、到達不可能ではないと判断した場合、再計画用のコンテキストでは、最新ラウンドのステップ結果をそれぞれ 500 文字、以前のラウンドの結果を 200 文字に切り詰めます。再計画に必要なのは、すべてのステップ出力の詳細ではなく、*何が起きたか*、そして*何が問題だったか*です。この積極的な切り詰めにより、プランナーが効率的に処理できる程度に再計画プロンプトをコンパクトに保ちます。
 
-For the full DAG pipeline architecture including the LLM Call Map and re-planning logic, see [DAG Engine](/architecture/dag-engine).
+LLM Call Map と再計画ロジックを含む DAG パイプラインアーキテクチャの詳細については、[DAG エンジン](/architecture/dag-engine)を参照してください。
 
 ## ピン留めされたメッセージ
 
@@ -255,37 +255,37 @@ For the full DAG pipeline architecture including the LLM Call Map and re-plannin
 
 これはトレードオフです。古い注入されたメッセージのピン留めを解除すると、それらが要約または切り詰められる可能性があります。しかし、別の方法 — ピン留めされたメッセージが他のすべてのコンテキストを圧倒することを許可する — はさらに悪いです。システムは最新のコンテキストを保持することを優先し、これはほぼ常に古い注入よりも関連性があります。
 
-## Token estimation
+## token推定
 
-FIM One uses heuristic token estimation rather than a real tokenizer. This is a deliberate choice with clear trade-offs.
+FIM Oneは、実際のトークナイザーではなく、ヒューリスティックによるtoken推定を使用します。これは、明確なトレードオフを伴う意図的な選択です。
 
-**Why not a real tokenizer?** Three reasons:
+**実際のトークナイザーを使わない理由**は3つあります。
 
-1. **Dependency cost.** `tiktoken` (OpenAI's tokenizer) is 15MB of compiled Rust bindings. `sentencepiece` (used by some open-source models) has its own build requirements. For a framework that targets multiple LLM providers, there is no single correct tokenizer — each model family uses a different one.
+1. **依存関係のコスト。** `tiktoken`（OpenAIのトークナイザー）は、コンパイル済みのRustバインディングで15MBあります。`sentencepiece`（一部のオープンソースモデルで使用）にも独自のビルド要件があります。複数のLLMプロバイダーを対象とするフレームワークでは、単一の正しいトークナイザーは存在しません。モデルファミリーごとに異なるものが使われるためです。
 
-2. **Speed.** Heuristic estimation is a single pass over the string. Real tokenization involves vocabulary lookup, BPE merge operations, and special token handling. ContextGuard calls estimation on every iteration, sometimes multiple times — the speed difference matters.
+2. **速度。** ヒューリスティックによる推定は、文字列を1回走査するだけです。実際のトークナイズでは、語彙検索、BPEマージ処理、特殊tokenの処理が行われます。ContextGuardは反復ごとに、場合によっては複数回、推定を呼び出します。そのため、速度の違いが重要になります。
 
-3. **Good enough.** The heuristic is tuned for mixed-language text (the ASCII/CJK split covers the two major cases). It can be 1.5-2x off for edge cases (heavily punctuated code, unusual Unicode), but context management is inherently approximate. Being 30% off on a ~59K budget still leaves a comfortable margin.
+3. **十分な精度。** このヒューリスティックは、混在言語のテキスト向けに調整されています（ASCII/CJKの分割で、主要な2つのケースをカバーします）。極端なケース（句読点が多いコードや、通常とは異なるUnicode）では1.5～2倍ずれることがありますが、コンテキスト管理は本質的に近似的なものです。約59Kの予算に対して30%ずれても、十分な余裕は残ります。
 
-The concrete heuristics:
+具体的なヒューリスティックは次のとおりです。
 
-| Content type | Ratio | Rationale |
+| コンテンツの種類 | 比率 | 根拠 |
 |-------------|-------|-----------|
-| ASCII text | ~4 chars/token | English prose and code average 3.5-4.5 chars/token across GPT/Claude tokenizers |
-| CJK / non-ASCII | ~1.5 chars/token | Each CJK character is typically 1-2 tokens; 1.5 is the geometric mean |
-| Images | 765 tokens/image | Approximate cost of a base64-encoded image in the vision API |
-| Per-message overhead | 4 tokens | Role marker, delimiters, formatting |
+| ASCIIテキスト | 約4文字/token | GPT/Claudeのトークナイザーでは、英語の文章とコードは平均して1tokenあたり3.5～4.5文字 |
+| CJK / 非ASCII | 約1.5文字/token | 各CJK文字は通常1～2tokenであり、1.5はその幾何平均 |
+| 画像 | 1画像あたり765token | Vision APIでbase64エンコードされた画像のおおよそのコスト |
+| メッセージごとのオーバーヘッド | 4token | ロールマーカー、区切り文字、フォーマット |
 
-The estimation always returns at least 1 token for non-empty content. This prevents division-by-zero edge cases in budget arithmetic.
+推定結果は、空でないコンテンツに対して常に少なくとも1tokenになります。これにより、予算計算でゼロ除算が発生するエッジケースを防ぎます。
 
-## What the user sees
+## ユーザーに表示される内容
 
-Context management is designed to be invisible in the common case and minimally intrusive when it activates. The user-facing signals are:
+コンテキスト管理は、通常時には見えないように設計されており、動作が開始された場合もユーザーへの影響を最小限に抑えます。ユーザーに表示されるシグナルは次のとおりです。
 
-**CompactDivider.** When `DbMemory` compacts history on load, the frontend renders a dashed divider with the text "Earlier context (N messages) was summarized by AI." This appears between the summary and the preserved recent messages, giving the user a visual cue that older context has been compressed without interrupting the conversation flow.
+**CompactDivider。** `DbMemory` が読み込み時に履歴を圧縮すると、フロントエンドには「Earlier context (N messages) was summarized by AI.」というテキストを含む破線の区切り線が表示されます。これは要約と保持された直近のメッセージの間に表示され、会話の流れを中断することなく、以前のコンテキストが圧縮されたことを視覚的に知らせます。
 
-**Token usage display.** The `done` card at the end of each response shows "X.Xk in / X.Xk out" — the total input and output tokens consumed. Tokens the fast LLM spends on compaction are not included in this figure.
+**トークン使用量の表示。** 各レスポンスの末尾にある `done` カードには「X.Xk in / X.Xk out」と表示され、消費された入力トークンと出力トークンの合計を示します。高速 LLM が圧縮に使用したトークンは、この数値には含まれません。
 
-**Graceful error handling.** If context management fails entirely — a scenario that should not happen given the fallback chain, but could in theory — the error surfaces as agent error text in the response, not as a system crash. The conversation continues; the user can retry or rephrase.
+**適切なエラー処理。** コンテキスト管理が完全に失敗した場合——フォールバックチェーンを考慮すると本来は発生しないはずですが、理論上は起こり得ます——エラーはシステムクラッシュではなく、レスポンス内のエージェントエラーテキストとして表示されます。会話は継続され、ユーザーは再試行したり、言い換えたりできます。
 
-The goal is that most users never think about context management. They have long conversations, the system handles the budget transparently, and the only visible artifact is an occasional compact divider. For power users and operators who care about token efficiency, the usage display and the configurable budget parameters provide the control they need.
+目標は、ほとんどのユーザーがコンテキスト管理を意識しないことです。ユーザーが長い会話を続けても、システムが予算を透過的に管理し、目に見えるものは時折表示されるコンパクト区切り線だけになります。トークン効率を重視するパワーユーザーや運用担当者には、使用量の表示と設定可能な予算パラメーターによって、必要な制御を提供します。

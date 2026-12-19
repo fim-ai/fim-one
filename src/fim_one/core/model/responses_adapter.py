@@ -456,6 +456,20 @@ async def stream_to_chunks(
                 str(_get(error, "message") or "Responses stream failed")
             )
 
+        elif event_type == "error":
+            # Top-level stream error (``{"type": "error", "message": ...}``),
+            # distinct from ``response.failed``: without this the turn would
+            # hang or end silently with no finish_reason.
+            # The message is on the event itself or on a nested ``error``
+            # object, depending on the provider.
+            raise ResponsesStreamError(
+                str(
+                    _get(event, "message")
+                    or _get(_get(event, "error"), "message")
+                    or "Responses stream failed"
+                )
+            )
+
         elif event_type:
             unknown[event_type] += 1
 

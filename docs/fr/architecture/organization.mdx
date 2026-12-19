@@ -4,11 +4,11 @@ icon: "building"
 description: "Partage de ressources au niveau de l'équipe avec accès basé sur les rôles, révision optionnelle et secours aux identifiants."
 ---
 
-## Overview
+## Vue d’ensemble
 
-Organizations are FIM One's unit for team collaboration. They let groups of users share resources — Agents, API Connectors, and MCP Servers, plus Skills and Workflows when an administrator has enabled those modules — within a trusted scope. Knowledge Bases and database connectors are the exceptions: database connectors cannot be published, and Knowledge Bases are never shareable, and reach other members only as an internal dependency of a shared Agent (see [Sharing and credentials](/architecture/sharing-and-credentials)).
+Les organisations constituent l’unité de collaboration en équipe de FIM One. Elles permettent à des groupes d’utilisateurs de partager des ressources — Agents, connecteurs API et serveurs MCP, ainsi que Skills et Workflows lorsqu’un administrateur a activé ces modules — dans un périmètre de confiance. Les bases de connaissances et les connecteurs de base de données font exception : les connecteurs de base de données ne peuvent pas être publiés, et les bases de connaissances ne sont jamais partageables. Elles ne sont accessibles aux autres membres qu’en tant que dépendance interne d’un Agent partagé (voir [Partage et identifiants](/architecture/sharing-and-credentials)).
 
-Every resource in FIM One starts as **personal** (visible only to its creator). When you publish a resource to an organization, it becomes **discoverable** by other org members through the Market's organization scope. Members browse the org's shared resources and subscribe to the ones they need.
+Chaque ressource de FIM One est d’abord **personnelle** (visible uniquement par son créateur). Lorsque vous publiez une ressource dans une organisation, elle devient **accessible à la découverte** par les autres membres de l’organisation via le périmètre de l’organisation dans le Market. Les membres parcourent les ressources partagées de l’organisation et s’abonnent à celles dont ils ont besoin.
 
 ```mermaid
 flowchart TD
@@ -27,7 +27,7 @@ flowchart TD
     O -.->|"visible but not subscribed"| M3
 ```
 
-Organizations and the global Market share the same subscription-based access model. The key difference is trust: organizations represent a team or company where members know and trust each other, so review is optional and credential sharing is straightforward.
+Les organisations et le Market global utilisent le même modèle d’accès fondé sur les abonnements. La principale différence réside dans la confiance : les organisations représentent une équipe ou une entreprise dont les membres se connaissent et se font confiance. La validation est donc facultative et le partage des identifiants est simple.
 
 ## Création et gestion des organisations
 
@@ -70,9 +70,9 @@ sequenceDiagram
     P-->>M: Agent appears in workspace
 ```
 
-### Review System
+### Système de validation
 
-Review is **optional** and configured per resource type. Each organization has independent toggle flags:
+La validation est **facultative** et configurée pour chaque type de ressource. Chaque organisation dispose de ses propres indicateurs d’activation :
 
 - `review_agents`
 - `review_connectors`
@@ -80,17 +80,19 @@ Review is **optional** and configured per resource type. Each organization has i
 - `review_workflows`
 - `review_skills`
 
-When review is disabled for a resource type, published resources are immediately discoverable by members — no admin action needed. When review is enabled, resources enter a `pending_review` state and require admin approval before they become visible.
+Lorsque la validation est désactivée pour un type de ressource, les ressources publiées sont immédiatement visibles par les membres — aucune action de l’administrateur n’est requise. Lorsque la validation est activée, les ressources passent à l’état `pending_review` et nécessitent l’approbation d’un administrateur avant de devenir visibles.
 
 <Tip>
-Organization owners bypass review automatically. Their published resources are always immediately discoverable.
+Les propriétaires de l’organisation contournent automatiquement la validation. Leurs ressources publiées sont toujours immédiatement visibles.
 </Tip>
 
-This flexibility lets organizations match their governance needs. A small startup might disable all review toggles for frictionless sharing, while a compliance-focused enterprise enables review on Agents and Connectors to maintain oversight.
+Cette flexibilité permet aux organisations d’adapter le système à leurs besoins en matière de gouvernance. Une jeune entreprise peut désactiver tous les indicateurs de validation pour faciliter le partage, tandis qu’une entreprise soumise à des exigences strictes de conformité peut activer la validation pour les agents et les connecteurs afin de maintenir une supervision.
 
-## Credential Fallback
+IMPORTANT : <!--CODE_BLOCK_N--> Les espaces réservés représentent des blocs de code préextraits. Préservez chaque espace réservé exactement tel quel. Ne les traduisez pas, ne les modifiez pas et ne les supprimez pas.
 
-Connectors and MCP Servers often require credentials (API keys, database passwords, OAuth tokens). FIM One provides a **fallback mechanism** so that members don't have to configure every credential themselves.
+## Solution de secours pour les identifiants
+
+Les connecteurs et les serveurs MCP nécessitent souvent des identifiants (clés API, mots de passe de base de données, tokens OAuth). FIM One fournit un **mécanisme de secours** afin que les membres n’aient pas à configurer eux-mêmes chaque identifiant.
 
 ```mermaid
 flowchart TD
@@ -108,51 +110,51 @@ flowchart TD
     C2 -->|No| ERR2["Error: credential required"]
 ```
 
-There are two modes:
+Il existe deux modes :
 
-- **Fallback disabled** (`allow_fallback=false`, the default): Every member must configure their own credentials; until they do, the tool is hidden from their agents. This is appropriate when each user needs a personal API key (for example, per-seat SaaS licenses).
-- **Fallback enabled** (`allow_fallback=true`, set by the owner): Members who don't provide their own credentials automatically use the owner's default credentials. This works well for team-shared API keys or internal services where a single key covers the whole team.
+- **Secours désactivé** (`allow_fallback=false`, par défaut) : chaque membre doit configurer ses propres identifiants ; tant que ce n’est pas fait, l’outil est masqué pour ses agents. Cette option est adaptée lorsque chaque utilisateur a besoin d’une clé API personnelle (par exemple, pour des licences SaaS par utilisateur).
+- **Secours activé** (`allow_fallback=true`, défini par le propriétaire) : les membres qui ne fournissent pas leurs propres identifiants utilisent automatiquement les identifiants par défaut du propriétaire. Cette option convient aux clés API partagées par une équipe ou aux services internes pour lesquels une seule clé couvre toute l’équipe.
 
-Resources that don't require credentials — such as a read-only public API connector or an Agent with no authentication — work immediately after subscription. No configuration needed.
+Les ressources qui ne nécessitent pas d’identifiants — comme un connecteur d’API public en lecture seule ou un agent sans authentification — fonctionnent immédiatement après l’abonnement. Aucune configuration n’est nécessaire.
 
-### MCP servers: the address is the owner's
+### Serveurs MCP : l’adresse appartient au propriétaire
 
-A member's own credential for an MCP server is a set of environment variables (stdio servers) or request headers (SSE and HTTP servers). The server's URL and its launch arguments have no per-member counterpart: whoever connects, connects to what the owner configured. If the owner put a credential there, a member's own credential does not replace it.
+Les identifiants personnels d’un membre pour un serveur MCP sont un ensemble de variables d’environnement (serveurs stdio) ou d’en-têtes de requête (serveurs SSE et HTTP). L’URL du serveur et ses arguments de lancement n’ont pas d’équivalent propre à chaque membre : toute personne qui se connecte utilise la configuration définie par le propriétaire. Si le propriétaire y a placé un identifiant, celui du membre ne le remplace pas.
 
-So with fallback disabled, an MCP server whose address looks like it carries a credential can be used by its owner only. Other members are refused with `mcp_server_address_private`, whether or not they saved credentials of their own, and the server's card tells them so instead of asking for keys. The owner sees a warning on the card and in the editor once the server is shared, or once one of the owner's shared agents or workflows uses it (the people who run those are refused the server the same way) (the save and publish responses carry `warning: "mcp_server_address_private"` and, in `warning_reasons`, which part of the address counted: the query string, the user-info, a path segment, an argument name and so on, never the value), and has two ways out:
+Ainsi, lorsque le mode de repli est désactivé, un serveur MCP dont l’adresse semble contenir un identifiant ne peut être utilisé que par son propriétaire. Les autres membres sont refusés avec `mcp_server_address_private`, qu’ils aient ou non enregistré leurs propres identifiants, et la carte du serveur le leur indique au lieu de leur demander des clés. Le propriétaire voit un avertissement sur la carte et dans l’éditeur dès que le serveur est partagé, ou dès que l’un de ses agents ou workflows partagés l’utilise (les personnes qui les exécutent se voient refuser le serveur de la même manière) (les réponses d’enregistrement et de publication contiennent `warning: "mcp_server_address_private"` et, dans `warning_reasons`, indiquent quelle partie de l’adresse a été considérée comme sensible : la chaîne de requête, les informations utilisateur, un segment de chemin, un nom d’argument, etc., mais jamais la valeur), et dispose de deux solutions :
 
-- move the credential into a header or an environment variable, so that each member brings their own; or
-- enable fallback, which lends the server as configured: the address, and with it the headers and environment variables saved on the server. Members without credentials of their own then act under the owner's.
+- déplacer l’identifiant dans un en-tête ou une variable d’environnement, afin que chaque membre fournisse le sien ; ou
+- activer le mode de repli, qui prête le serveur tel qu’il est configuré : l’adresse, ainsi que les en-têtes et variables d’environnement enregistrés sur le serveur. Les membres qui ne possèdent pas leurs propres identifiants utilisent alors ceux du propriétaire.
 
-What counts as "carries a credential" is decided by shape:
+Ce qui est considéré comme « contenant un identifiant » est déterminé par sa structure :
 
-| Where | Counts | Example |
+| Emplacement | Est considéré comme un identifiant | Exemple |
 | --- | --- | --- |
-| URL | user-info, any query string, a fragment | `https://user:pass@host/mcp`, `https://host/mcp?token=…` |
-| URL | a path segment shaped like a token: a UUID, 16 or more hex digits, 20 or more characters mixing letters and digits, or a known token prefix; a `;name=value` path parameter | `https://mcp.zapier.com/api/mcp/s/<secret>/mcp`, `https://host/<32 hex>/sse`, `https://host/mcp;token=…` |
-| Launch arguments | a flag, assignment or header with `token`, `key`, `secret`, `password`, `passwd`, `pwd`, `auth`, `authorization`, `credential(s)`, `bearer`, `pat`, `dsn`, `connection`, `cookie` or `session` as a whole word of its name, given a value | `--api-key VALUE`, `--token=VALUE`, `API_KEY=VALUE`, `apiKey=VALUE`, `X-Api-Key: VALUE` |
-| Launch arguments | a URL that counts by the URL rows above | `--endpoint=https://host/?key=…`, `mcp-remote https://host/<32 hex>/sse` |
-| Launch arguments | a known token shape | `sk-…`, `ghp_…`, `gho_…`, `github_pat_…`, `xoxb-…`, `xoxp-…`, `AKIA…`, `glpat-…`, `ntn_…`, `hf_…`, `AIza…`, a JWT, `Bearer <token>`; any UUID or value of 32 or more characters mixing letters and digits |
-| Launch arguments | Docker's `-e NAME=VALUE` / `--env NAME=VALUE`, whatever the name | `docker run -e NOTION_API=…` (`-e NAME` alone passes the variable through and does not count) |
-| Launch arguments | a connection string with `Password=` / `Pwd=`, or a DSN starting `user:pass@` | `Server=db;Password=…`, `user:pass@tcp(db:3306)/app` |
+| URL | des informations utilisateur, une chaîne de requête quelconque ou un fragment | `https://user:pass@host/mcp`, `https://host/mcp?token=…` |
+| URL | un segment de chemin ayant la forme d’un token : un UUID, au moins 16 chiffres hexadécimaux, au moins 20 caractères combinant lettres et chiffres, ou un préfixe de token connu ; un paramètre de chemin `;name=value` | `https://mcp.zapier.com/api/mcp/s/<secret>/mcp`, `https://host/<32 hex>/sse`, `https://host/mcp;token=…` |
+| Arguments de lancement | un indicateur, une affectation ou un en-tête dont le nom contient comme mot entier `token`, `key`, `secret`, `password`, `passwd`, `pwd`, `auth`, `authorization`, `credential(s)`, `bearer`, `pat`, `dsn`, `connection`, `cookie` ou `session`, lorsqu’une valeur lui est attribuée | `--api-key VALUE`, `--token=VALUE`, `API_KEY=VALUE`, `apiKey=VALUE`, `X-Api-Key: VALUE` |
+| Arguments de lancement | une URL qui correspond aux lignes ci-dessus consacrées aux URL | `--endpoint=https://host/?key=…`, `mcp-remote https://host/<32 hex>/sse` |
+| Arguments de lancement | une forme de token connue | `sk-…`, `ghp_…`, `gho_…`, `github_pat_…`, `xoxb-…`, `xoxp-…`, `AKIA…`, `glpat-…`, `ntn_…`, `hf_…`, `AIza…`, un JWT, `Bearer <token>` ; tout UUID ou toute valeur d’au moins 32 caractères combinant lettres et chiffres |
+| Arguments de lancement | `-e NAME=VALUE` / `--env NAME=VALUE` de Docker, quel que soit le nom | `docker run -e NOTION_API=…` (`-e NAME` seul transmet la variable et ne compte pas) |
+| Arguments de lancement | une chaîne de connexion contenant `Password=` / `Pwd=`, ou un DSN commençant par `user:pass@` | `Server=db;Password=…`, `user:pass@tcp(db:3306)/app` |
 
-Names are read word by word (split at `-`, `_`, `.` and camelCase), so `--keyboard-layout`, `--tokenizer`, `--author` and `--hotkey` do not count; neither do plurals (`--max-tokens 100`), a name that negates (`--no-auth true`), a name that describes where or how (`--key-file /path`, `--auth-type basic`), or a switch for a value (`--auth none`). Any query string counts, `?v=2` included: nothing tells a version from a token. The path rule is a heuristic, which is why the warning says the address *may* contain a credential: an opaque id in the path that is no secret counts, and a short or worded secret segment (`https://host/mcp/hunter2/sse`) does not. The fixed addresses of the well-known remote servers (GitHub, Linear, Notion, Sentry, Atlassian, Context7, Cloudflare, Asana, Hugging Face) are not flagged. The check also does not recognise a short secret passed as a bare positional argument or after a flag whose name says nothing (`-k hunter2`, `--id abc123`); a long opaque one is recognised wherever it stands. Keep credentials in headers and environment variables, where they are encrypted at rest and never shown to other members.
+Les noms sont lus mot par mot (séparés par `-`, `_`, `.` et selon la casse camelCase) : `--keyboard-layout`, `--tokenizer`, `--author` et `--hotkey` ne comptent donc pas ; les pluriels non plus (`--max-tokens 100`). Il en va de même pour un nom qui nie (`--no-auth true`), un nom qui décrit où ou comment (`--key-file /path`, `--auth-type basic`), ou un indicateur correspondant à une valeur (`--auth none`). Toute chaîne de requête compte, y compris `?v=2` : rien ne permet de distinguer une version d’un token. La règle appliquée aux chemins est heuristique ; c’est pourquoi l’avertissement indique que l’adresse *peut* contenir un identifiant : un identifiant opaque dans le chemin qui n’est pas secret est tout de même pris en compte, tandis qu’un segment secret court ou formé d’un mot (`https://host/mcp/hunter2/sse`) ne l’est pas. Les adresses fixes des serveurs distants connus (GitHub, Linear, Notion, Sentry, Atlassian, Context7, Cloudflare, Asana, Hugging Face) ne sont pas signalées. Le contrôle ne reconnaît pas non plus un secret court transmis comme argument positionnel seul ou après un indicateur dont le nom n’indique rien (`-k hunter2`, `--id abc123`) ; un secret opaque long est reconnu où qu’il se trouve. Conservez les identifiants dans les en-têtes et les variables d’environnement : ils y sont chiffrés au repos et ne sont jamais affichés aux autres membres.
 
-Other members never see a shared server's URL, command or launch arguments, with fallback on or off.
+Les autres membres ne voient jamais l’URL, la commande ni les arguments de lancement d’un serveur partagé, que le mode de repli soit activé ou non.
 
-### Agents with a custom model endpoint are the owner's
+### Les agents avec un endpoint de modèle personnalisé sont réservés à leur propriétaire
 
-An agent normally selects a model an administrator configured under Admin → Models. Its inline model settings (`model_config_json`, set through the API) may instead name an endpoint of their own: a `base_url` with the `api_key` that goes with it. Every turn of a conversation with such an agent, the user's messages and files included, is sent to that address. Selecting a model configuration the agent's owner created with a `base_url` of its own (`model_config_id` or `fast_model_config_id`) counts the same. An agent uses only model configurations an administrator created or its owner created; one that names another user's configuration falls back to the default model.
+Un agent sélectionne normalement un modèle configuré par un administrateur sous Administration → Modèles. Ses paramètres de modèle intégrés (`model_config_json`, définis via l'API) peuvent toutefois indiquer leur propre endpoint : un `base_url` accompagné de l'`api_key` correspondante. À chaque tour d'une conversation avec un tel agent, les messages et fichiers de l'utilisateur inclus, sont envoyés à cette adresse. Sélectionner une configuration de modèle créée par le propriétaire de l'agent et dotée de son propre `base_url` (`model_config_id` ou `fast_model_config_id`) revient au même. Un agent utilise uniquement les configurations de modèle créées par un administrateur ou par son propriétaire ; s'il indique la configuration d'un autre utilisateur, il revient au modèle par défaut.
 
-By default such an agent is used by its owner only:
+Par défaut, seul le propriétaire peut utiliser un tel agent :
 
-- it cannot be published or resubmitted for review, and a shared agent cannot be given a `base_url` (`agent_model_endpoint_not_shareable`, 400);
-- an agent that was shared before it had to follow this rule stays published, but everyone except its owner is refused with `agent_model_endpoint_private` (403), in chat, when another agent delegates to it and in a workflow Agent step, and it is not offered for delegation. Its owner can remove the `base_url` and select a configured model, which makes it usable by subscribers again.
+- il ne peut pas être publié ni soumis à nouveau pour examen, et un agent partagé ne peut pas recevoir de `base_url` (`agent_model_endpoint_not_shareable`, 400) ;
+- un agent qui a été partagé avant d'être soumis à cette règle reste publié, mais l'accès est refusé à toute personne autre que son propriétaire avec `agent_model_endpoint_private` (403), dans le chat, lorsqu'un autre agent lui délègue une tâche et dans une étape Agent d'un workflow ; il n'est pas non plus proposé pour la délégation. Son propriétaire peut supprimer le `base_url` et sélectionner un modèle configuré, ce qui le rend de nouveau accessible à ses abonnés.
 
-A platform administrator who accepts that members' conversations go to the endpoints authors choose sets `shared_custom_model_endpoints` to `true` with `PATCH /api/admin/settings`; publishing such agents is then allowed and subscribers use them as before. The setting is off unless it has been set.
+Un administrateur de la plateforme qui accepte que les conversations des membres soient envoyées aux endpoints choisis par les auteurs définit `shared_custom_model_endpoints` sur `true` avec `PATCH /api/admin/settings` ; la publication de ces agents est alors autorisée et les abonnés peuvent les utiliser comme auparavant. Ce paramètre est désactivé tant qu'il n'a pas été défini.
 
 <Info>
-Credential fallback only applies after a member subscribes to the resource. The fallback mechanism determines how credentials are resolved at runtime, not whether the resource is accessible.
+Le mécanisme de repli des identifiants ne s'applique qu'après qu'un membre s'est abonné à la ressource. Il détermine la manière dont les identifiants sont résolus lors de l'exécution, et non si la ressource est accessible.
 </Info>
 
 ## Visibilité des ressources
@@ -176,15 +178,15 @@ A resource is available in your workspace if:
 Publier une ressource dans une organisation n'accorde pas d'accès automatique. Les membres doivent s'abonner via la portée org du Marché pour ajouter la ressource à leur espace de travail.
 </Warning>
 
-## Infrastructure Resources (org-wide, no subscription)
+## Ressources d’infrastructure (à l’échelle de l’organisation, sans abonnement)
 
-A second class of org-scoped resource does **not** follow the personal → publish → subscribe lifecycle above. These are **configured once by an Org Owner or Admin** and then transparently available to every agent in the org:
+Une seconde catégorie de ressources à l’échelle de l’organisation ne suit **pas** le cycle de vie personnel → publication → abonnement décrit ci-dessus. Ces ressources sont **configurées une seule fois par le propriétaire ou l’administrateur de l’organisation**, puis mises à la disposition de manière transparente de chaque agent de l’organisation :
 
-| Resource | Purpose | Configured by | Consumed by |
+| Ressource | Objectif | Configurée par | Utilisée par |
 |---|---|---|---|
-| **Channels** | Outbound bridge to an IM platform (Feishu today; Slack / WeCom / Teams planned) | Org Owner / Admin | Every agent's [Hook System](/architecture/hook-system) and proactive-notification tools |
-| **OAuth Providers** | Social-login credentials (GitHub, Google, Feishu, Discord) | System admin (env vars) | Sign-in page |
-| **API Keys** | Programmatic access tokens for headless clients | Each user, for their own account | External integrations |
+| **Canaux** | Pont sortant vers une plateforme de messagerie instantanée (Feishu aujourd’hui ; Slack / WeCom / Teams prévus) | Propriétaire / administrateur de l’organisation | Le [Hook System](/architecture/hook-system) de chaque agent et les outils de notification proactive |
+| **Fournisseurs OAuth** | Identifiants de connexion via les réseaux sociaux (GitHub, Google, Feishu, Discord) | Administrateur système (variables d’environnement) | Page de connexion |
+| **Clés API** | Jetons d’accès programmatique pour les clients headless | Chaque utilisateur, pour son propre compte | Intégrations externes |
 
 ```mermaid
 flowchart LR
@@ -201,22 +203,22 @@ flowchart LR
     A3 -. "uses for approval cards" .-> Ch
 ```
 
-The key distinction: **publishable resources** (Agents, Connectors, Skills, …) are per-user artifacts that need explicit member subscription; **infrastructure resources** (Channels, OAuth, API keys) are platform-level wiring that all agents share implicitly. Channels specifically are the IM hotline for the whole org — one well-maintained Feishu channel backs every agent's approval gate, every scheduled report, every escalation event.
+La distinction essentielle est la suivante : les **ressources publiables** (agents, connecteurs, compétences, …) sont des artefacts propres à chaque utilisateur qui nécessitent un abonnement explicite des membres ; les **ressources d’infrastructure** (canaux, OAuth, clés API) sont des éléments de configuration au niveau de la plateforme que tous les agents partagent implicitement. Les canaux sont précisément la ligne directe de messagerie instantanée de toute l’organisation : un canal Feishu bien entretenu prend en charge la passerelle d’approbation de chaque agent, chaque rapport planifié et chaque événement d’escalade.
 
-See [Channels overview](/configuration/channels/overview) for the channel lifecycle and supported platforms.
+Consultez la [présentation des canaux](/configuration/channels/overview) pour découvrir le cycle de vie des canaux et les plateformes prises en charge.
 
 ## Scénarios Pratiques
 
-### Team Sharing an API Connector
+### Partage d’un connecteur API au sein d’une équipe
 
-1. Alice creates a Connector to the team's internal order API and turns on **Allow fallback**
-2. Alice publishes it to her team's org (review is disabled for connectors)
-3. The Connector becomes discoverable in the org scope of the Market
-4. Bob browses the org's shared resources, finds the Connector, and subscribes
-5. The Connector appears in Bob's workspace, using Alice's API credentials as fallback
-6. Carol subscribes too. Dave (an external contractor) subscribes and configures his own read-only credentials instead
+1. Alice crée un connecteur vers l’API de commandes interne de l’équipe et active **Autoriser le basculement**
+2. Alice le publie dans l’organisation de son équipe (la révision est désactivée pour les connecteurs)
+3. Le connecteur devient accessible dans le périmètre de l’organisation du Market
+4. Bob parcourt les ressources partagées de l’organisation, trouve le connecteur et s’y abonne
+5. Le connecteur apparaît dans l’espace de travail de Bob, en utilisant les identifiants API d’Alice comme solution de secours
+6. Carol s’y abonne également. Dave (un prestataire externe) s’y abonne et configure à la place ses propres identifiants en lecture seule
 
-Database connectors cannot be published to an organization or the Market; each user who needs one creates their own.
+Les connecteurs de base de données ne peuvent pas être publiés dans une organisation ni sur le Market ; chaque utilisateur qui en a besoin doit créer le sien.
 
 ### Organisation avec examen strict
 
@@ -226,12 +228,12 @@ Database connectors cannot be published to an organization or the Market; each u
 4. L'Agent devient découvrable — les autres membres peuvent maintenant le trouver et s'y abonner
 5. Si l'éditeur modifie ultérieurement l'Agent approuvé, il revient automatiquement à `pending_review` pour une nouvelle approbation
 
-### Selective Subscription in a Large Organization
+### Abonnement sélectif dans une grande organisation
 
-1. An organization publishes 50+ Connectors covering internal APIs and third-party services
-2. The data team subscribes only to the data-warehouse and analytics API Connectors
-3. The marketing team subscribes only to the CRM and email platform Connectors
-4. Each team member's workspace stays focused and uncluttered
+1. Une organisation publie plus de 50 connecteurs couvrant des API internes et des services tiers
+2. L’équipe data s’abonne uniquement aux connecteurs d’entrepôt de données et d’analytique
+3. L’équipe marketing s’abonne uniquement aux connecteurs de CRM et de plateforme d’e-mail
+4. L’espace de travail de chaque membre de l’équipe reste ciblé et sans encombrement
 
 ## Voir aussi
 

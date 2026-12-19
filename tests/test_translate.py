@@ -9,7 +9,9 @@ commit by dozens of wasted LLM calls.
 from __future__ import annotations
 
 import importlib.util
+import threading
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -290,3 +292,88 @@ class TestModelAcceptsTemperature:
         cfg["model"] = "gpt-4o-mini"
         translate._llm_chat_inner(cfg, "sys", "user", temperature=0.3)
         assert captured["temperature"] == 0.3
+
+
+class TestARefusedKeyStopsTheRun:
+    """A key the provider refuses is not a section that failed to translate."""
+
+    _CONFIG: ClassVar[dict[str, str]] = {
+        "api_key": "k",
+        "base_url": "https://llm.invalid/v1",
+        "model": "m",
+    }
+
+    @pytest.fixture(autouse=True)
+    def _fresh(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(translate, "_key_refused", threading.Event())
+        monkeypatch.setattr(translate, "_api_semaphore", None)
+        monkeypatch.setattr(translate.time, "sleep", lambda _seconds: None)
+
+    def _refusing(self, monkeypatch: pytest.MonkeyPatch) -> list[int]:
+        calls: list[int] = []
+
+        def completion(**_kwargs: object) -> object:
+            calls.append(1)
+            raise translate.litellm.AuthenticationError(
+                message="token unavailable", llm_provider="openai", model="m"
+            )
+
+        monkeypatch.setattr(translate.litellm, "completion", completion)
+        return calls
+
+    def test_the_refusal_is_not_retried(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        calls = self._refusing(monkeypatch)
+        with pytest.raises(translate.KeyRefused):
+            translate.llm_chat(self._CONFIG, "system", "text")
+        assert len(calls) == 1
+
+    def test_later_calls_do_not_ask_again(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        calls = self._refusing(monkeypatch)
+        for _ in range(3):
+            with pytest.raises(translate.KeyRefused):
+                translate.llm_chat(self._CONFIG, "system", "text")
+        assert len(calls) == 1
+
+    def test_another_error_is_still_retried(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        calls: list[int] = []
+
+        def completion(**_kwargs: object) -> object:
+            calls.append(1)
+            raise RuntimeError("upstream timed out")
+
+        monkeypatch.setattr(translate.litellm, "completion", completion)
+        with pytest.raises(RuntimeError):
+            translate.llm_chat(self._CONFIG, "system", "text")
+        assert len(calls) == 4
+        assert not translate._key_refused.is_set()
+
+    def test_no_english_is_saved_as_a_translation(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        self._refusing(monkeypatch)
+        docs = tmp_path / "docs"
+        (docs / "zh").mkdir(parents=True)
+        source = docs / "notes.mdx"
+        source.write_text(
+            "# Notes\n\nSome prose to translate.\n\n## More\n\nMore prose.\n", encoding="utf-8"
+        )
+        target = docs / "zh" / "notes.mdx"
+        target.write_text("# 说明\n\n已有的译文。\n", encoding="utf-8")
+        hashes = tmp_path / ".translation-hashes.json"
+        monkeypatch.setattr(translate, "ROOT", tmp_path)
+        monkeypatch.setattr(translate, "_HASHES_PATH", hashes)
+        monkeypatch.setattr(translate, "load_llm_config", lambda: dict(self._CONFIG))
+        monkeypatch.setattr(
+            "sys.argv", ["translate.py", "--files", str(source), "--locale", "zh"]
+        )
+
+        with pytest.raises(SystemExit) as stopped:
+            translate.main()
+
+        assert stopped.value.code == 1
+        assert "refused the API key" in capsys.readouterr().err
+        assert target.read_text(encoding="utf-8") == "# 说明\n\n已有的译文。\n"
+        assert not hashes.exists()

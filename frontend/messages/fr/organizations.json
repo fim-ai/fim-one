@@ -191,9 +191,9 @@
   "cannotAddMemberToMarketOrg": "Les membres ne peuvent pas être ajoutés à la Marketplace",
   "marketplaceReviewLocked": "La Marketplace nécessite toujours un examen",
   "reviewBypassExplanation": "Les membres de l'organisation et les administrateurs contournent l'examen lors de la publication dans cette organisation. Tous les autres utilisateurs nécessitent l'approbation d'un administrateur avant que leurs ressources deviennent visibles.",
-  "auditLog": "Audit Log",
-  "auditLogTitle": "Audit Log: {name}",
-  "auditLogDescription": "Events that belong to this organization and the calls made through its agents and workflows. IP addresses and browsers are not shown here.",
-  "auditEvents": "Events",
-  "auditNoEvents": "No events recorded for this organization yet."
+  "auditLog": "Journal d’audit",
+  "auditLogTitle": "Journal d’audit : {name}",
+  "auditLogDescription": "Événements associés à cette organisation et appels effectués via ses agents et workflows. Les adresses IP et les navigateurs ne sont pas affichés ici.",
+  "auditEvents": "Événements",
+  "auditNoEvents": "Aucun événement n’a encore été enregistré pour cette organisation."
 }

@@ -1,32 +1,32 @@
 ---
-title: "Evaluation Center"
+title: "評価センター"
 icon: "flask"
-description: "Quantitatively benchmark your agents with test datasets and automated LLM grading."
+description: "テストデータセットと自動 LLM 評価で、エージェントを定量的にベンチマークします。"
 ---
 
-The Evaluation Center lets you verify agent quality **before** deploying to production. Create a dataset of test cases, run them against any agent you own, and get a quantitative report with per-case pass/fail verdicts, latency, and token usage.
+Evaluation Center を使用すると、本番環境にデプロイする**前**にエージェントの品質を検証できます。テストケースのデータセットを作成し、所有する任意のエージェントに対して実行すると、ケースごとの合否判定、レイテンシ、token 使用量を含む定量的なレポートを取得できます。
 
 <Info>
-Designed for enterprise procurement review — every result is auditable, reproducible, and stored persistently.
+エンタープライズの調達審査向けに設計されています。すべての結果を監査でき、再現可能で、永続的に保存されます。
 </Info>
 
-## How It Works
+## 仕組み
 
-Each evaluation run executes a **three-stage pipeline** for every test case:
+各評価実行では、すべてのテストケースに対して**3段階のパイプライン**が実行されます。
 
 <Steps>
-  <Step title="Agent Execution">
-    A real ReActAgent runs the test case prompt. Same engine as chat, with the agent's instructions and the built-in tools. No mocking, no shortcuts.
+  <Step title="エージェントの実行">
+    実際の ReActAgent がテストケースのプロンプトを実行します。チャットと同じエンジンを使用し、エージェントの指示と組み込みツールを利用します。モックや省略はありません。
 
-    Produces: **answer**, **latency**, **token usage**.
+    生成されるもの: **回答**、**レイテンシ**、**トークン使用量**。
   </Step>
-  <Step title="LLM Grading">
-    A separate "grader" LLM (fast model) judges the answer against the expected behavior and assertions.
+  <Step title="LLM による評価">
+    別の「評価用」LLM（高速モデル）が、期待される動作とアサーションに基づいて回答を判定します。
 
-    Input: prompt + expected behavior + assertions + answer. Output: `{ verdict: "pass"|"fail", reasoning: "..." }`.
+    入力: プロンプト + 期待される動作 + アサーション + 回答。出力: `{ verdict: "pass"|"fail", reasoning: "..." }`。
   </Step>
-  <Step title="Persist & Aggregate">
-    Each case result is saved to the database. After all cases finish: **pass rate**, **avg latency**, **total tokens** are computed and attached to the run.
+  <Step title="保存と集計">
+    各ケースの結果はデータベースに保存されます。すべてのケースが完了すると、**合格率**、**平均レイテンシ**、**合計トークン数**が計算され、実行結果に付加されます。
   </Step>
 </Steps>
 
@@ -93,37 +93,38 @@ Each evaluation run executes a **three-stage pipeline** for every test case:
 
 ## テストされる内容
 
-### Included
-- **Builtin tools**: calculator, web_search, web_fetch, python_exec, file_ops, etc.
-- **Agent instructions**: The agent's `instructions` are passed through
-- **Agent's configured model**: If the agent has an inline model config, that model is used; otherwise the system default model
+### 含まれるもの
+- **組み込みツール**: calculator、web_search、web_fetch、python_exec、file_ops など
+- **エージェントの指示**: エージェントの `instructions` がそのまま渡されます
+- **エージェントに設定されたモデル**: エージェントにインラインモデル設定がある場合はそのモデルが使用され、それ以外の場合はシステムのデフォルトモデルが使用されます
 
-### Not Included (by design)
-- **Connectors**: External HTTP connectors require live third-party services — skipped in eval to avoid flaky tests
-- **MCP servers**: Same reason — external process dependencies
-- **Conversation history**: Each case runs in isolation with no prior context
-- **Knowledge bases**: The agent's knowledge bases are not attached in eval mode
+### 含まれないもの（設計上）
+
+- **コネクタ**: 外部 HTTP コネクタでは実稼働中のサードパーティサービスが必要になるため、不安定なテストを避ける目的で eval ではスキップされます
+- **MCP サーバー**: 同じ理由により、外部プロセスへの依存関係があるためです
+- **会話履歴**: 各ケースは、以前のコンテキストなしで独立して実行されます
+- **ナレッジベース**: eval モードでは、エージェントのナレッジベースは接続されません
 
 <Info>
-This means eval results reflect the agent's **reasoning and tool-use ability**, not its integration with external services. Test connectors separately via the Connector Test feature.
+つまり、eval の結果は外部サービスとの統合ではなく、エージェントの**推論能力とツール使用能力**を反映します。コネクタは、Connector Test 機能を使用して個別にテストしてください。
 </Info>
 
-## The Grader
+## グレーダー
 
-The grader is an LLM (the system's "fast" model) that receives four pieces of information and returns a structured JSON verdict:
+グレーダーは、システムの「fast」モデルである LLM です。4 つの情報を受け取り、構造化された JSON 判定を返します。
 
-**System prompt:**
-> You are an impartial AI evaluator. Your job is to judge whether an AI agent's answer meets the expected behavior for a given prompt.
+**システムプロンプト:**
+> あなたは公平な AI 評価者です。指定されたプロンプトに対する AI エージェントの回答が、期待される動作を満たしているかを判定してください。
 >
-> Be strict but fair. A "pass" requires the answer to genuinely address the prompt according to the expected behavior. A "fail" means the answer is wrong, incomplete, off-topic, or misses key requirements.
+> 厳格かつ公平に判定してください。「pass」は、回答が期待される動作に従ってプロンプトに実際に対応している場合に限ります。「fail」は、回答が誤っている、不完全である、トピックから外れている、または重要な要件を満たしていない場合です。
 
-**User message includes:**
-1. The original prompt
-2. The expected behavior
-3. The list of assertions (or "None specified")
-4. The agent's actual answer
+**ユーザーメッセージに含まれる内容:**
+1. 元のプロンプト
+2. 期待される動作
+3. アサーションの一覧（「None specified」の場合もあります）
+4. エージェントの実際の回答
 
-**Output schema:**
+**出力スキーマ:**
 ```json
 {
   "verdict": "pass" | "fail",
@@ -131,7 +132,7 @@ The grader is an LLM (the system's "fast" model) that receives four pieces of in
 }
 ```
 
-The grader uses `structured_llm_call` with function calling to enforce the schema. If the grader produces no verdict (network error, malformed response), the case is recorded as `fail` with the reasoning "Grader failed to produce a verdict." `error` means the agent run itself raised.
+グレーダーは、function calling を使用する `structured_llm_call` によってスキーマを適用します。グレーダーが判定を返さなかった場合（ネットワークエラーや不正なレスポンスなど）、そのケースは、理由を「Grader failed to produce a verdict.」として `fail` に記録されます。`error` は、エージェントの実行自体でエラーが発生したことを意味します。
 
 ## ベストプラクティス
 

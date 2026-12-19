@@ -1181,3 +1181,137 @@ class TestBindRequiresFullSession:
         binding = await _binding_for(session, "feishu", "fs-no-email")
         assert binding is not None
         assert binding.user_id == user.id
+
+
+# ===========================================================================
+# OAuth state is bound to the browser that started the flow
+# ===========================================================================
+
+
+class TestStateBoundToBrowser:
+    """A state minted in one browser must not complete in another.
+
+    Without this binding, an attacker can start a flow, get a provider code for
+    their own identity, and send the victim to the callback (login CSRF), or
+    mint a bind state for their own account and have the victim's provider
+    identity attached to it (forced bind).
+    """
+
+    async def _start(
+        self, client: httpx.AsyncClient, **params: str
+    ) -> tuple[str, str]:
+        resp = await client.get(
+            "/api/auth/oauth/github/authorize", params=params, follow_redirects=False
+        )
+        assert resp.status_code == 302
+        state = _query_param(resp.headers["location"], "state")
+        nonce = resp.cookies.get("fim_oauth_nonce")
+        assert state and nonce
+        return state, nonce
+
+    async def _callback(
+        self, session: AsyncSession, state: str, cookie: str | None
+    ) -> tuple[httpx.Response, AsyncMock, AsyncMock]:
+        app = _bind_app(session)
+        login = AsyncMock(return_value=RedirectResponse("http://frontend/ok", 302))
+        bind = AsyncMock(return_value=RedirectResponse("http://frontend/bound", 302))
+        info = OAuthUserInfo(
+            provider="github", id="gh-1", username="x", email=None, display_name="X"
+        )
+        with (
+            patch("fim_one.web.api.oauth.get_provider", return_value=_make_provider("github")),
+            patch("fim_one.web.api.oauth.exchange_code", AsyncMock(return_value="tok")),
+            patch("fim_one.web.api.oauth.fetch_user_info", AsyncMock(return_value=info)),
+            patch("fim_one.web.api.oauth._handle_login", login),
+            patch("fim_one.web.api.oauth._handle_bind", bind),
+        ):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://api.test"
+            ) as client:
+                if cookie is not None:
+                    client.cookies.set("fim_oauth_nonce", cookie, path="/api/auth/oauth")
+                resp = await client.get(
+                    "/api/auth/oauth/github/callback",
+                    params={"code": "c", "state": state},
+                    follow_redirects=False,
+                )
+        return resp, login, bind
+
+    async def _mint(self, session: AsyncSession, **params: str) -> tuple[str, str]:
+        app = _bind_app(session)
+        with patch(
+            "fim_one.web.api.oauth.get_provider", return_value=_make_provider("github")
+        ):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://api.test"
+            ) as client:
+                return await self._start(client, **params)
+
+    async def test_authorize_sets_httponly_lax_nonce_cookie(
+        self, session: AsyncSession
+    ) -> None:
+        app = _bind_app(session)
+        with patch(
+            "fim_one.web.api.oauth.get_provider", return_value=_make_provider("github")
+        ):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://api.test"
+            ) as client:
+                resp = await client.get(
+                    "/api/auth/oauth/github/authorize", follow_redirects=False
+                )
+        header = resp.headers["set-cookie"].lower()
+        assert "fim_oauth_nonce=" in header
+        assert "httponly" in header
+        assert "samesite=lax" in header
+        assert "path=/api/auth/oauth" in header
+
+    async def test_same_browser_completes_login(self, session: AsyncSession) -> None:
+        state, nonce = await self._mint(session)
+        resp, login, _ = await self._callback(session, state, nonce)
+        assert resp.headers["location"] == "http://frontend/ok"
+        login.assert_awaited_once()
+        # The nonce is cleared after use.
+        assert 'fim_oauth_nonce=""' in resp.headers["set-cookie"]
+
+    async def test_login_state_without_cookie_rejected(self, session: AsyncSession) -> None:
+        # Login CSRF: the attacker's state lands in a browser that never
+        # started a flow.
+        state, _ = await self._mint(session)
+        resp, login, _ = await self._callback(session, state, None)
+        assert _query_param(resp.headers["location"], "error") == "oauth_failed"
+        login.assert_not_awaited()
+
+    async def test_state_with_other_browsers_cookie_rejected(
+        self, session: AsyncSession
+    ) -> None:
+        attacker_state, _ = await self._mint(session)
+        _, victim_nonce = await self._mint(session)
+        resp, login, _ = await self._callback(session, attacker_state, victim_nonce)
+        assert _query_param(resp.headers["location"], "error") == "oauth_failed"
+        login.assert_not_awaited()
+
+    async def test_forced_bind_from_other_browser_rejected(
+        self, session: AsyncSession
+    ) -> None:
+        attacker = await _seed_user(session, "attacker@example.com")
+        bind_state, _ = await self._mint(
+            session, action="bind", ticket=create_bind_ticket(attacker.id)
+        )
+        _, victim_nonce = await self._mint(session)
+        resp, _, bind = await self._callback(session, bind_state, victim_nonce)
+        assert _query_param(resp.headers["location"], "error") == "oauth_failed"
+        bind.assert_not_awaited()
+
+    async def test_bind_from_same_browser_still_works(self, session: AsyncSession) -> None:
+        user = await _seed_user(session, "binder@example.com")
+        state, nonce = await self._mint(
+            session, action="bind", ticket=create_bind_ticket(user.id)
+        )
+        resp, _, bind = await self._callback(session, state, nonce)
+        assert resp.headers["location"] == "http://frontend/bound"
+        bind.assert_awaited_once()
+
+    def test_state_without_nonce_digest_rejected_when_nonce_given(self) -> None:
+        legacy = create_oauth_state("login", None)
+        assert verify_oauth_state(legacy, nonce="anything") is None
