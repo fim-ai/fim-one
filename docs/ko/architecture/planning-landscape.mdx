@@ -9,25 +9,25 @@ mode: "wide"
 
 업계 논의에서는 종종 **루프 엔지니어링**(단일 에이전트가 반복적으로 생각하고 행동하는 방식)에서 **그래프 엔지니어링**(다중 노드 토폴로지를 명시적인 엔지니어링 객체로 만드는 방식)으로의 전환을 언급합니다. 이 용어는 새롭지만, 실제 관행은 그렇지 않습니다. LangGraph 스타일의 시스템과 멀티 에이전트 조직들은 수년간 그래프를 사용해왔습니다. FIM One에 중요한 것은 사람들이 의미하는 **그래프의 종류**와 그것이 우리의 세 가지 실행 계층에 어떻게 매핑되는지입니다.
 
-### What graph engineering usually means
+### 그래프 엔지니어링이 일반적으로 의미하는 것
 
-| Layer (common framing) | Concern |
+| 계층 (일반적인 프레임) | 고려 사항 |
 |---|---|
-| **Harness** | Tools, sandbox, auth, logging, quotas around the model |
-| **Loop** | One agent's think → act → observe cycle |
-| **Graph** | How **nodes** connect: branches, joins, cycles, human checkpoints, shared state |
+| **하네스** | 모델을 둘러싼 도구, 샌드박스, 인증, 로깅, 할당량 |
+| **루프** | 한 에이전트의 사고 → 행동 → 관찰 주기 |
+| **그래프** | **노드**가 연결되는 방식: 분기, 병합, 사이클, 인간 체크포인트, 공유 상태 |
 
-Consensus across that framing: **graph does not replace loop**. Graph designs **relationships between processes**; each agentic node may still run a full loop.
+해당 프레임 전반에서의 합의는 다음과 같습니다. **그래프는 루프를 대체하지 않습니다.** 그래프는 **프로세스 간 관계를 설계**하며, 각 에이전트 노드는 여전히 전체 루프를 실행할 수 있습니다.
 
-"Graph" is overloaded in practice. Three usages get mixed:
+실무에서 "그래프"는 여러 의미로 사용됩니다. 다음 세 가지 용례가 혼용됩니다.
 
-| Usage | Example | Role |
+| 용례 | 예시 | 역할 |
 |---|---|---|
-| **Control-flow graph** | LangGraph `StateGraph`: conditional edges, retries, interrupt/resume | State machine for who runs next |
-| **Task dependency graph** | Claude Code Tasks `blockedBy`; FIM One `dependencies` | Schedule and parallelize work |
-| **Knowledge graph** | Entities and typed relations | Retrieval / memory (not orchestration) |
+| **제어 흐름 그래프** | LangGraph `StateGraph`: 조건부 엣지, 재시도, 인터럽트/재개 | 다음에 실행할 주체를 결정하는 상태 머신 |
+| **작업 종속성 그래프** | Claude Code Tasks `blockedBy`; FIM One `dependencies` | 작업을 예약하고 병렬화 |
+| **지식 그래프** | 엔터티 및 유형이 지정된 관계 | 검색 / 메모리 (오케스트레이션이 아님) |
 
-This page is about the first two (orchestration).
+이 페이지에서는 첫 번째와 두 번째(오케스트레이션)를 다룹니다.
 
 ### "Dify Workflow with a new name"이 아님
 
@@ -59,17 +59,17 @@ flowchart LR
   end
 ```
 
-### How the industry map sits on FIM One
+### FIM One에서 산업 지도가 자리하는 방식
 
-FIM One already spans the control spectrum; chat "Planner mode" is only one slice.
+FIM One은 이미 제어 스펙트럼 전반을 아우르며, 채팅의 "Planner mode"는 그중 한 부분에 불과합니다.
 
-| Industry idea | Closest FIM One piece | Fit |
+| 업계 개념 | FIM One에서 가장 가까운 구성 요소 | 적합도 |
 |---|---|---|
-| Classic visual Workflow | **Workflow Engine** (design-time blueprint) | Strong |
-| Control-flow graph + HITL + durable state | Workflow human steps + confirmation gates; partial on chat DAG | Medium |
-| Task dependency graph + parallel schedule | **DAGPlanner** (`dependencies`, topological fan-out) | Strong on scheduling; weaker on mid-graph HITL |
-| Single agent loop + checklist memory | **ReAct** (`update_plan`, tools, `ask_user_question`) | Strong |
-| Runtime LLM-drawn plan every turn | **DAGPlanner** (not Dify; not LangGraph design-time DSL) | Distinct product |
+| 클래식 시각적 워크플로 | **Workflow Engine** (설계 시점 블루프린트) | 높음 |
+| 제어 흐름 그래프 + HITL + 영속 상태 | 워크플로의 human step + 확인 게이트; 채팅 DAG에서는 부분적으로 지원 | 중간 |
+| 작업 종속성 그래프 + 병렬 일정 | **DAGPlanner** (`dependencies`, 위상 정렬 기반 팬아웃) | 일정 계획에는 높음; 그래프 중간의 HITL에는 낮음 |
+| 단일 에이전트 루프 + 체크리스트 메모리 | **ReAct** (`update_plan`, 도구, `ask_user_question`) | 높음 |
+| 매 턴 런타임에 LLM이 그리는 계획 | **DAGPlanner** (Dify가 아님; LangGraph의 설계 시점 DSL도 아님) | 차별화된 제품 |
 
 ```mermaid
 flowchart TB
@@ -91,19 +91,19 @@ flowchart TB
   D -->|"each step is already a ReAct agent"| R
 ```
 
-### Graph engineering vs FIM One DAG (chat Planner)
+### 그래프 엔지니어링 vs FIM One DAG (채팅 Planner)
 
-Same family (explicit multi-step topology). Different species.
+같은 계열(명시적 다단계 토폴로지)입니다. 하지만 서로 다른 종입니다.
 
-| Dimension | Graph engineering (typical) | FIM One DAG (chat) |
+| 차원 | 그래프 엔지니어링(일반적인 경우) | FIM One DAG(채팅) |
 |---|---|---|
-| **Who draws the graph** | Developer / implementer (stable topology) | **LLM at runtime** (new graph per goal) |
-| **Edge meaning** | Often **control flow** (where next, including cycles) | Mostly **dependency / data** (`dependencies`, acyclic run) |
-| **Correction** | Edge-level retry, human node, resume same graph | **PlanAnalyzer → replan** (often a **new** graph) |
-| **Node depth** | Node may be a full agent loop | **Already full ReAct per step**: `DAGExecutor` runs `agent.run()` with a multi-iteration tool loop (default cap from `DAG_STEP_MAX_ITERATIONS`, commonly 15). Default model is registry **general** (not infrastructure fast); `model_hint` can escalate to reasoning or demote to fast. Tool cache, step/citation verification, and source evidence ship with each step. Step agents set `enable_plan_tool=False` (no `update_plan` board inside a step) because the unit of work is already a focused sub-task. |
-| **Shared state** | First-class typed state + checkpoint narrative | Step results + memory/compact; step checkpoints exist |
-| **Mid-run questions** | Interrupt as a product feature | Confirmation gates exist; **`ask_user_question` is ReAct-only** (chat outer loop), not a first-class DAG wait edge |
-| **Product entry** | Framework or backend org chart | User-visible mode next to ReAct |
+| **누가 그래프를 그리는가** | 개발자 / 구현자(안정적인 토폴로지) | **런타임의 LLM**(목표마다 새 그래프) |
+| **엣지의 의미** | 주로 **제어 흐름**(사이클을 포함해 다음 단계가 어디인지) | 대부분 **종속성 / 데이터**(`dependencies`, 비순환 실행) |
+| **수정** | 엣지 수준 재시도, 사람 노드, 동일 그래프에서 재개 | **PlanAnalyzer → 재계획**(대개 **새 그래프**) |
+| **노드 깊이** | 노드가 전체 에이전트 루프일 수 있음 | **각 단계가 이미 완전한 ReAct임**: `DAGExecutor`가 여러 번 반복되는 도구 루프와 함께 `agent.run()`을 실행합니다(기본 상한은 `DAG_STEP_MAX_ITERATIONS`에서 가져오며, 일반적으로 15). 기본 모델은 레지스트리의 **general**입니다(인프라용 fast 모델이 아님). `model_hint`를 사용하면 reasoning 모델로 승격하거나 fast 모델로 낮출 수 있습니다. 도구 캐시, 단계/인용 검증, 소스 근거가 각 단계에 함께 제공됩니다. 단계 에이전트는 `enable_plan_tool=False`로 설정됩니다(단계 내부에 `update_plan` 보드를 두지 않음). 작업 단위 자체가 이미 집중된 하위 작업이기 때문입니다. |
+| **공유 상태** | 일급 타입 상태 + 체크포인트 기록 | 단계 결과 + 메모리/압축, 단계 체크포인트도 존재 |
+| **실행 중 질문** | 제품 기능으로서의 인터럽트 | 확인 게이트가 존재함. **`ask_user_question`은 ReAct 전용**(채팅 외부 루프)이며, 일급 DAG 대기 엣지가 아님 |
+| **제품 진입점** | 프레임워크 또는 백엔드 조직 구조 | ReAct 옆에 있는 사용자에게 표시되는 모드 |
 
 ```mermaid
 flowchart TB
@@ -123,28 +123,28 @@ flowchart TB
   end
 ```
 
-**Implication:** industry heat around graph engineering **validates keeping a graph/scheduling engine**. It does **not** require a chat default that forces users to pick "Planner" for every turn. Most tasks still want a strong loop; graphs earn their keep on parallel branches, fixed compliance paths, and multi-role orchestration.
+**시사점:** 그래프 엔지니어링에 대한 업계의 관심은 **그래프/스케줄링 엔진을 유지하는 것이 타당함을 검증합니다.** 그렇다고 채팅 기본값이 매 턴마다 사용자에게 "Planner"를 선택하도록 강제해야 한다는 뜻은 아닙니다. 대부분의 작업에는 여전히 강력한 루프가 필요하며, 그래프는 병렬 브랜치, 고정된 규정 준수 경로, 다중 역할 오케스트레이션에서 그 가치를 발휘합니다.
 
-### What FIM One can learn (empower ReAct, DAG, Workflow)
+### FIM One이 배울 수 있는 점 (ReAct, DAG, Workflow 강화)
 
-Concrete takeaways, not slogans. Ordered by leverage.
+슬로건이 아닌 구체적인 시사점입니다. 영향력이 큰 순서입니다.
 
-| # | Graph engineering idea | Apply to | Direction |
+| # | 그래프 엔지니어링 아이디어 | 적용 대상 | 방향 |
 |---|---|---|---|
-| 1 | **Graph over loop, not instead of** | Product + Auto routing | Default UX stays **ReAct** (loop + `update_plan` + `ask_user_question`). Use DAG/Workflow when topology earns cost. |
-| 2 | **Heterogeneous deep nodes** | DAG | **Already the status quo.** Each step is a full ReAct agent (`agent.run`, multi-iteration tools, general-or-better model by default), not a one-shot LLM call. The one exception is a step the planner tags `llm_direct` (pure transformation of upstream outputs), which runs as a single tool-less call. Remaining knobs are optional (e.g. plan board on long steps), not a structural gap. |
-| 3 | **Interrupt / resume as edges** | DAG + ReAct | Mid-run clarification belongs in the **outer** loop or as a first-class wait state. Avoid fake DAG steps that "ask the user" in text and then replan as "goal not achieved". |
-| 4 | **Controlled cycles vs whole-graph replan** | DAG | Prefer step-local retry / partial carryover (already partly true for completed steps) over dumping all step text as a failed final answer. |
-| 5 | **Typed shared state along edges** | DAG + Workflow | Stronger contracts for step I/O (schema, deliverables) reduce Analyzer false confidence and answer/source drift. |
-| 6 | **Topology as a versioned asset** | Workflow | Keep human-authored graphs for audit; do not expect runtime LLM DAGs to replace compliance blueprints. |
-| 7 | **Honest "most tasks never need a graph"** | Auto + docs | Route clarify-and-choose, short Q&A, and exploratory work to ReAct; reserve DAG for decomposable parallel work. |
+| 1 | **루프 대신이 아닌, 루프 위에 그래프** | 제품 + 자동 라우팅 | 기본 UX는 **ReAct**(루프 + `update_plan` + `ask_user_question`)로 유지합니다. 토폴로지의 이점이 비용을 정당화할 때 DAG/Workflow를 사용합니다. |
+| 2 | **이기종 심층 노드** | DAG | **이미 현재 상태입니다.** 각 단계는 단순한 일회성 LLM 호출이 아니라 완전한 ReAct 에이전트(`agent.run`, 여러 번의 도구 반복 실행, 기본적으로 general 또는 그 이상의 모델)입니다. 유일한 예외는 플래너가 `llm_direct`로 태그한 단계(업스트림 출력의 순수 변환)로, 도구 없이 단일 호출로 실행됩니다. 나머지 조정 옵션은 선택 사항(예: 긴 단계의 plan board)일 뿐, 구조적인 공백이 아닙니다. |
+| 3 | **엣지로서의 인터럽트 / 재개** | DAG + ReAct | 실행 중 명확화는 **외부** 루프에 속하거나 일급 대기 상태여야 합니다. 텍스트로 "사용자에게 질문"한 다음 "목표를 달성하지 못함"으로 재계획하는 가짜 DAG 단계를 만들지 않습니다. |
+| 4 | **제어된 사이클과 전체 그래프 재계획의 구분** | DAG | 모든 단계의 텍스트를 실패한 최종 답변으로 쏟아내기보다, 단계별 재시도 및 부분적인 결과 전달(완료된 단계에 대해서는 이미 일부 적용됨)을 우선합니다. |
+| 5 | **엣지를 따라 전달되는 타입이 지정된 공유 상태** | DAG + Workflow | 단계 I/O에 대한 더 강력한 계약(스키마, 산출물)은 Analyzer의 과도한 확신과 답변/소스 간 드리프트를 줄입니다. |
+| 6 | **버전이 관리되는 자산으로서의 토폴로지** | Workflow | 감사 추적을 위해 사람이 작성한 그래프를 유지합니다. 런타임 LLM DAG가 컴플라이언스 블루프린트를 대체할 것이라고 기대하지 않습니다. |
+| 7 | **"대부분의 작업에는 그래프가 필요하지 않다"는 정직한 원칙** | 자동화 + 문서 | 명확화 및 선택, 짧은 Q&A, 탐색적 작업은 ReAct로 라우팅하고, 분해 가능한 병렬 작업에는 DAG를 사용합니다. |
 
-**Anti-patterns to avoid when "doing graph":**
+**"그래프를 도입할 때" 피해야 할 안티패턴:**
 
-- Using a **dependency graph** to simulate a **human state machine** (multi-step "wait for answers" with no wait primitive).
-- Equating ReAct **`update_plan`** (checklist memory) with graph engineering (scheduling topology).
-- Shipping graph heat as a second chat personality instead of as **engine composition** (loop outside, schedule inside when needed).
-- Describing FIM One DAG steps as "shallow LLM calls": that understates the engine and misleads product decisions.
+- **인간 상태 머신**(대기 프리미티브 없이 여러 단계로 "답변을 기다리는" 흐름)을 시뮬레이션하기 위해 **종속성 그래프**를 사용하는 것.
+- ReAct의 **`update_plan`**(체크리스트 메모리)을 그래프 엔지니어링(스케줄링 토폴로지)과 동일시하는 것.
+- 그래프 열풍을 **엔진 구성**(루프는 외부에서, 필요할 때 내부에서 스케줄링)으로 도입하는 대신, 두 번째 채팅 페르소나로 출시하는 것.
+- FIM One DAG 단계를 "얕은 LLM 호출"이라고 설명하는 것. 이는 엔진을 과소평가하고 제품 의사 결정을 오도합니다.
 
 ## AI 도구 환경에서 "계획"의 다섯 가지 종류
 
@@ -203,22 +203,22 @@ flowchart TB
 
 핵심 통찰: **Claude Code Teams와 FIM One DAG는 동일한 3계층을 구현하며, Layer 2 메커니즘만 다릅니다** — 메시지 전달 vs 의존성 엣지 해결.
 
-## Full-Power Runtime: FIM One vs Claude Code Teams
+## 최대 성능 런타임: FIM One과 Claude Code Teams
 
-Both are genuine Agents — the core loop is identical: **Perceive → Reason → Act → Feedback**. The difference lies in how they orchestrate parallel work at full capacity.
+둘 다 진정한 에이전트입니다. 핵심 루프는 동일합니다. **인식 → 추론 → 실행 → 피드백** 두 시스템의 차이는 최대 성능으로 병렬 작업을 오케스트레이션하는 방식에 있습니다.
 
-| Dimension | Claude Code Teams | FIM One DAG |
+| 측면 | Claude Code Teams | FIM One DAG |
 |---|---|---|
-| **Parallel model** | Leader spawns SubAgents, assigns tasks via messages | Topological sort auto-parallelizes independent steps |
-| **Task graph** | TaskList with `blockedBy` / `blocks` edges (dynamic DAG) | Static JSON DAG with `dependencies` edges |
-| **Coordination** | Explicit message passing (SendMessage / Broadcast) | Implicit dependency edges — no messages, just data flow |
-| **Agent lifecycle** | Dynamic pool — agents spawned on demand, shut down when done | Per-step **ReAct agents** (fresh agent per step via `_resolve_agent`); each step runs a full multi-iteration tool loop |
-| **Feedback & correction** | Each SubAgent retries autonomously; Leader re-assigns on failure | PlanAnalyzer evaluates outcomes → Re-Planning loop (up to 3 rounds in total: the first plan plus 2 re-plans); completed steps can carry into the next plan |
-| **Human involvement** | Plan mode approval, then autonomous execution | Fully automatic — PlanAnalyzer decides pass/replan (chat-level ASK is ReAct-only) |
-| **Context management** | Each SubAgent gets isolated context window (no cross-contamination) | Shared DbMemory + LLM Compact across the turn; each step agent still sees its task + dependency results, not a full peer transcript |
-| **Token economics** | `N agents × per-agent tokens` — time↓ tokens↑ (multiplicative cost) | Parallel branches cost more than serial ReAct, but shared memory and step caps usually stay below multi-agent team spend |
-| **Scaling pattern** | Add more SubAgents (horizontal, message-coupled) | Add more DAG branches (horizontal, dependency-coupled) |
-| **Best suited for** | Diverse, loosely-related tasks (research + code + test) | Structured workflows with clear data dependencies |
+| **병렬화 모델** | 리더가 SubAgent를 생성하고 메시지를 통해 작업을 할당 | 위상 정렬로 독립적인 단계를 자동 병렬화 |
+| **작업 그래프** | `blockedBy` / `blocks` 엣지를 사용하는 TaskList(동적 DAG) | `dependencies` 엣지를 사용하는 정적 JSON DAG |
+| **조정** | 명시적 메시지 전달(SendMessage / Broadcast) | 암시적 종속성 엣지 — 메시지 없이 데이터 흐름만 사용 |
+| **에이전트 수명 주기** | 동적 풀 — 필요할 때 에이전트를 생성하고 작업이 완료되면 종료 | 단계별 **ReAct 에이전트**(`_resolve_agent`를 통해 단계마다 새 에이전트 생성); 각 단계는 전체 다중 반복 도구 루프를 실행 |
+| **피드백 및 수정** | 각 SubAgent가 자율적으로 재시도하고, 실패하면 리더가 작업을 다시 할당 | PlanAnalyzer가 결과를 평가 → 재계획 루프(총 최대 3라운드: 최초 계획 1회와 재계획 2회); 완료된 단계는 다음 계획으로 이어질 수 있음 |
+| **사람의 개입** | 계획 모드에서 승인한 후 자율적으로 실행 | 완전 자동 — PlanAnalyzer가 통과 또는 재계획을 결정(chat 수준 ASK는 ReAct 전용) |
+| **컨텍스트 관리** | 각 SubAgent가 격리된 컨텍스트 창을 사용(교차 오염 없음) | 해당 턴 동안 공유 DbMemory + LLM Compact 사용; 각 단계 에이전트는 전체 동료 대화 기록이 아니라 자신의 작업과 종속성 결과를 확인 |
+| **토큰 경제성** | `N agents × per-agent tokens` — 시간↓ 토큰↑(곱셈형 비용) | 병렬 브랜치는 직렬 ReAct보다 비용이 많이 들지만, 공유 메모리와 단계별 제한 덕분에 일반적으로 다중 에이전트 팀보다 적은 비용으로 유지 |
+| **확장 패턴** | 더 많은 SubAgent 추가(수평 확장, 메시지 결합) | 더 많은 DAG 브랜치 추가(수평 확장, 종속성 결합) |
+| **가장 적합한 경우** | 다양하고 느슨하게 연관된 작업(조사 + 코드 + 테스트) | 명확한 데이터 종속성이 있는 구조화된 워크플로 |
 
 ### Real-World Benchmark: v0.5 RAG System
 
@@ -241,19 +241,19 @@ This demonstrates the core trade-off: **시간 병렬화로 인한 토큰 증가
 
 **핵심:** 동일한 에이전트 본질, 수렴하는 병렬 철학. Claude Code는 **팀 협업** 모델을 따릅니다 — 리더가 메시지를 통해 통신하는 워커에게 위임합니다. FIM One은 **파이프라인 스케줄링** 모델을 따릅니다 — DAG 실행기가 의존성 해결을 기반으로 **ReAct 스텝**을 디스패치합니다. 실제로 두 모델 모두 의존성 기반 병렬 실행을 구현합니다. 차이는 조정 오버헤드(메시지 vs 엣지), 격리(피어 에이전트 vs 작업 + 의존성 결과), 토큰 경제학입니다. 제품 격차는 "노드를 에이전트로 만들기"보다는 **그래프를 스케줄할 시기 vs 하나의 채팅 루프에 머물 시기**, 그리고 **그래프가 일시 중지할 수 없는 인간 대기 엣지**입니다.
 
-## Structured Output Degradation
+## 구조화된 출력 저하
 
-All structured LLM call sites in the DAG pipeline (Planner, Analyzer, Tool Selection) use a unified `structured_llm_call()` utility that implements a 3-level degradation chain:
+DAG 파이프라인의 모든 구조화된 LLM 호출 지점(플래너, 분석기, 도구 선택)은 3단계 저하 체인을 구현하는 통합 `structured_llm_call()` 유틸리티를 사용합니다.
 
-| Level | Condition | How it works |
+| 수준 | 조건 | 작동 방식 |
 |---|---|---|
-| **Native FC** | `llm.abilities["tool_call"]` (and `tool_choice` not disabled) | Forces a virtual tool call; extracts from `tool_calls[0].arguments` |
-| **JSON Mode** | `llm.abilities["json_mode"]` | Sets `response_format={"type":"json_object"}`; parses with `extract_json()` |
-| **Plain text** | always available | Parses free-form content with `extract_json()`, then optional `regex_fallback()` |
+| **네이티브 FC** | `llm.abilities["tool_call"]` (그리고 `tool_choice`가 비활성화되지 않음) | 가상 도구 호출을 강제하고 `tool_calls[0].arguments`에서 추출 |
+| **JSON 모드** | `llm.abilities["json_mode"]` | `response_format={"type":"json_object"}`를 설정하고 `extract_json()`으로 구문 분석 |
+| **일반 텍스트** | 항상 사용 가능 | `extract_json()`으로 자유 형식 콘텐츠를 구문 분석한 다음, 선택적으로 `regex_fallback()` 사용 |
 
-Each text-based level retries once with a reformat prompt before falling to the next. The result is a `StructuredCallResult` containing the parsed value, which extraction level succeeded, and accumulated token usage.
+각 텍스트 기반 수준은 다음 수준으로 넘어가기 전에 형식 재지정 프롬프트를 사용해 한 번 재시도합니다. 그 결과는 구문 분석된 값, 성공한 추출 수준, 누적된 토큰 사용량을 포함하는 `StructuredCallResult`입니다.
 
-This design means the same prompt works reliably across GPT-4 (native FC), Claude (JSON mode), and local models (plain text), with consistent error handling and retry logic in one place instead of scattered across four call sites.
+이 설계를 통해 동일한 프롬프트가 GPT-4(네이티브 FC), Claude(JSON 모드), 로컬 모델(일반 텍스트)에서 안정적으로 작동하며, 오류 처리와 재시도 로직도 네 곳의 호출 지점에 분산되지 않고 한곳에서 일관되게 관리됩니다.
 
 ## 세 가지 실행 계층: 제어 스펙트럼
 

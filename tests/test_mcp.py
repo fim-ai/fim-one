@@ -343,6 +343,16 @@ class TestMCPClient:
         httpx2_mod = types.ModuleType("httpx2")
         httpx2_mod.AsyncClient = _AsyncClient
         httpx2_mod.Timeout = _Timeout
+        # The client for a user-supplied URL comes from the SSRF-safe factory.
+        safe_mod = types.ModuleType("fim_one.core.mcp.safe_http")
+
+        def _safe_client(
+            headers: dict[str, str] | None = None, timeout: object = None
+        ) -> _AsyncClient:
+            captured["safe_client"] = True
+            return _AsyncClient(headers=headers, timeout=timeout)
+
+        safe_mod.safe_mcp_http_client = _safe_client
 
         client = MCPClient()
         with (
@@ -353,6 +363,7 @@ class TestMCPClient:
                     "mcp.client": client_mod,
                     "mcp.client.streamable_http": stream_mod,
                     "httpx2": httpx2_mod,
+                    "fim_one.core.mcp.safe_http": safe_mod,
                 },
             ),
             patch("fim_one.core.mcp.client._validate_url"),
@@ -365,6 +376,7 @@ class TestMCPClient:
 
         assert captured["url"] == "https://mcp.example.com/mcp"
         assert captured["headers"] == {"Authorization": "Bearer t"}
+        assert captured["safe_client"] is True
         assert captured["streams"] == ("read-stream", "write-stream")
         assert "get_session_id" not in captured["kwargs"]
         assert len(tools) == 1

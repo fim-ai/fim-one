@@ -21,17 +21,17 @@ Nous classons chaque fonctionnalité selon sa relation avec la progression des L
 
 # Analyse
 
-### Why Connector Platform is fully orthogonal
+### Pourquoi la Connector Platform est totalement orthogonale
 
-Models will never natively:
-- Store and encrypt API credentials (Fernet)
-- Manage OAuth flows (authorization page → callback → refresh token)
-- Connect to a client's Kingdee/金蝶 ERP database
-- Push notifications to Lark/飞书 or WeCom/企微
-- Enforce RBAC on who can use which connector
-- Log every tool call for compliance auditing
+Les modèles ne pourront jamais nativement :
+- Stocker et chiffrer les identifiants d’API (Fernet)
+- Gérer les flux OAuth (page d’autorisation → callback → refresh token)
+- Se connecter à la base de données ERP Kingdee/金蝶 d’un client
+- Envoyer des notifications à Lark/飞书 ou WeCom/企微
+- Appliquer un contrôle RBAC sur les personnes autorisées à utiliser chaque connecteur
+- Consigner chaque appel d’outil à des fins d’audit de conformité
 
-These are engineering problems, not intelligence problems. A model 10x smarter still can't do these things without infrastructure.
+Ce sont des problèmes d’ingénierie, pas des problèmes d’intelligence. Un modèle 10 fois plus intelligent ne pourrait toujours pas accomplir ces tâches sans infrastructure.
 
 ### Pourquoi le Générateur de Connecteur IA est « en croissance » et non « en cours d'absorption »
 
@@ -70,27 +70,27 @@ Construire une couche d'orchestration concurrente signifierait faire la course c
 
 ### Orthogonal (v0.6+)
 
-| Feature | Version | Why orthogonal |
+| Fonctionnalité | Version | Pourquoi orthogonal |
 |---------|---------|---------------|
-| Connector entity + CRUD | v0.6.1 | Enterprise integration, pure engineering |
-| Per-user credentials (Fernet) | v0.6.2 | Security infrastructure |
-| Confirmation Gate | v0.6.2 | Safety mechanism for write operations |
-| Connector Export/Import/Fork | v0.7 | Distribution mechanism |
-| OAuth 2.0 | v0.7 | Protocol implementation |
-| MCP Server Export | not implemented | Interoperability (depends on MCP adoption) |
-| Database Connector | v0.8 | Direct DB access, connection pools |
-| Message Push | v0.8 | Notification channels |
-| RBAC | v0.8 | Access control, governance |
-| Operation Audit Log | v0.8 | Compliance |
-| Sandbox Hardening | v0.9 | Security isolation |
-| Observability (circuit breaker shipped; OTel not implemented) | v0.9 | Production operations |
-| Connector Analytics | v0.9 | Usage tracking |
-| Docker Compose | v0.9 | Deployment |
-| Admin Dashboard | v1.0 | Management UI |
-| Scheduled Jobs / Webhooks | v1.0 | Automation triggers |
-| Batch Execution | v1.0 | Enterprise-scale processing |
-| Embeddable Widget / iframe | v1.0 | Delivery mode |
-| Enterprise Security | v1.0 | Compliance (encryption, IP whitelisting) |
+| Entité Connector + CRUD | v0.6.1 | Intégration d’entreprise, pur travail d’ingénierie |
+| Identifiants par utilisateur (Fernet) | v0.6.2 | Infrastructure de sécurité |
+| Portail de confirmation | v0.6.2 | Mécanisme de sécurité pour les opérations d’écriture |
+| Exportation/Importation/Fork de Connector | v0.7 | Mécanisme de distribution |
+| OAuth 2.0 | v0.7 | Implémentation du protocole |
+| Exportation du serveur MCP | non implémenté | Interopérabilité (dépend de l’adoption de MCP) |
+| Connecteur de base de données | v0.8 | Accès direct aux bases de données, pools de connexions |
+| Envoi de messages | v0.8 | Canaux de notification |
+| RBAC | v0.8 | Contrôle des accès, gouvernance |
+| Journal d’audit des opérations | v0.8 | Conformité |
+| Renforcement du sandbox | v0.9 | Isolation de sécurité |
+| Observabilité (circuit breaker livré ; OTel non implémenté) | v0.9 | Opérations en production |
+| Analyse des Connectors | v0.9 | Suivi de l’utilisation |
+| Docker Compose | v0.9 | Déploiement |
+| Tableau de bord d’administration | v1.0 | Interface de gestion |
+| Tâches planifiées / Webhooks | v1.0 | Déclencheurs d’automatisation |
+| Exécution par lots | v1.0 | Traitement à l’échelle de l’entreprise |
+| Widget intégrable / iframe | v1.0 | Mode de diffusion |
+| Sécurité d’entreprise | v1.0 | Conformité (chiffrement, liste blanche d’adresses IP) |
 
 ### Tailwind
 

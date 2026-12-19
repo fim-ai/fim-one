@@ -139,6 +139,12 @@ _AUTH_TIMEOUT = 5
 # How long a connection that has not sent its head yet keeps its pending
 # place whatever arrives after it (seconds since it was accepted).
 _EVICT_GRACE = 0.25
+# A connection refused before its request was read is closed only once the
+# client has stopped sending, or after this long, or this much (seconds,
+# bytes): closed with the request unread, the connection is reset, and a
+# reset can discard the refusal before the client has read it.
+_REFUSAL_LINGER = 0.25
+_REFUSAL_LINGER_BYTES = 256 * 1024
 
 _METHODS = ("GET", "HEAD", "POST", "DELETE")
 # RFC 9110 token: what a header name may be made of.
@@ -1154,6 +1160,39 @@ def _hijacked(head: bytes) -> bool:
     return (len(status) > 1 and status[1] == "101") or "application/vnd.docker.raw-stream" in text
 
 
+async def _turn_away(
+    reader: asyncio.StreamReader,
+    writer: asyncio.StreamWriter,
+    answer: bytes,
+    linger: Callable[[], bool] | None,
+) -> None:
+    """Answer a connection whose request was not read, or not all of it.
+
+    The answer is sent and the sending side closed; what the client is
+    still sending is then read and dropped until it closes its side, for at
+    most ``_REFUSAL_LINGER`` seconds and ``_REFUSAL_LINGER_BYTES``. *linger*
+    gives the connection's place up and says whether it may be waited for
+    at all: when it may not, the connection is closed at once, as before.
+    """
+    writer.write(answer)
+    await writer.drain()
+    if linger is not None and not linger():
+        return
+    with contextlib.suppress(Exception):
+        if writer.can_write_eof():
+            writer.write_eof()
+    left = _REFUSAL_LINGER_BYTES
+    try:
+        async with asyncio.timeout(_REFUSAL_LINGER):
+            while left > 0:
+                dropped = await reader.read(min(left, 64 * 1024))
+                if not dropped:
+                    return
+                left -= len(dropped)
+    except (TimeoutError, ConnectionError, OSError):
+        pass
+
+
 async def _handle(
     reader: asyncio.StreamReader,
     writer: asyncio.StreamWriter,
@@ -1161,6 +1200,7 @@ async def _handle(
     docker_socket: str,
     peers: _Peers | None = None,
     admit: Callable[[], bool] | None = None,
+    linger: Callable[[], bool] | None = None,
 ) -> None:
     upstream_writer: asyncio.StreamWriter | None = None
     try:
@@ -1169,8 +1209,12 @@ async def _handle(
             address = str(peer[0]) if peer else ""
             if not await peers.allows(address):
                 logger.warning("refused a connection from %s: not the application", address)
-                writer.write(_refusal(403, "this client may not use the sandbox proxy"))
-                await writer.drain()
+                await _turn_away(
+                    reader,
+                    writer,
+                    _refusal(403, "this client may not use the sandbox proxy"),
+                    linger,
+                )
                 return
         try:
             request = await _read_head(reader)
@@ -1181,20 +1225,21 @@ async def _handle(
                 request.headers.get(TOKEN_HEADER.lower(), "").encode(), policy.token.encode()
             ):
                 logger.warning("refused %s: no or wrong token", request.method)
-                writer.write(_refusal(401, "the sandbox token is missing or wrong"))
-                await writer.drain()
+                await _turn_away(
+                    reader, writer, _refusal(401, "the sandbox token is missing or wrong"), linger
+                )
                 return
             if admit is not None and not admit():
                 # A sandbox run holds two connections while it lasts; beyond
                 # the cap a client waits its turn rather than the proxy its
                 # memory.
-                writer.write(_refusal(503, "too many connections; try again"))
-                await writer.drain()
+                await _turn_away(
+                    reader, writer, _refusal(503, "too many connections; try again"), linger
+                )
                 return
             await _read_body(reader, request)
         except _BadRequestError as exc:
-            writer.write(_refusal(exc.status, str(exc)))
-            await writer.drain()
+            await _turn_away(reader, writer, _refusal(exc.status, str(exc)), linger)
             return
 
         verdict = policy.authorize(request.method, request.target, request.body)
@@ -1397,7 +1442,14 @@ async def serve(
     503 and closed at once. The application sends its head as soon as it has
     connected, so a burst of connections right after it cannot push it out,
     and connections that send nothing cannot keep it out for longer than the
-    grace period. Nothing beyond the two budgets is held.
+    grace period.
+
+    A connection refused before its request was read (not the application,
+    no or a wrong token, no place, a malformed request) gives its place up
+    and is then waited for briefly, so that its answer arrives (see
+    ``_turn_away``): at most *max_pending* such connections at a time, each
+    for ``_REFUSAL_LINGER`` seconds; one beyond that is closed at once.
+    Nothing beyond the two budgets and these is held.
     """
     peers = _Peers(client_hosts) if client_hosts else None
     # asyncio drops its own reference to a handler's task when the client's
@@ -1407,6 +1459,7 @@ async def serve(
     pending: dict[asyncio.Task[Any], tuple[str, asyncio.StreamWriter, float]] = {}
     running: set[asyncio.Task[Any]] = set()
     evicted: set[asyncio.Task[Any]] = set()
+    lingering: set[asyncio.Task[Any]] = set()
 
     async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         task = asyncio.current_task()
@@ -1440,10 +1493,20 @@ async def serve(
             running.add(task)
             return True
 
+        def linger() -> bool:
+            # Refused: its place goes to the next connection now, not when
+            # the client has finished sending.
+            pending.pop(task, None)
+            running.discard(task)
+            if len(lingering) >= max_pending:
+                return False
+            lingering.add(task)
+            return True
+
         peer = writer.get_extra_info("peername")
         pending[task] = (str(peer[0]) if peer else "", writer, now)
         try:
-            await _handle(reader, writer, policy, docker_socket, peers, admit)
+            await _handle(reader, writer, policy, docker_socket, peers, admit, linger)
         except asyncio.CancelledError:
             if task not in evicted:
                 raise
@@ -1454,6 +1517,7 @@ async def serve(
             pending.pop(task, None)
             running.discard(task)
             evicted.discard(task)
+            lingering.discard(task)
 
     return await asyncio.start_server(handler, host, port, limit=_MAX_HEAD)
 

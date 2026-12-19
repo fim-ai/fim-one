@@ -123,12 +123,12 @@
   "kbToggleFailed": "Status der Wissensdatenbank konnte nicht aktualisiert werden",
   "emptyTitle": "Noch keine Wissensdatenbanken vorhanden",
   "emptyDescription": "Erstellen Sie Ihre erste Wissensdatenbank, um Informationen zu organisieren und abzurufen.",
-  "retryWithImageRecognition": "Read again with image recognition",
-  "visionNoticeLabel": "Read as text only",
+  "retryWithImageRecognition": "Erneut mit Bilderkennung lesen",
+  "visionNoticeLabel": "Nur als Text lesen",
   "visionNotice": {
-    "token_quota_exceeded": "Read as text only. Images and scanned pages were not recognised because your token quota was used up. Retry after your quota resets.",
-    "subscription_required": "Read as text only. Images and scanned pages were not recognised because your account has no plan that includes model use. Retry after you subscribe.",
-    "quota_unavailable": "Read as text only. Images and scanned pages were not recognised because your plan and token quota could not be checked. Retry shortly.",
-    "other": "Read as text only. Images and scanned pages were not recognised. Retry later."
+    "token_quota_exceeded": "Nur als Text lesen. Bilder und gescannte Seiten wurden nicht erkannt, da Ihr Token-Kontingent aufgebraucht ist. Versuchen Sie es erneut, sobald Ihr Kontingent zurückgesetzt wurde.",
+    "subscription_required": "Nur als Text lesen. Bilder und gescannte Seiten wurden nicht erkannt, da Ihr Konto keinen Tarif umfasst, der die Nutzung des Modells ermöglicht. Versuchen Sie es erneut, nachdem Sie ein Abonnement abgeschlossen haben.",
+    "quota_unavailable": "Nur als Text lesen. Bilder und gescannte Seiten wurden nicht erkannt, da Ihr Tarif und Ihr Token-Kontingent nicht überprüft werden konnten. Versuchen Sie es in Kürze erneut.",
+    "other": "Nur als Text lesen. Bilder und gescannte Seiten wurden nicht erkannt. Versuchen Sie es später erneut."
   }
 }

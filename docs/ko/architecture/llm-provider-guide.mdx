@@ -5,32 +5,32 @@ description: "FIM One이 LLM 호출을 라우팅하는 방식, tool_choice 아�
 mode: "wide"
 ---
 
-## Provider detection
+## 프로바이더 감지
 
-FIM One uses LiteLLM as a universal adapter. The `_resolve_litellm_model()` function in `core/model/openai_compatible.py` maps the user's `LLM_BASE_URL` + `LLM_MODEL` to a LiteLLM model identifier with a provider prefix. The prefix determines how LiteLLM routes the request — native API protocol (Anthropic Messages API, Gemini, etc.) or generic OpenAI-compatible `/v1/chat/completions`.
+FIM One은 LiteLLM을 범용 어댑터로 사용합니다. `core/model/openai_compatible.py`의 `_resolve_litellm_model()` 함수는 사용자의 `LLM_BASE_URL` + `LLM_MODEL`을 프로바이더 접두사가 포함된 LiteLLM 모델 식별자로 매핑합니다. 이 접두사에 따라 LiteLLM이 요청을 라우팅하는 방식이 결정됩니다. 즉, 네이티브 API 프로토콜(Anthropic Messages API, Gemini 등)을 사용할지, 일반적인 OpenAI 호환 `/v1/chat/completions`를 사용할지 결정됩니다.
 
-Resolution order:
+해결 순서:
 
-1. **Explicit provider** (from the `provider` field of a legacy `ModelConfig` row or an agent's inline model config; models added under Admin → Models have no provider field, so for them resolution starts at step 2) — highest priority. If the provider matches a known domain in the URL, no `api_base` is returned (LiteLLM routes natively). Otherwise, `api_base` is set to the relay URL.
-2. **Domain match** against `KNOWN_DOMAINS` — official API endpoints are recognized by hostname.
-3. **URL path hint** against `PATH_PROVIDER_HINTS` — common on relay platforms like UniAPI where `/claude` or `/anthropic` in the path indicates the upstream protocol.
-4. **Fallback** — `openai/` prefix (generic OpenAI-compatible).
+1. **명시적 프로바이더** (레거시 `ModelConfig` 행의 `provider` 필드 또는 에이전트의 인라인 모델 설정에서 가져옴. 관리자 → 모델에서 추가한 모델에는 `provider` 필드가 없으므로 2단계부터 해결을 시작함) — 가장 높은 우선순위입니다. 프로바이더가 URL의 알려진 도메인과 일치하면 `api_base`가 반환되지 않습니다(LiteLLM이 네이티브 방식으로 라우팅). 그렇지 않으면 `api_base`가 릴레이 URL로 설정됩니다.
+2. **도메인 일치** (`KNOWN_DOMAINS` 기준) — 공식 API 엔드포인트는 호스트 이름으로 인식됩니다.
+3. **URL 경로 힌트** (`PATH_PROVIDER_HINTS` 기준) — `/claude` 또는 `/anthropic`이 경로에 포함되어 업스트림 프로토콜을 나타내는 UniAPI 같은 릴레이 플랫폼에서 일반적으로 사용됩니다.
+4. **폴백** — `openai/` 접두사(일반적인 OpenAI 호환 방식)를 사용합니다.
 
-| Domain / Path | Provider prefix | Protocol |
+| 도메인 / 경로 | 프로바이더 접두사 | 프로토콜 |
 |---|---|---|
 | `api.openai.com` | `openai/` | OpenAI Chat Completions |
 | `anthropic.com` | `anthropic/` | Anthropic Messages API |
 | `generativelanguage.googleapis.com` | `gemini/` | Google Gemini |
-| `api.deepseek.com` | `deepseek/` | DeepSeek (OpenAI-compatible) |
+| `api.deepseek.com` | `deepseek/` | DeepSeek(OpenAI 호환) |
 | `api.mistral.ai` | `mistral/` | Mistral |
-| Path contains `/claude` or `/anthropic` | `anthropic/` | Anthropic Messages API (via relay) |
-| Path contains `/gemini` | `gemini/` | Google Gemini (via relay) |
-| Anything else | `openai/` | Generic OpenAI-compatible |
+| 경로에 `/claude` 또는 `/anthropic` 포함 | `anthropic/` | Anthropic Messages API(릴레이를 통해) |
+| 경로에 `/gemini` 포함 | `gemini/` | Google Gemini(릴레이를 통해) |
+| 그 외 모든 경우 | `openai/` | 일반적인 OpenAI 호환 방식 |
 
-When the provider prefix is a native protocol (anthropic, gemini, etc.) and the URL is not the official endpoint, LiteLLM uses the native protocol but sends requests to the relay's `api_base`. This means provider-specific behaviors — including the Bedrock prefill issue described below — apply regardless of whether the request goes to the official API or through a relay.
+프로바이더 접두사가 네이티브 프로토콜(anthropic, gemini 등)이고 URL이 공식 엔드포인트가 아닌 경우, LiteLLM은 네이티브 프로토콜을 사용하면서 릴레이의 `api_base`로 요청을 전송합니다. 따라서 요청이 공식 API로 전송되는지 릴레이를 거치는지와 관계없이 Bedrock 프리필 문제를 비롯한 프로바이더별 동작이 적용됩니다.
 
 <Warning>
-If your relay URL contains `/claude` in the path, FIM One automatically routes via Anthropic's native protocol. This is usually correct (better streaming, thinking support), but means provider-specific behaviors apply — including the Bedrock prefill issue described below.
+릴레이 URL의 경로에 `/claude`가 포함되어 있으면 FIM One은 자동으로 Anthropic의 네이티브 프로토콜을 통해 라우팅합니다. 이는 일반적으로 올바른 동작이며(더 나은 스트리밍 및 thinking 지원), Bedrock 프리필 문제를 비롯한 프로바이더별 동작이 적용된다는 의미이기도 합니다.
 </Warning>
 
 ## tool_choice — 네 가지 모드
@@ -263,36 +263,36 @@ API를 통해 사고를 전환할 수 없는 경우, native_fc는 모든 구조�
 
 한 행은 단일 모델이 아닌 제공자의 프로토콜을 설명합니다. 한 제품군 내의 모델이 다른 경우(DeepSeek chat 대 reasoner, Kimi thinking 켜짐 대 꺼짐), 셀에 그 내용이 표시됩니다.
 
-### Table A: Protocol routing
+### 표 A: 프로토콜 라우팅
 
-How a configured `base_url` plus `model` becomes a LiteLLM call, and what happens when the first choice of interface is unavailable.
+구성된 `base_url`과 `model`이 LiteLLM 호출로 변환되는 방식과, 첫 번째 인터페이스를 사용할 수 없을 때 발생하는 일을 설명합니다.
 
-| Provider | Detected by | LiteLLM prefix | Interface surface | Downgrade chain | Code anchor |
+| 제공업체 | 감지 기준 | LiteLLM 접두사 | 인터페이스 표면 | 다운그레이드 체인 | 코드 앵커 |
 |---|---|---|---|---|---|
-| **OpenAI** | Domain `api.openai.com`, or an explicit `provider` of `openai` on the model config | `openai/` | `completions`. GPT-5.x uses `responses-native` (`litellm.aresponses`), with `responses-bridge` (`openai/responses/<model>`) retained as a rollback | GPT-5.x talks Responses natively, falls back to `completions` on a 404 (cached per endpoint and model in `_RESPONSES_NATIVE_SUPPORT`) or on a 400 (not cached). `gpt-6.1-*` and `gpt-6-astra` keep a 400 on a request with tools instead of falling back, since their `completions` rejects tools. Every other model goes straight to `completions` | `_resolve_litellm_model`, `_should_use_native_responses`, `_dispatch_acompletion` |
-| **Anthropic** (Bedrock note below) | Domain `anthropic.com`, path segment `/claude` or `/anthropic`, or an explicit `provider` of `anthropic` | `anthropic/` | `anthropic messages` | None. Native routes never enter the Responses bridge; their protocol is built in `_build_request_kwargs` | `_resolve_litellm_model`, `_dispatch_acompletion` |
-| **Gemini** | Domain `generativelanguage.googleapis.com`, path segment `/gemini`, or an explicit `provider` of `gemini` | `gemini/` | `gemini` | None. A domain match also drops `api_base`, so an OpenAI-compat suffix such as `/v1beta/openai/` is ignored and the call goes to the native Gemini API | `_resolve_litellm_model` |
-| **xAI (Grok)** | No domain or path entry. Resolves as generic OpenAI-compatible unless `provider` is set explicitly on the model config | `openai/` with `api_base`, or the explicit provider prefix | `completions` | None | `_resolve_litellm_model` |
-| **DeepSeek** | Domain `api.deepseek.com` | `deepseek/` | `completions` | None | `_resolve_litellm_model` |
-| **Qwen** (DashScope) | Generic fallback | `openai/` with `api_base` | `completions` | None | `_resolve_litellm_model` |
-| **GLM** (Zhipu, Z.AI) | Generic fallback | `openai/` with `api_base` | `completions` | None | `_resolve_litellm_model` |
-| **MiniMax** | Generic fallback | `openai/` with `api_base` | `completions` | None | `_resolve_litellm_model` |
-| **Kimi** (Moonshot) | Generic fallback | `openai/` with `api_base` | `completions` | None | `_resolve_litellm_model` |
-| **Doubao** (Volcengine) | Generic fallback | `openai/` with `api_base` | `completions` | None | `_resolve_litellm_model` |
-| **Mistral** | Domain `api.mistral.ai` | `mistral/` | `completions` | None | `_resolve_litellm_model` |
-| **Ollama / local** | Generic fallback, typically `http://localhost:11434/v1` | `openai/` with `api_base` | `completions` | None | `_resolve_litellm_model` |
-| **Relay / proxy** | Path hint first, then the generic fallback. An explicit `provider` on the model config outranks both | The hinted provider prefix, else `openai/`, always with `api_base` pointing at the relay | Whatever the resolved prefix implies | None beyond the resolved prefix. See the relay gotchas below | `_resolve_litellm_model` |
+| **OpenAI** | 도메인이 `api.openai.com`이거나 모델 구성에 `provider`를 `openai`로 명시 | `openai/` | `completions`. GPT-5.x는 `responses-native`(`litellm.aresponses`)를 사용하며, 롤백용으로 `responses-bridge`(`openai/responses/<model>`)를 유지 | GPT-5.x는 기본적으로 Responses를 네이티브 방식으로 사용하며, 404가 발생하면(엔드포인트와 모델별로 `_RESPONSES_NATIVE_SUPPORT`에 캐시됨) 또는 400이 발생하면(캐시되지 않음) `completions`로 폴백합니다. `gpt-6.1-*` 및 `gpt-6-astra`는 `completions`가 도구를 거부하므로 도구가 포함된 요청에서 400을 그대로 유지하고 폴백하지 않습니다. 그 외의 모든 모델은 바로 `completions`로 전달됩니다 | `_resolve_litellm_model`, `_should_use_native_responses`, `_dispatch_acompletion` |
+| **Anthropic** (아래 Bedrock 참고) | 도메인이 `anthropic.com`이거나 경로 세그먼트에 `/claude` 또는 `/anthropic`이 포함되거나, 모델 구성에 `provider`를 `anthropic`으로 명시 | `anthropic/` | `anthropic messages` | 없음. 네이티브 라우트는 Responses 브리지를 거치지 않으며, 해당 프로토콜은 `_build_request_kwargs`에 내장되어 있습니다 | `_resolve_litellm_model`, `_dispatch_acompletion` |
+| **Gemini** | 도메인이 `generativelanguage.googleapis.com`이거나 경로 세그먼트에 `/gemini`가 포함되거나, 모델 구성에 `provider`를 `gemini`로 명시 | `gemini/` | `gemini` | 없음. 도메인이 일치하면 `api_base`도 제거되므로 `/v1beta/openai/`와 같은 OpenAI 호환 접미사는 무시되고 호출은 네이티브 Gemini API로 전달됩니다 | `_resolve_litellm_model` |
+| **xAI (Grok)** | 도메인 또는 경로 항목이 없습니다. 모델 구성에 `provider`가 명시적으로 설정되지 않은 경우 일반적인 OpenAI 호환 방식으로 확인됩니다 | `api_base`가 포함된 `openai/` 또는 명시적인 provider 접두사 | `completions` | 없음 | `_resolve_litellm_model` |
+| **DeepSeek** | 도메인이 `api.deepseek.com` | `deepseek/` | `completions` | 없음 | `_resolve_litellm_model` |
+| **Qwen** (DashScope) | 일반 폴백 | `api_base`가 포함된 `openai/` | `completions` | 없음 | `_resolve_litellm_model` |
+| **GLM** (Zhipu, Z.AI) | 일반 폴백 | `api_base`가 포함된 `openai/` | `completions` | 없음 | `_resolve_litellm_model` |
+| **MiniMax** | 일반 폴백 | `api_base`가 포함된 `openai/` | `completions` | 없음 | `_resolve_litellm_model` |
+| **Kimi** (Moonshot) | 일반 폴백 | `api_base`가 포함된 `openai/` | `completions` | 없음 | `_resolve_litellm_model` |
+| **Doubao** (Volcengine) | 일반 폴백 | `api_base`가 포함된 `openai/` | `completions` | 없음 | `_resolve_litellm_model` |
+| **Mistral** | 도메인이 `api.mistral.ai` | `mistral/` | `completions` | 없음 | `_resolve_litellm_model` |
+| **Ollama / 로컬** | 일반 폴백. 일반적으로 `http://localhost:11434/v1` 사용 | `api_base`가 포함된 `openai/` | `completions` | 없음 | `_resolve_litellm_model` |
+| **Relay / 프록시** | 먼저 경로 힌트를 사용한 다음 일반 폴백을 사용합니다. 모델 구성에 명시된 `provider`가 둘 다보다 우선합니다 | 힌트로 확인된 provider 접두사. 힌트가 없으면 `openai/`를 사용하며, 항상 `api_base`가 릴레이를 가리킵니다 | 확인된 접두사가 의미하는 인터페이스 | 확인된 접두사 이후에는 없음. 아래 릴레이 주의사항을 참고하세요 | `_resolve_litellm_model` |
 
-**How GPT-5.x picks a protocol.** `FIM_GPT5_RESPONSES_MODE` selects it: `native` (the default) talks `/v1/responses` directly through `litellm.aresponses`, `bridge` uses LiteLLM's chat-completions translation, and `off` forces plain chat completions. The native path exists because the bridge is lossy in the one place that matters: it discards the reasoning items, so a GPT-5.x agent re-derives its chain of thought on every tool round. Talking the protocol directly lets those items be replayed. A call that explicitly passes `reasoning_effort=None`, which is what `structured_llm_call` and the finish-signal probes do, stays on chat completions, because a call that wants no thinking has no reasoning state to preserve. The exception is models that cannot switch reasoning off (`gpt-6.1-*`, `gpt-6-astra`): their chat completions reject function tools at any `reasoning_effort`, so those calls stay on `/v1/responses` and run at the lowest effort, `low`. For the same reason `off`, or an endpoint without `/v1/responses`, leaves these models without tool calls.
+**GPT-5.x가 프로토콜을 선택하는 방식.** `FIM_GPT5_RESPONSES_MODE`가 프로토콜을 선택합니다. 기본값인 `native`는 `litellm.aresponses`를 통해 `/v1/responses`에 직접 연결하고, `bridge`는 LiteLLM의 chat-completions 변환을 사용하며, `off`는 일반 chat completions를 강제합니다. 네이티브 경로가 존재하는 이유는 중요한 한 가지 측면에서 브리지가 손실을 일으키기 때문입니다. 브리지는 reasoning 항목을 버리므로 GPT-5.x 에이전트는 각 도구 라운드마다 사고 과정을 다시 도출합니다. 프로토콜에 직접 연결하면 이러한 항목을 재생할 수 있습니다. `structured_llm_call`과 종료 신호 프로브가 전달하는 값인 `reasoning_effort=None`을 명시적으로 전달하는 호출은 chat completions를 계속 사용합니다. 생각하지 않기를 원하는 호출에는 보존할 reasoning 상태가 없기 때문입니다. 예외는 reasoning을 끌 수 없는 모델(`gpt-6.1-*`, `gpt-6-astra`)입니다. 이러한 모델의 chat completions는 `reasoning_effort` 값과 관계없이 함수 도구를 거부하므로, 해당 호출은 `/v1/responses`를 사용하고 가장 낮은 수준인 `low`로 실행됩니다. 같은 이유로 `off`를 사용하거나 `/v1/responses`가 없는 엔드포인트에서는 이러한 모델을 도구 호출과 함께 사용할 수 없습니다.
 
-Two properties of that native request are load-bearing and easy to get wrong:
+해당 네이티브 요청에는 반드시 지켜야 하며 쉽게 잘못 처리할 수 있는 두 가지 속성이 있습니다.
 
-- `store=false` keeps the conversation stateless upstream, and `include=["reasoning.encrypted_content"]` asks for the encrypted payload to be returned. Without the include, the reasoning items arrive empty and replay silently becomes a no-op.
-- A replayed reasoning item must have its server-side `id` stripped. With `store=false` nothing is persisted upstream, so echoing the id back earns `Item with id 'rs_...' not found. Items are not persisted when 'store' is set to false`. The `encrypted_content` blob carries the state on its own, so dropping the id costs nothing (`sanitize_reasoning_item`).
+- `store=false`는 업스트림에서 대화를 상태 비저장으로 유지하고, `include=["reasoning.encrypted_content"]`는 암호화된 페이로드를 반환하도록 요청합니다. `include`가 없으면 reasoning 항목이 비어 도착하므로 재생이 조용히 아무 작업도 하지 않게 됩니다.
+- 재생되는 reasoning 항목에서는 서버 측 `id`를 제거해야 합니다. `store=false`이면 업스트림에 아무것도 저장되지 않으므로 ID를 다시 보내면 `Item with id 'rs_...' not found. Items are not persisted when 'store' is set to false` 오류가 발생합니다. `encrypted_content` blob 자체에 상태가 포함되어 있으므로 ID를 제거해도 손실되는 정보는 없습니다(`sanitize_reasoning_item`).
 
-**User-supplied endpoints.** The table describes endpoints an operator configured (environment variables, Admin → Models). An endpoint that comes from a user, i.e. `base_url` in an agent's inline model settings, does not go through LiteLLM at all (`OpenAICompatibleLLM(untrusted_endpoint=True)`, `_call_pinned`). It must come with its own `api_key`: the platform's keys are never used for it, and an empty key is refused. It is called as OpenAI-compatible chat completions at the URL as typed, by the OpenAI SDK on a dedicated HTTP client that refuses private, loopback, link-local and metadata addresses when it connects and does not follow redirects. The model name is sent as a field of the request and selects no route, provider or protocol; there is no path hint, no `provider`, no Responses route. When such an endpoint fails, the error names the kind of failure and the HTTP status, not the response body. Models on internal networks, or that need a provider's native protocol, are added by an administrator under Admin → Models and selected by the agent.
+**사용자가 제공한 엔드포인트.** 이 표는 운영자가 구성한 엔드포인트(환경 변수, Admin → Models)를 설명합니다. 사용자가 제공한 엔드포인트, 즉 에이전트의 인라인 모델 설정에 있는 `base_url`은 LiteLLM을 전혀 거치지 않습니다(`OpenAICompatibleLLM(untrusted_endpoint=True)`, `_call_pinned`). 이러한 엔드포인트는 자체 `api_key`를 포함해야 합니다. 플랫폼의 키는 절대 사용되지 않으며 빈 키는 거부됩니다. 입력된 URL 그대로 OpenAI SDK를 통해 전용 HTTP 클라이언트에서 OpenAI 호환 chat completions로 호출됩니다. 이 클라이언트는 연결할 때 프라이빗, 루프백, 링크 로컬 및 메타데이터 주소를 거부하며 리디렉션을 따르지 않습니다. 모델 이름은 요청의 필드로 전송될 뿐 라우트, provider 또는 프로토콜을 선택하지 않습니다. 경로 힌트도, `provider`도, Responses 라우트도 없습니다. 이러한 엔드포인트에서 오류가 발생하면 응답 본문이 아니라 오류 종류와 HTTP 상태가 표시됩니다. 내부 네트워크의 모델이나 provider의 네이티브 프로토콜이 필요한 모델은 관리자가 Admin → Models에서 추가한 뒤 에이전트가 선택해야 합니다.
 
-**Bedrock.** Bedrock-hosted Claude follows the row it resolves to, not the fact that Bedrock is hosting it. Reached through an `anthropic/`-routed relay it inherits Anthropic protocol behaviour, including LiteLLM's json-mode assistant prefill, which newer Bedrock versions reject. Reached through an OpenAI-compatible gateway it resolves as `openai/`, no prefill is injected, and `json_mode_enabled` can stay on.
+**Bedrock.** Bedrock에서 호스팅되는 Claude는 Bedrock이 호스팅한다는 사실이 아니라 확인된 행을 따릅니다. `anthropic/`으로 라우팅되는 릴레이를 통해 연결하면 Anthropic 프로토콜 동작을 상속하며, 여기에는 최신 Bedrock 버전에서 거부하는 LiteLLM의 json-mode assistant prefill도 포함됩니다. OpenAI 호환 게이트웨이를 통해 연결하면 `openai/`로 확인되고 prefill이 주입되지 않으므로 `json_mode_enabled`를 계속 활성화할 수 있습니다.
 
 ### Table B: 충돌 및 해결 방법
 
@@ -314,55 +314,55 @@ FIM One은 네 가지 `tool_choice` 상태 중 세 가지를 발생시킵니다:
 | **Ollama / local** | ⚠️ varies | ⚠️ varies | ⚠️ varies | ⚠️ varies | 체크포인트에 완전히 따라 다릅니다 | 14B 매개변수는 사용 가능한 도구 호출의 최소값이고 32B는 실제 목표입니다. 더 작은 모델의 경우 두 플래그를 모두 끄면 구조화된 출력이 일반 텍스트로 직접 이동합니다 | `OpenAICompatibleLLM.abilities` |
 | **Relay / proxy** | Inherits upstream | Inherits upstream | Inherits upstream | Inherits upstream | 업스트림을 상속하고, 지원되지 않는 매개변수는 거부되지 않고 삭제됩니다(`litellm.drop_params=True`) | 모델별 플래그, 그리고 아래의 릴레이 주의사항 | `_build_request_kwargs` |
 
-### Table C: Thinking protocol
+### 표 C: 사고 프로토콜
 
-`LLM_REASONING_EFFORT`는 `low`, `medium`, `high`를 허용하며, 다른 값은 미설정으로 읽힙니다 (`deps.py::_reasoning_effort`). FIM One이 와이어에 전송하는 것은 제공자별이며, 이 표는 그것을 기록합니다. replay 열은 `reasoning_replay_policy`의 반환값으로, 제공자별 목록이 아닌 4가지 상태의 작은 폐쇄 집합입니다.
+`LLM_REASONING_EFFORT`는 `low`, `medium`, `high`를 허용하며, 그 외의 값은 설정되지 않은 것으로 처리됩니다(`deps.py::_reasoning_effort`). 이후 FIM One이 실제 와이어에 전송하는 내용은 제공업체별로 다르며, 이 표에는 그 차이가 정리되어 있습니다. replay 열은 `reasoning_replay_policy`의 반환값으로, 제공업체별 목록이 아니라 네 가지 상태로 이루어진 작은 폐쇄 집합입니다.
 
-| Provider | Thinking enabled by | Accepted `effort` values | Replay policy | Where the output lands | Code anchor |
+| 제공업체 | 사고 기능 활성화 방식 | 허용되는 `effort` 값 | Replay 정책 | 출력 위치 | 코드 앵커 |
 |---|---|---|---|---|---|
-| **OpenAI GPT-5.x** | Responses의 `reasoning` of `{effort, summary: "auto"}`; chat completions의 `reasoning_effort` | 설정의 `low`, `medium`, `high`, 그리고 chat completions에 도구가 있을 때 강제된 `none` | `openai_responses`: 불투명한 reasoning 항목은 Responses에서 그대로 재생되고, 읽을 수 있는 텍스트는 chat completions에서 `informational_only`처럼 정확히 삭제됨 | 암호화된 항목과 읽을 수 있는 요약, Reasoning 패널에서 렌더링됨. Chat completions는 reasoning 텍스트를 반환하지 않음 | `_build_responses_kwargs`, `reasoning_replay_policy` |
-| **OpenAI o-series** | 항상 활성화됨 | `reasoning_effort` 변경 없이 전달됨 | `informational_only`, `o1`, `o3`, `o4` 조각에서 일치 | 내부; 토큰은 청구되지만 반환되지 않음 | `reasoning_replay_policy` |
-| **Anthropic, adaptive** (Opus 4.6 / 4.7 / 4.8, Sonnet 4.6, Fable 5, Mythos 5) | `adaptive` 타입의 `thinking` 및 `output_config.effort` | `low`, `medium`, `high` | `anthropic_thinking`: 블록과 그 `signature`는 그대로 재생되거나 API가 턴을 거부함 | `reasoning_content` 및 `signature`, Reasoning 패널에서 렌더링됨 | `_uses_adaptive_thinking`, `_extract_thinking_signature` |
-| **Anthropic, legacy** (4.5 이상) | `LLM_REASONING_BUDGET_TOKENS`이 설정되었을 때 `budget_tokens`를 포함한 `enabled` 타입의 `thinking`, 그렇지 않으면 LiteLLM에 전달된 `reasoning_effort` | `low`, `medium`, `high`, 또는 1024의 하한값을 가진 명시적 토큰 예산 | `anthropic_thinking` | adaptive와 동일 | `_build_request_kwargs` |
-| **Gemini** | 호환성 엔드포인트의 `reasoning_effort` | `low`, `medium`, `high` | `flash-thinking` 조각을 포함하는 id의 경우 `informational_only`. 다른 Gemini id는 `unsupported`로 해석되며, 이는 필드를 동일하게 삭제함 | 내부 | `reasoning_replay_policy` |
-| **xAI (Grok)** | LiteLLM을 통한 `reasoning_effort` | 제공자 정의 | `informational_only`, 일반 `reasoning` 조각이 단어를 포함하는 모든 id와 일치하기 때문 | 내부 | `reasoning_replay_policy` |
-| **DeepSeek** | 모델 id: V3.2 thinking 모드의 경우 `deepseek-reasoner`, non-thinking의 경우 `deepseek-chat` | 없음. effort 매개변수가 없음 | `informational_only` | `reasoning_content` 필드, Reasoning 패널에서 렌더링됨 | `_parse_choice_message` |
-| **Qwen** | `enable_thinking`, 제공자 측. FIM One은 전송하지 않음 | 해당 없음 | `qwq` id의 경우 `informational_only`, 그 외의 경우 `unsupported` | 콘텐츠 내 `<think>` 태그, reasoning 스트림으로 재라우팅됨 | `_ThinkTagStreamParser` |
-| **GLM** | `glm-5`에 내장됨; API 토글 없음 | 해당 없음 | `unsupported` | 외부화되지 않음 | `reasoning_replay_policy` |
-| **MiniMax** | 항상 활성화됨; 토글 없음 | 해당 없음 | `unsupported` | 콘텐츠 내 `<think>` 태그, 재라우팅됨 | `_ThinkTagStreamParser`, `_THINK_RE` |
-| **Kimi** (Moonshot) | 모델 id: `kimi-k2-thinking`, 그리고 `kimi-k2.5`는 기본적으로 생각함 | 해당 없음 | `unsupported` | API reasoning 필드, `reasoning_content` 또는 `reasoning`으로 읽음 | `_parse_choice_message` |
-| **Doubao** | `reasoning_effort` | 제공자는 `minimal`, `low`, `medium`, `high`를 문서화함; FIM One은 중간 3개만 내보냄 | `unsupported` | 내부 | `_build_request_kwargs` |
-| **Mistral** | Thinking 모드 없음 | 해당 없음 | `unsupported` | 해당 없음 | `reasoning_replay_policy` |
-| **Ollama / local** | 모델 종속 | 해당 없음 | `deepseek-r1` distill 및 `qwq` 빌드의 경우 `informational_only`, 그 외의 경우 `unsupported` | 체크포인트가 내보내는 곳의 `<think>` 태그 | `_ThinkTagStreamParser` |
-| **Relay / proxy** | 업스트림이 허용하는 것 | 업스트림이 허용하는 것 | 직접 경로와 정확히 동일하게 모델 id에서 해석됨 | 업스트림에 따라 다름. 일반 `openai/` 릴레이 뒤의 Claude adaptive-thinking 모델은 thinking을 전혀 얻지 못하며, 생성자는 그렇다고 말하는 경고를 기록함 | `OpenAICompatibleLLM.__init__` |
+| **OpenAI GPT-5.x** | Responses에서는 `{effort, summary: "auto"}` 형식의 `reasoning`, chat completions에서는 `reasoning_effort` | 구성에서 전달되는 `low`, `medium`, `high`와, chat completions에서 도구가 포함된 경우 강제로 지정되는 `none` | `openai_responses`: Responses에서는 불투명한 reasoning 항목을 있는 그대로 다시 재생하고, chat completions에서는 `informational_only`와 동일하게 읽을 수 있는 텍스트를 삭제 | 암호화된 항목과 읽을 수 있는 요약이 Reasoning 패널에 렌더링됨. Chat completions는 reasoning 텍스트를 반환하지 않음 | `_build_responses_kwargs`, `reasoning_replay_policy` |
+| **OpenAI o-series** | 항상 활성화 | `reasoning_effort`를 변경 없이 전달 | `o1`, `o3`, `o4` 조각과 일치하는 `informational_only` | 내부 처리됨. 토큰 비용은 청구되지만 반환되지는 않음 | `reasoning_replay_policy` |
+| **Anthropic, adaptive** (Opus 4.6 / 4.7 / 4.8, Sonnet 4.6, Fable 5, Mythos 5) | `adaptive` 유형의 `thinking`과 `output_config.effort` | `low`, `medium`, `high` | `anthropic_thinking`: 블록과 해당 `signature`를 있는 그대로 다시 재생하거나, API가 해당 턴을 거부함 | `reasoning_content`와 `signature`가 Reasoning 패널에 렌더링됨 | `_uses_adaptive_thinking`, `_extract_thinking_signature` |
+| **Anthropic, legacy** (4.5 및 이전 버전) | `LLM_REASONING_BUDGET_TOKENS`가 설정된 경우 `budget_tokens`를 사용하는 `enabled` 유형의 `thinking`, 그렇지 않으면 `reasoning_effort`를 LiteLLM에 전달 | `low`, `medium`, `high` 또는 최소값이 1024인 명시적 토큰 예산 | `anthropic_thinking` | adaptive와 동일 | `_build_request_kwargs` |
+| **Gemini** | 호환성 엔드포인트의 `reasoning_effort` | `low`, `medium`, `high` | `flash-thinking` 조각이 포함된 ID에는 `informational_only` 적용. 그 외 Gemini ID는 `unsupported`로 처리되어 동일하게 필드가 삭제됨 | 내부 처리됨 | `reasoning_replay_policy` |
+| **xAI (Grok)** | LiteLLM을 통한 `reasoning_effort` | 제공업체 정의 | 일반적인 `reasoning` 조각이 단어를 포함하는 모든 ID와 일치하므로 `informational_only` | 내부 처리됨 | `reasoning_replay_policy` |
+| **DeepSeek** | 모델 ID에 따라 다름: V3.2 사고 모드에는 `deepseek-reasoner`, 비사고 모드에는 `deepseek-chat`; V4 / flash 모델은 기본적으로 사고함 | 없음. effort 매개변수는 존재하지 않음 | `deepseek-reasoner`에는 `informational_only`; 도구 호출이 포함된 턴에서 `reasoning_content`를 다시 전달해야 하는 사고 모드 가이드가 적용되는 V4 / flash ID(`deepseek-v4*`, `deepseek-flash`)에는 `replay_text` 적용(텍스트는 다시 재생되며 `signature`는 없음) | `reasoning_content` 필드가 Reasoning 패널에 렌더링됨 | `_parse_choice_message` |
+| **Qwen** | 제공업체 측의 `enable_thinking`. FIM One은 이를 전송하지 않음 | 해당 없음 | `qwq` ID에는 `informational_only`, 그 외에는 `unsupported` | 콘텐츠 내부의 `<think>` 태그가 reasoning 스트림으로 재라우팅됨 | `_ThinkTagStreamParser` |
+| **GLM** | `glm-5`에 내장됨. API 토글 없음 | 해당 없음 | `unsupported` | 외부에 노출되지 않음 | `reasoning_replay_policy` |
+| **MiniMax** | 항상 활성화됨. 토글 없음 | 해당 없음 | `unsupported` | 콘텐츠 내부의 `<think>` 태그가 재라우팅됨 | `_ThinkTagStreamParser`, `_THINK_RE` |
+| **Kimi** (Moonshot) | 모델 ID가 `kimi-k2-thinking`인 경우 및 기본적으로 사고하는 `kimi-k2.5` | 해당 없음 | `kimi-k2` 조각과 일치하는 `replay_text`: 사고 가이드에 따라 요청과 함께 reasoning 콘텐츠를 다시 전송함 | API reasoning 필드이며 `reasoning_content` 또는 `reasoning`으로 읽음 | `_parse_choice_message` |
+| **Doubao** | `reasoning_effort` | 제공업체는 `minimal`, `low`, `medium`, `high`를 문서화하지만, FIM One은 가운데 세 값만 전송함 | `unsupported` | 내부 처리됨 | `_build_request_kwargs` |
+| **Mistral** | 사고 모드 없음 | 해당 없음 | `unsupported` | 해당 없음 | `reasoning_replay_policy` |
+| **Ollama / 로컬** | 모델에 따라 다름 | 해당 없음 | `deepseek-r1` distill 모델과 `qwq` 빌드에는 `informational_only`, 그 외에는 `unsupported` | 체크포인트가 생성하는 경우 `<think>` 태그에 포함됨 | `_ThinkTagStreamParser` |
+| **Relay / proxy** | 업스트림이 허용하는 방식 | 업스트림이 허용하는 값 | 직접 라우트와 동일하게 모델 ID에서 결정됨 | 업스트림에 따라 다름. 일반적인 `openai/` relay 뒤에 있는 Claude adaptive-thinking 모델은 사고 기능을 전혀 사용하지 않으며, 생성자가 이를 알리는 경고를 로그에 기록함 | `OpenAICompatibleLLM.__init__` |
 
-`unsupported`와 `informational_only`는 와이어에서 동일한 바이트를 생성합니다: 둘 다 나가는 히스토리에서 `reasoning_content`와 `signature`를 제거합니다. 의도가 다르므로, 명확하게 reasoning하지만 `unsupported`에 속하는 모델은 라이브 버그가 아닌 조각 표의 간격입니다.
+`unsupported`와 `informational_only`는 와이어에 동일한 바이트를 생성합니다. 둘 다 발신되는 history에서 `reasoning_content`와 `signature`를 제거합니다. 두 상태는 의도가 다르므로, 실제로는 명확하게 추론하지만 `unsupported`로 처리되는 모델이 있다면 이는 실행 중인 버그가 아니라 fragment 테이블의 누락입니다.
 
-### Relay/proxy gotchas
+### 릴레이/프록시 관련 주의 사항
 
-Third-party gateways fail in ways a direct provider does not, and most of those failures are silent. Each row below pairs the symptom with its mechanism and with what FIM One already does about it.
+타사 게이트웨이는 직접 제공업체에서는 발생하지 않는 방식으로 실패하며, 이러한 실패 대부분은 조용히 발생합니다. 아래 각 행은 증상과 그 메커니즘, 그리고 FIM One이 이에 대해 이미 수행하는 동작을 함께 보여 줍니다.
 
 <Note>
-**Support boundary.** FIM One guarantees the behaviour documented on this page for first-party endpoints: OpenAI's own API, Anthropic, Google, and any vendor serving its own models directly. Third-party relays are supported on a best-effort basis and are not covered by that guarantee, because what a relay does to a request is outside our control and frequently outside its own documentation. A relay can drop a parameter, rewrite history, strip a cache breakpoint, or answer a protocol it only partially implements, and in most of those cases it returns a `200` rather than an error.
+**지원 범위.** FIM One은 퍼스트 파티 엔드포인트에 대해 이 페이지에 문서화된 동작을 보장합니다. 여기에는 OpenAI 자체 API, Anthropic, Google 및 자체 모델을 직접 제공하는 모든 벤더가 포함됩니다. 타사 릴레이는 최선의 노력(best-effort) 기준으로 지원되며 이 보장에 포함되지 않습니다. 릴레이가 요청에 수행하는 작업은 당사가 제어할 수 없고, 릴레이 자체 문서의 범위를 벗어나는 경우도 많기 때문입니다. 릴레이는 매개변수를 삭제하거나, 기록을 다시 작성하거나, 캐시 중단점을 제거하거나, 부분적으로만 구현한 프로토콜에 응답할 수 있으며, 이러한 경우 대부분 오류 대신 `200`을 반환합니다.
 
-This is a statement about what we promise, not a restriction on what runs. FIM One does not maintain an allowlist of approved hosts, and nothing here is gated on a domain. Capability is decided by what an endpoint actually does: a missing route answers `404` and is remembered, an ignored `include` yields empty reasoning items and the replay becomes a no-op, and a rejected request falls back for that call. Probing the endpoint is more accurate than inferring its capabilities from its hostname, and it is the only approach that keeps working for Azure OpenAI, enterprise gateways, and self-hosted proxies that implement the protocol correctly.
+이는 실행 가능한 항목에 대한 제한이 아니라 당사가 보장하는 내용에 대한 설명입니다. FIM One은 승인된 호스트의 허용 목록을 유지하지 않으며, 여기의 어떤 내용도 도메인에 따라 차단되지 않습니다. 기능 지원 여부는 엔드포인트가 실제로 수행하는 동작에 따라 결정됩니다. 존재하지 않는 경로는 `404`로 응답하고 기억되며, 무시된 `include`는 빈 추론 항목을 반환해 재생이 아무 작업도 하지 않게 만들고, 거부된 요청은 해당 호출에 대해 폴백됩니다. 호스트 이름으로 기능을 추론하는 것보다 엔드포인트를 프로빙하는 편이 더 정확하며, Azure OpenAI, 엔터프라이즈 게이트웨이, 프로토콜을 올바르게 구현한 자체 호스팅 프록시에서도 계속 작동하는 유일한 접근 방식입니다.
 
-If a relay misbehaves in a way the fallbacks do not catch, pin the protocol yourself with `FIM_GPT5_RESPONSES_MODE` (`bridge` or `off`) or the per-model `tool_choice_enabled` and `json_mode_enabled` toggles, and reproduce against the first-party endpoint before filing it as a FIM One bug.
+폴백으로 포착되지 않는 방식으로 릴레이가 오작동하는 경우, `FIM_GPT5_RESPONSES_MODE` (`bridge` 또는 `off`)를 사용해 프로토콜을 직접 고정하거나 모델별 `tool_choice_enabled` 및 `json_mode_enabled` 토글을 설정하세요. 또한 이를 FIM One 버그로 보고하기 전에 퍼스트 파티 엔드포인트에서 재현하세요.
 </Note>
 
-| Symptom | Mechanism | What FIM One does |
+| 증상 | 메커니즘 | FIM One의 동작 |
 |---|---|---|
-| Thinking is configured but never appears | The relay path has no `/claude` hint, so the model resolves as `openai/`. The Chat Completions schema has no thinking concept, so the parameter is dropped before the request leaves the process | Logs a warning at construction naming the model and the resolved prefix, and telling you to use an Anthropic base URL (a `/claude` or `/anthropic` path) (`OpenAICompatibleLLM.__init__`) |
-| A parameter appears to be accepted and has no effect | `litellm.drop_params=True` removes anything the resolved provider does not declare, silently and per-parameter | Deliberate. It keeps one request builder working across every provider. The cost is that "no error" is not evidence the parameter arrived |
-| First token takes minutes on a non-OpenAI model, or the agent returns text and makes no tool calls | The relay advertises `/v1/responses` for a model that is not OpenAI's, accepts the request, then buffers the whole answer before replaying it. Observed on Uniapi with Claude at roughly four minutes to first token, and in a second reproduction the call returned normally but the agent then made zero tool calls. Nothing errors, so an error-triggered fallback never fires | The bridge is benefit-gated to GPT-5.x, the one family that gains capability from Responses. Everything else goes straight to chat completions and never probes (`_dispatch_acompletion`, commit `137ede4c`) |
-| `ValidationException: This model does not support assistant message prefill` | json_mode on an `anthropic/`-routed Bedrock relay. LiteLLM simulates `response_format` by prefilling an opening brace as an assistant message, and newer Bedrock versions reject a conversation ending in an assistant turn | Set `json_mode_enabled=false` for that model, or route through an OpenAI-compatible gateway where no prefill is injected |
-| `404` on every call to a Zhipu endpoint | The client appends an OpenAI-style `/v1` to a base URL that already ends in `/v4` | Configure the base URL exactly as the provider documents it. FIM One passes `api_base` through unchanged |
-| `APIConnectionError: Connection error` after a quiet period | An intermediary reaped an idle pooled connection without sending FIN or RST, and httpx handed back the half-dead socket on the next write | Keep-alive expiry defaults to 5 seconds so cross-turn idle connections are discarded rather than reused. Set `LLM_HTTP_MAX_KEEPALIVE=0` to disable reuse entirely (`_get_shared_http_client`) |
-| `Cannot send a request, as the client has been closed` | LiteLLM evicted a cached SDK client on its idle TTL, and the OpenAI SDK closed the shared httpx session that client was holding | The pool is re-validated before every attempt and rebuilt when closed, and LiteLLM's stale client cache is flushed alongside it (`_get_shared_http_client`, `_flush_litellm_client_cache`) |
-| Billed input tokens do not match the reported cache reads | The relay strips `cache_control` before forwarding, so you pay full price while the response still reports cache counters | `TurnProfiler` logs `read_tokens` and `create_tokens` per turn, which doubles as a relay honesty probe. Compare it against the invoice |
-| `Function tools with reasoning_effort are not supported ... Please use /v1/responses instead` | The relay guards chat completions on the presence of the `reasoning_effort` field, not on its value, so the explicit `none` FIM One sends to disable reasoning trips the guard too. Observed on Uniapi with `gpt-5.6-luna` | Nothing, and nothing is needed while the Responses path is working: that model only reaches chat completions after a Responses request has already failed. Read it as a sign the relay wants Responses, not as a reason to set `FIM_GPT5_RESPONSES_MODE=off` |
-| GPT-5.x stays on chat completions on an endpoint that does support Responses | A `404` was cached as a negative verdict for that endpoint and model | Only a `404` is cached, because a missing route is structural. A `400` falls back for that one call and is deliberately not cached, so a single stale reasoning item cannot blacklist the endpoint permanently (`_remember_native_failure`). The cache is per process, so a restart re-probes either way |
-| Thinking blocks are rejected or the prefix cache never hits | The relay rewrites or reorders history, so the replayed `signature` no longer matches | Replay is decided centrally by `reasoning_replay_policy`, and only Anthropic-family ids replay at all. If a Claude model behind a relay carries an unrecognisable id, add its fragment to the policy table |
+| 사고가 구성되었지만 전혀 나타나지 않음 | 릴레이 경로에 `/claude` 힌트가 없어 모델이 `openai/`로 확인됩니다. Chat Completions 스키마에는 사고 개념이 없으므로 요청이 프로세스를 벗어나기 전에 매개변수가 삭제됩니다 | 생성 시 모델과 확인된 접두사를 표시하고 Anthropic base URL(`/claude` 또는 `/anthropic` 경로)을 사용하라고 안내하는 경고를 로그에 기록합니다 (`OpenAICompatibleLLM.__init__`) |
+| 매개변수가 허용된 것처럼 보이지만 효과가 없음 | `litellm.drop_params=True`가 확인된 제공업체가 선언하지 않은 모든 항목을 매개변수별로 조용히 제거합니다 | 의도된 동작입니다. 모든 제공업체에서 하나의 요청 빌더가 작동하도록 유지합니다. 그 대가로 "오류가 없음"은 해당 매개변수가 전달되었다는 증거가 아닙니다 |
+| OpenAI가 아닌 모델에서 첫 토큰까지 수 분이 걸리거나, 에이전트가 텍스트를 반환하고 도구 호출을 하지 않음 | 릴레이가 OpenAI 모델이 아닌 모델에 대해 `/v1/responses`를 지원한다고 알리고 요청을 수락한 다음, 재생하기 전에 전체 응답을 버퍼링합니다. Uniapi에서 Claude 사용 시 첫 토큰까지 약 4분이 걸리는 현상이 관찰되었고, 두 번째 재현에서는 호출이 정상적으로 반환되었지만 이후 에이전트가 도구 호출을 전혀 하지 않았습니다. 오류가 발생하지 않으므로 오류 트리거 폴백도 실행되지 않습니다 | 브리지는 Responses의 기능으로 이점을 얻는 유일한 제품군인 GPT-5.x에만 적용됩니다. 그 외 모든 항목은 chat completions로 바로 전달되며 프로빙하지 않습니다 (`_dispatch_acompletion`, 커밋 `137ede4c`) |
+| `ValidationException: This model does not support assistant message prefill` | `anthropic/`으로 라우팅된 Bedrock 릴레이에서 json_mode를 사용했습니다. LiteLLM은 assistant 메시지로 여는 중괄호를 미리 채워 `response_format`을 시뮬레이션하는데, 최신 Bedrock 버전은 assistant 턴으로 끝나는 대화를 거부합니다 | 해당 모델에 `json_mode_enabled=false`를 설정하거나, 미리 채우기가 삽입되지 않는 OpenAI 호환 게이트웨이를 통해 라우팅하세요 |
+| Zhipu 엔드포인트에 대한 모든 호출에서 `404`가 발생함 | 클라이언트가 이미 `/v4`로 끝나는 base URL에 OpenAI 스타일의 `/v1`을 추가합니다 | 제공업체 문서에 명시된 base URL을 정확히 구성하세요. FIM One은 `api_base`를 변경 없이 전달합니다 |
+| 일정 시간 동안 조용히 있다가 `APIConnectionError: Connection error`가 발생함 | 중간 계층이 FIN 또는 RST를 보내지 않고 유휴 풀 연결을 회수했으며, 다음 쓰기 작업에서 httpx가 반쯤 끊어진 소켓을 반환했습니다 | keep-alive 만료 기본값은 5초이므로 턴 사이에 유휴 상태인 연결은 재사용하지 않고 폐기됩니다. 재사용을 완전히 비활성화하려면 `LLM_HTTP_MAX_KEEPALIVE=0`으로 설정하세요 (`_get_shared_http_client`) |
+| `Cannot send a request, as the client has been closed` | LiteLLM이 유휴 TTL에 따라 캐시된 SDK 클라이언트를 제거했으며, OpenAI SDK가 해당 클라이언트가 보유한 공유 httpx 세션을 닫았습니다 | 모든 시도 전에 풀이 다시 검증되고 닫힌 경우 재구성됩니다. 또한 LiteLLM의 오래된 클라이언트 캐시도 함께 비웁니다 (`_get_shared_http_client`, `_flush_litellm_client_cache`) |
+| 청구된 입력 토큰이 보고된 캐시 읽기와 일치하지 않음 | 릴레이가 전달 전에 `cache_control`을 제거하므로 응답에 캐시 카운터가 계속 보고되더라도 전체 요금이 부과됩니다 | `TurnProfiler`가 턴별로 `read_tokens`와 `create_tokens`를 로그에 기록하며, 이는 릴레이의 정직성을 확인하는 프로브로도 사용할 수 있습니다. 청구서와 비교하세요 |
+| `Function tools with reasoning_effort are not supported ... Please use /v1/responses instead` | 릴레이가 `reasoning_effort` 필드의 값이 아니라 필드 존재 여부를 기준으로 chat completions를 제한합니다. 따라서 FIM One이 추론을 비활성화하기 위해 보내는 명시적인 `none`도 해당 제한에 걸립니다. Uniapi에서 `gpt-5.6-luna` 사용 시 관찰되었습니다 | 아무 작업도 하지 않으며, Responses 경로가 작동하는 동안에는 아무 작업도 필요하지 않습니다. 해당 모델은 Responses 요청이 이미 실패한 후에만 chat completions에 도달합니다. 이를 릴레이가 Responses를 요구한다는 신호로 해석해야 하며, `FIM_GPT5_RESPONSES_MODE=off`로 설정할 이유로 해석해서는 안 됩니다 |
+| Responses를 지원하는 엔드포인트에서도 GPT-5.x가 chat completions에 계속 머무름 | 해당 엔드포인트와 모델에 대해 `404`가 부정적인 판정으로 캐시되었습니다 | 누락된 경로는 구조적 문제이므로 `404`만 캐시됩니다. `400`은 해당 호출에 대해서만 폴백되고 의도적으로 캐시되지 않으므로, 오래된 추론 항목 하나가 엔드포인트를 영구적으로 차단하지 않습니다 (`_remember_native_failure`). 캐시는 프로세스별이므로 어느 경우든 재시작하면 다시 프로빙합니다 |
+| 사고 블록이 거부되거나 접두사 캐시가 적중하지 않음 | 릴레이가 기록을 다시 작성하거나 순서를 변경하여 재생된 `signature`가 더 이상 일치하지 않습니다 | 재생 여부는 `reasoning_replay_policy`에서 중앙으로 결정되며, Anthropic 계열 ID만 재생됩니다. 릴레이 뒤의 Claude 모델이 인식할 수 없는 ID를 전달한다면 해당 조각을 정책 테이블에 추가하세요 |
 
 ## 모델별 권장 구성
 
@@ -382,19 +382,19 @@ LLM_TOOL_CHOICE_ENABLED=false
 LLM_JSON_MODE_ENABLED=false
 ```
 
-## Reasoning effort and thinking configuration
+## 추론 수준 및 사고 구성
 
-FIM One exposes two env vars for controlling extended thinking / reasoning (the reasoning tier has its own pair, `REASONING_LLM_EFFORT` and `REASONING_LLM_BUDGET`, falling back to these). They apply to the ENV-configured General model and to the Reasoning slot; the Fast model never gets reasoning, and General and Fast models from an active Model Group run without it:
+FIM One은 확장된 사고/추론을 제어하기 위한 두 개의 환경 변수를 제공합니다(추론 티어에는 자체 변수 쌍인 `REASONING_LLM_EFFORT` 및 `REASONING_LLM_BUDGET`이 있으며, 이 변수들로 폴백됩니다). 이 변수들은 ENV로 구성된 General 모델과 Reasoning 슬롯에 적용됩니다. Fast 모델에는 추론이 적용되지 않으며, 활성 Model Group의 General 및 Fast 모델도 추론 없이 실행됩니다.
 
-| Variable | Values | Effect |
+| 변수 | 값 | 효과 |
 |---|---|---|
-| `LLM_REASONING_EFFORT` | `low`, `medium`, `high` | Turns thinking on. Anything outside this set is read as unset (`deps.py::_reasoning_effort`). How the level is translated, and which values the provider itself accepts, is per-provider: see Table C in the [Provider Capability Matrix](#provider-capability-matrix). |
-| `LLM_REASONING_BUDGET_TOKENS` | integer (e.g. `10000`) | Anthropic legacy path only: sets an explicit `thinking.budget_tokens` cap on models that still take the `enabled` form, bypassing LiteLLM's auto-mapping. Adaptive-thinking models ignore it in favour of `output_config.effort`. |
+| `LLM_REASONING_EFFORT` | `low`, `medium`, `high` | 사고를 활성화합니다. 이 집합에 포함되지 않는 값은 설정되지 않은 것으로 처리됩니다(`deps.py::_reasoning_effort`). 수준이 어떻게 변환되는지와 제공업체 자체에서 허용하는 값은 제공업체별로 다릅니다. [Provider Capability Matrix](#provider-capability-matrix)의 표 C를 참조하세요. |
+| `LLM_REASONING_BUDGET_TOKENS` | 정수(예: `10000`) | Anthropic 레거시 경로에만 적용됩니다. 아직 `enabled` 형식을 사용하는 모델에 명시적인 `thinking.budget_tokens` 상한을 설정하여 LiteLLM의 자동 매핑을 우회합니다. Adaptive-thinking 모델은 이 값을 무시하고 `output_config.effort`를 사용합니다. |
 
-Two behaviours follow automatically once thinking is on, and neither needs user configuration:
+사고가 활성화되면 다음 두 가지 동작이 자동으로 적용되며, 사용자 구성이 필요하지 않습니다.
 
-1. **Temperature is handled for you.** On an `anthropic/` route with thinking active, `_build_request_kwargs` sends `temperature` 1.0 for Claude 4.5 and older, which is what Bedrock demands, and removes `temperature` for adaptive-thinking models (4.6 and newer). Models that reject sampling parameters outright (Opus 4.7 and 4.8, Fable 5, Mythos 5) have `temperature` removed from the request entirely, thinking or not. Do not set `LLM_TEMPERATURE=1` by hand for this.
-2. **GPT-5.x keeps tools and reasoning together where it can.** FIM One talks `/v1/responses` directly for GPT-5.x, because that is the only surface where the two combine. An endpoint with no `/v1/responses` route (404) falls back to chat completions and the verdict is cached per endpoint and model; a 400 falls back for that call only. On that path a request carrying `tools` sends an explicit `reasoning_effort` of `none`. Omitting the field is not equivalent, since the server default is not `none`.
+1. **Temperature는 자동으로 처리됩니다.** 사고가 활성화된 `anthropic/` 경로에서는 `_build_request_kwargs`가 Claude 4.5 이하에 `temperature` 1.0을 전송합니다. 이는 Bedrock에 필요한 값입니다. 또한 adaptive-thinking 모델(4.6 이상)에서는 `temperature`를 제거합니다. 샘플링 매개변수를 완전히 거부하는 모델(Opus 4.7 및 4.8, Fable 5, Mythos 5)은 사고 활성화 여부와 관계없이 요청에서 `temperature`가 제거됩니다. 이를 위해 `LLM_TEMPERATURE=1`을 직접 설정하지 마세요.
+2. **GPT-5.x는 가능한 경우 도구와 추론을 함께 유지합니다.** FIM One은 GPT-5.x에 대해 `/v1/responses`를 직접 사용합니다. 두 기능을 결합할 수 있는 유일한 인터페이스이기 때문입니다. `/v1/responses` 경로가 없는 엔드포인트(404)는 chat completions로 폴백하며, 이 판단 결과는 엔드포인트와 모델별로 캐시됩니다. 400 응답이 발생하면 해당 호출에 대해서만 폴백합니다. 이 경로에서 `tools`를 포함한 요청은 명시적인 `reasoning_effort` 값으로 `none`을 전송합니다. 이 필드를 생략하는 것은 동일하지 않습니다. 서버 기본값이 `none`이 아니기 때문입니다.
 
 ## 구조화된 출력을 위한 방어적 파싱
 
@@ -455,9 +455,9 @@ ReAct(JSON 모드, 네이티브 함수 호출 모드, 합성)의 시스템 提�
 
 `PromptRegistry`는 자동 접두사 캐싱을 지원하는 모든 제공업체에서 “무료로” 이점을 제공합니다. 정적 부분이 호출 간 바이트 단위로 동일하게 유지되도록 하고(현재 날짜 및 시간은 접두사가 아닌 동적 접미사에 포함), 각 자동 캐싱 제공업체의 해시가 일치해 캐시를 적중하게 합니다. 따라서 Anthropic 전용 `cache_control`을 고려하기 전부터 `PromptRegistry`는 모델에 종속되지 않는 근본적인 이점을 제공합니다.
 
-### Observability
+### 관측 가능성
 
-Every `chat/*` response's `done_payload` now includes:
+모든 `chat/*` 응답의 `done_payload`에는 이제 다음이 포함됩니다.
 
 ```json
 "cache": {
@@ -466,9 +466,9 @@ Every `chat/*` response's `done_payload` now includes:
 }
 ```
 
-`TurnProfiler` emits a structured log line per turn: `turn_cache conv=<id> turn=<n> model=claude-sonnet-4-6 read_tokens=1067 create_tokens=0 saved_input_tokens=961 (~90%)`. This also functions as a **relay honesty probe** — if you route through an API relay, compare actual billed input vs `read_tokens` to detect whether the relay strips `cache_control` or keeps the 0.10× discount.
+`TurnProfiler`는 각 턴마다 구조화된 로그 한 줄을 출력합니다: `turn_cache conv=<id> turn=<n> model=claude-sonnet-4-6 read_tokens=1067 create_tokens=0 saved_input_tokens=961 (~90%)`. 이는 **relay honesty probe**로도 작동합니다. API relay를 통해 라우팅하는 경우 실제 청구된 입력 토큰 수를 `read_tokens`와 비교하여 relay가 `cache_control`을 제거했는지, 아니면 0.10배 할인을 유지하는지 감지할 수 있습니다.
 
-No dollar estimate is returned at the LLM layer — pricing and relay markup are applied above, so the LLM layer only returns objective token counts.
+LLM 계층에서는 달러 기준 추정치를 반환하지 않습니다. 가격 및 relay 마크업은 상위 계층에서 적용되므로 LLM 계층은 객관적인 토큰 수만 반환합니다.
 
 ### 멀티턴 캐시 ROI
 
@@ -486,16 +486,16 @@ Claude 4 ReAct 턴에서 기본 에이전트 프롬프트로 측정:
 
 확장 사고 / 추론 블록은 제공자마다 다르게 작동합니다. 균일한 직렬화 정책은 프로토콜 계약과 자동 접두사 캐시를 모두 깨뜨립니다. `fim_one.core.prompt.reasoning.reasoning_replay_policy(model_id)`는 네 가지 값 중 하나를 반환하며 `OpenAICompatibleLLM._build_request_kwargs()`에서 `ChatMessage.to_openai_dict(replay_policy=...)`를 제어합니다.
 
-### Four policies
+### 네 가지 정책
 
-- **`anthropic_thinking`** — Claude family (including `anthropic/`, `bedrock/anthropic`, `vertex_ai/claude`). Thinking blocks MUST be replayed with `signature` attached; Anthropic rejects subsequent turns if the signature is missing or altered.
-- **`informational_only`** — models that emit CoT but do NOT expect replay: DeepSeek reasoning mode (`deepseek-reasoner` on V3.2, and the older `deepseek-r1` and R1-Distill ids the fragment table still matches), Qwen QwQ, Gemini flash-thinking, OpenAI o1 / o3 / o4. Their documentation explicitly says "do not send `reasoning_content` back in message history". Sending it anyway:
-  - Violates the provider contract (may start rejecting in future versions)
-  - **Silently invalidates their automatic prefix cache** — message bytes mutate on every turn, breaking the hash
-- **`openai_responses`** — GPT-5.x and later, matched on the `gpt-5` and `gpt-6` fragments. Its reasoning state is not text but a sequence of opaque items carrying encrypted payloads, and only `/v1/responses` has a slot for them. On that protocol the items are replayed verbatim, which is what keeps the model's chain of thought alive across tool rounds. The readable summary is still dropped from outgoing requests, so on the chat-completions fallback this behaves exactly like `informational_only`. Checked before the informational fragments, whose generic `reasoning` entry would otherwise swallow proxy-tagged GPT-5 ids.
-- **`unsupported`** — the catch-all: models with no reasoning capability (GPT-4o, Gemini 1.5, Mistral, Llama), and reasoning models whose id matches no fragment (GLM, MiniMax, Kimi, Doubao). No field should be replayed either way, so this policy puts the same bytes on the wire as `informational_only`. It is also the safe default for unknown model ids.
+- **`anthropic_thinking`** — Claude 제품군(`anthropic/`, `bedrock/anthropic`, `vertex_ai/claude` 포함). 사고 블록은 반드시 `signature`를 첨부하여 재생해야 합니다. `signature`가 누락되거나 변경되면 Anthropic은 이후 턴을 거부합니다.
+- **`informational_only`** — CoT를 생성하지만 재생을 기대하지 않는 모델입니다. DeepSeek 추론 모드(V3.2의 `deepseek-reasoner` 및 프래그먼트 테이블이 여전히 매칭하는 이전 `deepseek-r1`, R1-Distill ID), Qwen QwQ, Gemini flash-thinking, OpenAI o1 / o3 / o4가 여기에 해당합니다. 해당 모델의 문서에는 `reasoning_content`를 메시지 기록에 다시 보내지 말라고 명시되어 있습니다. 이를 무시하고 전송하면 다음과 같은 문제가 발생합니다.
+  - 제공업체 계약을 위반합니다(향후 버전에서 거부가 시작될 수 있음).
+  - **자동 접두사 캐시를 조용히 무효화합니다** — 매 턴마다 메시지 바이트가 변경되어 해시가 깨집니다.
+- **`openai_responses`** — `gpt-5` 및 `gpt-6` 프래그먼트와 매칭되는 GPT-5.x 이상 모델입니다. 이 모델의 추론 상태는 텍스트가 아니라 암호화된 페이로드를 포함하는 불투명한 항목의 시퀀스이며, 이를 저장할 슬롯은 `/v1/responses`에만 있습니다. 해당 프로토콜에서는 모델의 사고 과정을 도구 라운드 간에 유지할 수 있도록 항목을 있는 그대로 재생합니다. 읽을 수 있는 요약은 여전히 발신 요청에서 제외되므로, chat-completions 폴백에서는 이 정책이 `informational_only`와 정확히 동일하게 동작합니다. 일반적인 `reasoning` 항목이 프록시 태그가 지정된 GPT-5 ID를 잘못 처리하지 않도록 정보 제공용 프래그먼트보다 먼저 확인합니다.
+- **`unsupported`** — 포괄적인 기본 정책입니다. 추론 기능이 없는 모델(GPT-4o, Gemini 1.5, Mistral, Llama)과 ID가 어떤 프래그먼트와도 일치하지 않는 추론 모델(GLM, MiniMax, Kimi, Doubao)이 여기에 해당합니다. 어느 경우에도 재생해야 할 필드가 없으므로, 이 정책은 `informational_only`와 동일한 바이트를 전송합니다. 알 수 없는 모델 ID에 대한 안전한 기본값이기도 합니다.
 
-The readable `reasoning_content` and the opaque `reasoning_items` are independent fields on `ChatMessage`. `to_openai_dict()` never serialises the items at all, so they are structurally incapable of leaking onto a chat-completions request, whatever the policy says.
+읽을 수 있는 `reasoning_content`와 불투명한 `reasoning_items`는 `ChatMessage`의 서로 독립적인 필드입니다. `to_openai_dict()`는 항목을 전혀 직렬화하지 않으므로 정책이 무엇이든 chat-completions 요청으로 유출될 구조적 가능성이 없습니다.
 
 ### 강제 실행
 
@@ -508,19 +508,19 @@ The readable `reasoning_content` and the opaque `reasoning_items` are independen
 - **같은 대화에서 Claude와 DeepSeek 간에 에이전트를 전환하는 경우**, 히스토리는 thinking 블록이 그대로 저장되며, 다음 턴에서 발신 메시지 형태는 현재 모델에 맞게 조정됩니다.
 - **프록시 / 커스텀 `BaseLLM` 서브클래스를 사용하는 경우**, 모델 id가 인식 가능한지 확인하세요(조각 중 하나를 포함). 그렇지 않으면 기본 `unsupported` 정책이 적용되며, 이는 안전하지만 비정상적인 프록시 뒤의 Claude가 thinking 재생을 잃을 수 있습니다. 모델 id 조각을 `_CACHE_CAPABLE_MODEL_FRAGMENTS`(`core/prompt/caching.py`에 있음) 및/또는 reasoning 정책 조회에 추가하세요.
 
-## Troubleshooting
+## 문제 해결
 
-**"This model does not support assistant message prefill"**
-Bedrock + json_mode. Two fixes: (1) set `LLM_JSON_MODE_ENABLED=false` or disable JSON Mode in the admin model settings; or (2) if your Bedrock provider offers an OpenAI-compatible `/v1/chat/completions` endpoint, switch to that — FIM One resolves it as `openai/` and the prefill injection never occurs.
+**"이 모델은 assistant message prefill을 지원하지 않습니다"**  
+Bedrock + json_mode. 두 가지 해결 방법이 있습니다. (1) `LLM_JSON_MODE_ENABLED=false`로 설정하거나 관리자 모델 설정에서 JSON Mode를 비활성화합니다. 또는 (2) Bedrock provider가 OpenAI 호환 `/v1/chat/completions` 엔드포인트를 제공하는 경우 해당 엔드포인트로 전환합니다. FIM One은 이를 `openai/`로 확인하므로 prefill 주입이 발생하지 않습니다.
 
-**"Thinking may not be enabled when tool_choice forces tool use"** / **"tool_choice 'specified' is incompatible with thinking enabled"**
-For Anthropic models, `structured_llm_call` disables thinking for native_fc calls automatically. Where thinking cannot be turned off through the API, such as `kimi-k2.5` and `kimi-k2-thinking` or `deepseek-reasoner`, disable "Native Function Calling" in the model's Advanced settings, or set `LLM_TOOL_CHOICE_ENABLED=false` globally. The degradation chain will skip native_fc and extract structured output via json_mode or plain_text instead. Check Table B of the [Provider Capability Matrix](#provider-capability-matrix) before assuming a thinking model has this problem; MiniMax does not.
+**"Thinking may not be enabled when tool_choice forces tool use"** / **"tool_choice 'specified' is incompatible with thinking enabled"**  
+Anthropic 모델의 경우 `structured_llm_call`이 native_fc 호출에서 thinking을 자동으로 비활성화합니다. `kimi-k2.5`, `kimi-k2-thinking`, `deepseek-reasoner`처럼 API를 통해 thinking을 끌 수 없는 경우에는 모델의 Advanced 설정에서 "Native Function Calling"을 비활성화하거나, 전역적으로 `LLM_TOOL_CHOICE_ENABLED=false`로 설정합니다. 성능 저하 체인은 native_fc를 건너뛰고 json_mode 또는 plain_text를 통해 구조화된 출력을 추출합니다. thinking 모델에 이 문제가 있다고 가정하기 전에 [Provider Capability Matrix](#provider-capability-matrix)의 Table B를 확인하세요. MiniMax에는 이 문제가 없습니다.
 
-**"DAG pipeline failed: LLM 'steps' is not an array"**
-The LLM returned the `steps` field as a string or single object instead of an array. This typically means structured output fell through to json_mode (which lacks schema enforcement). Check the log for `structured_llm_call: level=xxx` — if it shows `json_mode` instead of `native_fc`, native_fc is failing silently. If using a custom `BaseLLM` subclass, verify it accepts the `reasoning_effort` kwarg.
+**"DAG pipeline failed: LLM 'steps' is not an array"**  
+LLM이 `steps` 필드를 배열이 아닌 문자열이나 단일 객체로 반환했습니다. 이는 일반적으로 구조화된 출력이 json_mode로 대체되었음을 의미하며, json_mode에는 스키마 적용 기능이 없습니다. 로그에서 `structured_llm_call: level=xxx`를 확인하세요. `native_fc` 대신 `json_mode`가 표시된다면 native_fc가 조용히 실패하고 있는 것입니다. 사용자 지정 `BaseLLM` 서브클래스를 사용하는 경우 `reasoning_effort` kwarg를 허용하는지 확인하세요.
 
-**ReAct falls back to JSON mode unexpectedly**
-Check that the model's `abilities["tool_call"]` is `True`. This is always `True` for `OpenAICompatibleLLM`, but a custom `BaseLLM` subclass might override it.
+**ReAct가 예기치 않게 JSON mode로 대체됩니다**  
+모델의 `abilities["tool_call"]`이 `True`인지 확인하세요. `OpenAICompatibleLLM`에서는 항상 `True`이지만, 사용자 지정 `BaseLLM` 서브클래스가 이 값을 재정의할 수 있습니다.
 
-**structured_llm_call exhausts all levels and raises StructuredOutputError**
-The model failed to produce parseable JSON at any level. This is rare with modern models. Check: (1) the schema is valid JSON Schema, (2) the model has enough `max_tokens` to produce the full response, (3) the system prompt is not contradicting the schema instructions. The DAG planner and analyzer both provide `default_value` fallbacks, so this error only propagates from call sites that explicitly omit defaults.
+**structured_llm_call이 모든 레벨을 소진하고 StructuredOutputError를 발생시킵니다**  
+모델이 어떤 레벨에서도 파싱 가능한 JSON을 생성하지 못했습니다. 최신 모델에서는 드문 현상입니다. 다음을 확인하세요. (1) 스키마가 유효한 JSON Schema인지, (2) 모델이 전체 응답을 생성하기에 충분한 `max_tokens`를 가지고 있는지, (3) system prompt가 스키마 지침과 모순되지 않는지 확인합니다. DAG planner와 analyzer는 모두 `default_value` 대체값을 제공하므로, 이 오류는 기본값을 명시적으로 생략한 호출 지점에서만 전파됩니다.

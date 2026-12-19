@@ -29,9 +29,9 @@ curl -H "Authorization: Bearer fim_your_api_key_here" \
   https://your-domain.com/api/agents
 ```
 
-### Using JWT Token
+### JWT Token の使用
 
-The SSE streaming endpoints (`/api/react`, `/api/dag` and `/api/auto`) read the token from the request body, not from the `Authorization` header. The value can be a JWT access token or an API key:
+SSE ストリーミングエンドポイント（`/api/react`、`/api/dag`、`/api/auto`）は、`Authorization` ヘッダーではなくリクエスト本文からトークンを読み取ります。値には JWT アクセストークンまたは API キーを指定できます。
 
 ```json
 {
@@ -40,13 +40,13 @@ The SSE streaming endpoints (`/api/react`, `/api/dag` and `/api/auto`) read the 
 }
 ```
 
-See [Authentication](/api/authentication) for detailed setup instructions.
+詳しい設定手順については、[Authentication](/api/authentication) を参照してください。
 
 ## レスポンス形式
 
-### Success Response
+### 成功レスポンス
 
-Most endpoints that return a single resource or an acknowledgement wrap it in this structure (list endpoints and the sign-in endpoints return their payload directly):
+単一のリソースまたは確認応答を返すほとんどのエンドポイントでは、これをこの構造でラップします（リストエンドポイントとサインインエンドポイントは、ペイロードを直接返します）。
 
 ```json
 {
@@ -59,9 +59,9 @@ Most endpoints that return a single resource or an acknowledgement wrap it in th
 }
 ```
 
-### Error Response
+### エラーレスポンス
 
-Error responses carry a human-readable `detail`, a machine-readable `error_code` (`null` for a few generic errors), and `error_args` with values for the message:
+エラーレスポンスには、人間が読み取れる `detail`、機械が読み取れる `error_code`（一部の汎用エラーでは `null`）、およびメッセージの値を含む `error_args` が含まれます。
 
 ```json
 {
@@ -88,28 +88,28 @@ Error responses carry a human-readable `detail`, a machine-readable `error_code`
 }
 ```
 
-## Streaming (Server-Sent Events)
+## ストリーミング（Server-Sent Events）
 
-Chat endpoints (`POST /api/react`, `POST /api/dag` and `POST /api/auto`) return Server-Sent Events for real-time streaming. Each event has a `type` field indicating its content:
+チャットエンドポイント（`POST /api/react`、`POST /api/dag`、`POST /api/auto`）は、リアルタイムストリーミング用の Server-Sent Events を返します。各イベントには、その内容を示す `type` フィールドがあります。
 
-| Event Type | Description |
+| イベントタイプ | 説明 |
 |-----------|-------------|
-| `step` | ReAct reasoning step (tool calls, thinking). For models with extended thinking (Claude, o-series, DeepSeek-R1), includes real-time `thinking_delta` content during tool-decision phases |
-| `step_title` | Short generated label for a ReAct iteration (`iteration`, `title`) |
-| `step_progress` | DAG step progress (started/iteration/completed). May include `thinking_delta` content when the underlying agent streams reasoning tokens |
-| `phase` | Pipeline phase transition (selecting_tools/planning/executing/analyzing) |
-| `compact` | Context compaction occurred |
-| `answer` | Streamed answer text (start/delta/done) |
-| `error` | Structured terminator, sent when the monthly token quota runs out mid-answer (`code: "QUOTA_EXCEEDED"`) or the run fails. Followed by `end` |
-| `guardrail_tripwired` | A content guardrail blocked the turn (`kind`, `guardrail_name`, `reason`) |
-| `done` | Final result payload |
-| `post_processing` | Marker between `done` and `end` while follow-up suggestions are generated |
-| `suggestions` | Suggested follow-up questions (`{"items": [...]}`) |
-| `end` | Stream terminator (always last) |
+| `step` | ReAct の推論ステップ（ツール呼び出し、思考）。拡張思考に対応したモデル（Claude、o-series、DeepSeek-R1）では、ツールの判断フェーズ中にリアルタイムの `thinking_delta` コンテンツが含まれます |
+| `step_title` | ReAct の反復処理用に生成された短いラベル（`iteration`、`title`） |
+| `step_progress` | DAG ステップの進捗（開始/反復/完了）。基盤となるエージェントが推論トークンをストリーミングする場合、`thinking_delta` コンテンツが含まれることがあります |
+| `phase` | パイプラインフェーズの遷移（selecting_tools/planning/executing/analyzing） |
+| `compact` | コンテキストの圧縮が発生したことを示します |
+| `answer` | ストリーミングされる回答テキスト（開始/差分/完了） |
+| `error` | 月間トークンクォータを回答の途中で使い切った場合（`code: "QUOTA_EXCEEDED"`）または実行に失敗した場合に送信される構造化された終了イベント。後続に `end` が送信されます |
+| `guardrail_tripwired` | コンテンツガードレールによってターンがブロックされたことを示します（`kind`、`guardrail_name`、`reason`） |
+| `done` | 最終結果のペイロード |
+| `post_processing` | 追加の提案を生成している間の、`done` と `end` の間にあるマーカー |
+| `suggestions` | 追加で提案される質問（`{"items": [...]}`） |
+| `end` | ストリームの終了イベント（常に最後） |
 
-The conversation title is generated in the background after `end`; read it from `GET /api/conversations/{id}`.
+会話のタイトルは `end` の後にバックグラウンドで生成されます。タイトルは `GET /api/conversations/{id}` から取得してください。
 
-### Example SSE Stream
+### SSEストリームの例
 
 ```
 event: step
@@ -131,9 +131,9 @@ event: end
 data: {}
 ```
 
-### Cursor-based resume
+### カーソルベースの再開
 
-Every persisted SSE event is sent as `{"cursor": <int>, "data": {...}}`; the cursor increases monotonically within the assistant turn. Clients should track the highest cursor seen. When the connection drops mid-turn (network error, proxy timeout, server restart), the client can re-subscribe without re-running the agent:
+永続化されたすべての SSE イベントは `{"cursor": <int>, "data": {...}}` として送信され、カーソルはアシスタントのターン内で単調増加します。クライアントは、受信したカーソルの最大値を追跡してください。接続がターンの途中で切断された場合（ネットワークエラー、プロキシのタイムアウト、サーバーの再起動など）、エージェントを再実行せずにクライアントは再購読できます。
 
 ```http
 POST /api/chat/resume
@@ -146,26 +146,26 @@ Authorization: Bearer <jwt>
 }
 ```
 
-The response is an SSE stream that replays cached events with `cursor > 42` and ends with a terminal `event: resume_done` frame. Pass `cursor: -1` to request a full replay from the beginning.
+レスポンスは SSE ストリームで、`cursor > 42` のキャッシュ済みイベントを再生し、終端の `event: resume_done` フレームで終了します。最初から完全に再生するには、`cursor: -1` を渡してください。
 
-Error responses:
-- `404 conversation_not_found` — conversation id is invalid or not owned by the authenticated user
-- `404 no_recent_assistant_message` — conversation has no persisted assistant turn to resume from (e.g., a brand-new conversation with no user messages yet)
-- `400 invalid_cursor` — cursor is not a non-negative integer or `-1`
+エラーレスポンス:
+- `404 conversation_not_found` — conversation id が無効であるか、認証済みユーザーの所有ではありません
+- `404 no_recent_assistant_message` — 再開元となる永続化されたアシスタントのターンが conversation にありません（例: ユーザーメッセージがまだない新規 conversation）
+- `400 invalid_cursor` — cursor が非負整数または `-1` ではありません
 
-The reference frontend implementation (`useSseResume` hook in the playground) auto-retries network disconnects with exponential backoff (300ms → 1s → 3s, max 3 attempts) and distinguishes user-initiated abort from network error to avoid unintended reconnects. See the `playground-page.tsx` integration for the full pattern.
+playground のリファレンスフロントエンド実装（`useSseResume` hook）は、指数バックオフ（300ms → 1s → 3s、最大 3 回の試行）でネットワーク切断を自動的に再試行し、意図しない再接続を防ぐためにユーザーによる中断とネットワークエラーを区別します。完全なパターンについては、`playground-page.tsx` の integration を参照してください。
 
 <Note>
-Resume is stateless — it replays from the assistant message's stored `sse_events` array. If the agent's turn was interrupted before any assistant message was persisted (e.g., a crash before `done`), the dangling `tool_use` block is auto-repaired by `DbMemory._repair_dangling_tool_calls` on the next turn. Synthetic `tool_result` rows are persisted with `metadata_.synthetic=true` and `metadata_.reason="interrupted"` for audit.
+再開はステートレスです。アシスタントメッセージに保存された `sse_events` array からイベントを再生します。アシスタントメッセージが永続化される前にエージェントのターンが中断された場合（例: `done` の前にクラッシュした場合）、次のターンで `DbMemory._repair_dangling_tool_calls` により未完了の `tool_use` block が自動的に修復されます。監査用に、合成された `tool_result` rows は `metadata_.synthetic=true` および `metadata_.reason="interrupted"` として永続化されます。
 </Note>
 
-## Business References
+## ビジネス参照
 
-A system that embeds FIM One can tag each conversation with the id of the business object it is about, such as a contract number or a ticket id, and later reopen the latest conversation for that object.
+FIM One を組み込んだシステムでは、各会話に、その会話が対象とするビジネスオブジェクトの ID（契約番号やチケット ID など）を付与し、後からそのオブジェクトに関する最新の会話を再度開くことができます。
 
-- `business_ref` is optional text. It is normalized to Unicode NFC, then surrounding whitespace is trimmed; an empty value means no reference. A value longer than 200 characters after normalization, or one containing control characters (C0 or C1), zero-width or other format characters, or the line and paragraph separators U+2028 and U+2029, is refused with `422` (`invalid_business_ref` for query parameters). The value is otherwise stored as given: it is not unique, not interpreted, and never passed to the model.
-- Filters and lookups match exactly and case-sensitively, after the same NFC normalization: `HT-1` does not find `ht-1`, while a reference sent in decomposed form finds the one stored in composed form.
-- A reference belongs to the conversation's owner. Filters and lookups only ever consider the caller's own conversations, and administrator lists and exports do not show it. The administrators' full backup (`GET /api/admin/export/full-backup`) leaves it out, so anything rebuilt from that backup has no references. The owner's data export (`GET /api/auth/me/export`) includes it.
+- `business_ref` は省略可能なテキストです。Unicode NFC に正規化された後、前後の空白がトリミングされます。空の値は参照なしを意味します。正規化後に 200 文字を超える値、制御文字（C0 または C1）、ゼロ幅文字やその他の書式文字、または行区切り文字 U+2028 や段落区切り文字 U+2029 を含む値は、`422`（クエリパラメータの場合は `invalid_business_ref`）で拒否されます。それ以外の値は指定されたまま保存されます。値は一意ではなく、解釈もされず、モデルに渡されることもありません。
+- フィルターと検索は、同じ NFC 正規化の後、完全一致かつ大文字と小文字を区別して行われます。`HT-1` では `ht-1` は見つかりませんが、分解形式で送信された参照では、合成形式で保存された参照が見つかります。
+- 参照は会話の所有者に属します。フィルターと検索で対象となるのは常に呼び出し元自身の会話のみで、管理者向けの一覧やエクスポートには表示されません。管理者の完全バックアップ（`GET /api/admin/export/full-backup`）には参照が含まれないため、そのバックアップから再構築したデータには参照がありません。所有者のデータエクスポート（`GET /api/auth/me/export`）には参照が含まれます。
 
 ```bash
 # Start a conversation for contract HT-2026-0042
@@ -189,7 +189,7 @@ curl -X PATCH "https://your-domain.com/api/conversations/<id>" \
   -d '{"business_ref": null}'
 ```
 
-`GET /api/conversations/latest` orders by the newest message, falling back to the creation time, and considers active conversations unless `status=archived` is given. The list keeps its own order (starred first, then newest created).
+`GET /api/conversations/latest` は最新のメッセージ順で並べ替え、メッセージがない場合は作成時刻を使用します。`status=archived` が指定されていない限り、アクティブな会話が対象になります。リスト自体の順序（スター付きが先、続いて作成日時が新しい順）は維持されます。
 
 ## レート制限
 
@@ -219,22 +219,22 @@ curl "https://your-domain.com/api/conversations?page=2&size=50" \
 }
 ```
 
-## Error Codes
+## エラーコード
 
-Common error codes and their meanings:
+一般的なエラーコードとその意味:
 
-| `error_code` | HTTP Status | Meaning |
+| `error_code` | HTTPステータス | 意味 |
 |-----------|-------------|---------|
-| `authentication_required` | 401 | A streaming endpoint was called without a token in the body |
-| `token_expired` / `invalid_token` | 401 | The JWT in a streaming request has expired or is malformed |
-| `invalid_credentials` | 401 | Wrong email or password at sign-in |
-| `api_key_scope_denied` | 403 | The API key's scopes do not allow this request |
-| `ip_not_allowed` | 403 | The client address is refused by the instance's IP rules |
-| `subscription_required` | 402 | The instance is paid-only and the user has no plan |
-| `token_quota_exceeded` | 429 | The user's monthly token quota is used up |
-| `2fa_too_many_attempts` | 429 | Five incorrect two-factor codes within 15 minutes |
+| `authentication_required` | 401 | ストリーミングエンドポイントが、リクエスト本文にトークンがない状態で呼び出された |
+| `token_expired` / `invalid_token` | 401 | ストリーミングリクエストのJWTの有効期限が切れているか、形式が正しくない |
+| `invalid_credentials` | 401 | サインイン時のメールアドレスまたはパスワードが正しくない |
+| `api_key_scope_denied` | 403 | APIキーのスコープではこのリクエストが許可されていない |
+| `ip_not_allowed` | 403 | クライアントのアドレスが、インスタンスのIPルールによって拒否された |
+| `subscription_required` | 402 | インスタンスが有料プラン専用で、ユーザーにプランがない |
+| `token_quota_exceeded` | 429 | ユーザーの月間トークン割り当てを使い切った |
+| `2fa_too_many_attempts` | 429 | 15分以内に2要素認証コードを5回間違えた |
 
-Errors raised by the authentication layer for a bad `Authorization` header (`Invalid token`, `Token has expired`, `Invalid API key`, `API key is disabled`) return `401` with `error_code: null`; rely on the status code and `detail` for those. Request validation failures return `422`.
+不正な `Authorization` ヘッダーに対して認証レイヤーが発生させるエラー（`Invalid token`、`Token has expired`、`Invalid API key`、`API key is disabled`）は、`error_code: null` とともに `401` を返します。これらについては、ステータスコードと `detail` を使用してください。リクエストのバリデーションエラーは `422` を返します。
 
 ## API プレイグラウンド
 
@@ -257,9 +257,9 @@ FIM One API は完全に REST ベースですが、一般的なプログラミ�
 - **JavaScript/TypeScript**: 近日公開予定
 - **Go**: 近日公開予定
 
-## Versioning
+## バージョン管理
 
-The API carries the application version, reported by `GET /api/version`. Version is not included in the URL path; breaking changes will be signaled through major version bumps and a migration period.
+API はアプリケーションのバージョンを保持しており、`GET /api/version` で取得できます。バージョンは URL パスには含まれません。破壊的変更はメジャーバージョンの引き上げと移行期間によって通知されます。
 
 ## サポート
 

@@ -30,5 +30,8 @@ jobs:
           path-to-signatures: signatures/v1/cla.json
           path-to-document: https://github.com/fim-ai/fim-one/blob/master/CLA.md
           branch: cla-signatures
-          allowlist: tao-hpu,cursoragent,*[bot]
+          # claude: the account commits made by Claude Code are attributed to;
+          # they are made on a maintainer's request, in pull requests the
+          # maintainer opens.
+          allowlist: tao-hpu,cursoragent,claude,*[bot]
           lock-pullrequest-aftermerge: false

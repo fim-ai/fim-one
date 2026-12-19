@@ -13,7 +13,7 @@ from collections import defaultdict
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, cast
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response, StreamingResponse
@@ -3321,12 +3321,14 @@ async def export_workflow(
     content = json.dumps(envelope.model_dump(), ensure_ascii=False, indent=2)
     # Sanitise filename: replace whitespace/special chars
     safe_name = "".join(c if c.isalnum() or c in "-_" else "-" for c in wf.name)
+    filename = f"workflow-{safe_name}.json"
+    # RFC 5987: header values are latin-1 only, so non-ASCII names go in filename*
+    ascii_filename = filename.encode("ascii", errors="ignore").decode("ascii")
+    disposition = f"attachment; filename=\"{ascii_filename}\"; filename*=UTF-8''{quote(filename)}"
     return Response(
         content=content,
         media_type="application/json",
-        headers={
-            "Content-Disposition": f'attachment; filename="workflow-{safe_name}.json"',
-        },
+        headers={"Content-Disposition": disposition},
     )
 
 

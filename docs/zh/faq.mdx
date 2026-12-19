@@ -78,124 +78,124 @@ description: "关于 FIM One 的常见问题 — 设置、功能、许可等。"
   </Accordion>
 </AccordionGroup>
 
-## Deployment
+## 部署
 
 <AccordionGroup>
-  <Accordion title="What are the system requirements?">
-    **Minimum requirements:**
+  <Accordion title="系统要求是什么？">
+    **最低要求：**
 
-    | Resource | Requirement |
+    | 资源 | 要求 |
     |----------|-------------|
     | **Python** | 3.11+ |
-    | **RAM** | 2 GB minimum |
-    | **Disk** | 1 GB free (plus space for uploaded documents and vector store) |
-    | **Node.js** | 18+ (for local development) |
+    | **RAM** | 至少2 GB |
+    | **磁盘** | 1 GB可用空间（此外还需要为上传的文档和向量存储预留空间） |
+    | **Node.js** | 18+（用于本地开发） |
 
-    **Recommended for production:**
+    **生产环境推荐配置：**
 
-    | Resource | Recommendation |
+    | 资源 | 推荐配置 |
     |----------|----------------|
-    | **RAM** | 4 GB+ (especially if running embedding models locally) |
-    | **CPU** | 2+ cores |
-    | **Database** | PostgreSQL for multi-worker deployments |
+    | **RAM** | 4 GB+（尤其是在本地运行嵌入模型时） |
+    | **CPU** | 2个以上核心 |
+    | **数据库** | 多工作进程部署使用PostgreSQL |
 
-    **Docker alternative:** Docker 20+ and Docker Compose v2. No local Python or Node.js required — everything is built inside the container.
+    **Docker替代方案：** Docker 20+和Docker Compose v2。不需要本地安装Python或Node.js——所有内容都会在容器内构建。
   </Accordion>
 
-  <Accordion title="Does FIM One work on ARM / Apple Silicon?">
-    Yes. Both Docker and local development work on ARM architectures, including Apple Silicon (M1/M2/M3/M4) Macs. The Docker image builds natively for `linux/arm64`, and all Python and Node.js dependencies have ARM-compatible wheels or fallbacks.
+  <Accordion title="FIM One支持ARM/Apple Silicon吗？">
+    支持。Docker和本地开发都支持ARM架构，包括搭载Apple Silicon（M1/M2/M3/M4）的Mac。Docker镜像会原生构建为`linux/arm64`，所有Python和Node.js依赖都有兼容ARM的wheel或备用方案。
   </Accordion>
 
-  <Accordion title="What databases are supported?">
-    FIM One uses databases in two distinct ways:
+  <Accordion title="支持哪些数据库？">
+    FIM One以两种不同方式使用数据库：
 
-    **1. Internal database (FIM One's own data):**
-    - **SQLite** — zero-config default, great for development and single-worker deployments.
-    - **PostgreSQL** — recommended for production, required for multi-worker setups (`WORKERS > 1`).
+    **1. 内部数据库（FIM One自身的数据）：**
+    - **SQLite**——无需配置的默认选项，非常适合开发和单工作进程部署。
+    - **PostgreSQL**——生产环境推荐选项，多工作进程配置（`WORKERS > 1`）必需。
 
-    **2. Connector targets (systems you connect to):**
+    **2. 连接器目标（要连接的系统）：**
 
-    FIM One can connect to external databases as data sources via Database Connectors:
+    FIM One可以通过数据库连接器连接外部数据库作为数据源：
 
-    | Database | Status |
+    | 数据库 | 状态 |
     |----------|--------|
-    | PostgreSQL | Supported |
-    | MySQL | Supported |
-    | DM (Dameng) | Supported |
-    | KingbaseES | Supported |
-    | Highgo | Supported |
+    | PostgreSQL | 支持 |
+    | MySQL | 支持 |
+    | DM（Dameng） | 支持 |
+    | KingbaseES | 支持 |
+    | HighGo | 支持 |
 
-    Database connectors are exposed to the agent through one `database` tool with `list_tables`, `discover`, and `query` operations (`DATABASE_TOOL_MODE=legacy` restores three tools per connector). Schema introspection and AI-powered annotation are included, and queries are read-only by default. A database connector is private to its owner and cannot be shared.
+    数据库连接器通过一个`database`工具向智能体提供`list_tables`、`discover`和`query`操作（`DATABASE_TOOL_MODE=legacy`可恢复为每个连接器对应的三个工具）。其中包含架构内省和AI驱动的注释功能，查询默认仅允许读取。数据库连接器属于其所有者私有，无法共享。
   </Accordion>
 
-  <Accordion title="Can multiple users share the same instance?">
-    Yes. FIM One is built for multi-tenant deployments from the ground up:
+  <Accordion title="多个用户可以共享同一个实例吗？">
+    可以。FIM One从设计之初就支持多租户部署：
 
-    - **JWT authentication** — token-based auth with per-user session isolation.
-    - **Organization isolation** — resources (agents, connectors, MCP servers) are scoped to organizations. Knowledge bases stay private to their owner and are never shared directly.
-    - **Role-based access** — admin and user roles with appropriate permission boundaries.
-    - **Resource ownership** — conversations and configurations are isolated per user.
+    - **JWT身份验证**——基于令牌的身份验证，并为每个用户隔离会话。
+    - **组织隔离**——资源（智能体、连接器、MCP服务器）限定在组织范围内。知识库对其所有者保持私有，绝不会直接共享。
+    - **基于角色的访问控制**——提供管理员和用户角色，并设置相应的权限边界。
+    - **资源所有权**——对话和配置按用户隔离。
 
-    For multi-user production deployments, use PostgreSQL as the internal database and set `WORKERS` to match your expected concurrency.
+    对于多用户生产部署，请使用PostgreSQL作为内部数据库，并将`WORKERS`设置为与预期并发量相匹配的值。
   </Accordion>
 </AccordionGroup>
 
-## Features
+## 功能
 
 <AccordionGroup>
-  <Accordion title="What is the difference between ReAct and DAG mode?">
-    FIM One offers two execution engines, each suited to different task types:
+  <Accordion title="ReAct 与 DAG 模式有什么区别？">
+    FIM One 提供两种执行引擎，分别适用于不同类型的任务：
 
-    | | ReAct (Standard) | DAG (Planner) |
+    | | ReAct（标准） | DAG（规划器） |
     |---|---|---|
-    | **How it works** | Single reasoning loop: Reason, Act, Observe, repeat | LLM decomposes the goal into a dependency graph; independent steps run in parallel |
-    | **Best for** | Focused queries, single-system lookups, conversational tasks | Multi-step tasks, cross-system orchestration, parallel data gathering |
-    | **Concurrency** | Sequential (one tool at a time) | Concurrent (independent steps run simultaneously via asyncio) |
-    | **Re-planning** | N/A | Up to 3 rounds in total (the first plan plus 2 automatic re-plans) if goals are not met |
+    | **工作方式** | 单一推理循环：推理、执行、观察，然后重复 | LLM 将目标分解为依赖图；独立步骤并行运行 |
+    | **最适合** | 定向查询、单系统查找、对话任务 | 多步骤任务、跨系统编排、并行数据收集 |
+    | **并发性** | 顺序执行（一次调用一个工具） | 并发执行（独立步骤通过 asyncio 同时运行） |
+    | **重新规划** | 不适用 | 如果未达成目标，最多总共执行3轮（首次规划加2次自动重新规划） |
 
-    Chat and new agents start in **Standard** (ReAct) mode. **Auto mode** uses a fast LLM classifier to analyze each incoming query and routes it to the optimal engine automatically. Select the mode via the three-way toggle in the chat UI (Auto / Standard / Planner).
+    聊天和新建的智能体默认以 **标准**（ReAct）模式启动。**自动模式** 使用快速 LLM 分类器分析每个传入查询，并自动将其路由到最优引擎。通过聊天界面中的三向切换控件（自动/标准/规划器）选择模式。
 
-    For a deep dive, see [Execution Modes](/concepts/execution-modes).
+    如需深入了解，请参阅[执行模式](/concepts/execution-modes)。
   </Accordion>
 
-  <Accordion title="How do I add a new connector?">
-    FIM One provides three ways to create connectors — no Python code required:
+  <Accordion title="如何添加新的连接器？">
+    FIM One 提供三种创建连接器的方式——无需编写 Python 代码：
 
-    **1. Import an OpenAPI spec** — Upload a YAML, JSON, or URL pointing to an OpenAPI specification. FIM One parses the spec and generates connectors with all actions automatically.
+    **1. 导入 OpenAPI 规范** ——上传 YAML、JSON 文件，或指向 OpenAPI 规范的 URL。FIM One 会解析规范，并自动生成包含所有操作的连接器。
 
-    **2. AI chat builder** — Describe the API you want to connect in natural language. The AI generates and iterates on the connector configuration in conversation, using 10 specialized builder tools for settings, actions, testing, and agent wiring.
+    **2. AI 聊天构建器** ——使用自然语言描述要连接的 API。AI 会在对话中生成并迭代连接器配置，并使用10种专用构建器工具处理设置、操作、测试和智能体连接。
 
-    **3. MCP protocol** — Connect any MCP (Model Context Protocol) server directly. The third-party MCP ecosystem works out of the box.
+    **3. MCP 协议** ——直接连接任意 MCP（Model Context Protocol）服务器。第三方 MCP 生态开箱即用。
 
-    For database connectors, configure the connection details (host, port, credentials) and FIM One auto-generates schema introspection and query tools.
+    对于数据库连接器，请配置连接详细信息（主机、端口、凭据），FIM One 会自动生成架构内省和查询工具。
 
-    See the [AI Builder](/concepts/ai-builder) documentation and the [Extension Guide](/extension-guide) for step-by-step instructions.
+    请参阅 [AI 构建器](/concepts/ai-builder)文档和[扩展指南](/extension-guide)，了解分步说明。
   </Accordion>
 
-  <Accordion title="Can I embed FIM One into my existing system?">
-    Yes, through the API. FIM One's **Copilot mode** means putting the agent inside a host system's UI:
+  <Accordion title="我可以将 FIM One 嵌入现有系统吗？">
+    可以，通过 API 实现。FIM One 的 **Copilot 模式** 是指将智能体置于宿主系统的 UI 中：
 
-    - **API** — Call the FastAPI backend (`POST /api/react`, `/api/dag`, `/api/auto`, streamed over SSE) from your own page or widget. This is what works today.
-    - **iframe / Widget** — A drop-in embed snippet is planned and not shipped yet.
+    - **API** ——从自己的页面或小组件调用 FastAPI 后端（`POST /api/react`、`/api/dag`、`/api/auto`，通过 SSE 流式传输）。这是当前可用的方式。
+    - **iframe / Widget** ——计划提供开箱即用的嵌入代码片段，但目前尚未发布。
 
-    In Copilot mode, the AI works alongside users in their familiar interface — querying data, generating reports, and orchestrating actions without forcing users to switch applications.
+    在 Copilot 模式下，AI 会在用户熟悉的界面中与其协作——查询数据、生成报告并编排操作，而无需强迫用户切换应用程序。
 
-    See [Execution Modes](/concepts/execution-modes) for the Standalone, Copilot, and Hub delivery modes, and the [API Overview](/api/overview) for the streaming endpoints.
+    请参阅[执行模式](/concepts/execution-modes)，了解独立、Copilot 和 Hub 交付模式；有关流式端点的信息，请参阅 [API 概览](/api/overview)。
   </Accordion>
 
-  <Accordion title="How does the translation system work?">
-    FIM One supports 6 languages (English, Chinese, Japanese, Korean, German, French) with a fully automated translation pipeline:
+  <Accordion title="翻译系统是如何工作的？">
+    FIM One 支持6种语言（英语、中文、日语、韩语、德语和法语），并配备全自动翻译流水线：
 
-    1. **Only edit English source files** — UI strings in `frontend/messages/en/*.json`, documentation in `docs/*.mdx` (root level), and `README.md`.
-    2. **Auto-translate on commit** — A pre-commit hook detects changes to English files and translates them via the project's Fast LLM. Translations are incremental: only new, modified, or deleted content is processed.
-    3. **Never manually edit translated files** — Files in `messages/zh/`, `messages/ja/`, `docs/zh/`, `docs/ja/`, etc. are all auto-generated and will be overwritten.
+    1. **只编辑英文源文件** ——UI 字符串位于 `frontend/messages/en/*.json`，文档位于 `docs/*.mdx`（根目录）和 `README.md`。
+    2. **提交时自动翻译** ——提交前钩子会检测英文文件的变更，并通过项目的 Fast LLM 对其进行翻译。翻译采用增量方式：仅处理新增、修改或删除的内容。
+    3. **切勿手动编辑已翻译文件** ——`messages/zh/`、`messages/ja/`、`docs/zh/`、`docs/ja/` 等目录中的文件均为自动生成文件，之后会被覆盖。
 
-    To set up the translation hook after cloning:
+    克隆后要设置翻译钩子：
     ```bash
     bash scripts/setup-hooks.sh
     ```
 
-    To force a full retranslation:
+    强制执行完整重新翻译：
     ```bash
     uv run scripts/translate.py --all
     ```
@@ -234,6 +234,6 @@ description: "关于 FIM One 的常见问题 — 设置、功能、许可等。"
     - **文档** — 您正在这里。浏览[指南](/quickstart)、[概念](/architecture/system-overview)和[配置](/configuration/environment-variables)部分。
     - **Discord** — 加入 [FIM One Discord](https://discord.gg/z64czxdC7z) 获取实时帮助和社区讨论。
     - **GitHub Issues** — 在 [GitHub](https://github.com/fim-ai/fim-one/issues) 上提交错误报告和功能请求。
-    - **Twitter/X** — 关注 [@FIM_One](https://x.com/FIM_One) 获取更新和公告。
+    - **X** — 关注 [@FIM_Labs](https://x.com/FIM_Labs) 获取更新和公告。
   </Accordion>
 </AccordionGroup>

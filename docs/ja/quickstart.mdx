@@ -6,12 +6,12 @@ description: "FIM Oneを数分で実行するか、クラウド版を今すぐ�
 
 <Tip>
   **☁️ オプション 0: クラウド（セットアップ不要）**
-  セルフホストしたくない場合は、[**cloud.fim.ai**](https://cloud.fim.ai/) で FIM One を今すぐお試しください — Docker、API キー、設定は不要です。サインインするだけで準備完了です。_アーリーアクセス。_
+  セルフホストしたくない場合は、[**cloud.one.fim.ai**](https://cloud.one.fim.ai/) で FIM One を今すぐお試しください — Docker、API キー、設定は不要です。サインインするだけで準備完了です。_アーリーアクセス。_
 </Tip>
 
-## Option A: Docker (Recommended)
+## オプション A: Docker（推奨）
 
-No local Python or Node.js required — everything is built inside the container.
+ローカルの Python や Node.js は必要ありません。すべてコンテナ内でビルドされます。
 
 ```bash
 git clone https://github.com/fim-ai/fim-one.git
@@ -25,9 +25,9 @@ cp example.env .env
 docker compose up --build -d
 ```
 
-Open http://localhost:3000 — on first launch you'll be guided through creating an admin account. That's it.
+http://localhost:3000 を開くと、初回起動時に管理者アカウントの作成が案内されます。これで完了です。
 
-After the initial build, subsequent starts only need:
+初回のビルド後は、以降の起動で必要なのは次の操作だけです。
 
 ```bash
 docker compose up -d          # start (skip rebuild if image unchanged)
@@ -35,13 +35,13 @@ docker compose down           # stop
 docker compose logs -f        # view logs
 ```
 
-Data is persisted in the bind-mounted `./data` and `./uploads` directories and in the `postgres_data` / `redis_data` named volumes, and survives container restarts.
+データはバインドマウントされた `./data` および `./uploads` ディレクトリと、`postgres_data` / `redis_data` 名前付きボリュームに永続化され、コンテナを再起動しても保持されます。
 
-**Note:** Docker mode does not support hot reload. Code changes require rebuilding the image (`docker compose up --build -d`). For active development with live reload, use **Option B** below.
+**注:** Docker モードはホットリロードをサポートしていません。コードを変更した場合は、イメージを再ビルドする必要があります（`docker compose up --build -d`）。ライブリロードを使用したアクティブな開発には、以下の **オプション B** を使用してください。
 
-## Option B: Local Development
+## オプション B: ローカル開発
 
-Prerequisites: Python 3.11+, [uv](https://docs.astral.sh/uv/), Node.js 18+, pnpm.
+前提条件: Python 3.11 以降、[uv](https://docs.astral.sh/uv/)、Node.js 18 以降、pnpm。
 
 ```bash
 git clone https://github.com/fim-ai/fim-one.git
@@ -58,13 +58,13 @@ cd frontend && pnpm install && cd ..
 ./start.sh dev
 ```
 
-| Command          | What starts                                             | URL                                      |
+| コマンド          | 起動するもの                                             | URL                                      |
 | ---------------- | ------------------------------------------------------- | ---------------------------------------- |
 | `./start.sh`         | Next.js + FastAPI                                       | http://localhost:3000 (UI) + :8000 (API) |
-| `./start.sh dev`     | Same, with hot reload (Python `--reload` + Next.js HMR) | Same                                     |
-| `./start.sh dev:api` | API only, dev mode (`--reload`)                         | http://localhost:8000/api                |
-| `./start.sh dev:ui`  | Next.js only, dev mode (HMR)                           | http://localhost:3000                    |
-| `./start.sh api`     | FastAPI only (headless, for integration or testing)     | http://localhost:8000/api                |
+| `./start.sh dev`     | 同じ構成でホットリロード（Python `--reload` + Next.js HMR） | 同じ                                     |
+| `./start.sh dev:api` | API のみ、開発モード（`--reload`）                         | http://localhost:8000/api                |
+| `./start.sh dev:ui`  | Next.js のみ、開発モード（HMR）                           | http://localhost:3000                    |
+| `./start.sh api`     | FastAPI のみ（ヘッドレス、統合またはテスト用）     | http://localhost:8000/api                |
 
 ## 設定
 
@@ -93,15 +93,15 @@ JINA_API_KEY=jina_...                       # unlocks web tools + RAG
 
 ## 本番環境へのデプロイ
 
-### Docker (Recommended)
+### Docker（推奨）
 
-`docker compose up -d` brings up everything you need — **no manual service configuration required**:
+`docker compose up -d` を実行すると、必要なものがすべて起動します — **手動でのサービス設定は不要です**：
 
-| Service | Purpose | Configured by |
+| サービス | 用途 | 設定元 |
 |---------|---------|---------------|
-| **fim-one** | API + Frontend | `.env` (your LLM keys, etc.) |
-| **PostgreSQL** | Application database | Auto-configured by compose (`POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB`) |
-| **Redis** | Cross-worker interrupt relay | Auto-configured by compose |
+| **fim-one** | API + フロントエンド | `.env`（LLM キーなど） |
+| **PostgreSQL** | アプリケーションデータベース | compose による自動設定（`POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB`） |
+| **Redis** | ワーカー間の割り込みリレー | compose による自動設定 |
 
 ```bash
 docker compose up --build -d   # first time / after code changes
@@ -110,20 +110,20 @@ docker compose logs -f         # view logs
 docker compose down            # stop all services
 ```
 
-#### ARM64 Hosts
+#### ARM64 ホスト
 
-The images build for both `linux/amd64` and `linux/arm64` (e.g. Kunpeng servers) from the same `Dockerfile` and `Dockerfile.sandbox`. Every base image is multi-arch and every Python dependency in `uv.lock` ships a Linux ARM64 wheel, so nothing is compiled from source. On an ARM64 host, `docker compose up --build -d` or `./deploy.sh` builds ARM64 images with no extra steps.
+イメージは、同じ `Dockerfile` と `Dockerfile.sandbox` から `linux/amd64` と `linux/arm64`（Kunpeng サーバーなど）の両方に対応してビルドされます。すべてのベースイメージはマルチアーキテクチャ対応で、`uv.lock` に含まれるすべての Python 依存関係には Linux ARM64 ホイールが用意されているため、ソースからコンパイルする必要はありません。ARM64 ホストでは、`docker compose up --build -d` または `./deploy.sh` を実行するだけで、追加の手順なしに ARM64 イメージがビルドされます。
 
-To build on one machine and run on another, for example ARM64 images for an offline server, use `scripts/build-images.sh` (requires `docker buildx`):
+あるマシンでビルドし、別のマシン（たとえばオフラインサーバー）で実行するために ARM64 イメージを作成する場合は、`scripts/build-images.sh` を使用します（`docker buildx` が必要です）。
 
 ```bash
 scripts/build-images.sh --platform arm64 --save ./images   # or amd64, or all
 # → fim-one:latest-arm64, fim-sandbox:python-arm64, ./images/fim-one-latest-arm64.tar
 ```
 
-A non-native architecture is built under QEMU emulation and takes several times longer. Docker Desktop includes QEMU; on Linux, register it once with `docker run --privileged --rm tonistiigi/binfmt --install arm64` (or `amd64`). The container is privileged because it registers the emulator in the host kernel.
+ネイティブではないアーキテクチャ向けのビルドは QEMU エミュレーション上で実行されるため、通常の数倍の時間がかかります。Docker Desktop には QEMU が含まれています。Linux では、`docker run --privileged --rm tonistiigi/binfmt --install arm64`（または `amd64`）を一度実行して登録します。ホストカーネルにエミュレーターを登録するため、コンテナには特権が必要です。
 
-On the target host, load the archive and give the images the names Docker Compose uses, then start without rebuilding. `docker compose config --images` prints those names; the app image is `<project>-fim-one`, where `<project>` is the Compose project name (the checkout directory name, lowercased and without characters such as dots).
+ターゲットホストでアーカイブを読み込み、Docker Compose が使用する名前をイメージに付けてから、再ビルドせずに起動します。`docker compose config --images` を実行するとそれらの名前が表示されます。アプリイメージは `<project>-fim-one` です。ここで `<project>` は Compose プロジェクト名（チェックアウトディレクトリ名を小文字にし、ドットなどの文字を除いたもの）です。
 
 ```bash
 docker load -i fim-one-latest-arm64.tar
@@ -134,41 +134,41 @@ docker tag fim-sandbox:python-arm64 fim-sandbox:python
 docker compose up -d --no-build
 ```
 
-On a host without internet access:
+インターネットに接続できないホストでは、次の点に注意してください。
 
-- `postgres:16-alpine` and `redis:7-alpine` are not in the archive. Pull them for the target architecture on a connected machine and transfer them with `docker save` / `docker load`.
-- With `CODE_EXEC_BACKEND=docker`, JavaScript execution uses `node:20-slim`, which is not in the archive either. Transfer it the same way, or the first JavaScript run fails on the image pull.
-- Do not use `./deploy.sh` there: it always rebuilds (`up -d --build`), which needs the network. Use `docker compose up -d --no-build`.
+- `postgres:16-alpine` と `redis:7-alpine` はアーカイブに含まれていません。接続済みのマシンでターゲットアーキテクチャ向けにプルし、`docker save` / `docker load` を使用して転送してください。
+- `CODE_EXEC_BACKEND=docker` の場合、JavaScript の実行には `node:20-slim` が使用されますが、これもアーカイブには含まれていません。同じ方法で転送するか、最初の JavaScript 実行時にイメージのプルに失敗します。
+- ここでは `./deploy.sh` を使用しないでください。このスクリプトは常に `up -d --build` を実行するため、ネットワーク接続が必要です。`docker compose up -d --no-build` を使用してください。
 
-#### Scaling with Workers
+#### ワーカーによるスケーリング
 
-By default, the API runs with a single worker process. To handle more concurrent users, increase workers via `.env`:
+デフォルトでは、API は単一のワーカープロセスで実行されます。より多くの同時接続ユーザーに対応するには、`.env` でワーカー数を増やします。
 
 ```bash
 WORKERS=4   # number of Uvicorn worker processes
 ```
 
-Multi-worker requirements:
-- **PostgreSQL** — SQLite is single-writer and does not support concurrent writes. Docker Compose already runs PostgreSQL and points `DATABASE_URL` at it; on bare metal, set `DATABASE_URL` to a PostgreSQL connection string.
-- **Redis** — already included in Docker Compose (auto-configured). Handles cross-worker interrupt/inject relay.
+マルチワーカーの要件：
+- **PostgreSQL** — SQLite は単一ライターであり、同時書き込みには対応していません。Docker Compose ではすでに PostgreSQL が実行され、`DATABASE_URL` にその接続先が設定されています。ベアメタル環境では、`DATABASE_URL` に PostgreSQL の接続文字列を設定してください。
+- **Redis** — Docker Compose にすでに含まれており、自動的に設定されます。ワーカー間の割り込みおよび注入のリレーを処理します。
 
-With `WORKERS=1` (default) outside Docker Compose, no Redis or PostgreSQL is needed — SQLite works fine.
+Docker Compose の外部で `WORKERS=1`（デフォルト）を使用する場合、Redis も PostgreSQL も必要ありません。SQLite で問題なく動作します。
 
-#### Nginx Reverse Proxy
+#### Nginxリバースプロキシ
 
-For HTTPS and custom domain, put an Nginx reverse proxy in front:
+HTTPSとカスタムドメインを使用する場合は、前段にNginxリバースプロキシを配置します。
 
 ```
 User → Nginx (443/HTTPS) → localhost:3000
 ```
 
-The API runs internally on port 8000 — Next.js proxies `/api/*` requests automatically. Only port 3000 needs to be exposed.
+APIはポート8000で内部的に実行されます。Next.jsが`/api/*`リクエストを自動的にプロキシします。公開する必要があるのはポート3000のみです。
 
-Behind a reverse proxy, set `FORWARDED_ALLOW_IPS` to the proxy's address or network so FIM One sees the real client address. Without it every request appears to come from the proxy, which is what IP rules (admin Security → IP Rules) and login history would then record.
+リバースプロキシの背後で実行する場合は、`FORWARDED_ALLOW_IPS`にプロキシのアドレスまたはネットワークを設定して、FIM Oneが実際のクライアントアドレスを認識できるようにします。これを設定しない場合、すべてのリクエストがプロキシから送信されたものとして扱われ、IPルール（管理者のセキュリティ → IPルール）とログイン履歴にもそのように記録されます。
 
-#### Code Execution Sandbox
+#### コード実行サンドボックス
 
-With the bundled `docker-compose.yml`, code execution runs in throw-away sandbox containers without a network (`CODE_EXEC_BACKEND=docker`, the compose default). The application container does **not** get the Docker socket. A small `docker-socket-proxy` service holds it and only starts sandbox containers:
+付属の `docker-compose.yml` を使用すると、ネットワークに接続されていない使い捨てのサンドボックスコンテナでコードが実行されます（`CODE_EXEC_BACKEND=docker`、compose のデフォルト設定）。アプリケーションコンテナは Docker socket にアクセスできません。小規模な `docker-socket-proxy` サービスが Docker socket を保持し、サンドボックスコンテナの起動のみを行います。
 
 ```yaml
 # docker-compose.yml
@@ -181,7 +181,7 @@ fim-one:
     DOCKER_HOST: tcp://docker-socket-proxy:2375
 ```
 
-Do not add the socket to the `fim-one` service: access to it is equivalent to root on the host. The application runs as an unprivileged user (`fim`, uid 10001); on first start the entrypoint hands `./data` and `./uploads` over to that user. See [Security → Code execution and the Docker socket](/security#code-execution-and-the-docker-socket), which also has the upgrade steps for an existing deployment.
+`fim-one` サービスに socket を追加しないでください。socket へのアクセスは、ホスト上の root 権限と同等です。アプリケーションは権限のないユーザー（`fim`、uid 10001）として実行されます。初回起動時に、エントリポイントが `./data` と `./uploads` の所有権をそのユーザーに移譲します。既存のデプロイメントのアップグレード手順についても、[セキュリティ → コード実行と Docker socket](/security#code-execution-and-the-docker-socket) を参照してください。
 
 #### Cloudflare Tunnel
 

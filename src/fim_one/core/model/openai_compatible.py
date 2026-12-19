@@ -423,6 +423,12 @@ _ANTHROPIC_ADAPTIVE_THINKING_FRAGMENTS = (
     "sonnet-4-6",
     "sonnet-4.6",
     "sonnet_4_6",
+    "opus-5",
+    "opus_5",
+    "sonnet-5",
+    "sonnet_5",
+    "haiku-5",
+    "haiku_5",
     "fable-5",
     "fable_5",
     "mythos-5",
@@ -439,6 +445,12 @@ _ANTHROPIC_NO_SAMPLING_FRAGMENTS = (
     "opus-4-8",
     "opus-4.8",
     "opus_4_8",
+    "opus-5",
+    "opus_5",
+    "sonnet-5",
+    "sonnet_5",
+    "haiku-5",
+    "haiku_5",
     "fable-5",
     "fable_5",
     "mythos-5",
@@ -624,6 +636,10 @@ class OpenAICompatibleLLM(BaseLLM):
                 model,
                 provider,
             )
+            # Ollama / vLLM need no key, but the OpenAI SDK behind LiteLLM
+            # refuses an empty one before sending anything.
+            if not api_key and self._api_base and self._litellm_model.startswith("openai/"):
+                self._api_key = "not-needed"
         self._default_temperature = default_temperature
         self._default_max_tokens = default_max_tokens
         self._retry_config = retry_config or RetryConfig(max_retries=0)
@@ -1545,49 +1561,6 @@ class OpenAICompatibleLLM(BaseLLM):
                 "litellm.aresponses(stream=True) returned a non-streaming response"
             )
         return stream_to_chunks(stream, progress)
-
-    async def _call_pinned(self, **build_args: Any) -> Any:
-        """One chat-completions call to a user-supplied endpoint.
-
-        Made with the OpenAI SDK on the address-checking client; the model
-        name travels as a field of the request body and selects nothing.
-        """
-        kwargs = self._build_request_kwargs(via_responses=False, **build_args)
-        params = {k: v for k, v in kwargs.items() if k in _PINNED_PARAMS}
-        params["model"] = self._model
-        # The failure is described here and raised outside the handler, so
-        # the SDK's exception (which quotes the response body) is neither
-        # the cause nor the context of what propagates.
-        failure: str | None = None
-        result: Any = None
-        try:
-            result = await self._pinned_client().chat.completions.create(**params)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            failure = _describe_endpoint_failure(exc)
-        if failure is not None:
-            raise UntrustedEndpointCallError(failure)
-        if not params.get("stream"):
-            return result
-
-        async def _chunks() -> AsyncIterator[Any]:
-            iterator = result.__aiter__()
-            while True:
-                broken: str | None = None
-                try:
-                    chunk = await iterator.__anext__()
-                except StopAsyncIteration:
-                    return
-                except (asyncio.CancelledError, GeneratorExit):
-                    raise
-                except Exception as exc:
-                    broken = _describe_endpoint_failure(exc)
-                if broken is not None:
-                    raise UntrustedEndpointCallError(broken)
-                yield chunk
-
-        return _chunks()
 
     async def _call_pinned(self, **build_args: Any) -> Any:
         """One chat-completions call to a user-supplied endpoint.

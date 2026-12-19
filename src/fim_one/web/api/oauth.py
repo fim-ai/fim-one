@@ -7,6 +7,7 @@ from typing import Any
 import json
 import logging
 import os
+import secrets
 from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
 
@@ -59,6 +60,31 @@ def _get_callback_url(provider_name: str) -> str:
 
 def _get_frontend_url() -> str:
     return os.environ.get("FRONTEND_URL", "http://localhost:3000")
+
+
+# Cookie that ties an OAuth flow to the browser that started it. ``authorize``
+# sets a random nonce here and signs its digest into the state; ``callback``
+# accepts the state only from a browser presenting the matching cookie. Without
+# it, a state minted in one browser could be completed in another (login CSRF,
+# or binding an attacker's provider identity to someone else's flow).
+OAUTH_NONCE_COOKIE = "fim_oauth_nonce"
+OAUTH_NONCE_COOKIE_PATH = "/api/auth/oauth"
+OAUTH_STATE_TTL_SECONDS = 300
+
+
+def _nonce_cookie_secure() -> bool:
+    return os.environ.get("API_BASE_URL", "http://localhost:8000").startswith("https://")
+
+
+def _clear_nonce_cookie(resp: RedirectResponse) -> RedirectResponse:
+    resp.delete_cookie(
+        OAUTH_NONCE_COOKIE,
+        path=OAUTH_NONCE_COOKIE_PATH,
+        secure=_nonce_cookie_secure(),
+        httponly=True,
+        samesite="lax",
+    )
+    return resp
 
 
 @router.get("/providers")
@@ -167,22 +193,51 @@ async def authorize(
         action_value = "bind"
 
     from fim_one.web.auth import create_oauth_state
-    state = create_oauth_state(action=action_value, user_id=user_id)
+    nonce = secrets.token_urlsafe(32)
+    state = create_oauth_state(
+        action=action_value, user_id=user_id, nonce=nonce, ttl=OAUTH_STATE_TTL_SECONDS
+    )
 
     redirect_uri = _get_callback_url(provider_name)
     url = build_authorize_url(provider, state, redirect_uri)
-    return RedirectResponse(url=url, status_code=302)
+    resp = RedirectResponse(url=url, status_code=302)
+    # SameSite=Lax: the provider's redirect back to the callback is a top-level
+    # GET navigation, so the cookie is sent; cross-site subrequests do not get it.
+    resp.set_cookie(
+        OAUTH_NONCE_COOKIE,
+        nonce,
+        max_age=OAUTH_STATE_TTL_SECONDS,
+        path=OAUTH_NONCE_COOKIE_PATH,
+        secure=_nonce_cookie_secure(),
+        httponly=True,
+        samesite="lax",
+    )
+    return resp
 
 
 @router.get("/{provider_name}/callback")
 async def callback(
     provider_name: str,
+    request: Request,
     code: str | None = None,
     state: str | None = None,
     error: str | None = None,
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> RedirectResponse:
     """Handle OAuth callback from provider."""
+    resp = await _callback(provider_name, request, code, state, error, db)
+    # The nonce is single-use whatever the outcome.
+    return _clear_nonce_cookie(resp)
+
+
+async def _callback(
+    provider_name: str,
+    request: Request,
+    code: str | None,
+    state: str | None,
+    error: str | None,
+    db: AsyncSession,
+) -> RedirectResponse:
     frontend_url = _get_frontend_url()
 
     # Handle provider-side errors
@@ -193,11 +248,15 @@ async def callback(
     if not code or not state:
         return RedirectResponse(url=f"{frontend_url}/auth/callback?error=oauth_failed")
 
-    # Validate CSRF state (JWT-signed)
+    # Validate CSRF state (JWT-signed) and that this browser started the flow.
     from fim_one.web.auth import verify_oauth_state
-    state_entry = verify_oauth_state(state)
+    nonce = request.cookies.get(OAUTH_NONCE_COOKIE)
+    if not nonce:
+        logger.warning("OAuth callback without the browser nonce cookie")
+        return RedirectResponse(url=f"{frontend_url}/auth/callback?error=oauth_failed")
+    state_entry = verify_oauth_state(state, nonce=nonce)
     if not state_entry:
-        logger.warning("Invalid or expired OAuth state")
+        logger.warning("Invalid, expired or foreign-browser OAuth state")
         return RedirectResponse(url=f"{frontend_url}/auth/callback?error=oauth_failed")
 
     # Helper: error redirect based on action (bind → settings, login → auth/callback)

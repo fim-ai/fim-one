@@ -191,9 +191,9 @@
   "cannotAddMemberToMarketOrg": "マーケットプレイスにはメンバーを追加できません",
   "marketplaceReviewLocked": "マーケットプレイスは常にレビューが必要です",
   "reviewBypassExplanation": "組織のメンバーと管理者がこの組織に公開する際にレビューをバイパスします。その他すべてのユーザーは、リソースが表示される前に管理者の承認が必要です。",
-  "auditLog": "Audit Log",
-  "auditLogTitle": "Audit Log: {name}",
-  "auditLogDescription": "Events that belong to this organization and the calls made through its agents and workflows. IP addresses and browsers are not shown here.",
-  "auditEvents": "Events",
-  "auditNoEvents": "No events recorded for this organization yet."
+  "auditLog": "監査ログ",
+  "auditLogTitle": "監査ログ：{name}",
+  "auditLogDescription": "この組織に関連するイベントと、そのエージェントおよびワークフローを通じて行われた呼び出しです。IPアドレスとブラウザ情報はここには表示されません。",
+  "auditEvents": "イベント",
+  "auditNoEvents": "この組織のイベントはまだ記録されていません。"
 }

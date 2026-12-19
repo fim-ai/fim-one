@@ -344,23 +344,23 @@ s’agit désormais d’achever ce qui existe déjà dans la base de code et de 
 qui ne figure pas dans la liste ci-dessous n’est pas planifié ; consultez la
 note de clôture.
 
-### v0.9.5 — Finishing What Is In
+### v0.9.5 — Finaliser ce qui est en cours
 
-**Goal**: close out the half-finished paths already in the tree.
+**Objectif** : finaliser les parcours à moitié terminés déjà présents dans l’arborescence.
 
-- [x] Chunked compaction input and model-aware budgets on the main chat path, so any model mix stays within window
-- [x] One credential rule and one call record for chat, delegated agents and workflow steps; MCP calls recorded
-- [x] A shared MCP server with a credential in its URL or launch arguments is owner-only while fallback is off
-- [x] Read-only database connectors enforced by a read-only transaction (PostgreSQL family, MySQL), not by keyword check alone
-- [x] Workflow database steps bind `{{variable}}` values as query parameters; trigger responses carry an error code, not step details
-- [x] Workflow approvals suspend the run and resume it on decision, across restarts; approval inbox; crash recovery for interrupted runs
-- [x] Workflow Start step input types checked before a run starts; connector actions that require confirmation usable in workflows
-- [x] One audit record for account, organization, credential, resource and approval actions, with IP address and outcome; OAuth sign-ins logged
-- [x] Usage read from an append-only ledger: deleting does not lower "used"; stopped and failed turns and the AI helpers count
-- [x] Audit retention with a daily sweep; organization admins and users read their own audit; deleted users de-identified in kept records
-- [ ] Verify Responses-bridge streaming usage numbers on the next LiteLLM upgrade (upstream mis-mapping suspected)
-- [ ] Retire the LiteLLM chat→responses bridge once the native GPT-5.x path has run a full release
-- [ ] Stripe billing go-live — nightly reconcile against Stripe for missed webhooks, full-stack regression tests, live price ID
+- [x] Entrée de compaction par segments et budgets tenant compte du modèle sur le parcours principal de chat, afin que tout mélange de modèles reste dans les limites de la fenêtre de contexte
+- [x] Une seule règle d’identifiants et un seul enregistrement d’appel pour le chat, les agents délégués et les étapes de workflow ; les appels MCP sont enregistrés
+- [x] Un serveur MCP partagé avec un identifiant dans son URL ou ses arguments de lancement est réservé au propriétaire lorsque le fallback est désactivé
+- [x] Connecteurs de base de données en lecture seule imposés par une transaction en lecture seule (famille PostgreSQL, MySQL), et non par une simple vérification de mots-clés
+- [x] Les étapes de base de données des workflows lient les valeurs `{{variable}}` comme paramètres de requête ; les réponses des déclencheurs contiennent un code d’erreur, et non les détails de l’étape
+- [x] Les approbations de workflow suspendent l’exécution et la reprennent après la décision, y compris après un redémarrage ; boîte de réception des approbations ; récupération après plantage pour les exécutions interrompues
+- [x] Les types d’entrée de l’étape Start du workflow sont vérifiés avant le démarrage d’une exécution ; les actions de connecteur nécessitant une confirmation peuvent être utilisées dans les workflows
+- [x] Un seul enregistrement d’audit pour les actions sur les comptes, organisations, identifiants, ressources et approbations, avec l’adresse IP et le résultat ; les connexions OAuth sont journalisées
+- [x] Utilisation lue depuis un registre en ajout uniquement : la suppression ne diminue pas la valeur « utilisée » ; les tours arrêtés ou échoués et les assistants IA sont comptabilisés
+- [x] Conservation des audits avec un balayage quotidien ; les administrateurs d’organisation et les utilisateurs peuvent consulter leurs propres audits ; les utilisateurs supprimés sont désidentifiés dans les enregistrements conservés
+- [ ] Vérifier les chiffres d’utilisation du streaming de Responses-bridge lors de la prochaine mise à niveau de LiteLLM (un mauvais mappage en amont est suspecté)
+- [ ] Retirer le pont de chat vers les réponses de LiteLLM une fois que le parcours GPT-5.x natif aura franchi une version complète
+- [ ] Mise en production de la facturation Stripe — rapprochement nocturne avec Stripe pour les webhooks manqués, tests de régression full-stack, ID de prix de production
 
 ### Livré du plan de pré-replan v0.9
 
