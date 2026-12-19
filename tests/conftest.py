@@ -38,8 +38,15 @@ def _sqlite_wal_for_tests(dbapi_conn: Any, _record: Any) -> None:
     cur = dbapi_conn.cursor()
     try:
         cur.execute("PRAGMA busy_timeout=30000")
-        cur.execute("PRAGMA journal_mode=WAL")
-        cur.execute("PRAGMA synchronous=NORMAL")
+        try:
+            cur.execute("PRAGMA journal_mode=WAL")
+            cur.execute("PRAGMA synchronous=NORMAL")
+        except Exception as exc:
+            # A read-only connection can run the schema check, but it cannot
+            # change journal mode. Leave that database as it is.
+            message = str(exc).lower()
+            if "readonly" not in message and "read-only" not in message:
+                raise
     finally:
         cur.close()
 

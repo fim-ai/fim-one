@@ -160,6 +160,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 ### Fixed
 
+- **The container key-store database check opens SQLite read-only.** Asking whether a schema exists no longer needs write access to the database file.
 - Updated Cloud and documentation links to use the current FIM One domains.
 - **An MCP server that accepts a connection and then stops answering no longer hangs the chat.** The handshake and the tool listing each have a time limit (120 seconds, `MCP_CONNECT_TIMEOUT`); past it the connection is closed and the server is treated as unreachable.
 - **A model error in the middle of a streamed Responses API answer is now reported.** When the provider sent an `error` event mid-stream (a rate limit, a server error), the turn ended silently with no answer and no error; it now fails with the provider's message.
