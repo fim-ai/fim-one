@@ -120,8 +120,12 @@ def is_retryable_error(error: BaseException) -> bool:
     Returns:
         ``True`` if the error is transient and the request should be retried.
     """
-    # openai library raises APIStatusError with a status_code attribute
+    # openai library raises APIStatusError with a status_code attribute;
+    # httpx raises HTTPStatusError with status_code on error.response.
     status_code: int | None = getattr(error, "status_code", None)
+    if status_code is None:
+        response = getattr(error, "response", None)
+        status_code = getattr(response, "status_code", None)
     if status_code is not None:
         if status_code == 429:
             return True

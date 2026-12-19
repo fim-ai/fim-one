@@ -160,6 +160,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 ### Fixed
 
+- HTTP 429 and 5xx responses raised as httpx status errors are retried.
 - OpenAI refusal text is kept instead of being dropped when the model declines a request.
 - Blank image-generation and reranker environment variables fall back to the default URL and model.
 - **The container key-store database check opens SQLite read-only.** Asking whether a schema exists no longer needs write access to the database file.
