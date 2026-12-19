@@ -279,13 +279,13 @@
     "dataExportSuccess": "Datenexport gestartet",
     "dataExportFailed": "Fehler beim Exportieren von Daten",
     "bindErrorTimeout": "Der Anbieter hat zu lange zum Antworten benötigt. Bitte versuchen Sie es erneut.",
-    "sessionsPendingSecondFactor": "Awaiting second factor",
-    "securityEventsTitle": "Security Events",
-    "securityEventsDescription": "Changes to your password, two-factor authentication, sign-in providers, API keys and sessions, with where each was made from.",
-    "securityEventsEvent": "Event",
-    "securityEventsByAdministrator": "By an administrator",
-    "securityEventsNoData": "No security events yet",
-    "securityEventsLoadFailed": "Failed to load security events"
+    "sessionsPendingSecondFactor": "Warten auf den zweiten Faktor",
+    "securityEventsTitle": "Sicherheitsereignisse",
+    "securityEventsDescription": "Änderungen an deinem Passwort, der Zwei-Faktor-Authentifizierung, den Anmeldeanbietern, API-Schlüsseln und Sitzungen, einschließlich des Ortes, von dem aus sie vorgenommen wurden.",
+    "securityEventsEvent": "Ereignis",
+    "securityEventsByAdministrator": "Von einem Administrator",
+    "securityEventsNoData": "Noch keine Sicherheitsereignisse",
+    "securityEventsLoadFailed": "Sicherheitsereignisse konnten nicht geladen werden"
   },
   "appearance": {
     "title": "Erscheinungsbild",
@@ -378,11 +378,11 @@
     "unentitled": "Abonnieren Sie, um fortzufahren",
     "unentitledHint": "Diese Instanz erfordert einen kostenpflichtigen Plan, bevor Modelle verwendet werden können.",
     "origins": {
-      "direct_chat": "Direct Chat",
+      "direct_chat": "Direktchat",
       "workflows": "Workflows",
-      "evaluations": "Evaluations",
-      "ai_assist": "AI assist",
-      "deleted_agents": "Deleted agents"
+      "evaluations": "Evaluierungen",
+      "ai_assist": "KI-Unterstützung",
+      "deleted_agents": "Gelöschte Agenten"
     }
   },
   "notifications": {

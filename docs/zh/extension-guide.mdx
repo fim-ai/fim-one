@@ -24,9 +24,9 @@ FIM One 围绕一组精简的抽象基类构建——每个可交换组件对应
 
 ---
 
-## Custom LLM provider
+## 自定义 LLM 提供商
 
-`BaseLLM` has two required methods — `chat` and `stream_chat` — plus an optional `abilities` property that tells the rest of the system what the model can do.
+`BaseLLM` 有两个必需方法——`chat` 和 `stream_chat`——以及一个可选的 `abilities` 属性，用于告知系统的其余部分模型能够执行哪些操作。
 
 ```python
 from collections.abc import AsyncIterator
@@ -84,9 +84,11 @@ class MyLLM(BaseLLM):
         yield  # make type-checker happy
 ```
 
-### Registration via ModelRegistry
+。
 
-`ModelRegistry` maps names to `BaseLLM` instances and resolves by role. The system looks up three roles: `general`, `fast`, and `reasoning`. You can add your own.
+### 通过 ModelRegistry 注册
+
+`ModelRegistry` 将名称映射到 `BaseLLM` 实例，并按角色进行解析。系统会查找三个角色：`general`、`fast` 和 `reasoning`。你也可以添加自己的角色。
 
 ```python
 from fim_one.core.model.registry import ModelRegistry
@@ -101,7 +103,7 @@ llm = registry.get_by_role("fast")     # first model with the "fast" role
 llm = registry.get("my-llm")           # by exact name
 ```
 
-The `abilities` dict is the contract between the LLM and the ReAct engine. When `tool_call=True` and the agent was created with `use_native_tools=True`, the engine will use native function calling. Otherwise it falls back to JSON mode automatically.
+`abilities` 字典是 LLM 与 ReAct 引擎之间的契约。当 `tool_call=True` 且智能体创建时使用了 `use_native_tools=True`，引擎将使用原生函数调用。否则，它会自动回退到 JSON 模式。
 
 ---
 
@@ -194,9 +196,9 @@ async def run(self, **kwargs: Any) -> ToolResult:
 
 ---
 
-## Custom memory
+## 自定义记忆
 
-`BaseMemory` is the persistence layer for conversation history. Three methods: `add_message`, `get_messages`, `clear`.
+`BaseMemory` 是对话历史的持久化层，包含三个方法：`add_message`、`get_messages` 和 `clear`。
 
 ```python
 import redis.asyncio as redis
@@ -222,7 +224,7 @@ class RedisMemory(BaseMemory):
         await self._redis.delete(self._key)
 ```
 
-Inject via the agent constructor: `ReActAgent(llm=llm, tools=registry, memory=RedisMemory(conv_id, url))`.
+通过智能体构造函数注入：`ReActAgent(llm=llm, tools=registry, memory=RedisMemory(conv_id, url))`。
 
 ---
 

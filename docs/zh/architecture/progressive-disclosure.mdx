@@ -39,21 +39,21 @@ sequenceDiagram
 
 关键洞察：**完整工具模式是对话范围的，而非提示范围的。** 它们作为工具结果消息出现，上下文管理系统可以在后续轮次中对其进行摘要或截断。相比之下，系统提示内容在整个对话中以完整大小持续存在。
 
-## Five disclosure mechanisms
+## 五种披露机制
 
-FIM One applies progressive disclosure uniformly across five resource types. Each uses the same two-tier pattern but with a meta-tool tailored to its semantics.
+FIM One 在五种资源类型中统一采用渐进式披露。每种资源都使用相同的两层模式，但配备了针对其语义定制的元工具。
 
-| Resource | Meta-Tool | Stubs Show | On-Demand Returns | Config Var | Default |
+| 资源 | 元工具 | 存根显示内容 | 按需返回内容 | 配置变量 | 默认值 |
 |---|---|---|---|---|---|
-| Skills (when the module is enabled; off by default) | `read_skill` | Name + description (120 chars) | Full SOP content + embedded script | `SKILL_TOOL_MODE` | `progressive` |
-| API Connectors | `connector` | Connector name + action list | Full action schemas with parameters | `CONNECTOR_TOOL_MODE` | `progressive` |
-| Database Connectors | `database` | DB name + table names + counts | Column schemas, SQL query execution | `DATABASE_TOOL_MODE` | `progressive` |
-| MCP Servers | `mcp` | Server name + tool list | Full tool schemas + invocation | `MCP_TOOL_MODE` | `progressive` |
-| Built-in Tools | `request_tools` | Compact catalog (name + 80-char desc) | Full tool schema injected into session | _(auto)_ | Auto when >12 tools |
+| 技能（启用模块时；默认关闭） | `read_skill` | 名称 + 描述（120 个字符） | 完整的 SOP 内容 + 嵌入式脚本 | `SKILL_TOOL_MODE` | `progressive` |
+| API 连接器 | `connector` | 连接器名称 + 操作列表 | 包含参数的完整操作模式 | `CONNECTOR_TOOL_MODE` | `progressive` |
+| 数据库连接器 | `database` | 数据库名称 + 表名称 + 计数 | 列模式、SQL 查询执行 | `DATABASE_TOOL_MODE` | `progressive` |
+| MCP 服务器 | `mcp` | 服务器名称 + 工具列表 | 完整的工具模式 + 调用 | `MCP_TOOL_MODE` | `progressive` |
+| 内置工具 | `request_tools` | 精简目录（名称 + 80 个字符的描述） | 注入会话的完整工具模式 | _(自动)_ | 超过 12 个工具时自动启用 |
 
-### Skills -- `read_skill`
+### 技能——`read_skill`
 
-**What the LLM sees initially:**
+**LLM 最初看到的内容：**
 
 ```
 ## Available Skills
@@ -62,13 +62,13 @@ Call read_skill(name) to load full content before executing any of these:
 - Refund Processing: Step-by-step refund workflow with approval gates...
 ```
 
-Each stub is roughly 30 tokens -- a name plus the Skill's description, truncated to 120 characters (`SKILL_STUB_DESC_LENGTH`).
+每个存根约包含 30 个 token——一个名称以及截断至 120 个字符的技能描述（`SKILL_STUB_DESC_LENGTH`）。
 
-**What happens on demand:** The LLM calls `read_skill("Customer Complaint SOP")` and receives the complete SOP text -- potentially thousands of tokens of step-by-step instructions, decision trees, and embedded scripts. This content enters as a tool result, not as system prompt text, so it is subject to normal context management (summarization, truncation) in later turns.
+**按需发生的情况：** LLM 调用 `read_skill("Customer Complaint SOP")` 后，会接收到完整的 SOP 文本——可能包含数千个 token 的分步说明、决策树和嵌入式脚本。这些内容会作为工具结果进入，而不是作为系统提示词文本，因此在后续轮次中会受到正常的上下文管理影响（摘要、截断）。
 
-**Legacy mode:** `SKILL_TOOL_MODE=inline` embeds the full Skill content directly in the system prompt. Suitable when you have few, small Skills -- but scales poorly.
+**旧版模式：** `SKILL_TOOL_MODE=inline` 会将完整的技能内容直接嵌入系统提示词。适用于技能数量少且内容简短的情况——但扩展性较差。
 
-**Context savings:** A deployment with 10 Skills averaging 2,000 tokens each consumes ~300 tokens in progressive mode (stubs only) vs. ~20,000 tokens in inline mode. That is a 98% reduction in persistent context cost.
+**上下文节省：** 一个包含 10 个技能、每个技能平均 2,000 个 token 的部署，在渐进式模式下仅消耗约 300 个 token（仅包含存根），而内联模式下约消耗 20,000 个 token。这会将持久上下文成本降低 98%。
 
 ### API 连接器 -- `connector`
 
@@ -143,11 +143,11 @@ MCP 服务器是渐进式信息披露最显著的案例。GitHub MCP 服务器�
 
 **上下文节省：** 这里的节省是极端的。GitHub MCP 服务器的 35 个工具可能消耗 10,000+ 个 token 的模式。在渐进式模式下，存根成本约为 100 个 token。如果用户在该对话中从不需要 GitHub，那么这 10,000 个 token 永远不会被消耗。
 
-### Built-in Tools -- `request_tools`
+### 内置工具——`request_tools`
 
-The fifth mechanism is architecturally different from the other four. It does not consolidate a resource type behind a meta-tool. Instead, it addresses the **tool selection bottleneck** -- what happens when the agent has more than 12 tools available.
+第五种机制在架构上不同于其他四种。它不会将某种资源类型整合到一个元工具后面，而是解决**工具选择瓶颈**——当智能体可用的工具超过12个时会发生什么。
 
-**How it works:** When the total tool count exceeds `REACT_TOOL_SELECTION_THRESHOLD` (default: 12), the ReAct engine selects up to 6 relevant tools for the current query (a keyword match first, a lightweight fast-LLM call otherwise) and adds pinned tools such as `read_skill` and `update_plan` on top. The remaining tools are stored in a full registry. A `request_tools` meta-tool is automatically registered, listing all unloaded tools as a compact catalog (name + 80-character description).
+**工作原理：** 当工具总数超过 `REACT_TOOL_SELECTION_THRESHOLD`（默认值：12）时，ReAct引擎会为当前查询选择最多6个相关工具（优先进行关键词匹配，否则调用轻量级 fast-LLM），并在此基础上添加 `read_skill` 和 `update_plan` 等固定工具。其余工具会存储在完整注册表中。系统会自动注册一个 `request_tools` 元工具，将所有未加载的工具列为紧凑目录（名称+80个字符的描述）。
 
 ```mermaid
 flowchart TD
@@ -162,7 +162,7 @@ flowchart TD
     F -->|No| J["Continue normally"]
 ```
 
-**What the LLM sees initially:**
+**LLM 初始看到的内容：**
 
 ```
 Load additional tools into the current session.
@@ -172,28 +172,28 @@ Available tools not yet loaded:
 - python_exec: Execute Python code in a sandboxed environment and return the output...
 ```
 
-**What happens on demand:** `request_tools(tool_names=["web_search", "email_send"])` copies those tools from the full registry into the active registry. The system prompt is rebuilt on the next iteration so the LLM sees the full schemas. This is a side-effect -- the tool mutates the active tool set mid-conversation.
+**按需发生的情况：**`request_tools(tool_names=["web_search", "email_send"])` 会将这些工具从完整注册表复制到活动注册表中。系统提示词会在下一次迭代时重新构建，以便 LLM 看到完整的工具 schema。这是一种副作用——该工具会在对话进行期间修改活动工具集。
 
-**No env var:** This mechanism activates automatically when tool selection filters the set. There is no `REQUEST_TOOLS_MODE` environment variable. If you want to disable tool selection entirely, set `REACT_TOOL_SELECTION_THRESHOLD` to a very high number.
+**无环境变量：** 当工具选择过滤工具集时，该机制会自动启用。不存在 `REQUEST_TOOLS_MODE` 环境变量。如果希望完全禁用工具选择，请将 `REACT_TOOL_SELECTION_THRESHOLD` 设置为一个非常高的数值。
 
-**Context savings:** The savings depend on how many tools are available and how many the selection picks. An agent with 30 tools seeing only 6 active schemas + the `request_tools` catalog saves roughly 60--70% of the tool schema context.
+**上下文节省：** 节省量取决于可用工具的数量，以及工具选择器选中的工具数量。一个拥有30个工具的智能体，如果只看到6个活动工具 schema 和 `request_tools` 目录，工具 schema 上下文大约可节省60%–70%。
 
-## How it fits into the tool assembly pipeline
+## 它如何融入工具组装流程
 
-The [System Overview](/architecture/system-overview) describes an 8-step per-request tool assembly pipeline. Progressive disclosure acts at multiple points:
+[系统概览](/architecture/system-overview)介绍了每个请求包含8个步骤的工具组装流程。渐进式披露会在多个节点发挥作用：
 
-| Pipeline Step | Progressive Disclosure Role |
+| 流程步骤 | 渐进式披露的作用 |
 |---|---|
-| **1. Base discovery** | No effect -- built-in tools are loaded normally |
-| **2. Agent category filter** | No effect -- category filtering applies regardless of mode |
-| **3. KB injection** | No effect -- KB tools are naturally lightweight (1--2 tools) |
-| **4. Connector loading** | `ConnectorMetaTool` consolidates all API connectors; `DatabaseMetaTool` consolidates all DB connectors |
-| **5. MCP loading** | `MCPServerMetaTool` consolidates all MCP servers into one tool |
-| **6. Skills injection** | `ReadSkillTool` replaces full content with compact stubs in system prompt |
-| **7. CallAgent registration** | No effect -- `call_agent` is already a single tool with a catalog |
-| **8. Runtime selection** | `request_tools` meta-tool registered when selection filters the set |
+| **1. 基础发现** | 无影响——内置工具照常加载 |
+| **2. 智能体类别筛选** | 无影响——无论模式如何，类别筛选都会生效 |
+| **3. KB 注入** | 无影响——KB 工具本身就很轻量（1--2个工具） |
+| **4. 连接器加载** | `ConnectorMetaTool` 将所有 API 连接器整合起来；`DatabaseMetaTool` 将所有数据库连接器整合起来 |
+| **5. MCP 加载** | `MCPServerMetaTool` 将所有 MCP 服务器整合为一个工具 |
+| **6. 技能注入** | `ReadSkillTool` 在系统提示词中使用紧凑的存根替代完整内容 |
+| **7. CallAgent 注册** | 无影响——`call_agent` 本身就是一个带有目录的单一工具 |
+| **8. 运行时选择** | 当选择筛选器筛选工具集时，注册 `request_tools` 元工具 |
 
-The net effect: steps 4--6 each reduce their tool count to 1 (or a small constant), and step 8 adds a safety net for dynamically loading anything the selection phase missed. An agent that would have 50+ tools in legacy mode might present 8--10 in progressive mode -- well below the selection threshold.
+最终效果是：步骤4--6分别将工具数量减少到1（或一个较小的常量），步骤8则为动态加载选择阶段遗漏的任何内容提供安全保障。在旧模式下可能拥有50多个工具的智能体，在渐进式模式下可能只呈现8--10个工具——远低于选择阈值。
 
 ## 配置
 
@@ -237,13 +237,13 @@ The net effect: steps 4--6 each reduce their tool count to 1 (or a small constan
 
 3. **上下文效率。** 框架无法知道LLM需要连接器内的哪些操作。扩展连接器的所有操作会在无关的操作上浪费token。LLM 首先看到操作名称（通过存根），然后仅请求特定操作的模式 -- 这是两层级披露的最纯粹形式。
 
-### Why per-resource meta-tools rather than one universal tool?
+### 为什么使用按资源划分的元工具，而不是一个通用工具？
 
-A single `discover_resource(type, name)` tool would be simpler to implement but worse for the LLM. Per-resource meta-tools provide:
+单个 `discover_resource(type, name)` 工具实现起来更简单，但对 LLM 来说效果更差。按资源划分的元工具提供：
 
-- **Typed parameters.** `connector` has `subcommand`, `connector`, `action`, `parameters`. `database` has `subcommand`, `database`, `table`, `sql`. The parameter schemas tell the LLM exactly what is expected.
-- **Enum constraints.** Each meta-tool lists its valid names (connector names, database names, server names) as enum values in the schema. The LLM cannot hallucinate a connector name.
-- **Category semantics.** The `connector` tool has category `connector`, `database` has category `database`, `mcp` has category `mcp`. An agent's `tool_categories` filter applies to built-in tools only; which meta-tools appear is decided by the agent's bound connectors and MCP servers.
+- **类型化参数。** `connector` 包含 `subcommand`、`connector`、`action`、`parameters`。`database` 包含 `subcommand`、`database`、`table`、`sql`。参数架构会明确告知 LLM 具体需要哪些内容。
+- **枚举约束。** 每个元工具都会在架构中将其有效名称（连接器名称、数据库名称、服务器名称）列为枚举值。LLM 无法臆造连接器名称。
+- **类别语义。** `connector` 工具的类别为 `connector`，`database` 的类别为 `database`，`mcp` 的类别为 `mcp`。智能体的 `tool_categories` 过滤器仅适用于内置工具；哪些元工具会出现，则由智能体绑定的连接器和 MCP 服务器决定。
 
 ### 为什么同时支持渐进式和传统模式？
 

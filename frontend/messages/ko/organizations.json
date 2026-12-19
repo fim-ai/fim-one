@@ -191,9 +191,9 @@
   "cannotAddMemberToMarketOrg": "마켓플레이스에 멤버를 추가할 수 없습니다",
   "marketplaceReviewLocked": "마켓플레이스는 항상 검토가 필요합니다",
   "reviewBypassExplanation": "조직 구성원과 관리자는 이 조직에 게시할 때 검토를 건너뜁니다. 다른 모든 사용자는 리소스가 표시되기 전에 관리자 승인이 필요합니다.",
-  "auditLog": "Audit Log",
-  "auditLogTitle": "Audit Log: {name}",
-  "auditLogDescription": "Events that belong to this organization and the calls made through its agents and workflows. IP addresses and browsers are not shown here.",
-  "auditEvents": "Events",
-  "auditNoEvents": "No events recorded for this organization yet."
+  "auditLog": "감사 로그",
+  "auditLogTitle": "감사 로그: {name}",
+  "auditLogDescription": "이 조직에 속한 이벤트와 조직의 에이전트 및 워크플로를 통해 이루어진 호출입니다. IP 주소와 브라우저 정보는 여기에 표시되지 않습니다.",
+  "auditEvents": "이벤트",
+  "auditNoEvents": "이 조직에 대해 아직 기록된 이벤트가 없습니다."
 }

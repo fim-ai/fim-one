@@ -47,6 +47,9 @@ _NAMES = {
     "meta.example": ["169.254.169.254"],
     "loop.example": ["127.0.0.1"],
 }
+# Not left to the machine: a host with no IPv6 loopback (many containers)
+# resolves ``localhost`` to 127.0.0.1 alone.
+_LOCALHOST = ["127.0.0.1", "::1"]
 
 
 @pytest.fixture(autouse=True)
@@ -55,12 +58,12 @@ def _dns(monkeypatch: pytest.MonkeyPatch) -> None:
 
     def _getaddrinfo(host: Any, port: Any, *a: Any, **kw: Any) -> Any:
         key = str(host).lower().rstrip(".")
-        if key in _NAMES:
+        if key in _NAMES or key == "localhost":
             return [
                 (socket.AF_INET6 if ":" in ip else socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port or 0))
-                for ip in _NAMES[key]
+                for ip in _NAMES.get(key, _LOCALHOST)
             ]
-        if key.endswith((".example", ".internal")) or "." not in key and not key.isdigit() and key != "localhost":
+        if key.endswith((".example", ".internal")) or "." not in key and not key.isdigit():
             raise socket.gaierror("unknown test host")
         return real(host, port, *a, **kw)
 

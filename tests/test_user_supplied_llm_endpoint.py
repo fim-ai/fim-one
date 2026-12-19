@@ -305,7 +305,8 @@ class TestModelConfigRows:
         sent = await _outbound(llm, monkeypatch, stream=False)
         assert sent["via"] == "litellm.acompletion"
         assert sent["api_base"] == "http://10.0.0.5:8000/v1"
-        assert sent["api_key"] == _SYSTEM_SECRETS["LLM_API_KEY"]
+        # The endpoint is the administrator's, the platform key is not its key.
+        assert sent["api_key"] == deps._KEYLESS_ENDPOINT_API_KEY
 
 
 _BODY_MARKER = "ENDPOINT-RESPONSE-BODY-7c1e"

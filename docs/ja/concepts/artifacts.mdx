@@ -1,41 +1,41 @@
 ---
-title: "Artifacts"
+title: "成果物"
 icon: "file-export"
-description: "Browse, preview, and download all AI-generated files across your conversations."
+description: "会話全体でAIが生成したすべてのファイルを閲覧、プレビュー、ダウンロードできます。"
 ---
 
-Artifacts are the files that AI agents produce during conversations — images, HTML pages, code files, documents, and other outputs. The Artifacts page is a cross-conversation gallery that lets you find, preview, and download the deliverables your agents have produced.
+成果物とは、会話中にAIエージェントが生成するファイルのことです。画像、HTMLページ、コードファイル、ドキュメントなど、さまざまな出力が含まれます。成果物ページは会話を横断して利用できるギャラリーで、エージェントが生成した成果物を検索、プレビュー、ダウンロードできます。
 
-## How Artifacts Are Created
+## アーティファクトの作成方法
 
-Any tool that returns a `ToolResult` with an `artifacts` list generates downloadable files. The agent doesn't need special instructions — artifact creation is a natural side effect of tool execution.
+`artifacts` リストを含む `ToolResult` を返すすべてのツールは、ダウンロード可能なファイルを生成します。エージェントに特別な指示は必要ありません。アーティファクトの作成は、ツール実行の自然な副作用です。
 
-Common producers:
+一般的な生成元：
 
-| Tool | Artifact Type | Example |
+| ツール | アーティファクトの種類 | 例 |
 |------|--------------|---------|
-| `python_exec` | Images, HTML, CSV, JSON | A matplotlib chart saved as PNG |
-| `template_render` | HTML | A formatted report |
-| Code execution tools | Any file | Generated code, exported data |
-| Image generation | Images | AI-generated illustrations |
+| `python_exec` | 画像、HTML、CSV、JSON | PNG として保存された matplotlib グラフ |
+| `template_render` | HTML | 書式設定されたレポート |
+| コード実行ツール | 任意のファイル | 生成されたコード、エクスポートされたデータ |
+| 画像生成 | 画像 | AI 生成のイラスト |
 
-When a tool produces an artifact, it appears inline in the conversation as a downloadable attachment. Deliverables — the files an answer hands over as final output — are also collected in the Artifacts gallery for cross-conversation browsing; intermediate files stay in their conversation.
+ツールがアーティファクトを生成すると、ダウンロード可能な添付ファイルとして会話内にインライン表示されます。成果物（回答で最終出力として引き渡されるファイル）は、会話をまたいで参照できるよう Artifacts ギャラリーにも収集されます。中間ファイルは、そのファイルが生成された会話内に保持されます。
 
-## The Gallery
+## ギャラリー
 
-The Artifacts page (`/artifacts`) provides a unified view of the deliverables from all your conversations.
+Artifacts ページ（`/artifacts`）では、すべての会話から生成された成果物を一元的に確認できます。
 
-### Filtering
+### フィルタリング
 
-Filter tabs narrow the view (All plus four types):
+フィルタータブで表示を絞り込めます（「すべて」と4種類のタイプ）。
 
-| Filter | File Types |
+| フィルター | ファイル形式 |
 |--------|-----------|
-| **All** | Everything |
-| **Images** | PNG, JPG, GIF, SVG, WebP |
-| **HTML** | HTML pages and reports |
-| **Code** | Any text file except HTML, plus JSON: source code, Markdown, CSV, plain text, YAML |
-| **Files** | Everything else — PDF, archives, binary files |
+| **すべて** | すべて |
+| **画像** | PNG、JPG、GIF、SVG、WebP |
+| **HTML** | HTMLページとレポート |
+| **コード** | HTML以外の任意のテキストファイル、およびJSON：ソースコード、Markdown、CSV、プレーンテキスト、YAML |
+| **ファイル** | その他すべて — PDF、アーカイブ、バイナリファイル |
 
 ### プレビュー
 
@@ -56,6 +56,6 @@ Filter tabs narrow the view (All plus four types):
 - 作成タイムスタンプ
 - ソース会話（生成されたときの会話に戻るためにクリック）
 
-## Storage
+## ストレージ
 
-Artifacts are stored on the server filesystem, one directory per conversation. Each artifact is stored under a random 12-character id plus its original name; download URLs carry the conversation UUID. Files are served directly — no database records for individual artifacts, keeping the storage layer simple and fast.
+アーティファクトはサーバーのファイルシステムに、会話ごとに1つのディレクトリを作成して保存されます。各アーティファクトは、ランダムな12文字のIDと元の名前を組み合わせた名前で保存され、ダウンロードURLには会話のUUIDが含まれます。ファイルは直接配信されます。個々のアーティファクトに対するデータベースレコードは作成されないため、ストレージ層をシンプルかつ高速に保てます。

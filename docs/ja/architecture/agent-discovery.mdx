@@ -4,27 +4,27 @@ icon: "magnifying-glass"
 description: "FIM Oneがリソースを検出・組み立てる方法 — エージェント制約型とグローバル自動検出のデュアルモードアーキテクチャ。"
 ---
 
-## The two modes
+## 2つのモード
 
-Every chat request in FIM One starts with a question: **is an Agent selected?** The answer determines how resources — Connectors, Knowledge Bases, Skills, and MCP servers — are discovered and assembled into the tool set the LLM can use.
+FIM One のすべてのチャットリクエストは、**Agent が選択されているか？** という質問から始まります。この答えによって、リソース（コネクタ、ナレッジベース、スキル、MCP サーバー）をどのように検出して組み合わせ、LLM が使用できるツールセットを構成するかが決まります。
 
-**Agent-Constrained Mode** activates when the user picks a specific Agent. The system loads only the resources that Agent has been explicitly configured with:
+**Agent 制約モード**は、ユーザーが特定の Agent を選択したときに有効になります。システムは、その Agent に明示的に設定されたリソースだけを読み込みます。
 
-- **Connectors**: only the Agent's bound `connector_ids` are loaded as tools.
-- **Knowledge Bases**: only the Agent's bound `kb_ids` are injected as retrieval tools.
-- **Skills**: globally available when the Skills module is enabled (it is off by default) — all active Skills visible to the user are injected, because Skills are organizational SOPs, not Agent-specific knowledge. (See [Skills as Global SOPs](#skills-as-global-sops) below.)
-- **MCP Servers**: only the Agent's bound `mcp_server_ids` are loaded; an Agent with none bound gets no MCP tools.
-- **Instructions**: the Agent's `instructions` field defines the persona and behavioral guidelines injected into the system prompt.
+- **コネクタ**: Agent にバインドされた `connector_ids` のみがツールとして読み込まれます。
+- **ナレッジベース**: Agent にバインドされた `kb_ids` のみが検索ツールとして注入されます。
+- **スキル**: Skills モジュールが有効な場合（デフォルトでは無効）、組織の SOP であり Agent 固有の知識ではないため、ユーザーから見えるすべてのアクティブなスキルが注入されます。（詳しくは以下の [グローバル SOP としてのスキル](#skills-as-global-sops) を参照してください。）
+- **MCP サーバー**: Agent にバインドされた `mcp_server_ids` のみが読み込まれます。バインドされた MCP サーバーがない Agent には、MCP ツールは提供されません。
+- **指示**: Agent の `instructions` フィールドによって、システムプロンプトに注入されるペルソナと動作ガイドラインが定義されます。
 
-**Global Auto-Discovery Mode** activates when no Agent is selected (e.g., a new chat). The system auto-discovers everything accessible to the user:
+**グローバル自動検出モード**は、Agent が選択されていない場合（新しいチャットなど）に有効になります。システムは、ユーザーがアクセスできるすべてのリソースを自動的に検出します。
 
-- **Connectors**: all Connectors visible to the user (own + subscribed from an organization or the Market) are loaded.
-- **Knowledge Bases**: the user's own KBs are available for retrieval via `kb_retrieve` (knowledge bases cannot be shared).
-- **Skills**: all active Skills visible to the user are injected as SOP stubs.
-- **MCP Servers**: all active servers visible to the user.
-- **Instructions**: a generic assistant persona is used.
+- **コネクタ**: ユーザーから見えるすべてのコネクタ（自分が所有するもの、および組織や Market からサブスクライブしたもの）が読み込まれます。
+- **ナレッジベース**: ユーザー自身の KB は `kb_retrieve` を介した検索に使用できます（ナレッジベースは共有できません）。
+- **スキル**: ユーザーから見えるすべてのアクティブなスキルが、SOP スタブとして注入されます。
+- **MCP サーバー**: ユーザーから見えるすべてのアクティブなサーバーが対象になります。
+- **指示**: 汎用アシスタントペルソナが使用されます。
 
-The branching happens inside `_resolve_tools()`, which is called on every chat request:
+この分岐は、すべてのチャットリクエストで呼び出される `_resolve_tools()` 内で発生します。
 
 ```mermaid
 flowchart TD
@@ -40,36 +40,36 @@ flowchart TD
     TR --> EE["Execution Engine<br/>(ReAct or DAG)"]
 ```
 
-The practical effect: users can start chatting immediately without configuring an Agent. The system discovers available resources and exposes them as tools. Selecting an Agent narrows the scope — it does not unlock new capabilities, it focuses existing ones.
+実際の効果として、ユーザーは Agent を設定しなくてもすぐにチャットを開始できます。システムが利用可能なリソースを検出し、それらをツールとして公開します。Agent を選択するとスコープが絞り込まれます。新しい機能が解放されるのではなく、既存の機能に対象が限定されます。
 
-### What each mode discovers
+### 各モードで検出されるもの
 
-The two modes differ in **scope**, not in kind. Both produce a `ToolRegistry` — they just fill it differently.
+2 つのモードは種類ではなく、**スコープ**が異なります。どちらも `ToolRegistry` を生成しますが、その構成方法が異なります。
 
-**Auto-Discovery Mode (no Agent selected):**
+**自動検出モード（Agent が選択されていない場合）：**
 
-| Resource | Discovery | Tool Form |
+| リソース | 検出方法 | ツール形式 |
 |---|---|---|
-| Connectors (API) | `resolve_visibility()` — all visible to user | `ConnectorMetaTool` (progressive) |
-| Connectors (DB) | `resolve_visibility()` — all visible to user | `DatabaseMetaTool` (progressive) |
-| Knowledge Bases | The user's own KBs | `kb_retrieve` |
-| Skills | `resolve_visibility()` — all active | `read_skill` (progressive stubs) |
-| MCP Servers | `resolve_visibility()` — all user-visible | `MCPServerMetaTool` (progressive) |
-| Agents | `resolve_visibility()` — all active, non-builder | `call_agent` (delegation catalog) |
-| Built-in Tools | `discover_builtin_tools()` — full set | No category filter applied |
+| コネクタ（API） | `resolve_visibility()` — ユーザーに表示可能なすべて | `ConnectorMetaTool`（プログレッシブ） |
+| コネクタ（DB） | `resolve_visibility()` — ユーザーに表示可能なすべて | `DatabaseMetaTool`（プログレッシブ） |
+| ナレッジベース | ユーザー自身の KB | `kb_retrieve` |
+| スキル | `resolve_visibility()` — すべての有効なスキル | `read_skill`（プログレッシブスタブ） |
+| MCP サーバー | `resolve_visibility()` — ユーザーに表示可能なすべて | `MCPServerMetaTool`（プログレッシブ） |
+| Agent | `resolve_visibility()` — すべての有効な非ビルダー Agent | `call_agent`（委譲カタログ） |
+| 組み込みツール | `discover_builtin_tools()` — 完全なセット | カテゴリーフィルターは適用されない |
 
-**Agent-Constrained Mode (Agent selected):**
+**Agent 制約モード（Agent が選択されている場合）：**
 
-| Resource | Discovery | Tool Form |
+| リソース | 検出方法 | ツール形式 |
 |---|---|---|
-| Connectors | Only `agent.connector_ids` | `ConnectorMetaTool` or legacy per-action |
-| Knowledge Bases | Only `agent.kb_ids` | `GroundedRetrieveTool` / `KBRetrieveTool` |
-| Skills | Global — **not constrained by Agent** | `read_skill` |
-| MCP Servers | Only `agent.mcp_server_ids` | `MCPServerMetaTool` (progressive) |
-| Agent Delegation | Not available — agents are specialized | _(disabled)_ |
-| Built-in Tools | `agent.tool_categories` filter | Subset by category |
+| コネクタ | `agent.connector_ids` のみ | `ConnectorMetaTool` または従来のアクション単位 |
+| ナレッジベース | `agent.kb_ids` のみ | `GroundedRetrieveTool` / `KBRetrieveTool` |
+| スキル | グローバル — **Agent による制約なし** | `read_skill` |
+| MCP サーバー | `agent.mcp_server_ids` のみ | `MCPServerMetaTool`（プログレッシブ） |
+| Agent の委譲 | 利用不可 — Agent は専門化されているため | _(無効)_ |
+| 組み込みツール | `agent.tool_categories` フィルター | カテゴリによるサブセット |
 
-The key asymmetry: Connectors, Knowledge Bases and MCP Servers are scoped by the Agent, but Skills remain global in both modes. `CallAgentTool` (agent delegation) is only available in Auto-Discovery mode — it is **not** registered when a specific Agent is selected. This is a security measure: a marketplace agent could otherwise use `call_agent` to invoke other agents and access their private prompts. Skills are organizational rules (everyone follows the same SOPs), while Connectors and KBs are capability bindings (different agents connect to different systems).
+重要な非対称性は、コネクタ、ナレッジベース、MCP サーバーは Agent によってスコープが制限される一方、スキルはどちらのモードでもグローバルのままであることです。`CallAgentTool`（Agent の委譲）は自動検出モードでのみ利用できます。特定の Agent が選択されている場合は登録**されません**。これはセキュリティ対策です。そうでなければ、マーケットプレイスの Agent が `call_agent` を使用して他の Agent を呼び出し、その非公開のプロンプトにアクセスできてしまいます。スキルは組織全体のルール（全員が同じ SOP に従う）であるのに対し、コネクタと KB は機能のバインディング（Agent ごとに接続先のシステムが異なる）です。
 
 ## すべてはツールである
 
@@ -106,13 +106,13 @@ LLMレベルでは、すべてのリソースタイプは呼び出し可能な�
 
 スキルは2つのインジェクションモードをサポートしています -- **progressive**（デフォルト）と**inline** -- これらは`SKILL_TOOL_MODE`またはエージェントの`model_config_json.skill_tool_mode`で制御されます。プログレッシブモードでは、コンパクトなスタブのみがシステムプロンプトに表示され、LLMは必要に応じて`read_skill(name)`を呼び出して完全なコンテンツを読み込みます。これはFIM Oneの広範な[Progressive Disclosure](/architecture/progressive-disclosure)アーキテクチャの一部であり、すべてのリソースタイプ全体でコンテキスト消費を最小化します。
 
-## Agent as persona, not container
+## コンテナではなくペルソナとしてのエージェント
 
-FIM One's architecture reflects a deliberate shift from an Agent-centric model to a Resource-centric model.
+FIM One のアーキテクチャは、エージェント中心のモデルからリソース中心のモデルへの意図的な転換を反映しています。
 
-**Previous model:** the Agent was a container that gated access to all resources. No Agent selected meant no Connectors, no Skills, no specialized KB. The Agent was the mandatory entry point for any capability.
+**以前のモデル:** エージェントは、すべてのリソースへのアクセスを制御するコンテナでした。エージェントを選択しなければ、コネクタもスキルも専門 KB も利用できません。エージェントは、あらゆる機能への必須の入り口でした。
 
-**Current model:** the Agent is a persona — a set of instructions and behavioral guidelines — combined with an optional resource constraint. Resources exist independently of Agents. Selecting an Agent narrows the scope; not selecting one opens it fully.
+**現在のモデル:** エージェントは、指示と行動ガイドラインのセットであるペルソナに、任意のリソース制約を組み合わせたものです。リソースはエージェントから独立して存在します。エージェントを選択すると範囲が絞り込まれ、選択しなければ完全に開かれます。
 
 ```mermaid
 flowchart LR
@@ -134,27 +134,27 @@ flowchart LR
     end
 ```
 
-This means:
+つまり、次のようになります。
 
-- **Users can start chatting immediately** without configuring an Agent.
-- **The system auto-discovers available resources** and exposes them as tools.
-- **Agents become lightweight personas** that can be created quickly — just write instructions and optionally bind specific Connectors and KBs.
-- **Resource management is decoupled** from Agent management. Publishing a Connector to an organization makes it available to every member who subscribes to it — in auto-discovery mode, in Agent binding dropdowns, and in agent delegation resolution.
+- **ユーザーはすぐにチャットを開始できます**。エージェントを設定する必要はありません。
+- **システムは利用可能なリソースを自動的に検出し**、それらをツールとして公開します。
+- **エージェントは軽量なペルソナになります**。指示を書き、必要に応じて特定のコネクタと KB を関連付けるだけで、すばやく作成できます。
+- **リソース管理はエージェント管理から分離されています**。コネクタを組織に公開すると、サブスクライブしたすべてのメンバーが利用できるようになります。これは、自動検出モード、エージェントのバインディング用ドロップダウン、エージェント委任の解決において適用されます。
 
 ## エージェント委譲
 
 FIM One は `CallAgentTool` を介して専門エージェントにタスクを委譲することをサポートしていますが、**自動モード**（エージェント未選択）でのみ可能です。ユーザーが特定のエージェントを選択すると、委譲は無効になり、そのエージェントは自身のツールのみに集中します。
 
-### Two modes: Auto vs Agent-selected
+### 2つのモード：自動とエージェント選択
 
-| Aspect | Auto Mode (no agent selected) | Agent-Selected Mode |
+| 項目 | 自動モード（エージェント未選択） | エージェント選択モード |
 |---|---|---|
-| `call_agent` | Enabled — delegates to any visible agent | **Disabled** — not registered |
-| Tool scope | All visible Connectors, KB, Skills, MCP | Only the Agent's bound resources + global Skills |
-| Orchestration | System LLM dynamically picks the best agent per iteration | Agent uses its own tools directly |
-| Use case | General queries, cross-domain tasks | Focused specialist tasks |
+| `call_agent` | 有効 — 表示されている任意のエージェントに委譲 | **無効** — 登録されない |
+| ツールの範囲 | 表示されているすべてのコネクタ、KB、スキル、MCP | エージェントにバインドされたリソース + グローバルスキルのみ |
+| オーケストレーション | システム LLM が反復ごとに最適なエージェントを動的に選択 | エージェントが独自のツールを直接使用 |
+| ユースケース | 一般的なクエリ、複数ドメインにまたがるタスク | 特定分野に集中したタスク |
 
-**Why delegation is disabled in Agent-selected mode:** Security. A marketplace agent could use `call_agent` to invoke other agents and read their private system prompts. By restricting delegation to Auto mode — where the system LLM (not any individual agent's prompt) controls the flow — private agent prompts are never exposed to untrusted agent configurations.
+**エージェント選択モードで委譲が無効になる理由：** セキュリティです。マーケットプレイスのエージェントが `call_agent` を使用して他のエージェントを呼び出し、その非公開のシステムプロンプトを読み取る可能性があります。委譲を自動モードに限定することで、システム LLM（個々のエージェントのプロンプトではありません）がフローを制御し、信頼されていないエージェント設定に非公開のエージェントプロンプトが公開されることを防ぎます。
 
 ### オーケストレーションレイヤーとしてのオートモード
 
@@ -164,9 +164,9 @@ FIM One は `CallAgentTool` を介して専門エージェントにタスクを�
 
 実行時に、ユーザーに表示されるすべてのアクティブな非ビルダー エージェントがカタログに集約されます。各エージェントの名前と説明は `call_agent` ツールのパラメータ スキーマにリストされており、LLM が意味的に適切なスペシャリストを選択できます。ハードコードされたルーティングは不要です。
 
-### Full tool inheritance
+### ツールの完全な継承
 
-When a delegated agent is invoked via `call_agent(agent_id, task)`, it is assembled the way a chat with that agent is: a complete `ToolRegistry` built from its own configuration — its bound Connectors, Knowledge Bases and MCP servers (connected for the duration of the call) and its built-in tool categories — together with its own approval gate. Delegated agents are full execution units, not text-only advisors. An agent that has been switched off or is no longer visible to the user when it is called is reported as unavailable instead of being run.
+`call_agent(agent_id, task)` を介して委譲されたエージェントが呼び出されると、そのエージェントとのチャットと同じ方法で組み立てられます。つまり、独自の構成に基づいて完全な `ToolRegistry` が構築され、割り当てられた Connector、Knowledge Base、MCP サーバー（呼び出し中のみ接続）と、組み込みのツールカテゴリ、さらに独自の承認ゲートが含まれます。委譲されたエージェントはテキストのみを提供するアドバイザーではなく、完全な実行ユニットです。呼び出し時点で無効化されているエージェント、またはユーザーから見えなくなっているエージェントは、実行されずに利用不可として報告されます。
 
 ### ワンレベルの委譲
 
@@ -194,16 +194,18 @@ flowchart TD
     SYN --> ANS["Final Answer"]
 ```
 
-## Visibility model
+重要: <!--CODE_BLOCK_N--> プレースホルダーは、あらかじめ抽出されたコードブロックを表します。各プレースホルダーをそのまま正確に保持してください。翻訳、変更、削除はしないでください。
 
-All resource discovery — in both modes — is governed by a unified visibility model with two tiers:
+## 可視性モデル
 
-| Tier | Description | Example |
+両方のモードにおけるすべてのリソース検出は、次の2つの階層を持つ統合された可視性モデルによって管理されます。
+
+| 階層 | 説明 | 例 |
 |---|---|---|
-| **Own** | Created by the user. Always visible. | A Connector you built for your team's API |
-| **Subscribed** | Resources published to one of the user's organizations or to the Market that the user has subscribed to. Visible while the resource is still shared and approved. Org membership alone grants nothing. | A company-wide ERP Connector published by IT, or a community-built Slack Connector you installed |
+| **Own** | ユーザーが作成したリソース。常に表示されます。 | チームのAPI用に作成したConnector |
+| **Subscribed** | ユーザーが所属する組織のいずれか、またはユーザーがサブスクライブしているMarketに公開されたリソース。リソースが引き続き共有され、承認されている間は表示されます。組織のメンバーであるだけでは、アクセス権は付与されません。 | IT部門が公開した全社向けERP Connector、またはインストールしたコミュニティ製のSlack Connector |
 
-The `resolve_visibility()` function in `web/visibility.py` builds a SQL filter that covers both tiers in a single query:
+`web/visibility.py` の `resolve_visibility()` 関数は、両方の階層を1つのクエリで処理するSQLフィルターを構築します。
 
 ```python
 conditions = [
@@ -215,19 +217,19 @@ conditions = [
 ]
 ```
 
-This same filter is used everywhere:
+この同じフィルターは、次のすべての場所で使用されます。
 
-- Auto-discovering Connectors in no-agent mode
-- Building the Agent catalog for `CallAgentTool`
-- Loading visible Skills for system prompt injection
-- MCP server resolution
-- Agent configuration lookup (ensuring a user can only select Agents visible to them)
+- エージェントなしモードでのConnectorの自動検出
+- `CallAgentTool` 用のAgentカタログの構築
+- システムプロンプトへの注入対象となる、表示可能なSkillの読み込み
+- MCPサーバーの解決
+- Agent設定の検索（ユーザーが表示可能なAgentのみを選択できるようにするため）
 
-The uniformity means that **a Connector published to an organization becomes available to its subscribers** in auto-discovery mode, in Agent binding dropdowns, and in agent delegation resolution — no special wiring required. The visibility model is the single source of truth for "what can this user access."
+この統一性により、**組織に公開されたConnectorは、そのサブスクライバーが利用できるようになります**。自動検出モード、Agentバインディングのドロップダウン、Agent委任の解決のすべてで、特別な配線は必要ありません。可視性モデルが、「このユーザーがアクセスできるもの」の唯一の信頼できる情報源です。
 
-## Relationship map
+## 関係マップ
 
-FIM One has two parallel execution paradigms — **Chat (Agent-driven)** and **Workflow (DAG-driven)** — that share the same underlying resources but orchestrate them differently.
+FIM One には、同じ基盤リソースを共有しながら異なる方法でオーケストレーションを行う、2 つの並列実行パラダイムがあります — **Chat（エージェント駆動）** と **Workflow（DAG 駆動）** です。
 
 ```mermaid
 flowchart TD
@@ -258,25 +260,25 @@ flowchart TD
     WF_AGENT -->|"invokes"| AGENT
 ```
 
-Key takeaways from the diagram:
+図の主なポイント：
 
-- **Agent and Workflow are parallel paradigms.** Both can use Connectors, Knowledge Bases, and MCP Servers — but through different mechanisms. Agents use them as tools in a `ToolRegistry`; Workflows use them as typed DAG nodes.
-- **Workflow can orchestrate Agents** via the `AGENT` node — a Workflow step can invoke a full Agent with its own ReAct/DAG loop. The reverse also works: an Agent can run a Workflow through the `run_workflow` tool when the Workflows module is enabled, except workflows that contain a Human Intervention step.
-- **Skills are injected into Agents only.** Skills are system prompt text — they guide Agent behavior. Workflows don't consume Skills because Workflow nodes execute deterministic logic, not LLM-guided reasoning.
-- **Shared resources, different access patterns.** A Connector can be called by an Agent (via `ConnectorToolAdapter`), by a Workflow (via `CONNECTOR` node), or by both in the same business process — e.g., a Workflow triggers an Agent that queries the same Connector the Workflow also uses in a later step.
+- **Agent と Workflow は並列するパラダイムです。** どちらも Connectors、Knowledge Bases、MCP Servers を利用できますが、その仕組みは異なります。Agents はこれらを `ToolRegistry` 内のツールとして使用し、Workflows は型付き DAG ノードとして使用します。
+- **Workflow は `AGENT` ノードを介して Agents をオーケストレーションできます。** Workflow のステップから、独自の ReAct/DAG ループを持つ完全な Agent を呼び出せます。その逆も可能です。Workflows モジュールが有効な場合、Agent は `run_workflow` ツールを使用して Workflow を実行できます。ただし、Human Intervention ステップを含む Workflow は除きます。
+- **Skills は Agents にのみ注入されます。** Skills はシステムプロンプトのテキストであり、Agent の動作を導きます。Workflow ノードは LLM に導かれる推論ではなく決定論的なロジックを実行するため、Workflows は Skills を使用しません。
+- **共有リソースでも、アクセスパターンは異なります。** Connector は、Agent（`ConnectorToolAdapter` 経由）、Workflow（`CONNECTOR` ノード経由）、または同じビジネスプロセス内の両方から呼び出せます。たとえば、Workflow が Agent をトリガーし、その Agent が、Workflow が後続のステップでも使用する同じ Connector にクエリを実行する場合です。
 
-## Workflow Engine — the other execution paradigm
+## ワークフローエンジン — もう1つの実行パラダイム
 
-While this document focuses on Agent-driven chat execution, FIM One includes a full **Workflow Engine** — a visual DAG editor with 9 node types for fixed-process automation. It is an optional module, off by default.
+このドキュメントではエージェント主導のチャット実行に焦点を当てていますが、FIM One には、固定プロセスの自動化に対応した9種類のノードを備えるビジュアルDAGエディター、**ワークフローエンジン**も含まれています。これはオプションモジュールであり、デフォルトでは無効になっています。
 
-| Aspect | Agent (Chat) | Workflow |
+| 項目 | エージェント（チャット） | ワークフロー |
 |---|---|---|
-| Orchestration | LLM decides next step dynamically | Fixed DAG defined at design time |
-| Best for | Exploratory tasks, conversations, flexible reasoning | Approval chains, scheduled ETL, multi-step automations |
-| Can call | Connectors, KB, MCP, Built-in Tools, Delegated Agents, Skills, Workflows (`run_workflow`) | Agents, Connectors, KB, MCP, LLM, Human approval |
-| Trigger | User message in chat | Manual, cron schedule, or API/webhook |
-| Nesting | One-level delegation (Auto mode → delegated Agent) | No sub-workflow nesting |
+| オーケストレーション | LLMが次のステップを動的に決定 | 設計時に定義された固定DAG |
+| 最適な用途 | 探索的なタスク、会話、柔軟な推論 | 承認チェーン、スケジュール実行ETL、複数ステップの自動化 |
+| 呼び出し可能なもの | コネクタ、KB、MCP、組み込みツール、委任されたエージェント、スキル、ワークフロー（`run_workflow`） | エージェント、コネクタ、KB、MCP、LLM、人間による承認 |
+| トリガー | チャット内のユーザーメッセージ | 手動、cronスケジュール、またはAPI/Webhook |
+| ネスト | 1レベルの委任（自動モード → 委任されたエージェント） | サブワークフローのネストなし |
 
-The two paradigms are complementary. Use Agents when the task is open-ended ("analyze this quarter's sales data and recommend actions"). Use Workflows when the process is known ("every Monday, pull new invoices from ERP, run compliance checks, and route exceptions to a human reviewer"). A Workflow can invoke an Agent for any step that needs flexible reasoning within an otherwise fixed pipeline.
+この2つのパラダイムは相互に補完するものです。タスクが自由形式の場合（「今四半期の売上データを分析して、アクションを提案する」）はエージェントを使用します。プロセスが決まっている場合（「毎週月曜日にERPから新しい請求書を取得し、コンプライアンスチェックを実行して、例外を人間のレビュアーに振り分ける」）はワークフローを使用します。ワークフローでは、固定されたパイプライン内で柔軟な推論が必要なステップに対してエージェントを呼び出すこともできます。
 
-For details on Agent execution modes and Workflow node types, see [Execution Modes](/concepts/execution-modes).
+エージェントの実行モードとワークフローのノードタイプの詳細については、[実行モード](/concepts/execution-modes)を参照してください。

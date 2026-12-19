@@ -21,17 +21,17 @@ Wir klassifizieren jede Funktion nach ihrer Beziehung zum LLM-Fortschritt und or
 
 # Analyse
 
-### Why Connector Platform is fully orthogonal
+### Warum die Connector Platform vollständig orthogonal ist
 
-Models will never natively:
-- Store and encrypt API credentials (Fernet)
-- Manage OAuth flows (authorization page → callback → refresh token)
-- Connect to a client's Kingdee/金蝶 ERP database
-- Push notifications to Lark/飞书 or WeCom/企微
-- Enforce RBAC on who can use which connector
-- Log every tool call for compliance auditing
+Modelle werden niemals nativ:
+- API-Zugangsdaten (Fernet) speichern und verschlüsseln
+- OAuth-Abläufe verwalten (Autorisierungsseite → Callback → Refresh-Token)
+- eine Kingdee/金蝶-ERP-Datenbank eines Kunden verbinden
+- Benachrichtigungen an Lark/飞书 oder WeCom/企微 senden
+- RBAC dafür durchsetzen, wer welchen Connector verwenden darf
+- jeden Tool-Aufruf für Compliance-Audits protokollieren
 
-These are engineering problems, not intelligence problems. A model 10x smarter still can't do these things without infrastructure.
+Das sind Engineering-Probleme, keine Intelligenzprobleme. Ein 10-mal intelligenteres Modell kann diese Dinge ohne Infrastruktur trotzdem nicht erledigen.
 
 ### Warum AI Connector Builder "tailwind" ist und nicht "absorbiert" wird
 
@@ -70,27 +70,27 @@ Der Aufbau einer konkurrierenden Orchestrierungsschicht würde bedeuten, gegen F
 
 ### Orthogonal (v0.6+)
 
-| Feature | Version | Why orthogonal |
+| Funktion | Version | Warum orthogonal |
 |---------|---------|---------------|
-| Connector entity + CRUD | v0.6.1 | Enterprise integration, pure engineering |
-| Per-user credentials (Fernet) | v0.6.2 | Security infrastructure |
-| Confirmation Gate | v0.6.2 | Safety mechanism for write operations |
-| Connector Export/Import/Fork | v0.7 | Distribution mechanism |
-| OAuth 2.0 | v0.7 | Protocol implementation |
-| MCP Server Export | not implemented | Interoperability (depends on MCP adoption) |
-| Database Connector | v0.8 | Direct DB access, connection pools |
-| Message Push | v0.8 | Notification channels |
-| RBAC | v0.8 | Access control, governance |
-| Operation Audit Log | v0.8 | Compliance |
-| Sandbox Hardening | v0.9 | Security isolation |
-| Observability (circuit breaker shipped; OTel not implemented) | v0.9 | Production operations |
-| Connector Analytics | v0.9 | Usage tracking |
-| Docker Compose | v0.9 | Deployment |
-| Admin Dashboard | v1.0 | Management UI |
-| Scheduled Jobs / Webhooks | v1.0 | Automation triggers |
-| Batch Execution | v1.0 | Enterprise-scale processing |
-| Embeddable Widget / iframe | v1.0 | Delivery mode |
-| Enterprise Security | v1.0 | Compliance (encryption, IP whitelisting) |
+| Connector-Entität + CRUD | v0.6.1 | Enterprise-Integration, reine technische Umsetzung |
+| Benutzerbezogene Anmeldedaten (Fernet) | v0.6.2 | Sicherheitsinfrastruktur |
+| Bestätigungs-Gate | v0.6.2 | Sicherheitsmechanismus für Schreibvorgänge |
+| Connector-Export/Import/Fork | v0.7 | Verteilungsmechanismus |
+| OAuth 2.0 | v0.7 | Protokollimplementierung |
+| MCP-Server-Export | nicht implementiert | Interoperabilität (hängt von der MCP-Einführung ab) |
+| Datenbank-Connector | v0.8 | Direkter Datenbankzugriff, Verbindungspools |
+| Nachrichten-Push | v0.8 | Benachrichtigungskanäle |
+| RBAC | v0.8 | Zugriffskontrolle, Governance |
+| Betriebs-Auditprotokoll | v0.8 | Compliance |
+| Sandbox-Härtung | v0.9 | Sicherheitsisolierung |
+| Beobachtbarkeit (Circuit Breaker ausgeliefert; OTel nicht implementiert) | v0.9 | Produktionsbetrieb |
+| Connector-Analyse | v0.9 | Nutzungsverfolgung |
+| Docker Compose | v0.9 | Bereitstellung |
+| Admin-Dashboard | v1.0 | Verwaltungsoberfläche |
+| Geplante Jobs / Webhooks | v1.0 | Automatisierungstrigger |
+| Stapelausführung | v1.0 | Verarbeitung im Enterprise-Maßstab |
+| Einbettbares Widget / iframe | v1.0 | Bereitstellungsmodus |
+| Enterprise-Sicherheit | v1.0 | Compliance (Verschlüsselung, IP-Whitelisting) |
 
 ### Tailwind
 

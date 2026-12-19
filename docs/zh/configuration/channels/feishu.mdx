@@ -1,12 +1,12 @@
 ---
-title: "Feishu (Lark) Channel"
+title: "Feishu (Lark) 通道"
 icon: "comment-dots"
-description: "Wire FIM One to a Feishu app for outbound messages and interactive approval cards."
+description: "将 FIM One 接入 Feishu 应用，以发送出站消息和交互式审批卡片。"
 ---
 
-A Feishu Channel gives agents in one org a single hotline into a Feishu group: outbound notifications and interactive Approve / Reject cards (via the `approval_gate` hook).
+Feishu 通道为同一组织中的智能体提供通往 Feishu 群组的统一热线：出站通知和交互式“审批 / 拒绝”卡片（通过 `approval_gate` 钩子）。
 
-This guide walks through the end-to-end setup. It assumes FIM One is reachable at a stable HTTPS origin — call this `API_BASE_URL` (e.g. `https://one.yourdomain.com`).
+本指南将介绍端到端的设置流程。假设 FIM One 可通过稳定的 HTTPS 来源访问——将其称为 `API_BASE_URL`（例如 `https://one.yourdomain.com`）。
 
 ## 1. 创建飞书应用
 
@@ -30,37 +30,37 @@ This guide walks through the end-to-end setup. It assumes FIM One is reachable a
 | `im:chat:readonly` | 群组发现的最小读取权限 |
 | `im:resource` | （可选）上传卡片上显示的图像/文件 |
 
-## 3. Enable event subscriptions (leave the Request URL blank for now)
+## 3. 启用事件订阅（暂时将 Request URL 留空）
 
-Open **Event Subscriptions**, but **don't fill in the Request URL yet** — you get it from FIM One in step 5.
+打开**事件订阅**，但**暂时不要填写 Request URL**——你将在第 5 步从 FIM One 获取它。
 
-Subscribe the following events:
+订阅以下事件：
 
-- `card.action.trigger` — Approve / Reject button clicks
+- `card.action.trigger`——点击批准／拒绝按钮
 
-Under the same page, set an **Encrypt Key** (required: FIM One rejects a Feishu channel without one, and uses it to verify and decrypt callbacks) and optionally a **Verification Token**.
+在同一页面中，设置一个**加密密钥**（必填：FIM One 会拒绝未设置加密密钥的 Feishu 通道，并使用它来验证和解密回调），也可以选择设置**验证令牌**。
 
-## 4. Add the Channel in FIM One
+## 4. 在 FIM One 中添加通道
 
-1. Sign in as an **Org Owner** or **Admin**.
-2. Go to **Organization Settings → Channels → New Channel**.
-3. Pick **Feishu** as the type, then fill in:
+1. 以**组织所有者** 或 **管理员**身份登录。
+2. 前往**组织设置 → 通道 → 新建通道**。
+3. 选择 **Feishu** 作为类型，然后填写：
 
-   | Field | Source |
+   | 字段 | 来源 |
    |---|---|
-   | **Name** | Any internal label (e.g. `Ops team Feishu`) |
-   | **App ID** | From step 1 (`cli_xxxxxxxxxxxxxxxx`) |
-   | **App Secret** | From step 1 |
-   | **Verification Token** | (Optional) From step 3 |
-   | **Encrypt Key** | Required. From step 3 |
+   | **名称** | 任意内部标签（例如 `Ops team Feishu`） |
+   | **App ID** | 来自步骤 1（`cli_xxxxxxxxxxxxxxxx`） |
+   | **App Secret** | 来自步骤 1 |
+   | **Verification Token** | （可选）来自步骤 3 |
+   | **Encrypt Key** | 必填。来自步骤 3 |
 
-4. Click **Browse chats** — FIM One calls Feishu with your credentials and lists every group the bot is currently a member of.
+4. 点击**浏览聊天**——FIM One 会使用你的凭据调用 Feishu，并列出机器人当前加入的所有群组。
 
 <Tip>
-If the list is empty, the bot hasn't been added to any group yet. Open Feishu, add the bot to the target group, then reopen the picker.
+如果列表为空，说明机器人尚未加入任何群组。打开 Feishu，将机器人添加到目标群组，然后重新打开选择器。
 </Tip>
 
-5. Pick the group chat you want to route to, click **Save**.
+5. 选择要路由到的群聊，然后点击**保存**。
 
 ## 5. 向飞书注册回调 URL
 
@@ -82,15 +82,15 @@ If the list is empty, the bot hasn't been added to any group yet. Open Feishu, a
 - **静默失败** — 确认机器人确实在群组中（第 4 步选择器）且频道行上的 `is_active` 为 true。
 - **第 5 步验证失败** — 确认 `API_BASE_URL` 是 HTTPS 且可公开访问；飞书拒绝非 HTTPS 请求 URL。
 
-## 7. Wire up an agent (optional — approvals)
+## 7. 连接智能体（可选——审批）
 
-To gate tool calls behind group approval:
+要通过群组审批来控制工具调用：
 
-1. On the tool / connector action, flip **Requires confirmation** on.
-2. In the agent editor's **Approval** section, pick this channel as the **Approval channel** and set the mode to **Auto** or **Channel only**. The gate is attached to every agent automatically; no hook configuration is needed.
-3. Set the **Approver scope** (initiator, agent owner, or any org member). Approvers must have linked their Feishu account to their FIM One user, otherwise their click is ignored.
+1. 在工具／连接器操作中，开启 **需要确认**。
+2. 在智能体编辑器的 **审批** 部分，将此通道选为 **审批通道**，并将模式设置为 **自动** 或 **仅通道**。闸门会自动附加到每个智能体；无需配置钩子。
+3. 设置 **审批人范围**（发起人、智能体所有者或任何组织成员）。审批人必须已将其 Feishu 账户与 FIM One 用户关联，否则其点击不会生效。
 
-When the agent tries to run a gated tool, an interactive card posts to the group with **Approve** / **Reject**. The tool waits (SSE stream pauses) until a permitted approver taps one; the verdict streams back and the agent either completes or aborts.
+当智能体尝试运行受闸门控制的工具时，系统会向群组发送一张交互式卡片，其中包含 **批准**／**拒绝**。工具会等待（SSE 流暂停），直到获得许可的审批人点击其中一个选项；结果会通过流式传输返回，智能体随后完成操作或中止。
 
 ## 故障排除
 
@@ -137,6 +137,6 @@ curl -s "https://open.feishu.cn/open-apis/im/v1/chats?page_size=50" \
 
 webhook 现在在第一次决策时返回替换卡片 — 按钮被移除，卡片标题变为绿色（已批准）或红色（已拒绝）。如果第一次点击后仍然看到可点击的按钮，您的飞书客户端可能显示的是缓存副本；重新打开聊天，已决策的卡片将正确呈现。
 
-### One org, two Feishu channels
+### 一个组织，两个 Feishu 通道
 
-An approval goes to the channel chosen as the agent's **Approval channel**, and to no other. Several Feishu channels in one org (staging and production groups, say) coexist; bind each agent to the one it should use. A click counts only on the channel that delivered the card.
+审批会发送到智能体选定的**审批通道**，不会发送到其他通道。同一组织中的多个 Feishu 通道可以共存，例如预发布组和生产组；请将每个智能体绑定到它应使用的通道。只有在发送卡片的通道上进行的点击才会计数。
