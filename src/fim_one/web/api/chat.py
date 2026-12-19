@@ -2702,7 +2702,8 @@ async def issue_sse_ticket(
     """
     from fim_one.web.auth import create_sse_ticket
 
-    return {"ticket": create_sse_ticket(str(current_user.id))}
+    generation = int(current_user.session_generation or 0)
+    return {"ticket": create_sse_ticket(str(current_user.id), session_generation=generation)}
 
 
 # ---------------------------------------------------------------------------

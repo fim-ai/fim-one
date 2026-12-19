@@ -249,7 +249,8 @@ def session_token_revoked(user: User, payload: dict[str, Any]) -> bool:
     A ``gen`` claim must equal ``session_generation``. Tokens without one were
     issued before that claim existed and count as generation 0; once the
     account's generation has moved, they are rejected. While it is still 0,
-    the older ``tokens_invalidated_at`` comparison still applies.
+    the older ``tokens_invalidated_at`` comparison still applies, except for
+    a legacy refresh token that has no ``iat``.
     """
     current = int(user.session_generation or 0)
     presented = payload.get("gen")
@@ -257,6 +258,14 @@ def session_token_revoked(user: User, payload: dict[str, Any]) -> bool:
         return presented != current
     if current != 0:
         return True
+    # Refresh tokens issued before this version carry neither ``gen`` nor
+    # ``iat``. While the account is still at generation 0, the stored hash
+    # is what says the refresh token is current: logout and a password
+    # change clear that hash. A missing ``iat`` is therefore not itself a
+    # revocation for this legacy shape. Access tokens have always carried
+    # ``iat``, and a missing one stays revoked.
+    if payload.get("type") == "refresh" and payload.get("iat") is None:
+        return False
     return _issued_at_or_before_cutoff(user, payload)
 
 
@@ -265,11 +274,21 @@ def session_token_revoked(user: User, payload: dict[str, Any]) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def create_sse_ticket(user_id: str, ttl: int = 60) -> str:
-    """Create a short-lived JWT ticket for SSE authentication."""
+def create_sse_ticket(user_id: str, ttl: int = 60, *, session_generation: int = 0) -> str:
+    """Create a short-lived JWT ticket for SSE authentication.
+
+    The ticket carries ``gen`` so a stream opened after a password change
+    or sign-out still authenticates, and a ticket from the previous
+    generation does not.
+    """
     now = datetime.now(UTC)
-    payload = {"sub": user_id, "type": "sse_ticket",
-               "exp": now + timedelta(seconds=ttl), "iat": now}
+    payload = {
+        "sub": user_id,
+        "type": "sse_ticket",
+        "exp": now + timedelta(seconds=ttl),
+        "iat": now,
+        "gen": session_generation,
+    }
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 

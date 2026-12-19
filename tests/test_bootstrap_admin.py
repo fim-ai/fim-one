@@ -29,6 +29,14 @@ class TestSetupToken:
         monkeypatch.setenv("FIM_SETUP_TOKEN", "")
         assert setup_token_matches(TOKEN) is False
 
+    def test_surrounding_whitespace_still_matches(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("FIM_SETUP_TOKEN", f"  {TOKEN}  ")
+        assert setup_token_matches(TOKEN) is True
+        assert setup_token_matches(f" {TOKEN} ") is True
+        assert setup_token_matches("nope") is False
+        monkeypatch.setenv("FIM_SETUP_TOKEN", "   ")
+        assert setup_token_matches(TOKEN) is False
+
     async def test_refused_when_the_server_has_no_token(
         self, world: World, monkeypatch: pytest.MonkeyPatch
     ) -> None:

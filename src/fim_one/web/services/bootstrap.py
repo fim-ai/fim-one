@@ -17,22 +17,30 @@ from fim_one.db.models.user import User
 _SETUP_TOKEN_ENV = "FIM_SETUP_TOKEN"
 
 
+def _configured_setup_token() -> str:
+    """``FIM_SETUP_TOKEN`` with surrounding whitespace removed."""
+    return os.environ.get(_SETUP_TOKEN_ENV, "").strip()
+
+
 def setup_token_configured() -> bool:
     """Whether ``FIM_SETUP_TOKEN`` is set to a non-empty value."""
-    return bool(os.environ.get(_SETUP_TOKEN_ENV, "").strip())
+    return bool(_configured_setup_token())
 
 
 def setup_token_matches(provided: str | None) -> bool:
     """Constant-time check of *provided* against ``FIM_SETUP_TOKEN``.
 
-    Both sides are hashed first so the comparison does not depend on length.
-    An empty expected or provided value does not match.
+    Both sides are stripped and then hashed so the comparison does not
+    depend on length. The setup page trims the value the operator types,
+    and an environment value with the same surrounding whitespace has to
+    match that. An empty expected or provided value does not match.
     """
-    expected = os.environ.get(_SETUP_TOKEN_ENV, "")
-    if not expected or not provided:
+    expected = _configured_setup_token()
+    candidate = (provided or "").strip()
+    if not expected or not candidate:
         return False
     return hmac.compare_digest(
-        hashlib.sha256(provided.encode()).digest(),
+        hashlib.sha256(candidate.encode()).digest(),
         hashlib.sha256(expected.encode()).digest(),
     )
 
