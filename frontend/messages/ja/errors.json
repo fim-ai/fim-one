@@ -179,5 +179,9 @@
   "unpublish_denied": "これを非公開にする権限がありません。",
   "org_id_required": "組織を選択してください。",
   "invalid_scope": "不明な公開範囲です。",
-  "not_rejected": "却下された送信のみ再送信できます。"
+  "not_rejected": "却下された送信のみ再送信できます。",
+  "system_not_initialized": "管理者アカウントはまだ作成されていません。",
+  "setup_token_not_configured": "サーバーにセットアップトークンがありません。FIM_SETUP_TOKENを設定して再起動し、ここに入力してください。",
+  "setup_token_invalid": "セットアップトークンが一致しません。",
+  "session_invalidated": "このセッションは無効になりました。もう一度サインインしてください。"
 }

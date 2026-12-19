@@ -383,3 +383,35 @@ class TestMCPClient:
         assert tools[0].name == "remote__echo"
         assert tools[0].parameters_schema["properties"]["q"]["type"] == "string"
         await client.disconnect_all()
+
+    async def test_sse_passes_the_pinned_client_factory(self) -> None:
+        from fim_one.core.mcp.safe_http import safe_mcp_http_client
+
+        captured: dict[str, Any] = {}
+
+        @asynccontextmanager
+        async def _sse(url: str, **kwargs: object):
+            captured["url"] = url
+            captured["factory"] = kwargs.get("httpx_client_factory")
+            raise RuntimeError("stop after recording the factory")
+            yield "read", "write"  # pragma: no cover
+
+        mcp_mod = types.ModuleType("mcp")
+        mcp_mod.ClientSession = object
+        client_mod = types.ModuleType("mcp.client")
+        sse_mod = types.ModuleType("mcp.client.sse")
+        sse_mod.sse_client = _sse
+
+        client = MCPClient()
+        with (
+            patch.dict(
+                sys.modules,
+                {"mcp": mcp_mod, "mcp.client": client_mod, "mcp.client.sse": sse_mod},
+            ),
+            patch("fim_one.core.mcp.client._validate_url"),
+            pytest.raises(RuntimeError, match="stop after recording"),
+        ):
+            await client.connect_sse("remote", "https://mcp.example.com/sse")
+
+        assert captured["url"] == "https://mcp.example.com/sse"
+        assert captured["factory"] is safe_mcp_http_client

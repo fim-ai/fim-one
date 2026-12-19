@@ -344,23 +344,27 @@ s’agit désormais d’achever ce qui existe déjà dans la base de code et de 
 qui ne figure pas dans la liste ci-dessous n’est pas planifié ; consultez la
 note de clôture.
 
-### v0.9.5 — Finaliser ce qui est en cours
+### v0.9.5 — Finaliser ce qui est déjà en place
 
 **Objectif** : finaliser les parcours à moitié terminés déjà présents dans l’arborescence.
 
-- [x] Entrée de compaction par segments et budgets tenant compte du modèle sur le parcours principal de chat, afin que tout mélange de modèles reste dans les limites de la fenêtre de contexte
+- [x] Entrée de compactage par blocs et budgets adaptés au modèle sur le parcours principal du chat, afin que tout mélange de modèles reste dans les limites de la fenêtre de contexte
 - [x] Une seule règle d’identifiants et un seul enregistrement d’appel pour le chat, les agents délégués et les étapes de workflow ; les appels MCP sont enregistrés
-- [x] Un serveur MCP partagé avec un identifiant dans son URL ou ses arguments de lancement est réservé au propriétaire lorsque le fallback est désactivé
+- [x] Un serveur MCP partagé avec un identifiant dans son URL ou ses arguments de lancement est réservé au propriétaire lorsque le mécanisme de repli est désactivé
 - [x] Connecteurs de base de données en lecture seule imposés par une transaction en lecture seule (famille PostgreSQL, MySQL), et non par une simple vérification de mots-clés
-- [x] Les étapes de base de données des workflows lient les valeurs `{{variable}}` comme paramètres de requête ; les réponses des déclencheurs contiennent un code d’erreur, et non les détails de l’étape
-- [x] Les approbations de workflow suspendent l’exécution et la reprennent après la décision, y compris après un redémarrage ; boîte de réception des approbations ; récupération après plantage pour les exécutions interrompues
-- [x] Les types d’entrée de l’étape Start du workflow sont vérifiés avant le démarrage d’une exécution ; les actions de connecteur nécessitant une confirmation peuvent être utilisées dans les workflows
-- [x] Un seul enregistrement d’audit pour les actions sur les comptes, organisations, identifiants, ressources et approbations, avec l’adresse IP et le résultat ; les connexions OAuth sont journalisées
-- [x] Utilisation lue depuis un registre en ajout uniquement : la suppression ne diminue pas la valeur « utilisée » ; les tours arrêtés ou échoués et les assistants IA sont comptabilisés
-- [x] Conservation des audits avec un balayage quotidien ; les administrateurs d’organisation et les utilisateurs peuvent consulter leurs propres audits ; les utilisateurs supprimés sont désidentifiés dans les enregistrements conservés
+- [x] Les étapes de base de données des workflows transmettent les valeurs `{{variable}}` comme paramètres de requête ; les réponses des déclencheurs contiennent un code d’erreur, et non les détails de l’étape
+- [x] Les approbations de workflow suspendent l’exécution et la reprennent après la décision, y compris après un redémarrage ; boîte de réception des approbations ; récupération après incident pour les exécutions interrompues
+- [x] Les types d’entrée de l’étape Start d’un workflow sont vérifiés avant le début de l’exécution ; les actions de connecteur qui nécessitent une confirmation peuvent être utilisées dans les workflows
+- [x] Un seul enregistrement d’audit pour les actions liées au compte, à l’organisation, aux identifiants, aux ressources et aux approbations, avec l’adresse IP et le résultat ; les connexions OAuth sont journalisées
+- [x] Utilisation lue depuis un registre en ajout uniquement : une suppression ne réduit pas la valeur « utilisée » ; les tours arrêtés et échoués ainsi que les assistants IA sont comptabilisés
+- [x] Rétention des audits avec un nettoyage quotidien ; les administrateurs de l’organisation et les utilisateurs peuvent consulter leurs propres audits ; les utilisateurs supprimés sont désidentifiés dans les enregistrements conservés
+- [x] Dans un conteneur, l’exécution du code utilise le sandbox, sauf si `ALLOW_LOCAL_CODE_EXEC=true` ; la valeur `local` restante dans `.env` ne s’applique pas
+- [x] Les changements de mot de passe, la déconnexion et la désactivation d’un compte invalident les tokens déjà émis, y compris ceux émis à la même seconde
+- [x] Le premier administrateur doit fournir `FIM_SETUP_TOKEN`, et une seule configuration peut aboutir
+- [x] Les connexions HTTP et SSE MCP revérifient l’adresse de l’hôte à chaque requête
 - [ ] Vérifier les chiffres d’utilisation du streaming de Responses-bridge lors de la prochaine mise à niveau de LiteLLM (un mauvais mappage en amont est suspecté)
-- [ ] Retirer le pont de chat vers les réponses de LiteLLM une fois que le parcours GPT-5.x natif aura franchi une version complète
-- [ ] Mise en production de la facturation Stripe — rapprochement nocturne avec Stripe pour les webhooks manqués, tests de régression full-stack, ID de prix de production
+- [ ] Retirer le pont chat→responses de LiteLLM une fois que le parcours GPT-5.x natif aura effectué une version complète
+- [ ] Mise en production de la facturation Stripe — rapprochement nocturne avec Stripe pour les webhooks manqués, tests de régression full-stack, ID de prix en production
 
 ### Livré du plan de pré-replan v0.9
 
