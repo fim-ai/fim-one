@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from typing import Any
+import os
+from collections.abc import Awaitable
+from typing import Any, TypeVar
 
 from fim_one.core.security import validate_url as _validate_url
 from fim_one.core.security.log_secrets import install_url_secret_log_filter
@@ -15,10 +17,42 @@ from .adapter import MCPToolAdapter
 
 logger = logging.getLogger(__name__)
 
+_T = TypeVar("_T")
+
 # The HTTP client under the SDK logs each request with its full URL, and
 # the SDK logs failed connections with theirs. Whatever process opens an
 # MCP server (a web worker, a scheduler, a script) has them stripped.
 install_url_secret_log_filter()
+
+# Pages of ``tools/list`` read from one server. A server handing out a new
+# cursor every time would otherwise keep the connect call going for ever.
+_MAX_TOOL_PAGES = 100
+
+# Seconds a server has to answer ``initialize``, and again to hand over its
+# whole tool list. A server that accepts a request and never answers it would
+# otherwise keep the connect call, and the chat turn behind it, waiting.
+_DEFAULT_CONNECT_TIMEOUT = 120.0
+
+
+def _connect_timeout() -> float | None:
+    """``MCP_CONNECT_TIMEOUT`` in seconds; ``None`` (no limit) when it is 0."""
+    raw = os.environ.get("MCP_CONNECT_TIMEOUT", "").strip()
+    try:
+        seconds = float(raw) if raw else _DEFAULT_CONNECT_TIMEOUT
+    except ValueError:
+        logger.warning("MCP_CONNECT_TIMEOUT is not a number; using the default")
+        seconds = _DEFAULT_CONNECT_TIMEOUT
+    return seconds if seconds > 0 else None
+
+
+async def _answered(call: Awaitable[_T], what: str) -> _T:
+    """The result of *call*, or ``TimeoutError`` if the server takes too long."""
+    limit = _connect_timeout()
+    try:
+        async with asyncio.timeout(limit):
+            return await call
+    except TimeoutError:
+        raise TimeoutError(f"MCP server did not answer {what} within {limit:g}s") from None
 
 
 def _loggable_url(url: str) -> str:
@@ -45,6 +79,40 @@ def _tool_def_from_mcp(tool: Any) -> dict[str, Any]:
         "description": description,
         "inputSchema": schema,
     }
+
+
+async def _list_all_tools(session: Any) -> list[Any]:
+    """Every tool of the server, within the connect time limit."""
+    return await _answered(_list_tool_pages(session), "tools/list")
+
+
+async def _list_tool_pages(session: Any) -> list[Any]:
+    """Every tool of the server: ``tools/list`` may answer in pages."""
+    result = await session.list_tools()
+    # By name, so that a server repeating a page does not list a tool twice.
+    tools = {tool.name: tool for tool in result.tools}
+    seen: set[str] = set()
+    pages = 1
+    # Only an absent cursor ends the listing; an empty string is a cursor.
+    while (cursor := getattr(result, "next_cursor", None)) is not None:
+        if cursor in seen:
+            logger.warning("MCP server repeated a tools/list cursor; listing stopped there")
+            break
+        if pages >= _MAX_TOOL_PAGES:
+            logger.warning(
+                "MCP server still had a tools/list cursor after %d pages; "
+                "listing stopped with %d tools",
+                pages,
+                len(tools),
+            )
+            break
+        seen.add(cursor)
+        from mcp.types import PaginatedRequestParams
+
+        result = await session.list_tools(params=PaginatedRequestParams(cursor=cursor))
+        pages += 1
+        tools.update((tool.name, tool) for tool in result.tools)
+    return list(tools.values())
 
 
 class _Contexts:
@@ -301,17 +369,17 @@ class MCPClient:
             session: ClientSession = await self._exit_stack.enter_async_context(
                 ClientSession(read, write)
             )
-            await session.initialize()
+            await _answered(session.initialize(), "initialize")
             self._sessions[name] = session
 
             # Discover tools exposed by the server.
-            tools_result = await session.list_tools()
+            server_tools = await _list_all_tools(session)
         except BaseException as exc:
             await self._give_up_connecting(name, mark, exc, previous)
             raise
 
         adapters: list[Tool] = []
-        for tool in tools_result.tools:
+        for tool in server_tools:
             adapter = MCPToolAdapter(
                 server_name=name,
                 tool_def=_tool_def_from_mcp(tool),
@@ -358,6 +426,8 @@ class MCPClient:
         try:
             from mcp import ClientSession
             from mcp.client.sse import sse_client
+
+            from fim_one.core.mcp.safe_http import safe_mcp_http_client
         except ImportError as exc:
             raise ImportError(
                 "The 'mcp' package is required for MCP integration. "
@@ -375,21 +445,25 @@ class MCPClient:
         previous = self._sessions.get(name)
         try:
             read, write = await self._exit_stack.enter_async_context(
-                sse_client(url, headers=headers or {})
+                sse_client(
+                    url,
+                    headers=headers or {},
+                    httpx_client_factory=safe_mcp_http_client,
+                )
             )
             session: ClientSession = await self._exit_stack.enter_async_context(
                 ClientSession(read, write)
             )
-            await session.initialize()
+            await _answered(session.initialize(), "initialize")
             self._sessions[name] = session
 
-            tools_result = await session.list_tools()
+            server_tools = await _list_all_tools(session)
         except BaseException as exc:
             await self._give_up_connecting(name, mark, exc, previous)
             raise
 
         adapters: list[Tool] = []
-        for tool in tools_result.tools:
+        for tool in server_tools:
             adapter = MCPToolAdapter(
                 server_name=name,
                 tool_def=_tool_def_from_mcp(tool),
@@ -437,6 +511,8 @@ class MCPClient:
             import httpx2
             from mcp import ClientSession
             from mcp.client.streamable_http import streamable_http_client
+
+            from fim_one.core.mcp.safe_http import safe_mcp_http_client
         except ImportError as exc:
             raise ImportError(
                 "The 'mcp' package is required for MCP integration. "
@@ -457,7 +533,10 @@ class MCPClient:
         # (30s default, 300s read) now live on an httpx2 client, which
         # we own for the life of the connection. The transport does not
         # close a client it was given.
-        http_client = httpx2.AsyncClient(
+        # The URL check above resolved the name once; the client resolves it
+        # again for every connection, so it pins each one to an address it
+        # checked (DNS rebinding).
+        http_client = safe_mcp_http_client(
             headers=headers or {},
             timeout=httpx2.Timeout(30.0, read=300.0),
         )
@@ -471,16 +550,16 @@ class MCPClient:
             session: ClientSession = await self._exit_stack.enter_async_context(
                 ClientSession(read, write)
             )
-            await session.initialize()
+            await _answered(session.initialize(), "initialize")
             self._sessions[name] = session
 
-            tools_result = await session.list_tools()
+            server_tools = await _list_all_tools(session)
         except BaseException as exc:
             await self._give_up_connecting(name, mark, exc, previous)
             raise
 
         adapters: list[Tool] = []
-        for tool in tools_result.tools:
+        for tool in server_tools:
             adapter = MCPToolAdapter(
                 server_name=name,
                 tool_def=_tool_def_from_mcp(tool),

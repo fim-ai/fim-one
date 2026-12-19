@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import time
 from typing import Any
 
 import pytest
@@ -158,6 +157,7 @@ async def test_a_turn_slow_to_stop_does_not_hold_up_the_clean_up(
     """Cancelled once, waited for briefly, then left to finish on its own."""
     cancellations = 0
     started = asyncio.Event()
+    released = asyncio.Event()
     finished = asyncio.Event()
 
     async def run(self: Any, *args: Any, **kwargs: Any) -> Any:
@@ -169,7 +169,10 @@ async def test_a_turn_slow_to_stop_does_not_hold_up_the_clean_up(
         except asyncio.CancelledError:
             cancellations += 1
             try:
-                await asyncio.sleep(3.0)  # its own clean-up
+                # Its own clean-up: as long as the test says, so that what
+                # is measured below is whether the stream's clean-up waited
+                # for it, not how fast the machine is.
+                await released.wait()
             except asyncio.CancelledError:
                 cancellations += 1
             finished.set()
@@ -190,10 +193,18 @@ async def test_a_turn_slow_to_stop_does_not_hold_up_the_clean_up(
             break
     assert started.is_set()
 
-    closing = time.monotonic()
-    await body.aclose()
-    waited = time.monotonic() - closing
+    # The task does not finish until it is released: a clean-up that waits
+    # for it never returns, and is stopped here.
+    try:
+        async with asyncio.timeout(15) as limit:
+            await body.aclose()
+    except TimeoutError:
+        pass
+    finally:
+        still_winding_down = not finished.is_set()
+        released.set()
 
-    assert waited < 2.0, f"the clean-up waited {waited:.1f}s on a task given 0.2s"
+    assert not limit.expired(), "the clean-up waited on a task that was given 0.2s"
+    assert still_winding_down
     await asyncio.wait_for(finished.wait(), timeout=6)
     assert cancellations == 1, "the task's own clean-up was interrupted by a second cancel"

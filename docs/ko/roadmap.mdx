@@ -340,23 +340,23 @@ flowchart LR
 2026-09-06에 계획을 재수립했습니다. 커널은 구축되었습니다. ReAct 엔진, 커넥터,
 자격 증명, 승인 게이트, 감사, 멀티 테넌트 조직이 포함됩니다. 이제부터는 새로운 기능 영역을 추가하는 것이 아니라, 코드베이스에 이미 구현된 기능을 완성하고 올바르게 유지하는 데 집중합니다. 아래에 나열되지 않은 항목은 계획되어 있지 않습니다. 자세한 내용은 마지막 참고 사항을 확인하세요.
 
-### v0.9.5 — Finishing What Is In
+### v0.9.5 — 끝나지 않은 작업 마무리
 
-**Goal**: close out the half-finished paths already in the tree.
+**목표**: 트리에 이미 있는 반쯤 완료된 경로를 마무리합니다.
 
-- [x] Chunked compaction input and model-aware budgets on the main chat path, so any model mix stays within window
-- [x] One credential rule and one call record for chat, delegated agents and workflow steps; MCP calls recorded
-- [x] A shared MCP server with a credential in its URL or launch arguments is owner-only while fallback is off
-- [x] Read-only database connectors enforced by a read-only transaction (PostgreSQL family, MySQL), not by keyword check alone
-- [x] Workflow database steps bind `{{variable}}` values as query parameters; trigger responses carry an error code, not step details
-- [x] Workflow approvals suspend the run and resume it on decision, across restarts; approval inbox; crash recovery for interrupted runs
-- [x] Workflow Start step input types checked before a run starts; connector actions that require confirmation usable in workflows
-- [x] One audit record for account, organization, credential, resource and approval actions, with IP address and outcome; OAuth sign-ins logged
-- [x] Usage read from an append-only ledger: deleting does not lower "used"; stopped and failed turns and the AI helpers count
-- [x] Audit retention with a daily sweep; organization admins and users read their own audit; deleted users de-identified in kept records
-- [ ] Verify Responses-bridge streaming usage numbers on the next LiteLLM upgrade (upstream mis-mapping suspected)
-- [ ] Retire the LiteLLM chat→responses bridge once the native GPT-5.x path has run a full release
-- [ ] Stripe billing go-live — nightly reconcile against Stripe for missed webhooks, full-stack regression tests, live price ID
+- [x] 메인 채팅 경로에 청크 단위 압축 입력과 모델별 예산을 적용하여 어떤 모델 조합을 사용하더라도 컨텍스트 윈도우를 초과하지 않도록 함
+- [x] 채팅, 위임된 에이전트 및 워크플로 단계에 하나의 자격 증명 규칙과 하나의 호출 기록을 적용하고, MCP 호출도 기록함
+- [x] URL 또는 실행 인수에 자격 증명이 포함된 공유 MCP 서버는 fallback이 꺼져 있을 때 소유자만 사용할 수 있도록 함
+- [x] 읽기 전용 데이터베이스 커넥터를 키워드 검사만으로 처리하지 않고 읽기 전용 트랜잭션으로 강제함(PostgreSQL 계열, MySQL)
+- [x] 워크플로 데이터베이스 단계에서 `{{variable}}` 값을 쿼리 매개변수로 바인딩하고, 트리거 응답에 단계 세부 정보가 아닌 오류 코드를 포함함
+- [x] 워크플로 승인이 실행을 일시 중지하고 결정이 내려지면 재개하도록 하며, 재시작 후에도 이를 지원함; 승인 받은 편지함 추가; 중단된 실행의 충돌 복구
+- [x] 실행이 시작되기 전에 워크플로 Start 단계의 입력 유형을 검사하고, 확인이 필요한 커넥터 작업을 워크플로에서 사용할 수 있도록 함
+- [x] 계정, 조직, 자격 증명, 리소스 및 승인 작업에 IP 주소와 결과를 포함한 감사 기록을 하나씩 남기고, OAuth 로그인도 기록함
+- [x] 추가만 가능한 원장에서 사용량을 읽도록 하여 삭제해도 "used" 값이 줄어들지 않게 하고, 중지되거나 실패한 턴과 AI 도우미도 집계함
+- [x] 매일 실행되는 감사 보존 정리 작업을 추가하고, 조직 관리자와 사용자가 자신의 감사 기록을 읽을 수 있도록 하며, 삭제된 사용자를 보존된 기록에서 비식별화함
+- [ ] 다음 LiteLLM 업그레이드에서 Responses-bridge 스트리밍 사용량 수치를 검증함(업스트림 매핑 오류가 의심됨)
+- [ ] 네이티브 GPT-5.x 경로가 정식 릴리스를 완료하면 LiteLLM chat→responses 브리지를 폐기함
+- [ ] Stripe 결제 정식 출시 — 누락된 웹훅을 찾기 위해 매일 밤 Stripe와 대조하고, 전체 스택 회귀 테스트 및 실제 price ID 적용
 
 ### v0.9 사전 계획에서 배포됨
 

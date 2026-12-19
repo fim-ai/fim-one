@@ -23,6 +23,11 @@ from ..base import BaseTool
 
 logger = logging.getLogger(__name__)
 
+# Every tool answers this, and touches nothing, for a connector the
+# caller does not own. The connector id comes from the agent's own
+# instructions, which its creator writes, so it is not proof of access.
+_ACCESS_DENIED = "[Error] Connector not found or access denied."
+
 
 class _DbBuilderBase(BaseTool, ABC):
     """Shared base for all DB-builder tools."""
@@ -108,7 +113,7 @@ class DbGetConnectorSettingsTool(_DbBuilderBase):
         async with create_session() as db:
             connector = await self._get_connector(db)
             if connector is None:
-                return "[Error] Connector not found or access denied."
+                return _ACCESS_DENIED
 
             cfg = dict(connector.db_config or {})
             # Mask password
@@ -182,7 +187,7 @@ class DbUpdateConnectorSettingsTool(_DbBuilderBase):
         async with create_session() as db:
             connector = await self._get_connector(db)
             if connector is None:
-                return "[Error] Connector not found or access denied."
+                return _ACCESS_DENIED
 
             current_cfg = dict(connector.db_config or {})
             # The fences of the connection (read-only, TLS, row and time
@@ -241,7 +246,7 @@ class DbTestConnectionTool(_DbBuilderBase):
         async with create_session() as db:
             connector = await self._get_connector(db)
             if connector is None:
-                return "[Error] Connector not found or access denied."
+                return _ACCESS_DENIED
             raw_config = connector.db_config or {}
 
         try:
@@ -295,6 +300,8 @@ class DbListTablesTool(_DbBuilderBase):
         from fim_one.db import create_session
 
         async with create_session() as db:
+            if await self._get_connector(db) is None:
+                return _ACCESS_DENIED
             schemas = await self._get_schemas(db)
 
         tables = [
@@ -349,6 +356,8 @@ class DbGetTableDetailTool(_DbBuilderBase):
 
         table_name = kwargs["table_name"]
         async with create_session() as db:
+            if await self._get_connector(db) is None:
+                return _ACCESS_DENIED
             result = await db.execute(
                 select(DatabaseSchema)
                 .options(selectinload(DatabaseSchema.columns))
@@ -424,6 +433,8 @@ class DbAnnotateTableTool(_DbBuilderBase):
 
         table_name = kwargs["table_name"]
         async with create_session() as db:
+            if await self._get_connector(db) is None:
+                return _ACCESS_DENIED
             result = await db.execute(
                 select(DatabaseSchema).where(
                     DatabaseSchema.connector_id == self.connector_id,
@@ -484,6 +495,8 @@ class DbAnnotateColumnTool(_DbBuilderBase):
         table_name = kwargs["table_name"]
         column_name = kwargs["column_name"]
         async with create_session() as db:
+            if await self._get_connector(db) is None:
+                return _ACCESS_DENIED
             result = await db.execute(
                 select(SchemaColumn)
                 .join(DatabaseSchema, SchemaColumn.schema_id == DatabaseSchema.id)
@@ -550,6 +563,8 @@ class DbSetTableVisibilityTool(_DbBuilderBase):
         table_name = kwargs["table_name"]
         visible = bool(kwargs["visible"])
         async with create_session() as db:
+            if await self._get_connector(db) is None:
+                return _ACCESS_DENIED
             result = await db.execute(
                 select(DatabaseSchema)
                 .options(selectinload(DatabaseSchema.columns))
@@ -634,6 +649,8 @@ class DbBatchSetVisibilityTool(_DbBuilderBase):
         exact_set = set(table_names_filter)
 
         async with create_session() as db:
+            if await self._get_connector(db) is None:
+                return _ACCESS_DENIED
             schemas = await self._get_schemas(db)
             matched = 0
             fences: dict[str, dict[str, Any]] = {}
@@ -715,7 +732,7 @@ class DbRunSampleQueryTool(_DbBuilderBase):
         async with create_session() as db:
             connector = await self._get_connector(db)
             if connector is None:
-                return "[Error] Connector not found or access denied."
+                return _ACCESS_DENIED
             raw_config = connector.db_config or {}
 
         try:

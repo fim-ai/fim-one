@@ -22,9 +22,9 @@ Voici la distinction architecturale critique :
 
 Les hooks sont comment FIM One transforme « l'agent est supposé... » en « l'agent ne peut pas contourner... ».
 
-## Where hooks plug in
+## Où les hooks s’intègrent
 
-Three hook points are defined today. Each marks a boundary the agent crosses during one loop iteration:
+Trois points d’accroche sont actuellement définis. Chacun marque une limite franchie par l’agent au cours d’une itération de boucle :
 
 ```mermaid
 flowchart TD
@@ -42,13 +42,13 @@ flowchart TD
     OBS --> LLM
 ```
 
-| Hook point | Fires when | Can it block? | Can it mutate data? |
+| Point d’accroche | Se déclenche quand | Peut-il bloquer ? | Peut-il modifier les données ? |
 |---|---|---|---|
-| `SessionStart` | Before the first LLM call of a session | No | No — runs for side effects only |
-| `PreToolUse` | After the LLM picks a tool, before the tool runs | **Yes** (via `allow=False`) | Yes — can rewrite `tool_args` before execution |
-| `PostToolUse` | After the tool returns, before the observation goes to the LLM | No | Yes — can rewrite the observation |
+| `SessionStart` | Avant le premier appel à un LLM d’une session | Non | Non — s’exécute uniquement pour produire des effets de bord |
+| `PreToolUse` | Après que le LLM a sélectionné un outil, avant l’exécution de l’outil | **Oui** (via `allow=False`) | Oui — peut réécrire `tool_args` avant l’exécution |
+| `PostToolUse` | Après le retour de l’outil, avant l’envoi de l’observation au LLM | Non | Oui — peut réécrire l’observation |
 
-Multiple hooks at the same point run in priority order. An earlier `PreToolUse` hook's rewritten args are carried forward to later hooks, so middleware composes.
+Plusieurs hooks au même point s’exécutent dans l’ordre de priorité. Les arguments réécrits par un hook `PreToolUse` antérieur sont transmis aux hooks suivants, ce qui permet de composer les middlewares.
 
 ## Quand utiliser un hook plutôt qu'une instruction
 
@@ -65,9 +65,9 @@ Décider s'il faut résoudre une exigence avec une instruction de prompt ou un h
 
 Règle empirique : **si le mauvais comportement est un incident, utilisez un hook. Si le mauvais comportement est une légère gêne, une instruction suffit.**
 
-## The hook contract
+## Le contrat des hooks
 
-A hook is a subclass of `PreToolUseHook` or `PostToolUseHook` (a session-start hook is registered as a plain `Hook` object) with one required method:
+Un hook est une sous-classe de `PreToolUseHook` ou `PostToolUseHook` (un hook de démarrage de session est enregistré comme un objet `Hook` standard) avec une méthode obligatoire :
 
 ```python
 class ReadOnlyGuard(PreToolUseHook):
@@ -87,21 +87,21 @@ class ReadOnlyGuard(PreToolUseHook):
         return HookResult()               # default: allow=True, no mutation
 ```
 
-The `HookContext` passed in carries `tool_name`, `tool_args`, `agent_id`, `user_id`, and a flexible `metadata` dict the engine populates with per-request facts (org id, tool call id, the connector action's `requires_confirmation` flag).
+Le `HookContext` transmis contient `tool_name`, `tool_args`, `agent_id`, `user_id` et un dictionnaire `metadata` flexible que le moteur renseigne avec des informations propres à chaque requête (identifiant de l’organisation, identifiant de l’appel d’outil, indicateur `requires_confirmation` de l’action du connecteur).
 
-The `HookResult` returned controls the outcome:
+Le `HookResult` renvoyé contrôle le résultat :
 
-- `allow: bool = True` — whether the tool call proceeds (ignored for `PostToolUse` / `SessionStart`)
-- `error: str | None` — human-readable reason, surfaced to the LLM as the observation when blocked
-- `modified_args: dict | None` — if set, replaces the tool args before execution
-- `modified_result: str | None` — if set (PostToolUse), replaces the observation before it returns to the LLM
-- `side_effects: list[str]` — notes on what the hook did, collected by the registry (not surfaced in the agent's trace today)
+- `allow: bool = True` — indique si l’appel d’outil peut continuer (ignoré pour `PostToolUse` / `SessionStart`)
+- `error: str | None` — raison lisible par un humain, transmise au LLM comme observation lorsque l’appel est bloqué
+- `modified_args: dict | None` — si défini, remplace les arguments de l’outil avant l’exécution
+- `modified_result: str | None` — si défini (`PostToolUse`), remplace l’observation avant son retour au LLM
+- `side_effects: list[str]` — notes sur ce que le hook a effectué, collectées par le registre (non exposées actuellement dans la trace de l’agent)
 
-## Case study: `ApprovalGateHook`
+## Étude de cas : `ApprovalGateHook`
 
-The first hook shipped on top of this system is `ApprovalGateHook` (`fim_one.core.assembly.confirmation`; registry key `approval_gate`, formerly `feishu_gate` / `FeishuGateHook`) — a `PreToolUse` hook that turns any tool call needing confirmation (the action's `requires_confirmation` flag, or the agent's confirm-all setting) into a human approval. The hook builds a `ConfirmationSpec` and hands it to `ConfirmationService`, which records the request, delivers it as a card in the portal chat or as a Feishu card in the approval channel bound to the agent, according to the agent's confirmation mode (Auto / Inline only / Channel only), and waits for the decision; Auto uses the in-portal card when no channel is bound. In a chat with no agent the tool's own flag alone decides, and the person chatting approves inline. Who may decide is written on the request when it is created and read back by the portal and the channel callback alike.
+Le premier hook livré sur cette base est `ApprovalGateHook` (`fim_one.core.assembly.confirmation` ; clé de registre `approval_gate`, anciennement `feishu_gate` / `FeishuGateHook`) — un hook `PreToolUse` qui transforme tout appel d’outil nécessitant une confirmation (le flag `requires_confirmation` de l’action ou le paramètre de confirmation globale de l’agent) en une approbation humaine. Le hook construit une `ConfirmationSpec` et la transmet à `ConfirmationService`, qui enregistre la demande, la distribue sous forme de carte dans la conversation du portail ou sous forme de carte Feishu dans le canal d’approbation associé à l’agent, conformément au mode de confirmation de l’agent (Auto / Inline only / Channel only), puis attend la décision ; avec Auto, la carte du portail est utilisée lorsqu’aucun canal n’est associé. Dans une conversation sans agent, seul le flag de l’outil détermine le comportement, et la personne qui converse approuve directement dans la conversation. Les personnes autorisées à décider sont enregistrées sur la demande lors de sa création, puis consultées aussi bien par le portail que par le callback du canal.
 
-This hook exercises the full lifecycle:
+Ce hook met en œuvre l’intégralité du cycle de vie :
 
 ```mermaid
 sequenceDiagram
@@ -126,14 +126,14 @@ sequenceDiagram
     ReAct->>ReAct: Execute oa__purchase_pay
 ```
 
-What this design is buying:
+Voici ce que cette conception permet :
 
-- **The tool call is genuinely suspended.** The agent's SSE stream pauses between "I will call `oa__purchase_pay`" and the observation. The user sees the agent waiting, which matches what is happening under the hood.
-- **Approval survives a process restart.** The pending row is in the database, not in memory. If the backend restarts while a card is outstanding, the next poll picks up where it left off.
-- **The decision is audited.** `ConfirmationRequest` keeps `payload`, `responded_at`, `responded_by_open_id`, and the final status — an auditable record of who approved what and when.
-- **No LLM in the decision loop.** The model produces the tool call. Humans produce the verdict. The hook is the deterministic bridge.
+- **L’appel d’outil est réellement suspendu.** Le flux SSE de l’agent se met en pause entre « Je vais appeler `oa__purchase_pay` » et l’observation. L’utilisateur voit que l’agent attend, ce qui correspond à ce qui se passe réellement en arrière-plan.
+- **L’approbation survit à un redémarrage du processus.** La ligne en attente se trouve dans la base de données, et non en mémoire. Si le backend redémarre alors qu’une carte est en attente, l’interrogation suivante reprend là où elle s’était arrêtée.
+- **La décision fait l’objet d’un audit.** `ConfirmationRequest` conserve `payload`, `responded_at`, `responded_by_open_id` et le statut final — un enregistrement auditable indiquant qui a approuvé quoi et à quel moment.
+- **Aucun LLM n’intervient dans la boucle de décision.** Le modèle produit l’appel d’outil. Les humains rendent la décision. Le hook constitue le pont déterministe entre les deux.
 
-The channel path depends on a [Feishu Channel](/configuration/channels/feishu) bound as the agent's approval channel. The service asks only whether the channel implements `ApprovalCarrier` (`send_approval`, `parse_decision`, `approval_target`), never which platform it is; the Feishu channel is the first implementation. The separation is deliberate: the service owns the approval state machine, the channel owns the IM platform mechanics. A Slack or WeCom channel that implements the carrier protocol would carry approvals without a change to the gate. A callback can decide only requests its own channel delivered.
+Le chemin via un canal dépend d’un [canal Feishu](/configuration/channels/feishu) associé comme canal d’approbation de l’agent. Le service vérifie uniquement si le canal implémente `ApprovalCarrier` (`send_approval`, `parse_decision`, `approval_target`), et jamais de quelle plateforme il s’agit ; le canal Feishu est la première implémentation. Cette séparation est intentionnelle : le service gère la machine à états des approbations, tandis que le canal gère les mécanismes de la plateforme de messagerie instantanée. Un canal Slack ou WeCom implémentant le protocole de transport des approbations pourrait acheminer les approbations sans modifier la passerelle. Un callback ne peut décider que pour les demandes distribuées par son propre canal.
 
 ## Hooks candidats (non prévus)
 
@@ -150,30 +150,30 @@ Une couche de hooks définis par l’utilisateur est mise de côté selon les m�
 
 ## Hooks vs. Channels
 
-The two abstractions solve orthogonal problems:
+Les deux abstractions répondent à des problèmes orthogonaux :
 
-| Concept | What it models | Lifetime | Example |
+| Concept | Ce qu’il représente | Durée de vie | Exemple |
 |---|---|---|---|
-| **Hook** | A point in the agent's execution where platform code runs | Per tool call | `ApprovalGateHook`, `AuditLogHook` |
-| **Channel** | A pluggable adapter to an external messaging platform | Long-lived per org | `FeishuChannel`, planned `SlackChannel` |
+| **Hook** | Un point de l’exécution de l’agent où le code de la plateforme s’exécute | Par appel d’outil | `ApprovalGateHook`, `AuditLogHook` |
+| **Channel** | Un adaptateur enfichable vers une plateforme de messagerie externe | Longue durée par organisation | `FeishuChannel`, `SlackChannel` prévu |
 
-Hooks consume Channels — a hook that needs to talk to the outside world (send a card, post an alert, escalate to a group) calls into the org's Channel. A channel without any hook using it is still useful (e.g. agents can proactively send notifications via a tool), but the approval-gate pattern specifically requires both halves to be in place.
+Les Hooks utilisent les Channels — un hook qui doit communiquer avec le monde extérieur (envoyer une carte, publier une alerte, transférer une demande à un groupe) appelle le Channel de l’organisation. Un channel qu’aucun hook n’utilise reste néanmoins utile (par exemple, les agents peuvent envoyer proactivement des notifications via un outil), mais le modèle de passerelle d’approbation nécessite spécifiquement que les deux éléments soient en place.
 
-Put differently: **Channels are the "where do I talk to humans" plumbing, Hooks are the "when do I have to talk to humans" policy**. Production human-in-the-loop workflows need both.
+Autrement dit : **les Channels sont l’infrastructure qui indique « où dois-je communiquer avec les humains », tandis que les Hooks définissent la règle « quand dois-je communiquer avec les humains »**. Les workflows de production avec intervention humaine nécessitent les deux.
 
-## Current state (v0.9.4)
+## État actuel (v0.9.4)
 
-Snapshot of what shipped and what is still ahead:
+Récapitulatif de ce qui a été livré et de ce qui reste à venir :
 
-- ✅ `HookRegistry`, `HookContext`, `HookResult` primitives wired into both ReAct and DAG
-- ✅ `PreToolUseHook` / `PostToolUseHook` abstract bases
-- ✅ `ApprovalGateHook` and `ConfirmationService` — complete, including the `ConfirmationRequest` table, polling loop, timeout/expire, and callback-driven state flips; workflow approval steps and confirmations of connector actions in a workflow use the same service, and instead of polling they suspend the run and are told of the decision through `ConfirmationService.on_decided`
-- ✅ Feishu channel callback endpoint that decodes `card.action.trigger` and updates the pending row
-- ✅ Agent-level hook declarations: `agent.model_config_json.hooks.class_hooks` resolves to an instantiated `HookRegistry` on every ReAct/DAG session
-- ✅ **Hooks fire on every execution surface**: the main chat path (Portal, API, DAG), delegated sub-agents (`CallAgentTool`), and Workflow `AGENT` nodes. Eval Center runs intentionally **bypass** hooks (automated evaluation must not block on human approval).
+- ✅ Primitives `HookRegistry`, `HookContext`, `HookResult` intégrées à ReAct et DAG
+- ✅ Classes de base abstraites `PreToolUseHook` / `PostToolUseHook`
+- ✅ `ApprovalGateHook` et `ConfirmationService` — entièrement finalisés, y compris la table `ConfirmationRequest`, la boucle d'interrogation, les délais d'expiration, l'expiration des demandes et les changements d'état pilotés par callback ; les étapes d'approbation des workflows et les confirmations des actions de connecteurs dans un workflow utilisent le même service, et au lieu d'interroger périodiquement l'état, elles suspendent l'exécution et sont informées de la décision via `ConfirmationService.on_decided`
+- ✅ Endpoint de callback du canal Feishu qui décode `card.action.trigger` et met à jour la ligne en attente
+- ✅ Déclarations de hooks au niveau de l'agent : `agent.model_config_json.hooks.class_hooks` est résolu en une instance de `HookRegistry` pour chaque session ReAct/DAG
+- ✅ **Les hooks s'exécutent sur toutes les surfaces d'exécution** : le chemin principal de conversation (Portal, API, DAG), les sous-agents délégués (`CallAgentTool`) et les nœuds `AGENT` des workflows. Les exécutions du centre d'évaluation contournent intentionnellement les hooks (une évaluation automatisée ne doit pas être bloquée par une approbation humaine).
 
-  A delegated agent does not inherit its caller's registry — it builds **its own** from its own `model_config_json`. Because the confirmation gate is auto-attached to every agent, rebuilding is a superset of inheriting: the delegate gets the gate *plus* whatever it declares for itself, and the gate resolves the delegate's `require_confirmation_for_all` rather than its caller's. Both surfaces fail **closed**: an agent whose hooks cannot be built is not run.
-- ❌ `AuditLogHook`, `ReadOnlyGuard`, `ResultTruncateHook`, `ConnectorRateLimitHook` (not planned)
-- ❌ User-defined YAML hook declarations (not planned)
+  Un agent délégué n'hérite pas du registre de son appelant : il construit le sien à partir de son propre `model_config_json`. Comme le mécanisme de confirmation est automatiquement attaché à chaque agent, cette reconstruction est un surensemble de l'héritage : l'agent délégué reçoit le mécanisme de confirmation, ainsi que les hooks qu'il déclare lui-même, et ce mécanisme utilise la valeur `require_confirmation_for_all` de l'agent délégué, et non celle de son appelant. Les deux surfaces échouent de manière sécurisée : un agent dont les hooks ne peuvent pas être construits n'est pas exécuté.
+- ❌ `AuditLogHook`, `ReadOnlyGuard`, `ResultTruncateHook`, `ConnectorRateLimitHook` (non prévus)
+- ❌ Déclarations de hooks YAML définies par l'utilisateur (non prévues)
 
-The Hook System is a **load-bearing foundation** for production hardening. Its first user (`ApprovalGateHook`) is also a production feature in its own right, which is why the skeleton shipped early for the 2026-04-24 roadshow rather than waiting for the full hook catalog.
+Le système de hooks constitue une **fondation essentielle pour le renforcement de la sécurité en production**. Son premier utilisateur (`ApprovalGateHook`) est également une fonctionnalité de production à part entière, raison pour laquelle le squelette a été livré en avance pour le roadshow du 24/04/2026, plutôt que d'attendre le catalogue complet de hooks.

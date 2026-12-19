@@ -1,12 +1,12 @@
 ---
-title: "Feishu (Lark) Channel"
+title: "Feishu (Lark) 채널"
 icon: "comment-dots"
-description: "Wire FIM One to a Feishu app for outbound messages and interactive approval cards."
+description: "아웃바운드 메시지와 대화형 승인 카드를 위해 FIM One을 Feishu 앱에 연결합니다."
 ---
 
-A Feishu Channel gives agents in one org a single hotline into a Feishu group: outbound notifications and interactive Approve / Reject cards (via the `approval_gate` hook).
+Feishu 채널을 사용하면 하나의 조직에 속한 에이전트가 Feishu 그룹에 연결되는 단일 핫라인을 이용할 수 있습니다. 아웃바운드 알림과 대화형 승인/거부 카드(`approval_gate` 훅)를 제공합니다.
 
-This guide walks through the end-to-end setup. It assumes FIM One is reachable at a stable HTTPS origin — call this `API_BASE_URL` (e.g. `https://one.yourdomain.com`).
+이 가이드에서는 처음부터 끝까지 설정하는 방법을 설명합니다. FIM One이 안정적인 HTTPS 오리진에서 연결 가능하다고 가정합니다. 이를 `API_BASE_URL`이라고 하며, 예를 들어 `https://one.yourdomain.com`과 같습니다.
 
 ## 1. Feishu 앱 생성
 
@@ -30,37 +30,37 @@ App Secret을 비밀번호처럼 취급하세요. FIM One은 저장 시 암호�
 | `im:chat:readonly` | 그룹 검색을 위한 최소 읽기 액세스 |
 | `im:resource` | (선택사항) 카드에 표시된 이미지/파일 업로드 |
 
-## 3. Enable event subscriptions (leave the Request URL blank for now)
+## 3. 이벤트 구독 활성화(지금은 Request URL을 비워 둠)
 
-Open **Event Subscriptions**, but **don't fill in the Request URL yet** — you get it from FIM One in step 5.
+**이벤트 구독**을 열되, **지금은 Request URL을 입력하지 마세요** — 5단계에서 FIM One을 통해 가져옵니다.
 
-Subscribe the following events:
+다음 이벤트를 구독하세요.
 
-- `card.action.trigger` — Approve / Reject button clicks
+- `card.action.trigger` — 승인 / 거부 버튼 클릭
 
-Under the same page, set an **Encrypt Key** (required: FIM One rejects a Feishu channel without one, and uses it to verify and decrypt callbacks) and optionally a **Verification Token**.
+같은 페이지에서 **암호화 키**를 설정하세요(필수: FIM One은 암호화 키가 없는 Feishu 채널을 거부하며, 이를 사용해 콜백을 확인하고 복호화합니다). **검증 토큰**은 선택적으로 설정할 수 있습니다.
 
-## 4. Add the Channel in FIM One
+## 4. FIM One에서 채널 추가
 
-1. Sign in as an **Org Owner** or **Admin**.
-2. Go to **Organization Settings → Channels → New Channel**.
-3. Pick **Feishu** as the type, then fill in:
+1. **조직 소유자** 또는 **관리자**로 로그인합니다.
+2. **조직 설정 → 채널 → 새 채널**로 이동합니다.
+3. 유형으로 **Feishu**를 선택한 다음 다음 정보를 입력합니다.
 
-   | Field | Source |
+   | 필드 | 출처 |
    |---|---|
-   | **Name** | Any internal label (e.g. `Ops team Feishu`) |
-   | **App ID** | From step 1 (`cli_xxxxxxxxxxxxxxxx`) |
-   | **App Secret** | From step 1 |
-   | **Verification Token** | (Optional) From step 3 |
-   | **Encrypt Key** | Required. From step 3 |
+   | **이름** | 임의의 내부 레이블(예: `Ops team Feishu`) |
+   | **App ID** | 1단계에서 확인한 값(`cli_xxxxxxxxxxxxxxxx`) |
+   | **App Secret** | 1단계에서 확인한 값 |
+   | **Verification Token** | (선택 사항) 3단계에서 확인한 값 |
+   | **Encrypt Key** | 필수 항목. 3단계에서 확인한 값 |
 
-4. Click **Browse chats** — FIM One calls Feishu with your credentials and lists every group the bot is currently a member of.
+4. **채팅 탐색**을 클릭합니다. FIM One이 입력한 자격 증명으로 Feishu를 호출하고, 현재 봇이 멤버로 포함된 모든 그룹을 표시합니다.
 
 <Tip>
-If the list is empty, the bot hasn't been added to any group yet. Open Feishu, add the bot to the target group, then reopen the picker.
+목록이 비어 있다면 아직 봇이 어떤 그룹에도 추가되지 않은 것입니다. Feishu를 열고 대상 그룹에 봇을 추가한 다음 선택기를 다시 엽니다.
 </Tip>
 
-5. Pick the group chat you want to route to, click **Save**.
+5. 라우팅할 그룹 채팅을 선택하고 **저장**을 클릭합니다.
 
 ## 5. Feishu에 콜백 URL 등록
 
@@ -82,15 +82,15 @@ FIM One 채널 상세 패널로 돌아가서 **Send test message**를 클릭합�
 - **Silent failure** — 봇이 실제로 그룹에 있는지(4단계 선택기) 확인하고 채널 행의 `is_active`가 true인지 확인합니다.
 - **5단계에서 검증 실패** — `API_BASE_URL`이 HTTPS이고 공개적으로 접근 가능한지 확인합니다. Feishu는 비-HTTPS 요청 URL을 거부합니다.
 
-## 7. Wire up an agent (optional — approvals)
+## 7. 에이전트 연결(선택 사항 — 승인)
 
-To gate tool calls behind group approval:
+그룹 승인을 통해 도구 호출을 게이트하려면 다음을 수행합니다.
 
-1. On the tool / connector action, flip **Requires confirmation** on.
-2. In the agent editor's **Approval** section, pick this channel as the **Approval channel** and set the mode to **Auto** or **Channel only**. The gate is attached to every agent automatically; no hook configuration is needed.
-3. Set the **Approver scope** (initiator, agent owner, or any org member). Approvers must have linked their Feishu account to their FIM One user, otherwise their click is ignored.
+1. 도구 또는 연결기 작업에서 **확인 필요**를 켭니다.
+2. 에이전트 편집기의 **승인** 섹션에서 이 채널을 **승인 채널**로 선택하고 모드를 **자동** 또는 **채널만**으로 설정합니다. 게이트는 모든 에이전트에 자동으로 연결되므로 별도의 훅 구성이 필요하지 않습니다.
+3. **승인자 범위**(시작자, 에이전트 소유자 또는 모든 조직 구성원)를 설정합니다. 승인자는 자신의 Feishu 계정을 FIM One 사용자에 연결해야 하며, 그렇지 않으면 클릭이 무시됩니다.
 
-When the agent tries to run a gated tool, an interactive card posts to the group with **Approve** / **Reject**. The tool waits (SSE stream pauses) until a permitted approver taps one; the verdict streams back and the agent either completes or aborts.
+에이전트가 게이트된 도구를 실행하려고 하면 대화형 카드가 그룹에 게시되며 **승인** / **거부** 옵션이 표시됩니다. 허용된 승인자가 옵션을 누를 때까지 도구는 대기하고(SSE 스트림 일시 중지), 결정 결과가 스트림으로 반환된 후 에이전트가 실행을 완료하거나 중단합니다.
 
 ## 문제 해결
 
@@ -137,6 +137,6 @@ Feishu 데스크톱 또는 모바일 클라이언트에서 그룹을 열고 → 
 
 웹훅은 이제 첫 번째 결정에서 대체 카드를 반환합니다 — 버튼이 제거되고 카드 헤더가 녹색(승인됨) 또는 빨간색(거부됨)으로 바뀝니다. 첫 번째 클릭 후에도 클릭 가능한 버튼이 보이면 Feishu 클라이언트가 캐시된 복사본을 표시하고 있을 수 있습니다. 채팅을 다시 열면 결정된 카드가 렌더링됩니다.
 
-### One org, two Feishu channels
+### 조직 하나, 두 개의 Feishu 채널
 
-An approval goes to the channel chosen as the agent's **Approval channel**, and to no other. Several Feishu channels in one org (staging and production groups, say) coexist; bind each agent to the one it should use. A click counts only on the channel that delivered the card.
+승인 요청은 에이전트의 **승인 채널**로 선택된 채널에만 전송되며, 다른 채널에는 전송되지 않습니다. 하나의 조직에 여러 Feishu 채널(예: 스테이징 및 프로덕션 그룹)이 함께 존재할 수 있으므로, 각 에이전트를 사용해야 하는 채널에 연결하세요. 클릭은 카드를 전달한 채널에서만 집계됩니다.

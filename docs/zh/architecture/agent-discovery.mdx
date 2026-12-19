@@ -4,27 +4,29 @@ icon: "magnifying-glass"
 description: "FIM One 如何发现和组装资源 — 智能体约束和全局自动发现的双模式架构。"
 ---
 
-## The two modes
+重要提示：<!--CODE_BLOCK_N--> 占位符代表预先提取的代码块。请原样保留每个占位符。不要翻译、修改或删除它们。
 
-Every chat request in FIM One starts with a question: **is an Agent selected?** The answer determines how resources — Connectors, Knowledge Bases, Skills, and MCP servers — are discovered and assembled into the tool set the LLM can use.
+## 两种模式
 
-**Agent-Constrained Mode** activates when the user picks a specific Agent. The system loads only the resources that Agent has been explicitly configured with:
+FIM One 中的每个聊天请求都从一个问题开始：**是否选择了智能体？** 这个问题的答案决定了如何发现和组装资源——连接器、知识库、技能和 MCP 服务器——并将其纳入 LLM 可使用的工具集。
 
-- **Connectors**: only the Agent's bound `connector_ids` are loaded as tools.
-- **Knowledge Bases**: only the Agent's bound `kb_ids` are injected as retrieval tools.
-- **Skills**: globally available when the Skills module is enabled (it is off by default) — all active Skills visible to the user are injected, because Skills are organizational SOPs, not Agent-specific knowledge. (See [Skills as Global SOPs](#skills-as-global-sops) below.)
-- **MCP Servers**: only the Agent's bound `mcp_server_ids` are loaded; an Agent with none bound gets no MCP tools.
-- **Instructions**: the Agent's `instructions` field defines the persona and behavioral guidelines injected into the system prompt.
+**智能体约束模式**在用户选择特定智能体时激活。系统只加载该智能体明确配置的资源：
 
-**Global Auto-Discovery Mode** activates when no Agent is selected (e.g., a new chat). The system auto-discovers everything accessible to the user:
+- **连接器**：仅加载智能体绑定的 `connector_ids` 作为工具。
+- **知识库**：仅将智能体绑定的 `kb_ids` 注入为检索工具。
+- **技能**：启用 Skills 模块后全局可用（默认关闭）——注入用户可见的所有活跃技能，因为技能是组织级 SOP，而不是特定于智能体的知识。（请参阅下方的[技能作为全局 SOP](#skills-as-global-sops)。）
+- **MCP 服务器**：仅加载智能体绑定的 `mcp_server_ids`；未绑定任何 MCP 服务器的智能体不会获得 MCP 工具。
+- **指令**：智能体的 `instructions` 字段定义注入系统提示词中的角色和行为准则。
 
-- **Connectors**: all Connectors visible to the user (own + subscribed from an organization or the Market) are loaded.
-- **Knowledge Bases**: the user's own KBs are available for retrieval via `kb_retrieve` (knowledge bases cannot be shared).
-- **Skills**: all active Skills visible to the user are injected as SOP stubs.
-- **MCP Servers**: all active servers visible to the user.
-- **Instructions**: a generic assistant persona is used.
+**全局自动发现模式**在未选择智能体时激活（例如新聊天）。系统会自动发现用户可访问的所有内容：
 
-The branching happens inside `_resolve_tools()`, which is called on every chat request:
+- **连接器**：加载用户可见的所有连接器（自有连接器，以及从组织或市场订阅的连接器）。
+- **知识库**：用户自己的知识库可通过 `kb_retrieve` 用于检索（知识库无法共享）。
+- **技能**：将用户可见的所有活跃技能作为 SOP 存根注入。
+- **MCP 服务器**：用户可见的所有活跃服务器。
+- **指令**：使用通用助手角色。
+
+分支逻辑位于 `_resolve_tools()` 中，该函数会在每个聊天请求中调用：
 
 ```mermaid
 flowchart TD
@@ -40,36 +42,36 @@ flowchart TD
     TR --> EE["Execution Engine<br/>(ReAct or DAG)"]
 ```
 
-The practical effect: users can start chatting immediately without configuring an Agent. The system discovers available resources and exposes them as tools. Selecting an Agent narrows the scope — it does not unlock new capabilities, it focuses existing ones.
+实际效果是：用户无需配置智能体即可立即开始聊天。系统会发现可用资源，并将其作为工具提供。选择智能体会缩小范围——它不会解锁新的能力，而是聚焦于现有能力。
 
-### What each mode discovers
+### 每种模式发现的内容
 
-The two modes differ in **scope**, not in kind. Both produce a `ToolRegistry` — they just fill it differently.
+两种模式的差异在于**范围**，而不是类型。两者都会生成一个 `ToolRegistry`，只是填充方式不同。
 
-**Auto-Discovery Mode (no Agent selected):**
+**自动发现模式（未选择智能体）：**
 
-| Resource | Discovery | Tool Form |
+| 资源 | 发现方式 | 工具形式 |
 |---|---|---|
-| Connectors (API) | `resolve_visibility()` — all visible to user | `ConnectorMetaTool` (progressive) |
-| Connectors (DB) | `resolve_visibility()` — all visible to user | `DatabaseMetaTool` (progressive) |
-| Knowledge Bases | The user's own KBs | `kb_retrieve` |
-| Skills | `resolve_visibility()` — all active | `read_skill` (progressive stubs) |
-| MCP Servers | `resolve_visibility()` — all user-visible | `MCPServerMetaTool` (progressive) |
-| Agents | `resolve_visibility()` — all active, non-builder | `call_agent` (delegation catalog) |
-| Built-in Tools | `discover_builtin_tools()` — full set | No category filter applied |
+| 连接器（API） | `resolve_visibility()` —— 用户可见的全部连接器 | `ConnectorMetaTool`（渐进式） |
+| 连接器（数据库） | `resolve_visibility()` —— 用户可见的全部连接器 | `DatabaseMetaTool`（渐进式） |
+| 知识库 | 用户自己的知识库 | `kb_retrieve` |
+| 技能 | `resolve_visibility()` —— 全部处于活动状态的技能 | `read_skill`（渐进式存根） |
+| MCP 服务器 | `resolve_visibility()` —— 用户可见的全部服务器 | `MCPServerMetaTool`（渐进式） |
+| 智能体 | `resolve_visibility()` —— 全部处于活动状态且非构建器的智能体 | `call_agent`（委派目录） |
+| 内置工具 | `discover_builtin_tools()` —— 完整工具集 | 不应用类别筛选 |
 
-**Agent-Constrained Mode (Agent selected):**
+**智能体约束模式（已选择智能体）：**
 
-| Resource | Discovery | Tool Form |
+| 资源 | 发现方式 | 工具形式 |
 |---|---|---|
-| Connectors | Only `agent.connector_ids` | `ConnectorMetaTool` or legacy per-action |
-| Knowledge Bases | Only `agent.kb_ids` | `GroundedRetrieveTool` / `KBRetrieveTool` |
-| Skills | Global — **not constrained by Agent** | `read_skill` |
-| MCP Servers | Only `agent.mcp_server_ids` | `MCPServerMetaTool` (progressive) |
-| Agent Delegation | Not available — agents are specialized | _(disabled)_ |
-| Built-in Tools | `agent.tool_categories` filter | Subset by category |
+| 连接器 | 仅限 `agent.connector_ids` | `ConnectorMetaTool` 或按操作划分的旧版工具 |
+| 知识库 | 仅限 `agent.kb_ids` | `GroundedRetrieveTool` / `KBRetrieveTool` |
+| 技能 | 全局范围——**不受智能体约束** | `read_skill` |
+| MCP 服务器 | 仅限 `agent.mcp_server_ids` | `MCPServerMetaTool`（渐进式） |
+| 智能体委派 | 不可用——智能体是专用的 | _（已禁用）_ |
+| 内置工具 | `agent.tool_categories` 筛选 | 按类别筛选的子集 |
 
-The key asymmetry: Connectors, Knowledge Bases and MCP Servers are scoped by the Agent, but Skills remain global in both modes. `CallAgentTool` (agent delegation) is only available in Auto-Discovery mode — it is **not** registered when a specific Agent is selected. This is a security measure: a marketplace agent could otherwise use `call_agent` to invoke other agents and access their private prompts. Skills are organizational rules (everyone follows the same SOPs), while Connectors and KBs are capability bindings (different agents connect to different systems).
+关键的不对称之处在于：连接器、知识库和 MCP 服务器受智能体范围限制，但技能在两种模式下都保持全局可用。`CallAgentTool`（智能体委派）仅在自动发现模式下可用——选择特定智能体时不会注册该工具。这是一项安全措施：否则，市场中的智能体可能会使用 `call_agent` 调用其他智能体，并访问它们的私有提示词。技能属于组织规则（所有人都遵循相同的 SOP），而连接器和知识库属于能力绑定（不同的智能体连接到不同的系统）。
 
 ## 一切皆工具
 
@@ -106,13 +108,13 @@ The key asymmetry: Connectors, Knowledge Bases and MCP Servers are scoped by the
 
 技能支持两种注入模式 -- **渐进式**（默认）和**内联式** -- 由 `SKILL_TOOL_MODE` 或智能体的 `model_config_json.skill_tool_mode` 控制。在渐进式模式下，系统提示中仅显示紧凑的存根；LLM 按需调用 `read_skill(name)` 来加载完整内容。这是 FIM One 更广泛的[渐进式披露](/architecture/progressive-disclosure)架构的一部分，该架构可最小化所有资源类型的上下文消耗。
 
-## Agent as persona, not container
+## 智能体是角色，而非容器
 
-FIM One's architecture reflects a deliberate shift from an Agent-centric model to a Resource-centric model.
+FIM One 的架构体现了从以智能体为中心的模型转向以资源为中心的模型这一有意的转变。
 
-**Previous model:** the Agent was a container that gated access to all resources. No Agent selected meant no Connectors, no Skills, no specialized KB. The Agent was the mandatory entry point for any capability.
+**旧模型：** 智能体是一个控制所有资源访问权限的容器。未选择智能体意味着没有连接器、没有技能，也没有专用知识库。智能体是使用任何功能时的必经入口。
 
-**Current model:** the Agent is a persona — a set of instructions and behavioral guidelines — combined with an optional resource constraint. Resources exist independently of Agents. Selecting an Agent narrows the scope; not selecting one opens it fully.
+**当前模型：** 智能体是一种角色——由指令和行为准则组成，并结合可选的资源约束。资源独立于智能体存在。选择智能体会缩小范围；不选择智能体则会完全开放范围。
 
 ```mermaid
 flowchart LR
@@ -134,27 +136,27 @@ flowchart LR
     end
 ```
 
-This means:
+这意味着：
 
-- **Users can start chatting immediately** without configuring an Agent.
-- **The system auto-discovers available resources** and exposes them as tools.
-- **Agents become lightweight personas** that can be created quickly — just write instructions and optionally bind specific Connectors and KBs.
-- **Resource management is decoupled** from Agent management. Publishing a Connector to an organization makes it available to every member who subscribes to it — in auto-discovery mode, in Agent binding dropdowns, and in agent delegation resolution.
+- **用户无需配置智能体即可立即开始聊天。**
+- **系统会自动发现可用资源，并将其公开为工具。**
+- **智能体成为轻量级角色，可以快速创建——只需编写指令，并可选择绑定特定的连接器和知识库。**
+- **资源管理与智能体管理相互解耦。** 将连接器发布到组织后，所有订阅该连接器的成员都可以使用它——无论是在自动发现模式下、智能体绑定下拉菜单中，还是在智能体委派解析中。
 
 ## 智能体委派
 
 FIM One 支持通过 `CallAgentTool` 将任务委派给专家智能体 — 但仅在**自动模式**下（未选择智能体）。当用户选择特定智能体时，委派被禁用，该智能体专注于其自身工具。
 
-### Two modes: Auto vs Agent-selected
+### 两种模式：自动模式与智能体选择模式
 
-| Aspect | Auto Mode (no agent selected) | Agent-Selected Mode |
+| 方面 | 自动模式（未选择智能体） | 智能体选择模式 |
 |---|---|---|
-| `call_agent` | Enabled — delegates to any visible agent | **Disabled** — not registered |
-| Tool scope | All visible Connectors, KB, Skills, MCP | Only the Agent's bound resources + global Skills |
-| Orchestration | System LLM dynamically picks the best agent per iteration | Agent uses its own tools directly |
-| Use case | General queries, cross-domain tasks | Focused specialist tasks |
+| `call_agent` | 已启用——委托给任意可见的智能体 | **已禁用**——未注册 |
+| 工具范围 | 所有可见的连接器、KB、技能和 MCP | 仅智能体绑定的资源和全局技能 |
+| 编排方式 | 系统LLM在每次迭代中动态选择最佳智能体 | 智能体直接使用自身的工具 |
+| 使用场景 | 通用查询、跨领域任务 | 专注型专家任务 |
 
-**Why delegation is disabled in Agent-selected mode:** Security. A marketplace agent could use `call_agent` to invoke other agents and read their private system prompts. By restricting delegation to Auto mode — where the system LLM (not any individual agent's prompt) controls the flow — private agent prompts are never exposed to untrusted agent configurations.
+**为何在智能体选择模式下禁用委托：** 出于安全考虑。市场中的智能体可能使用 `call_agent` 调用其他智能体，并读取它们的私有系统提示词。将委托限制在自动模式中——由系统LLM（而不是任何单个智能体的提示词）控制流程——可以确保私有智能体提示词不会暴露给不受信任的智能体配置。
 
 ### 自动模式作为编排层
 
@@ -164,9 +166,9 @@ FIM One 支持通过 `CallAgentTool` 将任务委派给专家智能体 — 但�
 
 在运行时，所有对用户可见的活跃非构建器智能体都被组装到一个目录中。每个智能体的名称和描述都列在 `call_agent` 工具的参数模式中，允许 LLM 根据语义选择合适的专家 — 无需硬编码路由。
 
-### Full tool inheritance
+### 完整工具继承
 
-When a delegated agent is invoked via `call_agent(agent_id, task)`, it is assembled the way a chat with that agent is: a complete `ToolRegistry` built from its own configuration — its bound Connectors, Knowledge Bases and MCP servers (connected for the duration of the call) and its built-in tool categories — together with its own approval gate. Delegated agents are full execution units, not text-only advisors. An agent that has been switched off or is no longer visible to the user when it is called is reported as unavailable instead of being run.
+通过 `call_agent(agent_id, task)` 调用委派的智能体时，系统会按照与该智能体聊天的方式组装它：使用根据自身配置构建的完整 `ToolRegistry`，其中包括其绑定的连接器、知识库和 MCP 服务器（在调用期间连接），以及其内置工具类别，同时配备其自身的审批闸门。委派的智能体是完整的执行单元，而不是只能提供文本建议的顾问。调用时，如果某个智能体已被关闭，或用户已无法再看到该智能体，系统会将其报告为不可用，而不会运行它。
 
 ### 一级委托
 
@@ -194,16 +196,16 @@ flowchart TD
     SYN --> ANS["Final Answer"]
 ```
 
-## Visibility model
+## 可见性模型
 
-All resource discovery — in both modes — is governed by a unified visibility model with two tiers:
+在两种模式下，所有资源发现都由统一的可见性模型控制，该模型包含两个层级：
 
-| Tier | Description | Example |
+| 层级 | 描述 | 示例 |
 |---|---|---|
-| **Own** | Created by the user. Always visible. | A Connector you built for your team's API |
-| **Subscribed** | Resources published to one of the user's organizations or to the Market that the user has subscribed to. Visible while the resource is still shared and approved. Org membership alone grants nothing. | A company-wide ERP Connector published by IT, or a community-built Slack Connector you installed |
+| **自有** | 由用户创建。始终可见。 | 为团队的 API 构建的连接器 |
+| **已订阅** | 发布到用户所属组织，或发布到用户已订阅的市场中的资源。只要资源仍处于共享并获审批状态，就可见。仅加入组织不会自动获得任何权限。 | 由 IT 发布的全公司 ERP 连接器，或安装的社区构建 Slack 连接器 |
 
-The `resolve_visibility()` function in `web/visibility.py` builds a SQL filter that covers both tiers in a single query:
+`web/visibility.py` 中的 `resolve_visibility()` 函数会构建一个 SQL 过滤器，在单个查询中涵盖这两个层级：
 
 ```python
 conditions = [
@@ -215,19 +217,19 @@ conditions = [
 ]
 ```
 
-This same filter is used everywhere:
+该过滤器在以下所有场景中都会使用：
 
-- Auto-discovering Connectors in no-agent mode
-- Building the Agent catalog for `CallAgentTool`
-- Loading visible Skills for system prompt injection
-- MCP server resolution
-- Agent configuration lookup (ensuring a user can only select Agents visible to them)
+- 在无智能体模式下自动发现连接器
+- 为 `CallAgentTool` 构建智能体目录
+- 加载可见技能，以注入系统提示词
+- 解析 MCP 服务器
+- 查找智能体配置（确保用户只能选择对其可见的智能体）
 
-The uniformity means that **a Connector published to an organization becomes available to its subscribers** in auto-discovery mode, in Agent binding dropdowns, and in agent delegation resolution — no special wiring required. The visibility model is the single source of truth for "what can this user access."
+这种统一性意味着，**发布到组织的连接器会对其订阅者可用**：在自动发现模式下、智能体绑定下拉菜单中，以及智能体委派解析中均可用，无需特殊接线。可见性模型是“该用户可以访问什么”的唯一事实来源。
 
-## Relationship map
+## 关系图
 
-FIM One has two parallel execution paradigms — **Chat (Agent-driven)** and **Workflow (DAG-driven)** — that share the same underlying resources but orchestrate them differently.
+FIM One 有两种并行的执行范式——**Chat（智能体驱动）** 和**Workflow（DAG 驱动）**——它们共享底层资源，但采用不同的编排方式。
 
 ```mermaid
 flowchart TD
@@ -258,25 +260,25 @@ flowchart TD
     WF_AGENT -->|"invokes"| AGENT
 ```
 
-Key takeaways from the diagram:
+图表要点：
 
-- **Agent and Workflow are parallel paradigms.** Both can use Connectors, Knowledge Bases, and MCP Servers — but through different mechanisms. Agents use them as tools in a `ToolRegistry`; Workflows use them as typed DAG nodes.
-- **Workflow can orchestrate Agents** via the `AGENT` node — a Workflow step can invoke a full Agent with its own ReAct/DAG loop. The reverse also works: an Agent can run a Workflow through the `run_workflow` tool when the Workflows module is enabled, except workflows that contain a Human Intervention step.
-- **Skills are injected into Agents only.** Skills are system prompt text — they guide Agent behavior. Workflows don't consume Skills because Workflow nodes execute deterministic logic, not LLM-guided reasoning.
-- **Shared resources, different access patterns.** A Connector can be called by an Agent (via `ConnectorToolAdapter`), by a Workflow (via `CONNECTOR` node), or by both in the same business process — e.g., a Workflow triggers an Agent that queries the same Connector the Workflow also uses in a later step.
+- **智能体和工作流是并行的范式。** 两者都可以使用连接器、知识库和 MCP 服务器，但使用的机制不同。智能体将它们作为 `ToolRegistry` 中的工具使用；工作流则将它们作为类型化的 DAG 节点使用。
+- **工作流可以编排智能体**，通过 `AGENT` 节点实现——工作流步骤可以调用完整的智能体，由该智能体运行自己的 ReAct/DAG 循环。反过来也同样可行：启用 Workflows 模块后，智能体可以通过 `run_workflow` 工具运行工作流，但包含人工干预步骤的工作流除外。
+- **技能仅注入智能体。** 技能是系统提示词文本，用于指导智能体的行为。工作流不会使用技能，因为工作流节点执行的是确定性逻辑，而不是由 LLM 引导的推理。
+- **共享资源，不同的访问模式。** 连接器可以由智能体调用（通过 `ConnectorToolAdapter`），由工作流调用（通过 `CONNECTOR` 节点），也可以在同一业务流程中同时由两者调用——例如，工作流触发一个智能体，由该智能体查询同一个连接器，而工作流还会在后续步骤中使用该连接器。
 
-## Workflow Engine — the other execution paradigm
+## 工作流引擎——另一种执行范式
 
-While this document focuses on Agent-driven chat execution, FIM One includes a full **Workflow Engine** — a visual DAG editor with 9 node types for fixed-process automation. It is an optional module, off by default.
+虽然本文重点介绍智能体驱动的聊天执行，但 FIM One 还包含完整的**工作流引擎**——一个用于固定流程自动化的可视化 DAG 编辑器，支持 9 种节点类型。这是一个可选模块，默认关闭。
 
-| Aspect | Agent (Chat) | Workflow |
+| 方面 | 智能体（聊天） | 工作流 |
 |---|---|---|
-| Orchestration | LLM decides next step dynamically | Fixed DAG defined at design time |
-| Best for | Exploratory tasks, conversations, flexible reasoning | Approval chains, scheduled ETL, multi-step automations |
-| Can call | Connectors, KB, MCP, Built-in Tools, Delegated Agents, Skills, Workflows (`run_workflow`) | Agents, Connectors, KB, MCP, LLM, Human approval |
-| Trigger | User message in chat | Manual, cron schedule, or API/webhook |
-| Nesting | One-level delegation (Auto mode → delegated Agent) | No sub-workflow nesting |
+| 编排 | LLM 动态决定下一步 | 在设计时定义固定 DAG |
+| 最适合 | 探索性任务、对话、灵活推理 | 审批链、定时 ETL、多步骤自动化 |
+| 可调用 | 连接器、知识库、MCP、内置工具、委派智能体、技能、工作流（`run_workflow`） | 智能体、连接器、知识库、MCP、LLM、人工审批 |
+| 触发方式 | 聊天中的用户消息 | 手动、cron 计划或 API/Webhook |
+| 嵌套 | 单层委派（自动模式 → 委派的智能体） | 不支持子工作流嵌套 |
 
-The two paradigms are complementary. Use Agents when the task is open-ended ("analyze this quarter's sales data and recommend actions"). Use Workflows when the process is known ("every Monday, pull new invoices from ERP, run compliance checks, and route exceptions to a human reviewer"). A Workflow can invoke an Agent for any step that needs flexible reasoning within an otherwise fixed pipeline.
+这两种范式相辅相成。当任务是开放式的（“分析本季度的销售数据并提出行动建议”）时，使用智能体。当流程已确定（“每周一从 ERP 获取新发票，执行合规检查，并将例外情况转交人工审核”）时，使用工作流。在固定的整体流程中，如果某一步需要灵活推理，工作流也可以调用智能体来完成。
 
-For details on Agent execution modes and Workflow node types, see [Execution Modes](/concepts/execution-modes).
+有关智能体执行模式和工作流节点类型的详细信息，请参阅[执行模式](/concepts/execution-modes)。

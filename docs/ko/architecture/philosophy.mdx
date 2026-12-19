@@ -16,42 +16,42 @@ AI 에이전트 생태계는 두 진영으로 나뉘었고, 둘 다 쉬운 길�
 
 오늘날 LLM 작업 분해 정확도는 비자명한 목표에 대해 약 70-80% 수준이다. 이것이 90% 이상에 도달하면, 동적 계획의 "최적 지점"이 극적으로 확장된다 -- 어제는 너무 복잡했던 문제들이 내일은 해결 가능해진다. FIM One의 DAG 프레임워크는 배관을 다시 작성하지 않고도 그 확장되는 가치를 포착하도록 설계되었다.
 
-## Will ReAct and DAG planning become obsolete?
+## ReAct와 DAG 계획 수립은 구식이 될까요?
 
-ReAct will not disappear -- it will sink into the model. Consider the analogy: you do not hand-write TCP handshakes, but TCP did not go away; it got absorbed into the operating system. When models are strong enough, the think-act-observe loop becomes implicit behavior inside the model, not explicit framework code. This is already happening: Claude Code is essentially a ReAct agent where the loop is driven by the model itself, not by an external harness.
+ReAct가 사라지지는 않을 것입니다. 대신 모델 내부로 흡수될 것입니다. 비유하자면, TCP 핸드셰이크를 직접 작성하지 않는다고 해서 TCP가 사라진 것은 아닙니다. TCP는 운영 체제에 흡수되었습니다. 모델이 충분히 강력해지면 생각-행동-관찰 루프는 명시적인 프레임워크 코드가 아니라 모델 내부의 암묵적인 동작이 됩니다. 이미 이런 변화는 일어나고 있습니다. Claude Code는 본질적으로 ReAct 에이전트이지만, 루프가 외부 하네스가 아니라 모델 자체에 의해 구동됩니다.
 
-DAG planning's lasting value is not "helping dumb models decompose tasks" -- it is **concurrent scheduling**. Even with infinitely capable models, physics imposes latency: a serial chain of 10 LLM calls takes 10x longer than 3 parallel waves. DAG is an engineering problem (how to run things fast and reliably), not an intelligence problem (how to decide what to run). Retry logic, cost control, timeout management, observability -- these do not go away when models get smarter.
+DAG 계획 수립의 지속적인 가치는 "성능이 낮은 모델이 작업을 분해하도록 돕는 것"이 아니라 **동시성 스케줄링**에 있습니다. 무한히 뛰어난 모델이 있더라도 물리 법칙에 따른 지연 시간은 존재합니다. LLM 호출 10개를 직렬로 연결하면 3개의 병렬 웨이브로 실행하는 것보다 10배 더 오래 걸립니다. DAG는 엔지니어링 문제(작업을 빠르고 안정적으로 실행하는 방법)이지, 지능의 문제(무엇을 실행할지 결정하는 방법)가 아닙니다. 재시도 로직, 비용 제어, 타임아웃 관리, 관측 가능성은 모델이 더 똑똑해진다고 사라지지 않습니다.
 
-The endgame: **models own the "what" (planning intelligence internalizes into the model), frameworks own the "how" (concurrency, retry, monitoring, cost governance)**. A framework's lasting value is not intelligence -- it is governance.
+최종적으로는 **모델이 "무엇"(계획 수립 능력은 모델 내부에 내재화됨)을 담당하고, 프레임워크가 "어떻게"(동시성, 재시도, 모니터링, 비용 거버넌스)를 담당하게 됩니다**. 프레임워크의 지속적인 가치는 지능이 아니라 거버넌스에 있습니다.
 
-This is the sentence the rest of FIM One is downstream of. Once the model owns the "what," durable value moves to governing the "how" -- and the highest-value "how" in any enterprise is *reach* into the systems that refuse to talk to each other. The integration layer is one inferential step from here, and the history shows it: the project began as a DAG orchestration framework (`fim-agent`) and became a connector platform within a single week -- not through a rewrite, but because this bet already required it.
+이것이 FIM One의 나머지 모든 부분이 파생되는 문장입니다. 모델이 "무엇"을 담당하게 되면, 지속 가능한 가치는 "어떻게"를 관리하는 쪽으로 이동합니다. 그리고 모든 엔터프라이즈에서 가장 가치 있는 "어떻게"는 서로 통신하기를 거부하는 시스템에 대한 *접근 범위*입니다. 통합 계층은 여기서 한 단계 추론하면 도출되며, 역사도 이를 보여 줍니다. 프로젝트는 DAG 오케스트레이션 프레임워크(`fim-agent`)로 시작했지만 불과 일주일 만에 커넥터 플랫폼이 되었습니다. 전면 재작성해서가 아니라, 이 선택 자체가 이미 커넥터 플랫폼을 필요로 했기 때문입니다.
 
-## Why not mirror Dify's workflow editor
+## Dify의 워크플로 편집기를 그대로 미러링하지 않는 이유
 
-A natural question: if DAG covers the flexible case, shouldn't we also build a static workflow editor for the deterministic case?
+자연스럽게 떠오르는 질문이 있습니다. DAG가 유연한 경우를 지원한다면, 결정론적 경우를 위한 정적 워크플로 편집기도 구축해야 하지 않을까요?
 
-Not as the core. FIM One does ship a visual Workflow editor (9 node types, cron and API triggers), but as an optional module that is off by default. The reasoning for keeping it secondary:
+핵심 기능으로는 그렇지 않습니다. FIM One은 시각적 Workflow 편집기(9가지 노드 유형, cron 및 API 트리거)를 제공하지만, 기본적으로 비활성화된 선택적 모듈입니다. 이를 부차적인 기능으로 유지하는 이유는 다음과 같습니다.
 
-1. **The workflows already exist elsewhere.** Government and enterprise clients' fixed processes live in their OA, ERP, and legacy systems. They don't want to rebuild those flows in yet another platform -- they want AI that can connect to the systems where those flows already run. The Connector Platform (v0.6) solves this directly.
+1. **워크플로는 이미 다른 곳에 존재합니다.** 정부 및 엔터프라이즈 고객의 고정 프로세스는 OA, ERP, 레거시 시스템에 이미 구축되어 있습니다. 이들은 또 다른 플랫폼에서 해당 플로우를 다시 구축하기를 원하는 것이 아니라, 이미 플로우가 실행되고 있는 시스템에 연결할 수 있는 AI를 원합니다. Connector Platform(v0.6)이 바로 이 문제를 해결합니다.
 
-2. **Existing capabilities compose into fixed pipelines.** Scheduled Jobs (v1.0) trigger a DAG agent with a fixed prompt; the DAG dynamically plans the steps; Connectors (v0.6) connect to the target systems. The combination is equivalent to a static pipeline -- but more flexible, because the LLM can adjust its plan based on the data it encounters. No separate pipeline DSL needed.
+2. **기존 기능을 조합하면 고정 파이프라인을 구성할 수 있습니다.** Scheduled Jobs(v1.0)가 고정된 프롬프트로 DAG 에이전트를 트리거하고, DAG가 단계를 동적으로 계획하며, Connectors(v0.6)가 대상 시스템에 연결합니다. 이 조합은 정적 파이프라인과 동일한 역할을 하지만, LLM이 마주치는 데이터를 바탕으로 계획을 조정할 수 있으므로 더 유연합니다. 별도의 파이프라인 DSL은 필요하지 않습니다.
 
-3. **Investment mismatch.** A production-quality visual workflow editor (canvas, node types, variable passing, debug/replay) is months of dedicated effort. The result would be a low-fidelity copy of what Dify's 120K-star community already maintains. That effort is better spent on the Connector architecture -- a capability no competitor offers.
+3. **투자 대비 효과가 맞지 않습니다.** 프로덕션 품질의 시각적 워크플로 편집기(캔버스, 노드 유형, 변수 전달, 디버그/재생)를 구축하려면 수개월의 전담 작업이 필요합니다. 그 결과는 Dify의 12만 스타 커뮤니티가 이미 유지 관리하는 제품을 낮은 완성도로 복제한 것에 불과할 것입니다. 이러한 노력은 경쟁사가 제공하지 않는 기능인 Connector 아키텍처에 투입하는 편이 더 낫습니다.
 
-The strategic bet: **don't compete on workflow visualization; compete on being the agent platform where systems meet AI**. Let Dify own "build AI workflows visually." FIM One owns "the all-in-one agent platform for Global × China enterprises."
+전략적 선택은 다음과 같습니다. **워크플로 시각화로 경쟁하지 말고, 시스템과 AI가 만나는 에이전트 플랫폼이 되는 것으로 경쟁합니다.** Dify가 “AI 워크플로를 시각적으로 구축하는 것”을 담당하게 두고, FIM One은 “Global × China 엔터프라이즈를 위한 올인원 에이전트 플랫폼”을 담당합니다.
 
-## Where FIM One stands
+## FIM One의 현재 위치
 
-FIM One is not an "AGI task scheduler" and not primarily a static workflow engine. It occupies the middle ground: planning capability with constraints, concurrency with observability.
+FIM One은 "AGI 작업 스케줄러"가 아니며, 정적인 워크플로 엔진을 주된 목적으로 하지도 않습니다. FIM One은 그 중간 지점에 있습니다. 제약 조건을 갖춘 계획 수립 능력과 관찰 가능성을 갖춘 동시성입니다.
 
-- Compared to **Dify**: more flexible -- runtime DAG generation vs. design-time flowcharts. You do not need to anticipate every execution path in advance. Does not compete on visual workflow editing; competes on legacy system integration.
-- Compared to **AutoGPT**: more controlled -- bounded iterations, re-planning limits, with human confirmation gates. Autonomy within guardrails.
+- **Dify**와 비교하면 더 유연합니다. 설계 시점의 플로차트가 아니라 런타임 DAG 생성 방식을 사용합니다. 모든 실행 경로를 사전에 예측할 필요가 없습니다. 시각적 워크플로 편집으로 경쟁하는 것이 아니라 레거시 시스템 통합으로 경쟁합니다.
+- **AutoGPT**와 비교하면 더 제어된 방식입니다. 반복 횟수와 재계획을 제한하고, 사람의 확인 게이트를 제공합니다. 가드레일 내에서 자율성을 발휘합니다.
 
-The strategy is straightforward: build the orchestration framework now, and let improving models fill it with capability over time.
+전략은 간단합니다. 지금 오케스트레이션 프레임워크를 구축하고, 시간이 지남에 따라 발전하는 모델이 이 프레임워크에 기능을 채워 나가도록 하는 것입니다.
 
-## Where FIM One Sits: Planning x Execution Spectrum
+## FIM One의 위치: 계획 x 실행 스펙트럼
 
-The AI execution landscape can be mapped on two axes -- how plans are created (static vs dynamic) and how they are executed (rigid vs adaptive):
+AI 실행 환경은 두 가지 축으로 매핑할 수 있습니다. 계획이 생성되는 방식(정적 vs 동적)과 계획이 실행되는 방식(경직됨 vs 적응형)입니다.
 
 ```mermaid
 quadrantChart
@@ -75,30 +75,30 @@ quadrantChart
     classDef highlight color: #0066FF, radius: 12, stroke-color: #0052CC, stroke-width: 2px
 ```
 
-**Why Dify/n8n are Static Planning + Static Execution**: The DAG is drawn by a human on a visual canvas at design time. Each node executes a fixed operation (an LLM call with a fixed prompt, an HTTP request, a code block). There is no runtime replanning -- if a step fails, the workflow fails or follows a pre-wired error branch. This is structurally the same as BPM, just with AI nodes in the graph.
+**Dify/n8n이 정적 계획 + 정적 실행인 이유**: DAG는 설계 시점에 사람이 시각적 캔버스에서 그립니다. 각 노드는 고정된 작업(고정된 프롬프트를 사용하는 LLM 호출, HTTP 요청, 코드 블록)을 실행합니다. 런타임에 계획을 다시 수립하지 않으므로 단계가 실패하면 워크플로가 실패하거나 미리 연결된 오류 분기를 따릅니다. 이는 그래프에 AI 노드를 추가한 BPM과 구조적으로 동일합니다.
 
-**FIM One's position: Dynamic Planning + Dynamic Execution**
+**FIM One의 위치: 동적 계획 + 동적 실행**
 
-- **DAG topology is generated by LLM at runtime** (dynamic planning) -- no human designs the graph
-- **Each DAG node runs a full ReAct loop** (dynamic execution) -- nodes reason, use tools, and adapt
-- **Re-planning mechanism** (execute → analyze → re-plan if unsatisfied)
-- But bounded: max 3 rounds in total (the first plan plus 2 re-plans), token budgets, human confirmation gates
+- **DAG 토폴로지는 런타임에 LLM이 생성합니다**(동적 계획) -- 사람이 그래프를 설계하지 않습니다.
+- **각 DAG 노드는 완전한 ReAct 루프를 실행합니다**(동적 실행) -- 노드가 추론하고, 도구를 사용하며, 상황에 맞게 조정합니다.
+- **재계획 메커니즘**(실행 → 분석 → 만족스럽지 않으면 재계획)
+- 하지만 제한이 있습니다. 총 최대 3라운드(첫 번째 계획과 2회의 재계획), token 예산, 사람의 확인 게이트가 적용됩니다.
 
-This places FIM One in the same quadrant as AutoGPT, but with engineering constraints that prevent runaway behavior. More flexible than BPM/Dify, more controlled than AutoGPT.
+이를 통해 FIM One은 AutoGPT와 같은 사분면에 위치하지만, 제어되지 않는 동작을 방지하는 엔지니어링 제약을 갖춥니다. BPM/Dify보다 유연하고 AutoGPT보다 통제된 방식입니다.
 
-## Concept Glossary
+## 개념 용어집
 
-For readers unfamiliar with the terminology used in this document:
+이 문서에서 사용되는 용어에 익숙하지 않은 독자를 위한 설명입니다.
 
-| Term | One-line explanation | Relation to FIM One |
+| 용어 | 한 줄 설명 | FIM One과의 관계 |
 |------|---------------------|----------------------|
-| **BPM** (Business Process Management) | Processes fully fixed at design time, executed rigidly. Camunda, Activiti. | FIM One is **not** BPM. Fixed processes are covered by the optional Workflow module, not the core. |
-| **FSM** (Finite State Machine) | System is in exactly one state at any time; events trigger transitions. Supports loops (reject → resubmit). | Target systems (ERP, contract systems) use FSM internally. FIM One **doesn't need** its own FSM -- it calls the target system's API. |
-| **ACM** (Adaptive Case Management) | Skeleton static, branches dynamic. Main flow pre-defined, each node adapts at runtime. | FIM One's DAG + ReAct naturally falls in this quadrant. |
-| **HTN** (Hierarchical Task Network) | Recursive task decomposition: high-level → subtasks → atomic operations. | DAG re-planning covers most scenarios; full HTN not needed yet. |
-| **iPaaS** (Integration Platform as a Service) | Cloud integration platform connecting multiple SaaS/on-prem systems. MuleSoft, Zapier. | FIM One's integration layer is like **AI-native iPaaS** -- natural language drives cross-system integration. |
-| **MDM** (Master Data Management) | Deduplicates and unifies entity records across systems into a "golden record." Reltio, Informatica, Tamr. | FIM One **connects to** MDM systems; it does not replicate entity resolution. |
-| **Context Layer / System of Context** | Unified entity + relationship graph that gives AI agents trusted business context. Term popularized by Reltio (2026). | FIM One delegates this to upstream MDM/data platforms. Skills provide lightweight aggregation for common cases. |
+| **BPM** (Business Process Management) | 설계 시점에 프로세스를 완전히 고정하고, 이를 엄격하게 실행합니다. Camunda, Activiti가 이에 해당합니다. | FIM One은 **BPM이 아닙니다**. 고정된 프로세스는 코어가 아닌 선택적 Workflow 모듈에서 지원합니다. |
+| **FSM** (Finite State Machine) | 시스템은 언제나 정확히 하나의 상태에 있으며, 이벤트가 상태 전환을 트리거합니다. 루프도 지원합니다(거부 → 재제출). | 대상 시스템(ERP, 계약 시스템)은 내부적으로 FSM을 사용합니다. FIM One에 자체 FSM이 **필요하지는 않습니다**. 대상 시스템의 API를 호출하기 때문입니다. |
+| **ACM** (Adaptive Case Management) | 기본 골격은 정적이고 분기는 동적입니다. 주요 흐름은 미리 정의되지만 각 노드는 런타임에 맞게 조정됩니다. | FIM One의 DAG + ReAct는 자연스럽게 이 영역에 해당합니다. |
+| **HTN** (Hierarchical Task Network) | 재귀적 작업 분해 방식입니다. 상위 수준 작업 → 하위 작업 → 원자적 작업으로 분해합니다. | DAG 재계획으로 대부분의 시나리오를 처리할 수 있으므로, 아직 완전한 HTN은 필요하지 않습니다. |
+| **iPaaS** (Integration Platform as a Service) | 여러 SaaS 및 온프레미스 시스템을 연결하는 클라우드 통합 플랫폼입니다. MuleSoft, Zapier가 이에 해당합니다. | FIM One의 통합 계층은 **AI-native iPaaS**와 유사합니다. 자연어로 시스템 간 통합을 구동합니다. |
+| **MDM** (Master Data Management) | 여러 시스템의 엔터티 레코드에서 중복을 제거하고 통합하여 "골든 레코드"를 만듭니다. Reltio, Informatica, Tamr가 이에 해당합니다. | FIM One은 MDM 시스템에 **연결되지만**, 엔터티 식별 기능을 자체적으로 복제하지는 않습니다. |
+| **컨텍스트 계층 / 컨텍스트 시스템** | AI 에이전트에 신뢰할 수 있는 비즈니스 컨텍스트를 제공하는 통합 엔터티 및 관계 그래프입니다. Reltio가 2026년에 대중화한 용어입니다. | FIM One은 이 기능을 상위 MDM/데이터 플랫폼에 위임합니다. Skills는 일반적인 사례에 대해 경량 집계를 제공합니다. |
 
 ## 아키텍처 경계: FIM One은 워크플로우 로직을 복제하지 않음
 
@@ -242,21 +242,21 @@ FIM One과 컨텍스트 레이어의 관계는 SQLAlchemy와 데이터베이스�
 
 ## FIM One이 AI 스택에서의 위치
 
-### The Layered Model
+### 계층화된 모델
 
-A useful mental model (credit [Phil Schmid](https://www.philschmid.de/)) maps AI systems to a four-layer stack analogous to computing hardware:
+유용한 멘탈 모델([Phil Schmid](https://www.philschmid.de/)에게 감사를 전합니다)은 AI 시스템을 컴퓨팅 하드웨어와 유사한 4계층 스택으로 설명합니다.
 
-| Layer | Analogy | FIM One Component |
+| 계층 | 비유 | FIM One 구성 요소 |
 |-------|---------|-------------------|
-| **Model** | CPU | ModelRegistry -- any OpenAI-compatible LLM |
-| **Context** | RAM | ContextGuard + Memory (Window / Summary / DB) |
-| **Harness** | Operating System | ReAct Agent + DAG Planner + Hooks + ToolRegistry |
-| **Application** | App | Portal, API |
+| **모델** | CPU | ModelRegistry -- 모든 OpenAI 호환 LLM |
+| **컨텍스트** | RAM | ContextGuard + Memory (Window / Summary / DB) |
+| **하네스** | 운영 체제 | ReAct Agent + DAG Planner + Hooks + ToolRegistry |
+| **애플리케이션** | 앱 | 포털, API |
 
-FIM One operates at the **harness layer** -- it does not compete with models; it makes them productive by providing the right tools, constraints, and feedback loops. The model supplies intelligence; the harness supplies governance, concurrency, and reliability.
+FIM One은 **하네스 계층**에서 작동합니다. 모델과 경쟁하는 것이 아니라, 적절한 도구와 제약 조건, 피드백 루프를 제공하여 모델이 생산적으로 활용되도록 합니다. 모델은 지능을 제공하고, 하네스는 거버넌스, 동시성, 안정성을 제공합니다.
 
-### Three Eras of AI Engineering
+### AI 엔지니어링의 세 시대
 
-The discipline has evolved through distinct phases: **Prompt Engineering** focused on crafting better instructions to elicit correct behavior from a fixed model. **Context Engineering** shifted attention to assembling the right information -- retrieving documents, injecting tool results, managing memory -- so the model has what it needs to reason well. **Harness Engineering** goes further: designing the full execution environment around the model, including deterministic guardrails, tool orchestration, feedback loops, and cost controls.
+이 분야는 서로 다른 단계로 발전해 왔습니다. **프롬프트 엔지니어링** 은 고정된 모델에서 올바른 동작을 이끌어 내기 위해 더 나은 지침을 작성하는 데 초점을 맞췄습니다. **컨텍스트 엔지니어링** 은 모델이 효과적으로 추론하는 데 필요한 정보를 갖도록 올바른 정보를 구성하는 데 주목했습니다. 여기에는 문서 검색, 도구 결과 주입, 메모리 관리 등이 포함됩니다. **하네스 엔지니어링** 은 한 단계 더 나아가 결정론적 가드레일, 도구 오케스트레이션, 피드백 루프, 비용 제어를 비롯해 모델을 둘러싼 전체 실행 환경을 설계합니다.
 
-FIM One's architecture embodies harness engineering principles. The [Hook System](/architecture/hook-system) runs platform code outside the LLM loop at well-defined lifecycle points — today `ApprovalGateHook` intercepts sensitive tool calls and routes approval to an in-portal card or an IM channel, and the same abstraction can carry audit logging, read-only-mode enforcement, rate limits, and result truncation if those are ever needed. ContextGuard manages what enters the context window and when. Dynamic tool selection (progressive-disclosure meta-tools) keeps the tool surface tractable as connector count grows. The ReAct loop's self-reflection mechanism and the DAG planner's re-plan cycle provide structured feedback that improves execution quality without requiring a more capable model.
+FIM One의 아키텍처는 하네스 엔지니어링 원칙을 구현합니다. [훅 시스템](/architecture/hook-system)은 명확하게 정의된 수명 주기 지점에서 LLM 루프 외부의 플랫폼 코드를 실행합니다. 현재 `ApprovalGateHook`은 민감한 도구 호출을 가로채 승인을 포털 내 카드 또는 IM 채널로 전달하며, 동일한 추상화를 통해 필요할 경우 감사 로깅, 읽기 전용 모드 적용, 속도 제한, 결과 잘라내기도 처리할 수 있습니다. ContextGuard는 컨텍스트 윈도우에 무엇을 언제 입력할지 관리합니다. 동적 도구 선택(점진적 공개 메타 도구)은 커넥터 수가 증가해도 도구 표면을 관리 가능한 수준으로 유지합니다. ReAct 루프의 자기 성찰 메커니즘과 DAG 플래너의 재계획 주기는 더 뛰어난 모델을 요구하지 않고도 실행 품질을 향상하는 구조화된 피드백을 제공합니다.

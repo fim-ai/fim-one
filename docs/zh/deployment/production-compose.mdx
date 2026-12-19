@@ -1,25 +1,25 @@
 ---
-title: "Production Compose File"
+title: "生产环境 Compose 文件"
 icon: "server"
-description: "Run FIM One behind a reverse proxy on a shared Docker network with docker-compose.prod.yml: no host ports, fixed container names, the same sandbox and key store layout as the default file."
+description: "在共享Docker网络上通过docker-compose.prod.yml让FIM One运行在反向代理之后：不暴露主机端口，使用固定容器名称，并采用与默认文件相同的沙箱和密钥存储布局。"
 ---
 
-`docker-compose.prod.yml` is a second, self-contained compose file for hosts where the reverse proxy (Caddy, Nginx, Traefik) runs as a container of another compose project and reaches FIM One over a Docker network that both projects join. Use it **instead of** `docker-compose.yml`, not as an overlay.
+`docker-compose.prod.yml` 是一个独立的第二 Compose 文件，适用于反向代理（Caddy、Nginx、Traefik）作为另一个 Compose 项目的容器运行，并通过两个项目共同加入的Docker网络访问FIM One的主机。请使用它来**代替** `docker-compose.yml`，而不是将其作为覆盖文件。
 
-## When to use it
+## 何时使用
 
 | | `docker-compose.yml` | `docker-compose.prod.yml` |
 |---|---|---|
-| Reached through | host ports `3000` and `8000` | a shared external network (`FIM_EDGE_NETWORK`); no host ports |
-| Container names | `<project>-<service>-1` | `fim-one`, `fim-one-db`, `fim-one-redis`, `fim-one-docker-socket-proxy` |
-| Database / cache services | `postgres`, `redis` | `fim-one-db`, `fim-one-redis` |
-| `POSTGRES_PASSWORD` | defaults to `fim` | required; compose stops with an error without it |
+| 访问方式 | 通过主机端口`3000`和`8000` | 通过共享外部网络（`FIM_EDGE_NETWORK`）；不使用主机端口 |
+| 容器名称 | `<project>-<service>-1` | `fim-one`、`fim-one-db`、`fim-one-redis`、`fim-one-docker-socket-proxy` |
+| 数据库／缓存服务 | `postgres`、`redis` | `fim-one-db`、`fim-one-redis` |
+| `POSTGRES_PASSWORD` | 默认为`fim` | 必填；未设置时，compose会报错并停止 |
 
-Everything else is the same as the default file: the application runs unprivileged and without the Docker socket, sandboxes are started by the `docker-socket-proxy` service, generated keys are kept in the `app_secrets` volume at `/var/lib/fim-one/secrets`. See [Security → Code execution and the Docker socket](/security#code-execution-and-the-docker-socket).
+其他设置与默认文件相同：应用以非特权身份运行，且不使用 Docker socket；沙箱由`docker-socket-proxy`服务启动；生成的密钥保存在`app_secrets`卷的`/var/lib/fim-one/secrets`中。请参阅[安全性 → 代码执行和 Docker socket](/security#code-execution-and-the-docker-socket)。
 
-Only the `fim-one` service joins the shared network. The database, the cache and the sandbox proxy stay on the project's own network, so other stacks on the shared network cannot reach them. The application addresses them by container name; container names are unique on a host, so a service of another stack on the shared network with a generic name such as `postgres` cannot answer in their place.
+只有`fim-one`服务会加入共享网络。数据库、缓存和沙箱代理会保留在项目自己的网络中，因此共享网络上的其他堆栈无法访问它们。应用通过容器名称访问这些服务；容器名称在主机上是唯一的，因此共享网络上其他堆栈中使用`postgres`等通用名称的服务无法代替它们响应。
 
-## Settings in `.env`
+## `.env` 中的设置
 
 ```bash
 COMPOSE_FILE=docker-compose.prod.yml
@@ -30,13 +30,13 @@ CREDENTIAL_ENCRYPTION_KEY=<64 hex characters>
 FORWARDED_ALLOW_IPS=127.0.0.1,172.16.0.0/12      # the shared network's range
 ```
 
-`COMPOSE_FILE` in `.env` makes plain `docker compose …` commands and `./deploy.sh` use this file in this directory. Optional: `DOCKER_HOST_DATA_DIR` (host path of `./data`, default `$PWD/data`), and the variables in [Environment Variables → Code execution](/configuration/environment-variables).
+`.env` 中的 `COMPOSE_FILE` 会使普通的 `docker compose …` 命令和 `./deploy.sh` 使用此目录中的文件。可选配置：`DOCKER_HOST_DATA_DIR`（`./data` 的主机路径，默认为 `$PWD/data`），以及[环境变量 → 代码执行](/configuration/environment-variables)中的变量。
 
-Point the reverse proxy at `fim-one:3000` (the frontend; it proxies `/api/*`). Point it at `fim-one:8000` as well only if it sends SSE streams to the API directly.
+将反向代理指向 `fim-one:3000`（前端，它会代理 `/api/*`）。仅当反向代理将 SSE 流直接发送到 API 时，才需要同时将其指向 `fim-one:8000`。
 
-Keys: with both keys in `.env` the key store stays empty and nothing is generated. Without them, a first start (empty database) generates them into the `app_secrets` volume; back that volume up with `./data`.
+密钥：如果 `.env` 中包含两个密钥，密钥存储将保持为空，且不会生成任何内容。如果没有这两个密钥，首次启动时（数据库为空）会将其生成到 `app_secrets` 卷中；请使用 `./data` 备份该卷。
 
-## New installation
+## 新安装
 
 ```bash
 cp example.env .env        # set LLM_API_KEY and the settings above
@@ -44,18 +44,18 @@ DEPLOY_DRY_RUN=1 ./deploy.sh   # prints what it would remove and run; changes no
 ./deploy.sh
 ```
 
-## Switching an existing deployment (one time)
+## 切换现有部署（一次性）
 
-The volumes of a compose project are named `<project>_<volume>`; the project name is the checkout directory's name unless `COMPOSE_PROJECT_NAME` says otherwise. Switch in the same directory, with the same project name, and the existing `postgres_data`, `redis_data`, `./data` and `./uploads` are reused. Check before and after: `docker volume ls | grep _postgres_data` and the `volumes:` section of `docker compose config`.
+Compose 项目的卷命名为 `<project>_<volume>`；除非 `COMPOSE_PROJECT_NAME` 另有指定，否则项目名称就是检出目录的名称。在同一目录中、使用相同的项目名称进行切换，现有的 `postgres_data`、`redis_data`、`./data` 和 `./uploads` 都会被复用。切换前后进行检查：`docker volume ls | grep _postgres_data` 以及 `docker compose config` 的 `volumes:` 部分。
 
-1. **Keys.** If `JWT_SECRET_KEY` and `CREDENTIAL_ENCRYPTION_KEY` are not both in `.env`, copy them from the running container (`docker exec fim-one cat /app/.env`) into `.env` first. Older images generated missing keys inside the container, and they are gone when it is replaced. The new image refuses to start on a database with data when a key is missing, rather than generating a new one.
-2. **Back up** the database (`docker exec <db container> pg_dump -U fim -d fim_one -Fc > fim_one.dump`), `.env`, and any local changes to tracked files (`git diff > local.diff`).
-3. **Drop local edits** to `docker-compose.yml` and `deploy.sh` (`git checkout -- docker-compose.yml deploy.sh`) so that `git pull` succeeds and the bundled `deploy.sh` is used. Move `docker-compose.override.yml` out of the directory: with `COMPOSE_FILE` set, compose no longer reads it, and an override that replaces the `fim-one` volumes would drop the key store and token mounts if someone added it back to `COMPOSE_FILE`.
-4. **Coming from the default file** (services `postgres` and `redis`): stop and remove those two containers before the first deploy (`docker compose -f docker-compose.yml rm -s -f postgres redis`). The new services use the same volumes, and `deploy.sh` does not remove containers of services the file in use does not list, so the old database container would otherwise keep running on the same data directory.
-5. **Set** the `.env` values above, pull the release, and run `DEPLOY_DRY_RUN=1 ./deploy.sh`. It must list `fim-one`, `sandbox` and `docker-socket-proxy` under "recreating" and nothing else; the database and cache containers are not removed or recreated.
-6. **Deploy**: `./deploy.sh`. The first start hands `./data` and `./uploads` to uid 10001 (see [Security → Upgrading an existing deployment](/security#upgrading-an-existing-deployment)).
+1. **密钥。** 如果 `.env` 中没有同时包含 `JWT_SECRET_KEY` 和 `CREDENTIAL_ENCRYPTION_KEY`，请先从运行中的容器复制它们（`docker exec fim-one cat /app/.env`）到 `.env`。较旧的镜像会在容器内生成缺失的密钥，而容器被替换后这些密钥就会丢失。当数据库中已有数据且密钥缺失时，新镜像会拒绝启动，而不会生成新密钥。
+2. **备份** 数据库（`docker exec <db container> pg_dump -U fim -d fim_one -Fc > fim_one.dump`）、`.env`，以及受跟踪文件中的任何本地更改（`git diff > local.diff`）。
+3. **放弃** 对 `docker-compose.yml` 和 `deploy.sh` 的本地编辑（`git checkout -- docker-compose.yml deploy.sh`），以便 `git pull` 成功，并使用随附的 `deploy.sh`。将 `docker-compose.override.yml` 移出该目录：设置 `COMPOSE_FILE` 后，Compose 不再读取它；如果有人将其重新添加到 `COMPOSE_FILE`，其中替换 `fim-one` 卷的配置会移除密钥存储和令牌挂载。
+4. **如果来自默认文件**（服务为 `postgres` 和 `redis`）：在首次部署前停止并移除这两个容器（`docker compose -f docker-compose.yml rm -s -f postgres redis`）。新服务会使用相同的卷，而 `deploy.sh` 不会移除当前使用的文件未列出的服务容器，因此旧的数据库容器如果继续运行，就会在同一个数据目录上运行。
+5. **设置**上述 `.env` 值，拉取发行版本，然后运行 `DEPLOY_DRY_RUN=1 ./deploy.sh`。在 "recreating" 下必须列出 `fim-one`、`sandbox` 和 `docker-socket-proxy`，不能列出其他内容；数据库和缓存容器不会被移除或重新创建。
+6. **部署**：`./deploy.sh`。首次启动会将 `./data` 和 `./uploads` 的所有者交给 uid 10001（请参阅[安全 → 升级现有部署](/security#upgrading-an-existing-deployment)）。
 
-## Checks after a deploy
+## 部署后的检查
 
 ```bash
 docker compose ps                                     # fim-one up, docker-socket-proxy up, sandbox exited 0
@@ -65,4 +65,4 @@ docker compose logs docker-socket-proxy | grep 'sandbox proxy on'             # 
 docker exec fim-one python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8000/api/version').status)"
 ```
 
-Then run a chat that uses a code tool and check that `docker compose logs docker-socket-proxy` shows no `refused` line for it.
+然后运行一个使用代码工具的聊天，并检查 `docker compose logs docker-socket-proxy`，确认其中没有显示该工具的 `refused` 行。

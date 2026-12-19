@@ -4,11 +4,11 @@ icon: "table-columns"
 description: "Wie Agent, Knowledge Base, Connector, Built-in Tools, MCP, Skills und Workflows sich zu einer einheitlichen Architektur zusammensetzen."
 ---
 
-## The unified tool abstraction
+## Die einheitliche Tool-Abstraktion
 
-The central design insight in FIM One is that **everything the agent can do is a tool**. A calculator, a knowledge base query, an ERP API call, and a third-party MCP server all implement the same `Tool` protocol: `name`, `description`, `parameters_schema`, `category`, and `run()`. The agent does not know or care whether it is calling a local Python function, querying a vector database, proxying into a legacy system, or invoking a community MCP server. It sees a flat list of callable tools in a `ToolRegistry`.
+Die zentrale Designidee in FIM One besteht darin, dass **alles, was der Agent tun kann, ein Tool ist**. Ein Taschenrechner, eine Abfrage der Wissensdatenbank, ein ERP-API-Aufruf und ein Drittanbieter-MCP-Server implementieren alle dasselbe `Tool`-Protokoll: `name`, `description`, `parameters_schema`, `category` und `run()`. Der Agent weiß nicht und muss auch nicht wissen, ob er eine lokale Python-Funktion aufruft, eine Vektordatenbank abfragt, eine Verbindung zu einem Legacy-System vermittelt oder einen Community-MCP-Server aufruft. Er sieht eine flache Liste aufrufbarer Tools in einer `ToolRegistry`.
 
-This is a deliberate architectural choice, not an accidental simplification. It means adding a new capability source never requires changing the agent, the execution engines, or the context management layer. You register tools; the agent uses them.
+Dies ist eine bewusste Architekturentscheidung und keine zufällige Vereinfachung. Das bedeutet, dass das Hinzufügen einer neuen Quelle für Fähigkeiten niemals Änderungen am Agenten, an den Ausführungs-Engines oder an der Kontextverwaltungsebene erfordert. Sie registrieren Tools; der Agent verwendet sie.
 
 ```mermaid
 flowchart TD
@@ -24,7 +24,7 @@ flowchart TD
     TR --- WF["<b>Workflows</b><br/>static recipe (DAG),<br/>run_workflow on demand"]
 ```
 
-Six capability sources converge into one registry. The agent draws from all of them equally. Skills and Workflows are optional modules, off by default: until an administrator enables them under Admin → Settings → Modules, agents see neither. The last two are a matched pair: a **Skill** is a *dynamic recipe* (an SOP the LLM interprets step by step), and a **Workflow** is a *static recipe* (a deterministic graph that runs the same way every time). Both are pulled through a tool — `read_skill` and `run_workflow` respectively — and neither contains the other; they are peers consumed by the same runtime.
+Sechs Quellen für Fähigkeiten laufen in einer einzigen Registry zusammen. Der Agent greift auf alle gleichermaßen zu. Skills und Workflows sind optionale Module und standardmäßig deaktiviert: Solange ein Administrator sie unter Administration → Einstellungen → Module nicht aktiviert, sehen Agents weder Skills noch Workflows. Die letzten beiden bilden ein zusammengehöriges Paar: Ein **Skill** ist ein *dynamisches Rezept* (eine SOP, die das LLM Schritt für Schritt interpretiert), während ein **Workflow** ein *statisches Rezept* ist (ein deterministischer Graph, der jedes Mal auf dieselbe Weise ausgeführt wird). Beide werden über ein Tool eingebunden — `read_skill` beziehungsweise `run_workflow` — und keines enthält das andere; sie sind gleichrangige Elemente, die von derselben Laufzeitumgebung verwendet werden.
 
 ## Sechs Fähigkeitsquellen
 
@@ -38,11 +38,11 @@ Bedingt. Wenn ein Agent `kb_ids` gebunden hat, wird das generische `kb_retrieve`
 
 ### Connector
 
-`ConnectorToolAdapter` wraps enterprise system actions as tools. Each action becomes a tool named `{connector}__{action}`, categorized as `connector`. The adapter adds HTTP proxy with auth injection (bearer, API key, basic), a per-action confirmation flag, response truncation, and audit logging. For direct database access, `DatabaseToolAdapter` provides schema-aware SQL execution, read-only by default. Connectors are the bridge between AI and legacy systems -- the core differentiator. See [Connector Architecture](/architecture/connector-architecture) for the full design.
+`ConnectorToolAdapter` kapselt Aktionen von Unternehmenssystemen als Tools. Jede Aktion wird zu einem Tool namens `{connector}__{action}`, kategorisiert als `connector`. Der Adapter fügt einen HTTP-Proxy mit Authentifizierungsinjektion (Bearer, API-Schlüssel, Basic), ein Bestätigungs-Flag pro Aktion, die Kürzung von Antworten und die Audit-Protokollierung hinzu. Für den direkten Datenbankzugriff bietet `DatabaseToolAdapter` eine schema-bewusste SQL-Ausführung, die standardmäßig schreibgeschützt ist. Connectors sind die Brücke zwischen KI und Legacy-Systemen — der zentrale Differenzierungsfaktor. Eine vollständige Beschreibung des Designs finden Sie unter [Connector-Architektur](/architecture/connector-architecture).
 
 ### MCP
 
-External MCP servers provide third-party tools via the standard protocol. An HTTP server is a remote endpoint; a stdio server is a process the platform starts inside its own container, which is why only system administrators can configure one. Tools are adapted into the `Tool` protocol and registered under category `mcp`. Admins can provision **global MCP servers** that load for all users automatically. MCP is the ecosystem play -- any MCP-compatible server works without custom integration.
+Externe MCP-Server stellen Tools über das Standardprotokoll bereit. Ein HTTP-Server ist ein Remote-Endpunkt; ein stdio-Server ist ein Prozess, den die Plattform in ihrem eigenen Container startet, weshalb ihn nur Systemadministratoren konfigurieren können. Tools werden an das `Tool`-Protokoll angepasst und unter der Kategorie `mcp` registriert. Administratoren können **globale MCP-Server** bereitstellen, die automatisch für alle Benutzer geladen werden. MCP bildet das Ökosystem: Jeder MCP-kompatible Server funktioniert ohne benutzerdefinierte Integration.
 
 ### Fähigkeiten
 
@@ -54,13 +54,13 @@ Für einen tieferen Einblick, warum Fähigkeiten global sind (nicht an Agenten g
 
 ### Workflows
 
-A Workflow is the **static recipe** to a Skill's dynamic one: a deterministic DAG an agent reaches for when a sub-task must run identically every time and leave an audit trail (scheduled reconciliations, multi-step approval-free pipelines). Like Skills, runnable Workflows are loaded globally per user by visibility — independent of agent selection — and exposed through a single `run_workflow(name, inputs)` tool, with each workflow's input fields advertised as a compact system-prompt stub. The LLM pulls one by name when a task maps onto it.
+Ein Workflow ist das **statische Rezept** zum dynamischen Gegenstück eines Skills: ein deterministischer DAG, auf den ein Agent zurückgreift, wenn eine Teilaufgabe jedes Mal identisch ausgeführt werden und einen Prüfpfad hinterlassen muss (geplante Abgleiche, mehrstufige genehmigungsfreie Pipelines). Wie Skills werden ausführbare Workflows global pro Benutzer anhand ihrer Sichtbarkeit geladen — unabhängig von der Agentenauswahl — und über ein einziges Tool `run_workflow(name, inputs)` bereitgestellt, wobei die Eingabefelder jedes Workflows als kompakter System-Prompt-Platzhalter angegeben werden. Das LLM ruft einen Workflow anhand seines Namens auf, wenn eine Aufgabe darauf abgebildet werden kann.
 
-Only Workflows that are **active** and **free of human-approval (`HUMAN_INTERVENTION`) nodes** are inline-runnable — a gate that blocks for minutes or hours cannot sit inside an agent turn, so those Workflows remain trigger-only from the Workflows page. Inline runs execute as the user chatting with the agent: their connector and MCP credentials, their token quota, and the author's environment variables only when they are the author. Each run persists a `WorkflowRun` for the audit trail and is protected by a re-entrancy guard plus a nesting-depth cap so a Workflow's `AGENT` node can never start an unbounded call cycle.
+Nur Workflows, die **aktiv** und **frei von Knoten für menschliche Genehmigungen (`HUMAN_INTERVENTION`)** sind, können inline ausgeführt werden — ein Gate, das minuten- oder stundenlang blockiert, kann nicht innerhalb eines Agentenaufrufs liegen. Daher bleiben solche Workflows auf der Workflows-Seite auf Trigger beschränkt. Inline-Ausführungen erfolgen unter dem Benutzerkontext, der mit dem Agenten chattet: mit dessen Connector- und MCP-Anmeldedaten, dessen Token-Kontingent sowie den Umgebungsvariablen des Autors — allerdings nur, wenn der Benutzer selbst der Autor ist. Jede Ausführung erstellt einen `WorkflowRun` für den Prüfpfad und ist durch eine Wiedereintrittssperre sowie eine Begrenzung der Verschachtelungstiefe geschützt, sodass der `AGENT`-Knoten eines Workflows niemals eine unbeschränkte Aufrufschleife starten kann.
 
-## Per-request tool assembly
+## Zusammenstellung von Tools pro Anfrage
 
-Every chat request assembles a fresh tool set through a filtering pipeline in `_resolve_tools()`. This is not a static configuration -- it is computed per request based on the agent's settings, the user's identity, and the available connectors and MCP servers.
+Jede Chat-Anfrage stellt über eine Filterpipeline in `_resolve_tools()` einen neuen, auf die Anfrage zugeschnittenen Werkzeugsatz zusammen. Dies ist keine statische Konfiguration – sie wird für jede Anfrage anhand der Einstellungen des Agents, der Identität des Benutzers sowie der verfügbaren Connectoren und MCP-Server berechnet.
 
 ```mermaid
 flowchart LR
@@ -79,47 +79,47 @@ flowchart LR
     I --> HK["<b>HookRegistry</b><br/>PreToolUse / PostToolUse hooks<br/>wrap every tool call"]
 ```
 
-The eight steps:
+Die acht Schritte:
 
-1. **Base discovery.** `discover_builtin_tools()` loads all built-in tools, scoped to the conversation's sandbox.
-2. **Agent category filter.** `filter_by_category(*agent.tool_categories)` restricts to only the categories the agent is allowed to use.
-3. **KB injection.** If the agent has `kb_ids`, the generic retrieval tool is replaced with `KBRetrieveTool` or `GroundedRetrieveTool` based on retrieval mode.
-4. **Connector loading.** In agent-constrained mode, only the agent's bound connectors are loaded. In auto-discovery mode (no agent selected), all connectors visible to the user are loaded. Both API connectors (`ConnectorMetaTool`) and database connectors (`DatabaseMetaTool`) use [progressive disclosure](/architecture/progressive-disclosure) by default -- lightweight stubs in the system prompt, full schemas loaded on demand.
-5. **MCP loading.** The user's personal MCP servers plus admin-provisioned global MCP servers are loaded and connected. In progressive mode (default), a single `MCPServerMetaTool` consolidates all servers; the LLM calls `discover` and `call` subcommands on demand. See [Progressive Disclosure](/architecture/progressive-disclosure).
-6. **Skills + Workflows injection.** All active Skills visible to the user are loaded -- regardless of agent selection. In progressive mode, `ReadSkillTool` is registered with compact stubs in the system prompt; in inline mode, full Skill content is embedded directly. The same step loads all active, inline-runnable Workflows and registers `RunWorkflowTool` with one stub per workflow (name, description, input fields). Workflows carrying a human-approval node are skipped here.
-7. **CallAgent registration (Auto mode only).** When no specific Agent is selected, all active, visible Agents are assembled into a catalog and exposed via `CallAgentTool`, enabling the LLM to delegate tasks to specialist agents. Delegated agents receive a full `ToolRegistry` built from their own configuration but exclude `call_agent` to prevent infinite recursion. When a specific Agent is selected, `CallAgentTool` is not registered — agents are specialized and do not delegate to other agents. This prevents marketplace agents from accessing other agents' private prompts.
-8. **Runtime selection.** If the total tool count exceeds 12, a lightweight LLM call picks the most relevant subset (up to 6) for this specific query. A `request_tools` meta-tool is automatically registered, allowing the LLM to dynamically load additional tools mid-conversation if the initial selection missed a needed tool. Selection failure is non-fatal -- the agent falls back to the full set. See [Progressive Disclosure](/architecture/progressive-disclosure).
-9. **Hook registration.** The agent's declared hooks (from `model_config_json.hooks`) are instantiated and attached to a `HookRegistry`. Each chosen tool call will be wrapped: `PreToolUse` hooks can block or rewrite args before execution; `PostToolUse` hooks can rewrite the observation before it returns to the LLM. Hooks run **outside the LLM loop** and cannot be bypassed by agent instructions — see [Hook System](/architecture/hook-system).
+1. **Basisermittlung.** `discover_builtin_tools()` lädt alle integrierten Tools, beschränkt auf die Sandbox der Unterhaltung.
+2. **Filterung nach Agent-Kategorie.** `filter_by_category(*agent.tool_categories)` beschränkt die Auswahl auf die Kategorien, die der Agent verwenden darf.
+3. **KB-Injektion.** Wenn der Agent über `kb_ids` verfügt, wird das generische Abruf-Tool abhängig vom Abrufmodus durch `KBRetrieveTool` oder `GroundedRetrieveTool` ersetzt.
+4. **Laden der Connectoren.** Im agentenbeschränkten Modus werden nur die gebundenen Connectoren des Agents geladen. Im Modus zur automatischen Ermittlung (wenn kein Agent ausgewählt wurde) werden alle für den Benutzer sichtbaren Connectoren geladen. Sowohl API-Connectoren (`ConnectorMetaTool`) als auch Datenbank-Connectoren (`DatabaseMetaTool`) verwenden standardmäßig die [progressive Offenlegung](/architecture/progressive-disclosure) – leichte Platzhalter in der Systemaufforderung, vollständige Schemata werden bei Bedarf geladen.
+5. **Laden von MCP.** Die persönlichen MCP-Server des Benutzers sowie von Administratoren bereitgestellte globale MCP-Server werden geladen und verbunden. Im progressiven Modus (Standard) konsolidiert ein einzelnes `MCPServerMetaTool` alle Server; das LLM ruft die Unterbefehle `discover` und `call` bei Bedarf auf. Siehe [Progressive Offenlegung](/architecture/progressive-disclosure).
+6. **Einbindung von Skills und Workflows.** Alle für den Benutzer sichtbaren aktiven Skills werden geladen – unabhängig von der Agentenauswahl. Im progressiven Modus wird `ReadSkillTool` mit kompakten Platzhaltern in der Systemaufforderung registriert; im Inline-Modus wird der vollständige Skill-Inhalt direkt eingebettet. Im selben Schritt werden alle aktiven, inline ausführbaren Workflows geladen und `RunWorkflowTool` mit einem Platzhalter pro Workflow (Name, Beschreibung, Eingabefelder) registriert. Workflows mit einem Knoten für menschliche Genehmigung werden hier übersprungen.
+7. **Registrierung von CallAgent (nur im Auto-Modus).** Wenn kein bestimmter Agent ausgewählt wurde, werden alle aktiven, sichtbaren Agents in einem Katalog zusammengestellt und über `CallAgentTool` bereitgestellt. Dadurch kann das LLM Aufgaben an spezialisierte Agents delegieren. Delegierte Agents erhalten eine vollständige `ToolRegistry`, die aus ihrer eigenen Konfiguration erstellt wird, aber `call_agent` ausschließt, um eine unendliche Rekursion zu verhindern. Wenn ein bestimmter Agent ausgewählt wurde, wird `CallAgentTool` nicht registriert – Agents sind spezialisiert und delegieren nicht an andere Agents. Dadurch wird verhindert, dass Marketplace-Agents auf die privaten Aufforderungen anderer Agents zugreifen.
+8. **Auswahl zur Laufzeit.** Wenn die Gesamtzahl der Tools 12 überschreitet, wählt ein leichter LLM-Aufruf die relevanteste Teilmenge (bis zu 6) für diese konkrete Anfrage aus. Ein `request_tools`-Meta-Tool wird automatisch registriert, sodass das LLM während der Unterhaltung dynamisch zusätzliche Tools laden kann, falls bei der anfänglichen Auswahl ein benötigtes Tool übersehen wurde. Ein Auswahlfehler ist nicht kritisch – der Agent greift auf den vollständigen Satz zurück. Siehe [Progressive Offenlegung](/architecture/progressive-disclosure).
+9. **Registrierung der Hooks.** Die deklarierten Hooks des Agents (aus `model_config_json.hooks`) werden instanziiert und an eine `HookRegistry` angehängt. Jeder ausgewählte Tool-Aufruf wird umschlossen: `PreToolUse`-Hooks können Argumente vor der Ausführung blockieren oder umschreiben; `PostToolUse`-Hooks können die Beobachtung umschreiben, bevor sie an das LLM zurückgegeben wird. Hooks werden **außerhalb der LLM-Schleife** ausgeführt und können durch Agentenanweisungen nicht umgangen werden – siehe [Hook-System](/architecture/hook-system).
 
-The result: the agent sees exactly the tools it needs, no more. A simple agent with no connectors and no KB might see 5 tools. An agent connected to 3 enterprise systems with a grounded knowledge base and 2 MCP servers might see 30 -- but after selection, only the 6 most relevant make it into the context.
+Das Ergebnis: Der Agent sieht genau die Tools, die er benötigt, und keine weiteren. Ein einfacher Agent ohne Connectoren und ohne KB sieht möglicherweise 5 Tools. Ein Agent, der mit 3 Unternehmenssystemen, einer geerdeten Wissensdatenbank und 2 MCP-Servern verbunden ist, sieht möglicherweise 30 – nach der Auswahl gelangen jedoch nur die 6 relevantesten in den Kontext.
 
-## When to use what
+## Wann was verwenden
 
-| Need | Use | Why |
+| Bedarf | Verwenden | Warum |
 |------|-----|-----|
-| General computation, code execution, text transforms | Built-in Tool | Always available, no config needed |
-| Enterprise system integration (ERP, CRM, OA) | Connector | Auth governance, audit trail, per-action confirmation |
-| Knowledge retrieval with citations and evidence | Knowledge Base | RAG pipeline, grounded generation, confidence scoring |
-| Third-party tool ecosystem | MCP | Standard protocol, process isolation, community servers |
-| Organizational policies, SOPs, handling procedures | Skill (dynamic recipe) | Global by default, progressive loading, visibility-scoped |
-| A deterministic, repeatable multi-step process invoked mid-conversation | Workflow (static recipe) | Same output every run, audit trail, runs as the chatting user; human-gated ones stay trigger-only |
-| Delegating tasks to specialist agents | CallAgent | Semantic agent routing, full tool inheritance, parallel execution |
-| Direct database access | Database Connector | Schema-aware SQL, read-only by default |
-| Custom internal tooling | MCP or Built-in | MCP for process isolation; built-in for tight integration |
+| Allgemeine Berechnungen, Codeausführung, Texttransformationen | Integriertes Tool | Immer verfügbar, keine Konfiguration erforderlich |
+| Integration von Unternehmenssystemen (ERP, CRM, OA) | Connector | Authentifizierungs-Governance, Prüfpfad, Bestätigung pro Aktion |
+| Wissensabruf mit Zitaten und Belegen | Knowledge Base | RAG-Pipeline, fundierte Generierung, Konfidenzbewertung |
+| Ökosystem von Drittanbieter-Tools | MCP | Standardprotokoll, Prozessisolierung, Community-Server |
+| Organisationsrichtlinien, SOPs und Verfahrensanweisungen | Skill (dynamisches Rezept) | Standardmäßig global, progressives Laden, auf Sichtbarkeit beschränkt |
+| Ein deterministischer, wiederholbarer mehrstufiger Prozess, der mitten im Gespräch aufgerufen wird | Workflow (statisches Rezept) | Bei jedem Lauf dieselbe Ausgabe, Prüfpfad, Ausführung als der chattende Benutzer; Prozesse mit menschlicher Genehmigung bleiben auf Trigger beschränkt |
+| Delegieren von Aufgaben an spezialisierte Agenten | CallAgent | Semantisches Agent-Routing, vollständige Tool-Vererbung, parallele Ausführung |
+| Direkter Datenbankzugriff | Database Connector | Schema-bewusstes SQL, standardmäßig schreibgeschützt |
+| Benutzerdefinierte interne Tools | MCP oder integriertes Tool | MCP für Prozessisolierung; integriertes Tool für enge Integration |
 
-The categories are not mutually exclusive. A single agent can use all five capability sources in one conversation -- loading a Skill for the complaint handling SOP, querying a knowledge base for policy documents, calling a connector to check the ERP, delegating analysis to a specialist agent (in Auto mode), and using a built-in tool to format the results.
+Die Kategorien schließen sich nicht gegenseitig aus. Ein einzelner Agent kann in einem Gespräch alle fünf Fähigkeitsquellen nutzen – beispielsweise ein Skill für die SOP zur Bearbeitung von Beschwerden laden, eine Knowledge Base nach Richtliniendokumenten abfragen, einen Connector zur Prüfung des ERP aufrufen, die Analyse an einen spezialisierten Agenten delegieren (im Auto-Modus) und ein integriertes Tool zum Formatieren der Ergebnisse verwenden.
 
-## Execution engines are orthogonal
+## Ausführungs-Engines sind unabhängig
 
-The tool system and execution engines are independent concerns. The LLM-driven engines (ReAct and DAG) consume tools from the same `ToolRegistry`. The choice of engine affects how tools are orchestrated, not which tools are available.
+Das Tool-System und die Ausführungs-Engines sind voneinander unabhängige Bereiche. Die LLM-gesteuerten Engines (ReAct und DAG) verwenden Tools aus derselben `ToolRegistry`. Die Wahl der Engine beeinflusst, wie Tools orchestriert werden, nicht welche Tools verfügbar sind.
 
-**ReAct** is an iterative tool loop. The agent reasons, picks a tool, observes the result, and repeats until done. It excels at exploratory, conversational tasks where the next step depends on the previous result. The loop runs up to 20 iterations by default (`REACT_MAX_ITERATIONS`) with per-iteration context management via ContextGuard. See [ReAct Engine](/architecture/react-engine) for implementation details.
+**ReAct** ist eine iterative Tool-Schleife. Der Agent führt eine Schlussfolgerung durch, wählt ein Tool aus, wertet das Ergebnis aus und wiederholt diesen Vorgang, bis die Aufgabe abgeschlossen ist. ReAct eignet sich besonders für explorative, dialogorientierte Aufgaben, bei denen der nächste Schritt vom vorherigen Ergebnis abhängt. Die Schleife läuft standardmäßig bis zu 20 Iterationen (`REACT_MAX_ITERATIONS`) mit einer kontextbezogenen Verwaltung pro Iteration über ContextGuard. Einzelheiten zur Implementierung findest du unter [ReAct Engine](/architecture/react-engine).
 
-**DAG** decomposes a goal into 2-6 parallel steps. Each step runs an independent ReAct agent. A PlanAnalyzer evaluates whether the goal was achieved; if not, the pipeline re-plans autonomously (up to 3 rounds in total: the first plan plus 2 re-plans). DAG excels at tasks with clear subtasks that can run concurrently -- "search three sources and compare results" finishes in the time of one search, not three. See [DAG Engine](/architecture/dag-engine) for the full pipeline.
+**DAG** zerlegt ein Ziel in 2–6 parallele Schritte. Jeder Schritt wird von einem unabhängigen ReAct-Agenten ausgeführt. Ein PlanAnalyzer bewertet, ob das Ziel erreicht wurde. Falls nicht, erstellt die Pipeline autonom einen neuen Plan (insgesamt bis zu 3 Runden: der erste Plan plus 2 neue Planungen). DAG eignet sich besonders für Aufgaben mit klaren Teilaufgaben, die gleichzeitig ausgeführt werden können – „drei Quellen durchsuchen und die Ergebnisse vergleichen“ dauert so lange wie eine Suche, nicht wie drei. Die vollständige Pipeline findest du unter [DAG Engine](/architecture/dag-engine).
 
-The two engines share infrastructure: `structured_llm_call` for reliable structured output, `ContextGuard` for token budget enforcement, and the `ToolRegistry` for tool resolution. Adding a new tool requires zero changes to either engine. Adding a new engine (should one ever be needed) requires zero changes to the tool system.
+Beide Engines verwenden gemeinsame Infrastruktur: `structured_llm_call` für zuverlässige strukturierte Ausgaben, `ContextGuard` zur Durchsetzung des Token-Budgets und die `ToolRegistry` zur Tool-Auflösung. Das Hinzufügen eines neuen Tools erfordert keinerlei Änderungen an einer der beiden Engines. Das Hinzufügen einer neuen Engine (falls eine solche jemals benötigt wird) erfordert keinerlei Änderungen am Tool-System.
 
-Both engines also support **agent delegation** via `CallAgentTool` when in Auto mode (no agent selected). In native function-calling mode, the LLM can invoke multiple `call_agent` calls in a single turn, which execute concurrently via `asyncio.gather`. Each delegated agent receives its own `ToolRegistry` and runs as a full execution unit. For the detailed design of agent discovery, Skills as global SOPs, and agent delegation, see [Agent & Resource Discovery](/architecture/agent-discovery).
+Beide Engines unterstützen außerdem die **Delegierung an Agenten** über `CallAgentTool`, wenn der Auto-Modus aktiv ist (kein Agent ausgewählt). Im nativen Function-Calling-Modus kann das LLM mehrere `call_agent`-Aufrufe in einem einzelnen Durchlauf ausführen. Diese werden über `asyncio.gather` gleichzeitig ausgeführt. Jeder delegierte Agent erhält seine eigene `ToolRegistry` und wird als vollständige Ausführungseinheit ausgeführt. Eine ausführliche Beschreibung des Designs zur Agenten-Erkennung, zu Skills als globalen SOPs und zur Delegierung an Agenten findest du unter [Agenten- und Ressourcen-Erkennung](/architecture/agent-discovery).
 
 ### Workflow Engine — das dritte Paradigma
 
@@ -153,12 +153,12 @@ flowchart TD
 
 Zwei Lesarten desselben Bildes: **Tools werden gezogen, nicht gepusht** (eine Skill oder ein Workflow, den das LLM nie auswählt, wird einfach nie ausgelöst — weshalb dynamische Fähigkeiten unsichtbar wirken können, bis eine Abfrage eine passt), und **Skills und Workflows sind Peers**, die durch eine Runtime geleitet werden, anstatt ineinander verschachtelt zu sein.
 
-## Lifecycle overview
+## Überblick über den Lebenszyklus
 
-**Startup.** `start.sh` runs Alembic migrations, launches the FastAPI server, discovers built-in tools, and establishes MCP server connections for any pre-configured global servers.
+**Beim Start.** `start.sh` führt Alembic-Migrationen aus, startet den FastAPI-Server, ermittelt integrierte Tools und stellt für alle vorkonfigurierten globalen Server Verbindungen zu MCP-Servern her.
 
-**Per-request.** JWT authentication, agent configuration lookup, tool assembly (the 9-step pipeline above), engine selection (ReAct or DAG based on agent config), execution with SSE streaming, and result persistence.
+**Pro Anfrage.** JWT-Authentifizierung, Ermittlung der Agent-Konfiguration, Zusammenstellung der Tools (die oben beschriebene 9-Schritte-Pipeline), Auswahl der Engine (ReAct oder DAG basierend auf der Agent-Konfiguration), Ausführung mit SSE-Streaming und Persistierung des Ergebnisses.
 
-**Cross-cutting concerns.** [Context management](/architecture/context-management) (5-layer token budget) protects every LLM call from overflow. The [Hook System](/architecture/hook-system) wraps every tool call with platform-controlled `PreToolUse` / `PostToolUse` logic — the mechanism behind human-in-the-loop approval (`ApprovalGateHook`), audit logging, and read-only-mode enforcement. Audit logging tracks every connector tool invocation. Sandbox isolation contains code execution tools. The two-LLM architecture (smart + fast) optimizes cost across planning, execution, and synthesis.
+**Querschnittliche Belange.** [Kontextverwaltung](/architecture/context-management) (5-Schichten-Token-Budget) schützt jeden LLM-Aufruf vor einem Überlauf. Das [Hook-System](/architecture/hook-system) umschließt jeden Tool-Aufruf mit plattformgesteuerter `PreToolUse`- bzw. `PostToolUse`-Logik — dem Mechanismus hinter der Genehmigung durch Menschen (`ApprovalGateHook`), der Audit-Protokollierung und der Durchsetzung des schreibgeschützten Modus. Die Audit-Protokollierung erfasst jede Ausführung eines Connector-Tools. Die Sandbox-Isolierung kapselt Tools zur Codeausführung. Die Zwei-LLM-Architektur (smart + fast) optimiert die Kosten bei Planung, Ausführung und Synthese.
 
-The architecture is designed so that each concern -- tool registration, execution orchestration, context management, security -- can evolve independently. A new connector type, a new execution engine, or a new context strategy can be added without cascading changes across the system.
+Die Architektur ist so konzipiert, dass sich die einzelnen Belange — Tool-Registrierung, Ausführungsorchestrierung, Kontextverwaltung und Sicherheit — unabhängig voneinander weiterentwickeln können. Ein neuer Connector-Typ, eine neue Ausführungs-Engine oder eine neue Kontextstrategie kann hinzugefügt werden, ohne kaskadierende Änderungen im gesamten System zu verursachen.
