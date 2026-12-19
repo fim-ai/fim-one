@@ -243,7 +243,9 @@ class TestLinkedProviders:
                 "/api/auth/oauth/github/callback",
                 params={
                     "code": "abc",
-                    "state": create_oauth_state("bind", alice.id, nonce="test-nonce"),
+                    "state": create_oauth_state(
+                        "bind", alice.id, nonce="test-nonce", provider="github"
+                    ),
                 },
                 headers={"Cookie": "fim_oauth_nonce=test-nonce"},
                 expect=302,

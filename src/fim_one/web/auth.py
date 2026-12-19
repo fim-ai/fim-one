@@ -306,13 +306,19 @@ def hash_oauth_nonce(nonce: str) -> str:
 
 
 def create_oauth_state(
-    action: str, user_id: str | None, nonce: str | None = None, ttl: int = 300
+    action: str,
+    user_id: str | None,
+    nonce: str | None = None,
+    ttl: int = 300,
+    provider: str | None = None,
 ) -> str:
     """Create a JWT-signed OAuth CSRF state token.
 
     ``nonce`` is the random value also set as a cookie on the browser that
     started the flow. Only its digest goes into the state, which travels
     through the provider and may end up in logs or Referer headers.
+    ``provider`` names the provider the flow was started for, so the state
+    cannot be redeemed at another provider's callback.
     """
     now = datetime.now(UTC)
     payload: dict[str, object] = {"type": "oauth_state", "action": action,
@@ -321,15 +327,20 @@ def create_oauth_state(
         payload["sub"] = user_id
     if nonce is not None:
         payload["nh"] = hash_oauth_nonce(nonce)
+    if provider is not None:
+        payload["prov"] = provider
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
-def verify_oauth_state(token: str, nonce: str | None = None) -> dict[str, Any] | None:
+def verify_oauth_state(
+    token: str, nonce: str | None = None, provider: str | None = None
+) -> dict[str, Any] | None:
     """Verify an OAuth state JWT. Returns payload dict or None on failure.
 
     When ``nonce`` is given (the callback passes the browser's nonce cookie),
     the state must carry its digest; a state minted for another browser, or
-    one without a nonce, is rejected.
+    one without a nonce, is rejected. When ``provider`` is given, the state
+    must have been minted for that provider.
     """
     try:
         p = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
@@ -343,6 +354,8 @@ def verify_oauth_state(token: str, nonce: str | None = None) -> dict[str, Any] |
             expected, hash_oauth_nonce(nonce)
         ):
             return None
+    if provider is not None and p.get("prov") != provider:
+        return None
     return p
 
 
