@@ -343,32 +343,33 @@ ReAct と DAG 実行の**前に**実行される独立した LLM ベースのド
 
 | 変数 | 必須 | デフォルト | 説明 |
 |---|---|---|---|
-| `CODE_EXEC_BACKEND` | いいえ | `docker-compose.yml` がバンドルされている場合は `docker`、それ以外は `local` | `docker`: 各実行を使い捨てのサンドボックスコンテナ内で行い、サンドボックスプロキシ経由で起動します。`local`: 分離なしで、アプリケーションのプロセスおよびコンテナ内で実行します |
-| `DOCKER_PYTHON_IMAGE` | いいえ | `python:3.11-slim` | Python 実行用の Docker イメージ |
-| `DOCKER_NODE_IMAGE` | いいえ | `node:20-slim` | Node.js 実行用の Docker イメージ |
-| `DOCKER_SHELL_IMAGE` | いいえ | `python:3.11-slim` | シェル実行用の Docker イメージ |
-| `DOCKER_MEMORY` | いいえ | `256m` | コンテナごとの RAM 上限（例: `256m`、`512m`、`1g`） |
-| `DOCKER_CPUS` | いいえ | `0.5` | コンテナごとの CPU クォータ（例: `0.5`、`1.0`） |
-| `SANDBOX_TIMEOUT` | いいえ | `120` | 実行タイムアウトのデフォルト値（秒） |
-| `DOCKER_HOST_DATA_DIR` | いいえ | *(未設定)* | `./data` ボリュームマウントのホスト側の絶対パス。アプリケーションをコンテナ内で実行する場合に必須です。`docker-compose.yml` では `${PWD}/data` に設定されています。サンドボックスプロキシが許可するマウント先は `<this>/sandbox/<conversation>/workspace` のみです |
-| `DOCKER_SANDBOX_USER` | いいえ | root ではない場合はアプリケーションの `uid:gid`（イメージ内では `10001:10001`） | サンドボックスコンテナを実行する `uid:gid`。バンドルされている compose ファイルは同じ値を `SANDBOX_PROXY_USER` としてプロキシに渡します。プロキシはそのユーザーとしてサンドボックスを実行し、他のユーザーを拒否します |
+| `CODE_EXEC_BACKEND` | いいえ | コンテナ内では `docker`、それ以外では `local` | `docker`: 各実行を一時的なサンドボックスコンテナ内で行い、サンドボックスプロキシ経由で起動します。`local`: OSによる分離なしで、アプリケーションの子プロセスとして実行します。コンテナ内では、`ALLOW_LOCAL_CODE_EXEC=true` が設定されていない限り、残された `local` は無視されます |
+| `ALLOW_LOCAL_CODE_EXEC` | いいえ | オフ | コンテナ内で `CODE_EXEC_BACKEND=local` を実行するには `true` に設定します。この場合、コードはOSによる分離なしで、アプリケーションの子プロセスとして実行されます。コンテナ外では効果がありません |
+| `DOCKER_PYTHON_IMAGE` | いいえ | `python:3.11-slim` | Python実行用のDockerイメージ |
+| `DOCKER_NODE_IMAGE` | いいえ | `node:20-slim` | Node.js実行用のDockerイメージ |
+| `DOCKER_SHELL_IMAGE` | いいえ | `python:3.11-slim` | シェル実行用のDockerイメージ |
+| `DOCKER_MEMORY` | いいえ | `256m` | コンテナごとのRAM上限（例: `256m`、`512m`、`1g`） |
+| `DOCKER_CPUS` | いいえ | `0.5` | コンテナごとのCPU割り当て（例: `0.5`、`1.0`） |
+| `SANDBOX_TIMEOUT` | いいえ | `120` | デフォルトの実行タイムアウト（秒） |
+| `DOCKER_HOST_DATA_DIR` | いいえ | *(未設定)* | `./data` ボリュームマウントのホスト側絶対パス。アプリケーションをコンテナ内で実行する場合に必須です。`docker-compose.yml` では `${PWD}/data` に設定されています。サンドボックスプロキシが許可するマウント先は `<this>/sandbox/<conversation>/workspace` のみです |
+| `DOCKER_SANDBOX_USER` | いいえ | rootでない場合はアプリケーションの `uid:gid`（イメージ内では `10001:10001`） | サンドボックスコンテナを実行する `uid:gid`。同梱のcomposeファイルは同じ値を `SANDBOX_PROXY_USER` としてプロキシに渡します。プロキシはサンドボックスをそのユーザーとして実行し、それ以外のユーザーを拒否します |
 | `DOCKER_PIDS_LIMIT` | いいえ | `256` | サンドボックスコンテナごとのプロセス数上限 |
-| `DOCKER_SHELL_NETWORK` | いいえ | *(未設定: ネットワークなし)* | `shell_exec` コンテナが参加する Docker ネットワーク。`fim-one.sandbox-egress=filtered` のラベルが付いた bridge ネットワークであり、`-o com.docker.network.bridge.enable_icc=false` を指定して作成され、独自のファイアウォールルールが設定されている必要があります。[セキュリティ](/security#code-execution-and-the-docker-socket)を参照してください。コード実行でネットワークが使用されることはありません |
-| `DOCKER_HOST` | いいえ | `docker-compose.yml` 内では `tcp://docker-socket-proxy:2375` | `tcp://…`: アプリケーションが Docker CLI を使わずに接続するサンドボックスプロキシ。デーモンのソケットは指定しないでください |
-| `SANDBOX_PROXY_TOKEN` | いいえ | プロキシによって root のみがアクセスできるボリュームに生成されます | プロキシがすべてのクライアントに要求するシークレット。自分で管理する場合にのみ設定してください（両サービスで同じ 32 文字以上の値を使用します） |
-| `SANDBOX_PROXY_EXTRA_IMAGES` | いいえ | — | `docker-socket-proxy` サービスが読み取ります。起動を許可する追加イメージをカンマ区切りで指定します。3 つの `DOCKER_*_IMAGE` の値は常に許可されます |
-| `SANDBOX_PROXY_ALLOW_PULL` | いいえ | `true` | プロキシが、設定されたイメージが存在しない場合にプルできるかどうかを指定します。プル対象は 1 つのリポジトリと 1 つのタグです（イメージにタグがない場合は `latest`）。ポート付きのレジストリも使用できます。ダイジェスト固定イメージ（`repo@sha256:…`）やレジストリ認証情報が必要なイメージはプロキシ経由ではプルされません。ホスト上でプルしてください |
-| `SANDBOX_PROXY_USER` | いいえ | `10001:10001` | プロキシが読み取ります。すべてのサンドボックスコンテナを実行する非 root の `uid:gid` |
-| `SANDBOX_PROXY_MAX_CONNECTIONS` | いいえ | `64` | プロキシが読み取ります。トークンを提示した接続を同時に処理できる数（実行中のサンドボックスは 2 接続を保持します）。この数を超えると、プロキシは `Retry-After` とともに `503` を返し、アプリケーションは数回再試行します |
-| `SANDBOX_PROXY_MAX_PENDING` | いいえ | `16` | プロキシが読み取ります。トークンがまだ検証されていない接続数。各接続はリクエストヘッドを送信するまで 5 秒待機できます。これらは `SANDBOX_PROXY_MAX_CONNECTIONS` の数には含まれません。すべて埋まっている場合、新しい接続は少なくとも 250 ミリ秒待機している接続の 1 つと入れ替わります（最初に `SANDBOX_PROXY_CLIENT_HOSTS` 外のピアから 1 つ、それ以外の場合は最も多くの接続を保持しているピアアドレスから最も古いもの）。入れ替えられた接続には 503 が返されます。すべての保留中の接続がその時間より新しい場合、新しい接続にも 503 が返されます |
-| `SANDBOX_PROXY_MAX_LIFETIME` | いいえ | `1800` | プロキシが読み取ります。作成からこの秒数が経過すると、アプリケーションの動作にかかわらず、プロキシが作成したサンドボックスコンテナをその Id で停止・削除します（削除に失敗した場合は 3 回再試行します）。デーモンが受け付けた作成、5xx で失敗した作成、または 120 秒以内に応答しなかった作成から数えます。4xx で拒否された作成からは数えません。アプリケーションが自ら削除したコンテナは再度削除されません。`SANDBOX_TIMEOUT` にイメージのプルにかかる時間を加えた値より大きくしてください。プロキシの再起動時に保留中の上限値は引き継がれません |
-| `SANDBOX_PROXY_PROJECT` | いいえ | プロキシのコンテナの compose プロジェクト | プロキシが読み取ります。すべてのサンドボックスコンテナに（`fim-one.sandbox=1` とともに）付与する `fim-one.project` ラベルの値です。`deploy.sh` はこのラベルを使って、自身のプロジェクトのサンドボックスを削除します |
-| `SANDBOX_MAX_OUTPUT_BYTES` | いいえ | `10485760` | ツールレベルの切り詰めが適用される前に、サンドボックスコンテナの stdout と stderr から保持する最大バイト数 |
-| `SANDBOX_PROXY_MAX_MEMORY` / `SANDBOX_PROXY_MAX_CPUS` / `SANDBOX_PROXY_MAX_PIDS` | いいえ | 4 GiB / `4` / `4096` | プロキシが読み取ります。サンドボックスコンテナが要求できる上限です。エージェントの `sandbox_config` でさらに必要な場合は引き上げてください |
-| `SANDBOX_PROXY_CLIENT_HOSTS` | いいえ | `docker-compose.yml` 内では `fim-one` | プロキシが読み取ります。プロキシへの接続を許可するホスト名 |
-| `FIM_EDGE_NETWORK` | `docker-compose.prod.yml` 使用時 | なし | `docker-compose.prod.yml` が読み取ります。リバースプロキシがアプリケーションに接続するために使用する、既存の外部ネットワークの名前。[本番用 compose ファイル](/deployment/production-compose)を参照してください |
+| `DOCKER_SHELL_NETWORK` | いいえ | *(未設定: ネットワークなし)* | シェル実行用コンテナが参加するDockerネットワーク `shell_exec`。`fim-one.sandbox-egress=filtered` というラベルが付いたブリッジネットワークであり、`-o com.docker.network.bridge.enable_icc=false` を指定して作成し、独自のファイアウォールルールを設定する必要があります。詳しくは[セキュリティ](/security#code-execution-and-the-docker-socket)を参照してください。コード実行にネットワークは一切ありません |
+| `DOCKER_HOST` | いいえ | `docker-compose.yml` 内では `tcp://docker-socket-proxy:2375` | `tcp://…`: アプリケーションがDocker CLIを使わずに通信するサンドボックスプロキシ。デーモンのソケットは使用しないでください |
+| `SANDBOX_PROXY_TOKEN` | いいえ | rootのみがアクセスできるボリュームにプロキシが生成 | プロキシがすべてのクライアントに要求するシークレット。自分で管理する場合に限り、両サービスで同じ値（32文字以上）を設定します |
+| `SANDBOX_PROXY_EXTRA_IMAGES` | いいえ | — | `docker-socket-proxy` サービスが読み取る値。起動を許可する追加イメージをカンマ区切りで指定します。3つの `DOCKER_*_IMAGE` の値は常に許可されます |
+| `SANDBOX_PROXY_ALLOW_PULL` | いいえ | `true` | プロキシが読み取る値。設定されたイメージが存在しない場合に、プルを許可するかどうかを指定します。プル対象は1つのリポジトリと1つのタグです（イメージにタグがない場合は `latest`）。ポート付きのレジストリも使用できます。ダイジェストで固定されたイメージ（`repo@sha256:…`）やレジストリ認証情報が必要なイメージはプロキシ経由ではプルされません。ホスト上でプルしてください |
+| `SANDBOX_PROXY_USER` | いいえ | `10001:10001` | プロキシが読み取る値。すべてのサンドボックスコンテナを実行する非rootの `uid:gid` |
+| `SANDBOX_PROXY_MAX_CONNECTIONS` | いいえ | `64` | プロキシが読み取る値。トークンを提示した接続を同時に処理する上限（実行中のサンドボックスは2接続分を保持します）。この数を超えると、プロキシは `Retry-After` とともに `503` を返し、アプリケーションは数回再試行します |
+| `SANDBOX_PROXY_MAX_PENDING` | いいえ | `16` | プロキシが読み取る値。トークンがまだ検証されていない接続の上限。各接続はリクエストヘッダーを送信するまで5秒間待機でき、`SANDBOX_PROXY_MAX_CONNECTIONS` にはカウントされません。すべて埋まっている場合、新しい接続は少なくとも250ミリ秒待機している接続の1つと置き換わります（まず `SANDBOX_PROXY_CLIENT_HOSTS` 外のピアから1つ、それ以外の場合は最も多くの接続を保持するピアアドレスから最も古いもの）。置き換えられた接続には `503` が返されます。すべての保留中の接続がその時間より新しい場合、新しい接続にも `503` が返されます |
+| `SANDBOX_PROXY_MAX_LIFETIME` | いいえ | `1800` | プロキシが読み取る値。作成からこの秒数が経過すると、アプリケーションの動作にかかわらず、プロキシが作成したサンドボックスコンテナをIdで停止・削除します（削除に失敗した場合は3回再試行します）。デーモンが受け付けた作成、5xxで失敗した作成、または120秒以内に応答しなかった作成から起算します。4xxで拒否された作成からは起算しません。アプリケーションが自ら削除したコンテナは再度削除されません。`SANDBOX_TIMEOUT` にイメージのプルにかかる時間を加えた値より大きくしてください。プロキシの再起動時に保留中の制限は引き継がれません |
+| `SANDBOX_PROXY_PROJECT` | いいえ | プロキシのコンテナのcomposeプロジェクト | プロキシが読み取る値。すべてのサンドボックスコンテナ（`fim-one.sandbox=1` 付き）に付与する `fim-one.project` ラベルの値です。`deploy.sh` はこのラベルを使って、自身のプロジェクトのサンドボックスを削除します |
+| `SANDBOX_MAX_OUTPUT_BYTES` | いいえ | `10485760` | ツールレベルの切り詰めが適用される前に、サンドボックスコンテナのstdoutおよびstderrから保持する最大バイト数 |
+| `SANDBOX_PROXY_MAX_MEMORY` / `SANDBOX_PROXY_MAX_CPUS` / `SANDBOX_PROXY_MAX_PIDS` | いいえ | 4 GiB / `4` / `4096` | プロキシが読み取る値。サンドボックスコンテナが要求できる上限。エージェントの `sandbox_config` により多く必要な場合は引き上げてください |
+| `SANDBOX_PROXY_CLIENT_HOSTS` | いいえ | `docker-compose.yml` 内では `fim-one` | プロキシが読み取る値。プロキシへの接続を許可するホスト名 |
+| `FIM_EDGE_NETWORK` | `docker-compose.prod.yml` 使用時 | なし | `docker-compose.prod.yml` が読み取る値。リバースプロキシがアプリケーションへの接続に使用する既存の外部ネットワーク名。詳しくは[本番用composeファイル](/deployment/production-compose)を参照してください |
 
-> **セキュリティ**: `local` は、アプリケーションのユーザーとして AI が生成したコードをアプリケーションコンテナ内で実行します。そのため、コードツールを使用できるすべてのユーザーが、アプリケーションが読み書きできるものを読み取り、変更できます。Python の制限とシェルの単語リストはセキュリティ境界ではありません。シングルユーザー環境または開発環境でのみ使用してください。アプリケーションコンテナに Docker ソケットが渡されることはありません。ただし、何らかの方法でコンテナランタイム（Docker、Podman、containerd のソケット、またはデーモンを指す `DOCKER_HOST`）に接続できる場合、`local` コード実行と stdio MCP サーバーは起動を拒否します。[セキュリティ → コード実行と Docker ソケット](/security#code-execution-and-the-docker-socket)を参照してください。
+> **セキュリティ**: `local` はAIが生成したコードを、アプリケーションのユーザーとしてアプリケーションコンテナ内で実行します。つまり、コードツールを使用できるすべてのユーザーが、アプリケーションから読み取りや変更を行えるものを読み取り、変更できます。Pythonの制限とシェルの単語リストはセキュリティ境界ではありません。シングルユーザー環境または開発環境でのみ使用してください。アプリケーションコンテナにDockerソケットが渡されることはありません。それでもコンテナランタイム（Docker、Podman、containerdのソケット、またはデーモンである `DOCKER_HOST`）に到達できる場合、`local` のコード実行とstdio MCPサーバーは起動を拒否します。詳しくは[セキュリティ → コード実行とDockerソケット](/security#code-execution-and-the-docker-socket)を参照してください。
 
 ---
 
@@ -519,39 +520,40 @@ DB_CONNECTOR_ALLOWED_HOSTS=10.20.0.0/16,erp-db.corp.internal:3306
 
 | 変数 | 必須 | デフォルト | 説明 |
 |---|---|---|---|
-| `DATABASE_URL` | いいえ | `sqlite+aiosqlite:///./data/fim_one.db` | データベース接続文字列。**SQLite** （設定不要）：`sqlite+aiosqlite:///./data/fim_one.db`。**PostgreSQL** （本番環境）：`postgresql+asyncpg://user:pass@localhost:5432/fim_one`。Docker Compose により PostgreSQL が自動設定されます。 |
+| `DATABASE_URL` | いいえ | `sqlite+aiosqlite:///./data/fim_one.db` | データベース接続文字列。**SQLite**（設定不要）: `sqlite+aiosqlite:///./data/fim_one.db`。**PostgreSQL**（本番環境）: `postgresql+asyncpg://user:pass@localhost:5432/fim_one`。Docker Compose により PostgreSQL が自動設定されます。 |
 | `SQLITE_POOL_SIZE` | いいえ | `10` | `DATABASE_URL` が SQLite の場合の接続プールサイズ |
 | `SQLITE_MAX_OVERFLOW` | いいえ | `5` | SQLite のプールサイズを超えて許可される追加接続数 |
-| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | いいえ | `fim` / `fim` / `fim_one` | Docker Compose 専用：組み込み PostgreSQL サービスの認証情報。compose の `DATABASE_URL` はこれらの値から生成されます。データベースポートを公開する前にパスワードを変更してください |
-| `JWT_SECRET_KEY` | いいえ | `CHANGE_ME` | JWT トークンの署名に使用する秘密鍵。プレースホルダー値 `CHANGE_ME` （または従来のデフォルト値）が設定されている場合、初回起動時に安全な 256 ビットのランダムキーが自動生成され、`.env` に書き戻されます。再起動やレプリカ間でトークンを有効に保つには、本番環境で明示的に設定してください。Docker イメージでは、`CREDENTIAL_ENCRYPTION_KEY` と同じルールが適用されます。 |
-| `FIM_ALLOW_NEW_KEYS` | いいえ | *(未設定)* | Docker イメージ専用。`true` にすると、データベースに既にデータがある場合でも、コンテナによる不足キーの生成を許可します。以前の `CREDENTIAL_ENCRYPTION_KEY` で暗号化されたデータは読み取れなくなります。一度設定したら削除してください |
-| `FIM_ALLOW_UNMOUNTED_KEY_STORE` | いいえ | *(未設定)* | Docker イメージ専用。不足しているキーは、独自のマウント上のキーストア（`/var/lib/fim-one/secrets`、`app_secrets` ボリューム、またはその上位ディレクトリにマウントされた永続ボリューム）にのみ生成されます。tmpfs は対象外です。マウントがない場合、次回の再作成時にキーが削除される状態で保持するのではなく、コンテナは起動を拒否します。`true` にすると、コンテナ内にもキーを生成します。ボリュームをマウントするか、`.env` にキーを設定することを推奨します |
-| `FIM_SECRETS_DIR` | いいえ | `/var/lib/fim-one/secrets` | Docker イメージ専用。キーストアです。アプリケーションのユーザーが読み取れない、root 所有のディレクトリを指定します。このディレクトリにボリュームをマウントしてください。実際のパスで `data/` または uploads ディレクトリ内もしくはその下にある場合、またはマウントポイントからこのディレクトリまでの間にあるディレクトリが root 所有でないか、グループまたはその他のユーザーによる書き込み可能な場合は拒否されます |
-| `FIM_BCRYPT_COST` | いいえ | `12` | パスワードハッシュ化に使用する bcrypt の work factor。4～31 に制限されます。デフォルトの 12 では、最新の CPU でハッシュ 1 回あたり約 200 ミリ秒かかります。性能の低いハードウェアでは値を下げ、セキュリティを強化したデプロイでは値を上げてください。 |
-| `CORS_ORIGINS` | いいえ | — | デフォルトの localhost エントリに加えて許可する CORS オリジンの追加リスト（コンマ区切り）。フロントエンドを localhost 以外のドメイン（例：`https://app.example.com`）で実行する場合に必要です。 |
-| `IP_RULES_ENFORCED` | いいえ | `true` | 管理者の Security に設定された IP ルールを API リクエストに適用します。deny ルールは一致するクライアントをブロックし、アクティブな allow ルールがある場合は、どのルールにも一致しないすべてのクライアントをブロックします。管理者が締め出されるルールから復旧するには、ルールを削除せずに `false` に設定してください |
-| `FORWARDED_ALLOW_IPS` | いいえ | `127.0.0.1` | uvicorn によって読み取られます。`X-Forwarded-For` を信頼するプロキシアドレスまたは CIDR を指定します。Docker ネットワーク経由でコンテナに接続するリバースプロキシの背後では、そのネットワークを追加してください（例：`127.0.0.1,172.16.0.0/12`）。そうしないと、すべてのリクエストがプロキシから来たように扱われ、IP ルールはプロキシに適用され、ログイン履歴にもプロキシが記録されます |
-| `UPLOADS_DIR` | いいえ | `./uploads` | アップロードされたファイルのディレクトリ |
-| `EXPORT_FONT_DIR` | いいえ | *(自動検出)* | PDF エクスポート用の `NotoSansSC-Regular.ttf` / `NotoSansSC-Bold.ttf` を格納するディレクトリ。`python scripts/fetch_export_fonts.py` で取得できます。Docker イメージにはすでに含まれています。埋め込み可能な TrueType CJK フォントがない場合、PDF エクスポートは埋め込みなしの CID フォントにフォールバックし、文字間隔が劣化し、太字も使用できなくなります。 |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | いいえ | `fim` / `fim` / `fim_one` | Docker Compose 専用: 同梱された PostgreSQL サービスの認証情報。compose の `DATABASE_URL` はこれらの値から生成されます。データベースポートを公開する前にパスワードを変更してください |
+| `JWT_SECRET_KEY` | いいえ | `CHANGE_ME` | JWT トークンの署名に使用する秘密鍵。プレースホルダー値 `CHANGE_ME`（または以前のデフォルト値）が設定されている場合、初回起動時に安全な 256 ビットのランダムキーが自動生成され、`.env` に書き戻されます。本番環境では、再起動やレプリカ間でトークンを有効に保つため、明示的に設定してください。Docker イメージでは、`CREDENTIAL_ENCRYPTION_KEY` と同じルールが適用されます。 |
+| `FIM_SETUP_TOKEN` | はい（最初の管理者が作成されるまで） | — | 最初の管理者を作成するためにセットアップページで入力する秘密トークン。長くランダムな値を使用してください。登録やプロバイダーによるサインインでこのアカウントを作成することはできません。管理者が存在すると、このトークンは使用されません |
+| `FIM_ALLOW_NEW_KEYS` | いいえ | *(未設定)* | Docker イメージ専用。`true` にすると、データベースにすでにデータがある場合でも、コンテナによる不足キーの生成を許可します。以前の `CREDENTIAL_ENCRYPTION_KEY` で暗号化されたデータは読み取れなくなります。一度設定したら削除してください |
+| `FIM_ALLOW_UNMOUNTED_KEY_STORE` | いいえ | *(未設定)* | Docker イメージ専用。不足しているキーは、それ専用のマウント上にあるキーストア（`/var/lib/fim-one/secrets`、`app_secrets` ボリューム、またはその上位ディレクトリにマウントされた永続ボリューム）にのみ生成されます。tmpfs は対象外です。キーストアがない場合、次回の再作成で削除されるキーを保持するのではなく、コンテナの起動を拒否します。`true` にすると、コンテナ内にもキーを生成します。ボリュームをマウントするか、`.env` にキーを設定することを推奨します |
+| `FIM_SECRETS_DIR` | いいえ | `/var/lib/fim-one/secrets` | Docker イメージ専用。キーストアのディレクトリ。root が所有し、アプリケーションのユーザーは読み取れません。このディレクトリにボリュームをマウントしてください。実際のパスで `data/` または uploads ディレクトリ内、あるいはその下にある場合、またはマウント先との間にあるディレクトリが root 所有でないか、グループまたはその他のユーザーによる書き込み可能な場合は拒否されます |
+| `FIM_BCRYPT_COST` | いいえ | `12` | パスワードハッシュ化に使用する bcrypt のワークファクター。4～31 に制限されます。デフォルトの 12 では、最新の CPU でハッシュ 1 回あたりおよそ 200 ミリ秒かかります。低性能なハードウェアでは値を下げ、セキュリティを強化したデプロイでは値を上げてください。 |
+| `CORS_ORIGINS` | いいえ | — | デフォルトの localhost エントリに加えて許可する CORS オリジンのリスト（カンマ区切り）。フロントエンドを localhost 以外のドメイン（例: `https://app.example.com`）で実行する場合に必要です。 |
+| `IP_RULES_ENFORCED` | いいえ | `true` | 管理者の Security にある IP ルールを API リクエストに適用します。拒否ルールは一致するクライアントをブロックします。有効な許可ルールが 1 つでもある場合、どのルールにも一致しないすべてのクライアントをブロックします。管理者を締め出すルールから復旧するには、ルールを削除せずに `false` を設定してください |
+| `FORWARDED_ALLOW_IPS` | いいえ | `127.0.0.1` | uvicorn によって読み取られます。`X-Forwarded-For` を信頼するプロキシのアドレスまたは CIDR。Docker ネットワーク経由でコンテナに接続するリバースプロキシの背後では、そのネットワークを追加してください（例: `127.0.0.1,172.16.0.0/12`）。追加しない場合、すべてのリクエストがプロキシから送信されたように見なされ、IP ルールはプロキシに適用され、ログイン履歴にもプロキシが記録されます |
+| `UPLOADS_DIR` | いいえ | `./uploads` | アップロードされたファイルの保存先ディレクトリ |
+| `EXPORT_FONT_DIR` | いいえ | *(自動検出)* | PDF エクスポート用の `NotoSansSC-Regular.ttf` / `NotoSansSC-Bold.ttf` を格納するディレクトリ。`python scripts/fetch_export_fonts.py` で取得できます。Docker イメージにはすでに同梱されています。埋め込み可能な TrueType CJK フォントがない場合、PDF エクスポートは埋め込みなしの CID フォントにフォールバックし、文字間隔が崩れ、太字も使用できません。 |
 | `MAX_UPLOAD_SIZE_MB` | いいえ | `50` | ファイルアップロードの最大サイズ（メガバイト単位、バックエンドで適用） |
-| `NEXT_PUBLIC_MAX_UPLOAD_SIZE_MB` | いいえ | `50` | フロントエンド UI に表示するファイルアップロードの最大サイズ。**ビルド時の変数** — `MAX_UPLOAD_SIZE_MB` と一致させる必要があります。 |
-| `MARKITDOWN_MAX_DOWNLOAD_BYTES` | いいえ | `52428800` | `convert_to_markdown` ツールが URL からダウンロードするドキュメントの最大サイズ（バイト単位）。これを超えるレスポンスは拒否され、60 秒経過しても完了しないダウンロードは停止されます。 |
-| `MARKITDOWN_MAX_UNPACKED_BYTES` | いいえ | `268435456` | Markdown に変換される ZIP ベースのドキュメント（`.zip`、Word、Excel、PowerPoint、EPUB）の、展開後の合計最大サイズ（バイト単位）。ネストされたアーカイブを含む、すべてのアーカイブ内のすべてのメンバーを対象に計算されます。`convert_to_markdown`、ナレッジベースへの取り込み、アップロードプレビューに適用され、これを超えるドキュメントは展開前に拒否されます。 |
-| `MARKITDOWN_MAX_ARCHIVE_MEMBERS` | いいえ | `5000` | ZIP ベースのドキュメントに格納できるファイル数の上限。ネストされたアーカイブも含みます。 |
-| `MARKITDOWN_MAX_ARCHIVE_DEPTH` | いいえ | `3` | ZIP ベースのドキュメント内でアーカイブをネストできる深さ。外側のアーカイブを 1 として数えます。 |
-| `SSRF_ALLOW_FAKE_IP_RANGE` | いいえ | `false` | ユーザーのために実行される外向きリクエスト（Web フェッチ、HTTP リクエスト、コネクタ、URL インポート、データベースコネクタ）では、内部アドレスが拒否されます。`198.18.0.0/15` は内部アドレスとして扱われます。DNS プロキシ（Surge、Clash、および同様の「fake-IP」モード）がパブリックホスト名をこの範囲に解決するマシンでのみ `true` に設定してください。この範囲以外は開放されません。 |
-| `ALLOW_STDIO_MCP` | いいえ | `false` | stdio MCP サーバーを許可します。stdio サーバーはアプリケーションコンテナ内で実行されるコマンドです。`true` にすると、**システム管理者はコンテナ内で任意のコマンドを実行できます**。stdio サーバーの作成、編集、コピー、公開を行えるのは管理者のみです。所有者がアクティブな管理者でない stdio サーバーは、「接続をテスト」から実行した場合でも起動されません。他のユーザーは、管理者が共有した stdio サーバーを使用できます |
-| `ALLOWED_STDIO_COMMANDS` | いいえ | `npx,uvx,node,python,python3,deno,bun` | 管理者が stdio サーバーのコマンドとして使用できるベース名。タイプミスを防ぐためのガードであり、**セキュリティ境界ではありません**。`python -c`、`node -e`、`npx <any package>` は任意のコードを実行します。`ALLOW_STDIO_MCP=true` の場合にのみ有効です |
-| `LOG_LEVEL` | いいえ | `INFO` | ロギングレベル：`DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL` |
-| `REDIS_URL` | いいえ | — | ワーカー間の割り込みリレーに使用する Redis 接続 URL。**`WORKERS>1` の場合は必須** — これがないと、ストリーム途中の割り込み／注入リクエストが別のワーカーに到達し、何も通知されずに失敗する可能性があります。Docker Compose により自動設定されます。 |
-| `WORKERS` | いいえ | `1` | Uvicorn のワーカープロセス数。`1` は安全で、外部サービスも必要ありません。本番環境で複数ワーカーを使用する場合は PostgreSQL を使用してください（SQLite は単一ライターです）。SQLite は低負荷のローカル開発で使用できます。認証、OAuth、ファイル操作は完全にマルチワーカー対応です（JWT ベース）。Docker Compose により PostgreSQL と Redis の両方が自動設定されます。 |
+| `NEXT_PUBLIC_MAX_UPLOAD_SIZE_MB` | いいえ | `50` | フロントエンド UI に表示されるファイルアップロードの最大サイズ。**ビルド時変数** — `MAX_UPLOAD_SIZE_MB` と一致させる必要があります。 |
+| `MARKITDOWN_MAX_DOWNLOAD_BYTES` | いいえ | `52428800` | `convert_to_markdown` ツールが URL からダウンロードするドキュメントの最大サイズ（バイト単位）。これを超えるレスポンスは拒否され、60 秒経過しても完了していないダウンロードは停止されます。 |
+| `MARKITDOWN_MAX_UNPACKED_BYTES` | いいえ | `268435456` | Markdown に変換される ZIP ベースのドキュメント（`.zip`、Word、Excel、PowerPoint、EPUB）の展開後の合計最大サイズ（バイト単位）。入れ子になったすべてのアーカイブのすべてのメンバーを対象に計算されます。`convert_to_markdown`、ナレッジベースへの取り込み、アップロードプレビューに適用され、これを超えるドキュメントは展開前に拒否されます。 |
+| `MARKITDOWN_MAX_ARCHIVE_MEMBERS` | いいえ | `5000` | 入れ子になったアーカイブを含め、ZIP ベースのドキュメントに含められるファイル数の上限 |
+| `MARKITDOWN_MAX_ARCHIVE_DEPTH` | いいえ | `3` | ZIP ベースのドキュメント内でアーカイブを入れ子にできる深さ。外側のアーカイブを 1 として数えます。 |
+| `SSRF_ALLOW_FAKE_IP_RANGE` | いいえ | `false` | ユーザーに代わって実行される外向きリクエスト（Web 取得、HTTP リクエスト、コネクター、URL インポート、データベースコネクター）では、内部アドレスを拒否します。`198.18.0.0/15` は内部アドレスとして扱われます。DNS プロキシ（Surge、Clash などの「fake-IP」モード）がパブリックホスト名をこの範囲に解決するマシンでのみ `true` に設定してください。この範囲以外は開放されません。 |
+| `ALLOW_STDIO_MCP` | いいえ | `false` | stdio MCP サーバーを許可します。stdio サーバーはアプリケーションコンテナ内で実行されるコマンドです。`true` にすると、**システム管理者はそこで任意のコマンドを実行できます**。stdio サーバーの作成、編集、コピー、公開ができるのは管理者だけです。所有者がアクティブな管理者でない stdio サーバーは、「接続をテスト」から実行した場合であっても起動されません。その他のユーザーは、管理者が共有した stdio サーバーを使用できます |
+| `ALLOWED_STDIO_COMMANDS` | いいえ | `npx,uvx,node,python,python3,deno,bun` | 管理者が stdio サーバーのコマンドとして使用できるベース名。入力ミスを防ぐためのガードであり、**セキュリティ境界ではありません**。`python -c`、`node -e`、`npx <any package>` は任意のコードを実行します。`ALLOW_STDIO_MCP=true` の場合にのみ有効です |
+| `LOG_LEVEL` | いいえ | `INFO` | ログレベル: `DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL` |
+| `REDIS_URL` | いいえ | — | ワーカー間の割り込みリレーに使用する Redis 接続 URL。**`WORKERS>1` の場合に必須** — これがないと、ストリーム途中の割り込みまたは注入リクエストが別のワーカーに到達し、何も通知されずに失敗する可能性があります。Docker Compose により自動設定されます。 |
+| `WORKERS` | いいえ | `1` | Uvicorn のワーカープロセス数。`1` は安全で、外部サービスも必要ありません。本番環境で複数ワーカーを使用する場合は PostgreSQL を使用してください（SQLite は単一ライターです）。SQLite は低負荷のローカル開発で使用できます。認証、OAuth、ファイル操作は JWT ベースで、完全に複数ワーカーに対応しています。Docker Compose により PostgreSQL と Redis の両方が自動設定されます。 |
 
 <Warning>
-**マルチワーカーのチェックリスト** (`WORKERS>1`):
-- **停止（ストリーミングを中止）** — 常に機能し、追加設定は必要ありません（シグナルは同じ TCP 接続上を伝わります）。
+**複数ワーカーのチェックリスト**（`WORKERS>1`）:
+- **停止（ストリーミングを中止）** — 常に動作し、追加設定は必要ありません（シグナルは同じ TCP 接続を通過します）。
 - **注入（ストリーム途中のフォローアップ）** — **`REDIS_URL` が必要です**。Redis がない場合、注入リクエストが実行中の処理を認識していない別のワーカーに到達し、何も通知されずに失敗する可能性があります。
-- **本番環境**：PostgreSQL（`DATABASE_URL`）を使用してください。SQLite の単一ライターによるロックは、同時書き込み時に競合を引き起こす可能性があります。
-- **ローカル開発**：低負荷であれば SQLite + マルチワーカーで問題ありません。注入機能を使用する場合は `REDIS_URL` を追加してください。
+- **本番環境**: PostgreSQL（`DATABASE_URL`）を使用してください。SQLite の単一ライター用ロックは、同時書き込み時に競合を引き起こす可能性があります。
+- **ローカル開発**: 軽い用途であれば SQLite + 複数ワーカーで問題ありません。注入機能を使用する場合は `REDIS_URL` を追加してください。
 </Warning>
 
 ---

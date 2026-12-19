@@ -179,5 +179,9 @@
   "unpublish_denied": "你无权取消发布此内容。",
   "org_id_required": "请选择一个组织。",
   "invalid_scope": "未知的发布范围。",
-  "not_rejected": "只有被拒绝的提交才能重新提交。"
+  "not_rejected": "只有被拒绝的提交才能重新提交。",
+  "system_not_initialized": "管理员账户尚未创建。",
+  "setup_token_not_configured": "服务器未配置设置令牌。请设置FIM_SETUP_TOKEN并重启，然后在此处输入该令牌。",
+  "setup_token_invalid": "设置令牌不匹配。",
+  "session_invalidated": "此会话已失效。请重新登录。"
 }

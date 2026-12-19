@@ -85,6 +85,7 @@ async def test_a_provider_login_with_it_gets_another_name(world: World) -> None:
         provider="github", id="gh-9", username=RESERVED, email="new@example.test",
         display_name="New", email_verified=True,
     )  # fmt: skip
+    await world.user("installed")
     provider = MagicMock(spec=OAuthProvider)
     provider.name = "github"
 
@@ -98,7 +99,9 @@ async def test_a_provider_login_with_it_gets_another_name(world: World) -> None:
     ):
         await world.call(
             "GET", "/api/auth/oauth/github/callback",
-            params={"code": "abc", "state": create_oauth_state("login", None, nonce="test-nonce")},
+            params={"code": "abc", "state": create_oauth_state(
+                "login", None, nonce="test-nonce", provider="github"
+            )},
             headers={"Cookie": "fim_oauth_nonce=test-nonce"}, expect=302,
         )  # fmt: skip
 

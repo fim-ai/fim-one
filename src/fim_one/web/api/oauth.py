@@ -32,8 +32,7 @@ from fim_one.web.services.user_deletion import is_reserved_username
 from fim_one.web.auth import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
     REFRESH_TOKEN_EXPIRE_DAYS,
-    create_access_token,
-    create_refresh_token,
+    issue_session_tokens,
     get_current_user,
     hash_refresh_token,
 )
@@ -67,7 +66,13 @@ def _get_frontend_url() -> str:
 # accepts the state only from a browser presenting the matching cookie. Without
 # it, a state minted in one browser could be completed in another (login CSRF,
 # or binding an attacker's provider identity to someone else's flow).
+#
+# Over HTTPS the cookie uses the ``__Host-`` prefix, which browsers accept only
+# with Secure, Path=/ and no Domain. A sibling subdomain or a plain-HTTP page
+# on the same host therefore cannot plant a nonce of its choosing. Plain-HTTP
+# development cannot set Secure cookies, so it keeps the unprefixed name.
 OAUTH_NONCE_COOKIE = "fim_oauth_nonce"
+OAUTH_NONCE_COOKIE_HOST = "__Host-fim_oauth_nonce"
 OAUTH_NONCE_COOKIE_PATH = "/api/auth/oauth"
 OAUTH_STATE_TTL_SECONDS = 300
 
@@ -76,10 +81,18 @@ def _nonce_cookie_secure() -> bool:
     return os.environ.get("API_BASE_URL", "http://localhost:8000").startswith("https://")
 
 
+def _nonce_cookie_name() -> str:
+    return OAUTH_NONCE_COOKIE_HOST if _nonce_cookie_secure() else OAUTH_NONCE_COOKIE
+
+
+def _nonce_cookie_path() -> str:
+    return "/" if _nonce_cookie_secure() else OAUTH_NONCE_COOKIE_PATH
+
+
 def _clear_nonce_cookie(resp: RedirectResponse) -> RedirectResponse:
     resp.delete_cookie(
-        OAUTH_NONCE_COOKIE,
-        path=OAUTH_NONCE_COOKIE_PATH,
+        _nonce_cookie_name(),
+        path=_nonce_cookie_path(),
         secure=_nonce_cookie_secure(),
         httponly=True,
         samesite="lax",
@@ -195,7 +208,11 @@ async def authorize(
     from fim_one.web.auth import create_oauth_state
     nonce = secrets.token_urlsafe(32)
     state = create_oauth_state(
-        action=action_value, user_id=user_id, nonce=nonce, ttl=OAUTH_STATE_TTL_SECONDS
+        action=action_value,
+        user_id=user_id,
+        nonce=nonce,
+        ttl=OAUTH_STATE_TTL_SECONDS,
+        provider=provider_name,
     )
 
     redirect_uri = _get_callback_url(provider_name)
@@ -204,10 +221,10 @@ async def authorize(
     # SameSite=Lax: the provider's redirect back to the callback is a top-level
     # GET navigation, so the cookie is sent; cross-site subrequests do not get it.
     resp.set_cookie(
-        OAUTH_NONCE_COOKIE,
+        _nonce_cookie_name(),
         nonce,
         max_age=OAUTH_STATE_TTL_SECONDS,
-        path=OAUTH_NONCE_COOKIE_PATH,
+        path=_nonce_cookie_path(),
         secure=_nonce_cookie_secure(),
         httponly=True,
         samesite="lax",
@@ -250,13 +267,13 @@ async def _callback(
 
     # Validate CSRF state (JWT-signed) and that this browser started the flow.
     from fim_one.web.auth import verify_oauth_state
-    nonce = request.cookies.get(OAUTH_NONCE_COOKIE)
+    nonce = request.cookies.get(_nonce_cookie_name())
     if not nonce:
         logger.warning("OAuth callback without the browser nonce cookie")
         return RedirectResponse(url=f"{frontend_url}/auth/callback?error=oauth_failed")
-    state_entry = verify_oauth_state(state, nonce=nonce)
+    state_entry = verify_oauth_state(state, nonce=nonce, provider=provider_name)
     if not state_entry:
-        logger.warning("Invalid, expired or foreign-browser OAuth state")
+        logger.warning("Invalid, expired, foreign-browser or other-provider OAuth state")
         return RedirectResponse(url=f"{frontend_url}/auth/callback?error=oauth_failed")
 
     # Helper: error redirect based on action (bind → settings, login → auth/callback)
@@ -460,7 +477,26 @@ async def _handle_login(
                 user = matched
 
         if user is None:
-            # 3. No email match -- create new user, but check registration_mode first
+            # 3. No email match -- create new user, but check registration_mode first.
+            # An instance with no account yet has no administrator; creating one
+            # here would close /setup without ever granting that role.
+            from fim_one.web.services.bootstrap import locked_user_count, user_count
+
+            if await user_count(db) == 0 and await locked_user_count(db) == 0:
+                await audit.record_login(
+                    user_id=None,
+                    username=None,
+                    email=user_info.email,
+                    success=False,
+                    method=method,
+                    failure_reason="system_not_initialized",
+                    db=db,
+                )
+                await db.commit()
+                return RedirectResponse(
+                    url=f"{frontend_url}/auth/callback?error=system_not_initialized",
+                    status_code=302,
+                )
             reg_mode = await get_setting(db, SETTING_REGISTRATION_MODE, default="")
             if not reg_mode:
                 # Backward compat: fall back to legacy boolean
@@ -584,14 +620,18 @@ async def _handle_login(
         return RedirectResponse(
             url=(
                 f"{frontend_url}/auth/callback"
-                f"#requires_2fa=1&temp_token={_create_2fa_temp_token(user.id, method=method)}"
+                "#requires_2fa=1&temp_token="
+                + _create_2fa_temp_token(
+                    user.id,
+                    method=method,
+                    session_generation=int(user.session_generation or 0),
+                )
             ),
             status_code=302,
         )
 
     # Issue JWT tokens
-    jwt_access = create_access_token(user.id, user.email)
-    jwt_refresh = create_refresh_token(user.id, user.email)
+    jwt_access, jwt_refresh = issue_session_tokens(user)
     # Store the SHA-256 digest, never the raw token: the /refresh endpoint
     # compares against hash_refresh_token(...), so storing the plaintext here
     # both leaks a long-lived credential into the DB and permanently breaks

@@ -51,48 +51,48 @@ FIM One 高度重视安全。如果您发现漏洞，我们希望听到您的反
 如果您在自己的基础设施上运行 FIM One，请遵循以下建议来加固部署。
 
 <Tip>
-  这些实践适用于生产部署。本地开发时，默认设置即可。
+  这些实践适用于生产部署。本地开发使用默认设置即可。
 </Tip>
 
-| 实践 | 详情 |
+| 实践 | 详细信息 |
 |---|---|
-| **保护 `.env`** | 将其排除在版本控制之外（`.gitignore` 默认已包含该文件）。仅向应用用户授予文件访问权限。 |
+| **保护 `.env`** | 将其排除在版本控制之外（`.gitignore` 默认已包含该文件）。仅允许应用程序用户访问文件。 |
 | **使用强 `JWT_SECRET_KEY`** | 使用密码学安全的随机值（至少 32 个字符）。切勿在不同环境之间重复使用密钥。 |
-| **使用带 TLS 的反向代理** | 在启用 HTTPS 的 nginx、Caddy 或云负载均衡器之后运行。切勿将应用端口直接暴露到互联网。 |
+| **使用带 TLS 的反向代理** | 通过启用 HTTPS 的 nginx、Caddy 或云负载均衡器运行。切勿将应用程序端口直接暴露到互联网。 |
 | **使用 PostgreSQL** | SQLite 适用于开发和单用户设置。对于多用户生产部署，请使用 PostgreSQL，以确保适当的并发能力和数据完整性。 |
-| **保持最新** | 定期获取最新版本。安全补丁会在尽力而为的基础上回移植到上一个次要版本。 |
-| **限制网络访问** | 将数据库和应用端口限制为受信任的网络。使用防火墙规则或安全组。管理员还可以通过**安全 → IP 规则**按客户端地址限制 API 访问；在反向代理之后运行时，请设置 `FORWARDED_ALLOW_IPS`，以便规则获取真实的客户端地址。 |
-| **启用双因素身份验证** | 2FA 同样适用于密码、电子邮件验证码和 OAuth 登录；每个账户每 15 分钟最多允许输入 5 次错误验证码。 |
-| **限定 API 密钥的作用域** | 带有作用域的密钥只能调用这些作用域所允许的端点。为集成分配能够正常工作的最小作用域。 |
-| **除非必要，否则关闭出站消息工具** | `send_notification`（`NOTIFICATION_TOOL_ENABLED`）允许模型向调用用户所属组织的通道发帖；`email_send`（收件人允许列表或 `EMAIL_TOOL_ENABLED`）会通过实例的 SMTP 账户发送邮件。将任何实例级别的 `SLACK_WEBHOOK_URL` / `LARK_WEBHOOK_URL` / `WECOM_WEBHOOK_URL` 移动到某个组织的通道中：这些变量设置后，实例的每个用户都可以向相应通道发帖。 |
+| **保持最新** | 定期获取最新版本。安全补丁会尽力回移植到上一个次要版本。 |
+| **限制网络访问** | 将数据库和应用程序端口限制为受信任的网络。使用防火墙规则或安全组。管理员还可以通过 **安全 → IP 规则** 按客户端地址限制 API 访问；在反向代理后运行时，请设置 `FORWARDED_ALLOW_IPS`，使规则能够获取真实客户端地址。 |
+| **启用双因素身份验证** | 2FA 同样适用于密码、电子邮件验证码和 OAuth 登录；每个账户在 15 分钟内最多只能输入错误代码 5 次。 |
+| **限制 API 密钥的作用域** | 带有作用域的密钥只能调用这些作用域所允许的端点。为集成分配能够满足需求的最小作用域。 |
+| **除非需要，否则关闭出站消息工具** | `send_notification`（`NOTIFICATION_TOOL_ENABLED`）允许模型向调用用户所属组织的通道发帖；`email_send`（收件人允许列表或 `EMAIL_TOOL_ENABLED`）会通过实例的 SMTP 账户发送邮件。将任何实例级别的 `SLACK_WEBHOOK_URL` / `LARK_WEBHOOK_URL` / `WECOM_WEBHOOK_URL` 移入组织的通道：这些配置存在期间，实例的每位用户都可以向这些通道发帖。 |
 
-| **在沙箱容器中运行代码执行** | 保持 `CODE_EXEC_BACKEND=docker`（随附的 `docker-compose.yml` 的默认设置）。`local` 会在应用容器内运行用户代码。请参见下文。 |
-| **切勿将 Docker 套接字挂载到应用中** | 只有 `docker-socket-proxy` 服务持有 `/var/run/docker.sock`。访问它相当于获得主机上的 root 权限。 |
-| **除非需要，否则关闭 stdio MCP 服务器** | `ALLOW_STDIO_MCP=true` 允许系统管理员在应用容器中运行任意命令。请尽量减少管理员数量。 |
+| **在沙箱容器中运行代码执行** | 在容器内运行时，后端为 `docker`，除非设置了 `ALLOW_LOCAL_CODE_EXEC=true`。`local` 会将用户代码作为应用程序的子进程运行，不提供操作系统隔离。请参见下文。 |
+| **切勿将 Docker socket 挂载到应用程序中** | 只有 `docker-socket-proxy` 服务持有 `/var/run/docker.sock`。访问该 socket 等同于获得主机上的 root 权限。 |
+| **除非需要，否则关闭 stdio MCP 服务器** | `ALLOW_STDIO_MCP=true` 允许系统管理员在应用程序容器中运行任意命令。请将管理员人数保持在较少范围内。 |
 
 ## 代码执行与 Docker 套接字
 
-用户请求执行的代码有三种类型。代码在哪个环境中运行，决定了它可以访问什么。
+用户请求时可以运行三类代码。代码运行的位置决定了它能够访问什么。
 
-| 内容 | 运行位置 | 谁可以触发 |
+| 内容 | 运行位置 | 可由谁触发 |
 |---|---|---|
-| 配置了 `CODE_EXEC_BACKEND=docker` 的 `python_exec`、`node_exec`、`shell_exec` | 一次性沙箱容器：对话自己的 `/workspace` 工作区，无网络，具备内存、CPU 和进程数限制，启用 `no-new-privileges`，非 root 用户，无任何 capability | 智能体拥有这些工具的任何用户 |
-| 配置了 `CODE_EXEC_BACKEND=local` 的相同工具 | 应用的子进程，运行在应用容器中，以应用用户身份运行，环境中不包含应用的密钥 | 智能体拥有这些工具的任何用户 |
-| stdio MCP 服务器（`ALLOW_STDIO_MCP=true`） | 应用的子进程，运行在应用容器中 | 仅由系统管理员配置；由其共享给的用户使用 |
+| `python_exec`、`node_exec`、`shell_exec`，且 `CODE_EXEC_BACKEND=docker` | 临时沙箱容器：对话自身位于 `/workspace` 的工作区，无网络，具有内存、CPU 和进程限制，启用 `no-new-privileges`，非 root 用户，无任何 capability | 其智能体拥有这些工具的任何用户 |
+| 相同工具，但 `CODE_EXEC_BACKEND=local`，并且在容器中设置了 `ALLOW_LOCAL_CODE_EXEC=true` | 应用程序的子进程，位于其容器中，以应用程序用户身份运行，环境中不包含应用程序的密钥 | 其智能体拥有这些工具的任何用户 |
+| stdio MCP 服务器（`ALLOW_STDIO_MCP=true`） | 应用程序的子进程，位于其容器中 | 仅由系统管理员配置；由管理员共享给谁，谁即可使用 |
 
-**Docker 套接字。** 访问 `/var/run/docker.sock` 等同于拥有主机上的 root 权限。应用容器从不挂载该套接字，其镜像也没有 Docker CLI。使用 `docker` 后端时，应用会与 `docker-socket-proxy` 服务通信，该服务仅在启动容器时转发请求，并且该容器必须：
+**Docker 套接字。** 访问 `/var/run/docker.sock` 等同于拥有主机上的 root 权限。应用程序容器永远不会拥有它，其镜像也没有 Docker CLI。使用 `docker` 后端时，应用程序会与 `docker-socket-proxy` 服务通信，该服务仅在启动容器时转发请求，并且该容器必须：
 
 - 名称为 `fim-sandbox-<hex>`，并使用已配置的沙箱镜像之一；
-- 仅将 `<data dir>/sandbox/<conversation>/workspace` 挂载到 `/workspace`，不挂载其他内容；
-- 不使用网络（`none`），或使用你命名并标记的唯一出口网络（见下文）；
-- 以代理上配置的唯一非 root 用户运行（默认是 `SANDBOX_PROXY_USER`，即 `10001:10001`），内存、CPU 和进程数限制在允许范围内，启用 `no-new-privileges`，并移除所有 capability；容器退出时将被移除；
-- 不请求任何其他配置：不得使用特权模式、主机 PID/IPC/UTS/用户命名空间、主机或容器网络、附加 capability、设备、额外挂载、卷、已发布端口、标签、自定义运行时或其他安全选项。
+- 除了将 `<data dir>/sandbox/<conversation>/workspace` 挂载到 `/workspace` 外，不挂载任何内容；
+- 不使用网络（`none`），或仅使用你命名并标记的一个出口网络（见下文）；
+- 以代理上配置的唯一非 root 用户运行（默认为 `SANDBOX_PROXY_USER`、`10001:10001`），内存、CPU 和进程限制均在允许范围内，启用 `no-new-privileges`，并删除所有 capability，退出后自动移除；
+- 不请求其他任何内容：不使用特权模式、主机 PID/IPC/UTS/用户命名空间、主机或容器网络、附加 capability、设备、额外挂载、卷、已发布端口、标签、自定义运行时或其他安全选项。
 
-列出、检查、进入或停止任何其他容器，构建镜像，以及创建卷或网络，都会被拒绝。
+列出、检查、进入或停止其他容器，构建镜像，以及创建卷或网络，都会被拒绝。
 
-代理不会转发应用的请求。它会严格解析请求，拒绝不符合唯一接受格式的请求，并根据已检查的值自行构造请求发送给 Docker 守护进程。它会要求每个客户端提供令牌：代理将令牌生成到只有 root 可以读取的卷中，应用的入口点以 root 身份读取令牌，并仅将其交给 API 进程；API 自行发出请求，因此没有任何子进程会持有令牌。代理不会发布到主机端口，并且当 `CODE_EXEC_BACKEND` 不是 `docker` 时会拒绝所有请求。
+代理不会转发应用程序的请求。它会严格解析请求，拒绝不符合唯一可接受格式的请求，并根据已检查的值自行构造请求发送给 Docker 守护进程。它会要求每个客户端提供令牌：代理将令牌生成到仅 root 可读的卷中，应用程序入口点以 root 身份读取令牌，并仅将其交给 API 进程；API 自行发出请求，因此任何子进程都不会持有令牌。代理不会发布到主机端口，并且当 `CODE_EXEC_BACKEND` 不是 `docker` 时会拒绝所有请求。
 
-**沙箱中无网络。** 代码和 shell 命令都在无网络环境中运行。应用对自身请求应用的出站规则不会在容器内生效，因此沙箱完全无法访问网络。如果 shell 命令必须访问互联网，则需要由你自行决定，并配置防火墙：
+**沙箱中没有网络。** 代码和 shell 命令都在无网络环境中运行。应用程序对自身请求应用的出口规则不会作用于容器内部，因此沙箱完全没有网络。如果 shell 命令必须访问互联网，则由你决定并负责配置防火墙：
 
 ```bash
 # A network of its own, labelled so the proxy accepts it
@@ -108,40 +108,40 @@ done
 iptables -I INPUT -s 172.30.250.0/24 -j DROP
 ```
 
-然后在 `.env` 中设置 `DOCKER_SHELL_NETWORK=fim-sandbox-egress`。代理仅将 `shell_exec` 容器加入该网络，并且仅当该网络带有标签且创建时使用了 `enable_icc=false`；未使用该选项创建的网络必须移除后重新创建，因为该选项之后无法更改。`bridge`、`host`、compose 网络和未标记的网络都会被拒绝。该标签表示你确认规则已存在：代理无法查看你的防火墙。不要在该网络上放置其他内容（只要还有其他容器连接，代理就会拒绝该网络），并确保它仅使用 IPv4：上述规则是 IPv4 规则，代理会拒绝启用了 IPv6 的网络。如果需要 IPv6，请先编写匹配的 `ip6tables` 规则，并运行你自己的代理策略。重启后必须恢复这些规则（使用 `iptables-persistent` 或你的防火墙管理器）。无论如何，代码执行（`python_exec`、`node_exec`）都保持无网络状态。
+然后在 `.env` 中设置 `DOCKER_SHELL_NETWORK=fim-sandbox-egress`。代理仅将 `shell_exec` 容器加入该网络，并且只有在该网络带有标签且创建时使用了 `enable_icc=false` 时才会这样做（未使用该选项创建的网络必须删除后重新创建：该选项之后无法更改）；`bridge`、`host`、compose 网络以及未标记的网络都会被拒绝。该标签表示你声明相关规则已经存在：代理无法查看你的防火墙。在该网络上不要放置其他任何内容（只要还有其他容器连接，代理就会拒绝该网络），并保持其仅使用 IPv4：上述规则是 IPv4 规则，代理会拒绝启用了 IPv6 的网络。如果需要 IPv6，请先编写匹配的 `ip6tables` 规则，并运行你自己的代理策略。重启后必须恢复这些规则（使用 `iptables-persistent` 或你的防火墙管理器）。无论如何，代码执行（`python_exec`、`node_exec`）都不会使用网络。
 
-**工作区读取时不会信任其中的内容。** 应用会读取、列出并写入沙箱代码运行所在的目录（包括构件、卸载的工具输出、渲染后的模板、文件工具生成的文件和生成的图像）。它会打开工作区下的每个路径，但不会跟随符号链接，并且只对常规文件执行操作。
+**工作区读取时不会信任其内容。** 应用程序会读取、列出并写入沙箱代码运行所在的目录（构件、卸载的工具输出、渲染后的模板、文件工具和生成的图像）。它会在不跟随符号链接的情况下打开工作区下的每个路径，并且只对常规文件执行操作。
 
-**`local` 不提供隔离。** `local` 后端的 Python 限制和 shell 命令词列表只是为模型提供便利，并非安全边界。能够使用 `local` 运行代码的用户，可以读取和修改应用能够读取和修改的内容，包括数据卷和其他用户上传的文件。如果应用容器能够访问容器运行时（Docker、Podman 或 containerd 套接字，或者作为守护进程而非沙箱代理的 `DOCKER_HOST`），则 `local` 代码执行和 stdio MCP 服务器会拒绝启动。
+**`local` 不提供隔离。**`local` 后端的 Python 限制和 shell 命令词列表只是为模型提供的便利，并非安全边界。能够使用 `local` 运行代码的用户，可以读取和修改应用程序能够读取和修改的内容：数据卷以及其他用户上传的文件。如果应用程序容器能够访问容器运行时（Docker、Podman 或 containerd 套接字，或者作为守护进程而非沙箱代理的 `DOCKER_HOST`），则 `local` 代码执行和 stdio MCP 服务器都会拒绝启动。
 
-**密钥。** 推荐在 `.env` 中设置 `JWT_SECRET_KEY` 和 `CREDENTIAL_ENCRYPTION_KEY`。如果其中一个未设置，容器入口点会以 root 身份从专属密钥存储中读取它（`/var/lib/fim-one/secrets`，即捆绑 compose 文件中的 `app_secrets` 卷；请将该卷与数据一同备份）。只有在首次启动且数据库仍为空时，才会生成缺失的密钥，并在使用前将其存储。如果数据库中已有数据，而密钥在这两个位置都不存在，容器会拒绝启动并指出缺失的密钥：存储的凭据只能使用写入时所用的 `CREDENTIAL_ENCRYPTION_KEY` 读取。`FIM_ALLOW_NEW_KEYS=true` 允许它生成新密钥一次，但旧密钥加密的内容将无法再使用。
+**密钥。** 建议在 `.env` 中设置 `JWT_SECRET_KEY` 和 `CREDENTIAL_ENCRYPTION_KEY`。未设置其中某个密钥时，容器入口点会以 root 身份从其专用密钥存储（`/var/lib/fim-one/secrets`，捆绑 compose 文件中的 `app_secrets` 卷）读取该密钥；请将该卷与数据一同备份。只有在首次启动且数据库仍为空时，才会生成缺失的密钥，并在使用前存储。数据库已有数据且密钥在两处都不存在时，容器会拒绝启动并指出缺少哪个密钥：存储的凭据只能使用写入时所用的 `CREDENTIAL_ENCRYPTION_KEY` 读取。`FIM_ALLOW_NEW_KEYS=true` 会允许它生成新密钥一次，但旧密钥加密的数据将无法恢复。
 
-密钥只会生成到挂载在独立挂载点上的密钥存储中（卷或绑定挂载到 `/var/lib/fim-one/secrets`，或挂载到其上级目录；tmpfs 不算）：如果此处没有挂载任何内容（例如 compose 文件未挂载 `app_secrets` 卷），生成的密钥会存在于容器自身的文件系统中，并在下次重新创建容器时丢失，因此容器会拒绝启动并说明原因；请挂载该卷，或在 `.env` 中设置密钥，或设置 `FIM_ALLOW_UNMOUNTED_KEY_STORE=true`，以接受无法在重新创建容器后保留的密钥。如果 `.env` 中设置的密钥与已存储的密钥不同，将使用 `.env` 中的密钥，并在启动日志中发出包含该密钥名称的警告。
+密钥只会生成到独立挂载点上的密钥存储中（卷或绑定挂载到 `/var/lib/fim-one/secrets`，或挂载到其上级目录；tmpfs 不算）：如果该位置没有挂载任何内容（例如 compose 文件没有 `app_secrets` 卷），生成的密钥会位于容器自身的文件系统中，并在下次重新创建容器时丢失，因此容器会拒绝启动并说明原因；请挂载该卷，或在 `.env` 中设置密钥，或设置 `FIM_ALLOW_UNMOUNTED_KEY_STORE=true`，接受无法在重新创建容器后保留的密钥。`.env` 中设置的密钥如果与已存储的密钥不同，将使用 `.env` 中的密钥，并在启动日志中发出包含该密钥名称的警告。
 
-在判断数据库是否为空之前，入口点最多会向数据库请求五次（每次等待 5 秒，间隔 3 秒）；如果数据库没有响应，启动将停止，且不会生成任何内容。入口点绝不会删除、移动或替换密钥材料；如果密钥存储的状态不符合预期（不属于 root、对其他用户可写、位于应用的 `data/` 或 uploads 目录中，或者从其挂载点向下的某个目录不属于 root 或对其他用户可写），启动也会停止。API 会在其环境中接收密钥，但它启动的命令无法读取这些密钥；前端进程不会接收任何密钥。
+入口点在判断数据库是否为空之前，会最多查询数据库五次（每次等待 5 秒，间隔 3 秒）；数据库无响应时，启动会停止，且不会生成任何内容。入口点绝不会删除、移动或替换密钥材料；如果密钥存储的状态不符合预期（不属于 root、对其他用户可写、位于应用程序的 `data/` 或 uploads 目录中，或者从其挂载点向下的某个目录不属于 root 或对其他用户可写），启动也会停止。API 会在其环境中接收密钥，而它启动的命令无法读取这些密钥；前端进程不会接收任何密钥。
 
-**stdio MCP 服务器。** stdio 服务器就是一条命令。`ALLOWED_STDIO_COMMANDS` 并不能保证安全：`python -c`、`node -e` 和 `npx <any package>` 都可以运行任意代码。保护容器的规则在于谁可以配置服务器：
+**stdio MCP 服务器。** stdio 服务器就是一条命令。`ALLOWED_STDIO_COMMANDS` 并不能使其安全：`python -c`、`node -e` 和 `npx <any package>` 都可以运行任意代码。保护容器的规则在于谁可以配置服务器：
 
 - 只有系统管理员可以创建、编辑、复制或发布 stdio 服务器；
-- 只有当服务器所有者是活跃的系统管理员时，stdio 服务器才会启动，“Test connection”也会启动它：如果服务器所有者不是活跃管理员，服务器会返回 `stdio_mcp_owner_not_admin`，服务器列表会显示该原因。其他人创建的服务器，或由后来失去该角色或被停用的管理员创建的服务器，会保留在数据库中，但永远不会启动。其所有者会看到服务器标记为“Not started”，并可以删除它或将其转换为 HTTP 服务器；
-- 将自己的凭据带入共享 stdio 服务器的用户，只能设置管理员在服务器上声明的环境变量，不能设置会改变进程加载、获取或信任内容的变量（包括 `PATH`、`NODE_OPTIONS`、`PYTHONPATH`、`LD_PRELOAD`、代理和证书变量等）。请在服务器上列出用户应填写的每个变量，并为其提供占位值。
+- 只有当其所有者是活跃的系统管理员时，才会启动 stdio 服务器；“Test connection”也会启动服务器：如果服务器所有者不是活跃的管理员，服务器会返回 `stdio_mcp_owner_not_admin`，服务器列表会显示该原因。由其他人创建的服务器，或由后来失去该角色或被停用的管理员创建的服务器，会保留在数据库中且永远不会启动。其所有者会看到服务器标记为“Not started”，并可以删除它或将其转换为 HTTP 服务器；
+- 为共享 stdio 服务器提供自有凭据的用户，只能设置管理员在该服务器上声明的环境变量，不能设置会改变进程加载、获取或信任内容的变量（例如 `PATH`、`NODE_OPTIONS`、`PYTHONPATH`、`LD_PRELOAD`、代理变量和证书变量等）。请在服务器上列出用户应填写的每个变量，并提供占位值。
 
-启用 stdio 意味着信任你的管理员在应用容器中执行命令，也意味着信任他们安装的每个 MCP 服务器，以及这些服务器工具获得的数据。
+启用 stdio 意味着你信任管理员在应用程序容器中执行命令，也信任他们安装的每个 MCP 服务器以及这些服务器工具所接触的数据。
 
-**剩余风险。** 应用进程本身处于信任边界内：已经控制该进程的人（例如通过 stdio 服务器攻击 API 进程的管理员，或利用其他位置漏洞的人）持有代理令牌，可以先将沙箱容器的工作区目录替换为符号链接，再请求沙箱容器，并借此访问主机。代理可以将用户、沙箱代码和应用的子进程隔离在 Docker 守护进程之外，但无法防止遭到入侵的应用本身。
+**剩余风险。** 应用程序进程本身属于受信任范围：已经控制该进程的人（例如通过攻击 API 进程的 stdio 服务器控制应用程序的管理员，或利用其他位置漏洞的人）持有代理令牌，可以先将工作区目录替换为符号链接，再请求沙箱容器，从而接触主机。代理会让用户、沙箱代码和应用程序的子进程无法接触 Docker 守护进程；但它无法隔离已被攻破的应用程序。
 
 ### 升级现有部署
 
-1. **停止旧容器之前**，如果你的 `.env` 中没有同时包含 `JWT_SECRET_KEY` 和 `CREDENTIAL_ENCRYPTION_KEY`，请将它们复制出来（`docker compose exec fim-one cat /app/.env`）并放入 `.env`。它们是在旧容器内部生成的，替换容器后不会保留；没有加密密钥就无法读取已存储的连接器凭据。新容器会为你检查这一点：如果数据库中已有数据但缺少密钥，它会显示消息并停止，而不是使用新密钥启动。
-2. 使用新文件替换 `docker-compose.yml`，或者复制以下内容：`docker-socket-proxy` 服务、`sandbox_proxy_secret` 卷（挂载到两个服务中）、`app_secrets` 卷、`DOCKER_HOST` / `CODE_EXEC_BACKEND` / `DOCKER_NODE_IMAGE` / `DOCKER_SHELL_NETWORK` 环境变量条目以及 `depends_on` 条目，并且**从 `fim-one` 服务中删除 `/var/run/docker.sock` 行**。删除任何添加或移除该挂载的覆盖文件。
-3. **检查 `.env` 中的 `CODE_EXEC_BACKEND`。** 在 compose 中，现在未设置该变量意味着使用 `docker`（之前是 `local`）。如果其值为 `local`，所有使用代码工具的用户都会在应用容器中运行命令：除非该实例只有一个受信任的用户，否则请将其改为 `docker`。
+1. **停止旧容器之前**，如果 `.env` 中没有同时设置 `JWT_SECRET_KEY` 和 `CREDENTIAL_ENCRYPTION_KEY`：请将它们复制出来（`docker compose exec fim-one cat /app/.env`）并写入 `.env`。这些密钥是在旧容器内部生成的，替换容器后不会保留；没有加密密钥就无法读取已存储的连接器凭据。新容器会为你检查这一点：如果数据库中已有数据但缺少密钥，它会显示消息并停止，而不会使用新密钥启动。
+2. **替换 `docker-compose.yml`** 为新文件，或者复制以下内容：`docker-socket-proxy` 服务、`sandbox_proxy_secret` 卷（挂载到两个服务中）、`app_secrets` 卷、`DOCKER_HOST` / `CODE_EXEC_BACKEND` / `DOCKER_NODE_IMAGE` / `DOCKER_SHELL_NETWORK` 环境变量条目以及 `depends_on` 条目，并且**从 `fim-one` 服务中删除 `/var/run/docker.sock` 这一行**。移除任何添加或删除该挂载的覆盖文件。
+3. **检查 `.env` 中的 `CODE_EXEC_BACKEND`。** 在容器内，未设置时表示 `docker`；遗留的 `local` 会被忽略，除非同时设置 `ALLOW_LOCAL_CODE_EXEC=true`（此时代码会作为应用的子进程运行，不具备操作系统隔离）。除非你确实需要，否则请移除 `local`。在容器外（`./start.sh`），未设置时仍表示 `local`。
 4. **重新构建并启动**：`docker compose up -d --build`。
-   - **数据目录的所有权。** 应用现在以 uid 10001 运行。首次启动时，入口点此时仍以 root 身份运行，会将 `./data` 和 `./uploads` 下的所有内容的所有者更改为 10001:10001。在 Linux 主机上，这会反映到主机：这些目录不再属于创建它们的用户，必须以 uid 10001 或 root 身份运行写入这些目录的主机端脚本（备份、导入等）。目录树较大时，这一步会花费一些时间，但只需执行一次。如果目录位于容器中的 root 无法更改所有权的文件系统上（使用 `root_squash` 的 NFS、某些 CIFS 挂载），更改会失败，容器也会停止：请先在主机或文件服务器上运行 `chown -R 10001:10001 data uploads`。启用 SELinux 强制模式时，绑定挂载仍需要使用之前的 `:z` 标签。
-   - **你自己的 compose 文件**（使用固定的 `container_name`、自定义服务等）：在应用服务中将卷挂载到 `/var/lib/fim-one/secrets`，就像随附文件使用 `app_secrets` 一样；或者在 `.env` 中设置两个密钥。如果两者都没有，首次启动时会拒绝生成密钥（参见上面的**密钥**部分）。
-   - **沙箱用户。** 将应用的 `DOCKER_SANDBOX_USER` 设置为代理的 `SANDBOX_PROXY_USER`（使用相同的 `uid:gid`；随附文件会根据 `DOCKER_SANDBOX_USER` 派生两者，默认值为 `10001:10001`）。代理会拒绝任何其他用户，因此，如果 compose 文件自行设置了 `SANDBOX_PROXY_USER`，而应用仍使用另一个值，每次代码运行都会失败，并显示 `User must be …` 消息。
-   - **以其他用户运行容器**（compose 中的 `user:`）：此时入口点不会更改任何内容，也不会读取任何仅 root 可读的文件。请自行确保该用户可以写入数据目录，并在 `.env` 中设置 `JWT_SECRET_KEY`、`CREDENTIAL_ENCRYPTION_KEY`（在此模式下没有这两个密钥容器不会启动）以及你自行生成的 `SANDBOX_PROXY_TOKEN`（至少 32 个字符，两个服务使用相同的值）。
-5. **Shell 命令没有网络。** `shell_exec` 容器现在和代码执行一样，不连接网络。如果需要出站访问，请参阅上面的“沙箱中没有网络”。
-6. **stdio MCP 服务器。** 如果 `ALLOW_STDIO_MCP=true`：由非系统管理员用户拥有的服务器将停止工作（使用这些服务器的智能体和工作流会收到一条包含服务器名称的错误）。如需保留其中一个服务器，管理员必须使用自己的账户重新创建它并进行共享。要列出受影响的行：
+   - **数据目录的所有权。** 应用现在以 uid 10001 运行。首次启动时，入口点此时仍以 root 身份运行，会将 `./data` 和 `./uploads` 下所有内容的所有者更改为 10001:10001。在 Linux 主机上，这会反映在主机上：这些目录不再属于创建它们的用户，写入这些目录的主机端脚本（备份、导入）必须以 uid 10001 或 root 身份运行。目录树较大时首次更改可能需要一段时间。如果目录位于容器中的 root 无法更改所有权的文件系统上（使用 `root_squash` 的 NFS、某些 CIFS 挂载），更改会失败，容器也会停止：请先在主机或文件服务器上运行 `chown -R 10001:10001 data uploads`。启用 SELinux 强制模式时，绑定挂载和之前一样需要使用 `:z` 标签。
+   - **你自己的 compose 文件**（固定的 `container_name`、自定义服务等）：请在应用服务中将卷挂载到 `/var/lib/fim-one/secrets`，就像捆绑文件通过 `app_secrets` 所做的那样，或者在 `.env` 中设置两个密钥。若两者都没有，首次启动会拒绝生成密钥（请参见上面的**密钥**）。
+   - **沙箱用户。** 将应用的 `DOCKER_SANDBOX_USER` 设置为代理的 `SANDBOX_PROXY_USER`（使用相同的 `uid:gid`；捆绑文件根据 `DOCKER_SANDBOX_USER` 推导二者，默认值为 `10001:10001`）。代理会拒绝其他用户，因此，如果 compose 文件自行设置了 `SANDBOX_PROXY_USER`，而应用仍使用另一个值，每次代码运行都会失败，并显示 `User must be …` 消息。
+   - **以其他用户运行容器**（compose 中的 `user:`）：此时入口点不会更改任何内容，也不会读取仅 root 可读取的文件。请自行确保该用户对数据目录具有写入权限，并在 `.env` 中设置 `JWT_SECRET_KEY`、`CREDENTIAL_ENCRYPTION_KEY`（此模式下没有这两个密钥容器不会启动）以及你自行生成的 `SANDBOX_PROXY_TOKEN`（至少 32 个字符，两个服务使用相同的值）。
+5. **Shell 命令没有网络。** `shell_exec` 容器现在和代码执行一样不连接网络。如果需要出站网络，请参见上面的“沙箱中不提供网络”。
+6. **stdio MCP 服务器。** 如果 `ALLOW_STDIO_MCP=true`：由非系统管理员用户拥有的服务器将停止工作（使用这些服务器的智能体和工作流会收到一条指明服务器名称的错误）。如需保留某个服务器，管理员必须使用自己的账户重新创建它并进行共享。要列出受影响的行：
 
    ```sql
    SELECT s.id, s.name, s.command, s.args, u.email
@@ -149,10 +149,10 @@ iptables -I INPUT -s 172.30.250.0/24 -j DROP
    WHERE s.transport = 'stdio' AND (u.is_admin IS NOT TRUE OR u.is_active IS NOT TRUE);
    ```
 
-   删除前请先检查这些行。对于共享 stdio 服务器，用户保存的凭据如果设置了服务器未声明的变量，在管理员为服务器声明这些名称之前都会被拒绝。系统不再读取 `MCP_SERVERS` 环境变量。
-7. **验证**：`docker compose exec fim-one ls /var/run/docker.sock` 必须失败；`docker compose top fim-one` 应显示 API 以 uid 10001 运行、前端以 uid 10002 运行，且没有任何进程以 root 身份运行；使用代码工具的聊天应能正常运行，并且 `docker compose logs docker-socket-proxy` 中不应显示针对该运行的 `refused` 行。
+   删除前请先进行审核。对于共享 stdio 服务器，如果用户保存的凭据设置了服务器未声明的变量，这些凭据会被拒绝，直到管理员在服务器上声明这些名称为止。不再读取 `MCP_SERVERS` 环境变量。
+7. **验证**：`docker compose exec fim-one ls /var/run/docker.sock` 必须失败；`docker compose top fim-one` 应显示 API 以 uid 10001 运行、前端以 uid 10002 运行，且没有任何进程以 root 身份运行；使用代码工具的聊天应能正常运行，并且 `docker compose logs docker-socket-proxy` 中不应出现该请求对应的 `refused` 行。
 
-如果未使用随附的 compose 文件（Kubernetes、手写的单元配置）：请使用与应用相同的镜像，将 `python /app/docker_proxy.py` 作为单独的容器或 sidecar 运行，并为其提供 Docker socket、`DOCKER_HOST_DATA_DIR` 和 `SANDBOX_PROXY_TOKEN`；为应用提供相同的令牌以及 `DOCKER_HOST=tcp://<proxy>:2375`；不要将 socket 放入应用容器中。
+如果未使用捆绑的 compose 文件（Kubernetes、手写的 unit）：请从相同镜像中运行 `python /app/docker_proxy.py`，将其作为带有 Docker socket、`DOCKER_HOST_DATA_DIR` 和 `SANDBOX_PROXY_TOKEN` 的独立容器或 sidecar；为应用提供相同的令牌，并设置 `DOCKER_HOST=tcp://<proxy>:2375`；不要将 socket 挂载到应用容器中。
 
 ## 升级前检查已存储的数据
 

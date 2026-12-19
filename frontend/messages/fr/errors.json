@@ -179,5 +179,9 @@
   "unpublish_denied": "Vous n’êtes pas autorisé à dépublier ceci.",
   "org_id_required": "Choisissez une organisation.",
   "invalid_scope": "Portée de publication inconnue.",
-  "not_rejected": "Seule une soumission rejetée peut être soumise à nouveau."
+  "not_rejected": "Seule une soumission rejetée peut être soumise à nouveau.",
+  "system_not_initialized": "Le compte administrateur n’a pas encore été créé.",
+  "setup_token_not_configured": "Le serveur ne dispose d’aucun jeton de configuration. Définissez FIM_SETUP_TOKEN et redémarrez, puis saisissez-le ici.",
+  "setup_token_invalid": "Le jeton de configuration ne correspond pas.",
+  "session_invalidated": "Cette session n’est plus valide. Connectez-vous à nouveau."
 }
