@@ -52,7 +52,7 @@ def github() -> Iterator[dict[str, Any]]:
 async def _callback(world: World, **params: str) -> Any:
     query = {
         "code": "abc",
-        "state": create_oauth_state("login", None, nonce="test-nonce"),
+        "state": create_oauth_state("login", None, nonce="test-nonce", provider="github"),
         **params,
     }
     return await world.call(
