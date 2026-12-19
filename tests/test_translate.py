@@ -671,3 +671,28 @@ class TestTranslatorInstructionLeaks:
         )
         assert "See <!-- leaked -->" not in result
         assert "<!-- keep -->" in result
+
+    def test_indented_fence_line_does_not_close_block(self) -> None:
+        fenced = (
+            "```md\n"
+            "    ```\n"
+            "<!-- keep this comment -->\n"
+            "```\n"
+        )
+        src = fenced + self._JA_LEAK
+        prose = translate._mdx_prose(src)
+        assert "<!-- keep this comment -->" not in prose
+        assert self._JA_LEAK in prose
+        assert (
+            translate._translator_artifact_issue(
+                fenced, allow_html_comments=False
+            )
+            is None
+        )
+        issue = translate._translator_artifact_issue(
+            src, allow_html_comments=False
+        )
+        assert issue is not None
+        out = translate._strip_translator_leaks(src, mdx=True)
+        assert "<!-- keep this comment -->" in out
+        assert self._JA_LEAK not in out

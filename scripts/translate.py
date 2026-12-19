@@ -388,13 +388,31 @@ def _line_is_translator_leak(line: str, *, mdx: bool) -> bool:
     return False
 
 
-def _opening_fence(stripped: str) -> tuple[str, int] | None:
-    """Return ``(fence_char, length)`` when ``stripped`` opens a code fence."""
-    if not stripped or stripped[0] not in "`~":
+def _fence_body(line: str) -> str | None:
+    """Return the fence text when ``line`` may be a CommonMark fence.
+
+    A fence may be indented by at most three spaces. Four spaces or a tab
+    means the line is code content, not an opener or closer.
+    """
+    raw = line.rstrip("\r\n")
+    indent = 0
+    while indent < len(raw) and raw[indent] == " ":
+        indent += 1
+    if indent > 3:
         return None
-    char = stripped[0]
+    if indent < len(raw) and raw[indent] == "\t":
+        return None
+    return raw[indent:].rstrip()
+
+
+def _opening_fence(line: str) -> tuple[str, int] | None:
+    """Return ``(fence_char, length)`` when ``line`` opens a code fence."""
+    body = _fence_body(line)
+    if not body or body[0] not in "`~":
+        return None
+    char = body[0]
     length = 0
-    for ch in stripped:
+    for ch in body:
         if ch != char:
             break
         length += 1
@@ -403,13 +421,14 @@ def _opening_fence(stripped: str) -> tuple[str, int] | None:
     return char, length
 
 
-def _is_closing_fence(stripped: str, char: str, open_length: int) -> bool:
+def _is_closing_fence(line: str, char: str, open_length: int) -> bool:
     """A closing fence is the same character, at least as long as the opener."""
-    if not stripped or stripped[0] != char:
+    body = _fence_body(line)
+    if not body or body[0] != char:
         return False
-    if stripped.rstrip(char) != "":
+    if body.rstrip(char) != "":
         return False
-    return len(stripped) >= open_length
+    return len(body) >= open_length
 
 
 def _strip_inline_code(text: str) -> str:
@@ -432,14 +451,13 @@ def _mdx_prose(text: str) -> str:
     fence_char = ""
     fence_length = 0
     for line in text.splitlines(keepends=True):
-        stripped = line.strip()
         if fence_length == 0:
-            opener = _opening_fence(stripped)
+            opener = _opening_fence(line)
             if opener is not None:
                 fence_char, fence_length = opener
                 continue
             parts.append(_strip_inline_code(line))
-        elif _is_closing_fence(stripped, fence_char, fence_length):
+        elif _is_closing_fence(line, fence_char, fence_length):
             fence_char = ""
             fence_length = 0
     return "".join(parts)
@@ -456,14 +474,13 @@ def _strip_translator_leaks(text: str, *, mdx: bool) -> str:
     fence_char = ""
     fence_length = 0
     for line in text.splitlines(keepends=True):
-        stripped = line.strip()
-        opener = _opening_fence(stripped)
+        opener = _opening_fence(line)
         if fence_length == 0:
             if opener is not None:
                 fence_char, fence_length = opener
             elif _line_is_translator_leak(line, mdx=mdx):
                 continue
-        elif _is_closing_fence(stripped, fence_char, fence_length):
+        elif _is_closing_fence(line, fence_char, fence_length):
             fence_char = ""
             fence_length = 0
         out.append(line)
