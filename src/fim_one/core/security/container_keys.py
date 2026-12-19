@@ -320,8 +320,11 @@ def _schema_check_url(url: str) -> str:
     database = parsed.database
     if not database or database == ":memory:" or database.startswith("file:"):
         return url
+    from urllib.parse import quote
+
+    # ``#`` and ``%`` are significant in a SQLite ``file:`` URI.
     readonly = parsed.set(
-        database=f"file:{os.path.abspath(database)}",
+        database=f"file:{quote(os.path.abspath(database), safe='/')}",
         query={**dict(parsed.query), "mode": "ro", "uri": "true"},
     )
     return readonly.render_as_string(hide_password=False)
