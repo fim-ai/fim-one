@@ -211,7 +211,7 @@ This avoids wasted effort if the direction doesn't align.
 
 ### Prerequisites
 
-- Python 3.11+
+- Python 3.11.5+
 - [uv](https://docs.astral.sh/uv/) (Python package manager)
 - Node.js 20+ with [pnpm](https://pnpm.io/)
 - Git
@@ -310,7 +310,7 @@ docs/                # Mintlify documentation
 
 ## Coding Conventions
 
-> **Quick reference:** For a concise summary of development conventions (type safety, testing, code style, git hooks), see the [docs site contributing page](https://docs.fim.ai/contributing).
+> **Quick reference:** For a concise summary of development conventions (type safety, testing, code style, git hooks), see the [docs site contributing page](https://docs.one.fim.ai/contributing).
 
 ### Python (Backend)
 
@@ -383,8 +383,8 @@ Before submitting, ensure:
 - [Discord](https://discord.gg/z64czxdC7z) — chat with the maintainer and other users
 - [GitHub Issues](https://github.com/fim-ai/fim-one/issues) — bugs, security, and field test reports
 - [GitHub Discussions](https://github.com/fim-ai/fim-one/discussions) — questions, ideas, and use case sharing
-- [Twitter / X](https://x.com/FIM_One) — announcements and updates
-- [Documentation](https://docs.fim.ai) — guides and API reference
+- [FIM Labs on X](https://x.com/FIM_Labs) — announcements and updates
+- [Documentation](https://docs.one.fim.ai) — guides and API reference
 
 ## License
 

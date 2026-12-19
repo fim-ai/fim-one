@@ -11,7 +11,7 @@
     "monthlyQuota": "Quota mensuel de tokens",
     "unlimited": "Illimité",
     "currentBadge": "Actuel",
-    "accountOverride": "Set for your account by an administrator; differs from the plan's standard quota."
+    "accountOverride": "Défini pour votre compte par un administrateur ; diffère du quota standard de l’offre."
   },
   "usage": {
     "title": "Utilisation cette période",

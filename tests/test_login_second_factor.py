@@ -167,3 +167,22 @@ class TestSecondFactorAttemptLimit:
         await self._fail(session, user, 4)
         resp = await self._verify(session, user, current_code("JBSWY3DPEHPK3PXP"))
         assert isinstance(resp, TokenResponse)
+
+    @pytest.mark.asyncio
+    async def test_challenge_dies_when_the_session_generation_moves(
+        self, session: AsyncSession
+    ) -> None:
+        user = await _user(session, totp=True)
+        token = _create_2fa_temp_token(user.id, session_generation=0)
+        user.session_generation = 1
+        await session.commit()
+        with pytest.raises(AppError) as exc:
+            await verify_2fa_login(
+                TwoFactorVerifyRequest(
+                    temp_token=token, code=current_code("JBSWY3DPEHPK3PXP")
+                ),
+                _request(),
+                session,
+            )
+        assert exc.value.status_code == 401
+        assert exc.value.error_code == "session_invalidated"

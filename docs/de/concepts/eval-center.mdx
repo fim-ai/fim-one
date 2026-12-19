@@ -1,32 +1,32 @@
 ---
-title: "Evaluation Center"
+title: "Evaluierungszentrum"
 icon: "flask"
-description: "Quantitatively benchmark your agents with test datasets and automated LLM grading."
+description: "Bewerten Sie Ihre Agenten quantitativ mit Testdatensätzen und automatisierter LLM-Bewertung."
 ---
 
-The Evaluation Center lets you verify agent quality **before** deploying to production. Create a dataset of test cases, run them against any agent you own, and get a quantitative report with per-case pass/fail verdicts, latency, and token usage.
+Mit dem Evaluierungszentrum können Sie die Qualität Ihrer Agenten **vor** dem Einsatz in der Produktion überprüfen. Erstellen Sie einen Datensatz mit Testfällen, führen Sie diese gegen jeden Agenten aus, den Sie besitzen, und erhalten Sie einen quantitativen Bericht mit Bestehen-/Nichtbestehen-Bewertungen für jeden Fall, Latenz und Token-Nutzung.
 
 <Info>
-Designed for enterprise procurement review — every result is auditable, reproducible, and stored persistently.
+Für die Prüfung durch die Beschaffung in Unternehmen entwickelt – jedes Ergebnis ist prüfbar, reproduzierbar und dauerhaft gespeichert.
 </Info>
 
-## How It Works
+## So funktioniert es
 
-Each evaluation run executes a **three-stage pipeline** for every test case:
+Jeder Evaluationslauf führt für jeden Testfall eine **dreistufige Pipeline** aus:
 
 <Steps>
-  <Step title="Agent Execution">
-    A real ReActAgent runs the test case prompt. Same engine as chat, with the agent's instructions and the built-in tools. No mocking, no shortcuts.
+  <Step title="Ausführung des Agenten">
+    Ein echter ReActAgent führt den Prompt des Testfalls aus. Dabei kommt dieselbe Engine wie im Chat zum Einsatz, einschließlich der Anweisungen des Agenten und der integrierten Tools. Kein Mocking, keine Abkürzungen.
 
-    Produces: **answer**, **latency**, **token usage**.
+    Erzeugt werden: **Antwort**, **Latenz**, **Token-Nutzung**.
   </Step>
-  <Step title="LLM Grading">
-    A separate "grader" LLM (fast model) judges the answer against the expected behavior and assertions.
+  <Step title="LLM-Bewertung">
+    Ein separates „Grader“-LLM (schnelles Modell) bewertet die Antwort anhand des erwarteten Verhaltens und der Assertions.
 
-    Input: prompt + expected behavior + assertions + answer. Output: `{ verdict: "pass"|"fail", reasoning: "..." }`.
+    Eingabe: Prompt + erwartetes Verhalten + Assertions + Antwort. Ausgabe: `{ verdict: "pass"|"fail", reasoning: "..." }`.
   </Step>
-  <Step title="Persist & Aggregate">
-    Each case result is saved to the database. After all cases finish: **pass rate**, **avg latency**, **total tokens** are computed and attached to the run.
+  <Step title="Speichern und Aggregieren">
+    Das Ergebnis jedes Testfalls wird in der Datenbank gespeichert. Nach Abschluss aller Testfälle werden **Erfolgsrate**, **durchschnittliche Latenz** und **Gesamtzahl der Tokens** berechnet und dem Lauf zugeordnet.
   </Step>
 </Steps>
 
@@ -93,37 +93,39 @@ Während ein Durchlauf läuft (`pending` oder `running` Status), wird die Seite 
 
 ## Was wird getestet
 
-### Included
-- **Builtin tools**: calculator, web_search, web_fetch, python_exec, file_ops, etc.
-- **Agent instructions**: The agent's `instructions` are passed through
-- **Agent's configured model**: If the agent has an inline model config, that model is used; otherwise the system default model
+### Enthalten
+- **Integrierte Tools**: calculator, web_search, web_fetch, python_exec, file_ops usw.
+- **Anweisungen des Agents**: Die `instructions` des Agents werden weitergeleitet
+- **Konfiguriertes Modell des Agents**: Wenn der Agent eine Inline-Modellkonfiguration besitzt, wird dieses Modell verwendet; andernfalls das Standardsystemmodell
 
-### Not Included (by design)
-- **Connectors**: External HTTP connectors require live third-party services — skipped in eval to avoid flaky tests
-- **MCP servers**: Same reason — external process dependencies
-- **Conversation history**: Each case runs in isolation with no prior context
-- **Knowledge bases**: The agent's knowledge bases are not attached in eval mode
+### Nicht enthalten (absichtlich)
+- **Konnektoren**: Externe HTTP-Konnektoren erfordern Live-Dienste von Drittanbietern – sie werden bei der Evaluierung übersprungen, um instabile Tests zu vermeiden
+- **MCP-Server**: Aus demselben Grund – Abhängigkeiten von externen Prozessen
+- **Unterhaltungsverlauf**: Jeder Fall wird isoliert und ohne vorherigen Kontext ausgeführt
+- **Wissensdatenbanken**: Die Wissensdatenbanken des Agenten sind im Evaluierungsmodus nicht eingebunden
 
 <Info>
-This means eval results reflect the agent's **reasoning and tool-use ability**, not its integration with external services. Test connectors separately via the Connector Test feature.
+Das bedeutet, dass die Evaluierungsergebnisse die **Fähigkeit des Agenten zum Schlussfolgern und zur Tool-Nutzung** widerspiegeln, nicht seine Integration mit externen Diensten. Teste Konnektoren separat über die Funktion „Connector Test“.
 </Info>
 
-## The Grader
+WICHTIG: <!--CODE_BLOCK_N--> Platzhalter stellen vorab extrahierte Codeblöcke dar. Behalten Sie jeden Platzhalter exakt wie angegeben bei. Übersetzen, ändern oder entfernen Sie sie NICHT.
 
-The grader is an LLM (the system's "fast" model) that receives four pieces of information and returns a structured JSON verdict:
+## Der Grader
 
-**System prompt:**
-> You are an impartial AI evaluator. Your job is to judge whether an AI agent's answer meets the expected behavior for a given prompt.
+Der Grader ist ein LLM (das „schnelle“ Modell des Systems), das vier Informationen erhält und ein strukturiertes JSON-Urteil zurückgibt:
+
+**System-Prompt:**
+> Sie sind ein unparteiischer KI-Evaluator. Ihre Aufgabe besteht darin zu beurteilen, ob die Antwort eines KI-Agenten für eine bestimmte Eingabeaufforderung das erwartete Verhalten erfüllt.
 >
-> Be strict but fair. A "pass" requires the answer to genuinely address the prompt according to the expected behavior. A "fail" means the answer is wrong, incomplete, off-topic, or misses key requirements.
+> Bewerten Sie streng, aber fair. Ein „pass“ setzt voraus, dass die Antwort die Eingabeaufforderung gemäß dem erwarteten Verhalten tatsächlich erfüllt. Ein „fail“ bedeutet, dass die Antwort falsch, unvollständig oder themenfremd ist oder wichtige Anforderungen nicht erfüllt.
 
-**User message includes:**
-1. The original prompt
-2. The expected behavior
-3. The list of assertions (or "None specified")
-4. The agent's actual answer
+**Die User-Nachricht enthält:**
+1. Die ursprüngliche Eingabeaufforderung
+2. Das erwartete Verhalten
+3. Die Liste der Assertionen (oder „None specified“)
+4. Die tatsächliche Antwort des Agenten
 
-**Output schema:**
+**Ausgabeschema:**
 ```json
 {
   "verdict": "pass" | "fail",
@@ -131,7 +133,7 @@ The grader is an LLM (the system's "fast" model) that receives four pieces of in
 }
 ```
 
-The grader uses `structured_llm_call` with function calling to enforce the schema. If the grader produces no verdict (network error, malformed response), the case is recorded as `fail` with the reasoning "Grader failed to produce a verdict." `error` means the agent run itself raised.
+Der Grader verwendet `structured_llm_call` mit Function Calling, um das Schema zu erzwingen. Wenn der Grader kein Urteil erzeugt (Netzwerkfehler, fehlerhafte Antwort), wird der Fall mit `fail` und der Begründung „Grader failed to produce a verdict.“ erfasst. `error` bedeutet, dass die Ausführung des Agenten selbst einen Fehler ausgelöst hat.
 
 ## Best Practices
 

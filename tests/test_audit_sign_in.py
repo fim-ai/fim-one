@@ -50,9 +50,17 @@ def github() -> Iterator[dict[str, Any]]:
 
 
 async def _callback(world: World, **params: str) -> Any:
-    query = {"code": "abc", "state": create_oauth_state("login", None), **params}
+    query = {
+        "code": "abc",
+        "state": create_oauth_state("login", None, nonce="test-nonce", provider="github"),
+        **params,
+    }
     return await world.call(
-        "GET", "/api/auth/oauth/github/callback", params=query, expect=(302, 307)
+        "GET",
+        "/api/auth/oauth/github/callback",
+        params=query,
+        headers={"Cookie": "fim_oauth_nonce=test-nonce"},
+        expect=(302, 307),
     )
 
 
@@ -103,6 +111,7 @@ class TestOAuthSignIn:
         from fim_one.db.models import SystemSetting
         from fim_one.web.api.admin import SETTING_REGISTRATION_MODE
 
+        await world.user("installed")
         await world.add(SystemSetting(key=SETTING_REGISTRATION_MODE, value="disabled"))
 
         response = await _callback(world)

@@ -210,6 +210,7 @@ class TestEmailVerifiedGating:
         self, session: AsyncSession
     ) -> None:
         """The fresh account inherits the provider's verdict, not a blank slate."""
+        await _seed_user(session, "installed-admin@example.com")
         info = OAuthUserInfo(
             provider="github",
             id="gh-fresh-unverified",
@@ -231,6 +232,7 @@ class TestEmailVerifiedGating:
     async def test_new_user_from_verified_email_is_stored_verified(
         self, session: AsyncSession
     ) -> None:
+        await _seed_user(session, "installed-admin@example.com")
         info = OAuthUserInfo(
             provider="github",
             id="gh-fresh-verified",
@@ -259,6 +261,7 @@ class TestEmailVerifiedGating:
         from a different provider, with the address genuinely verified --
         would land them inside the attacker's account.
         """
+        await _seed_user(session, "installed-admin@example.com")
         attacker_info = OAuthUserInfo(
             provider="github",
             id="gh-attacker",
@@ -290,6 +293,7 @@ class TestEmailVerifiedGating:
         self, session: AsyncSession
     ) -> None:
         """The legitimate cross-provider case the gate must not break."""
+        await _seed_user(session, "installed-admin@example.com")
         info = OAuthUserInfo(
             provider="github",
             id="gh-owner",
@@ -695,6 +699,7 @@ def _new_user_info(provider: str = "github", oauth_id: str = "new-1") -> OAuthUs
 
 class TestRegistrationModeGating:
     async def test_disabled_mode_blocks_new_user(self, session: AsyncSession) -> None:
+        await _seed_user(session, "admin@example.com")
         await _set_setting(session, SETTING_REGISTRATION_MODE, "disabled")
         resp = await _handle_login(session, _new_user_info(), "github", "http://frontend")
         location = _redirect_location(resp)
@@ -704,6 +709,7 @@ class TestRegistrationModeGating:
 
     async def test_invite_mode_blocks_new_user(self, session: AsyncSession) -> None:
         # OAuth can't carry an invite code, so "invite" mode also blocks new users.
+        await _seed_user(session, "admin@example.com")
         await _set_setting(session, SETTING_REGISTRATION_MODE, "invite")
         resp = await _handle_login(session, _new_user_info(), "github", "http://frontend")
         location = _redirect_location(resp)
@@ -711,6 +717,7 @@ class TestRegistrationModeGating:
         assert await _binding_for(session, "github", "new-1") is None
 
     async def test_open_mode_allows_new_user(self, session: AsyncSession) -> None:
+        await _seed_user(session, "admin@example.com")
         await _set_setting(session, SETTING_REGISTRATION_MODE, "open")
         resp = await _handle_login(session, _new_user_info(), "github", "http://frontend")
         location = _redirect_location(resp)
@@ -722,15 +729,22 @@ class TestRegistrationModeGating:
 
     async def test_legacy_registration_enabled_false_blocks(self, session: AsyncSession) -> None:
         # No registration_mode set → falls back to the legacy boolean.
+        await _seed_user(session, "admin@example.com")
         await _set_setting(session, SETTING_REGISTRATION_ENABLED, "false")
         resp = await _handle_login(session, _new_user_info(), "github", "http://frontend")
         assert _query_param(_redirect_location(resp), "error") == "registration_disabled"
 
     async def test_no_settings_defaults_to_open(self, session: AsyncSession) -> None:
         # Neither setting present → defaults to "open" (new user allowed).
+        await _seed_user(session, "admin@example.com")
         resp = await _handle_login(session, _new_user_info(), "github", "http://frontend")
         assert await _binding_for(session, "github", "new-1") is not None
         assert "error=" not in _redirect_location(resp)
+
+    async def test_uninitialized_instance_creates_no_user(self, session: AsyncSession) -> None:
+        resp = await _handle_login(session, _new_user_info(), "github", "http://frontend")
+        assert _query_param(_redirect_location(resp), "error") == "system_not_initialized"
+        assert await _binding_for(session, "github", "new-1") is None
 
 
 class TestUsernameCollision:
@@ -1181,3 +1195,215 @@ class TestBindRequiresFullSession:
         binding = await _binding_for(session, "feishu", "fs-no-email")
         assert binding is not None
         assert binding.user_id == user.id
+
+
+# ===========================================================================
+# OAuth state is bound to the browser that started the flow
+# ===========================================================================
+
+
+class TestStateBoundToBrowser:
+    """A state minted in one browser must not complete in another.
+
+    Without this binding, an attacker can start a flow, get a provider code for
+    their own identity, and send the victim to the callback (login CSRF), or
+    mint a bind state for their own account and have the victim's provider
+    identity attached to it (forced bind).
+    """
+
+    async def _start(
+        self, client: httpx.AsyncClient, **params: str
+    ) -> tuple[str, str]:
+        resp = await client.get(
+            "/api/auth/oauth/github/authorize", params=params, follow_redirects=False
+        )
+        assert resp.status_code == 302
+        state = _query_param(resp.headers["location"], "state")
+        nonce = resp.cookies.get("fim_oauth_nonce")
+        assert state and nonce
+        return state, nonce
+
+    async def _callback(
+        self, session: AsyncSession, state: str, cookie: str | None
+    ) -> tuple[httpx.Response, AsyncMock, AsyncMock]:
+        app = _bind_app(session)
+        login = AsyncMock(return_value=RedirectResponse("http://frontend/ok", 302))
+        bind = AsyncMock(return_value=RedirectResponse("http://frontend/bound", 302))
+        info = OAuthUserInfo(
+            provider="github", id="gh-1", username="x", email=None, display_name="X"
+        )
+        with (
+            patch("fim_one.web.api.oauth.get_provider", return_value=_make_provider("github")),
+            patch("fim_one.web.api.oauth.exchange_code", AsyncMock(return_value="tok")),
+            patch("fim_one.web.api.oauth.fetch_user_info", AsyncMock(return_value=info)),
+            patch("fim_one.web.api.oauth._handle_login", login),
+            patch("fim_one.web.api.oauth._handle_bind", bind),
+        ):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://api.test"
+            ) as client:
+                if cookie is not None:
+                    client.cookies.set("fim_oauth_nonce", cookie, path="/api/auth/oauth")
+                resp = await client.get(
+                    "/api/auth/oauth/github/callback",
+                    params={"code": "c", "state": state},
+                    follow_redirects=False,
+                )
+        return resp, login, bind
+
+    async def _mint(self, session: AsyncSession, **params: str) -> tuple[str, str]:
+        app = _bind_app(session)
+        with patch(
+            "fim_one.web.api.oauth.get_provider", return_value=_make_provider("github")
+        ):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://api.test"
+            ) as client:
+                return await self._start(client, **params)
+
+    async def test_authorize_sets_httponly_lax_nonce_cookie(
+        self, session: AsyncSession
+    ) -> None:
+        app = _bind_app(session)
+        with patch(
+            "fim_one.web.api.oauth.get_provider", return_value=_make_provider("github")
+        ):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://api.test"
+            ) as client:
+                resp = await client.get(
+                    "/api/auth/oauth/github/authorize", follow_redirects=False
+                )
+        header = resp.headers["set-cookie"].lower()
+        assert "fim_oauth_nonce=" in header
+        assert "httponly" in header
+        assert "samesite=lax" in header
+        assert "path=/api/auth/oauth" in header
+
+    async def test_same_browser_completes_login(self, session: AsyncSession) -> None:
+        state, nonce = await self._mint(session)
+        resp, login, _ = await self._callback(session, state, nonce)
+        assert resp.headers["location"] == "http://frontend/ok"
+        login.assert_awaited_once()
+        # The nonce is cleared after use.
+        assert 'fim_oauth_nonce=""' in resp.headers["set-cookie"]
+
+    async def test_login_state_without_cookie_rejected(self, session: AsyncSession) -> None:
+        # Login CSRF: the attacker's state lands in a browser that never
+        # started a flow.
+        state, _ = await self._mint(session)
+        resp, login, _ = await self._callback(session, state, None)
+        assert _query_param(resp.headers["location"], "error") == "oauth_failed"
+        login.assert_not_awaited()
+
+    async def test_state_with_other_browsers_cookie_rejected(
+        self, session: AsyncSession
+    ) -> None:
+        attacker_state, _ = await self._mint(session)
+        _, victim_nonce = await self._mint(session)
+        resp, login, _ = await self._callback(session, attacker_state, victim_nonce)
+        assert _query_param(resp.headers["location"], "error") == "oauth_failed"
+        login.assert_not_awaited()
+
+    async def test_forced_bind_from_other_browser_rejected(
+        self, session: AsyncSession
+    ) -> None:
+        attacker = await _seed_user(session, "attacker@example.com")
+        bind_state, _ = await self._mint(
+            session, action="bind", ticket=create_bind_ticket(attacker.id)
+        )
+        _, victim_nonce = await self._mint(session)
+        resp, _, bind = await self._callback(session, bind_state, victim_nonce)
+        assert _query_param(resp.headers["location"], "error") == "oauth_failed"
+        bind.assert_not_awaited()
+
+    async def test_bind_from_same_browser_still_works(self, session: AsyncSession) -> None:
+        user = await _seed_user(session, "binder@example.com")
+        state, nonce = await self._mint(
+            session, action="bind", ticket=create_bind_ticket(user.id)
+        )
+        resp, _, bind = await self._callback(session, state, nonce)
+        assert resp.headers["location"] == "http://frontend/bound"
+        bind.assert_awaited_once()
+
+    def test_state_without_nonce_digest_rejected_when_nonce_given(self) -> None:
+        legacy = create_oauth_state("login", None)
+        assert verify_oauth_state(legacy, nonce="anything") is None
+
+    async def test_state_from_other_provider_rejected(self, session: AsyncSession) -> None:
+        # Same browser, valid nonce, but the state was minted for another
+        # provider: it must not be redeemed at the GitHub callback.
+        state = create_oauth_state("login", None, nonce="n-1", provider="google")
+        resp, login, _ = await self._callback(session, state, "n-1")
+        assert _query_param(resp.headers["location"], "error") == "oauth_failed"
+        login.assert_not_awaited()
+
+    def test_state_without_provider_rejected_when_provider_given(self) -> None:
+        legacy = create_oauth_state("login", None, nonce="n-1")
+        assert verify_oauth_state(legacy, nonce="n-1", provider="github") is None
+        bound = create_oauth_state("login", None, nonce="n-1", provider="github")
+        assert verify_oauth_state(bound, nonce="n-1", provider="github") is not None
+
+
+class TestNonceCookieHostPrefix:
+    """Over HTTPS the nonce cookie is ``__Host-`` prefixed (Secure, Path=/)."""
+
+    @pytest.fixture(autouse=True)
+    def _https(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("API_BASE_URL", "https://api.example.com")
+
+    async def test_authorize_sets_host_prefixed_cookie(self, session: AsyncSession) -> None:
+        app = _bind_app(session)
+        with patch(
+            "fim_one.web.api.oauth.get_provider", return_value=_make_provider("github")
+        ):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="https://api.test"
+            ) as client:
+                resp = await client.get(
+                    "/api/auth/oauth/github/authorize", follow_redirects=False
+                )
+        header = resp.headers["set-cookie"]
+        assert header.startswith("__Host-fim_oauth_nonce=")
+        lowered = header.lower()
+        assert "secure" in lowered
+        assert "path=/;" in lowered or lowered.endswith("path=/")
+        assert "domain=" not in lowered
+
+    async def _callback_with(
+        self, session: AsyncSession, cookie_name: str, nonce: str
+    ) -> tuple[httpx.Response, AsyncMock]:
+        app = _bind_app(session)
+        login = AsyncMock(return_value=RedirectResponse("http://frontend/ok", 302))
+        info = OAuthUserInfo(
+            provider="github", id="gh-1", username="x", email=None, display_name="X"
+        )
+        state = create_oauth_state("login", None, nonce=nonce, provider="github")
+        with (
+            patch("fim_one.web.api.oauth.get_provider", return_value=_make_provider("github")),
+            patch("fim_one.web.api.oauth.exchange_code", AsyncMock(return_value="tok")),
+            patch("fim_one.web.api.oauth.fetch_user_info", AsyncMock(return_value=info)),
+            patch("fim_one.web.api.oauth._handle_login", login),
+        ):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="https://api.test"
+            ) as client:
+                resp = await client.get(
+                    "/api/auth/oauth/github/callback",
+                    params={"code": "c", "state": state},
+                    headers={"Cookie": f"{cookie_name}={nonce}"},
+                    follow_redirects=False,
+                )
+        return resp, login
+
+    async def test_callback_accepts_host_prefixed_cookie(self, session: AsyncSession) -> None:
+        resp, login = await self._callback_with(session, "__Host-fim_oauth_nonce", "n-1")
+        assert resp.headers["location"] == "http://frontend/ok"
+        login.assert_awaited_once()
+
+    async def test_callback_ignores_unprefixed_cookie(self, session: AsyncSession) -> None:
+        # A cookie without the prefix could have been planted by a sibling
+        # subdomain or a plain-HTTP response; over HTTPS it is not consulted.
+        resp, login = await self._callback_with(session, "fim_oauth_nonce", "n-1")
+        assert _query_param(resp.headers["location"], "error") == "oauth_failed"
+        login.assert_not_awaited()
