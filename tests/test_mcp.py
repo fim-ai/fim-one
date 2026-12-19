@@ -302,25 +302,15 @@ class TestMCPClient:
             async def call_tool(self, *_args: object, **_kwargs: object) -> None:
                 return None
 
-        class _Transport:
-            def __init__(self, *args: object, **kwargs: object) -> None:
-                del args, kwargs
-
         class _AsyncClient:
             def __init__(
                 self,
                 *,
                 headers: dict[str, str] | None = None,
                 timeout: object = None,
-                transport: object = None,
-                trust_env: bool = True,
             ) -> None:
                 self.headers = headers or {}
                 self.timeout = timeout
-                self.transport = transport
-                self.trust_env = trust_env
-                captured["trust_env"] = trust_env
-                captured["transport"] = transport
 
             async def __aenter__(self) -> _AsyncClient:
                 return self
@@ -352,8 +342,17 @@ class TestMCPClient:
         stream_mod.streamable_http_client = _transport
         httpx2_mod = types.ModuleType("httpx2")
         httpx2_mod.AsyncClient = _AsyncClient
-        httpx2_mod.AsyncHTTPTransport = _Transport
         httpx2_mod.Timeout = _Timeout
+        # The client for a user-supplied URL comes from the SSRF-safe factory.
+        safe_mod = types.ModuleType("fim_one.core.mcp.safe_http")
+
+        def _safe_client(
+            headers: dict[str, str] | None = None, timeout: object = None
+        ) -> _AsyncClient:
+            captured["safe_client"] = True
+            return _AsyncClient(headers=headers, timeout=timeout)
+
+        safe_mod.safe_mcp_http_client = _safe_client
 
         client = MCPClient()
         with (
@@ -364,6 +363,7 @@ class TestMCPClient:
                     "mcp.client": client_mod,
                     "mcp.client.streamable_http": stream_mod,
                     "httpx2": httpx2_mod,
+                    "fim_one.core.mcp.safe_http": safe_mod,
                 },
             ),
             patch("fim_one.core.mcp.client._validate_url"),
@@ -376,8 +376,7 @@ class TestMCPClient:
 
         assert captured["url"] == "https://mcp.example.com/mcp"
         assert captured["headers"] == {"Authorization": "Bearer t"}
-        assert captured["trust_env"] is False
-        assert captured["transport"] is not None
+        assert captured["safe_client"] is True
         assert captured["streams"] == ("read-stream", "write-stream")
         assert "get_session_id" not in captured["kwargs"]
         assert len(tools) == 1
@@ -386,7 +385,7 @@ class TestMCPClient:
         await client.disconnect_all()
 
     async def test_sse_passes_the_pinned_client_factory(self) -> None:
-        from fim_one.core.mcp.http_client import ssrf_safe_httpx2_client
+        from fim_one.core.mcp.safe_http import safe_mcp_http_client
 
         captured: dict[str, Any] = {}
 
@@ -415,4 +414,4 @@ class TestMCPClient:
             await client.connect_sse("remote", "https://mcp.example.com/sse")
 
         assert captured["url"] == "https://mcp.example.com/sse"
-        assert captured["factory"] is ssrf_safe_httpx2_client
+        assert captured["factory"] is safe_mcp_http_client

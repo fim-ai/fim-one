@@ -29,9 +29,9 @@ curl -H "Authorization: Bearer fim_your_api_key_here" \
   https://your-domain.com/api/agents
 ```
 
-### Using JWT Token
+### JWT-Token verwenden
 
-The SSE streaming endpoints (`/api/react`, `/api/dag` and `/api/auto`) read the token from the request body, not from the `Authorization` header. The value can be a JWT access token or an API key:
+Die SSE-Streaming-Endpunkte (`/api/react`, `/api/dag` und `/api/auto`) lesen das Token aus dem Anfragetext und nicht aus dem `Authorization`-Header. Der Wert kann ein JWT-Zugriffstoken oder ein API-Schlüssel sein:
 
 ```json
 {
@@ -40,13 +40,13 @@ The SSE streaming endpoints (`/api/react`, `/api/dag` and `/api/auto`) read the 
 }
 ```
 
-See [Authentication](/api/authentication) for detailed setup instructions.
+Ausführliche Anweisungen zur Einrichtung finden Sie unter [Authentifizierung](/api/authentication).
 
 ## Antwortformat
 
-### Success Response
+### Erfolgreiche Antwort
 
-Most endpoints that return a single resource or an acknowledgement wrap it in this structure (list endpoints and the sign-in endpoints return their payload directly):
+Die meisten Endpunkte, die eine einzelne Ressource oder eine Bestätigung zurückgeben, kapseln sie in diese Struktur (Listenendpunkte und die Endpunkte für die Anmeldung geben ihre Antwortdaten direkt zurück):
 
 ```json
 {
@@ -59,9 +59,9 @@ Most endpoints that return a single resource or an acknowledgement wrap it in th
 }
 ```
 
-### Error Response
+### Fehlerantwort
 
-Error responses carry a human-readable `detail`, a machine-readable `error_code` (`null` for a few generic errors), and `error_args` with values for the message:
+Fehlerantworten enthalten eine für Menschen lesbare `detail`, einen maschinenlesbaren `error_code` (`null` bei einigen allgemeinen Fehlern) sowie `error_args` mit den Werten für die Nachricht:
 
 ```json
 {
@@ -90,26 +90,26 @@ List-Endpunkte geben paginierte Ergebnisse zurück:
 
 ## Streaming (Server-Sent Events)
 
-Chat endpoints (`POST /api/react`, `POST /api/dag` and `POST /api/auto`) return Server-Sent Events for real-time streaming. Each event has a `type` field indicating its content:
+Chat-Endpunkte (`POST /api/react`, `POST /api/dag` und `POST /api/auto`) geben Server-Sent Events für Streaming in Echtzeit zurück. Jedes Ereignis verfügt über ein Feld `type`, das seinen Inhalt angibt:
 
-| Event Type | Description |
+| Ereignistyp | Beschreibung |
 |-----------|-------------|
-| `step` | ReAct reasoning step (tool calls, thinking). For models with extended thinking (Claude, o-series, DeepSeek-R1), includes real-time `thinking_delta` content during tool-decision phases |
-| `step_title` | Short generated label for a ReAct iteration (`iteration`, `title`) |
-| `step_progress` | DAG step progress (started/iteration/completed). May include `thinking_delta` content when the underlying agent streams reasoning tokens |
-| `phase` | Pipeline phase transition (selecting_tools/planning/executing/analyzing) |
-| `compact` | Context compaction occurred |
-| `answer` | Streamed answer text (start/delta/done) |
-| `error` | Structured terminator, sent when the monthly token quota runs out mid-answer (`code: "QUOTA_EXCEEDED"`) or the run fails. Followed by `end` |
-| `guardrail_tripwired` | A content guardrail blocked the turn (`kind`, `guardrail_name`, `reason`) |
-| `done` | Final result payload |
-| `post_processing` | Marker between `done` and `end` while follow-up suggestions are generated |
-| `suggestions` | Suggested follow-up questions (`{"items": [...]}`) |
-| `end` | Stream terminator (always last) |
+| `step` | ReAct-Reasoning-Schritt (Tool-Aufrufe, Denkprozess). Bei Modellen mit erweitertem Denken (Claude, o-series, DeepSeek-R1) enthält das Ereignis während der Phasen zur Tool-Entscheidung `thinking_delta`-Inhalte in Echtzeit |
+| `step_title` | Kurzbezeichnung für eine ReAct-Iteration (`iteration`, `title`) |
+| `step_progress` | Fortschritt eines DAG-Schritts (gestartet/Iteration/abgeschlossen). Kann `thinking_delta`-Inhalte enthalten, wenn der zugrunde liegende Agent Reasoning-Tokens streamt |
+| `phase` | Übergang zwischen Pipeline-Phasen (selecting_tools/planning/executing/analyzing) |
+| `compact` | Eine Kontextkomprimierung wurde durchgeführt |
+| `answer` | Gestreamter Antworttext (Start/Delta/Abschluss) |
+| `error` | Strukturierter Abschluss, der gesendet wird, wenn das monatliche Token-Kontingent während einer Antwort aufgebraucht ist (`code: "QUOTA_EXCEEDED"`) oder die Ausführung fehlschlägt. Darauf folgt `end` |
+| `guardrail_tripwired` | Ein Inhalts-Guardrail hat den Durchlauf blockiert (`kind`, `guardrail_name`, `reason`) |
+| `done` | Nutzdaten des finalen Ergebnisses |
+| `post_processing` | Marker zwischen `done` und `end`, während Folgeempfehlungen generiert werden |
+| `suggestions` | Vorgeschlagene Folgefragen (`{"items": [...]}`) |
+| `end` | Abschluss des Streams (immer zuletzt) |
 
-The conversation title is generated in the background after `end`; read it from `GET /api/conversations/{id}`.
+Der Titel der Konversation wird nach `end` im Hintergrund generiert. Rufen Sie ihn über `GET /api/conversations/{id}` ab.
 
-### Example SSE Stream
+### Beispiel für einen SSE-Stream
 
 ```
 event: step
@@ -131,9 +131,9 @@ event: end
 data: {}
 ```
 
-### Cursor-based resume
+### Cursorbasierte Wiederaufnahme
 
-Every persisted SSE event is sent as `{"cursor": <int>, "data": {...}}`; the cursor increases monotonically within the assistant turn. Clients should track the highest cursor seen. When the connection drops mid-turn (network error, proxy timeout, server restart), the client can re-subscribe without re-running the agent:
+Jedes persistierte SSE-Ereignis wird als `{"cursor": <int>, "data": {...}}` gesendet; der Cursor wird innerhalb des Assistant-Turns monoton erhöht. Clients sollten den höchsten gesehenen Cursor nachverfolgen. Wenn die Verbindung mitten im Turn unterbrochen wird (Netzwerkfehler, Proxy-Timeout, Serverneustart), kann der Client die Anmeldung wiederholen, ohne den Agent erneut auszuführen:
 
 ```http
 POST /api/chat/resume
@@ -146,26 +146,26 @@ Authorization: Bearer <jwt>
 }
 ```
 
-The response is an SSE stream that replays cached events with `cursor > 42` and ends with a terminal `event: resume_done` frame. Pass `cursor: -1` to request a full replay from the beginning.
+Die Antwort ist ein SSE-Stream, der zwischengespeicherte Ereignisse mit `cursor > 42` erneut abspielt und mit einem abschließenden `event: resume_done`-Frame endet. Übergib `cursor: -1`, um eine vollständige Wiedergabe von Beginn an anzufordern.
 
-Error responses:
-- `404 conversation_not_found` — conversation id is invalid or not owned by the authenticated user
-- `404 no_recent_assistant_message` — conversation has no persisted assistant turn to resume from (e.g., a brand-new conversation with no user messages yet)
-- `400 invalid_cursor` — cursor is not a non-negative integer or `-1`
+Fehlerantworten:
+- `404 conversation_not_found` — Die Konversations-ID ist ungültig oder gehört nicht dem authentifizierten Benutzer.
+- `404 no_recent_assistant_message` — Die Konversation enthält keinen persistierten Assistant-Turn, von dem die Wiederaufnahme erfolgen kann (z. B. eine brandneue Konversation, in der noch keine Benutzernachrichten vorhanden sind).
+- `400 invalid_cursor` — Der Cursor ist keine nichtnegative Ganzzahl und auch nicht `-1`.
 
-The reference frontend implementation (`useSseResume` hook in the playground) auto-retries network disconnects with exponential backoff (300ms → 1s → 3s, max 3 attempts) and distinguishes user-initiated abort from network error to avoid unintended reconnects. See the `playground-page.tsx` integration for the full pattern.
+Die Referenzimplementierung des Frontends (der `useSseResume`-Hook im Playground) wiederholt bei Netzwerkunterbrechungen automatisch den Versuch mit exponentiellem Backoff (300 ms → 1 s → 3 s, maximal 3 Versuche) und unterscheidet zwischen einem vom Benutzer ausgelösten Abbruch und einem Netzwerkfehler, um unbeabsichtigte erneute Verbindungen zu vermeiden. Siehe die `playground-page.tsx`-Integration für das vollständige Muster.
 
 <Note>
-Resume is stateless — it replays from the assistant message's stored `sse_events` array. If the agent's turn was interrupted before any assistant message was persisted (e.g., a crash before `done`), the dangling `tool_use` block is auto-repaired by `DbMemory._repair_dangling_tool_calls` on the next turn. Synthetic `tool_result` rows are persisted with `metadata_.synthetic=true` and `metadata_.reason="interrupted"` for audit.
+Die Wiederaufnahme ist zustandslos — sie spielt die im `sse_events`-Array der Assistant-Nachricht gespeicherten Ereignisse erneut ab. Wenn der Turn des Agenten unterbrochen wurde, bevor eine Assistant-Nachricht persistiert wurde (z. B. durch einen Absturz vor `done`), wird der verwaiste `tool_use`-Block beim nächsten Turn automatisch durch `DbMemory._repair_dangling_tool_calls` repariert. Synthetische `tool_result`-Zeilen werden zur Prüfung mit `metadata_.synthetic=true` und `metadata_.reason="interrupted"` persistiert.
 </Note>
 
-## Business References
+## Geschäftsreferenzen
 
-A system that embeds FIM One can tag each conversation with the id of the business object it is about, such as a contract number or a ticket id, and later reopen the latest conversation for that object.
+Ein System, das FIM One einbettet, kann jede Unterhaltung mit der ID des Geschäftsobjekts verknüpfen, auf das sie sich bezieht, beispielsweise einer Vertragsnummer oder einer Ticket-ID, und später die letzte Unterhaltung für dieses Objekt erneut öffnen.
 
-- `business_ref` is optional text. It is normalized to Unicode NFC, then surrounding whitespace is trimmed; an empty value means no reference. A value longer than 200 characters after normalization, or one containing control characters (C0 or C1), zero-width or other format characters, or the line and paragraph separators U+2028 and U+2029, is refused with `422` (`invalid_business_ref` for query parameters). The value is otherwise stored as given: it is not unique, not interpreted, and never passed to the model.
-- Filters and lookups match exactly and case-sensitively, after the same NFC normalization: `HT-1` does not find `ht-1`, while a reference sent in decomposed form finds the one stored in composed form.
-- A reference belongs to the conversation's owner. Filters and lookups only ever consider the caller's own conversations, and administrator lists and exports do not show it. The administrators' full backup (`GET /api/admin/export/full-backup`) leaves it out, so anything rebuilt from that backup has no references. The owner's data export (`GET /api/auth/me/export`) includes it.
+- `business_ref` ist ein optionaler Text. Er wird auf Unicode NFC normalisiert, anschließend werden umgebende Leerzeichen entfernt; ein leerer Wert bedeutet, dass keine Referenz vorhanden ist. Ein Wert mit mehr als 200 Zeichen nach der Normalisierung oder mit Steuerzeichen (C0 oder C1), Zero-Width- oder anderen Formatierungszeichen sowie den Zeilen- und Absatztrennzeichen U+2028 und U+2029 wird mit `422` abgelehnt (`invalid_business_ref` bei Abfrageparametern). Der Wert wird ansonsten unverändert gespeichert: Er ist nicht eindeutig, wird nicht interpretiert und niemals an das Modell übergeben.
+- Filter und Suchabfragen vergleichen nach derselben NFC-Normalisierung exakt und unter Beachtung der Groß- und Kleinschreibung: `HT-1` findet `ht-1` nicht, während eine in zerlegter Form gesendete Referenz die in zusammengesetzter Form gespeicherte Referenz findet.
+- Eine Referenz gehört zum Eigentümer der Unterhaltung. Filter und Suchabfragen berücksichtigen ausschließlich die eigenen Unterhaltungen des Aufrufers, und Administratorlisten sowie Exporte zeigen sie nicht an. Das vollständige Backup der Administratoren (`GET /api/admin/export/full-backup`) lässt sie aus, sodass aus diesem Backup wiederhergestellte Daten keine Referenzen enthalten. Der Datenexport des Eigentümers (`GET /api/auth/me/export`) enthält sie.
 
 ```bash
 # Start a conversation for contract HT-2026-0042
@@ -189,7 +189,7 @@ curl -X PATCH "https://your-domain.com/api/conversations/<id>" \
   -d '{"business_ref": null}'
 ```
 
-`GET /api/conversations/latest` orders by the newest message, falling back to the creation time, and considers active conversations unless `status=archived` is given. The list keeps its own order (starred first, then newest created).
+`GET /api/conversations/latest` sortiert nach der neuesten Nachricht und greift ersatzweise auf die Erstellungszeit zurück. Berücksichtigt werden aktive Unterhaltungen, sofern nicht `status=archived` angegeben ist. Die Liste behält ihre eigene Reihenfolge bei (zuerst markierte, dann die neuesten erstellten).
 
 ## Ratenbegrenzung
 
@@ -219,22 +219,22 @@ Alle Zeitstempel sind im ISO 8601-Format mit UTC-Zeitzone:
 }
 ```
 
-## Error Codes
+## Fehlercodes
 
-Common error codes and their meanings:
+Häufige Fehlercodes und ihre Bedeutungen:
 
-| `error_code` | HTTP Status | Meaning |
+| `error_code` | HTTP-Status | Bedeutung |
 |-----------|-------------|---------|
-| `authentication_required` | 401 | A streaming endpoint was called without a token in the body |
-| `token_expired` / `invalid_token` | 401 | The JWT in a streaming request has expired or is malformed |
-| `invalid_credentials` | 401 | Wrong email or password at sign-in |
-| `api_key_scope_denied` | 403 | The API key's scopes do not allow this request |
-| `ip_not_allowed` | 403 | The client address is refused by the instance's IP rules |
-| `subscription_required` | 402 | The instance is paid-only and the user has no plan |
-| `token_quota_exceeded` | 429 | The user's monthly token quota is used up |
-| `2fa_too_many_attempts` | 429 | Five incorrect two-factor codes within 15 minutes |
+| `authentication_required` | 401 | Ein Streaming-Endpunkt wurde ohne Token im Body aufgerufen |
+| `token_expired` / `invalid_token` | 401 | Das JWT in einer Streaming-Anfrage ist abgelaufen oder fehlerhaft formatiert |
+| `invalid_credentials` | 401 | Falsche E-Mail-Adresse oder falsches Passwort bei der Anmeldung |
+| `api_key_scope_denied` | 403 | Die Scopes des API-Schlüssels erlauben diese Anfrage nicht |
+| `ip_not_allowed` | 403 | Die Client-Adresse wird durch die IP-Regeln der Instanz abgewiesen |
+| `subscription_required` | 402 | Die Instanz ist kostenpflichtig und der Benutzer hat keinen Tarif |
+| `token_quota_exceeded` | 429 | Das monatliche Token-Kontingent des Benutzers ist aufgebraucht |
+| `2fa_too_many_attempts` | 429 | Fünf falsche Zwei-Faktor-Codes innerhalb von 15 Minuten |
 
-Errors raised by the authentication layer for a bad `Authorization` header (`Invalid token`, `Token has expired`, `Invalid API key`, `API key is disabled`) return `401` with `error_code: null`; rely on the status code and `detail` for those. Request validation failures return `422`.
+Fehler, die von der Authentifizierungsschicht aufgrund eines fehlerhaften `Authorization`-Headers ausgelöst werden (`Invalid token`, `Token has expired`, `Invalid API key`, `API key is disabled`), geben `401` mit `error_code: null` zurück. Verwende für diese Fehler den Statuscode und `detail`. Fehler bei der Anfragevalidierung geben `422` zurück.
 
 ## API-Spielplatz
 
@@ -257,9 +257,9 @@ Obwohl die FIM One API vollständig REST-basiert ist, sind SDKs in beliebten Spr
 - **JavaScript/TypeScript**: In Kürze verfügbar
 - **Go**: In Kürze verfügbar
 
-## Versioning
+## Versionierung
 
-The API carries the application version, reported by `GET /api/version`. Version is not included in the URL path; breaking changes will be signaled through major version bumps and a migration period.
+Die API enthält die Anwendungsversion, die von `GET /api/version` zurückgegeben wird. Die Version ist nicht im URL-Pfad enthalten; Breaking Changes werden durch Erhöhungen der Hauptversion und einen Migrationszeitraum angekündigt.
 
 ## Unterstützung
 

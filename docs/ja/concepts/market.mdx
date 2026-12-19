@@ -1,20 +1,20 @@
 ---
-title: "Market"
+title: "マーケット"
 icon: "store"
-description: "Discover, subscribe to, and publish Solutions and Components across your organization and the global community."
+description: "組織全体およびグローバルコミュニティでソリューションとコンポーネントを見つけ、サブスクライブし、公開できます。"
 ---
 
-The Market is FIM One's built-in resource marketplace. It organizes shared resources into two tiers:
+マーケットは、FIM Oneに組み込まれたリソースマーケットプレイスです。共有リソースを次の2つの階層に整理します。
 
-- **Solutions** -- high-level resources that deliver end-to-end capabilities: Agents, Skills, and Workflows.
-- **Components** -- building blocks that Solutions depend on: Connectors and MCP Servers.
+- **ソリューション** -- エンドツーエンドの機能を提供する高レベルのリソース：エージェント、スキル、ワークフロー。
+- **コンポーネント** -- ソリューションが依存する構成要素：コネクタとMCPサーバー。
 
-Skills and Workflows are optional modules, off by default. They appear in the Market only after an administrator enables them under Admin → Settings → Modules.
+スキルとワークフローはデフォルトでは無効になっているオプションのモジュールです。管理者が Admin → Settings → Modules で有効にすると、マーケットに表示されます。
 
-You browse by scope (your Organization or the Global Market), find what you need, subscribe, and start using it -- all without leaving FIM One.
+スコープ（自分の組織またはグローバルマーケット）で参照し、必要なものを見つけてサブスクライブすれば、FIM Oneから離れることなく利用を開始できます。
 
 <Info>
-The Market uses a **pull model**: resources are discovered by browsing and explicitly subscribed to. There is no auto-join or push mechanism -- you choose what to install, and you can filter by scope at any time.
+マーケットでは**プルモデル**を使用します。リソースは参照して明示的にサブスクライブすることで検出されます。自動参加やプッシュの仕組みはないため、インストールするものを自分で選択でき、いつでもスコープで絞り込めます。
 </Info>
 
 ## 何が見つかるか？
@@ -29,27 +29,27 @@ The Market uses a **pull model**: resources are discovered by browsing and expli
 | **スキル** | ソリューション | システムプロンプトに注入されるグローバルSOP、エージェントをオーケストレーション可能 |
 | **ワークフロー** | ソリューション | スケジュール実行またはトリガー実行用のDAG自動化フロー |
 
-### Components
+### コンポーネント
 
-Components are the integrations and tool services that Solutions are built from.
+コンポーネントは、ソリューションを構成する統合機能とツールサービスです。
 
-| Resource | Category | What you get |
+| リソース | カテゴリ | 提供されるもの |
 |---|---|---|
-| **Connector** | Component | API integration available as agent tools (database connectors cannot be published) |
-| **MCP Server** | Component | Third-party tool service loaded into sessions |
+| **コネクタ** | コンポーネント | エージェントツールとして利用できる API 統合（データベースコネクタは公開できません） |
+| **MCP サーバー** | コンポーネント | セッションに読み込まれるサードパーティ製ツールサービス |
 
 <Tip>
-Knowledge Bases never appear in the Market and are never subscribed. An Agent that uses a KB delegates its owner's content at run time, so subscribing to the Agent is all you need.
+ナレッジベースがマーケットに表示されたり、サブスクライブされたりすることはありません。KB を使用するエージェントは、実行時に所有者のコンテンツを委譲するため、エージェントをサブスクライブするだけで十分です。
 </Tip>
 
-## Scope
+## スコープ
 
-The Market has a scope selector at the top of the page. The UI and subscription flow are identical in both scopes -- only the visibility of resources changes.
+Market には、ページ上部にスコープセレクターがあります。UI とサブスクリプションフローはどちらのスコープでも同一で、変わるのはリソースの表示範囲だけです。
 
-- **Organization** -- resources shared within your team or company. Publishing here does not require review unless the organization has turned review on for that resource type.
-- **Global Market** -- resources from the entire FIM One community. Publishing here requires admin approval.
+- **組織** — チームや会社内で共有されるリソース。ここで公開する場合、組織がそのリソースタイプのレビューを有効にしていない限り、レビューは必要ありません。
+- **グローバルマーケット** — FIM One コミュニティ全体のリソース。ここで公開するには、管理者の承認が必要です。
 
-Switch between scopes at any time to explore what is available.
+いつでもスコープを切り替えて、利用できるリソースを確認できます。
 
 ## サブスクライブするにはどうすればよいですか？
 
@@ -67,9 +67,11 @@ Switch between scopes at any time to explore what is available.
 
 サブスクリプションは即座に有効になります。パブリッシャーからの承認は不要です。いつでもサブスクリプションを解除して、ワークスペースからリソースを削除できます。
 
-## How Do I Publish?
+重要: <!--CODE_BLOCK_N--> プレースホルダーは抽出済みのコードブロックを表します。各プレースホルダーをそのまま正確に保持してください。翻訳、変更、削除はしないでください。
 
-Any resource owner can publish to make their resource discoverable. Publishing can target either your Organization or the Global Market.
+## 公開するには？
+
+リソースの所有者は誰でも公開して、リソースを見つけてもらえるようにできます。公開先には、組織またはグローバルマーケットを指定できます。
 
 ```mermaid
 flowchart LR
@@ -79,25 +81,25 @@ flowchart LR
     R -->|"Approved"| V["Visible in Market"]
 ```
 
-| Target | Who can see it | Review required? |
+| 対象 | 閲覧できるユーザー | レビューは必要ですか？ |
 |---|---|---|
-| **Organization** | All members of your org | No by default; an org can require review per resource type |
-| **Global Market** | All authenticated users | Yes -- admin approval required |
+| **組織** | 組織のすべてのメンバー | デフォルトでは不要。組織でリソースの種類ごとにレビューを必須にすることもできます |
+| **グローバルマーケット** | 認証済みのすべてのユーザー | はい — 管理者の承認が必要です |
 
-Publishing to the Global Market always goes through a review gate. Admins can approve, reject (with a note), or leave the resource pending. Rejected resources can be revised and resubmitted.
+グローバルマーケットへの公開では、必ずレビューゲートを通過します。管理者は承認、却下（メモ付き）、またはリソースを保留中のままにすることができます。却下されたリソースは修正して再送信できます。
 
-## What About Credentials?
+## 認証情報について
 
-When you subscribe to a resource that requires credentials (API keys, OAuth tokens), the onboarding wizard collects them during subscription. Credentials are stored securely and scoped to your account -- no one else can see them.
+認証情報（APIキー、OAuthトークン）が必要なリソースをサブスクライブすると、オンボーディングウィザードで認証情報の入力を求められます。認証情報は安全に保存され、アカウント単位で管理されるため、他のユーザーから見ることはできません。
 
-You can update or rotate credentials at any time from the resource's settings page.
+リソースの設定ページから、いつでも認証情報を更新またはローテーションできます。
 
-## How It Integrates
+## 統合の仕組み
 
-Under the hood, the Market is implemented as a **shadow organization** -- an invisible system org that holds no members. Resources published to the Global Market are set to `visibility: "org"` within this shadow org, which allows the existing visibility system to include them naturally.
+内部では、マーケットは**シャドー組織** -- メンバーを持たない非表示のシステム組織 -- として実装されています。グローバルマーケットに公開されたリソースは、このシャドー組織内で `visibility: "org"` に設定されるため、既存の可視性システムによって自然に含められます。
 
-This means the Market requires **zero special-case code** in the tool assembly pipeline. The same visibility filter (own, or subscribed and still shared) that loads personal and org resources also loads Market resources. When you subscribe, a subscription record is created, and the resource appears in your visibility filter automatically.
+つまり、マーケットのためにツール構築パイプラインへ**特別扱いのコードを一切追加する必要はありません**。個人および組織のリソースを読み込むのと同じ可視性フィルター（自分のもの、または購読済みで引き続き共有されているもの）が、マーケットのリソースも読み込みます。購読すると購読レコードが作成され、リソースは自動的に可視性フィルターに表示されます。
 
-For Solutions that bundle dependencies (e.g., an Agent with bound Connectors and Knowledge Bases), the subscription process resolves and provisions those dependencies so everything works out of the box.
+依存関係をまとめたソリューション（たとえば、バインドされたコネクターやナレッジベースを含むエージェント）の場合、購読プロセスによって依存関係が解決され、プロビジョニングされるため、すぐに利用できます。
 
-For technical details on how the visibility filter works across all resource types, see [Agent & Resource Discovery -- Visibility Model](/architecture/agent-discovery#visibility-model).
+すべてのリソースタイプにおける可視性フィルターの詳細については、[エージェントとリソースの検出 -- 可視性モデル](/architecture/agent-discovery#visibility-model)を参照してください。

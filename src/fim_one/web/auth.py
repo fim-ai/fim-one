@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import logging
 import os
 import re
@@ -280,23 +281,50 @@ def verify_sse_ticket(token: str) -> str:
     return str(payload["sub"])
 
 
-def create_oauth_state(action: str, user_id: str | None, ttl: int = 300) -> str:
-    """Create a JWT-signed OAuth CSRF state token."""
+def hash_oauth_nonce(nonce: str) -> str:
+    """Digest of the browser-binding nonce, as carried inside the OAuth state."""
+    return hashlib.sha256(nonce.encode()).hexdigest()
+
+
+def create_oauth_state(
+    action: str, user_id: str | None, nonce: str | None = None, ttl: int = 300
+) -> str:
+    """Create a JWT-signed OAuth CSRF state token.
+
+    ``nonce`` is the random value also set as a cookie on the browser that
+    started the flow. Only its digest goes into the state, which travels
+    through the provider and may end up in logs or Referer headers.
+    """
     now = datetime.now(UTC)
     payload: dict[str, object] = {"type": "oauth_state", "action": action,
                      "exp": now + timedelta(seconds=ttl), "iat": now}
     if user_id is not None:
         payload["sub"] = user_id
+    if nonce is not None:
+        payload["nh"] = hash_oauth_nonce(nonce)
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
-def verify_oauth_state(token: str) -> dict[str, Any] | None:
-    """Verify an OAuth state JWT. Returns payload dict or None on failure."""
+def verify_oauth_state(token: str, nonce: str | None = None) -> dict[str, Any] | None:
+    """Verify an OAuth state JWT. Returns payload dict or None on failure.
+
+    When ``nonce`` is given (the callback passes the browser's nonce cookie),
+    the state must carry its digest; a state minted for another browser, or
+    one without a nonce, is rejected.
+    """
     try:
         p = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        return p if p.get("type") == "oauth_state" else None
     except (jwt.ExpiredSignatureError, jwt.InvalidTokenError):
         return None
+    if p.get("type") != "oauth_state":
+        return None
+    if nonce is not None:
+        expected = p.get("nh")
+        if not isinstance(expected, str) or not hmac.compare_digest(
+            expected, hash_oauth_nonce(nonce)
+        ):
+            return None
+    return p
 
 
 def create_bind_ticket(user_id: str, ttl: int = 60) -> str:

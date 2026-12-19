@@ -60,9 +60,11 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
+from urllib.parse import urlsplit
 
 from fim_one.core.embedding.openai_compatible import OpenAICompatibleEmbedding
 from fim_one.core.model import OpenAICompatibleLLM
+from fim_one.core.model.openai_compatible import KNOWN_DOMAINS
 from fim_one.core.model.registry import ModelRegistry
 from fim_one.core.reranker.base import BaseReranker
 from fim_one.core.tool import ToolRegistry
@@ -85,6 +87,47 @@ def _api_key() -> str:
 
 def _base_url() -> str:
     return os.environ.get("LLM_BASE_URL", "https://api.openai.com/v1")
+
+
+# Sent to a keyless endpoint that is not the platform's own (Ollama, vLLM):
+# the OpenAI SDK refuses an empty key, and an empty key would let LiteLLM
+# fall back to ``OPENAI_API_KEY`` from the environment.
+_KEYLESS_ENDPOINT_API_KEY = "not-needed"
+
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _endpoint_host(url: str) -> tuple[str, str, int | None]:
+    """The (scheme, host, port) an endpoint URL names, for comparing two."""
+    parts = urlsplit(url.strip())
+    scheme = parts.scheme.lower()
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    return scheme, (parts.hostname or "").lower(), port or _DEFAULT_PORTS.get(scheme)
+
+
+def _provider_credentials(api_key: str | None, base_url: str | None) -> tuple[str, str]:
+    """The ``(api_key, base_url)`` to call an operator-configured provider with.
+
+    ``LLM_API_KEY`` belongs to the endpoint ``LLM_BASE_URL`` names. A provider
+    with an endpoint of its own and no key of its own does not get it: the key
+    would be handed to whoever runs that endpoint.
+    """
+    key = api_key or ""
+    url = (base_url or "").strip()
+    if not url:
+        return key or _api_key(), _base_url()
+    if key:
+        return key, url
+    if _endpoint_host(url) == _endpoint_host(_base_url()):
+        return _api_key(), url
+    if any(domain in url for domain in KNOWN_DOMAINS):
+        # A vendor's own API: LiteLLM reads that vendor's key from the
+        # environment (``ANTHROPIC_API_KEY`` …) when none is passed.
+        return "", url
+    return _KEYLESS_ENDPOINT_API_KEY, url
 
 
 def _main_model() -> str:
@@ -418,9 +461,10 @@ def _build_llm_from_group_model(
         # No connection info at all — cannot build LLM
         return None
 
+    api_key, base_url = _provider_credentials(provider.api_key, provider.base_url)
     return OpenAICompatibleLLM(
-        api_key=provider.api_key or _api_key(),
-        base_url=provider.base_url or _base_url(),
+        api_key=api_key,
+        base_url=base_url,
         model=model.model_name,
         default_temperature=(
             model.temperature if model.temperature is not None else _temperature()
@@ -752,9 +796,10 @@ async def get_llm_by_config_id(
             untrusted_endpoint=True,
             **common,
         )
+    api_key, base_url = _provider_credentials(cfg.api_key, cfg.base_url)
     return OpenAICompatibleLLM(
-        api_key=cfg.api_key or _api_key(),
-        base_url=cfg.base_url or _base_url(),
+        api_key=api_key,
+        base_url=base_url,
         provider=cfg.provider or None,
         **common,
     )
@@ -785,9 +830,10 @@ async def get_system_default_llm(
     cfg = result.scalar_one_or_none()
     if cfg is None:
         return None
+    api_key, base_url = _provider_credentials(cfg.api_key, cfg.base_url)
     return OpenAICompatibleLLM(
-        api_key=cfg.api_key or _api_key(),
-        base_url=cfg.base_url or _base_url(),
+        api_key=api_key,
+        base_url=base_url,
         model=cfg.model_name,
         default_temperature=cfg.temperature if cfg.temperature is not None else _temperature(),
         default_max_tokens=cfg.max_output_tokens or _main_max_output(),
@@ -825,9 +871,10 @@ async def get_system_llm_by_role(
     cfg = result.scalar_one_or_none()
     if cfg is None:
         return None
+    api_key, base_url = _provider_credentials(cfg.api_key, cfg.base_url)
     return OpenAICompatibleLLM(
-        api_key=cfg.api_key or _api_key(),
-        base_url=cfg.base_url or _base_url(),
+        api_key=api_key,
+        base_url=base_url,
         model=cfg.model_name,
         default_temperature=cfg.temperature if cfg.temperature is not None else _temperature(),
         default_max_tokens=cfg.max_output_tokens or _main_max_output(),

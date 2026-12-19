@@ -50,9 +50,17 @@ def github() -> Iterator[dict[str, Any]]:
 
 
 async def _callback(world: World, **params: str) -> Any:
-    query = {"code": "abc", "state": create_oauth_state("login", None), **params}
+    query = {
+        "code": "abc",
+        "state": create_oauth_state("login", None, nonce="test-nonce"),
+        **params,
+    }
     return await world.call(
-        "GET", "/api/auth/oauth/github/callback", params=query, expect=(302, 307)
+        "GET",
+        "/api/auth/oauth/github/callback",
+        params=query,
+        headers={"Cookie": "fim_oauth_nonce=test-nonce"},
+        expect=(302, 307),
     )
 
 

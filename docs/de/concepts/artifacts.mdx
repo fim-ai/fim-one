@@ -1,41 +1,41 @@
 ---
-title: "Artifacts"
+title: "Artefakte"
 icon: "file-export"
-description: "Browse, preview, and download all AI-generated files across your conversations."
+description: "Durchsuchen, in der Vorschau anzeigen und alle von der KI generierten Dateien aus Ihren Unterhaltungen herunterladen."
 ---
 
-Artifacts are the files that AI agents produce during conversations — images, HTML pages, code files, documents, and other outputs. The Artifacts page is a cross-conversation gallery that lets you find, preview, and download the deliverables your agents have produced.
+Artefakte sind die Dateien, die KI-Agenten während Unterhaltungen erzeugen – Bilder, HTML-Seiten, Codedateien, Dokumente und andere Ausgaben. Die Artefakte-Seite ist eine unterhaltungsübergreifende Galerie, in der Sie die von Ihren Agenten erstellten Ergebnisse finden, in der Vorschau anzeigen und herunterladen können.
 
-## How Artifacts Are Created
+## So werden Artefakte erstellt
 
-Any tool that returns a `ToolResult` with an `artifacts` list generates downloadable files. The agent doesn't need special instructions — artifact creation is a natural side effect of tool execution.
+Jedes Tool, das ein `ToolResult` mit einer `artifacts`-Liste zurückgibt, generiert herunterladbare Dateien. Der Agent benötigt keine speziellen Anweisungen – die Erstellung von Artefakten ist ein natürlicher Nebeneffekt der Tool-Ausführung.
 
-Common producers:
+Häufige Erzeuger:
 
-| Tool | Artifact Type | Example |
+| Tool | Artefakttyp | Beispiel |
 |------|--------------|---------|
-| `python_exec` | Images, HTML, CSV, JSON | A matplotlib chart saved as PNG |
-| `template_render` | HTML | A formatted report |
-| Code execution tools | Any file | Generated code, exported data |
-| Image generation | Images | AI-generated illustrations |
+| `python_exec` | Bilder, HTML, CSV, JSON | Ein als PNG gespeichertes Matplotlib-Diagramm |
+| `template_render` | HTML | Ein formatiertes Bericht |
+| Code-Ausführungstools | Beliebige Datei | Generierter Code, exportierte Daten |
+| Bildgenerierung | Bilder | KI-generierte Illustrationen |
 
-When a tool produces an artifact, it appears inline in the conversation as a downloadable attachment. Deliverables — the files an answer hands over as final output — are also collected in the Artifacts gallery for cross-conversation browsing; intermediate files stay in their conversation.
+Wenn ein Tool ein Artefakt erzeugt, wird es inline in der Unterhaltung als herunterladbarer Anhang angezeigt. Lieferdateien – also die Dateien, die eine Antwort als endgültige Ausgabe übergibt – werden ebenfalls in der Artefaktgalerie gesammelt und können unterhaltungsübergreifend durchsucht werden; Zwischendateien verbleiben in ihrer Unterhaltung.
 
-## The Gallery
+## Die Galerie
 
-The Artifacts page (`/artifacts`) provides a unified view of the deliverables from all your conversations.
+Die Seite „Artifacts“ (`/artifacts`) bietet eine einheitliche Ansicht der Ergebnisse aus all deinen Unterhaltungen.
 
-### Filtering
+### Filterung
 
-Filter tabs narrow the view (All plus four types):
+Filtertabs schränken die Ansicht ein (Alle plus vier Typen):
 
-| Filter | File Types |
+| Filter | Dateitypen |
 |--------|-----------|
-| **All** | Everything |
-| **Images** | PNG, JPG, GIF, SVG, WebP |
-| **HTML** | HTML pages and reports |
-| **Code** | Any text file except HTML, plus JSON: source code, Markdown, CSV, plain text, YAML |
-| **Files** | Everything else — PDF, archives, binary files |
+| **Alle** | Alles |
+| **Bilder** | PNG, JPG, GIF, SVG, WebP |
+| **HTML** | HTML-Seiten und Berichte |
+| **Code** | Jede Textdatei außer HTML sowie JSON: Quellcode, Markdown, CSV, Klartext, YAML |
+| **Dateien** | Alles andere — PDF, Archive, Binärdateien |
 
 ### Vorschau
 
@@ -56,6 +56,6 @@ Jedes Artefakt zeigt:
 - Erstellungszeitstempel
 - Quellkonversation (klicken Sie, um zur Konversation zurückzukehren, in der es generiert wurde)
 
-## Storage
+## Speicher
 
-Artifacts are stored on the server filesystem, one directory per conversation. Each artifact is stored under a random 12-character id plus its original name; download URLs carry the conversation UUID. Files are served directly — no database records for individual artifacts, keeping the storage layer simple and fast.
+Artefakte werden im Dateisystem des Servers gespeichert, ein Verzeichnis pro Konversation. Jedes Artefakt wird unter einer zufälligen 12-stelligen ID zusammen mit seinem ursprünglichen Namen gespeichert; Download-URLs enthalten die UUID der Konversation. Dateien werden direkt bereitgestellt – ohne Datenbankeinträge für einzelne Artefakte, wodurch die Speicherschicht einfach und schnell bleibt.

@@ -239,7 +239,11 @@ class TestLinkedProviders:
             response = await world.call(
                 "GET",
                 "/api/auth/oauth/github/callback",
-                params={"code": "abc", "state": create_oauth_state("bind", alice.id)},
+                params={
+                    "code": "abc",
+                    "state": create_oauth_state("bind", alice.id, nonce="test-nonce"),
+                },
+                headers={"Cookie": "fim_oauth_nonce=test-nonce"},
                 expect=302,
             )
 

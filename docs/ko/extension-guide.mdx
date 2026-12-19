@@ -24,9 +24,9 @@ FIM One은 교체 가능한 각 구성 요소마다 하나씩 얇은 추상 기�
 
 ---
 
-## Custom LLM provider
+## 사용자 지정 LLM 제공업체
 
-`BaseLLM` has two required methods — `chat` and `stream_chat` — plus an optional `abilities` property that tells the rest of the system what the model can do.
+`BaseLLM`에는 필수 메서드인 `chat`과 `stream_chat`이 있으며, 모델이 수행할 수 있는 작업을 시스템의 다른 부분에 알려 주는 선택적 `abilities` 속성도 있습니다.
 
 ```python
 from collections.abc import AsyncIterator
@@ -84,9 +84,9 @@ class MyLLM(BaseLLM):
         yield  # make type-checker happy
 ```
 
-### Registration via ModelRegistry
+### ModelRegistry를 통한 등록
 
-`ModelRegistry` maps names to `BaseLLM` instances and resolves by role. The system looks up three roles: `general`, `fast`, and `reasoning`. You can add your own.
+`ModelRegistry`는 이름을 `BaseLLM` 인스턴스에 매핑하고 역할에 따라 확인합니다. 시스템은 `general`, `fast`, `reasoning`의 세 가지 역할을 조회합니다. 직접 역할을 추가할 수도 있습니다.
 
 ```python
 from fim_one.core.model.registry import ModelRegistry
@@ -101,7 +101,7 @@ llm = registry.get_by_role("fast")     # first model with the "fast" role
 llm = registry.get("my-llm")           # by exact name
 ```
 
-The `abilities` dict is the contract between the LLM and the ReAct engine. When `tool_call=True` and the agent was created with `use_native_tools=True`, the engine will use native function calling. Otherwise it falls back to JSON mode automatically.
+`abilities` 딕셔너리는 LLM과 ReAct 엔진 간의 계약입니다. `tool_call=True`이고 에이전트가 `use_native_tools=True`로 생성된 경우 엔진은 네이티브 함수 호출을 사용합니다. 그렇지 않으면 자동으로 JSON 모드로 대체됩니다.
 
 ---
 
@@ -194,9 +194,9 @@ async def run(self, **kwargs: Any) -> ToolResult:
 
 ---
 
-## Custom memory
+## 사용자 지정 메모리
 
-`BaseMemory` is the persistence layer for conversation history. Three methods: `add_message`, `get_messages`, `clear`.
+`BaseMemory`는 대화 기록을 위한 영속성 계층입니다. 세 가지 메서드인 `add_message`, `get_messages`, `clear`를 제공합니다.
 
 ```python
 import redis.asyncio as redis
@@ -222,7 +222,7 @@ class RedisMemory(BaseMemory):
         await self._redis.delete(self._key)
 ```
 
-Inject via the agent constructor: `ReActAgent(llm=llm, tools=registry, memory=RedisMemory(conv_id, url))`.
+에이전트 생성자를 통해 주입합니다: `ReActAgent(llm=llm, tools=registry, memory=RedisMemory(conv_id, url))`.
 
 ---
 

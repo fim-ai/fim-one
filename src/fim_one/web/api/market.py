@@ -328,8 +328,33 @@ async def get_resource_dependencies(
     if resource_type not in SOLUTION_TYPES:
         return ApiResponse(data={"content_deps": [], "connection_deps": []})
 
+    # The manifest names what the solution references, so it is shown only
+    # for a solution the caller could subscribe to (or owns).
+    model_cls = _RESOURCE_MODELS[resource_type]
+    row = await db.get(model_cls, resource_id)
+    if row is None or not await _may_view_solution(db, row, current_user.id):
+        raise AppError("resource_not_found", status_code=404)
+
     manifest = await resolve_solution_dependencies(resource_type, resource_id, db)
     return ApiResponse(data=manifest.to_dict())
+
+
+async def _may_view_solution(db: AsyncSession, row: Any, user_id: str) -> bool:
+    """Owner, or a shared solution in the Market or in one of the user's organizations."""
+    if row.user_id == user_id:
+        return True
+    shared = row.visibility == "org" and row.publish_status in (None, "approved")
+    if not shared or not row.org_id:
+        return False
+    if row.org_id == MARKET_ORG_ID:
+        return True
+    membership = await db.execute(
+        select(OrgMembership.id).where(
+            OrgMembership.org_id == row.org_id,
+            OrgMembership.user_id == user_id,
+        )
+    )
+    return membership.first() is not None
 
 
 # ---------------------------------------------------------------------------
@@ -345,6 +370,33 @@ _RESOURCE_MODELS: dict[str, Any] = {
     "skill": Skill,
     "workflow": Workflow,
 }
+
+
+async def _dependency_may_follow(
+    db: AsyncSession,
+    resource_type: str,
+    resource_id: str,
+    publisher_id: str,
+    org_id: str,
+) -> bool:
+    """Whether subscribing to a solution may also subscribe to this dependency.
+
+    A dependency comes along only if the solution's publisher owns it, or it
+    is shared in the same organization the solution was subscribed from
+    (where the subscriber could reach it on their own). A solution's
+    references are written by its author, so a reference to a resource
+    shared in some other organization grants nothing: subscribing would
+    otherwise reach across organizations the subscriber does not belong to.
+    """
+    model_cls = _RESOURCE_MODELS.get(resource_type)
+    if model_cls is None:
+        return False
+    row = await db.get(model_cls, resource_id)
+    if row is None:
+        return False
+    if row.user_id == publisher_id:
+        return True
+    return bool(row.org_id == org_id)
 
 
 @router.post("/subscribe", response_model=ApiResponse)
@@ -381,7 +433,8 @@ async def subscribe_resource(
                 is_shared_clause(model_cls),
             )
         )
-        if res_result.scalar_one_or_none() is None:
+        resource = res_result.scalar_one_or_none()
+        if resource is None:
             raise AppError("resource_not_found", status_code=404)
     else:
         # Org subscription: validate membership + resource exists and is approved
@@ -401,7 +454,8 @@ async def subscribe_resource(
                 is_shared_clause(model_cls),
             )
         )
-        if res_result.scalar_one_or_none() is None:
+        resource = res_result.scalar_one_or_none()
+        if resource is None:
             raise AppError("resource_not_found", status_code=404)
 
     existing = await db.execute(
@@ -451,6 +505,10 @@ async def subscribe_resource(
         for dep in manifest.content_deps:
             if dep.resource_type == "knowledge_base":
                 continue  # black-box: accessed via owner delegation
+            if not await _dependency_may_follow(
+                db, dep.resource_type, dep.resource_id, resource.user_id, body.org_id
+            ):
+                continue
             existing_dep = await db.execute(
                 select(ResourceSubscription).where(
                     ResourceSubscription.user_id == current_user.id,
@@ -472,6 +530,10 @@ async def subscribe_resource(
         # This makes them appear in the subscriber's resource list so they
         # can configure credentials via the existing MyCredentials forms.
         for conn_dep in manifest.connection_deps:
+            if not await _dependency_may_follow(
+                db, conn_dep.resource_type, conn_dep.resource_id, resource.user_id, body.org_id
+            ):
+                continue
             existing_dep = await db.execute(
                 select(ResourceSubscription).where(
                     ResourceSubscription.user_id == current_user.id,

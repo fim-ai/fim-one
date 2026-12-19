@@ -24,6 +24,9 @@ async def test_spawn_background_runs_to_completion() -> None:
 
     await asyncio.wait_for(ran.wait(), timeout=1.0)
     await task
+    # Awaiting a task that is already done does not yield to the loop
+    # (Python 3.12+), and the done-callback runs on the loop's next turn.
+    await asyncio.sleep(0)
 
     # Done-callback removes it so the set does not grow unbounded.
     assert task not in _BACKGROUND_TASKS

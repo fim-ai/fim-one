@@ -458,10 +458,28 @@ def _resolve_litellm_model(base_url: str, model: str) -> tuple[str, str | None]:
 # LLM call via LiteLLM (handles Anthropic, OpenAI, etc. automatically)
 # ---------------------------------------------------------------------------
 
+class KeyRefused(BaseException):
+    """The provider refused the API key itself (wrong, expired, disabled).
+
+    Every further call will get the same answer, so the run stops: nothing
+    is retried and nothing is written. A ``BaseException`` on purpose: the
+    file and section workers catch ``Exception`` to fall back to English for
+    the one piece that failed, and a refused key must not be turned into
+    hundreds of English fallbacks saved as if they were translations.
+    """
+
+
+# Set by the first call the provider refuses; the calls still waiting for
+# their turn then stop without asking.
+_key_refused = threading.Event()
+
+
 def llm_chat(config: dict[str, str], system_prompt: str, user_content: str, temperature: float = 0.3) -> str:
     if _api_semaphore is not None:
         _api_semaphore.acquire()
     try:
+        if _key_refused.is_set():
+            raise KeyRefused("the API key was refused earlier in this run")
         return _llm_chat_inner(config, system_prompt, user_content, temperature)
     finally:
         if _api_semaphore is not None:
@@ -511,6 +529,13 @@ def _llm_chat_inner(config: dict[str, str], system_prompt: str, user_content: st
                 # rather than handing a None downstream.
                 raise RuntimeError("LLM returned no text content")
             return content
+        except (
+            litellm.exceptions.AuthenticationError,
+            litellm.exceptions.PermissionDeniedError,
+        ) as exc:
+            # Not a failure of this request: the key is what was refused.
+            _key_refused.set()
+            raise KeyRefused(str(exc)) from exc
         except Exception as exc:
             last_exc = exc
             continue
@@ -1536,6 +1561,7 @@ def main() -> None:
             tasks.append(("readme", locale, src))
 
     output_files: list[Path] = []
+    refused: KeyRefused | None = None
 
     with ThreadPoolExecutor(max_workers=50) as executor:  # high ceiling; actual limit is _api_semaphore
         future_map = {}
@@ -1554,8 +1580,22 @@ def main() -> None:
                 out = future.result()
                 if out:
                     output_files.append(out)
+            except KeyRefused as exc:
+                refused = refused or exc
             except Exception as exc:
                 tprint(f"  [{locale}] {src.name}: UNEXPECTED ERROR — {exc}")
+
+    if refused is not None or _key_refused.is_set():
+        # Files finished before the refusal are left on disk but not staged,
+        # and the hash index is not written: the next run starts over.
+        print(
+            "ERROR: the LLM provider refused the API key, so nothing was translated.\n"
+            f"  {refused or 'see the first refusal above'}\n"
+            "  Check FAST_LLM_API_KEY / LLM_API_KEY and LLM_BASE_URL (locally: .env; "
+            "in CI: the repository's Actions secrets).",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
     # Git hook mode flag (must be set before first use)
     git_hook = os.environ.get("GIT_HOOK") == "1"

@@ -94,7 +94,7 @@ class Lexeme:
     comment, whose inside the server runs as SQL. ``odd``: a character
     outside quotes that :func:`is_odd` names (also inside a comment, which
     is otherwise left out; see ``odd_in``). ``unicode_escaped``:
-    PostgreSQL's ``U&"..."``, a name spelled with ``\XXXX`` escapes, which
+    PostgreSQL's ``U&"..."``, a name spelled with ``\\XXXX`` escapes, which
     is not the name this reading sees. (``U&'...'`` is a string like any
     other here: where it ends does not depend on its escapes.)
     """

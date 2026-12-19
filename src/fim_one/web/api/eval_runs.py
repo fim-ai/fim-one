@@ -100,12 +100,16 @@ async def _run_one_case(
     run_id: str,
     db: AsyncSession,
     sem: asyncio.Semaphore,
+    writing: asyncio.Lock,
     over_quota: Callable[[], bool] = lambda: False,
 ) -> None:
     """Run a single eval case, grade it, and write the EvalCaseResult row.
 
     Raises :class:`_QuotaReached`, writing nothing, when *over_quota* says
     the user's quota is used up by the time the case would start.
+
+    *db* is the run's one session, shared by the cases under way: a session
+    takes one operation at a time, so the row is written under *writing*.
     """
     async with sem:
         if over_quota():
@@ -179,8 +183,9 @@ async def _run_one_case(
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
         )
-        db.add(result_row)
-        await db.flush()
+        async with writing:
+            db.add(result_row)
+            await db.flush()
 
 
 async def _execute_eval_run(
@@ -250,6 +255,7 @@ async def _run_cases(
         run_root = sandbox_root(sandbox_id)
         tools = get_tools(sandbox_root=run_root, uploads_root=run_root / "uploads")
         sem = asyncio.Semaphore(5)
+        writing = asyncio.Lock()
 
         try:
             outcomes = await asyncio.gather(
@@ -263,6 +269,7 @@ async def _run_cases(
                         run_id,
                         db,
                         sem,
+                        writing,
                         over_quota,
                     )
                     for case in cases
