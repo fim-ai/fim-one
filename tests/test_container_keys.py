@@ -442,6 +442,14 @@ class TestTheCommands:
         with sqlite3.connect(path) as db:
             db.execute("create table alembic_version (version_num varchar(32))")
         assert await state() == "existing"
+        # Looking is read-only: the rollback journal stays, and no WAL files appear.
+        with sqlite3.connect(path) as db:
+            assert db.execute("PRAGMA journal_mode").fetchone() == ("delete",)
+        assert not (tmp_path / "fim.db-wal").exists()
+        assert not (tmp_path / "fim.db-shm").exists()
+        path.chmod(0o444)
+        assert await state() == "existing"
+        path.chmod(0o644)
 
 
 REPO = Path(__file__).resolve().parents[1]

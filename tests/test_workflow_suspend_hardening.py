@@ -1596,7 +1596,13 @@ class TestTheHeartbeatThread:
         assert sync_connect_args("sqlite") == {"timeout": 5}
         engine = sync_engine_for("postgresql+asyncpg://u:p@127.0.0.1:1/db")
         assert engine.dialect.driver == "psycopg2"
-        assert sync_engine_for(f"sqlite+aiosqlite:///{tmp_path / 'x.db'}").dialect.name == "sqlite"
+        engine = sync_engine_for(f"sqlite+aiosqlite:///{tmp_path / 'x.db'}")
+        assert engine.dialect.name == "sqlite"
+        with engine.connect() as conn:
+            # The test harness raises other SQLite connections to 30s. The
+            # heartbeat connection keeps the production 5s limit.
+            assert conn.exec_driver_sql("PRAGMA busy_timeout").scalar() == 5000
+        engine.dispose()
         assert sync_engine_for("sqlite+aiosqlite:///:memory:") is None
 
     async def test_a_thread_that_cannot_reach_the_database_hands_stamping_to_the_loop(
