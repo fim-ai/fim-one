@@ -1,30 +1,30 @@
 ---
-title: "Xinchuang (信创) Databases"
+title: "Bases de données Xinchuang (信创)"
 icon: "database"
-description: "Connect FIM One to domestic Chinese databases: KingbaseES, DM8, and HighGo."
+description: "Connectez FIM One aux bases de données chinoises nationales : KingbaseES, DM8 et HighGo."
 ---
 
-FIM One's Database Connector ships five drivers: PostgreSQL, MySQL,
-KingbaseES, HighGo, and DM8. KingbaseES and HighGo speak the PostgreSQL
-wire protocol, so two of the three supported Xinchuang (信创 —
-domestically-produced software) databases work with zero extra glue;
-only DM8 (达梦) needs a vendor driver.
+Le connecteur de bases de données de FIM One fournit cinq pilotes : PostgreSQL, MySQL,
+KingbaseES, HighGo et DM8. KingbaseES et HighGo utilisent le protocole réseau de PostgreSQL,
+ce qui permet à deux des trois bases de données Xinchuang (信创 —
+logiciels produits en Chine) prises en charge de fonctionner sans adaptation supplémentaire ;
+seul DM8 (达梦) nécessite un pilote fourni par le fabricant.
 
-This guide walks through connecting each one.
+Ce guide explique comment connecter chacune d’elles.
 
 <Info>
-  Looking for the driver architecture? See
+  Vous cherchez des informations sur l’architecture des pilotes ? Consultez
   [`src/fim_one/core/tool/connector/database/drivers/`](https://github.com/fim-ai/fim-one/tree/master/src/fim_one/core/tool/connector/database/drivers).
-  Adding another driver is ~60 lines when the wire protocol is Postgres-compatible.
+  L’ajout d’un autre pilote nécessite environ 60 lignes lorsque le protocole réseau est compatible avec PostgreSQL.
 </Info>
 
-## Support matrix
+## Matrice de prise en charge
 
-| Database       | Vendor                 | Protocol                 | Driver package                 | Status    |
-|----------------|------------------------|--------------------------|--------------------------------|-----------|
-| KingbaseES     | 人大金仓 / Kingbase     | PostgreSQL wire protocol | `asyncpg` (ships with `[postgres]`) | Production-ready |
-| HighGo         | 瀚高 / HighGo          | PostgreSQL wire protocol | `asyncpg` (ships with `[postgres]`) | Production-ready |
-| DM8            | 达梦 / DaMeng          | Native DM protocol       | `dmPython` (vendor wheel)      | Production-ready |
+| Base de données | Fournisseur            | Protocole                         | Package du pilote                     | Statut              |
+|-----------------|------------------------|-----------------------------------|---------------------------------------|---------------------|
+| KingbaseES      | 人大金仓 / Kingbase     | protocole filaire PostgreSQL      | `asyncpg` (fourni avec `[postgres]`)   | Prêt pour la production |
+| HighGo          | 瀚高 / HighGo          | protocole filaire PostgreSQL      | `asyncpg` (fourni avec `[postgres]`)   | Prêt pour la production |
+| DM8             | 达梦 / DaMeng           | protocole natif DM                | `dmPython` (wheel du fournisseur)      | Prêt pour la production |
 
 ## 1. KingbaseES (人大金仓)
 
@@ -90,9 +90,9 @@ uv run python scripts/test_xinchuang_dbs.py \
 
 ## 3. DM8 (达梦)
 
-DM8 is **not** PostgreSQL-compatible — it has its own wire protocol
-and its own catalog views (`ALL_TABLES`, `ALL_TAB_COLUMNS`, ...). FIM One ships a dedicated `DM8Driver` that wraps the
-official Python client.
+DM8 n'est **pas** compatible avec PostgreSQL : il possède son propre protocole filaire
+et ses propres vues de catalogue (`ALL_TABLES`, `ALL_TAB_COLUMNS`, ...). FIM One fournit un
+`DM8Driver` dédié qui encapsule le client Python officiel.
 
 ### Prérequis : installer `dmPython`
 
@@ -158,8 +158,8 @@ Lorsque Progressive Disclosure est activé (`DATABASE_TOOL_MODE=progressive`,
 par défaut depuis v0.8.1), ceux-ci sont fusionnés en un seul méta-outil `database`
 avec les sous-commandes `list_tables` / `discover` / `query`.
 
-## Related
+## Articles associés
 
-- [Database configuration](/configuration/database) — backend storage for FIM One itself
-- [Environment variables](/configuration/environment-variables) — `DATABASE_TOOL_MODE`, `CREDENTIAL_ENCRYPTION_KEY`
-- [Roadmap](/roadmap) — planned work; no further database drivers are on it
+- [Configuration de la base de données](/configuration/database) — stockage backend de FIM One lui-même
+- [Variables d’environnement](/configuration/environment-variables) — `DATABASE_TOOL_MODE`, `CREDENTIAL_ENCRYPTION_KEY`
+- [Feuille de route](/roadmap) — travaux prévus ; aucun autre pilote de base de données n’y figure

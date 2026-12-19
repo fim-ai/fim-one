@@ -178,6 +178,16 @@ class TestWeComFormatting:
         assert "**Alert**" in payload["markdown"]["content"]
         assert "Check logs" in payload["markdown"]["content"]
 
+    def test_content_truncated_to_4096_utf8_bytes(self) -> None:
+        # "**tt**\n\n" is 8 bytes; 4096 - 8 = 4088 leaves 2 trailing bytes of a 3-byte char.
+        payload = WeComWebhookChannel({}).build_payload("tt", "中" * 3000)
+        content = payload["markdown"]["content"]
+        encoded = content.encode("utf-8")
+        assert len(encoded) <= 4096
+        assert content.startswith("**tt**\n\n")
+        assert content.endswith("中")
+        assert "\ufffd" not in content
+
 
 # ---------------------------------------------------------------------------
 # Sending (mocked HTTP)

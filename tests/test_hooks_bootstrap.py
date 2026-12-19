@@ -16,6 +16,7 @@ import asyncio
 import logging
 import uuid
 from collections.abc import AsyncIterator
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -54,11 +55,11 @@ def _stable_cred_key(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture()
-async def engine() -> AsyncIterator[Any]:
-    eng = create_async_engine(
-        "sqlite+aiosqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-    )
+async def engine(tmp_path: Path) -> AsyncIterator[Any]:
+    # A file, not ``:memory:``: an in-memory database is one connection
+    # shared by every session, so a session that closes rolls back what
+    # another has written and not yet committed.
+    eng = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'hooks.db'}")
     async with eng.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     yield eng

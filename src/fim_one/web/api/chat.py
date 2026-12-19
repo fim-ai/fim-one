@@ -53,7 +53,6 @@ import time
 import uuid
 from collections.abc import AsyncGenerator, Coroutine, Sequence
 from contextlib import suppress
-from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -974,16 +973,11 @@ async def _resolve_user(
             if not user.is_active:
                 return None, None, None, None
 
-            # Fix #11b: reject tokens issued before a force-logout event
-            if user.tokens_invalidated_at is not None:
-                iat = payload.get("iat")
-                if iat is None:
-                    return None, None, None, None
-                token_issued = (
-                    datetime.fromtimestamp(iat, tz=UTC) if isinstance(iat, (int, float)) else iat
-                )
-                if token_issued <= user.tokens_invalidated_at.replace(tzinfo=UTC):
-                    return None, None, None, None
+            # Reject a session signed out by password change, revoke, or force-logout.
+            from fim_one.web.auth import session_token_revoked
+
+            if session_token_revoked(user, payload):
+                return None, None, None, None
 
             system_instructions = user.system_instructions
             preferred_language = user.preferred_language
@@ -2708,7 +2702,8 @@ async def issue_sse_ticket(
     """
     from fim_one.web.auth import create_sse_ticket
 
-    return {"ticket": create_sse_ticket(str(current_user.id))}
+    generation = int(current_user.session_generation or 0)
+    return {"ticket": create_sse_ticket(str(current_user.id), session_generation=generation)}
 
 
 # ---------------------------------------------------------------------------
@@ -3047,11 +3042,12 @@ async def _react_turn_metered(
 
     try:
         async with _create_session() as _llm_db:
-            (llm, fast_llm), _context_budget, model_supports_vision = await asyncio.gather(
-                agent_runtime.resolve_models(agent_cfg, _llm_db),
-                get_effective_context_budget(_llm_db),
-                _resolve_model_supports_vision(agent_cfg, _llm_db),
-            )
+            # One after the other: they share the session, which takes one
+            # operation at a time, and one that fails must not leave the
+            # others running on a session that is being closed.
+            llm, fast_llm = await agent_runtime.resolve_models(agent_cfg, _llm_db)
+            _context_budget = await get_effective_context_budget(_llm_db)
+            model_supports_vision = await _resolve_model_supports_vision(agent_cfg, _llm_db)
             # Budget against the models this turn resolved, not the system
             # default.  The loop sends one message list to both, so it must
             # fit the smaller window.
@@ -4361,16 +4357,12 @@ async def _dag_turn_metered(
 
     try:
         async with _create_session() as _llm_db:
-            (
-                (llm, fast_llm),
-                _fast_context_budget,
-                _context_budget,
-                dag_model_supports_vision,
-            ) = await asyncio.gather(
-                agent_runtime.resolve_models(agent_cfg, _llm_db),
-                get_effective_fast_context_budget(_llm_db),
-                get_effective_context_budget(_llm_db),
-                _resolve_model_supports_vision(agent_cfg, _llm_db),
+            # One after the other, as in the ReAct turn: one session.
+            llm, fast_llm = await agent_runtime.resolve_models(agent_cfg, _llm_db)
+            _fast_context_budget = await get_effective_fast_context_budget(_llm_db)
+            _context_budget = await get_effective_context_budget(_llm_db)
+            dag_model_supports_vision = await _resolve_model_supports_vision(
+                agent_cfg, _llm_db
             )
             # Budget against the models this turn resolved, not the system
             # defaults: history and planning on the main model, steps and

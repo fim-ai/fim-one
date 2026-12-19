@@ -15,20 +15,20 @@ FIM One:  "All-in-one agent platform for Global × China enterprises"
 
 Dify / Manus sont des **produits de remplacement** — ils demandent aux utilisateurs de migrer leur travail vers une nouvelle plateforme. FIM One est une **plateforme d'agent transfrontalière** — elle relie les systèmes que les utilisateurs possèdent déjà, leur permettant de communiquer via l'IA.
 
-## Competitive Matrix
+## Matrice concurrentielle
 
 | Dimension | Dify | Manus | Coze | FIM One |
 |-----------|------|-------|------|-----------|
-| **Approach** | Visual DAG workflow builder | Autonomous consumer agent | Visual builder + agent space | Cross-Border Agent Platform |
-| **Delivery** | Standalone platform | Cloud SaaS + API | Cloud SaaS + self-hosted (Coze Studio) | Platform / API (embed planned) |
-| **Planning** | Human-designed static DAGs | Multi-agent Chain-of-Thought | Static workflows + dynamic agents | LLM DAG planning + ReAct loops |
-| **Legacy system integration** | API nodes (manual wiring) | None | Plugin marketplace | Connector Platform (standardized) |
-| **Cross-system orchestration** | No | No | No | Yes (one agent across several systems) |
-| **Embeddable** | iframe + script embed | API only | Chat SDK + 10+ channels | API (iframe / widget planned) |
-| **Human confirmation** | No | No | No | Yes (pre-execution gate) |
-| **Self-hosted** | Yes (Docker Compose) | No | Yes (Coze Studio, Apache 2.0) | Yes (Docker Compose) |
-| **License** | Apache 2.0 | Proprietary | Apache 2.0 (Coze Studio) | Source Available |
-| **Traction** | 121K+ stars | Acquired by Meta ($2B+, China regulatory review) | ByteDance backed, 20K+ stars (Studio) | Early stage |
+| **Approche** | Créateur visuel de workflows DAG | Agent grand public autonome | Créateur visuel + espace d’agents | Plateforme d’agents transfrontalière |
+| **Déploiement** | Plateforme autonome | SaaS cloud + API | SaaS cloud + auto-hébergé (Coze Studio) | Plateforme / API (intégration prévue) |
+| **Planification** | DAG statiques conçus par l’humain | Chaîne de raisonnement multi-agents | Workflows statiques + agents dynamiques | Planification de DAG par LLM + boucles ReAct |
+| **Intégration des systèmes existants** | Nœuds API (câblage manuel) | Aucune | Marketplace de plugins | Plateforme de connecteurs (standardisée) |
+| **Orchestration intersystèmes** | Non | Non | Non | Oui (un agent sur plusieurs systèmes) |
+| **Intégrable** | Intégration iframe + script | API uniquement | Chat SDK + 10+ canaux | API (iframe / widget prévus) |
+| **Confirmation humaine** | Non | Non | Non | Oui (barrière avant exécution) |
+| **Auto-hébergé** | Oui (Docker Compose) | Non | Oui (Coze Studio, Apache 2.0) | Oui (Docker Compose) |
+| **Licence** | Apache 2.0 | Propriétaire | Apache 2.0 (Coze Studio) | Code source disponible |
+| **Adoption** | 121K+ étoiles | Racheté par Meta (plus de 2 milliards de dollars, examen réglementaire en Chine) | Soutenu par ByteDance, 20K+ étoiles (Studio) | Premiers stades |
 
 ## Stratégie d'analyse comparative
 
@@ -42,7 +42,7 @@ Dify / Manus sont des **produits de remplacement** — ils demandent aux utilisa
 
 ## Les différenciateurs uniques de FIM One
 
-### 1. Connector Architecture (Adapters + Governance)
+### 1. Architecture des connecteurs (adaptateurs + gouvernance)
 
 ```
 Platform (ReAct / DAG / Portal)
@@ -54,9 +54,9 @@ Integration adapters (API connector, database connector, MCP server)
 Legacy System (DB / API)
 ```
 
-API and database connectors run in-process as governed tools; external **MCP servers** attach through the MCP client under the same governance. The agent doesn't know it's talking to a legacy system -- connectors surface as ordinary tools in the ToolRegistry. No other platform in this space has a standardized connector architecture with enterprise governance built in. See [Connector Architecture](/architecture/connector-architecture) for the full design.
+Les connecteurs d’API et de bases de données s’exécutent dans le processus en tant qu’outils soumis à gouvernance ; les **serveurs MCP** externes se connectent via le client MCP et sont soumis à la même gouvernance. L’agent ignore qu’il communique avec un système existant : les connecteurs apparaissent comme des outils ordinaires dans ToolRegistry. Aucune autre plateforme de ce domaine ne dispose d’une architecture de connecteurs standardisée intégrant une gouvernance d’entreprise. Consultez [Architecture des connecteurs](/architecture/connector-architecture) pour découvrir la conception complète.
 
-### 2. Dual-Mode Delivery (embedded mode planned)
+### 2. Diffusion en double mode (mode intégré prévu)
 
 ```
 Standalone:  Full web UI, independent AI assistant
@@ -64,13 +64,13 @@ Embedded:    host page calls the API today; a drop-in script / iframe
              embed with identity passed from the host is planned
 ```
 
-### 3. Human Confirmation Gate
+### 3. Passerelle de confirmation humaine
 
-Connector actions marked as requiring confirmation need explicit user approval. Implemented as a pre-execution hook -- does not modify the agent loop. SSE event `awaiting_confirmation` pauses execution until user responds.
+Les actions de connecteur marquées comme nécessitant une confirmation requièrent l’approbation explicite de l’utilisateur. Cette fonctionnalité est implémentée sous la forme d’un hook de pré-exécution — elle ne modifie pas la boucle de l’agent. L’événement SSE `awaiting_confirmation` met l’exécution en pause jusqu’à la réponse de l’utilisateur.
 
-### 4. Page Context Injection (planned)
+### 4. Injection du contexte de la page (prévue)
 
-Not shipped; it depends on the embed. When embedded, the widget will read context from the host page (current contract ID, page URL, DOM selectors) and inject it into the agent's context. The agent understands *where* the user is, not just *what* they asked.
+Non disponible pour le moment ; elle dépend de l’intégration. Une fois intégré, le widget lira le contexte de la page hôte (ID du contrat actuel, URL de la page, sélecteurs DOM) et l’injectera dans le contexte de l’agent. L’agent comprend *où* se trouve l’utilisateur, et pas seulement *ce qu’il a demandé*.
 
 ## Analyse de durabilité des catégories
 
@@ -113,16 +113,16 @@ Not shipped; it depends on the embed. When embedded, the widget will read contex
 - Points forts : ressources ByteDance, écosystème de canaux large, dynamique open-source
 - Notre avis : couverture d'intégration/canaux la plus forte ; à surveiller pour les modèles d'intégration d'entreprise
 
-## The MuleSoft Analogy
+## L’analogie avec MuleSoft
 
-FIM One's Connector architecture is conceptually **AI-era MuleSoft**:
+L’architecture des connecteurs de FIM One est conceptuellement l’équivalent de **MuleSoft à l’ère de l’IA** :
 
 | | MuleSoft | FIM One |
 |-|----------|-----------|
-| **What** | System-to-system API integration | Cross-Border Agent Platform for system integration |
-| **How** | Connectors + declarative mapping | API / database connectors and MCP servers + Connector Governance Layer |
-| **Protocol** | Anypoint SDK | HTTP, SQL drivers, MCP (open standard) + governance layer |
-| **Standardization** | Anypoint connectors | Manual config, OpenAPI import, or AI builder |
-| **Value** | "Connect everything" | "All-in-one agent platform for Global × China enterprises" |
+| **Quoi** | Intégration d’API de système à système | Plateforme d’agents transfrontalière pour l’intégration de systèmes |
+| **Comment** | Connecteurs + mappage déclaratif | Connecteurs d’API / de bases de données et serveurs MCP + couche de gouvernance des connecteurs |
+| **Protocole** | Anypoint SDK | HTTP, pilotes SQL, MCP (standard ouvert) + couche de gouvernance |
+| **Standardisation** | Connecteurs Anypoint | Configuration manuelle, import OpenAPI ou générateur basé sur l’IA |
+| **Valeur** | « Tout connecter » | « Plateforme d’agents tout-en-un pour les entreprises opérant à l’échelle mondiale et en Chine » |
 
-This analogy is powerful for enterprise positioning.
+Cette analogie est puissante pour le positionnement auprès des entreprises.

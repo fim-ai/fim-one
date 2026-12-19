@@ -45,44 +45,44 @@ echo 'NEXT_PUBLIC_API_URL=http://localhost:9000' > frontend/.env.local
 
 ---
 
-## LLM (Required)
+## LLM (필수)
 
-| Variable | Required | Default | Description |
+| 변수 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `LLM_API_KEY` | **Yes** | — | API key for the LLM provider |
-| `LLM_BASE_URL` | No | `https://api.openai.com/v1` | Base URL of any OpenAI-compatible API |
-| `LLM_MODEL` | No | `gpt-4o` | Main model — used for planning, analysis, and ReAct agent |
-| `FAST_LLM_MODEL` | No | *(falls back to `LLM_MODEL`)* | Fast model — used for DAG step execution (cheaper, faster) |
-| `LLM_TEMPERATURE` | No | `0.7` | Default sampling temperature |
-| `LLM_CONTEXT_SIZE` | No | `128000` | Context window size for the main LLM |
-| `LLM_MAX_OUTPUT_TOKENS` | No | `64000` | Max output tokens per call for the main LLM |
-| `FAST_LLM_API_KEY` | No | *(falls back to `LLM_API_KEY`)* | API key for the fast model provider. Use when the fast model is hosted by a different provider than the main model |
-| `FAST_LLM_BASE_URL` | No | *(falls back to `LLM_BASE_URL`)* | Base URL for the fast model provider |
-| `FAST_LLM_TEMPERATURE` | No | *(falls back to `LLM_TEMPERATURE`)* | Sampling temperature for the fast model |
-| `FAST_LLM_CONTEXT_SIZE` | No | *(falls back to `LLM_CONTEXT_SIZE`)* | Context window size for the fast LLM |
-| `FAST_LLM_MAX_OUTPUT_TOKENS` | No | *(falls back to `LLM_MAX_OUTPUT_TOKENS`)* | Max output tokens per call for the fast LLM |
-| `LLM_REASONING_EFFORT` | No | *(disabled)* | Extended thinking level for supported models (OpenAI o-series, Gemini 2.5+, Claude). Values: `low`, `medium`, `high`. LiteLLM translates this to each provider's native format automatically. The model's chain-of-thought is surfaced in the UI "thinking" step. |
-| `LLM_REASONING_BUDGET_TOKENS` | No | *(auto from effort)* | Explicit token budget for Anthropic thinking (minimum 1024). For OpenAI/Gemini the effort level is used directly. Only effective when `LLM_REASONING_EFFORT` is set. |
-| `FIM_GPT5_RESPONSES_MODE` | No | `native` | Which protocol GPT-5.x models use. `native` talks the OpenAI Responses API directly and replays each turn's encrypted reasoning, so the model keeps its chain of thought across tool calls. `bridge` uses LiteLLM's chat-completions translation, which works but re-derives the reasoning every round. `off` forces plain chat completions, where reasoning is disabled whenever tools are present. Leave unset unless you are debugging; endpoints without a `/v1/responses` route fall back on their own. Applies to GPT-5.x and later (GPT-6, GPT-6.1). `gpt-6.1-*` and `gpt-6-astra` cannot switch reasoning off, and their chat completions reject function tools at any effort: they need `native` or `bridge` and an endpoint that serves `/v1/responses`, otherwise tool calls fail. |
-| `LLM_JSON_MODE_ENABLED` | No | `true` | Global toggle for `response_format=json_object`. Set to `false` if your provider rejects LiteLLM's assistant prefill injection (e.g. AWS Bedrock relay → `ValidationException` on the 2nd+ agent iteration). When disabled, structured calls skip JSON mode and fall back to plain-text regex extraction — no quality loss. Applies to all models (ENV-configured and Admin-configured). |
-| `LLM_TOOL_CHOICE_ENABLED` | No | `true` | Global toggle for forced `tool_choice` in structured output extraction (Level 1 — Native Function Calling). Set to `false` if your model returns errors with forced tool selection (e.g. thinking-mode models that reject `tool_choice='specified'`). When disabled, structured calls skip native FC and start from JSON Mode. Per-model override available in Settings → Models → Advanced. |
-| `REASONING_LLM_MODEL` | No | *(falls back to `LLM_MODEL`)* | Model name for the reasoning tier. Used for tasks requiring deep analysis (e.g., DAG planning, plan analysis) |
-| `REASONING_LLM_API_KEY` | No | *(falls back to `LLM_API_KEY`)* | API key for the reasoning model provider |
-| `REASONING_LLM_BASE_URL` | No | *(falls back to `LLM_BASE_URL`)* | Base URL for the reasoning model provider |
-| `REASONING_LLM_TEMPERATURE` | No | *(falls back to `LLM_TEMPERATURE`)* | Sampling temperature for the reasoning model |
-| `REASONING_LLM_CONTEXT_SIZE` | No | *(falls back to `LLM_CONTEXT_SIZE`)* | Context window size for the reasoning model |
-| `REASONING_LLM_MAX_OUTPUT_TOKENS` | No | *(falls back to `LLM_MAX_OUTPUT_TOKENS`)* | Max output tokens per call for the reasoning model |
-| `REASONING_LLM_EFFORT` | No | *(falls back to `LLM_REASONING_EFFORT`)* | Reasoning effort level for the reasoning model tier. Values: `low`, `medium`, `high` |
-| `REASONING_LLM_BUDGET` | No | *(falls back to `LLM_REASONING_BUDGET_TOKENS`)* | Token budget for reasoning (primarily Anthropic). Overrides the auto-calculated budget for the reasoning tier |
-| `LLM_SUPPORTS_VISION` | No | `true` *(optimistic)* | Controls whether ENV-mode document OCR (via MarkItDown + `markitdown-ocr`) is attempted. Only applies when **no active model group is configured in Admin → Models** (pure ENV mode). When the default `true` is in effect, `convert_to_markdown` and RAG ingestion assume `LLM_MODEL` supports vision and call it for image OCR — this is the correct behavior for all common choices (`gpt-4o`, `claude-3-5-sonnet`, `gemini-1.5-pro/flash`). Set this to `false` when your ENV-configured `LLM_MODEL` does **not** support vision (e.g. `deepseek-v3`, `qwen-chat`, `llama-3.1`, `gpt-3.5-turbo`, `o1-mini`) to skip the failing vision call and go straight to text-only extraction. When an active model group exists in the Admin → Models panel, this flag is ignored and the group's `supports_vision` flags take over — the admin-curated choice is always the source of truth in DB mode. |
-| `LLM_MAX_RETRIES` | No | `3` | Retry attempts on transient errors (429, 5xx, 529, timeouts) for every LLM, embedding, and reranker call. Backoff is exponential with jitter and honours `Retry-After` |
-| `LLM_RETRY_BASE_DELAY` | No | `1.0` | Initial backoff delay in seconds |
-| `LLM_RETRY_MAX_DELAY` | No | `60.0` | Upper bound on the backoff delay in seconds |
-| `LLM_HTTP_MAX_CONNECTIONS` | No | `100` | Size of the shared HTTP connection pool used for LLM, embedding, and reranker calls |
-| `LLM_HTTP_MAX_KEEPALIVE` | No | `20` | Idle connections kept for reuse. Set to `0` to open a new connection for every call when a relay or NAT drops idle connections |
-| `LLM_HTTP_KEEPALIVE_EXPIRY` | No | `5.0` | Seconds an idle connection may be reused before it is dropped |
+| `LLM_API_KEY` | **예** | — | LLM 제공업체의 API 키입니다. `LLM_BASE_URL` 호스트로만 전송됩니다. 관리자 → 모델에서 다른 base URL로 구성된 제공업체는 자체 키가 필요합니다 |
+| `LLM_BASE_URL` | 아니요 | `https://api.openai.com/v1` | 모든 OpenAI 호환 API의 기본 URL입니다 |
+| `LLM_MODEL` | 아니요 | `gpt-4o` | 기본 모델입니다. 계획 수립, 분석 및 ReAct 에이전트에 사용됩니다 |
+| `FAST_LLM_MODEL` | 아니요 | *( `LLM_MODEL`로 대체됨)* | 빠른 모델입니다. DAG 단계 실행에 사용됩니다(더 저렴하고 빠름) |
+| `LLM_TEMPERATURE` | 아니요 | `0.7` | 기본 샘플링 온도입니다 |
+| `LLM_CONTEXT_SIZE` | 아니요 | `128000` | 기본 LLM의 컨텍스트 창 크기입니다 |
+| `LLM_MAX_OUTPUT_TOKENS` | 아니요 | `64000` | 기본 LLM의 호출당 최대 출력 토큰 수입니다 |
+| `FAST_LLM_API_KEY` | 아니요 | *( `LLM_API_KEY`로 대체됨)* | 빠른 모델 제공업체의 API 키입니다. 빠른 모델이 기본 모델과 다른 제공업체에서 호스팅되는 경우 사용합니다 |
+| `FAST_LLM_BASE_URL` | 아니요 | *( `LLM_BASE_URL`로 대체됨)* | 빠른 모델 제공업체의 기본 URL입니다 |
+| `FAST_LLM_TEMPERATURE` | 아니요 | *( `LLM_TEMPERATURE`로 대체됨)* | 빠른 모델의 샘플링 온도입니다 |
+| `FAST_LLM_CONTEXT_SIZE` | 아니요 | *( `LLM_CONTEXT_SIZE`로 대체됨)* | 빠른 LLM의 컨텍스트 창 크기입니다 |
+| `FAST_LLM_MAX_OUTPUT_TOKENS` | 아니요 | *( `LLM_MAX_OUTPUT_TOKENS`로 대체됨)* | 빠른 LLM의 호출당 최대 출력 토큰 수입니다 |
+| `LLM_REASONING_EFFORT` | 아니요 | *(사용 안 함)* | 지원되는 모델(OpenAI o-series, Gemini 2.5+, Claude)의 확장 사고 수준입니다. 값: `low`, `medium`, `high`. LiteLLM이 이를 각 제공업체의 기본 형식으로 자동 변환합니다. 모델의 사고 과정은 UI의 "thinking" 단계에 표시됩니다. |
+| `LLM_REASONING_BUDGET_TOKENS` | 아니요 | *(effort에서 자동 설정됨)* | Anthropic 사고 기능을 위한 명시적 토큰 예산입니다(최솟값 1024). OpenAI/Gemini에서는 effort 수준이 직접 사용됩니다. `LLM_REASONING_EFFORT`가 설정된 경우에만 적용됩니다. |
+| `FIM_GPT5_RESPONSES_MODE` | 아니요 | `native` | GPT-5.x 모델에서 사용할 프로토콜입니다. `native`는 OpenAI Responses API와 직접 통신하고 각 턴의 암호화된 추론을 재생하므로, 모델이 도구 호출 간 사고 과정을 유지합니다. `bridge`는 LiteLLM의 chat-completions 변환을 사용합니다. 작동하지만 매 라운드마다 추론을 다시 도출합니다. `off`는 일반 chat completions를 강제하며, 도구가 있으면 추론이 비활성화됩니다. 디버깅하는 경우가 아니면 설정하지 마세요. `/v1/responses` 경로가 없는 엔드포인트는 자체적으로 대체 동작을 사용합니다. GPT-5.x 및 이후 버전(GPT-6, GPT-6.1)에 적용됩니다. `gpt-6.1-*` 및 `gpt-6-astra`는 추론을 끌 수 없으며, 어떤 effort 수준에서도 chat completions가 함수 도구를 거부합니다. 따라서 `native` 또는 `bridge`와 `/v1/responses`를 제공하는 엔드포인트가 필요합니다. 그렇지 않으면 도구 호출이 실패합니다. |
+| `LLM_JSON_MODE_ENABLED` | 아니요 | `true` | 구조화된 출력 추출에서 `response_format=json_object`를 사용할지 결정하는 전역 토글입니다. 제공업체가 LiteLLM의 assistant 사전 입력 주입을 거부하는 경우(예: AWS Bedrock relay → 두 번째 이상 에이전트 반복에서 발생하는 `ValidationException`) `false`로 설정합니다. 비활성화하면 구조화된 호출에서 JSON 모드를 건너뛰고 일반 텍스트 정규식 추출로 대체됩니다. 품질 저하는 없습니다. ENV로 구성된 모델과 관리자에서 구성된 모델을 포함한 모든 모델에 적용됩니다. |
+| `LLM_TOOL_CHOICE_ENABLED` | 아니요 | `true` | 구조화된 출력 추출(Level 1 — Native Function Calling)에서 강제 `tool_choice`를 사용할지 결정하는 전역 토글입니다. 모델이 강제 도구 선택으로 오류를 반환하는 경우(예: 사고 모드 모델이 `tool_choice='specified'`를 거부하는 경우) `false`로 설정합니다. 비활성화하면 구조화된 호출에서 네이티브 FC를 건너뛰고 JSON 모드부터 시작합니다. 설정 → 모델 → 고급에서 모델별 재정의를 사용할 수 있습니다. |
+| `REASONING_LLM_MODEL` | 아니요 | *( `LLM_MODEL`로 대체됨)* | 추론 계층에서 사용할 모델 이름입니다. 심층 분석이 필요한 작업(예: DAG 계획 수립, 계획 분석)에 사용됩니다 |
+| `REASONING_LLM_API_KEY` | 아니요 | *( `LLM_API_KEY`로 대체됨)* | 추론 모델 제공업체의 API 키입니다 |
+| `REASONING_LLM_BASE_URL` | 아니요 | *( `LLM_BASE_URL`로 대체됨)* | 추론 모델 제공업체의 기본 URL입니다 |
+| `REASONING_LLM_TEMPERATURE` | 아니요 | *( `LLM_TEMPERATURE`로 대체됨)* | 추론 모델의 샘플링 온도입니다 |
+| `REASONING_LLM_CONTEXT_SIZE` | 아니요 | *( `LLM_CONTEXT_SIZE`로 대체됨)* | 추론 모델의 컨텍스트 창 크기입니다 |
+| `REASONING_LLM_MAX_OUTPUT_TOKENS` | 아니요 | *( `LLM_MAX_OUTPUT_TOKENS`로 대체됨)* | 추론 모델의 호출당 최대 출력 토큰 수입니다 |
+| `REASONING_LLM_EFFORT` | 아니요 | *( `LLM_REASONING_EFFORT`로 대체됨)* | 추론 모델 계층의 추론 노력 수준입니다. 값: `low`, `medium`, `high` |
+| `REASONING_LLM_BUDGET` | 아니요 | *( `LLM_REASONING_BUDGET_TOKENS`로 대체됨)* | 추론을 위한 토큰 예산입니다(주로 Anthropic). 추론 계층에서 자동 계산된 예산을 재정의합니다 |
+| `LLM_SUPPORTS_VISION` | 아니요 | `true` *(낙관적 기본값)* | ENV 모드의 문서 OCR(MarkItDown + `markitdown-ocr` 사용)을 시도할지 제어합니다. 관리자 → 모델에 활성 모델 그룹이 **없는 경우에만** 적용됩니다(순수 ENV 모드). 기본값 `true`가 적용되면 `convert_to_markdown` 및 RAG 수집은 `LLM_MODEL`이 vision을 지원한다고 가정하고 이미지 OCR을 위해 해당 모델을 호출합니다. 이는 일반적인 모든 선택지(`gpt-4o`, `claude-3-5-sonnet`, `gemini-1.5-pro/flash`)에 올바른 동작입니다. ENV로 구성된 `LLM_MODEL`이 vision을 지원하지 않는 경우(예: `deepseek-v3`, `qwen-chat`, `llama-3.1`, `gpt-3.5-turbo`, `o1-mini`) `false`로 설정하여 실패하는 vision 호출을 건너뛰고 텍스트 전용 추출로 바로 진행합니다. 관리자 → 모델 패널에 활성 모델 그룹이 있으면 이 플래그는 무시되고 해당 그룹의 `supports_vision` 플래그가 적용됩니다. DB 모드에서는 관리자가 선별한 설정이 항상 기준이 됩니다. |
+| `LLM_MAX_RETRIES` | 아니요 | `3` | 모든 LLM, 임베딩 및 리랭커 호출에서 일시적인 오류(429, 5xx, 529, 시간 초과)가 발생했을 때의 재시도 횟수입니다. 지터가 포함된 지수 백오프를 사용하며 `Retry-After`를 따릅니다 |
+| `LLM_RETRY_BASE_DELAY` | 아니요 | `1.0` | 초기 백오프 지연 시간(초)입니다 |
+| `LLM_RETRY_MAX_DELAY` | 아니요 | `60.0` | 백오프 지연 시간의 상한(초)입니다 |
+| `LLM_HTTP_MAX_CONNECTIONS` | 아니요 | `100` | LLM, 임베딩 및 리랭커 호출에 사용되는 공유 HTTP 연결 풀의 크기입니다 |
+| `LLM_HTTP_MAX_KEEPALIVE` | 아니요 | `20` | 재사용을 위해 유지하는 유휴 연결 수입니다. relay 또는 NAT가 유휴 연결을 끊는 경우 호출마다 새 연결을 열도록 `0`으로 설정합니다 |
+| `LLM_HTTP_KEEPALIVE_EXPIRY` | 아니요 | `5.0` | 유휴 연결을 삭제하기 전 재사용할 수 있는 시간(초)입니다 |
 
-> **Resolution order**: User Preference → Admin Models (DB) → ENV Fallback. If an admin model with role "General" is configured in Admin → Models, these ENV vars serve as fallback only. The health check considers both sources.
+> **해결 순서**: 사용자 환경설정 → 관리자 모델(DB) → ENV 대체값. 관리자 → 모델에서 역할이 "General"인 관리자 모델이 구성된 경우 이러한 ENV 변수는 대체값으로만 사용됩니다. 상태 확인에서는 두 소스를 모두 고려합니다.
 
 ### 관리자 패널의 ENV fallback을 최신 상태로 유지하기
 
@@ -96,26 +96,26 @@ uv run scripts/env_from_active_group.py --image-gen   # also point IMAGE_GEN_* a
 
 스크립트는 ORM을 통해 provider 키를 읽고 파일에 직접 기록하며, 어떤 값도 출력하지 않습니다. 이후 앱을 다시 시작하세요.
 
-### MarkItDown OCR Resolution
+### MarkItDown OCR 해상도
 
-The `convert_to_markdown` built-in tool and the RAG ingestion pipeline both use Microsoft's [MarkItDown](https://github.com/microsoft/markitdown) + the official [`markitdown-ocr`](https://github.com/microsoft/markitdown/tree/main/packages/markitdown-ocr) plugin to extract text from documents — including OCR on embedded images and scanned PDF pages when a vision-capable LLM is available.
+`convert_to_markdown` 내장 도구와 RAG 수집 파이프라인은 모두 Microsoft의 [MarkItDown](https://github.com/microsoft/markitdown) 및 공식 [`markitdown-ocr`](https://github.com/microsoft/markitdown/tree/main/packages/markitdown-ocr) 플러그인을 사용하여 문서에서 텍스트를 추출합니다. 여기에는 vision 기능을 지원하는 LLM을 사용할 수 있을 때 포함된 이미지와 스캔된 PDF 페이지에 대한 OCR도 포함됩니다.
 
-The tool reads two kinds of source: a file the calling user uploaded, named by its `file_id`, and an `http://` or `https://` URL. URLs are downloaded with the same restrictions as `web_fetch` and `http_request` (no private, loopback, link-local or metadata addresses, redirects included). Local paths, `file://`, `data:` and other schemes are refused.
+이 도구는 두 가지 종류의 소스를 읽습니다. 하나는 호출한 사용자가 업로드하고 `file_id`로 지정한 파일이고, 다른 하나는 `http://` 또는 `https://` URL입니다. URL은 `web_fetch` 및 `http_request`와 동일한 제한 사항에 따라 다운로드됩니다(리디렉션을 포함하여 비공개, 루프백, 링크 로컬 또는 메타데이터 주소는 허용되지 않음). 로컬 경로, `file://`, `data:` 및 기타 스킴은 거부됩니다.
 
-**Vision LLM resolution order** (first match wins):
+**Vision LLM 확인 순서**(처음 일치하는 항목 사용):
 
-| # | Source | Priority rationale |
+| # | 소스 | 우선순위 근거 |
 |---|---|---|
-| 1 | Agent's **primary LLM** if `supports_vision=True` | Consistency: same API key, same billing bucket, same rate-limit pool as the conversation. |
-| 2 | Active **ModelGroup → Fast Model** if `supports_vision=True` | Fast models (`gpt-4o-mini`, `claude-haiku`, `gemini-1.5-flash`) are the ideal OCR workhorse — cheap, low-latency, usually multimodal. |
-| 3 | Active **ModelGroup → General Model** if `supports_vision=True` | Quality fallback when the primary is not in the group. |
-| 4 | **ENV primary LLM** (`LLM_MODEL`) | Optimistic fallback for pure ENV mode. Only taken when no active ModelGroup exists. Gated by `LLM_SUPPORTS_VISION`. |
+| 1 | `supports_vision=True`인 에이전트의 **기본 LLM** | 일관성: 대화와 동일한 API 키, 동일한 결제 버킷, 동일한 속도 제한 풀이 사용됩니다. |
+| 2 | `supports_vision=True`인 활성 **ModelGroup → Fast Model** | 빠른 모델(`gpt-4o-mini`, `claude-haiku`, `gemini-1.5-flash`)은 저렴하고 지연 시간이 짧으며 대개 멀티모달이므로 OCR 작업에 적합합니다. |
+| 3 | `supports_vision=True`인 활성 **ModelGroup → General Model** | 기본 LLM이 그룹에 포함되지 않은 경우의 품질 우선 대체 경로입니다. |
+| 4 | **ENV 기본 LLM**(`LLM_MODEL`) | 순수 ENV 모드를 위한 낙관적 대체 경로입니다. 활성 ModelGroup이 없을 때만 사용됩니다. `LLM_SUPPORTS_VISION`에 의해 제어됩니다. |
 
-**Reasoning models are never preferred for OCR.** Reasoning tiers (`o1`, `o3-mini`, `DeepSeek-R1`) historically lack vision support and are the wrong tool for OCR anyway — OCR is a perception task, not deliberation. If a workspace has only a reasoning model with `supports_vision=True` it will still be picked up via the primary-LLM path, but the resolver does not actively rank it above fast/general.
+**추론 모델은 OCR에 우선 사용되지 않습니다.** 추론 계층(`o1`, `o3-mini`, `DeepSeek-R1`)은 역사적으로 vision 지원이 부족했으며, OCR에는 적합하지 않습니다. OCR은 숙고가 아니라 인식 작업이기 때문입니다. 워크스페이스에 `supports_vision=True`인 추론 모델만 있는 경우에도 기본 LLM 경로를 통해 선택되지만, resolver가 해당 모델을 빠른 모델이나 일반 모델보다 적극적으로 우선순위 높게 지정하지는 않습니다.
 
-**Zero-regression fallback**: when no vision-capable model is found at any level, OCR is silently disabled and MarkItDown runs in text-only mode. Word/PowerPoint/Excel embedded-image OCR becomes unavailable (same as before this feature shipped), but all other text extraction (headings, tables, paragraph text) continues to work unchanged. **There is never a case where adding this feature made extraction worse than the previous behavior.**
+**회귀 방지 대체 동작**: 어떤 수준에서도 vision 기능을 지원하는 모델을 찾지 못하면 OCR이 자동으로 비활성화되고 MarkItDown이 텍스트 전용 모드로 실행됩니다. Word/PowerPoint/Excel에 포함된 이미지의 OCR을 사용할 수 없게 되지만(이 기능이 출시되기 전과 동일함), 그 외 모든 텍스트 추출(제목, 표, 단락 텍스트)은 변경 없이 계속 작동합니다. **이 기능이 추가되어 추출 결과가 이전 동작보다 나빠지는 경우는 절대 없습니다.**
 
-**Non-OpenAI providers (Anthropic, Google Gemini, etc.)** are supported transparently: the resolved LLM is wrapped in a `LiteLLMOpenAIShim` that routes `chat.completions.create(...)` calls through `litellm.completion()`, which handles the provider-specific message format translation (e.g. Anthropic's `source.type="base64"` image block). One shim covers every provider LiteLLM supports — adding a new provider costs zero code changes in FIM One.
+**OpenAI 이외의 제공업체(Anthropic, Google Gemini 등)** 도 투명하게 지원됩니다. 확인된 LLM은 `LiteLLMOpenAIShim`으로 래핑되며, 이 shim은 `chat.completions.create(...)` 호출을 `litellm.completion()`을 통해 라우팅합니다. `litellm.completion()`은 제공업체별 메시지 형식 변환(예: Anthropic의 `source.type="base64"` 이미지 블록)을 처리합니다. 하나의 shim이 LiteLLM에서 지원하는 모든 제공업체를 처리하므로 FIM One에서 새 제공업체를 추가하는 데 코드 변경이 필요하지 않습니다.
 
 ### 확장 사고 (추론)
 
@@ -160,63 +160,63 @@ OpenAI 및 Gemini의 경우, 제공자가 `reasoning_effort` 수준에 따라 �
 
 ## 에이전트 실행
 
-### ReAct Agent
+### ReAct 에이전트
 
-| Variable | Required | Default | Description |
+| 변수 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `REACT_MAX_ITERATIONS` | No | `20` | Max tool-call iterations per ReAct request. Higher = more thorough but slower and costlier |
-| `REACT_MAX_TURN_TOKENS` | No | `0` | Emergency circuit-breaker: max cumulative tokens (prompt + completion across all iterations) per single ReAct turn. Default `0` = unlimited. **This is NOT for daily token control** — use per-user `token_quota` for that. This is a last-resort safety valve for extreme scenarios like an agent stuck in an infinite tool-call loop. Hitting this limit aborts the task mid-execution, wasting all tokens consumed so far and returning an incomplete result. Keep at `0` unless you have a specific runaway-agent problem to contain |
-| `REACT_TOOL_SELECTION_THRESHOLD` | No | `12` | When the total number of registered tools exceeds this threshold, a lightweight LLM call selects the most relevant subset before each request |
-| `REACT_TOOL_SELECTION_MAX` | No | `6` | Max tools to keep after smart selection (only effective when tool count exceeds `REACT_TOOL_SELECTION_THRESHOLD`) |
-| `REACT_SELF_REFLECTION_INTERVAL` | No | `6` | Inject a self-reflection prompt every N tool calls to help the agent course-correct and avoid loops |
-| `REACT_TOOL_OBS_TRUNCATION` | No | `8000` | Max characters per tool observation when synthesizing the final answer. Higher values preserve more structured data (JSON, tables) at the cost of more tokens |
-| `REACT_TOOL_RESULT_BUDGET` | No | `40000` | Aggregate token budget for all tool results in a single session. When total tool-result tokens exceed this cap, new results are truncated with a notice. Prevents context bloat from large API responses (e.g., 5 connector calls returning 8K each). Set to `0` to disable the cap |
-| `REACT_TOOL_RESULT_MIN_TOKENS` | No | `400` | Minimum tokens each tool result keeps inline after `REACT_TOOL_RESULT_BUDGET` is used up, so later results are shortened instead of blanked. The full text is still saved to the workspace |
-| `REACT_TOOL_TIMEOUT` | No | `180` | Wall-clock limit in seconds for a single tool call. Stops a tool with no timeout of its own (a hung MCP server, a stalled connector) from blocking the run. `0` disables it |
-| `REACT_MAX_INJECT_CHARS` | No | `25000` | Maximum characters of a message injected mid-run that the model sees. The UI still shows the full text |
-| `REACT_COMPLETION_CHECK_SKIP_CHARS` | No | `800` | Skip the post-answer completion-check LLM call when the agent's final answer exceeds this many characters. Long detailed answers don't need a "did I miss anything?" verification round-trip. Set lower to skip more aggressively; set to a very large value to always run the check |
-| `REACT_CYCLE_DETECTION_THRESHOLD` | No | `2` | When the same tool is called with identical arguments this many times in a row, a deterministic warning is injected telling the agent to try a different approach. Unlike self-reflection (which relies on the LLM noticing the loop), this is a hash-based check that cannot be bypassed. Also applies to DAG steps |
-| `REACT_CYCLE_BLOCK_THRESHOLD` | No | `3` | Identical calls (same tool, same arguments) at which the loop stops warning and refuses the call instead of running it again |
-| `REACT_ENDPOINT_WARN_THRESHOLD` | No | `8` | Calls to the same URL host and path (query string ignored) before the agent is warned that it is re-fetching one endpoint with varying parameters |
-| `REACT_ENDPOINT_BLOCK_THRESHOLD` | No | `15` | Calls to the same URL host and path at which further calls are refused |
-| `REACT_STALL_ROUNDS` | No | `3` | End the run when the repeat guard refused every tool call the agent made for this many rounds in a row. The answer lists the steps taken and asks the user how to proceed. Set to `0` to disable |
-| `REACT_MAX_TURN_SECONDS` | No | `0` | Wall-clock limit in seconds for one agent run, checked between iterations. When reached, the run ends with a summary of the steps taken. A single tool call is bounded by `REACT_TOOL_TIMEOUT` instead. `0` = unlimited |
-| `REACT_COMPLETION_CHECK_MIN_TOOLS` | No | `3` | Minimum number of tool calls before the completion checklist fires. Simple tasks (1-2 tool calls) skip verification to avoid unnecessary latency. Set to `1` for always-on verification. Also applies to DAG steps |
-| `REACT_TURN_PROFILE_ENABLED` | No | `true` | Emit per-turn phase-level timing logs (`memory_load`, `compact`, `tool_schema_build`, `llm_first_token`, `llm_total`, `tool_exec`). One structured log line per turn. Set to `false` to disable profiling entirely (zero overhead) |
-| `REACT_PLAN_TOOL_ENABLED` | No | `true` | Register the `update_plan` todo tool so the agent writes down and maintains a plan checklist during multi-step tasks. Automatically skipped for DAG step agents and agents with no tools |
-| `REACT_PLAN_REMINDER_INTERVAL` | No | `3` | Tool rounds without an `update_plan` call before a stale-plan reminder (embedding the full checklist) is re-injected into the conversation, so the plan survives context compaction |
-| `REACT_PLAN_REPEAT_THRESHOLD` | No | `4` | Consecutive rounds calling the same tool (with different arguments) before a reminder tells the agent to change approach instead of repeating fruitless calls. Exact-duplicate calls are handled separately by cycle detection |
-| `REACT_PLAN_NUDGE_AFTER` | No | `5` | Tool rounds with no plan recorded before a one-shot nudge suggests writing the plan down. Only applies when the plan tool is enabled |
-| `REACT_FINISH_SIGNAL` | No | `true` | FINAL-first answering on the chat path: the agent ends its tool loop on a `finish` signal and then writes the answer as a genuinely token-streamed turn. Set to `false` to restore inline loop answers with buffered replay |
-| `REACT_MAX_CONTINUATIONS` | No | `3` | Maximum continuation rounds when the model's answer is cut off by the provider's output-token limit, reported as `finish_reason=length`. Truncated segments are stitched into one seamless answer, both in the agent loop and in streamed synthesis |
-| `REACT_BACKGROUND_TOOLS_ENABLED` | No | `true` | Offer a `run_in_background` option on slow tools (sandboxed python/shell/node execution). The agent gets a task id immediately and continues working; the result arrives as a `<task_notification>` message when the tool finishes |
-| `REACT_BG_WAIT_TIMEOUT` | No | `300` | Maximum seconds to wait for still-running background tools when the agent wants to finalize its answer. Tasks not finished within the window are cancelled with an explicit timeout notification |
-| `DAG_CHECKPOINT_EVIDENCE_CHARS` | No | `4000` | Per-step evidence cap in the DAG crash-resume checkpoint file (`data/dag_checkpoints/`). Step summaries are stored in full |
-| `DAG_CHECKPOINT_MAX_AGE_HOURS` | No | `24` | DAG checkpoints older than this are ignored on load, so stale crash leftovers never resume into a fresh run |
-| `LLM_RATE_LIMIT_PER_USER` | No | `true` | Use per-user keyed rate-limit buckets instead of a single process-global bucket. Prevents one noisy user from starving all others on the same worker. The underlying rate is hardcoded at 60 requests/min and 100K tokens/min per bucket — this setting only controls whether the bucket is shared (global) or partitioned (per-user). Set to `false` to revert to the legacy global bucket (not recommended) |
+| `REACT_MAX_ITERATIONS` | 아니요 | `20` | ReAct 요청당 최대 도구 호출 반복 횟수입니다. 높을수록 더 철저하지만 느리고 비용이 많이 듭니다 |
+| `REACT_MAX_TURN_TOKENS` | 아니요 | `0` | 비상 회로 차단기입니다. 단일 ReAct 턴에서 누적되는 최대 토큰 수(모든 반복에 걸친 프롬프트 + 완료 토큰)를 제한합니다. 기본값 `0` = 무제한입니다. **일일 토큰 제어를 위한 설정이 아닙니다** — 이를 위해서는 사용자별 `token_quota`를 사용하세요. 에이전트가 무한 도구 호출 루프에 빠지는 것과 같은 극단적인 상황을 제어하기 위한 최후의 안전장치입니다. 이 제한에 도달하면 작업이 실행 중에 중단되고, 지금까지 소비된 모든 토큰이 낭비되며 불완전한 결과가 반환됩니다. 특별히 폭주하는 에이전트 문제를 억제해야 하는 경우가 아니라면 `0`으로 유지하세요 |
+| `REACT_TOOL_SELECTION_THRESHOLD` | 아니요 | `12` | 등록된 도구의 총 개수가 이 임계값을 초과하면, 각 요청 전에 경량 LLM 호출을 통해 가장 관련성 높은 하위 집합을 선택합니다 |
+| `REACT_TOOL_SELECTION_MAX` | 아니요 | `6` | 지능형 선택 후 유지할 최대 도구 수입니다(도구 수가 `REACT_TOOL_SELECTION_THRESHOLD`를 초과할 때만 적용됨) |
+| `REACT_SELF_REFLECTION_INTERVAL` | 아니요 | `6` | 에이전트가 진행 방향을 수정하고 루프를 피할 수 있도록 N번의 도구 호출마다 자기 성찰 프롬프트를 삽입합니다 |
+| `REACT_TOOL_OBS_TRUNCATION` | 아니요 | `8000` | 최종 답변을 종합할 때 도구 관찰 결과당 허용되는 최대 문자 수입니다. 값이 높을수록 더 많은 구조화된 데이터(JSON, 테이블)를 보존하지만 토큰이 더 많이 사용됩니다 |
+| `REACT_TOOL_RESULT_BUDGET` | 아니요 | `40000` | 단일 세션의 모든 도구 결과에 대한 총 토큰 예산입니다. 총 도구 결과 토큰이 이 상한을 초과하면 새 결과가 알림과 함께 잘립니다. 대규모 API 응답(예: 각각 8K를 반환하는 커넥터 호출 5개)으로 인한 컨텍스트 비대화를 방지합니다. 상한을 비활성화하려면 `0`으로 설정하세요 |
+| `REACT_TOOL_RESULT_MIN_TOKENS` | 아니요 | `400` | `REACT_TOOL_RESULT_BUDGET`을 모두 사용한 후 각 도구 결과를 인라인으로 유지할 최소 토큰 수입니다. 이후 결과는 공백으로 처리되지 않고 축약됩니다. 전체 텍스트는 여전히 작업 공간에 저장됩니다 |
+| `REACT_TOOL_TIMEOUT` | 아니요 | `180` | 단일 도구 호출의 초 단위 실제 경과 시간 제한입니다. 자체 타임아웃이 없는 도구(응답하지 않는 MCP 서버, 멈춘 커넥터)가 실행을 차단하지 않도록 중지합니다. 비활성화하려면 `0`으로 설정하세요 |
+| `REACT_MAX_INJECT_CHARS` | 아니요 | `25000` | 실행 중간에 주입되는 메시지 중 모델에 표시되는 최대 문자 수입니다. UI에는 전체 텍스트가 계속 표시됩니다 |
+| `REACT_COMPLETION_CHECK_SKIP_CHARS` | 아니요 | `800` | 에이전트의 최종 답변이 이 문자 수를 초과하면 답변 후 완료 확인 LLM 호출을 건너뜁니다. 길고 자세한 답변에는 “빠뜨린 내용이 있나요?” 확인 왕복이 필요하지 않습니다. 더 적극적으로 건너뛰려면 더 낮은 값으로 설정하고, 항상 확인을 실행하려면 매우 큰 값으로 설정하세요 |
+| `REACT_CYCLE_DETECTION_THRESHOLD` | 아니요 | `2` | 동일한 도구가 동일한 인수로 연속해서 이 횟수만큼 호출되면, 다른 접근 방식을 시도하도록 지시하는 결정론적 경고를 주입합니다. LLM이 루프를 인지하는 데 의존하는 자기 성찰과 달리, 이는 우회할 수 없는 해시 기반 검사입니다. DAG 단계에도 적용됩니다 |
+| `REACT_CYCLE_BLOCK_THRESHOLD` | 아니요 | `3` | 동일한 호출(동일한 도구, 동일한 인수)이 발생하는 횟수입니다. 이 횟수에 도달하면 루프는 경고를 중지하고 호출을 다시 실행하는 대신 거부합니다 |
+| `REACT_ENDPOINT_WARN_THRESHOLD` | 아니요 | `8` | 에이전트가 매개변수만 바꾸면서 하나의 엔드포인트를 다시 요청하고 있음을 경고하기 전, 동일한 URL 호스트 및 경로(쿼리 문자열 제외)에 호출할 수 있는 횟수입니다 |
+| `REACT_ENDPOINT_BLOCK_THRESHOLD` | 아니요 | `15` | 동일한 URL 호스트 및 경로에 호출할 수 있는 횟수입니다. 이 횟수에 도달하면 이후 호출이 거부됩니다 |
+| `REACT_STALL_ROUNDS` | 아니요 | `3` | 반복 보호 기능이 에이전트가 수행한 모든 도구 호출을 연속으로 이 횟수만큼의 라운드 동안 거부하면 실행을 종료합니다. 답변에는 수행한 단계가 나열되고 사용자에게 진행 방법을 묻습니다. 비활성화하려면 `0`으로 설정하세요 |
+| `REACT_MAX_TURN_SECONDS` | 아니요 | `0` | 한 에이전트 실행의 초 단위 실제 경과 시간 제한으로, 반복 사이에 확인됩니다. 제한에 도달하면 수행한 단계의 요약과 함께 실행이 종료됩니다. 단일 도구 호출에는 대신 `REACT_TOOL_TIMEOUT`이 적용됩니다. `0` = 무제한 |
+| `REACT_COMPLETION_CHECK_MIN_TOOLS` | 아니요 | `3` | 완료 체크리스트가 실행되기 전에 필요한 최소 도구 호출 횟수입니다. 간단한 작업(도구 호출 1~2회)은 불필요한 지연을 피하기 위해 확인을 건너뜁니다. 항상 확인하려면 `1`로 설정하세요. DAG 단계에도 적용됩니다 |
+| `REACT_TURN_PROFILE_ENABLED` | 아니요 | `true` | 턴별 단계 수준의 타이밍 로그(`memory_load`, `compact`, `tool_schema_build`, `llm_first_token`, `llm_total`, `tool_exec`)를 출력합니다. 턴마다 구조화된 로그 한 줄이 출력됩니다. 프로파일링을 완전히 비활성화하려면 `false`로 설정하세요(오버헤드 없음) |
+| `REACT_PLAN_TOOL_ENABLED` | 아니요 | `true` | 에이전트가 여러 단계로 구성된 작업 중 계획 체크리스트를 작성하고 유지하도록 `update_plan` todo 도구를 등록합니다. DAG 단계 에이전트와 도구가 없는 에이전트에서는 자동으로 건너뜁니다 |
+| `REACT_PLAN_REMINDER_INTERVAL` | 아니요 | `3` | `update_plan` 호출 없이 진행되는 도구 라운드 수입니다. 이 횟수를 초과하면 오래된 계획 알림(전체 체크리스트 포함)이 대화에 다시 주입되어 컨텍스트 압축 후에도 계획이 유지됩니다 |
+| `REACT_PLAN_REPEAT_THRESHOLD` | 아니요 | `4` | 동일한 도구를 (서로 다른 인수로) 연속 호출하는 라운드 수입니다. 이 횟수를 초과하면 무의미한 호출을 반복하는 대신 접근 방식을 바꾸도록 에이전트에 알립니다. 완전히 동일한 호출은 사이클 감지에서 별도로 처리됩니다 |
+| `REACT_PLAN_NUDGE_AFTER` | 아니요 | `5` | 기록된 계획 없이 진행되는 도구 라운드 수입니다. 이 횟수에 도달하면 계획을 작성하도록 제안하는 일회성 알림을 보냅니다. 계획 도구가 활성화된 경우에만 적용됩니다 |
+| `REACT_FINISH_SIGNAL` | 아니요 | `true` | 채팅 경로에서 FINAL 우선 답변을 사용합니다. 에이전트는 `finish` 신호를 받으면 도구 루프를 종료한 다음, 실제 토큰 스트리밍 턴으로 답변을 작성합니다. 인라인 루프 답변과 버퍼링된 재생을 복원하려면 `false`로 설정하세요 |
+| `REACT_MAX_CONTINUATIONS` | 아니요 | `3` | 제공자의 출력 토큰 제한으로 모델의 답변이 잘려 `finish_reason=length`로 보고될 때 허용되는 최대 연속 실행 라운드 수입니다. 잘린 세그먼트는 에이전트 루프와 스트리밍 합성 모두에서 하나의 매끄러운 답변으로 연결됩니다 |
+| `REACT_BACKGROUND_TOOLS_ENABLED` | 아니요 | `true` | 느린 도구(샌드박스 처리된 python/shell/node 실행)에 `run_in_background` 옵션을 제공합니다. 에이전트는 즉시 작업 ID를 받고 계속 작업하며, 도구가 완료되면 결과가 `<task_notification>` 메시지로 도착합니다 |
+| `REACT_BG_WAIT_TIMEOUT` | 아니요 | `300` | 에이전트가 답변을 마무리하려 할 때 아직 실행 중인 백그라운드 도구를 기다리는 최대 초 수입니다. 이 시간 내에 완료되지 않은 작업은 명시적인 타임아웃 알림과 함께 취소됩니다 |
+| `DAG_CHECKPOINT_EVIDENCE_CHARS` | 아니요 | `4000` | DAG 장애 복구 체크포인트 파일(`data/dag_checkpoints/`)에서 단계별 증거의 최대 문자 수입니다. 단계 요약은 전체가 저장됩니다 |
+| `DAG_CHECKPOINT_MAX_AGE_HOURS` | 아니요 | `24` | 로드 시 이 시간보다 오래된 DAG 체크포인트는 무시됩니다. 따라서 오래된 장애 잔여물이 새로운 실행으로 재개되지 않습니다 |
+| `LLM_RATE_LIMIT_PER_USER` | 아니요 | `true` | 단일 프로세스 전역 버킷 대신 사용자별 키가 지정된 속도 제한 버킷을 사용합니다. 동일한 워커에서 한 명의 과도한 사용자가 다른 모든 사용자의 요청을 고갈시키는 것을 방지합니다. 기본 속도는 버킷당 분당 60개 요청 및 분당 100K 토큰으로 하드코딩되어 있으며, 이 설정은 버킷을 공유할지(전역) 또는 분할할지(사용자별)만 제어합니다. 기존 전역 버킷으로 되돌리려면 `false`로 설정하세요(권장하지 않음) |
 
-### DAG Planner
+### DAG 플래너
 
-| Variable | Required | Default | Description |
+| 변수 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `MAX_CONCURRENCY` | No | `5` | Max parallel steps in DAG executor |
-| `DAG_MAX_CONCURRENCY` | No | `8` | Library default for the same limit, used only when `DAGExecutor` is constructed without an explicit value. The chat API always passes `MAX_CONCURRENCY`, so this has no effect on the portal or API |
-| `DAG_STEP_MAX_ITERATIONS` | No | `15` | Max tool-call iterations within each DAG step |
-| `DAG_STEP_TIMEOUT` | No | `600` | Step execution timeout in seconds. Steps exceeding this are marked as failed and their dependents are cascade-skipped |
-| `DAG_MAX_REPLAN_ROUNDS` | No | `3` | Planning rounds in total when the goal is not achieved: the first plan plus N−1 autonomous re-plans, so `3` allows up to 2 re-plans and `1` never re-plans. Re-plans triggered by a user message (inject) are unlimited and do not count against this budget |
-| `DAG_REPLAN_STOP_CONFIDENCE` | No | `0.8` | Applies only when the agent judges the goal **unreachable** (impossible request, missing capability, dead resource): stop retrying at or above this certainty. A missing or half-finished deliverable is always re-planned regardless of confidence — only `DAG_MAX_REPLAN_ROUNDS` bounds those retries |
-| `DAG_VERIFY_TRUNCATION` | No | `2000` | Max characters of step output sent to the step verifier LLM for quality judgment |
-| `DAG_ANALYZER_TRUNCATION` | No | `10000` | Max characters per step result when formatting for the post-execution analyzer |
-| `DAG_STEP_EVIDENCE_CHARS` | No | `16000` | Max characters of raw tool output (web fetches, search results, file reads) retained per step as authoritative "source evidence". This is fed to the analyzer and final synthesis alongside the step's own summary, so the answer's factual claims (totals, enumerations, severities) can be verified against the source instead of trusting a summary that may have silently dropped or mislabelled items. Set to `0` to disable evidence capture |
-| `DAG_REPLAN_RECENT_TRUNCATION` | No | `500` | Max characters per step result from the most recent round when building re-plan context |
-| `DAG_REPLAN_OLDER_TRUNCATION` | No | `200` | Max characters per step result from older rounds when building re-plan context. Older rounds are more aggressively truncated to save context |
-| `DAG_TOOL_CACHE` | No | `true` | Cache identical tool calls within a single DAG execution. Only tools explicitly marked as `cacheable` (read-only tools like search, knowledge retrieval) are cached. Set to `false` to disable caching entirely |
-| `DAG_STEP_VERIFICATION` | No | `false` | Generic LLM-based quality check after each DAG step. On failure, the step retries once with feedback. **Default off** — adds latency on every step and is rarely needed; most step outputs are acceptable without re-checking. Use only when you observe frequent low-quality step results |
-| `DAG_CITATION_VERIFICATION` | No | `true` | Citation-accuracy check for specialist-domain steps. **Prerequisite**: the query must first be classified as a specialist domain by the LLM domain classifier (see `ESCALATION_DOMAINS`). When the domain is detected AND this flag is `true`, each completed step is scanned for legal/medical/financial citations and verified for accuracy — catching hallucinated article numbers, fabricated case references, and incorrect regulatory citations. If domain classification returns `null` (general query), citation verification does not run regardless of this setting |
-| `DAG_CITATION_VERIFY_TRUNCATION` | No | `6000` | Max characters of step result sent to the citation verification prompt |
-| `DAG_STRUCTURED_CONTEXT_MULTIPLIER` | No | `3.0` | Multiplier applied to the truncation limit when a step result passed to later steps contains citations, tables, or code blocks |
-| `DAG_PLANNER_DESC_LENGTH` | No | `120` | Characters of each tool description shown to the planner |
-| `DAG_ROUTER_QUERY_TRUNCATION` | No | `2000` | Characters of the user query sent to the Auto-mode classifier that picks ReAct or DAG |
+| `MAX_CONCURRENCY` | 아니요 | `5` | DAG 실행기에서 병렬로 실행할 수 있는 최대 단계 수 |
+| `DAG_MAX_CONCURRENCY` | 아니요 | `8` | 동일한 제한에 대한 라이브러리 기본값입니다. `DAGExecutor`를 명시적인 값 없이 생성할 때만 사용됩니다. 채팅 API는 항상 `MAX_CONCURRENCY`를 전달하므로 포털이나 API에는 영향을 주지 않습니다 |
+| `DAG_STEP_MAX_ITERATIONS` | 아니요 | `15` | 각 DAG 단계 내에서 수행할 수 있는 최대 도구 호출 반복 횟수 |
+| `DAG_STEP_TIMEOUT` | 아니요 | `600` | 단계 실행 시간 제한(초)입니다. 이 시간을 초과한 단계는 실패로 표시되며 해당 단계에 의존하는 단계는 연쇄적으로 건너뜁니다 |
+| `DAG_MAX_REPLAN_ROUNDS` | 아니요 | `3` | 목표가 달성되지 않았을 때 전체 계획 수입니다. 최초 계획과 N−1회의 자율 재계획을 포함하므로 `3`은 최대 2회의 재계획을 허용하고, `1`은 재계획을 수행하지 않습니다. 사용자 메시지(주입)로 트리거된 재계획은 제한 없이 수행되며 이 한도에 포함되지 않습니다 |
+| `DAG_REPLAN_STOP_CONFIDENCE` | 아니요 | `0.8` | 에이전트가 목표를 **달성 불가능**하다고 판단하는 경우에만 적용됩니다(불가능한 요청, 누락된 기능, 사용할 수 없는 리소스). 이 확신도 이상이면 재시도를 중지합니다. 결과물이 누락되었거나 일부만 완료된 경우에는 확신도와 관계없이 항상 재계획하며, 이러한 재시도 횟수는 `DAG_MAX_REPLAN_ROUNDS`로만 제한됩니다 |
+| `DAG_VERIFY_TRUNCATION` | 아니요 | `2000` | 품질 판단을 위해 단계 검증 LLM에 전달되는 단계 출력의 최대 문자 수 |
+| `DAG_ANALYZER_TRUNCATION` | 아니요 | `10000` | 실행 후 분석기를 위해 형식화할 때 각 단계 결과에 허용되는 최대 문자 수 |
+| `DAG_STEP_EVIDENCE_CHARS` | 아니요 | `16000` | 각 단계에서 신뢰할 수 있는 "소스 증거"로 보존되는 원시 도구 출력(웹 가져오기, 검색 결과, 파일 읽기)의 최대 문자 수입니다. 이 정보는 단계 자체의 요약과 함께 분석기 및 최종 종합 단계에 전달되므로, 답변의 사실적 주장(합계, 열거 항목, 심각도)을 소스와 대조하여 검증할 수 있습니다. 요약에서 항목이 조용히 누락되거나 잘못 분류되더라도 요약만 신뢰하지 않습니다. 증거 수집을 비활성화하려면 `0`으로 설정하세요 |
+| `DAG_REPLAN_RECENT_TRUNCATION` | 아니요 | `500` | 재계획 컨텍스트를 구성할 때 가장 최근 라운드의 각 단계 결과에 허용되는 최대 문자 수 |
+| `DAG_REPLAN_OLDER_TRUNCATION` | 아니요 | `200` | 재계획 컨텍스트를 구성할 때 이전 라운드의 각 단계 결과에 허용되는 최대 문자 수입니다. 컨텍스트를 절약하기 위해 이전 라운드는 더 적극적으로 잘립니다 |
+| `DAG_TOOL_CACHE` | 아니요 | `true` | 단일 DAG 실행 내에서 동일한 도구 호출을 캐시합니다. 명시적으로 `cacheable`로 표시된 도구(검색, 지식 검색과 같은 읽기 전용 도구)만 캐시됩니다. 캐싱을 완전히 비활성화하려면 `false`로 설정하세요 |
+| `DAG_STEP_VERIFICATION` | 아니요 | `false` | 각 DAG 단계 후 수행되는 일반적인 LLM 기반 품질 검사입니다. 검사에 실패하면 피드백과 함께 해당 단계를 한 번 재시도합니다. **기본적으로 비활성화**되어 있습니다 — 모든 단계에 지연 시간이 추가되고 대부분의 단계 출력은 재검사 없이도 충분하므로 일반적으로 필요하지 않습니다. 품질이 낮은 단계 결과가 자주 발생할 때만 사용하세요 |
+| `DAG_CITATION_VERIFICATION` | 아니요 | `true` | 전문 도메인 단계에 대한 인용 정확성 검사입니다. **사전 조건**: 먼저 LLM 도메인 분류기가 쿼리를 전문 도메인으로 분류해야 합니다(`ESCALATION_DOMAINS` 참조). 도메인이 감지되고 이 플래그가 `true`이면 완료된 각 단계에서 법률·의료·금융 인용을 검색하고 정확성을 검증합니다. 이를 통해 조작된 조문 번호, 위조된 판례 참조, 잘못된 규제 인용을 발견할 수 있습니다. 도메인 분류 결과가 `null`(일반 쿼리)이면 이 설정과 관계없이 인용 검증이 실행되지 않습니다 |
+| `DAG_CITATION_VERIFY_TRUNCATION` | 아니요 | `6000` | 인용 검증 프롬프트에 전달되는 단계 결과의 최대 문자 수 |
+| `DAG_STRUCTURED_CONTEXT_MULTIPLIER` | 아니요 | `3.0` | 이후 단계에 전달되는 단계 결과에 인용, 표 또는 코드 블록이 포함된 경우 잘라내기 제한에 적용되는 배수 |
+| `DAG_PLANNER_DESC_LENGTH` | 아니요 | `120` | 플래너에 표시되는 각 도구 설명의 문자 수 |
+| `DAG_ROUTER_QUERY_TRUNCATION` | 아니요 | `2000` | ReAct 또는 DAG를 선택하는 Auto 모드 분류기에 전달되는 사용자 쿼리의 문자 수 |
 
 ### 도메인 분류
 
@@ -226,16 +226,16 @@ ReAct 및 DAG 실행 **이전**에 실행되는 독립적인 LLM 기반 도메�
 |---|---|---|---|
 | `ESCALATION_DOMAINS` | 아니요 | `legal,medical,financial,tax,compliance,patent` | 전문 도메인의 쉼표로 구분된 목록입니다. 빠른 LLM이 각 쿼리를 이 목록에 대해 분류합니다. 일치하면 시스템은: (1) 더 높은 정확도를 위해 추론 모델로 업그레이드, (2) 도메인별 SOP 지침 주입(예: 작성 전 검색을 통해 인용 검증), (3) DAG 단계에 대한 인용 검증 활성화. 필요에 따라 사용자 정의 도메인 추가(예: `legal,education,construction`) |
 
-### Context Guard
+### 컨텍스트 가드
 
-Controls the automatic context window management that prevents conversations from exceeding the model's limit.
+모델의 한도를 초과하지 않도록 대화의 컨텍스트 창을 자동으로 관리합니다.
 
-| Variable | Required | Default | Description |
+| 변수 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `CONTEXT_GUARD_DEFAULT_BUDGET` | No | `32000` | Default token budget for context window management. When the conversation exceeds this, older messages are compacted. Also the per-request input budget assumed for a summarising model that declares no context size outside the chat path |
-| `CONTEXT_GUARD_MAX_MSG_CHARS` | No | `50000` | Hard character limit on any single message. Messages exceeding this are truncated as a safety net |
-| `CONTEXT_GUARD_KEEP_RECENT` | No | `4` | Number of most recent messages to preserve when compacting conversation history |
-| `CONTEXT_GUARD_MAX_COMPACT_CHUNKS` | No | `8` | Maximum summary requests for one compaction. History larger than the fast model's window is summarised in consecutive parts; beyond this many parts, the first part and the most recent ones are kept and the middle is dropped |
+| `CONTEXT_GUARD_DEFAULT_BUDGET` | 아니요 | `32000` | 컨텍스트 창 관리에 사용할 기본 토큰 예산입니다. 대화가 이 값을 초과하면 이전 메시지가 압축됩니다. 또한 채팅 경로 외부에서 컨텍스트 크기를 선언하지 않는 요약 모델에 대해 요청별 입력 예산으로 간주됩니다 |
+| `CONTEXT_GUARD_MAX_MSG_CHARS` | 아니요 | `50000` | 단일 메시지에 허용되는 최대 문자 수입니다. 이 값을 초과하는 메시지는 안전장치로 잘립니다 |
+| `CONTEXT_GUARD_KEEP_RECENT` | 아니요 | `4` | 대화 기록을 압축할 때 보존할 최근 메시지 수입니다 |
+| `CONTEXT_GUARD_MAX_COMPACT_CHUNKS` | 아니요 | `8` | 한 번의 압축 작업에서 수행할 수 있는 최대 요약 요청 수입니다. 빠른 모델의 창보다 기록이 큰 경우 연속된 여러 부분으로 나누어 요약합니다. 이 수를 초과하면 첫 번째 부분과 가장 최근 부분을 유지하고 중간 부분은 삭제합니다 |
 
 ### Content Guardrails
 
@@ -261,26 +261,26 @@ Controls the automatic context window management that prevents conversations fro
 |---|---|---|---|
 | ~~`SYSTEM_PROMPT_RESERVE`~~ | — | — | **제거됨.** 이전에는 시스템 프롬프트를 위해 컨텍스트 예산에서 고정 4K를 차감했습니다. ContextGuard가 이미 메시지 목록 토큰을 추정할 때 시스템 프롬프트를 포함하므로 이중 계산이 발생했습니다. 예산 공식은 이제 `(context_size - max_output_tokens) × 0.92`입니다(여백은 토큰 추정 오류를 흡수함). 시스템 프롬프트의 실제 크기는 동적으로 계산됩니다 |
 
-## Web Tools (Optional)
+## 웹 도구(선택 사항)
 
-| Variable | Required | Default | Description |
+| 변수 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `JINA_API_KEY` | No | — | Jina API key. Powers the **default** search backend, and acts as a shared fallback for **fetch, embedding, and reranker** when no service-specific key is set. Get yours at [jina.ai](https://jina.ai/) |
-| `TAVILY_API_KEY` | No | — | Tavily Search API key. Required when `WEB_SEARCH_PROVIDER=tavily`; also used by auto-detect if the provider is unset |
-| `BRAVE_API_KEY` | No | — | Brave Search API key. Required when `WEB_SEARCH_PROVIDER=brave`; also used by auto-detect if the provider is unset |
-| `EXA_API_KEY` | No | — | Exa Search API key. Required when `WEB_SEARCH_PROVIDER=exa`; also used by auto-detect if the provider is unset. See [Exa](/integrations/exa). Get yours at [exa.ai](https://exa.ai/) |
-| `WEB_SEARCH_PROVIDER` | No | `jina` | Search provider selector: `jina` (default) / `tavily` / `brave` / `exa`. Prefer setting this explicitly when using a non-default provider |
-| `WEB_FETCH_PROVIDER` | No | `jina` (if key set, else `httpx`) | Fetch provider: `jina` (uses Jina Reader API) / `httpx` (direct HTTP request, no API key needed) |
-| `EXA_SEARCH_TYPE` | No | `auto` | Exa search type: `auto`, `neural`, `fast`, `deep-lite`, `deep`, `deep-reasoning`, `instant` |
-| `EXA_CATEGORY` | No | — | Restrict Exa results to one category (`company`, `research paper`, `news`, `personal site`, `financial report`, `people`) |
-| `EXA_INCLUDE_DOMAINS` / `EXA_EXCLUDE_DOMAINS` | No | — | Comma-separated domain allowlist / blocklist for Exa |
-| `EXA_START_PUBLISHED_DATE` / `EXA_END_PUBLISHED_DATE` | No | — | ISO-8601 bounds on the publication date of Exa results |
-| `EXA_MAX_AGE_HOURS` | No | — | Only return pages Exa indexed within the last N hours |
-| `EXA_INCLUDE_HIGHLIGHTS` | No | `true` | Request highlight snippets from Exa |
-| `EXA_TEXT_MAX_CHARS` | No | `800` | Cap on the text returned per Exa result |
-| `EXA_SUMMARY_QUERY` | No | — | Custom summary prompt applied to each Exa result |
+| `JINA_API_KEY` | 아니요 | — | Jina API 키입니다. **기본** 검색 백엔드를 활성화하며, 서비스별 키가 설정되지 않은 경우 **fetch, embedding, reranker**의 공용 대체 키로 사용됩니다. [jina.ai](https://jina.ai/)에서 발급받을 수 있습니다. |
+| `TAVILY_API_KEY` | 아니요 | — | Tavily Search API 키입니다. `WEB_SEARCH_PROVIDER=tavily`일 때 필요하며, 제공자가 설정되지 않은 경우 자동 감지에서도 사용됩니다. |
+| `BRAVE_API_KEY` | 아니요 | — | Brave Search API 키입니다. `WEB_SEARCH_PROVIDER=brave`일 때 필요하며, 제공자가 설정되지 않은 경우 자동 감지에서도 사용됩니다. |
+| `EXA_API_KEY` | 아니요 | — | Exa Search API 키입니다. `WEB_SEARCH_PROVIDER=exa`일 때 필요하며, 제공자가 설정되지 않은 경우 자동 감지에서도 사용됩니다. [Exa](/integrations/exa)를 참조하세요. [exa.ai](https://exa.ai/)에서 발급받을 수 있습니다. |
+| `WEB_SEARCH_PROVIDER` | 아니요 | `jina` | 검색 제공자 선택기입니다. `jina`(기본값) / `tavily` / `brave` / `exa` 중에서 선택합니다. 기본 제공자가 아닌 제공자를 사용하는 경우 이 값을 명시적으로 설정하는 것이 좋습니다. |
+| `WEB_FETCH_PROVIDER` | 아니요 | `jina` (키가 설정된 경우, 그렇지 않으면 `httpx`) | 가져오기 제공자입니다. `jina`(Jina Reader API 사용) / `httpx`(API 키가 필요 없는 직접 HTTP 요청) 중에서 선택합니다. |
+| `EXA_SEARCH_TYPE` | 아니요 | `auto` | Exa 검색 유형입니다. `auto`, `neural`, `fast`, `deep-lite`, `deep`, `deep-reasoning`, `instant` 중에서 선택합니다. |
+| `EXA_CATEGORY` | 아니요 | — | Exa 결과를 하나의 카테고리(`company`, `research paper`, `news`, `personal site`, `financial report`, `people`)로 제한합니다. |
+| `EXA_INCLUDE_DOMAINS` / `EXA_EXCLUDE_DOMAINS` | 아니요 | — | Exa의 쉼표로 구분된 도메인 허용 목록 / 차단 목록입니다. |
+| `EXA_START_PUBLISHED_DATE` / `EXA_END_PUBLISHED_DATE` | 아니요 | — | Exa 결과의 게시 날짜에 대한 ISO-8601 범위입니다. |
+| `EXA_MAX_AGE_HOURS` | 아니요 | — | Exa가 최근 N시간 이내에 색인한 페이지만 반환합니다. |
+| `EXA_INCLUDE_HIGHLIGHTS` | 아니요 | `true` | Exa에서 하이라이트 스니펫을 요청합니다. |
+| `EXA_TEXT_MAX_CHARS` | 아니요 | `800` | 각 Exa 결과에서 반환되는 텍스트의 최대 길이입니다. |
+| `EXA_SUMMARY_QUERY` | 아니요 | — | 각 Exa 결과에 적용되는 사용자 지정 요약 프롬프트입니다. |
 
-> **Quick start tip**: Setting just `JINA_API_KEY` enables the default web search stack, plus web fetch, embedding, and reranking — one key, four services. Switch search to Tavily, Brave, or Exa with `WEB_SEARCH_PROVIDER` and the matching API key.
+> **빠른 시작 팁**: `JINA_API_KEY`만 설정하면 기본 웹 검색 스택과 웹 가져오기, 임베딩, 리랭킹을 사용할 수 있습니다. 하나의 키로 네 가지 서비스를 사용할 수 있습니다. `WEB_SEARCH_PROVIDER`와 해당 API 키를 설정하면 검색 제공자를 Tavily, Brave 또는 Exa로 전환할 수 있습니다.
 
 ---
 
@@ -316,20 +316,20 @@ Controls the automatic context window management that prevents conversations fro
 |---|---|---|---|
 | `RETRIEVAL_MODE` | 아니오 | `grounding` | `grounding` (인용 및 신뢰도 점수가 포함된 전체 파이프라인) 또는 `simple` (기본 RAG) |
 
-### Reranker
+### 리랭커
 
-Reranker re-scores retrieved documents to improve relevance. Three providers are supported — select via `RERANKER_PROVIDER` or let the system auto-detect from available API keys.
+리랭커는 검색된 문서의 관련성을 높이기 위해 문서의 점수를 다시 계산합니다. 세 가지 제공업체를 지원하며, `RERANKER_PROVIDER`를 통해 선택하거나 사용 가능한 API 키를 기반으로 시스템이 자동 감지하도록 할 수 있습니다.
 
-| Variable | Required | Default | Description |
+| 변수 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `RERANKER_PROVIDER` | No | *(auto-detect)* | `jina` / `cohere` / `openai`. If unset: uses Cohere if `COHERE_API_KEY` set, otherwise Jina |
-| `RERANKER_MODEL` | No | `jina-reranker-v2-base-multilingual` | Model identifier (applies to Jina and OpenAI providers). With `RERANKER_PROVIDER=openai` the default is `text-embedding-3-small` |
-| `COHERE_API_KEY` | No | — | Cohere API key (auto-selects Cohere reranker when set and `RERANKER_PROVIDER` is unset) |
-| `COHERE_RERANKER_MODEL` | No | `rerank-multilingual-v3.0` | Cohere-specific reranker model |
+| `RERANKER_PROVIDER` | 아니요 | *(자동 감지)* | `jina` / `cohere` / `openai`. 설정하지 않으면 `COHERE_API_KEY`가 설정된 경우 Cohere를 사용하고, 그렇지 않으면 Jina를 사용합니다 |
+| `RERANKER_MODEL` | 아니요 | `jina-reranker-v2-base-multilingual` | 모델 식별자입니다(Jina 및 OpenAI 제공업체에 적용). `RERANKER_PROVIDER=openai`인 경우 기본값은 `text-embedding-3-small`입니다 |
+| `COHERE_API_KEY` | 아니요 | — | Cohere API 키입니다(`RERANKER_PROVIDER`가 설정되지 않은 상태에서 이 값이 설정되면 Cohere 리랭커가 자동으로 선택됨) |
+| `COHERE_RERANKER_MODEL` | 아니요 | `rerank-multilingual-v3.0` | Cohere 전용 리랭커 모델입니다 |
 
-> **Jina** uses `JINA_API_KEY` (from Web Tools above). **OpenAI** reuses `LLM_API_KEY` / `LLM_BASE_URL` — no extra key needed (`OPENAI_API_KEY`, when set, takes precedence over `LLM_API_KEY` for the reranker). **Cohere** requires its own `COHERE_API_KEY`.
+> **Jina**는 위의 Web Tools에서 사용하는 `JINA_API_KEY`를 사용합니다. **OpenAI**는 `LLM_API_KEY` / `LLM_BASE_URL`을 재사용하므로 추가 키가 필요하지 않습니다(`OPENAI_API_KEY`가 설정된 경우 리랭커에서는 `LLM_API_KEY`보다 우선합니다). **Cohere**는 자체 `COHERE_API_KEY`가 필요합니다.
 
-> Reranker is **optional** — knowledge base search works without it using fusion scoring. Embedding is **recommended** for knowledge base features.
+> 리랭커는 **선택 사항**입니다. 리랭커 없이도 융합 점수화를 사용하여 지식 베이스 검색을 수행할 수 있습니다. 지식 베이스 기능에는 임베딩 사용을 **권장**합니다.
 
 ### 벡터 저장소
 
@@ -339,62 +339,61 @@ Reranker re-scores retrieved documents to improve relevance. Three providers are
 
 ---
 
-## Code Execution
+## 코드 실행
 
-| Variable | Required | Default | Description |
+| 변수 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `CODE_EXEC_BACKEND` | No | `docker` with the bundled `docker-compose.yml`, `local` otherwise | `docker`: each execution in a throw-away sandbox container, started through the sandbox proxy. `local`: inside the application process and container, with no isolation |
-| `DOCKER_PYTHON_IMAGE` | No | `python:3.11-slim` | Docker image for Python execution |
-| `DOCKER_NODE_IMAGE` | No | `node:20-slim` | Docker image for Node.js execution |
-| `DOCKER_SHELL_IMAGE` | No | `python:3.11-slim` | Docker image for shell execution |
-| `DOCKER_MEMORY` | No | `256m` | RAM cap per container (e.g. `256m`, `512m`, `1g`) |
-| `DOCKER_CPUS` | No | `0.5` | CPU quota per container (e.g. `0.5`, `1.0`) |
-| `SANDBOX_TIMEOUT` | No | `120` | Default execution timeout in seconds |
-| `DOCKER_HOST_DATA_DIR` | No | *(not set)* | Host-side absolute path of the `./data` volume mount. Required when the application runs in a container; `docker-compose.yml` sets it to `${PWD}/data`. The sandbox proxy only allows mounts of `<this>/sandbox/<conversation>/workspace`. |
-| `DOCKER_SANDBOX_USER` | No | the application's `uid:gid` when it is not root (`10001:10001` in the image) | `uid:gid` the sandbox containers run as. The bundled compose file passes the same value to the proxy as `SANDBOX_PROXY_USER`; the proxy runs sandboxes as that user and refuses any other |
-| `DOCKER_PIDS_LIMIT` | No | `256` | Process limit per sandbox container |
-| `DOCKER_SHELL_NETWORK` | No | *(not set: no network)* | A Docker network `shell_exec` containers join. It must be a bridge network labelled `fim-one.sandbox-egress=filtered` and created with `-o com.docker.network.bridge.enable_icc=false`, with your own firewall rules; see [Security](/security#code-execution-and-the-docker-socket). Code execution never has a network |
-| `DOCKER_HOST` | No | `tcp://docker-socket-proxy:2375` in `docker-compose.yml` | `tcp://…`: the sandbox proxy, which the application talks to itself (no Docker CLI). Never the daemon's socket |
-| `SANDBOX_PROXY_TOKEN` | No | generated by the proxy into a root-only volume | The secret the proxy asks every client for. Set it (32+ characters, same value for both services) only when you manage it yourself |
-| `SANDBOX_PROXY_EXTRA_IMAGES` | No | — | Read by the `docker-socket-proxy` service: further images it may start, comma-separated. The three `DOCKER_*_IMAGE` values are always allowed |
-| `SANDBOX_PROXY_ALLOW_PULL` | No | `true` | Read by the proxy: whether it may pull a configured image that is missing. A pull names one repository and one tag (`latest` when the image has none); a registry with a port is fine. Digest-pinned images (`repo@sha256:…`) and images that need registry credentials are not pulled through the proxy: pull them on the host |
-| `SANDBOX_PROXY_USER` | No | `10001:10001` | Read by the proxy: the non-root `uid:gid` every sandbox container runs as |
-| `SANDBOX_PROXY_MAX_CONNECTIONS` | No | `64` | Read by the proxy: connections that presented the token, served at once (a running sandbox holds two). Beyond it the proxy answers `503` with `Retry-After`, and the application asks again a few times |
-| `SANDBOX_PROXY_MAX_PENDING` | No | `16` | Read by the proxy: connections whose token has not been checked yet. Each has 5 seconds to send its request head; they do not count against `SANDBOX_PROXY_MAX_CONNECTIONS`. When all are taken, a new connection takes the place of one that has been waiting for at least 250 ms (one from a peer outside `SANDBOX_PROXY_CLIENT_HOSTS` first, else the oldest one from the peer address holding the most), which is answered 503; when every pending connection is younger than that, the new connection is answered 503 instead |
-| `SANDBOX_PROXY_MAX_LIFETIME` | No | `1800` | Read by the proxy: seconds after a create at which the proxy stops and removes the sandbox container it made, by its Id, whatever the application does (a removal that fails is tried again three times). Counted from a create the daemon accepted, failed with a 5xx, or did not answer within 120 seconds; not from one it refused with a 4xx. A container the application removed itself is not removed again. Keep it above `SANDBOX_TIMEOUT` plus the time an image pull takes. A limit pending when the proxy restarts is not carried over |
-| `SANDBOX_PROXY_PROJECT` | No | the compose project of the proxy's container | Read by the proxy: the value of the `fim-one.project` label it puts on every sandbox container (with `fim-one.sandbox=1`). `deploy.sh` removes the sandboxes of its own project by this label |
-| `SANDBOX_MAX_OUTPUT_BYTES` | No | `10485760` | The most that is kept of a sandbox container's stdout, and of its stderr, before the tool-level truncation applies |
-| `SANDBOX_PROXY_MAX_MEMORY` / `SANDBOX_PROXY_MAX_CPUS` / `SANDBOX_PROXY_MAX_PIDS` | No | 4 GiB / `4` / `4096` | Read by the proxy: the most a sandbox container may ask for. Raise them if an agent's `sandbox_config` needs more |
-| `SANDBOX_PROXY_CLIENT_HOSTS` | No | `fim-one` in `docker-compose.yml` | Read by the proxy: host names whose addresses may connect to it |
-| `FIM_EDGE_NETWORK` | With `docker-compose.prod.yml` | none | Read by `docker-compose.prod.yml`: name of the existing external network that the reverse proxy uses to reach the app. See [Production compose file](/deployment/production-compose) |
+| `CODE_EXEC_BACKEND` | 아니요 | 컨테이너 내부에서는 `docker`, 그 외에는 `local` | `docker`: 각 실행을 샌드박스 프록시를 통해 시작된 일회성 샌드박스 컨테이너에서 실행합니다. `local`: OS 격리 없이 애플리케이션의 자식 프로세스로 실행합니다. 컨테이너 내부에서는 `ALLOW_LOCAL_CODE_EXEC=true`가 아닌 한 남아 있는 `local` 설정이 무시됩니다 |
+| `ALLOW_LOCAL_CODE_EXEC` | 아니요 | 꺼짐 | 컨테이너 내부에서 `CODE_EXEC_BACKEND=local`을 실행하려면 `true`로 설정합니다. 그러면 코드가 OS 격리 없이 애플리케이션의 자식 프로세스로 실행됩니다. 컨테이너 외부에서는 효과가 없습니다 |
+| `DOCKER_PYTHON_IMAGE` | 아니요 | `python:3.11-slim` | Python 실행에 사용할 Docker 이미지 |
+| `DOCKER_NODE_IMAGE` | 아니요 | `node:20-slim` | Node.js 실행에 사용할 Docker 이미지 |
+| `DOCKER_SHELL_IMAGE` | 아니요 | `python:3.11-slim` | 셸 실행에 사용할 Docker 이미지 |
+| `DOCKER_MEMORY` | 아니요 | `256m` | 컨테이너별 RAM 제한(예: `256m`, `512m`, `1g`) |
+| `DOCKER_CPUS` | 아니요 | `0.5` | 컨테이너별 CPU 할당량(예: `0.5`, `1.0`) |
+| `SANDBOX_TIMEOUT` | 아니요 | `120` | 기본 실행 제한 시간(초) |
+| `DOCKER_HOST_DATA_DIR` | 아니요 | *(설정되지 않음)* | `./data` 볼륨 마운트의 호스트 측 절대 경로입니다. 애플리케이션이 컨테이너에서 실행될 때 필요하며, `docker-compose.yml`은 이를 `${PWD}/data`로 설정합니다. 샌드박스 프록시는 `<this>/sandbox/<conversation>/workspace`에 해당하는 마운트만 허용합니다. |
+| `DOCKER_SANDBOX_USER` | 아니요 | root가 아닌 경우 애플리케이션의 `uid:gid` (이미지에서는 `10001:10001`) | 샌드박스 컨테이너가 실행될 `uid:gid`입니다. 기본 compose 파일은 동일한 값을 `SANDBOX_PROXY_USER`로 프록시에 전달합니다. 프록시는 샌드박스를 해당 사용자로 실행하며 다른 사용자는 거부합니다 |
+| `DOCKER_PIDS_LIMIT` | 아니요 | `256` | 샌드박스 컨테이너별 프로세스 제한 |
+| `DOCKER_SHELL_NETWORK` | 아니요 | *(설정되지 않음: 네트워크 없음)* | 셸 실행 컨테이너가 참여할 Docker 네트워크 `shell_exec`입니다. 이 네트워크는 `fim-one.sandbox-egress=filtered` 라벨이 지정된 브리지 네트워크여야 하며, 자체 방화벽 규칙과 함께 `-o com.docker.network.bridge.enable_icc=false` 옵션으로 생성해야 합니다. [보안](/security#code-execution-and-the-docker-socket)을 참조하세요. 코드 실행에는 네트워크가 절대 제공되지 않습니다 |
+| `DOCKER_HOST` | 아니요 | `docker-compose.yml`에서 `tcp://docker-socket-proxy:2375` | `tcp://…`: 애플리케이션이 Docker CLI 없이 통신하는 샌드박스 프록시입니다. 데몬의 소켓을 사용하면 안 됩니다 |
+| `SANDBOX_PROXY_TOKEN` | 아니요 | 프록시가 root 전용 볼륨에 생성 | 프록시가 모든 클라이언트에 요청하는 비밀 값입니다. 직접 관리하는 경우에만 설정하세요(32자 이상이며 두 서비스에서 동일한 값이어야 함) |
+| `SANDBOX_PROXY_EXTRA_IMAGES` | 아니요 | — | `docker-socket-proxy` 서비스가 읽습니다. 프록시가 추가로 시작할 수 있는 이미지를 쉼표로 구분해 지정합니다. 세 가지 `DOCKER_*_IMAGE` 값은 항상 허용됩니다 |
+| `SANDBOX_PROXY_ALLOW_PULL` | 아니요 | `true` | 프록시가 설정된 이미지 중 누락된 이미지를 가져올 수 있는지 여부입니다. 가져오기는 하나의 리포지토리와 하나의 태그를 지정합니다(이미지에 태그가 없으면 `latest`). 포트가 있는 레지스트리도 사용할 수 있습니다. 다이제스트가 고정된 이미지(`repo@sha256:…`)와 레지스트리 자격 증명이 필요한 이미지는 프록시를 통해 가져오지 않습니다. 호스트에서 가져오세요 |
+| `SANDBOX_PROXY_USER` | 아니요 | `10001:10001` | 프록시가 읽습니다. 모든 샌드박스 컨테이너가 실행되는 비 root `uid:gid`입니다 |
+| `SANDBOX_PROXY_MAX_CONNECTIONS` | 아니요 | `64` | 프록시가 읽습니다. 토큰을 제시한 연결 중 동시에 처리할 수 있는 연결 수입니다(실행 중인 샌드박스 하나가 2개를 점유). 이 수를 초과하면 프록시는 `Retry-After`와 함께 `503`을 응답하고, 애플리케이션은 몇 차례 다시 요청합니다 |
+| `SANDBOX_PROXY_MAX_PENDING` | 아니요 | `16` | 프록시가 읽습니다. 아직 토큰이 확인되지 않은 연결 수입니다. 각 연결은 요청 헤드를 보낼 때까지 5초가 주어지며, `SANDBOX_PROXY_MAX_CONNECTIONS`에는 포함되지 않습니다. 모두 사용 중이면 새 연결은 250ms 이상 대기한 연결 하나를 대체합니다(`SANDBOX_PROXY_CLIENT_HOSTS` 외부의 피어 연결을 먼저 선택하고, 그렇지 않으면 가장 많은 연결을 보유한 피어 주소의 가장 오래된 연결을 선택). 대체된 연결에는 503이 응답됩니다. 모든 대기 중인 연결이 250ms 미만이면 새 연결에도 503이 응답됩니다 |
+| `SANDBOX_PROXY_MAX_LIFETIME` | 아니요 | `1800` | 프록시가 읽습니다. 생성 후 해당 초가 지나면 애플리케이션의 동작과 관계없이 프록시가 자신이 생성한 샌드박스 컨테이너를 해당 Id로 중지하고 제거합니다(제거에 실패하면 세 번 다시 시도). 데몬이 수락한 생성 요청, 5xx로 실패한 생성 요청 또는 120초 이내에 응답하지 않은 생성 요청부터 시간을 계산합니다. 4xx로 거부된 요청에서는 계산하지 않습니다. 애플리케이션이 직접 제거한 컨테이너는 다시 제거하지 않습니다. 이 값은 `SANDBOX_TIMEOUT`에 이미지 가져오기 시간을 더한 값보다 크게 설정하세요. 프록시가 다시 시작할 때 대기 중인 제한은 이어지지 않습니다 |
+| `SANDBOX_PROXY_PROJECT` | 아니요 | 프록시 컨테이너의 compose 프로젝트 | 프록시가 읽습니다. 모든 샌드박스 컨테이너에 `fim-one.sandbox=1`과 함께 지정하는 `fim-one.project` 라벨의 값입니다. `deploy.sh`는 이 라벨을 사용해 자체 프로젝트의 샌드박스를 제거합니다 |
+| `SANDBOX_MAX_OUTPUT_BYTES` | 아니요 | `10485760` | 도구 수준의 잘라내기가 적용되기 전에 샌드박스 컨테이너의 stdout 및 stderr에서 보존되는 최대 바이트 수 |
+| `SANDBOX_PROXY_MAX_MEMORY` / `SANDBOX_PROXY_MAX_CPUS` / `SANDBOX_PROXY_MAX_PIDS` | 아니요 | 4 GiB / `4` / `4096` | 프록시가 읽습니다. 샌드박스 컨테이너가 요청할 수 있는 최대값입니다. 에이전트의 `sandbox_config`에 더 큰 값이 필요하면 상향 조정하세요 |
+| `SANDBOX_PROXY_CLIENT_HOSTS` | 아니요 | `docker-compose.yml`에서 `fim-one` | 프록시가 읽습니다. 해당 프록시에 연결할 수 있는 호스트 이름입니다 |
+| `FIM_EDGE_NETWORK` | `docker-compose.prod.yml` 사용 시 | 없음 | `docker-compose.prod.yml`이 읽습니다. 리버스 프록시가 앱에 연결하는 데 사용하는 기존 외부 네트워크의 이름입니다. [Production compose file](/deployment/production-compose)을 참조하세요 |
 
-> **Security**: `local` runs AI-generated code inside the application container, as the application's user: every user who can use the code tools can read and change what the application can. Its Python restrictions and shell word list are not a security boundary. Use it for single-user or development setups only. The application container is never given the Docker socket; if it can reach a container runtime anyway (a Docker, Podman or containerd socket, or a `DOCKER_HOST` that is a daemon), `local` code execution and stdio MCP servers refuse to start. See [Security → Code execution and the Docker socket](/security#code-execution-and-the-docker-socket).
+> **보안**: `local`은 애플리케이션 사용자로 애플리케이션 컨테이너 내부에서 AI가 생성한 코드를 실행합니다. 따라서 코드 도구를 사용할 수 있는 모든 사용자가 애플리케이션이 접근할 수 있는 내용을 읽고 변경할 수 있습니다. Python 제한과 셸 단어 목록은 보안 경계가 아닙니다. 단일 사용자 또는 개발 환경에서만 사용하세요. 애플리케이션 컨테이너에는 Docker 소켓이 절대 제공되지 않습니다. 그래도 컨테이너 런타임에 접근할 수 있는 경우(Docker, Podman 또는 containerd 소켓이나 데몬인 `DOCKER_HOST`를 통해), `local` 코드 실행과 stdio MCP 서버는 시작되지 않습니다. [보안 → 코드 실행 및 Docker 소켓](/security#code-execution-and-the-docker-socket)을 참조하세요.
 
 ---
 
-## Tool Output Truncation
+## 도구 출력 잘라내기
 
-Limits applied to what a built-in tool returns to the model.
+내장 도구가 모델에 반환하는 출력에 적용되는 제한입니다.
 
-| Variable | Required | Default | Description |
+| 변수 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `TOOL_OUTPUT_MAX_CHARS` | No | `50000` | Max characters for JSON-aware truncation of web and API tool output |
-| `TOOL_OUTPUT_MAX_ITEMS` | No | `10` | Max JSON array items kept before truncation |
-| `TOOL_OUTPUT_MAX_BYTES` | No | `102400` (100 KB) | Max bytes of raw output kept from code-execution tools |
+| `TOOL_OUTPUT_MAX_CHARS` | 아니요 | `50000` | 웹 및 API 도구 출력에 대한 JSON 인식 잘라내기의 최대 문자 수 |
+| `TOOL_OUTPUT_MAX_ITEMS` | 아니요 | `10` | 잘라내기 전에 유지할 최대 JSON 배열 항목 수 |
+| `TOOL_OUTPUT_MAX_BYTES` | 아니요 | `102400` (100 KB) | 코드 실행 도구에서 가져오는 원시 출력의 최대 바이트 수 |
 
----
+## 도구 아티팩트
 
-## Tool Artifacts
+도구 실행으로 생성되는 파일의 크기 제한(코드 실행, 템플릿 렌더링, 이미지 생성).
 
-Size limits for files produced by tool execution (code execution, template rendering, image generation).
-
-| Variable | Required | Default | Description |
+| 변수 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `MAX_ARTIFACT_SIZE` | No | `10485760` (10 MB) | Max single artifact file size in bytes |
-| `MAX_ARTIFACTS_TOTAL` | No | `52428800` (50 MB) | Max total artifact size per session in bytes |
-| `TEMPLATE_RENDER_TIMEOUT_SECONDS` | No | `10` | Wall-clock limit for one `template_render` call (1–120). The template is rendered in a separate process, which is stopped when the limit is reached. |
-| `TEMPLATE_RENDER_MEMORY_MB` | No | `256` | Memory limit for that process (64–4096). A render that grows beyond it is stopped. |
-| `TEMPLATE_RENDER_CONCURRENCY` | No | `4` | How many templates are rendered at the same time (1–64); further calls wait up to the time limit. |
+| `MAX_ARTIFACT_SIZE` | 아니요 | `10485760` (10 MB) | 단일 아티팩트 파일의 최대 크기(바이트) |
+| `MAX_ARTIFACTS_TOTAL` | 아니요 | `52428800` (50 MB) | 세션당 모든 아티팩트의 최대 총 크기(바이트) |
+| `TEMPLATE_RENDER_TIMEOUT_SECONDS` | 아니요 | `10` | 하나의 `template_render` 호출에 대한 실제 경과 시간 제한(1–120). 템플릿은 별도의 프로세스에서 렌더링되며, 제한 시간에 도달하면 해당 프로세스가 중지됩니다. |
+| `TEMPLATE_RENDER_MEMORY_MB` | 아니요 | `256` | 해당 프로세스의 메모리 제한(64–4096). 렌더링 중 메모리 사용량이 이 제한을 초과하면 프로세스가 중지됩니다. |
+| `TEMPLATE_RENDER_CONCURRENCY` | 아니요 | `4` | 동시에 렌더링되는 템플릿 수(1–64). 추가 호출은 시간 제한에 도달할 때까지 대기합니다. |
 
 ---
 
@@ -412,94 +411,93 @@ Size limits for files produced by tool execution (code execution, template rende
 
 ---
 
-## Image Generation (Optional)
+## 이미지 생성(선택 사항)
 
-| Variable | Required | Default | Description |
+| 변수 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `IMAGE_GEN_PROVIDER` | No | `google` | `google` (Gemini native API) or `openai` (OpenAI-compatible `/v1/images/generations`) |
-| `IMAGE_GEN_API_KEY` | No | — | Google AI Studio key (`google`) or proxy/OpenAI API key (`openai`) |
-| `IMAGE_GEN_MODEL` | No | `gemini-3.1-flash-image-preview` (`google`) / `dall-e-3` (`openai`) | Image generation model (e.g. `dall-e-3`, `gemini-nano-banana-2`) |
-| `IMAGE_GEN_BASE_URL` | No | *(per provider)* | Google: `https://generativelanguage.googleapis.com/v1beta`; OpenAI: `https://api.openai.com/v1` |
+| `IMAGE_GEN_PROVIDER` | 아니요 | `google` | `google` (Gemini 네이티브 API) 또는 `openai` (OpenAI 호환 `/v1/images/generations`) |
+| `IMAGE_GEN_API_KEY` | 아니요 | — | Google AI Studio 키(`google`) 또는 프록시/OpenAI API 키(`openai`) |
+| `IMAGE_GEN_MODEL` | 아니요 | `gemini-3.1-flash-image-preview` (`google`) / `dall-e-3` (`openai`) | 이미지 생성 모델(예: `dall-e-3`, `gemini-nano-banana-2`) |
+| `IMAGE_GEN_BASE_URL` | 아니요 | *(제공업체별)* | Google: `https://generativelanguage.googleapis.com/v1beta`; OpenAI: `https://api.openai.com/v1` |
 
 ---
 
-## Email (SMTP) (Recommended)
+## Email (SMTP) (권장)
 
-Used for login codes and email notifications. The `email_send` built-in tool is offered when `SMTP_HOST`, `SMTP_USER`, and `SMTP_PASS` are set **and** a recipient allowlist (`SMTP_ALLOWED_DOMAINS` or `SMTP_ALLOWED_ADDRESSES`) is configured, or `EMAIL_TOOL_ENABLED=true`. Without either, any user could mail any address from this account, so the tool is not offered.
+로그인 코드와 이메일 알림에 사용됩니다. `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`가 설정되어 있고 **수신자 허용 목록(`SMTP_ALLOWED_DOMAINS` 또는 `SMTP_ALLOWED_ADDRESSES`)이 구성되어 있거나**, `EMAIL_TOOL_ENABLED=true`인 경우 `email_send` 내장 도구가 제공됩니다. 둘 다 해당하지 않으면 누구나 이 계정에서 모든 주소로 이메일을 보낼 수 있으므로 도구가 제공되지 않습니다.
 
-| Variable | Required | Default | Description |
+| 변수 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `SMTP_HOST` | Cond. | — | SMTP server hostname |
-| `SMTP_PORT` | No | `465` | SMTP port |
-| `SMTP_SSL` | No | `ssl` | TLS mode: `ssl` (port 465) / `tls` (STARTTLS, port 587) / `none` or `""` (plain, credentials sent in cleartext). Any other value is rejected rather than silently falling back to plain. |
-| `SMTP_USER` | Cond. | — | SMTP login username |
-| `SMTP_PASS` | Cond. | — | SMTP login password |
-| `SMTP_FROM` | No | *(uses `SMTP_USER`)* | Sender address shown in From header |
-| `SMTP_FROM_NAME` | No | — | Display name shown in From header |
-| `SMTP_REPLY_TO` | No | — | Reply-To address; replies go here instead of `SMTP_FROM` |
-| `SMTP_ALLOWED_DOMAINS` | No | — | Comma-separated domain allowlist (e.g. `example.com,corp.io`); blocks recipients outside listed domains |
-| `SMTP_ALLOWED_ADDRESSES` | No | — | Comma-separated exact-address allowlist; combined with `SMTP_ALLOWED_DOMAINS`. Also applies to the recipients of an organization's email channel |
-| `EMAIL_TOOL_ENABLED` | No | `false` | Offer `email_send` with no recipient allowlist, and let organizations create email channels to any address. Enable only when every user of this instance may mail any address from this account |
-| `NOTIFICATION_TOOL_ENABLED` | No | `false` | Offer the `send_notification` agent tool, which sends to an enabled [channel](/configuration/channels/overview) of an organization the calling user belongs to |
-| `SLACK_WEBHOOK_URL` | No | — | **Deprecated, removed in the next release.** Instance-wide Slack incoming-webhook URL, used by the admin `/api/notifications` endpoints and offered by `send_notification` to every user as `instance:slack`. Create a Slack webhook channel in the organization instead |
-| `LARK_WEBHOOK_URL` | No | — | **Deprecated, removed in the next release.** Instance-wide Lark (Feishu) group-bot webhook URL, same paths, offered as `instance:lark`. Create a Lark / Feishu webhook channel instead |
-| `WECOM_WEBHOOK_URL` | No | — | **Deprecated, removed in the next release.** Instance-wide WeCom group-bot webhook URL, same paths, offered as `instance:wecom`. Create a WeCom webhook channel instead |
-| `APP_NAME` | No | `FIM One` | Product name used in system emails (login codes, admin notifications) |
+| `SMTP_HOST` | 조건부 | — | SMTP 서버 호스트 이름 |
+| `SMTP_PORT` | 아니요 | `465` | SMTP 포트 |
+| `SMTP_SSL` | 아니요 | `ssl` | TLS 모드: `ssl`(포트 465) / `tls`(STARTTLS, 포트 587) / `none` 또는 `""`(일반 텍스트, 자격 증명이 암호화되지 않은 상태로 전송됨). 다른 값은 일반 텍스트로 자동 대체되지 않고 거부됩니다. |
+| `SMTP_USER` | 조건부 | — | SMTP 로그인 사용자 이름 |
+| `SMTP_PASS` | 조건부 | — | SMTP 로그인 비밀번호 |
+| `SMTP_FROM` | 아니요 | *( `SMTP_USER` 사용)* | From 헤더에 표시되는 발신자 주소 |
+| `SMTP_FROM_NAME` | 아니요 | — | From 헤더에 표시되는 이름 |
+| `SMTP_REPLY_TO` | 아니요 | — | Reply-To 주소. `SMTP_FROM` 대신 이 주소로 답장이 전송됩니다. |
+| `SMTP_ALLOWED_DOMAINS` | 아니요 | — | 쉼표로 구분된 도메인 허용 목록(예: `example.com,corp.io`). 나열된 도메인 외부의 수신자를 차단합니다. |
+| `SMTP_ALLOWED_ADDRESSES` | 아니요 | — | 쉼표로 구분된 정확한 주소 허용 목록. `SMTP_ALLOWED_DOMAINS`와 함께 적용됩니다. 조직의 이메일 채널 수신자에게도 적용됩니다. |
+| `EMAIL_TOOL_ENABLED` | 아니요 | `false` | 수신자 허용 목록 없이 `email_send`를 제공하고, 조직에서 모든 주소로 이메일 채널을 생성할 수 있도록 합니다. 이 인스턴스의 모든 사용자가 이 계정에서 모든 주소로 이메일을 보내도 되는 경우에만 활성화하세요. |
+| `NOTIFICATION_TOOL_ENABLED` | 아니요 | `false` | 호출한 사용자가 속한 조직의 활성화된 [채널](/configuration/channels/overview)로 전송하는 `send_notification` 에이전트 도구를 제공합니다. |
+| `SLACK_WEBHOOK_URL` | 아니요 | — | **지원 중단되며 다음 릴리스에서 제거됩니다.** 관리자 `/api/notifications` 엔드포인트에서 사용되고 모든 사용자에게 `instance:slack`으로 `send_notification`이 제공하는 인스턴스 전체 Slack 수신 웹훅 URL입니다. 대신 조직에서 Slack 웹훅 채널을 생성하세요. |
+| `LARK_WEBHOOK_URL` | 아니요 | — | **지원 중단되며 다음 릴리스에서 제거됩니다.** 동일한 경로에서 사용되고 `instance:lark`로 제공되는 인스턴스 전체 Lark (Feishu) 그룹 봇 웹훅 URL입니다. 대신 Lark / Feishu 웹훅 채널을 생성하세요. |
+| `WECOM_WEBHOOK_URL` | 아니요 | — | **지원 중단되며 다음 릴리스에서 제거됩니다.** 동일한 경로에서 사용되고 `instance:wecom`으로 제공되는 인스턴스 전체 WeCom 그룹 봇 웹훅 URL입니다. 대신 WeCom 웹훅 채널을 생성하세요. |
+| `APP_NAME` | 아니요 | `FIM One` | 시스템 이메일(로그인 코드, 관리자 알림)에 사용되는 제품 이름 |
 
-### Verification code limits
+### 인증 코드 제한
 
-Emailed codes (sign-in, registration, password reset) allow five tries each. These settings bound how many codes are issued and tried; `0` switches a rule off. Counting is done in the database, so the limits hold across workers and under simultaneous requests. Windows are aligned to the clock.
+이메일로 전송되는 코드(로그인, 가입, 비밀번호 재설정)는 각각 5번까지 시도할 수 있습니다. 이러한 설정은 발급 및 시도할 수 있는 코드 수를 제한하며, `0`은 해당 규칙을 비활성화합니다. 횟수는 데이터베이스에서 계산되므로 여러 워커와 동시에 발생하는 요청에서도 제한이 적용됩니다. 제한 시간 창은 시계 기준으로 정렬됩니다.
 
-| Variable | Required | Default | Description |
+| 변수 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `AUTH_CODE_SENDS_BEFORE_COOLDOWN` | No | `3` | Codes issued per address and purpose each day (UTC) before a wait applies |
-| `AUTH_CODE_SEND_COOLDOWN_MAX_MINUTES` | No | `60` | Longest wait between codes for one address and purpose. The wait starts at one minute after the codes above and doubles with each code up to this value, which also bounds the codes per address a day (about 30 with the defaults). The wait is shared by everyone requesting codes for the address. `0` switches the wait off |
-| `AUTH_CODE_SENDS_PER_IP_HOUR` | No | `30` | Anonymous requests for a code per client address per hour |
-| `AUTH_CODE_CHECKS_PER_IP_HOUR` | No | `60` | Anonymous attempts to use a code per client address per hour |
-| `AUTH_CODE_TRIES_PER_CLIENT` | No | `3` | Anonymous tries of one code from one client address, of the code's five |
+| `AUTH_CODE_SENDS_BEFORE_COOLDOWN` | 아니요 | `3` | 대기 시간이 적용되기 전까지 주소와 용도별로 하루(UTC)에 발급되는 코드 수 |
+| `AUTH_CODE_SEND_COOLDOWN_MAX_MINUTES` | 아니요 | `60` | 하나의 주소와 용도에 대해 코드를 발급하는 사이의 최대 대기 시간입니다. 대기는 위의 코드 수를 초과한 후 1분부터 시작하며, 각 코드가 발급될 때마다 두 배로 늘어나 이 값에 도달합니다. 이 값은 주소당 하루에 발급되는 코드 수(기본값 기준 약 30개)도 제한합니다. 주소에 대한 코드를 요청하는 모든 사용자에게 동일한 대기 시간이 적용됩니다. `0`은 대기를 비활성화합니다 |
+| `AUTH_CODE_SENDS_PER_IP_HOUR` | 아니요 | `30` | 클라이언트 주소별 시간당 익명 코드 요청 수 |
+| `AUTH_CODE_CHECKS_PER_IP_HOUR` | 아니요 | `60` | 클라이언트 주소별 시간당 익명 코드 사용 시도 수 |
+| `AUTH_CODE_TRIES_PER_CLIENT` | 아니요 | `3` | 하나의 클라이언트 주소에서 하나의 코드에 대해 시도할 수 있는 익명 시도 횟수(해당 코드의 5회 시도 중) |
 
-Addresses are compared without case and without a trailing dot of the domain (`name@example.com.` counts as `name@example.com`). A request over a limit is answered with HTTP 429 (`verification_rate_limited`) before the address is looked up, so the answer is the same whether or not the address has an account. A signed-in request for a reset code is counted under the account, separately from anonymous requests for the same address. The client address is the one the application server sees: behind a reverse proxy, run the server so that it trusts the proxy's forwarded address, otherwise all clients share one count.
+주소는 대소문자를 구분하지 않고 도메인의 끝에 있는 점도 제외하여 비교합니다(`name@example.com.`은 `name@example.com`으로 계산됨). 제한을 초과한 요청에는 주소를 조회하기 전에 HTTP 429(`verification_rate_limited`)가 반환되므로 해당 주소에 계정이 있는지와 관계없이 응답이 동일합니다. 로그인한 사용자가 재설정 코드를 요청하는 경우에는 동일한 주소에 대한 익명 요청과 별도로 계정 기준으로 집계됩니다. 클라이언트 주소는 애플리케이션 서버가 확인하는 주소입니다. 리버스 프록시 뒤에서 실행하는 경우 서버가 프록시의 전달된 주소를 신뢰하도록 설정해야 하며, 그렇지 않으면 모든 클라이언트가 하나의 횟수를 공유하게 됩니다.
 
-Requests for a sign-in or reset code are answered the same way whether or not the address has an account; a code is mailed only to an active account's address.
+로그인 또는 재설정 코드 요청은 해당 주소에 계정이 있는지와 관계없이 동일한 방식으로 응답되며, 활성 계정의 주소로만 코드가 전송됩니다.
 
-### Password sign-in limits
+### 비밀번호 로그인 제한
 
-| Variable | Required | Default | Description |
+| 변수 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `AUTH_LOGIN_FAILURES_PER_ACCOUNT` | No | `5` | Failed password attempts for one account within `AUTH_LOGIN_LOCK_MINUTES` before password sign-in to it is refused |
-| `AUTH_LOGIN_LOCK_MINUTES` | No | `15` | Length of the first lock (and of the counting period); each further lock in a row lasts twice as long, up to 24 hours |
-| `AUTH_LOGIN_FAILURES_PER_IP_HOUR` | No | `20` | Failed password attempts per client address and clock hour; further attempts get HTTP 429 (`too_many_login_attempts`) until the hour ends |
+| `AUTH_LOGIN_FAILURES_PER_ACCOUNT` | 아니요 | `5` | `AUTH_LOGIN_LOCK_MINUTES` 동안 한 계정에 대한 비밀번호 로그인 실패 횟수입니다. 이 횟수에 도달하면 해당 계정의 비밀번호 로그인이 거부됩니다. |
+| `AUTH_LOGIN_LOCK_MINUTES` | 아니요 | `15` | 첫 번째 잠금 기간(및 집계 기간)입니다. 연속해서 발생하는 이후 잠금은 각각 이전 잠금의 두 배만큼 지속되며, 최대 24시간입니다. |
+| `AUTH_LOGIN_FAILURES_PER_IP_HOUR` | 아니요 | `20` | 클라이언트 주소별 시간당 비밀번호 로그인 실패 횟수입니다. 시간이 끝날 때까지 이후 시도에는 HTTP 429(`too_many_login_attempts`)가 반환됩니다. |
 
-`0` switches a rule off. A locked account answers a password attempt exactly as a wrong password does; the lock is written to the server log and to the login history (`account_locked_now`, then `account_locked` for each refused attempt). A successful password or emailed-code sign-in, and any password reset (by the user, through the forgotten-password flow or by an administrator), clears the count; signing in with an emailed code is not blocked by a lock.
+`0`은 해당 규칙을 비활성화합니다. 잠긴 계정은 잘못된 비밀번호를 입력한 경우와 정확히 동일하게 비밀번호 시도에 응답합니다. 잠금 정보는 서버 로그와 로그인 기록에 기록됩니다(`account_locked_now`가 기록된 후, 거부된 각 시도마다 `account_locked`가 기록됨). 비밀번호 또는 이메일 코드로 로그인이 성공하거나, 사용자가 비밀번호 찾기 절차를 통해 비밀번호를 재설정하거나 관리자가 비밀번호를 재설정하면 실패 횟수가 초기화됩니다. 이메일 코드로 로그인하는 경우에는 잠금의 영향을 받지 않습니다.
+
+## 커넥터
+
+| 변수 | 필수 | 기본값 | 설명 |
+|---|---|---|---|
+| `CONNECTOR_RESPONSE_MAX_CHARS` | 아니요 | `50000` | 배열이 아닌 JSON 또는 일반 텍스트 커넥터 응답의 최대 문자 수 |
+| `CONNECTOR_RESPONSE_MAX_ITEMS` | 아니요 | `10` | 커넥터 응답이 JSON 배열일 때 유지할 최대 배열 항목 수 |
+| `CREDENTIAL_ENCRYPTION_KEY` | 아니요 | *(자동 생성)* | 커넥터 및 MCP 자격 증명 blob의 Fernet 키를 파생하는 데 사용되는 비밀 값입니다. 자격 증명은 저장 시 항상 암호화됩니다. 변수가 설정되지 않으면 첫 시작 시 임의의 키가 생성되어 `.env`에 기록됩니다. 다중 레플리카 배포에서는 이 키를 백업하고 명시적으로 설정하세요. 키를 변경하거나 잃어버리면 저장된 모든 자격 증명을 읽을 수 없게 됩니다. Docker 이미지에서는 생성된 키가 `.env` 대신 키 저장소(`/var/lib/fim-one/secrets`, `app_secrets` 볼륨)에 보관되며, 데이터베이스가 비어 있을 때만 생성됩니다. 데이터베이스에 데이터가 있는데 두 위치 모두에 키가 없으면 컨테이너는 시작을 거부합니다. |
+| `CONNECTOR_TOOL_MODE` | 아니요 | `progressive` | 커넥터 도구가 에이전트에 노출되는 방식입니다. `progressive`: `discover`/`execute` 하위 명령을 사용하는 단일 `ConnectorMetaTool`(커넥터당 약 30토큰)입니다. `classic`: 작업마다 하나의 도구를 사용합니다(레거시 방식, 작업당 약 250토큰). |
+| `DATABASE_TOOL_MODE` | 아니요 | `progressive` | 데이터베이스 커넥터 도구가 에이전트에 노출되는 방식입니다. `progressive`: `list_tables`/`discover`/`query` 하위 명령을 사용하는 단일 `DatabaseMetaTool`입니다. `legacy`: 데이터베이스 커넥터마다 작업별로 하나의 도구를 사용합니다(각 커넥터당 도구 3개). |
+| `DB_CONNECTOR_ALLOWED_HOSTS` | 아니요 | *(비어 있음)* | 데이터베이스 커넥터가 연결할 수 있는 내부 데이터베이스 호스트입니다. 기본적으로 데이터베이스 커넥터는 공개 주소에만 연결할 수 있습니다. 비공개, 루프백, 링크 로컬, 공유 주소 및 클라우드 메타데이터 범위는 모든 연결에서 호스트 이름이 확인되는 주소를 기준으로 거부됩니다. 배포에 필요한 내부 데이터베이스를 쉼표로 구분된 항목으로 나열하세요. 항목에는 IP 주소(`10.20.30.40`), CIDR 네트워크(`10.20.0.0/16`), 호스트 이름(`db.corp.internal`) 또는 와일드카드(`*.rds.internal`)를 사용할 수 있으며, 각 항목에 포트를 제한할 수도 있습니다(`db.corp.internal:5432`, `[fd00::5]:5432`). 애플리케이션 자체 데이터베이스와 Redis(`DATABASE_URL`, `REDIS_URL`)의 호스트는 어떤 포트에서도 허용되지 않습니다. 구문 분석할 수 없는 항목이 있으면 수정될 때까지 공개 대상까지 포함한 모든 데이터베이스 커넥터가 실패합니다. 해당 항목은 사용자에게 표시되지 않고 서버 로그에 기록됩니다. `0.0.0.0/0` 또는 `::/0`은 사용하지 마세요. 클라우드 메타데이터 주소와 모든 내부 서비스에 대한 접근을 허용하기 때문입니다. [내부 네트워크의 데이터베이스 커넥터](#database-connectors-on-internal-networks)를 참조하세요. |
+| `MCP_TOOL_MODE` | 아니요 | `progressive` | MCP 서버 도구가 에이전트에 노출되는 방식입니다. `progressive`: `discover`/`call` 하위 명령을 사용하는 단일 `MCPServerMetaTool`입니다. `legacy`: MCP 서버 작업마다 하나의 도구를 사용합니다(기존 개별 도구 방식). |
+| `SKILL_TOOL_MODE` | 아니요 | `progressive` | Skills가 에이전트에 도달하는 방식입니다. `progressive`: 시스템 프롬프트에 요약 목록을 제공하고 필요할 때 `read_skill`을 사용합니다. `inline`: 전체 Skill 콘텐츠를 시스템 프롬프트에 포함합니다. Skills 모듈이 활성화된 동안에만 적용됩니다 |
+| `CONNECTOR_DISCOVER_INDENT` | 아니요 | `2` | API 커넥터 메타 도구의 `discover` 출력에 사용할 JSON 들여쓰기입니다. 값이 낮을수록 사용하는 토큰 수가 줄어듭니다 |
+| `DATABASE_DISCOVER_INDENT` | 아니요 | `2` | 데이터베이스 메타 도구의 `discover` 출력에 사용할 JSON 들여쓰기입니다 |
+| `MCP_DISCOVER_INDENT` | 아니요 | `2` | MCP 메타 도구의 `discover` 출력에 사용할 JSON 들여쓰기입니다 |
+| `MCP_CONNECT_TIMEOUT` | 아니요 | `120` | MCP 서버가 `initialize` 핸드셰이크에 응답하고 전체 도구 목록을 반환할 때까지 각각 허용되는 시간(초)입니다. 제한을 비활성화하려면 `0`으로 설정합니다 |
+| `SKILL_STUB_DESC_LENGTH` | 아니요 | `120` | 시스템 프롬프트 스텁에 유지할 각 Skill 설명의 문자 수입니다. 잘라내기를 비활성화하려면 `0`으로 설정합니다 |
+| `COMPACT_CATALOG_DESC_LENGTH` | 아니요 | `80` | ReAct 도구 선택에 사용되는 카탈로그에서 각 도구 설명의 문자 수입니다 |
+| `COMPACT_SCHEMA_DESC_LENGTH` | 아니요 | `200` | 간결한 도구 스키마에서 각 도구 설명의 문자 수입니다 |
 
 ---
 
-## Connectors
+### 내부 네트워크의 데이터베이스 커넥터
 
-| Variable | Required | Default | Description |
-|---|---|---|---|
-| `CONNECTOR_RESPONSE_MAX_CHARS` | No | `50000` | Max characters for non-array JSON / plain-text connector responses |
-| `CONNECTOR_RESPONSE_MAX_ITEMS` | No | `10` | Max array items to keep when connector response is a JSON array |
-| `CREDENTIAL_ENCRYPTION_KEY` | No | *(auto-generated)* | Secret from which the Fernet key for connector and MCP credential blobs is derived. Credentials are always encrypted at rest: when the variable is unset, a random key is generated on first start and written to `.env`. Back it up and set it explicitly for multi-replica deployments; changing or losing it makes all stored credentials unreadable. In the Docker image the generated key is kept in the key store (`/var/lib/fim-one/secrets`, the `app_secrets` volume) instead of `.env`, it is generated only while the database is empty, and the container refuses to start when the database has data and the key is in neither place. |
-| `CONNECTOR_TOOL_MODE` | No | `progressive` | How connector tools are exposed to agents. `progressive`: single `ConnectorMetaTool` with `discover`/`execute` subcommands (~30 tokens/connector). `classic`: one tool per action (legacy, ~250 tokens/action). |
-| `DATABASE_TOOL_MODE` | No | `progressive` | How database connector tools are exposed to agents. `progressive`: single `DatabaseMetaTool` with `list_tables`/`discover`/`query` subcommands. `legacy`: one tool per action per database connector (3 tools each). |
-| `DB_CONNECTOR_ALLOWED_HOSTS` | No | *(empty)* | Internal database hosts that database connectors may connect to. By default a database connector can only reach public addresses: private, loopback, link-local, shared-address and cloud-metadata ranges are refused, judged on the address the host name resolves to, on every connection. List the internal databases your deployment needs as comma-separated entries: an IP address (`10.20.30.40`), a CIDR network (`10.20.0.0/16`), a host name (`db.corp.internal`) or a wildcard (`*.rds.internal`), each optionally limited to a port (`db.corp.internal:5432`, `[fd00::5]:5432`). The hosts of the application's own database and Redis (`DATABASE_URL`, `REDIS_URL`) are never allowed, on any port. An entry that cannot be parsed makes every database connector fail, public targets included, until it is corrected; the entry is written to the server log, not shown to users. Do not use `0.0.0.0/0` or `::/0`: they allow cloud metadata addresses and every internal service. See [Database connectors on internal networks](#database-connectors-on-internal-networks). |
-| `MCP_TOOL_MODE` | No | `progressive` | How MCP server tools are exposed to agents. `progressive`: single `MCPServerMetaTool` with `discover`/`call` subcommands. `legacy`: one tool per MCP server action (original individual tools). |
-| `SKILL_TOOL_MODE` | No | `progressive` | How Skills reach the agent. `progressive`: stub listing in the system prompt plus `read_skill` on demand. `inline`: full Skill content in the system prompt. Only applies while the Skills module is enabled |
-| `CONNECTOR_DISCOVER_INDENT` | No | `2` | JSON indent of the API connector meta-tool's `discover` output. Lower values use fewer tokens |
-| `DATABASE_DISCOVER_INDENT` | No | `2` | JSON indent of the database meta-tool's `discover` output |
-| `MCP_DISCOVER_INDENT` | No | `2` | JSON indent of the MCP meta-tool's `discover` output |
-| `SKILL_STUB_DESC_LENGTH` | No | `120` | Characters of each Skill description kept in its system-prompt stub. `0` disables truncation |
-| `COMPACT_CATALOG_DESC_LENGTH` | No | `80` | Characters of each tool description in the catalog used for ReAct tool selection |
-| `COMPACT_SCHEMA_DESC_LENGTH` | No | `200` | Characters of each tool description in compact tool schemas |
+데이터베이스 커넥터는 애플리케이션 서버에서 생성자가 입력한 호스트와 포트로 연결을 시도합니다. 커넥터가 애플리케이션 자체의 데이터베이스, 서버 네트워크의 다른 서비스 또는 클라우드 메타데이터 주소를 대상으로 지정하지 못하도록 애플리케이션이 호스트를 확인하며, 확인된 모든 주소는 공개 주소여야 합니다. 이 검사는 커넥터를 저장할 때, 연결을 테스트할 때, 그리고 연결 풀이 열릴 때마다 실행되며, 그 다음 드라이버는 확인된 주소에 연결합니다.
 
----
-
-### Database connectors on internal networks
-
-A database connector dials the host and port its creator entered, from the application server. So that a connector cannot be pointed at the application's own database, at other services on the server's network or at a cloud metadata address, the host is resolved by the application and every address it resolves to must be public. The check runs when a connector is saved, when a connection is tested and each time a connection pool is opened, and the driver then connects to the address that was checked.
-
-Private deployments usually do need internal databases. Allow them explicitly:
+프라이빗 배포에서는 일반적으로 내부 데이터베이스가 필요합니다. 다음과 같이 명시적으로 허용하세요.
 
 ```bash
 # one database
@@ -508,79 +506,80 @@ DB_CONNECTOR_ALLOWED_HOSTS=10.20.30.40:5432
 DB_CONNECTOR_ALLOWED_HOSTS=10.20.0.0/16,erp-db.corp.internal:3306
 ```
 
-- An address or network entry allows a target when all the internal addresses it resolves to fall inside the entry.
-- A host-name entry allows that name as it is typed in the connector, whatever it resolves to. `*.suffix` matches any name ending in `.suffix`.
-- A `:port` suffix limits the entry to that port.
-- The rule applies to every user, administrators included: the allow-list is the one place where internal reach is granted.
-- The hosts of `DATABASE_URL` and of `REDIS_URL` (also a `?host=` parameter and each host of a multi-host URL) are refused on every port, even when an entry covers them. They are compared by the addresses they resolve to; if one of them cannot be resolved, every database connector is refused and the server log names the host.
-- One entry that cannot be parsed refuses every database connector, public targets included, until it is corrected. Users are told that the setting is invalid; the entry itself is written to the server log.
-- List the networks and hosts your databases are on. An entry such as `0.0.0.0/0` or `::/0` allows every internal address, cloud metadata addresses included, and turns the check off.
+- 주소 또는 네트워크 항목은 해당 항목으로 확인되는 모든 내부 주소가 항목의 범위에 포함될 때 대상에 대한 연결을 허용합니다.
+- 호스트 이름 항목은 커넥터에 입력된 이름이 무엇으로 확인되는지와 관계없이 해당 이름을 허용합니다. `*.suffix`는 `.suffix`로 끝나는 모든 이름과 일치합니다.
+- `:port` 접미사는 항목을 해당 포트로 제한합니다.
+- 이 규칙은 관리자를 포함한 모든 사용자에게 적용됩니다. 허용 목록은 내부 연결이 허용되는 유일한 곳입니다.
+- `DATABASE_URL`의 호스트와 `REDIS_URL`의 호스트(`?host=` 매개변수 및 다중 호스트 URL의 각 호스트 포함)는 항목이 해당 호스트를 포함하더라도 모든 포트에서 거부됩니다. 호스트는 확인된 주소를 기준으로 비교되며, 호스트 중 하나라도 확인할 수 없으면 모든 데이터베이스 커넥터가 거부되고 서버 로그에 해당 호스트가 기록됩니다.
+- 구문 분석할 수 없는 항목이 하나라도 있으면 공개 대상까지 포함한 모든 데이터베이스 커넥터가 해당 항목이 수정될 때까지 거부됩니다. 사용자에게 설정이 유효하지 않다는 메시지가 표시되며, 해당 항목 자체는 서버 로그에 기록됩니다.
+- 데이터베이스가 위치한 네트워크와 호스트를 나열하세요. `0.0.0.0/0` 또는 `::/0`과 같은 항목은 클라우드 메타데이터 주소를 포함한 모든 내부 주소를 허용하며, 검사를 해제합니다.
 
-After an upgrade, existing connectors that point at internal hosts answer "This database host is on an internal network" until the host is added here and the application restarted. The host field itself takes a bare host name or IP address: no `user:password@`, port, path or list of hosts.
+업그레이드 후 내부 호스트를 대상으로 하는 기존 커넥터는 호스트가 여기에 추가되고 애플리케이션이 다시 시작될 때까지 "이 데이터베이스 호스트는 내부 네트워크에 있습니다"라고 응답합니다. 호스트 필드에는 호스트 이름 또는 IP 주소만 입력할 수 있습니다. `user:password@`, 포트, 경로 또는 호스트 목록은 사용할 수 없습니다.
 
-## Platform
+## 플랫폼
 
-| Variable | Required | Default | Description |
+| 변수 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `DATABASE_URL` | No | `sqlite+aiosqlite:///./data/fim_one.db` | Database connection string. **SQLite** (zero-config): `sqlite+aiosqlite:///./data/fim_one.db`. **PostgreSQL** (production): `postgresql+asyncpg://user:pass@localhost:5432/fim_one`. Docker Compose auto-sets PostgreSQL. |
-| `SQLITE_POOL_SIZE` | No | `10` | Connection pool size when `DATABASE_URL` is SQLite |
-| `SQLITE_MAX_OVERFLOW` | No | `5` | Extra connections allowed beyond the SQLite pool size |
-| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | No | `fim` / `fim` / `fim_one` | Docker Compose only: credentials of the bundled PostgreSQL service; the compose `DATABASE_URL` is derived from them. Change the password before exposing the database port |
-| `JWT_SECRET_KEY` | No | `CHANGE_ME` | Secret key for JWT token signing. Placeholder value `CHANGE_ME` (or any legacy default) triggers auto-generation of a secure 256-bit random key on first start, which is written back to `.env`. Set explicitly in production to keep tokens valid across restarts and replicas. In the Docker image the same rules apply as for `CREDENTIAL_ENCRYPTION_KEY`. |
-| `FIM_ALLOW_NEW_KEYS` | No | *(not set)* | Docker image only. `true` lets the container generate missing keys although the database already has data. What was encrypted with the previous `CREDENTIAL_ENCRYPTION_KEY` stays unreadable. Set it once, then remove it |
-| `FIM_ALLOW_UNMOUNTED_KEY_STORE` | No | *(not set)* | Docker image only. Missing keys are generated only into a key store on a mount of its own (`/var/lib/fim-one/secrets`, the `app_secrets` volume, or a persistent volume mounted at a directory above it; a tmpfs does not count); without one, the container refuses to start rather than keep keys that the next recreate deletes. `true` generates them into the container anyway. Prefer mounting the volume or setting the keys in `.env` |
-| `FIM_SECRETS_DIR` | No | `/var/lib/fim-one/secrets` | Docker image only. The key store: a directory of root's that the application's user cannot read. Mount a volume on it. Refused when it is at or under `data/` or the uploads directory (by real path), or when a directory between its mount and it is not root's or is writable by group or others |
-| `FIM_BCRYPT_COST` | No | `12` | bcrypt work factor for password hashing, clamped to 4-31. Default 12 costs roughly 200ms per hash on modern CPUs; lower it on weak hardware, raise it for security-hardened deployments. |
-| `CORS_ORIGINS` | No | — | Comma-separated list of extra allowed CORS origins beyond the default localhost entries. Required when the frontend runs on a non-localhost domain (e.g. `https://app.example.com`). |
-| `IP_RULES_ENFORCED` | No | `true` | Apply the IP rules under admin Security to API requests. A deny rule blocks matching clients; any active allow rule blocks every client that matches none. Set `false` to recover from a rule that locks administrators out, without deleting rules |
-| `FORWARDED_ALLOW_IPS` | No | `127.0.0.1` | Read by uvicorn: proxy addresses or CIDRs whose `X-Forwarded-For` is trusted. Behind a reverse proxy that reaches the container over a Docker network, add that network (e.g. `127.0.0.1,172.16.0.0/12`); otherwise every request appears to come from the proxy, IP rules match the proxy, and login history records it |
-| `UPLOADS_DIR` | No | `./uploads` | Directory for uploaded files |
-| `EXPORT_FONT_DIR` | No | *(auto-detected)* | Directory holding `NotoSansSC-Regular.ttf` / `NotoSansSC-Bold.ttf` for PDF export. Fetch with `python scripts/fetch_export_fonts.py`; Docker images already bundle it. Without an embeddable TrueType CJK font, PDF export falls back to a non-embedded CID font with degraded spacing and no bold. |
-| `MAX_UPLOAD_SIZE_MB` | No | `50` | Max file upload size in megabytes (backend enforcement) |
-| `NEXT_PUBLIC_MAX_UPLOAD_SIZE_MB` | No | `50` | Max file upload size shown in frontend UI. **Build-time variable** — must match `MAX_UPLOAD_SIZE_MB`. |
-| `MARKITDOWN_MAX_DOWNLOAD_BYTES` | No | `52428800` | Largest document, in bytes, the `convert_to_markdown` tool downloads from a URL. Larger responses are refused, and a download that has not finished after 60 seconds is stopped. |
-| `MARKITDOWN_MAX_UNPACKED_BYTES` | No | `268435456` | Largest total uncompressed size, in bytes, of a ZIP-based document (`.zip`, Word, Excel, PowerPoint, EPUB) that is converted to Markdown, counted over every member of every nested archive. Applies to `convert_to_markdown`, knowledge-base ingestion and upload previews; a larger document is refused before it is unpacked. |
-| `MARKITDOWN_MAX_ARCHIVE_MEMBERS` | No | `5000` | Most files a ZIP-based document may hold, nested archives included. |
-| `MARKITDOWN_MAX_ARCHIVE_DEPTH` | No | `3` | How deep archives inside a ZIP-based document may be nested; the outer archive counts as 1. |
-| `SSRF_ALLOW_FAKE_IP_RANGE` | No | `false` | Outbound requests made for users (web fetch, HTTP request, connectors, URL import, database connectors) refuse internal addresses. `198.18.0.0/15` counts as internal. Set to `true` only on a machine whose DNS proxy (Surge, Clash and similar "fake-IP" modes) resolves public host names into that range; it opens that range and nothing else. |
-| `ALLOW_STDIO_MCP` | No | `false` | Allow stdio MCP servers. A stdio server is a command run inside the application container: with `true`, **system administrators can run arbitrary commands there**. Only administrators can create, edit, copy or publish a stdio server, and one whose owner is not an active administrator is never started, not even by "Test connection"; other users can use a stdio server an administrator shared |
-| `ALLOWED_STDIO_COMMANDS` | No | `npx,uvx,node,python,python3,deno,bun` | Base names an administrator may use as a stdio server's command. A guard against typos, **not a security boundary**: `python -c`, `node -e` and `npx <any package>` run arbitrary code. Only effective when `ALLOW_STDIO_MCP=true` |
-| `LOG_LEVEL` | No | `INFO` | Logging level: `DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL` |
-| `REDIS_URL` | No | — | Redis connection URL for cross-worker interrupt relay. **Required when `WORKERS>1`** — without it, mid-stream interrupt/inject requests may hit a different worker and silently fail. Auto-configured by Docker Compose. |
-| `WORKERS` | No | `1` | Uvicorn worker processes. `1` is safe and needs no external services. For production multi-worker, use PostgreSQL (SQLite is single-writer). SQLite works for local dev under light load. Auth, OAuth, and file operations are fully multi-worker safe (JWT-based). Docker Compose auto-configures both PostgreSQL and Redis. |
+| `DATABASE_URL` | 아니요 | `sqlite+aiosqlite:///./data/fim_one.db` | 데이터베이스 연결 문자열입니다. **SQLite**(구성 불필요): `sqlite+aiosqlite:///./data/fim_one.db`. **PostgreSQL**(프로덕션): `postgresql+asyncpg://user:pass@localhost:5432/fim_one`. Docker Compose가 PostgreSQL을 자동으로 설정합니다. |
+| `SQLITE_POOL_SIZE` | 아니요 | `10` | `DATABASE_URL`이 SQLite일 때의 연결 풀 크기 |
+| `SQLITE_MAX_OVERFLOW` | 아니요 | `5` | SQLite 풀 크기를 초과하여 허용되는 추가 연결 수 |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | 아니요 | `fim` / `fim` / `fim_one` | Docker Compose 전용: 번들로 제공되는 PostgreSQL 서비스의 자격 증명입니다. compose의 `DATABASE_URL`은 이 값에서 파생됩니다. 데이터베이스 포트를 외부에 노출하기 전에 비밀번호를 변경하세요. |
+| `JWT_SECRET_KEY` | 아니요 | `CHANGE_ME` | JWT 토큰 서명에 사용하는 비밀 키입니다. 자리 표시자 값 `CHANGE_ME`(또는 기존 기본값)를 사용하면 첫 시작 시 안전한 256비트 무작위 키가 자동으로 생성되고 `.env`에 다시 기록됩니다. 재시작 및 복제본 간에 토큰을 유효하게 유지하려면 프로덕션에서 명시적으로 설정하세요. Docker 이미지에서는 `CREDENTIAL_ENCRYPTION_KEY`와 동일한 규칙이 적용됩니다. |
+| `FIM_SETUP_TOKEN` | 첫 번째 관리자가 생성될 때까지 예 | — | 첫 번째 관리자를 생성하기 위해 설정 페이지에 입력하는 비밀 토큰입니다. 긴 무작위 값을 사용하세요. 회원가입 및 provider 로그인으로는 해당 계정을 생성할 수 없습니다. 관리자가 생성된 후에는 이 토큰이 사용되지 않습니다. |
+| `FIM_ALLOW_NEW_KEYS` | 아니요 | *(설정되지 않음)* | Docker 이미지 전용입니다. `true`로 설정하면 데이터베이스에 이미 데이터가 있더라도 컨테이너가 누락된 키를 생성할 수 있습니다. 이전 `CREDENTIAL_ENCRYPTION_KEY`로 암호화된 데이터는 읽을 수 없는 상태로 유지됩니다. 한 번 설정한 후 제거하세요. |
+| `FIM_ALLOW_UNMOUNTED_KEY_STORE` | 아니요 | *(설정되지 않음)* | Docker 이미지 전용입니다. 누락된 키는 자체 마운트된 키 저장소(`/var/lib/fim-one/secrets`, `app_secrets` 볼륨 또는 그 상위 디렉터리에 마운트된 영구 볼륨)에만 생성됩니다. tmpfs는 해당하지 않습니다. 이러한 저장소가 없으면 다음 재생성 시 삭제될 키를 보존하지 않도록 컨테이너가 시작을 거부합니다. `true`로 설정하면 컨테이너 내부에 키를 생성합니다. 볼륨을 마운트하거나 `.env`에 키를 설정하는 방법을 권장합니다. |
+| `FIM_SECRETS_DIR` | 아니요 | `/var/lib/fim-one/secrets` | Docker 이미지 전용입니다. 키 저장소이며, 애플리케이션 사용자가 읽을 수 없는 root 소유 디렉터리입니다. 이 디렉터리에 볼륨을 마운트하세요. 실제 경로 기준으로 `data/` 또는 uploads 디렉터리 내부나 그 하위에 있거나, 마운트 지점과 해당 디렉터리 사이의 디렉터리가 root 소유가 아니거나 그룹 또는 다른 사용자가 쓸 수 있는 경우에는 거부됩니다. |
+| `FIM_BCRYPT_COST` | 아니요 | `12` | 비밀번호 해싱에 사용하는 bcrypt 작업 계수이며 4~31로 제한됩니다. 기본값 12는 최신 CPU에서 해시당 약 200ms가 소요됩니다. 성능이 낮은 하드웨어에서는 값을 낮추고, 보안이 강화된 배포 환경에서는 높이세요. |
+| `CORS_ORIGINS` | 아니요 | — | 기본 localhost 항목에 추가할 CORS 허용 origin의 쉼표로 구분된 목록입니다. 프런트엔드가 localhost가 아닌 도메인(예: `https://app.example.com`)에서 실행되는 경우 필요합니다. |
+| `IP_RULES_ENFORCED` | 아니요 | `true` | 관리자 Security 아래의 IP 규칙을 API 요청에 적용합니다. deny 규칙은 일치하는 클라이언트를 차단하고, 활성 allow 규칙이 하나라도 있으면 어떤 규칙에도 일치하지 않는 모든 클라이언트를 차단합니다. 관리자가 잠기는 규칙에서 복구하려면 규칙을 삭제하지 않고 `false`로 설정하세요. |
+| `FORWARDED_ALLOW_IPS` | 아니요 | `127.0.0.1` | uvicorn이 읽는 값으로, `X-Forwarded-For`를 신뢰할 프록시 주소 또는 CIDR입니다. Docker 네트워크를 통해 컨테이너에 연결되는 reverse proxy 뒤에서 실행하는 경우 해당 네트워크를 추가하세요(예: `127.0.0.1,172.16.0.0/12`). 그렇지 않으면 모든 요청이 프록시에서 온 것으로 표시되고, IP 규칙이 프록시에 적용되며, 로그인 기록에도 프록시가 기록됩니다. |
+| `UPLOADS_DIR` | 아니요 | `./uploads` | 업로드된 파일을 저장하는 디렉터리 |
+| `EXPORT_FONT_DIR` | 아니요 | *(자동 감지)* | PDF export에 사용할 `NotoSansSC-Regular.ttf` / `NotoSansSC-Bold.ttf`를 포함하는 디렉터리입니다. `python scripts/fetch_export_fonts.py`로 가져올 수 있으며, Docker 이미지에는 이미 포함되어 있습니다. 삽입 가능한 TrueType CJK 글꼴이 없으면 PDF export가 삽입되지 않는 CID 글꼴로 대체되어 자간이 저하되고 굵은 글꼴을 사용할 수 없습니다. |
+| `MAX_UPLOAD_SIZE_MB` | 아니요 | `50` | 업로드할 수 있는 파일의 최대 크기(MB)입니다(backend에서 적용). |
+| `NEXT_PUBLIC_MAX_UPLOAD_SIZE_MB` | 아니요 | `50` | frontend UI에 표시되는 파일의 최대 업로드 크기입니다. **빌드 시간 변수**이며 `MAX_UPLOAD_SIZE_MB`와 일치해야 합니다. |
+| `MARKITDOWN_MAX_DOWNLOAD_BYTES` | 아니요 | `52428800` | `convert_to_markdown` 도구가 URL에서 다운로드하는 문서의 최대 크기(바이트)입니다. 더 큰 응답은 거부되며, 60초 후에도 완료되지 않은 다운로드는 중지됩니다. |
+| `MARKITDOWN_MAX_UNPACKED_BYTES` | 아니요 | `268435456` | Markdown으로 변환되는 ZIP 기반 문서(`.zip`, Word, Excel, PowerPoint, EPUB)의 압축 해제 후 총 최대 크기(바이트)입니다. 중첩된 모든 아카이브의 모든 항목을 합산합니다. `convert_to_markdown`, knowledge-base 수집 및 업로드 미리보기에 적용되며, 더 큰 문서는 압축 해제 전에 거부됩니다. |
+| `MARKITDOWN_MAX_ARCHIVE_MEMBERS` | 아니요 | `5000` | 중첩된 아카이브를 포함하여 ZIP 기반 문서에 포함할 수 있는 최대 파일 수입니다. |
+| `MARKITDOWN_MAX_ARCHIVE_DEPTH` | 아니요 | `3` | ZIP 기반 문서 내부에서 아카이브를 중첩할 수 있는 최대 깊이입니다. 외부 아카이브의 깊이는 1로 계산됩니다. |
+| `SSRF_ALLOW_FAKE_IP_RANGE` | 아니요 | `false` | 사용자 대신 수행되는 outbound 요청(web fetch, HTTP request, connectors, URL import, database connectors)은 내부 주소를 거부합니다. `198.18.0.0/15`는 내부 주소로 간주됩니다. DNS proxy(Surge, Clash 및 이와 유사한 "fake-IP" 모드)가 public host name을 해당 범위로 확인하는 시스템에서만 `true`로 설정하세요. 이 경우 해당 범위만 허용되며 다른 범위는 허용되지 않습니다. |
+| `ALLOW_STDIO_MCP` | 아니요 | `false` | stdio MCP 서버를 허용합니다. stdio 서버는 애플리케이션 컨테이너 내부에서 실행되는 명령입니다. `true`로 설정하면 **system administrators가 해당 컨테이너에서 임의의 명령을 실행할 수 있습니다**. 관리자만 stdio 서버를 생성, 편집, 복사 또는 게시할 수 있으며, 소유자가 활성 관리자가 아닌 서버는 "Test connection"으로도 절대 시작되지 않습니다. 다른 사용자는 관리자가 공유한 stdio 서버를 사용할 수 있습니다. |
+| `ALLOWED_STDIO_COMMANDS` | 아니요 | `npx,uvx,node,python,python3,deno,bun` | 관리자가 stdio 서버의 명령으로 사용할 수 있는 기본 이름입니다. 오타를 방지하기 위한 장치일 뿐이며 **보안 경계가 아닙니다**. `python -c`, `node -e`, `npx <any package>`는 임의의 코드를 실행합니다. `ALLOW_STDIO_MCP=true`일 때만 적용됩니다. |
+| `LOG_LEVEL` | 아니요 | `INFO` | 로깅 수준: `DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL` |
+| `REDIS_URL` | 아니요 | — | worker 간 interrupt relay에 사용하는 Redis 연결 URL입니다. **`WORKERS>1`인 경우 필수입니다**. 이 값이 없으면 mid-stream interrupt/inject 요청이 다른 worker로 전달되어 자동으로 실패할 수 있습니다. Docker Compose가 자동으로 구성합니다. |
+| `WORKERS` | 아니요 | `1` | Uvicorn worker 프로세스 수입니다. `1`은 안전하며 외부 서비스가 필요하지 않습니다. 프로덕션에서 여러 worker를 사용하려면 PostgreSQL을 사용하세요(SQLite는 단일 writer만 지원). SQLite는 부하가 적은 로컬 개발 환경에서 사용할 수 있습니다. Auth, OAuth 및 파일 작업은 완전히 multi-worker를 지원합니다(JWT 기반). Docker Compose가 PostgreSQL과 Redis를 모두 자동으로 구성합니다. |
 
 <Warning>
-**Multi-worker checklist** (`WORKERS>1`):
-- **Stop (abort streaming)** — always works, no extra config needed (signal travels on the same TCP connection).
-- **Inject (mid-stream follow-up)** — **requires `REDIS_URL`**. Without Redis, the inject request may land on a different worker that has no knowledge of the running execution, causing it to silently fail.
-- **Production**: use PostgreSQL (`DATABASE_URL`). SQLite's single-writer lock can cause contention under concurrent writes.
-- **Local dev**: SQLite + multi-worker is fine for light usage; just add `REDIS_URL` if you use the inject feature.
+**Multi-worker 체크리스트** (`WORKERS>1`):
+- **Stop(스트리밍 중단)** — 항상 작동하며 추가 구성이 필요하지 않습니다(신호가 동일한 TCP 연결을 통해 전달됩니다).
+- **Inject(mid-stream 후속 요청)** — **`REDIS_URL`이 필요합니다**. Redis가 없으면 inject 요청이 실행 중인 작업을 인식하지 못하는 다른 worker에 도달할 수 있으며, 이 경우 자동으로 실패합니다.
+- **프로덕션**: PostgreSQL(`DATABASE_URL`)을 사용하세요. SQLite의 단일 writer 잠금은 동시 쓰기 중 경합을 일으킬 수 있습니다.
+- **로컬 개발**: 가벼운 사용 환경에서는 SQLite + multi-worker를 사용할 수 있습니다. inject 기능을 사용하는 경우 `REDIS_URL`만 추가하세요.
 </Warning>
 
 ---
 
-## Workflow Human Intervention Steps
+## 워크플로 인간 개입 단계
 
-A Human Intervention (approval) step stops the run until someone decides. The run is stored as `waiting` and continued when the approval is decided, also after a restart and with several server processes. The step is off unless you enable it.
+인간 개입(승인) 단계는 누군가 결정할 때까지 실행을 중지합니다. 실행은 `waiting` 상태로 저장되며, 승인이 결정되면 서버를 다시 시작한 후에도, 여러 서버 프로세스가 실행 중인 경우에도 계속됩니다. 이 단계는 활성화하지 않으면 기본적으로 꺼져 있습니다.
 
-| Variable | Required | Default | Description |
+| 변수 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `WORKFLOW_HUMAN_INTERVENTION_ENABLED` | No | `false` | Accept Human Intervention steps in workflows. While `false`, the editor does not offer the step, saving or importing a workflow that contains one is refused with `human_intervention_disabled` naming the steps, and a workflow that already contains one still opens for editing but is refused at run start |
+| `WORKFLOW_HUMAN_INTERVENTION_ENABLED` | 아니요 | `false` | 워크플로에서 인간 개입 단계를 허용합니다. `false`인 동안에는 편집기에 해당 단계가 표시되지 않으며, 해당 단계를 포함하는 워크플로를 저장하거나 가져올 수 없습니다. 이 경우 단계 이름이 포함된 `human_intervention_disabled` 오류가 반환됩니다. 이미 해당 단계를 포함하는 워크플로는 편집을 위해 계속 열 수 있지만, 실행 시작 시 거부됩니다. |
 
-## Workflow Run Recovery
+## 워크플로 실행 복구
 
-Every server process stamps the runs it is executing. A run still `running` whose stamp is stale was being executed by a process that no longer exists: it is closed as failed, its open approval requests are closed and its working directory is removed. The same sweep, which also runs at startup, continues waiting runs whose approval was decided or expired while no process was listening.
+각 서버 프로세스는 자신이 실행 중인 실행에 타임스탬프를 기록합니다. 여전히 `running` 상태이지만 타임스탬프가 오래된 실행은 더 이상 존재하지 않는 프로세스가 실행 중이었던 것으로 간주됩니다. 이러한 실행은 실패로 종료되고, 열려 있는 승인 요청은 닫히며 작업 디렉터리는 제거됩니다. 시작 시에도 실행되는 동일한 정리 작업은 프로세스가 대기하지 않는 동안 승인이 결정되었거나 만료된 대기 실행도 계속 진행합니다.
 
-| Variable | Required | Default | Description |
+| 변수 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `WORKFLOW_RUN_HEARTBEAT_SECONDS` | No | `10` | How often a process stamps the runs it is executing, from a thread of its own and by the database's clock. A run cancelled from another process starts no further step; a step already in progress is stopped on this pass at the latest |
-| `WORKFLOW_RUN_STALE_SECONDS` | No | `90` | A `running` run with no stamp for this long is taken for dead and closed as failed. Never less than three heartbeats. A blocked event loop does not stop the stamping; a process that cannot reach the database for this long loses its runs. On PostgreSQL a run whose record is locked by a write still in progress is left for the next pass: whoever is writing it is alive |
-| `WORKFLOW_RUN_SWEEP_SECONDS` | No | `30` | How often the recovery sweep runs after the one at startup |
-| `SANDBOX_ORPHAN_MAX_AGE_HOURS` | No | `24` | A run working directory under `data/sandbox` that belongs to no workflow run record (a single-step test, a delegated agent, an evaluation run) is removed once nothing in it has changed for this many hours. Directories of workflow runs are removed when the run has ended |
-| `WORKFLOW_RUN_LEGACY_GRACE_SECONDS` | No | `1800` | Runs that were `running` before the first start of a version with heartbeats carry no mark. They are left alone for this long after a process of the new version first finds them (an old process may still be executing them during a rolling deployment; restarts do not restart the wait), then closed as failed |
-| `WORKFLOW_MAX_WAITING_RUNS_PER_USER` | No | `20` | How many runs of one user may wait for a decision at the same time. At the limit, a workflow with a step that waits is refused before it starts with `workflow_waiting_limit_reached`. `0` removes the limit |
-| `WORKFLOW_SUSPEND_STATE_MAX_BYTES` | No | `5242880` | The most a waiting run may keep to go on later (its variables and step outputs, stored encrypted with the credential key). A run that would exceed it fails at the step with `workflow_suspend_state_too_large` |
-| `WORKFLOW_RESUME_SLOT_WAIT_SECONDS` | No | `3600` | How long a run continued after its approval may queue for one of its user's concurrent-run slots. It queues ahead of that user's new runs; after this long without a slot it fails with `workflow_resume_slot_timeout` |
+| `WORKFLOW_RUN_HEARTBEAT_SECONDS` | 아니요 | `10` | 프로세스가 자체 스레드와 데이터베이스 시계를 사용해 실행 중인 실행에 타임스탬프를 기록하는 주기입니다. 다른 프로세스에서 실행이 취소되면 더 이상 다음 단계를 시작하지 않으며, 이미 진행 중인 단계는 늦어도 이번 검사에서 중지됩니다 |
+| `WORKFLOW_RUN_STALE_SECONDS` | 아니요 | `90` | 이 시간 동안 타임스탬프가 없는 `running` 실행은 종료된 것으로 간주되어 실패로 종료됩니다. 하트비트 세 번보다 짧을 수 없습니다. 이벤트 루프가 차단되어도 타임스탬프 기록은 중단되지 않지만, 이 시간 동안 데이터베이스에 연결할 수 없는 프로세스는 해당 실행을 잃게 됩니다. PostgreSQL에서는 아직 진행 중인 쓰기 작업에 의해 레코드가 잠긴 실행을 다음 검사까지 그대로 둡니다. 해당 레코드를 쓰고 있는 프로세스가 실행 중인 상태이기 때문입니다 |
+| `WORKFLOW_RUN_SWEEP_SECONDS` | 아니요 | `30` | 시작 시 수행되는 정리 작업 이후 복구 정리 작업이 실행되는 주기입니다 |
+| `SANDBOX_ORPHAN_MAX_AGE_HOURS` | 아니요 | `24` | 어떤 워크플로 실행 레코드에도 속하지 않는 `data/sandbox` 아래의 실행 작업 디렉터리(단일 단계 테스트, 위임된 에이전트, 평가 실행)는 이 시간 동안 내부의 어떤 항목도 변경되지 않으면 제거됩니다. 워크플로 실행의 디렉터리는 실행이 종료되면 제거됩니다 |
+| `WORKFLOW_RUN_LEGACY_GRACE_SECONDS` | 아니요 | `1800` | 하트비트를 지원하는 버전이 처음 시작되기 전에 `running` 상태였던 실행에는 표시가 없습니다. 새 버전의 프로세스가 이러한 실행을 처음 발견한 후 이 시간 동안은 그대로 둡니다(롤링 배포 중에는 이전 프로세스가 계속 실행 중일 수 있으며, 재시작해도 대기 시간이 초기화되지 않습니다). 이후 실패로 종료됩니다 |
+| `WORKFLOW_MAX_WAITING_RUNS_PER_USER` | 아니요 | `20` | 한 사용자가 동시에 결정 대기 상태로 둘 수 있는 실행의 수입니다. 한도에 도달하면 대기하는 단계가 있는 워크플로는 시작 전에 `workflow_waiting_limit_reached` 오류와 함께 거부됩니다. `0`으로 설정하면 한도가 제거됩니다 |
+| `WORKFLOW_SUSPEND_STATE_MAX_BYTES` | 아니요 | `5242880` | 대기 중인 실행이 나중에 계속 진행하기 위해 보관할 수 있는 최대 데이터 크기입니다(자격 증명 키로 암호화된 변수와 단계 출력). 이 크기를 초과할 실행은 해당 단계에서 `workflow_suspend_state_too_large` 오류와 함께 실패합니다 |
+| `WORKFLOW_RESUME_SLOT_WAIT_SECONDS` | 아니요 | `3600` | 승인 후 계속 진행하는 실행이 사용자의 동시 실행 슬롯 중 하나를 기다리며 대기할 수 있는 시간입니다. 이 실행은 해당 사용자의 새 실행보다 먼저 대기열에 들어가며, 이 시간 동안 슬롯을 확보하지 못하면 `workflow_resume_slot_timeout` 오류와 함께 실패합니다 |
 
 ## 워크플로우 실행 보관
 
@@ -592,48 +591,48 @@ Every server process stamps the runs it is executing. A run still `running` whos
 | `WORKFLOW_RUN_MAX_PER_WORKFLOW` | 아니요 | `100` | 워크플로우당 최대 이 개수의 실행 유지(가장 오래된 것부터 삭제) |
 | `WORKFLOW_RUN_CLEANUP_INTERVAL_HOURS` | 아니요 | `24` | 백그라운드 정리 작업 실행 빈도(시간 단위) |
 
-## Audit Record Retention
+## 감사 기록 보존
 
-A daily background sweep removes audit records older than their retention period, in small batches. Every sweep leaves one `audit.retention_sweep` entry in the audit log with the number of rows removed from each table. With several replicas, one of them sweeps: on PostgreSQL they agree through a session-level advisory lock, so `DATABASE_URL` must reach the database directly or through a pooler in session mode. Behind a pooler in transaction mode (PgBouncer's `pool_mode = transaction`, a Supabase or Neon pooled port) the lock is taken and released on different server sessions; the sweeper then logs a warning and closes the connection. The usage ledger is never swept. The first sweep runs within ten minutes of the first start on a version that has it: set a variable to `0` beforehand to keep older records.
+매일 실행되는 백그라운드 정리 작업은 보존 기간이 지난 감사 기록을 소규모 배치로 삭제합니다. 각 정리 작업은 각 테이블에서 삭제된 행 수와 함께 감사 로그에 `audit.retention_sweep` 항목을 하나 남깁니다. 복제본이 여러 개 있는 경우 그중 하나가 정리 작업을 수행합니다. PostgreSQL에서는 세션 수준 advisory lock을 통해 정리 작업 간 조정이 이루어지므로 `DATABASE_URL`은 데이터베이스에 직접 연결하거나 세션 모드의 풀러를 통해 연결해야 합니다. 트랜잭션 모드의 풀러(PgBouncer의 `pool_mode = transaction`, Supabase 또는 Neon의 풀링 포트) 뒤에서는 서로 다른 서버 세션에서 잠금이 획득되고 해제됩니다. 이 경우 정리 작업은 경고를 기록한 후 연결을 종료합니다. 사용량 원장은 정리 작업의 대상이 되지 않습니다. 이 기능이 포함된 버전으로 처음 시작한 후 10분 이내에 첫 정리 작업이 실행됩니다. 이전 기록을 유지하려면 그 전에 변수를 `0`으로 설정하세요.
 
-| Variable | Required | Default | Description |
+| 변수 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `AUDIT_RETENTION_DAYS` | No | `365` | How long the audit log, the sign-in history and organizations' review trails are kept. A value from 1 to 179 is raised to `180`. At the same age the arguments stored with a decided approval request are cleared; the request and its decision stay. `0` keeps everything for ever |
-| `CALL_LOG_RETENTION_DAYS` | No | `180` | How long the records of calls to connectors, databases and MCP servers are kept. `0` keeps them for ever |
+| `AUDIT_RETENTION_DAYS` | 아니요 | `365` | 감사 로그, 로그인 기록 및 조직의 검토 추적 기록을 보관하는 기간입니다. 1~179 사이의 값은 `180`으로 상향 조정됩니다. 같은 기간이 지나면 결정이 내려진 승인 요청과 함께 저장된 인수도 삭제되지만, 요청과 결정 내용은 유지됩니다. `0`으로 설정하면 모든 기록을 영구적으로 보관합니다 |
+| `CALL_LOG_RETENTION_DAYS` | 아니요 | `180` | 커넥터, 데이터베이스 및 MCP 서버에 대한 호출 기록을 보관하는 기간입니다. `0`으로 설정하면 모든 기록을 영구적으로 보관합니다 |
 
-### Channel Confirmation Request Expiry
+### 채널 확인 요청 만료
 
-Background sweeper that marks pending approval requests (chat confirmations, workflow approvals, Approval Playground cards) as expired once their own deadline has passed, so a click days later on a forgotten card doesn't flip agent state that has already been torn down. The TTL applies only to requests recorded before the deadline column existed.
+보류 중인 승인 요청(채팅 확인, 워크플로 승인, Approval Playground 카드)을 자체 기한이 지난 후 만료된 것으로 표시하는 백그라운드 스위퍼입니다. 이를 통해 며칠 후 잊힌 카드를 클릭하더라도 이미 해제된 에이전트 상태가 변경되지 않도록 합니다. TTL은 기한 열이 추가되기 전에 기록된 요청에만 적용됩니다.
 
-| Variable | Required | Default | Description |
+| 변수 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `CHANNEL_CONFIRMATION_TTL_MINUTES` | No | `1440` | Pending confirmations with no recorded deadline older than this are auto-expired (default: 24 hours) |
-| `CHANNEL_CONFIRMATION_SWEEP_INTERVAL_SECONDS` | No | `600` | How often the expiry sweeper runs (default: every 10 minutes) |
+| `CHANNEL_CONFIRMATION_TTL_MINUTES` | 아니요 | `1440` | 기록된 기한이 없는 보류 중인 확인 요청 중 이 시간보다 오래된 요청을 자동으로 만료 처리합니다(기본값: 24시간). |
+| `CHANNEL_CONFIRMATION_SWEEP_INTERVAL_SECONDS` | 아니요 | `600` | 만료 스위퍼가 실행되는 간격입니다(기본값: 10분마다). |
 
 ---
 
-## OAuth (Optional)
+## OAuth (선택 사항)
 
-When both `CLIENT_ID` and `CLIENT_SECRET` are set for a provider, the login page automatically shows the corresponding OAuth button.
+제공업체에 `CLIENT_ID`와 `CLIENT_SECRET`이 모두 설정되어 있으면 로그인 페이지에 해당 OAuth 버튼이 자동으로 표시됩니다.
 
-| Variable | Required | Default | Description |
+| 변수 | 필수 여부 | 기본값 | 설명 |
 |---|---|---|---|
-| `GITHUB_CLIENT_ID` | No | — | GitHub OAuth App client ID. Create at [github.com/settings/developers](https://github.com/settings/developers) → OAuth Apps |
-| `GITHUB_CLIENT_SECRET` | No | — | GitHub OAuth App client secret |
-| `GOOGLE_CLIENT_ID` | No | — | Google OAuth client ID. Create at [console.cloud.google.com/apis/credentials](https://console.cloud.google.com/apis/credentials) |
-| `GOOGLE_CLIENT_SECRET` | No | — | Google OAuth client secret |
-| `DISCORD_CLIENT_ID` | No | — | Discord OAuth2 client ID. Create at [discord.com/developers](https://discord.com/developers/applications) |
-| `DISCORD_CLIENT_SECRET` | No | — | Discord OAuth2 client secret |
-| `FEISHU_APP_ID` | No | — | Feishu (Lark) App ID. Create at [open.feishu.cn](https://open.feishu.cn/app). Requires `contact:user.email:readonly` permission |
-| `FEISHU_APP_SECRET` | No | — | Feishu (Lark) App Secret |
-| `FEISHU_TRUSTED_TENANT_KEYS` | No | — | Comma-separated Feishu `tenant_key` values whose enterprise email may match an existing account by email. Other tenants can sign in but never claim an account by email |
-| `FEISHU_ALLOWED_BASE_URLS` | No | — | Comma-separated https origins (for example `https://open.feishu.example.com`, no path) that a [Feishu app channel](/configuration/channels/feishu) may use as its `base_url` besides `https://open.feishu.cn` and `https://open.larksuite.com`. Needed only for a privately deployed Feishu. A channel whose `base_url` is not listed is refused when saved (`feishu_channel_base_url_not_allowed`) and sends nothing |
-| `FRONTEND_URL` | **Prod** | `http://localhost:3000` | Where the browser lands after OAuth completes. Must be set in production (e.g. `https://yourdomain.com`) |
-| `API_BASE_URL` | **Prod** | `http://localhost:8000` | Externally reachable backend URL, used to build OAuth callback URLs. Must be set in production |
-| `BACKEND_URL` | No | *(falls back to `PUBLIC_BACKEND_URL`, then `FRONTEND_URL`)* | Public base URL of the backend, used to build the callback URL shown for a Feishu channel and links in channel cards. Set it when the backend is reached at a different address than the portal |
-| `NEXT_PUBLIC_API_URL` | **Prod** | *(auto-detected as `<hostname>:8000`)* | Browser-side API base URL for OAuth redirects. **This is a frontend build-time variable** — set it in `frontend/.env.local` for local dev, or pass it as a Docker build arg for custom production deployments. Auto-detection works for standard reverse-proxy setups (port 80/443). |
+| `GITHUB_CLIENT_ID` | 아니요 | — | GitHub OAuth 앱 클라이언트 ID입니다. [github.com/settings/developers](https://github.com/settings/developers) → OAuth Apps에서 생성합니다 |
+| `GITHUB_CLIENT_SECRET` | 아니요 | — | GitHub OAuth 앱 클라이언트 시크릿입니다 |
+| `GOOGLE_CLIENT_ID` | 아니요 | — | Google OAuth 클라이언트 ID입니다. [console.cloud.google.com/apis/credentials](https://console.cloud.google.com/apis/credentials)에서 생성합니다 |
+| `GOOGLE_CLIENT_SECRET` | 아니요 | — | Google OAuth 클라이언트 시크릿입니다 |
+| `DISCORD_CLIENT_ID` | 아니요 | — | Discord OAuth2 클라이언트 ID입니다. [discord.com/developers](https://discord.com/developers/applications)에서 생성합니다 |
+| `DISCORD_CLIENT_SECRET` | 아니요 | — | Discord OAuth2 클라이언트 시크릿입니다 |
+| `FEISHU_APP_ID` | 아니요 | — | Feishu (Lark) App ID입니다. [open.feishu.cn](https://open.feishu.cn/app)에서 생성합니다. `contact:user.email:readonly` 권한이 필요합니다 |
+| `FEISHU_APP_SECRET` | 아니요 | — | Feishu (Lark) App Secret입니다 |
+| `FEISHU_TRUSTED_TENANT_KEYS` | 아니요 | — | 엔터프라이즈 이메일이 이메일을 기준으로 기존 계정과 일치할 수 있는 Feishu `tenant_key` 값의 쉼표로 구분된 목록입니다. 다른 테넌트도 로그인할 수 있지만 이메일을 기준으로 계정을 클레임할 수는 없습니다 |
+| `FEISHU_ALLOWED_BASE_URLS` | 아니요 | — | [Feishu 앱 채널](/configuration/channels/feishu)이 `https://open.feishu.cn` 및 `https://open.larksuite.com` 외에 `base_url`로 사용할 수 있는 쉼표로 구분된 HTTPS 오리진입니다(예: `https://open.feishu.example.com`, 경로 없음). 비공개로 배포한 Feishu에만 필요합니다. `base_url`이 목록에 없는 채널은 저장할 때 거부되며(`feishu_channel_base_url_not_allowed`), 아무것도 전송하지 않습니다 |
+| `FRONTEND_URL` | **프로덕션** | `http://localhost:3000` | OAuth가 완료된 후 브라우저가 이동할 주소입니다. 프로덕션에서는 반드시 설정해야 합니다(예: `https://yourdomain.com`) |
+| `API_BASE_URL` | **프로덕션** | `http://localhost:8000` | OAuth 콜백 URL을 생성하는 데 사용되는 외부에서 접근 가능한 백엔드 URL입니다. 프로덕션에서는 반드시 설정해야 합니다 |
+| `BACKEND_URL` | 아니요 | *( `PUBLIC_BACKEND_URL`로 대체되며, 없으면 `FRONTEND_URL` 사용)* | Feishu 채널에 표시되는 콜백 URL과 채널 카드의 링크를 생성하는 데 사용되는 백엔드의 공개 기본 URL입니다. 포털과 다른 주소에서 백엔드에 접근하는 경우 설정합니다 |
+| `NEXT_PUBLIC_API_URL` | **프로덕션** | *( `<hostname>:8000`으로 자동 감지)* | OAuth 리디렉션에 사용되는 브라우저 측 API 기본 URL입니다. **이 변수는 프런트엔드 빌드 시점 변수입니다** — 로컬 개발에서는 `frontend/.env.local`에 설정하거나, 사용자 지정 프로덕션 배포에서는 Docker 빌드 인수로 전달합니다. 표준 리버스 프록시 설정(포트 80/443)에서는 자동 감지가 작동합니다. |
 
-> **Prod** = optional locally (defaults work), but **required for any internet-facing deployment**.
+> **프로덕션** = 로컬에서는 선택 사항(기본값으로 작동)이지만, **인터넷에 공개되는 모든 배포에서는 필수**입니다.
 
 ### 각 제공자에 등록할 OAuth 콜백 URL
 
@@ -675,12 +674,13 @@ Cloudflare의 네트워크를 통해 모든 트래픽을 라우팅하여 포트�
 
 > 모든 `NEXT_PUBLIC_*` 분석 변수는 **빌드 시간** 변수입니다 — 변경사항을 적용하려면 프론트엔드를 다시 빌드해야 합니다.
 
-## Stripe Billing (Optional)
+## Stripe Billing (선택 사항)
 
-Stripe powers paid subscriptions. Leave all three variables blank to disable billing — the rest of FIM One works unchanged. **Both** `STRIPE_SECRET_KEY` **and** `STRIPE_WEBHOOK_SECRET` must be set together; partial config raises an error at first use. Which access posture applies (no subscriptions, included + paid, or paid only) is chosen in the admin panel; see [Billing](/configuration/billing).
+Stripe는 유료 구독을 제공합니다. 세 변수 모두 비워 두면 결제가 비활성화되며, 나머지 FIM One 기능은 변경 없이 작동합니다. **`STRIPE_SECRET_KEY`와** `STRIPE_WEBHOOK_SECRET` **은 모두 함께 설정해야** 합니다. 일부만 설정하면 처음 사용할 때 오류가 발생합니다. 적용할 액세스 방식(구독 없음, 포함된 요금제 + 유료, 유료 전용)은 관리자 패널에서 선택합니다. 자세한 내용은 [Billing](/configuration/billing)을 참조하세요.
 
-| Variable | Required | Default | Description |
+| 변수 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `STRIPE_SECRET_KEY` | No | — | Stripe API secret key. Must start with `sk_test_` / `sk_live_` (full access) or `rk_test_` / `rk_live_` (restricted key). Get yours from the Stripe Dashboard → Developers → API keys. Never commit a `sk_live_*` key to source. |
-| `STRIPE_WEBHOOK_SECRET` | No | — | Stripe webhook signing secret (`whsec_*`). Created when you register the webhook endpoint in Stripe Dashboard → Developers → Webhooks → Add endpoint. Required to verify inbound webhook payloads. |
-| `STRIPE_BILLING_RETURN_URL` | No | `http://localhost:3000/settings?tab=billing` | URL Stripe redirects users to after Checkout / Customer Portal sessions. Set this to your production billing settings page (e.g. `https://your-domain.com/settings?tab=billing`). |
+| `STRIPE_SECRET_KEY` | 아니요 | — | Stripe API 비밀 키입니다. `sk_test_` / `sk_live_`(전체 액세스) 또는 `rk_test_` / `rk_live_`(제한된 키)로 시작해야 합니다. Stripe Dashboard → Developers → API keys에서 발급할 수 있습니다. `sk_live_*` 키를 소스에 절대 커밋하지 마세요. |
+| `STRIPE_WEBHOOK_SECRET` | 아니요 | — | Stripe 웹훅 서명 비밀 키(`whsec_*`)입니다. Stripe Dashboard → Developers → Webhooks → Add endpoint에서 웹훅 엔드포인트를 등록할 때 생성됩니다. 수신되는 웹훅 페이로드를 검증하는 데 필요합니다. |
+| `STRIPE_BILLING_RETURN_URL` | 아니요 | `http://localhost:3000/settings?tab=billing` | Checkout / Customer Portal 세션이 끝난 후 Stripe가 사용자를 리디렉션하는 URL입니다. 프로덕션 결제 설정 페이지로 설정하세요(예: `https://your-domain.com/settings?tab=billing`). |
+|

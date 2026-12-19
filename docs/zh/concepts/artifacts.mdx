@@ -1,41 +1,41 @@
 ---
-title: "Artifacts"
+title: "产物"
 icon: "file-export"
-description: "Browse, preview, and download all AI-generated files across your conversations."
+description: "浏览、预览和下载所有对话中由 AI 生成的文件。"
 ---
 
-Artifacts are the files that AI agents produce during conversations — images, HTML pages, code files, documents, and other outputs. The Artifacts page is a cross-conversation gallery that lets you find, preview, and download the deliverables your agents have produced.
+产物是 AI 智能体在对话过程中生成的文件，包括图像、HTML 页面、代码文件、文档和其他输出内容。产物页面是一个跨对话图库，可帮助你查找、预览和下载智能体生成的交付成果。
 
-## How Artifacts Are Created
+## 如何创建产物
 
-Any tool that returns a `ToolResult` with an `artifacts` list generates downloadable files. The agent doesn't need special instructions — artifact creation is a natural side effect of tool execution.
+任何返回包含 `artifacts` 列表的 `ToolResult` 的工具都会生成可下载文件。智能体不需要特殊指令——产物创建是工具执行的自然副作用。
 
-Common producers:
+常见的生成工具：
 
-| Tool | Artifact Type | Example |
+| 工具 | 产物类型 | 示例 |
 |------|--------------|---------|
-| `python_exec` | Images, HTML, CSV, JSON | A matplotlib chart saved as PNG |
-| `template_render` | HTML | A formatted report |
-| Code execution tools | Any file | Generated code, exported data |
-| Image generation | Images | AI-generated illustrations |
+| `python_exec` | 图像、HTML、CSV、JSON | 保存为 PNG 的 matplotlib 图表 |
+| `template_render` | HTML | 格式化报告 |
+| 代码执行工具 | 任意文件 | 生成的代码、导出的数据 |
+| 图像生成 | 图像 | AI 生成的插图 |
 
-When a tool produces an artifact, it appears inline in the conversation as a downloadable attachment. Deliverables — the files an answer hands over as final output — are also collected in the Artifacts gallery for cross-conversation browsing; intermediate files stay in their conversation.
+工具生成产物后，它会以内联可下载附件的形式显示在对话中。交付物——答案作为最终输出交付的文件——也会收集到产物库中，方便跨对话浏览；中间文件则会保留在其所在的对话中。
 
-## The Gallery
+## 画廊
 
-The Artifacts page (`/artifacts`) provides a unified view of the deliverables from all your conversations.
+Artifacts 页面（`/artifacts`）提供所有对话交付成果的统一视图。
 
-### Filtering
+### 筛选
 
-Filter tabs narrow the view (All plus four types):
+筛选标签页可缩小视图范围（全部加上四种类型）：
 
-| Filter | File Types |
+| 筛选 | 文件类型 |
 |--------|-----------|
-| **All** | Everything |
-| **Images** | PNG, JPG, GIF, SVG, WebP |
-| **HTML** | HTML pages and reports |
-| **Code** | Any text file except HTML, plus JSON: source code, Markdown, CSV, plain text, YAML |
-| **Files** | Everything else — PDF, archives, binary files |
+| **全部** | 所有内容 |
+| **图像** | PNG、JPG、GIF、SVG、WebP |
+| **HTML** | HTML 页面和报告 |
+| **代码** | 除 HTML 外的任何文本文件，以及 JSON：源代码、Markdown、CSV、纯文本、YAML |
+| **文件** | 其他所有内容——PDF、归档文件、二进制文件 |
 
 ### 预览
 
@@ -56,6 +56,6 @@ Filter tabs narrow the view (All plus four types):
 - 创建时间戳
 - 源对话（点击可导航回生成该工件的对话）
 
-## Storage
+## 存储
 
-Artifacts are stored on the server filesystem, one directory per conversation. Each artifact is stored under a random 12-character id plus its original name; download URLs carry the conversation UUID. Files are served directly — no database records for individual artifacts, keeping the storage layer simple and fast.
+工件存储在服务器文件系统中，每个对话对应一个目录。每个工件都以随机生成的12字符ID加上其原始名称进行存储；下载URL携带对话UUID。文件会直接提供服务——不会为单个工件创建数据库记录，从而让存储层保持简单快速。

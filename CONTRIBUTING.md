@@ -211,7 +211,7 @@ This avoids wasted effort if the direction doesn't align.
 
 ### Prerequisites
 
-- Python 3.11+
+- Python 3.11.5+
 - [uv](https://docs.astral.sh/uv/) (Python package manager)
 - Node.js 20+ with [pnpm](https://pnpm.io/)
 - Git
@@ -225,8 +225,9 @@ uv sync --all-extras
 # Run tests
 uv run pytest
 
-# Run linter
-uv run ruff check src/ tests/
+# Run linter: what CI checks. Findings that predate the check are recorded
+# in scripts/ruff-baseline.json and pass; new ones fail.
+uv run python scripts/ruff_baseline.py
 
 # Run type checker
 uv run mypy src/
@@ -309,7 +310,7 @@ docs/                # Mintlify documentation
 
 ## Coding Conventions
 
-> **Quick reference:** For a concise summary of development conventions (type safety, testing, code style, git hooks), see the [docs site contributing page](https://docs.fim.ai/contributing).
+> **Quick reference:** For a concise summary of development conventions (type safety, testing, code style, git hooks), see the [docs site contributing page](https://docs.one.fim.ai/contributing).
 
 ### Python (Backend)
 
@@ -362,7 +363,7 @@ feat: add Slack connector with OAuth2 support
 
 Before submitting, ensure:
 
-- [ ] `uv run ruff check src/ tests/` passes
+- [ ] `uv run python scripts/ruff_baseline.py` passes (no new ruff findings)
 - [ ] `uv run pytest` passes
 - [ ] `cd frontend && pnpm build` passes (if frontend changes)
 - [ ] i18n strings added to `messages/en/` only — other locales auto-translate on commit (if UI text changed)
@@ -382,8 +383,8 @@ Before submitting, ensure:
 - [Discord](https://discord.gg/z64czxdC7z) — chat with the maintainer and other users
 - [GitHub Issues](https://github.com/fim-ai/fim-one/issues) — bugs, security, and field test reports
 - [GitHub Discussions](https://github.com/fim-ai/fim-one/discussions) — questions, ideas, and use case sharing
-- [Twitter / X](https://x.com/FIM_One) — announcements and updates
-- [Documentation](https://docs.fim.ai) — guides and API reference
+- [FIM Labs on X](https://x.com/FIM_Labs) — announcements and updates
+- [Documentation](https://docs.one.fim.ai) — guides and API reference
 
 ## License
 
