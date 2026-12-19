@@ -26,7 +26,7 @@ def _loopback(monkeypatch: pytest.MonkeyPatch) -> None:
     # for the server that is not there.
     monkeypatch.setattr(client_module, "_validate_url", lambda url: None)
     # The connection is pinned and checked again per request (DNS rebinding).
-    monkeypatch.setattr("fim_one.core.mcp.safe_http.is_private_ip", lambda ip: False)
+    monkeypatch.setattr("fim_one.core.mcp.safe_http.is_private_ip", lambda ip: False),
     monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
 
 
