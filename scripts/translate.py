@@ -388,26 +388,27 @@ def _line_is_translator_leak(line: str, *, mdx: bool) -> bool:
     return False
 
 
-def _fence_body(line: str) -> str | None:
-    """Return the fence text when ``line`` may be a CommonMark fence.
-
-    A fence may be indented by at most three spaces. Four spaces or a tab
-    means the line is code content, not an opener or closer.
-    """
-    raw = line.rstrip("\r\n")
+def _leading_indent(line: str) -> int:
+    """Count leading spaces; a tab counts as four columns."""
     indent = 0
-    while indent < len(raw) and raw[indent] == " ":
-        indent += 1
-    if indent > 3:
-        return None
-    if indent < len(raw) and raw[indent] == "\t":
-        return None
-    return raw[indent:].rstrip()
+    for ch in line:
+        if ch == " ":
+            indent += 1
+        elif ch == "\t":
+            indent += 4
+        else:
+            break
+    return indent
 
 
-def _opening_fence(line: str) -> tuple[str, int] | None:
-    """Return ``(fence_char, length)`` when ``line`` opens a code fence."""
-    body = _fence_body(line)
+def _opening_fence(line: str) -> tuple[str, int, int] | None:
+    """Return ``(fence_char, length, indent)`` when ``line`` opens a fence.
+
+    Docs indent fences inside ``<Step>`` and ``<Accordion>``, so an opener
+    may start after four or more spaces. ``_shield_code_blocks`` already
+    treats those lines as fences.
+    """
+    body = line.strip()
     if not body or body[0] not in "`~":
         return None
     char = body[0]
@@ -418,12 +419,21 @@ def _opening_fence(line: str) -> tuple[str, int] | None:
         length += 1
     if length < 3:
         return None
-    return char, length
+    return char, length, _leading_indent(line)
 
 
-def _is_closing_fence(line: str, char: str, open_length: int) -> bool:
-    """A closing fence is the same character, at least as long as the opener."""
-    body = _fence_body(line)
+def _is_closing_fence(
+    line: str, char: str, open_length: int, open_indent: int
+) -> bool:
+    """A closer matches the opener and is not indented past the fence.
+
+    CommonMark allows at most three spaces. A nested fence opened at four
+    spaces may close at that same indent. A four-space fence line inside
+    an unindented block is code, not a closer.
+    """
+    if _leading_indent(line) > max(3, open_indent):
+        return False
+    body = line.strip()
     if not body or body[0] != char:
         return False
     if body.rstrip(char) != "":
@@ -450,16 +460,18 @@ def _mdx_prose(text: str) -> str:
     parts: list[str] = []
     fence_char = ""
     fence_length = 0
+    fence_indent = 0
     for line in text.splitlines(keepends=True):
         if fence_length == 0:
             opener = _opening_fence(line)
             if opener is not None:
-                fence_char, fence_length = opener
+                fence_char, fence_length, fence_indent = opener
                 continue
             parts.append(_strip_inline_code(line))
-        elif _is_closing_fence(line, fence_char, fence_length):
+        elif _is_closing_fence(line, fence_char, fence_length, fence_indent):
             fence_char = ""
             fence_length = 0
+            fence_indent = 0
     return "".join(parts)
 
 
@@ -473,16 +485,18 @@ def _strip_translator_leaks(text: str, *, mdx: bool) -> str:
     out: list[str] = []
     fence_char = ""
     fence_length = 0
+    fence_indent = 0
     for line in text.splitlines(keepends=True):
         opener = _opening_fence(line)
         if fence_length == 0:
             if opener is not None:
-                fence_char, fence_length = opener
+                fence_char, fence_length, fence_indent = opener
             elif _line_is_translator_leak(line, mdx=mdx):
                 continue
-        elif _is_closing_fence(line, fence_char, fence_length):
+        elif _is_closing_fence(line, fence_char, fence_length, fence_indent):
             fence_char = ""
             fence_length = 0
+            fence_indent = 0
         out.append(line)
     return "".join(out)
 

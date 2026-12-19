@@ -696,3 +696,24 @@ class TestTranslatorInstructionLeaks:
         out = translate._strip_translator_leaks(src, mdx=True)
         assert "<!-- keep this comment -->" in out
         assert self._JA_LEAK not in out
+
+    def test_nested_indented_fence_keeps_html_comment(self) -> None:
+        fenced = (
+            "<Step title=\"Example\">\n"
+            "    ```html\n"
+            "    <!-- keep this comment -->\n"
+            "    ```\n"
+            "</Step>\n"
+        )
+        src = fenced + self._JA_LEAK
+        prose = translate._mdx_prose(fenced)
+        assert "<!-- keep this comment -->" not in prose
+        assert (
+            translate._translator_artifact_issue(
+                fenced, allow_html_comments=False
+            )
+            is None
+        )
+        out = translate._strip_translator_leaks(src, mdx=True)
+        assert "<!-- keep this comment -->" in out
+        assert self._JA_LEAK not in out
