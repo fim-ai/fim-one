@@ -27,7 +27,6 @@ https://github.com/user-attachments/assets/8a0e1136-ffbc-4950-86bd-b2f8884214af
 
 ---
 
-重要：`<!--CODE_BLOCK_N-->` 占位符表示预先提取的代码块。请完整保留每个占位符。请勿翻译、修改或删除它们。
 
 ## 概览
 

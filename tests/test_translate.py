@@ -99,7 +99,7 @@ class TestSectionReuseIsContentAddressed:
 class TestPlaceholderIntegrity:
     """Cover the JSX/CODE_BLOCK shield-restore contract.
 
-    Restore is positional: it swaps `<!--JSX_6-->` for `comments[6]` wherever
+    Restore is positional: it swaps `@@JSX_6@@` for `comments[6]` wherever
     that token landed. If the model moved the token, restore lands the right
     content on the wrong line and still emits valid MDX — nothing downstream
     catches it. `_check_placeholders` is the only guard against that, and it
@@ -107,15 +107,25 @@ class TestPlaceholderIntegrity:
     """
 
     def test_faithful_output_passes(self) -> None:
-        text = "- a <!--JSX_0-->\n- b <!--JSX_1-->\n"
+        text = "- a @@JSX_0@@\n- b @@JSX_1@@\n"
         assert translate._check_placeholders(text, "JSX", 2) is None
 
     def test_no_placeholders_expected_is_noop(self) -> None:
         assert translate._check_placeholders("plain prose", "JSX", 0) is None
 
+    def test_invented_placeholder_when_none_expected_is_caught(self) -> None:
+        issue = translate._check_placeholders("plain @@JSX_0@@ prose", "JSX", 0)
+        assert issue is not None and "invented [0]" in issue
+
+    def test_legacy_html_comment_placeholder_when_none_expected_is_caught(self) -> None:
+        issue = translate._check_placeholders(
+            "重要: <!--CODE_BLOCK_0--> leftover\n", "CODE_BLOCK", 0
+        )
+        assert issue is not None and "invented [0]" in issue
+
     def test_dropped_placeholder_is_caught(self) -> None:
         # Silent in the old code: the comment was simply lost.
-        issue = translate._check_placeholders("- a <!--JSX_0-->\n- b\n", "JSX", 2)
+        issue = translate._check_placeholders("- a @@JSX_0@@\n- b\n", "JSX", 2)
         assert issue is not None and "dropped [1]" in issue
 
     def test_reordered_placeholders_are_caught(self) -> None:
@@ -123,31 +133,31 @@ class TestPlaceholderIntegrity:
         # so MDX validation never sees it — this check is the only line of
         # defence.
         issue = translate._check_placeholders(
-            "- a <!--JSX_1-->\n- b <!--JSX_0-->\n", "JSX", 2
+            "- a @@JSX_1@@\n- b @@JSX_0@@\n", "JSX", 2
         )
         assert issue is not None and "reordered" in issue
 
     def test_duplicated_placeholder_is_caught(self) -> None:
         issue = translate._check_placeholders(
-            "- a <!--JSX_0-->\n- b <!--JSX_0-->\n", "JSX", 2
+            "- a @@JSX_0@@\n- b @@JSX_0@@\n", "JSX", 2
         )
         assert issue is not None
         assert "duplicated [0]" in issue and "dropped [1]" in issue
 
     def test_invented_placeholder_is_caught(self) -> None:
         issue = translate._check_placeholders(
-            "- a <!--JSX_0-->\n- b <!--JSX_7-->\n", "JSX", 2
+            "- a @@JSX_0@@\n- b @@JSX_7@@\n", "JSX", 2
         )
         assert issue is not None
         assert "invented [7]" in issue and "dropped [1]" in issue
 
     def test_whitespace_variants_are_tolerated(self) -> None:
-        # The model likes to pad the comment; that's cosmetic, not corruption.
-        text = "- a <!-- JSX_0 -->\n- b <!--JSX_1 -->\n"
+        # The model likes to pad the token; that's cosmetic, not corruption.
+        text = "- a @@ JSX_0 @@\n- b @@JSX_1 @@\n"
         assert translate._check_placeholders(text, "JSX", 2) is None
 
     def test_kinds_are_scored_independently(self) -> None:
-        text = "<!--CODE_BLOCK_0-->\n- a <!--JSX_0-->\n"
+        text = "@@CODE_BLOCK_0@@\n- a @@JSX_0@@\n"
         assert translate._check_placeholders(text, "JSX", 1) is None
         assert translate._check_placeholders(text, "CODE_BLOCK", 1) is None
 
@@ -160,25 +170,29 @@ class TestShieldRestoreRoundTrip:
         )
         shielded, comments = translate._shield_jsx_comments(src)
         assert "{/*" not in shielded
+        assert "<!--" not in shielded
+        assert "@@JSX_0@@" in shielded
         assert len(comments) == 2
         assert translate._restore_jsx_comments(shielded, comments) == src
 
     def test_restore_honours_whitespace_variants(self) -> None:
         _, comments = translate._shield_jsx_comments("a {/* dev: x.md */}\n")
-        out = translate._restore_jsx_comments("a <!-- JSX_0 -->\n", comments)
+        out = translate._restore_jsx_comments("a @@ JSX_0 @@\n", comments)
         assert out == "a {/* dev: x.md */}\n"
 
     def test_restore_leaves_out_of_range_token_alone(self) -> None:
         # Better a visible bare token (MDX validation trips) than an
         # IndexError crashing the whole translation run.
         _, comments = translate._shield_jsx_comments("a {/* dev: x.md */}\n")
-        out = translate._restore_jsx_comments("a <!--JSX_9-->\n", comments)
-        assert out == "a <!--JSX_9-->\n"
+        out = translate._restore_jsx_comments("a @@JSX_9@@\n", comments)
+        assert out == "a @@JSX_9@@\n"
 
     def test_code_block_round_trip(self) -> None:
         src = "before\n```bash\n# Configure\nls\n```\nafter\n"
         shielded, blocks = translate._shield_code_blocks(src)
         assert "```" not in shielded
+        assert "<!--" not in shielded
+        assert "@@CODE_BLOCK_0@@" in shielded
         assert len(blocks) == 1
         assert translate._restore_code_blocks(shielded, blocks) == src
 
@@ -186,8 +200,8 @@ class TestShieldRestoreRoundTrip:
         # A JSX restore must not consume a CODE_BLOCK token, or the two
         # restores would fight over the same text.
         _, comments = translate._shield_jsx_comments("a {/* dev: x.md */}\n")
-        out = translate._restore_jsx_comments("<!--CODE_BLOCK_0-->\n", comments)
-        assert out == "<!--CODE_BLOCK_0-->\n"
+        out = translate._restore_jsx_comments("@@CODE_BLOCK_0@@\n", comments)
+        assert out == "@@CODE_BLOCK_0@@\n"
 
 
 class TestFixMdEmphasisClosers:
@@ -377,3 +391,110 @@ class TestARefusedKeyStopsTheRun:
         assert "refused the API key" in capsys.readouterr().err
         assert target.read_text(encoding="utf-8") == "# 说明\n\n已有的译文。\n"
         assert not hashes.exists()
+
+
+class TestTranslatorInstructionLeaks:
+    """HTML-comment shield tokens and prompt echoes must not reach MDX."""
+
+    _JA_LEAK = (
+        "重要: <!--CODE_BLOCK_N--> プレースホルダーは、あらかじめ抽出された"
+        "コードブロックを表します。各プレースホルダーを完全にそのまま保持して"
+        "ください。翻訳、変更、削除はしないでください。\n"
+    )
+
+    def test_shield_tokens_are_not_html_comments(self) -> None:
+        shielded, _ = translate._shield_code_blocks("```\ncode\n```\n")
+        assert "<!--" not in shielded
+        jsx, _ = translate._shield_jsx_comments("x {/* dev: a.md */}\n")
+        assert "<!--" not in jsx
+
+    def test_prompt_no_longer_mentions_html_comment_placeholders(self) -> None:
+        prompt = translate._MDX_SYSTEM_PROMPT.format(locale="ja")
+        assert "<!--CODE_BLOCK" not in prompt
+        assert "<!--JSX" not in prompt
+        assert "@@CODE_BLOCK_0@@" in prompt
+
+    def test_ja_security_leak_is_detected(self) -> None:
+        issue = translate._translator_artifact_issue(self._JA_LEAK, allow_html_comments=False)
+        assert issue is not None
+
+    def test_strip_removes_leaked_instruction_line(self) -> None:
+        src = "| a | b |\n\n" + self._JA_LEAK + "\n## Next\n"
+        out = translate._strip_translator_leaks(src, mdx=True)
+        assert "CODE_BLOCK_N" not in out
+        assert "<!--" not in out
+        assert "| a | b |" in out
+        assert "## Next" in out
+
+    def test_strip_keeps_readme_html_comments(self) -> None:
+        src = (
+            "重要：`<!--CODE_BLOCK_N-->` 占位符表示预先提取的代码块。\n"
+            "<!-- ALL-CONTRIBUTORS-LIST:START -->\n"
+        )
+        out = translate._strip_translator_leaks(src, mdx=False)
+        assert "CODE_BLOCK_N" not in out
+        assert "<!-- ALL-CONTRIBUTORS-LIST:START -->" in out
+
+    def test_validate_mdx_rejects_html_comment_leak(self) -> None:
+        issues = translate._validate_mdx_section("## Hello\n\nBody.\n", "## こんにちは\n\n" + self._JA_LEAK)
+        assert issues
+
+    def test_leaked_cached_section_is_not_reused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        en = "# A\n\nalpha prose with enough words\n"
+        committed = tmp_path / "out.md"
+        committed.write_text("# A\n\n" + self._JA_LEAK, encoding="utf-8")
+        sections = translate._split_sections(en)
+        translate._hashes_put_sections(
+            "test/leak-reuse", "ja", [translate._hash(s) for s in sections]
+        )
+        calls: list[str] = []
+
+        def fake_llm(
+            config: dict[str, str],
+            system: str,
+            content: str,
+            temperature: float = 0.3,
+        ) -> str:
+            calls.append(content)
+            return "# A\n\nアルファの説明文です。\n"
+
+        monkeypatch.setattr(translate, "llm_chat", fake_llm)
+        result = translate._translate_sections(
+            tmp_path / "src.mdx", en, "ja", {}, "sys",
+            cache_key="test/leak-reuse", target_path=committed,
+            validate_fn=translate._validate_mdx_section,
+        )
+        assert calls, "leaked cache entry must be retranslated"
+        assert "CODE_BLOCK_N" not in result
+        assert "アルファ" in result
+
+    def test_model_echo_of_instruction_is_retried_then_rejected(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        calls: list[str] = []
+
+        def fake_llm(
+            config: dict[str, str],
+            system: str,
+            content: str,
+            temperature: float = 0.3,
+        ) -> str:
+            calls.append(content)
+            return "# 見出し\n\n" + self._JA_LEAK
+
+        monkeypatch.setattr(translate, "llm_chat", fake_llm)
+        result = translate._translate_sections(
+            tmp_path / "src.mdx",
+            "# Title\n\nSome English prose here.\n",
+            "ja",
+            {},
+            "sys",
+            cache_key="test/leak-echo",
+            validate_fn=translate._validate_mdx_section,
+        )
+        assert len(calls) >= 2
+        # Failed translation falls back to the English source.
+        assert "Some English prose here." in result
+        assert "CODE_BLOCK_N" not in result
