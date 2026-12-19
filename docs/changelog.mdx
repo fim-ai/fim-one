@@ -160,6 +160,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 ### Fixed
 
+- A late Stripe `customer.subscription.updated` event no longer reactivates a subscription that is already canceled.
 - Localized docs pages no longer include translator placeholder comments that broke the Mintlify docs build.
 - HTTP 429 and 5xx responses raised as httpx status errors are retried.
 - OpenAI refusal text is kept instead of being dropped when the model declines a request.
