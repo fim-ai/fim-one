@@ -29,7 +29,6 @@ https://github.com/user-attachments/assets/8a0e1136-ffbc-4950-86bd-b2f8884214af
 
 。
 
-IMPORTANT : <!--CODE_BLOCK_N--> Les espaces réservés représentent des blocs de code préextraits. Préservez chaque espace réservé exactement tel quel. Ne les traduisez pas, ne les modifiez pas et ne les supprimez pas.
 
 ## Vue d’ensemble
 

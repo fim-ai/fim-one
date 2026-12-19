@@ -157,8 +157,9 @@ Apply to all locales unless a language has a contradictory convention.
 2. **No literal word-for-word translation**. Prioritize natural reading in
    the target language over preserving English sentence structure.
 3. **Preserve code symbols, placeholders, and MDX/JSX structure exactly**.
-   This includes `<!--CODE_BLOCK_N-->` placeholders, `{variable}` tokens,
-   `<Component />` tags, code fences, frontmatter keys.
+   This includes `@@CODE_BLOCK_N@@` placeholders, `{variable}` tokens,
+   `<Component />` tags, code fences, frontmatter keys. Never emit HTML
+   comments (`<!-- ... -->`); MDX rejects them.
 4. **Do not add content** that isn't in the source. No editorial flourishes.
 5. **Chinese-specific**:
    - Use full-width punctuation for Chinese text: `，。：；！？（）`.
