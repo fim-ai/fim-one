@@ -29,9 +29,9 @@ curl -H "Authorization: Bearer fim_your_api_key_here" \
   https://your-domain.com/api/agents
 ```
 
-### Using JWT Token
+### 使用 JWT Token
 
-The SSE streaming endpoints (`/api/react`, `/api/dag` and `/api/auto`) read the token from the request body, not from the `Authorization` header. The value can be a JWT access token or an API key:
+SSE 流式端点（`/api/react`、`/api/dag` 和 `/api/auto`）从请求正文中读取 token，而不是从 `Authorization` 标头中读取。该值可以是 JWT 访问令牌或 API 密钥：
 
 ```json
 {
@@ -40,13 +40,13 @@ The SSE streaming endpoints (`/api/react`, `/api/dag` and `/api/auto`) read the 
 }
 ```
 
-See [Authentication](/api/authentication) for detailed setup instructions.
+有关详细设置说明，请参阅[身份验证](/api/authentication)。
 
 ## 响应格式
 
-### Success Response
+### 成功响应
 
-Most endpoints that return a single resource or an acknowledgement wrap it in this structure (list endpoints and the sign-in endpoints return their payload directly):
+大多数返回单个资源或确认信息的端点都会将其包装在此结构中（列表端点和登录端点会直接返回其负载）：
 
 ```json
 {
@@ -59,9 +59,9 @@ Most endpoints that return a single resource or an acknowledgement wrap it in th
 }
 ```
 
-### Error Response
+### 错误响应
 
-Error responses carry a human-readable `detail`, a machine-readable `error_code` (`null` for a few generic errors), and `error_args` with values for the message:
+错误响应包含便于人类阅读的 `detail`、机器可读的 `error_code`（对于少数通用错误为 `null`），以及包含消息所需值的 `error_args`：
 
 ```json
 {
@@ -88,28 +88,28 @@ Error responses carry a human-readable `detail`, a machine-readable `error_code`
 }
 ```
 
-## Streaming (Server-Sent Events)
+## 流式传输（Server-Sent Events）
 
-Chat endpoints (`POST /api/react`, `POST /api/dag` and `POST /api/auto`) return Server-Sent Events for real-time streaming. Each event has a `type` field indicating its content:
+聊天端点（`POST /api/react`、`POST /api/dag` 和 `POST /api/auto`）返回 Server-Sent Events，以实现实时流式传输。每个事件都有一个 `type` 字段，用于指示其内容：
 
-| Event Type | Description |
+| 事件类型 | 描述 |
 |-----------|-------------|
-| `step` | ReAct reasoning step (tool calls, thinking). For models with extended thinking (Claude, o-series, DeepSeek-R1), includes real-time `thinking_delta` content during tool-decision phases |
-| `step_title` | Short generated label for a ReAct iteration (`iteration`, `title`) |
-| `step_progress` | DAG step progress (started/iteration/completed). May include `thinking_delta` content when the underlying agent streams reasoning tokens |
-| `phase` | Pipeline phase transition (selecting_tools/planning/executing/analyzing) |
-| `compact` | Context compaction occurred |
-| `answer` | Streamed answer text (start/delta/done) |
-| `error` | Structured terminator, sent when the monthly token quota runs out mid-answer (`code: "QUOTA_EXCEEDED"`) or the run fails. Followed by `end` |
-| `guardrail_tripwired` | A content guardrail blocked the turn (`kind`, `guardrail_name`, `reason`) |
-| `done` | Final result payload |
-| `post_processing` | Marker between `done` and `end` while follow-up suggestions are generated |
-| `suggestions` | Suggested follow-up questions (`{"items": [...]}`) |
-| `end` | Stream terminator (always last) |
+| `step` | ReAct 推理步骤（工具调用、思考）。对于支持扩展思考的模型（Claude、o-series、DeepSeek-R1），在工具决策阶段会包含实时的 `thinking_delta` 内容 |
+| `step_title` | ReAct 迭代的简短生成标签（`iteration`、`title`） |
+| `step_progress` | DAG 步骤进度（started/iteration/completed）。当底层智能体流式传输推理 token 时，可能会包含 `thinking_delta` 内容 |
+| `phase` | 管道阶段转换（selecting_tools/planning/executing/analyzing） |
+| `compact` | 已执行上下文压缩 |
+| `answer` | 流式传输的回答文本（start/delta/done） |
+| `error` | 结构化终止事件，在月度 token 配额于回答过程中耗尽（`code: "QUOTA_EXCEEDED"`）或运行失败时发送。其后会发送 `end` |
+| `guardrail_tripwired` | 内容防护机制阻止了此次交互（`kind`、`guardrail_name`、`reason`） |
+| `done` | 最终结果载荷 |
+| `post_processing` | `done` 与 `end` 之间的标记，表示正在生成后续建议 |
+| `suggestions` | 建议的后续问题（`{"items": [...]}`） |
+| `end` | 流终止事件（始终是最后一个） |
 
-The conversation title is generated in the background after `end`; read it from `GET /api/conversations/{id}`.
+对话标题会在 `end` 之后于后台生成；请从 `GET /api/conversations/{id}` 中读取。
 
-### Example SSE Stream
+### SSE 流示例
 
 ```
 event: step
@@ -131,9 +131,9 @@ event: end
 data: {}
 ```
 
-### Cursor-based resume
+### 基于游标的恢复
 
-Every persisted SSE event is sent as `{"cursor": <int>, "data": {...}}`; the cursor increases monotonically within the assistant turn. Clients should track the highest cursor seen. When the connection drops mid-turn (network error, proxy timeout, server restart), the client can re-subscribe without re-running the agent:
+每个持久化的 SSE 事件都会以 `{"cursor": <int>, "data": {...}}` 的形式发送；在一次智能体响应过程中，游标单调递增。客户端应跟踪已接收的最大游标。当连接在响应过程中断开时（网络错误、代理超时或服务器重启），客户端可以重新订阅，而无需重新运行智能体：
 
 ```http
 POST /api/chat/resume
@@ -146,26 +146,26 @@ Authorization: Bearer <jwt>
 }
 ```
 
-The response is an SSE stream that replays cached events with `cursor > 42` and ends with a terminal `event: resume_done` frame. Pass `cursor: -1` to request a full replay from the beginning.
+响应是一个 SSE 流，会重放 `cursor > 42` 的缓存事件，并以终止性的 `event: resume_done` 帧结束。传入 `cursor: -1` 可请求从头开始完整重放。
 
-Error responses:
-- `404 conversation_not_found` — conversation id is invalid or not owned by the authenticated user
-- `404 no_recent_assistant_message` — conversation has no persisted assistant turn to resume from (e.g., a brand-new conversation with no user messages yet)
-- `400 invalid_cursor` — cursor is not a non-negative integer or `-1`
+错误响应：
+- `404 conversation_not_found` —— 会话 ID 无效，或不属于经过身份验证的用户
+- `404 no_recent_assistant_message` —— 会话没有可供恢复的持久化智能体响应轮次（例如，全新会话中尚未有任何用户消息）
+- `400 invalid_cursor` —— 游标不是非负整数或 `-1`
 
-The reference frontend implementation (`useSseResume` hook in the playground) auto-retries network disconnects with exponential backoff (300ms → 1s → 3s, max 3 attempts) and distinguishes user-initiated abort from network error to avoid unintended reconnects. See the `playground-page.tsx` integration for the full pattern.
+演练场中的参考前端实现（`useSseResume` 钩子）会使用指数退避自动重试网络断开（300ms → 1s → 3s，最多尝试 3 次），并区分用户主动中止和网络错误，以避免意外重连。有关完整模式，请参阅 `playground-page.tsx` 集成。
 
 <Note>
-Resume is stateless — it replays from the assistant message's stored `sse_events` array. If the agent's turn was interrupted before any assistant message was persisted (e.g., a crash before `done`), the dangling `tool_use` block is auto-repaired by `DbMemory._repair_dangling_tool_calls` on the next turn. Synthetic `tool_result` rows are persisted with `metadata_.synthetic=true` and `metadata_.reason="interrupted"` for audit.
+恢复是无状态的——它会从智能体消息存储的 `sse_events` 数组中重放事件。如果智能体响应轮次在任何智能体消息持久化之前就被中断（例如，在 `done` 之前发生崩溃），则下一轮会通过 `DbMemory._repair_dangling_tool_calls` 自动修复悬空的 `tool_use` 块。合成的 `tool_result` 行会以 `metadata_.synthetic=true` 和 `metadata_.reason="interrupted"` 持久化，以供审计。
 </Note>
 
-## Business References
+## 业务引用
 
-A system that embeds FIM One can tag each conversation with the id of the business object it is about, such as a contract number or a ticket id, and later reopen the latest conversation for that object.
+嵌入 FIM One 的系统可以使用业务对象的 ID（例如合同编号或工单 ID）标记每个相关会话，之后重新打开该对象对应的最新会话。
 
-- `business_ref` is optional text. It is normalized to Unicode NFC, then surrounding whitespace is trimmed; an empty value means no reference. A value longer than 200 characters after normalization, or one containing control characters (C0 or C1), zero-width or other format characters, or the line and paragraph separators U+2028 and U+2029, is refused with `422` (`invalid_business_ref` for query parameters). The value is otherwise stored as given: it is not unique, not interpreted, and never passed to the model.
-- Filters and lookups match exactly and case-sensitively, after the same NFC normalization: `HT-1` does not find `ht-1`, while a reference sent in decomposed form finds the one stored in composed form.
-- A reference belongs to the conversation's owner. Filters and lookups only ever consider the caller's own conversations, and administrator lists and exports do not show it. The administrators' full backup (`GET /api/admin/export/full-backup`) leaves it out, so anything rebuilt from that backup has no references. The owner's data export (`GET /api/auth/me/export`) includes it.
+- `business_ref` 是可选文本。系统会先将其规范化为 Unicode NFC，然后去除两端空白；空值表示没有引用。规范化后超过 200 个字符，或包含控制字符（C0 或 C1）、零宽字符或其他格式字符，或包含行分隔符 U+2028 和段落分隔符 U+2029 的值会被拒绝，并返回 `422`（对于查询参数，则返回 `invalid_business_ref`）。除此之外，该值会按原样存储：它不具有唯一性，不会被解析，也绝不会传递给模型。
+- 筛选和查找会在经过相同 NFC 规范化后进行精确且区分大小写的匹配：`HT-1` 无法查找到 `ht-1`，而以分解形式发送的引用可以查找到以组合形式存储的引用。
+- 引用归会话的所有者所有。筛选和查找始终只考虑调用者自己的会话，管理员列表和导出中不会显示该引用。管理员的完整备份（`GET /api/admin/export/full-backup`）会排除该引用，因此从该备份重建的任何数据都不包含引用。所有者的数据导出（`GET /api/auth/me/export`）会包含该引用。
 
 ```bash
 # Start a conversation for contract HT-2026-0042
@@ -189,7 +189,7 @@ curl -X PATCH "https://your-domain.com/api/conversations/<id>" \
   -d '{"business_ref": null}'
 ```
 
-`GET /api/conversations/latest` orders by the newest message, falling back to the creation time, and considers active conversations unless `status=archived` is given. The list keeps its own order (starred first, then newest created).
+`GET /api/conversations/latest` 按最新消息排序；如果没有消息，则回退到创建时间，并在未指定 `status=archived` 时仅考虑活跃会话。列表会保留自身的顺序（星标优先，然后按创建时间从新到旧）。
 
 ## 速率限制
 
@@ -219,22 +219,22 @@ curl "https://your-domain.com/api/conversations?page=2&size=50" \
 }
 ```
 
-## Error Codes
+## 错误代码
 
-Common error codes and their meanings:
+常见错误代码及其含义：
 
-| `error_code` | HTTP Status | Meaning |
+| `error_code` | HTTP 状态 | 含义 |
 |-----------|-------------|---------|
-| `authentication_required` | 401 | A streaming endpoint was called without a token in the body |
-| `token_expired` / `invalid_token` | 401 | The JWT in a streaming request has expired or is malformed |
-| `invalid_credentials` | 401 | Wrong email or password at sign-in |
-| `api_key_scope_denied` | 403 | The API key's scopes do not allow this request |
-| `ip_not_allowed` | 403 | The client address is refused by the instance's IP rules |
-| `subscription_required` | 402 | The instance is paid-only and the user has no plan |
-| `token_quota_exceeded` | 429 | The user's monthly token quota is used up |
-| `2fa_too_many_attempts` | 429 | Five incorrect two-factor codes within 15 minutes |
+| `authentication_required` | 401 | 调用流式端点时，请求正文中未包含令牌 |
+| `token_expired` / `invalid_token` | 401 | 流式请求中的 JWT 已过期或格式错误 |
+| `invalid_credentials` | 401 | 登录时使用了错误的电子邮件或密码 |
+| `api_key_scope_denied` | 403 | API 密钥的作用域不允许此请求 |
+| `ip_not_allowed` | 403 | 实例的 IP 规则拒绝了客户端地址 |
+| `subscription_required` | 402 | 实例仅提供付费服务，用户没有套餐 |
+| `token_quota_exceeded` | 429 | 用户的月度令牌配额已用尽 |
+| `2fa_too_many_attempts` | 429 | 15 分钟内输入了五次错误的双因素验证码 |
 
-Errors raised by the authentication layer for a bad `Authorization` header (`Invalid token`, `Token has expired`, `Invalid API key`, `API key is disabled`) return `401` with `error_code: null`; rely on the status code and `detail` for those. Request validation failures return `422`.
+身份验证层检测到错误的 `Authorization` 标头时（无效令牌、令牌已过期、API 密钥无效、API 密钥已禁用），会返回 `401`，且 `error_code: null`；对于这些错误，请依据状态代码和 `detail` 进行判断。请求验证失败会返回 `422`。
 
 ## API 游乐场
 
@@ -257,9 +257,9 @@ API 游乐场从您的浏览器运行请求，因此请确保您的 API 密钥�
 - **JavaScript/TypeScript**：即将推出
 - **Go**：即将推出
 
-## Versioning
+## 版本控制
 
-The API carries the application version, reported by `GET /api/version`. Version is not included in the URL path; breaking changes will be signaled through major version bumps and a migration period.
+API 携带应用版本，可通过 `GET /api/version` 获取。版本号不会包含在 URL 路径中；破坏性变更将通过主版本号升级和迁移期来表明。
 
 ## 支持
 

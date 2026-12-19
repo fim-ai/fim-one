@@ -94,15 +94,15 @@ flowchart TD
 
 ---
 
-## How it works
+## 仕組み
 
-Under the hood, the builders share the same infrastructure as regular agents:
+内部では、ビルダーは通常のエージェントと同じインフラストラクチャを共有しています。
 
-| Builder mode | Mechanism |
+| ビルダーモード | 仕組み |
 |-------------|-----------|
-| **Quick suggestions** | A single LLM inference call generates the full configuration as structured JSON |
-| **Advanced builder** | A ReAct agent loop: Reason → call a builder tool → observe the result → decide next step |
+| **クイック提案** | 1 回の LLM 推論呼び出しで、構造化された JSON として完全な設定を生成します |
+| **高度なビルダー** | ReAct エージェントループ：推論 → ビルダーツールを呼び出す → 結果を観察する → 次のステップを決定する |
 
-The advanced builder is a full ReAct agent that happens to have a restricted toolset — the 9 Connector or 6 Agent builder tools (the Connector builder also gets web search and fetch, to read API docs) and no code execution. A third builder with its own tool set configures database connectors: connection test, table listing, schema annotation and sample queries. It reads the current state of the target resource, plans what needs to change, calls the appropriate tools, and verifies the result before declaring it done.
+高度なビルダーは、制限されたツールセット（9 個の Connector ビルダーツールまたは 6 個の Agent ビルダーツール。Connector ビルダーには API ドキュメントを読むための Web 検索と取得機能も追加されます）とコード実行機能を持つ、完全な ReAct エージェントです。これとは別に、独自のツールセットを使用してデータベースコネクタを設定する 3 つ目のビルダーがあります。このビルダーは、接続テスト、テーブル一覧表示、スキーマ注釈、サンプルクエリに対応しています。対象リソースの現在の状態を読み取り、変更が必要な内容を計画し、適切なツールを呼び出して、完了と判断する前に結果を検証します。
 
-This means the advanced builder can handle ambiguity: if the OpenAPI import creates 30 actions but only 5 are relevant, you can tell it "keep only the order-related endpoints" and it will delete the rest.
+つまり、高度なビルダーは曖昧な指示にも対応できます。OpenAPI のインポートによって 30 個のアクションが作成され、そのうち関連するものが 5 個だけの場合、「注文関連のエンドポイントだけを残して」と指示すれば、残りを削除します。

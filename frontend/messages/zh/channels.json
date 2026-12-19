@@ -1,27 +1,27 @@
 {
   "title": "频道",
-  "description": "连接外部消息平台以接收来自您的智能体的通知和交互操作。",
+  "description": "连接消息平台、群机器人 Webhook 或电子邮件，以便智能体发送通知，并在 Feishu 上接收交互操作。",
   "docsLink": "查看频道文档 →",
   "create": "新建频道",
   "empty": {
     "title": "暂无频道",
-    "description": "连接飞书群组或其他消息平台以推送智能体通知并接收卡片操作。",
+    "description": "连接 Feishu 应用、Lark、Slack 或 WeCom 群机器人 Webhook，或电子邮件列表，以推送智能体通知。",
     "cta": "连接您的第一个频道"
   },
   "types": {
-    "feishu": "飞书",
+    "feishu": "Feishu 应用",
     "wecom": "企业微信",
-    "slack": "Slack",
-    "teams": "Microsoft Teams",
-    "lark_webhook": "Lark / Feishu webhook",
-    "slack_webhook": "Slack webhook",
-    "wecom_webhook": "WeCom webhook",
-    "email": "Email"
+    "slack": "Slack（消息平台）",
+    "teams": "Microsoft Teams（团队协作平台）",
+    "lark_webhook": "Lark / Feishu Webhook（网络钩子）",
+    "slack_webhook": "Slack Webhook（网络钩子）",
+    "wecom_webhook": "企业微信 Webhook（网络钩子）",
+    "email": "电子邮件"
   },
   "columns": {
     "name": "名称",
     "type": "类型",
-    "chat": "聊天",
+    "chat": "目标",
     "status": "状态",
     "updated": "最后更新"
   },
@@ -73,19 +73,19 @@
     "verification_token_placeholder": "粘贴验证 Token",
     "verification_token_hint": "在飞书开放平台 -> 事件与回调 -> 加密策略选项卡 -> 验证 Token 字段中找到。点击眼睛图标以显示。",
     "encrypt_key_required": "加密密钥为必需项。请在Feishu Open Platform → Events & Callbacks → Encryption Strategy中启用加密，然后将密钥粘贴到此处。",
-    "typeHint": "Only a Feishu app can carry approval requests. Webhook and email channels send notifications.",
-    "sectionWebhook": "Webhook",
-    "sectionWebhookDescription": "Add a custom bot (incoming webhook) to the group on the platform and paste the URL it gives you. Anyone holding this URL can post to that group.",
-    "webhook_url": "Webhook URL",
-    "webhook_url_edit_placeholder": "Configured - leave blank to keep",
-    "webhook_url_required": "Webhook URL is required.",
-    "webhook_url_invalid": "Enter the https webhook URL issued by this platform.",
-    "sectionEmail": "Recipients",
-    "sectionEmailDescription": "Messages are sent from this instance's SMTP account. The operator's recipient allowlist applies.",
-    "email_to": "Recipient addresses",
+    "typeHint": "只有 Feishu 应用可以承载审批请求。Webhook 和电子邮件通道用于发送通知。",
+    "sectionWebhook": "Webhook（网络钩子）",
+    "sectionWebhookDescription": "在平台上的群组中添加自定义机器人（入站 Webhook），然后粘贴它提供的 URL。持有此 URL 的任何人都可以向该群组发帖。",
+    "webhook_url": "Webhook URL（网络钩子 URL）",
+    "webhook_url_edit_placeholder": "已配置——留空以保留",
+    "webhook_url_required": "Webhook URL 为必填项。",
+    "webhook_url_invalid": "请输入此平台提供的 https Webhook URL。",
+    "sectionEmail": "收件人",
+    "sectionEmailDescription": "消息将从此实例的 SMTP 账户发送。系统会应用操作员设置的收件人允许列表。",
+    "email_to": "收件人地址",
     "email_to_placeholder": "ops@example.com, oncall@example.com",
-    "email_to_hint": "Separate several addresses with commas.",
-    "email_to_required": "Enter at least one recipient email address."
+    "email_to_hint": "请使用逗号分隔多个地址。",
+    "email_to_required": "请输入至少一个收件人电子邮件地址。"
   },
   "discard": {
     "title": "放弃未保存的更改？",
@@ -117,11 +117,11 @@
     "testSend": "发送测试消息",
     "testing": "发送中...",
     "testSendHint": "向配置的聊天发送纯通知 — 用于验证凭证，无需涉及审批流程。",
-    "typeLabel": "Type",
-    "webhookUrlLabel": "Webhook URL",
-    "webhookConfigured": "Configured (hidden)",
-    "recipientsLabel": "Recipients",
-    "testSendHintOutbound": "Send a short notice to this channel's target to check that it can deliver."
+    "typeLabel": "类型",
+    "webhookUrlLabel": "Webhook URL（网络钩子 URL）",
+    "webhookConfigured": "已配置（已隐藏）",
+    "recipientsLabel": "收件人",
+    "testSendHintOutbound": "向此通道的目标发送一条简短通知，以检查其是否可以正常传送。"
   },
   "actions": {
     "viewDetails": "查看详情",
@@ -209,5 +209,5 @@
       "closeStopsPolling": "关闭"
     }
   },
-  "webhookTarget": "Webhook"
+  "webhookTarget": "Webhook（网络钩子）"
 }

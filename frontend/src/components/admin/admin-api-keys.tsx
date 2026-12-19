@@ -232,7 +232,7 @@ export function AdminApiKeys() {
           <p className="text-xs text-emerald-600/80 dark:text-emerald-400/80 mt-0.5">
             {t.rich("activeBannerDesc", {
               link: (chunks) => (
-                <a href="https://docs.fim.ai/api/authentication" target="_blank" rel="noopener noreferrer" className="underline hover:text-emerald-800 dark:hover:text-emerald-200">
+                <a href="https://docs.one.fim.ai/api/authentication" target="_blank" rel="noopener noreferrer" className="underline hover:text-emerald-800 dark:hover:text-emerald-200">
                   {chunks}
                 </a>
               ),

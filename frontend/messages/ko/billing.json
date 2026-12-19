@@ -11,7 +11,7 @@
     "monthlyQuota": "월간 토큰 할당량",
     "unlimited": "무제한",
     "currentBadge": "현재",
-    "accountOverride": "Set for your account by an administrator; differs from the plan's standard quota."
+    "accountOverride": "관리자가 계정에 설정한 값으로, 플랜의 기본 할당량과 다릅니다."
   },
   "usage": {
     "title": "이 기간의 사용량",

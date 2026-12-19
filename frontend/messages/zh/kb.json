@@ -123,12 +123,12 @@
   "kbToggleFailed": "更新知识库状态失败",
   "emptyTitle": "还没有知识库",
   "emptyDescription": "创建您的第一个知识库来组织和检索信息。",
-  "retryWithImageRecognition": "Read again with image recognition",
-  "visionNoticeLabel": "Read as text only",
+  "retryWithImageRecognition": "使用图像识别重新读取",
+  "visionNoticeLabel": "仅以文本形式读取",
   "visionNotice": {
-    "token_quota_exceeded": "Read as text only. Images and scanned pages were not recognised because your token quota was used up. Retry after your quota resets.",
-    "subscription_required": "Read as text only. Images and scanned pages were not recognised because your account has no plan that includes model use. Retry after you subscribe.",
-    "quota_unavailable": "Read as text only. Images and scanned pages were not recognised because your plan and token quota could not be checked. Retry shortly.",
-    "other": "Read as text only. Images and scanned pages were not recognised. Retry later."
+    "token_quota_exceeded": "仅以文本形式读取。由于您的Token配额已用尽，图像和扫描页面未能识别。配额重置后请重试。",
+    "subscription_required": "仅以文本形式读取。由于您的账户没有包含模型使用权限的套餐，图像和扫描页面未能识别。订阅后请重试。",
+    "quota_unavailable": "仅以文本形式读取。由于无法检查您的套餐和Token配额，图像和扫描页面未能识别。请稍后重试。",
+    "other": "仅以文本形式读取。图像和扫描页面未能识别。请稍后重试。"
   }
 }

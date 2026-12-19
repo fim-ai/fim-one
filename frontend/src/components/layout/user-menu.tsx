@@ -163,21 +163,21 @@ export function UserMenu({ collapsed }: UserMenuProps) {
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>
-              <a href="https://docs.fim.ai" target="_blank" rel="noopener noreferrer">
+              <a href="https://docs.one.fim.ai" target="_blank" rel="noopener noreferrer">
                 <BookOpen className="h-4 w-4" />
                 <span className="flex-1">{t("documentation")}</span>
                 <ExternalLink className="h-3 w-3 text-muted-foreground/50" />
               </a>
             </DropdownMenuItem>
             <DropdownMenuItem asChild>
-              <a href="https://docs.fim.ai/changelog" target="_blank" rel="noopener noreferrer">
+              <a href="https://docs.one.fim.ai/changelog" target="_blank" rel="noopener noreferrer">
                 <FileText className="h-4 w-4" />
                 <span className="flex-1">{t("changelog")}</span>
                 <ExternalLink className="h-3 w-3 text-muted-foreground/50" />
               </a>
             </DropdownMenuItem>
             <DropdownMenuItem asChild>
-              <a href="https://docs.fim.ai/roadmap" target="_blank" rel="noopener noreferrer">
+              <a href="https://docs.one.fim.ai/roadmap" target="_blank" rel="noopener noreferrer">
                 <Map className="h-4 w-4" />
                 <span className="flex-1">{t("roadmap")}</span>
                 <ExternalLink className="h-3 w-3 text-muted-foreground/50" />

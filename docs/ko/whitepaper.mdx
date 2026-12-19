@@ -93,38 +93,38 @@ FIM One은 의도적으로 iPaaS가 아니며, 이 구분은 단순한 용어의
 | 거버넌스 | 외부 추가 기능 | 내장 훅 |
 | 카테고리 (Gartner 2025) | iPaaS MQ (감소 중) | AI Agent Platform |
 
-## 4. Architecture Principles
+## 4. 아키텍처 원칙
 
 <CardGroup cols={2}>
-  <Card title="Provider-Agnostic" icon="shuffle">
-    Any OpenAI-compatible LLM — OpenAI, Anthropic, DeepSeek, Qwen, local Ollama, Xinchuang-certified models. Model choice is a deployment variable, not an architectural commitment.
+  <Card title="제공업체 비종속" icon="shuffle">
+    모든 OpenAI 호환 LLM — OpenAI, Anthropic, DeepSeek, Qwen, 로컬 Ollama, Xinchuang 인증 모델 — 을 지원합니다. 모델 선택은 배포 변수이며 아키텍처에 대한 결정이 아닙니다.
   </Card>
-  <Card title="Protocol-First" icon="network-wired">
-    Every connector publishes a typed schema. The agent sees actions, parameters, and return types — never raw HTTP. OpenAPI, MCP, and direct database connections are first-class.
+  <Card title="프로토콜 우선" icon="network-wired">
+    모든 커넥터는 타입이 지정된 스키마를 게시합니다. 에이전트는 원시 HTTP가 아니라 작업, 매개변수, 반환 타입을 확인합니다. OpenAPI, MCP, 직접 데이터베이스 연결을 모두 일급 기능으로 지원합니다.
   </Card>
-  <Card title="Three Execution Engines" icon="sitemap">
-    **ReAct** for exploratory tasks, **DAG** for structured pipelines, **Workflow** (visual editor, 9 node types, an optional module) for deterministic human-designed pipelines. One agent core picks the engine per task.
+  <Card title="세 가지 실행 엔진" icon="sitemap">
+    탐색적 작업에는 **ReAct**, 구조화된 파이프라인에는 **DAG**, 결정론적이고 사람이 설계한 파이프라인에는 **Workflow**(비주얼 편집기, 9가지 노드 유형, 선택적 모듈)를 사용합니다. 하나의 에이전트 코어가 작업별로 엔진을 선택합니다.
   </Card>
-  <Card title="Schema-First Tool Loading" icon="bolt">
-    Tool schemas are pre-seeded at ~30 tokens each; the agent expands on demand. Per-session prompt overhead drops ~80%, and the platform scales to **10,000+ APIs** without blowing the context window.
+  <Card title="스키마 우선 도구 로딩" icon="bolt">
+    도구 스키마는 도구당 약 30개의 토큰으로 미리 시드되며, 에이전트가 필요할 때 확장합니다. 세션별 프롬프트 오버헤드가 약 80% 감소하고, 컨텍스트 창을 초과하지 않으면서 플랫폼을 **10,000개 이상의 API**로 확장할 수 있습니다.
   </Card>
-  <Card title="Hook-Governed" icon="shield-halved">
-    Every tool call passes through a configurable hook chain: audit, policy, human-in-the-loop approval. Hooks run outside the LLM loop — deterministic and auditable.
+  <Card title="훅 기반 거버넌스" icon="shield-halved">
+    모든 도구 호출은 구성 가능한 훅 체인(감사, 정책, human-in-the-loop 승인)을 통과합니다. 훅은 LLM 루프 외부에서 실행되므로 결정론적이며 감사할 수 있습니다.
   </Card>
-  <Card title="Memory-Aware" icon="brain">
-    Short-term conversation, long-term knowledge base, and cross-session memory are first-class primitives, not bolt-ons.
+  <Card title="메모리 인식" icon="brain">
+    단기 대화, 장기 지식 베이스, 세션 간 메모리는 부가 기능이 아니라 일급 기본 요소입니다.
   </Card>
 </CardGroup>
 
-## 5. Three Delivery Modes — One Agent Core
+## 5. 세 가지 제공 모드 — 하나의 에이전트 코어
 
-The same planner, memory, and connector library power three distinct product shapes. The choice is a deployment decision, not a code fork.
+동일한 플래너, 메모리, 커넥터 라이브러리가 서로 다른 세 가지 제품 형태를 구동합니다. 어떤 형태를 선택할지는 코드 분기가 아니라 배포 결정입니다.
 
-**Standalone** — a self-contained portal. The buyer wants a chat interface over a curated knowledge base, or a code sandbox, or a general assistant. No host system involved. Fits internal IT help desks, engineering productivity, customer-support KBs.
+**Standalone** — 독립형 포털입니다. 구매자는 엄선된 지식 베이스를 기반으로 한 채팅 인터페이스, 코드 샌드박스 또는 범용 어시스턴트를 원합니다. 호스트 시스템은 관여하지 않습니다. 사내 IT 헬프 데스크, 엔지니어링 생산성, 고객 지원 KB에 적합합니다.
 
-**Copilot** — the agent embedded inside an existing host system. Today the host UI calls the FIM One API; a drop-in iframe / widget embed, with the user's identity passed from the host, is planned. Fits Finance Copilot inside SAP Fiori, Sales Copilot inside Salesforce, DevOps Copilot inside an internal developer portal.
+**Copilot** — 기존 호스트 시스템에 내장된 에이전트입니다. 현재는 호스트 UI가 FIM One API를 호출하며, 사용자의 ID를 호스트에서 전달하는 즉시 삽입 가능한 iframe / widget 임베드가 계획되어 있습니다. SAP Fiori 내부의 Finance Copilot, Salesforce 내부의 Sales Copilot, 내부 개발자 포털 내부의 DevOps Copilot에 적합합니다.
 
-**Hub** — the central orchestration surface. Every connected system terminates here. Users ask cross-system questions; the agent plans and executes across systems. Fits "close out Q1 for all APAC entities", "find every customer who missed a renewal and draft outreach", "reconcile yesterday's payments between gateway and ledger".
+**Hub** — 중앙 오케스트레이션 인터페이스입니다. 연결된 모든 시스템이 여기에서 종단됩니다. 사용자는 여러 시스템에 걸친 질문을 하고, 에이전트는 시스템 전반에 걸쳐 계획을 수립하고 실행합니다. “모든 APAC 법인의 1분기 마감 처리”, “갱신을 놓친 모든 고객을 찾아 아웃리치 초안 작성”, “게이트웨이와 원장 간 어제 결제 내역 조정”과 같은 작업에 적합합니다.
 
 ```mermaid
 flowchart LR
@@ -153,83 +153,83 @@ flowchart LR
   C --> Reports
 ```
 
-## 6. Connector Alignment Model
+## 6. 커넥터 정렬 모델
 
-A connector is a typed action surface backed by an auth strategy. FIM One defines three auth tiers that cover the vast majority of enterprise systems.
+커넥터는 인증 전략을 기반으로 하는 타입이 지정된 작업 인터페이스입니다. FIM One은 대부분의 엔터프라이즈 시스템을 아우르는 세 가지 인증 계층을 정의합니다.
 
 <AccordionGroup>
-  <Accordion title="Tier 1 — Database Connectors">
-    Direct connection to a relational database. The agent writes SQL against the introspected schema; a connector is read-only by default, stays private to its owner, and columns marked as personal data come back masked. Native support for **Xinchuang-compliant databases — Dameng (DM8), KingbaseES, HighGo** — alongside PostgreSQL and MySQL. Central/state-owned and regulated customers pass compliance procurement day-one.
+  <Accordion title="계층 1 — 데이터베이스 커넥터">
+    관계형 데이터베이스에 직접 연결합니다. 에이전트는 인트로스펙션된 스키마를 기준으로 SQL을 작성합니다. 커넥터는 기본적으로 읽기 전용이며 소유자만 사용할 수 있고, 개인 데이터로 표시된 열에서 반환되는 값은 마스킹됩니다. PostgreSQL 및 MySQL과 함께 **Xinchuang 규정을 준수하는 데이터베이스 — Dameng (DM8), KingbaseES, HighGo**를 기본 지원합니다. 중앙 국유 기업 및 규제 대상 고객은 첫날부터 규정 준수 조달 요건을 충족할 수 있습니다.
   </Accordion>
-  <Accordion title="Tier 2 — OpenAPI Connectors (User-Key)">
-    Any REST API with an OpenAPI specification. The agent reads the spec, selects the endpoint, and calls it with the logged-in user's key. Covers modern SaaS (Slack, Linear, GitHub) and well-documented internal APIs.
+  <Accordion title="계층 2 — OpenAPI 커넥터 (사용자 키)">
+    OpenAPI 사양이 있는 모든 REST API를 지원합니다. 에이전트는 사양을 읽고 엔드포인트를 선택한 다음 로그인한 사용자의 키로 호출합니다. 최신 SaaS(Slack, Linear, GitHub)와 문서화가 잘 된 내부 API를 지원합니다.
   </Accordion>
-  <Accordion title="Tier 3 — Login-Ticket / Legacy Connectors (planned)">
-    For systems — particularly common in the Chinese market — that authenticate via a login-ticket service rather than OAuth2. The connector will manage the ticket lifecycle (acquire, refresh, invalidate) and present a normal typed surface upward. Not shipped yet: today API connectors authenticate with a bearer token, an API key, or basic auth.
+  <Accordion title="계층 3 — 로그인 티켓 / 레거시 커넥터 (계획됨)">
+    OAuth2가 아닌 로그인 티켓 서비스를 통해 인증하는 시스템을 위한 계층으로, 특히 중국 시장에서 흔히 사용됩니다. 커넥터는 티켓 수명 주기(획득, 갱신, 무효화)를 관리하고 상위 계층에 일반적인 타입 지정 인터페이스를 제공합니다. 아직 출시되지 않았습니다. 현재 API 커넥터는 bearer token, API key 또는 basic auth로 인증합니다.
   </Accordion>
 </AccordionGroup>
 
-Each connector also declares a **Channel/Integration duality**: the same underlying system can appear both as a *channel* (notification sink, approval surface) and as an *integration* (data source, action target). Feishu is both a notification channel and a group-chat data source; DingTalk and WeCom follow the same pattern.
+각 커넥터는 **채널/통합 이중성**도 선언합니다. 동일한 기반 시스템이 *채널*(알림 수신 대상, 승인 인터페이스)과 *통합*(데이터 소스, 작업 대상)으로 모두 나타날 수 있습니다. Feishu는 알림 채널이자 그룹 채팅 데이터 소스이며, DingTalk와 WeCom도 동일한 패턴을 따릅니다.
 
-## 7. Trustworthy Enterprise AI — Three Pillars
+## 7. 신뢰할 수 있는 엔터프라이즈 AI — 세 가지 핵심 원칙
 
-Enterprise AI fails in production not because the model is wrong but because the organization cannot prove it is right. FIM One treats trust as architecture, expressed in three pillars.
+엔터프라이즈 AI가 프로덕션 환경에서 실패하는 이유는 모델이 틀려서가 아니라 조직이 모델의 답변이 옳다는 것을 입증할 수 없기 때문입니다. FIM One은 신뢰를 아키텍처로 다루며, 이를 세 가지 핵심 원칙으로 구현합니다.
 
 <CardGroup cols={3}>
-  <Card title="Every Conclusion Is Cited" icon="paperclip">
-    RAG retrieval + citation chain lets the agent reference a specific paragraph in a specific document for every claim. Conclusions are traceable and auditable. No black-box output.
+  <Card title="모든 결론에는 인용이 포함됩니다" icon="paperclip">
+    RAG 검색과 인용 체인을 통해 에이전트는 모든 주장에 대해 특정 문서의 특정 단락을 참조할 수 있습니다. 결론을 추적하고 감사할 수 있으므로 블랙박스 출력이 발생하지 않습니다.
   </Card>
-  <Card title="Sensitive Actions Are Confirmed" icon="hand">
-    Actions marked as requiring confirmation (or every tool call, when an agent is set to confirm all) pause before execution, waiting for a human approval — inline in the portal or out-of-band via a Feishu approval group. The hook chain is an architectural constraint, not a policy suggestion. It cannot be bypassed.
+  <Card title="민감한 작업은 확인을 거칩니다" icon="hand">
+    확인이 필요한 것으로 표시된 작업(또는 에이전트가 모든 도구 호출을 확인하도록 설정된 경우 모든 도구 호출)은 실행 전에 일시 중지되며, 포털에서 인라인으로 또는 Feishu 승인 그룹을 통한 대역 외 방식으로 사람의 승인을 기다립니다. 훅 체인은 정책 제안이 아니라 아키텍처상의 제약입니다. 우회할 수 없습니다.
   </Card>
-  <Card title="Every Release Is Measured" icon="chart-bar">
-    Dataset-driven evaluation quantifies quality before each release. Every iteration is measurable; enterprise procurement gets evidence, not promises.
+  <Card title="모든 릴리스는 측정됩니다" icon="chart-bar">
+    데이터셋 기반 평가를 통해 각 릴리스 전에 품질을 정량화합니다. 모든 반복 작업을 측정할 수 있으므로 엔터프라이즈 조달 과정에서 약속이 아닌 근거를 제시할 수 있습니다.
   </Card>
 </CardGroup>
 
-Supporting this, every agent run emits a structured trace: plan, tool calls, arguments, observations, approvals, final answer. Traces are the unit of audit. Credentials use Fernet encryption (AES-128-CBC + HMAC-SHA256). Full audit logs are stored and exportable.
+이를 뒷받침하기 위해 모든 에이전트 실행은 구조화된 트레이스를 생성합니다. 여기에는 계획, 도구 호출, 인수, 관찰 결과, 승인, 최종 답변이 포함됩니다. 트레이스는 감사의 단위입니다. 자격 증명은 Fernet 암호화(AES-128-CBC + HMAC-SHA256)를 사용합니다. 전체 감사 로그는 저장되며 내보낼 수 있습니다.
 
-When an operator rejects a tool call, the agent stops — it does not paraphrase and retry. Rejection is a policy decision, not an error to recover from.
+운영자가 도구 호출을 거부하면 에이전트는 중지되며, 이를 바꿔 표현하여 다시 시도하지 않습니다. 거부는 복구해야 할 오류가 아니라 정책에 따른 결정입니다.
 
-## 8. Deployment and Business Model
+## 8. 배포 및 비즈니스 모델
 
-FIM One ships with public source under the FIM One Source Available License (FIM-SAL) — source-available, not OSI-approved open source — with three deployment shapes and three edition tiers.
+FIM One은 FIM One Source Available License(FIM-SAL)에 따라 공개 소스로 제공됩니다. 이는 소스를 사용할 수 있지만 OSI 승인을 받은 오픈 소스는 아닙니다. 또한 세 가지 배포 형태와 세 가지 에디션 등급을 제공합니다.
 
 <CardGroup cols={3}>
-  <Card title="Community" icon="code">
-    Free forever. Self-hosted. For developers and evaluation teams.
+  <Card title="커뮤니티" icon="code">
+    영구 무료입니다. 자체 호스팅 방식입니다. 개발자와 평가 팀을 위한 에디션입니다.
   </Card>
-  <Card title="Cloud" icon="cloud">
-    FIM.AI-hosted on cloud.fim.ai. Per-user + per-connector subscription. Singapore entity handles overseas contracts.
+  <Card title="클라우드" icon="cloud">
+    cloud.one.fim.ai에서 FIM.AI가 호스팅합니다. 사용자별 + 커넥터별 구독 요금이 적용됩니다. 싱가포르 법인이 해외 계약을 담당합니다.
   </Card>
-  <Card title="Enterprise" icon="briefcase">
-    Private deployment, custom pricing, compliance tooling, dedicated technical support. For large enterprises and government/state-owned customers.
+  <Card title="엔터프라이즈" icon="briefcase">
+    프라이빗 배포, 맞춤형 가격, 컴플라이언스 도구, 전담 기술 지원을 제공합니다. 대기업 및 정부·국유 기업 고객을 위한 에디션입니다.
   </Card>
 </CardGroup>
 
-The backend is ~106,000 lines of Python across 440+ modules, with 230+ test files and built-in support for 6 UI languages. Source is publicly available under FIM-SAL — enterprises can audit security themselves. The dominant runtime cost is LLM tokens, not infrastructure; provider-agnosticism means you benefit as the frontier pushes prices down, without migration.
+백엔드는 440개 이상의 모듈에 걸쳐 약 106,000줄의 Python으로 구성되어 있으며, 230개 이상의 테스트 파일과 6개 UI 언어에 대한 기본 지원이 포함되어 있습니다. 소스는 FIM-SAL에 따라 공개되므로 기업이 직접 보안을 감사할 수 있습니다. 주요 런타임 비용은 인프라가 아니라 LLM 토큰입니다. 또한 제공업체에 종속되지 않으므로, 마이그레이션 없이 시장의 가격이 하락할수록 그 혜택을 누릴 수 있습니다.
 
-## 9. Delivery Path
+## 9. 제공 경로
 
-Production deployment follows a three-step path that keeps risk bounded and time-to-value short.
+프로덕션 배포는 위험을 제한하고 가치 실현 시간을 단축하는 3단계 경로로 진행됩니다.
 
-| Step | Timeline | What happens |
+| 단계 | 일정 | 진행 내용 |
 |---|---|---|
-| **1. PoC** | 2 weeks | 1–2 representative scenarios (finance audit, contract review, data reporting), end-to-end on real data. First version in 7 days, validation report in 14. |
-| **2. Pilot** | 1–2 months | Private deployment to your servers. First 3–5 connectors (ERP / OA / Feishu / DingTalk / database). One business line covered. Audit and approval baselines established. |
-| **3. Scale** | 3–6 months | Expansion to more business lines and connectors. Industry Skill packs accumulated. Internal administrators trained. Operations runbook and SLA delivered. |
+| **1. PoC** | 2주 | 대표 시나리오 1~2개(재무 감사, 계약 검토, 데이터 보고)를 실제 데이터로 엔드투엔드 검증합니다. 7일 내 첫 버전을 제공하고, 14일 내 검증 보고서를 제공합니다. |
+| **2. 파일럿** | 1~2개월 | 귀사 서버에 프라이빗 배포합니다. 첫 3~5개 커넥터(ERP / OA / Feishu / DingTalk / 데이터베이스)를 연결합니다. 하나의 사업 부문을 지원하고, 감사 및 승인 기준을 수립합니다. |
+| **3. 확장** | 3~6개월 | 더 많은 사업 부문과 커넥터로 확장합니다. 산업별 스킬 팩을 축적하고, 내부 관리자를 교육합니다. 운영 런북과 SLA를 제공합니다. |
 
-Eight pre-built Solution templates cover common scenarios: financial audit, contract review, data reporting, IT operations, HR onboarding, sales proposals, content creation, and meeting summaries.
+사전 구축된 8개의 솔루션 템플릿은 재무 감사, 계약 검토, 데이터 보고, IT 운영, HR 온보딩, 영업 제안서, 콘텐츠 제작, 회의 요약 등 일반적인 시나리오를 지원합니다.
 
-## 10. Where This Goes
+## 10. 이것이 향하는 곳
 
-**Near-term — connector depth.** Tier-3 legacy connectors for the Chinese market, deeper Xinchuang certification, and an AI Builder that turns an OpenAPI spec or a database schema screenshot into a working connector in minutes.
+**단기 — 커넥터 깊이.** 중국 시장을 위한 Tier-3 레거시 커넥터, 더욱 심화된 Xinchuang 인증, 그리고 OpenAPI 사양이나 데이터베이스 스키마 스크린샷을 몇 분 만에 작동하는 커넥터로 변환하는 AI Builder.
 
-**Near-term — governance depth.** Richer RBAC, four-tier connector permissions, independent IdP, SSO by default, SOC 2 and ISO 27001 posture.
+**단기 — 거버넌스 깊이.** 더욱 강력한 RBAC, 4단계 커넥터 권한, 독립적인 IdP, 기본 제공되는 SSO, SOC 2 및 ISO 27001 보안 태세.
 
-**Mid-term — ecosystem.** Cloud SaaS, a Connector Marketplace, and industry Solution packs — the infrastructure layer that third parties build on top of.
+**중기 — 생태계.** 클라우드 SaaS, Connector Marketplace, 업계별 Solution 패키지 — 타사에서 그 위에 구축할 수 있는 인프라 계층입니다.
 
-The longer-term bet is that the shape of enterprise AI will look far more like a cross-system agent platform than a CLI. Knowledge workers will not install ten AI assistants; they will ask their company's agent platform, and the platform will know how to reach whatever system holds the answer — global SaaS, the China enterprise stack, or anything in between. FIM One is building that platform.
+장기적으로는 엔터프라이즈 AI의 형태가 CLI보다는 시스템 간 에이전트 플랫폼에 훨씬 더 가까워질 것이라고 전망합니다. 지식 근로자는 AI 어시스턴트 10개를 설치하지 않을 것입니다. 대신 회사의 에이전트 플랫폼에 요청하면, 플랫폼이 답을 보유한 시스템이 어디에 있든 연결하는 방법을 알고 있을 것입니다 — 글로벌 SaaS, 중국 엔터프라이즈 스택, 또는 그 사이의 어떤 시스템이든 말입니다. FIM One은 바로 그 플랫폼을 구축하고 있습니다.
 
 ## 11. 부록 — 더 깊이 있는 학습
 

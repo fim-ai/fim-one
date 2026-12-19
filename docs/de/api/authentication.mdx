@@ -103,12 +103,12 @@ curl -X POST https://your-domain.com/api/me/api-keys \
   }'
 ```
 
-## JWT Tokens
+## JWT-Tokens
 
-JWT tokens are short-lived and issued at login. They're used for:
+JWT-Tokens sind kurzlebig und werden bei der Anmeldung ausgestellt. Sie werden verwendet für:
 
-- **SSE Streaming Endpoints**: Pass tokens in the request body for `/api/react`, `/api/dag` and `/api/auto`
-- **Portal Session**: Frontend authentication
+- **SSE-Streaming-Endpunkte**: Übergeben Sie die Tokens im Request-Body für `/api/react`, `/api/dag` und `/api/auto`
+- **Portal-Sitzung**: Frontend-Authentifizierung
 
 ### JWT-Token abrufen
 
@@ -135,9 +135,9 @@ Antwort:
 }
 ```
 
-### Two-factor authentication
+### Zwei-Faktor-Authentifizierung
 
-When the account has two-factor authentication enabled, sign-in does not return tokens. `POST /api/auth/login` and `POST /api/auth/login-with-code` answer with a short-lived temporary token instead:
+Wenn für das Konto die Zwei-Faktor-Authentifizierung aktiviert ist, gibt die Anmeldung keine Token zurück. `POST /api/auth/login` und `POST /api/auth/login-with-code` antworten stattdessen mit einem kurzlebigen temporären Token:
 
 ```json
 {
@@ -146,7 +146,7 @@ When the account has two-factor authentication enabled, sign-in does not return 
 }
 ```
 
-Send it with the TOTP code (or a backup code) to finish signing in. The response is the same token payload as a normal login:
+Senden Sie es zusammen mit dem TOTP-Code (oder einem Sicherungscode), um die Anmeldung abzuschließen. Die Antwort enthält dieselben Token-Daten wie bei einer normalen Anmeldung:
 
 ```bash
 curl -X POST https://your-domain.com/api/auth/login/verify-2fa \
@@ -157,11 +157,11 @@ curl -X POST https://your-domain.com/api/auth/login/verify-2fa \
   }'
 ```
 
-The temporary token is valid for 5 minutes. Signing in through an OAuth provider (GitHub, Google, Discord, Feishu) stops at the same step: the callback hands the browser a 2FA challenge instead of tokens. After 5 incorrect codes within 15 minutes for the same account, the endpoint answers `429` with `error_code` `2fa_too_many_attempts`; starting a new sign-in does not reset the count.
+Das temporäre Token ist 5 Minuten lang gültig. Die Anmeldung über einen OAuth-Anbieter (GitHub, Google, Discord, Feishu) endet ebenfalls an diesem Schritt: Der Callback übergibt dem Browser eine 2FA-Herausforderung anstelle von Token. Nach 5 falschen Codes innerhalb von 15 Minuten für dasselbe Konto antwortet der Endpunkt mit `429` und `error_code` `2fa_too_many_attempts`; der Beginn einer neuen Anmeldung setzt den Zähler nicht zurück.
 
-### Using JWT for Streaming
+### JWT für Streaming verwenden
 
-For SSE endpoints, include the token in the request body. The field accepts a JWT access token or an API key (a scoped key needs the `chat` scope):
+Bei SSE-Endpunkten muss das Token im Anfrage-Body enthalten sein. Das Feld akzeptiert ein JWT-Zugriffstoken oder einen API-Schlüssel (ein bereichsbezogener Schlüssel benötigt den Bereich `chat`):
 
 ```bash
 curl -X POST https://your-domain.com/api/react \
@@ -172,7 +172,7 @@ curl -X POST https://your-domain.com/api/react \
   }'
 ```
 
-Or from JavaScript using `fetch` with a readable stream (the endpoint is POST-only, so native `EventSource` which only supports GET cannot be used):
+Oder aus JavaScript mit `fetch` und einem lesbaren Stream (der Endpunkt akzeptiert ausschließlich POST, daher kann `EventSource`, das nur GET unterstützt, nicht verwendet werden):
 
 ```javascript
 const response = await fetch("https://your-domain.com/api/react", {
@@ -258,11 +258,11 @@ curl -X POST https://your-domain.com/api/auth/refresh \
 
 Pro-Schlüssel-Ratenlimits sind für eine zukünftige Version geplant. Derzeit gibt es keine durchgesetzten Pro-Schlüssel-Anfragenlimits.
 
-## Troubleshooting
+## Fehlerbehebung
 
-Every error response has the shape `{"detail", "error_code", "error_args"}`. Errors raised while checking the `Authorization` header carry `error_code: null`; tell them apart by the status code and `detail`.
+Jede Fehlerantwort hat die Form `{"detail", "error_code", "error_args"}`. Fehler, die bei der Prüfung des `Authorization`-Headers ausgelöst werden, enthalten `error_code: null`; unterscheiden Sie sie anhand des Statuscodes und von `detail`.
 
-### Invalid Token Error
+### Fehler aufgrund eines ungültigen Tokens
 
 ```json
 {
@@ -272,14 +272,14 @@ Every error response has the shape `{"detail", "error_code", "error_args"}`. Err
 }
 ```
 
-**Causes** (`401`; `detail` is `Invalid token`, `Invalid API key`, `API key is disabled` or `API key has expired`):
-- API key prefix is wrong (must start with `fim_`)
-- Token is malformed or corrupted
-- API key has been deleted, disabled, or is past its expiration date
+**Ursachen** (`401`; `detail` ist `Invalid token`, `Invalid API key`, `API key is disabled` oder `API key has expired`):
+- Das Präfix des API-Schlüssels ist falsch (muss mit `fim_` beginnen)
+- Das Token ist fehlerhaft formatiert oder beschädigt
+- Der API-Schlüssel wurde gelöscht oder deaktiviert, oder sein Ablaufdatum ist überschritten
 
-**Solution**: Verify your token format and re-generate if necessary
+**Lösung**: Überprüfen Sie das Format Ihres Tokens und generieren Sie es bei Bedarf neu
 
-### Unauthorized Error
+### Nicht autorisierter Fehler
 
 ```json
 {
@@ -289,13 +289,13 @@ Every error response has the shape `{"detail", "error_code", "error_args"}`. Err
 }
 ```
 
-**Causes** (`401`):
-- Token is missing from the request body (SSE endpoints return the body above)
-- No `Authorization` header provided (other endpoints answer `Not authenticated` with `error_code: null`)
+**Ursachen** (`401`):
+- Token fehlt im Request-Body (SSE-Endpunkte geben den obigen Body zurück)
+- Kein `Authorization`-Header angegeben (andere Endpunkte antworten mit `Not authenticated` und `error_code: null`)
 
-**Solution**: Include a valid token in every request
+**Lösung**: Einen gültigen Token in jeder Anfrage mitsenden
 
-### Forbidden Error
+### Fehler: Zugriff verweigert
 
 ```json
 {
@@ -305,16 +305,16 @@ Every error response has the shape `{"detail", "error_code", "error_args"}`. Err
 }
 ```
 
-**Causes** (`403`):
-- API key has scoped access and lacks the required scope (`api_key_scope_denied`)
-- The client address is refused by the instance's IP rules (`ip_not_allowed`, see below)
-- The account is disabled (`detail`: `Account disabled`) or lacks the role the endpoint needs
+**Ursachen** (`403`):
+- Der API-Schlüssel verfügt über bereichsbeschränkten Zugriff und ihm fehlt der erforderliche Bereich (`api_key_scope_denied`)
+- Die Clientadresse wird von den IP-Regeln der Instanz abgelehnt (`ip_not_allowed`, siehe unten)
+- Das Konto ist deaktiviert (`detail`: `Account disabled`) oder verfügt nicht über die für den Endpunkt erforderliche Rolle
 
-**Solution**: Use a key with the appropriate scope or increase key privileges
+**Lösung**: Verwenden Sie einen Schlüssel mit dem entsprechenden Bereich oder erhöhen Sie die Berechtigungen des Schlüssels
 
-### IP Rules
+### IP-Regeln
 
-Administrators can restrict API access by client address under admin **Security → IP Rules**. A request from an address that matches a deny rule, or that matches no allow rule when allow rules exist, is refused before authentication:
+Administratoren können den API-Zugriff unter **Sicherheit → IP-Regeln** nach Clientadresse einschränken. Eine Anfrage von einer Adresse, die einer Ablehnungsregel entspricht, oder die keiner Zulassungsregel entspricht, wenn Zulassungsregeln vorhanden sind, wird vor der Authentifizierung abgelehnt:
 
 ```json
 {
@@ -324,9 +324,9 @@ Administrators can restrict API access by client address under admin **Security 
 }
 ```
 
-`/api/version`, `/api/webhooks/` and CORS preflight requests are exempt. Behind a reverse proxy the instance must be told which proxy to trust (`FORWARDED_ALLOW_IPS`), otherwise every request appears to come from the proxy; see [Environment Variables](/configuration/environment-variables#platform).
+`/api/version`, `/api/webhooks/` und CORS-Preflight-Anfragen sind davon ausgenommen. Hinter einem Reverse-Proxy muss der Instanz mitgeteilt werden, welchem Proxy sie vertrauen soll (`FORWARDED_ALLOW_IPS`). Andernfalls scheint jede Anfrage vom Proxy zu kommen. Siehe [Umgebungsvariablen](/configuration/environment-variables#platform).
 
-### Expired Token
+### Abgelaufenes Token
 
 ```json
 {
@@ -336,9 +336,9 @@ Administrators can restrict API access by client address under admin **Security 
 }
 ```
 
-On the SSE endpoints, which read the token from the request body, the same condition returns `error_code` `token_expired`.
+Bei den SSE-Endpunkten, die das Token aus dem Request-Body lesen, gibt dieselbe Bedingung `error_code` `token_expired` zurück.
 
-**Solution**: Use the refresh token to get a new access token:
+**Lösung**: Verwenden Sie das Refresh-Token, um ein neues Access-Token abzurufen:
 
 ```bash
 curl -X POST https://your-domain.com/api/auth/refresh \
@@ -398,8 +398,8 @@ curl -H "Authorization: Bearer $FIM_API_KEY" \
 
 ## Support
 
-For authentication issues:
+Bei Authentifizierungsproblemen:
 
-- Check the [API Overview](/api/overview) for response format details
-- Check that a token is still accepted with `GET /api/auth/me`
-- Contact support if you believe a key has been compromised
+- Weitere Informationen zum Antwortformat finden Sie in der [API-Übersicht](/api/overview).
+- Überprüfen Sie mit `GET /api/auth/me`, ob ein Token noch akzeptiert wird.
+- Wenden Sie sich an den Support, wenn Sie glauben, dass ein Schlüssel kompromittiert wurde.

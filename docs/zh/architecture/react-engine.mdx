@@ -6,11 +6,11 @@ description: "FIM One 的 ReAct 引擎如何工作——双模式执行、结构
 
 关于此循环如何与 DAG 调度、工作流蓝图和行业**图工程**并行运作，请参阅[规划景观](/architecture/planning-landscape)。
 
-## The architecture
+## 架构
 
-The ReAct engine implements a two-phase execution model. The first phase is an iterative tool-use loop: the agent repeatedly asks the LLM for an action, executes any requested tool, appends the observation, and continues until the LLM signals "done." The second phase is answer delivery: `stream_answer()` streams the user-facing response. When the loop ended on the `finish` signal (the chat path, `REACT_FINISH_SIGNAL` default on) it continues the same message history as one more streamed turn; when the loop already wrote a final answer, that text is replayed as is; only when neither applies does it fall back to a separate synthesis call over the execution trace.
+ReAct引擎实现了两阶段执行模型。第一阶段是迭代式工具使用循环：智能体反复请求LLM执行操作，执行任何请求的工具，追加观察结果，然后继续执行，直到LLM发出“done”信号。第二阶段是答案交付：`stream_answer()`以流式方式传输面向用户的响应。当循环以`finish`信号结束时（聊天路径默认启用`REACT_FINISH_SIGNAL`），它会沿用相同的消息历史，再进行一次流式轮次；当循环已经写入最终答案时，则原样重放该文本；只有在这两种情况都不适用时，才会基于执行轨迹回退到单独的综合调用。
 
-This split is deliberate. Tool iterations are optimized for speed — in JSON mode every LLM call in the loop uses non-streaming `chat()`, because the user does not need to see partial JSON actions; in native function-calling mode the loop uses `stream_chat()` so reasoning tokens reach the client as `thinking` deltas. Answer generation is optimized for UX — it uses streaming `stream_chat()` so the user sees tokens appearing in real time. The result is the best of both worlds: fast tool execution with responsive answer delivery.
+这种拆分是经过刻意设计的。工具迭代针对速度进行了优化——在JSON模式下，循环中的每次LLM调用都使用非流式的`chat()`，因为用户无需看到部分JSON操作；在原生函数调用模式下，循环使用`stream_chat()`，因此推理token会以`thinking`增量的形式传递给客户端。答案生成针对用户体验进行了优化——它使用流式的`stream_chat()`，让用户实时看到token逐个出现。最终实现了两全其美：快速执行工具，同时及时交付答案。
 
 ```mermaid
 flowchart TD
@@ -27,42 +27,42 @@ flowchart TD
     C --> D["SSE token stream → frontend"]
 ```
 
-The tool loop produces an `AgentResult` containing the full conversation history — system prompt, user query, every assistant message, every tool result. The `stream_answer()` method distills this trace into a concise, coherent answer. In the synthesis fallback, tool results are truncated to 8,000 characters each (`REACT_TOOL_OBS_TRUNCATION`), keeping the prompt lean even after complex multi-tool workflows.
+工具循环会生成一个包含完整对话历史的`AgentResult`——系统提示词、用户查询、每条助手消息以及每个工具结果。`stream_answer()`会将这条轨迹提炼为简洁且连贯的答案。在综合回退流程中，每个工具结果最多截取8,000个字符（`REACT_TOOL_OBS_TRUNCATION`），即使经过复杂的多工具工作流，也能保持提示词精简。
 
-**Model binding.** Two LLMs are injected into `ReActAgent.__init__()`: `llm` (stored as `self._llm`) and an optional `fast_llm`. Tool-decision iterations and tool selection run on the fast model when one is given (`self._tool_llm = fast_llm or llm`); `stream_answer()` uses the primary `llm`. Neither changes between iterations. To use a different model, a new `ReActAgent` must be constructed. In DAG mode, `DAGExecutor._resolve_agent()` exploits this pattern: it creates a fresh agent per step (selecting the model from `ModelRegistry` based on `step.model_hint`) immediately before that step's ReAct loop begins. See [DAG Engine — Per-step override](/architecture/dag-engine#multi-llm-architecture) for details.
+**模型绑定。** 两个LLM会注入`ReActAgent.__init__()`：`llm`（存储为`self._llm`）和可选的`fast_llm`。当提供快速模型时，工具决策迭代和工具选择会使用该模型（`self._tool_llm = fast_llm or llm`）；`stream_answer()`则使用主`llm`。两者在迭代过程中都不会发生变化。若要使用其他模型，必须构造新的`ReActAgent`。在DAG模式下，`DAGExecutor._resolve_agent()`利用了这一模式：它会在每个步骤的ReAct循环开始前立即为该步骤创建新的智能体，并根据`step.model_hint`从`ModelRegistry`中选择模型。详情请参阅[DAG引擎——按步骤覆盖](/architecture/dag-engine#multi-llm-architecture)。
 
-## Dual-mode execution
+## 双模式执行
 
-The ReAct engine supports two distinct modes of interacting with the LLM during the tool loop.
+ReAct 引擎支持在工具循环期间与 LLM 交互的两种不同模式。
 
-**JSON Mode** (`_run_json`) embeds tool descriptions directly in the system prompt and instructs the LLM to respond with a JSON object — either a `tool_call` action with a tool name and arguments, or a `final_answer` signal. The agent parses the JSON from the response content, executes the tool, and appends the observation as a user message.
+**JSON 模式**（`_run_json`）会将工具描述直接嵌入系统提示词，并指示 LLM 返回一个 JSON 对象——可以是包含工具名称和参数的 `tool_call` 操作，也可以是 `final_answer` 信号。智能体会从响应内容中解析 JSON，执行工具，并将观察结果追加为用户消息。
 
-**Native Function Calling** (`_run_native`) uses the LLM provider's built-in tool-calling API. Tool descriptions are passed via the `tools` parameter, and the LLM returns structured `tool_calls` in the API response rather than emitting JSON in its content. This is the preferred mode for models that support it.
+**原生函数调用**（`_run_native`）使用 LLM 提供商内置的工具调用 API。工具描述通过 `tools` 参数传递，LLM 会在 API 响应中返回结构化的 `tool_calls`，而不是在内容中生成 JSON。对于支持此功能的模型，这是首选模式。
 
-Mode selection is automatic. The property `_native_mode_active` returns `True` only when both conditions hold: the agent was created with `use_native_tools=True` (the default) and the LLM advertises `abilities["tool_call"] = True`. If either condition fails, the engine falls back to JSON mode.
+模式会自动选择。仅当以下两个条件同时满足时，属性 `_native_mode_active` 才会返回 `True`：智能体创建时使用了 `use_native_tools=True`（默认值），并且 LLM 声明 `abilities["tool_call"] = True`。如果任一条件不满足，引擎就会回退到 JSON 模式。
 
-| Aspect | JSON Mode | Native Function Calling |
-|--------|-----------|------------------------|
-| LLM output | JSON object in message content | `tool_calls` in API response |
-| System prompt | Embeds full tool descriptions in text | Tools passed via `tools` parameter |
-| Parallel tool calls | One tool per iteration | Multiple via `asyncio.gather` |
-| Parse failure handling | Retry with reformat prompt | N/A (structured by API) |
-| Loop LLM calls | Non-streaming `chat()` | Streaming `stream_chat()` |
-| Best for | Models without tool-call support | GPT-4, Claude, and similar |
+| 方面 | JSON 模式 | 原生函数调用 |
+|--------|-----------|--------|
+| LLM 输出 | 消息内容中的 JSON 对象 | API 响应中的 `tool_calls` |
+| 系统提示词 | 在文本中嵌入完整的工具描述 | 通过 `tools` 参数传递工具 |
+| 并行工具调用 | 每次迭代调用一个工具 | 通过 `asyncio.gather` 调用多个工具 |
+| 解析失败处理 | 使用重新格式化提示词重试 | 不适用（由 API 以结构化方式处理） |
+| 循环中的 LLM 调用 | 非流式 `chat()` | 流式 `stream_chat()` |
+| 适用场景 | 不支持工具调用的模型 | GPT-4、Claude 及类似模型 |
 
-Both modes share the same answer synthesis phase — `stream_answer()` works identically regardless of how the tool loop ran.
+两种模式共享相同的答案合成阶段——无论工具循环以何种方式运行，`stream_answer()` 的工作方式都相同。
 
-## structured_llm_call — unified output extraction
+## structured_llm_call —— 统一输出提取
 
-Any call site that needs the LLM to return data conforming to a JSON schema uses `structured_llm_call()`. This is the single entry point for structured output across the entire framework — the DAG planner, plan analyzer, tool selection, and any future component that needs parsed JSON from an LLM.
+任何需要 LLM 返回符合 JSON 架构的数据的调用点，都会使用 `structured_llm_call()`。这是整个框架中结构化输出的统一入口——DAG 规划器、计划分析器、工具选择，以及任何未来需要从 LLM 获取解析后 JSON 的组件，都通过它实现。
 
-The function implements a 3-level degradation chain, attempting each level in order based on the LLM's advertised capabilities:
+该函数实现了一个三级降级链，会根据 LLM 声明的能力按顺序尝试每个级别：
 
-**Level 1: Native Function Calling.** Uses the LLM's `tool_call` / `tool_choice` API to force a structured response. Available when `abilities["tool_call"]` is true and `tool_choice` is not disabled. If the LLM returns `tool_calls`, the arguments are extracted directly. If parsing fails, falls through to the next level.
+**级别 1：原生函数调用。** 使用 LLM 的 `tool_call` / `tool_choice` API 强制返回结构化响应。当 `abilities["tool_call"]` 为 true 且未禁用 `tool_choice` 时可用。如果 LLM 返回 `tool_calls`，则直接提取其中的参数。如果解析失败，则降级到下一级。
 
-**Level 2: JSON Mode.** Sets `response_format={"type": "json_object"}` to constrain the LLM's output format. Available when `abilities["json_mode"] = True`. If the response cannot be parsed, retries once with a reformat prompt ("Your previous response could not be parsed as valid JSON..."), then falls through.
+**级别 2：JSON 模式。** 设置 `response_format={"type": "json_object"}`，限制 LLM 的输出格式。当 `abilities["json_mode"] = True` 时可用。如果响应无法解析，则使用重新格式化提示词重试一次（“Your previous response could not be parsed as valid JSON...”），然后继续降级。
 
-**Level 3: Plain Text.** Calls the LLM with no format constraints and extracts JSON from free-form text using `extract_json()`. If extraction fails, an optional `regex_fallback` function is tried. Retries once with the reformat prompt before giving up.
+**级别 3：纯文本。** 不设置格式限制调用 LLM，并使用 `extract_json()` 从自由格式文本中提取 JSON。如果提取失败，则尝试使用可选的 `regex_fallback` 函数。在放弃之前，会使用重新格式化提示词重试一次。
 
 ```mermaid
 flowchart TD
@@ -85,31 +85,31 @@ flowchart TD
     DEFAULT -->|No| ERR["Raise StructuredOutputError"]
 ```
 
-The degradation chain means every model — from GPT-4 with full tool-call support to a local LLM that can only produce plain text — can participate in structured output scenarios. The worst case is 5 LLM calls (1 native + 1 JSON + 1 JSON retry + 1 plain + 1 plain retry), but in practice most calls resolve at Level 1 in a single attempt.
+该降级链意味着每个模型——从完整支持工具调用的 GPT-4，到只能生成纯文本的本地 LLM——都可以参与结构化输出场景。最坏情况下需要调用 LLM 5 次（1 次原生调用 + 1 次 JSON + 1 次 JSON 重试 + 1 次纯文本 + 1 次纯文本重试），但实际上，大多数调用都能在级别 1 的一次尝试中完成。
 
-| Model capability | Path taken | Max LLM calls |
+| 模型能力 | 采用的路径 | LLM 调用次数上限 |
 |-----------------|------------|---------------|
 | tool_call + json_mode | L1 → L2 → L3 | 5 |
-| json_mode only | L2 → L3 | 4 |
-| Plain text only | L3 | 2 |
+| 仅支持 json_mode | L2 → L3 | 4 |
+| 仅支持纯文本 | L3 | 2 |
 
-The result is a `StructuredCallResult` containing the parsed value, the raw dict, which level succeeded, and cumulative token usage. Call sites use `parse_fn` to transform the raw dict into a domain object (e.g., a DAG plan) and `default_value` to provide a fallback when total failure is acceptable.
+结果是一个 `StructuredCallResult`，其中包含解析后的值、原始字典、成功的级别以及累计 token 用量。调用点使用 `parse_fn` 将原始字典转换为领域对象（例如 DAG 计划），并使用 `default_value` 在可以接受完全失败的情况下提供回退值。
 
-`structured_llm_call` is used by: the DAG planner (plan schema), the plan analyzer (analysis schema), tool selection (tool list schema), and any component that needs reliable structured output. It is also discussed in [Planning Landscape](/architecture/planning-landscape).
+以下组件会使用 `structured_llm_call`：DAG 规划器（计划架构）、计划分析器（分析架构）、工具选择（工具列表架构），以及任何需要可靠结构化输出的组件。相关内容也在 [规划全景](/architecture/planning-landscape) 中进行了讨论。
 
-## Tool selection
+## 工具选择
 
-When an agent has access to many tools — common when an agent is bound to several connectors that each expose several actions — injecting every tool's full schema into the conversation context is wasteful. An agent with 20 tools consumes roughly 5K tokens in tool descriptions alone, crowding out space for conversation history and tool results.
+当智能体可以访问许多工具时——这在智能体绑定了多个连接器，而每个连接器又公开多个操作时很常见——将每个工具的完整架构注入对话上下文会造成浪费。一个拥有20个工具的智能体，仅工具描述就会消耗约5K个token，从而挤占对话历史和工具结果的空间。
 
-The engine addresses this with a lightweight selection phase. When the total number of registered tools exceeds `TOOL_SELECTION_THRESHOLD` (12), the agent selects a subset before entering the main loop. It first tries a keyword match between the query and the tool names and descriptions; when no tool clearly dominates, it runs a selection call on the fast LLM. This call receives a compact catalog — approximately 80 characters per tool, containing only the name and a one-line description, no parameter schemas — and picks the most relevant tools for the current query, up to `_TOOL_SELECTION_MAX` (6). Pinned tools (`read_skill`, `update_plan`, and in chat `web_search` and `ask_user_question`) and the `request_tools` meta-tool are added on top.
+引擎通过一个轻量级选择阶段解决这一问题。当已注册工具的总数超过`TOOL_SELECTION_THRESHOLD`（12）时，智能体会在进入主循环前选择工具子集。它首先尝试将查询与工具名称和描述进行关键词匹配；如果没有工具明显占优，则通过快速LLM执行一次选择调用。此次调用接收一个精简目录——每个工具约80个字符，仅包含名称和一行描述，不包含参数架构——并针对当前查询选择最相关的工具，最多选择`_TOOL_SELECTION_MAX`（6）个。固定工具（`read_skill`、`update_plan`，以及聊天中的`web_search`和`ask_user_question`）和元工具`request_tools`会额外添加。
 
-The selection uses `structured_llm_call` with a simple schema (`{"tools": ["tool_name_1", "tool_name_2"]}`), so it benefits from the same 3-level degradation. The selected tool names are used to build a filtered `ToolRegistry` that the main loop uses for both system prompt construction and tool execution.
+选择过程使用`structured_llm_call`和一个简单的架构（`{"tools": ["tool_name_1", "tool_name_2"]}`），因此同样受益于3级降级机制。选中的工具名称用于构建经过筛选的`ToolRegistry`，主循环使用它来构建系统提示词并执行工具。
 
-Selection failure is deliberately non-fatal. If the LLM returns unparseable output, if all selected names are invalid, or if any exception occurs, the agent falls back to the full tool set. This ensures that a flawed selection never prevents the agent from functioning — it just uses more context than optimal.
+选择失败不会导致致命错误，这是经过设计的行为。如果LLM返回无法解析的输出、所有选中的名称均无效，或发生任何异常，智能体会回退到完整工具集。这确保有缺陷的选择不会阻止智能体运行——它只会使用多于最优数量的上下文。
 
-## The iteration loop
+## 迭代循环
 
-The core loop drives both JSON mode and native mode, with minor differences in message handling. Each iteration follows the same high-level pattern: check the context budget, call the LLM, process the response, and either execute a tool or break.
+核心循环同时驱动 JSON 模式和原生模式，两者在消息处理上略有不同。每次迭代都遵循相同的高级模式：检查上下文预算、调用 LLM、处理响应，然后执行工具或退出循环。
 
 ```mermaid
 sequenceDiagram
@@ -153,29 +153,29 @@ sequenceDiagram
     LLM-->>Agent: token stream → SSE to client
 ```
 
-**JSON mode loop.** The LLM's response is parsed via `_parse_action()`, which uses `extract_json()` to find a JSON object in the content. If parsing fails, the agent appends the raw response and a reformat request, then continues — this counts against `max_iterations`, preventing infinite retry loops. On success, the action is either a `tool_call` (execute the tool, append the observation as a user message) or a `final_answer` (break and proceed to synthesis).
+**JSON 模式循环。** LLM 的响应会通过 `_parse_action()` 进行解析，该函数使用 `extract_json()` 从内容中查找 JSON 对象。如果解析失败，智能体会追加原始响应和重新格式化请求，然后继续执行——这会计入 `max_iterations`，从而防止无限重试循环。成功后，操作要么是 `tool_call`（执行工具，并将观察结果追加为用户消息），要么是 `final_answer`（退出循环并继续合成）。
 
-**Native mode loop.** The LLM's response may contain one or more `tool_calls`. All tool calls in a single response are executed in parallel via `asyncio.gather`, and all tool result messages are appended before any other message. This ordering constraint is critical — the OpenAI API (and compatible providers) requires that `tool` messages immediately follow the `assistant` message that produced the `tool_calls`. Inserting any other message (such as a user interrupt) between them would break the protocol. When no `tool_calls` are present, the response is treated as the final answer.
+**原生模式循环。** LLM 的响应可能包含一个或多个 `tool_calls`。单个响应中的所有工具调用都会通过 `asyncio.gather` 并行执行，并且所有工具结果消息都会先于其他消息追加。这一顺序约束至关重要——OpenAI API（以及兼容的提供商）要求 `tool` 消息必须紧跟在生成 `tool_calls` 的 `assistant` 消息之后。如果在两者之间插入任何其他消息（例如用户中断消息），就会破坏该协议。当不存在 `tool_calls` 时，响应会被视为最终答案。
 
-**Max iterations.** The web app defaults to 20 iterations (`REACT_MAX_ITERATIONS`; the `ReActAgent` library default is 50), and DAG steps to 15 (`DAG_STEP_MAX_ITERATIONS`). If the loop exhausts this limit without producing a `final_answer`, the agent synthesizes a fallback response from the accumulated step results — a summary of which tools were called and whether they succeeded or failed. This is a safety net, not a normal exit path.
+**最大迭代次数。** Web 应用默认执行 20 次迭代（`REACT_MAX_ITERATIONS`；`ReActAgent` 库的默认值为 50），DAG 步骤默认执行 15 次（`DAG_STEP_MAX_ITERATIONS`）。如果循环在生成 `final_answer` 前达到此限制，智能体会根据累积的步骤结果合成一条备用响应——总结调用了哪些工具，以及这些工具成功还是失败。这是一种安全保障，并非正常退出路径。
 
-[Context Management](/architecture/context-management) explains how ContextGuard enforces the token budget on every iteration, including the hint system that tells the compaction LLM to preserve recent reasoning chains.
+[上下文管理](/architecture/context-management)介绍了 ContextGuard 如何在每次迭代中强制执行 token 预算，其中包括提示系统，该系统会告知压缩 LLM 保留最近的推理链。
 
-## Tool execution hooks
+## 工具执行钩子
 
-Every tool call in the iteration loop is wrapped by two hook points:
+迭代循环中的每次工具调用都会经过两个钩子点：
 
-- **`PreToolUse`** — fires after the LLM picks a tool, before the tool runs. A hook can:
-  - **Block** the call by returning `allow=False` (the LLM sees an observation explaining why, e.g. "waiting for human approval" or "org is in read-only mode")
-  - **Rewrite** the tool arguments before execution
-  - **Trigger side effects** (post a Feishu card, create an audit row, emit a metric)
-- **`PostToolUse`** — fires after the tool returns, before the observation reaches the LLM. A hook can:
-  - **Rewrite** the observation (e.g. truncate a 200 KB SQL result to a 4 KB summary)
-  - **Trigger side effects** (write to `ConnectorCallLog`, update usage counters)
+- **`PreToolUse`** ——在 LLM 选择工具后、工具运行前触发。钩子可以：
+  - 通过返回 `allow=False` 阻止调用（LLM 会看到解释原因的观察结果，例如“等待人工审批”或“组织处于只读模式”）
+  - 在执行前重写工具参数
+  - **触发副作用**（发布 Feishu 卡片、创建审计记录、发出指标）
+- **`PostToolUse`** ——在工具返回后、观察结果传递给 LLM 前触发。钩子可以：
+  - **重写观察结果**（例如，将 200 KB 的 SQL 结果截断为 4 KB 的摘要）
+  - **触发副作用**（写入 `ConnectorCallLog`、更新使用量计数器）
 
-Hooks run **outside the LLM loop** — nothing the LLM says or does can skip them. This is the deterministic enforcement layer for policies that cannot be trusted to a prompt instruction: today human-in-the-loop approval (`ApprovalGateHook`); the same layer can carry audit logging, rate limiting, and read-only-mode guards. See [Hook System](/architecture/hook-system) for the full design.
+钩子在 **LLM 循环之外**运行——LLM 所说或所做的任何事情都无法跳过它们。这是针对无法信任提示词指令的策略而设计的确定性强制执行层：目前用于人在回路审批（`ApprovalGateHook`）；同一层还可以承载审计日志记录、速率限制和只读模式保护机制。有关完整设计，请参阅[钩子系统](/architecture/hook-system)。
 
-The same hook points exist in the [DAG engine](/architecture/dag-engine) — each DAG step runs its own ReAct loop, so hooks apply uniformly regardless of which execution engine is driving the tool call.
+[DAG 引擎](/architecture/dag-engine)中也存在相同的钩子点——每个 DAG 步骤都会运行自己的 ReAct 循环，因此无论哪个执行引擎驱动工具调用，钩子都能统一生效。
 
 ## 中期循环自我反思
 
@@ -192,61 +192,61 @@ The same hook points exist in the [DAG engine](/architecture/dag-engine) — eac
 
 这每次注入消耗约 100 个令牌（无额外 LLM 调用），对短运行（`< 6` 个工具调用）无影响。它通过解决不同的失败模式来补充 ContextGuard（管理令牌预算）和逐步验证（验证单个结果）：智能体在多次迭代中失去对目标的关注。
 
-## Cycle detection
+## 循环检测
 
-Self-reflection asks the LLM whether it is going in circles — but the LLM often answers "no" and keeps looping. Cycle detection is a deterministic alternative that cannot be bypassed.
+自我反思会询问 LLM 是否陷入循环，但 LLM 往往会回答“不会”，然后继续循环。循环检测是一种确定性替代方案，无法被绕过。
 
-Before each tool call runs, the agent hashes the `(tool_name, arguments)` pair. On the 2nd identical call (`REACT_CYCLE_DETECTION_THRESHOLD`, default **2**) the call still runs and a warning message is injected into the conversation. From the 3rd (`REACT_CYCLE_BLOCK_THRESHOLD`, default **3**) the call is refused and the refusal is returned as the tool result. Three consecutive rounds in which every call was refused (`REACT_STALL_ROUNDS`) end the run with a summary of the steps taken. A second counter tracks calls per URL host and path, ignoring the query string, and warns at 8 and refuses at 15 (`REACT_ENDPOINT_WARN_THRESHOLD` / `REACT_ENDPOINT_BLOCK_THRESHOLD`). The warning reads:
+每次工具调用执行前，智能体都会对 `(tool_name, arguments)` 对进行哈希处理。第二次完全相同的调用（`REACT_CYCLE_DETECTION_THRESHOLD`，默认值为 **2**）仍会执行，并向对话中注入一条警告消息。从第三次调用开始（`REACT_CYCLE_BLOCK_THRESHOLD`，默认值为 **3**），调用会被拒绝，并将拒绝信息作为工具结果返回。如果连续三轮中的每次调用都被拒绝（`REACT_STALL_ROUNDS`），本次运行将结束，并总结已执行的步骤。另一个计数器会跟踪每个 URL 主机和路径的调用次数，并忽略查询字符串；达到 8 次时发出警告，达到 15 次时拒绝调用（`REACT_ENDPOINT_WARN_THRESHOLD` / `REACT_ENDPOINT_BLOCK_THRESHOLD`）。警告内容如下：
 
 > You have called `{tool}` with identical arguments N times and received the same result. Please try a different approach or tool.
 
-The warning is a regular user message in the agent's internal history — it is not surfaced to the end user as a separate UI event. The agent sees the warning on its next LLM call and is forced to change strategy. The tracker resets at the start of each `run()` call.
+这条警告是智能体内部历史记录中的普通用户消息，不会作为单独的 UI 事件呈现给最终用户。智能体会在下一次 LLM 调用时看到这条警告，并被迫改变策略。每次调用 `run()` 时，跟踪器都会重置。
 
-Because DAG steps execute via ReActAgent, cycle detection also protects individual DAG steps from tool-call loops.
+由于 DAG 步骤通过 ReActAgent 执行，循环检测也能保护各个 DAG 步骤，避免其陷入工具调用循环。
 
-## Completion checklist
+## 完成检查清单
 
-When the agent has used at least `_COMPLETION_CHECK_MIN_TOOLS` tools (default: **3**, configurable via `REACT_COMPLETION_CHECK_MIN_TOOLS`) and decides to produce a final answer, a one-time verification prompt is injected before the answer is accepted:
+当智能体至少使用了 `_COMPLETION_CHECK_MIN_TOOLS` 个工具（默认值：**3**，可通过 `REACT_COMPLETION_CHECK_MIN_TOOLS` 配置），并决定生成最终答案时，系统会在接受答案前注入一次性验证提示：
 
-1. Does the answer fully address the original question?
-2. Were key facts verified from tool results?
-3. Are there contradictions in the gathered information?
+1. 答案是否完整回答了原始问题？
+2. 是否已根据工具结果验证关键事实？
+3. 收集到的信息之间是否存在矛盾？
 
-The checklist is an internal exchange. The turn that answers it is verification, not the answer — accepting it verbatim is what leaks "Let me verify: 1. ... ✓" into the chat. So that turn is consumed internally and the agent is asked once more for the user-facing answer, which is what `stream_answer()` streams. If the agent instead decides something is missing, it resumes the tool-call loop and its later answer is taken as-is.
+检查清单属于内部交互。回答该清单的轮次是验证轮次，而不是最终答案——如果原样接受，就会将“让我验证一下：1. ... ✓”泄露到聊天中。因此，该轮次会在内部消耗，系统会再次要求智能体生成面向用户的答案，这也是 `stream_answer()` 流式传输的内容。如果智能体判断仍然缺少信息，则会恢复工具调用循环，之后生成的答案会直接作为最终答案。
 
-The checklist fires at most once per run, does not trigger for simple conversational responses (no tools used), and is skipped when the remaining iteration budget cannot cover both the verification turn and the answer turn, or when the inline final answer is longer than `REACT_COMPLETION_CHECK_SKIP_CHARS` (default 800). An open `update_plan` item forces the check regardless of tool count.
+每次运行最多触发一次检查；对于简单的对话式响应（未使用工具）不会触发。当剩余迭代预算无法同时覆盖验证轮次和答案轮次时，或内联最终答案超过 `REACT_COMPLETION_CHECK_SKIP_CHARS`（默认值为800个字符）时，也会跳过检查。存在未完成的 `update_plan` 项时，无论工具调用次数多少，都会强制执行检查。
 
-The threshold prevents unnecessary latency on simple tasks — a single tool call (e.g., running a quick calculation) does not warrant verification, while a multi-tool investigation benefits from a final sanity check. Set `REACT_COMPLETION_CHECK_MIN_TOOLS=1` and raise `REACT_COMPLETION_CHECK_SKIP_CHARS` for always-on verification.
+该阈值可以避免在简单任务中产生不必要的延迟——单次工具调用（例如执行快速计算）不值得进行验证，而多工具调查则适合进行最终合理性检查。将 `REACT_COMPLETION_CHECK_MIN_TOOLS=1`，并提高 `REACT_COMPLETION_CHECK_SKIP_CHARS`，即可启用始终执行验证的模式。
 
-The feature is enabled by default (`completion_check=True` on `ReActAgent`) and can be disabled per agent instance. DAG steps inherit the default — each step gets its own one-shot checklist.
+此功能默认启用（`ReActAgent` 上的 `completion_check=True`），也可以针对智能体实例单独禁用。DAG 步骤会继承默认设置——每个步骤都会获得自己的单次检查清单。
 
-## Answer synthesis (stream_answer)
+## 答案合成（stream_answer）
 
-The separation between the tool loop and answer synthesis is a core architectural decision. Tool iterations produce raw data — JSON actions, tool observations, error messages. The user needs a coherent, well-formatted answer, not a dump of the agent's internal trace.
+工具循环与答案合成的分离是一项核心架构决策。工具迭代会生成原始数据——JSON 操作、工具观测结果和错误消息。用户需要的是连贯、格式良好的答案，而不是智能体内部轨迹的直接转储。
 
-On the synthesis fallback path, `stream_answer()` builds a synthesis prompt from two components. The system prompt instructs the LLM to act as a synthesizer: present results directly, use markdown formatting, avoid meta-commentary ("based on the tool output..."), and match the language of the original query. The user message contains the original question and a formatted execution trace — each tool call and its result, with tool results truncated to 8,000 characters.
+在合成回退路径上，`stream_answer()` 会根据两个组件构建合成提示词。系统提示词会指示 LLM 充当合成器：直接呈现结果，使用 Markdown 格式，避免元评论（“根据工具输出……”），并匹配原始查询的语言。用户消息包含原始问题和格式化的执行轨迹——每次工具调用及其结果，其中工具结果会截断至 8,000 个字符。
 
-The synthesis call uses `stream_chat()`, yielding tokens incrementally. The web layer wraps these tokens in SSE `answer` events with `delta` status so the frontend can render them as they arrive.
+合成调用使用 `stream_chat()`，以增量方式生成 token。Web 层会将这些 token 封装为带有 `delta` 状态的 SSE `answer` 事件，以便前端在内容到达时进行渲染。
 
-If `stream_answer()` fails — network error, LLM timeout, any exception — the web layer falls back to `result.answer`, the brief text from the tool loop's final iteration. This is a degraded experience (no streaming, potentially less polished prose), but it ensures the user always gets a response.
+如果 `stream_answer()` 失败——网络错误、LLM 超时或任何异常——Web 层会回退到 `result.answer`，即工具循环最后一次迭代生成的简短文本。这种体验有所降级（不支持流式传输，生成的文本也可能不够完善），但能确保用户始终获得响应。
 
-## Interruption handling
+## 中断处理
 
-Users can send follow-up messages while the agent is still processing. These are delivered via an `interrupt_queue` — an `InterruptQueue` registered per conversation that accumulates messages between iterations.
+用户可以在智能体仍在处理时发送后续消息。这些消息会通过 `interrupt_queue` 传递——每个对话都会注册一个 `InterruptQueue`，用于累积迭代之间的消息。
 
-The drain timing differs between modes because of the tool-call ordering constraint:
+由于工具调用的顺序约束，不同模式下的排空时机有所不同：
 
-- **JSON mode**: the queue is drained immediately after each assistant message, before checking whether the action is a `final_answer`. This is safe because JSON mode uses plain user/assistant messages with no structural pairing requirements.
+- **JSON模式**：每条 assistant 消息之后、检查 action 是否为 `final_answer` 之前立即排空队列。这是安全的，因为 JSON模式使用普通的用户/assistant 消息，不要求结构配对。
 
-- **Native FC mode**: the queue is drained only after tool result messages have been appended. The `tool` messages must immediately follow the `assistant` message containing `tool_calls` — inserting a user message between them would violate the API protocol and cause errors.
+- **Native FC模式**：仅在追加工具结果消息之后排空队列。`tool` 消息必须紧跟在包含 `tool_calls` 的 `assistant` 消息之后——在两者之间插入用户消息会违反 API 协议并导致错误。
 
-Injected messages are marked as `pinned=True`, ensuring they survive any subsequent compaction by ContextGuard. See [Pinned Messages](/architecture/context-management#pinned-messages) for how the pinning mechanism prevents compaction from discarding critical messages.
+注入的消息会标记为 `pinned=True`，确保它们不会被 ContextGuard 后续的上下文压缩移除。有关固定机制如何防止压缩丢弃关键消息，请参阅[固定消息](/architecture/context-management#pinned-messages)。
 
-When a `final_answer` is pending but injected messages have arrived, the agent suppresses the final answer and continues looping so it can address the user's follow-up. Each injected message is appended as its own pinned `[USER INTERRUPT]` user message, capped at 25,000 characters (`REACT_MAX_INJECT_CHARS`); only the last one carries the instruction to acknowledge and adjust.
+当 `final_answer` 正在等待处理，但已有注入消息到达时，智能体会抑制最终答案并继续循环，以便处理用户的后续消息。每条注入消息都会作为独立的、固定的 `[USER INTERRUPT]` 用户消息追加，长度上限为 25,000 个字符（`REACT_MAX_INJECT_CHARS`）；只有最后一条消息会携带确认并调整响应的指令。
 
-## Error handling and fallbacks
+## 错误处理与回退
 
-The engine is designed to never crash on LLM or tool failures. Every error path either recovers silently or surfaces a useful message to the user.
+该引擎旨在确保不会因 LLM 或工具故障而崩溃。每条错误路径都会静默恢复，或向用户显示有用的消息。
 
 ```mermaid
 flowchart TD
@@ -259,17 +259,17 @@ flowchart TD
     L["stream_answer() failure"] --> M["Fall back to result.answer"]
 ```
 
-**JSON parse failure.** When the LLM returns non-JSON content in JSON mode, `_parse_action()` wraps it as a `final_answer` with the reasoning `"(could not parse LLM output as JSON)"`. The loop detects this sentinel, appends the raw content and a reformat instruction, and continues. If the retry also fails, the raw content becomes the answer — imperfect, but not a crash.
+**JSON 解析失败。** 当 LLM 在 JSON 模式下返回非 JSON 内容时，`_parse_action()` 会将其包装为带有 `final_answer` 的结果，并将推理设置为 `"(could not parse LLM output as JSON)"`。循环会检测此标记，将原始内容和重新格式化指令追加到对话中，然后继续执行。如果重试仍然失败，原始内容会成为答案——虽然不够理想，但不会导致崩溃。
 
-**Tool errors.** Both "tool not found" and "tool execution exception" produce error observations that are appended to the conversation. The LLM sees the error on the next iteration and can decide whether to retry with different arguments or move on. This makes the agent self-healing for transient tool failures.
+**工具错误。** “找不到工具”和“工具执行异常”都会生成错误观察结果，并将其追加到对话中。LLM 会在下一次迭代中看到该错误，并决定是使用不同参数重试，还是继续执行其他操作。这使智能体能够自行从暂时性的工具故障中恢复。
 
-**Extended thinking.** Models like DeepSeek R1 return reasoning content in a separate `reasoning_content` field rather than in the JSON body. The engine checks for this and uses it as a fallback when the JSON `reasoning` field is empty.
+**扩展思考。** DeepSeek R1 等模型会将推理内容返回在独立的 `reasoning_content` 字段中，而不是 JSON 正文中。引擎会检查该字段，并在 JSON 的 `reasoning` 字段为空时将其用作回退。
 
-**Rich content.** In native mode, when a tool produces HTML or markdown artifacts, the observation sent to the LLM is replaced with a short summary (`"[Artifact generated: filename] The content is rendered as a preview in the UI..."`). This prevents the LLM from echoing large HTML blobs in its final answer — a common failure mode where the model helpfully pastes back the entire tool output.
+**富内容。** 在原生模式下，当工具生成 HTML 或 Markdown 工件时，发送给 LLM 的观察结果会被替换为简短摘要（`"[Artifact generated: filename] The content is rendered as a preview in the UI..."`）。这样可以避免 LLM 在最终答案中回显大段 HTML——这是模型“贴心地”将整个工具输出粘贴回来的常见故障模式。
 
-## SSE event protocol
+## SSE 事件协议
 
-The web layer translates the agent's iteration callbacks into Server-Sent Events for the frontend. Events are emitted on two SSE channels: `step` for the tool loop, and `answer` for the synthesis phase.
+Web 层会将智能体的迭代回调转换为面向前端的 Server-Sent Events。事件会在两个 SSE 通道上发送：工具循环使用 `step`，合成阶段使用 `answer`。
 
 ```mermaid
 sequenceDiagram
@@ -293,19 +293,19 @@ sequenceDiagram
     Agent->>SSE: done {answer, iterations, usage, elapsed}
 ```
 
-| Event | Channel | Payload | When |
+| 事件 | 通道 | 负载 | 时机 |
 |-------|---------|---------|------|
-| Thinking start | `step` | `{type: "thinking", status: "start", iteration}` | Before each LLM call |
-| Thinking done | `step` | `{type: "thinking", status: "done", iteration, reasoning}` | After LLM responds, before tool execution |
-| Iteration start | `step` | `{type: "iteration", status: "start", iteration, tool_name, tool_args}` | Tool execution begins |
-| Iteration done | `step` | `{type: "iteration", status: "done", iteration, tool_name, observation, error, iter_elapsed}` | Tool execution completes |
-| Answer signal | `step` | `{type: "answer", status: "start"}` | Agent signals final_answer |
-| Answer start | `answer` | `{status: "start"}` | Synthesis streaming begins |
-| Answer delta | `answer` | `{status: "delta", content}` | Each streamed token |
-| Answer done | `answer` | `{status: "done"}` | Synthesis streaming completes |
-| Compact | `compact` | `{original_messages, kept_messages}` | Context was compacted on load |
-| Phase | `phase` | `{phase: "selecting_tools", total_tools}` | Tool selection phase active |
-| Inject | `inject` | `{type: "inject", content}` | User interrupt received |
-| Done | `done` | `{answer, iterations, usage, elapsed}` | Final result payload |
+| 思考开始 | `step` | `{type: "thinking", status: "start", iteration}` | 每次 LLM 调用之前 |
+| 思考完成 | `step` | `{type: "thinking", status: "done", iteration, reasoning}` | LLM 响应后、工具执行前 |
+| 迭代开始 | `step` | `{type: "iteration", status: "start", iteration, tool_name, tool_args}` | 工具执行开始时 |
+| 迭代完成 | `step` | `{type: "iteration", status: "done", iteration, tool_name, observation, error, iter_elapsed}` | 工具执行完成时 |
+| 答案信号 | `step` | `{type: "answer", status: "start"}` | 智能体发出 final_answer 信号时 |
+| 答案开始 | `answer` | `{status: "start"}` | 合成流式传输开始时 |
+| 答案增量 | `answer` | `{status: "delta", content}` | 每个流式传输的 token |
+| 答案完成 | `answer` | `{status: "done"}` | 合成流式传输完成时 |
+| 压缩 | `compact` | `{original_messages, kept_messages}` | 加载时上下文被压缩 |
+| 阶段 | `phase` | `{phase: "selecting_tools", total_tools}` | 工具选择阶段处于活动状态 |
+| 注入 | `inject` | `{type: "inject", content}` | 收到用户中断时 |
+| 完成 | `done` | `{answer, iterations, usage, elapsed}` | 最终结果负载 |
 
-The frontend uses `step` events to render the collapsible tool-call cards (showing which tool is running, its arguments, and the observation), the `answer` deltas to stream the response text, and `compact` to display the context-summarization divider. The `done` event carries the complete metadata — total iterations, token usage, and elapsed time — for the response footer.
+前端使用 `step` 事件渲染可折叠的工具调用卡片（显示正在运行的工具、其参数和观测结果），使用 `answer` 增量流式传输响应文本，并使用 `compact` 显示上下文摘要分隔线。`done` 事件携带完整的元数据——响应的迭代总数、token 使用量和耗时——用于响应页脚。

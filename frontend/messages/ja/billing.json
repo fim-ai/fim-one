@@ -11,7 +11,7 @@
     "monthlyQuota": "月間トークンクォータ",
     "unlimited": "無制限",
     "currentBadge": "現在",
-    "accountOverride": "Set for your account by an administrator; differs from the plan's standard quota."
+    "accountOverride": "管理者によってアカウントに設定された値です。プランの標準クォータとは異なります。"
   },
   "usage": {
     "title": "今期の使用状況",

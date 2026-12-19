@@ -4,20 +4,20 @@ icon: "route"
 description: "独立、副驾驶和中心三种部署 FIM One 的方式。"
 ---
 
-## Three modes
+## 三种模式
 
-FIM One operates in three modes, determined by how the agent is deployed and used:
+FIM One 根据智能体的部署和使用方式，支持三种模式：
 
-| Mode | What it is | Delivery | Example |
+| 模式 | 定义 | 交付方式 | 示例 |
 |------|-----------|----------|---------|
-| **Standalone** | General-purpose AI assistant | Portal | Chat, search, code execution, knowledge base Q&A |
-| **Copilot** | AI embedded in a host system | API today; iframe / widget embed is planned | "Finance Copilot" embedded in ERP web UI |
-| **Hub** | Central cross-system orchestration | Portal / API | Agent queries ERP, checks OA approvals, notifies via Lark |
+| **Standalone** | 通用 AI 助手 | 门户 | 聊天、搜索、代码执行、知识库问答 |
+| **Copilot** | 嵌入宿主系统的 AI | 目前通过 API；计划支持 iframe / widget 嵌入 | 嵌入 ERP Web UI 的“Finance Copilot” |
+| **Hub** | 跨系统集中编排 | 门户 / API | 智能体查询 ERP、检查 OA 审批，并通过 Lark 发送通知 |
 
-The progression is natural: start standalone, embed into a host system as a Copilot, then set up a Hub for cross-system orchestration. The Copilot keeps running embedded; the Hub adds a central orchestration layer.
+这一演进路径很自然：先从独立模式开始，将其嵌入宿主系统作为 Copilot，然后设置 Hub 进行跨系统编排。Copilot 会持续嵌入宿主系统运行；Hub 则增加一个集中式编排层。
 
 <Note>
-FIM One does not ship an embeddable iframe or widget yet. Today a Copilot is built by calling the API from the host system's own UI; the drop-in embed is planned.
+FIM One 目前尚未提供可嵌入的 iframe 或 widget。当前，Copilot 通过宿主系统自身的 UI 调用 API 构建；即插即用的嵌入功能正在规划中。
 </Note>
 
 ## 模式详情
@@ -33,9 +33,9 @@ FIM One does not ship an embeddable iframe or widget yet. Today a Copilot is bui
 
 无需外部系统访问。适用于常规分析、研究和代码任务。
 
-### Copilot (embedded)
+### Copilot（嵌入式）
 
-Put FIM One inside a host system's web UI, today by having the host page call the API. The agent works alongside users in their familiar interface — no context switching required. Copilot mode can use multiple connectors (e.g., the host system's DB + a notification service).
+目前，只需让宿主页面调用 API，即可将 FIM One 嵌入宿主系统的 Web UI 中。智能体会与用户在其熟悉的界面中协同工作——无需切换上下文。Copilot模式可以使用多个连接器（例如，宿主系统的DB和通知服务）。
 
 ```mermaid
 flowchart LR
@@ -47,12 +47,12 @@ flowchart LR
   Copilot -- Connectors --> Lark["Lark"]
 ```
 
-Examples:
-- **Finance Copilot**: Connected to Kingdee (金蝶) via DB connector → query financial statements, generate analysis reports
-- **Contract Copilot**: Connected to contract management system via API connector → search contracts, extract clauses, assess risk
-- **HR Copilot**: Connected to HR system via API connector → query employee info, generate statistics
+示例：
+- **财务 Copilot**：通过DB连接器连接到 Kingdee（金蝶）→ 查询财务报表，生成分析报告
+- **合同 Copilot**：通过 API连接器连接到合同管理系统 → 搜索合同，提取条款，评估风险
+- **HR Copilot**：通过 API连接器连接到HR系统 → 查询员工信息，生成统计数据
 
-The agent uses the same ReAct/DAG engine as Standalone mode, but now has access to real business data through the connector.
+该智能体使用与Standalone模式相同的 ReAct/DAG引擎，但现在可以通过连接器访问真实业务数据。
 
 ### Hub（中央编排）
 
@@ -75,24 +75,24 @@ flowchart LR
 
 每个连接器都是独立的桥梁。添加或删除一个不会影响其他的。
 
-## Delivery methods
+## 交付方式
 
-| Delivery | Description | Typical mode |
+| 交付方式 | 描述 | 典型模式 |
 |----------|-------------|-------------|
-| **Portal (Web UI)** | Built-in Next.js interface | Standalone, Hub |
-| **API (headless)** | HTTP/SSE endpoints (`POST /api/react`, `/api/dag`, `/api/auto`) | Hub (programmatic access), Copilot |
-| **iframe / Embed** | Injected into host system pages (planned, not shipped) | Copilot |
+| **门户（Web UI）** | 内置的 Next.js 界面 | 独立运行、Hub |
+| **API（无头模式）** | HTTP/SSE 端点（`POST /api/react`、`/api/dag`、`/api/auto`） | Hub（编程访问）、Copilot |
+| **iframe / 嵌入** | 注入宿主系统页面（计划中，尚未发布） | Copilot |
 
-Delivery and mode are related but not locked: you can access a Hub via API, or use a standalone agent through the Portal. But the typical pattern is Portal for Hub and the API for Copilot.
+交付方式和模式相关，但并非固定绑定：你可以通过 API 访问 Hub，也可以通过门户使用独立运行的智能体。但典型模式是通过门户使用 Hub，通过 API 使用 Copilot。
 
-## Execution engines (internal implementation)
+## 执行引擎（内部实现）
 
-Under the hood, FIM One provides two execution engines:
+在底层，FIM One 提供两个执行引擎：
 
-| Engine | Best for | How it works |
+| 引擎 | 适用场景 | 工作方式 |
 |--------|----------|-------------|
-| **ReAct** | Single complex queries | Reason → Act → Observe loop with tools |
-| **DAG Planning** | Multi-step parallel tasks | LLM generates dependency graph, independent steps run concurrently |
+| **ReAct** | 单个复杂查询 | 使用工具进行“推理 → 行动 → 观察”循环 |
+| **DAG Planning** | 多步骤并行任务 | LLM 生成依赖关系图，并发运行相互独立的步骤 |
 
 ```mermaid
 flowchart TD
@@ -105,29 +105,29 @@ flowchart TD
   step_3 --> ReAct3["ReAct Agent"] --> Tools3["Tools"]
 ```
 
-ReAct is the atomic unit; DAG is the orchestration layer. Both engines work in all three modes (Standalone, Copilot, Hub). In Hub mode, a single DAG step might call connectors to different systems.
+ReAct 是原子单元；DAG 是编排层。两种引擎都适用于三种模式（Standalone、Copilot、Hub）。在 Hub 模式下，单个 DAG 步骤可能会调用连接到不同系统的连接器。
 
-New agents and plain chat run on ReAct by default. DAG can be selected per agent or per message, and Auto lets a fast model pick between the two for each request.
+新智能体和普通聊天默认使用 ReAct。可以按智能体或按消息选择 DAG，而 Auto 会让快速模型为每个请求在两者之间进行选择。
 
-## Two execution paradigms
+## 两种执行范式
 
-FIM One provides two complementary paradigms for getting work done:
+FIM One 提供两种互补的工作执行范式：
 
-| Paradigm | Orchestration | Best for |
+| 范式 | 编排方式 | 最适合 |
 |----------|--------------|----------|
-| **Agent (Chat)** | LLM decides next step dynamically (ReAct or DAG) | Exploratory tasks, conversations, flexible reasoning |
-| **Workflow** | Fixed DAG defined at design time (visual editor, 9 node types) | Approval chains, scheduled runs, multi-step automations |
+| **智能体（聊天）** | LLM 动态决定下一步（ReAct 或 DAG） | 探索性任务、对话、灵活推理 |
+| **工作流** | 在设计时定义的固定 DAG（可视化编辑器、9 种节点类型） | 审批链、定时运行、多步骤自动化 |
 
-**Agents** excel when the task is open-ended — "analyze this quarter's data and recommend actions." The LLM plans and adapts on the fly.
+**智能体**擅长处理开放式任务，例如“分析本季度的数据并提出行动建议”。LLM 会即时规划并进行调整。
 
-**Workflows** excel when the process is known and repeatable — "every Monday, pull invoices from ERP, run compliance checks, route exceptions to a reviewer." The visual editor lets you wire nodes (Start, End, LLM, Condition Branch, Agent, Knowledge Retrieval, Connector, MCP, Human Intervention) into a fixed DAG.
+**工作流**擅长处理已知且可重复的流程，例如“每周一从 ERP 中提取发票、运行合规检查，并将异常转交给审核人”。可视化编辑器允许你将节点（开始、结束、LLM、条件分支、智能体、知识检索、连接器、MCP、人工干预）连接成固定的 DAG。
 
-**Runs, approvals and inputs.** A run belongs to whoever started it (for a trigger key or a schedule, the workflow's owner) and does not depend on the browser tab that started it: close the tab and it continues; reopen the workflow or its Run History to see where it is. A run that reaches a Human Intervention step, or a Connector step whose action requires confirmation, is stored as *waiting* (encrypted) and takes no server resources while it waits. Whoever may decide (the assignee of an approval step, otherwise the person the run belongs to) finds the request under Workflows → Approvals and approves or rejects it there. The run then continues after the step, or fails at it when the request is rejected or runs out of time, including when the server was restarted in between. Before it continues, the run is checked like a new run would be (accounts, quota, plan) and it takes a concurrent-run slot; what a confirmed connector action sends is exactly what the request showed. The Start step lists the workflow's inputs with a type (Text, Number, Boolean, JSON, List) and whether each is required; with its "Check inputs before a run starts" switch on, a run whose inputs do not fit is refused before any step runs, with an error naming the input. A required input must be given (or have a default); an optional input left empty is not passed to the steps, except a Text input, for which empty text is itself a value. A run that was executing when the server stopped is closed as failed and can be started again.
+**运行、审批和输入。** 一次运行归启动它的人所有（对于触发器密钥或计划任务，则归工作流的所有者所有），并不依赖于启动它的浏览器标签页：关闭标签页后它仍会继续运行；重新打开工作流或其运行历史，即可查看当前进度。到达人工干预步骤，或到达其操作需要确认的连接器步骤时，运行会以*等待*状态存储（已加密），等待期间不会占用服务器资源。任何有权作出决定的人（审批步骤的受指派人；如果没有指定，则为运行所属的人）都可以在“工作流 → 审批”下找到请求，并在那里批准或拒绝。请求获批后，运行会继续执行后续步骤；如果请求被拒绝或超时，运行会在该步骤失败，包括服务器在此期间重启的情况。继续运行前，系统会像启动新运行一样检查该运行（账户、配额、套餐），并为其分配并发运行槽位；已确认的连接器操作所发送的内容与请求中显示的内容完全一致。开始步骤会列出工作流的输入、输入类型（文本、数字、布尔值、JSON、列表）以及每个输入是否为必填项；启用“运行开始前检查输入”开关后，如果运行的输入不符合要求，系统会在任何步骤执行前拒绝该运行，并在错误信息中指出对应的输入。必填输入必须提供值（或设置默认值）；留空的可选输入不会传递给各个步骤，但文本输入除外，因为空文本本身也是一个值。服务器停止时仍在执行的运行会被关闭并标记为失败，之后可以重新启动。
 
-Workflows are an optional module, off by default. An administrator turns it on under Admin → Settings → Modules; until then the Workflows page, its APIs and triggers are unavailable.
+工作流是一个可选模块，默认关闭。管理员可在“管理员 → 设置 → 模块”下启用该模块；在此之前，工作流页面、其 API 和触发器均不可用。
 
-The two paradigms compose in both directions. A Workflow can invoke an Agent at any step that needs flexible reasoning within an otherwise fixed pipeline. An Agent can run a Workflow mid-conversation through the `run_workflow` tool, which is offered for active workflows without a Human Intervention step that the user owns or has subscribed to; the run uses the chatting user's credentials and token quota.
+两种范式可以双向组合。工作流可以在任何需要灵活推理的步骤中调用智能体，同时保持其他部分为固定流程。智能体也可以通过 `run_workflow` 工具在对话过程中运行工作流；该工具仅适用于处于活动状态、且不包含由当前用户拥有或订阅的人工干预步骤的工作流。运行会使用聊天用户的凭据和 Token 配额。
 
 <Tip>
-**When to choose which:** If you find yourself writing very specific, step-by-step instructions for an Agent, that process probably belongs in a Workflow. If the task requires judgment, exploration, or adapting to unexpected data, keep it as an Agent.
+**如何选择：** 如果你发现自己正在为智能体编写非常具体、逐步执行的指令，那么这个流程可能更适合放入工作流。如果任务需要判断、探索或根据意外数据进行调整，就应将其保留为智能体。
 </Tip>

@@ -1,98 +1,100 @@
 ---
 title: "セキュリティ"
 icon: "shield"
-description: "脆弱性の報告方法、対応タイムライン、および自己ホスト型 FIM One デプロイメントのセキュリティベストプラクティス。"
+description: "脆弱性の報告方法、対応期間、セルフホスト型FIM Oneデプロイメントのセキュリティに関するベストプラクティス。"
 ---
 
-FIM One はセキュリティを真摯に受け止めています。脆弱性を発見した場合は、ぜひお知らせください。責任ある開示に対してクレジットを付与します。
+FIM Oneはセキュリティを重視しています。脆弱性を発見した場合は、ぜひお知らせください。責任ある開示にご協力いただいたことを明記します。
 
 ## 脆弱性の報告
 
 <Warning>
-  **セキュリティ脆弱性について公開 GitHub Issue を開かないでください。** 以下のプライベートチャネルのいずれかを使用してください。
+  **セキュリティ脆弱性について、公開の GitHub issue は作成しないでください。** 以下の非公開チャネルのいずれかを使用してください。
 </Warning>
 
-**報告方法は2つあります：**
+**報告方法は 2 つあります：**
 
-1. **GitHub Security Advisories**（推奨）— [プライベートアドバイザリを作成](https://github.com/fim-ai/fim-one/security/advisories/new)してください。修正がリリースされるまで、メンテナーのみが表示できます。
-2. **メール** — **security@fim.ai** に詳細を送信してください。説明、再現手順、影響を受けるバージョン、および影響評価を含めてください。
+1. **GitHub Security Advisories**（推奨）— [非公開のアドバイザリを作成](https://github.com/fim-ai/fim-one/security/advisories/new)してください。修正がリリースされるまで、メンテナーだけが内容を確認できます。
+2. **メール** — **security@fim.ai** 宛てに、説明、再現手順、影響を受けるバージョン、影響評価を記載して詳細を送信してください。
 
-低い重大度の問題（例：機密データを公開しないセキュリティヘッダーの欠落）の場合は、`security` ラベルを付けて通常の GitHub Issue を開くことができます。
+重大度の低い問題（機密データを公開しない、セキュリティヘッダーの欠落など）については、`security` ラベルを付けて通常の GitHub issue を作成できます。
 
-## 対応タイムライン
+## 対応スケジュール
 
 | ステージ | 目標 |
 |---|---|
-| **確認応答** | 48時間以内（営業日） |
-| **初期評価** | 5営業日以内 |
-| **修正開発** | 緊急: 直ちに。高: 2週間。中/低: 次のリリース。 |
-| **公開開示** | 修正がリリースされ、ユーザーが更新する時間を確保した後 |
+| **Acknowledgment** | 48時間以内（営業日） |
+| **Initial assessment** | 5営業日以内 |
+| **Fix development** | 重大: できるだけ早く。高: 2週間。中/低: 次回リリース。 |
+| **Public disclosure** | 修正がリリースされ、ユーザーが更新するための時間が経過した後 |
 
 ## スコープ
 
-### スコープ内
+### 対象範囲
 
 - 認証および認可のバイパス
 - SQLインジェクション、コマンドインジェクション、またはコード実行
 - クロスサイトスクリプティング（XSS）またはクロスサイトリクエストフォージェリ（CSRF）
 - 認証情報またはAPIキーの露出
-- ユーザー間またはオーガニゼーション間の権限昇格
-- テナント境界を超えたデータ漏洩
+- ユーザー間または組織間の権限昇格
+- テナント境界を越えたデータ漏えい
 
 ### 対象外
 
-- サードパーティの依存関係の脆弱性（上流に報告してください。Dependabotで監視しています）
+- サードパーティ依存関係の脆弱性（上流に報告してください。Dependabot で監視しています）
 - ソーシャルエンジニアリング攻撃
-- 現実的な攻撃ベクトルのない サービス拒否（DoS）
-- デモ/クラウド環境の問題で、セルフホスト型デプロイメントに影響しないもの
+- 現実的な攻撃ベクトルを伴わないサービス拒否（DoS）
+- セルフホスト型デプロイメントに影響しないデモ／クラウド環境の問題
 
-## Self-Hosted Security Best Practices
+## セルフホスト型セキュリティのベストプラクティス
 
-If you are running FIM One on your own infrastructure, follow these recommendations to harden your deployment.
+FIM One を独自のインフラストラクチャで実行する場合は、デプロイメントのセキュリティを強化するため、以下の推奨事項に従ってください。
 
 <Tip>
-  These practices apply to production deployments. For local development, the defaults are fine.
+  これらの対策は本番環境のデプロイメントに適用されます。ローカル開発では、デフォルト設定で問題ありません。
 </Tip>
 
-| Practice | Details |
+| 対策 | 詳細 |
 |---|---|
-| **Protect `.env`** | Keep it out of version control (`.gitignore` includes it by default). Restrict file permissions to the application user only. |
-| **Strong `JWT_SECRET_KEY`** | Use a cryptographically random value (at least 32 characters). Never reuse secrets across environments. |
-| **Reverse proxy with TLS** | Run behind nginx, Caddy, or a cloud load balancer with HTTPS enabled. Never expose the application port directly to the internet. |
-| **Use PostgreSQL** | SQLite is suitable for development and single-user setups. For multi-user production deployments, use PostgreSQL for proper concurrency and data integrity. |
-| **Keep up to date** | Regularly pull the latest release. Security patches are backported to the previous minor version on a best-effort basis. |
-| **Limit network access** | Restrict database and application ports to trusted networks. Use firewall rules or security groups. Admin **Security → IP Rules** can also restrict API access by client address; behind a reverse proxy set `FORWARDED_ALLOW_IPS` so the rules see the real client. |
-| **Turn on two-factor authentication** | 2FA applies to password, email-code, and OAuth sign-in alike, and incorrect codes are limited to 5 per 15 minutes per account. |
-| **Scope API keys** | A key with scopes can call only the endpoints those scopes allow. Give integrations the narrowest scope that works. |
-| **Keep outbound-message tools off unless needed** | `send_notification` (`NOTIFICATION_TOOL_ENABLED`) lets a model post to the channels of the calling user's organizations; `email_send` (recipient allowlist or `EMAIL_TOOL_ENABLED`) mails from the instance SMTP account. Move any instance-wide `SLACK_WEBHOOK_URL` / `LARK_WEBHOOK_URL` / `WECOM_WEBHOOK_URL` into an organization's channels: while set, every user of the instance can post to them. |
+| **`.env` を保護する** | バージョン管理の対象外にします（`.gitignore` にデフォルトで含まれています）。ファイル権限をアプリケーションユーザーだけに制限します。 |
+| **強力な `JWT_SECRET_KEY` を使用する** | 暗号学的に安全なランダム値（32文字以上）を使用します。環境間でシークレットを再利用しないでください。 |
+| **TLS 対応のリバースプロキシを使用する** | nginx、Caddy、または HTTPS を有効にしたクラウドロードバランサーの背後で実行します。アプリケーションポートをインターネットに直接公開しないでください。 |
+| **PostgreSQL を使用する** | SQLite は開発環境や単一ユーザー構成に適しています。複数ユーザーの本番環境では、適切な同時実行性とデータ整合性を確保するため、PostgreSQL を使用してください。 |
+| **常に最新の状態に保つ** | 最新のリリースを定期的に取得します。セキュリティパッチは、可能な限り直前のマイナーバージョンにもバックポートされます。 |
+| **ネットワークアクセスを制限する** | データベースポートとアプリケーションポートへのアクセスを信頼できるネットワークに制限します。ファイアウォールルールまたはセキュリティグループを使用してください。管理者の **Security → IP Rules** で、クライアントアドレスに基づいて API アクセスを制限することもできます。リバースプロキシの背後で実行する場合は、ルールが実際のクライアントを認識できるように `FORWARDED_ALLOW_IPS` を設定してください。 |
+| **二要素認証を有効にする** | 2FA はパスワード、メールコード、OAuth サインインのすべてに適用されます。また、コードの入力ミスはアカウントごとに15分あたり5回までに制限されます。 |
+| **API キーのスコープを設定する** | スコープを設定したキーは、そのスコープで許可されたエンドポイントだけを呼び出せます。連携が動作する範囲で、最も限定的なスコープを付与してください。 |
+| **必要な場合を除き、外部送信メッセージ用のツールを無効にする** | `send_notification`（`NOTIFICATION_TOOL_ENABLED`）を使用すると、モデルは呼び出したユーザーの組織のチャンネルに投稿できます。`email_send`（受信者の許可リストまたは `EMAIL_TOOL_ENABLED`）を使用すると、インスタンスの SMTP アカウントからメールを送信できます。インスタンス全体で設定した `SLACK_WEBHOOK_URL` / `LARK_WEBHOOK_URL` / `WECOM_WEBHOOK_URL` は、組織のチャンネルに移動してください。これらが設定されている間は、インスタンスのすべてのユーザーがそこに投稿できます。 |
 
-| **Run code execution in sandbox containers** | Keep `CODE_EXEC_BACKEND=docker` (the default of the bundled `docker-compose.yml`). `local` runs users' code inside the application container. See below. |
-| **Never mount the Docker socket into the application** | Only the `docker-socket-proxy` service holds `/var/run/docker.sock`. Access to it is equivalent to root on the host. |
-| **Leave stdio MCP servers off unless you need one** | `ALLOW_STDIO_MCP=true` lets system administrators run arbitrary commands in the application container. Keep the number of administrators small. |
+| **コード実行はサンドボックスコンテナで行う** | コンテナ内では、`ALLOW_LOCAL_CODE_EXEC=true` が設定されていない限り、バックエンドは `docker` です。`local` を使用すると、OS による分離なしで、ユーザーのコードがアプリケーションの子プロセスとして実行されます。以下を参照してください。 |
+| **Docker ソケットをアプリケーションにマウントしない** | `/var/run/docker.sock` を保持するのは `docker-socket-proxy` サービスだけにしてください。これにアクセスできることは、ホスト上の root 権限と同等です。 |
+| **必要な場合を除き、stdio MCP サーバーを無効にする** | `ALLOW_STDIO_MCP=true` を設定すると、システム管理者はアプリケーションコンテナ内で任意のコマンドを実行できます。管理者の人数は少なく保ってください。 |
 
-## Code execution and the Docker socket
+重要: <!--CODE_BLOCK_N--> プレースホルダーは、あらかじめ抽出されたコードブロックを表します。各プレースホルダーを完全にそのまま保持してください。翻訳、変更、削除はしないでください。
 
-Three kinds of code run at a user's request. Where each runs decides what it can reach.
+## コード実行と Docker ソケット
 
-| What | Where it runs | Who can cause it |
+ユーザーの要求によって実行されるコードには、3 種類あります。それぞれがどこで実行されるかによって、アクセスできる範囲が決まります。
+
+| 内容 | 実行場所 | 実行させられるユーザー |
 |---|---|---|
-| `python_exec`, `node_exec`, `shell_exec` with `CODE_EXEC_BACKEND=docker` | A throw-away sandbox container: the conversation's own workspace at `/workspace`, no network, memory, CPU and process limits, `no-new-privileges`, not root, no capabilities | Any user whose agent has the tools |
-| The same tools with `CODE_EXEC_BACKEND=local` | Inside the application process and container, as the application's user | Any user whose agent has the tools |
-| A stdio MCP server (`ALLOW_STDIO_MCP=true`) | A child process of the application, in its container | Configured by system administrators only; used by whoever they share it with |
+| `CODE_EXEC_BACKEND=docker` を指定した `python_exec`、`node_exec`、`shell_exec` | 使い捨てのサンドボックスコンテナ: 会話専用の `/workspace` ワークスペース、ネットワークなし、メモリ・CPU・プロセス数の制限、`no-new-privileges`、root 以外、すべての capability を無効化 | エージェントにこれらのツールがあるすべてのユーザー |
+| `CODE_EXEC_BACKEND=local` を指定した同じツール（コンテナ内では `ALLOW_LOCAL_CODE_EXEC=true` も指定） | アプリケーションの子プロセスとして、そのコンテナ内で、アプリケーションのユーザー権限により実行。環境変数にはアプリケーションのキーを含まない | エージェントにこれらのツールがあるすべてのユーザー |
+| stdio MCP サーバー（`ALLOW_STDIO_MCP=true`） | アプリケーションの子プロセスとして、そのコンテナ内で実行 | システム管理者のみが設定でき、共有相手が使用 |
 
-**The Docker socket.** Access to `/var/run/docker.sock` is equivalent to root on the host. The application container never has it, and its image has no Docker CLI. With the `docker` backend the application talks to the `docker-socket-proxy` service, which forwards a request only when it starts a container that:
+**Docker ソケット。** `/var/run/docker.sock` へのアクセスは、ホスト上の root 権限と同等です。アプリケーションコンテナにはこのソケットがなく、そのイメージにも Docker CLI はありません。`docker` バックエンドでは、アプリケーションは `docker-socket-proxy` サービスと通信します。このサービスは、次の条件を満たすコンテナを起動する場合にのみリクエストを転送します。
 
-- is named `fim-sandbox-<hex>` and uses one of the configured sandbox images;
-- mounts nothing but `<data dir>/sandbox/<conversation>/workspace` at `/workspace`;
-- has no network (`none`), or the one egress network you named and labelled (see below);
-- runs as the one non-root user configured on the proxy (`SANDBOX_PROXY_USER`, 10001:10001 by default) with a memory, CPU and process limit within bounds, `no-new-privileges` and every capability dropped, and is removed when it exits;
-- asks for nothing else: no privileged mode, host PID/IPC/UTS/user namespace, host or container network, added capability, device, extra mount, volume, published port, label, custom runtime or other security option.
+- コンテナ名が `fim-sandbox-<hex>` で、設定済みのサンドボックスイメージのいずれかを使用すること。
+- `<data dir>/sandbox/<conversation>/workspace` 以外を `/workspace` にマウントしないこと。
+- ネットワークが `none`、または名前とラベルを指定した 1 つの egress ネットワーク（下記参照）であること。
+- プロキシで設定された 1 つの非 root ユーザー（デフォルトでは `SANDBOX_PROXY_USER`、`10001:10001`）として実行し、メモリ・CPU・プロセス数の制限が上限内であり、`no-new-privileges` が有効で、すべての capability が削除され、終了時に削除されること。
+- それ以外を要求しないこと。特権モード、ホストの PID/IPC/UTS/user namespace、ホストまたはコンテナのネットワーク、追加の capability、デバイス、追加のマウント、volume、公開ポート、ラベル、カスタムランタイム、その他のセキュリティオプションは要求できません。
 
-Listing, inspecting, exec-ing into or stopping any other container, building images, and creating volumes or networks are refused.
+他のコンテナの一覧表示、検査、exec 実行、停止、イメージのビルド、volume やネットワークの作成は拒否されます。
 
-The proxy does not pass the application's request on. It parses it strictly, refuses a request that is not in the one form it accepts, and sends the Docker daemon a request it wrote itself from the values it checked. It asks every client for a token: the proxy generates it into a volume only root can read, the application's entrypoint reads it as root and hands it to the API process alone, and the API makes the requests itself, so no child process ever holds the token. The proxy is not published on a host port and refuses everything when `CODE_EXEC_BACKEND` is not `docker`.
+プロキシはアプリケーションのリクエストをそのまま転送しません。受け付ける唯一の形式かどうかを厳密に解析し、形式が異なるリクエストを拒否したうえで、検証済みの値から自ら作成したリクエストを Docker デーモンに送信します。すべてのクライアントにトークンを要求します。プロキシは root のみが読み取れる volume にトークンを生成し、アプリケーションのエントリポイントが root としてそれを読み取り、API プロセスだけに渡します。API がリクエストを直接作成するため、子プロセスがトークンを保持することはありません。プロキシはホストポートに公開されず、`CODE_EXEC_BACKEND` が `docker` でない場合はすべての処理を拒否します。
 
-**No network in the sandbox.** Code and shell commands alike run without a network. The outbound rules the application applies to its own requests do not apply inside a container, so a sandbox gets no network at all. If shell commands must reach the internet, that is your decision and your firewall:
+**サンドボックス内のネットワークなし。** コードも shell コマンドもネットワークなしで実行されます。アプリケーションが自身のリクエストに適用する送信ルールはコンテナ内には適用されないため、サンドボックスにはネットワークがまったくありません。shell コマンドからインターネットにアクセスする必要がある場合は、判断とファイアウォールの設定を自分で行ってください。
 
 ```bash
 # A network of its own, labelled so the proxy accepts it
@@ -108,36 +110,36 @@ done
 iptables -I INPUT -s 172.30.250.0/24 -j DROP
 ```
 
-Then set `DOCKER_SHELL_NETWORK=fim-sandbox-egress` in `.env`. The proxy joins `shell_exec` containers to that network only, and only while it carries the label and was created with `enable_icc=false` (a network created without it must be removed and created again: the option cannot be changed later); `bridge`, `host`, the compose network and unlabelled networks are refused. The label is your statement that the rules exist: the proxy cannot see your firewall. Put nothing else on that network (the proxy refuses it while any other container is attached), and keep it IPv4-only: the rules above are IPv4 rules, and the proxy refuses a network with IPv6 enabled. If you need IPv6, write the matching `ip6tables` rules first and run your own proxy policy. The rules must be restored after a reboot (`iptables-persistent` or your firewall manager). Code execution (`python_exec`, `node_exec`) stays without a network either way.
+次に、`.env` で `DOCKER_SHELL_NETWORK=fim-sandbox-egress` を設定します。プロキシは、ラベルが付いており、`enable_icc=false` を指定して作成されたネットワークに対してのみ、`shell_exec` コンテナを接続します（このオプションを指定せずに作成したネットワークは削除して再作成する必要があります。後から変更することはできません）。`bridge`、`host`、compose のネットワーク、ラベルのないネットワークは拒否されます。このラベルはルールが存在することを示す宣言です。プロキシはファイアウォールを確認できません。そのネットワークには他のものを一切接続しないでください（他のコンテナが接続されている間、プロキシはそのネットワークを拒否します）。また、IPv4 のみを使用してください。上記のルールは IPv4 用であり、IPv6 が有効なネットワークはプロキシが拒否します。IPv6 が必要な場合は、対応する `ip6tables` ルールを先に作成し、独自のプロキシポリシーを実行してください。再起動後にはルールを復元する必要があります（`iptables-persistent` または使用しているファイアウォールマネージャーを利用してください）。コード実行（`python_exec`、`node_exec`）は、いずれの場合もネットワークなしのままです。
 
-**The workspace is read without trusting it.** The application reads, lists and writes the directory sandboxed code works in (artifacts, offloaded tool output, rendered templates, the file tool, generated images). It opens every path below the workspace without following symlinks and acts only on regular files.
+**ワークスペースは、信頼せずに読み取られます。** アプリケーションは、サンドボックス化されたコードが使用するディレクトリ（artifact、オフロードされたツール出力、レンダリング済みテンプレート、file ツール、生成画像）を読み取り、一覧表示し、書き込みます。ワークスペース内の各パスはシンボリックリンクを追従せずに開き、通常ファイルに対してのみ処理します。
 
-**`local` is not isolation.** The Python restrictions and the shell command word list of the `local` backend are conveniences for the model, not a boundary. A user who can run code with `local` can read and change what the application can: the data volume and other users' uploaded files. If the application container can reach a container runtime (a Docker, Podman or containerd socket, or a `DOCKER_HOST` that is a daemon and not the sandbox proxy), `local` code execution and stdio MCP servers refuse to start.
+**`local` は分離ではありません。** `local` バックエンドの Python 制限と shell コマンドの単語リストは、モデルの利便性のためのものであり、境界にはなりません。`local` でコードを実行できるユーザーは、アプリケーションがアクセスできるもの、つまりデータ volume や他のユーザーがアップロードしたファイルを読み取り、変更できます。アプリケーションコンテナがコンテナランタイム（Docker、Podman、containerd のソケット、またはサンドボックスプロキシではないデーモンの `DOCKER_HOST`）にアクセスできる場合、`local` のコード実行と stdio MCP サーバーは起動を拒否します。
 
-**Keys.** Setting `JWT_SECRET_KEY` and `CREDENTIAL_ENCRYPTION_KEY` in `.env` is the recommended way. When one is not set, the container's entrypoint reads it, as root, from a key store of its own (`/var/lib/fim-one/secrets`, the `app_secrets` volume in the bundled compose file; back that volume up with your data). A missing key is generated only on a first start, while the database is still empty, and is stored before it is used. If the database already has data and a key is in neither place, the container refuses to start and names the key: stored credentials can only be read with the `CREDENTIAL_ENCRYPTION_KEY` they were written with. `FIM_ALLOW_NEW_KEYS=true` lets it generate new keys once, giving up what the old ones encrypted. A key is generated only into a key store on a mount of its own (a volume or bind mount at `/var/lib/fim-one/secrets` or at a directory above it; a tmpfs does not count): when none is mounted there (a compose file without the `app_secrets` volume), a generated key would live in the container's own filesystem and be gone at the next recreate, so the container refuses to start and says so; mount the volume, or set the keys in `.env`, or set `FIM_ALLOW_UNMOUNTED_KEY_STORE=true` to accept keys that do not survive a recreate. A key set in `.env` that differs from the stored one is used, and the start logs a warning naming it. Before it decides that the database is empty, the entrypoint asks it up to five times (5 seconds each, 3 seconds apart); a database that does not answer stops the start without generating anything. The entrypoint never deletes, moves or replaces key material; a key store that does not look as expected (not root's, writable by others, inside the application's `data/` or uploads directory, or below a directory, from its mount down, that is not root's or that others can write to) also stops the start. The API receives the keys in its environment, which the commands it starts cannot read; the frontend process receives none.
+**キー。** `.env` に `JWT_SECRET_KEY` と `CREDENTIAL_ENCRYPTION_KEY` を設定することを推奨します。どちらかが設定されていない場合、コンテナのエントリポイントが root として、専用のキーストア（`/var/lib/fim-one/secrets`。付属の compose ファイルでは `app_secrets` volume）から読み取ります。この volume はデータとともにバックアップしてください。キーが生成されるのは、データベースがまだ空の初回起動時だけであり、使用前に保存されます。データベースにすでにデータがあり、どちらの場所にもキーがない場合、コンテナは起動を拒否し、キーの名前を示します。保存された認証情報は、書き込み時に使用された `CREDENTIAL_ENCRYPTION_KEY` でのみ読み取れます。`FIM_ALLOW_NEW_KEYS=true` を指定すると、新しいキーを一度だけ生成できますが、古いキーで暗号化されたものは使用できなくなります。キーは専用のマウント（`/var/lib/fim-one/secrets`、またはその上位ディレクトリにある volume か bind mount）にあるキーストアにのみ生成されます。そこにマウントがない場合（`app_secrets` volume のない compose ファイルなど）、生成されたキーはコンテナ自身のファイルシステムに保存され、次回の再作成時に失われます。そのためコンテナは起動を拒否し、その理由を示します。volume をマウントするか、`.env` にキーを設定するか、`FIM_ALLOW_UNMOUNTED_KEY_STORE=true` を設定して再作成後も保持されないキーを許容してください。`.env` に設定されたキーが保存済みのキーと異なる場合は、そのキーが使用され、起動ログにキー名を含む警告が記録されます。データベースが空かどうかを判断する前に、エントリポイントは最大 5 回、各 5 秒、3 秒間隔でデータベースに問い合わせます。データベースが応答しない場合は、何も生成せずに起動を停止します。エントリポイントがキーマテリアルを削除、移動、置換することはありません。想定どおりでないキーストア（root 所有でない、他者が書き込み可能、アプリケーションの `data/` または uploads ディレクトリ内にある、またはマウントポイントから下のディレクトリのいずれかが root 所有でないか他者に書き込み可能なもの）も起動を停止します。API はキーを環境変数から受け取りますが、API が起動するコマンドからは読み取れません。frontend プロセスにはキーは渡されません。
 
-**stdio MCP servers.** A stdio server is a command line. `ALLOWED_STDIO_COMMANDS` does not make that safe: `python -c`, `node -e` and `npx <any package>` run arbitrary code. The rule that protects the container is who may configure one:
+**stdio MCP サーバー。** stdio サーバーはコマンドラインです。`ALLOWED_STDIO_COMMANDS` が安全性を保証するわけではありません。`python -c`、`node -e`、`npx <any package>` は任意のコードを実行できます。コンテナを保護するルールは、誰が設定できるかです。
 
-- only a system administrator can create, edit, copy or publish a stdio server;
-- a stdio server is started only while its owner is an active system administrator, and "Test connection" starts it too: for a server whose owner is not an active administrator it answers `stdio_mcp_owner_not_admin`, the reason the server list shows. A server created by somebody else, or by an administrator who has since lost the role or been deactivated, stays in the database and is never started. Its owner sees it marked "Not started" and can delete it or turn it into an HTTP server;
-- a user who brings their own credential to a shared stdio server can set only the environment variables the administrator declared on it, and none that change what the process loads, fetches or trusts (`PATH`, `NODE_OPTIONS`, `PYTHONPATH`, `LD_PRELOAD`, proxy and certificate variables, and the like). List every variable users should fill in on the server, with a placeholder value.
+- stdio サーバーを作成、編集、コピー、公開できるのは、システム管理者だけです。
+- stdio サーバーは、その所有者がアクティブなシステム管理者である間だけ起動されます。「Test connection」でも起動されます。所有者がアクティブな管理者でないサーバーの場合は `stdio_mcp_owner_not_admin` が返され、サーバー一覧に表示される理由になります。他のユーザーが作成したサーバーや、作成後に管理者権限を失った、または無効化された管理者が作成したサーバーは、データベースに残りますが、起動されることはありません。所有者には「Not started」と表示され、削除するか HTTP サーバーに変更できます。
+- 独自の認証情報を共有 stdio サーバーに提供するユーザーは、管理者がそのサーバーで宣言した環境変数だけを設定できます。プロセスが読み込むもの、取得するもの、信頼するものを変更する環境変数（`PATH`、`NODE_OPTIONS`、`PYTHONPATH`、`LD_PRELOAD`、プロキシや証明書の変数など）は設定できません。ユーザーが入力すべきすべての変数を、プレースホルダー値とともにサーバー上で列挙してください。
 
-Enabling stdio means trusting your administrators with command execution in the application container, and trusting every MCP server they install with the data its tools are handed.
+stdio を有効にすることは、アプリケーションコンテナ内でのコマンド実行について管理者を信頼し、管理者がインストールするすべての MCP サーバーについて、そのツールに渡されるデータへのアクセスを信頼することを意味します。
 
-**What remains.** The application process itself is trusted: someone who already controls it (an administrator through a stdio server that attacks the API process, or a vulnerability elsewhere) holds the proxy's token and can ask for a sandbox container whose workspace directory they first replaced with a symlink, and reach the host that way. The proxy keeps users, sandboxed code and the application's child processes away from the Docker daemon; it does not contain a compromised application.
+**残るリスク。** アプリケーションプロセス自体は信頼されています。つまり、すでにそのプロセスを制御している者（API プロセスを攻撃する stdio サーバーを介した管理者や、別の脆弱性を悪用した者）は、プロキシのトークンを保持し、サンドボックスコンテナを起動する前にそのワークスペースディレクトリをシンボリックリンクに置き換えて、そこからホストに到達できます。プロキシは、ユーザー、サンドボックス化されたコード、アプリケーションの子プロセスが Docker デーモンにアクセスすることを防ぎますが、侵害されたアプリケーション自体を封じ込めるものではありません。
 
-### Upgrading an existing deployment
+### 既存のデプロイメントをアップグレードする
 
-1. **Before you stop the old container**, if `JWT_SECRET_KEY` and `CREDENTIAL_ENCRYPTION_KEY` are not both in your `.env`: copy them out (`docker compose exec fim-one cat /app/.env`) and put them into `.env`. They were generated inside the old container and do not survive its replacement; without the encryption key, stored connector credentials cannot be read. The new container checks this for you: with data in the database and a key missing, it stops with a message instead of starting with a new key.
-2. **Replace `docker-compose.yml`** with the new one, or copy over the `docker-socket-proxy` service, the `sandbox_proxy_secret` volume (mounted in both services), the `app_secrets` volume, the `DOCKER_HOST` / `CODE_EXEC_BACKEND` / `DOCKER_NODE_IMAGE` / `DOCKER_SHELL_NETWORK` environment entries and the `depends_on` entry, and **delete the `/var/run/docker.sock` line from the `fim-one` service**. Remove any override file that adds or removes that mount.
-3. **Check `CODE_EXEC_BACKEND` in `.env`.** Unset now means `docker` under compose (previously `local`). If it says `local`, every user with the code tools runs commands in the application container: change it to `docker` unless the instance has a single trusted user.
-4. **Rebuild and start**: `docker compose up -d --build`.
-   - **Ownership of the data directories.** The application now runs as uid 10001. On first start the entrypoint, still root at that point, changes the owner of everything under `./data` and `./uploads` to 10001:10001. On a Linux host this is visible on the host: the directories no longer belong to the user who created them, and host-side scripts (backups, imports) that write there must run as uid 10001 or as root. A large tree takes a while, once. If the directories are on a filesystem where root in the container cannot change ownership (NFS with `root_squash`, some CIFS mounts) the change fails and the container stops: `chown -R 10001:10001 data uploads` on the host or the file server first. With SELinux enforcing, the bind mounts need the `:z` label as before.
-   - **Your own compose file** (fixed `container_name`s, services of your own): mount a volume at `/var/lib/fim-one/secrets` in the application service, as the bundled file does with `app_secrets`, or set both keys in `.env`. Without either, a first start refuses to generate keys (see **Keys** above).
-   - **The sandbox user.** Set the application's `DOCKER_SANDBOX_USER` to the proxy's `SANDBOX_PROXY_USER` (the same `uid:gid`; the bundled file derives both from `DOCKER_SANDBOX_USER`, default `10001:10001`). The proxy refuses any other user, so with a compose file that sets `SANDBOX_PROXY_USER` on its own and leaves the application at another value, every code run fails with a `User must be …` message.
-   - **Running the container as another user** (`user:` in compose): the entrypoint then changes nothing and reads no root-only file. Make the data directories writable by that user yourself, and set `JWT_SECRET_KEY`, `CREDENTIAL_ENCRYPTION_KEY` (the container does not start without them in this mode) and a `SANDBOX_PROXY_TOKEN` of your own (at least 32 characters, the same for both services) in `.env`.
-5. **Shell commands have no network.** `shell_exec` containers now run without one, like code execution. See "No network in the sandbox" above if you need egress.
-6. **stdio MCP servers.** If `ALLOW_STDIO_MCP=true`: servers owned by users who are not system administrators stop working (agents and workflows that use them get an error naming the server). To keep one, an administrator recreates it under their own account and shares it. To list the affected rows:
+1. **古いコンテナを停止する前に**、`JWT_SECRET_KEY` と `CREDENTIAL_ENCRYPTION_KEY` の両方が `.env` にない場合は、これらをコピーして (`docker compose exec fim-one cat /app/.env`)、`.env` に追加します。これらは古いコンテナ内で生成され、コンテナを置き換えると引き継がれません。暗号化キーがないと、保存されたコネクタの認証情報を読み取れません。新しいコンテナではこの点を確認します。データベースにデータがあり、キーが不足している場合は、新しいキーで起動する代わりにメッセージを表示して停止します。
+2. **`docker-compose.yml` を**新しいものに置き換えるか、`docker-socket-proxy` サービス、両方のサービスにマウントされる `sandbox_proxy_secret` ボリューム、`app_secrets` ボリューム、`DOCKER_HOST` / `CODE_EXEC_BACKEND` / `DOCKER_NODE_IMAGE` / `DOCKER_SHELL_NETWORK` 環境エントリ、および `depends_on` エントリをコピーし、**`fim-one` サービスから `/var/run/docker.sock` の行を削除します**。そのマウントを追加または削除する override ファイルがあれば削除します。
+3. **`.env` の `CODE_EXEC_BACKEND` を確認します。** コンテナ内では、未設定の場合は `docker` になります。`local` が残っている場合は、`ALLOW_LOCAL_CODE_EXEC=true` も設定しない限り無視されます（設定すると、OS による分離なしで、コードがアプリケーションの子プロセスとして実行されます）。意図した設定でない限り、`local` を削除してください。コンテナ外 (`./start.sh`) では、未設定の場合も `local` のままです。
+4. **再ビルドして起動します**: `docker compose up -d --build`。
+   - **データディレクトリの所有権。** アプリケーションは uid 10001 で実行されるようになりました。初回起動時、エントリポイントはその時点ではまだ root として実行されており、`./data` と `./uploads` 配下のすべての所有者を 10001:10001 に変更します。Linux ホストではこの変更がホスト上から確認できます。ディレクトリは作成したユーザーの所有ではなくなるため、そこに書き込むホスト側のスクリプト（バックアップ、インポート）は uid 10001 または root として実行する必要があります。大規模なツリーでは一度だけ時間がかかります。root_squash が有効な NFS や一部の CIFS マウントなど、コンテナ内の root が所有権を変更できないファイルシステム上にディレクトリがある場合、変更に失敗してコンテナが停止します。その場合は、まずホストまたはファイルサーバー上で `chown -R 10001:10001 data uploads` を実行してください。SELinux が enforcing の場合は、これまでどおり bind mount に `:z` ラベルが必要です。
+   - **独自の compose ファイル**（固定された `container_name` や独自のサービスを使用する場合）では、付属ファイルが `app_secrets` で行っているように、アプリケーションサービスに `/var/lib/fim-one/secrets` のボリュームをマウントするか、`.env` で両方のキーを設定します。どちらもない場合、初回起動時のキー生成は拒否されます（上記の**キー**を参照）。
+   - **サンドボックスユーザー。** アプリケーションの `DOCKER_SANDBOX_USER` をプロキシの `SANDBOX_PROXY_USER`（同じ `uid:gid`）に設定します。付属ファイルでは `DOCKER_SANDBOX_USER` から両方を導出し、デフォルトは `10001:10001` です。プロキシは他のユーザーを拒否するため、compose ファイルで `SANDBOX_PROXY_USER` だけを設定し、アプリケーションには別の値を設定した場合、すべてのコード実行が `User must be …` というメッセージで失敗します。
+   - **別のユーザーとしてコンテナを実行する場合**（compose の `user:`）：エントリポイントは何も変更せず、root 専用ファイルも読み取りません。データディレクトリをそのユーザーが書き込めるように自分で設定し、`.env` に `JWT_SECRET_KEY`、`CREDENTIAL_ENCRYPTION_KEY`（このモードではこれらがないとコンテナは起動しません）、および独自の `SANDBOX_PROXY_TOKEN`（32 文字以上で、両方のサービスに同じ値）を設定します。
+5. **シェルコマンドにはネットワーク接続がありません。** `shell_exec` コンテナは、コード実行と同様にネットワークなしで実行されるようになりました。外部ネットワークへの接続が必要な場合は、上記の「サンドボックス内のネットワークなし」を参照してください。
+6. **stdio MCP サーバー。** `ALLOW_STDIO_MCP=true` の場合、システム管理者ではないユーザーが所有するサーバーは動作しなくなります（それらを使用するエージェントやワークフローは、サーバー名を含むエラーを受け取ります）。維持するには、管理者が自分のアカウントで再作成して共有します。影響を受ける行を一覧表示するには、次のコマンドを実行します。
 
    ```sql
    SELECT s.id, s.name, s.command, s.args, u.email
@@ -145,54 +147,63 @@ Enabling stdio means trusting your administrators with command execution in the 
    WHERE s.transport = 'stdio' AND (u.is_admin IS NOT TRUE OR u.is_active IS NOT TRUE);
    ```
 
-   Review them before deleting. Users' saved credentials for a shared stdio server that set variables the server does not declare are refused until the administrator declares those names on the server. The `MCP_SERVERS` environment variable is no longer read.
-7. **Verify**: `docker compose exec fim-one ls /var/run/docker.sock` must fail; `docker compose top fim-one` shows the API under uid 10001 and the frontend under uid 10002, nothing under root; a chat that uses a code tool runs, and `docker compose logs docker-socket-proxy` shows no `refused` line for it.
+   削除する前に確認してください。共有 stdio サーバー用にユーザーが保存した認証情報で、サーバーが宣言していない変数を設定しているものは、管理者がその名前をサーバー上で宣言するまで拒否されます。`MCP_SERVERS` 環境変数は読み取られなくなりました。
+7. **検証:** `docker compose exec fim-one ls /var/run/docker.sock` は失敗する必要があります。`docker compose top fim-one` を実行すると、API が uid 10001、フロントエンドが uid 10002 で実行され、root のプロセスがないことを確認できます。コードツールを使用するチャットが実行でき、`docker compose logs docker-socket-proxy` にその実行に関する `refused` 行が表示されないことも確認します。
 
-Not using the bundled compose file (Kubernetes, a hand-written unit): run `python /app/docker_proxy.py` from the same image as a separate container or sidecar with the Docker socket, `DOCKER_HOST_DATA_DIR` and a `SANDBOX_PROXY_TOKEN`; give the application the same token and `DOCKER_HOST=tcp://<proxy>:2375`; keep the socket out of the application container.
+付属の compose ファイルを使用しない場合（Kubernetes、手書きの unit など）は、同じイメージから `python /app/docker_proxy.py` を、Docker ソケット、`DOCKER_HOST_DATA_DIR`、および `SANDBOX_PROXY_TOKEN` を持つ別のコンテナまたはサイドカーとして実行します。アプリケーションには同じトークンと `DOCKER_HOST=tcp://<proxy>:2375` を指定し、ソケットをアプリケーションコンテナから分離してください。
 
-## Checking Stored Data Before an Upgrade
+## アップグレード前に保存データを確認する
 
-Some releases tighten what stored settings may do, and rows saved under the earlier rules then stop working. With the new release installed and the same environment as the application (`DATABASE_URL`, `DB_CONNECTOR_ALLOWED_HOSTS`, `REDIS_URL`), run:
-
-```bash
-python -m fim_one.web.services.upgrade_check          # readable list
-python -m fim_one.web.services.upgrade_check --json   # for scripts
-```
-
-The check only reads: it runs `SELECT` statements, resolves host names and prints what it found, without credentials, model keys or stored avatar values. It lists:
-
-| Rows | What happens to them | What to do |
-|---|---|---|
-| Database connectors whose host is refused | They cannot connect. | Add the host or network to `DB_CONNECTOR_ALLOWED_HOSTS` and restart, or point the connector elsewhere. The hosts of the application's own database and Redis cannot be allowed. |
-| Agents with a custom model endpoint (`base_url` in their inline model settings, or a selected model configuration of the owner's with its own `base_url`) | A shared one is refused to everyone but its owner; an endpoint without its own key, or on an internal address, is refused to everyone. | The owner selects a model configured under Admin → Models, or adds a key; an administrator who accepts that members' conversations go to such endpoints sets `shared_custom_model_endpoints`. |
-| Accounts whose stored profile picture is neither a built-in avatar nor an uploaded image | No picture is shown. | The user picks a picture again. |
-
-## Checking Stored Data Before an Upgrade
-
-Some releases tighten what stored settings may do, and rows saved under the earlier rules then stop working. With the new release installed and the same environment as the application (`DATABASE_URL`, `DB_CONNECTOR_ALLOWED_HOSTS`, `REDIS_URL`), run:
+一部のリリースでは、保存済み設定で実行できる内容が制限されます。そのため、以前のルールに基づいて保存された行が動作しなくなる場合があります。新しいリリースをインストールし、アプリケーションと同じ環境（`DATABASE_URL`、`DB_CONNECTOR_ALLOWED_HOSTS`、`REDIS_URL`）で次を実行します。
 
 ```bash
 python -m fim_one.web.services.upgrade_check          # readable list
 python -m fim_one.web.services.upgrade_check --json   # for scripts
 ```
 
-The check only reads: it runs `SELECT` statements, resolves host names and prints what it found, without credentials, model keys or stored avatar values. It lists:
+このチェックは読み取り専用です。`SELECT` ステートメントを実行し、ホスト名を解決して検出結果を出力しますが、認証情報、モデルキー、保存済みのアバター値は出力しません。次の項目が一覧表示されます。
 
-| Rows | What happens to them | What to do |
+| 行 | その行への影響 | 対応 |
 |---|---|---|
-| Database connectors whose host is refused | They cannot connect. | Add the host or network to `DB_CONNECTOR_ALLOWED_HOSTS` and restart, or point the connector elsewhere. The hosts of the application's own database and Redis cannot be allowed. |
-| Agents with a custom model endpoint (`base_url` in their inline model settings) | An endpoint without its own key, or on an internal address, is refused. | The owner selects a model configured under Admin → Models, or adds a key. |
-| Accounts whose stored profile picture is neither a built-in avatar nor an uploaded image | No picture is shown. | The user picks a picture again. |
+| ホストが拒否されたデータベースコネクター | 接続できません。 | `DB_CONNECTOR_ALLOWED_HOSTS` にホストまたはネットワークを追加して再起動するか、コネクターの接続先を変更します。アプリケーション自体のデータベースと Redis のホストは許可できません。 |
+| カスタムモデルエンドポイントを使用するエージェント（インラインモデル設定の `base_url`、または所有者が独自の `base_url` を設定したモデル構成を選択している場合） | 共有されているエンドポイントは所有者以外の全員に対して拒否されます。独自のキーがないエンドポイント、または内部アドレス上のエンドポイントは、全員に対して拒否されます。 | 所有者は「管理 → モデル」で設定されたモデルを選択するか、キーを追加します。メンバーの会話がこのようなエンドポイントに送信されることを承認する管理者は、`shared_custom_model_endpoints` を設定します。 |
+| 保存済みプロフィール画像が組み込みアバターでもアップロード画像でもないアカウント | 画像は表示されません。 | ユーザーが画像を選び直します。 |
+
+## アップグレード前に保存データを確認する
+
+一部のリリースでは、保存された設定で実行できる内容が制限されます。そのため、以前のルールに基づいて保存された行が動作しなくなる場合があります。新しいリリースをインストールし、アプリケーションと同じ環境（`DATABASE_URL`、`DB_CONNECTOR_ALLOWED_HOSTS`、`REDIS_URL`）で次を実行します。
+
+```bash
+python -m fim_one.web.services.upgrade_check          # readable list
+python -m fim_one.web.services.upgrade_check --json   # for scripts
+```
+
+このチェックは読み取りのみを行います。`SELECT` 文を実行し、ホスト名を解決して検出結果を表示しますが、認証情報、モデルキー、保存されたアバターの値は扱いません。次の項目が一覧表示されます。
+
+| 行 | 発生すること | 対応 |
+|---|---|---|
+| ホストが拒否されたデータベースコネクタ | 接続できません。 | `DB_CONNECTOR_ALLOWED_HOSTS` にホストまたはネットワークを追加して再起動するか、コネクタの接続先を変更します。アプリケーション自身のデータベースと Redis のホストは許可できません。 |
+| カスタムモデルエンドポイントを使用するエージェント（インラインモデル設定の `base_url`） | 独自のキーを持たないエンドポイント、または内部アドレス上のエンドポイントは拒否されます。 | 所有者が Admin → Models で設定されたモデルを選択するか、キーを追加します。 |
+| 組み込みアバターでもアップロード画像でもないプロフィール画像が保存されているアカウント | 画像は表示されません。 | ユーザーが画像を再度選択します。 |
 
 ## セキュリティ殿堂
 
-確認された脆弱性報告者全員にクレジットを付与します（匿名を希望する場合を除く）。報告者は[パイオニアプログラム](/contributing)の対象にもなります。
+匿名を希望する場合を除き、確認された脆弱性の報告者全員に謝意を表します。報告者は [Pioneer Program](/contributing) の対象にもなります。
 
-| 研究者 | 発見内容 | 重大度 |
+| 研究者 | 発見内容 | 深刻度 |
 | --- | --- | --- |
-| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | IPv4マップIPv6アドレス（`::ffff:` リテラル）経由のSSRFバイパスがデュアルスタックホスト上の内部サービスに到達 | High |
-| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | 検証されていないMCP SSE / Streamable-HTTPサーバーURLを経由するSSRF | High |
+| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | IPv4-mapped IPv6 アドレス（`::ffff:` リテラル）を介した SSRF バイパスにより、デュアルスタックホスト上の内部サービスに到達可能 | 高 |
+| [Joshua Medvinsky](https://github.com/Joshua-Medvinsky) (FailSafe) | MCP SSE / Streamable-HTTP サーバー URL の検証不備による SSRF | 高 |
+| [Muhammad Subhan](https://github.com/Subhan1794) | 別のユーザーのコネクタースキーマに対して動作するデータベースビルダーツール | 高 |
+| [Muhammad Subhan](https://github.com/Subhan1794) | MCP サーバー URL のチェックを回避する DNS リバインディング | 高 |
+| [Muhammad Subhan](https://github.com/Subhan1794) | スキルとワークフローのサブスクリプションが、別の組織の共有リソースに到達可能 | 中 |
+| [kta1kri](https://github.com/kta1kri) | 接続テストによって、保存されたデータベースコネクターのパスワードが攻撃者の指定したホストに送信される | 中 |
+| [hackchang](https://github.com/hackchang) | ワークフローの Webhook 配信における DNS リバインディングにより、内部アドレスに到達可能 | 中 |
+| [ttyang57](https://github.com/ttyang57) | API キーのスコープが保存されるものの、適用されない | 高 |
+| [ttyang57](https://github.com/ttyang57) | サインインプロバイダーのリンク時に、2 要素認証の一時トークンが受け入れられる | 高 |
+| Zachariah Mithani (AploSec) | OAuth サインインの state が、サインインを開始したブラウザーにバインドされていない | 中 |
+| [Wei Wang](https://github.com/curryadmin) (CAICT) | `local` バックエンド上の `python_exec` により、アプリケーションのキーに到達可能 | 高 |
 
-## セキュリティポリシー全体
+## セキュリティポリシーの全体像
 
-このページは主要なポイントをまとめています。完全なセキュリティポリシーについては、[GitHubのSECURITY.md](https://github.com/fim-ai/fim-one/blob/master/SECURITY.md)を参照してください。
+このページでは主要なポイントをまとめています。完全なセキュリティポリシーについては、[GitHub の SECURITY.md](https://github.com/fim-ai/fim-one/blob/master/SECURITY.md) を参照してください。

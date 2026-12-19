@@ -78,124 +78,124 @@ description: "FIM One についてのよくある質問 — セットアップ�
   </Accordion>
 </AccordionGroup>
 
-## Deployment
+## デプロイ
 
 <AccordionGroup>
-  <Accordion title="What are the system requirements?">
-    **Minimum requirements:**
+  <Accordion title="システム要件を教えてください">
+    **最小要件:**
 
-    | Resource | Requirement |
+    | リソース | 要件 |
     |----------|-------------|
     | **Python** | 3.11+ |
-    | **RAM** | 2 GB minimum |
-    | **Disk** | 1 GB free (plus space for uploaded documents and vector store) |
-    | **Node.js** | 18+ (for local development) |
+    | **RAM** | 2 GB 以上 |
+    | **ディスク** | 1 GB の空き容量（アップロードしたドキュメントとベクトルストア用の容量を別途確保） |
+    | **Node.js** | 18+（ローカル開発用） |
 
-    **Recommended for production:**
+    **本番環境での推奨要件:**
 
-    | Resource | Recommendation |
+    | リソース | 推奨 |
     |----------|----------------|
-    | **RAM** | 4 GB+ (especially if running embedding models locally) |
-    | **CPU** | 2+ cores |
-    | **Database** | PostgreSQL for multi-worker deployments |
+    | **RAM** | 4 GB 以上（特に埋め込みモデルをローカルで実行する場合） |
+    | **CPU** | 2 コア以上 |
+    | **データベース** | 複数ワーカーのデプロイでは PostgreSQL |
 
-    **Docker alternative:** Docker 20+ and Docker Compose v2. No local Python or Node.js required — everything is built inside the container.
+    **Docker の代替手段:** Docker 20 以上および Docker Compose v2。ローカルに Python や Node.js をインストールする必要はありません — すべてコンテナ内でビルドされます。
   </Accordion>
 
-  <Accordion title="Does FIM One work on ARM / Apple Silicon?">
-    Yes. Both Docker and local development work on ARM architectures, including Apple Silicon (M1/M2/M3/M4) Macs. The Docker image builds natively for `linux/arm64`, and all Python and Node.js dependencies have ARM-compatible wheels or fallbacks.
+  <Accordion title="FIM One は ARM / Apple Silicon で動作しますか">
+    はい。Docker とローカル開発の両方が、Apple Silicon（M1/M2/M3/M4）搭載 Mac を含む ARM アーキテクチャで動作します。Docker イメージは `linux/arm64` 向けにネイティブでビルドされ、すべての Python および Node.js の依存関係には ARM 対応の wheel またはフォールバックがあります。
   </Accordion>
 
-  <Accordion title="What databases are supported?">
-    FIM One uses databases in two distinct ways:
+  <Accordion title="どのデータベースがサポートされていますか">
+    FIM One では、データベースを 2 つの異なる用途で使用します。
 
-    **1. Internal database (FIM One's own data):**
-    - **SQLite** — zero-config default, great for development and single-worker deployments.
-    - **PostgreSQL** — recommended for production, required for multi-worker setups (`WORKERS > 1`).
+    **1. 内部データベース（FIM One 自身のデータ）:**
+    - **SQLite** — 設定不要のデフォルトで、開発環境や単一ワーカーのデプロイに適しています。
+    - **PostgreSQL** — 本番環境に推奨され、複数ワーカーの構成（`WORKERS > 1`）では必須です。
 
-    **2. Connector targets (systems you connect to):**
+    **2. コネクタの接続先（接続するシステム）:**
 
-    FIM One can connect to external databases as data sources via Database Connectors:
+    FIM One は、Database Connectors を介して外部データベースにデータソースとして接続できます。
 
-    | Database | Status |
+    | データベース | ステータス |
     |----------|--------|
-    | PostgreSQL | Supported |
-    | MySQL | Supported |
-    | DM (Dameng) | Supported |
-    | KingbaseES | Supported |
-    | Highgo | Supported |
+    | PostgreSQL | サポート対象 |
+    | MySQL | サポート対象 |
+    | DM (Dameng) | サポート対象 |
+    | KingbaseES | サポート対象 |
+    | Highgo | サポート対象 |
 
-    Database connectors are exposed to the agent through one `database` tool with `list_tables`, `discover`, and `query` operations (`DATABASE_TOOL_MODE=legacy` restores three tools per connector). Schema introspection and AI-powered annotation are included, and queries are read-only by default. A database connector is private to its owner and cannot be shared.
+    データベースコネクタは、`list_tables`、`discover`、`query` 操作を備えた 1 つの `database` ツールを通じてエージェントに公開されます（`DATABASE_TOOL_MODE=legacy` を設定すると、コネクタごとに 3 つのツールに戻ります）。スキーマのイントロスペクションと AI によるアノテーションが含まれ、クエリはデフォルトで読み取り専用です。データベースコネクタは所有者専用であり、共有できません。
   </Accordion>
 
-  <Accordion title="Can multiple users share the same instance?">
-    Yes. FIM One is built for multi-tenant deployments from the ground up:
+  <Accordion title="複数のユーザーで同じインスタンスを共有できますか">
+    はい。FIM One は、最初からマルチテナントのデプロイを想定して構築されています。
 
-    - **JWT authentication** — token-based auth with per-user session isolation.
-    - **Organization isolation** — resources (agents, connectors, MCP servers) are scoped to organizations. Knowledge bases stay private to their owner and are never shared directly.
-    - **Role-based access** — admin and user roles with appropriate permission boundaries.
-    - **Resource ownership** — conversations and configurations are isolated per user.
+    - **JWT 認証** — ユーザーごとにセッションを分離したトークンベースの認証。
+    - **組織の分離** — リソース（エージェント、コネクタ、MCP サーバー）は組織単位でスコープされます。ナレッジベースは所有者専用であり、直接共有されることはありません。
+    - **ロールベースのアクセス制御** — 適切な権限境界を設定した管理者ロールとユーザーロール。
+    - **リソースの所有権** — 会話と設定はユーザーごとに分離されます。
 
-    For multi-user production deployments, use PostgreSQL as the internal database and set `WORKERS` to match your expected concurrency.
+    複数ユーザー向けの本番環境では、内部データベースとして PostgreSQL を使用し、想定される同時実行数に合わせて `WORKERS` を設定してください。
   </Accordion>
 </AccordionGroup>
 
-## Features
+## 機能
 
 <AccordionGroup>
-  <Accordion title="What is the difference between ReAct and DAG mode?">
-    FIM One offers two execution engines, each suited to different task types:
+  <Accordion title="ReAct モードと DAG モードの違いは何ですか？">
+    FIM One には 2 つの実行エンジンがあり、それぞれ異なるタスクタイプに適しています。
 
-    | | ReAct (Standard) | DAG (Planner) |
+    | | ReAct（Standard） | DAG（Planner） |
     |---|---|---|
-    | **How it works** | Single reasoning loop: Reason, Act, Observe, repeat | LLM decomposes the goal into a dependency graph; independent steps run in parallel |
-    | **Best for** | Focused queries, single-system lookups, conversational tasks | Multi-step tasks, cross-system orchestration, parallel data gathering |
-    | **Concurrency** | Sequential (one tool at a time) | Concurrent (independent steps run simultaneously via asyncio) |
-    | **Re-planning** | N/A | Up to 3 rounds in total (the first plan plus 2 automatic re-plans) if goals are not met |
+    | **仕組み** | 単一の推論ループ：推論、実行、観察を繰り返す | LLM が目標を依存関係グラフに分解し、独立したステップを並列実行する |
+    | **最適な用途** | 集中的なクエリ、単一システムの検索、会話型タスク | 複数ステップのタスク、システム横断のオーケストレーション、並列データ収集 |
+    | **同時実行性** | 順次実行（一度に 1 つのツール） | 同時実行（独立したステップを asyncio 経由で同時に実行） |
+    | **再計画** | 該当なし | 目標が達成されない場合、合計で最大 3 ラウンド（最初の計画と自動再計画 2 回） |
 
-    Chat and new agents start in **Standard** (ReAct) mode. **Auto mode** uses a fast LLM classifier to analyze each incoming query and routes it to the optimal engine automatically. Select the mode via the three-way toggle in the chat UI (Auto / Standard / Planner).
+    Chat と新しいエージェントは **Standard**（ReAct）モードで開始します。**Auto モード**では、高速な LLM 分類器が受信した各クエリを分析し、最適なエンジンに自動的に振り分けます。チャット UI の 3 方向トグル（Auto / Standard / Planner）でモードを選択できます。
 
-    For a deep dive, see [Execution Modes](/concepts/execution-modes).
+    詳細については、[実行モード](/concepts/execution-modes)を参照してください。
   </Accordion>
 
-  <Accordion title="How do I add a new connector?">
-    FIM One provides three ways to create connectors — no Python code required:
+  <Accordion title="新しいコネクターを追加するにはどうすればよいですか？">
+    FIM One では、Python コードを記述せずにコネクターを作成する 3 つの方法を提供しています。
 
-    **1. Import an OpenAPI spec** — Upload a YAML, JSON, or URL pointing to an OpenAPI specification. FIM One parses the spec and generates connectors with all actions automatically.
+    **1. OpenAPI spec をインポートする** — YAML、JSON、または OpenAPI 仕様を指す URL をアップロードします。FIM One が仕様を解析し、すべてのアクションを含むコネクターを自動的に生成します。
 
-    **2. AI chat builder** — Describe the API you want to connect in natural language. The AI generates and iterates on the connector configuration in conversation, using 10 specialized builder tools for settings, actions, testing, and agent wiring.
+    **2. AI チャットビルダー** — 接続したい API を自然言語で説明します。AI が会話の中でコネクター設定を生成・反復し、設定、アクション、テスト、エージェント接続のための 10 個の専用ビルダーツールを使用します。
 
-    **3. MCP protocol** — Connect any MCP (Model Context Protocol) server directly. The third-party MCP ecosystem works out of the box.
+    **3. MCP プロトコル** — 任意の MCP（Model Context Protocol）サーバーに直接接続します。サードパーティの MCP エコシステムをすぐに利用できます。
 
-    For database connectors, configure the connection details (host, port, credentials) and FIM One auto-generates schema introspection and query tools.
+    データベースコネクターの場合は、接続情報（ホスト、ポート、認証情報）を設定すると、FIM One がスキーマのイントロスペクションとクエリツールを自動生成します。
 
-    See the [AI Builder](/concepts/ai-builder) documentation and the [Extension Guide](/extension-guide) for step-by-step instructions.
+    詳しい手順については、[AI Builder](/concepts/ai-builder)のドキュメントと[拡張ガイド](/extension-guide)を参照してください。
   </Accordion>
 
-  <Accordion title="Can I embed FIM One into my existing system?">
-    Yes, through the API. FIM One's **Copilot mode** means putting the agent inside a host system's UI:
+  <Accordion title="既存のシステムに FIM One を埋め込むことはできますか？">
+    はい、API 経由で可能です。FIM One の **Copilot モード**では、ホストシステムの UI 内にエージェントを配置できます。
 
-    - **API** — Call the FastAPI backend (`POST /api/react`, `/api/dag`, `/api/auto`, streamed over SSE) from your own page or widget. This is what works today.
-    - **iframe / Widget** — A drop-in embed snippet is planned and not shipped yet.
+    - **API** — 独自のページまたはウィジェットから FastAPI バックエンド（`POST /api/react`、`/api/dag`、`/api/auto`、SSE 経由のストリーミング）を呼び出します。現在利用できるのはこの方法です。
+    - **iframe / Widget** — そのまま埋め込めるスニペットを計画中ですが、まだ提供されていません。
 
-    In Copilot mode, the AI works alongside users in their familiar interface — querying data, generating reports, and orchestrating actions without forcing users to switch applications.
+    Copilot モードでは、AI がユーザーの使い慣れたインターフェース上でユーザーと連携し、アプリケーションを切り替えることなく、データのクエリ、レポートの生成、アクションのオーケストレーションを行います。
 
-    See [Execution Modes](/concepts/execution-modes) for the Standalone, Copilot, and Hub delivery modes, and the [API Overview](/api/overview) for the streaming endpoints.
+    Standalone、Copilot、Hub の各提供モードについては[実行モード](/concepts/execution-modes)を、ストリーミングエンドポイントについては[API 概要](/api/overview)を参照してください。
   </Accordion>
 
-  <Accordion title="How does the translation system work?">
-    FIM One supports 6 languages (English, Chinese, Japanese, Korean, German, French) with a fully automated translation pipeline:
+  <Accordion title="翻訳システムはどのように機能しますか？">
+    FIM One は、完全に自動化された翻訳パイプラインにより、6 言語（英語、中国語、日本語、韓国語、ドイツ語、フランス語）をサポートしています。
 
-    1. **Only edit English source files** — UI strings in `frontend/messages/en/*.json`, documentation in `docs/*.mdx` (root level), and `README.md`.
-    2. **Auto-translate on commit** — A pre-commit hook detects changes to English files and translates them via the project's Fast LLM. Translations are incremental: only new, modified, or deleted content is processed.
-    3. **Never manually edit translated files** — Files in `messages/zh/`, `messages/ja/`, `docs/zh/`, `docs/ja/`, etc. are all auto-generated and will be overwritten.
+    1. **英語のソースファイルのみを編集する** — UI 文字列は `frontend/messages/en/*.json`、ドキュメントは `docs/*.mdx`（ルートレベル）、および `README.md` にあります。
+    2. **コミット時に自動翻訳する** — pre-commit フックが英語ファイルへの変更を検出し、プロジェクトの Fast LLM を介して翻訳します。翻訳は増分処理され、新規、変更、または削除されたコンテンツのみが処理されます。
+    3. **翻訳済みファイルを手動で編集しない** — `messages/zh/`、`messages/ja/`、`docs/zh/`、`docs/ja/` などのファイルはすべて自動生成され、上書きされます。
 
-    To set up the translation hook after cloning:
+    クローン後に翻訳フックを設定するには：
     ```bash
     bash scripts/setup-hooks.sh
     ```
 
-    To force a full retranslation:
+    完全な再翻訳を強制するには：
     ```bash
     uv run scripts/translate.py --all
     ```
@@ -234,6 +234,6 @@ description: "FIM One についてのよくある質問 — セットアップ�
     - **ドキュメント** — ここです。[ガイド](/quickstart)、[コンセプト](/architecture/system-overview)、[設定](/configuration/environment-variables)セクションを参照してください。
     - **Discord** — [FIM One Discord](https://discord.gg/z64czxdC7z)に参加して、リアルタイムサポートとコミュニティディスカッションを利用してください。
     - **GitHub Issues** — [GitHub](https://github.com/fim-ai/fim-one/issues)でバグレポートと機能リクエストを報告してください。
-    - **Twitter/X** — [@FIM_One](https://x.com/FIM_One)をフォローして、更新とお知らせを受け取ってください。
+    - **X** — [@FIM_Labs](https://x.com/FIM_Labs)をフォローして、更新とお知らせを受け取ってください。
   </Accordion>
 </AccordionGroup>
