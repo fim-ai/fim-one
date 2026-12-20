@@ -115,8 +115,7 @@ async def list_all_workflows(
     count_base = select(Workflow)
 
     if search:
-        pattern = f"%{search}%"
-        filter_clause = Workflow.name.ilike(pattern)
+        filter_clause = Workflow.name.icontains(search, autoescape=True)
         stmt = stmt.where(filter_clause)
         count_base = count_base.where(filter_clause)
 
