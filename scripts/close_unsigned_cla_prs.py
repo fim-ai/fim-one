@@ -66,6 +66,7 @@ class CheckRun:
     conclusion: str | None
     status: str
     pr_numbers: frozenset[int] | None
+    association_failed: bool = False
 
 
 @dataclass(frozen=True)
@@ -158,6 +159,8 @@ def check_run_belongs_to_pull(
     runs are kept only when annotations name this pull request, or when no
     other open pull request shares the head SHA.
     """
+    if run.association_failed:
+        return False
     if run.pr_numbers is not None:
         return pull_number in run.pr_numbers
     return unique_head
@@ -285,20 +288,21 @@ def _pr_numbers_from_annotations(annotations: Sequence[Any]) -> frozenset[int] |
 
 def _resolve_pr_numbers(
     token: str, repo: str, item: Mapping[str, Any]
-) -> frozenset[int] | None:
+) -> tuple[frozenset[int] | None, bool]:
+    """Return associated PR numbers, and whether the annotation lookup failed."""
     numbers = _pr_numbers_from_payload(item)
     if numbers is not None:
-        return numbers
+        return numbers, False
     run_id = item.get("id")
     if not isinstance(run_id, int):
-        return None
+        return None, True
     try:
         annotations = github_get_all(
             token, _repo_url(repo, f"/check-runs/{run_id}/annotations?per_page=100")
         )
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, KeyError):
-        return None
-    return _pr_numbers_from_annotations(annotations)
+        return None, True
+    return _pr_numbers_from_annotations(annotations), False
 
 
 def _check_runs_from_payload(
@@ -313,6 +317,7 @@ def _check_runs_from_payload(
         run_id = item.get("id")
         if not isinstance(run_id, int):
             continue
+        pr_numbers, association_failed = _resolve_pr_numbers(token, repo, item)
         runs.append(
             CheckRun(
                 id=run_id,
@@ -321,7 +326,8 @@ def _check_runs_from_payload(
                 started_at=parse_github_time(item.get("started_at")),
                 conclusion=item.get("conclusion"),
                 status=str(item.get("status") or ""),
-                pr_numbers=_resolve_pr_numbers(token, repo, item),
+                pr_numbers=pr_numbers,
+                association_failed=association_failed,
             )
         )
     return runs
@@ -341,7 +347,9 @@ def observe_pull(
     asks_observed = True
     all_runs: list[CheckRun] = []
     head_runs: list[CheckRun] = []
+    head_all: list[CheckRun] = []
     head_counts = open_head_counts or {}
+    unique_current_head = head_counts.get(head_sha, 1) == 1
 
     try:
         commits = github_get_all(
@@ -367,10 +375,13 @@ def observe_pull(
                 if not isinstance(payload, dict):
                     checks_observed = False
                     break
-                unique_head = sha == head_sha and head_counts.get(sha, 1) == 1
+                unique_head = sha == head_sha and unique_current_head
+                parsed = _check_runs_from_payload(token, repo, payload, sha)
+                if any(run.association_failed for run in parsed):
+                    checks_observed = False
                 runs = [
                     run
-                    for run in _check_runs_from_payload(token, repo, payload, sha)
+                    for run in parsed
                     if check_run_belongs_to_pull(
                         run,
                         number,
@@ -379,6 +390,7 @@ def observe_pull(
                 ]
                 all_runs.extend(runs)
                 if sha == head_sha:
+                    head_all.extend(parsed)
                     head_runs.extend(runs)
                 if len(payload.get("check_runs", [])) < 100:
                     break
@@ -414,6 +426,13 @@ def observe_pull(
         asks_observed = False
 
     latest = latest_cla_run(head_runs)
+    newest = latest_cla_run(head_all)
+    if newest is not None and (
+        newest.association_failed
+        or (newest.pr_numbers is None and not unique_current_head)
+    ):
+        # The newest head result cannot be tied to this pull request.
+        latest = None
     return PullObservation(
         number=number,
         head_sha=head_sha,

@@ -81,6 +81,7 @@ def _run(
     started_at: datetime | None = None,
     completed_at: datetime | None = None,
     pr_numbers: frozenset[int] | None = None,
+    association_failed: bool = False,
     head_sha: str = "abc",
 ) -> Any:
     return closer.CheckRun(
@@ -91,6 +92,7 @@ def _run(
         conclusion=conclusion,
         status=status,
         pr_numbers=pr_numbers,
+        association_failed=association_failed,
     )
 
 
@@ -145,6 +147,31 @@ class TestCheckRunAssociation:
 
         assert closer.check_run_belongs_to_pull(run, 54, unique_head=True) is True
         assert closer.check_run_belongs_to_pull(run, 54, unique_head=False) is False
+
+    def test_annotation_lookup_failure_is_not_kept_on_a_unique_head(self) -> None:
+        run = _run(run_id=1, pr_numbers=None, association_failed=True)
+
+        assert closer.check_run_belongs_to_pull(run, 54, unique_head=True) is False
+
+    def test_shared_head_unassociated_success_hides_an_older_failure(self) -> None:
+        older_failure = _run(
+            run_id=1,
+            conclusion="failure",
+            started_at=datetime(2026, 10, 30, 14, 49, 47, tzinfo=UTC),
+            completed_at=datetime(2026, 10, 30, 14, 49, 50, tzinfo=UTC),
+            pr_numbers=frozenset({54}),
+        )
+        newer_success = _run(
+            run_id=2,
+            conclusion="success",
+            started_at=datetime(2026, 12, 20, 4, 5, 10, tzinfo=UTC),
+            completed_at=datetime(2026, 12, 20, 4, 5, 13, tzinfo=UTC),
+            pr_numbers=None,
+        )
+        newest = closer.latest_cla_run([older_failure, newer_success])
+
+        assert newest is newer_success
+        assert closer.check_run_belongs_to_pull(newer_success, 54, unique_head=False) is False
 
     def test_annotation_text_names_the_pull_request(self) -> None:
         numbers = closer._pr_numbers_from_annotations(
