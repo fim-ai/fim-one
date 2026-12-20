@@ -6,6 +6,7 @@ import importlib.util
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 _SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "close_unsigned_cla_prs.py"
 _spec = importlib.util.spec_from_file_location("close_unsigned_cla_prs", _SCRIPT)
@@ -60,31 +61,129 @@ class TestSignAskDetection:
     def test_unrelated_comment_is_not_an_ask(self) -> None:
         assert closer.is_sign_ask("Please rebase onto master.") is False
 
+    def test_ordinary_cla_remark_is_not_an_ask(self) -> None:
+        assert (
+            closer.is_sign_ask(
+                "Please clarify the CLA design and sign off on the approach."
+            )
+            is False
+        )
+
+    def test_claim_wording_is_not_an_ask(self) -> None:
+        assert closer.is_sign_ask("Please sign the claim form.") is False
+
+
+def _run(
+    *,
+    run_id: int,
+    status: str = "completed",
+    conclusion: str | None = "failure",
+    started_at: datetime | None = None,
+    completed_at: datetime | None = None,
+    pr_numbers: frozenset[int] | None = None,
+    head_sha: str = "abc",
+) -> Any:
+    return closer.CheckRun(
+        id=run_id,
+        head_sha=head_sha,
+        completed_at=completed_at,
+        started_at=started_at,
+        conclusion=conclusion,
+        status=status,
+        pr_numbers=pr_numbers,
+    )
+
+
+class TestLatestClaRun:
+    def test_queued_rerun_without_started_at_wins_over_older_failure(self) -> None:
+        older = _run(
+            run_id=1,
+            started_at=datetime(2026, 10, 30, 14, 49, 47, tzinfo=UTC),
+            completed_at=datetime(2026, 10, 30, 14, 49, 50, tzinfo=UTC),
+        )
+        queued = _run(
+            run_id=2,
+            status="queued",
+            conclusion=None,
+            started_at=None,
+            completed_at=None,
+        )
+
+        latest = closer.latest_cla_run([older, queued])
+
+        assert latest is queued
+        observation = closer.PullObservation(
+            number=54,
+            head_sha="abc",
+            latest_cla_conclusion=latest.conclusion,
+            latest_cla_status=latest.status,
+            first_cla_failure_at=older.completed_at,
+            first_sign_ask_at=older.started_at,
+            checks_observed=True,
+            asks_observed=True,
+        )
+        decision = closer.decide_close(observation, NOW)
+        assert decision.close is False
+        assert decision.reason == "cla check is not complete"
+
+
+class TestCheckRunAssociation:
+    def test_run_for_another_pull_request_is_ignored(self) -> None:
+        run = _run(run_id=1, pr_numbers=frozenset({99}))
+
+        assert (
+            closer.check_run_belongs_to_pull(run, 54, unique_head=True) is False
+        )
+
+    def test_run_naming_this_pull_request_is_kept(self) -> None:
+        run = _run(run_id=1, pr_numbers=frozenset({54}))
+
+        assert closer.check_run_belongs_to_pull(run, 54, unique_head=False) is True
+
+    def test_unassociated_run_is_kept_only_on_a_unique_head(self) -> None:
+        run = _run(run_id=1, pr_numbers=None)
+
+        assert closer.check_run_belongs_to_pull(run, 54, unique_head=True) is True
+        assert closer.check_run_belongs_to_pull(run, 54, unique_head=False) is False
+
+    def test_annotation_text_names_the_pull_request(self) -> None:
+        numbers = closer._pr_numbers_from_annotations(
+            [{"message": "Committers of Pull Request number 54 have to sign the CLA"}]
+        )
+
+        assert numbers == frozenset({54})
+
 
 class TestClockStart:
-    def test_clock_starts_at_the_earlier_of_failure_and_ask(self) -> None:
+    def test_clock_starts_at_the_first_cla_failure(self) -> None:
         failure = datetime(2026, 10, 30, 14, 49, 47, tzinfo=UTC)
         ask = datetime(2026, 10, 30, 14, 49, 45, tzinfo=UTC)
         observation = _observation(first_failure=failure, first_ask=ask)
 
-        assert closer.clock_start(observation) == ask
+        assert closer.clock_start(observation) == failure
 
-    def test_unreliable_ask_falls_back_to_the_first_cla_failure(self) -> None:
+    def test_later_sign_ask_does_not_restart_the_clock(self) -> None:
         failure = datetime(2026, 10, 30, 14, 49, 47, tzinfo=UTC)
-        observation = _observation(
-            first_failure=failure,
-            first_ask=None,
-            asks_observed=False,
-        )
+        later_ask = datetime(2026, 12, 19, 17, 30, 5, tzinfo=UTC)
+        observation = _observation(first_failure=failure, first_ask=later_ask)
 
         assert closer.clock_start(observation) == failure
 
-    def test_missing_failure_and_unreliable_checks_do_not_start_the_clock(self) -> None:
+    def test_missing_failure_does_not_start_the_clock(self) -> None:
         observation = _observation(
             first_failure=None,
             first_ask=datetime(2026, 12, 19, 17, 30, tzinfo=UTC),
-            checks_observed=False,
+            checks_observed=True,
             asks_observed=True,
+        )
+
+        assert closer.clock_start(observation) is None
+
+    def test_unreliable_checks_do_not_start_the_clock(self) -> None:
+        observation = _observation(
+            first_failure=datetime(2026, 10, 30, 14, 49, 47, tzinfo=UTC),
+            first_ask=datetime(2026, 10, 30, 14, 49, 45, tzinfo=UTC),
+            checks_observed=False,
         )
 
         assert closer.clock_start(observation) is None
@@ -139,16 +238,16 @@ class TestCloseDecision:
 
         assert decision.close is False
 
-    def test_pr_54_named_request_on_20_dec_is_inside_the_window_from_that_ask(
-        self,
-    ) -> None:
+    def test_pr_54_named_request_on_20_dec_does_not_restart_the_clock(self) -> None:
+        first_failure = datetime(2026, 10, 30, 14, 49, 47, tzinfo=UTC)
         named_ask = datetime(2026, 12, 19, 17, 30, 5, tzinfo=UTC)
         decision = closer.decide_close(
-            _observation(first_failure=named_ask, first_ask=named_ask),
+            _observation(first_failure=first_failure, first_ask=named_ask),
             NOW,
         )
 
-        assert decision.close is False
+        assert decision.close is True
+        assert decision.clock_start == first_failure
 
     def test_pr_54_first_cla_failure_on_30_oct_is_past_seven_days(self) -> None:
         first_failure = datetime(2026, 10, 30, 14, 49, 47, tzinfo=UTC)
@@ -159,7 +258,7 @@ class TestCloseDecision:
         )
 
         assert decision.close is True
-        assert decision.clock_start == first_ask
+        assert decision.clock_start == first_failure
 
 
 class TestCloseComment:

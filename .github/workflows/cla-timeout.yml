@@ -1,11 +1,8 @@
 name: CLA timeout
 
 # Daily sweep: close open pull requests whose CLA is still unsigned 7 days
-# after the clock starts. The clock starts at the earlier of the first CLA
-# check failure and the first comment or review asking that pull request's
-# contributors to sign. If that moment cannot be observed reliably, the
-# first CLA failure on the pull request is used. No reminder is posted
-# first. Closing does not delete the branch.
+# after the first CLA check failure. A later sign request does not restart
+# the clock. No reminder is posted first. Closing does not delete the branch.
 on:
   schedule:
     - cron: "0 1 * * *"

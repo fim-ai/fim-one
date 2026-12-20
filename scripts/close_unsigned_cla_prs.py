@@ -1,17 +1,12 @@
 #!/usr/bin/env python3
 """Close open pull requests whose CLA is still unsigned after 7 days.
 
-The clock starts at the earlier of:
-
-1. the first ``cla`` check failure on the pull request, and
-2. the first comment or review that asks that pull request's contributors
-   to sign.
-
-If that moment cannot be observed reliably, the first CLA failure on the
-pull request is used. A pull request whose clock cannot be observed at
-all is left open. Signing before day 7 leaves the pull request open.
-The closer posts a short comment, closes the pull request, and does not
-delete the branch. It does not post a reminder before closing.
+The clock starts at the first ``cla`` check failure on the pull request.
+A later comment asking contributors to sign does not restart it. If the
+first failure cannot be observed, the pull request is left open. Signing
+before day 7 leaves the pull request open. The closer posts a short
+comment, closes the pull request, and does not delete the branch. It
+does not post a reminder before closing.
 
     GITHUB_TOKEN=... python3 scripts/close_unsigned_cla_prs.py
     python3 scripts/close_unsigned_cla_prs.py --dry-run
@@ -22,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -34,6 +30,14 @@ from typing import Any
 TIMEOUT = timedelta(days=7)
 CLA_CHECK_NAME = "cla"
 SIGNATURE_PHRASE = "I have read the CLA Document and I hereby sign the CLA"
+_PR_NUMBER_IN_TEXT = re.compile(r"Pull Request number (\d+)", re.IGNORECASE)
+_SIGN_ASK_PATTERNS = (
+    re.compile(r"\bsign (?:the |our )?cla\b", re.IGNORECASE),
+    re.compile(r"\bsign (?:the |our )?contributor license agreement\b", re.IGNORECASE),
+    re.compile(r"\bcla assistant lite bot\b", re.IGNORECASE),
+    re.compile(r"\bwaiting on a signature\b", re.IGNORECASE),
+    re.compile(r"\bhave to sign the cla\b", re.IGNORECASE),
+)
 CLOSE_COMMENT = (
     "Closing this pull request because the Contributor License Agreement "
     "was not signed within 7 days. The branch was not deleted. After every "
@@ -55,10 +59,13 @@ class TimedText:
 class CheckRun:
     """One ``cla`` check run on a pull-request commit."""
 
+    id: int
+    head_sha: str
     completed_at: datetime | None
     started_at: datetime | None
     conclusion: str | None
     status: str
+    pr_numbers: frozenset[int] | None
 
 
 @dataclass(frozen=True)
@@ -107,10 +114,7 @@ def is_sign_ask(body: str) -> bool:
     """True when a comment or review asks contributors to sign the CLA."""
     if is_signature_comment(body):
         return False
-    text = body.lower()
-    mentions_cla = "contributor license agreement" in text or " cla" in f" {text}"
-    asks_to_sign = "sign" in text
-    return mentions_cla and asks_to_sign
+    return any(pattern.search(body) for pattern in _SIGN_ASK_PATTERNS)
 
 
 def first_sign_ask_at(items: Iterable[TimedText]) -> datetime | None:
@@ -131,29 +135,44 @@ def first_cla_failure_at(runs: Iterable[CheckRun]) -> datetime | None:
     return min(times) if times else None
 
 
+def _run_sort_key(run: CheckRun) -> tuple[datetime, int]:
+    stamp = run.started_at or run.completed_at or datetime.min.replace(tzinfo=UTC)
+    return (stamp, run.id)
+
+
 def latest_cla_run(runs: Sequence[CheckRun]) -> CheckRun | None:
-    """Most recently started ``cla`` check on the current head, if any."""
-    dated = [run for run in runs if run.started_at is not None]
-    if not dated:
-        return runs[-1] if runs else None
-    return max(dated, key=lambda run: run.started_at or datetime.min.replace(tzinfo=UTC))
+    """Current ``cla`` check on the head: an incomplete re-run wins over an older result."""
+    if not runs:
+        return None
+    incomplete = [run for run in runs if run.status != "completed"]
+    pool = incomplete or list(runs)
+    return max(pool, key=_run_sort_key)
+
+
+def check_run_belongs_to_pull(
+    run: CheckRun, pull_number: int, *, unique_head: bool
+) -> bool:
+    """True when this CLA check is for ``pull_number``.
+
+    ``pull_request_target`` runs often leave ``pull_requests`` empty. Those
+    runs are kept only when annotations name this pull request, or when no
+    other open pull request shares the head SHA.
+    """
+    if run.pr_numbers is not None:
+        return pull_number in run.pr_numbers
+    return unique_head
 
 
 def clock_start(observation: PullObservation) -> datetime | None:
     """When the 7-day unsigned-CLA clock starts, or None if unknown.
 
-    The preferred start is the earlier of the first CLA failure and the
-    first sign ask. If that pair cannot be observed reliably, the first
-    CLA failure is used. If even that is missing, the clock does not start.
+    The clock starts at the first CLA failure on the pull request. A later
+    sign ask does not restart it. If that failure cannot be observed, the
+    clock does not start.
     """
-    failure = observation.first_cla_failure_at
-    ask = observation.first_sign_ask_at
-    if observation.checks_observed and observation.asks_observed:
-        times = [stamp for stamp in (failure, ask) if stamp is not None]
-        return min(times) if times else None
-    if failure is not None:
-        return failure
-    return None
+    if not observation.checks_observed:
+        return None
+    return observation.first_cla_failure_at
 
 
 def decide_close(observation: PullObservation, now: datetime) -> CloseDecision:
@@ -246,25 +265,75 @@ def _repo_url(repo: str, path: str) -> str:
     return f"{API_ROOT}/repos/{repo}{path}"
 
 
-def _check_runs_from_payload(payload: Mapping[str, Any]) -> list[CheckRun]:
+def _pr_numbers_from_payload(item: Mapping[str, Any]) -> frozenset[int] | None:
+    numbers: set[int] = set()
+    for pull in item.get("pull_requests") or []:
+        if isinstance(pull, dict) and "number" in pull:
+            numbers.add(int(pull["number"]))
+    return frozenset(numbers) if numbers else None
+
+
+def _pr_numbers_from_annotations(annotations: Sequence[Any]) -> frozenset[int] | None:
+    numbers: set[int] = set()
+    for annotation in annotations:
+        if not isinstance(annotation, dict):
+            continue
+        for match in _PR_NUMBER_IN_TEXT.finditer(str(annotation.get("message") or "")):
+            numbers.add(int(match.group(1)))
+    return frozenset(numbers) if numbers else None
+
+
+def _resolve_pr_numbers(
+    token: str, repo: str, item: Mapping[str, Any]
+) -> frozenset[int] | None:
+    numbers = _pr_numbers_from_payload(item)
+    if numbers is not None:
+        return numbers
+    run_id = item.get("id")
+    if not isinstance(run_id, int):
+        return None
+    try:
+        annotations = github_get_all(
+            token, _repo_url(repo, f"/check-runs/{run_id}/annotations?per_page=100")
+        )
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, KeyError):
+        return None
+    return _pr_numbers_from_annotations(annotations)
+
+
+def _check_runs_from_payload(
+    token: str, repo: str, payload: Mapping[str, Any], head_sha: str
+) -> list[CheckRun]:
     runs: list[CheckRun] = []
     for item in payload.get("check_runs", []):
         if not isinstance(item, dict):
             continue
         if item.get("name") != CLA_CHECK_NAME:
             continue
+        run_id = item.get("id")
+        if not isinstance(run_id, int):
+            continue
         runs.append(
             CheckRun(
+                id=run_id,
+                head_sha=head_sha,
                 completed_at=parse_github_time(item.get("completed_at")),
                 started_at=parse_github_time(item.get("started_at")),
                 conclusion=item.get("conclusion"),
                 status=str(item.get("status") or ""),
+                pr_numbers=_resolve_pr_numbers(token, repo, item),
             )
         )
     return runs
 
 
-def observe_pull(token: str, repo: str, pull: Mapping[str, Any]) -> PullObservation:
+def observe_pull(
+    token: str,
+    repo: str,
+    pull: Mapping[str, Any],
+    *,
+    open_head_counts: Mapping[str, int] | None = None,
+) -> PullObservation:
     """Collect CLA checks and sign asks for one open pull request."""
     number = int(pull["number"])
     head_sha = str(pull["head"]["sha"])
@@ -272,6 +341,7 @@ def observe_pull(token: str, repo: str, pull: Mapping[str, Any]) -> PullObservat
     asks_observed = True
     all_runs: list[CheckRun] = []
     head_runs: list[CheckRun] = []
+    head_counts = open_head_counts or {}
 
     try:
         commits = github_get_all(
@@ -297,7 +367,16 @@ def observe_pull(token: str, repo: str, pull: Mapping[str, Any]) -> PullObservat
                 if not isinstance(payload, dict):
                     checks_observed = False
                     break
-                runs = _check_runs_from_payload(payload)
+                unique_head = sha == head_sha and head_counts.get(sha, 1) == 1
+                runs = [
+                    run
+                    for run in _check_runs_from_payload(token, repo, payload, sha)
+                    if check_run_belongs_to_pull(
+                        run,
+                        number,
+                        unique_head=unique_head,
+                    )
+                ]
                 all_runs.extend(runs)
                 if sha == head_sha:
                     head_runs.extend(runs)
@@ -379,8 +458,16 @@ def run_closer(
     """Inspect open pull requests and close those past the unsigned-CLA timeout."""
     current = now or datetime.now(UTC)
     results: list[tuple[int, CloseDecision]] = []
-    for pull in list_open_pulls(token, repo):
-        observation = observe_pull(token, repo, pull)
+    pulls = list_open_pulls(token, repo)
+    open_head_counts: dict[str, int] = {}
+    for pull in pulls:
+        sha = str(pull.get("head", {}).get("sha") or "")
+        if sha:
+            open_head_counts[sha] = open_head_counts.get(sha, 0) + 1
+    for pull in pulls:
+        observation = observe_pull(
+            token, repo, pull, open_head_counts=open_head_counts
+        )
         decision = decide_close(observation, current)
         results.append((observation.number, decision))
         start = (
