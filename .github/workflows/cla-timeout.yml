@@ -1,0 +1,40 @@
+name: CLA timeout
+
+# Daily sweep: close open pull requests whose CLA is still unsigned 7 days
+# after the first CLA check failure. A later sign request does not restart
+# the clock. No reminder is posted first. Closing does not delete the branch.
+on:
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print decisions without closing pull requests
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  actions: read
+  checks: read
+  contents: read
+  pull-requests: write
+
+jobs:
+  close-unsigned:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+
+      - name: Close pull requests with an unsigned CLA after 7 days
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          extra=()
+          if [ "$DRY_RUN" = "true" ]; then
+            extra+=(--dry-run)
+          fi
+          python3 scripts/close_unsigned_cla_prs.py --repo "$GITHUB_REPOSITORY" "${extra[@]}"

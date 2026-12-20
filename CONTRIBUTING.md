@@ -394,6 +394,8 @@ Before your first pull request can be merged, please sign the [Contributor Licen
 
 > I have read the CLA Document and I hereby sign the CLA
 
+If the CLA is still unsigned 7 days after the CLA check first fails, the pull request is closed. A later request to sign does not restart that clock. No reminder is posted first. The branch is not deleted. After every contributor has signed, the pull request can be reopened.
+
 You keep the copyright in your contribution. The CLA lets FIM Labs distribute it as part of FIM One under the current license or under other licenses in the future, including open source and commercial licenses.
 
 ---
