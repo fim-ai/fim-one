@@ -161,6 +161,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 ### Fixed
 
+- **Your own model endpoint is retried when it is briefly unavailable.** A rate limit, server error, timeout or failed connection from a user-supplied endpoint ended the turn at once; it now goes through the same retry and fallback handling as other models.
 - Search treats `%` and `_` as literal characters.
 - A late Stripe `customer.subscription.updated` event no longer reactivates a subscription that is already canceled. If that event carries a new plan, the plan still updates.
 - Localized docs pages no longer include translator placeholder comments that broke the Mintlify docs build.

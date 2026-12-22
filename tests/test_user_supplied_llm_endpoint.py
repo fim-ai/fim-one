@@ -25,7 +25,9 @@ import httpx
 import pytest
 
 from fim_one.core.model import openai_compatible as oc
+from fim_one.core.model.fallback import is_availability_error as _is_availability_error
 from fim_one.core.model.openai_compatible import OpenAICompatibleLLM, UntrustedEndpointError
+from fim_one.core.model.retry import RetryConfig, is_retryable_error
 from fim_one.core.model.types import ChatMessage
 from fim_one.web import deps
 from fim_one.web.deps import InlineModelConfigError, check_inline_model_config, get_llm_from_config
@@ -408,8 +410,6 @@ def public_name(monkeypatch: pytest.MonkeyPatch) -> str:
 
 async def _call(base_url: str, *, model: str = "m", stream: bool = False) -> str:
     """One real call (real SDKs, real sockets); the text that came back or the error."""
-    from fim_one.core.model.retry import RetryConfig
-
     llm = get_llm_from_config({"model_name": model, "base_url": base_url, "api_key": _USER_KEY})
     assert llm is not None
     llm._retry_config = RetryConfig(max_retries=0)
@@ -421,6 +421,23 @@ async def _call(base_url: str, *, model: str = "m", stream: bool = False) -> str
     except Exception as exc:
         return f"ERROR {type(exc).__name__}: {exc} | {exc.__cause__!r} | {exc.__context__!r}"
     return str(result.message.content)
+
+
+async def _failure(base_url: str, *, stream: bool = False) -> Exception:
+    """One call allowing a single retry; the error that reached the caller."""
+    llm = get_llm_from_config({"model_name": "m", "base_url": base_url, "api_key": _USER_KEY})
+    assert llm is not None
+    llm._retry_config = RetryConfig(max_retries=1, base_delay=0)
+    messages = [ChatMessage(role="user", content="hi")]
+    try:
+        if stream:
+            async for _ in llm.stream_chat(messages):
+                pass
+        else:
+            await llm.chat(messages)
+    except Exception as exc:
+        return exc
+    raise AssertionError("the call did not fail")
 
 
 class TestConnectTimeChecks:
@@ -481,6 +498,45 @@ class TestConnectTimeChecks:
         assert str(status) in out
         assert _BODY_MARKER not in out
         assert _USER_KEY not in out
+
+
+class TestEndpointFailuresReachRetryAndFallback:
+    """The wrapped error still says whether another attempt can help."""
+
+    @pytest.mark.parametrize("stream", [False, True])
+    @pytest.mark.parametrize(("status", "attempts"), [(429, 2), (503, 2), (400, 1), (401, 1)])
+    async def test_only_transient_statuses_are_retried(
+        self,
+        endpoint: int,
+        status: int,
+        attempts: int,
+        stream: bool,
+        fresh_untrusted_client: None,
+        public_name: str,
+    ) -> None:
+        _Endpoint.fail_with = status
+        error = await _failure(f"http://{public_name}:{endpoint}/v1", stream=stream)
+        assert getattr(error, "status_code", None) == status
+        assert len(_Endpoint.requests) == attempts
+        assert _is_availability_error(error) is (status in (429, 503))
+        assert error.__cause__ is None and error.__context__ is None
+
+    async def test_an_unreachable_endpoint_is_transient(
+        self, fresh_untrusted_client: None, public_name: str
+    ) -> None:
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            closed_port = sock.getsockname()[1]
+        error = await _failure(f"http://{public_name}:{closed_port}/v1")
+        assert is_retryable_error(error)
+        assert _is_availability_error(error)
+
+    async def test_a_refused_address_is_not_transient(
+        self, endpoint: int, fresh_untrusted_client: None
+    ) -> None:
+        error = await _failure(f"http://127.0.0.1:{endpoint}/v1")
+        assert not is_retryable_error(error)
+        assert not _is_availability_error(error)
 
 
 class TestAgentApiRefusesBadEndpoints:
