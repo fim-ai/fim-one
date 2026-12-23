@@ -1,30 +1,30 @@
 ---
-title: "Xinchuang- (信创-)Datenbanken"
+title: "Xinchuang-(信创-)Datenbanken"
 icon: "database"
-description: "Verbinden Sie FIM One mit chinesischen Datenbanken: KingbaseES, DM8 und HighGo."
+description: "Verbinden Sie FIM One mit chinesischen Inlandsdatenbanken: KingbaseES, DM8 und HighGo."
 ---
 
-Der Database Connector von FIM One wird mit fünf Treibern ausgeliefert: PostgreSQL, MySQL,
+Der Datenbank-Connector von FIM One umfasst fünf Treiber: PostgreSQL, MySQL,
 KingbaseES, HighGo und DM8. KingbaseES und HighGo verwenden das PostgreSQL-
-Drahtprotokoll, sodass zwei der drei unterstützten Xinchuang- (信创 – im Inland
-produzierte Software) Datenbanken ohne zusätzliche Anpassungen funktionieren;
-nur DM8 (达梦) benötigt einen Herstellertreiber.
+Drahtprotokoll. Daher funktionieren zwei der drei unterstützten Xinchuang-
+Datenbanken (信创 – im Inland entwickelte Software) ohne zusätzlichen
+Verbindungscode; nur DM8 (达梦) benötigt einen Herstellertreiber.
 
-Dieser Leitfaden beschreibt die Verbindung mit den einzelnen Datenbanken.
+Dieser Leitfaden führt Sie durch die Verbindung mit den einzelnen Datenbanken.
 
 <Info>
   Suchen Sie nach Informationen zur Treiberarchitektur? Siehe
   [`src/fim_one/core/tool/connector/database/drivers/`](https://github.com/fim-ai/fim-one/tree/master/src/fim_one/core/tool/connector/database/drivers).
-  Das Hinzufügen eines weiteren Treibers umfasst etwa 60 Zeilen, wenn das Drahtprotokoll mit PostgreSQL kompatibel ist.
+  Das Hinzufügen eines weiteren Treibers umfasst etwa 60 Zeilen, wenn das Drahtprotokoll mit Postgres kompatibel ist.
 </Info>
 
 ## Support-Matrix
 
-| Datenbank   | Anbieter               | Protokoll                    | Treiberpaket                      | Status                         |
-|-------------|-------------------------|------------------------------|-----------------------------------|--------------------------------|
-| KingbaseES  | 人大金仓 / Kingbase      | PostgreSQL-Wire-Protokoll    | `asyncpg` (enthalten in `[postgres]`) | Für den Produktionseinsatz bereit |
-| HighGo      | 瀚高 / HighGo            | PostgreSQL-Wire-Protokoll    | `asyncpg` (enthalten in `[postgres]`) | Für den Produktionseinsatz bereit |
-| DM8         | 达梦 / DaMeng            | Natives DM-Protokoll         | `dmPython` (Hersteller-Wheel)    | Für den Produktionseinsatz bereit |
+| Datenbank      | Anbieter              | Protokoll                | Treiberpaket                     | Status              |
+|----------------|------------------------|--------------------------|----------------------------------|---------------------|
+| KingbaseES     | 人大金仓 / Kingbase     | PostgreSQL-Wire-Protokoll | `asyncpg` (in `[postgres]` enthalten) | Produktionsbereit |
+| HighGo         | 瀚高 / HighGo          | PostgreSQL-Wire-Protokoll | `asyncpg` (in `[postgres]` enthalten) | Produktionsbereit |
+| DM8            | 达梦 / DaMeng           | Natives DM-Protokoll     | `dmPython` (Hersteller-Wheel)    | Produktionsbereit |
 
 ## 1. KingbaseES (人大金仓)
 
@@ -92,9 +92,9 @@ uv run python scripts/test_xinchuang_dbs.py \
 
 ## 3. DM8 (达梦)
 
-DM8 ist **nicht mit PostgreSQL kompatibel** – es verfügt über ein eigenes Drahtprotokoll
-und eigene Katalogansichten (`ALL_TABLES`, `ALL_TAB_COLUMNS`, ...). FIM One liefert einen dedizierten
-`DM8Driver`, der den offiziellen Python-Client kapselt.
+DM8 ist **nicht** mit PostgreSQL kompatibel – es verwendet ein eigenes Wire-Protokoll
+und eigene Katalogansichten (`ALL_TABLES`, `ALL_TAB_COLUMNS`, ...). FIM One enthält einen dedizierten `DM8Driver`, der den
+offiziellen Python-Client kapselt.
 
 ### Voraussetzung: `dmPython` installieren
 
@@ -166,4 +166,4 @@ Meta-Tool mit den Unterbefehlen `list_tables` / `discover` / `query` zusammengef
 
 - [Datenbankkonfiguration](/configuration/database) — Backend-Speicher für FIM One selbst
 - [Umgebungsvariablen](/configuration/environment-variables) — `DATABASE_TOOL_MODE`, `CREDENTIAL_ENCRYPTION_KEY`
-- [Roadmap](/roadmap) — geplante Arbeiten; weitere Datenbanktreiber sind nicht vorgesehen
+- [Roadmap](/roadmap) — geplante Arbeiten; keine weiteren Datenbanktreiber sind dafür vorgesehen

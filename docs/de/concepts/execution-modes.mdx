@@ -6,18 +6,18 @@ description: "Standalone, Copilot und Hub — drei Möglichkeiten zur Bereitstel
 
 ## Drei Modi
 
-FIM One arbeitet in drei Modi, die davon abhängen, wie der Agent bereitgestellt und genutzt wird:
+FIM One arbeitet in drei Modi, die davon abhängen, wie der Agent bereitgestellt und verwendet wird:
 
 | Modus | Beschreibung | Bereitstellung | Beispiel |
 |------|-----------|----------|---------|
 | **Standalone** | Universeller KI-Assistent | Portal | Chat, Suche, Codeausführung, Fragen und Antworten zur Wissensdatenbank |
-| **Copilot** | In ein Hostsystem eingebettete KI | Heute über API; Einbettung als iframe / Widget ist geplant | „Finance Copilot“, eingebettet in die Weboberfläche eines ERP-Systems |
-| **Hub** | Zentrale systemübergreifende Orchestrierung | Portal / API | Der Agent fragt das ERP ab, prüft OA-Genehmigungen und sendet Benachrichtigungen über Lark |
+| **Copilot** | In ein Hostsystem eingebettete KI | Embed-Skript (iframe) mit einem Embed-Key oder über die API | „Finance Copilot“, eingebettet in die Weboberfläche eines ERP-Systems |
+| **Hub** | Zentrale systemübergreifende Orchestrierung | Portal / API | Der Agent fragt das ERP ab, prüft OA-Genehmigungen und benachrichtigt über Lark |
 
-Die Entwicklung ist naheliegend: Zunächst wird der Agent als Standalone-Lösung eingesetzt, anschließend als Copilot in ein Hostsystem eingebettet und danach ein Hub für die systemübergreifende Orchestrierung eingerichtet. Der Copilot läuft weiterhin eingebettet; der Hub ergänzt eine zentrale Orchestrierungsebene.
+Die Entwicklung ist naheliegend: zunächst Standalone verwenden, anschließend als Copilot in ein Hostsystem einbetten und dann einen Hub für die systemübergreifende Orchestrierung einrichten. Der Copilot läuft weiterhin eingebettet; der Hub ergänzt eine zentrale Orchestrierungsebene.
 
 <Note>
-FIM One bietet derzeit noch kein einbettbares iframe oder Widget an. Heute wird ein Copilot erstellt, indem das Hostsystem die API über seine eigene Benutzeroberfläche aufruft; eine direkte Einbettung ist geplant.
+Ein Copilot kann auf zwei Arten erstellt werden. Beim Embed-Skript erstellt ein Organisationsadministrator einen Embed-Key (Einstellungen → Organisationen → Embed Keys) für die gemeinsam genutzten Agenten der Organisation und die Websites, die sie per Frame einbinden dürfen. Das Backend des Hostsystems tauscht das Key-Secret für jeden angemeldeten Benutzer gegen ein 15-minütiges Token aus (`POST /api/embed/token`), und die Hostseite lädt `/embed/fim-embed-v1.js`. Alternativ ruft die eigene Benutzeroberfläche des Hostsystems die API auf.
 </Note>
 
 ## Modusdetails
@@ -35,7 +35,7 @@ Kein externer Systemzugriff erforderlich. Nützlich für allgemeine Analysen, Re
 
 ### Copilot (eingebettet)
 
-Bette FIM One in die Weboberfläche eines Hostsystems ein, indem die Hostseite heute die API aufruft. Der Agent arbeitet direkt in der vertrauten Benutzeroberfläche der Nutzer – ohne erforderlichen Kontextwechsel. Der Copilot-Modus kann mehrere Connectoren verwenden (z. B. die Datenbank des Hostsystems und einen Benachrichtigungsdienst).
+Binden Sie FIM One in die Weboberfläche eines Hostsystems ein, indem die Hostseite heute die API aufruft. Der Agent arbeitet direkt in der vertrauten Benutzeroberfläche mit den Benutzern zusammen – ohne dass ein Kontextwechsel erforderlich ist. Der Copilot-Modus kann mehrere Connectoren verwenden (z. B. die Datenbank des Hostsystems und einen Benachrichtigungsdienst).
 
 ```mermaid
 flowchart LR
@@ -49,10 +49,10 @@ flowchart LR
 
 Beispiele:
 - **Finance Copilot**: Über einen DB-Connector mit Kingdee (金蝶) verbunden → Finanzberichte abfragen und Analyseberichte erstellen
-- **Contract Copilot**: Über einen API-Connector mit einem Vertragsmanagementsystem verbunden → Verträge durchsuchen, Klauseln extrahieren und Risiken bewerten
+- **Contract Copilot**: Über einen API-Connector mit einem Vertragsverwaltungssystem verbunden → Verträge durchsuchen, Klauseln extrahieren und Risiken bewerten
 - **HR Copilot**: Über einen API-Connector mit einem HR-System verbunden → Mitarbeiterinformationen abfragen und Statistiken erstellen
 
-Der Agent verwendet dieselbe ReAct/DAG-Engine wie der Standalone-Modus, hat jetzt jedoch über den Connector Zugriff auf echte Geschäftsdaten.
+Der Agent verwendet dieselbe ReAct/DAG-Engine wie der Standalone-Modus, hat nun jedoch über den Connector Zugriff auf reale Geschäftsdaten.
 
 ### Hub (zentrale Orchestrierung)
 
@@ -79,20 +79,20 @@ Jeder Konnektor ist eine unabhängige Brücke. Das Hinzufügen oder Entfernen ei
 
 | Bereitstellung | Beschreibung | Typischer Modus |
 |----------|-------------|-------------|
-| **Portal (Web UI)** | Integrierte Next.js-Oberfläche | Standalone, Hub |
+| **Portal (Web-UI)** | Integrierte Next.js-Oberfläche | Eigenständig, Hub |
 | **API (headless)** | HTTP/SSE-Endpunkte (`POST /api/react`, `/api/dag`, `/api/auto`) | Hub (programmatischer Zugriff), Copilot |
-| **iframe / Embed** | In Host-Systemseiten eingebettet (geplant, noch nicht ausgeliefert) | Copilot |
+| **Embed-Skript** | In Seiten des Hostsystems injiziert | Copilot |
 
-Bereitstellung und Modus sind miteinander verbunden, aber nicht fest gekoppelt: Du kannst über die API auf einen Hub zugreifen oder einen eigenständigen Agent über das Portal verwenden. Das typische Muster ist jedoch das Portal für Hub und die API für Copilot.
+Bereitstellung und Modus hängen zusammen, sind aber nicht fest miteinander verknüpft: Sie können über die API auf einen Hub zugreifen oder einen eigenständigen Agenten über das Portal verwenden. Das typische Muster ist jedoch das Portal für den Hub und die API für Copilot.
 
 ## Ausführungs-Engines (interne Implementierung)
 
 Unter der Haube stellt FIM One zwei Ausführungs-Engines bereit:
 
 | Engine | Am besten geeignet für | Funktionsweise |
-|--------|----------|-------------|
+|--------|-------------------------|----------------|
 | **ReAct** | Einzelne komplexe Abfragen | Schleife aus Reason → Act → Observe mit Tools |
-| **DAG Planning** | Parallele Aufgaben in mehreren Schritten | Der LLM generiert einen Abhängigkeitsgraphen, unabhängige Schritte werden gleichzeitig ausgeführt |
+| **DAG Planning** | Parallele Aufgaben mit mehreren Schritten | Der LLM generiert einen Abhängigkeitsgraphen, unabhängige Schritte werden gleichzeitig ausgeführt |
 
 ```mermaid
 flowchart TD
@@ -105,7 +105,7 @@ flowchart TD
   step_3 --> ReAct3["ReAct Agent"] --> Tools3["Tools"]
 ```
 
-ReAct ist die atomare Einheit, DAG die Orchestrierungsebene. Beide Engines funktionieren in allen drei Modi (Standalone, Copilot, Hub). Im Hub-Modus kann ein einzelner DAG-Schritt Konnektoren zu verschiedenen Systemen aufrufen.
+ReAct ist die atomare Einheit; DAG ist die Orchestrierungsebene. Beide Engines funktionieren in allen drei Modi (Standalone, Copilot, Hub). Im Hub-Modus kann ein einzelner DAG-Schritt Connectoren für verschiedene Systeme aufrufen.
 
 Neue Agents und normale Chats werden standardmäßig mit ReAct ausgeführt. DAG kann pro Agent oder pro Nachricht ausgewählt werden, und Auto lässt ein schnelles Modell für jede Anfrage zwischen den beiden Optionen wählen.
 
@@ -115,19 +115,19 @@ FIM One bietet zwei sich ergänzende Paradigmen für die Erledigung von Aufgaben
 
 | Paradigma | Orchestrierung | Am besten geeignet für |
 |----------|--------------|----------|
-| **Agent (Chat)** | Das LLM entscheidet dynamisch über den nächsten Schritt (ReAct oder DAG) | Explorative Aufgaben, Konversationen, flexibles Schlussfolgern |
-| **Workflow** | Fester, zur Entwurfszeit definierter DAG (visueller Editor, 9 Knotentypen) | Genehmigungsketten, geplante Ausführungen, mehrstufige Automatisierungen |
+| **Agent (Chat)** | Das LLM entscheidet dynamisch über den nächsten Schritt (ReAct oder DAG) | Explorative Aufgaben, Unterhaltungen, flexibles Schlussfolgern |
+| **Workflow** | Fester DAG, der zur Entwurfszeit definiert wird (visueller Editor, 15 Knotentypen) | Genehmigungsketten, geplante Ausführungen, mehrstufige Automatisierungen |
 
-**Agents** sind besonders geeignet, wenn die Aufgabe offen formuliert ist – „Analysiere die Daten dieses Quartals und empfehle Maßnahmen.“ Das LLM plant und passt sich laufend an.
+**Agents** sind besonders geeignet, wenn die Aufgabe offen formuliert ist – etwa „Analysiere die Daten dieses Quartals und empfehle Maßnahmen.“ Das LLM plant und passt sich während der Ausführung an.
 
-**Workflows** sind besonders geeignet, wenn der Prozess bekannt und wiederholbar ist – „Rufe jeden Montag Rechnungen aus dem ERP ab, führe Compliance-Prüfungen durch und leite Ausnahmen an eine prüfende Person weiter.“ Im visuellen Editor können Sie Knoten (Start, Ende, LLM, Bedingungsverzweigung, Agent, Wissensabruf, Connector, MCP, menschlicher Eingriff) zu einem festen DAG verbinden.
+**Workflows** sind besonders geeignet, wenn der Prozess bekannt und wiederholbar ist – etwa „Rufe jeden Montag Rechnungen aus dem ERP ab, führe Compliance-Prüfungen durch und leite Ausnahmen an eine prüfende Person weiter.“ Mit dem visuellen Editor können Sie Knoten (Start, End, LLM, Condition Branch, Agent, Knowledge Retrieval, Connector, MCP, Human Intervention, HTTP Request, Batch, Loop, Intent, Variable Aggregator, Text) zu einem festen DAG verbinden.
 
-**Ausführungen, Genehmigungen und Eingaben.** Eine Ausführung gehört der Person, die sie gestartet hat (bei einem Trigger-Schlüssel oder einem Zeitplan dem Eigentümer des Workflows), und hängt nicht von dem Browser-Tab ab, über den sie gestartet wurde: Schließen Sie den Tab, läuft sie weiter; öffnen Sie den Workflow oder dessen Ausführungsverlauf erneut, um den aktuellen Stand zu sehen. Eine Ausführung, die einen Schritt zur menschlichen Intervention oder einen Connector-Schritt erreicht, dessen Aktion eine Bestätigung erfordert, wird als *wartend* (verschlüsselt) gespeichert und benötigt während des Wartens keine Serverressourcen. Wer entscheiden darf (die zugewiesene Person eines Genehmigungsschritts, andernfalls die Person, der die Ausführung gehört), findet die Anfrage unter Workflows → Genehmigungen und kann sie dort genehmigen oder ablehnen. Die Ausführung wird anschließend nach dem Schritt fortgesetzt oder schlägt an diesem Schritt fehl, wenn die Anfrage abgelehnt wird oder die Zeit abläuft – auch dann, wenn der Server zwischenzeitlich neu gestartet wurde. Vor der Fortsetzung wird die Ausführung wie eine neue Ausführung geprüft (Konten, Kontingent, Tarif), und sie belegt einen Slot für gleichzeitig laufende Ausführungen. Was eine bestätigte Connector-Aktion sendet, entspricht exakt dem, was in der Anfrage angezeigt wurde. Der Startschritt listet die Eingaben des Workflows mit einem Typ (Text, Zahl, Boolean, JSON, Liste) sowie der Information auf, ob sie erforderlich sind. Wenn der Schalter „Eingaben vor dem Start einer Ausführung prüfen“ aktiviert ist, wird eine Ausführung, deren Eingaben nicht passen, abgelehnt, bevor ein Schritt ausgeführt wird; die Fehlermeldung nennt die betreffende Eingabe. Eine erforderliche Eingabe muss angegeben werden (oder einen Standardwert haben); eine optionale Eingabe, die leer bleibt, wird nicht an die Schritte übergeben – ausgenommen eine Texteingabe, bei der leerer Text selbst ein Wert ist. Eine Ausführung, die beim Anhalten des Servers aktiv war, wird als fehlgeschlagen geschlossen und kann erneut gestartet werden.
+**Ausführungen, Genehmigungen und Eingaben.** Eine Ausführung gehört der Person, die sie gestartet hat (bei einem Trigger-Schlüssel oder Zeitplan dem Besitzer des Workflows), und hängt nicht vom Browser-Tab ab, über den sie gestartet wurde: Schließen Sie den Tab, wird sie fortgesetzt; öffnen Sie den Workflow oder den Ausführungsverlauf erneut, um zu sehen, an welcher Stelle sie sich befindet. Eine Ausführung, die einen Schritt „Human Intervention“ oder einen Connector-Schritt erreicht, dessen Aktion eine Bestätigung erfordert, wird als *wartend* (verschlüsselt) gespeichert und verbraucht während des Wartens keine Serverressourcen. Wer die Entscheidung treffen darf (die zugewiesene Person eines Genehmigungsschritts, andernfalls die Person, der die Ausführung gehört), findet die Anfrage unter Workflows → Approvals und kann sie dort genehmigen oder ablehnen. Danach wird die Ausführung nach dem Schritt fortgesetzt oder schlägt an diesem Schritt fehl, wenn die Anfrage abgelehnt wird oder abläuft – auch wenn der Server zwischenzeitlich neu gestartet wurde. Vor der Fortsetzung wird die Ausführung wie eine neue Ausführung geprüft (Konten, Kontingent, Tarif), und sie belegt einen Slot für gleichzeitige Ausführungen. Was eine bestätigte Connector-Aktion sendet, entspricht exakt dem Inhalt der Anfrage. Der Start-Schritt listet die Eingaben des Workflows mit einem Typ (Text, Number, Boolean, JSON, List) und gibt an, ob jede Eingabe erforderlich ist. Wenn der Schalter „Check inputs before a run starts“ aktiviert ist, wird eine Ausführung, deren Eingaben nicht passen, abgelehnt, bevor irgendein Schritt ausgeführt wird; die Fehlermeldung nennt dabei die betreffende Eingabe. Eine erforderliche Eingabe muss angegeben werden (oder einen Standardwert haben). Eine optionale Eingabe, die leer bleibt, wird nicht an die Schritte übergeben – außer bei einer Text-Eingabe, für die ein leerer Text selbst ein Wert ist. Eine Ausführung, die beim Anhalten des Servers gerade lief, wird als fehlgeschlagen beendet und kann erneut gestartet werden.
 
-Workflows sind ein optionales Modul und standardmäßig deaktiviert. Ein Administrator aktiviert es unter Admin → Einstellungen → Module. Bis dahin sind die Workflows-Seite, die zugehörigen APIs und Trigger nicht verfügbar.
+Workflows sind ein optionales Modul und standardmäßig deaktiviert. Ein Administrator aktiviert es unter Admin → Settings → Modules. Bis dahin sind die Workflows-Seite, ihre APIs und Trigger nicht verfügbar.
 
-Die beiden Paradigmen lassen sich in beide Richtungen miteinander kombinieren. Ein Workflow kann jeden Schritt, der innerhalb einer ansonsten festen Pipeline flexibles Schlussfolgern erfordert, an einen Agent übergeben. Ein Agent kann während einer Unterhaltung über das Tool `run_workflow` einen Workflow ausführen. Dieses Tool wird für aktive Workflows angeboten, die keinen Schritt zur menschlichen Intervention enthalten, dessen Eigentümer der Benutzer ist oder für den er sich angemeldet hat. Die Ausführung verwendet die Anmeldedaten und das Token-Kontingent des chatteneden Benutzers.
+Die beiden Paradigmen lassen sich in beide Richtungen kombinieren. Ein Workflow kann in jedem Schritt, der innerhalb einer ansonsten festen Pipeline flexibles Schlussfolgern erfordert, einen Agent aufrufen. Ein Agent kann während einer Unterhaltung über das Tool `run_workflow` einen Workflow ausführen. Dieses Tool wird für aktive Workflows angeboten, die keinen Human-Intervention-Schritt enthalten, dessen Besitzer oder Abonnent der Benutzer ist; die Ausführung verwendet die Zugangsdaten und das Token-Kontingent des chattenden Benutzers.
 
 <Tip>
-**Wann welches Paradigma wählen:** Wenn Sie feststellen, dass Sie für einen Agent sehr spezifische, schrittweise Anweisungen verfassen, gehört dieser Prozess wahrscheinlich in einen Workflow. Wenn die Aufgabe Urteilsvermögen, Exploration oder die Anpassung an unerwartete Daten erfordert, sollten Sie sie als Agent beibehalten.
+**Wann welches Paradigma wählen:** Wenn Sie sehr genaue, schrittweise Anweisungen für einen Agent formulieren, gehört dieser Prozess wahrscheinlich in einen Workflow. Wenn die Aufgabe Beurteilung, Exploration oder eine Anpassung an unerwartete Daten erfordert, sollten Sie sie als Agent beibehalten.
 </Tip>

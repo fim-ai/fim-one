@@ -14,19 +14,19 @@ FIM One 自动处理上传的文档，以便 AI 智能体能够理解其内容�
 
 ## 格式支持矩阵
 
-每种文档格式都有专用的处理流水线。模型是否支持视觉会影响处理行为。
+每种文档格式都有专用的处理流水线。具体行为取决于模型是否支持视觉能力。
 
 | 格式 | 文本提取 | 视觉模式（`supports_vision=ON`） | 回退模式（`supports_vision=OFF`） |
 |--------|----------------|--------------------------------------|-----------------------------------|
-| **PDF** | pdfplumber（逐页提取文本） | 智能处理：文本丰富的页面提取文本和嵌入图片（节省Token）；扫描页面或仅包含图片的页面则通过 PyMuPDF 渲染为整页 PNG | 仅提取文本；智能体通过 `read_uploaded_file` 工具读取 |
-| **DOCX / DOC** | markitdown（转换为 Markdown） | 通过 python-docx 提取嵌入图片，并使用 `[图 N]` 位置标记 | 仅提取文本；图片会丢失 |
-| **PPTX / PPT** | markitdown（提取每张幻灯片中的文本） | 通过 python-pptx 提取嵌入图片，并使用 `[图 N]` 标记和幻灯片分隔符 | 仅提取文本；幻灯片视觉内容会丢失 |
-| **XLSX / XLS** | markitdown（保留表格结构） | 与文本模式相同（表格无法从视觉模式中受益） | 相同 |
-| **图片**（JPG、PNG、GIF、WebP） | 不适用 | 以 `image_url` 视觉内容块的形式发送 | 标注为 `[附加图片（纯文本模型，不显示）：文件名（file_id：...）]`——模型知道图片存在，但无法查看其内容 |
-| **文本文件**（TXT、MD、PY、JS、HTML、CSV、JSON） | 直接读取或解析 | 不适用（文本就是文本） | 相同 |
+| **PDF** | pdfplumber（逐页提取文本） | 智能处理：文本丰富的页面提取文本和嵌入图片（节省 token）；扫描页面或仅包含图片的页面通过 PyMuPDF 渲染为整页 PNG | 仅提取文本；智能体通过 `read_uploaded_file` 工具读取 |
+| **DOCX / DOC** | markitdown（转换为 Markdown） | 通过 python-docx 提取嵌入图片，并使用 `[Figure N]` 位置标记 | 仅提取文本；图片会丢失 |
+| **PPTX / PPT** | markitdown（提取每张幻灯片中的文本） | 通过 python-pptx 提取嵌入图片，使用 `[Figure N]` 标记，并添加幻灯片分隔符 | 仅提取文本；幻灯片视觉内容会丢失 |
+| **XLSX / XLS** | markitdown（保留表格结构） | 与文本模式相同（表格无法从视觉能力中受益） | 相同 |
+| **图片**（JPG、PNG、GIF、WebP） | N/A | 作为 `image_url` 视觉内容块发送 | 标注为 `[已附加图片（纯文本模型，不显示）：filename（file_id：...）]`——模型知道图片存在，但无法查看其内容 |
+| **文本文件**（TXT、MD、PY、JS、HTML、CSV、JSON） | 直接读取／解析 | N/A（文本就是文本） | 相同 |
 
 <Tip>
-**如需最大程度保留视觉效果**，请在上传前将 DOCX 或 PPTX 文件导出为 PDF。PDF 视觉模式会渲染完整的页面布局，将文本、图片、图表和格式统一呈现在一张图片中。
+**为了获得最高的视觉保真度**，请先将 DOCX 或 PPTX 文件导出为 PDF，再上传。PDF 视觉模式会渲染完整的页面布局——文本、图片、图表和格式都会包含在同一张图片中。
 </Tip>
 
 ## 工作原理
@@ -79,7 +79,7 @@ DOCUMENT_PROCESSING_MODE=text
 
 ### 3. 单请求参数
 
-在聊天 API 中传递 `doc_mode` 参数，以控制单个请求的处理：
+在聊天 API 中传递 `doc_mode` 参数，以控制单个请求的处理方式：
 
 ```json
 {
@@ -90,7 +90,7 @@ DOCUMENT_PROCESSING_MODE=text
 ```
 
 <Note>
-`auto` 模式（默认）会在模型具有supports_vision=true **且** 文档属于适合视觉处理的类型时使用视觉处理。这是大多数部署场景的推荐设置。
+`auto` 模式（默认）会在模型具有 `supports_vision=true` 且文档类型适合进行视觉处理时使用视觉能力。这是大多数部署场景推荐的设置。
 </Note>
 
 ## 环境变量
@@ -177,13 +177,13 @@ LibreOffice 可以生成 DOCX 和 PPTX 文件的像素完美页面渲染，但�
 
 ## 最佳实践
 
-### 面向管理员
+### 管理员
 
-- **选择性启用视觉能力。** 仅在确实支持图像输入的模型上启用 `supports_vision`。配置错误会在回退重试循环中浪费 Token。
+- **有选择地启用视觉能力。** 仅在确实支持图像输入的模型上启用 `supports_vision`。配置错误会在备用重试周期中浪费 token。
 - **从 `auto` 模式开始。** 默认行为适用于大多数部署——在有益且可用时使用视觉能力。
-- **监控 Token 使用量。** 启用视觉能力后，关注 Token 消耗仪表板。如果成本意外激增，请调整 `DOCUMENT_VISION_MAX_PAGES` 或 `DOCUMENT_VISION_DPI`。
+- **监控 token 使用量。** 启用视觉能力后，请关注 token 消耗仪表板。如果成本意外激增，请调整 `DOCUMENT_VISION_MAX_PAGES` 或 `DOCUMENT_VISION_DPI`。
 
-- **使用预构建的沙箱镜像。** `Dockerfile.sandbox` 包含针对文档执行 AI 代码所需的常见数据科学软件包（pdfplumber、Pillow、pandas 等）。通过 `docker compose` 构建，或手动运行 `docker build -f Dockerfile.sandbox -t fim-sandbox:python .`，以确保代码执行能够在 `--network=none` 容器中正常工作。
+- **使用预构建的沙箱镜像。** `Dockerfile.sandbox` 包含针对文档执行 AI 代码所需的常用数据科学包（pdfplumber、Pillow、pandas 等）。通过 `docker compose` 构建，或手动运行 `docker build -f Dockerfile.sandbox -t fim-sandbox:python .`，以确保代码执行能够在 `--network=none` 容器中正常工作。
 
 ### 对于最终用户
 

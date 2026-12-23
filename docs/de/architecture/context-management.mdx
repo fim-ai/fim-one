@@ -14,19 +14,19 @@ Die eigentliche Herausforderung ist nicht „in das Fenster passen". Sie lautet:
 
 FIM One löst dies mit einer fünfschichtigen Defense-in-Depth-Architektur. Jede Schicht adressiert eine andere Größenordnung des Problems, und sie komponieren sich sauber – keine einzelne Schicht muss perfekt sein, weil die nächste das fängt, was sie verpasst.
 
-## Die fünf Verteidigungsebenen
+## Fünf Verteidigungsebenen
 
-Kontextverwaltung ist kein einzelner Mechanismus. Sie ist ein Stack, in dem jede Ebene eine bestimmte Aufgabe auf einer bestimmten Granularität übernimmt:
+Kontextverwaltung ist kein einzelner Mechanismus. Sie ist ein Stack, bei dem jede Ebene eine bestimmte Aufgabe auf einer bestimmten Granularität übernimmt:
 
 | Ebene | Komponente | Aufgabe | Zeitpunkt |
 |-------|-----------|-------------|-------------|
-| **5** | Budget Configuration | Berechnet das verfügbare Eingabe-Token-Budget anhand der Modellspezifikationen | Beim Start / pro Anfrage |
+| **5** | Budget Configuration | Berechnet anhand der Modellspezifikationen das nutzbare Eingabe-Token-Budget | Beim Start / pro Anfrage |
 | **4** | DbMemory | Lädt den persistierten Verlauf und komprimiert ihn beim Laden | Einmal pro Anfrage |
 | **3** | ContextGuard | Erzwingt das Budget pro Iteration | Bei jeder ReAct-Iteration |
-| **2** | CompactUtils | Schätzung der Token-Anzahl, intelligente Kürzung und Komprimierung durch das LLM | Wird von den Ebenen 3 und 4 aufgerufen |
+| **2** | CompactUtils | Token-Schätzung, intelligente Kürzung und LLM-Komprimierung | Wird von den Ebenen 3 und 4 aufgerufen |
 | **1** | Memory Implementations | Abstrakte Schnittstelle und konkrete Strategien | Auf Framework-Ebene |
 
-Die Ebenen sind von unten nach oben nummeriert, da höhere Ebenen von niedrigeren abhängen. Ebene 5 legt das Budget fest. Ebene 4 führt die anfängliche Komprimierung beim Laden durch. Ebene 3 setzt das Budget bei jeder Iteration durch. Die Ebenen 2 und 1 stellen die Grundfunktionen bereit, die von den Ebenen 3 und 4 verwendet werden.
+Die Ebenen sind von unten nach oben nummeriert, da höhere Ebenen von niedrigeren abhängen. Ebene 5 legt das Budget fest. Ebene 4 führt die anfängliche Komprimierung beim Laden durch. Ebene 3 erzwingt das Budget bei jeder Iteration. Die Ebenen 2 und 1 stellen die von den Ebenen 3 und 4 verwendeten Grundfunktionen bereit.
 
 ```mermaid
 flowchart TD
@@ -45,100 +45,100 @@ flowchart TD
 
 ### Ebene 5 — Budgetkonfiguration
 
-Das Budget wird anhand von zwei Werten des verwendeten Modells berechnet:
+Das Budget wird aus zwei Werten des verwendeten Modells berechnet:
 
 ```
 usable_input_tokens = (context_size - max_output_tokens) × 0.92
 ```
 
-Mit den Standardwerten: `(128,000 - 64,000) × 0.92 = 58,880 tokens`. Die Marge von 8 % gleicht den Fehler der heuristischen Token-Schätzung aus, sodass die Kontextkomprimierung vor dem harten Limit des Anbieters ausgelöst wird.
+Mit den Standardwerten: `(128,000 - 64,000) × 0.92 = 58,880 tokens`. Die Marge von 8 % fängt die Fehler der heuristischen Token-Schätzung ab, sodass die Komprimierung vor dem harten Limit des Providers ausgelöst wird.
 
-Es wird keine feste Reserve für den System-Prompt abgezogen. Der System-Prompt (Anweisungen für den Agenten, Tool-Beschreibungen und Formatierungs-Overhead) ist in der Nachrichtenliste enthalten, deren Größe ContextGuard dynamisch schätzt. Eine zusätzliche feste Reserve würde ihn doppelt zählen und Budget verschwenden. Ein typischer System-Prompt verbraucht 3K–5K tokens; Agenten mit vielen Tools oder umfangreichen Anweisungen können mehr benötigen. ContextGuard berücksichtigt die tatsächliche Größe automatisch.
+Es wird keine statische Reserve für den System-Prompt abgezogen. Der System-Prompt (Anweisungen für den Agenten, Tool-Beschreibungen, Formatierungs-Overhead) ist in der Nachrichtenliste enthalten, deren Größe ContextGuard dynamisch schätzt — eine zusätzliche feste Reserve würde ihn doppelt berücksichtigen und Budget verschwenden. Ein typischer System-Prompt umfasst 3K–5K tokens; Agenten mit vielen Tools oder langen Anweisungen können mehr benötigen. ContextGuard berücksichtigt die tatsächliche Größe automatisch.
 
-Die Werte stammen aus den Modellen, die für eine Chat-Runde aufgelöst wurden: dem eigenen Modell des Agenten und dem schnellen Modell, sofern diese festgelegt sind, andernfalls aus der aktiven Modellgruppe und danach aus dem Systemstandard. Jedes aufgelöste Modell gibt seine eigene `context_size` und `max_output_tokens` an, sodass zwei Agenten mit unterschiedlichen Modellen in derselben Bereitstellung unterschiedliche Budgets erhalten.
+Die Werte stammen aus den Modellen, die für einen Chat-Turn aufgelöst wurden: dem eigenen Modell des Agenten und dem schnellen Modell, sofern der Agent diese festlegt, andernfalls der aktiven Modellgruppe und danach dem Systemstandard. Jedes aufgelöste Modell meldet seine eigene `context_size` und `max_output_tokens`. Dadurch erhalten zwei Agenten mit unterschiedlichen Modellen in derselben Bereitstellung unterschiedliche Budgets.
 
-Wenn für ein Modell keine Kontextgröße konfiguriert ist (das Feld in seiner Modellkonfiguration leer bleibt), greift für seine Rolle das Systembudget in folgender Prioritätsreihenfolge:
+Ein Modell ohne konfigurierte Kontextgröße (wenn das Feld in seiner Modellkonfiguration leer bleibt) verwendet als Fallback das Systembudget für seine Rolle, aufgelöst in dieser Prioritätsreihenfolge:
 
-1. **System-ModelConfig für die Rolle** — `context_size` und `max_output_tokens` des vom Administrator festgelegten Systemmodells `general` oder `fast`.
+1. **System ModelConfig für die Rolle** — `context_size` und `max_output_tokens` des vom Administrator festgelegten Systemmodells `general` oder `fast`.
 2. **Umgebungsvariablen** — `LLM_CONTEXT_SIZE` / `FAST_LLM_CONTEXT_SIZE` und `LLM_MAX_OUTPUT_TOKENS`.
 3. **Fest codierte Standardwerte** — 128K Kontext, 64K Ausgabe.
 
-Das Haupt-LLM und das schnelle LLM haben unabhängige Budgets. Welches davon gilt, hängt davon ab, wer die Nachrichtenliste liest:
+Das Haupt-LLM und das schnelle LLM haben unabhängige Budgets. Welches davon angewendet wird, hängt davon ab, wer die Nachrichtenliste liest:
 
-- **ReAct-Modus** sendet beiden Modellen dieselbe Nachrichtenliste: Das schnelle Modell entscheidet über Tool-Aufrufe, das Hauptmodell verfasst die endgültige Antwort (und das schnelle Modell springt ein, wenn das Hauptmodell nicht verfügbar ist). Das Budget der Liste wird anhand des **kleineren** der beiden Budgets berechnet, sodass jede Kombination von Kontextfenstern innerhalb beider Budgets bleibt. Wenn eine Anfrage aus einem rechtlichen, medizinischen oder ähnlichen Fachgebiet die Runde an das Reasoning-Modell eskaliert, ersetzt dessen Kontextfenster das des Hauptmodells im Vergleich.
+- **ReAct-Modus** sendet dieselbe Nachrichtenliste an beide Modelle: Das schnelle Modell entscheidet über Tool-Aufrufe, das Hauptmodell formuliert die endgültige Antwort (und das schnelle Modell übernimmt, wenn das Hauptmodell nicht verfügbar ist). Die Liste wird anhand des **kleineren** der beiden Budgets begrenzt, sodass jede Kombination von Kontextfenstern innerhalb beider Limits bleibt. Wenn eine rechtliche, medizinische oder ähnliche Domänenanfrage den Turn an das Reasoning-Modell eskaliert, ersetzt dessen Kontextfenster das des Hauptmodells im Vergleich.
 - **DAG-Modus** berechnet das Laden des Verlaufs und die Planung anhand des Hauptmodells. Jeder Schritt wird anhand des Modells budgetiert, das ihn ausführt (standardmäßig das allgemeine Modell oder das Modell, das der `model_hint` des Schritts auswählt).
 
-Beim Start protokolliert das Backend eine Warnung, wenn das Kontextfenster des Systemmodells `fast` kleiner ist als das Budget des allgemeinen Modells. Es kommt zu keinem Überlauf, aber Unterhaltungen werden früher komprimiert, als es beim alleinigen Einsatz des allgemeinen Modells erforderlich wäre.
+Beim Start protokolliert das Backend eine Warnung, wenn das Kontextfenster des Systemmodells `fast` kleiner ist als das Budget des allgemeinen Modells: Es läuft nichts über, aber Unterhaltungen werden früher komprimiert, als es beim alleinigen Einsatz des allgemeinen Modells erforderlich wäre.
 
-Es wird ein Mindestwert von 4.000 tokens erzwungen. Wenn fehlerhaft konfigurierte Werte zu einem kleineren Budget führen würden, begrenzt das System das Budget auf 4K, anstatt unbemerkt fehlschlagen. Eine Fehlkonfiguration wird vor der Anwendung dieses Mindestwerts behandelt: Wenn die Ausgabereserve so groß wie das gesamte Kontextfenster ist (etwa bei einem kleinen Modell, dessen maximale Ausgabeanzahl von tokens auf dem Standardwert von 64K belassen wurde), wird stattdessen die Hälfte des Kontextfensters reserviert. Lege die maximale Anzahl von tokens des Modells fest, um ein exaktes Budget zu erhalten.
+Es wird ein Mindestwert von 4.000 tokens erzwungen — würden falsch konfigurierte Werte ein kleineres Budget ergeben, begrenzt das System es auf 4K, statt den Fehler still zu ignorieren. Eine Fehlkonfiguration wird vor Anwendung dieses Mindestwerts behandelt: Wenn die Ausgabereserve so groß wie das Kontextfenster selbst ist (etwa bei einem kleinen Modell, dessen maximale Ausgabeanzahl bei den Standardwerten von 64K belassen wurde), wird stattdessen die Hälfte des Kontextfensters reserviert. Setzen Sie die maximalen Ausgabetokens des Modells, um ein exaktes Budget zu erhalten.
 
-### Layer 4 — DbMemory
+### Ebene 4 — DbMemory
 
-`DbMemory` ist die produktive Implementierung des Speichers. Sie lädt den persistent gespeicherten Gesprächsverlauf aus der Datenbank und kompaktiert ihn, damit er in das Token-Budget passt, bevor der Agent ihn erhält.
+`DbMemory` ist die produktive Speicherimplementierung. Sie lädt den gespeicherten Gesprächsverlauf aus der Datenbank und komprimiert ihn, damit er in das Token-Budget passt, bevor der Agent ihn erhält.
 
-Das Design ist **absichtlich schreibgeschützt**. Die Persistenz wird von `chat.py` übernommen — der API-Schicht, die den vollständigen Nachrichtenlebenszyklus verwaltet, einschließlich Metadaten, Nutzungs-Tracking und Bildanhängen. `DbMemory` speichert keine Gesprächsrunden: Die Methoden `add_message()` und `clear()` sind No-ops, und der einzige Schreibvorgang ist das Erstellen einer synthetischen `tool`-Ergebniszeile für einen Tool-Aufruf, der durch eine unterbrochene Runde verwaist ist. Diese Trennung verhindert doppelte Schreibvorgänge und bündelt die Persistenzlogik an einer einzigen Stelle.
+Das Design ist **bewusst schreibgeschützt**. Die Persistenz wird von `chat.py` übernommen — der API-Schicht, die den gesamten Nachrichtenlebenszyklus verwaltet (einschließlich Metadaten, Nutzungs-Tracking und Bildanhängen). `DbMemory` speichert keine Gesprächsrunden: Die Methoden `add_message()` und `clear()` sind No-ops, und der einzige Schreibvorgang ist eine synthetische `tool`-Ergebniszeile für einen Tool-Aufruf, der durch eine unterbrochene Runde verwaist ist. Diese Trennung verhindert doppelte Schreibvorgänge und bündelt die Persistenzlogik an einer Stelle.
 
-Beim Laden führt `DbMemory` folgende Schritte aus:
+Beim Laden führt `DbMemory` Folgendes aus:
 
-1. Fragt alle `user`-, `assistant`- und `tool`-Nachrichten der Unterhaltung ab, sortiert nach Erstellungszeitpunkt.
-2. Entfernt die abschließende User-Nachricht — die aktuelle Anfrage, die der Agent erneut anhängen wird.
-3. Stellt Bildanhänge wieder her: User-Nachrichten mit Bildern speichern Metadaten (`file_id`, `mime_type`) in der Datenbank, und `DbMemory` erstellt die Base64-Daten-URLs von der Festplatte neu, damit das LLM Bilder aus früheren Runden „sehen“ kann.
-4. Kompaktiert den Verlauf: Wenn ein `compact_llm` bereitgestellt wurde, wird `CompactUtils.llm_compact()` verwendet. Andernfalls greift die Implementierung auf `CompactUtils.smart_truncate()` zurück. Der gesamte gespeicherte Gesprächsverlauf dient hier als Eingabe. Dadurch überschreitet er häufig das Fenster des zusammenfassenden Modells; anschließend wird er in Teilen zusammengefasst (siehe [Chunked compaction input](#chunked-compaction-input)).
+1. Es fragt alle `user`-, `assistant`- und `tool`-Nachrichten der Unterhaltung ab, sortiert nach Erstellungszeitpunkt.
+2. Es entfernt die abschließende Benutzernachricht (die aktuelle Anfrage, die der Agent erneut anhängen wird).
+3. Es rekonstruiert Bildanhänge — Benutzernachrichten mit Bildern speichern Metadaten (`file_id`, `mime_type`) in der Datenbank, und `DbMemory` erstellt die Base64-Daten-URLs von der Festplatte neu, damit das LLM Bilder aus vorherigen Runden „sehen“ kann.
+4. Es komprimiert den Verlauf: Wenn ein `compact_llm` bereitgestellt wurde, wird `CompactUtils.llm_compact()` verwendet. Andernfalls wird auf `CompactUtils.smart_truncate()` zurückgegriffen. Der gesamte gespeicherte Gesprächsverlauf ist hier die Eingabe. Dadurch überschreitet er besonders häufig das Kontextfenster des zusammenfassenden Modells; anschließend wird er in Teilen zusammengefasst (siehe [Eingabe für die blockweise Komprimierung](#chunked-compaction-input)).
 
-Nach der Kompaktierung setzt `DbMemory` Tracking-Flags (`was_compacted`, `_original_count`, `_compacted_count`), die die SSE-Schicht verwendet, um ein `compact`-Ereignis an das Frontend zu senden.
+Nach der Komprimierung setzt `DbMemory` Tracking-Flags (`was_compacted`, `_original_count`, `_compacted_count`), die die SSE-Schicht verwendet, um ein `compact`-Ereignis an das Frontend zu senden.
 
 ### Ebene 3 — ContextGuard
 
-`ContextGuard` ist die Budgetbegrenzung pro Iteration. Es wird am Anfang jeder ReAct-Iteration aufgerufen — sowohl im eigenständigen ReAct-Modus als auch innerhalb des Agenten jedes DAG-Schritts. Dies ist die letzte Verteidigungslinie, bevor die Nachrichten die LLM API erreichen.
+`ContextGuard` ist der Budget-Überwacher für jede Iteration. Er wird am Anfang jeder ReAct-Iteration aufgerufen — sowohl im eigenständigen ReAct-Modus als auch innerhalb des Agenten jedes DAG-Schritts. Dies ist die letzte Verteidigungslinie, bevor die Nachrichten die LLM API erreichen.
 
-Die Durchsetzung erfolgt in drei Schritten:
+Die Überprüfung erfolgt in drei Schritten:
 
-1. **Übergroße einzelne Nachrichten kürzen.** Jede einzelne Nachricht, die mehr als 50K Zeichen umfasst, wird hart gekürzt und mit dem Suffix `[Truncated]` versehen. Dadurch werden außer Kontrolle geratene Tool-Ausgaben abgefangen — etwa ein Web-Scrape, das eine komplette Webseite zurückgibt, oder das Einlesen einer Datei, das einen großen Datensatz ausgibt.
+1. **Übergroße einzelne Nachrichten kürzen.** Jede einzelne Nachricht, die 50K Zeichen überschreitet, wird mit dem Suffix `[Truncated]` hart gekürzt. Dadurch werden ausufernde Tool-Ausgaben abgefangen — etwa ein Web-Scrape, der eine gesamte Webseite zurückgibt, oder ein Dateizugriff, der einen großen Datensatz ausgibt.
 
-2. **Gesamtzahl der Token schätzen.** Wenn die Gesamtheit innerhalb des Budgets liegt, wird sofort zurückgegeben. Die meisten Iterationen passieren diesen Schritt — Komprimierung ist die Ausnahme, nicht die Regel.
+2. **Gesamtzahl der Token schätzen.** Passt die Gesamtmenge in das Budget, wird sofort zurückgegeben. Die meisten Iterationen passieren diesen Schritt — Komprimierung ist die Ausnahme, nicht die Regel.
 
-3. **Bei Überschreitung des Budgets komprimieren.** Wenn ein `compact_llm` verfügbar ist, wird eine LLM-gestützte Komprimierung mit einem hinweisspezifischen Prompt verwendet. Andernfalls erfolgt ein Fallback auf `smart_truncate`.
+3. **Bei Überschreitung des Budgets komprimieren.** Wenn `compact_llm` verfügbar ist, wird eine LLM-gestützte Komprimierung mit einem hinweisspezifischen Prompt verwendet. Andernfalls erfolgt ein Fallback auf `smart_truncate`.
 
-Das **Hinweissystem** macht ContextGuard kontextbezogen statt zu einer Lösung nach dem Prinzip „one size fits all“. Unterschiedliche Situationen erfordern unterschiedliche Komprimierungsstrategien:
+Das **Hinweissystem** macht `ContextGuard` kontextabhängig statt zu einer Lösung nach dem Einheitsprinzip. Unterschiedliche Situationen erfordern unterschiedliche Komprimierungsstrategien:
 
 | Hinweis | Verwendet von | Bewahrt | Verwirft |
 |------|---------|-----------|-------|
-| `react_iteration` | ReAct-Agentenschleife | Aktuelle Schlussfolgerungskette, aktuelles Ziel, kritische Daten | Alte redundante Schritte, fehlgeschlagene Wiederholungsversuche, ausführliche Tool-Ausgaben |
-| `planner_input` | Angereicherte DAG-Abfrage | Entwicklung der Benutzerabsicht, wichtige Entscheidungen, Einschränkungen | Dialogdetails, Begrüßungen, Mechanismen von Tool-Aufrufen |
-| `step_dependency` | Definiert, derzeit ohne Aufrufer | Wichtige Daten, Zahlen, Schlussfolgerungen | Schlussfolgerungsprozess, fehlgeschlagene Versuche, ausführliche Formatierung |
+| `react_iteration` | ReAct-Agentenschleife | Aktuelle Reasoning-Kette, aktuelles Ziel, kritische Daten | Alte redundante Schritte, fehlgeschlagene Wiederholungen, ausführliche Tool-Ausgaben |
+| `planner_input` | Angereicherte DAG-Abfrage | Entwicklung der Benutzerabsicht, wichtige Entscheidungen, Einschränkungen | Dialogdetails, Begrüßungen, Mechanik von Tool-Aufrufen |
+| `step_dependency` | Definiert, heute von keinem Aufrufer verwendet | Wichtige Daten, Zahlen, Schlussfolgerungen | Reasoning-Prozess, fehlgeschlagene Versuche, ausführliche Formatierung |
 | `general` | Standard-Fallback | Wichtige Fakten, Entscheidungen, Tool-Ergebnisse | Begrüßungen, Fülltext, redundanter Austausch |
 
-Jeder Hinweis ist einem sorgfältig formulierten System-Prompt zugeordnet, der dem Komprimierungs-LLM vorgibt, was beibehalten und was verworfen werden soll. Jeder Prompt weist das LLM an, in derselben Sprache wie die Unterhaltung zu schreiben — ein wichtiges Detail für CJK-Nutzer, deren Zusammenfassungen sonst standardmäßig auf Englisch verfasst würden.
+Jeder Hinweis ist einem sorgfältig formulierten System-Prompt zugeordnet, der dem Komprimierungs-LLM vorgibt, was beibehalten und was verworfen werden soll. Jeder Prompt weist das LLM an, in derselben Sprache wie die Unterhaltung zu schreiben — ein Detail, das für Benutzer von CJK-Sprachen wichtig ist, deren Zusammenfassungen andernfalls standardmäßig auf Englisch verfasst würden.
 
-Wenn die LLM-Komprimierung fehlschlägt (Netzwerkfehler, leere Antwort oder eine beliebige Ausnahme), verwendet ContextGuard stillschweigend `smart_truncate` als Fallback. Der Agent bekommt den Fehler nie zu sehen. Dies ist eine bewusste Entscheidung zugunsten der Zuverlässigkeit: Es ist besser, durch heuristisches Kürzen etwas Kontext zu verlieren, als die Iteration abstürzen zu lassen.
+Wenn die LLM-Komprimierung fehlschlägt (Netzwerkfehler, leere Antwort oder eine beliebige Ausnahme), verwendet `ContextGuard` stillschweigend `smart_truncate` als Fallback. Der Agent bekommt den Fehler nie zu sehen. Dies ist eine bewusste Zuverlässigkeitsentscheidung: Es ist besser, durch heuristisches Kürzen etwas Kontext zu verlieren, als die Iteration abstürzen zu lassen.
 
-#### Eingabe für die blockweise Komprimierung
+#### Eingabe für die blockweise Kompaktierung
 
-Das Zusammenfassungsmodell ist das schnelle Modell, und sein Kontextfenster kann kleiner sein als der Verlauf, den es verdichten soll: etwa ein großes Hauptmodell in Kombination mit einem kleinen schnellen Modell oder eine lange, von `DbMemory` geladene Unterhaltung. Wenn dieser Verlauf als eine einzige Anfrage gesendet wird, läuft das Zusammenfassungsmodell über sein Limit, und die Komprimierung fällt genau dann, wenn sie benötigt wird, auf Kürzen zurück.
+Das Zusammenfassungsmodell ist das schnelle Modell, und sein Kontextfenster kann kleiner sein als der Verlauf, den es komprimieren soll: etwa wenn ein großes Hauptmodell mit einem kleinen schnellen Modell kombiniert wird oder eine lange, von `DbMemory` geladene Unterhaltung vorliegt. Wird dieser Verlauf in einer einzigen Anfrage gesendet, läuft das Zusammenfassungsmodell über sein Limit, und die Kompaktierung fällt genau dann auf Kürzung zurück, wenn sie benötigt wird.
 
-`CompactUtils.summarize_history()` ist der zentrale Zusammenfassungsschritt hinter `ContextGuard`, `DbMemory` und der Zusammenfassung der DAG-Planereingabe. Die Methode verwendet das eigene Eingabebudget des Zusammenfassungsmodells — basierend auf dem von diesem Modell angegebenen Kontextfenster — und stellt sicher, dass keine Anfrage dieses Budget überschreitet:
+`CompactUtils.summarize_history()` ist der zentrale Zusammenfassungsschritt hinter `ContextGuard`, `DbMemory` und der Zusammenfassung der DAG-Planereingabe. Die Methode verwendet das eigene Eingabebudget des Zusammenfassungsmodells (aus dem von diesem Modell angegebenen Kontextfenster) und stellt sicher, dass keine Anfrage dieses Budget überschreitet:
 
-1. Ein Verlauf, der hineinpasst, wird wie bisher als eine einzige Anfrage gesendet.
-2. Ein längerer Verlauf wird in aufeinanderfolgende Teile aufgeteilt. Ein Tool-Aufruf und seine Ergebnisse landen immer im selben Teil; nur ein einzelner Austausch, der größer als ein ganzer Teil ist, wird aufgeteilt, und eine überlange Nachricht wird gekürzt statt verworfen.
-3. Die Teile werden der Reihe nach zusammengeführt: Der erste Teil wird allein zusammengefasst, und jede nachfolgende Anfrage enthält zusätzlich zur nächsten Teilmenge die bisherige Zusammenfassung — begrenzt auf 10K Token bzw. ein Viertel des Budgets des Zusammenfassungsmodells, falls dieser Wert kleiner ist — und fordert eine aktualisierte Zusammenfassung im selben Format an.
-4. `CONTEXT_GUARD_MAX_COMPACT_CHUNKS` (Standardwert 8) begrenzt die Anzahl der Anfragen. Für einen Verlauf, der mehr Teile benötigt, werden der erste Teil und die neuesten Teile beibehalten, und das Zusammenfassungsmodell wird auf eine Lücke hingewiesen.
+1. Ein Verlauf, der in das Budget passt, wird wie bisher in einer einzigen Anfrage verarbeitet.
+2. Ein längerer Verlauf wird in aufeinanderfolgende Teile aufgeteilt. Ein Tool-Aufruf und seine Ergebnisse landen immer im selben Teil. Nur ein einzelner Austausch, der größer als ein kompletter Teil ist, wird aufgeteilt; eine zu lange Nachricht wird gekürzt und nicht verworfen.
+3. Die Teile werden der Reihe nach zusammengeführt: Der erste Teil wird allein zusammengefasst. Jede folgende Anfrage enthält die bisherige Zusammenfassung (begrenzt auf 10.000 Token oder, falls kleiner, auf ein Viertel des Budgets des Zusammenfassungsmodells) sowie den nächsten Teil und fordert eine aktualisierte Zusammenfassung im selben Format an.
+4. `CONTEXT_GUARD_MAX_COMPACT_CHUNKS` (Standardwert: 8) begrenzt die Anzahl der Anfragen. Für einen Verlauf, der mehr Teile erfordert, werden der erste Teil und die neuesten Teile beibehalten, und das Zusammenfassungsmodell wird auf eine Lücke hingewiesen.
 
-Wenn der Komprimierungs-Prompt allein keinen Platz für den Verlauf im Kontextfenster des Zusammenfassungsmodells lässt oder ein Teil fehlschlägt, ist das Ergebnis derselbe `smart_truncate`-Fallback. Die Aufteilung betrifft nur den Text, den das Zusammenfassungsmodell liest: Die für das Hauptmodell beibehaltene Nachrichtenliste beginnt weiterhin nie mit Tool-Ergebnissen, deren Tool-Aufruf bereits aus der Zusammenfassung entfernt wurde.
+Wenn der Kompaktierungs-Prompt allein im Kontextfenster des Zusammenfassungsmodells keinen Platz für den Verlauf lässt oder ein Teil fehlschlägt, ist das Ergebnis derselbe `smart_truncate`-Fallback. Die Aufteilung betrifft nur den Text, den das Zusammenfassungsmodell liest: Die für das Hauptmodell beibehaltene Nachrichtenliste beginnt weiterhin nie mit Tool-Ergebnissen, deren Tool-Aufruf wegzusammengefasst wurde.
 
-### Layer 2 — CompactUtils
+### Ebene 2 — CompactUtils
 
-`CompactUtils` ist eine zustandslose Utility-Klasse – ohne Instanzen, ohne Zustand, nur mit reinen Funktionen. Sie bietet drei Funktionen, auf denen die Layer 3 und 4 aufbauen.
+`CompactUtils` ist eine zustandslose Hilfsklasse — keine Instanzen, kein Zustand, nur reine Funktionen. Sie bietet drei Funktionen, auf denen die Ebenen 3 und 4 aufbauen.
 
 **Die Token-Schätzung** wandelt Text in eine ungefähre Token-Anzahl um, ohne eine Tokenizer-Bibliothek zu importieren. Die Heuristik:
 
-- ASCII-Zeichen: etwa 4 Zeichen pro Token
-- CJK-/Nicht-ASCII-Zeichen: etwa 1,5 Zeichen pro Token
-- Bilder: 765 Token pro Bild (pauschale Kosten)
+- ASCII-Zeichen: ~4 Zeichen pro Token
+- CJK- / Nicht-ASCII-Zeichen: ~1,5 Zeichen pro Token
+- Bilder: 765 Token pro Bild (Pauschalkosten)
 - Overhead pro Nachricht: 4 Token (Rollenmarkierung, Trennzeichen)
 
-**`smart_truncate`** ist der heuristische Fallback. Die Methode behält angeheftete Nachrichten bedingungslos bei und durchläuft anschließend die nicht angehefteten Nachrichten rückwärts, wobei sie Nachrichten hinzufügt, bis das Budget erschöpft ist. Das Ergebnis ist ein Suffix der Konversation, das in das Budget passt. Außerdem wird sichergestellt, dass das Ergebnis niemals mit einer Assistant-Nachricht beginnt – ein verwaister Assistant-Turn ohne vorherige User-Nachricht verwirrt LLMs.
+**`smart_truncate`** ist der heuristische Fallback. Die Funktion behält angeheftete Nachrichten bedingungslos bei und durchläuft anschließend die nicht angehefteten Nachrichten rückwärts, wobei sie Nachrichten akkumuliert, bis das Budget ausgeschöpft ist. Das Ergebnis ist ein Suffix der Unterhaltung, das in das Budget passt. Außerdem wird sichergestellt, dass das Ergebnis niemals mit einer Assistentennachricht beginnt — ein verwaister Assistenten-Turn ohne vorausgehende Benutzernachricht führt bei LLMs zu Verwirrung.
 
-**`llm_compact`** ist der von einem LLM unterstützte Pfad. Die Methode teilt Nachrichten in drei Gruppen auf – Systemnachrichten (immer beibehalten), angeheftete Nachrichten (immer beibehalten) und komprimierbare Nachrichten. Die ältesten komprimierbaren Nachrichten werden zu einer einzelnen Systemnachricht `[Conversation summary]` zusammengefasst (in Teilen, wenn sie das Fenster des Zusammenfassers überschreiten); die 4 neuesten Nachrichten werden unverändert beibehalten, und es werden mehr beibehalten, wenn der Schnitt andernfalls einen Tool-Aufruf von seinen Ergebnissen trennen würde. Wenn das komprimierte Ergebnis weiterhin zu lang ist, greift die Methode auf `smart_truncate` für die komprimierte Ausgabe zurück – doppelt abgesichert.
+**`llm_compact`** ist der LLM-basierte Pfad. Die Funktion teilt Nachrichten in drei Gruppen auf — Systemnachrichten (immer beibehalten), angeheftete Nachrichten (immer beibehalten) und komprimierbare Nachrichten. Die ältesten komprimierbaren Nachrichten werden zu einer einzelnen Systemnachricht namens `[Conversation summary]` zusammengefasst (in mehreren Teilen, wenn sie das Fenster des Zusammenfassers überschreiten); die 4 neuesten Nachrichten werden unverändert beibehalten, bei Bedarf mehr, wenn die Trennung andernfalls einen Tool-Aufruf von seinen Ergebnissen trennen würde. Wenn das komprimierte Ergebnis weiterhin zu lang ist, wird als zusätzliche Absicherung `smart_truncate` auf die komprimierte Ausgabe angewendet.
 
 ### Layer 1 — Speicherimplementierungen
 
@@ -152,9 +152,9 @@ Die Speicherschicht definiert die `BaseMemory`-Schnittstelle: `add_message()`, `
 
 WindowMemory und SummaryMemory bleiben im Codebase, weil sie als nützliche Primitive für Tests und für Benutzer dienen, die die Kernbibliothek von FIM One ohne die Web-Schicht einbetten. Sie sind kein toter Code — sie sind die einfachen Fälle, aus denen die Architektur hervorgegangen ist.
 
-## Wie der Kontext durch ReAct fließt
+## Wie Kontext durch ReAct fließt
 
-Der ReAct-Agent verwendet die Kontextverwaltung in zwei unterschiedlichen Phasen: beim Laden und während der Iteration.
+Der ReAct-Agent verwendet die Kontextverwaltung in zwei unterschiedlichen Phasen: beim Laden und während der Iterationen.
 
 ```mermaid
 sequenceDiagram
@@ -198,15 +198,15 @@ sequenceDiagram
     Chat->>Chat: Persist, emit compact SSE if compacted
 ```
 
-Tool-Iterationen werden auf dem schnellen Modell ausgeführt, sofern eines konfiguriert ist (nicht-streamendes `chat()` im JSON-Modus, `stream_chat()` im nativen Modus); die Antwort wird über `stream_answer()` gestreamt. Diese Zweiteilung — die Tool-Schleife gefolgt von einer gestreamten Antwort — optimiert sowohl die Latenz als auch die Benutzererfahrung. Eine vollständige Beschreibung der Architektur der ReAct-Engine einschließlich der Ausführung im Dual-Mode und der Toolauswahl findest du unter [ReAct Engine](/architecture/react-engine).
+Tool-Iterationen werden mit dem schnellen Modell ausgeführt, sofern eines konfiguriert ist (nicht streamendes `chat()` im JSON-Modus, `stream_chat()` im nativen Modus); die Antwort wird über `stream_answer()` gestreamt. Diese Aufteilung in zwei Phasen — Tool-Schleife gefolgt von einer gestreamten Antwort — optimiert sowohl die Latenz als auch die Benutzererfahrung. Eine vollständige Architektur der ReAct-Engine einschließlich der Ausführung in zwei Modi und der Tool-Auswahl finden Sie unter [ReAct Engine](/architecture/react-engine).
 
-Die zentrale Erkenntnis: **DbMemory behandelt das Problem des historischen Kontexts (Nachrichten aus vorherigen Anfragen), während ContextGuard das Problem des Wachstums innerhalb einer Anfrage behandelt (Toolergebnisse, die sich während einer Agentenschleife ansammeln).** Sie arbeiten auf unterschiedlichen Zeitskalen und fangen unterschiedliche Fehlerarten ab.
+Die zentrale Erkenntnis: **DbMemory behandelt das Problem des historischen Kontexts (Turns aus vorherigen Anfragen), während ContextGuard das Problem des Wachstums innerhalb einer Anfrage behandelt (sich während einer Agentenschleife ansammelnde Tool-Ergebnisse).** Sie arbeiten auf unterschiedlichen Zeitskalen und fangen unterschiedliche Fehlerszenarien ab.
 
-Die aktuelle Anfrage des Benutzers wird immer als `pinned=True` markiert. Dadurch bleibt sie bei jeder Komprimierung erhalten — sowohl `smart_truncate` als auch `llm_compact` bewahren angeheftete Nachrichten bedingungslos. Unabhängig davon, wie stark der Verlauf komprimiert wird, geht die eigentliche Frage des Benutzers niemals verloren.
+Die aktuelle Anfrage des Benutzers wird immer als `pinned=True` markiert. Dadurch bleibt sie bei jeder Kontextkomprimierung erhalten — sowohl `smart_truncate` als auch `llm_compact` bewahren angeheftete Nachrichten bedingungslos. Unabhängig davon, wie stark der Verlauf komprimiert wird, geht die eigentliche Frage des Benutzers niemals verloren.
 
-## Wie der Kontext durch DAG fließt
+## Wie Kontext durch DAG fließt
 
-Der Kontext in einem DAG-Modus hat eine grundlegend andere Struktur als in ReAct. Statt eines langen Gesprächsverlaufs gibt es einen Baum: eine Planungsphase, mehrere parallele Ausführungsschritte und eine Analysephase. Jede Phase verfügt über eine eigene Strategie zur Kontextverwaltung.
+Der DAG-Modus hat eine grundlegend andere Kontextstruktur als ReAct. Statt eines langen Gesprächsverlaufs gibt es einen Baum: eine Planungsphase, mehrere parallele Ausführungsschritte und eine Analysephase. Jede Phase verfügt über eine eigene Strategie zur Kontextverwaltung.
 
 ```mermaid
 flowchart TD
@@ -229,19 +229,19 @@ flowchart TD
     L -->|Yes| N["stream_synthesize → Final answer"]
 ```
 
-**Phase 1 — Laden des Verlaufs.** DbMemory lädt und komprimiert den Gesprächsverlauf, genau wie bei ReAct. Der komprimierte Verlauf wird in einen Textblock mit dem Präfix `"Previous conversation:"` formatiert.
+**Phase 1 — Laden des Verlaufs.** DbMemory lädt und komprimiert den Gesprächsverlauf wie bei ReAct. Der komprimierte Verlauf wird in einen Textblock formatiert, dem `"Previous conversation:"` vorangestellt ist.
 
-**Phase 2 — Aufbau der angereicherten Abfrage.** Der Verlaufstext und die aktuelle Abfrage werden zu einer `enriched_query` kombiniert. Überschreitet diese 16K tokens, wird sie mithilfe des Hinweis-Prompts `planner_input` vom LLM zusammengefasst – in Teilen, wenn der Verlauf das Fenster des schnellen Modells überschreitet. Der Schwellenwert von 16K wurde gewählt, weil der Planer die gesamte Abfrage in einem einzigen Durchlauf lesen muss – anders als bei ReAct gibt es während der Planung keine iterative Komprimierung.
+**Phase 2 — Erstellung der angereicherten Abfrage.** Der Verlaufstext und die aktuelle Abfrage werden zu einer `enriched_query` kombiniert. Überschreitet diese 16K Token, wird sie mithilfe des Hinweis-Prompts `planner_input` vom LLM zusammengefasst — in Teilen, wenn der Verlauf das Kontextfenster des schnellen Modells überschreitet. Der Schwellenwert von 16K wurde gewählt, weil der Planer die gesamte Abfrage in einem einzigen Durchlauf lesen muss — anders als bei ReAct gibt es während der Planung keine iterative Komprimierung.
 
-**Phase 3 — Planung.** Der Planer erhält einen Prompt mit 2 Nachrichten: System-Prompt plus angereicherte Abfrage. Hier gibt es keinen ContextGuard – die angereicherte Abfrage wird bereits durch die 16K-Prüfung auf eine kontrollierte Größe begrenzt.
+**Phase 3 — Planung.** Der Planer erhält einen Prompt mit 2 Nachrichten: System-Prompt plus angereicherte Abfrage. Hier gibt es keinen ContextGuard — die angereicherte Abfrage wird bereits durch die 16K-Prüfung auf eine kontrollierte Größe begrenzt.
 
-**Phase 4 — Ausführung der Schritte.** Jeder DAG-Schritt wird als unabhängiger ReAct-Agent mit einem eigenen ContextGuard ausgeführt. Entscheidend ist, dass diese Schritt-Agenten **kein Gedächtnis** haben – sie starten mit lediglich ihrer Aufgabenbeschreibung und dem Abhängigkeitskontext neu. Dies ist beabsichtigt: DAG-Schritte sollten in sich geschlossene Arbeitseinheiten sein. Abhängigkeitsergebnisse werden über `_build_step_context` eingefügt, das die Zeichenanzahl auf 50K begrenzt (das Limit `max_message_chars` von ContextGuard).
+**Phase 4 — Ausführung der Schritte.** Jeder DAG-Schritt wird als unabhängiger ReAct-Agent mit einem eigenen ContextGuard ausgeführt. Entscheidend ist, dass diese Schritt-Agenten **kein Gedächtnis** haben — sie starten mit einer leeren Ausgangsbasis und verfügen nur über ihre Aufgabenbeschreibung und den Abhängigkeitskontext. Dies ist beabsichtigt: DAG-Schritte sollen eigenständige Arbeitseinheiten sein. Abhängigkeitsergebnisse werden über `_build_step_context` eingefügt, das die Zeichenanzahl auf 50K begrenzt — entsprechend dem Limit `max_message_chars` des ContextGuard.
 
-**Phase 5 — Analyse.** Die Schritt-Ergebnisse werden für das Analyzer-LLM formatiert und pro Schritt auf 10K Zeichen gekürzt. Dadurch wird verhindert, dass die ausführliche Ausgabe eines einzelnen Schritts den Analysekontext dominiert.
+**Phase 5 — Analyse.** Die Schrittergebnisse werden für das Analyzer-LLM formatiert und pro Schritt auf 10K Zeichen gekürzt. Dadurch wird verhindert, dass die ausführliche Ausgabe eines einzelnen Schritts den Analysekontext dominiert.
 
-**Phase 6 — Neuplanung.** Wenn der Analyzer feststellt, dass das Ziel nicht erreicht wurde, es aber nicht als unerreichbar einstuft, werden die Schritt-Ergebnisse für die letzte Runde auf jeweils 500 Zeichen gekürzt (auf 200 Zeichen für ältere Runden) und in den Kontext der Neuplanung aufgenommen. Die Neuplanung muss wissen, *was passiert ist* und *was schiefgelaufen ist*, nicht jedes Detail der Ausgabe jedes einzelnen Schritts. Diese starke Kürzung hält den Replan-Prompt kompakt genug, damit der Planer ihn effizient verarbeiten kann.
+**Phase 6 — Neuplanung.** Wenn der Analyzer feststellt, dass das Ziel nicht erreicht wurde, es jedoch nicht als unerreichbar beurteilt, werden die Schrittergebnisse für die aktuelle Runde im Kontext der Neuplanung jeweils auf 500 Zeichen gekürzt — für ältere Runden auf 200 Zeichen. Die Neuplanung muss wissen, *was passiert ist* und *was schiefgelaufen ist*, nicht jedes Detail der Ausgabe jedes Schritts. Diese aggressive Kürzung hält den Replan-Prompt kompakt genug, damit der Planer ihn effizient verarbeiten kann.
 
-Die vollständige Architektur der DAG-Pipeline einschließlich der LLM Call Map und der Logik zur Neuplanung finden Sie unter [DAG Engine](/architecture/dag-engine).
+Die vollständige Architektur der DAG-Pipeline einschließlich der LLM-Aufrufübersicht und der Logik für die Neuplanung finden Sie unter [DAG Engine](/architecture/dag-engine).
 
 ## Angeheftete Nachrichten
 
@@ -257,35 +257,35 @@ Dies ist ein Kompromiss. Das Abheften alter injizierter Nachrichten bedeutet, da
 
 ## Token-Schätzung
 
-FIM One verwendet eine heuristische Token-Schätzung statt eines echten Tokenizers. Dies ist eine bewusste Entscheidung mit klaren Abwägungen.
+FIM One verwendet eine heuristische Token-Schätzung anstelle eines echten Tokenizers. Dies ist eine bewusste Entscheidung mit klaren Abwägungen.
 
 **Warum kein echter Tokenizer?** Dafür gibt es drei Gründe:
 
-1. **Abhängigkeiten.** `tiktoken` (der Tokenizer von OpenAI) umfasst 15 MB kompilierter Rust-Bindings. `sentencepiece` (von einigen Open-Source-Modellen verwendet) hat eigene Build-Anforderungen. Für ein Framework, das mehrere LLM-Anbieter unterstützt, gibt es keinen einzigen korrekten Tokenizer – jede Modellfamilie verwendet einen anderen.
+1. **Abhängigkeiten.** `tiktoken` (der Tokenizer von OpenAI) umfasst 15 MB kompilierter Rust-Bindings. `sentencepiece` (von einigen Open-Source-Modellen verwendet) hat eigene Build-Anforderungen. Für ein Framework, das mehrere LLM-Anbieter unterstützt, gibt es keinen einzigen korrekten Tokenizer — jede Modellfamilie verwendet einen anderen.
 
-2. **Geschwindigkeit.** Die heuristische Schätzung durchläuft den String nur einmal. Eine echte Tokenisierung umfasst die Suche im Vokabular, BPE-Merge-Operationen und die Verarbeitung spezieller Tokens. ContextGuard führt die Schätzung bei jeder Iteration aus, teilweise mehrmals – der Geschwindigkeitsunterschied ist relevant.
+2. **Geschwindigkeit.** Die heuristische Schätzung durchläuft den String nur einmal. Eine echte Tokenisierung umfasst die Suche im Vokabular, BPE-Merge-Operationen und die Verarbeitung spezieller Tokens. ContextGuard ruft die Schätzung bei jeder Iteration auf, manchmal mehrfach — der Geschwindigkeitsunterschied ist relevant.
 
-3. **Ausreichende Genauigkeit.** Die Heuristik ist auf mehrsprachige Texte abgestimmt (die Aufteilung in ASCII und CJK deckt die beiden wichtigsten Fälle ab). Bei Sonderfällen (Code mit vielen Satzzeichen, ungewöhnliches Unicode) kann sie um den Faktor 1,5–2 abweichen, aber Kontextverwaltung ist grundsätzlich näherungsweise. Eine Abweichung von 30 % bei einem Budget von etwa 59K lässt dennoch einen komfortablen Spielraum.
+3. **Ausreichende Genauigkeit.** Die Heuristik ist auf Text mit gemischten Sprachen abgestimmt (die Aufteilung in ASCII und CJK deckt die beiden wichtigsten Fälle ab). Bei Sonderfällen (Code mit sehr vielen Satzzeichen, ungewöhnlichem Unicode) kann sie um den Faktor 1,5–2 abweichen, aber Kontextverwaltung ist grundsätzlich nur näherungsweise möglich. Eine Abweichung von 30 % bei einem Budget von etwa 59K lässt dennoch einen komfortablen Spielraum.
 
 Die konkreten Heuristiken:
 
 | Inhaltstyp | Verhältnis | Begründung |
 |-------------|-------|-----------|
-| ASCII-Text | ~4 Zeichen/Token | Englische Prosa und Code liegen bei GPT/Claude-Tokenizern im Durchschnitt bei 3,5–4,5 Zeichen pro Token |
+| ASCII-Text | ~4 Zeichen/Token | Englische Prosa und Code liegen über GPT-/Claude-Tokenizer hinweg durchschnittlich bei 3,5–4,5 Zeichen pro Token |
 | CJK / Nicht-ASCII | ~1,5 Zeichen/Token | Jedes CJK-Zeichen entspricht typischerweise 1–2 Tokens; 1,5 ist das geometrische Mittel |
-| Bilder | 765 Tokens/Bild | Ungefähre Kosten eines base64-kodierten Bildes in der Vision API |
+| Bilder | 765 Tokens/Bild | Ungefähre Kosten eines Base64-kodierten Bildes in der Vision API |
 | Overhead pro Nachricht | 4 Tokens | Rollenmarker, Trennzeichen und Formatierung |
 
-Die Schätzung gibt für nicht leeren Inhalt immer mindestens 1 Token zurück. Dadurch werden Sonderfälle mit Division durch null bei der Budgetberechnung verhindert.
+Die Schätzung gibt für nicht leeren Inhalt immer mindestens 1 Token zurück. Dadurch werden Sonderfälle mit einer Division durch null bei der Budgetberechnung verhindert.
 
 ## Was der Benutzer sieht
 
-Die Kontextverwaltung ist im Normalfall unsichtbar und greift nur minimal störend ein, wenn sie aktiviert wird. Die für den Benutzer sichtbaren Hinweise sind:
+Die Kontextverwaltung ist so konzipiert, dass sie im Normalfall unsichtbar und bei ihrer Aktivierung möglichst wenig störend ist. Die für den Benutzer sichtbaren Signale sind:
 
-**CompactDivider.** Wenn `DbMemory` den Verlauf beim Laden kompakt zusammenfasst, rendert das Frontend eine gestrichelte Trennlinie mit dem Text „Earlier context (N messages) was summarized by AI.“ Diese erscheint zwischen der Zusammenfassung und den beibehaltenen aktuellen Nachrichten und gibt dem Benutzer einen visuellen Hinweis darauf, dass älterer Kontext komprimiert wurde, ohne den Gesprächsfluss zu unterbrechen.
+**CompactDivider.** Wenn `DbMemory` den Verlauf beim Laden komprimiert, rendert das Frontend eine gestrichelte Trennlinie mit dem Text „Der frühere Kontext (N Nachrichten) wurde von der AI zusammengefasst.“ Sie erscheint zwischen der Zusammenfassung und den beibehaltenen letzten Nachrichten und gibt dem Benutzer einen visuellen Hinweis darauf, dass älterer Kontext komprimiert wurde, ohne den Gesprächsfluss zu unterbrechen.
 
-**Token-Nutzungsanzeige.** Die `done`-Karte am Ende jeder Antwort zeigt „X.Xk in / X.Xk out“ — die Gesamtzahl der verbrauchten Eingabe- und Ausgabetokens. Tokens, die das schnelle LLM für die Komprimierung aufwendet, sind in dieser Zahl nicht enthalten.
+**Token-Nutzungsanzeige.** Die `done`-Karte am Ende jeder Antwort zeigt „X.Xk in / X.Xk out“ — die Gesamtzahl der verbrauchten Eingabe- und Ausgabe-Token. Token, die das schnelle LLM für die Komprimierung verbraucht, sind in dieser Zahl nicht enthalten.
 
-**Fehlerbehandlung ohne Unterbrechung.** Falls die Kontextverwaltung vollständig fehlschlägt — ein Szenario, das aufgrund der Fallback-Kette nicht auftreten sollte, theoretisch aber möglich wäre — wird der Fehler als Agentenfehlermeldung in der Antwort angezeigt und nicht als Systemabsturz. Die Unterhaltung wird fortgesetzt; der Benutzer kann es erneut versuchen oder seine Anfrage umformulieren.
+**Fehlerbehandlung ohne Unterbrechung.** Wenn die Kontextverwaltung vollständig fehlschlägt — ein Szenario, das aufgrund der Fallback-Kette nicht auftreten sollte, theoretisch aber möglich ist — wird der Fehler als Agentenfehlermeldung in der Antwort angezeigt und nicht als Systemabsturz. Die Unterhaltung wird fortgesetzt; der Benutzer kann es erneut versuchen oder seine Anfrage umformulieren.
 
-Das Ziel ist, dass die meisten Benutzer nie über die Kontextverwaltung nachdenken müssen. Sie führen lange Unterhaltungen, das System verwaltet das Budget transparent, und das einzige sichtbare Artefakt ist gelegentlich eine Trennlinie zur Kompaktzusammenfassung. Für Power-User und Betreiber, denen die Token-Effizienz wichtig ist, bieten die Nutzungsanzeige und die konfigurierbaren Budgetparameter die erforderliche Kontrolle.
+Das Ziel ist, dass die meisten Benutzer nie über die Kontextverwaltung nachdenken müssen. Sie führen lange Unterhaltungen, das System verwaltet das Budget transparent, und das einzige sichtbare Ergebnis ist gelegentlich eine kompakte Trennlinie. Power-User und Betreiber, die Wert auf Token-Effizienz legen, erhalten mit der Nutzungsanzeige und den konfigurierbaren Budgetparametern die nötige Kontrolle.

@@ -623,6 +623,7 @@ class TestMcpServerSettings:
             "allow_fallback": {"from": None, "to": False},
             "transport": {"from": None, "to": "streamable_http"},
             "url": {"from": None, "to": "https://mcp.example.test/mcp"},
+            "auth_type": {"from": None, "to": "none"},
             "headers": {"changed": True},
         }
         world.assert_absent(created, header, "mcp-owner-0123456789abcdef")
@@ -688,7 +689,7 @@ class TestWorkflowSettings:
         answers = [httpx.Response(204), httpx.Response(500)]
         with (
             patch("fim_one.web.api.workflows._validate_webhook_url"),
-            patch("httpx.AsyncClient.post", AsyncMock(side_effect=answers)),
+            patch("fim_one.web.api.workflows.fetch_capped", AsyncMock(side_effect=answers)),
         ):
             for _ in answers:
                 await world.call("POST", f"/api/workflows/{workflow_id}/test-webhook", by=alice)
@@ -849,6 +850,7 @@ class TestSubscriptions:
             assert (await db.execute(select(ResourceSubscription))).scalars().all() == []
 
 
+@pytest.mark.usefixtures("nested_checkouts")
 class TestWorkflowRunRecords:
     async def _runs(self, world: World, alice: Any) -> str:
         workflow_id = await _create(world, "workflow", alice)

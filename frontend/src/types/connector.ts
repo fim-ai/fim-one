@@ -1,3 +1,5 @@
+import type { OAuthClientInput, OAuthClientView } from "./oauth"
+
 export interface ConnectorActionResponse {
   id: string
   connector_id: string
@@ -61,6 +63,8 @@ export interface ConnectorResponse {
   base_url: string | null
   auth_type: string // "api_key" | "bearer" | "oauth2" | "basic" | "none"
   auth_config: Record<string, unknown> | null
+  /** The owner only, with auth_type "oauth2": the client and endpoints, never the secret. */
+  oauth_config?: OAuthClientView | null
   db_config?: DbConnectionConfig | null // Present when type="database"
   is_official: boolean
   is_active: boolean
@@ -89,6 +93,7 @@ export interface ConnectorCreate {
   auth_type?: string
   auth_config?: Record<string, unknown> | null
   allow_fallback?: boolean
+  oauth_config?: OAuthClientInput | null
 }
 
 export interface ConnectorUpdate {
@@ -101,6 +106,7 @@ export interface ConnectorUpdate {
   auth_config?: Record<string, unknown> | null
   db_config?: DbConnectionConfig | null
   allow_fallback?: boolean
+  oauth_config?: OAuthClientInput | null
 }
 
 export interface CredentialUpsertRequest {

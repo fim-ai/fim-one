@@ -16,28 +16,28 @@ Le Marché organise les ressources en deux catégories en fonction de ce que la 
 
 ### Solutions
 
-Les solutions sont des éléments qui **travaillent pour vous**. Un utilisateur s’abonne à une solution et bénéficie d’une fonctionnalité prête à l’emploi.
+Les solutions sont des éléments qui **travaillent pour vous**. Un utilisateur s’abonne à une solution et obtient une fonctionnalité prête à l’emploi.
 
 | Type de ressource | Fonction |
 |---|---|
 | **Agent** | Un assistant IA conversationnel doté d’outils, de connaissances et d’instructions associés |
-| **Skill** | Une procédure opératoire standard (SOP) globale pouvant orchestrer plusieurs agents via `call_agent` |
+| **Skill** | Une POS (procédure opératoire standard) globale capable d’orchestrer plusieurs agents via `call_agent` |
 | **Workflow** | Un flux d’automatisation basé sur un DAG, avec édition visuelle et exécution déterministe |
 
-Les Skills et les Workflows sont des modules facultatifs, désactivés par défaut. Lorsqu’un module est désactivé, ses ressources sont absentes du Market et ne peuvent pas faire l’objet d’un abonnement.
+Les Skills et les Workflows sont des modules facultatifs, désactivés par défaut. Lorsqu’un module est désactivé, ses ressources sont absentes du Marché et ne peuvent pas faire l’objet d’un abonnement.
 
-Les solutions peuvent dépendre d’autres ressources. Un Agent peut nécessiter un Connector spécifique pour ses appels API ainsi qu’une base de connaissances pour son pipeline de récupération. Le Market gère automatiquement ces dépendances lors de l’abonnement (voir [Résolution des dépendances](#dependency-resolution) ci-dessous).
+Les solutions peuvent dépendre d’autres ressources. Un Agent peut nécessiter un Connector spécifique pour ses appels API ainsi qu’une base de connaissances pour son pipeline de recherche. Le Marché gère automatiquement ces dépendances lors de l’abonnement (voir [Résolution des dépendances](#dependency-resolution) ci-dessous).
 
 ### Composants
 
-Les composants sont des **éléments de base réutilisables** pour les développeurs. Ils fournissent des fonctionnalités utilisées par les solutions.
+Les composants sont des **blocs de construction réutilisables** pour les développeurs. Ils fournissent des fonctionnalités que les solutions utilisent.
 
 | Type de ressource | Fonction |
 |---|---|
 | **Connecteur** | Définition d’un adaptateur d’intégration API (les connecteurs de bases de données ne peuvent pas être publiés) |
 | **Serveur MCP** | Configuration d’un service d’outils utilisant le Model Context Protocol |
 
-Les composants sont plus simples à utiliser via un abonnement : ils n’ont aucune dépendance interne, mais nécessitent des identifiants.
+Les composants sont plus simples à utiliser via un abonnement : ils n’ont aucune dépendance interne, mais uniquement des exigences en matière d’identifiants.
 
 ### Pourquoi les bases de connaissances ne sont pas listées indépendamment
 
@@ -94,7 +94,7 @@ La distinction clé entre une organisation régulière et l'organisation du Marc
 Parce que le Marché est simplement une organisation avec des règles spéciales, toute fonctionnalité construite pour les organisations — flux de travail d'examen, gestion des identifiants, cycle de vie des ressources — fonctionne automatiquement pour le Marché sans implémentation supplémentaire.
 </Tip>
 
-### Fonctionnement du filtre de visibilité
+### Gestion du filtre de visibilité
 
 Personne n’est membre de l’organisation Market. Les utilisateurs ne « rejoignent » pas Market : ils s’abonnent à des ressources individuelles. Cela signifie que `MARKET_ORG_ID` n’est jamais présent dans la liste `user_org_ids` d’un utilisateur, et que la condition de visibilité liée à l’appartenance à une organisation est naturellement ignorée pour les ressources Market.
 
@@ -111,7 +111,7 @@ flowchart LR
     C2 -->|OR| Result
 ```
 
-Cette clause OR à deux conditions constitue l’intégralité du modèle de visibilité. L’appartenance à une organisation ne suffit pas à elle seule : les ressources partagées avec une organisation et les ressources Market sont toutes deux accessibles à un utilisateur par le biais d’un abonnement, et l’état de partage est relu à chaque requête. Ainsi, un abonnement cesse de fonctionner dès que le propriétaire dépublie la ressource, ou que celle-ci est en attente d’examen ou refusée lors de la revue.
+Cette clause OR à deux conditions constitue l’intégralité du modèle de visibilité. L’appartenance à une organisation ne suffit pas à elle seule : les ressources partagées avec une organisation et les ressources Market sont toutes deux accessibles à un utilisateur par le biais d’un abonnement, et l’état du partage est relu à chaque requête. Ainsi, un abonnement cesse de fonctionner dès que le propriétaire dépublie la ressource, ou que celle-ci est en attente d’examen ou refusée lors de l’examen.
 
 ### Navigation basée sur la portée
 
@@ -172,21 +172,21 @@ Les composants (connecteurs et serveurs MCP) ont un flux plus simple — aucune 
 
 ### Configuration des identifiants
 
-Les identifiants suivent un **modèle hybride** qui concilie simplicité et flexibilité :
+Les identifiants suivent un **modèle hybride** qui équilibre simplicité et flexibilité :
 
-- **Proposés lors de l'abonnement.** Lorsqu'une dépendance de type connexion nécessite des identifiants, l'assistant de configuration affiche immédiatement le formulaire correspondant.
-- **Ignorables.** L'utilisateur peut choisir « Ignorer, configurer plus tard ». La ressource est ajoutée à l'abonnement, mais les outils qui nécessitent ces identifiants restent exclus de l'ensemble d'outils de l'agent jusqu'à ce que l'utilisateur les configure (ou que l'éditeur autorise le mode de secours).
+- **Proposés lors de l’abonnement.** Lorsqu’une dépendance de type connexion nécessite des identifiants, l’assistant d’intégration affiche immédiatement le formulaire correspondant.
+- **Facultatifs.** L’utilisateur peut choisir « Ignorer, configurer plus tard ». La ressource est ajoutée, mais les outils qui nécessitent ces identifiants restent exclus de l’ensemble d’outils de l’agent jusqu’à ce que l’utilisateur les configure (ou que l’éditeur autorise le recours aux identifiants de secours).
 - **Configuration différée.** Les utilisateurs peuvent configurer ou mettre à jour leurs identifiants à tout moment depuis leur page de paramètres.
 
-Il s'agit du même mécanisme `allow_fallback` que celui utilisé dans les organisations. Si l'éditeur a activé le mode de secours et défini un identifiant par défaut, les abonnés peuvent utiliser immédiatement la ressource sans fournir leur propre clé. Si le mode de secours est désactivé, chaque abonné doit fournir ses propres identifiants.
+Il s’agit du même mécanisme `allow_fallback` que celui utilisé dans les organisations. Si l’éditeur a activé le recours aux identifiants de secours et défini des identifiants par défaut, les abonnés peuvent utiliser immédiatement la ressource sans fournir leur propre clé. Si le recours aux identifiants de secours est désactivé, chaque abonné doit fournir ses propres identifiants.
 
 <Warning>
-Lorsque vous utilisez une ressource Market avec le mode de secours des identifiants activé, vos requêtes API passent par les identifiants de l'éditeur. Pour les opérations sensibles, envisagez de fournir vos propres identifiants ou de vérifier la fiabilité de l'éditeur.
+Lorsque vous utilisez une ressource Market avec le recours aux identifiants de secours activé, vos requêtes API transitent par les identifiants de l’éditeur. Pour les opérations sensibles, envisagez de fournir vos propres identifiants ou de vérifier la fiabilité de l’éditeur.
 </Warning>
 
-### Désabonnement
+### Se désabonner
 
-Le désabonnement supprime l’enregistrement `ResourceSubscription`. La ressource disparaît du filtre de visibilité de l’utilisateur et n’est plus chargée dans les ensembles d’outils. Pour les Solutions, les dépendances auxquelles l’utilisateur s’était abonné automatiquement (Skills, Connectors, serveurs MCP) sont également supprimées lorsqu’aucune autre Solution abonnée n’en a besoin, ainsi que les identifiants enregistrés pour ces Connectors et serveurs MCP. Le désabonnement direct d’un Connector ou d’un serveur MCP supprime les identifiants de l’utilisateur associés.
+Le désabonnement supprime l’enregistrement `ResourceSubscription`. La ressource disparaît du filtre de visibilité de l’utilisateur et n’est plus chargée dans les ensembles d’outils. Pour les Solutions, les dépendances auxquelles l’utilisateur s’était automatiquement abonné (Skills, Connectors, MCP Servers) sont également supprimées lorsqu’aucune autre Solution à laquelle l’utilisateur est abonné n’en a besoin, de même que les identifiants enregistrés pour ces Connectors et MCP Servers. Se désabonner directement d’un Connector ou d’un MCP Server supprime les identifiants de l’utilisateur qui lui sont associés.
 
 ## Résolution des dépendances
 
@@ -203,10 +203,10 @@ Les **Bases de connaissances** et les **Compétences** référencées par une So
 
 ### Dépendances de type connexion
 
-Les **Connecteurs** et les **serveurs MCP** référencés par une solution sont des dépendances de type connexion. Ils nécessitent des identifiants pour fonctionner.
+Les **connecteurs** et les **serveurs MCP** référencés par une solution sont des dépendances de type connexion. Ils nécessitent des identifiants pour fonctionner.
 
-- **Lors de l’abonnement :** ils sont abonnés avec la solution et répertoriés comme exigences dans l’assistant de configuration initiale. L’utilisateur est invité à configurer ses identifiants (ou à ignorer cette étape).
-- **Lors de la désinscription :** un connecteur ou un serveur MCP qui a été automatiquement associé à la solution est supprimé avec celle-ci, identifiants compris, sauf si une autre solution à laquelle l’utilisateur est abonné en a encore besoin. Celui auquel l’utilisateur s’est abonné de son propre chef est conservé avec ses identifiants.
+- **Lors de l’abonnement :** ils sont abonnés en même temps que la solution et répertoriés comme des prérequis dans l’assistant de configuration initiale. L’utilisateur est invité à configurer les identifiants (ou à ignorer cette étape).
+- **Lors de la désinscription :** un connecteur ou un serveur MCP auquel l’utilisateur s’est automatiquement abonné avec la solution est supprimé avec celle-ci, identifiants compris, sauf si une autre solution à laquelle l’utilisateur est abonné en a encore besoin. Celui auquel l’utilisateur s’est abonné de son propre chef est conservé avec ses identifiants.
 
 ```mermaid
 flowchart TD
@@ -265,7 +265,7 @@ Lorsqu'une ressource approuvée est modifiée par son auteur, `check_edit_revert
 
 ### L’organisation fantôme
 
-L’organisation Market possède un ID fixe bien connu (`00000000-0000-0000-0000-000000000001`) et un slug (`market`). Elle est créée par `ensure_market_org()` lors de l’initialisation de la plateforme, lorsque le premier utilisateur (l’administrateur) s’inscrit. La fonction est idempotente : vous pouvez l’appeler plusieurs fois sans risque.
+L’organisation Market possède un ID fixe bien connu (`00000000-0000-0000-0000-000000000001`) et un slug (`market`). Elle est créée par `ensure_market_org()` lors de l’initialisation de la plateforme, au moment où le premier utilisateur (l’administrateur) s’inscrit. La fonction est idempotente ; il est donc possible de l’appeler plusieurs fois sans risque.
 
 ### ResourceSubscription
 
@@ -284,10 +284,10 @@ Une contrainte d'unicité sur `(user_id, resource_type, resource_id)` empêche l
 
 La fonction `resolve_visibility()` effectue deux recherches en un seul appel :
 
-1. Récupère les appartenances de l'utilisateur aux organisations (`user_org_ids`)
-2. Récupère les abonnements de l'utilisateur (`subscribed_ids`)
+1. Récupère les appartenances de l’utilisateur à des organisations (`user_org_ids`)
+2. Récupère les abonnements de l’utilisateur (`subscribed_ids`)
 
-Ces données sont transmises à `build_visibility_filter()`, qui produit une seule clause WHERE SQL combinant les deux conditions de visibilité (propriétaire, ou abonné et toujours partagé). Cette fonction est utilisée partout où des ressources sont interrogées — listes d'agents, menus déroulants de connecteurs, injection de compétences, mode de découverte automatique — afin de garantir une visibilité cohérente sur l'ensemble de la plateforme.
+Ces résultats sont transmis à `build_visibility_filter()`, qui produit une seule clause SQL WHERE combinant les deux conditions de visibilité (propres, ou auxquels l’utilisateur est abonné et qui sont toujours partagés). Cette fonction est utilisée partout où des ressources sont interrogées — listes d’agents, menus déroulants de connecteurs, injection de compétences, mode de découverte automatique — afin de garantir une visibilité cohérente sur l’ensemble de la plateforme.
 
 ### Chiffrement des identifiants
 

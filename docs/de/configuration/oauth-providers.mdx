@@ -26,17 +26,17 @@ FIM One unterstützt Social Login über GitHub, Google, Discord und Feishu (Lark
 
 **Entwicklerkonsole:** https://github.com/settings/developers
 
-1. Klicken Sie auf **OAuth Apps** → **New OAuth App**.
-2. Füllen Sie die folgenden Felder aus:
-   - **Application name** — ein beliebiger Name (z. B. `FIM One`)
-   - **Homepage URL** — Ihre Frontend-URL (z. B. `https://yourdomain.com`)
+1. Klicke auf **OAuth Apps** → **New OAuth App**.
+2. Fülle die folgenden Felder aus:
+   - **Application name** — beliebiger Name (z. B. `FIM One`)
+   - **Homepage URL** — deine Frontend-URL (z. B. `https://yourdomain.com`)
    - **Authorization callback URL** — `https://yourdomain.com/api/auth/oauth/github/callback`
-3. Klicken Sie auf **Register application** und anschließend auf **Generate a new client secret**.
-4. Kopieren Sie die **Client ID** und das generierte **Client Secret** in Ihre `.env`.
+3. Klicke auf **Register application** und anschließend auf **Generate a new client secret**.
+4. Kopiere die **Client ID** und das generierte **Client Secret** in deine `.env`.
 
 **Automatisch angeforderte Scopes:** `read:user`, `user:email`
 
-GitHub-Konten mit einer privaten primären E-Mail-Adresse werden korrekt verarbeitet — FIM One ruft die primäre E-Mail-Adresse über `/user/emails` ab, nicht über die öffentliche Profil-E-Mail-Adresse, und speichert, ob GitHub sie als verifiziert markiert.
+GitHub-Konten mit einer privaten primären E-Mail-Adresse werden korrekt verarbeitet — FIM One ruft die primäre E-Mail-Adresse von `/user/emails` ab (nicht die öffentliche Profil-E-Mail-Adresse) und erfasst, ob GitHub sie als verifiziert markiert.
 
 ```env
 GITHUB_CLIENT_ID=Ov23li...
@@ -120,13 +120,13 @@ FEISHU_APP_SECRET=...
 
 ### Wichtig: Verhalten von Feishu-E-Mails
 
-Die Feishu-Benutzerinformations-API (`authen/v1/user_info`) gibt eine `email` sowie eine **geschäftliche Kontakt-E-Mail** (联系邮箱, `enterprise_email`) zurück — die Adresse, die von der Organisationsverwaltung in der Feishu-Administrationskonsole konfiguriert wurde. FIM One liest zuerst `email` und anschließend `enterprise_email`. Die Adresse gilt nur dann als verifiziert, wenn sie die geschäftliche E-Mail-Adresse eines Mandanten ist, der in `FEISHU_TRUSTED_TENANT_KEYS` aufgeführt ist.
+Die Feishu-Benutzerinformations-API (`authen/v1/user_info`) gibt eine `email` und eine **geschäftliche Kontakt-E-Mail-Adresse** (联系邮箱, `enterprise_email`) zurück – die von einem Organisationsadministrator in der Feishu-Administrationskonsole konfigurierte Adresse. FIM One liest zuerst `email` und anschließend `enterprise_email`. Die Adresse gilt nur dann als verifiziert, wenn sie die geschäftliche E-Mail-Adresse eines Mandanten ist, der in `FEISHU_TRUSTED_TENANT_KEYS` aufgeführt ist.
 
 Folgen:
-- Benutzer, deren Organisationsverwaltung keine Kontakt-E-Mail konfiguriert hat, erhalten von der API ein leeres E-Mail-Feld, obwohl sie über ein gültiges Feishu-Konto verfügen.
-- Benutzer mit persönlichen Feishu-Konten (die keinem Unternehmen angehören) erhalten immer eine leere E-Mail.
+- Benutzer, deren Organisationsadministrator keine Kontakt-E-Mail-Adresse konfiguriert hat, erhalten von der API ein leeres E-Mail-Feld, obwohl sie über ein gültiges Feishu-Konto verfügen.
+- Benutzer mit persönlichen Feishu-Konten (die keinem Unternehmen angehören) erhalten immer eine leere E-Mail-Adresse.
 
-FIM One behandelt diesen Fall ordnungsgemäß: siehe [Regeln für die Kontobindung](#account-binding-rules) weiter unten.
+FIM One behandelt dies ordnungsgemäß: siehe unten [Regeln für die Kontoverknüpfung](#account-binding-rules).
 
 ---
 
@@ -136,24 +136,24 @@ Registrierte Benutzer können zusätzliche OAuth-Anbieter über **Einstellungen 
 
 ### Verknüpfung über die Einstellungen (alle Anbieter)
 
-Für die Verknüpfung ist eine vollständige Anmeldung erforderlich: eine Sitzung, bei der die Zwei-Faktor-Authentifizierung erfolgreich durchlaufen wurde, sofern sie aktiviert ist. API-Schlüssel und das temporäre 2FA-Token können keinen Anbieter verknüpfen.
+Für die Verknüpfung ist eine vollständige Anmeldung erforderlich: eine Sitzung, die die Zwei-Faktor-Authentifizierung durchlaufen hat, sofern diese aktiviert ist. API-Schlüssel und das temporäre 2FA-Token können keinen Anbieter verknüpfen.
 
-- **Beide Seiten haben eine E-Mail-Adresse** → Die vom Anbieter zurückgegebene E-Mail-Adresse muss mit der E-Mail-Adresse des FIM-Kontos übereinstimmen. Dadurch wird verhindert, dass versehentlich das Social-Media-Konto einer anderen Person mit Ihrem FIM-Konto verknüpft wird. Eine Abweichung wird mit dem Fehler `email_mismatch` abgelehnt.
-- **Eine der beiden Seiten hat keine E-Mail-Adresse** (der Anbieter hat keine zurückgegeben oder das FIM-Konto hat keine) → Die Verknüpfung wird allein anhand der angemeldeten Sitzung erfolgreich durchgeführt. In der Praxis betrifft dies Feishu-Konten ohne geschäftliche E-Mail-Adresse und einige Discord-Konten.
+- **Beide Seiten haben eine E-Mail-Adresse** → Die vom Anbieter zurückgegebene E-Mail-Adresse muss mit der E-Mail-Adresse des FIM-Kontos übereinstimmen. Dadurch wird verhindert, dass versehentlich das Social-Konto einer anderen Person mit Ihrem FIM-Konto verknüpft wird. Bei einer Abweichung wird die Verknüpfung mit einem `email_mismatch`-Fehler abgelehnt.
+- **Mindestens eine Seite hat keine E-Mail-Adresse** (der Anbieter hat keine zurückgegeben oder das FIM-Konto hat keine E-Mail-Adresse) → Die Verknüpfung ist allein anhand der angemeldeten Sitzung erfolgreich. In der Praxis betrifft dies Feishu-Konten ohne geschäftliche E-Mail-Adresse sowie einige Discord-Konten.
 
 ### Erste Anmeldung mit einem Anbieter (noch keine Verknüpfung)
 
 Wenn sich ein Benutzer über einen Anbieter anmeldet, der noch mit keinem Konto verknüpft ist:
 
-1. FIM One sucht nach einem bestehenden Konto mit derselben E-Mail-Adresse. Die Übereinstimmung wird nur verwendet, wenn die Adresse auf beiden Seiten verifiziert ist: Der Anbieter meldet sie als verifiziert, und die E-Mail-Adresse des bestehenden Kontos ist verifiziert. Bei Feishu bedeutet „verifiziert“ die Unternehmens-E-Mail-Adresse eines Mandanten, der in `FEISHU_TRUSTED_TENANT_KEYS` aufgeführt ist.
-2. Wenn eine Übereinstimmung gefunden wird, wird der Anbieter mit diesem bestehenden FIM-Konto verknüpft und der Benutzer wird angemeldet.
-3. Andernfalls wird ein neues FIM-Konto mit der vom Anbieter zurückgegebenen E-Mail-Adresse erstellt (keine, falls der Anbieter keine zurückgegeben hat). Dies wird mit `registration_disabled` abgelehnt, wenn die Registrierung deaktiviert oder auf Einladungen beschränkt ist.
+1. FIM One sucht nach einem vorhandenen Konto mit derselben E-Mail-Adresse. Die Übereinstimmung wird nur verwendet, wenn die Adresse auf beiden Seiten verifiziert ist: Der Anbieter meldet sie als verifiziert, und die E-Mail-Adresse des vorhandenen Kontos ist verifiziert. Bei Feishu bedeutet „verifiziert“ die Unternehmens-E-Mail-Adresse eines in `FEISHU_TRUSTED_TENANT_KEYS` aufgeführten Mandanten.
+2. Wenn eine Übereinstimmung gefunden wird, wird der Anbieter mit diesem vorhandenen FIM-Konto verknüpft und der Benutzer wird angemeldet.
+3. Andernfalls wird ein neues FIM-Konto mit der vom Anbieter zurückgegebenen E-Mail-Adresse erstellt (oder ohne E-Mail-Adresse, wenn keine zurückgegeben wurde). Dies wird mit `registration_disabled` abgelehnt, wenn die Registrierung deaktiviert oder auf Einladungen beschränkt ist.
 
-**Wann ist die E-Mail-Adresse eines Kontos verifiziert?** Wenn das Konto mit dem per E-Mail gesendeten Bestätigungscode registriert wurde (`email_verification_enabled` aktiviert und SMTP konfiguriert), wenn es von einem Administrator erstellt wurde, wenn es das erste Konto der Installation ist oder wenn es durch eine Anbieter-Anmeldung erstellt wurde, bei der der Anbieter die Adresse als verifiziert gemeldet hat. Ein Konto, das mit einer E-Mail-Adresse und einem Passwort in einer Bereitstellung registriert wurde, die keine Bestätigungscodes sendet, besitzt eine **unbestätigte** Adresse: Eine Anbieter-Anmeldung für diese Adresse wird nicht mit dem Konto verknüpft und erstellt stattdessen ein separates Konto, sodass anschließend zwei Konten dieselbe Adresse haben können. Ein Passwort meldet den Benutzer bei dem Konto an, für das es festgelegt wurde; ein per E-Mail gesendeter Anmelde- oder Zurücksetzungscode wird an das Konto gesendet, dessen Adresse verifiziert ist. Um ein Konto mit beidem zu verwenden, melden Sie sich zuerst mit dem Passwort an und verknüpfen Sie den Anbieter unter Einstellungen → Konto, anstatt die Schaltfläche des Anbieters auf der Anmeldeseite zu verwenden.
+**Wann ist die E-Mail-Adresse eines Kontos verifiziert?** Wenn das Konto mit dem per E-Mail gesendeten Bestätigungscode registriert wurde (`email_verification_enabled` aktiviert und SMTP konfiguriert), wenn ein Administrator es erstellt hat, wenn es sich um das erste Konto der Installation handelt oder wenn es durch eine Anbieteranmeldung erstellt wurde, bei der der Anbieter die Adresse als verifiziert gemeldet hat. Ein Konto, das mit einer E-Mail-Adresse und einem Passwort in einer Bereitstellung registriert wurde, die keine Bestätigungscodes versendet, enthält eine **nicht verifizierte** Adresse: Eine Anbieteranmeldung für diese Adresse wird nicht damit verknüpft, sondern erstellt stattdessen ein separates Konto. Dadurch können anschließend zwei Konten dieselbe Adresse enthalten. Ein Passwort meldet den Benutzer bei dem Konto an, für das es festgelegt wurde; ein per E-Mail gesendeter Anmelde- oder Zurücksetzungscode wird an das Konto gesendet, dessen Adresse verifiziert ist. Um ein Konto mit beidem zu verwenden, melden Sie sich zuerst mit dem Passwort an und verknüpfen Sie den Anbieter unter Einstellungen → Konto, anstatt auf der Anmeldeseite die Schaltfläche des Anbieters zu verwenden.
 
-Wenn für das übereinstimmende oder verknüpfte Konto die Zwei-Faktor-Authentifizierung aktiviert ist, wird die Anmeldung beim 2FA-Schritt angehalten, bevor eine Sitzung ausgegeben wird.
+Wenn für das übereinstimmende oder verknüpfte Konto die Zwei-Faktor-Authentifizierung aktiviert ist, wird die Anmeldung vor der Ausstellung einer Sitzung beim 2FA-Schritt angehalten.
 
-## Kurzübersicht der Umgebungsvariablen
+## Schnellreferenz für Umgebungsvariablen
 
 | Variable | Anbieter | Erforderlich | Beschreibung |
 |---|---|---|---|
@@ -165,11 +165,11 @@ Wenn für das übereinstimmende oder verknüpfte Konto die Zwei-Faktor-Authentif
 | `DISCORD_CLIENT_SECRET` | Discord | Beide | Client-Secret der Discord OAuth2-Anwendung |
 | `FEISHU_APP_ID` | Feishu | Beide | ID der internen Feishu-App (Hinweis: nicht `CLIENT_ID`) |
 | `FEISHU_APP_SECRET` | Feishu | Beide | Secret der internen Feishu-App |
-| `FEISHU_TRUSTED_TENANT_KEYS` | Feishu | Nein | Durch Kommas getrennte `tenant_key`-Werte, deren geschäftliche E-Mail-Adresse per E-Mail mit einem bestehenden Konto übereinstimmen darf |
-| `FRONTEND_URL` | Alle | Produktion | Ziel der Browserweiterleitung nach Abschluss von OAuth (z. B. `https://yourdomain.com`) |
-| `API_BASE_URL` | Alle | Produktion | Extern erreichbare Backend-URL, die zum Erstellen von Callback-URLs verwendet wird |
-| `NEXT_PUBLIC_API_URL` | Alle | Produktion | API-URL für OAuth-Weiterleitungen auf der Browserseite — wird beim Build festgelegt |
+| `FEISHU_TRUSTED_TENANT_KEYS` | Feishu | Nein | Durch Kommas getrennte `tenant_key`-Werte, deren Unternehmens-E-Mail-Adresse per E-Mail mit einem bestehenden Konto abgeglichen werden darf |
+| `FRONTEND_URL` | Alle | Produktion | Ziel der Browser-Weiterleitung nach Abschluss von OAuth (z. B. `https://yourdomain.com`) |
+| `API_BASE_URL` | Alle | Produktion | Von außen erreichbare Backend-URL, die zum Erstellen von Callback-URLs verwendet wird |
+| `NEXT_PUBLIC_API_URL` | Alle | Produktion | API-URL auf Browser-Seite für OAuth-Weiterleitungen – wird zum Build-Zeitpunkt fest eingebunden |
 
-„Erforderlich: Beide“ bedeutet, dass sowohl `_ID` als auch `_SECRET` (bzw. `_APP_ID` und `_APP_SECRET` für Feishu) gemeinsam festgelegt werden müssen; die Angabe nur eines Werts hat keine Wirkung.
+„Erforderlich: Beide“ bedeutet, dass sowohl `_ID` als auch `_SECRET` (oder `_APP_ID` und `_APP_SECRET` für Feishu) gemeinsam gesetzt werden müssen. Das Setzen von nur einem der beiden Werte hat keine Wirkung.
 
 > Siehe [Umgebungsvariablen](/configuration/environment-variables) für die vollständige Dokumentation von `FRONTEND_URL`, `API_BASE_URL` und `NEXT_PUBLIC_API_URL`.

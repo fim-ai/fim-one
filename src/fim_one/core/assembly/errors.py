@@ -16,7 +16,10 @@ __all__ = [
     "CONFIRMATION_UNDELIVERABLE",
     "CREDENTIAL_REQUIRED",
     "CREDENTIAL_UNAVAILABLE",
+    "HOST_NOT_PERMITTED",
     "MCP_SERVER_ADDRESS_PRIVATE",
+    "OAUTH_AUTHORIZATION_REQUIRED",
+    "ORG_TOKEN_CREATOR_INACTIVE",
     "OWNER_ONLY",
     "QUOTA_UNAVAILABLE",
     "RESOURCE_INACTIVE",
@@ -37,6 +40,9 @@ OWNER_ONLY = "owner_only"
 CREDENTIAL_REQUIRED = "credential_required"
 CREDENTIAL_UNAVAILABLE = "credential_unavailable"
 MCP_SERVER_ADDRESS_PRIVATE = "mcp_server_address_private"
+# An OAuth 2 resource the acting user (or the owner it falls back to) has not
+# authorized, or whose authorization lapsed.
+OAUTH_AUTHORIZATION_REQUIRED = "oauth_authorization_required"
 CONFIRMATION_UNDELIVERABLE = "confirmation_undeliverable"
 CONFIRMATION_NOT_FOUND = "confirmation_not_found"
 CONFIRMATION_FORBIDDEN = "confirmation_forbidden"
@@ -47,7 +53,12 @@ AGENT_MODEL_ENDPOINT_PRIVATE = "agent_model_endpoint_private"
 SUBSCRIPTION_REQUIRED = "subscription_required"
 TOKEN_QUOTA_EXCEEDED = "token_quota_exceeded"
 QUOTA_UNAVAILABLE = "quota_unavailable"
+# An organization token spends its creator's quota; the creator was deleted
+# or is switched off.
+ORG_TOKEN_CREATOR_INACTIVE = "org_token_creator_inactive"
 WORKFLOW_OWNER_INACTIVE = "workflow_owner_inactive"
+# The host system that embeds the chat did not allow its user this resource.
+HOST_NOT_PERMITTED = "host_not_permitted"
 
 
 class AssemblyRefusal(Exception):  # noqa: N818 - a refusal is an outcome, not a fault

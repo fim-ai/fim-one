@@ -1,0 +1,84 @@
+{
+  "page": {
+    "title": "方案與帳務",
+    "description": "管理您的訂閱、監控使用量，並升級您的方案。"
+  },
+  "currentPlan": {
+    "title": "目前方案",
+    "description": "您目前啟用的方案和每月 Token 配額。",
+    "freeFallback": "免費",
+    "noPlan": "沒有啟用中的方案",
+    "monthlyQuota": "每月 Token 配額",
+    "unlimited": "不限量",
+    "accountOverride": "由管理員為您的帳戶設定；與方案的標準配額不同。",
+    "currentBadge": "目前方案"
+  },
+  "usage": {
+    "title": "本期使用量",
+    "description": "目前帳務週期內已使用的 Token。",
+    "tokensUsed": "已使用的 Token",
+    "ofQuota": "共 {quota}",
+    "percentLabel": "已使用 {percent}%",
+    "resetOn": "於 {date} 重設",
+    "periodEndsOn": "週期於 {date} 結束",
+    "unlimited": "不限量——此方案沒有配額上限。",
+    "noPeriod": "目前沒有啟用中的帳務週期。",
+    "loadFailed": "載入使用量資料失敗。",
+    "viewDetailed": "檢視詳細使用量記錄"
+  },
+  "subscription": {
+    "title": "訂閱狀態",
+    "description": "您目前的訂閱狀態和下次續訂時間。",
+    "currentPeriodEnd": "目前週期結束時間",
+    "noSubscription": "您目前使用免費方案——沒有付費訂閱。",
+    "loadFailed": "載入訂閱詳細資料失敗。"
+  },
+  "status": {
+    "active": "啟用中",
+    "pastDue": "付款逾期",
+    "canceled": "已取消",
+    "incomplete": "未完成",
+    "trialing": "試用中",
+    "unpaid": "未付款",
+    "unknown": "未知"
+  },
+  "banner": {
+    "pastDueTitle": "付款逾期",
+    "pastDueBody": "您上次付款失敗。請在帳務入口網站中更新付款方式，以維持訂閱啟用狀態。",
+    "canceledTitle": "訂閱即將結束",
+    "canceledBody": "您的訂閱已設定於 {date} 取消。在此之前，您仍可繼續使用。"
+  },
+  "plans": {
+    "title": "可用方案",
+    "description": "選擇符合您使用量的方案。",
+    "loadFailed": "載入方案失敗。",
+    "empty": "目前沒有可用的方案。",
+    "monthlyQuotaLabel": "每月 {quota} 個 Token",
+    "featuresLabel": "包含內容",
+    "currentBadge": "目前方案"
+  },
+  "action": {
+    "upgrade": "升級至 {plan}",
+    "subscribe": "訂閱",
+    "switchPlan": "切換至 {plan}",
+    "manage": "管理訂閱",
+    "checkoutLoading": "正在重新導向至結帳頁面……",
+    "portalLoading": "正在開啟帳務入口網站……"
+  },
+  "success": {
+    "title": "歡迎加入！",
+    "bodyWithPlan": "您的 {plan} 訂閱現已啟用。感謝您的支持——讓我們開始工作吧。",
+    "bodyGeneric": "您的訂閱現已啟用。感謝您的支持——讓我們開始工作吧。",
+    "cta": "知道了"
+  },
+  "error": {
+    "notConfiguredTitle": "帳務功能未啟用",
+    "notConfiguredBody": "此執行個體尚未設定 Stripe 帳戶，因此無法使用帳務操作。如果您認為這不符合預期，請聯絡管理員。",
+    "checkoutFailed": "啟動結帳失敗。請再試一次。",
+    "portalFailed": "開啟帳務入口網站失敗。請再試一次。",
+    "noStripeCustomer": "請先訂閱付費方案，才能管理帳務詳細資料。"
+  },
+  "sidebar": {
+    "billing": "方案與帳務"
+  }
+}

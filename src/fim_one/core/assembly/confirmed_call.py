@@ -22,11 +22,14 @@ async def credential_source(db: Any, connector_id: str, user_id: str) -> str:
     ``own`` if they saved one for it, else ``owner``."""
     from sqlalchemy import select
 
+    from fim_one.core.assembly.credentials import saved_connector_credential
+    from fim_one.db.models.connector import Connector
     from fim_one.db.models.connector_credential import ConnectorCredential
 
-    own = (
+    row = (
         await db.execute(
-            select(ConnectorCredential.id)
+            select(ConnectorCredential.credentials_blob, Connector.auth_type)
+            .join(Connector, Connector.id == ConnectorCredential.connector_id)
             .where(
                 ConnectorCredential.connector_id == connector_id,
                 ConnectorCredential.user_id == user_id,
@@ -34,7 +37,8 @@ async def credential_source(db: Any, connector_id: str, user_id: str) -> str:
             .limit(1)
         )
     ).first()
-    return "own" if own is not None else "owner"
+    own = row is not None and saved_connector_credential(row[1], row[0]) is not None
+    return "own" if own else "owner"
 
 
 #: An env value shorter than this is masked only where it is a whole argument

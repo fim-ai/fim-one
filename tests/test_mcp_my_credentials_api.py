@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from fim_one.db.base import Base
 from fim_one.db.models.mcp_server import MCPServer
 from fim_one.db.models.mcp_server_credential import MCPServerCredential
+from fim_one.db.models.organization import OrgMembership
 from fim_one.db.models.resource_subscription import ResourceSubscription
 from fim_one.web.api.mcp_servers import (
     get_mcp_server,
@@ -75,6 +76,8 @@ async def session() -> AsyncIterator[AsyncSession]:
                 allow_fallback=False,
             )
         )
+        # A subscription holds while its holder belongs to the organization.
+        s.add(OrgMembership(org_id="org-1", user_id=SUBSCRIBER, role="member"))
         for sid in (HTTP_ID, STDIO_ID):
             s.add(
                 ResourceSubscription(
@@ -135,6 +138,19 @@ class TestSaveChecksTransport:
         assert await _save(
             session, HTTP_ID, env={"ANYTHING": "x"}, headers={"Authorization": "Bearer mine"}
         ) == {"saved": True}
+
+    async def test_a_blank_header_beside_a_filled_one_is_left_out(
+        self, session: AsyncSession
+    ) -> None:
+        await _save(session, HTTP_ID, headers={"Authorization": "Bearer mine", "X-Tenant": " "})
+
+        resp = await get_my_mcp_credentials(HTTP_ID, current_user=_user(SUBSCRIBER), db=session)
+        assert resp.data["headers"] == {"Authorization": "Bearer mine"}
+
+    async def test_only_blank_headers_are_refused(self, session: AsyncSession) -> None:
+        with pytest.raises(AppError) as exc:
+            await _save(session, HTTP_ID, headers={"Authorization": ""})
+        assert exc.value.error_code == "mcp_credential_needs_headers"
 
     async def test_empty_body_still_clears(self, session: AsyncSession) -> None:
         await _save(session, HTTP_ID, headers={"Authorization": "Bearer mine"})

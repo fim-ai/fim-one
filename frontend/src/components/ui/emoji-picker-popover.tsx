@@ -6,6 +6,11 @@ import { EmojiPicker } from "frimousse"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Button } from "@/components/ui/button"
 
+// Emoji data (emojibase-data, MIT) served by the portal itself instead of
+// frimousse's default CDN, so the picker works without internet access.
+// public/emojibase/<version>/en/{data,messages}.json
+export const EMOJIBASE_URL = "/emojibase/18.0.0"
+
 interface EmojiPickerPopoverProps {
   value: string | null
   onChange: (emoji: string | null) => void
@@ -41,6 +46,7 @@ export function EmojiPickerPopover({
       >
         <div className="flex flex-col">
           <EmojiPicker.Root
+            emojibaseUrl={EMOJIBASE_URL}
             onEmojiSelect={({ emoji }) => {
               onChange(emoji)
               setOpen(false)

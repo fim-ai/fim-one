@@ -13,8 +13,8 @@ Instead:
 
 1. Add or update a rule in this file.
 2. Commit the change.
-3. The next `translate.py` run (local hook or CI) applies the new rule to all
-   five locales.
+3. The next `translate.py` run (local hook or CI) applies the new rule to every
+   target locale.
 4. To retroactively fix existing translations that predate your new rule, run:
    `uv run scripts/translate.py --files <affected files> --force`
 
@@ -39,7 +39,7 @@ industry-standard technical terms, or code identifiers.
 ### Company legal names
 - FIM Labs Pte. Ltd.: keep verbatim in every locale.
 - Beijing FIM Network Technology Co., Ltd.: in zh write exactly
-  `北京飞沐网络科技有限公司`; in ja/ko/de/fr keep the English name verbatim.
+  `北京飞沐网络科技有限公司`; in zh-TW/ja/ko/de/fr keep the English name verbatim.
   Never transliterate "FIM" into Chinese characters (e.g. 帆幂).
 
 ### Technical standards and protocols
@@ -126,6 +126,31 @@ Do not vary by section or by translator preference.
 | locale | 语言环境 | |
 | i18n | 国际化 | spell out when it reads better |
 
+### Traditional Chinese (zh-TW)
+Write Traditional characters with Taiwan vocabulary; never output Simplified
+characters. Use the zh table above written in Traditional characters (agent →
+智能體, connector → 連接器, approval → 審批, prompt → 提示詞), except where
+Taiwan usage differs:
+
+| English | 繁體中文 | NEVER |
+|---|---|---|
+| settings | 設定 | 設置 |
+| file | 檔案 | 文件 |
+| data | 資料 | 數據 |
+| database | 資料庫 | 數據庫 |
+| network | 網路 | 網絡 |
+| default | 預設 | 默認 |
+| user | 使用者 | 用戶 |
+| program | 程式 | 程序 |
+| server | 伺服器 | 服務器 |
+| information | 資訊 | 信息 |
+| assistant | 助理 | 助手 |
+| support (verb) | 支援 | 支持 |
+| log in / sign in | 登入 | 登錄 |
+| save | 儲存 | 保存 |
+
+Punctuation follows the zh rules, with 「」 for quotation marks.
+
 ### Japanese (ja)
 Use standard technical Japanese. Keep all ENGLISH in the "NEVER TRANSLATE"
 list above. For AI terms, use established Japanese technical vocabulary
@@ -183,14 +208,14 @@ Apply to all locales unless a language has a contradictory convention.
    term below and nothing else — no past-participle variants, no synonyms, and
    never left in English.
 
-   | English | zh | ja | ko | de | fr |
-   |---|---|---|---|---|---|
-   | Added | 新增 | 追加 | 추가 | Hinzugefügt | Ajouté |
-   | Changed | 变更 | 変更 | 변경 | Geändert | Modifié |
-   | Deprecated | 弃用 | 非推奨 | 지원 중단 | Veraltet | Déprécié |
-   | Removed | 移除 | 削除 | 제거 | Entfernt | Supprimé |
-   | Fixed | 修复 | 修正 | 수정 | Behoben | Corrigé |
-   | Security | 安全 | セキュリティ | 보안 | Sicherheit | Sécurité |
+   | English | zh | zh-TW | ja | ko | de | fr |
+   |---|---|---|---|---|---|---|
+   | Added | 新增 | 新增 | 追加 | 추가 | Hinzugefügt | Ajouté |
+   | Changed | 变更 | 變更 | 変更 | 변경 | Geändert | Modifié |
+   | Deprecated | 弃用 | 棄用 | 非推奨 | 지원 중단 | Veraltet | Déprécié |
+   | Removed | 移除 | 移除 | 削除 | 제거 | Entfernt | Supprimé |
+   | Fixed | 修复 | 修復 | 修正 | 수정 | Behoben | Corrigé |
+   | Security | 安全 | 安全 | セキュリティ | 보안 | Sicherheit | Sécurité |
 
    `translate.py` pins these headings after translation as a backstop, so a
    drifting heading is corrected rather than shipped — but produce the right

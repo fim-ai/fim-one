@@ -29,7 +29,7 @@ flowchart TD
     end
 ```
 
-**Copilot** puts the agent inside a host system's UI, today by having the host page call the FIM One API (a drop-in iframe / widget embed is planned). Users interact with AI without leaving their familiar interface. It can use multiple connectors (host DB + notification service, etc.).
+**Copilot** puts the agent inside a host system's UI, either with the embed script (an iframe opened with an embed key and a short-lived token for the signed-in user) or by having the host page call the FIM One API. Users interact with AI without leaving their familiar interface. It can use multiple connectors (host DB + notification service, etc.).
 
 **Hub** is a standalone portal that connects all systems. It's not embedded in any single system -- it's the central intelligence layer where systems meet AI.
 
@@ -66,7 +66,7 @@ In the portal these live under **Integrations**, with one tab each:
 
 | Type | What it is | Runs as |
 |---|---|---|
-| **API connector** | A base URL, an auth method (none, bearer, API key, basic) and a list of actions (method, path, parameter schema). Created by hand, by importing an OpenAPI spec, or with the AI builder | `ConnectorToolAdapter`, an in-process HTTP client that injects the caller's credential |
+| **API connector** | A base URL, an auth method (none, bearer, API key, basic, OAuth 2.0) and a list of actions (method, path, parameter schema). Created by hand, by importing an OpenAPI spec, or with the AI builder | `ConnectorToolAdapter`, an in-process HTTP client that injects the caller's credential |
 | **Database connector** | A connection to PostgreSQL, MySQL, DM, KingbaseES or HighGo, with an introspected and annotatable schema | `DatabaseToolAdapter` over the matching driver; SQL is validated and read-only by default |
 | **MCP server** | Any server speaking the Model Context Protocol, over stdio or HTTP | A separate process (stdio) or remote endpoint, adapted into the same `Tool` protocol |
 

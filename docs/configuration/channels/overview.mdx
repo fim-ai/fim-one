@@ -81,3 +81,69 @@ Each channel type has its own credential shape and event-subscription dance — 
 - App secrets and encrypt keys are **encrypted at rest** with the key derived from `CREDENTIAL_ENCRYPTION_KEY`.
 - The callback endpoint (`/api/channels/{id}/callback`) **verifies every signature** against the stored `encrypt_key` before acting on the event. A push without a signature (Feishu's URL verification handshake) is accepted only when its encrypted envelope opens with the channel's Encrypt Key and its token matches the Verification Token when one is set; an unsigned, unencrypted body is refused.
 - A card click counts only when the clicker's Feishu account is linked to a FIM One user whom the agent's approver scope allows (the initiator, the agent owner, or any org member). Other members of the group can see the card but cannot decide it.
+
+## Platform alert webhooks
+
+Channels belong to an organization. Alerts about the platform itself go elsewhere: a platform administrator adds alert webhooks under **Admin → Notifications → Alert Webhooks**. Each webhook has a name, an https URL, an optional signing secret, the alert categories it receives and an on/off switch. Only platform administrators signed in to the portal can list or change them; API keys are refused whatever their scopes. Adding, changing, deleting and testing a webhook is recorded in the audit log, without the URL or the secret.
+
+| Category | Sent when | At most |
+|---|---|---|
+| `quota_exhausted` | A model call is refused because the user's token quota is used up | once a day per user |
+| `call_failures` | The last 5 recorded calls to one connector, database connector or MCP server all failed | once an hour per resource |
+| `login_locked` | An account's password sign-in is locked after repeated wrong passwords | once an hour per account |
+| `retention_sweep` | The daily audit retention sweep finished | once per 20 hours |
+| `background_task_exited` | A background loop of the service (scheduler, run supervisor, retention sweeper and others) stopped while the service was running | once an hour per loop |
+| `mcp_unreachable` | Connecting to one MCP server failed `MCP_CONNECT_FAILURE_ALERT_THRESHOLD` times in a row (default 3) | once an hour per server |
+
+The windows are aligned to the clock (UTC) and shared by every server process.
+
+### Request format
+
+Each alert is one `POST` with a JSON body:
+
+```json
+{
+  "id": "6f0c2b8e-…",
+  "category": "quota_exhausted",
+  "title": "Token quota used up",
+  "occurred_at": "2026-11-17T05:00:00.123456Z",
+  "source": "FIM One",
+  "test": false,
+  "subject": {"type": "user", "id": "<user id>", "name": "<username>"},
+  "details": {"used": 1000000, "cap": 1000000},
+  "dropped_alerts": 0
+}
+```
+
+`subject.type` is `user`, `connector`, `mcp_server`, `system` or `background_task`. `details` depends on the category: `used` and `cap`; `kind`, `consecutive_failures` and `last_status`; `locked_until` and `failed_attempts`; `outcome`, `removed` (rows per table) and `failed_tables`; `error` (the exception type, or `null`). `dropped_alerts` is the number of alerts to this webhook dropped by the rate limit (below) since the previous one that was sent. The body never carries an email address, a token, a secret, a call's arguments or its error text. **Send Test Alert** in the row menu sends `"category": "test"` with `"test": true`, once and without retries, and shows the result.
+
+Headers:
+
+| Header | Value |
+|---|---|
+| `X-FIM-Alert-Id` | The alert's id; the same on every retry, so a receiver can drop duplicates |
+| `X-FIM-Alert-Category` | The category |
+| `X-FIM-Timestamp` | Unix time in seconds of this attempt |
+| `X-FIM-Signature` | `sha256=` followed by the hex HMAC-SHA256 of `<X-FIM-Timestamp>.<raw body>`, keyed with the webhook's secret; absent when no secret is set |
+
+To verify a request, recompute the HMAC over the timestamp, a dot and the raw body bytes, compare it in constant time, and reject timestamps more than a few minutes old:
+
+```python
+import hashlib, hmac, time
+
+def verify(secret: str, timestamp: str, body: bytes, signature: str) -> bool:
+    if abs(time.time() - int(timestamp)) > 300:
+        return False
+    expected = hmac.new(secret.encode(), timestamp.encode() + b"." + body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(signature, f"sha256={expected}")
+```
+
+### Delivery
+
+- The URL must be https, without a user name or password, and resolve to public addresses only. The address is checked again on every connection, and redirects are not followed.
+- Each attempt has 8 seconds in all, from resolving the host name to reading the whole answer; past that it counts as failed. A failure of that kind, a network error, a 429 or a 5xx is retried twice, after 2 and 8 seconds; any other answer ends the delivery. A 2xx counts as delivered. **Send Test Alert** makes one attempt, so it answers within 8 seconds.
+- One webhook gets at most 30 alerts per clock minute from each server process; further alerts in that minute are dropped, and the next one sent carries their number in `dropped_alerts`.
+- At most 4 host names are resolved at once for alerts, outside the thread pool the rest of the service uses: a slow DNS server delays alerts, not sign-ins or other requests.
+- Delivery runs in the background: the request or job that raised the alert does not wait for it. Each delivery's outcome is shown in the webhook's row and recorded in the audit log as **Deliver Alert**, with the category, the number of attempts and the response status.
+- A failed delivery is recorded with a reason code: `timed_out`, `address_not_allowed`, `invalid_address`, `connection_failed`, `http_status` (with the status), `redirect_not_followed` or `unexpected_error`. The webhook's row shows it in words, and **Send Test Alert** answers `{"ok", "status_code", "error_code"}`.
+- The URL and the secret are stored encrypted with `CREDENTIAL_ENCRYPTION_KEY` and are not shown again after saving; the list shows the scheme and host only.

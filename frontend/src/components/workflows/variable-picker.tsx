@@ -13,6 +13,12 @@ import {
   Braces,
   UserCheck,
   Cable,
+  Globe,
+  Repeat,
+  Combine,
+  Type,
+  Signpost,
+  RefreshCw,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -40,6 +46,12 @@ const nodeTypeIcons: Record<WorkflowNodeType, React.ReactNode> = {
   connector: <Plug className="h-3 w-3" />,
   humanIntervention: <UserCheck className="h-3 w-3" />,
   mcp: <Cable className="h-3 w-3" />,
+  httpRequest: <Globe className="h-3 w-3" />,
+  iteration: <Repeat className="h-3 w-3" />,
+  variableAggregator: <Combine className="h-3 w-3" />,
+  textProcess: <Type className="h-3 w-3" />,
+  intentClassifier: <Signpost className="h-3 w-3" />,
+  loop: <RefreshCw className="h-3 w-3" />,
 }
 
 const nodeTypeColors: Record<WorkflowNodeType, string> = {
@@ -52,6 +64,12 @@ const nodeTypeColors: Record<WorkflowNodeType, string> = {
   connector: "text-purple-500",
   humanIntervention: "text-sky-500",
   mcp: "text-violet-500",
+  httpRequest: "text-cyan-500",
+  iteration: "text-amber-500",
+  variableAggregator: "text-lime-500",
+  textProcess: "text-slate-500",
+  intentClassifier: "text-pink-500",
+  loop: "text-rose-500",
 }
 
 // --- Helper: extract output variables from a node ---
@@ -95,6 +113,12 @@ export function getNodeOutputVariables(node: Node): NodeVariable[] {
     case "knowledgeRetrieval":
     case "connector":
     case "mcp":
+    case "httpRequest":
+    case "iteration":
+    case "variableAggregator":
+    case "textProcess":
+    case "intentClassifier":
+    case "loop":
     case "humanIntervention": {
       const outputVar = (data.output_variable ?? "") as string
       if (outputVar) {

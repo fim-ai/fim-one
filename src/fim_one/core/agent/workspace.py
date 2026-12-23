@@ -20,7 +20,7 @@ import logging
 import os
 import threading
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +35,11 @@ DEFAULT_OFFLOAD_THRESHOLD = int(
 
 # Number of preview characters to include in the truncated result.
 _PREVIEW_CHARS = int(os.getenv("WORKSPACE_PREVIEW_CHARS", "2000"))
+
+# Most characters of one tool result saved to the workspace. A longer
+# result is saved up to this many, with a line at the end saying so: one
+# runaway call does not fill the disk the workspace shares with the sandbox.
+MAX_OFFLOAD_CHARS = int(os.getenv("WORKSPACE_OFFLOAD_MAX_CHARS", "10000000"))
 
 # Max age in hours before workspace cleanup deletes files.
 _CLEANUP_MAX_HOURS = int(os.getenv("WORKSPACE_CLEANUP_MAX_HOURS", "72"))
@@ -180,18 +185,37 @@ class AgentWorkspace:
                 "the whole file.]"
             )
 
-        uri = self.save_tool_output(tool_name, output)
-        preview = output[:_PREVIEW_CHARS]
-        # The banner leads and is imperative on purpose: weaker models kept
-        # ignoring a trailing "was saved" note and re-fetched the same data
-        # page by page for a dozen iterations instead of reading the file.
-        return (
-            f"[TRUNCATED PREVIEW — the COMPLETE output ({len(output)} chars) "
-            f"is already saved to {uri}. Do NOT re-run this call and do NOT "
-            "re-fetch the same data in smaller pieces; call "
-            f"read_workspace_file on {uri} to get the rest.]\n\n"
-            f"{preview}"
-        )
+        # The preview never shows more than an inline result may hold.
+        preview = output[: min(_PREVIEW_CHARS, self._offload_threshold)]
+        saved = output
+        if MAX_OFFLOAD_CHARS > 0 and len(output) > MAX_OFFLOAD_CHARS:
+            saved = (
+                output[:MAX_OFFLOAD_CHARS]
+                + f"\n\n[Saved the first {MAX_OFFLOAD_CHARS} of {len(output)} chars.]"
+            )
+        try:
+            uri = self.save_tool_output(tool_name, saved)
+        except Exception:
+            # The result is still the call's: show what fits inline rather
+            # than turning a successful call into an error.
+            logger.warning(
+                "Could not save output of '%s' to the workspace; showing it cut",
+                tool_name,
+                exc_info=True,
+            )
+            from fim_one.core.agent.context.tool_notices import ToolOutputInlineNotice
+
+            excerpt = output[: self._offload_threshold]
+            return ToolOutputInlineNotice(
+                shown_chars=len(excerpt), total_chars=len(output)
+            ).render(excerpt)
+        from fim_one.core.agent.context.tool_notices import ToolOutputSavedNotice
+
+        return ToolOutputSavedNotice(
+            uri=uri,
+            total_chars=len(output),
+            saved_chars=min(len(output), MAX_OFFLOAD_CHARS) if MAX_OFFLOAD_CHARS > 0 else len(output),
+        ).render(preview)
 
     # ------------------------------------------------------------------
     # Transcript snapshots
@@ -212,7 +236,7 @@ class AgentWorkspace:
         Returns:
             A ``workspace://`` URI pointing to the snapshot file.
         """
-        ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+        ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
         filename = f"transcript_{ts}_{uuid.uuid4().hex[:8]}.jsonl"
         lines: list[str] = []
         for msg in messages:
@@ -315,7 +339,7 @@ class AgentWorkspace:
                         "name": entry.name,
                         "size_bytes": entry.size,
                         "created_at": datetime.fromtimestamp(
-                            entry.mtime, tz=timezone.utc
+                            entry.mtime, tz=UTC
                         ).isoformat(),
                     })
         return sorted(files, key=lambda x: str(x["created_at"]), reverse=True)
@@ -336,7 +360,7 @@ class AgentWorkspace:
         Returns:
             A ``workspace://`` URI pointing to the handoff file.
         """
-        filename = f"HANDOFF_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.md"
+        filename = f"HANDOFF_{datetime.now(UTC).strftime('%Y%m%d_%H%M%S')}.md"
         filepath = self._dir / _INTERNAL_SUBDIR / filename
         with self._lock:
             safe_fs.write_text(self._dir, (_INTERNAL_SUBDIR, filename), summary)

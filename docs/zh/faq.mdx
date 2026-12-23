@@ -86,36 +86,36 @@ description: "关于 FIM One 的常见问题 — 设置、功能、许可等。"
 
     | 资源 | 要求 |
     |----------|-------------|
-    | **Python** | 3.11+ |
+    | **Python** | 3.11.5及更高版本 |
     | **RAM** | 至少2 GB |
-    | **磁盘** | 1 GB可用空间（此外还需要为上传的文档和向量存储预留空间） |
-    | **Node.js** | 18+（用于本地开发） |
+    | **磁盘** | 1 GB可用空间（还需为上传的文档和向量存储预留空间） |
+    | **Node.js** | 18及更高版本（用于本地开发） |
 
-    **生产环境推荐配置：**
+    **生产环境建议：**
 
-    | 资源 | 推荐配置 |
-    |----------|----------------|
-    | **RAM** | 4 GB+（尤其是在本地运行嵌入模型时） |
-    | **CPU** | 2个以上核心 |
+    | 资源 | 建议 |
+    |----------------|----------------|
+    | **RAM** | 4 GB及以上（尤其是在本地运行嵌入模型时） |
+    | **CPU** | 2个及以上核心 |
     | **数据库** | 多工作进程部署使用PostgreSQL |
 
-    **Docker替代方案：** Docker 20+和Docker Compose v2。不需要本地安装Python或Node.js——所有内容都会在容器内构建。
+    **Docker替代方案：** Docker 20及更高版本以及Docker Compose v2。无需本地安装Python或Node.js——所有内容都会在容器内构建。
   </Accordion>
 
-  <Accordion title="FIM One支持ARM/Apple Silicon吗？">
-    支持。Docker和本地开发都支持ARM架构，包括搭载Apple Silicon（M1/M2/M3/M4）的Mac。Docker镜像会原生构建为`linux/arm64`，所有Python和Node.js依赖都有兼容ARM的wheel或备用方案。
+  <Accordion title="FIM One支持ARM或Apple Silicon吗？">
+    支持。Docker和本地开发都支持ARM架构，包括搭载Apple Silicon（M1/M2/M3/M4）的Mac。Docker镜像会原生构建为`linux/arm64`，所有Python和Node.js依赖项都有兼容ARM的wheel或备用方案。
   </Accordion>
 
   <Accordion title="支持哪些数据库？">
-    FIM One以两种不同方式使用数据库：
+    FIM One以两种不同的方式使用数据库：
 
     **1. 内部数据库（FIM One自身的数据）：**
-    - **SQLite**——无需配置的默认选项，非常适合开发和单工作进程部署。
-    - **PostgreSQL**——生产环境推荐选项，多工作进程配置（`WORKERS > 1`）必需。
+    - **SQLite**——零配置默认选项，非常适合开发和单工作进程部署。
+    - **PostgreSQL**——生产环境推荐选项，多工作进程设置（`WORKERS > 1`）必需。
 
     **2. 连接器目标（要连接的系统）：**
 
-    FIM One可以通过数据库连接器连接外部数据库作为数据源：
+    FIM One可以通过数据库连接器连接到外部数据库，并将其作为数据源：
 
     | 数据库 | 状态 |
     |----------|--------|
@@ -123,9 +123,9 @@ description: "关于 FIM One 的常见问题 — 设置、功能、许可等。"
     | MySQL | 支持 |
     | DM（Dameng） | 支持 |
     | KingbaseES | 支持 |
-    | HighGo | 支持 |
+    | Highgo | 支持 |
 
-    数据库连接器通过一个`database`工具向智能体提供`list_tables`、`discover`和`query`操作（`DATABASE_TOOL_MODE=legacy`可恢复为每个连接器对应的三个工具）。其中包含架构内省和AI驱动的注释功能，查询默认仅允许读取。数据库连接器属于其所有者私有，无法共享。
+    数据库连接器通过一个包含`list_tables`、`discover`和`query`操作的`database`工具向智能体提供（`DATABASE_TOOL_MODE=legacy`可恢复为每个连接器提供三个工具）。其中包含架构内省和AI驱动的注释功能，查询默认只读。数据库连接器归其所有者私有，无法共享。
   </Accordion>
 
   <Accordion title="多个用户可以共享同一个实例吗？">
@@ -133,7 +133,7 @@ description: "关于 FIM One 的常见问题 — 设置、功能、许可等。"
 
     - **JWT身份验证**——基于令牌的身份验证，并为每个用户隔离会话。
     - **组织隔离**——资源（智能体、连接器、MCP服务器）限定在组织范围内。知识库对其所有者保持私有，绝不会直接共享。
-    - **基于角色的访问控制**——提供管理员和用户角色，并设置相应的权限边界。
+    - **基于角色的访问控制**——管理员和用户角色具有相应的权限边界。
     - **资源所有权**——对话和配置按用户隔离。
 
     对于多用户生产部署，请使用PostgreSQL作为内部数据库，并将`WORKERS`设置为与预期并发量相匹配的值。
@@ -143,59 +143,59 @@ description: "关于 FIM One 的常见问题 — 设置、功能、许可等。"
 ## 功能
 
 <AccordionGroup>
-  <Accordion title="ReAct 与 DAG 模式有什么区别？">
+  <Accordion title="ReAct 模式和 DAG 模式有什么区别？">
     FIM One 提供两种执行引擎，分别适用于不同类型的任务：
 
     | | ReAct（标准） | DAG（规划器） |
     |---|---|---|
-    | **工作方式** | 单一推理循环：推理、执行、观察，然后重复 | LLM 将目标分解为依赖图；独立步骤并行运行 |
-    | **最适合** | 定向查询、单系统查找、对话任务 | 多步骤任务、跨系统编排、并行数据收集 |
-    | **并发性** | 顺序执行（一次调用一个工具） | 并发执行（独立步骤通过 asyncio 同时运行） |
-    | **重新规划** | 不适用 | 如果未达成目标，最多总共执行3轮（首次规划加2次自动重新规划） |
+    | **工作方式** | 单一推理循环：推理、行动、观察，循环往复 | LLM 将目标分解为依赖图；独立步骤并行运行 |
+    | **最适合** | 聚焦查询、单系统查找、对话任务 | 多步骤任务、跨系统编排、并行数据收集 |
+    | **并发性** | 顺序执行（一次调用一个工具） | 并发执行（独立步骤通过asyncio同时运行） |
+    | **重新规划** | 不适用 | 如果未达成目标，最多总共进行3轮（首次规划加上2次自动重新规划） |
 
-    聊天和新建的智能体默认以 **标准**（ReAct）模式启动。**自动模式** 使用快速 LLM 分类器分析每个传入查询，并自动将其路由到最优引擎。通过聊天界面中的三向切换控件（自动/标准/规划器）选择模式。
+    聊天和新建的智能体默认以**标准**（ReAct）模式启动。**自动**模式使用快速LLM分类器分析每个传入查询，并自动将其路由到最合适的引擎。通过聊天界面中的三向切换控件选择模式（自动／标准／规划器）。
 
     如需深入了解，请参阅[执行模式](/concepts/execution-modes)。
   </Accordion>
 
   <Accordion title="如何添加新的连接器？">
-    FIM One 提供三种创建连接器的方式——无需编写 Python 代码：
+    FIM One 提供三种创建连接器的方式——无需编写Python代码：
 
-    **1. 导入 OpenAPI 规范** ——上传 YAML、JSON 文件，或指向 OpenAPI 规范的 URL。FIM One 会解析规范，并自动生成包含所有操作的连接器。
+    **1. 导入OpenAPI规范**——上传YAML、JSON文件，或提供指向OpenAPI规范的URL。FIM One 会解析该规范，并自动生成包含所有操作的连接器。
 
-    **2. AI 聊天构建器** ——使用自然语言描述要连接的 API。AI 会在对话中生成并迭代连接器配置，并使用10种专用构建器工具处理设置、操作、测试和智能体连接。
+    **2. AI聊天构建器**——用自然语言描述要连接的API。AI 会在对话中生成并迭代连接器配置，并使用10个专用构建器工具完成设置、操作、测试和智能体连接。
 
-    **3. MCP 协议** ——直接连接任意 MCP（Model Context Protocol）服务器。第三方 MCP 生态开箱即用。
+    **3. MCP协议**——直接连接任意MCP（Model Context Protocol）服务器。第三方MCP生态系统开箱即用。
 
     对于数据库连接器，请配置连接详细信息（主机、端口、凭据），FIM One 会自动生成架构内省和查询工具。
 
-    请参阅 [AI 构建器](/concepts/ai-builder)文档和[扩展指南](/extension-guide)，了解分步说明。
+    请参阅[AI构建器](/concepts/ai-builder)文档和[扩展指南](/extension-guide)了解分步说明。
   </Accordion>
 
-  <Accordion title="我可以将 FIM One 嵌入现有系统吗？">
-    可以，通过 API 实现。FIM One 的 **Copilot 模式** 是指将智能体置于宿主系统的 UI 中：
+  <Accordion title="可以将 FIM One 嵌入现有系统吗？">
+    可以。FIM One 的**Copilot模式**意味着将智能体置于宿主系统的UI中：
 
-    - **API** ——从自己的页面或小组件调用 FastAPI 后端（`POST /api/react`、`/api/dag`、`/api/auto`，通过 SSE 流式传输）。这是当前可用的方式。
-    - **iframe / Widget** ——计划提供开箱即用的嵌入代码片段，但目前尚未发布。
+    - **iframe／Widget**——组织管理员为组织共享的智能体以及允许显示这些智能体的网站创建嵌入密钥（设置→组织→嵌入密钥）。宿主页面加载`/embed/fim-embed-v1.js`；宿主后端为每个已登录用户使用密钥机密交换短期令牌（`POST /api/embed/token`）。嵌入式聊天会按业务记录保留对话，并在每条消息中接收当前页面的详细信息。为宿主用户创建账户需要平台管理员审批；该审批涵盖密钥所关联的智能体和获准来源，且不涵盖之后对这些智能体自身配置的更改；更改密钥关联的智能体或来源会使密钥失效。在按套餐销售访问权限的实例（`paid_only`）上，嵌入密钥不会创建账户：请先创建账户并为其分配套餐。
+    - **API**——从自有页面或Widget调用FastAPI后端（`POST /api/react`、`/api/dag`、`/api/auto`，通过SSE进行流式传输）。
 
-    在 Copilot 模式下，AI 会在用户熟悉的界面中与其协作——查询数据、生成报告并编排操作，而无需强迫用户切换应用程序。
+    在Copilot模式下，AI 会在用户熟悉的界面中与其协作——查询数据、生成报告并编排操作，无需用户切换应用。
 
-    请参阅[执行模式](/concepts/execution-modes)，了解独立、Copilot 和 Hub 交付模式；有关流式端点的信息，请参阅 [API 概览](/api/overview)。
+    请参阅[执行模式](/concepts/execution-modes)了解独立、Copilot和Hub交付模式，并参阅[API概览](/api/overview)了解流式端点。
   </Accordion>
 
-  <Accordion title="翻译系统是如何工作的？">
-    FIM One 支持6种语言（英语、中文、日语、韩语、德语和法语），并配备全自动翻译流水线：
+  <Accordion title="翻译系统如何工作？">
+    FIM One 支持7种语言（英语、简体中文和繁体中文、日语、韩语、德语、法语），并配备全自动翻译流水线：
 
-    1. **只编辑英文源文件** ——UI 字符串位于 `frontend/messages/en/*.json`，文档位于 `docs/*.mdx`（根目录）和 `README.md`。
-    2. **提交时自动翻译** ——提交前钩子会检测英文文件的变更，并通过项目的 Fast LLM 对其进行翻译。翻译采用增量方式：仅处理新增、修改或删除的内容。
-    3. **切勿手动编辑已翻译文件** ——`messages/zh/`、`messages/ja/`、`docs/zh/`、`docs/ja/` 等目录中的文件均为自动生成文件，之后会被覆盖。
+    1. **仅编辑英语源文件**——UI字符串位于`frontend/messages/en/*.json`，文档位于`docs/*.mdx`（根目录）和`README.md`。
+    2. **提交时自动翻译**——pre-commit钩子检测英语文件的更改，并通过项目的Fast LLM进行翻译。翻译采用增量方式：仅处理新增、修改或删除的内容。
+    3. **绝不要手动编辑翻译文件**——`messages/zh/`、`messages/ja/`、`docs/zh/`、`docs/ja/`等目录中的文件均为自动生成文件，后续会被覆盖。
 
-    克隆后要设置翻译钩子：
+    克隆后如需设置翻译钩子：
     ```bash
     bash scripts/setup-hooks.sh
     ```
 
-    强制执行完整重新翻译：
+    如需强制完整重新翻译：
     ```bash
     uv run scripts/translate.py --all
     ```
@@ -205,35 +205,35 @@ description: "关于 FIM One 的常见问题 — 设置、功能、许可等。"
 ## 贡献
 
 <AccordionGroup>
-  <Accordion title="我如何为 FIM One 做出贡献？">
-    FIM One 欢迎各种形式的贡献 — 代码、文档、翻译、错误报告和功能建议。
+  <Accordion title="如何为 FIM One 做出贡献？">
+    FIM One 欢迎各种形式的贡献——代码、文档、翻译、错误报告和功能创意。
 
-    **快速开始：**
-    1. 阅读[贡献指南](https://github.com/fim-ai/fim-one/blob/master/CONTRIBUTING.md)了解设置说明、编码规范和 PR 流程。
-    2. 浏览[好的第一个问题](https://github.com/fim-ai/fim-one/labels/good%20first%20issue)查找适合新手的精选任务。
-    3. 查看[开放问题](https://github.com/fim-ai/fim-one/issues)了解错误和功能请求。
+    **开始参与：**
+    1. 阅读[贡献指南](https://github.com/fim-ai/fim-one/blob/master/CONTRIBUTING.md)，了解设置说明、编码规范和 PR 流程。
+    2. 浏览[适合新手的议题](https://github.com/fim-ai/fim-one/labels/good%20first%20issue)，查找为新贡献者整理的任务。
+    3. 查看[未解决的议题](https://github.com/fim-ai/fim-one/issues)，了解错误和功能请求。
 
-    **先驱计划：** 前 100 位获得 PR 合并的贡献者将被认可为**创始贡献者**，获得永久署名、个人资料徽章和优先问题支持。
+    **先锋计划：** 前 100 位成功合并 PR 的贡献者将被授予**创始贡献者**称号，并获得永久贡献者署名、个人资料徽章和优先议题支持。
   </Accordion>
 
   <Accordion title="技术栈是什么？">
-    | 层级 | 技术 |
+    | 层 | 技术 |
     |-------|-----------|
-    | **后端** | Python 3.11+、FastAPI、SQLAlchemy、Alembic、asyncio |
+    | **后端** | Python 3.11.5+、FastAPI、SQLAlchemy、Alembic、asyncio |
     | **前端** | Next.js、React、TypeScript、Tailwind CSS、shadcn/ui |
-    | **LLM 集成** | OpenAI 兼容 API（提供商无关） |
+    | **LLM 集成** | 兼容 OpenAI 的 API（与提供商无关） |
     | **向量搜索** | LanceDB + Jina embeddings |
-    | **数据库** | SQLite（开发）/ PostgreSQL（生产） |
+    | **数据库** | SQLite（开发环境）/ PostgreSQL（生产环境） |
     | **包管理器** | uv（Python）、pnpm（Node.js） |
     | **部署** | Docker Compose、单进程脚本 |
 
-    代码库遵循异步优先、协议优先的架构，零供应商锁定。
+    代码库采用异步优先、协议优先的架构，不受任何供应商锁定。
   </Accordion>
 
-  <Accordion title="我在哪里可以获得帮助？">
-    - **文档** — 您正在这里。浏览[指南](/quickstart)、[概念](/architecture/system-overview)和[配置](/configuration/environment-variables)部分。
-    - **Discord** — 加入 [FIM One Discord](https://discord.gg/z64czxdC7z) 获取实时帮助和社区讨论。
-    - **GitHub Issues** — 在 [GitHub](https://github.com/fim-ai/fim-one/issues) 上提交错误报告和功能请求。
-    - **X** — 关注 [@FIM_Labs](https://x.com/FIM_Labs) 获取更新和公告。
+  <Accordion title="在哪里可以获得帮助？">
+    - **文档**——你现在就在这里。浏览[指南](/quickstart)、[概念](/architecture/system-overview)和[配置](/configuration/environment-variables)部分。
+    - **Discord**——加入 [FIM One Discord](https://discord.gg/z64czxdC7z)，获取实时帮助并参与社区讨论。
+    - **GitHub 议题**——在 [GitHub](https://github.com/fim-ai/fim-one/issues) 提交错误报告和功能请求。
+    - **X**——关注 [@FIM_Labs](https://x.com/FIM_Labs)，获取更新和公告。
   </Accordion>
 </AccordionGroup>

@@ -59,5 +59,6 @@
   "expandSidebarTooltipMac": "Seitenleiste erweitern ({shortcut})",
   "expandSidebarTooltipWin": "Seitenleiste erweitern ({shortcut})",
   "collapseSidebarTooltipMac": "Seitenleiste ausblenden ({shortcut})",
-  "collapseSidebarTooltipWin": "Seitenleiste ausblenden ({shortcut})"
+  "collapseSidebarTooltipWin": "Seitenleiste ausblenden ({shortcut})",
+  "tasks": "Aufgaben"
 }

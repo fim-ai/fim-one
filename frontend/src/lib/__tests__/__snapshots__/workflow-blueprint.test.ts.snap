@@ -44,6 +44,36 @@ exports[`serializeBlueprint > produces a v2 blueprint (snapshot) 1`] = `
       "source": "humanIntervention_1",
       "target": "mcp_1",
     },
+    {
+      "id": "e8",
+      "source": "mcp_1",
+      "target": "httpRequest_1",
+    },
+    {
+      "id": "e9",
+      "source": "httpRequest_1",
+      "target": "iteration_1",
+    },
+    {
+      "id": "e10",
+      "source": "iteration_1",
+      "target": "variableAggregator_1",
+    },
+    {
+      "id": "e11",
+      "source": "variableAggregator_1",
+      "target": "textProcess_1",
+    },
+    {
+      "id": "e12",
+      "source": "textProcess_1",
+      "target": "intentClassifier_1",
+    },
+    {
+      "id": "e13",
+      "source": "intentClassifier_1",
+      "target": "loop_1",
+    },
   ],
   "nodes": [
     {
@@ -180,6 +210,102 @@ exports[`serializeBlueprint > produces a v2 blueprint (snapshot) 1`] = `
         "y": 0,
       },
       "type": "mcp",
+    },
+    {
+      "data": {
+        "body": "",
+        "headers": [],
+        "label": "httpRequest step",
+        "method": "GET",
+        "note": "editor note",
+        "output_variable": "http_result",
+        "url": "",
+      },
+      "id": "httpRequest_1",
+      "position": {
+        "x": 1800,
+        "y": 0,
+      },
+      "type": "httpRequest",
+    },
+    {
+      "data": {
+        "concurrency": 1,
+        "items": "",
+        "label": "iteration step",
+        "note": "editor note",
+        "on_item_error": "stop",
+        "output_variable": "batch_result",
+        "step": null,
+      },
+      "id": "iteration_1",
+      "position": {
+        "x": 2000,
+        "y": 0,
+      },
+      "type": "iteration",
+    },
+    {
+      "data": {
+        "label": "variableAggregator step",
+        "mode": "first",
+        "note": "editor note",
+        "output_variable": "aggregated",
+        "sources": [],
+      },
+      "id": "variableAggregator_1",
+      "position": {
+        "x": 2200,
+        "y": 0,
+      },
+      "type": "variableAggregator",
+    },
+    {
+      "data": {
+        "input": "",
+        "label": "textProcess step",
+        "note": "editor note",
+        "operation": "template",
+        "output_variable": "text_result",
+      },
+      "id": "textProcess_1",
+      "position": {
+        "x": 2400,
+        "y": 0,
+      },
+      "type": "textProcess",
+    },
+    {
+      "data": {
+        "instructions": "",
+        "intents": [],
+        "label": "intentClassifier step",
+        "note": "editor note",
+        "output_variable": "intent",
+        "query_template": "",
+      },
+      "id": "intentClassifier_1",
+      "position": {
+        "x": 2600,
+        "y": 0,
+      },
+      "type": "intentClassifier",
+    },
+    {
+      "data": {
+        "label": "loop step",
+        "max_iterations": 5,
+        "note": "editor note",
+        "output_variable": "loop_result",
+        "step": null,
+        "until": null,
+      },
+      "id": "loop_1",
+      "position": {
+        "x": 2800,
+        "y": 0,
+      },
+      "type": "loop",
     },
   ],
   "schema_version": 2,

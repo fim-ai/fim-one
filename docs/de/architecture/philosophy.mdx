@@ -18,40 +18,40 @@ Heute liegt die Genauigkeit der LLM-Aufgabenzerlegung bei etwa 70-80% für nicht
 
 ## Werden ReAct und die DAG-Planung obsolet?
 
-ReAct wird nicht verschwinden – es wird im Modell aufgehen. Betrachten Sie die Analogie: Sie schreiben TCP-Handshakes nicht von Hand, aber TCP ist nicht verschwunden; es wurde vom Betriebssystem aufgenommen. Sobald Modelle leistungsfähig genug sind, wird die Think-Act-Observe-Schleife zu einem impliziten Verhalten innerhalb des Modells und nicht mehr zu explizitem Framework-Code. Das geschieht bereits: Claude Code ist im Wesentlichen ein ReAct-Agent, bei dem die Schleife vom Modell selbst und nicht von einem externen Harness gesteuert wird.
+ReAct wird nicht verschwinden – es wird im Modell aufgehen. Eine passende Analogie: Sie schreiben TCP-Handshakes nicht von Hand, aber TCP ist deshalb nicht verschwunden; es wurde vom Betriebssystem übernommen. Sobald Modelle leistungsfähig genug sind, wird die Think-Act-Observe-Schleife zu implizitem Verhalten innerhalb des Modells und nicht mehr zu explizitem Framework-Code. Das geschieht bereits: Claude Code ist im Wesentlichen ein ReAct-Agent, bei dem die Schleife vom Modell selbst und nicht von einem externen Harness gesteuert wird.
 
-Der bleibende Wert der DAG-Planung besteht nicht darin, „unintelligenten Modellen bei der Zerlegung von Aufgaben zu helfen“, sondern in der **Nebenläufigkeitsplanung**. Selbst bei unendlich leistungsfähigen Modellen setzt die Physik der Latenz Grenzen: Eine serielle Kette aus 10 LLM-Aufrufen dauert zehnmal länger als drei parallele Wellen. DAGs sind ein Engineering-Problem (wie man Dinge schnell und zuverlässig ausführt), kein Intelligenzproblem (wie man entscheidet, was ausgeführt werden soll). Wiederholungslogik, Kostenkontrolle, Timeout-Management und Beobachtbarkeit verschwinden nicht, wenn Modelle intelligenter werden.
+Der bleibende Wert der DAG-Planung besteht nicht darin, „dumme Modelle bei der Zerlegung von Aufgaben zu unterstützen“, sondern in der **parallelen Ausführung**. Selbst bei unendlich leistungsfähigen Modellen setzt die Physik Grenzen für die Latenz: Eine serielle Kette aus 10 LLM-Aufrufen dauert zehnmal länger als 3 parallele Wellen. DAG ist ein Engineering-Problem – wie Dinge schnell und zuverlässig ausgeführt werden – und kein Intelligenzproblem – wie entschieden wird, was ausgeführt werden soll. Wiederholungslogik, Kostenkontrolle, Timeout-Management und Observability verschwinden nicht, wenn Modelle intelligenter werden.
 
-Das Endziel: **Modelle bestimmen das „Was“ (die Planungsintelligenz wird im Modell verankert), Frameworks bestimmen das „Wie“ (Nebenläufigkeit, Wiederholungen, Überwachung und Kosten-Governance)**. Der bleibende Wert eines Frameworks ist nicht Intelligenz, sondern Governance.
+Das Endziel: **Modelle bestimmen das „Was“ (die Planungsintelligenz wird im Modell verankert), Frameworks bestimmen das „Wie“ (Parallelität, Wiederholungen, Überwachung und Kosten-Governance)**. Der bleibende Wert eines Frameworks ist nicht Intelligenz, sondern Governance.
 
-Dies ist der Satz, von dem der Rest von FIM One abhängt. Sobald das Modell das „Was“ übernimmt, verlagert sich der dauerhafte Wert auf die Steuerung des „Wie“ – und das wertvollste „Wie“ in jedem Unternehmen ist der *Zugriff* auf Systeme, die sich weigern, miteinander zu kommunizieren. Die Integrationsschicht ist davon nur einen logischen Schluss entfernt, und die Geschichte zeigt es: Das Projekt begann als DAG-Orchestrierungsframework (`fim-agent`) und wurde innerhalb einer einzigen Woche zu einer Connector-Plattform – nicht durch eine Neuentwicklung, sondern weil diese Wette dies bereits erforderlich machte.
+Dies ist der Satz, von dem der Rest von FIM One abhängt. Sobald das Modell das „Was“ bestimmt, verlagert sich der dauerhafte Wert auf die Steuerung des „Wie“ – und das wertvollste „Wie“ in jedem Unternehmen ist der *Zugriff* auf die Systeme, die sich weigern, miteinander zu kommunizieren. Die Integrationsschicht ist nur einen Schlussfolgerungsschritt von hier entfernt, und die Geschichte bestätigt es: Das Projekt begann als DAG-Orchestrierungsframework (`fim-agent`) und wurde innerhalb einer einzigen Woche zu einer Connector-Plattform – nicht durch eine Neuentwicklung, sondern weil diese Grundannahme dies bereits erforderlich machte.
 
-## Warum nicht den Workflow-Editor von Dify nachbilden
+## Warum wir nicht den Workflow-Editor von Dify nachbauen
 
 Eine naheliegende Frage lautet: Wenn DAG den flexiblen Anwendungsfall abdeckt, sollten wir dann nicht auch einen statischen Workflow-Editor für den deterministischen Anwendungsfall entwickeln?
 
-Nicht als Kernfunktion. FIM One bietet zwar einen visuellen Workflow-Editor (9 Knotentypen sowie Cron- und API-Trigger), dieser ist jedoch ein optionales Modul und standardmäßig deaktiviert. Die Gründe dafür, ihn nachrangig zu behandeln:
+Nicht als Kernkomponente. FIM One bietet zwar einen visuellen Workflow-Editor (15 Knotentypen sowie cron- und API-Trigger), dieser ist jedoch ein optionales, standardmäßig deaktiviertes Modul. Die Gründe, warum wir ihn nachrangig behandeln:
 
-1. **Die Workflows existieren bereits an anderer Stelle.** Die festen Abläufe von Behörden und Unternehmenskunden befinden sich in deren OA-, ERP- und Altsystemen. Sie wollen diese Abläufe nicht auf einer weiteren Plattform neu erstellen – sie wollen AI, die eine Verbindung zu den Systemen herstellen kann, in denen diese Abläufe bereits ausgeführt werden. Die Connector-Plattform (v0.6) löst genau dieses Problem.
+1. **Die Workflows existieren bereits an anderer Stelle.** Die festen Prozesse von Behörden und Unternehmenskunden befinden sich in deren OA-, ERP- und Legacy-Systemen. Sie wollen diese Abläufe nicht auf einer weiteren Plattform neu erstellen – sie wollen KI, die sich mit den Systemen verbinden kann, in denen diese Abläufe bereits ausgeführt werden. Die Connector Platform (v0.6) löst genau dieses Problem.
 
-2. **Bestehende Funktionen lassen sich zu festen Pipelines kombinieren.** Geplante Jobs (v1.0) lösen einen DAG-Agenten mit einem fest vorgegebenen Prompt aus; der DAG plant die Schritte dynamisch; Connectors (v0.6) stellen die Verbindung zu den Zielsystemen her. Diese Kombination entspricht einer statischen Pipeline – ist aber flexibler, weil das LLM seinen Plan anhand der vorgefundenen Daten anpassen kann. Eine separate Pipeline-DSL ist nicht erforderlich.
+2. **Vorhandene Funktionen lassen sich zu festen Pipelines kombinieren.** Scheduled Jobs (v1.0) lösen einen DAG-Agenten mit einem festen Prompt aus; der DAG plant die Schritte dynamisch; Connectors (v0.6) stellen die Verbindung zu den Zielsystemen her. Diese Kombination entspricht einer statischen Pipeline – ist aber flexibler, weil das LLM seinen Plan anhand der vorgefundenen Daten anpassen kann. Eine separate Pipeline-DSL ist nicht erforderlich.
 
-3. **Ungleichgewicht bei den Investitionen.** Ein visueller Workflow-Editor in Produktionsqualität (Canvas, Knotentypen, Variablenübergabe, Debugging und Replay) erfordert monatelange gezielte Entwicklungsarbeit. Das Ergebnis wäre eine weniger ausgereifte Kopie dessen, was die Community von Dify mit 120.000 Sternen bereits pflegt. Diese Arbeit ist besser in die Connector-Architektur investiert – eine Fähigkeit, die kein Wettbewerber anbietet.
+3. **Ungleichgewicht bei den Investitionen.** Ein hochwertiger visueller Workflow-Editor für den Produktionseinsatz (Canvas, Knotentypen, Variablenübergabe, Debugging und Replay) erfordert monatelange dedizierte Arbeit. Das Ergebnis wäre eine Lösung mit geringerer Detailtreue als das, was die Community von Dify mit 120.000 Sternen bereits pflegt. Diese Arbeit ist besser in die Connector-Architektur investiert – eine Fähigkeit, die kein Wettbewerber anbietet.
 
-Die strategische Wette: **Nicht bei der Workflow-Visualisierung konkurrieren, sondern bei der Agent-Plattform, auf der Systeme und AI zusammenkommen.** Dify kann „AI-Workflows visuell erstellen“ für sich beanspruchen. FIM One steht für „die All-in-One-Agent-Plattform für Global × China-Unternehmen“.
+Die strategische Entscheidung lautet: **Nicht mit Workflow-Visualisierung konkurrieren, sondern mit einer Agent-Plattform, auf der Systeme und KI zusammenkommen.** Dify kann „KI-Workflows visuell erstellen“ für sich beanspruchen. FIM One steht für „die All-in-one-Agent-Plattform für globale und chinesische Unternehmen“.
 
 ## Wo FIM One steht
 
 FIM One ist weder ein „AGI-Aufgabenplaner“ noch in erster Linie eine statische Workflow-Engine. Es nimmt eine Zwischenposition ein: Planungsfähigkeit mit Einschränkungen, Nebenläufigkeit mit Beobachtbarkeit.
 
-- Im Vergleich zu **Dify**: flexibler – Generierung von DAGs zur Laufzeit statt Flussdiagrammen zur Entwurfszeit. Sie müssen nicht jeden Ausführungspfad im Voraus berücksichtigen. FIM One konkurriert nicht bei der visuellen Workflow-Bearbeitung, sondern bei der Integration von Legacy-Systemen.
-- Im Vergleich zu **AutoGPT**: kontrollierter – begrenzte Iterationen, Grenzen für die Neuplanung und Bestätigungsschranken durch Menschen. Autonomie innerhalb klarer Leitplanken.
+- Im Vergleich zu **Dify**: flexibler – Generierung von DAGs zur Laufzeit statt Flowcharts zur Entwurfszeit. Sie müssen nicht jeden Ausführungspfad im Voraus vorwegnehmen. FIM One konkurriert nicht bei der visuellen Workflow-Bearbeitung, sondern bei der Integration von Legacy-Systemen.
+- Im Vergleich zu **AutoGPT**: kontrollierter – begrenzte Iterationen, Limits für die Neuplanung und Bestätigungsschranken durch Menschen. Autonomie innerhalb festgelegter Leitplanken.
 
-Die Strategie ist unkompliziert: Zuerst das Orchestrierungs-Framework entwickeln und es im Laufe der Zeit durch immer leistungsfähigere Modelle mit Fähigkeiten ausstatten.
+Die Strategie ist unkompliziert: Jetzt das Orchestrierungsframework aufbauen und es im Laufe der Zeit durch immer leistungsfähigere Modelle mit Fähigkeiten ausstatten.
 
-## Wo FIM One im Spektrum von Planung und Ausführung steht
+## Wo FIM One positioniert ist: Spektrum von Planung und Ausführung
 
-Die Landschaft der KI-Ausführung lässt sich anhand zweier Achsen abbilden: wie Pläne erstellt werden (statisch vs. dynamisch) und wie sie ausgeführt werden (starr vs. adaptiv):
+Die Landschaft der KI-Ausführung lässt sich anhand zweier Achsen darstellen: wie Pläne erstellt werden (statisch vs. dynamisch) und wie sie ausgeführt werden (starr vs. adaptiv):
 
 ```mermaid
 quadrantChart
@@ -75,30 +75,30 @@ quadrantChart
     classDef highlight color: #0066FF, radius: 12, stroke-color: #0052CC, stroke-width: 2px
 ```
 
-**Warum Dify/n8n für statische Planung und statische Ausführung stehen**: Der DAG wird von einem Menschen zur Entwurfszeit auf einer visuellen Arbeitsfläche gezeichnet. Jeder Knoten führt eine feste Operation aus (einen LLM-Aufruf mit einem festen Prompt, eine HTTP-Anfrage oder einen Codeblock). Zur Laufzeit gibt es keine erneute Planung – wenn ein Schritt fehlschlägt, schlägt der Workflow fehl oder folgt einem fest verdrahteten Fehlerzweig. Strukturell entspricht dies BPM, nur mit KI-Knoten im Graphen.
+**Warum Dify/n8n für statische Planung + statische Ausführung stehen**: Der DAG wird zur Entwurfszeit von einem Menschen auf einer visuellen Oberfläche gezeichnet. Jeder Knoten führt eine festgelegte Operation aus (ein LLM-Aufruf mit einem festen Prompt, eine HTTP-Anfrage oder ein Codeblock). Es gibt keine Neuplanung zur Laufzeit – wenn ein Schritt fehlschlägt, schlägt der Workflow fehl oder folgt einem vorab verdrahteten Fehlerzweig. Strukturell entspricht dies BPM, nur dass sich KI-Knoten im Graphen befinden.
 
-**Die Position von FIM One: dynamische Planung und dynamische Ausführung**
+**Die Position von FIM One: dynamische Planung + dynamische Ausführung**
 
 - **Die DAG-Topologie wird zur Laufzeit von einem LLM generiert** (dynamische Planung) – kein Mensch entwirft den Graphen
-- **Jeder DAG-Knoten führt eine vollständige ReAct-Schleife aus** (dynamische Ausführung) – Knoten führen Schlussfolgerungen durch, verwenden Tools und passen sich an
-- **Mechanismus zur erneuten Planung** (ausführen → analysieren → bei unbefriedigendem Ergebnis erneut planen)
-- Die Ausführung ist jedoch begrenzt: insgesamt maximal 3 Runden (der ursprüngliche Plan plus 2 erneute Planungen), Token-Budgets und menschliche Bestätigungs-Gates
+- **Jeder DAG-Knoten führt eine vollständige ReAct-Schleife aus** (dynamische Ausführung) – Knoten ziehen Schlussfolgerungen, verwenden Tools und passen sich an
+- **Mechanismus zur Neuplanung** (ausführen → analysieren → bei unbefriedigendem Ergebnis neu planen)
+- Jedoch begrenzt: maximal 3 Runden insgesamt (der erste Plan plus 2 Neuplanungen), Token-Budgets und Bestätigungsgates durch Menschen
 
-Damit befindet sich FIM One im selben Quadranten wie AutoGPT, jedoch mit technischen Einschränkungen, die unkontrolliertes Verhalten verhindern. Es ist flexibler als BPM/Dify und kontrollierter als AutoGPT.
+Damit befindet sich FIM One im selben Quadranten wie AutoGPT, jedoch mit technischen Einschränkungen, die unkontrolliertes Verhalten verhindern. Flexibler als BPM/Dify, kontrollierter als AutoGPT.
 
 ## Begriffsglossar
 
 Für Leser, die mit der in diesem Dokument verwendeten Terminologie nicht vertraut sind:
 
-| Begriff | Kurzbeschreibung | Bezug zu FIM One |
+| Begriff | Erklärung in einem Satz | Bezug zu FIM One |
 |------|---------------------|----------------------|
-| **BPM** (Business Process Management) | Prozesse werden zur Entwurfszeit vollständig festgelegt und strikt ausgeführt. Camunda, Activiti. | FIM One ist **kein** BPM. Festgelegte Prozesse werden vom optionalen Workflow-Modul abgedeckt, nicht vom Kernsystem. |
-| **FSM** (Finite State Machine) | Das System befindet sich jederzeit genau in einem Zustand; Ereignisse lösen Zustandsübergänge aus. Schleifen werden unterstützt (Ablehnung → erneute Einreichung). | Zielsysteme (ERP-, Vertragssysteme) verwenden intern FSM. FIM One **benötigt keine eigene FSM** – es ruft die API des Zielsystems auf. |
-| **ACM** (Adaptive Case Management) | Das Gerüst ist statisch, die Verzweigungen sind dynamisch. Der Hauptablauf ist vordefiniert, und jeder Knoten passt sich zur Laufzeit an. | Der DAG + ReAct von FIM One fällt natürlich in diesen Quadranten. |
-| **HTN** (Hierarchical Task Network) | Rekursive Aufgabenzerlegung: übergeordnete Aufgabe → Teilaufgaben → atomare Vorgänge. | Die Neuplanung des DAG deckt die meisten Szenarien ab; ein vollständiges HTN ist derzeit nicht erforderlich. |
-| **iPaaS** (Integration Platform as a Service) | Cloud-Integrationsplattform zur Verbindung mehrerer SaaS-/On-Premises-Systeme. MuleSoft, Zapier. | Die Integrationsschicht von FIM One ähnelt einem **KI-nativen iPaaS** – natürliche Sprache steuert die systemübergreifende Integration. |
-| **MDM** (Master Data Management) | Entitätsdatensätze werden systemübergreifend dedupliziert und zu einem „Golden Record“ vereinheitlicht. Reltio, Informatica, Tamr. | FIM One **verbindet sich mit** MDM-Systemen; es repliziert keine Entitätsauflösung. |
-| **Context Layer / System of Context** | Einheitlicher Entitäts- und Beziehungsgraph, der KI-Agenten vertrauenswürdigen Geschäftskontext bereitstellt. Der Begriff wurde von Reltio (2026) popularisiert. | FIM One delegiert dies an vorgelagerte MDM-/Datenplattformen. Skills bieten für häufige Anwendungsfälle eine leichtgewichtige Aggregation. |
+| **BPM** (Business Process Management) | Prozesse werden zum Entwurfszeitpunkt vollständig festgelegt und strikt ausgeführt. Camunda, Activiti. | FIM One ist **kein** BPM. Festgelegte Prozesse werden durch das optionale Workflow-Modul abgedeckt, nicht durch den Kern. |
+| **FSM** (Finite State Machine) | Das System befindet sich zu jedem Zeitpunkt genau in einem Zustand; Ereignisse lösen Übergänge aus. Schleifen werden unterstützt (Ablehnung → erneute Einreichung). | Zielsysteme (ERP, Vertragssysteme) verwenden intern FSM. FIM One **benötigt keine eigene FSM** – es ruft die API des Zielsystems auf. |
+| **ACM** (Adaptive Case Management) | Das Grundgerüst ist statisch, die Verzweigungen sind dynamisch. Der Hauptablauf ist vordefiniert, und jeder Knoten passt sich zur Laufzeit an. | Der DAG von FIM One in Verbindung mit ReAct fällt ganz natürlich in diesen Quadranten. |
+| **HTN** (Hierarchical Task Network) | Rekursive Zerlegung von Aufgaben: übergeordnete Aufgabe → Teilaufgaben → atomare Operationen. | Die Neuplanung des DAG deckt die meisten Szenarien ab; ein vollständiges HTN ist derzeit nicht erforderlich. |
+| **iPaaS** (Integration Platform as a Service) | Cloud-Integrationsplattform zur Verbindung mehrerer SaaS-/On-Premises-Systeme. MuleSoft, Zapier. | Die Integrationsschicht von FIM One ähnelt einer **AI-nativen iPaaS** – natürliche Sprache steuert die systemübergreifende Integration. |
+| **MDM** (Master Data Management) | Entitäten-Datensätze werden systemübergreifend dedupliziert und zu einem „Golden Record“ vereinheitlicht. Reltio, Informatica, Tamr. | FIM One **verbindet sich mit** MDM-Systemen; die Entitätsauflösung wird nicht repliziert. |
+| **Context Layer / System of Context** | Einheitlicher Entitäten- und Beziehungsgraph, der KI-Agenten vertrauenswürdigen Geschäftskontext bereitstellt. Der Begriff wurde durch Reltio (2026) bekannt. | FIM One delegiert dies an vorgelagerte MDM-/Datenplattformen. Skills bieten für häufige Fälle eine leichtgewichtige Aggregation. |
 
 ## Architektur-Grenze: FIM One repliziert keine Workflow-Logik
 
@@ -242,21 +242,21 @@ FIM One's Beziehung zur Kontextschicht ist wie SQLAlchemy's Beziehung zur Datenb
 
 ## Wo FIM One im KI-Stack sitzt
 
-### Das Schichtenmodell
+### Das geschichtete Modell
 
-Ein nützliches mentales Modell (nach [Phil Schmid](https://www.philschmid.de/)) ordnet AI-Systeme einem vierstufigen Stack zu, der analog zu Computerhardware aufgebaut ist:
+Ein nützliches mentales Modell (mit Dank an [Phil Schmid](https://www.philschmid.de/)) ordnet AI-Systeme einem Stack aus vier Schichten zu, der analog zu Computerhardware aufgebaut ist:
 
 | Schicht | Analogie | FIM One-Komponente |
 |-------|---------|-------------------|
-| **Modell** | CPU | ModelRegistry – jedes OpenAI-kompatible LLM |
+| **Modell** | CPU | ModelRegistry -- beliebiges OpenAI-kompatibles LLM |
 | **Kontext** | RAM | ContextGuard + Memory (Window / Summary / DB) |
 | **Harness** | Betriebssystem | ReAct Agent + DAG Planner + Hooks + ToolRegistry |
 | **Anwendung** | App | Portal, API |
 
-FIM One arbeitet auf der **Harness-Schicht** – es konkurriert nicht mit Modellen, sondern macht sie produktiv, indem es die richtigen Tools, Einschränkungen und Feedbackschleifen bereitstellt. Das Modell liefert die Intelligenz; der Harness sorgt für Governance, Nebenläufigkeit und Zuverlässigkeit.
+FIM One arbeitet auf der **Harness-Schicht** -- es tritt nicht in Konkurrenz zu Modellen, sondern macht sie durch die Bereitstellung der richtigen Tools, Einschränkungen und Feedbackschleifen produktiv. Das Modell liefert die Intelligenz; der Harness stellt Governance, Nebenläufigkeit und Zuverlässigkeit bereit.
 
-### Drei Epochen des KI-Engineerings
+### Drei Zeitalter des KI-Engineerings
 
-Die Disziplin hat sich in unterscheidbaren Phasen entwickelt: **Prompt Engineering** konzentrierte sich darauf, bessere Anweisungen zu formulieren, um einem festen Modell das gewünschte Verhalten zu entlocken. **Context Engineering** verlagerte den Fokus auf das Zusammenstellen der richtigen Informationen — das Abrufen von Dokumenten, das Einfügen von Tool-Ergebnissen und die Verwaltung des Speichers — damit das Modell über alles verfügt, was es für eine gute Inferenz benötigt. **Harness Engineering** geht noch weiter: Es gestaltet die gesamte Ausführungsumgebung rund um das Modell, einschließlich deterministischer Sicherheitsvorkehrungen, Tool-Orchestrierung, Feedbackschleifen und Kostenkontrollen.
+Die Disziplin hat sich in klar unterscheidbaren Phasen entwickelt: **Prompt Engineering** konzentrierte sich darauf, bessere Anweisungen zu formulieren, um einem feststehenden Modell das korrekte Verhalten zu entlocken. **Context Engineering** verlagerte den Fokus auf das Zusammenstellen der richtigen Informationen – das Abrufen von Dokumenten, das Einfügen von Tool-Ergebnissen und die Verwaltung des Speichers –, damit das Modell über alles verfügt, was es für gute Schlussfolgerungen benötigt. **Harness Engineering** geht noch weiter: Es gestaltet die vollständige Ausführungsumgebung rund um das Modell, einschließlich deterministischer Sicherheitsvorkehrungen, Tool-Orchestrierung, Feedbackschleifen und Kostenkontrollen.
 
-Die Architektur von FIM One verkörpert die Prinzipien des Harness Engineerings. Das [Hook-System](/architecture/hook-system) führt Plattformcode an klar definierten Punkten im Lebenszyklus außerhalb der LLM-Schleife aus — heute fängt `ApprovalGateHook` sensible Tool-Aufrufe ab und leitet die Genehmigung an eine Karte im Portal oder einen IM-Kanal weiter; dieselbe Abstraktion kann bei Bedarf auch Audit-Protokollierung, die Durchsetzung eines Nur-Lese-Modus, Ratenbegrenzungen und die Kürzung von Ergebnissen übernehmen. ContextGuard verwaltet, was wann in das Kontextfenster gelangt. Die dynamische Tool-Auswahl (Meta-Tools mit schrittweiser Offenlegung) hält die Tool-Oberfläche überschaubar, wenn die Anzahl der Connectoren wächst. Der Mechanismus zur Selbstreflexion in der ReAct-Schleife und der Re-Plan-Zyklus des DAG-Planers liefern strukturiertes Feedback, das die Ausführungsqualität verbessert, ohne ein leistungsfähigeres Modell zu erfordern.
+Die Architektur von FIM One verkörpert die Prinzipien des Harness Engineerings. Das [Hook-System](/architecture/hook-system) führt Plattformcode außerhalb der LLM-Schleife an klar definierten Lebenszyklus-Punkten aus – heute fängt `ApprovalGateHook` sensible Tool-Aufrufe ab und leitet die Genehmigung an eine Karte im Portal oder einen IM-Kanal weiter. Dieselbe Abstraktion kann bei Bedarf auch Audit-Protokollierung, die Durchsetzung eines Nur-Lese-Modus, Ratenbegrenzungen und die Kürzung von Ergebnissen übernehmen. ContextGuard verwaltet, was wann in das Kontextfenster gelangt. Die dynamische Tool-Auswahl (Meta-Tools mit schrittweiser Offenlegung) hält die Tool-Oberfläche auch bei wachsender Anzahl von Connectors überschaubar. Der Selbstreflexionsmechanismus der ReAct-Schleife und der Neuplanungszyklus des DAG-Planers liefern strukturiertes Feedback, das die Ausführungsqualität verbessert, ohne ein leistungsfähigeres Modell zu erfordern.

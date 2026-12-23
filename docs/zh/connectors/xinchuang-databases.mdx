@@ -4,25 +4,26 @@ icon: "database"
 description: "将 FIM One 连接到中国国产数据库：KingbaseES、DM8 和 HighGo。"
 ---
 
-FIM One 的数据库连接器提供五种驱动：PostgreSQL、MySQL、KingbaseES、HighGo 和 DM8。KingbaseES 和 HighGo 使用 PostgreSQL
-线缆协议，因此三种受支持的信创（信创——国产软件）数据库中，有两种无需额外适配即可使用；
+FIM One 的数据库连接器提供五种驱动：PostgreSQL、MySQL、
+KingbaseES、HighGo 和 DM8。KingbaseES 和 HighGo 使用 PostgreSQL
+线协议，因此三个受支持的信创（信创——国产软件）数据库中，有两个无需额外适配即可使用；
 只有 DM8（达梦）需要厂商驱动。
 
-本指南将介绍如何连接每种数据库。
+本指南将逐一介绍如何连接这些数据库。
 
 <Info>
   想了解驱动架构？请参阅
   [`src/fim_one/core/tool/connector/database/drivers/`](https://github.com/fim-ai/fim-one/tree/master/src/fim_one/core/tool/connector/database/drivers)。
-  如果线缆协议与 Postgres 兼容，添加另一个驱动只需约 60 行代码。
+  如果线协议兼容 Postgres，添加另一个驱动只需约 60 行代码。
 </Info>
 
 ## 支持矩阵
 
-| 数据库       | 供应商                 | 协议                 | 驱动包                 | 状态    |
-|----------------|------------------------|--------------------------|--------------------------------|-----------|
-| KingbaseES     | 人大金仓 / Kingbase     | PostgreSQL wire protocol | `asyncpg`（随 `[postgres]` 提供） | 可用于生产环境 |
-| HighGo         | 瀚高 / HighGo          | PostgreSQL wire protocol | `asyncpg`（随 `[postgres]` 提供） | 可用于生产环境 |
-| DM8            | 达梦 / DaMeng          | 原生 DM 协议       | `dmPython`（供应商 wheel）      | 可用于生产环境 |
+| 数据库         | 厂商                   | 协议                     | 驱动程序包                       | 状态       |
+|----------------|------------------------|--------------------------|----------------------------------|-----------|
+| KingbaseES     | 人大金仓 / Kingbase     | PostgreSQL 有线协议      | `asyncpg`（随 `[postgres]` 提供） | 生产就绪   |
+| HighGo         | 瀚高 / HighGo          | PostgreSQL 有线协议      | `asyncpg`（随 `[postgres]` 提供） | 生产就绪   |
+| DM8            | 达梦 / DaMeng          | 原生 DM 协议             | `dmPython`（厂商 wheel）         | 生产就绪   |
 
 ## 1. KingbaseES (人大金仓)
 
@@ -84,11 +85,10 @@ uv run python scripts/test_xinchuang_dbs.py \
     --user highgo --password highgo --database test
 ```
 
-## 3. DM8（达梦）
+## 3. DM8 (达梦)
 
-DM8 **不是** PostgreSQL 兼容数据库——它拥有自己的网络协议
-和自己的目录视图（`ALL_TABLES`、`ALL_TAB_COLUMNS`……）。FIM One 提供了专用的
-`DM8Driver`，用于封装官方 Python 客户端。
+DM8 **并不兼容** PostgreSQL——它拥有自己的线协议
+和自己的目录视图（`ALL_TABLES`、`ALL_TAB_COLUMNS`……）。FIM One 提供专用的 DM8Driver，用于封装官方 Python 客户端。
 
 ### 前置条件：安装 `dmPython`
 
@@ -152,4 +152,4 @@ uv run python scripts/test_xinchuang_dbs.py \
 
 - [数据库配置](/configuration/database)——FIM One 自身的后端存储
 - [环境变量](/configuration/environment-variables)——`DATABASE_TOOL_MODE`、`CREDENTIAL_ENCRYPTION_KEY`
-- [路线图](/roadmap)——计划中的工作；其中没有更多数据库驱动程序
+- [路线图](/roadmap)——计划中的工作；其中没有其他数据库驱动大发时时彩

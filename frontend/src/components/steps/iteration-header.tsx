@@ -37,6 +37,17 @@ export function IterationHeader({ data, summary }: IterationHeaderProps) {
           {summary}
         </span>
       )}
+      {!isLoading && (data.retries ?? 0) > 0 && (
+        <span className="shrink-0 text-[10px] text-muted-foreground">
+          {t("toolRetried", { n: data.retries ?? 0 })}
+        </span>
+      )}
+      {!isLoading && data.timedOut && (
+        <span className="shrink-0 text-[10px] text-muted-foreground">{t("toolTimedOut")}</span>
+      )}
+      {!isLoading && data.cancelled && (
+        <span className="shrink-0 text-[10px] text-muted-foreground">{t("toolCancelled")}</span>
+      )}
       {!isLoading && data.duration != null && (
         <span className="ml-auto flex items-center gap-1 text-[10px] text-muted-foreground shrink-0 tabular-nums">
           <Clock className="h-2.5 w-2.5" />

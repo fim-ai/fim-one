@@ -19,16 +19,16 @@ Dify / Manus sind **Ersatzprodukte** — sie fordern Benutzer auf, ihre Arbeit a
 
 | Dimension | Dify | Manus | Coze | FIM One |
 |-----------|------|-------|------|-----------|
-| **Ansatz** | Visueller DAG-Workflow-Builder | Autonomer Consumer-Agent | Visueller Builder + Agentenbereich | Grenzüberschreitende Agent-Plattform |
-| **Bereitstellung** | Eigenständige Plattform | Cloud-SaaS + API | Cloud-SaaS + Self-hosted (Coze Studio) | Plattform / API (Einbettung geplant) |
-| **Planung** | Von Menschen entworfene statische DAGs | Multi-Agent-Chain-of-Thought | Statische Workflows + dynamische Agents | LLM-DAG-Planung + ReAct-Schleifen |
-| **Integration von Legacy-Systemen** | API-Knoten (manuelle Verknüpfung) | Keine | Plugin-Marktplatz | Connector Platform (standardisiert) |
+| **Ansatz** | Visueller DAG-Workflow-Builder | Autonomer Consumer-Agent | Visueller Builder + Agentenbereich | Plattform für grenzüberschreitende Agenten |
+| **Bereitstellung** | Eigenständige Plattform | Cloud-SaaS + API | Cloud-SaaS + Self-Hosting (Coze Studio) | Plattform / API / Einbettungsskript |
+| **Planung** | Von Menschen entworfene statische DAGs | Multi-Agent-Chain-of-Thought | Statische Workflows + dynamische Agenten | LLM-DAG-Planung + ReAct-Schleifen |
+| **Integration von Legacy-Systemen** | API-Knoten (manuelle Verdrahtung) | Keine | Plugin-Marktplatz | Connector-Plattform (standardisiert) |
 | **Systemübergreifende Orchestrierung** | Nein | Nein | Nein | Ja (ein Agent über mehrere Systeme hinweg) |
-| **Einbettbar** | iframe + Script-Einbettung | Nur API | Chat SDK + mehr als 10 Kanäle | API (iframe / Widget geplant) |
+| **Einbettbar** | iframe + Skript-Einbettung | Nur API | Chat SDK + mehr als 10 Kanäle | Einbettungsskript + API |
 | **Menschliche Bestätigung** | Nein | Nein | Nein | Ja (Gate vor der Ausführung) |
-| **Self-hosted** | Ja (Docker Compose) | Nein | Ja (Coze Studio, Apache 2.0) | Ja (Docker Compose) |
+| **Self-Hosting** | Ja (Docker Compose) | Nein | Ja (Coze Studio, Apache 2.0) | Ja (Docker Compose) |
 | **Lizenz** | Apache 2.0 | Proprietär | Apache 2.0 (Coze Studio) | Source Available |
-| **Verbreitung** | Mehr als 121.000 Stars | Von Meta übernommen (mehr als 2 Mrd. $, regulatorische Prüfung in China) | Von ByteDance unterstützt, mehr als 20.000 Stars (Studio) | Frühe Entwicklungsphase |
+| **Nutzerakzeptanz** | Mehr als 121.000 Sterne | Von Meta übernommen (mehr als 2 Mrd. $, regulatorische Prüfung in China) | Von ByteDance unterstützt, mehr als 20.000 Sterne (Studio) | Frühphase |
 
 ## Benchmarking-Strategie
 
@@ -54,23 +54,24 @@ Integration adapters (API connector, database connector, MCP server)
 Legacy System (DB / API)
 ```
 
-API- und Datenbank-Connectoren werden als verwaltete Tools innerhalb des Prozesses ausgeführt; externe **MCP servers** werden über den MCP-Client unter derselben Governance eingebunden. Der Agent weiß nicht, dass er mit einem Legacy-System kommuniziert – Connectoren erscheinen als gewöhnliche Tools in der ToolRegistry. Keine andere Plattform in diesem Bereich verfügt über eine standardisierte Connector-Architektur mit integrierter Governance für Unternehmen. Eine ausführliche Beschreibung des Designs finden Sie unter [Connector-Architektur](/architecture/connector-architecture).
+API- und Datenbank-Connectoren laufen als verwaltete Tools im selben Prozess; externe **MCP-Server** werden über den MCP-Client unter derselben Governance eingebunden. Der Agent weiß nicht, dass er mit einem Altsystem kommuniziert – Connectoren erscheinen als gewöhnliche Tools in der ToolRegistry. Keine andere Plattform in diesem Bereich verfügt über eine standardisierte Connector-Architektur mit integrierter Governance für Unternehmen. Weitere Informationen zum vollständigen Design finden Sie unter [Connector-Architektur](/architecture/connector-architecture).
 
-### 2. Bereitstellung im Dualmodus (eingebetteter Modus geplant)
+### 2. Bereitstellung in zwei Modi
 
 ```
 Standalone:  Full web UI, independent AI assistant
-Embedded:    host page calls the API today; a drop-in script / iframe
-             embed with identity passed from the host is planned
+Embedded:    an embed script opens the agent's chat in an iframe, with
+             the user's identity passed from the host; or the host
+             page calls the API
 ```
 
-### 3. Menschliches Bestätigungs-Gate
+### 3. Manuelles Bestätigungs-Gate
 
-Connector-Aktionen, die als bestätigungspflichtig gekennzeichnet sind, erfordern eine ausdrückliche Genehmigung durch den Benutzer. Dies wird als Pre-Execution-Hook implementiert und verändert die Agent-Schleife nicht. Das SSE-Ereignis `awaiting_confirmation` pausiert die Ausführung, bis der Benutzer antwortet.
+Für Connector-Aktionen, die eine Bestätigung erfordern, ist eine ausdrückliche Genehmigung durch den Benutzer erforderlich. Die Implementierung erfolgt als Hook vor der Ausführung – die Agent-Schleife wird nicht verändert. Das SSE-Ereignis `awaiting_confirmation` pausiert die Ausführung, bis der Benutzer antwortet.
 
-### 4. Injektion des Seitenkontexts (geplant)
+### 4. Seitenkontext-Injektion
 
-Nicht ausgeliefert; dies hängt von der Einbettung ab. Bei der Einbettung liest das Widget den Kontext der Hostseite (aktuelle Vertrags-ID, Seiten-URL, DOM-Selektoren) und fügt ihn in den Kontext des Agents ein. Der Agent versteht, *wo* sich der Benutzer befindet, nicht nur, *was* er gefragt hat.
+Eine Seite, die den Chat einbettet, kann mit jeder Nachricht die von ihr angezeigten Informationen übergeben (z. B. Felder wie die ID des aktuellen Vertrags und einen Text), und der Agent liest sie als Kontext. Der Agent versteht, *wo* sich der Benutzer befindet, nicht nur, *was* er gefragt hat.
 
 ## Kategorie-Dauerhaftigkeitsanalyse
 
@@ -119,10 +120,10 @@ Die Connector-Architektur von FIM One ist konzeptionell **MuleSoft des KI-Zeital
 
 | | MuleSoft | FIM One |
 |-|----------|-----------|
-| **Was** | API-Integration von System zu System | Grenzüberschreitende Agentenplattform für die Systemintegration |
-| **Wie** | Connectoren + deklaratives Mapping | API-/Datenbank-Connectoren und MCP-Server + Connector-Governance-Schicht |
-| **Protokoll** | Anypoint SDK | HTTP, SQL-Treiber, MCP (offener Standard) + Governance-Schicht |
+| **Was** | Systemübergreifende API-Integration | Grenzüberschreitende Agentenplattform für Systemintegration |
+| **Wie** | Connectoren + deklaratives Mapping | API-/Datenbank-Connectoren und MCP-Server + Connector Governance Layer |
+| **Protokoll** | Anypoint SDK | HTTP, SQL-Treiber, MCP (offener Standard) + Governance Layer |
 | **Standardisierung** | Anypoint-Connectoren | Manuelle Konfiguration, OpenAPI-Import oder KI-Builder |
-| **Mehrwert** | „Alles verbinden“ | „All-in-one-Agentenplattform für Global × China-Unternehmen“ |
+| **Wert** | „Alles verbinden“ | „All-in-one-Agentenplattform für globale × chinesische Unternehmen“ |
 
-Diese Analogie ist für die Positionierung im Enterprise-Bereich sehr wirkungsvoll.
+Diese Analogie ist für die Positionierung im Enterprise-Markt besonders wirkungsvoll.

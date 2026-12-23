@@ -1,12 +1,12 @@
 ---
 title: "Connector-Architektur"
 icon: "link"
-description: "Wie FIM One bestehende Systeme mit Agents verbindet: API-Connectoren, Datenbank-Connectoren und MCP-Server."
+description: "Wie FIM One bestehende Systeme mit Agenten verbindet: API-Connectoren, Datenbank-Connectoren und MCP-Server."
 ---
 
 ## Copilot vs. Hub
 
-Die Architektur unterstützt zwei Integrationsmaßstäbe:
+Die Architektur unterstützt zwei Integrationsgrößen:
 
 ```mermaid
 flowchart TD
@@ -29,11 +29,11 @@ flowchart TD
     end
 ```
 
-**Copilot** platziert den Agenten in der Benutzeroberfläche eines Hostsystems, indem die Hostseite heute die FIM One API aufruft (die Einbettung als direkt einsetzbares iframe / Widget ist geplant). Benutzer können mit der KI interagieren, ohne ihre vertraute Oberfläche zu verlassen. Dabei können mehrere Konnektoren verwendet werden (z. B. Host-Datenbank und Benachrichtigungsdienst).
+**Copilot** platziert den Agenten in der Benutzeroberfläche eines Hostsystems – entweder mit dem Embed-Skript (ein iframe, das mit einem Embed-Schlüssel und einem kurzlebigen Token für den angemeldeten Benutzer geöffnet wird) oder indem die Hostseite die FIM One API aufruft. Benutzer können mit der AI interagieren, ohne ihre vertraute Oberfläche zu verlassen. Dabei können mehrere Connectoren verwendet werden (Hostdatenbank plus Benachrichtigungsdienst usw.).
 
-**Hub** ist ein eigenständiges Portal, das alle Systeme verbindet. Es ist nicht in ein einzelnes System eingebettet – es ist die zentrale Intelligenzebene, auf der Systeme und KI zusammenkommen.
+**Hub** ist ein eigenständiges Portal, das alle Systeme miteinander verbindet. Es ist nicht in ein einzelnes System eingebettet, sondern die zentrale Intelligenzebene, auf der Systeme auf AI treffen.
 
-Dieselbe Konnektorarchitektur, unterschiedliche Bereitstellung. Ein Copilot verwendet denselben `ConnectorToolAdapter` wie ein Hub.
+Dieselbe Connector-Architektur, eine andere Bereitstellung. Ein Copilot verwendet denselben `ConnectorToolAdapter` wie ein Hub.
 
 ## Kernprinzip
 
@@ -51,38 +51,38 @@ flowchart TB
     A --> B --> C --> D
 ```
 
-Jede Schicht hat eine klar abgegrenzte Verantwortung:
+Jede Schicht hat eine klar abgegrenzte Zuständigkeit:
 
-| Schicht | Zuständig für | Wird geändert, wenn … |
+| Schicht | Verantwortlich für | Änderungen, wenn … |
 |---|---|---|
 | **Plattform** | Orchestrierung, Mandantenfähigkeit, UI | neue Plattformfunktionen veröffentlicht werden |
-| **Governance-Schicht für Connectoren** | Governance-Richtlinien für Unternehmen | sich Sicherheits- oder Compliance-Anforderungen ändern |
-| **Integrationsadapter** | Kommunikation mit einem bestimmten Systemtyp | ein neues Protokoll oder ein neuer Datenbanktreiber hinzugefügt wird |
-| **Bestehendes System** | Geschäftsdaten und Geschäftslogik | Nie (das ist der ganze Sinn dahinter) |
+| **Connector-Governance-Schicht** | Governance-Richtlinien für Unternehmen | sich Sicherheits- oder Compliance-Anforderungen ändern |
+| **Integrationsadapter** | die Kommunikation mit einer bestimmten Art von System | ein neues Protokoll oder ein neuer Datenbanktreiber hinzugefügt wird |
+| **Bestehendes System** | Geschäftsdaten und Geschäftslogik | Nie (das ist der ganze Zweck) |
 
 ## Drei Integrationstypen
 
-Im Portal befinden sich diese unter **Integrationen**, jeweils mit einem eigenen Tab:
+Im Portal befinden sie sich unter **Integrationen**, jeweils mit einem eigenen Tab:
 
 | Typ | Beschreibung | Wird ausgeführt als |
 |---|---|---|
-| **API-Connector** | Eine Basis-URL, eine Authentifizierungsmethode (keine, Bearer, API-Key, Basic) und eine Liste von Aktionen (Methode, Pfad, Parameterschema). Wird manuell, durch den Import einer OpenAPI-Spezifikation oder mit dem KI-Builder erstellt | `ConnectorToolAdapter`, ein HTTP-Client innerhalb desselben Prozesses, der die Zugangsdaten des Aufrufers einfügt |
-| **Datenbank-Connector** | Eine Verbindung zu PostgreSQL, MySQL, DM, KingbaseES oder HighGo mit einem automatisch ermittelten und mit Anmerkungen versehbaren Schema | `DatabaseToolAdapter` über den passenden Treiber; SQL wird standardmäßig validiert und ist schreibgeschützt |
-| **MCP-Server** | Jeder Server, der über stdio oder HTTP das Model Context Protocol unterstützt | Ein separater Prozess (stdio) oder ein Remote-Endpunkt, angepasst an dasselbe `Tool`-Protokoll |
+| **API-Connector** | Eine Basis-URL, eine Authentifizierungsmethode (keine, Bearer, API-Key, Basic, OAuth 2.0) und eine Liste von Aktionen (Methode, Pfad, Parameterschema). Wird manuell, durch den Import einer OpenAPI-Spezifikation oder mit dem KI-Builder erstellt | `ConnectorToolAdapter`, ein HTTP-Client innerhalb des Prozesses, der die Zugangsdaten des Aufrufers injiziert |
+| **Datenbank-Connector** | Eine Verbindung zu PostgreSQL, MySQL, DM, KingbaseES oder HighGo mit einem automatisch ermittelten und kommentierbaren Schema | `DatabaseToolAdapter` über den passenden Treiber; SQL wird standardmäßig validiert und ist schreibgeschützt |
+| **MCP-Server** | Jeder Server, der das Model Context Protocol über stdio oder HTTP unterstützt | Ein separater Prozess (stdio) oder ein Remote-Endpunkt, angepasst an dasselbe `Tool`-Protokoll |
 
-API- und Datenbank-Connectoren sind Datensätze in der Datenbank. Ein Connector, der im Portal erstellt oder bearbeitet wird, wird bei der nächsten Chat-Anfrage übernommen; es muss nichts neu bereitgestellt oder neu gestartet werden. MCP ist der Weg für Tool-Server von Drittanbietern und für Adapter, die ihren eigenen Prozess benötigen.
+API- und Datenbank-Connectoren sind Datensätze in der Datenbank. Ein Connector, der im Portal erstellt oder bearbeitet wird, wird bei der nächsten Chat-Anfrage übernommen; es muss nichts neu bereitgestellt oder neu gestartet werden. MCP ist der Weg für Tool-Server von Drittanbietern und für Adapter, die einen eigenen Prozess benötigen.
 
-### Was die Governance-Schicht hinzufügt
+### Was die Governance-Schicht ergänzt
 
 | Aspekt | Was FIM One tut |
 |---|---|
-| Read-only-SQL | Datenbank-Connectoren lehnen alles außer `SELECT` ab, sofern der Eigentümer `read_only` nicht deaktiviert. Das SQL wird zunächst geprüft. Unter PostgreSQL, KingbaseES, HighGo und MySQL wird die Abfrage anschließend in einer schreibgeschützten Transaktion ausgeführt, sodass die Datenbank selbst Schreibvorgänge verhindert (dies gilt bei MySQL nicht für `CREATE`/`DROP`/`ALTER`; diese Befehle werden von der Prüfung abgelehnt; bei DM8 gibt es nur die Prüfung). Die Prüfung lehnt außerdem Funktionen ab, die außerhalb der Abfrage wirken (`dblink*`, `pg_read_*`, `pg_ls_*`, `lo_import`/`lo_export`, `pg_terminate_backend`, `pg_reload_conf`, `pg_sleep*` und ähnliche). Dabei handelt es sich um eine Liste bekannter Namen, nicht um eine Sandbox: Die eigentliche Schutzgrenze ist das Datenbankkonto. Geben Sie dem Connector ein Konto, das nur `SELECT` auf die Tabellen ausführen darf, die er sehen soll, und keine Superuser-, Datei- oder Replikationsrechte besitzt |
-| Aufrufprotokoll | Jeder Connector-, Datenbank- und MCP-Aufruf wird protokolliert: Zeitpunkt, Benutzer, Herkunft (Chat, delegierter Agent oder Workflow-Schritt), Connector oder MCP-Server, Aktion oder Tool, Status, Dauer und die Identität, deren Zugangsdaten verwendet wurden |
-| Benutzerbezogene Zugangsdaten | Jeder Benutzer hinterlegt seine eigenen Zugangsdaten. Die Zugangsdaten des Eigentümers werden nur verwendet, wenn der Eigentümer den Fallback zulässt (siehe [Freigabe und Zugangsdaten](/architecture/sharing-and-credentials)) |
-| Bestätigungs-Gate | Aktionen mit `requires_confirmation` (oder jeder Tool-Aufruf, wenn der Agent so eingestellt ist, dass alle Aufrufe bestätigt werden müssen) werden für eine menschliche Genehmigung angehalten – im Chat (`awaiting_confirmation`-SSE-Ereignis) oder in einer Feishu-Genehmigungskarte |
-| Schutzschalter | Wiederholte Fehler bei einem Connector stoppen weitere Aufrufe für eine Abkühlzeit |
-| Maskierung auf Spaltenebene | Als personenbezogene Daten markierte Datenbankspalten geben anstelle ihrer Werte eine Maske zurück |
-| Freigabebeschränkungen | API-Connectoren und MCP-Server können für eine Organisation oder den Market veröffentlicht werden; Datenbank-Connectoren können nicht veröffentlicht werden, und ihr SQL-Tool wird nur dem Eigentümer angeboten |
+| Schreibgeschütztes SQL | Datenbank-Connectoren lehnen alles außer `SELECT` ab, sofern der Besitzer `read_only` nicht deaktiviert. Das SQL wird zuerst geprüft. Bei PostgreSQL, KingbaseES, HighGo und MySQL wird die Abfrage anschließend in einer schreibgeschützten Transaktion ausgeführt, sodass die Datenbank selbst Schreibvorgänge verhindert (die schreibgeschützte Transaktion von MySQL deckt `CREATE`/`DROP`/`ALTER` nicht ab; diese Anweisungen werden von der Prüfung abgelehnt; bei DM8 gibt es nur die Prüfung). Die Prüfung lehnt außerdem Funktionen ab, die außerhalb der Abfrage wirken (`dblink*`, `pg_read_*`, `pg_ls_*`, `lo_import`/`lo_export`, `pg_terminate_backend`, `pg_reload_conf`, `pg_sleep*` und ähnliche). Dabei handelt es sich um eine Liste bekannter Namen, nicht um eine Sandbox: Die eigentliche Sicherheitsbarriere ist das Datenbankkonto. Weisen Sie dem Connector ein Konto zu, das nur `SELECT` auf die vorgesehenen Tabellen ausführen kann und weder Superuser-, Datei- noch Replikationsrechte besitzt |
+| Aufrufprotokoll | Jeder Aufruf eines Connectors, einer Datenbank oder von MCP wird protokolliert: Zeitpunkt, Benutzer, Herkunft (Chat, delegierter Agent oder Workflow-Schritt), Connector oder MCP-Server, Aktion oder Tool, Status, Dauer und die verwendeten Zugangsdaten |
+| Benutzerbezogene Zugangsdaten | Jeder Benutzer speichert seine eigenen Zugangsdaten. Die Zugangsdaten des Besitzers werden nur verwendet, wenn der Besitzer einen Fallback zulässt (siehe [Freigabe und Zugangsdaten](/architecture/sharing-and-credentials)) |
+| Bestätigungs闸门 | Für Aktionen mit der Markierung `requires_confirmation` (oder für jeden Tool-Aufruf, wenn der Agent so eingestellt ist, dass alle Aufrufe bestätigt werden müssen) wird die Ausführung für eine menschliche Genehmigung angehalten – im Chat (`awaiting_confirmation`-SSE-Ereignis) oder in einer Feishu-Genehmigungskarte |
+| Schutzschalter | Wiederholte Fehler bei einem Connector stoppen weitere Aufrufe für eine Abkühlungszeit |
+| Maskierung auf Spaltenebene | Als personenbezogene Daten markierte Datenbankspalten geben statt ihrer Werte eine maskierte Darstellung zurück |
+| Freigabebeschränkungen | API-Connectoren und MCP-Server können für eine Organisation oder den Market veröffentlicht werden. Datenbank-Connectoren können nicht veröffentlicht werden, und ihr SQL-Tool steht nur dem Besitzer zur Verfügung |
 
 ### Maskierung von Datenbankspalten
 
@@ -96,16 +96,16 @@ Der Abgleich erfolgt über den Spaltennamen, da dies der einzige Bezeichner ist,
 
 Der eigene Abfrage-Playground des Besitzers wird nicht maskiert. Die Maskierung steuert, was einen Agenten und das Gesprächsprotokoll erreicht, nicht, was die Person, die die Verbindung konfiguriert hat, selbst einsehen kann.
 
-### An einen Workflow-Schritt gebundene Werte
+### In einen Workflow-Schritt gebundene Werte
 
-Ein `{{variable}}` im SQL eines Workflow-Datenbankschritts wird als Wert an die Datenbank übergeben, niemals als SQL-Text. Wie dieser Wert verglichen wird, bestimmt anschließend die Datenbank:
+Ein `{{variable}}` im SQL eines Workflow-Datenbankschritts wird als Wert und niemals als SQL-Text an die Datenbank gesendet. Wie dieser Wert verglichen wird, hängt von der Datenbank ab:
 
-- **PostgreSQL, KingbaseES, HighGo, DM8**: ein Parameter des von der Abfrage erwarteten Typs. Text, der keine Zahl ist, lässt den Schritt fehlschlagen, wenn eine Zahl erwartet wird.
-- **MySQL, MariaDB**: Jeder Wert wird als Text übergeben. Beim Vergleich mit einer Textspalte wird er als Text verglichen. Beim Vergleich mit einer numerischen Spalte konvertiert MySQL den Text nach seiner eigenen toleranten Regel: `'5abc'` wird als 5 gewertet und Text ohne führende Ziffern als 0 – mit einer Warnung, aber ohne Fehler. Daher trifft `WHERE id = {{v}}` mit `abc` auf die Zeile, deren id 0 ist. `CAST({{v}} AS SIGNED)` folgt derselben Regel und hilft daher nicht. Wenn eine Eingabe eine Zahl sein muss, prüfen Sie sie vor der Abfrage in einem Condition-Schritt vor dem Datenbankschritt. Der Start-Schritt erfasst die ihm übergebenen Eingaben und prüft ihren Typ nicht.
+- **PostgreSQL, KingbaseES, HighGo, DM8**: ein Parameter des Typs, den die Abfrage erwartet. Text, der keine Zahl ist, lässt den Schritt fehlschlagen, wenn eine Zahl erwartet wird.
+- **MySQL, MariaDB**: Jeder Wert wird als Text gesendet. Beim Vergleich mit einer Textspalte wird er als Text verglichen. Beim Vergleich mit einer numerischen Spalte konvertiert MySQL den Text nach seiner eigenen toleranten Regel: `'5abc'` wird als 5 gewertet und Text ohne führende Ziffern als 0 — mit einer Warnung, aber ohne Fehler. Daher entspricht `WHERE id = {{v}}` mit `abc` der Zeile, deren ID 0 ist. `CAST({{v}} AS SIGNED)` folgt derselben Regel und hilft nicht. Wenn eine Eingabe eine Zahl sein muss, überprüfen Sie sie vor der Abfrage in einem Condition-Schritt vor dem Datenbankschritt. Der Start-Schritt protokolliert die Eingaben, die er erhält, und überprüft ihren Typ nicht.
 
 ## Bereitstellungsmodell
 
-Alles läuft in einer einzigen Docker-Compose-Bereitstellung. Der Client muss nichts installieren.
+Alles läuft in einer einzigen Docker Compose-Bereitstellung. Der Client muss nichts installieren.
 
 ```mermaid
 flowchart TD
@@ -133,18 +133,18 @@ flowchart TD
 
 <Note>
 Alles wird von FIM One bereitgestellt. Der Client stellt nur Folgendes bereit:
-- Datenbankzugangsdaten (ein schreibgeschütztes Konto wird empfohlen)
+- Datenbankanmeldedaten (ein schreibgeschütztes Konto wird empfohlen)
 - API-Endpunkte und Schlüssel (falls verfügbar)
-- Zugriff auf die Netzwerk-Whitelist
+- Zugriff über eine Netzwerk-Allowlist
 </Note>
 
-**Zugriffshierarchie**: FIM One passt sich an den Zugriff an, den der Client bereitstellen kann:
+**Zugriffshierarchie**: FIM One passt sich an die Zugriffsmöglichkeiten des Clients an:
 
 | Was der Client hat | Wie FIM One eine Verbindung herstellt |
 |---|---|
-| API mit einer OpenAPI-Spezifikation | API-Connector, aus der Spezifikation importierte Aktionen (optimaler Fall) |
-| API ohne Dokumentation | API-Connector mit manuell definierten Aktionen oder Aktionen, die mit dem AI Builder definiert wurden |
-| Nur Datenbankzugriff | Datenbank-Connector (direktes SQL, standardmäßig schreibgeschützt) |
+| API mit einer OpenAPI-Spezifikation | API-Konnektor, aus der Spezifikation importierte Aktionen (optimaler Fall) |
+| API ohne Dokumentation | API-Konnektor mit manuell definierten Aktionen oder Aktionen, die mit dem KI-Builder erstellt wurden |
+| Nur Datenbankzugriff | Datenbank-Konnektor (direktes SQL, standardmäßig schreibgeschützt) |
 
 ## Agent-Connector-Entkopplung
 
@@ -179,13 +179,13 @@ Dies bedeutet:
 
 Dafür sind weder Codeänderungen noch ein Neustart erforderlich. Ein Connector wird im Portal auf eine von drei Arten erstellt:
 
-| Methode | Was Sie bereitstellen | Zuständig |
+| Methode | Was Sie bereitstellen | Wer dies übernimmt |
 |---|---|---|
-| **Eine OpenAPI-Spezifikation importieren** | Eine YAML- / JSON-Spezifikation oder deren URL; daraus werden Aktionen generiert | Implementierungsingenieur |
+| **OpenAPI-Spezifikation importieren** | Eine YAML- oder JSON-Spezifikation oder deren URL; daraus werden Aktionen generiert | Implementierungsingenieur |
 | **KI-Builder** | Eine Beschreibung der API in natürlicher Sprache; der Builder erstellt und testet die Aktionen | Implementierungsingenieur mit Review |
 | **Manuell** | Basis-URL, Authentifizierungsmethode sowie Methode, Pfad und Parameter jeder Aktion | Implementierungsingenieur |
 
-Datenbank-Connectoren benötigen stattdessen Verbindungsdetails und führen eine Schema-Inspektion durch. Systeme, die benutzerdefinierten Code benötigen, werden als MCP-Server eingebunden und unter der Registerkarte „MCP“ hinzugefügt.
+Datenbank-Connectoren benötigen stattdessen Verbindungsdetails und lesen das Schema automatisch aus. Systeme, die benutzerdefinierten Code benötigen, werden als MCP-Server eingebunden und unter dem Tab „MCP“ hinzugefügt.
 
 ## Beispiel für den Datenfluss
 
@@ -215,7 +215,7 @@ Benutzer: „Prüfe alle überfälligen Verträge im Finanzsystem und sende eine
 
 ## Verhältnis zum bestehenden MCP-Ökosystem
 
-Der MCP-Client von FIM One unterstützt neben den eigenen API- und Datenbank-Connectors auch MCP-Server von Drittanbietern. Alle drei landen in derselben `ToolRegistry`, sodass der Agent sie gleich behandelt.
+Der MCP-Client von FIM One unterstützt neben der eigenen API und den Datenbank-Konnektoren auch MCP-Server von Drittanbietern. Alle drei landen in derselben `ToolRegistry`, sodass der Agent sie gleich behandelt.
 
 ```mermaid
 flowchart TB
@@ -238,4 +238,4 @@ flowchart TB
     TR --> Agent["Agent sees all as tools"]
 ```
 
-Connectors ersetzen MCP nicht. Sie decken die häufigsten Anwendungsfälle ab — eine REST-API oder eine SQL-Datenbank — und verfügen über integrierte Governance. MCP deckt alles ab, was als Tool-Server bereitgestellt wird. MCP-Server verwenden benutzerspezifische Anmeldedaten und denselben Fallback-Schalter wie Connectors.
+Konnektoren ersetzen MCP nicht. Sie decken die gängigen Fälle ab — eine REST-API oder eine SQL-Datenbank — und bieten integrierte Governance. MCP deckt alles ab, was als Tool-Server bereitgestellt wird. MCP-Server enthalten benutzerspezifische Anmeldedaten und denselben Fallback-Schalter wie Konnektoren.

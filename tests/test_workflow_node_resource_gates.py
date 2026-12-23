@@ -104,9 +104,12 @@ class TestDisabledConnector:
         self, db: async_sessionmaker[AsyncSession]
     ) -> None:
         owner, node = await self._setup(db, active=True)
+        from fim_one.core.tool.connector.adapter import ConnectorCallOutcome
+
+        # The step reads the call's outcome (did it fail), not its text.
         with patch(
-            "fim_one.core.tool.connector.adapter.ConnectorToolAdapter.run",
-            new=AsyncMock(return_value="ok"),
+            "fim_one.core.tool.connector.adapter.ConnectorToolAdapter.call",
+            new=AsyncMock(return_value=ConnectorCallOutcome(text="ok", status=200)),
         ):
             result = await ConnectorExecutor().execute(node, VariableStore(), _ctx(owner))
         assert result.status == NodeStatus.COMPLETED

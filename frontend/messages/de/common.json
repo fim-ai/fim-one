@@ -144,5 +144,6 @@
   "aboutModelFast": "Schnell",
   "aboutModelReasoning": "Reasoning",
   "aboutContext": "Kontext",
-  "aboutMaxOutput": "Maximale Ausgabe"
+  "aboutMaxOutput": "Maximale Ausgabe",
+  "aiBuilder": "KI-Builder"
 }

@@ -176,6 +176,7 @@
     "bindErrorAlreadyBound": "This OAuth account is already bound to another user.",
     "bindErrorAlreadyConnected": "You already have a connection for this provider.",
     "bindErrorFeishuEmailRequired": "Your Feishu account has no verified email. Please add one in Feishu settings before linking.",
+    "bindErrorHeldByProvider": "This account signs in through your organization's identity provider only, so no other sign-in can be connected to it.",
     "bindErrorTimeout": "The provider took too long to respond. Please try again.",
     "bindErrorGeneric": "Failed to connect account: {error}",
 
@@ -215,6 +216,8 @@
 
     "setPasswordTitle": "Set Password",
     "setPasswordDescription": "Your account uses OAuth login only. Set a password to enable email/password login and allow disconnecting OAuth providers.",
+    "passwordHeldTitle": "Password",
+    "passwordHeldDescription": "This account signs in through your organization's identity provider only, so it has no password here. An administrator who manages the provider can change this.",
     "confirmSetPasswordLabel": "Confirm Password",
     "confirmSetPasswordPlaceholder": "Confirm new password",
     "passwordSet": "Password set successfully",
@@ -388,7 +391,15 @@
     "manage": "Manage",
     "noConnectorCredentials": "No connector credentials configured.",
     "noMcpCredentials": "No MCP server credentials configured.",
-    "loadFailed": "Failed to load credentials"
+    "loadFailed": "Failed to load credentials",
+    "unknownConnector": "Unknown connector",
+    "unknownMcpServer": "Unknown MCP server",
+    "unavailableHint": "You no longer have access to this resource. You can delete the credential you saved for it.",
+    "deleteConfirmTitle": "Delete this credential?",
+    "deleteConfirmDescription": "Your saved credential for {name} will be removed. This cannot be undone.",
+    "deleteSuccess": "Credential deleted",
+    "deleteFailed": "Failed to delete credential",
+    "oauthBadge": "OAuth"
   },
 
   "usage": {
@@ -451,6 +462,12 @@
     "typeKb": "Knowledge Base",
     "typeMcp": "MCP Server",
     "typeWorkflow": "Workflow",
+    "typeSkill": "Skill",
+    "unavailable": "No longer available",
+    "unavailableHint": "This subscription no longer gives you access to the resource. You can remove it.",
+    "removeConfirmTitle": "Remove subscription",
+    "removeConfirmDescription": "This subscription no longer gives you access to anything. Remove it from your list?",
+    "remove": "Remove",
     "unsubscribe": "Unsubscribe",
     "unsubscribeConfirmTitle": "Unsubscribe",
     "unsubscribeConfirmDescription": "Are you sure you want to unsubscribe from \"{name}\"? You can re-subscribe from the Market at any time.",

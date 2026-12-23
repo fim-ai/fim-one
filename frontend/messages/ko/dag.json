@@ -16,5 +16,9 @@
   "deliverables": "결과물",
   "generatedFilesCount": "생성된 파일 ({count})",
   "verifyingStep": "결과 확인 중...",
-  "verifyingCitations": "인용 확인 중..."
+  "verifyingCitations": "인용 확인 중...",
+  "progressPercent": "{percent}%",
+  "toolRetried": "{n, plural, one {한 번 재시도됨} other {#번 재시도됨}}",
+  "toolTimedOut": "시간 초과됨",
+  "toolCancelled": "중지됨"
 }

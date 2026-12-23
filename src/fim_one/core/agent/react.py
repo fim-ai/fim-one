@@ -32,15 +32,18 @@ from fim_one.core.model import BaseLLM, ChatMessage, LLMResult
 from fim_one.core.model.retry import is_context_overflow
 from fim_one.core.model.structured import StructuredCallResult, structured_llm_call
 from fim_one.core.model.types import ToolCallRequest
-from fim_one.core.model.usage import UsageTracker
+from fim_one.core.model.usage import UsageTracker, scope_budget_spent
 from fim_one.core.prompt import is_cache_capable
 from fim_one.core.tool import ToolRegistry
+from fim_one.core.tool.base import reset_progress_reporter, set_progress_reporter
+from fim_one.core.tool.time_limit import time_limited
 from fim_one.core.utils import extract_json, strip_tool_protocol
 
 from .builtin_guardrails import (
     get_default_input_guardrails,
     get_default_output_guardrails,
 )
+from .context.tool_notices import ToolCallStoppedNotice
 from .guardrail import (
     InputGuardrail,
     InputGuardrailResult,
@@ -60,6 +63,17 @@ from .system_prompt import (
     JSON_MODE_SYSTEM_PROMPT,
     NATIVE_MODE_SYSTEM_PROMPT,
     NATIVE_MODE_SYSTEM_PROMPT_FINISH,
+)
+from .tool_pipeline import (
+    ERROR_POLICY_CANCEL,
+    CallStats,
+    ProgressThrottle,
+    is_read_only,
+    plan_batches,
+    read_only_concurrency,
+    resolve_error_policy,
+    retries_for,
+    run_with_retries,
 )
 from .turn_profiler import TurnProfiler, make_profiler
 from .types import Action, AgentResult, StepResult
@@ -154,6 +168,10 @@ _STALL_ROUNDS = int(os.getenv("REACT_STALL_ROUNDS", "3"))
 # Wall-clock limit for a single run() comes from REACT_MAX_TURN_SECONDS
 # (read per agent, like REACT_MAX_TURN_TOKENS) and is checked between
 # iterations; a tool call in flight is bounded by REACT_TOOL_TIMEOUT.
+
+
+# Why a run stopped when its scope's token budget ran out.
+_QUOTA_STOP_REASON = "The token quota for this account is used up."
 
 
 def _now() -> float:
@@ -536,8 +554,12 @@ class ReActAgent:
         user_id: str | None = None,
         enable_plan_tool: bool | None = None,
         finish_signal: bool = False,
+        tool_error_policy: str | None = None,
     ) -> None:
         self._llm = llm
+        # What a failed call does to the other calls of its step
+        # (``tool_pipeline``): unset or unknown takes the deployment's.
+        self._tool_error_policy = resolve_error_policy(tool_error_policy)
         self._fast_llm = fast_llm
         # Tool-decision iterations use the fast model when available;
         # final synthesis (stream_answer) keeps the primary model.
@@ -1604,6 +1626,10 @@ class ReActAgent:
                 return filtered
 
         # --- Slow path: LLM-based selection ---
+        # Not when the scope's token budget is already used up: the loop
+        # is about to stop on it, and choosing tools would be a model call.
+        if scope_budget_spent():
+            return self._tools
         catalog = self._tools.to_compact_catalog()
         prompt = _TOOL_SELECTION_PROMPT.format(
             query=query,
@@ -3051,7 +3077,14 @@ class ReActAgent:
         background: dict[str, dict[str, Any]] | None = None,
         blocked_call_ids: set[str] | None = None,
     ) -> list[ChatMessage]:
-        """Execute one or more native tool calls in parallel.
+        """Execute the native tool calls of one step.
+
+        Read-only calls run side by side, every other call on its own, in
+        the model's order; a read-only call that raised is retried; with
+        the ``cancel`` failure policy the first failed call stops the step
+        (see :mod:`fim_one.core.agent.tool_pipeline`). Each call reports
+        its start and its end through *on_iteration* when it happens, so
+        calls running side by side finish independently.
 
         Args:
             tool_calls: The tool call requests from the assistant message.
@@ -3073,8 +3106,21 @@ class ReActAgent:
             to the conversation.
         """
         blocked = blocked_call_ids or set()
+        policy = self._tool_error_policy
 
-        async def _run_single(tc: ToolCallRequest) -> tuple[StepResult, ChatMessage]:
+        # The id each call's events carry: the model's, made unique when the
+        # model gave two calls of the step the same one (the second gets
+        # ``<id>#2``). The tool message still answers the model's id.
+        event_ids: list[str] = []
+        seen_ids: dict[str, int] = {}
+        for tc in tool_calls:
+            count = seen_ids.get(tc.id, 0) + 1
+            seen_ids[tc.id] = count
+            event_ids.append(tc.id if count == 1 else f"{tc.id}#{count}")
+
+        async def _run_single(
+            tc: ToolCallRequest, stats: CallStats, call_id: str
+        ) -> tuple[StepResult, ChatMessage]:
             from fim_one.core.tool.base import ToolResult
 
             tool_args = dict(tc.arguments)
@@ -3086,6 +3132,7 @@ class ReActAgent:
                 reasoning="",
                 tool_name=tc.name,
                 tool_args=tool_args,
+                tool_call_id=call_id,
             )
 
             # --- Cycle guard refusal ---
@@ -3122,7 +3169,8 @@ class ReActAgent:
                 if not pre_result.allow:
                     error_msg = pre_result.error or "Tool call blocked by hook"
                     logger.info("Hook blocked tool '%s': %s", tc.name, error_msg)
-                    step = StepResult(action=action, error=error_msg)
+                    # A refused approval stops the step under ``cancel``.
+                    step = StepResult(action=action, error=error_msg, stops_step=True)
                     msg = ChatMessage(
                         role="tool",
                         content=f"Error: {error_msg}",
@@ -3175,16 +3223,45 @@ class ReActAgent:
                 )
                 return step, msg
 
+            reporter: ProgressThrottle | None = None
+            if on_iteration is not None:
+                _cb = on_iteration
+
+                def _progress(message: str | None, fraction: float | None) -> None:
+                    _cb(
+                        iteration,
+                        Action(
+                            type="tool_progress",
+                            reasoning="",
+                            tool_name=tc.name,
+                            tool_call_id=call_id,
+                            progress={"message": message, "fraction": fraction},
+                        ),
+                        None,
+                        None,
+                        None,
+                    )
+
+                reporter = ProgressThrottle(_progress)
+            progress_token = set_progress_reporter(reporter)
+            call_args = tool_args
             try:
-                raw_result: str | ToolResult = await self._run_tool_guarded(
-                    tool, tc.name, tool_args,
+                raw_result: str | ToolResult = await run_with_retries(
+                    lambda: self._run_tool_guarded(tool, tc.name, call_args),
+                    retries=retries_for(tool),
+                    stats=stats,
+                    tool_name=tc.name,
+                    time_limit=self._tool_time_limit(tool),
                 )
+                if reporter is not None:
+                    reporter.close()
 
                 # Determine observation for POST hooks.
                 if isinstance(raw_result, ToolResult):
                     observation = raw_result.content
                 else:
                     observation = raw_result
+                result_chars = len(observation) if isinstance(observation, str) else None
 
                 # --- POST_TOOL_USE hooks ---
                 if self._hook_registry is not None:
@@ -3228,6 +3305,7 @@ class ReActAgent:
                         ]
                         if raw_result.artifacts
                         else None,
+                        result_chars=result_chars,
                     )
                     # For rich content types, give the LLM a short summary
                     # instead of the full content (which the frontend renders
@@ -3270,7 +3348,9 @@ class ReActAgent:
                         tc.name,
                         llm_result,
                     )
-                step = StepResult(action=action, observation=raw_result)
+                step = StepResult(
+                    action=action, observation=raw_result, result_chars=result_chars
+                )
                 msg = ChatMessage(
                     role="tool",
                     content=llm_result,
@@ -3279,7 +3359,7 @@ class ReActAgent:
                 return step, msg
             except TimeoutError:
                 error_msg = self._timeout_message(tool, tc.name)
-                step = StepResult(action=action, error=error_msg)
+                step = StepResult(action=action, error=error_msg, stops_step=True)
                 msg = ChatMessage(
                     role="tool",
                     content=f"Error: {error_msg}",
@@ -3289,40 +3369,149 @@ class ReActAgent:
             except Exception as exc:
                 error_msg = f"{type(exc).__name__}: {exc}"
                 logger.exception("Tool '%s' raised an exception", tc.name)
-                step = StepResult(action=action, error=error_msg)
+                step = StepResult(action=action, error=error_msg, stops_step=True)
                 msg = ChatMessage(
                     role="tool",
                     content=f"Error: {error_msg}",
                     tool_call_id=tc.id,
                 )
                 return step, msg
+            finally:
+                if reporter is not None:
+                    reporter.close()
+                reset_progress_reporter(progress_token)
 
-        # Notify all tool calls starting before parallel execution.
-        if on_iteration is not None:
-            for i, tc in enumerate(tool_calls):
-                start_action = Action(
+        def _emit_start(index: int) -> None:
+            if on_iteration is None:
+                return
+            tc = tool_calls[index]
+            on_iteration(
+                iteration,
+                Action(
                     type="tool_call",
-                    reasoning=reasoning if i == 0 else "",
+                    reasoning=reasoning if index == 0 else "",
                     tool_name=tc.name,
                     tool_args=tc.arguments,
-                )
-                on_iteration(iteration, start_action, None, None, None)
+                    tool_call_id=event_ids[index],
+                ),
+                None,
+                None,
+                None,
+            )
 
-        results = await asyncio.gather(*[_run_single(tc) for tc in tool_calls])
+        results: list[tuple[StepResult, ChatMessage] | None] = [None] * len(tool_calls)
+        failed_tool: str | None = None
+
+        async def _tracked(index: int) -> tuple[StepResult, ChatMessage]:
+            nonlocal failed_tool
+            stats = CallStats()
+            stats.start()
+            step, msg = await _run_single(tool_calls[index], stats, event_ids[index])
+            stats.finish()
+            step.elapsed = stats.elapsed
+            step.retries = stats.retries
+            step.timed_out = step.timed_out or stats.timed_out
+            # Said here, before this call gives up its slot, so a call
+            # waiting for the slot does not start after the step stopped.
+            if policy == ERROR_POLICY_CANCEL and failed_tool is None and step.stops_step:
+                failed_tool = tool_calls[index].name
+            return step, msg
+
+
+        def _stopped(index: int, started: bool) -> tuple[StepResult, ChatMessage]:
+            tc = tool_calls[index]
+            args = dict(tc.arguments)
+            args.pop(_BG_PARAM, None)
+            notice = ToolCallStoppedNotice(
+                tool_name=tc.name, failed_tool=failed_tool or "", started=started
+            ).render()
+            step = StepResult(
+                action=Action(
+                    type="tool_call",
+                    reasoning="",
+                    tool_name=tc.name,
+                    tool_args=args,
+                    tool_call_id=event_ids[index],
+                ),
+                error=notice,
+                cancelled=True,
+            )
+            msg = ChatMessage(role="tool", content=f"Error: {notice}", tool_call_id=tc.id)
+            return step, msg
+
+        def _settle(index: int, outcome: tuple[StepResult, ChatMessage]) -> None:
+            results[index] = outcome
+            step = outcome[0]
+            if on_iteration is not None:
+                on_iteration(iteration, step.action, step.observation, step.error, step)
+
+        parallel = [
+            tc.id in blocked or is_read_only(self._tools.get(tc.name)) for tc in tool_calls
+        ]
+        started: set[int] = set()
+        gate = asyncio.Semaphore(read_only_concurrency())
+
+        async def _gated(index: int) -> tuple[StepResult, ChatMessage]:
+            # A call waiting for a slot has not started: its start event
+            # goes out when it gets one.
+            async with gate:
+                _emit_start(index)
+                if failed_tool is not None:
+                    return _stopped(index, started=False)
+                started.add(index)
+                return await _tracked(index)
+
+        for batch in plan_batches(parallel):
+            if failed_tool is not None:
+                for index in batch:
+                    _emit_start(index)
+                    _settle(index, _stopped(index, started=False))
+                continue
+            if len(batch) == 1:
+                started.add(batch[0])
+                _emit_start(batch[0])
+                _settle(batch[0], await _tracked(batch[0]))
+                continue
+            tasks = {asyncio.create_task(_gated(index)): index for index in batch}
+            pending: set[asyncio.Task[tuple[StepResult, ChatMessage]]] = set(tasks)
+            try:
+                while pending:
+                    done, pending = await asyncio.wait(
+                        pending, return_when=asyncio.FIRST_COMPLETED
+                    )
+                    for task in sorted(done, key=lambda t: tasks[t]):
+                        _settle(tasks[task], task.result())
+                    if failed_tool is not None and pending:
+                        for task in pending:
+                            task.cancel()
+                        await asyncio.gather(*pending, return_exceptions=True)
+                        for task in sorted(pending, key=lambda t: tasks[t]):
+                            index = tasks[task]
+                            if task.cancelled() or task.exception() is not None:
+                                ran = index in started
+                                if not ran:
+                                    _emit_start(index)
+                                _settle(index, _stopped(index, started=ran))
+                            else:
+                                _settle(index, task.result())
+                        pending = set()
+            finally:
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
+
+        if background:
+            # One pass of the event loop: a background task that finishes
+            # at once (a call that failed on entry) is then done, and its
+            # notification is drained before the next model call.
+            await asyncio.sleep(0)
 
         tool_messages: list[ChatMessage] = []
-        for step_result, tool_msg in results:
+        for outcome in results:
+            assert outcome is not None
+            step_result, tool_msg = outcome
             steps.append(step_result)
             tool_messages.append(tool_msg)
-
-            if on_iteration is not None:
-                on_iteration(
-                    iteration,
-                    step_result.action,
-                    step_result.observation,
-                    step_result.error,
-                    step_result,
-                )
 
         return tool_messages
 
@@ -3518,12 +3707,21 @@ class ReActAgent:
             # push an instantly-finishing background tool past the point
             # where the loop drains its notifications.
             async with asyncio.timeout(timeout):
-                return await tool.run(**tool_args)
+                with time_limited(timeout):
+                    return await tool.run(**tool_args)
         except TimeoutError:
             logger.warning(
                 "Tool '%s' timed out after %.0fs", tool_name, timeout,
             )
             raise
+
+    @staticmethod
+    def _tool_time_limit(tool: Any) -> float:
+        """Seconds the loop gives one call of *tool* (0: no limit)."""
+        timeout = getattr(tool, "timeout_seconds", None)
+        if timeout is None:
+            timeout = _TOOL_TIMEOUT_SECONDS
+        return float(timeout or 0)
 
     @staticmethod
     def _timeout_message(tool: Any, tool_name: str) -> str:
@@ -4163,6 +4361,11 @@ class ReActAgent:
         Returns:
             A sentence fragment naming the limit, or ``None``.
         """
+        # The budget of the turn or run this agent works in (what was left
+        # of the payer's quota when it was admitted), shared with every
+        # other agent of that turn.
+        if scope_budget_spent():
+            return _QUOTA_STOP_REASON
         if self._max_turn_tokens > 0:
             used = usage_tracker.get_summary().total_tokens
             if used >= self._max_turn_tokens:

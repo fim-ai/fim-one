@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 import fim_one.db.models  # noqa: F401
 from fim_one.db.base import Base
 from fim_one.db.models.system_setting import SystemSetting
+from fim_one.web.services import feature_flags
 from fim_one.web.services.feature_flags import (
     SETTING_FEATURE_SKILLS,
     SETTING_FEATURE_WORKFLOWS,
@@ -87,11 +88,26 @@ class TestIsFeatureEnabled:
 class TestRouterGate:
     """The dependencies 404 when a module is off and pass when on."""
 
+    @pytest.fixture(autouse=True)
+    def _flag_sessions(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> list[AsyncSession]:
+        """The dependencies read the flag on a session of their own."""
+        opened: list[AsyncSession] = []
+
+        def _create() -> AsyncSession:
+            session = session_factory()
+            opened.append(session)
+            return session
+
+        monkeypatch.setattr(feature_flags, "create_session", _create)
+        return opened
+
     async def _client(
         self, session_factory: async_sessionmaker[AsyncSession]
     ) -> AsyncClient:
-        from fim_one.db import get_session
-
         app = FastAPI()
 
         @app.get("/skills-probe", dependencies=[Depends(require_skills_enabled)])
@@ -105,11 +121,6 @@ class TestRouterGate:
         async def _workflows_probe() -> dict[str, bool]:
             return {"ok": True}
 
-        async def _override() -> AsyncIterator[AsyncSession]:
-            async with session_factory() as s:
-                yield s
-
-        app.dependency_overrides[get_session] = _override
         return AsyncClient(
             transport=ASGITransport(app=app), base_url="http://test"
         )
@@ -148,6 +159,47 @@ class TestRouterGate:
         async with await self._client(session_factory) as client:
             resp = await client.get("/workflows-probe")
         assert resp.status_code == 200
+
+    @pytest.mark.asyncio
+    async def test_the_gate_does_not_open_the_request_session(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        _flag_sessions: list[AsyncSession],
+    ) -> None:
+        """A handler that never asks for a session is not handed an open one.
+
+        The flag is read on a short session that is closed before the
+        handler runs; the request's own session (``get_session``) is not
+        created for the gate.
+        """
+        from fim_one.db import get_session
+
+        await _set(session_factory, SETTING_FEATURE_WORKFLOWS, "true")
+        request_sessions = 0
+
+        async def _request_session() -> AsyncIterator[AsyncSession]:
+            nonlocal request_sessions
+            request_sessions += 1
+            async with session_factory() as s:
+                yield s
+
+        app = FastAPI()
+        in_transaction: list[bool] = []
+
+        @app.get("/probe", dependencies=[Depends(require_workflows_enabled)])
+        async def _probe() -> dict[str, bool]:
+            in_transaction.extend(s.in_transaction() for s in _flag_sessions)
+            return {"ok": True}
+
+        app.dependency_overrides[get_session] = _request_session
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            resp = await client.get("/probe")
+        assert resp.status_code == 200
+        assert request_sessions == 0
+        # One flag session, already closed when the handler ran.
+        assert in_transaction == [False]
 
 
 class TestChatResolutionFollowsFlags:

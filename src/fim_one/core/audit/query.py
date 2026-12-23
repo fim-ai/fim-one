@@ -8,8 +8,8 @@ for one of three scopes:
 
 - ``platform``: a platform administrator. Everything, with the address
   and device the request came from.
-- ``org``: an administrator or the owner of an organization
-  (:func:`may_read_org_audit`). The records that carry that organization's
+- ``org``: a member of an organization holding its ``audit.read``
+  permission point (the owner and administrators by default). The records that carry that organization's
   id: events, the review trail, call records. Never an address or a
   device, and never what a member did to their own account.
 - ``self``: any user. The security events of their own account, with
@@ -46,7 +46,6 @@ __all__ = [
     "Scope",
     "Source",
     "list_events",
-    "may_read_org_audit",
 ]
 
 Scope = Literal["platform", "org", "self"]
@@ -102,16 +101,12 @@ ADMIN_ON_ACCOUNT_ACTIONS: frozenset[str] = frozenset(
 
 # Keys of ``changes`` that hold where a request came from.
 _ADDRESS_KEYS = frozenset({"ip", "ip_address", "user_agent"})
+# What a record (an audit record or a call record) says about where it ran
+# that an organization's administrator is not shown: a conversation is its
+# member's own, and the id would only tie several records to the same
+# private conversation.
+_MEMBERS_OWN_KEYS = frozenset({"conversation_id"})
 _MASKED = "[removed]"
-
-# The roles of an organization that may read its audit records. The one
-# place to change when a read-only auditor role is added.
-_ORG_AUDIT_ROLES = frozenset({"owner", "admin"})
-
-
-def may_read_org_audit(role: str | None) -> bool:
-    """Whether a member with *role* may read their organization's audit records."""
-    return role in _ORG_AUDIT_ROLES
 
 
 @dataclass(frozen=True)
@@ -240,7 +235,11 @@ def _for_org(row: EventRow) -> EventRow:
         target_label=_without(row.target_label, row.ip_address, row.user_agent),
         detail=_without(row.detail, row.ip_address, row.user_agent),
         changes=_changes_without(row.changes, row.ip_address, row.user_agent),
-        extra={k: v for k, v in row.extra.items() if k not in _ADDRESS_KEYS},
+        extra={
+            k: v
+            for k, v in row.extra.items()
+            if k not in _ADDRESS_KEYS and k not in _MEMBERS_OWN_KEYS
+        },
     )
 
 
@@ -318,6 +317,13 @@ def _audit_query(
 
 
 def _audit_row(r: Any) -> EventRow:
+    # Where the action ran, when it ran inside something: the ids are the
+    # way from the record to the run or the conversation it belongs to.
+    ran_in = {
+        key: value
+        for key in ("workflow_run_id", "conversation_id", "agent_id")
+        if (value := getattr(r, key, None))
+    }
     return EventRow(
         id=r.id,
         source="audit",
@@ -335,6 +341,7 @@ def _audit_row(r: Any) -> EventRow:
         detail=r.detail,
         ip_address=r.ip_address,
         user_agent=r.user_agent,
+        extra=ran_in,
     )
 
 
@@ -487,6 +494,8 @@ def _call_query(
 
 
 def _call_row(r: Any, scope: Scope) -> EventRow:
+    from fim_one.core.assembly.calls import recorded_action_name
+
     kind = r.resource_kind or "connector"
     # The error text is the start of what the other system answered. A
     # platform administrator is shown it; an organization is told that the
@@ -510,7 +519,8 @@ def _call_row(r: Any, scope: Scope) -> EventRow:
         ip_address=None,
         user_agent=None,
         extra={
-            "action_name": r.action_name,
+            # Rows written before the name was cleaned are cleaned here.
+            "action_name": recorded_action_name(r.action_name),
             "request_method": r.request_method,
             "request_url": r.request_url,
             "response_status": r.response_status,
@@ -527,6 +537,25 @@ def _call_row(r: Any, scope: Scope) -> EventRow:
 # ---------------------------------------------------------------------------
 # The query
 # ---------------------------------------------------------------------------
+
+
+async def _with_callers_named(db: AsyncSession, items: list[EventRow]) -> list[EventRow]:
+    """*items*, those that name their actor by id alone with a name (call records)."""
+    from sqlalchemy import select
+
+    from fim_one.db.models.user import User
+
+    unnamed = {row.actor_id for row in items if row.actor_id and not row.actor_label}
+    if not unnamed:
+        return items
+    found = await db.execute(
+        select(User.id, User.username, User.email).where(User.id.in_(unnamed))
+    )
+    names = {uid: username or email for uid, username, email in found.all()}
+    return [
+        row if row.actor_label else replace(row, actor_label=names.get(row.actor_id or ""))
+        for row in items
+    ]
 
 
 async def list_events(
@@ -605,7 +634,9 @@ async def list_events(
     else:
         items = [_call_row(r, scope) for r in rows]
 
-    if scope == "org":
+    if scope == "platform":
+        items = await _with_callers_named(db, items)
+    elif scope == "org":
         items = [_for_org(row) for row in items]
     elif scope == "self":
         assert user_id is not None

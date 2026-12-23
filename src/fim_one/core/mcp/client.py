@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import logging
 import os
 from collections.abc import Awaitable
@@ -62,6 +63,22 @@ def _loggable_url(url: str) -> str:
     return strip_url_secrets(url) or ""
 
 
+def _status_hook(statuses: dict[str, int], name: str) -> Any:
+    """A response hook that keeps the latest HTTP status *name*'s connection got.
+
+    The transports turn an answer such as 401 into an error that no longer
+    carries its status; this is what tells "the server refused" from "the
+    server could not be reached" (``core.assembly.mcp_health``).
+    """
+
+    async def _record(response: Any) -> None:
+        code = getattr(response, "status_code", None)
+        if isinstance(code, int):
+            statuses[name] = code
+
+    return _record
+
+
 def _tool_def_from_mcp(tool: Any) -> dict[str, Any]:
     """Build the adapter's tool dict from an MCP ``Tool``.
 
@@ -74,10 +91,17 @@ def _tool_def_from_mcp(tool: Any) -> dict[str, Any]:
     if not isinstance(schema, dict):
         schema = {"type": "object", "properties": {}}
     description = getattr(tool, "description", None) or ""
+    # The server's ``readOnlyHint`` (mcp 2.x ``read_only_hint``): unset is
+    # a write, as the protocol defines it.
+    annotations = getattr(tool, "annotations", None)
+    hint = getattr(annotations, "read_only_hint", None)
+    if hint is None:
+        hint = getattr(annotations, "readOnlyHint", None)
     return {
         "name": tool.name,
         "description": description,
         "inputSchema": schema,
+        "readOnly": hint is True,
     }
 
 
@@ -225,6 +249,12 @@ class MCPClient:
     def __init__(self) -> None:
         self._exit_stack = _Contexts()
         self._sessions: dict[str, Any] = {}  # name -> ClientSession
+        # name -> the latest HTTP status an SSE / Streamable HTTP connection got.
+        self.http_statuses: dict[str, int] = {}
+
+    def last_http_status(self, name: str) -> int | None:
+        """The latest HTTP status the connection to *name* received, if any."""
+        return self.http_statuses.get(name)
 
     # ------------------------------------------------------------------
     # Async context-manager support
@@ -448,7 +478,10 @@ class MCPClient:
                 sse_client(
                     url,
                     headers=headers or {},
-                    httpx_client_factory=safe_mcp_http_client,
+                    httpx_client_factory=functools.partial(
+                        safe_mcp_http_client,
+                        on_response=_status_hook(self.http_statuses, name),
+                    ),
                 )
             )
             session: ClientSession = await self._exit_stack.enter_async_context(
@@ -539,6 +572,7 @@ class MCPClient:
         http_client = safe_mcp_http_client(
             headers=headers or {},
             timeout=httpx2.Timeout(30.0, read=300.0),
+            on_response=_status_hook(self.http_statuses, name),
         )
         mark = self._exit_stack.mark()
         previous = self._sessions.get(name)

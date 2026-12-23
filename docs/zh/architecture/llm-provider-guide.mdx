@@ -7,13 +7,13 @@ mode: "wide"
 
 ## 提供商检测
 
-FIM One 使用 LiteLLM 作为通用适配器。`core/model/openai_compatible.py` 中的 `_resolve_litellm_model()` 函数会将用户的 `LLM_BASE_URL` + `LLM_MODEL` 映射为带提供商前缀的 LiteLLM 模型标识符。此前缀决定 LiteLLM 如何路由请求——使用原生 API 协议（Anthropic Messages API、Gemini 等），还是通用的 OpenAI 兼容 `/v1/chat/completions`。
+FIM One 使用 LiteLLM 作为通用适配器。`core/model/openai_compatible.py` 中的 `_resolve_litellm_model()` 函数会将用户的 `LLM_BASE_URL` + `LLM_MODEL` 映射为带有提供商前缀的 LiteLLM 模型标识符。此前缀决定 LiteLLM 如何路由请求——使用原生 API 协议（Anthropic Messages API、Gemini 等），还是通用的 OpenAI 兼容 `/v1/chat/completions`。
 
 解析顺序：
 
-1. **显式提供商**（来自旧版 `ModelConfig` 行的 `provider` 字段，或智能体内联模型配置中的 `provider` 字段；在管理员 → 模型下添加的模型没有 `provider` 字段，因此这些模型会从第 2 步开始解析）——优先级最高。如果提供商与 URL 中的已知域名匹配，则不会返回 `api_base`（LiteLLM 会进行原生路由）。否则，`api_base` 会被设置为中继 URL。
-2. **域名匹配**：根据 `KNOWN_DOMAINS` 进行匹配——通过主机名识别官方 API 端点。
-3. **URL 路径提示**：根据 `PATH_PROVIDER_HINTS` 进行匹配——在 UniAPI 等中继平台上很常见，路径中的 `/claude` 或 `/anthropic` 表示上游协议。
+1. **显式提供商**（来自旧版 `ModelConfig` 行的 `provider` 字段，或智能体的内联模型配置；在管理员 → 模型下添加的模型没有提供商字段，因此其解析从第 2 步开始）——优先级最高。如果提供商与 URL 中的已知域名匹配，则不会返回 `api_base`（LiteLLM 会进行原生路由）。否则，`api_base` 会被设置为中继 URL。
+2. **域名匹配**：根据 `KNOWN_DOMAINS`——通过主机名识别官方 API 端点。
+3. **URL 路径提示**：根据 `PATH_PROVIDER_HINTS`——在 UniAPI 等中继平台上很常见，路径中的 `/claude` 或 `/anthropic` 表示上游协议。
 4. **回退**——使用 `openai/` 前缀（通用 OpenAI 兼容协议）。
 
 | 域名 / 路径 | 提供商前缀 | 协议 |
@@ -27,10 +27,10 @@ FIM One 使用 LiteLLM 作为通用适配器。`core/model/openai_compatible.py`
 | 路径包含 `/gemini` | `gemini/` | Google Gemini（通过中继） |
 | 其他任何情况 | `openai/` | 通用 OpenAI 兼容协议 |
 
-当提供商前缀是原生协议（anthropic、gemini 等），且 URL 不是官方端点时，LiteLLM 会使用原生协议，但将请求发送到中继的 `api_base`。这意味着，无论请求是发送到官方 API，还是通过中继发送，提供商特定的行为——包括下文所述的 Bedrock 预填充问题——都会生效。
+当提供商前缀属于原生协议（`anthropic`、`gemini` 等），且 URL 不是官方端点时，LiteLLM 会使用原生协议，但将请求发送到中继的 `api_base`。这意味着，无论请求是发送到官方 API，还是通过中继发送，特定于提供商的行为都适用——包括下文所述的 Bedrock 预填充问题。
 
 <Warning>
-如果你的中继 URL 路径包含 `/claude`，FIM One 会自动通过 Anthropic 的原生协议进行路由。这通常是正确的（流式传输效果更好，并支持思考），但也意味着提供商特定的行为会生效——包括下文所述的 Bedrock 预填充问题。
+如果你的中继 URL 路径包含 `/claude`，FIM One 会自动通过 Anthropic 的原生协议进行路由。这通常是正确的选择（流式传输效果更好，并支持思考），但也意味着特定于提供商的行为会生效——包括下文所述的 Bedrock 预填充问题。
 </Warning>
 
 ## tool_choice — 四种模式
@@ -267,12 +267,12 @@ tool_choice 'specified' is incompatible with thinking enabled
 
 已配置的 `base_url` 加上 `model` 如何转换为 LiteLLM 调用，以及首选接口不可用时会发生什么。
 
-| 提供商 | 检测方式 | LiteLLM 前缀 | 接口表面 | 降级链 | 代码锚点 |
+| 提供商 | 检测方式 | LiteLLM 前缀 | 接口形式 | 降级链 | 代码锚点 |
 |---|---|---|---|---|---|
-| **OpenAI** | 域名为 `api.openai.com`，或模型配置中显式指定 `provider` 为 `openai` | `openai/` | `completions`。GPT-5.x 使用 `responses-native`（`litellm.aresponses`），同时保留 `responses-bridge`（`openai/responses/<model>`）作为回滚路径 | GPT-5.x 原生使用 Responses；当收到 404 时降级到 `completions`（按端点和模型缓存在 `_RESPONSES_NATIVE_SUPPORT` 中），收到 400 时也会降级，但不会缓存。`gpt-6.1-*` 和 `gpt-6-astra` 在包含工具的请求中收到 400 后会保留该错误而不降级，因为它们的 `completions` 不接受工具。其他所有模型都会直接使用 `completions` | `_resolve_litellm_model`、`_should_use_native_responses`、`_dispatch_acompletion` |
-| **Anthropic**（见下方 Bedrock 说明） | 域名为 `anthropic.com`，路径片段为 `/claude` 或 `/anthropic`，或模型配置中显式指定 `provider` 为 `anthropic` | `anthropic/` | `anthropic messages` | 无。原生路由不会进入 Responses bridge；其协议在 `_build_request_kwargs` 中内置 | `_resolve_litellm_model`、`_dispatch_acompletion` |
-| **Gemini** | 域名为 `generativelanguage.googleapis.com`，路径片段为 `/gemini`，或模型配置中显式指定 `provider` 为 `gemini` | `gemini/` | `gemini` | 无。匹配域名时还会移除 `api_base`，因此会忽略 `/v1beta/openai/` 这样的 OpenAI 兼容后缀，调用将转到原生 Gemini API | `_resolve_litellm_model` |
-| **xAI（Grok）** | 没有域名或路径条目。除非模型配置中显式设置 `provider`，否则会解析为通用 OpenAI 兼容提供商 | 带 `api_base` 的 `openai/`，或显式指定的提供商前缀 | `completions` | 无 | `_resolve_litellm_model` |
+| **OpenAI** | 域名为 `api.openai.com`，或模型配置中显式指定 `provider` 为 `openai` | `openai/` | `completions`。GPT-5.x 使用 `responses-native`（`litellm.aresponses`），并保留 `responses-bridge`（`openai/responses/<model>`）作为回滚路径 | GPT-5.x 原生使用 Responses；当返回 404 时降级到 `completions`（按端点和模型缓存在 `_RESPONSES_NATIVE_SUPPORT` 中），或当返回 400 时降级（不缓存）。带工具的请求如果使用 `gpt-6.1-*` 和 `gpt-6-astra`，即使返回 400 也不会降级，因为它们的 `completions` 会拒绝工具。其他所有模型都直接使用 `completions` | `_resolve_litellm_model`、`_should_use_native_responses`、`_dispatch_acompletion` |
+| **Anthropic**（见下方 Bedrock 说明） | 域名为 `anthropic.com`，路径段包含 `/claude` 或 `/anthropic`，或模型配置中显式指定 `provider` 为 `anthropic` | `anthropic/` | `anthropic messages` | 无。原生路由不会进入 Responses 桥接；其协议内置于 `_build_request_kwargs` 中 | `_resolve_litellm_model`、`_dispatch_acompletion` |
+| **Gemini** | 域名为 `generativelanguage.googleapis.com`，路径段包含 `/gemini`，或模型配置中显式指定 `provider` 为 `gemini` | `gemini/` | `gemini` | 无。匹配域名时还会移除 `api_base`，因此会忽略诸如 `/v1beta/openai/` 的 OpenAI 兼容后缀，并将调用发送到原生 Gemini API | `_resolve_litellm_model` |
+| **xAI（Grok）** | 没有域名或路径条目。除非在模型配置中显式设置 `provider`，否则解析为通用的 OpenAI 兼容接口 | 带 `api_base` 的 `openai/`，或显式指定的提供商前缀 | `completions` | 无 | `_resolve_litellm_model` |
 | **DeepSeek** | 域名为 `api.deepseek.com` | `deepseek/` | `completions` | 无 | `_resolve_litellm_model` |
 | **Qwen**（DashScope） | 通用回退 | 带 `api_base` 的 `openai/` | `completions` | 无 | `_resolve_litellm_model` |
 | **GLM**（Zhipu、Z.AI） | 通用回退 | 带 `api_base` 的 `openai/` | `completions` | 无 | `_resolve_litellm_model` |
@@ -280,19 +280,19 @@ tool_choice 'specified' is incompatible with thinking enabled
 | **Kimi**（Moonshot） | 通用回退 | 带 `api_base` 的 `openai/` | `completions` | 无 | `_resolve_litellm_model` |
 | **Doubao**（Volcengine） | 通用回退 | 带 `api_base` 的 `openai/` | `completions` | 无 | `_resolve_litellm_model` |
 | **Mistral** | 域名为 `api.mistral.ai` | `mistral/` | `completions` | 无 | `_resolve_litellm_model` |
-| **Ollama / 本地** | 通用回退，通常为 `http://localhost:11434/v1` | 带 `api_base` 的 `openai/` | `completions` | 无 | `_resolve_litellm_model` |
-| **中继 / 代理** | 首先使用路径提示，然后使用通用回退。模型配置中显式指定的 `provider` 优先级高于两者 | 使用提示中的提供商前缀，否则使用 `openai/`，始终将 `api_base` 指向中继 | 由解析出的前缀决定 | 除了解析出的前缀之外没有其他降级。请参阅下方的中继注意事项 | `_resolve_litellm_model` |
+| **Ollama / 本地模型** | 通用回退，通常为 `http://localhost:11434/v1` | 带 `api_base` 的 `openai/` | `completions` | 无 | `_resolve_litellm_model` |
+| **中继 / 代理** | 先检查路径提示，然后使用通用回退。模型配置中显式指定的 `provider` 优先级高于两者 | 提示的提供商前缀，否则使用 `openai/`，并始终将 `api_base` 指向中继 | 由解析后的前缀决定 | 除解析后的前缀外无其他降级。请参阅下方的中继注意事项 | `_resolve_litellm_model` |
 
-**GPT-5.x 如何选择协议。** `FIM_GPT5_RESPONSES_MODE` 用于选择协议：`native`（默认值）通过 `litellm.aresponses` 直接调用 `/v1/responses`，`bridge` 使用 LiteLLM 的 chat-completions 转换，而 `off` 强制使用普通 chat completions。之所以存在原生路径，是因为 bridge 在最关键的地方存在信息损失：它会丢弃推理条目，因此 GPT-5.x 智能体在每轮工具调用时都会重新推导其思维链。直接使用该协议可以重放这些条目。显式传入 `reasoning_effort=None` 的调用——`structured_llm_call` 和完成信号探测正是如此——会继续使用 chat completions，因为不需要思考的调用没有需要保留的推理状态。例外是无法关闭推理的模型（`gpt-6.1-*`、`gpt-6-astra`）：无论 `reasoning_effort` 为何值，它们的 chat completions 都会拒绝函数工具，因此这些调用会继续使用 `/v1/responses`，并以最低强度 `low` 运行。出于同样的原因，`off` 或不包含 `/v1/responses` 的端点会使这些模型无法进行工具调用。
+**GPT-5.x 如何选择协议。** `FIM_GPT5_RESPONSES_MODE` 选择协议：`native`（默认值）通过 `litellm.aresponses` 直接调用 `/v1/responses`，`bridge` 使用 LiteLLM 的聊天补全转换，而 `off` 强制使用普通聊天补全。之所以存在原生路径，是因为桥接会在最关键的地方丢失信息：它会丢弃推理项，因此 GPT-5.x 智能体在每一轮工具调用时都会重新推导思维链。直接使用该协议可以重放这些推理项。显式传入 `reasoning_effort=None` 的调用——`structured_llm_call` 和完成信号探测正是如此——会保持使用聊天补全，因为不需要思考的调用没有需要保留的推理状态。例外是无法关闭推理的模型（`gpt-6.1-*`、`gpt-6-astra`）：无论 `reasoning_effort` 取何值，它们的聊天补全都会拒绝函数工具，因此这些调用会保持使用 `/v1/responses`，并以最低级别 `low` 运行。出于同样的原因，`off` 或不包含 `/v1/responses` 的端点会使这些模型无法进行工具调用。
 
-该原生请求有两个起决定性作用且容易出错的属性：
+该原生请求有两个不可或缺且容易出错的属性：
 
-- `store=false` 使上游对话保持无状态，而 `include=["reasoning.encrypted_content"]` 请求返回加密负载。如果不包含该字段，推理条目将为空，重放会静默地变成空操作。
-- 重放的推理条目必须移除其服务端 `id`。由于 `store=false` 时上游不会持久化任何内容，回传该 id 会导致 `Item with id 'rs_...' not found. Items are not persisted when 'store' is set to false`。`encrypted_content` blob 自身携带状态，因此删除 id 不会造成任何损失（`sanitize_reasoning_item`）。
+- `store=false` 使上游的对话保持无状态，而 `include=["reasoning.encrypted_content"]` 要求返回加密负载。如果没有该 include，推理项将为空，重放会静默地变成空操作。
+- 重放的推理项必须移除其服务端 `id`。由于 `store=false` 时上游不会持久化任何内容，回传该 id 会产生 `Item with id 'rs_...' not found. Items are not persisted when 'store' is set to false`。`encrypted_content` Blob 自身携带状态，因此移除 id 不会造成任何损失（`sanitize_reasoning_item`）。
 
-**用户提供的端点。** 该表描述的是由操作员配置的端点（环境变量、管理员 → 模型）。来自用户的端点，即智能体内联模型设置中的 `base_url`，完全不会经过 LiteLLM（`OpenAICompatibleLLM(untrusted_endpoint=True)`、`_call_pinned`）。它必须自带 `api_key`：平台密钥绝不会用于此类端点，空密钥也会被拒绝。系统会按照输入的 URL，通过 OpenAI SDK 在专用 HTTP 客户端上以 OpenAI 兼容的 chat completions 方式调用；该客户端连接时会拒绝私有地址、环回地址、链路本地地址和元数据地址，也不会跟随重定向。模型名称作为请求字段发送，不会选择任何路由、提供商或协议；不存在路径提示、`provider` 或 Responses 路由。此类端点失败时，错误会指出失败类型和 HTTP 状态，而不是响应正文。位于内部网络中的模型，或需要提供商原生协议的模型，应由管理员在管理员 → 模型下添加，然后由智能体选择。
+**用户提供的端点。** 上表描述的是由操作员配置的端点（环境变量、管理员 → 模型）。来自用户的端点，即智能体内联模型设置中的 `base_url`，完全不会经过 LiteLLM（`OpenAICompatibleLLM(untrusted_endpoint=True)`、`_call_pinned`）。它必须自带 `api_key`：平台密钥绝不会用于此类端点，空密钥也会被拒绝。系统会按照用户输入的 URL，将其作为 OpenAI 兼容的聊天补全端点调用；调用使用 OpenAI SDK 和专用 HTTP 客户端，该客户端在连接时会拒绝私有、环回、链路本地和元数据地址，也不会跟随重定向。模型名称作为请求字段发送，不用于选择路由、提供商或协议；这里没有路径提示、没有 `provider`，也没有 Responses 路由。当此类端点失败时，错误会指出失败类型和 HTTP 状态，而不是响应正文。位于内部网络中的模型，或需要提供商原生协议的模型，应由管理员在管理员 → 模型中添加，再由智能体选择。
 
-**Bedrock。** 由 Bedrock 托管的 Claude 遵循其解析到的行，而不是遵循 Bedrock 托管这一事实。通过采用 `anthropic/` 路由的中继访问时，它会继承 Anthropic 协议行为，包括 LiteLLM 的 json-mode 助手预填充，而较新的 Bedrock 版本会拒绝该预填充。通过 OpenAI 兼容网关访问时，它会解析为 `openai/`，不会注入预填充，并且可以保持启用 `json_mode_enabled`。
+**Bedrock。** 由 Bedrock 托管的 Claude 遵循其解析到的行，而不是由 Bedrock 的托管事实决定。通过采用 `anthropic/` 路由的中继访问时，它会继承 Anthropic 的协议行为，包括 LiteLLM 的 JSON 模式助理预填充，而较新的 Bedrock 版本会拒绝该预填充。通过 OpenAI 兼容网关访问时，它会解析为 `openai/`，不会注入预填充，并且可以保持启用 `json_mode_enabled`。
 
 ### 表 B：冲突与解决方案
 
@@ -316,53 +316,68 @@ FIM One 发出四个 `tool_choice` 状态中的三个：来自 ReAct 循环的 `
 
 ### 表 C：思考协议
 
-`LLM_REASONING_EFFORT` 接受 `low`、`medium` 和 `high`；任何其他值都会被视为未设置（`deps.py::_reasoning_effort`）。FIM One 随后在线路上发送的内容因提供商而异，本表记录的正是这些内容。`reasoning_replay_policy` 的返回值则属于四种状态组成的小型固定集合，而不是按提供商划分的列表。
+`LLM_REASONING_EFFORT` 接受 `low`、`medium` 和 `high`；任何其他值都会被视为未设置（`deps.py::_reasoning_effort`）。FIM One 随后在线路上发送的内容因提供商而异，本表记录的正是这些内容。replay 列是 `reasoning_replay_policy` 的返回值，这是由四种状态组成的小型封闭集合，而不是按提供商划分的列表。
 
-| 提供商 | 启用思考的方式 | 接受的 `effort` 值 | 重放策略 | 输出位置 | 代码锚点 |
+| 提供商 | 启用思考的方式 | 接受的 `effort` 值 | Replay 策略 | 输出位置 | 代码锚点 |
 |---|---|---|---|---|---|
-| **OpenAI GPT-5.x** | Responses 中使用 `reasoning`，其值为 `{effort, summary: "auto"}`；聊天补全中使用 `reasoning_effort` | 配置中的 `low`、`medium`、`high`；聊天补全存在工具时还会强制使用 `none` | `openai_responses`：在 Responses 中逐字重放不透明的推理项；在聊天补全中则丢弃可读文本，行为与 `informational_only` 完全一致 | 加密项和可读摘要会显示在“推理”面板中。聊天补全不会返回推理文本 | `_build_responses_kwargs`、`reasoning_replay_policy` |
-| **OpenAI o-series** | 始终启用 | 原样传递 `reasoning_effort` | `informational_only`，匹配包含 `o1`、`o3` 和 `o4` 的片段 | 内部处理；这些 token 会计费，但不会返回 | `reasoning_replay_policy` |
-| **Anthropic，自适应模式**（Opus 4.6 / 4.7 / 4.8、Sonnet 4.6、Fable 5、Mythos 5） | 使用类型为 `adaptive` 的 `thinking`，以及 `output_config.effort` | `low`、`medium`、`high` | `anthropic_thinking`：逐字重放该块及其 `signature`，否则 API 会拒绝本轮请求 | `reasoning_content` 加 `signature`，显示在“推理”面板中 | `_uses_adaptive_thinking`、`_extract_thinking_signature` |
-| **Anthropic，旧版模式**（4.5 及更早版本） | 设置 `LLM_REASONING_BUDGET_TOKENS` 时，使用带 `budget_tokens` 的 `thinking`（类型为 `enabled`）；否则将 `reasoning_effort` 交给 LiteLLM | `low`、`medium`、`high`，或不低于 1024 的显式 token 预算 | `anthropic_thinking` | 与自适应模式相同 | `_build_request_kwargs` |
-| **Gemini** | 在兼容端点上使用 `reasoning_effort` | `low`、`medium`、`high` | 对包含 `flash-thinking` 片段的 ID 使用 `informational_only`。其他 Gemini ID 会解析为 `unsupported`，同样会丢弃该字段 | 内部处理 | `reasoning_replay_policy` |
-| **xAI（Grok）** | 通过 LiteLLM 使用 `reasoning_effort` | 由提供商定义 | `informational_only`，因为通用的 `reasoning` 片段会匹配任何包含该词的 ID | 内部处理 | `reasoning_replay_policy` |
-| **DeepSeek** | 模型 ID：V3.2 思考模式使用 `deepseek-reasoner`，非思考模式使用 `deepseek-chat`；V4 / flash 模型默认启用思考 | 无。不存在 effort 参数 | `deepseek-reasoner` 使用 `informational_only`；V4 / flash ID（`deepseek-v4*`、`deepseek-flash`）使用 `replay_text`。这些模型的思考模式指南要求在包含工具调用的后续轮次中传回 `reasoning_content`（会重放文本，但没有 `signature`） | `reasoning_content` 字段，显示在“推理”面板中 | `_parse_choice_message` |
-| **Qwen** | 由提供商一侧使用 `enable_thinking`。FIM One 不会发送该参数 | 不适用 | 对 `qwq` ID 使用 `informational_only`，其他情况使用 `unsupported` | 内容中的 `<think>` 标签会被重新路由到推理流 | `_ThinkTagStreamParser` |
-| **GLM** | 内置于 `glm-5`；没有 API 开关 | 不适用 | `unsupported` | 不对外提供 | `reasoning_replay_policy` |
+| **OpenAI GPT-5.x** | Responses 中使用 `reasoning`，其值为 `{effort, summary: "auto"}`；聊天补全中使用 `reasoning_effort` | 配置中的 `low`、`medium`、`high`；聊天补全存在工具时，另外强制使用 `none` | `openai_responses`：在 Responses 中，原样重放不透明的推理项；在聊天补全中，按照 `informational_only` 的行为完全丢弃可读文本 | 加密项和可读摘要会显示在“推理”面板中。聊天补全不会返回推理文本 | `_build_responses_kwargs`、`reasoning_replay_policy` |
+| **OpenAI o-series** | 始终启用 | 原样传递 `reasoning_effort` | `informational_only`，匹配 `o1`、`o3` 和 `o4` 片段 | 内部使用；这些 token 会计费，但不会返回 | `reasoning_replay_policy` |
+| **Anthropic，自适应**（Opus 4.6 / 4.7 / 4.8、Sonnet 4.6、Fable 5、Mythos 5） | 使用类型为 `adaptive` 的 `thinking`，以及 `output_config.effort` | `low`、`medium`、`high` | `anthropic_thinking`：原样重放该区块及其 `signature`，否则 API 会拒绝此次轮次 | `reasoning_content` 加上 `signature`，显示在“推理”面板中 | `_uses_adaptive_thinking`、`_extract_thinking_signature` |
+| **Anthropic，旧版**（4.5 及更早版本） | 设置 `LLM_REASONING_BUDGET_TOKENS` 时，使用带有 `budget_tokens` 的 `enabled` 类型 `thinking`；否则将 `reasoning_effort` 交给 LiteLLM | `low`、`medium`、`high`，或显式 token 预算，最低为 1024 | `anthropic_thinking` | 与自适应模式相同 | `_build_request_kwargs` |
+| **Gemini** | 兼容端点上的 `reasoning_effort` | `low`、`medium`、`high` | 对包含 `flash-thinking` 片段的 ID 使用 `informational_only`。其他 Gemini ID 会解析为 `unsupported`，同样会丢弃该字段 | 内部使用 | `reasoning_replay_policy` |
+| **xAI（Grok）** | 通过 LiteLLM 使用 `reasoning_effort` | 由提供商定义 | `informational_only`，因为通用的 `reasoning` 片段会匹配任何包含该单词的 ID | 内部使用 | `reasoning_replay_policy` |
+| **DeepSeek** | 模型 ID：V3.2 思考模式使用 `deepseek-reasoner`，非思考模式使用 `deepseek-chat`；V4 / flash 模型默认进行思考 | 无。没有 effort 参数 | `deepseek-reasoner` 使用 `informational_only`；V4 / flash ID（`deepseek-v4*`、`deepseek-flash`）使用 `replay_text`。其思考模式指南要求在包含工具调用的轮次中传回 `reasoning_content`（会重放文本，但没有 `signature`） | `reasoning_content` 字段，显示在“推理”面板中 | `_parse_choice_message` |
+| **Qwen** | 由提供商一侧通过 `enable_thinking` 启用。FIM One 不会发送该字段 | 不适用 | `qwq` ID 使用 `informational_only`，其他情况使用 `unsupported` | 内容中的 `<think>` 标签会被重新路由到推理流 | `_ThinkTagStreamParser` |
+| **GLM** | 内置于 `glm-5`；没有 API 开关 | 不适用 | `unsupported` | 不会外部化 | `reasoning_replay_policy` |
 | **MiniMax** | 始终启用；没有开关 | 不适用 | `unsupported` | 内容中的 `<think>` 标签会被重新路由 | `_ThinkTagStreamParser`、`_THINK_RE` |
-| **Kimi**（Moonshot） | 模型 ID：`kimi-k2-thinking`；`kimi-k2.5` 默认启用思考 | 不适用 | `replay_text`，匹配 `kimi-k2` 片段：思考指南要求在请求中传回推理内容 | API 推理字段，读取为 `reasoning_content` 或 `reasoning` | `_parse_choice_message` |
-| **Doubao** | `reasoning_effort` | 提供商文档记录了 `minimal`、`low`、`medium` 和 `high`；FIM One 只发送中间三个值 | `unsupported` | 内部处理 | `_build_request_kwargs` |
+| **Kimi**（Moonshot） | 模型 ID：`kimi-k2-thinking`；`kimi-k2.5` 默认进行思考 | 不适用 | `replay_text`，匹配 `kimi-k2` 片段：思考指南要求将推理内容随请求一同传回 | API 推理字段，读取为 `reasoning_content` 或 `reasoning` | `_parse_choice_message` |
+| **Doubao** | `reasoning_effort` | 提供商文档规定了 `minimal`、`low`、`medium` 和 `high`；FIM One 只发送中间三个值 | `unsupported` | 内部使用 | `_build_request_kwargs` |
 | **Mistral** | 没有思考模式 | 不适用 | `unsupported` | 不适用 | `reasoning_replay_policy` |
-| **Ollama / 本地模型** | 取决于模型 | 不适用 | 对 `deepseek-r1` 蒸馏模型和 `qwq` 构建版本使用 `informational_only`，其他情况使用 `unsupported` | 检查点模型生成 `<think>` 标签时保留这些标签 | `_ThinkTagStreamParser` |
-| **中继 / 代理** | 上游接受什么就使用什么 | 上游接受什么就使用什么 | 通过模型 ID 解析，方式与直接路由完全相同 | 取决于上游。通用 `openai/` 中继后的 Claude 自适应思考模型完全不会启用思考，构造函数会记录一条警告说明这一点 | `OpenAICompatibleLLM.__init__` |
+| **Ollama / 本地** | 取决于模型 | 不适用 | `deepseek-r1` 蒸馏模型和 `qwq` 构建版本使用 `informational_only`，其他情况使用 `unsupported` | 检查点输出这些标签时使用 `<think>` 标签 | `_ThinkTagStreamParser` |
+| **Relay / 代理** | 上游接受什么就使用什么 | 上游接受什么就使用什么 | 与直接路由完全相同，根据模型 ID 解析 | 取决于上游。通用 `openai/` relay 后面的 Claude 自适应思考模型完全不会获得思考能力，构造函数会记录一条警告说明这一点 | `OpenAICompatibleLLM.__init__` |
 
-`unsupported` 和 `informational_only` 在线路上产生的字节相同：两者都会从发出的历史记录中移除 `reasoning_content` 和 `signature`。它们的意图不同，因此，一个明确会进行推理、但最终落入 `unsupported` 的模型，说明的是片段表存在缺口，而不是正在发生的实际 bug。
+### 表 D：智能体采样参数
 
-### 中继/代理陷阱
+智能体的所有者可以在智能体的模型设置中设置 `temperature`、`top_p`、输出上限（`max_output_tokens`）和推理强度（`off`、`low`、`medium`、`high`）。这些设置会成为该次运行中智能体主模型的默认值（`chat.py::_apply_agent_tuning`、`OpenAICompatibleLLM.with_tuning`）；快速模型不会发生变化。输出上限只能低于模型自身的上限（其配置中的 `max_output_tokens`，如果未配置则使用 `LLM_MAX_OUTPUT_TOKENS`），因此根据该上限计算出的上下文预算仍然有效。如果模型不接受某个参数，则会将其从请求中省略，而不是发送后被模型拒绝：
 
-第三方网关可能以直连提供商不会出现的方式失败，而且其中大多数失败都是静默的。下面每一行都将症状与其机制，以及 FIM One 已采取的应对措施对应起来。
+| 模型 | `temperature` | `top_p` | 推理强度 | 代码锚点 |
+|---|---|---|---|---|
+| **Anthropic** 中拒绝采样的模型（ID 包含 `opus-4-7`、`opus-4-8`、`opus-5`、`sonnet-5`、`haiku-5`、`fable-5`、`mythos-5`，分隔符为 `-`、`.` 或 `_`） | 不发送 | 不发送 | 同表 C | `_rejects_sampling_params` |
+| **Anthropic** 的其他模型，以及通过任何路由——包括 `openai/` 中继或用户提供的端点——使用的任何包含 `claude` 的 ID | 发送 | 在同时发送 `temperature` 时不发送（Claude 4.5 及更高版本只接受二者之一）；启用思考时也不发送 | 同表 C | `_build_request_kwargs` |
+| **OpenAI GPT-5.x** | 除非为 1，否则不发送 | 不发送 | 同表 C；`off` 会将其移除 | `_build_request_kwargs` |
+| **Kimi** 固定采样系列 | 不发送 | 不发送 | 不适用 | `_is_kimi_fixed_temperature_model` |
+| **用户提供的端点**（非 Claude） | 发送 | 发送 | 发送 | `_PINNED_PARAMS` |
+| **其他所有模型** | 发送 | 发送 | 发送；对于不支持该参数的提供商，LiteLLM 会将其移除 | `_build_request_kwargs` |
+
+GPT-5.x 的原生 Responses 路径既不携带 `temperature`，也不携带 `top_p`。来自活动模型组的智能体也会将其推理强度传递给模型；否则，这些模型会在不进行推理的情况下运行。
+
+`unsupported` 和 `informational_only` 在网络传输的字节上没有区别：二者都会从传出的历史记录中移除 `reasoning_content` 和 `signature`。它们的意图不同，因此，如果一个明确会进行推理的模型最终被归类为 `unsupported`，这说明片段表中存在缺口，而不是线上实际故障。
+
+### Relay/代理的注意事项
+
+第三方网关可能会以直连提供商不会出现的方式失败，而且其中大多数失败都是静默的。下面每一行都将症状与其机制，以及 FIM One 已经采取的应对措施对应起来。
 
 <Note>
-**支持边界。** FIM One 保证本页面所述行为适用于一方端点：OpenAI 自有 API、Anthropic、Google，以及任何直接提供自有模型的供应商。第三方中继仅按尽力而为原则提供支持，不在该保证范围内，因为中继如何处理请求不受我们控制，而且通常也不在其自身文档的覆盖范围内。中继可能丢弃参数、重写历史记录、移除缓存断点，或响应它只部分实现的协议；在大多数情况下，它返回的是 `200`，而不是错误。
+**支持边界。** FIM One 保证本页所述行为适用于一方端点：OpenAI 自有 API、Anthropic、Google，以及任何直接提供自有模型的供应商。第三方中继仅按尽力而为原则提供支持，不在该保证范围内，因为中继如何处理请求不受我们控制，而且往往也不在其自身文档的说明范围内。中继可能会丢弃参数、重写历史记录、移除缓存断点，或响应一个仅部分实现的协议；在大多数情况下，它仍会返回 `200`，而不是错误。
 
-这说明的是我们做出的承诺，而不是对可运行内容的限制。FIM One 不维护获批准主机的允许列表，这里的任何内容也不会基于域名进行限制。能力取决于端点的实际行为：缺失的路由会返回 `404` 并被记住，被忽略的 `include` 会产生空的推理项，使重放变成空操作，而被拒绝的请求则会针对本次调用进行回退。探测端点比根据主机名推断其能力更准确，而且这是唯一能同时适用于 Azure OpenAI、企业网关和正确实现协议的自托管代理的方法。
+这说明的是我们的承诺范围，而不是对可运行内容的限制。FIM One 不维护获准主机的允许列表，这里的任何内容也不会基于域名进行限制。能力取决于端点实际执行的行为：缺失的路由会返回 `404` 并被记住，被忽略的 `include` 会产生空的推理项，使重放变为空操作，而被拒绝的请求则会针对本次调用进行回退。探测端点比根据主机名推断其能力更准确，也是唯一能持续适用于 Azure OpenAI、企业网关以及正确实现协议的自托管代理的方法。
 
-如果中继的行为异常，而现有回退机制未能捕获，请使用 `FIM_GPT5_RESPONSES_MODE`（`bridge` 或 `off`）自行固定协议，或使用每个模型的 `tool_choice_enabled` 和 `json_mode_enabled` 开关；在将问题提交为 FIM One bug 之前，请先对一方端点进行复现。
+如果中继的行为异常，而回退机制未能捕获，请使用 `FIM_GPT5_RESPONSES_MODE`（`bridge` 或 `off`）自行固定协议，或使用每个模型的 `tool_choice_enabled` 和 `json_mode_enabled` 开关；在将问题提交为 FIM One bug 之前，请先针对一方端点复现。
 </Note>
 
 | 症状 | 机制 | FIM One 的处理 |
 |---|---|---|
-| 已配置思考功能，但始终不会出现 | 中继路径没有 `/claude` 提示，因此模型被解析为 `openai/`。Chat Completions schema 没有思考概念，因此该参数会在请求离开进程前被丢弃 | 在构造时记录警告，指出模型和解析出的前缀，并提示你使用 Anthropic base URL（`/claude` 或 `/anthropic` 路径）（`OpenAICompatibleLLM.__init__`） |
-| 某个参数似乎被接受，但没有任何效果 | `litellm.drop_params=True` 会静默地按参数移除解析出的提供商未声明的所有内容 | 这是有意为之。这样可以让同一个请求构建器适用于所有提供商。代价是，“没有错误”并不能证明参数已送达 |
-| 非 OpenAI 模型的首个 token 需要等待数分钟，或者智能体返回文本但不进行工具调用 | 中继为非 OpenAI 模型提供了 `/v1/responses`，接受请求后，却在重放前缓冲完整答案。在 Uniapi 上使用 Claude 时观察到首个 token 约四分钟后才出现；在第二次复现中，调用正常返回，但智能体随后进行了零次工具调用。整个过程不会报错，因此由错误触发的回退机制不会执行 | 该桥接仅对 GPT-5.x 启用，这是唯一能从 Responses 中获得能力提升的系列。其他模型都会直接使用 Chat Completions，并且不会进行探测（`_dispatch_acompletion`，提交 `137ede4c`） |
-| `ValidationException: This model does not support assistant message prefill` | 通过 `anthropic/` 路由的 Bedrock 中继启用了 json_mode。LiteLLM 会通过预填充一条以左花括号开头的 assistant 消息来模拟 `response_format`，而较新的 Bedrock 版本会拒绝以 assistant 回合结束的对话 | 为该模型设置 `json_mode_enabled=false`，或通过不会注入预填充内容的 OpenAI-compatible gateway 进行路由 |
-| 对 Zhipu 端点的每次调用都返回 `404` | 客户端会将 OpenAI 风格的 `/v1` 追加到已经以 `/v4` 结尾的 base URL | 严格按照提供商文档配置 base URL。FIM One 会原样传递 `api_base` |
-| 闲置一段时间后出现 `APIConnectionError: Connection error` | 中间层在未发送 FIN 或 RST 的情况下回收了闲置的连接池连接，而 httpx 在下一次写入时返回了这个半失效的套接字 | Keep-alive 过期时间默认为 5 秒，因此跨回合的闲置连接会被丢弃，而不会重新使用。设置 `LLM_HTTP_MAX_KEEPALIVE=0` 可完全禁用复用（`_get_shared_http_client`） |
-| `Cannot send a request, as the client has been closed` | LiteLLM 在闲置 TTL 到期后逐出了缓存的 SDK 客户端，而该客户端持有的共享 httpx 会话也被 OpenAI SDK 关闭 | 每次尝试前都会重新验证连接池；如果连接池已关闭则会重建，同时刷新 LiteLLM 的过期客户端缓存（`_get_shared_http_client`、`_flush_litellm_client_cache`） |
-| 计费的输入 token 与报告的缓存读取量不一致 | 中继在转发前移除了 `cache_control`，因此你按全价付费，但响应仍然报告缓存计数器 | `TurnProfiler` 会记录每个回合的 `read_tokens` 和 `create_tokens`，这也可以作为探测中继是否诚实的手段。将其与账单进行比较 |
-| `Function tools with reasoning_effort are not supported ... Please use /v1/responses instead` | 中继根据是否存在 `reasoning_effort` 字段来限制 Chat Completions，而不是根据其值判断；因此，FIM One 为禁用推理而明确发送的 `none` 也会触发该限制。在 Uniapi 上使用 `gpt-5.6-luna` 时观察到此问题 | 无需采取任何措施，只要 Responses 路径正常工作即可：该模型只有在 Responses 请求已经失败后才会进入 Chat Completions。应将此视为中继需要 Responses 的信号，而不是设置 `FIM_GPT5_RESPONSES_MODE=off` 的理由 |
-| GPT-5.x 在支持 Responses 的端点上仍然使用 Chat Completions | 该端点和模型的 `404` 被缓存为否定判定 | 只有 `404` 会被缓存，因为缺失路由属于结构性问题。`400` 会针对本次调用进行回退，并且有意不进行缓存，因此单个过期的推理项不会永久将端点列入黑名单（`_remember_native_failure`）。缓存按进程隔离，因此重启后无论如何都会重新探测 |
-| 思考块被拒绝，或前缀缓存始终未命中 | 中继重写或重新排序了历史记录，因此重放的 `signature` 不再匹配 | 重放由 `reasoning_replay_policy` 集中决定，而且只有 Anthropic 系列的 id 会进行重放。如果中继后的 Claude 模型携带无法识别的 id，请将其片段添加到策略表中 |
+| 已配置思考功能，但始终不显示 | 中继路径没有 `/claude` 提示，因此模型被解析为 `openai/`。Chat Completions schema 没有思考概念，因此该参数会在请求离开进程前被丢弃 | 在构造时记录警告，指出模型和解析出的前缀，并提示使用 Anthropic base URL（`/claude` 或 `/anthropic` 路径）（`OpenAICompatibleLLM.__init__`） |
+| 某个参数看似被接受，但没有任何效果 | `litellm.drop_params=True` 会静默地逐个移除解析出的提供商未声明的所有内容 | 这是有意为之的设计，使同一个请求构建器能够适用于所有提供商。代价是，“没有错误”并不能证明参数已到达 |
+| 非 OpenAI 模型的首个 token 需要等待数分钟，或者智能体返回文本但不进行工具调用 | 中继为非 OpenAI 模型提供了 `/v1/responses`，接受请求后却会先缓冲完整答案，再将其重放。我们在 Uniapi 的 Claude 上观察到首个 token 大约需要四分钟；在另一次复现中，请求正常返回，但智能体随后没有进行任何工具调用。整个过程不会报错，因此基于错误触发的回退不会生效 | 该桥接仅对 GPT-5.x 开启，因为这是唯一能从 Responses 中获得能力提升的系列。其他模型都会直接使用 chat completions，不会进行探测（`_dispatch_acompletion`，提交 `137ede4c`） |
+| `ValidationException: This model does not support assistant message prefill` | 通过 `anthropic/` 路由的 Bedrock 中继启用了 json_mode。LiteLLM 会通过预填充一个以左大括号开头的 assistant message 来模拟 `response_format`，而较新的 Bedrock 版本会拒绝以 assistant turn 结尾的对话 | 为该模型设置 `json_mode_enabled=false`，或通过不会注入预填充内容的 OpenAI-compatible 网关进行路由 |
+| 每次调用 Zhipu 端点都返回 `404` | 客户端会将 OpenAI 风格的 `/v1` 附加到一个已经以 `/v4` 结尾的 base URL 上 | 按提供商文档中的说明准确配置 base URL。FIM One 会原样传递 `api_base` |
+| 安静一段时间后出现 `APIConnectionError: Connection error` | 中间层回收了一个空闲的连接池连接，却没有发送 FIN 或 RST；httpx 在下一次写入时取回了这个半失效的 socket | 保活过期时间默认为 5 秒，因此会丢弃跨回合的空闲连接，而不是重新使用它们。设置 `LLM_HTTP_MAX_KEEPALIVE=0` 可完全禁用复用（`_get_shared_http_client`） |
+| `Cannot send a request, as the client has been closed` | LiteLLM 按空闲 TTL 清除了缓存的 SDK 客户端，而该客户端持有的共享 httpx 会话被 OpenAI SDK 关闭 | 每次尝试前都会重新验证连接池，发现已关闭时会重建；同时也会清除 LiteLLM 的过期客户端缓存（`_get_shared_http_client`、`_flush_litellm_client_cache`） |
+| 计费的输入 token 与报告的缓存读取量不一致 | 中继在转发前移除了 `cache_control`，因此你支付了全价，但响应仍然报告了缓存计数器 | `TurnProfiler` 会记录每个回合的 `read_tokens` 和 `create_tokens`，这也可作为探测中继是否诚实的手段。请将其与账单进行比较 |
+| `Function tools with reasoning_effort are not supported ... Please use /v1/responses instead` | 中继根据是否存在 `reasoning_effort` 字段来保护 chat completions，而不是根据其值判断；因此，FIM One 为禁用推理而显式发送的 `none` 也会触发该保护。我们在 Uniapi 的 `gpt-5.6-luna` 上观察到了这一点 | 无需处理；只要 Responses 路径正常工作，就不需要处理，因为该模型只有在 Responses 请求已经失败后才会到达 chat completions。应将其理解为中继需要 Responses 的信号，而不是将 `FIM_GPT5_RESPONSES_MODE=off` 作为解决方案 |
+| 支持 Responses 的端点上，GPT-5.x 仍停留在 chat completions | 该端点和模型的 `404` 被缓存为负面判断 | 只有 `404` 会被缓存，因为缺失路由属于结构性问题。`400` 只会针对本次调用进行回退，且有意不缓存，因此单个过期的推理项不会永久拉黑该端点（`_remember_native_failure`）。缓存按进程隔离，因此重启后无论如何都会重新探测 |
+| 思考块被拒绝，或前缀缓存始终未命中 | 中继重写或重新排序了历史记录，因此重放的 `signature` 不再匹配 | 重放由 `reasoning_replay_policy` 统一决定，并且只有 Anthropic 系列 id 才会进行重放。如果中继后的 Claude 模型携带无法识别的 id，请将其片段添加到策略表中 |
 
 ## 推荐的按模型配置
 
@@ -382,19 +397,19 @@ LLM_TOOL_CHOICE_ENABLED=false
 LLM_JSON_MODE_ENABLED=false
 ```
 
-## 推理力度和思考配置
+## 推理力度与思考配置
 
-FIM One 提供了两个用于控制扩展思考／推理的环境变量（推理层级有自己的一对变量：`REASONING_LLM_EFFORT` 和 `REASONING_LLM_BUDGET`，并会回退到这两个变量）。它们适用于通过 ENV 配置的通用模型和推理槽位；Fast 模型不会启用推理，而活动模型组中的通用模型和 Fast 模型也不会启用推理：
+FIM One 提供两个用于控制扩展思考／推理的环境变量（推理层级有自己的一对变量：`REASONING_LLM_EFFORT` 和 `REASONING_LLM_BUDGET`，并回退到以下变量）。它们适用于通过 ENV 配置的通用模型和推理槽位；快速模型不会启用推理，活动模型组中的通用模型和快速模型也不会启用推理：
 
 | 变量 | 值 | 作用 |
 |---|---|---|
-| `LLM_REASONING_EFFORT` | `low`、`medium`、`high` | 开启思考。此集合之外的任何值都会被视为未设置（`deps.py::_reasoning_effort`）。层级如何转换，以及提供商本身接受哪些值，取决于提供商：请参阅[提供商能力矩阵](#provider-capability-matrix)中的表 C。 |
-| `LLM_REASONING_BUDGET_TOKENS` | 整数（例如 `10000`） | 仅适用于 Anthropic 旧路径：为仍采用 `enabled` 形式的模型设置明确的 `thinking.budget_tokens` 上限，绕过 LiteLLM 的自动映射。自适应思考模型会忽略此变量，改用 `output_config.effort`。 |
+| `LLM_REASONING_EFFORT` | `low`、`medium`、`high` | 启用思考。此集合之外的任何值都会被视为未设置（`deps.py::_reasoning_effort`）。级别如何转换，以及提供商本身接受哪些值，取决于具体提供商：请参阅[提供商能力矩阵](#provider-capability-matrix)中的表 C。 |
+| `LLM_REASONING_BUDGET_TOKENS` | 整数（例如 `10000`） | 仅适用于 Anthropic 旧版路径：为仍采用 `enabled` 形式的模型设置明确的 `thinking.budget_tokens` 上限，绕过 LiteLLM 的自动映射。自适应思考模型会忽略此变量，改用 `output_config.effort`。 |
 
-启用思考后，以下两种行为会自动生效，均无需用户配置：
+启用思考后会自动产生以下两种行为，均无需用户配置：
 
-1. **温度由系统自动处理。** 在思考处于活动状态的 `anthropic/` 路由上，`_build_request_kwargs` 会为 Claude 4.5 及更早版本发送 `temperature` 1.0，这是 Bedrock 所要求的；对于自适应思考模型（4.6 及更高版本），则会移除 `temperature`。完全拒绝采样参数的模型（Opus 4.7 和 4.8、Fable 5、Mythos 5）会从请求中完全移除 `temperature`，无论是否启用思考。请勿手动将 `LLM_TEMPERATURE=1` 设置为此值。
-2. **GPT-5.x 会尽可能将工具和推理结合在一起。** FIM One 会直接通过 `/v1/responses` 与 GPT-5.x 通信，因为这是唯一能将二者结合的接口。如果端点没有 `/v1/responses` 路由（404），则会回退到聊天补全，并按端点和模型缓存该判断；400 仅会针对本次调用触发回退。在此路径上，包含 `tools` 的请求会显式发送 `reasoning_effort` 值 `none`。省略该字段并不等同于设置为 `none`，因为服务器默认值不是 `none`。
+1. **温度由系统处理。** 在启用思考的 `anthropic/` 路由上，`_build_request_kwargs` 会为 Claude 4.5 及更早版本发送 `temperature` 1.0，这是 Bedrock 所要求的；对于自适应思考模型（4.6 及更高版本），则会移除 `temperature`。对于完全拒绝采样参数的模型（Opus 4.7 和 4.8、Fable 5、Mythos 5），无论是否启用思考，都会从请求中完全移除 `temperature`。请勿手动将 `LLM_TEMPERATURE=1` 设置为此值。
+2. **GPT-5.x 会在可能的情况下让工具和推理协同工作。** FIM One 会直接使用 `/v1/responses` 调用 GPT-5.x，因为只有该接口支持二者组合。没有 `/v1/responses` 路由的端点（404）会回退到聊天补全，并按端点和模型缓存该判定；400 则仅针对本次调用回退。在此路径上，包含 `tools` 的请求会显式发送 `reasoning_effort`：`none`。省略此字段并不等价，因为服务器默认值并不是 `none`。
 
 ## 结构化输出的防御性解析
 
@@ -466,9 +481,9 @@ ReAct 的系统提示词（JSON 模式、原生函数调用模式、综合）分
 }
 ```
 
-`TurnProfiler` 会为每次交互输出一行结构化日志：`turn_cache conv=<id> turn=<n> model=claude-sonnet-4-6 read_tokens=1067 create_tokens=0 saved_input_tokens=961 (~90%)`。这也可作为**中继诚实性探针**——如果你通过 API 中继进行路由，请将实际计费的输入与 `read_tokens` 进行比较，以检测中继是否移除了 `cache_control`，或是否保留了 0.10× 折扣。
+`TurnProfiler` 每轮都会输出一行结构化日志：`turn_cache conv=<id> turn=<n> model=claude-sonnet-4-6 read_tokens=1067 create_tokens=0 saved_input_tokens=961 (~90%)`。这也可作为**中继诚实性探针**——如果你通过 API 中继进行路由，请将实际计费的输入与 `read_tokens` 进行比较，以检测中继是否移除了 `cache_control`，或是否保留了 0.10× 折扣。
 
-LLM 层不会返回金额估算——定价和中继加价在更上层应用，因此 LLM 层只返回客观的 token 计数。
+LLM 层不会返回美元估算值——定价和中继加价会在上层应用，因此 LLM 层只返回客观的 token 计数。
 
 ### 多轮缓存 ROI
 
@@ -488,14 +503,14 @@ LLM 层不会返回金额估算——定价和中继加价在更上层应用，�
 
 ### 四项策略
 
-- **`anthropic_thinking`** —— Claude 系列（包括 `anthropic/`、`bedrock/anthropic`、`vertex_ai/claude`）。思考块必须附带 `signature` 进行重放；如果缺少或修改了 `signature`，Anthropic 会拒绝后续轮次。
-- **`informational_only`** —— 会生成思维链但不要求重放的模型：DeepSeek 推理模式（V3.2 中的 `deepseek-reasoner`，以及片段表仍匹配的旧版 `deepseek-r1` 和 R1-Distill id）、Qwen QwQ、Gemini flash-thinking、OpenAI o1 / o3 / o4。它们的文档明确说明“不要将 `reasoning_content` 发回消息历史记录”。即使发送，也会：
-  - 违反提供商协议（未来版本可能因此开始拒绝请求）
-  - **静默使其自动前缀缓存失效** —— 每一轮的消息字节都会发生变化，从而破坏哈希值
-- **`openai_responses`** —— GPT-5.x 及更高版本，匹配 `gpt-5` 和 `gpt-6` 片段。其推理状态不是文本，而是一系列携带加密负载的不透明项目，只有 `/v1/responses` 为这些项目提供了位置。在该协议中，项目会按原样重放，这正是模型能够跨工具轮次保持思维链的原因。可读摘要仍会从传出请求中删除，因此在 chat-completions 回退路径中，其行为与 `informational_only` 完全相同。该策略的检查顺序早于 informational 片段，否则其中通用的 `reasoning` 条目会先捕获带有代理标签的 GPT-5 id。
-- **`unsupported`** —— 兜底策略：不具备推理能力的模型（GPT-4o、Gemini 1.5、Mistral、Llama），以及 id 与任何片段都不匹配的推理模型（GLM、MiniMax、Kimi、Doubao）。无论哪种情况，都不应重放任何字段，因此该策略在线路上传输的字节与 `informational_only` 相同。对于未知模型 id，它也是安全的默认策略。
+- **`anthropic_thinking`** — Claude 系列（包括 `anthropic/`、`bedrock/anthropic`、`vertex_ai/claude`）。必须在重放思维块时附带 `signature`；如果缺少或修改了签名，Anthropic 会拒绝后续轮次的请求。
+- **`informational_only`** — 会生成 CoT 但不要求重放的模型：DeepSeek 推理模式（V3.2 中的 `deepseek-reasoner`，以及片段表仍能匹配的旧版 `deepseek-r1` 和 R1-Distill id）、Qwen QwQ、Gemini flash-thinking、OpenAI o1／o3／o4。它们的文档明确指出“不要将 `reasoning_content` 发回消息历史记录”。即使发送该字段：
+  - 也违反提供商协议（未来版本可能开始拒绝此类请求）
+  - **会静默使其自动前缀缓存失效**——消息字节会在每一轮发生变化，导致哈希失效
+- **`openai_responses`** — GPT-5.x 及更高版本，匹配 `gpt-5` 和 `gpt-6` 片段。其推理状态不是文本，而是一系列携带加密载荷的不透明条目，只有 `/v1/responses` 为这些条目提供了插槽。在该协议中，条目会原样重放，这正是模型能够在工具轮次之间保持思维链的原因。可读摘要仍会从传出请求中删除，因此在 chat-completions 回退模式下，其行为与 `informational_only` 完全相同。该策略的检查顺序早于 informational 片段，否则通用的 `reasoning` 条目会错误匹配带有代理标签的 GPT-5 id。
+- **`unsupported`** — 兜底策略：不具备推理能力的模型（GPT-4o、Gemini 1.5、Mistral、Llama），以及 id 与任何片段都不匹配的推理模型（GLM、MiniMax、Kimi、Doubao）。无论哪种情况都不应重放任何字段，因此该策略在线路上传输的字节与 `informational_only` 相同。对于未知模型 id，这也是安全的默认策略。
 
-可读的 `reasoning_content` 和不透明的 `reasoning_items` 是 `ChatMessage` 上相互独立的字段。`to_openai_dict()` 完全不会序列化这些项目，因此无论策略如何，它们在结构上都不可能泄漏到 chat-completions 请求中。
+可读的 `reasoning_content` 和不透明的 `reasoning_items` 是 `ChatMessage` 上相互独立的字段。`to_openai_dict()` 完全不会序列化这些条目，因此无论策略如何设置，它们在结构上都不可能泄漏到 chat-completions 请求中。
 
 ### 执行
 
@@ -508,19 +523,19 @@ LLM 层不会返回金额估算——定价和中继加价在更上层应用，�
 - **如果您在同一对话中在 Claude 和 DeepSeek 智能体之间切换**，历史记录会完整保存思考块；在下一轮中，传出消息形状会根据当前模型进行调整。
 - **如果您使用代理 / 自定义 `BaseLLM` 子类**，请确保其模型 id 是可识别的（包含其中一个片段），否则默认的 `unsupported` 策略将适用 — 这是安全的，但意味着异常代理后的 Claude 可能会丢失思考重放。将模型 id 片段添加到 `_CACHE_CAPABLE_MODEL_FRAGMENTS`（在 `core/prompt/caching.py` 中）和/或推理策略查找。
 
-## 故障排查
+## 故障排除
 
 **"This model does not support assistant message prefill"**
-Bedrock + json_mode。有两种解决方法：（1）设置 `LLM_JSON_MODE_ENABLED=false`，或在管理员的模型设置中禁用 JSON Mode；或者（2）如果你的 Bedrock 提供商提供兼容 OpenAI 的 `/v1/chat/completions` 端点，切换到该端点——FIM One 会将其解析为 `openai/`，因此不会执行预填充注入。
+Bedrock + json_mode。两种解决方法：（1）设置 `LLM_JSON_MODE_ENABLED=false`，或在管理员的模型设置中禁用 JSON Mode；或者（2）如果你的 Bedrock 提供商提供兼容 OpenAI 的 `/v1/chat/completions` 端点，请切换到该端点——FIM One 会将其解析为 `openai/`，因此不会注入预填充内容。
 
 **"Thinking may not be enabled when tool_choice forces tool use"** / **"tool_choice 'specified' is incompatible with thinking enabled"**
-对于 Anthropic 模型，`structured_llm_call` 会自动为 native_fc 调用禁用 thinking。如果无法通过 API 关闭 thinking，例如 `kimi-k2.5`、`kimi-k2-thinking` 或 `deepseek-reasoner`，请在模型的 Advanced 设置中禁用 "Native Function Calling"，或全局设置 `LLM_TOOL_CHOICE_ENABLED=false`。降级链路会跳过 native_fc，并改用 json_mode 或 plain_text 提取结构化输出。在假定某个 thinking 模型存在此问题之前，请先查看[提供商能力矩阵](#provider-capability-matrix)的表 B；MiniMax 不存在此问题。
+对于 Anthropic 模型，`structured_llm_call` 会自动为 native_fc 调用禁用 thinking。如果无法通过 API 关闭 thinking，例如 `kimi-k2.5`、`kimi-k2-thinking` 或 `deepseek-reasoner`，请在模型的 Advanced 设置中禁用 "Native Function Calling"，或全局设置 `LLM_TOOL_CHOICE_ENABLED=false`。降级链会跳过 native_fc，并改用 json_mode 或 plain_text 提取结构化输出。在认定某个 thinking 模型存在此问题之前，请查看[提供商能力矩阵](#provider-capability-matrix)中的表 B；MiniMax 不存在此问题。
 
 **"DAG pipeline failed: LLM 'steps' is not an array"**
-LLM 将 `steps` 字段返回为了字符串或单个对象，而不是数组。这通常意味着结构化输出降级到了 json_mode，而 json_mode 不会强制执行 schema。检查日志中的 `structured_llm_call: level=xxx`——如果显示的是 `json_mode` 而不是 `native_fc`，说明 native_fc 正在静默失败。如果使用自定义的 `BaseLLM` 子类，请确认它接受 `reasoning_effort` kwarg。
+LLM 返回的 `steps` 字段是字符串或单个对象，而不是数组。这通常意味着结构化输出降级为 json_mode，而 json_mode 不提供模式约束。检查日志中的 `structured_llm_call: level=xxx`——如果显示的是 `json_mode` 而不是 `native_fc`，则说明 native_fc 静默失败。如果使用自定义的 `BaseLLM` 子类，请确认其接受 `reasoning_effort` 关键字参数。
 
-**ReAct 意外降级到 JSON mode**
-检查模型的 `abilities["tool_call"]` 是否为 `True`。对于 `OpenAICompatibleLLM`，该值始终为 `True`，但自定义的 `BaseLLM` 子类可能会覆盖该值。
+**ReAct 意外降级为 JSON 模式**
+检查模型的 `abilities["tool_call"]` 是否为 `True`。对于 `OpenAICompatibleLLM`，该值始终为 `True`，但自定义的 `BaseLLM` 子类可能会覆盖它。
 
-**structured_llm_call 耗尽所有级别并引发 StructuredOutputError**
-模型在所有级别都未能生成可解析的 JSON。这种情况在现代模型中很少见。请检查：（1）schema 是否为有效的 JSON Schema；（2）模型的 `max_tokens` 是否足以生成完整响应；（3）系统提示词是否与 schema 指令矛盾。DAG 规划器和分析器都会提供 `default_value` 回退值，因此只有明确省略默认值的调用点才会传播此错误。
+**structured_llm_call 穷尽所有级别并引发 StructuredOutputError**
+模型未能在任何级别生成可解析的 JSON。现代模型很少出现这种情况。请检查：（1）模式是否为有效的 JSON Schema；（2）模型的 `max_tokens` 是否足以生成完整响应；（3）系统提示词是否与模式说明相矛盾。DAG 规划器和分析器都提供 `default_value` 备用值，因此只有明确省略默认值的调用点才会传播此错误。

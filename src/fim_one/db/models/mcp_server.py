@@ -47,6 +47,24 @@ class MCPServer(UUIDPKMixin, TimestampMixin, Base):
 
     forked_from: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
+    # "none" or "oauth2". An OAuth 2 server is sent each user's own access
+    # token (``oauth_tokens``); ``oauth_config`` holds the client and its
+    # endpoints (``fim_one.core.oauth2.config``), encrypted for the secret.
+    auth_type: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="none", server_default="none"
+    )
+    oauth_config: Any = Column(EncryptedJSON, nullable=True)
+    # Names of the server's tools (as ``tools/list`` gives them) that are not
+    # offered to the model, in a workflow step or anywhere else.
+    disabled_tools: Any = Column(JSON, nullable=True)
+    # Seconds one tool call may wait for its result; ``None`` leaves it to
+    # the caller's own limit.
+    tool_timeout_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Connection attempts in a row that failed; back to 0 on the next success.
+    connect_failures: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+
     # Publish review fields
     publish_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
     reviewed_by: Mapped[str | None] = mapped_column(String(36), nullable=True)

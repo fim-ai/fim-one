@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react"
 import { useTranslations } from "next-intl"
+import { agentLabel } from "@/lib/agent-label"
 import { Loader2, MoreHorizontal, Search, Info, Trash2, Power } from "lucide-react"
 import { useDateFormatter } from "@/hooks/use-date-formatter"
 import { toast } from "sonner"
@@ -261,7 +262,7 @@ export function AdminAgents() {
                       }}
                     />
                   </td>
-                  <td className="px-4 py-3 font-medium text-foreground">{agent.name}</td>
+                  <td className="px-4 py-3 font-medium text-foreground">{agentLabel(agent.name, tc("aiBuilder"))}</td>
                   <td className="px-4 py-3 text-muted-foreground">{agent.username || agent.email || "--"}</td>
                   <td className="px-4 py-3 text-muted-foreground text-xs">{agent.model_name ?? "--"}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{countItems(agent.tools)}</td>

@@ -21,10 +21,10 @@ bash scripts/setup-hooks.sh                # pre-commit hooks (required)
 ```
 
 <Note>
-  `LLM_API_KEY` 仅在本地运行后端或在提交时预览自动翻译的区域设置输出时需要。没有密钥的贡献者仍然可以提交英文更改 — GitHub Actions 工作流在 PR 合并后在 `master` 上进行翻译。请参阅下面的 [i18n](#i18n)。
+  仅在本地运行后端或在提交时预览自动翻译的语言环境输出时才需要 `LLM_API_KEY`。没有密钥的贡献者仍然可以提交英文更改——GitHub Actions 会在 PR 合并后于 `master` 上进行翻译。请参阅下方的[国际化](#i18n)。
 </Note>
 
-验证一切正常：
+验证一切是否正常：
 
 ```bash
 uv run pytest tests/ -x -q                # tests
@@ -92,22 +92,22 @@ mypy 严格模式已启用。整个代码库通过零错误检查，预提交钩
 
 ---
 
-## 提交前钩子流水线
+## 预提交钩子流水线
 
-钩子会在每次提交时自动运行。它只处理与各步骤相关的已暂存文件——如果你只修改了 Python 文件，则会跳过国际化步骤，反之亦然。
+钩子会在每次提交时自动运行。它只处理与每个步骤相关的已暂存文件——如果你只修改了 Python 文件，则会跳过国际化步骤，反之亦然。
 
-| 顺序 | 步骤 | 触发条件 | 执行内容 |
+| 顺序 | 步骤 | 触发条件 | 作用 |
 |---|---|---|---|
-| 0 | 语言环境编辑检查 | `messages/{locale}/`、`docs/{locale}/` 或 `README.{locale}.md` 下的任意已暂存文件 | 中止提交。请改用 `scripts/translation-glossary.md` 修复翻译。唯一的例外是 `TRANSLATION_REPAIR=1`，用于在英文变更已提交后提交 `scripts/translate.py` 的输出。 |
+| 0 | 语言环境编辑检查 | `messages/{locale}/`、`docs/{locale}/` 下的任何已暂存文件，或 `README.{locale}.md` | 中止提交。请改用 `scripts/translation-glossary.md` 修复翻译。唯一的例外是 `TRANSLATION_REPAIR=1`，用于在英文变更已提交后提交 `scripts/translate.py` 的输出。 |
 | 1 | OpenAPI 规范重新生成 | `src/fim_one/web/**/*.py` 发生变更 | 根据 FastAPI 路由重新导出 `docs/openapi.json` |
 | 2 | 文档导航重新生成 | `docs/nav.template.json`、`docs/docs.base.json`、`scripts/docs-nav-glossary.json` 或 `docs/nav-overrides/*.json` 发生变更 | 使用 `scripts/build-docs-nav.py` 重新构建 `docs/docs.json` |
 | 3 | 国际化翻译 | `messages/en/*.json`、`docs/*.mdx` 或 `README.md` 发生变更（需要本地配置 `LLM_API_KEY`，否则由 CI 在合并后处理） | 将新增或变更的键翻译到所有目标语言环境 |
-| 4 | mypy 类型检查 | `src/fim_one/**/*.py` 下的任意文件发生变更 | 对已暂存文件运行包含完整导入链的 mypy 检查 |
-| 5 | 行为评估新鲜度检查 | 已暂存文件位于 `scripts/eval_stamp.py` 的监视列表中（系统提示词、ReAct 循环、内置工具） | 在进行变更前必须运行 `uv run pytest evals/ -q`，否则拒绝提交；可使用 `SKIP_EVALS=1` 跳过 |
-| 6 | Markdown 链接检查 | 暂存了任意 `.md` / `.mdx` 文件 | `scripts/check_md_links.py` 会检查整个 `docs/` 中指向缺失页面或资源的链接，以及未匹配任何标题的 `#anchors`（重命名会导致未暂存文件中的链接失效）。CI 中也会运行此检查。 |
-| 7 | MDX 验证 | 暂存了任意 `.mdx` 文件 | 在内容进入 Mintlify 前验证 JSX/MDX 语法 |
+| 4 | mypy 类型检查 | `src/fim_one/**/*.py` 下的任何文件发生变更 | 对已暂存文件运行包含完整导入链的 mypy 检查 |
+| 5 | 行为评估新鲜度检查 | 已暂存文件位于 `scripts/eval_stamp.py` 的监视列表中（系统提示词、ReAct 循环、内置工具） | 在提交变更前，必须先运行 `uv run pytest evals/ -q`；可使用 `SKIP_EVALS=1` 跳过 |
+| 6 | Markdown 链接检查 | 暂存了任何 `.md` / `.mdx` 文件 | `scripts/check_md_links.py` 会拒绝指向缺失页面或资源的链接，以及在所有 `docs/` 中找不到对应标题的 `#anchors`（重命名会破坏未暂存文件中的链接）。CI 中也会运行此检查。 |
+| 7 | MDX 验证 | 暂存了任何 `.mdx` 文件 | 在内容到达 Mintlify 前验证 JSX/MDX 语法 |
 
-如果任一步骤失败，提交都会中止。请修复报告的错误后重试。
+如果任何步骤失败，提交都会中止。请修复报告的错误后重试。
 
 ---
 
@@ -121,20 +121,20 @@ FIM One 支持 6 种语言环境（EN、ZH、JA、KO、DE、FR）。翻译完全
 - `docs/*.mdx`（根目录，而非语言环境子目录）—— 文档
 - `README.md` —— 项目自述文件
 
-其他语言环境文件（`messages/zh/`、`docs/zh/`、`README.zh.md` 等）均为**自动生成**文件，预提交钩子会拒绝手动编辑这些文件的提交。要修复翻译错误，请编辑 [`scripts/translation-glossary.md`](https://github.com/fim-ai/fim-one/blob/master/scripts/translation-glossary.md) —— 这是由提示词注入的、适用于所有翻译规则的唯一事实来源；然后运行 `uv run scripts/translate.py --files <en-sources> --force` 重新生成受影响的文件。术语表中的每项修复都会永久应用于全部五种语言环境。
+其他语言环境文件（`messages/zh/`、`docs/zh/`、`README.zh.md` 等）均为**自动生成**文件，pre-commit 钩子会拒绝手动编辑这些文件的提交。若要修复翻译错误，请编辑[`scripts/translation-glossary.md`](https://github.com/fim-ai/fim-one/blob/master/scripts/translation-glossary.md)——这是由提示词注入的、适用于所有翻译规则的唯一事实来源，然后使用`uv run scripts/translate.py --files <en-sources> --force`重新生成受影响的文件。每项术语表修复都会永久应用于全部五种语言环境。
 
-**生成语言环境文件有两种方式：**
+**生成语言环境文件的两种方式：**
 
-1. **本地预提交钩子** —— 如果 `.env` 中设置了 `LLM_API_KEY`，就会运行此钩子。翻译会在推送前完成，因此你可以预览输出。
-2. **CI 回退机制** —— 如果本地钩子没有密钥并跳过翻译，[`.github/workflows/i18n-sync.yml`](https://github.com/fim-ai/fim-one/blob/master/.github/workflows/i18n-sync.yml) 会在合并后于 `master` 上执行翻译，并自动提交结果。
+1. **本地 pre-commit 钩子**——如果`.env`中设置了`LLM_API_KEY`，则会运行此钩子。翻译会在推送前完成，因此你可以预览输出结果。
+2. **CI 回退机制**——如果本地钩子没有密钥并跳过翻译，[`.github/workflows/i18n-sync.yml`](https://github.com/fim-ai/fim-one/blob/master/.github/workflows/i18n-sync.yml)会在合并后于`master`上运行翻译，并自动提交结果。
 
-没有 API 密钥的贡献者可以自由提交 EN 变更——CI 流程会确保语言环境文件正确生成。
+没有 API 密钥的贡献者可以自由提交 EN 变更——CI 路径会确保语言环境文件正确生成。
 
-**添加新的国际化命名空间：** 创建 `messages/en/{ns}.json` —— 其他语言环境文件会在下一次提交时生成，或在合并后由 CI 生成。
+**添加新的国际化命名空间：** 创建`messages/en/{ns}.json`——其他语言环境文件会在下一次提交时生成，或在合并后由 CI 生成。
 
-**强制完整重新翻译：** `uv run scripts/translate.py --all`（需要本地 `LLM_API_KEY`）。
+**强制完整重新翻译：**`uv run scripts/translate.py --all`（需要本地`LLM_API_KEY`）。
 
-
+---
 
 ## 数据库迁移
 

@@ -180,6 +180,13 @@ export function ResourceDetailModal({
             </div>
           )}
 
+          {(subscribeDeps?.unavailable ?? 0) > 0 && (
+            <div className="flex items-start gap-2 border-t pt-4 text-sm text-amber-600 dark:text-amber-400">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{t('unavailableDeps', { count: subscribeDeps?.unavailable ?? 0 })}</span>
+            </div>
+          )}
+
           {depsOwnerOnly.length > 0 && (
             <div className="space-y-2 border-t pt-4">
               <div className="flex items-start gap-2 text-sm font-medium text-amber-600 dark:text-amber-400">

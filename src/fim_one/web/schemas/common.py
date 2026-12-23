@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ApiResponse(BaseModel):
@@ -33,3 +33,6 @@ class PublishRequest(BaseModel):
     scope: str  # "org"
     org_id: str | None = None
     allow_fallback: bool = True
+    # Departments of the organization the resource is limited to; empty or
+    # absent is the whole organization.
+    unit_ids: list[str] | None = Field(None, max_length=50)

@@ -41,18 +41,17 @@ L'idée clé : **les schémas d'outils complets sont limités à la conversation
 
 ## Cinq mécanismes de divulgation
 
-FIM One applique uniformément la divulgation progressive à cinq types de ressources. Chacun utilise le même modèle à deux niveaux, avec toutefois un méta-outil adapté à sa sémantique.
+FIM One applique uniformément la divulgation progressive à cinq types de ressources. Chacun utilise le même modèle à deux niveaux, mais avec un méta-outil adapté à sa sémantique.
 
-| Ressource | Méta-outil | Les stubs affichent | Retour à la demande | Variable de configuration | Valeur par défaut |
+| Ressource | Méta-outil | Ce que les stubs affichent | Ce que renvoie la demande | Variable de configuration | Valeur par défaut |
 |---|---|---|---|---|---|
-| Compétences (lorsque le module est activé ; désactivé par défaut) | `read_skill` | Nom + description (120 caractères) | Contenu SOP complet + script intégré | `SKILL_TOOL_MODE` | `progressive` |
-| Connecteurs API | `connector` | Nom du connecteur + liste des actions | Schémas complets des actions avec paramètres | `CONNECTOR_TOOL_MODE` | `progressive` |
-| Connecteurs de bases de données | `database` | Nom de la base de données + noms des tables + compteurs | Schémas des colonnes, exécution de requêtes SQL | `DATABASE_TOOL_MODE` | `progressive` |
-| Serveurs MCP | `mcp` | Nom du serveur + liste des outils | Schémas complets des outils + invocation | `MCP_TOOL_MODE` | `progressive` |
-| Outils intégrés | `request_tools` | Catalogue compact (nom + description de 80 caractères) | Schéma complet de l’outil injecté dans la session | _(auto)_ | Automatique lorsque >12 outils |
+| Compétences (lorsque le module est activé, désactivé par défaut) | `read_skill` | Nom + description (120 caractères) | Contenu SOP complet + script intégré | `SKILL_TOOL_MODE` | `progressive` |
+| Connecteurs API | `connector` | Nom du connecteur + liste d’actions | Schémas complets des actions avec paramètres | `CONNECTOR_TOOL_MODE` | `progressive` |
+| Connecteurs de base de données | `database` | Nom de la base de données + noms des tables + compteurs | Schémas des colonnes, exécution de requêtes SQL | `DATABASE_TOOL_MODE` | `progressive` |
+| Serveurs MCP | `mcp` | Nom du serveur + liste d’outils | Schémas complets des outils + invocation | `MCP_TOOL_MODE` | `progressive` |
+| Outils intégrés | `request_tools` | Catalogue compact (nom + description de 80 caractères) | Schéma complet de l’outil injecté dans la session | _(automatique)_ | Automatique lorsque plus de 12 outils sont disponibles |
 
-
-### Compétences — `read_skill`
+### Compétences -- `read_skill`
 
 **Ce que le LLM voit initialement :**
 
@@ -63,13 +62,15 @@ Call read_skill(name) to load full content before executing any of these:
 - Refund Processing: Step-by-step refund workflow with approval gates...
 ```
 
-Chaque fiche abrégée contient environ 30 tokens : un nom et la description de la compétence, tronquée à 120 caractères (`SKILL_STUB_DESC_LENGTH`).
+Chaque fiche succincte contient environ 30 tokens : un nom et la description de la compétence, tronquée à 120 caractères (`SKILL_STUB_DESC_LENGTH`).
 
-**Ce qui se passe à la demande :** le LLM appelle `read_skill("Customer Complaint SOP")` et reçoit le texte complet de la procédure opérationnelle standard (SOP), qui peut contenir des milliers de tokens d’instructions détaillées étape par étape, d’arbres de décision et de scripts intégrés. Ce contenu est transmis comme résultat d’outil, et non comme texte de l’invite système ; il est donc soumis à la gestion normale du contexte (résumé, troncature) lors des tours suivants.
+**Ce qui se passe à la demande :** Le LLM appelle `read_skill("Customer Complaint SOP")` et reçoit le texte de la procédure par pages de 9 000 caractères maximum (`read_skill(name, offset=…)` permet de continuer la lecture d’une procédure plus longue), suivi de la liste des fichiers joints à la compétence lorsqu’elle a été importée sous forme de package ; `read_skill(name, path="templates/report.md")` lit un fichier texte joint. Ce contenu est transmis comme résultat d’outil, et non comme texte du prompt système ; il est donc soumis à la gestion normale du contexte (résumé, troncature) lors des tours suivants. La liste de fiches succinctes contient au maximum 100 compétences et 8 000 caractères.
 
-**Mode hérité :** `SKILL_TOOL_MODE=inline` intègre l’intégralité du contenu des compétences directement dans l’invite système. Cette option convient lorsque vous disposez de peu de compétences de petite taille, mais elle évolue mal.
+**Quelles compétences et quelle version :** Une compétence n’est proposée que lorsque le commutateur de l’administrateur de la plateforme, tous les commutateurs d’organisation applicables (les organisations de l’utilisateur et celle à laquelle la compétence est publiée) ainsi que le commutateur de son propriétaire sont activés. Une compétence faisant l’objet d’un déploiement progressif fournit la version déployée à une part fixe des utilisateurs, déterminée par un hachage des identifiants de la compétence et de l’utilisateur, et la version actuelle à tous les autres.
 
-**Économie de contexte :** un déploiement comprenant 10 compétences de 2 000 tokens en moyenne consomme environ 300 tokens en mode progressif (fiches abrégées uniquement), contre environ 20 000 tokens en mode intégré. Cela représente une réduction de 98 % du coût de contexte persistant.
+**Mode hérité :** `SKILL_TOOL_MODE=inline` intègre directement le contenu de la compétence au prompt système, chaque compétence étant limitée à 3 000 caractères et l’ensemble à 9 000 ; `read_skill` reste proposé pour le contenu restant. Ce mode convient lorsque vous disposez de peu de compétences de petite taille, mais évolue mal.
+
+**Économie de contexte :** Un déploiement comportant 10 compétences de 2 000 tokens en moyenne consomme environ 300 tokens en mode progressif (fiches succinctes uniquement), contre environ 20 000 tokens en mode intégré. Cela représente une réduction de 98 % du coût de contexte persistant.
 
 ### Connecteurs API -- `connector`
 
@@ -146,9 +147,9 @@ Les serveurs MCP sont le cas le plus dramatique de divulgation progressive. Un s
 
 ### Outils intégrés -- `request_tools`
 
-Le cinquième mécanisme est architectuellement différent des quatre autres. Il ne regroupe pas un type de ressource derrière un méta-outil. Il s’attaque plutôt au **goulot d’étranglement de la sélection des outils** -- ce qui se produit lorsque l’agent dispose de plus de 12 outils.
+Le cinquième mécanisme est architecturalement différent des quatre autres. Il ne consolide pas un type de ressource derrière un méta-outil. Il s’attaque plutôt au **goulot d’étranglement de la sélection des outils** -- ce qui se produit lorsque l’agent dispose de plus de 12 outils.
 
-**Fonctionnement :** lorsque le nombre total d’outils dépasse `REACT_TOOL_SELECTION_THRESHOLD` (12 par défaut), le moteur ReAct sélectionne jusqu’à 6 outils pertinents pour la requête en cours (d’abord par correspondance de mots-clés, puis, si nécessaire, à l’aide d’un appel léger à un fast-LLM) et ajoute par-dessus des outils épinglés tels que `read_skill` et `update_plan`. Les outils restants sont stockés dans un registre complet. Un méta-outil `request_tools` est automatiquement enregistré et répertorie tous les outils non chargés sous la forme d’un catalogue compact (nom + description de 80 caractères).
+**Fonctionnement :** lorsque le nombre total d’outils dépasse `REACT_TOOL_SELECTION_THRESHOLD` (12 par défaut), le moteur ReAct sélectionne jusqu’à 6 outils pertinents pour la requête actuelle (d’abord par correspondance de mots-clés, puis, si nécessaire, au moyen d’un appel léger à un fast-LLM) et ajoute par-dessus des outils épinglés tels que `read_skill` et `update_plan`. Les outils restants sont stockés dans un registre complet. Un méta-outil `request_tools` est automatiquement enregistré et répertorie tous les outils non chargés dans un catalogue compact (nom + description de 80 caractères).
 
 ```mermaid
 flowchart TD
@@ -173,28 +174,28 @@ Available tools not yet loaded:
 - python_exec: Execute Python code in a sandboxed environment and return the output...
 ```
 
-**Ce qui se passe à la demande :** `request_tools(tool_names=["web_search", "email_send"])` copie ces outils du registre complet vers le registre actif. Le prompt système est reconstruit à l’itération suivante afin que le LLM voie les schémas complets. Il s’agit d’un effet secondaire -- l’outil modifie l’ensemble d’outils actifs en cours de conversation.
+**Ce qui se passe à la demande :** `request_tools(tool_names=["web_search", "email_send"])` copie ces outils du registre complet vers le registre actif. L’invite système est reconstruite lors de l’itération suivante afin que le LLM voie les schémas complets. Il s’agit d’un effet secondaire -- l’outil modifie l’ensemble d’outils actifs en cours de conversation.
 
-**Aucune variable d’environnement :** ce mécanisme s’active automatiquement lorsque la sélection des outils filtre l’ensemble. Il n’existe aucune variable d’environnement `REQUEST_TOOLS_MODE`. Pour désactiver entièrement la sélection des outils, définissez `REACT_TOOL_SELECTION_THRESHOLD` sur une valeur très élevée.
+**Aucune variable d’environnement :** ce mécanisme s’active automatiquement lorsque la sélection des outils filtre l’ensemble. Il n’existe aucune variable d’environnement `REQUEST_TOOLS_MODE`. Pour désactiver entièrement la sélection des outils, définissez `REACT_TOOL_SELECTION_THRESHOLD` sur un nombre très élevé.
 
 **Économie de contexte :** les économies dépendent du nombre d’outils disponibles et du nombre d’outils sélectionnés. Un agent disposant de 30 outils, mais ne voyant que 6 schémas actifs ainsi que le catalogue `request_tools`, économise environ 60 à 70 % du contexte consacré aux schémas d’outils.
 
-## Intégration dans le pipeline d’assemblage des outils
+## Intégration au pipeline d’assemblage des outils
 
-La [vue d’ensemble du système](/architecture/system-overview) décrit un pipeline d’assemblage des outils en 8 étapes pour chaque requête. La divulgation progressive intervient à plusieurs niveaux :
+La [vue d’ensemble du système](/architecture/system-overview) décrit un pipeline d’assemblage des outils en 8 étapes pour chaque requête. La divulgation progressive intervient à plusieurs endroits :
 
 | Étape du pipeline | Rôle de la divulgation progressive |
 |---|---|
-| **1. Découverte de base** | Aucun effet — les outils intégrés sont chargés normalement |
-| **2. Filtrage par catégorie d’agent** | Aucun effet — le filtrage par catégorie s’applique quel que soit le mode |
-| **3. Injection de la base de connaissances** | Aucun effet — les outils de la base de connaissances sont naturellement légers (1 à 2 outils) |
+| **1. Découverte de base** | Aucun effet -- les outils intégrés sont chargés normalement |
+| **2. Filtre par catégorie d’agent** | Aucun effet -- le filtrage par catégorie s’applique quel que soit le mode |
+| **3. Injection de la base de connaissances** | Aucun effet -- les outils de la base de connaissances sont naturellement légers (1--2 outils) |
 | **4. Chargement des connecteurs** | `ConnectorMetaTool` regroupe tous les connecteurs API ; `DatabaseMetaTool` regroupe tous les connecteurs de bases de données |
 | **5. Chargement de MCP** | `MCPServerMetaTool` regroupe tous les serveurs MCP en un seul outil |
 | **6. Injection des skills** | `ReadSkillTool` remplace le contenu complet par des stubs compacts dans le prompt système |
-| **7. Enregistrement de CallAgent** | Aucun effet — `call_agent` est déjà un outil unique doté d’un catalogue |
+| **7. Enregistrement de CallAgent** | Aucun effet -- `call_agent` est déjà un seul outil doté d’un catalogue |
 | **8. Sélection à l’exécution** | Le méta-outil `request_tools` est enregistré lorsque les filtres de sélection réduisent l’ensemble |
 
-En pratique, les étapes 4 à 6 réduisent chacune le nombre d’outils à 1 (ou à une petite constante), tandis que l’étape 8 ajoute un filet de sécurité pour charger dynamiquement tout élément oublié lors de la phase de sélection. Un agent qui disposerait de plus de 50 outils en mode hérité peut n’en présenter que 8 à 10 en mode progressif — bien en dessous du seuil de sélection.
+En définitive, les étapes 4 à 6 réduisent chacune le nombre d’outils à 1 (ou à une petite constante), tandis que l’étape 8 ajoute un filet de sécurité pour charger dynamiquement tout élément oublié lors de la phase de sélection. Un agent qui disposerait de plus de 50 outils en mode hérité peut n’en présenter que 8 à 10 en mode progressif, soit bien moins que le seuil de sélection.
 
 ## Configuration
 
@@ -238,13 +239,13 @@ Une conception alternative aurait permis au framework d'étendre automatiquement
 
 3. **Efficacité contextuelle.** Le framework ne peut pas savoir quelles actions au sein d'un connecteur le LLM aura besoin. Étendre toutes les actions d'un connecteur gaspille des tokens sur des actions non pertinentes. Le LLM voit d'abord les noms d'actions (via le stub), puis demande uniquement le schéma de l'action spécifique -- divulgation à deux niveaux dans sa forme la plus pure.
 
-### Pourquoi des méta-outils par ressource plutôt qu’un outil universel ?
+### Pourquoi des méta-outils par ressource plutôt qu’un outil universel unique ?
 
-Un outil unique `discover_resource(type, name)` serait plus simple à implémenter, mais moins adapté au LLM. Les méta-outils par ressource offrent :
+Un outil unique `discover_resource(type, name)` serait plus simple à implémenter, mais moins adapté au LLM. Les méta-outils par ressource fournissent :
 
-- **Paramètres typés.** `connector` possède `subcommand`, `connector`, `action` et `parameters`. `database` possède `subcommand`, `database`, `table` et `sql`. Les schémas des paramètres indiquent précisément au LLM ce qui est attendu.
-- **Contraintes d’énumération.** Chaque méta-outil répertorie ses noms valides (noms de connecteurs, noms de bases de données, noms de serveurs) comme valeurs d’énumération dans le schéma. Le LLM ne peut pas halluciner un nom de connecteur.
-- **Sémantique des catégories.** L’outil `connector` possède la catégorie `connector`, `database` la catégorie `database` et `mcp` la catégorie `mcp`. Le filtre `tool_categories` d’un agent s’applique uniquement aux outils intégrés ; les méta-outils disponibles sont déterminés par les connecteurs et les serveurs MCP associés à l’agent.
+- **Des paramètres typés.** `connector` possède `subcommand`, `connector`, `action` et `parameters`. `database` possède `subcommand`, `database`, `table` et `sql`. Les schémas de paramètres indiquent précisément au LLM ce qui est attendu.
+- **Des contraintes d’énumération.** Chaque méta-outil répertorie ses noms valides (noms de connecteurs, noms de bases de données, noms de serveurs) comme valeurs d’énumération dans le schéma. Le LLM ne peut pas halluciner un nom de connecteur.
+- **Une sémantique par catégorie.** L’outil `connector` appartient à la catégorie `connector`, `database` à la catégorie `database` et `mcp` à la catégorie `mcp`. Le filtre `tool_categories` d’un agent s’applique uniquement aux outils intégrés ; les méta-outils disponibles sont déterminés par les connecteurs et les serveurs MCP associés à l’agent.
 
 ### Pourquoi les deux modes progressif et hérité ?
 

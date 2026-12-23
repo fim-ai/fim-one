@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextvars
 import hashlib
 import logging
+from collections import deque
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fim_one.core.embedding.base import BaseEmbedding
 from fim_one.core.reranker.base import BaseReranker
+from fim_one.core.utils import spawn_background
 from fim_one.rag.base import BaseRetriever, Document
 from fim_one.rag.chunking import MAX_CHUNK_SIZE, get_chunker
 from fim_one.rag.loaders import loader_for_extension
+from fim_one.rag.retrieval_log import record_retrieval, relevance
 from fim_one.rag.retriever.dense import DenseRetriever
 from fim_one.rag.retriever.hybrid import HybridRetriever
 from fim_one.rag.retriever.sparse import FTSRetriever
@@ -21,6 +27,77 @@ if TYPE_CHECKING:
     from fim_one.core.model.openai_compatible import OpenAICompatibleLLM
 
 logger = logging.getLogger(__name__)
+
+#: Retrieval records waiting to be written. One task writes them in turn, so
+#: a slow database costs one pooled connection however many searches run;
+#: past the limit a search goes unrecorded.
+_MAX_PENDING_RECORDS = 500
+_pending_records: deque[dict[str, Any]] = deque()
+_record_writer: asyncio.Task[Any] | None = None
+#: Records turned away since the queue was last empty.
+_dropped_records = 0
+
+
+async def _write_pending_records() -> None:
+    global _dropped_records
+    try:
+        while _pending_records:
+            record = _pending_records.popleft()
+            try:
+                await record_retrieval(**record)
+            except Exception:
+                # One bad record does not leave the rest waiting for the
+                # next search.
+                logger.warning("Retrieval record could not be written", exc_info=True)
+    except asyncio.CancelledError:
+        # Shutting down: what is still waiting is not written later by
+        # another loop.
+        _pending_records.clear()
+        raise
+    finally:
+        if _dropped_records:
+            logger.warning(
+                "%d retrieval records were not kept: %d were already waiting",
+                _dropped_records,
+                _MAX_PENDING_RECORDS,
+            )
+            _dropped_records = 0
+
+
+def _queue_record(**record: Any) -> None:
+    global _record_writer, _dropped_records
+    if len(_pending_records) >= _MAX_PENDING_RECORDS:
+        _dropped_records += 1
+        return
+    # The search's time, not the write's; and only what the record needs
+    # of the results (their count and relevance), not their text.
+    record.setdefault("created_at", datetime.now(UTC))
+    record["documents"] = [Document(content="", score=relevance(d)) for d in record["documents"]]
+    _pending_records.append(record)
+    loop = asyncio.get_running_loop()
+    if _record_writer is None or _record_writer.done() or _record_writer.get_loop() is not loop:
+        # A context of its own: it writes the records of every request,
+        # not only of the one that started it.
+        _record_writer = spawn_background(
+            _write_pending_records(), name="kb-retrieval-events", context=contextvars.Context()
+        )
+
+
+async def _owner_for_caller(db: Any, kb_id: str, caller_user_id: str | None) -> str | None:
+    """The owner of *kb_id* when *caller_user_id* may read it (see
+    :meth:`KnowledgeBaseManager._resolve_owner_for_caller`)."""
+    from sqlalchemy import select
+
+    from fim_one.db.models.knowledge_base import KnowledgeBase
+
+    owner_id: str | None = (
+        await db.execute(select(KnowledgeBase.user_id).where(KnowledgeBase.id == kb_id))
+    ).scalar_one_or_none()
+    if owner_id is None:
+        return None  # KB does not exist
+    if caller_user_id is None or owner_id == caller_user_id:
+        return owner_id  # system caller or owner
+    return None  # KBs are not shareable — strangers get nothing
 
 
 class KnowledgeBaseManager:
@@ -148,22 +225,45 @@ class KnowledgeBaseManager:
         an empty result rather than a wrong-path lookup. Knowledge bases are
         not shareable, so no other caller is ever granted access.
         """
+        from fim_one.db import create_session
+
+        async with create_session() as db:
+            return await _owner_for_caller(db, kb_id, caller_user_id)
+
+    @staticmethod
+    async def _resolve_access(
+        kb_id: str, caller_user_id: str | None, viewer_id: str | None
+    ) -> tuple[str | None, frozenset[str]]:
+        """``(owner id, documents hidden from the viewer)`` in one session.
+
+        The owner id is as :meth:`_resolve_owner_for_caller` gives it; with
+        none, nothing is hidden because nothing is read.
+        """
+        from fim_one.db import create_session
+        from fim_one.rag.document_access import hidden_document_ids
+
+        async with create_session() as db:
+            owner_id = await _owner_for_caller(db, kb_id, caller_user_id)
+            if owner_id is None:
+                return None, frozenset()
+            hidden = await hidden_document_ids(
+                db, kb_id, owner_id=owner_id, viewer_id=viewer_id
+            )
+        return owner_id, hidden
+
+    @staticmethod
+    async def _mode_of(kb_id: str) -> str:
+        """The retrieval mode the knowledge base is set to."""
         from sqlalchemy import select
 
         from fim_one.db import create_session
         from fim_one.db.models.knowledge_base import KnowledgeBase
 
         async with create_session() as db:
-            owner_id = (
-                await db.execute(
-                    select(KnowledgeBase.user_id).where(KnowledgeBase.id == kb_id)
-                )
-            ).scalar_one_or_none()
-            if owner_id is None:
-                return None  # KB does not exist
-            if caller_user_id is None or owner_id == caller_user_id:
-                return owner_id  # system caller or owner
-            return None  # KBs are not shareable — strangers get nothing
+            mode = await db.scalar(
+                select(KnowledgeBase.retrieval_mode).where(KnowledgeBase.id == kb_id)
+            )
+        return mode or "hybrid"
 
     async def retrieve(
         self,
@@ -172,9 +272,16 @@ class KnowledgeBaseManager:
         kb_id: str,
         user_id: str,
         top_k: int = 5,
-        mode: str = "hybrid",
+        mode: str | None = None,
+        entry: str = "agent",
+        viewer_id: str | None = None,
     ) -> list[Document]:
         """Retrieve documents from a knowledge base.
+
+        Each search that reads the knowledge base leaves one retrieval
+        event (:mod:`fim_one.rag.retrieval_log`), written by a background
+        task after the results are returned; a search that fails, or that
+        the caller may not make, leaves none.
 
         Args:
             query: Search query.
@@ -183,37 +290,86 @@ class KnowledgeBaseManager:
                 read is resolved from ``kb_id`` internally and gated by this
                 caller's access (owner only — KBs are not shareable).
             top_k: Number of results.
-            mode: Retrieval mode ("hybrid", "dense", or "fts").
+            mode: Retrieval mode ("hybrid", "dense", or "fts"); the one the
+                knowledge base is set to when not given.
+            entry: Where the search came from, for the retrieval event:
+                ``agent`` (a retrieval tool), ``workflow``, ``kb_test`` or
+                ``kb_chat``.
+            viewer_id: The person the search is for: the one chatting with
+                an agent, a workflow's runner, the user of an embedded chat
+                or an API key. Documents limited to others are left out
+                (:mod:`fim_one.rag.document_access`). ``None`` (nobody
+                known) retrieves only the documents that are not limited.
 
         Returns:
             List of relevant Document objects (empty if the caller cannot see
             the KB or it does not exist).
         """
-        owner_id = await self._resolve_owner_for_caller(kb_id, user_id)
+        owner_id, hidden = await self._resolve_access(kb_id, user_id, viewer_id)
         if owner_id is None:
             return []
 
+        if mode is None:
+            mode = await self._mode_of(kb_id)
         retriever: BaseRetriever
         if mode == "dense":
             retriever = DenseRetriever(
-                self._store, self._embedding, kb_id=kb_id, user_id=owner_id
+                self._store, self._embedding, kb_id=kb_id, user_id=owner_id,
+                exclude_document_ids=hidden,
             )
         elif mode == "fts":
             retriever = FTSRetriever(
-                self._store, kb_id=kb_id, user_id=owner_id
+                self._store, kb_id=kb_id, user_id=owner_id,
+                exclude_document_ids=hidden,
             )
         else:
             dense = DenseRetriever(
-                self._store, self._embedding, kb_id=kb_id, user_id=owner_id
+                self._store, self._embedding, kb_id=kb_id, user_id=owner_id,
+                exclude_document_ids=hidden,
             )
             sparse = FTSRetriever(
-                self._store, kb_id=kb_id, user_id=owner_id
+                self._store, kb_id=kb_id, user_id=owner_id,
+                exclude_document_ids=hidden,
             )
             retriever = HybridRetriever(
                 dense, sparse, reranker=self._reranker
             )
 
-        return await retriever.retrieve(query, top_k=top_k)
+        documents = await retriever.retrieve(query, top_k=top_k)
+        if hidden:
+            # The store filters before searching; this catches a chunk
+            # that came back anyway (one with no document id among them).
+            documents = [
+                doc for doc in documents
+                if doc.metadata.get("document_id") and doc.metadata["document_id"] not in hidden
+            ]
+        # Recorded in the background: the caller may be inside a write
+        # transaction of its own (SQLite then makes any other writer wait),
+        # and a search does not wait for its record.
+        _queue_record(
+            kb_id=kb_id,
+            entry=entry,
+            query=query,
+            documents=documents,
+            score_source=self._score_source(mode, documents),
+        )
+        return documents
+
+    def _score_source(self, mode: str, documents: list[Document]) -> str:
+        """What kind of score *documents* carry, for the retrieval event.
+
+        A hybrid search is reranked when a reranker is set and did not
+        fail; a reranker that failed leaves the rank-fusion scores on the
+        results.
+        """
+        if mode in ("dense", "fts"):
+            return mode
+        if not documents:
+            # Nothing came back, so nothing was reranked.
+            return "hybrid"
+        if self._reranker is None or any(doc.rank_fused for doc in documents):
+            return "hybrid"
+        return "rerank"
 
     async def delete_document(
         self, *, kb_id: str, user_id: str, document_id: str

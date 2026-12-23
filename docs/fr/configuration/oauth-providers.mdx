@@ -27,16 +27,16 @@ FIM One prend en charge la connexion sociale via GitHub, Google, Discord et Feis
 **Console développeur :** https://github.com/settings/developers
 
 1. Cliquez sur **OAuth Apps** → **New OAuth App**.
-2. Renseignez les champs suivants :
-   - **Application name** — n’importe quel nom (par exemple, `FIM One`)
-   - **Homepage URL** — l’URL de votre frontend (par exemple, `https://yourdomain.com`)
+2. Remplissez les champs suivants :
+   - **Application name** — n’importe quel nom (par ex. `FIM One`)
+   - **Homepage URL** — l’URL de votre frontend (par ex. `https://yourdomain.com`)
    - **Authorization callback URL** — `https://yourdomain.com/api/auth/oauth/github/callback`
 3. Cliquez sur **Register application**, puis sur **Generate a new client secret**.
 4. Copiez le **Client ID** et le **Client Secret** généré dans votre fichier `.env`.
 
 **Scopes demandés automatiquement :** `read:user`, `user:email`
 
-Les comptes GitHub dont l’adresse e-mail principale est privée sont correctement pris en charge : FIM One récupère l’adresse e-mail principale depuis `/user/emails` (et non depuis l’adresse e-mail du profil public) et enregistre si GitHub indique qu’elle est vérifiée.
+Les comptes GitHub dont l’adresse e-mail principale est privée sont correctement pris en charge : FIM One récupère l’adresse e-mail principale depuis `/user/emails` (et non depuis l’adresse e-mail du profil public), et enregistre si GitHub la marque comme vérifiée.
 
 ```env
 GITHUB_CLIENT_ID=Ov23li...
@@ -120,11 +120,11 @@ FEISHU_APP_SECRET=...
 
 ### Important : comportement de l’e-mail Feishu
 
-L’API d’informations utilisateur de Feishu (`authen/v1/user_info`) renvoie un `email` ainsi qu’une **adresse e-mail de contact de l’entreprise** (联系邮箱, `enterprise_email`) — l’adresse configurée par l’administrateur de l’organisation dans la console d’administration Feishu. FIM One lit d’abord `email`, puis `enterprise_email`. L’adresse n’est considérée comme vérifiée que lorsqu’il s’agit de l’adresse e-mail de l’entreprise d’un tenant répertorié dans `FEISHU_TRUSTED_TENANT_KEYS`.
+L’API d’informations utilisateur Feishu (`authen/v1/user_info`) renvoie un `email` ainsi qu’une **adresse e-mail professionnelle** (联系邮箱, `enterprise_email`) — l’adresse configurée par l’administrateur de l’organisation dans la console d’administration Feishu. FIM One lit d’abord `email`, puis `enterprise_email`. L’adresse est considérée comme vérifiée uniquement lorsqu’il s’agit de l’adresse e-mail professionnelle d’un tenant répertorié dans `FEISHU_TRUSTED_TENANT_KEYS`.
 
 Conséquences :
-- Les utilisateurs dont l’administrateur de l’organisation n’a pas configuré d’adresse e-mail de contact recevront un champ e-mail vide de la part de l’API, même s’ils disposent d’un compte Feishu valide.
-- Les utilisateurs de comptes Feishu personnels (ne faisant pas partie d’une entreprise) auront toujours un champ e-mail vide.
+- Les utilisateurs dont l’administrateur d’organisation n’a pas configuré d’adresse e-mail de contact recevront un champ d’e-mail vide de la part de l’API, même s’ils disposent d’un compte Feishu valide.
+- Les utilisateurs de comptes Feishu personnels (ne faisant pas partie d’une entreprise) recevront toujours un e-mail vide.
 
 FIM One gère ce cas de manière transparente : consultez les [règles de liaison des comptes](#account-binding-rules) ci-dessous.
 
@@ -136,20 +136,20 @@ Les utilisateurs enregistrés peuvent lier des fournisseurs OAuth supplémentair
 
 ### Association depuis les paramètres (tous les fournisseurs)
 
-L’association nécessite une authentification complète : une session ayant passé l’authentification à deux facteurs lorsqu’elle est activée. Les clés API et le jeton 2FA temporaire ne permettent pas d’associer un fournisseur.
+L’association nécessite une authentification complète : une session ayant validé l’authentification à deux facteurs lorsqu’elle est activée. Les clés API et le jeton 2FA temporaire ne permettent pas d’associer un fournisseur.
 
-- **Les deux côtés disposent d’une adresse e-mail** → l’adresse e-mail renvoyée par le fournisseur doit correspondre à celle du compte FIM. Cela évite d’associer accidentellement le compte social d’une autre personne à votre compte FIM. En cas de discordance, l’opération est refusée avec une erreur `email_mismatch`.
-- **L’un des deux côtés ne dispose pas d’une adresse e-mail** (le fournisseur n’en a renvoyé aucune ou le compte FIM n’en possède pas) → l’association réussit sur la seule base de la session connectée. En pratique, cela concerne les comptes Feishu sans adresse e-mail professionnelle et certains comptes Discord.
+- **Les deux parties disposent d’une adresse e-mail** → l’adresse e-mail renvoyée par le fournisseur doit correspondre à celle du compte FIM. Cela évite d’associer accidentellement le compte social d’une autre personne à votre compte FIM. En cas de divergence, l’association est refusée avec une erreur `email_mismatch`.
+- **L’une des parties ne dispose pas d’une adresse e-mail** (le fournisseur n’en a renvoyé aucune ou le compte FIM n’en possède pas) → l’association réussit sur la seule base de la session authentifiée. En pratique, cela concerne les comptes Feishu sans adresse e-mail professionnelle et certains comptes Discord.
 
-### Première connexion avec un fournisseur (aucune liaison existante)
+### Première connexion avec un fournisseur (aucune liaison pour le moment)
 
 Lorsqu’un utilisateur se connecte via un fournisseur qui n’est encore lié à aucun compte :
 
-1. FIM One recherche un compte existant utilisant la même adresse e-mail. La correspondance n’est utilisée que lorsque l’adresse est vérifiée des deux côtés : le fournisseur la signale comme vérifiée et l’adresse e-mail du compte existant est vérifiée. Pour Feishu, une adresse « vérifiée » désigne l’adresse e-mail professionnelle d’un tenant répertorié dans `FEISHU_TRUSTED_TENANT_KEYS`.
+1. FIM One recherche un compte existant avec la même adresse e-mail. La correspondance est utilisée uniquement lorsque l’adresse est vérifiée des deux côtés : le fournisseur la signale comme vérifiée et l’adresse e-mail du compte existant est vérifiée. Pour Feishu, « vérifiée » signifie qu’il s’agit de l’adresse e-mail professionnelle d’un tenant répertorié dans `FEISHU_TRUSTED_TENANT_KEYS`.
 2. Si une correspondance est trouvée, le fournisseur est lié à ce compte FIM existant et l’utilisateur est connecté.
-3. Sinon, un nouveau compte FIM est créé avec l’adresse e-mail renvoyée par le fournisseur (ou sans adresse si le fournisseur n’en a renvoyé aucune). Cette opération est refusée avec `registration_disabled` lorsque l’inscription est désactivée ou limitée aux utilisateurs invités.
+3. Sinon, un nouveau compte FIM est créé avec l’adresse e-mail renvoyée par le fournisseur (aucune adresse si le fournisseur n’en a renvoyé aucune). Cette opération est refusée avec `registration_disabled` lorsque l’inscription est désactivée ou limitée aux utilisateurs invités.
 
-**Quand l’adresse e-mail d’un compte est-elle vérifiée ?** Lorsqu’elle a été enregistrée avec le code de vérification envoyé par e-mail (`email_verification_enabled` activé et SMTP configuré), lorsqu’un administrateur a créé le compte, lorsqu’il s’agit du premier compte de l’installation ou lorsque le compte a été créé lors d’une connexion via un fournisseur qui a signalé l’adresse comme vérifiée. Un compte enregistré avec une adresse e-mail et un mot de passe sur un déploiement qui n’envoie pas de codes de vérification possède une adresse **non vérifiée** : une connexion via un fournisseur pour cette adresse ne lui est pas associée et crée à la place un compte distinct. Deux comptes peuvent donc ensuite utiliser la même adresse. Un mot de passe permet de se connecter au compte sur lequel il a été défini ; un code de connexion ou de réinitialisation envoyé par e-mail est envoyé au compte dont l’adresse est vérifiée. Pour utiliser un seul compte avec les deux méthodes, connectez-vous d’abord avec le mot de passe, puis liez le fournisseur sous Paramètres → Compte, au lieu d’utiliser le bouton du fournisseur sur la page de connexion.
+**Quand l’adresse e-mail d’un compte est-elle vérifiée ?** Lorsqu’elle a été enregistrée avec le code de vérification envoyé par e-mail (`email_verification_enabled` activé et SMTP configuré), lorsqu’un administrateur a créé le compte, lorsqu’il s’agit du premier compte de l’installation ou lorsqu’il a été créé via une connexion avec un fournisseur ayant signalé l’adresse comme vérifiée. Un compte enregistré avec une adresse e-mail et un mot de passe sur un déploiement qui n’envoie pas de codes de vérification possède une **adresse non vérifiée** : une connexion via un fournisseur pour cette adresse n’est pas liée à ce compte et crée un compte distinct. Deux comptes peuvent donc ensuite posséder la même adresse. Un mot de passe permet de se connecter au compte sur lequel il a été défini ; un code de connexion ou de réinitialisation envoyé par e-mail est adressé au compte dont l’adresse est vérifiée. Pour utiliser un seul compte avec les deux méthodes, connectez-vous d’abord avec le mot de passe, puis liez le fournisseur dans Paramètres → Compte, au lieu d’utiliser le bouton du fournisseur sur la page de connexion.
 
 Si le compte correspondant ou lié a activé l’authentification à deux facteurs, la connexion s’arrête à l’étape 2FA avant qu’une session soit créée.
 
@@ -159,17 +159,17 @@ Si le compte correspondant ou lié a activé l’authentification à deux facteu
 |---|---|---|---|
 | `GITHUB_CLIENT_ID` | GitHub | Les deux | ID client de l’application OAuth GitHub |
 | `GITHUB_CLIENT_SECRET` | GitHub | Les deux | Secret client de l’application OAuth GitHub |
-| `GOOGLE_CLIENT_ID` | Google | Les deux | ID client OAuth 2.0 de Google |
-| `GOOGLE_CLIENT_SECRET` | Google | Les deux | Secret client OAuth 2.0 de Google |
+| `GOOGLE_CLIENT_ID` | Google | Les deux | ID client OAuth 2.0 Google |
+| `GOOGLE_CLIENT_SECRET` | Google | Les deux | Secret client OAuth 2.0 Google |
 | `DISCORD_CLIENT_ID` | Discord | Les deux | ID client de l’application OAuth2 Discord |
 | `DISCORD_CLIENT_SECRET` | Discord | Les deux | Secret client de l’application OAuth2 Discord |
-| `FEISHU_APP_ID` | Feishu | Les deux | ID de l’application interne Feishu (remarque : pas `CLIENT_ID`) |
+| `FEISHU_APP_ID` | Feishu | Les deux | ID de l’application interne Feishu (notez que ce n’est pas `CLIENT_ID`) |
 | `FEISHU_APP_SECRET` | Feishu | Les deux | Secret de l’application interne Feishu |
 | `FEISHU_TRUSTED_TENANT_KEYS` | Feishu | Non | Valeurs `tenant_key` séparées par des virgules dont l’adresse e-mail professionnelle peut correspondre à un compte existant par e-mail |
-| `FRONTEND_URL` | Tous | Production | Adresse vers laquelle le navigateur est redirigé une fois OAuth terminé (par exemple, `https://yourdomain.com`) |
-| `API_BASE_URL` | Tous | Production | URL du backend accessible de l’extérieur, utilisée pour construire les URL de callback |
-| `NEXT_PUBLIC_API_URL` | Tous | Production | URL de l’API côté navigateur pour les redirections OAuth — intégrée au moment du build |
+| `FRONTEND_URL` | Tous | Prod | URL vers laquelle le navigateur est redirigé une fois OAuth terminé (par exemple, `https://yourdomain.com`) |
+| `API_BASE_URL` | Tous | Prod | URL du backend accessible publiquement, utilisée pour générer les URL de rappel |
+| `NEXT_PUBLIC_API_URL` | Tous | Prod | URL de l’API côté navigateur pour les redirections OAuth — intégrée au moment du build |
 
 « Requis : Les deux » signifie que `_ID` et `_SECRET` (ou `_APP_ID` et `_APP_SECRET` pour Feishu) doivent être définis ensemble ; n’en définir qu’un seul n’a aucun effet.
 
-> Consultez [Variables d’environnement](/configuration/environment-variables) pour obtenir la documentation complète de `FRONTEND_URL`, `API_BASE_URL` et `NEXT_PUBLIC_API_URL`.
+> Consultez [Variables d’environnement](/configuration/environment-variables) pour la documentation complète de `FRONTEND_URL`, `API_BASE_URL` et `NEXT_PUBLIC_API_URL`.

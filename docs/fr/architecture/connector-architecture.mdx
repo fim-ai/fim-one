@@ -4,9 +4,9 @@ icon: "link"
 description: "Comment FIM One connecte les systèmes existants aux agents : connecteurs API, connecteurs de bases de données et serveurs MCP."
 ---
 
-## Copilot ou Hub
+## Copilot et Hub
 
-L’architecture prend en charge deux niveaux d’intégration :
+L’architecture prend en charge deux échelles d’intégration :
 
 ```mermaid
 flowchart TD
@@ -29,7 +29,7 @@ flowchart TD
     end
 ```
 
-**Copilot** place l’agent dans l’interface utilisateur d’un système hôte, aujourd’hui en faisant appeler l’API FIM One par la page hôte (une intégration prête à l’emploi via iframe / widget est prévue). Les utilisateurs interagissent avec l’IA sans quitter leur interface habituelle. Il peut utiliser plusieurs connecteurs (base de données de l’hôte + service de notifications, etc.).
+**Copilot** place l’agent dans l’interface utilisateur d’un système hôte, soit à l’aide du script d’intégration (un iframe ouvert avec une clé d’intégration et un jeton de courte durée pour l’utilisateur connecté), soit en permettant à la page hôte d’appeler l’API FIM One. Les utilisateurs interagissent avec l’IA sans quitter leur interface habituelle. Il peut utiliser plusieurs connecteurs (base de données de l’hôte + service de notification, etc.).
 
 **Hub** est un portail autonome qui connecte tous les systèmes. Il n’est intégré à aucun système en particulier : c’est la couche d’intelligence centrale où les systèmes rencontrent l’IA.
 
@@ -51,9 +51,9 @@ flowchart TB
     A --> B --> C --> D
 ```
 
-Chaque couche a une responsabilité distincte :
+Chaque couche possède une responsabilité distincte :
 
-| Couche | Responsable de | Évolue lorsque… |
+| Couche | Responsable de | Change lorsque... |
 |---|---|---|
 | **Plateforme** | Orchestration, multi-tenant, interface utilisateur | De nouvelles fonctionnalités de la plateforme sont déployées |
 | **Couche de gouvernance des connecteurs** | Politiques de gouvernance d’entreprise | Les exigences de sécurité ou de conformité évoluent |
@@ -64,25 +64,25 @@ Chaque couche a une responsabilité distincte :
 
 Dans le portail, ces éléments se trouvent sous **Intégrations**, avec un onglet pour chacun :
 
-| Type | Description | S’exécute comme |
+| Type | Description | S’exécute sous |
 |---|---|---|
-| **Connecteur API** | Une URL de base, une méthode d’authentification (aucune, bearer, clé API, basic) et une liste d’actions (méthode, chemin, schéma des paramètres). Créé manuellement, par import d’une spécification OpenAPI ou avec le générateur IA | `ConnectorToolAdapter`, un client HTTP intégré au processus qui injecte les identifiants de l’appelant |
-| **Connecteur de base de données** | Une connexion à PostgreSQL, MySQL, DM, KingbaseES ou HighGo, avec un schéma introspecté et annotable | `DatabaseToolAdapter` utilisant le pilote correspondant ; le SQL est validé et en lecture seule par défaut |
-| **Serveur MCP** | Tout serveur utilisant le Model Context Protocol, via stdio ou HTTP | Un processus distinct (stdio) ou un point de terminaison distant, adapté au même protocole `Tool` |
+| **Connecteur API** | Une URL de base, une méthode d’authentification (aucune, bearer, clé API, basic, OAuth 2.0) et une liste d’actions (méthode, chemin, schéma des paramètres). Créé manuellement, par importation d’une spécification OpenAPI ou avec le générateur IA | `ConnectorToolAdapter`, un client HTTP intégré au processus qui injecte les identifiants de l’appelant |
+| **Connecteur de base de données** | Une connexion à PostgreSQL, MySQL, DM, KingbaseES ou HighGo, avec un schéma introspecté et annotable | `DatabaseToolAdapter` utilisant le pilote correspondant ; SQL est validé et en lecture seule par défaut |
+| **Serveur MCP** | Tout serveur parlant le Model Context Protocol, via stdio ou HTTP | Un processus distinct (stdio) ou un point de terminaison distant, adapté au même protocole `Tool` |
 
-Les connecteurs API et de base de données sont des enregistrements dans la base de données. Un connecteur créé ou modifié dans le portail est pris en compte lors de la prochaine requête de chat ; aucun redéploiement ni redémarrage n’est nécessaire. MCP est la solution utilisée pour les serveurs d’outils tiers et les adaptateurs qui nécessitent leur propre processus.
+Les connecteurs API et de base de données sont des enregistrements dans la base de données. Un connecteur créé ou modifié dans le portail est pris en compte lors de la prochaine requête de chat ; aucun redéploiement ni redémarrage n’est nécessaire. MCP est la solution destinée aux serveurs d’outils tiers et aux adaptateurs qui nécessitent leur propre processus.
 
 ### Ce que la couche de gouvernance ajoute
 
 | Préoccupation | Ce que fait FIM One |
 |---|---|
-| SQL en lecture seule | Les connecteurs de base de données refusent toute instruction autre que `SELECT`, sauf si le propriétaire désactive `read_only`. Le SQL est d’abord vérifié puis, sur PostgreSQL, KingbaseES, HighGo et MySQL, la requête est exécutée dans une transaction en lecture seule afin que la base de données elle-même refuse toute écriture (celle de MySQL ne couvre pas `CREATE`/`DROP`/`ALTER`, que la vérification refuse ; pour DM8, seule la vérification est appliquée). La vérification refuse également les fonctions qui agissent en dehors de la requête (`dblink*`, `pg_read_*`, `pg_ls_*`, `lo_import`/`lo_export`, `pg_terminate_backend`, `pg_reload_conf`, `pg_sleep*`, etc.). Il s’agit d’une liste de noms connus, et non d’une sandbox : la véritable barrière est le compte de la base de données. Attribuez au connecteur un compte qui ne peut effectuer des `SELECT` que sur les tables auxquelles il doit accéder, sans privilèges de superutilisateur, d’accès aux fichiers ou de réplication |
-| Journal des appels | Chaque appel à un connecteur, une base de données ou un serveur MCP est enregistré : heure, utilisateur, origine (chat, agent délégué ou étape d’un workflow), connecteur ou serveur MCP, action ou outil, statut, durée et informations d’identification utilisées |
-| Informations d’identification par utilisateur | Chaque utilisateur stocke ses propres informations d’identification ; celles du propriétaire ne sont utilisées que lorsque celui-ci autorise le repli (voir [Partage et informations d’identification](/architecture/sharing-and-credentials)) |
-| Seuil de confirmation | Les actions marquées `requires_confirmation` (ou chaque appel d’outil lorsque l’agent est configuré pour tout confirmer) sont mises en pause jusqu’à l’approbation d’un humain, dans le chat (événement SSE `awaiting_confirmation`) ou dans une carte d’approbation Feishu |
-| Disjoncteur | Des échecs répétés lors d’appels à un connecteur interrompent les appels suivants pendant une période de temporisation |
+| SQL en lecture seule | Les connecteurs de base de données refusent tout ce qui n'est pas `SELECT`, sauf si le propriétaire désactive `read_only`. Le SQL est d'abord vérifié, puis, avec PostgreSQL, KingbaseES, HighGo et MySQL, la requête s'exécute dans une transaction en lecture seule : la base de données elle-même refuse donc toute écriture (la transaction de MySQL ne couvre pas `CREATE`/`DROP`/`ALTER`, que la vérification refuse ; pour DM8, seule la vérification est appliquée). La vérification refuse également les fonctions qui agissent en dehors de la requête (`dblink*`, `pg_read_*`, `pg_ls_*`, `lo_import`/`lo_export`, `pg_terminate_backend`, `pg_reload_conf`, `pg_sleep*`, entre autres). Il s'agit d'une liste de noms connus, et non d'une sandbox : la véritable barrière est le compte de base de données. Attribuez au connecteur un compte pouvant uniquement effectuer des opérations `SELECT` sur les tables auxquelles il doit accéder, sans droits de superutilisateur, d'accès aux fichiers ou de réplication |
+| Journal des appels | Chaque appel à un connecteur, une base de données ou un serveur MCP est enregistré : l'heure, l'utilisateur, son origine (chat, agent délégué ou étape d'un workflow), le connecteur ou serveur MCP, l'action ou l'outil, le statut, la durée et l'identifiant utilisé |
+| Identifiants par utilisateur | Chaque utilisateur stocke ses propres identifiants ; ceux du propriétaire ne sont utilisés que lorsque celui-ci autorise le recours aux identifiants de secours (voir [Partage et identifiants](/architecture/sharing-and-credentials)) |
+| Passerelle de confirmation | Les actions marquées `requires_confirmation` (ou chaque appel d'outil lorsque l'agent est configuré pour tout confirmer) sont suspendues dans l'attente d'une approbation humaine, dans le chat (événement SSE `awaiting_confirmation`) ou dans une carte d'approbation Feishu |
+| Disjoncteur | Des échecs répétés lors de l'utilisation d'un connecteur interrompent les appels suivants pendant une période de refroidissement |
 | Masquage au niveau des colonnes | Les colonnes de base de données marquées comme contenant des données personnelles renvoient un masque à la place de leurs valeurs |
-| Limites de partage | Les connecteurs d’API et les serveurs MCP peuvent être publiés auprès d’une organisation ou sur le Market ; les connecteurs de base de données ne le peuvent pas, et leur outil SQL est proposé uniquement au propriétaire |
+| Limites de partage | Les connecteurs API et les serveurs MCP peuvent être publiés auprès d'une organisation ou sur le Market ; les connecteurs de base de données ne le peuvent pas, et leur outil SQL est proposé uniquement au propriétaire |
 
 ### Masquage des colonnes de base de données
 
@@ -96,16 +96,16 @@ La correspondance se fait par nom de colonne, qui est le seul identifiant transm
 
 L’espace de requêtes du propriétaire n’est pas masqué. Le masquage régit ce qui est transmis à un agent et à la transcription de la conversation, et non ce que la personne ayant configuré la connexion peut inspecter.
 
-### Valeurs liées à une étape SQL d’un workflow
+### Valeurs liées à l’étape SQL d’un workflow
 
-Un `{{variable}}` dans la requête SQL d’une étape de base de données d’un workflow est envoyé à la base de données en tant que valeur, jamais en tant que texte SQL. La manière dont cette valeur est comparée dépend ensuite de la base de données :
+Un `{{variable}}` dans le SQL d’une étape de base de données d’un workflow est envoyé à la base de données en tant que valeur, jamais en tant que texte SQL. La manière dont cette valeur est comparée dépend ensuite de la base de données :
 
 - **PostgreSQL, KingbaseES, HighGo, DM8** : un paramètre du type attendu par la requête. Un texte qui n’est pas un nombre fait échouer l’étape lorsqu’un nombre est attendu.
-- **MySQL, MariaDB** : chaque valeur est envoyée sous forme de texte. Lorsqu’elle est comparée à une colonne texte, la comparaison se fait comme avec du texte. Lorsqu’elle est comparée à une colonne numérique, MySQL convertit le texte selon sa propre règle permissive : `'5abc'` est traité comme 5 et un texte ne commençant pas par des chiffres comme 0, avec un avertissement mais sans erreur. Ainsi, `WHERE id = {{v}}` avec `abc` correspond à la ligne dont l’id vaut 0. `CAST({{v}} AS SIGNED)` suit la même règle et ne résout donc pas le problème. Si une entrée doit être un nombre, vérifiez-la avant la requête, dans une étape Condition placée avant l’étape de base de données ; l’étape Start enregistre les entrées qui lui sont fournies et n’en vérifie pas le type.
+- **MySQL, MariaDB** : chaque valeur est envoyée sous forme de texte. Lorsqu’elle est comparée à une colonne texte, la comparaison se fait comme avec du texte. Lorsqu’elle est comparée à une colonne numérique, MySQL convertit le texte selon sa propre règle permissive : `'5abc'` est considéré comme 5 et un texte ne commençant pas par des chiffres comme 0, avec un avertissement mais sans erreur. Ainsi, `WHERE id = {{v}}` avec `abc` correspond à la ligne dont l’id est 0. `CAST({{v}} AS SIGNED)` suit la même règle et n’apporte aucune amélioration. Si une entrée doit être un nombre, vérifiez-la avant la requête, dans une étape Condition placée avant l’étape de base de données ; l’étape Start enregistre les entrées qui lui sont fournies, mais n’en vérifie pas le type.
 
 ## Modèle de déploiement
 
-Tout s’exécute dans un seul déploiement Docker Compose. Le client n’a rien à installer.
+Tout s’exécute dans un déploiement Docker Compose unique. Le client n’installe rien.
 
 ```mermaid
 flowchart TD
@@ -140,10 +140,10 @@ Tout est fourni par FIM One. Le client fournit uniquement :
 
 **Hiérarchie des accès** : FIM One s’adapte aux accès que le client peut fournir :
 
-| Ce que possède le client | Méthode de connexion de FIM One |
+| Ce que le client possède | Comment FIM One se connecte |
 |---|---|
-| API avec une spécification OpenAPI | Connecteur API, actions importées depuis la spécification (meilleur cas) |
-| API sans documentation | Connecteur API avec des actions définies manuellement ou avec le générateur IA |
+| API avec une spécification OpenAPI | Connecteur d’API, actions importées depuis la spécification (cas idéal) |
+| API sans documentation | Connecteur d’API avec des actions définies manuellement ou avec le générateur IA |
 | Accès à la base de données uniquement | Connecteur de base de données (SQL direct, en lecture seule par défaut) |
 
 ## Découplage Agent-Connecteur
@@ -177,19 +177,19 @@ Cela signifie :
 
 ## Ajouter un connecteur
 
-Aucun code ni redémarrage ne sont nécessaires. Un connecteur est créé dans le portail de l’une des trois façons suivantes :
+Aucun code ni redémarrage n’est nécessaire. Un connecteur est créé dans le portail de l’une des trois façons suivantes :
 
 | Méthode | Ce que vous fournissez | Qui s’en charge |
 |---|---|---|
 | **Importer une spécification OpenAPI** | Une spécification YAML / JSON ou son URL ; les actions sont générées à partir de celle-ci | Ingénieur d’implémentation |
-| **Générateur IA** | Une description de l’API en langage naturel ; le générateur rédige et teste les actions | Ingénieur d’implémentation, avec revue |
-| **Manuel** | L’URL de base, la méthode d’authentification, ainsi que la méthode, le chemin et les paramètres de chaque action | Ingénieur d’implémentation |
+| **Générateur IA** | Une description de l’API en langage naturel ; le générateur écrit et teste les actions | Ingénieur d’implémentation, avec révision |
+| **Manuelle** | L’URL de base, la méthode d’authentification, ainsi que la méthode, le chemin et les paramètres de chaque action | Ingénieur d’implémentation |
 
-Les connecteurs de bases de données utilisent plutôt les informations de connexion et inspectent le schéma. Les systèmes nécessitant du code personnalisé sont encapsulés dans un serveur MCP, puis ajoutés sous l’onglet MCP.
+Les connecteurs de base de données utilisent à la place les informations de connexion et analysent le schéma. Les systèmes nécessitant du code personnalisé sont encapsulés dans un serveur MCP, puis ajoutés sous l’onglet MCP.
 
 ## Exemple de flux de données
 
-Utilisateur : « Vérifiez tous les contrats en retard du système financier et envoyez un résumé à Lark. »
+Utilisateur : « Vérifie tous les contrats en retard dans le système financier et envoie un résumé à Lark. »
 
 ```
 1. User sends message via Portal / API
@@ -215,7 +215,7 @@ Utilisateur : « Vérifiez tous les contrats en retard du système financier et 
 
 ## Relation avec l’écosystème MCP existant
 
-Le client MCP de FIM One prend en charge les serveurs MCP tiers aux côtés de sa propre API et de ses connecteurs de base de données. Les trois sont regroupés dans le même `ToolRegistry`, de sorte que l’agent les traite de la même manière.
+Le client MCP de FIM One prend en charge les serveurs MCP tiers, en plus de ses propres connecteurs d’API et de base de données. Les trois types sont regroupés dans le même `ToolRegistry`, de sorte que l’agent les traite de la même manière.
 
 ```mermaid
 flowchart TB
@@ -238,4 +238,4 @@ flowchart TB
     TR --> Agent["Agent sees all as tools"]
 ```
 
-Les connecteurs ne remplacent pas MCP. Ils couvrent les cas courants (une API REST, une base de données SQL) avec une gouvernance intégrée ; MCP couvre tout ce qui est fourni sous forme de serveur d’outils. Les serveurs MCP utilisent des identifiants par utilisateur ainsi que le même mécanisme de basculement que les connecteurs.
+Les connecteurs ne remplacent pas MCP. Ils couvrent les cas courants (une API REST, une base de données SQL) avec une gouvernance intégrée ; MCP couvre tout ce qui est fourni sous forme de serveur d’outils. Les serveurs MCP utilisent des identifiants propres à chaque utilisateur et le même mécanisme de basculement que les connecteurs.

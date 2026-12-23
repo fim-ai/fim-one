@@ -8,9 +8,9 @@ Für die Funktionsweise dieser Schleife neben DAG-Planung, Workflow-Blueprints u
 
 ## Die Architektur
 
-Die ReAct-Engine implementiert ein zweiphasiges Ausführungsmodell. Die erste Phase ist eine iterative Tool-Nutzungsschleife: Der Agent bittet das LLM wiederholt um eine Aktion, führt jedes angeforderte Tool aus, fügt die Beobachtung hinzu und fährt fort, bis das LLM „done“ signalisiert. Die zweite Phase ist die Antwortübermittlung: `stream_answer()` streamt die für den Benutzer bestimmte Antwort. Wenn die Schleife mit dem `finish`-Signal endete (der Chat-Pfad, `REACT_FINISH_SIGNAL` standardmäßig aktiviert), wird derselbe Nachrichtenverlauf als ein weiterer gestreamter Turn fortgesetzt. Wenn die Schleife bereits eine abschließende Antwort geschrieben hat, wird dieser Text unverändert erneut ausgegeben. Nur wenn keine dieser Bedingungen zutrifft, wird ein separater Syntheseaufruf über den Ausführungs-Trace verwendet.
+Die ReAct-Engine implementiert ein zweiphasiges Ausführungsmodell. Die erste Phase ist eine iterative Tool-Nutzungsschleife: Der Agent fordert das LLM wiederholt zu einer Aktion auf, führt angeforderte Tools aus, fügt die Beobachtung hinzu und fährt fort, bis das LLM „done“ signalisiert. Die zweite Phase ist die Antwortausgabe: `stream_answer()` streamt die für den Benutzer bestimmte Antwort. Wenn die Schleife mit dem `finish`-Signal endete (der Chat-Pfad, `REACT_FINISH_SIGNAL` standardmäßig aktiviert), wird derselbe Nachrichtenverlauf als ein weiterer gestreamter Durchlauf fortgesetzt. Wenn die Schleife bereits eine endgültige Antwort geschrieben hat, wird dieser Text unverändert wiedergegeben. Nur wenn keine dieser Bedingungen zutrifft, erfolgt ein separater Syntheseaufruf über den Ausführungs-Trace.
 
-Diese Aufteilung ist bewusst gewählt. Tool-Iterationen sind auf Geschwindigkeit optimiert — im JSON-Modus verwendet jeder LLM-Aufruf innerhalb der Schleife das nicht streamende `chat()`, da der Benutzer keine unvollständigen JSON-Aktionen sehen muss. Im nativen Function-Calling-Modus verwendet die Schleife `stream_chat()`, sodass Reasoning-Tokens als `thinking`-Deltas den Client erreichen. Die Antwortgenerierung ist auf eine gute Benutzererfahrung optimiert — sie verwendet das streamende `stream_chat()`, sodass der Benutzer die Tokens in Echtzeit erscheinen sieht. Das Ergebnis vereint die Vorteile beider Ansätze: schnelle Tool-Ausführung und eine reaktionsschnelle Antwortübermittlung.
+Diese Aufteilung ist bewusst gewählt. Tool-Iterationen sind auf Geschwindigkeit optimiert — im JSON-Modus verwendet jeder LLM-Aufruf in der Schleife das nicht streamende `chat()`, da der Benutzer keine unvollständigen JSON-Aktionen sehen muss. Im nativen Function-Calling-Modus verwendet die Schleife `stream_chat()`, sodass Reasoning-Tokens als `thinking`-Deltas den Client erreichen. Die Antwortgenerierung ist auf eine gute Benutzererfahrung optimiert — sie verwendet das streamende `stream_chat()`, sodass der Benutzer die Tokens in Echtzeit erscheinen sieht. Das Ergebnis vereint die Vorteile beider Ansätze: schnelle Tool-Ausführung und eine reaktionsschnelle Antwortausgabe.
 
 ```mermaid
 flowchart TD
@@ -27,42 +27,42 @@ flowchart TD
     C --> D["SSE token stream → frontend"]
 ```
 
-Die Tool-Schleife erzeugt ein `AgentResult`, das den vollständigen Gesprächsverlauf enthält — System-Prompt, Benutzeranfrage, jede Assistant-Nachricht und jedes Tool-Ergebnis. Die Methode `stream_answer()` verdichtet diesen Trace zu einer präzisen, kohärenten Antwort. Im Synthese-Fallback werden Tool-Ergebnisse auf jeweils 8.000 Zeichen gekürzt (`REACT_TOOL_OBS_TRUNCATION`), sodass der Prompt auch nach komplexen Workflows mit mehreren Tools kompakt bleibt.
+Die Tool-Schleife erzeugt ein `AgentResult`, das den vollständigen Konversationsverlauf enthält — System-Prompt, Benutzeranfrage, jede Assistentennachricht und jedes Tool-Ergebnis. Die Methode `stream_answer()` verdichtet diesen Trace zu einer prägnanten, kohärenten Antwort. Im Synthese-Fallback werden Tool-Ergebnisse jeweils auf 8.000 Zeichen gekürzt (`REACT_TOOL_OBS_TRUNCATION`), sodass der Prompt auch nach komplexen Workflows mit mehreren Tools kompakt bleibt.
 
-**Modellbindung.** Zwei LLMs werden in `ReActAgent.__init__()` injiziert: `llm` (gespeichert als `self._llm`) und ein optionales `fast_llm`. Iterationen zur Tool-Entscheidung und die Tool-Auswahl werden auf dem schnellen Modell ausgeführt, sofern eines angegeben wurde (`self._tool_llm = fast_llm or llm`); `stream_answer()` verwendet das primäre `llm`. Keines der Modelle ändert sich zwischen den Iterationen. Um ein anderes Modell zu verwenden, muss ein neuer `ReActAgent` erstellt werden. Im DAG-Modus nutzt `DAGExecutor._resolve_agent()` dieses Muster: Unmittelbar vor Beginn der ReAct-Schleife eines Schritts erstellt er für jeden Schritt einen neuen Agenten und wählt das Modell anhand von `step.model_hint` aus der `ModelRegistry` aus. Weitere Informationen finden Sie unter [DAG Engine — Überschreibung pro Schritt](/architecture/dag-engine#multi-llm-architecture).
+**Modellbindung.** Zwei LLMs werden in `ReActAgent.__init__()` injiziert: `llm` (gespeichert als `self._llm`) und ein optionales `fast_llm`. Iterationen zur Tool-Entscheidung und die Tool-Auswahl werden auf dem schnellen Modell ausgeführt, sofern eines angegeben ist (`self._tool_llm = fast_llm or llm`); `stream_answer()` verwendet das primäre `llm`. Zwischen den Iterationen ändern sie sich nicht. Um ein anderes Modell zu verwenden, muss ein neuer `ReActAgent` erstellt werden. Im DAG-Modus nutzt `DAGExecutor._resolve_agent()` dieses Muster: Direkt vor Beginn der ReAct-Schleife eines Schritts erstellt die Methode für jeden Schritt einen neuen Agenten und wählt das Modell anhand von `step.model_hint` aus `ModelRegistry` aus. Weitere Informationen finden Sie unter [DAG Engine — Überschreibung pro Schritt](/architecture/dag-engine#multi-llm-architecture).
 
 ## Ausführung in zwei Modi
 
-Die ReAct-Engine unterstützt zwei verschiedene Modi für die Interaktion mit dem LLM während der Tool-Schleife.
+Die ReAct-Engine unterstützt zwei unterschiedliche Modi für die Interaktion mit dem LLM während der Tool-Schleife.
 
-**JSON-Modus** (`_run_json`) bettet Tool-Beschreibungen direkt in den System-Prompt ein und weist das LLM an, mit einem JSON-Objekt zu antworten — entweder mit einer `tool_call`-Aktion samt Tool-Namen und Argumenten oder mit einem `final_answer`-Signal. Der Agent analysiert das JSON aus dem Antwortinhalt, führt das Tool aus und fügt die Beobachtung als Nutzernachricht hinzu.
+**JSON-Modus** (`_run_json`) bettet Tool-Beschreibungen direkt in den System-Prompt ein und weist das LLM an, mit einem JSON-Objekt zu antworten — entweder mit einer `tool_call`-Aktion inklusive Tool-Namen und Argumenten oder mit einem `final_answer`-Signal. Der Agent analysiert das JSON aus dem Antwortinhalt, führt das Tool aus und hängt die Beobachtung als User-Nachricht an.
 
-**Native Function Calling** (`_run_native`) verwendet die integrierte Tool-Calling-API des LLM-Anbieters. Tool-Beschreibungen werden über den Parameter `tools` übergeben, und das LLM gibt strukturierte `tool_calls` in der API-Antwort zurück, statt JSON in seinem Inhalt auszugeben. Dies ist der bevorzugte Modus für Modelle, die dies unterstützen.
+**Native Function Calling** (`_run_native`) verwendet die integrierte Tool-Calling-API des LLM-Anbieters. Tool-Beschreibungen werden über den Parameter `tools` übergeben, und das LLM gibt strukturierte `tool_calls` in der API-Antwort zurück, anstatt JSON in seinem Inhalt auszugeben. Dies ist der bevorzugte Modus für Modelle, die ihn unterstützen.
 
-Die Modusauswahl erfolgt automatisch. Die Eigenschaft `_native_mode_active` gibt nur dann `True` zurück, wenn beide Bedingungen erfüllt sind: Der Agent wurde mit `use_native_tools=True` erstellt (dies ist der Standardwert), und das LLM weist `abilities["tool_call"] = True` aus. Wenn eine der Bedingungen nicht erfüllt ist, wechselt die Engine in den JSON-Modus.
+Die Modusauswahl erfolgt automatisch. Die Eigenschaft `_native_mode_active` gibt nur dann `True` zurück, wenn beide Bedingungen erfüllt sind: Der Agent wurde mit `use_native_tools=True` erstellt (dies ist die Standardeinstellung), und das LLM weist `abilities["tool_call"] = True` aus. Wenn eine der beiden Bedingungen nicht erfüllt ist, wechselt die Engine in den JSON-Modus.
 
 | Aspekt | JSON-Modus | Native Function Calling |
 |--------|-----------|------------------------|
 | LLM-Ausgabe | JSON-Objekt im Nachrichteninhalt | `tool_calls` in der API-Antwort |
-| System-Prompt | Bettet vollständige Tool-Beschreibungen in den Text ein | Tools werden über den Parameter `tools` übergeben |
+| System-Prompt | Bettet vollständige Tool-Beschreibungen als Text ein | Tools werden über den Parameter `tools` übergeben |
 | Parallele Tool-Aufrufe | Ein Tool pro Iteration | Mehrere über `asyncio.gather` |
-| Behandlung von Analysefehlern | Wiederholung mit einem Prompt zur Neuformatierung | N/A (durch die API strukturiert) |
-| LLM-Aufrufe in der Schleife | Nicht-Streaming-`chat()` | Streaming-`stream_chat()` |
+| Behandlung von Parsing-Fehlern | Erneuter Versuch mit einem Prompt zur Neuformatierung | N/A (durch die API strukturiert) |
+| LLM-Aufrufe in der Schleife | Nicht streamendes `chat()` | Streamendes `stream_chat()` |
 | Am besten geeignet für | Modelle ohne Unterstützung für Tool-Aufrufe | GPT-4, Claude und ähnliche Modelle |
 
 Beide Modi verwenden dieselbe Phase zur Antwortsynthese — `stream_answer()` funktioniert unabhängig davon, wie die Tool-Schleife ausgeführt wurde.
 
-## structured_llm_call — einheitliche Extraktion der Ausgabe
+## structured_llm_call — einheitliche Ausgabeextraktion
 
-Jede Aufrufstelle, an der das LLM Daten zurückgeben muss, die einem JSON-Schema entsprechen, verwendet `structured_llm_call()`. Dies ist der zentrale Einstiegspunkt für strukturierte Ausgaben im gesamten Framework — für den DAG-Planer, den Plan-Analyzer, die Tool-Auswahl und jede zukünftige Komponente, die geparstes JSON von einem LLM benötigt.
+Jede Aufrufstelle, die vom LLM die Rückgabe von Daten gemäß einem JSON-Schema benötigt, verwendet `structured_llm_call()`. Dies ist der zentrale Einstiegspunkt für strukturierte Ausgaben im gesamten Framework — für den DAG-Planer, den Plananalysator, die Toolauswahl und alle zukünftigen Komponenten, die geparstes JSON von einem LLM benötigen.
 
-Die Funktion implementiert eine dreistufige Abfolge zur Degradierung und versucht jede Stufe entsprechend der vom LLM angegebenen Fähigkeiten in der angegebenen Reihenfolge:
+Die Funktion implementiert eine Degradationskette mit drei Ebenen und versucht jede Ebene der Reihe nach, abhängig von den vom LLM angegebenen Fähigkeiten:
 
-**Stufe 1: Native Function Calling.** Verwendet die `tool_call`- / `tool_choice`-API des LLM, um eine strukturierte Antwort zu erzwingen. Verfügbar, wenn `abilities["tool_call"]` den Wert `true` hat und `tool_choice` nicht deaktiviert ist. Gibt das LLM `tool_calls` zurück, werden die Argumente direkt extrahiert. Wenn das Parsen fehlschlägt, wird mit der nächsten Stufe fortgefahren.
+**Ebene 1: Native Function Calling.** Verwendet die `tool_call`- / `tool_choice`-API des LLM, um eine strukturierte Antwort zu erzwingen. Verfügbar, wenn `abilities["tool_call"]` den Wert `true` hat und `tool_choice` nicht deaktiviert ist. Wenn das LLM `tool_calls` zurückgibt, werden die Argumente direkt extrahiert. Wenn das Parsen fehlschlägt, wird mit der nächsten Ebene fortgefahren.
 
-**Stufe 2: JSON-Modus.** Setzt `response_format={"type": "json_object"}`, um das Ausgabeformat des LLM einzuschränken. Verfügbar, wenn `abilities["json_mode"] = True` ist. Wenn die Antwort nicht geparst werden kann, wird einmal mit einer Aufforderung zur Neuformatierung wiederholt („Your previous response could not be parsed as valid JSON...“), bevor mit der nächsten Stufe fortgefahren wird.
+**Ebene 2: JSON Mode.** Setzt `response_format={"type": "json_object"}`, um das Ausgabeformat des LLM einzuschränken. Verfügbar, wenn `abilities["json_mode"] = True` ist. Wenn die Antwort nicht geparst werden kann, wird einmal mit einem Neuformatierungs-Prompt wiederholt („Your previous response could not be parsed as valid JSON...“), bevor mit der nächsten Ebene fortgefahren wird.
 
-**Stufe 3: Klartext.** Ruft das LLM ohne Formatvorgaben auf und extrahiert JSON mithilfe von `extract_json()` aus frei formuliertem Text. Wenn die Extraktion fehlschlägt, wird eine optionale Funktion `regex_fallback` versucht. Vor dem Abbruch wird einmal mit der Aufforderung zur Neuformatierung wiederholt.
+**Ebene 3: Plain Text.** Ruft das LLM ohne Formatbeschränkungen auf und extrahiert JSON mit `extract_json()` aus Freitext. Wenn die Extraktion fehlschlägt, wird optional eine `regex_fallback`-Funktion ausprobiert. Vor dem endgültigen Abbruch wird einmal mit dem Neuformatierungs-Prompt wiederholt.
 
 ```mermaid
 flowchart TD
@@ -85,31 +85,31 @@ flowchart TD
     DEFAULT -->|No| ERR["Raise StructuredOutputError"]
 ```
 
-Die Abfolge zur Degradierung bedeutet, dass jedes Modell — von GPT-4 mit vollständiger Unterstützung für Tool-Aufrufe bis zu einem lokalen LLM, das nur Klartext erzeugen kann — an Szenarien mit strukturierter Ausgabe teilnehmen kann. Im schlimmsten Fall sind 5 LLM-Aufrufe erforderlich (1 nativ + 1 JSON + 1 JSON-Wiederholung + 1 Klartext + 1 Klartext-Wiederholung). In der Praxis werden die meisten Aufrufe jedoch bereits in einer einzigen Anfrage auf Stufe 1 abgeschlossen.
+Die Degradationskette bedeutet, dass jedes Modell — von GPT-4 mit vollständiger Unterstützung für Tool-Aufrufe bis zu einem lokalen LLM, das nur einfachen Text erzeugen kann — an Szenarien mit strukturierter Ausgabe teilnehmen kann. Im schlimmsten Fall sind 5 LLM-Aufrufe erforderlich (1 nativ + 1 JSON + 1 JSON-Wiederholung + 1 einfach + 1 einfache Wiederholung); in der Praxis werden die meisten Aufrufe jedoch in einem einzigen Versuch auf Ebene 1 abgeschlossen.
 
-| Modellfähigkeit | Durchlaufener Pfad | Max. LLM-Aufrufe |
-|-----------------|--------------------|------------------|
+| Modellfähigkeit | Verwendeter Pfad | Maximale Anzahl von LLM-Aufrufen |
+|-----------------|------------------|----------------------------------|
 | tool_call + json_mode | L1 → L2 → L3 | 5 |
-| json_mode only | L2 → L3 | 4 |
-| Plain text only | L3 | 2 |
+| Nur json_mode | L2 → L3 | 4 |
+| Nur Plain Text | L3 | 2 |
 
-Das Ergebnis ist ein `StructuredCallResult`, das den geparsten Wert, das rohe Dict, die erfolgreiche Stufe und den kumulierten Token-Verbrauch enthält. Die Aufrufstellen verwenden `parse_fn`, um das rohe Dict in ein Domänenobjekt umzuwandeln (z. B. einen DAG-Plan), sowie `default_value`, um einen Fallback bereitzustellen, wenn ein vollständiger Fehlschlag akzeptabel ist.
+Das Ergebnis ist ein `StructuredCallResult`, das den geparsten Wert, das rohe Dictionary, die erfolgreiche Ebene und die kumulative Token-Nutzung enthält. Aufrufstellen verwenden `parse_fn`, um das rohe Dictionary in ein Domänenobjekt umzuwandeln (z. B. einen DAG-Plan), sowie `default_value`, um einen Fallback bereitzustellen, wenn ein vollständiger Fehlschlag akzeptabel ist.
 
-`structured_llm_call` wird vom DAG-Planer (Plan-Schema), vom Plan-Analyzer (Analyse-Schema), von der Tool-Auswahl (Tool-Listen-Schema) und von jeder Komponente verwendet, die eine zuverlässige strukturierte Ausgabe benötigt. Die Funktion wird außerdem unter [Planungslandschaft](/architecture/planning-landscape) behandelt.
+`structured_llm_call` wird verwendet von: dem DAG-Planer (Planschema), dem Plananalysator (Analyseschema), der Toolauswahl (Toollistenschema) und allen Komponenten, die eine zuverlässige strukturierte Ausgabe benötigen. Die Funktion wird außerdem unter [Planning Landscape](/architecture/planning-landscape) erläutert.
 
 ## Toolauswahl
 
-Wenn ein Agent Zugriff auf viele Tools hat – was häufig vorkommt, wenn ein Agent an mehrere Connectoren gebunden ist, die jeweils mehrere Aktionen bereitstellen –, ist es ineffizient, das vollständige Schema jedes Tools in den Gesprächskontext einzufügen. Ein Agent mit 20 Tools verbraucht allein für die Toolbeschreibungen ungefähr 5.000 Token und nimmt dadurch Platz für den Gesprächsverlauf und Toolergebnisse weg.
+Wenn ein Agent Zugriff auf viele Werkzeuge hat – etwa wenn ein Agent an mehrere Connectoren gebunden ist, die jeweils mehrere Aktionen bereitstellen –, ist es ineffizient, das vollständige Schema jedes Werkzeugs in den Gesprächskontext einzufügen. Ein Agent mit 20 Werkzeugen verbraucht allein für die Werkzeugbeschreibungen ungefähr 5.000 Token und nimmt damit Platz für den Gesprächsverlauf und die Werkzeugergebnisse weg.
 
-Die Engine begegnet diesem Problem mit einer schlanken Auswahlphase. Wenn die Gesamtzahl der registrierten Tools `TOOL_SELECTION_THRESHOLD` (12) überschreitet, wählt der Agent eine Teilmenge aus, bevor er in die Hauptschleife eintritt. Zunächst versucht er, eine Schlüsselwortübereinstimmung zwischen der Anfrage und den Namen und Beschreibungen der Tools herzustellen. Wenn kein Tool eindeutig dominiert, führt er beim schnellen LLM einen Auswahlaufruf durch. Dieser Aufruf erhält einen kompakten Katalog – etwa 80 Zeichen pro Tool, der nur den Namen und eine einzeilige Beschreibung enthält, ohne Parameterschemata – und wählt die für die aktuelle Anfrage relevantesten Tools aus, bis zu `_TOOL_SELECTION_MAX` (6). Angeheftete Tools (`read_skill`, `update_plan` und im Chat `web_search` sowie `ask_user_question`) und das Meta-Tool `request_tools` werden zusätzlich hinzugefügt.
+Die Engine begegnet diesem Problem mit einer schlanken Auswahlphase. Wenn die Gesamtzahl der registrierten Werkzeuge `TOOL_SELECTION_THRESHOLD` (12) überschreitet, wählt der Agent eine Teilmenge aus, bevor er in die Hauptschleife eintritt. Zunächst wird eine Schlüsselwortübereinstimmung zwischen der Anfrage und den Namen und Beschreibungen der Werkzeuge versucht. Wenn kein Werkzeug eindeutig hervorsticht, führt die Engine einen Auswahlaufruf beim schnellen LLM aus. Dieser Aufruf erhält einen kompakten Katalog – ungefähr 80 Zeichen pro Werkzeug, der nur den Namen und eine einzeilige Beschreibung enthält, aber keine Parameterschemata – und wählt die für die aktuelle Anfrage relevantesten Werkzeuge aus, bis zu `_TOOL_SELECTION_MAX` (6). Angeheftete Werkzeuge (`read_skill`, `update_plan` und im Chat `web_search` und `ask_user_question`) sowie das Meta-Werkzeug `request_tools` werden zusätzlich hinzugefügt.
 
-Die Auswahl verwendet `structured_llm_call` mit einem einfachen Schema (`{"tools": ["tool_name_1", "tool_name_2"]}`) und profitiert dadurch von derselben dreistufigen Degradation. Die ausgewählten Toolnamen werden verwendet, um eine gefilterte `ToolRegistry` zu erstellen, die die Hauptschleife sowohl für die Erstellung des System-Prompts als auch für die Toolausführung verwendet.
+Die Auswahl verwendet `structured_llm_call` mit einem einfachen Schema (`{"tools": ["tool_name_1", "tool_name_2"]}`) und profitiert daher von derselben dreistufigen Degradation. Die ausgewählten Werkzeugnamen werden zum Erstellen einer gefilterten `ToolRegistry` verwendet, die die Hauptschleife sowohl für die Erstellung des System-Prompts als auch für die Ausführung der Werkzeuge nutzt.
 
-Ein Fehler bei der Auswahl ist bewusst nicht fatal. Wenn das LLM nicht analysierbare Ausgaben zurückgibt, wenn alle ausgewählten Namen ungültig sind oder wenn eine beliebige Ausnahme auftritt, greift der Agent auf den vollständigen Toolbestand zurück. Dadurch wird sichergestellt, dass eine fehlerhafte Auswahl den Agenten niemals an der Ausführung hindert – er verwendet lediglich mehr Kontext als optimal.
+Ein Fehlschlagen der Auswahl ist absichtlich nicht kritisch. Wenn das LLM eine nicht parsebare Ausgabe zurückgibt, alle ausgewählten Namen ungültig sind oder eine beliebige Ausnahme auftritt, greift der Agent auf den vollständigen Werkzeugsatz zurück. Dadurch wird sichergestellt, dass eine fehlerhafte Auswahl den Agenten niemals an seiner Arbeit hindert – er verwendet lediglich mehr Kontext als optimal.
 
 ## Die Iterationsschleife
 
-Die zentrale Schleife steuert sowohl den JSON-Modus als auch den nativen Modus, wobei es geringfügige Unterschiede bei der Nachrichtenverarbeitung gibt. Jede Iteration folgt demselben übergeordneten Muster: Sie prüft das Kontextbudget, ruft das LLM auf, verarbeitet die Antwort und führt entweder ein Tool aus oder beendet die Schleife.
+Die zentrale Schleife steuert sowohl den JSON-Modus als auch den nativen Modus, mit geringfügigen Unterschieden bei der Nachrichtenverarbeitung. Jede Iteration folgt demselben übergeordneten Muster: Kontextbudget prüfen, den LLM aufrufen, die Antwort verarbeiten und entweder ein Tool ausführen oder die Schleife beenden.
 
 ```mermaid
 sequenceDiagram
@@ -153,29 +153,29 @@ sequenceDiagram
     LLM-->>Agent: token stream → SSE to client
 ```
 
-**Schleife im JSON-Modus.** Die Antwort des LLM wird über `_parse_action()` geparst, das `extract_json()` verwendet, um ein JSON-Objekt im Inhalt zu finden. Wenn das Parsen fehlschlägt, fügt der Agent die unveränderte Antwort und eine Aufforderung zur Neuformatierung hinzu und fährt anschließend fort — dies wird auf `max_iterations` angerechnet und verhindert Endlosschleifen bei Wiederholungsversuchen. Bei Erfolg ist die Aktion entweder ein `tool_call` (das Tool wird ausgeführt und die Beobachtung als User-Nachricht angehängt) oder ein `final_answer` (die Schleife wird beendet und mit der Synthese fortgefahren).
+**Schleife im JSON-Modus.** Die Antwort des LLM wird über `_parse_action()` geparst, das `extract_json()` verwendet, um ein JSON-Objekt im Inhalt zu finden. Wenn das Parsen fehlschlägt, fügt der Agent die Rohantwort und eine Aufforderung zur Neuformatierung hinzu und fährt dann fort — dies wird auf `max_iterations` angerechnet und verhindert Endlosschleifen bei wiederholten Versuchen. Bei Erfolg ist die Aktion entweder ein `tool_call` (das Tool ausführen und die Beobachtung als User-Nachricht anhängen) oder eine `final_answer` (die Schleife beenden und mit der Synthese fortfahren).
 
-**Schleife im nativen Modus.** Die Antwort des LLM kann einen oder mehrere `tool_calls` enthalten. Alle Tool-Aufrufe innerhalb einer einzelnen Antwort werden über `asyncio.gather` parallel ausgeführt, und alle Nachrichten mit den Tool-Ergebnissen werden vor jeder anderen Nachricht angehängt. Diese Reihenfolge ist entscheidend — die OpenAI API (und kompatible Anbieter) verlangt, dass `tool`-Nachrichten unmittelbar auf die `assistant`-Nachricht folgen, die die `tool_calls` erzeugt hat. Das Einfügen einer anderen Nachricht (etwa einer Benutzerunterbrechung) dazwischen würde das Protokoll ungültig machen. Wenn keine `tool_calls` vorhanden sind, wird die Antwort als endgültige Antwort behandelt.
+**Schleife im nativen Modus.** Die Antwort des LLM kann einen oder mehrere `tool_calls` enthalten. Alle Tool-Aufrufe innerhalb einer einzelnen Antwort werden parallel über `asyncio.gather` ausgeführt, und alle Nachrichten mit Tool-Ergebnissen werden vor jeder anderen Nachricht angehängt. Diese Reihenfolge ist entscheidend — die OpenAI API (und kompatible Anbieter) verlangt, dass `tool`-Nachrichten unmittelbar auf die `assistant`-Nachricht folgen, die die `tool_calls` erzeugt hat. Das Einfügen einer anderen Nachricht (z. B. einer Benutzerunterbrechung) dazwischen würde das Protokoll verletzen. Wenn keine `tool_calls` vorhanden sind, wird die Antwort als finale Antwort behandelt.
 
-**Maximale Iterationen.** Die Web-App verwendet standardmäßig 20 Iterationen (`REACT_MAX_ITERATIONS`; der Bibliotheksstandard von `ReActAgent` liegt bei 50), DAG-Schritte verwenden 15 (`DAG_STEP_MAX_ITERATIONS`). Wenn die Schleife dieses Limit ausschöpft, ohne ein `final_answer` zu erzeugen, erstellt der Agent aus den gesammelten Schrittergebnissen eine Fallback-Antwort — eine Zusammenfassung darüber, welche Tools aufgerufen wurden und ob sie erfolgreich waren oder fehlgeschlagen sind. Dies ist ein Sicherheitsnetz und kein normaler Beendigungspfad.
+**Maximale Iterationen.** Die Web-App verwendet standardmäßig 20 Iterationen (`REACT_MAX_ITERATIONS`; der Bibliotheksstandard von `ReActAgent` ist 50), DAG-Schritte dagegen 15 (`DAG_STEP_MAX_ITERATIONS`). Wenn die Schleife dieses Limit ausschöpft, ohne eine `final_answer` zu erzeugen, erstellt der Agent eine Fallback-Antwort aus den angesammelten Ergebnissen der einzelnen Schritte — eine Zusammenfassung darüber, welche Tools aufgerufen wurden und ob sie erfolgreich waren oder fehlgeschlagen sind. Dies ist ein Sicherheitsnetz und kein regulärer Beendigungspfad.
 
-[Kontextverwaltung](/architecture/context-management) erläutert, wie ContextGuard das Token-Budget bei jeder Iteration durchsetzt, einschließlich des Hinweissystems, das dem Komprimierungs-LLM mitteilt, die letzten Argumentationsketten beizubehalten.
+[Kontextverwaltung](/architecture/context-management) erläutert, wie ContextGuard das Token-Budget bei jeder Iteration durchsetzt, einschließlich des Hinweissystems, das dem Komprimierungs-LLM mitteilt, die letzten Reasoning-Ketten beizubehalten.
 
 ## Hooks für die Tool-Ausführung
 
 Jeder Tool-Aufruf in der Iterationsschleife wird von zwei Hook-Punkten umschlossen:
 
 - **`PreToolUse`** — wird ausgelöst, nachdem das LLM ein Tool ausgewählt hat, aber bevor das Tool ausgeführt wird. Ein Hook kann:
-  - **Den Aufruf blockieren**, indem er `allow=False` zurückgibt (das LLM sieht eine Beobachtung mit einer Erklärung, z. B. „Warten auf menschliche Genehmigung“ oder „Die Organisation befindet sich im schreibgeschützten Modus“).
-  - **Die Tool-Argumente vor der Ausführung umschreiben**
-  - **Seiteneffekte auslösen** (eine Feishu-Karte posten, einen Audit-Datensatz erstellen, eine Metrik ausgeben)
-- **`PostToolUse`** — wird ausgelöst, nachdem das Tool ein Ergebnis zurückgegeben hat, aber bevor die Beobachtung das LLM erreicht. Ein Hook kann:
-  - **Die Beobachtung umschreiben** (z. B. ein 200-KB-SQL-Ergebnis auf eine 4-KB-Zusammenfassung kürzen)
-  - **Seiteneffekte auslösen** (in `ConnectorCallLog` schreiben, Nutzungszähler aktualisieren)
+  - den Aufruf blockieren, indem er `allow=False` zurückgibt (das LLM sieht eine Beobachtung, die den Grund erklärt, z. B. „Warten auf menschliche Genehmigung“ oder „Organisation befindet sich im schreibgeschützten Modus“)
+  - die Tool-Argumente vor der Ausführung umschreiben
+  - Seiteneffekte auslösen (eine Feishu-Karte posten, einen Audit-Datensatz erstellen, eine Metrik ausgeben)
+- **`PostToolUse`** — wird ausgelöst, nachdem das Tool ein Ergebnis zurückgibt, aber bevor die Beobachtung das LLM erreicht. Ein Hook kann:
+  - die Beobachtung umschreiben (z. B. ein 200 KB großes SQL-Ergebnis auf eine 4 KB große Zusammenfassung kürzen)
+  - Seiteneffekte auslösen (in `ConnectorCallLog` schreiben, Nutzungszähler aktualisieren)
 
-Hooks werden **außerhalb der LLM-Schleife** ausgeführt — nichts, was das LLM sagt oder tut, kann sie überspringen. Dies ist die deterministische Durchsetzungsebene für Richtlinien, deren Einhaltung nicht einer Prompt-Anweisung anvertraut werden kann: derzeit die Genehmigung durch einen Menschen im Prozess (`ApprovalGateHook`); dieselbe Ebene kann auch Audit-Protokollierung, Ratenbegrenzung und Schutzmechanismen für den schreibgeschützten Modus übernehmen. Eine vollständige Beschreibung des Designs findest du unter [Hook-System](/architecture/hook-system).
+Hooks werden **außerhalb der LLM-Schleife** ausgeführt — nichts, was das LLM sagt oder tut, kann sie überspringen. Dies ist die deterministische Durchsetzungsebene für Richtlinien, die nicht zuverlässig einer Prompt-Anweisung überlassen werden können: heute die Genehmigung durch einen Menschen (`ApprovalGateHook`); dieselbe Ebene kann auch Audit-Protokollierung, Ratenbegrenzung und Schutzmechanismen für den schreibgeschützten Modus übernehmen. Eine vollständige Beschreibung finden Sie unter [Hook-System](/architecture/hook-system).
 
-Dieselben Hook-Punkte gibt es auch in der [DAG-Engine](/architecture/dag-engine) — jeder DAG-Schritt führt seine eigene ReAct-Schleife aus, sodass Hooks unabhängig davon einheitlich angewendet werden, welche Ausführungs-Engine den Tool-Aufruf steuert.
+Dieselben Hook-Punkte existieren in der [DAG-Engine](/architecture/dag-engine) — jeder DAG-Schritt führt seine eigene ReAct-Schleife aus, sodass Hooks unabhängig davon einheitlich angewendet werden, welche Ausführungs-Engine den Tool-Aufruf steuert.
 
 ## Mid-loop Selbstreflexion
 
@@ -194,59 +194,61 @@ Dies kostet ~100 Token pro Injektion (kein zusätzlicher LLM-Aufruf) und hat kei
 
 ## Zykluserkennung
 
-Selbstreflexion fragt das LLM, ob es sich im Kreis bewegt — das LLM antwortet jedoch oft mit „nein“ und setzt die Schleife fort. Die Zykluserkennung ist eine deterministische Alternative, die nicht umgangen werden kann.
+Die Selbstreflexion fragt das LLM, ob es sich im Kreis bewegt – aber das LLM antwortet häufig mit „nein“ und setzt die Schleife fort. Die Zykluserkennung ist eine deterministische Alternative, die nicht umgangen werden kann.
 
-Bevor jeder Tool-Aufruf ausgeführt wird, hasht der Agent das Paar `(tool_name, arguments)`. Beim 2. identischen Aufruf (`REACT_CYCLE_DETECTION_THRESHOLD`, standardmäßig **2**) wird der Aufruf weiterhin ausgeführt und eine Warnmeldung in die Konversation eingefügt. Ab dem 3. Aufruf (`REACT_CYCLE_BLOCK_THRESHOLD`, standardmäßig **3**) wird der Aufruf abgelehnt und die Ablehnung als Tool-Ergebnis zurückgegeben. Drei aufeinanderfolgende Runden, in denen jeder Aufruf abgelehnt wurde (`REACT_STALL_ROUNDS`), beenden den Lauf mit einer Zusammenfassung der ausgeführten Schritte. Ein zweiter Zähler erfasst Aufrufe pro URL-Host und -Pfad und ignoriert dabei die Abfragezeichenfolge. Bei 8 Aufrufen wird eine Warnung ausgegeben und bei 15 werden Aufrufe abgelehnt (`REACT_ENDPOINT_WARN_THRESHOLD` / `REACT_ENDPOINT_BLOCK_THRESHOLD`). Die Warnung lautet:
+Vor jeder Ausführung eines Tool-Aufrufs hasht der Agent das Paar `(tool_name, arguments)`. Beim 2. identischen Aufruf (`REACT_CYCLE_DETECTION_THRESHOLD`, standardmäßig **2**) wird der Aufruf weiterhin ausgeführt und eine Warnmeldung in die Unterhaltung eingefügt. Ab dem 3. Aufruf (`REACT_CYCLE_BLOCK_THRESHOLD`, standardmäßig **3**) wird der Aufruf abgelehnt und die Ablehnung als Tool-Ergebnis zurückgegeben. Drei aufeinanderfolgende Runden, in denen jeder Aufruf abgelehnt wurde (`REACT_STALL_ROUNDS`), beenden den Lauf mit einer Zusammenfassung der ausgeführten Schritte. Ein zweiter Zähler erfasst Aufrufe pro URL-Host und -Pfad und ignoriert dabei die Query-Zeichenfolge. Bei 8 Aufrufen wird gewarnt, bei 15 werden sie abgelehnt (`REACT_ENDPOINT_WARN_THRESHOLD` / `REACT_ENDPOINT_BLOCK_THRESHOLD`). Die Warnung lautet:
 
-> Sie haben `{tool}` mit identischen Argumenten N-mal aufgerufen und dasselbe Ergebnis erhalten. Bitte versuchen Sie einen anderen Ansatz oder ein anderes Tool.
+> Sie haben `{tool}` N-mal mit identischen Argumenten aufgerufen und dasselbe Ergebnis erhalten. Bitte versuchen Sie einen anderen Ansatz oder ein anderes Tool.
 
-Die Warnung ist eine reguläre Benutzernachricht im internen Verlauf des Agents — sie wird dem Endbenutzer nicht als separates UI-Ereignis angezeigt. Der Agent sieht die Warnung bei seinem nächsten LLM-Aufruf und wird gezwungen, seine Strategie zu ändern. Der Tracker wird zu Beginn jedes `run()`-Aufrufs zurückgesetzt.
+Die Warnung ist eine reguläre Benutzernachricht im internen Verlauf des Agents – sie wird dem Endbenutzer nicht als separates UI-Ereignis angezeigt. Der Agent sieht die Warnung bei seinem nächsten LLM-Aufruf und wird gezwungen, seine Strategie zu ändern. Der Tracker wird zu Beginn jedes `run()`-Aufrufs zurückgesetzt.
 
-Da DAG-Schritte über ReActAgent ausgeführt werden, schützt die Zykluserkennung auch einzelne DAG-Schritte vor Tool-Aufrufschleifen.
+Da DAG-Schritte über ReActAgent ausgeführt werden, schützt die Zykluserkennung auch einzelne DAG-Schritte vor Schleifen bei Tool-Aufrufen.
 
-## Checkliste für den Abschluss
+## Abschluss-Checkliste
 
-Wenn der Agent mindestens `_COMPLETION_CHECK_MIN_TOOLS` Tools verwendet hat (Standard: **3**, konfigurierbar über `REACT_COMPLETION_CHECK_MIN_TOOLS`) und beschließt, eine abschließende Antwort zu erstellen, wird vor der Annahme der Antwort einmalig eine Prüfaufforderung eingefügt:
+Wenn der Agent mindestens `_COMPLETION_CHECK_MIN_TOOLS` Tools verwendet hat (Standard: **3**, konfigurierbar über `REACT_COMPLETION_CHECK_MIN_TOOLS`) und beschließt, eine abschließende Antwort zu erstellen, wird vor der Annahme der Antwort einmalig eine Verifizierungsaufforderung eingefügt:
 
 1. Beantwortet die Antwort die ursprüngliche Frage vollständig?
 2. Wurden wichtige Fakten anhand der Tool-Ergebnisse überprüft?
 3. Gibt es Widersprüche in den gesammelten Informationen?
 
-Die Checkliste ist ein interner Austausch. Der Turn, in dem sie beantwortet wird, dient der Überprüfung und ist nicht die Antwort — würde man ihn unverändert übernehmen, gelangte „Let me verify: 1. ... ✓“ in den Chat. Dieser Turn wird daher intern verarbeitet, und der Agent wird noch einmal nach der benutzerseitigen Antwort gefragt, die dann von `stream_answer()` gestreamt wird. Falls der Agent stattdessen feststellt, dass etwas fehlt, nimmt er die Tool-Aufrufschleife wieder auf; seine spätere Antwort wird unverändert übernommen.
+Die Checkliste ist ein interner Austausch. Der Turn, der sie beantwortet, dient der Verifizierung und ist nicht die eigentliche Antwort. Wird er unverändert akzeptiert, gelangen „Let me verify: 1. ... ✓“ in den Chat. Daher wird dieser Turn intern verarbeitet und der Agent noch einmal nach der benutzerseitigen Antwort gefragt. Diese wird von `stream_answer()` gestreamt. Falls der Agent feststellt, dass Informationen fehlen, setzt er die Tool-Aufruf-Schleife fort; seine spätere Antwort wird unverändert übernommen.
 
-Die Checkliste wird pro Ausführung höchstens einmal ausgelöst, nicht bei einfachen Konversationsantworten (wenn keine Tools verwendet wurden), und übersprungen, wenn das verbleibende Iterationsbudget nicht sowohl den Überprüfungsturn als auch den Antwortturn abdecken kann oder wenn die Inline-Abschlussantwort länger als `REACT_COMPLETION_CHECK_SKIP_CHARS` (Standard: 800) ist. Ein offenes `update_plan`-Element erzwingt die Überprüfung unabhängig von der Anzahl der Tools.
+Die Checkliste wird pro Durchlauf höchstens einmal ausgelöst, nicht bei einfachen Konversationsantworten (wenn keine Tools verwendet wurden) und übersprungen, wenn das verbleibende Iterationsbudget nicht sowohl den Verifizierungs- als auch den Antwort-Turn abdecken kann oder wenn die inline erstellte finale Antwort länger als `REACT_COMPLETION_CHECK_SKIP_CHARS` (Standard: 800) ist. Ein offener Eintrag in `update_plan` erzwingt die Prüfung unabhängig von der Anzahl der Tool-Aufrufe.
 
-Der Schwellenwert verhindert unnötige Verzögerungen bei einfachen Aufgaben — ein einzelner Tool-Aufruf (z. B. für eine schnelle Berechnung) rechtfertigt keine Überprüfung, während eine Untersuchung mit mehreren Tools von einer abschließenden Plausibilitätsprüfung profitiert. Setze `REACT_COMPLETION_CHECK_MIN_TOOLS=1` und erhöhe `REACT_COMPLETION_CHECK_SKIP_CHARS`, um die Überprüfung immer zu aktivieren.
+Der Schwellenwert verhindert unnötige Latenz bei einfachen Aufgaben — ein einzelner Tool-Aufruf (z. B. für eine schnelle Berechnung) rechtfertigt keine Verifizierung, während eine Untersuchung mit mehreren Tools von einem abschließenden Plausibilitätscheck profitiert. Setze `REACT_COMPLETION_CHECK_MIN_TOOLS=1` und erhöhe `REACT_COMPLETION_CHECK_SKIP_CHARS`, um die Verifizierung immer zu aktivieren.
 
-Die Funktion ist standardmäßig aktiviert (`completion_check=True` bei `ReActAgent`) und kann für einzelne Agent-Instanzen deaktiviert werden. DAG-Schritte übernehmen den Standardwert — jeder Schritt erhält seine eigene einmalige Checkliste.
+Die Funktion ist standardmäßig aktiviert (`completion_check=True` bei `ReActAgent`) und kann pro Agent-Instanz deaktiviert werden. DAG-Schritte übernehmen die Standardeinstellung — jeder Schritt erhält eine eigene einmalige Checkliste.
 
 ## Antwortsynthese (`stream_answer`)
 
-Die Trennung zwischen der Tool-Schleife und der Antwortsynthese ist eine zentrale Architekturentscheidung. Die Tool-Iterationen erzeugen Rohdaten – JSON-Aktionen, Tool-Beobachtungen und Fehlermeldungen. Der Benutzer benötigt eine kohärente, gut formatierte Antwort und keine Ausgabe des internen Traces des Agents.
+Die Trennung zwischen der Tool-Schleife und der Antwortsynthese ist eine zentrale Architekturentscheidung. Die Tool-Iterationen erzeugen Rohdaten — JSON-Aktionen, Tool-Beobachtungen und Fehlermeldungen. Der Benutzer benötigt eine kohärente, gut formatierte Antwort und keine Ausgabe des internen Traces des Agenten.
 
-Auf dem Fallback-Pfad der Synthese erstellt `stream_answer()` einen Synthese-Prompt aus zwei Komponenten. Der System-Prompt weist das LLM an, als Synthesizer zu agieren: Ergebnisse direkt zu präsentieren, Markdown-Formatierung zu verwenden, Meta-Kommentare („basierend auf der Tool-Ausgabe …“) zu vermeiden und die Sprache der ursprünglichen Anfrage zu übernehmen. Die Benutzernachricht enthält die ursprüngliche Frage und einen formatierten Ausführungs-Trace – jeden Tool-Aufruf und sein Ergebnis, wobei Tool-Ergebnisse auf 8.000 Zeichen gekürzt werden.
+Auf dem Fallback-Pfad der Synthese erstellt `stream_answer()` einen Synthese-Prompt aus zwei Komponenten. Der System-Prompt weist das LLM an, als Synthesizer zu agieren: Ergebnisse direkt zu präsentieren, Markdown-Formatierung zu verwenden, Meta-Kommentare („basierend auf der Tool-Ausgabe …“) zu vermeiden und sich an der Sprache der ursprünglichen Anfrage zu orientieren. Die Benutzernachricht enthält die ursprüngliche Frage sowie einen formatierten Ausführungstrace — jeden Tool-Aufruf und sein Ergebnis, wobei Tool-Ergebnisse auf 8.000 Zeichen gekürzt werden.
 
-Der Syntheseaufruf verwendet `stream_chat()` und liefert die Token inkrementell. Die Webschicht verpackt diese Token in SSE-`answer`-Ereignisse mit dem Status `delta`, sodass das Frontend sie bei ihrem Eintreffen rendern kann.
+Der Syntheseaufruf verwendet `stream_chat()` und gibt dabei schrittweise Tokens zurück. Die Webschicht verpackt diese Tokens in SSE-`answer`-Ereignisse mit dem Status `delta`, sodass das Frontend sie beim Eintreffen rendern kann.
 
-Falls `stream_answer()` fehlschlägt – aufgrund eines Netzwerkfehlers, eines LLM-Timeouts oder einer beliebigen anderen Ausnahme –, greift die Webschicht auf `result.answer` zurück, den kurzen Text aus der letzten Iteration der Tool-Schleife. Dies führt zu einer eingeschränkten Benutzererfahrung (kein Streaming und möglicherweise weniger ausgefeilte Formulierungen), stellt jedoch sicher, dass der Benutzer immer eine Antwort erhält.
+Wenn `stream_answer()` fehlschlägt — aufgrund eines Netzwerkfehlers, eines LLM-Timeouts oder einer beliebigen anderen Ausnahme — greift die Webschicht auf `result.answer` zurück, den kurzen Text aus der letzten Iteration der Tool-Schleife. Dies ist eine eingeschränkte Nutzererfahrung (kein Streaming und möglicherweise weniger ausgefeilte Formulierungen), stellt aber sicher, dass der Benutzer immer eine Antwort erhält.
 
 ## Umgang mit Unterbrechungen
 
-Benutzer können Folgeanweisungen senden, während der Agent noch verarbeitet. Diese werden über eine `interrupt_queue` zugestellt – eine pro Konversation registrierte `InterruptQueue`, die Nachrichten zwischen den Iterationen sammelt.
+Benutzer können Folge-Nachrichten senden, während der Agent noch verarbeitet. Diese werden über eine `interrupt_queue` zugestellt — eine pro Unterhaltung registrierte `InterruptQueue`, die Nachrichten zwischen den Iterationen sammelt.
 
 Der Zeitpunkt des Leerens unterscheidet sich je nach Modus aufgrund der Reihenfolgebeschränkung für Tool-Aufrufe:
 
-- **JSON-Modus**: Die Warteschlange wird unmittelbar nach jeder Assistant-Nachricht geleert, bevor geprüft wird, ob die Aktion ein `final_answer` ist. Dies ist sicher, da der JSON-Modus einfache Nachrichten von Benutzer und Assistant ohne Anforderungen an eine strukturelle Paarbildung verwendet.
+- **JSON-Modus**: Die Warteschlange wird unmittelbar nach jeder Assistentennachricht geleert, bevor geprüft wird, ob die Aktion ein `final_answer` ist. Dies ist sicher, da der JSON-Modus einfache Benutzer- und Assistentennachrichten ohne strukturelle Paarungsanforderungen verwendet.
 
-- **Native-FC-Modus**: Die Warteschlange wird erst geleert, nachdem die Tool-Ergebnisnachrichten hinzugefügt wurden. Die `tool`-Nachrichten müssen unmittelbar auf die `assistant`-Nachricht mit `tool_calls` folgen – das Einfügen einer Benutzernachricht dazwischen würde gegen das API-Protokoll verstoßen und Fehler verursachen.
+- **Native-FC-Modus**: Die Warteschlange wird erst geleert, nachdem Tool-Ergebnisnachrichten angehängt wurden. Die `tool`-Nachrichten müssen unmittelbar auf die `assistant`-Nachricht mit `tool_calls` folgen — das Einfügen einer Benutzernachricht dazwischen würde gegen das API-Protokoll verstoßen und Fehler verursachen.
 
-Eingefügte Nachrichten werden mit `pinned=True` markiert, damit sie eine spätere Komprimierung durch ContextGuard überstehen. Unter [Angeheftete Nachrichten](/architecture/context-management#pinned-messages) erfahren Sie, wie der Anheftmechanismus verhindert, dass durch die Komprimierung wichtige Nachrichten verworfen werden.
+Eingefügte Nachrichten werden mit `pinned=True` markiert, damit sie eine nachfolgende Komprimierung durch ContextGuard überstehen. Unter [Angeheftete Nachrichten](/architecture/context-management#pinned-messages) erfahren Sie, wie der Anheftmechanismus verhindert, dass durch die Komprimierung kritische Nachrichten verworfen werden.
 
-Wenn ein `final_answer` aussteht, aber eingefügte Nachrichten eingegangen sind, unterdrückt der Agent die endgültige Antwort und setzt die Schleife fort, damit er auf die Folgeanweisung des Benutzers eingehen kann. Jede eingefügte Nachricht wird als eigene angeheftete Benutzernachricht `[USER INTERRUPT]` angefügt. Sie ist auf 25.000 Zeichen (`REACT_MAX_INJECT_CHARS`) begrenzt; nur die letzte Nachricht enthält die Anweisung, die Folgeanweisung zu bestätigen und die Antwort entsprechend anzupassen.
+Wenn ein `final_answer` aussteht, aber eingefügte Nachrichten eingegangen sind, unterdrückt der Agent die finale Antwort und setzt die Schleife fort, damit er die Folgefrage des Benutzers bearbeiten kann. Jede eingefügte Nachricht wird als eigene angeheftete Benutzernachricht `[USER INTERRUPT]` angehängt. Die Länge ist auf 25.000 Zeichen (`REACT_MAX_INJECT_CHARS`) begrenzt; nur die letzte Nachricht enthält die Anweisung, die Unterbrechung zu bestätigen und die Antwort anzupassen.
+
+WICHTIG: <!--CODE_BLOCK_N--> Platzhalter stehen für zuvor extrahierte Codeblöcke. Bewahren Sie jeden Platzhalter exakt so auf. Übersetzen, ändern oder entfernen Sie sie NICHT.
 
 ## Fehlerbehandlung und Fallbacks
 
-Die Engine ist darauf ausgelegt, bei LLM- oder Tool-Fehlern niemals abzustürzen. Jeder Fehlerpfad wird entweder stillschweigend behoben oder dem Benutzer als hilfreiche Meldung angezeigt.
+Die Engine ist so konzipiert, dass sie bei Fehlern von LLMs oder Tools niemals abstürzt. Jeder Fehlerpfad wird entweder stillschweigend verarbeitet oder zeigt dem Benutzer eine hilfreiche Meldung an.
 
 ```mermaid
 flowchart TD
@@ -259,17 +261,17 @@ flowchart TD
     L["stream_answer() failure"] --> M["Fall back to result.answer"]
 ```
 
-**Fehler beim Parsen von JSON.** Wenn das LLM im JSON-Modus Inhalte zurückgibt, die kein JSON sind, verpackt `_parse_action()` sie als `final_answer` mit der Begründung `"(could not parse LLM output as JSON)"`. Die Schleife erkennt dieses Sentinel, fügt den Rohinhalt und eine Anweisung zur Neuformatierung hinzu und fährt fort. Falls auch der erneute Versuch fehlschlägt, wird der Rohinhalt zur Antwort – nicht ideal, aber ohne Absturz.
+**Fehler beim Parsen von JSON.** Wenn das LLM im JSON-Modus Inhalte zurückgibt, die kein gültiges JSON sind, verpackt `_parse_action()` diese als `final_answer` mit der Begründung `"(could not parse LLM output as JSON)"`. Die Schleife erkennt dieses Sentinel, hängt den Rohinhalt und eine Anweisung zur Neuformatierung an und fährt fort. Falls auch der erneute Versuch fehlschlägt, wird der Rohinhalt zur Antwort — nicht ideal, aber ohne Absturz.
 
-**Tool-Fehler.** Sowohl „Tool nicht gefunden“ als auch „Ausnahme bei der Tool-Ausführung“ erzeugen Fehlerbeobachtungen, die an die Konversation angehängt werden. Das LLM sieht den Fehler bei der nächsten Iteration und kann entscheiden, ob es es mit anderen Argumenten erneut versucht oder fortfährt. Dadurch kann sich der Agent bei vorübergehenden Tool-Fehlern selbst beheben.
+**Tool-Fehler.** Sowohl „Tool nicht gefunden“ als auch „Ausnahme bei der Tool-Ausführung“ erzeugen Fehlerbeobachtungen, die an die Unterhaltung angehängt werden. Das LLM sieht den Fehler bei der nächsten Iteration und kann entscheiden, ob es es mit anderen Argumenten erneut versucht oder fortfährt. Dadurch kann sich der Agent bei vorübergehenden Tool-Fehlern selbstständig erholen.
 
-**Erweitertes Denken.** Modelle wie DeepSeek R1 geben Inhalte zur Begründung in einem separaten Feld `reasoning_content` statt im JSON-Body zurück. Die Engine prüft dieses Feld und verwendet es als Fallback, wenn das JSON-Feld `reasoning` leer ist.
+**Erweitertes Denken.** Modelle wie DeepSeek R1 geben Inhalte zur Begründung in einem separaten Feld `reasoning_content` statt im JSON-Body zurück. Die Engine prüft dies und verwendet den Inhalt als Fallback, wenn das JSON-Feld `reasoning` leer ist.
 
-**Rich Content.** Im nativen Modus wird die an das LLM gesendete Beobachtung ersetzt, wenn ein Tool HTML- oder Markdown-Artefakte erzeugt, und zwar durch eine kurze Zusammenfassung (`"[Artifact generated: filename] The content is rendered as a preview in the UI..."`). Dadurch wird verhindert, dass das LLM große HTML-Blöcke in seine abschließende Antwort übernimmt – ein häufiger Fehlerfall, bei dem das Modell hilfreich den gesamten Tool-Output zurückkopiert.
+**Rich Content.** Im nativen Modus wird die an das LLM gesendete Beobachtung ersetzt, wenn ein Tool HTML- oder Markdown-Artefakte erzeugt, und zwar durch eine kurze Zusammenfassung (`"[Artifact generated: filename] The content is rendered as a preview in the UI..."`). Dadurch wird verhindert, dass das LLM große HTML-Blöcke in seine abschließende Antwort übernimmt — ein häufiger Fehlerfall, bei dem das Modell hilfreicherweise die gesamte Tool-Ausgabe zurückkopiert.
 
 ## SSE-Ereignisprotokoll
 
-Die Webschicht übersetzt die Iterations-Callbacks des Agents für das Frontend in Server-Sent Events. Ereignisse werden über zwei SSE-Kanäle ausgegeben: `step` für die Werkzeugschleife und `answer` für die Synthesephase.
+Die Webschicht übersetzt die Iterations-Callbacks des Agenten für das Frontend in Server-Sent Events. Ereignisse werden über zwei SSE-Kanäle ausgegeben: `step` für die Werkzeugschleife und `answer` für die Synthesephase.
 
 ```mermaid
 sequenceDiagram
@@ -293,19 +295,19 @@ sequenceDiagram
     Agent->>SSE: done {answer, iterations, usage, elapsed}
 ```
 
-| Ereignis | Kanal | Payload | Wann |
+| Ereignis | Kanal | Nutzdaten | Zeitpunkt |
 |-------|---------|---------|------|
 | Start des Denkens | `step` | `{type: "thinking", status: "start", iteration}` | Vor jedem LLM-Aufruf |
 | Abschluss des Denkens | `step` | `{type: "thinking", status: "done", iteration, reasoning}` | Nachdem das LLM geantwortet hat, vor der Werkzeugausführung |
 | Start der Iteration | `step` | `{type: "iteration", status: "start", iteration, tool_name, tool_args}` | Die Werkzeugausführung beginnt |
 | Abschluss der Iteration | `step` | `{type: "iteration", status: "done", iteration, tool_name, observation, error, iter_elapsed}` | Die Werkzeugausführung ist abgeschlossen |
-| Antwortsignal | `step` | `{type: "answer", status: "start"}` | Der Agent signalisiert final_answer |
+| Antwortsignal | `step` | `{type: "answer", status: "start"}` | Der Agent signalisiert `final_answer` |
 | Start der Antwort | `answer` | `{status: "start"}` | Das Streaming der Synthese beginnt |
-| Antwortdelta | `answer` | `{status: "delta", content}` | Bei jedem gestreamten Token |
+| Antwortdelta | `answer` | `{status: "delta", content}` | Jedes gestreamte Token |
 | Abschluss der Antwort | `answer` | `{status: "done"}` | Das Streaming der Synthese ist abgeschlossen |
 | Kompaktierung | `compact` | `{original_messages, kept_messages}` | Der Kontext wurde beim Laden kompakt zusammengefasst |
-| Phase | `phase` | `{phase: "selecting_tools", total_tools}` | Die Phase zur Werkzeugauswahl ist aktiv |
+| Phase | `phase` | `{phase: "selecting_tools", total_tools}` | Die Werkzeugauswahlphase ist aktiv |
 | Einfügen | `inject` | `{type: "inject", content}` | Eine Benutzerunterbrechung wurde empfangen |
-| Abschluss | `done` | `{answer, iterations, usage, elapsed}` | Payload des endgültigen Ergebnisses |
+| Abschluss | `done` | `{answer, iterations, usage, elapsed}` | Nutzdaten des endgültigen Ergebnisses |
 
-Das Frontend verwendet `step`-Ereignisse, um die aufklappbaren Tool-Aufrufkarten darzustellen — einschließlich des ausgeführten Tools, seiner Argumente und der Beobachtung —, die `answer`-Deltas, um den Antworttext zu streamen, und `compact`, um die Trennlinie für die Kontextzusammenfassung anzuzeigen. Das `done`-Ereignis enthält die vollständigen Metadaten — die Gesamtzahl der Iterationen, den Token-Verbrauch und die verstrichene Zeit — für die Antwort.
+Das Frontend verwendet `step`-Ereignisse, um die einklappbaren Karten für Werkzeugaufrufe darzustellen — einschließlich des ausgeführten Werkzeugs, seiner Argumente und der Beobachtung —, die `answer`-Deltas, um den Antworttext zu streamen, und `compact`, um die Trennlinie für die Kontextzusammenfassung anzuzeigen. Das Ereignis `done` enthält die vollständigen Metadaten — die Gesamtzahl der Iterationen, die Token-Nutzung und die verstrichene Zeit — für die Antwort.

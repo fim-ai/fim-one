@@ -22,8 +22,14 @@ import {
   SheetTitle,
   SheetFooter,
 } from "@/components/ui/sheet"
-import { getApiBaseUrl, ACCESS_TOKEN_KEY } from "@/lib/constants"
 import type { ArtifactInfo } from "./types"
+import {
+  HtmlArtifactFrame,
+  OfficeArtifactPreview,
+  fetchArtifact,
+  isOfficePreviewable,
+  openArtifactLink,
+} from "@/components/artifacts/artifact-rich-preview"
 
 // ---------- helpers ----------
 
@@ -100,21 +106,13 @@ function highlightCode(code: string, name: string): string {
 }
 
 async function fetchArtifactBlob(url: string): Promise<string> {
-  const token = typeof window !== "undefined" ? localStorage.getItem(ACCESS_TOKEN_KEY) : null
-  const headers: Record<string, string> = {}
-  if (token) headers["Authorization"] = `Bearer ${token}`
-  const res = await fetch(`${getApiBaseUrl()}${url}`, { headers })
-  if (!res.ok) throw new Error(`Failed to fetch artifact: ${res.status}`)
+  const res = await fetchArtifact(url)
   const blob = await res.blob()
   return URL.createObjectURL(blob)
 }
 
 async function fetchArtifactText(url: string): Promise<string> {
-  const token = typeof window !== "undefined" ? localStorage.getItem(ACCESS_TOKEN_KEY) : null
-  const headers: Record<string, string> = {}
-  if (token) headers["Authorization"] = `Bearer ${token}`
-  const res = await fetch(`${getApiBaseUrl()}${url}`, { headers })
-  if (!res.ok) throw new Error(`Failed to fetch: ${res.status}`)
+  const res = await fetchArtifact(url)
   return res.text()
 }
 
@@ -173,7 +171,8 @@ function ArtifactPreviewSheet({
   const filter = artifact ? getFilter(artifact.mime_type) : null
   const isText = artifact ? isTextPreviewable(artifact.mime_type, artifact.name) : false
   const isMd = artifact ? isMarkdownFile(artifact.name, artifact.mime_type) : false
-  const needsBlob = filter === "images" || filter === "html"
+  const isOffice = artifact ? isOfficePreviewable(artifact.name) : false
+  const needsBlob = filter === "images"
 
   useEffect(() => {
     if (!open || !artifact) {
@@ -217,7 +216,7 @@ function ArtifactPreviewSheet({
       document.body.removeChild(a)
       if (!blobUrl) URL.revokeObjectURL(url)
     } catch {
-      window.open(`${getApiBaseUrl()}${artifact.url}`, "_blank")
+      openArtifactLink(artifact.url).catch(() => {})
     }
   }, [artifact, blobUrl])
 
@@ -244,13 +243,10 @@ function ArtifactPreviewSheet({
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={blobUrl} alt={artifact.name} className="max-w-full rounded object-contain" />
             </div>
-          ) : filter === "html" && blobUrl ? (
-            <iframe
-              src={blobUrl}
-              sandbox="allow-scripts"
-              className="h-full min-h-[400px] w-full rounded border border-border"
-              title={artifact.name}
-            />
+          ) : filter === "html" ? (
+            <HtmlArtifactFrame url={artifact.url} name={artifact.name} />
+          ) : isOffice ? (
+            <OfficeArtifactPreview url={artifact.url} />
           ) : isText && isMd && textContent !== null ? (
             <MarkdownContent content={textContent} />
           ) : isText && highlightedHtml !== null ? (
@@ -369,7 +365,7 @@ export function ArtifactChips({ artifacts, className }: ArtifactChipsProps) {
       document.body.removeChild(a)
       URL.revokeObjectURL(blobUrl)
     } catch {
-      window.open(`${getApiBaseUrl()}${artifact.url}`, "_blank")
+      openArtifactLink(artifact.url).catch(() => {})
     }
   }, [])
 

@@ -12,6 +12,7 @@ import { useAuth } from "@/contexts/auth-context"
 import { connectorApi } from "@/lib/api"
 import { ConnectorSettingsForm } from "@/components/connectors/connector-settings-form"
 import { MyCredentialsForm } from "@/components/connectors/my-credentials-form"
+import { OAuthAuthorizationPanel } from "@/components/oauth/oauth-authorization-panel"
 import { DbConnectorSettingsForm } from "@/components/connectors/db-connector-settings-form"
 import { ActionManager } from "@/components/connectors/action-manager"
 import { SchemaManager } from "@/components/connectors/schema-manager"
@@ -19,6 +20,17 @@ import { QueryPlayground } from "@/components/connectors/query-playground"
 import { AIActionPanel } from "@/components/connectors/ai-action-panel"
 import type { ConnectorResponse } from "@/types/connector"
 import { usePageTitle } from "@/hooks/use-page-title"
+import { useLeaveGuard } from "@/hooks/use-leave-guard"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 
 function ConnectorEditorPageInner() {
   const params = useParams()
@@ -26,6 +38,7 @@ function ConnectorEditorPageInner() {
   const searchParams = useSearchParams()
   const { user, isLoading: authLoading } = useAuth()
   const t = useTranslations("connectors")
+  const tc = useTranslations("common")
 
   const id = params.id as string
   const [connector, setConnector] = useState<ConnectorResponse | null>(null)
@@ -36,6 +49,7 @@ function ConnectorEditorPageInner() {
   const activeTab = searchParams.get("tab") || "connector"
   const [isLoading, setIsLoading] = useState(id !== "new")
   const [formDirty, setFormDirty] = useState(false)
+  const leaveGuard = useLeaveGuard(formDirty)
   const [builderActive, setBuilderActive] = useState(false)
   const [schemaRefreshKey, setSchemaRefreshKey] = useState(0)
 
@@ -225,8 +239,17 @@ function ConnectorEditorPageInner() {
               )}
               {connector && user && connector.user_id !== user.id
                 && connector.visibility !== "personal"
-                && connector.auth_type !== "none" && (
+                && connector.auth_type !== "none"
+                && connector.auth_type !== "oauth2" && (
                 <MyCredentialsForm connector={connector} />
+              )}
+              {connector && connector.auth_type === "oauth2" && (
+                <OAuthAuthorizationPanel
+                  resourceType="connector"
+                  resourceId={connector.id}
+                  name={connector.name}
+                  revision={connector.updated_at}
+                />
               )}
             </TabsContent>
 
@@ -253,6 +276,19 @@ function ConnectorEditorPageInner() {
           </Tabs>
         </div>
       </div>
+
+      <AlertDialog open={leaveGuard.pending !== null} onOpenChange={(open) => !open && leaveGuard.stay()}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{tc("unsavedChangesTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{tc("unsavedChanges")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{tc("keepEditing")}</AlertDialogCancel>
+            <AlertDialogAction onClick={leaveGuard.leave}>{tc("discardChanges")}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

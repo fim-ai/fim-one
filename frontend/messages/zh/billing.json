@@ -11,7 +11,7 @@
     "monthlyQuota": "每月token配额",
     "unlimited": "无限制",
     "currentBadge": "当前",
-    "accountOverride": "由管理员为您的账户设置；不同于套餐的标准配额。"
+    "accountOverride": "管理员为你的账户设置的额度；与套餐的标准配额不同。"
   },
   "usage": {
     "title": "本期使用情况",

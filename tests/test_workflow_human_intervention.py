@@ -492,3 +492,16 @@ def test_approval_response_schema() -> None:
 def test_node_type_enum() -> None:
     """NodeType should have HUMAN_INTERVENTION variant."""
     assert NodeType.HUMAN_INTERVENTION.value == "HUMAN_INTERVENTION"
+
+
+@pytest.mark.asyncio
+async def test_the_editors_message_reaches_the_approver(
+    factory: async_sessionmaker[AsyncSession], world: dict[str, str]
+) -> None:
+    """The editor and the built-in template store the message as ``prompt_message``."""
+    node = _make_node({"prompt_message": "Refund {{amount}}?", "timeout_hours": 1})
+    store = VariableStore()
+    await store.set("amount", "40")
+    await _Step(node, store, _make_context(factory, world["runner"])).ask()
+
+    assert (await _pending_approval(factory)).description == "Refund 40?"

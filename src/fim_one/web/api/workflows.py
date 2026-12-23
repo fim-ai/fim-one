@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import json
 import logging
 import math
-import socket
 import uuid
 from collections import defaultdict
 from collections.abc import AsyncGenerator
@@ -26,8 +24,8 @@ from fim_one.core.audit import writer as audit
 from fim_one.core.audit.context import current_request_meta
 from fim_one.core.audit.redact import hint as redact_hint
 from fim_one.core.audit.refusals import record_refusal
-from fim_one.db import get_session
-from fim_one.core.security import get_safe_async_client, is_private_ip
+from fim_one.db import get_session, release_session
+from fim_one.core.security import fetch_capped, get_safe_async_client, resolve_and_check
 from fim_one.web.exceptions import AppError
 from fim_one.web.audit_events import (
     record_resource,
@@ -122,11 +120,12 @@ def _percentile(sorted_values: list[int], pct: int) -> int:
     return sorted_values[idx]
 
 
-def _validate_webhook_url(url: str) -> None:
+async def _validate_webhook_url(url: str) -> None:
     """Validate a webhook URL to prevent SSRF attacks.
 
     Only allows ``http://`` and ``https://`` schemes and rejects URLs
-    that resolve to private/loopback IP ranges or ``localhost``.
+    whose host does not resolve to a public address
+    (:func:`fim_one.core.security.resolve_and_check`).
 
     Raises
     ------
@@ -158,43 +157,24 @@ def _validate_webhook_url(url: str) -> None:
             detail="Webhook URL must include a hostname",
         )
 
-    # Reject localhost by name
-    if hostname.lower() in ("localhost", "localhost.localdomain"):
-        raise AppError(
-            "invalid_webhook_url",
-            status_code=400,
-            detail="Webhook URL must not point to localhost",
-        )
-
-    # Resolve hostname to IP and check for private/loopback ranges
+    # The shared outbound check, off the event loop. One answer whether the
+    # name resolves to an internal address or does not resolve at all: two
+    # answers would tell a user which internal names exist.
     try:
-        addr_infos = socket.getaddrinfo(hostname, None, proto=socket.IPPROTO_TCP)
-    except socket.gaierror:
+        await asyncio.to_thread(resolve_and_check, hostname)
+    except UnicodeError:
+        # A name no resolver takes, such as one with a label over 63 characters.
         raise AppError(
             "invalid_webhook_url",
             status_code=400,
-            detail="Could not resolve webhook URL hostname",
-        )
-
-    for family, _type, _proto, _canonname, sockaddr in addr_infos:
-        ip_str = sockaddr[0]
-        try:
-            ip = ipaddress.ip_address(ip_str)
-        except ValueError:
-            continue
-
-        if (
-            ip.is_loopback
-            or ip.is_private
-            or ip.is_reserved
-            or ip.is_link_local
-            or is_private_ip(str(ip))
-        ):
-            raise AppError(
-                "invalid_webhook_url",
-                status_code=400,
-                detail="Webhook URL must not point to a private or internal address",
-            )
+            detail="Webhook URL must include a valid hostname",
+        ) from None
+    except ValueError as exc:
+        raise AppError(
+            "invalid_webhook_url",
+            status_code=400,
+            detail=str(exc),
+        ) from None
 
 
 def _sse(event: str, data: Any) -> str:
@@ -405,8 +385,9 @@ def ensure_nodes_enabled(blueprint: Any) -> None:
     Called for every blueprint that is about to be written, including the
     copies made by fork, version restore and create-from-template, which
     do not pass through :func:`normalize_blueprint`. Answers 422
-    ``human_intervention_disabled``; ``error_args.errors`` lists
-    ``{loc, node_id, label, message}`` per node (the shape
+    ``human_intervention_disabled`` or ``http_request_disabled`` (the first
+    switched-off step decides which); ``error_args.errors`` lists
+    ``{loc, node_id, label, code, message}`` per node (the shape
     ``blueprint_schema_invalid`` uses) and ``error_args.nodes`` their labels.
     """
     from fim_one.core.workflow.node_gates import (
@@ -416,12 +397,15 @@ def ensure_nodes_enabled(blueprint: Any) -> None:
 
     errors = disabled_node_errors(blueprint)
     if errors:
+        code = errors[0]["code"]
+        errors = [e for e in errors if e["code"] == code]
         nodes = ", ".join(str(e["label"]) for e in errors)
+        what = "Human Intervention" if code == HUMAN_INTERVENTION_DISABLED else "HTTP Request"
         raise AppError(
-            HUMAN_INTERVENTION_DISABLED,
+            code,
             status_code=422,
             detail=(
-                "Human Intervention steps are switched off on this instance. "
+                f"{what} steps are switched off on this instance. "
                 f"Remove these steps to continue: {nodes}"
             ),
             detail_args={"errors": errors, "nodes": nodes},
@@ -470,15 +454,10 @@ async def ensure_assignees_valid(
 
 def _disabled_node_items(blueprint: Any) -> list[BlueprintWarningItem]:
     """One validation item per switched-off node in *blueprint*."""
-    from fim_one.core.workflow.node_gates import (
-        HUMAN_INTERVENTION_DISABLED,
-        disabled_node_errors,
-    )
+    from fim_one.core.workflow.node_gates import disabled_node_errors
 
     return [
-        BlueprintWarningItem(
-            node_id=e["node_id"], code=HUMAN_INTERVENTION_DISABLED, message=e["message"]
-        )
+        BlueprintWarningItem(node_id=e["node_id"], code=e["code"], message=e["message"])
         for e in disabled_node_errors(blueprint)
     ]
 
@@ -867,7 +846,14 @@ async def _resolve_trigger_workflow(raw_key: str | None, db: AsyncSession) -> Wo
                 source=meta.ip if meta else None,
                 detail=f"key={_presented_key_hint(raw_key)}",
             )
-        raise AppError(exc.error_code, status_code=401, detail=exc.detail) from None
+        if exc.public_code != exc.error_code:
+            logger.info(
+                "Trigger key of workflow %s refused (%s), answered as %s",
+                exc.workflow.id if exc.workflow is not None else "-",
+                exc.error_code,
+                exc.public_code,
+            )
+        raise AppError(exc.public_code, status_code=401, detail=exc.public_detail) from None
 
 
 @router.post("/trigger", response_model=ApiResponse)
@@ -887,6 +873,8 @@ async def trigger_workflow(
     raw_key = parse_bearer(request.headers.get("authorization"))
     wf = await _resolve_trigger_workflow(raw_key, db)
     logger.info("Workflow %s triggered by key %s", wf.id, wf.api_key_prefix)
+    # The run is waited for: the request's session holds no connection meanwhile.
+    await release_session(db)
     return await _execute_trigger(wf, body)
 
 
@@ -911,6 +899,7 @@ async def trigger_workflow_legacy(
         wf.id,
         wf.api_key_prefix,
     )
+    await release_session(db)
     return await _execute_trigger(wf, body)
 
 
@@ -1309,7 +1298,7 @@ async def update_workflow(
 
     # Validate webhook URL against SSRF before applying
     if "webhook_url" in update_data and update_data["webhook_url"] is not None:
-        _validate_webhook_url(update_data["webhook_url"])
+        await _validate_webhook_url(update_data["webhook_url"])
 
     # Capture old blueprint BEFORE applying updates (for diff computation)
     old_blueprint: dict[str, Any] | None = None
@@ -1320,6 +1309,15 @@ async def update_workflow(
         )
         old_blueprint = wf.blueprint or {"nodes": [], "edges": [], "viewport": {}}
 
+    # An editor sends every field with each save: only those with another
+    # value than the stored one count as an edit.
+    # The schemas are taken from the blueprint when one is sent.
+    derived = {"input_schema", "output_schema"} if old_blueprint is not None else set()
+    changed = {
+        field
+        for field, value in update_data.items()
+        if field not in derived and (getattr(wf, field) or None) != (value or None)
+    }
     for field, value in update_data.items():
         setattr(wf, field, value)
 
@@ -1353,9 +1351,11 @@ async def update_workflow(
         )
         latest_ver = latest_result.scalar_one_or_none()
 
-        # Compare blueprints — only version if different (or no version yet)
-        should_version = latest_ver is None or _graph_of(latest_ver.blueprint) != _graph_of(
-            new_bp
+        # Only an edit makes a version: the first one, or one unlike the latest.
+        should_version = (
+            not view_only
+            if latest_ver is None
+            else _graph_of(latest_ver.blueprint) != _graph_of(new_bp)
         )
 
         if should_version:
@@ -1371,9 +1371,7 @@ async def update_workflow(
             )
             db.add(ver)
 
-    content_changed = bool(
-        update_data.keys() - {"is_active"} - ({"blueprint"} if view_only else set())
-    )
+    content_changed = bool(changed - {"is_active"} - ({"blueprint"} if view_only else set()))
     if content_changed:
         from fim_one.web.publish_review import check_edit_revert
 
@@ -1498,9 +1496,10 @@ async def publish_workflow(
     if body.scope == "org":
         if not body.org_id:
             raise AppError("org_id_required", status_code=400)
-        from fim_one.web.auth import require_org_member
+        from fim_one.core import org_permissions as perms
+        from fim_one.web.auth import require_org_permission
         if not is_market_org(body.org_id):
-            await require_org_member(body.org_id, current_user, db)
+            await require_org_permission(body.org_id, current_user, db, perms.RESOURCES_PUBLISH)
         # The blueprint was saved against the organization the workflow was
         # in then (or none); its literal assignees must fit the one it is
         # published to, the rule a run there applies.
@@ -1509,6 +1508,11 @@ async def publish_workflow(
         wf.org_id = body.org_id
         from fim_one.web.publish_review import apply_publish_status
         await apply_publish_status(wf, body.org_id, db, resource_type="workflow", publisher_id=current_user.id)
+        from fim_one.web.api.org_structure import publish_scope
+        await publish_scope(
+            db, current_user, org_id=body.org_id, resource_type="workflow",
+            resource=wf, unit_ids=body.unit_ids,
+        )
     else:
         raise AppError("invalid_scope", status_code=400)
 
@@ -1543,6 +1547,9 @@ async def resubmit_workflow(
     wf = await _get_owned_workflow(workflow_id, current_user.id, db)
     if wf.publish_status != "rejected":
         raise AppError("not_rejected", status_code=400)
+    from fim_one.web.publish_review import require_may_resubmit
+
+    await require_may_resubmit(wf, current_user, db)
     wf.publish_status = "pending_review"
     wf.reviewed_by = None
     wf.reviewed_at = None
@@ -1550,6 +1557,9 @@ async def resubmit_workflow(
 
     if wf.org_id:
         from fim_one.web.api.reviews import log_review_event
+        from fim_one.web.review_webhook import announce_after_commit
+
+        announce_after_commit(db, wf, "workflow")
         await log_review_event(
             db=db,
             org_id=wf.org_id,
@@ -1582,9 +1592,12 @@ async def unpublish_workflow(
     is_org_admin = False
 
     if wf.visibility == "org" and wf.org_id and not is_owner:
-        from fim_one.web.auth import user_is_org_admin
+        from fim_one.core import org_permissions as perms
+        from fim_one.web.auth import user_has_org_permission
 
-        is_org_admin = await user_is_org_admin(wf.org_id, current_user, db)
+        is_org_admin = await user_has_org_permission(
+            wf.org_id, current_user, db, perms.RESOURCES_UNPUBLISH
+        )
 
     if not (is_owner or is_admin or is_org_admin):
         raise AppError("unpublish_denied", status_code=403)
@@ -1605,6 +1618,9 @@ async def unpublish_workflow(
             actor=current_user,
         )
 
+    from fim_one.web.api.org_structure import clear_scope
+
+    await clear_scope(db, "workflow", wf.id)
     wf.visibility = "personal"
     wf.org_id = None
     wf.published_at = None
@@ -1864,10 +1880,14 @@ async def run_workflow(
         return ApiResponse(data=dry_result.model_dump())  # type: ignore[return-value]
 
     # --- Normal execution mode (SSE streaming) ---
+    caller_id = current_user.id
+    # The stream lasts as long as the run: the request's session holds no
+    # connection meanwhile.
+    await release_session(db)
     try:
         started = await get_run_service().start_run(
             wf,
-            caller_id=current_user.id,
+            caller_id=caller_id,
             inputs=body.inputs,
             mode=RunMode.INTERACTIVE,
         )
@@ -1899,7 +1919,8 @@ async def run_workflow(
         media_type="text/event-stream",
         headers={
             "X-Accel-Buffering": "no",
-            "Cache-Control": "no-cache, no-store",
+            # no-transform: a proxy that compresses the stream holds it back.
+            "Cache-Control": "no-cache, no-store, no-transform",
         },
     )
 
@@ -1945,6 +1966,8 @@ async def batch_run_workflow(
     run at once.
     """
     wf = await _get_accessible_workflow(workflow_id, current_user.id, db)
+    # The batch is waited for: the request's session holds no connection meanwhile.
+    await release_session(db)
 
     from fim_one.core.workflow.run_service import (
         RUN_WAITING_LIMIT,
@@ -2116,12 +2139,16 @@ async def _send_test_webhook(workflow_id: str, current_user: User, db: AsyncSess
     if not webhook_url:
         raise AppError("webhook_url_not_configured", status_code=400)
 
+    workflow_ref = wf.id
+    # The address is resolved and the delivery waited for (up to 10 s): the
+    # request's session holds no connection meanwhile.
+    await release_session(db)
     # Validate against SSRF before making the request
-    _validate_webhook_url(webhook_url)
+    await _validate_webhook_url(webhook_url)
 
     test_payload = {
         "event": "test",
-        "workflow_id": wf.id,
+        "workflow_id": workflow_ref,
         "run_id": "test-00000000-0000-0000-0000-000000000000",
         "status": "completed",
         "outputs": {"message": "This is a test webhook delivery from FIM One."},
@@ -2132,8 +2159,16 @@ async def _send_test_webhook(workflow_id: str, current_user: User, db: AsyncSess
 
     try:
         async with get_safe_async_client(timeout=10.0) as client:
-            resp = await client.post(
+            # The answer's body is not used: only its start is read, 10 s in all.
+            from fim_one.core.workflow.run_service import WEBHOOK_RESPONSE_MAX_BYTES
+
+            resp = await fetch_capped(
+                client,
+                "POST",
                 webhook_url,
+                max_bytes=WEBHOOK_RESPONSE_MAX_BYTES,
+                deadline=10.0,
+                truncate=True,
                 json=test_payload,
                 headers={
                     "Content-Type": "application/json",
@@ -2264,6 +2299,8 @@ async def test_node(
 
     from fim_one.core.workflow.run_service import RunRefusedError, get_run_service
 
+    # The node is waited for: the request's session holds no connection meanwhile.
+    await release_session(db)
     # Same principal, quota, plan and env rules as a full run; the tokens a
     # model-backed node uses count toward the tester's quota.
     try:
@@ -3086,6 +3123,10 @@ async def export_workflow_runs(
         "runs": export_runs,
     }
 
+    # The record is written on a session of its own: this one gives its
+    # connection back first, so the request never waits for a second
+    # connection while holding one.
+    await release_session(db)
     await audit.record(
         actions.EXPORT_WORKFLOW_RUNS,
         actor=audit.actor_of(current_user),
@@ -3156,17 +3197,23 @@ async def cancel_workflow_run(
     # process (which stops it when it sees the record). Whoever stores the
     # run as cancelled records workflow.run_cancelled with who asked.
     by = audit.actor_of(current_user)
+    # Closing a stored run writes on sessions of its own: this one gives its
+    # connection back first, so the request never waits for a second
+    # connection while holding one.
+    await release_session(db)
     if service.cancel_run(run_id, by=by) or await service.cancel_stored_run(run_id, by=by):
         return ApiResponse(data={"cancelled": True, "run_id": run_id})
 
     # Nothing was cancelled: the run had ended by the time the cancel got
     # to it (it may have been continued and finished in that moment).
-    await db.refresh(run)
+    status = (
+        await db.execute(select(WorkflowRun.status).where(WorkflowRun.id == run_id))
+    ).scalar_one_or_none() or run.status
     raise AppError(
         "workflow_run_already_finished",
         status_code=409,
-        detail=f"The run has already ended ({run.status}); there is nothing to cancel.",
-        detail_args={"status": run.status},
+        detail=f"The run has already ended ({status}); there is nothing to cancel.",
+        detail_args={"status": status},
     )
 
 

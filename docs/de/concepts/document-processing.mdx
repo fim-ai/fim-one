@@ -12,18 +12,18 @@ Vision-Inhalte bleiben über Gesprächsrunden hinweg erhalten, sodass das Modell
 Vision-Modus ist standardmäßig automatisch aktiviert. Wenn das von Ihnen konfigurierte Modell Vision-Unterstützung aktiviert hat, werden hochgeladene Dokumente die reichhaltigste verfügbare Verarbeitungs-Pipeline für dieses Format verwenden.
 </Info>
 
-## Unterstützungsmatrix für Formate
+## Formatunterstützungsmatrix
 
-Für jedes Dokumentformat gibt es eine dedizierte Verarbeitungspipeline. Das Verhalten hängt davon ab, ob das Modell Vision unterstützt.
+Für jedes Dokumentformat gibt es eine eigene Verarbeitungspipeline. Das Verhalten hängt davon ab, ob das Modell Vision unterstützt.
 
 | Format | Textextraktion | Vision-Modus (`supports_vision=ON`) | Fallback (`supports_vision=OFF`) |
-|--------|----------------|--------------------------------------|-----------------------------------|
-| **PDF** | pdfplumber (Text seitenweise) | Intelligente Verarbeitung: Textreiche Seiten extrahieren Text und eingebettete Bilder (Token-effizient); gescannte oder bildbasierte Seiten werden über PyMuPDF als ganzseitige PNG-Dateien gerendert | Nur Textextraktion; der Agent liest über das Tool `read_uploaded_file` |
-| **DOCX / DOC** | markitdown (Markdown-Konvertierung) | Eingebettete Bilder werden mit Positionsmarkern `[Figure N]` über python-docx extrahiert | Nur Textextraktion; Bilder gehen verloren |
-| **PPTX / PPT** | markitdown (Text von jeder Folie) | Eingebettete Bilder werden mit Markern `[Figure N]` und Folientrennern über python-pptx extrahiert | Nur Textextraktion; visuelle Inhalte der Folien gehen verloren |
-| **XLSX / XLS** | markitdown (Tabellenstruktur bleibt erhalten) | Wie im Textmodus (Tabellen profitieren nicht von Vision) | Wie oben |
-| **Bilder** (JPG, PNG, GIF, WebP) | N/A | Werden als Vision-Inhaltsblöcke mit `image_url` gesendet | Als `[Attached images (text-only model, not displayed): filename (file_id: ...)]` annotiert — das Modell weiß von ihrer Existenz, kann den Inhalt aber nicht sehen |
-| **Textdateien** (TXT, MD, PY, JS, HTML, CSV, JSON) | Direktes Lesen / Parsen | N/A (Text bleibt Text) | Wie oben |
+|--------|-----------------|--------------------------------------|-----------------------------------|
+| **PDF** | pdfplumber (seitensweise Textextraktion) | Intelligente Verarbeitung: Textreiche Seiten extrahieren Text und eingebettete Bilder (token-effizient); gescannte Seiten oder Seiten, die nur Bilder enthalten, werden über PyMuPDF als ganzseitige PNG-Dateien gerendert | Nur Textextraktion; der Agent liest die Datei über das Tool `read_uploaded_file` |
+| **DOCX / DOC** | markitdown (Konvertierung in Markdown) | Eingebettete Bilder werden mit Positionsmarkierungen `[Figure N]` über python-docx extrahiert | Nur Textextraktion; Bilder gehen verloren |
+| **PPTX / PPT** | markitdown (Text aus jeder Folie) | Eingebettete Bilder werden mit Markierungen `[Figure N]` und Folientrennern über python-pptx extrahiert | Nur Textextraktion; visuelle Inhalte der Folien gehen verloren |
+| **XLSX / XLS** | markitdown (Tabellenstruktur bleibt erhalten) | Wie im Textmodus (Tabellen profitieren nicht von Vision) | Gleich |
+| **Bilder** (JPG, PNG, GIF, WebP) | k. A. | Werden als Vision-Inhaltsblöcke mit `image_url` gesendet | Werden als `[Attached images (text-only model, not displayed): filename (file_id: ...)]` annotiert — das Modell weiß, dass sie vorhanden sind, kann ihren Inhalt jedoch nicht sehen |
+| **Textdateien** (TXT, MD, PY, JS, HTML, CSV, JSON) | Direktes Lesen bzw. Parsen | k. A. (Text ist Text) | Gleich |
 
 <Tip>
 **Für maximale visuelle Genauigkeit** exportieren Sie DOCX- oder PPTX-Dateien vor dem Hochladen als PDF. Der PDF-Vision-Modus rendert das vollständige Seitenlayout — Text, Bilder, Diagramme und Formatierung — in einem einzigen Bild.
@@ -90,7 +90,7 @@ DOCUMENT_PROCESSING_MODE=text
 ```
 
 <Note>
-Der Modus `auto` (Standard) verwendet Vision, wenn das Modell `supports_vision=true` unterstützt **und** das Dokument ein Typ ist, der von der Vision-Verarbeitung profitiert. Dies ist die empfohlene Einstellung für die meisten Deployments.
+Der Modus `auto` (Standard) verwendet Vision, wenn das Modell `supports_vision=true` unterstützt **und** das Dokument ein Typ ist, der von der Vision-Verarbeitung profitiert. Dies ist die empfohlene Einstellung für die meisten Bereitstellungen.
 </Note>
 
 ## Umgebungsvariablen
@@ -179,11 +179,11 @@ Dies hilft Benutzern, Dateiverarbeitungsprobleme ohne Ausprobieren zu verstehen 
 
 ### Für Administratoren
 
-- **Vision gezielt aktivieren.** Aktivieren Sie `supports_vision` nur für Modelle, die die Bildeingabe tatsächlich unterstützen. Eine Fehlkonfiguration verbraucht im Fallback-Wiederholungszyklus unnötig Tokens.
-- **Beginnen Sie mit dem Modus `auto`.** Das Standardverhalten ist für die meisten Bereitstellungen geeignet — Vision wird verwendet, wenn dies sinnvoll und verfügbar ist.
-- **Überwachen Sie den Token-Verbrauch.** Beobachten Sie nach der Aktivierung von Vision das Dashboard zum Token-Verbrauch. Wenn die Kosten unerwartet stark ansteigen, passen Sie `DOCUMENT_VISION_MAX_PAGES` oder `DOCUMENT_VISION_DPI` an.
+- **Vision gezielt aktivieren.** Aktivieren Sie `supports_vision` nur für Modelle, die tatsächlich Bildeingaben unterstützen. Eine Fehlkonfiguration verschwendet Token im Fallback-Wiederholungszyklus.
+- **Mit dem Modus `auto` beginnen.** Das Standardverhalten ist für die meisten Bereitstellungen geeignet — Vision wird verwendet, wenn dies sinnvoll und verfügbar ist.
+- **Tokenverbrauch überwachen.** Beobachten Sie nach der Aktivierung von Vision das Dashboard zum Tokenverbrauch. Wenn die Kosten unerwartet steigen, passen Sie `DOCUMENT_VISION_MAX_PAGES` oder `DOCUMENT_VISION_DPI` an.
 
-- **Verwenden Sie das vorgefertigte Sandbox-Image.** Die `Dockerfile.sandbox` enthält gängige Data-Science-Pakete (pdfplumber, Pillow, pandas usw.), die für die Ausführung von AI-Code mit Dokumenten benötigt werden. Erstellen Sie das Image über `docker compose` oder manuell mit `docker build -f Dockerfile.sandbox -t fim-sandbox:python .`, um sicherzustellen, dass die Codeausführung in `--network=none`-Containern funktioniert.
+- **Das vorgefertigte Sandbox-Image verwenden.** Die `Dockerfile.sandbox` enthält gängige Data-Science-Pakete (pdfplumber, Pillow, pandas usw.), die für die Ausführung von AI-Code mit Dokumenten benötigt werden. Erstellen Sie es über `docker compose` oder manuell mit `docker build -f Dockerfile.sandbox -t fim-sandbox:python .`, damit die Codeausführung in Containern mit `--network=none` funktioniert.
 
 ### Für Endbenutzer
 

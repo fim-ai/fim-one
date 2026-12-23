@@ -34,7 +34,8 @@ from fim_one.web import create_app
 from fim_one.web.api.chat import _resolve_agent_config
 from fim_one.web.auth import create_access_token
 
-pytestmark = pytest.mark.timeout(60)
+# No resolution holds one connection while it asks for another (tests/pool_guard.py).
+pytestmark = [pytest.mark.timeout(60), pytest.mark.usefixtures("nested_checkouts")]
 
 
 @pytest.fixture()

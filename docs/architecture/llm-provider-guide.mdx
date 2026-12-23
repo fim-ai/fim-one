@@ -336,6 +336,21 @@ FIM One emits three of the four `tool_choice` states: `auto` from the ReAct loop
 | **Ollama / local** | Model-dependent | Not applicable | `informational_only` for `deepseek-r1` distills and `qwq` builds, `unsupported` otherwise | `<think>` tags where the checkpoint emits them | `_ThinkTagStreamParser` |
 | **Relay / proxy** | Whatever the upstream accepts | Whatever the upstream accepts | Resolved from the model id exactly as on a direct route | Depends on the upstream. A Claude adaptive-thinking model behind a generic `openai/` relay never gets thinking at all, and the constructor logs a warning saying so | `OpenAICompatibleLLM.__init__` |
 
+### Table D: Agent sampling parameters
+
+An agent's owner can set `temperature`, `top_p`, an output cap (`max_output_tokens`) and a reasoning effort (`off`, `low`, `medium`, `high`) in the agent's model settings. They become the defaults of the agent's main model for that run (`chat.py::_apply_agent_tuning`, `OpenAICompatibleLLM.with_tuning`); the fast model is not changed. The output cap can only lower the model's own (`max_output_tokens` of its configuration, else `LLM_MAX_OUTPUT_TOKENS`), so the context budget computed from it stays valid. A parameter the model does not take is left out of the request rather than sent and rejected:
+
+| Model | `temperature` | `top_p` | Reasoning effort | Code anchor |
+|---|---|---|---|---|
+| **Anthropic** that reject sampling (ids with `opus-4-7`, `opus-4-8`, `opus-5`, `sonnet-5`, `haiku-5`, `fable-5`, `mythos-5`, in `-`, `.` or `_` spelling) | Dropped | Dropped | As Table C | `_rejects_sampling_params` |
+| **Anthropic**, other models, and any id containing `claude` on whatever route (an `openai/` relay, a user-supplied endpoint) | Sent | Dropped when `temperature` is also sent (Claude 4.5 and later take one of the two), and whenever thinking is on | As Table C | `_build_request_kwargs` |
+| **OpenAI GPT-5.x** | Dropped unless 1 | Dropped | As Table C; `off` removes it | `_build_request_kwargs` |
+| **Kimi** fixed-sampling families | Dropped | Dropped | Not applicable | `_is_kimi_fixed_temperature_model` |
+| **User-supplied endpoint** (not Claude) | Sent | Sent | Sent | `_PINNED_PARAMS` |
+| **Everything else** | Sent | Sent | Sent; LiteLLM drops it for providers without the parameter | `_build_request_kwargs` |
+
+The Responses-native path for GPT-5.x carries neither `temperature` nor `top_p`. An agent's reasoning effort reaches models from an active Model Group too, which otherwise run without reasoning.
+
 `unsupported` and `informational_only` produce the same bytes on the wire: both strip `reasoning_content` and `signature` from outgoing history. They differ in intent, so a model that clearly does reason but lands in `unsupported` is a gap in the fragment table rather than a live bug.
 
 ### Relay/proxy gotchas

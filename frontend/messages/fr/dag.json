@@ -16,5 +16,9 @@
   "deliverables": "Livrables",
   "generatedFilesCount": "Fichiers générés ({count})",
   "verifyingStep": "Vérification des résultats...",
-  "verifyingCitations": "Vérification des citations..."
+  "verifyingCitations": "Vérification des citations...",
+  "progressPercent": "{percent} %",
+  "toolRetried": "{n, plural, one {réessayé une fois} other {réessayé # fois}}",
+  "toolTimedOut": "délai d’attente dépassé",
+  "toolCancelled": "arrêté"
 }

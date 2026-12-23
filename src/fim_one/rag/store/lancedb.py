@@ -6,7 +6,11 @@ import asyncio
 import hashlib
 import logging
 import re
+import sys
+import threading
 import uuid
+from collections.abc import Collection, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +18,9 @@ import lancedb  # type: ignore[import-untyped]
 import pyarrow as pa  # type: ignore[import-untyped]
 
 from fim_one.rag.base import Document
+
+if sys.platform != "win32":
+    import fcntl
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +34,33 @@ def _validate_id(value: str, name: str = "id") -> str:
     return value
 
 _TABLE_NAME = "chunks"
+# Knowledge bases share these by path; opening a table is short.
+_TABLE_LOCKS = tuple(threading.Lock() for _ in range(32))
+
+
+@contextmanager
+def _process_lock(directory: Path) -> Iterator[None]:
+    """Hold a lock on *directory* against the other processes of this host."""
+    if sys.platform == "win32":
+        yield
+        return
+    with open(directory / ".table.lock", "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield  # closing the file releases it
+
+
+def _search_filter(user_id: str, kb_id: str, exclude_document_ids: Collection[str]) -> str:
+    """The WHERE clause of a search: the knowledge base, less the excluded documents."""
+    clause = (
+        f"user_id = '{_validate_id(user_id, 'user_id')}'"
+        f" AND kb_id = '{_validate_id(kb_id, 'kb_id')}'"
+    )
+    if exclude_document_ids:
+        ids = ", ".join(
+            f"'{_validate_id(doc_id, 'document_id')}'" for doc_id in sorted(exclude_document_ids)
+        )
+        clause += f" AND document_id NOT IN ({ids})"
+    return clause
 
 
 def _list_table_names(db: lancedb.DBConnection) -> list[str]:
@@ -107,11 +141,16 @@ class LanceDBVectorStore:
         back-filled with null values so that subsequent inserts succeed.
         """
         schema = self._expected_schema()
-        if _TABLE_NAME in _list_table_names(db):
-            table = db.open_table(_TABLE_NAME)
-            self._migrate_schema(table, schema)
-            return table
-        return db.create_table(_TABLE_NAME, schema=schema)
+        # Several first documents of one knowledge base arrive in threads of
+        # their own: without the lock two of them create the table, or one
+        # opens it while another is still writing it. The file does the same
+        # between worker processes.
+        with _TABLE_LOCKS[hash(db.uri) % len(_TABLE_LOCKS)], _process_lock(Path(db.uri)):
+            if _TABLE_NAME in _list_table_names(db):
+                table = db.open_table(_TABLE_NAME)
+                self._migrate_schema(table, schema)
+                return table
+            return db.create_table(_TABLE_NAME, schema=schema)
 
     def _migrate_schema(
         self, table: lancedb.table.Table, expected: pa.Schema
@@ -292,6 +331,7 @@ class LanceDBVectorStore:
         kb_id: str,
         user_id: str,
         top_k: int = 20,
+        exclude_document_ids: Collection[str] = (),
     ) -> list[Document]:
         """Search by vector similarity.
 
@@ -300,6 +340,9 @@ class LanceDBVectorStore:
             kb_id: Knowledge base ID.
             user_id: User ID.
             top_k: Number of results.
+            exclude_document_ids: Documents whose chunks are left out. The
+                filter is applied before the search, so up to *top_k*
+                results still come back from the other documents.
 
         Returns:
             List of Document objects with scores.
@@ -307,6 +350,7 @@ class LanceDBVectorStore:
         return await asyncio.to_thread(
             self._vector_search_sync,
             query_vector, kb_id=kb_id, user_id=user_id, top_k=top_k,
+            exclude_document_ids=exclude_document_ids,
         )
 
     def _vector_search_sync(
@@ -316,6 +360,7 @@ class LanceDBVectorStore:
         kb_id: str,
         user_id: str,
         top_k: int = 20,
+        exclude_document_ids: Collection[str] = (),
     ) -> list[Document]:
         import json
 
@@ -327,7 +372,7 @@ class LanceDBVectorStore:
         try:
             results = (
                 table.search(query_vector)
-                .where(f"user_id = '{_validate_id(user_id, 'user_id')}' AND kb_id = '{_validate_id(kb_id, 'kb_id')}'")
+                .where(_search_filter(user_id, kb_id, exclude_document_ids), prefilter=True)
                 .limit(top_k)
                 .to_list()
             )
@@ -357,6 +402,7 @@ class LanceDBVectorStore:
         kb_id: str,
         user_id: str,
         top_k: int = 20,
+        exclude_document_ids: Collection[str] = (),
     ) -> list[Document]:
         """Full-text search using LanceDB native FTS.
 
@@ -365,6 +411,8 @@ class LanceDBVectorStore:
             kb_id: Knowledge base ID.
             user_id: User ID.
             top_k: Number of results.
+            exclude_document_ids: Documents whose chunks are left out,
+                before the search (see :meth:`vector_search`).
 
         Returns:
             List of Document objects with normalized scores.
@@ -372,6 +420,7 @@ class LanceDBVectorStore:
         return await asyncio.to_thread(
             self._fts_search_sync,
             query_text, kb_id=kb_id, user_id=user_id, top_k=top_k,
+            exclude_document_ids=exclude_document_ids,
         )
 
     def _fts_search_sync(
@@ -381,6 +430,7 @@ class LanceDBVectorStore:
         kb_id: str,
         user_id: str,
         top_k: int = 20,
+        exclude_document_ids: Collection[str] = (),
     ) -> list[Document]:
         import json
 
@@ -399,7 +449,7 @@ class LanceDBVectorStore:
         try:
             results = (
                 table.search(query_text, query_type="fts")
-                .where(f"user_id = '{_validate_id(user_id, 'user_id')}' AND kb_id = '{_validate_id(kb_id, 'kb_id')}'")
+                .where(_search_filter(user_id, kb_id, exclude_document_ids), prefilter=True)
                 .limit(top_k)
                 .to_list()
             )

@@ -1,83 +1,151 @@
 ---
-title: "Übersicht der Kanäle"
+title: "Übersicht über Kanäle"
 icon: "tower-broadcast"
 description: "Verbinden Sie FIM One mit externen Messaging-Plattformen für Benachrichtigungen, Genehmigungen und die bidirektionale Interaktion mit Agenten."
 ---
 
-Ein **Kanal** ist eine Brücke zwischen FIM One und einer externen Messaging-Plattform — Feishu (Lark), Slack, DingTalk, Teams usw. Über Kanäle kann ein Agent:
+Ein **Kanal** ist eine Brücke zwischen FIM One und einer externen Messaging-Plattform — Feishu (Lark), Slack, DingTalk, Teams und anderen. Kanäle ermöglichen einem Agenten:
 
-- **Ausgehende Nachrichten senden** (Statusaktualisierungen, Artefakte, Berichte).
-- **Karten-Callbacks empfangen** (eine Person tippt auf einer Karte auf „Genehmigen“ oder „Ablehnen“). Das Beantworten von Fragen, die in einem Gruppenchat gestellt werden, ist nicht implementiert.
-- **Sensible Tool-Aufrufe** hinter einer menschlichen Genehmigung absichern, die als interaktive Karte zugestellt wird.
+- **Ausgehende Nachrichten zu senden** (Statusaktualisierungen, Artefakte, Berichte).
+- **Karten-Callbacks zu empfangen** (eine Person tippt auf einer Karte auf „Genehmigen“ oder „Ablehnen“). Das Beantworten von Fragen, die in einem Gruppenchat gestellt werden, ist nicht implementiert.
+- **Sensible Tool-Aufrufe** hinter einer menschlichen Genehmigung zu sperren, die als interaktive Karte zugestellt wird.
 
-Kanäle sind auf eine **Organisation** und nicht auf einen einzelnen Benutzer beschränkt. Jeder Organisationsadministrator kann sie erstellen, bearbeiten und deaktivieren.
+Kanäle sind auf eine **Organisation** beschränkt, nicht auf einen einzelnen Benutzer. Jeder Organisationsadministrator kann sie erstellen, bearbeiten und deaktivieren.
 
-## Warum Kanäle auf Organisationsebene gelten
+## Warum Kanäle organisationsbezogen sind
 
-Ein Kanal ist die **Identität** einer Organisation auf einer externen IM-Plattform – keine persönliche Hotline. Wenn ein Agent eine Karte an eine Feishu-Gruppe sendet, trägt die Nachricht die Berechtigungen der Organisation, die den Kanal konfiguriert hat: Der Bot ist beim Feishu-Tenant dieser Organisation registriert, die Gruppenmitglieder gehören zu dieser Organisation, und der Genehmigungs- sowie Prüfpfad gehört zu dieser Organisation.
+Ein Kanal ist die **Identität** einer Organisation auf einer externen IM-Plattform – nicht die Hotline einer einzelnen Person. Wenn ein Agent eine Karte in eine Feishu-Gruppe sendet, trägt die Nachricht die Autorität der Organisation, die den Kanal konfiguriert hat: Der Bot ist beim Feishu-Mandanten dieser Organisation registriert, die Gruppenmitglieder sind Personen innerhalb dieser Organisation, und der Genehmigungs- und Prüfpfad gehört zu dieser Organisation.
 
 FIM One bildet diese Zuordnung eins zu eins ab:
 
 | FIM One | Externe IM-Plattform |
 |---|---|
-| **Organisation** | Feishu-Tenant / Unternehmen (und dessen Administratoren) |
-| **Kanal** | Ein Bot + Gruppenchat, der diesem Tenant gehört |
-| **Organisationsmitglied** | Eine Person innerhalb dieses Tenants, die Genehmigungen erteilen, Benachrichtigungen empfangen oder auf Karten reagieren kann |
+| **Organisation** | Feishu-Mandant / Unternehmen (und dessen Administratoren) |
+| **Kanal** | Ein Bot und ein Gruppenchat im Besitz dieses Mandanten |
+| **Organisationsmitglied** | Eine Person innerhalb dieses Mandanten, die Genehmigungen erteilen, Benachrichtigungen empfangen oder auf Karten reagieren kann |
 | **Agent (von der Organisation veröffentlicht)** | Der KI-Arbeiter, der im Namen der Organisation handelt |
 
-Ein Agent kann nur einen Kanal innerhalb seiner eigenen Organisation verwenden. Für einen Entwurfs- oder persönlichen Agenten ohne eigene Organisation bedeutet das: eine Organisation, in der sein Besitzer Mitglied ist. Das Speichern eines Agenten mit einem Kanal aus einer anderen Organisation wird abgelehnt (`approval_channel_denied` für den Genehmigungskanal, `completion_channel_denied` für den Kanal für Abschlussbenachrichtigungen). Zur Laufzeit wird eine solche Zuordnung behandelt, als gäbe es überhaupt keinen Kanal.
+Ein Agent kann nur einen Kanal innerhalb seiner eigenen Organisation verwenden. Für einen Entwurfs- oder persönlichen Agenten, der keiner eigenen Organisation angehört, bedeutet das: eine Organisation, in der sein Besitzer Mitglied ist. Das Speichern eines Agenten mit einem Kanal aus einer anderen Organisation wird abgelehnt (`approval_channel_denied` für den Genehmigungskanal, `completion_channel_denied` für den Kanal für Abschlussbenachrichtigungen). Zur Laufzeit wird eine solche Zuordnung als gar kein Kanal behandelt.
 
-Diese Einschränkung gilt einheitlich: Sowohl das Genehmigungstor (`ApprovalGateHook`, Genehmigungsrouting) als auch Abschlussbenachrichtigungen (vom Agenten konfigurierter Kanal) respektieren dieselbe Grenze der Organisationsidentität.
+Diese Einschränkung gilt durchgehend: Sowohl das Genehmigungsgate (`ApprovalGateHook`, Genehmigungsrouting) als auch Abschlussbenachrichtigungen (vom Agenten konfigurierter Kanal) respektieren dieselbe Grenze der Organisationsidentität.
 
 ## Unterstützte Plattformen
 
-| Typ | Was es ist | Ausgehend | Callbacks | Genehmigungskarte |
+| Typ | Beschreibung | Ausgehend | Callbacks | Genehmigungskarte |
 |---|---|---|---|---|
 | [Feishu-App](./feishu) | Eine Feishu-/Lark-App (Bot) und ein Gruppenchat | Ja | Nur Karten-Callbacks | Ja (`approval_gate`-Hook) |
 | Lark-/Feishu-Webhook | Ein eingehender Webhook eines benutzerdefinierten Bots in einer Gruppe | Ja | — | — |
 | Slack-Webhook | Ein eingehender Slack-Webhook | Ja | — | — |
 | WeCom-Webhook | Ein Gruppen-Bot-Webhook von WeCom (Enterprise WeChat) | Ja | — | — |
-| E-Mail | Eine feste Empfängerliste, die über das SMTP-Konto der Instanz gesendet wird | Ja | — | — |
+| E-Mail | Eine feste Empfängerliste, die über das SMTP-Konto der Instanz versendet wird | Ja | — | — |
 
-Die Webhook- und E-Mail-Typen sind ausschließlich ausgehend: Sie übertragen Abschlussbenachrichtigungen sowie die Nachrichten, die ein Agent mit dem `send_notification`-Tool sendet, und können nicht als Genehmigungskanal ausgewählt werden.
+Die Webhook- und E-Mail-Typen sind ausschließlich ausgehend: Sie übertragen Abschlussbenachrichtigungen und die Nachrichten, die ein Agent mit dem Tool `send_notification` sendet, und können nicht als Genehmigungskanal ausgewählt werden.
 
-## Senden aus einem Agenten: `send_notification`
+## Aus einem Agenten senden: `send_notification`
 
-Wenn der Operator `NOTIFICATION_TOOL_ENABLED=true` festlegt, erhalten Agenten ein `send_notification`-Tool. Es sendet einen Titel und einen Text an einen Kanal, der anhand seines Namens oder seiner ID angegeben wird, und zwar an einen der aktivierten Kanäle der Organisationen, denen der **aufrufende Benutzer** angehört. Dabei handelt es sich entweder um die chattende Person oder um den Benutzer, in dessen Namen ein Workflow-Lauf ausgeführt wird – je nachdem, über welchen Agenten das Tool verwendet wird. Wird das Tool ohne Angabe eines Kanals aufgerufen, gibt es die Liste zurück und sendet nichts. Es wählt niemals selbstständig einen Kanal aus.
+Wenn der Operator `NOTIFICATION_TOOL_ENABLED=true` setzt, erhalten Agenten ein `send_notification`-Tool. Es sendet einen Titel und einen Nachrichtentext an einen Kanal, der anhand seines Namens oder seiner ID identifiziert wird, und zwar aus den aktivierten Kanälen der Organisationen, denen der **aufrufende Benutzer** angehört. Dabei handelt es sich um die Person, die chattet, oder um den Benutzer, in dessen Namen eine Workflow-Ausführung handelt – je nachdem, über welchen Agenten das Tool verwendet wird. Wird das Tool ohne Kanal aufgerufen, gibt es die Liste zurück und sendet nichts; es wählt niemals selbstständig einen Kanal aus.
 
 ### Webhook-Kanäle
 
-Fügen Sie der Gruppe auf der Plattform einen benutzerdefinierten Bot (eingehender Webhook) hinzu und fügen Sie die von ihm ausgegebene URL ein. FIM One sendet ausschließlich über https an den eigenen Host der Plattform: `open.feishu.cn` oder `open.larksuite.com` für Lark / Feishu, `hooks.slack.com` für Slack und `qyapi.weixin.qq.com` für WeCom. Jede andere URL wird abgelehnt (`channel_webhook_url_invalid`). Die URL ist die Zugangsinformation für diese Gruppe. Daher wird sie im Ruhezustand verschlüsselt und von der API niemals zurückgegeben. Lassen Sie das Feld beim Bearbeiten leer, um sie beizubehalten.
+Füge der Gruppe auf der Plattform einen benutzerdefinierten Bot (eingehender Webhook) hinzu und füge die von ihm bereitgestellte URL ein. FIM One sendet ausschließlich über https an den jeweiligen Host der Plattform: `open.feishu.cn` oder `open.larksuite.com` für Lark / Feishu, `hooks.slack.com` für Slack und `qyapi.weixin.qq.com` für WeCom. Jede andere URL wird abgelehnt (`channel_webhook_url_invalid`). Die URL ist das Zugangstoken für diese Gruppe. Sie wird im Ruhezustand verschlüsselt und niemals von der API zurückgegeben. Lass das Feld beim Bearbeiten leer, damit die URL beibehalten wird.
 
 ### E-Mail-Kanäle
 
-Ein E-Mail-Kanal enthält Empfängeradressen. E-Mails werden über das SMTP-Konto der Instanz (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`) versendet. Daher gelten die Einschränkungen des Betreibers dafür, was Agenten senden dürfen: Die Empfänger müssen `SMTP_ALLOWED_DOMAINS` / `SMTP_ALLOWED_ADDRESSES` erfüllen, oder der Betreiber muss `EMAIL_TOOL_ENABLED=true` setzen. Andernfalls wird die Erstellung des Kanals abgelehnt (`channel_email_not_permitted`), und die Prüfung wird bei jedem Versand erneut durchgeführt.
+Ein E-Mail-Kanal enthält Empfängeradressen. E-Mails werden über das SMTP-Konto der Instanz (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`) versendet. Daher gilt die Konfiguration, die der Betreiber für den E-Mail-Versand durch Agenten zulässt: Die Empfänger müssen `SMTP_ALLOWED_DOMAINS` / `SMTP_ALLOWED_ADDRESSES` entsprechen, oder der Betreiber muss `EMAIL_TOOL_ENABLED=true` festlegen. Andernfalls wird die Erstellung des Kanals abgelehnt (`channel_email_not_permitted`), und die Prüfung wird bei jedem Versand erneut durchgeführt.
 
-## Wie Kanäle mit Hooks interagieren
+## Interaktion von Kanälen mit Hooks
 
-Der Hook `approval_gate` (`feishu_gate` in den zuvor gespeicherten Agent-Einstellungen) ist der primäre Nutzer eines Feishu-Kanals. Wenn ein Agent kurz davor steht, ein mit `requires_confirmation: true` gekennzeichnetes Tool aufzurufen (oder ein beliebiges Tool, wenn der Agent so eingestellt ist, dass er alles bestätigt), und der Genehmigungsmodus des Agents die Anfrage an einen Kanal weiterleitet, führt der Hook folgende Schritte aus:
+Der `approval_gate`-Hook (`feishu_gate` in den zuvor gespeicherten Agent-Einstellungen) ist der primäre Nutzer eines Feishu-Kanals. Wenn ein Agent kurz davor ist, ein Tool aufzurufen, das mit `requires_confirmation: true` gekennzeichnet ist (oder ein beliebiges Tool, wenn der Agent so eingestellt ist, dass er alles bestätigen lässt), und der Genehmigungsmodus des Agents die Anfrage an einen Kanal weiterleitet, führt der Hook folgende Schritte aus:
 
-1. Ermittelt den **Genehmigungskanal** des Agents. Verwendet wird ausschließlich der Kanal, der explizit am Agent gebunden ist; der Hook übernimmt niemals den Benachrichtigungskanal oder einen anderen Kanal in der Organisation. Ist kein Kanal gebunden, zeigt der Modus **Auto** die Genehmigung im Portal-Chat an, während **Nur Kanal** den Aufruf ablehnt.
-2. Erstellt eine interaktive Genehmigungskarte mit dem Namen und den Argumenten des Tools.
+1. Ermittelt den **Genehmigungskanal** des Agents. Verwendet wird ausschließlich der Kanal, der explizit am Agent gebunden ist. Der Hook übernimmt niemals den Benachrichtigungskanal oder einen anderen Kanal der Organisation. Wenn kein Kanal gebunden ist, zeigt der Modus **Auto** die Genehmigung im Portal-Chat an, während **Nur Kanal** den Aufruf ablehnt.
+2. Erstellt eine interaktive Genehmigungskarte mit dem Tool-Namen und den Argumenten.
 3. Postet die Karte im konfigurierten Gruppenchat (`chat_id`).
-4. Unterbricht den Tool-Aufruf, bis ein berechtigter Genehmiger auf **Genehmigen** oder **Ablehnen** tippt. Wer berechtigt ist, wird bei der Erstellung der Anfrage festgelegt (der Genehmigerbereich zu diesem Zeitpunkt). Der Klick muss über den Kanal eingehen, über den die Karte zugestellt wurde, und das Feishu-Konto der klickenden Person muss mit einem FIM One-Konto verknüpft sein.
-5. Setzt den Tool-Aufruf abhängig von der Entscheidung fort (oder bricht ihn ab) und streamt die Entscheidung über SSE zurück.
+4. Hält den Tool-Aufruf an, bis ein berechtigter Genehmigender auf **Genehmigen** oder **Ablehnen** tippt. Wer berechtigt ist, wird beim Erstellen der Anfrage festgelegt (der Genehmigerbereich zu diesem Zeitpunkt). Die Aktion muss über den Kanal eingehen, über den die Karte zugestellt wurde, und das Feishu-Konto der klickenden Person muss mit einem FIM One-Konto verknüpft sein.
+5. Setzt den Tool-Aufruf abhängig von der Entscheidung fort (oder bricht ihn ab) und überträgt die Entscheidung per SSE zurück.
 
-Der Hook wird automatisch an jeden Agent angehängt. Konfiguriere ihn im Abschnitt **Genehmigung** des Agent-Editors: den Modus (**Auto** / **Nur Inline** / **Nur Kanal**), den Genehmigerbereich und den Genehmigungskanal.
+Der Hook wird automatisch an jeden Agent angehängt. Konfigurieren Sie ihn im Agent-Editor im Abschnitt **Genehmigung**: den Modus (**Auto** / **Nur inline** / **Nur Kanal**), den Genehmigerbereich und den Genehmigungskanal.
 
 ## Einen Kanal erstellen
 
-1. Melden Sie sich als **Organisationsinhaber** oder **Administrator** an.
+1. Melden Sie sich als **Organisationsinhaber** oder **Admin** an.
 2. Gehen Sie zu **Organisationseinstellungen → Kanäle → Neuer Kanal**.
-3. Wählen Sie einen Kanaltyp aus, geben Sie die erforderlichen Informationen ein (Feishu-App-Anmeldedaten und einen Zielchat, eine Webhook-URL oder Empfängeradressen) und speichern Sie.
+3. Wählen Sie einen Kanaltyp aus, geben Sie die erforderlichen Informationen ein (Feishu-App-Anmeldedaten und einen Ziel-Chat, eine Webhook-URL oder Empfängeradressen) und speichern Sie.
 4. Öffnen Sie die Details des Kanals und klicken Sie auf **Testnachricht senden**, um zu prüfen, ob die Nachricht zugestellt wird.
 
-Jeder Kanaltyp hat ein eigenes Format für Anmeldedaten und einen eigenen Ablauf für die Ereignisabonnement-Konfiguration – folgen Sie der plattformspezifischen Anleitung für die genauen Schritte:
+Jeder Kanaltyp hat eine eigene Struktur für Anmeldedaten und einen eigenen Ablauf für Ereignisabonnements. Befolgen Sie die plattformspezifische Anleitung für die genauen Schritte:
 
 - [Feishu (Lark)-Einrichtung](./feishu)
 
 ## Sicherheitshinweise
 
 - App-Geheimnisse und Verschlüsselungsschlüssel werden **im Ruhezustand verschlüsselt**. Der dafür verwendete Schlüssel wird aus `CREDENTIAL_ENCRYPTION_KEY` abgeleitet.
-- Der Callback-Endpunkt (`/api/channels/{id}/callback`) **überprüft jede Signatur**, bevor er auf das Ereignis reagiert, und zwar anhand des gespeicherten `encrypt_key`. Ein Push ohne Signatur (der URL-Verifizierungs-Handshake von Feishu) wird nur akzeptiert, wenn sich sein verschlüsselter Umschlag mit dem Encrypt Key des Kanals öffnen lässt und sein Token mit dem Verification Token übereinstimmt, sofern dieser festgelegt ist. Ein unsignierter, unverschlüsselter Body wird abgewiesen.
-- Ein Kartenzugriff zählt nur, wenn das Feishu-Konto der klickenden Person mit einem FIM One-Benutzer verknüpft ist, den der Genehmigungsbereich des Agents zulässt (der Initiator, der Besitzer des Agents oder ein beliebiges Organisationsmitglied). Andere Mitglieder der Gruppe können die Karte sehen, aber keine Entscheidung treffen.
+- Der Callback-Endpunkt (`/api/channels/{id}/callback`) **überprüft jede Signatur** anhand des gespeicherten `encrypt_key`, bevor das Ereignis verarbeitet wird. Ein Push ohne Signatur (der URL-Verifizierungs-Handshake von Feishu) wird nur akzeptiert, wenn sich sein verschlüsselter Umschlag mit dem Encrypt Key des Kanals öffnen lässt und sein Token mit dem Verification Token übereinstimmt, sofern eines festgelegt ist; ein nicht signierter, unverschlüsselter Inhalt wird abgelehnt.
+- Ein Klick auf eine Karte zählt nur, wenn das Feishu-Konto der klickenden Person mit einem FIM One-Benutzer verknüpft ist, den der Genehmigungsbereich des Agents zulässt (der Initiator, der Eigentümer des Agents oder ein beliebiges Mitglied der Organisation). Andere Mitglieder der Gruppe können die Karte sehen, aber nicht darüber entscheiden.
+
+## Plattform-Alert-Webhooks
+
+Kanäle gehören zu einer Organisation. Alerts über die Plattform selbst werden an anderer Stelle verarbeitet: Ein Plattformadministrator fügt Alert-Webhooks unter **Admin → Notifications → Alert Webhooks** hinzu. Jeder Webhook verfügt über einen Namen, eine https-URL, ein optionales Signiergeheimnis, die Alert-Kategorien, die er empfängt, sowie einen Ein-/Ausschalter. Nur im Portal angemeldete Plattformadministratoren können sie auflisten oder ändern; API-Schlüssel werden unabhängig von ihren Berechtigungen abgewiesen. Das Hinzufügen, Ändern, Löschen und Testen eines Webhooks wird im Audit-Log protokolliert, ohne URL oder Geheimnis.
+
+| Kategorie | Wird gesendet, wenn | Höchstens |
+|---|---|---|
+| `quota_exhausted` | Ein Modellaufruf abgelehnt wird, weil das Token-Kontingent des Benutzers aufgebraucht ist | einmal täglich pro Benutzer |
+| `call_failures` | Die letzten 5 aufgezeichneten Aufrufe an einen Connector, Datenbank-Connector oder MCP-Server alle fehlgeschlagen sind | einmal stündlich pro Ressource |
+| `login_locked` | Die Passwortanmeldung eines Kontos nach wiederholter Eingabe falscher Passwörter gesperrt wurde | einmal stündlich pro Konto |
+| `retention_sweep` | Die tägliche Bereinigung der Audit-Aufbewahrung abgeschlossen ist | einmal alle 20 Stunden |
+| `background_task_exited` | Eine Hintergrundschleife des Dienstes (Scheduler, Ausführungsüberwachung, Aufbewahrungsbereinigung und andere) beendet wurde, während der Dienst ausgeführt wurde | einmal stündlich pro Schleife |
+| `mcp_unreachable` | Die Verbindung zu einem MCP-Server `MCP_CONNECT_FAILURE_ALERT_THRESHOLD`-mal in Folge fehlgeschlagen ist (Standardwert: 3) | einmal stündlich pro Server |
+
+Die Zeitfenster sind an die Uhrzeit (UTC) ausgerichtet und werden von jedem Serverprozess gemeinsam verwendet.
+
+WICHTIG: <!--CODE_BLOCK_N--> Platzhalter stellen vorab extrahierte Codeblöcke dar. Jeden Platzhalter exakt so beibehalten. Nicht übersetzen, ändern oder entfernen.
+
+### Anfrageformat
+
+Jede Warnung ist eine `POST`-Anfrage mit einem JSON-Body:
+
+```json
+{
+  "id": "6f0c2b8e-…",
+  "category": "quota_exhausted",
+  "title": "Token quota used up",
+  "occurred_at": "2026-11-17T05:00:00.123456Z",
+  "source": "FIM One",
+  "test": false,
+  "subject": {"type": "user", "id": "<user id>", "name": "<username>"},
+  "details": {"used": 1000000, "cap": 1000000},
+  "dropped_alerts": 0
+}
+```
+
+`subject.type` ist `user`, `connector`, `mcp_server`, `system` oder `background_task`. `details` hängt von der Kategorie ab: `used` und `cap`; `kind`, `consecutive_failures` und `last_status`; `locked_until` und `failed_attempts`; `outcome`, `removed` (Zeilen pro Tabelle) und `failed_tables`; `error` (der Ausnahmetyp oder `null`). `dropped_alerts` gibt an, wie viele Warnungen seit der letzten gesendeten Warnung aufgrund des unten beschriebenen Ratenlimits an diesen Webhook verworfen wurden. Der Body enthält niemals eine E-Mail-Adresse, ein Token, ein Secret, die Argumente eines Aufrufs oder den Fehlertext. **Testwarnung senden** im Zeilenmenü sendet einmalig und ohne Wiederholungen `"category": "test"` mit `"test": true` und zeigt das Ergebnis an.
+
+Header:
+
+| Header | Wert |
+|---|---|
+| `X-FIM-Alert-Id` | Die ID der Warnung; bei jedem Wiederholungsversuch identisch, damit ein Empfänger Duplikate verwerfen kann |
+| `X-FIM-Alert-Category` | Die Kategorie |
+| `X-FIM-Timestamp` | Unix-Zeit in Sekunden für diesen Versuch |
+| `X-FIM-Signature` | `sha256=` gefolgt vom hexadezimalen HMAC-SHA256 von `<X-FIM-Timestamp>.<raw body>`, mit dem Secret des Webhooks als Schlüssel; nicht vorhanden, wenn kein Secret festgelegt ist |
+
+Um eine Anfrage zu überprüfen, berechnen Sie den HMAC über den Zeitstempel, einen Punkt und die Bytefolge des rohen Bodys neu, vergleichen Sie ihn in konstanter Zeit und lehnen Sie Zeitstempel ab, die mehr als einige Minuten alt sind:
+
+```python
+import hashlib, hmac, time
+
+def verify(secret: str, timestamp: str, body: bytes, signature: str) -> bool:
+    if abs(time.time() - int(timestamp)) > 300:
+        return False
+    expected = hmac.new(secret.encode(), timestamp.encode() + b"." + body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(signature, f"sha256={expected}")
+```
+
+### Zustellung
+
+- Die URL muss https verwenden, darf keinen Benutzernamen oder kein Passwort enthalten und darf ausschließlich öffentliche Adressen auflösen. Die Adresse wird bei jeder Verbindung erneut geprüft, und Weiterleitungen werden nicht verfolgt.
+- Jeder Versuch dauert insgesamt höchstens 8 Sekunden – von der Auflösung des Hostnamens bis zum vollständigen Lesen der Antwort. Danach gilt er als fehlgeschlagen. Ein solcher Fehler, ein Netzwerkfehler, ein 429- oder ein 5xx-Status wird nach 2 und 8 Sekunden jeweils zweimal wiederholt. Jede andere Antwort beendet die Zustellung. Ein 2xx-Status gilt als erfolgreich zugestellt. **Testalarm senden** führt einen einzigen Versuch durch und antwortet daher innerhalb von 8 Sekunden.
+- Ein Webhook erhält von jedem Serverprozess höchstens 30 Alerts pro Kalenderminute. Weitere Alerts in dieser Minute werden verworfen; der nächste gesendete Alert enthält ihre Anzahl in `dropped_alerts`.
+- Für Alerts werden gleichzeitig höchstens 4 Hostnamen aufgelöst – außerhalb des Thread-Pools, den der restliche Dienst verwendet. Ein langsamer DNS-Server verzögert daher Alerts, nicht Anmeldungen oder andere Anfragen.
+- Die Zustellung läuft im Hintergrund: Die Anfrage oder der Job, durch den der Alert ausgelöst wurde, wartet nicht darauf. Das Ergebnis jeder Zustellung wird in der Zeile des Webhooks angezeigt und im Audit-Log als **Alert zustellen** erfasst – einschließlich Kategorie, Anzahl der Versuche und Antwortstatus.
+- Eine fehlgeschlagene Zustellung wird mit einem Fehlercode erfasst: `timed_out`, `address_not_allowed`, `invalid_address`, `connection_failed`, `http_status` (mit dem Status), `redirect_not_followed` oder `unexpected_error`. Die Zeile des Webhooks zeigt den Fehler in Worten an, und **Testalarm senden** antwortet mit `{"ok", "status_code", "error_code"}`.
+- Die URL und das Secret werden mit `CREDENTIAL_ENCRYPTION_KEY` verschlüsselt gespeichert und nach dem Speichern nicht erneut angezeigt. In der Liste werden nur das Schema und der Host angezeigt.

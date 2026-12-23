@@ -395,7 +395,7 @@ class FeishuChannel(BaseChannel):
 
     def parse_decision(self, body: dict[str, Any]) -> CarrierDecision | None:
         """The Approve / Reject click a callback body carries, if it is one."""
-        action_value, open_id = _card_action(body)
+        action_value, open_id, union_id = _card_action(body)
         if action_value is None:
             return None
 
@@ -412,6 +412,7 @@ class FeishuChannel(BaseChannel):
             confirmation_id=str(confirmation_id) if confirmation_id else None,
             decision=decision,
             actor=open_id,
+            actor_alt=union_id,
         )
 
     async def send_completion(
@@ -628,15 +629,20 @@ class FeishuChannel(BaseChannel):
         }
 
 
-def _card_action(body: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
-    """The button payload and the clicker's ``open_id`` of a card-action callback.
+def _card_action(
+    body: dict[str, Any],
+) -> tuple[dict[str, Any] | None, str | None, str | None]:
+    """The button payload and the clicker's ``open_id`` and ``union_id``.
 
     Either the new schema ("schema=2.0", nested under ``event.action``) or
     the legacy one (flat ``action.value``). The payload is ``None`` when the
-    body is not a card action.
+    body is not a card action. The ``open_id`` belongs to the application
+    that received the click; the ``union_id`` is the same for every
+    application of one developer, and is ``None`` when the callback has none.
     """
     action_value: dict[str, Any] | None = None
     open_id: str | None = None
+    union_id: str | None = None
 
     # Legacy schema.
     if isinstance(body.get("action"), dict):
@@ -652,6 +658,7 @@ def _card_action(body: dict[str, Any]) -> tuple[dict[str, Any] | None, str | Non
             except json.JSONDecodeError:
                 pass
         open_id = body.get("open_id") or body.get("operator_id")
+        union_id = body.get("union_id") or None
 
     # New schema (event.action.value).
     event_obj = body.get("event") if isinstance(body.get("event"), dict) else None
@@ -664,8 +671,13 @@ def _card_action(body: dict[str, Any]) -> tuple[dict[str, Any] | None, str | Non
         operator = event_obj.get("operator")
         if isinstance(operator, dict):
             open_id = operator.get("open_id") or operator.get("union_id")
+            union_id = operator.get("union_id") or None
 
-    return action_value, open_id
+    return (
+        action_value,
+        open_id,
+        union_id if isinstance(union_id, str) and union_id else None,
+    )
 
 
 def build_confirmation_card(

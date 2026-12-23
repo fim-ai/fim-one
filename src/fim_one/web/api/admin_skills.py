@@ -11,13 +11,12 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.db import get_session
+from fim_one.db.models import Agent, Skill, User
+from fim_one.web.api.admin_utils import write_audit
 from fim_one.web.auth import get_current_admin
 from fim_one.web.exceptions import AppError
-from fim_one.db.models import Agent, Skill, User
 from fim_one.web.schemas.common import PaginatedResponse
 from fim_one.web.schemas.workflow import BatchOperationResponse
-
-from fim_one.web.api.admin_utils import write_audit
 from fim_one.web.services.feature_flags import require_skills_enabled
 
 logger = logging.getLogger(__name__)
@@ -42,6 +41,9 @@ class AdminSkillInfo(BaseModel):
     description: str | None = None
     visibility: str = "personal"
     is_active: bool = True
+    # The platform switch: off, nobody can use the skill (see
+    # fim_one.core.skills.runtime).
+    platform_enabled: bool = True
     status: str = "draft"
     user_id: str | None = None
     username: str | None = None
@@ -59,6 +61,10 @@ class AdminSkillDetail(AdminSkillInfo):
 
 class SkillToggleRequest(BaseModel):
     is_active: bool
+
+
+class SkillPlatformRequest(BaseModel):
+    enabled: bool
 
 
 class BatchSkillDeleteRequest(BaseModel):
@@ -144,6 +150,7 @@ async def list_all_skills(
                 description=skill.description,
                 visibility=skill.visibility,
                 is_active=skill.is_active,
+                platform_enabled=bool(skill.platform_enabled),
                 status=skill.status,
                 user_id=skill.user_id,
                 username=user.username if user else None,
@@ -189,6 +196,7 @@ async def admin_get_skill(
         script_type=skill.script_type,
         visibility=skill.visibility,
         is_active=skill.is_active,
+        platform_enabled=bool(skill.platform_enabled),
         status=skill.status,
         org_id=skill.org_id,
         user_id=skill.user_id,
@@ -236,6 +244,48 @@ async def toggle_skill_active(
         description=skill.description,
         visibility=skill.visibility,
         is_active=skill.is_active,
+        status=skill.status,
+        user_id=skill.user_id,
+        username=user.username if user else None,
+        email=user.email if user else None,
+        agent_count=0,
+        created_at=skill.created_at.isoformat() if skill.created_at else "",
+    )
+
+
+@router.patch("/skills/{skill_id}/platform")
+async def set_skill_platform_enabled(
+    skill_id: str,
+    body: SkillPlatformRequest,
+    current_user: User = Depends(get_current_admin),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> AdminSkillInfo:
+    """The platform switch of a skill: off, nobody can use it; the owner cannot turn it back on."""
+    row = (
+        await db.execute(
+            select(Skill, User).outerjoin(User, Skill.user_id == User.id).where(Skill.id == skill_id)
+        )
+    ).one_or_none()
+    if row is None:
+        raise AppError("skill_not_found", status_code=404)
+    skill, user = row
+    skill.platform_enabled = body.enabled
+    await db.commit()
+    await write_audit(
+        db,
+        current_user,
+        "skill.platform_enable" if body.enabled else "skill.platform_disable",
+        target_type="skill",
+        target_id=skill_id,
+        target_label=skill.name,
+    )
+    return AdminSkillInfo(
+        id=skill.id,
+        name=skill.name,
+        description=skill.description,
+        visibility=skill.visibility,
+        is_active=skill.is_active,
+        platform_enabled=bool(skill.platform_enabled),
         status=skill.status,
         user_id=skill.user_id,
         username=user.username if user else None,

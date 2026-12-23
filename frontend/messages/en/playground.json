@@ -23,6 +23,8 @@
   "searchAgents": "Search agents...",
   "noAgentFound": "No agent found.",
   "uploadFiles": "Upload files",
+  "keepRunning": "Keep running when I leave",
+  "keepRunningHint": "The task goes on after you close the page or lose the connection. Come back to the conversation to see its progress; stop it with the stop button.",
   "dropFilesHere": "Drop files here to upload",
   "unsupportedFileType": "{name}: unsupported file type",
   "fileTooLarge": "{name}: exceeds {limit}MB limit",

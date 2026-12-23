@@ -53,5 +53,39 @@ class SkillResponse(BaseModel):
     review_note: str | None = None
     source: str | None = None
     resource_refs: list[dict[str, Any]] | None = None
+    # Attached files of a package skill (owner only); ``None`` for a
+    # single-file skill.
+    files: list[dict[str, Any]] | None = None
+    canary_version: int | None = None
+    canary_percent: int = 0
+    platform_enabled: bool = True
     created_at: str
     updated_at: str | None
+
+
+class SkillRolloutRequest(BaseModel):
+    """Give version ``canary_version`` to ``canary_percent`` % of users; 0 or ``None`` ends it."""
+
+    canary_version: int | None = None
+    canary_percent: int = Field(default=0, ge=0, le=100)
+
+
+class SkillVersionSummary(BaseModel):
+    id: str
+    version_number: int
+    source: str
+    restored_from: int | None = None
+    changed_fields: list[str] = []
+    file_count: int = 0
+    created_at: str
+
+
+class SkillVersionDiff(BaseModel):
+    field: str
+    version: Any = None
+    current: Any = None
+
+
+class SkillVersionDetail(SkillVersionSummary):
+    snapshot: dict[str, Any]
+    diff: list[SkillVersionDiff] = []

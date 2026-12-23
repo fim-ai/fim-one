@@ -33,7 +33,14 @@ from fim_one.core.audit.retention import (
     retention_from_env,
 )
 from fim_one.db.base import Base
-from fim_one.db.models import AuditLog, ConnectorCallLog, LoginHistory, User
+from fim_one.db.models import (
+    AuditLog,
+    ConnectorCallLog,
+    KBRetrievalEvent,
+    KnowledgeBase,
+    LoginHistory,
+    User,
+)
 from fim_one.db.models.channel import ConfirmationRequest
 from fim_one.db.models.review_log import ReviewLog
 from fim_one.db.models.usage_ledger import UsageLedger
@@ -127,6 +134,28 @@ def _call(days: float) -> ConnectorCallLog:
     )  # fmt: skip
 
 
+def _search(kb_id: str, days: float) -> KBRetrievalEvent:
+    return KBRetrievalEvent(
+        id=str(uuid.uuid4()), kb_id=kb_id, entry="kb_test", query="parking", result_count=0,
+        zero_hit=True, created_at=_ago(days),
+    )  # fmt: skip
+
+
+async def _kb(factory: Factory) -> str:
+    """A knowledge base (and its owner) for search records to belong to."""
+    owner = User(
+        id=str(uuid.uuid4()), username=f"u_{uuid.uuid4().hex[:8]}",
+        email=f"{uuid.uuid4().hex[:8]}@example.test", password_hash="x",
+    )  # fmt: skip
+    async with factory() as db:
+        db.add(owner)
+        await db.flush()
+        kb = KnowledgeBase(id=str(uuid.uuid4()), user_id=owner.id, name="Handbook")
+        db.add(kb)
+        await db.commit()
+        return kb.id
+
+
 def _request(days: float, status: str = "approved") -> ConfirmationRequest:
     return ConfirmationRequest(
         id=str(uuid.uuid4()), mode="inline", kind="confirmation", status=status,
@@ -201,7 +230,7 @@ class TestASweep:
 
         assert counts == {
             "audit_logs": 1, "login_history": 1, "review_log": 1, "connector_call_logs": 1,
-            "confirmation_payloads": 0,
+            "confirmation_payloads": 0, "kb_retrieval_events": 0, "chat_turn_runs": 0,
         }  # fmt: skip
         async with factory() as db:
             for gone in (old_event, old_login, old_review, old_call):
@@ -221,7 +250,8 @@ class TestASweep:
         assert record.actor_id is None and record.ip_address is None
         assert record.detail == (
             "removed: audit_logs=2, login_history=0, review_log=0, connector_call_logs=1, "
-            "confirmation_payloads=0; kept: audit 365 days, calls 180 days"
+            "confirmation_payloads=0, kb_retrieval_events=0, chat_turn_runs=0; "
+            "kept: audit 365 days, calls 180 days, searches 90 days, chat turn records 30 days"
         )
 
     async def test_a_sweep_with_nothing_to_remove_still_says_it_ran(self, factory: Factory) -> None:
@@ -248,16 +278,60 @@ class TestASweep:
         assert counts["connector_call_logs"] == 1
         assert await _count(factory, LoginHistory) == 1 and await _count(factory, ReviewLog) == 1
 
-    async def test_both_zero_and_nothing_runs_and_nothing_is_recorded(
+    async def test_both_zero_keeps_every_audit_record_and_still_sweeps_search_records(
         self, factory: Factory
     ) -> None:
         await _add(factory, _event(5000), _call(5000))
+        kb_id = await _kb(factory)
+        await _add(factory, _search(kb_id, 91), _search(kb_id, 89))
         sweeper = AuditRetentionSweeper(Retention(audit_days=0, call_log_days=0))
 
-        assert await sweeper.sweep(now=NOW) is None
-        await asyncio.wait_for(sweeper.run_loop(), timeout=1)  # returns at once
+        counts = await sweeper.sweep(now=NOW)
 
-        assert await _count(factory, AuditLog) == 1 and await _count(factory, ConnectorCallLog) == 1
+        assert counts is not None and counts["kb_retrieval_events"] == 1
+        assert sum(counts.values()) == 1
+        assert await _count(factory, ConnectorCallLog) == 1
+        assert await _count(factory, AuditLog, AuditLog.action == "settings.update") == 1
+        assert await _count(factory, KBRetrievalEvent) == 1
+        (record,) = await _sweeps(factory)
+        assert record.detail is not None and record.detail.endswith(
+            "kept: audit unlimited days, calls unlimited days, searches 90 days, "
+            "chat turn records 30 days"
+        )
+
+
+class TestKnowledgeBaseSearchRecords:
+    async def test_rows_older_than_ninety_days_go_and_younger_ones_stay(
+        self, factory: Factory
+    ) -> None:
+        kb_id = await _kb(factory)
+        old, young = _search(kb_id, 90.5), _search(kb_id, 89.5)
+        await _add(factory, old, young)
+
+        counts = await AuditRetentionSweeper(Retention()).sweep(now=NOW)
+
+        assert counts is not None and counts["kb_retrieval_events"] == 1
+        async with factory() as db:
+            assert await db.get(KBRetrievalEvent, old.id) is None
+            assert await db.get(KBRetrievalEvent, young.id) is not None
+            assert await db.get(KnowledgeBase, kb_id) is not None
+        (record,) = await _sweeps(factory)
+        assert record.detail is not None and "kb_retrieval_events=1" in record.detail
+
+    async def test_they_go_in_batches(self, factory: Factory) -> None:
+        kb_id = await _kb(factory)
+        await _add(factory, *[_search(kb_id, 200) for _ in range(7)], _search(kb_id, 1))
+
+        counts = await AuditRetentionSweeper(Retention(), batch_size=3).sweep(now=NOW)
+
+        assert counts is not None and counts["kb_retrieval_events"] == 7
+        assert await _count(factory, KBRetrievalEvent) == 1
+
+    def test_the_period_is_the_statistics_window(self) -> None:
+        from fim_one.core.audit.retention import KB_SEARCH_RETENTION_DAYS
+        from fim_one.rag.retrieval_log import MAX_WINDOW_DAYS
+
+        assert KB_SEARCH_RETENTION_DAYS == MAX_WINDOW_DAYS == 90
 
     async def test_a_period_below_the_floor_removes_nothing_younger_than_180_days(
         self, factory: Factory

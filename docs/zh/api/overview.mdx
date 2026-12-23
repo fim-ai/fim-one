@@ -31,7 +31,7 @@ curl -H "Authorization: Bearer fim_your_api_key_here" \
 
 ### 使用 JWT Token
 
-SSE 流式端点（`/api/react`、`/api/dag` 和 `/api/auto`）从请求正文中读取 token，而不是从 `Authorization` 标头中读取。该值可以是 JWT 访问令牌或 API 密钥：
+SSE 流式端点（`/api/react`、`/api/dag` 和 `/api/auto`）从请求体（`token`）中读取令牌；如果请求体中没有令牌，则从 `Authorization: Bearer` 请求头中读取。该值可以是 JWT 访问令牌或 API 密钥：
 
 ```json
 {
@@ -40,7 +40,7 @@ SSE 流式端点（`/api/react`、`/api/dag` 和 `/api/auto`）从请求正文�
 }
 ```
 
-有关详细设置说明，请参阅[身份验证](/api/authentication)。
+请参阅[身份验证](/api/authentication)了解详细的设置说明。
 
 ## 响应格式
 
@@ -61,7 +61,7 @@ SSE 流式端点（`/api/react`、`/api/dag` 和 `/api/auto`）从请求正文�
 
 ### 错误响应
 
-错误响应包含便于人类阅读的 `detail`、机器可读的 `error_code`（对于少数通用错误为 `null`），以及包含消息所需值的 `error_args`：
+错误响应包含面向人类的 `detail`、面向机器的 `error_code`（少数通用错误为 `null`），以及包含消息所需值的 `error_args`：
 
 ```json
 {
@@ -94,20 +94,20 @@ SSE 流式端点（`/api/react`、`/api/dag` 和 `/api/auto`）从请求正文�
 
 | 事件类型 | 描述 |
 |-----------|-------------|
-| `step` | ReAct 推理步骤（工具调用、思考）。对于支持扩展思考的模型（Claude、o-series、DeepSeek-R1），在工具决策阶段会包含实时的 `thinking_delta` 内容 |
+| `step` | ReAct 推理步骤（工具调用、思考）。对于支持扩展思考的模型（Claude、o-series、DeepSeek-R1），在工具决策阶段包含实时的 `thinking_delta` 内容 |
 | `step_title` | ReAct 迭代的简短生成标签（`iteration`、`title`） |
-| `step_progress` | DAG 步骤进度（started/iteration/completed）。当底层智能体流式传输推理 token 时，可能会包含 `thinking_delta` 内容 |
-| `phase` | 管道阶段转换（selecting_tools/planning/executing/analyzing） |
+| `step_progress` | DAG 步骤进度（已开始/迭代中/已完成）。当底层智能体流式传输推理 token 时，可能包含 `thinking_delta` 内容 |
+| `phase` | 流水线阶段转换（选择工具/规划/执行/分析） |
 | `compact` | 已执行上下文压缩 |
-| `answer` | 流式传输的回答文本（start/delta/done） |
-| `error` | 结构化终止事件，在月度 token 配额于回答过程中耗尽（`code: "QUOTA_EXCEEDED"`）或运行失败时发送。其后会发送 `end` |
-| `guardrail_tripwired` | 内容防护机制阻止了此次交互（`kind`、`guardrail_name`、`reason`） |
-| `done` | 最终结果载荷 |
-| `post_processing` | `done` 与 `end` 之间的标记，表示正在生成后续建议 |
+| `answer` | 流式传输的答案文本（开始/增量/完成） |
+| `error` | 结构化终止事件，当月度 token 配额在答案生成过程中耗尽（`code: "QUOTA_EXCEEDED"`）或运行失败时发送。随后发送 `end` |
+| `guardrail_tripwired` | 内容安全护栏阻止了本轮请求（`kind`、`guardrail_name`、`reason`） |
+| `done` | 最终结果负载 |
+| `post_processing` | 在生成后续建议期间，位于 `done` 和 `end` 之间的标记 |
 | `suggestions` | 建议的后续问题（`{"items": [...]}`） |
-| `end` | 流终止事件（始终是最后一个） |
+| `end` | 流终止事件（始终为最后一个） |
 
-对话标题会在 `end` 之后于后台生成；请从 `GET /api/conversations/{id}` 中读取。
+对话标题会在 `end` 之后于后台生成；请从 `GET /api/conversations/{id}` 读取该标题。
 
 ### SSE 流示例
 
@@ -131,9 +131,9 @@ event: end
 data: {}
 ```
 
-### 基于游标的恢复
+### 基于 Cursor 的恢复
 
-每个持久化的 SSE 事件都会以 `{"cursor": <int>, "data": {...}}` 的形式发送；在一次智能体响应过程中，游标单调递增。客户端应跟踪已接收的最大游标。当连接在响应过程中断开时（网络错误、代理超时或服务器重启），客户端可以重新订阅，而无需重新运行智能体：
+每个持久化的 SSE 事件都会以 `{"cursor": <int>, "data": {...}}` 的形式发送；在一次智能体响应中，Cursor 单调递增。客户端应跟踪已接收的最高 Cursor。当连接在响应过程中断开时（网络错误、代理超时或服务器重启），客户端可以重新订阅，而无需重新运行智能体：
 
 ```http
 POST /api/chat/resume
@@ -146,26 +146,113 @@ Authorization: Bearer <jwt>
 }
 ```
 
-响应是一个 SSE 流，会重放 `cursor > 42` 的缓存事件，并以终止性的 `event: resume_done` 帧结束。传入 `cursor: -1` 可请求从头开始完整重放。
+响应是一个 SSE 流，会重放 `cursor > 42` 的缓存事件，并以终止性的 `event: resume_done` 帧结束。传递 `cursor: -1` 可请求从头开始完整重放。
 
 错误响应：
-- `404 conversation_not_found` —— 会话 ID 无效，或不属于经过身份验证的用户
-- `404 no_recent_assistant_message` —— 会话没有可供恢复的持久化智能体响应轮次（例如，全新会话中尚未有任何用户消息）
-- `400 invalid_cursor` —— 游标不是非负整数或 `-1`
+- `404 conversation_not_found` —— 对话 ID 无效，或不属于经过身份验证的用户
+- `404 no_recent_assistant_message` —— 对话中没有可恢复的持久化助手响应轮次（例如，没有任何用户消息的新对话）
+- `400 invalid_cursor` —— Cursor 不是非负整数或 `-1`
 
-演练场中的参考前端实现（`useSseResume` 钩子）会使用指数退避自动重试网络断开（300ms → 1s → 3s，最多尝试 3 次），并区分用户主动中止和网络错误，以避免意外重连。有关完整模式，请参阅 `playground-page.tsx` 集成。
+### 持续运行的回合
+
+在 `/api/react`、`/api/dag` 或 `/api/auto` 请求体中以 `"keep_running": true` 启动的回合（必须包含 `conversation_id`；否则请求会被以 `422` 拒绝）会在客户端断开连接后继续运行：其消息和事件照常存储。不设置该参数时，断开连接会像以前一样取消回合。每个带有对话的回合都会在响应标头 `X-Turn-Id` 中携带其 ID，持续运行的回合在其对话中是独占的：运行期间，另一个回合会被以 `409 turn_already_running` 拒绝；如果对话中已有另一个回合在运行，它自身也会被拒绝。每个用户最多可同时运行 5 个回合（`CHAT_MAX_BACKGROUND_TURNS_PER_USER`）；再启动一个会被以 `429 too_many_background_turns` 拒绝。
+
+- `GET /api/conversations/{id}/active-turn` 返回 `{"running": bool, "turn": {...}}`，其中包含正在运行的回合的 `turn_id`、`mode` 和 `keep_running`。当对话中有两个与客户端关联的回合在运行时，它会返回最后启动的那个。
+- `POST /api/chat/resume` 携带 `"turn_id"`（或者在对话有正在运行的回合时不携带该字段）会跟踪该回合：先返回该回合在 `cursor` 之后产生的帧、一个 `event: resume_caught_up` 帧（`{"turn_id", "replayed", "live"}`），然后返回它接下来产生的帧；回合完成或失败时返回 `event: end`，并返回带有最终 `status`（`completed`、`failed`、`cancelled` 或 `interrupted`）的 `event: resume_done`。如果回合由另一服务器进程运行，则会等待其结束后再发送结果（`live: false`）。如果该回合不属于此对话，则返回 `404 turn_not_found`。
+- `POST /api/chat/stop` 携带 `{"conversation_id", "turn_id"?}` 会停止指定回合；不携带 `turn_id` 时，则停止该对话中的所有正在运行的回合，无论它们由哪个服务器进程运行，并返回 `{"stopped": true, "turn_ids": [...]}`。每个被停止的回合都会以 `cancelled` 结束，其事件日志会以 `turn.ended` 结束，原因是 `cancelled`，同时写入一条 `chat.turn_cancelled` 审计记录。在停止请求到达前已经完成的回合会保留自身的结束状态，且不会列出。如果没有停止任何回合，则返回 `404 no_active_execution`。
+
+每个回合恰好有一个 `turn.ended`，由关闭其记录的进程写入；其记录、日志和审计记录对回合的结束方式保持一致。平台也可能自行结束回合，并将其标记为 `interrupted`，同时记录 `closed_because`（以及一条 `chat.turn_closed` 审计记录）：当服务器进程停止但未关闭回合时，原因为 `process_lost`（由下一次清理发现，最多几分钟后，即 `CHAT_TURN_STALE_SECONDS`）；服务器关闭时原因为 `server_stopped`；用户被停用时原因为 `user_disabled`；智能体被停用、取消发布或取消订阅时原因为 `agent_unavailable`；持续运行的回合超过 `CHAT_BACKGROUND_TURN_MAX_SECONDS`（从启动时算起，默认 60 分钟），或者与客户端关联的回合在客户端保持连接但不读取任何内容的情况下等待超过 `CHAT_TURN_UNREAD_MAX_SECONDS`（默认 5 分钟）时，原因为 `time_limit`；持续读取的客户端所关联的回合没有时间限制。服务器关闭时（在该镜像中，entrypoint 会将容器的停止信号传递给 API 和 Web 服务器），会先等待 5 秒以结束打开的流，然后停止其回合。由另一服务器进程关闭的回合，运行该回合的进程可能会在得知关闭之前记录少量事件，因此这些事件可能出现在其 `turn.ended` 之后：`GET /api/conversations/{id}/events` 会排除回合在其 `turn.ended` 之后产生的事件（但 `next_after_seq` 仍会越过这些事件），其他日志读取者也应如此处理。以这种方式结束的回合不会继续运行：请重新发送消息。对于持续运行的回合，如果客户端落后超过 2,000 帧，其流会被结束；客户端应通过 `/chat/resume` 再次跟踪该回合。回合结束 30 天后会删除回合记录。
+
+参考前端实现（演练场中的 `useSseResume` 钩子）会以指数退避自动重试网络断开（300 毫秒 → 1 秒 → 3 秒，最多 3 次），并区分用户主动中止和网络错误，以避免意外重新连接。完整模式请参阅 `playground-page.tsx` 集成。
 
 <Note>
-恢复是无状态的——它会从智能体消息存储的 `sse_events` 数组中重放事件。如果智能体响应轮次在任何智能体消息持久化之前就被中断（例如，在 `done` 之前发生崩溃），则下一轮会通过 `DbMemory._repair_dangling_tool_calls` 自动修复悬空的 `tool_use` 块。合成的 `tool_result` 行会以 `metadata_.synthetic=true` 和 `metadata_.reason="interrupted"` 持久化，以供审计。
+恢复是无状态的——它会从助手消息中存储的 `sse_events` 数组进行重放。如果智能体的回合在任何助手消息持久化之前就被中断（例如在 `done` 之前发生崩溃），则下一回合会由 `DbMemory._repair_dangling_tool_calls` 自动修复悬空的 `tool_use` 块。合成的 `tool_result` 行会以 `metadata_.synthetic=true` 和 `metadata_.reason="interrupted"` 持久化，以便审计。
 </Note>
+
+## 已发布的智能体和工作流
+
+门户中所有可供你使用的智能体和工作流——包括你自己的、与你的组织或部门共享的，以及你订阅的，并且已发布且已启用的——都可以通过稳定的端点调用。调用将以 API 密钥所有者的身份运行：使用其配额、其使用记录（条目为 `api`），并遵循与门户聊天相同的并发限制。具有作用域的密钥需要 `agents:invoke`。智能体的设置页面会在**访问权限**下显示这些调用，工作流则会在其工具栏菜单中的**API 和 MCP 访问权限**下显示。
+
+| 端点 | 功能 |
+|----------|--------------|
+| `POST /api/v1/agents/{id}/invoke` | 运行一个轮次，并返回 `{"run_id", "conversation_id", "status", "answer", "error_code", "usage"}` |
+| `POST /api/v1/agents/{id}/invoke/stream` | 以服务器发送事件的形式运行相同的轮次（聊天流中的事件；包含 `X-Turn-Id`、`X-Conversation-Id` 标头） |
+| `POST /api/v1/agents/{id}/invoke/async` | 接受该轮次并返回 `202` 以及 `{"run_id", "status": "running", "conversation_id", "status_url"}`；该轮次会在连接之外运行 |
+| `POST /api/v1/workflows/{id}/invoke` (`/stream`, `/async`)` | 对工作流执行相同操作，其 Start 步骤使用 `{"inputs": {...}}`；同步响应包含 `outputs`。同步调用与其连接绑定：客户端断开连接后会取消运行（不会启动后续步骤；正在执行的步骤会运行至结束，与其并行运行的步骤会在其中第一个结束后停止）。流式或异步运行会在没有客户端连接的情况下继续执行 |
+| `GET /api/v1/runs/{run_id}` | 获取你的某个运行：`status`（`running`、`completed`、`failed`、`cancelled`、`interrupted`；工作流在审批步骤处等待时为 `waiting`）、完成后返回的 `answer` 或 `outputs`、`started_at`、`ended_at` |
+| `POST /api/v1/runs/{run_id}/cancel` | 停止正在运行的任务；结束后会返回 `409 run_already_finished` |
+
+智能体请求体为 `{"input": "...", "conversation_id": "..."}`；不提供 `conversation_id` 时，每次调用都会为该智能体启动新的对话，你也可以在门户中看到这些对话。同步或流式调用与其连接绑定：客户端断开连接后调用会停止，因此客户端超时并再次发送调用时，不会留下仍在运行的早先轮次。智能体调用有以下两项限制：用户最多可以同时运行 10 个调用（`PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER`；超出一个时会在启动对话或请求模型之前拒绝，并返回 `429 too_many_concurrent_invokes` 以及 `Retry-After` 标头）；同步智能体调用在 600 秒后停止（`PUBLISHED_INVOKE_MAX_SECONDS`），并返回 `interrupted` 和 `time_limit`。异步轮次会计入用户最多可运行的 5 个后台轮次（`429 too_many_background_turns`），并在 `CHAT_BACKGROUND_TURN_MAX_SECONDS` 后停止。
+
+工作流调用无论是同步、流式还是异步，都是与门户中启动的工作流相同的工作流运行，因此遵循该运行自身的限制：用户最多可以同时执行 3 个运行，并且每分钟最多启动 10 个运行，按每个服务器进程分别计数（超出一个时会返回 `429 workflow_rate_limited`）；每个步骤都有自己的超时限制；运行执行 10 分钟后会以 `failed` 结束，并返回 `workflow_run_timed_out`（在审批步骤处等待的时间不计入其中；同步调用会在运行到达该步骤后立即返回 `waiting`）。已停用的工作流会被拒绝，并返回 `403 workflow_inactive`。失败会携带稳定的 `error_code`，不会携带步骤的错误文本。
+
+```bash
+# Run and wait
+curl -X POST https://your-domain.com/api/v1/agents/AGENT_ID/invoke \
+  -H "Authorization: Bearer $FIM_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"input": "Summarize yesterday'"'"'s tickets"}'
+
+# Submit, then poll
+curl -X POST https://your-domain.com/api/v1/agents/AGENT_ID/invoke/async \
+  -H "Authorization: Bearer $FIM_API_KEY" -H "Content-Type: application/json" \
+  -d '{"input": "Prepare the weekly report"}'
+curl https://your-domain.com/api/v1/runs/RUN_ID -H "Authorization: Bearer $FIM_API_KEY"
+```
+
+OpenAPI（节选；完整架构位于 API 参考中）：
+
+```yaml
+/api/v1/agents/{agent_id}/invoke:
+  post:
+    security: [{BearerAuth: []}]
+    requestBody:
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [input]
+            properties:
+              input: {type: string, maxLength: 100000}
+              conversation_id: {type: string, nullable: true}
+    responses:
+      "200":
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                run_id: {type: string}
+                conversation_id: {type: string}
+                status: {type: string}
+                answer: {type: string, nullable: true}
+                error_code: {type: string, nullable: true}
+```
+
+### MCP 端点
+
+`/api/mcp` 是一个 MCP 服务器（Streamable HTTP、无状态 JSON 响应，协议版本为 `2025-06-18`，同时响应 `2025-03-26` 和 `2024-11-05`），其提供的工具是其中提供的智能体和工作流：其所有者在访问对话框中开启 **作为 MCP 工具提供**（使用 `PUT /api/publishing/agents/{id}` 或 `PUT /api/publishing/workflows/{id}`，并传入 `{"mcp_enabled": true}`）。调用方只能看到其可以使用的工具。智能体工具接收 `input`，并返回智能体的回复（每次调用都会开启新的对话）；工作流工具接收其 Start 步骤的输入（`input_schema`），并以 JSON 格式返回其输出。它实现了 `initialize`、`ping`、`tools/list` 和 `tools/call`；`GET` 和 `DELETE` 会返回 `405`。使用 `Authorization: Bearer <API key>` 进行身份验证；使用情况会以 `mcp` 条目记录。
+
+```json
+{"mcpServers": {"fim-one": {"type": "http", "url": "https://your-domain.com/api/mcp",
+  "headers": {"Authorization": "Bearer fim_..."}}}}
+```
+
+### 任务中心
+
+**任务**页面会列出由定时计划、触发键、已发布的 API、手动操作或批量操作启动的工作流运行记录，以及仍在运行中或通过 API 或 MCP 发起的聊天轮次，并显示其状态和时间。运行中的任务可以停止；已结束的任务可以重试，重试会再次提交该任务（使用相同的输入，或在同一对话中将相同消息作为后台轮次提交）。`GET /api/tasks?group=scheduled|webhook|async`、`POST /api/tasks/{id}/stop` 和 `POST /api/tasks/{id}/retry`（已登录会话）。
+
+### 审核 Webhook
+
+组织的审批人可以将需要审核的发布请求发送到外部审批系统（设置 → 组织 → 审核 Webhook）。每个请求都会以 POST 方式发送，并使用 HMAC-SHA256 签名（签名内容为 `X-FIM-Timestamp`、`X-FIM-Signature` 以及 `"<timestamp>." + body`），同时包含 `delivery_id`；系统会在回调地址上以 `{"delivery_id", "resource_type", "resource_id", "decision": "approve" | "reject", "note", "reviewer"}` 作为响应，并以相同方式签名。对于某个资源，仅会响应其最新请求一次，而且仅当创建签名密钥的审批人仍可管理审核时才会响应；仅更改地址会保留密钥及其创建者，因此审批人发生变化时请创建新密钥。设置 Webhook 时已经处于等待审核状态的资源不会发送出去：请在门户中审核这些资源。
 
 ## 业务引用
 
-嵌入 FIM One 的系统可以使用业务对象的 ID（例如合同编号或工单 ID）标记每个相关会话，之后重新打开该对象对应的最新会话。
+嵌入 FIM One 的系统可以为每个对话标记其所关联业务对象的 id，例如合同编号或工单 id，之后还可以重新打开该对象对应的最新对话。
 
-- `business_ref` 是可选文本。系统会先将其规范化为 Unicode NFC，然后去除两端空白；空值表示没有引用。规范化后超过 200 个字符，或包含控制字符（C0 或 C1）、零宽字符或其他格式字符，或包含行分隔符 U+2028 和段落分隔符 U+2029 的值会被拒绝，并返回 `422`（对于查询参数，则返回 `invalid_business_ref`）。除此之外，该值会按原样存储：它不具有唯一性，不会被解析，也绝不会传递给模型。
-- 筛选和查找会在经过相同 NFC 规范化后进行精确且区分大小写的匹配：`HT-1` 无法查找到 `ht-1`，而以分解形式发送的引用可以查找到以组合形式存储的引用。
-- 引用归会话的所有者所有。筛选和查找始终只考虑调用者自己的会话，管理员列表和导出中不会显示该引用。管理员的完整备份（`GET /api/admin/export/full-backup`）会排除该引用，因此从该备份重建的任何数据都不包含引用。所有者的数据导出（`GET /api/auth/me/export`）会包含该引用。
+- `business_ref` 是可选文本。系统会先将其规范化为 Unicode NFC，然后去除首尾空白；空值表示没有引用。规范化后长度超过 200 个字符，或包含控制字符（C0 或 C1）、零宽字符或其他格式字符，或行分隔符 U+2028 和段落分隔符 U+2029 的值，将被拒绝并返回 `422`（查询参数使用 `invalid_business_ref`）。除此之外，值会按原样存储：不会强制唯一，不会进行解释，也绝不会传递给模型。
+- 过滤和查找会在经过相同 NFC 规范化后进行精确且区分大小写的匹配：`HT-1` 不会找到 `ht-1`，而以分解形式发送的引用可以找到以组合形式存储的引用。
+- 引用属于对话的所有者。过滤和查找始终只考虑调用者自己的对话，管理员列表和导出中不会显示该引用。管理员的完整备份（`GET /api/admin/export/full-backup`）会排除该字段，因此从该备份重建的任何数据都不包含引用。所有者的数据导出（`GET /api/auth/me/export`）会包含该字段。
 
 ```bash
 # Start a conversation for contract HT-2026-0042
@@ -189,7 +276,7 @@ curl -X PATCH "https://your-domain.com/api/conversations/<id>" \
   -d '{"business_ref": null}'
 ```
 
-`GET /api/conversations/latest` 按最新消息排序；如果没有消息，则回退到创建时间，并在未指定 `status=archived` 时仅考虑活跃会话。列表会保留自身的顺序（星标优先，然后按创建时间从新到旧）。
+`GET /api/conversations/latest` 按最新消息排序；如果没有消息，则按创建时间排序，并默认考虑活跃对话，除非指定了 `status=archived`。列表会保留其自身顺序（已加星标的优先，然后按创建时间从新到旧排列）。
 
 ## 速率限制
 
@@ -223,18 +310,18 @@ curl "https://your-domain.com/api/conversations?page=2&size=50" \
 
 常见错误代码及其含义：
 
-| `error_code` | HTTP 状态 | 含义 |
+| `error_code` | HTTP 状态码 | 含义 |
 |-----------|-------------|---------|
-| `authentication_required` | 401 | 调用流式端点时，请求正文中未包含令牌 |
+| `authentication_required` | 401 | 调用流式端点时，请求正文或 `Authorization` 标头中未提供 token |
 | `token_expired` / `invalid_token` | 401 | 流式请求中的 JWT 已过期或格式错误 |
-| `invalid_credentials` | 401 | 登录时使用了错误的电子邮件或密码 |
-| `api_key_scope_denied` | 403 | API 密钥的作用域不允许此请求 |
-| `ip_not_allowed` | 403 | 实例的 IP 规则拒绝了客户端地址 |
-| `subscription_required` | 402 | 实例仅提供付费服务，用户没有套餐 |
-| `token_quota_exceeded` | 429 | 用户的月度令牌配额已用尽 |
+| `invalid_credentials` | 401 | 登录时电子邮件或密码错误 |
+| `api_key_scope_denied` | 403 | API 密钥的权限范围不允许此请求 |
+| `ip_not_allowed` | 403 | 客户端地址被实例的 IP 规则拒绝 |
+| `subscription_required` | 402 | 该实例仅面向付费用户，而用户没有套餐 |
+| `token_quota_exceeded` | 429 | 用户的月度 token 配额已用尽 |
 | `2fa_too_many_attempts` | 429 | 15 分钟内输入了五次错误的双因素验证码 |
 
-身份验证层检测到错误的 `Authorization` 标头时（无效令牌、令牌已过期、API 密钥无效、API 密钥已禁用），会返回 `401`，且 `error_code: null`；对于这些错误，请依据状态代码和 `detail` 进行判断。请求验证失败会返回 `422`。
+身份验证层针对错误的 `Authorization` 标头引发的错误（`Invalid token`、`Token has expired`、`Invalid API key`、`API key is disabled`）会返回 `401`，且 `error_code: null`；对于这些错误，请依据状态码和 `detail` 进行判断。请求验证失败会返回 `422`。
 
 ## API 游乐场
 
@@ -251,15 +338,11 @@ API 游乐场从您的浏览器运行请求，因此请确保您的 API 密钥�
 
 ## SDK 可用性
 
-虽然 FIM One API 完全基于 REST，但流行语言的 SDK 已可用（或即将推出）：
-
-- **Python**：即将推出
-- **JavaScript/TypeScript**：即将推出
-- **Go**：即将推出
+没有客户端 SDK。API 使用 REST 和 JSON 请求体，并通过 Server-Sent Events 传输流，因此任何 HTTP 客户端都可以使用；这些页面中的示例使用 `curl`。
 
 ## 版本控制
 
-API 携带应用版本，可通过 `GET /api/version` 获取。版本号不会包含在 URL 路径中；破坏性变更将通过主版本号升级和迁移期来表明。
+API携带应用版本，可通过`GET /api/version`获取。版本号不包含在URL路径中；破坏性变更将通过主版本号升级和迁移期发出信号。
 
 ## 支持
 

@@ -8,6 +8,8 @@
 # removal of the old container can stall, the old container is left renamed
 # to `<12-hex>_<name>`, and the next recreate collides on that name. This
 # script makes the recreate deterministic:
+#   0. build the images while the old containers keep serving, so the site is
+#      down only while containers are recreated; a failed build changes nothing;
 #   1. remove this project's sandbox containers (named `fim-sandbox-<hex>`
 #      and labelled by the sandbox proxy with `fim-one.project=<project>`),
 #      and, once, `fim-sandbox-<hex>` containers left by the earlier proxy
@@ -16,7 +18,10 @@
 #      `<12-hex>_<container_name>`, of the services that are recreated, when
 #      their compose project label is this project;
 #   3. remove the application containers explicitly, so `up` only creates;
-#   4. `up -d --build`; on failure sweep again and retry once.
+#   4. `up -d`; on failure sweep again and retry once.
+#
+# One deploy at a time: a second run started meanwhile waits for the first
+# (where `flock` exists), so two never remove each other's containers.
 #
 # Which project and which services
 #   Everything is derived from compose itself, nothing is hard-coded:
@@ -127,7 +132,7 @@ compose_file_set=0
 if [[ -n "${COMPOSE_FILE:-}" ]] || { [[ -f .env ]] && grep -Eq '^[[:space:]]*COMPOSE_FILE=' .env; }; then
   compose_file_set=1
 fi
-UP_FLAGS=(-d --build)
+UP_FLAGS=(-d)
 case "${DEPLOY_REMOVE_ORPHANS:-auto}" in
   1) UP_FLAGS+=(--remove-orphans) ;;
   0) ;;
@@ -257,6 +262,14 @@ remove_app_containers() {
   done
 }
 
+# --- 0. One at a time, then build while the old containers still serve ----
+if [[ "${DRY_RUN}" != "1" ]] && command -v flock >/dev/null 2>&1; then
+  exec 9>.deploy.lock
+  flock -n 9 || { log "Another deploy is running; waiting for it..."; flock 9; }
+fi
+log "Building images (the running containers keep serving)..."
+run "${COMPOSE[@]}" build "$@"
+
 # --- 1+2. Pre-up sweep ----------------------------------------------------
 log "Sweeping sandbox containers + hash-prefixed zombies..."
 sweep
@@ -268,8 +281,8 @@ sweep
 log "Removing the application containers before recreate..."
 remove_app_containers
 
-# --- 4. Bring the stack up (build), with one self-healing retry -----------
-log "Building and starting services (${UP_FLAGS[*]})..."
+# --- 4. Bring the stack up, with one self-healing retry -----------
+log "Starting services (${UP_FLAGS[*]})..."
 if ! run "${COMPOSE[@]}" up "${UP_FLAGS[@]}" "$@"; then
   log "up failed — sweeping again and retrying once..."
   sweep

@@ -9,15 +9,18 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { connectorApi } from "@/lib/api"
+import { getErrorMessage } from "@/lib/error-utils"
 import type { ConnectorResponse, MyCredentialStatus } from "@/types/connector"
 
 interface MyCredentialsFormProps {
+  onDirtyChange?: (dirty: boolean) => void
   connector: ConnectorResponse
 }
 
-export function MyCredentialsForm({ connector }: MyCredentialsFormProps) {
+export function MyCredentialsForm({ connector, onDirtyChange }: MyCredentialsFormProps) {
   const t = useTranslations("connectors")
   const tc = useTranslations("common")
+  const tError = useTranslations("errors")
 
   const [status, setStatus] = useState<MyCredentialStatus | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -29,6 +32,12 @@ export function MyCredentialsForm({ connector }: MyCredentialsFormProps) {
   const [apiKey, setApiKey] = useState("")
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
+
+  const dirty = [token, apiKey, username, password].some((v) => v !== "")
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+    return () => onDirtyChange?.(false)
+  }, [dirty, onDirtyChange])
 
   useEffect(() => {
     connectorApi.getMyCredentials(connector.id)
@@ -53,8 +62,8 @@ export function MyCredentialsForm({ connector }: MyCredentialsFormProps) {
       setApiKey("")
       setUsername("")
       setPassword("")
-    } catch {
-      toast.error(t("myCredentialsSaveFailed"))
+    } catch (err) {
+      toast.error(getErrorMessage(err, tError))
     } finally {
       setIsSaving(false)
     }
@@ -127,6 +136,7 @@ export function MyCredentialsForm({ connector }: MyCredentialsFormProps) {
                 id="my-username"
                 value={username}
                 onChange={e => setUsername(e.target.value)}
+                placeholder={status?.has_credentials ? "••••••••" : ""}
               />
             </div>
             <div className="space-y-1.5">
@@ -143,7 +153,7 @@ export function MyCredentialsForm({ connector }: MyCredentialsFormProps) {
         )}
 
         <div className="flex gap-2">
-          <Button onClick={handleSave} disabled={isSaving} size="sm">
+          <Button onClick={handleSave} disabled={isSaving || !dirty} size="sm">
             {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {tc("save")}
           </Button>

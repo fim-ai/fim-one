@@ -59,5 +59,6 @@
   "expandSidebarTooltipMac": "展开侧边栏 ({shortcut})",
   "expandSidebarTooltipWin": "展开侧边栏 ({shortcut})",
   "collapseSidebarTooltipMac": "折叠侧边栏 ({shortcut})",
-  "collapseSidebarTooltipWin": "折叠侧边栏 ({shortcut})"
+  "collapseSidebarTooltipWin": "折叠侧边栏 ({shortcut})",
+  "tasks": "任务"
 }

@@ -18,15 +18,15 @@ Der Marketplace organisiert Ressourcen in zwei Kategorien basierend auf dem, was
 
 Lösungen sind Dinge, die **Arbeit für Sie erledigen**. Ein Benutzer abonniert eine Lösung und erhält eine sofort einsatzbereite Funktion.
 
-| Ressourcentyp | Was sie leistet |
+| Ressourcentyp | Funktion |
 |---|---|
-| **Agent** | Ein dialogorientierter KI-Assistent mit zugeordneten Tools, Wissen und Anweisungen |
-| **Skill** | Eine globale SOP (Standard Operating Procedure), die über `call_agent` mehrere Agenten orchestrieren kann |
+| **Agent** | Ein dialogorientierter KI-Assistent mit verknüpften Tools, Wissen und Anweisungen |
+| **Skill** | Eine globale SOP (Standardarbeitsanweisung), die über `call_agent` mehrere Agents orchestrieren kann |
 | **Workflow** | Ein DAG-basierter Automatisierungsablauf mit visueller Bearbeitung und deterministischer Ausführung |
 
-Skills und Workflows sind optionale Module und standardmäßig deaktiviert. Solange ein Modul deaktiviert ist, sind seine Ressourcen nicht im Market verfügbar und können nicht abonniert werden.
+Skills und Workflows sind optionale Module, die standardmäßig deaktiviert sind. Solange ein Modul deaktiviert ist, sind seine Ressourcen nicht auf dem Marktplatz verfügbar und können nicht abonniert werden.
 
-Lösungen können von anderen Ressourcen abhängen. Ein Agent benötigt möglicherweise einen bestimmten Connector für seine API-Aufrufe und eine Wissensdatenbank für seine Retrieval-Pipeline. Der Market verarbeitet diese Abhängigkeiten während des Abonnements automatisch (siehe [Auflösen von Abhängigkeiten](#dependency-resolution) weiter unten).
+Lösungen können von anderen Ressourcen abhängen. Ein Agent benötigt möglicherweise einen bestimmten Connector für seine API-Aufrufe und eine Knowledge Base für seine Abrufpipeline. Der Marktplatz verwaltet diese Abhängigkeiten während des Abonnements automatisch (siehe [Auflösung von Abhängigkeiten](#dependency-resolution) unten).
 
 ### Komponenten
 
@@ -96,9 +96,9 @@ Da der Markt nur eine Organisation mit speziellen Regeln ist, funktioniert jede 
 
 ### So funktioniert der Sichtbarkeitsfilter
 
-Niemand ist Mitglied der Market-Organisation. Benutzer „treten“ dem Market nicht bei – sie abonnieren einzelne Ressourcen. Daher ist `MARKET_ORG_ID` niemals in der `user_org_ids`-Liste eines Benutzers enthalten, und die Sichtbarkeitsbedingung für die Organisationsmitgliedschaft wird bei Market-Ressourcen automatisch übersprungen.
+Niemand ist Mitglied in der Market-Organisation. Benutzer „treten“ dem Market nicht bei — sie abonnieren einzelne Ressourcen. Daher ist `MARKET_ORG_ID` niemals in der `user_org_ids`-Liste eines Benutzers enthalten, und die Sichtbarkeitsbedingung für die Organisationsmitgliedschaft wird bei Market-Ressourcen automatisch übersprungen.
 
-Stattdessen durchlaufen abonnierte Market-Ressourcen in `build_visibility_filter()` den Pfad `subscribed_ids`, denselben Pfad wie organisationsweit freigegebene Ressourcen:
+Stattdessen werden abonnierte Market-Ressourcen über den `subscribed_ids`-Pfad in `build_visibility_filter()` verarbeitet, also über denselben Pfad wie für organisationsweit freigegebene Ressourcen:
 
 ```mermaid
 flowchart LR
@@ -111,7 +111,7 @@ flowchart LR
     C2 -->|OR| Result
 ```
 
-Diese OR-Klausel mit zwei Bedingungen bildet das gesamte Sichtbarkeitsmodell ab. Die Organisationsmitgliedschaft allein gewährt keinen Zugriff: Sowohl organisationsweit freigegebene als auch Market-Ressourcen erreichen einen Benutzer über ein Abonnement. Der Freigabestatus wird bei jeder Abfrage erneut gelesen, sodass ein Abonnement nicht mehr funktioniert, sobald der Eigentümer die Veröffentlichung der Ressource zurücknimmt oder sie auf eine Prüfung wartet bzw. von der Prüfung abgelehnt wurde.
+Diese OR-Klausel mit zwei Bedingungen bildet das gesamte Sichtbarkeitsmodell. Die Organisationsmitgliedschaft allein gewährt keinen Zugriff: Sowohl organisationsweit freigegebene als auch Market-Ressourcen erreichen einen Benutzer über ein Abonnement. Der Freigabestatus wird bei jeder Abfrage erneut gelesen. Dadurch funktioniert ein Abonnement nicht mehr, sobald der Besitzer die Veröffentlichung der Ressource zurücknimmt oder sie auf eine Prüfung wartet bzw. von der Prüfung abgelehnt wurde.
 
 ### Bereichsbasiertes Durchsuchen
 
@@ -170,23 +170,23 @@ sequenceDiagram
 
 Komponenten (Konnektoren und MCP-Server) haben einen einfacheren Ablauf — keine Abhängigkeitsanalyse ist erforderlich. Der Benutzer abonniert, konfiguriert optional Anmeldedaten, und die Komponente ist einsatzbereit.
 
-### Konfiguration der Zugangsdaten
+### Konfiguration von Zugangsdaten
 
 Zugangsdaten folgen einem **hybriden Modell**, das Komfort und Flexibilität miteinander verbindet:
 
 - **Während des Abonnements angeboten.** Wenn eine Abhängigkeit vom Verbindungstyp Zugangsdaten erfordert, zeigt der Onboarding-Assistent das Formular für die Zugangsdaten sofort an.
-- **Überspringbar.** Der Benutzer kann „Überspringen, später konfigurieren“ auswählen. Die Ressource wird abonniert, aber die Tools, die diese Zugangsdaten benötigen, bleiben aus dem Toolset des Agenten ausgeschlossen, bis der Benutzer sie konfiguriert (oder der Herausgeber einen Fallback zulässt).
-- **Konfiguration zu einem späteren Zeitpunkt.** Benutzer können Zugangsdaten jederzeit über ihre Einstellungsseite konfigurieren oder aktualisieren.
+- **Überspringbar.** Der Benutzer kann „Überspringen, später konfigurieren“ auswählen. Die Ressource wird abonniert, aber die Werkzeuge, die diese Zugangsdaten benötigen, bleiben aus dem Toolset des Agents ausgeschlossen, bis der Benutzer sie konfiguriert (oder der Herausgeber Fallback zulässt).
+- **Verzögerte Konfiguration.** Benutzer können Zugangsdaten jederzeit auf ihrer Einstellungsseite konfigurieren oder aktualisieren.
 
-Hierbei kommt derselbe Mechanismus `allow_fallback` zum Einsatz, der auch in Organisationen verwendet wird. Wenn der Herausgeber den Fallback aktiviert und Standardzugangsdaten festgelegt hat, können Abonnenten die Ressource sofort nutzen, ohne ihren eigenen Schlüssel bereitzustellen. Wenn der Fallback deaktiviert ist, muss jeder Abonnent eigene Zugangsdaten verwenden.
+Dies ist derselbe Mechanismus `allow_fallback`, der auch in Organisationen verwendet wird. Wenn der Herausgeber Fallback aktiviert und Standardzugangsdaten festgelegt hat, können Abonnenten die Ressource sofort verwenden, ohne ihren eigenen Schlüssel bereitzustellen. Wenn Fallback deaktiviert ist, muss jeder Abonnent eigene Zugangsdaten bereitstellen.
 
 <Warning>
-Bei der Verwendung einer Market-Ressource mit aktiviertem Zugangsdaten-Fallback werden deine API-Anfragen über die Zugangsdaten des Herausgebers gesendet. Erwäge bei sensiblen Vorgängen, eigene Zugangsdaten bereitzustellen oder die Vertrauenswürdigkeit des Herausgebers zu überprüfen.
+Wenn du eine Market-Ressource mit aktiviertem Credential-Fallback verwendest, laufen deine API-Anfragen über die Zugangsdaten des Herausgebers. Ziehe bei sensiblen Vorgängen in Betracht, eigene Zugangsdaten bereitzustellen oder die Vertrauenswürdigkeit des Herausgebers zu überprüfen.
 </Warning>
 
-### Abbestellen
+### Abonnement kündigen
 
-Durch das Abbestellen wird der Datensatz `ResourceSubscription` entfernt. Die Ressource verschwindet aus dem Sichtbarkeitsfilter des Benutzers und wird nicht mehr in Tool-Sets geladen. Bei Lösungen werden auch Abhängigkeiten, die automatisch abonniert wurden (Skills, Konnektoren, MCP-Server), entfernt, sofern sie von keiner anderen abonnierten Lösung benötigt werden. Dies gilt auch für die für diese Konnektoren und MCP-Server gespeicherten Anmeldedaten. Das direkte Abbestellen eines Konnektors oder MCP-Servers entfernt die Anmeldedaten des Benutzers dafür.
+Durch das Kündigen eines Abonnements wird der `ResourceSubscription`-Datensatz entfernt. Die Ressource verschwindet aus dem Sichtbarkeitsfilter des Benutzers und wird nicht mehr in Tool-Sets geladen. Bei Lösungen werden auch Abhängigkeiten, die automatisch abonniert wurden (Skills, Connectors, MCP-Server), entfernt, wenn sie von keiner anderen abonnierten Lösung benötigt werden. Dies gilt auch für die für diese Connectors und MCP-Server gespeicherten Anmeldedaten. Wenn ein Connector oder MCP-Server direkt abbestellt wird, werden die Anmeldedaten des Benutzers dafür entfernt.
 
 ## Abhängigkeitsauflösung
 
@@ -203,10 +203,10 @@ Wenn eine Lösung veröffentlicht oder abonniert wird, analysiert das System ihr
 
 ### Abhängigkeiten vom Verbindungstyp
 
-**Konnektoren** und **MCP-Server**, auf die eine Lösung verweist, sind Abhängigkeiten vom Verbindungstyp. Für ihre Funktion sind Anmeldedaten erforderlich.
+**Konnektoren** und **MCP-Server**, auf die eine Lösung verweist, sind Abhängigkeiten vom Verbindungstyp. Sie benötigen Zugangsdaten, um zu funktionieren.
 
-- **Beim Abonnieren:** Sie werden gemeinsam mit der Lösung abonniert und im Onboarding-Assistenten als Anforderungen aufgeführt. Der Benutzer wird aufgefordert, Anmeldedaten zu konfigurieren (oder dies zu überspringen).
-- **Beim Kündigen:** Ein Konnektor oder MCP-Server, der automatisch zusammen mit der Lösung abonniert wurde, wird zusammen mit ihr entfernt, einschließlich der Anmeldedaten, sofern keine andere abonnierte Lösung ihn noch benötigt. Ein Konnektor oder MCP-Server, den der Benutzer selbst abonniert hat, bleibt mit seinen Anmeldedaten erhalten.
+- **Beim Abonnieren:** Sie werden zusammen mit der Lösung abonniert und im Onboarding-Assistenten als Anforderungen aufgeführt. Der Benutzer wird aufgefordert, Zugangsdaten zu konfigurieren (oder diesen Schritt zu überspringen).
+- **Beim Kündigen des Abonnements:** Ein Konnektor oder MCP-Server, der automatisch mit der Lösung abonniert wurde, wird zusammen mit ihr entfernt, einschließlich der Zugangsdaten, sofern keine andere abonnierte Lösung ihn weiterhin benötigt. Ein Konnektor oder MCP-Server, den der Benutzer selbst abonniert hat, bleibt mit seinen Zugangsdaten bestehen.
 
 ```mermaid
 flowchart TD
@@ -263,9 +263,9 @@ Wenn eine genehmigte Ressource von ihrem Autor bearbeitet wird, setzt `check_edi
 
 ## Implementierungshinweise
 
-### Die Shadow-Organisation
+### Die Schattenorganisation
 
-Die Market-Organisation verfügt über eine bekannte feste ID (`00000000-0000-0000-0000-000000000001`) und einen Slug (`market`). Sie wird während der Plattforminitialisierung von `ensure_market_org()` erstellt, wenn sich der erste Benutzer (der Administrator) registriert. Die Funktion ist idempotent; sie kann gefahrlos mehrmals aufgerufen werden.
+Die Market-Organisation hat eine bekannte feste ID (`00000000-0000-0000-0000-000000000001`) und einen Slug (`market`). Sie wird von `ensure_market_org()` während der Plattforminitialisierung erstellt, wenn sich der erste Benutzer (der Administrator) registriert. Die Funktion ist idempotent; sie kann sicher mehrmals aufgerufen werden.
 
 ### ResourceSubscription
 
@@ -282,12 +282,12 @@ Eine eindeutige Einschränkung auf `(user_id, resource_type, resource_id)` verhi
 
 ### Integration des Sichtbarkeitsfilters
 
-Die Funktion `resolve_visibility()` führt in einem einzigen Aufruf zwei Abfragen aus:
+Die Funktion `resolve_visibility()` führt in einem einzigen Aufruf zwei Abfragen durch:
 
 1. Ruft die Organisationsmitgliedschaften des Benutzers ab (`user_org_ids`)
 2. Ruft die Abonnements des Benutzers ab (`subscribed_ids`)
 
-Diese werden an `build_visibility_filter()` übergeben. Die Funktion erzeugt eine einzelne SQL-WHERE-Klausel, die die beiden Sichtbarkeitsbedingungen kombiniert (eigene Ressourcen oder abonnierte und weiterhin geteilte Ressourcen). Diese Funktion wird überall dort verwendet, wo Ressourcen abgefragt werden – in Agent-Listen, Connector-Dropdowns, bei der Skill-Injektion und im Auto-Discovery-Modus – und stellt so eine konsistente Sichtbarkeit auf der gesamten Plattform sicher.
+Diese werden an `build_visibility_filter()` übergeben, das eine einzelne SQL-WHERE-Klausel erzeugt, die die beiden Sichtbarkeitsbedingungen kombiniert (eigene Ressourcen oder abonnierte und weiterhin freigegebene Ressourcen). Diese Funktion wird überall dort verwendet, wo Ressourcen abgefragt werden — in Agentenlisten, Connector-Dropdowns, bei der Skill-Injektion und im Auto-Discovery-Modus — und gewährleistet so eine konsistente Sichtbarkeit auf der gesamten Plattform.
 
 ### Anmeldedaten-Verschlüsselung
 

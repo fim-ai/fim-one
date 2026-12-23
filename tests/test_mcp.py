@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 import types
 from contextlib import asynccontextmanager
@@ -11,7 +12,13 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from fim_one.core.mcp.adapter import MCPToolAdapter
+from fim_one.core.mcp.adapter import (
+    CANCELLED_MESSAGE,
+    CUT_OFF_MESSAGE,
+    MCPCallError,
+    MCPCallTimeoutError,
+    MCPToolAdapter,
+)
 from fim_one.core.mcp.client import MCPClient
 from fim_one.core.tool import Tool, ToolRegistry
 
@@ -169,6 +176,91 @@ class TestMCPToolAdapter:
         assert "read_file" in r
 
 
+class TestCallsThatEndWithoutAnAnswer:
+    @staticmethod
+    def _recorded(call_fn: Any) -> tuple[MCPToolAdapter, AsyncMock]:
+        adapter = MCPToolAdapter(server_name="s", tool_def={"name": "slow"}, call_fn=call_fn)
+        record = AsyncMock()
+        adapter.record_calls(record, server_id="srv")
+        return adapter, record
+
+    @pytest.mark.parametrize("code", [-32001, 408])
+    async def test_the_servers_time_limit_is_reported_as_a_timeout(self, code: int) -> None:
+        exc = RuntimeError("Timed out while waiting for response")
+        exc.error = types.SimpleNamespace(code=code)  # type: ignore[attr-defined]
+        adapter, record = self._recorded(AsyncMock(side_effect=exc))
+        with pytest.raises(MCPCallTimeoutError, match="Timed out") as caught:
+            await adapter.run()
+        assert caught.value.timed_out is True
+        assert "Timed out" in record.await_args.kwargs["error_message"]
+
+    async def test_a_servers_own_error_with_the_same_code_is_not_a_timeout(self) -> None:
+        exc = RuntimeError("Session not found")
+        exc.error = types.SimpleNamespace(code=-32001)  # type: ignore[attr-defined]
+        adapter, _ = self._recorded(AsyncMock(side_effect=exc))
+        with pytest.raises(RuntimeError, match="Session not found") as caught:
+            await adapter.run()
+        assert not isinstance(caught.value, MCPCallTimeoutError)
+
+    async def test_another_error_is_not_a_timeout(self) -> None:
+        exc = RuntimeError("no such tool")
+        exc.error = types.SimpleNamespace(code=-32601)  # type: ignore[attr-defined]
+        adapter, _ = self._recorded(AsyncMock(side_effect=exc))
+        with pytest.raises(RuntimeError) as caught:
+            await adapter.run()
+        assert not isinstance(caught.value, MCPCallTimeoutError)
+        assert MCPCallError.timed_out is False
+
+    async def test_a_call_its_caller_stopped_is_recorded_as_that(self) -> None:
+        started = asyncio.Event()
+
+        async def hang(*_: Any, **__: Any) -> None:
+            started.set()
+            await asyncio.sleep(60)
+
+        adapter, record = self._recorded(hang)
+        task = asyncio.create_task(adapter.run())
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert record.await_args.kwargs["error_message"] == CANCELLED_MESSAGE
+
+    async def test_a_call_its_caller_stopped_raises_no_alert(self) -> None:
+        adapter, record = self._recorded(AsyncMock(side_effect=asyncio.CancelledError))
+        with pytest.raises(asyncio.CancelledError):
+            await adapter.run()
+        assert record.await_args.kwargs["alert_on_failure"] is False
+
+    async def test_a_call_cut_off_by_the_agent_loops_limit_is_a_failure(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.core.agent import react
+
+        async def hang(*_: Any, **__: Any) -> None:
+            await asyncio.sleep(60)
+
+        adapter, record = self._recorded(hang)
+        monkeypatch.setattr(react, "_TOOL_TIMEOUT_SECONDS", 0.1)
+        with pytest.raises(TimeoutError):
+            await react.ReActAgent._run_tool_guarded(adapter, "s__slow", {})
+        assert record.await_args.kwargs["error_message"] == CUT_OFF_MESSAGE
+        assert "alert_on_failure" not in record.await_args.kwargs
+
+    async def test_the_meta_tool_passes_a_timeout_on(self) -> None:
+        from fim_one.core.mcp.meta_tool import MCPServerMetaTool, MCPServerStub, MCPToolStub
+
+        exc = RuntimeError("Timed out while waiting for response")
+        exc.error = types.SimpleNamespace(code=-32001)  # type: ignore[attr-defined]
+        adapter, _ = self._recorded(AsyncMock(side_effect=exc))
+        stub = MCPServerStub(
+            name="s", description="", tool_count=1, tools=[MCPToolStub(name="slow", description="", input_schema={})]
+        )
+        tool = MCPServerMetaTool(stubs=[stub], adapters={"s": {"slow": adapter}})
+        with pytest.raises(MCPCallTimeoutError):
+            await tool.run(subcommand="call", server="s", tool="slow", parameters={})
+
+
 # ======================================================================
 # MCPToolAdapter + ToolRegistry integration
 # ======================================================================
@@ -308,9 +400,13 @@ class TestMCPClient:
                 *,
                 headers: dict[str, str] | None = None,
                 timeout: object = None,
+                trust_env: bool = True,
+                event_hooks: object = None,
             ) -> None:
                 self.headers = headers or {}
                 self.timeout = timeout
+                # No proxy from the environment (it would receive the headers).
+                assert trust_env is False
 
             async def __aenter__(self) -> _AsyncClient:
                 return self
@@ -347,10 +443,18 @@ class TestMCPClient:
         safe_mod = types.ModuleType("fim_one.core.mcp.safe_http")
 
         def _safe_client(
-            headers: dict[str, str] | None = None, timeout: object = None
+            headers: dict[str, str] | None = None,
+            timeout: object = None,
+            *,
+            on_response: object = None,
         ) -> _AsyncClient:
             captured["safe_client"] = True
-            return _AsyncClient(headers=headers, timeout=timeout)
+            return _AsyncClient(
+                headers=headers,
+                timeout=timeout,
+                trust_env=False,
+                event_hooks={"response": [on_response]},
+            )
 
         safe_mod.safe_mcp_http_client = _safe_client
 
@@ -414,4 +518,4 @@ class TestMCPClient:
             await client.connect_sse("remote", "https://mcp.example.com/sse")
 
         assert captured["url"] == "https://mcp.example.com/sse"
-        assert captured["factory"] is safe_mcp_http_client
+        assert captured["factory"].func is safe_mcp_http_client

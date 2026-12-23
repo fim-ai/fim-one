@@ -97,34 +97,34 @@ FIM One ist bewusst keine iPaaS, und dieser Unterschied ist nicht kosmetisch. iP
 
 <CardGroup cols={2}>
   <Card title="Anbieterunabhängig" icon="shuffle">
-    Jedes OpenAI-kompatible LLM — OpenAI, Anthropic, DeepSeek, Qwen, lokales Ollama, Xinchuang-zertifizierte Modelle. Die Modellwahl ist eine Deployment-Variable und keine architektonische Festlegung.
+    Jedes OpenAI-kompatible LLM — OpenAI, Anthropic, DeepSeek, Qwen, lokales Ollama und Xinchuang-zertifizierte Modelle. Die Modellwahl ist eine Deployment-Variable und keine architektonische Festlegung.
   </Card>
   <Card title="Protokollorientiert" icon="network-wired">
-    Jeder Connector veröffentlicht ein typisiertes Schema. Der Agent sieht Aktionen, Parameter und Rückgabetypen — niemals rohes HTTP. OpenAPI, MCP und direkte Datenbankverbindungen sind erstklassige Optionen.
+    Jeder Connector veröffentlicht ein typisiertes Schema. Der Agent sieht Aktionen, Parameter und Rückgabetypen — niemals rohes HTTP. OpenAPI, MCP und direkte Datenbankverbindungen sind gleichberechtigt.
   </Card>
   <Card title="Drei Ausführungs-Engines" icon="sitemap">
-    **ReAct** für explorative Aufgaben, **DAG** für strukturierte Pipelines, **Workflow** (visueller Editor, 9 Knotentypen, ein optionales Modul) für deterministische, von Menschen entworfene Pipelines. Ein einziger Agent-Kern wählt die Engine je nach Aufgabe.
+    **ReAct** für explorative Aufgaben, **DAG** für strukturierte Pipelines, **Workflow** (visueller Editor, 15 Knotentypen, ein optionales Modul) für deterministische, von Menschen entworfene Pipelines. Ein einziger Agent-Kern wählt die Engine je nach Aufgabe.
   </Card>
   <Card title="Schemaorientiertes Laden von Tools" icon="bolt">
-    Tool-Schemas werden mit jeweils etwa 30 Token vorab geladen; der Agent erweitert sie bei Bedarf. Der Prompt-Overhead pro Sitzung sinkt um etwa 80 %, und die Plattform kann auf **10.000+ APIs** skaliert werden, ohne das Kontextfenster zu sprengen.
+    Tool-Schemas werden mit jeweils etwa 30 Tokens vorab geladen; der Agent erweitert sie bei Bedarf. Der Prompt-Overhead pro Sitzung sinkt um etwa 80 %, und die Plattform skaliert auf **10.000+ APIs**, ohne das Kontextfenster zu überschreiten.
   </Card>
   <Card title="Durch Hooks gesteuert" icon="shield-halved">
-    Jeder Tool-Aufruf durchläuft eine konfigurierbare Hook-Kette: Auditierung, Richtlinien und Genehmigung durch Menschen. Hooks laufen außerhalb der LLM-Schleife — deterministisch und auditierbar.
+    Jeder Tool-Aufruf durchläuft eine konfigurierbare Hook-Kette: Audit, Richtlinien und Genehmigung durch Menschen. Hooks laufen außerhalb der LLM-Schleife — deterministisch und revisionssicher.
   </Card>
-  <Card title="Speicherbewusst" icon="brain">
-    Kurzzeitige Konversationen, eine langfristige Wissensdatenbank und sitzungsübergreifender Speicher sind erstklassige Primitive und keine nachträglich hinzugefügten Erweiterungen.
+  <Card title="Gedächtnisbewusst" icon="brain">
+    Kurzfristige Konversation, langfristige Wissensdatenbank und sitzungsübergreifendes Gedächtnis sind grundlegende Primitiven und keine nachträglich hinzugefügten Erweiterungen.
   </Card>
 </CardGroup>
 
-## 5. Drei Bereitstellungsmodi — ein Agentenkern
+## 5. Drei Bereitstellungsmodi – ein Agent-Kern
 
-Derselbe Planer, Speicher und dieselbe Connector-Bibliothek bilden die Grundlage für drei unterschiedliche Produktformen. Die Wahl ist eine Bereitstellungsentscheidung und keine Aufspaltung des Codes.
+Dieselbe Planer-, Speicher- und Connector-Bibliothek bildet die Grundlage für drei unterschiedliche Produktformen. Die Wahl ist eine Bereitstellungsentscheidung, keine Code-Aufspaltung.
 
-**Standalone** — ein eigenständiges Portal. Der Käufer möchte eine Chat-Oberfläche über einer kuratierten Wissensdatenbank, eine Code-Sandbox oder einen allgemeinen Assistenten. Es ist kein Hostsystem beteiligt. Geeignet für interne IT-Helpdesks, die Produktivität von Entwicklungsteams und Wissensdatenbanken im Kundensupport.
+**Standalone** – ein eigenständiges Portal. Der Käufer möchte eine Chat-Oberfläche für eine kuratierte Wissensdatenbank, eine Code-Sandbox oder einen allgemeinen Assistenten. Es ist kein Host-System beteiligt. Geeignet für interne IT-Helpdesks, die Produktivität von Entwicklerteams und Wissensdatenbanken im Kundensupport.
 
-**Copilot** — der Agent ist in ein bestehendes Hostsystem eingebettet. Heute ruft die Benutzeroberfläche des Hostsystems die FIM One API auf; ein direkt einbettbarer iframe- bzw. Widget-Embed mit Übergabe der Benutzeridentität durch das Hostsystem ist geplant. Geeignet für Finance Copilot in SAP Fiori, Sales Copilot in Salesforce und DevOps Copilot in einem internen Developer-Portal.
+**Copilot** – der Agent ist in ein bestehendes Host-System eingebettet. Die Host-Seite lädt ein Embed-Skript, das den Chat des Agents in einem iframe öffnet, wobei die Identität des Benutzers vom Host als kurzlebiges Token übergeben wird; alternativ ruft die Host-Oberfläche die FIM One API auf. Geeignet für Finance Copilot in SAP Fiori, Sales Copilot in Salesforce und DevOps Copilot in einem internen Entwicklerportal.
 
-**Hub** — die zentrale Orchestrierungsoberfläche. Jedes verbundene System endet hier. Benutzer stellen systemübergreifende Fragen; der Agent plant und führt Aktionen über mehrere Systeme hinweg aus. Geeignet für „Q1 für alle APAC-Einheiten abschließen“, „jeden Kunden finden, der eine Verlängerung verpasst hat, und eine Kontaktaufnahme entwerfen“ sowie „die Zahlungen des gestrigen Tages zwischen Gateway und Hauptbuch abstimmen“.
+**Hub** – die zentrale Orchestrierungsoberfläche. Jedes verbundene System endet hier. Benutzer stellen systemübergreifende Fragen; der Agent plant und führt Aktionen über mehrere Systeme hinweg aus. Geeignet für Aufgaben wie „Q1 für alle APAC-Einheiten abschließen“, „alle Kunden finden, die eine Verlängerung verpasst haben, und eine Kontaktaufnahme entwerfen“ oder „die Zahlungen von gestern zwischen Gateway und Hauptbuch abgleichen“.
 
 ```mermaid
 flowchart LR
@@ -155,59 +155,59 @@ flowchart LR
 
 ## 6. Connector-Ausrichtungsmodell
 
-Ein Connector ist eine typisierte Aktionsschnittstelle, die auf einer Authentifizierungsstrategie basiert. FIM One definiert drei Authentifizierungsstufen, die den überwiegenden Teil der Unternehmenssysteme abdecken.
+Ein Connector ist eine typisierte Aktionsschnittstelle, die von einer Authentifizierungsstrategie unterstützt wird. FIM One definiert drei Authentifizierungsstufen, die den Großteil der Unternehmenssysteme abdecken.
 
 <AccordionGroup>
   <Accordion title="Stufe 1 — Datenbank-Connectoren">
-    Direkte Verbindung zu einer relationalen Datenbank. Der Agent schreibt SQL-Abfragen gegen das introspektierte Schema; ein Connector ist standardmäßig schreibgeschützt, bleibt auf seinen Besitzer beschränkt, und als personenbezogene Daten markierte Spalten werden bei der Rückgabe maskiert. Native Unterstützung für **Xinchuang-konforme Datenbanken — Dameng (DM8), KingbaseES, HighGo** — neben PostgreSQL und MySQL. Kunden aus dem öffentlichen und staatseigenen Sektor sowie regulierte Kunden erfüllen damit ab dem ersten Tag die Anforderungen der Compliance-Beschaffung.
+    Direkte Verbindung zu einer relationalen Datenbank. Der Agent schreibt SQL für das introspektierte Schema; ein Connector ist standardmäßig schreibgeschützt, bleibt für seinen Besitzer privat, und als personenbezogene Daten markierte Spalten werden maskiert zurückgegeben. Native Unterstützung für **Xinchuang-konforme Datenbanken — Dameng (DM8), KingbaseES, HighGo** — neben PostgreSQL und MySQL. Zentralstaatliche und regulierte Kunden erfüllen die Compliance-Anforderungen bereits ab dem ersten Tag der Beschaffung.
   </Accordion>
   <Accordion title="Stufe 2 — OpenAPI-Connectoren (Benutzerschlüssel)">
-    Jede REST API mit einer OpenAPI-Spezifikation. Der Agent liest die Spezifikation, wählt den Endpunkt aus und ruft ihn mit dem Schlüssel des angemeldeten Benutzers auf. Deckt moderne SaaS-Dienste (Slack, Linear, GitHub) sowie gut dokumentierte interne APIs ab.
+    Jede REST API mit einer OpenAPI-Spezifikation. Der Agent liest die Spezifikation, wählt den Endpunkt aus und ruft ihn mit dem Schlüssel des angemeldeten Benutzers auf. Dies deckt moderne SaaS-Systeme (Slack, Linear, GitHub) sowie gut dokumentierte interne APIs ab.
   </Accordion>
   <Accordion title="Stufe 3 — Login-Ticket-/Legacy-Connectoren (geplant)">
-    Für Systeme — insbesondere solche, die auf dem chinesischen Markt verbreitet sind —, die sich über einen Login-Ticket-Dienst statt über OAuth2 authentifizieren. Der Connector verwaltet den gesamten Lebenszyklus des Tickets (Abruf, Aktualisierung, Ungültigmachung) und stellt nach außen eine normale typisierte Schnittstelle bereit. Noch nicht verfügbar: API-Connectoren authentifizieren sich derzeit mit einem Bearer-Token, einem API-Schlüssel oder einer Basic-Authentifizierung.
+    Für Systeme — insbesondere solche, die auf dem chinesischen Markt verbreitet sind —, die sich über einen Login-Ticket-Dienst statt über OAuth2 authentifizieren. Der Connector verwaltet den Lebenszyklus des Tickets (Abrufen, Aktualisieren, Ungültigmachen) und stellt nach außen eine normale typisierte Schnittstelle bereit. Noch nicht verfügbar: API-Connectoren authentifizieren sich derzeit mit einem Bearer-Token, einem API-Schlüssel, Basic Auth oder OAuth 2.0.
   </Accordion>
 </AccordionGroup>
 
-Jeder Connector deklariert außerdem eine **Kanal-/Integrationsdualität**: Dasselbe zugrunde liegende System kann sowohl als *Kanal* (Benachrichtigungsziel, Genehmigungsoberfläche) als auch als *Integration* (Datenquelle, Aktionsziel) erscheinen. Feishu ist sowohl ein Benachrichtigungskanal als auch eine Datenquelle für Gruppenchats; DingTalk und WeCom folgen demselben Muster.
+Jeder Connector definiert außerdem eine **Kanal-/Integrationsdualität**: Dasselbe zugrunde liegende System kann sowohl als *Kanal* (Benachrichtigungsziel, Oberfläche für Genehmigungen) als auch als *Integration* (Datenquelle, Ziel für Aktionen) erscheinen. Feishu ist sowohl ein Benachrichtigungskanal als auch eine Datenquelle für Gruppenchats; DingTalk und WeCom folgen demselben Muster.
 
-## 7. Vertrauenswürdige Enterprise-KI — drei Säulen
+## 7. Vertrauenswürdige Enterprise-KI — Drei Säulen
 
-Enterprise-KI scheitert in der Produktion nicht, weil das Modell falsch ist, sondern weil die Organisation nicht nachweisen kann, dass es richtig liegt. FIM One behandelt Vertrauen als Architektur, ausgedrückt durch drei Säulen.
+Enterprise-KI scheitert in der Produktion nicht daran, dass das Modell falsch ist, sondern daran, dass die Organisation nicht beweisen kann, dass es richtig ist. FIM One behandelt Vertrauen als Architektur, ausgedrückt durch drei Säulen.
 
 <CardGroup cols={3}>
   <Card title="Jede Schlussfolgerung ist belegt" icon="paperclip">
-    RAG-Abruf plus Belegkette ermöglicht es dem Agenten, für jede Aussage auf einen bestimmten Absatz in einem bestimmten Dokument zu verweisen. Schlussfolgerungen sind nachvollziehbar und auditierbar. Keine Black-Box-Ausgaben.
+    RAG-Abruf plus Zitierkette ermöglichen es dem Agenten, für jede Aussage auf einen bestimmten Absatz in einem bestimmten Dokument zu verweisen. Schlussfolgerungen sind nachvollziehbar und prüfbar. Keine Blackbox-Ausgaben.
   </Card>
   <Card title="Sensible Aktionen werden bestätigt" icon="hand">
-    Als bestätigungspflichtig markierte Aktionen — oder jeder Werkzeugaufruf, wenn ein Agent so eingestellt ist, dass er alle Aufrufe bestätigt — werden vor der Ausführung angehalten und warten auf eine menschliche Genehmigung: entweder direkt im Portal oder außerbandig über eine Feishu-Genehmigungsgruppe. Die Hook-Kette ist eine architektonische Einschränkung, keine bloße Richtlinienempfehlung. Sie kann nicht umgangen werden.
+    Als bestätigungspflichtig markierte Aktionen (oder jeder Werkzeugaufruf, wenn ein Agent so eingestellt ist, dass alle bestätigt werden) werden vor der Ausführung angehalten und warten auf die Genehmigung eines Menschen — direkt im Portal oder außerhalb des Portals über eine Feishu-Genehmigungsgruppe. Die Hook-Kette ist eine architektonische Einschränkung, keine bloße Richtlinienempfehlung. Sie kann nicht umgangen werden.
   </Card>
   <Card title="Jede Version wird gemessen" icon="chart-bar">
-    Eine datensatzbasierte Evaluierung quantifiziert die Qualität vor jeder Veröffentlichung. Jede Iteration ist messbar; der Enterprise-Einkauf erhält Belege statt Versprechen.
+    Eine datensatzbasierte Evaluation quantifiziert die Qualität vor jeder Veröffentlichung. Jede Iteration ist messbar; der Einkauf in Unternehmen erhält Nachweise statt Versprechen.
   </Card>
 </CardGroup>
 
-Zusätzlich erzeugt jeder Agentenlauf einen strukturierten Trace: Plan, Werkzeugaufrufe, Argumente, Beobachtungen, Genehmigungen und finale Antwort. Traces sind die Einheit der Auditierung. Zugangsdaten werden mit Fernet-Verschlüsselung (AES-128-CBC + HMAC-SHA256) geschützt. Vollständige Audit-Protokolle werden gespeichert und können exportiert werden.
+Zusätzlich erzeugt jeder Agentenlauf einen strukturierten Trace: Plan, Werkzeugaufrufe, Argumente, Beobachtungen, Genehmigungen, finale Antwort. Traces sind die Einheit der Prüfung. Anmeldedaten werden mit Fernet-Verschlüsselung (AES-128-CBC + HMAC-SHA256) geschützt. Vollständige Audit-Protokolle werden gespeichert und können exportiert werden.
 
-Wenn ein Operator einen Werkzeugaufruf ablehnt, stoppt der Agent — er formuliert ihn nicht um und versucht es erneut. Eine Ablehnung ist eine Richtlinienentscheidung und kein Fehler, von dem sich das System erholen muss.
+Wenn ein Operator einen Werkzeugaufruf ablehnt, stoppt der Agent — er formuliert die Anfrage nicht um und versucht es nicht erneut. Eine Ablehnung ist eine Richtlinienentscheidung und kein Fehler, von dem sich das System erholen muss.
 
 ## 8. Bereitstellung und Geschäftsmodell
 
-FIM One wird mit öffentlich verfügbarem Quellcode unter der FIM One Source Available License (FIM-SAL) ausgeliefert — quelloffen verfügbar, aber keine von der OSI anerkannte Open-Source-Lizenz — und ist in drei Bereitstellungsvarianten sowie drei Edition-Tarifen erhältlich.
+FIM One wird mit öffentlich zugänglichem Quellcode unter der FIM One Source Available License (FIM-SAL) ausgeliefert — quelloffen verfügbar, aber keine von der OSI anerkannte Open-Source-Software — und bietet drei Bereitstellungsvarianten sowie drei Edition-Stufen.
 
 <CardGroup cols={3}>
   <Card title="Community" icon="code">
     Für immer kostenlos. Selbst gehostet. Für Entwickler und Evaluierungsteams.
   </Card>
   <Card title="Cloud" icon="cloud">
-    Von FIM.AI auf cloud.one.fim.ai gehostet. Abonnement pro Benutzer und Connector. Die Gesellschaft in Singapur wickelt Verträge im Ausland ab.
+    Von FIM.AI in der Cloud auf cloud.one.fim.ai gehostet. Abonnement pro Benutzer und pro Connector. Die Gesellschaft in Singapur wickelt Verträge mit Kunden außerhalb des Landes ab.
   </Card>
   <Card title="Enterprise" icon="briefcase">
-    Private Bereitstellung, individuelle Preise, Compliance-Tools und dedizierter technischer Support. Für große Unternehmen sowie staatliche und staatsnahe Kunden.
+    Private Bereitstellung, individuelle Preisgestaltung, Compliance-Tools und dedizierter technischer Support. Für Großunternehmen sowie staatliche und staatsnahe Kunden.
   </Card>
 </CardGroup>
 
-Das Backend umfasst etwa 106.000 Python-Zeilen in mehr als 440 Modulen, mehr als 230 Testdateien und integrierte Unterstützung für 6 UI-Sprachen. Der Quellcode ist unter FIM-SAL öffentlich verfügbar — Unternehmen können die Sicherheit selbst prüfen. Der größte Teil der Laufzeitkosten entfällt auf LLM-Token, nicht auf die Infrastruktur; dank der Anbieterunabhängigkeit profitieren Sie davon, wenn die Preise an der technologischen Spitze weiter sinken, ohne migrieren zu müssen.
+Das Backend umfasst etwa 175.000 Python-Zeilen in rund 500 Modulen, mehr als 480 Testdateien und integrierte Unterstützung für 7 UI-Sprachen. Der Quellcode ist unter FIM-SAL öffentlich verfügbar — Unternehmen können die Sicherheit selbst prüfen. Der größte Teil der Laufzeitkosten entfällt auf LLM-Tokens, nicht auf die Infrastruktur. Dank der Anbieterunabhängigkeit profitieren Sie davon, wenn die Preise der führenden Modelle sinken, ohne migrieren zu müssen.
 
 ## 9. Bereitstellungspfad
 
@@ -215,21 +215,21 @@ Die Bereitstellung in der Produktion erfolgt in drei Schritten, um das Risiko zu
 
 | Schritt | Zeitrahmen | Was passiert |
 |---|---|---|
-| **1. PoC** | 2 Wochen | 1–2 repräsentative Szenarien (Finanzaudit, Vertragsprüfung, Datenberichterstattung) werden mit echten Daten durchgängig umgesetzt. Die erste Version ist nach 7 Tagen verfügbar, der Validierungsbericht nach 14 Tagen. |
-| **2. Pilot** | 1–2 Monate | Private Bereitstellung auf Ihren Servern. Die ersten 3–5 Konnektoren (ERP / OA / Feishu / DingTalk / Datenbank) werden integriert. Eine Geschäftsabteilung wird abgedeckt. Audit- und Genehmigungsgrundlagen werden etabliert. |
-| **3. Skalierung** | 3–6 Monate | Erweiterung auf weitere Geschäftsbereiche und Konnektoren. Branchenbezogene Skill-Pakete werden aufgebaut. Interne Administratoren werden geschult. Ein Betriebsleitfaden und SLA werden bereitgestellt. |
+| **1. PoC** | 2 Wochen | 1–2 repräsentative Szenarien (Finanzprüfung, Vertragsprüfung, Datenberichterstattung) werden mit echten Daten durchgängig umgesetzt. Die erste Version ist nach 7 Tagen verfügbar, der Validierungsbericht nach 14 Tagen. |
+| **2. Pilot** | 1–2 Monate | Private Bereitstellung auf Ihren Servern. Die ersten 3–5 Konnektoren (ERP / OA / Feishu / DingTalk / Datenbank) werden angebunden. Ein Geschäftsbereich wird abgedeckt. Audit- und Genehmigungsgrundlagen werden etabliert. |
+| **3. Skalierung** | 3–6 Monate | Ausweitung auf weitere Geschäftsbereiche und Konnektoren. Industry-Skill-Pakete werden aufgebaut. Interne Administratoren werden geschult. Ein Betriebs-Runbook und ein SLA werden bereitgestellt. |
 
-Acht vorgefertigte Lösungsvorlagen decken gängige Szenarien ab: Finanzaudit, Vertragsprüfung, Datenberichterstattung, IT-Betrieb, HR-Onboarding, Vertriebsangebote, Inhaltserstellung und Besprechungszusammenfassungen.
+Acht vorgefertigte Lösungsvorlagen decken gängige Szenarien ab: Finanzprüfung, Vertragsprüfung, Datenberichterstattung, IT-Betrieb, Einarbeitung neuer Mitarbeitender, Vertriebsangebote, Inhaltserstellung und Sitzungszusammenfassungen.
 
-## 10. Wohin die Reise geht
+## 10. Wohin das führt
 
-**Kurzfristig – Konnektorentiefe.** Tier-3-Legacy-Konnektoren für den chinesischen Markt, eine umfassendere Xinchuang-Zertifizierung und ein AI Builder, der aus einer OpenAPI-Spezifikation oder einem Screenshot eines Datenbankschemas innerhalb weniger Minuten einen funktionierenden Konnektor erstellt.
+**Kurzfristig – mehr Tiefe bei den Connectors.** Tier-3-Legacy-Connectoren für den chinesischen Markt, eine umfassendere Xinchuang-Zertifizierung und ein AI Builder, der aus einer OpenAPI-Spezifikation oder einem Screenshot eines Datenbankschemas innerhalb weniger Minuten einen funktionierenden Connector erstellt.
 
-**Kurzfristig – Governance-Tiefe.** Umfangreicheres RBAC, vierstufige Konnektorberechtigungen, ein unabhängiger IdP, SSO standardmäßig sowie eine SOC-2- und ISO-27001-konforme Sicherheits- und Compliance-Ausrichtung.
+**Kurzfristig – mehr Tiefe bei der Governance.** Umfangreicheres RBAC, vierstufige Connector-Berechtigungen, ein unabhängiger IdP, SSO als Standard sowie eine auf SOC 2 und ISO 27001 ausgerichtete Sicherheitslage.
 
-**Mittelfristig – Ökosystem.** Cloud-SaaS, ein Connector Marketplace und branchenbezogene Solution-Pakete – die Infrastrukturebene, auf der Drittanbieter aufbauen.
+**Mittelfristig – das Ökosystem.** Cloud-SaaS, ein Connector Marketplace und branchenspezifische Solution-Pakete – die Infrastrukturebene, auf der Drittanbieter aufbauen.
 
-Die langfristige Wette ist, dass die Form von Enterprise-AI weit eher wie eine systemübergreifende Agentenplattform als wie eine CLI aussehen wird. Wissensarbeiter werden nicht zehn KI-Assistenten installieren. Stattdessen werden sie die Agentenplattform ihres Unternehmens fragen, und die Plattform wird wissen, wie sie jedes System erreicht, in dem die Antwort liegt – globale SaaS, den chinesischen Enterprise-Stack oder irgendetwas dazwischen. FIM One entwickelt diese Plattform.
+Die langfristige Wette ist, dass die Form von Enterprise-AI weit eher wie eine systemübergreifende Agentenplattform als wie eine CLI aussehen wird. Wissensarbeiter werden nicht zehn verschiedene AI-Assistenten installieren. Stattdessen werden sie die Agentenplattform ihres Unternehmens fragen, und die Plattform wird wissen, wie sie jedes System erreicht, das die Antwort enthält – globale SaaS-Angebote, den chinesischen Enterprise-Stack oder alles dazwischen. FIM One baut diese Plattform.
 
 ## 11. Appendix — Going Deeper
 

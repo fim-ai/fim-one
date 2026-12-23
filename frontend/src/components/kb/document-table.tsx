@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { useTranslations } from "next-intl"
-import { Trash2, Loader2, Eye, RotateCw } from "lucide-react"
+import { Trash2, Loader2, Eye, RotateCw, Lock, Users } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -12,6 +12,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { ChunkDrawer } from "@/components/kb/chunk-drawer"
+import { DocumentAccessDialog } from "@/components/kb/document-access-dialog"
 import { VisionNotice } from "@/components/kb/vision-notice"
 import { kbApi } from "@/lib/api"
 import type { KBDocumentResponse } from "@/types/kb"
@@ -22,6 +23,8 @@ interface DocumentTableProps {
   onDeleteDocument: (docId: string) => void
   /** Called once a retry was accepted, so the list can be fetched again. */
   onRetried?: () => void
+  /** Called with the document after its retrieval access was saved. */
+  onDocumentChanged?: (doc: KBDocumentResponse) => void
   chunkSize?: number
 }
 
@@ -49,6 +52,7 @@ export function DocumentTable({
   documents,
   onDeleteDocument,
   onRetried,
+  onDocumentChanged,
   chunkSize,
 }: DocumentTableProps) {
   const t = useTranslations("kb")
@@ -56,6 +60,7 @@ export function DocumentTable({
   const [selectedDoc, setSelectedDoc] = useState<KBDocumentResponse | null>(
     null,
   )
+  const [accessDoc, setAccessDoc] = useState<KBDocumentResponse | null>(null)
   const [retryingIds, setRetryingIds] = useState<Set<string>>(new Set())
   // The document as it was when its retry was sent: it shows as processing
   // until the parent fetches the list again and hands over a new object.
@@ -106,7 +111,7 @@ export function DocumentTable({
     <>
       <div className="rounded-lg border border-border overflow-hidden">
         {/* Header row */}
-        <div className="grid grid-cols-[1fr_60px_70px_70px_80px] gap-2 px-3 py-2 bg-muted/50 text-[11px] font-medium text-muted-foreground uppercase tracking-wider border-b border-border">
+        <div className="grid grid-cols-[1fr_60px_70px_70px_104px] gap-2 px-3 py-2 bg-muted/50 text-[11px] font-medium text-muted-foreground uppercase tracking-wider border-b border-border">
           <span>{t("filename")}</span>
           <span>{tc("type")}</span>
           <span>{t("chunks")}</span>
@@ -118,7 +123,7 @@ export function DocumentTable({
         {documents.map((doc) => (
           <div
             key={doc.id}
-            className="grid grid-cols-[1fr_60px_70px_70px_80px] gap-2 px-3 py-2 text-sm items-center border-b border-border/50 hover:bg-accent/5 transition-colors"
+            className="grid grid-cols-[1fr_60px_70px_70px_104px] gap-2 px-3 py-2 text-sm items-center border-b border-border/50 hover:bg-accent/5 transition-colors"
           >
             {/* Filename */}
             <div className="flex items-center gap-1.5 min-w-0">
@@ -133,6 +138,25 @@ export function DocumentTable({
               <span className="text-[10px] text-muted-foreground shrink-0">
                 {formatFileSize(doc.file_size)}
               </span>
+              {doc.access_scope && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Badge
+                      variant="secondary"
+                      className="text-[10px] px-1.5 py-0 h-5 w-fit gap-1 shrink-0 cursor-help"
+                    >
+                      <Lock className="h-2.5 w-2.5" />
+                      {t("documentAccess.badge")}
+                    </Badge>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" sideOffset={5}>
+                    {t("documentAccess.badgeTooltip", {
+                      units: doc.access_scope.unit_ids.length,
+                      users: doc.access_scope.user_ids.length,
+                    })}
+                  </TooltipContent>
+                </Tooltip>
+              )}
             </div>
 
             {/* Type */}
@@ -234,6 +258,20 @@ export function DocumentTable({
                   <Button
                     variant="ghost"
                     size="icon-xs"
+                    onClick={() => setAccessDoc(doc)}
+                    aria-label={t("documentAccess.action")}
+                    className="text-muted-foreground hover:text-foreground"
+                  >
+                    <Users className="h-3.5 w-3.5" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" sideOffset={5}>{t("documentAccess.action")}</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
                     onClick={() => onDeleteDocument(doc.id)}
                     className="text-muted-foreground hover:text-destructive"
                   >
@@ -246,6 +284,15 @@ export function DocumentTable({
           </div>
         ))}
       </div>
+
+      {accessDoc && (
+        <DocumentAccessDialog
+          kbId={kbId}
+          document={accessDoc}
+          onClose={() => setAccessDoc(null)}
+          onSaved={(updated) => onDocumentChanged?.(updated)}
+        />
+      )}
 
       {/* Chunk Drawer */}
       {selectedDoc && (

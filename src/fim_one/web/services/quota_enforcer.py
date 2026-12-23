@@ -237,6 +237,7 @@ _ENDPOINT_ENTRIES: dict[str, str] = {
     "ai_annotate": "ai_assist.db_annotate",
     "db_ai_chat": "db_chat",
     "kb_ai_chat": "kb_chat",
+    "generate_kb_overview": "kb_overview",
 }
 # The path parameter that names what the endpoint works on.
 _RESOURCE_PARAMS = ("agent_id", "connector_id", "kb_id")

@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useTranslations, useLocale } from "next-intl"
 import { SecurityEventsSection } from "@/components/settings/security-events-section"
-import { Copy, Check, Download, Loader2, Monitor, ShieldCheck, ShieldOff } from "lucide-react"
+import { Copy, Check, Download, Loader2, Monitor, ShieldCheck, ShieldOff, KeyRound } from "lucide-react"
 import { useDateFormatter } from "@/hooks/use-date-formatter"
 import { QRCodeSVG } from "qrcode.react"
 import { Input } from "@/components/ui/input"
@@ -42,6 +42,7 @@ import { toast } from "sonner"
 import { useAuth } from "@/contexts/auth-context"
 import { ACCESS_TOKEN_KEY, getApiDirectUrl } from "@/lib/constants"
 import type { UserInfo } from "@/types/auth"
+import { heldByIdentityProvider } from "@/lib/sso"
 
 const MIN_PASSWORD_LENGTH = 8
 const SUPPORTED_PROVIDERS = ["github", "google", "discord", "feishu"] as const
@@ -98,6 +99,10 @@ function OAuthBindingsSection({ user, onUnbind, onConnect }: { user: UserInfo; o
   const bindingMap = new Map(bindings.map((b) => [b.provider, b]))
   const hasPassword = user.has_password ?? false
   const canUnbindAny = hasPassword || bindings.length > 1
+  const isBuiltIn = (provider: string) => (SUPPORTED_PROVIDERS as readonly string[]).includes(provider)
+  // An account only a configured identity provider lets in: the server refuses
+  // to link a social sign-in to it, so none is offered.
+  const heldByProvider = !hasPassword && bindings.length > 0 && !bindings.some((b) => isBuiltIn(b.provider))
 
   return (
     <div className="space-y-4">
@@ -108,7 +113,7 @@ function OAuthBindingsSection({ user, onUnbind, onConnect }: { user: UserInfo; o
         </p>
       </div>
       <div className="space-y-3 max-w-md">
-        {SUPPORTED_PROVIDERS.map((provider) => {
+        {(heldByProvider ? [] : SUPPORTED_PROVIDERS).map((provider) => {
           const binding = bindingMap.get(provider)
           const isBound = !!binding
           // Disable unbind when: no password AND this is the only binding left
@@ -208,6 +213,36 @@ function OAuthBindingsSection({ user, onUnbind, onConnect }: { user: UserInfo; o
             </div>
           )
         })}
+        {/* Links made by signing in through a configured identity provider.
+            They are managed by whoever administers that provider. */}
+        {bindings
+          .filter((b) => !isBuiltIn(b.provider))
+          .map((binding) => (
+            <div key={binding.provider} className="flex items-center gap-3 rounded-md border p-3">
+              <KeyRound className="h-5 w-5 text-muted-foreground" />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-medium truncate">
+                    {binding.name ?? binding.provider}
+                  </span>
+                  <Badge
+                    variant="secondary"
+                    className="text-[10px] bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
+                  >
+                    {t("connected")}
+                  </Badge>
+                </div>
+                {binding.email && (
+                  <p className="text-xs text-muted-foreground truncate">{binding.email}</p>
+                )}
+                {binding.bound_at && (
+                  <p className="text-xs text-muted-foreground">
+                    {t("bound", { date: formatDate(binding.bound_at) })}
+                  </p>
+                )}
+              </div>
+            </div>
+          ))}
       </div>
     </div>
   )
@@ -224,6 +259,7 @@ export function AccountSettings() {
     already_bound: t("bindErrorAlreadyBound"),
     already_connected: t("bindErrorAlreadyConnected"),
     feishu_email_required: t("bindErrorFeishuEmailRequired"),
+    held_by_provider: t("bindErrorHeldByProvider"),
     oauth_timeout: t("bindErrorTimeout"),
   }
 
@@ -329,6 +365,9 @@ export function AccountSettings() {
   const [resetResendCountdown, setResetResendCountdown] = useState(0)
 
   const hasPassword = user?.has_password ?? !user?.oauth_provider
+  // A held account signs in through its provider only: the server refuses a
+  // password for it, so the form is not offered.
+  const heldByProvider = !hasPassword && heldByIdentityProvider(user)
 
   const confirmMismatch =
     confirmPassword.length > 0 && newPassword !== confirmPassword
@@ -676,6 +715,13 @@ export function AccountSettings() {
               )}
             </div>
           )}
+        </div>
+      ) : heldByProvider ? (
+        <div className="space-y-4">
+          <div>
+            <h3 className="text-base font-medium">{t("passwordHeldTitle")}</h3>
+            <p className="text-sm text-muted-foreground">{t("passwordHeldDescription")}</p>
+          </div>
         </div>
       ) : (
         <div className="space-y-4">

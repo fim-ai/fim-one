@@ -21,10 +21,10 @@ bash scripts/setup-hooks.sh                # pre-commit hooks (required)
 ```
 
 <Note>
-  `LLM_API_KEY` ist nur erforderlich, um das Backend lokal auszuführen oder eine automatisch übersetzte Locale-Ausgabe bei Commit in der Vorschau anzuzeigen. Mitwirkende ohne einen Schlüssel können weiterhin EN-Änderungen committen — ein GitHub Actions-Workflow übersetzt nach dem PR-Merge auf `master`. Siehe [i18n](#i18n) unten.
+  `LLM_API_KEY` ist nur erforderlich, um das Backend lokal auszuführen oder beim Commit eine Vorschau auf automatisch übersetzte Ausgaben für Sprachumgebungen anzuzeigen. Contributors ohne Schlüssel können weiterhin EN-Änderungen committen — ein GitHub-Actions-Workflow übersetzt sie nach dem Merge des PRs auf `master`. Siehe unten unter [Internationalisierung](#i18n).
 </Note>
 
-Überprüfen Sie, dass alles funktioniert:
+Überprüfe, ob alles funktioniert:
 
 ```bash
 uv run pytest tests/ -x -q                # tests
@@ -92,47 +92,47 @@ Jedes neue Modul **muss** eine entsprechende Testdatei haben. Jeder Feature-Comm
 
 ---
 
-## Pipeline des Pre-Commit-Hooks
+## Pipeline für Pre-Commit-Hooks
 
-Der Hook wird bei jedem Commit automatisch ausgeführt. Er verarbeitet nur die für den jeweiligen Schritt relevanten bereitgestellten Dateien – wenn du nur Python-Dateien geändert hast, wird der i18n-Schritt übersprungen und umgekehrt.
+Der Hook wird bei jedem Commit automatisch ausgeführt. Er verarbeitet nur die für den jeweiligen Schritt relevanten bereitgestellten Dateien – wenn Sie nur Python-Dateien geändert haben, wird der i18n-Schritt übersprungen und umgekehrt.
 
-| Reihenfolge | Schritt | Auslöser | Aufgabe |
+| Reihenfolge | Schritt | Auslöser | Funktion |
 |---|---|---|---|
-| 0 | Schutz vor manuellen Sprachumgebungsänderungen | Eine bereitgestellte Datei unter `messages/{locale}/`, `docs/{locale}/` oder `README.{locale}.md` | Bricht den Commit ab. Korrigiere Übersetzungen stattdessen über `scripts/translation-glossary.md`. Die einzige Ausnahme ist `TRANSLATION_REPAIR=1`, um die Ausgabe von `scripts/translate.py` zu committen, wenn die englische Änderung bereits committed wurde. |
-| 1 | Neugenerierung der OpenAPI-Spezifikation | `src/fim_one/web/**/*.py` wurde geändert | Exportiert `docs/openapi.json` erneut aus den FastAPI-Routen |
-| 2 | Neugenerierung der Dokumentationsnavigation | `docs/nav.template.json`, `docs/docs.base.json`, `scripts/docs-nav-glossary.json` oder `docs/nav-overrides/*.json` wurde geändert | Erstellt `docs/docs.json` mit `scripts/build-docs-nav.py` neu |
-| 3 | i18n-Übersetzung | `messages/en/*.json`, `docs/*.mdx` oder `README.md` wurde geändert (lokaler `LLM_API_KEY` erforderlich, andernfalls übernimmt CI dies nach dem Merge) | Übersetzt neue oder geänderte Schlüssel in alle Zielsprachen |
-| 4 | mypy-Typprüfung | Eine Datei unter `src/fim_one/**/*.py` wurde geändert | Führt mypy mit der vollständigen Importkette für die bereitgestellten Dateien aus |
-| 5 | Aktualität der Verhaltensevaluierung | Bereitgestellte Dateien aus der Beobachtungsliste in `scripts/eval_stamp.py` (System-Prompt, ReAct-Schleife, integrierte Tools) | Verweigert den Commit, bis `uv run pytest evals/ -q` für die Änderung ausgeführt wurde; `SKIP_EVALS=1` umgeht diese Prüfung |
-| 6 | Prüfung von Markdown-Links | Eine `.md`- oder `.mdx`-Datei wurde bereitgestellt | `scripts/check_md_links.py` weist Links auf fehlende Seiten oder Assets sowie `#anchors` zurück, die keiner Überschrift entsprechen, und zwar in sämtlichen Dateien unter `docs/` (eine Umbenennung kann Links in Dateien beschädigen, die du nicht bereitgestellt hast). Wird ebenfalls in CI ausgeführt. |
+| 0 | Schutz vor Bearbeitung von Sprachversionen | Eine bereitgestellte Datei unter `messages/{locale}/`, `docs/{locale}/` oder `README.{locale}.md` | Bricht den Commit ab. Korrigieren Sie Übersetzungen stattdessen über `scripts/translation-glossary.md`. Die einzige Ausnahme ist `TRANSLATION_REPAIR=1`, um die Ausgabe von `scripts/translate.py` zu committen, wenn die englische Änderung bereits committet wurde. |
+| 1 | Regenerierung der OpenAPI-Spezifikation | `src/fim_one/web/**/*.py` wurde geändert | Exportiert `docs/openapi.json` erneut aus den FastAPI-Routen |
+| 2 | Regenerierung der Dokumentationsnavigation | `docs/nav.template.json`, `docs/docs.base.json`, `scripts/docs-nav-glossary.json` oder `docs/nav-overrides/*.json` wurde geändert | Erstellt `docs/docs.json` mit `scripts/build-docs-nav.py` neu |
+| 3 | i18n-Übersetzung | `messages/en/*.json`, `docs/*.mdx` oder `README.md` wurde geändert (lokales `LLM_API_KEY` erforderlich, andernfalls übernimmt CI den Schritt nach dem Merge) | Übersetzt neue oder geänderte Schlüssel in alle Zielsprachen |
+| 4 | mypy-Typprüfung | Eine Datei unter `src/fim_one/**/*.py` wurde geändert | Führt mypy mit der vollständigen Importkette für bereitgestellte Dateien aus |
+| 5 | Aktualität der Verhaltens-Evaluierung | Bereitgestellte Dateien auf der Beobachtungsliste in `scripts/eval_stamp.py` (System-Prompt, ReAct-Schleife, integrierte Tools) | Verweigert den Commit, bis `uv run pytest evals/ -q` für die Änderung ausgeführt wurde; `SKIP_EVALS=1` umgeht diese Prüfung |
+| 6 | Prüfung von Markdown-Links | Eine `.md`- oder `.mdx`-Datei wurde bereitgestellt | `scripts/check_md_links.py` weist Links auf fehlende Seiten oder Assets sowie `#anchors` zurück, die zu keiner Überschrift passen, und zwar in allen Dateien unter `docs/` (eine Umbenennung kann Links in nicht bereitgestellten Dateien beschädigen). Wird ebenfalls in CI ausgeführt. |
 | 7 | MDX-Validierung | Eine `.mdx`-Datei wurde bereitgestellt | Validiert die JSX-/MDX-Syntax, bevor sie Mintlify erreicht |
 
-Wenn ein Schritt fehlschlägt, wird der Commit abgebrochen. Behebe die gemeldeten Fehler und versuche es erneut.
+Wenn ein Schritt fehlschlägt, wird der Commit abgebrochen. Beheben Sie die gemeldeten Fehler und versuchen Sie es erneut.
 
 ---
 
 ## Internationalisierung
 
-FIM One unterstützt 6 Sprachumgebungen (EN, ZH, JA, KO, DE, FR). Die Übersetzungen werden vollständig automatisiert erstellt.
+FIM One unterstützt 6 Sprachumgebungen (EN, ZH, JA, KO, DE, FR). Übersetzungen werden vollständig automatisiert erstellt.
 
 **Bearbeite ausschließlich englische Quelldateien:**
 
-- `frontend/messages/en/{namespace}.json` -- UI-Texte
-- `docs/*.mdx` (Stammebene, nicht in Sprachunterverzeichnissen) -- Dokumentation
+- `frontend/messages/en/{namespace}.json` -- UI-Strings
+- `docs/*.mdx` (Stammverzeichnis, keine Sprachunterverzeichnisse) -- Dokumentation
 - `README.md` -- Projekt-README
 
-Andere Sprachdateien (`messages/zh/`, `docs/zh/`, `README.zh.md` usw.) werden **automatisch generiert**. Der Pre-Commit-Hook lehnt Commits ab, die diese Dateien manuell ändern. Um eine fehlerhafte Übersetzung zu korrigieren, bearbeite [`scripts/translation-glossary.md`](https://github.com/fim-ai/fim-one/blob/master/scripts/translation-glossary.md) — die über den Prompt injizierte zentrale Quelle für alle Übersetzungsregeln — und generiere die betroffenen Dateien anschließend mit `uv run scripts/translate.py --files <en-sources> --force` neu. Jede Korrektur am Glossar wird dauerhaft auf alle fünf Sprachumgebungen angewendet.
+Andere Sprachdateien (`messages/zh/`, `docs/zh/`, `README.zh.md` usw.) werden **automatisch generiert**. Der Pre-Commit-Hook lehnt Commits ab, bei denen diese Dateien manuell bearbeitet wurden. Um eine fehlerhafte Übersetzung zu korrigieren, bearbeite [`scripts/translation-glossary.md`](https://github.com/fim-ai/fim-one/blob/master/scripts/translation-glossary.md) — die per Prompt injizierte zentrale Quelle für jede Übersetzungsregel — und generiere die betroffenen Dateien anschließend mit `uv run scripts/translate.py --files <en-sources> --force` neu. Jede Korrektur im Glossar gilt dauerhaft für alle fünf Sprachvarianten.
 
-**Zwei Wege zum Generieren von Sprachdateien:**
+**Zwei Wege zum Generieren der Sprachdateien:**
 
-1. **Lokaler Pre-Commit-Hook** — wird ausgeführt, wenn `LLM_API_KEY` in `.env` gesetzt ist. Die Übersetzung erfolgt vor dem Push, sodass du die Ausgabe vorab prüfen kannst.
-2. **CI-Fallback** — wenn der lokale Hook keinen Schlüssel hatte und übersprungen wurde, übersetzt [`.github/workflows/i18n-sync.yml`](https://github.com/fim-ai/fim-one/blob/master/.github/workflows/i18n-sync.yml) die Dateien nach dem Merge auf `master` und erstellt automatisch einen Commit mit dem Ergebnis.
+1. **Lokaler Pre-Commit-Hook** — wird ausgeführt, wenn `LLM_API_KEY` in `.env` gesetzt ist. Die Übersetzung erfolgt vor dem Push, sodass du die Ausgabe vorher prüfen kannst.
+2. **CI-Fallback** — wenn der lokale Hook keinen Schlüssel hatte und den Vorgang übersprungen hat, übersetzt [`.github/workflows/i18n-sync.yml`](https://github.com/fim-ai/fim-one/blob/master/.github/workflows/i18n-sync.yml) nach dem Merge auf `master` und erstellt automatisch einen Commit mit dem Ergebnis.
 
-Beitragende ohne API-Schlüssel können EN-Änderungen problemlos committen — der CI-Weg stellt sicher, dass die Sprachumgebungen korrekt übernommen werden.
+Mitwirkende ohne API-Schlüssel können EN-Änderungen problemlos committen — der CI-Weg stellt sicher, dass die Sprachvarianten korrekt übernommen werden.
 
-**Hinzufügen eines neuen i18n-Namespace:** Erstelle `messages/en/{ns}.json` — die Dateien für die anderen Sprachumgebungen werden beim nächsten Commit oder nach dem Merge in der CI generiert.
+**Einen neuen i18n-Namespace hinzufügen:** Erstelle `messages/en/{ns}.json` — die Dateien für die anderen Sprachvarianten werden beim nächsten Commit oder nach dem Merge in der CI generiert.
 
-**Vollständige Neuübersetzung erzwingen:** `uv run scripts/translate.py --all` (erfordert einen lokalen `LLM_API_KEY`).
+**Vollständige Neuübersetzung erzwingen:** `uv run scripts/translate.py --all` (erfordert lokalen `LLM_API_KEY`).
 
 ---
 

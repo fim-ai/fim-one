@@ -12,28 +12,30 @@ exécuté*.
 
 ## Les trois couches
 
-| Couche       | Responsable                  | Ce qu’elle contrôle                       |
-| ------------ | ---------------------------- | ----------------------------------------- |
-| Autorisation | `core/hooks/*`               | Si un appel d’outil spécifique peut s’exécuter |
-| Sécurité     | `core/security/*`            | Identifiants, SSRF, authentification MCP  |
-| **Garde-fou** | `core/agent/guardrail.py`   | Contenu de l’entrée utilisateur et de la sortie du modèle |
+| Couche       | Responsable                    | Ce qu’elle contrôle                         |
+| ------------ | ------------------------------ | ------------------------------------------- |
+| Permissions  | `core/hooks/*`                 | Si un appel d’outil spécifique peut être exécuté |
+| Sécurité     | `core/security/*`              | Identifiants, SSRF, authentification MCP   |
+| **Garde-fou** | `core/agent/guardrail.py`     | Contenu de l’entrée utilisateur et de la sortie du modèle |
 
-Un tour passe indépendamment par les trois couches :
+Un tour passe indépendamment par ces trois couches :
 
 * Les garde-fous d’entrée s’exécutent **avant tout appel LLM**, de sorte qu’un déclencheur interrompt le tour sans consommer de tokens.
-* Le contrôle des autorisations s’exécute **après** que le modèle a décidé quel outil invoquer.
-* Les vérifications de sécurité s’exécutent **dans** chaque intégration de connecteur / fournisseur.
-* Les garde-fous de sortie s’exécutent **après** que l’agent a produit sa réponse finale. Lorsque la réponse est diffusée token par token, la vérification s’exécute une fois le flux terminé ; le texte peut donc déjà être affiché à l’écran lorsque le déclencheur se manifeste.
+* Le contrôle des permissions s’exécute **après** que le modèle a décidé quel outil appeler.
+* Les vérifications de sécurité s’exécutent **au sein de chaque intégration de connecteur ou de fournisseur**.
+* Les garde-fous de sortie s’exécutent **après** que l’agent a produit sa réponse finale.
+  Lorsque la réponse est diffusée token par token, la vérification s’exécute une fois le flux terminé ; du texte peut donc déjà être affiché à l’écran lorsque le déclencheur se déclenche.
 
+IMPORTANT : <!--CODE_BLOCK_N--> les espaces réservés représentent des blocs de code préextraits. Préservez chaque espace réservé exactement tel quel. Ne les traduisez pas, ne les modifiez pas et ne les supprimez pas.
 
 ## Garde-fous intégrés
 
 | Nom           | Côté    | Comportement |
 | -------------- | ------- | ----------- |
-| `jailbreak`    | entrée   | Détecteur basé sur des expressions régulières qui identifie les formulations connues visant à contourner les instructions (« ignore previous instructions », DAN, mode développeur, etc.). Activé par défaut. |
-| `max_length`   | sortie  | Se déclenche lorsque la réponse de l’agent dépasse `FIM_GUARDRAIL_MAX_OUTPUT_CHARS` (50 000 caractères par défaut). Désactivé par défaut. |
+| `jailbreak`    | entrée   | Détecteur basé sur des expressions régulières pour les formulations connues visant à remplacer les instructions du prompt (« ignore previous instructions », DAN, mode développeur, etc.). Activé par défaut. |
+| `max_length`   | sortie   | Se déclenche lorsque la réponse de l’agent dépasse `FIM_GUARDRAIL_MAX_OUTPUT_CHARS` (50 000 caractères par défaut). Désactivé par défaut. |
 
-Lorsqu’un mécanisme de déclenchement se déclenche, le flux de chat émet un événement Server-Sent Event structuré `guardrail_tripwired` :
+Lorsqu’un seuil se déclenche, le flux de chat émet un événement Server-Sent `guardrail_tripwired` structuré :
 
 ```json
 {

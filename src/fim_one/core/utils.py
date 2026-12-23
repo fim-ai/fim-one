@@ -10,7 +10,6 @@ import re
 from collections.abc import Coroutine
 from typing import Any
 
-
 logger = logging.getLogger(__name__)
 
 # Strong references to in-flight fire-and-forget background tasks.  asyncio only
@@ -269,6 +268,10 @@ def get_language_directive(preferred_language: str | None) -> str | None:
         "zh": (
             "Language preference: 用户偏好使用中文回复。"
             "请遵循此偏好，除非 Agent 指令或任务本身要求使用其他语言（如翻译任务）。"
+        ),
+        "zh-TW": (
+            "Language preference: 使用者偏好以繁體中文回覆。"
+            "請遵循此偏好，除非 Agent 指令或任務本身要求使用其他語言（如翻譯任務）。"
         ),
     }
     return directives.get(preferred_language)

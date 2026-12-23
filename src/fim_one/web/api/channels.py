@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 import os
 import uuid
+from dataclasses import replace
 from datetime import datetime, UTC
 from typing import Any, Literal
 
@@ -41,12 +42,13 @@ from fim_one.core.channels.feishu import (
 from fim_one.core.audit import actions
 from fim_one.core.audit import writer as audit
 from fim_one.core.audit.redact import diff_changes
-from fim_one.db import get_session
+from fim_one.db import get_session, release_session
 from fim_one.web.audit_events import record_resource
 from fim_one.web.exceptions import AppError
+from fim_one.core import org_permissions as perms
 from fim_one.web.auth import (
     get_current_user,
-    require_org_admin,
+    require_org_permission,
     require_org_member,
 )
 from fim_one.db.models.channel import Channel, ConfirmationRequest
@@ -161,7 +163,7 @@ async def create_channel(
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> ChannelResponse:
     """Create a new channel.  Requires org admin (or org owner)."""
-    await require_org_admin(body.org_id, user, db)
+    await require_org_permission(body.org_id, user, db, perms.CHANNELS_MANAGE)
     _require_valid_config(body.type, body.config or {})
 
     ch = Channel(
@@ -240,7 +242,7 @@ async def update_channel(
 ) -> ChannelResponse:
     """Update channel fields.  Requires org admin."""
     channel = await _load_channel_or_404(db, channel_id)
-    await require_org_admin(channel.org_id, user, db)
+    await require_org_permission(channel.org_id, user, db, perms.CHANNELS_MANAGE)
     before = _channel_state(channel)
 
     if body.name is not None:
@@ -280,7 +282,7 @@ async def delete_channel(
     ``confirmation_requests``.
     """
     channel = await _load_channel_or_404(db, channel_id)
-    await require_org_admin(channel.org_id, user, db)
+    await require_org_permission(channel.org_id, user, db, perms.CHANNELS_MANAGE)
     await record_resource(
         db, user, actions.CHANNEL_DELETE, "channel", channel, detail=f"type={channel.type}"
     )
@@ -326,6 +328,9 @@ async def test_channel(
     # check, so users who don't want approval gates aren't confused by
     # Approve/Reject buttons on a "test" message.
     sender = user.email or user.username
+    # The message is sent, and its record written on a session of its own,
+    # with this one's connection given back.
+    await release_session(db)
     result = await adapter.send_notice(
         "FIM One test message",
         f"Sent by {sender} to check that this channel can deliver.",
@@ -592,7 +597,7 @@ async def discover_chats(
 
     if body.channel_id:
         channel = await _load_channel_or_404(db, body.channel_id)
-        await require_org_admin(channel.org_id, user, db)
+        await require_org_permission(channel.org_id, user, db, perms.CHANNELS_MANAGE)
         stored_base_url = (channel.config or {}).get("base_url")
         if app_secret is None or base_url is None:
             # The stored secret only ever goes to the host it was saved for;
@@ -620,7 +625,7 @@ async def discover_chats(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="org_id is required when channel_id is not provided.",
             )
-        await require_org_admin(body.org_id, user, db)
+        await require_org_permission(body.org_id, user, db, perms.CHANNELS_MANAGE)
         if not app_secret:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -809,6 +814,7 @@ async def channel_callback(
                 confirmation_id=confirmation_id,
                 decision=decision,
                 open_id=open_id,
+                union_id=carrier_decision.actor_alt,
             )
         else:
             # Unknown / malformed payload — still return a well-formed
@@ -891,14 +897,19 @@ async def _decide_from_click(
     confirmation_id: str,
     decision: Literal["approve", "reject"],
     open_id: str | None,
+    union_id: str | None = None,
 ) -> dict[str, Any]:
     """Record an Approve / Reject click, or say why it does not count.
 
     The clicker is identified by the app-scoped Feishu ``open_id``; it maps
-    to a FIM user via the ``feishu`` OAuth binding (which requires the login
-    and channel integrations to share one Feishu app).  Unmappable clickers
+    to a FIM user via that user's ``feishu`` external identity.  When the
+    channel's app is not the app the user signed in through, the ``open_id``
+    is unknown here and the ``union_id`` (the same for both apps of one
+    developer, recorded at sign-in) identifies the user.  Unmappable clickers
     are denied — chat membership alone must never satisfy the rule, or any
-    member of the target group could approve.  Who may decide is read off
+    member of the target group could approve.  A click decides only a request
+    of the channel's own organization, and never by a platform
+    administrator's right to decide any request.  Who may decide is read off
     the row by ``ConfirmationService.may_decide``, the same rule the portal
     applies.  Only a request this channel carried can be decided here: the
     signature proves which organization's app is calling, not that the
@@ -912,7 +923,7 @@ async def _decide_from_click(
 
     try:
         actor: Principal | None = await resolve_external_actor(
-            db, provider="feishu", subject=open_id
+            db, provider="feishu", subject=open_id, alt_subject=union_id
         )
     except AssemblyRefusal:
         await _record_denied_click(channel, confirmation_id, "linked account is disabled")
@@ -923,6 +934,19 @@ async def _decide_from_click(
             "Your Feishu account is not linked to FIM One — link it "
             "(or decide in the portal) to respond to approvals."
         )
+
+    # The callback's signature is made with a key the channel's managers
+    # entered, so the body, the clicker's id included, is as trustworthy as
+    # they are. Two limits follow. A click counts only for a request of the
+    # channel's own organization (a request with none: of a member of it,
+    # who chose this channel), whatever the request row says about where it
+    # was sent. And a platform administrator's right to decide any request
+    # is not exercised through a click: they decide in the portal.
+    if not await _request_is_of_channel_org(db, channel, confirmation_id):
+        await _record_denied_click(channel, confirmation_id, "request of another organization")
+        return _denied("Confirmation request not found.")
+    if actor.is_admin:
+        actor = replace(actor, is_admin=False)
 
     try:
         row = await _confirmation_service().decide(
@@ -967,6 +991,38 @@ async def _decide_from_click(
         tool_name=str(raw_tool) if raw_tool else None,
         decided_by=open_id,
     )
+
+
+async def _request_is_of_channel_org(
+    db: AsyncSession, channel: Channel, confirmation_id: str
+) -> bool:
+    """Whether the request is one the channel's organization may see decided here.
+
+    A request that does not exist passes: ``decide`` answers for it.
+    """
+    from fim_one.db.models.organization import OrgMembership
+
+    found = (
+        await db.execute(
+            select(ConfirmationRequest.org_id, ConfirmationRequest.user_id).where(
+                ConfirmationRequest.id == confirmation_id
+            )
+        )
+    ).one_or_none()
+    if found is None:
+        return True
+    if found.org_id:
+        return bool(found.org_id == channel.org_id)
+    if not found.user_id:
+        return False
+    return (
+        await db.scalar(
+            select(OrgMembership.id).where(
+                OrgMembership.org_id == channel.org_id,
+                OrgMembership.user_id == found.user_id,
+            ).limit(1)
+        )
+    ) is not None
 
 
 async def _record_denied_click(channel: Channel, confirmation_id: str, why: str) -> None:

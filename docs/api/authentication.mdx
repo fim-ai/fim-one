@@ -85,8 +85,9 @@ Available scopes:
 
 | Scope | Allows |
 |-------|--------|
-| `chat` | POST /api/react, POST /api/dag, POST /api/auto, POST /api/chat/ticket, POST /api/chat/inject, POST /api/chat/inject/recall, POST /api/chat/resume, and GET/POST /api/conversations, GET/PATCH/DELETE /api/conversations/`{id}` |
+| `chat` | POST /api/react, POST /api/dag, POST /api/auto, POST /api/chat/ticket, POST /api/chat/inject, POST /api/chat/inject/recall, POST /api/chat/resume, POST /api/chat/stop, and GET/POST /api/conversations, GET/PATCH/DELETE /api/conversations/`{id}`, GET /api/conversations/`{id}`/events, GET /api/conversations/`{id}`/active-turn |
 | `agents` | GET /api/agents, GET /api/agents/`{id}` |
+| `agents:invoke` | The published API (POST /api/v1/agents/`{id}`/invoke, /invoke/stream, /invoke/async; the same for /api/v1/workflows/`{id}`; GET /api/v1/runs/`{run_id}`, POST /api/v1/runs/`{run_id}`/cancel) and the MCP endpoint /api/mcp |
 | `kb` | GET /api/knowledge-bases, POST /api/knowledge-bases/`{id}`/retrieve |
 | `connectors` | Everything under /api/connectors |
 | `admin` | Everything under /api/admin (the key's owner must be an administrator) |
@@ -107,7 +108,7 @@ curl -X POST https://your-domain.com/api/me/api-keys \
 
 JWT tokens are short-lived and issued at login. They're used for:
 
-- **SSE Streaming Endpoints**: Pass tokens in the request body for `/api/react`, `/api/dag` and `/api/auto`
+- **SSE Streaming Endpoints**: Pass tokens in the request body for `/api/react`, `/api/dag` and `/api/auto`, or in the `Authorization: Bearer` header when the body has none
 - **Portal Session**: Frontend authentication
 
 ### Getting a JWT Token
@@ -135,6 +136,10 @@ Response:
 }
 ```
 
+### Stream tickets
+
+`POST /api/chat/ticket` exchanges your credential for a ticket that is valid for 60 seconds. A ticket is accepted in the `token` field of `/api/react`, `/api/dag` and `/api/auto` and nowhere else: every other endpoint answers `401`. A ticket requested with an API key acts as that key. It carries the key's scopes, and stops working when the key is disabled, deleted or expired.
+
 ### Two-factor authentication
 
 When the account has two-factor authentication enabled, sign-in does not return tokens. `POST /api/auth/login` and `POST /api/auth/login-with-code` answer with a short-lived temporary token instead:
@@ -161,7 +166,7 @@ The temporary token is valid for 5 minutes. Signing in through an OAuth provider
 
 ### Using JWT for Streaming
 
-For SSE endpoints, include the token in the request body. The field accepts a JWT access token or an API key (a scoped key needs the `chat` scope):
+For SSE endpoints, include the token in the request body (an `Authorization: Bearer` header is read when the body has none). The field accepts a JWT access token or an API key (a scoped key needs the `chat` scope):
 
 ```bash
 curl -X POST https://your-domain.com/api/react \
@@ -336,7 +341,7 @@ Administrators can restrict API access by client address under admin **Security 
 }
 ```
 
-On the SSE endpoints, which read the token from the request body, the same condition returns `error_code` `token_expired`.
+On the SSE endpoints the same condition returns `error_code` `token_expired`.
 
 **Solution**: Use the refresh token to get a new access token:
 

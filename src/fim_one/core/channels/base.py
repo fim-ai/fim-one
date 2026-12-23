@@ -61,12 +61,16 @@ class CarrierDecision:
     ``decision`` is ``None`` when the click carried no recognisable choice,
     ``confirmation_id`` when it named no request. ``actor`` is the clicker's
     id on the platform (a Feishu ``open_id``); mapping it to a local user is
-    not the carrier's job.
+    not the carrier's job. ``actor_alt`` is a second id of the same person
+    that the platform keeps the same across its applications (a Feishu
+    ``union_id``), when the callback carries one: the ``actor`` id is only
+    known to the application that received the click.
     """
 
     confirmation_id: str | None
     decision: Literal["approve", "reject"] | None
     actor: str | None
+    actor_alt: str | None = None
 
 
 @runtime_checkable

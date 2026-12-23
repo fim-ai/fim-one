@@ -7,9 +7,19 @@ import { Select as SelectPrimitive } from "radix-ui"
 import { cn } from "@/lib/utils"
 
 function Select({
+  onValueChange,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Root>) {
-  return <SelectPrimitive.Root data-slot="select" {...props} />
+  // Inside a form, Radix keeps a hidden native <select> and reports its
+  // change. When the value is set from code before that element has the
+  // matching option, it reports "", which nobody chose (no item can have
+  // that value). Passing it on would wipe the value just set.
+  const handleValueChange = onValueChange
+    ? (value: string) => {
+        if (value !== "") onValueChange(value)
+      }
+    : undefined
+  return <SelectPrimitive.Root data-slot="select" onValueChange={handleValueChange} {...props} />
 }
 
 function SelectGroup({

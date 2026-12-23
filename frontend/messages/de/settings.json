@@ -279,13 +279,16 @@
     "dataExportSuccess": "Datenexport gestartet",
     "dataExportFailed": "Fehler beim Exportieren von Daten",
     "bindErrorTimeout": "Der Anbieter hat zu lange zum Antworten benötigt. Bitte versuchen Sie es erneut.",
-    "sessionsPendingSecondFactor": "Warten auf den zweiten Faktor",
+    "sessionsPendingSecondFactor": "Warten auf zweiten Faktor",
     "securityEventsTitle": "Sicherheitsereignisse",
-    "securityEventsDescription": "Änderungen an deinem Passwort, der Zwei-Faktor-Authentifizierung, den Anmeldeanbietern, API-Schlüsseln und Sitzungen, einschließlich des Ortes, von dem aus sie vorgenommen wurden.",
+    "securityEventsDescription": "Änderungen an deinem Passwort, der Zwei-Faktor-Authentifizierung, den Anmeldeanbietern, API-Schlüsseln und Sitzungen sowie der Ort, von dem aus sie vorgenommen wurden.",
     "securityEventsEvent": "Ereignis",
     "securityEventsByAdministrator": "Von einem Administrator",
     "securityEventsNoData": "Noch keine Sicherheitsereignisse",
-    "securityEventsLoadFailed": "Sicherheitsereignisse konnten nicht geladen werden"
+    "securityEventsLoadFailed": "Sicherheitsereignisse konnten nicht geladen werden",
+    "bindErrorHeldByProvider": "Dieses Konto meldet sich ausschließlich über den Identitätsanbieter Ihrer Organisation an. Daher kann keine andere Anmeldung damit verknüpft werden.",
+    "passwordHeldTitle": "Passwort",
+    "passwordHeldDescription": "Dieses Konto meldet sich ausschließlich über den Identitätsanbieter Ihrer Organisation an und hat daher hier kein Passwort. Ein Administrator, der den Anbieter verwaltet, kann dies ändern."
   },
   "appearance": {
     "title": "Erscheinungsbild",
@@ -356,7 +359,15 @@
     "manage": "Verwalten",
     "noConnectorCredentials": "Keine Connector-Anmeldedaten konfiguriert.",
     "noMcpCredentials": "Keine MCP-Server-Anmeldedaten konfiguriert.",
-    "loadFailed": "Fehler beim Laden der Anmeldedaten"
+    "loadFailed": "Fehler beim Laden der Anmeldedaten",
+    "unknownConnector": "Unbekannter Connector",
+    "unknownMcpServer": "Unbekannter MCP-Server",
+    "unavailableHint": "Sie haben keinen Zugriff mehr auf diese Ressource. Sie können die dafür gespeicherten Anmeldedaten löschen.",
+    "deleteConfirmTitle": "Diese Anmeldedaten löschen?",
+    "deleteConfirmDescription": "Ihre gespeicherten Anmeldedaten für {name} werden entfernt. Dies kann nicht rückgängig gemacht werden.",
+    "deleteSuccess": "Anmeldedaten gelöscht",
+    "deleteFailed": "Anmeldedaten konnten nicht gelöscht werden",
+    "oauthBadge": "OAuth"
   },
   "usage": {
     "title": "Nutzung",
@@ -378,7 +389,7 @@
     "unentitled": "Abonnieren Sie, um fortzufahren",
     "unentitledHint": "Diese Instanz erfordert einen kostenpflichtigen Plan, bevor Modelle verwendet werden können.",
     "origins": {
-      "direct_chat": "Direktchat",
+      "direct_chat": "Direkt-Chat",
       "workflows": "Workflows",
       "evaluations": "Evaluierungen",
       "ai_assist": "KI-Unterstützung",
@@ -423,7 +434,13 @@
     "unsubscribeFailed": "Abmeldung fehlgeschlagen",
     "noSubscriptions": "Noch keine Abos. Durchsuchen Sie den Marktplatz, um freigegebene Ressourcen zu entdecken.",
     "browseMarket": "Marktplatz durchsuchen",
-    "loadFailed": "Abos konnten nicht geladen werden"
+    "loadFailed": "Abos konnten nicht geladen werden",
+    "typeSkill": "Skill",
+    "unavailable": "Nicht mehr verfügbar",
+    "unavailableHint": "Dieses Abonnement gewährt Ihnen keinen Zugriff mehr auf die Ressource. Sie können es entfernen.",
+    "removeConfirmTitle": "Abonnement entfernen",
+    "removeConfirmDescription": "Dieses Abonnement gewährt Ihnen keinen Zugriff mehr auf Inhalte. Aus Ihrer Liste entfernen?",
+    "remove": "Entfernen"
   },
   "sidebar": {
     "billing": "Plan & Abrechnung"

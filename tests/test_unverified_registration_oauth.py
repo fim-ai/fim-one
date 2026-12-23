@@ -25,18 +25,20 @@ import pytest_asyncio
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import make_url, select, text
+from sqlalchemy import delete, make_url, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 import fim_one.db.models  # noqa: F401
 from fim_one.db import get_session
 from fim_one.db.base import Base
-from fim_one.db.models import User, UserOAuthBinding
+from fim_one.db.models import User
 from fim_one.db.models.email_verification import EmailVerification
+from fim_one.db.models.identity import ExternalIdentity
 from fim_one.web.api import auth as auth_api
 from fim_one.web.api.oauth import _handle_login
 from fim_one.web.exceptions import AppError
 from fim_one.web.oauth import OAuthUserInfo
+from tests.identity_links import external_link_for, link_external
 
 _ADDRESS = "owner@example.com"
 _FIRST_PW = "first-password-1"
@@ -63,8 +65,8 @@ class _Env:
                 provider,
                 "http://frontend",
             )
-            binding = (await s.scalars(select(UserOAuthBinding).where(
-                UserOAuthBinding.provider == provider, UserOAuthBinding.oauth_id == oauth_id))).one()
+            binding = await external_link_for(s, provider, oauth_id)
+            assert binding is not None
             return str(binding.user_id)
 
     async def add_code(self, purpose: str, email: str = _ADDRESS, code: str = "424242") -> None:
@@ -230,6 +232,61 @@ class TestProviderSignInIsNeitherMergedNorBlocked:
         assert (await env.password_login(_ADDRESS, "owners-reset-password")).json()["user"]["id"] == owner_id
         assert (await env.password_login(_ADDRESS, _FIRST_PW)).json()["user"]["id"] == unproven.id
         assert (await env.password_login(_ADDRESS, "neither-password")).status_code == 401
+
+    async def _two_holders_with_passwords(self, env: _Env) -> tuple[User, str]:
+        """The unproven account (password ``_FIRST_PW``) and the proven one's id."""
+        assert (await env.register()).status_code == 200
+        (unproven,) = await env.users()
+        owner_id = await env.oauth_login()
+        await env.add_code("reset_password")
+        r = await env.client.post("/api/auth/verify-forgot-code", json={"email": _ADDRESS, "code": "424242"})
+        r = await env.client.post("/api/auth/forgot-password", json={
+            "email": _ADDRESS, "reset_token": r.json()["data"]["reset_token"],
+            "new_password": "owners-reset-password"})
+        assert r.status_code == 200
+        return unproven, owner_id
+
+    async def test_signing_in_to_one_holder_spends_an_attempt_of_the_other(
+        self, env: _Env, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Accepted: the proven account is compared first, so a sign-in to the
+        # other account counts as a wrong password there, and the client
+        # address keeps the attempt.
+        from fim_one.web.services.verification_codes import _login_row_id
+
+        unproven, owner_id = await self._two_holders_with_passwords(env)
+        monkeypatch.setenv("AUTH_LOGIN_FAILURES_PER_IP_HOUR", "2")
+        for _ in range(2):
+            r = await env.password_login(_ADDRESS, _FIRST_PW)
+            assert r.status_code == 200 and r.json()["user"]["id"] == unproven.id
+        async with env.sessions() as s:
+            row = await s.get(EmailVerification, _login_row_id(owner_id))
+            assert row is not None and row.attempts == 2
+            assert await s.get(EmailVerification, _login_row_id(unproven.id)) is None
+        assert (await env.password_login(_ADDRESS, _FIRST_PW)).status_code == 429
+
+    async def test_guesses_through_the_other_account_lock_the_proven_one(self, env: _Env) -> None:
+        # Whoever holds the unproven account sets its password to each guess
+        # at the proven account's password and signs in with it.
+        from fim_one.web.auth import hash_password
+        from fim_one.web.services.verification_codes import _login_row_id
+
+        unproven, owner_id = await self._two_holders_with_passwords(env)
+        guesses = [f"guess-{i}-password" for i in range(8)] + ["owners-reset-password"]
+        answers = []
+        for guess in guesses:
+            async with env.sessions() as s:
+                row = await s.get(User, unproven.id)
+                assert row is not None
+                row.password_hash = hash_password(guess)
+                await s.commit()
+            answers.append(await env.password_login(_ADDRESS, guess))
+        assert all(r.status_code == 200 for r in answers)
+        assert all(r.json()["user"]["id"] == unproven.id for r in answers)
+        async with env.sessions() as s:
+            row = await s.get(EmailVerification, _login_row_id(owner_id))
+            assert row is not None and row.verified_at is not None
+            assert row.verified_at.replace(tzinfo=row.verified_at.tzinfo or UTC) > datetime.now(UTC)
 
     async def test_two_holders_of_an_address_do_not_break_lookups(self, env: _Env) -> None:
         assert (await env.register()).status_code == 200
@@ -426,7 +483,9 @@ class TestFirstProofOfAnAddress:
             user.totp_backup_codes = '["x"]'
             user.oauth_provider, user.oauth_id = "github", "gh-other"
             s.add(ApiKey(user_id=unproven.id, name="k", key_prefix="fim_abcd", key_hash="h1", is_active=True))
-            s.add(UserOAuthBinding(user_id=unproven.id, provider="github", oauth_id="gh-other", email=_ADDRESS))
+            await link_external(
+                s, user_id=unproven.id, provider="github", subject="gh-other", email=_ADDRESS
+            )
             await s.commit()
             old_refresh = user.refresh_token
             await self._set_up_on_behalf(s, user)
@@ -484,9 +543,82 @@ class TestFirstProofOfAnAddress:
                         status="completed"),
             ConfirmationRequest(id="cr-1", user_id=user.id, mode="inline", status="pending"),
         ])
+        await self._share_and_subscribe(s, user, admin)
         user.default_agent_id = "ag-plain"
         user.system_instructions = "always reply in French"
         await s.commit()
+
+    async def _share_and_subscribe(self, s: AsyncSession, user: User, admin: User) -> None:
+        """Skills, inline workflows, what the account shared, what it subscribed to."""
+        from fim_one.db.models import Agent, Workflow
+        from fim_one.db.models.knowledge_base import KnowledgeBase
+        from fim_one.db.models.resource_subscription import ResourceSubscription
+        from fim_one.db.models.skill import Skill
+
+        s.add_all([
+            Skill(id="sk-own", user_id=user.id, name="own skill", content="c"),
+            Skill(id="sk-shared", user_id=user.id, name="shared skill", content="c",
+                  visibility="org", org_id="org-own", status="published"),
+            Workflow(id="wf-inline", user_id=user.id, name="inline wf", blueprint={}, status="active"),
+            Workflow(id="wf-shared", user_id=user.id, name="shared wf", blueprint={}, status="draft",
+                     visibility="org", org_id="org-theirs", publish_status="approved"),
+            Agent(id="ag-shared", user_id=user.id, name="shared agent", model_config_json={"model_name": "m"},
+                  visibility="org", org_id="org-theirs", status="published"),
+            KnowledgeBase(id="kb-shared", user_id=user.id, name="shared kb", visibility="org", org_id="org-own"),
+            # Published by others and subscribed to by this account.
+            Agent(id="ag-admin", user_id=admin.id, name="their agent", model_config_json={"model_name": "m"},
+                  visibility="org", org_id="org-theirs", status="published"),
+        ])
+        await s.flush()
+        s.add_all([
+            ResourceSubscription(user_id=user.id, resource_type="agent", resource_id="ag-admin",
+                                 org_id="org-theirs"),
+            # Not shared any more by the time the holder asks for it back.
+            ResourceSubscription(user_id=user.id, resource_type="connector", resource_id="cn-theirs",
+                                 org_id="org-theirs", source="auto"),
+        ])
+
+    async def _assert_shared_and_subscribed_off(self, s: AsyncSession, user_id: str) -> None:
+        from fim_one.db.models import Agent, Workflow
+        from fim_one.db.models.knowledge_base import KnowledgeBase
+        from fim_one.db.models.resource_subscription import ResourceSubscription
+        from fim_one.db.models.skill import Skill
+
+        skills = {r.id: (r.is_active, r.visibility, r.org_id) for r in (await s.scalars(select(Skill))).all()}
+        assert skills == {"sk-own": (False, "personal", None), "sk-shared": (False, "personal", None)}
+        wfs = {r.id: (r.status, r.visibility, r.org_id, r.publish_status)
+               for r in (await s.scalars(select(Workflow))).all()}
+        assert wfs["wf-inline"] == ("draft", "personal", None, None)
+        assert wfs["wf-shared"] == ("draft", "personal", None, None)
+        assert wfs["wf-1"][0] == "draft"  # never active: left as it was
+        shared_agent = await s.get(Agent, "ag-shared")
+        assert shared_agent is not None
+        assert (shared_agent.visibility, shared_agent.org_id, shared_agent.status) == ("personal", None, "draft")
+        kb = await s.get(KnowledgeBase, "kb-shared")
+        assert kb is not None and (kb.visibility, kb.org_id) == ("personal", None)
+        theirs = await s.get(Agent, "ag-admin")
+        assert theirs is not None and theirs.visibility == "org"  # not the account's: untouched
+        assert (await s.scalars(select(ResourceSubscription).where(
+            ResourceSubscription.user_id == user_id))).all() == []
+        user = await s.get(User, user_id)
+        assert user is not None
+        saved = user.security_notice["saved"]
+        assert set(saved["shared"]) == {"skill:sk-shared", "workflow:wf-shared", "agent:ag-shared"}
+        assert saved["shared"]["workflow:wf-shared"]["org_id"] == "org-theirs"
+        assert saved["shared"]["workflow:wf-shared"]["publish_status"] == "approved"
+        # ``cn-theirs`` granted nothing: removed and listed, not kept.
+        assert set(saved["subscriptions"]) == {"agent:ag-admin"}
+        # Each one set back to personal is in its organization's review trail.
+        from fim_one.db.models.review_log import ReviewLog
+
+        trail = {(r.org_id, r.resource_type, r.resource_id, r.action, r.actor_id)
+                 for r in (await s.scalars(select(ReviewLog))).all()}
+        assert trail == {
+            ("org-own", "skill", "sk-shared", "unpublished", user_id),
+            ("org-theirs", "workflow", "wf-shared", "unpublished", user_id),
+            ("org-theirs", "agent", "ag-shared", "unpublished", user_id),
+            ("org-own", "knowledge_base", "kb-shared", "unpublished", user_id),
+        }
 
     async def _assert_switched_off(self, s: AsyncSession, user_id: str) -> None:
         """Switched off by flags, nothing of the account's own lost."""
@@ -503,8 +635,8 @@ class TestFirstProofOfAnAddress:
         assert user is not None
         assert user.default_agent_id is None and user.system_instructions is None
         assert user.security_notice is not None
-        assert user.security_notice["saved"] == {
-            "system_instructions": "always reply in French", "default_agent": "ag-plain"}
+        saved = user.security_notice["saved"]
+        assert (saved["system_instructions"], saved["default_agent"]) == ("always reply in French", "ag-plain")
         wf = await s.get(Workflow, "wf-1")
         assert wf is not None
         assert wf.schedule_enabled is False and wf.access_suspended_at is not None
@@ -518,6 +650,7 @@ class TestFirstProofOfAnAddress:
         }
         assert active == {
             "ag-inline": False, "ag-cfg": False, "ag-plain": True, "ag-notify": True,
+            "ag-shared": True, "ag-admin": True,
             "mc-ep": False, "mc-plain": True,
             "cn-1": False, "cn-theirs": True, "mcp-1": False, "mcp-org": True, "ch-1": False,
         }
@@ -536,6 +669,7 @@ class TestFirstProofOfAnAddress:
         roles = dict((await s.execute(
             select(OrgMembership.org_id, OrgMembership.role).where(OrgMembership.user_id == user_id))).all())
         assert roles == {"org-theirs": "admin", "org-own": "owner"}
+        await self._assert_shared_and_subscribed_off(s, user_id)
 
     async def _assert_claimed(self, env: _Env, unproven: dict[str, Any], *, password_cleared: bool) -> User:
         import jwt
@@ -551,7 +685,7 @@ class TestFirstProofOfAnAddress:
             assert user.totp_enabled is False and user.totp_secret is None and user.totp_backup_codes is None
             assert user.oauth_provider is None and user.oauth_id is None
             assert (await s.scalars(select(ApiKey.is_active).where(ApiKey.user_id == user.id))).all() == [False]
-            assert (await s.scalars(select(UserOAuthBinding).where(UserOAuthBinding.user_id == user.id))).all() == []
+            assert (await s.scalars(select(ExternalIdentity).where(ExternalIdentity.user_id == user.id))).all() == []
             if password_cleared:
                 assert user.password_hash is None
             await self._assert_switched_off(s, user.id)
@@ -609,7 +743,21 @@ class TestFirstProofOfAnAddress:
             "workflow_schedules", "workflow_access", "agents_custom_endpoint", "agent_notifications",
             "model_configs", "connectors", "mcp_servers", "channels", "credentials_removed",
             "runs_cancelled", "requests_closed", "memberships",
+            "skills", "workflows_inline", "shared", "subscriptions",
         }
+        assert {i["id"] for i in kinds["skills"]["items"]} == {"sk-own", "sk-shared"}
+        assert {i["id"] for i in kinds["workflows_inline"]["items"]} == {"wf-inline"}
+        assert {(i["type"], i["id"], i["org_name"]) for i in kinds["shared"]["items"]} == {
+            ("agent", "ag-shared", "Theirs"), ("knowledge_base", "kb-shared", "Own"),
+            ("skill", "sk-shared", "Own"), ("workflow", "wf-shared", "Theirs")}
+        # ``cn-theirs`` is its owner's personal connector: the row grants nothing,
+        # so the notice gives its id and not its name.
+        assert {(i["type"], i["name"]) for i in kinds["subscriptions"]["items"]} == {
+            ("agent", "their agent"), ("connector", "cn-theirs")}
+        # Knowledge bases can no longer be shared: listed, not offered back.
+        assert notice["restorable_shared"] == ["agent:ag-shared", "skill:sk-shared", "workflow:wf-shared"]
+        # Listed above, not offered back: subscribing again would be refused.
+        assert notice["restorable_subscriptions"] == ["agent:ag-admin"]
         assert {i["id"] for i in kinds["credentials_removed"]["items"]} == {"cn-theirs", "mcp-org"}
         assert {(i["id"], i["role"]) for i in kinds["memberships"]["items"]} == {
             ("org-theirs", "admin"), ("org-own", "owner")}
@@ -636,6 +784,183 @@ class TestFirstProofOfAnAddress:
         async with env.sessions() as s:
             user = await s.get(User, unproven["id"])
             assert user is not None and user.default_agent_id == "ag-plain"
+
+    async def test_the_notice_says_which_items_are_on_again(self, env: _Env) -> None:
+        """Read from the rows on every load, so a reload keeps offering only
+        what is still off, however the item was switched back on."""
+        from sqlalchemy import update
+
+        from fim_one.db.models import ApiKey, Workflow
+        from fim_one.db.models.connector import Connector
+        from fim_one.db.models.skill import Skill
+
+        await self._unproven_with_every_way_in(env)
+        await env.add_code("login")
+        r = await env.client.post("/api/auth/login-with-code", json={"email": _ADDRESS, "code": "424242"})
+        headers = {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+        async def notice() -> dict[str, Any]:
+            me = (await env.client.get("/api/auth/me", headers=headers)).json()["data"]
+            return dict(me["security_notice"])
+
+        first = await notice()
+        assert first["turned_back_on"] == []
+        kinds = {item["kind"]: [i["id"] for i in item["items"]] for item in first["items"]}
+        connector, access = kinds["connectors"][0], kinds["workflow_access"][0]
+        key = first["sign_in"]["api_keys"][0]["id"]
+
+        async with env.sessions() as s:
+            await s.execute(update(Skill).where(Skill.id == "sk-own").values(is_active=True))
+            await s.execute(update(Workflow).where(Workflow.id == "wf-inline").values(status="active"))
+            await s.execute(update(Workflow).where(Workflow.id == access).values(access_suspended_at=None))
+            await s.execute(update(Connector).where(Connector.id == connector).values(is_active=True))
+            await s.execute(update(ApiKey).where(ApiKey.id == key).values(is_active=True))
+            await s.commit()
+        assert (await notice())["turned_back_on"] == sorted([
+            f"api_keys:{key}", f"connectors:{connector}", "skills:sk-own",
+            f"workflow_access:{access}", "workflows_inline:wf-inline",
+        ])
+
+        # Switched off again, it is offered again; a row that is gone is not listed.
+        async with env.sessions() as s:
+            await s.execute(update(Skill).where(Skill.id == "sk-own").values(is_active=False))
+            await s.execute(delete(Connector).where(Connector.id == connector))
+            await s.commit()
+        again = (await notice())["turned_back_on"]
+        assert "skills:sk-own" not in again and f"connectors:{connector}" not in again
+        assert "workflows_inline:wf-inline" in again
+
+    async def test_shared_items_and_subscriptions_are_put_back_from_the_notice(self, env: _Env) -> None:
+        from fim_one.db.models import Agent, Workflow
+        from fim_one.db.models.resource_subscription import ResourceSubscription
+        from fim_one.db.models.system_setting import SystemSetting
+        from fim_one.web.services.feature_flags import (
+            SETTING_FEATURE_SKILLS,
+            SETTING_FEATURE_WORKFLOWS,
+        )
+
+        unproven = await self._unproven_with_every_way_in(env)
+        async with env.sessions() as s:
+            s.add_all([SystemSetting(key=SETTING_FEATURE_SKILLS, value="true"),
+                       SystemSetting(key=SETTING_FEATURE_WORKFLOWS, value="true")])
+            await s.commit()
+        await env.add_code("login")
+        r = await env.client.post("/api/auth/login-with-code", json={"email": _ADDRESS, "code": "424242"})
+        headers = {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+        async def restore(item: str, rtype: str, rid: str) -> Any:
+            return await env.client.post("/api/auth/me/security-notice/restore", headers=headers,
+                                         json={"item": item, "resource_type": rtype, "resource_id": rid})
+
+        r = await restore("shared", "agent", "ag-shared")
+        assert r.status_code == 200 and r.json()["data"] == {"restored": "shared", "skipped": []}
+        r = await restore("shared", "workflow", "wf-shared")
+        assert r.json()["data"]["restored"] == "shared"
+        assert (await restore("shared", "agent", "ag-shared")).status_code == 404
+        assert (await restore("shared", "knowledge_base", "kb-shared")).status_code == 404
+        r = await restore("subscription", "agent", "ag-admin")
+        assert r.json()["data"] == {"restored": "subscription", "skipped": []}
+        # It granted nothing when it was removed, so the notice did not keep it.
+        assert (await restore("subscription", "connector", "cn-theirs")).status_code == 404
+
+        async with env.sessions() as s:
+            agent = await s.get(Agent, "ag-shared")
+            assert agent is not None and (agent.visibility, agent.org_id) == ("org", "org-theirs")
+            wf = await s.get(Workflow, "wf-shared")
+            assert wf is not None and (wf.visibility, wf.org_id) == ("org", "org-theirs")
+            subs = (await s.execute(select(ResourceSubscription.resource_type, ResourceSubscription.resource_id)
+                                    .where(ResourceSubscription.user_id == unproven["id"]))).all()
+            assert set(subs) == {("agent", "ag-admin")}
+        notice = (await env.client.get("/api/auth/me", headers=headers)).json()["data"]["security_notice"]
+        assert notice["restorable_shared"] == ["skill:sk-shared"]
+        assert notice["restorable_subscriptions"] == []
+
+    async def test_a_restore_keeps_what_another_restore_changed_meanwhile(
+        self, env: _Env, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.web.services import address_claim
+
+        unproven = await self._unproven_with_every_way_in(env)
+        await env.add_code("login")
+        r = await env.client.post("/api/auth/login-with-code", json={"email": _ADDRESS, "code": "424242"})
+        headers = {"Authorization": f"Bearer {r.json()['access_token']}"}
+        real_put_back = address_claim.put_back
+
+        async def put_back_then_other_restore(*args: Any, **kwargs: Any) -> str | None:
+            reason = await real_put_back(*args, **kwargs)
+            # Another restore of the account finishes while this one runs.
+            async with env.sessions() as s:
+                row = await s.get(User, unproven["id"])
+                assert row is not None
+                notice = dict(row.security_notice)
+                saved = dict(notice["saved"])
+                saved.pop("system_instructions")
+                row.security_notice = {**notice, "saved": saved}
+                await s.commit()
+            return reason
+
+        monkeypatch.setattr(address_claim, "put_back", put_back_then_other_restore)
+        r = await env.client.post("/api/auth/me/security-notice/restore", headers=headers,
+                                  json={"item": "shared", "resource_type": "agent", "resource_id": "ag-shared"})
+        assert r.json()["data"] == {"restored": "shared", "skipped": []}
+        notice = (await env.client.get("/api/auth/me", headers=headers)).json()["data"]["security_notice"]
+        assert "agent:ag-shared" not in notice["restorable_shared"]
+        assert "system_instructions" not in notice["restorable"]
+
+    async def test_sharing_again_after_leaving_the_organization_is_skipped(self, env: _Env) -> None:
+        from fim_one.db.models import Agent
+        from fim_one.db.models.organization import OrgMembership
+
+        unproven = await self._unproven_with_every_way_in(env)
+        await env.add_code("login")
+        r = await env.client.post("/api/auth/login-with-code", json={"email": _ADDRESS, "code": "424242"})
+        headers = {"Authorization": f"Bearer {r.json()['access_token']}"}
+        async with env.sessions() as s:
+            await s.execute(delete(OrgMembership).where(
+                OrgMembership.org_id == "org-theirs", OrgMembership.user_id == unproven["id"]))
+            await s.commit()
+
+        r = await env.client.post("/api/auth/me/security-notice/restore", headers=headers,
+                                  json={"item": "shared", "resource_type": "agent", "resource_id": "ag-shared"})
+        assert r.status_code == 200
+        assert r.json()["data"] == {"restored": None, "skipped": [
+            {"item": "shared", "id": "agent:ag-shared", "reason": "not_org_member"}]}
+        async with env.sessions() as s:
+            agent = await s.get(Agent, "ag-shared")
+            assert agent is not None and agent.visibility == "personal"
+        notice = (await env.client.get("/api/auth/me", headers=headers)).json()["data"]["security_notice"]
+        assert "agent:ag-shared" in notice["restorable_shared"]
+
+    @pytest.mark.parametrize("gone", ["deleted", "switched_off", "not_visible"])
+    async def test_a_default_agent_no_longer_usable_is_not_restored(self, env: _Env, gone: str) -> None:
+        from fim_one.db.models import Agent
+
+        unproven = await self._unproven_with_every_way_in(env)
+        await env.add_code("login")
+        r = await env.client.post("/api/auth/login-with-code", json={"email": _ADDRESS, "code": "424242"})
+        headers = {"Authorization": f"Bearer {r.json()['access_token']}"}
+        async with env.sessions() as s:
+            agent = await s.get(Agent, "ag-plain")
+            assert agent is not None
+            if gone == "deleted":
+                await s.delete(agent)
+            elif gone == "switched_off":
+                agent.is_active = False
+            else:
+                admin = (await s.scalars(select(User).where(User.email == "admin@example.com"))).one()
+                agent.user_id = admin.id
+            await s.commit()
+        r = await env.client.post("/api/auth/me/security-notice/restore", headers=headers,
+                                  json={"item": "default_agent"})
+        assert r.status_code == 200
+        reason = "resource_inactive" if gone == "switched_off" else "resource_not_found"
+        assert r.json()["data"] == {"restored": None, "skipped": [
+            {"item": "default_agent", "id": "ag-plain", "reason": reason}]}
+        async with env.sessions() as s:
+            user = await s.get(User, unproven["id"])
+            assert user is not None and user.default_agent_id is None
+            # Still kept: once the agent is usable again it can be restored.
+            assert user.security_notice["saved"]["default_agent"] == "ag-plain"
 
     async def test_a_suspended_workflow_neither_calls_its_webhook_nor_takes_its_key(
         self, env: _Env, monkeypatch: pytest.MonkeyPatch

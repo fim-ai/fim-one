@@ -178,7 +178,6 @@
   "myCredentialsHelpWithFallback": "이 커넥터에 대한 자신의 자격증명을 설정하세요. 설정하지 않으면 소유자의 기본 자격증명이 사용됩니다.",
   "myCredentialsHelpRequired": "이 커넥터를 사용하려면 자신의 자격증명을 제공해야 합니다.",
   "myCredentialsSaved": "자격증명이 성공적으로 저장되었습니다",
-  "myCredentialsSaveFailed": "자격증명 저장 실패",
   "myCredentialsDeleted": "자격증명이 삭제되었습니다",
   "credentialsHelpOwner": "안전하게 저장됩니다. 기존 자격증명을 유지하려면 비워두세요.",
   "publishTitle": "커넥터 게시",
@@ -237,5 +236,9 @@
   "aiPartialFailure": "{count, plural, one {# 실패} other {# 실패}}로 완료됨",
   "aiAllFailed": "모든 작업이 실패했습니다",
   "pii": "PII",
-  "piiTooltip": "쿼리 결과에서 이 열의 값을 마스킹합니다. 에이전트는 열이 존재한다는 사실은 여전히 확인할 수 있지만, 내용은 절대 볼 수 없습니다."
+  "piiTooltip": "쿼리 결과에서 이 열의 값을 마스킹합니다. 에이전트는 열이 존재한다는 사실은 여전히 확인할 수 있지만, 내용은 절대 볼 수 없습니다.",
+  "authTypeOAuth2": "OAuth 2.0(각 사용자가 승인)",
+  "exportAll": "모두 내보내기",
+  "exportAllSuccess": "{count, plural, one {#개 커넥터} other {#개 커넥터}}를 내보냈습니다. 인증 정보는 포함되지 않습니다.",
+  "importBatchSuccess": "{count, plural, one {#개 커넥터} other {#개 커넥터}}를 초안으로 가져왔습니다. 사용하기 전에 인증 정보를 입력하세요."
 }

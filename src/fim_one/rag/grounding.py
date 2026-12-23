@@ -17,6 +17,7 @@ from fim_one.core.model.types import ChatMessage
 from fim_one.core.utils import extract_json
 from fim_one.rag.base import Document
 from fim_one.rag.manager import KnowledgeBaseManager
+from fim_one.rag.retrieval_log import relevance as _relevance
 
 if TYPE_CHECKING:
     from fim_one.core.model.usage import UsageTracker
@@ -68,20 +69,6 @@ class GroundedResult:
 # Pipeline
 # ---------------------------------------------------------------------------
 
-def _relevance(doc: Document) -> float | None:
-    """Return a score for *doc* that ``min_score`` can be compared against.
-
-    Reranked, dense and FTS scores are absolute relevances. A hybrid result
-    that was never reranked carries an RRF value instead, which tops out
-    near 0.033 and would fail any sensible threshold, so fall back to the
-    better of its dense and FTS scores.
-    """
-    if not doc.rank_fused:
-        return doc.score
-    known = [s for s in (doc.vector_score, doc.fts_score) if s is not None]
-    return max(known) if known else None
-
-
 _DEFAULT_CONFIG: dict[str, Any] = {
     "top_k": 10,
     "min_score": 0.3,
@@ -131,6 +118,8 @@ class GroundingPipeline:
         kb_ids: list[str],
         user_id: str,
         kb_owner_map: dict[str, str] | None = None,
+        *,
+        viewer_id: str | None = None,
     ) -> GroundedResult:
         """Run the grounding pipeline.
 
@@ -141,6 +130,8 @@ class GroundingPipeline:
             kb_owner_map: Mapping of kb_id -> owner user_id for cross-user
                 retrieval. When a KB is owned by a different user, the vector
                 store path uses the owner's ID instead of the current user's.
+            viewer_id: The person the search is for; documents limited to
+                others are left out (``KnowledgeBaseManager.retrieve``).
 
         Stages:
           1. Multi-KB retrieval
@@ -149,7 +140,7 @@ class GroundingPipeline:
         """
         # Stage 1 — multi-KB retrieval
         evidence = await self._multi_kb_retrieve(
-            query, kb_ids, user_id, kb_owner_map=kb_owner_map,
+            query, kb_ids, user_id, kb_owner_map=kb_owner_map, viewer_id=viewer_id,
         )
 
         # Stage 2 — citation extraction (batched)
@@ -176,6 +167,8 @@ class GroundingPipeline:
         kb_ids: list[str],
         user_id: str,
         kb_owner_map: dict[str, str] | None = None,
+        *,
+        viewer_id: str | None = None,
     ) -> list[EvidenceUnit]:
         top_k = self._config["top_k"]
         min_score = self._config["min_score"]
@@ -187,6 +180,7 @@ class GroundingPipeline:
                 kb_id=kid,
                 user_id=_owner_map.get(kid, user_id),
                 top_k=top_k,
+                viewer_id=viewer_id,
             )
             for kid in kb_ids
         ]

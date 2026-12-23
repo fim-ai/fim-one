@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import os
 import socket
+import sys
 import urllib.request
+from collections import Counter
 from collections.abc import Iterator
 from typing import Any
 
@@ -16,7 +19,7 @@ from fim_one.core.model import ChatMessage, LLMResult
 from fim_one.core.tool import BaseTool, ToolRegistry
 
 from .fake_llm import FakeLLM
-
+from .pool_guard import Nested, Watch, watch
 
 # ---------------------------------------------------------------------------
 # SQLite test databases use the same journal settings as the application.
@@ -146,6 +149,8 @@ def _human_intervention_default(monkeypatch: pytest.MonkeyPatch) -> None:
     workflow tests see.
     """
     monkeypatch.delenv("WORKFLOW_HUMAN_INTERVENTION_ENABLED", raising=False)
+    # The HTTP Request switch likewise (on by default).
+    monkeypatch.delenv("WORKFLOW_HTTP_REQUEST_ENABLED", raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -170,6 +175,21 @@ def human_intervention_enabled(
 ) -> None:
     """Switch Human Intervention workflow nodes on (they are off by default)."""
     monkeypatch.setenv("WORKFLOW_HUMAN_INTERVENTION_ENABLED", "true")
+
+
+@pytest.fixture(autouse=True)
+def _fresh_api_key_usage() -> Iterator[None]:
+    """Start and end every test with nothing counted in the usage buffers.
+
+    They are per process and nothing writes them when no app lifespan runs:
+    without this, the uses one test counted would be written by the next
+    test that flushes.
+    """
+    from fim_one.web import api_key_usage
+
+    api_key_usage.reset()
+    yield
+    api_key_usage.reset()
 
 
 @pytest.fixture(autouse=True, scope="session")
@@ -379,3 +399,78 @@ def audit_backend() -> str:
     ``@pytest.fixture(params=backends())``.
     """
     return "sqlite"
+
+
+# ---------------------------------------------------------------------------
+# One pooled connection per task at a time (tests/pool_guard.py)
+# ---------------------------------------------------------------------------
+
+_POOL_GUARD_REPORT = os.environ.get("FIM_POOL_GUARD") == "report"
+_nested_by_site: Counter[Nested] = Counter()
+_nested_by_test: Counter[str] = Counter()
+
+
+@pytest.fixture()
+def nested_checkouts() -> Iterator[Watch]:
+    """Fail the test if the application checked out a second connection while holding one.
+
+    A module whose requests must each get by on one connection asks for it
+    in every test::
+
+        pytestmark = pytest.mark.usefixtures("nested_checkouts")
+    """
+    with watch() as seen:
+        yield seen
+    assert not seen.unknown(), (
+        "a task checked out a pooled connection while it held another "
+        "(release the first, or do both reads on one session):\n" + seen.describe()
+    )
+
+
+@pytest.fixture(autouse=True)
+def _nested_checkout_report(request: pytest.FixtureRequest) -> Iterator[None]:
+    """With ``FIM_POOL_GUARD=report``: watch every test, fail none, list the sites at the end."""
+    if not _POOL_GUARD_REPORT or "nested_checkouts" in request.fixturenames:
+        yield
+        return
+    with watch() as seen:
+        yield
+    if seen.found:
+        _nested_by_site.update(seen.found)
+        _nested_by_test[request.node.nodeid] += len(seen.found)
+        out = os.environ.get("FIM_POOL_GUARD_OUT")
+        if out:
+            # One line per nested checkout: a run cut short keeps what it saw.
+            with open(out, "a", encoding="utf-8") as handle:
+                for nested in seen.found:
+                    handle.write(
+                        json.dumps(
+                            {"test": request.node.nodeid, "held": nested.held, "asked": nested.asked}
+                        )
+                        + "\n"
+                    )
+
+
+def pytest_terminal_summary(terminalreporter: Any) -> None:
+    if not _POOL_GUARD_REPORT:
+        return
+    terminalreporter.section("nested pool checkouts")
+    terminalreporter.write_line(
+        f"{sum(_nested_by_site.values())} nested checkouts at {len(_nested_by_site)} sites "
+        f"in {len(_nested_by_test)} tests"
+    )
+    for site, count in _nested_by_site.most_common():
+        terminalreporter.write_line(f"{count:6d}  {site}")
+    terminalreporter.write_line("tests:")
+    for nodeid, count in _nested_by_test.most_common():
+        terminalreporter.write_line(f"{count:6d}  {nodeid}")
+
+
+@pytest.fixture(autouse=True)
+def _no_model_registry_from_another_test(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The model registry is cached per process: one built from another test's
+    environment (no key, another model) would be used here."""
+    deps = sys.modules.get("fim_one.web.deps")
+    if deps is not None:
+        monkeypatch.setattr(deps, "_cached_registry", None)
+        monkeypatch.setattr(deps, "_cached_registry_version", -1)

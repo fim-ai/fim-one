@@ -305,6 +305,11 @@ class _DatabaseQueryTool(BaseTool):
         return self._name
 
     @property
+    def read_only(self) -> bool:
+        # A read-only connection only runs SELECT: calls may overlap.
+        return self._read_only is True
+
+    @property
     def display_name(self) -> str:
         return f"{self._connector_name}: Query"
 

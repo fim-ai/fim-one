@@ -1,0 +1,244 @@
+{
+  "categories": {
+    "all": "全部",
+    "general": "一般",
+    "computation": "計算",
+    "filesystem": "檔案系統",
+    "knowledge": "知識",
+    "media": "媒體",
+    "web": "Web",
+    "connector": "連接器",
+    "mcp": "MCP"
+  },
+  "pageTitle": "工具",
+  "pageDescription": "內建工具和外部整合",
+  "mcpServersTitle": "MCP 伺服器",
+  "mcpCatalog": "MCP 目錄",
+  "mcpTemplateTitle": "MCP 伺服器範本",
+  "mcpTemplateDescription": "選擇預先建立的 MCP 伺服器來設定及安裝",
+  "mcpSelectHint": "點選伺服器以選取",
+  "addServer": "新增伺服器",
+  "noServersTitle": "尚無 MCP 伺服器",
+  "noServersDescription": "新增 MCP 伺服器，使用外部工具擴充您的智能體。",
+  "noServersMessage": "尚未設定 MCP 伺服器。新增伺服器以擴充智能體功能。",
+  "loadingTools": "正在載入工具……",
+  "failedToLoadCatalog": "無法載入工具目錄",
+  "notConfigured": "尚未設定",
+  "connectorLabel": "連接器",
+  "connectorDescription": "繫結至此智能體的自訂動作（API、資料庫等）。在「連接器」頁面管理。",
+  "mcpServersLinkLabel": "MCP 伺服器",
+  "mcpServersLinkDescription": "由外部 MCP 伺服器提供的工具。在「連接器」頁面設定。",
+  "disabled": "已停用",
+  "enableTool": "啟用",
+  "disableTool": "停用",
+  "disabledByAdmin": "已由管理員停用",
+  "toolEnabled": "工具已啟用",
+  "toolDisabled": "工具已停用",
+  "failedToEnableTool": "無法啟用工具",
+  "failedToDisableTool": "無法停用工具",
+  "noDescription": "沒有描述",
+  "toolCount": "{count, plural, one {# 個工具} other {# 個工具}}",
+  "toolsFound": "找到 {count, plural, one {# 個工具} other {# 個工具}}",
+  "testConnection": "測試連線",
+  "deleteMcpServer": "要刪除 MCP 伺服器嗎？",
+  "deleteMcpServerDescription": "此 MCP 伺服器將永久移除。此動作無法復原。",
+  "disableOrgServer": "要停用整個組織的伺服器嗎？",
+  "disableOrgServerDescription": "這會立即停止所有組織成員使用此伺服器。您可以隨時重新啟用。",
+  "editMcpServer": "編輯 MCP 伺服器",
+  "addMcpServer": "新增 MCP 伺服器",
+  "editMcpServerDescription": "更新 MCP 伺服器設定。",
+  "addMcpServerDescription": "設定新的 MCP 伺服器連線。",
+  "namePlaceholder": "例如 filesystem-server",
+  "descriptionPlaceholder": "選填描述",
+  "transport": "傳輸",
+  "streamableHttp": "可串流 HTTP",
+  "stdioUnavailableAdminOnly": "無法提供 STDIO：stdio 伺服器會在應用程式內執行指令，因此只有系統管理員可以設定。您可以使用管理員分享的伺服器。",
+  "stdioUnavailableDisabled": "無法提供 STDIO：此執行個體已關閉 stdio MCP 伺服器。",
+  "stdioBlockedBadge": "未啟動",
+  "stdioBlockedOwnerNotAdmin": "此 stdio 伺服器永遠不會啟動：它會在應用程式內執行指令，且只有由現任系統管理員擁有的伺服器才能執行。請要求管理員設定，或將其刪除。",
+  "stdioBlockedDisabled": "此 stdio 伺服器未啟動：此執行個體已關閉 stdio MCP 伺服器。",
+  "command": "指令",
+  "commandPlaceholder": "例如 npx 或 python",
+  "arguments": "引數",
+  "argumentsPlaceholder": "以逗號分隔，例如 -y、@modelcontextprotocol/server-filesystem、/tmp",
+  "argumentsHint": "使用逗號分隔多個引數",
+  "workingDirectory": "工作目錄",
+  "workingDirectoryPlaceholder": "例如 /home/user/my-server",
+  "envVars": "環境變數",
+  "serverUrl": "伺服器 URL",
+  "httpHeaders": "HTTP 標頭",
+  "httpHeadersHint": "例如 Authorization: Bearer token",
+  "viewSmitheryGuide": "在 Smithery 上查看設定指南",
+  "activeToggle": "啟用中",
+  "activeToggleDescription": "啟用此伺服器以供智能體使用工具",
+  "saveChanges": "儲存變更",
+  "discardUnsavedTitle": "捨棄未儲存的變更？",
+  "discardUnsavedDescription": "您有未儲存的變更。關閉後將捨棄這些變更。",
+  "discardAndClose": "捨棄並關閉",
+  "mcpServerUpdated": "MCP 伺服器已更新",
+  "mcpServerCreated": "MCP 伺服器已建立",
+  "failedToSaveMcpServer": "無法儲存 MCP 伺服器",
+  "commandRequired": "STDIO 傳輸需要指令",
+  "urlRequired": "此傳輸方式需要伺服器 URL",
+  "searchServers": "搜尋伺服器……",
+  "noServersFound": "找不到伺服器",
+  "configure": "設定",
+  "configureMyKeys": "設定我的金鑰",
+  "myCredentialsSaved": "憑證已儲存",
+  "keyRequiredWarning": "設定金鑰以使用此工具",
+  "addressPrivateWarning": "其他成員無法使用此伺服器，因為「允許憑證備援」已關閉，而 {parts} 可能包含憑證。請將憑證移至標頭或環境變數中，或開啟「允許憑證備援」。開啟此選項也會讓成員取得儲存在此伺服器上的標頭和環境變數。",
+  "addressPrivateWarningBound": "執行您共用的智能體或工作流程的人員無法使用此伺服器，因為「允許憑證備援」已關閉，而 {parts} 可能包含憑證。請將憑證移至標頭或環境變數中，或開啟「允許憑證備援」。開啟此選項也會讓他們取得儲存在此伺服器上的標頭和環境變數。",
+  "addressPartsUnknown": "其位址或啟動引數",
+  "addressReasons": {
+    "url_user_info": "其 URL 中的使用者名稱或密碼",
+    "url_query": "其 URL 的查詢字串",
+    "url_fragment": "其 URL 的片段",
+    "url_path_segment": "其 URL 的路徑區段",
+    "url_path_parameter": "其 URL 的路徑參數",
+    "url_token": "其 URL 中類似 Token 的部分",
+    "url_unparseable": "其無法讀取的 URL",
+    "arg_name": "名稱類似憑證的啟動引數",
+    "arg_token": "類似 Token 的啟動引數",
+    "arg_env": "啟動引數中設定的環境變數",
+    "arg_connection_string": "啟動引數中的連線字串"
+  },
+  "addressPrivateOwnerBadge": "其他成員無法使用此伺服器",
+  "addressPrivateMemberBadge": "只有其擁有者可以使用此伺服器",
+  "addressPrivateMemberReason": "您無法使用此伺服器，因為其擁有者已關閉「允許憑證備援」，而伺服器位址或啟動引數可能包含憑證。設定您自己的金鑰也不會改變這點。請要求擁有者將憑證移至標頭或環境變數中，或開啟「允許憑證備援」。",
+  "myKeysDialogTitle": "設定我的金鑰",
+  "myKeysDialogDescription": "輸入您用於此 MCP 伺服器的個人憑證。這些憑證會取代共用的伺服器憑證。",
+  "myKeysEnvVars": "環境變數",
+  "myKeysHeaders": "要求標頭",
+  "myKeysNoEnvVars": "沒有環境變數。按一下「新增」以新增環境變數。",
+  "myKeysNoHeaders": "沒有要求標頭。按一下「新增」以新增標頭。",
+  "myKeysSave": "儲存",
+  "myKeysValueRequired": "值不可為空白",
+  "myCredentialsCleared": "憑證已清除",
+  "myKeysAddRow": "+ 新增",
+  "publishToOrg": "發佈至組織",
+  "publishDialogTitle": "發佈 MCP 伺服器",
+  "publishDialogDescription": "與您組織的成員分享此 MCP 伺服器。",
+  "publishSelectOrg": "選取組織",
+  "publishNoOrgs": "您不是任何組織的成員。",
+  "allowFallback": "允許憑證備援",
+  "allowFallbackHelp": "啟用後，沒有個人憑證的組織成員將使用此伺服器內建的憑證：其標頭和環境變數，以及其位址或啟動引數中所包含的任何內容。如果這些憑證涉及付費 API 或私人服務，您組織中的所有使用量都會計入您的帳戶。",
+  "mcpServerPublished": "MCP伺服器已發布",
+  "mcpServerPublishFailed": "MCP伺服器發布失敗",
+  "mcpServerUnpublished": "MCP伺服器已取消發布",
+  "mcpServerUnpublishFailed": "MCP伺服器取消發布失敗",
+  "unpublishDialogTitle": "取消發布MCP伺服器",
+  "unpublishDialogDescription": "這將從您的組織中移除MCP伺服器，並使其恢復為個人伺服器。",
+  "pendingReview": "待審查",
+  "approved": "已核准",
+  "rejected": "已拒絕",
+  "resubmit": "重新提交審查",
+  "resubmitSuccess": "已重新提交審查",
+  "resubmitError": "重新提交失敗",
+  "forkMcpServer": "複製",
+  "forkSuccess": "已複製為「{name}」",
+  "forkFailed": "複製MCP伺服器失敗",
+  "orgBadge": "組織",
+  "mcpHub": {
+    "categories": {
+      "All": "全部",
+      "Filesystem": "檔案系統",
+      "Database": "資料庫",
+      "Browser": "瀏覽器",
+      "Search": "搜尋",
+      "Productivity": "生產力",
+      "Dev Tools": "開發工具",
+      "Communication": "通訊",
+      "Cloud": "雲端"
+    },
+    "servers": {
+      "Filesystem": {
+        "desc": "使用可設定的允許目錄讀取及寫入本機檔案。",
+        "config": "將/tmp替換為您的允許目錄路徑"
+      },
+      "Git": {
+        "desc": "透過Git檢視儲存庫歷程記錄、差異、分支和檔案內容。",
+        "config": "需要uv · 將/path/to/repo替換為您的儲存庫路徑"
+      },
+      "SQLite": {
+        "desc": "使用完整的SQL支援查詢及修改SQLite資料庫。",
+        "config": "替換為您的.sqlite檔案路徑"
+      },
+      "PostgreSQL": {
+        "desc": "以唯讀方式存取PostgreSQL資料庫。",
+        "config": "替換為您的連線字串"
+      },
+      "Puppeteer": {
+        "desc": "瀏覽器自動化——瀏覽頁面、擷取螢幕畫面及與元素互動。"
+      },
+      "Playwright": {
+        "desc": "使用Microsoft Playwright進行快速且可靠的瀏覽器自動化。"
+      },
+      "Fetch": {
+        "desc": "擷取任何網頁並將其轉換為Markdown——不需要API金鑰。",
+        "config": "需要uv"
+      },
+      "Brave Search": {
+        "desc": "透過Brave Search API進行網路及本機搜尋。",
+        "config": "在brave.com/search/api取得金鑰→貼到BRAVE_API_KEY"
+      },
+      "Exa Search": {
+        "desc": "透過Exa API進行語意式、以AI為先的搜尋及內容擷取。",
+        "config": "在dashboard.exa.ai取得金鑰→貼到EXA_API_KEY"
+      },
+      "Memory": {
+        "desc": "適用於智能體跨對話使用的持久化知識圖譜記憶。"
+      },
+      "Sequential Thinking": {
+        "desc": "用於複雜問題解決的結構化逐步推理工具。"
+      },
+      "Notion": {
+        "desc": "官方Notion MCP——讀取及寫入頁面、資料庫和區塊。",
+        "config": "在notion.so/my-integrations取得金鑰→將OPENAPI_MCP_HEADERS設為：{\"Authorization\":\"Bearer YOUR_KEY\"}"
+      },
+      "GitHub": {
+        "desc": "透過GitHub API管理儲存庫、問題、提取要求及程式碼。",
+        "config": "在github.com/settings/tokens建立權杖→貼到GITHUB_PERSONAL_ACCESS_TOKEN"
+      },
+      "GitLab": {
+        "desc": "與GitLab儲存庫、問題及合併要求互動。",
+        "config": "在gitlab.com/-/user_settings/personal_access_tokens建立權杖·將GITLAB_URL設為您的GitLab主機"
+      },
+      "Everything (test)": {
+        "desc": "涵蓋所有工具類型的官方MCP測試伺服器——非常適合驗證設定。"
+      },
+      "Slack": {
+        "desc": "在您的Slack工作區中讀取及發布訊息，以及管理通道。",
+        "config": "在api.slack.com/apps建立機器人→貼上Bot Token；在工作區URL中尋找Team ID"
+      },
+      "Google Drive": {
+        "desc": "搜尋及存取Google Drive中的檔案。",
+        "config": "需要設定 OAuth 憑證"
+      },
+      "Google Maps": {
+        "desc": "透過 Google Maps 搜尋地點、取得路線與地點詳細資訊。",
+        "config": "在 console.cloud.google.com 啟用 Maps API → 將金鑰貼入 GOOGLE_MAPS_API_KEY"
+      }
+    }
+  },
+  "toolTimeout": "工具呼叫逾時（秒）",
+  "toolTimeoutHint": "一次工具呼叫等待結果的時間，介於 1 到 3600 秒。留白以使用智能體自身的限制。",
+  "toolTimeoutInvalid": "請輸入介於 1 到 3600 的整數秒數。",
+  "manageTools": "管理工具",
+  "toolsDialogTitle": "此伺服器的工具",
+  "toolsDialogDescription": "已停用的工具不會提供給智能體、工作流程或聊天使用。清單目前是從伺服器讀取。",
+  "toolsSaved": "工具設定已儲存",
+  "toolsNone": "此伺服器未列出任何工具。",
+  "toolsOffCount": "{count} 個已停用",
+  "connectFailuresBadge": "{count, plural, one {# 次連線失敗} other {# 次連線失敗}}",
+  "connectFailuresTooltip": "最近連續的連線嘗試都失敗。計數達到門檻後，平台管理員會收到通知。",
+  "importList": "匯入清單",
+  "importListTitle": "匯入 MCP 伺服器",
+  "importListDescription": "貼上或上傳 MCP registry 的 server.json、registry 清單（{\"servers\": [...]}）或 mcpServers 檔案。不會下載任何內容。匯入的伺服器會建立為停用狀態；不會填入秘密值。",
+  "importListPlaceholder": "{\"mcpServers\": {\"name\": {\"url\": \"https://…/mcp\"}}}",
+  "importListFile": "選擇檔案",
+  "importListSubmit": "匯入",
+  "importListResult": "{count, plural, one {# 個伺服器已匯入} other {# 個伺服器已匯入}}（已停用）",
+  "importListSkipped": "未匯入：",
+  "importListNothing": "清單中找不到伺服器。",
+  "importListInvalid": "這不是有效的 JSON。"
+}

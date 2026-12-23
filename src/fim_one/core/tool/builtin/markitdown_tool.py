@@ -44,7 +44,13 @@ from fim_one.core.document.markitdown_core import (
     convert_bytes_with_markitdown,
     convert_with_markitdown,
 )
-from fim_one.core.security import get_safe_async_client, validate_url
+from fim_one.core.security import (
+    DeadlineExceeded,
+    ResponseTooLarge,
+    fetch_capped,
+    get_safe_async_client,
+    validate_url,
+)
 
 from ..base import BaseTool, ToolResult
 
@@ -285,31 +291,29 @@ class MarkItDownTool(BaseTool):
             raise _SourceRefused(f"URL not allowed: {exc}") from exc
 
         limit = _max_download_bytes()
-        chunks: list[bytes] = []
-        size = 0
         try:
-            async with asyncio.timeout(_DOWNLOAD_TIMEOUT_SECONDS), get_safe_async_client(
+            async with get_safe_async_client(
                 timeout=_DOWNLOAD_TIMEOUT_SECONDS,
-                follow_redirects=True,
-                max_redirects=_MAX_REDIRECTS,
                 headers={"User-Agent": "FIM-One/convert_to_markdown"},
             ) as client:
-                async with client.stream("GET", uri) as resp:
-                    resp.raise_for_status()
-                    async for chunk in resp.aiter_bytes():
-                        size += len(chunk)
-                        if size > limit:
-                            raise _SourceRefused(
-                                f"Download exceeds the {limit}-byte limit."
-                            )
-                        chunks.append(chunk)
-                    final_url = str(resp.url)
-                    content_type = resp.headers.get("content-type", "")
-                    disposition = resp.headers.get("content-disposition", "")
-                    charset = resp.charset_encoding
-        except _SourceRefused:
-            raise
-        except TimeoutError as exc:
+                resp = await fetch_capped(
+                    client,
+                    "GET",
+                    uri,
+                    max_bytes=limit,
+                    deadline=_DOWNLOAD_TIMEOUT_SECONDS,
+                    follow_redirects=True,
+                    max_redirects=_MAX_REDIRECTS,
+                )
+            resp.raise_for_status()
+            body = resp.content
+            final_url = str(resp.url)
+            content_type = resp.headers.get("content-type", "")
+            disposition = resp.headers.get("content-disposition", "")
+            charset = resp.charset_encoding
+        except ResponseTooLarge as exc:
+            raise _SourceRefused(f"Download exceeds the {limit}-byte limit.") from exc
+        except DeadlineExceeded as exc:
             raise _SourceRefused(
                 f"Download did not finish within {_DOWNLOAD_TIMEOUT_SECONDS} seconds."
             ) from exc
@@ -326,4 +330,4 @@ class MarkItDownTool(BaseTool):
             filename = Path(unquote(match.group(1).strip())).name or None
         if not filename:
             filename = Path(unquote(urlsplit(final_url).path)).name or None
-        return b"".join(chunks), final_url, mimetype, charset, filename
+        return body, final_url, mimetype, charset, filename

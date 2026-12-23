@@ -36,41 +36,41 @@ Group: "Production"
 
 ---
 
-## Einen Anbieter hinzufügen
+## Anbieter hinzufügen
 
 <Steps>
-  <Step title="Die Modellseite öffnen">
+  <Step title="Modelle öffnen">
     Öffnen Sie über das Benutzermenü das **Admin-Panel** und wählen Sie den Tab **Modelle** aus.
   </Step>
-  <Step title="Auf „Anbieter hinzufügen“ klicken">
-    Klicken Sie im oberen rechten Bereich des Abschnitts „Anbieter“ auf die Schaltfläche **Anbieter hinzufügen**.
+  <Step title="Anbieter hinzufügen anklicken">
+    Klicken Sie oben rechts im Bereich „Anbieter“ auf die Schaltfläche **Anbieter hinzufügen**.
   </Step>
-  <Step title="Eine Voreinstellung auswählen oder einen benutzerdefinierten Endpunkt verwenden">
-    Der Dialog bietet Voreinstellungen für 16 Anbieter — **OpenAI**, **Anthropic (Claude)**, **Google Gemini**, **DeepSeek**, **Mistral AI**, **xAI (Grok)**, **OpenRouter**, **Ollama** sowie die China- und globalen Endpunkte von **Qwen**, **GLM**, **Moonshot** und **MiniMax** — außerdem **OpenAI-kompatibel** (benutzerdefinierter Endpunkt). Wenn Sie eine Voreinstellung auswählen, werden der Anbietername und die Basis-URL automatisch ausgefüllt.
+  <Step title="Voreinstellung auswählen oder benutzerdefinierten Endpunkt verwenden">
+    Der Dialog bietet Voreinstellungen für 16 Anbieter — **OpenAI**, **Anthropic (Claude)**, **Google Gemini**, **DeepSeek**, **Mistral AI**, **xAI (Grok)**, **OpenRouter**, **Ollama** sowie die China- und globalen Endpunkte von **Qwen**, **GLM**, **Moonshot** und **MiniMax** — außerdem **OpenAI-kompatibel** (benutzerdefinierter Endpunkt). Wenn Sie eine Voreinstellung anklicken, werden der Anbietername und die Basis-URL automatisch ausgefüllt.
 
-    Wählen Sie **OpenAI-kompatibel**, wenn Ihr Anbieter nicht aufgeführt ist (z. B. ein Relay eines Drittanbieters oder ein anderer OpenAI-kompatibler Endpunkt).
+    Wählen Sie **OpenAI-kompatibel**, wenn Ihr Anbieter nicht aufgeführt ist, z. B. bei einem Relay eines Drittanbieters oder einem anderen OpenAI-kompatiblen Endpunkt.
   </Step>
   <Step title="Zugangsdaten eingeben">
     Füllen Sie die erforderlichen Felder aus:
-    - **Anbietername** -- Eine aussagekräftige Bezeichnung (z. B. „Mein OpenAI-Konto“). Diese dient nur Ihrer eigenen Referenz.
-    - **Basis-URL** -- Der API-Endpunkt. Bei Voreinstellungen wird dieser automatisch ausgefüllt. Bei benutzerdefinierten Endpunkten geben Sie die vollständige URL ein (z. B. `http://localhost:11434/v1` für Ollama).
+    - **Anbietername** -- Eine verständliche Bezeichnung, z. B. „Mein OpenAI-Konto“. Diese dient nur Ihrer eigenen Zuordnung.
+    - **Basis-URL** -- Der API-Endpunkt. Bei Voreinstellungen wird sie automatisch ausgefüllt. Bei benutzerdefinierten Endpunkten geben Sie die vollständige URL ein, z. B. `http://localhost:11434/v1` für Ollama.
     - **API-Schlüssel** -- Der API-Schlüssel Ihres Anbieters. Bei Verwendung der Ollama-Voreinstellung kann dieses Feld leer bleiben.
   </Step>
   <Step title="Speichern">
-    Klicken Sie auf **Erstellen**. Der Anbieter wird in der Liste angezeigt und Sie können darunter Modelle hinzufügen.
+    Klicken Sie auf **Erstellen**. Der Anbieter wird in der Liste angezeigt und Sie können ihm Modelle hinzufügen.
   </Step>
 </Steps>
 
 <Tip>
-Sie können mehrere Anbieter für denselben Dienst erstellen. Beispielsweise zwei „OpenAI“-Anbieter mit unterschiedlichen API-Schlüsseln für getrennte Abrechnungskonten oder einen „Anthropic (Direct)“- und einen „Anthropic (via Bedrock)“-Anbieter mit unterschiedlichen Basis-URLs.
+Sie können mehrere Anbieter für denselben Dienst erstellen. Beispielsweise zwei „OpenAI“-Anbieter mit unterschiedlichen API-Schlüsseln für getrennte Abrechnungskonten oder einen „Anthropic (direkt)“- und einen „Anthropic (über Bedrock)“-Anbieter mit unterschiedlichen Basis-URLs.
 </Tip>
 
 ---
 
-## Modell hinzufügen
+## Ein Modell hinzufügen
 
 <Steps>
-  <Step title="Anbieter erweitern">
+  <Step title="Einen Anbieter erweitern">
     Klicke auf der Seite „Modelle“ auf den Chevron neben einem vorhandenen Anbieter, um ihn zu erweitern und seine Modelle anzuzeigen.
   </Step>
   <Step title="Auf „Modell hinzufügen“ klicken">
@@ -78,11 +78,11 @@ Sie können mehrere Anbieter für denselben Dienst erstellen. Beispielsweise zwe
   </Step>
   <Step title="Modelldetails eingeben">
     Fülle die beiden erforderlichen Felder aus:
-    - **Anzeigename** -- Ein für Menschen lesbarer Name, der in der Benutzeroberfläche angezeigt wird (z. B. „GPT-4o“, „Claude Sonnet“). Du kannst einen beliebigen Namen verwenden.
-    - **Modell-ID** -- Die exakte Modellkennung, die an die API gesendet wird (z. B. `gpt-4o`, `claude-sonnet-4-6`, `deepseek-chat`). Sie muss mit der vom Anbieter erwarteten Kennung übereinstimmen.
+    - **Anzeigename** -- Ein lesbarer Name, der in der Benutzeroberfläche angezeigt wird (z. B. „GPT-4o“ oder „Claude Sonnet“). Du kannst einen beliebigen Namen verwenden.
+    - **Modell-ID** -- Die genaue Modellkennung, die an die API gesendet wird (z. B. `gpt-4o`, `claude-sonnet-4-6`, `deepseek-chat`). Sie muss mit der vom Anbieter erwarteten Kennung übereinstimmen.
   </Step>
   <Step title="Erweiterte Einstellungen konfigurieren (optional)">
-    Klicke auf den Umschalter **Erweitert**, um zusätzliche Einstellungen anzuzeigen: Maximale Ausgabetokens, Kontextgröße, Temperatur, Native Function Calling, JSON Mode und Vision-Unterstützung (ob das Modell Bilder akzeptiert; siehe [Dokumentenverarbeitung](/concepts/document-processing)). Einzelheiten zu den einzelnen Einstellungen findest du im Abschnitt [Erweiterte Einstellungen](#advanced-settings) weiter unten.
+    Klicke auf den Umschalter **Erweitert**, um zusätzliche Einstellungen anzuzeigen: Maximale Ausgabetokenanzahl, Kontextgröße, Temperatur, native Funktionsaufrufe, JSON-Modus und Bildunterstützung (ob das Modell Bilder akzeptiert; siehe [Dokumentverarbeitung](/concepts/document-processing)). Weitere Informationen zu den einzelnen Einstellungen findest du im Abschnitt [Erweiterte Einstellungen](#advanced-settings) weiter unten.
   </Step>
   <Step title="Speichern">
     Klicke auf **Erstellen**. Das Modell wird unter seinem Anbieter angezeigt und steht nun zur Zuweisung zu Modellgruppen zur Verfügung.
@@ -137,7 +137,7 @@ Technische Details finden Sie unter [LLM Provider Compatibility -- json_mode_ena
 Steuert die Zufälligkeit der Modellausgabe. Bereich: 0 (deterministisch) bis 2 (äußerst kreativ).
 
 <Note>
-Wenn Reasoning bzw. erweitertes Denken für Anthropic-Modelle aktiviert ist, verwaltet das System die Temperatur: Für Claude 4.5 und ältere Versionen wird 1.0 gesendet, bei Claude 4.6 und neueren Versionen wird der Parameter entfernt. Sie müssen dies nicht manuell festlegen.
+Wenn Reasoning bzw. erweitertes Denken für Anthropic-Modelle aktiviert ist, verwaltet das System die Temperatur: Claude 4.5 und ältere Versionen erhalten 1.0, während der Parameter ab Claude 4.6 und neueren Versionen entfernt wird. Sie müssen dies nicht manuell festlegen.
 </Note>
 
 ### Max Output Tokens
@@ -275,8 +275,8 @@ FIM One verwendet drei Modellrollen. Jede Rolle erfüllt einen anderen Zweck in 
 | Rolle | Verwendet für | Empfehlung |
 |---|---|---|
 | **Allgemein** | Planung, Analyse, ReAct-Agent, Ausführung von DAG-Schritten (Standard) | Ihr leistungsfähigstes Modell (z. B. `gpt-4o`, `claude-sonnet-4-6`) |
-| **Schnell** | DAG-Schritte mit `model_hint="fast"`, Kontextkomprimierung, Zusammenfassung des Verlaufs | Für Geschwindigkeit und Kosten optimiert (z. B. `gpt-5-nano`, `deepseek-chat`). Wird auf Allgemein zurückgegriffen, wenn kein Modell zugewiesen ist. |
-| **Reasoning** | DAG-Schritte mit `model_hint="reasoning"`, domänenspezifisch eskalierter ReAct (standardmäßig Recht, Medizin, Finanzen, Steuern, Compliance, Patente) | Ein leistungsfähiges Reasoning-Modell (z. B. `o3`, `deepseek-reasoner`). Wird auf Allgemein zurückgegriffen, wenn kein Modell zugewiesen ist. |
+| **Schnell** | DAG-Schritte mit `model_hint="fast"`, Komprimierung des Kontexts, Zusammenfassung des Verlaufs | Für Geschwindigkeit und Kosten optimiert (z. B. `gpt-5-nano`, `deepseek-chat`). Wenn keine Zuordnung vorhanden ist, wird auf „Allgemein“ zurückgegriffen. |
+| **Reasoning** | DAG-Schritte mit `model_hint="reasoning"`, domänenbasierte ReAct-Eskalation (standardmäßig Recht, Medizin, Finanzen, Steuern, Compliance und Patente) | Ein leistungsstarkes Reasoning-Modell (z. B. `o3`, `deepseek-reasoner`). Wenn keine Zuordnung vorhanden ist, wird auf „Allgemein“ zurückgegriffen. |
 
 ### Erstellen einer Modellgruppe
 
@@ -300,34 +300,34 @@ FIM One verwendet drei Modellrollen. Jede Rolle erfüllt einen anderen Zweck in 
 
 ### Eine Gruppe aktivieren
 
-Um eine Modellgruppe zu aktivieren, verwenden Sie das Dropdown-Menü oder die Aktivierungssteuerung auf der Seite „Modelle“. Es kann immer nur eine Gruppe aktiv sein. Durch die Aktivierung einer Gruppe werden deren Modellzuweisungen auf die nächste Nachricht in jeder Unterhaltung angewendet.
+Um eine Modellgruppe zu aktivieren, verwenden Sie das Dropdown-Menü oder die Aktivierungsoption auf der Seite „Modelle“. Es kann immer nur eine Gruppe aktiv sein. Durch die Aktivierung einer Gruppe werden ihre Modellzuweisungen auf die nächste Nachricht in jeder Unterhaltung angewendet.
 
-Um die aktuelle Gruppe zu deaktivieren und zu den über ENV konfigurierten Modellen zurückzukehren, wählen Sie die Option zum Deaktivieren aus.
+Um die aktuelle Gruppe zu deaktivieren und zu den über ENV konfigurierten Modellen zurückzukehren, wählen Sie die Deaktivierungsoption.
 
 <Warning>
-Das Wechseln der aktiven Modellgruppe wird systemweit auf die nächste Nachricht in jeder Unterhaltung angewendet, unabhängig davon, ob die Unterhaltung neu ist oder bereits besteht. Eine Antwort, die bereits gestreamt wird, wird noch mit dem vorherigen Modell fertiggestellt.
+Der Wechsel der aktiven Modellgruppe wird systemweit bei der nächsten Nachricht in jeder Unterhaltung wirksam, unabhängig davon, ob sie neu oder bereits vorhanden ist. Eine bereits gestreamte Antwort wird noch mit dem vorherigen Modell fertiggestellt.
 </Warning>
 
 ---
 
-## Domänenbasierte Modelleskalation
+## Domänenspezifische Modelleskalation
 
-Wenn der Domänenklassifizierer eine Fachdomaine erkennt – standardmäßig **legal**, **medical**, **financial**, **tax**, **compliance** oder **patent** (`ESCALATION_DOMAINS`) –, eskaliert das System die Modellauswahl automatisch über die normalen Rollenzuweisungen hinaus:
+Wenn der Domänenklassifizierer eine Fachd️omäne erkennt — standardmäßig **rechtlich**, **medizinisch**, **finanziell**, **steuerlich**, **Compliance** oder **Patent** (`ESCALATION_DOMAINS`) — eskaliert das System die Modellauswahl automatisch über die normalen Rollenzuweisungen hinaus:
 
 - **ReAct-Modus:** Das allgemeine Modell wird durch das **Reasoning-Modell** (`registry.get_by_role("reasoning")`) ersetzt. Das bedeutet, dass der Reasoning-Slot in Ihrer Modellgruppe nicht nur für DAG-Schritte mit `model_hint="reasoning"` verwendet wird, sondern auch als Eskalationsziel für domänenspezifische ReAct-Aufgaben dient.
-- **DAG-Modus:** Der Domänenkontext wird in den Planer-Prompt eingefügt und weist ihn an, für Schritte, die spezialisierte Genauigkeit erfordern, `model_hint="reasoning"` zuzuweisen.
+- **DAG-Modus:** Der Domänenkontext wird in den Planer-Prompt eingefügt und weist ihn an, `model_hint="reasoning"` für Schritte zuzuweisen, die fachspezifische Genauigkeit erfordern.
 
-Diese Eskalation erfolgt automatisch und erfordert keine weitere Konfiguration, sofern in Ihrer aktiven Modellgruppe ein Reasoning-Modell zugewiesen ist (oder über die Umgebungsvariable `REASONING_LLM_MODEL`).
+Diese Eskalation erfolgt automatisch und erfordert keine weitere Konfiguration, außer dass in Ihrer aktiven Modellgruppe ein Reasoning-Modell zugewiesen ist (oder über die Umgebungsvariable `REASONING_LLM_MODEL`).
 
 **Zugehörige Umgebungsvariablen:**
 
 | Variable | Standardwert | Beschreibung |
 |---|---|---|
-| `DAG_CITATION_VERIFICATION` | `true` | Aktiviert die Überprüfung von Zitaten nach jedem Schritt für Inhalte aus spezialisierten Domänen. Extrahiert Zitate per Regex und überprüft ihre Genauigkeit durch eine LLM-Bewertung. |
+| `DAG_CITATION_VERIFICATION` | `true` | Aktiviert die nachgelagerte Zitatüberprüfung für Inhalte aus spezialisierten Domänen. Extrahiert Zitate per Regex und überprüft ihre Richtigkeit durch eine LLM-Bewertung. |
 | `DAG_STRUCTURED_CONTEXT_MULTIPLIER` | `3.0` | Multiplikator für das Kürzungsbudget strukturierter Inhalte (Zitate, Tabellen, Codeblöcke) im DAG-Abhängigkeitskontext. Höhere Werte bewahren mehr strukturierte Daten zwischen den Schritten. |
 
 <Tip>
-Wenn Ihre Workload rechtliche, medizinische oder finanzielle Abfragen umfasst, stellen Sie sicher, dass Ihr Reasoning-Modell ein leistungsfähiges Modell für Schlussfolgerungen ist (z. B. `o3`, `claude-opus-4-6`, `deepseek-reasoner`). Die automatische Eskalation setzt voraus, dass dieser Slot mit einem Modell belegt ist, das die Anforderungen an kritische Genauigkeit in der jeweiligen Domäne erfüllen kann.
+Wenn Ihr Workload rechtliche, medizinische oder finanzielle Abfragen umfasst, stellen Sie sicher, dass Ihr Reasoning-Modell besonders leistungsfähig ist (z. B. `o3`, `claude-opus-4-6`, `deepseek-reasoner`). Die automatische Eskalation setzt voraus, dass dieser Slot mit einem Modell belegt ist, das die Anforderungen an domänenkritische Genauigkeit erfüllen kann.
 </Tip>
 
 ---
@@ -348,12 +348,12 @@ Die vollständige ENV-Referenz finden Sie unter [Umgebungsvariablen](/configurat
 
 ## Export und Import
 
-Auf der Seite „Modelle“ können Sie Ihre gesamte Konfiguration von Anbietern und Modellen (Anbieter, Modelle und Gruppen) als JSON-Datei exportieren und in einer anderen Instanz importieren. Dies ist nützlich für:
+Auf der Seite „Models“ können Sie Ihre gesamte Provider- und Modellkonfiguration (Provider, Modelle und Gruppen) als JSON-Datei exportieren und in einer anderen Instanz importieren. Dies ist nützlich für:
 
 - Die Migration der Konfiguration zwischen Entwicklungs-, Staging- und Produktionsumgebungen
 - Das Teilen einer bewährten Modellkonfiguration mit Teammitgliedern
-- Das Sichern Ihrer Konfiguration vor Änderungen
+- Das Sichern Ihrer Konfiguration, bevor Sie Änderungen vornehmen
 
 <Warning>
-Die exportierte Konfiguration enthält **keine API-Schlüssel.** Im Importdialog werden Sie für jeden neuen Anbieter nach einem Schlüssel gefragt; bereits vorhandene Anbieter behalten ihren Schlüssel.
+Die exportierte Konfiguration enthält **keine API-Schlüssel**. Im Importdialog werden Sie für jeden neuen Provider nach einem Schlüssel gefragt; bereits vorhandene Provider behalten ihre Schlüssel.
 </Warning>

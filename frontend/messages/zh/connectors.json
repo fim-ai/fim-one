@@ -178,7 +178,6 @@
   "myCredentialsHelpWithFallback": "为此 connector 设置您自己的凭证。如果未设置，将使用所有者的默认凭证。",
   "myCredentialsHelpRequired": "此 connector 要求您提供自己的凭证才能使用。",
   "myCredentialsSaved": "凭证保存成功",
-  "myCredentialsSaveFailed": "保存凭证失败",
   "myCredentialsDeleted": "凭证已删除",
   "credentialsHelpOwner": "安全存储。留空以保留现有凭证。",
   "publishTitle": "发布 Connector",
@@ -237,5 +236,9 @@
   "aiAllFailed": "所有操作均失败",
   "aiNoChanges": "未应用任何变更。您的指令未匹配任何可执行操作——请尝试使用具体目标重新表述，例如“添加一个 GET /users 操作”。",
   "pii": "PII",
-  "piiTooltip": "在查询结果中遮盖此列的值。智能体仍能看到该列存在，但无法看到其内容。"
+  "piiTooltip": "在查询结果中遮盖此列的值。智能体仍能看到该列存在，但无法看到其内容。",
+  "authTypeOAuth2": "OAuth 2.0（每位用户授权）",
+  "exportAll": "导出全部",
+  "exportAllSuccess": "已导出 {count, plural, one {# 个连接器} other {# 个连接器}}。不包含凭据。",
+  "importBatchSuccess": "已将 {count, plural, one {# 个连接器} other {# 个连接器}} 导入为草稿。使用前请输入其凭据。"
 }

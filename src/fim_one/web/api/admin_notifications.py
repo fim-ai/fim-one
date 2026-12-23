@@ -24,7 +24,7 @@ from fim_one.db.models import (
 from fim_one.db.models.workflow import history_run_clause
 from fim_one.web.api.admin_utils import get_setting, set_setting, write_audit
 from fim_one.web.auth import get_current_admin
-from fim_one.web.services.call_log_stats import any_database, is_mcp, kind_of
+from fim_one.web.services.call_log_stats import any_database, is_mcp, kind_of, not_http
 
 logger = logging.getLogger(__name__)
 
@@ -191,6 +191,7 @@ async def list_system_events(
         .where(
             ConnectorCallLog.success == False,  # noqa: E712
             ConnectorCallLog.created_at >= cutoff,
+            not_http(),
         )
         .group_by(
             is_mcp(),

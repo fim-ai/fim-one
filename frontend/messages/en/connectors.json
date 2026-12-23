@@ -31,6 +31,7 @@
   "authTypeBearer": "Bearer Token",
   "authTypeApiKey": "API Key (Custom Header)",
   "authTypeBasic": "Basic Auth (Username/Password)",
+  "authTypeOAuth2": "OAuth 2.0 (each user authorizes)",
   "namePlaceholder": "GitHub API",
   "descriptionPlaceholder": "A brief description of this connector...",
   "baseUrlPlaceholder": "https://api.example.com",
@@ -187,7 +188,6 @@
   "myCredentialsHelpWithFallback": "Set your own credentials for this connector. If not set, the owner's default credentials will be used.",
   "myCredentialsHelpRequired": "This connector requires you to provide your own credentials to use it.",
   "myCredentialsSaved": "Credentials saved successfully",
-  "myCredentialsSaveFailed": "Failed to save credentials",
   "myCredentialsDeleted": "Credentials deleted",
   "credentialsHelpOwner": "Stored securely. Leave blank to keep existing credentials.",
   "publishTitle": "Publish Connector",
@@ -237,5 +237,8 @@
   "templateCategory_database": "Database",
   "fromTemplate": "From Template",
   "pii": "PII",
-  "piiTooltip": "Mask this column's values in query results. The agent still sees that the column exists, but never its contents."
+  "piiTooltip": "Mask this column's values in query results. The agent still sees that the column exists, but never its contents.",
+  "exportAll": "Export All",
+  "exportAllSuccess": "Exported {count, plural, one {# connector} other {# connectors}}. Credentials are not included.",
+  "importBatchSuccess": "Imported {count, plural, one {# connector} other {# connectors}} as drafts. Enter their credentials before use."
 }

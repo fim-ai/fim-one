@@ -9,31 +9,48 @@ import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
 import { InputOTP, InputOTPGroup, InputOTPSlot, InputOTPSeparator } from "@/components/ui/input-otp"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Loader2, Globe, Sun, Moon, Check } from "lucide-react"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Loader2, Globe, Sun, Moon, Check, KeyRound } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { APP_NAME, OAUTH_2FA_TOKEN_KEY, getApiBaseUrl, getApiDirectUrl } from "@/lib/constants"
-import { authApi, ApiError } from "@/lib/api"
+import { safeRedirectPath } from "@/lib/safe-redirect"
+import { markSignInStarted } from "@/lib/sign-in-marker"
+import { startSsoSignIn } from "@/lib/sso"
+import { authApi, ApiError, type SignInProvider } from "@/lib/api"
+import { giveLoginLanguage, keepLoginLanguage } from "@/lib/login-language"
 import { getErrorMessage } from "@/lib/error-utils"
 import { toast } from "sonner"
 import { useTheme } from "next-themes"
+import { LANGUAGE_OPTIONS, siteLocale } from "@/i18n/locales"
 
-const LANGUAGE_OPTIONS = [
-  { value: "auto", label: "Auto" },
-  { value: "en", label: "English" },
-  { value: "zh", label: "中文" },
-  { value: "ja", label: "日本語" },
-  { value: "ko", label: "한국어" },
-  { value: "de", label: "Deutsch" },
-  { value: "fr", label: "Français" },
-]
+/** Where the organization slug of `/login?org=` is kept for the tab. */
+const SSO_ORG_KEY = "fim_sso_org"
+
+/** Error codes a single sign-on attempt comes back with, and their messages. */
+const SSO_ERROR_KEYS: Record<string, string> = {
+  sso_failed: "ssoFailed",
+  sso_timeout: "oauthTimeout",
+  sso_provider_error: "ssoProviderError",
+  sso_provider_unavailable: "ssoProviderUnavailable",
+  sso_account_not_found: "ssoAccountNotFound",
+  sso_email_required: "ssoEmailRequired",
+  sso_account_conflict: "ssoAccountConflict",
+  sso_email_taken: "ssoEmailTaken",
+  sso_origin_refused: "ssoOriginRefused",
+  sign_in_not_started: "signInNotStarted",
+  sso_signup_limited: "ssoSignupLimited",
+  sso_provider_insecure: "ssoProviderInsecure",
+  account_held_by_provider: "accountHeldByProvider",
+  account_disabled: "accountDisabled",
+}
 
 function LoginPageInner() {
   const t = useTranslations("auth")
   const tc = useTranslations("common")
   const tError = useTranslations("errors")
   const locale = useLocale()
-  const { user, isLoading: authLoading, login, loginWithCode, register, verify2fa } = useAuth()
+  const { user, isLoading: authLoading, login, loginWithCode, loginWithDirectory, register, verify2fa } = useAuth()
   const { resolvedTheme, setTheme } = useTheme()
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -109,26 +126,29 @@ function LoginPageInner() {
 
   // OAuth state
   const [oauthProviders, setOauthProviders] = useState<string[]>([])
+  const [ssoProviders, setSsoProviders] = useState<SignInProvider[]>([])
+  const [directoryProvider, setDirectoryProvider] = useState<SignInProvider | null>(null)
+  const [directoryUsername, setDirectoryUsername] = useState("")
+  const [directoryPassword, setDirectoryPassword] = useState("")
+  const [directoryLoading, setDirectoryLoading] = useState(false)
 
   // Redirect if already logged in (also fires after login/register when user state updates)
   useEffect(() => {
     if (!authLoading && user) {
       // Redirect to the original page if ?redirect= is present, otherwise go home
       const redirect = searchParams.get("redirect")
-      const target = !user.onboarding_completed
-        ? "/onboarding"
-        : redirect && redirect.startsWith("/")
-          ? redirect
-          : "/"
+      const target = !user.onboarding_completed ? "/onboarding" : safeRedirectPath(redirect)
       const preferred = user.preferred_language
-      if (preferred && preferred !== "auto" && preferred !== locale) {
-        // Account locale differs from the one this page was server-rendered with.
-        // The NEXT_LOCALE cookie was just synced on login; a soft navigation would
-        // keep the stale messages, so force a full load to apply it.
-        window.location.replace(target)
-      } else {
-        router.replace(target)
-      }
+      void giveLoginLanguage(user).then((applied) => {
+        // The account's language differs from the one this page was rendered
+        // with. The NEXT_LOCALE cookie has it; a soft navigation would keep
+        // the stale messages, so force a full load to apply it.
+        if (applied || (preferred && preferred !== "auto" && preferred !== locale)) {
+          window.location.replace(target)
+        } else {
+          router.replace(target)
+        }
+      })
     }
   }, [authLoading, user, router, searchParams, locale])
 
@@ -202,6 +222,8 @@ function LoginPageInner() {
       toast.error(t("oauthRegistrationDisabled"))
     } else if (error === "feishu_email_required") {
       toast.error(t("feishuEmailRequired"))
+    } else if (error in SSO_ERROR_KEYS) {
+      toast.error(t(SSO_ERROR_KEYS[error]))
     } else {
       toast.error(error)
     }
@@ -225,6 +247,30 @@ function LoginPageInner() {
       .catch(() => {
         // Silently ignore — OAuth buttons simply won't appear
       })
+  }, [])
+
+  // Fetch the single sign-on providers. An organization's own providers are
+  // offered when the page was opened for it (/login?org=<slug>); the slug is
+  // kept for the tab, so a failed sign-in that comes back without it still
+  // shows them.
+  useEffect(() => {
+    let org = searchParams.get("org")
+    try {
+      if (org) sessionStorage.setItem(SSO_ORG_KEY, org)
+      else org = sessionStorage.getItem(SSO_ORG_KEY)
+    } catch {
+      // No session storage: the instance-wide providers are still offered.
+    }
+    const query = org ? `?org=${encodeURIComponent(org)}` : ""
+    fetch(`${getApiBaseUrl()}/api/auth/sso/providers${query}`)
+      .then((res) => (res.ok ? res.json() : { providers: [] }))
+      .then((data) => {
+        if (Array.isArray(data.providers)) setSsoProviders(data.providers)
+      })
+      .catch(() => {
+        // Silently ignore: the buttons simply won't appear
+      })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // Resend countdown timer (registration)
@@ -291,6 +337,38 @@ function LoginPageInner() {
       }
     } finally {
       setLoginLoading(false)
+    }
+  }
+
+  const handleDirectoryLogin = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!directoryProvider) return
+    setDirectoryLoading(true)
+    try {
+      const result = await loginWithDirectory(
+        directoryProvider.id,
+        directoryUsername.trim(),
+        directoryPassword,
+      )
+      if (result?.requires2fa) {
+        setDirectoryProvider(null)
+        setTwoFactorTempToken(result.tempToken)
+        setTwoFactorMode(true)
+        setTwoFactorCode("")
+        return
+      }
+      // Redirect is handled by the useEffect that watches user state
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        const key = err.errorCode ? SSO_ERROR_KEYS[err.errorCode] : undefined
+        setFieldErrors(prev => ({ ...prev, directory: key ? t(key) : getErrorMessage(err, tError) }))
+      } else if (err instanceof ApiError && err.errorCode && err.errorCode in SSO_ERROR_KEYS) {
+        toast.error(t(SSO_ERROR_KEYS[err.errorCode]))
+      } else {
+        toast.error(getErrorMessage(err, tError))
+      }
+    } finally {
+      setDirectoryLoading(false)
     }
   }
 
@@ -482,6 +560,7 @@ function LoginPageInner() {
     : "auto"
 
   const handleLanguageSwitch = (lang: string) => {
+    keepLoginLanguage(lang)
     const cookieValue = lang === "auto" ? "" : lang
     document.cookie = cookieValue
       ? `NEXT_LOCALE=${cookieValue}; path=/; max-age=${60 * 60 * 24 * 365}`
@@ -596,6 +675,44 @@ function LoginPageInner() {
             </p>
           </div>
 
+          {/* Single sign-on: offered whatever the registration mode; whether a
+              first sign-in creates an account is the provider's own setting */}
+          {ssoProviders.length > 0 && (
+            <>
+              <div className="space-y-2">
+                {ssoProviders.map((provider) => (
+                  <Button
+                    key={provider.id}
+                    variant="outline"
+                    className="w-full"
+                    onClick={() => {
+                      if (provider.type === "ldap") {
+                        // A directory takes a username and a password here;
+                        // there is no provider page to go to.
+                        setDirectoryProvider(provider)
+                        setDirectoryUsername("")
+                        setDirectoryPassword("")
+                        clearFieldError("directory")
+                        return
+                      }
+                      const redirect = searchParams.get("redirect")
+                      if (redirect) sessionStorage.setItem("fim_oauth_redirect", redirect)
+                      startSsoSignIn(getApiDirectUrl(), provider.id)
+                    }}
+                  >
+                    <KeyRound className="mr-2 h-4 w-4" />
+                    {t("continueWithSso", { name: provider.name })}
+                  </Button>
+                ))}
+              </div>
+              <div className="flex items-center gap-3 my-3">
+                <span className="h-px flex-1 bg-border" />
+                <span className="text-xs text-muted-foreground uppercase">{t("orDivider")}</span>
+                <span className="h-px flex-1 bg-border" />
+              </div>
+            </>
+          )}
+
           {/* OAuth Buttons — only in open registration mode; invite/disabled hides them to prevent bypassing invite codes */}
           {oauthProviders.length > 0 && registrationMode === "open" && (
             <>
@@ -611,6 +728,7 @@ function LoginPageInner() {
                           onClick={() => {
                             const redirect = searchParams.get("redirect")
                             if (redirect) sessionStorage.setItem("fim_oauth_redirect", redirect)
+                            markSignInStarted()
                             window.location.href = `${getApiDirectUrl()}/api/auth/oauth/github/authorize`
                           }}
                         >
@@ -632,6 +750,7 @@ function LoginPageInner() {
                           onClick={() => {
                             const redirect = searchParams.get("redirect")
                             if (redirect) sessionStorage.setItem("fim_oauth_redirect", redirect)
+                            markSignInStarted()
                             window.location.href = `${getApiDirectUrl()}/api/auth/oauth/google/authorize`
                           }}
                         >
@@ -656,6 +775,7 @@ function LoginPageInner() {
                           onClick={() => {
                             const redirect = searchParams.get("redirect")
                             if (redirect) sessionStorage.setItem("fim_oauth_redirect", redirect)
+                            markSignInStarted()
                             window.location.href = `${getApiDirectUrl()}/api/auth/oauth/discord/authorize`
                           }}
                         >
@@ -677,6 +797,7 @@ function LoginPageInner() {
                           onClick={() => {
                             const redirect = searchParams.get("redirect")
                             if (redirect) sessionStorage.setItem("fim_oauth_redirect", redirect)
+                            markSignInStarted()
                             window.location.href = `${getApiDirectUrl()}/api/auth/oauth/feishu/authorize`
                           }}
                         >
@@ -1256,7 +1377,7 @@ function LoginPageInner() {
         {/* Footer links — locale-aware */}
         <div className="absolute bottom-10 left-0 right-0 flex justify-center gap-4">
           <a
-            href={`https://one.fim.ai/${locale}/privacy`}
+            href={`https://one.fim.ai/${siteLocale(locale)}/privacy`}
             target="_blank"
             rel="noopener noreferrer"
             className="text-xs text-muted-foreground hover:text-foreground transition-colors"
@@ -1264,7 +1385,7 @@ function LoginPageInner() {
             {t("privacyPolicy")}
           </a>
           <a
-            href={`https://one.fim.ai/${locale}/terms`}
+            href={`https://one.fim.ai/${siteLocale(locale)}/terms`}
             target="_blank"
             rel="noopener noreferrer"
             className="text-xs text-muted-foreground hover:text-foreground transition-colors"
@@ -1273,6 +1394,54 @@ function LoginPageInner() {
           </a>
         </div>
       </div>
+
+      {/* Directory (LDAP) sign-in: the username and password go to the directory */}
+      <Dialog
+        open={directoryProvider !== null}
+        onOpenChange={(open) => { if (!open && !directoryLoading) setDirectoryProvider(null) }}
+      >
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{t("continueWithSso", { name: directoryProvider?.name ?? "" })}</DialogTitle>
+            <DialogDescription>{t("directorySignInDescription")}</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleDirectoryLogin} className="space-y-4">
+            <div className="space-y-2">
+              <Input
+                id="directory-username"
+                name="username"
+                placeholder={t("directoryUsernamePlaceholder")}
+                aria-label={t("directoryUsernamePlaceholder")}
+                value={directoryUsername}
+                onChange={(e) => { setDirectoryUsername(e.target.value); clearFieldError("directory") }}
+                required
+                autoFocus
+                autoComplete="username"
+                aria-invalid={!!fieldErrors.directory}
+              />
+              <Input
+                id="directory-password"
+                name="password"
+                type="password"
+                placeholder={t("passwordPlaceholder")}
+                aria-label={t("passwordPlaceholder")}
+                value={directoryPassword}
+                onChange={(e) => { setDirectoryPassword(e.target.value); clearFieldError("directory") }}
+                required
+                autoComplete="current-password"
+                aria-invalid={!!fieldErrors.directory}
+              />
+              {fieldErrors.directory && (
+                <p className="text-sm text-destructive">{fieldErrors.directory}</p>
+              )}
+            </div>
+            <Button type="submit" className="w-full" disabled={directoryLoading}>
+              {directoryLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {t("signIn")}
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

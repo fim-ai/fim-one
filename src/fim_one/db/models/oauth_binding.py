@@ -1,17 +1,19 @@
-"""UserOAuthBinding ORM model."""
+"""UserOAuthBinding ORM model (legacy).
+
+Superseded by ``external_identities`` (:mod:`fim_one.db.models.identity`).
+The table is kept so an earlier release can still be rolled back to; nothing
+reads it and nothing adds to it. Rows are only ever removed, together with
+the identity they were copied to.
+"""
 
 from __future__ import annotations
 
 from datetime import datetime
-from typing import TYPE_CHECKING
 
 from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint, func
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column
 
 from fim_one.db.base import Base, UUIDPKMixin
-
-if TYPE_CHECKING:
-    from .user import User
 
 
 class UserOAuthBinding(UUIDPKMixin, Base):
@@ -29,5 +31,3 @@ class UserOAuthBinding(UUIDPKMixin, Base):
     email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     display_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     bound_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-
-    user: Mapped[User] = relationship(back_populates="oauth_bindings", lazy="raise")

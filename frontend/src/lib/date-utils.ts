@@ -1,7 +1,7 @@
 import { formatDistanceToNow, type Locale } from "date-fns"
-import { zhCN, enUS, ja, ko, de, fr } from "date-fns/locale"
+import { zhCN, zhTW, enUS, ja, ko, de, fr } from "date-fns/locale"
 
-const DATE_FNS_LOCALES: Record<string, Locale> = { zh: zhCN, en: enUS, ja, ko, de, fr }
+const DATE_FNS_LOCALES: Record<string, Locale> = { zh: zhCN, "zh-TW": zhTW, en: enUS, ja, ko, de, fr }
 
 function getDateFnsLocale(locale: string): Locale {
   return DATE_FNS_LOCALES[locale] ?? DATE_FNS_LOCALES[locale.split("-")[0]] ?? enUS

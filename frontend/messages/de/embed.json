@@ -1,0 +1,21 @@
+{
+  "connecting": "Wird verbunden …",
+  "notEmbeddable": "Dieser Chat wird nur innerhalb einer Anwendung geöffnet, die ihn einbetten darf.",
+  "agent": "Agent",
+  "noAgents": "Kein Agent verfügbar",
+  "history": "Unterhaltungen",
+  "newChat": "Neue Unterhaltung",
+  "close": "Schließen",
+  "businessRef": "Datensatz: {ref}",
+  "clearRef": "Alle Unterhaltungen anzeigen",
+  "expired": "Die Sitzung ist abgelaufen. Warten auf die Erneuerung durch die Anwendung …",
+  "emptyHistory": "Noch keine Unterhaltungen.",
+  "emptyChat": "Stellen Sie eine Frage, um zu beginnen.",
+  "untitled": "Unbenannte Unterhaltung",
+  "failed": "Die Antwort konnte nicht abgeschlossen werden.",
+  "contextAttached": "Details der aktuellen Seite werden mit Ihrer Nachricht gesendet.",
+  "waitingApproval": "Dieser Schritt wartet auf eine Genehmigung in FIM One. Die Antwort wird fortgesetzt, sobald darüber entschieden wurde.",
+  "placeholder": "Stellen Sie eine Frage …",
+  "send": "Senden",
+  "stop": "Stopp"
+}

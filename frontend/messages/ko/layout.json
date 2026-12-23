@@ -59,5 +59,6 @@
   "expandSidebarTooltipMac": "사이드바 확장 ({shortcut})",
   "expandSidebarTooltipWin": "사이드바 확장 ({shortcut})",
   "collapseSidebarTooltipMac": "사이드바 축소 ({shortcut})",
-  "collapseSidebarTooltipWin": "사이드바 축소 ({shortcut})"
+  "collapseSidebarTooltipWin": "사이드바 축소 ({shortcut})",
+  "tasks": "작업"
 }

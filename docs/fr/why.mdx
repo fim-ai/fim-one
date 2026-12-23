@@ -23,34 +23,34 @@ Chaque système est un **silo d'information**. Les données vivent à un endroit
 
 ## Ce que fait FIM One
 
-FIM One est la **plateforme horizontale externe et tierce** qui connecte tous ces systèmes.
+FIM One est la **plateforme horizontale externe et tierce** qui les connecte tous.
 
-Pensez à Eywa dans *Avatar* : le réseau neuronal sous-jacent à Pandora qui relie chaque arbre, chaque créature et chaque mémoire en un seul système vivant. Chaque organisme reste indépendant, mais grâce à Eywa, ils peuvent se percevoir, partager des informations et agir ensemble lorsque cela est nécessaire. Aucun organisme n’est modifié ; Eywa rend simplement la connexion possible.
+Pensez à Eywa dans *Avatar* : le réseau neuronal sous-jacent de Pandora, qui relie chaque arbre, chaque créature et chaque souvenir au sein d’un système vivant unique. Chaque organisme reste indépendant, mais grâce à Eywa, ils peuvent se percevoir, partager des informations et agir ensemble lorsque cela est nécessaire. Aucun organisme n’est modifié ; Eywa rend simplement la connexion possible.
 
-FIM One est l’Eywa de votre entreprise. Votre ERP, votre CRM, votre OA et vos bases de données restent exactement tels quels — FIM One tisse entre eux le réseau intelligent qui leur permet enfin de communiquer grâce à l’IA.
+FIM One est l’Eywa de votre entreprise. Votre ERP, votre CRM, votre OA et vos bases de données restent exactement tels qu’ils sont — FIM One tisse entre eux le réseau intelligent qui leur permet enfin de communiquer grâce à l’IA.
 
 <Tip>
-**Le client ne modifie aucune ligne de code.** FIM One s’intègre de manière proactive aux systèmes existants — en lisant les bases de données, en appelant les API et en envoyant des notifications — en utilisant uniquement les identifiants et l’accès réseau que vous fournissez.
+**Le client ne modifie aucune ligne de code.** FIM One s’intègre de manière proactive aux systèmes existants : lecture des bases de données, appels d’API et envoi de notifications, en utilisant uniquement les identifiants et l’accès réseau que vous fournissez.
 </Tip>
 
 Ce que vous fournissez :
-- Identifiants des bases de données (comptes en lecture seule recommandés)
+- Identifiants de base de données (comptes en lecture seule recommandés)
 - Points de terminaison d’API et clés d’authentification
-- Accès via une liste blanche réseau
+- Accès via liste blanche réseau
 
 Ce que FIM One fournit :
-- Une IA qui comprend et orchestre l’ensemble de vos systèmes
+- Une IA qui comprend et orchestre les opérations entre **tous** vos systèmes
 - Chaque appel de connecteur est audité, et les actions sensibles sont soumises à la confirmation d’un humain
 - Vos données restent dans vos systèmes — FIM One fournit la couche d’intelligence, et non un lac de données
 
-## Deux modes, une seule plateforme
+## Deux modes, une plateforme
 
-| Mode | Description | Commencer ici |
+| Mode | Ce que c’est | Commencer ici |
 |------|-----------|------------|
-| **Copilot** | IA intégrée à un seul système — fonctionne aux côtés des utilisateurs dans leur interface existante (via l’API aujourd’hui ; une intégration prête à l’emploi est prévue) | Prouvez rapidement la valeur : intégrez un « Finance Copilot » à votre ERP |
-| **Hub** | Portail IA central connectant tous les systèmes — orchestration intersystèmes | Développez la valeur : connectez ERP + CRM + OA + Lark au même endroit |
+| **Copilot** | IA intégrée à un seul système — fonctionne aux côtés des utilisateurs dans leur interface existante (via le script d’intégration ou l’API depuis votre propre interface) | Prouvez rapidement sa valeur : intégrez un « Finance Copilot » à votre ERP |
+| **Hub** | Portail d’IA central reliant tous les systèmes — orchestration intersystèmes | Accélérez la création de valeur : connectez l’ERP + le CRM + l’OA + Lark en un seul endroit |
 
-**Déploiement initial, puis expansion** : commencez avec un Copilot dans un seul système. Les utilisateurs constatent immédiatement sa valeur sans avoir à apprendre à utiliser un nouvel outil. Une fois le ROI démontré, étendez-le à la plateforme d’agents intersystèmes — un portail central où chaque système que vous utilisez déjà rencontre l’IA via un même cœur d’agent. Le Copilot continue de fonctionner ; la plateforme ajoute une intelligence intersystèmes.
+**Déployer puis étendre** : commencez avec un Copilot dans un seul système. Les utilisateurs constatent immédiatement sa valeur sans avoir à apprendre à utiliser un nouvel outil. Une fois le ROI démontré, étendez-le à la plateforme d’agents intersystèmes — un portail central où chaque système que vous utilisez déjà rencontre l’IA via un seul noyau d’agent. Le Copilot continue de fonctionner ; la plateforme ajoute une intelligence intersystèmes.
 
 > Le Copilot prouve sa valeur au sein d’un seul système. La plateforme d’agents libère de la valeur dans tous les systèmes.
 
@@ -78,7 +78,7 @@ Les agents autonomes sont puissants mais incontrôlés. Ils consomment des token
 
 L'IA Feishu fonctionne dans Feishu. Salesforce Einstein fonctionne dans Salesforce. Aucun ne peut franchir la limite. **Aucun fournisseur ne construira une véritable intégration inter-systèmes** — c'est contraire à leurs incitations de verrouillage. FIM One est le seul acteur sans ce conflit d'intérêts.
 
-## Fonctionnement de la connexion de FIM One
+## Comment FIM One se connecte
 
 FIM One utilise une architecture à trois couches qui sépare le transport de la gouvernance :
 
@@ -98,11 +98,11 @@ La **couche de gouvernance** est ce qui la rend adaptée aux entreprises :
 |-----------|-------------|
 | **Journalisation des audits** | Chaque appel d’outil est enregistré — qui, quoi, quand, résultat |
 | **Confirmation humaine** | Les actions nécessitant une confirmation (ou chaque appel d’outil, lorsque l’agent est configuré pour tout confirmer) attendent une approbation explicite avant leur exécution |
-| **Disjoncteur** | Si un système tombe en panne, FIM One arrête immédiatement les tentatives au lieu de consommer des tokens |
-| **Chiffrement des identifiants** | Chiffrement Fernet au repos, avec isolation des identifiants par utilisateur |
-| **Application du mode lecture seule** | Les connecteurs de bases de données sont en lecture seule par défaut ; le propriétaire doit activer les écritures |
+| **Disjoncteur** | Si un système tombe en panne, FIM One cesse immédiatement les tentatives au lieu de consommer inutilement des tokens |
+| **Chiffrement des identifiants** | Chiffrement Fernet au repos, isolation des identifiants par utilisateur |
+| **Application du mode lecture seule** | Les connecteurs de base de données sont en lecture seule par défaut ; le propriétaire doit activer les écritures |
 
-L’agent ne sait pas, et n’a pas besoin de savoir, s’il communique avec SAP, une base de données PostgreSQL ou une API REST personnalisée. Les connecteurs sont des ponts standardisés : l’ajout d’un nouveau système ne nécessite que la configuration d’un connecteur, sans modification du code.
+L’agent ne sait pas et n’a pas besoin de savoir s’il communique avec SAP, une base de données PostgreSQL ou une API REST personnalisée. Les connecteurs sont des ponts standardisés : l’ajout d’un nouveau système nécessite uniquement la configuration d’un connecteur, et non des modifications du code.
 
 ## Trois façons de créer des connecteurs
 
@@ -128,19 +128,19 @@ Deux choses ont changé qui rendent FIM One possible aujourd'hui :
 
 Les modèles d'IA possèdent l'intelligence. FIM One possède la connexion. Des modèles plus intelligents rendent FIM One **meilleur**, non redondant — car un meilleur raisonnement signifie une meilleure orchestration inter-systèmes à travers les mêmes connecteurs.
 
-## Démarrer
+## Bien démarrer
 
 <CardGroup cols={2}>
   <Card title="Démarrage rapide" icon="rocket" href="/quickstart">
-    Lancez FIM One en quelques minutes avec Docker ou le développement local.
+    Lancez FIM One en quelques minutes avec Docker ou en développement local.
   </Card>
   <Card title="Architecture des connecteurs" icon="plug" href="/architecture/connector-architecture">
-    Comment FIM One se connecte à vos systèmes — l'architecture à trois couches.
+    Découvrez comment FIM One se connecte à vos systèmes — l’architecture à trois couches.
   </Card>
-  <Card title="Modes d'exécution" icon="arrows-split-up-and-left" href="/concepts/execution-modes">
+  <Card title="Modes d’exécution" icon="arrows-split-up-and-left" href="/concepts/execution-modes">
     Autonome, Copilot et Hub — trois façons de déployer.
   </Card>
   <Card title="Essayer sur le cloud" icon="cloud" href="https://cloud.one.fim.ai">
-    Aucune configuration requise — connectez-vous et commencez à connecter.
+    Aucune configuration requise — connectez-vous et commencez à vous connecter.
   </Card>
 </CardGroup>

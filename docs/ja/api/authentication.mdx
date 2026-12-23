@@ -77,19 +77,20 @@ print(response.json())
 
 ### スコープ
 
-スコープはAPIキーがアクセスできる範囲を制限します。スコープが設定されていない場合、キーはフルアクセス権を持ちます。
+スコープによって、API キーがアクセスできる対象を制限します。スコープが設定されていない場合、キーはすべてのアクセス権を持ちます。
 
-スコープを持つキーは、そのスコープが許可するエンドポイントのみを呼び出すことができます。その他のすべてのエンドポイントは `403` で応答します。これには `/api/me/api-keys` 下のAPIキー管理も含まれ、スコープなしのキーまたはサインインセッションが必要です。キーは自身のスコープより広いスコープを持つキーを作成することはできません。
+スコープを持つキーは、そのスコープで許可されたエンドポイントのみ呼び出すことができます。それ以外のすべてのエンドポイントは `403` を返します。これには、`/api/me/api-keys` 配下の API キー管理も含まれます。この操作には、スコープなしのキーまたはサインイン済みのセッションが必要です。キーが、自身より広いスコープを持つキーを作成することはできません。
 
 利用可能なスコープ：
 
-| スコープ | 許可する内容 |
+| スコープ | 許可される操作 |
 |-------|--------|
-| `chat` | POST /api/react、POST /api/dag、POST /api/auto、POST /api/chat/ticket、POST /api/chat/inject、POST /api/chat/inject/recall、POST /api/chat/resume、および GET/POST /api/conversations、GET/PATCH/DELETE /api/conversations/`{id}` |
+| `chat` | POST /api/react、POST /api/dag、POST /api/auto、POST /api/chat/ticket、POST /api/chat/inject、POST /api/chat/inject/recall、POST /api/chat/resume、POST /api/chat/stop、および GET/POST /api/conversations、GET/PATCH/DELETE /api/conversations/`{id}`、GET /api/conversations/`{id}`/events、GET /api/conversations/`{id}`/active-turn |
 | `agents` | GET /api/agents、GET /api/agents/`{id}` |
+| `agents:invoke` | 公開 API（POST /api/v1/agents/`{id}`/invoke、/invoke/stream、/invoke/async、`/api/v1/workflows/`{id}` に対する同様の操作、GET /api/v1/runs/`{run_id}`、POST /api/v1/runs/`{run_id}`/cancel）および MCP エンドポイント /api/mcp |
 | `kb` | GET /api/knowledge-bases、POST /api/knowledge-bases/`{id}`/retrieve |
-| `connectors` | /api/connectors 下のすべて |
-| `admin` | /api/admin 下のすべて（キーの所有者は管理者である必要があります） |
+| `connectors` | /api/connectors 配下のすべて |
+| `admin` | /api/admin 配下のすべて（キーの所有者が管理者である必要があります） |
 
 スコープ付きのキーを作成する：
 
@@ -105,9 +106,9 @@ curl -X POST https://your-domain.com/api/me/api-keys \
 
 ## JWTトークン
 
-JWTトークンは有効期間が短く、ログイン時に発行されます。次の用途で使用されます。
+JWTトークンは有効期間が短く、ログイン時に発行されます。用途は次のとおりです。
 
-- **SSEストリーミングエンドポイント**: `/api/react`、`/api/dag`、`/api/auto` のリクエストボディにトークンを渡します
+- **SSEストリーミングエンドポイント**: `/api/react`、`/api/dag`、`/api/auto` のリクエストボディにトークンを渡します。ボディがない場合は、`Authorization: Bearer` ヘッダーに渡します
 - **ポータルセッション**: フロントエンド認証
 
 ### JWTトークンの取得
@@ -135,9 +136,13 @@ curl -X POST https://your-domain.com/api/auth/login \
 }
 ```
 
+### ストリームチケット
+
+`POST /api/chat/ticket` は、認証情報を有効期間60秒のチケットと交換します。チケットを受け付けるのは、`/api/react`、`/api/dag`、`/api/auto` の `token` フィールドのみで、それ以外では受け付けません。他のすべてのエンドポイントは `401` を返します。API key を使用してリクエストされたチケットは、その API key として機能します。API key のスコープを引き継ぎ、API key が無効化、削除、または期限切れになると機能しなくなります。
+
 ### 二要素認証
 
-アカウントで二要素認証が有効になっている場合、サインインしてもトークンは返されません。`POST /api/auth/login` と `POST /api/auth/login-with-code` は、代わりに有効期間の短い一時トークンを返します。
+アカウントで二要素認証が有効になっている場合、ログイン時にトークンは返されません。`POST /api/auth/login` と `POST /api/auth/login-with-code` は、代わりに短時間のみ有効な一時トークンを返します。
 
 ```json
 {
@@ -146,7 +151,7 @@ curl -X POST https://your-domain.com/api/auth/login \
 }
 ```
 
-TOTPコード（またはバックアップコード）とともに送信して、サインインを完了します。レスポンスは通常のサインインと同じトークンペイロードです。
+TOTPコード（またはバックアップコード）とともに送信して、ログインを完了します。レスポンスは通常のログインと同じトークンペイロードです。
 
 ```bash
 curl -X POST https://your-domain.com/api/auth/login/verify-2fa \
@@ -157,11 +162,11 @@ curl -X POST https://your-domain.com/api/auth/login/verify-2fa \
   }'
 ```
 
-一時トークンの有効期間は5分です。OAuthプロバイダー（GitHub、Google、Discord、Feishu）を通じてサインインする場合も同じ手順で停止します。コールバックはトークンではなく、2FAチャレンジをブラウザーに渡します。同じアカウントに対して15分以内に5回コードを間違えると、エンドポイントは `error_code` が `2fa_too_many_attempts` の `429` を返します。新しくサインインを開始しても、カウントはリセットされません。
+一時トークンの有効期限は5分です。OAuthプロバイダー（GitHub、Google、Discord、Feishu）経由でログインする場合も同じ手順で停止します。コールバックはトークンの代わりに2FAチャレンジをブラウザに渡します。同じアカウントで15分以内にコードを5回間違えると、エンドポイントは `error_code` が `2fa_too_many_attempts` の `429` を返します。新たにログインを開始してもカウントはリセットされません。
 
 ### ストリーミングで JWT を使用する
 
-SSE エンドポイントでは、リクエスト本文にトークンを含めます。このフィールドには JWT アクセストークンまたは API キーを指定できます（スコープ付きキーには `chat` スコープが必要です）。
+SSE エンドポイントの場合は、トークンをリクエストボディに含めます（ボディにトークンがない場合は、`Authorization: Bearer` ヘッダーが読み取られます）。このフィールドには、JWT アクセストークンまたは API キーを指定できます（スコープ付きキーには `chat` スコープが必要です）。
 
 ```bash
 curl -X POST https://your-domain.com/api/react \
@@ -172,7 +177,7 @@ curl -X POST https://your-domain.com/api/react \
   }'
 ```
 
-また、読み取り可能なストリームを使用する JavaScript の `fetch` からも利用できます（エンドポイントは POST 専用のため、GET のみをサポートするネイティブの `EventSource` は使用できません）。
+または、読み取り可能なストリームを使用する JavaScript の `fetch` から指定することもできます（エンドポイントは POST 専用のため、GET のみをサポートするネイティブの `EventSource` は使用できません）。
 
 ```javascript
 const response = await fetch("https://your-domain.com/api/react", {
@@ -260,9 +265,9 @@ curl -X POST https://your-domain.com/api/auth/refresh \
 
 ## トラブルシューティング
 
-すべてのエラーレスポンスは `{"detail", "error_code", "error_args"}` の形式です。`Authorization` ヘッダーの確認中に発生したエラーには `error_code: null` が含まれます。ステータスコードと `detail` によって区別してください。
+すべてのエラーレスポンスは `{"detail", "error_code", "error_args"}` の形式です。`Authorization` ヘッダーのチェック中に発生したエラーには `error_code: null` が含まれます。ステータスコードと `detail` によって区別してください。
 
-### 無効なトークンエラー
+### 無効なTokenエラー
 
 ```json
 {
@@ -272,14 +277,14 @@ curl -X POST https://your-domain.com/api/auth/refresh \
 }
 ```
 
-**原因**（`401`、`detail` が `Invalid token`、`Invalid API key`、`API key is disabled`、または `API key has expired`）:
+**原因**（`401`、`detail` が `Invalid token`、`Invalid API key`、`API key is disabled`、または `API key has expired` の場合）:
 - API key のプレフィックスが正しくない（`fim_` で始まる必要があります）
-- トークンの形式が正しくないか、破損している
-- API key が削除、無効化されているか、有効期限を過ぎている
+- Token の形式が不正、または破損している
+- API key が削除、無効化されている、または有効期限を過ぎている
 
-**解決策**: トークンの形式を確認し、必要に応じて再生成してください
+**解決策**: Token の形式を確認し、必要に応じて再生成してください
 
-### 認証エラー
+### 未認証エラー
 
 ```json
 {
@@ -289,13 +294,13 @@ curl -X POST https://your-domain.com/api/auth/refresh \
 }
 ```
 
-**原因** (`401`):
-- リクエストボディに Token がない（SSE エンドポイントでは上記のボディが返されます）
-- `Authorization` ヘッダーが指定されていない（その他のエンドポイントでは、`error_code: null` とともに `Not authenticated` が返されます）
+**原因**（`401`）:
+- リクエスト本文に Token が含まれていない（SSE エンドポイントは上記の本文を返します）
+- `Authorization` ヘッダーが指定されていない（その他のエンドポイントは `error_code: null` を含む `Not authenticated` を返します）
 
 **解決策**: すべてのリクエストに有効な Token を含める
 
-### 禁止エラー
+### 禁止されたエラー
 
 ```json
 {
@@ -305,16 +310,16 @@ curl -X POST https://your-domain.com/api/auth/refresh \
 }
 ```
 
-**原因**（`403`）:
-- API キーにスコープ付きアクセスが設定されており、必要なスコープがない（`api_key_scope_denied`）
-- クライアントのアドレスがインスタンスの IP ルールによって拒否されている（`ip_not_allowed`、下記を参照）
+**原因** (`403`):
+- API key にスコープ付きアクセスが設定されており、必要なスコープがない（`api_key_scope_denied`）
+- クライアントのアドレスがインスタンスの IP ルールによって拒否されている（`ip_not_allowed`、以下を参照）
 - アカウントが無効になっている（`detail`: `Account disabled`）か、エンドポイントに必要なロールがない
 
-**解決策**: 適切なスコープを持つキーを使用するか、キーの権限を引き上げます
+**解決策**: 適切なスコープを持つキーを使用するか、キーの権限を引き上げてください
 
 ### IPルール
 
-管理者は、管理画面の **Security → IP Rules** で、クライアントアドレスによる API アクセスの制限を設定できます。拒否ルールに一致するアドレスからのリクエスト、または許可ルールが存在する場合にいずれの許可ルールにも一致しないリクエストは、認証前に拒否されます。
+管理者は、管理画面の **セキュリティ → IPルール** で、クライアントアドレスによる API アクセスの制限を設定できます。拒否ルールに一致するアドレスからのリクエスト、または許可ルールが存在する場合にどの許可ルールにも一致しないリクエストは、認証前に拒否されます。
 
 ```json
 {
@@ -324,9 +329,9 @@ curl -X POST https://your-domain.com/api/auth/refresh \
 }
 ```
 
-`/api/version`、`/api/webhooks/`、および CORS の preflight リクエストは対象外です。リバースプロキシの背後で運用する場合は、信頼するプロキシをインスタンスに指定する必要があります（`FORWARDED_ALLOW_IPS`）。指定しない場合、すべてのリクエストがプロキシから送信されたものとして扱われます。詳しくは [環境変数](/configuration/environment-variables#platform) を参照してください。
+`/api/version`、`/api/webhooks/`、および CORS のプリフライトリクエストは対象外です。リバースプロキシの背後で運用する場合は、信頼するプロキシをインスタンスに指定する必要があります（`FORWARDED_ALLOW_IPS`）。指定しない場合、すべてのリクエストがプロキシから送信されたものとして扱われます。詳しくは [環境変数](/configuration/environment-variables#platform) を参照してください。
 
-### 期限切れのToken
+### 期限切れトークン
 
 ```json
 {
@@ -336,9 +341,9 @@ curl -X POST https://your-domain.com/api/auth/refresh \
 }
 ```
 
-SSEエンドポイントでは、リクエストボディからTokenを読み取るため、同じ条件で `error_code` `token_expired` が返されます。
+SSE エンドポイントでは、同じ条件で `error_code` `token_expired` が返されます。
 
-**解決策**: refresh Tokenを使用して、新しいaccess Tokenを取得します。
+**解決策**: refresh token を使用して新しい access token を取得します。
 
 ```bash
 curl -X POST https://your-domain.com/api/auth/refresh \
@@ -401,5 +406,5 @@ curl -H "Authorization: Bearer $FIM_API_KEY" \
 認証に関する問題が発生した場合：
 
 - レスポンス形式の詳細については、[API Overview](/api/overview) を確認してください
-- `GET /api/auth/me` でトークンが引き続き受け付けられることを確認してください
-- キーが漏洩したと思われる場合は、サポートにお問い合わせください
+- `GET /api/auth/me` でトークンが引き続き受け入れられることを確認してください
+- キーが侵害されたと思われる場合は、サポートにお問い合わせください

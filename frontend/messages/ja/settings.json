@@ -279,13 +279,16 @@
     "dataExportSuccess": "データエクスポートが開始されました",
     "dataExportFailed": "データのエクスポートに失敗しました",
     "bindErrorTimeout": "プロバイダーの応答に時間がかかりすぎました。もう一度お試しください。",
-    "sessionsPendingSecondFactor": "二要素目を待機中",
+    "sessionsPendingSecondFactor": "第2要素を待機中",
     "securityEventsTitle": "セキュリティイベント",
-    "securityEventsDescription": "パスワード、二要素認証、サインインプロバイダー、APIキー、セッションの変更と、それぞれが行われた場所を確認できます。",
+    "securityEventsDescription": "パスワード、二要素認証、サインインプロバイダー、APIキー、セッションの変更と、それぞれが行われた場所。",
     "securityEventsEvent": "イベント",
     "securityEventsByAdministrator": "管理者による操作",
     "securityEventsNoData": "セキュリティイベントはまだありません",
-    "securityEventsLoadFailed": "セキュリティイベントの読み込みに失敗しました"
+    "securityEventsLoadFailed": "セキュリティイベントの読み込みに失敗しました",
+    "bindErrorHeldByProvider": "このアカウントは組織のIDプロバイダー経由でのみサインインするため、他のサインイン方法を接続することはできません。",
+    "passwordHeldTitle": "パスワード",
+    "passwordHeldDescription": "このアカウントは組織の ID プロバイダー経由でのみサインインするため、ここにはパスワードがありません。プロバイダーを管理する管理者が変更できます。"
   },
   "appearance": {
     "title": "外観",
@@ -356,7 +359,15 @@
     "manage": "管理",
     "noConnectorCredentials": "コネクタ認証情報が設定されていません。",
     "noMcpCredentials": "MCPサーバー認証情報が設定されていません。",
-    "loadFailed": "認証情報の読み込みに失敗しました"
+    "loadFailed": "認証情報の読み込みに失敗しました",
+    "unknownConnector": "不明なコネクター",
+    "unknownMcpServer": "不明な MCP サーバー",
+    "unavailableHint": "このリソースにアクセスできなくなりました。保存した認証情報を削除できます。",
+    "deleteConfirmTitle": "この認証情報を削除しますか？",
+    "deleteConfirmDescription": "{name} の保存済み認証情報が削除されます。この操作は元に戻せません。",
+    "deleteSuccess": "認証情報を削除しました",
+    "deleteFailed": "認証情報の削除に失敗しました",
+    "oauthBadge": "OAuth"
   },
   "usage": {
     "title": "使用状況",
@@ -423,7 +434,13 @@
     "unsubscribeFailed": "購読解除に失敗しました",
     "noSubscriptions": "まだ購読がありません。マーケットを参照して共有リソースを発見してください。",
     "browseMarket": "マーケットを参照",
-    "loadFailed": "購読の読み込みに失敗しました"
+    "loadFailed": "購読の読み込みに失敗しました",
+    "typeSkill": "スキル",
+    "unavailable": "利用できなくなりました",
+    "unavailableHint": "このサブスクリプションでは、リソースにアクセスできなくなりました。削除できます。",
+    "removeConfirmTitle": "サブスクリプションを削除",
+    "removeConfirmDescription": "このサブスクリプションでは、アクセスできるものがなくなりました。リストから削除しますか？",
+    "remove": "削除"
   },
   "sidebar": {
     "billing": "プラン＆請求"

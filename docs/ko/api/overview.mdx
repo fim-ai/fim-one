@@ -31,7 +31,7 @@ curl -H "Authorization: Bearer fim_your_api_key_here" \
 
 ### JWT 토큰 사용
 
-SSE 스트리밍 엔드포인트(`/api/react`, `/api/dag` 및 `/api/auto`)는 `Authorization` 헤더가 아닌 요청 본문에서 토큰을 읽습니다. 값은 JWT 액세스 토큰 또는 API 키일 수 있습니다.
+SSE 스트리밍 엔드포인트(`/api/react`, `/api/dag` 및 `/api/auto`)는 요청 본문(`token`)에서 토큰을 읽거나, 본문에 토큰이 없는 경우 `Authorization: Bearer` 헤더에서 토큰을 읽습니다. 값은 JWT 액세스 토큰 또는 API 키일 수 있습니다.
 
 ```json
 {
@@ -40,13 +40,13 @@ SSE 스트리밍 엔드포인트(`/api/react`, `/api/dag` 및 `/api/auto`)는 `A
 }
 ```
 
-자세한 설정 지침은 [인증](/api/authentication)을 참조하세요.
+자세한 설정 방법은 [인증](/api/authentication)을 참조하세요.
 
 ## 응답 형식
 
 ### 성공 응답
 
-단일 리소스 또는 승인을 반환하는 대부분의 엔드포인트는 이 구조로 감쌉니다(목록 엔드포인트와 로그인 엔드포인트는 페이로드를 직접 반환합니다).
+단일 리소스 또는 확인 응답을 반환하는 대부분의 엔드포인트는 이 구조로 감쌉니다(목록 엔드포인트와 로그인 엔드포인트는 페이로드를 직접 반환합니다).
 
 ```json
 {
@@ -90,24 +90,24 @@ SSE 스트리밍 엔드포인트(`/api/react`, `/api/dag` 및 `/api/auto`)는 `A
 
 ## 스트리밍(Server-Sent Events)
 
-Chat 엔드포인트(`POST /api/react`, `POST /api/dag` 및 `POST /api/auto`)는 실시간 스트리밍을 위해 Server-Sent Events를 반환합니다. 각 이벤트에는 콘텐츠를 나타내는 `type` 필드가 있습니다.
+채팅 엔드포인트(`POST /api/react`, `POST /api/dag` 및 `POST /api/auto`)는 실시간 스트리밍을 위해 Server-Sent Events를 반환합니다. 각 이벤트에는 콘텐츠를 나타내는 `type` 필드가 있습니다.
 
-| Event Type | Description |
+| 이벤트 유형 | 설명 |
 |-----------|-------------|
 | `step` | ReAct 추론 단계(도구 호출, 사고). 확장 사고를 지원하는 모델(Claude, o-series, DeepSeek-R1)의 경우 도구 결정 단계에서 실시간 `thinking_delta` 콘텐츠가 포함됩니다 |
-| `step_title` | ReAct 반복을 위한 짧게 생성된 레이블(`iteration`, `title`) |
-| `step_progress` | DAG 단계 진행 상황(started/iteration/completed). 기본 에이전트가 추론 토큰을 스트리밍하는 경우 `thinking_delta` 콘텐츠가 포함될 수 있습니다 |
+| `step_title` | ReAct 반복을 위한 짧은 생성 라벨(`iteration`, `title`) |
+| `step_progress` | DAG 단계 진행 상황(started/iteration/completed). 기반 에이전트가 추론 토큰을 스트리밍하는 경우 `thinking_delta` 콘텐츠가 포함될 수 있습니다 |
 | `phase` | 파이프라인 단계 전환(selecting_tools/planning/executing/analyzing) |
-| `compact` | 컨텍스트 압축이 발생했음을 나타냅니다 |
+| `compact` | 컨텍스트 압축이 수행됨 |
 | `answer` | 스트리밍되는 답변 텍스트(start/delta/done) |
 | `error` | 월간 token 할당량이 답변 도중 소진되었을 때(`code: "QUOTA_EXCEEDED"`) 또는 실행이 실패했을 때 전송되는 구조화된 종료 이벤트입니다. 이후 `end`가 전송됩니다 |
-| `guardrail_tripwired` | 콘텐츠 가드레일이 해당 턴을 차단했음을 나타냅니다(`kind`, `guardrail_name`, `reason`) |
+| `guardrail_tripwired` | 콘텐츠 가드레일이 해당 턴을 차단함(`kind`, `guardrail_name`, `reason`) |
 | `done` | 최종 결과 페이로드 |
 | `post_processing` | 후속 제안이 생성되는 동안 `done`과 `end` 사이에 전송되는 마커 |
 | `suggestions` | 제안된 후속 질문(`{"items": [...]}`) |
 | `end` | 스트림 종료 이벤트(항상 마지막) |
 
-대화 제목은 `end` 이후 백그라운드에서 생성됩니다. `GET /api/conversations/{id}`에서 제목을 읽을 수 있습니다.
+대화 제목은 `end` 이후 백그라운드에서 생성됩니다. 제목은 `GET /api/conversations/{id}`에서 가져오세요.
 
 ### SSE 스트림 예시
 
@@ -133,7 +133,7 @@ data: {}
 
 ### 커서 기반 재개
 
-저장된 모든 SSE 이벤트는 `{"cursor": <int>, "data": {...}}` 형식으로 전송되며, 커서는 어시스턴트 턴 내에서 단조롭게 증가합니다. 클라이언트는 확인한 가장 높은 커서를 추적해야 합니다. 네트워크 오류, 프록시 시간 초과 또는 서버 재시작으로 연결이 턴 중간에 끊기면, 에이전트를 다시 실행하지 않고 클라이언트가 다시 구독할 수 있습니다.
+저장된 모든 SSE 이벤트는 `{"cursor": <int>, "data": {...}}` 형식으로 전송되며, 커서는 어시스턴트 턴 내에서 단조롭게 증가합니다. 클라이언트는 확인한 가장 높은 커서를 추적해야 합니다. 턴 중 연결이 끊긴 경우(네트워크 오류, 프록시 시간 초과, 서버 재시작) 에이전트를 다시 실행하지 않고 클라이언트가 다시 구독할 수 있습니다.
 
 ```http
 POST /api/chat/resume
@@ -146,26 +146,113 @@ Authorization: Bearer <jwt>
 }
 ```
 
-응답은 `cursor > 42`인 캐시된 이벤트를 재생하는 SSE 스트림이며, 마지막에 터미널 `event: resume_done` 프레임을 전송합니다. 처음부터 전체 재생을 요청하려면 `cursor: -1`을 전달합니다.
+응답은 `cursor > 42`인 캐시된 이벤트를 재생하는 SSE 스트림이며, 종료 시 터미널 `event: resume_done` 프레임을 전송합니다. 처음부터 전체 재생을 요청하려면 `cursor: -1`을 전달합니다.
 
 오류 응답:
-- `404 conversation_not_found` — 대화 ID가 유효하지 않거나 인증된 사용자의 소유가 아님
-- `404 no_recent_assistant_message` — 대화에 재개할 저장된 어시스턴트 턴이 없음(예: 아직 사용자 메시지가 없는 새 대화)
-- `400 invalid_cursor` — 커서가 음수가 아닌 정수 또는 `-1`이 아님
+- `404 conversation_not_found` — 대화 ID가 유효하지 않거나 인증된 사용자의 소유가 아닙니다.
+- `404 no_recent_assistant_message` — 재개할 저장된 어시스턴트 턴이 대화에 없습니다(예: 아직 사용자 메시지가 없는 새 대화).
+- `400 invalid_cursor` — 커서가 음수가 아닌 정수 또는 `-1`이 아닙니다.
 
-참조 프런트엔드 구현(`playground`의 `useSseResume` 훅)은 지수 백오프(300ms → 1s → 3s, 최대 3회 시도)를 사용해 네트워크 연결 끊김을 자동으로 재시도하며, 의도하지 않은 재연결을 방지하기 위해 사용자가 시작한 중단과 네트워크 오류를 구분합니다. 전체 패턴은 `playground-page.tsx` 통합을 참조하세요.
+### 계속 실행되는 턴
+
+`/api/react`, `/api/dag` 또는 `/api/auto`의 본문에 `"keep_running": true`로 시작된 턴은 (`conversation_id`가 필요하며, 없으면 요청이 `422`로 거부됨) 클라이언트 연결이 끊겨도 계속 실행됩니다. 해당 턴의 메시지와 이벤트는 평소와 같이 저장됩니다. 이 설정이 없으면 연결이 끊길 때 이전과 동일하게 턴이 취소됩니다. 대화가 포함된 모든 턴은 `X-Turn-Id` 응답 헤더에 해당 ID를 담습니다. 계속 실행되는 턴은 대화에서 단독으로 실행됩니다. 실행 중에는 다른 턴이 `409 turn_already_running`으로 거부되며, 다른 턴이 실행 중일 때는 해당 턴 자체도 거부됩니다. 한 사용자의 턴은 동시에 최대 5개까지 계속 실행될 수 있으며(`CHAT_MAX_BACKGROUND_TURNS_PER_USER`), 하나 더 실행하려는 요청은 `429 too_many_background_turns`로 거부됩니다.
+
+- `GET /api/conversations/{id}/active-turn`은 실행 중인 턴의 `turn_id`, `mode`, `keep_running`과 함께 `{"running": bool, "turn": {...}}`을 반환합니다. 대화에서 클라이언트에 연결된 두 턴이 실행 중이면 마지막에 시작된 턴을 표시합니다.
+- `"turn_id"`를 포함한 `POST /api/chat/resume`은 (또는 대화에 실행 중인 턴이 있을 때 `turn_id` 없이 호출하면) 해당 턴을 따라갑니다. `cursor` 이후 해당 턴이 생성한 프레임, `event: resume_caught_up` 프레임(`{"turn_id", "replayed", "live"}`), 그다음 생성되는 프레임, 완료 또는 실패 시 `event: end`, 최종 `status`(`completed`, `failed`, `cancelled` 또는 `interrupted`)가 포함된 `event: resume_done`을 차례로 전송합니다. 다른 서버 프로세스에서 실행 중인 턴은 종료될 때까지 기다린 후 전송됩니다(`live: false`). 해당 턴이 이 대화에 속하지 않으면 `404 turn_not_found`가 반환됩니다.
+- `{"conversation_id", "turn_id"?}`를 포함한 `POST /api/chat/stop`은 해당 턴을 중지합니다. `turn_id`가 없으면 어떤 서버 프로세스에서 실행 중인지와 관계없이 대화의 모든 실행 중인 턴을 중지하고 `{"stopped": true, "turn_ids": [...]}`를 반환합니다. 중지된 각 턴은 `cancelled`로 종료되고, 이벤트 로그는 `turn.ended` 이유가 `cancelled`로 끝나며, `chat.turn_cancelled` 감사 레코드가 기록됩니다. 중지 요청이 도달하기 전에 완료된 턴은 자체 종료 상태를 유지하며 목록에 포함되지 않습니다. 중지된 항목이 없으면 `404 no_active_execution`이 반환됩니다.
+
+각 턴에는 해당 레코드를 닫은 주체가 기록하는 `turn.ended`가 정확히 하나씩 있으며, 턴 레코드와 로그, 감사 레코드는 종료 방식에 대해 서로 일치합니다. 플랫폼은 다음과 같은 경우에도 턴을 자체적으로 `interrupted` 상태로 종료하며, `closed_because`와 `chat.turn_closed` 감사 레코드를 기록합니다. 서버 프로세스가 레코드를 닫지 않은 채 중지되어 다음 정리 작업에서 발견된 경우(최대 몇 분 후이며 `CHAT_TURN_STALE_SECONDS` 적용)는 `process_lost`, 서버가 종료된 경우는 `server_stopped`, 사용자가 비활성화된 경우는 `user_disabled`, 해당 에이전트가 비활성화되거나 게시 취소되거나 구독 해지된 경우는 `agent_unavailable`, 계속 실행되는 턴이 `CHAT_BACKGROUND_TURN_MAX_SECONDS`를 초과한 경우(기본값은 시작 시점부터 60분) 또는 클라이언트 연결은 유지되지만 아무것도 읽지 않아 클라이언트에 연결된 턴이 `CHAT_TURN_UNREAD_MAX_SECONDS` 동안 대기한 경우(기본값 5분)는 `time_limit`입니다. 클라이언트가 계속 읽고 있는 턴에는 시간 제한이 없습니다. 서버가 종료될 때(이미지에서는 엔트리포인트가 컨테이너의 중지 신호를 API와 웹 서버로 전달함) 서버는 열린 스트림을 5초 동안 기다린 후 실행 중인 턴을 중지합니다. 다른 서버 프로세스에서 턴을 종료하면, 해당 턴을 실행한 프로세스가 종료 사실을 알기 전에 `turn.ended` 이후에도 일부 이벤트를 기록할 수 있습니다. `GET /api/conversations/{id}/events`는 턴의 `turn.ended` 이후 이벤트를 제외하고 반환하며(`next_after_seq`는 여전히 해당 이벤트를 지나 이동함), 로그를 읽는 다른 주체도 동일하게 처리해야 합니다. 이 방식으로 종료된 턴은 계속되지 않으므로 메시지를 다시 보내야 합니다. 계속 실행되는 턴에서 클라이언트가 2,000개가 넘는 프레임만큼 뒤처지면 스트림이 종료되며, `/chat/resume`을 통해 해당 턴을 다시 따라가야 합니다. 턴 레코드는 턴 종료 후 30일이 지나면 삭제됩니다.
+
+참조 프런트엔드 구현(플레이그라운드의 `useSseResume` 훅)은 지수 백오프(300ms → 1s → 3s, 최대 3회 시도)를 사용해 네트워크 연결 끊김을 자동으로 재시도하며, 의도적인 사용자 중단과 네트워크 오류를 구분해 의도하지 않은 재연결을 방지합니다. 전체 패턴은 `playground-page.tsx` 통합 코드를 참조하세요.
 
 <Note>
-재개는 상태 비저장 방식으로 동작하며, 어시스턴트 메시지에 저장된 `sse_events` 배열에서 이벤트를 재생합니다. 어시스턴트 턴이 어시스턴트 메시지가 저장되기 전에 중단된 경우(예: `done` 전에 충돌 발생), 다음 턴에서 `DbMemory._repair_dangling_tool_calls`가 남아 있는 `tool_use` 블록을 자동으로 복구합니다. 감사 목적으로 `metadata_.synthetic=true` 및 `metadata_.reason="interrupted"`가 포함된 합성 `tool_result` 행이 저장됩니다.
+재개는 상태 비저장 방식입니다. 어시스턴트 메시지에 저장된 `sse_events` 배열에서 이벤트를 다시 재생합니다. 에이전트의 턴이 어시스턴트 메시지가 저장되기 전에 중단된 경우(예: `done` 전에 충돌이 발생한 경우), 다음 턴에서 `DbMemory._repair_dangling_tool_calls`가 남아 있는 `tool_use` 블록을 자동으로 복구합니다. 감사 목적으로 `metadata_.synthetic=true` 및 `metadata_.reason="interrupted"`가 설정된 합성 `tool_result` 행이 저장됩니다.
 </Note>
+
+## 게시된 에이전트 및 워크플로
+
+포털에서 사용할 수 있는 모든 에이전트와 워크플로(직접 만든 것, 조직 또는 부서와 공유된 것, 구독한 것 중 게시되고 활성화된 것)는 안정적인 엔드포인트를 통해 호출할 수 있습니다. 호출은 API 키 소유자의 권한으로 실행됩니다. 즉, 해당 소유자의 할당량과 사용량 기록(`api` 항목)을 사용하며, 포털 채팅과 동일한 동시성 제한이 적용됩니다. 스코프가 있는 키에는 `agents:invoke`가 필요합니다. 에이전트의 설정 페이지에서는 이러한 호출이 **액세스** 아래에 표시되고, 워크플로에서는 도구 모음 메뉴의 **API 및 MCP 액세스** 아래에 표시됩니다.
+
+| 엔드포인트 | 기능 |
+|----------|--------------|
+| `POST /api/v1/agents/{id}/invoke` | 한 번의 턴을 실행하고 `{"run_id", "conversation_id", "status", "answer", "error_code", "usage"}`로 응답합니다. |
+| `POST /api/v1/agents/{id}/invoke/stream` | 서버 전송 이벤트로 동일한 턴을 실행합니다(채팅 스트림의 이벤트와 `X-Turn-Id`, `X-Conversation-Id` 헤더). |
+| `POST /api/v1/agents/{id}/invoke/async` | 턴을 수락하고 `{"run_id", "status": "running", "conversation_id", "status_url"}`와 함께 `202`로 응답합니다. 턴은 연결과 관계없이 실행됩니다. |
+| `POST /api/v1/workflows/{id}/invoke` (`/stream`, `/async`) | 워크플로에 대해서도 동일하게 작동하며, Start 단계에는 `{"inputs": {...}}`를 사용합니다. 동기 응답에는 `outputs`가 포함됩니다. 동기 호출은 연결에 종속됩니다. 클라이언트가 연결을 끊으면 실행이 취소됩니다(추가 단계는 시작되지 않으며, 실행 중인 단계는 끝까지 실행되고, 이와 병렬로 실행 중인 단계는 그중 첫 번째 단계가 끝나는 즉시 중지됩니다). 스트리밍 또는 비동기 실행은 클라이언트 없이도 계속됩니다. |
+| `GET /api/v1/runs/{run_id}` | 실행 중 하나의 정보를 반환합니다. `status`(`running`, `completed`, `failed`, `cancelled`, `interrupted`; 승인 단계에서 대기 중인 워크플로의 경우 `waiting`), 완료 후의 `answer` 또는 `outputs`, `started_at`, `ended_at`을 포함합니다. |
+| `POST /api/v1/runs/{run_id}/cancel` | 실행 중인 실행을 중지합니다. 실행이 끝난 후에는 `409 run_already_finished`를 반환합니다. |
+
+에이전트 본문은 `{"input": "...", "conversation_id": "..."}`입니다. `conversation_id`가 없으면 호출할 때마다 에이전트의 새 대화가 시작되며, 이 대화는 포털에서도 확인할 수 있습니다. 동기 호출 또는 스트리밍 호출은 연결에 종속됩니다. 클라이언트가 연결을 끊으면 호출도 중지되므로, 시간 초과가 발생한 클라이언트가 호출을 다시 보내더라도 이전 턴이 계속 실행되지 않습니다. 에이전트 호출에는 다음 두 가지 제한이 적용됩니다. 사용자는 한 번에 최대 10개의 에이전트 호출을 실행할 수 있습니다(`PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER`). 하나를 더 실행하려 하면 대화가 시작되거나 모델에 요청이 전달되기 전에 `429 too_many_concurrent_invokes`와 `Retry-After` 헤더가 반환됩니다. 동기 에이전트 호출은 600초 후 중지됩니다(`PUBLISHED_INVOKE_MAX_SECONDS`). 이 경우 `time_limit`과 함께 `interrupted`를 응답합니다. 비동기 턴은 사용자가 실행할 수 있는 백그라운드 턴 5개 제한에 포함되며(`429 too_many_background_turns`), `CHAT_BACKGROUND_TURN_MAX_SECONDS` 후 중지됩니다.
+
+동기, 스트리밍 또는 비동기 방식으로 실행되는 워크플로 호출은 포털에서 시작한 것과 같은 워크플로 실행이며, 해당 실행의 제한이 대신 적용됩니다. 사용자는 동시에 최대 3개의 실행을 진행할 수 있고 1분에 10개를 시작할 수 있으며, 이 횟수는 각 서버 프로세스별로 계산됩니다. 하나를 더 시작하려 하면 `429 workflow_rate_limited`가 반환됩니다. 각 단계에는 자체 시간 제한이 있으며, 10분 동안 실행된 실행은 `workflow_run_timed_out`과 함께 `failed`로 종료됩니다(승인 단계에서 대기한 시간은 계산되지 않으며, 동기 호출은 실행이 승인 단계에 도달하는 즉시 `waiting`으로 응답합니다). 비활성화된 워크플로는 `403 workflow_inactive`와 함께 거부됩니다. 오류에는 안정적인 `error_code`가 포함되며, 단계의 오류 텍스트는 포함되지 않습니다.
+
+```bash
+# Run and wait
+curl -X POST https://your-domain.com/api/v1/agents/AGENT_ID/invoke \
+  -H "Authorization: Bearer $FIM_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"input": "Summarize yesterday'"'"'s tickets"}'
+
+# Submit, then poll
+curl -X POST https://your-domain.com/api/v1/agents/AGENT_ID/invoke/async \
+  -H "Authorization: Bearer $FIM_API_KEY" -H "Content-Type: application/json" \
+  -d '{"input": "Prepare the weekly report"}'
+curl https://your-domain.com/api/v1/runs/RUN_ID -H "Authorization: Bearer $FIM_API_KEY"
+```
+
+OpenAPI(발췌본이며 전체 스키마는 API 참조에 있습니다):
+
+```yaml
+/api/v1/agents/{agent_id}/invoke:
+  post:
+    security: [{BearerAuth: []}]
+    requestBody:
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [input]
+            properties:
+              input: {type: string, maxLength: 100000}
+              conversation_id: {type: string, nullable: true}
+    responses:
+      "200":
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                run_id: {type: string}
+                conversation_id: {type: string}
+                status: {type: string}
+                answer: {type: string, nullable: true}
+                error_code: {type: string, nullable: true}
+```
+
+### MCP 엔드포인트
+
+`/api/mcp`는 MCP 서버입니다(스트리밍 가능한 HTTP, 상태 비저장 JSON 응답, 프로토콜 `2025-06-18`; `2025-03-26` 및 `2024-11-05`에도 응답). 이 서버가 제공하는 도구는 해당 서버에서 제공되는 에이전트와 워크플로입니다. 에이전트 또는 워크플로의 소유자는 액세스 대화상자에서 **MCP 도구로 제공**을 켭니다(`PUT /api/publishing/agents/{id}` 또는 `PUT /api/publishing/workflows/{id}`와 함께 `{"mcp_enabled": true}` 사용). 호출자는 자신이 사용할 수 있는 도구만 볼 수 있습니다. 에이전트 도구는 `input`을 받고 에이전트의 응답으로 답합니다(각 호출은 새로운 대화입니다). 워크플로 도구는 시작 단계의 입력(`input_schema`)을 받고 출력을 JSON으로 답합니다. `initialize`, `ping`, `tools/list`, `tools/call`을 구현하며, `GET` 및 `DELETE`에는 `405`로 응답합니다. `Authorization: Bearer <API key>`로 인증하며, 사용량은 `mcp` 항목으로 기록됩니다.
+
+```json
+{"mcpServers": {"fim-one": {"type": "http", "url": "https://your-domain.com/api/mcp",
+  "headers": {"Authorization": "Bearer fim_..."}}}}
+```
+
+### 작업 센터
+
+**작업** 페이지에는 일정, 트리거 키, 게시된 API, 수동 실행 또는 일괄 실행으로 시작된 워크플로 실행과 계속 실행 중이거나 API 또는 MCP를 통해 들어온 채팅 턴이 상태 및 시간과 함께 표시됩니다. 실행 중인 작업은 중지할 수 있으며, 종료된 작업은 재시도할 수 있습니다. 재시도하면 동일한 입력 또는 동일한 대화에서 백그라운드 턴으로 실행된 동일한 메시지가 다시 제출됩니다. `GET /api/tasks?group=scheduled|webhook|async`, `POST /api/tasks/{id}/stop` 및 `POST /api/tasks/{id}/retry` (로그인된 세션).
+
+### 웹훅 검토
+
+조직의 검토자는 검토가 필요한 게시 요청을 외부 승인 시스템으로 보낼 수 있습니다(Settings → Organizations → Review Webhook). 각 요청은 `delivery_id`와 함께 POST로 전송되며, HMAC-SHA256(`X-FIM-Timestamp`, `"<timestamp>." + body`에 대한 `X-FIM-Signature`)으로 서명됩니다. 시스템은 콜백 주소에서 `{"delivery_id", "resource_type", "resource_id", "decision": "approve" | "reject", "note", "reviewer"}`로 응답하며, 동일한 방식으로 서명합니다. 리소스당 가장 최근 요청 하나에 대해서만 한 번 응답하며, 서명 시 사용된 시크릿을 생성한 검토자가 계속 검토를 관리할 수 있는 동안에만 응답합니다. 주소만 변경하면 시크릿과 생성자가 유지되므로, 검토자가 변경될 때는 새 시크릿을 생성하세요. 웹훅이 설정되기 전에 이미 검토 대기 중이던 리소스는 전송되지 않으므로 포털에서 검토하세요.
 
 ## 비즈니스 참조
 
 FIM One을 임베드하는 시스템은 각 대화에 계약 번호나 티켓 ID와 같은 해당 비즈니스 객체의 ID를 태그하고, 나중에 해당 객체의 최신 대화를 다시 열 수 있습니다.
 
-- `business_ref`는 선택적 텍스트입니다. 이 값은 Unicode NFC로 정규화한 다음 앞뒤 공백을 제거합니다. 빈 값은 참조가 없음을 의미합니다. 정규화 후 200자를 초과하거나 제어 문자(C0 또는 C1), 0 너비 문자 또는 기타 형식 문자, 줄 구분자 U+2028 및 문단 구분자 U+2029 중 하나를 포함하는 값은 거부되며, 쿼리 매개변수에서는 `invalid_business_ref`와 함께 `422`가 반환됩니다. 그 외의 값은 입력된 그대로 저장됩니다. 값은 고유하지 않으며, 해석되지 않고, 모델에 전달되지 않습니다.
-- 필터와 조회는 동일한 NFC 정규화 후 정확히 대소문자를 구분하여 일치합니다. `HT-1`로는 `ht-1`을 찾을 수 없지만, 분해된 형식으로 전송된 참조는 조합된 형식으로 저장된 참조를 찾습니다.
-- 참조는 대화 소유자에게 속합니다. 필터와 조회에서는 호출자 자신의 대화만 고려하며, 관리자 목록과 내보내기에는 참조가 표시되지 않습니다. 관리자의 전체 백업(`GET /api/admin/export/full-backup`)에서도 참조가 제외되므로 해당 백업에서 다시 구축한 데이터에는 참조가 없습니다. 소유자의 데이터 내보내기(`GET /api/auth/me/export`)에는 참조가 포함됩니다.
+- `business_ref`는 선택적 텍스트입니다. 유니코드 NFC로 정규화한 다음 앞뒤 공백을 제거하며, 빈 값은 참조가 없음을 의미합니다. 정규화 후 200자를 초과하거나 제어 문자(C0 또는 C1), 너비가 0인 문자 또는 기타 형식 문자, 줄 구분자 U+2028 및 문단 구분자 U+2029 중 하나를 포함하는 값은 `422`로 거부됩니다(쿼리 매개변수에서는 `invalid_business_ref`). 그 외의 값은 입력된 그대로 저장됩니다. 고유하지 않으며, 해석되지 않고, 모델에 전달되지 않습니다.
+- 필터와 조회는 동일한 NFC 정규화 후 정확히 대소문자를 구분하여 일치합니다. `HT-1`은 `ht-1`을 찾지 못하지만, 분해된 형식으로 전송된 참조는 조합된 형식으로 저장된 참조를 찾습니다.
+- 참조는 대화의 소유자에게 속합니다. 필터와 조회는 호출자 본인의 대화만 고려하며, 관리자 목록과 내보내기에는 참조가 표시되지 않습니다. 관리자의 전체 백업(`GET /api/admin/export/full-backup`)에는 참조가 포함되지 않으므로 해당 백업에서 다시 구축한 항목에는 참조가 없습니다. 소유자의 데이터 내보내기(`GET /api/auth/me/export`)에는 참조가 포함됩니다.
 
 ```bash
 # Start a conversation for contract HT-2026-0042
@@ -189,7 +276,7 @@ curl -X PATCH "https://your-domain.com/api/conversations/<id>" \
   -d '{"business_ref": null}'
 ```
 
-`GET /api/conversations/latest`는 최신 메시지를 기준으로 정렬하고, 최신 메시지가 없으면 생성 시간을 기준으로 정렬합니다. `status=archived`가 지정되지 않은 경우 활성 대화를 대상으로 합니다. 목록 자체의 순서는 유지되며(별표 표시된 항목이 먼저 오고, 그다음 최신 생성 순),
+`GET /api/conversations/latest`은 최신 메시지를 기준으로 정렬하고, 최신 메시지가 없으면 생성 시간을 기준으로 정렬하며, `status=archived`가 지정되지 않은 경우 활성 대화를 고려합니다. 목록 자체의 순서는 유지됩니다(별표 표시된 항목이 먼저 오고, 그다음 생성 시점이 최신인 순서).
 
 ## 속도 제한
 
@@ -223,18 +310,18 @@ curl "https://your-domain.com/api/conversations?page=2&size=50" \
 
 일반적인 오류 코드와 그 의미는 다음과 같습니다.
 
-| `error_code` | HTTP 상태 코드 | 의미 |
+| `error_code` | HTTP 상태 | 의미 |
 |-----------|-------------|---------|
-| `authentication_required` | 401 | 본문에 token 없이 스트리밍 엔드포인트가 호출됨 |
-| `token_expired` / `invalid_token` | 401 | 스트리밍 요청의 JWT가 만료되었거나 형식이 잘못됨 |
+| `authentication_required` | 401 | 본문 또는 `Authorization` 헤더에 token 없이 스트리밍 엔드포인트가 호출됨 |
+| `token_expired` / `invalid_token` | 401 | 스트리밍 요청의 JWT가 만료되었거나 잘못된 형식임 |
 | `invalid_credentials` | 401 | 로그인 시 이메일 또는 비밀번호가 잘못됨 |
-| `api_key_scope_denied` | 403 | API key의 scope에서 이 요청을 허용하지 않음 |
-| `ip_not_allowed` | 403 | 인스턴스의 IP 규칙에 의해 클라이언트 주소가 거부됨 |
-| `subscription_required` | 402 | 인스턴스가 유료 전용이며 사용자에게 플랜이 없음 |
+| `api_key_scope_denied` | 403 | API 키의 스코프로 인해 이 요청이 허용되지 않음 |
+| `ip_not_allowed` | 403 | 인스턴스의 IP 규칙에 따라 클라이언트 주소가 거부됨 |
+| `subscription_required` | 402 | 인스턴스가 유료 전용이며 사용자에게 요금제가 없음 |
 | `token_quota_exceeded` | 429 | 사용자의 월간 token 할당량을 모두 사용함 |
 | `2fa_too_many_attempts` | 429 | 15분 이내에 잘못된 이중 인증 코드를 5회 입력함 |
 
-잘못된 `Authorization` 헤더로 인해 인증 계층에서 발생하는 오류(`Invalid token`, `Token has expired`, `Invalid API key`, `API key is disabled`)는 `error_code: null`과 함께 `401`을 반환합니다. 이러한 오류는 상태 코드와 `detail`을 기준으로 처리하세요. 요청 검증 실패는 `422`를 반환합니다.
+잘못된 `Authorization` 헤더로 인해 인증 계층에서 발생하는 오류(`Invalid token`, `Token has expired`, `Invalid API key`, `API key is disabled`)는 `error_code: null`과 함께 `401`을 반환합니다. 이러한 오류는 상태 코드와 `detail`을 사용해 처리하세요. 요청 유효성 검사 실패는 `422`를 반환합니다.
 
 ## API 플레이그라운드
 
@@ -249,17 +336,13 @@ curl "https://your-domain.com/api/conversations?page=2&size=50" \
 API 플레이그라운드는 브라우저에서 요청을 실행하므로, API 키에 적절한 CORS 권한이 있는지 확인하세요(일반적으로 동일 출처 요청에 대해 기본적으로 활성화됨).
 </Note>
 
-## SDK 가용성
+## SDK 사용 가능 여부
 
-FIM One API는 완전히 REST 기반이지만, 인기 있는 언어로 SDK를 사용할 수 있습니다(또는 곧 출시될 예정입니다):
-
-- **Python**: 곧 출시 예정
-- **JavaScript/TypeScript**: 곧 출시 예정
-- **Go**: 곧 출시 예정
+클라이언트 SDK는 제공되지 않습니다. API는 JSON 본문을 사용하는 REST와 스트림용 Server-Sent Events로 구성되어 있으므로 모든 HTTP 클라이언트를 사용할 수 있습니다. 이 페이지의 예제에서는 `curl`을 사용합니다.
 
 ## 버전 관리
 
-API에는 애플리케이션 버전이 포함되며, `GET /api/version`으로 확인할 수 있습니다. 버전은 URL 경로에 포함되지 않으며, 호환성이 깨지는 변경 사항은 메이저 버전 증가와 마이그레이션 기간을 통해 안내됩니다.
+API는 `GET /api/version`에서 반환되는 애플리케이션 버전을 포함합니다. 버전은 URL 경로에 포함되지 않으며, 호환성을 깨는 변경 사항은 메이저 버전 업데이트와 마이그레이션 기간을 통해 안내됩니다.
 
 ## 지원
 

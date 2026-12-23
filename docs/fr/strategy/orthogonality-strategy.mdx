@@ -24,14 +24,14 @@ Nous classons chaque fonctionnalité selon sa relation avec la progression des L
 ### Pourquoi la Connector Platform est totalement orthogonale
 
 Les modèles ne pourront jamais nativement :
-- Stocker et chiffrer les identifiants d’API (Fernet)
-- Gérer les flux OAuth (page d’autorisation → callback → refresh token)
+- Stocker et chiffrer les identifiants API (Fernet)
+- Gérer les flux OAuth (page d’autorisation → callback → jeton d’actualisation)
 - Se connecter à la base de données ERP Kingdee/金蝶 d’un client
 - Envoyer des notifications à Lark/飞书 ou WeCom/企微
 - Appliquer un contrôle RBAC sur les personnes autorisées à utiliser chaque connecteur
-- Consigner chaque appel d’outil à des fins d’audit de conformité
+- Journaliser chaque appel d’outil à des fins d’audit de conformité
 
-Ce sont des problèmes d’ingénierie, pas des problèmes d’intelligence. Un modèle 10 fois plus intelligent ne pourrait toujours pas accomplir ces tâches sans infrastructure.
+Ce sont des problèmes d’ingénierie, pas d’intelligence. Même un modèle dix fois plus intelligent ne peut pas accomplir ces tâches sans infrastructure.
 
 ### Pourquoi le Générateur de Connecteur IA est « en croissance » et non « en cours d'absorption »
 
@@ -72,19 +72,19 @@ Construire une couche d'orchestration concurrente signifierait faire la course c
 
 | Fonctionnalité | Version | Pourquoi orthogonal |
 |---------|---------|---------------|
-| Entité Connector + CRUD | v0.6.1 | Intégration d’entreprise, pur travail d’ingénierie |
+| Entité de connecteur + CRUD | v0.6.1 | Intégration d’entreprise, ingénierie pure |
 | Identifiants par utilisateur (Fernet) | v0.6.2 | Infrastructure de sécurité |
-| Portail de confirmation | v0.6.2 | Mécanisme de sécurité pour les opérations d’écriture |
-| Exportation/Importation/Fork de Connector | v0.7 | Mécanisme de distribution |
+| Barrière de confirmation | v0.6.2 | Mécanisme de sécurité pour les opérations d’écriture |
+| Export/Import/Fork de connecteurs | v0.7 | Mécanisme de distribution |
 | OAuth 2.0 | v0.7 | Implémentation du protocole |
-| Exportation du serveur MCP | non implémenté | Interopérabilité (dépend de l’adoption de MCP) |
+| Export de serveur MCP | non implémenté | Interopérabilité (dépend de l’adoption de MCP) |
 | Connecteur de base de données | v0.8 | Accès direct aux bases de données, pools de connexions |
-| Envoi de messages | v0.8 | Canaux de notification |
-| RBAC | v0.8 | Contrôle des accès, gouvernance |
+| Push de messages | v0.8 | Canaux de notification |
+| RBAC | v0.8 | Contrôle d’accès, gouvernance |
 | Journal d’audit des opérations | v0.8 | Conformité |
-| Renforcement du sandbox | v0.9 | Isolation de sécurité |
-| Observabilité (circuit breaker livré ; OTel non implémenté) | v0.9 | Opérations en production |
-| Analyse des Connectors | v0.9 | Suivi de l’utilisation |
+| Renforcement de la sandbox | v0.9 | Isolation de sécurité |
+| Observabilité (circuit breaker intégré ; OTel non implémenté) | v0.9 | Opérations en production |
+| Analyses des connecteurs | v0.9 | Suivi de l’utilisation |
 | Docker Compose | v0.9 | Déploiement |
 | Tableau de bord d’administration | v1.0 | Interface de gestion |
 | Tâches planifiées / Webhooks | v1.0 | Déclencheurs d’automatisation |

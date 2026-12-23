@@ -1,23 +1,23 @@
 ---
 title: "Fichier Compose de production"
 icon: "server"
-description: "Exécutez FIM One derrière un proxy inverse sur un réseau Docker partagé avec docker-compose.prod.yml : aucun port hôte, des noms de conteneurs fixes et la même structure de stockage pour le sandbox et les clés que dans le fichier par défaut."
+description: "Exécutez FIM One derrière un proxy inverse sur un réseau Docker partagé avec docker-compose.prod.yml : aucun port hôte, des noms de conteneurs fixes et la même structure pour le sandbox et le magasin de clés que dans le fichier par défaut."
 ---
 
-`docker-compose.prod.yml` est un second fichier Compose autonome destiné aux hôtes où le proxy inverse (Caddy, Nginx, Traefik) s’exécute en tant que conteneur d’un autre projet Compose et accède à FIM One via un réseau Docker auquel les deux projets se connectent. Utilisez-le **à la place de** `docker-compose.yml`, et non comme une surcharge.
+`docker-compose.prod.yml` est un second fichier Compose autonome destiné aux hôtes où le proxy inverse (Caddy, Nginx, Traefik) s’exécute dans un conteneur d’un autre projet Compose et accède à FIM One via un réseau Docker auquel les deux projets sont connectés. Utilisez-le **à la place de** `docker-compose.yml`, et non comme une surcharge.
 
 ## Quand l’utiliser
 
 | | `docker-compose.yml` | `docker-compose.prod.yml` |
 |---|---|---|
-| Accès via | les ports de l’hôte `3000` et `8000` | un réseau externe partagé (`FIM_EDGE_NETWORK`) ; aucun port d’hôte |
+| Accès via | les ports de l’hôte `3000` et `8000` | un réseau externe partagé (`FIM_EDGE_NETWORK`) ; aucun port de l’hôte |
 | Noms des conteneurs | `<project>-<service>-1` | `fim-one`, `fim-one-db`, `fim-one-redis`, `fim-one-docker-socket-proxy` |
-| Services de base de données et de cache | `postgres`, `redis` | `fim-one-db`, `fim-one-redis` |
-| `POSTGRES_PASSWORD` | vaut `fim` par défaut | obligatoire ; compose s’arrête avec une erreur en son absence |
+| Services de base de données / cache | `postgres`, `redis` | `fim-one-db`, `fim-one-redis` |
+| `POSTGRES_PASSWORD` | vaut `fim` par défaut | obligatoire ; Compose s’arrête avec une erreur s’il est absent |
 
-Tout le reste est identique au fichier par défaut : l’application s’exécute sans privilèges et sans accès au socket Docker, les environnements isolés sont démarrés par le service `docker-socket-proxy`, et les clés générées sont conservées dans le volume `app_secrets` à l’emplacement `/var/lib/fim-one/secrets`. Consultez [Sécurité → Exécution du code et socket Docker](/security#code-execution-and-the-docker-socket).
+Tout le reste est identique au fichier par défaut : l’application s’exécute sans privilèges et sans le socket Docker, les environnements isolés sont démarrés par le service `docker-socket-proxy`, et les clés générées sont conservées dans le volume `app_secrets` à l’emplacement `/var/lib/fim-one/secrets`. Consultez [Sécurité → Exécution du code et socket Docker](/security#code-execution-and-the-docker-socket).
 
-Seul le service `fim-one` rejoint le réseau partagé. La base de données, le cache et le proxy des environnements isolés restent sur le réseau propre au projet, de sorte que les autres stacks du réseau partagé ne peuvent pas les atteindre. L’application les contacte par leur nom de conteneur ; les noms de conteneurs sont uniques sur un hôte, et un service d’une autre stack présent sur le réseau partagé avec un nom générique tel que `postgres` ne peut donc pas répondre à leur place.
+Seul le service `fim-one` rejoint le réseau partagé. La base de données, le cache et le proxy des environnements isolés restent sur le réseau propre au projet ; les autres stacks du réseau partagé ne peuvent donc pas les atteindre. L’application y accède par leur nom de conteneur ; les noms de conteneurs étant uniques sur un hôte, un service d’une autre stack du réseau partagé portant un nom générique comme `postgres` ne peut pas répondre à leur place.
 
 ## Paramètres dans `.env`
 
@@ -30,30 +30,30 @@ CREDENTIAL_ENCRYPTION_KEY=<64 hex characters>
 FORWARDED_ALLOW_IPS=127.0.0.1,172.16.0.0/12      # the shared network's range
 ```
 
-`COMPOSE_FILE` dans `.env` permet aux commandes `docker compose …` simples et à `./deploy.sh` d’utiliser ce fichier dans ce répertoire. Facultatif : `DOCKER_HOST_DATA_DIR` (chemin de l’hôte vers `./data`, par défaut `$PWD/data`), ainsi que les variables de [Variables d’environnement → Exécution du code](/configuration/environment-variables).
+`COMPOSE_FILE` dans `.env` permet aux commandes `docker compose …` simples et à `./deploy.sh` d’utiliser ce fichier dans ce répertoire. Facultatif : `DOCKER_HOST_DATA_DIR` (chemin hôte de `./data`, par défaut `$PWD/data`), ainsi que les variables de [Variables d’environnement → Exécution de code](/configuration/environment-variables).
 
-Pointez le proxy inverse vers `fim-one:3000` (le frontend, qui relaie `/api/*`). Pointez-le également vers `fim-one:8000` uniquement s’il envoie directement les flux SSE à l’API.
+Configurez le proxy inverse pour pointer vers `fim-one:3000` (le frontend, qui relaie `/api/*`). Configurez-le également pour pointer vers `fim-one:8000` uniquement s’il envoie directement les flux SSE à l’API.
 
-Clés : lorsque les deux clés sont présentes dans `.env`, le magasin de clés reste vide et rien n’est généré. En leur absence, un premier démarrage (avec une base de données vide) les génère dans le volume `app_secrets` ; sauvegardez ce volume avec `./data`.
+Clés : si les deux clés sont présentes dans `.env`, le magasin de clés reste vide et rien n’est généré. En leur absence, un premier démarrage (avec une base de données vide) les génère dans le volume `app_secrets` ; sauvegardez ce volume avec `./data`.
 
 ## Nouvelle installation
 
 ```bash
-cp example.env .env        # set LLM_API_KEY and the settings above
+cp example.env .env        # set LLM_API_KEY, FIM_SETUP_TOKEN and the settings above
 DEPLOY_DRY_RUN=1 ./deploy.sh   # prints what it would remove and run; changes nothing
 ./deploy.sh
 ```
 
-## Changer un déploiement existant (une seule fois)
+## Basculer un déploiement existant (une seule fois)
 
-Les volumes d’un projet Compose sont nommés `<project>_<volume>` ; le nom du projet correspond à celui du répertoire de checkout, sauf si `COMPOSE_PROJECT_NAME` indique autre chose. Effectuez le changement dans le même répertoire, avec le même nom de projet : les volumes existants `postgres_data`, `redis_data`, `./data` et `./uploads` seront réutilisés. Vérifiez avant et après avec `docker volume ls | grep _postgres_data` et la section `volumes:` de `docker compose config`.
+Les volumes d’un projet Compose sont nommés `<project>_<volume>` ; le nom du projet correspond au nom du répertoire de checkout, sauf si `COMPOSE_PROJECT_NAME` indique autre chose. Effectuez le basculement dans le même répertoire, avec le même nom de projet : les volumes existants `postgres_data`, `redis_data`, `./data` et `./uploads` seront réutilisés. Vérifiez avant et après : `docker volume ls | grep _postgres_data` ainsi que la section `volumes:` de `docker compose config`.
 
-1. **Clés.** Si `JWT_SECRET_KEY` et `CREDENTIAL_ENCRYPTION_KEY` ne figurent pas tous les deux dans `.env`, copiez-les d’abord depuis le conteneur en cours d’exécution (`docker exec fim-one cat /app/.env`) dans `.env`. Les anciennes images généraient les clés manquantes à l’intérieur du conteneur, et celles-ci sont perdues lorsqu’il est remplacé. La nouvelle image refuse de démarrer avec une base de données contenant des données si une clé est manquante, au lieu d’en générer une nouvelle.
-2. **Sauvegardez** la base de données (`docker exec <db container> pg_dump -U fim -d fim_one -Fc > fim_one.dump`), `.env` et toute modification locale apportée aux fichiers suivis (`git diff > local.diff`).
-3. **Supprimez les modifications locales** de `docker-compose.yml` et `deploy.sh` (`git checkout -- docker-compose.yml deploy.sh`) afin que `git pull` réussisse et que le fichier `deploy.sh` fourni soit utilisé. Déplacez `docker-compose.override.yml` hors du répertoire : lorsque `COMPOSE_FILE` est défini, Compose ne le lit plus, et un fichier d’override qui remplace les volumes de `fim-one` supprimerait le magasin de clés et les montages de jetons si quelqu’un le rajoutait à `COMPOSE_FILE`.
-4. **Si vous venez du fichier par défaut** (services `postgres` et `redis`) : arrêtez et supprimez ces deux conteneurs avant le premier déploiement (`docker compose -f docker-compose.yml rm -s -f postgres redis`). Les nouveaux services utilisent les mêmes volumes, et `deploy.sh` ne supprime pas les conteneurs des services qui ne sont pas listés dans le fichier utilisé ; l’ancien conteneur de base de données continuerait donc sinon à s’exécuter sur le même répertoire de données.
-5. **Définissez** les valeurs ci-dessus dans `.env`, récupérez la release, puis exécutez `DEPLOY_DRY_RUN=1 ./deploy.sh`. La commande doit lister `fim-one`, `sandbox` et `docker-socket-proxy` sous "recreating", et rien d’autre ; les conteneurs de base de données et de cache ne sont ni supprimés ni recréés.
-6. **Déployez** : `./deploy.sh`. Le premier démarrage attribue `./data` et `./uploads` à uid 10001 (voir [Sécurité → Mise à niveau d’un déploiement existant](/security#upgrading-an-existing-deployment)).
+1. **Clés.** Si `JWT_SECRET_KEY` et `CREDENTIAL_ENCRYPTION_KEY` ne figurent pas toutes les deux dans `.env`, copiez-les d’abord depuis le conteneur en cours d’exécution (`docker exec fim-one cat /app/.env`) dans `.env`. Les anciennes images généraient les clés manquantes à l’intérieur du conteneur, et celles-ci sont perdues lorsque le conteneur est remplacé. La nouvelle image refuse de démarrer sur une base de données contenant des données lorsqu’une clé est manquante, au lieu d’en générer une nouvelle.
+2. **Sauvegardez** la base de données (`docker exec <db container> pg_dump -U fim -d fim_one -Fc > fim_one.dump`), `.env` et toute modification locale des fichiers suivis (`git diff > local.diff`).
+3. **Supprimez** les modifications locales apportées à `docker-compose.yml` et `deploy.sh` (`git checkout -- docker-compose.yml deploy.sh`) afin que `git pull` réussisse et que le fichier `deploy.sh` inclus soit utilisé. Déplacez `docker-compose.override.yml` hors du répertoire : lorsque `COMPOSE_FILE` est défini, Compose ne le lit plus, et un fichier d’override qui remplace les volumes de `fim-one` supprimerait le magasin de clés et les montages de jetons si quelqu’un le rajoutait à `COMPOSE_FILE`.
+4. **Si vous venez du fichier par défaut** (avec les services `postgres` et `redis`), arrêtez et supprimez ces deux conteneurs avant le premier déploiement (`docker compose -f docker-compose.yml rm -s -f postgres redis`). Les nouveaux services utilisent les mêmes volumes, et `deploy.sh` ne supprime pas les conteneurs des services que le fichier utilisé ne répertorie pas ; l’ancien conteneur de base de données continuerait donc sinon à s’exécuter sur le même répertoire de données.
+5. **Définissez** les valeurs `.env` indiquées ci-dessus, récupérez la release et exécutez `DEPLOY_DRY_RUN=1 ./deploy.sh`. La sortie doit répertorier `fim-one`, `sandbox` et `docker-socket-proxy` sous « recreating », et rien d’autre ; les conteneurs de base de données et de cache ne sont ni supprimés ni recréés.
+6. **Déployez** : `./deploy.sh`. Au premier démarrage, `./data` et `./uploads` sont attribués à l’uid 10001 (voir [Sécurité → Mise à niveau d’un déploiement existant](/security#upgrading-an-existing-deployment)).
 
 ## Vérifications après un déploiement
 
@@ -65,4 +65,4 @@ docker compose logs docker-socket-proxy | grep 'sandbox proxy on'             # 
 docker exec fim-one python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8000/api/version').status)"
 ```
 
-Lancez ensuite une conversation qui utilise un outil de code et vérifiez que `docker compose logs docker-socket-proxy` n’affiche aucune ligne `refused` à son sujet.
+Exécutez ensuite une conversation qui utilise un outil de code et vérifiez que `docker compose logs docker-socket-proxy` n’affiche aucune ligne `refused` à ce sujet.

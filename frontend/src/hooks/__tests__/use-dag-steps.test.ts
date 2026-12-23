@@ -55,3 +55,25 @@ describe("useDagSteps approval requests", () => {
     expect(result.current.confirmationEvents).toEqual([])
   })
 })
+
+describe("useDagSteps calls that run side by side", () => {
+  it("pairs each end with its own start by call id and keeps the latest progress", () => {
+    const messages: SSEMessage[] = [
+      msg("phase", { name: "planning", status: "done", steps: [{ id: "s1", task: "t", dependencies: [] }] }),
+      msg("step_progress", { step_id: "s1", event: "started" }),
+      msg("step_progress", { step_id: "s1", event: "iteration", type: "tool_call", status: "start", iteration: 1, tool_name: "search", tool_call_id: "a" }),
+      msg("step_progress", { step_id: "s1", event: "iteration", type: "tool_call", status: "start", iteration: 1, tool_name: "search", tool_call_id: "b" }),
+      msg("step_progress", { step_id: "s1", event: "iteration", type: "tool_call", status: "progress", iteration: 1, tool_name: "search", tool_call_id: "a", fraction: 0.25 }),
+      msg("step_progress", { step_id: "s1", event: "iteration", type: "tool_call", status: "done", iteration: 1, tool_name: "search", tool_call_id: "b", observation: "B", timed_out: true }),
+    ]
+    const { result } = renderHook(() => useDagSteps(messages, true))
+    const step = result.current.stepStates.find((s) => s.step_id === "s1")
+    expect(step?.iterations).toHaveLength(2)
+    const [a, b] = step!.iterations
+    expect(a.loading).toBe(true)
+    expect(a.progressFraction).toBe(0.25)
+    expect(b.loading).toBe(false)
+    expect(b.observation).toBe("B")
+    expect(b.timedOut).toBe(true)
+  })
+})

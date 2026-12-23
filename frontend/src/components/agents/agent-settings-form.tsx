@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react"
 import Link from "next/link"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useTranslations } from "next-intl"
 import { Bell, Bot, Check, Info, Loader2, Zap, GitBranch, ShieldCheck, Sparkles } from "lucide-react"
 import { toast } from "sonner"
@@ -24,6 +25,40 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Label } from "@/components/ui/label"
 import { cn } from "@/lib/utils"
 import { useToolCatalog } from "@/hooks/use-tool-catalog"
+import {
+  KB_TOP_K_MAX,
+  MAX_ITERATIONS_DEFAULT_LIMIT,
+  MAX_OUTPUT_TOKENS_MAX,
+  REASONING_EFFORTS,
+  RESPONSE_STYLES,
+  RESPONSE_STYLE_PRESETS,
+  TOOL_ERROR_POLICIES,
+  type ReasoningEffort,
+  type ToolErrorPolicy,
+  matchResponseStyle,
+  parseWholeNumber,
+  storedNumber,
+  storedReasoningEffort,
+  storedToolErrorPolicy,
+  withValue,
+} from "@/lib/agent-tuning"
+
+/** A stored whole number as the text of its input; empty when unset. */
+function storedWholeText(raw: unknown): string {
+  return typeof raw === "number" && Number.isInteger(raw) ? String(raw) : ""
+}
+
+const REASONING_LABEL_KEYS: Record<ReasoningEffort, string> = {
+  off: "tuning.reasoningOff",
+  low: "tuning.reasoningLow",
+  medium: "tuning.reasoningMedium",
+  high: "tuning.reasoningHigh",
+}
+
+const TOOL_ERROR_POLICY_LABEL_KEYS: Record<ToolErrorPolicy, string> = {
+  continue: "tuning.toolErrorContinue",
+  cancel: "tuning.toolErrorCancel",
+}
 
 // Ordered: general first → common tools → advanced/specialized
 const TOOL_CATEGORIES = ["general", "web", "computation", "filesystem", "knowledge"] as const
@@ -75,6 +110,19 @@ export function AgentSettingsForm({
 }: AgentSettingsFormProps) {
   const t = useTranslations("agents")
   const tc = useTranslations("common")
+  const router = useRouter()
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+  // Simple shows the common settings; Advanced shows all of them. Kept in
+  // the URL (?view=advanced) so a reload or a shared link keeps the view.
+  const advanced = searchParams.get("view") === "advanced"
+  const setAdvanced = (on: boolean) => {
+    const params = new URLSearchParams(searchParams.toString())
+    if (on) params.set("view", "advanced")
+    else params.delete("view")
+    const query = params.toString()
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false })
+  }
   const [name, setName] = useState("")
   const [icon, setIcon] = useState<string | null>(null)
   const [description, setDescription] = useState("")
@@ -87,6 +135,14 @@ export function AgentSettingsForm({
   const [executionMode, setExecutionMode] = useState<"react" | "dag" | "auto">("react")
   const [confidenceThreshold, setConfidenceThreshold] = useState<number | null>(null)
   const [temperature, setTemperature] = useState<number | null>(null)
+  const [topP, setTopP] = useState<number | null>(null)
+  const [maxOutputTokens, setMaxOutputTokens] = useState<string>("")
+  const [maxIterations, setMaxIterations] = useState<string>("")
+  const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort | null>(null)
+  const [toolErrorPolicy, setToolErrorPolicy] = useState<ToolErrorPolicy | null>(null)
+  const [kbTopK, setKbTopK] = useState<string>("")
+  // The deployment's tool-round limit; an agent can only lower it.
+  const maxIterationsLimit = agent?.max_iterations_limit ?? MAX_ITERATIONS_DEFAULT_LIMIT
   const [sandboxMemory, setSandboxMemory] = useState<string>("")
   const [sandboxCpu, setSandboxCpu] = useState<string>("")
   const [sandboxTimeout, setSandboxTimeout] = useState<string>("")
@@ -152,6 +208,12 @@ export function AgentSettingsForm({
       const ct = agent.grounding_config?.confidence_threshold
       setConfidenceThreshold(typeof ct === "number" ? ct : null)
       setTemperature(normalizeTemperature(agent.model_config_json?.temperature))
+      setTopP(storedNumber(agent.model_config_json?.top_p))
+      setMaxOutputTokens(storedWholeText(agent.model_config_json?.max_output_tokens))
+      setMaxIterations(storedWholeText(agent.model_config_json?.max_iterations))
+      setReasoningEffort(storedReasoningEffort(agent.model_config_json?.reasoning_effort))
+      setToolErrorPolicy(storedToolErrorPolicy(agent.model_config_json?.tool_error_policy))
+      setKbTopK(storedWholeText(agent.grounding_config?.top_k))
       setSandboxMemory(agent.sandbox_config?.memory ?? "")
       setSandboxCpu(agent.sandbox_config?.cpu != null ? String(agent.sandbox_config.cpu) : "")
       setSandboxTimeout(agent.sandbox_config?.timeout != null ? String(agent.sandbox_config.timeout) : "")
@@ -189,6 +251,11 @@ export function AgentSettingsForm({
       setSelectedMCPServers([])
       setConfidenceThreshold(null)
       setTemperature(null)
+      setTopP(null)
+      setMaxOutputTokens("")
+      setMaxIterations("")
+      setReasoningEffort(null)
+      setKbTopK("")
       setSandboxMemory("")
       setSandboxCpu("")
       setSandboxTimeout("")
@@ -283,6 +350,12 @@ export function AgentSettingsForm({
         return confidenceThreshold !== origCt
       })() ||
       temperature !== normalizeTemperature(agent.model_config_json?.temperature) ||
+      topP !== storedNumber(agent.model_config_json?.top_p) ||
+      maxOutputTokens !== storedWholeText(agent.model_config_json?.max_output_tokens) ||
+      maxIterations !== storedWholeText(agent.model_config_json?.max_iterations) ||
+      reasoningEffort !== storedReasoningEffort(agent.model_config_json?.reasoning_effort) ||
+      toolErrorPolicy !== storedToolErrorPolicy(agent.model_config_json?.tool_error_policy) ||
+      kbTopK !== storedWholeText(agent.grounding_config?.top_k) ||
       sandboxMemory !== (agent.sandbox_config?.memory ?? "") ||
       sandboxCpu !== (agent.sandbox_config?.cpu != null ? String(agent.sandbox_config.cpu) : "") ||
       sandboxTimeout !== (agent.sandbox_config?.timeout != null ? String(agent.sandbox_config.timeout) : "") ||
@@ -297,7 +370,27 @@ export function AgentSettingsForm({
       approvalChannelId !== (agent.approval_channel_id || "") ||
       suggestFollowups !== (agent.suggest_followups === true)
     onDirtyChange(dirty)
-  }, [agent, name, icon, description, instructions, executionMode, toolCategories, suggestedPrompts, selectedKBs, selectedConnectors, selectedMCPServers, confidenceThreshold, temperature, sandboxMemory, sandboxCpu, sandboxTimeout, selectedModelConfigId, selectedFastModelConfigId, compactInstructions, notifyOnComplete, notifyChannelId, confirmationMode, confirmationApproverScope, requireConfirmationForAll, approvalChannelId, suggestFollowups, onDirtyChange])
+  }, [agent, name, icon, description, instructions, executionMode, toolCategories, suggestedPrompts, selectedKBs, selectedConnectors, selectedMCPServers, confidenceThreshold, temperature, topP, maxOutputTokens, maxIterations, reasoningEffort, toolErrorPolicy, kbTopK, sandboxMemory, sandboxCpu, sandboxTimeout, selectedModelConfigId, selectedFastModelConfigId, compactInstructions, notifyOnComplete, notifyChannelId, confirmationMode, confirmationApproverScope, requireConfirmationForAll, approvalChannelId, suggestFollowups, onDirtyChange])
+
+  // Advanced settings that hold something other than their default: the
+  // Simple view says how many, so they are not changed unseen.
+  const advancedSetCount = [
+    selectedFastModelConfigId !== "",
+    topP != null,
+    maxOutputTokens.trim() !== "",
+    maxIterations.trim() !== "",
+    reasoningEffort != null,
+    toolErrorPolicy != null,
+    sandboxMemory !== "" || sandboxCpu !== "" || sandboxTimeout !== "",
+    selectedKBs.length > 0 && kbTopK.trim() !== "",
+    selectedKBs.length > 0 && confidenceThreshold != null,
+    notifyOnComplete,
+    confirmationMode !== "auto",
+    confirmationApproverScope !== "initiator",
+    requireConfirmationForAll,
+    approvalChannelId !== "",
+    compactInstructions.trim() !== "",
+  ].filter(Boolean).length
 
   const toggleCategory = (cat: string) => {
     setToolCategories((prev) =>
@@ -346,6 +439,26 @@ export function AgentSettingsForm({
       return
     }
 
+    // Whole-number parameters: checked here so the error sits under its field.
+    const maxOutputValue = parseWholeNumber(maxOutputTokens, MAX_OUTPUT_TOKENS_MAX)
+    const maxIterationsValue = parseWholeNumber(maxIterations, maxIterationsLimit)
+    const kbTopKValue = parseWholeNumber(kbTopK, KB_TOP_K_MAX)
+    const numberErrors: Record<string, string> = {}
+    if (maxOutputValue === "invalid") {
+      numberErrors.maxOutputTokens = t("tuning.wholeNumberError", { max: MAX_OUTPUT_TOKENS_MAX })
+    }
+    if (maxIterationsValue === "invalid") {
+      numberErrors.maxIterations = t("tuning.wholeNumberError", { max: maxIterationsLimit })
+    }
+    if (kbTopKValue === "invalid" && selectedKBs.length > 0) {
+      numberErrors.kbTopK = t("tuning.wholeNumberError", { max: KB_TOP_K_MAX })
+    }
+    if (Object.keys(numberErrors).length > 0) {
+      setFieldErrors((prev) => ({ ...prev, ...numberErrors }))
+      if (!advanced) setAdvanced(true)
+      return
+    }
+
     setIsSubmitting(true)
     try {
       const prompts = suggestedPrompts
@@ -353,7 +466,12 @@ export function AgentSettingsForm({
 
       // Build model_config_json: merge temperature + model_config_id into existing config
       const baseModelConfig = agent?.model_config_json ? { ...agent.model_config_json } : {}
-      const merged: Record<string, unknown> = { ...baseModelConfig }
+      let merged: Record<string, unknown> = { ...baseModelConfig }
+      merged = withValue(merged, "top_p", topP)
+      merged = withValue(merged, "max_output_tokens", maxOutputValue)
+      merged = withValue(merged, "max_iterations", maxIterationsValue)
+      merged = withValue(merged, "reasoning_effort", reasoningEffort)
+      merged = withValue(merged, "tool_error_policy", toolErrorPolicy)
       if (temperature != null) {
         merged.temperature = temperature
       } else {
@@ -399,9 +517,12 @@ export function AgentSettingsForm({
         kb_ids: selectedKBs,
         connector_ids: selectedConnectors,
         mcp_server_ids: selectedMCPServers,
-        ...(selectedKBs.length > 0 && confidenceThreshold != null && {
-          grounding_config: { confidence_threshold: confidenceThreshold },
-        }),
+        ...(selectedKBs.length > 0 && (() => {
+          let grounding: Record<string, unknown> = agent?.grounding_config ? { ...agent.grounding_config } : {}
+          grounding = withValue(grounding, "confidence_threshold", confidenceThreshold)
+          grounding = withValue(grounding, "top_k", kbTopKValue === "invalid" ? null : kbTopKValue)
+          return { grounding_config: Object.keys(grounding).length > 0 ? grounding : null }
+        })()),
         ...(modelConfigJson !== undefined && { model_config_json: modelConfigJson }),
         ...(hasSandboxConfig && { sandbox_config: sandboxCfg }),
         compact_instructions: compactInstructions.trim() || null,
@@ -434,6 +555,44 @@ export function AgentSettingsForm({
     <form onSubmit={handleSubmit} className="flex flex-col h-full overflow-hidden">
       <ScrollArea className="flex-1 overflow-hidden">
         <div className="space-y-4">
+          {/* Simple / Advanced view */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">{t("viewMode.label")}</span>
+              <div className="inline-flex rounded-md border border-input p-0.5" role="group">
+                {([false, true] as const).map((on) => (
+                  <button
+                    key={on ? "advanced" : "simple"}
+                    type="button"
+                    aria-pressed={advanced === on}
+                    onClick={() => setAdvanced(on)}
+                    className={cn(
+                      "rounded px-2.5 py-1 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+                      advanced === on
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {on ? t("viewMode.advanced") : t("viewMode.simple")}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {!advanced && (
+              <p className="text-xs text-muted-foreground">{t("viewMode.simpleHint")}</p>
+            )}
+            {!advanced && advancedSetCount > 0 && (
+              <div className="flex items-center justify-between gap-2 rounded-md border border-dashed px-3 py-1.5">
+                <span className="text-xs text-muted-foreground">
+                  {t("viewMode.advancedSet", { count: advancedSetCount })}
+                </span>
+                <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => setAdvanced(true)}>
+                  {t("viewMode.showAdvanced")}
+                </Button>
+              </div>
+            )}
+          </div>
+
           {/* Name + Icon */}
           <div className="space-y-1.5">
             <label htmlFor="agent-name" className="text-sm font-medium">
@@ -566,8 +725,8 @@ export function AgentSettingsForm({
             </div>
           )}
 
-          {/* Fast Model — only for DAG mode */}
-          {systemModels.length > 0 && (executionMode === "dag" || executionMode === "auto") && (
+          {/* Fast Model — advanced view */}
+          {systemModels.length > 0 && advanced && (
             <div className="space-y-1.5">
               <label className="text-sm font-medium">{t("fastModel")}</label>
               <p className="text-xs text-muted-foreground">{t("fastModelDesc")}</p>
@@ -592,6 +751,44 @@ export function AgentSettingsForm({
               </Select>
             </div>
           )}
+
+          {/* Response style preset: fills in temperature and top P */}
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium">{t("tuning.responseStyle")}</label>
+            <p className="text-xs text-muted-foreground">{t("tuning.responseStyleDescription")}</p>
+            {(() => {
+              const style = matchResponseStyle({ temperature, topP })
+              return (
+                <Select
+                  value={style}
+                  onValueChange={(v) => {
+                    if (v === "default") {
+                      setTemperature(null)
+                      setTopP(null)
+                      return
+                    }
+                    const preset = RESPONSE_STYLE_PRESETS[v as (typeof RESPONSE_STYLES)[number]]
+                    if (!preset) return
+                    setTemperature(preset.temperature)
+                    setTopP(preset.topP)
+                  }}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="default">{t("tuning.styles.default")}</SelectItem>
+                    {RESPONSE_STYLES.map((s) => (
+                      <SelectItem key={s} value={s}>{t(`tuning.styles.${s}`)}</SelectItem>
+                    ))}
+                    {style === "custom" && (
+                      <SelectItem value="custom" disabled>{t("tuning.styles.custom")}</SelectItem>
+                    )}
+                  </SelectContent>
+                </Select>
+              )
+            })()}
+          </div>
 
           {/* Temperature */}
           <div className="space-y-2">
@@ -628,7 +825,136 @@ export function AgentSettingsForm({
             </div>
           </div>
 
+          {advanced && (
+            <>
+              {/* Top P */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-sm font-medium">{t("tuning.topP")}</label>
+                  <span className="text-xs text-muted-foreground font-mono">
+                    {topP != null ? topP.toFixed(2) : t("temperatureDefault")}
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground">{t("tuning.topPDescription")}</p>
+                <div className="flex items-center gap-3">
+                  <input
+                    type="range"
+                    min={5}
+                    max={100}
+                    step={5}
+                    value={topP != null ? Math.round(topP * 100) : 100}
+                    onChange={(e) => setTopP(parseInt(e.target.value) / 100)}
+                    className="flex-1 h-1.5 accent-primary"
+                    aria-label={t("tuning.topP")}
+                  />
+                  {topP != null && (
+                    <button
+                      type="button"
+                      onClick={() => setTopP(null)}
+                      className="text-xs text-muted-foreground hover:text-foreground transition-colors shrink-0"
+                    >
+                      {tc("reset")}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Output cap and tool rounds */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label htmlFor="agent-max-output" className="text-sm font-medium">
+                    {t("tuning.maxOutputTokens")}
+                  </label>
+                  <p className="text-xs text-muted-foreground">{t("tuning.maxOutputTokensDescription")}</p>
+                  <Input
+                    id="agent-max-output"
+                    inputMode="numeric"
+                    value={maxOutputTokens}
+                    placeholder={t("tuning.placeholderDefault")}
+                    aria-invalid={!!fieldErrors.maxOutputTokens}
+                    onChange={(e) => {
+                      setMaxOutputTokens(e.target.value)
+                      clearFieldError("maxOutputTokens")
+                    }}
+                  />
+                  {fieldErrors.maxOutputTokens && (
+                    <p className="text-sm text-destructive">{fieldErrors.maxOutputTokens}</p>
+                  )}
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="agent-max-iterations" className="text-sm font-medium">
+                    {t("tuning.maxIterations")}
+                  </label>
+                  <p className="text-xs text-muted-foreground">{t("tuning.maxIterationsDescription", { max: maxIterationsLimit })}</p>
+                  <Input
+                    id="agent-max-iterations"
+                    inputMode="numeric"
+                    value={maxIterations}
+                    placeholder={t("tuning.placeholderDefault")}
+                    aria-invalid={!!fieldErrors.maxIterations}
+                    onChange={(e) => {
+                      setMaxIterations(e.target.value)
+                      clearFieldError("maxIterations")
+                    }}
+                  />
+                  {fieldErrors.maxIterations && (
+                    <p className="text-sm text-destructive">{fieldErrors.maxIterations}</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Reasoning effort */}
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">{t("tuning.reasoningEffort")}</label>
+                <p className="text-xs text-muted-foreground">{t("tuning.reasoningEffortDescription")}</p>
+                <Select
+                  value={reasoningEffort ?? "__default__"}
+                  onValueChange={(v) =>
+                    setReasoningEffort(v === "__default__" ? null : (v as ReasoningEffort))
+                  }
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__default__">{t("tuning.reasoningDefault")}</SelectItem>
+                    {REASONING_EFFORTS.map((effort) => (
+                      <SelectItem key={effort} value={effort}>
+                        {t(REASONING_LABEL_KEYS[effort])}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* What a failed tool call does to the rest of its step */}
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">{t("tuning.toolErrorPolicy")}</label>
+                <p className="text-xs text-muted-foreground">{t("tuning.toolErrorPolicyDescription")}</p>
+                <Select
+                  value={toolErrorPolicy ?? "__default__"}
+                  onValueChange={(v) =>
+                    setToolErrorPolicy(v === "__default__" ? null : (v as ToolErrorPolicy))
+                  }
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__default__">{t("tuning.toolErrorDefault")}</SelectItem>
+                    {TOOL_ERROR_POLICIES.map((policy) => (
+                      <SelectItem key={policy} value={policy}>
+                        {t(TOOL_ERROR_POLICY_LABEL_KEYS[policy])}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </>
+          )}
+
           {/* Sandbox Config */}
+          {advanced && (
           <div className="space-y-2">
             <label className="text-sm font-medium">{t("sandboxResources")}</label>
             <p className="text-xs text-muted-foreground">
@@ -685,6 +1011,7 @@ export function AgentSettingsForm({
               </div>
             </div>
           </div>
+          )}
 
           {/* Instructions */}
           <div className="space-y-1.5">
@@ -812,8 +1139,30 @@ export function AgentSettingsForm({
             </div>
           )}
 
+          {/* Passages per search - only when KBs are selected */}
+          {selectedKBs.length > 0 && advanced && (
+            <div className="space-y-1.5">
+              <label htmlFor="agent-kb-top-k" className="text-sm font-medium">{t("tuning.kbTopK")}</label>
+              <p className="text-xs text-muted-foreground">{t("tuning.kbTopKDescription")}</p>
+              <Input
+                id="agent-kb-top-k"
+                inputMode="numeric"
+                value={kbTopK}
+                placeholder={t("tuning.placeholderDefault")}
+                aria-invalid={!!fieldErrors.kbTopK}
+                onChange={(e) => {
+                  setKbTopK(e.target.value)
+                  clearFieldError("kbTopK")
+                }}
+              />
+              {fieldErrors.kbTopK && (
+                <p className="text-sm text-destructive">{fieldErrors.kbTopK}</p>
+              )}
+            </div>
+          )}
+
           {/* Confidence Threshold - only show when KBs are selected */}
-          {selectedKBs.length > 0 && (
+          {selectedKBs.length > 0 && advanced && (
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <label className="text-sm font-medium">{t("confidenceThreshold")}</label>
@@ -980,6 +1329,8 @@ export function AgentSettingsForm({
             </div>
           )}
 
+          {advanced && (
+          <>
           {/* Completion Notification */}
           <div className="space-y-2">
             <div className="flex items-center gap-2">
@@ -1230,6 +1581,9 @@ export function AgentSettingsForm({
             )}
           </div>
 
+          </>
+          )}
+
           {/* Follow-up Suggestions */}
           <div className="space-y-2">
             <div className="flex items-center gap-2">
@@ -1257,6 +1611,7 @@ export function AgentSettingsForm({
           </div>
 
           {/* Compact Instructions */}
+          {advanced && (
           <div className="space-y-2">
             <Label>{t("compactInstructions")}</Label>
             <p className="text-xs text-muted-foreground">{t("compactInstructionsHint")}</p>
@@ -1267,6 +1622,7 @@ export function AgentSettingsForm({
               className="min-h-[80px] font-mono text-xs"
             />
           </div>
+          )}
 
           {/* Suggested Prompts */}
           <div className="space-y-1.5">

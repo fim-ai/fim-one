@@ -78,7 +78,7 @@ class TestSkillReferencesAreChecked:
 
         response = await world.call("POST", "/api/skills", by=s["mallory"], json=body, expect=403)
 
-        assert "connector_ownership_denied" in response.text
+        assert "skill_reference_denied" in response.text
 
     async def test_an_update_that_adds_such_a_reference_is_refused(self, world: World) -> None:
         s = await _setting(world)
@@ -144,10 +144,21 @@ class TestSubscribingDoesNotCrossOrganizations:
         listed = await world.call("GET", "/api/connectors", by=s["mallory"])
         assert "victim-conn" not in listed.text
 
-    async def test_the_publishers_own_dependencies_still_come_along(self, world: World) -> None:
+    async def test_a_dependency_comes_along_only_if_the_subscriber_could_have_it(self, world: World) -> None:
         s = await _setting(world)
         bob = await world.user("bob")
         alice_team = await world.org("AliceTeam", s["alice"], member=bob)
+        await world.add(
+            Connector(
+                id="team-conn",
+                user_id=s["alice"].id,
+                name="desk",
+                base_url="https://desk.example.test",
+                auth_type="none",
+                visibility="org",
+                org_id=alice_team.id,
+            )
+        )
         await world.add(
             Skill(
                 id="alice-skill",
@@ -156,7 +167,10 @@ class TestSubscribingDoesNotCrossOrganizations:
                 content="x",
                 visibility="org",
                 org_id=alice_team.id,
-                resource_refs=[{"type": "connector", "id": "victim-conn", "name": "crm"}],
+                resource_refs=[
+                    {"type": "connector", "id": "team-conn", "name": "desk"},
+                    {"type": "connector", "id": "victim-conn", "name": "crm"},
+                ],
             )
         )
 
@@ -167,7 +181,10 @@ class TestSubscribingDoesNotCrossOrganizations:
             json={"resource_type": "skill", "resource_id": "alice-skill", "org_id": alice_team.id},
         )
 
-        assert ("connector", "victim-conn") in await _subscriptions(world, bob.id)
+        subs = await _subscriptions(world, bob.id)
+        assert ("connector", "team-conn") in subs
+        # Alice's own, but shared in an organization bob is not in.
+        assert ("connector", "victim-conn") not in subs
 
 
 class TestDependencyManifest:

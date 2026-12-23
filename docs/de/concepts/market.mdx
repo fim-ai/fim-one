@@ -1,20 +1,20 @@
 ---
-title: "Markt"
+title: "Marktplatz"
 icon: "store"
-description: "Entdecke, abonniere und veröffentliche Lösungen und Komponenten in deiner Organisation und in der globalen Community."
+description: "Entdecke, abonniere und veröffentliche Solutions und Components in deiner Organisation und in der globalen Community."
 ---
 
-Der Markt ist der integrierte Ressourcenmarktplatz von FIM One. Er organisiert gemeinsam genutzte Ressourcen in zwei Ebenen:
+Der Marktplatz ist der integrierte Ressourcenmarktplatz von FIM One. Er organisiert gemeinsam genutzte Ressourcen in zwei Ebenen:
 
-- **Lösungen** -- übergeordnete Ressourcen, die durchgängige Funktionen bereitstellen: Agenten, Skills und Workflows.
-- **Komponenten** -- Bausteine, von denen Lösungen abhängig sind: Konnektoren und MCP-Server.
+- **Solutions** -- übergeordnete Ressourcen, die End-to-End-Funktionen bereitstellen: Agents, Skills und Workflows.
+- **Components** -- Bausteine, von denen Solutions abhängen: Connectors und MCP Servers.
 
-Skills und Workflows sind optionale Module, die standardmäßig deaktiviert sind. Sie erscheinen erst im Markt, nachdem ein Administrator sie unter Admin → Einstellungen → Module aktiviert hat.
+Skills und Workflows sind optionale Module, die standardmäßig deaktiviert sind. Sie werden erst im Marktplatz angezeigt, nachdem ein Administrator sie unter Admin → Settings → Modules aktiviert hat.
 
-Du kannst nach Bereich suchen (deine Organisation oder der globale Markt), die benötigten Ressourcen finden, abonnieren und sofort verwenden -- alles, ohne FIM One zu verlassen.
+Du kannst nach Geltungsbereich suchen (deine Organisation oder der globale Marktplatz), das Benötigte finden, abonnieren und sofort verwenden -- und das alles, ohne FIM One zu verlassen.
 
 <Info>
-Der Markt verwendet ein **Pull-Modell**: Ressourcen werden durch das Durchsuchen des Marktes entdeckt und ausdrücklich abonniert. Es gibt keinen automatischen Beitritt und keinen Push-Mechanismus -- du entscheidest, was installiert werden soll, und kannst jederzeit nach Bereich filtern.
+Der Marktplatz verwendet ein **Pull-Modell**: Ressourcen werden durch das Durchsuchen des Marktplatzes entdeckt und ausdrücklich abonniert. Es gibt keinen Auto-Join- oder Push-Mechanismus -- du entscheidest, was installiert wird, und kannst jederzeit nach Geltungsbereich filtern.
 </Info>
 
 ## Was kann ich hier finden?
@@ -31,25 +31,25 @@ Lösungen sind vollständige, einsatzbereite Funktionen, die Sie abonnieren und 
 
 ### Komponenten
 
-Komponenten sind die Integrationen und Tool-Dienste, aus denen Solutions erstellt werden.
+Komponenten sind die Integrationen und Tool-Dienste, aus denen Lösungen aufgebaut werden.
 
-| Ressource | Kategorie | Was du erhältst |
+| Ressource | Kategorie | Was Sie erhalten |
 |---|---|---|
 | **Connector** | Komponente | Als Agent-Tools verfügbare API-Integration (Datenbank-Connectoren können nicht veröffentlicht werden) |
-| **MCP Server** | Komponente | Dienst eines Drittanbieters, der in Sitzungen geladen wird |
+| **MCP Server** | Komponente | Drittanbieter-Tool-Dienst, der in Sitzungen geladen wird |
 
 <Tip>
-Wissensdatenbanken erscheinen nie im Market und werden nie abonniert. Ein Agent, der eine KB verwendet, delegiert die Inhalte seines Besitzers zur Laufzeit. Daher musst du nur den Agent abonnieren.
+Wissensdatenbanken erscheinen niemals im Market und werden niemals abonniert. Ein Agent, der eine KB verwendet, gibt zur Laufzeit die Inhalte seines Besitzers weiter. Daher müssen Sie nur den Agent abonnieren.
 </Tip>
 
-## Umfang
+## Geltungsbereich
 
-Der Market verfügt oben auf der Seite über eine Bereichsauswahl. Die Benutzeroberfläche und der Abonnementprozess sind in beiden Bereichen identisch – nur die Sichtbarkeit der Ressourcen ändert sich.
+Der Market verfügt oben auf der Seite über eine Auswahl für den Geltungsbereich. Die Benutzeroberfläche und der Abonnementablauf sind in beiden Geltungsbereichen identisch – nur die Sichtbarkeit der Ressourcen ändert sich.
 
-- **Organisation** – Ressourcen, die innerhalb deines Teams oder Unternehmens geteilt werden. Das Veröffentlichen hier erfordert keine Prüfung, es sei denn, die Organisation hat die Prüfung für diesen Ressourcentyp aktiviert.
-- **Global Market** – Ressourcen aus der gesamten FIM One-Community. Das Veröffentlichen hier erfordert die Genehmigung durch einen Administrator.
+- **Organisation** – Ressourcen, die innerhalb Ihres Teams oder Unternehmens geteilt werden. Die Veröffentlichung hier erfordert keine Überprüfung, es sei denn, die Organisation hat die Überprüfung für diesen Ressourcentyp aktiviert.
+- **Global Market** – Ressourcen aus der gesamten FIM One-Community. Die Veröffentlichung hier erfordert die Genehmigung eines Administrators.
 
-Wechsle jederzeit zwischen den Bereichen, um zu erkunden, was verfügbar ist.
+Wechseln Sie jederzeit zwischen den Geltungsbereichen, um zu sehen, was verfügbar ist.
 
 ## Wie abonniere ich?
 
@@ -69,7 +69,7 @@ Abonnements sind sofort wirksam – keine Genehmigung des Herausgebers erforderl
 
 ## Wie veröffentliche ich?
 
-Jeder Ressourceninhaber kann seine Ressource veröffentlichen, damit sie auffindbar wird. Die Veröffentlichung kann entweder für Ihre Organisation oder den globalen Markt erfolgen.
+Jeder Ressourceninhaber kann seine Ressource veröffentlichen, damit sie auffindbar wird. Die Veröffentlichung kann entweder auf deine Organisation oder auf den globalen Markt ausgerichtet werden.
 
 ```mermaid
 flowchart LR
@@ -79,25 +79,25 @@ flowchart LR
     R -->|"Approved"| V["Visible in Market"]
 ```
 
-| Ziel | Wer kann die Ressource sehen? | Überprüfung erforderlich? |
+| Ziel | Wer kann es sehen? | Überprüfung erforderlich? |
 |---|---|---|
-| **Organisation** | Alle Mitglieder Ihrer Organisation | Standardmäßig nein; eine Organisation kann für jeden Ressourcentyp eine Überprüfung verlangen |
-| **Globaler Markt** | Alle authentifizierten Benutzer | Ja – die Genehmigung durch einen Administrator ist erforderlich |
+| **Organisation** | Alle Mitglieder deiner Organisation | Standardmäßig nein; eine Organisation kann für jeden Ressourcentyp eine Überprüfung verlangen |
+| **Globaler Markt** | Alle authentifizierten Benutzer | Ja – Genehmigung durch einen Administrator erforderlich |
 
-Die Veröffentlichung auf dem globalen Markt durchläuft immer einen Prüfprozess. Administratoren können die Ressource genehmigen, mit einer Notiz ablehnen oder ausstehend lassen. Abgelehnte Ressourcen können überarbeitet und erneut eingereicht werden.
+Die Veröffentlichung auf dem globalen Markt durchläuft immer eine Überprüfung. Administratoren können die Ressource genehmigen, ablehnen (mit einer Notiz) oder ausstehend lassen. Abgelehnte Ressourcen können überarbeitet und erneut eingereicht werden.
 
-## Was ist mit Zugangsdaten?
+## Was ist mit Anmeldedaten?
 
-Wenn Sie eine Ressource abonnieren, für die Zugangsdaten erforderlich sind (API-Schlüssel, OAuth-Tokens), erfasst der Einrichtungsassistent diese während des Abonnements. Zugangsdaten werden sicher gespeichert und sind auf Ihr Konto beschränkt – niemand sonst kann sie sehen.
+Wenn du ein Resource abonnierst, für die Anmeldedaten erforderlich sind (API-Schlüssel, OAuth-Token), erfasst der Onboarding-Assistent diese während des Abonnements. Die Anmeldedaten werden sicher gespeichert und auf dein Konto beschränkt – niemand sonst kann sie einsehen.
 
-Sie können Zugangsdaten jederzeit auf der Einstellungsseite der Ressource aktualisieren oder rotieren.
+Du kannst Anmeldedaten jederzeit auf der Einstellungsseite der Resource aktualisieren oder rotieren.
 
-## Integration
+## So wird es integriert
 
-Unter der Haube ist der Market als **Schattenorganisation** implementiert – eine unsichtbare Systemorganisation, die keine Mitglieder enthält. Ressourcen, die im Global Market veröffentlicht werden, erhalten innerhalb dieser Schattenorganisation `visibility: "org"`, sodass sie vom bestehenden Sichtbarkeitssystem automatisch berücksichtigt werden.
+Im Hintergrund wird der Marktplatz als eine **Schattenorganisation** implementiert – eine unsichtbare Systemorganisation, die keine Mitglieder enthält. Ressourcen, die im globalen Marktplatz veröffentlicht werden, erhalten innerhalb dieser Schattenorganisation den Wert `visibility: "org"`, sodass das bestehende Sichtbarkeitssystem sie auf natürliche Weise einbeziehen kann.
 
-Das bedeutet, dass der Market **keinen Sonderfallcode** in der Pipeline zur Tool-Zusammenstellung benötigt. Derselbe Sichtbarkeitsfilter (eigene oder abonnierte und weiterhin geteilte Ressourcen), der persönliche Ressourcen und Organisationsressourcen lädt, lädt auch Market-Ressourcen. Wenn Sie ein Abonnement abschließen, wird ein Abonnementdatensatz erstellt, und die Ressource erscheint automatisch in Ihrem Sichtbarkeitsfilter.
+Das bedeutet, dass der Marktplatz **keinen speziellen Code** in der Tool-Assembly-Pipeline benötigt. Derselbe Sichtbarkeitsfilter (eigene Ressourcen oder abonnierte und weiterhin freigegebene Ressourcen), der persönliche und Organisationsressourcen lädt, lädt auch Marktplatzressourcen. Wenn Sie ein Abonnement abschließen, wird ein Abonnementdatensatz erstellt, und die Ressource erscheint automatisch in Ihrem Sichtbarkeitsfilter.
 
-Bei Lösungen, die Abhängigkeiten bündeln (z. B. einen Agent mit gebundenen Connectors und Wissensdatenbanken), löst der Abonnementprozess diese Abhängigkeiten auf und stellt sie bereit, sodass alles sofort einsatzbereit ist.
+Bei Lösungen, die Abhängigkeiten bündeln (z. B. einen Agent mit verbundenen Connectors und Wissensdatenbanken), löst der Abonnementprozess diese Abhängigkeiten auf und stellt sie bereit, sodass alles sofort funktioniert.
 
 Technische Details zur Funktionsweise des Sichtbarkeitsfilters für alle Ressourcentypen finden Sie unter [Erkennung von Agents und Ressourcen – Sichtbarkeitsmodell](/architecture/agent-discovery#visibility-model).

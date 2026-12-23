@@ -47,17 +47,28 @@ def parse_bearer(authorization: str | None) -> str | None:
 class TriggerKeyRejectedError(Exception):
     """The presented key does not authorize a run.
 
-    ``error_code`` is ``invalid_api_key`` for an unknown key and
-    ``workflow_owner_inactive`` when the workflow's author is disabled, or
-    ``workflow_trigger_suspended`` while the workflow's access is suspended
-    (``Workflow.access_suspended_at``). All map to 401. ``workflow`` is the workflow a valid key belongs to.
+    ``error_code`` is the reason, for the server's records:
+    ``invalid_api_key`` for an unknown key, ``workflow_owner_inactive`` when
+    the workflow's author is disabled, ``workflow_trigger_suspended`` while
+    the workflow's access is suspended (``Workflow.access_suspended_at``).
+    ``public_code`` and ``public_detail`` are what the caller is told, all
+    with 401: a suspended key is answered exactly as an unknown one.
+    ``workflow`` is the workflow a valid key belongs to.
     """
 
-    def __init__(self, error_code: str, detail: str, workflow: Workflow | None = None) -> None:
+    def __init__(
+        self,
+        error_code: str,
+        detail: str,
+        workflow: Workflow | None = None,
+        *,
+        public: tuple[str, str] | None = None,
+    ) -> None:
         super().__init__(detail)
         self.error_code = error_code
         self.detail = detail
         self.workflow = workflow
+        self.public_code, self.public_detail = public or (error_code, detail)
 
 
 async def resolve_trigger_key(raw_key: str | None, db: AsyncSession) -> Workflow:
@@ -82,6 +93,7 @@ async def resolve_trigger_key(raw_key: str | None, db: AsyncSession) -> Workflow
             "workflow_trigger_suspended",
             "The workflow's trigger key is suspended; its owner can turn it back on",
             wf,
+            public=("invalid_api_key", "Invalid API key"),
         )
     owner_active = (
         await db.execute(select(User.is_active).where(User.id == wf.user_id))

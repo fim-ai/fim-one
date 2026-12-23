@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from fim_one.web.email import _smtp_configured
 from fim_one.web.exceptions import AppError
-from sqlalchemy import func, literal_column, or_, select, text, update as sa_update
+from sqlalchemy import delete as sa_delete, func, literal_column, or_, select, text, update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -29,9 +29,9 @@ from fim_one.core.audit import query as audit_query
 from fim_one.core.audit import writer as audit
 from fim_one.core.usage import ledger as usage_ledger
 from fim_one.web.csv_safe import safe_writer
-from fim_one.db import get_session
+from fim_one.db import get_session, release_session
 from fim_one.web.auth import get_current_admin, hash_password, hash_password_async
-from fim_one.db.models import Agent, Connector, ConnectorCallLog, Conversation, InviteCode, KnowledgeBase, MCPServer as MCPServerModel, Message, ModelConfig, Organization, SystemSetting, User
+from fim_one.db.models import Agent, Connector, ConnectorCallLog, Conversation, ConversationEvent, InviteCode, KnowledgeBase, MCPServer as MCPServerModel, Message, ModelConfig, Organization, SystemSetting, User
 from fim_one.db.models.billing import BillingPlan, Subscription
 from fim_one.db.models.review_log import ReviewLog
 from fim_one.web.schemas.billing import (
@@ -43,7 +43,9 @@ from fim_one.web.schemas.billing import (
 )
 from fim_one.web.schemas.common import ApiResponse, PaginatedResponse
 from fim_one.web.schemas.model_config import ModelConfigResponse
-from fim_one.web.services.call_log_stats import any_database, is_mcp, kind_of
+from fim_one.web.services.address_lock import lock_address
+from fim_one.web.services.call_log_stats import any_database, is_mcp, kind_of, not_http
+from fim_one.web.services.quota_window import calendar_month_window
 from fim_one.web.services.user_deletion import is_reserved_username, purge_user_data
 from fim_one.web.services.verification_codes import clear_password_failures
 
@@ -204,6 +206,8 @@ class AdminUserInfoExtended(BaseModel):
     has_active_session: bool
     monthly_tokens: int
     token_quota: int | None
+    # The account an organization token acts through (no person signs in to it).
+    is_org_token_account: bool = False
 
 
 class SetQuotaRequest(BaseModel):
@@ -491,7 +495,7 @@ async def get_connector_stats(
     """
     # Total calls
     total_result = await db.execute(
-        select(func.count()).select_from(ConnectorCallLog)
+        select(func.count()).select_from(ConnectorCallLog).where(not_http())
     )
     total_calls: int = total_result.scalar_one()
 
@@ -499,7 +503,7 @@ async def get_connector_stats(
     today = datetime.now(timezone.utc).date()
     today_result = await db.execute(
         select(func.count()).select_from(ConnectorCallLog).where(
-            func.date(ConnectorCallLog.created_at) == today
+            func.date(ConnectorCallLog.created_at) == today, not_http()
         )
     )
     today_calls: int = today_result.scalar_one()
@@ -508,7 +512,8 @@ async def get_connector_stats(
     if total_calls > 0:
         success_result = await db.execute(
             select(func.count()).select_from(ConnectorCallLog).where(
-                ConnectorCallLog.success == True  # noqa: E712
+                ConnectorCallLog.success == True,  # noqa: E712
+                not_http(),
             )
         )
         success_count: int = success_result.scalar_one()
@@ -519,7 +524,7 @@ async def get_connector_stats(
     # Average response time
     avg_result = await db.execute(
         select(func.avg(ConnectorCallLog.response_time_ms)).where(
-            ConnectorCallLog.response_time_ms.isnot(None)
+            ConnectorCallLog.response_time_ms.isnot(None), not_http()
         )
     )
     avg_response_time_ms = avg_result.scalar_one() or 0.0
@@ -534,6 +539,7 @@ async def get_connector_stats(
             ConnectorCallLog.connector_name,
             func.count().label("cnt"),
         )
+        .where(not_http())
         .group_by(
             is_mcp(),
             ConnectorCallLog.connector_id,
@@ -562,6 +568,7 @@ async def get_connector_stats(
             ConnectorCallLog.connector_name,
             func.count().label("cnt"),
         )
+        .where(not_http())
         .group_by(
             is_mcp(),
             ConnectorCallLog.action_name,
@@ -584,7 +591,7 @@ async def get_connector_stats(
             func.date(ConnectorCallLog.created_at).label("day"),
             func.count().label("cnt"),
         )
-        .where(ConnectorCallLog.created_at >= cutoff)
+        .where(ConnectorCallLog.created_at >= cutoff, not_http())
         .group_by(func.date(ConnectorCallLog.created_at))
         .order_by(func.date(ConnectorCallLog.created_at))
     )
@@ -630,9 +637,23 @@ async def list_users(
 
     # What each listed user consumed this calendar month, from the usage
     # ledger: it does not fall when their conversations are deleted.
-    first_of_month = datetime(date.today().year, date.today().month, 1, tzinfo=timezone.utc)
+    # The month in UTC, like the ledger's timestamps: a server whose clock is
+    # ahead of UTC is in the previous UTC month for the first hours of its own.
+    first_of_month, _ = calendar_month_window(datetime.now(timezone.utc))
     monthly_tokens_map = await usage_ledger.used_by_users_since(
         db, first_of_month, user_ids=[u.id for u in users]
+    )
+
+    from fim_one.db.models.org_token import OrgToken
+
+    token_accounts = set(
+        (
+            await db.execute(
+                select(OrgToken.service_user_id).where(
+                    OrgToken.service_user_id.in_([u.id for u in users])
+                )
+            )
+        ).scalars()
     )
 
     now = datetime.now(timezone.utc)
@@ -652,6 +673,7 @@ async def list_users(
             ),
             monthly_tokens=monthly_tokens_map.get(u.id, 0),
             token_quota=u.token_quota,
+            is_org_token_account=u.id in token_accounts,
         ).model_dump()
         for u in users
     ]
@@ -679,14 +701,17 @@ async def create_user(
         result = await db.execute(select(User).where(User.username == body.username))
         if result.scalar_one_or_none() is not None:
             raise AppError("username_taken", status_code=409)
+    # Hashed before the lock below, which the other requests wait for.
+    password_hash = await hash_password_async(body.password)
     # Check email uniqueness
+    await lock_address(db, body.email)
     result = await db.execute(select(User).where(User.email == body.email).limit(1))
     if result.scalars().first() is not None:
         raise AppError("email_already_registered", status_code=409)
 
     user = User(
         username=body.username,
-        password_hash=await hash_password_async(body.password),
+        password_hash=password_hash,
         email=body.email,
         display_name=body.display_name,
         # An admin typing the address in is this system asserting it, the
@@ -715,6 +740,10 @@ async def update_user(
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> AdminUserInfo:
     """Update a user's display_name and/or email. Requires admin privileges."""
+    if body.email is not None:
+        from fim_one.web.org_tokens import refuse_org_token_account
+
+        await refuse_org_token_account(db, user_id)
     result = await db.execute(select(User).where(User.id == user_id))
     target_user = result.scalar_one_or_none()
     if target_user is None:
@@ -768,6 +797,9 @@ async def update_user_admin(
     """
     if current_user.id == user_id and not body.is_admin:
         raise AppError("cannot_revoke_own_admin")
+    from fim_one.web.org_tokens import refuse_org_token_account
+
+    await refuse_org_token_account(db, user_id)
 
     result = await db.execute(select(User).where(User.id == user_id))
     target_user = result.scalar_one_or_none()
@@ -796,6 +828,9 @@ async def reset_password(
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> AdminUserInfo:
     """Reset a user's password and invalidate their refresh token. Requires admin privileges."""
+    from fim_one.web.org_tokens import refuse_org_token_account
+
+    await refuse_org_token_account(db, user_id)
     result = await db.execute(select(User).where(User.id == user_id))
     target_user = result.scalar_one_or_none()
     if target_user is None:
@@ -1427,6 +1462,10 @@ async def export_audit_log(
             r.ip_address or "",
         ])
 
+    # The record is written on a session of its own: this one gives its
+    # connection back first, so the request never waits for a second
+    # connection while holding one.
+    await release_session(db)
     # The audit log leaving the system is itself an event; it is written
     # after the rows were read, so an export does not contain its own record.
     await audit.record(
@@ -1509,7 +1548,7 @@ async def list_call_log(
     size: int = Query(50, ge=1, le=200),
     user_id: str | None = None,
     org_id: str | None = None,
-    kind: str | None = Query(None, pattern="^(connector|database|mcp)$"),
+    kind: str | None = Query(None, pattern="^(connector|database|mcp|http)$"),
     resource_id: str | None = None,
     outcome: str | None = Query(None, pattern="^(success|failed)$"),
     date_from: str | None = None,
@@ -1517,7 +1556,8 @@ async def list_call_log(
     current_user: User = Depends(get_current_admin),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> PaginatedResponse:
-    """The calls tools made to connectors, databases and MCP servers, one row each.
+    """The calls tools made to connectors, databases and MCP servers, and the
+    requests of workflow HTTP Request steps (``http``), one row each.
 
     Newest first. A row says who, through which organization, what was
     called, the request line (no query string), the status and how long it
@@ -2001,8 +2041,16 @@ async def admin_delete_conversation(
     if conv is None:
         raise AppError("conversation_not_found", status_code=404)
 
+    await db.execute(
+        sa_delete(ConversationEvent).where(ConversationEvent.conversation_id == conv_id)
+    )
+    from fim_one.db.models import ChatTurnRun
+    from fim_one.web.services import chat_turns
+
+    await db.execute(sa_delete(ChatTurnRun).where(ChatTurnRun.conversation_id == conv_id))
     await db.delete(conv)
     await db.commit()
+    chat_turns.stop_local_turns_of([conv_id])
 
     # Clean up file system
     sandbox_dir = _CONVERSATIONS_DIR / conv_id
@@ -2495,6 +2543,15 @@ async def admin_delete_model(
         raise AppError("admin_model_not_found", status_code=404)
 
     name = cfg.name
+    # Organizations' department limits on the model go with it.
+    from fim_one.core.assembly.org_units import MODEL_CONFIG
+    from fim_one.db.models.organization import OrgUnitGrant
+
+    await db.execute(
+        sa_delete(OrgUnitGrant).where(
+            OrgUnitGrant.subject_type == MODEL_CONFIG, OrgUnitGrant.subject_id == model_id
+        )
+    )
     await db.delete(cfg)
     await db.commit()
     await write_audit(

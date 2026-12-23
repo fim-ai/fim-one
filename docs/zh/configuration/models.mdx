@@ -18,7 +18,7 @@ FIM One 有三种模型角色：
 
 如果未配置，快速和推理模型会回退到通用模型。对于生产部署，至少拆分为两个模型（通用模型 + 快速模型）可以实现最佳的成本与质量平衡。
 
-这些角色可以通过环境变量进行配置，也可以通过管理员 UI 中的**模型组**功能进行配置，该功能支持一键切换模型集合。有关完整的管理员 UI 指南，请参阅[模型管理](/configuration/model-management)。
+这些角色可以通过环境变量进行配置，也可以通过管理员 UI 中的 **模型组** 功能进行配置，该功能支持在不同模型组之间一键切换。有关完整的管理员 UI 指南，请参阅[模型管理](/configuration/model-management)。
 
 ---
 
@@ -121,15 +121,15 @@ FIM One的DAG规划器需要模型返回有效的结构化JSON。在内部，它
 
 ### OpenAI
 
-经过最充分实战检验的选项。OpenAI模型拥有最佳的原生函数调用（工具调用）支持，这会直接影响智能体的可靠性。GPT-5系列（2025年8月及以后）相比GPT-4实现了重大的代际跃升。
+久经验证的最佳选择。OpenAI模型拥有最佳的原生函数调用（工具调用）支持，这会直接影响智能体的可靠性。GPT-5系列（2025年8月起）相比GPT-4实现了重大的代际跃升。
 
 **推荐模型：**
-- 主要模型：`gpt-5.4`（最新旗舰模型，2026年3月——支持超过100万上下文、计算机使用）或`o3`（推理准确率最高）
-- 快速模型：`gpt-5.4-mini`（每MTok输入/输出价格为$0.75/$4.50）或`gpt-5.4-nano`（价格最低，每MTok为$0.20/$1.25）
+- 主力：`gpt-5.4`（最新旗舰模型，2026年3月——超过1M的上下文窗口，支持计算机使用）或`o3`（推理准确性最佳）
+- 快速：`gpt-5.4-mini`（每MTok输入/输出$0.75/$4.50）或`gpt-5.4-nano`（每MTok$0.20/$1.25，价格最低）
 - 经济型快速模型：`gpt-5-mini`（$0.25/$2.00）和`gpt-5-nano`（$0.05/$0.40）仍可用，价格更低
-- 旧版模型：`gpt-4.1`（仍在API中，支持100万上下文，适合编码）
+- 旧版：`gpt-4.1`（仍在API中，1M上下文窗口，适合编码）
 
-**推理：** 设置`LLM_REASONING_EFFORT=medium`——可原生用于o系列和GPT-5.x模型。GPT-5.4支持使用`reasoning_effort`，可选级别为`none`、`low`、`medium`、`high`、`xhigh`。o系列要求使用`max_completion_tokens`而不是`max_tokens`，LiteLLM会自动处理这一差异。注意：`/v1/chat/completions`会拒绝同时结合工具和推理的GPT-5.x请求，因此FIM One会直接为GPT-5.x调用Responses API，使两者能够协同工作。该路径还会将每一轮经过加密的推理传递到下一轮，因此构建多步骤答案的智能体可以保留已经完成的推理，而不必在每次工具调用时重新推导。没有`/v1/responses`路由的端点会回退到聊天补全，并在智能体使用工具的步骤中显式设置`reasoning_effort: "none"`；`FIM_GPT5_RESPONSES_MODE`可手动强制使用回退模式。OpenAI兼容端点上的其他模型系列仍使用聊天补全：它们无法从Responses中获得任何收益，而为其提供代理转换的适配层可能会严重缓冲流式传输。GPT-5及更高版本只接受默认温度；FIM One会从请求中移除任何其他值，并使用`max_completion_tokens`而不是`max_tokens`。
+**推理：** 设置`LLM_REASONING_EFFORT=medium`——原生适用于o系列和GPT-5.x模型。GPT-5.4支持使用级别为`none`、`low`、`medium`、`high`、`xhigh`的`reasoning_effort`。o系列要求使用`max_completion_tokens`而不是`max_tokens`，LiteLLM会自动处理。注意：`/v1/chat/completions`会拒绝同时结合工具和推理的GPT-5.x请求，因此FIM One会直接为GPT-5.x调用Responses API，在那里两者可以协同工作。该路径还会将每一轮的加密推理传递到下一轮，因此构建多步答案的智能体能够保留已经完成的推理，而不必在每次工具调用时重新推导。没有`/v1/responses`路由的端点会回退到聊天补全，并在智能体使用工具的步骤中显式设置`reasoning_effort: "none"`；`FIM_GPT5_RESPONSES_MODE`则可以手动强制使用回退模式。OpenAI兼容端点上的其他模型系列仍使用聊天补全：它们无法从Responses中获得任何收益，而用于实现Responses的代理适配层可能会严重缓冲流式传输。GPT-5及更高版本仅接受默认温度；FIM One会从请求中移除任何其他值，并发送`max_completion_tokens`而不是`max_tokens`。
 
 | 模型 | 输入$/MTok | 输出$/MTok | 上下文 |
 |---|---|---|---|
@@ -163,7 +163,7 @@ LLM_REASONING_EFFORT=medium
 
 ### Anthropic（Claude）
 
-Claude 擅长细致推理和复杂的多步骤任务。FIM One 通过 [LiteLLM](https://github.com/BerriAI/litellm) 连接，LiteLLM 会自动通过原生 API 路由 Anthropic 模型。当前版本为 Claude 4.6（2026 年 2 月）。
+Claude 擅长细致推理和复杂的多步骤任务。FIM One 通过 [LiteLLM](https://github.com/BerriAI/litellm) 连接，LiteLLM 会自动通过 Anthropic 原生 API 路由 Anthropic 模型。当前版本为 Claude 4.6（2026 年 2 月）。
 
 **推荐模型：**
 - 主力：`claude-sonnet-4-6`（能力与成本的最佳平衡——每 MTok $3/$15）
@@ -174,7 +174,7 @@ Claude 擅长细致推理和复杂的多步骤任务。FIM One 通过 [LiteLLM](
 
 Opus 4.6 和 Sonnet 4.6 具有 1M 上下文窗口（自 2026 年 3 月 13 日起正式可用——无需 beta 标头）。Haiku 4.5 具有 200K 上下文窗口。
 
-**推理：** 设置 `LLM_REASONING_EFFORT=medium`。LiteLLM 会通过原生 API 路由 Anthropic 模型，因此 `reasoning_content`（扩展思考）会完整返回，并显示在 UI 的“thinking”步骤中。Claude 4.6 及更高版本使用自适应思考（`thinking: {type: "adaptive"}` 加上 `output_config.effort`），取代手动设置 `budget_tokens`；FIM One 会直接发送这些参数，而不依赖 LiteLLM 的映射。思考处于启用状态时，Anthropic 要求 `temperature=1`，系统会自动为你执行此设置：启用思考时，Claude 4.5 及更早版本会发送 `temperature=1.0`，而自适应思考模型（4.6 及更高版本）会从请求中移除 `temperature`；对于完全拒绝采样参数的模型，无论是否启用思考，系统都会移除该参数。请勿手动设置 `LLM_TEMPERATURE=1`。详情请参阅[扩展思考](/configuration/environment-variables#extended-thinking-reasoning)。
+**推理：** 设置 `LLM_REASONING_EFFORT=medium`。LiteLLM 会通过 Anthropic 原生 API 路由 Anthropic 模型，因此 `reasoning_content`（扩展思维）会完整返回，并显示在 UI 的“思考”步骤中。Claude 4.6 及更高版本使用自适应思维（`thinking: {type: "adaptive"}` 加上 `output_config.effort`）来替代手动设置 `budget_tokens`；FIM One 会直接生成这些参数，而不是依赖 LiteLLM 的映射。Anthropic 要求思维功能启用时使用 `temperature=1`，系统会为你强制执行这一要求：启用思维功能后，Claude 4.5 及更早版本会发送 `temperature=1.0`，而自适应思维模型（4.6 及更高版本）会从请求中移除 `temperature`；对于完全拒绝采样参数的模型，无论是否启用思维功能，系统都会移除该参数。请勿手动设置 `LLM_TEMPERATURE=1`。详情请参阅[扩展思维](/configuration/environment-variables#extended-thinking-reasoning)。
 
 ```bash
 # .env — Anthropic Claude
@@ -496,18 +496,18 @@ LLM_REASONING_EFFORT=medium
 
 ### 为什么这很重要
 
-- **Anthropic 原生端点**可为你提供正确的 `reasoning_content` 支持（在界面中显示扩展思考）、正确的工具调用格式，以及 `x-api-key` 身份验证——这些功能在使用 OpenAI 兼容转换时会丢失。
+- **Anthropic 原生端点**可为你提供适当的 `reasoning_content` 支持（在界面中显示扩展思考）、正确的工具调用格式以及 `x-api-key` 身份验证——使用 OpenAI 兼容协议转换时，这些功能都会丢失。
 - **Google 原生端点**可提供原生 Gemini 参数和 `x-goog-api-key` 身份验证。
-- **OpenAI 兼容协议**是通用的后备方案，可与任何中继一起使用，但提供商特有的功能（例如扩展思考输出）可能不可用。
+- **OpenAI 兼容协议**是通用的备用方案，可与任何中继一起使用，但提供商特定的功能（例如扩展思考输出）可能不可用。
 
 <Note>
-如果你的中继平台使用非标准路径约定（例如 URL 中没有 `/claude` 或 `/anthropic`），FIM One 会回退到 OpenAI 兼容协议——这适用于大多数使用场景。如需完整的原生协议支持，请使用主机或路径能够标识协议的基础 URL（`/claude`、`/anthropic`、`/gemini`）；管理员模型界面没有协议选择器。
+如果你的中继平台使用非标准的路径约定（例如 URL 中不包含 `/claude` 或 `/anthropic`），FIM One 将回退到 OpenAI 兼容协议——这适用于大多数使用场景。要获得完整的原生协议支持，请使用主机或路径能够标识协议的基础 URL（`/claude`、`/anthropic`、`/gemini`）；管理员模型界面没有协议选择器。
 </Note>
 
-中继还会以直连提供商不会出现的方式失败，而且其中大多数失败都是静默的：参数被丢弃、缓存断点被移除、流被缓冲而始终不报错。逐项列出的症状请参阅[中继/代理的注意事项](/architecture/llm-provider-guide#relayproxy-gotchas)。
+中继还会以直接提供商不会出现的方式失败，而且其中大多数失败都是静默的：参数被丢弃、缓存断点被移除、流被缓冲后却从未报错。按症状分类的列表请参阅[中继/代理常见问题](/architecture/llm-provider-guide#relayproxy-gotchas)。
 
 <Note>
-**中继仅尽力提供服务。** FIM One 文档中描述的行为仅对第一方端点提供保证，也就是 OpenAI、Anthropic、Google 及其他直接提供自有模型的厂商。中继可以正常工作并且被广泛使用，包括那些只能通过中继访问的模型，但中继如何处理请求不受我们控制，因此不提供同等保证。系统不会按主机名进行拦截：每个端点都会单独探测能力，不支持的行为会自行回退。在报告模型层问题之前，请先针对第一方端点复现该问题。
+**中继仅按尽力原则提供服务。** FIM One 的文档所述行为仅对第一方端点有保证，也就是 OpenAI、Anthropic、Google 以及其他直接提供其自有模型的厂商。中继可以正常工作，也被广泛使用，包括那些只能通过中继访问的模型；但中继如何处理请求不在我们的控制范围内，因此不提供同等保证。我们不会按主机名阻止任何内容：系统会针对每个端点探测其能力，不支持的行为会自行回退。在报告模型层问题之前，请先针对第一方端点复现该问题。
 </Note>
 
 ---
@@ -516,8 +516,8 @@ LLM_REASONING_EFFORT=medium
 
 ### 主模型与快速模型：何时拆分
 
-- **拆分** 当主模型成本高或速度慢时（例如，`gpt-5.4` + `gpt-5.4-nano`）。工具决策迭代、压缩，以及规划器标记为 `fast` 的 DAG 步骤都会使用快速模型——使用成本更低的模型可以显著节省开支。
-- **使用同一模型** 当模型本身成本已经很低时（例如，两者都使用 `deepseek-chat`）。管理两个模型所带来的额外开销不值得。
+- **在主模型成本高或速度慢时拆分**（例如，`gpt-5.4` + `gpt-5.4-nano`）。工具决策迭代、上下文压缩，以及规划器标记为 `fast` 的 DAG 步骤都会使用快速模型——使用更便宜的模型可以显著降低成本。
+- **在模型本身已经很便宜时使用相同模型**（例如，两者都使用 `deepseek-chat`）。管理两个模型所带来的额外开销不值得。
 
 ### 何时启用推理
 

@@ -499,12 +499,14 @@ class TestNativeOnIterationCallback:
         await agent.run("test", on_iteration=on_iter)
 
         # thinking + two tool_start + two tool results (all iteration 1)
-        # + thinking + final answer (iteration 2)
+        # + thinking + final answer (iteration 2). echo does not declare
+        # itself read-only, so its calls run one after the other: each
+        # call's start is followed by its own result.
         assert len(callbacks) == 7
         assert callbacks[0] == (1, "thinking", None, None)  # thinking iter 1
         assert callbacks[1] == (1, "tool_call", None, None)  # tool_start a
-        assert callbacks[2] == (1, "tool_call", None, None)  # tool_start b
-        assert callbacks[3] == (1, "tool_call", "a", None)  # result a
+        assert callbacks[2] == (1, "tool_call", "a", None)  # result a
+        assert callbacks[3] == (1, "tool_call", None, None)  # tool_start b
         assert callbacks[4] == (1, "tool_call", "b", None)  # result b
         assert callbacks[5] == (2, "thinking", None, None)  # thinking iter 2
         assert callbacks[6] == (2, "final_answer", None, None)

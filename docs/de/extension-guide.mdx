@@ -26,7 +26,7 @@ FIM One basiert auf einer Reihe von dünnen abstrakten Basisklassen — eine pro
 
 ## Benutzerdefinierter LLM-Anbieter
 
-`BaseLLM` verfügt über zwei erforderliche Methoden — `chat` und `stream_chat` — sowie eine optionale Eigenschaft `abilities`, die dem restlichen System mitteilt, welche Funktionen das Modell unterstützt.
+`BaseLLM` verfügt über zwei erforderliche Methoden — `chat` und `stream_chat` — sowie eine optionale Eigenschaft `abilities`, die dem restlichen System mitteilt, wozu das Modell fähig ist.
 
 ```python
 from collections.abc import AsyncIterator
@@ -101,7 +101,9 @@ llm = registry.get_by_role("fast")     # first model with the "fast" role
 llm = registry.get("my-llm")           # by exact name
 ```
 
-Das `abilities`-Wörterbuch definiert den Vertrag zwischen dem LLM und der ReAct-Engine. Wenn `tool_call=True` gesetzt ist und der Agent mit `use_native_tools=True` erstellt wurde, verwendet die Engine native Funktionsaufrufe. Andernfalls wechselt sie automatisch in den JSON-Modus.
+Das `abilities`-Dictionary ist der Vertrag zwischen dem LLM und der ReAct-Engine. Wenn `tool_call=True` und der Agent mit `use_native_tools=True` erstellt wurde, verwendet die Engine natives Function Calling. Andernfalls fällt sie automatisch auf den JSON-Modus zurück.
+
+---
 
 ## Benutzerdefiniertes Werkzeug
 
@@ -220,7 +222,7 @@ class RedisMemory(BaseMemory):
         await self._redis.delete(self._key)
 ```
 
-Über den Agent-Konstruktor einbinden: `ReActAgent(llm=llm, tools=registry, memory=RedisMemory(conv_id, url))`.
+Über den Agent-Konstruktor injizieren: `ReActAgent(llm=llm, tools=registry, memory=RedisMemory(conv_id, url))`.
 
 ---
 

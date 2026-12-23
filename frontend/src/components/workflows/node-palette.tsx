@@ -15,6 +15,12 @@ import {
   PanelLeftOpen,
   UserCheck,
   Cable,
+  Globe,
+  Repeat,
+  Combine,
+  Type,
+  Signpost,
+  RefreshCw,
 } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
@@ -49,12 +55,17 @@ export const categories: NodePaletteCategory[] = [
       { type: "llm", icon: <Brain className="h-3.5 w-3.5" />, color: "text-blue-500" },
       { type: "agent", icon: <Bot className="h-3.5 w-3.5" />, color: "text-indigo-500" },
       { type: "knowledgeRetrieval", icon: <Library className="h-3.5 w-3.5" />, color: "text-teal-500" },
+      { type: "intentClassifier", icon: <Signpost className="h-3.5 w-3.5" />, color: "text-pink-500" },
     ],
   },
   {
     key: "categoryLogic",
     items: [
       { type: "conditionBranch", icon: <GitBranch className="h-3.5 w-3.5" />, color: "text-orange-500" },
+      { type: "iteration", icon: <Repeat className="h-3.5 w-3.5" />, color: "text-amber-500" },
+      { type: "variableAggregator", icon: <Combine className="h-3.5 w-3.5" />, color: "text-lime-500" },
+      { type: "textProcess", icon: <Type className="h-3.5 w-3.5" />, color: "text-slate-500" },
+      { type: "loop", icon: <RefreshCw className="h-3.5 w-3.5" />, color: "text-rose-500" },
     ],
   },
   {
@@ -62,6 +73,7 @@ export const categories: NodePaletteCategory[] = [
     items: [
       { type: "connector", icon: <Plug className="h-3.5 w-3.5" />, color: "text-purple-500" },
       { type: "mcp", icon: <Cable className="h-3.5 w-3.5" />, color: "text-violet-500" },
+      { type: "httpRequest", icon: <Globe className="h-3.5 w-3.5" />, color: "text-cyan-500" },
     ],
   },
 ]

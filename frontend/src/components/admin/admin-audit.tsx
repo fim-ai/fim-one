@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react"
 import { useTranslations } from "next-intl"
+import { agentLabel } from "@/lib/agent-label"
 import { format } from "date-fns"
 import { Loader2, RefreshCw, Download, CalendarIcon, MoreHorizontal, FileText } from "lucide-react"
 import { useDateFormatter } from "@/hooks/use-date-formatter"
@@ -62,6 +63,8 @@ interface AuditEntry {
   changes?: Record<string, { from?: unknown; to?: unknown; changed?: boolean }> | null
   ip_address?: string | null
   user_agent?: string | null
+  // Where the action ran, when inside a run or a conversation.
+  extra?: { workflow_run_id?: string; conversation_id?: string; agent_id?: string } | null
 }
 
 /** What the list and the export are filtered by. */
@@ -752,7 +755,7 @@ export function AdminAudit() {
                     </td>
                     <td className="px-4 py-2.5 text-muted-foreground text-xs">
                       {entry.target_label
-                        ? <span className="font-medium text-foreground">{entry.target_label}</span>
+                        ? <span className="font-medium text-foreground">{agentLabel(entry.target_label, tc("aiBuilder"))}</span>
                         : <span className="text-muted-foreground/50">&mdash;</span>}
                     </td>
                     <td className="px-4 py-2.5 text-xs text-muted-foreground">
@@ -824,7 +827,7 @@ export function AdminAudit() {
 
               <span className="text-muted-foreground">{t("targetColumn")}</span>
               <span className="font-medium">
-                {selected.target_label || "\u2014"}
+                {agentLabel(selected.target_label ?? null, tc("aiBuilder")) || "\u2014"}
               </span>
 
               {selected.target_id && (
@@ -838,6 +841,13 @@ export function AdminAudit() {
               <span className="whitespace-pre-wrap break-words">
                 {selected.detail || "\u2014"}
               </span>
+
+              {selected.extra?.workflow_run_id && (
+                <>
+                  <span className="text-muted-foreground">{t("runIdColumn")}</span>
+                  <span className="font-mono text-xs text-muted-foreground break-all">{selected.extra.workflow_run_id}</span>
+                </>
+              )}
 
               {selected.changes && Object.keys(selected.changes).length > 0 && (
                 <>

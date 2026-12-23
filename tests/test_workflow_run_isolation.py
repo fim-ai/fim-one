@@ -8,11 +8,19 @@ workflow response that strips the blueprint for non-authors.
 
 Users in these tests:
 
-- ``author``      owns the workflow (org-shared, published to org ``O1``)
+- ``author``      owns the workflow (a member of org ``O1``)
 - ``member``      same org, subscribed to the workflow
-- ``market_sub``  another org, subscribed through the Market
+- ``market_sub``  subscribed, from outside the author's team
 - ``colleague``   same org, not subscribed
 - ``stranger``    another org, not subscribed
+
+Every test runs in two worlds, since a subscription only holds for what its
+holder may subscribe to:
+
+- ``org``: the workflow is shared in ``O1``; ``market_sub`` belongs to
+  ``O1`` and to ``O2``.
+- ``market``: the workflow is shared in the Market; ``member`` subscribes
+  there too, and ``market_sub`` belongs to no organization.
 """
 
 from __future__ import annotations
@@ -107,8 +115,9 @@ def _run(wf: Workflow, user: User, status: str, duration_ms: int) -> WorkflowRun
     )
 
 
-@pytest.fixture()
-async def world(session: AsyncSession) -> World:
+@pytest.fixture(params=["org", "market"])
+async def world(session: AsyncSession, request: pytest.FixtureRequest) -> World:
+    in_market = request.param == "market"
     owner_seed = User(id=str(uuid.uuid4()), email="seed@x.io")
     session.add(owner_seed)
     await session.flush()
@@ -119,7 +128,10 @@ async def world(session: AsyncSession) -> World:
 
     author = await _user(session, o1.id)
     member = await _user(session, o1.id)
-    market_sub = await _user(session, o2.id)
+    market_sub = await _user(session, None if in_market else o2.id)
+    if not in_market:
+        session.add(OrgMembership(org_id=o1.id, user_id=market_sub.id, role="member"))
+    shared_in = MARKET_ORG_ID if in_market else o1.id
     colleague = await _user(session, o1.id)
     stranger = await _user(session, o2.id)
 
@@ -128,13 +140,13 @@ async def world(session: AsyncSession) -> World:
         name="shared",
         blueprint={"nodes": [{"id": "llm_1", "type": "llm", "data": {}}], "edges": []},
         visibility="org",
-        org_id=o1.id,
+        org_id=shared_in,
         status="active",
     )
     session.add(wf)
     await session.flush()
-    _subscribe(session, member, wf, o1.id)
-    _subscribe(session, market_sub, wf, MARKET_ORG_ID)
+    _subscribe(session, member, wf, shared_in)
+    _subscribe(session, market_sub, wf, shared_in)
 
     runs = {
         "author": _run(wf, author, "completed", 100),
@@ -372,8 +384,9 @@ class TestRunMutations:
                 world.wf.id, run.id, current_user=world.member, db=session
             )
         assert resp.data["cancelled"] is True
-        await session.refresh(run)
-        assert run.status == "cancelled"
+        # The handler gave its session back before cancelling: read the run again.
+        stored = await session.get(WorkflowRun, run.id, populate_existing=True)
+        assert stored is not None and stored.status == "cancelled"
 
     @pytest.mark.asyncio
     async def test_subscriber_cannot_cancel_others_run(
@@ -416,7 +429,9 @@ class TestSavingTheViewIsNotAnEdit:
             "viewport": {"x": x, "y": 0, "zoom": 1},
         }
 
-    async def _save(self, world: World, session: AsyncSession, blueprint: dict[str, Any]) -> Any:
+    async def _save(
+        self, world: World, session: AsyncSession, blueprint: dict[str, Any], **fields: Any
+    ) -> Any:
         from fim_one.web.schemas.workflow import WorkflowUpdate
 
         with patch(
@@ -424,7 +439,7 @@ class TestSavingTheViewIsNotAnEdit:
         ):
             return await wf_api.update_workflow(
                 world.wf.id,
-                WorkflowUpdate(blueprint=blueprint),
+                WorkflowUpdate(blueprint=blueprint, **fields),
                 current_user=world.author,
                 db=session,
             )
@@ -459,6 +474,30 @@ class TestSavingTheViewIsNotAnEdit:
         assert saved.data["publish_status"] == "approved"
         assert "publish_status_reverted" not in saved.data
         assert saved.data["change_summary"] == summary
+
+    @pytest.mark.asyncio
+    async def test_a_pan_saved_by_the_editor_is_no_edit(
+        self, world: World, session: AsyncSession
+    ) -> None:
+        """The editor sends the name, description, icon and schemas with every save."""
+        await self._save(world, session, self._blueprint(0))
+        world.wf.publish_status = "approved"
+        await session.commit()
+        versions = await self._versions(world, session)
+        same: dict[str, Any] = {
+            "name": world.wf.name,
+            "description": world.wf.description or "",
+            "icon": world.wf.icon,
+            "input_schema": None,
+            "output_schema": None,
+        }
+
+        saved = await self._save(world, session, self._blueprint(250), **same)
+        assert await self._versions(world, session) == versions
+        assert saved.data["publish_status"] == "approved"
+
+        saved = await self._save(world, session, self._blueprint(250), **{**same, "name": "New"})
+        assert saved.data["publish_status"] == "pending_review"
 
     @pytest.mark.asyncio
     async def test_an_edit_still_makes_a_version_and_goes_back_to_review(
@@ -528,8 +567,8 @@ class TestVersionHistoryAuthorOnly:
 
 class TestAuthorEnvNotInjectedForOthers:
     def test_env_only_for_author(self) -> None:
-        from fim_one.core.security.encryption import encrypt_credential
         from fim_one.core.assembly.principal import CallContext, provisional_principal
+        from fim_one.core.security.encryption import encrypt_credential
         from fim_one.core.workflow.run_service import author_env_vars, workflow_binding
 
         wf = Workflow(id="wf", user_id="author", name="x", blueprint={})

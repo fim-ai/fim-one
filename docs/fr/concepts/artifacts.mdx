@@ -1,14 +1,14 @@
 ---
 title: "Artefacts"
 icon: "file-export"
-description: "Parcourez, prévisualisez et téléchargez tous les fichiers générés par l’IA dans vos conversations."
+description: "Parcourez, prévisualisez et téléchargez tous les fichiers générés par l’IA au cours de vos conversations."
 ---
 
-Les artefacts sont les fichiers que les agents d’IA produisent au cours des conversations : images, pages HTML, fichiers de code, documents et autres résultats. La page Artefacts est une galerie regroupant toutes les conversations, qui vous permet de trouver, de prévisualiser et de télécharger les livrables produits par vos agents.
+Les artefacts sont les fichiers que les agents IA produisent au cours des conversations — images, pages HTML, fichiers de code, documents et autres résultats. La page Artefacts est une galerie interconversations qui vous permet de trouver, de prévisualiser et de télécharger les livrables produits par vos agents.
 
 ## Comment les artefacts sont créés
 
-Tout outil qui renvoie un `ToolResult` avec une liste `artifacts` génère des fichiers téléchargeables. L’agent n’a pas besoin d’instructions spéciales : la création d’artefacts est un effet secondaire naturel de l’exécution de l’outil.
+Tout outil qui renvoie un `ToolResult` avec une liste `artifacts` génère des fichiers téléchargeables. L’agent n’a pas besoin d’instructions particulières : la création d’artefacts est un effet secondaire naturel de l’exécution de l’outil.
 
 Producteurs courants :
 
@@ -16,10 +16,10 @@ Producteurs courants :
 |------|--------------|---------|
 | `python_exec` | Images, HTML, CSV, JSON | Un graphique matplotlib enregistré au format PNG |
 | `template_render` | HTML | Un rapport mis en forme |
-| Outils d’exécution de code | Tout fichier | Du code généré, des données exportées |
-| Génération d’images | Images | Des illustrations générées par l’IA |
+| Outils d’exécution de code | N’importe quel fichier | Code généré, données exportées |
+| Génération d’images | Images | Illustrations générées par l’IA |
 
-Lorsqu’un outil produit un artefact, celui-ci s’affiche directement dans la conversation sous forme de pièce jointe téléchargeable. Les livrables — les fichiers remis comme résultat final d’une réponse — sont également collectés dans la galerie Artifacts afin de pouvoir être consultés depuis différentes conversations ; les fichiers intermédiaires restent dans leur conversation d’origine.
+Lorsqu’un outil produit un artefact, celui-ci apparaît directement dans la conversation sous forme de pièce jointe téléchargeable. Les livrables — les fichiers remis comme résultat final d’une réponse — sont également collectés dans la galerie des artefacts afin de pouvoir être consultés dans d’autres conversations ; les fichiers intermédiaires restent dans leur conversation.
 
 ## La galerie
 
@@ -27,10 +27,10 @@ La page Artifacts (`/artifacts`) offre une vue unifiée des livrables issus de t
 
 ### Filtrage
 
-Les onglets de filtre restreignent la vue (Tous et quatre types) :
+Les onglets de filtre réduisent l’affichage (Tous et quatre types) :
 
 | Filtre | Types de fichiers |
-|--------|-------------------|
+|--------|-----------|
 | **Tous** | Tout |
 | **Images** | PNG, JPG, GIF, SVG, WebP |
 | **HTML** | Pages et rapports HTML |
@@ -58,4 +58,4 @@ Chaque artefact affiche :
 
 ## Stockage
 
-Les artefacts sont stockés sur le système de fichiers du serveur, dans un répertoire par conversation. Chaque artefact est stocké sous un identifiant aléatoire de 12 caractères suivi de son nom d’origine ; les URL de téléchargement contiennent l’UUID de la conversation. Les fichiers sont servis directement — aucun enregistrement de base de données n’est créé pour les artefacts individuels, ce qui permet de conserver une couche de stockage simple et rapide.
+Les artefacts sont stockés sur le système de fichiers du serveur, à raison d’un répertoire par conversation. Chaque artefact est stocké sous un identifiant aléatoire de 12 caractères suivi de son nom d’origine ; les URL de téléchargement contiennent l’UUID de la conversation. Les fichiers sont servis directement — aucun enregistrement de base de données n’est créé pour les artefacts individuels, ce qui permet de conserver une couche de stockage simple et rapide.

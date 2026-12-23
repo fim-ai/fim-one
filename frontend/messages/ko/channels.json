@@ -1,6 +1,6 @@
 {
   "title": "채널",
-  "description": "메시징 플랫폼, 그룹 봇 웹훅 또는 이메일을 연결하여 에이전트가 알림을 보내고 Feishu에서는 대화형 작업을 수신할 수 있습니다.",
+  "description": "메시징 플랫폼, 그룹 봇 웹훅 또는 이메일을 연결하여 에이전트가 알림을 보내고 Feishu에서 대화형 작업을 수신할 수 있습니다.",
   "docsLink": "채널 문서 보기 →",
   "create": "새 채널",
   "empty": {
@@ -10,9 +10,9 @@
   },
   "types": {
     "feishu": "Feishu 앱",
-    "wecom": "위컴",
-    "slack": "슬랙",
-    "teams": "마이크로소프트 팀즈",
+    "wecom": "WeCom(위컴)",
+    "slack": "Slack(슬랙)",
+    "teams": "Microsoft Teams(마이크로소프트 Teams)",
     "lark_webhook": "Lark / Feishu 웹훅",
     "slack_webhook": "Slack 웹훅",
     "wecom_webhook": "WeCom 웹훅",
@@ -53,14 +53,14 @@
     "sectionFeishu": "Feishu 자격증명",
     "sectionFeishuDescription": "Feishu Open Platform에서 앱을 생성하고 아래에 자격증명을 복사합니다.",
     "app_id": "앱 ID",
-    "app_id_placeholder": "cli_xxxxxxxxxxxx",
+    "app_id_placeholder": "앱 ID: cli_xxxxxxxxxxxx",
     "app_id_required": "App ID는 필수입니다.",
     "app_secret": "앱 Secret",
     "app_secret_placeholder": "앱 시크릿",
     "app_secret_edit_placeholder": "구성됨 - 유지하려면 비워두세요",
     "app_secret_required": "App Secret은 필수입니다.",
     "chat_id": "채팅 ID",
-    "chat_id_placeholder": "oc_xxxxxxxxxxxx",
+    "chat_id_placeholder": "채팅 ID: oc_xxxxxxxxxxxx",
     "chat_id_hint": "에이전트가 게시해야 하는 Feishu 그룹의 open_chat_id를 붙여넣습니다.",
     "chat_id_required": "Chat ID는 필수입니다.",
     "verification_token": "검증 Token",
@@ -73,7 +73,7 @@
     "pickChat": "그룹 목록에서 선택",
     "verification_token_hint": "Feishu Open Platform -> Events & Callbacks -> Encryption Strategy 탭 -> Verification Token 필드에서 찾을 수 있습니다. 눈 아이콘을 클릭하여 표시합니다.",
     "encrypt_key_required": "암호화 키가 필요합니다. Feishu Open Platform -> Events & Callbacks -> Encryption Strategy에서 암호화를 활성화한 후 키를 여기에 붙여넣으세요.",
-    "typeHint": "Feishu 앱만 승인 요청을 전달할 수 있습니다. 웹훅 및 이메일 채널은 알림을 전송합니다.",
+    "typeHint": "승인 요청을 전달할 수 있는 것은 Feishu 앱뿐입니다. 웹훅 및 이메일 채널은 알림을 전송합니다.",
     "sectionWebhook": "웹훅",
     "sectionWebhookDescription": "플랫폼의 그룹에 사용자 지정 봇(수신 웹훅)을 추가한 다음 봇이 제공하는 URL을 붙여넣으세요. 이 URL을 가진 사람은 누구나 해당 그룹에 게시할 수 있습니다.",
     "webhook_url": "웹훅 URL",
@@ -83,7 +83,7 @@
     "sectionEmail": "수신자",
     "sectionEmailDescription": "메시지는 이 인스턴스의 SMTP 계정에서 전송됩니다. 운영자의 수신자 허용 목록이 적용됩니다.",
     "email_to": "수신자 주소",
-    "email_to_placeholder": "ops@example.com, oncall@example.com",
+    "email_to_placeholder": "이메일 주소: ops@example.com, oncall@example.com",
     "email_to_hint": "여러 주소는 쉼표로 구분하세요.",
     "email_to_required": "수신자 이메일 주소를 하나 이상 입력하세요."
   },
@@ -121,7 +121,7 @@
     "webhookUrlLabel": "웹훅 URL",
     "webhookConfigured": "구성됨(숨김)",
     "recipientsLabel": "수신자",
-    "testSendHintOutbound": "이 채널의 대상에 짧은 알림을 보내 전송이 가능한지 확인하세요."
+    "testSendHintOutbound": "전달 여부를 확인하려면 이 채널의 대상에 짧은 알림을 보내세요."
   },
   "actions": {
     "viewDetails": "상세정보 보기",

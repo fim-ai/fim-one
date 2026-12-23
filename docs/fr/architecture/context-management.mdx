@@ -16,15 +16,15 @@ FIM One résout ce problème avec une architecture de défense en profondeur à 
 
 ## Cinq couches de défense
 
-La gestion du contexte ne repose pas sur un mécanisme unique. Il s'agit d'une pile dans laquelle chaque couche gère une préoccupation spécifique à un niveau de granularité donné :
+La gestion du contexte ne repose pas sur un mécanisme unique. Il s’agit d’une pile dont chaque couche traite une préoccupation spécifique à un niveau de granularité donné :
 
-| Couche | Composant | Fonction | Moment d'intervention |
+| Couche | Composant | Fonction | Moment d’intervention |
 |-------|-----------|-------------|-------------|
-| **5** | Budget Configuration | Calcule le budget de tokens d'entrée utilisable à partir des spécifications du modèle | Au démarrage / par requête |
-| **4** | DbMemory | Charge l'historique persistant et le compacte lors du chargement | Une fois par requête |
+| **5** | Configuration du budget | Calcule le budget de tokens d’entrée utilisable à partir des spécifications du modèle | Au démarrage / par requête |
+| **4** | DbMemory | Charge l’historique persistant et le compacte lors du chargement | Une fois par requête |
 | **3** | ContextGuard | Applique le budget à chaque itération | À chaque itération ReAct |
 | **2** | CompactUtils | Estimation des tokens, troncature intelligente et compactage par LLM | Appelé par les couches 3 et 4 |
-| **1** | Memory Implementations | Interface abstraite et stratégies concrètes | Au niveau du framework |
+| **1** | Implémentations de la mémoire | Interface abstraite et stratégies concrètes | Au niveau du framework |
 
 Les couches sont numérotées de bas en haut, car les couches supérieures dépendent des couches inférieures. La couche 5 définit le budget. La couche 4 effectue le compactage initial lors du chargement. La couche 3 applique le budget à chaque itération. Les couches 2 et 1 fournissent les primitives utilisées par les couches 3 et 4.
 
@@ -51,94 +51,94 @@ Le budget est calculé à partir de deux valeurs du modèle utilisé :
 usable_input_tokens = (context_size - max_output_tokens) × 0.92
 ```
 
-Avec les valeurs par défaut : `(128,000 - 64,000) × 0.92 = 58,880 tokens`. La marge de 8 % compense les erreurs d’estimation heuristique des tokens, afin que la compaction se déclenche avant la limite stricte du fournisseur.
+Avec les valeurs par défaut : `(128,000 - 64,000) × 0.92 = 58,880 tokens`. La marge de 8 % absorbe l'erreur d'estimation heuristique des tokens, afin que la compaction se déclenche avant la limite stricte du provider.
 
-Aucune réserve statique pour le prompt système n’est soustraite. Le prompt système (instructions de l’agent, descriptions des outils, surcharge de formatage) est inclus dans la liste de messages dont ContextGuard estime dynamiquement la taille — soustraire une réserve fixe en plus reviendrait à le compter deux fois et à gaspiller du budget. Un prompt système typique consomme entre 3K et 5K tokens ; les agents disposant de nombreux outils ou d’instructions longues peuvent en utiliser davantage. ContextGuard prend automatiquement en compte la taille réelle.
+Aucune réserve statique pour le prompt système n'est soustraite. Le prompt système (instructions de l'agent, descriptions des outils, surcharge de formatage) est inclus dans la liste de messages dont ContextGuard estime dynamiquement la taille — soustraire une réserve fixe en plus reviendrait à le compter deux fois et gaspillerait du budget. Un prompt système typique consomme entre 3K et 5K tokens ; les agents disposant de nombreux outils ou d'instructions longues peuvent en utiliser davantage. ContextGuard prend automatiquement en compte la taille réelle.
 
-Les valeurs proviennent des modèles résolus pour un tour de conversation : le modèle propre de l’agent et le modèle rapide lorsqu’ils sont définis par celui-ci, sinon le groupe de modèles actif, puis le modèle système par défaut. Chaque modèle résolu indique son propre `context_size` et `max_output_tokens`, de sorte que deux agents utilisant des modèles différents disposent de budgets différents dans un même déploiement.
+Les valeurs proviennent des modèles résolus pour un tour de conversation : le modèle propre de l'agent et son modèle rapide lorsqu'ils sont définis, sinon le groupe de modèles actif, puis le modèle système par défaut. Chaque modèle résolu fournit son propre `context_size` et `max_output_tokens`, de sorte que deux agents utilisant des modèles différents disposent de budgets différents dans le même déploiement.
 
-Lorsqu’aucune taille de contexte n’est configurée pour un modèle (le champ est laissé vide dans sa configuration), celui-ci utilise le budget système correspondant à son rôle, selon l’ordre de priorité suivant :
+Un modèle pour lequel aucune taille de contexte n'est configurée (le champ est laissé vide dans sa configuration de modèle) utilise le budget système associé à son rôle, selon l'ordre de priorité suivant :
 
-1. **System ModelConfig pour le rôle** — `context_size` et `max_output_tokens` du modèle système `general` ou `fast` défini par l’administrateur.
-2. **Variables d’environnement** — `LLM_CONTEXT_SIZE` / `FAST_LLM_CONTEXT_SIZE` et `LLM_MAX_OUTPUT_TOKENS`.
+1. **System ModelConfig pour le rôle** — `context_size` et `max_output_tokens` du modèle système `general` ou `fast` défini par l'administrateur.
+2. **Variables d'environnement** — `LLM_CONTEXT_SIZE` / `FAST_LLM_CONTEXT_SIZE` et `LLM_MAX_OUTPUT_TOKENS`.
 3. **Valeurs par défaut codées en dur** — contexte de 128K, sortie de 64K.
 
-Le LLM principal et le LLM rapide disposent de budgets indépendants, et celui qui s’applique dépend de l’élément qui lit la liste de messages :
+Le LLM principal et le LLM rapide disposent de budgets indépendants, et celui qui s'applique dépend de l'élément qui lit la liste de messages :
 
-- **Le mode ReAct** envoie une même liste de messages aux deux modèles : le modèle rapide décide des appels d’outils, tandis que le modèle principal rédige la réponse finale (et le modèle rapide prend le relais lorsque le modèle principal n’est pas disponible). Le budget de la liste est calculé selon le **plus petit** des deux budgets, afin que toute combinaison de fenêtres reste dans les limites des deux modèles. Lorsqu’une requête relevant d’un domaine juridique, médical ou similaire fait passer le tour au modèle de raisonnement, la fenêtre de ce modèle remplace celle du modèle principal dans la comparaison.
-- **Le mode DAG** calcule le budget du chargement de l’historique et de la planification selon le modèle principal, puis celui de chaque étape selon le modèle qui l’exécute (le modèle général par défaut, ou celui sélectionné par le `model_hint` de l’étape).
+- **Le mode ReAct** envoie une même liste de messages aux deux modèles : le modèle rapide décide des appels d'outils, tandis que le modèle principal rédige la réponse finale (et le modèle rapide prend le relais lorsque le modèle principal n'est pas disponible). La liste est budgétée selon le **plus petit** des deux budgets, afin que toute combinaison de fenêtres reste dans les limites des deux modèles. Lorsqu'une requête de domaine juridique, médical ou similaire fait passer le tour au modèle de raisonnement, la fenêtre de ce modèle remplace celle du modèle principal dans la comparaison.
+- **Le mode DAG** budgète le chargement de l'historique et la planification selon le modèle principal, et chaque étape selon le modèle qui l'exécute (le modèle général par défaut, ou celui sélectionné par le `model_hint` de l'étape).
 
-Au démarrage, le backend consigne un avertissement lorsque la fenêtre du modèle système rapide est plus petite que le budget du modèle général : rien ne déborde, mais les conversations sont compactées plus tôt que ne l’exigerait le modèle général seul.
+Au démarrage, le backend consigne un avertissement lorsque la fenêtre du modèle système rapide est plus petite que le budget du modèle général : rien ne déborde, mais les conversations sont compactées plus tôt que ne le nécessiterait le modèle général seul.
 
-Un seuil minimal de 4 000 tokens est appliqué : si des valeurs mal configurées produisaient un budget inférieur, le système le plafonne à 4K plutôt que d’échouer silencieusement. Une mauvaise configuration est traitée avant l’application de ce seuil : lorsque la réserve de sortie est au moins égale à la fenêtre elle-même (un petit modèle dont le nombre maximal de tokens de sortie est resté à la valeur par défaut de 64K), la moitié de la fenêtre est réservée à la place. Définissez le nombre maximal de tokens de sortie du modèle pour obtenir un budget exact.
+Un plancher de 4 000 tokens est appliqué — si des valeurs mal configurées produisaient un budget inférieur, le système le limite à 4K plutôt que d'échouer silencieusement. Une mauvaise configuration est traitée avant l'application du plancher : lorsque la réserve de sortie est égale à la fenêtre elle-même (un petit modèle dont le nombre maximal de tokens de sortie est resté à la valeur par défaut de 64K), la moitié de la fenêtre est réservée à la place. Définissez le nombre maximal de tokens de sortie du modèle pour obtenir un budget exact.
 
 ### Couche 4 — DbMemory
 
-`DbMemory` est l’implémentation de la mémoire utilisée en production. Elle charge l’historique des conversations enregistré dans la base de données et le compacte pour respecter le budget de tokens avant que l’agent n’en prenne connaissance.
+`DbMemory` est l’implémentation de la mémoire utilisée en production. Elle charge l’historique des conversations enregistré dans la base de données et le compacte pour respecter le budget de tokens avant que l’agent ne le consulte.
 
-La conception est **en lecture seule par intention**. La persistance est gérée par `chat.py` — la couche API qui prend en charge l’intégralité du cycle de vie des messages, y compris les métadonnées, le suivi de l’utilisation et les pièces jointes image. `DbMemory` n’enregistre pas les tours de conversation : ses méthodes `add_message()` et `clear()` sont sans effet, et sa seule écriture consiste à créer une ligne de résultat `tool` synthétique pour un appel d’outil laissé en suspens par un tour interrompu. Cette séparation évite les doubles écritures et centralise la logique de persistance.
+La conception est **en lecture seule par intention**. La persistance est gérée par `chat.py` — la couche API qui prend en charge l’intégralité du cycle de vie des messages (y compris les métadonnées, le suivi de l’utilisation et les pièces jointes image). `DbMemory` ne persiste pas les échanges de la conversation : ses méthodes `add_message()` et `clear()` sont sans effet, et sa seule écriture consiste à ajouter une ligne de résultat `tool` synthétique pour un appel d’outil laissé sans résultat par une requête interrompue. Cette séparation évite les doubles écritures et centralise la logique de persistance.
 
 Lors du chargement, `DbMemory` :
 
 1. Interroge tous les messages `user`, `assistant` et `tool` de la conversation, classés par heure de création.
-2. Supprime le dernier message utilisateur — la requête actuelle, que l’agent ajoutera de nouveau.
-3. Reconstruit les pièces jointes image : les messages utilisateur qui contenaient des images stockent leurs métadonnées (`file_id`, `mime_type`) dans la base de données, et `DbMemory` reconstruit les URL de données base64 à partir du disque afin que le LLM puisse « voir » les images des tours précédents.
-4. Compacte l’historique : si un `compact_llm` a été fourni, utilise `CompactUtils.llm_compact()`. Sinon, utilise `CompactUtils.smart_truncate()`. L’ensemble de la conversation enregistrée constitue ici l’entrée ; c’est donc à ce stade que l’historique dépasse le plus souvent la fenêtre du modèle de synthèse. Il est alors résumé par parties (voir [Entrée de compactage par blocs](#chunked-compaction-input)).
+2. Supprime le dernier message utilisateur (la requête actuelle, que l’agent ajoutera de nouveau).
+3. Reconstruit les pièces jointes image : les messages utilisateur qui contenaient des images stockent les métadonnées (`file_id`, `mime_type`) dans la base de données, et `DbMemory` reconstruit les data-URLs base64 à partir du disque afin que le LLM puisse « voir » les images des échanges précédents.
+4. Compacte l’historique : si un `compact_llm` a été fourni, elle utilise `CompactUtils.llm_compact()`. Sinon, elle utilise `CompactUtils.smart_truncate()`. Toute la conversation enregistrée constitue ici l’entrée ; c’est donc à ce stade que l’historique dépasse le plus souvent la fenêtre du modèle de synthèse. Il est alors résumé par parties (voir [Entrée de compactage par blocs](#chunked-compaction-input)).
 
-Après le compactage, `DbMemory` définit des indicateurs de suivi (`was_compacted`, `_original_count`, `_compacted_count`) que la couche SSE utilise pour émettre un événement `compact` vers le frontend.
+Après le compactage, `DbMemory` définit des indicateurs de suivi (`was_compacted`, `_original_count`, `_compacted_count`) que la couche SSE utilise pour envoyer un événement `compact` au frontend.
 
 ### Couche 3 — ContextGuard
 
-`ContextGuard` est le mécanisme qui impose le budget à chaque itération. Il est appelé au début de chaque itération ReAct — à la fois en mode ReAct autonome et au sein de l’agent de chaque étape DAG. Il s’agit de la dernière ligne de défense avant l’envoi des messages à l’API LLM.
+`ContextGuard` est le contrôleur de budget par itération. Il est appelé au début de chaque itération ReAct, à la fois en mode ReAct autonome et au sein de l’agent de chaque étape du DAG. Il s’agit de la dernière ligne de défense avant que les messages ne parviennent à l’API LLM.
 
-L’application de ces limites suit un processus en trois étapes :
+Le contrôle s’effectue en trois étapes :
 
-1. **Tronquer les messages individuels trop volumineux.** Tout message dépassant 50K caractères est tronqué sans condition, avec le suffixe `[Truncated]`. Cela permet de gérer les sorties d’outils qui s’emballent — un scraping web qui renvoie une page entière, ou la lecture d’un fichier qui déverse un jeu de données volumineux.
+1. **Tronquer les messages individuels trop volumineux.** Tout message dépassant 50K caractères est tronqué de manière stricte, avec le suffixe `[Truncated]`. Cela permet de limiter les sorties d’outils incontrôlées : un scraping web qui renvoie une page entière ou la lecture d’un fichier qui déverse un jeu de données volumineux.
 
-2. **Estimer le nombre total de tokens.** Si le total reste dans les limites du budget, le traitement se termine immédiatement. La plupart des itérations s’arrêtent ici — la compaction est l’exception, pas la règle.
+2. **Estimer le nombre total de tokens.** Si le total respecte le budget, le traitement se termine immédiatement. La plupart des itérations s’arrêtent à ce stade : la compaction est l’exception, et non la règle.
 
-3. **Compacter si le budget est dépassé.** Si un `compact_llm` est disponible, une compaction assistée par LLM est utilisée avec un prompt spécifique à l’indication. Dans le cas contraire, le système utilise `smart_truncate` comme solution de repli.
+3. **Compacter en cas de dépassement du budget.** Si un `compact_llm` est disponible, une compaction pilotée par LLM est utilisée avec un prompt spécifique à l’indice. Dans le cas contraire, le système utilise `smart_truncate` comme solution de repli.
 
-C’est le **système d’indications** qui rend `ContextGuard` sensible au contexte plutôt qu’un mécanisme uniforme. Les différentes situations nécessitent des stratégies de compaction différentes :
+Le **système d’indices** est ce qui rend `ContextGuard` contextuel plutôt qu’un système uniforme. Les différentes situations nécessitent des stratégies de compaction différentes :
 
-| Indication | Utilisé par | Préserve | Supprime |
+| Indice | Utilisé par | Préserve | Supprime |
 |------|---------|-----------|-------|
-| `react_iteration` | Boucle d’agent ReAct | Chaîne de raisonnement récente, objectif actuel, données critiques | Anciennes étapes redondantes, nouvelles tentatives échouées, sorties d’outils verbeuses |
-| `planner_input` | Requête enrichie DAG | Évolution de l’intention utilisateur, décisions clés, contraintes | Détails du dialogue, salutations, mécanismes d’appel d’outils |
-| `step_dependency` | Défini, aucun appelant actuellement | Données clés, nombres, conclusions | Processus de raisonnement, tentatives échouées, mise en forme verbeuse |
-| `general` | Solution de repli par défaut | Faits clés, décisions, résultats d’outils | Salutations, remplissage, échanges redondants |
+| `react_iteration` | Boucle de l’agent ReAct | Chaîne de raisonnement récente, objectif actuel, données critiques | Anciennes étapes redondantes, nouvelles tentatives échouées, sorties d’outils verbeuses |
+| `planner_input` | Requête enrichie du DAG | Évolution de l’intention utilisateur, décisions clés, contraintes | Détails du dialogue, salutations, mécanismes d’appel d’outils |
+| `step_dependency` | Défini, aucun appelant aujourd’hui | Données clés, nombres, conclusions | Processus de raisonnement, tentatives échouées, mise en forme verbeuse |
+| `general` | Solution de repli par défaut | Faits clés, décisions, résultats des outils | Salutations, remplissage, échanges redondants |
 
-Chaque indication correspond à un prompt système formulé avec soin, qui précise au LLM de compaction ce qu’il doit conserver et supprimer. Chaque prompt demande au LLM d’écrire dans la même langue que la conversation — un détail important pour les utilisateurs CJK, dont les résumés seraient autrement rédigés par défaut en anglais.
+Chaque indice correspond à un prompt système soigneusement formulé, qui indique au LLM de compaction ce qu’il doit conserver et ce qu’il doit supprimer. Chaque prompt demande au LLM d’écrire dans la même langue que la conversation — un détail important pour les utilisateurs CJK, dont les résumés seraient sinon rédigés par défaut en anglais.
 
-Si la compaction LLM échoue (erreur réseau, réponse vide ou exception quelconque), `ContextGuard` utilise silencieusement `smart_truncate` comme solution de repli. L’agent ne voit jamais l’échec. Il s’agit d’un choix délibéré en faveur de la fiabilité : il vaut mieux perdre une partie du contexte via une troncature heuristique que de faire échouer l’itération.
+Si la compaction LLM échoue (erreur réseau, réponse vide ou exception quelconque), `ContextGuard` utilise silencieusement `smart_truncate` comme solution de repli. L’agent n’est jamais informé de l’échec. Il s’agit d’un choix délibéré en faveur de la fiabilité : il vaut mieux perdre une partie du contexte par une troncature heuristique que provoquer l’échec de l’itération.
 
-#### Entrée de compactage segmentée
+#### Entrée de compaction par morceaux
 
-Le modèle de résumé est le modèle rapide, et sa fenêtre peut être plus petite que l’historique qu’on lui demande de condenser : un modèle principal volumineux associé à un petit modèle rapide, ou une longue conversation stockée chargée par `DbMemory`. Envoyer cet historique en une seule requête dépasse les capacités du modèle de résumé, et le compactage se réduit à une troncature précisément au moment où il est nécessaire.
+Le modèle de résumé est le modèle rapide, et sa fenêtre peut être plus petite que l’historique qu’on lui demande de condenser : un grand modèle principal associé à un petit modèle rapide, ou une longue conversation stockée chargée par `DbMemory`. Envoyer cet historique en une seule requête fait dépasser la capacité du modèle de résumé, et la compaction se réduit à une troncature précisément au moment où elle est nécessaire.
 
-`CompactUtils.summarize_history()` est l’étape unique de résumé utilisée par `ContextGuard`, `DbMemory` et le résumé de l’entrée du planificateur DAG. Elle utilise le budget d’entrée propre au modèle de résumé (à partir de la fenêtre déclarée par ce modèle) et garantit qu’aucune requête ne le dépasse :
+`CompactUtils.summarize_history()` est l’étape unique de résumé utilisée par `ContextGuard`, `DbMemory` et le résumé de l’entrée du planificateur DAG. Elle utilise le budget d’entrée propre au modèle de résumé (d’après la fenêtre déclarée par ce modèle) et garantit qu’aucune requête ne le dépasse :
 
 1. L’historique qui tient dans le budget est envoyé en une seule requête, comme auparavant.
-2. Un historique plus long est découpé en segments consécutifs. Un appel d’outil et ses résultats sont toujours placés dans le même segment ; seul un échange unique plus grand qu’un segment entier est scindé, et un message trop long est découpé plutôt que supprimé.
-3. Les segments sont traités dans l’ordre : le premier est résumé seul, puis chaque requête suivante contient le résumé obtenu jusque-là (plafonné à 10K tokens, ou au quart du budget du modèle de résumé si cette valeur est inférieure) ainsi que le segment suivant, et demande un résumé mis à jour dans le même format.
-4. `CONTEXT_GUARD_MAX_COMPACT_CHUNKS` (8 par défaut) limite le nombre de requêtes. Pour un historique nécessitant davantage de segments, le premier segment et les plus récents sont conservés, et le modèle de résumé est informé de la présence d’une lacune.
+2. Un historique plus long est découpé en parties consécutives. Un appel d’outil et ses résultats restent toujours dans la même partie ; seule une interaction unique plus grande qu’une partie entière est découpée, et un message trop long est tronqué plutôt que supprimé.
+3. Les parties sont traitées dans l’ordre : la première est résumée seule, puis chaque requête suivante inclut le résumé produit jusque-là (limité à 10K tokens, ou au quart du budget du modèle de résumé s’il est inférieur) ainsi que la partie suivante, et demande un résumé mis à jour dans le même format.
+4. `CONTEXT_GUARD_MAX_COMPACT_CHUNKS` (8 par défaut) limite le nombre de requêtes. Si l’historique nécessite davantage de parties, la première partie et les plus récentes sont conservées, et le modèle de résumé est informé qu’une portion est manquante.
 
-Si le prompt de compactage occupe à lui seul toute la fenêtre du modèle de résumé, ou si un segment échoue, le résultat est le même mécanisme de repli `smart_truncate`. Le découpage ne concerne que le texte lu par le modèle de résumé : la liste des messages conservée pour le modèle principal ne commence toujours pas par des résultats d’outil dont l’appel d’outil a été résumé puis supprimé.
+Si le prompt de compaction seul ne laisse plus de place à l’historique dans la fenêtre du modèle de résumé, ou si une partie échoue, le résultat est le même que pour le fallback `smart_truncate`. Le découpage concerne uniquement le texte lu par le modèle de résumé : la liste de messages conservée pour le modèle principal ne commence toujours pas par des résultats d’outil dont l’appel d’outil a été supprimé du résumé.
 
 ### Couche 2 — CompactUtils
 
-`CompactUtils` est une classe utilitaire sans état : aucune instance, aucun état, uniquement des fonctions pures. Elle fournit trois fonctionnalités sur lesquelles s’appuient les couches 3 et 4.
+`CompactUtils` est une classe utilitaire sans état : aucune instance, aucun état, uniquement des fonctions pures. Elle fournit trois fonctionnalités sur lesquelles s'appuient les couches 3 et 4.
 
-**L’estimation des tokens** convertit le texte en un nombre approximatif de tokens sans importer de bibliothèque de tokenisation. L’heuristique est la suivante :
+**L'estimation des tokens** convertit le texte en un nombre approximatif de tokens sans importer de bibliothèque de tokenisation. L'heuristique est la suivante :
 
 - Caractères ASCII : environ 4 caractères par token
-- Caractères CJK / non-ASCII : environ 1,5 caractère par token
+- Caractères CJK / non ASCII : environ 1,5 caractère par token
 - Images : 765 tokens par image (coût fixe)
 - Surcharge par message : 4 tokens (marqueur de rôle, délimiteurs)
 
-**`smart_truncate`** constitue le mécanisme de secours heuristique. Il conserve systématiquement les messages épinglés, puis parcourt les messages non épinglés en remontant dans l’historique et les accumule jusqu’à épuisement du budget. Le résultat est un suffixe de la conversation qui tient dans la limite. Il garantit également que le résultat ne commence jamais par un message de l’assistant : un tour isolé de l’assistant sans message utilisateur précédent perturbe les LLM.
+**`smart_truncate`** est le mécanisme de repli heuristique. Il conserve systématiquement les messages épinglés, puis parcourt les messages non épinglés en remontant dans le temps et les accumule jusqu'à épuisement du budget. Le résultat est un suffixe de la conversation qui tient dans la limite. Il veille également à ce que le résultat ne commence jamais par un message de l'assistant : un tour isolé de l'assistant sans message utilisateur précédent perturbe les LLM.
 
-**`llm_compact`** est le mécanisme basé sur un LLM. Il répartit les messages en trois groupes — messages système (toujours conservés), messages épinglés (toujours conservés) et messages pouvant être compactés. Les plus anciens messages pouvant être compactés sont résumés en un seul message système `[Conversation summary]` (en plusieurs parties lorsqu’ils dépassent la fenêtre du résumeur) ; les 4 messages les plus récents sont conservés tels quels, voire davantage si la coupure séparait autrement un appel d’outil de ses résultats. Si le résultat compacté est toujours trop long, il applique `smart_truncate` au résultat compacté — par mesure de sécurité supplémentaire.
+**`llm_compact`** est le mécanisme basé sur un LLM. Il répartit les messages en trois groupes — messages système (toujours conservés), messages épinglés (toujours conservés) et messages pouvant être condensés. Les messages pouvant être condensés les plus anciens sont résumés en un seul message système `[Conversation summary]` (en plusieurs parties lorsque leur longueur dépasse la fenêtre du résumeur) ; les 4 messages les plus récents sont conservés tels quels, et davantage lorsque la coupure séparerait autrement un appel d'outil de ses résultats. Si le résultat condensé est toujours trop long, il applique `smart_truncate` au résultat condensé — par mesure de sécurité.
 
 ### Couche 1 — Implémentations de mémoire
 
@@ -152,7 +152,7 @@ La couche de mémoire définit l'interface `BaseMemory` : `add_message()`, `get_
 
 WindowMemory et SummaryMemory restent dans la base de code car elles servent de primitives utiles pour les tests et pour les utilisateurs qui intègrent la bibliothèque principale de FIM One sans la couche web. Ce ne sont pas du code mort — ce sont les cas simples dont l'architecture est issue.
 
-## Fonctionnement du contexte avec ReAct
+## Comment le contexte circule dans ReAct
 
 L’agent ReAct utilise la gestion du contexte à deux phases distinctes : au chargement et lors des itérations.
 
@@ -198,15 +198,15 @@ sequenceDiagram
     Chat->>Chat: Persist, emit compact SSE if compacted
 ```
 
-Les itérations des outils s’exécutent avec le modèle rapide lorsqu’il est configuré (`chat()` non-streaming en mode JSON, `stream_chat()` en mode natif) ; la réponse est diffusée via `stream_answer()`. Cette séparation en deux phases — boucle d’outils, puis réponse diffusée — optimise à la fois la latence et l’expérience utilisateur. Pour découvrir l’architecture complète du moteur ReAct, notamment l’exécution en double mode et la sélection des outils, consultez [Moteur ReAct](/architecture/react-engine).
+Les itérations des outils s’exécutent sur le modèle rapide lorsqu’il est configuré (`chat()` non streaming en mode JSON, `stream_chat()` en mode natif) ; la réponse est diffusée via `stream_answer()`. Cette séparation en deux phases — boucle des outils, puis réponse diffusée — optimise à la fois la latence et l’expérience utilisateur. Pour consulter l’architecture complète du moteur ReAct, y compris l’exécution en double mode et la sélection des outils, voir [Moteur ReAct](/architecture/react-engine).
 
-L’idée clé est la suivante : **DbMemory gère le problème du contexte historique (les tours des requêtes précédentes), tandis que ContextGuard gère le problème de croissance au sein d’une requête (les résultats d’outils qui s’accumulent pendant une boucle d’agent).** Ils opèrent à des échelles de temps différentes et interceptent des modes de défaillance distincts.
+L’idée clé est la suivante : **DbMemory gère le problème du contexte historique (les tours des requêtes précédentes), tandis que ContextGuard gère le problème de croissance au sein d’une requête (les résultats des outils qui s’accumulent pendant une boucle d’agent).** Ils opèrent à des échelles de temps différentes et détectent des modes de défaillance différents.
 
-La requête actuelle de l’utilisateur est toujours marquée avec `pinned=True`. Cela garantit qu’elle survive à toute compaction : `smart_truncate` et `llm_compact` préservent systématiquement les messages épinglés. Quelle que soit l’intensité de la compression de l’historique, la question réelle de l’utilisateur n’est jamais perdue.
+La requête actuelle de l’utilisateur est toujours marquée avec `pinned=True`. Cela garantit qu’elle survit à toute compaction : `smart_truncate` et `llm_compact` préservent systématiquement les messages épinglés. Quelle que soit l’intensité de la compression de l’historique, la question réelle de l’utilisateur n’est jamais perdue.
 
 ## Comment le contexte circule dans un DAG
 
-Le mode DAG utilise une structure de contexte fondamentalement différente de celle de ReAct. Au lieu d’un long fil de conversation, il repose sur un arbre composé d’une phase de planification, de plusieurs étapes d’exécution parallèles et d’une phase d’analyse. Chaque phase dispose de sa propre stratégie de gestion du contexte.
+Le mode DAG présente une structure de contexte fondamentalement différente de celle de ReAct. Au lieu d’un long fil de conversation, il utilise un arbre : une phase de planification, plusieurs étapes d’exécution en parallèle et une phase d’analyse. Chaque phase dispose de sa propre stratégie de gestion du contexte.
 
 ```mermaid
 flowchart TD
@@ -231,17 +231,17 @@ flowchart TD
 
 **Phase 1 — Chargement de l’historique.** DbMemory charge et compacte l’historique de la conversation, comme dans ReAct. L’historique compacté est formaté dans un bloc de texte précédé de `"Previous conversation:"`.
 
-**Phase 2 — Construction de la requête enrichie.** Le texte de l’historique et la requête actuelle sont combinés dans une `enriched_query`. Si celle-ci dépasse 16K tokens, elle est résumée par un LLM à l’aide du prompt indicatif `planner_input`, en plusieurs parties lorsque l’historique dépasse la fenêtre du modèle rapide. Le seuil de 16K est choisi parce que le planificateur doit lire l’intégralité de la requête en une seule passe — contrairement à ReAct, aucune compaction itérative n’a lieu pendant la planification.
+**Phase 2 — Construction de la requête enrichie.** Le texte de l’historique et la requête actuelle sont combinés dans une `enriched_query`. Si celle-ci dépasse 16K tokens, elle est résumée par le LLM à l’aide du prompt indicatif `planner_input`, en plusieurs parties lorsque l’historique dépasse la fenêtre du modèle rapide. Le seuil de 16K a été choisi parce que le planificateur doit lire l’intégralité de la requête en une seule passe — contrairement à ReAct, aucune compaction itérative n’a lieu pendant la planification.
 
-**Phase 3 — Planification.** Le planificateur reçoit un prompt de 2 messages : le prompt système et la requête enrichie. Aucun ContextGuard n’est utilisé ici : la requête enrichie est déjà contrôlée en taille par la vérification des 16K.
+**Phase 3 — Planification.** Le planificateur reçoit un prompt composé de 2 messages : le prompt système et la requête enrichie. Aucun ContextGuard n’est utilisé ici — la requête enrichie est déjà limitée en taille par la vérification à 16K.
 
 **Phase 4 — Exécution des étapes.** Chaque étape du DAG s’exécute comme un agent ReAct indépendant avec son propre ContextGuard. Point essentiel : ces agents d’étape n’ont **aucune mémoire** — ils démarrent avec uniquement la description de leur tâche et le contexte de leurs dépendances. C’est intentionnel : les étapes d’un DAG doivent être des unités de travail autonomes. Les résultats des dépendances sont injectés via `_build_step_context`, qui tronque les caractères à 50K, la limite `max_message_chars` de ContextGuard.
 
-**Phase 5 — Analyse.** Les résultats des étapes sont formatés pour le LLM d’analyse, avec une troncature de chaque étape à 10K caractères. Cela empêche la sortie verbeuse d’une seule étape de dominer le contexte d’analyse.
+**Phase 5 — Analyse.** Les résultats des étapes sont formatés pour le LLM d’analyse, avec une troncature par étape à 10K caractères. Cela empêche la sortie très verbeuse d’une seule étape de dominer le contexte d’analyse.
 
-**Phase 6 — Replanification.** Lorsque l’analyseur détermine que l’objectif n’a pas été atteint et ne le juge pas impossible à atteindre, les résultats des étapes sont tronqués à 500 caractères chacun pour le dernier cycle, et à 200 caractères pour les cycles précédents, dans le contexte de replanification. La replanification doit comprendre *ce qui s’est passé* et *ce qui n’a pas fonctionné*, et non disposer de tous les détails de la sortie de chaque étape. Cette troncature agressive conserve un prompt de replanification suffisamment compact pour que le planificateur puisse le traiter efficacement.
+**Phase 6 — Replanification.** Lorsque l’analyseur détermine que l’objectif n’a pas été atteint et ne juge pas celui-ci irréalisable, les résultats des étapes sont tronqués à 500 caractères chacun pour le dernier tour, et à 200 caractères pour les tours précédents, dans le contexte de replanification. La replanification doit savoir *ce qui s’est passé* et *ce qui a échoué*, et non disposer de tous les détails de la sortie de chaque étape. Cette troncature agressive maintient le prompt de replanification suffisamment compact pour que le planificateur puisse le traiter efficacement.
 
-Pour découvrir l’architecture complète du pipeline DAG, notamment la carte des appels LLM et la logique de replanification, consultez [Moteur DAG](/architecture/dag-engine).
+Pour découvrir l’architecture complète du pipeline DAG, notamment la carte des appels LLM et la logique de replanification, consultez [DAG Engine](/architecture/dag-engine).
 
 ## Messages épinglées
 
@@ -257,35 +257,35 @@ C'est un compromis. Désépingler les anciens messages injectés signifie qu'ils
 
 ## Estimation des tokens
 
-FIM One utilise une estimation heuristique des tokens plutôt qu’un tokenizer réel. Il s’agit d’un choix délibéré, qui implique des compromis clairement définis.
+FIM One utilise une estimation heuristique des tokens plutôt qu’un véritable tokenizer. Il s’agit d’un choix délibéré, avec des compromis clairement définis.
 
-**Pourquoi ne pas utiliser un tokenizer réel ?** Trois raisons :
+**Pourquoi ne pas utiliser un véritable tokenizer ?** Pour trois raisons :
 
-1. **Coût des dépendances.** `tiktoken` (le tokenizer d’OpenAI) représente 15 Mo de liaisons Rust compilées. `sentencepiece` (utilisé par certains modèles open source) possède ses propres exigences de compilation. Pour un framework destiné à plusieurs fournisseurs de LLM, il n’existe pas de tokenizer unique et correct : chaque famille de modèles utilise le sien.
+1. **Coût des dépendances.** `tiktoken` (le tokenizer d’OpenAI) représente 15 Mo de bindings Rust compilés. `sentencepiece` (utilisé par certains modèles open source) possède ses propres exigences de compilation. Pour un framework destiné à plusieurs fournisseurs de LLM, il n’existe pas de tokenizer unique et adapté à tous les cas — chaque famille de modèles utilise le sien.
 
-2. **Vitesse.** L’estimation heuristique effectue un seul parcours de la chaîne. La tokenisation réelle implique une recherche dans le vocabulaire, des opérations de fusion BPE et la gestion de tokens spéciaux. ContextGuard appelle l’estimation à chaque itération, parfois plusieurs fois : la différence de vitesse est donc importante.
+2. **Vitesse.** L’estimation heuristique consiste en un seul parcours de la chaîne. La tokenisation réelle implique une recherche dans le vocabulaire, des opérations de fusion BPE et la gestion de tokens spéciaux. ContextGuard effectue une estimation à chaque itération, parfois plusieurs fois — la différence de vitesse est donc importante.
 
-3. **Suffisamment précise.** L’heuristique est réglée pour les textes multilingues (la séparation ASCII/CJK couvre les deux cas principaux). Elle peut être imprécise d’un facteur de 1,5 à 2 pour certains cas limites (code fortement ponctué, Unicode inhabituel), mais la gestion du contexte est par nature approximative. Une marge d’erreur de 30 % sur un budget d’environ 59 K laisse néanmoins une marge confortable.
+3. **Résultats suffisants.** L’heuristique est optimisée pour les textes multilingues (la distinction ASCII/CJK couvre les deux principaux cas). Elle peut être approximative d’un facteur de 1,5 à 2 pour certains cas limites (code comportant beaucoup de signes de ponctuation, Unicode inhabituel), mais la gestion du contexte est intrinsèquement approximative. Une erreur de 30 % sur un budget d’environ 59K laisse tout de même une marge confortable.
 
 Les heuristiques concrètes sont les suivantes :
 
 | Type de contenu | Ratio | Justification |
 |-------------|-------|-----------|
-| Texte ASCII | ~4 caractères/token | La prose anglaise et le code atteignent en moyenne 3,5 à 4,5 caractères/token avec les tokenizers GPT/Claude |
-| CJK / non-ASCII | ~1,5 caractère/token | Chaque caractère CJK représente généralement 1 à 2 tokens ; 1,5 correspond à la moyenne géométrique |
-| Images | 765 tokens/image | Coût approximatif d’une image encodée en base64 dans la vision API |
+| Texte ASCII | ~4 caractères/token | Les textes en anglais et le code atteignent en moyenne 3,5 à 4,5 caractères/token avec les tokenizers GPT/Claude |
+| CJK / non-ASCII | ~1,5 caractère/token | Chaque caractère CJK correspond généralement à 1 ou 2 tokens ; 1,5 est la moyenne géométrique |
+| Images | 765 tokens/image | Coût approximatif d’une image encodée en base64 dans l’API de vision |
 | Surcharge par message | 4 tokens | Marqueur de rôle, délimiteurs et formatage |
 
 L’estimation renvoie toujours au moins 1 token pour tout contenu non vide. Cela évite les cas limites de division par zéro dans les calculs de budget.
 
 ## Ce que voit l’utilisateur
 
-La gestion du contexte est conçue pour rester invisible dans les cas courants et n’être que très peu intrusive lorsqu’elle s’active. Les signaux visibles par l’utilisateur sont les suivants :
+La gestion du contexte est conçue pour être invisible dans les cas courants et aussi peu intrusive que possible lorsqu’elle s’active. Les signaux visibles par l’utilisateur sont les suivants :
 
-**CompactDivider.** Lorsque `DbMemory` compacte l’historique au chargement, le frontend affiche un séparateur en pointillés avec le texte « Le contexte précédent (N messages) a été résumé par l’IA. » Celui-ci apparaît entre le résumé et les messages récents conservés, donnant à l’utilisateur un repère visuel indiquant que le contexte plus ancien a été compressé, sans interrompre le fil de la conversation.
+**CompactDivider.** Lorsque `DbMemory` compacte l’historique lors du chargement, le frontend affiche un séparateur en pointillés avec le texte « Le contexte précédent (N messages) a été résumé par l’IA. » Celui-ci apparaît entre le résumé et les messages récents conservés, donnant à l’utilisateur un repère visuel indiquant que le contexte plus ancien a été compressé, sans interrompre le fil de la conversation.
 
-**Affichage de l’utilisation des tokens.** La carte `done` à la fin de chaque réponse affiche « X.Xk in / X.Xk out », c’est-à-dire le nombre total de tokens d’entrée et de sortie utilisés. Les tokens que le LLM rapide consomme pour la compaction ne sont pas inclus dans ce chiffre.
+**Affichage de l’utilisation des tokens.** La carte `done` à la fin de chaque réponse affiche « X.Xk en entrée / X.Xk en sortie » — le nombre total de tokens d’entrée et de sortie consommés. Les tokens utilisés par le LLM rapide pour la compression ne sont pas inclus dans cette valeur.
 
-**Gestion élégante des erreurs.** Si la gestion du contexte échoue entièrement — un scénario qui ne devrait pas se produire compte tenu de la chaîne de secours, mais qui reste théoriquement possible — l’erreur apparaît sous forme de texte d’erreur de l’agent dans la réponse, et non comme un plantage du système. La conversation continue ; l’utilisateur peut réessayer ou reformuler sa demande.
+**Gestion élégante des erreurs.** Si la gestion du contexte échoue complètement — un scénario qui ne devrait pas se produire compte tenu de la chaîne de repli, mais qui reste théoriquement possible — l’erreur apparaît sous forme de texte d’erreur de l’agent dans la réponse, et non comme un plantage du système. La conversation se poursuit ; l’utilisateur peut réessayer ou reformuler sa demande.
 
-L’objectif est que la plupart des utilisateurs ne pensent jamais à la gestion du contexte. Ils peuvent avoir de longues conversations, le système gère le budget de manière transparente, et le seul élément visible est un séparateur de compaction occasionnel. Pour les utilisateurs avancés et les opérateurs qui se soucient de l’efficacité des tokens, l’affichage de l’utilisation et les paramètres de budget configurables fournissent le contrôle dont ils ont besoin.
+L’objectif est que la plupart des utilisateurs n’aient jamais à penser à la gestion du contexte. Ils peuvent avoir de longues conversations, le système gère la limite de manière transparente et le seul élément visible est un séparateur compact occasionnel. Pour les utilisateurs avancés et les opérateurs qui se soucient de l’efficacité des tokens, l’affichage de l’utilisation et les paramètres de budget configurables leur fournissent le contrôle dont ils ont besoin.

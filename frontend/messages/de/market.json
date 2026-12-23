@@ -56,6 +56,7 @@
   "credentialSetupWarning": "Ohne Anmeldedaten kann diese Ressource nicht ordnungsgemäß funktionieren.",
   "configureDep": "Konfigurieren",
   "yours": "Ihre",
-  "ownerOnlyDeps": "Nur der jeweilige Besitzer kann die folgenden MCP-Server verwenden. Daher wird diese Ressource ohne sie ausgeführt. Ihre Adresse oder Startargumente können Anmeldedaten enthalten, und der Besitzer hat den Anmeldedaten-Fallback deaktiviert. Eigene Schlüssel ändern daran nichts.",
-  "ownerOnlyServer": "Derzeit kann nur der Besitzer diesen MCP-Server verwenden: Seine Adresse oder Startargumente können Anmeldedaten enthalten, und der Besitzer hat den Anmeldedaten-Fallback deaktiviert. Das Abonnieren und Speichern eigener Schlüssel ändert daran nichts."
+  "ownerOnlyDeps": "Nur deren Besitzer kann die folgenden MCP-Server verwenden, daher wird diese Ressource ohne sie ausgeführt. Ihre Adresse oder Startargumente können Zugangsdaten enthalten, und der Besitzer hat den Fallback auf Zugangsdaten deaktiviert; eigene Schlüssel ändern daran nichts.",
+  "ownerOnlyServer": "Derzeit kann nur der Besitzer diesen MCP-Server verwenden: Seine Adresse oder Startargumente können Zugangsdaten enthalten, und der Besitzer hat den Fallback auf Zugangsdaten deaktiviert. Das Abonnieren und Speichern eigener Schlüssel ändert daran nichts.",
+  "unavailableDeps": "{count, plural, one {# von ihm verwendete Ressource steht} other {# von ihm verwendete Ressourcen stehen}} dir nicht zur Verfügung, daher läuft es ohne {count, plural, one {sie} other {sie}}."
 }

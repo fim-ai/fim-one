@@ -149,15 +149,31 @@ async def database(
         url,
         # Room for every concurrent request to hold a connection of its own.
         pool_size=REQUESTS * 2 + WORKERS * 2,
-        connect_args={"server_settings": {"search_path": schema}},
+        # Named after the schema, so teardown can find the connections
+        # ``dispose`` does not close.
+        connect_args={"server_settings": {"search_path": schema, "application_name": schema}},
     )
     try:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
         yield backend, engine
     finally:
+        # ``dispose`` closes only the connections back in the pool. One still
+        # checked out (a request the test left waiting) can sit idle in a
+        # transaction with locks on the schema's tables, and the DROP below
+        # would wait on it for good: end those first, and let the DROP fail
+        # rather than wait if anything else holds a lock.
         await engine.dispose()
         async with admin.begin() as conn:
+            await conn.execute(
+                text(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                    "WHERE application_name = :name AND pid <> pg_backend_pid()"
+                ),
+                {"name": schema},
+            )
+        async with admin.begin() as conn:
+            await conn.execute(text("SET LOCAL lock_timeout = '10s'"))
             await conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
         await admin.dispose()
 
@@ -211,6 +227,7 @@ async def rig(database: tuple[str, AsyncEngine]) -> AsyncIterator[Rig]:
     _HeldEngine.started = 0
     _HeldEngine.release = asyncio.Event()
     service = _new_service()
+    already_running = asyncio.all_tasks()
     with (
         patch("fim_one.db.create_session", _cs),
         patch.object(rs, "_default_service", service),
@@ -222,7 +239,28 @@ async def rig(database: tuple[str, AsyncEngine]) -> AsyncIterator[Rig]:
     ):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
-            yield Rig(backend, client, factory, service, wf.id, key)
+            try:
+                yield Rig(backend, client, factory, service, wf.id, key)
+            finally:
+                await _settle(already_running)
+
+
+async def _settle(already_running: set[asyncio.Task[Any]]) -> None:
+    """Finish what the test left in flight, so it gives its sessions back.
+
+    A test that fails before it releases the held runs leaves its trigger
+    requests waiting on them. Each still holds its request's session in an
+    open transaction (the trigger key lookup has read the author's
+    ``is_active``), with locks on the tables the teardown drops.
+    """
+    _HeldEngine.release.set()
+    left = asyncio.all_tasks() - already_running - {asyncio.current_task()}
+    if not left:
+        return
+    _done, stuck = await asyncio.wait(left, timeout=10)
+    for task in stuck:
+        task.cancel()
+    await asyncio.gather(*left, return_exceptions=True)
 
 
 async def _until(condition: Any, timeout: float = 10.0) -> None:

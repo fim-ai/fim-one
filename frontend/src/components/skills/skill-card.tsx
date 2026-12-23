@@ -1,6 +1,9 @@
 "use client"
 
+import { useState } from "react"
 import { useTranslations } from "next-intl"
+import { BarChart3 } from "lucide-react"
+import { AssetUsageDialog } from "@/components/usage/asset-usage-dialog"
 import {
   BookOpen,
   Building2,
@@ -8,7 +11,9 @@ import {
   Copy,
   Globe,
   GlobeLock,
+  History,
   MoreHorizontal,
+  Upload,
   PackageMinus,
   Pencil,
   RotateCw,
@@ -45,6 +50,8 @@ interface SkillCardProps {
   onFork?: (id: string) => void
   onUninstall?: (id: string) => void
   onResubmit?: (id: string) => void
+  onVersions?: (skill: SkillResponse) => void
+  onUploadVersion?: (skill: SkillResponse) => void
 }
 
 export function SkillCard({
@@ -57,12 +64,16 @@ export function SkillCard({
   onFork,
   onUninstall,
   onResubmit,
+  onVersions,
+  onUploadVersion,
 }: SkillCardProps) {
   const t = useTranslations("skills")
   const to = useTranslations("organizations")
   const tc = useTranslations("common")
   const isPublished = skill.visibility !== "personal"
   const isOwner = !currentUserId || skill.user_id === currentUserId
+  const tu = useTranslations("assetUsage")
+  const [usageOpen, setUsageOpen] = useState(false)
   const isOrgResource = skill.visibility === "org" || skill.visibility === "global"
   const isActive = skill.is_active
   const source = skill.source
@@ -94,12 +105,28 @@ export function SkillCard({
                 <Pencil className="h-4 w-4" />
                 {tc("edit")}
               </DropdownMenuItem>
+              {onVersions && (
+                <DropdownMenuItem onClick={() => onVersions(skill)}>
+                  <History className="h-4 w-4" />
+                  {t("versions.button")}
+                </DropdownMenuItem>
+              )}
+              {onUploadVersion && (
+                <DropdownMenuItem onClick={() => onUploadVersion(skill)}>
+                  <Upload className="h-4 w-4" />
+                  {t("upload.newVersion")}
+                </DropdownMenuItem>
+              )}
               {onFork && (
                 <DropdownMenuItem onClick={() => onFork(skill.id)}>
                   <Copy className="h-4 w-4" />
                   {t("forkSkill")}
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem onClick={() => setUsageOpen(true)}>
+                <BarChart3 className="h-4 w-4" />
+                {tu("menuItem")}
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={() => isPublished ? onUnpublish(skill.id) : onPublish(skill.id)}>
                 {isPublished ? <GlobeLock className="h-4 w-4" /> : <Globe className="h-4 w-4" />}
                 {isPublished ? tc("unpublish") : tc("publish")}
@@ -231,6 +258,15 @@ export function SkillCard({
       <p className="flex-1 text-xs text-muted-foreground line-clamp-2">
         {skill.description || t("noDescription")}
       </p>
+      {isOwner && (
+        <AssetUsageDialog
+          open={usageOpen}
+          onOpenChange={setUsageOpen}
+          resourceType="skill"
+          resourceId={skill.id}
+          name={skill.name}
+        />
+      )}
     </div>
   )
 }

@@ -21,16 +21,23 @@ import bcrypt
 import jwt
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select, update as sa_update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.core.assembly.principal import AuthMethod
 from fim_one.core.audit.context import request_auth
-from fim_one.db import create_session, get_session
-
+from fim_one.db import get_session
+from fim_one.db.engine import end_read
 from fim_one.db.models.api_key import ApiKey
 from fim_one.db.models.user import User
+from fim_one.web import api_key_usage
 from fim_one.web.api_key_scopes import enforce_api_key_scopes, parse_scopes
+from fim_one.web.org_tokens import (
+    ORG_TOKEN_SCOPES,
+    authenticate_org_token,
+    enforce_org_token_routes,
+    is_org_token,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -186,14 +193,41 @@ def create_access_token(user_id: str, email: str, *, session_generation: int = 0
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
-def create_refresh_token(user_id: str, email: str, *, session_generation: int = 0) -> str:
+# How a sign-in through a provider an administrator configured (OIDC, CAS,
+# LDAP) is named: ``sso:<provider type>``. See ``web/api/sso.py``.
+PROVIDER_SIGN_IN_PREFIX = "sso:"
+
+
+def held_by_provider(method: str | None) -> bool:
+    """Whether a session started by *method* lasts only as long as one access token.
+
+    The provider is the only one who knows whether the person may still sign
+    in, and it is asked at sign-in only. Such a session is therefore not
+    renewed here: when its access token runs out the browser goes back
+    through the provider, which refuses a person it has deactivated. A
+    session started with a local password, an emailed code or a built-in
+    social sign-in is renewed as before.
+    """
+    return bool(method) and str(method).startswith(PROVIDER_SIGN_IN_PREFIX)
+
+
+def refresh_lifetime(method: str | None) -> timedelta:
+    """How long the refresh token of a session started by *method* is good for."""
+    if held_by_provider(method):
+        return timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    return timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
+
+
+def create_refresh_token(
+    user_id: str, email: str, *, method: str | None = None, session_generation: int = 0
+) -> str:
+    """A refresh token of a session started by *method* (see :func:`start_session`)."""
     now = datetime.now(UTC)
-    expires = now + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
     payload = {
         "sub": user_id,
         "email": email,
         "type": "refresh",
-        "exp": expires,
+        "exp": now + refresh_lifetime(method),
         "iat": now,
         "gen": session_generation,
         # jti 是必需的，不是装饰。exp 只精确到秒，同一秒内为同一用户签发的
@@ -202,18 +236,34 @@ def create_refresh_token(user_id: str, email: str, *, session_generation: int = 
         # user.refresh_token 存的哈希也一样，本该作废的旧 token 照样能用，
         # 被偷走的 refresh token 因此可以无限续期。
         "jti": secrets.token_urlsafe(8),
+        # How the session was started; a renewed token repeats it.
+        **({"method": method} if method else {}),
     }
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
-def issue_session_tokens(user: User) -> tuple[str, str]:
+def issue_session_tokens(user: User, *, method: str) -> tuple[str, str]:
     """Access and refresh tokens for the user's current session generation."""
     generation = int(user.session_generation or 0)
     email = user.email or ""
     return (
         create_access_token(user.id, email, session_generation=generation),
-        create_refresh_token(user.id, email, session_generation=generation),
+        create_refresh_token(user.id, email, method=method, session_generation=generation),
     )
+
+
+def start_session(user: User, *, method: str) -> tuple[str, str]:
+    """Issue the (access, refresh) pair of a session of *user* started by *method*.
+
+    Every place that signs someone in issues its tokens here (``/refresh``
+    stores the renewed one itself, conditionally), so that the rule in :func:`held_by_provider` cannot be
+    missed by a new one. The refresh token is stored on *user* by its
+    digest; the caller commits.
+    """
+    access, refresh = issue_session_tokens(user, method=method)
+    user.refresh_token = hash_refresh_token(refresh)
+    user.refresh_token_expires_at = datetime.now(UTC) + refresh_lifetime(method)
+    return access, refresh
 
 
 def invalidate_login_sessions(user: User, *, now: datetime | None = None) -> None:
@@ -478,31 +528,13 @@ async def _authenticate_api_key(
             detail="Account disabled",
         )
 
-    # Update usage stats in an INDEPENDENT, self-committing session.
-    #
-    # The request session (``db``) is yielded by ``get_session`` under an
-    # ``async with`` that only *closes* — i.e. rolls back uncommitted work — on
-    # exit; there is no request-end auto-commit. Issuing the increment on ``db``
-    # therefore only persists when the endpoint handler happens to commit for
-    # its own reasons. Every read-only API-key endpoint (dashboard, files,
-    # models, exports, …) never commits, so the counter was silently rolled
-    # back on each call. Committing on a separate session also decouples usage
-    # tracking from request success: a later failure in the handler must not
-    # roll back the "this key was used" fact. Best-effort — a stats write
-    # failure must never break authentication.
-    stats_session = create_session()
-    try:
-        await stats_session.execute(
-            sa_update(ApiKey)
-            .where(ApiKey.id == api_key.id)
-            .values(last_used_at=datetime.now(UTC), total_requests=ApiKey.total_requests + 1)
-        )
-        await stats_session.commit()
-    except Exception:  # noqa: BLE001 — usage stats are non-critical
-        await stats_session.rollback()
-        logger.warning("Failed to record API key usage stats", exc_info=True)
-    finally:
-        await stats_session.close()
+    # Usage stats are only counted in memory here; a background loop writes
+    # them (``api_key_usage``). Writing inline on a second session made every
+    # API-key request need two pooled connections at once, which stalls all of
+    # them once in-flight requests exceed the pool. Writing on ``db`` is not an
+    # option either: ``get_session`` only closes (rolls back) on exit, so
+    # read-only endpoints would lose the increment.
+    api_key_usage.record(api_key.id)
 
     # For the audit record of whatever this request goes on to do: the key
     # is named by its row id, never by its value.
@@ -510,6 +542,21 @@ async def _authenticate_api_key(
 
     # None = unrestricted key
     return user, parse_scopes(api_key.scopes)
+
+
+async def _authenticate_org_token_request(
+    request: Request, token: str, db: AsyncSession
+) -> User:
+    """An organization token (``web/org_tokens.py``): its routes only.
+
+    The route is checked before the token, so a request the token could
+    never make does not count against its limits.
+    """
+    enforce_org_token_routes(request)
+    user, session = await authenticate_org_token(token, db)
+    request.state.api_key_scopes = set(ORG_TOKEN_SCOPES)
+    request.state.org_token = session
+    return user
 
 
 # ---------------------------------------------------------------------------
@@ -522,7 +569,25 @@ async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(_bearer_scheme),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> User:
+    """Who is calling. The handler starts with no connection held.
+
+    Authentication reads on the request's session; its connection is given
+    back before the handler runs (:func:`fim_one.db.end_read`), so a handler
+    that opens a session of its own does not wait for a second connection
+    while holding this one.
+    """
+    user = await _authenticate_request(request, credentials, db)
+    await end_read(db)
+    return user
+
+
+async def _authenticate_request(
+    request: Request, credentials: HTTPAuthorizationCredentials, db: AsyncSession
+) -> User:
     token = credentials.credentials
+
+    if is_org_token(token):
+        return await _authenticate_org_token_request(request, token, db)
 
     # API key authentication (fim_-prefixed tokens)
     if token.startswith("fim_"):
@@ -538,6 +603,8 @@ async def get_current_user(
 
     # JWT authentication
     payload = decode_token(token)
+    if payload.get("type") == "embed":
+        return await _authenticate_embed_token(request, payload, db)
     # Token-type confinement: only genuine access tokens authenticate API
     # requests. Refresh tokens, SSE/bind tickets and the 2FA temp token are all
     # signed with the same key and carry a "sub", so without this check any of
@@ -579,6 +646,21 @@ async def get_current_user(
     return user
 
 
+async def _authenticate_embed_token(
+    request: Request, payload: dict[str, Any], db: AsyncSession
+) -> User:
+    """An embed token: the routes of the embedded chat only (``web/embed.py``)."""
+    from fim_one.web.embed import enforce_embed_routes, resolve_embed_token
+
+    user, session = await resolve_embed_token(db, payload)
+    enforce_embed_routes(request)
+    request.state.embed_session = session
+    # Not ``None`` (which reads as unrestricted): any scope check fails closed.
+    request.state.api_key_scopes = {"embed"}
+    request_auth.set((AuthMethod.EMBED.value, session.embed_key_id))
+    return user
+
+
 async def get_current_user_optional(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(  # noqa: B008
@@ -586,10 +668,30 @@ async def get_current_user_optional(
     ),
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> User | None:
+    """Who is calling, or ``None``; the connection is given back as in :func:`get_current_user`."""
+    user = await _authenticate_request_optional(request, credentials, db)
+    if user is not None:
+        await end_read(db)
+    return user
+
+
+async def _authenticate_request_optional(
+    request: Request, credentials: HTTPAuthorizationCredentials | None, db: AsyncSession
+) -> User | None:
     if credentials is None:
         return None
 
     token = credentials.credentials
+
+    if is_org_token(token):
+        enforce_org_token_routes(request)
+        try:
+            return await _authenticate_org_token_request(request, token, db)
+        except HTTPException as exc:
+            # Over its limits is not anonymous: the caller is told to wait.
+            if exc.status_code == status.HTTP_429_TOO_MANY_REQUESTS:
+                raise
+            return None
 
     # API key authentication (fim_-prefixed tokens)
     if token.startswith("fim_"):
@@ -655,7 +757,7 @@ async def get_user_org_ids(user_id: str, db: AsyncSession) -> list[str]:
 
 async def require_org_member(
     org_id: str, user: User, db: AsyncSession
-) -> "OrgMembership":
+) -> OrgMembership:
     """Return membership or raise 403."""
     from fim_one.db.models.organization import OrgMembership
 
@@ -674,12 +776,36 @@ async def require_org_member(
     return membership
 
 
-async def require_org_admin(
-    org_id: str, user: User, db: AsyncSession
-) -> "OrgMembership":
-    """Require admin or owner role. Returns membership or raises 403."""
+async def org_permissions_of(membership: OrgMembership, db: AsyncSession) -> frozenset[str]:
+    """The permission points *membership* holds (:mod:`fim_one.core.org_permissions`).
+
+    The owner holds the owner's points whatever else the row says. A custom
+    role replaces the built-in role, and only a role of the same
+    organization counts.
+    """
+    from fim_one.core.org_permissions import BUILTIN_ROLES, builtin_permissions
+    from fim_one.db.models.organization import OrgRole
+
+    if membership.role == "owner":
+        return BUILTIN_ROLES["owner"]
+    if membership.role_id:
+        role = await db.get(OrgRole, membership.role_id)
+        if role is None or role.org_id != membership.org_id:
+            return frozenset()
+        return frozenset(p for p in (role.permissions or []) if isinstance(p, str))
+    return builtin_permissions(membership.role)
+
+
+async def require_org_permission(
+    org_id: str, user: User, db: AsyncSession, permission: str
+) -> OrgMembership:
+    """Require the member to hold *permission*. Returns membership or raises 403.
+
+    The refusal reads as the organization-admin check that preceded
+    permission points did.
+    """
     membership = await require_org_member(org_id, user, db)
-    if membership.role not in ("admin", "owner"):
+    if permission not in await org_permissions_of(membership, db):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Organization admin access required",
@@ -687,16 +813,12 @@ async def require_org_admin(
     return membership
 
 
-async def user_is_org_admin(org_id: str, user: User, db: AsyncSession) -> bool:
-    """Non-raising probe: is *user* an admin/owner of *org_id*?
-
-    Unlike :func:`require_org_admin` (which raises 403 on failure), this returns
-    a bool for permission checks that fall back to a non-admin path.  Only the
-    authorization rejection (``HTTPException``) is swallowed — unexpected errors
-    (DB failures, bugs) propagate instead of being silently masked.
-    """
+async def user_has_org_permission(
+    org_id: str, user: User, db: AsyncSession, permission: str
+) -> bool:
+    """Non-raising :func:`require_org_permission`."""
     try:
-        await require_org_admin(org_id, user, db)
+        await require_org_permission(org_id, user, db, permission)
         return True
     except HTTPException:
         return False
@@ -704,7 +826,7 @@ async def user_is_org_admin(org_id: str, user: User, db: AsyncSession) -> bool:
 
 async def require_org_owner(
     org_id: str, user: User, db: AsyncSession
-) -> "OrgMembership":
+) -> OrgMembership:
     """Require owner role. Returns membership or raises 403."""
     membership = await require_org_member(org_id, user, db)
     if membership.role != "owner":

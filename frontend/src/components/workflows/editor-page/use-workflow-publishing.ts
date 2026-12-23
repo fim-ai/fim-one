@@ -38,13 +38,14 @@ export function useWorkflowPublishing(
     }).finally(() => setOrgsLoading(false))
   }, [tError])
 
-  const confirmPublish = useCallback(async () => {
+  const confirmPublish = useCallback(async (unitIds: string[] = []) => {
     if (!workflow || !publishOrgId) return
     setShowPublishDialog(false)
     try {
       const updated = await workflowApi.publish(workflow.id, {
         scope: "org",
         org_id: publishOrgId,
+        ...(unitIds.length > 0 ? { unit_ids: unitIds } : {}),
       })
       setWorkflow(updated)
       toast.success(t("workflowPublished"))

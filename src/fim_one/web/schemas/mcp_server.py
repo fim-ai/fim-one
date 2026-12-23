@@ -2,13 +2,27 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # The transports the MCP client can open.  Anything else could be stored but
 # never connected, and no personal credential would fit it.
 MCPTransport = Literal["stdio", "sse", "streamable_http"]
+# ``oauth2``: each user authorizes with their own account (HTTP transports only).
+MCPAuthType = Literal["none", "oauth2"]
+# One call may wait from 1 second to an hour.
+ToolTimeout = Annotated[int | None, Field(ge=1, le=3600)]
+_MAX_DISABLED_TOOLS = 500
+
+
+def _check_disabled_tools(names: list[str] | None) -> list[str] | None:
+    if names is None:
+        return None
+    cleaned = list(dict.fromkeys(n.strip() for n in names if n and n.strip()))
+    if len(cleaned) > _MAX_DISABLED_TOOLS or any(len(n) > 200 for n in cleaned):
+        raise ValueError("disabled_tools is too long")
+    return cleaned
 
 
 class MCPServerCreate(BaseModel):
@@ -26,6 +40,12 @@ class MCPServerCreate(BaseModel):
     # owner's server-level env/headers. Defaults to False — sharing the owner's
     # credentials is opt-in (the owner can always use them regardless).
     allow_fallback: bool = False
+    auth_type: MCPAuthType = "none"
+    # Client id / secret and endpoints; all optional for an MCP server (they
+    # are discovered). ``fim_one.core.oauth2.config``.
+    oauth_config: dict[str, Any] | None = None
+    disabled_tools: list[str] | None = None
+    tool_timeout_seconds: ToolTimeout = None
 
     @model_validator(mode="after")
     def validate_transport(self) -> MCPServerCreate:
@@ -33,7 +53,14 @@ class MCPServerCreate(BaseModel):
             raise ValueError("command is required for stdio transport")
         if self.transport in ("sse", "streamable_http") and not self.url:
             raise ValueError("url is required for sse/streamable_http transport")
+        if self.auth_type == "oauth2" and self.transport == "stdio":
+            raise ValueError("OAuth is available for SSE and Streamable HTTP servers only")
         return self
+
+    @field_validator("disabled_tools")
+    @classmethod
+    def _clean_disabled_tools(cls, names: list[str] | None) -> list[str] | None:
+        return _check_disabled_tools(names)
 
 
 class MCPServerUpdate(BaseModel):
@@ -48,6 +75,18 @@ class MCPServerUpdate(BaseModel):
     headers: dict[str, str] | None = None
     is_active: bool | None = None
     allow_fallback: bool | None = None
+    auth_type: MCPAuthType | None = None
+    oauth_config: dict[str, Any] | None = None
+    disabled_tools: list[str] | None = None
+    tool_timeout_seconds: ToolTimeout = None
+
+    # Cleaned where it is parsed, never assigned afterwards: an assignment
+    # would count the field as sent, and the update would write it (an
+    # unrelated edit used to clear the switched-off tools that way).
+    @field_validator("disabled_tools")
+    @classmethod
+    def _clean_disabled_tools(cls, names: list[str] | None) -> list[str] | None:
+        return _check_disabled_tools(names)
 
 
 class MCPServerResponse(BaseModel):
@@ -90,6 +129,15 @@ class MCPServerResponse(BaseModel):
     reviewed_at: str | None = None
     review_note: str | None = None
     source: str | None = None
+    auth_type: str = "none"
+    # The owner only: the client and endpoints, never the client secret.
+    oauth_config: dict[str, Any] | None = None
+    # Whether the caller holds an OAuth token for this server.
+    my_oauth_authorized: bool = False
+    disabled_tools: list[str] = []
+    tool_timeout_seconds: int | None = None
+    # Connection attempts in a row that failed (0 once one works).
+    connect_failures: int = 0
     created_at: str
     updated_at: str | None
 
@@ -111,3 +159,16 @@ class MCPMyCredentialStatus(BaseModel):
 class MCPMyCredentialUpsert(BaseModel):
     env: dict[str, str] | None = None
     headers: dict[str, str] | None = None
+
+
+class MCPToolInfo(BaseModel):
+    name: str
+    description: str = ""
+    enabled: bool = True
+
+
+class MCPRegistryImportRequest(BaseModel):
+    """An MCP server list to import: the registry's ``server.json``, a registry
+    listing (``{"servers": [...]}``) or an ``{"mcpServers": {...}}`` file."""
+
+    document: dict[str, Any] | list[Any]

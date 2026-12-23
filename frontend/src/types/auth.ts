@@ -1,5 +1,9 @@
+import type { Locale } from "@/i18n/locales"
+
 export interface OAuthBindingInfo {
   provider: string
+  /** The provider's display name; `provider` is the id of a configured one. */
+  name?: string | null
   email?: string | null
   display_name?: string | null
   bound_at: string
@@ -12,7 +16,7 @@ export interface UserInfo {
   avatar: string | null
   is_admin: boolean
   system_instructions?: string | null
-  preferred_language?: "auto" | "en" | "zh" | "ja" | "ko" | "de" | "fr"
+  preferred_language?: "auto" | Locale
   timezone?: string | null
   oauth_provider?: string | null
   email?: string | null
@@ -29,7 +33,8 @@ export interface UserInfo {
 export interface SecurityNoticeItem {
   kind: string
   count: number
-  items: { id: string; name: string; role?: string }[]
+  /** `type` and `org_name` are set for shared items and subscriptions. */
+  items: { id: string; name: string; role?: string; type?: string; org_name?: string | null }[]
 }
 
 /**
@@ -42,10 +47,17 @@ export interface SecurityNotice {
     password_removed?: boolean
     second_factor_removed?: boolean
     providers_unlinked?: string[]
+    organizations_left?: { id: string; name: string }[]
     api_keys?: { id: string; name: string }[]
   }
   items: SecurityNoticeItem[]
   restorable: ("system_instructions" | "default_agent")[]
+  /** `type:id` of the shared items that can be shared again from the notice. */
+  restorable_shared?: string[]
+  /** `type:id` of the subscriptions that can be taken out again from the notice. */
+  restorable_subscriptions?: string[]
+  /** `kind:id` of the items that are switched on again (read when the notice is loaded). */
+  turned_back_on?: string[]
 }
 
 export interface ChangePasswordRequest {

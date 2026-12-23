@@ -86,32 +86,32 @@ description: "FIM One에 대한 자주 묻는 질문 — 설정, 기능, 라이�
 
     | 리소스 | 요구 사항 |
     |----------|-------------|
-    | **Python** | 3.11+ |
+    | **Python** | 3.11.5+ |
     | **RAM** | 최소 2GB |
-    | **디스크** | 1GB의 여유 공간(업로드된 문서와 벡터 저장소를 위한 추가 공간 필요) |
+    | **디스크** | 1GB의 여유 공간 (업로드된 문서와 벡터 스토리지에 필요한 공간 별도) |
     | **Node.js** | 18+ (로컬 개발용) |
 
-    **프로덕션 권장 사항:**
+    **프로덕션 권장 사양:**
 
     | 리소스 | 권장 사항 |
     |----------|----------------|
-    | **RAM** | 4GB 이상(특히 임베딩 모델을 로컬에서 실행하는 경우) |
+    | **RAM** | 4GB+ (특히 임베딩 모델을 로컬에서 실행하는 경우) |
     | **CPU** | 2코어 이상 |
-    | **데이터베이스** | 다중 워커 배포에는 PostgreSQL |
+    | **데이터베이스** | 멀티 워커 배포에는 PostgreSQL |
 
     **Docker 대안:** Docker 20+ 및 Docker Compose v2. 로컬에 Python이나 Node.js를 설치할 필요가 없습니다. 모든 항목이 컨테이너 내부에서 빌드됩니다.
   </Accordion>
 
   <Accordion title="FIM One은 ARM / Apple Silicon에서 작동하나요?">
-    예. Apple Silicon(M1/M2/M3/M4) Mac을 포함한 ARM 아키텍처에서 Docker와 로컬 개발 모두 작동합니다. Docker 이미지는 `linux/arm64`용으로 네이티브 빌드되며, 모든 Python 및 Node.js 종속성에는 ARM 호환 휠 또는 대체 구현이 제공됩니다.
+    예. Apple Silicon(M1/M2/M3/M4) Mac을 포함한 ARM 아키텍처에서 Docker와 로컬 개발을 모두 사용할 수 있습니다. Docker 이미지는 `linux/arm64`용으로 네이티브 빌드되며, 모든 Python 및 Node.js 종속 항목에는 ARM 호환 휠 또는 대체 구현이 제공됩니다.
   </Accordion>
 
-  <Accordion title="지원되는 데이터베이스는 무엇인가요?">
+  <Accordion title="어떤 데이터베이스를 지원하나요?">
     FIM One은 두 가지 방식으로 데이터베이스를 사용합니다.
 
     **1. 내부 데이터베이스(FIM One 자체 데이터):**
-    - **SQLite** — 별도 설정이 필요 없는 기본값으로, 개발 및 단일 워커 배포에 적합합니다.
-    - **PostgreSQL** — 프로덕션에 권장되며, 다중 워커 설정(`WORKERS > 1`)에 필요합니다.
+    - **SQLite** — 별도의 구성 없이 사용할 수 있는 기본 데이터베이스로, 개발 및 단일 워커 배포에 적합합니다.
+    - **PostgreSQL** — 프로덕션에 권장되며 멀티 워커 설정(`WORKERS > 1`)에 필요합니다.
 
     **2. 커넥터 대상(연결하는 시스템):**
 
@@ -123,72 +123,72 @@ description: "FIM One에 대한 자주 묻는 질문 — 설정, 기능, 라이�
     | MySQL | 지원됨 |
     | DM (Dameng) | 지원됨 |
     | KingbaseES | 지원됨 |
-    | Highgo | 지원됨 |
+    | HighGo | 지원됨 |
 
-    데이터베이스 커넥터는 `list_tables`, `discover`, `query` 작업을 포함하는 하나의 `database` 도구를 통해 에이전트에 제공됩니다(`DATABASE_TOOL_MODE=legacy`로 설정하면 커넥터당 3개의 도구가 복원됩니다). 스키마 검사와 AI 기반 주석 기능이 포함되며, 쿼리는 기본적으로 읽기 전용입니다. 데이터베이스 커넥터는 소유자에게만 비공개로 제공되며 공유할 수 없습니다.
+    데이터베이스 커넥터는 `list_tables`, `discover`, `query` 작업을 제공하는 하나의 `database` 도구를 통해 에이전트에 노출됩니다(`DATABASE_TOOL_MODE=legacy`로 설정하면 커넥터별로 3개의 도구가 복원됩니다). 스키마 introspection 및 AI 기반 주석 기능이 포함되며, 쿼리는 기본적으로 읽기 전용입니다. 데이터베이스 커넥터는 소유자에게만 비공개로 제공되며 공유할 수 없습니다.
   </Accordion>
 
   <Accordion title="여러 사용자가 동일한 인스턴스를 공유할 수 있나요?">
-    예. FIM One은 처음부터 멀티테넌트 배포를 지원하도록 설계되었습니다.
+    예. FIM One은 처음부터 멀티 테넌트 배포를 지원하도록 설계되었습니다.
 
     - **JWT 인증** — 토큰 기반 인증과 사용자별 세션 격리를 제공합니다.
-    - **조직 격리** — 리소스(에이전트, 커넥터, MCP 서버)는 조직 범위로 관리됩니다. 지식 베이스는 소유자에게만 비공개로 유지되며 직접 공유되지 않습니다.
-    - **역할 기반 액세스** — 적절한 권한 경계를 갖춘 관리자 및 사용자 역할을 제공합니다.
+    - **조직 격리** — 리소스(에이전트, 커넥터, MCP 서버)는 조직 범위로 제한됩니다. 지식 베이스는 소유자에게만 비공개로 유지되며 직접 공유되지 않습니다.
+    - **역할 기반 액세스** — 적절한 권한 경계를 적용한 관리자 및 사용자 역할을 제공합니다.
     - **리소스 소유권** — 대화와 구성은 사용자별로 격리됩니다.
 
-    다중 사용자 프로덕션 배포에서는 내부 데이터베이스로 PostgreSQL을 사용하고, 예상 동시성에 맞게 `WORKERS`를 설정하세요.
+    여러 사용자가 이용하는 프로덕션 배포에서는 내부 데이터베이스로 PostgreSQL을 사용하고, 예상 동시성에 맞게 `WORKERS`를 설정하세요.
   </Accordion>
 </AccordionGroup>
 
 ## 기능
 
 <AccordionGroup>
-  <Accordion title="ReAct와 DAG 모드의 차이점은 무엇인가요?">
+  <Accordion title="ReAct 모드와 DAG 모드의 차이점은 무엇인가요?">
     FIM One은 서로 다른 작업 유형에 적합한 두 가지 실행 엔진을 제공합니다.
 
     | | ReAct (Standard) | DAG (Planner) |
     |---|---|---|
     | **작동 방식** | 단일 추론 루프: 추론하고, 실행하고, 관찰하는 과정을 반복 | LLM이 목표를 종속성 그래프로 분해하고, 독립적인 단계를 병렬로 실행 |
-    | **적합한 작업** | 집중형 쿼리, 단일 시스템 조회, 대화형 작업 | 다단계 작업, 시스템 간 오케스트레이션, 병렬 데이터 수집 |
-    | **동시성** | 순차적(한 번에 하나의 도구) | 동시 실행(독립적인 단계가 asyncio를 통해 동시에 실행됨) |
-    | **재계획** | 해당 없음 | 목표를 달성하지 못한 경우 총 최대 3라운드(최초 계획 및 자동 재계획 2회) |
+    | **적합한 작업** | 집중적인 질의, 단일 시스템 조회, 대화형 작업 | 여러 단계의 작업, 시스템 간 오케스트레이션, 병렬 데이터 수집 |
+    | **동시성** | 순차 실행 (한 번에 하나의 도구) | 동시 실행 (독립적인 단계가 asyncio를 통해 동시에 실행됨) |
+    | **재계획** | 해당 없음 | 목표를 달성하지 못한 경우 총 최대 3라운드 (첫 번째 계획과 자동 재계획 2회) |
 
-    채팅과 새 에이전트는 **Standard** (ReAct) 모드로 시작합니다. **Auto 모드**는 빠른 LLM 분류기를 사용해 수신되는 각 쿼리를 분석하고 최적의 엔진으로 자동 라우팅합니다. 채팅 UI의 세 가지 토글(Auto / Standard / Planner)을 통해 모드를 선택할 수 있습니다.
+    채팅과 새 에이전트는 **Standard** (ReAct) 모드로 시작합니다. **Auto mode**는 빠른 LLM 분류기를 사용해 들어오는 각 질의를 분석하고 최적의 엔진으로 자동 라우팅합니다. 채팅 UI의 3방향 토글(Auto / Standard / Planner)에서 모드를 선택할 수 있습니다.
 
     자세한 내용은 [실행 모드](/concepts/execution-modes)를 참조하세요.
   </Accordion>
 
   <Accordion title="새 커넥터를 추가하려면 어떻게 해야 하나요?">
-    FIM One에서는 Python 코드 없이 세 가지 방법으로 커넥터를 만들 수 있습니다.
+    FIM One에서는 Python 코드를 작성하지 않고도 세 가지 방법으로 커넥터를 만들 수 있습니다.
 
     **1. OpenAPI 사양 가져오기** — YAML, JSON 또는 OpenAPI 사양을 가리키는 URL을 업로드합니다. FIM One이 사양을 분석하고 모든 작업이 포함된 커넥터를 자동으로 생성합니다.
 
-    **2. AI 채팅 빌더** — 연결하려는 API를 자연어로 설명합니다. AI가 대화 중 설정, 작업, 테스트 및 에이전트 연결을 위한 10개의 전문 빌더 도구를 사용해 커넥터 구성을 생성하고 반복적으로 개선합니다.
+    **2. AI 채팅 빌더** — 연결하려는 API를 자연어로 설명합니다. AI가 대화 중에 설정, 작업, 테스트, 에이전트 연결을 위한 10개의 전문 빌더 도구를 사용해 커넥터 구성을 생성하고 반복적으로 개선합니다.
 
-    **3. MCP 프로토콜** — 모든 MCP(Model Context Protocol) 서버에 직접 연결합니다. 서드파티 MCP 생태계를 별도의 설정 없이 사용할 수 있습니다.
+    **3. MCP 프로토콜** — 모든 MCP (Model Context Protocol) 서버에 직접 연결합니다. 서드파티 MCP 생태계를 별도의 설정 없이 사용할 수 있습니다.
 
-    데이터베이스 커넥터의 경우 연결 세부 정보(호스트, 포트, 자격 증명)를 구성하면 FIM One이 스키마 검사 및 쿼리 도구를 자동으로 생성합니다.
+    데이터베이스 커넥터의 경우 연결 세부 정보(host, port, 자격 증명)를 구성하면 FIM One이 스키마 검사 및 쿼리 도구를 자동으로 생성합니다.
 
     단계별 지침은 [AI Builder](/concepts/ai-builder) 문서와 [확장 가이드](/extension-guide)를 참조하세요.
   </Accordion>
 
-  <Accordion title="기존 시스템에 FIM One을 임베드할 수 있나요?">
-    API를 통해 가능합니다. FIM One의 **Copilot 모드**는 호스트 시스템의 UI 내부에 에이전트를 배치하는 것을 의미합니다.
+  <Accordion title="FIM One을 기존 시스템에 삽입할 수 있나요?">
+    가능합니다. FIM One의 **Copilot mode**는 호스트 시스템의 UI 안에 에이전트를 배치하는 기능입니다.
 
-    - **API** — 자체 페이지나 위젯에서 FastAPI 백엔드(`POST /api/react`, `/api/dag`, `/api/auto`, SSE를 통한 스트리밍)를 호출합니다. 현재 사용할 수 있는 방식입니다.
-    - **iframe / Widget** — 바로 삽입할 수 있는 임베드 스니펫은 계획되어 있지만 아직 제공되지 않았습니다.
+    - **iframe / Widget** — 조직 관리자가 조직의 공유 에이전트와 이를 표시할 수 있도록 허용된 사이트를 위한 임베드 키(Settings → Organizations → Embed Keys)를 생성합니다. 호스트 페이지는 `/embed/fim-embed-v1.js`를 로드하고, 호스트의 백엔드는 로그인한 각 사용자를 위한 단기 토큰으로 키 시크릿을 교환합니다(`POST /api/embed/token`). 임베드된 채팅은 각 비즈니스 레코드별로 대화를 유지하며 각 메시지와 함께 현재 페이지의 세부 정보를 받습니다. 호스트 사용자의 계정을 생성하려면 플랫폼 관리자의 승인이 필요합니다. 이 승인은 키가 승인된 당시의 에이전트 및 허용된 오리진에 적용되며, 이후 해당 에이전트의 자체 구성이 변경된 내용에는 적용되지 않습니다. 키의 에이전트 또는 오리진을 변경하면 키가 철회됩니다. 요금제에 따라 액세스를 판매하는 인스턴스(`paid_only`)에서는 임베드 키가 계정을 생성하지 않습니다. 먼저 계정을 생성하고 요금제를 할당하세요.
+    - **API** — 자체 페이지 또는 위젯에서 FastAPI 백엔드(`POST /api/react`, `/api/dag`, `/api/auto`, SSE를 통한 스트리밍)를 호출합니다.
 
-    Copilot 모드에서 AI는 사용자에게 익숙한 인터페이스 안에서 사용자와 함께 작업하며, 애플리케이션을 전환하지 않고 데이터를 조회하고 보고서를 생성하며 작업을 오케스트레이션합니다.
+    Copilot mode에서 AI는 사용자에게 익숙한 인터페이스 안에서 함께 작동하여 데이터를 조회하고, 보고서를 생성하며, 사용자가 애플리케이션을 전환하지 않고도 작업을 오케스트레이션할 수 있도록 합니다.
 
-    Standalone, Copilot 및 Hub 제공 모드에 대한 자세한 내용은 [실행 모드](/concepts/execution-modes)를, 스트리밍 엔드포인트에 대한 자세한 내용은 [API 개요](/api/overview)를 참조하세요.
+    Standalone, Copilot, Hub 제공 모드에 대한 내용은 [실행 모드](/concepts/execution-modes)를, 스트리밍 엔드포인트에 대한 내용은 [API 개요](/api/overview)를 참조하세요.
   </Accordion>
 
   <Accordion title="번역 시스템은 어떻게 작동하나요?">
-    FIM One은 완전 자동화된 번역 파이프라인을 통해 6개 언어(영어, 중국어, 일본어, 한국어, 독일어, 프랑스어)를 지원합니다.
+    FIM One은 완전 자동화된 번역 파이프라인을 통해 7개 언어(영어, 중국어 간체 및 번체, 일본어, 한국어, 독일어, 프랑스어)를 지원합니다.
 
-    1. **영어 소스 파일만 편집** — `frontend/messages/en/*.json`의 UI 문자열, `docs/*.mdx`(루트 수준)의 문서 및 `README.md`를 편집합니다.
-    2. **커밋 시 자동 번역** — pre-commit 훅이 영어 파일의 변경 사항을 감지하고 프로젝트의 Fast LLM을 통해 번역합니다. 번역은 증분 방식으로 처리되며, 새로 추가되거나 수정 또는 삭제된 콘텐츠만 처리됩니다.
-    3. **번역된 파일을 수동으로 편집하지 않기** — `messages/zh/`, `messages/ja/`, `docs/zh/`, `docs/ja/` 등의 파일은 모두 자동 생성되며 덮어쓰기됩니다.
+    1. **영어 소스 파일만 편집** — `frontend/messages/en/*.json`의 UI 문자열, 루트 수준 `docs/*.mdx`의 문서, `README.md`만 편집합니다.
+    2. **커밋 시 자동 번역** — pre-commit 훅이 영어 파일의 변경 사항을 감지하고 프로젝트의 Fast LLM을 통해 번역합니다. 번역은 증분 방식으로 처리되며 새로 추가되거나 수정 또는 삭제된 콘텐츠만 처리됩니다.
+    3. **번역된 파일을 수동으로 편집하지 않음** — `messages/zh/`, `messages/ja/`, `docs/zh/`, `docs/ja/` 등의 파일은 모두 자동으로 생성되며 덮어쓰여집니다.
 
     클론한 후 번역 훅을 설정하려면 다음을 실행하세요.
     ```bash
@@ -206,34 +206,34 @@ description: "FIM One에 대한 자주 묻는 질문 — 설정, 기능, 라이�
 
 <AccordionGroup>
   <Accordion title="FIM One에 어떻게 기여할 수 있나요?">
-    FIM One은 코드, 문서, 번역, 버그 보고, 기능 아이디어 등 모든 종류의 기여를 환영합니다.
+    FIM One은 코드, 문서, 번역, 버그 보고서, 기능 아이디어 등 모든 형태의 기여를 환영합니다.
 
     **시작하기:**
-    1. [기여 가이드](https://github.com/fim-ai/fim-one/blob/master/CONTRIBUTING.md)를 읽고 설정 지침, 코딩 규칙, PR 프로세스를 확인하세요.
-    2. [Good First Issues](https://github.com/fim-ai/fim-one/labels/good%20first%20issue)를 탐색하여 초보자에게 적합한 선별된 작업을 찾으세요.
-    3. [Open Issues](https://github.com/fim-ai/fim-one/issues)에서 버그 및 기능 요청을 확인하세요.
+    1. 설정 방법, 코딩 규칙, PR 프로세스는 [기여 가이드](https://github.com/fim-ai/fim-one/blob/master/CONTRIBUTING.md)를 읽어 보세요.
+    2. 초보자에게 적합하도록 선별된 작업은 [Good First Issues](https://github.com/fim-ai/fim-one/labels/good%20first%20issue)에서 확인하세요.
+    3. 버그 및 기능 요청은 [Open Issues](https://github.com/fim-ai/fim-one/issues)에서 확인하세요.
 
-    **Pioneer Program:** PR이 병합된 첫 100명의 기여자는 **Founding Contributors**로 인정받으며, 영구 크레딧, 프로필 배지, 우선 이슈 지원을 받습니다.
+    **개척자 프로그램:** PR이 병합된 최초의 기여자 100명은 영구 크레딧, 프로필 배지, 이슈 우선 지원을 제공하는 **창립 기여자**로 인정됩니다.
   </Accordion>
 
   <Accordion title="기술 스택은 무엇인가요?">
     | 계층 | 기술 |
     |-------|-----------|
-    | **백엔드** | Python 3.11+, FastAPI, SQLAlchemy, Alembic, asyncio |
+    | **백엔드** | Python 3.11.5+, FastAPI, SQLAlchemy, Alembic, asyncio |
     | **프론트엔드** | Next.js, React, TypeScript, Tailwind CSS, shadcn/ui |
-    | **LLM 통합** | OpenAI-compatible API (provider-agnostic) |
-    | **벡터 검색** | LanceDB + Jina embeddings |
-    | **데이터베이스** | SQLite (dev) / PostgreSQL (production) |
-    | **패키지 관리자** | uv (Python), pnpm (Node.js) |
-    | **배포** | Docker Compose, single-process script |
+    | **LLM 통합** | OpenAI 호환 API(제공업체에 종속되지 않음) |
+    | **벡터 검색** | LanceDB + Jina 임베딩 |
+    | **데이터베이스** | SQLite(개발) / PostgreSQL(프로덕션) |
+    | **패키지 관리자** | uv(Python), pnpm(Node.js) |
+    | **배포** | Docker Compose, 단일 프로세스 스크립트 |
 
-    코드베이스는 async-first, protocol-first 아키텍처를 따르며 벤더 종속성이 없습니다.
+    코드베이스는 특정 벤더에 종속되지 않는 비동기 우선, 프로토콜 우선 아키텍처를 따릅니다.
   </Accordion>
 
-  <Accordion title="도움을 받을 수 있는 곳은 어디인가요?">
-    - **문서** — 여기입니다. [가이드](/quickstart), [개념](/architecture/system-overview), [설정](/configuration/environment-variables) 섹션을 탐색하세요.
-    - **Discord** — [FIM One Discord](https://discord.gg/z64czxdC7z)에 참여하여 실시간 도움과 커뮤니티 토론을 나누세요.
-    - **GitHub Issues** — [GitHub](https://github.com/fim-ai/fim-one/issues)에서 버그 보고 및 기능 요청을 제출하세요.
-    - **X** — [@FIM_Labs](https://x.com/FIM_Labs)을 팔로우하여 업데이트 및 공지사항을 받으세요.
+  <Accordion title="어디에서 도움을 받을 수 있나요?">
+    - **문서** — 지금 보고 계신 문서입니다. [가이드](/quickstart), [개념](/architecture/system-overview), [구성](/configuration/environment-variables) 섹션을 살펴보세요.
+    - **Discord** — 실시간 지원과 커뮤니티 토론을 위해 [FIM One Discord](https://discord.gg/z64czxdC7z)에 참여하세요.
+    - **GitHub Issues** — [GitHub](https://github.com/fim-ai/fim-one/issues)에서 버그 보고서와 기능 요청을 등록하세요.
+    - **X** — 업데이트 및 공지 사항을 확인하려면 [@FIM_Labs](https://x.com/FIM_Labs)를 팔로우하세요.
   </Accordion>
 </AccordionGroup>

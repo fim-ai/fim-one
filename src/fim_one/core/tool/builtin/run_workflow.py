@@ -14,6 +14,7 @@ is the author.  Re-entrancy and deep nesting are refused so that an
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import json
 from typing import Any
@@ -137,13 +138,20 @@ class RunWorkflowTool(BaseTool):
             # are refused: an agent turn cannot wait for them.
             token = _active_workflows.set(active | {wf.id})
             try:
-                outcome = await get_run_service().run_to_completion(
+                started = await get_run_service().start_run(
                     wf,
                     caller_id=self._user_id,
                     inputs=inputs,
                     mode=RunMode.TOOL,
                     depth=len(active) + 1,
                 )
+                try:
+                    outcome = await started.wait()
+                except asyncio.CancelledError:
+                    # The turn or run that called it was stopped, or gave up
+                    # on it: nobody waits for the result any more.
+                    started.cancel()
+                    raise
             except RunRefusedError as exc:
                 return _refusal_message(name, exc)
             finally:

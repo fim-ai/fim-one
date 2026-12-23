@@ -75,23 +75,24 @@ print(response.json())
 - Schlüssel dauerhaft löschen
 - Nutzungsmuster verfolgen
 
-### Scopes
+### Bereiche
 
-Scopes beschränken, worauf ein API-Schlüssel zugreifen kann. Wenn keine Scopes festgelegt sind, hat der Schlüssel vollständigen Zugriff.
+Bereiche schränken ein, worauf ein API-Schlüssel zugreifen kann. Wenn keine Bereiche festgelegt sind, hat der Schlüssel vollständigen Zugriff.
 
-Ein Schlüssel mit Scopes kann nur die Endpunkte aufrufen, die seine Scopes erlauben. Alle anderen Endpunkte antworten mit `403`, einschließlich der API-Schlüsselverwaltung unter `/api/me/api-keys`, die einen Schlüssel ohne Scopes oder eine angemeldete Sitzung benötigt. Ein Schlüssel kann niemals einen Schlüssel mit umfassenderen Scopes als seinen eigenen erstellen.
+Ein Schlüssel mit Bereichen kann nur die Endpoints aufrufen, die durch seine Bereiche erlaubt sind. Jeder andere Endpoint antwortet mit `403`, einschließlich der API-Schlüsselverwaltung unter `/api/me/api-keys`, für die ein Schlüssel ohne Bereiche oder eine angemeldete Sitzung erforderlich ist. Ein Schlüssel kann niemals einen Schlüssel mit umfassenderen Bereichen als den eigenen erstellen.
 
-Verfügbare Scopes:
+Verfügbare Bereiche:
 
-| Scope | Erlaubt |
+| Bereich | Erlaubt |
 |-------|--------|
-| `chat` | POST /api/react, POST /api/dag, POST /api/auto, POST /api/chat/ticket, POST /api/chat/inject, POST /api/chat/inject/recall, POST /api/chat/resume, und GET/POST /api/conversations, GET/PATCH/DELETE /api/conversations/`{id}` |
+| `chat` | POST /api/react, POST /api/dag, POST /api/auto, POST /api/chat/ticket, POST /api/chat/inject, POST /api/chat/inject/recall, POST /api/chat/resume, POST /api/chat/stop sowie GET/POST /api/conversations, GET/PATCH/DELETE /api/conversations/`{id}`, GET /api/conversations/`{id}`/events, GET /api/conversations/`{id}`/active-turn |
 | `agents` | GET /api/agents, GET /api/agents/`{id}` |
+| `agents:invoke` | Die veröffentlichte API (POST /api/v1/agents/`{id}`/invoke, /invoke/stream, /invoke/async; entsprechend für /api/v1/workflows/`{id}`; GET /api/v1/runs/`{run_id}`, POST /api/v1/runs/`{run_id}`/cancel) und der MCP-Endpoint /api/mcp |
 | `kb` | GET /api/knowledge-bases, POST /api/knowledge-bases/`{id}`/retrieve |
 | `connectors` | Alles unter /api/connectors |
-| `admin` | Alles unter /api/admin (der Eigentümer des Schlüssels muss ein Administrator sein) |
+| `admin` | Alles unter /api/admin (der Besitzer des Schlüssels muss Administrator sein) |
 
-Erstellen Sie einen Schlüssel mit Scopes:
+Erstelle einen Schlüssel mit Bereichen:
 
 ```bash
 curl -X POST https://your-domain.com/api/me/api-keys \
@@ -107,8 +108,8 @@ curl -X POST https://your-domain.com/api/me/api-keys \
 
 JWT-Tokens sind kurzlebig und werden bei der Anmeldung ausgestellt. Sie werden verwendet für:
 
-- **SSE-Streaming-Endpunkte**: Übergeben Sie die Tokens im Request-Body für `/api/react`, `/api/dag` und `/api/auto`
-- **Portal-Sitzung**: Frontend-Authentifizierung
+- **SSE-Streaming-Endpunkte**: Übergeben Sie die Tokens im Anforderungstext für `/api/react`, `/api/dag` und `/api/auto` oder im Header `Authorization: Bearer`, wenn der Textkörper keine Daten enthält
+- **Portalsitzung**: Authentifizierung des Frontends
 
 ### JWT-Token abrufen
 
@@ -135,6 +136,10 @@ Antwort:
 }
 ```
 
+### Stream-Tickets
+
+`POST /api/chat/ticket` tauscht Ihre Zugangsdaten gegen ein Ticket ein, das 60 Sekunden gültig ist. Ein Ticket wird im Feld `token` von `/api/react`, `/api/dag` und `/api/auto` akzeptiert und nirgendwo sonst: Jeder andere Endpunkt antwortet mit `401`. Ein mit einem API-Schlüssel angefordertes Ticket verhält sich wie dieser Schlüssel. Es übernimmt die Berechtigungsbereiche des Schlüssels und funktioniert nicht mehr, sobald der Schlüssel deaktiviert, gelöscht oder abgelaufen ist.
+
 ### Zwei-Faktor-Authentifizierung
 
 Wenn für das Konto die Zwei-Faktor-Authentifizierung aktiviert ist, gibt die Anmeldung keine Token zurück. `POST /api/auth/login` und `POST /api/auth/login-with-code` antworten stattdessen mit einem kurzlebigen temporären Token:
@@ -146,7 +151,7 @@ Wenn für das Konto die Zwei-Faktor-Authentifizierung aktiviert ist, gibt die An
 }
 ```
 
-Senden Sie es zusammen mit dem TOTP-Code (oder einem Sicherungscode), um die Anmeldung abzuschließen. Die Antwort enthält dieselben Token-Daten wie bei einer normalen Anmeldung:
+Senden Sie ihn zusammen mit dem TOTP-Code (oder einem Backup-Code), um die Anmeldung abzuschließen. Die Antwort enthält dieselben Token-Daten wie eine normale Anmeldung:
 
 ```bash
 curl -X POST https://your-domain.com/api/auth/login/verify-2fa \
@@ -157,11 +162,11 @@ curl -X POST https://your-domain.com/api/auth/login/verify-2fa \
   }'
 ```
 
-Das temporäre Token ist 5 Minuten lang gültig. Die Anmeldung über einen OAuth-Anbieter (GitHub, Google, Discord, Feishu) endet ebenfalls an diesem Schritt: Der Callback übergibt dem Browser eine 2FA-Herausforderung anstelle von Token. Nach 5 falschen Codes innerhalb von 15 Minuten für dasselbe Konto antwortet der Endpunkt mit `429` und `error_code` `2fa_too_many_attempts`; der Beginn einer neuen Anmeldung setzt den Zähler nicht zurück.
+Der temporäre Token ist 5 Minuten lang gültig. Die Anmeldung über einen OAuth-Anbieter (GitHub, Google, Discord, Feishu) endet an derselben Stelle: Der Callback übergibt dem Browser eine 2FA-Herausforderung anstelle von Token. Nach 5 falschen Codes innerhalb von 15 Minuten für dasselbe Konto antwortet der Endpunkt mit `429` und `error_code` `2fa_too_many_attempts`; der Beginn einer neuen Anmeldung setzt den Zähler nicht zurück.
 
 ### JWT für Streaming verwenden
 
-Bei SSE-Endpunkten muss das Token im Anfrage-Body enthalten sein. Das Feld akzeptiert ein JWT-Zugriffstoken oder einen API-Schlüssel (ein bereichsbezogener Schlüssel benötigt den Bereich `chat`):
+Fügen Sie bei SSE-Endpunkten das Token in den Request-Body ein (ein `Authorization: Bearer`-Header wird verwendet, wenn der Body kein Token enthält). Das Feld akzeptiert ein JWT-Zugriffstoken oder einen API-Schlüssel (ein Schlüssel mit Scope benötigt den `chat`-Scope):
 
 ```bash
 curl -X POST https://your-domain.com/api/react \
@@ -260,7 +265,7 @@ Pro-Schlüssel-Ratenlimits sind für eine zukünftige Version geplant. Derzeit g
 
 ## Fehlerbehebung
 
-Jede Fehlerantwort hat die Form `{"detail", "error_code", "error_args"}`. Fehler, die bei der Prüfung des `Authorization`-Headers ausgelöst werden, enthalten `error_code: null`; unterscheiden Sie sie anhand des Statuscodes und von `detail`.
+Jede Fehlerantwort hat die Form `{"detail", "error_code", "error_args"}`. Fehler, die bei der Überprüfung des `Authorization`-Headers ausgelöst werden, enthalten `error_code: null`; unterscheiden Sie sie anhand des Statuscodes und von `detail`.
 
 ### Fehler aufgrund eines ungültigen Tokens
 
@@ -293,9 +298,9 @@ Jede Fehlerantwort hat die Form `{"detail", "error_code", "error_args"}`. Fehler
 - Token fehlt im Request-Body (SSE-Endpunkte geben den obigen Body zurück)
 - Kein `Authorization`-Header angegeben (andere Endpunkte antworten mit `Not authenticated` und `error_code: null`)
 
-**Lösung**: Einen gültigen Token in jeder Anfrage mitsenden
+**Lösung**: Fügen Sie jeder Anfrage ein gültiges Token hinzu
 
-### Fehler: Zugriff verweigert
+### Verweigerter Fehler
 
 ```json
 {
@@ -306,15 +311,15 @@ Jede Fehlerantwort hat die Form `{"detail", "error_code", "error_args"}`. Fehler
 ```
 
 **Ursachen** (`403`):
-- Der API-Schlüssel verfügt über bereichsbeschränkten Zugriff und ihm fehlt der erforderliche Bereich (`api_key_scope_denied`)
-- Die Clientadresse wird von den IP-Regeln der Instanz abgelehnt (`ip_not_allowed`, siehe unten)
+- Der API-Schlüssel verfügt über einen eingeschränkten Zugriff und ihm fehlt der erforderliche Berechtigungsumfang (`api_key_scope_denied`)
+- Die Client-Adresse wird von den IP-Regeln der Instanz abgelehnt (`ip_not_allowed`, siehe unten)
 - Das Konto ist deaktiviert (`detail`: `Account disabled`) oder verfügt nicht über die für den Endpunkt erforderliche Rolle
 
-**Lösung**: Verwenden Sie einen Schlüssel mit dem entsprechenden Bereich oder erhöhen Sie die Berechtigungen des Schlüssels
+**Lösung**: Verwenden Sie einen Schlüssel mit dem entsprechenden Berechtigungsumfang oder erhöhen Sie die Berechtigungen des Schlüssels
 
 ### IP-Regeln
 
-Administratoren können den API-Zugriff unter **Sicherheit → IP-Regeln** nach Clientadresse einschränken. Eine Anfrage von einer Adresse, die einer Ablehnungsregel entspricht, oder die keiner Zulassungsregel entspricht, wenn Zulassungsregeln vorhanden sind, wird vor der Authentifizierung abgelehnt:
+Administratoren können den API-Zugriff anhand der Client-Adresse unter **Sicherheit → IP-Regeln** einschränken. Eine Anfrage von einer Adresse, die einer Ablehnungsregel entspricht oder keiner Zulassungsregel entspricht, wenn Zulassungsregeln vorhanden sind, wird vor der Authentifizierung abgewiesen:
 
 ```json
 {
@@ -324,9 +329,9 @@ Administratoren können den API-Zugriff unter **Sicherheit → IP-Regeln** nach 
 }
 ```
 
-`/api/version`, `/api/webhooks/` und CORS-Preflight-Anfragen sind davon ausgenommen. Hinter einem Reverse-Proxy muss der Instanz mitgeteilt werden, welchem Proxy sie vertrauen soll (`FORWARDED_ALLOW_IPS`). Andernfalls scheint jede Anfrage vom Proxy zu kommen. Siehe [Umgebungsvariablen](/configuration/environment-variables#platform).
+`/api/version`, `/api/webhooks/` und CORS-Preflight-Anfragen sind davon ausgenommen. Hinter einem Reverse-Proxy muss der Instanz mitgeteilt werden, welchem Proxy sie vertrauen soll (`FORWARDED_ALLOW_IPS`), andernfalls scheint jede Anfrage vom Proxy zu kommen. Siehe [Umgebungsvariablen](/configuration/environment-variables#platform).
 
-### Abgelaufenes Token
+### Abgelaufener Token
 
 ```json
 {
@@ -336,9 +341,9 @@ Administratoren können den API-Zugriff unter **Sicherheit → IP-Regeln** nach 
 }
 ```
 
-Bei den SSE-Endpunkten, die das Token aus dem Request-Body lesen, gibt dieselbe Bedingung `error_code` `token_expired` zurück.
+Bei den SSE-Endpunkten gibt dieselbe Bedingung `error_code` `token_expired` zurück.
 
-**Lösung**: Verwenden Sie das Refresh-Token, um ein neues Access-Token abzurufen:
+**Lösung**: Verwende den Refresh-Token, um einen neuen Access-Token abzurufen:
 
 ```bash
 curl -X POST https://your-domain.com/api/auth/refresh \
@@ -401,5 +406,5 @@ curl -H "Authorization: Bearer $FIM_API_KEY" \
 Bei Authentifizierungsproblemen:
 
 - Weitere Informationen zum Antwortformat finden Sie in der [API-Übersicht](/api/overview).
-- Überprüfen Sie mit `GET /api/auth/me`, ob ein Token noch akzeptiert wird.
+- Prüfen Sie mit `GET /api/auth/me`, ob ein Token noch akzeptiert wird.
 - Wenden Sie sich an den Support, wenn Sie glauben, dass ein Schlüssel kompromittiert wurde.

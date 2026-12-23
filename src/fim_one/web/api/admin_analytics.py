@@ -24,7 +24,7 @@ from fim_one.db.models import (
 )
 from fim_one.db.models.workflow import history_run_clause
 from fim_one.web.auth import get_current_admin
-from fim_one.web.services.call_log_stats import any_database, is_mcp, kind_of
+from fim_one.web.services.call_log_stats import any_database, is_mcp, kind_of, not_http
 
 logger = logging.getLogger(__name__)
 
@@ -196,7 +196,7 @@ async def analytics_by_connector(
             ).label("error_count"),
             func.avg(ConnectorCallLog.response_time_ms).label("avg_response_time_ms"),
         )
-        .where(ConnectorCallLog.created_at >= cutoff)
+        .where(ConnectorCallLog.created_at >= cutoff, not_http())
         .group_by(
             is_mcp(),
             ConnectorCallLog.connector_id,

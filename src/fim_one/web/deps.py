@@ -55,11 +55,12 @@ FAST_LLM_MAX_OUTPUT_TOKENS : Max output tokens for the fast LLM
 
 from __future__ import annotations
 
-import os
 import logging
+import os
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from fim_one.core.embedding.openai_compatible import OpenAICompatibleEmbedding
@@ -479,7 +480,7 @@ def _build_llm_from_group_model(
 
 
 async def _get_active_group_config(
-    db: "AsyncSession",
+    db: AsyncSession,
 ) -> dict[str, OpenAICompatibleLLM | None] | None:
     """Query the active model group and return resolved model configs.
 
@@ -488,6 +489,7 @@ async def _get_active_group_config(
     Returns None if no group is active.
     """
     from sqlalchemy import select
+
     from fim_one.db.models.model_provider import ModelGroup
 
     stmt = select(ModelGroup).where(
@@ -540,7 +542,7 @@ def _build_registry_from_group(group_config: dict[str, Any]) -> ModelRegistry:
 
 
 async def get_model_registry_with_group(
-    db: "AsyncSession",
+    db: AsyncSession,
 ) -> ModelRegistry:
     """Return a ModelRegistry that respects the active model group.
 
@@ -614,6 +616,46 @@ def get_tools(
 
 class InlineModelConfigError(ValueError):
     """An agent's inline model settings may not be used as written."""
+
+
+#: Said when an organization with model limits needs a configured model.
+UNKNOWN_MODEL_MESSAGE = (
+    "This model is not one the platform has configured. Your organization limits "
+    "models by department, so choose a model from the model list."
+)
+
+
+class ModelNotAvailableError(ValueError):
+    """An organization limits the selected model to departments the user is not in."""
+
+
+async def refuse_limited_models(
+    db: AsyncSession, agent_cfg: dict[str, Any] | None, acting_user_id: str | None
+) -> Any:
+    """Raise :class:`ModelNotAvailableError` when the agent's model is limited away
+    from *acting_user_id*, who is running it; return the model settings to run with.
+
+    Checked for the person running the agent only: the owner's
+    organizations decide nothing for other people. For a person in an
+    organization with model limits, an inline model name is replaced by the
+    configuration it matched (``check_model_choice``), and *agent_cfg* is
+    updated in place, so the request carries the name that was checked.
+    """
+    if not agent_cfg:
+        return None
+    settings = agent_cfg.get("model_config_json")
+    if not acting_user_id:
+        return settings
+    from fim_one.core.assembly.org_units import UNKNOWN_MODEL, check_model_choice
+
+    choice = await check_model_choice(db, settings, acting_user_id)
+    if choice.refused == UNKNOWN_MODEL:
+        raise ModelNotAvailableError(UNKNOWN_MODEL_MESSAGE)
+    if choice.refused is not None:
+        raise ModelNotAvailableError("The agent's model is not available to your department.")
+    if choice.settings is not settings:
+        agent_cfg["model_config_json"] = choice.settings
+    return choice.settings
 
 
 # Keys of ``model_config_json`` that choose where a request goes and what
@@ -744,7 +786,7 @@ def get_llm_from_config(config: dict[str, Any]) -> OpenAICompatibleLLM | None:
 
 
 async def get_llm_by_config_id(
-    db: "AsyncSession",
+    db: AsyncSession,
     config_id: str,
     *,
     owner_id: str | None,
@@ -761,6 +803,7 @@ async def get_llm_by_config_id(
     nothing, and the address-checking client.
     """
     from sqlalchemy import select
+
     from fim_one.db.models.model_config import ModelConfig as ModelConfigORM
 
     stmt = select(ModelConfigORM).where(
@@ -806,7 +849,7 @@ async def get_llm_by_config_id(
 
 
 async def get_system_default_llm(
-    db: "AsyncSession",
+    db: AsyncSession,
 ) -> OpenAICompatibleLLM | None:
     """Query the system-level default model config (user_id=NULL, is_default=True).
 
@@ -814,6 +857,7 @@ async def get_system_default_llm(
     Kept for backward compatibility.
     """
     from sqlalchemy import select
+
     from fim_one.db.models.model_config import ModelConfig as ModelConfigORM
 
     stmt = (
@@ -847,15 +891,16 @@ async def get_system_default_llm(
 
 
 async def get_system_llm_by_role(
-    db: "AsyncSession",
+    db: AsyncSession,
     role: str,
-) -> "OpenAICompatibleLLM | None":
+) -> OpenAICompatibleLLM | None:
     """Query a system-level model config by role (user_id=NULL).
 
     Returns an :class:`OpenAICompatibleLLM` built from the matching config, or
     ``None`` if no active config with that role exists.
     """
     from sqlalchemy import select
+
     from fim_one.db.models.model_config import ModelConfig as ModelConfigORM
 
     stmt = (
@@ -887,7 +932,7 @@ async def get_system_llm_by_role(
     )
 
 
-async def get_effective_llm(db: "AsyncSession") -> OpenAICompatibleLLM:
+async def get_effective_llm(db: AsyncSession) -> OpenAICompatibleLLM:
     """General model: DB role='general' -> DB is_default -> ENV fallback."""
     llm = await get_system_llm_by_role(db, "general")
     if llm is not None:
@@ -896,7 +941,7 @@ async def get_effective_llm(db: "AsyncSession") -> OpenAICompatibleLLM:
     return llm if llm is not None else get_llm()
 
 
-async def get_effective_fast_llm(db: "AsyncSession") -> OpenAICompatibleLLM:
+async def get_effective_fast_llm(db: AsyncSession) -> OpenAICompatibleLLM:
     """Fast model: DB role='fast' -> DB role='general' -> ENV fast fallback."""
     llm = await get_system_llm_by_role(db, "fast")
     if llm is not None:
@@ -906,12 +951,13 @@ async def get_effective_fast_llm(db: "AsyncSession") -> OpenAICompatibleLLM:
 
 
 async def _get_context_budget_for_role(
-    db: "AsyncSession",
+    db: AsyncSession,
     role: str,
     env_fallback_fn: Callable[[], int],
 ) -> int:
     """Return input token budget for the given role from DB config or ENV."""
     from sqlalchemy import select
+
     from fim_one.db.models.model_config import ModelConfig as ModelConfigORM
 
     stmt = (
@@ -931,12 +977,12 @@ async def _get_context_budget_for_role(
     return _compute_input_budget(cfg.context_size, max_out)
 
 
-async def get_effective_context_budget(db: "AsyncSession") -> int:
+async def get_effective_context_budget(db: AsyncSession) -> int:
     """Input token budget for the general model: DB context_size -> ENV."""
     return await _get_context_budget_for_role(db, "general", get_context_budget)
 
 
-async def _fast_input_capacity(db: "AsyncSession") -> int:
+async def _fast_input_capacity(db: AsyncSession) -> int:
     """Raw input capacity of the fast tier: ``context_size - max_output``.
 
     Unlike the budget helpers this applies NO safety factor — it is the
@@ -946,6 +992,7 @@ async def _fast_input_capacity(db: "AsyncSession") -> int:
     role=general → ENV.
     """
     from sqlalchemy import select
+
     from fim_one.db.models.model_config import ModelConfig as ModelConfigORM
 
     for role in ("fast", "general"):
@@ -970,7 +1017,7 @@ async def _fast_input_capacity(db: "AsyncSession") -> int:
     return int(ctx_raw) - _fast_max_output()
 
 
-async def warn_on_context_budget_mismatch(db: "AsyncSession") -> None:
+async def warn_on_context_budget_mismatch(db: AsyncSession) -> None:
     """Warn when the fast model cannot hold the general input budget.
 
     The ReAct loop sends the SAME message list to the general model and
@@ -999,9 +1046,10 @@ async def warn_on_context_budget_mismatch(db: "AsyncSession") -> None:
         )
 
 
-async def get_effective_fast_context_budget(db: "AsyncSession") -> int:
+async def get_effective_fast_context_budget(db: AsyncSession) -> int:
     """Input token budget for the fast model: DB role=fast -> role=general -> ENV."""
     from sqlalchemy import select
+
     from fim_one.db.models.model_config import ModelConfig as ModelConfigORM
 
     for role in ("fast", "general"):

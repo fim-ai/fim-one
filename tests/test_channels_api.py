@@ -19,6 +19,7 @@ from fim_one.web.auth import create_access_token
 from fim_one.db.models.channel import Channel, ConfirmationRequest
 from fim_one.db.models.organization import Organization, OrgMembership
 from fim_one.db.models.user import User
+from tests.identity_links import link_external
 
 
 # ---------------------------------------------------------------------------
@@ -1367,7 +1368,6 @@ class TestFeishuCallback:
         optionally a feishu OAuth binding mapping ``bind_open_id`` to
         ``bind_to_user_id`` (default: the seed user)."""
         from fim_one.db.models.agent import Agent
-        from fim_one.db.models.oauth_binding import UserOAuthBinding
 
         async with session_factory() as db:
             ch = Channel(
@@ -1403,12 +1403,11 @@ class TestFeishuCallback:
             )
             db.add(req)
             if bind_open_id:
-                db.add(
-                    UserOAuthBinding(
-                        user_id=bind_to_user_id or seed["user_id"],
-                        provider="feishu",
-                        oauth_id=bind_open_id,
-                    )
+                await link_external(
+                    db,
+                    user_id=bind_to_user_id or seed["user_id"],
+                    provider="feishu",
+                    subject=bind_open_id,
                 )
             await db.commit()
         return ch, req
@@ -1610,6 +1609,145 @@ class TestFeishuCallback:
         row = await self._fetch(session_factory, req.id)
         assert row.status == "pending"
         assert row.approver_user_id is None
+
+    # -- The channel's app is not the app the user signed in through ----------
+
+    @staticmethod
+    def _click(req_id: str, *, open_id: str, union_id: str | None) -> dict[str, Any]:
+        """A card click in the current callback schema, as another app sees the clicker."""
+        operator = {"open_id": open_id, **({"union_id": union_id} if union_id else {})}
+        return {
+            "schema": "2.0",
+            "event": {
+                "operator": operator,
+                "action": {"value": {"confirmation_id": req_id, "decision": "approve"}},
+            },
+        }
+
+    @pytest.mark.asyncio
+    async def test_a_click_seen_by_another_app_is_matched_by_union_id(
+        self,
+        client: AsyncClient,
+        seed: dict[str, Any],
+        session_factory: async_sessionmaker[AsyncSession],
+    ) -> None:
+        """The user signed in through the login app (``ou_login_app``); the
+        approval app knows the same person under another ``open_id`` and the
+        same ``union_id``."""
+        ch, req = await self._seed_callback(
+            session_factory, seed, name="CB-OtherApp", bind_open_id=None
+        )
+        async with session_factory() as db:
+            await link_external(
+                db,
+                user_id=seed["user_id"],
+                provider="feishu",
+                subject="ou_login_app",
+                alt_subject="on_union_1",
+                commit=True,
+            )
+
+        resp = await self._post(
+            client, ch.id, self._click(req.id, open_id="ou_approval_app", union_id="on_union_1")
+        )
+
+        assert resp.status_code == 200
+        row = await self._fetch(session_factory, req.id)
+        assert row.status == "approved"
+        assert row.approver_user_id == seed["user_id"]
+        # What is recorded is the id the click actually carried.
+        assert row.responded_by_open_id == "ou_approval_app"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("union_id", [None, "on_someone_else"])
+    async def test_another_apps_click_without_a_known_union_id_is_denied(
+        self,
+        client: AsyncClient,
+        seed: dict[str, Any],
+        session_factory: async_sessionmaker[AsyncSession],
+        union_id: str | None,
+    ) -> None:
+        ch, req = await self._seed_callback(
+            session_factory, seed, name="CB-OtherApp-Unknown", bind_open_id=None
+        )
+        async with session_factory() as db:
+            await link_external(
+                db,
+                user_id=seed["user_id"],
+                provider="feishu",
+                subject="ou_login_app",
+                alt_subject="on_union_1",
+                commit=True,
+            )
+
+        resp = await self._post(
+            client, ch.id, self._click(req.id, open_id="ou_approval_app", union_id=union_id)
+        )
+
+        assert resp.json()["toast"]["type"] == "error"
+        assert (await self._fetch(session_factory, req.id)).status == "pending"
+
+    @pytest.mark.asyncio
+    async def test_a_union_id_two_accounts_carry_identifies_nobody(
+        self,
+        client: AsyncClient,
+        seed: dict[str, Any],
+        session_factory: async_sessionmaker[AsyncSession],
+    ) -> None:
+        from fim_one.db.models.user import User
+
+        ch, req = await self._seed_callback(
+            session_factory, seed, name="CB-OtherApp-Twice", bind_open_id=None
+        )
+        async with session_factory() as db:
+            other = User(id=str(uuid.uuid4()), username="twin", email="twin@example.test")
+            db.add(other)
+            await db.flush()
+            for user_id, subject in ((seed["user_id"], "ou_a"), (other.id, "ou_b")):
+                await link_external(
+                    db, user_id=user_id, provider="feishu", subject=subject, alt_subject="on_twice"
+                )
+            await db.commit()
+
+        resp = await self._post(
+            client, ch.id, self._click(req.id, open_id="ou_approval_app", union_id="on_twice")
+        )
+
+        assert resp.json()["toast"]["type"] == "error"
+        assert (await self._fetch(session_factory, req.id)).status == "pending"
+
+    @pytest.mark.asyncio
+    async def test_the_open_id_wins_over_the_union_id(
+        self,
+        client: AsyncClient,
+        seed: dict[str, Any],
+        session_factory: async_sessionmaker[AsyncSession],
+    ) -> None:
+        """A click whose ``open_id`` is linked is that account's, whatever
+        ``union_id`` comes with it."""
+        from fim_one.db.models.user import User
+
+        ch, req = await self._seed_callback(session_factory, seed, name="CB-Both")
+        async with session_factory() as db:
+            other = User(id=str(uuid.uuid4()), username="twin2", email="twin2@example.test")
+            db.add(other)
+            await db.flush()
+            await link_external(
+                db,
+                user_id=other.id,
+                provider="feishu",
+                subject="ou_twin",
+                alt_subject="on_twin",
+                commit=True,
+            )
+
+        resp = await self._post(
+            client, ch.id, self._click(req.id, open_id="ou_operator", union_id="on_twin")
+        )
+
+        assert resp.status_code == 200
+        row = await self._fetch(session_factory, req.id)
+        assert (row.status, row.approver_user_id) == ("approved", seed["user_id"])
 
     @pytest.mark.asyncio
     async def test_a_disabled_linked_account_is_told_it_is_disabled(

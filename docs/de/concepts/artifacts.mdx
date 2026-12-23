@@ -1,25 +1,25 @@
 ---
 title: "Artefakte"
 icon: "file-export"
-description: "Durchsuchen, in der Vorschau anzeigen und alle von der KI generierten Dateien aus Ihren Unterhaltungen herunterladen."
+description: "Durchsuchen, in der Vorschau anzeigen und alle von der KI generierten Dateien aus deinen Unterhaltungen herunterladen."
 ---
 
-Artefakte sind die Dateien, die KI-Agenten während Unterhaltungen erzeugen – Bilder, HTML-Seiten, Codedateien, Dokumente und andere Ausgaben. Die Artefakte-Seite ist eine unterhaltungsübergreifende Galerie, in der Sie die von Ihren Agenten erstellten Ergebnisse finden, in der Vorschau anzeigen und herunterladen können.
+Artefakte sind die Dateien, die KI-Agenten während Unterhaltungen erstellen – Bilder, HTML-Seiten, Codedateien, Dokumente und andere Ausgaben. Die Artefakte-Seite ist eine unterhaltungsübergreifende Galerie, in der du die von deinen Agenten erstellten Ergebnisse finden, in der Vorschau anzeigen und herunterladen kannst.
 
 ## So werden Artefakte erstellt
 
-Jedes Tool, das ein `ToolResult` mit einer `artifacts`-Liste zurückgibt, generiert herunterladbare Dateien. Der Agent benötigt keine speziellen Anweisungen – die Erstellung von Artefakten ist ein natürlicher Nebeneffekt der Tool-Ausführung.
+Jedes Tool, das ein `ToolResult` mit einer `artifacts`-Liste zurückgibt, generiert herunterladbare Dateien. Der Agent benötigt keine besonderen Anweisungen — die Erstellung von Artefakten ist ein natürlicher Nebeneffekt der Toolausführung.
 
 Häufige Erzeuger:
 
 | Tool | Artefakttyp | Beispiel |
 |------|--------------|---------|
 | `python_exec` | Bilder, HTML, CSV, JSON | Ein als PNG gespeichertes Matplotlib-Diagramm |
-| `template_render` | HTML | Ein formatiertes Bericht |
-| Code-Ausführungstools | Beliebige Datei | Generierter Code, exportierte Daten |
+| `template_render` | HTML | Ein formatierter Bericht |
+| Tools zur Codeausführung | Beliebige Datei | Generierter Code, exportierte Daten |
 | Bildgenerierung | Bilder | KI-generierte Illustrationen |
 
-Wenn ein Tool ein Artefakt erzeugt, wird es inline in der Unterhaltung als herunterladbarer Anhang angezeigt. Lieferdateien – also die Dateien, die eine Antwort als endgültige Ausgabe übergibt – werden ebenfalls in der Artefaktgalerie gesammelt und können unterhaltungsübergreifend durchsucht werden; Zwischendateien verbleiben in ihrer Unterhaltung.
+Wenn ein Tool ein Artefakt erzeugt, wird es inline in der Unterhaltung als herunterladbarer Anhang angezeigt. Ergebnisse — die Dateien, die eine Antwort als endgültige Ausgabe übergibt — werden außerdem in der Artefaktgalerie für das Durchsuchen über mehrere Unterhaltungen hinweg gesammelt; Zwischenstände verbleiben in ihrer Unterhaltung.
 
 ## Die Galerie
 
@@ -27,13 +27,13 @@ Die Seite „Artifacts“ (`/artifacts`) bietet eine einheitliche Ansicht der Er
 
 ### Filterung
 
-Filtertabs schränken die Ansicht ein (Alle plus vier Typen):
+Filter-Tabs schränken die Ansicht ein (Alle plus vier Typen):
 
 | Filter | Dateitypen |
 |--------|-----------|
 | **Alle** | Alles |
 | **Bilder** | PNG, JPG, GIF, SVG, WebP |
-| **HTML** | HTML-Seiten und Berichte |
+| **HTML** | HTML-Seiten und -Berichte |
 | **Code** | Jede Textdatei außer HTML sowie JSON: Quellcode, Markdown, CSV, Klartext, YAML |
 | **Dateien** | Alles andere — PDF, Archive, Binärdateien |
 
@@ -58,4 +58,4 @@ Jedes Artefakt zeigt:
 
 ## Speicher
 
-Artefakte werden im Dateisystem des Servers gespeichert, ein Verzeichnis pro Konversation. Jedes Artefakt wird unter einer zufälligen 12-stelligen ID zusammen mit seinem ursprünglichen Namen gespeichert; Download-URLs enthalten die UUID der Konversation. Dateien werden direkt bereitgestellt – ohne Datenbankeinträge für einzelne Artefakte, wodurch die Speicherschicht einfach und schnell bleibt.
+Artefakte werden im Dateisystem des Servers gespeichert, ein Verzeichnis pro Unterhaltung. Jedes Artefakt wird unter einer zufälligen 12-stelligen ID zusammen mit seinem ursprünglichen Namen gespeichert; Download-URLs enthalten die UUID der Unterhaltung. Dateien werden direkt bereitgestellt – ohne Datenbankeinträge für einzelne Artefakte, wodurch die Speicherschicht einfach und schnell bleibt.

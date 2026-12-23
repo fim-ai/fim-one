@@ -303,21 +303,25 @@ class TestSessionRevocation:
         assert payload["gen"] == stored.session_generation
         assert stored.session_generation != 0
 
-        principal, _instructions, _language, _timezone = await _resolve_user(ticket)
+        principal, _instructions, _language, _timezone = await _resolve_user(
+            ticket, allow_ticket=True
+        )
         assert principal is not None
         assert principal.user_id == alice.id
 
     async def test_sse_ticket_from_the_previous_generation_is_rejected(self, world: World) -> None:
         from fim_one.web.api.chat import _resolve_user
-        from fim_one.web.auth import create_sse_ticket
+        from fim_one.web.derived_credentials import create_stream_ticket
 
         alice = await world.user("alice", password=PASSWORD)
         access, _refresh = await _login(world, alice.email or "")
-        ticket = create_sse_ticket(alice.id, session_generation=0)
+        ticket = create_stream_ticket(alice.id, session_generation=0)
         await world.call(
             "POST",
             "/api/me/sessions/revoke-all",
             headers={"Authorization": f"Bearer {access}"},
         )
-        principal, _instructions, _language, _timezone = await _resolve_user(ticket)
+        principal, _instructions, _language, _timezone = await _resolve_user(
+            ticket, allow_ticket=True
+        )
         assert principal is None

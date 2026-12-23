@@ -10,12 +10,13 @@ import {
   type BillingFlagChangedDetail,
 } from "@/lib/billing-flag"
 import {
-  LayoutDashboard, Activity, Plug, Settings, Shield, Users, MessageSquare,
+  AppWindow, LayoutDashboard, Activity, Plug, Settings, Shield, Users, MessageSquare,
   HardDrive, Cpu, Lock, Key, Bot, BookOpen, FileText, BarChart3, Wrench,
-  Building2, GitBranch, Sparkles, FlaskConical, KeyRound, ClipboardCheck,
-  Calendar, Bell, Scan, Webhook, Package, Store, Receipt, CreditCard,
+  Building2, GitBranch, Sparkles, FlaskConical, KeyRound, ClipboardCheck, Fingerprint,
+  Calendar, Bell, Scan, Webhook, Package, Store, Receipt, CreditCard, Repeat2, Server,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { parseEnumParam } from "@/lib/url-filters"
 import { useAuth } from "@/contexts/auth-context"
 import { usePageTitle } from "@/hooks/use-page-title"
 import { AdminOverview } from "@/components/admin/admin-overview"
@@ -33,6 +34,8 @@ import { AdminAgents } from "@/components/admin/admin-agents"
 import { AdminKnowledgeBases } from "@/components/admin/admin-knowledge-bases"
 import { AdminContent } from "@/components/admin/admin-content"
 import { AdminAnalytics } from "@/components/admin/admin-analytics"
+import { AdminAssetUsage } from "@/components/admin/admin-asset-usage"
+import { AdminMcpHub } from "@/components/admin/admin-mcp-hub"
 import { AdminTools } from "@/components/admin/admin-tools"
 import { AdminWorkflows } from "@/components/admin/admin-workflows"
 import { AdminOrganizations } from "@/components/admin/admin-organizations"
@@ -48,6 +51,8 @@ import { AdminPackages } from "@/components/admin/admin-packages"
 import { AdminMarket } from "@/components/admin/admin-market"
 import { AdminBillingPlans } from "@/components/admin/admin-billing-plans"
 import { AdminBillingSubscriptions } from "@/components/admin/admin-billing-subscriptions"
+import { IdentityProvidersManager } from "@/components/identity/identity-providers-manager"
+import { EmbedKeysManager } from "@/components/embed/embed-keys-manager"
 
 // ---------------------------------------------------------------------------
 // Tab definitions grouped logically
@@ -88,6 +93,7 @@ const NAV_GROUPS: NavGroup[] = [
       { key: "agents", icon: Bot },
       { key: "knowledgeBases", icon: BookOpen },
       { key: "connectors", icon: Plug },
+      { key: "mcpHub", icon: Server },
       { key: "skills", icon: Sparkles },
       { key: "workflows", icon: GitBranch },
       { key: "market", icon: Store },
@@ -103,14 +109,18 @@ const NAV_GROUPS: NavGroup[] = [
       { key: "security", icon: Lock },
       { key: "apikeys", icon: Key },
       { key: "credentials", icon: KeyRound },
+      { key: "identityProviders", icon: Fingerprint },
+      { key: "embedKeys", icon: AppWindow },
     ],
   },
   {
     label: "operations",
     items: [
       { key: "analytics", icon: BarChart3 },
+      { key: "assetUsage", icon: Repeat2 },
       { key: "notifications", icon: Bell },
       { key: "audit", icon: Shield },
+      { key: "traces", icon: Scan },
       { key: "storage", icon: HardDrive },
     ],
   },
@@ -130,15 +140,12 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: "comingSoon",
     items: [
-      { key: "traces", icon: Scan, dimmed: true },
       { key: "hooks", icon: Webhook, dimmed: true },
       { key: "packages", icon: Package, dimmed: true },
     ],
   },
 ]
 
-// Flatten for type safety
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const ALL_TAB_KEYS = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.key))
 type TabKey = (typeof ALL_TAB_KEYS)[number]
 
@@ -148,7 +155,9 @@ function AdminPanelContent() {
   const searchParams = useSearchParams()
   const t = useTranslations("admin")
 
-  const activeTab = (searchParams.get("tab") as TabKey) || "overview"
+  // A tab key this page does not know (a mistyped or outdated link) shows
+  // the overview rather than an empty panel.
+  const activeTab: TabKey = parseEnumParam(searchParams.get("tab"), ALL_TAB_KEYS, "overview")
 
   // Admin Billing nav group is gated on the system-level
   // ``billing_enabled`` flag — hidden by default so private deployments
@@ -265,10 +274,14 @@ function AdminPanelContent() {
           {activeTab === "security" && <AdminSecurity />}
           {activeTab === "apikeys" && <AdminApiKeys />}
           {activeTab === "credentials" && <AdminCredentials />}
+          {activeTab === "identityProviders" && <IdentityProvidersManager platformAdmin />}
+          {activeTab === "embedKeys" && <EmbedKeysManager platformAdmin />}
           {activeTab === "agents" && <AdminAgents />}
           {activeTab === "knowledgeBases" && <AdminKnowledgeBases />}
           {activeTab === "content" && <AdminContent />}
           {activeTab === "analytics" && <AdminAnalytics />}
+          {activeTab === "assetUsage" && <AdminAssetUsage />}
+          {activeTab === "mcpHub" && <AdminMcpHub />}
           {activeTab === "notifications" && <AdminNotifications />}
           {activeTab === "settings" && <AdminSettings />}
           {activeTab === "traces" && <AdminTraces />}

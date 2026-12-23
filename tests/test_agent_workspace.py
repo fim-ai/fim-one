@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import time
+from unittest.mock import patch
 from pathlib import Path
 from typing import Any
 
@@ -698,3 +699,33 @@ class TestReadToolSelfClamp:
 
         tool = ReadWorkspaceFileTool(ws)
         assert await tool.run(filename=filename) == "short content"
+
+
+class TestOffloadLimits:
+    def test_a_failed_save_shows_the_start_inline(self, tmp_path: Any) -> None:
+        from fim_one.core.agent.workspace import AgentWorkspace
+
+        ws = AgentWorkspace("conv", base_dir=str(tmp_path), offload_threshold=10)
+        with patch.object(ws, "save_tool_output", side_effect=OSError("disk full")):
+            out = ws.maybe_offload("t", "x" * 50)
+        assert out.startswith("x" * 10 + "\n\n[Output cut: showing the first 10 of 50 chars.")
+
+    def test_a_huge_result_is_saved_up_to_the_cap(
+        self, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.core.agent import workspace as wsmod
+
+        monkeypatch.setattr(wsmod, "MAX_OFFLOAD_CHARS", 100)
+        ws = wsmod.AgentWorkspace("conv", base_dir=str(tmp_path), offload_threshold=10)
+        out = ws.maybe_offload("t", "y" * 500)
+        uri = out.split("saved to ", 1)[1].split(".", 1)[0] + ".txt"
+        saved = (ws.directory / uri.removeprefix("workspace://")).read_text()
+        assert saved.startswith("y" * 100)
+        assert saved.endswith("[Saved the first 100 of 500 chars.]")
+
+    def test_the_preview_never_exceeds_the_threshold(self, tmp_path: Any) -> None:
+        from fim_one.core.agent.workspace import AgentWorkspace
+
+        ws = AgentWorkspace("conv", base_dir=str(tmp_path), offload_threshold=20)
+        out = ws.maybe_offload("t", "z" * 5000)
+        assert out.endswith("\n\n" + "z" * 20)

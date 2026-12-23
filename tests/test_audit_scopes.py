@@ -18,6 +18,7 @@ from fim_one.core.audit import actions
 from fim_one.core.audit import query as audit_query
 from fim_one.core.audit import writer as audit
 from fim_one.core.audit.events import RequestMeta
+from fim_one.db import create_session
 from fim_one.db.models import ConnectorCallLog, User
 from fim_one.db.models.organization import Organization
 from fim_one.db.models.review_log import ReviewLog
@@ -142,6 +143,22 @@ class TestThePlatformAdministrator:
         assert orgs == {None, cast.acme.id, cast.globex.id}
 
 
+    async def test_reads_who_called_and_no_credential_in_an_actions_name(
+        self,
+        world: World,  # noqa: F811
+        cast: Cast,
+    ) -> None:
+        async with create_session() as db:
+            db.add(_call(user_id=cast.bob.id, action_name="GET /plain?token=SECRET", connector_name="Old"))
+            await db.commit()
+            found = await audit_query.list_events(
+                db, scope="platform", filters=audit_query.EventFilter(source="call")
+            )
+        rows = {row.target_label: row for row in found.items}
+        assert rows["Old"].extra["action_name"] == "GET /plain"
+        assert rows["Old"].actor_label == (cast.bob.username or cast.bob.email)
+
+
 class TestAnOrganizationsAdministrators:
     @pytest.mark.parametrize("who", ["ann", "adam"])
     async def test_the_owner_and_an_administrator_see_their_organizations_events(
@@ -159,6 +176,62 @@ class TestAnOrganizationsAdministrators:
         role = next(i for i in body["items"] if i["action"] == "org.member_role_change")
         assert role["actor_label"] == "ann" and role["target_label"] == "adam"
         assert role["changes"] == {"role": {"from": "member", "to": "admin"}}
+
+    async def test_the_run_and_the_agent_of_a_record_but_not_the_conversation(
+        self, world: World, cast: Cast
+    ) -> None:
+        from fim_one.core.assembly.principal import CallContext, provisional_principal
+
+        await _event(
+            actions.WORKFLOW_RUN_STARTED,
+            cast.mia,
+            ip=ANN_IP,
+            org_id=cast.acme.id,
+            target_type="workflow",
+            target_id="wf1",
+            context=CallContext(
+                principal=provisional_principal(cast.mia.id),
+                binding=None,
+                entry="chat",
+                conversation_id="conv-mia",
+                agent_id="agent-1",
+                workflow_run_id="run-1",
+            ),
+        )
+        where = "action=" + actions.WORKFLOW_RUN_STARTED
+
+        org = await _page(world, cast.ann, f"/api/orgs/{cast.acme.id}/audit-log?{where}")
+        assert org["items"][0]["extra"] == {"workflow_run_id": "run-1", "agent_id": "agent-1"}
+        assert "conv-mia" not in json.dumps(org)
+
+        platform = await _page(world, cast.root, f"/api/admin/audit-log?{where}")
+        assert platform["items"][0]["extra"] == {
+            "workflow_run_id": "run-1",
+            "conversation_id": "conv-mia",
+            "agent_id": "agent-1",
+        }
+
+        # The same for a call record made in a member's conversation.
+        async with world.factory() as db:
+            db.add(
+                _call(
+                    org_id=cast.acme.id,
+                    user_id=cast.mia.id,
+                    connector_name="Ledger",
+                    conversation_id="conv-mia-2",
+                    workflow_run_id="run-2",
+                    agent_id="agent-2",
+                )
+            )
+            await db.commit()
+        base = "source=call"
+        org = await _page(world, cast.ann, f"/api/orgs/{cast.acme.id}/audit-log?{base}")
+        call = next(i for i in org["items"] if i["target_label"] == "Ledger")
+        assert "conversation_id" not in call["extra"] and "conv-mia-2" not in json.dumps(org)
+        assert (call["extra"]["workflow_run_id"], call["extra"]["agent_id"]) == ("run-2", "agent-2")
+        platform = await _page(world, cast.root, f"/api/admin/audit-log?{base}")
+        call = next(i for i in platform["items"] if i["target_label"] == "Ledger")
+        assert call["extra"]["conversation_id"] == "conv-mia-2"
 
     async def test_no_address_and_no_device_anywhere_in_the_answer(
         self, world: World, cast: Cast
@@ -382,7 +455,9 @@ class TestTheOwnerOfAnAccount:
 
 class TestWhoMayReadAnOrganization:
     def test_owners_and_administrators_and_nobody_else(self) -> None:
-        assert audit_query.may_read_org_audit("owner")
-        assert audit_query.may_read_org_audit("admin")
-        assert not audit_query.may_read_org_audit("member")
-        assert not audit_query.may_read_org_audit(None)
+        from fim_one.core.org_permissions import AUDIT_READ, builtin_permissions
+
+        assert AUDIT_READ in builtin_permissions("owner")
+        assert AUDIT_READ in builtin_permissions("admin")
+        assert AUDIT_READ not in builtin_permissions("member")
+        assert AUDIT_READ not in builtin_permissions(None)

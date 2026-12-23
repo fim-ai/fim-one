@@ -103,7 +103,7 @@ FIM One is deliberately not an iPaaS, and the distinction is not cosmetic. iPaaS
     Every connector publishes a typed schema. The agent sees actions, parameters, and return types — never raw HTTP. OpenAPI, MCP, and direct database connections are first-class.
   </Card>
   <Card title="Three Execution Engines" icon="sitemap">
-    **ReAct** for exploratory tasks, **DAG** for structured pipelines, **Workflow** (visual editor, 9 node types, an optional module) for deterministic human-designed pipelines. One agent core picks the engine per task.
+    **ReAct** for exploratory tasks, **DAG** for structured pipelines, **Workflow** (visual editor, 15 node types, an optional module) for deterministic human-designed pipelines. One agent core picks the engine per task.
   </Card>
   <Card title="Schema-First Tool Loading" icon="bolt">
     Tool schemas are pre-seeded at ~30 tokens each; the agent expands on demand. Per-session prompt overhead drops ~80%, and the platform scales to **10,000+ APIs** without blowing the context window.
@@ -122,7 +122,7 @@ The same planner, memory, and connector library power three distinct product sha
 
 **Standalone** — a self-contained portal. The buyer wants a chat interface over a curated knowledge base, or a code sandbox, or a general assistant. No host system involved. Fits internal IT help desks, engineering productivity, customer-support KBs.
 
-**Copilot** — the agent embedded inside an existing host system. Today the host UI calls the FIM One API; a drop-in iframe / widget embed, with the user's identity passed from the host, is planned. Fits Finance Copilot inside SAP Fiori, Sales Copilot inside Salesforce, DevOps Copilot inside an internal developer portal.
+**Copilot** — the agent embedded inside an existing host system. The host page loads an embed script that opens the agent's chat in an iframe, with the user's identity passed from the host as a short-lived token; or the host UI calls the FIM One API. Fits Finance Copilot inside SAP Fiori, Sales Copilot inside Salesforce, DevOps Copilot inside an internal developer portal.
 
 **Hub** — the central orchestration surface. Every connected system terminates here. Users ask cross-system questions; the agent plans and executes across systems. Fits "close out Q1 for all APAC entities", "find every customer who missed a renewal and draft outreach", "reconcile yesterday's payments between gateway and ledger".
 
@@ -165,7 +165,7 @@ A connector is a typed action surface backed by an auth strategy. FIM One define
     Any REST API with an OpenAPI specification. The agent reads the spec, selects the endpoint, and calls it with the logged-in user's key. Covers modern SaaS (Slack, Linear, GitHub) and well-documented internal APIs.
   </Accordion>
   <Accordion title="Tier 3 — Login-Ticket / Legacy Connectors (planned)">
-    For systems — particularly common in the Chinese market — that authenticate via a login-ticket service rather than OAuth2. The connector will manage the ticket lifecycle (acquire, refresh, invalidate) and present a normal typed surface upward. Not shipped yet: today API connectors authenticate with a bearer token, an API key, or basic auth.
+    For systems — particularly common in the Chinese market — that authenticate via a login-ticket service rather than OAuth2. The connector will manage the ticket lifecycle (acquire, refresh, invalidate) and present a normal typed surface upward. Not shipped yet: today API connectors authenticate with a bearer token, an API key, basic auth, or OAuth 2.0.
   </Accordion>
 </AccordionGroup>
 
@@ -207,7 +207,7 @@ FIM One ships with public source under the FIM One Source Available License (FIM
   </Card>
 </CardGroup>
 
-The backend is ~106,000 lines of Python across 440+ modules, with 230+ test files and built-in support for 6 UI languages. Source is publicly available under FIM-SAL — enterprises can audit security themselves. The dominant runtime cost is LLM tokens, not infrastructure; provider-agnosticism means you benefit as the frontier pushes prices down, without migration.
+The backend is ~175,000 lines of Python across about 500 modules, with more than 480 test files and built-in support for 7 UI languages. Source is publicly available under FIM-SAL — enterprises can audit security themselves. The dominant runtime cost is LLM tokens, not infrastructure; provider-agnosticism means you benefit as the frontier pushes prices down, without migration.
 
 ## 9. Delivery Path
 

@@ -37,6 +37,7 @@ from fim_one.db.models.billing import BillingPlan, Subscription
 from fim_one.db.models.connector import Connector, ConnectorAction
 from fim_one.db.models.connector_call_log import ConnectorCallLog
 from fim_one.db.models.conversation import Conversation
+from fim_one.db.models.conversation_event import ConversationEvent
 from fim_one.db.models.database_schema import DatabaseSchema, SchemaColumn
 from fim_one.db.models.email_verification import EmailVerification
 from fim_one.db.models.eval import (
@@ -51,8 +52,9 @@ from fim_one.db.models.mcp_server import MCPServer
 from fim_one.db.models.message import Message
 from fim_one.db.models.model_config import ModelConfig
 from fim_one.db.models.notification_preference import NotificationPreference
+from fim_one.db.models.identity import ExternalIdentity, IdentityProvider
 from fim_one.db.models.oauth_binding import UserOAuthBinding
-from fim_one.db.models.organization import Organization, OrgMembership
+from fim_one.db.models.organization import Organization, OrgMembership, OrgUnit, OrgUnitMember
 from fim_one.db.models.resource_subscription import ResourceSubscription
 from fim_one.db.models.skill import Skill
 from fim_one.db.models.user import User
@@ -210,6 +212,8 @@ async def test_purge_fully_loaded_user_removes_everything(db: AsyncSession) -> N
 
     # --- UserOAuthBinding ---
     oauth = UserOAuthBinding(id=_uid(), user_id=user_id, provider="google", oauth_id=_uid())
+    idp = IdentityProvider(id=_uid(), name="Google", provider_type="google")
+    identity = ExternalIdentity(id=_uid(), user_id=user_id, provider_id=idp.id, subject=_uid())
 
     # --- Workflow ---
     wf = Workflow(id=_uid(), user_id=user_id, name="wf", blueprint={"nodes": [], "edges": []})
@@ -301,6 +305,8 @@ async def test_purge_fully_loaded_user_removes_everything(db: AsyncSession) -> N
             mc,
             mcp,
             oauth,
+            idp,
+            identity,
             wf,
             skill,
             notif,
@@ -337,6 +343,8 @@ async def test_purge_fully_loaded_user_removes_everything(db: AsyncSession) -> N
     assert await _count(db, ModelConfig, id=mc.id) == 0
     assert await _count(db, MCPServer, id=mcp.id) == 0
     assert await _count(db, UserOAuthBinding, id=oauth.id) == 0
+    assert await _count(db, ExternalIdentity, id=identity.id) == 0
+    assert await _count(db, IdentityProvider, id=idp.id) == 1
     assert await _count(db, Workflow, id=wf.id) == 0
     assert await _count(db, Skill, id=skill.id) == 0
     assert await _count(db, NotificationPreference, id=notif.id) == 0
@@ -359,6 +367,43 @@ async def test_purge_fully_loaded_user_removes_everything(db: AsyncSession) -> N
     assert await _count(db, AuditLog, id=audit.id, actor_id=user_id) == 1
     assert await _count(db, LoginHistory, id=login.id, user_id=user_id) == 1
     assert await _count(db, ConnectorCallLog, id=calllog.id, user_id=user_id) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_event_log_of_the_users_conversations_goes_with_them(db: AsyncSession) -> None:
+    """The log is the content of the conversation: it does not outlive the account."""
+    user_id, other_id = _uid(), _uid()
+    db.add_all(
+        [
+            User(id=user_id, username=f"u_{user_id}", email=f"{user_id}@example.com"),
+            User(id=other_id, username=f"o_{other_id}", email=f"{other_id}@example.com"),
+        ]
+    )
+    await db.flush()
+    mine = Conversation(id=_uid(), user_id=user_id, title="mine", mode="react")
+    theirs = Conversation(id=_uid(), user_id=other_id, title="theirs", mode="react")
+    db.add_all([mine, theirs])
+    await db.flush()
+    db.add_all(
+        [
+            ConversationEvent(
+                conversation_id=mine.id,
+                seq=1,
+                type="message.user",
+                payload={"message_id": "m", "content": "what I said", "message_type": "text"},
+            ),
+            ConversationEvent(conversation_id=mine.id, seq=2, type="turn.ended"),
+            ConversationEvent(conversation_id=theirs.id, seq=1, type="turn.started"),
+        ]
+    )
+    await db.commit()
+
+    await purge_user_data(db, user_id)
+    await db.commit()
+
+    assert await _count(db, ConversationEvent, conversation_id=mine.id) == 0
+    assert await _count(db, Conversation, id=mine.id) == 0
+    assert await _count(db, ConversationEvent, conversation_id=theirs.id) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -443,6 +488,39 @@ async def test_purge_nulls_invited_by_and_version_author(db: AsyncSession) -> No
         await db.execute(select(WorkflowVersion).where(WorkflowVersion.id == version.id))
     ).scalar_one()
     assert surviving_version.created_by is None
+
+
+@pytest.mark.asyncio
+async def test_purge_drops_the_users_places_in_groups_and_workspaces(db: AsyncSession) -> None:
+    """``org_unit_members`` rows of the user go; the group and another member stay."""
+    u_id, other_id, org_id = _uid(), _uid(), _uid()
+    db.add_all(
+        [
+            User(id=u_id, username=f"u_{u_id}", email=f"{u_id}@x.com"),
+            User(id=other_id, username=f"o_{other_id}", email=f"{other_id}@x.com"),
+        ]
+    )
+    await db.flush()
+    db.add(Organization(id=org_id, name="Org", slug=f"org-{org_id}", owner_id=other_id))
+    await db.flush()
+    group = OrgUnit(id=_uid(), org_id=org_id, name="G", unit_type="group", path="/g/", depth=1)
+    db.add(group)
+    await db.flush()
+    db.add_all(
+        [
+            OrgMembership(id=_uid(), org_id=org_id, user_id=u_id, role="member"),
+            OrgUnitMember(id=_uid(), org_id=org_id, unit_id=group.id, user_id=u_id),
+            OrgUnitMember(id=_uid(), org_id=org_id, unit_id=group.id, user_id=other_id),
+        ]
+    )
+    await db.commit()
+
+    await purge_user_data(db, u_id)
+    await db.commit()
+
+    assert await _count(db, OrgUnitMember, user_id=u_id) == 0
+    assert await _count(db, OrgUnitMember, user_id=other_id) == 1
+    assert await _count(db, OrgUnit, id=group.id) == 1
 
 
 # ---------------------------------------------------------------------------

@@ -1,10 +1,10 @@
 ---
 title: "Base de données"
 icon: "database"
-description: "Choisissez et configurez le back-end de base de données adapté à votre déploiement"
+description: "Choisissez et configurez le moteur de base de données adapté à votre déploiement"
 ---
 
-FIM One prend en charge deux back-ends de base de données : **SQLite** (par défaut, sans configuration) et **PostgreSQL** (recommandé pour la production). Le back-end est déterminé par la variable d’environnement `DATABASE_URL`.
+FIM One prend en charge deux moteurs de base de données : **SQLite** (par défaut, sans configuration) et **PostgreSQL** (recommandé pour la production). Le moteur utilisé est déterminé par la variable d’environnement `DATABASE_URL`.
 
 ```bash
 # SQLite (default — no configuration needed)
@@ -14,7 +14,7 @@ DATABASE_URL=sqlite+aiosqlite:///./data/fim_one.db
 DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/fim_one
 ```
 
-`start.sh` et le point d’entrée Docker exécutent les migrations Alembic à chaque démarrage, de sorte que les tables sont créées automatiquement — aucune étape de migration manuelle n’est requise.
+`start.sh` et le point d’entrée Docker exécutent les migrations Alembic à chaque démarrage. Les tables sont donc créées automatiquement — aucune étape de migration manuelle n’est requise.
 
 ---
 
@@ -37,28 +37,28 @@ DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/fim_one
 
 ---
 
-## Limitation connue : streaming concurrent avec SQLite
+## Limitation connue : streaming simultané avec SQLite
 
 <Warning>
-**SQLite peut devenir un goulot d’étranglement sous une charge concurrente.**
+**SQLite peut devenir un goulot d’étranglement sous une charge simultanée.**
 
-FIM One utilise Server-Sent Events (SSE) pour le streaming des réponses d’IA. Pendant le streaming, chaque connexion SSE active conserve une connexion à la base de données du pool pendant toute la durée du streaming. SQLite impose un verrou d’écriture global, ce qui signifie qu’une seule opération d’écriture peut être exécutée à la fois — toutes les autres écritures sont mises en file d’attente derrière elle.
+FIM One utilise les Server-Sent Events (SSE) pour le streaming des réponses d’IA. Pendant le streaming, chaque connexion SSE active conserve une connexion à la base de données issue du pool pendant toute la durée du streaming. SQLite impose un verrou d’écriture global, ce qui signifie qu’une seule opération d’écriture peut être exécutée à la fois — toutes les autres écritures sont mises en file d’attente derrière elle.
 
 Même si le pool de connexions prend en charge jusqu’à 15 connexions simultanées (`pool_size=10` + `max_overflow=5`), le goulot d’étranglement vient du verrou lui-même, et non du pool. Lorsque plusieurs utilisateurs discutent simultanément, leurs opérations d’écriture (enregistrement des messages, mise à jour du nombre de tokens) sont sérialisées les unes par rapport aux autres.
 
-**Symptômes possibles :**
-- La liste des conversations se charge lentement pendant qu’un autre utilisateur effectue un streaming
+**Symptômes que vous pouvez observer :**
+- La liste des conversations se charge lentement pendant qu’un autre utilisateur utilise le streaming
 - Les pages de paramètres semblent lentes pendant les sessions de chat actives
 - Les réponses de l’API sont retardées lorsque plusieurs flux sont actifs
 
-**Recommandation :** si vous avez plus de 2 à 3 utilisateurs simultanés, passez à PostgreSQL. PostgreSQL utilise MVCC (contrôle de concurrence multiversion) avec un verrouillage au niveau des lignes. Les lectures et écritures simultanées peuvent ainsi progresser indépendamment sans se bloquer mutuellement.
+**Recommandation :** Si vous avez plus de 2 à 3 utilisateurs simultanés, passez à PostgreSQL. PostgreSQL utilise le MVCC (contrôle de concurrence multiversion) avec un verrouillage au niveau des lignes, afin que les lectures et les écritures simultanées s’exécutent indépendamment sans se bloquer mutuellement.
 </Warning>
 
 ---
 
 ## Configuration du pool de connexions
 
-FIM One configure en interne les paramètres du pool de connexions SQLAlchemy pour chaque back-end. Il s’agit de valeurs par défaut optimisées qui ne nécessitent pas de variables d’environnement (le pool SQLite peut être redimensionné avec `SQLITE_POOL_SIZE` / `SQLITE_MAX_OVERFLOW`) — elles sont appliquées automatiquement en fonction du schéma de `DATABASE_URL`. Les comprendre permet d’expliquer le comportement à l’exécution.
+FIM One configure en interne les paramètres du pool de connexions SQLAlchemy pour chaque back-end. Il s’agit de valeurs par défaut optimisées qui ne nécessitent aucune variable d’environnement (le pool SQLite peut être redimensionné avec `SQLITE_POOL_SIZE` / `SQLITE_MAX_OVERFLOW`) — elles sont appliquées automatiquement en fonction du schéma de `DATABASE_URL`. Les comprendre permet d’expliquer le comportement à l’exécution.
 
 ### Paramètres du pool SQLite
 
@@ -66,11 +66,11 @@ FIM One configure en interne les paramètres du pool de connexions SQLAlchemy po
 |---|---|---|
 | `pool_size` | `10` | Nombre de base de connexions persistantes dans le pool |
 | `max_overflow` | `5` | Connexions supplémentaires créées en cas de charge (jusqu’à 15 au total) |
-| Mode journal WAL | Activé | La journalisation WAL permet les lectures simultanées pendant une opération d’écriture, réduisant considérablement les conflits de verrous |
-| `busy_timeout` | `30s` | Lorsqu’un verrou d’écriture est détenu, les autres opérations d’écriture attendent jusqu’à 30 secondes avant de générer une erreur, au lieu d’échouer immédiatement |
+| Mode de journal WAL | Activé | La journalisation Write-Ahead Logging permet les lectures simultanées pendant une écriture, ce qui réduit considérablement les conflits de verrous |
+| `busy_timeout` | `30s` | Lorsque le verrou d’écriture est détenu, les autres écritures attendent jusqu’à 30 secondes avant de générer une erreur, au lieu d’échouer immédiatement |
 | `synchronous` | `NORMAL` | Sûr avec le mode WAL ; offre un meilleur débit d’écriture que la valeur par défaut `FULL` |
 
-Le mode WAL et le délai d’attente de 30 secondes sont configurés via des PRAGMA SQLite sur chaque nouvelle connexion. Cette combinaison garantit que les lectures de courte durée (chargement d’une liste de conversations, récupération des paramètres) ne sont pas bloquées par des transactions d’écriture longues, et que les écritures simultanées sont mises en file d’attente de manière fluide au lieu d’échouer.
+Le mode WAL et le délai d’attente de 30 secondes sont définis via des PRAGMA SQLite sur chaque nouvelle connexion. Cette combinaison garantit que les lectures de courte durée (chargement d’une liste de conversations, récupération des paramètres) ne sont pas bloquées par des transactions d’écriture longues, et que les écritures simultanées sont mises en file d’attente progressivement au lieu d’échouer.
 
 ### Paramètres du pool PostgreSQL
 
@@ -125,7 +125,7 @@ Les tables sont créées automatiquement au premier démarrage. Aucune migration
 
 ### Docker Compose (recommandé pour la production)
 
-Si vous déployez avec Docker Compose, **PostgreSQL et Redis sont déjà inclus et configurés automatiquement** — aucune configuration supplémentaire n’est nécessaire. Le fichier `docker-compose.yml` définit `DATABASE_URL` en interne — la valeur de votre fichier `.env` est remplacée :
+Si vous déployez avec Docker Compose, **PostgreSQL et Redis sont déjà inclus et configurés automatiquement** — vous n’avez rien d’autre à configurer. Le fichier `docker-compose.yml` définit `DATABASE_URL` en interne — la valeur de votre fichier `.env` est remplacée :
 
 ```yaml
 environment:

@@ -1,0 +1,50 @@
+FIM One {{ .Chart.AppVersion }} is being installed as {{ include "fim-one.fullname" . }} in namespace {{ .Release.Namespace }} (one pod; more are not supported).
+
+Wait for the application (the first start runs every database migration; an upgrade stops the old pod first, so the application is unavailable until the new one is ready):
+  kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ include "fim-one.fullname" . }} --timeout=10m
+
+{{- if .Values.ingress.enabled }}
+Open: http{{ if .Values.ingress.tls }}s{{ end }}://{{ first .Values.ingress.hosts }}/
+{{- if and .Values.ingress.apiDirect (not .Values.forwardedFor.trustedProxies) (not .Values.forwardedFor.allowAny) }}
+
+NOTE: /api goes to the API port directly and forwardedFor.trustedProxies is empty: requests made there are recorded with the Ingress controller's address, not the client's. Set forwardedFor.trustedProxies to the controller's pod network.
+{{- end }}
+{{- else }}
+Reach it without an Ingress:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "fim-one.fullname" . }} 3000:{{ .Values.service.webPort }} 8000:{{ .Values.service.apiPort }}
+  then open http://localhost:3000/ (chat streams go to port 8000)
+{{- end }}
+
+Create the administrator on that page. It asks for the setup token, FIM_SETUP_TOKEN:
+{{- if and .Values.secrets.existingSecret (not .Values.secrets.setupToken) }}
+  kubectl -n {{ .Release.Namespace }} get secret {{ .Values.secrets.existingSecret }} -o jsonpath='{.data.FIM_SETUP_TOKEN}' | base64 -d
+  If that prints nothing, add the key to the Secret and restart the deployment: without it no account can be created.
+{{- else if or .Values.secrets.setupToken .Values.secrets.generate }}
+  kubectl -n {{ .Release.Namespace }} get secret {{ include "fim-one.secretName" . }} -o jsonpath='{.data.FIM_SETUP_TOKEN}' | base64 -d
+{{- else }}
+  it is not set (secrets.setupToken), and without it no account can be created.
+{{- end }}
+{{- if ne .Values.service.type "ClusterIP" }}
+
+WARNING: service.type={{ .Values.service.type }} exposes the portal port (3000) outside the cluster. A request sent there directly sets its own client address (X-Forwarded-For is passed on to the API unchecked), so IP rules, the sign-in history and per-address limits do not hold for it. Use ClusterIP behind the Ingress (README.md "Client addresses").
+{{- end }}
+{{- if .Values.secrets.generate }}
+
+WARNING: secrets.generate=true. The keys and passwords were generated into Secret {{ include "fim-one.secretName" . }} (kept on uninstall). This is for trial installs: `helm template` and GitOps tools that render without the cluster produce new values every time, and a new CREDENTIAL_ENCRYPTION_KEY makes every stored credential unreadable. Copy the values out before switching to secrets.existingSecret:
+  kubectl -n {{ .Release.Namespace }} get secret {{ include "fim-one.secretName" . }} -o yaml > fim-one-secrets.yaml
+{{- end }}
+{{- if .Values.forwardedFor.allowAny }}
+
+WARNING: forwardedFor.allowAny=true. Any client that reaches the pod can set the address that IP rules, sign-in limits and the audit log record.
+{{- end }}
+{{- if eq .Values.codeExecution.mode "disabled" }}
+
+Code execution is off (codeExecution.mode=disabled). Switch off python_exec, node_exec and shell_exec under Admin -> Tools (/admin?tab=tools) so agents do not try them.
+{{- else if eq .Values.codeExecution.mode "local" }}
+
+WARNING: codeExecution.mode=local runs user code inside the application pod as the application's user: it can read and change every user's files, reach the cluster network and the cloud metadata address, and affect the portal. Single-user or trial installs only; add an egress NetworkPolicy.
+{{- end }}
+{{- if or (not .Values.persistence.data.enabled) (not .Values.persistence.uploads.enabled) }}
+
+WARNING: persistence is disabled for {{ if not .Values.persistence.data.enabled }}/app/data {{ end }}{{ if not .Values.persistence.uploads.enabled }}/app/uploads{{ end }}: its contents are lost whenever the pod is replaced.
+{{- end }}

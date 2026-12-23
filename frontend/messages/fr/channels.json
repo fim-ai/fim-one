@@ -5,7 +5,7 @@
   "create": "Nouveau Canal",
   "empty": {
     "title": "Aucun canal pour le moment",
-    "description": "Connectez une application Feishu, un webhook de bot de groupe Lark, Slack ou WeCom, ou une liste de diffusion pour envoyer des notifications d’agent.",
+    "description": "Connectez une application Feishu, un webhook de bot de groupe Lark, Slack ou WeCom, ou une liste de diffusion afin d’envoyer des notifications d’agent.",
     "cta": "Connectez votre premier canal"
   },
   "types": {
@@ -75,13 +75,13 @@
     "encrypt_key_required": "La clé de chiffrement est requise. Activez le chiffrement dans Feishu Open Platform -> Events & Callbacks -> Encryption Strategy, et collez la clé ici.",
     "typeHint": "Seule une application Feishu peut transmettre des demandes d’approbation. Les canaux webhook et e-mail envoient des notifications.",
     "sectionWebhook": "Webhook",
-    "sectionWebhookDescription": "Ajoutez un bot personnalisé (webhook entrant) au groupe sur la plateforme, puis collez l’URL fournie. Toute personne disposant de cette URL peut publier dans ce groupe.",
+    "sectionWebhookDescription": "Ajoutez un bot personnalisé (webhook entrant) au groupe sur la plateforme, puis collez l’URL qui vous est fournie. Toute personne disposant de cette URL peut publier dans ce groupe.",
     "webhook_url": "URL du webhook",
     "webhook_url_edit_placeholder": "Configuré — laissez vide pour conserver la valeur actuelle",
     "webhook_url_required": "L’URL du webhook est requise.",
-    "webhook_url_invalid": "Saisissez l’URL https du webhook fournie par cette plateforme.",
+    "webhook_url_invalid": "Saisissez l’URL HTTPS du webhook fournie par cette plateforme.",
     "sectionEmail": "Destinataires",
-    "sectionEmailDescription": "Les messages sont envoyés depuis le compte SMTP de cette instance. La liste d’autorisation des destinataires définie par l’opérateur s’applique.",
+    "sectionEmailDescription": "Les messages sont envoyés depuis le compte SMTP de cette instance. La liste blanche de destinataires définie par l’opérateur s’applique.",
     "email_to": "Adresses des destinataires",
     "email_to_placeholder": "ops@example.com, oncall@example.com",
     "email_to_hint": "Séparez plusieurs adresses par des virgules.",
@@ -121,7 +121,7 @@
     "webhookUrlLabel": "URL du webhook",
     "webhookConfigured": "Configuré (masqué)",
     "recipientsLabel": "Destinataires",
-    "testSendHintOutbound": "Envoyez un court message à la cible de ce canal pour vérifier qu’il peut l’acheminer."
+    "testSendHintOutbound": "Envoyez une courte notification à la cible de ce canal pour vérifier qu’il peut l’envoyer."
   },
   "actions": {
     "viewDetails": "Afficher les détails",

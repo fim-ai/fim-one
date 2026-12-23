@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import math
@@ -14,11 +15,17 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from fim_one.core.security import get_safe_async_client, validate_url
+from fim_one.core.oauth2 import OAuthClientConfig
+from fim_one.core.oauth2.config import public_view as oauth_public_view
+from fim_one.core.security import fetch_capped, get_safe_async_client, validate_url
 from fim_one.core.tool.connector.circuit_breaker import get_circuit_breaker_registry
-from fim_one.core.tool.connector.openapi_parser import parse_openapi_spec
+from fim_one.core.tool.connector.openapi_parser import (
+    OPENAPI_SPEC_MAX_BYTES,
+    parse_openapi_spec,
+)
 from fim_one.core.tool.connector.semantic_tags import get_all_semantic_tags
 from fim_one.web.exceptions import AppError
+from fim_one.core.assembly.credentials import saved_connector_credential
 from fim_one.core.audit import actions
 from fim_one.core.audit.resources import (
     ACTION_AUDITED_FIELDS,
@@ -45,6 +52,8 @@ from fim_one.web.schemas.connector import (
     ActionExportData,
     ActionResponse,
     ActionUpdate,
+    ConnectorBatchExportRequest,
+    ConnectorBatchImportRequest,
     ConnectorCreate,
     ConnectorExportData,
     ConnectorExportMeta,
@@ -161,6 +170,30 @@ def _strip_sensitive_auth_config(
     return {k: v for k, v in auth_config.items() if k not in sensitive}
 
 
+def _oauth_config_from_input(
+    value: dict[str, Any] | None, previous: Any = None
+) -> dict[str, Any]:
+    """The ``oauth_config`` to store from what the owner submitted; 400 when a field is bad."""
+    before = OAuthClientConfig.from_stored(previous) if previous else None
+    try:
+        return OAuthClientConfig.from_owner_input(value, previous=before).to_stored()
+    except ValueError as exc:
+        raise AppError(
+            "oauth_config_invalid",
+            status_code=400,
+            detail=str(exc),
+            detail_args={"reason": str(exc)},
+        ) from exc
+
+
+def _portable_oauth_config(value: Any) -> dict[str, Any] | None:
+    """What of an OAuth client travels in an export or an import: no secret, no registration."""
+    if not value:
+        return None
+    cfg = OAuthClientConfig.from_stored(value)
+    return cfg.with_updates(client_secret=None, registered=False).to_stored() or None
+
+
 async def _upsert_default_credential(
     connector_id: str, cred_blob: dict[str, Any], db: AsyncSession
 ) -> None:
@@ -209,11 +242,13 @@ def _connector_to_response(
         auth_config = _strip_sensitive_auth_config(connector.auth_type, connector.auth_config)
         base_url = connector.base_url
         db_config = _mask_db_config(connector.db_config)
+        oauth_config = oauth_public_view(connector.oauth_config)
     else:
         actions = []
         auth_config = None
         base_url = None
         db_config = None
+        oauth_config = None
     return ConnectorResponse(
         id=connector.id,
         user_id=connector.user_id,
@@ -225,6 +260,7 @@ def _connector_to_response(
         auth_type=connector.auth_type,
         auth_config=auth_config,
         db_config=db_config,
+        oauth_config=oauth_config,
         is_official=connector.is_official,
         forked_from=connector.forked_from,
         version=connector.version,
@@ -326,7 +362,11 @@ async def create_connector(
         auth_type=body.auth_type,
         auth_config=clean_auth_config or None,
         db_config=db_config,
+        oauth_config=(
+            _oauth_config_from_input(body.oauth_config) if body.auth_type == "oauth2" else None
+        ),
         allow_fallback=body.allow_fallback,
+        is_active=body.is_active,
         status="published",
     )
     db.add(connector)
@@ -544,13 +584,30 @@ async def update_connector(
             await _upsert_default_credential(connector_id, cred_blob, db)
             secrets_replaced.append("default_credential")
 
+    # The OAuth client (stored encrypted, the secret kept when left out).
+    new_auth = update_data.get("auth_type") or connector.auth_type
+    previous_oauth = connector.oauth_config
+    if new_auth != "oauth2":
+        if "oauth_config" in update_data or connector.oauth_config is not None:
+            update_data["oauth_config"] = None
+    elif "oauth_config" in update_data:
+        update_data["oauth_config"] = _oauth_config_from_input(
+            update_data["oauth_config"], previous_oauth
+        )
+    if "oauth_config" in update_data and update_data["oauth_config"] != previous_oauth:
+        secrets_replaced.append("oauth_config")
     # Handle allow_fallback separately (it's a direct column, not JSON)
     allow_fallback = update_data.pop("allow_fallback", None)
     if allow_fallback is not None:
         connector.allow_fallback = allow_fallback
 
+    from fim_one.core.oauth2.store import forget_if_retargeted, oauth_target
+
+    # Tokens are bound to the service and the client they were issued for.
+    target_before = oauth_target("connector", connector)
     for field, value in update_data.items():
         setattr(connector, field, value)
+    await forget_if_retargeted(db, "connector", connector, target_before)
 
     # Explicitly mark JSON columns as modified so SQLAlchemy flushes them
     # even when the dict content changes without an object identity change.
@@ -611,6 +668,9 @@ async def delete_connector(
     await purge_resource_subscriptions(
         db, resource_type="connector", resource_id=connector_id
     )
+    from fim_one.core.oauth2.store import forget_resource
+
+    await forget_resource(db, "connector", connector_id)
     await record_resource(db, current_user, actions.CONNECTOR_DELETE, "connector", connector)
     await db.delete(connector)
     await db.commit()
@@ -650,6 +710,7 @@ async def fork_connector(
         base_url=source.base_url,
         auth_type=source.auth_type,
         auth_config=source.auth_config,
+        oauth_config=_portable_oauth_config(source.oauth_config),
         db_config=None,  # credentials — do NOT copy
         status="draft",
         is_official=False,
@@ -715,6 +776,9 @@ async def resubmit_connector(
     connector = await _get_owned_connector(connector_id, current_user.id, db)
     if connector.publish_status != "rejected":
         raise AppError("not_rejected", status_code=400)
+    from fim_one.web.publish_review import require_may_resubmit
+
+    await require_may_resubmit(connector, current_user, db)
     connector.publish_status = "pending_review"
     connector.reviewed_by = None
     connector.reviewed_at = None
@@ -722,6 +786,9 @@ async def resubmit_connector(
 
     if connector.org_id:
         from fim_one.web.api.reviews import log_review_event
+        from fim_one.web.review_webhook import announce_after_commit
+
+        announce_after_commit(db, connector, "connector")
         await log_review_event(
             db=db,
             org_id=connector.org_id,
@@ -766,7 +833,8 @@ async def get_my_credentials(
     row = result.scalar_one_or_none()
     return ApiResponse(
         data=MyCredentialStatus(
-            has_credentials=row is not None,
+            has_credentials=row is not None
+            and saved_connector_credential(connector.auth_type, row.credentials_blob) is not None,
             auth_type=connector.auth_type,
             allow_fallback=getattr(connector, "allow_fallback", True),
         ).model_dump()
@@ -800,8 +868,6 @@ async def upsert_my_credentials(
 
     from fim_one.core.security.encryption import encrypt_credential
 
-    encrypted = encrypt_credential(cred_blob)
-
     existing = await db.execute(
         select(ConnectorCredential).where(
             ConnectorCredential.connector_id == connector_id,
@@ -810,6 +876,13 @@ async def upsert_my_credentials(
     )
     row = existing.scalar_one_or_none()
     replaced = row is not None
+    if row and connector.auth_type == "basic":
+        # The half left empty keeps what was saved; the form cannot show it.
+        saved = saved_connector_credential("basic", row.credentials_blob) or {}
+        for name in ("default_username", "default_password"):
+            if name not in cred_blob and saved.get(name):
+                cred_blob[name] = saved[name]
+    encrypted = encrypt_credential(cred_blob)
     if row:
         row.credentials_blob = encrypted
     else:
@@ -893,13 +966,19 @@ async def publish_connector(
     if body.scope == "org":
         if not body.org_id:
             raise AppError("org_id_required", status_code=400)
-        from fim_one.web.auth import require_org_member
+        from fim_one.core import org_permissions as perms
+        from fim_one.web.auth import require_org_permission
         if not is_market_org(body.org_id):
-            await require_org_member(body.org_id, current_user, db)
+            await require_org_permission(body.org_id, current_user, db, perms.RESOURCES_PUBLISH)
         connector.visibility = "org"
         connector.org_id = body.org_id
         from fim_one.web.publish_review import apply_publish_status
         await apply_publish_status(connector, body.org_id, db, resource_type="connector", publisher_id=current_user.id)
+        from fim_one.web.api.org_structure import publish_scope
+        await publish_scope(
+            db, current_user, org_id=body.org_id, resource_type="connector",
+            resource=connector, unit_ids=body.unit_ids,
+        )
 
         from fim_one.web.api.reviews import log_review_event
         await log_review_event(
@@ -948,9 +1027,12 @@ async def unpublish_connector(
     is_org_admin = False
 
     if getattr(connector, "visibility", "personal") == "org" and connector.org_id and not is_owner:
-        from fim_one.web.auth import user_is_org_admin
+        from fim_one.core import org_permissions as perms
+        from fim_one.web.auth import user_has_org_permission
 
-        is_org_admin = await user_is_org_admin(connector.org_id, current_user, db)
+        is_org_admin = await user_has_org_permission(
+            connector.org_id, current_user, db, perms.RESOURCES_UNPUBLISH
+        )
 
     if not (is_owner or is_admin or is_org_admin):
         raise AppError("unpublish_denied", status_code=403)
@@ -971,6 +1053,9 @@ async def unpublish_connector(
             actor=current_user,
         )
 
+    from fim_one.web.api.org_structure import clear_scope
+
+    await clear_scope(db, "connector", connector.id)
     connector.visibility = "personal"
     connector.org_id = None
     connector.publish_status = None
@@ -992,6 +1077,11 @@ async def unpublish_connector(
 # ---------------------------------------------------------------------------
 
 
+# A spec fetched from ``spec_url`` is read within this time (redirects and
+# body included), up to ``OPENAPI_SPEC_MAX_BYTES``.
+_SPEC_URL_DEADLINE_SECONDS = 60.0
+
+
 async def _resolve_openapi_spec(body: OpenAPIImportRequest) -> dict[str, Any]:
     """Resolve OpenAPI spec from one of three input modes.
 
@@ -1004,7 +1094,7 @@ async def _resolve_openapi_spec(body: OpenAPIImportRequest) -> dict[str, Any]:
 
     if raw is None and body.spec_url:
         try:
-            validate_url(body.spec_url)
+            await asyncio.to_thread(validate_url, body.spec_url)
         except ValueError as exc:
             raise AppError(
                 "spec_url_blocked",
@@ -1013,9 +1103,15 @@ async def _resolve_openapi_spec(body: OpenAPIImportRequest) -> dict[str, Any]:
             ) from exc
         try:
             async with get_safe_async_client(timeout=15) as client:
-                resp = await client.get(body.spec_url)
-                resp.raise_for_status()
-                raw = resp.text
+                resp = await fetch_capped(
+                    client,
+                    "GET",
+                    body.spec_url,
+                    max_bytes=OPENAPI_SPEC_MAX_BYTES,
+                    deadline=_SPEC_URL_DEADLINE_SECONDS,
+                )
+            resp.raise_for_status()
+            raw = resp.text
         except httpx.HTTPError as exc:
             raise AppError(
                 "spec_fetch_failed",
@@ -1161,23 +1257,9 @@ async def import_openapi_actions(
 # ---------------------------------------------------------------------------
 
 
-@router.get("/{connector_id}/export", response_model=ApiResponse)
-async def export_connector(
-    connector_id: str,
-    current_user: User = Depends(get_current_user),  # noqa: B008
-    db: AsyncSession = Depends(get_session),  # noqa: B008
-) -> ApiResponse:
-    """Export a connector configuration as a portable JSON structure.
-
-    Sensitive data (credentials, user_id, org_id) is stripped. The exported
-    JSON can be shared and re-imported into any FIM One instance.
-    Only the owner of the connector can export it.
-    """
+def _export_data(connector: Connector) -> dict[str, Any]:
+    """A connector as a portable JSON structure: no credential, owner or ids."""
     from datetime import UTC, datetime
-
-    connector = await _get_visible_connector(connector_id, current_user.id, db)
-    if connector.user_id != current_user.id:
-        raise AppError("export_denied", status_code=403, detail="Only the owner can export this resource")
 
     actions_data = [
         ActionExportData(
@@ -1204,29 +1286,96 @@ async def export_connector(
         base_url=connector.base_url,
         auth_type=connector.auth_type,
         auth_config=clean_auth_config,
+        oauth_config=_portable_oauth_config(connector.oauth_config),
         actions=actions_data,
         _meta=ConnectorExportMeta(
             exported_at=datetime.now(UTC).isoformat(),
         ),
     )
-    return ApiResponse(data=export_data.model_dump())
+    return export_data.model_dump()
 
 
-@router.post("/import", response_model=ApiResponse)
-async def import_connector(
-    body: ConnectorImportRequest,
+@router.get("/{connector_id}/export", response_model=ApiResponse)
+async def export_connector(
+    connector_id: str,
     current_user: User = Depends(get_current_user),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> ApiResponse:
-    """Import a connector from exported JSON.
+    """Export a connector configuration as a portable JSON structure.
 
-    Creates a new connector assigned to the current user with ``status='draft'``
-    and empty credentials. The ``warnings`` list in the response tells the user
-    which fields need manual configuration (e.g. credentials, base_url).
+    Sensitive data (credentials, user_id, org_id) is stripped. The exported
+    JSON can be shared and re-imported into any FIM One instance.
+    Only the owner of the connector can export it.
     """
+    connector = await _get_visible_connector(connector_id, current_user.id, db)
+    if connector.user_id != current_user.id:
+        raise AppError("export_denied", status_code=403, detail="Only the owner can export this resource")
+    return ApiResponse(data=_export_data(connector))
+
+
+@router.post("/export-batch", response_model=ApiResponse)
+async def export_connectors(
+    body: ConnectorBatchExportRequest,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Export several of the caller's own connectors in one file.
+
+    ``connector_ids`` names them; left out, every connector the caller owns
+    is exported (up to the batch limit). Naming one the caller does not own
+    is refused with 403, naming one that does not exist with 404. Like the
+    single export, no credential goes into the file.
+    """
+    from datetime import UTC, datetime
+
+    from fim_one.web.schemas.connector import MAX_BATCH_CONNECTORS
+
+    query = (
+        select(Connector)
+        .options(selectinload(Connector.actions))
+        .order_by(Connector.created_at)
+    )
+    if body.connector_ids is not None:
+        # An empty list exports nothing; leaving the field out exports all.
+        wanted = list(dict.fromkeys(body.connector_ids))
+        rows = (await db.execute(query.where(Connector.id.in_(wanted)))).scalars().all()
+        found = {c.id: c for c in rows}
+        missing = [cid for cid in wanted if cid not in found]
+        if missing:
+            raise AppError("connector_not_found", status_code=404)
+        if any(c.user_id != current_user.id for c in rows):
+            raise AppError(
+                "export_denied", status_code=403, detail="Only the owner can export this resource"
+            )
+        connectors = [found[cid] for cid in wanted]
+    else:
+        connectors = list(
+            (
+                await db.execute(
+                    query.where(Connector.user_id == current_user.id).limit(MAX_BATCH_CONNECTORS)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    return ApiResponse(
+        data={
+            "connectors": [_export_data(c) for c in connectors],
+            "_meta": ConnectorExportMeta(exported_at=datetime.now(UTC).isoformat()).model_dump(),
+        }
+    )
+
+
+async def _import_one(
+    db: AsyncSession, body: ConnectorImportRequest, current_user: User
+) -> tuple[Connector, list[str]]:
+    """Create one connector from its exported JSON (draft, no credentials); not committed."""
     # Imports never carry credentials: a hand-edited export could still hold
     # a token, and auth_config is stored in plaintext, so drop secret fields.
     clean_auth_config, _ = _split_auth_config(body.auth_type, body.auth_config)
+    oauth_config = None
+    if body.auth_type == "oauth2":
+        oauth_config = _portable_oauth_config(_oauth_config_from_input(body.oauth_config))
     connector = Connector(
         user_id=current_user.id,
         name=body.name,
@@ -1236,6 +1385,7 @@ async def import_connector(
         base_url=body.base_url,
         auth_type=body.auth_type,
         auth_config=clean_auth_config or None,
+        oauth_config=oauth_config,
         status="draft",
     )
     db.add(connector)
@@ -1265,30 +1415,82 @@ async def import_connector(
         changes=await connector_created_changes(db, connector),
         detail=f"imported; {len(body.actions)} action(s)",
     )
-    await db.commit()
-
-    # Reload with actions relationship for response serialization
-    result = await db.execute(
-        select(Connector)
-        .options(selectinload(Connector.actions))
-        .where(Connector.id == connector.id)
-    )
-    connector = result.scalar_one()
 
     # Build warnings for fields that need user attention
     warnings: list[str] = []
-    if body.auth_type and body.auth_type != "none":
+    if body.auth_type == "oauth2":
+        warnings.append("oauth_client")
+    elif body.auth_type and body.auth_type != "none":
         warnings.append("credentials")
     if body.connector_type == "api" and not body.base_url:
         warnings.append("base_url")
     if body.connector_type == "database":
         warnings.append("db_config")
+    return connector, warnings
 
+
+async def _reload_connectors(db: AsyncSession, ids: list[str]) -> list[Connector]:
+    result = await db.execute(
+        select(Connector)
+        .options(selectinload(Connector.actions))
+        .where(Connector.id.in_(ids))
+        .execution_options(populate_existing=True)
+    )
+    found = {c.id: c for c in result.scalars().all()}
+    return [found[i] for i in ids if i in found]
+
+
+@router.post("/import", response_model=ApiResponse)
+async def import_connector(
+    body: ConnectorImportRequest,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Import a connector from exported JSON.
+
+    Creates a new connector assigned to the current user with ``status='draft'``
+    and empty credentials. The ``warnings`` list in the response tells the user
+    which fields need manual configuration (e.g. credentials, base_url).
+    """
+    connector, warnings = await _import_one(db, body, current_user)
+    await db.commit()
+    (connector,) = await _reload_connectors(db, [connector.id])
     import_result = ConnectorImportResult(
         connector=_connector_to_response(connector, is_owner=True),
         warnings=warnings,
     )
     return ApiResponse(data=import_result.model_dump())
+
+
+@router.post("/import-batch", response_model=ApiResponse)
+async def import_connectors(
+    body: ConnectorBatchImportRequest,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Import every connector of a batch export, all or none.
+
+    Each is created as the single import creates it: a draft of the caller's,
+    with no credential. One that cannot be created rolls the whole batch back.
+    """
+    created: list[tuple[str, list[str]]] = []
+    for item in body.connectors:
+        connector, warnings = await _import_one(db, item, current_user)
+        created.append((connector.id, warnings))
+    await db.commit()
+    reloaded = await _reload_connectors(db, [cid for cid, _ in created])
+    warnings_by_id = dict(created)
+    return ApiResponse(
+        data={
+            "imported": [
+                ConnectorImportResult(
+                    connector=_connector_to_response(c, is_owner=True),
+                    warnings=warnings_by_id.get(c.id, []),
+                ).model_dump()
+                for c in reloaded
+            ]
+        }
+    )
 
 
 # ---------------------------------------------------------------------------

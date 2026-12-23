@@ -41,19 +41,19 @@ Die Schlüsseleinsicht: **Vollständige Werkzeug-Schemas sind gesprächsbezogen,
 
 ## Fünf Mechanismen zur schrittweisen Offenlegung
 
-FIM One wendet die schrittweise Offenlegung einheitlich auf fünf Ressourcentypen an. Jeder verwendet dasselbe zweistufige Muster, jedoch mit einem Meta-Tool, das auf die jeweilige Semantik zugeschnitten ist.
+FIM One wendet die schrittweise Offenlegung einheitlich auf fünf Ressourcentypen an. Jeder verwendet dasselbe zweistufige Muster, jedoch mit einem auf seine Semantik zugeschnittenen Meta-Tool.
 
-| Ressource | Meta-Tool | Stubs zeigen | On-Demand-Rückgabe | Konfigurationsvariable | Standard |
+| Ressource | Meta-Tool | Platzhalter zeigen | Bei Bedarf zurückgegeben | Konfigurationsvariable | Standard |
 |---|---|---|---|---|---|
 | Skills (wenn das Modul aktiviert ist; standardmäßig deaktiviert) | `read_skill` | Name + Beschreibung (120 Zeichen) | Vollständiger SOP-Inhalt + eingebettetes Skript | `SKILL_TOOL_MODE` | `progressive` |
-| API-Connectors | `connector` | Connector-Name + Aktionsliste | Vollständige Aktionsschemas mit Parametern | `CONNECTOR_TOOL_MODE` | `progressive` |
-| Datenbank-Connectors | `database` | Datenbankname + Tabellennamen + Anzahl | Spaltenschemas, SQL-Abfrageausführung | `DATABASE_TOOL_MODE` | `progressive` |
+| API-Konnektoren | `connector` | Name des Konnektors + Aktionsliste | Vollständige Aktionsschemas mit Parametern | `CONNECTOR_TOOL_MODE` | `progressive` |
+| Datenbank-Konnektoren | `database` | Datenbankname + Tabellennamen + Anzahl | Spaltenschemas, Ausführung von SQL-Abfragen | `DATABASE_TOOL_MODE` | `progressive` |
 | MCP-Server | `mcp` | Servername + Tool-Liste | Vollständige Tool-Schemas + Aufruf | `MCP_TOOL_MODE` | `progressive` |
-| Integrierte Tools | `request_tools` | Kompakter Katalog (Name + 80 Zeichen lange Beschreibung) | Vollständiges Tool-Schema in die Sitzung eingefügt | _(automatisch)_ | Automatisch bei mehr als 12 Tools |
+| Integrierte Tools | `request_tools` | Kompakter Katalog (Name + Beschreibung mit 80 Zeichen) | Vollständiges Tool-Schema in die Sitzung injiziert | _(automatisch)_ | Automatisch bei mehr als 12 Tools |
 
-### Skills -- `read_skill`
+### Skills – `read_skill`
 
-**Was das LLM zunächst sieht:**
+**Was das LLM anfänglich sieht:**
 
 ```
 ## Available Skills
@@ -62,13 +62,15 @@ Call read_skill(name) to load full content before executing any of these:
 - Refund Processing: Step-by-step refund workflow with approval gates...
 ```
 
-Jeder Stub umfasst ungefähr 30 Token – den Namen und die auf 120 Zeichen gekürzte Beschreibung des Skills (`SKILL_STUB_DESC_LENGTH`).
+Jeder Stub umfasst etwa 30 Token – einen Namen sowie die auf 120 Zeichen gekürzte Beschreibung des Skills (`SKILL_STUB_DESC_LENGTH`).
 
-**Was bei Bedarf passiert:** Das LLM ruft `read_skill("Customer Complaint SOP")` auf und erhält den vollständigen SOP-Text – potenziell Tausende von Token mit schrittweisen Anweisungen, Entscheidungsbäumen und eingebetteten Skripten. Dieser Inhalt wird als Tool-Ergebnis und nicht als System-Prompt-Text eingefügt und unterliegt daher in späteren Durchläufen der normalen Kontextverwaltung (Zusammenfassung, Kürzung).
+**Was bei Bedarf passiert:** Das LLM ruft `read_skill("Customer Complaint SOP")` auf und erhält den SOP-Text in Seiten mit bis zu 9.000 Zeichen (`read_skill(name, offset=…)` setzt bei längeren Texten die Ausgabe fort), gefolgt von der Liste der dem Skill zugeordneten Dateien, wenn er als Paket hochgeladen wurde. `read_skill(name, path="templates/report.md")` liest eine angehängte Textdatei. Dieser Inhalt wird als Tool-Ergebnis und nicht als System-Prompt-Text eingefügt und unterliegt daher in späteren Interaktionen der normalen Kontextverwaltung (Zusammenfassung, Kürzung). Die Stub-Liste enthält höchstens 100 Skills und 8.000 Zeichen.
 
-**Legacy-Modus:** `SKILL_TOOL_MODE=inline` bettet den vollständigen Skill-Inhalt direkt in den System-Prompt ein. Das eignet sich, wenn Sie nur wenige, kleine Skills haben – lässt sich aber schlecht skalieren.
+**Welche Skills und welche Version:** Ein Skill wird nur angeboten, wenn der Schalter des Plattformadministrators, alle zutreffenden Schalter der Organisationen (die Organisationen des Benutzers und die Organisation, für die der Skill veröffentlicht wurde) sowie der Schalter seines Eigentümers aktiviert sind. Ein Skill mit einem Rollout stellt einer festen, anhand eines Hashes der Skill- und Benutzer-IDs ausgewählten Benutzergruppe die ausgerollte Version bereit und allen anderen Benutzern die aktuelle Version.
 
-**Kontexteinsparungen:** Eine Bereitstellung mit 10 Skills, die durchschnittlich jeweils 2.000 Token umfassen, verbraucht im progressiven Modus ungefähr 300 Token (nur Stubs) statt etwa 20.000 Token im Inline-Modus. Das entspricht einer Reduzierung der persistenten Kontextkosten um 98 %.
+**Legacy-Modus:** `SKILL_TOOL_MODE=inline` bettet den Skill-Inhalt direkt in den System-Prompt ein. Jeder Skill wird dabei auf 3.000 Zeichen und alle zusammen auf 9.000 Zeichen begrenzt; `read_skill` wird weiterhin für den restlichen Inhalt angeboten. Dieser Modus eignet sich bei wenigen, kleinen Skills – skaliert jedoch schlecht.
+
+**Kontext-Einsparungen:** Eine Bereitstellung mit 10 Skills von durchschnittlich jeweils 2.000 Token verbraucht im progressiven Modus (nur Stubs) etwa 300 Token gegenüber etwa 20.000 Token im Inline-Modus. Das entspricht einer Reduzierung der persistenten Kontextkosten um 98 %.
 
 ### API-Konnektoren -- `connector`
 
@@ -145,9 +147,9 @@ MCP-Server sind der extremste Fall für progressive Offenlegung. Ein GitHub-MCP-
 
 ### Integrierte Tools – `request_tools`
 
-Der fünfte Mechanismus unterscheidet sich architektonisch von den anderen vier. Er fasst keinen Ressourcentyp hinter einem Meta-Tool zusammen. Stattdessen adressiert er den **Engpass bei der Tool-Auswahl** – was passiert, wenn dem Agent mehr als 12 Tools zur Verfügung stehen.
+Der fünfte Mechanismus unterscheidet sich architektonisch von den anderen vier. Er konsolidiert nicht einen Ressourcentyp hinter einem Meta-Tool. Stattdessen adressiert er den **Engpass bei der Tool-Auswahl** – was passiert, wenn dem Agenten mehr als 12 Tools zur Verfügung stehen.
 
-**Funktionsweise:** Wenn die Gesamtzahl der Tools `REACT_TOOL_SELECTION_THRESHOLD` (Standard: 12) überschreitet, wählt die ReAct-Engine bis zu 6 relevante Tools für die aktuelle Anfrage aus (zuerst per Keyword-Abgleich, andernfalls über einen leichtgewichtigen Fast-LLM-Aufruf) und fügt darüber hinaus angeheftete Tools wie `read_skill` und `update_plan` hinzu. Die übrigen Tools werden in einer vollständigen Registry gespeichert. Ein Meta-Tool `request_tools` wird automatisch registriert und listet alle nicht geladenen Tools als kompakten Katalog auf (Name + Beschreibung mit 80 Zeichen).
+**Funktionsweise:** Wenn die Gesamtzahl der Tools `REACT_TOOL_SELECTION_THRESHOLD` überschreitet (Standard: 12), wählt die ReAct-Engine bis zu 6 relevante Tools für die aktuelle Anfrage aus (zuerst über eine Schlüsselwortübereinstimmung, andernfalls über einen schlanken Fast-LLM-Aufruf) und fügt darüber hinaus fest verankerte Tools wie `read_skill` und `update_plan` hinzu. Die übrigen Tools werden in einer vollständigen Registry gespeichert. Ein Meta-Tool namens `request_tools` wird automatisch registriert und listet alle nicht geladenen Tools als kompakten Katalog auf (Name + Beschreibung mit 80 Zeichen).
 
 ```mermaid
 flowchart TD
@@ -172,28 +174,28 @@ Available tools not yet loaded:
 - python_exec: Execute Python code in a sandboxed environment and return the output...
 ```
 
-**Was bei Bedarf passiert:** `request_tools(tool_names=["web_search", "email_send"])` kopiert diese Tools aus der vollständigen Registry in die aktive Registry. Der System-Prompt wird bei der nächsten Iteration neu erstellt, sodass das LLM die vollständigen Schemas sieht. Dies ist ein Seiteneffekt – das Tool verändert die aktive Tool-Auswahl während der Unterhaltung.
+**Was bei Bedarf passiert:** `request_tools(tool_names=["web_search", "email_send"])` kopiert diese Tools aus der vollständigen Registry in die aktive Registry. Der System-Prompt wird bei der nächsten Iteration neu erstellt, sodass das LLM die vollständigen Schemata sieht. Dies ist ein Seiteneffekt – das Tool verändert die aktive Tool-Auswahl während des Gesprächs.
 
 **Keine Umgebungsvariable:** Dieser Mechanismus wird automatisch aktiviert, wenn die Tool-Auswahl die Menge filtert. Es gibt keine Umgebungsvariable `REQUEST_TOOLS_MODE`. Wenn du die Tool-Auswahl vollständig deaktivieren möchtest, setze `REACT_TOOL_SELECTION_THRESHOLD` auf eine sehr hohe Zahl.
 
-**Kontext-Einsparungen:** Die Einsparungen hängen davon ab, wie viele Tools verfügbar sind und wie viele davon die Auswahl aktiviert. Ein Agent mit 30 Tools, der nur 6 aktive Schemas sowie den `request_tools`-Katalog sieht, spart ungefähr 60–70 % des Tool-Schema-Kontexts.
+**Kontexteinsparungen:** Die Einsparungen hängen davon ab, wie viele Tools verfügbar sind und wie viele davon die Auswahl bestimmt. Wenn ein Agent mit 30 Tools nur 6 aktive Schemata sowie den `request_tools`-Katalog sieht, werden ungefähr 60–70 % des Tool-Schema-Kontexts eingespart.
 
-## Einordnung in die Tool-Assembly-Pipeline
+## Einordnung in die Tool-Zusammenstellungspipeline
 
-Die [Systemübersicht](/architecture/system-overview) beschreibt eine 8-Schritte-Tool-Assembly-Pipeline pro Anfrage. Progressive Offenlegung greift an mehreren Stellen:
+Die [Systemübersicht](/architecture/system-overview) beschreibt eine achtstufige Tool-Zusammenstellungspipeline pro Anfrage. Progressive Offenlegung greift an mehreren Stellen:
 
-| Pipeline-Schritt | Rolle der progressiven Offenlegung |
+| Pipelineschritt | Rolle der progressiven Offenlegung |
 |---|---|
-| **1. Basiserkennung** | Keine Auswirkung -- integrierte Tools werden normal geladen |
-| **2. Filterung nach Agentenkategorie** | Keine Auswirkung -- die Kategoriefilterung gilt unabhängig vom Modus |
-| **3. KB-Injektion** | Keine Auswirkung -- KB-Tools sind von Natur aus schlank (1--2 Tools) |
-| **4. Laden der Connectoren** | `ConnectorMetaTool` bündelt alle API-Connectoren; `DatabaseMetaTool` bündelt alle DB-Connectoren |
-| **5. Laden von MCP** | `MCPServerMetaTool` bündelt alle MCP-Server in einem Tool |
+| **1. Basiserkennung** | Keine Auswirkung – integrierte Tools werden normal geladen |
+| **2. Agentenkategoriefilter** | Keine Auswirkung – die Kategoriefilterung gilt unabhängig vom Modus |
+| **3. KB-Injektion** | Keine Auswirkung – KB-Tools sind von Natur aus leichtgewichtig (1–2 Tools) |
+| **4. Connector-Laden** | `ConnectorMetaTool` bündelt alle API-Connectoren; `DatabaseMetaTool` bündelt alle Datenbank-Connectoren |
+| **5. MCP-Laden** | `MCPServerMetaTool` bündelt alle MCP-Server in einem Tool |
 | **6. Skills-Injektion** | `ReadSkillTool` ersetzt den vollständigen Inhalt im System-Prompt durch kompakte Platzhalter |
-| **7. Registrierung von CallAgent** | Keine Auswirkung -- `call_agent` ist bereits ein einzelnes Tool mit einem Katalog |
-| **8. Laufzeitauswahl** | Das Meta-Tool `request_tools` wird registriert, wenn die Auswahl die Menge filtert |
+| **7. CallAgent-Registrierung** | Keine Auswirkung – `call_agent` ist bereits ein einzelnes Tool mit einem Katalog |
+| **8. Laufzeitauswahl** | Das Meta-Tool `request_tools` wird registriert, wenn Auswahlfilter die Menge einschränken |
 
-Der Gesamteffekt: Die Schritte 4--6 reduzieren die Anzahl der Tools jeweils auf 1 (oder eine kleine Konstante), und Schritt 8 fügt eine Sicherheitsvorkehrung hinzu, um dynamisch alles zu laden, was in der Auswahlphase übersehen wurde. Ein Agent, der im Legacy-Modus über 50 Tools hätte, könnte im progressiven Modus 8--10 Tools anzeigen -- deutlich weniger als der Auswahlgrenzwert.
+Der Nettoeffekt: Die Schritte 4–6 reduzieren die Anzahl der Tools jeweils auf 1 (oder eine kleine Konstante), und Schritt 8 fügt ein Sicherheitsnetz hinzu, um alles dynamisch zu laden, was die Auswahlphase übersehen hat. Ein Agent, der im Legacy-Modus mehr als 50 Tools hätte, präsentiert im progressiven Modus möglicherweise 8–10 – deutlich weniger als die Auswahlschwelle.
 
 ## Konfiguration
 
@@ -237,11 +239,11 @@ Ein alternatives Design würde das Framework automatisch Tool-Schemas basierend 
 
 3. **Kontexteffizienz.** Das Framework kann nicht wissen, welche Aktionen innerhalb eines Connectors das LLM benötigt. Das Erweitern aller Aktionen eines Connectors verschwendet Token für irrelevante. Das LLM sieht zunächst die Aktionsnamen (über den Stub), fordert dann nur das Schema der spezifischen Aktion an -- zweistufige Offenlegung in ihrer reinsten Form.
 
-### Warum ressourcenbezogene Meta-Tools statt eines universellen Tools?
+### Warum Meta-Tools pro Ressource statt eines universellen Tools?
 
-Ein einzelnes Tool `discover_resource(type, name)` wäre zwar einfacher zu implementieren, aber für das LLM schlechter geeignet. Ressourcenbezogene Meta-Tools bieten:
+Ein einzelnes Tool `discover_resource(type, name)` wäre zwar einfacher zu implementieren, aber für das LLM schlechter. Meta-Tools pro Ressource bieten:
 
-- **Typisierte Parameter.** `connector` verfügt über `subcommand`, `connector`, `action` und `parameters`. `database` verfügt über `subcommand`, `database`, `table` und `sql`. Die Parameterschemas teilen dem LLM genau mit, was erwartet wird.
+- **Typisierte Parameter.** `connector` hat `subcommand`, `connector`, `action` und `parameters`. `database` hat `subcommand`, `database`, `table` und `sql`. Die Parameterschemas zeigen dem LLM genau, was erwartet wird.
 - **Enum-Einschränkungen.** Jedes Meta-Tool listet seine gültigen Namen (Connector-Namen, Datenbanknamen, Servernamen) als Enum-Werte im Schema auf. Das LLM kann keinen Connector-Namen halluzinieren.
 - **Kategorie-Semantik.** Das Tool `connector` hat die Kategorie `connector`, `database` die Kategorie `database` und `mcp` die Kategorie `mcp`. Der Filter `tool_categories` eines Agenten gilt nur für integrierte Tools; welche Meta-Tools angezeigt werden, wird durch die dem Agenten zugeordneten Connectoren und MCP-Server bestimmt.
 

@@ -7,9 +7,11 @@ import { ComposerRow, ComposerSendButton, ComposerShell, ComposerTextarea } from
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Loader2, PanelRightOpen, PanelRightClose, ArrowDown, Zap, GitBranch, Paperclip, X, Plus, ChevronsUpDown, Check, Undo2, RotateCcw, Download, FileText, ChevronDown, ChevronUp, Sparkles, AlertTriangle } from "lucide-react"
+import { Loader2, PanelRightOpen, PanelRightClose, ArrowDown, Zap, GitBranch, Paperclip, X, Plus, ChevronsUpDown, Check, Undo2, RotateCcw, Download, FileText, ChevronDown, ChevronUp, Sparkles, AlertTriangle, Activity } from "lucide-react"
+import { TurnTraceSheet, type TraceSource } from "@/components/traces/turn-trace-sheet"
 import { UserAvatar } from "@/components/shared/user-avatar"
 import { toast } from "sonner"
+import { uploadFailure } from "@/lib/upload-errors"
 import { getErrorMessage } from "@/lib/error-utils"
 import { useSSE } from "@/hooks/use-sse"
 import { useSseResume } from "@/hooks/use-sse-resume"
@@ -26,7 +28,7 @@ import { useReactSteps } from "@/hooks/use-react-steps"
 import { useMediaQuery } from "@/hooks/use-media-query"
 import { useFaviconLoading } from "@/hooks/use-favicon-loading"
 import { useLocalStorage } from "@/hooks/use-local-storage"
-import { useChatDraft, NEW_CHAT_DRAFT_KEY, type ChatDraft } from "@/hooks/use-chat-draft"
+import { useChatDraft, saveDraft, NEW_CHAT_DRAFT_KEY, type ChatDraft } from "@/hooks/use-chat-draft"
 import { useStateWithRef } from "@/hooks/use-state-with-ref"
 import { useAuth } from "@/contexts/auth-context"
 import { useConversation } from "@/contexts/conversation-context"
@@ -36,8 +38,10 @@ import { cn, formatFileSize, isDocumentFile, isImageFile } from "@/lib/utils"
 import {
   DropdownMenu,
   DropdownMenuTrigger,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu"
 import {
   Popover,
@@ -84,6 +88,14 @@ const ALLOWED_EXTENSIONS = new Set([
   ".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg",
 ])
 
+// Where the "keep running when I leave" choice is kept.
+const KEEP_RUNNING_KEY = "fim.chat.keepRunning"
+/** How long Stop waits for the server before it closes the stream itself. */
+const STOP_REQUEST_WAIT_MS = 2000
+/** How often, and how many times, Stop asks for a turn that has no id yet. */
+const STOP_RETRY_MS = 500
+const STOP_ATTEMPTS = 20
+
 const MAX_UPLOAD_SIZE_MB = Number(process.env.NEXT_PUBLIC_MAX_UPLOAD_SIZE_MB || "50")
 const MAX_UPLOAD_SIZE_BYTES = MAX_UPLOAD_SIZE_MB * 1024 * 1024
 
@@ -107,6 +119,8 @@ interface PendingFile {
   previewUrl?: string
   status: "uploading" | "uploaded" | "failed"
   uploadResult?: FileUploadResponse
+  /** Why the upload failed, as the server put it, and whether another try can help. */
+  error?: { message: string; retryable: boolean }
 }
 
 interface PlaygroundPageProps {
@@ -133,6 +147,7 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
     activeConversation,
     activeId,
     createConversation,
+    deleteConversation,
     selectConversation,
     reconcileActiveDetail,
     animateTitle,
@@ -156,11 +171,19 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
     isRunning,
     isError,
     start,
+    follow,
+    currentTurnId,
     reset,
     abort,
     resumeState,
     resumeAttempt,
   } = useSseResume({ conversationId: activeId ?? undefined })
+  // Turns started from here go on when the page is closed (stopped only
+  // with the stop button). The choice is kept in this browser.
+  const [keepRunning, setKeepRunning] = useLocalStorage<boolean>(KEEP_RUNNING_KEY, false)
+  // The turn on screen does not stop when its stream closes: it was
+  // started with keepRunning, or it is followed after coming back to it.
+  const detachedTurnRef = useRef(false)
   // Live mirrors for use inside async callbacks / stale closures (refs avoid
   // rebuilding runWithQuery on every streamed message).
   const messagesRef = useRef(messages)
@@ -172,6 +195,11 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
   const [injectedMessages, setInjectedMessages] = useState<{id?: string; content: string; ts: number}[]>([])
   const failedInjectRef = useRef<string | null>(null)
   const pendingNextTurnRef = useRef<string | null>(null)
+  // Stop was pressed and the turn is still winding down: it reads no
+  // further message, so what is sent now waits for the next turn.
+  const stoppingRef = useRef(false)
+  // Counts the turns started from this page.
+  const turnSeqRef = useRef(0)
   // Synchronous guard against duplicate submissions (React state is async)
   const sendingRef = useRef(false)
   const autoSendingRef = useRef(false)
@@ -306,6 +334,8 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
   // When user clicks a DIFFERENT conversation in sidebar, sync mode and reset SSE.
   // Skip if we just created this conversation ourselves (selfCreatedIdRef).
   const prevActiveIdRef = useRef<string | null>(null)
+  // Text of a refused first message, for the composer once its conversation is gone.
+  const giveBackRef = useRef<string | null>(null)
   useEffect(() => {
     if (activeConversation && activeConversation.id !== prevActiveIdRef.current) {
       // Skip reset if this is a conversation we just created via send
@@ -316,13 +346,32 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
       }
       setMode("react")
       reset()
+      detachedTurnRef.current = false
       // With drafts on, the composer restores this conversation's own text
       // (its effect already ran — child effects fire before the parent's), so
       // clearing here would wipe what it just put back.
       if (!draftEnabled) setQuery("")
       setSourceMode(null)
       setPendingQuery(null)
-
+      // A turn of this conversation may be running (started here and left,
+      // or from another tab or device): show what it has done and follow it.
+      const openedId = activeConversation.id
+      // The running turn's message: the last one, unless it was injected.
+      const lastMessage = [...(activeConversation.messages ?? [])]
+        .reverse()
+        .find((m) => m.message_type !== "inject")
+      chatApi.activeTurn(openedId).then((active) => {
+        if (!active.running || !active.turn) return
+        if (activeIdRef.current !== openedId || isRunningRef.current) return
+        const turnMode: AgentMode = active.turn.mode === "dag" ? "dag" : "react"
+        setMode(turnMode)
+        setSourceMode(turnMode)
+        if (lastMessage?.role === "user") setPendingQuery(lastMessage.content)
+        detachedTurnRef.current = true
+        follow(active.turn.turn_id)
+      }).catch(() => {
+        // Not knowing about a running turn leaves the page as it was.
+      })
     }
     if (activeConversation) {
       prevActiveIdRef.current = activeConversation.id
@@ -334,7 +383,8 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
     if (!activeId && prevActiveIdRef.current !== null) {
       reset()
       // Same as above: the new-chat draft is the composer's to restore.
-      if (!draftEnabled) setQuery("")
+      if (!draftEnabled) setQuery(giveBackRef.current ?? "")
+      giveBackRef.current = null
       setSourceMode(null)
       setPendingQuery(null)
 
@@ -349,6 +399,7 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
       sseJustFinishedRef.current = true
     } else if (sseJustFinishedRef.current) {
       sseJustFinishedRef.current = false
+      stoppingRef.current = false
       setInjectedMessages([])
       // Extract auto-generated title from title event (new) or done event (backward compat)
       const titleMsg = messages.find((m) => m.event === "title")
@@ -414,7 +465,7 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
       if (isRunning && activeId) {
         // During post-processing, the agent is done — don't inject,
         // queue message for the next turn instead.
-        if (isPostProcessing) {
+        if (isPostProcessing || stoppingRef.current) {
           setQuery("")
           pendingNextTurnRef.current = trimmed
           setInjectedMessages(prev => [...prev, { content: trimmed, ts: Date.now() }])
@@ -444,6 +495,8 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
 
       if (isRunning || sendingRef.current || autoSendingRef.current) return
       sendingRef.current = true
+      stoppingRef.current = false
+      turnSeqRef.current += 1
       setRefusal(null)
 
       // Clear input and show user message immediately
@@ -451,6 +504,8 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
       setPendingQuery(trimmed)
 
       let convId = activeId
+      // Whether this send opened the conversation: its first turn.
+      const createdForThisTurn = !convId
 
       // Auto-create conversation if none selected
       if (!convId) {
@@ -497,6 +552,8 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
       if (selectedAgent?.id) body.agent_id = selectedAgent.id
       if (imageIds?.length) body.image_ids = imageIds.join(",")
       if (userMetadata) body.user_metadata = JSON.stringify(userMetadata)
+      if (keepRunning) body.keep_running = true
+      detachedTurnRef.current = keepRunning
       setSourceMode(mode)
       start(url, {
         body,
@@ -504,6 +561,42 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
           sendingRef.current = false
           const message = getErrorMessage(err, tError)
           toast.error(message)
+          if (
+            createdForThisTurn &&
+            convId &&
+            err instanceof ApiError &&
+            err.errorCode === "sensitive_word_blocked"
+          ) {
+            // The server records nothing for a blocked turn, so the
+            // conversation opened for it is empty, and its title is the
+            // blocked text: remove it and give the text back to edit.
+            const blockedId = convId
+            void deleteConversation(blockedId).then(
+              () => {
+                // The user may have opened another conversation meanwhile:
+                // that one, its address and its composer are left alone.
+                if (activeIdRef.current !== blockedId) return
+                // The callback above may predate this conversation being
+                // the active one, so it is cleared here, not by it.
+                // Clearing it makes the composer load the new-chat draft, so
+                // the text to give back has to be that draft.
+                giveBackRef.current = trimmed
+                if (user && !embedded) {
+                  saveDraft(user.id, NEW_CHAT_DRAFT_KEY, { text: trimmed, clips: [], attachments: [] })
+                }
+                clearActive()
+                if (!embedded && window.location.search.includes(blockedId)) {
+                  window.history.replaceState(null, "", "/")
+                }
+                setQuery(trimmed)
+              },
+              () => {
+                // Not removed: it stays, with the refusal under the message.
+                setRefusal({ query: trimmed, message, retryable: false })
+              },
+            )
+            return
+          }
           if (err instanceof ApiError) {
             setRefusal({ query: trimmed, message, retryable: isRetryableRefusal(err) })
           }
@@ -513,8 +606,51 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
       sendingRef.current = false
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isRunning, mode, start, activeId, createConversation, selectConversation, selectedAgent, setInjectedMessages, isPostProcessing],
+    [isRunning, mode, start, activeId, createConversation, deleteConversation, clearActive, selectConversation, selectedAgent, setInjectedMessages, isPostProcessing, keepRunning, embedded],
   )
+
+  // Stop: asked of the server, whose record then says the turn was stopped;
+  // a stream that only closes counts as an interruption. A turn that keeps
+  // running needs the request to stop at all. For one tied to its stream,
+  // closing the stream still ends it when the request fails or is slow.
+  const handleAbort = useCallback(() => {
+    const convId = activeIdRef.current
+    const turn = currentTurnId()
+    stoppingRef.current = true
+    if (detachedTurnRef.current && convId) {
+      const seq = turnSeqRef.current
+      const ask = (attempt: number) => {
+        chatApi.stopTurn(convId, turn ?? undefined).catch((err) => {
+          if (err instanceof ApiError && err.status === 404) {
+            // A turn with an id is over. One without is still being
+            // prepared, perhaps by another server process, and would run on
+            // unwatched: it is asked for again until it is there.
+            if (turn === null && attempt < STOP_ATTEMPTS && turnSeqRef.current === seq) {
+              setTimeout(() => {
+                if (turnSeqRef.current === seq) ask(attempt + 1)
+              }, STOP_RETRY_MS)
+            }
+            return
+          }
+          toast.error(getErrorMessage(err, tError))
+        })
+      }
+      ask(1)
+    } else if (convId) {
+      // Without an id the turn is still being prepared: the server finds it
+      // by its conversation.
+      const seq = turnSeqRef.current
+      const stopped = chatApi.stopTurn(convId, turn ?? undefined).catch(() => undefined)
+      const slow = new Promise((resolve) => setTimeout(resolve, STOP_REQUEST_WAIT_MS))
+      void Promise.race([stopped, slow]).then(() => {
+        // By then the stream may be the next message's.
+        if (currentTurnId() === turn || (turn === null && turnSeqRef.current === seq)) abort()
+      })
+      return
+    }
+    detachedTurnRef.current = false
+    abort()
+  }, [abort, currentTurnId, tError])
 
   const handleExampleSelect = useCallback(
     (example: string) => {
@@ -562,7 +698,9 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
           setMode(m)
         }}
         onRunWithQuery={runWithQuery}
-        onAbort={abort}
+        onAbort={handleAbort}
+        keepRunning={keepRunning}
+        onKeepRunningChange={setKeepRunning}
         onExampleSelect={handleExampleSelect}
         onNewChat={() => {
           reset()
@@ -847,6 +985,9 @@ interface PlaygroundContentProps {
   onModeChange: (mode: AgentMode) => void
   onRunWithQuery: (q: string, imageIds?: string[], userMetadata?: Record<string, unknown>) => void
   onAbort: () => void
+  /** Turns started from here go on when the page is closed. */
+  keepRunning: boolean
+  onKeepRunningChange: (value: boolean) => void
   onExampleSelect: (example: string) => void
   onNewChat: () => void
   isNewChat?: boolean
@@ -854,7 +995,7 @@ interface PlaygroundContentProps {
   embedded?: boolean
   isPostProcessing?: boolean
   /** Auto-resume state from useSseResume — drives the "Reconnecting…" badge. */
-  resumeState?: "idle" | "running" | "reconnecting" | "failed"
+  resumeState?: "idle" | "running" | "reconnecting" | "following" | "failed"
   resumeAttempt?: number
   /** Which unsent draft this composer owns: conversation id or NEW_CHAT_DRAFT_KEY. */
   draftKey: string
@@ -880,6 +1021,8 @@ function PlaygroundContent({
   onModeChange,
   onRunWithQuery,
   onAbort,
+  keepRunning,
+  onKeepRunningChange,
   onExampleSelect,
   onNewChat,
   isNewChat,
@@ -892,6 +1035,9 @@ function PlaygroundContent({
   draftEnabled,
 }: PlaygroundContentProps) {
   const t = useTranslations("playground")
+  const tTraces = useTranslations("traces")
+  // The turn whose call trace is open in the side sheet.
+  const [traceSource, setTraceSource] = useState<TraceSource | null>(null)
   const tc = useTranslations("common")
   const tError = useTranslations("errors")
   const { user } = useAuth()
@@ -1113,6 +1259,7 @@ function PlaygroundContent({
     const turns: Array<{
       user: MessageResponse | null
       orphanUsers: MessageResponse[]
+      assistantId: string
       assistantMetadata: Record<string, unknown> | null
       sseMessages: SSEMessage[]
     }> = []
@@ -1145,6 +1292,7 @@ function PlaygroundContent({
           turns.push({
             user: userMsg,
             orphanUsers,
+            assistantId: msg.id,
             assistantMetadata: msg.metadata,
             sseMessages: reconstructed,
           })
@@ -1623,6 +1771,15 @@ function PlaygroundContent({
     return valid
   }, [t])
 
+  // A failed upload keeps the server's reason on the attachment and shows it once.
+  const markUploadFailed = useCallback((fileId: string, name: string, err: unknown) => {
+    const error = uploadFailure(err, tError)
+    setPendingFiles((prev) =>
+      prev.map((f) => f.id === fileId ? { ...f, status: "failed" as const, error } : f)
+    )
+    toast.error(`${name}: ${error.message}`)
+  }, [setPendingFiles, tError])
+
   // Add files and start uploading immediately (eager upload)
   const addFiles = useCallback((files: File[]) => {
     const validFiles = validateFiles(files)
@@ -1645,15 +1802,13 @@ function PlaygroundContent({
         )
         uploadPromisesRef.current.delete(pf.id)
         return result
-      }).catch(() => {
-        setPendingFiles((prev) =>
-          prev.map((f) => f.id === pf.id ? { ...f, status: "failed" as const } : f)
-        )
+      }).catch((err: unknown) => {
+        markUploadFailed(pf.id, pf.name, err)
         uploadPromisesRef.current.delete(pf.id)
       })
       uploadPromisesRef.current.set(pf.id, promise)
     }
-  }, [validateFiles, setPendingFiles])
+  }, [validateFiles, setPendingFiles, markUploadFailed])
 
   // File input handler
   const handleFileUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1748,8 +1903,10 @@ function PlaygroundContent({
     // uploaded — there is nothing to retry.
     if (!file?.file) return
     const localFile = file.file
+    // A refusal answers the same file the same way: not sent again.
+    if (file.error && !file.error.retryable) return
     setPendingFiles((prev) =>
-      prev.map((f) => f.id === fileId ? { ...f, status: "uploading" as const } : f)
+      prev.map((f) => f.id === fileId ? { ...f, status: "uploading" as const, error: undefined } : f)
     )
     const promise = fileApi.upload(localFile).then((result) => {
       setPendingFiles((prev) =>
@@ -1757,14 +1914,12 @@ function PlaygroundContent({
       )
       uploadPromisesRef.current.delete(fileId)
       return result
-    }).catch(() => {
-      setPendingFiles((prev) =>
-        prev.map((f) => f.id === fileId ? { ...f, status: "failed" as const } : f)
-      )
+    }).catch((err: unknown) => {
+      markUploadFailed(fileId, file.name, err)
       uploadPromisesRef.current.delete(fileId)
     })
     uploadPromisesRef.current.set(fileId, promise)
-  }, [setPendingFiles, pendingFilesRef])
+  }, [setPendingFiles, pendingFilesRef, markUploadFailed])
 
   const removeClip = useCallback((clipId: string) => {
     setClips((prev) => prev.filter((c) => c.id !== clipId))
@@ -1994,6 +2149,17 @@ function PlaygroundContent({
     ))
   )
 
+  // History without stored stream events. While a running turn is followed,
+  // its user message is the live turn's bubble (pendingQuery), not history.
+  const fallbackHistoryMessages = useMemo(() => {
+    const msgs = (activeConversation?.messages ?? []).filter((m) => m.message_type !== "inject")
+    const last = msgs[msgs.length - 1]
+    if (isRunning && pendingQuery && last?.role === "user" && last.content === pendingQuery) {
+      return msgs.slice(0, -1)
+    }
+    return msgs
+  }, [activeConversation?.messages, isRunning, pendingQuery])
+
   // After page refresh: last message is a user message with no assistant reply → was stopped
   const refreshStoppedQuery = useMemo(() => {
     if (isRunning || hasLiveMessages) return null
@@ -2061,7 +2227,16 @@ function PlaygroundContent({
                 {pf.status === "uploaded" && (
                   <Check className="h-3 w-3 text-green-500" />
                 )}
-                {pf.status === "failed" && (
+                {pf.status === "failed" && pf.error && (
+                  <span
+                    className="max-w-[220px] truncate text-destructive"
+                    title={pf.error.message}
+                    data-testid="attachment-error"
+                  >
+                    {pf.error.message}
+                  </span>
+                )}
+                {pf.status === "failed" && (pf.error?.retryable ?? true) && (
                   <button
                     onClick={() => retryFileUpload(pf.id)}
                     className="text-destructive hover:text-destructive/80"
@@ -2176,6 +2351,19 @@ function PlaygroundContent({
               <Paperclip className="h-4 w-4" />
               {t("uploadFiles")}
             </DropdownMenuItem>
+            {!embedded && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuCheckboxItem
+                  checked={keepRunning}
+                  onCheckedChange={(checked) => onKeepRunningChange(checked === true)}
+                  onSelect={(e) => e.preventDefault()}
+                  title={t("keepRunningHint")}
+                >
+                  {t("keepRunning")}
+                </DropdownMenuCheckboxItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
           <ComposerTextarea
@@ -2463,13 +2651,32 @@ function PlaygroundContent({
                             hideDagGraph={hasLiveMessages}
                             onSuggestionSelect={idx === turnsArr.length - 1 && !hasCurrentTurn ? handleSuggestionSelect : undefined}
                           />
+                          {activeConversation?.id && (
+                            <div className="flex justify-end">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-6 gap-1 px-1.5 text-[11px] text-muted-foreground"
+                                onClick={() =>
+                                  setTraceSource({
+                                    kind: "message",
+                                    conversationId: activeConversation.id,
+                                    messageId: turn.assistantId,
+                                  })
+                                }
+                              >
+                                <Activity className="h-3 w-3" />
+                                {tTraces("openTrace")}
+                              </Button>
+                            </div>
+                          )}
                         </div>
                       </Fragment>
                     )
                   })}
                   {/* Fallback: old messages without sse_events */}
                   {!allHistoryTurns && !hasLiveMessages && hasHistory && (
-                    <HistoryMessages messages={activeConversation!.messages.filter(m => m.message_type !== "inject")} />
+                    <HistoryMessages messages={fallbackHistoryMessages} />
                   )}
                   {/* Compact divider -- shown when AI summarized older context */}
                   {compactEvent && (
@@ -2666,6 +2873,11 @@ function PlaygroundContent({
         onOpenChange={setExportOpen}
       />
     )}
+    <TurnTraceSheet
+      open={traceSource !== null}
+      onOpenChange={(next) => { if (!next) setTraceSource(null) }}
+      source={traceSource}
+    />
     </>
   )
 }

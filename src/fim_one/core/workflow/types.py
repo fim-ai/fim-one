@@ -23,6 +23,12 @@ class NodeType(str, Enum):
     CONNECTOR = "CONNECTOR"
     HUMAN_INTERVENTION = "HUMAN_INTERVENTION"
     MCP = "MCP"
+    HTTP_REQUEST = "HTTP_REQUEST"
+    ITERATION = "ITERATION"
+    VARIABLE_AGGREGATOR = "VARIABLE_AGGREGATOR"
+    TEXT_PROCESS = "TEXT_PROCESS"
+    INTENT_CLASSIFIER = "INTENT_CLASSIFIER"
+    LOOP = "LOOP"
 
 
 class NodeStatus(str, Enum):
@@ -60,6 +66,12 @@ _NODE_TIMEOUT_DEFAULTS_MS: dict[NodeType, int] = {
     NodeType.AGENT: 300_000,
     NodeType.LLM: 120_000,
     NodeType.MCP: 60_000,
+    # Longer than the longest request timeout the step accepts (120 s).
+    NodeType.HTTP_REQUEST: 130_000,
+    # For the whole list. Each item is also held to its own step's timeout.
+    NodeType.ITERATION: 600_000,
+    NodeType.INTENT_CLASSIFIER: 60_000,
+    NodeType.LOOP: 600_000,
 }
 
 
@@ -156,8 +168,17 @@ class ExecutionContext:
     # needs a decision fails (or, for an approval step with no database,
     # approves itself).
     can_suspend: bool = False
+    # Why nobody can be asked here, when ``can_suspend`` is False for a
+    # reason the step's own message should name (a step run for each item
+    # of a Batch or Loop step); ``None``: the general reason.
+    cannot_suspend_reason: str | None = None
     # Asked before every step: is this run still this process's to
     # execute? False once someone else closed its record (cancelled from
     # another process, or taken for dead). The step is then not run.
     # ``None`` for a context built by hand: always ours.
     still_owned: Callable[[], Any] | None = None
+    # What the run's HTTP Request steps were filled in with (header,
+    # address and body values): written ``***`` in the previews the run
+    # keeps of each step, in case the other side answered with them. The
+    # steps' outputs keep them.
+    masked_values: set[str] = field(default_factory=set)

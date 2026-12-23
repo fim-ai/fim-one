@@ -14,13 +14,13 @@ Le moteur d'exécution DAG de FIM One a été conçu avec une retenue délibér�
 
 Ajouter un protocole de remise explicite dupliquerait ce que les dépendances d'étapes fournissent déjà, sans expressivité supplémentaire.
 
-## Backflow — Inutile
+## Backflow — Non nécessaire
 
-**Pattern** : des étapes en aval renvoient leurs résultats aux étapes en amont pour une nouvelle évaluation (également appelé rétropropagation des résultats).
+**Pattern** : Des étapes en aval renvoient leurs résultats aux étapes en amont pour une nouvelle évaluation (également appelé rétropropagation des résultats).
 
-**Pourquoi l’exclure** : la boucle de replanification de PlanAnalyzer couvre déjà ce cas d’usage. Une fois toutes les étapes terminées, l’analyseur évalue si l’objectif initial a été atteint. Si ce n’est pas le cas (et si l’analyseur ne juge pas l’objectif irréalisable), il déclenche une replanification du travail restant en s’appuyant sur le contexte et les résultats du cycle précédent — notamment ce qui n’a pas fonctionné et ce qui a été appris.
+**Pourquoi l’exclure** : La boucle de replanification de PlanAnalyzer couvre déjà ce cas d’utilisation. Une fois toutes les étapes terminées, l’analyseur évalue si l’objectif initial a été atteint. Si ce n’est pas le cas (et que l’analyseur ne juge pas l’objectif irréalisable), il déclenche une replanification du travail restant en s’appuyant sur le contexte des résultats du cycle précédent — notamment ce qui a échoué et ce qui a été appris.
 
-Cette approche est plus grossière, mais plus robuste, que le backflow à chaque étape. Le backflow par étape crée des boucles de rétroaction complexes, difficiles à déboguer, et peut entraîner des cycles infinis. La boucle de replanification produit le même effet correctif avec un modèle d’exécution plus clair : planifier, exécuter, évaluer, puis replanifier si nécessaire.
+Il s’agit d’une approche plus globale, mais plus robuste, que le backflow étape par étape. Le backflow par étape crée des boucles de rétroaction complexes, difficiles à déboguer, et peut entraîner des cycles infinis. La boucle de replanification produit le même effet correctif avec un modèle d’exécution plus clair : planifier, exécuter, évaluer, puis replanifier si nécessaire.
 
 ## Équipes (Communication inter-agents) — Non nécessaire
 

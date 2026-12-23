@@ -18,11 +18,17 @@ from sqlalchemy.orm import selectinload
 
 from fim_one.core.audit import actions as audit_actions
 from fim_one.core.audit import resources as audited
-from fim_one.core.security import get_safe_async_client
+from fim_one.core.security import fetch_capped, get_safe_async_client
+from fim_one.core.tool.connector.openapi_parser import OPENAPI_SPEC_MAX_BYTES
 
 from ..base import BaseTool
 
 logger = logging.getLogger(__name__)
+
+# How much of an answer is read when only its start is shown: a test call
+# shows 10,000 characters, a connection check 500.
+_TEST_RESPONSE_MAX_BYTES = 64 * 1024
+_CHECK_RESPONSE_MAX_BYTES = 8 * 1024
 
 
 class _ConnectorBuilderBase(BaseTool, ABC):
@@ -431,9 +437,16 @@ class ConnectorUpdateSettingsTool(_ConnectorBuilderBase):
             if connector is None:
                 return "[Error] Connector not found or access denied."
 
+            from fim_one.core.oauth2.store import forget_if_retargeted, oauth_target
+
             before = audited.snapshot(connector, audited.CONNECTOR_AUDITED_FIELDS)
+            target_before = oauth_target("connector", connector)
             for field, value in updates.items():
                 setattr(connector, field, value)
+            if (connector.auth_type or "none") != "oauth2":
+                connector.oauth_config = None
+            # Users' OAuth tokens are not sent to another address or client.
+            await forget_if_retargeted(db, "connector", connector, target_before)
 
             await audited.record_resource_change(
                 db,
@@ -563,14 +576,19 @@ class ConnectorTestActionTool(_ConnectorBuilderBase):
 
             # Send request
             try:
-                async with get_safe_async_client(timeout=30, follow_redirects=True) as client:
-                    resp = await client.request(
-                        method=action.method,
-                        url=url,
+                async with get_safe_async_client(timeout=30, auth=auth) as client:
+                    # Only the start of the answer is shown; 30 s in all.
+                    resp = await fetch_capped(
+                        client,
+                        action.method,
+                        url,
+                        max_bytes=_TEST_RESPONSE_MAX_BYTES,
+                        deadline=30,
+                        truncate=True,
+                        follow_redirects=True,
                         headers=headers,
                         params=query_params or None,
                         json=body if body else None,
-                        auth=auth,
                     )
             except httpx.TimeoutException:
                 await self._record_test_call(db, connector, action, None)
@@ -780,8 +798,18 @@ class ConnectorTestConnectionTool(_ConnectorBuilderBase):
 
         t0 = time.monotonic()
         try:
-            async with get_safe_async_client(timeout=10, follow_redirects=True) as client:
-                resp = await client.get(url, headers=headers, auth=auth)
+            async with get_safe_async_client(timeout=10, auth=auth) as client:
+                # Only a snippet is shown; 10 s in all.
+                resp = await fetch_capped(
+                    client,
+                    "GET",
+                    url,
+                    max_bytes=_CHECK_RESPONSE_MAX_BYTES,
+                    deadline=10,
+                    truncate=True,
+                    follow_redirects=True,
+                    headers=headers,
+                )
             latency_ms = round((time.monotonic() - t0) * 1000)
         except httpx.TimeoutException:
             return json.dumps({"ok": False, "error": "Timeout after 10s", "url": url}, ensure_ascii=False)
@@ -960,10 +988,18 @@ class ConnectorImportOpenAPITool(_ConnectorBuilderBase):
             if _p.scheme not in {"http", "https"}:
                 return f"[Error] Unsafe URL scheme '{_p.scheme}'."
             try:
-                async with get_safe_async_client(timeout=20, follow_redirects=True) as client:
-                    resp = await client.get(url, headers={"Accept": "application/json"})
-                    resp.raise_for_status()
-                    spec = resp.json()
+                async with get_safe_async_client(timeout=20) as client:
+                    resp = await fetch_capped(
+                        client,
+                        "GET",
+                        url,
+                        max_bytes=OPENAPI_SPEC_MAX_BYTES,
+                        deadline=60,
+                        follow_redirects=True,
+                        headers={"Accept": "application/json"},
+                    )
+                resp.raise_for_status()
+                spec = resp.json()
             except httpx.TimeoutException:
                 return "[Error] Timeout fetching OpenAPI spec."
             except Exception as exc:

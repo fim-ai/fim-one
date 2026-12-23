@@ -692,8 +692,13 @@ class TestNoOtherWayIn:
         return found
 
     def test_rows_are_only_made_by_the_mcp_server_api(self) -> None:
-        """Create and fork. No import, market install, builder tool or agent copy makes one."""
-        assert self._hits(r"(?<!class )\bMCPServer(?:Model)?\(") == {"web/api/mcp_servers.py"}
+        """Create and fork, and the bundle import, which applies the create endpoint's
+        rule (``_enforce_stdio_policy``) to every server before it makes one. No market
+        install, builder tool or agent copy makes one."""
+        assert self._hits(r"(?<!class )\bMCPServer(?:Model)?\(") == {
+            "web/api/mcp_servers.py",
+            "web/services/asset_bundle.py",
+        }
 
     def test_stdio_is_only_started_from_two_places(self) -> None:
         assert self._hits(r"\.connect_stdio\(") == {

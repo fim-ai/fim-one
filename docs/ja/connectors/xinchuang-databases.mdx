@@ -4,27 +4,25 @@ icon: "database"
 description: "FIM Oneを中国国内のデータベース（KingbaseES、DM8、HighGo）に接続します。"
 ---
 
-FIM OneのDatabase Connectorには、PostgreSQL、MySQL、
-KingbaseES、HighGo、DM8の5つのドライバーが付属しています。KingbaseESとHighGoは
-PostgreSQLのワイヤプロトコルを使用するため、対応している3つのXinchuang（信创 —
-中国国内で生産されたソフトウェア）データベースのうち2つは追加の接続処理なしで動作します。
+FIM Oneのデータベースコネクタには、PostgreSQL、MySQL、
+KingbaseES、HighGo、DM8の5つのドライバーが付属しています。KingbaseESとHighGoはPostgreSQLの
+ワイヤプロトコルを使用するため、対応している3つのXinchuang（信创 — 中国国内で生産されたソフトウェア）データベースのうち2つは追加の接続処理なしで動作します。
 ベンダードライバーが必要なのはDM8（达梦）だけです。
 
 このガイドでは、それぞれのデータベースへの接続方法を説明します。
 
 <Info>
-  ドライバーのアーキテクチャを確認したい場合は、
-  [`src/fim_one/core/tool/connector/database/drivers/`](https://github.com/fim-ai/fim-one/tree/master/src/fim_one/core/tool/connector/database/drivers)を参照してください。
-  ワイヤプロトコルがPostgres互換の場合、別のドライバーの追加に必要なコードは約60行です。
+  ドライバーのアーキテクチャについては、[`src/fim_one/core/tool/connector/database/drivers/`](https://github.com/fim-ai/fim-one/tree/master/src/fim_one/core/tool/connector/database/drivers)を参照してください。
+  ワイヤプロトコルがPostgres互換であれば、別のドライバーの追加は約60行で実装できます。
 </Info>
 
 ## サポートマトリックス
 
 | データベース   | ベンダー               | プロトコル                 | ドライバーパッケージ                 | ステータス    |
 |----------------|------------------------|--------------------------|--------------------------------|-----------|
-| KingbaseES     | 人大金仓 / Kingbase     | PostgreSQLワイヤプロトコル | `asyncpg`（`[postgres]` に含まれる） | 本番環境対応 |
-| HighGo         | 瀚高 / HighGo          | PostgreSQLワイヤプロトコル | `asyncpg`（`[postgres]` に含まれる） | 本番環境対応 |
-| DM8            | 达梦 / DaMeng          | DMネイティブプロトコル       | `dmPython`（ベンダー提供の wheel）      | 本番環境対応 |
+| KingbaseES     | 人大金仓 / Kingbase     | PostgreSQL wire protocol | `asyncpg` (ships with `[postgres]`) | 本番対応済み |
+| HighGo         | 瀚高 / HighGo          | PostgreSQL wire protocol | `asyncpg` (ships with `[postgres]`) | 本番対応済み |
+| DM8            | 达梦 / DaMeng          | Native DM protocol       | `dmPython` (vendor wheel)      | 本番対応済み |
 
 ## 1. KingbaseES (人大金仓)
 
@@ -90,7 +88,7 @@ uv run python scripts/test_xinchuang_dbs.py \
 
 ## 3. DM8（達夢）
 
-DM8 は **PostgreSQL 互換ではなく**、独自の wire protocol と独自のカタログビュー（`ALL_TABLES`、`ALL_TAB_COLUMNS` など）を備えています。FIM One には、公式 Python クライアントをラップする専用の `DM8Driver` が付属しています。
+DM8 は **PostgreSQL 互換ではなく**、独自のワイヤプロトコルと独自のカタログビュー（`ALL_TABLES`、`ALL_TAB_COLUMNS`、...）を備えています。FIM One には、公式の Python クライアントをラップする専用の `DM8Driver` が付属しています。
 
 ### 前提条件: `dmPython` をインストール
 
@@ -148,7 +146,7 @@ uv run python scripts/test_xinchuang_dbs.py \
 
 Progressive Disclosureが有効な場合（`DATABASE_TOOL_MODE=progressive`、v0.8.1以降のデフォルト）、これらは`list_tables` / `discover` / `query`サブコマンドを持つ単一の`database`メタツールに統合されます。
 
-## 関連情報
+## 関連
 
 - [データベース設定](/configuration/database) — FIM One 自体のバックエンドストレージ
 - [環境変数](/configuration/environment-variables) — `DATABASE_TOOL_MODE`、`CREDENTIAL_ENCRYPTION_KEY`

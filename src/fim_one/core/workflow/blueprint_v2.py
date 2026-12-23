@@ -23,9 +23,34 @@ import copy
 import re
 from typing import Annotated, Any, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+)
 
+from .limits import (
+    AGGREGATOR_MAX_SOURCES,
+    BATCH_MAX_CONCURRENCY,
+    HTTP_DEFAULT_RESPONSE_BYTES,
+    HTTP_DEFAULT_TIMEOUT_SECONDS,
+    HTTP_MAX_HEADERS,
+    HTTP_MAX_RESPONSE_BYTES,
+    HTTP_MAX_TIMEOUT_SECONDS,
+    HTTP_RESERVED_HEADERS,
+    INTENT_MAX_DESCRIPTION_CHARS,
+    INTENT_MAX_INSTRUCTIONS_CHARS,
+    INTENT_MAX_INTENTS,
+    INTENT_MAX_NAME_CHARS,
+    LOOP_DEFAULT_ITERATIONS,
+    LOOP_MAX_ITERATIONS,
+    TEXT_MAX_CHARS,
+)
 from .types import NodeType
+from .variable_store import VARIABLE_REFERENCE
 
 SCHEMA_VERSION: Final = 2
 
@@ -40,6 +65,12 @@ NODE_TYPE_NAMES: dict[NodeType, str] = {
     NodeType.CONNECTOR: "connector",
     NodeType.HUMAN_INTERVENTION: "humanIntervention",
     NodeType.MCP: "mcp",
+    NodeType.HTTP_REQUEST: "httpRequest",
+    NodeType.ITERATION: "iteration",
+    NodeType.VARIABLE_AGGREGATOR: "variableAggregator",
+    NodeType.TEXT_PROCESS: "textProcess",
+    NodeType.INTENT_CLASSIFIER: "intentClassifier",
+    NodeType.LOOP: "loop",
 }
 NODE_TYPES_BY_NAME: dict[str, NodeType] = {v: k for k, v in NODE_TYPE_NAMES.items()}
 
@@ -161,6 +192,339 @@ class MCPNodeData(NodeDataBase):
     parameters: dict[str, Any] = Field(default_factory=dict)
 
 
+# A header whose name says it carries a secret. Its value may not be
+# written into the blueprint as plain text: it has to come from a variable
+# (``{{env.API_TOKEN}}``, an input), so the secret is stored encrypted with
+# the workflow's environment variables, or supplied by whoever runs it.
+_SECRET_HEADER_NAME = re.compile(
+    r"(?:^|[-_])(?:auth|authorization|cookie|token|secret|password|passwd|credentials?"
+    r"|signature|apikey)(?:$|[-_])|api[-_]?key|access[-_]?key|auth[-_]?key|secret[-_]?key",
+    re.IGNORECASE,
+)
+_HEADER_NAME = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")
+# The password of a URL's user-info (``//user:password@host``). Only in the
+# address itself: a URL quoted in the path or the query is not looked at.
+# The user-info runs to the last ``@`` before the path, as HTTP clients
+# read it, and the password from its first ``:``.
+_URL_PASSWORD = re.compile(r"^[^/?#]*://[^/?#:]*:([^/?#]*)@")
+
+
+def is_secret_header(name: str) -> bool:
+    """Whether a header of this name is taken to carry a secret."""
+    return bool(_SECRET_HEADER_NAME.search(name))
+
+
+class HttpHeader(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    value: str = ""
+
+    @field_validator("name")
+    @classmethod
+    def _name_is_a_header_name(cls, name: str) -> str:
+        if not _HEADER_NAME.fullmatch(name):
+            raise ValueError("is not a valid HTTP header name")
+        if name.lower() in HTTP_RESERVED_HEADERS:
+            raise ValueError(
+                f"the '{name}' header is set by the step itself (from the address and "
+                "the body) and may not be given"
+            )
+        return name
+
+    @field_validator("value")
+    @classmethod
+    def _secret_comes_from_a_variable(cls, value: str, info: ValidationInfo) -> str:
+        if "\r" in value or "\n" in value:
+            raise ValueError("may not contain a line break")
+        name = info.data.get("name")
+        if (
+            isinstance(name, str)
+            and is_secret_header(name)
+            and value.strip()
+            and not VARIABLE_REFERENCE.search(value)
+        ):
+            raise ValueError(
+                f"the '{name}' header carries a secret and may not be saved as plain "
+                "text: store the secret as a workflow environment variable and refer "
+                "to it, for example {{env.API_TOKEN}}"
+            )
+        return value
+
+
+class HttpRequestNodeData(NodeDataBase):
+    """One HTTP request. ``url``, header values and ``body`` are templates."""
+
+    method: Literal["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"] = "GET"
+    url: str = ""
+    headers: list[HttpHeader] = Field(default_factory=list, max_length=HTTP_MAX_HEADERS)
+    body: str = ""
+    timeout_seconds: float = Field(
+        default=HTTP_DEFAULT_TIMEOUT_SECONDS, gt=0, le=HTTP_MAX_TIMEOUT_SECONDS
+    )
+    max_response_bytes: int = Field(
+        default=HTTP_DEFAULT_RESPONSE_BYTES, gt=0, le=HTTP_MAX_RESPONSE_BYTES
+    )
+    follow_redirects: bool = True
+    # A 4xx or 5xx answer fails the step (so its retries and error strategy
+    # apply). Off: the answer is the step's output whatever its status.
+    fail_on_error_status: bool = True
+
+    @field_validator("headers")
+    @classmethod
+    def _each_header_once(cls, headers: list[HttpHeader]) -> list[HttpHeader]:
+        seen: set[str] = set()
+        for header in headers:
+            if header.name.lower() in seen:
+                raise ValueError(
+                    f"the '{header.name}' header is given more than once (header names "
+                    "are not case-sensitive)"
+                )
+            seen.add(header.name.lower())
+        return headers
+
+    @field_validator("url")
+    @classmethod
+    def _url_is_http(cls, url: str) -> str:
+        written = url.strip()
+        # The password itself has to come from a variable: a variable for
+        # the user name beside a password typed in does not make it one.
+        password = _URL_PASSWORD.match(written)
+        if password and password.group(1) and not VARIABLE_REFERENCE.search(password.group(1)):
+            raise ValueError(
+                "may not contain a password as plain text: store it as a workflow "
+                "environment variable and refer to it, for example {{env.API_PASSWORD}}"
+            )
+        if not written or written.startswith("{{"):
+            return url
+        if not written.lower().startswith(("http://", "https://")):
+            raise ValueError("must start with http:// or https://")
+        return url
+
+
+# -- Steps that run another step ----------------------------------------------
+#
+# A Batch step holds the one step it runs for each item, as ``{type, data}``
+# with the data model of that step type. Steps that wait for a person, that
+# branch, or that hold a step themselves cannot be held.
+
+
+class _SubStepBase(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class LLMSubStep(_SubStepBase):
+    type: Literal["llm"]
+    data: LLMNodeData = Field(default_factory=LLMNodeData)
+
+
+class AgentSubStep(_SubStepBase):
+    type: Literal["agent"]
+    data: AgentNodeData = Field(default_factory=AgentNodeData)
+
+
+class KnowledgeRetrievalSubStep(_SubStepBase):
+    type: Literal["knowledgeRetrieval"]
+    data: KnowledgeRetrievalNodeData = Field(default_factory=KnowledgeRetrievalNodeData)
+
+
+class ConnectorSubStep(_SubStepBase):
+    type: Literal["connector"]
+    data: ConnectorNodeData = Field(default_factory=ConnectorNodeData)
+
+
+class MCPSubStep(_SubStepBase):
+    type: Literal["mcp"]
+    data: MCPNodeData = Field(default_factory=MCPNodeData)
+
+
+class HttpRequestSubStep(_SubStepBase):
+    type: Literal["httpRequest"]
+    data: HttpRequestNodeData = Field(default_factory=HttpRequestNodeData)
+
+
+SubStep = Annotated[
+    LLMSubStep
+    | AgentSubStep
+    | KnowledgeRetrievalSubStep
+    | ConnectorSubStep
+    | MCPSubStep
+    | HttpRequestSubStep,
+    Field(discriminator="type"),
+]
+
+# v2 type names a step that runs another step may hold.
+SUB_STEP_TYPES: Final = (
+    "llm",
+    "agent",
+    "knowledgeRetrieval",
+    "connector",
+    "mcp",
+    "httpRequest",
+)
+
+
+class IterationNodeData(NodeDataBase):
+    """Run ``step`` once for each item of a list.
+
+    ``items`` is a reference to the list (``{{start_1.rows}}``). Inside the
+    step, ``{{item}}`` is the current item (``{{item.name}}`` a field of
+    it) and ``{{index}}`` its position, from 0.
+    """
+
+    items: str = ""
+    step: SubStep | None = None
+    concurrency: int = Field(default=1, ge=1, le=BATCH_MAX_CONCURRENCY)
+    # ``stop``: the first item that fails fails the step. ``skip``: the
+    # item is left out, its error recorded, and the rest go on.
+    on_item_error: Literal["stop", "skip"] = "stop"
+
+
+class LoopCondition(BaseModel):
+    """When a Loop step stops before its last round.
+
+    ``variable`` is ``output`` (what the step returned this round), a path
+    into it (``output.done``) or any variable of the run.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    variable: str = "output"
+    operator: Literal[
+        "==", "!=", ">", "<", ">=", "<=", "contains", "not_contains", "is_empty", "is_not_empty"
+    ] = "=="
+    value: Any = ""
+
+
+class LoopNodeData(NodeDataBase):
+    """Run ``step`` again and again, at most ``max_iterations`` times.
+
+    Inside the step, ``{{index}}`` is the round, from 0, and
+    ``{{previous}}`` what the step returned the round before (empty in the
+    first). With ``until``, the loop stops after the first round whose
+    output meets the condition.
+    """
+
+    step: SubStep | None = None
+    max_iterations: int = Field(default=LOOP_DEFAULT_ITERATIONS, ge=1, le=LOOP_MAX_ITERATIONS)
+    until: LoopCondition | None = None
+
+
+def sub_step_of(raw_node: Any) -> tuple[NodeType, dict[str, Any]] | None:
+    """The step a v2 node dict holds: its engine type and data, or ``None``."""
+    if node_type_of(raw_node) not in (NodeType.ITERATION, NodeType.LOOP):
+        return None
+    data = raw_node.get("data")
+    step = data.get("step") if isinstance(data, dict) else None
+    if not isinstance(step, dict):
+        return None
+    step_type = NODE_TYPES_BY_NAME.get(step.get("type") or "")
+    step_data = step.get("data")
+    if step_type is None or step.get("type") not in SUB_STEP_TYPES:
+        return None
+    return step_type, step_data if isinstance(step_data, dict) else {}
+
+
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+class AggregatorSource(BaseModel):
+    """One variable to take: a reference (``{{llm_1.output}}``) and, for
+    ``object`` mode, the key its value is put under."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = ""
+    variable: str = ""
+
+
+class VariableAggregatorNodeData(NodeDataBase):
+    """Bring the outputs of several branches together.
+
+    - ``first``: the first source that has a value (after a branch, the
+      variable of whichever branch ran);
+    - ``list``: the values of the sources that have one, in order;
+    - ``object``: every source under its ``name`` (``None`` without a value).
+    """
+
+    mode: Literal["first", "list", "object"] = "first"
+    sources: list[AggregatorSource] = Field(
+        default_factory=list, max_length=AGGREGATOR_MAX_SOURCES
+    )
+
+    @field_validator("sources")
+    @classmethod
+    def _object_keys_are_names(
+        cls, sources: list[AggregatorSource], info: ValidationInfo
+    ) -> list[AggregatorSource]:
+        if info.data.get("mode") != "object":
+            return sources
+        seen: set[str] = set()
+        for source in sources:
+            if not _NAME.fullmatch(source.name):
+                raise ValueError(
+                    "in object mode every variable needs a name of letters, digits and "
+                    f"underscores, not starting with a digit (got '{source.name}')"
+                )
+            if source.name in seen:
+                raise ValueError(f"the name '{source.name}' is used twice")
+            seen.add(source.name)
+        return sources
+
+
+class TextProcessNodeData(NodeDataBase):
+    """Work on text without a model.
+
+    ``input`` is a template. ``template`` returns it filled in; ``split``
+    cuts it at ``separator`` into a list; ``join`` takes a reference to a
+    list and joins it with ``separator``; ``replace`` swaps every ``search``
+    for ``replacement`` (plain text, not a pattern); ``truncate`` keeps the
+    first ``max_length`` characters; ``json_parse`` reads it as JSON. In
+    ``separator``, ``\\n`` and ``\\t`` stand for a line break and a tab.
+    """
+
+    operation: Literal["template", "split", "join", "replace", "truncate", "json_parse"] = (
+        "template"
+    )
+    input: str = ""
+    separator: str = ""
+    search: str = ""
+    replacement: str = ""
+    max_length: int | None = Field(default=None, gt=0, le=TEXT_MAX_CHARS)
+
+
+class Intent(BaseModel):
+    """One intent. Its edge leaves the node on handle ``intent-{id}``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    name: str = Field(default="", max_length=INTENT_MAX_NAME_CHARS)
+    description: str = Field(default="", max_length=INTENT_MAX_DESCRIPTION_CHARS)
+
+
+class IntentClassifierNodeData(NodeDataBase):
+    """Have the model say which of the listed intents a text expresses.
+
+    The run goes on along the chosen intent's handle, or along
+    ``source-default`` when the model names none of them.
+    """
+
+    query_template: str = ""
+    intents: list[Intent] = Field(default_factory=list, max_length=INTENT_MAX_INTENTS)
+    instructions: str = Field(default="", max_length=INTENT_MAX_INSTRUCTIONS_CHARS)
+
+    @field_validator("intents")
+    @classmethod
+    def _ids_are_unique(cls, intents: list[Intent]) -> list[Intent]:
+        seen: set[str] = set()
+        for intent in intents:
+            if intent.id in seen:
+                raise ValueError(f"the intent id '{intent.id}' is used twice")
+            seen.add(intent.id)
+        return intents
+
+
 class Position(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -220,6 +584,36 @@ class MCPNode(_NodeBase):
     data: MCPNodeData = Field(default_factory=MCPNodeData)
 
 
+class HttpRequestNode(_NodeBase):
+    type: Literal["httpRequest"]
+    data: HttpRequestNodeData = Field(default_factory=HttpRequestNodeData)
+
+
+class IterationNode(_NodeBase):
+    type: Literal["iteration"]
+    data: IterationNodeData = Field(default_factory=IterationNodeData)
+
+
+class TextProcessNode(_NodeBase):
+    type: Literal["textProcess"]
+    data: TextProcessNodeData = Field(default_factory=TextProcessNodeData)
+
+
+class IntentClassifierNode(_NodeBase):
+    type: Literal["intentClassifier"]
+    data: IntentClassifierNodeData = Field(default_factory=IntentClassifierNodeData)
+
+
+class LoopNode(_NodeBase):
+    type: Literal["loop"]
+    data: LoopNodeData = Field(default_factory=LoopNodeData)
+
+
+class VariableAggregatorNode(_NodeBase):
+    type: Literal["variableAggregator"]
+    data: VariableAggregatorNodeData = Field(default_factory=VariableAggregatorNodeData)
+
+
 WorkflowNodeV2 = Annotated[
     StartNode
     | EndNode
@@ -229,7 +623,13 @@ WorkflowNodeV2 = Annotated[
     | KnowledgeRetrievalNode
     | ConnectorNode
     | HumanInterventionNode
-    | MCPNode,
+    | MCPNode
+    | HttpRequestNode
+    | IterationNode
+    | VariableAggregatorNode
+    | TextProcessNode
+    | IntentClassifierNode
+    | LoopNode,
     Field(discriminator="type"),
 ]
 
@@ -244,6 +644,12 @@ NODE_MODELS: dict[str, type[_NodeBase]] = {
     "connector": ConnectorNode,
     "humanIntervention": HumanInterventionNode,
     "mcp": MCPNode,
+    "httpRequest": HttpRequestNode,
+    "iteration": IterationNode,
+    "variableAggregator": VariableAggregatorNode,
+    "textProcess": TextProcessNode,
+    "intentClassifier": IntentClassifierNode,
+    "loop": LoopNode,
 }
 
 
@@ -312,6 +718,10 @@ def _field_errors(raw: dict[str, Any], exc: ValidationError) -> list[dict[str, A
         # Drop the discriminator tag pydantic inserts after the list index.
         if len(loc) > 2 and loc[0] == "nodes" and loc[2] in NODE_MODELS:
             loc.pop(2)
+        # And the one after a held step: ``data.step.llm.data`` -> ``data.step.data``.
+        for at in range(len(loc) - 1, 0, -1):
+            if loc[at - 1] == "step" and loc[at] in SUB_STEP_TYPES:
+                loc.pop(at)
         node_id: str | None = None
         index = loc[1] if len(loc) > 1 and loc[0] == "nodes" else None
         if (

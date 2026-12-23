@@ -178,7 +178,6 @@
   "myCredentialsHelpWithFallback": "Legen Sie Ihre eigenen Anmeldedaten für diese Verbindung fest. Falls nicht gesetzt, werden die Standardanmeldedaten des Inhabers verwendet.",
   "myCredentialsHelpRequired": "Diese Verbindung erfordert, dass Sie Ihre eigenen Anmeldedaten bereitstellen.",
   "myCredentialsSaved": "Anmeldedaten erfolgreich gespeichert",
-  "myCredentialsSaveFailed": "Fehler beim Speichern der Anmeldedaten",
   "myCredentialsDeleted": "Anmeldedaten gelöscht",
   "credentialsHelpOwner": "Sicher gespeichert. Lassen Sie das Feld leer, um vorhandene Anmeldedaten beizubehalten.",
   "publishTitle": "Verbindung veröffentlichen",
@@ -237,5 +236,9 @@
   "aiPartialFailure": "Abgeschlossen mit {count, plural, one {# Fehler} other {# Fehlern}}",
   "aiAllFailed": "Alle Operationen fehlgeschlagen",
   "pii": "PII",
-  "piiTooltip": "Maskiere die Werte dieser Spalte in den Abfrageergebnissen. Der Agent sieht weiterhin, dass die Spalte vorhanden ist, aber niemals deren Inhalte."
+  "piiTooltip": "Maskiere die Werte dieser Spalte in den Abfrageergebnissen. Der Agent sieht weiterhin, dass die Spalte vorhanden ist, aber niemals deren Inhalte.",
+  "authTypeOAuth2": "OAuth 2.0 (jeder Benutzer autorisiert)",
+  "exportAll": "Alle exportieren",
+  "exportAllSuccess": "{count, plural, one {# Connector} other {# Connector}} exportiert. Anmeldedaten sind nicht enthalten.",
+  "importBatchSuccess": "{count, plural, one {# Connector} other {# Connector}} als Entwürfe importiert. Geben Sie vor der Verwendung die Anmeldedaten ein."
 }

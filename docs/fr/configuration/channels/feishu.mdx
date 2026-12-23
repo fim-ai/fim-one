@@ -1,12 +1,12 @@
 ---
 title: "Canal Feishu (Lark)"
 icon: "comment-dots"
-description: "Reliez FIM One à une application Feishu pour envoyer des messages et des cartes d’approbation interactives."
+description: "Connectez FIM One à une application Feishu pour envoyer des messages et des cartes d’approbation interactives."
 ---
 
-Un canal Feishu offre aux agents d’une même organisation une ligne directe unique vers un groupe Feishu : des notifications sortantes et des cartes interactives Approuver / Rejeter (via le hook `approval_gate`).
+Un canal Feishu offre aux agents d’une même organisation une ligne directe unique vers un groupe Feishu : des notifications sortantes et des cartes interactives « Approuver / Rejeter » (via le hook `approval_gate`).
 
-Ce guide présente la configuration de bout en bout. Il suppose que FIM One est accessible depuis une origine HTTPS stable — appelons-la `API_BASE_URL` (par exemple, `https://one.yourdomain.com`).
+Ce guide présente la configuration de bout en bout. Il suppose que FIM One est accessible via une origine HTTPS stable — appelons-la `API_BASE_URL` (par ex. `https://one.yourdomain.com`).
 
 ## 1. Créer une application Feishu
 
@@ -38,7 +38,7 @@ Abonnez-vous aux événements suivants :
 
 - `card.action.trigger` — clics sur les boutons Approuver / Rejeter
 
-Sur la même page, définissez une **Clé de chiffrement** (obligatoire : FIM One rejette les canaux Feishu qui n’en possèdent pas et l’utilise pour vérifier et déchiffrer les callbacks) et, éventuellement, un **Jeton de vérification**.
+Sur la même page, définissez une **clé de chiffrement** (obligatoire : FIM One rejette un canal Feishu qui n’en possède pas et l’utilise pour vérifier et déchiffrer les callbacks) et, éventuellement, un **jeton de vérification**.
 
 ## 4. Ajouter le canal dans FIM One
 
@@ -48,13 +48,13 @@ Sur la même page, définissez une **Clé de chiffrement** (obligatoire : FIM On
 
    | Champ | Source |
    |---|---|
-   | **Nom** | N’importe quel libellé interne (par ex. `Ops team Feishu`) |
-   | **App ID** | De l’étape 1 (`cli_xxxxxxxxxxxxxxxx`) |
-   | **App Secret** | De l’étape 1 |
-   | **Verification Token** | (Facultatif) De l’étape 3 |
-   | **Encrypt Key** | Obligatoire. De l’étape 3 |
+   | **Nom** | Tout libellé interne (par ex. `Ops team Feishu`) |
+   | **ID de l’application** | Depuis l’étape 1 (`cli_xxxxxxxxxxxxxxxx`) |
+   | **Secret de l’application** | Depuis l’étape 1 |
+   | **Jeton de vérification** | (Facultatif) Depuis l’étape 3 |
+   | **Clé de chiffrement** | Obligatoire. Depuis l’étape 3 |
 
-4. Cliquez sur **Parcourir les discussions** — FIM One contacte Feishu avec vos identifiants et répertorie tous les groupes dont le bot est actuellement membre.
+4. Cliquez sur **Parcourir les discussions** — FIM One appelle Feishu avec vos identifiants et répertorie tous les groupes dont le bot est actuellement membre.
 
 <Tip>
 Si la liste est vide, le bot n’a encore été ajouté à aucun groupe. Ouvrez Feishu, ajoutez le bot au groupe cible, puis rouvrez le sélecteur.
@@ -82,15 +82,15 @@ Si ce n'est pas le cas :
 - **Silent failure** — confirmez que le bot est réellement dans le groupe (sélecteur de l'étape 4) et que `is_active` est true sur la ligne du canal.
 - **Verification fails on step 5** — confirmez que `API_BASE_URL` est HTTPS et publiquement accessible ; Feishu refuse les URL de requête non-HTTPS.
 
-## 7. Configurer un agent (facultatif — approbations)
+## 7. Connecter un agent (facultatif — approbations)
 
 Pour soumettre les appels d’outils à l’approbation du groupe :
 
-1. Sur l’action de l’outil ou du connecteur, activez **Confirmation requise**.
-2. Dans la section **Approbation** de l’éditeur d’agent, sélectionnez ce canal comme **Canal d’approbation** et définissez le mode sur **Automatique** ou **Canal uniquement**. La barrière est automatiquement associée à chaque agent ; aucune configuration de hook n’est nécessaire.
-3. Définissez la **Portée des approbateurs** (initiateur, propriétaire de l’agent ou membre de l’organisation). Les approbateurs doivent avoir associé leur compte Feishu à leur utilisateur FIM One ; sinon, leur clic est ignoré.
+1. Dans l’action de l’outil ou du connecteur, activez **Requires confirmation**.
+2. Dans la section **Approval** de l’éditeur d’agents, sélectionnez ce canal comme **Approval channel** et définissez le mode sur **Auto** ou **Channel only**. La confirmation est automatiquement ajoutée à chaque agent ; aucune configuration de hook n’est nécessaire.
+3. Définissez l’**Approver scope** (initiateur, propriétaire de l’agent ou n’importe quel membre de l’organisation). Les approbateurs doivent avoir associé leur compte Feishu à leur utilisateur FIM One, sinon leur clic est ignoré.
 
-Lorsque l’agent tente d’exécuter un outil soumis à approbation, une carte interactive est publiée dans le groupe avec les options **Approuver** / **Rejeter**. L’outil attend (le flux SSE est mis en pause) jusqu’à ce qu’un approbateur autorisé sélectionne l’une des options ; la décision est renvoyée dans le flux, puis l’agent termine son exécution ou l’interrompt.
+Lorsque l’agent tente d’exécuter un outil soumis à approbation, une carte interactive est publiée dans le groupe avec les options **Approve** / **Reject**. L’outil attend (le flux SSE est suspendu) jusqu’à ce qu’un approbateur autorisé sélectionne l’une des options ; la décision est renvoyée dans le flux et l’agent termine ou interrompt l’opération.
 
 ## Dépannage
 
@@ -139,4 +139,4 @@ Le webhook retourne maintenant une carte de remplacement à la première décisi
 
 ### Une organisation, deux canaux Feishu
 
-Une approbation est envoyée au canal sélectionné comme **Canal d’approbation** de l’agent, et à aucun autre. Plusieurs canaux Feishu au sein d’une même organisation — par exemple des groupes de staging et de production — peuvent coexister ; associez chaque agent au canal qu’il doit utiliser. Un clic n’est comptabilisé que sur le canal qui a transmis la carte.
+Une approbation est envoyée au canal sélectionné comme **Canal d’approbation** de l’agent, et à aucun autre. Plusieurs canaux Feishu peuvent coexister au sein d’une même organisation — par exemple, des groupes de staging et de production — ; associez chaque agent à celui qu’il doit utiliser. Un clic n’est comptabilisé que sur le canal qui a envoyé la carte.

@@ -621,6 +621,24 @@ class TestDashboardDays:
         assert sum(day["tokens"] for day in days) == 9
 
 
+class TestDashboardConnectors:
+    async def test_the_state_is_whether_the_connector_is_on(
+        self,
+        usage: Usage,
+        alice: User,  # noqa: F811
+    ) -> None:
+        from fim_one.db.models.connector import Connector
+
+        await usage.add(
+            Connector(user_id=alice.id, name="on", type="api", is_active=True),
+            Connector(user_id=alice.id, name="off", type="api", is_active=False),
+        )
+        dashboard = await _get(usage, "/api/dashboard/stats", alice)
+        states = {c["name"]: c["status"] for c in dashboard["connector_health"]}
+        assert states.get("on") == "active"
+        assert states.get("off", "inactive") == "inactive"
+
+
 # ---------------------------------------------------------------------------
 # A slice below zero
 # ---------------------------------------------------------------------------

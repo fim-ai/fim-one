@@ -86,20 +86,20 @@ description: "Questions fréquemment posées sur FIM One — configuration, fonc
 
     | Ressource | Exigence |
     |----------|-------------|
-    | **Python** | 3.11+ |
+    | **Python** | 3.11.5+ |
     | **RAM** | 2 Go minimum |
-    | **Disque** | 1 Go libre (plus l’espace nécessaire pour les documents importés et le magasin vectoriel) |
+    | **Disque** | 1 Go disponible (plus l’espace nécessaire pour les documents importés et le magasin vectoriel) |
     | **Node.js** | 18+ (pour le développement local) |
 
-    **Recommandations pour la production :**
+    **Recommandé pour la production :**
 
     | Ressource | Recommandation |
     |----------|----------------|
-    | **RAM** | 4 Go+ (en particulier si des modèles d’embedding sont exécutés localement) |
+    | **RAM** | 4 Go+ (en particulier si des modèles d’intégration sont exécutés localement) |
     | **CPU** | 2 cœurs ou plus |
     | **Base de données** | PostgreSQL pour les déploiements avec plusieurs workers |
 
-    **Alternative Docker :** Docker 20+ et Docker Compose v2. Aucun Python ou Node.js local n’est requis — tout est compilé à l’intérieur du conteneur.
+    **Alternative avec Docker :** Docker 20+ et Docker Compose v2. Aucun Python ni Node.js local n’est requis : tout est compilé à l’intérieur du conteneur.
   </Accordion>
 
   <Accordion title="FIM One fonctionne-t-il sur ARM / Apple Silicon ?">
@@ -107,15 +107,15 @@ description: "Questions fréquemment posées sur FIM One — configuration, fonc
   </Accordion>
 
   <Accordion title="Quelles bases de données sont prises en charge ?">
-    FIM One utilise les bases de données de deux manières distinctes :
+    FIM One utilise les bases de données de deux façons distinctes :
 
-    **1. Base de données interne (données propres à FIM One) :**
-    - **SQLite** — configuration par défaut sans configuration, idéale pour le développement et les déploiements avec un seul worker.
-    - **PostgreSQL** — recommandée pour la production, obligatoire pour les configurations avec plusieurs workers (`WORKERS > 1`).
+    **1. Base de données interne (propres données de FIM One) :**
+    - **SQLite** — valeur par défaut sans configuration, idéale pour le développement et les déploiements avec un seul worker.
+    - **PostgreSQL** — recommandé pour la production, obligatoire pour les configurations avec plusieurs workers (`WORKERS > 1`).
 
     **2. Cibles des connecteurs (systèmes auxquels vous vous connectez) :**
 
-    FIM One peut se connecter à des bases de données externes comme sources de données via les connecteurs de base de données :
+    FIM One peut se connecter à des bases de données externes en tant que sources de données via les connecteurs de bases de données :
 
     | Base de données | Statut |
     |----------|--------|
@@ -125,15 +125,15 @@ description: "Questions fréquemment posées sur FIM One — configuration, fonc
     | KingbaseES | Prise en charge |
     | Highgo | Prise en charge |
 
-    Les connecteurs de base de données sont exposés à l’agent via un seul outil `database` proposant les opérations `list_tables`, `discover` et `query` (`DATABASE_TOOL_MODE=legacy` rétablit trois outils par connecteur). L’introspection du schéma et l’annotation assistée par l’IA sont incluses, et les requêtes sont en lecture seule par défaut. Un connecteur de base de données est privé pour son propriétaire et ne peut pas être partagé.
+    Les connecteurs de bases de données sont exposés à l’agent via un outil `database` avec les opérations `list_tables`, `discover` et `query` (`DATABASE_TOOL_MODE=legacy` rétablit trois outils par connecteur). L’introspection des schémas et l’annotation assistée par l’IA sont incluses, et les requêtes sont en lecture seule par défaut. Un connecteur de base de données est privé pour son propriétaire et ne peut pas être partagé.
   </Accordion>
 
   <Accordion title="Plusieurs utilisateurs peuvent-ils partager la même instance ?">
-    Oui. FIM One est conçu dès le départ pour les déploiements multi-tenant :
+    Oui. FIM One est conçu dès le départ pour les déploiements multi-locataires :
 
     - **Authentification JWT** — authentification basée sur des tokens avec isolation des sessions par utilisateur.
-    - **Isolation des organisations** — les ressources (agents, connecteurs, serveurs MCP) sont limitées aux organisations. Les bases de connaissances restent privées pour leur propriétaire et ne sont jamais partagées directement.
-    - **Accès basé sur les rôles** — rôles d’administrateur et d’utilisateur avec des limites de permissions appropriées.
+    - **Isolation des organisations** — les ressources (agents, connecteurs, serveurs MCP) sont rattachées aux organisations. Les bases de connaissances restent privées pour leur propriétaire et ne sont jamais partagées directement.
+    - **Contrôle d’accès basé sur les rôles** — rôles d’administrateur et d’utilisateur avec des limites d’autorisation appropriées.
     - **Propriété des ressources** — les conversations et les configurations sont isolées par utilisateur.
 
     Pour les déploiements de production multi-utilisateurs, utilisez PostgreSQL comme base de données interne et définissez `WORKERS` en fonction de la concurrence attendue.
@@ -149,46 +149,46 @@ description: "Questions fréquemment posées sur FIM One — configuration, fonc
     | | ReAct (Standard) | DAG (Planner) |
     |---|---|---|
     | **Fonctionnement** | Boucle de raisonnement unique : raisonner, agir, observer, puis recommencer | Le LLM décompose l’objectif en graphe de dépendances ; les étapes indépendantes s’exécutent en parallèle |
-    | **Idéal pour** | Requêtes ciblées, recherches dans un système unique, tâches conversationnelles | Tâches en plusieurs étapes, orchestration entre plusieurs systèmes, collecte parallèle de données |
-    | **Concurrence** | Séquentielle (un seul outil à la fois) | Concurrente (les étapes indépendantes s’exécutent simultanément via asyncio) |
-    | **Nouvelle planification** | N/A | Jusqu’à 3 cycles au total (le plan initial plus 2 nouvelles planifications automatiques) si les objectifs ne sont pas atteints |
+    | **Idéal pour** | Requêtes ciblées, recherches dans un système unique, tâches conversationnelles | Tâches en plusieurs étapes, orchestration intersystèmes, collecte de données en parallèle |
+    | **Concurrence** | Séquentielle (un outil à la fois) | Concurrente (les étapes indépendantes s’exécutent simultanément via asyncio) |
+    | **Nouvelle planification** | N/A | Jusqu’à 3 cycles au total (le plan initial et 2 nouvelles planifications automatiques) si les objectifs ne sont pas atteints |
 
-    Les conversations et les nouveaux agents démarrent en mode **Standard** (ReAct). Le **mode Auto** utilise un classifieur LLM rapide pour analyser chaque requête entrante et la diriger automatiquement vers le moteur optimal. Sélectionnez le mode à l’aide du sélecteur à trois options dans l’interface de conversation (Auto / Standard / Planner).
+    Le chat et les nouveaux agents démarrent en mode **Standard** (ReAct). Le **mode Auto** utilise un classificateur LLM rapide pour analyser chaque requête entrante et la diriger automatiquement vers le moteur optimal. Sélectionnez le mode à l’aide du sélecteur à trois options dans l’interface de chat (Auto / Standard / Planner).
 
-    Pour une présentation approfondie, consultez la page [Modes d’exécution](/concepts/execution-modes).
+    Pour une présentation approfondie, consultez [Modes d’exécution](/concepts/execution-modes).
   </Accordion>
 
   <Accordion title="Comment ajouter un nouveau connecteur ?">
     FIM One propose trois façons de créer des connecteurs, sans nécessiter de code Python :
 
-    **1. Importer une spécification OpenAPI** — Importez un fichier YAML ou JSON, ou une URL pointant vers une spécification OpenAPI. FIM One analyse la spécification et génère automatiquement les connecteurs avec toutes leurs actions.
+    **1. Importer une spécification OpenAPI** — Importez un fichier YAML, JSON ou une URL pointant vers une spécification OpenAPI. FIM One analyse la spécification et génère automatiquement les connecteurs avec toutes leurs actions.
 
-    **2. Générateur via chat AI** — Décrivez en langage naturel l’API à laquelle vous souhaitez vous connecter. L’AI génère et fait évoluer la configuration du connecteur au fil de la conversation, à l’aide de 10 outils spécialisés pour les paramètres, les actions, les tests et la configuration des agents.
+    **2. Générateur par chat IA** — Décrivez en langage naturel l’API à laquelle vous souhaitez vous connecter. L’IA génère et fait évoluer la configuration du connecteur au fil de la conversation, à l’aide de 10 outils spécialisés pour les paramètres, les actions, les tests et la configuration des agents.
 
     **3. Protocole MCP** — Connectez directement n’importe quel serveur MCP (Model Context Protocol). L’écosystème MCP tiers fonctionne immédiatement.
 
     Pour les connecteurs de bases de données, configurez les détails de connexion (hôte, port, identifiants) et FIM One génère automatiquement les outils d’introspection du schéma et d’interrogation.
 
-    Consultez la documentation [AI Builder](/concepts/ai-builder) et le [Guide des extensions](/extension-guide) pour suivre les instructions détaillées.
+    Consultez la documentation [Générateur IA](/concepts/ai-builder) et le [Guide des extensions](/extension-guide) pour obtenir des instructions détaillées.
   </Accordion>
 
   <Accordion title="Puis-je intégrer FIM One à mon système existant ?">
-    Oui, via l’API. Le **mode Copilot** de FIM One consiste à intégrer l’agent à l’interface utilisateur d’un système hôte :
+    Oui. Le **mode Copilot** de FIM One permet d’intégrer l’agent à l’interface utilisateur d’un système hôte :
 
-    - **API** — Appelez le backend FastAPI (`POST /api/react`, `/api/dag`, `/api/auto`, diffusé via SSE) depuis votre propre page ou widget. C’est la méthode disponible aujourd’hui.
-    - **iframe / Widget** — Un extrait d’intégration prêt à l’emploi est prévu, mais n’est pas encore disponible.
+    - **iframe / Widget** — Un administrateur d’organisation crée une clé d’intégration (Settings → Organizations → Embed Keys) pour les agents partagés de l’organisation et les sites autorisés à les afficher. La page hôte charge `/embed/fim-embed-v1.js` ; le backend de l’hôte échange le secret de la clé contre un token de courte durée pour chacun de ses utilisateurs connectés (`POST /api/embed/token`). Le chat intégré conserve les conversations par enregistrement métier et reçoit les détails de la page actuelle avec chaque message. La création de comptes pour les utilisateurs de l’hôte nécessite l’approbation d’un administrateur de la plateforme ; cette approbation couvre les agents et les origines autorisées de la clé tels qu’ils ont été approuvés, et non les modifications ultérieures de leur propre configuration. La modification des agents ou des origines de la clé la révoque. Sur une instance qui vend l’accès par forfait (`paid_only`), une clé d’intégration ne crée pas de comptes : créez d’abord les comptes et attribuez-leur un forfait.
+    - **API** — Appelez le backend FastAPI (`POST /api/react`, `/api/dag`, `/api/auto`, diffusé via SSE) depuis votre propre page ou widget.
 
-    En mode Copilot, l’AI travaille aux côtés des utilisateurs dans leur interface familière : elle interroge les données, génère des rapports et orchestre des actions, sans obliger les utilisateurs à changer d’application.
+    En mode Copilot, l’IA travaille aux côtés des utilisateurs dans leur interface habituelle : elle interroge les données, génère des rapports et orchestre des actions sans les obliger à changer d’application.
 
-    Consultez la page [Modes d’exécution](/concepts/execution-modes) pour découvrir les modes de déploiement Standalone, Copilot et Hub, ainsi que la page [Présentation de l’API](/api/overview) pour les endpoints de diffusion en continu.
+    Consultez [Modes d’exécution](/concepts/execution-modes) pour découvrir les modes de diffusion Standalone, Copilot et Hub, ainsi que la [Vue d’ensemble de l’API](/api/overview) pour les points de terminaison de diffusion.
   </Accordion>
 
   <Accordion title="Comment fonctionne le système de traduction ?">
-    FIM One prend en charge 6 langues (anglais, chinois, japonais, coréen, allemand et français) grâce à un pipeline de traduction entièrement automatisé :
+    FIM One prend en charge 7 langues (anglais, chinois simplifié et traditionnel, japonais, coréen, allemand et français) grâce à un pipeline de traduction entièrement automatisé :
 
-    1. **Modifiez uniquement les fichiers source en anglais** — Les chaînes de l’interface se trouvent dans `frontend/messages/en/*.json`, la documentation dans `docs/*.mdx` (à la racine) et dans `README.md`.
-    2. **Traduction automatique lors du commit** — Un hook pre-commit détecte les modifications apportées aux fichiers anglais et les traduit via le Fast LLM du projet. Les traductions sont incrémentielles : seuls les contenus nouveaux, modifiés ou supprimés sont traités.
-    3. **Ne modifiez jamais manuellement les fichiers traduits** — Les fichiers situés dans `messages/zh/`, `messages/ja/`, `docs/zh/`, `docs/ja/`, etc. sont tous générés automatiquement et seront remplacés.
+    1. **Modifiez uniquement les fichiers source anglais** — Les chaînes de l’interface utilisateur se trouvent dans `frontend/messages/en/*.json`, la documentation dans `docs/*.mdx` (à la racine) et dans `README.md`.
+    2. **Traduction automatique lors de la validation** — Un hook pre-commit détecte les modifications apportées aux fichiers anglais et les traduit via le Fast LLM du projet. Les traductions sont incrémentielles : seuls les contenus nouveaux, modifiés ou supprimés sont traités.
+    3. **Ne modifiez jamais manuellement les fichiers traduits** — Les fichiers situés dans `messages/zh/`, `messages/ja/`, `docs/zh/`, `docs/ja/`, etc. sont tous générés automatiquement et seront écrasés.
 
     Pour configurer le hook de traduction après le clonage :
     ```bash
@@ -209,31 +209,31 @@ description: "Questions fréquemment posées sur FIM One — configuration, fonc
     FIM One accueille les contributions de toutes sortes — code, documentation, traductions, rapports de bugs et idées de fonctionnalités.
 
     **Pour commencer :**
-    1. Lisez le [Guide de contribution](https://github.com/fim-ai/fim-one/blob/master/CONTRIBUTING.md) pour les instructions de configuration, les conventions de codage et le processus de PR.
-    2. Parcourez les [Bons premiers problèmes](https://github.com/fim-ai/fim-one/labels/good%20first%20issue) pour trouver des tâches adaptées aux nouveaux contributeurs.
-    3. Consultez les [Problèmes ouverts](https://github.com/fim-ai/fim-one/issues) pour les bugs et les demandes de fonctionnalités.
+    1. Consultez le [Guide de contribution](https://github.com/fim-ai/fim-one/blob/master/CONTRIBUTING.md) pour les instructions de configuration, les conventions de codage et le processus de PR.
+    2. Parcourez les [premiers tickets recommandés](https://github.com/fim-ai/fim-one/labels/good%20first%20issue) pour trouver des tâches adaptées aux nouveaux contributeurs.
+    3. Consultez les [tickets ouverts](https://github.com/fim-ai/fim-one/issues) pour les bugs et les demandes de fonctionnalités.
 
-    **Programme Pioneer :** Les 100 premiers contributeurs dont la PR est fusionnée sont reconnus comme **Contributeurs fondateurs** avec des crédits permanents, un badge de profil et un support prioritaire des problèmes.
+    **Programme Pioneer :** Les 100 premiers contributeurs dont une PR est fusionnée sont reconnus comme **Contributeurs fondateurs**, avec des crédits permanents, un badge de profil et un support prioritaire pour les tickets.
   </Accordion>
 
-  <Accordion title="Quelle est la pile technologique ?">
+  <Accordion title="Quelle est la stack technique ?">
     | Couche | Technologie |
     |-------|-----------|
-    | **Backend** | Python 3.11+, FastAPI, SQLAlchemy, Alembic, asyncio |
+    | **Backend** | Python 3.11.5+, FastAPI, SQLAlchemy, Alembic, asyncio |
     | **Frontend** | Next.js, React, TypeScript, Tailwind CSS, shadcn/ui |
-    | **Intégration LLM** | API compatible OpenAI (agnostique du fournisseur) |
-    | **Recherche vectorielle** | LanceDB + embeddings Jina |
-    | **Base de données** | SQLite (dev) / PostgreSQL (production) |
+    | **Intégration LLM** | API compatible avec OpenAI (indépendante du fournisseur) |
+    | **Recherche vectorielle** | LanceDB + intégrations Jina |
+    | **Base de données** | SQLite (développement) / PostgreSQL (production) |
     | **Gestionnaires de paquets** | uv (Python), pnpm (Node.js) |
-    | **Déploiement** | Docker Compose, script mono-processus |
+    | **Déploiement** | Docker Compose, script à processus unique |
 
-    La base de code suit une architecture async-first, protocol-first sans verrouillage fournisseur.
+    La base de code suit une architecture donnant la priorité à l’asynchrone et aux protocoles, sans aucune dépendance à un fournisseur.
   </Accordion>
 
-  <Accordion title="Où puis-je obtenir de l'aide ?">
-    - **Documentation** — Vous êtes ici. Parcourez les sections [Guides](/quickstart), [Concepts](/architecture/system-overview) et [Configuration](/configuration/environment-variables).
-    - **Discord** — Rejoignez le [Discord FIM One](https://discord.gg/z64czxdC7z) pour obtenir de l'aide en temps réel et des discussions communautaires.
-    - **Problèmes GitHub** — Signalez les bugs et demandes de fonctionnalités sur [GitHub](https://github.com/fim-ai/fim-one/issues).
-    - **X** — Suivez [@FIM_Labs](https://x.com/FIM_Labs) pour les mises à jour et annonces.
+  <Accordion title="Où puis-je obtenir de l’aide ?">
+    - **Documentation** — Vous y êtes. Parcourez les sections [Guides](/quickstart), [Concepts](/architecture/system-overview) et [Configuration](/configuration/environment-variables).
+    - **Discord** — Rejoignez le [Discord de FIM One](https://discord.gg/z64czxdC7z) pour obtenir de l’aide en temps réel et participer aux discussions de la communauté.
+    - **Tickets GitHub** — Signalez des bugs et demandez des fonctionnalités sur [GitHub](https://github.com/fim-ai/fim-one/issues).
+    - **X** — Suivez [@FIM_Labs](https://x.com/FIM_Labs) pour recevoir les actualités et les annonces.
   </Accordion>
 </AccordionGroup>

@@ -47,69 +47,94 @@ from fastapi.responses import JSONResponse
 from fim_one import __version__
 from fim_one.core.assembly.errors import AssemblyRefusal
 
-from .exceptions import AppError
-from .api.admin import SETTING_MAINTENANCE_MODE, router as admin_router
-from .api.admin_utils import get_setting
-from .api.admin_security import router as admin_security_router
+from .api.admin import SETTING_MAINTENANCE_MODE
+from .api.admin import router as admin_router
+from .api.admin_alert_webhooks import router as admin_alert_webhooks_router
+from .api.admin_analytics import router as admin_analytics_router
 from .api.admin_api_keys import router as admin_api_keys_router
-from .api.admin_resources import router as admin_resources_router
-from .api.admin_sensitive_words import router as admin_sensitive_words_router
-from .api.admin_extra import router as admin_extra_router
-from .api.admin_workflows import router as admin_workflows_router
-from .api.admin_skills import router as admin_skills_router
-from .api.admin_eval import router as admin_eval_router
+from .api.admin_batch import router as admin_batch_router
 from .api.admin_credentials import router as admin_credentials_router
+from .api.admin_eval import router as admin_eval_router
+from .api.admin_extra import router as admin_extra_router
+from .api.admin_market import router as admin_market_router
+from .api.admin_notifications import router as admin_notifications_router
+from .api.admin_resources import router as admin_resources_router
+from .api.admin_resources_overview import router as admin_resources_overview_router
 from .api.admin_reviews import router as admin_reviews_router
 from .api.admin_schedules import router as admin_schedules_router
-from .api.admin_analytics import router as admin_analytics_router
-from .api.admin_resources_overview import router as admin_resources_overview_router
-from .api.admin_notifications import router as admin_notifications_router
-from .api.admin_batch import router as admin_batch_router
-from .api.admin_market import router as admin_market_router
+from .api.admin_security import router as admin_security_router
+from .api.admin_sensitive_words import router as admin_sensitive_words_router
+from .api.admin_skills import router as admin_skills_router
+from .api.admin_utils import get_setting
+from .api.admin_workflows import router as admin_workflows_router
+from .api.agent_ai import router as agent_ai_router
+from .api.agent_templates import router as agent_templates_router
 from .api.agents import router as agents_router
+from .api.artifacts import global_artifacts_router
+from .api.artifacts import router as artifacts_router
+from .api.asset_bundles import router as asset_bundles_router
+from .api.asset_usage import router as asset_usage_router
 from .api.auth import router as auth_router
 from .api.billing import router as billing_router
-from .api.chat import router as chat_router
-from .api.oauth import router as oauth_router
-from .api.agent_ai import router as agent_ai_router
-from .api.connector_ai import router as connector_ai_router
 from .api.builder import router as builder_router
+from .api.channels import router as channels_router
+from .api.chat import router as chat_router
+from .api.confirmations import router as confirmations_router
+from .api.connector_ai import router as connector_ai_router
+from .api.connector_templates import router as connector_templates_router
 from .api.connectors import router as connectors_router
-from .api.organizations import (
-    router as organizations_router,
-    admin_router as admin_organizations_router,
-)
-from .api.reviews import router as reviews_router
-from .api.db_connectors import router as db_connectors_router
 from .api.conversations import router as conversations_router
-from .api.export import router as export_router
-from .api.mcp_servers import router as mcp_servers_router
-from .api.artifacts import router as artifacts_router, global_artifacts_router
-from .api.files import router as files_router
-from .api.knowledge_bases import router as kb_router
-from .api.models import router as models_router
-from .api.tools import router as tools_router
+from .api.dashboard import router as dashboard_router
+from .api.db_connectors import router as db_connectors_router
+from .api.embed import router as embed_router
+from .api.embed_keys import router as embed_keys_router
 from .api.eval_datasets import router as eval_datasets_router
 from .api.eval_runs import router as eval_runs_router
-from .api.dashboard import router as dashboard_router
-from .api.market import router as market_router
-from .api.skills import router as skills_router
-from .api.skill_templates import router as skill_templates_router
-from .api.workflows import router as workflows_router
-from .api.workflow_templates import (
-    router as workflow_templates_router,
-    admin_router as admin_workflow_templates_router,
-)
-from .api.agent_templates import router as agent_templates_router
-from .api.connector_templates import router as connector_templates_router
-from .api.channels import router as channels_router
-from .api.confirmations import router as confirmations_router
+from .api.export import router as export_router
+from .api.files import router as files_router
 from .api.hooks import router as hooks_router
+from .api.identity_providers import router as identity_providers_router
+from .api.knowledge_bases import router as kb_router
+from .api.market import router as market_router
+from .api.mcp_hub import router as mcp_hub_router
+from .api.mcp_server import router as mcp_server_router
+from .api.mcp_servers import router as mcp_servers_router
 from .api.metrics import router as metrics_router
+from .api.models import router as models_router
 from .api.notifications import router as notifications_router
+from .api.oauth import router as oauth_router
+from .api.oauth2 import router as oauth2_router
+from .api.org_skills import router as org_skills_router
+from .api.org_structure import router as org_structure_router
+from .api.org_tokens import router as org_tokens_router
+from .api.organizations import (
+    admin_router as admin_organizations_router,
+)
+from .api.organizations import (
+    router as organizations_router,
+)
+from .api.published import router as published_router
+from .api.published import settings_router as publishing_router
+from .api.reviews import callback_router as review_callbacks_router
+from .api.reviews import router as reviews_router
+from .api.skill_templates import router as skill_templates_router
+from .api.skills import router as skills_router
+from .api.sso import router as sso_router
+from .api.tasks import router as tasks_router
+from .api.tools import router as tools_router
+from .api.traces import admin_router as admin_traces_router
+from .api.traces import org_router as org_traces_router
 from .api.user_settings import router as user_settings_router
 from .api.version import router as version_router
 from .api.webhooks import router as webhooks_router
+from .api.workflow_templates import (
+    admin_router as admin_workflow_templates_router,
+)
+from .api.workflow_templates import (
+    router as workflow_templates_router,
+)
+from .api.workflows import router as workflows_router
+from .exceptions import AppError
 
 logger = logging.getLogger(__name__)
 
@@ -132,6 +157,16 @@ _PUBLIC_API: frozenset[tuple[str, str]] = frozenset({
     ("POST", "/api/me/api-keys"),
     ("DELETE", "/api/me/api-keys/{key_id}"),
     ("PATCH", "/api/me/api-keys/{key_id}/active"),
+    # The published API: agents and workflows as endpoints.
+    ("POST", "/api/v1/agents/{agent_id}/invoke"),
+    ("POST", "/api/v1/agents/{agent_id}/invoke/stream"),
+    ("POST", "/api/v1/agents/{agent_id}/invoke/async"),
+    ("POST", "/api/v1/workflows/{workflow_id}/invoke"),
+    ("POST", "/api/v1/workflows/{workflow_id}/invoke/stream"),
+    ("POST", "/api/v1/workflows/{workflow_id}/invoke/async"),
+    ("GET", "/api/v1/runs/{run_id}"),
+    ("POST", "/api/v1/runs/{run_id}/cancel"),
+    ("POST", "/api/mcp"),
 })
 
 _SCHEMA_REF_PREFIX = "#/components/schemas/"
@@ -213,11 +248,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
 
     take_proxy_token()
 
-    from fim_one.db import init_db, shutdown_db
-    from fim_one.core.model import close_shared_http_client
-    from fim_one.core.workflow.scheduler import WorkflowScheduler
-    from fim_one.core.workflow.run_cleanup import WorkflowRunCleaner
     from fim_one.core.channels.expiry import ConfirmationRequestExpirer
+    from fim_one.core.model import close_shared_http_client
+    from fim_one.core.workflow.run_cleanup import WorkflowRunCleaner
+    from fim_one.core.workflow.scheduler import WorkflowScheduler
+    from fim_one.db import init_db, shutdown_db
     from fim_one.web.confirmation_sse import register_confirmation_bridge
 
     await init_db()
@@ -236,6 +271,19 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
             await _budget_db.close()
     except Exception:
         logger.exception("Context budget sanity check failed (non-fatal)")
+
+    # Identity providers stored with an address sign-in now refuses
+    # (non-fatal): the accounts they hold have no other way in.
+    from fim_one.web.api.identity_providers import warn_on_insecure_provider_addresses
+
+    try:
+        _idp_db = create_session()
+        try:
+            await warn_on_insecure_provider_addresses(_idp_db)
+        finally:
+            await _idp_db.close()
+    except Exception:
+        logger.exception("Identity provider address check failed (non-fatal)")
 
     # The assembly layer's ports (quota numbers, agent runtime). Registered
     # in create_app(); checked here so a process that would refuse every
@@ -284,6 +332,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
     run_supervisor = WorkflowRunSupervisor.from_env()
     run_supervisor_task = asyncio.create_task(run_supervisor.run_loop())
 
+    # Chat turns: stamp the records of this process's turns, stop those
+    # stopped or deleted from another process, and close the turns of a
+    # process that died (sweep at startup and periodically).
+    from fim_one.web.services.chat_turns import ChatTurnSupervisor, stop_local_turns
+
+    chat_turn_supervisor = ChatTurnSupervisor()
+    chat_turn_supervisor_task = asyncio.create_task(chat_turn_supervisor.run_loop())
+
     # Start periodic expiry sweep for stale confirmation requests.
     confirmation_expirer = ConfirmationRequestExpirer(
         max_age_minutes=int(
@@ -308,6 +364,32 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
     subscription_lifecycle_task = start_lifecycle_loop()
     logger.info("Subscription lifecycle background task created")
 
+    # API-key usage stats: authentication only counts in memory; this loop
+    # writes the counts every few seconds (see ``api_key_usage``).
+    from fim_one.web import api_key_usage
+
+    api_key_usage_task = asyncio.create_task(api_key_usage.run())
+
+    # Alert webhooks: which categories anyone receives (reloaded every
+    # minute while alerts come in), and an alert when a loop above ends
+    # while the service is running.
+    from fim_one.web import alerts
+
+    try:
+        await alerts.refresh_subscriptions()
+    except Exception:
+        logger.exception("Alert webhooks could not be loaded (non-fatal)")
+    for loop_task, loop_name in (
+        (scheduler_task, "workflow_scheduler"),
+        (cleanup_task, "workflow_run_cleaner"),
+        (audit_retention_task, "audit_retention_sweeper"),
+        (run_supervisor_task, "workflow_run_supervisor"),
+        (confirmation_expirer_task, "confirmation_request_expirer"),
+        (subscription_lifecycle_task, "subscription_lifecycle"),
+        (api_key_usage_task, "api_key_usage_writer"),
+    ):
+        alerts.watch_background_loop(loop_task, loop_name)
+
     yield
 
     # Graceful shutdown: stop sweepers, scheduler, then dispose the DB.
@@ -315,6 +397,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
     # and the shutdown goes on (core.utils.stop_background).
     from fim_one.core.tool.sandbox.docker_backend import finish_cleanups
     from fim_one.core.utils import stop_background
+
+    # Loops stopped from here on are not alerts.
+    alerts.stop_watching()
 
     # First: sandbox containers whose run ended early and whose removal is
     # still under way are not left behind by the exit. Done before the other
@@ -339,6 +424,16 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
     ):
         await stop_background(run_supervisor_task, timeout=5, name="Workflow run supervisor")
 
+    # Turns still running (some kept running for a client that left) are
+    # cancelled: each closes its record as interrupted and logs its end.
+    # Then the loop that stamps them stops.
+    await stop_local_turns()
+    chat_turn_supervisor.stop()
+    if not await stop_background(
+        chat_turn_supervisor_task, timeout=15, name="Chat turn supervisor", cancel=False
+    ):
+        await stop_background(chat_turn_supervisor_task, timeout=5, name="Chat turn supervisor")
+
     await stop_background(cleanup_task, timeout=10, name="Workflow run cleaner")
     await stop_background(audit_retention_task, timeout=10, name="Audit retention sweeper")
 
@@ -356,6 +451,17 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
     from fim_one.core.usage.meter import flush_all as flush_usage
 
     await flush_usage()
+    # Key uses counted and not yet written. Asked, not cancelled
+    # (a cancel could interrupt the write); stopped this late so that
+    # requests ending during the stops above are still counted.
+    api_key_usage.stop()
+    if not await stop_background(
+        api_key_usage_task, timeout=10, name="API key usage writer", cancel=False
+    ):
+        await stop_background(api_key_usage_task, timeout=5, name="API key usage writer")
+    # Whatever it could not write in that time stays unwritten: nothing may
+    # use the engine once it is disposed.
+    api_key_usage.close()
     await shutdown_db()
 
 
@@ -484,15 +590,14 @@ def create_app() -> FastAPI:
     # -- IP allow/deny rules (admin Security → IP Rules) --------------------
     # Registered after maintenance so it runs first: a blocked client never
     # reaches any other middleware.
+    from fim_one.core.audit import actions as audit_actions
+    from fim_one.core.audit.refusals import record_refusal, safe_path
     from fim_one.web.ip_rules import (
         RuleCache,
         enforcement_enabled,
         is_client_allowed,
         path_is_exempt,
     )
-
-    from fim_one.core.audit import actions as audit_actions
-    from fim_one.core.audit.refusals import record_refusal, safe_path
 
     _ip_rule_cache = RuleCache()
 
@@ -526,8 +631,12 @@ def create_app() -> FastAPI:
     # -- Where the request came from, for the audit writer -------------------
     # Added last, so it is outermost: every other middleware and every
     # endpoint runs with the request's address already set.
+    # Releases what an organization token's request took from its limits
+    # once the response (a stream included) has ended.
+    from fim_one.web.org_tokens import OrgTokenSlotMiddleware
     from fim_one.web.request_meta import RequestMetaMiddleware
 
+    app.add_middleware(OrgTokenSlotMiddleware)
     app.add_middleware(RequestMetaMiddleware)
 
     # -- Exception handlers -------------------------------------------------
@@ -542,6 +651,7 @@ def create_app() -> FastAPI:
                 "error_code": exc.error_code,
                 "error_args": exc.detail_args,
             },
+            headers=exc.headers,
         )
 
     @app.exception_handler(AssemblyRefusal)
@@ -594,8 +704,9 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        # Read by the admin page after an export, to say when it was cut short.
-        expose_headers=["X-Export-Truncated", "X-Export-Rows", "X-Export-Total"],
+        # Read by the admin page after an export, to say when it was cut short;
+        # X-Turn-Id by the chat page, to follow the turn it started again.
+        expose_headers=["X-Export-Truncated", "X-Export-Rows", "X-Export-Total", "X-Turn-Id"],
     )
 
     # -- Routers ------------------------------------------------------------
@@ -612,13 +723,23 @@ def create_app() -> FastAPI:
     app.include_router(admin_reviews_router)
     app.include_router(admin_schedules_router)
     app.include_router(admin_analytics_router)
+    app.include_router(admin_traces_router)
+    app.include_router(asset_usage_router)
+    app.include_router(asset_bundles_router)
+    app.include_router(mcp_hub_router)
     app.include_router(admin_resources_overview_router)
     app.include_router(admin_notifications_router)
+    app.include_router(admin_alert_webhooks_router)
     app.include_router(admin_batch_router)
     app.include_router(admin_market_router)
     app.include_router(chat_router)
     app.include_router(auth_router)
     app.include_router(oauth_router)
+    app.include_router(sso_router)
+    app.include_router(identity_providers_router)
+    app.include_router(embed_router)
+    app.include_router(embed_keys_router)
+    app.include_router(org_tokens_router)
     app.include_router(conversations_router)
     app.include_router(export_router)
     app.include_router(agents_router)
@@ -626,11 +747,14 @@ def create_app() -> FastAPI:
     app.include_router(connectors_router)
     app.include_router(organizations_router)
     app.include_router(admin_organizations_router)
+    app.include_router(org_traces_router)
+    app.include_router(org_structure_router)
     app.include_router(reviews_router)
     app.include_router(db_connectors_router)
     app.include_router(connector_ai_router)
     app.include_router(connector_templates_router)
     app.include_router(mcp_servers_router)
+    app.include_router(oauth2_router)
     app.include_router(agent_ai_router)
     app.include_router(artifacts_router)
     app.include_router(global_artifacts_router)
@@ -643,6 +767,7 @@ def create_app() -> FastAPI:
     app.include_router(dashboard_router)
     app.include_router(market_router)
     app.include_router(skills_router)
+    app.include_router(org_skills_router)
     app.include_router(skill_templates_router)
     app.include_router(workflows_router)
     app.include_router(workflow_templates_router)
@@ -657,6 +782,11 @@ def create_app() -> FastAPI:
     app.include_router(version_router)
     app.include_router(billing_router)
     app.include_router(webhooks_router)
+    app.include_router(review_callbacks_router)
+    app.include_router(published_router)
+    app.include_router(publishing_router)
+    app.include_router(mcp_server_router)
+    app.include_router(tasks_router)
 
     # ---------------------------------------------------------------------------
     # OpenAPI: custom schema limited to _PUBLIC_API, with security scheme and

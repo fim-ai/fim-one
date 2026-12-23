@@ -2,24 +2,75 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-from typing import Any
-
 import hmac
 import logging
 import os
 import secrets
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, Depends, File, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.engine import CursorResult
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
+from fim_one.core.audit import actions
+from fim_one.core.audit import context as audit_context
+from fim_one.core.audit import writer as audit
+from fim_one.core.audit.events import RequestMeta
+from fim_one.core.audit.redact import diff_changes
+from fim_one.core.audit.refusals import admit_refusal
 from fim_one.core.utils import spawn_background
+from fim_one.db import get_session, release_session
+from fim_one.db.models import LoginHistory, User
+from fim_one.db.models.agent import Agent
+from fim_one.db.models.api_key import ApiKey
+from fim_one.db.models.connector import Connector
+from fim_one.db.models.conversation import Conversation
+from fim_one.db.models.email_verification import EmailVerification
+from fim_one.db.models.eval import EvalCase, EvalDataset, EvalRun
+from fim_one.db.models.identity import (
+    CONFIGURED_PROVIDER_TYPES,
+    ExternalIdentity,
+    IdentityProvider,
+    builtin_provider_id,
+)
+from fim_one.db.models.invite_code import InviteCode
+from fim_one.db.models.knowledge_base import KnowledgeBase
+from fim_one.db.models.model_config import ModelConfig
+from fim_one.db.models.organization import OrgMembership
+from fim_one.db.models.skill import Skill
+from fim_one.db.models.workflow import Workflow
 from fim_one.web.admin_notify import notify_admins
+from fim_one.web.alerts import LOGIN_LOCKED, emit_alert
+from fim_one.web.api.admin import (
+    SETTING_ANNOUNCEMENT_ENABLED,
+    SETTING_ANNOUNCEMENT_TEXT,
+    SETTING_REGISTRATION_ENABLED,
+)
+from fim_one.web.api.admin_utils import get_setting
+from fim_one.web.audit_events import record_account
+from fim_one.web.auth import (
+    ACCESS_TOKEN_EXPIRE_MINUTES,
+    decode_token,
+    dummy_password_hash,
+    get_current_user,
+    hash_password,
+    hash_password_async,
+    hash_refresh_token,
+    held_by_provider,
+    issue_session_tokens,
+    refresh_lifetime,
+    session_token_revoked,
+    start_session,
+    verify_password,
+    verify_password_async,
+)
 from fim_one.web.avatars import (
     AVATAR_ALLOWED_EXTENSIONS,
     avatars_dir,
@@ -28,76 +79,9 @@ from fim_one.web.avatars import (
     uploaded_avatar_name,
     uploaded_avatar_path,
 )
-from fim_one.web.audit_events import record_account
 from fim_one.web.email import _smtp_configured, send_verification_email
 from fim_one.web.exceptions import AppError
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
-
-from fim_one.db import get_session
-from fim_one.web.api.admin import (
-    SETTING_ANNOUNCEMENT_ENABLED,
-    SETTING_ANNOUNCEMENT_TEXT,
-    SETTING_REGISTRATION_ENABLED,
-)
-from fim_one.web.api.admin_utils import get_setting
-from fim_one.web.services.address_claim import notice_for_display
-from fim_one.web.services.bootstrap import (
-    locked_user_count,
-    setup_token_configured,
-    setup_token_matches,
-    user_count,
-)
-from fim_one.web.services.default_plan import get_default_plan_id
-from fim_one.web.services.verification_codes import (
-    check_emailed_code,
-    window_seconds_left,
-    claim_from_window,
-    claim_password_attempt,
-    claim_second_factor_attempt,
-    clear_password_failures,
-    record_password_failure,
-    release_second_factor_attempt,
-    release_to_window,
-    take_after_cooldown,
-    take_from_window,
-)
-from fim_one.db.models.email_verification import EmailVerification
-from fim_one.db.models.invite_code import InviteCode
-from fim_one.web.auth import (
-    ACCESS_TOKEN_EXPIRE_MINUTES,
-    REFRESH_TOKEN_EXPIRE_DAYS,
-    decode_token,
-    dummy_password_hash,
-    get_current_user,
-    hash_password,
-    hash_password_async,
-    hash_refresh_token,
-    invalidate_login_sessions,
-    issue_session_tokens,
-    session_token_revoked,
-    verify_password,
-    verify_password_async,
-)
-from fim_one.db.models import LoginHistory, User
-from fim_one.core.audit import actions
-from fim_one.core.audit import context as audit_context
-from fim_one.core.audit import writer as audit
-from fim_one.core.audit.redact import diff_changes
-from fim_one.core.audit.refusals import admit_refusal
-from fim_one.core.audit.events import RequestMeta
-from fim_one.db.models.agent import Agent
-from fim_one.db.models.api_key import ApiKey
-from fim_one.db.models.connector import Connector
-from fim_one.db.models.conversation import Conversation
-from fim_one.db.models.eval import EvalCase, EvalDataset, EvalRun
-from fim_one.db.models.knowledge_base import KnowledgeBase
-from fim_one.db.models.model_config import ModelConfig
-from fim_one.db.models.oauth_binding import UserOAuthBinding
-from fim_one.db.models.organization import OrgMembership
-from fim_one.db.models.skill import Skill
-from fim_one.db.models.workflow import Workflow
-from fim_one.web.services.user_deletion import is_reserved_username, purge_user_data
+from fim_one.web.platform import ensure_market_org
 from fim_one.web.schemas.auth import (
     ChangePasswordRequest,
     ForgotPasswordRequest,
@@ -107,6 +91,7 @@ from fim_one.web.schemas.auth import (
     RefreshRequest,
     RegisterRequest,
     ResetPasswordRequest,
+    SecurityNoticeRestoreRequest,
     SendForgotCodeRequest,
     SendLoginCodeRequest,
     SendResetCodeRequest,
@@ -115,13 +100,35 @@ from fim_one.web.schemas.auth import (
     SetupRequest,
     TokenResponse,
     UpdateProfileRequest,
-    SecurityNoticeRestoreRequest,
     UserInfo,
-    normalize_email,
     VerifyForgotCodeRequest,
+    normalize_email,
 )
 from fim_one.web.schemas.common import ApiResponse
-from fim_one.web.platform import ensure_market_org
+from fim_one.web.services.address_claim import notice_for_display, turned_back_on
+from fim_one.web.services.address_lock import lock_address
+from fim_one.web.services.bootstrap import (
+    locked_user_count,
+    setup_token_configured,
+    setup_token_matches,
+    user_count,
+)
+from fim_one.web.services.default_plan import get_default_plan_id
+from fim_one.web.services.identity import end_local_sessions, provider_holding
+from fim_one.web.services.user_deletion import is_reserved_username, purge_user_data
+from fim_one.web.services.verification_codes import (
+    check_emailed_code,
+    claim_from_window,
+    claim_password_attempt,
+    claim_second_factor_attempt,
+    clear_password_failures,
+    record_password_failure,
+    release_second_factor_attempt,
+    release_to_window,
+    take_after_cooldown,
+    take_from_window,
+    window_seconds_left,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -139,6 +146,7 @@ def _build_user_info(
     bindings = [
         OAuthBindingInfo(
             provider=b.provider,
+            name=b.provider_name,
             email=b.email,
             display_name=b.display_name,
             bound_at=b.bound_at,
@@ -179,6 +187,35 @@ def _build_token_response(user: User, access: str, refresh: str) -> TokenRespons
         expires_in=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         user=_build_user_info(user),
     )
+
+
+def _end_other_sessions(user: User, *, method: str) -> dict[str, Any]:
+    """The account's password was just set or changed: end its sessions.
+
+    The refresh token and every access token issued so far stop working, so
+    a session someone else holds does not outlive the old password. API
+    keys are not touched. A caller signed in with a session stays signed
+    in: a new session started by *method* is issued, and its tokens are
+    returned for the response (``access_token``, ``refresh_token``,
+    ``token_type``, ``expires_in``). A caller that authenticated any other
+    way (an API key) gets no session out of the request; the result is
+    empty. Not committed.
+    """
+    from fim_one.core.assembly.principal import AuthMethod
+    from fim_one.core.audit.context import request_auth
+
+    how = request_auth.get()
+    if how is None or how[0] != AuthMethod.SESSION.value:
+        end_local_sessions(user)
+        return {}
+    end_local_sessions(user, issues_session=True)
+    access, refresh = start_session(user, method=method)
+    return {
+        "access_token": access,
+        "refresh_token": refresh,
+        "token_type": "bearer",
+        "expires_in": ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    }
 
 
 # Enough for the administrators' failed-sign-in panel, which looks for five
@@ -390,7 +427,10 @@ async def _first_proof_of_address(
     * the refresh token and every access token issued so far;
     * the second factor and the linked provider sign-ins, which were
       enrolled by whoever held the account before; the holder enrolls and
-      links them again;
+      links them again. With the link to an organization's identity
+      provider goes the membership of that organization the provider gave
+      (subscriptions, credentials, workspace, group and department
+      placements held through it; an owner stays);
     * API keys created so far are deactivated; the holder turns each back
       on in Settings.
 
@@ -405,14 +445,23 @@ async def _first_proof_of_address(
     * completion notifications of the account's agents
       (``notifications.on_complete.enabled``);
     * the personal system instructions and the default agent, which are
-      kept in the notice and restored from it.
+      kept in the notice and restored from it;
+    * the account's skills (``is_active``), and its workflows that agents
+      could run inline, which are set back to draft (``status``);
+    * agents, knowledge bases, skills and workflows shared with an
+      organization or the Market, set back to personal; where each was
+      shared is kept in the notice, and it can be shared there again from
+      it.
 
     Ended: the account's workflow runs and confirmation requests still
     open are cancelled or closed.
 
-    Deleted: the account's stored credentials on connectors and MCP
-    servers of other users or of organizations (third-party tokens of the
-    earlier holder). The holder authorises those tools again.
+    Deleted: the account's stored credentials and OAuth tokens on connectors
+    and MCP servers of other users or of organizations (third-party tokens of the
+    earlier holder), and its subscriptions to resources others published,
+    which are offered to the model in a chat without an agent. The holder
+    authorises those tools again; subscriptions are kept in the notice and
+    can be taken out again from it.
 
     Unchanged: the account's content and its organization memberships and
     roles, which the notice lists.
@@ -421,10 +470,37 @@ async def _first_proof_of_address(
     listing all of this until they dismiss it. Not committed here; the
     caller commits with the rest of its work.
     """
-    from fim_one.db.models import ApiKey, UserOAuthBinding
-    from fim_one.web.services.address_claim import switch_off_earlier_setup
+    from fim_one.db.models import ApiKey
+    from fim_one.db.models.organization import Organization
+    from fim_one.web.api.org_structure import _lock_org
+    from fim_one.web.services.address_claim import (
+        remove_subscriptions,
+        switch_off_earlier_setup,
+    )
+    from fim_one.web.services.identity import drop_org_membership, remove_legacy_bindings
 
     now = datetime.now(UTC)
+    linked = (
+        await db.execute(
+            select(
+                ExternalIdentity.id,
+                IdentityProvider.id,
+                IdentityProvider.provider_type,
+                IdentityProvider.name,
+                IdentityProvider.org_id,
+            )
+            .join(IdentityProvider, IdentityProvider.id == ExternalIdentity.provider_id)
+            .where(ExternalIdentity.user_id == user.id, ExternalIdentity.linked_at <= now)
+        )
+    ).all()
+    # The locks of the organizations whose membership goes below, before
+    # anything is written to the account's row and in a fixed order: whoever
+    # holds an organization's lock and then writes this row (a directory
+    # sync, a member's removal) would otherwise wait on this transaction
+    # while it waits on theirs.
+    leaving_orgs = sorted({row[4] for row in linked if row[4]})
+    for org_id in leaving_orgs:
+        await _lock_org(db, org_id)
     user.email_verified = True
     had_password = user.password_hash is not None
     if not keep_password:
@@ -461,20 +537,40 @@ async def _first_proof_of_address(
             .values(is_active=False)
             .execution_options(synchronize_session=False)
         )
-    providers = list(
-        (
-            await db.scalars(
-                select(UserOAuthBinding.provider).where(
-                    UserOAuthBinding.user_id == user.id, UserOAuthBinding.bound_at <= now
-                )
-            )
-        ).all()
-    )
-    await db.execute(
-        delete(UserOAuthBinding)
-        .where(UserOAuthBinding.user_id == user.id, UserOAuthBinding.bound_at <= now)
-        .execution_options(synchronize_session=False)
-    )
+    # A built-in provider is named by its type, a configured one by its name.
+    providers = [
+        ptype if pid == builtin_provider_id(ptype) else name for _, pid, ptype, name, _ in linked
+    ]
+    # What an organization's provider gave the account goes with its link:
+    # the address is the code holder's, the place in the organization was
+    # the provider's to give. Leaving a provider this way is worth nothing.
+    # Leaving deletes the subscriptions held through the organization, so
+    # they are taken down for the notice first.
+    subscriptions = await remove_subscriptions(db, user, now)
+    left: list[dict[str, str]] = []
+    for org_id in leaving_orgs:
+        role = await drop_org_membership(db, org_id, user.id)
+        if role is None:
+            continue
+        org = await db.get(Organization, org_id)
+        left.append({"id": org_id, "name": org.name if org is not None else org_id})
+        await audit.record(
+            actions.ORG_MEMBER_REMOVE,
+            actor=audit.actor_of(user),
+            org_id=org_id,
+            target_type="user",
+            target_id=user.id,
+            target_label=user.username or user.email,
+            detail=f"role={role}; address proven by emailed code, identity provider link removed",
+            db=db,
+        )
+    if linked:
+        await db.execute(
+            delete(ExternalIdentity)
+            .where(ExternalIdentity.id.in_([row[0] for row in linked]))
+            .execution_options(synchronize_session=False)
+        )
+    await remove_legacy_bindings(db, user.id)
     notice = await switch_off_earlier_setup(
         db,
         user,
@@ -483,8 +579,10 @@ async def _first_proof_of_address(
             "password_removed": had_password and not keep_password,
             "second_factor_removed": had_second_factor,
             "providers_unlinked": sorted(set(providers)),
+            "organizations_left": left,
             "api_keys": [{"id": k.id, "name": k.name} for k in api_keys],
         },
+        subscriptions=subscriptions,
     )
     switched = ", ".join(f"{i['kind']}={i['count']}" for i in notice["items"]) or "nothing"
     await record_account(
@@ -498,6 +596,39 @@ async def _first_proof_of_address(
         ),
         auth="email_code",
     )
+
+
+async def _emailed_code_is_refused(db: AsyncSession, user: User) -> bool:
+    """Whether an emailed code (sign-in or password reset) is refused for *user*.
+
+    Refused for a held account (:func:`provider_holding`: no password, every
+    link to a configured provider) when its address is proven, or when any
+    of its links is to an instance-wide provider. Such an account signs in
+    through its provider only and leaves when whoever manages the provider
+    unlinks it.
+
+    Accepted for a held account whose address is unproven and whose every
+    link is to an organization's provider: an organization's provider can
+    create an account under any address, so the first code accepted for it
+    still hands the account to whoever holds the address
+    (:func:`_first_proof_of_address`). That removes the link and the
+    membership the provider gave, so the code is a way out for the address
+    and not for the person the provider vouched for. An instance-wide
+    provider gives no organization to take back; what it gives is the
+    account itself, and an address taken through it is freed by an
+    administrator.
+    """
+    if await provider_holding(db, user) is None:
+        return False
+    if user.email_verified:
+        return True
+    instance_wide = await db.scalar(
+        select(ExternalIdentity.id)
+        .join(IdentityProvider, IdentityProvider.id == ExternalIdentity.provider_id)
+        .where(ExternalIdentity.user_id == user.id, IdentityProvider.org_id.is_(None))
+        .limit(1)
+    )
+    return instance_wide is not None
 
 
 def _by_email(email: str) -> Any:
@@ -677,8 +808,16 @@ async def register(
     # on a missing seed row, in which case the backfill migration (or
     # admin activation) will catch it later.
     default_plan_id = await get_default_plan_id(db)
+    # Hashed before the lock below, which on SQLite is the only writer's.
+    password_hash = await hash_password_async(body.password)
+    # Two registrations of one address at the same moment both pass the check
+    # above. From here to the commit they go one after the other, and the
+    # second finds the first's account.
+    await lock_address(db, body.email)
+    if (await db.execute(_by_email(body.email).limit(1))).scalars().first() is not None:
+        raise AppError("email_already_registered", status_code=409)
     user = User(
-        password_hash=await hash_password_async(body.password),
+        password_hash=password_hash,
         email=body.email,
         # Proven only by the emailed code checked above.  A deployment that
         # registers without one accepts the address at face value for
@@ -693,12 +832,7 @@ async def register(
     db.add(user)
     await db.flush()
 
-    access, refresh = issue_session_tokens(user)
-
-    user.refresh_token = hash_refresh_token(refresh)
-    user.refresh_token_expires_at = datetime.now(UTC) + timedelta(
-        days=REFRESH_TOKEN_EXPIRE_DAYS
-    )
+    access, refresh = start_session(user, method="register")
     await record_account(
         db,
         user,
@@ -728,6 +862,34 @@ async def register(
     return _build_token_response(user, access, refresh)
 
 
+async def _count_wrong_passwords(
+    db: AsyncSession,
+    request: Request,
+    accounts: list[User],
+    limit: int,
+    lock: timedelta,
+) -> None:
+    """Record a wrong password at each of *accounts*; lock those at the limit."""
+    for account in accounts:
+        await _record_login(db, request, account, method="password", success=False, failure_reason="wrong_password")
+        if not limit:
+            continue
+        until = await record_password_failure(db, user_id=account.id, limit=limit, lock=lock)
+        if until is not None:
+            logger.warning(
+                "Password sign-in locked for account %s until %s after %d failed attempts",
+                account.id, until.isoformat(), limit,
+            )
+            await _record_login(db, request, account, method="password", success=False, failure_reason="account_locked_now")
+            emit_alert(
+                LOGIN_LOCKED,
+                subject_type="user",
+                subject_id=account.id,
+                subject_name=account.username,
+                details={"locked_until": until.isoformat(), "failed_attempts": limit},
+            )
+
+
 @router.post("/login", response_model=None)
 async def login(
     body: LoginRequest,
@@ -753,7 +915,11 @@ async def login(
     # Where two accounts hold the address, a password signs in to the
     # account it was set on, and to no other.  Each account with a password
     # spends one of its attempts before its password is compared; a locked
-    # account is skipped as if its password were wrong.
+    # account is skipped as if its password were wrong.  A comparison that
+    # failed counts at that account even when another account matched, and
+    # the client address keeps the attempt: otherwise whoever holds one of
+    # the accounts could sign in to it with each guess at the other's
+    # password and never be counted.
     account_limit, account_window = _account_password_rule()
     matched: User | None = None
     tried: list[User] = []
@@ -780,24 +946,15 @@ async def login(
             await _record_login(db, request, candidates[0], method="password", success=False, failure_reason="wrong_password")
         for candidate in locked:
             await _record_login(db, request, candidate, method="password", success=False, failure_reason="account_locked")
-        for candidate in tried:
-            await _record_login(db, request, candidate, method="password", success=False, failure_reason="wrong_password")
-            if not account_limit:
-                continue
-            until = await record_password_failure(
-                db, user_id=candidate.id, limit=account_limit, lock=account_window
-            )
-            if until is not None:
-                logger.warning(
-                    "Password sign-in locked for account %s until %s after %d failed attempts",
-                    candidate.id, until.isoformat(), account_limit,
-                )
-                await _record_login(db, request, candidate, method="password", success=False, failure_reason="account_locked_now")
+        await _count_wrong_passwords(db, request, tried, account_limit, account_window)
         raise AppError("invalid_credentials", status_code=401)
 
     user = matched
-    # The password is right: this attempt is not a failure.
-    if ip_unit is not None:
+    failed = [candidate for candidate in tried if candidate is not user]
+    await _count_wrong_passwords(db, request, failed, account_limit, account_window)
+    # The password is right and no other password was compared: this
+    # attempt is not a failure.
+    if ip_unit is not None and not failed:
         await release_to_window(db, ip_unit)
     await clear_password_failures(db, user_id=user.id)
     await db.commit()
@@ -816,12 +973,7 @@ async def login(
         await _record_login(db, request, user, method="password", success=False, failure_reason=audit.PENDING_SECOND_FACTOR)
         return JSONResponse(content={"requires_2fa": True, "temp_token": temp_token})
 
-    access, refresh = issue_session_tokens(user)
-
-    user.refresh_token = hash_refresh_token(refresh)
-    user.refresh_token_expires_at = datetime.now(UTC) + timedelta(
-        days=REFRESH_TOKEN_EXPIRE_DAYS
-    )
+    access, refresh = start_session(user, method="password")
     await db.commit()
 
     await _record_login(db, request, user, method="password", success=True)
@@ -924,6 +1076,10 @@ async def login_with_code(
     if not user.is_active:
         await _record_login(db, request, user, method="email_code", success=False, failure_reason="account_disabled")
         raise AppError("account_disabled", status_code=403)
+    if await _emailed_code_is_refused(db, user):
+        # Said only to whoever holds a code mailed to the account's address.
+        await _record_login(db, request, user, method="email_code", success=False, failure_reason="account_held_by_provider")
+        raise AppError("account_held_by_provider", status_code=403)
 
     # The address is proven: earlier failed password attempts are forgotten.
     await clear_password_failures(db, user_id=user.id)
@@ -945,12 +1101,7 @@ async def login_with_code(
         return JSONResponse(content={"requires_2fa": True, "temp_token": temp_token})
 
     # Issue tokens (same pattern as /login)
-    access, refresh = issue_session_tokens(user)
-
-    user.refresh_token = hash_refresh_token(refresh)
-    user.refresh_token_expires_at = datetime.now(UTC) + timedelta(
-        days=REFRESH_TOKEN_EXPIRE_DAYS
-    )
+    access, refresh = start_session(user, method="email_code")
     await db.commit()
 
     await _record_login(db, request, user, method="email_code", success=True)
@@ -1000,11 +1151,19 @@ async def refresh_token(
     ):
         raise AppError("refresh_token_expired", status_code=401)
 
+    renewed = str(payload.get("method") or "unknown")
+    # Only the provider knows whether this person may still sign in. A token
+    # that does not say so (issued before tokens named how their session
+    # started) is still not renewed for an account whose only way in is a
+    # provider: no session of such an account started anywhere else.
+    if held_by_provider(renewed) or await provider_holding(db, user) is not None:
+        raise AppError("sso_session_ended", status_code=401)
+
     # Token rotation: issue new pair. The stored hash is replaced only when
     # it is still the one just checked, so a revocation that committed in
     # between is not overwritten by this rotation.
     generation = int(user.session_generation or 0)
-    access, refresh = issue_session_tokens(user)
+    access, refresh = issue_session_tokens(user, method=renewed)
     rotated = await db.execute(
         update(User)
         .where(
@@ -1014,7 +1173,7 @@ async def refresh_token(
         )
         .values(
             refresh_token=hash_refresh_token(refresh),
-            refresh_token_expires_at=datetime.now(UTC) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS),
+            refresh_token_expires_at=datetime.now(UTC) + refresh_lifetime(renewed),
         )
     )
     if not isinstance(rotated, CursorResult) or rotated.rowcount != 1:
@@ -1048,12 +1207,17 @@ async def me(
     has_agent_row = await db.execute(select(Agent.id).where(Agent.user_id == uid).limit(1))
     has_conversation_row = await db.execute(select(Conversation.id).where(Conversation.user_id == uid).limit(1))
 
-    return ApiResponse(data=_build_user_info(
+    info = _build_user_info(
         user,
         has_connector=has_connector_row.first() is not None,
         has_agent=has_agent_row.first() is not None,
         has_conversation=has_conversation_row.first() is not None,
-    ).model_dump())
+    )
+    if info.security_notice is not None:
+        # Which of the notice's items are on again, read from the rows: the
+        # notice keeps offering only what is still off after a reload.
+        info.security_notice["turned_back_on"] = await turned_back_on(db, user)
+    return ApiResponse(data=info.model_dump())
 
 
 @router.post("/me/security-notice/dismiss", response_model=ApiResponse)
@@ -1077,21 +1241,89 @@ async def restore_from_security_notice(
     current_user: User = Depends(get_current_user),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> ApiResponse:
-    """Put back the system instructions or default agent the notice kept."""
-    user = await db.get(User, current_user.id)
-    assert user is not None
-    notice = user.security_notice if isinstance(user.security_notice, dict) else {}
-    saved = dict(notice.get("saved") or {})
-    value = saved.pop(body.item, None)
+    """Put back what the notice kept.
+
+    ``system_instructions`` and ``default_agent``; ``shared`` (share one item
+    again where it was shared) and ``subscription`` (subscribe again), each
+    named by ``resource_type`` and ``resource_id``.
+
+    The default agent is put back only while the agent exists, is visible to
+    the user and is switched on. Sharing and subscribing again take the
+    ordinary publish and subscribe steps with the checks they make now.
+    When one of these is refused nothing changes, the answer names the
+    reason under ``skipped`` and the item stays restorable.
+    """
+    from fim_one.core.assembly.errors import AssemblyRefusal
+    from fim_one.core.assembly.principal import AuthMethod, resolve_principal
+    from fim_one.core.assembly.visibility import ResourceKind, authorize_entry
+    from fim_one.web.services.address_claim import put_back, saved_key
+
+    async def _locked() -> tuple[User, dict[str, Any], dict[str, Any]]:
+        # The notice as it is now, its row locked until the commit (no-op on
+        # SQLite): restores running together each change what the other
+        # left instead of writing back an older copy.
+        row = (
+            await db.execute(
+                select(User)
+                .where(User.id == current_user.id)
+                .with_for_update(of=User)
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one()
+        current = row.security_notice if isinstance(row.security_notice, dict) else {}
+        return row, current, dict(current.get("saved") or {})
+
+    if body.item in ("shared", "subscription"):
+        group = "shared" if body.item == "shared" else "subscriptions"
+        key = saved_key(body.resource_type or "", body.resource_id or "")
+        user = await db.get(User, current_user.id)
+        assert user is not None
+        notice = user.security_notice if isinstance(user.security_notice, dict) else {}
+        entry = dict((notice.get("saved") or {}).get(group) or {}).get(key)
+        if not entry:
+            raise AppError("security_notice_nothing_to_restore", status_code=404)
+        # Publishing and subscribing commit; the notice is read again after.
+        reason = await put_back(db, user, body.item, entry)
+        if reason is not None:
+            return ApiResponse(
+                data={
+                    "restored": None,
+                    "skipped": [{"item": body.item, "id": key, "reason": reason}],
+                }
+            )
+        user, notice, saved = await _locked()
+        kept = dict(saved.get(group) or {})
+        kept.pop(key, None)
+        saved[group] = kept
+        user.security_notice = {**notice, "saved": saved}
+        await db.commit()
+        return ApiResponse(data={"restored": body.item, "skipped": []})
+    user, notice, saved = await _locked()
+    value = saved.get(body.item)
     if not value:
+        await db.rollback()
         raise AppError("security_notice_nothing_to_restore", status_code=404)
     if body.item == "system_instructions":
         user.system_instructions = value
     else:
+        try:
+            principal = await resolve_principal(
+                db, user_id=user.id, auth=AuthMethod.SESSION, user=user
+            )
+            await authorize_entry(db, principal, ResourceKind.AGENT, value)
+        except AssemblyRefusal as refusal:
+            await db.rollback()
+            return ApiResponse(
+                data={
+                    "restored": None,
+                    "skipped": [{"item": body.item, "id": value, "reason": refusal.error_code}],
+                }
+            )
         user.default_agent_id = value
+    saved.pop(body.item, None)
     user.security_notice = {**notice, "saved": saved}
     await db.commit()
-    return ApiResponse(data={"restored": body.item})
+    return ApiResponse(data={"restored": body.item, "skipped": []})
 
 
 def _dt(v: datetime | None) -> str | None:
@@ -1382,6 +1614,10 @@ async def export_my_data(
         "eval_runs": eval_runs,
     }
 
+    # The record is written on a session of its own: this one gives its
+    # connection back first, so the request never waits for a second
+    # connection while holding one.
+    await release_session(db)
     # Written on its own: the export changed nothing, and its record must
     # not be able to fail it.
     await audit.record(
@@ -1589,10 +1825,12 @@ async def change_password(
     if not await verify_password_async(body.current_password, user.password_hash):
         raise AppError("current_password_incorrect")
     user.password_hash = await hash_password_async(body.new_password)
-    invalidate_login_sessions(user)
+    # Whoever else holds a session of the account loses it; the caller
+    # gets a new one.
+    session = _end_other_sessions(user, method="password")
     await record_account(db, user, actions.AUTH_PASSWORD_CHANGE)
     await db.commit()
-    return ApiResponse(data={"message": "Password changed successfully"})
+    return ApiResponse(data={"message": "Password changed successfully", **session})
 
 
 @router.post("/set-password", response_model=ApiResponse)
@@ -1606,8 +1844,11 @@ async def set_password(
     user = result.scalar_one()
     if user.password_hash is not None:
         raise AppError("password_already_set")
+    if await provider_holding(db, user) is not None:
+        # A password is a way in the provider cannot close.
+        raise AppError("account_held_by_provider", status_code=403)
     user.password_hash = await hash_password_async(body.new_password)
-    invalidate_login_sessions(user)
+    session = _end_other_sessions(user, method="password")
     await record_account(db, user, actions.AUTH_PASSWORD_SET)
     await db.commit()
 
@@ -1616,7 +1857,7 @@ async def set_password(
         select(User).options(selectinload(User.oauth_bindings)).where(User.id == user.id)
     )
     user = result.scalar_one()
-    return ApiResponse(data=_build_user_info(user).model_dump())
+    return ApiResponse(data={**_build_user_info(user).model_dump(), **session})
 
 
 @router.post("/send-reset-code")
@@ -1632,6 +1873,8 @@ async def send_reset_code(
 
     if not current_user.email:
         raise AppError("email_not_set", status_code=400)
+    if await _emailed_code_is_refused(db, current_user):
+        raise AppError("account_held_by_provider", status_code=403)
     await _admit_code_send(
         db, request, address=current_user.email, purpose="reset_password",
         signed_in_user_id=current_user.id,
@@ -1665,6 +1908,8 @@ async def reset_password(
     """Reset password using OTP verification (authenticated users who forgot their password)."""
     if not current_user.email:
         raise AppError("email_not_set", status_code=400)
+    if await _emailed_code_is_refused(db, current_user):
+        raise AppError("account_held_by_provider", status_code=403)
 
     # Find the latest unexpired, unverified code for this email+purpose
     verif_result = await db.execute(
@@ -1694,12 +1939,12 @@ async def reset_password(
     if not user.email_verified:
         await _first_proof_of_address(db, user, keep_password=True, issues_session=False)
     user.password_hash = await hash_password_async(body.new_password)
-    invalidate_login_sessions(user)
     await clear_password_failures(db, user_id=user.id)
+    session = _end_other_sessions(user, method="email_code")
     await record_account(db, user, actions.AUTH_PASSWORD_RESET, detail="emailed code, signed in")
     await db.commit()
 
-    return ApiResponse(data={"message": "Password reset successfully"})
+    return ApiResponse(data={"message": "Password reset successfully", **session})
 
 
 @router.post("/send-forgot-code")
@@ -1768,11 +2013,21 @@ async def verify_forgot_code(
     if verif.expires_at.replace(tzinfo=UTC) < datetime.now(UTC):
         raise AppError("verification_code_expired")
 
+    # Decided before the code is checked and said only after it: for an
+    # account that takes no emailed code, no reset token is ever written to
+    # the row, so there is nothing to clear afterwards.
+    refused = (
+        user is not None and user.is_active and await _emailed_code_is_refused(db, user)
+    )
     # Spends an attempt atomically, then compares; marks the code used and
     # stores the reset token with it.
     reset_token = str(uuid.uuid4())
     await check_emailed_code(
-        db, verif, body.code, reset_token=reset_token, **_client_tries(request)
+        db,
+        verif,
+        body.code,
+        reset_token=None if refused else reset_token,
+        **_client_tries(request),
     )
     if user is None:
         await db.rollback()
@@ -1780,6 +2035,11 @@ async def verify_forgot_code(
     if not user.is_active:
         await db.rollback()
         raise AppError("account_disabled", status_code=403)
+    if refused:
+        # Said only to whoever holds a code mailed to the account's address.
+        # The code is spent: it did not become a reset token.
+        await db.commit()
+        raise AppError("account_held_by_provider", status_code=403)
     await db.commit()
 
     return ApiResponse(data={"reset_token": reset_token})
@@ -1821,14 +2081,17 @@ async def forgot_password(
         raise AppError("verification_code_expired")
     if not user.is_active:
         raise AppError("account_disabled", status_code=403)
+    if await _emailed_code_is_refused(db, user):
+        raise AppError("account_held_by_provider", status_code=403)
 
     if not user.email_verified:
         await _first_proof_of_address(db, user, keep_password=True, issues_session=False)
 
     # Set new password
     user.password_hash = await hash_password_async(body.new_password)
-    invalidate_login_sessions(user)
     await clear_password_failures(db, user_id=user.id)
+    # Nobody is signed in here, and nobody who was stays signed in.
+    end_local_sessions(user)
     # Clear the reset token so it can't be reused
     verif.reset_token = None
     # Nobody is signed in here: the emailed code is what proved the account.
@@ -1849,12 +2112,9 @@ async def unbind_oauth(
     """Unbind an OAuth provider from the current user."""
     # Find the binding for this user + provider
     result = await db.execute(
-        select(UserOAuthBinding).where(
-            UserOAuthBinding.user_id == current_user.id,
-            UserOAuthBinding.provider == provider,
-        )
+        select(ExternalIdentity).where(ExternalIdentity.user_id == current_user.id)
     )
-    binding = result.scalar_one_or_none()
+    binding = next((b for b in result.scalars().all() if b.provider == provider), None)
     if binding is None:
         raise AppError(
             "oauth_binding_not_found",
@@ -1869,17 +2129,26 @@ async def unbind_oauth(
 
     binding_count_result = await db.execute(
         select(func.count())
-        .select_from(UserOAuthBinding)
-        .where(UserOAuthBinding.user_id == user.id)
+        .select_from(ExternalIdentity)
+        .where(ExternalIdentity.user_id == user.id)
     )
     binding_count = binding_count_result.scalar_one()
 
+    from fim_one.web.services.identity import remove_legacy_bindings
+
+    if binding.provider_type in CONFIGURED_PROVIDER_TYPES:
+        # The link is how the provider's deactivation reaches the account,
+        # with or without a password; whoever manages the provider removes
+        # it (``DELETE /api/identity-providers/{id}/links/{user_id}``).
+        raise AppError("identity_link_managed", status_code=403)
     has_password = user.password_hash is not None
     if not has_password and binding_count <= 1:
         raise AppError("cannot_unbind_only_login")
 
     # Delete the binding
+
     await db.delete(binding)
+    await remove_legacy_bindings(db, user.id, binding.provider_type)
 
     # Clear legacy columns if the unbound provider matches
     if user.oauth_provider == provider:
@@ -1944,12 +2213,7 @@ async def setup(
     await db.flush()
     await ensure_market_org(db, owner_id=user.id)
 
-    access, refresh = issue_session_tokens(user)
-
-    user.refresh_token = hash_refresh_token(refresh)
-    user.refresh_token_expires_at = datetime.now(UTC) + timedelta(
-        days=REFRESH_TOKEN_EXPIRE_DAYS
-    )
+    access, refresh = start_session(user, method="setup")
     await record_account(db, user, actions.AUTH_SETUP_ADMIN)
     await db.commit()
 
@@ -2312,12 +2576,7 @@ async def verify_2fa_login(
     await release_second_factor_attempt(db, user_id=user.id)
 
     # Issue tokens (same as normal login)
-    access, refresh = issue_session_tokens(user)
-
-    user.refresh_token = hash_refresh_token(refresh)
-    user.refresh_token_expires_at = datetime.now(UTC) + timedelta(
-        days=REFRESH_TOKEN_EXPIRE_DAYS
-    )
+    access, refresh = start_session(user, method=method)
     await db.commit()
 
     await _record_login(db, request, user, method=method, success=True)

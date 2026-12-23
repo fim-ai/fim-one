@@ -203,12 +203,18 @@ class RunMode(StrEnum):
     SCHEDULE = "schedule"
     TOOL = "tool"
     TEST_NODE = "test_node"
+    # The published API and the MCP endpoint: an API key's holder runs it.
+    API = "api"
+    # The MCP endpoint's tools.
+    MCP = "mcp"
 
 
 # Unattended entry points run as the workflow's author; the rest as the caller.
 AUTHOR_MODES = frozenset({RunMode.TRIGGER, RunMode.SCHEDULE})
 # Entry points that only run workflows the author has switched on.
-ACTIVE_ONLY_MODES = frozenset({RunMode.TRIGGER, RunMode.SCHEDULE, RunMode.TOOL})
+ACTIVE_ONLY_MODES = frozenset(
+    {RunMode.TRIGGER, RunMode.SCHEDULE, RunMode.TOOL, RunMode.API, RunMode.MCP}
+)
 # Entry points with no way to wait for a human decision.
 NO_APPROVAL_MODES = frozenset({RunMode.TOOL})
 # Entry points whose runs wait for a concurrent-run slot instead of being
@@ -233,12 +239,16 @@ _ENTRY: dict[RunMode, Entry] = {
     RunMode.TRIGGER: "trigger",
     RunMode.SCHEDULE: "schedule",
     RunMode.TOOL: "run_workflow",
+    RunMode.API: "api",
+    RunMode.MCP: "mcp",
 }
 # How the identity of a run was established, by entry point; needed again
 # when a suspended run is continued.
 _AUTH: dict[RunMode, AuthMethod] = {
     RunMode.TRIGGER: AuthMethod.TRIGGER_KEY,
     RunMode.SCHEDULE: AuthMethod.SCHEDULE,
+    RunMode.API: AuthMethod.API_KEY,
+    RunMode.MCP: AuthMethod.API_KEY,
 }
 
 
@@ -257,7 +267,7 @@ def run_identity(workflow: Any, caller_id: str | None, mode: RunMode) -> tuple[s
         raise RunRefusedError(
             "run_identity_missing", 403, "A workflow run needs a user identity"
         )
-    return caller_id, AuthMethod.SESSION
+    return caller_id, _AUTH.get(mode, AuthMethod.SESSION)
 
 
 def workflow_binding(workflow: Any) -> Binding:
@@ -441,11 +451,15 @@ class StartedRun:
         """True once the run has been persisted and its slot released."""
         return self._driver is not None and self._driver.done()
 
-    def cancel(self, *, by: Any = None) -> None:
+    def cancel(self, *, by: Any = None, finish_step: bool = False) -> None:
         """Ask the engine to stop; the run is persisted as cancelled.
 
-        *by* is the audit actor asking; the first one is kept.
+        *by* is the audit actor asking; the first one is kept. With
+        *finish_step* the step under way runs to its end, unless the run is
+        cancelled again without it.
         """
+        if not (finish_step and self.cancel_event.is_set()):
+            self._engine.finish_step_on_cancel = finish_step
         if by is not None and self.cancelled_by is None:
             from fim_one.core.audit.context import current_request_meta
 
@@ -802,17 +816,18 @@ class WorkflowRunService:
             weakref.WeakValueDictionary()
         )
 
-    def cancel_run(self, run_id: str, *, by: Any = None) -> bool:
+    def cancel_run(self, run_id: str, *, by: Any = None, finish_step: bool = False) -> bool:
         """Signal a run executing in this process to stop; False if not here.
 
         *by* (an audit actor) is recorded with ``workflow.run_cancelled``
         when the run is then stored as cancelled; a run that ends some other
-        way first is not recorded as cancelled.
+        way first is not recorded as cancelled. *finish_step*: see
+        :meth:`StartedRun.cancel`.
         """
         started = self._active_runs.get(run_id)
         if started is None:
             return False
-        started.cancel(by=by)
+        started.cancel(by=by, finish_step=finish_step)
         return True
 
     @staticmethod
@@ -2209,14 +2224,24 @@ async def requests_settled(state: dict[str, Any]) -> bool:
     return settled_given(state, await request_states(waited_request_ids(state)))
 
 
+# How much of a webhook endpoint's answer is read (it is not used).
+WEBHOOK_RESPONSE_MAX_BYTES = 64 * 1024
+
+
 async def deliver_webhook(webhook_url: str, payload: dict[str, Any]) -> None:
     """POST a run result to the workflow's webhook URL; log, never raise."""
-    from fim_one.core.security import get_safe_async_client
+    from fim_one.core.security import fetch_capped, get_safe_async_client
 
     try:
         async with get_safe_async_client(timeout=10.0) as client:
-            resp = await client.post(
+            # The answer's body is not used: only its start is read, 10 s in all.
+            resp = await fetch_capped(
+                client,
+                "POST",
                 webhook_url,
+                max_bytes=WEBHOOK_RESPONSE_MAX_BYTES,
+                deadline=10.0,
+                truncate=True,
                 json=payload,
                 headers={
                     "Content-Type": "application/json",

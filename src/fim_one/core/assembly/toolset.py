@@ -11,15 +11,17 @@ leaves out a resource the user may not call, and wires the call record
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection, Sequence
+import time
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
 from fim_one.core.security.mcp import STDIO_MCP_DISABLED
 
-from .calls import call_recorder
+from .calls import CONNECT_ACTION_NAME, call_recorder
 from .credentials import CredentialSource, resolve_credential, resolve_credentials
 from .errors import AssemblyRefusal
-from .mcp_address import traceback_without_url_secrets
+from .mcp_address import error_without_url_secrets, traceback_without_url_secrets
+from .mcp_health import is_auth_refusal, last_http_status, record_connect_result
 from .stdio import stdio_refusals
 from .visibility import ResourceKind, authorize_use
 
@@ -28,11 +30,14 @@ if TYPE_CHECKING:
 
     from fim_one.core.mcp import MCPClient
     from fim_one.core.tool.base import BaseTool
+    from fim_one.core.tool.registry import ToolRegistry
 
     from .credentials import ResolvedCredential
     from .principal import CallContext
 
 __all__ = [
+    "CONNECT_ACTION_NAME",
+    "CONNECT_FAILURE_RECORD_INTERVAL_SECONDS",
     "DATABASE_OPERATIONS",
     "ToolMode",
     "ToolsetError",
@@ -40,6 +45,8 @@ __all__ = [
     "database_tools",
     "kb_binding",
     "mcp_tools",
+    "narrow_to_host_grant",
+    "tool_switched_off",
 ]
 
 logger = logging.getLogger(__name__)
@@ -85,6 +92,12 @@ async def connector_tools(
         sources[conn.id] = credential.source
         callable_connectors.append((conn, credential.connector or {}))
 
+    grant = ctx.principal.host_grant
+
+    def _action_allowed(conn: Any, action: Any) -> bool:
+        # An embedded session: only the actions its host system allows.
+        return grant is None or grant.allows_action(conn.id, action.id, action.name)
+
     if mode == "progressive":
         if not callable_connectors:
             return []
@@ -99,6 +112,7 @@ async def connector_tools(
                 [conn for conn, _ in callable_connectors],
                 resolved_credentials={conn.id: creds for conn, creds in callable_connectors},
                 on_call_complete=record,
+                action_allowed=_action_allowed if grant is not None else None,
             )
         ]
 
@@ -126,7 +140,7 @@ async def connector_tools(
                     on_call_complete=record,
                 )
                 for action in conn.actions or []
-                if action_ids is None or action.id in action_ids
+                if (action_ids is None or action.id in action_ids) and _action_allowed(conn, action)
             ]
         except Exception as exc:
             if strict:
@@ -197,7 +211,11 @@ async def database_tools(
 
     # Only the owner gets this far, on the config stored with the connector.
     record = call_recorder(ctx, kind="database", credential_source=CredentialSource.OWNER)
+    grant = ctx.principal.host_grant
     databases: list[tuple[Any, dict[str, Any], list[Any]]] = []
+    # An embedded session whose host listed only some operations of a
+    # database connector gets one tool per listed operation, whatever the mode.
+    narrowed: dict[str, frozenset[str]] = {}
     for conn in connectors:
         try:
             # The refusal comes first: someone who may not use the connector
@@ -209,6 +227,16 @@ async def database_tools(
                         f"Database connector '{conn.name}' has no connection configured"
                     )
                 continue
+            listed = grant.connector_actions(conn.id) if grant is not None else None
+            if listed is not None:
+                ops = frozenset(
+                    op
+                    for op in DATABASE_OPERATIONS
+                    if op in listed or (op == "describe_table" and "discover" in listed)
+                )
+                if not ops:
+                    continue
+                narrowed[conn.id] = ops
             databases.append((conn, credential.db_config or {}, _visible_schema(conn)))
         except AssemblyRefusal as refusal:
             if strict:
@@ -221,19 +249,23 @@ async def database_tools(
                 raise
             logger.warning("Failed to load DB connector tools: %s", conn.name, exc_info=True)
 
-    if mode == "progressive":
-        if not databases:
-            return []
-        logger.info(
-            "Loaded DatabaseMetaTool (progressive): %d databases, "
-            "%d tables consolidated into 1 tool",
-            len(databases),
-            sum(len(tables) for _, _, tables in databases),
-        )
-        return [build_database_meta_tool(databases, on_call_complete=record)]
-
     tools: list[BaseTool] = []
+    if mode == "progressive":
+        whole = [d for d in databases if d[0].id not in narrowed]
+        if whole:
+            logger.info(
+                "Loaded DatabaseMetaTool (progressive): %d databases, "
+                "%d tables consolidated into 1 tool",
+                len(whole),
+                sum(len(tables) for _, _, tables in whole),
+            )
+            tools.append(build_database_meta_tool(whole, on_call_complete=record))
+        databases = [d for d in databases if d[0].id in narrowed]
+        if not databases:
+            return tools
+
     for conn, config, tables in databases:
+        allowed_ops = narrowed.get(conn.id)
         tools.extend(
             tool
             for operation, tool in zip(
@@ -247,7 +279,8 @@ async def database_tools(
                 ),
                 strict=True,
             )
-            if operations is None or operation in operations
+            if (operations is None or operation in operations)
+            and (allowed_ops is None or operation in allowed_ops)
         )
     logger.info("Loaded %d DB tools from %d connectors", len(tools), len(databases))
     return tools
@@ -304,6 +337,87 @@ async def _connect_mcp_server(
     raise ToolsetError(
         f"MCP server '{server.name}' has unsupported or misconfigured transport: {server.transport}"
     )
+
+
+# A server that cannot be connected is recorded as a failed call of it (the
+# MCP hub reads a server's state from its latest call): at most once per
+# server in this interval, until a connection to it works again, so a
+# batch, a retried step or a busy chat facing a server that is down does
+# not write a record for every attempt.
+CONNECT_FAILURE_RECORD_INTERVAL_SECONDS = 60.0
+# Server id -> when this process last recorded a failed connection to it.
+_connect_failure_recorded: dict[str, float] = {}
+# The most servers remembered; the oldest entry is dropped past it.
+_CONNECT_FAILURE_MEMORY = 5000
+# How much of the error a connection failure's record keeps.
+_CONNECT_ERROR_MAX_CHARS = 500
+
+
+async def _record_connect_failure(
+    record: Callable[..., Awaitable[None]], server: Any, exc: BaseException, started: float
+) -> None:
+    """Record that *server* could not be connected, as a failed call; never raises."""
+    server_id = getattr(server, "id", None)
+    if not server_id:
+        return
+    now = time.monotonic()
+    last = _connect_failure_recorded.get(server_id)
+    if last is not None and now - last < CONNECT_FAILURE_RECORD_INTERVAL_SECONDS:
+        return
+    _connect_failure_recorded.pop(server_id, None)
+    _connect_failure_recorded[server_id] = now
+    while len(_connect_failure_recorded) > _CONNECT_FAILURE_MEMORY:
+        del _connect_failure_recorded[next(iter(_connect_failure_recorded))]
+    name = getattr(server, "name", "") or ""
+    try:
+        await record(
+            mcp_server_id=server_id,
+            connector_name=name,
+            action_name=CONNECT_ACTION_NAME,
+            request_method="MCP",
+            # Built from the name, like a tool call's: the real URL can
+            # carry a secret.
+            request_url=f"mcp://{name}",
+            response_time_ms=int((now - started) * 1000),
+            success=False,
+            error_message=error_without_url_secrets(exc)[:_CONNECT_ERROR_MAX_CHARS],
+            # The outage raises ``mcp_unreachable`` (:mod:`.mcp_health`);
+            # these records do not raise ``call_failures`` for it as well.
+            alert_on_failure=False,
+        )
+    except Exception as failure:
+        logger.warning(
+            "Could not record the failed connection to MCP server %s: %s",
+            server_id,
+            type(failure).__name__,
+        )
+
+
+def _switched_off(server: Any) -> set[str]:
+    """The names of the tools *server*'s owner switched off (``disabled_tools``)."""
+    disabled = getattr(server, "disabled_tools", None)
+    if not isinstance(disabled, list):
+        return set()
+    return {str(name) for name in disabled}
+
+
+def tool_switched_off(server: Any, tool_name: str) -> bool:
+    """Whether *server*'s owner switched off its tool *tool_name* (its name on the server)."""
+    return tool_name in _switched_off(server)
+
+
+def _enabled_tools(server: Any, adapters: list[Any]) -> list[Any]:
+    """*adapters* without the tools the owner switched off (``disabled_tools``).
+
+    The one place the switch is applied: every caller that opens a server
+    for a run (chat, agents, sub-agents, workflow steps and the step
+    editor's tool listing) gets its tools from :func:`mcp_tools`, in either
+    tool mode.
+    """
+    off = _switched_off(server)
+    if not off:
+        return adapters
+    return [adapter for adapter in adapters if getattr(adapter, "original_name", None) not in off]
 
 
 async def mcp_tools(
@@ -394,10 +508,32 @@ async def _open_mcp_servers(
                 raise not_start
             if isinstance(credential, AssemblyRefusal):
                 raise credential
-            adapters = await _connect_mcp_server(client, server, credential)
+            started = time.monotonic()
+            try:
+                adapters = await _connect_mcp_server(client, server, credential)
+            except ToolsetError:
+                raise
+            except Exception as exc:
+                status = last_http_status(client, server.name)
+                await record_connect_result(server, ok=False, exc=exc, http_status=status)
+                if not (
+                    credential.source == CredentialSource.PERSONAL
+                    and is_auth_refusal(exc, status)
+                ):
+                    # A caller's own credential refused says nothing about
+                    # the server: it is not recorded against it (the hub
+                    # would show the owner's server failing).
+                    await _record_connect_failure(record, server, exc, started)
+                raise
+            _connect_failure_recorded.pop(server.id, None)
+            await record_connect_result(server, ok=True)
+            adapters = _enabled_tools(server, adapters)
             sources[server.id] = credential.source
+            timeout = getattr(server, "tool_timeout_seconds", None)
             for adapter in adapters:
                 adapter.record_calls(record, server_id=server.id)
+                if timeout:
+                    adapter.limit_call_time(timeout)
             connected[server.name] = adapters
         except Exception as exc:
             if strict:
@@ -465,3 +601,35 @@ async def kb_binding(db: AsyncSession, ctx: CallContext, kb_ids: Sequence[str]) 
     """
     decision = await authorize_use(db, ctx, ResourceKind.KNOWLEDGE_BASE, kb_ids)
     return {kb.id: kb.user_id for kb in decision.usable}
+
+
+def _is_connector_tool(tool: Any) -> bool:
+    """A tool built from a connector here: narrowed when it was built."""
+    return type(tool).__module__.startswith("fim_one.core.tool.connector")
+
+
+def narrow_to_host_grant(tools: ToolRegistry, ctx: CallContext) -> ToolRegistry:
+    """*tools* without the built-in tools an embedded session's host did not list.
+
+    Connector, database and MCP tools were narrowed when they were built
+    (:func:`connector_tools` and ``authorize_use``); a built-in tool stays
+    only when the host's declaration names it. Without a declaration, or
+    outside an embedded session, *tools* is returned as it is.
+    """
+    grant = ctx.principal.host_grant
+    if grant is None or grant.tools is None:
+        return tools
+    refused = [
+        tool.name
+        for tool in tools.list_tools()
+        if not _is_connector_tool(tool) and not grant.allows_builtin(tool.name)
+    ]
+    if not refused:
+        return tools
+    logger.info("Leaving out %d tool(s) the host system did not allow", len(refused))
+    narrowed = tools.exclude_by_name(*refused)
+    # The MCP servers still to be connected travel on the registry.
+    for attr in ("_pending_mcp_servers", "_mcp_call_context"):
+        if hasattr(tools, attr):
+            setattr(narrowed, attr, getattr(tools, attr))
+    return narrowed

@@ -4,10 +4,20 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from fim_one.core.assembly.visibility import MARKET_ORG_ID
 from fim_one.db.models.organization import OrgMembership, Organization
 
+__all__ = [
+    "MARKET_ORG_ID",
+    "MARKET_ORG_SLUG",
+    "PLATFORM_ORG_ID",
+    "PLATFORM_ORG_SLUG",
+    "ensure_market_org",
+    "ensure_platform_membership",
+    "is_market_org",
+]
+
 MARKET_ORG_SLUG = "market"
-MARKET_ORG_ID = "00000000-0000-0000-0000-000000000001"
 
 # Deprecated aliases — kept for backward compatibility with migrations & other modules
 PLATFORM_ORG_ID = MARKET_ORG_ID

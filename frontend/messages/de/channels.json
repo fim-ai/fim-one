@@ -1,11 +1,11 @@
 {
   "title": "Kanäle",
-  "description": "Verbinden Sie Messaging-Plattformen, Gruppen-Bot-Webhooks oder E-Mail, damit Ihre Agents Benachrichtigungen senden und auf Feishu interaktive Aktionen empfangen können.",
+  "description": "Verbinden Sie Messaging-Plattformen, Gruppen-Bot-Webhooks oder E-Mail, damit Ihre Agenten Benachrichtigungen senden und auf Feishu interaktive Aktionen empfangen können.",
   "docsLink": "Kanäle-Dokumentation anzeigen →",
   "create": "Neuer Kanal",
   "empty": {
     "title": "Noch keine Kanäle",
-    "description": "Verbinden Sie eine Feishu-App, einen Lark-, Slack- oder WeCom-Gruppen-Bot-Webhook oder eine E-Mail-Liste, um Agent-Benachrichtigungen zu versenden.",
+    "description": "Verbinden Sie eine Feishu-App, einen Lark-, Slack- oder WeCom-Gruppen-Bot-Webhook oder einen E-Mail-Verteiler, um Benachrichtigungen von Agenten zu versenden.",
     "cta": "Verbinden Sie Ihren ersten Kanal"
   },
   "types": {
@@ -75,17 +75,17 @@
     "encrypt_key_required": "Verschlüsselungsschlüssel ist erforderlich. Aktivieren Sie die Verschlüsselung in Feishu Open Platform -> Events & Callbacks -> Encryption Strategy und fügen Sie den Schlüssel hier ein.",
     "typeHint": "Nur eine Feishu-App kann Genehmigungsanfragen übertragen. Webhook- und E-Mail-Kanäle senden Benachrichtigungen.",
     "sectionWebhook": "Webhook",
-    "sectionWebhookDescription": "Fügen Sie der Gruppe auf der Plattform einen benutzerdefinierten Bot (eingehender Webhook) hinzu und fügen Sie die bereitgestellte URL ein. Jeder, der diese URL besitzt, kann Nachrichten an diese Gruppe senden.",
+    "sectionWebhookDescription": "Fügen Sie der Gruppe auf der Plattform einen benutzerdefinierten Bot (eingehender Webhook) hinzu und fügen Sie die von ihm bereitgestellte URL ein. Jeder, der diese URL besitzt, kann in dieser Gruppe posten.",
     "webhook_url": "Webhook-URL",
     "webhook_url_edit_placeholder": "Konfiguriert – zum Beibehalten leer lassen",
     "webhook_url_required": "Die Webhook-URL ist erforderlich.",
-    "webhook_url_invalid": "Geben Sie die von dieser Plattform bereitgestellte HTTPS-Webhook-URL ein.",
+    "webhook_url_invalid": "Geben Sie die von dieser Plattform ausgestellte HTTPS-Webhook-URL ein.",
     "sectionEmail": "Empfänger",
-    "sectionEmailDescription": "Nachrichten werden über das SMTP-Konto dieser Instanz versendet. Die Zulassungsliste der Empfänger durch den Betreiber wird angewendet.",
+    "sectionEmailDescription": "Nachrichten werden über das SMTP-Konto dieser Instanz gesendet. Die Empfänger-Zulassungsliste des Betreibers wird angewendet.",
     "email_to": "Empfängeradressen",
     "email_to_placeholder": "ops@example.com, oncall@example.com",
     "email_to_hint": "Trennen Sie mehrere Adressen durch Kommas.",
-    "email_to_required": "Geben Sie mindestens eine E-Mail-Adresse des Empfängers ein."
+    "email_to_required": "Geben Sie mindestens eine Empfänger-E-Mail-Adresse ein."
   },
   "discard": {
     "title": "Ungespeicherte Änderungen verwerfen?",
@@ -121,7 +121,7 @@
     "webhookUrlLabel": "Webhook-URL",
     "webhookConfigured": "Konfiguriert (ausgeblendet)",
     "recipientsLabel": "Empfänger",
-    "testSendHintOutbound": "Senden Sie eine kurze Nachricht an das Ziel dieses Kanals, um zu prüfen, ob Nachrichten zugestellt werden können."
+    "testSendHintOutbound": "Senden Sie eine kurze Nachricht an das Ziel dieses Kanals, um zu prüfen, ob sie zugestellt werden kann."
   },
   "actions": {
     "viewDetails": "Details anzeigen",

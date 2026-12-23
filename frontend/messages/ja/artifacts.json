@@ -3,7 +3,7 @@
   "count": "{count, plural, one {# アーティファクト} other {# アーティファクト}}",
   "filterAll": "すべて",
   "filterImages": "画像",
-  "filterHtml": "HTML",
+  "filterHtml": "HTML形式",
   "filterCode": "コード",
   "filterFiles": "ファイル",
   "noArtifacts": "アーティファクトはまだありません",
@@ -20,5 +20,8 @@
   "of": "の",
   "previousPage": "前のページ",
   "nextPage": "次のページ",
-  "description": "会話中に生成されたファイルとメディア"
+  "description": "会話中に生成されたファイルとメディア",
+  "previewUnavailable": "このファイルはプレビューできません。ダウンロードして開いてください。",
+  "officePreviewNote": "テキストプレビュー：レイアウト、スタイル、埋め込みグラフは表示されません。元のファイルをダウンロードしてください。",
+  "previewTruncated": "プレビューは途中で切れています。残りを見るにはファイルをダウンロードしてください。"
 }

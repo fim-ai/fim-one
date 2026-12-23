@@ -1,12 +1,12 @@
 ---
 title: "クイックスタート"
 icon: "bolt"
-description: "FIM Oneを数分で実行するか、クラウド版を今すぐお試しください。"
+description: "FIM Oneを数分で起動するか、クラウド版をすぐにお試しいただけます。"
 ---
 
 <Tip>
-  **☁️ オプション 0: クラウド（セットアップ不要）**
-  セルフホストしたくない場合は、[**cloud.one.fim.ai**](https://cloud.one.fim.ai/) で FIM One を今すぐお試しください — Docker、API キー、設定は不要です。サインインするだけで準備完了です。_アーリーアクセス。_
+  **☁️ オプション0：クラウド（セットアップ不要）**
+  セルフホストを希望しませんか？[**cloud.one.fim.ai**](https://cloud.one.fim.ai/)でFIM Oneをすぐにお試しいただけます。DockerもAPI keysも設定も必要ありません。サインインするだけで準備完了です。 _早期アクセス。_
 </Tip>
 
 ## オプション A: Docker（推奨）
@@ -20,14 +20,15 @@ cd fim-one
 # Configure — only LLM_API_KEY is required
 cp example.env .env
 # Edit .env: set LLM_API_KEY (and optionally LLM_BASE_URL, LLM_MODEL)
+echo "FIM_SETUP_TOKEN=$(openssl rand -hex 16)" >> .env   # asked for when you create the admin account
 
 # Build and run (first time, or after pulling new code)
 docker compose up --build -d
 ```
 
-http://localhost:3000 を開くと、初回起動時に管理者アカウントの作成が案内されます。これで完了です。
+http://localhost:3000 を開くと、初回起動時に管理者アカウントの作成が案内されます。ページでセットアップトークンを求められたら、`grep FIM_SETUP_TOKEN .env` を実行します。
 
-初回のビルド後は、以降の起動で必要なのは次の操作だけです。
+初回のビルド後は、次回以降の起動で必要なのは次のコマンドだけです。
 
 ```bash
 docker compose up -d          # start (skip rebuild if image unchanged)
@@ -35,13 +36,13 @@ docker compose down           # stop
 docker compose logs -f        # view logs
 ```
 
-データはバインドマウントされた `./data` および `./uploads` ディレクトリと、`postgres_data` / `redis_data` 名前付きボリュームに永続化され、コンテナを再起動しても保持されます。
+データはバインドマウントされた `./data` および `./uploads` ディレクトリと、名前付きボリューム `postgres_data` / `redis_data` に永続化され、コンテナを再起動しても保持されます。
 
-**注:** Docker モードはホットリロードをサポートしていません。コードを変更した場合は、イメージを再ビルドする必要があります（`docker compose up --build -d`）。ライブリロードを使用したアクティブな開発には、以下の **オプション B** を使用してください。
+**注:** Docker モードはホットリロードに対応していません。コードを変更した場合は、イメージを再ビルドする必要があります（`docker compose up --build -d`）。ライブリロードを使用したアクティブな開発には、以下の **オプション B** を使用してください。
 
 ## オプション B: ローカル開発
 
-前提条件: Python 3.11 以降、[uv](https://docs.astral.sh/uv/)、Node.js 18 以降、pnpm。
+前提条件: Python 3.11.5 以降、[uv](https://docs.astral.sh/uv/)、Node.js 18 以降、pnpm。
 
 ```bash
 git clone https://github.com/fim-ai/fim-one.git
@@ -49,6 +50,7 @@ cd fim-one
 
 cp example.env .env
 # Edit .env: set LLM_API_KEY
+echo "FIM_SETUP_TOKEN=$(openssl rand -hex 16)" >> .env   # asked for when you create the admin account
 
 # Install
 uv sync --all-extras
@@ -58,10 +60,10 @@ cd frontend && pnpm install && cd ..
 ./start.sh dev
 ```
 
-| コマンド          | 起動するもの                                             | URL                                      |
+| Command          | 起動するもの                                             | URL                                      |
 | ---------------- | ------------------------------------------------------- | ---------------------------------------- |
 | `./start.sh`         | Next.js + FastAPI                                       | http://localhost:3000 (UI) + :8000 (API) |
-| `./start.sh dev`     | 同じ構成でホットリロード（Python `--reload` + Next.js HMR） | 同じ                                     |
+| `./start.sh dev`     | 同じ構成でホットリロードを有効化（Python `--reload` + Next.js HMR） | Same                                     |
 | `./start.sh dev:api` | API のみ、開発モード（`--reload`）                         | http://localhost:8000/api                |
 | `./start.sh dev:ui`  | Next.js のみ、開発モード（HMR）                           | http://localhost:3000                    |
 | `./start.sh api`     | FastAPI のみ（ヘッドレス、統合またはテスト用）     | http://localhost:8000/api                |
@@ -97,11 +99,11 @@ JINA_API_KEY=jina_...                       # unlocks web tools + RAG
 
 `docker compose up -d` を実行すると、必要なものがすべて起動します — **手動でのサービス設定は不要です**：
 
-| サービス | 用途 | 設定元 |
+| サービス | 用途 | 設定方法 |
 |---------|---------|---------------|
-| **fim-one** | API + フロントエンド | `.env`（LLM キーなど） |
-| **PostgreSQL** | アプリケーションデータベース | compose による自動設定（`POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB`） |
-| **Redis** | ワーカー間の割り込みリレー | compose による自動設定 |
+| **fim-one** | API + フロントエンド | `.env`（LLM のキーなど） |
+| **PostgreSQL** | アプリケーションデータベース | compose によって自動設定（`POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB`） |
+| **Redis** | ワーカー間の割り込みリレー | compose によって自動設定 |
 
 ```bash
 docker compose up --build -d   # first time / after code changes
@@ -112,18 +114,18 @@ docker compose down            # stop all services
 
 #### ARM64 ホスト
 
-イメージは、同じ `Dockerfile` と `Dockerfile.sandbox` から `linux/amd64` と `linux/arm64`（Kunpeng サーバーなど）の両方に対応してビルドされます。すべてのベースイメージはマルチアーキテクチャ対応で、`uv.lock` に含まれるすべての Python 依存関係には Linux ARM64 ホイールが用意されているため、ソースからコンパイルする必要はありません。ARM64 ホストでは、`docker compose up --build -d` または `./deploy.sh` を実行するだけで、追加の手順なしに ARM64 イメージがビルドされます。
+イメージは、同じ `Dockerfile` と `Dockerfile.sandbox` から `linux/amd64` と `linux/arm64`（Kunpeng サーバーなど）の両方用にビルドされます。すべてのベースイメージはマルチアーキテクチャ対応で、`uv.lock` に含まれるすべての Python 依存関係には Linux ARM64 用の wheel が用意されているため、ソースからコンパイルされるものはありません。ARM64 ホストでは、`docker compose up --build -d` または `./deploy.sh` を実行するだけで、追加の手順なしに ARM64 イメージがビルドされます。
 
-あるマシンでビルドし、別のマシン（たとえばオフラインサーバー）で実行するために ARM64 イメージを作成する場合は、`scripts/build-images.sh` を使用します（`docker buildx` が必要です）。
+あるマシンでビルドして別のマシンで実行する場合、たとえばオフラインサーバー用の ARM64 イメージを作成するには、`scripts/build-images.sh` を使用します（`docker buildx` が必要です）。
 
 ```bash
 scripts/build-images.sh --platform arm64 --save ./images   # or amd64, or all
 # → fim-one:latest-arm64, fim-sandbox:python-arm64, ./images/fim-one-latest-arm64.tar
 ```
 
-ネイティブではないアーキテクチャ向けのビルドは QEMU エミュレーション上で実行されるため、通常の数倍の時間がかかります。Docker Desktop には QEMU が含まれています。Linux では、`docker run --privileged --rm tonistiigi/binfmt --install arm64`（または `amd64`）を一度実行して登録します。ホストカーネルにエミュレーターを登録するため、コンテナには特権が必要です。
+非ネイティブアーキテクチャ向けのビルドは QEMU エミュレーション上で実行されるため、通常の数倍の時間がかかります。Docker Desktop には QEMU が含まれています。Linux では、`docker run --privileged --rm tonistiigi/binfmt --install arm64`（または `amd64`）を使って一度だけ登録してください。コンテナが特権モードで実行されるのは、ホストのカーネルにエミュレーターを登録するためです。
 
-ターゲットホストでアーカイブを読み込み、Docker Compose が使用する名前をイメージに付けてから、再ビルドせずに起動します。`docker compose config --images` を実行するとそれらの名前が表示されます。アプリイメージは `<project>-fim-one` です。ここで `<project>` は Compose プロジェクト名（チェックアウトディレクトリ名を小文字にし、ドットなどの文字を除いたもの）です。
+ターゲットホストでは、アーカイブを読み込み、Docker Compose が使用する名前をイメージに付けてから、再ビルドせずに起動します。`docker compose config --images` を実行するとそれらの名前が表示されます。アプリイメージは `<project>-fim-one` です。ここで `<project>` は Compose プロジェクト名（チェックアウトディレクトリ名を小文字に変換し、ドットなどの文字を除去したもの）です。
 
 ```bash
 docker load -i fim-one-latest-arm64.tar
@@ -134,41 +136,41 @@ docker tag fim-sandbox:python-arm64 fim-sandbox:python
 docker compose up -d --no-build
 ```
 
-インターネットに接続できないホストでは、次の点に注意してください。
+インターネットにアクセスできないホストでは、代わりにオフラインバンドルを使用してください。オフラインバンドルには、以下のすべてのイメージ、compose ファイル、および pull を実行しないインストーラーが含まれています。[オフラインインストールと Kubernetes](/deployment/offline-install) を参照してください。イメージを手動で転送するには、次の手順を行います。
 
-- `postgres:16-alpine` と `redis:7-alpine` はアーカイブに含まれていません。接続済みのマシンでターゲットアーキテクチャ向けにプルし、`docker save` / `docker load` を使用して転送してください。
-- `CODE_EXEC_BACKEND=docker` の場合、JavaScript の実行には `node:20-slim` が使用されますが、これもアーカイブには含まれていません。同じ方法で転送するか、最初の JavaScript 実行時にイメージのプルに失敗します。
-- ここでは `./deploy.sh` を使用しないでください。このスクリプトは常に `up -d --build` を実行するため、ネットワーク接続が必要です。`docker compose up -d --no-build` を使用してください。
+- `postgres:16-alpine` と `redis:7-alpine` はアーカイブに含まれていません。接続されたマシンでターゲットアーキテクチャ用に pull し、`docker save` / `docker load` を使って転送してください。
+- `CODE_EXEC_BACKEND=docker` の場合、JavaScript の実行には `node:20-slim` が使用されます。これもアーカイブには含まれていません。同じ方法で転送してください。転送しない場合、最初の JavaScript 実行時にイメージの pull に失敗します。
+- その環境では `./deploy.sh` を使用しないでください。常にイメージを再ビルドするため、ネットワーク接続が必要です。代わりに `docker compose up -d --no-build` を使用してください。
 
 #### ワーカーによるスケーリング
 
-デフォルトでは、API は単一のワーカープロセスで実行されます。より多くの同時接続ユーザーに対応するには、`.env` でワーカー数を増やします。
+デフォルトでは、API は単一のワーカープロセスで実行されます。より多くの同時ユーザーに対応するには、`.env` でワーカー数を増やします。
 
 ```bash
 WORKERS=4   # number of Uvicorn worker processes
 ```
 
 マルチワーカーの要件：
-- **PostgreSQL** — SQLite は単一ライターであり、同時書き込みには対応していません。Docker Compose ではすでに PostgreSQL が実行され、`DATABASE_URL` にその接続先が設定されています。ベアメタル環境では、`DATABASE_URL` に PostgreSQL の接続文字列を設定してください。
-- **Redis** — Docker Compose にすでに含まれており、自動的に設定されます。ワーカー間の割り込みおよび注入のリレーを処理します。
+- **PostgreSQL** — SQLite は単一ライターであり、同時書き込みをサポートしていません。Docker Compose では PostgreSQL がすでに実行され、`DATABASE_URL` が PostgreSQL を指すように設定されています。ベアメタル環境では、`DATABASE_URL` に PostgreSQL の接続文字列を設定してください。
+- **Redis** — Docker Compose にすでに含まれており、自動設定されます。ワーカー間の割り込み／インジェクトリレーを処理します。
 
-Docker Compose の外部で `WORKERS=1`（デフォルト）を使用する場合、Redis も PostgreSQL も必要ありません。SQLite で問題なく動作します。
+Docker Compose の外部で `WORKERS=1`（デフォルト）を使用する場合、Redis も PostgreSQL も必要ありません — SQLite で問題なく動作します。
 
-#### Nginxリバースプロキシ
+#### Nginx リバースプロキシ
 
-HTTPSとカスタムドメインを使用する場合は、前段にNginxリバースプロキシを配置します。
+HTTPS とカスタムドメインを使用する場合は、前段に Nginx リバースプロキシを配置します。
 
 ```
 User → Nginx (443/HTTPS) → localhost:3000
 ```
 
-APIはポート8000で内部的に実行されます。Next.jsが`/api/*`リクエストを自動的にプロキシします。公開する必要があるのはポート3000のみです。
+API は内部的にポート 8000 で実行されます。Next.js が `/api/*` リクエストを自動的にプロキシするため、公開する必要があるのはポート 3000 のみです。
 
-リバースプロキシの背後で実行する場合は、`FORWARDED_ALLOW_IPS`にプロキシのアドレスまたはネットワークを設定して、FIM Oneが実際のクライアントアドレスを認識できるようにします。これを設定しない場合、すべてのリクエストがプロキシから送信されたものとして扱われ、IPルール（管理者のセキュリティ → IPルール）とログイン履歴にもそのように記録されます。
+リバースプロキシの背後で実行する場合は、`FORWARDED_ALLOW_IPS` にプロキシのアドレスまたはネットワークを設定して、FIM One が実際のクライアントアドレスを認識できるようにします。これを設定しない場合、すべてのリクエストがプロキシから送信されたように認識され、IP ルール（管理者の Security → IP Rules）とログイン履歴にはそのように記録されます。
 
 #### コード実行サンドボックス
 
-付属の `docker-compose.yml` を使用すると、ネットワークに接続されていない使い捨てのサンドボックスコンテナでコードが実行されます（`CODE_EXEC_BACKEND=docker`、compose のデフォルト設定）。アプリケーションコンテナは Docker socket にアクセスできません。小規模な `docker-socket-proxy` サービスが Docker socket を保持し、サンドボックスコンテナの起動のみを行います。
+同梱の `docker-compose.yml` を使用すると、コード実行はネットワークに接続されていない使い捨てのサンドボックスコンテナ内で実行されます（`CODE_EXEC_BACKEND=docker`、compose のデフォルト設定）。アプリケーションコンテナは Docker ソケットを取得しません。小規模な `docker-socket-proxy` サービスがソケットを保持し、サンドボックスコンテナの起動だけを行います。
 
 ```yaml
 # docker-compose.yml
@@ -181,7 +183,7 @@ fim-one:
     DOCKER_HOST: tcp://docker-socket-proxy:2375
 ```
 
-`fim-one` サービスに socket を追加しないでください。socket へのアクセスは、ホスト上の root 権限と同等です。アプリケーションは権限のないユーザー（`fim`、uid 10001）として実行されます。初回起動時に、エントリポイントが `./data` と `./uploads` の所有権をそのユーザーに移譲します。既存のデプロイメントのアップグレード手順についても、[セキュリティ → コード実行と Docker socket](/security#code-execution-and-the-docker-socket) を参照してください。
+ソケットを `fim-one` サービスに追加しないでください。ソケットへのアクセスは、ホスト上の root 権限と同等です。アプリケーションは権限のないユーザー（`fim`、uid 10001）として実行され、初回起動時にエントリポイントが `./data` と `./uploads` の所有権をそのユーザーに移します。[Security → コード実行と Docker ソケット](/security#code-execution-and-the-docker-socket)も参照してください。既存のデプロイメントのアップグレード手順も記載されています。
 
 #### Cloudflare Tunnel
 

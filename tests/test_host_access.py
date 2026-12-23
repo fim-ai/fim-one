@@ -275,10 +275,12 @@ class TestOtherWaysToAContainerRuntime:
     ) -> None:
         from fim_one.core.security import host_access
 
+        # Matches the stand-in's directory only: ``/tmp/*/docker.sock`` would
+        # also find sockets other processes keep under ``/tmp``.
         monkeypatch.setattr(
             host_access,
             "_SOCKET_GLOBS",
-            (str(Path(docker_socket).parent.parent / "*/docker.sock"),),
+            (f"{Path(docker_socket).parent}*/docker.sock",),
         )
 
         assert host_access.exposed_docker_socket() == docker_socket

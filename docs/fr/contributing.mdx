@@ -21,7 +21,7 @@ bash scripts/setup-hooks.sh                # pre-commit hooks (required)
 ```
 
 <Note>
-  `LLM_API_KEY` est requis uniquement pour exécuter le backend localement ou pour prévisualiser la sortie des paramètres régionaux traduits automatiquement lors de la validation. Les contributeurs sans clé peuvent toujours valider les modifications EN — un workflow GitHub Actions traduit sur `master` après la fusion de la PR. Voir [i18n](#i18n) ci-dessous.
+  `LLM_API_KEY` est uniquement requis pour exécuter le backend en local ou pour prévisualiser la sortie des locales traduites automatiquement lors d’un commit. Les contributeurs sans clé peuvent tout de même committer des modifications EN — un workflow GitHub Actions effectue la traduction sur `master` après la fusion de la PR. Consultez [i18n](#i18n) ci-dessous.
 </Note>
 
 Vérifiez que tout fonctionne :
@@ -94,16 +94,16 @@ Chaque nouveau module **doit** avoir un fichier de test correspondant. Chaque co
 
 Le hook s’exécute automatiquement à chaque commit. Il ne traite que les fichiers indexés pertinents pour chaque étape — si vous n’avez modifié que des fichiers Python, l’étape i18n est ignorée, et inversement.
 
-| Ordre | Étape | Déclencheur | Fonctionnement |
+| Ordre | Étape | Déclencheur | Ce qu’elle fait |
 |---|---|---|---|
-| 0 | Garde d’édition des locales | Tout fichier indexé sous `messages/{locale}/`, `docs/{locale}/` ou `README.{locale}.md` | Interrompt le commit. Corrigez les traductions via `scripts/translation-glossary.md`. La seule dérogation est `TRANSLATION_REPAIR=1`, pour valider le résultat de `scripts/translate.py` lorsque la modification anglaise a déjà été commitée. |
+| 0 | Protection contre la modification des locales | Tout fichier indexé sous `messages/{locale}/`, `docs/{locale}/` ou `README.{locale}.md` | Interrompt le commit. Corrigez les traductions via `scripts/translation-glossary.md` à la place. Le seul contournement est `TRANSLATION_REPAIR=1`, pour valider la sortie de `scripts/translate.py` lorsque la modification anglaise est déjà validée. |
 | 1 | Régénération de la spécification OpenAPI | Modification de `src/fim_one/web/**/*.py` | Réexporte `docs/openapi.json` à partir des routes FastAPI |
 | 2 | Régénération de la navigation de la documentation | Modification de `docs/nav.template.json`, `docs/docs.base.json`, `scripts/docs-nav-glossary.json` ou `docs/nav-overrides/*.json` | Reconstruit `docs/docs.json` avec `scripts/build-docs-nav.py` |
-| 3 | Traduction i18n | Modification de `messages/en/*.json`, `docs/*.mdx` ou `README.md` (nécessite une variable locale `LLM_API_KEY`, sinon la CI s’en charge après la fusion) | Traduit les nouvelles clés ou les clés modifiées dans toutes les locales cibles |
+| 3 | Traduction i18n | Modification de `messages/en/*.json`, `docs/*.mdx` ou `README.md` (nécessite une variable locale `LLM_API_KEY`, sinon la CI s’en charge après le merge) | Traduit les clés nouvelles ou modifiées dans toutes les locales cibles |
 | 4 | Vérification des types avec mypy | Modification de tout fichier `src/fim_one/**/*.py` | Exécute mypy avec la chaîne complète des imports sur les fichiers indexés |
-| 5 | Actualité de l’évaluation comportementale | Fichiers indexés figurant dans la liste surveillée de `scripts/eval_stamp.py` (prompt système, boucle ReAct, outils intégrés) | Refuse le commit jusqu’à l’exécution de `uv run pytest evals/ -q` pour la modification concernée ; `SKIP_EVALS=1` permet de contourner cette étape |
-| 6 | Contrôle des liens Markdown | Tout fichier `.md` / `.mdx` indexé | `scripts/check_md_links.py` rejette les liens vers des pages ou ressources inexistantes ainsi que les `#anchors` ne correspondant à aucun titre, dans l’ensemble de `docs/` (un renommage peut interrompre les liens dans des fichiers que vous n’avez pas indexés). Cette vérification s’exécute également dans la CI. |
-| 7 | Validation MDX | Tout fichier `.mdx` indexé | Valide la syntaxe JSX/MDX avant son envoi vers Mintlify |
+| 5 | Actualité des évaluations comportementales | Fichiers indexés figurant sur la liste de surveillance de `scripts/eval_stamp.py` (prompt système, boucle ReAct, outils intégrés) | Refuse le commit jusqu’à l’exécution de `uv run pytest evals/ -q` pour la modification concernée ; `SKIP_EVALS=1` permet de contourner cette vérification |
+| 6 | Vérification des liens Markdown | Tout fichier `.md` / `.mdx` indexé | `scripts/check_md_links.py` rejette les liens vers des pages ou ressources inexistantes, ainsi que les `#anchors` qui ne correspondent à aucun titre, dans l’ensemble de `docs/` (un renommage peut casser des liens dans des fichiers que vous n’avez pas indexés). S’exécute également dans la CI. |
+| 7 | Validation MDX | Tout fichier `.mdx` indexé | Valide la syntaxe JSX/MDX avant son arrivée dans Mintlify |
 
 Si une étape échoue, le commit est interrompu. Corrigez les erreurs signalées, puis réessayez.
 
@@ -111,11 +111,11 @@ Si une étape échoue, le commit est interrompu. Corrigez les erreurs signalées
 
 ## i18n
 
-FIM One prend en charge 6 langues (EN, ZH, JA, KO, DE, FR). Les traductions sont entièrement automatisées.
+FIM One prend en charge 6 paramètres régionaux (EN, ZH, JA, KO, DE, FR). Les traductions sont entièrement automatisées.
 
-**Modifiez uniquement les fichiers source en anglais :**
+**Modifiez uniquement les fichiers sources en anglais :**
 
-- `frontend/messages/en/{namespace}.json` -- chaînes d’interface utilisateur
+- `frontend/messages/en/{namespace}.json` -- chaînes de l’interface
 - `docs/*.mdx` (à la racine, pas dans les sous-répertoires de langue) -- documentation
 - `README.md` -- fichier README du projet
 
@@ -123,14 +123,14 @@ Les autres fichiers de langue (`messages/zh/`, `docs/zh/`, `README.zh.md`, etc.)
 
 **Deux méthodes pour générer les fichiers de langue :**
 
-1. **Hook de pré-commit local** — s’exécute si `LLM_API_KEY` est défini dans `.env`. La traduction est effectuée avant le push, ce qui vous permet d’en prévisualiser le résultat.
-2. **Solution de repli CI** — si le hook local ne disposait pas de clé et a ignoré l’étape, [`.github/workflows/i18n-sync.yml`](https://github.com/fim-ai/fim-one/blob/master/.github/workflows/i18n-sync.yml) effectue la traduction sur `master` après la fusion et valide automatiquement le résultat.
+1. **Hook de pré-commit local** — s’exécute si `LLM_API_KEY` est défini dans `.env`. La traduction est effectuée avant le push, afin que vous puissiez prévisualiser le résultat.
+2. **Solution de repli CI** — si le hook local ne disposait d’aucune clé et a ignoré l’étape, [`.github/workflows/i18n-sync.yml`](https://github.com/fim-ai/fim-one/blob/master/.github/workflows/i18n-sync.yml) effectue la traduction sur `master` après la fusion et valide automatiquement le résultat.
 
-Les contributeurs sans clé API peuvent valider librement les modifications EN — le processus CI garantit que les fichiers de langue sont correctement ajoutés.
+Les contributeurs qui ne disposent pas de clé API peuvent valider librement leurs modifications EN — le processus CI garantit que les fichiers de langue sont correctement ajoutés.
 
-**Ajouter un nouvel espace de noms i18n :** créez `messages/en/{ns}.json` — les autres fichiers de langue seront générés lors du prochain commit ou par la CI après la fusion.
+**Ajouter un nouvel espace de noms i18n :** créez `messages/en/{ns}.json` -- les autres fichiers de langue seront générés lors du prochain commit ou par CI après la fusion.
 
-**Forcer une retraduction complète :** `uv run scripts/translate.py --all` (nécessite une clé `LLM_API_KEY` locale).
+**Forcer une retraduction complète :** `uv run scripts/translate.py --all` (nécessite une clé locale `LLM_API_KEY`).
 
 ---
 

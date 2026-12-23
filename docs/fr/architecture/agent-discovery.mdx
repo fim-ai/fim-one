@@ -6,25 +6,25 @@ description: "Comment FIM One découvre et assemble les ressources — l'archite
 
 ## Les deux modes
 
-Chaque demande de chat dans FIM One commence par une question : **un Agent est-il sélectionné ?** La réponse détermine la manière dont les ressources — Connectors, bases de connaissances, Skills et serveurs MCP — sont découvertes et assemblées dans l'ensemble d'outils que le LLM peut utiliser.
+Chaque demande de chat dans FIM One commence par une question : **un agent est-il sélectionné ?** La réponse détermine la manière dont les ressources — connecteurs, bases de connaissances, compétences et serveurs MCP — sont découvertes et assemblées dans l’ensemble d’outils que le LLM peut utiliser.
 
-Le **mode contraint par un Agent** s'active lorsque l'utilisateur sélectionne un Agent spécifique. Le système charge uniquement les ressources qui ont été explicitement configurées pour cet Agent :
+Le **mode contraint par l’agent** s’active lorsque l’utilisateur sélectionne un agent spécifique. Le système charge uniquement les ressources qui ont été explicitement configurées pour cet agent :
 
-- **Connectors** : seuls les `connector_ids` associés à l'Agent sont chargés comme outils.
-- **Bases de connaissances** : seuls les `kb_ids` associés à l'Agent sont injectés comme outils de recherche.
-- **Skills** : disponibles globalement lorsque le module Skills est activé (il est désactivé par défaut) — toutes les Skills actives visibles par l'utilisateur sont injectées, car les Skills sont des SOP organisationnelles et non des connaissances propres à un Agent. (Voir [Skills en tant que SOP globales](#skills-as-global-sops) ci-dessous.)
-- **Serveurs MCP** : seuls les `mcp_server_ids` associés à l'Agent sont chargés ; un Agent auquel aucun serveur n'est associé ne reçoit aucun outil MCP.
-- **Instructions** : le champ `instructions` de l'Agent définit la persona et les consignes comportementales injectées dans le prompt système.
+- **Connecteurs** : seuls les `connector_ids` associés à l’agent sont chargés en tant qu’outils.
+- **Bases de connaissances** : seuls les `kb_ids` associés à l’agent sont injectés en tant qu’outils de récupération.
+- **Compétences** : disponibles globalement lorsque le module Skills est activé (il est désactivé par défaut) — toutes les compétences actives visibles par l’utilisateur sont injectées, car les Skills sont des procédures opérationnelles standard de l’organisation, et non des connaissances spécifiques à un agent. (Voir [Skills en tant que procédures opérationnelles standard globales](#skills-as-global-sops) ci-dessous.)
+- **Serveurs MCP** : seuls les `mcp_server_ids` associés à l’agent sont chargés ; un agent auquel aucun serveur n’est associé ne dispose d’aucun outil MCP.
+- **Instructions** : le champ `instructions` de l’agent définit la personnalité et les consignes comportementales injectées dans le prompt système.
 
-Le **mode de découverte automatique globale** s'active lorsqu'aucun Agent n'est sélectionné (par exemple, dans un nouveau chat). Le système découvre automatiquement tout ce qui est accessible à l'utilisateur :
+Le **mode de découverte automatique globale** s’active lorsqu’aucun agent n’est sélectionné (par exemple, dans un nouveau chat). Le système découvre automatiquement tout ce qui est accessible à l’utilisateur :
 
-- **Connectors** : tous les Connectors visibles par l'utilisateur (les siens et ceux auxquels il est abonné depuis une organisation ou le Market) sont chargés.
-- **Bases de connaissances** : les propres bases de connaissances de l'utilisateur sont disponibles pour la recherche via `kb_retrieve` (les bases de connaissances ne peuvent pas être partagées).
-- **Skills** : toutes les Skills actives visibles par l'utilisateur sont injectées sous forme de stubs SOP.
-- **Serveurs MCP** : tous les serveurs actifs visibles par l'utilisateur.
-- **Instructions** : une persona d'assistant générique est utilisée.
+- **Connecteurs** : tous les connecteurs visibles par l’utilisateur (les siens et ceux auxquels il est abonné via une organisation ou le Market) sont chargés.
+- **Bases de connaissances** : les propres bases de connaissances de l’utilisateur sont disponibles pour la récupération via `kb_retrieve` (les bases de connaissances ne peuvent pas être partagées).
+- **Compétences** : toutes les compétences actives visibles par l’utilisateur sont injectées sous forme de stubs de procédures opérationnelles standard.
+- **Serveurs MCP** : tous les serveurs actifs visibles par l’utilisateur.
+- **Instructions** : une personnalité d’assistant générique est utilisée.
 
-La bifurcation s'effectue dans `_resolve_tools()`, qui est appelée pour chaque demande de chat :
+La bifurcation s’effectue dans `_resolve_tools()`, qui est appelée pour chaque demande de chat :
 
 ```mermaid
 flowchart TD
@@ -40,36 +40,36 @@ flowchart TD
     TR --> EE["Execution Engine<br/>(ReAct or DAG)"]
 ```
 
-En pratique, les utilisateurs peuvent commencer à discuter immédiatement sans configurer d'Agent. Le système découvre les ressources disponibles et les expose sous forme d'outils. La sélection d'un Agent réduit le périmètre — elle ne débloque pas de nouvelles fonctionnalités, mais cible celles qui existent déjà.
+En pratique, les utilisateurs peuvent commencer à discuter immédiatement sans configurer d’agent. Le système découvre les ressources disponibles et les expose sous forme d’outils. La sélection d’un agent restreint le périmètre — elle ne débloque pas de nouvelles fonctionnalités, mais se concentre sur celles qui existent déjà.
 
 ### Ce que chaque mode découvre
 
-Les deux modes diffèrent par leur **portée**, et non par leur nature. Tous deux produisent un `ToolRegistry` — ils le remplissent simplement de manière différente.
+Les deux modes diffèrent par leur **périmètre**, et non par leur nature. Tous deux produisent un `ToolRegistry` — ils le remplissent simplement différemment.
 
-**Mode de découverte automatique (aucun Agent sélectionné) :**
+**Mode de découverte automatique (aucun agent sélectionné) :**
 
 | Ressource | Découverte | Forme de l’outil |
 |---|---|---|
-| Connecteurs (API) | `resolve_visibility()` — tous ceux visibles par l’utilisateur | `ConnectorMetaTool` (progressif) |
-| Connecteurs (DB) | `resolve_visibility()` — tous ceux visibles par l’utilisateur | `DatabaseMetaTool` (progressif) |
+| Connecteurs (API) | `resolve_visibility()` — tous ceux qui sont visibles par l’utilisateur | `ConnectorMetaTool` (progressif) |
+| Connecteurs (DB) | `resolve_visibility()` — tous ceux qui sont visibles par l’utilisateur | `DatabaseMetaTool` (progressif) |
 | Bases de connaissances | Les propres bases de connaissances de l’utilisateur | `kb_retrieve` |
 | Compétences | `resolve_visibility()` — toutes les compétences actives | `read_skill` (stubs progressifs) |
-| Serveurs MCP | `resolve_visibility()` — tous ceux visibles par l’utilisateur | `MCPServerMetaTool` (progressif) |
-| Agents | `resolve_visibility()` — tous les agents actifs, à l’exclusion des agents de création | `call_agent` (catalogue de délégation) |
+| Serveurs MCP | `resolve_visibility()` — tous ceux qui sont visibles par l’utilisateur | `MCPServerMetaTool` (progressif) |
+| Agents | `resolve_visibility()` — tous les agents actifs, à l’exception des agents de création | `call_agent` (catalogue de délégation) |
 | Outils intégrés | `discover_builtin_tools()` — ensemble complet | Aucun filtre de catégorie appliqué |
 
-**Mode contraint par l’Agent (Agent sélectionné) :**
+**Mode restreint à un agent (agent sélectionné) :**
 
 | Ressource | Découverte | Forme de l’outil |
 |---|---|---|
-| Connecteurs | Uniquement `agent.connector_ids` | `ConnectorMetaTool` ou outils hérités par action |
+| Connecteurs | Uniquement `agent.connector_ids` | `ConnectorMetaTool` ou une action distincte héritée |
 | Bases de connaissances | Uniquement `agent.kb_ids` | `GroundedRetrieveTool` / `KBRetrieveTool` |
-| Compétences | Globale — **non contrainte par l’Agent** | `read_skill` |
+| Compétences | Globale — **non restreinte par l’agent** | `read_skill` |
 | Serveurs MCP | Uniquement `agent.mcp_server_ids` | `MCPServerMetaTool` (progressif) |
 | Délégation d’agent | Non disponible — les agents sont spécialisés | _(désactivé)_ |
 | Outils intégrés | Filtre `agent.tool_categories` | Sous-ensemble par catégorie |
 
-L’asymétrie principale est la suivante : les Connecteurs, les Bases de connaissances et les Serveurs MCP sont définis par l’Agent, tandis que les Compétences restent globales dans les deux modes. `CallAgentTool` (délégation d’agent) est disponible uniquement en mode de découverte automatique — il n’est **pas** enregistré lorsqu’un Agent spécifique est sélectionné. Il s’agit d’une mesure de sécurité : un agent provenant d’une marketplace pourrait sinon utiliser `call_agent` pour invoquer d’autres agents et accéder à leurs prompts privés. Les Compétences sont des règles organisationnelles (tout le monde suit les mêmes procédures opérationnelles), tandis que les Connecteurs et les Bases de connaissances sont des liaisons de capacité (les différents agents se connectent à des systèmes différents).
+L’asymétrie essentielle est la suivante : les connecteurs, les bases de connaissances et les serveurs MCP sont limités par l’agent, tandis que les compétences restent globales dans les deux modes. `CallAgentTool` (délégation d’agent) est disponible uniquement en mode de découverte automatique — il n’est **pas** enregistré lorsqu’un agent spécifique est sélectionné. Il s’agit d’une mesure de sécurité : sinon, un agent provenant d’une marketplace pourrait utiliser `call_agent` pour invoquer d’autres agents et accéder à leurs prompts privés. Les compétences sont des règles organisationnelles (tout le monde suit les mêmes procédures opérationnelles standard), tandis que les connecteurs et les bases de connaissances sont des liaisons de capacités (les différents agents se connectent à des systèmes différents).
 
 ## Tout est un outil
 
@@ -108,11 +108,11 @@ Les compétences supportent deux modes d'injection -- **progressif** (par défau
 
 ## L’agent comme persona, et non comme conteneur
 
-L’architecture de FIM One reflète un changement délibéré, passant d’un modèle centré sur l’agent à un modèle centré sur les ressources.
+L’architecture de FIM One reflète un changement délibéré d’un modèle centré sur l’Agent vers un modèle centré sur les ressources.
 
-**Modèle précédent :** l’agent était un conteneur qui contrôlait l’accès à toutes les ressources. Si aucun agent n’était sélectionné, il n’y avait ni connecteurs, ni compétences, ni base de connaissances spécialisée. L’agent était le point d’entrée obligatoire pour toute fonctionnalité.
+**Modèle précédent :** l’Agent était un conteneur qui contrôlait l’accès à toutes les ressources. Aucun Agent sélectionné signifiait aucun connecteur, aucune compétence et aucune base de connaissances spécialisée. L’Agent était le point d’entrée obligatoire pour toute fonctionnalité.
 
-**Modèle actuel :** l’agent est une persona — un ensemble d’instructions et de directives comportementales — associé à une contrainte de ressources facultative. Les ressources existent indépendamment des agents. La sélection d’un agent restreint le périmètre ; n’en sélectionner aucun l’ouvre entièrement.
+**Modèle actuel :** l’Agent est une persona — un ensemble d’instructions et de consignes comportementales — associé à une contrainte de ressources facultative. Les ressources existent indépendamment des Agents. Sélectionner un Agent restreint le périmètre ; ne pas en sélectionner un l’ouvre entièrement.
 
 ```mermaid
 flowchart LR
@@ -136,25 +136,25 @@ flowchart LR
 
 Cela signifie que :
 
-- **Les utilisateurs peuvent commencer à discuter immédiatement** sans configurer d’agent.
-- **Le système détecte automatiquement les ressources disponibles** et les expose sous forme d’outils.
-- **Les agents deviennent des personas légères** qui peuvent être créées rapidement — il suffit d’écrire des instructions et, éventuellement, de leur associer des connecteurs et des bases de connaissances spécifiques.
-- **La gestion des ressources est découplée** de la gestion des agents. La publication d’un connecteur pour une organisation le rend disponible à chaque membre qui s’y abonne — en mode de découverte automatique, dans les listes déroulantes d’association aux agents et lors de la résolution de la délégation entre agents.
+- **Les utilisateurs peuvent commencer à discuter immédiatement** sans configurer d’Agent.
+- **Le système découvre automatiquement les ressources disponibles** et les expose sous forme d’outils.
+- **Les Agents deviennent des personas légères** qui peuvent être créées rapidement — il suffit d’écrire des instructions et d’associer éventuellement des connecteurs et des bases de connaissances spécifiques.
+- **La gestion des ressources est découplée** de la gestion des Agents. La publication d’un connecteur pour une organisation le rend disponible pour chaque membre qui s’y abonne — en mode de découverte automatique, dans les listes déroulantes d’association aux Agents et lors de la résolution de la délégation d’agents.
 
 ## Délégation d'agent
 
 FIM One prend en charge la délégation de tâches à des agents spécialisés via `CallAgentTool` — mais uniquement en mode **Auto** (aucun agent sélectionné). Lorsqu'un utilisateur sélectionne un agent spécifique, la délégation est désactivée et l'agent se concentre exclusivement sur ses propres outils.
 
-### Deux modes : automatique ou avec sélection d’un agent
+### Deux modes : Automatique ou sélectionné par l’agent
 
-| Aspect | Mode automatique (aucun agent sélectionné) | Mode avec sélection d’un agent |
+| Aspect | Mode automatique (aucun agent sélectionné) | Mode sélectionné par l’agent |
 |---|---|---|
 | `call_agent` | Activé — délègue à n’importe quel agent visible | **Désactivé** — non enregistré |
-| Périmètre des outils | Tous les Connectors, la KB, les Skills et MCP visibles | Uniquement les ressources associées à l’agent et les Skills globaux |
+| Portée des outils | Tous les connecteurs visibles, bases de connaissances, Skills et MCP | Uniquement les ressources associées à l’agent + les Skills globaux |
 | Orchestration | Le LLM système sélectionne dynamiquement le meilleur agent à chaque itération | L’agent utilise directement ses propres outils |
 | Cas d’utilisation | Requêtes générales, tâches interdomaines | Tâches spécialisées ciblées |
 
-**Pourquoi la délégation est-elle désactivée en mode avec sélection d’un agent ?** Pour des raisons de sécurité. Un agent de marketplace pourrait utiliser `call_agent` pour invoquer d’autres agents et lire leurs prompts système privés. En limitant la délégation au mode automatique — dans lequel le LLM système, et non le prompt d’un agent individuel, contrôle le flux — les prompts privés des agents ne sont jamais exposés à des configurations d’agents non fiables.
+**Pourquoi la délégation est-elle désactivée en mode sélectionné par l’agent ?** Pour des raisons de sécurité. Un agent issu de la marketplace pourrait utiliser `call_agent` pour invoquer d’autres agents et lire leurs prompts système privés. En limitant la délégation au mode automatique — où le LLM système, et non le prompt d’un agent individuel, contrôle le flux — les prompts privés des agents ne sont jamais exposés à des configurations d’agents non fiables.
 
 ### Mode Auto comme couche d'orchestration
 
@@ -166,7 +166,7 @@ Le mode Auto est un concept de première classe dans l'interface utilisateur. Le
 
 ### Héritage complet des outils
 
-Lorsqu’un agent délégué est invoqué via `call_agent(agent_id, task)`, il est assemblé comme lors d’une conversation avec cet agent : un `ToolRegistry` complet est créé à partir de sa propre configuration — ses Connectors associés, ses bases de connaissances et ses serveurs MCP (connectés pendant toute la durée de l’appel), ainsi que ses catégories d’outils intégrées — avec son propre mécanisme d’approbation. Les agents délégués sont des unités d’exécution à part entière, et non de simples conseillers textuels. Lorsqu’un agent a été désactivé ou n’est plus visible par l’utilisateur au moment de son appel, il est signalé comme indisponible au lieu d’être exécuté.
+Lorsqu’un agent délégué est invoqué via `call_agent(agent_id, task)`, il est assemblé comme lors d’une conversation avec cet agent : un `ToolRegistry` complet est créé à partir de sa propre configuration — ses Connectors associés, ses Knowledge Bases et ses serveurs MCP (connectés pendant toute la durée de l’appel), ainsi que ses catégories d’outils intégrées — avec sa propre barrière d’approbation. Les agents délégués sont des unités d’exécution à part entière, et non de simples conseillers textuels. Lorsqu’un agent a été désactivé ou n’est plus visible par l’utilisateur au moment de l’appel, il est signalé comme indisponible au lieu d’être exécuté.
 
 ### Délégation à un seul niveau
 
@@ -174,7 +174,7 @@ Pour éviter la récursion infinie, les agents délégués ne reçoivent pas l'o
 
 ### Exécution parallèle
 
-En mode d'appel de fonction natif, le LLM peut invoquer plusieurs appels `call_agent` en un seul tour. Ceux-ci s'exécutent simultanément via `asyncio.gather`, permettant des modèles comme « rechercher trois sources simultanément ».
+En mode d’appel de fonctions natif, le LLM peut invoquer plusieurs appels `call_agent` en un seul tour. Ceux-ci s’exécutent simultanément via `asyncio.gather`, ce qui permet des modèles tels que « rechercher trois sources simultanément ».
 
 ```mermaid
 flowchart TD
@@ -194,15 +194,14 @@ flowchart TD
     SYN --> ANS["Final Answer"]
 ```
 
-
 ## Modèle de visibilité
 
 Toute découverte de ressources — dans les deux modes — est régie par un modèle de visibilité unifié à deux niveaux :
 
 | Niveau | Description | Exemple |
 |---|---|---|
-| **Propres** | Créées par l’utilisateur. Toujours visibles. | Un Connecteur que vous avez créé pour l’API de votre équipe |
-| **Abonnées** | Ressources publiées dans l’une des organisations de l’utilisateur ou dans le Market auquel il s’est abonné. Visibles tant que la ressource est toujours partagée et approuvée. L’appartenance à une organisation ne suffit pas à elle seule. | Un Connecteur ERP à l’échelle de l’entreprise publié par l’équipe informatique, ou un Connecteur Slack créé par la communauté et que vous avez installé |
+| **Propre** | Créé par l’utilisateur. Toujours visible. | Un connecteur que vous avez créé pour l’API de votre équipe |
+| **Abonné** | Ressources publiées dans l’une des organisations de l’utilisateur ou sur le Market auquel l’utilisateur est abonné. Visibles tant que la ressource reste partagée et approuvée. L’appartenance à une organisation seule n’accorde aucun accès. | Un connecteur ERP à l’échelle de l’entreprise publié par le service informatique, ou un connecteur Slack créé par la communauté que vous avez installé |
 
 La fonction `resolve_visibility()` dans `web/visibility.py` construit un filtre SQL qui couvre les deux niveaux en une seule requête :
 
@@ -218,17 +217,17 @@ conditions = [
 
 Ce même filtre est utilisé partout :
 
-- Découverte automatique des Connecteurs en mode sans agent
-- Création du catalogue d’Agent pour `CallAgentTool`
-- Chargement des Skills visibles pour injection dans le prompt système
-- Résolution du serveur MCP
-- Recherche de la configuration de l’Agent — afin de garantir qu’un utilisateur ne peut sélectionner que les Agents qui lui sont visibles
+- Découverte automatique des connecteurs en mode sans agent
+- Création du catalogue des agents pour `CallAgentTool`
+- Chargement des compétences visibles pour leur injection dans le prompt système
+- Résolution des serveurs MCP
+- Recherche de la configuration des agents, afin de garantir qu’un utilisateur ne peut sélectionner que les agents qui lui sont visibles
 
-Cette uniformité signifie qu’**un Connecteur publié dans une organisation devient disponible pour ses abonnés** en mode de découverte automatique, dans les listes déroulantes d’association aux Agents et lors de la résolution de la délégation d’agent — sans configuration spéciale nécessaire. Le modèle de visibilité constitue la source unique de vérité pour déterminer « à quoi cet utilisateur peut accéder ».
+Cette uniformité signifie qu’**un connecteur publié dans une organisation devient disponible pour ses abonnés** en mode de découverte automatique, dans les menus déroulants d’association aux agents et lors de la résolution de la délégation aux agents — aucun câblage particulier n’est requis. Le modèle de visibilité est l’unique source de vérité pour déterminer « ce à quoi cet utilisateur peut accéder ».
 
 ## Carte des relations
 
-FIM One propose deux paradigmes d’exécution parallèles — **Chat (piloté par un agent)** et **Workflow (piloté par un DAG)** — qui partagent les mêmes ressources sous-jacentes, mais les orchestrent différemment.
+FIM One propose deux paradigmes d’exécution parallèles — **Chat (piloté par un Agent)** et **Workflow (piloté par un DAG)** — qui partagent les mêmes ressources sous-jacentes, mais les orchestrent différemment.
 
 ```mermaid
 flowchart TD
@@ -261,23 +260,23 @@ flowchart TD
 
 Points clés du diagramme :
 
-- **Agent et Workflow sont des paradigmes parallèles.** Tous deux peuvent utiliser des Connectors, des bases de connaissances et des serveurs MCP — mais via des mécanismes différents. Les Agents les utilisent comme outils dans un `ToolRegistry` ; les Workflows les utilisent comme nœuds DAG typés.
-- **Workflow peut orchestrer des Agents** via le nœud `AGENT` — une étape de Workflow peut appeler un Agent complet avec sa propre boucle ReAct/DAG. L’inverse est également possible : un Agent peut exécuter un Workflow via l’outil `run_workflow` lorsque le module Workflows est activé, à l’exception des workflows qui contiennent une étape d’intervention humaine.
-- **Les Skills sont injectées uniquement dans les Agents.** Les Skills sont du texte de prompt système : elles guident le comportement de l’Agent. Les Workflows n’utilisent pas les Skills, car les nœuds de Workflow exécutent une logique déterministe et non un raisonnement guidé par un LLM.
-- **Ressources partagées, modes d’accès différents.** Un Connector peut être appelé par un Agent (via `ConnectorToolAdapter`), par un Workflow (via le nœud `CONNECTOR`) ou par les deux dans le même processus métier — par exemple, un Workflow déclenche un Agent qui interroge le même Connector que le Workflow utilise également lors d’une étape ultérieure.
+- **Agent et Workflow sont des paradigmes parallèles.** Tous deux peuvent utiliser des Connectors, des bases de connaissances et des serveurs MCP, mais par des mécanismes différents. Les Agents les utilisent comme des outils dans un `ToolRegistry` ; les Workflows les utilisent comme des nœuds DAG typés.
+- **Un Workflow peut orchestrer des Agents** via le nœud `AGENT` : une étape de Workflow peut appeler un Agent complet avec sa propre boucle ReAct/DAG. L’inverse est également possible : un Agent peut exécuter un Workflow via l’outil `run_workflow` lorsque le module Workflows est activé, à l’exception des workflows qui contiennent une étape d’intervention humaine.
+- **Les Skills sont injectés uniquement dans les Agents.** Les Skills sont du texte de prompt système : ils guident le comportement de l’Agent. Les Workflows n’utilisent pas les Skills, car leurs nœuds exécutent une logique déterministe plutôt qu’un raisonnement guidé par un LLM.
+- **Des ressources partagées, des modes d’accès différents.** Un Connector peut être appelé par un Agent (via `ConnectorToolAdapter`), par un Workflow (via le nœud `CONNECTOR`) ou par les deux dans le même processus métier — par exemple, un Workflow déclenche un Agent qui interroge le même Connector que le Workflow utilise également lors d’une étape ultérieure.
 
 ## Moteur de workflows — l’autre paradigme d’exécution
 
-Bien que ce document se concentre sur l’exécution de conversations pilotée par un agent, FIM One inclut un **Workflow Engine** complet — un éditeur visuel de DAG avec 9 types de nœuds pour l’automatisation de processus fixes. Il s’agit d’un module facultatif, désactivé par défaut.
+Bien que ce document se concentre sur l’exécution de conversations pilotée par un Agent, FIM One inclut un **moteur de workflows** complet — un éditeur visuel de DAG avec 15 types de nœuds pour l’automatisation de processus fixes. Il s’agit d’un module facultatif, désactivé par défaut.
 
 | Aspect | Agent (chat) | Workflow |
 |---|---|---|
 | Orchestration | Le LLM décide dynamiquement de l’étape suivante | DAG fixe défini au moment de la conception |
-| Idéal pour | Tâches exploratoires, conversations, raisonnement flexible | Chaînes d’approbation, ETL planifiés, automatisations en plusieurs étapes |
-| Peut appeler | Connectors, base de connaissances, MCP, outils intégrés, agents délégués, Skills, Workflows (`run_workflow`) | Agents, Connectors, base de connaissances, MCP, LLM, approbation humaine |
+| Idéal pour | Tâches exploratoires, conversations, raisonnement flexible | Chaînes d’approbation, ETL planifié, automatisations en plusieurs étapes |
+| Peut appeler | Connecteurs, base de connaissances, MCP, outils intégrés, Agents délégués, compétences, workflows (`run_workflow`) | Agents, connecteurs, base de connaissances, MCP, LLM, approbation humaine |
 | Déclencheur | Message utilisateur dans le chat | Déclenchement manuel, planification cron ou API/webhook |
-| Imbrication | Délégation sur un seul niveau (mode Auto → Agent délégué) | Aucune imbrication de sous-workflows |
+| Imbrication | Délégation à un seul niveau (mode Auto → Agent délégué) | Aucune imbrication de sous-workflows |
 
-Les deux paradigmes sont complémentaires. Utilisez des Agents lorsque la tâche est ouverte (« analysez les données commerciales de ce trimestre et recommandez des actions »). Utilisez des Workflows lorsque le processus est connu (« chaque lundi, récupérez les nouvelles factures depuis l’ERP, effectuez les contrôles de conformité et transmettez les exceptions à un réviseur humain »). Un Workflow peut appeler un Agent pour toute étape nécessitant un raisonnement flexible au sein d’un pipeline par ailleurs fixe.
+Les deux paradigmes sont complémentaires. Utilisez les Agents lorsque la tâche est ouverte (« analysez les données commerciales de ce trimestre et recommandez des actions »). Utilisez les workflows lorsque le processus est connu (« chaque lundi, récupérez les nouvelles factures depuis l’ERP, effectuez les contrôles de conformité et transmettez les exceptions à un réviseur humain »). Un workflow peut appeler un Agent pour toute étape nécessitant un raisonnement flexible au sein d’un pipeline par ailleurs fixe.
 
-Pour plus de détails sur les modes d’exécution des Agents et les types de nœuds des Workflows, consultez [Modes d’exécution](/concepts/execution-modes).
+Pour plus d’informations sur les modes d’exécution des Agents et les types de nœuds des workflows, consultez [Modes d’exécution](/concepts/execution-modes).

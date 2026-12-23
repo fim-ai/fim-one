@@ -59,5 +59,6 @@
   "expandSidebarTooltipMac": "サイドバーを展開 ({shortcut})",
   "expandSidebarTooltipWin": "サイドバーを展開 ({shortcut})",
   "collapseSidebarTooltipMac": "サイドバーを折りたたむ ({shortcut})",
-  "collapseSidebarTooltipWin": "サイドバーを折りたたむ ({shortcut})"
+  "collapseSidebarTooltipWin": "サイドバーを折りたたむ ({shortcut})",
+  "tasks": "タスク"
 }

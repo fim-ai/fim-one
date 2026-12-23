@@ -14,19 +14,19 @@ FIM One은 업로드된 문서를 자동으로 처리하여 AI 에이전트가 �
 
 ## 형식 지원 매트릭스
 
-각 문서 형식에는 전용 처리 파이프라인이 있습니다. 모델이 비전을 지원하는지에 따라 동작이 달라집니다.
+각 문서 형식에는 전용 처리 파이프라인이 있습니다. 모델의 비전 지원 여부에 따라 동작이 달라집니다.
 
 | 형식 | 텍스트 추출 | 비전 모드 (`supports_vision=ON`) | 폴백 (`supports_vision=OFF`) |
 |--------|----------------|--------------------------------------|-----------------------------------|
-| **PDF** | pdfplumber(페이지별 텍스트) | 스마트 처리: 텍스트가 많은 페이지는 텍스트와 포함된 이미지를 추출하고(토큰 효율적), 스캔되었거나 이미지만 포함된 페이지는 PyMuPDF를 통해 전체 페이지를 PNG로 렌더링 | 텍스트만 추출하며, 에이전트가 `read_uploaded_file` 도구를 통해 읽음 |
-| **DOCX / DOC** | markitdown(Markdown 변환) | python-docx를 통해 `[Figure N]` 위치 마커와 함께 포함된 이미지 추출 | 텍스트만 추출하며 이미지 손실 |
-| **PPTX / PPT** | markitdown(각 슬라이드의 텍스트) | python-pptx를 통해 `[Figure N]` 마커 및 슬라이드 구분자와 함께 포함된 이미지 추출 | 텍스트만 추출하며 슬라이드 시각 자료 손실 |
-| **XLSX / XLS** | markitdown(표 구조 유지) | 텍스트 모드와 동일(표는 비전의 이점을 얻지 못함) | 동일 |
-| **이미지** (JPG, PNG, GIF, WebP) | 해당 없음 | `image_url` 비전 콘텐츠 블록으로 전송 | `[Attached images (text-only model, not displayed): filename (file_id: ...)]`로 주석 처리됨 — 모델은 이미지가 첨부되었다는 사실을 인식하지만 내용을 볼 수 없음 |
-| **텍스트 파일** (TXT, MD, PY, JS, HTML, CSV, JSON) | 직접 읽기 / 파싱 | 해당 없음(텍스트는 텍스트임) | 동일 |
+| **PDF** | pdfplumber (페이지별 텍스트) | 스마트 처리: 텍스트가 풍부한 페이지에서는 텍스트와 포함된 이미지를 추출하고(토큰 효율적), 스캔되었거나 이미지만 있는 페이지는 PyMuPDF를 통해 전체 페이지를 PNG로 렌더링 | 텍스트만 추출하며, 에이전트가 `read_uploaded_file` 도구를 통해 읽음 |
+| **DOCX / DOC** | markitdown (Markdown 변환) | python-docx를 통해 `[Figure N]` 위치 마커와 함께 포함된 이미지 추출 | 텍스트만 추출하며 이미지는 손실됨 |
+| **PPTX / PPT** | markitdown (각 슬라이드의 텍스트) | python-pptx를 통해 `[Figure N]` 마커 및 슬라이드 구분자와 함께 포함된 이미지 추출 | 텍스트만 추출하며 슬라이드 시각 요소는 손실됨 |
+| **XLSX / XLS** | markitdown (표 구조 유지) | 텍스트 모드와 동일 (표는 비전의 이점을 얻지 못함) | 동일 |
+| **이미지** (JPG, PNG, GIF, WebP) | 해당 없음 | `image_url` 비전 콘텐츠 블록으로 전송 | `[Attached images (text-only model, not displayed): filename (file_id: ...)]`로 주석 처리됨 — 모델은 이미지가 있음을 인식하지만 내용을 볼 수 없음 |
+| **텍스트 파일** (TXT, MD, PY, JS, HTML, CSV, JSON) | 직접 읽기 / 파싱 | 해당 없음 (텍스트는 텍스트임) | 동일 |
 
 <Tip>
-**시각적 충실도를 극대화하려면**, 업로드하기 전에 DOCX 또는 PPTX 파일을 PDF로 내보내세요. PDF 비전 모드는 텍스트, 이미지, 차트, 서식을 포함한 전체 페이지 레이아웃을 하나의 이미지로 렌더링합니다.
+**최고의 시각적 충실도를 얻으려면**, 업로드하기 전에 DOCX 또는 PPTX 파일을 PDF로 내보내세요. PDF 비전 모드는 텍스트, 이미지, 차트 및 서식을 포함한 전체 페이지 레이아웃을 하나의 이미지로 렌더링합니다.
 </Tip>
 
 ## 작동 방식
@@ -79,7 +79,7 @@ DOCUMENT_PROCESSING_MODE=text
 
 ### 3. 요청별 매개변수
 
-단일 요청의 처리를 제어하려면 chat API에 `doc_mode` 매개변수를 전달합니다:
+단일 요청의 처리를 제어하려면 chat API에서 `doc_mode` 매개변수를 전달합니다.
 
 ```json
 {
@@ -90,7 +90,7 @@ DOCUMENT_PROCESSING_MODE=text
 ```
 
 <Note>
-`auto` 모드(기본값)는 모델이 `supports_vision=true`를 지원하고 **문서가 비전 처리의 이점을 얻을 수 있는 유형인 경우** 비전을 사용합니다. 대부분의 배포 환경에 권장되는 설정입니다.
+`auto` 모드(기본값)는 모델이 `supports_vision=true`를 지원하고 **문서가 비전 처리를 통해 이점을 얻을 수 있는 유형인 경우** 비전을 사용합니다. 대부분의 배포 환경에서 이 설정을 사용하는 것이 좋습니다.
 </Note>
 
 ## 환경 변수
@@ -179,11 +179,11 @@ LibreOffice는 DOCX 및 PPTX 파일의 픽셀 완벽한 페이지 렌더링을 �
 
 ### 관리자용
 
-- **비전을 선택적으로 활성화하세요.** 이미지 입력을 실제로 지원하는 모델에만 `supports_vision`을 활성화하세요. 잘못 구성하면 대체 재시도 주기에서 토큰이 낭비됩니다.
-- **`auto` 모드로 시작하세요.** 대부분의 배포 환경에서는 기본 동작이 적절합니다. 비전은 유용하고 사용 가능한 경우에 사용됩니다.
-- **토큰 사용량을 모니터링하세요.** 비전을 활성화한 후 토큰 사용량 대시보드를 확인하세요. 비용이 예상치 못하게 급증하면 `DOCUMENT_VISION_MAX_PAGES` 또는 `DOCUMENT_VISION_DPI`를 조정하세요.
+- **비전을 선택적으로 활성화하세요.** 이미지 입력을 실제로 지원하는 모델에만 `supports_vision`을 활성화하세요. 잘못된 구성은 대체 재시도 주기에서 토큰을 낭비하게 합니다.
+- **`auto` 모드로 시작하세요.** 대부분의 배포에서 기본 동작이 적절합니다. 비전은 유용하고 사용 가능한 경우에 사용됩니다.
+- **토큰 사용량을 모니터링하세요.** 비전을 활성화한 후 토큰 사용량 대시보드를 확인하세요. 비용이 예상치 않게 급증하면 `DOCUMENT_VISION_MAX_PAGES` 또는 `DOCUMENT_VISION_DPI`를 조정하세요.
 
-- **사전 빌드된 샌드박스 이미지를 사용하세요.** `Dockerfile.sandbox`에는 문서에 대한 AI 코드 실행에 필요한 일반적인 데이터 과학 패키지(pdfplumber, Pillow, pandas 등)가 포함되어 있습니다. `docker compose`를 사용하거나 `docker build -f Dockerfile.sandbox -t fim-sandbox:python .`으로 수동 빌드하여 `--network=none` 컨테이너에서 코드 실행이 작동하도록 하세요.
+- **미리 빌드된 샌드박스 이미지를 사용하세요.** `Dockerfile.sandbox`에는 문서에 대한 AI 코드 실행에 필요한 일반적인 데이터 과학 패키지(pdfplumber, Pillow, pandas 등)가 포함되어 있습니다. `docker compose`를 통해 빌드하거나, `docker build -f Dockerfile.sandbox -t fim-sandbox:python .`을 사용하여 수동으로 빌드하면 `--network=none` 컨테이너에서 코드 실행이 정상적으로 작동합니다.
 
 ### 최종 사용자용
 

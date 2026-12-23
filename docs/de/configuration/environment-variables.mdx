@@ -5,7 +5,7 @@ icon: "sliders"
 mode: "wide"
 ---
 
-Alle Konfigurationen werden über `.env` durchgeführt. Kopieren Sie `example.env` und füllen Sie Ihre Werte aus:
+Die gesamte Konfiguration erfolgt über `.env`. Kopieren Sie `example.env` und tragen Sie Ihre Werte ein:
 
 ```bash
 cp example.env .env
@@ -13,35 +13,37 @@ cp example.env .env
 
 ## Konfigurationsebenen
 
-Jede Integration hat eine Konfigurationsebene, die ihre Bedeutung angibt:
+Jede Integration verfügt über eine Konfigurationsebene, die ihre Bedeutung angibt:
 
-| Ebene | Bedeutung | Verhalten wenn nicht konfiguriert |
-|-------|---------|------------------------------|
-| **Erforderlich** | Systemabhängigkeit | System gibt einen Fehler aus — Chat und primäre Funktionen funktionieren nicht |
-| **Empfohlen** | Wichtiger Funktionsaktivator | Ordnungsgemäße Verschlechterung — die Funktion ist sichtbar nicht verfügbar, aber das System läuft |
-| **Optional** | Verbesserungsfunktion | Transparente Verschlechterung — System funktioniert einwandfrei, Funktion ist einfach nicht vorhanden |
+| Ebene | Bedeutung | Verhalten bei fehlender Konfiguration |
+|-------|-----------|---------------------------------------|
+| **Erforderlich** | Zentrale Systemabhängigkeit | Das System meldet einen Fehler – Chat und primäre Funktionen funktionieren nicht |
+| **Empfohlen** | Wesentliche Funktionserweiterung | Kontrollierte Einschränkung – die Funktion ist sichtbar nicht verfügbar, aber das System läuft |
+| **Optional** | Erweiterte Funktionalität | Transparente Einschränkung – das System funktioniert weiterhin, die Funktionalität ist lediglich nicht vorhanden |
 
-> **Hinweis**: Von Administratoren konfigurierte Modelle (Admin → Seite „Modelle") können LLM-Umgebungsvariablen ersetzen. Die Integritätsprüfung berücksichtigt beide Quellen.
+> **Hinweis**: Über den Administrator konfigurierte Modelle (Administrator → Seite „Modelle“) können LLM-Umgebungsvariablen ersetzen. Die Gesundheitsprüfung berücksichtigt beide Quellen.
 
-## Frontend (Nur lokale Entwicklung)
+---
 
-Das Frontend hat eine separate Env-Datei **nur für die lokale Entwicklung**: `frontend/.env.local`.
+## Frontend (nur lokale Entwicklung)
 
-> **Diese Datei wird NICHT in Docker verwendet.** Innerhalb des Docker-Containers leitet Next.js `/api/*` intern an das Python-Backend weiter (Port 8000 ist intern im Container), daher ist keine Frontend-Env-Datei erforderlich.
+Das Frontend verfügt über eine separate Umgebungsdatei **nur für die lokale Entwicklung**: `frontend/.env.local`.
 
-Für die lokale Entwicklung funktionieren die Standardwerte sofort — Sie müssen `frontend/.env.local` **nicht** erstellen, es sei denn, Ihr Backend läuft auf einem nicht-standardmäßigen Port.
+> **Diese Datei wird nicht in Docker verwendet.** Im Docker-Container leitet Next.js `/api/*` intern an das Python-Backend weiter (Port 8000 ist nur innerhalb des Containers verfügbar), daher ist keine Umgebungsdatei für das Frontend erforderlich.
 
-Falls Sie überschreiben müssen, erstellen Sie `frontend/.env.local` manuell:
+Für die lokale Entwicklung funktionieren die Standardwerte sofort — Sie müssen `frontend/.env.local` nicht erstellen, es sei denn, Ihr Backend läuft auf einem nicht standardmäßigen Port.
+
+Wenn Sie eine Überschreibung benötigen, erstellen Sie `frontend/.env.local` manuell:
 
 ```bash
 echo 'NEXT_PUBLIC_API_URL=http://localhost:9000' > frontend/.env.local
 ```
 
-| Variable | Standard | Beschreibung |
+| Variable | Standardwert | Beschreibung |
 |---|---|---|
-| `NEXT_PUBLIC_API_URL` | `http://localhost:8000` *(automatisch)* | Backend-URL, die der **Browser** für direkte API-Aufrufe verwendet (OAuth-Umleitungen, Streaming). Wird automatisch von `window.location` erkannt, falls nicht gesetzt — überschreiben Sie nur, wenn Ihr Backend lokal auf einem nicht-standardmäßigen Port läuft. |
+| `NEXT_PUBLIC_API_URL` | `http://localhost:8000` *(automatisch)* | Backend-URL, die der **Browser** für direkte API-Aufrufe (OAuth-Weiterleitungen, Streaming) verwendet. Wird automatisch anhand von `window.location` erkannt, wenn sie nicht festgelegt ist — überschreiben Sie den Wert nur, wenn Ihr Backend lokal auf einem nicht standardmäßigen Port läuft. |
 
-> **Hinweis zur Build-Zeit**: `NEXT_PUBLIC_*`-Variablen werden zur `pnpm build`-Zeit in das JS-Bundle eingebettet. Das Ändern zur Laufzeit (z. B. über die root `.env`) hat keine Auswirkung — deshalb befinden sie sich nur für die lokale Entwicklung in `frontend/.env.local`.
+> **Hinweis zur Build-Zeit**: `NEXT_PUBLIC_*`-Variablen werden zum Zeitpunkt von `pnpm build` in das JS-Bundle eingebettet. Eine Änderung zur Laufzeit (z. B. über die `.env` im Stammverzeichnis) hat keine Wirkung — deshalb befinden sie sich bei der lokalen Entwicklung ausschließlich in `frontend/.env.local`.
 
 ---
 
@@ -49,44 +51,44 @@ echo 'NEXT_PUBLIC_API_URL=http://localhost:9000' > frontend/.env.local
 
 | Variable | Erforderlich | Standardwert | Beschreibung |
 |---|---|---|---|
-| `LLM_API_KEY` | **Ja** | — | API-Schlüssel für den LLM-Anbieter. Wird nur an den Host `LLM_BASE_URL` gesendet: Ein in Admin → Models konfigurierter Anbieter mit einer anderen Basis-URL benötigt einen eigenen Schlüssel |
+| `LLM_API_KEY` | **Ja** | — | API-Schlüssel für den LLM-Anbieter. Wird nur an den Host von `LLM_BASE_URL` gesendet: Ein unter Admin → Models konfigurierter Anbieter mit einer anderen Basis-URL benötigt einen eigenen Schlüssel |
 | `LLM_BASE_URL` | Nein | `https://api.openai.com/v1` | Basis-URL einer beliebigen OpenAI-kompatiblen API |
-| `LLM_MODEL` | Nein | `gpt-4o` | Hauptmodell — verwendet für Planung, Analyse und den ReAct-Agenten |
-| `FAST_LLM_MODEL` | Nein | *(fällt auf `LLM_MODEL` zurück)* | Schnelles Modell — verwendet für die Ausführung von DAG-Schritten (günstiger, schneller) |
+| `LLM_MODEL` | Nein | `gpt-4o` | Hauptmodell — wird für Planung, Analyse und den ReAct-Agenten verwendet |
+| `FAST_LLM_MODEL` | Nein | *(fällt auf `LLM_MODEL` zurück)* | Schnelles Modell — wird für die Ausführung von DAG-Schritten verwendet (günstiger, schneller) |
 | `LLM_TEMPERATURE` | Nein | `0.7` | Standard-Sampling-Temperatur |
 | `LLM_CONTEXT_SIZE` | Nein | `128000` | Größe des Kontextfensters für das Haupt-LLM |
 | `LLM_MAX_OUTPUT_TOKENS` | Nein | `64000` | Maximale Anzahl von Output-Tokens pro Aufruf für das Haupt-LLM |
-| `FAST_LLM_API_KEY` | Nein | *(fällt auf `LLM_API_KEY` zurück)* | API-Schlüssel für den Anbieter des schnellen Modells. Verwenden, wenn das schnelle Modell von einem anderen Anbieter als das Hauptmodell gehostet wird |
+| `FAST_LLM_API_KEY` | Nein | *(fällt auf `LLM_API_KEY` zurück)* | API-Schlüssel für den Anbieter des schnellen Modells. Verwenden Sie diese Einstellung, wenn das schnelle Modell von einem anderen Anbieter als das Hauptmodell gehostet wird |
 | `FAST_LLM_BASE_URL` | Nein | *(fällt auf `LLM_BASE_URL` zurück)* | Basis-URL für den Anbieter des schnellen Modells |
 | `FAST_LLM_TEMPERATURE` | Nein | *(fällt auf `LLM_TEMPERATURE` zurück)* | Sampling-Temperatur für das schnelle Modell |
 | `FAST_LLM_CONTEXT_SIZE` | Nein | *(fällt auf `LLM_CONTEXT_SIZE` zurück)* | Größe des Kontextfensters für das schnelle LLM |
 | `FAST_LLM_MAX_OUTPUT_TOKENS` | Nein | *(fällt auf `LLM_MAX_OUTPUT_TOKENS` zurück)* | Maximale Anzahl von Output-Tokens pro Aufruf für das schnelle LLM |
-| `LLM_REASONING_EFFORT` | Nein | *(deaktiviert)* | Erweiterte Denktiefe für unterstützte Modelle (OpenAI-o-Serie, Gemini 2.5+, Claude). Werte: `low`, `medium`, `high`. LiteLLM übersetzt dies automatisch in das native Format des jeweiligen Anbieters. Die Gedankenkette des Modells wird im UI-Schritt „thinking“ angezeigt. |
-| `LLM_REASONING_BUDGET_TOKENS` | Nein | *(automatisch aus der Denktiefe)* | Explizites Token-Budget für Anthropic Thinking (mindestens 1024). Für OpenAI/Gemini wird die Denktiefe direkt verwendet. Wird nur wirksam, wenn `LLM_REASONING_EFFORT` gesetzt ist. |
-| `FIM_GPT5_RESPONSES_MODE` | Nein | `native` | Welches Protokoll GPT-5.x-Modelle verwenden. `native` kommuniziert direkt mit der OpenAI Responses API und gibt die verschlüsselte Reasoning-Ausgabe jedes Durchlaufs erneut weiter, sodass das Modell seine Gedankenkette über Tool-Aufrufe hinweg beibehält. `bridge` verwendet die Chat-Completions-Übersetzung von LiteLLM, die funktioniert, aber die Reasoning-Ausgabe in jeder Runde neu herleitet. `off` erzwingt einfache Chat Completions, wobei Reasoning deaktiviert wird, sobald Tools vorhanden sind. Nicht setzen, außer beim Debuggen; Endpunkte ohne eine `/v1/responses`-Route führen automatisch einen Fallback aus. Gilt für GPT-5.x und später (GPT-6, GPT-6.1). `gpt-6.1-*` und `gpt-6-astra` können Reasoning nicht deaktivieren, und ihre Chat Completions weisen Function Tools bei jeder Denktiefe zurück: Sie benötigen `native` oder `bridge` sowie einen Endpunkt, der `/v1/responses` bereitstellt, andernfalls schlagen Tool-Aufrufe fehl. |
-| `LLM_JSON_MODE_ENABLED` | Nein | `true` | Globaler Schalter für `response_format=json_object`. Auf `false` setzen, wenn dein Anbieter die Assistant-Prefill-Injektion von LiteLLM ablehnt (z. B. AWS Bedrock Relay → `ValidationException` bei der 2. und jeder weiteren Agenten-Iteration). Wenn deaktiviert, überspringen strukturierte Aufrufe den JSON-Modus und verwenden als Fallback die Extraktion per regulärem Ausdruck aus einfachem Text — ohne Qualitätsverlust. Gilt für alle Modelle (ENV-konfigurierte und in Admin konfigurierte). |
-| `LLM_TOOL_CHOICE_ENABLED` | Nein | `true` | Globaler Schalter für erzwungenes `tool_choice` bei der Extraktion strukturierter Ausgaben (Stufe 1 — Native Function Calling). Auf `false` setzen, wenn dein Modell bei der erzwungenen Tool-Auswahl Fehler zurückgibt (z. B. Thinking-Modelle, die `tool_choice='specified'` ablehnen). Wenn deaktiviert, überspringen strukturierte Aufrufe Native FC und beginnen mit dem JSON-Modus. Eine Überschreibung pro Modell ist unter Settings → Models → Advanced verfügbar. |
-| `REASONING_LLM_MODEL` | Nein | *(fällt auf `LLM_MODEL` zurück)* | Modellname für die Reasoning-Ebene. Wird für Aufgaben verwendet, die eine tiefgehende Analyse erfordern (z. B. DAG-Planung, Plananalyse) |
+| `LLM_REASONING_EFFORT` | Nein | *(deaktiviert)* | Stufe des erweiterten Denkens für unterstützte Modelle (OpenAI-o-Serie, Gemini 2.5+, Claude). Werte: `low`, `medium`, `high`. LiteLLM übersetzt dies automatisch in das native Format des jeweiligen Anbieters. Die Chain-of-Thought des Modells wird im UI-Schritt „thinking“ angezeigt. |
+| `LLM_REASONING_BUDGET_TOKENS` | Nein | *(automatisch aus dem Aufwand)* | Explizites Token-Budget für das Denken von Anthropic (mindestens 1024). Für OpenAI/Gemini wird die Aufwandstufe direkt verwendet. Wirksam nur, wenn `LLM_REASONING_EFFORT` gesetzt ist. |
+| `FIM_GPT5_RESPONSES_MODE` | Nein | `native` | Welches Protokoll GPT-5.x-Modelle verwenden. `native` kommuniziert direkt mit der OpenAI Responses API und überträgt die verschlüsselte Reasoning-Ausgabe jedes Turns erneut, sodass das Modell seine Chain-of-Thought über Tool-Aufrufe hinweg beibehält. `bridge` verwendet die Chat-Completions-Übersetzung von LiteLLM. Das funktioniert, leitet die Reasoning-Ausgabe jedoch in jeder Runde erneut her. `off` erzwingt einfache Chat Completions, wobei Reasoning deaktiviert wird, sobald Tools vorhanden sind. Lassen Sie diese Einstellung unverändert, sofern Sie nicht debuggen; Endpunkte ohne eine Route `/v1/responses` führen automatisch einen Fallback aus. Gilt für GPT-5.x und spätere Modelle (GPT-6, GPT-6.1). `gpt-6.1-*` und `gpt-6-astra` können Reasoning nicht deaktivieren, und ihre Chat Completions lehnen Function Tools bei jedem Aufwand ab: Sie benötigen `native` oder `bridge` sowie einen Endpunkt, der `/v1/responses` bereitstellt, andernfalls schlagen Tool-Aufrufe fehl. |
+| `LLM_JSON_MODE_ENABLED` | Nein | `true` | Globaler Schalter für `response_format=json_object`. Auf `false` setzen, wenn Ihr Anbieter die Assistant-Prefill-Injektion von LiteLLM ablehnt (z. B. AWS Bedrock Relay → `ValidationException` bei der zweiten und jeder weiteren Agenten-Iteration). Bei Deaktivierung überspringen strukturierte Aufrufe den JSON-Modus und verwenden stattdessen die Regex-Extraktion aus reinem Text — ohne Qualitätsverlust. Gilt für alle Modelle (ENV-konfigurierte und in Admin konfigurierte). |
+| `LLM_TOOL_CHOICE_ENABLED` | Nein | `true` | Globaler Schalter für erzwungenes `tool_choice` bei der Extraktion strukturierter Ausgaben (Stufe 1 — Native Function Calling). Auf `false` setzen, wenn Ihr Modell bei der erzwungenen Tool-Auswahl Fehler zurückgibt (z. B. Denkmodelle, die `tool_choice='specified'` ablehnen). Bei Deaktivierung überspringen strukturierte Aufrufe Native FC und beginnen mit dem JSON-Modus. Eine Außerkraftsetzung pro Modell ist unter Settings → Models → Advanced verfügbar. |
+| `REASONING_LLM_MODEL` | Nein | *(fällt auf `LLM_MODEL` zurück)* | Modellname für die Reasoning-Ebene. Wird für Aufgaben verwendet, die eine eingehende Analyse erfordern (z. B. DAG-Planung und Plananalyse) |
 | `REASONING_LLM_API_KEY` | Nein | *(fällt auf `LLM_API_KEY` zurück)* | API-Schlüssel für den Anbieter des Reasoning-Modells |
 | `REASONING_LLM_BASE_URL` | Nein | *(fällt auf `LLM_BASE_URL` zurück)* | Basis-URL für den Anbieter des Reasoning-Modells |
 | `REASONING_LLM_TEMPERATURE` | Nein | *(fällt auf `LLM_TEMPERATURE` zurück)* | Sampling-Temperatur für das Reasoning-Modell |
 | `REASONING_LLM_CONTEXT_SIZE` | Nein | *(fällt auf `LLM_CONTEXT_SIZE` zurück)* | Größe des Kontextfensters für das Reasoning-Modell |
 | `REASONING_LLM_MAX_OUTPUT_TOKENS` | Nein | *(fällt auf `LLM_MAX_OUTPUT_TOKENS` zurück)* | Maximale Anzahl von Output-Tokens pro Aufruf für das Reasoning-Modell |
-| `REASONING_LLM_EFFORT` | Nein | *(fällt auf `LLM_REASONING_EFFORT` zurück)* | Reasoning-Stufe für die Reasoning-Modell-Ebene. Werte: `low`, `medium`, `high` |
-| `REASONING_LLM_BUDGET` | Nein | *(fällt auf `LLM_REASONING_BUDGET_TOKENS` zurück)* | Token-Budget für Reasoning (vor allem Anthropic). Überschreibt das automatisch berechnete Budget für die Reasoning-Ebene |
-| `LLM_SUPPORTS_VISION` | Nein | `true` *(optimistisch)* | Steuert, ob die Dokument-OCR im ENV-Modus (über MarkItDown + `markitdown-ocr`) versucht wird. Gilt nur, wenn **keine aktive Modellgruppe in Admin → Models konfiguriert ist** (reiner ENV-Modus). Wenn der Standardwert `true` aktiv ist, gehen `convert_to_markdown` und die RAG-Aufnahme davon aus, dass `LLM_MODEL` Vision unterstützt, und rufen es für die Bild-OCR auf — dies ist das korrekte Verhalten für alle gängigen Optionen (`gpt-4o`, `claude-3-5-sonnet`, `gemini-1.5-pro/flash`). Auf `false` setzen, wenn dein per ENV konfiguriertes `LLM_MODEL` Vision **nicht** unterstützt (z. B. `deepseek-v3`, `qwen-chat`, `llama-3.1`, `gpt-3.5-turbo`, `o1-mini`), um den fehlschlagenden Vision-Aufruf zu überspringen und direkt mit der reinen Textextraktion fortzufahren. Wenn im Bereich Admin → Models eine aktive Modellgruppe vorhanden ist, wird dieses Flag ignoriert und die `supports_vision`-Flags der Gruppe werden verwendet — die von der Administration gepflegte Auswahl ist im DB-Modus immer maßgeblich. |
-| `LLM_MAX_RETRIES` | Nein | `3` | Wiederholungsversuche bei vorübergehenden Fehlern (429, 5xx, 529, Timeouts) für jeden LLM-, Einbettungs- und Reranker-Aufruf. Die Wartezeit wird exponentiell mit Jitter erhöht und berücksichtigt `Retry-After` |
-| `LLM_RETRY_BASE_DELAY` | Nein | `1.0` | Anfängliche Verzögerung beim Backoff in Sekunden |
-| `LLM_RETRY_MAX_DELAY` | Nein | `60.0` | Obergrenze für die Backoff-Verzögerung in Sekunden |
+| `REASONING_LLM_EFFORT` | Nein | *(fällt auf `LLM_REASONING_EFFORT` zurück)* | Reasoning-Aufwand für die Reasoning-Modellstufe. Werte: `low`, `medium`, `high` |
+| `REASONING_LLM_BUDGET` | Nein | *(fällt auf `LLM_REASONING_BUDGET_TOKENS` zurück)* | Token-Budget für Reasoning (hauptsächlich Anthropic). Überschreibt das automatisch berechnete Budget für die Reasoning-Ebene |
+| `LLM_SUPPORTS_VISION` | Nein | `true` *(optimistisch)* | Steuert, ob die Dokument-OCR im ENV-Modus (über MarkItDown + `markitdown-ocr`) versucht wird. Gilt nur, wenn **keine aktive Modellgruppe in Admin → Models konfiguriert ist** (reiner ENV-Modus). Wenn der Standardwert `true` aktiv ist, gehen `convert_to_markdown` und die RAG-Aufnahme davon aus, dass `LLM_MODEL` Vision unterstützt, und verwenden es für die Bild-OCR — dies ist das korrekte Verhalten für alle gängigen Optionen (`gpt-4o`, `claude-3-5-sonnet`, `gemini-1.5-pro/flash`). Auf `false` setzen, wenn Ihr ENV-konfiguriertes `LLM_MODEL` Vision nicht unterstützt (z. B. `deepseek-v3`, `qwen-chat`, `llama-3.1`, `gpt-3.5-turbo`, `o1-mini`), um den fehlschlagenden Vision-Aufruf zu überspringen und direkt zur reinen Textextraktion überzugehen. Wenn im Bereich Admin → Models eine aktive Modellgruppe vorhanden ist, wird dieses Flag ignoriert und die `supports_vision`-Flags der Gruppe übernehmen — die von der Administration kuratierte Auswahl ist im DB-Modus immer die maßgebliche Quelle. |
+| `LLM_MAX_RETRIES` | Nein | `3` | Wiederholungsversuche bei vorübergehenden Fehlern (429, 5xx, 529, Timeouts) für jeden LLM-, Einbettungs- und Reranker-Aufruf. Die Wartezeit steigt exponentiell mit Jitter und berücksichtigt `Retry-After` |
+| `LLM_RETRY_BASE_DELAY` | Nein | `1.0` | Anfangsverzögerung beim Backoff in Sekunden |
+| `LLM_RETRY_MAX_DELAY` | Nein | `60.0` | Obergrenze der Backoff-Verzögerung in Sekunden |
 | `LLM_HTTP_MAX_CONNECTIONS` | Nein | `100` | Größe des gemeinsam genutzten HTTP-Verbindungspools für LLM-, Einbettungs- und Reranker-Aufrufe |
-| `LLM_HTTP_MAX_KEEPALIVE` | Nein | `20` | Anzahl der im Leerlauf gehaltenen Verbindungen zur Wiederverwendung. Auf `0` setzen, um für jeden Aufruf eine neue Verbindung zu öffnen, wenn ein Relay oder NAT-Verbindungen im Leerlauf verwirft |
-| `LLM_HTTP_KEEPALIVE_EXPIRY` | Nein | `5.0` | Anzahl der Sekunden, die eine Verbindung im Leerlauf wiederverwendet werden darf, bevor sie verworfen wird |
+| `LLM_HTTP_MAX_KEEPALIVE` | Nein | `20` | Anzahl der im Leerlauf gehaltenen Verbindungen zur Wiederverwendung. Auf `0` setzen, um bei jedem Aufruf eine neue Verbindung zu öffnen, wenn ein Relay oder NAT-Verbindungen im Leerlauf trennt |
+| `LLM_HTTP_KEEPALIVE_EXPIRY` | Nein | `5.0` | Anzahl der Sekunden, während der eine Verbindung im Leerlauf wiederverwendet werden darf, bevor sie verworfen wird |
 
-> **Reihenfolge der Auflösung**: Benutzereinstellung → Admin Models (DB) → ENV-Fallback. Wenn ein Admin-Modell mit der Rolle „General“ unter Admin → Models konfiguriert ist, dienen diese ENV-Variablen nur als Fallback. Der Health Check berücksichtigt beide Quellen.
+> **Auflösungsreihenfolge**: Benutzereinstellungen → Admin Models (DB) → ENV-Fallback. Wenn ein Admin-Modell mit der Rolle „General“ unter Admin → Models konfiguriert ist, dienen diese ENV-Variablen nur als Fallback. Die Integritätsprüfung berücksichtigt beide Quellen.
 
 ### Den ENV-Fallback mit dem Admin-Panel synchron halten
 
-Sobald eine Modellgruppe unter Admin → Modelle aktiv ist, bezieht die Laufzeit ihre Modelle aus dieser Gruppe, und die oben genannten Werte `LLM_*` / `FAST_LLM_*` / `REASONING_LLM_*` dienen nur als Fallback. Nebenpfade, die die Datenbank nie öffnen, lesen diese Werte weiterhin direkt aus: `scripts/translate.py` (der i18n-Pre-Commit-Hook), `evals/`, der Jina/OpenAI-Reranker und die Bildgenerierung. Damit diese nicht auf einen veralteten Provider ausweichen, kopieren Sie die aktive Gruppe in die Umgebungsdatei:
+Sobald eine Modellgruppe unter Verwaltung → Modelle aktiv ist, bezieht die Laufzeit ihre Modelle aus dieser Gruppe, und die oben genannten Werte `LLM_*` / `FAST_LLM_*` / `REASONING_LLM_*` dienen nur als Fallback. Nebenpfade, die die Datenbank nie öffnen, lesen diese Werte weiterhin direkt aus: `scripts/translate.py` (der i18n-Pre-Commit-Hook), `evals/`, der Jina/OpenAI-Reranker und die Bildgenerierung. Damit diese nicht auf einen veralteten Anbieter zurückfallen, kopieren Sie die aktive Gruppe in die Umgebungsdatei:
 
 ```bash
 uv run scripts/env_from_active_group.py --dry-run     # show what would change, keys masked
@@ -94,210 +96,218 @@ uv run scripts/env_from_active_group.py               # rewrite .env (backup in 
 uv run scripts/env_from_active_group.py --image-gen   # also point IMAGE_GEN_* at the general provider
 ```
 
-Das Skript liest die Provider-Schlüssel über das ORM aus und schreibt sie direkt in die Datei; es wird nichts ausgegeben. Starten Sie die App anschließend neu.
+Das Skript liest die Anbieterschlüssel über das ORM aus und schreibt sie direkt in die Datei; es wird nichts ausgegeben. Starten Sie die App anschließend neu.
 
-### MarkItDown-OCR-Auflösungsreihenfolge
+### MarkItDown-OCR-Auflösung
 
-Das integrierte Tool `convert_to_markdown` und die RAG-Ingestion-Pipeline verwenden beide Microsofts [MarkItDown](https://github.com/microsoft/markitdown) zusammen mit dem offiziellen Plugin [`markitdown-ocr`](https://github.com/microsoft/markitdown/tree/main/packages/markitdown-ocr), um Text aus Dokumenten zu extrahieren — einschließlich OCR für eingebettete Bilder und gescannte PDF-Seiten, wenn ein visionfähiges LLM verfügbar ist.
+Das eingebaute Tool `convert_to_markdown` und die RAG-Aufnahmepipeline verwenden beide Microsofts [MarkItDown](https://github.com/microsoft/markitdown) zusammen mit dem offiziellen [`markitdown-ocr`](https://github.com/microsoft/markitdown/tree/main/packages/markitdown-ocr)-Plugin, um Text aus Dokumenten zu extrahieren — einschließlich OCR für eingebettete Bilder und gescannte PDF-Seiten, wenn ein visonsfähiges LLM verfügbar ist.
 
-Das Tool liest zwei Arten von Quellen: eine Datei, die der aufrufende Benutzer hochgeladen und anhand ihrer `file_id` benannt hat, sowie eine `http://`- oder `https://`-URL. URLs werden mit denselben Einschränkungen wie bei `web_fetch` und `http_request` heruntergeladen (keine privaten, Loopback-, Link-Local- oder Metadatenadressen, einschließlich Weiterleitungen). Lokale Pfade, `file://`, `data:` und andere Schemes werden abgelehnt.
+Das Tool liest zwei Arten von Quellen: eine Datei, die der aufrufende Benutzer hochgeladen hat und die durch ihre `file_id` benannt wird, sowie eine `http://`- oder `https://`-URL. URLs werden mit denselben Einschränkungen wie bei `web_fetch` und `http_request` heruntergeladen (keine privaten, Loopback-, Link-Local- oder Metadatenadressen, einschließlich Weiterleitungen). Lokale Pfade, `file://`, `data:` und andere Schemes werden abgelehnt.
 
-**Auflösungsreihenfolge für Vision-LLMs** (der erste Treffer wird verwendet):
+**Auflösungsreihenfolge für Vision-LLMs** (der erste Treffer gewinnt):
 
 | # | Quelle | Begründung für die Priorität |
 |---|---|---|
-| 1 | Das **primäre LLM** des Agents, wenn `supports_vision=True` | Konsistenz: derselbe API-Schlüssel, dasselbe Abrechnungssegment und derselbe Rate-Limit-Pool wie bei der Konversation. |
-| 2 | **Fast Model** der aktiven **ModelGroup**, wenn `supports_vision=True` | Schnelle Modelle (`gpt-4o-mini`, `claude-haiku`, `gemini-1.5-flash`) sind die idealen OCR-Arbeitspferde — kostengünstig, latenzarm und in der Regel multimodal. |
-| 3 | **General Model** der aktiven **ModelGroup**, wenn `supports_vision=True` | Qualitativ hochwertige Ausweichoption, wenn sich das primäre Modell nicht in der Gruppe befindet. |
-| 4 | **Primäres ENV-LLM** (`LLM_MODEL`) | Optimistische Ausweichoption für den reinen ENV-Modus. Wird nur verwendet, wenn keine aktive ModelGroup vorhanden ist. Wird durch `LLM_SUPPORTS_VISION` gesteuert. |
+| 1 | **Primäres LLM** des Agents, wenn `supports_vision=True` | Konsistenz: derselbe API-Schlüssel, dasselbe Abrechnungssegment und derselbe Rate-Limit-Pool wie bei der Unterhaltung. |
+| 2 | **Fast Model** der aktiven **ModelGroup**, wenn `supports_vision=True` | Schnelle Modelle (`gpt-4o-mini`, `claude-haiku`, `gemini-1.5-flash`) sind die idealen OCR-Arbeitspferde — kostengünstig, latenzarm und meist multimodal. |
+| 3 | **General Model** der aktiven **ModelGroup**, wenn `supports_vision=True` | Qualitativ hochwertige Ausweichlösung, wenn das primäre Modell nicht zur Gruppe gehört. |
+| 4 | **Primäres LLM aus ENV** (`LLM_MODEL`) | Optimistische Ausweichlösung für den reinen ENV-Modus. Wird nur verwendet, wenn keine aktive ModelGroup vorhanden ist. Gesteuert durch `LLM_SUPPORTS_VISION`. |
 
-**Reasoning-Modelle werden für OCR niemals bevorzugt.** Reasoning-Stufen (`o1`, `o3-mini`, `DeepSeek-R1`) bieten traditionell keine Vision-Unterstützung und sind für OCR ohnehin das falsche Werkzeug — OCR ist eine Wahrnehmungsaufgabe, keine Abwägungsaufgabe. Wenn ein Workspace nur über ein Reasoning-Modell mit `supports_vision=True` verfügt, wird es weiterhin über den Pfad des primären LLMs ausgewählt. Der Resolver stuft es jedoch nicht aktiv höher ein als schnelle oder allgemeine Modelle.
+**Reasoning-Modelle werden für OCR niemals bevorzugt.** Reasoning-Stufen (`o1`, `o3-mini`, `DeepSeek-R1`) boten historisch oft keine Vision-Unterstützung und sind für OCR ohnehin das falsche Werkzeug — OCR ist eine Wahrnehmungsaufgabe, keine deliberative Aufgabe. Wenn ein Arbeitsbereich nur ein Reasoning-Modell mit `supports_vision=True` besitzt, wird es weiterhin über den Pfad des primären LLM ausgewählt; der Resolver stuft es jedoch nicht aktiv höher ein als ein schnelles oder allgemeines Modell.
 
-**Fallback ohne Regressionen**: Wenn auf keiner Ebene ein visionfähiges Modell gefunden wird, wird OCR stillschweigend deaktiviert und MarkItDown läuft im reinen Textmodus. Die OCR für eingebettete Bilder in Word-, PowerPoint- und Excel-Dateien ist dann nicht verfügbar (wie bereits vor Einführung dieses Features), aber alle anderen Textextraktionen (Überschriften, Tabellen, Absatztext) funktionieren unverändert weiter. **Es gibt niemals einen Fall, in dem das Hinzufügen dieses Features die Extraktion gegenüber dem vorherigen Verhalten verschlechtert.**
+**Fallback ohne Regressionen**: Wenn auf keiner Ebene ein visionsfähiges Modell gefunden wird, wird OCR stillschweigend deaktiviert und MarkItDown läuft im reinen Textmodus. Die OCR für eingebettete Bilder in Word-, PowerPoint- und Excel-Dateien ist dann nicht verfügbar (wie vor der Einführung dieser Funktion), aber alle anderen Textextraktionen (Überschriften, Tabellen, Absatztext) funktionieren unverändert weiter. **Es gibt niemals einen Fall, in dem das Hinzufügen dieser Funktion die Extraktion gegenüber dem vorherigen Verhalten verschlechtert.**
 
-**Nicht-OpenAI-Anbieter (Anthropic, Google Gemini usw.)** werden transparent unterstützt: Das aufgelöste LLM wird in einen `LiteLLMOpenAIShim` eingebunden, der Aufrufe von `chat.completions.create(...)` über `litellm.completion()` weiterleitet. Diese Funktion übernimmt die Übersetzung in das anbieterspezifische Nachrichtenformat (z. B. den Bildblock `source.type="base64"` von Anthropic). Ein einziger Shim deckt alle von LiteLLM unterstützten Anbieter ab — das Hinzufügen eines neuen Anbieters erfordert in FIM One keine Codeänderungen.
+**Nicht-OpenAI-Anbieter (Anthropic, Google Gemini usw.)** werden transparent unterstützt: Das aufgelöste LLM wird in einen `LiteLLMOpenAIShim` eingebunden, der Aufrufe von `chat.completions.create(...)` über `litellm.completion()` weiterleitet. Diese Funktion übernimmt die Übersetzung in das anbieterspezifische Nachrichtenformat (z. B. den Bildblock `source.type="base64"` von Anthropic). Ein Shim deckt jeden von LiteLLM unterstützten Anbieter ab — das Hinzufügen eines neuen Anbieters erfordert in FIM One keinerlei Codeänderungen.
 
-### Extended Thinking (Reasoning)
+### Erweitertes Denken (Reasoning)
 
-Wenn `LLM_REASONING_EFFORT` gesetzt ist, aktiviert FIM One die Extended-Thinking-Funktion des Modells, sodass die interne Gedankenkette im UI-Schritt "thinking" angezeigt wird. FIM One verwendet [LiteLLM](https://github.com/BerriAI/litellm), um den Reasoning-Effort-Parameter automatisch in das native Format jedes Anbieters zu übersetzen.
+Wenn `LLM_REASONING_EFFORT` festgelegt ist, aktiviert FIM One die Funktion für erweitertes Denken des Modells, sodass die interne Gedankenkette im UI-Schritt „thinking“ angezeigt wird. FIM One verwendet [LiteLLM](https://github.com/BerriAI/litellm), um den Parameter für den Reasoning-Aufwand automatisch in das native Format des jeweiligen Anbieters zu übersetzen.
 
 #### Unterstützte Anbieter
 
-Welche Anbieter Thinking akzeptieren, wie jeder einzelne aktiviert wird, welche `effort`-Werte er annimmt und wo der Reasoning-Text endet, wird einmalig mit Code-Ankern in [Tabelle C der Provider Capability Matrix](/architecture/llm-provider-guide#provider-capability-matrix) dokumentiert. Diese Tabelle ist die autoritative Liste; diese Seite dokumentiert nur die Variablen.
+Welche Anbieter Thinking unterstützen, wie es bei den einzelnen Anbietern aktiviert wird, welche `effort`-Werte sie akzeptieren und wo der Reasoning-Text landet, ist einmalig mit Code-Referenzen in [Tabelle C der Provider Capability Matrix](/architecture/llm-provider-guide#provider-capability-matrix) dokumentiert. Diese Tabelle ist die maßgebliche Übersicht; auf dieser Seite werden nur die Variablen dokumentiert.
 
-FIM One löst den Anbieter aus `LLM_BASE_URL` auf (plus ein explizites Anbieterfeld, wenn eines konfiguriert ist) und ordnet die Anfrage dem korrekten API-Format zu. Unbekannte URLs werden als OpenAI-kompatibel behandelt.
+FIM One ermittelt den Anbieter anhand von `LLM_BASE_URL` (sowie anhand eines expliziten Anbieterfelds, sofern eines konfiguriert ist) und ordnet die Anfrage dem richtigen API-Format zu. Unbekannte URLs werden als OpenAI-kompatibel behandelt.
 
-#### Wichtige Einschränkungen
+#### Wichtige Hinweise
 
 <Warning>
-**Third-Party-Proxies / benutzerdefinierte Endpunkte sind nicht garantiert.**
-Wenn Ihr `LLM_BASE_URL` auf einen Third-Party-API-Proxy verweist (z. B. OpenRouter, one-api, benutzerdefiniertes Gateway), wird LiteLLM versuchen, basierend auf der URL korrekt weiterzuleiten. Wenn Ihr Proxy jedoch ein nicht standardisiertes Format erwartet, funktioniert das Reasoning möglicherweise nicht wie erwartet. Konsultieren Sie die Dokumentation des Proxys für das erwartete Parameterformat.
+**Proxys von Drittanbietern / benutzerdefinierte Endpunkte werden nicht garantiert.**
+Wenn Ihre `LLM_BASE_URL` auf einen API-Proxy eines Drittanbieters (z. B. OpenRouter, one-api oder ein benutzerdefiniertes Gateway) verweist, versucht LiteLLM, die Anfrage anhand der URL korrekt weiterzuleiten. Wenn Ihr Proxy jedoch ein nicht standardmäßiges Format erwartet, funktioniert Reasoning möglicherweise nicht wie erwartet. Lesen Sie in der Dokumentation des Proxys nach, welches Parameterformat dort erwartet wird.
 </Warning>
 
-#### Temperatureinschränkungen mit Reasoning
+#### Temperaturbeschränkungen beim Reasoning
 
-Einige Anbieter schränken `temperature` ein, wenn Reasoning aktiv ist. **Alle diese Einschränkungen werden automatisch durchgesetzt; lassen Sie `LLM_TEMPERATURE` bei dem Wert, der zu Ihrer Workload passt.**
+Einige Anbieter schränken `temperature` ein, wenn Reasoning aktiviert ist. **All diese Einschränkungen werden automatisch durchgesetzt; belassen Sie `LLM_TEMPERATURE` bei dem Wert, der für Ihre Workload geeignet ist.**
 
-- **Anthropic**: erfordert `temperature=1` während Extended Thinking aktiviert ist. Der Request Builder setzt den Wert auf Anthropic-Routen fest, sodass Ihre konfigurierte Temperatur für diese Aufrufe überschrieben wird, anstatt abgelehnt zu werden.
-- **Anthropic, strikte Modelle** (Opus 4.7 und 4.8, Fable 5, Mythos 5): lehnen `temperature`, `top_p` und `top_k` grundsätzlich ab, unabhängig von Thinking. FIM One entfernt `temperature` aus dem Request für diese Modelle.
-- **OpenAI GPT-5.x**: unterstützt nur `temperature=1`. Das `drop_params`-Filtering von LiteLLM entfernt nicht unterstützte Werte.
+- **Anthropic**: Erfordert `temperature=1`, solange Extended Thinking aktiviert ist. Der Request-Builder setzt den Wert für Anthropic-Routen fest, sodass Ihre konfigurierte Temperatur für diese Aufrufe überschrieben wird, anstatt dass die Aufrufe abgelehnt werden.
+- **Anthropic, strikte Modelle** (Opus 4.7 und 4.8, Fable 5, Mythos 5): Lehnen `temperature`, `top_p` und `top_k` grundsätzlich ab – unabhängig davon, ob Thinking aktiviert ist. FIM One entfernt `temperature` für diese Modelle aus dem Request.
+- **OpenAI GPT-5.x**: Unterstützt nur `temperature=1`. Die Filterung durch LiteLLMs `drop_params` entfernt nicht unterstützte Werte.
 
-Das manuelle Setzen von `LLM_TEMPERATURE=1` zur Erfüllung von Anthropic-Anforderungen ist unnötig und kostet Sie die Möglichkeit, eine niedrigere Temperatur bei jedem Nicht-Thinking-Aufruf zu verwenden.
+`LLM_TEMPERATURE=1` manuell festzulegen, um die Anforderungen von Anthropic zu erfüllen, ist nicht erforderlich und nimmt Ihnen die Möglichkeit, bei allen Aufrufen ohne Thinking eine niedrigere Temperatur zu verwenden.
 
-#### Wie `LLM_REASONING_BUDGET_TOKENS` funktioniert
+#### So funktioniert `LLM_REASONING_BUDGET_TOKENS`
 
-Diese Variable ist **nur auf dem Legacy-Anthropic-Thinking-Pfad sinnvoll** (Claude 4.5 und älter, geroutet als `anthropic/`). Dort überschreibt sie das automatisch berechnete Budget und wird als `budget_tokens` innerhalb des `thinking`-Parameters gesendet. Adaptive-Thinking-Modelle (Opus 4.6 und neuer, Sonnet 4.6, Fable 5, Mythos 5) verwenden stattdessen eine Anstrengungsstufe und ignorieren diese Variable vollständig. Wenn sie nicht gesetzt ist, wird das Budget aus `LLM_MAX_OUTPUT_TOKENS` × Anstrengungsverhältnis abgeleitet:
+Diese Variable ist **nur für den veralteten Anthropic-Denkpfad relevant** (Claude 4.5 und älter, weitergeleitet als `anthropic/`). Dort überschreibt sie das automatisch berechnete Budget und wird als `budget_tokens` innerhalb des Parameters `thinking` gesendet. Modelle mit adaptivem Denken (Opus 4.6 und neuer, Sonnet 4.6, Fable 5, Mythos 5) verwenden anstelle eines Budgets eine Aufwandsstufe und ignorieren diese Variable vollständig. Wenn sie nicht festgelegt ist, wird das Budget aus `LLM_MAX_OUTPUT_TOKENS` × Aufwandsverhältnis abgeleitet:
 
-| `LLM_REASONING_EFFORT` | Budget-Verhältnis | Beispiel (max_tokens = 64000) |
+| `LLM_REASONING_EFFORT` | Budgetverhältnis | Beispiel (max_tokens = 64000) |
 |---|---|---|
-| `low` | 20% | 12.800 Token |
-| `medium` | 50% | 32.000 Token |
-| `high` | 80% | 51.200 Token |
+| `low` | 20 % | 12.800 Token |
+| `medium` | 50 % | 32.000 Token |
+| `high` | 80 % | 51.200 Token |
 
-Das Mindestbudget beträgt 1.024 Token (Anthropics hartes Minimum).
+Das Mindestbudget beträgt 1.024 Token (das harte Minimum von Anthropic).
 
-Für OpenAI und Gemini verwaltet der Provider die Token-Zuweisung intern basierend auf der `reasoning_effort`-Stufe — `LLM_REASONING_BUDGET_TOKENS` hat keine Auswirkung.
+Für OpenAI und Gemini übernimmt der Anbieter die Token-Zuweisung intern auf Grundlage der Stufe `reasoning_effort` — `LLM_REASONING_BUDGET_TOKENS` hat keine Auswirkungen.
 
-## Agent-Ausführung
+---
+
+## Agentenausführung
 
 ### ReAct-Agent
 
-| Variable | Erforderlich | Standardwert | Beschreibung |
+| Variable | Erforderlich | Standard | Beschreibung |
 |---|---|---|---|
-| `REACT_MAX_ITERATIONS` | Nein | `20` | Maximale Anzahl von Tool-Aufrufen pro ReAct-Anfrage. Höhere Werte ermöglichen gründlichere Ergebnisse, sind aber langsamer und kostenintensiver |
-| `REACT_MAX_TURN_TOKENS` | Nein | `0` | Notfall-Schutzschalter: maximale kumulative Anzahl von Token (Prompt + Completion über alle Iterationen) pro einzelner ReAct-Runde. Der Standardwert `0` = unbegrenzt. **Dies dient NICHT zur täglichen Token-Kontrolle** — verwenden Sie dafür das benutzerbezogene `token_quota`. Dies ist ein Sicherheitsmechanismus für Extremfälle, etwa wenn ein Agent in einer Endlosschleife von Tool-Aufrufen feststeckt. Wird dieses Limit erreicht, wird die Aufgabe während der Ausführung abgebrochen. Alle bis dahin verbrauchten Token sind verloren und es wird ein unvollständiges Ergebnis zurückgegeben. Lassen Sie den Wert auf `0`, sofern Sie kein konkretes Problem mit außer Kontrolle geratenen Agents eindämmen müssen |
-| `REACT_TOOL_SELECTION_THRESHOLD` | Nein | `12` | Wenn die Gesamtzahl der registrierten Tools diesen Schwellenwert überschreitet, wählt ein schlanker LLM-Aufruf vor jeder Anfrage die relevanteste Teilmenge aus |
+| `REACT_MAX_ITERATIONS` | Nein | `20` | Maximale Anzahl von Tool-Aufruf-Iterationen pro ReAct-Anfrage. Höhere Werte liefern gründlichere Ergebnisse, sind aber langsamer und kostenintensiver |
+| `REACT_MAX_TURN_TOKENS` | Nein | `0` | Notfall-Schutzschalter: maximale kumulierte Anzahl von Token (Prompt + Completion über alle Iterationen) pro einzelnem ReAct-Durchlauf. Der Standardwert `0` = unbegrenzt. **Dies dient NICHT der täglichen Token-Steuerung** — verwenden Sie dafür das benutzerbezogene `token_quota`. Dies ist ein Sicherheitsventil für Extremsituationen, etwa wenn ein Agent in einer Endlosschleife von Tool-Aufrufen feststeckt. Wird dieses Limit erreicht, wird die Aufgabe während der Ausführung abgebrochen. Alle bis dahin verbrauchten Token sind verloren, und es wird ein unvollständiges Ergebnis zurückgegeben. Belassen Sie den Wert bei `0`, sofern Sie kein konkretes Problem mit einem außer Kontrolle geratenen Agenten eindämmen müssen |
+| `REACT_TOOL_SELECTION_THRESHOLD` | Nein | `12` | Wenn die Gesamtzahl der registrierten Tools diesen Schwellenwert überschreitet, wählt ein leichtgewichtiger LLM-Aufruf vor jeder Anfrage die relevanteste Teilmenge aus |
 | `REACT_TOOL_SELECTION_MAX` | Nein | `6` | Maximale Anzahl der Tools, die nach der intelligenten Auswahl beibehalten werden (nur wirksam, wenn die Tool-Anzahl `REACT_TOOL_SELECTION_THRESHOLD` überschreitet) |
 | `REACT_SELF_REFLECTION_INTERVAL` | Nein | `6` | Fügt alle N Tool-Aufrufe einen Selbstreflexions-Prompt ein, damit der Agent seinen Kurs korrigieren und Schleifen vermeiden kann |
-| `REACT_TOOL_OBS_TRUNCATION` | Nein | `8000` | Maximale Anzahl von Zeichen pro Tool-Beobachtung bei der Erstellung der finalen Antwort. Höhere Werte bewahren mehr strukturierte Daten (JSON, Tabellen), erhöhen aber den Token-Verbrauch |
-| `REACT_TOOL_RESULT_BUDGET` | Nein | `40000` | Kumulatives Token-Budget für alle Tool-Ergebnisse innerhalb einer Sitzung. Wenn die Gesamtzahl der Token in den Tool-Ergebnissen dieses Limit überschreitet, werden neue Ergebnisse mit einem Hinweis gekürzt. Verhindert ein Aufblähen des Kontexts durch große API-Antworten (z. B. 5 Connector-Aufrufe mit jeweils 8K). Auf `0` setzen, um das Limit zu deaktivieren |
-| `REACT_TOOL_RESULT_MIN_TOKENS` | Nein | `400` | Mindestanzahl von Token, die jedes Tool-Ergebnis inline behält, nachdem `REACT_TOOL_RESULT_BUDGET` ausgeschöpft wurde, sodass spätere Ergebnisse gekürzt statt vollständig entfernt werden. Der vollständige Text wird weiterhin im Arbeitsbereich gespeichert |
-| `REACT_TOOL_TIMEOUT` | Nein | `180` | Zeitlimit in Sekunden für einen einzelnen Tool-Aufruf. Verhindert, dass ein Tool ohne eigenes Zeitlimit (etwa ein hängender MCP-Server oder ein blockierter Connector) die Ausführung blockiert. `0` deaktiviert das Limit |
-| `REACT_MAX_INJECT_CHARS` | Nein | `25000` | Maximale Zeichenanzahl einer während der Ausführung eingefügten Nachricht, die das Modell sieht. Die Benutzeroberfläche zeigt weiterhin den vollständigen Text an |
-| `REACT_COMPLETION_CHECK_SKIP_CHARS` | Nein | `800` | Überspringt den LLM-Aufruf zur Überprüfung der Antwortvollständigkeit, wenn die finale Antwort des Agents diese Zeichenanzahl überschreitet. Lange, detaillierte Antworten benötigen keine zusätzliche Verifizierungsrunde nach dem Muster „Habe ich etwas übersehen?“. Einen niedrigeren Wert festlegen, um die Prüfung häufiger zu überspringen; einen sehr hohen Wert festlegen, um die Prüfung immer auszuführen |
-| `REACT_CYCLE_DETECTION_THRESHOLD` | Nein | `2` | Wenn dasselbe Tool mit identischen Argumenten so oft hintereinander aufgerufen wird, wird eine deterministische Warnung eingefügt, die den Agent auffordert, einen anderen Ansatz zu versuchen. Anders als die Selbstreflexion, bei der das Erkennen der Schleife vom LLM abhängt, handelt es sich hierbei um eine hashbasierte Prüfung, die nicht umgangen werden kann. Gilt auch für DAG-Schritte |
-| `REACT_CYCLE_BLOCK_THRESHOLD` | Nein | `3` | Anzahl identischer Aufrufe (dasselbe Tool mit denselben Argumenten), ab der die Schleife nicht mehr nur eine Warnung ausgibt, sondern den Aufruf ablehnt, statt ihn erneut auszuführen |
-| `REACT_ENDPOINT_WARN_THRESHOLD` | Nein | `8` | Anzahl der Aufrufe an denselben URL-Host und -Pfad (Query-String wird ignoriert), bevor der Agent gewarnt wird, dass er einen Endpunkt mit variierenden Parametern erneut abruft |
-| `REACT_ENDPOINT_BLOCK_THRESHOLD` | Nein | `15` | Anzahl der Aufrufe an denselben URL-Host und -Pfad, ab der weitere Aufrufe abgelehnt werden |
-| `REACT_STALL_ROUNDS` | Nein | `3` | Beendet die Ausführung, wenn die Wiederholungssperre in dieser Anzahl aufeinanderfolgender Runden jeden vom Agent ausgeführten Tool-Aufruf abgelehnt hat. Die Antwort listet die ausgeführten Schritte auf und fragt den Benutzer, wie fortgefahren werden soll. Auf `0` setzen, um die Funktion zu deaktivieren |
-| `REACT_MAX_TURN_SECONDS` | Nein | `0` | Zeitlimit in Sekunden für eine Agent-Ausführung, das zwischen den Iterationen geprüft wird. Nach Ablauf endet die Ausführung mit einer Zusammenfassung der ausgeführten Schritte. Ein einzelner Tool-Aufruf wird stattdessen durch `REACT_TOOL_TIMEOUT` begrenzt. `0` = unbegrenzt |
-| `REACT_COMPLETION_CHECK_MIN_TOOLS` | Nein | `3` | Mindestanzahl von Tool-Aufrufen, bevor die Checkliste zur Vollständigkeitsprüfung ausgelöst wird. Einfache Aufgaben (1–2 Tool-Aufrufe) überspringen die Verifizierung, um unnötige Latenz zu vermeiden. Auf `1` setzen, um die Verifizierung immer auszuführen. Gilt auch für DAG-Schritte |
-| `REACT_TURN_PROFILE_ENABLED` | Nein | `true` | Gibt Timing-Logs auf Phasenebene pro Runde aus (`memory_load`, `compact`, `tool_schema_build`, `llm_first_token`, `llm_total`, `tool_exec`). Eine strukturierte Logzeile pro Runde. Auf `false` setzen, um die Profilerstellung vollständig zu deaktivieren (kein zusätzlicher Aufwand) |
-| `REACT_PLAN_TOOL_ENABLED` | Nein | `true` | Registriert das Todo-Tool `update_plan`, damit der Agent während mehrstufiger Aufgaben eine Plan-Checkliste erstellt und pflegt. Wird für DAG-Schritt-Agents und Agents ohne Tools automatisch übersprungen |
-| `REACT_PLAN_REMINDER_INTERVAL` | Nein | `3` | Anzahl der Tool-Runden ohne einen `update_plan`-Aufruf, bevor eine Erinnerung an einen veralteten Plan (einschließlich der vollständigen Checkliste) erneut in die Unterhaltung eingefügt wird, damit der Plan die Kontextkomprimierung übersteht |
-| `REACT_PLAN_REPEAT_THRESHOLD` | Nein | `4` | Anzahl aufeinanderfolgender Runden mit Aufrufen desselben Tools (mit unterschiedlichen Argumenten), bevor eine Erinnerung den Agent auffordert, den Ansatz zu ändern, statt erfolglose Aufrufe zu wiederholen. Exakte doppelte Aufrufe werden separat durch die Zykluserkennung behandelt |
-| `REACT_PLAN_NUDGE_AFTER` | Nein | `5` | Anzahl der Tool-Runden ohne aufgezeichneten Plan, bevor ein einmaliger Hinweis das Festhalten des Plans empfiehlt. Gilt nur, wenn das Plan-Tool aktiviert ist |
-| `REACT_FINISH_SIGNAL` | Nein | `true` | FINAL-first-Antworten im Chat-Pfad: Der Agent beendet seine Tool-Schleife bei einem `finish`-Signal und schreibt die Antwort anschließend als tatsächlich token-gestreamte Runde. Auf `false` setzen, um Inline-Antworten innerhalb der Schleife mit gepufferter Wiedergabe wiederherzustellen |
-| `REACT_MAX_CONTINUATIONS` | Nein | `3` | Maximale Anzahl von Fortsetzungsrunden, wenn die Antwort des Modells durch das Ausgabe-Token-Limit des Providers abgeschnitten wird und als `finish_reason=length` gemeldet wird. Abgeschnittene Segmente werden zu einer nahtlosen Antwort zusammengefügt, sowohl in der Agent-Schleife als auch bei der gestreamten Synthese |
-| `REACT_BACKGROUND_TOOLS_ENABLED` | Nein | `true` | Bietet bei langsamen Tools (Ausführung von sandboxed Python/Shell/Node) eine `run_in_background`-Option an. Der Agent erhält sofort eine Aufgaben-ID und arbeitet weiter; das Ergebnis trifft als `<task_notification>`-Nachricht ein, sobald das Tool abgeschlossen ist |
-| `REACT_BG_WAIT_TIMEOUT` | Nein | `300` | Maximale Wartezeit in Sekunden auf noch laufende Hintergrund-Tools, wenn der Agent seine Antwort abschließen möchte. Aufgaben, die innerhalb dieses Zeitfensters nicht beendet wurden, werden mit einer ausdrücklichen Timeout-Benachrichtigung abgebrochen |
-| `DAG_CHECKPOINT_EVIDENCE_CHARS` | Nein | `4000` | Begrenzt die Evidenz pro Schritt in der Checkpoint-Datei zur Wiederaufnahme nach einem DAG-Absturz (`data/dag_checkpoints/`). Schrittzusammenfassungen werden vollständig gespeichert |
-| `DAG_CHECKPOINT_MAX_AGE_HOURS` | Nein | `24` | DAG-Checkpoints, die älter als dieser Wert sind, werden beim Laden ignoriert, sodass veraltete Überreste nach einem Absturz nicht in einer neuen Ausführung fortgesetzt werden |
-| `LLM_RATE_LIMIT_PER_USER` | Nein | `true` | Verwendet benutzerbezogene Rate-Limit-Buckets statt eines einzigen globalen Buckets für den Prozess. Verhindert, dass ein besonders aktiver Benutzer alle anderen auf demselben Worker blockiert. Das zugrunde liegende Limit ist fest auf 60 Anfragen/Minute und 100K Token/Minute pro Bucket eingestellt — diese Einstellung steuert nur, ob der Bucket gemeinsam genutzt (global) oder aufgeteilt (pro Benutzer) wird. Auf `false` setzen, um zum alten globalen Bucket zurückzukehren (nicht empfohlen) |
+| `REACT_TOOL_OBS_TRUNCATION` | Nein | `8000` | Maximale Zeichenanzahl pro Tool-Beobachtung bei der Erstellung der finalen Antwort. Höhere Werte bewahren mehr strukturierte Daten (JSON, Tabellen), verbrauchen aber mehr Token |
+| `REACT_TOOL_RESULT_BUDGET` | Nein | `40000` | Kumulatives Token-Budget für alle Tool-Ergebnisse in einer einzelnen Sitzung. Wenn die Gesamtzahl der Token in den Tool-Ergebnissen dieses Limit überschreitet, werden neue Ergebnisse mit einem Hinweis gekürzt. Verhindert ein Aufblähen des Kontexts durch große API-Antworten (z. B. 5 Connector-Aufrufe mit jeweils 8K). Auf `0` setzen, um das Limit zu deaktivieren |
+| `REACT_TOOL_RESULT_MIN_TOKENS` | Nein | `400` | Mindestanzahl an Token, die jedes Tool-Ergebnis inline behält, nachdem `REACT_TOOL_RESULT_BUDGET` ausgeschöpft wurde, damit spätere Ergebnisse gekürzt statt vollständig entfernt werden. Der vollständige Text wird weiterhin im Arbeitsbereich gespeichert |
+| `REACT_TOOL_TIMEOUT` | Nein | `180` | Zeitlimit in Sekunden für einen einzelnen Tool-Aufruf. Beendet ein Tool ohne eigenes Zeitlimit (etwa einen hängenden MCP-Server oder einen blockierten Connector), damit es die Ausführung nicht blockiert. `0` deaktiviert das Limit |
+| `REACT_TOOL_RETRIES` | Nein | `1` | Gibt an, wie oft ein schreibgeschützter Tool-Aufruf, der einen Fehler ausgelöst hat, erneut ausgeführt wird (0 bis 5). Ein Tool kann eine eigene Anzahl festlegen. Ein Aufruf, bei dem das Zeitlimit überschritten wurde, ein Aufruf eines nicht schreibgeschützten Tools, ein MCP-Tool (dessen Kennzeichnung als schreibgeschützt auf der eigenen Angabe des Servers beruht) sowie ein Aufruf, dessen Versuche das Zeitlimit bereits ausgeschöpft haben, werden nicht erneut ausgeführt |
+| `REACT_TOOL_ERROR_POLICY` | Nein | `continue` | Legt fest, was ein fehlgeschlagener Tool-Aufruf mit den anderen Aufrufen desselben Schritts macht. `continue`: Sie werden fortgesetzt. `cancel`: Ein fehlgeschlagener, wegen Zeitüberschreitung beendeter oder wegen verweigerter Genehmigung abgelehnter Aufruf bricht noch laufende Aufrufe ab und überspringt noch nicht gestartete Aufrufe. Im Chat hat die Einstellung des Agenten Vorrang; für Plan-Schritte (DAG) wird dieser Wert verwendet |
+| `REACT_READ_ONLY_CONCURRENCY` | Nein | `8` | Maximale Anzahl schreibgeschützter Tool-Aufrufe eines Schritts, die gleichzeitig ausgeführt werden; die übrigen warten auf einen freien Platz |
+| `REACT_MAX_INJECT_CHARS` | Nein | `25000` | Maximale Zeichenanzahl einer während der Ausführung eingefügten Nachricht, die das Modell sieht. Die UI zeigt weiterhin den vollständigen Text an |
+| `REACT_COMPLETION_CHECK_SKIP_CHARS` | Nein | `800` | Überspringt den LLM-Aufruf zur Prüfung der Vollständigkeit nach der Antwort, wenn die finale Antwort des Agenten mehr Zeichen als dieser Wert enthält. Lange, detaillierte Antworten benötigen keine zusätzliche Verifizierungsrunde nach dem Muster „Habe ich etwas übersehen?“. Einen niedrigeren Wert festlegen, um die Prüfung häufiger zu überspringen; einen sehr großen Wert festlegen, um die Prüfung immer auszuführen |
+| `REACT_CYCLE_DETECTION_THRESHOLD` | Nein | `2` | Wenn dasselbe Tool mit identischen Argumenten diese Anzahl von Malen hintereinander aufgerufen wird, wird eine deterministische Warnung eingefügt, die den Agenten auffordert, einen anderen Ansatz zu versuchen. Anders als die Selbstreflexion, die darauf beruht, dass das LLM die Schleife erkennt, handelt es sich hierbei um eine Hash-basierte Prüfung, die nicht umgangen werden kann. Gilt auch für DAG-Schritte |
+| `REACT_CYCLE_BLOCK_THRESHOLD` | Nein | `3` | Anzahl identischer Aufrufe (dasselbe Tool, dieselben Argumente), ab der die Schleife nicht mehr nur eine Warnung ausgibt, sondern den Aufruf ablehnt, statt ihn erneut auszuführen |
+| `REACT_ENDPOINT_WARN_THRESHOLD` | Nein | `8` | Anzahl der Aufrufe desselben URL-Hosts und -Pfads (Abfragezeichenfolge ignoriert), bevor der Agent gewarnt wird, dass er denselben Endpunkt mit variierenden Parametern erneut abruft |
+| `REACT_ENDPOINT_BLOCK_THRESHOLD` | Nein | `15` | Anzahl der Aufrufe desselben URL-Hosts und -Pfads, ab der weitere Aufrufe abgelehnt werden |
+| `REACT_STALL_ROUNDS` | Nein | `3` | Beendet die Ausführung, wenn der Wiederholungsschutz in dieser Anzahl aufeinanderfolgender Runden jeden vom Agenten vorgenommenen Tool-Aufruf abgelehnt hat. Die Antwort listet die ausgeführten Schritte auf und fragt den Benutzer, wie fortgefahren werden soll. Auf `0` setzen, um das Verhalten zu deaktivieren |
+| `REACT_MAX_TURN_SECONDS` | Nein | `0` | Zeitlimit in Sekunden für eine Agentenausführung, das zwischen den Iterationen geprüft wird. Nach Ablauf endet die Ausführung mit einer Zusammenfassung der ausgeführten Schritte. Ein einzelner Tool-Aufruf wird stattdessen durch `REACT_TOOL_TIMEOUT` begrenzt. `0` = unbegrenzt |
+| `REACT_COMPLETION_CHECK_MIN_TOOLS` | Nein | `3` | Mindestanzahl von Tool-Aufrufen, bevor die Checkliste zur Vollständigkeitsprüfung ausgeführt wird. Einfache Aufgaben (1–2 Tool-Aufrufe) überspringen die Prüfung, um unnötige Latenz zu vermeiden. Auf `1` setzen, um die Prüfung immer auszuführen. Gilt auch für DAG-Schritte |
+| `REACT_TURN_PROFILE_ENABLED` | Nein | `true` | Gibt Zeitprotokolle auf Phasenebene pro Durchlauf aus (`memory_load`, `compact`, `tool_schema_build`, `llm_first_token`, `llm_total`, `tool_exec`). Eine strukturierte Protokollzeile pro Durchlauf. Auf `false` setzen, um das Profiling vollständig zu deaktivieren (kein zusätzlicher Aufwand) |
+| `REACT_PLAN_TOOL_ENABLED` | Nein | `true` | Registriert das Todo-Tool `update_plan`, damit der Agent während mehrstufiger Aufgaben eine Plan-Checkliste erstellt und pflegt. Wird für DAG-Schritt-Agenten und Agenten ohne Tools automatisch übersprungen |
+| `REACT_PLAN_REMINDER_INTERVAL` | Nein | `3` | Anzahl der Tool-Runden ohne `update_plan`-Aufruf, bevor eine Erinnerung an einen veralteten Plan (mit vollständiger Checkliste) erneut in die Konversation eingefügt wird, damit der Plan die Kontextkomprimierung übersteht |
+| `REACT_PLAN_REPEAT_THRESHOLD` | Nein | `4` | Anzahl aufeinanderfolgender Runden mit Aufrufen desselben Tools (mit unterschiedlichen Argumenten), bevor eine Erinnerung den Agenten auffordert, den Ansatz zu ändern, statt erfolglose Aufrufe zu wiederholen. Exakte doppelte Aufrufe werden separat von der Zykluserkennung behandelt |
+| `REACT_PLAN_NUDGE_AFTER` | Nein | `5` | Anzahl der Tool-Runden ohne aufgezeichneten Plan, bevor ein einmaliger Hinweis vorschlägt, den Plan festzuhalten. Gilt nur, wenn das Plan-Tool aktiviert ist |
+| `REACT_FINISH_SIGNAL` | Nein | `true` | FINAL-first-Antworten im Chat-Pfad: Der Agent beendet seine Tool-Schleife bei einem `finish`-Signal und schreibt die Antwort anschließend als tatsächlich token-gestreamten Durchlauf. Auf `false` setzen, um zu Inline-Antworten innerhalb der Schleife mit gepufferter Wiedergabe zurückzukehren |
+| `REACT_MAX_CONTINUATIONS` | Nein | `3` | Maximale Anzahl von Fortsetzungsrunden, wenn die Antwort des Modells durch das Ausgabe-Token-Limit des Providers abgeschnitten wird, was als `finish_reason=length` gemeldet wird. Abgeschnittene Segmente werden sowohl in der Agentenschleife als auch bei der gestreamten Synthese zu einer nahtlosen Antwort zusammengefügt |
+| `REACT_BACKGROUND_TOOLS_ENABLED` | Nein | `true` | Bietet für langsame Tools (Sandbox-Ausführung von Python/Shell/Node) die Option `run_in_background` an. Der Agent erhält sofort eine Aufgaben-ID und arbeitet weiter; das Ergebnis wird nach Abschluss des Tools als Nachricht `<task_notification>` übermittelt |
+| `REACT_BG_WAIT_TIMEOUT` | Nein | `300` | Maximale Anzahl von Sekunden, die auf noch laufende Hintergrund-Tools gewartet wird, wenn der Agent seine Antwort abschließen möchte. Aufgaben, die innerhalb dieses Zeitraums nicht beendet wurden, werden mit einer ausdrücklichen Zeitüberschreitungsbenachrichtigung abgebrochen |
+| `DAG_CHECKPOINT_EVIDENCE_CHARS` | Nein | `4000` | Limit für Belege pro Schritt in der Checkpoint-Datei zur Wiederaufnahme nach einem DAG-Absturz (`data/dag_checkpoints/`). Schrittzusammenfassungen werden vollständig gespeichert |
+| `DAG_CHECKPOINT_MAX_AGE_HOURS` | Nein | `24` | DAG-Checkpoints, die älter als diese Anzahl von Stunden sind, werden beim Laden ignoriert, sodass veraltete Überreste abgestürzter Ausführungen niemals in einer neuen Ausführung fortgesetzt werden |
+| `LLM_RATE_LIMIT_PER_USER` | Nein | `true` | Verwendet benutzerbezogene Rate-Limit-Buckets anstelle eines einzigen globalen Buckets für den Prozess. Verhindert, dass ein einzelner stark frequentierter Benutzer alle anderen Benutzer desselben Workers ausbremst. Das zugrunde liegende Limit ist pro Bucket fest auf 60 Anfragen/Minute und 100K Token/Minute eingestellt — diese Einstellung steuert nur, ob der Bucket gemeinsam genutzt (global) oder aufgeteilt (pro Benutzer) wird. Auf `false` setzen, um zum bisherigen globalen Bucket zurückzukehren (nicht empfohlen) |
 
 ### DAG-Planer
 
-| Variable | Erforderlich | Standardwert | Beschreibung |
-|---|---|---|---|
-| `MAX_CONCURRENCY` | Nein | `5` | Maximale Anzahl paralleler Schritte im DAG-Executor |
-| `DAG_MAX_CONCURRENCY` | Nein | `8` | Bibliotheksstandardwert für dasselbe Limit, der nur verwendet wird, wenn `DAGExecutor` ohne expliziten Wert erstellt wird. Die Chat-API übergibt immer `MAX_CONCURRENCY`; daher hat dieser Wert keine Auswirkungen auf das Portal oder die API |
-| `DAG_STEP_MAX_ITERATIONS` | Nein | `15` | Maximale Anzahl von Tool-Call-Iterationen innerhalb jedes DAG-Schritts |
-| `DAG_STEP_TIMEOUT` | Nein | `600` | Zeitlimit für die Schrittausführung in Sekunden. Schritte, die dieses Limit überschreiten, werden als fehlgeschlagen markiert und ihre abhängigen Schritte werden kaskadierend übersprungen |
-| `DAG_MAX_REPLAN_ROUNDS` | Nein | `3` | Gesamtzahl der Planungsrunden, wenn das Ziel nicht erreicht wurde: der erste Plan plus N−1 automatische Neuplanungen. `3` erlaubt daher bis zu 2 Neuplanungen, während bei `1` niemals neu geplant wird. Durch eine Benutzernachricht ausgelöste Neuplanungen (Inject) sind unbegrenzt und werden nicht auf dieses Budget angerechnet |
-| `DAG_REPLAN_STOP_CONFIDENCE` | Nein | `0.8` | Gilt nur, wenn der Agent das Ziel als **unerreichbar** einschätzt (unmögliche Anfrage, fehlende Fähigkeit, nicht verfügbare Ressource): Ab dieser Sicherheit werden keine weiteren Versuche unternommen. Ein fehlendes oder nur teilweise fertiggestelltes Ergebnis wird unabhängig von der Sicherheit immer neu geplant — nur `DAG_MAX_REPLAN_ROUNDS` begrenzt diese Wiederholungen |
-| `DAG_VERIFY_TRUNCATION` | Nein | `2000` | Maximale Anzahl von Zeichen der Schrittausgabe, die zur Qualitätsbewertung an das Step-Verifier-LLM gesendet wird |
-| `DAG_ANALYZER_TRUNCATION` | Nein | `10000` | Maximale Anzahl von Zeichen pro Schrittergebnis bei der Formatierung für den Analyseprozess nach der Ausführung |
-| `DAG_STEP_EVIDENCE_CHARS` | Nein | `16000` | Maximale Anzahl von Zeichen der unbearbeiteten Tool-Ausgabe (Webabrufe, Suchergebnisse, Dateilesevorgänge), die pro Schritt als maßgeblicher „Quellennachweis“ beibehalten werden. Diese Daten werden zusammen mit der eigenen Zusammenfassung des Schritts an den Analyzer und die abschließende Synthese übergeben, sodass die faktischen Aussagen der Antwort (Summen, Aufzählungen, Schweregrade) anhand der Quelle überprüft werden können, anstatt einer Zusammenfassung zu vertrauen, in der Elemente möglicherweise unbemerkt ausgelassen oder falsch gekennzeichnet wurden. Auf `0` setzen, um die Erfassung von Nachweisen zu deaktivieren |
-| `DAG_REPLAN_RECENT_TRUNCATION` | Nein | `500` | Maximale Anzahl von Zeichen pro Schrittergebnis aus der aktuellsten Runde beim Erstellen des Kontexts für die Neuplanung |
-| `DAG_REPLAN_OLDER_TRUNCATION` | Nein | `200` | Maximale Anzahl von Zeichen pro Schrittergebnis aus älteren Runden beim Erstellen des Kontexts für die Neuplanung. Ältere Runden werden zur Einsparung von Kontext stärker gekürzt |
-| `DAG_TOOL_CACHE` | Nein | `true` | Identische Tool-Aufrufe innerhalb einer einzelnen DAG-Ausführung zwischenspeichern. Nur ausdrücklich als `cacheable` markierte Tools (schreibgeschützte Tools wie Suche oder Wissensabruf) werden zwischengespeichert. Auf `false` setzen, um das Caching vollständig zu deaktivieren |
-| `DAG_STEP_VERIFICATION` | Nein | `false` | Allgemeine LLM-basierte Qualitätsprüfung nach jedem DAG-Schritt. Bei einem Fehlschlag wird der Schritt einmal mit Feedback wiederholt. **Standardmäßig deaktiviert** — fügt jedem Schritt Latenz hinzu und ist selten erforderlich, da die meisten Schrittausgaben ohne erneute Prüfung akzeptabel sind. Nur verwenden, wenn häufig Ergebnisse von geringer Qualität beobachtet werden |
-| `DAG_CITATION_VERIFICATION` | Nein | `true` | Prüfung der Zitiergenauigkeit für Schritte in Fachdomänen. **Voraussetzung**: Die Anfrage muss zunächst vom LLM-Domänenklassifizierer als Fachdomäne eingestuft werden (siehe `ESCALATION_DOMAINS`). Wenn die Domäne erkannt wird und dieses Flag auf `true` gesetzt ist, wird jeder abgeschlossene Schritt auf juristische, medizinische und finanzielle Zitate geprüft und deren Genauigkeit verifiziert. Dadurch werden halluzinierte Artikelnummern, erfundene Fallreferenzen und fehlerhafte regulatorische Zitate erkannt. Wenn die Domänenklassifizierung `null` zurückgibt (allgemeine Anfrage), wird die Zitatprüfung unabhängig von dieser Einstellung nicht ausgeführt |
-| `DAG_CITATION_VERIFY_TRUNCATION` | Nein | `6000` | Maximale Anzahl von Zeichen des Schrittergebnisses, die an den Prompt zur Zitatverifizierung gesendet wird |
-| `DAG_STRUCTURED_CONTEXT_MULTIPLIER` | Nein | `3.0` | Multiplikator, der auf das Kürzungslimit angewendet wird, wenn ein an spätere Schritte übergebenes Schrittergebnis Zitate, Tabellen oder Codeblöcke enthält |
-| `DAG_PLANNER_DESC_LENGTH` | Nein | `120` | Anzahl der Zeichen jeder Toolbeschreibung, die dem Planer angezeigt wird |
-| `DAG_ROUTER_QUERY_TRUNCATION` | Nein | `2000` | Anzahl der Zeichen der Benutzeranfrage, die an den Auto-Modus-Klassifizierer gesendet werden, der zwischen ReAct und DAG auswählt |
-
-### Domain-Klassifizierung
-
-Steuert die unabhängige LLM-basierte Domain-Erkennungsschicht, die **vor** der ReAct- und DAG-Ausführung ausgeführt wird. Wenn eine Abfrage als spezialisierte Domain klassifiziert wird, aktiviert das System Domain-bewusste Funktionen: Modellsteigerung auf Reasoning-Modell, Domain-spezifische SOP-Anweisungen und Zitierverifikation (nur DAG).
-
 | Variable | Erforderlich | Standard | Beschreibung |
 |---|---|---|---|
-| `ESCALATION_DOMAINS` | Nein | `legal,medical,financial,tax,compliance,patent` | Kommagetrennte Liste spezialisierter Domains. Ein schnelles LLM klassifiziert jede Abfrage gegen diese Liste. Bei Übereinstimmung führt das System folgende Schritte durch: (1) Upgrade auf das Reasoning-Modell für höhere Genauigkeit, (2) Injektion von Domain-spezifischen SOP-Anweisungen (z. B. Zitate vor dem Schreiben per Suche verifizieren), (3) Aktivierung der Zitierverifikation für DAG-Schritte. Fügen Sie nach Bedarf benutzerdefinierte Domains hinzu (z. B. `legal,education,construction`) |
+| `MAX_CONCURRENCY` | Nein | `5` | Max. Anzahl paralleler Schritte im DAG-Executor |
+| `DAG_MAX_CONCURRENCY` | Nein | `8` | Bibliotheksstandard für dasselbe Limit, der nur verwendet wird, wenn `DAGExecutor` ohne expliziten Wert erstellt wird. Die Chat-API übergibt immer `MAX_CONCURRENCY`, daher hat dies keine Auswirkungen auf das Portal oder die API |
+| `DAG_STEP_MAX_ITERATIONS` | Nein | `15` | Maximale Anzahl von Tool-Aufrufen innerhalb jedes DAG-Schritts |
+| `DAG_STEP_TIMEOUT` | Nein | `600` | Zeitüberschreitung für die Schrittausführung in Sekunden. Schritte, die diesen Wert überschreiten, werden als fehlgeschlagen markiert und ihre abhängigen Schritte werden kaskadierend übersprungen |
+| `DAG_MAX_REPLAN_ROUNDS` | Nein | `3` | Gesamtzahl der Planungsrunden, wenn das Ziel nicht erreicht wurde: der erste Plan plus N−1 autonome Neuplanungen. `3` erlaubt also bis zu 2 Neuplanungen, während `1` niemals neu plant. Durch eine Benutzernachricht (Inject) ausgelöste Neuplanungen sind unbegrenzt und werden nicht auf dieses Budget angerechnet |
+| `DAG_REPLAN_STOP_CONFIDENCE` | Nein | `0.8` | Gilt nur, wenn der Agent das Ziel als **unerreichbar** beurteilt (unmögliche Anfrage, fehlende Fähigkeit, nicht verfügbare Ressource): Ab dieser Sicherheit werden keine weiteren Versuche unternommen. Ein fehlendes oder nur teilweise abgeschlossenes Ergebnis wird unabhängig von der Sicherheit immer neu geplant — nur `DAG_MAX_REPLAN_ROUNDS` begrenzt diese Wiederholungen |
+| `DAG_VERIFY_TRUNCATION` | Nein | `2000` | Maximale Anzahl von Zeichen der Schrittausgabe, die zur Qualitätsbewertung an das Schrittprüfungs-LLM gesendet werden |
+| `DAG_ANALYZER_TRUNCATION` | Nein | `10000` | Maximale Anzahl von Zeichen pro Schrittergebnis bei der Formatierung für den Analyseprozess nach der Ausführung |
+| `DAG_STEP_EVIDENCE_CHARS` | Nein | `16000` | Maximale Anzahl der Zeichen roher Tool-Ausgabe (Webabrufe, Suchergebnisse, Dateilesevorgänge), die pro Schritt als maßgebliche „Quellennachweise“ beibehalten werden. Diese werden zusammen mit der eigenen Zusammenfassung des Schritts an den Analyzer und die abschließende Synthese übergeben, damit die faktischen Aussagen der Antwort (Summen, Aufzählungen, Schweregrade) anhand der Quelle überprüft werden können, anstatt einer Zusammenfassung zu vertrauen, in der Elemente möglicherweise unbemerkt ausgelassen oder falsch gekennzeichnet wurden. Auf `0` setzen, um die Erfassung von Nachweisen zu deaktivieren |
+| `DAG_REPLAN_RECENT_TRUNCATION` | Nein | `500` | Maximale Anzahl der Zeichen pro Schrittergebnis aus der aktuellsten Runde beim Erstellen des Kontexts für die Neuplanung |
+| `DAG_REPLAN_OLDER_TRUNCATION` | Nein | `200` | Maximale Anzahl der Zeichen pro Schrittergebnis aus älteren Runden beim Erstellen des Kontexts für die Neuplanung. Ältere Runden werden zur Einsparung von Kontext stärker gekürzt |
+| `DAG_TOOL_CACHE` | Nein | `true` | Identische Tool-Aufrufe innerhalb einer einzelnen DAG-Ausführung zwischenspeichern. Nur ausdrücklich als `cacheable` gekennzeichnete Tools (schreibgeschützte Tools wie Suche und Wissensabruf) werden zwischengespeichert. Auf `false` setzen, um das Caching vollständig zu deaktivieren |
+| `DAG_STEP_VERIFICATION` | Nein | `false` | Allgemeine LLM-basierte Qualitätsprüfung nach jedem DAG-Schritt. Bei einem Fehlschlag wird der Schritt einmal mit Feedback wiederholt. **Standardmäßig deaktiviert** — fügt jedem Schritt Latenz hinzu und ist selten erforderlich, da die meisten Schrittausgaben ohne erneute Prüfung akzeptabel sind. Nur verwenden, wenn häufig minderwertige Schrittergebnisse beobachtet werden |
+| `DAG_CITATION_VERIFICATION` | Nein | `true` | Prüfung der Zitiergenauigkeit für Schritte in Fachdomänen. **Voraussetzung**: Die Anfrage muss zunächst vom LLM-Domänenklassifizierer als Fachdomäne eingestuft werden (siehe `ESCALATION_DOMAINS`). Wenn die Domäne erkannt wird und dieses Flag auf `true` gesetzt ist, wird jeder abgeschlossene Schritt auf juristische, medizinische oder finanzielle Zitate geprüft und deren Genauigkeit verifiziert. Dadurch werden halluzinierte Artikelnummern, erfundene Fallreferenzen und falsche regulatorische Zitate erkannt. Gibt die Domänenklassifizierung `null` zurück (allgemeine Anfrage), wird die Zitatverifizierung unabhängig von dieser Einstellung nicht ausgeführt |
+| `DAG_CITATION_VERIFY_TRUNCATION` | Nein | `6000` | Maximale Anzahl der Zeichen des Schrittergebnisses, die an den Prompt zur Zitatverifizierung gesendet werden |
+| `DAG_STRUCTURED_CONTEXT_MULTIPLIER` | Nein | `3.0` | Multiplikator, der auf das Kürzungslimit angewendet wird, wenn ein an spätere Schritte übergebenes Schrittergebnis Zitate, Tabellen oder Codeblöcke enthält |
+| `DAG_PLANNER_DESC_LENGTH` | Nein | `120` | Anzahl der Zeichen jeder dem Planer angezeigten Toolbeschreibung |
+| `DAG_ROUTER_QUERY_TRUNCATION` | Nein | `2000` | Anzahl der Zeichen der Benutzeranfrage, die an den Auto-Modus-Klassifizierer gesendet werden, der zwischen ReAct und DAG auswählt |
 
-### Kontextschutz
+### Domänenklassifizierung
+
+Steuert die unabhängige LLM-basierte Domänenerkennung, die **vor** der Ausführung von ReAct und DAG ausgeführt wird. Wenn eine Abfrage als einer Fachdomaine zugehörig klassifiziert wird, aktiviert das System domänenspezifische Funktionen: die Eskalation auf ein Reasoning-Modell, domänenspezifische SOP-Anweisungen und die Überprüfung von Quellenangaben (nur DAG).
+
+| Variable | Erforderlich | Standardwert | Beschreibung |
+|---|---|---|---|
+| `ESCALATION_DOMAINS` | Nein | `legal,medical,financial,tax,compliance,patent` | Durch Kommas getrennte Liste von Fachdomaine. Ein schnelles LLM klassifiziert jede Abfrage anhand dieser Liste. Bei einer Übereinstimmung führt das System folgende Aktionen aus: (1) Es wechselt für höhere Genauigkeit zum Reasoning-Modell, (2) es fügt domänenspezifische SOP-Anweisungen ein, z. B. die Überprüfung von Quellenangaben per Suche vor dem Schreiben, (3) es aktiviert die Überprüfung von Quellenangaben für DAG-Schritte. Füge bei Bedarf benutzerdefinierte Domänen hinzu, z. B. `legal,education,construction`. |
+
+### Kontextüberwachung
 
 Steuert die automatische Verwaltung des Kontextfensters, die verhindert, dass Unterhaltungen das Limit des Modells überschreiten.
 
 | Variable | Erforderlich | Standardwert | Beschreibung |
 |---|---|---|---|
-| `CONTEXT_GUARD_DEFAULT_BUDGET` | Nein | `32000` | Standardmäßiges token-Budget für die Verwaltung des Kontextfensters. Wenn die Unterhaltung diesen Wert überschreitet, werden ältere Nachrichten komprimiert. Außerdem das pro Anfrage angenommene Eingabebudget für ein Zusammenfassungsmodell, das außerhalb des Chat-Pfads keine Kontextgröße angibt |
-| `CONTEXT_GUARD_MAX_MSG_CHARS` | Nein | `50000` | Harte Zeichenbegrenzung für einzelne Nachrichten. Nachrichten, die diesen Wert überschreiten, werden vorsorglich gekürzt |
-| `CONTEXT_GUARD_KEEP_RECENT` | Nein | `4` | Anzahl der neuesten Nachrichten, die beim Komprimieren des Unterhaltungsverlaufs beibehalten werden |
-| `CONTEXT_GUARD_MAX_COMPACT_CHUNKS` | Nein | `8` | Maximale Anzahl von Zusammenfassungsanfragen für eine Komprimierung. Ein Verlauf, der größer als das Fenster des schnellen Modells ist, wird in aufeinanderfolgenden Teilen zusammengefasst. Bei mehr Teilen werden der erste Teil und die neuesten Teile beibehalten und der mittlere Teil verworfen |
+| `CONTEXT_GUARD_DEFAULT_BUDGET` | Nein | `32000` | Standardmäßiges Token-Budget für die Verwaltung des Kontextfensters. Wenn die Unterhaltung dieses Budget überschreitet, werden ältere Nachrichten komprimiert. Außerdem das pro Anfrage angenommene Eingabebudget für ein zusammenfassendes Modell, das außerhalb des Chat-Pfads keine Kontextgröße angibt |
+| `CONTEXT_GUARD_MAX_MSG_CHARS` | Nein | `50000` | Harte Zeichenbegrenzung für einzelne Nachrichten. Nachrichten, die diese Grenze überschreiten, werden als Sicherheitsmaßnahme gekürzt |
+| `CONTEXT_GUARD_KEEP_RECENT` | Nein | `4` | Anzahl der aktuellsten Nachrichten, die beim Komprimieren des Unterhaltungsverlaufs beibehalten werden |
+| `CONTEXT_GUARD_MAX_COMPACT_CHUNKS` | Nein | `8` | Maximale Anzahl von Zusammenfassungsanfragen für eine Komprimierung. Ein Verlauf, der größer als das Fenster des schnellen Modells ist, wird in aufeinanderfolgenden Teilen zusammengefasst. Bei mehr Teilen werden der erste Teil und die aktuellsten Teile beibehalten und der mittlere Teil verworfen |
 
-### Content Guardrails
+### Inhalts-Guardrails
 
-Kommagetrennte Namen von Guardrails, die den *Inhalt* von Ein- oder Ausgabe überprüfen. Unabhängig vom Tool-Berechtigungsgate (`core/hooks/*`) und der Sicherheitsschicht (`core/security/*`). Siehe [Content Guardrails](/configuration/guardrails) für das vollständige Bild.
+Durch Kommas getrennte Namen von Guardrails, die den *Inhalt* der Eingabe oder Ausgabe prüfen. Unabhängig vom Gate für Tool-Berechtigungen (`core/hooks/*`) und der Sicherheitsebene (`core/security/*`). Eine vollständige Übersicht finden Sie unter [Content Guardrails](/configuration/guardrails).
 
-| Variable | Erforderlich | Standard | Beschreibung |
+| Variable | Erforderlich | Standardwert | Beschreibung |
 |---|---|---|---|
-| `FIM_GUARDRAILS_INPUT` | Nein | `jailbreak` | Aktive Input-Guardrails. Der Standard-`jailbreak`-Regex-Detektor bricht den Turn ab, bevor LLM-Token ausgegeben werden, wenn bekannte Prompt-Override-Phrasen erkannt werden. Auf leer setzen zum Deaktivieren. Unbekannte Namen werden protokolliert und übersprungen |
-| `FIM_GUARDRAILS_OUTPUT` | Nein | (leer) | Aktive Output-Guardrails. Derzeit enthalten: `max_length` (begrenzt die Zeichenanzahl der Antwort). Wird ausgeführt, nachdem der Agent seine endgültige Antwort produziert hat |
-| `FIM_GUARDRAIL_MAX_OUTPUT_CHARS` | Nein | `50000` | Zeichenlimit, das vom `max_length`-Output-Guardrail verwendet wird. Nur wirksam, wenn `max_length` in `FIM_GUARDRAILS_OUTPUT` aufgelistet ist |
+| `FIM_GUARDRAILS_INPUT` | Nein | `jailbreak` | Aktive Eingabe-Guardrails. Der standardmäßig aktivierte `jailbreak`-Regex-Detektor bricht den Durchlauf ab, bevor LLM-Tokens verbraucht werden, wenn bekannte Formulierungen zur Überschreibung von Prompts erkannt werden. Zum Deaktivieren auf einen leeren Wert setzen. Unbekannte Namen werden protokolliert und übersprungen |
+| `FIM_GUARDRAILS_OUTPUT` | Nein | (leer) | Aktive Ausgabe-Guardrails. Derzeit verfügbar: `max_length` (begrenzt die Zeichenanzahl der Antwort). Wird ausgeführt, nachdem der Agent seine endgültige Antwort erzeugt hat |
+| `FIM_GUARDRAIL_MAX_OUTPUT_CHARS` | Nein | `50000` | Zeichenbegrenzung, die vom Ausgabe-Guardrail `max_length` verwendet wird. Wirksam nur, wenn `max_length` in `FIM_GUARDRAILS_OUTPUT` aufgeführt ist |
 
 ### Agent-Arbeitsbereich
 
-| Variable | Erforderlich | Standard | Beschreibung |
+| Variable | Erforderlich | Standardwert | Beschreibung |
 |---|---|---|---|
-| `WORKSPACE_OFFLOAD_THRESHOLD` | Nein | `8000` | Wenn eine Werkzeugausgabe diese Anzahl von Zeichen überschreitet, wird sie in einer Arbeitsbereichsdatei gespeichert und eine gekürzte Vorschau wird in den Gesprächskontext eingefügt |
-| `WORKSPACE_PREVIEW_CHARS` | Nein | `2000` | Anzahl der Vorschauzeichen, die in gekürzten Arbeitsbereichsreferenzen enthalten sein sollen |
-| `WORKSPACE_CLEANUP_MAX_HOURS` | Nein | `72` | Arbeitsbereichsdateien, die älter als diese Anzahl von Stunden sind, sind für die automatische Bereinigung berechtigt |
+| `WORKSPACE_OFFLOAD_THRESHOLD` | Nein | `8000` | Wenn die Ausgabe eines Tools diese Zeichenanzahl überschreitet, wird sie in einer Workspace-Datei gespeichert und eine gekürzte Vorschau in den Konversationskontext eingefügt |
+| `WORKSPACE_PREVIEW_CHARS` | Nein | `2000` | Anzahl der Vorschauzeichen, die in gekürzten Workspace-Referenzen enthalten sein sollen |
+| `WORKSPACE_OFFLOAD_MAX_CHARS` | Nein | `10000000` | Maximale Anzahl der Zeichen eines Tool-Ergebnisses, die in einer Workspace-Datei gespeichert werden; ein längeres Ergebnis wird bis zu dieser Länge gespeichert und am Ende mit einem Hinweis versehen. `0` = keine Begrenzung |
+| `WORKSPACE_CLEANUP_MAX_HOURS` | Nein | `72` | Workspace-Dateien, die älter als diese Anzahl von Stunden sind, können automatisch bereinigt werden |
 
 ### System
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| ~~`SYSTEM_PROMPT_RESERVE`~~ | — | — | **Entfernt.** Subtrahierte zuvor einen festen 4K-Reserve vom Kontext-Budget für Systemprompts. Dies führte zu Doppelzählungen, da ContextGuard die Systemprompt bereits bei der Schätzung der Token der Nachrichtenliste berücksichtigt. Die Budget-Formel lautet jetzt `(context_size - max_output_tokens) × 0.92` (die Marge absorbiert Token-Schätzungsfehler), und die tatsächliche Größe der Systemprompt wird dynamisch berücksichtigt |
+| ~~`SYSTEM_PROMPT_RESERVE`~~ | — | — | **Entfernt.** Zuvor wurde ein fester Reservewert von 4K vom Kontextbudget für System-Prompts abgezogen. Dies führte zu einer Doppelzählung, da ContextGuard den System-Prompt bei der Schätzung der Token-Anzahl der Nachrichtenliste bereits einbezieht. Die Budgetformel lautet nun `(context_size - max_output_tokens) × 0.92` (der Spielraum gleicht Fehler bei der Token-Schätzung aus), und die tatsächliche Größe des System-Prompts wird dynamisch berücksichtigt |
 
-## Web-Tools (optional)
+---
 
-| Variable | Erforderlich | Standardwert | Beschreibung |
+## Webtools (optional)
+
+| Variable | Erforderlich | Standard | Beschreibung |
 |---|---|---|---|
-| `JINA_API_KEY` | Nein | — | Jina API-Schlüssel. Aktiviert das **Standard**-Such-Backend und dient als gemeinsamer Fallback für **Abruf, Einbettung und Reranking**, wenn kein dienstspezifischer Schlüssel festgelegt ist. Ihren Schlüssel erhalten Sie unter [jina.ai](https://jina.ai/) |
-| `TAVILY_API_KEY` | Nein | — | Tavily Search API-Schlüssel. Erforderlich, wenn `WEB_SEARCH_PROVIDER=tavily` gesetzt ist; wird auch von der automatischen Erkennung verwendet, wenn der Provider nicht festgelegt ist |
-| `BRAVE_API_KEY` | Nein | — | Brave Search API-Schlüssel. Erforderlich, wenn `WEB_SEARCH_PROVIDER=brave` gesetzt ist; wird auch von der automatischen Erkennung verwendet, wenn der Provider nicht festgelegt ist |
-| `EXA_API_KEY` | Nein | — | Exa Search API-Schlüssel. Erforderlich, wenn `WEB_SEARCH_PROVIDER=exa` gesetzt ist; wird auch von der automatischen Erkennung verwendet, wenn der Provider nicht festgelegt ist. Siehe [Exa](/integrations/exa). Ihren Schlüssel erhalten Sie unter [exa.ai](https://exa.ai/) |
-| `WEB_SEARCH_PROVIDER` | Nein | `jina` | Auswahl des Suchproviders: `jina` (Standard) / `tavily` / `brave` / `exa`. Legen Sie diesen Wert bei Verwendung eines nicht standardmäßigen Providers möglichst explizit fest |
-| `WEB_FETCH_PROVIDER` | Nein | `jina` (wenn ein Schlüssel festgelegt ist, andernfalls `httpx`) | Provider für den Abruf: `jina` (verwendet die Jina Reader API) / `httpx` (direkte HTTP-Anfrage, kein API-Schlüssel erforderlich) |
+| `JINA_API_KEY` | Nein | — | Jina API-Schlüssel. Aktiviert das **standardmäßige** Such-Backend und dient als gemeinsamer Fallback für **Abruf, Einbettung und Reranking**, wenn kein dienstspezifischer Schlüssel festgelegt ist. Holen Sie sich Ihren Schlüssel unter [jina.ai](https://jina.ai/) |
+| `TAVILY_API_KEY` | Nein | — | Tavily Search API-Schlüssel. Erforderlich, wenn `WEB_SEARCH_PROVIDER=tavily` festgelegt ist; wird auch von der automatischen Erkennung verwendet, wenn der Anbieter nicht festgelegt ist |
+| `BRAVE_API_KEY` | Nein | — | Brave Search API-Schlüssel. Erforderlich, wenn `WEB_SEARCH_PROVIDER=brave` festgelegt ist; wird auch von der automatischen Erkennung verwendet, wenn der Anbieter nicht festgelegt ist |
+| `EXA_API_KEY` | Nein | — | Exa Search API-Schlüssel. Erforderlich, wenn `WEB_SEARCH_PROVIDER=exa` festgelegt ist; wird auch von der automatischen Erkennung verwendet, wenn der Anbieter nicht festgelegt ist. Siehe [Exa](/integrations/exa). Holen Sie sich Ihren Schlüssel unter [exa.ai](https://exa.ai/) |
+| `WEB_SEARCH_PROVIDER` | Nein | `jina` | Auswahl des Suchanbieters: `jina` (Standard) / `tavily` / `brave` / `exa`. Legen Sie diesen Wert bei Verwendung eines nicht standardmäßigen Anbieters vorzugsweise explizit fest |
+| `WEB_FETCH_PROVIDER` | Nein | `jina` (wenn ein Schlüssel festgelegt ist, andernfalls `httpx`) | Anbieter für den Abruf: `jina` (verwendet die Jina Reader API) / `httpx` (direkte HTTP-Anfrage, kein API-Schlüssel erforderlich) |
 | `EXA_SEARCH_TYPE` | Nein | `auto` | Exa-Suchtyp: `auto`, `neural`, `fast`, `deep-lite`, `deep`, `deep-reasoning`, `instant` |
-| `EXA_CATEGORY` | Nein | — | Beschränkt Exa-Ergebnisse auf eine Kategorie (`company`, `research paper`, `news`, `personal site`, `financial report`, `people`) |
+| `EXA_CATEGORY` | Nein | — | Beschränkt die Exa-Ergebnisse auf eine Kategorie (`company`, `research paper`, `news`, `personal site`, `financial report`, `people`) |
 | `EXA_INCLUDE_DOMAINS` / `EXA_EXCLUDE_DOMAINS` | Nein | — | Durch Kommas getrennte Positiv- bzw. Negativliste von Domains für Exa |
-| `EXA_START_PUBLISHED_DATE` / `EXA_END_PUBLISHED_DATE` | Nein | — | ISO-8601-Grenzen für das Veröffentlichungsdatum von Exa-Ergebnissen |
+| `EXA_START_PUBLISHED_DATE` / `EXA_END_PUBLISHED_DATE` | Nein | — | ISO-8601-Grenzwerte für das Veröffentlichungsdatum der Exa-Ergebnisse |
 | `EXA_MAX_AGE_HOURS` | Nein | — | Gibt nur Seiten zurück, die Exa innerhalb der letzten N Stunden indexiert hat |
-| `EXA_INCLUDE_HIGHLIGHTS` | Nein | `true` | Fordert Hervorhebungsausschnitte von Exa an |
-| `EXA_TEXT_MAX_CHARS` | Nein | `800` | Begrenzung der pro Exa-Ergebnis zurückgegebenen Textzeichen |
+| `EXA_INCLUDE_HIGHLIGHTS` | Nein | `true` | Fordert hervorgehobene Textausschnitte von Exa an |
+| `EXA_TEXT_MAX_CHARS` | Nein | `800` | Begrenzt die pro Exa-Ergebnis zurückgegebene Textmenge |
 | `EXA_SUMMARY_QUERY` | Nein | — | Benutzerdefinierte Zusammenfassungsaufforderung, die auf jedes Exa-Ergebnis angewendet wird |
 
-> **Tipp zum Schnellstart**: Wenn Sie nur `JINA_API_KEY` festlegen, werden der standardmäßige Websuch-Stack sowie Webabruf, Einbettung und Reranking aktiviert – ein Schlüssel für vier Dienste. Wechseln Sie die Suche mit `WEB_SEARCH_PROVIDER` und dem passenden API-Schlüssel zu Tavily, Brave oder Exa.
+> **Tipp für den schnellen Einstieg**: Wenn Sie nur `JINA_API_KEY` festlegen, wird der standardmäßige Websuch-Stack sowie Webabruf, Einbettung und Reranking aktiviert — ein Schlüssel für vier Dienste. Wechseln Sie mit `WEB_SEARCH_PROVIDER` und dem passenden API-Schlüssel zu Tavily, Brave oder Exa.
 
 ---
 
 ## RAG & Wissensdatenbank (Empfohlen)
 
-### Embedding
+### Einbettung
 
-Embedding konvertiert Text in Vektoren für die Wissensdatenbank-Suche. FIM One verwendet den Standard-**OpenAI-kompatiblen `/v1/embeddings`-Endpunkt**, daher funktioniert er mit jedem Anbieter, der diese Schnittstelle bereitstellt — nicht nur Jina.
+Bei der Einbettung wird Text in Vektoren für die Suche in der Wissensdatenbank umgewandelt. FIM One verwendet den standardmäßigen **OpenAI-kompatiblen Endpunkt `/v1/embeddings`**, sodass es mit jedem Anbieter funktioniert, der diese Schnittstelle bereitstellt — nicht nur mit Jina.
 
 | Variable | Erforderlich | Standard | Beschreibung |
 |---|---|---|---|
-| `EMBEDDING_API_KEY` | Nein | *(fällt auf `JINA_API_KEY` zurück)* | API-Schlüssel für den Embedding-Anbieter |
-| `EMBEDDING_BASE_URL` | Nein | `https://api.jina.ai/v1` | Basis-URL für den Embedding-Anbieter |
+| `EMBEDDING_API_KEY` | Nein | *(fällt auf `JINA_API_KEY` zurück)* | API-Schlüssel für den Einbettungsanbieter |
+| `EMBEDDING_BASE_URL` | Nein | `https://api.jina.ai/v1` | Basis-URL für den Einbettungsanbieter |
 | `EMBEDDING_MODEL` | Nein | `jina-embeddings-v3` | Modellbezeichner |
 | `EMBEDDING_DIMENSION` | Nein | `1024` | Vektordimension |
 
-**Anbieterbeispiele** — setzen Sie einfach die drei Variablen, um zu wechseln:
+**Beispiele für Anbieter** — lege einfach die drei Variablen fest, um zu wechseln:
 
 | Anbieter | `EMBEDDING_BASE_URL` | `EMBEDDING_MODEL` | `EMBEDDING_DIMENSION` |
 |---|---|---|---|
@@ -307,35 +317,35 @@ Embedding konvertiert Text in Vektoren für die Wissensdatenbank-Suche. FIM One 
 | **Ollama** *(lokal)* | `http://localhost:11434/v1` | `nomic-embed-text` | `768` |
 
 <Warning>
-**Das Ändern des Embedding-Modells oder der Dimension macht alle vorhandenen Wissensdatenbank-Vektoren ungültig.** Alte Vektoren wurden in einem anderen Embedding-Raum berechnet — die Abrufgenauigkeit wird sich unmerklich verschlechtern. Sie müssen **alle Wissensdatenbank-Indizes neu erstellen**, nachdem Sie gewechselt haben.
+**Das Ändern des Einbettungsmodells oder der Dimension macht alle vorhandenen Vektoren der Wissensdatenbank ungültig.** Alte Vektoren wurden in einem anderen Einbettungsraum berechnet — die Abrufgenauigkeit verschlechtert sich unbemerkt. Du musst **alle Indizes der Wissensdatenbank neu erstellen**, nachdem du gewechselt hast.
 </Warning>
 
 ### Abruf
 
 | Variable | Erforderlich | Standard | Beschreibung |
 |---|---|---|---|
-| `RETRIEVAL_MODE` | Nein | `grounding` | `grounding` (vollständige Pipeline mit Zitaten und Konfidenzscoring) oder `simple` (grundlegende RAG) |
+| `RETRIEVAL_MODE` | Nein | `grounding` | `grounding` (vollständige Pipeline mit Quellenangaben und Konfidenzbewertung) oder `simple` (grundlegendes RAG) |
 
 ### Reranker
 
-Reranker bewertet abgerufene Dokumente neu, um die Relevanz zu verbessern. Es werden drei Anbieter unterstützt — wählen Sie einen über `RERANKER_PROVIDER` aus oder lassen Sie das System anhand der verfügbaren API-Schlüssel automatisch einen Anbieter erkennen.
+Der Reranker bewertet abgerufene Dokumente erneut, um die Relevanz zu verbessern. Es werden drei Anbieter unterstützt — wählen Sie einen über `RERANKER_PROVIDER` aus oder lassen Sie das System anhand der verfügbaren API-Schlüssel automatisch einen Anbieter erkennen.
 
-| Variable | Erforderlich | Standard | Beschreibung |
+| Variable | Erforderlich | Standardwert | Beschreibung |
 |---|---|---|---|
 | `RERANKER_PROVIDER` | Nein | *(automatische Erkennung)* | `jina` / `cohere` / `openai`. Wenn nicht gesetzt: Verwendet Cohere, wenn `COHERE_API_KEY` gesetzt ist, andernfalls Jina |
-| `RERANKER_MODEL` | Nein | `jina-reranker-v2-base-multilingual` | Modellkennung (gilt für die Anbieter Jina und OpenAI). Bei `RERANKER_PROVIDER=openai` lautet der Standardwert `text-embedding-3-small` |
-| `COHERE_API_KEY` | Nein | — | Cohere API-Schlüssel (wählt automatisch den Cohere-Reranker aus, wenn dieser gesetzt und `RERANKER_PROVIDER` nicht gesetzt ist) |
-| `COHERE_RERANKER_MODEL` | Nein | `rerank-multilingual-v3.0` | Reranker-Modell speziell für Cohere |
+| `RERANKER_MODEL` | Nein | `jina-reranker-v2-base-multilingual` | Modellbezeichner (gilt für die Anbieter Jina und OpenAI). Bei `RERANKER_PROVIDER=openai` lautet der Standardwert `text-embedding-3-small` |
+| `COHERE_API_KEY` | Nein | — | Cohere-API-Schlüssel (wählt automatisch den Cohere-Reranker aus, wenn der Schlüssel gesetzt und `RERANKER_PROVIDER` nicht festgelegt ist) |
+| `COHERE_RERANKER_MODEL` | Nein | `rerank-multilingual-v3.0` | Anbieterspezifisches Reranker-Modell von Cohere |
 
-> **Jina** verwendet `JINA_API_KEY` (aus den obigen Web Tools). **OpenAI** verwendet erneut `LLM_API_KEY` / `LLM_BASE_URL` — es ist kein zusätzlicher Schlüssel erforderlich (`OPENAI_API_KEY` hat Vorrang vor `LLM_API_KEY` für den Reranker, sofern gesetzt). **Cohere** benötigt einen eigenen `COHERE_API_KEY`.
+> **Jina** verwendet `JINA_API_KEY` (aus den obigen Web Tools). **OpenAI** verwendet erneut `LLM_API_KEY` / `LLM_BASE_URL` — es ist kein zusätzlicher Schlüssel erforderlich (`OPENAI_API_KEY` hat Vorrang vor `LLM_API_KEY` für den Reranker, wenn der Schlüssel gesetzt ist). **Cohere** benötigt einen eigenen `COHERE_API_KEY`.
 
-> Der Reranker ist **optional** — die Suche in der Wissensdatenbank funktioniert auch ohne ihn mithilfe einer Fusionsbewertung. Eine Einbettung wird für Wissensdatenbankfunktionen **empfohlen**.
+> Der Reranker ist **optional** — die Suche in der Wissensdatenbank funktioniert auch ohne ihn mithilfe einer Fusionsbewertung. Einbettungen werden für Wissensdatenbankfunktionen **empfohlen**.
 
 ### Vektorspeicher
 
-| Variable | Erforderlich | Standard | Beschreibung |
+| Variable | Erforderlich | Standardwert | Beschreibung |
 |---|---|---|---|
-| `VECTOR_STORE_DIR` | Nein | `./data/vector_store` | Verzeichnis für LanceDB-Vektorspeicherdaten (dateibasiert, keine externen Dienste) |
+| `VECTOR_STORE_DIR` | Nein | `./data/vector_store` | Verzeichnis für die Daten des LanceDB-Vektorspeichers (dateibasiert, keine externen Dienste) |
 
 ---
 
@@ -343,161 +353,157 @@ Reranker bewertet abgerufene Dokumente neu, um die Relevanz zu verbessern. Es we
 
 | Variable | Erforderlich | Standardwert | Beschreibung |
 |---|---|---|---|
-| `CODE_EXEC_BACKEND` | Nein | `docker` inside a container, `local` otherwise | `docker`: jede Ausführung in einem kurzlebigen Sandbox-Container, der über den Sandbox-Proxy gestartet wird. `local`: als untergeordnete Prozesse der Anwendung, ohne Isolierung auf Betriebssystemebene. Innerhalb eines Containers wird ein zurückgebliebenes `local` ignoriert, sofern `ALLOW_LOCAL_CODE_EXEC=true` nicht gesetzt ist |
-| `ALLOW_LOCAL_CODE_EXEC` | Nein | off | Auf `true` setzen, um `CODE_EXEC_BACKEND=local` innerhalb eines Containers auszuführen. Der Code läuft dann als untergeordnete Prozesse der Anwendung, ohne Isolierung auf Betriebssystemebene. Außerhalb eines Containers hat dies keine Wirkung |
+| `CODE_EXEC_BACKEND` | Nein | `docker` innerhalb eines Containers, andernfalls `local` | `docker`: Jede Ausführung erfolgt in einem kurzlebigen Sandbox-Container, der über den Sandbox-Proxy gestartet wird. `local`: als Kindprozesse der Anwendung, ohne Isolation auf Betriebssystemebene. Innerhalb eines Containers wird ein verbliebenes `local` ignoriert, sofern `ALLOW_LOCAL_CODE_EXEC=true` nicht gesetzt ist |
+| `ALLOW_LOCAL_CODE_EXEC` | Nein | deaktiviert | Auf `true` setzen, um `CODE_EXEC_BACKEND=local` innerhalb eines Containers auszuführen. Der Code wird dann als Kindprozesse der Anwendung ohne Isolation auf Betriebssystemebene ausgeführt. Außerhalb eines Containers ohne Wirkung |
 | `DOCKER_PYTHON_IMAGE` | Nein | `python:3.11-slim` | Docker-Image für die Python-Ausführung |
 | `DOCKER_NODE_IMAGE` | Nein | `node:20-slim` | Docker-Image für die Node.js-Ausführung |
 | `DOCKER_SHELL_IMAGE` | Nein | `python:3.11-slim` | Docker-Image für die Shell-Ausführung |
 | `DOCKER_MEMORY` | Nein | `256m` | RAM-Limit pro Container (z. B. `256m`, `512m`, `1g`) |
 | `DOCKER_CPUS` | Nein | `0.5` | CPU-Kontingent pro Container (z. B. `0.5`, `1.0`) |
 | `SANDBOX_TIMEOUT` | Nein | `120` | Standard-Timeout für die Ausführung in Sekunden |
-| `DOCKER_HOST_DATA_DIR` | Nein | *(not set)* | Absoluter Pfad auf dem Host für den Einhängepunkt des `./data`-Volumes. Erforderlich, wenn die Anwendung in einem Container ausgeführt wird; `docker-compose.yml` setzt ihn auf `${PWD}/data`. Der Sandbox-Proxy erlaubt ausschließlich Einbindungen von `<this>/sandbox/<conversation>/workspace`. |
-| `DOCKER_SANDBOX_USER` | Nein | the application's `uid:gid` when it is not root (`10001:10001` in the image) | `uid:gid`, unter dem die Sandbox-Container ausgeführt werden. Die mitgelieferte Compose-Datei übergibt denselben Wert als `SANDBOX_PROXY_USER` an den Proxy. Der Proxy führt Sandboxes als dieser Benutzer aus und weist jeden anderen Benutzer zurück |
+| `DOCKER_HOST_DATA_DIR` | Nein | *(nicht festgelegt)* | Absoluter Pfad auf dem Host für den Einhängepunkt des `./data`-Volumes. Erforderlich, wenn die Anwendung in einem Container ausgeführt wird; `docker-compose.yml` setzt den Wert auf `${PWD}/data`. Der Sandbox-Proxy erlaubt nur Einhängungen von `<this>/sandbox/<conversation>/workspace`. |
+| `DOCKER_SANDBOX_USER` | Nein | die `uid:gid` der Anwendung, wenn sie nicht als Root ausgeführt wird (`10001:10001` im Image) | `uid:gid`, unter der die Sandbox-Container ausgeführt werden. Die enthaltene Compose-Datei übergibt denselben Wert als `SANDBOX_PROXY_USER` an den Proxy; der Proxy führt Sandboxes als dieser Benutzer aus und lehnt jeden anderen ab |
 | `DOCKER_PIDS_LIMIT` | Nein | `256` | Prozesslimit pro Sandbox-Container |
-| `DOCKER_SHELL_NETWORK` | Nein | *(not set: no network)* | Ein Docker-Netzwerk, dem `shell_exec`-Container beitreten. Es muss ein Bridge-Netzwerk sein, das mit `fim-one.sandbox-egress=filtered` gekennzeichnet und mit `-o com.docker.network.bridge.enable_icc=false` erstellt wurde, einschließlich eigener Firewall-Regeln; siehe [Sicherheit](/security#code-execution-and-the-docker-socket). Codeausführung hat niemals Zugriff auf ein Netzwerk |
-| `DOCKER_HOST` | Nein | `tcp://docker-socket-proxy:2375` in `docker-compose.yml` | `tcp://…`: der Sandbox-Proxy, mit dem die Anwendung selbst kommuniziert (ohne Docker CLI). Niemals der Socket des Daemons |
-| `SANDBOX_PROXY_TOKEN` | Nein | generated by the proxy into a root-only volume | Das Geheimnis, das der Proxy von jedem Client anfordert. Nur dann selbst setzen (32 oder mehr Zeichen, für beide Dienste derselbe Wert), wenn Sie es selbst verwalten |
-| `SANDBOX_PROXY_EXTRA_IMAGES` | Nein | — | Wird vom Dienst `docker-socket-proxy` gelesen: weitere Images, die er starten darf, durch Kommas getrennt. Die drei Werte von `DOCKER_*_IMAGE` sind immer zulässig |
-| `SANDBOX_PROXY_ALLOW_PULL` | Nein | `true` | Wird vom Proxy gelesen: ob er ein konfiguriertes, nicht vorhandenes Image abrufen darf. Ein Abruf nennt ein Repository und ein Tag (`latest`, wenn das Image kein Tag besitzt); ein Registry-Server mit Port ist zulässig. Digest-gebundene Images (`repo@sha256:…`) und Images, die Registry-Anmeldedaten benötigen, werden nicht über den Proxy abgerufen: Rufen Sie sie auf dem Host ab |
-| `SANDBOX_PROXY_USER` | Nein | `10001:10001` | Wird vom Proxy gelesen: die nicht als Root ausgeführte `uid:gid`, unter der jeder Sandbox-Container läuft |
-| `SANDBOX_PROXY_MAX_CONNECTIONS` | Nein | `64` | Wird vom Proxy gelesen: die Anzahl der Verbindungen, die das Token vorgelegt haben und gleichzeitig bedient werden (eine laufende Sandbox belegt zwei). Bei Überschreitung antwortet der Proxy mit `503` und `Retry-After`, und die Anwendung versucht es einige Male erneut |
-| `SANDBOX_PROXY_MAX_PENDING` | Nein | `16` | Wird vom Proxy gelesen: die Anzahl der Verbindungen, deren Token noch nicht geprüft wurde. Jede Verbindung hat 5 Sekunden Zeit, ihren Request-Header zu senden; sie wird nicht auf `SANDBOX_PROXY_MAX_CONNECTIONS` angerechnet. Wenn alle Plätze belegt sind, ersetzt eine neue Verbindung eine Verbindung, die mindestens 250 ms gewartet hat (zuerst eine von einem Peer außerhalb von `SANDBOX_PROXY_CLIENT_HOSTS`, andernfalls die älteste Verbindung von der Peer-Adresse mit den meisten Verbindungen); diese wird mit 503 beantwortet. Wenn jede ausstehende Verbindung jünger ist, wird die neue Verbindung stattdessen mit 503 beantwortet |
-| `SANDBOX_PROXY_MAX_LIFETIME` | Nein | `1800` | Wird vom Proxy gelesen: die Anzahl der Sekunden nach einer Erstellung, nach denen der Proxy den von ihm erstellten Sandbox-Container anhand seiner ID stoppt und entfernt, unabhängig davon, was die Anwendung tut (eine fehlgeschlagene Entfernung wird dreimal erneut versucht). Gezählt wird ab einer Erstellung, die der Daemon akzeptiert, mit einem 5xx-Fehler fehlschlägt oder innerhalb von 120 Sekunden nicht antwortet, nicht ab einer Erstellung, die er mit einem 4xx-Fehler ablehnt. Ein Container, den die Anwendung selbst entfernt hat, wird nicht erneut entfernt. Lassen Sie den Wert über `SANDBOX_TIMEOUT` plus der für den Image-Abruf benötigten Zeit liegen. Ein beim Neustart des Proxys ausstehendes Limit wird nicht übernommen |
-| `SANDBOX_PROXY_PROJECT` | Nein | the compose project of the proxy's container | Wird vom Proxy gelesen: der Wert des Labels `fim-one.project`, das er jedem Sandbox-Container zusammen mit `fim-one.sandbox=1` zuweist. `deploy.sh` entfernt anhand dieses Labels die Sandboxes seines eigenen Projekts |
-| `SANDBOX_MAX_OUTPUT_BYTES` | Nein | `10485760` | Die maximale Menge, die von der Standardausgabe und der Standardfehlerausgabe eines Sandbox-Containers gespeichert wird, bevor die Kürzung auf Tool-Ebene greift |
-| `SANDBOX_PROXY_MAX_MEMORY` / `SANDBOX_PROXY_MAX_CPUS` / `SANDBOX_PROXY_MAX_PIDS` | Nein | 4 GiB / `4` / `4096` | Wird vom Proxy gelesen: das Maximum, das ein Sandbox-Container anfordern darf. Erhöhen Sie diese Werte, wenn die `sandbox_config` eines intelligenten Agenten mehr benötigt |
+| `DOCKER_SHELL_NETWORK` | Nein | *(nicht festgelegt: kein Netzwerk)* | Ein Docker-Netzwerk, dem `shell_exec`-Container beitreten. Es muss ein Bridge-Netzwerk mit dem Label `fim-one.sandbox-egress=filtered` sein und mit `-o com.docker.network.bridge.enable_icc=false` sowie eigenen Firewall-Regeln erstellt werden; siehe [Sicherheit](/security#code-execution-and-the-docker-socket). Codeausführung verwendet niemals ein Netzwerk |
+| `DOCKER_HOST` | Nein | `tcp://docker-socket-proxy:2375` in `docker-compose.yml` | `tcp://…`: der Sandbox-Proxy, mit dem die Anwendung kommuniziert (keine Docker CLI). Niemals der Socket des Daemons |
+| `SANDBOX_PROXY_TOKEN` | Nein | vom Proxy in einem ausschließlich für Root zugänglichen Volume generiert | Das Secret, das der Proxy von jedem Client anfordert. Nur dann selbst setzen (32 oder mehr Zeichen, derselbe Wert für beide Services), wenn Sie es selbst verwalten |
+| `SANDBOX_PROXY_EXTRA_IMAGES` | Nein | — | Wird vom Service `docker-socket-proxy` gelesen: zusätzliche Images, die er starten darf, kommagetrennt. Die drei Werte von `DOCKER_*_IMAGE` sind immer zulässig |
+| `SANDBOX_PROXY_ALLOW_PULL` | Nein | `true` | Wird vom Proxy gelesen: ob ein konfiguriertes, fehlendes Image abgerufen werden darf. Die enthaltenen Compose-Dateien übergeben den Wert aus `.env` an den Service `docker-socket-proxy`; bei fehlender Angabe bleibt der Standardwert erhalten. Ein Pull bezieht sich auf ein Repository und einen Tag (`latest`, wenn das Image keinen Tag enthält); ein Registry-Server mit Port ist zulässig. Digest-gepinnten Images (`repo@sha256:…`) und Images, die Registry-Anmeldedaten benötigen, werden nicht über den Proxy abgerufen: Rufen Sie sie auf dem Host ab |
+| `SANDBOX_PROXY_USER` | Nein | `10001:10001` | Wird vom Proxy gelesen: die nicht als Root ausgeführte `uid:gid`, unter der jeder Sandbox-Container ausgeführt wird |
+| `SANDBOX_PROXY_MAX_CONNECTIONS` | Nein | `64` | Wird vom Proxy gelesen: Anzahl der Verbindungen, die das Token vorgelegt haben und gleichzeitig bedient werden (eine laufende Sandbox belegt zwei). Darüber hinaus antwortet der Proxy mit `503` und `Retry-After`, und die Anwendung versucht es einige Male erneut |
+| `SANDBOX_PROXY_MAX_PENDING` | Nein | `16` | Wird vom Proxy gelesen: Anzahl der Verbindungen, deren Token noch nicht geprüft wurde. Jede Verbindung hat 5 Sekunden Zeit, den Request-Header zu senden; sie wird nicht auf `SANDBOX_PROXY_MAX_CONNECTIONS` angerechnet. Wenn alle Plätze belegt sind, ersetzt eine neue Verbindung eine Verbindung, die mindestens 250 ms gewartet hat (zuerst eine von einem Peer außerhalb von `SANDBOX_PROXY_CLIENT_HOSTS`, andernfalls die älteste Verbindung von der Peer-Adresse mit den meisten Verbindungen); diese erhält die Antwort 503. Wenn jede ausstehende Verbindung jünger ist, erhält stattdessen die neue Verbindung die Antwort 503 |
+| `SANDBOX_PROXY_MAX_LIFETIME` | Nein | `1800` | Wird vom Proxy gelesen: Anzahl der Sekunden nach einer Erstellung, nach denen der Proxy den von ihm erstellten Sandbox-Container unabhängig vom Verhalten der Anwendung anhand seiner ID stoppt und entfernt (ein fehlgeschlagener Entfernungsvorgang wird dreimal wiederholt). Die Zeit wird ab einer vom Daemon akzeptierten Erstellung, einer mit 5xx fehlgeschlagenen Erstellung oder einer Erstellung gezählt, auf die innerhalb von 120 Sekunden keine Antwort erfolgte; nicht ab einer vom Proxy mit 4xx abgelehnten Erstellung. Ein von der Anwendung selbst entfernter Container wird nicht erneut entfernt. Der Wert muss über `SANDBOX_TIMEOUT` plus der Dauer eines Image-Pulls liegen. Ein beim Neustart des Proxys ausstehendes Limit wird nicht übernommen |
+| `SANDBOX_PROXY_PROJECT` | Nein | das Compose-Projekt des Proxy-Containers | Wird vom Proxy gelesen: der Wert des Labels `fim-one.project`, das er zusammen mit `fim-one.sandbox=1` an jedem Sandbox-Container anbringt. `deploy.sh` entfernt die Sandboxes seines eigenen Projekts anhand dieses Labels |
+| `SANDBOX_MAX_OUTPUT_BYTES` | Nein | `10485760` | Die maximale Größe der Ausgaben, die vom Standardausgabestream und vom Fehlerausgabestream eines Sandbox-Containers gespeichert wird, bevor die Kürzung auf Tool-Ebene greift |
+| `SANDBOX_PROXY_MAX_MEMORY` / `SANDBOX_PROXY_MAX_CPUS` / `SANDBOX_PROXY_MAX_PIDS` | Nein | 4 GiB / `4` / `4096` | Wird vom Proxy gelesen: die maximalen Ressourcen, die ein Sandbox-Container anfordern darf. Erhöhen Sie diese Werte, wenn die `sandbox_config` eines intelligenten Agenten mehr benötigt |
 | `SANDBOX_PROXY_CLIENT_HOSTS` | Nein | `fim-one` in `docker-compose.yml` | Wird vom Proxy gelesen: Hostnamen, deren Adressen eine Verbindung zu ihm herstellen dürfen |
-| `FIM_EDGE_NETWORK` | Mit `docker-compose.prod.yml` | none | Wird von `docker-compose.prod.yml` gelesen: Name des vorhandenen externen Netzwerks, über das der Reverse-Proxy die Anwendung erreicht. Siehe [Produktions-Compose-Datei](/deployment/production-compose) |
+| `FIM_EDGE_NETWORK` | Mit `docker-compose.prod.yml` | keine | Wird von `docker-compose.prod.yml` gelesen: Name des vorhandenen externen Netzwerks, über das der Reverse-Proxy die Anwendung erreicht. Siehe [Production-Compose-Datei](/deployment/production-compose) |
 
-> **Sicherheit**: `local` führt von AI generierten Code innerhalb des Anwendungcontainers als Benutzer der Anwendung aus: Jeder Benutzer, der die Code-Tools verwenden kann, kann lesen und ändern, worauf die Anwendung zugreifen kann. Die Python-Einschränkungen und die Wortliste der Shell stellen keine Sicherheitsgrenze dar. Verwenden Sie diese Option nur für Einzelbenutzer- oder Entwicklungsumgebungen. Der Anwendungscontainer erhält niemals Zugriff auf den Docker-Socket. Wenn er dennoch eine Container-Runtime erreichen kann (einen Docker-, Podman- oder containerd-Socket oder einen `DOCKER_HOST`, der auf einen Daemon verweist), verweigern `local`-Codeausführung und stdio-MCP-Server den Start. Siehe [Sicherheit → Codeausführung und der Docker-Socket](/security#code-execution-and-the-docker-socket).
-
----
+> **Sicherheit**: `local` führt von KI generierten Code innerhalb des Anwendungcontainers als Benutzer der Anwendung aus: Jeder Benutzer, der die Code-Tools verwenden kann, kann lesen und ändern, worauf die Anwendung Zugriff hat. Die Python-Einschränkungen und die Shell-Wortliste bilden keine Sicherheitsgrenze. Verwenden Sie diese Option nur für Setups mit einem einzelnen Benutzer oder für Entwicklungsumgebungen. Der Anwendungscontainer erhält niemals Zugriff auf den Docker-Socket. Wenn er dennoch eine Container-Runtime erreichen kann (einen Docker-, Podman- oder containerd-Socket oder einen `DOCKER_HOST`, der auf einen Daemon verweist), verweigern die lokale Codeausführung und stdio-MCP-Server den Start. Siehe [Sicherheit → Codeausführung und der Docker-Socket](/security#code-execution-and-the-docker-socket).
 
 ## Kürzung der Tool-Ausgabe
 
-Für die Ausgabe eines integrierten Tools gelten Begrenzungen.
+Grenzwerte für die von einem integrierten Tool zurückgegebenen Inhalte.
 
 | Variable | Erforderlich | Standardwert | Beschreibung |
 |---|---|---|---|
 | `TOOL_OUTPUT_MAX_CHARS` | Nein | `50000` | Maximale Zeichenanzahl für die JSON-bewusste Kürzung der Ausgabe von Web- und API-Tools |
-| `TOOL_OUTPUT_MAX_ITEMS` | Nein | `10` | Maximale Anzahl beibehaltener JSON-Array-Elemente vor der Kürzung |
-| `TOOL_OUTPUT_MAX_BYTES` | Nein | `102400` (100 KB) | Maximale Anzahl beibehaltener Bytes der Roh-Ausgabe aus Tools zur Codeausführung |
-
----
+| `TOOL_OUTPUT_MAX_ITEMS` | Nein | `10` | Maximale Anzahl beibehaltener Elemente von JSON-Arrays vor der Kürzung |
+| `TOOL_OUTPUT_MAX_BYTES` | Nein | `102400` (100 KB) | Maximale Anzahl an Bytes, die aus Tools zur Codeausführung als Rohdaten-Ausgabe beibehalten werden |
 
 ## Tool-Artefakte
 
-Größenlimits für Dateien, die durch die Tool-Ausführung erzeugt werden (Codeausführung, Vorlagen-Rendering, Bildgenerierung).
+Größenbeschränkungen für Dateien, die durch die Tool-Ausführung erstellt werden (Codeausführung, Vorlagen-Rendering, Bildgenerierung).
 
 | Variable | Erforderlich | Standardwert | Beschreibung |
 |---|---|---|---|
-| `MAX_ARTIFACT_SIZE` | Nein | `10485760` (10 MB) | Maximale Größe einer einzelnen Artefaktdatei in Byte |
-| `MAX_ARTIFACTS_TOTAL` | Nein | `52428800` (50 MB) | Maximale Gesamtgröße aller Artefakte pro Sitzung in Byte |
-| `TEMPLATE_RENDER_TIMEOUT_SECONDS` | Nein | `10` | Echtzeitlimit für einen einzelnen Aufruf von `template_render` (1–120). Die Vorlage wird in einem separaten Prozess gerendert, der beim Erreichen des Limits beendet wird. |
-| `TEMPLATE_RENDER_MEMORY_MB` | Nein | `256` | Speicherlimit für diesen Prozess (64–4096). Ein Render-Vorgang, der diesen Wert überschreitet, wird beendet. |
+| `MAX_ARTIFACT_SIZE` | Nein | `10485760` (10 MB) | Maximale Größe einer einzelnen Artefaktdatei in Bytes |
+| `MAX_ARTIFACTS_TOTAL` | Nein | `52428800` (50 MB) | Maximale Gesamtgröße aller Artefakte pro Sitzung in Bytes |
+| `TEMPLATE_RENDER_TIMEOUT_SECONDS` | Nein | `10` | Zeitlimit in Echtzeit für einen einzelnen `template_render`-Aufruf (1–120). Die Vorlage wird in einem separaten Prozess gerendert, der beim Erreichen des Limits beendet wird. |
+| `TEMPLATE_RENDER_MEMORY_MB` | Nein | `256` | Speicherlimit für diesen Prozess (64–4096). Ein Render-Vorgang, der dieses Limit überschreitet, wird beendet. |
 | `TEMPLATE_RENDER_CONCURRENCY` | Nein | `4` | Anzahl der Vorlagen, die gleichzeitig gerendert werden (1–64); weitere Aufrufe warten bis zum Ablauf des Zeitlimits. |
 
 ---
 
-## Dokumentverarbeitung (Optional)
+## Dokumentverarbeitung (optional)
 
-Steuert, wie hochgeladene PDF-/DOCX-Dateien für die LLM-Verarbeitung verarbeitet werden. Vision-fähige Modelle (GPT-4o, Claude 3/4, Gemini) können PDF-Seiten als gerenderte Bilder für höhere Genauigkeit empfangen.
+Steuert, wie hochgeladene PDF/DOCX-Dateien für die Nutzung durch LLM verarbeitet werden. Vision-fähige Modelle (GPT-4o, Claude 3/4, Gemini) können PDF-Seiten als gerenderte Bilder empfangen und so eine höhere Wiedergabetreue erzielen.
 
-| Variable | Erforderlich | Standard | Beschreibung |
+| Variable | Erforderlich | Standardwert | Beschreibung |
 |---|---|---|---|
-| `DOCUMENT_PROCESSING_MODE` | Nein | `auto` | `auto` (Vision, falls Modell unterstützt), `vision` (Seiten immer rendern), `text` (nur Text extrahieren) |
-| `DOCUMENT_VISION_DPI` | Nein | `150` | DPI für PDF-Seitenrendering. Höher = bessere Qualität, mehr Token |
-| `DOCUMENT_VISION_MAX_PAGES` | Nein | `20` | Maximale Anzahl von Seiten, die pro PDF als Bilder gerendert werden |
+| `DOCUMENT_PROCESSING_MODE` | Nein | `auto` | `auto` (Vision, wenn das Modell dies unterstützt), `vision` (Seiten immer rendern), `text` (immer nur Text extrahieren) |
+| `DOCUMENT_VISION_DPI` | Nein | `150` | DPI für das Rendern von PDF-Seiten. Höhere Werte = bessere Qualität, mehr Tokens |
+| `DOCUMENT_VISION_MAX_PAGES` | Nein | `20` | Maximale Anzahl der Seiten, die pro PDF als Bilder gerendert werden |
 
-> **Hinweis**: Die Vision-Unterstützung pro Modell wird über den `supports_vision`-Schalter in Admin → Models konfiguriert. Wenn nicht explizit festgelegt, erkennt das System die Vision-Fähigkeit automatisch anhand des Modellnamens.
+> **Hinweis**: Die Vision-Unterstützung pro Modell wird über den Schalter `supports_vision` unter Admin → Modelle konfiguriert. Wenn diese Einstellung nicht explizit festgelegt wurde, erkennt das System die Vision-Fähigkeit anhand des Modellnamens automatisch.
+
+---
 
 ## Bildgenerierung (optional)
 
-| Variable | Erforderlich | Standard | Beschreibung |
+| Variable | Erforderlich | Standardwert | Beschreibung |
 |---|---|---|---|
 | `IMAGE_GEN_PROVIDER` | Nein | `google` | `google` (native Gemini API) oder `openai` (OpenAI-kompatibler Endpunkt `/v1/images/generations`) |
-| `IMAGE_GEN_API_KEY` | Nein | — | Google AI Studio-Schlüssel (`google`) oder Proxy-/OpenAI-API-Schlüssel (`openai`) |
-| `IMAGE_GEN_MODEL` | Nein | `gemini-3.1-flash-image-preview` (`google`) / `dall-e-3` (`openai`) | Bildgenerierungsmodell (z. B. `dall-e-3`, `gemini-nano-banana-2`) |
+| `IMAGE_GEN_API_KEY` | Nein | — | Google-AI-Studio-Schlüssel (`google`) oder Proxy-/OpenAI-API-Schlüssel (`openai`) |
+| `IMAGE_GEN_MODEL` | Nein | `gemini-3.1-flash-image-preview` (`google`) / `dall-e-3` (`openai`) | Modell zur Bildgenerierung (z. B. `dall-e-3`, `gemini-nano-banana-2`) |
 | `IMAGE_GEN_BASE_URL` | Nein | *(je nach Anbieter)* | Google: `https://generativelanguage.googleapis.com/v1beta`; OpenAI: `https://api.openai.com/v1` |
 
 ---
 
-## E-Mail (SMTP) (Empfohlen)
+## E-Mail (SMTP) (empfohlen)
 
-Wird für Anmeldecodes und E-Mail-Benachrichtigungen verwendet. Das integrierte Tool `email_send` wird angeboten, wenn `SMTP_HOST`, `SMTP_USER` und `SMTP_PASS` gesetzt und eine Empfänger-Allowlist (`SMTP_ALLOWED_DOMAINS` oder `SMTP_ALLOWED_ADDRESSES`) konfiguriert ist oder `EMAIL_TOOL_ENABLED=true` gesetzt wurde. Ohne eine dieser Voraussetzungen könnte jeder Benutzer von diesem Konto aus E-Mails an beliebige Adressen senden, daher wird das Tool nicht angeboten.
+Wird für Anmeldecodes und E-Mail-Benachrichtigungen verwendet. Das integrierte Tool `email_send` wird angeboten, wenn `SMTP_HOST`, `SMTP_USER` und `SMTP_PASS` gesetzt sind **und** eine Empfänger-Allowlist (`SMTP_ALLOWED_DOMAINS` oder `SMTP_ALLOWED_ADDRESSES`) konfiguriert ist oder `EMAIL_TOOL_ENABLED=true` gesetzt ist. Ohne eine dieser Konfigurationen könnte jeder Benutzer von diesem Konto aus an jede beliebige Adresse E-Mails senden, daher wird das Tool nicht angeboten.
 
 | Variable | Erforderlich | Standardwert | Beschreibung |
 |---|---|---|---|
 | `SMTP_HOST` | Bedingt | — | Hostname des SMTP-Servers |
 | `SMTP_PORT` | Nein | `465` | SMTP-Port |
-| `SMTP_SSL` | Nein | `ssl` | TLS-Modus: `ssl` (Port 465) / `tls` (STARTTLS, Port 587) / `none` oder `""` (unverschlüsselt, Anmeldedaten werden im Klartext übertragen). Jeder andere Wert wird abgelehnt, statt stillschweigend auf eine unverschlüsselte Verbindung zurückzufallen. |
+| `SMTP_SSL` | Nein | `ssl` | TLS-Modus: `ssl` (Port 465) / `tls` (STARTTLS, Port 587) / `none` oder `""` (unverschlüsselt, Anmeldedaten werden im Klartext übertragen). Jeder andere Wert wird abgelehnt, statt stillschweigend auf unverschlüsselte Übertragung zurückzufallen. |
 | `SMTP_USER` | Bedingt | — | Benutzername für die SMTP-Anmeldung |
 | `SMTP_PASS` | Bedingt | — | Passwort für die SMTP-Anmeldung |
 | `SMTP_FROM` | Nein | *(verwendet `SMTP_USER`)* | Absenderadresse im From-Header |
 | `SMTP_FROM_NAME` | Nein | — | Anzeigename im From-Header |
 | `SMTP_REPLY_TO` | Nein | — | Reply-To-Adresse; Antworten werden an diese Adresse statt an `SMTP_FROM` gesendet |
 | `SMTP_ALLOWED_DOMAINS` | Nein | — | Durch Kommas getrennte Domain-Allowlist (z. B. `example.com,corp.io`); blockiert Empfänger außerhalb der aufgeführten Domains |
-| `SMTP_ALLOWED_ADDRESSES` | Nein | — | Durch Kommas getrennte Allowlist exakter Adressen; wird mit `SMTP_ALLOWED_DOMAINS` kombiniert. Gilt auch für die Empfänger des E-Mail-Kanals einer Organisation |
-| `EMAIL_TOOL_ENABLED` | Nein | `false` | Bietet `email_send` ohne Empfänger-Allowlist an und ermöglicht Organisationen, E-Mail-Kanäle für beliebige Adressen zu erstellen. Nur aktivieren, wenn jeder Benutzer dieser Instanz von diesem Konto aus E-Mails an beliebige Adressen senden darf |
-| `NOTIFICATION_TOOL_ENABLED` | Nein | `false` | Bietet das Agent-Tool `send_notification` an, das Nachrichten an einen aktivierten [Kanal](/configuration/channels/overview) einer Organisation sendet, der der aufrufende Benutzer angehört |
-| `SLACK_WEBHOOK_URL` | Nein | — | **Veraltet und wird in der nächsten Version entfernt.** Instanzweite Slack-Incoming-Webhook-URL, die von den `/api/notifications`-Endpunkten für Administratoren verwendet und von `send_notification` jedem Benutzer als `instance:slack` angeboten wird. Erstellen Sie stattdessen einen Slack-Webhook-Kanal in der Organisation |
+| `SMTP_ALLOWED_ADDRESSES` | Nein | — | Durch Kommas getrennte Allowlist für exakte Adressen; wird mit `SMTP_ALLOWED_DOMAINS` kombiniert. Gilt auch für die Empfänger des E-Mail-Kanals einer Organisation |
+| `EMAIL_TOOL_ENABLED` | Nein | `false` | Bietet `email_send` ohne Empfänger-Allowlist an und ermöglicht es Organisationen, E-Mail-Kanäle für beliebige Adressen zu erstellen. Nur aktivieren, wenn jeder Benutzer dieser Instanz von diesem Konto aus an jede beliebige Adresse E-Mails senden darf |
+| `NOTIFICATION_TOOL_ENABLED` | Nein | `false` | Bietet das Agent-Tool `send_notification` an, das an einen aktivierten [Kanal](/configuration/channels/overview) einer Organisation sendet, der der aufrufende Benutzer angehört |
+| `SLACK_WEBHOOK_URL` | Nein | — | **Veraltet und wird in der nächsten Version entfernt.** Instanzweite URL für eingehende Slack-Webhooks, die von den Admin-Endpunkten `/api/notifications` verwendet und von `send_notification` jedem Benutzer als `instance:slack` angeboten wird. Erstellen Sie stattdessen einen Slack-Webhook-Kanal in der Organisation |
 | `LARK_WEBHOOK_URL` | Nein | — | **Veraltet und wird in der nächsten Version entfernt.** Instanzweite Webhook-URL für Lark-(Feishu-)Gruppen-Bots, dieselben Pfade, angeboten als `instance:lark`. Erstellen Sie stattdessen einen Lark-/Feishu-Webhook-Kanal |
 | `WECOM_WEBHOOK_URL` | Nein | — | **Veraltet und wird in der nächsten Version entfernt.** Instanzweite Webhook-URL für WeCom-Gruppen-Bots, dieselben Pfade, angeboten als `instance:wecom`. Erstellen Sie stattdessen einen WeCom-Webhook-Kanal |
-| `APP_NAME` | Nein | `FIM One` | Produktname, der in System-E-Mails verwendet wird (Anmeldecodes, Administratorbenachrichtigungen) |
+| `APP_NAME` | Nein | `FIM One` | Produktname, der in System-E-Mails verwendet wird (Anmeldecodes, Admin-Benachrichtigungen) |
 
-### Limits für Bestätigungscodes
+### Limits für Verifizierungscodes
 
-Per E-Mail versendete Codes (für Anmeldung, Registrierung und Zurücksetzen des Passworts) können jeweils fünfmal versucht werden. Diese Einstellungen begrenzen, wie viele Codes ausgegeben und verwendet werden; `0` deaktiviert eine Regel. Die Zählung erfolgt in der Datenbank, sodass die Limits über mehrere Worker hinweg und bei gleichzeitigen Anfragen gelten. Die Zeitfenster sind an der Uhrzeit ausgerichtet.
+Per E-Mail versendete Codes (für Anmeldung, Registrierung und Passwortzurücksetzung) erlauben jeweils fünf Versuche. Diese Einstellungen begrenzen, wie viele Codes ausgestellt und ausprobiert werden; `0` deaktiviert eine Regel. Die Zählung erfolgt in der Datenbank, sodass die Limits über mehrere Worker hinweg und bei gleichzeitigen Anfragen gelten. Die Zeitfenster sind an der Uhrzeit ausgerichtet.
 
 | Variable | Erforderlich | Standardwert | Beschreibung |
 |---|---|---|---|
-| `AUTH_CODE_SENDS_BEFORE_COOLDOWN` | Nein | `3` | Anzahl der Codes pro Adresse und Zweck pro Tag (UTC), bevor eine Wartezeit gilt |
-| `AUTH_CODE_SEND_COOLDOWN_MAX_MINUTES` | Nein | `60` | Längste Wartezeit zwischen Codes für eine Adresse und einen Zweck. Die Wartezeit beginnt eine Minute nach den oben genannten Codes und verdoppelt sich mit jedem weiteren Code bis zu diesem Wert, der zugleich die Anzahl der Codes pro Adresse und Tag begrenzt (mit den Standardwerten etwa 30). Die Wartezeit gilt gemeinsam für alle, die Codes für diese Adresse anfordern. `0` deaktiviert die Wartezeit |
+| `AUTH_CODE_SENDS_BEFORE_COOLDOWN` | Nein | `3` | Anzahl der pro Adresse und Zweck täglich (UTC) ausgestellten Codes, bevor eine Wartezeit gilt |
+| `AUTH_CODE_SEND_COOLDOWN_MAX_MINUTES` | Nein | `60` | Längste Wartezeit zwischen Codes für eine Adresse und einen Zweck. Die Wartezeit beginnt eine Minute nach den oben genannten Codes und verdoppelt sich mit jedem weiteren Code bis zu diesem Wert. Dieser begrenzt ebenfalls die Anzahl der Codes pro Adresse und Tag (mit den Standardwerten etwa 30). Die Wartezeit gilt für alle, die Codes für diese Adresse anfordern. `0` deaktiviert die Wartezeit |
 | `AUTH_CODE_SENDS_PER_IP_HOUR` | Nein | `30` | Anonyme Anfragen nach einem Code pro Clientadresse und Stunde |
-| `AUTH_CODE_CHECKS_PER_IP_HOUR` | Nein | `60` | Anonyme Versuche, einen Code zu verwenden, pro Clientadresse und Stunde |
-| `AUTH_CODE_TRIES_PER_CLIENT` | Nein | `3` | Anonyme Versuche, einen einzelnen Code von einer Clientadresse aus zu verwenden, von den fünf Versuchen des Codes |
+| `AUTH_CODE_CHECKS_PER_IP_HOUR` | Nein | `60` | Anonyme Versuche, einen Code pro Clientadresse und Stunde zu verwenden |
+| `AUTH_CODE_TRIES_PER_CLIENT` | Nein | `3` | Anonyme Versuche eines Clients, einen einzelnen Code von einer Clientadresse zu verwenden, von dessen fünf Versuchen |
 
-Adressen werden ohne Berücksichtigung der Groß- und Kleinschreibung und ohne abschließenden Punkt der Domain verglichen (`name@example.com.` gilt als `name@example.com`). Eine Anfrage, die ein Limit überschreitet, wird mit HTTP 429 (`verification_rate_limited`) beantwortet, bevor die Adresse nachgeschlagen wird. Dadurch ist die Antwort unabhängig davon, ob für die Adresse ein Konto vorhanden ist. Eine authentifizierte Anfrage nach einem Code zum Zurücksetzen wird dem Konto zugeordnet und separat von anonymen Anfragen für dieselbe Adresse gezählt. Die Clientadresse ist die Adresse, die der Anwendungsserver sieht: Hinter einem Reverse Proxy muss der Server so betrieben werden, dass er der vom Proxy weitergeleiteten Adresse vertraut. Andernfalls teilen sich alle Clients denselben Zähler.
+Adressen werden ohne Berücksichtigung der Groß- und Kleinschreibung und ohne abschließenden Punkt der Domain verglichen (`name@example.com.` zählt als `name@example.com`). Eine Anfrage, die ein Limit überschreitet, wird mit HTTP 429 (`verification_rate_limited`) beantwortet, bevor die Adresse nachgeschlagen wird. Die Antwort ist daher unabhängig davon, ob für die Adresse ein Konto vorhanden ist. Eine authentifizierte Anfrage nach einem Zurücksetzungscode wird dem Konto zugeordnet und separat von anonymen Anfragen für dieselbe Adresse gezählt. Als Clientadresse wird die vom Anwendungsserver erkannte Adresse verwendet: Hinter einem Reverse-Proxy muss der Server so betrieben werden, dass er der vom Proxy weitergeleiteten Adresse vertraut; andernfalls teilen sich alle Clients denselben Zähler.
 
-Anfragen nach einem Anmelde- oder Zurücksetzungscode werden unabhängig davon gleich beantwortet, ob für die Adresse ein Konto vorhanden ist; ein Code wird nur an die Adresse eines aktiven Kontos gesendet.
+Anfragen nach einem Anmelde- oder Zurücksetzungscode werden unabhängig davon gleich beantwortet, ob für die Adresse ein Konto vorhanden ist. Ein Code wird nur an die Adresse eines aktiven Kontos gesendet.
 
-### Limits für die Passwortanmeldung
-
-| Variable | Erforderlich | Standard | Beschreibung |
-|---|---|---|---|
-| `AUTH_LOGIN_FAILURES_PER_ACCOUNT` | Nein | `5` | Fehlgeschlagene Passwortanmeldeversuche für ein Konto innerhalb von `AUTH_LOGIN_LOCK_MINUTES`, bevor die Passwortanmeldung für dieses Konto abgelehnt wird |
-| `AUTH_LOGIN_LOCK_MINUTES` | Nein | `15` | Dauer der ersten Sperre (und des Zählzeitraums); jede weitere aufeinanderfolgende Sperre dauert doppelt so lange, höchstens jedoch 24 Stunden |
-| `AUTH_LOGIN_FAILURES_PER_IP_HOUR` | Nein | `20` | Fehlgeschlagene Passwortanmeldeversuche pro Clientadresse und Stunde; weitere Versuche werden bis zum Ende der Stunde mit HTTP 429 (`too_many_login_attempts`) abgewiesen |
-
-`0` schaltet eine Regel aus. Bei einem gesperrten Konto wird ein Passwortversuch genauso beantwortet wie ein Versuch mit falschem Passwort. Die Sperre wird in das Serverprotokoll und in den Anmeldeverlauf geschrieben (`account_locked_now`, danach `account_locked` für jeden abgewiesenen Versuch). Eine erfolgreiche Passwort- oder Anmeldung mit E-Mail-Code sowie jede Passwortzurücksetzung (durch den Benutzer, über den Ablauf für vergessene Passwörter oder durch einen Administrator) setzt den Zähler zurück; die Anmeldung mit einem E-Mail-Code wird durch eine Sperre nicht blockiert.
-
-## Connectoren
+### Limits für die Anmeldung per Passwort
 
 | Variable | Erforderlich | Standard | Beschreibung |
 |---|---|---|---|
-| `CONNECTOR_RESPONSE_MAX_CHARS` | Nein | `50000` | Maximale Zeichenanzahl für JSON-Antworten ohne Array oder Klartext-Antworten von Connectoren |
-| `CONNECTOR_RESPONSE_MAX_ITEMS` | Nein | `10` | Maximale Anzahl beizubehaltender Array-Elemente, wenn die Connector-Antwort ein JSON-Array ist |
-| `CREDENTIAL_ENCRYPTION_KEY` | Nein | *(automatisch generiert)* | Geheimnis, aus dem der Fernet-Schlüssel für Connector- und MCP-Anmeldedaten-Blobs abgeleitet wird. Anmeldedaten werden im Ruhezustand immer verschlüsselt: Wenn die Variable nicht gesetzt ist, wird beim ersten Start ein zufälliger Schlüssel generiert und in `.env` geschrieben. Sichern Sie ihn und setzen Sie ihn für Bereitstellungen mit mehreren Replikas explizit fest. Durch eine Änderung oder den Verlust des Schlüssels werden alle gespeicherten Anmeldedaten unlesbar. Im Docker-Image wird der generierte Schlüssel im Schlüssel-Store (`/var/lib/fim-one/secrets`, dem Volume `app_secrets`) statt in `.env` gespeichert. Er wird nur generiert, solange die Datenbank leer ist. Der Container verweigert den Start, wenn die Datenbank Daten enthält und sich der Schlüssel an keinem der beiden Orte befindet. |
-| `CONNECTOR_TOOL_MODE` | Nein | `progressive` | Legt fest, wie Connector-Tools für Agenten bereitgestellt werden. `progressive`: ein einzelnes `ConnectorMetaTool` mit den Unterbefehlen `discover` und `execute` (etwa 30 Token pro Connector). `classic`: ein Tool pro Aktion (veraltet, etwa 250 Token pro Aktion). |
-| `DATABASE_TOOL_MODE` | Nein | `progressive` | Legt fest, wie Datenbank-Connector-Tools für Agenten bereitgestellt werden. `progressive`: ein einzelnes `DatabaseMetaTool` mit den Unterbefehlen `list_tables`, `discover` und `query`. `legacy`: ein Tool pro Aktion und Datenbank-Connector (jeweils 3 Tools). |
-| `DB_CONNECTOR_ALLOWED_HOSTS` | Nein | *(leer)* | Interne Datenbank-Hosts, zu denen Datenbank-Connectoren Verbindungen herstellen dürfen. Standardmäßig kann ein Datenbank-Connector nur öffentliche Adressen erreichen: Private, Loopback-, Link-Local-, Shared-Address- und Cloud-Metadatenbereiche werden bei jeder Verbindung abgelehnt, basierend auf der Adresse, zu der der Hostname aufgelöst wird. Tragen Sie die internen Datenbanken, die Ihre Bereitstellung benötigt, als kommagetrennte Einträge ein: eine IP-Adresse (`10.20.30.40`), ein CIDR-Netzwerk (`10.20.0.0/16`), einen Hostnamen (`db.corp.internal`) oder einen Wildcard-Eintrag (`*.rds.internal`), jeweils optional auf einen Port begrenzt (`db.corp.internal:5432`, `[fd00::5]:5432`). Die Hosts der eigenen Datenbankanwendung und von Redis (`DATABASE_URL`, `REDIS_URL`) sind unabhängig vom Port niemals zulässig. Ein Eintrag, der nicht analysiert werden kann, führt dazu, dass alle Datenbank-Connectoren fehlschlagen, einschließlich solcher für öffentliche Ziele, bis der Eintrag korrigiert wurde. Der Eintrag wird in das Serverprotokoll geschrieben und Benutzern nicht angezeigt. Verwenden Sie nicht `0.0.0.0/0` oder `::/0`: Dadurch werden Cloud-Metadatenadressen und jeder interne Dienst zugelassen. Siehe [Datenbank-Connectoren in internen Netzwerken](#database-connectors-on-internal-networks). |
-| `MCP_TOOL_MODE` | Nein | `progressive` | Legt fest, wie MCP-Server-Tools für Agenten bereitgestellt werden. `progressive`: ein einzelnes `MCPServerMetaTool` mit den Unterbefehlen `discover` und `call`. `legacy`: ein Tool pro MCP-Server-Aktion (ursprüngliche individuelle Tools). |
-| `SKILL_TOOL_MODE` | Nein | `progressive` | Legt fest, wie Skills den Agenten erreichen. `progressive`: eine Stub-Auflistung im System-Prompt sowie `read_skill` bei Bedarf. `inline`: der vollständige Skill-Inhalt im System-Prompt. Gilt nur, solange das Skills-Modul aktiviert ist |
-| `CONNECTOR_DISCOVER_INDENT` | Nein | `2` | JSON-Einrückung der `discover`-Ausgabe des API-Connector-Meta-Tools. Niedrigere Werte verwenden weniger Token |
+| `AUTH_LOGIN_FAILURES_PER_ACCOUNT` | Nein | `5` | Fehlgeschlagene Passwortversuche für ein Konto innerhalb von `AUTH_LOGIN_LOCK_MINUTES`, bevor die Anmeldung per Passwort für dieses Konto abgelehnt wird |
+| `AUTH_LOGIN_LOCK_MINUTES` | Nein | `15` | Dauer der ersten Sperre (und des Zählzeitraums); jede weitere Sperre in Folge dauert doppelt so lange, maximal jedoch 24 Stunden |
+| `AUTH_LOGIN_FAILURES_PER_IP_HOUR` | Nein | `20` | Fehlgeschlagene Passwortversuche pro Clientadresse und Stunde; weitere Versuche erhalten HTTP 429 (`too_many_login_attempts`), bis die Stunde endet |
+
+`0` deaktiviert eine Regel. Ein gesperrtes Konto beantwortet einen Passwortversuch genau wie ein falsches Passwort; die Sperre wird im Serverprotokoll und im Anmeldeverlauf protokolliert (`account_locked_now`, anschließend `account_locked` für jeden abgelehnten Versuch). Eine erfolgreiche Anmeldung per Passwort oder E-Mail-Code sowie jede Zurücksetzung des Passworts (durch den Benutzer, über den Ablauf für vergessene Passwörter oder durch einen Administrator) setzt den Zähler zurück; die Anmeldung mit einem E-Mail-Code wird durch eine Sperre nicht blockiert.
+
+## Konnektoren
+
+| Variable | Erforderlich | Standardwert | Beschreibung |
+|---|---|---|---|
+| `CONNECTOR_RESPONSE_MAX_CHARS` | Nein | `50000` | Maximale Zeichenanzahl für JSON- oder Klartextantworten von Konnektoren, die keine Arrays sind |
+| `CONNECTOR_RESPONSE_MAX_ITEMS` | Nein | `10` | Maximale Anzahl der beizubehaltenden Array-Elemente, wenn die Antwort des Konnektors ein JSON-Array ist |
+| `CREDENTIAL_ENCRYPTION_KEY` | Nein | *(automatisch generiert)* | Geheimnis, aus dem der Fernet-Schlüssel für Credential-Blobs von Konnektoren und MCP abgeleitet wird. Credentials werden im Ruhezustand immer verschlüsselt: Wenn die Variable nicht gesetzt ist, wird beim ersten Start ein zufälliger Schlüssel generiert und in `.env` geschrieben. Sichern Sie ihn und setzen Sie ihn für Bereitstellungen mit mehreren Replikas explizit; durch eine Änderung oder den Verlust des Schlüssels werden alle gespeicherten Credentials unlesbar. Im Docker-Image wird der generierte Schlüssel im Key-Store (`/var/lib/fim-one/secrets`, dem Volume `app_secrets`) statt in `.env` gespeichert. Er wird nur generiert, solange die Datenbank leer ist, und der Container verweigert den Start, wenn die Datenbank Daten enthält und sich der Schlüssel an keinem der beiden Orte befindet. |
+| `CONNECTOR_TOOL_MODE` | Nein | `progressive` | Gibt an, wie Konnektor-Tools für Agents bereitgestellt werden. `progressive`: ein einzelnes `ConnectorMetaTool` mit den Unterbefehlen `discover`/`execute` (ca. 30 Token/Konnektor). `classic`: ein Tool pro Aktion (veraltet, ca. 250 Token/Aktion). |
+| `DATABASE_TOOL_MODE` | Nein | `progressive` | Gibt an, wie Datenbank-Konnektor-Tools für Agents bereitgestellt werden. `progressive`: ein einzelnes `DatabaseMetaTool` mit den Unterbefehlen `list_tables`/`discover`/`query`. `legacy`: ein Tool pro Aktion und Datenbankkonnektor (jeweils 3 Tools). |
+| `DB_CONNECTOR_ALLOWED_HOSTS` | Nein | *(leer)* | Interne Datenbank-Hosts, mit denen sich Datenbankkonnektoren verbinden dürfen. Standardmäßig kann ein Datenbankkonnektor nur öffentliche Adressen erreichen: Private-, Loopback-, Link-Local-, Shared-Address- und Cloud-Metadaten-Bereiche werden abgelehnt. Dies wird bei jeder Verbindung anhand der Adresse beurteilt, in die der Hostname aufgelöst wird. Listen Sie die internen Datenbanken, die Ihre Bereitstellung benötigt, als durch Kommas getrennte Einträge auf: eine IP-Adresse (`10.20.30.40`), ein CIDR-Netzwerk (`10.20.0.0/16`), ein Hostname (`db.corp.internal`) oder ein Platzhalter (`*.rds.internal`), jeweils optional auf einen Port beschränkt (`db.corp.internal:5432`, `[fd00::5]:5432`). Die Hosts der eigenen Datenbankanwendung und von Redis (`DATABASE_URL`, `REDIS_URL`) sind an keinem Port zulässig. Ein Eintrag, der nicht geparst werden kann, führt dazu, dass alle Datenbankkonnektoren fehlschlagen, einschließlich Verbindungen zu öffentlichen Zielen, bis der Eintrag korrigiert wurde; der Eintrag wird in das Serverprotokoll geschrieben und nicht den Benutzern angezeigt. Verwenden Sie nicht `0.0.0.0/0` oder `::/0`: Diese Werte erlauben den Zugriff auf Cloud-Metadatenadressen und jeden internen Dienst. Siehe [Datenbankkonnektoren in internen Netzwerken](#database-connectors-on-internal-networks). |
+| `MCP_TOOL_MODE` | Nein | `progressive` | Gibt an, wie MCP-Server-Tools für Agents bereitgestellt werden. `progressive`: ein einzelnes `MCPServerMetaTool` mit den Unterbefehlen `discover`/`call`. `legacy`: ein Tool pro MCP-Server-Aktion (ursprüngliche individuelle Tools). |
+| `SKILL_TOOL_MODE` | Nein | `progressive` | Gibt an, wie Skills den Agent erreichen. `progressive`: eine Stub-Auflistung im System-Prompt sowie `read_skill` bei Bedarf. `inline`: der vollständige Skill-Inhalt im System-Prompt. Gilt nur, solange das Skills-Modul aktiviert ist |
+| `CONNECTOR_DISCOVER_INDENT` | Nein | `2` | JSON-Einrückung der `discover`-Ausgabe des API-Konnektor-Meta-Tools. Niedrigere Werte verwenden weniger Token |
 | `DATABASE_DISCOVER_INDENT` | Nein | `2` | JSON-Einrückung der `discover`-Ausgabe des Datenbank-Meta-Tools |
 | `MCP_DISCOVER_INDENT` | Nein | `2` | JSON-Einrückung der `discover`-Ausgabe des MCP-Meta-Tools |
-| `MCP_CONNECT_TIMEOUT` | Nein | `120` | Anzahl der Sekunden, die ein MCP-Server Zeit hat, auf den `initialize`-Handshake zu antworten und anschließend seine vollständige Tool-Liste zurückzugeben, bevor die Verbindung abgebrochen und der Server übersprungen wird. `0` deaktiviert das Limit |
-| `SKILL_STUB_DESC_LENGTH` | Nein | `120` | Anzahl der Zeichen jeder Skill-Beschreibung, die im System-Prompt-Stub beibehalten werden. `0` deaktiviert die Kürzung |
-| `COMPACT_CATALOG_DESC_LENGTH` | Nein | `80` | Anzahl der Zeichen jeder Tool-Beschreibung im Katalog, der für die Auswahl von ReAct-Tools verwendet wird |
-| `COMPACT_SCHEMA_DESC_LENGTH` | Nein | `200` | Anzahl der Zeichen jeder Tool-Beschreibung in kompakten Tool-Schemas |
+| `MCP_CONNECT_TIMEOUT` | Nein | `120` | Anzahl der Sekunden, die ein MCP-Server Zeit hat, auf den `initialize`-Handshake zu antworten und anschließend seine vollständige Tool-Liste zurückzugeben, bevor die Verbindung aufgegeben und der Server übersprungen wird. `0` deaktiviert das Limit |
+| `SKILL_STUB_DESC_LENGTH` | Nein | `120` | Zeichenanzahl jeder Skill-Beschreibung, die im System-Prompt-Stub beibehalten wird. `0` deaktiviert die Kürzung |
+| `COMPACT_CATALOG_DESC_LENGTH` | Nein | `80` | Zeichenanzahl jeder Tool-Beschreibung im Katalog, der für die Auswahl von ReAct-Tools verwendet wird |
+| `COMPACT_SCHEMA_DESC_LENGTH` | Nein | `200` | Zeichenanzahl jeder Tool-Beschreibung in kompakten Tool-Schemas |
 
----
+### Datenbank-Connectoren in internen Netzwerken
 
-### Datenbank-Connectors in internen Netzwerken
+Ein Datenbank-Connector verbindet sich vom Anwendungsserver aus mit dem Host und Port, die von seinem Ersteller eingegeben wurden. Damit ein Connector nicht auf die eigene Datenbank der Anwendung, auf andere Dienste im Netzwerk des Servers oder auf eine Cloud-Metadatenadresse gerichtet werden kann, wird der Host von der Anwendung aufgelöst, und jede dabei ermittelte Adresse muss öffentlich sein. Die Prüfung wird beim Speichern eines Connectors, beim Testen einer Verbindung und jedes Mal beim Öffnen eines Verbindungspools durchgeführt. Anschließend verbindet sich der Treiber mit der geprüften Adresse.
 
-Ein Datenbank-Connector verbindet sich vom Anwendungsserver aus mit dem Host und Port, die von seinem Ersteller eingegeben wurden. Damit ein Connector nicht auf die eigene Datenbank der Anwendung, auf andere Dienste im Netzwerk des Servers oder auf eine Cloud-Metadatenadresse gerichtet werden kann, wird der Host von der Anwendung aufgelöst, und jede dabei ermittelte Adresse muss öffentlich sein. Die Prüfung wird ausgeführt, wenn ein Connector gespeichert, eine Verbindung getestet und jedes Mal, wenn ein Verbindungspool geöffnet wird. Anschließend verbindet sich der Treiber mit der geprüften Adresse.
-
-Private Deployments benötigen in der Regel interne Datenbanken. Erlauben Sie diese ausdrücklich:
+Private Bereitstellungen benötigen in der Regel interne Datenbanken. Erlaube sie ausdrücklich:
 
 ```bash
 # one database
@@ -509,111 +515,135 @@ DB_CONNECTOR_ALLOWED_HOSTS=10.20.0.0/16,erp-db.corp.internal:3306
 - Ein Adress- oder Netzwerkeintrag erlaubt ein Ziel, wenn alle internen Adressen, in die es aufgelöst wird, innerhalb des Eintrags liegen.
 - Ein Hostnamen-Eintrag erlaubt den Namen so, wie er im Connector eingegeben wurde, unabhängig davon, in welche Adresse er aufgelöst wird. `*.suffix` stimmt mit jedem Namen überein, der auf `.suffix` endet.
 - Ein Suffix `:port` beschränkt den Eintrag auf diesen Port.
-- Die Regel gilt für jeden Benutzer, einschließlich Administratoren: Die Allowlist ist die einzige Stelle, an der interner Zugriff gewährt wird.
-- Die Hosts von `DATABASE_URL` und `REDIS_URL` — ebenso ein `?host=`-Parameter und jeder Host einer URL mit mehreren Hosts — werden an jedem Port abgelehnt, selbst wenn ein Eintrag sie abdeckt. Sie werden anhand der Adressen verglichen, in die sie aufgelöst werden. Wenn einer von ihnen nicht aufgelöst werden kann, werden alle Datenbank-Connectors abgelehnt, und das Serverprotokoll nennt den Host.
-- Ein Eintrag, der nicht geparst werden kann, lehnt alle Datenbank-Connectors ab, einschließlich öffentlicher Ziele, bis er korrigiert wird. Benutzer werden darüber informiert, dass die Einstellung ungültig ist; der Eintrag selbst wird in das Serverprotokoll geschrieben.
-- Führen Sie die Netzwerke und Hosts auf, in denen sich Ihre Datenbanken befinden. Ein Eintrag wie `0.0.0.0/0` oder `::/0` erlaubt jede interne Adresse, einschließlich Cloud-Metadatenadressen, und schaltet die Prüfung aus.
+- Die Regel gilt für alle Benutzer, einschließlich Administratoren: Die Allowlist ist die einzige Stelle, an der interner Zugriff gewährt wird.
+- Die Hosts von `DATABASE_URL` und `REDIS_URL` (ebenso ein Parameter `?host=` und jeder Host einer URL mit mehreren Hosts) werden an jedem Port abgelehnt, selbst wenn ein Eintrag sie abdeckt. Sie werden anhand der Adressen verglichen, in die sie aufgelöst werden. Wenn einer von ihnen nicht aufgelöst werden kann, werden alle Datenbank-Connectoren abgelehnt, und das Serverprotokoll nennt den Host.
+- Ein Eintrag, der nicht geparst werden kann, lehnt alle Datenbank-Connectoren ab, einschließlich öffentlicher Ziele, bis er korrigiert wurde. Benutzer werden darüber informiert, dass die Einstellung ungültig ist; der Eintrag selbst wird in das Serverprotokoll geschrieben.
+- Führe die Netzwerke und Hosts auf, in denen sich deine Datenbanken befinden. Ein Eintrag wie `0.0.0.0/0` oder `::/0` erlaubt jede interne Adresse, einschließlich Cloud-Metadatenadressen, und deaktiviert die Prüfung.
 
-Nach einem Upgrade antworten vorhandene Connectors, die auf interne Hosts verweisen, mit „Dieser Datenbank-Host befindet sich in einem internen Netzwerk“, bis der Host hier hinzugefügt und die Anwendung neu gestartet wird. Das Hostfeld akzeptiert ausschließlich einen einfachen Hostnamen oder eine IP-Adresse: kein `user:password@`, keinen Port, keinen Pfad und keine Liste von Hosts.
+Nach einem Upgrade antworten vorhandene Connectoren, die auf interne Hosts verweisen, mit „Dieser Datenbank-Host befindet sich in einem internen Netzwerk“, bis der Host hier hinzugefügt und die Anwendung neu gestartet wurde. Das Hostfeld selbst akzeptiert einen einfachen Hostnamen oder eine IP-Adresse: kein `user:password@`, keinen Port, keinen Pfad und keine Liste von Hosts.
 
 ## Plattform
 
-| Variable | Required | Default | Description |
+| Variable | Erforderlich | Standardwert | Beschreibung |
 |---|---|---|---|
-| `DATABASE_URL` | No | `sqlite+aiosqlite:///./data/fim_one.db` | Datenbankverbindungszeichenfolge. **SQLite** (ohne Konfiguration): `sqlite+aiosqlite:///./data/fim_one.db`. **PostgreSQL** (Produktion): `postgresql+asyncpg://user:pass@localhost:5432/fim_one`. Docker Compose setzt PostgreSQL automatisch. |
-| `SQLITE_POOL_SIZE` | No | `10` | Größe des Verbindungspools, wenn `DATABASE_URL` SQLite verwendet |
-| `SQLITE_MAX_OVERFLOW` | No | `5` | Anzahl zusätzlicher Verbindungen, die über die Größe des SQLite-Pools hinaus zulässig sind |
-| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | No | `fim` / `fim` / `fim_one` | Nur Docker Compose: Anmeldedaten des gebündelten PostgreSQL-Dienstes; die compose-`DATABASE_URL` wird daraus abgeleitet. Ändern Sie das Passwort, bevor Sie den Datenbankport nach außen freigeben |
-| `JWT_SECRET_KEY` | No | `CHANGE_ME` | Geheimer Schlüssel zum Signieren von JWT-Token. Der Platzhalterwert `CHANGE_ME` (oder ein beliebiger älterer Standardwert) löst beim ersten Start automatisch die Generierung eines sicheren zufälligen 256-Bit-Schlüssels aus, der zurück in `.env` geschrieben wird. In der Produktion explizit festlegen, damit Token über Neustarts und Replikate hinweg gültig bleiben. Im Docker-Image gelten dieselben Regeln wie für `CREDENTIAL_ENCRYPTION_KEY`. |
-| `FIM_SETUP_TOKEN` | Yes, until the first administrator exists | — | Geheimnis, das auf der Einrichtungsseite eingegeben wird, um den ersten Administrator zu erstellen. Verwenden Sie einen langen zufälligen Wert. Registrierung und die Anmeldung über einen Provider können dieses Konto nicht erstellen. Nach der Erstellung eines Administrators wird das Token nicht mehr verwendet |
-| `FIM_ALLOW_NEW_KEYS` | No | *(not set)* | Nur Docker-Image. Mit `true` kann der Container fehlende Schlüssel generieren, obwohl die Datenbank bereits Daten enthält. Mit dem vorherigen `CREDENTIAL_ENCRYPTION_KEY` verschlüsselte Daten bleiben unlesbar. Einmal setzen und anschließend entfernen |
-| `FIM_ALLOW_UNMOUNTED_KEY_STORE` | No | *(not set)* | Nur Docker-Image. Fehlende Schlüssel werden nur in einen Schlüsselspeicher auf einem eigenen Mount (`/var/lib/fim-one/secrets`, dem Volume `app_secrets` oder einem persistenten Volume, das in ein übergeordnetes Verzeichnis eingebunden ist) generiert; ein tmpfs zählt nicht. Ohne einen solchen Mount verweigert der Container den Start, statt Schlüssel zu behalten, die beim nächsten Neuerstellen gelöscht werden. Mit `true` werden sie trotzdem in den Container generiert. Binden Sie vorzugsweise das Volume ein oder legen Sie die Schlüssel in `.env` fest |
-| `FIM_SECRETS_DIR` | No | `/var/lib/fim-one/secrets` | Der Schlüsselspeicher: ein Verzeichnis des Benutzers root, auf das der Anwendungsbenutzer nicht zugreifen kann. Binden Sie ein Volume dort ein. Die Verwendung wird verweigert, wenn es sich anhand des tatsächlichen Pfads in oder unter `data/` oder dem Uploads-Verzeichnis befindet oder wenn ein Verzeichnis zwischen seinem Mount und dem Verzeichnis nicht root gehört oder für die Gruppe oder andere Benutzer beschreibbar ist |
-| `FIM_BCRYPT_COST` | No | `12` | bcrypt-Arbeitsfaktor für das Hashing von Passwörtern, auf 4–31 begrenzt. Der Standardwert 12 benötigt auf modernen CPUs etwa 200 ms pro Hash; auf schwacher Hardware können Sie ihn reduzieren und für sicherheitsgehärtete Deployments erhöhen. |
-| `CORS_ORIGINS` | No | — | Durch Kommas getrennte Liste zusätzlicher erlaubter CORS-Ursprünge neben den standardmäßigen Localhost-Einträgen. Erforderlich, wenn das Frontend unter einer Nicht-Localhost-Domain ausgeführt wird (z. B. `https://app.example.com`). |
-| `IP_RULES_ENFORCED` | No | `true` | Die IP-Regeln unter „Security“ für Administratoren auf API-Anfragen anwenden. Eine Deny-Regel blockiert übereinstimmende Clients; jede aktive Allow-Regel blockiert alle Clients, auf die keine Regel zutrifft. Auf `false` setzen, um eine Regel zu deaktivieren, die Administratoren ausgesperrt hat, ohne Regeln zu löschen |
-| `FORWARDED_ALLOW_IPS` | No | `127.0.0.1` | Wird von uvicorn gelesen: Proxy-Adressen oder CIDRs, deren `X-Forwarded-For` vertraut wird. Hinter einem Reverse-Proxy, der den Container über ein Docker-Netzwerk erreicht, dieses Netzwerk hinzufügen (z. B. `127.0.0.1,172.16.0.0/12`); andernfalls scheint jede Anfrage vom Proxy zu kommen, IP-Regeln treffen auf den Proxy zu und der Anmeldeverlauf zeichnet den Proxy auf |
-| `UPLOADS_DIR` | No | `./uploads` | Verzeichnis für hochgeladene Dateien |
-| `EXPORT_FONT_DIR` | No | *(auto-detected)* | Verzeichnis mit `NotoSansSC-Regular.ttf` / `NotoSansSC-Bold.ttf` für den PDF-Export. Mit `python scripts/fetch_export_fonts.py` abrufen; Docker-Images enthalten die Schrift bereits. Ohne eine einbettbare TrueType-CJK-Schrift fällt der PDF-Export auf eine nicht eingebettete CID-Schrift mit schlechterem Zeichenabstand und ohne Fettdruck zurück. |
-| `MAX_UPLOAD_SIZE_MB` | No | `50` | Maximale Größe von Datei-Uploads in Megabyte (Backend-Durchsetzung) |
-| `NEXT_PUBLIC_MAX_UPLOAD_SIZE_MB` | No | `50` | Im Frontend angezeigte maximale Größe von Datei-Uploads. **Build-Zeit-Variable** — muss mit `MAX_UPLOAD_SIZE_MB` übereinstimmen. |
-| `MARKITDOWN_MAX_DOWNLOAD_BYTES` | No | `52428800` | Größtes Dokument in Byte, das das `convert_to_markdown`-Tool von einer URL herunterlädt. Größere Antworten werden abgelehnt, und ein Download, der nach 60 Sekunden noch nicht abgeschlossen ist, wird beendet. |
-| `MARKITDOWN_MAX_UNPACKED_BYTES` | No | `268435456` | Größte Gesamtgröße in Byte nach dem Dekomprimieren eines ZIP-basierten Dokuments (`.zip`, Word, Excel, PowerPoint, EPUB), das in Markdown konvertiert wird; gezählt werden alle Mitglieder aller verschachtelten Archive. Gilt für `convert_to_markdown`, die Aufnahme in die Wissensdatenbank und Upload-Vorschauen; ein größeres Dokument wird abgelehnt, bevor es entpackt wird. |
-| `MARKITDOWN_MAX_ARCHIVE_MEMBERS` | No | `5000` | Maximale Anzahl von Dateien, die ein ZIP-basiertes Dokument enthalten darf, einschließlich verschachtelter Archive. |
-| `MARKITDOWN_MAX_ARCHIVE_DEPTH` | No | `3` | Maximale Verschachtelungstiefe von Archiven innerhalb eines ZIP-basierten Dokuments; das äußere Archiv zählt als 1. |
-| `SSRF_ALLOW_FAKE_IP_RANGE` | No | `false` | Für Benutzer ausgeführte ausgehende Anfragen (Webabrufe, HTTP-Anfragen, Connectors, URL-Importe, Datenbank-Connectors) lehnen interne Adressen ab. `198.18.0.0/15` gilt als intern. Nur auf einem Computer mit einem DNS-Proxy (Surge, Clash und ähnliche „Fake-IP“-Modi) auf `true` setzen, der öffentliche Hostnamen in diesen Bereich auflöst; dadurch wird nur dieser Bereich freigegeben. |
-| `ALLOW_STDIO_MCP` | No | `false` | Stdio-MCP-Server zulassen. Ein Stdio-Server ist ein Befehl, der innerhalb des Anwendungscontainers ausgeführt wird: Mit `true` können **Systemadministratoren beliebige Befehle darin ausführen**. Nur Administratoren können einen Stdio-Server erstellen, bearbeiten, kopieren oder veröffentlichen, und ein Server, dessen Besitzer kein aktiver Administrator ist, wird niemals gestartet, auch nicht über „Verbindung testen“; andere Benutzer können einen von einem Administrator freigegebenen Stdio-Server verwenden |
-| `ALLOWED_STDIO_COMMANDS` | No | `npx,uvx,node,python,python3,deno,bun` | Basisnamen, die ein Administrator als Befehl eines Stdio-Servers verwenden darf. Schutz vor Tippfehlern, **keine Sicherheitsgrenze**: `python -c`, `node -e` und `npx <any package>` führen beliebigen Code aus. Nur wirksam, wenn `ALLOW_STDIO_MCP=true` |
-| `LOG_LEVEL` | No | `INFO` | Protokollierungsstufe: `DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL` |
-| `REDIS_URL` | No | — | Redis-Verbindungs-URL für die Interrupt-Weiterleitung zwischen Workern. **Erforderlich, wenn `WORKERS>1`** — ohne sie können Interrupt-/Inject-Anfragen während eines laufenden Streams einen anderen Worker erreichen und unbemerkt fehlschlagen. Wird von Docker Compose automatisch konfiguriert. |
-| `WORKERS` | No | `1` | Uvicorn-Worker-Prozesse. `1` ist sicher und benötigt keine externen Dienste. Für mehrere Worker in der Produktion PostgreSQL verwenden (SQLite unterstützt nur einen Schreibvorgang gleichzeitig). SQLite funktioniert bei lokaler Entwicklung unter geringer Last. Authentifizierung, OAuth und Dateioperationen sind vollständig für mehrere Worker geeignet (JWT-basiert). Docker Compose konfiguriert PostgreSQL und Redis automatisch. |
+| `DATABASE_URL` | Nein | `sqlite+aiosqlite:///./data/fim_one.db` | Datenbankverbindungszeichenfolge. **SQLite** (keine Konfiguration erforderlich): `sqlite+aiosqlite:///./data/fim_one.db`. **PostgreSQL** (Produktion): `postgresql+asyncpg://user:pass@localhost:5432/fim_one`. Docker Compose setzt PostgreSQL automatisch. |
+| `SQLITE_POOL_SIZE` | Nein | `10` | Größe des Verbindungspools, wenn `DATABASE_URL` SQLite ist |
+| `SQLITE_MAX_OVERFLOW` | Nein | `5` | Zusätzliche Verbindungen, die über die Größe des SQLite-Pools hinaus zulässig sind |
+| `API_KEY_USAGE_FLUSH_SEC` | Nein | `5` | Sekunden zwischen den Schreibvorgängen der Nutzungsstatistiken von API-Schlüsseln und Organisationstoken (Anzahl der Anfragen, Zeitpunkt der letzten Verwendung). Die Statistiken werden im Arbeitsspeicher gezählt und im Hintergrund geschrieben, sodass für die Authentifizierung einer Anfrage keine zweite Datenbankverbindung erforderlich ist. Die beiden Werte können um bis zu diese Anzahl an Sekunden verzögert sein, und ein beendeter Prozess verliert die Zählerstände seines letzten Intervalls. Minimum `1`; ein niedrigerer oder nicht numerischer Wert wird ersetzt und protokolliert |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | Nein | `fim` / `fim` / `fim_one` | Nur Docker Compose: Zugangsdaten des enthaltenen PostgreSQL-Dienstes; die `DATABASE_URL` von Compose wird daraus abgeleitet. Ändern Sie das Passwort, bevor Sie den Datenbankport öffentlich zugänglich machen |
+| `JWT_SECRET_KEY` | Nein | `CHANGE_ME` | Geheimer Schlüssel zum Signieren von JWT-Token. Der Platzhalterwert `CHANGE_ME` (oder ein beliebiger veralteter Standardwert) löst beim ersten Start automatisch die Generierung eines sicheren zufälligen 256-Bit-Schlüssels aus, der zurück in `.env` geschrieben wird. Legen Sie den Wert in der Produktion explizit fest, damit Token über Neustarts und Replikate hinweg gültig bleiben. Im Docker-Image gelten dieselben Regeln wie für `CREDENTIAL_ENCRYPTION_KEY`. |
+| `FIM_SETUP_TOKEN` | Ja, bis der erste Administrator vorhanden ist | — | Geheimer Wert, der auf der Einrichtungsseite eingegeben wird, um den ersten Administrator zu erstellen. Verwenden Sie einen langen zufälligen Wert. Registrierung und die Anmeldung über einen Provider können dieses Konto nicht erstellen. Sobald ein Administrator vorhanden ist, wird das Token nicht mehr verwendet |
+| `FIM_ALLOW_NEW_KEYS` | Nein | *(nicht festgelegt)* | Nur Docker-Image. Mit `true` kann der Container fehlende Schlüssel generieren, obwohl die Datenbank bereits Daten enthält. Was mit dem vorherigen `CREDENTIAL_ENCRYPTION_KEY` verschlüsselt wurde, bleibt unlesbar. Einmal setzen, danach entfernen |
+| `FIM_ALLOW_UNMOUNTED_KEY_STORE` | Nein | *(nicht festgelegt)* | Nur Docker-Image. Fehlende Schlüssel werden nur in einen Schlüsselspeicher auf einem eigenen Mount geschrieben (`/var/lib/fim-one/secrets`, das Volume `app_secrets` oder ein persistentes Volume, das in einem darüberliegenden Verzeichnis eingebunden ist; ein tmpfs zählt nicht). Ohne einen solchen Mount verweigert der Container den Start, statt Schlüssel zu behalten, die beim nächsten Neuerstellen gelöscht werden. Mit `true` werden sie trotzdem im Container generiert. Mounten Sie bevorzugt das Volume oder legen Sie die Schlüssel in `.env` fest |
+| `FIM_SECRETS_DIR` | Nein | `/var/lib/fim-one/secrets` | Nur Docker-Image. Der Schlüsselspeicher: ein Verzeichnis von root, das der Benutzer der Anwendung nicht lesen kann. Binden Sie ein Volume dort ein. Die Verwendung wird verweigert, wenn es sich nach dem tatsächlichen Pfad in `data/` oder im Uploads-Verzeichnis oder darunter befindet oder wenn ein Verzeichnis zwischen seinem Mount und dem Verzeichnis nicht root gehört oder für die Gruppe oder andere Benutzer beschreibbar ist |
+| `FIM_BCRYPT_COST` | Nein | `12` | bcrypt-Arbeitsfaktor für das Hashing von Passwörtern, auf 4–31 begrenzt. Der Standardwert 12 benötigt auf modernen CPUs ungefähr 200 ms pro Hash. Verringern Sie ihn auf schwacher Hardware und erhöhen Sie ihn für sicherheitsgehärtete Bereitstellungen. |
+| `CORS_ORIGINS` | Nein | — | Durch Kommas getrennte Liste zusätzlicher zulässiger CORS-Ursprünge neben den standardmäßigen Localhost-Einträgen. Erforderlich, wenn das Frontend unter einer Nicht-Localhost-Domain ausgeführt wird (z. B. `https://app.example.com`). |
+| `IP_RULES_ENFORCED` | Nein | `true` | Wendet die IP-Regeln unter „Sicherheit“ in der Administration auf API-Anfragen an. Eine Ablehnungsregel blockiert passende Clients; jede aktive Zulassungsregel blockiert alle Clients, auf die keine Regel zutrifft. Auf `false` setzen, um eine Regel zu umgehen, die Administratoren ausgesperrt hat, ohne Regeln zu löschen |
+| `ORG_TOKEN_RPM` | Nein | `60` | Anfragen pro Minute für ein Organisationstoken, für das kein eigener Grenzwert festgelegt ist. Bei Überschreitung erhält eine Anfrage den Status 429 mit `Retry-After` |
+| `ORG_TOKEN_CONCURRENCY` | Nein | `5` | Gleichzeitige Anfragen eines Organisationstokens, für das kein eigener Grenzwert festgelegt ist |
+| `ORG_TOKEN_ORG_RPM` | Nein | `600` | Anfragen pro Minute für alle Token einer Organisation zusammen; zugleich der höchste Wert, auf den der eigene Grenzwert eines Tokens gesetzt werden kann |
+| `ORG_TOKEN_ORG_CONCURRENCY` | Nein | `20` | Gleichzeitige Anfragen aller Token einer Organisation zusammen; zugleich der höchste Wert, auf den der eigene Grenzwert eines Tokens gesetzt werden kann. Die vier Grenzwerte werden im Arbeitsspeicher jedes Worker-Prozesses gehalten: Bei `WORKERS>1` zählt jeder Worker separat |
+| `FORWARDED_ALLOW_IPS` | Nein | `127.0.0.1` | Wird von uvicorn gelesen: Proxyadressen oder CIDRs, deren `X-Forwarded-For` vertraut wird. Wenn ein Reverse-Proxy den Container über ein Docker-Netzwerk erreicht, fügen Sie dieses Netzwerk hinzu (z. B. `127.0.0.1,172.16.0.0/12`); andernfalls scheint jede Anfrage vom Proxy zu kommen, IP-Regeln treffen auf den Proxy zu und der Anmeldeverlauf protokolliert den Proxy |
+| `UPLOADS_DIR` | Nein | `./uploads` | Verzeichnis für hochgeladene Dateien |
+| `EXPORT_FONT_DIR` | Nein | *(automatisch erkannt)* | Verzeichnis mit `NotoSansSC-Regular.ttf` / `NotoSansSC-Bold.ttf` für den PDF-Export. Abrufen mit `python scripts/fetch_export_fonts.py`; Docker-Images enthalten die Schrift bereits. Ohne eine einbettbare TrueType-CJK-Schriftart greift der PDF-Export auf eine nicht eingebettete CID-Schriftart mit schlechterem Zeichenabstand und ohne Fettdruck zurück. |
+| `MAX_UPLOAD_SIZE_MB` | Nein | `50` | Maximale Größe von Datei-Uploads in Megabyte (Durchsetzung im Backend) |
+| `NEXT_PUBLIC_MAX_UPLOAD_SIZE_MB` | Nein | `50` | Maximale Größe von Datei-Uploads, die in der Frontend-UI angezeigt wird. **Build-Zeit-Variable** — muss mit `MAX_UPLOAD_SIZE_MB` übereinstimmen. |
+| `MARKITDOWN_MAX_DOWNLOAD_BYTES` | Nein | `52428800` | Größte Dokumentgröße in Byte, die das Tool `convert_to_markdown` von einer URL herunterlädt. Größere Antworten werden abgelehnt, und ein Download, der nach 60 Sekunden noch nicht abgeschlossen ist, wird beendet. |
+| `MARKITDOWN_MAX_UNPACKED_BYTES` | Nein | `268435456` | Größte gesamte unkomprimierte Größe in Byte eines ZIP-basierten Dokuments (`.zip`, Word, Excel, PowerPoint, EPUB), das in Markdown konvertiert wird, gezählt über jedes Mitglied jedes verschachtelten Archivs. Gilt für `convert_to_markdown`, die Aufnahme in die Wissensdatenbank und Upload-Vorschauen; ein größeres Dokument wird abgelehnt, bevor es entpackt wird. |
+| `MARKITDOWN_MAX_ARCHIVE_MEMBERS` | Nein | `5000` | Maximale Anzahl an Dateien, die ein ZIP-basiertes Dokument enthalten darf, einschließlich verschachtelter Archive. |
+| `MARKITDOWN_MAX_ARCHIVE_DEPTH` | Nein | `3` | Maximale Verschachtelungstiefe von Archiven innerhalb eines ZIP-basierten Dokuments; das äußere Archiv zählt als 1. |
+| `SSRF_ALLOW_FAKE_IP_RANGE` | Nein | `false` | Für Benutzer ausgeführte ausgehende Anfragen (Webabruf, HTTP-Anfrage, Connectors, URL-Import, Datenbank-Connectors) lehnen interne Adressen ab. `198.18.0.0/15` gilt als intern. Nur auf einem Rechner auf `true` setzen, dessen DNS-Proxy (Surge, Clash und ähnliche „Fake-IP“-Modi) öffentliche Hostnamen in diesen Bereich auflöst; dadurch wird ausschließlich dieser Bereich freigegeben. |
+| `SSO_INTERNAL_HOSTS` | Nein | — | Hosts von organisationsweiten Single-Sign-on-Identity-Providern (OIDC, CAS, LDAP), die sich auf internen Adressen befinden dürfen. Durch Kommas getrennt, `host` oder `host:port`; für LDAP zählt der Port als 389 (`ldap://`) oder 636 (`ldaps://`), wenn die Adresse keinen Port angibt. Provideradressen unterliegen ansonsten denselben Prüfungen für ausgehende Verbindungen wie jede andere für Benutzer ausgeführte Anfrage. Ein Provider im internen Netzwerk wird daher abgelehnt, bis sein Host hier aufgeführt ist. Nur die Providerendpunkte der aufgeführten Hosts überspringen die Prüfung. Die Liste gilt nur für Provider, die für die gesamte Instanz konfiguriert sind: Der eigene Provider einer Organisation muss immer öffentliche Adressen verwenden, unabhängig davon, ob er aufgeführt ist. Ein aufgeführter LDAP-Host kann über einfaches `ldap://` erreicht werden; jeder andere LDAP-Provider benötigt `ldaps://` oder StartTLS. OIDC- und CAS-Adressen auf einem aufgeführten Host benötigen weiterhin https, außer der Host ist `localhost` oder eine Loopback-Adresse. |
+| `ALLOW_STDIO_MCP` | Nein | `false` | Erlaubt stdio-MCP-Server. Ein stdio-Server ist ein Befehl, der innerhalb des Anwendungscontainers ausgeführt wird: Mit `true` können **Systemadministratoren dort beliebige Befehle ausführen**. Nur Administratoren können einen stdio-Server erstellen, bearbeiten, kopieren oder veröffentlichen. Ein Server, dessen Eigentümer kein aktiver Administrator ist, wird niemals gestartet, auch nicht über „Verbindung testen“. Andere Benutzer können einen stdio-Server verwenden, den ein Administrator geteilt hat |
+| `ALLOWED_STDIO_COMMANDS` | Nein | `npx,uvx,node,python,python3,deno,bun` | Basisnamen, die ein Administrator als Befehl eines stdio-Servers verwenden darf. Ein Schutz gegen Tippfehler, **keine Sicherheitsgrenze**: `python -c`, `node -e` und `npx <any package>` führen beliebigen Code aus. Wirksam nur, wenn `ALLOW_STDIO_MCP=true` |
+| `MCP_CONNECT_FAILURE_ALERT_THRESHOLD` | Nein | `3` | Anzahl aufeinanderfolgender fehlgeschlagener Verbindungsversuche zu einem MCP-Server, bevor der Plattformalarm `mcp_unreachable` an abonnierte Alarm-Webhooks gesendet wird (höchstens einmal pro Stunde und Server). Eine erfolgreiche Verbindung setzt den Zähler zurück |
+| `LOG_LEVEL` | Nein | `INFO` | Protokollierungsstufe: `DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL` |
+| `REDIS_URL` | Nein | — | Redis-Verbindungs-URL für die Interrupt-Weiterleitung zwischen Workern. **Erforderlich, wenn `WORKERS>1`** — ohne sie können Interrupt-/Inject-Anfragen während des Streams einen anderen Worker erreichen und unbemerkt fehlschlagen. Wird von Docker Compose automatisch konfiguriert. |
+| `WORKERS` | Nein | `1` | Uvicorn-Worker-Prozesse. `1` ist sicher und benötigt keine externen Dienste. Verwenden Sie für mehrere Worker in der Produktion PostgreSQL (SQLite unterstützt nur einen Schreibvorgang gleichzeitig). SQLite eignet sich für die lokale Entwicklung bei geringer Auslastung. Authentifizierung, OAuth und Dateioperationen sind vollständig für mehrere Worker geeignet (JWT-basiert). Docker Compose konfiguriert PostgreSQL und Redis automatisch. |
 
 <Warning>
 **Checkliste für mehrere Worker** (`WORKERS>1`):
-- **Stop (Streaming abbrechen)** — funktioniert immer, keine zusätzliche Konfiguration erforderlich (das Signal wird über dieselbe TCP-Verbindung übertragen).
-- **Inject (Folgeanfrage während des Streams)** — **erfordert `REDIS_URL`**. Ohne Redis kann die Inject-Anfrage bei einem anderen Worker landen, der nichts von der laufenden Ausführung weiß, wodurch sie unbemerkt fehlschlägt.
-- **Produktion**: PostgreSQL (`DATABASE_URL`) verwenden. Die Sperre von SQLite für einzelne Schreibvorgänge kann bei gleichzeitigen Schreibvorgängen zu Konflikten führen.
-- **Lokale Entwicklung**: SQLite + mehrere Worker ist bei geringer Nutzung unproblematisch; fügen Sie einfach `REDIS_URL` hinzu, wenn Sie die Inject-Funktion verwenden.
+- **Stoppen (Streaming abbrechen)** — funktioniert immer, keine zusätzliche Konfiguration erforderlich (das Signal wird über dieselbe TCP-Verbindung übertragen).
+- **Inject (Folgeanfrage während des Streams)** — **erfordert `REDIS_URL`**. Ohne Redis kann die Inject-Anfrage bei einem anderen Worker landen, der nichts von der laufenden Ausführung weiß, wodurch sie unbemerkt fehlschlagen kann.
+- **Produktion**: Verwenden Sie PostgreSQL (`DATABASE_URL`). Die Sperre von SQLite für einzelne Schreibvorgänge kann bei gleichzeitigen Schreibvorgängen zu Konflikten führen.
+- **Lokale Entwicklung**: SQLite mit mehreren Workern ist bei geringer Nutzung unproblematisch. Fügen Sie einfach `REDIS_URL` hinzu, wenn Sie die Inject-Funktion verwenden.
 </Warning>
 
 ---
 
-## Schritte zur menschlichen Intervention im Workflow
+## Schritte für menschliche Intervention im Workflow
 
 Ein Schritt zur menschlichen Intervention (Genehmigung) hält die Ausführung an, bis jemand eine Entscheidung trifft. Die Ausführung wird als `waiting` gespeichert und fortgesetzt, sobald die Genehmigung erteilt wurde – auch nach einem Neustart und bei mehreren Serverprozessen. Der Schritt ist standardmäßig deaktiviert und muss aktiviert werden.
 
 | Variable | Erforderlich | Standardwert | Beschreibung |
 |---|---|---|---|
-| `WORKFLOW_HUMAN_INTERVENTION_ENABLED` | Nein | `false` | Akzeptiert Schritte zur menschlichen Intervention in Workflows. Solange der Wert `false` ist, bietet der Editor den Schritt nicht an. Das Speichern oder Importieren eines Workflows, der einen solchen Schritt enthält, wird mit `human_intervention_disabled` abgelehnt, wobei die betroffenen Schritte genannt werden. Ein Workflow, der bereits einen solchen Schritt enthält, lässt sich weiterhin zur Bearbeitung öffnen, wird jedoch beim Start der Ausführung abgelehnt. |
+| `WORKFLOW_HUMAN_INTERVENTION_ENABLED` | Nein | `false` | Akzeptiert Schritte zur menschlichen Intervention in Workflows. Wenn `false`, bietet der Editor den Schritt nicht an. Das Speichern oder Importieren eines Workflows, der einen solchen Schritt enthält, wird mit `human_intervention_disabled` abgelehnt, wobei die betreffenden Schritte genannt werden. Ein Workflow, der bereits einen solchen Schritt enthält, lässt sich weiterhin zur Bearbeitung öffnen, wird jedoch beim Start der Ausführung abgelehnt. |
+| `WORKFLOW_HTTP_REQUEST_ENABLED` | Nein | `true` | Akzeptiert HTTP Request-Schritte in Workflows. Wenn `false`, bietet der Editor den Schritt nicht an. Das Speichern oder Importieren eines Workflows, der einen solchen Schritt enthält (auf der Arbeitsfläche oder innerhalb eines Batch- oder Loop-Schritts), wird mit `http_request_disabled` abgelehnt, wobei die betreffenden Schritte genannt werden. Ein Workflow, der bereits einen solchen Schritt enthält, wird weiterhin ausgeführt, schlägt jedoch an diesem Schritt fehl, ohne die Anfrage zu senden. |
 
-## Wiederherstellung von Workflow-Läufen
+## Chat-Turns
 
-Jeder Serverprozess versieht die von ihm ausgeführten Läufe mit einem Zeitstempel. Ein weiterhin als `running` markierter Lauf, dessen Zeitstempel veraltet ist, wurde von einem Prozess ausgeführt, der nicht mehr existiert: Er wird als fehlgeschlagen geschlossen, seine offenen Genehmigungsanfragen werden geschlossen und sein Arbeitsverzeichnis wird entfernt. Derselbe Bereinigungslauf, der auch beim Start ausgeführt wird, setzt außerdem wartende Läufe fort, deren Genehmigung entschieden oder abgelaufen ist, während kein Prozess darauf gewartet hat.
-
-| Variable | Erforderlich | Standardwert | Beschreibung |
-|---|---|---|---|
-| `WORKFLOW_RUN_HEARTBEAT_SECONDS` | Nein | `10` | Wie oft ein Prozess die von ihm ausgeführten Läufe mit einem Zeitstempel versieht – aus einem eigenen Thread heraus und anhand der Uhr der Datenbank. Ein Lauf, der von einem anderen Prozess abgebrochen wurde, startet keinen weiteren Schritt; ein bereits laufender Schritt wird spätestens bei diesem Durchlauf beendet |
-| `WORKFLOW_RUN_STALE_SECONDS` | Nein | `90` | Ein `running`-Lauf, für den so lange kein Zeitstempel vorhanden ist, wird als beendet betrachtet und als fehlgeschlagen geschlossen. Nie weniger als drei Heartbeats. Eine blockierte Ereignisschleife verhindert die Zeitstempel nicht; ein Prozess, der so lange keine Verbindung zur Datenbank herstellen kann, verliert seine Läufe. Unter PostgreSQL wird ein Lauf, dessen Datensatz durch einen noch laufenden Schreibvorgang gesperrt ist, für den nächsten Durchlauf zurückgestellt: Wer ihn schreibt, ist noch aktiv |
-| `WORKFLOW_RUN_SWEEP_SECONDS` | Nein | `30` | Wie oft der Wiederherstellungslauf nach dem Lauf beim Start ausgeführt wird |
-| `SANDBOX_ORPHAN_MAX_AGE_HOURS` | Nein | `24` | Ein Arbeitsverzeichnis eines Laufs unter `data/sandbox`, das zu keinem Workflow-Laufdatensatz gehört (ein Test mit einem einzelnen Schritt, ein delegierter Agent, ein Evaluierungslauf), wird entfernt, sobald sich darin seit so vielen Stunden nichts mehr geändert hat. Verzeichnisse von Workflow-Läufen werden entfernt, sobald der Lauf beendet ist |
-| `WORKFLOW_RUN_LEGACY_GRACE_SECONDS` | Nein | `1800` | Läufe, die vor dem ersten Start einer Version mit Heartbeats den Status `running` hatten, tragen keine Markierung. Sie bleiben so lange unbehelligt, nachdem ein Prozess der neuen Version sie erstmals gefunden hat (ein alter Prozess könnte sie während einer fortlaufenden Bereitstellung noch ausführen; Neustarts setzen die Wartezeit nicht zurück), und werden anschließend als fehlgeschlagen geschlossen |
-| `WORKFLOW_MAX_WAITING_RUNS_PER_USER` | Nein | `20` | Wie viele Läufe eines Benutzers gleichzeitig auf eine Entscheidung warten dürfen. Wenn das Limit erreicht ist, wird ein Workflow mit einem wartenden Schritt abgelehnt, bevor er startet, mit `workflow_waiting_limit_reached`. `0` hebt das Limit auf |
-| `WORKFLOW_SUSPEND_STATE_MAX_BYTES` | Nein | `5242880` | Die maximale Menge an Daten, die ein wartender Lauf für die spätere Fortsetzung aufbewahren darf (seine Variablen und Schrittausgaben, verschlüsselt mit dem Anmeldedatenschlüssel). Ein Lauf, der diesen Wert überschreiten würde, schlägt beim Schritt mit `workflow_suspend_state_too_large` fehl |
-| `WORKFLOW_RESUME_SLOT_WAIT_SECONDS` | Nein | `3600` | Wie lange ein nach seiner Genehmigung fortgesetzter Lauf auf einen der parallelen Laufplätze seines Benutzers warten darf. Er wird vor den neuen Läufen dieses Benutzers eingereiht; wenn er so lange keinen Platz erhält, schlägt er mit `workflow_resume_slot_timeout` fehl |
-
-## Workflow Run Retention
-
-Background cleanup task that automatically purges old workflow runs. Per-workflow overrides (configured in the workflow settings UI) take priority over these global defaults.
-
-| Variable | Required | Default | Description |
-|---|---|---|---|
-| `WORKFLOW_RUN_MAX_AGE_DAYS` | No | `30` | Delete workflow runs older than this many days |
-| `WORKFLOW_RUN_MAX_PER_WORKFLOW` | No | `100` | Keep at most this many runs per workflow (oldest deleted first) |
-| `WORKFLOW_RUN_CLEANUP_INTERVAL_HOURS` | No | `24` | How often the background cleanup task runs, in hours |
-
-## Aufbewahrung von Audit-Datensätzen
-
-Eine tägliche Hintergrundbereinigung entfernt Audit-Datensätze, deren Aufbewahrungsfrist abgelaufen ist, in kleinen Batches. Jeder Bereinigungslauf hinterlässt einen `audit.retention_sweep`-Eintrag im Audit-Log, der die Anzahl der aus jeder Tabelle entfernten Zeilen angibt. Bei mehreren Replikaten führt eines von ihnen die Bereinigung durch: Unter PostgreSQL stimmen sie sich über eine sitzungsbasierte Advisory-Sperre ab. Daher muss `DATABASE_URL` die Datenbank direkt oder über einen Pooler im Sitzungsmodus erreichen. Hinter einem Pooler im Transaktionsmodus (`pool_mode = transaction` in PgBouncer, ein gepoolter Port von Supabase oder Neon) wird die Sperre auf verschiedenen Serversitzungen gesetzt und freigegeben. Der Bereinigungslauf protokolliert dann eine Warnung und schließt die Verbindung. Das Nutzungsbuch wird niemals bereinigt. Der erste Bereinigungslauf findet innerhalb von zehn Minuten nach dem ersten Start einer Version statt, die diese Funktion enthält: Setzen Sie zuvor eine Variable auf `0`, um ältere Datensätze beizubehalten.
-
-| Variable | Erforderlich | Standardwert | Beschreibung |
-|---|---|---|---|
-| `AUDIT_RETENTION_DAYS` | Nein | `365` | Gibt an, wie lange das Audit-Log, der Anmeldeverlauf und die Prüfverläufe von Organisationen aufbewahrt werden. Ein Wert zwischen 1 und 179 wird auf `180` erhöht. Im gleichen Alter werden die mit einer entschiedenen Genehmigungsanfrage gespeicherten Argumente gelöscht; die Anfrage und ihre Entscheidung bleiben erhalten. `0` bewahrt alles dauerhaft auf |
-| `CALL_LOG_RETENTION_DAYS` | Nein | `180` | Gibt an, wie lange die Datensätze von Aufrufen an Connectors, Datenbanken und MCP-Server aufbewahrt werden. `0` bewahrt sie dauerhaft auf |
-
-### Ablauf von Kanal-Bestätigungsanfragen
-
-Ein Hintergrundbereinigungsprozess markiert ausstehende Genehmigungsanfragen (Chat-Bestätigungen, Workflow-Genehmigungen und Karten aus dem Approval Playground) als abgelaufen, sobald ihre jeweilige Frist verstrichen ist. Dadurch kann ein Klick Tage später auf eine vergessene Karte keinen bereits beendeten Agentenstatus mehr ändern. Die TTL gilt nur für Anfragen, die aufgezeichnet wurden, bevor die Fristspalte eingeführt wurde.
+Jeder Chat-Turn mit einer Unterhaltung verfügt über einen Ausführungsdatensatz. Der Serverprozess, der ihn ausführt, versieht den Datensatz mit einem Zeitstempel; ein Datensatz, den ein nicht mehr vorhandener Prozess auf `running` belassen hat, wird als `interrupted` geschlossen, sobald sein Zeitstempel veraltet ist. Dies geschieht durch eine Bereinigung, die auch beim Start ausgeführt wird.
 
 | Variable | Erforderlich | Standard | Beschreibung |
 |---|---|---|---|
+| `CHAT_TURN_HEARTBEAT_SECONDS` | Nein | `15` | Gibt an, wie oft ein Prozess die von ihm ausgeführten Turns mit einem Zeitstempel versieht, und zwar anhand der Uhr der Datenbank. Ein Turn, der von einem anderen Prozess gestoppt wurde, wird spätestens bei diesem Durchlauf beendet |
+| `CHAT_TURN_STALE_SECONDS` | Nein | `180` | Ein `running`-Turn, für den so lange kein Zeitstempel vorliegt, wird als beendet betrachtet und als `interrupted` geschlossen. Darf niemals kleiner als vier Heartbeats sein. Die Zeitstempelvergabe läuft auf der Event-Schleife: Ein Prozess, dessen Schleife so lange blockiert ist, verliert seine Turns an die Bereinigung eines anderen Prozesses |
+| `CHAT_MAX_CONCURRENT_TURNS_PER_USER` | Nein | `12` | Die maximale Anzahl gleichzeitig laufender Chat-Turns jeder Art pro Benutzer: die des Portals, mit `keep_running` gestartete sowie Aufrufe der veröffentlichten API und des MCP-Endpunkts, für die ebenfalls die unten beschriebenen eigenen Limits gelten. Ein weiterer Turn wird mit `429 too_many_concurrent_turns` abgelehnt, bevor er ein Modell aufruft. Jeder laufende Turn kann den beim Start noch verbleibenden Anteil des Token-Kontingents des Benutzers verbrauchen. Dadurch wird begrenzt, wie weit gleichzeitig gestartete Turns das Kontingent überschreiten können. `0` hebt das Limit auf. Turns ohne Unterhaltung werden pro Serverprozess gezählt. Organisationstokens werden unabhängig von Personen gezählt: Die von einem Mitglied erstellten Tokens dürfen in beliebigen Organisationen zusammen höchstens `ORG_TOKEN_ORG_CONCURRENCY` Turns gleichzeitig ausführen, da sie das Kontingent dieses Mitglieds verbrauchen |
+| `CHAT_MAX_BACKGROUND_TURNS_PER_USER` | Nein | `5` | Die maximale Anzahl gleichzeitig laufender, mit `keep_running` gestarteter Turns pro Benutzer |
+| `CHAT_BACKGROUND_TURN_MAX_SECONDS` | Nein | `3600` | Die maximale Laufzeit eines mit `keep_running` gestarteten Turns, gerechnet ab seinem Start. Danach wird er gestoppt und als `interrupted` (`time_limit`) markiert |
+| `CHAT_TURN_UNREAD_MAX_SECONDS` | Nein | `300` | Die maximale Zeit, die ein an seinen Client gebundener Turn darauf wartet, dass dieser seine nächste Frame liest (der Client bleibt verbunden und liest nichts). Danach wird er gestoppt und als `interrupted` (`time_limit`) markiert. Ein Turn, dessen Client weiterhin liest, unterliegt keinem Zeitlimit |
+| `PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER` | Nein | `10` | Die maximale Anzahl gleichzeitig laufender, an ihre Verbindung gebundener Aufrufe der veröffentlichten API und des MCP-Endpunkts pro Benutzer (`/invoke`, `/invoke/stream`, ein MCP-`tools/call` eines Agenten). Ein weiterer Aufruf wird mit `429 too_many_concurrent_invokes` abgelehnt. Über `/invoke/async` übermittelte Turns werden stattdessen auf `CHAT_MAX_BACKGROUND_TURNS_PER_USER` angerechnet |
+| `PUBLISHED_INVOKE_MAX_SECONDS` | Nein | `600` | Die maximale Zeit, die ein synchroner `/invoke`-Aufruf oder ein MCP-`tools/call` eines Agenten auf seinen Turn wartet. Danach wird der Turn gestoppt und als `interrupted` (`time_limit`) markiert. Gestreamte und asynchrone Aufrufe sind davon nicht betroffen, ebenso wenig Workflow-Aufrufe: Ein Workflow-Lauf hat eigene Limits (3 gleichzeitig laufende Läufe und 10 Starts pro Minute je Benutzer, 10 Minuten Ausführungszeit pro Lauf) |
+| `EVAL_MAX_CONCURRENT_RUNS_PER_USER` | Nein | `2` | Die maximale Anzahl gleichzeitig laufender Evaluierungsläufe pro Benutzer (ein Lauf verarbeitet jeweils fünf Fälle). Ein weiterer Lauf wird mit `429 too_many_concurrent_eval_runs` abgelehnt. Ein Lauf, der zwei Stunden nach seinem Start noch nicht abgeschlossen ist, wird nicht mehr gezählt. `0` hebt das Limit auf |
+
+## Wiederherstellung von Workflow-Ausführungen
+
+Jeder Serverprozess versieht die von ihm ausgeführten Ausführungen mit einem Zeitstempel. Eine weiterhin `running`-Ausführung mit einem veralteten Zeitstempel wurde von einem Prozess ausgeführt, der nicht mehr existiert: Sie wird als fehlgeschlagen geschlossen, ihre offenen Genehmigungsanfragen werden geschlossen und ihr Arbeitsverzeichnis wird entfernt. Derselbe Wiederherstellungslauf, der auch beim Start ausgeführt wird, setzt außerdem wartende Ausführungen fort, deren Genehmigung entschieden oder abgelaufen ist, während kein Prozess darauf gewartet hat.
+
+| Variable | Erforderlich | Standardwert | Beschreibung |
+|---|---|---|---|
+| `WORKFLOW_RUN_HEARTBEAT_SECONDS` | Nein | `10` | Wie oft ein Prozess die von ihm ausgeführten Ausführungen mit einem Zeitstempel versieht – aus einem eigenen Thread und anhand der Uhr der Datenbank. Eine Ausführung, die von einem anderen Prozess abgebrochen wurde, startet keinen weiteren Schritt; ein bereits laufender Schritt wird spätestens bei diesem Durchlauf beendet |
+| `WORKFLOW_RUN_STALE_SECONDS` | Nein | `90` | Eine `running`-Ausführung, die so lange keinen Zeitstempel erhalten hat, wird als beendet betrachtet und als fehlgeschlagen geschlossen. Der Wert darf niemals kleiner als drei Heartbeats sein. Eine blockierte Ereignisschleife verhindert die Zeitstempel nicht; ein Prozess, der so lange keine Verbindung zur Datenbank herstellen kann, verliert seine Ausführungen. Unter PostgreSQL wird eine Ausführung, deren Datensatz durch einen noch laufenden Schreibvorgang gesperrt ist, für den nächsten Durchlauf zurückgestellt: Wer sie gerade schreibt, ist aktiv |
+| `WORKFLOW_RUN_SWEEP_SECONDS` | Nein | `30` | Wie oft der Wiederherstellungslauf nach dem Lauf beim Start ausgeführt wird |
+| `SANDBOX_ORPHAN_MAX_AGE_HOURS` | Nein | `24` | Ein Arbeitsverzeichnis einer Ausführung unter `data/sandbox`, das zu keinem Datensatz einer Workflow-Ausführung gehört (ein Test mit einem einzelnen Schritt, ein delegierter Agent oder eine Evaluierungsausführung), wird entfernt, sobald sich darin seit diesem Zeitraum in Stunden nichts mehr geändert hat. Verzeichnisse von Workflow-Ausführungen werden entfernt, sobald die Ausführung beendet ist |
+| `WORKFLOW_RUN_LEGACY_GRACE_SECONDS` | Nein | `1800` | Ausführungen, die vor dem ersten Start einer Version mit Heartbeats `running` waren, tragen keine Markierung. Sie werden für diesen Zeitraum in Ruhe gelassen, nachdem ein Prozess der neuen Version sie erstmals gefunden hat (ein alter Prozess kann sie während einer schrittweisen Bereitstellung noch ausführen; Neustarts setzen die Wartezeit nicht zurück), und anschließend als fehlgeschlagen geschlossen |
+| `WORKFLOW_MAX_WAITING_RUNS_PER_USER` | Nein | `20` | Wie viele Ausführungen eines Benutzers gleichzeitig auf eine Entscheidung warten dürfen. Bei Erreichen des Limits wird ein Workflow mit einem wartenden Schritt abgewiesen, bevor er startet, mit `workflow_waiting_limit_reached`. `0` hebt das Limit auf |
+| `WORKFLOW_SUSPEND_STATE_MAX_BYTES` | Nein | `5242880` | Die maximale Datenmenge, die eine wartende Ausführung zum späteren Fortsetzen speichern darf (ihre Variablen und Schrittausgaben, verschlüsselt mit dem Anmeldedatenschlüssel). Eine Ausführung, die diesen Wert überschreiten würde, schlägt beim betreffenden Schritt mit `workflow_suspend_state_too_large` fehl |
+| `WORKFLOW_RESUME_SLOT_WAIT_SECONDS` | Nein | `3600` | Wie lange eine nach ihrer Genehmigung fortgesetzte Ausführung auf einen Slot für eine parallele Ausführung ihres Benutzers warten darf. Sie wird vor den neuen Ausführungen dieses Benutzers eingereiht; wenn sie so lange keinen Slot erhält, schlägt sie mit `workflow_resume_slot_timeout` fehl |
+
+## Aufbewahrung von Workflow-Läufen
+
+Eine Hintergrundbereinigungsaufgabe, die alte Workflow-Läufe automatisch löscht. Überschreibungen pro Workflow (konfiguriert in der Benutzeroberfläche für Workflow-Einstellungen) haben Vorrang vor diesen globalen Standardwerten.
+
+| Variable | Erforderlich | Standardwert | Beschreibung |
+|---|---|---|---|
+| `WORKFLOW_RUN_MAX_AGE_DAYS` | Nein | `30` | Workflow-Läufe löschen, die älter als diese Anzahl an Tagen sind |
+| `WORKFLOW_RUN_MAX_PER_WORKFLOW` | Nein | `100` | Höchstens diese Anzahl an Läufen pro Workflow behalten (die ältesten werden zuerst gelöscht) |
+| `WORKFLOW_RUN_CLEANUP_INTERVAL_HOURS` | Nein | `24` | Gibt an, wie oft die Hintergrundbereinigungsaufgabe ausgeführt wird, in Stunden |
+
+## Aufbewahrung von Audit-Datensätzen
+
+Eine tägliche Hintergrundbereinigung entfernt Audit-Datensätze, deren Aufbewahrungsfrist abgelaufen ist, in kleinen Stapeln. Jede Bereinigung hinterlässt einen Eintrag `audit.retention_sweep` im Auditprotokoll, der die Anzahl der aus jeder Tabelle entfernten Zeilen angibt. Bei mehreren Replikaten führt eines von ihnen die Bereinigung durch: Unter PostgreSQL stimmen sie sich über eine sitzungsbasierte Advisory-Sperre ab. Daher muss `DATABASE_URL` die Datenbank direkt oder über einen Pooler im Sitzungsmodus erreichen. Hinter einem Pooler im Transaktionsmodus (`pool_mode = transaction` in PgBouncer oder einem gepoolten Supabase- bzw. Neon-Port) wird die Sperre in unterschiedlichen Serversitzungen übernommen und freigegeben. Der Bereinigungsprozess protokolliert dann eine Warnung und schließt die Verbindung. Das Nutzungsledger wird niemals bereinigt. Dieselbe Bereinigung entfernt Suchdatensätze der Wissensdatenbank, die älter als 90 Tage sind. Dieser Zeitraum ist fest und gilt auch dann, wenn beide Variablen `0` sind. Die erste Bereinigung läuft innerhalb von zehn Minuten nach dem ersten Start einer Version, die diese Funktion enthält. Setzen Sie eine Variable vorher auf `0`, um ältere Datensätze beizubehalten.
+
+| Variable | Erforderlich | Standard | Beschreibung |
+|---|---|---|---|
+| `AUDIT_RETENTION_DAYS` | Nein | `365` | Gibt an, wie lange das Auditprotokoll, der Anmeldeverlauf und die Prüfverläufe von Organisationen aufbewahrt werden. Ein Wert von 1 bis 179 wird auf `180` angehoben. Im gleichen Alter werden die mit einer entschiedenen Genehmigungsanfrage gespeicherten Argumente gelöscht; die Anfrage und ihre Entscheidung bleiben erhalten. `0` bewahrt alles für immer auf |
+| `CALL_LOG_RETENTION_DAYS` | Nein | `180` | Gibt an, wie lange die Datensätze von Aufrufen an Connectoren, Datenbanken und MCP-Server aufbewahrt werden. `0` bewahrt sie für immer auf |
+
+### Ablauf von Bestätigungsanfragen in Kanälen
+
+Ein Hintergrundprozess markiert ausstehende Genehmigungsanfragen (Chat-Bestätigungen, Workflow-Genehmigungen und Karten aus dem Approval Playground) als abgelaufen, sobald ihre jeweilige Frist verstrichen ist. Dadurch kann ein Klick Tage später auf eine vergessene Karte keinen Agentenstatus mehr ändern, der bereits zurückgesetzt wurde. Die TTL gilt nur für Anfragen, die aufgezeichnet wurden, bevor die Fristspalte eingeführt wurde.
+
+| Variable | Erforderlich | Standardwert | Beschreibung |
+|---|---|---|---|
 | `CHANNEL_CONFIRMATION_TTL_MINUTES` | Nein | `1440` | Ausstehende Bestätigungen ohne aufgezeichnete Frist, die älter als dieser Wert sind, werden automatisch als abgelaufen markiert (Standard: 24 Stunden) |
-| `CHANNEL_CONFIRMATION_SWEEP_INTERVAL_SECONDS` | Nein | `600` | Gibt an, wie oft der Ablaufbereinigungsprozess ausgeführt wird (Standard: alle 10 Minuten) |
+| `CHANNEL_CONFIRMATION_SWEEP_INTERVAL_SECONDS` | Nein | `600` | Gibt an, wie häufig der Ablaufprozess ausgeführt wird (Standard: alle 10 Minuten) |
 
 ---
 
 ## OAuth (Optional)
 
-Wenn für einen Anbieter sowohl `CLIENT_ID` als auch `CLIENT_SECRET` festgelegt sind, zeigt die Anmeldeseite automatisch die entsprechende OAuth-Schaltfläche an.
+Wenn sowohl `CLIENT_ID` als auch `CLIENT_SECRET` für einen Anbieter festgelegt sind, wird auf der Anmeldeseite automatisch die entsprechende OAuth-Schaltfläche angezeigt.
 
 | Variable | Erforderlich | Standardwert | Beschreibung |
 |---|---|---|---|
@@ -625,62 +655,63 @@ Wenn für einen Anbieter sowohl `CLIENT_ID` als auch `CLIENT_SECRET` festgelegt 
 | `DISCORD_CLIENT_SECRET` | Nein | — | Discord OAuth2-Client-Secret |
 | `FEISHU_APP_ID` | Nein | — | Feishu (Lark) App-ID. Erstellen unter [open.feishu.cn](https://open.feishu.cn/app). Erfordert die Berechtigung `contact:user.email:readonly` |
 | `FEISHU_APP_SECRET` | Nein | — | Feishu (Lark) App-Secret |
-| `FEISHU_TRUSTED_TENANT_KEYS` | Nein | — | Durch Kommas getrennte Feishu-`tenant_key`-Werte, deren geschäftliche E-Mail-Adresse per E-Mail-Adresse einem bestehenden Konto zugeordnet werden darf. Andere Tenants können sich anmelden, aber niemals per E-Mail-Adresse ein Konto übernehmen |
-| `FEISHU_ALLOWED_BASE_URLS` | Nein | — | Durch Kommas getrennte HTTPS-Ursprünge (z. B. `https://open.feishu.example.com`, ohne Pfad), die ein [Feishu-App-Kanal](/configuration/channels/feishu) zusätzlich zu `https://open.feishu.cn` und `https://open.larksuite.com` als `base_url` verwenden darf. Nur für ein privat bereitgestelltes Feishu erforderlich. Ein Kanal, dessen `base_url` nicht aufgeführt ist, wird beim Speichern abgelehnt (`feishu_channel_base_url_not_allowed`) und sendet keine Daten |
-| `FRONTEND_URL` | **Prod** | `http://localhost:3000` | Ziel des Browsers nach Abschluss von OAuth. Muss in der Produktion festgelegt werden (z. B. `https://yourdomain.com`) |
-| `API_BASE_URL` | **Prod** | `http://localhost:8000` | Von außen erreichbare Backend-URL, die zum Erstellen der OAuth-Callback-URLs verwendet wird. Muss in der Produktion festgelegt werden |
-| `BACKEND_URL` | Nein | *(fällt auf `PUBLIC_BACKEND_URL` und anschließend auf `FRONTEND_URL` zurück)* | Öffentliche Basis-URL des Backends, die zum Erstellen der Callback-URL für einen Feishu-Kanal und der Links in Kanalkarten verwendet wird. Festlegen, wenn das Backend unter einer anderen Adresse als das Portal erreichbar ist |
-| `NEXT_PUBLIC_API_URL` | **Prod** | *(wird automatisch als `<hostname>:8000` erkannt)* | API-Basis-URL auf der Browser-Seite für OAuth-Weiterleitungen. **Dies ist eine Frontend-Variable zur Build-Zeit** — für die lokale Entwicklung in `frontend/.env.local` festlegen oder bei benutzerdefinierten Produktionsbereitstellungen als Docker-Build-Argument übergeben. Die automatische Erkennung funktioniert bei standardmäßigen Reverse-Proxy-Konfigurationen (Port 80/443). |
+| `FEISHU_TRUSTED_TENANT_KEYS` | Nein | — | Durch Kommas getrennte Feishu-`tenant_key`-Werte, deren geschäftliche E-Mail-Adresse per E-Mail-Adresse mit einem bestehenden Konto übereinstimmen darf. Andere Mandanten können sich anmelden, aber niemals per E-Mail ein Konto beanspruchen |
+| `FEISHU_ALLOWED_BASE_URLS` | Nein | — | Durch Kommas getrennte HTTPS-Ursprünge (zum Beispiel `https://open.feishu.example.com`, ohne Pfad), die ein [Feishu-App-Kanal](/configuration/channels/feishu) neben `https://open.feishu.cn` und `https://open.larksuite.com` als `base_url` verwenden darf. Wird nur für ein privat bereitgestelltes Feishu benötigt. Ein Kanal, dessen `base_url` nicht aufgeführt ist, wird beim Speichern abgelehnt (`feishu_channel_base_url_not_allowed`) und sendet nichts |
+| `FRONTEND_URL` | **Produktion** | `http://localhost:3000` | Zieladresse des Browsers nach Abschluss von OAuth. Muss in der Produktion festgelegt werden (z. B. `https://yourdomain.com`) |
+| `API_BASE_URL` | **Produktion** | `http://localhost:8000` | Extern erreichbare Backend-URL zum Erstellen von OAuth-Callback-URLs. Muss in der Produktion festgelegt werden |
+| `BACKEND_URL` | Nein | *(fällt auf `PUBLIC_BACKEND_URL`, danach auf `FRONTEND_URL` zurück)* | Öffentliche Basis-URL des Backends zum Erstellen der Callback-URL, die für einen Feishu-Kanal angezeigt wird, sowie von Links in Kanalkarten. Festlegen, wenn das Backend unter einer anderen Adresse als das Portal erreichbar ist |
+| `NEXT_PUBLIC_API_URL` | **Produktion** | *(wird automatisch als `<hostname>:8000` erkannt)* | Backend-Basis-URL für die browserseitigen OAuth-Weiterleitungen. **Dies ist eine Frontend-Build-Zeit-Variable** — für die lokale Entwicklung in `frontend/.env.local` festlegen oder bei benutzerdefinierten Produktionsbereitstellungen als Docker-Build-Argument übergeben. Die automatische Erkennung funktioniert bei standardmäßigen Reverse-Proxy-Konfigurationen (Port 80/443). |
 
-> **Prod** = lokal optional (die Standardwerte funktionieren), aber **für jede Bereitstellung mit Internetzugriff erforderlich**.
+> **Produktion** = lokal optional (die Standardwerte funktionieren), aber **für jede Bereitstellung mit Internetzugriff erforderlich**.
 
-### OAuth-Callback-URLs zum Registrieren bei jedem Anbieter
+### OAuth-Callback-URLs, die bei jedem Anbieter registriert werden müssen
 
-Das Backend konstruiert Callback-URLs als: `{API_BASE_URL}/api/auth/oauth/{provider}/callback`
+Das Backend erstellt Callback-URLs im folgenden Format: `{API_BASE_URL}/api/auth/oauth/{provider}/callback`
 
 | Anbieter | Zu registrierende Callback-URL |
-|----------|--------------------------|
+|----------|--------------------------------|
 | GitHub | `https://yourdomain.com/api/auth/oauth/github/callback` |
 | Google | `https://yourdomain.com/api/auth/oauth/google/callback` |
 | Discord | `https://yourdomain.com/api/auth/oauth/discord/callback` |
 
 ---
 
-## Cloudflare Tunnel (Optional)
+## Cloudflare Tunnel (optional)
 
-Leiten Sie den gesamten Datenverkehr über Cloudflares Netzwerk um, anstatt Ports direkt freizulegen. Eliminiert die Notwendigkeit für Nginx, SSL-Zertifikate und offene Firewall-Regeln. Siehe den Abschnitt [Production Deployment](/quickstart#cloudflare-tunnel) für Setupanweisungen.
+Leiten Sie den gesamten Datenverkehr über das Netzwerk von Cloudflare, anstatt Ports direkt freizugeben. Dadurch entfallen Nginx, SSL-Zertifikate und offene Firewall-Regeln. Eine Anleitung zur Einrichtung finden Sie im Abschnitt [Produktionsbereitstellung](/quickstart#cloudflare-tunnel).
 
 <Warning>
-**Benutzer in Festlandchina**: Cloudflare Free/Pro/Business-Pläne haben keine PoPs in Festlandchina. Der Datenverkehr wird zu Overseas-Edges weitergeleitet, was häufig zu 502-Fehlern führt. Verwenden Sie dies nicht, wenn Ihre primären Benutzer in Festlandchina sind, es sei denn, Sie haben Cloudflare Enterprise mit China Network.
+**Nutzer auf dem chinesischen Festland**: Die Cloudflare-Tarife Free, Pro und Business verfügen über keine PoPs auf dem chinesischen Festland. Der Datenverkehr wird zu Edge-Standorten im Ausland geleitet, was häufige 502-Fehler verursacht. Verwenden Sie dies nicht, wenn sich Ihre primären Nutzer auf dem chinesischen Festland befinden, es sei denn, Sie verfügen über Cloudflare Enterprise mit China Network.
 </Warning>
-
-| Variable | Erforderlich | Standard | Beschreibung |
-|---|---|---|---|
-| `CLOUDFLARE_TUNNEL_TOKEN` | **Ja** (bei Verwendung von Tunnel) | — | Token von Cloudflare Zero Trust → Networks → Tunnels → Ihr Tunnel → Configure. Beginnt mit `eyJ...`. Erforderlich durch den `cloudflared` Sidecar in `docker-compose.tunnel.yml`. |
-
----
-
-## Analytics (Optional)
-
-Alle Analytics-Anbieter sind optional. Legen Sie eine beliebige Kombination fest — alle aktiven Anbieter werden gleichzeitig geladen. Lassen Sie alle leer, um Analytics vollständig zu deaktivieren (empfohlen für lokale Entwicklung).
-
-| Variable | Erforderlich | Standard | Beschreibung |
-|---|---|---|---|
-| `NEXT_PUBLIC_GA_MEASUREMENT_ID` | Nein | — | Google Analytics 4 Measurement ID (z. B. `G-XXXXXXXXXX`). Erhalten Sie Ihre ID unter [analytics.google.com](https://analytics.google.com) |
-| `NEXT_PUBLIC_UMAMI_SCRIPT_URL` | Nein | — | Umami Analytics Script URL (z. B. `https://your-umami.com/script.js`). Selbst gehostet, datenschutzfreundliche Alternative — [umami.is](https://umami.is) |
-| `NEXT_PUBLIC_UMAMI_WEBSITE_ID` | Nein | — | Umami Website ID. Erforderlich, wenn `NEXT_PUBLIC_UMAMI_SCRIPT_URL` gesetzt ist |
-| `NEXT_PUBLIC_PLAUSIBLE_DOMAIN` | Nein | — | Plausible Analytics Domain (z. B. `yourdomain.com`). Leichtgewichtig, datenschutzfreundlich — [plausible.io](https://plausible.io) |
-| `NEXT_PUBLIC_PLAUSIBLE_SCRIPT_URL` | Nein | `https://plausible.io/js/script.js` | Benutzerdefinierte Plausible Script URL für selbst gehostete Instanzen |
-
-> Alle `NEXT_PUBLIC_*` Analytics-Variablen sind **Build-Zeit** — Änderungen erfordern einen Frontend-Rebuild, um wirksam zu werden.
-
-## Stripe Billing (optional)
-
-Stripe ermöglicht kostenpflichtige Abonnements. Lassen Sie alle drei Variablen leer, um die Abrechnung zu deaktivieren – der Rest von FIM One funktioniert unverändert. **Beide** `STRIPE_SECRET_KEY` **und** `STRIPE_WEBHOOK_SECRET` müssen gemeinsam gesetzt werden; eine unvollständige Konfiguration führt bei der ersten Verwendung zu einem Fehler. Welche Zugriffskonfiguration gilt (keine Abonnements, enthaltene + kostenpflichtige oder nur kostenpflichtige Abonnements), wird im Admin-Panel festgelegt; siehe [Abrechnung](/configuration/billing).
 
 | Variable | Erforderlich | Standardwert | Beschreibung |
 |---|---|---|---|
-| `STRIPE_SECRET_KEY` | Nein | — | Geheimer Stripe-API-Schlüssel. Muss mit `sk_test_` / `sk_live_` (vollständiger Zugriff) oder `rk_test_` / `rk_live_` (eingeschränkter Schlüssel) beginnen. Sie finden ihn im Stripe Dashboard unter „Developers“ → „API keys“. Übertragen Sie niemals einen `sk_live_*`-Schlüssel in den Quellcode. |
-| `STRIPE_WEBHOOK_SECRET` | Nein | — | Geheimer Signaturschlüssel für Stripe-Webhooks (`whsec_*`). Wird erstellt, wenn Sie den Webhook-Endpunkt unter Stripe Dashboard → „Developers“ → „Webhooks“ → „Add endpoint“ registrieren. Wird benötigt, um eingehende Webhook-Payloads zu überprüfen. |
-| `STRIPE_BILLING_RETURN_URL` | Nein | `http://localhost:3000/settings?tab=billing` | URL, zu der Stripe Nutzer nach Checkout- oder Customer-Portal-Sitzungen weiterleitet. Legen Sie hier die Seite mit den Abrechnungseinstellungen in Ihrer Produktionsumgebung fest (z. B. `https://your-domain.com/settings?tab=billing`). |
-|
+| `CLOUDFLARE_TUNNEL_TOKEN` | **Ja** (bei Verwendung von Tunnel) | — | Token aus Cloudflare Zero Trust → Networks → Tunnels → Ihrem Tunnel → Configure. Beginnt mit `eyJ...`. Wird vom `cloudflared`-Sidecar in `docker-compose.tunnel.yml` benötigt. |
+
+---
+
+## Analytics (optional)
+
+Alle Analytics-Anbieter sind optional. Legen Sie eine beliebige Kombination fest — alle aktiven Anbieter werden gleichzeitig geladen. Lassen Sie alle Felder leer, um Analytics vollständig zu deaktivieren (für die lokale Entwicklung empfohlen).
+
+| Variable | Erforderlich | Standardwert | Beschreibung |
+|---|---|---|---|
+| `NEXT_PUBLIC_GA_MEASUREMENT_ID` | Nein | — | Google Analytics 4-Mess-ID (z. B. `G-XXXXXXXXXX`). Ihre ID erhalten Sie unter [analytics.google.com](https://analytics.google.com) |
+| `NEXT_PUBLIC_UMAMI_SCRIPT_URL` | Nein | — | Umami-Analytics-Skript-URL (z. B. `https://your-umami.com/script.js`). Selbst gehostete, datenschutzfreundliche Alternative — [umami.is](https://umami.is) |
+| `NEXT_PUBLIC_UMAMI_WEBSITE_ID` | Nein | — | Umami-Website-ID. Erforderlich, wenn `NEXT_PUBLIC_UMAMI_SCRIPT_URL` festgelegt ist |
+| `NEXT_PUBLIC_PLAUSIBLE_DOMAIN` | Nein | — | Plausible-Analytics-Domain (z. B. `yourdomain.com`). Schlanke, datenschutzfreundliche Lösung — [plausible.io](https://plausible.io) |
+| `NEXT_PUBLIC_PLAUSIBLE_SCRIPT_URL` | Nein | `https://plausible.io/js/script.js` | Benutzerdefinierte Plausible-Skript-URL für selbst gehostete Instanzen |
+
+> Alle Analytics-Variablen mit `NEXT_PUBLIC_*` werden **zur Build-Zeit** festgelegt — Änderungen erfordern einen erneuten Frontend-Build, um wirksam zu werden.
+
+---
+
+## Stripe-Abrechnung (optional)
+
+Stripe ermöglicht kostenpflichtige Abonnements. Lassen Sie alle drei Variablen leer, um die Abrechnung zu deaktivieren — der Rest von FIM One funktioniert unverändert weiter. **Sowohl** `STRIPE_SECRET_KEY` **als auch** `STRIPE_WEBHOOK_SECRET` müssen gemeinsam gesetzt werden; eine unvollständige Konfiguration führt bei der ersten Verwendung zu einem Fehler. Welches Zugriffsmodell gilt (keine Abonnements, enthalten + kostenpflichtig oder nur kostenpflichtig), wird im Admin-Panel festgelegt. Siehe [Abrechnung](/configuration/billing).
+
+| Variable | Erforderlich | Standardwert | Beschreibung |
+|---|---|---|---|
+| `STRIPE_SECRET_KEY` | Nein | — | Geheimer Stripe-API-Schlüssel. Muss mit `sk_test_` / `sk_live_` (vollständiger Zugriff) oder `rk_test_` / `rk_live_` (eingeschränkter Schlüssel) beginnen. Sie finden Ihren Schlüssel im Stripe-Dashboard → Developers → API keys. Übertragen Sie niemals einen `sk_live_*`-Schlüssel in den Quellcode. |
+| `STRIPE_WEBHOOK_SECRET` | Nein | — | Signaturgeheimnis für Stripe-Webhooks (`whsec_*`). Wird erstellt, wenn Sie den Webhook-Endpunkt unter Stripe-Dashboard → Developers → Webhooks → Add endpoint registrieren. Wird zur Überprüfung eingehender Webhook-Payloads benötigt. |
+| `STRIPE_BILLING_RETURN_URL` | Nein | `http://localhost:3000/settings?tab=billing` | URL, zu der Stripe Benutzer nach Checkout- oder Customer-Portal-Sitzungen weiterleitet. Setzen Sie diesen Wert auf Ihre produktive Seite mit den Abrechnungseinstellungen (z. B. `https://your-domain.com/settings?tab=billing`). |

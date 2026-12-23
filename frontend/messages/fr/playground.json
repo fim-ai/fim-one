@@ -211,5 +211,7 @@
   },
   "imagesNotReadable": "Le modèle sélectionné ne peut pas lire les images. Il recevra uniquement le nom du fichier.",
   "sendButton": "Envoyer",
-  "stopButton": "Arrêter"
+  "stopButton": "Arrêter",
+  "keepRunning": "Continuer à exécuter lorsque je quitte",
+  "keepRunningHint": "La tâche se poursuit après la fermeture de la page ou la perte de la connexion. Revenez à la conversation pour voir sa progression ; arrêtez-la avec le bouton d’arrêt."
 }

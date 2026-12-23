@@ -10,7 +10,7 @@ description: "FIM One貢献者向けの開発規約、型安全性、テスト�
 
 ## セットアップ
 
-前提条件: Python 3.11.5+、[uv](https://docs.astral.sh/uv/)、Node.js 18+、pnpm。
+前提条件: Python 3.11.5 以降、[uv](https://docs.astral.sh/uv/)、Node.js 18 以降、pnpm。
 
 ```bash
 git clone https://github.com/fim-ai/fim-one.git && cd fim-one
@@ -21,10 +21,10 @@ bash scripts/setup-hooks.sh                # pre-commit hooks (required)
 ```
 
 <Note>
-  `LLM_API_KEY` はバックエンドをローカルで実行するか、コミット時に自動翻訳されたロケール出力をプレビューするためにのみ必要です。キーを持たないコントリビューターは、EN の変更をコミットできます。GitHub Actions ワークフローが PR マージ後に `master` で翻訳します。下記の [i18n](#i18n) を参照してください。
+  `LLM_API_KEY` は、バックエンドをローカルで実行する場合、またはコミット時に自動翻訳されたロケール出力をプレビューする場合にのみ必要です。キーを持たないコントリビューターも EN の変更をコミットできます — PR のマージ後、GitHub Actions のワークフローが `master` 上で翻訳を実行します。以下の [国際化](#i18n) を参照してください。
 </Note>
 
-すべてが機能することを確認します:
+すべてが正常に動作することを確認します:
 
 ```bash
 uv run pytest tests/ -x -q                # tests
@@ -92,17 +92,17 @@ mypy strict モードが強制されています。コードベース全体が�
 
 ## pre-commit フックのパイプライン
 
-フックはすべてのコミットで自動的に実行されます。各ステップに関連するステージ済みファイルのみを処理するため、Python ファイルだけを変更した場合は i18n ステップがスキップされ、その逆も同様です。
+フックはコミットごとに自動的に実行されます。各ステップでは、そのステップに関連するステージ済みファイルのみが処理されます。たとえば、Python ファイルのみを変更した場合は i18n ステップがスキップされ、その逆も同様です。
 
-| 順序 | ステップ | トリガー | 処理内容 |
+| 順序 | ステップ | トリガー | 実行内容 |
 |---|---|---|---|
-| 0 | 言語環境編集ガード | `messages/{locale}/`、`docs/{locale}/`、または `README.{locale}.md` 配下のステージ済みファイル | コミットを中止します。`scripts/translation-glossary.md` を使って翻訳を修正してください。唯一の上書き方法は `TRANSLATION_REPAIR=1` です。これは、英語の変更がすでにコミットされている場合に、`scripts/translate.py` の出力をコミットするために使用します。 |
+| 0 | ロケール編集ガード | `messages/{locale}/`、`docs/{locale}/`、または `README.{locale}.md` 配下のステージ済みファイル | コミットを中止します。翻訳の修正には、代わりに `scripts/translation-glossary.md` を使用してください。唯一のオーバーライドは `TRANSLATION_REPAIR=1` です。これは、英語の変更がすでにコミットされている場合に、`scripts/translate.py` の出力をコミットするために使用します。 |
 | 1 | OpenAPI 仕様の再生成 | `src/fim_one/web/**/*.py` が変更された場合 | FastAPI のルートから `docs/openapi.json` を再エクスポートします |
-| 2 | ドキュメントナビゲーションの再生成 | `docs/nav.template.json`、`docs/docs.base.json`、`scripts/docs-nav-glossary.json`、または `docs/nav-overrides/*.json` が変更された場合 | `scripts/build-docs-nav.py` を使って `docs/docs.json` を再構築します |
-| 3 | i18n 翻訳 | `messages/en/*.json`、`docs/*.mdx`、または `README.md` が変更された場合（ローカルの `LLM_API_KEY` が必要です。ない場合はマージ後に CI が処理します） | 新規または変更されたキーをすべての対象言語に翻訳します |
-| 4 | mypy 型チェック | `src/fim_one/**/*.py` 配下のファイルが変更された場合 | ステージ済みファイルに対して、完全な import チェーンを含めて mypy を実行します |
-| 5 | 行動評価の最新性 | `scripts/eval_stamp.py` の監視リストにあるステージ済みファイル（システムプロンプト、ReAct ループ、組み込みツール） | 変更に対して `uv run pytest evals/ -q` が実行されるまでコミットを拒否します。`SKIP_EVALS=1` でバイパスできます |
-| 6 | Markdown リンクゲート | `.md` / `.mdx` ファイルがステージされた場合 | `scripts/check_md_links.py` が、`docs/` 全体を対象に、存在しないページやアセットへのリンク、およびどの見出しにも一致しない `#anchors` を拒否します（ステージしていないファイルのリンクも、名前変更によって壊れる可能性があります）。CI でも実行されます。 |
+| 2 | ドキュメントナビゲーションの再生成 | `docs/nav.template.json`、`docs/docs.base.json`、`scripts/docs-nav-glossary.json`、または `docs/nav-overrides/*.json` が変更された場合 | `scripts/build-docs-nav.py` を使用して `docs/docs.json` を再構築します |
+| 3 | i18n 翻訳 | `messages/en/*.json`、`docs/*.mdx`、または `README.md` が変更された場合（ローカルの `LLM_API_KEY` が必要です。設定されていない場合は、マージ後に CI が処理します） | 新規または変更されたキーを、すべての対象ロケールに翻訳します |
+| 4 | mypy 型チェック | `src/fim_one/**/*.py` 配下のファイルが変更された場合 | ステージ済みファイルに対して、完全なインポートチェーンを使用して mypy を実行します |
+| 5 | 動作評価の鮮度チェック | `scripts/eval_stamp.py` の監視対象リストにあるステージ済みファイル（システムプロンプト、ReAct ループ、組み込みツール） | 変更に対して `uv run pytest evals/ -q` が実行されるまでコミットを拒否します。`SKIP_EVALS=1` でバイパスできます |
+| 6 | Markdown リンクゲート | `.md` / `.mdx` ファイルがステージされた場合 | `scripts/check_md_links.py` が、`docs/` 全体を対象に、存在しないページやアセットへのリンク、およびどの見出しにも一致しない `#anchors` を拒否します（名前変更によって、ステージしていないファイル内のリンクが壊れる場合もあります）。CI でも実行されます。 |
 | 7 | MDX 検証 | `.mdx` ファイルがステージされた場合 | Mintlify に到達する前に JSX/MDX 構文を検証します |
 
 いずれかのステップが失敗すると、コミットは中止されます。報告されたエラーを修正して、再度実行してください。
@@ -111,26 +111,26 @@ mypy strict モードが強制されています。コードベース全体が�
 
 ## i18n
 
-FIM One は 6 つのロケール（EN、ZH、JA、KO、DE、FR）をサポートしています。翻訳は完全に自動化されています。
+FIM One は 6 つの言語環境（EN、ZH、JA、KO、DE、FR）をサポートしています。翻訳は完全に自動化されています。
 
-**英語のソースファイルのみを編集してください。**
+**英語のソースファイルのみ編集してください：**
 
 - `frontend/messages/en/{namespace}.json` -- UI 文字列
-- `docs/*.mdx`（ルートレベル、ロケールのサブディレクトリではありません） -- ドキュメント
-- `README.md` -- プロジェクトの readme
+- `docs/*.mdx`（ロケールのサブディレクトリではなく、ルートレベル）-- ドキュメント
+- `README.md` -- プロジェクトの README
 
-その他のロケールファイル（`messages/zh/`、`docs/zh/`、`README.zh.md` など）は**自動生成**されるため、手動で編集すると pre-commit フックによってコミットが拒否されます。誤訳を修正するには、[翻訳ルールのプロンプトに注入される、すべての翻訳に関する唯一の信頼できる情報源](https://github.com/fim-ai/fim-one/blob/master/scripts/translation-glossary.md)である [`scripts/translation-glossary.md`](https://github.com/fim-ai/fim-one/blob/master/scripts/translation-glossary.md) を編集し、`uv run scripts/translate.py --files <en-sources> --force` で対象ファイルを再生成してください。Glossary の修正は、恒久的に 5 つすべてのロケールに適用されます。
+その他のロケールファイル（`messages/zh/`、`docs/zh/`、`README.zh.md` など）は**自動生成**され、手動で編集したファイルのコミットは pre-commit フックによって拒否されます。誤訳を修正するには、[`scripts/translation-glossary.md`](https://github.com/fim-ai/fim-one/blob/master/scripts/translation-glossary.md) を編集してください。これは、すべての翻訳ルールに対してプロンプトに注入される唯一の信頼できる情報源です。その後、`uv run scripts/translate.py --files <en-sources> --force` で対象ファイルを再生成します。用語集の修正は、恒久的に 5 つすべてのロケールに適用されます。
 
-**ロケールファイルを生成する方法は 2 つあります。**
+**ロケールファイルを生成する 2 つの方法：**
 
-1. **ローカルの pre-commit フック** — `.env` に `LLM_API_KEY` が設定されている場合に実行されます。プッシュ前に翻訳が行われるため、出力をプレビューできます。
-2. **CI フォールバック** — ローカルフックにキーがなくスキップされた場合、[`.github/workflows/i18n-sync.yml`](https://github.com/fim-ai/fim-one/blob/master/.github/workflows/i18n-sync.yml) がマージ後に `master` 上で翻訳を実行し、結果を自動的にコミットします。
+1. **ローカルの pre-commit フック** -- `.env` に `LLM_API_KEY` が設定されている場合に実行されます。プッシュ前に翻訳されるため、出力をプレビューできます。
+2. **CI フォールバック** -- ローカルフックにキーがなくスキップされた場合、[`.github/workflows/i18n-sync.yml`](https://github.com/fim-ai/fim-one/blob/master/.github/workflows/i18n-sync.yml) がマージ後に `master` 上で翻訳を実行し、結果を自動的にコミットします。
 
-API キーを持たないコントリビューターも、EN の変更を自由にコミットできます。CI のフローによって、ロケールファイルが確実に反映されます。
+API キーを持たないコントリビューターも、EN の変更を自由にコミットできます。CI の処理によって、ロケールが正しく反映されます。
 
-**新しい i18n ネームスペースを追加する:** `messages/en/{ns}.json` を作成してください。その他のロケールファイルは、次回のコミット時またはマージ後の CI 実行時に生成されます。
+**新しい i18n 名前空間の追加：** `messages/en/{ns}.json` を作成してください。他のロケールファイルは、次回のコミット時、またはマージ後の CI 実行時に生成されます。
 
-**すべてを再翻訳する:** `uv run scripts/translate.py --all`（ローカルの `LLM_API_KEY` が必要です）。
+**全体を強制的に再翻訳：** `uv run scripts/translate.py --all`（ローカルの `LLM_API_KEY` が必要です）。
 
 ---
 

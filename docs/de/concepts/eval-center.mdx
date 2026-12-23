@@ -1,32 +1,32 @@
 ---
 title: "Evaluierungszentrum"
 icon: "flask"
-description: "Bewerten Sie Ihre Agenten quantitativ mit Testdatensätzen und automatisierter LLM-Bewertung."
+description: "Benchmarken Sie Ihre Agenten quantitativ mit Testdatensätzen und automatisierter LLM-Bewertung."
 ---
 
-Mit dem Evaluierungszentrum können Sie die Qualität Ihrer Agenten **vor** dem Einsatz in der Produktion überprüfen. Erstellen Sie einen Datensatz mit Testfällen, führen Sie diese gegen jeden Agenten aus, den Sie besitzen, und erhalten Sie einen quantitativen Bericht mit Bestehen-/Nichtbestehen-Bewertungen für jeden Fall, Latenz und Token-Nutzung.
+Mit dem Evaluierungszentrum können Sie die Qualität Ihrer Agenten **vor** der Bereitstellung in der Produktion überprüfen. Erstellen Sie einen Datensatz mit Testfällen, führen Sie diese mit jedem Agenten aus, den Sie besitzen, und erhalten Sie einen quantitativen Bericht mit Bestehen/Nichtbestehen-Bewertungen für jeden Fall, Latenz und Token-Nutzung.
 
 <Info>
-Für die Prüfung durch die Beschaffung in Unternehmen entwickelt – jedes Ergebnis ist prüfbar, reproduzierbar und dauerhaft gespeichert.
+Entwickelt für die Überprüfung im Rahmen der Beschaffung durch Unternehmen – jedes Ergebnis ist prüfbar, reproduzierbar und dauerhaft gespeichert.
 </Info>
 
 ## So funktioniert es
 
-Jeder Evaluationslauf führt für jeden Testfall eine **dreistufige Pipeline** aus:
+Jeder Evaluierungslauf führt für jeden Testfall eine **dreistufige Pipeline** aus:
 
 <Steps>
-  <Step title="Ausführung des Agenten">
-    Ein echter ReActAgent führt den Prompt des Testfalls aus. Dabei kommt dieselbe Engine wie im Chat zum Einsatz, einschließlich der Anweisungen des Agenten und der integrierten Tools. Kein Mocking, keine Abkürzungen.
+  <Step title="Agentenausführung">
+    Ein echter ReActAgent führt die Eingabeaufforderung des Testfalls aus. Dieselbe Engine wie im Chat, mit den Anweisungen des Agents und den integrierten Tools. Kein Mocking, keine Abkürzungen.
 
-    Erzeugt werden: **Antwort**, **Latenz**, **Token-Nutzung**.
+    Ergebnis: **Antwort**, **Latenz**, **Token-Nutzung**.
   </Step>
   <Step title="LLM-Bewertung">
     Ein separates „Grader“-LLM (schnelles Modell) bewertet die Antwort anhand des erwarteten Verhaltens und der Assertions.
 
-    Eingabe: Prompt + erwartetes Verhalten + Assertions + Antwort. Ausgabe: `{ verdict: "pass"|"fail", reasoning: "..." }`.
+    Eingabe: Eingabeaufforderung + erwartetes Verhalten + Assertions + Antwort. Ausgabe: `{ verdict: "pass"|"fail", reasoning: "..." }`.
   </Step>
   <Step title="Speichern und Aggregieren">
-    Das Ergebnis jedes Testfalls wird in der Datenbank gespeichert. Nach Abschluss aller Testfälle werden **Erfolgsrate**, **durchschnittliche Latenz** und **Gesamtzahl der Tokens** berechnet und dem Lauf zugeordnet.
+    Das Ergebnis jedes Falls wird in der Datenbank gespeichert. Nach Abschluss aller Fälle werden **Erfolgsrate**, **durchschnittliche Latenz** und **Gesamtzahl der Tokens** berechnet und dem Lauf zugeordnet.
   </Step>
 </Steps>
 
@@ -95,33 +95,34 @@ Während ein Durchlauf läuft (`pending` oder `running` Status), wird die Seite 
 
 ### Enthalten
 - **Integrierte Tools**: calculator, web_search, web_fetch, python_exec, file_ops usw.
-- **Anweisungen des Agents**: Die `instructions` des Agents werden weitergeleitet
-- **Konfiguriertes Modell des Agents**: Wenn der Agent eine Inline-Modellkonfiguration besitzt, wird dieses Modell verwendet; andernfalls das Standardsystemmodell
+- **Anweisungen des Agents**: Die `instructions` des Agents werden weitergegeben.
+- **Konfiguriertes Modell des Agents**: Wenn der Agent eine Inline-Modellkonfiguration enthält, wird dieses Modell verwendet; andernfalls das Systemstandardmodell.
 
 ### Nicht enthalten (absichtlich)
-- **Konnektoren**: Externe HTTP-Konnektoren erfordern Live-Dienste von Drittanbietern – sie werden bei der Evaluierung übersprungen, um instabile Tests zu vermeiden
+- **Connectors**: Externe HTTP-Connectors erfordern aktive Dienste von Drittanbietern – sie werden bei der Evaluierung übersprungen, um instabile Tests zu vermeiden
 - **MCP-Server**: Aus demselben Grund – Abhängigkeiten von externen Prozessen
-- **Unterhaltungsverlauf**: Jeder Fall wird isoliert und ohne vorherigen Kontext ausgeführt
-- **Wissensdatenbanken**: Die Wissensdatenbanken des Agenten sind im Evaluierungsmodus nicht eingebunden
+- **Konversationsverlauf**: Jeder Fall wird isoliert und ohne vorherigen Kontext ausgeführt
+- **Wissensdatenbanken**: Die Wissensdatenbanken des Agents sind im Evaluierungsmodus nicht angehängt
 
 <Info>
-Das bedeutet, dass die Evaluierungsergebnisse die **Fähigkeit des Agenten zum Schlussfolgern und zur Tool-Nutzung** widerspiegeln, nicht seine Integration mit externen Diensten. Teste Konnektoren separat über die Funktion „Connector Test“.
+Das bedeutet, dass die Evaluierungsergebnisse die **Fähigkeiten des Agents zum Schlussfolgern und zur Tool-Nutzung** widerspiegeln, nicht seine Integration mit externen Diensten. Teste Connectors separat über die Funktion „Connector testen“.
 </Info>
 
+WICHTIG: <!--CODE_BLOCK_N--> Platzhalter stehen für vorab extrahierte Codeblöcke. Bewahre jeden Platzhalter exakt unverändert auf. Übersetze, ändere oder entferne sie NICHT.
 
-## Der Grader
+## Der Bewerter
 
-Der Grader ist ein LLM (das „schnelle“ Modell des Systems), das vier Informationen erhält und ein strukturiertes JSON-Urteil zurückgibt:
+Der Bewerter ist ein LLM (das „schnelle“ Modell des Systems), das vier Informationen erhält und ein strukturiertes JSON-Urteil zurückgibt:
 
 **System-Prompt:**
-> Sie sind ein unparteiischer KI-Evaluator. Ihre Aufgabe besteht darin zu beurteilen, ob die Antwort eines KI-Agenten für eine bestimmte Eingabeaufforderung das erwartete Verhalten erfüllt.
+> Du bist ein unparteiischer KI-Evaluator. Deine Aufgabe besteht darin zu beurteilen, ob die Antwort eines KI-Agenten für einen bestimmten Prompt das erwartete Verhalten erfüllt.
 >
-> Bewerten Sie streng, aber fair. Ein „pass“ setzt voraus, dass die Antwort die Eingabeaufforderung gemäß dem erwarteten Verhalten tatsächlich erfüllt. Ein „fail“ bedeutet, dass die Antwort falsch, unvollständig oder themenfremd ist oder wichtige Anforderungen nicht erfüllt.
+> Sei streng, aber fair. Ein „bestanden“ setzt voraus, dass die Antwort den Prompt entsprechend dem erwarteten Verhalten tatsächlich erfüllt. „Nicht bestanden“ bedeutet, dass die Antwort falsch, unvollständig oder themenfremd ist oder wichtige Anforderungen verfehlt.
 
 **Die User-Nachricht enthält:**
-1. Die ursprüngliche Eingabeaufforderung
+1. Den ursprünglichen Prompt
 2. Das erwartete Verhalten
-3. Die Liste der Assertionen (oder „None specified“)
+3. Die Liste der Assertions (oder „Keine angegeben“)
 4. Die tatsächliche Antwort des Agenten
 
 **Ausgabeschema:**
@@ -132,7 +133,7 @@ Der Grader ist ein LLM (das „schnelle“ Modell des Systems), das vier Informa
 }
 ```
 
-Der Grader verwendet `structured_llm_call` mit Function Calling, um das Schema zu erzwingen. Wenn der Grader kein Urteil erzeugt (Netzwerkfehler, fehlerhafte Antwort), wird der Fall mit `fail` und der Begründung „Grader failed to produce a verdict.“ erfasst. `error` bedeutet, dass die Ausführung des Agenten selbst einen Fehler ausgelöst hat.
+Der Bewerter verwendet `structured_llm_call` mit Function Calling, um das Schema zu erzwingen. Wenn der Bewerter kein Urteil erzeugt (Netzwerkfehler oder fehlerhafte Antwort), wird der Fall mit dem Grund „Der Bewerter konnte kein Urteil erstellen.“ als „nicht bestanden“ erfasst. „Fehler“ bedeutet, dass bei der Ausführung des Agenten selbst eine Ausnahme aufgetreten ist.
 
 ## Best Practices
 

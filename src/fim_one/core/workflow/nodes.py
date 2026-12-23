@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from fim_one.core.assembly.principal import CallContext
     from fim_one.core.tool.base import BaseTool
     from fim_one.core.tool.registry import ToolRegistry
+    from fim_one.rag.base import Document
 
 logger = logging.getLogger(__name__)
 
@@ -1293,10 +1294,13 @@ async def _confirmed(
     asked = context.suspensions.get(node.id)
     if asked is None:
         if context.db_session_factory is None or not context.can_suspend:
+            reason = context.cannot_suspend_reason or (
+                "a single-step test and a workflow run by an agent as a tool cannot "
+                "wait for a person. Run the workflow itself to be asked"
+            )
             return failed(
                 f"Action '{action.name}' requires confirmation, and there is nobody to ask "
-                "here: a single-step test and a workflow run by an agent as a tool cannot "
-                "wait for a person. Run the workflow itself to be asked."
+                f"here: {reason}."
             )
         binding = call_context.binding
         principal = call_context.principal
@@ -1434,6 +1438,61 @@ async def _run_bound_query(tool: BaseTool, sql: str, store: VariableStore) -> An
 # model reads these in chat; a step has no reader, so it fails.
 _DATABASE_TOOL_ERRORS = ("[SQL Safety Error]", "[Timeout]", "[Error]")
 
+# How much of a callee's error text a failed step keeps.
+STEP_ERROR_MAX_CHARS = 500
+
+
+# Failures of a connector call that running it again can fix: the other
+# side was down, slow or unreachable (``ConnectorCallOutcome.failure``; a
+# 5xx answer too). A 4xx answer, a refused address and an answer too large
+# to read would be the same again, and a request that was answered may have
+# done something: those are not retried.
+_RETRYABLE_CONNECTOR_FAILURES = frozenset({"timeout", "network", "circuit_open"})
+
+
+async def _run_action(
+    adapter: BaseTool, params: dict[str, Any]
+) -> tuple[Any, str | None, bool]:
+    """Run a connector step's tool: ``(output, error, retryable)``.
+
+    *error* is ``None`` when it worked; *retryable* says whether the step's
+    retries may send it again (:data:`_RETRYABLE_CONNECTOR_FAILURES`).
+
+    An API connector's tool says itself whether its call failed
+    (``ConnectorToolAdapter.call``: a 4xx / 5xx answer, a timeout, a
+    network error, an address refused, the circuit breaker open); its text
+    is the error. A database tool reports a failed query only in its text
+    (:data:`_DATABASE_TOOL_ERRORS`), and is retried as before. In chat the
+    model reads either and decides; a step fails, as the HTTP Request step
+    does on a 4xx / 5xx unless its author turned that off.
+    """
+    from fim_one.core.tool.connector.adapter import ConnectorToolAdapter
+
+    if isinstance(adapter, ConnectorToolAdapter):
+        outcome = await adapter.call(**params)
+        retryable = outcome.failure in _RETRYABLE_CONNECTOR_FAILURES or (
+            outcome.failure == "http_status" and (outcome.status or 0) >= 500
+        )
+        return outcome.text, (outcome.text if outcome.failed else None), retryable
+    output = await adapter.run(**params)
+    return output, _failed_call_text(adapter.category, output), True
+
+
+def _failed_call_text(category: str, output: Any) -> str | None:
+    """*output* when it is a database tool's report of a query that failed."""
+    if category == "database" and isinstance(output, str) and output.startswith(
+        _DATABASE_TOOL_ERRORS
+    ):
+        return output
+    return None
+
+
+def _bounded_error(text: str) -> str:
+    """*text* cut to :data:`STEP_ERROR_MAX_CHARS` for the step's record."""
+    if len(text) <= STEP_ERROR_MAX_CHARS:
+        return text
+    return text[: STEP_ERROR_MAX_CHARS - 3] + "..."
+
 
 class KnowledgeRetrievalExecutor:
     """Query the RAG pipeline for relevant knowledge."""
@@ -1467,11 +1526,16 @@ class KnowledgeRetrievalExecutor:
             # the workflow (the same delegation as an agent's bound knowledge
             # bases). One that is not usable fails the step.
             kb_owners: dict[str, str] = {}
+            kb_names: dict[str, str] = {}
+            step_context = _step_call_context(node, context)
+            # Whose search it is: the principal the run acts for. Documents
+            # limited to other people are left out of what the step reads.
+            viewer_id = step_context.principal.user_id or None
             if kb_ids:
                 async with create_session() as db:
                     decision = await authorize_use(
                         db,
-                        _step_call_context(node, context),
+                        step_context,
                         ResourceKind.KNOWLEDGE_BASE,
                         kb_ids,
                     )
@@ -1485,6 +1549,7 @@ class KnowledgeRetrievalExecutor:
                         )
                 # Content lives under the owner's namespace.
                 kb_owners = {kb.id: kb.user_id for kb in decision.usable}
+                kb_names = {kb.id: str(getattr(kb, "name", "") or kb.id) for kb in decision.usable}
                 kb_ids = [kb_id for kb_id in kb_ids if kb_id in kb_owners]
             query_template = node.data.get("query_template", "")
             top_k = node.data.get("top_k", 5)
@@ -1499,26 +1564,43 @@ class KnowledgeRetrievalExecutor:
                     duration_ms=_ms_since(t0),
                 )
 
+            from fim_one.rag.retrieval_log import merge_by_score
+
             kb_manager = get_kb_manager()
-            all_results: list[dict[str, Any]] = []
+            found: list[tuple[dict[str, Any], Document]] = []
 
             for kb_id in kb_ids:
                 try:
                     results = await kb_manager.retrieve(
-                        query, kb_id=kb_id, user_id=kb_owners[kb_id], top_k=top_k
+                        query,
+                        kb_id=kb_id,
+                        user_id=kb_owners[kb_id],
+                        top_k=top_k,
+                        entry="workflow",
+                        viewer_id=viewer_id,
                     )
                     for r in results:
-                        all_results.append({
-                            "kb_id": kb_id,
-                            "content": r.content if hasattr(r, "content") else str(r),
-                            "score": r.score if hasattr(r, "score") else 0,
-                        })
+                        found.append(
+                            ({"kb_id": kb_id, "content": r.content, "score": r.score}, r)
+                        )
                 except Exception as e:
-                    logger.warning("KB search failed for %s: %s", kb_id, e)
+                    # One knowledge base that cannot be searched fails the
+                    # step: an empty result would read as "nothing found".
+                    from fim_one.core.assembly.mcp_address import strip_url_secrets
 
-            # Sort by score descending, limit to top_k
-            all_results.sort(key=lambda x: x.get("score", 0), reverse=True)
-            all_results = all_results[:top_k]
+                    logger.warning("KB search failed for %s: %s", kb_id, type(e).__name__)
+                    detail = strip_url_secrets(f"{type(e).__name__}: {e}") or type(e).__name__
+                    return NodeResult(
+                        node_id=node.id,
+                        status=NodeStatus.FAILED,
+                        error=_bounded_error(
+                            f"Searching knowledge base '{kb_names.get(kb_id, kb_id)}' "
+                            f"failed: {detail}"
+                        ),
+                        duration_ms=_ms_since(t0),
+                    )
+
+            all_results = merge_by_score(found, top_k)
 
             # Combine into text
             combined = "\n\n".join(
@@ -1576,6 +1658,7 @@ class ConnectorExecutor:
         t0 = time.time()
         if (failed := _missing_identity(node, context, t0)) is not None:
             return failed
+        approved = False
         try:
             from fim_one.db import create_session
 
@@ -1666,6 +1749,9 @@ class ConnectorExecutor:
                     return confirmed
                 # The arguments the approver was shown, not a fresh filling-in.
                 params = confirmed
+                # One approval, one execution: whatever happens next, the
+                # step's retries do not send the approved call again.
+                approved = True
 
             sql_template = params_template.get("sql")
             if (
@@ -1685,18 +1771,19 @@ class ConnectorExecutor:
                         error=failed_step.detail,
                         duration_ms=_ms_since(t0),
                     )
+                failed_call, retryable = _failed_call_text(adapter.category, output), True
             else:
-                output = await adapter.run(**params)
-            if (
-                adapter.category == "database"
-                and isinstance(output, str)
-                and output.startswith(_DATABASE_TOOL_ERRORS)
-            ):
+                output, failed_call, retryable = await _run_action(adapter, params)
+            if failed_call is not None:
+                # The step fails, so its error strategy applies, and its
+                # retries when running the call again can help; the answer
+                # is not passed on as the step's output.
                 return NodeResult(
                     node_id=node.id,
                     status=NodeStatus.FAILED,
-                    error=output,
+                    error=_bounded_error(failed_call),
                     duration_ms=_ms_since(t0),
+                    no_retry=approved or not retryable,
                 )
             await _store_output(node, store, output)
 
@@ -1713,6 +1800,7 @@ class ConnectorExecutor:
                 status=NodeStatus.FAILED,
                 error=f"Connector error: {exc}",
                 duration_ms=_ms_since(t0),
+                no_retry=approved,
             )
 class HumanInterventionExecutor:
     """Stop the run until a human has approved.
@@ -1772,7 +1860,8 @@ class HumanInterventionExecutor:
     ) -> NodeResult:
         # Extract node configuration
         title_template = node.data.get("title", "Approval required")
-        description_template = node.data.get("description", "")
+        # The editor's message field is ``prompt_message``.
+        description_template = node.data.get("description") or node.data.get("prompt_message", "")
         assignee_template = node.data.get("assignee", "")
         timeout_hours = float(
             node.data.get("timeout_hours", self.DEFAULT_TIMEOUT_HOURS)
@@ -2083,7 +2172,7 @@ class MCPExecutor:
             # Whose credential the server is opened with, or why the runner
             # may not open it, is decided in core/assembly.
             from fim_one.core.assembly.errors import AssemblyRefusal
-            from fim_one.core.assembly.toolset import ToolsetError, mcp_tools
+            from fim_one.core.assembly.toolset import ToolsetError, mcp_tools, tool_switched_off
 
             try:
                 tools, mcp_client = await mcp_tools(
@@ -2106,6 +2195,19 @@ class MCPExecutor:
                     target_tool = t
                     break
 
+            if target_tool is None and tool_switched_off(server, tool_name):
+                # Switched off by the server's owner after the step was
+                # written: not offered, so not run.
+                return NodeResult(
+                    node_id=node.id,
+                    status=NodeStatus.FAILED,
+                    error=(
+                        f"Tool '{tool_name}' of MCP server '{server.name}' is switched off "
+                        "by the server's owner. Turn it back on in the server's Manage "
+                        "Tools, or choose another tool for this step."
+                    ),
+                    duration_ms=_ms_since(t0),
+                )
             if target_tool is None:
                 available = [getattr(t, "_original_name", t.name) for t in tools]
                 return NodeResult(
@@ -2131,7 +2233,27 @@ class MCPExecutor:
                 tool_name,
                 list(params.keys()),
             )
-            output = await target_tool.run(**params)
+            from fim_one.core.mcp.adapter import MCPToolAdapter
+
+            if isinstance(target_tool, MCPToolAdapter):
+                outcome = await target_tool.call(**params)
+                if outcome.is_error:
+                    # The server answered that the call failed: the step
+                    # fails and its error strategy applies. It is not
+                    # retried: the tool ran and answered, and may have done
+                    # something (a transport error, raised below, is).
+                    return NodeResult(
+                        node_id=node.id,
+                        status=NodeStatus.FAILED,
+                        error=_bounded_error(
+                            f"MCP tool '{tool_name}' returned an error: {outcome.error_text}"
+                        ),
+                        duration_ms=_ms_since(t0),
+                        no_retry=True,
+                    )
+                output = outcome.text
+            else:
+                output = await target_tool.run(**params)
 
             # Store output
             await _store_output(node, store, output)
@@ -2171,6 +2293,15 @@ class MCPExecutor:
                         node.id,
                         exc_info=True,
                     )
+
+
+# The executors below live in their own modules and use the helpers above.
+from .aggregator_node import VariableAggregatorExecutor  # noqa: E402
+from .http_node import HttpRequestExecutor  # noqa: E402
+from .intent_node import IntentClassifierExecutor  # noqa: E402
+from .iteration_node import IterationExecutor, LoopExecutor  # noqa: E402
+from .text_node import TextProcessExecutor  # noqa: E402
+
 EXECUTOR_REGISTRY: dict[NodeType, type[NodeExecutor]] = {
     NodeType.START: StartExecutor,
     NodeType.END: EndExecutor,
@@ -2181,6 +2312,12 @@ EXECUTOR_REGISTRY: dict[NodeType, type[NodeExecutor]] = {
     NodeType.CONNECTOR: ConnectorExecutor,
     NodeType.HUMAN_INTERVENTION: HumanInterventionExecutor,
     NodeType.MCP: MCPExecutor,
+    NodeType.HTTP_REQUEST: HttpRequestExecutor,
+    NodeType.ITERATION: IterationExecutor,
+    NodeType.VARIABLE_AGGREGATOR: VariableAggregatorExecutor,
+    NodeType.TEXT_PROCESS: TextProcessExecutor,
+    NodeType.INTENT_CLASSIFIER: IntentClassifierExecutor,
+    NodeType.LOOP: LoopExecutor,
 }
 
 

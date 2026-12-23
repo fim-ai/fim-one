@@ -20,10 +20,26 @@ const TURN_BACK_ON: Record<string, (id: string) => Promise<unknown>> = {
   mcp_servers: (id) => activate(`/api/mcp-servers/${id}`, "PUT"),
   channels: (id) => activate(`/api/channels/${id}`, "PATCH"),
   api_keys: (id) => activate(`/api/me/api-keys/${id}/active`, "PATCH"),
+  skills: (id) => activate(`/api/skills/${id}`, "PUT"),
+  workflows_inline: (id) =>
+    apiFetch(`/api/workflows/${id}`, { method: "PUT", body: JSON.stringify({ status: "active" }) }),
+}
+
+/** Kinds put back through the notice's own restore call, one item at a time. */
+const PUT_BACK: Record<string, { item: "shared" | "subscription"; restorable: "restorable_shared" | "restorable_subscriptions" }> = {
+  shared: { item: "shared", restorable: "restorable_shared" },
+  subscriptions: { item: "subscription", restorable: "restorable_subscriptions" },
+}
+
+type Entry = SecurityNoticeItem["items"][number]
+
+function labelOf(i: Entry): string {
+  const extra = i.role ?? i.org_name
+  return extra ? `${i.name} (${extra})` : i.name
 }
 
 function namesOf(item: SecurityNoticeItem, more: (count: number) => string): string {
-  const names = item.items.slice(0, NAMES_INLINE).map((i) => (i.role ? `${i.name} (${i.role})` : i.name))
+  const names = item.items.slice(0, NAMES_INLINE).map(labelOf)
   const rest = item.count - names.length
   return rest > 0 ? `${names.join(", ")}, ${more(rest)}` : names.join(", ")
 }
@@ -46,11 +62,29 @@ export function NoticeBody({ notice, onDismissed }: { notice: SecurityNotice; on
   const [open, setOpen] = useState(false)
   const [done, setDone] = useState<Record<string, boolean>>({})
   const [error, setError] = useState(false)
+  const [skipped, setSkipped] = useState<string[]>([])
+  const [notPutBack, setNotPutBack] = useState<string[]>([])
 
   const run = async (key: string, action: () => Promise<unknown>) => {
     setError(false)
     try {
       await action()
+      setDone((prev) => ({ ...prev, [key]: true }))
+    } catch {
+      setError(true)
+    }
+  }
+
+  /** Restore a kept setting; one the server could not put back is reported, not marked done. */
+  const restore = async (key: string, action: () => ReturnType<typeof authApi.restoreFromSecurityNotice>) => {
+    setError(false)
+    try {
+      const res = await action()
+      if (res?.data?.skipped?.length) {
+        setSkipped((prev) => (prev.includes(key) ? prev : [...prev, key]))
+        return
+      }
+      setSkipped((prev) => prev.filter((k) => k !== key))
       setDone((prev) => ({ ...prev, [key]: true }))
     } catch {
       setError(true)
@@ -66,7 +100,26 @@ export function NoticeBody({ notice, onDismissed }: { notice: SecurityNotice; on
     }
   }
 
+  /** Share again or subscribe again; one the server refused is named, and stays offered. */
+  const putBack = async (doneKey: string, item: "shared" | "subscription", it: Entry) => {
+    setError(false)
+    try {
+      const res = await authApi.restoreFromSecurityNotice(item, {
+        resource_type: it.type ?? "",
+        resource_id: it.id,
+      })
+      if (res?.data?.skipped?.length) {
+        setNotPutBack((prev) => (prev.includes(it.name) ? prev : [...prev, it.name]))
+        return
+      }
+      setDone((prev) => ({ ...prev, [doneKey]: true }))
+    } catch {
+      setError(true)
+    }
+  }
+
   const more = (count: number) => t("more", { count })
+  const alreadyOn = new Set(notice.turned_back_on ?? [])
   const date = format.dateTime(new Date(notice.at), { dateStyle: "medium", timeStyle: "short" })
   const signIn = notice.sign_in ?? {}
   const lines: string[] = []
@@ -74,6 +127,11 @@ export function NoticeBody({ notice, onDismissed }: { notice: SecurityNotice; on
   if (signIn.second_factor_removed) lines.push(t("signInSecondFactor"))
   if (signIn.providers_unlinked?.length) {
     lines.push(t("signInProviders", { providers: signIn.providers_unlinked.join(", ") }))
+  }
+  if (signIn.organizations_left?.length) {
+    lines.push(
+      t("signInOrganizations", { names: signIn.organizations_left.map((o) => o.name).join(", ") }),
+    )
   }
   const entries: { key: string; text: string; kind: string; items: SecurityNoticeItem["items"] }[] = []
   if (signIn.api_keys?.length) {
@@ -115,22 +173,50 @@ export function NoticeBody({ notice, onDismissed }: { notice: SecurityNotice; on
               ))}
               {entries.map((entry) => {
                 const turnOn = TURN_BACK_ON[entry.kind]
+                const back = PUT_BACK[entry.kind]
+                const offered = back
+                  ? entry.items.filter((it) => (notice[back.restorable] ?? []).includes(`${it.type}:${it.id}`))
+                  : []
                 return (
                   <li key={entry.key}>
                     {entry.text}
+                    {back && offered.length > 0 && (
+                      <span className="ml-2 inline-flex flex-wrap gap-2">
+                        {offered.map((it) => {
+                          const doneKey = `${entry.kind}:${it.type}:${it.id}`
+                          return (
+                            <button
+                              key={doneKey}
+                              type="button"
+                              disabled={done[doneKey]}
+                              className="rounded border border-amber-600/40 px-1.5 py-0.5 text-xs hover:bg-amber-500/20 disabled:opacity-60"
+                              onClick={() => putBack(doneKey, back.item, it)}
+                            >
+                              {it.name}:{" "}
+                              {done[doneKey]
+                                ? t("restored")
+                                : back.item === "shared"
+                                  ? t("shareAgain")
+                                  : t("subscribeAgain")}
+                            </button>
+                          )
+                        })}
+                      </span>
+                    )}
                     {turnOn && (
                       <span className="ml-2 inline-flex flex-wrap gap-2">
                         {entry.items.map((it) => {
                           const doneKey = `${entry.kind}:${it.id}`
+                          const isOn = done[doneKey] || alreadyOn.has(doneKey)
                           return (
                             <button
                               key={it.id}
                               type="button"
-                              disabled={done[doneKey]}
+                              disabled={isOn}
                               className="rounded border border-amber-600/40 px-1.5 py-0.5 text-xs hover:bg-amber-500/20 disabled:opacity-60"
                               onClick={() => run(doneKey, () => turnOn(it.id))}
                             >
-                              {it.name}: {done[doneKey] ? t("resumed") : t("resume")}
+                              {it.name}: {isOn ? t("resumed") : t("resume")}
                             </button>
                           )
                         })}
@@ -149,7 +235,7 @@ export function NoticeBody({ notice, onDismissed }: { notice: SecurityNotice; on
                   type="button"
                   disabled={done[key]}
                   className="rounded border border-amber-600/40 px-2 py-0.5 text-xs hover:bg-amber-500/20 disabled:opacity-60"
-                  onClick={() => run(key, () => authApi.restoreFromSecurityNotice(key))}
+                  onClick={() => restore(key, () => authApi.restoreFromSecurityNotice(key))}
                 >
                   {done[key]
                     ? t("restored")
@@ -160,6 +246,8 @@ export function NoticeBody({ notice, onDismissed }: { notice: SecurityNotice; on
               ))}
             </div>
           )}
+          {skipped.includes("default_agent") && <p>{t("defaultAgentUnavailable")}</p>}
+          {notPutBack.length > 0 && <p>{t("notPutBack", { names: notPutBack.join(", ") })}</p>}
           {error && <p className="text-destructive">{t("failed")}</p>}
         </div>
         <button

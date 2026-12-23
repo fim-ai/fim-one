@@ -1,7 +1,20 @@
 """Dependency analyzer for Market Solutions.
 
-Resolves the full dependency tree for a Solution (agent, skill, workflow)
-and extracts credential schemas required for onboarding.
+Resolves the dependency tree of a Solution (agent, skill, workflow) and
+extracts the credential schemas onboarding asks for.
+
+Two readings of the same tree:
+
+- :func:`resolve_dependencies_for`: what one user gets with a solution.
+  Everything shown to a user or subscribed for them comes from here. A
+  reference counts only while the owner of the resource that makes it can
+  use its target (the rule a running agent or workflow step applies,
+  ``core.assembly.visibility.usable_reference_ids``), and a dependency is
+  named and handed to the user only when they own it or could subscribe to
+  it themselves (``subscribable_clause``). The rest is a number.
+- :func:`resolve_solution_dependencies`: every id the solution names,
+  unchecked. Only for removing what an earlier subscription installed;
+  never shown.
 """
 
 from __future__ import annotations
@@ -13,7 +26,13 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import select
 
 from fim_one.core.assembly.credentials import address_is_private
-from fim_one.core.workflow.blueprint_v2 import node_type_of
+from fim_one.core.assembly.visibility import (
+    ResourceKind,
+    model_for,
+    subscribable_clause,
+    usable_reference_ids,
+)
+from fim_one.core.workflow.blueprint_v2 import node_type_of, sub_step_of
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,6 +55,10 @@ class ContentDep:
     resource_type: str  # "knowledge_base" | "skill"
     resource_id: str
     resource_name: str
+    # Where it is shared, and whether the user the manifest was read for
+    # owns it. Not part of the response.
+    org_id: str | None = None
+    own: bool = False
 
 
 @dataclass
@@ -50,6 +73,9 @@ class ConnectionDep:
     # MCP server only: fallback is off and its address may carry a credential,
     # so only its owner can connect and no credential of the subscriber's helps.
     address_private: bool = False
+    # See :class:`ContentDep`.
+    org_id: str | None = None
+    own: bool = False
 
 
 @dataclass
@@ -58,11 +84,16 @@ class DependencyManifest:
 
     content_deps: list[ContentDep] = field(default_factory=list)
     connection_deps: list[ConnectionDep] = field(default_factory=list)
+    # References left out of a manifest read for a user: ``type:id`` of what
+    # the solution names but its author cannot use, or the user cannot
+    # subscribe to. Only their number is disclosed.
+    unavailable: set[str] = field(default_factory=set)
 
     def merge(self, other: DependencyManifest) -> None:
         """Merge another manifest into this one (for recursive resolution)."""
         self.content_deps.extend(other.content_deps)
         self.connection_deps.extend(other.connection_deps)
+        self.unavailable |= other.unavailable
 
     def deduplicate(self) -> None:
         """Remove duplicate dependencies (same resource referenced multiple times)."""
@@ -106,6 +137,7 @@ class DependencyManifest:
                 }
                 for d in self.connection_deps
             ],
+            "unavailable": len(self.unavailable),
         }
 
 
@@ -216,6 +248,9 @@ _WORKFLOW_NODE_REFS: dict[str, list[tuple[str, str]]] = {
     "MCP": [("server_id", "mcp_server")],
 }
 
+_KINDS: dict[str, ResourceKind] = {kind.value: kind for kind in ResourceKind}
+_CONNECTION_KINDS = frozenset({ResourceKind.CONNECTOR, ResourceKind.MCP_SERVER})
+
 
 async def _fetch_by_id(model_cls: Any, resource_id: str, db: AsyncSession) -> Any | None:
     """Fetch a single ORM instance by primary key, returning None if missing."""
@@ -223,331 +258,208 @@ async def _fetch_by_id(model_cls: Any, resource_id: str, db: AsyncSession) -> An
     return result.scalar_one_or_none()
 
 
-async def _resolve_agent(agent_id: str, db: AsyncSession) -> DependencyManifest:
-    """Resolve dependencies for a single Agent."""
-    from fim_one.db.models.agent import Agent
-    from fim_one.db.models.connector import Connector
-    from fim_one.db.models.knowledge_base import KnowledgeBase
-    from fim_one.db.models.mcp_server import MCPServer
-    from fim_one.db.models.skill import Skill
-
-    manifest = DependencyManifest()
-
-    agent = await _fetch_by_id(Agent, agent_id, db)
-    if agent is None:
-        return manifest
-
-    # Knowledge bases
-    kb_ids: list[str] = agent.kb_ids or []
-    for kb_id in kb_ids:
-        if not kb_id or not isinstance(kb_id, str):
-            continue
-        kb = await _fetch_by_id(KnowledgeBase, kb_id, db)
-        if kb is not None:
-            manifest.content_deps.append(
-                ContentDep(
-                    resource_type="knowledge_base",
-                    resource_id=kb.id,
-                    resource_name=kb.name,
-                )
-            )
-
-    # Connectors
-    connector_ids: list[str] = agent.connector_ids or []
-    for conn_id in connector_ids:
-        if not conn_id or not isinstance(conn_id, str):
-            continue
-        connector = await _fetch_by_id(Connector, conn_id, db)
-        if connector is not None:
-            manifest.connection_deps.append(
-                ConnectionDep(
-                    resource_type="connector",
-                    resource_id=connector.id,
-                    resource_name=connector.name,
-                    credential_schema=extract_connector_credential_schema(connector),
-                    allow_fallback=getattr(connector, "allow_fallback", False),
-                )
-            )
-
-    # Skills
-    skill_ids: list[str] = agent.skill_ids or []
-    for sid in skill_ids:
-        if not sid or not isinstance(sid, str):
-            continue
-        skill = await _fetch_by_id(Skill, sid, db)
-        if skill is not None:
-            manifest.content_deps.append(
-                ContentDep(
-                    resource_type="skill",
-                    resource_id=skill.id,
-                    resource_name=skill.name,
-                )
-            )
-            # Recursively resolve skill's own deps (resource_refs)
-            skill_manifest = await _resolve_skill(sid, db)
-            manifest.merge(skill_manifest)
-
-    # MCP servers
-    mcp_server_ids: list[str] = agent.mcp_server_ids or []
-    for server_id in mcp_server_ids:
-        if not server_id or not isinstance(server_id, str):
-            continue
-        server = await _fetch_by_id(MCPServer, server_id, db)
-        if server is not None:
-            manifest.connection_deps.append(
-                ConnectionDep(
-                    resource_type="mcp_server",
-                    resource_id=server.id,
-                    resource_name=server.name,
-                    credential_schema=extract_mcp_credential_schema(server),
-                    allow_fallback=getattr(server, "allow_fallback", False),
-                    address_private=address_is_private(server),
-                )
-            )
-
-    return manifest
+def _str_ids(value: Any) -> list[str]:
+    """The ids in a field that holds one id or a list of them."""
+    items = value if isinstance(value, list) else [value]
+    return [item.strip() for item in items if isinstance(item, str) and item.strip()]
 
 
-async def _resolve_skill(skill_id: str, db: AsyncSession) -> DependencyManifest:
-    """Resolve dependencies for a single Skill.
+class _Walk:
+    """One reading of a solution's dependency tree.
 
-    Skills store all external references in a unified ``resource_refs`` JSON
-    array.  Each entry has ``{"type": "<resource_type>", "id": "<uuid>", ...}``.
-    We classify them the same way Agents/Workflows do:
-    - ``knowledge_base`` → content dep (auto-included for subscribers)
-    - ``agent`` → content dep + recursively resolve the agent's own deps
-    - ``connector`` / ``mcp_server`` → connection dep (requires credentials)
+    With a *viewer_id* every reference is checked twice before it is named
+    or followed: the owner of the resource that makes it must be able to
+    use the target, and the viewer must own the target or be able to
+    subscribe to it. With none, every id is followed as written.
     """
-    from fim_one.db.models.agent import Agent
-    from fim_one.db.models.connector import Connector
-    from fim_one.db.models.knowledge_base import KnowledgeBase
-    from fim_one.db.models.mcp_server import MCPServer
-    from fim_one.db.models.skill import Skill
 
-    manifest = DependencyManifest()
+    def __init__(self, db: AsyncSession, viewer_id: str | None) -> None:
+        self.db = db
+        self.viewer_id = viewer_id
+        self.manifest = DependencyManifest()
+        # Solutions already expanded: a skill may name an agent that uses it.
+        self._expanded: set[tuple[ResourceKind, str]] = set()
+        self._modules: dict[ResourceKind, bool] = {}
 
-    skill = await _fetch_by_id(Skill, skill_id, db)
-    if skill is None:
-        return manifest
+    async def _module_on(self, kind: ResourceKind) -> bool:
+        if kind not in self._modules:
+            from fim_one.web.services.feature_flags import resource_module_enabled
 
-    resource_refs: list[dict[str, Any]] = skill.resource_refs or []
-    for ref in resource_refs:
-        if not isinstance(ref, dict):
-            continue
-        ref_type = ref.get("type")
-        ref_id = ref.get("id")
-        if not ref_id or not isinstance(ref_id, str):
-            continue
+            self._modules[kind] = await resource_module_enabled(self.db, kind.value)
+        return self._modules[kind]
 
-        if ref_type == "connector":
-            connector = await _fetch_by_id(Connector, ref_id, db)
-            if connector is not None:
-                manifest.connection_deps.append(
-                    ConnectionDep(
-                        resource_type="connector",
-                        resource_id=connector.id,
-                        resource_name=connector.name,
-                        credential_schema=extract_connector_credential_schema(connector),
-                        allow_fallback=getattr(connector, "allow_fallback", False),
+    async def _take(self, kind: ResourceKind, ref_id: str, owner_id: str | None) -> Any | None:
+        """The row a reference of a resource of *owner_id* leads to, or ``None``.
+
+        ``None`` under a viewer is counted, whatever the reason and whether
+        or not the id exists: the count says nothing about a resource.
+        """
+        model = model_for(kind)
+        if self.viewer_id is None:
+            return await _fetch_by_id(model, ref_id, self.db)
+        row = None
+        if owner_id and ref_id in await usable_reference_ids(self.db, kind, owner_id, [ref_id]):
+            row = await _fetch_by_id(model, ref_id, self.db)
+        if row is not None and kind is not ResourceKind.KNOWLEDGE_BASE:
+            # A knowledge base is never subscribed to: it is used on its
+            # owner's access, which the check above established.
+            if row.user_id != self.viewer_id and not (
+                await self._module_on(kind)
+                and (
+                    await self.db.execute(
+                        select(model.id).where(
+                            model.id == ref_id, subscribable_clause(model, self.viewer_id)
+                        )
                     )
+                ).first()
+                is not None
+            ):
+                row = None
+        if row is None:
+            self.manifest.unavailable.add(f"{kind.value}:{ref_id}")
+        return row
+
+    async def _reference(self, kind: ResourceKind, ref_id: str, owner_id: str | None) -> None:
+        """Name one reference in the manifest, and follow it when it is a solution."""
+        row = await self._take(kind, ref_id, owner_id)
+        if row is None:
+            return
+        org_id = getattr(row, "org_id", None)
+        own = self.viewer_id is not None and getattr(row, "user_id", None) == self.viewer_id
+        if kind is ResourceKind.KNOWLEDGE_BASE and self.viewer_id is not None and not own:
+            # Used on its owner's access: nothing for the viewer to obtain,
+            # and not theirs to be told the name of.
+            return
+        if kind is ResourceKind.CONNECTOR:
+            self.manifest.connection_deps.append(
+                ConnectionDep(
+                    resource_type=kind.value,
+                    resource_id=row.id,
+                    resource_name=row.name,
+                    credential_schema=extract_connector_credential_schema(row),
+                    allow_fallback=getattr(row, "allow_fallback", False),
+                    org_id=org_id,
+                    own=own,
                 )
-
-        elif ref_type == "knowledge_base":
-            kb = await _fetch_by_id(KnowledgeBase, ref_id, db)
-            if kb is not None:
-                manifest.content_deps.append(
-                    ContentDep(
-                        resource_type="knowledge_base",
-                        resource_id=kb.id,
-                        resource_name=kb.name,
-                    )
+            )
+            return
+        if kind is ResourceKind.MCP_SERVER:
+            self.manifest.connection_deps.append(
+                ConnectionDep(
+                    resource_type=kind.value,
+                    resource_id=row.id,
+                    resource_name=row.name,
+                    credential_schema=extract_mcp_credential_schema(row),
+                    allow_fallback=getattr(row, "allow_fallback", False),
+                    address_private=address_is_private(row),
+                    org_id=org_id,
+                    own=own,
                 )
+            )
+            return
+        self.manifest.content_deps.append(
+            ContentDep(
+                resource_type=kind.value,
+                resource_id=row.id,
+                resource_name=row.name,
+                org_id=org_id,
+                own=own,
+            )
+        )
+        await self.expand(kind, row)
 
-        elif ref_type == "mcp_server":
-            server = await _fetch_by_id(MCPServer, ref_id, db)
-            if server is not None:
-                manifest.connection_deps.append(
-                    ConnectionDep(
-                        resource_type="mcp_server",
-                        resource_id=server.id,
-                        resource_name=server.name,
-                        credential_schema=extract_mcp_credential_schema(server),
-                        allow_fallback=getattr(server, "allow_fallback", False),
-                        address_private=address_is_private(server),
-                    )
+    async def expand(self, kind: ResourceKind, row: Any) -> None:
+        """Follow what *row* (an agent, a skill or a workflow) references."""
+        if (kind, row.id) in self._expanded:
+            return
+        self._expanded.add((kind, row.id))
+        owner_id: str | None = getattr(row, "user_id", None)
+        for ref_kind, ref_id in _references_of(kind, row):
+            await self._reference(ref_kind, ref_id, owner_id)
+
+
+def _references_of(kind: ResourceKind, row: Any) -> list[tuple[ResourceKind, str]]:
+    """Every ``(kind, id)`` *row* names, in the order the manifest lists them."""
+    refs: list[tuple[ResourceKind, str]] = []
+    if kind is ResourceKind.AGENT:
+        for attr, ref_kind in (
+            ("kb_ids", ResourceKind.KNOWLEDGE_BASE),
+            ("connector_ids", ResourceKind.CONNECTOR),
+            ("skill_ids", ResourceKind.SKILL),
+            ("mcp_server_ids", ResourceKind.MCP_SERVER),
+        ):
+            refs.extend((ref_kind, ref_id) for ref_id in _str_ids(getattr(row, attr, None) or []))
+    elif kind is ResourceKind.SKILL:
+        # ``resource_refs``: ``{"type": "<resource_type>", "id": "<uuid>", ...}``.
+        for ref in getattr(row, "resource_refs", None) or []:
+            if not isinstance(ref, dict):
+                continue
+            named = _SKILL_REF_KINDS.get(str(ref.get("type")))
+            ref_id = ref.get("id")
+            if named is not None and isinstance(ref_id, str) and ref_id:
+                refs.append((named, ref_id))
+    elif kind is ResourceKind.WORKFLOW:
+        blueprint = getattr(row, "blueprint", None)
+        nodes = blueprint.get("nodes", []) if isinstance(blueprint, dict) else []
+        for node in nodes:
+            if not isinstance(node, dict):
+                continue
+            data = node.get("data", {})
+            if not isinstance(data, dict):
+                continue
+            resolved_type = node_type_of(node)
+            if resolved_type is None:
+                continue
+            # A step that runs another step depends on what that step uses.
+            held = sub_step_of(node)
+            if held is not None:
+                resolved_type, data = held
+            for field_name, resource_type in _WORKFLOW_NODE_REFS.get(resolved_type.value, []):
+                refs.extend(
+                    (_KINDS[resource_type], ref_id) for ref_id in _str_ids(data.get(field_name))
                 )
-
-        elif ref_type == "agent":
-            agent = await _fetch_by_id(Agent, ref_id, db)
-            if agent is not None:
-                # Agent itself is a content dep
-                manifest.content_deps.append(
-                    ContentDep(
-                        resource_type="agent",
-                        resource_id=agent.id,
-                        resource_name=agent.name,
-                    )
-                )
-                # Recursively resolve the agent's own KB/Connector deps
-                agent_manifest = await _resolve_agent(ref_id, db)
-                manifest.merge(agent_manifest)
-
-    return manifest
+    return refs
 
 
-async def _resolve_workflow(
-    workflow_id: str,
+#: The resource types a skill's ``resource_refs`` entry may name.
+SKILL_REF_TYPES: tuple[str, ...] = ("connector", "knowledge_base", "mcp_server", "agent")
+_SKILL_REF_KINDS: dict[str, ResourceKind] = {t: _KINDS[t] for t in SKILL_REF_TYPES}
+
+
+async def _resolve(
+    solution_type: str, solution_id: str, db: AsyncSession, viewer_id: str | None
+) -> DependencyManifest:
+    kind = _KINDS.get(solution_type)
+    if kind not in (ResourceKind.AGENT, ResourceKind.SKILL, ResourceKind.WORKFLOW):
+        logger.warning("Unknown solution type %r for dependency resolution", solution_type)
+        return DependencyManifest()
+    walk = _Walk(db, viewer_id)
+    row = await _fetch_by_id(model_for(kind), solution_id, db)
+    if row is not None:
+        await walk.expand(kind, row)
+    walk.manifest.deduplicate()
+    return walk.manifest
+
+
+async def resolve_dependencies_for(
+    solution_type: str,
+    solution_id: str,
     db: AsyncSession,
     *,
-    _visited_workflows: set[str] | None = None,
+    viewer_id: str,
 ) -> DependencyManifest:
-    """Resolve dependencies for a Workflow by scanning its blueprint nodes.
+    """What *viewer_id* gets with a solution: its dependencies as that user may have them.
 
-    Handles recursive sub-workflow and agent references with cycle detection.
+    The caller has established that the viewer owns the solution or may
+    subscribe to it. Below it, a reference is listed (and followed) only
+    when the owner of the resource that makes it can use the target, and
+    the viewer owns the target or could subscribe to it directly at this
+    moment. Every other reference is counted in ``unavailable`` and nothing
+    else of it is returned. A knowledge base is never subscribed to: it is
+    listed for the viewer who owns it, and otherwise neither listed nor
+    counted while the resource that uses it may.
     """
-    from fim_one.db.models.agent import Agent
-    from fim_one.db.models.connector import Connector
-    from fim_one.db.models.knowledge_base import KnowledgeBase
-    from fim_one.db.models.mcp_server import MCPServer
-    from fim_one.db.models.workflow import Workflow
-
-    if _visited_workflows is None:
-        _visited_workflows = set()
-
-    manifest = DependencyManifest()
-
-    if workflow_id in _visited_workflows:
-        return manifest  # cycle guard
-    _visited_workflows.add(workflow_id)
-
-    workflow = await _fetch_by_id(Workflow, workflow_id, db)
-    if workflow is None:
-        return manifest
-
-    blueprint: dict[str, Any] | None = workflow.blueprint
-    if not blueprint or not isinstance(blueprint, dict):
-        return manifest
-
-    nodes: list[dict[str, Any]] = blueprint.get("nodes", [])
-    for node in nodes:
-        if not isinstance(node, dict):
-            continue
-        data: dict[str, Any] = node.get("data", {})
-        if not isinstance(data, dict):
-            continue
-        resolved_type = node_type_of(node)
-        if resolved_type is None:
-            continue
-
-        field_specs = _WORKFLOW_NODE_REFS.get(resolved_type.value)
-        if not field_specs:
-            continue
-
-        refs: list[tuple[str, str]] = []
-        for field_name, resource_type in field_specs:
-            value = data.get(field_name)
-            # A field holds one id (``agent_id``) or a list (``kb_ids``).
-            for item in value if isinstance(value, list) else [value]:
-                if item and isinstance(item, str) and item.strip():
-                    refs.append((item.strip(), resource_type))
-
-        for ref_id, resource_type in refs:
-            if resource_type == "agent":
-                # Add the agent itself as a content dep, then recursively
-                # resolve its own deps (KBs, connectors, MCP servers, skills).
-                agent = await _fetch_by_id(Agent, ref_id, db)
-                if agent is not None:
-                    manifest.content_deps.append(
-                        ContentDep(
-                            resource_type="agent",
-                            resource_id=agent.id,
-                            resource_name=agent.name,
-                        )
-                    )
-                    agent_manifest = await _resolve_agent(ref_id, db)
-                    manifest.merge(agent_manifest)
-                else:
-                    logger.warning(
-                        "Workflow %s references agent %s which was not found",
-                        workflow_id, ref_id,
-                    )
-
-            elif resource_type == "connector":
-                connector = await _fetch_by_id(Connector, ref_id, db)
-                if connector is not None:
-                    manifest.connection_deps.append(
-                        ConnectionDep(
-                            resource_type="connector",
-                            resource_id=connector.id,
-                            resource_name=connector.name,
-                            credential_schema=extract_connector_credential_schema(connector),
-                            allow_fallback=getattr(connector, "allow_fallback", False),
-                        )
-                    )
-                else:
-                    logger.warning(
-                        "Workflow %s references connector %s which was not found",
-                        workflow_id, ref_id,
-                    )
-
-            elif resource_type == "knowledge_base":
-                kb = await _fetch_by_id(KnowledgeBase, ref_id, db)
-                if kb is not None:
-                    manifest.content_deps.append(
-                        ContentDep(
-                            resource_type="knowledge_base",
-                            resource_id=kb.id,
-                            resource_name=kb.name,
-                        )
-                    )
-                else:
-                    logger.warning(
-                        "Workflow %s references knowledge_base %s which was not found",
-                        workflow_id, ref_id,
-                    )
-
-            elif resource_type == "mcp_server":
-                server = await _fetch_by_id(MCPServer, ref_id, db)
-                if server is not None:
-                    manifest.connection_deps.append(
-                        ConnectionDep(
-                            resource_type="mcp_server",
-                            resource_id=server.id,
-                            resource_name=server.name,
-                            credential_schema=extract_mcp_credential_schema(server),
-                            allow_fallback=getattr(server, "allow_fallback", False),
-                            address_private=address_is_private(server),
-                        )
-                    )
-                else:
-                    logger.warning(
-                        "Workflow %s references mcp_server %s which was not found",
-                        workflow_id, ref_id,
-                    )
-
-            elif resource_type == "workflow":
-                # Add the sub-workflow itself as a content dep so it gets
-                # auto-subscribed, then recursively resolve its own deps.
-                sub_wf = await _fetch_by_id(Workflow, ref_id, db)
-                if sub_wf is not None:
-                    manifest.content_deps.append(
-                        ContentDep(
-                            resource_type="workflow",
-                            resource_id=sub_wf.id,
-                            resource_name=sub_wf.name,
-                        )
-                    )
-                    sub_manifest = await _resolve_workflow(
-                        ref_id, db, _visited_workflows=_visited_workflows
-                    )
-                    manifest.merge(sub_manifest)
-                else:
-                    logger.warning(
-                        "Workflow %s references sub-workflow %s which was not found",
-                        workflow_id, ref_id,
-                    )
-
-    return manifest
+    return await _resolve(solution_type, solution_id, db, viewer_id)
 
 
 async def resolve_solution_dependencies(
@@ -555,7 +467,11 @@ async def resolve_solution_dependencies(
     solution_id: str,
     db: AsyncSession,
 ) -> DependencyManifest:
-    """Resolve the full dependency tree for a Solution resource.
+    """Every resource a Solution names, as written, with no access check.
+
+    For removing what a subscription installed (the unsubscribe cascade).
+    Not for anything shown to a user or subscribed for them: that is
+    :func:`resolve_dependencies_for`.
 
     Parameters
     ----------
@@ -565,22 +481,5 @@ async def resolve_solution_dependencies(
         The primary-key ID of the solution resource.
     db:
         An async database session.
-
-    Returns
-    -------
-    DependencyManifest
-        A deduplicated manifest of content deps (auto-subscribed) and
-        connection deps (requiring credential configuration).
     """
-    if solution_type == "agent":
-        manifest = await _resolve_agent(solution_id, db)
-    elif solution_type == "skill":
-        manifest = await _resolve_skill(solution_id, db)
-    elif solution_type == "workflow":
-        manifest = await _resolve_workflow(solution_id, db)
-    else:
-        logger.warning("Unknown solution type %r for dependency resolution", solution_type)
-        return DependencyManifest()
-
-    manifest.deduplicate()
-    return manifest
+    return await _resolve(solution_type, solution_id, db, None)

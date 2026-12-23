@@ -281,11 +281,14 @@
     "bindErrorTimeout": "Le fournisseur a mis trop de temps à répondre. Veuillez réessayer.",
     "sessionsPendingSecondFactor": "En attente du second facteur",
     "securityEventsTitle": "Événements de sécurité",
-    "securityEventsDescription": "Modifications de votre mot de passe, de l’authentification à deux facteurs, des fournisseurs de connexion, des clés API et des sessions, avec l’origine de chacune.",
+    "securityEventsDescription": "Modifications apportées à votre mot de passe, à l’authentification à deux facteurs, aux fournisseurs de connexion, aux clés API et aux sessions, avec l’origine de chacune.",
     "securityEventsEvent": "Événement",
     "securityEventsByAdministrator": "Par un administrateur",
     "securityEventsNoData": "Aucun événement de sécurité pour le moment",
-    "securityEventsLoadFailed": "Échec du chargement des événements de sécurité"
+    "securityEventsLoadFailed": "Échec du chargement des événements de sécurité",
+    "bindErrorHeldByProvider": "Ce compte se connecte uniquement via le fournisseur d’identité de votre organisation ; aucune autre méthode de connexion ne peut donc lui être associée.",
+    "passwordHeldTitle": "Mot de passe",
+    "passwordHeldDescription": "Ce compte se connecte uniquement via le fournisseur d’identité de votre organisation et ne possède donc aucun mot de passe ici. Un administrateur qui gère ce fournisseur peut modifier ce paramètre."
   },
   "appearance": {
     "title": "Apparence",
@@ -356,7 +359,15 @@
     "manage": "Gérer",
     "noConnectorCredentials": "Aucun identifiant de connecteur configuré.",
     "noMcpCredentials": "Aucun identifiant de serveur MCP configuré.",
-    "loadFailed": "Échec du chargement des identifiants"
+    "loadFailed": "Échec du chargement des identifiants",
+    "unknownConnector": "Connecteur inconnu",
+    "unknownMcpServer": "Serveur MCP inconnu",
+    "unavailableHint": "Vous n’avez plus accès à cette ressource. Vous pouvez supprimer l’identifiant que vous avez enregistré pour celle-ci.",
+    "deleteConfirmTitle": "Supprimer cet identifiant ?",
+    "deleteConfirmDescription": "L’identifiant enregistré pour {name} sera supprimé. Cette action est irréversible.",
+    "deleteSuccess": "Identifiant supprimé",
+    "deleteFailed": "Échec de la suppression de l’identifiant",
+    "oauthBadge": "OAuth"
   },
   "usage": {
     "title": "Utilisation",
@@ -379,7 +390,7 @@
     "unentitledHint": "Cette instance nécessite un abonnement payant avant de pouvoir utiliser les modèles.",
     "origins": {
       "direct_chat": "Chat direct",
-      "workflows": "Workflows",
+      "workflows": "Flux de travail",
       "evaluations": "Évaluations",
       "ai_assist": "Assistance IA",
       "deleted_agents": "Agents supprimés"
@@ -423,7 +434,13 @@
     "unsubscribeFailed": "Échec de la désinscription",
     "noSubscriptions": "Aucun abonnement pour le moment. Parcourez le Marché pour découvrir les ressources partagées.",
     "browseMarket": "Parcourir le Marché",
-    "loadFailed": "Échec du chargement des abonnements"
+    "loadFailed": "Échec du chargement des abonnements",
+    "typeSkill": "Compétence",
+    "unavailable": "N’est plus disponible",
+    "unavailableHint": "Cet abonnement ne vous donne plus accès à la ressource. Vous pouvez le supprimer.",
+    "removeConfirmTitle": "Supprimer l’abonnement",
+    "removeConfirmDescription": "Cet abonnement ne vous donne plus accès à aucun contenu. Voulez-vous le supprimer de votre liste ?",
+    "remove": "Supprimer"
   },
   "sidebar": {
     "billing": "Plan & Facturation"

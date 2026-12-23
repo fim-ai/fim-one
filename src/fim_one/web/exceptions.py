@@ -40,12 +40,13 @@ class AppError(HTTPException):
         status_code: int = 400,
         detail: str | None = None,
         detail_args: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
         if detail is None:
             detail = error_code.replace("_", " ").capitalize()
         self.error_code = error_code
         self.detail_args = detail_args or {}
-        super().__init__(status_code=status_code, detail=detail)
+        super().__init__(status_code=status_code, detail=detail, headers=headers)
 
     @classmethod
     def from_refusal(cls, refusal: AssemblyRefusal) -> AppError:

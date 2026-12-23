@@ -4,17 +4,17 @@ icon: "store"
 description: "Découvrez, abonnez-vous et publiez des solutions et des composants au sein de votre organisation et de la communauté mondiale."
 ---
 
-Le marché est la marketplace de ressources intégrée à FIM One. Il organise les ressources partagées en deux niveaux :
+Le Marché est la marketplace de ressources intégrée à FIM One. Il organise les ressources partagées en deux niveaux :
 
-- **Solutions** -- des ressources de haut niveau qui fournissent des fonctionnalités de bout en bout : agents, compétences et workflows.
-- **Composants** -- des éléments de base dont dépendent les solutions : connecteurs et serveurs MCP.
+- **Solutions** -- des ressources de haut niveau qui offrent des fonctionnalités de bout en bout : agents, compétences et workflows.
+- **Composants** -- des éléments constitutifs dont dépendent les solutions : connecteurs et serveurs MCP.
 
-Les compétences et les workflows sont des modules facultatifs, désactivés par défaut. Ils apparaissent dans le marché uniquement après leur activation par un administrateur dans Administrateur → Paramètres → Modules.
+Les compétences et les workflows sont des modules facultatifs, désactivés par défaut. Ils apparaissent dans le Marché uniquement après leur activation par un administrateur dans Administration → Paramètres → Modules.
 
-Vous pouvez parcourir les ressources par périmètre (votre organisation ou le marché global), trouver ce dont vous avez besoin, vous y abonner et commencer à les utiliser -- le tout sans quitter FIM One.
+Vous pouvez parcourir les ressources par périmètre (votre organisation ou le Marché mondial), trouver ce dont vous avez besoin, vous y abonner et commencer à l’utiliser -- le tout sans quitter FIM One.
 
 <Info>
-Le marché utilise un **modèle pull** : les ressources sont découvertes en parcourant le marché et en s’y abonnant explicitement. Il n’existe aucun mécanisme d’adhésion automatique ou de push -- vous choisissez ce que vous souhaitez installer et pouvez filtrer par périmètre à tout moment.
+Le Marché utilise un **modèle pull** : les ressources sont découvertes en parcourant le catalogue, puis en s’y abonnant explicitement. Il n’existe aucun mécanisme d’adhésion automatique ou de push -- vous choisissez ce que vous souhaitez installer et pouvez filtrer par périmètre à tout moment.
 </Info>
 
 ## Que puis-je trouver ?
@@ -31,25 +31,25 @@ Les solutions sont des capacités complètes et prêtes à l'emploi auxquelles v
 
 ### Composants
 
-Les composants sont les intégrations et les services d’outils à partir desquels les solutions sont construites.
+Les composants sont les intégrations et les services d’outils à partir desquels les Solutions sont créées.
 
-| Ressource | Catégorie | Ce que vous obtenez |
+| Resource | Category | What you get |
 |---|---|---|
-| **Connecteur** | Composant | Intégration API disponible en tant qu’outils pour les agents (les connecteurs de bases de données ne peuvent pas être publiés) |
+| **Connecteur** | Composant | Intégration API disponible sous forme d’outils pour les agents (les connecteurs de bases de données ne peuvent pas être publiés) |
 | **Serveur MCP** | Composant | Service d’outils tiers chargé dans les sessions |
 
 <Tip>
-Les bases de connaissances n’apparaissent jamais dans le Marché et ne font jamais l’objet d’un abonnement. Un agent qui utilise une base de connaissances délègue le contenu de son propriétaire au moment de l’exécution ; il vous suffit donc de vous abonner à l’agent.
+Les bases de connaissances n’apparaissent jamais dans le Market et ne font jamais l’objet d’un abonnement. Un Agent qui utilise une KB délègue le contenu de son propriétaire au moment de l’exécution : il vous suffit donc de vous abonner à l’Agent.
 </Tip>
 
-## Périmètre
+## Portée
 
-Le Marché dispose d’un sélecteur de périmètre en haut de la page. L’interface et le processus d’abonnement sont identiques dans les deux périmètres — seule la visibilité des ressources change.
+Le Market dispose d’un sélecteur de portée en haut de la page. L’interface et le parcours d’abonnement sont identiques dans les deux portées — seule la visibilité des ressources change.
 
-- **Organisation** — ressources partagées au sein de votre équipe ou de votre entreprise. Leur publication ne nécessite pas de validation, sauf si l’organisation a activé la validation pour ce type de ressource.
-- **Marché global** — ressources provenant de l’ensemble de la communauté FIM One. Leur publication nécessite l’approbation d’un administrateur.
+- **Organisation** — ressources partagées au sein de votre équipe ou de votre entreprise. Leur publication ici ne nécessite pas de révision, sauf si l’organisation a activé la révision pour ce type de ressource.
+- **Marché global** — ressources issues de l’ensemble de la communauté FIM One. Leur publication ici nécessite l’approbation d’un administrateur.
 
-Passez d’un périmètre à l’autre à tout moment pour explorer les ressources disponibles.
+Changez de portée à tout moment pour explorer les ressources disponibles.
 
 ## Comment m'abonner ?
 
@@ -67,10 +67,9 @@ Si une Solution dépend de Composants (par exemple, un agent qui utilise des con
 
 Les abonnements sont instantanés -- aucune approbation n'est nécessaire de la part de l'éditeur. Vous pouvez vous désabonner à tout moment pour supprimer la ressource de votre espace de travail.
 
-
 ## Comment publier ?
 
-Tout propriétaire de ressource peut la publier afin de la rendre accessible. La publication peut cibler votre organisation ou le marché global.
+Tout propriétaire d’une ressource peut la publier afin de la rendre accessible. La publication peut cibler votre organisation ou le marché global.
 
 ```mermaid
 flowchart LR
@@ -80,25 +79,25 @@ flowchart LR
     R -->|"Approved"| V["Visible in Market"]
 ```
 
-| Cible | Qui peut la consulter | Examen requis ? |
+| Cible | Qui peut la voir | Validation requise ? |
 |---|---|---|
-| **Organisation** | Tous les membres de votre organisation | Non par défaut ; une organisation peut exiger un examen pour chaque type de ressource |
-| **Marché global** | Tous les utilisateurs authentifiés | Oui — l’approbation d’un administrateur est requise |
+| **Organisation** | Tous les membres de votre organisation | Non par défaut ; une organisation peut exiger une validation pour chaque type de ressource |
+| **Marché global** | Tous les utilisateurs authentifiés | Oui — approbation d’un administrateur requise |
 
-La publication sur le marché global passe toujours par une étape d’examen. Les administrateurs peuvent approuver ou rejeter la ressource (avec une note), ou la laisser en attente. Les ressources rejetées peuvent être modifiées, puis soumises à nouveau.
+La publication sur le marché global passe toujours par une étape de validation. Les administrateurs peuvent approuver ou rejeter la ressource (avec une note), ou la laisser en attente. Les ressources rejetées peuvent être modifiées et soumises à nouveau.
 
 ## Qu’en est-il des identifiants ?
 
-Lorsque vous vous abonnez à une ressource qui nécessite des identifiants (clés API, tokens OAuth), l’assistant de mise en route les collecte pendant l’abonnement. Les identifiants sont stockés de manière sécurisée et associés à votre compte uniquement — personne d’autre ne peut les voir.
+Lorsque vous vous abonnez à une ressource qui nécessite des identifiants (clés API, tokens OAuth), l’assistant d’intégration les recueille pendant l’abonnement. Les identifiants sont stockés de manière sécurisée et associés à votre compte — personne d’autre ne peut les voir.
 
 Vous pouvez mettre à jour ou renouveler vos identifiants à tout moment depuis la page des paramètres de la ressource.
 
-## Intégration
+## Fonctionnement de l’intégration
 
 Sous le capot, le Marché est implémenté comme une **organisation fantôme** — une organisation système invisible qui ne contient aucun membre. Les ressources publiées sur le Marché global sont définies avec `visibility: "org"` au sein de cette organisation fantôme, ce qui permet au système de visibilité existant de les inclure naturellement.
 
-Cela signifie que le Marché ne nécessite **aucun code spécifique** dans le pipeline d’assemblage des outils. Le même filtre de visibilité (possédées ou auxquelles vous êtes abonné et qui sont toujours partagées) qui charge les ressources personnelles et d’organisation charge également les ressources du Marché. Lorsque vous vous abonnez, un enregistrement d’abonnement est créé et la ressource apparaît automatiquement dans votre filtre de visibilité.
+Cela signifie que le Marché ne nécessite **aucun code spécifique** dans le pipeline d’assemblage des outils. Le même filtre de visibilité — qui charge les ressources personnelles et organisationnelles qui vous appartiennent ou auxquelles vous êtes abonné et qui sont toujours partagées — charge également les ressources du Marché. Lorsque vous vous abonnez, un enregistrement d’abonnement est créé et la ressource apparaît automatiquement dans votre filtre de visibilité.
 
-Pour les solutions qui regroupent des dépendances (par exemple, un agent avec des connecteurs et des bases de connaissances associés), le processus d’abonnement résout et provisionne ces dépendances afin que tout fonctionne immédiatement.
+Pour les solutions qui regroupent des dépendances (par exemple, un agent avec des Connectors et des bases de connaissances associés), le processus d’abonnement résout et provisionne ces dépendances afin que tout fonctionne immédiatement.
 
-Pour plus de détails techniques sur le fonctionnement du filtre de visibilité pour tous les types de ressources, consultez [Découverte des agents et des ressources — Modèle de visibilité](/architecture/agent-discovery#visibility-model).
+Pour en savoir plus sur le fonctionnement du filtre de visibilité pour tous les types de ressources, consultez [Découverte des agents et des ressources — Modèle de visibilité](/architecture/agent-discovery#visibility-model).

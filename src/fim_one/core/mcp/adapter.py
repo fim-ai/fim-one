@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import time
 from collections.abc import Awaitable, Callable, Coroutine
+from dataclasses import dataclass
 from typing import Any
 
 from fim_one.core.assembly.mcp_address import strip_url_secrets
-from fim_one.core.tool.base import BaseTool
+from fim_one.core.tool.base import BaseTool, progress_reporter
+from fim_one.core.tool.time_limit import time_limit_passed
 from fim_one.core.tool.truncation import truncate_tool_output
 
 logger = logging.getLogger(__name__)
@@ -23,8 +26,66 @@ class MCPCallError(RuntimeError):
     with that part cut.
     """
 
+    timed_out = False
+
+
+class MCPCallTimeoutError(MCPCallError):
+    """The server did not answer within the time limit set for it."""
+
+    timed_out = True
+
+
+# ``REQUEST_TIMEOUT`` of the MCP SDK: the code of the error it raises when a
+# call's read timeout passes. mcp 1.x uses the same number.
+_REQUEST_TIMEOUT_CODES = frozenset({-32001, 408})
+
+# The recorded error of a call its caller gave up on (Stop, a closed page, a
+# cancelled batch). The server did not fail; the hub leaves such calls out.
+CANCELLED_MESSAGE = "Cancelled by the caller"
+# The recorded error of a call cut off by a time limit of the caller's.
+CUT_OFF_MESSAGE = "Timed out: no answer within the caller's time limit"
+
+
+# What the text of an error result starts with.
+ERROR_PREFIX = "[MCP Error] "
+
+
+@dataclass(frozen=True)
+class MCPCallOutcome:
+    """What one call of an MCP tool answered.
+
+    ``text`` is what :meth:`MCPToolAdapter.run` returns (an error result
+    starts with :data:`ERROR_PREFIX`); ``is_error`` is the server's own
+    ``isError`` flag.
+    """
+
+    text: str
+    is_error: bool
+
+    @property
+    def error_text(self) -> str:
+        """The error result's text without :data:`ERROR_PREFIX`."""
+        return self.text.removeprefix(ERROR_PREFIX)
+
+
+def _is_request_timeout(exc: BaseException) -> bool:
+    """Whether the SDK gave up waiting for the answer.
+
+    The code alone does not say: a server may answer with the same number
+    (``-32001`` is also "Session not found"). The SDK's own error says
+    "timed out" (mcp 1.x: "Timed out while waiting").
+    """
+    if "timed out" not in str(exc).lower():
+        return False
+    error = getattr(exc, "error", None)
+    return getattr(error, "code", None) in _REQUEST_TIMEOUT_CODES
+
+
 # How much of a failed call's output is kept in its record.
 _ERROR_MESSAGE_MAX_CHARS = 500
+# How much longer than a server's own call limit the agent loop waits, so
+# that the SDK's read timeout ends the call first (see ``timeout_seconds``).
+_LOOP_GRACE_SECONDS = 5.0
 
 
 def _sanitize_tool_name(name: str) -> str:
@@ -77,9 +138,34 @@ class MCPToolAdapter(BaseTool):
             "inputSchema", {"type": "object", "properties": {}}
         )
         self._original_name: str = tool_def["name"]
+        self._read_only = tool_def.get("readOnly") is True
         self._call_fn = call_fn
         self._on_call_complete: Callable[..., Awaitable[None]] | None = None
         self._server_id: str | None = None
+        self._timeout_seconds: float | None = None
+
+    def limit_call_time(self, seconds: float | None) -> None:
+        """Give each call at most *seconds* to answer (``None``: no limit of its own).
+
+        Passed to the SDK as the request's read timeout, so a call that runs
+        past it fails with the SDK's timeout error and is recorded as failed.
+        """
+        usable = isinstance(seconds, (int, float)) and not isinstance(seconds, bool)
+        self._timeout_seconds = float(seconds) if usable and seconds and seconds > 0 else None
+
+    @property
+    def timeout_seconds(self) -> float | None:
+        """How long the agent loop waits for one call: the server's own limit.
+
+        Without it the loop's backstop (``REACT_TOOL_TIMEOUT``) applies, and
+        a server limit above the backstop would never be reached. The loop
+        waits a little longer than the SDK's read timeout, so that a call
+        running past the limit fails in the SDK and is recorded as failed,
+        rather than being cancelled from outside first.
+        """
+        if self._timeout_seconds is None:
+            return None
+        return self._timeout_seconds + _LOOP_GRACE_SECONDS
 
     def record_calls(
         self,
@@ -120,6 +206,17 @@ class MCPToolAdapter(BaseTool):
         return "mcp"
 
     @property
+    def read_only(self) -> bool:
+        """What the server declared (``readOnlyHint``); a write when it did not."""
+        return self._read_only
+
+    @property
+    def max_retries(self) -> int | None:
+        """Never retried: ``readOnlyHint`` is the server's own claim, trusted
+        to run calls side by side but not to run one twice."""
+        return 0
+
+    @property
     def description(self) -> str:
         return self._description or ""
 
@@ -128,19 +225,49 @@ class MCPToolAdapter(BaseTool):
         return self._schema
 
     async def run(self, **kwargs: Any) -> str:
-        """Call the MCP server's ``tools/call`` endpoint and extract text."""
+        """Call the MCP server's ``tools/call`` endpoint and extract text.
+
+        An error result is text too (``[MCP Error] ...``): the model reads
+        it and decides. A caller that must tell the two apart (a workflow
+        step) uses :meth:`call`.
+        """
+        return (await self.call(**kwargs)).text
+
+    async def call(self, **kwargs: Any) -> MCPCallOutcome:
+        """Call the tool; its text and whether the server reported an error (``isError``).
+
+        A call that raises (the server cannot be reached, the call timed
+        out) raises here too. Either way the call is recorded.
+        """
         started = time.monotonic_ns()
         success = False
         error_message: str | None = None
         try:
-            result = await self._call_fn(self._original_name, kwargs)
+            call_kwargs: dict[str, Any] = {}
+            if self._timeout_seconds is not None:
+                call_kwargs["read_timeout_seconds"] = self._timeout_seconds
+            reporter = progress_reporter()
+            if reporter is not None:
+                _report = reporter
+
+                async def _on_progress(
+                    progress: float, total: float | None, message: str | None
+                ) -> None:
+                    fraction = progress / total if total else None
+                    _report(message, fraction)
+
+                call_kwargs["progress_callback"] = _on_progress
+            result = await self._call_fn(self._original_name, kwargs, **call_kwargs)
             output = self._extract_text(result)
             success = not _result_is_error(result)
             if not success:
                 # An error result can quote the address it failed at.
                 output = strip_url_secrets(output) or ""
                 error_message = output[:_ERROR_MESSAGE_MAX_CHARS]
-            return truncate_tool_output(output)
+            return MCPCallOutcome(text=truncate_tool_output(output), is_error=not success)
+        except asyncio.CancelledError:
+            error_message = CUT_OFF_MESSAGE if time_limit_passed() else CANCELLED_MESSAGE
+            raise
         except Exception as exc:
             # Whoever called is shown this text (the model, the chat, a
             # workflow step) and may not be the server's owner; the error
@@ -149,6 +276,8 @@ class MCPToolAdapter(BaseTool):
             text = str(exc)
             safe = strip_url_secrets(text) or ""
             error_message = f"{type(exc).__name__}: {safe}"[:_ERROR_MESSAGE_MAX_CHARS]
+            if _is_request_timeout(exc):
+                raise MCPCallTimeoutError(f"{type(exc).__name__}: {safe}") from None
             if safe == text:
                 raise
             # The original is not chained: its message is what was cut.
@@ -158,6 +287,9 @@ class MCPToolAdapter(BaseTool):
                 try:
                     # Named like a database call (``db://name/action``). The
                     # server's real URL is not recorded: it can carry a secret.
+                    # A call its caller stopped is not one of the server's
+                    # failures, so it raises no alert about them.
+                    given_up = error_message == CANCELLED_MESSAGE
                     await self._on_call_complete(
                         mcp_server_id=self._server_id,
                         connector_name=self._server_name,
@@ -167,6 +299,7 @@ class MCPToolAdapter(BaseTool):
                         response_time_ms=(time.monotonic_ns() - started) // 1_000_000,
                         success=success,
                         error_message=error_message,
+                        **({"alert_on_failure": False} if given_up else {}),
                     )
                 except Exception:
                     logger.debug("on_call_complete callback failed", exc_info=True)
@@ -193,7 +326,7 @@ class MCPToolAdapter(BaseTool):
                 parts.append(f"[{item.type}: {len(item.data)} bytes]")
         output = "\n".join(parts)
         if _result_is_error(result):
-            output = f"[MCP Error] {output}"
+            output = f"{ERROR_PREFIX}{output}"
         return output
 
     def __repr__(self) -> str:

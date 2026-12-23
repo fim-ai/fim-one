@@ -102,5 +102,16 @@ class MessageResponse(BaseModel):
     created_at: str
 
 
+class ConversationEventResponse(BaseModel):
+    """One entry of a conversation's event log."""
+
+    seq: int
+    type: str
+    turn_id: str | None
+    payload: dict[str, Any] | None
+    truncated: bool
+    created_at: str
+
+
 class ConversationDetail(ConversationResponse):
     messages: list[MessageResponse] = []

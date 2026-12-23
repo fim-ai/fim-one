@@ -1,10 +1,10 @@
 ---
 title: "데이터베이스"
 icon: "database"
-description: "배포 환경에 적합한 데이터베이스 백엔드를 선택하고 구성하세요"
+description: "배포에 적합한 데이터베이스 백엔드를 선택하고 구성합니다"
 ---
 
-FIM One은 두 가지 데이터베이스 백엔드를 지원합니다. **SQLite**(기본값, 구성 불필요)와 **PostgreSQL**(프로덕션 환경에 권장)입니다. 백엔드는 `DATABASE_URL` 환경 변수에 따라 결정됩니다.
+FIM One은 두 가지 데이터베이스 백엔드를 지원합니다. **SQLite**(기본값, 설정 불필요)와 **PostgreSQL**(프로덕션 환경에 권장)입니다. 백엔드는 `DATABASE_URL` 환경 변수에 따라 결정됩니다.
 
 ```bash
 # SQLite (default — no configuration needed)
@@ -14,7 +14,7 @@ DATABASE_URL=sqlite+aiosqlite:///./data/fim_one.db
 DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/fim_one
 ```
 
-`start.sh`와 Docker 엔트리포인트는 시작할 때마다 Alembic 마이그레이션을 실행하므로 테이블이 자동으로 생성됩니다. 수동 마이그레이션 단계는 필요하지 않습니다.
+`start.sh`와 Docker 엔트리포인트는 시작할 때마다 Alembic 마이그레이션을 실행하므로 테이블이 자동으로 생성됩니다. 수동으로 마이그레이션 단계를 수행할 필요가 없습니다.
 
 ---
 
@@ -42,35 +42,35 @@ DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/fim_one
 <Warning>
 **동시 로드가 발생하면 SQLite가 병목이 될 수 있습니다.**
 
-FIM One은 AI 응답을 스트리밍하기 위해 Server-Sent Events (SSE)를 사용합니다. 스트리밍 중에는 활성 상태인 각 SSE 연결이 스트리밍이 끝날 때까지 풀에서 데이터베이스 연결을 하나씩 점유합니다. SQLite는 전역 쓰기 잠금을 적용하므로 한 번에 하나의 쓰기 작업만 진행할 수 있으며, 다른 모든 쓰기 작업은 그 뒤에서 대기합니다.
+FIM One은 AI 응답을 스트리밍하기 위해 Server-Sent Events (SSE)를 사용합니다. 스트리밍 중에는 각 활성 SSE 연결이 스트리밍이 끝날 때까지 풀에서 데이터베이스 연결을 하나 점유합니다. SQLite는 전역 쓰기 잠금을 적용하므로 한 번에 하나의 쓰기 작업만 진행할 수 있으며, 다른 모든 쓰기 작업은 해당 작업 뒤에서 대기합니다.
 
-연결 풀은 최대 15개의 동시 연결(`pool_size=10` + `max_overflow=5`)을 지원하지만, 병목의 원인은 풀이 아니라 잠금 자체입니다. 여러 사용자가 동시에 채팅하면 메시지 저장, 토큰 수 업데이트와 같은 쓰기 작업이 서로 대기하며 순차적으로 처리됩니다.
+연결 풀은 최대 15개의 동시 연결(`pool_size=10` + `max_overflow=5`)을 지원하지만, 병목의 원인은 풀이 아니라 잠금 자체입니다. 여러 사용자가 동시에 채팅하면 메시지 저장, 토큰 수 업데이트와 같은 쓰기 작업이 서로에 대해 직렬화됩니다.
 
 **다음과 같은 증상이 나타날 수 있습니다:**
 - 다른 사용자가 스트리밍 중일 때 대화 목록이 느리게 로드됨
-- 활성 채팅 세션 중 설정 페이지가 느리게 응답함
+- 활성 채팅 세션 중 설정 페이지의 응답이 느려짐
 - 여러 스트림이 활성화되면 API 응답이 지연됨
 
-**권장 사항:** 동시 사용자가 2~3명 이상이라면 PostgreSQL로 전환하세요. PostgreSQL은 행 수준 잠금과 MVCC(다중 버전 동시성 제어)를 사용하므로 동시 읽기 및 쓰기 작업이 서로를 차단하지 않고 독립적으로 진행됩니다.
+**권장 사항:** 동시 사용자가 2~3명을 초과하는 경우 PostgreSQL로 전환하세요. PostgreSQL은 행 수준 잠금과 MVCC(Multi-Version Concurrency Control)를 사용하므로 서로를 차단하지 않고 동시 읽기 및 쓰기를 독립적으로 처리할 수 있습니다.
 </Warning>
 
 ---
 
 ## 연결 풀 구성
 
-FIM One은 각 백엔드에 대해 SQLAlchemy 연결 풀 설정을 내부적으로 구성합니다. 이러한 설정은 환경 변수가 필요하지 않은 최적화된 기본값이며(SQLite 풀 크기는 `SQLITE_POOL_SIZE` / `SQLITE_MAX_OVERFLOW`로 조정할 수 있음), `DATABASE_URL` 스킴에 따라 자동으로 적용됩니다. 이러한 설정을 이해하면 런타임 동작을 파악하는 데 도움이 됩니다.
+FIM One은 각 백엔드에 대해 SQLAlchemy 연결 풀 설정을 내부적으로 구성합니다. 이러한 설정은 환경 변수가 필요하지 않은 최적화된 기본값입니다(SQLite 풀 크기는 `SQLITE_POOL_SIZE` / `SQLITE_MAX_OVERFLOW`로 조정할 수 있음). 설정은 `DATABASE_URL` 스킴에 따라 자동으로 적용됩니다. 이러한 설정을 이해하면 런타임 동작을 파악하는 데 도움이 됩니다.
 
 ### SQLite 풀 설정
 
 | 설정 | 값 | 설명 |
 |---|---|---|
 | `pool_size` | `10` | 풀의 영구 연결 기본 개수 |
-| `max_overflow` | `5` | 부하 발생 시 생성되는 추가 연결 수(최대 총 15개) |
-| WAL 저널 모드 | 활성화됨 | Write-Ahead Logging을 사용하면 쓰기가 진행 중인 동안에도 동시 읽기가 가능해져 잠금 경합이 크게 줄어듭니다 |
-| `busy_timeout` | `30s` | 쓰기 잠금이 유지되는 동안 다른 쓰기 작업은 즉시 실패하는 대신 오류를 발생시키기 전에 최대 30초 동안 대기합니다 |
-| `synchronous` | `NORMAL` | WAL 모드에서 안전하며 기본값인 `FULL`보다 더 나은 쓰기 처리량을 제공합니다 |
+| `max_overflow` | `5` | 부하가 발생할 때 생성되는 추가 연결 수(총 최대 15개) |
+| WAL 저널 모드 | 활성화됨 | Write-Ahead Logging을 사용하면 쓰기 작업이 진행 중일 때도 동시 읽기가 가능해져 잠금 경합이 크게 줄어듭니다 |
+| `busy_timeout` | `30s` | 쓰기 잠금이 유지되는 동안 다른 쓰기 작업은 즉시 실패하지 않고 오류를 발생시키기 전에 최대 30초까지 대기합니다 |
+| `synchronous` | `NORMAL` | WAL 모드에서 안전하며 기본값인 `FULL`보다 더 높은 쓰기 처리량을 제공합니다 |
 
-WAL 모드와 30초의 busy timeout은 새 연결이 생성될 때마다 SQLite PRAGMA를 통해 설정됩니다. 이 조합을 사용하면 수명이 짧은 읽기 작업(대화 목록 로드, 설정 가져오기)이 장시간 실행되는 쓰기 트랜잭션에 의해 차단되지 않으며, 동시 쓰기 작업도 실패하는 대신 원활하게 대기열에 추가됩니다.
+WAL 모드와 30초의 busy timeout은 새 연결이 생성될 때마다 SQLite PRAGMAs를 통해 설정됩니다. 이 조합을 사용하면 수명이 짧은 읽기 작업(대화 목록 로드, 설정 조회)이 오래 실행되는 쓰기 트랜잭션으로 인해 차단되지 않으며, 동시 쓰기 작업도 실패하는 대신 원활하게 대기열에 추가됩니다.
 
 ### PostgreSQL 풀 설정
 
@@ -125,14 +125,14 @@ DATABASE_URL=postgresql+asyncpg://postgres:secret@localhost:5432/fim_one
 
 ### Docker Compose (프로덕션에 권장)
 
-Docker Compose로 배포하는 경우 **PostgreSQL과 Redis가 이미 포함되어 자동으로 구성되므로** 추가로 설정할 필요가 없습니다. `docker-compose.yml`에서 내부적으로 `DATABASE_URL`을 설정하므로 `.env` 값은 재정의됩니다:
+Docker Compose로 배포하면 **PostgreSQL 및 Redis가 이미 포함되어 자동으로 구성되므로** 추가로 설정할 필요가 없습니다. `docker-compose.yml`은 내부적으로 `DATABASE_URL`을 설정하므로 사용자의 `.env` 값은 덮어쓰입니다:
 
 ```yaml
 environment:
   DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-fim}:${POSTGRES_PASSWORD:-fim}@postgres:5432/${POSTGRES_DB:-fim_one}
 ```
 
-Docker Compose를 사용하는 경우 추가적인 데이터베이스 설정이 필요하지 않습니다.
+Docker Compose를 사용하는 경우 추가적인 데이터베이스 설정은 필요하지 않습니다.
 
 ---
 

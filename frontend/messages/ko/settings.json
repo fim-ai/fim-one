@@ -68,7 +68,7 @@
     "defaultAgentSaveFailed": "기본 에이전트 저장에 실패했습니다",
     "executionModeLabel": "실행 모드",
     "executionModeAuto": "자동",
-    "executionModeReact": "ReAct",
+    "executionModeReact": "ReAct 모드",
     "executionModeDag": "DAG 플래너",
     "executionModeSaved": "실행 모드가 저장되었습니다",
     "executionModeSaveFailed": "실행 모드 저장에 실패했습니다",
@@ -102,12 +102,12 @@
     "modelNameLabel": "모델 이름",
     "modelNamePlaceholder": "예: gpt-4o, claude-sonnet-4-6",
     "apiKeyLabel": "API 키",
-    "apiKeyPlaceholder": "sk-...",
+    "apiKeyPlaceholder": "sk-... 입력",
     "apiKeyEditPlaceholder": "기존 키를 유지하려면 비워두세요",
     "apiKeyEditHint": "기존 키를 유지하려면 비워두세요.",
     "baseUrlLabel": "기본 URL",
     "baseUrlOptional": "선택사항, 기본값은 OpenAI",
-    "baseUrlPlaceholder": "https://api.openai.com/v1",
+    "baseUrlPlaceholder": "https://api.openai.com/v1 입력",
     "providerTagLabel": "제공자 태그",
     "providerTagOptional": "선택사항, 표시용만",
     "providerTagPlaceholder": "예: anthropic, openai, deepseek",
@@ -117,7 +117,7 @@
     "contextSizeOptional": "선택사항, 예약됨",
     "contextSizePlaceholder": "기본값: 환경 변수 LLM_CONTEXT_SIZE",
     "temperatureLabel": "온도",
-    "temperatureValue": "({value})",
+    "temperatureValue": "(값: {value})",
     "saveChanges": "변경사항 저장",
     "nameAndModelRequired": "이름과 모델 이름은 필수입니다",
     "apiKeyRequired": "API 키는 필수입니다",
@@ -283,9 +283,12 @@
     "securityEventsTitle": "보안 이벤트",
     "securityEventsDescription": "비밀번호, 2단계 인증, 로그인 제공업체, API 키 및 세션의 변경 사항과 각 변경이 이루어진 위치입니다.",
     "securityEventsEvent": "이벤트",
-    "securityEventsByAdministrator": "관리자가 수행함",
+    "securityEventsByAdministrator": "관리자에 의해",
     "securityEventsNoData": "아직 보안 이벤트가 없습니다",
-    "securityEventsLoadFailed": "보안 이벤트를 불러오지 못했습니다"
+    "securityEventsLoadFailed": "보안 이벤트를 불러오지 못했습니다",
+    "bindErrorHeldByProvider": "이 계정은 조직의 identity provider를 통해서만 로그인할 수 있으므로 다른 로그인 방법을 연결할 수 없습니다.",
+    "passwordHeldTitle": "비밀번호",
+    "passwordHeldDescription": "이 계정은 조직의 ID 공급자를 통해서만 로그인하므로 이곳에는 비밀번호가 없습니다. 공급자를 관리하는 관리자가 이를 변경할 수 있습니다."
   },
   "appearance": {
     "title": "모양",
@@ -356,7 +359,15 @@
     "manage": "관리",
     "noConnectorCredentials": "구성된 커넥터 자격증명이 없습니다.",
     "noMcpCredentials": "구성된 MCP 서버 자격증명이 없습니다.",
-    "loadFailed": "자격증명 로드에 실패했습니다"
+    "loadFailed": "자격증명 로드에 실패했습니다",
+    "unknownConnector": "알 수 없는 커넥터",
+    "unknownMcpServer": "알 수 없는 MCP 서버",
+    "unavailableHint": "더 이상 이 리소스에 액세스할 수 없습니다. 저장한 자격 증명을 삭제할 수 있습니다.",
+    "deleteConfirmTitle": "이 자격 증명을 삭제하시겠습니까?",
+    "deleteConfirmDescription": "{name}에 대해 저장한 자격 증명이 삭제됩니다. 이 작업은 취소할 수 없습니다.",
+    "deleteSuccess": "자격 증명이 삭제되었습니다",
+    "deleteFailed": "자격 증명을 삭제하지 못했습니다",
+    "oauthBadge": "OAuth"
   },
   "usage": {
     "title": "사용량",
@@ -393,7 +404,7 @@
     "emailLabel": "이메일",
     "webhookLabel": "웹훅",
     "webhookUrlLabel": "웹훅 URL",
-    "webhookUrlPlaceholder": "https://example.com/webhook",
+    "webhookUrlPlaceholder": "https://example.com/webhook 입력",
     "eventQuotaWarning": "할당량 경고",
     "eventTaskFailure": "작업 실패",
     "eventReviewResult": "검토 결과",
@@ -423,7 +434,13 @@
     "unsubscribeFailed": "구독 해제에 실패했습니다",
     "noSubscriptions": "아직 구독이 없습니다. 마켓을 둘러보고 공유 리소스를 발견하세요.",
     "browseMarket": "마켓 둘러보기",
-    "loadFailed": "구독을 로드하지 못했습니다"
+    "loadFailed": "구독을 로드하지 못했습니다",
+    "typeSkill": "스킬",
+    "unavailable": "더 이상 사용할 수 없음",
+    "unavailableHint": "이 구독으로는 더 이상 리소스에 액세스할 수 없습니다. 구독을 삭제할 수 있습니다.",
+    "removeConfirmTitle": "구독 삭제",
+    "removeConfirmDescription": "이 구독으로는 더 이상 어떤 항목에도 액세스할 수 없습니다. 목록에서 삭제하시겠습니까?",
+    "remove": "삭제"
   },
   "sidebar": {
     "billing": "요금제 & 청구"

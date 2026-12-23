@@ -324,6 +324,23 @@ class TestTheModelBackedHelperEndpoints:
             {"message": "what is in here?"}, "kb_chat", "kb-1",
         )  # fmt: skip
 
+    async def test_kb_overview(self, usage: Usage, provider: Provider) -> None:  # noqa: F811
+        from fim_one.db.models.knowledge_base import KBDocument, KnowledgeBase
+
+        alice = await usage.user("alice")
+        org = await usage.org("acme", alice)
+        await usage.add(
+            KnowledgeBase(id="kb-1", user_id=alice.id, name="handbook", org_id=org.id),
+            KBDocument(
+                id="doc-1", kb_id="kb-1", filename="leave.md", file_path="/nowhere/leave.md",
+                file_type="md", status="ready",
+            ),
+        )  # fmt: skip
+        await self._helper(
+            usage, provider, alice, "/api/knowledge-bases/kb-1/overview/generate",
+            {}, "kb_overview", "kb-1", org,
+        )  # fmt: skip
+
     async def test_a_refused_request_opens_nothing_and_records_nothing(
         self, usage: Usage, provider: Provider  # noqa: F811
     ) -> None:

@@ -210,3 +210,23 @@ async def test_the_address_is_stored_without_the_credential_in_its_path(
 
     (row,) = await _rows(factory)
     assert row.request_url == "https://api.telegram.org/***/sendMessage"
+
+
+@pytest.mark.parametrize(
+    ("name", "stored"),
+    [
+        ("POST /bot0:FAKEtoken0000fixture/sendMessage", "POST /***/sendMessage"),
+        ("GET /plain?token=SECRET&a=1", "GET /plain"),
+        ("GET /orders/{id}", "GET /orders/{id}"),
+        ("Send a message?", "Send a message?"),
+    ],
+)
+async def test_an_action_named_by_its_path_is_stored_without_the_credential(
+    factory: async_sessionmaker[AsyncSession], name: str, stored: str
+) -> None:
+    await call_recorder(_ctx(), kind="connector")(
+        connector_id="c", action_name=name, request_url="https://a.test/", success=True
+    )
+
+    (row,) = await _rows(factory)
+    assert row.action_name == stored

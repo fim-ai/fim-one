@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 
+import { LEAVE_REQUEST } from "@/lib/leave-request"
+
 /**
  * Where a click on a link would take the app, when that is another page of
  * this app; null for everything a leave guard should let through: clicks
@@ -40,8 +42,8 @@ export function inAppDestination(
  *
  * The App Router has no hook to veto a navigation, so the click is caught
  * on the document in the capture phase, before the link's own handler.
- * Navigations started in code (`router.push`) and the browser's Back button
- * do not pass through here.
+ * A shortcut asks through `mayLeaveFor`. Other navigations started in code
+ * (`router.push`) and the browser's Back button do not pass through here.
  */
 export function useLeaveGuard(hasUnsavedChanges: () => boolean) {
   const [pendingHref, setPendingHref] = useState<string | null>(null)
@@ -58,8 +60,17 @@ export function useLeaveGuard(hasUnsavedChanges: () => boolean) {
       event.stopPropagation()
       setPendingHref(destination)
     }
+    const onRequest = (event: Event) => {
+      if (!hasUnsavedChangesRef.current()) return
+      event.preventDefault()
+      setPendingHref((event as CustomEvent<string>).detail)
+    }
     document.addEventListener("click", onClick, true)
-    return () => document.removeEventListener("click", onClick, true)
+    document.addEventListener(LEAVE_REQUEST, onRequest)
+    return () => {
+      document.removeEventListener("click", onClick, true)
+      document.removeEventListener(LEAVE_REQUEST, onRequest)
+    }
   }, [])
 
   const stay = useCallback(() => setPendingHref(null), [])

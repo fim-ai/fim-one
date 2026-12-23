@@ -24,7 +24,7 @@ FIM One은 교체 가능한 각 구성 요소마다 하나씩 얇은 추상 기�
 
 ---
 
-## 사용자 지정 LLM 제공업체
+## Custom LLM provider
 
 `BaseLLM`에는 필수 메서드인 `chat`과 `stream_chat`이 있으며, 모델이 수행할 수 있는 작업을 시스템의 다른 부분에 알려 주는 선택적 `abilities` 속성도 있습니다.
 
@@ -86,7 +86,7 @@ class MyLLM(BaseLLM):
 
 ### ModelRegistry를 통한 등록
 
-`ModelRegistry`는 이름을 `BaseLLM` 인스턴스에 매핑하고 역할에 따라 확인합니다. 시스템은 `general`, `fast`, `reasoning`의 세 가지 역할을 조회합니다. 직접 역할을 추가할 수도 있습니다.
+`ModelRegistry`는 이름을 `BaseLLM` 인스턴스에 매핑하고 역할에 따라 확인합니다. 시스템은 `general`, `fast`, `reasoning`이라는 세 가지 역할을 조회합니다. 직접 역할을 추가할 수도 있습니다.
 
 ```python
 from fim_one.core.model.registry import ModelRegistry
@@ -101,7 +101,7 @@ llm = registry.get_by_role("fast")     # first model with the "fast" role
 llm = registry.get("my-llm")           # by exact name
 ```
 
-`abilities` 딕셔너리는 LLM과 ReAct 엔진 간의 계약입니다. `tool_call=True`이고 에이전트가 `use_native_tools=True`로 생성된 경우 엔진은 네이티브 함수 호출을 사용합니다. 그렇지 않으면 자동으로 JSON 모드로 대체됩니다.
+`abilities` 딕셔너리는 LLM과 ReAct 엔진 간의 계약입니다. `tool_call=True`이고 에이전트가 `use_native_tools=True`로 생성된 경우, 엔진은 네이티브 함수 호출을 사용합니다. 그렇지 않으면 자동으로 JSON 모드로 대체됩니다.
 
 ---
 
@@ -196,7 +196,7 @@ async def run(self, **kwargs: Any) -> ToolResult:
 
 ## 사용자 지정 메모리
 
-`BaseMemory`는 대화 기록을 위한 영속성 계층입니다. 세 가지 메서드인 `add_message`, `get_messages`, `clear`를 제공합니다.
+`BaseMemory`는 대화 기록을 위한 지속성 계층입니다. 세 가지 메서드: `add_message`, `get_messages`, `clear`.
 
 ```python
 import redis.asyncio as redis

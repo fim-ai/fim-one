@@ -6,19 +6,19 @@ description: "FIM One 배포에 적합한 LLM을 선택하세요."
 
 FIM One은 **공급자 독립적**입니다 — 모든 OpenAI 호환 엔드포인트가 작동합니다. 이 페이지는 사용 사례에 맞는 최적의 모델 조합을 선택하는 데 도움을 줍니다. 구성 세부 정보는 [환경 변수](/configuration/environment-variables)를 참조하세요.
 
-## FIM One의 모델 사용 방식
+## FIM One에서 모델을 사용하는 방식
 
 FIM One에는 세 가지 모델 역할이 있습니다.
 
 | 역할 | 환경 변수 | 용도 |
 |---|---|---|
-| **일반** | `LLM_MODEL` | 계획 수립, 분석, ReAct 에이전트, 복잡한 추론 |
-| **빠른 모델** | `FAST_LLM_MODEL` | 플래너가 `fast`로 표시한 DAG 단계, ReAct 도구 결정 반복, 컨텍스트 압축(더 저렴하고 빠름) |
-| **추론** | `REASONING_LLM_MODEL` | 심층 분석, 복잡한 계획 수립, 수학적 증명 |
+| **General** | `LLM_MODEL` | 계획 수립, 분석, ReAct 에이전트, 복잡한 추론 |
+| **Fast** | `FAST_LLM_MODEL` | 플래너가 `fast`로 표시한 DAG 단계, ReAct 도구 결정 반복, 컨텍스트 압축(더 저렴하고 빠름) |
+| **Reasoning** | `REASONING_LLM_MODEL` | 심층 분석, 복잡한 계획 수립, 수학적 증명 |
 
-Fast 및 Reasoning 모델은 구성되지 않은 경우 General 모델로 대체됩니다. 프로덕션 배포에서는 최소 두 개의 모델(General + Fast)로 분리하면 비용과 품질의 균형을 가장 잘 맞출 수 있습니다.
+Fast와 Reasoning은 구성되지 않은 경우 General로 대체됩니다. 프로덕션 배포에서는 최소 두 개의 모델(General + Fast)로 분리하면 비용과 품질의 균형을 가장 잘 맞출 수 있습니다.
 
-이러한 역할은 ENV 변수 또는 관리자 UI의 **모델 그룹** 기능을 통해 구성할 수 있습니다. 모델 그룹을 사용하면 모델 세트 간에 원클릭으로 전환할 수 있습니다. 전체 관리자 UI 가이드는 [모델 관리](/configuration/model-management)를 참조하세요.
+이러한 역할은 ENV 변수를 통해 구성하거나 관리자 UI의 **모델 그룹** 기능을 통해 구성할 수 있으며, 이 기능을 사용하면 모델 세트 간에 한 번의 클릭으로 전환할 수 있습니다. 전체 관리자 UI 가이드는 [모델 관리](/configuration/model-management)를 참조하세요.
 
 ---
 
@@ -121,17 +121,17 @@ Level 1(강제 `tool_choice`를 사용한 네이티브 FC)을 지원하는 모�
 
 ### OpenAI
 
-가장 실전에서 검증된 옵션입니다. OpenAI 모델은 네이티브 함수 호출(도구 호출) 지원이 가장 뛰어나며, 이는 에이전트의 안정성에 직접적인 영향을 줍니다. GPT-5 제품군(2025년 8월 이후)은 GPT-4를 세대 차원에서 크게 앞서는 도약을 이루었습니다.
+가장 검증된 옵션입니다. OpenAI 모델은 기본 함수 호출(tool-calling) 지원이 가장 뛰어나며, 이는 에이전트의 안정성에 직접적인 영향을 줍니다. GPT-5 제품군(2025년 8월 이후)은 GPT-4를 크게 뛰어넘는 세대적 도약을 이루었습니다.
 
 **권장 모델:**
-- 기본: `gpt-5.4` (최신 플래그십, 2026년 3월 — 100만+ 컨텍스트, 컴퓨터 사용) 또는 `o3` (최고의 추론 정확도)
-- 빠른 처리: `gpt-5.4-mini` (MTok당 $0.75/$4.50) 또는 `gpt-5.4-nano` (MTok당 $0.20/$1.25로 가장 저렴)
-- 예산형 빠른 처리: `gpt-5-mini` ($0.25/$2.00) 및 `gpt-5-nano` ($0.05/$0.40)는 더 낮은 가격으로 계속 이용 가능
-- 레거시: `gpt-4.1` (여전히 API에서 사용 가능, 100만 컨텍스트, 코딩에 적합)
+- Main: `gpt-5.4` (최신 플래그십, 2026년 3월 — 1M+ 컨텍스트, 컴퓨터 사용) 또는 `o3` (최고의 추론 정확도)
+- Fast: `gpt-5.4-mini` (MTok당 $0.75/$4.50) 또는 `gpt-5.4-nano` (MTok당 $0.20/$1.25로 가장 저렴)
+- Budget Fast: `gpt-5-mini` ($0.25/$2.00) 및 `gpt-5-nano` ($0.05/$0.40)도 더 저렴한 가격으로 계속 이용할 수 있습니다.
+- Legacy: `gpt-4.1` (여전히 API에서 사용 가능하며, 1M 컨텍스트와 우수한 코딩 성능 제공)
 
-**추론:** `LLM_REASONING_EFFORT=medium`으로 설정하세요. o-series 및 GPT-5.x 모델에서 네이티브로 작동합니다. GPT-5.4는 `none`, `low`, `medium`, `high`, `xhigh` 수준의 `reasoning_effort`를 지원합니다. o-series는 `max_tokens` 대신 `max_completion_tokens`가 필요하며, LiteLLM이 이를 자동으로 처리합니다. 참고: `/v1/chat/completions`는 도구와 추론을 함께 사용하는 GPT-5.x 요청을 거부하므로, FIM One은 두 기능이 함께 작동하는 GPT-5.x용 Responses API를 직접 사용합니다. 이 경로는 각 턴의 암호화된 추론도 다음 턴으로 전달하므로, 여러 단계의 답변을 작성하는 에이전트가 도구를 호출할 때마다 이미 도출한 내용을 다시 추론하지 않고 계속 활용할 수 있습니다. `/v1/responses` 경로가 없는 엔드포인트는 에이전트의 도구 사용 단계에서 명시적인 `reasoning_effort: "none"`을 사용해 chat completions로 대체되며, `FIM_GPT5_RESPONSES_MODE`를 사용하면 이 대체 동작을 수동으로 강제할 수 있습니다. OpenAI 호환 엔드포인트의 다른 모델 제품군은 chat completions를 계속 사용합니다. Responses를 사용해도 얻는 이점이 없으며, 이를 위한 프록시 shim은 스트리밍을 심각하게 버퍼링할 수 있습니다. GPT-5 및 이후 모델은 기본 온도만 허용합니다. FIM One은 요청에서 다른 값을 제거하고 `max_tokens` 대신 `max_completion_tokens`를 전송합니다.
+**추론:** `LLM_REASONING_EFFORT=medium`으로 설정하세요. o-series 및 GPT-5.x 모델에서 기본적으로 작동합니다. GPT-5.4는 `reasoning_effort`에 `none`, `low`, `medium`, `high`, `xhigh` 수준을 지원합니다. o-series는 `max_tokens` 대신 `max_completion_tokens`가 필요하며, LiteLLM이 이를 자동으로 처리합니다. 참고: `/v1/chat/completions`는 도구와 추론을 함께 사용하는 GPT-5.x 요청을 거부하므로, FIM One은 두 기능을 함께 사용할 수 있는 Responses API를 통해 GPT-5.x와 직접 통신합니다. 이 경로는 각 턴의 암호화된 추론도 다음 턴으로 전달하므로, 여러 단계로 답변을 작성하는 에이전트가 도구를 호출할 때마다 이미 도출한 내용을 다시 추론하지 않고 계속 활용할 수 있습니다. `/v1/responses` 경로가 없는 엔드포인트는 에이전트 도구 사용 단계에서 명시적인 `reasoning_effort: "none"`을 사용해 chat completions로 대체되며, `FIM_GPT5_RESPONSES_MODE`를 사용하면 이 대체 동작을 수동으로 강제할 수 있습니다. OpenAI 호환 엔드포인트의 다른 모델 제품군은 계속 chat completions를 사용합니다. Responses를 사용해도 이점이 없으며, 이를 위한 프록시 shim은 스트리밍을 심하게 버퍼링할 수 있습니다. GPT-5 및 이후 모델은 기본 온도만 허용합니다. FIM One은 요청에서 다른 값을 제거하고 `max_tokens` 대신 `max_completion_tokens`를 전송합니다.
 
-| 모델 | 입력 $/MTok | 출력 $/MTok | 컨텍스트 |
+| Model | Input $/MTok | Output $/MTok | Context |
 |---|---|---|---|
 | `gpt-5.4` | $2.50 | $15.00 | 1,050K (272K 초과 시 추가 요금) |
 | `gpt-5.4-mini` | $0.75 | $4.50 | 400K |
@@ -166,15 +166,15 @@ LLM_REASONING_EFFORT=medium
 Claude는 정교한 추론과 복잡한 다단계 작업에 뛰어납니다. FIM One은 [LiteLLM](https://github.com/BerriAI/litellm)을 통해 연결되며, LiteLLM이 Anthropic 모델을 자동으로 네이티브 API로 라우팅합니다. 현재 세대는 Claude 4.6입니다(2026년 2월).
 
 **권장 모델:**
-- Main: `claude-sonnet-4-6` (성능과 비용의 최적의 균형 — MTok당 $3/$15)
-- Fast: `claude-haiku-4-5` (빠르고 저렴함 — MTok당 $1/$5)
-- Premium: `claude-opus-4-6` (가장 뛰어난 성능, 최대 출력 128K — MTok당 $5/$25)
+- 메인: `claude-sonnet-4-6` (성능과 비용의 최적의 균형 — MTok당 $3/$15)
+- 고속: `claude-haiku-4-5` (빠르고 저렴함 — MTok당 $1/$5)
+- 프리미엄: `claude-opus-4-6` (가장 뛰어난 성능, 최대 출력 128K — MTok당 $5/$25)
 
-**Base URL:** `https://api.anthropic.com/v1/`
+**기본 URL:** `https://api.anthropic.com/v1/`
 
-Opus 4.6과 Sonnet 4.6은 1M 컨텍스트 창을 지원합니다(2026년 3월 13일부터 GA — 베타 헤더 불필요). Haiku 4.5는 200K 컨텍스트 창을 지원합니다.
+Opus 4.6과 Sonnet 4.6은 1M 컨텍스트 윈도우를 지원합니다(2026년 3월 13일부터 GA — 베타 헤더 필요 없음). Haiku 4.5는 200K 컨텍스트 윈도우를 지원합니다.
 
-**추론:** `LLM_REASONING_EFFORT=medium`으로 설정합니다. LiteLLM은 Anthropic 모델을 네이티브 API로 라우팅하므로 `reasoning_content`(확장 사고)가 완전히 반환되어 UI의 "thinking" 단계에 표시됩니다. Claude 4.6 및 이후 버전은 수동 `budget_tokens` 대신 Adaptive Thinking(`thinking: {type: "adaptive"}`와 `output_config.effort`)을 사용하며, FIM One은 LiteLLM의 매핑에 의존하지 않고 이를 직접 생성합니다. Anthropic은 thinking이 활성화된 동안 `temperature=1`을 요구합니다. 시스템이 이를 자동으로 적용하므로 thinking이 켜져 있으면 Claude 4.5 및 이전 버전에는 `temperature=1.0`이 전송되고, adaptive-thinking 모델(4.6 및 이후 버전)에서는 요청에서 `temperature`가 제거됩니다. 샘플링 매개변수를 아예 거부하는 모델의 경우 thinking 활성화 여부와 관계없이 해당 값이 제거됩니다. `LLM_TEMPERATURE=1`을 직접 설정하지 마세요. 자세한 내용은 [Extended Thinking](/configuration/environment-variables#extended-thinking-reasoning)을 참조하세요.
+**추론:** `LLM_REASONING_EFFORT=medium`으로 설정합니다. LiteLLM은 Anthropic 모델을 네이티브 API로 라우팅하므로 `reasoning_content`(확장 사고)가 완전히 반환되어 UI의 "thinking" 단계에 표시됩니다. Claude 4.6 이상은 수동 `budget_tokens` 대신 Adaptive Thinking(`thinking: {type: "adaptive"}`와 `output_config.effort` 조합)을 사용하며, FIM One은 LiteLLM의 매핑에 의존하지 않고 이를 직접 전송합니다. Anthropic은 사고가 활성화된 동안 `temperature=1`을 요구합니다. FIM One은 이를 자동으로 적용합니다. 사고 기능이 켜져 있으면 Claude 4.5 이하에는 `temperature=1.0`이 전송되고, adaptive-thinking 모델(4.6 이상)에서는 요청에서 `temperature`가 제거됩니다. 샘플링 매개변수를 아예 거부하는 모델의 경우 사고 기능의 활성화 여부와 관계없이 해당 매개변수가 제거됩니다. `LLM_TEMPERATURE=1`을 직접 설정하지 마세요. 자세한 내용은 [Extended Thinking](/configuration/environment-variables#extended-thinking-reasoning)을 참조하세요.
 
 ```bash
 # .env — Anthropic Claude
@@ -498,28 +498,28 @@ LLM_REASONING_EFFORT=medium
 
 ### 이것이 중요한 이유
 
-- **Anthropic 네이티브 엔드포인트**는 적절한 `reasoning_content` 지원(UI에서 확장된 사고 과정 표시), 올바른 도구 호출 형식, `x-api-key` 인증을 제공합니다. 이러한 기능은 OpenAI 호환 변환을 사용할 때 손실됩니다.
-- **Google 네이티브 엔드포인트**는 Gemini 네이티브 매개변수와 `x-goog-api-key` 인증을 제공합니다.
-- **OpenAI 호환** 방식은 범용 폴백으로, 모든 릴레이에서 작동하지만 제공업체별 기능(예: 확장된 사고 과정 출력)을 사용하지 못할 수 있습니다.
+- **Anthropic 네이티브 엔드포인트**는 적절한 `reasoning_content` 지원(UI에서 확장 사고가 표시됨), 올바른 도구 호출 형식, `x-api-key` 인증을 제공합니다. 이러한 기능은 OpenAI 호환 변환을 사용할 때 사용할 수 없습니다.
+- **Google 네이티브 엔드포인트**는 네이티브 Gemini 매개변수와 `x-goog-api-key` 인증을 제공합니다.
+- **OpenAI 호환**은 범용 폴백이며 모든 릴레이에서 작동하지만, 공급자별 기능(예: 확장 사고 출력)을 사용하지 못할 수 있습니다.
 
 <Note>
-릴레이 플랫폼에서 비표준 경로 규칙(예: URL에 `/claude` 또는 `/anthropic`이 없음)을 사용하는 경우, FIM One은 OpenAI 호환 프로토콜로 폴백하며 대부분의 사용 사례에서 작동합니다. 네이티브 프로토콜을 완전히 지원하려면 호스트 또는 경로에서 프로토콜을 식별할 수 있는 기본 URL(`/claude`, `/anthropic`, `/gemini`)을 사용하세요. 관리자 모델 UI에는 프로토콜 선택기가 없습니다.
+릴레이 플랫폼에서 비표준 경로 규칙(예: URL에 `/claude` 또는 `/anthropic`이 없음)을 사용하는 경우 FIM One은 OpenAI 호환 프로토콜로 폴백하며, 이는 대부분의 사용 사례에서 작동합니다. 네이티브 프로토콜을 완전히 지원하려면 호스트 또는 경로에서 프로토콜을 식별할 수 있는 베이스 URL(`/claude`, `/anthropic`, `/gemini`)을 사용하세요. 관리자 모델 UI에는 프로토콜 선택기가 없습니다.
 </Note>
 
-릴레이는 직접 제공업체에서는 발생하지 않는 방식으로도 실패하며, 이러한 실패의 대부분은 조용히 발생합니다. 매개변수가 삭제되거나, 캐시 중단점이 제거되거나, 오류가 발생하지 않는 버퍼링된 스트림이 그 예입니다. 증상별 목록은 [릴레이/프록시 관련 주의사항](/architecture/llm-provider-guide#relayproxy-gotchas)에서 확인할 수 있습니다.
+릴레이는 직접 공급자에서는 발생하지 않는 방식으로도 실패하며, 이러한 실패의 대부분은 무음으로 발생합니다. 매개변수가 삭제되거나, 캐시 중단점이 제거되거나, 오류를 보고하지 않는 버퍼링된 스트림이 그 예입니다. 증상별 목록은 [릴레이/프록시 관련 주의사항](/architecture/llm-provider-guide#relayproxy-gotchas)에서 확인할 수 있습니다.
 
 <Note>
-**릴레이는 최선의 노력 방식으로 제공됩니다.** FIM One의 문서화된 동작은 OpenAI, Anthropic, Google 및 기타 제공업체가 자체 모델을 직접 제공하는 퍼스트 파티 엔드포인트에서 보장됩니다. 릴레이는 작동하며 널리 사용되고 있고, 릴레이를 통해서만 연결할 수 있는 모델에도 사용됩니다. 하지만 릴레이가 요청에 어떤 처리를 하는지는 당사가 제어할 수 없으므로 동일한 보장은 제공되지 않습니다. 호스트 이름으로 차단되는 항목은 없습니다. 엔드포인트별로 기능을 탐색하며, 지원되지 않는 동작은 각자 자동으로 폴백됩니다. 모델 계층의 버그를 신고하기 전에 퍼스트 파티 엔드포인트에서 재현해 보세요.
+**릴레이는 최선의 노력 방식으로 제공됩니다.** FIM One의 문서화된 동작은 OpenAI, Anthropic, Google 및 자체 모델을 직접 제공하는 기타 공급업체를 의미하는 퍼스트파티 엔드포인트에서 보장됩니다. 릴레이는 정상적으로 작동하며 널리 사용되고 있고, 릴레이를 통해서만 접근할 수 있는 모델에도 사용됩니다. 그러나 릴레이가 요청을 어떻게 처리하는지는 당사가 제어할 수 없으므로 이러한 보장은 제공되지 않습니다. 호스트 이름으로 차단되는 것은 없습니다. 기능은 엔드포인트별로 탐색되며, 지원되지 않는 동작은 자체적으로 폴백됩니다. 모델 계층의 버그를 보고하기 전에 퍼스트파티 엔드포인트에서 해당 문제를 재현하세요.
 </Note>
 
 ---
 
 ## 구성 전략
 
-### Main과 Fast: 분리해야 하는 경우
+### 메인 모델과 빠른 모델: 분리해야 할 때
 
-- **분리**해야 하는 경우: 메인 모델이 비용이 많이 들거나 느릴 때(예: `gpt-5.4` + `gpt-5.4-nano`). 도구 결정 반복, 압축, 그리고 플래너가 `fast`로 표시한 DAG 단계는 fast 모델에서 실행되므로, 더 저렴한 모델을 사용하면 비용을 크게 절감할 수 있습니다.
-- **같은 모델**을 사용해야 하는 경우: 모델이 이미 저렴할 때(예: 두 경우 모두 `deepseek-chat`). 두 모델을 관리하는 오버헤드는 그만한 가치가 없습니다.
+- **분리**하는 경우: 메인 모델이 비용이 많이 들거나 느린 경우(예: `gpt-5.4` + `gpt-5.4-nano`). 도구 결정 반복, 압축, 그리고 플래너가 `fast`로 표시한 DAG 단계는 빠른 모델에서 실행됩니다. 더 저렴한 모델을 사용하면 비용을 크게 절감할 수 있습니다.
+- **동일한 모델**을 사용하는 경우: 모델이 이미 저렴한 경우(예: 두 용도 모두 `deepseek-chat`). 두 모델을 관리하는 오버헤드는 그만한 가치가 없습니다.
 
 ### 추론을 활성화하는 시기
 

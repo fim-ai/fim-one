@@ -96,13 +96,13 @@ Der Builder liest die aktuellen Einstellungen, schreibt einen Systemprompt, hän
 
 ## So funktioniert es
 
-Im Hintergrund nutzen die Builder dieselbe Infrastruktur wie reguläre Agents:
+Im Hintergrund verwenden die Builder dieselbe Infrastruktur wie reguläre Agents:
 
 | Builder-Modus | Mechanismus |
 |-------------|-----------|
 | **Schnelle Vorschläge** | Ein einzelner LLM-Inferenzaufruf generiert die vollständige Konfiguration als strukturiertes JSON |
-| **Erweiterter Builder** | Eine ReAct-Agentenschleife: Überlegen → ein Builder-Tool aufrufen → das Ergebnis beobachten → den nächsten Schritt bestimmen |
+| **Erweiterter Builder** | Eine ReAct-Agent-Schleife: Reason → ein Builder-Tool aufrufen → das Ergebnis beobachten → den nächsten Schritt bestimmen |
 
-Der erweiterte Builder ist ein vollständiger ReAct-Agent mit einem eingeschränkten Toolset: den 9 Builder-Tools für Connectoren oder den 6 Builder-Tools für Agents (der Connector-Builder erhält zusätzlich Websuche und Abruf, um API-Dokumentation zu lesen) und ohne Codeausführung. Ein dritter Builder mit einem eigenen Toolset konfiguriert Datenbank-Connectoren: Verbindung testen, Tabellen auflisten, Schema annotieren und Beispielabfragen ausführen. Er liest den aktuellen Zustand der Zielressource, plant die erforderlichen Änderungen, ruft die passenden Tools auf und überprüft das Ergebnis, bevor er den Vorgang als abgeschlossen meldet.
+Der erweiterte Builder ist ein vollständiger ReAct-Agent mit einem eingeschränkten Toolset: den 9 Connector- oder 6 Agent-Builder-Tools (der Connector-Builder erhält außerdem Websuche und Abruf, um API-Dokumentationen zu lesen) und ohne Codeausführung. Ein dritter Builder mit einem eigenen Toolset konfiguriert Datenbank-Connectoren: Verbindung testen, Tabellen auflisten, Schema annotieren und Beispielabfragen ausführen. Er liest den aktuellen Zustand der Zielressource, plant die erforderlichen Änderungen, ruft die passenden Tools auf und überprüft das Ergebnis, bevor er den Vorgang als abgeschlossen meldet.
 
 Das bedeutet, dass der erweiterte Builder mit Mehrdeutigkeiten umgehen kann: Wenn der OpenAPI-Import 30 Aktionen erstellt, aber nur 5 davon relevant sind, können Sie ihm sagen: „Behalte nur die Endpunkte für Bestellungen“, und er löscht den Rest.

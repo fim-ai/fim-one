@@ -55,7 +55,7 @@ class DashboardConnectorHealth(BaseModel):
     name: str
     icon: str | None = None
     type: str
-    status: str  # "active" | "inactive" | "error"
+    status: str  # "active" | "inactive"
     call_count_today: int
 
 
@@ -189,7 +189,8 @@ async def get_dashboard_stats(
     agent_conversations_today: int = agent_conv_today_result.scalar_one()
 
     # connector_calls_today: the user's connector calls today. The log also
-    # holds MCP calls, which are not counted here.
+    # holds MCP calls and the requests of workflow HTTP Request steps, which
+    # are not counted here.
     connector_calls_today_result = await db.execute(
         select(func.count())
         .select_from(ConnectorCallLog)
@@ -198,7 +199,7 @@ async def get_dashboard_stats(
             ConnectorCallLog.created_at >= today_start,
             or_(
                 ConnectorCallLog.resource_kind.is_(None),
-                ConnectorCallLog.resource_kind != "mcp",
+                ConnectorCallLog.resource_kind.notin_(("mcp", "http")),
             ),
         )
     )
@@ -355,7 +356,7 @@ async def get_dashboard_stats(
             Connector.name,
             Connector.icon,
             Connector.type,
-            Connector.status,
+            Connector.is_active,
         )
         .where(build_visibility_filter(Connector, current_user.id, user_org_ids, subscribed_ids=subscribed_connector_ids))
         .limit(10)
@@ -386,7 +387,7 @@ async def get_dashboard_stats(
             name=r.name,
             icon=r.icon,
             type=r.type,
-            status=r.status,
+            status="active" if r.is_active else "inactive",
             call_count_today=call_count_map.get(r.id, 0),
         )
         for r in connector_list

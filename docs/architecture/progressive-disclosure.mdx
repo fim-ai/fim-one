@@ -64,9 +64,11 @@ Call read_skill(name) to load full content before executing any of these:
 
 Each stub is roughly 30 tokens -- a name plus the Skill's description, truncated to 120 characters (`SKILL_STUB_DESC_LENGTH`).
 
-**What happens on demand:** The LLM calls `read_skill("Customer Complaint SOP")` and receives the complete SOP text -- potentially thousands of tokens of step-by-step instructions, decision trees, and embedded scripts. This content enters as a tool result, not as system prompt text, so it is subject to normal context management (summarization, truncation) in later turns.
+**What happens on demand:** The LLM calls `read_skill("Customer Complaint SOP")` and receives the SOP text in pages of up to 9,000 characters (`read_skill(name, offset=…)` continues a longer one), followed by the list of the skill's attached files when it was uploaded as a package; `read_skill(name, path="templates/report.md")` reads one attached text file. This content enters as a tool result, not as system prompt text, so it is subject to normal context management (summarization, truncation) in later turns. The stub list holds at most 100 skills and 8,000 characters.
 
-**Legacy mode:** `SKILL_TOOL_MODE=inline` embeds the full Skill content directly in the system prompt. Suitable when you have few, small Skills -- but scales poorly.
+**Which skills and which version:** a skill is offered only while the platform administrator's switch, every organization switch that applies (the user's organizations and the one the skill is published to) and its owner's switch are all on. A skill with a rollout gives the rolled-out version to a fixed share of users, chosen by a hash of the skill and user ids, and the current version to everyone else.
+
+**Legacy mode:** `SKILL_TOOL_MODE=inline` embeds the Skill content directly in the system prompt, each skill cut to 3,000 characters and all of them to 9,000; `read_skill` is still offered for the rest. Suitable when you have few, small Skills -- but scales poorly.
 
 **Context savings:** A deployment with 10 Skills averaging 2,000 tokens each consumes ~300 tokens in progressive mode (stubs only) vs. ~20,000 tokens in inline mode. That is a 98% reduction in persistent context cost.
 

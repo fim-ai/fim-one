@@ -42,35 +42,35 @@ DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/fim_one
 <Warning>
 **SQLite 在并发负载下可能成为瓶颈。**
 
-FIM One 使用 Server-Sent Events（SSE）来流式传输 AI 响应。在流式传输期间，每个活跃的 SSE 连接都会在整个流持续期间占用连接池中的一个数据库连接。SQLite 强制实施全局写锁，这意味着同一时间只能执行一个写操作——所有其他写操作都必须排队等待。
+FIM One 使用 Server-Sent Events（SSE）来流式传输 AI 响应。在流式传输期间，每个活跃的 SSE 连接都会在整个流式传输过程中占用连接池中的一个数据库连接。SQLite 强制执行全局写锁，这意味着同一时间只能进行一个写入操作——所有其他写入操作都会排队等待。
 
-尽管连接池支持最多 15 个同时连接（`pool_size=10` + `max_overflow=5`），但瓶颈在于锁本身，而不是连接池。当多个用户同时聊天时，他们的写操作（保存消息、更新 Token 计数）会相互串行。
+即使连接池支持最多 15 个并发连接（`pool_size=10` + `max_overflow=5`），瓶颈也在于锁本身，而不是连接池。当多个用户同时聊天时，他们的写入操作（保存消息、更新 token 计数）会彼此串行执行。
 
 **你可能会观察到以下现象：**
-- 另一位用户正在进行流式传输时，对话列表加载缓慢
+- 另一位用户进行流式传输时，会话列表加载缓慢
 - 活跃聊天会话期间，设置页面响应迟缓
-- 多个流处于活跃状态时，API 响应延迟
+- 多个流同时处于活跃状态时，API 响应延迟
 
-**建议：** 如果有超过 2～3 个并发用户，请切换到 PostgreSQL。PostgreSQL 使用 MVCC（多版本并发控制）和行级锁定，因此并发读取和写入可以彼此独立进行，不会相互阻塞。
+**建议：** 如果并发用户数超过 2～3 人，请切换到 PostgreSQL。PostgreSQL 使用 MVCC（多版本并发控制）和行级锁定，因此并发读取和写入可以独立进行，不会相互阻塞。
 </Warning>
 
 ---
 
 ## 连接池配置
 
-FIM One 会在内部为每个后端配置 SQLAlchemy 连接池设置。这些是经过调优的默认值，无需设置环境变量（SQLite 连接池可以通过 `SQLITE_POOL_SIZE` / `SQLITE_MAX_OVERFLOW` 调整大小）——系统会根据 `DATABASE_URL` 方案自动应用这些设置。了解这些设置有助于解释运行时行为。
+FIM One 会在内部为每个后端配置 SQLAlchemy 连接池设置。这些是经过调优的默认值，无需环境变量（SQLite 连接池可通过 `SQLITE_POOL_SIZE` / `SQLITE_MAX_OVERFLOW` 调整大小）——系统会根据 `DATABASE_URL` 方案自动应用这些设置。了解这些设置有助于解释运行时行为。
 
 ### SQLite 连接池设置
 
 | 设置 | 值 | 描述 |
 |---|---|---|
-| `pool_size` | `10` | 连接池中的持久连接基数 |
-| `max_overflow` | `5` | 在负载下创建的额外连接（总数最多为 15 个） |
-| WAL 日志模式 | 已启用 | 预写式日志记录允许在写入进行期间并发读取，大幅减少锁竞争 |
-| `busy_timeout` | `30s` | 当写锁被占用时，其他写入操作最多等待 30 秒后再引发错误，而不是立即失败 |
-| `synchronous` | `NORMAL` | 与 WAL 模式搭配使用时是安全的；相比默认的 `FULL`，可提供更高的写入吞吐量 |
+| `pool_size` | `10` | 连接池中持久连接的基础数量 |
+| `max_overflow` | `5` | 负载较高时创建的额外连接（总数最多为 15 个） |
+| WAL 日志模式 | 已启用 | 预写式日志记录允许在写入进行期间并发读取，从而显著减少锁竞争 |
+| `busy_timeout` | `30s` | 当写锁被占用时，其他写入者最多等待 30 秒后再引发错误，而不是立即失败 |
+| `synchronous` | `NORMAL` | 与 WAL 模式配合使用时安全；相比默认的 `FULL`，可提供更高的写入吞吐量 |
 
-WAL 模式和 30 秒的忙等待超时通过 SQLite PRAGMA 在每个新连接上进行设置。此组合可确保短时读取操作（加载会话列表、获取设置）不会被长时间运行的写入事务阻塞，并让并发写入操作能够顺利排队，而不是失败。
+WAL 模式和 30 秒的忙等待超时通过 SQLite PRAGMA 在每个新连接上设置。此组合可确保短时读取操作（加载对话列表、获取设置）不会被长时间运行的写事务阻塞，并让并发写入平稳排队，而不是失败。
 
 ### PostgreSQL 连接池设置
 
@@ -125,14 +125,14 @@ DATABASE_URL=postgresql+asyncpg://postgres:secret@localhost:5432/fim_one
 
 ### Docker Compose（生产环境推荐）
 
-如果使用 Docker Compose 部署，**PostgreSQL 和 Redis 已包含在内并自动配置**——无需进行额外设置。`docker-compose.yml` 会在内部设置 `DATABASE_URL`，并覆盖你的 `.env` 值：
+如果使用 Docker Compose 部署，**PostgreSQL 和 Redis 已包含在内并会自动配置** —— 无需进行额外设置。`docker-compose.yml` 会在内部设置 `DATABASE_URL`，从而覆盖你的 `.env` 值：
 
 ```yaml
 environment:
   DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-fim}:${POSTGRES_PASSWORD:-fim}@postgres:5432/${POSTGRES_DB:-fim_one}
 ```
 
-使用 Docker Compose 时无需进行其他数据库设置。
+使用 Docker Compose 时，无需进行其他数据库设置。
 
 ---
 

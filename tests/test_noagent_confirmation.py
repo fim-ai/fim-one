@@ -96,6 +96,8 @@ class TestNoAgentChat:
             hook = _hook(factory, conversation_id="conv-7")
             task = asyncio.create_task(hook.execute(_context(users["chatter"])))
             row = await _pending(factory)
+            while not seen:  # told right after the row is committed
+                await asyncio.sleep(0.01)
         finally:
             set_inline_confirmation_listener(None)
 

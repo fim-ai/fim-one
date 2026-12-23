@@ -19,6 +19,16 @@ def _check_base_url_scheme(v: str | None) -> str | None:
     return v
 
 
+def _not_null(value: Any) -> Any:
+    """Refuse a field sent as null whose column always holds a value.
+
+    Runs only for a field that was sent; leaving it out keeps it unchanged.
+    """
+    if value is None:
+        raise ValueError("must not be null; leave the field out to keep it unchanged")
+    return value
+
+
 # --- Action Schemas ---
 
 
@@ -42,6 +52,8 @@ class ActionUpdate(BaseModel):
     request_body_template: dict[str, Any] | None = None
     response_extract: str | None = None
     requires_confirmation: bool | None = None
+
+    _no_null = field_validator("name", "method", "path", "requires_confirmation")(_not_null)
 
 
 class ActionResponse(BaseModel):
@@ -80,9 +92,12 @@ class ConnectorCreate(BaseModel):
     icon: str | None = None
     type: str = Field(default="api", pattern=r"^(api|database)$")
     base_url: str | None = Field(default=None, max_length=500)
-    auth_type: str = "none"
+    auth_type: str = Field(default="none", min_length=1)
     auth_config: dict[str, Any] | None = None
     db_config: dict[str, Any] | None = None
+    # With ``auth_type == "oauth2"``: client id / secret and endpoints
+    # (``fim_one.core.oauth2.config``).
+    oauth_config: dict[str, Any] | None = None
     is_active: bool = True
     # Whether subscribers without their own credentials may fall back to the
     # owner's default credential. Defaults to False — sharing the owner's token
@@ -99,13 +114,16 @@ class ConnectorUpdate(BaseModel):
     name: str | None = None
     description: str | None = None
     icon: str | None = None
-    type: str | None = None
+    type: str | None = Field(default=None, pattern=r"^(api|database)$")
     base_url: str | None = None
-    auth_type: str | None = None
+    auth_type: str | None = Field(default=None, min_length=1)
     auth_config: dict[str, Any] | None = None
     db_config: dict[str, Any] | None = None
+    oauth_config: dict[str, Any] | None = None
     allow_fallback: bool | None = None
     is_active: bool | None = None
+
+    _no_null = field_validator("name", "type", "auth_type", "is_active")(_not_null)
 
     @field_validator("base_url")
     @classmethod
@@ -124,6 +142,8 @@ class ConnectorResponse(BaseModel):
     auth_type: str
     auth_config: dict[str, Any] | None
     db_config: dict[str, Any] | None = None
+    # The owner only: the OAuth client and endpoints, never the client secret.
+    oauth_config: dict[str, Any] | None = None
     is_official: bool
     forked_from: str | None
     version: int
@@ -236,6 +256,8 @@ class ConnectorExportData(BaseModel):
     base_url: str | None = None
     auth_type: str = "none"
     auth_config: dict[str, Any] | None = None
+    # The OAuth client's endpoints and id; never its secret.
+    oauth_config: dict[str, Any] | None = None
     actions: list[ActionExportData] = []
     _meta: ConnectorExportMeta
 
@@ -252,8 +274,15 @@ class ConnectorImportRequest(BaseModel):
     base_url: str | None = None
     auth_type: str = "none"
     auth_config: dict[str, Any] | None = None
+    oauth_config: dict[str, Any] | None = None
     actions: list[ActionExportData] = Field(default_factory=list)
     _meta: dict[str, Any] | None = None
+
+    @field_validator("auth_type")
+    @classmethod
+    def blank_auth_type_is_none(cls, v: str) -> str:
+        """Files exported from a connector that had lost its type hold ""."""
+        return v or "none"
 
     @field_validator("base_url")
     @classmethod
@@ -266,6 +295,24 @@ class ConnectorImportResult(BaseModel):
 
     connector: ConnectorResponse
     warnings: list[str] = Field(default_factory=list)
+
+
+# How many connectors one batch export or import may hold.
+MAX_BATCH_CONNECTORS = 100
+
+
+class ConnectorBatchExportRequest(BaseModel):
+    """Which of the caller's connectors to export; none named exports them all."""
+
+    connector_ids: list[str] | None = Field(default=None, max_length=MAX_BATCH_CONNECTORS)
+
+
+class ConnectorBatchImportRequest(BaseModel):
+    """Connectors to import at once, as a batch export wrote them."""
+
+    connectors: list[ConnectorImportRequest] = Field(
+        min_length=1, max_length=MAX_BATCH_CONNECTORS
+    )
 
 
 # --- Config Import ---

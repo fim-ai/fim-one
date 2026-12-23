@@ -57,18 +57,35 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from fim_one.core.assembly.confirmation import close_requests_of_runs
+from fim_one.db.models.agent import Agent
+from fim_one.db.models.agent_version import AgentVersion
 from fim_one.db.models.api_key import ApiKey
 from fim_one.db.models.audit_log import AuditLog
+from fim_one.db.models.chat_turn_run import ChatTurnRun
 from fim_one.db.models.connector import Connector
 from fim_one.db.models.conversation import Conversation
+from fim_one.db.models.conversation_event import ConversationEvent
 from fim_one.db.models.database_schema import DatabaseSchema
 from fim_one.db.models.email_verification import EmailVerification
+from fim_one.db.models.embed import EmbedGrant, EmbedKey
 from fim_one.db.models.eval import EvalCase, EvalCaseResult, EvalDataset, EvalRun
+from fim_one.db.models.kb_overview import KBOverview
+from fim_one.db.models.kb_retrieval_event import KBRetrievalEvent
 from fim_one.db.models.knowledge_base import KnowledgeBase
 from fim_one.db.models.login_history import LoginHistory
-from fim_one.db.models.organization import Organization, OrgMembership
+from fim_one.db.models.mcp_server import MCPServer
+from fim_one.db.models.oauth_binding import UserOAuthBinding
+from fim_one.db.models.oauth_token import OAuthToken
+from fim_one.db.models.org_token import OrgToken
+from fim_one.db.models.organization import (
+    Organization,
+    OrgMembership,
+    OrgUnitGrant,
+    OrgUnitMember,
+)
 from fim_one.db.models.resource_subscription import ResourceSubscription
 from fim_one.db.models.review_log import ReviewLog
+from fim_one.db.models.skill import Skill, SkillBlob, SkillOrgSetting, SkillVersion
 from fim_one.db.models.user import User
 from fim_one.db.models.workflow import Workflow, WorkflowRun, WorkflowVersion
 from fim_one.web.exceptions import AppError
@@ -350,8 +367,15 @@ class PurgedUser(dict[str, int]):
         """Remove the deleted user's files. Call once the deletion is committed.
 
         Never raises: the account is already gone, and a path that could not
-        be removed is logged for the operator.
+        be removed is logged for the operator. The user's turns still running
+        in this process are stopped first.
         """
+        try:
+            from fim_one.web.services.chat_turns import stop_local_turns_of
+
+            stop_local_turns_of(self.conversation_ids)
+        except Exception:
+            logger.warning("Turns of deleted user %s could not be stopped", self.user_id)
         try:
             uploads_base = _uploads_base()
             uploads_conversations = uploads_base / "conversations"
@@ -470,6 +494,20 @@ async def purge_user_data(db: AsyncSession, user_id: str) -> PurgedUser:
     #    cascade relationship on the User model (so the ORM cascade in step 5
     #    won't touch them).  Order matters where these tables FK each other.
 
+    # The event log of each conversation goes with it. The FK cascades, but
+    # only where the database enforces foreign keys; this does not rely on it.
+    await db.execute(
+        delete(ConversationEvent).where(
+            ConversationEvent.conversation_id.in_(
+                select(Conversation.id).where(Conversation.user_id == user_id)
+            )
+        )
+    )
+    # The run records of the user's chat turns. A turn still running stops
+    # once the deletion is committed (:meth:`PurgedUser.remove_files` here,
+    # the heartbeat of the process that runs it elsewhere).
+    await db.execute(delete(ChatTurnRun).where(ChatTurnRun.user_id == user_id))
+
     # Eval chain: results -> runs -> cases -> datasets.  (EvalRun also FKs
     # agents/datasets with no ondelete, so it MUST be cleared before the ORM
     # cascade deletes the user's agents/datasets in step 5.)
@@ -481,7 +519,46 @@ async def purge_user_data(db: AsyncSession, user_id: str) -> PurgedUser:
     await db.execute(delete(EvalCase).where(EvalCase.user_id == user_id))
     await db.execute(delete(EvalDataset).where(EvalDataset.user_id == user_id))
 
+    # Search records (they hold search text) and generated overviews of the
+    # user's knowledge bases. The foreign keys cascade too; this does not
+    # depend on it.
+    owned_kb_ids = select(KnowledgeBase.id).where(KnowledgeBase.user_id == user_id)
+    await db.execute(delete(KBRetrievalEvent).where(KBRetrievalEvent.kb_id.in_(owned_kb_ids)))
+    await db.execute(delete(KBOverview).where(KBOverview.kb_id.in_(owned_kb_ids)))
+
+    # The kept versions of the user's agents (they hold the instructions).
+    # The foreign key cascades from ``agents`` too; this does not depend on it.
+    await db.execute(
+        delete(AgentVersion).where(
+            AgentVersion.agent_id.in_(select(Agent.id).where(Agent.user_id == user_id))
+        )
+    )
+
+    # The kept versions, attached files and organization switches of the
+    # user's skills (versions and files hold the instructions). The foreign
+    # keys cascade from ``skills`` too; this does not depend on it. Switches
+    # the user set on other people's skills stay, without the user's id.
+    owned_skill_ids = select(Skill.id).where(Skill.user_id == user_id)
+    await db.execute(delete(SkillVersion).where(SkillVersion.skill_id.in_(owned_skill_ids)))
+    await db.execute(delete(SkillBlob).where(SkillBlob.skill_id.in_(owned_skill_ids)))
+    await db.execute(delete(SkillOrgSetting).where(SkillOrgSetting.skill_id.in_(owned_skill_ids)))
+    await db.execute(
+        update(SkillOrgSetting).where(SkillOrgSetting.updated_by == user_id).values(updated_by=None)
+    )
+
     await db.execute(delete(ApiKey).where(ApiKey.user_id == user_id))
+    # Embed tokens issued to the account (they hold the host's id for the
+    # person); embed keys the user created stay with their organization.
+    await db.execute(delete(EmbedGrant).where(EmbedGrant.user_id == user_id))
+    await db.execute(
+        update(EmbedKey).where(EmbedKey.created_by == user_id).values(created_by=None)
+    )
+    # Organization tokens the user created stay with their organization; a
+    # token acting through this account goes with it.
+    await db.execute(
+        update(OrgToken).where(OrgToken.created_by == user_id).values(created_by=None)
+    )
+    await db.execute(delete(OrgToken).where(OrgToken.service_user_id == user_id))
     await db.execute(
         delete(ResourceSubscription).where(ResourceSubscription.user_id == user_id)
     )
@@ -509,9 +586,47 @@ async def purge_user_data(db: AsyncSession, user_id: str) -> PurgedUser:
         .values(created_by=None)
     )
 
+    # Department limits on this user's resources name them by id, with no
+    # foreign key; they go with the resources.
+    owned_models: tuple[tuple[str, Any], ...] = (
+        ("agent", Agent),
+        ("connector", Connector),
+        ("mcp_server", MCPServer),
+        ("skill", Skill),
+        ("workflow", Workflow),
+    )
+    # OAuth tokens: the user's own (the foreign key cascades too; this does
+    # not depend on it), and everybody's for the connectors and MCP servers
+    # that go with this user, which name them without a foreign key.
+    await db.execute(delete(OAuthToken).where(OAuthToken.user_id == user_id))
+    await db.execute(
+        delete(OAuthToken).where(
+            OAuthToken.resource_type == "connector",
+            OAuthToken.resource_id.in_(select(Connector.id).where(Connector.user_id == user_id)),
+        )
+    )
+    await db.execute(
+        delete(OAuthToken).where(
+            OAuthToken.resource_type == "mcp_server",
+            OAuthToken.resource_id.in_(select(MCPServer.id).where(MCPServer.user_id == user_id)),
+        )
+    )
+    for subject_type, owned in owned_models:
+        await db.execute(
+            delete(OrgUnitGrant).where(
+                OrgUnitGrant.subject_type == subject_type,
+                OrgUnitGrant.subject_id.in_(select(owned.id).where(owned.user_id == user_id)),
+            )
+        )
+
     # Org memberships: drop this user's memberships; null out the "invited_by"
     # back-reference on memberships they created for others.
     await db.execute(delete(OrgMembership).where(OrgMembership.user_id == user_id))
+    # Their places in workspaces and user groups (also ON DELETE CASCADE).
+    await db.execute(delete(OrgUnitMember).where(OrgUnitMember.user_id == user_id))
+    # The superseded bindings table still has a plain FK to users; its ORM
+    # relationship went with the move to ``external_identities``.
+    await db.execute(delete(UserOAuthBinding).where(UserOAuthBinding.user_id == user_id))
     await db.execute(
         update(OrgMembership)
         .where(OrgMembership.invited_by == user_id)

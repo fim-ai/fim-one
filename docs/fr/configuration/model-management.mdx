@@ -41,26 +41,26 @@ Group: "Production"
     Ouvrez le **panneau d’administration** depuis le menu utilisateur, puis sélectionnez l’onglet **Modèles**.
   </Step>
   <Step title="Cliquer sur Ajouter un fournisseur">
-    Cliquez sur le bouton **Ajouter un fournisseur** situé en haut à droite de la section Fournisseurs.
+    Cliquez sur le bouton **Ajouter un fournisseur** dans la partie supérieure droite de la section Fournisseurs.
   </Step>
   <Step title="Sélectionner un préréglage ou utiliser un endpoint personnalisé">
-    La boîte de dialogue propose des préréglages pour 16 fournisseurs — **OpenAI**, **Anthropic (Claude)**, **Google Gemini**, **DeepSeek**, **Mistral AI**, **xAI (Grok)**, **OpenRouter**, **Ollama**, ainsi que les endpoints China et Global de **Qwen**, **GLM**, **Moonshot** et **MiniMax** — et **OpenAI Compatible** (endpoint personnalisé). Lorsque vous cliquez sur un préréglage, le nom du fournisseur et l’URL de base sont automatiquement renseignés.
+    La boîte de dialogue propose des préréglages pour 16 fournisseurs — **OpenAI**, **Anthropic (Claude)**, **Google Gemini**, **DeepSeek**, **Mistral AI**, **xAI (Grok)**, **OpenRouter**, **Ollama**, ainsi que les endpoints chinois et internationaux de **Qwen**, **GLM**, **Moonshot** et **MiniMax** — ainsi que **Compatible avec OpenAI** (endpoint personnalisé). Lorsque vous cliquez sur un préréglage, le nom du fournisseur et l’URL de base sont automatiquement renseignés.
 
-    Choisissez **OpenAI Compatible** si votre fournisseur ne figure pas dans la liste (par exemple, un relais tiers ou tout autre endpoint compatible avec OpenAI).
+    Choisissez **Compatible avec OpenAI** si votre fournisseur ne figure pas dans la liste (par exemple, un relais tiers ou tout autre endpoint compatible avec OpenAI).
   </Step>
   <Step title="Saisir les identifiants">
-    Remplissez les champs requis :
-    - **Nom du fournisseur** -- Un libellé convivial (par exemple, « Mon compte OpenAI »). Ce nom est uniquement destiné à votre usage.
-    - **URL de base** -- L’endpoint de l’API. Les préréglages renseignent automatiquement ce champ. Pour les endpoints personnalisés, saisissez l’URL complète (par exemple, `http://localhost:11434/v1` pour Ollama).
-    - **Clé API** -- La clé API de votre fournisseur. Avec le préréglage Ollama, vous pouvez laisser la clé API vide.
+    Renseignez les champs obligatoires :
+    - **Nom du fournisseur** -- Un libellé explicite (par exemple, « Mon compte OpenAI »). Ce nom est uniquement destiné à votre propre référence.
+    - **URL de base** -- L’endpoint API. Les préréglages renseignent automatiquement cette valeur. Pour les endpoints personnalisés, saisissez l’URL complète (par exemple, `http://localhost:11434/v1` pour Ollama).
+    - **Clé API** -- La clé API de votre fournisseur. Avec le préréglage Ollama, la clé API peut rester vide.
   </Step>
   <Step title="Enregistrer">
-    Cliquez sur **Créer**. Le fournisseur apparaît dans la liste, prêt à accueillir les modèles que vous souhaitez lui associer.
+    Cliquez sur **Créer**. Le fournisseur apparaît dans la liste et vous pouvez ajouter des modèles associés.
   </Step>
 </Steps>
 
 <Tip>
-Vous pouvez créer plusieurs fournisseurs pour un même service. Par exemple, deux fournisseurs « OpenAI » avec des clés API différentes pour des comptes de facturation distincts, ou un fournisseur « Anthropic (Direct) » et un autre « Anthropic (via Bedrock) » avec des URL de base différentes.
+Vous pouvez créer plusieurs fournisseurs pour un même service. Par exemple, deux fournisseurs « OpenAI » avec des clés API différentes pour des comptes de facturation distincts, ou un fournisseur « Anthropic (Direct) » et un fournisseur « Anthropic (via Bedrock) » avec des URLs de base différentes.
 </Tip>
 
 ---
@@ -71,19 +71,19 @@ Vous pouvez créer plusieurs fournisseurs pour un même service. Par exemple, de
   <Step title="Développer un fournisseur">
     Sur la page Modèles, cliquez sur le chevron à côté d’un fournisseur existant pour le développer et afficher ses modèles.
   </Step>
-  <Step title="Cliquer sur Add Model">
-    Cliquez sur le bouton **Add Model** qui apparaît sous le fournisseur développé.
+  <Step title="Cliquer sur Ajouter un modèle">
+    Cliquez sur le bouton **Ajouter un modèle** qui apparaît sous le fournisseur développé.
   </Step>
   <Step title="Saisir les détails du modèle">
     Renseignez les deux champs obligatoires :
-    - **Display Name** -- Nom lisible affiché dans l’interface (par exemple, « GPT-4o » ou « Claude Sonnet »). Vous pouvez choisir le nom de votre choix.
-    - **Model ID** -- Identifiant exact du modèle envoyé à l’API (par exemple, `gpt-4o`, `claude-sonnet-4-6` ou `deepseek-chat`). Il doit correspondre à ce qu’attend votre fournisseur.
+    - **Nom d’affichage** -- Nom lisible affiché dans l’interface (par exemple, « GPT-4o » ou « Claude Sonnet »). Vous pouvez choisir le nom de votre choix.
+    - **ID du modèle** -- Identifiant exact du modèle envoyé à l’API (par exemple, `gpt-4o`, `claude-sonnet-4-6`, `deepseek-chat`). Il doit correspondre à celui attendu par votre fournisseur.
   </Step>
   <Step title="Configurer les paramètres avancés (facultatif)">
-    Cliquez sur le bouton **Advanced** pour afficher des paramètres supplémentaires : nombre maximal de tokens de sortie, taille du contexte, température, appels de fonctions natifs, mode JSON et prise en charge de la vision (possibilité pour le modèle d’accepter des images ; voir [Traitement des documents](/concepts/document-processing)). Consultez la section [Paramètres avancés](#advanced-settings) ci-dessous pour plus de détails sur chacun d’eux.
+    Cliquez sur le bouton **Avancé** pour afficher des paramètres supplémentaires : nombre maximal de tokens de sortie, taille du contexte, température, appel natif de fonctions, mode JSON et prise en charge de la vision (indiquant si le modèle accepte les images ; consultez [Traitement des documents](/concepts/document-processing)). Consultez la section [Paramètres avancés](#advanced-settings) ci-dessous pour obtenir des détails sur chacun d’eux.
   </Step>
   <Step title="Enregistrer">
-    Cliquez sur **Create**. Le modèle apparaît sous son fournisseur et peut désormais être affecté à des groupes de modèles.
+    Cliquez sur **Créer**. Le modèle apparaît sous son fournisseur et peut désormais être attribué à des groupes de modèles.
   </Step>
 </Steps>
 
@@ -130,12 +130,12 @@ Pour les détails techniques, consultez [Compatibilité des fournisseurs LLM -- 
 
 ### Température
 
-**Par défaut :** 0.7 (hérite du paramètre global si aucune valeur n’est définie)
+**Par défaut :** 0.7 (héritée du paramètre global si elle n’est pas définie)
 
-Contrôle le caractère aléatoire de la sortie du modèle. Plage : de 0 (déterministe) à 2 (très créatif).
+Contrôle le caractère aléatoire de la sortie du modèle. Plage : de 0 (déterministe) à 2 (très créative).
 
 <Note>
-Lorsque le raisonnement ou la réflexion approfondie est activé pour les modèles Anthropic, le système gère la température : Claude 4.5 et les versions antérieures reçoivent la valeur 1.0, tandis que Claude 4.6 et les versions ultérieures n’utilisent plus ce paramètre. Vous n’avez pas besoin de le définir manuellement.
+Lorsque le raisonnement ou la réflexion étendue est activé pour les modèles Anthropic, le système gère la température : Claude 4.5 et les versions antérieures reçoivent la valeur 1.0, tandis que Claude 4.6 et les versions ultérieures n’incluent pas ce paramètre. Vous n’avez pas besoin de le définir manuellement.
 </Note>
 
 ### Tokens de sortie maximum
@@ -274,9 +274,9 @@ FIM One utilise trois rôles de modèle. Chaque rôle répond à un objectif dif
 
 | Rôle | Utilisé pour | Recommandation |
 |---|---|---|
-| **Général** | Planification, analyse, agent ReAct, exécution des étapes DAG (par défaut) | Votre modèle le plus performant (par ex. `gpt-4o`, `claude-sonnet-4-6`) |
-| **Rapide** | Étapes DAG avec `model_hint="fast"`, compactage du contexte, résumé de l’historique | Optimisé pour la vitesse et le coût (par ex. `gpt-5-nano`, `deepseek-chat`). Utilise le modèle Général par défaut si aucun modèle n’est attribué. |
-| **Raisonnement** | Étapes DAG avec `model_hint="reasoning"`, agent ReAct avec escalade par domaine (juridique, médical, financier, fiscal, conformité, brevets par défaut) | Un modèle de raisonnement performant (par ex. `o3`, `deepseek-reasoner`). Utilise le modèle Général par défaut si aucun modèle n’est attribué. |
+| **General** | Planification, analyse, agent ReAct, exécution des étapes DAG (par défaut) | Votre modèle le plus performant (par ex. `gpt-4o`, `claude-sonnet-4-6`) |
+| **Fast** | Étapes DAG avec `model_hint="fast"`, compaction du contexte, résumé de l’historique | Optimisé pour la rapidité et le coût (par ex. `gpt-5-nano`, `deepseek-chat`). Utilise General par défaut si aucun modèle ne lui est attribué. |
+| **Reasoning** | Étapes DAG avec `model_hint="reasoning"`, ReAct avec escalade de domaine (juridique, médical, financier, fiscal, conformité, brevets par défaut) | Un modèle doté de solides capacités de raisonnement (par ex. `o3`, `deepseek-reasoner`). Utilise General par défaut si aucun modèle ne lui est attribué. |
 
 ### Création d'un groupe de modèles
 
@@ -300,34 +300,34 @@ FIM One utilise trois rôles de modèle. Chaque rôle répond à un objectif dif
 
 ### Activer un groupe
 
-Pour activer un groupe de modèles, utilisez la liste déroulante ou le contrôle d’activation sur la page Models. Un seul groupe peut être actif à la fois. L’activation d’un groupe applique ses associations de modèles au prochain message de chaque conversation.
+Pour activer un groupe de modèles, utilisez le menu déroulant ou le contrôle d’activation sur la page Models. Un seul groupe peut être actif à la fois. L’activation d’un groupe applique ses affectations de modèles au prochain message de chaque conversation.
 
 Pour désactiver le groupe actuel — et revenir aux modèles configurés via ENV — sélectionnez l’option de désactivation.
 
 <Warning>
-Le changement de groupe de modèles actif prend effet à l’échelle du système au prochain message de chaque conversation, nouvelle ou existante. Une réponse déjà en cours de streaming se termine avec le modèle précédent.
+Le changement de groupe de modèles actif prend effet à l’échelle du système au prochain message de chaque conversation, qu’elle soit nouvelle ou existante. Une réponse déjà en cours de diffusion continue avec le modèle précédent.
 </Warning>
 
 ---
 
-## Escalade de modèle adaptée au domaine
+## Escalade de modèle selon le domaine
 
-Lorsque le classificateur de domaine détecte un domaine spécialisé — par défaut **juridique**, **médical**, **financier**, **fiscal**, **conformité** ou **brevets** (`ESCALATION_DOMAINS`) — le système adapte automatiquement la sélection du modèle au-delà des attributions de rôles normales :
+Lorsque le classificateur de domaine détecte un domaine spécialisé — par défaut **juridique**, **médical**, **financier**, **fiscal**, **conformité** ou **brevets** (`ESCALATION_DOMAINS`) — le système fait automatiquement évoluer la sélection du modèle au-delà des attributions de rôles normales :
 
-- **Mode ReAct :** le modèle général est remplacé par le **modèle de raisonnement** (`registry.get_by_role("reasoning")`). Cela signifie que le slot Reasoning de votre groupe de modèles n’est pas uniquement utilisé pour les étapes DAG avec `model_hint="reasoning"` : il sert également de cible d’escalade pour les tâches ReAct spécifiques à un domaine.
+- **Mode ReAct :** le modèle général est remplacé par le **modèle de raisonnement** (`registry.get_by_role("reasoning")`). Cela signifie que l’emplacement Reasoning de votre groupe de modèles n’est pas uniquement utilisé pour les étapes DAG avec `model_hint="reasoning"` : il sert également de cible d’escalade pour les tâches ReAct spécifiques à un domaine.
 - **Mode DAG :** le contexte du domaine est injecté dans le prompt du planificateur, afin de l’inciter à attribuer `model_hint="reasoning"` aux étapes nécessitant une précision spécialisée.
 
-Cette escalade est automatique et ne nécessite aucune configuration supplémentaire, à condition qu’un modèle de raisonnement soit attribué dans votre groupe de modèles actif (ou via la variable d’environnement `REASONING_LLM_MODEL`).
+Cette escalade est automatique et ne nécessite aucune configuration supplémentaire, à condition qu’un modèle de raisonnement soit attribué à votre groupe de modèles actif (ou via la variable d’environnement `REASONING_LLM_MODEL`).
 
 **Variables d’environnement associées :**
 
 | Variable | Valeur par défaut | Description |
 |---|---|---|
-| `DAG_CITATION_VERIFICATION` | `true` | Active la vérification des citations après chaque étape pour le contenu relevant d’un domaine spécialisé. Extrait les citations à l’aide d’une expression régulière et vérifie leur exactitude via une évaluation LLM. |
+| `DAG_CITATION_VERIFICATION` | `true` | Active la vérification des citations après chaque étape pour le contenu relevant d’un domaine spécialisé. Extrait les citations via une expression régulière et en vérifie l’exactitude à l’aide du jugement d’un LLM. |
 | `DAG_STRUCTURED_CONTEXT_MULTIPLIER` | `3.0` | Multiplicateur du budget de troncature pour le contenu structuré (citations, tableaux, blocs de code) dans le contexte des dépendances DAG. Des valeurs plus élevées préservent davantage de données structurées entre les étapes. |
 
 <Tip>
-Si votre charge de travail comprend des requêtes juridiques, médicales ou financières, assurez-vous que votre modèle de raisonnement dispose de solides capacités de raisonnement (par exemple, `o3`, `claude-opus-4-6`, `deepseek-reasoner`). L’escalade automatique repose sur le fait que ce slot soit associé à un modèle capable de répondre aux exigences de précision critiques pour le domaine.
+Si votre charge de travail concerne des requêtes juridiques, médicales ou financières, assurez-vous que votre modèle de raisonnement est performant en matière de raisonnement (par exemple `o3`, `claude-opus-4-6`, `deepseek-reasoner`). L’escalade automatique repose sur le fait que cet emplacement contient un modèle capable de répondre aux exigences de précision propres aux domaines critiques.
 </Tip>
 
 ---
@@ -348,12 +348,12 @@ Pour la référence ENV complète, consultez [Variables d'environnement](/config
 
 ## Exportation et importation
 
-La page Modèles permet d’exporter toute votre configuration de fournisseurs et de modèles (fournisseurs, modèles et groupes) dans un fichier JSON, puis de l’importer sur une autre instance. Cela est utile pour :
+La page Models permet d’exporter l’intégralité de votre configuration de fournisseurs et de modèles (fournisseurs, modèles et groupes) dans un fichier JSON, puis de l’importer sur une autre instance. Cette fonctionnalité est utile pour :
 
-- Migrer la configuration entre les environnements de développement, de staging et de production
-- Partager une configuration de modèles fiable avec les membres de l’équipe
-- Sauvegarder votre configuration avant d’effectuer des modifications
+- Migrer une configuration entre les environnements de développement, de préproduction et de production
+- Partager une configuration de modèle éprouvée avec les membres de votre équipe
+- Sauvegarder votre configuration avant d’y apporter des modifications
 
 <Warning>
-La configuration exportée n’inclut **pas** les clés API. La boîte de dialogue d’importation demande une clé pour chaque nouveau fournisseur ; les fournisseurs qui existent déjà conservent la leur.
+La configuration exportée n’inclut **pas** les clés API. La boîte de dialogue d’importation demande une clé pour chaque nouveau fournisseur ; les fournisseurs existants conservent la leur.
 </Warning>

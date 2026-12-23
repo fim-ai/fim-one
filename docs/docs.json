@@ -53,6 +53,7 @@
                   "why",
                   "quickstart",
                   "deployment/production-compose",
+                  "deployment/offline-install",
                   "faq"
                 ]
               },
@@ -216,6 +217,7 @@
                   "zh/why",
                   "zh/quickstart",
                   "zh/deployment/production-compose",
+                  "zh/deployment/offline-install",
                   "zh/faq"
                 ]
               },
@@ -379,6 +381,7 @@
                   "ja/why",
                   "ja/quickstart",
                   "ja/deployment/production-compose",
+                  "ja/deployment/offline-install",
                   "ja/faq"
                 ]
               },
@@ -542,6 +545,7 @@
                   "ko/why",
                   "ko/quickstart",
                   "ko/deployment/production-compose",
+                  "ko/deployment/offline-install",
                   "ko/faq"
                 ]
               },
@@ -705,6 +709,7 @@
                   "de/why",
                   "de/quickstart",
                   "de/deployment/production-compose",
+                  "de/deployment/offline-install",
                   "de/faq"
                 ]
               },
@@ -868,6 +873,7 @@
                   "fr/why",
                   "fr/quickstart",
                   "fr/deployment/production-compose",
+                  "fr/deployment/offline-install",
                   "fr/faq"
                 ]
               },

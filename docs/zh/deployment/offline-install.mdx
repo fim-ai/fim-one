@@ -1,0 +1,127 @@
+---
+title: "离线安装和 Kubernetes"
+icon: "box-archive"
+description: "在无法访问互联网的主机或 Kubernetes 集群上安装 FIM One：构建包含所有镜像的离线软件包，验证并加载该软件包，然后使用 Docker Compose 或 Helm chart 启动。"
+---
+
+离线软件包包含无互联网访问权限的主机运行 FIM One 所需的一切内容：服务运行所需的所有镜像、Compose 文件、`example.env`、Helm chart、安装程序和校验和。离线软件包在具有网络访问权限的计算机上构建，然后复制到目标主机。
+
+## 构建软件包
+
+在配备 Docker 和 `docker buildx` 且可访问网络的计算机上：
+
+```bash
+scripts/build-offline-bundle.sh --platform amd64      # or arm64, or all
+# → dist/offline/fim-one-offline-<version>-amd64/
+#   dist/offline/fim-one-offline-<version>-amd64.tar
+#   dist/offline/fim-one-offline-<version>-amd64.tar.sha256
+```
+
+该脚本使用 `scripts/build-images.sh` 构建应用和沙箱镜像（`--skip-build` 使用之前构建的镜像），按摘要拉取目标架构的第三方镜像（即该摘要在当时所指向的标签），并为每种架构写入一个软件包。每个镜像都会以独立的名称写入软件包，即 `fim-offline/<name>:<version>-<arch>`：构建计算机和目标主机上已有的标签（`postgres:16-alpine`、`fim-sandbox:python`……）都不会被拉取、移动或覆盖。`--dry-run` 会打印镜像列表和命令，但不会进行任何更改。非本机架构会在 QEMU 模拟下构建；请参阅[快速入门 → ARM64 主机](/quickstart#arm64-hosts)。
+
+软件包内容：
+
+| 文件 | 内容 |
+|---|---|
+| `images/fim-one-<version>-<arch>.tar` | `fim-offline/fim-one:<version>-<arch>`（应用和沙箱代理）以及 `fim-offline/fim-sandbox:<version>-<arch>`（代码沙箱） |
+| `images/postgres-<pg version>-<arch>.tar` | `fim-offline/postgres:<pg version>-<arch>`，来自 `postgres:16-alpine` |
+| `images/redis-<redis version>-<arch>.tar` | `fim-offline/redis:<redis version>-<arch>`，来自 `redis:7-alpine` |
+| `images/node-<node version>-<arch>.tar` | `fim-offline/node:<node version>-<arch>`，来自 `node:20-slim`（JavaScript 代码执行） |
+| `images.txt` | 每个镜像的架构、版本、镜像 ID、源标签和摘要 |
+| `docker-compose.yml`、`docker-compose.offline.yml` | 默认 compose 文件，以及一个让每项服务都使用软件包中的镜像且绝不拉取镜像的覆盖文件 |
+| `example.env` | 所有设置及其文档说明 |
+| `helm/fim-one/` | Helm 图表 |
+| `install.sh` | 安装程序 |
+| `bundle.env`、`SHA256SUMS` | 软件包的版本和架构，以及每个文件的校验和 |
+
+`postgres:16-alpine`、`redis:7-alpine` 和 `node:20-slim` 是浮动标签：镜像名称和 `images.txt` 中的版本会说明实际拉取的是哪个版本（PostgreSQL 16.x、Redis 7.x、Node.js 20.x）。
+
+## 使用 Docker Compose 安装
+
+在目标主机上（Docker Engine 20.10 或更高版本、Docker Compose v2.17 或更高版本，并且 CPU 架构与软件包相同）：
+
+```bash
+sha256sum -c fim-one-offline-<version>-<arch>.tar.sha256
+tar -xf fim-one-offline-<version>-<arch>.tar
+cd fim-one-offline-<version>-<arch>
+./install.sh --dry-run      # checks the host and the checksums, prints what it would do
+sudo ./install.sh
+```
+
+`install.sh` 会检查 Docker 和 Compose 版本，验证 `SHA256SUMS`（在读取软件包中的任何其他内容之前），检查架构，加载所有使用 `fim-offline/…` 名称的镜像，并通过 `docker compose up -d --no-build` 启动服务。不会拉取或下载任何内容，也不会更改主机上现有的镜像标签。选项：`--no-start`（仅加载并准备）、`--skip-load`（镜像已加载）。
+
+首次安装时，它会将 `example.env` 复制到 `.env`，并追加：
+
+- 新的随机 `JWT_SECRET_KEY`、`CREDENTIAL_ENCRYPTION_KEY`、`POSTGRES_PASSWORD` 和 `FIM_SETUP_TOKEN`。请备份 `.env`：存储的凭据只能使用此 `CREDENTIAL_ENCRYPTION_KEY` 解密；
+- `COMPOSE_PROJECT_NAME=fim-one`（数据库卷为 `fim-one_postgres_data`，与目录名称无关）以及 `COMPOSE_FILE=docker-compose.yml:docker-compose.offline.yml`，因此在此目录中运行普通的 `docker compose …` 命令时会同时使用这两个文件；
+- `LITELLM_LOCAL_MODEL_COST_MAP=True` 和 `WEB_FETCH_PROVIDER=httpx`（参见下表）。
+
+已有的 `.env` 永远不会被修改。然后在 `.env` 中将 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` 和 `EMBEDDING_*` 设置为内部模型端点，并运行 `docker compose up -d --no-build`。门户监听 3000 端口。打开门户并创建管理员；页面会要求输入设置令牌，即 `.env` 中的 `FIM_SETUP_TOKEN`。
+
+如需通过不同于 `http://localhost:3000` 的地址打开门户，例如 `http://10.0.0.5:3000`，请先在 `.env` 中设置 `CORS_ORIGINS=http://10.0.0.5:3000`：门户在 3000 端口打开时，会将聊天请求发送到 8000 端口，而 API 会拒绝它不认识的来源。在 80 和 443 端口上使用反向代理时，则不需要此设置。
+
+软件包目录就是安装目录：`./data`、`./uploads` 和 `.env` 会在 `install.sh` 旁边创建。不要在离线主机上使用 `./deploy.sh`：它会重新构建镜像，而这需要网络。
+
+**端口。** 这是默认 `docker-compose.yml` 的布局：3000 端口（门户）和 8000 端口（API）会发布到主机的所有网络接口。对于生产环境，请按照[生产环境 Compose 文件](/deployment/production-compose)中的说明，在前面设置使用 HTTPS 的反向代理，并停止发布这些端口。直接发送到 3000 端口的请求可以通过 `X-Forwarded-For` 标头设置自己的客户端地址（门户会未经检查地将该标头传递给 API），因此 IP 规则、登录历史记录和每个地址的登录限制不会对这类请求生效；而在生产环境布局的反向代理之后，这些机制会生效。
+
+### 升级
+
+1. 备份数据库：`docker exec fim-one-postgres-1 pg_dump -U fim -d fim_one -Fc > fim_one.dump`（以及 `.env`）。
+2. 将新软件包解压到一个**新**目录中；不要将其解压到旧目录上。
+3. 将旧目录中的 `.env`、`data/` 和 `uploads/` 复制到新目录中。`.env` 包含用于解密已存储凭据的密钥和数据库密码。
+4. 检查 `.env` 中是否包含 `COMPOSE_PROJECT_NAME=fim-one`（如果某个安装的 `.env` 没有此行，则该安装使用了旧目录的名称：添加 `COMPOSE_PROJECT_NAME=<that name>`）。项目名称决定使用哪个数据库卷。
+5. 停止旧安装：在旧目录中运行 `docker compose down`（不要使用 `-v`，否则会删除数据库）。
+6. 在新目录中运行 `./install.sh`。该脚本会保留复制的 `.env`、加载新镜像并重新创建服务；新应用会在启动时运行数据库迁移。
+
+如果新目录中没有 `.env`，而项目 `fim-one` 的卷已经存在，`install.sh` 会停止运行，而不会使用新密钥连接旧数据库。
+
+## 在 Kubernetes 上安装
+
+在能够访问内部 registry 的机器上加载镜像并推送：
+
+```bash
+./install.sh push registry.example.local/fim
+```
+
+`push` 会验证校验和，加载镜像，并将 chart 运行所需的三个镜像推送为 `registry.example.local/fim/fim-one:<version>`、`…/postgres:16-alpine` 和 `…/redis:7-alpine`。然后创建密钥和密码（chart 不会生成这些内容）并进行安装：
+
+```bash
+kubectl create namespace fim-one
+kubectl -n fim-one create secret generic fim-one-keys \
+  --from-literal=JWT_SECRET_KEY=$(openssl rand -hex 32) \
+  --from-literal=CREDENTIAL_ENCRYPTION_KEY=$(openssl rand -hex 32) \
+  --from-literal=FIM_SETUP_TOKEN=$(openssl rand -hex 16)
+kubectl -n fim-one create secret generic fim-one-db --from-literal=POSTGRES_PASSWORD=$(openssl rand -hex 24)
+kubectl -n fim-one create secret generic fim-one-redis --from-literal=REDIS_PASSWORD=$(openssl rand -hex 24)
+helm install fim-one ./helm/fim-one -n fim-one \
+  --set global.imageRegistry=registry.example.local/fim --set image.tag=<version> \
+  --set secrets.existingSecret=fim-one-keys \
+  --set postgresql.auth.existingSecret=fim-one-db --set redis.auth.existingSecret=fim-one-redis
+```
+
+创建第一个管理员时，系统会要求输入 `FIM_SETUP_TOKEN`。该 chart 不依赖其他 chart，因此无需网络访问即可从软件包安装。它只会运行一个应用 Pod（不支持更多 Pod），并附带 PostgreSQL 和 Redis；升级时会先停止旧 Pod，再启动新 Pod，因此在新 Pod 准备就绪之前，FIM One 将不可用。有关密钥、Ingress 后的客户端地址、升级、外部数据库、代码执行以及为何只有一个 Pod 的说明，请参阅 chart 的 [README](https://github.com/fim-ai/fim-one/blob/master/deploy/helm/fim-one/README.md)。
+
+在集群中，代码执行（`python_exec`、`node_exec`、`shell_exec`）默认处于关闭状态：其沙箱需要 Docker 守护进程，而 chart 不会挂载节点的 Docker socket。请在**管理员 → 工具**下关闭这三个工具，以避免智能体尝试使用它们。
+
+## 运行时的网络访问
+
+使用套件的 `.env` 时，FIM One 启动时不会向互联网发起请求。以下功能仅在使用时访问外部网络：
+
+| 功能 | 时机 | 无网络时 | 避免方法 |
+|---|---|---|---|
+| litellm 模型价格表（`raw.githubusercontent.com`） | 启动时 | 最多等待 5 秒，然后使用镜像中的副本 | `LITELLM_LOCAL_MODEL_COST_MAP=True`（由套件和 chart 设置） |
+| LLM | 每次对话 | 失败 | 将 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`（以及 `FAST_LLM_*`）指向内部端点 |
+| 嵌入（默认为 `api.jina.ai`） | 知识库索引和搜索 | 失败 | 将 `EMBEDDING_BASE_URL`、`EMBEDDING_API_KEY`、`EMBEDDING_MODEL`、`EMBEDDING_DIMENSION` 指向内部端点 |
+| 重排序器（Jina、Cohere） | 知识库搜索 | 仅在设置了 `JINA_API_KEY` / `COHERE_API_KEY` 时使用 | 将两者都留空，或设置 `RERANKER_PROVIDER=openai`（使用 LLM 端点） |
+| `web_search` 工具（默认为 `s.jina.ai`） | 智能体搜索网络时 | 超时后失败 | 在 **管理员 → 工具** 中关闭该工具 |
+| `web_fetch` 工具 | 智能体获取页面时 | 仅在设置了 `JINA_API_KEY` 时使用 Jina reader；否则直接获取 URL | `WEB_FETCH_PROVIDER=httpx`（由套件设置） |
+| 图像生成（默认为 Google） | 智能体生成图像时 | 失败 | 将 `IMAGE_GEN_BASE_URL` 指向内部端点，或不设置 `IMAGE_GEN_*` |
+| 文档转换中的音频和 YouTube 转录 | 上传音频文件或 YouTube 链接时 | 无转录文本 | 无可用设置；离线时不要依赖此功能 |
+| 沙箱镜像拉取 | 首次运行代码且缺少镜像时 | 立即被拒绝 | 套件会加载沙箱和 Node.js 镜像，将 `DOCKER_*_IMAGE` 指向这些镜像，并为代理设置 `SANDBOX_PROXY_ALLOW_PULL=false` |
+| 使用 `npx` / `uvx` 启动的 stdio MCP 服务器 | 连接服务器时 | 失败或超时（下载包） | 在主机镜像中安装软件包，并使用 `node` / `python` 启动；缩小 `ALLOWED_STDIO_COMMANDS` 的范围 |
+| 使用 GitHub、Google、Discord、Feishu 登录 | 仅在设置了其客户端 ID 时 | 失败 | 不设置 `*_CLIENT_ID`；对于私有 Feishu 部署，设置 `FEISHU_ALLOWED_BASE_URLS` |
+| Emoji 选择器数据（图标选择器） | — | 由门户提供（`/emojibase/…`），不使用 CDN | — |
+| 门户中的分析（Google Analytics、Umami、Plausible） | 仅在设置了 `NEXT_PUBLIC_*` 分析配置时 | — | 保持未设置（默认） |
+
+构建镜像（`uv sync`、`pnpm install`、基础镜像、Web 字体以及用于 PDF 导出的 CJK 字体）需要网络；这些操作发生在构建机器上，而不是离线主机上。
+

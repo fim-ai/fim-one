@@ -22,6 +22,7 @@ __all__ = [
     "Binding",
     "CallContext",
     "Entry",
+    "HostGrant",
     "Principal",
     "provisional_principal",
     "resolve_external_actor",
@@ -39,6 +40,69 @@ class AuthMethod(StrEnum):
     SCHEDULE = "schedule"
     CHANNEL = "channel"
     SYSTEM = "system"
+    # An embed token: a host system vouched for the user (``web/embed.py``).
+    EMBED = "embed"
+    # An organization token: a calling system acting as an organization
+    # (``web/org_tokens.py``).
+    ORG_TOKEN = "org_token"
+
+
+@dataclass(frozen=True)
+class HostGrant:
+    """What a host system that embeds the chat allows its user.
+
+    Carried by the principal of an embedded session. It only ever narrows
+    what the principal could use otherwise: the agents of the embed key,
+    and, when the host declared permissions, only the tools it listed.
+
+    ``tools`` entries name a built-in tool (``web_search``), a connector
+    (``connector:<connector id>``), one action of a connector
+    (``connector:<connector id>:<action name or id>``) or an MCP server
+    (``mcp:<server id>``). ``None``: the host declared nothing, the agents'
+    own tools apply.
+
+    An organization token's principal carries one too: ``embed_key_id`` is
+    then the token's id, ``agent_ids`` the token's agents, and ``tools`` is
+    ``None``.
+    """
+
+    embed_key_id: str
+    org_id: str
+    agent_ids: frozenset[str]
+    tools: frozenset[str] | None = None
+
+    def allows_builtin(self, name: str) -> bool:
+        return self.tools is None or name in self.tools
+
+    def allows_connector(self, connector_id: str) -> bool:
+        """Whether any action of the connector is allowed."""
+        if self.tools is None:
+            return True
+        whole = f"connector:{connector_id}"
+        return whole in self.tools or any(t.startswith(whole + ":") for t in self.tools)
+
+    def allows_action(self, connector_id: str, action_id: str, action_name: str) -> bool:
+        if self.tools is None:
+            return True
+        whole = f"connector:{connector_id}"
+        return (
+            whole in self.tools
+            or f"{whole}:{action_id}" in self.tools
+            or f"{whole}:{action_name}" in self.tools
+        )
+
+    def connector_actions(self, connector_id: str) -> frozenset[str] | None:
+        """The action names or ids listed for *connector_id*; ``None`` when all are allowed."""
+        if self.tools is None:
+            return None
+        whole = f"connector:{connector_id}"
+        if whole in self.tools:
+            return None
+        prefix = whole + ":"
+        return frozenset(t[len(prefix) :] for t in self.tools if t.startswith(prefix))
+
+    def allows_mcp_server(self, server_id: str) -> bool:
+        return self.tools is None or f"mcp:{server_id}" in self.tools
 
 
 @dataclass(frozen=True)
@@ -51,6 +115,8 @@ class Principal:
     auth: AuthMethod
     # An API key's permission scopes; ``None`` means unrestricted.
     scopes: frozenset[str] | None = None
+    # Set for an embedded session: what the host system allows the user.
+    host_grant: HostGrant | None = None
 
 
 @dataclass(frozen=True)
@@ -76,6 +142,9 @@ Entry = Literal[
     "schedule",
     "trigger",
     "channel",
+    # The published API (``/api/v1``) and the MCP endpoint (``/api/mcp``).
+    "api",
+    "mcp",
 ]
 
 
@@ -115,6 +184,7 @@ async def resolve_principal(
     auth: AuthMethod,
     scopes: frozenset[str] | None = None,
     user: Any | None = None,
+    host_grant: HostGrant | None = None,
 ) -> Principal:
     """Load the acting user and return their :class:`Principal`.
 
@@ -143,6 +213,7 @@ async def resolve_principal(
         is_admin=bool(state[1]),
         auth=auth,
         scopes=scopes,
+        host_grant=host_grant,
     )
 
 
@@ -151,25 +222,53 @@ async def resolve_external_actor(
     *,
     provider: str,
     subject: str,
+    alt_subject: str | None = None,
 ) -> Principal | None:
     """The local user an outside system's actor is linked to, if any.
 
-    Looks the actor up in ``user_oauth_bindings``; ``None`` when no account
-    is linked. A linked account that is missing or switched off raises
+    Looks the actor up in ``external_identities`` among the providers of
+    type *provider*: by *subject* first, then by *alt_subject* (an id the
+    outside system keeps the same across its applications, a Feishu
+    ``union_id``), which is how a person who signed in through one
+    application is recognised by another. An *alt_subject* that more than
+    one account carries identifies nobody. ``None`` when no account is linked. A linked account that is missing or switched off raises
     ``account_disabled`` like any other principal.
     """
     from sqlalchemy import select
 
-    from fim_one.db.models.oauth_binding import UserOAuthBinding
+    from fim_one.db.models.identity import ExternalIdentity, IdentityProvider
 
     linked_user_id = (
         await db.execute(
-            select(UserOAuthBinding.user_id).where(
-                UserOAuthBinding.provider == provider,
-                UserOAuthBinding.oauth_id == subject,
+            select(ExternalIdentity.user_id)
+            .join(IdentityProvider, IdentityProvider.id == ExternalIdentity.provider_id)
+            .where(
+                IdentityProvider.provider_type == provider,
+                ExternalIdentity.subject == subject,
             )
+            .order_by(ExternalIdentity.linked_at.asc(), ExternalIdentity.id.asc())
+            .limit(1)
         )
     ).scalar_one_or_none()
+    if linked_user_id is None and alt_subject:
+        candidates = (
+            (
+                await db.execute(
+                    select(ExternalIdentity.user_id)
+                    .join(IdentityProvider, IdentityProvider.id == ExternalIdentity.provider_id)
+                    .where(
+                        IdentityProvider.provider_type == provider,
+                        ExternalIdentity.alt_subject == alt_subject,
+                    )
+                    .distinct()
+                    .limit(2)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if len(candidates) == 1:
+            linked_user_id = candidates[0]
     if linked_user_id is None:
         return None
     return await resolve_principal(db, user_id=linked_user_id, auth=AuthMethod.CHANNEL)

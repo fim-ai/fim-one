@@ -10,7 +10,7 @@ description: "FIM One 기여자를 위한 개발 규칙, 타입 안전성, 테�
 
 ## 설정
 
-전제 조건: Python 3.11.5+, [uv](https://docs.astral.sh/uv/), Node.js 18+, pnpm.
+사전 요구 사항: Python 3.11.5 이상, [uv](https://docs.astral.sh/uv/), Node.js 18 이상, pnpm.
 
 ```bash
 git clone https://github.com/fim-ai/fim-one.git && cd fim-one
@@ -21,10 +21,10 @@ bash scripts/setup-hooks.sh                # pre-commit hooks (required)
 ```
 
 <Note>
-  `LLM_API_KEY`는 백엔드를 로컬에서 실행하거나 커밋 시 자동 번역된 로케일 출력을 미리보기 위해서만 필요합니다. 키가 없는 기여자도 여전히 EN 변경 사항을 커밋할 수 있습니다. GitHub Actions 워크플로우가 PR 병합 후 `master`에서 번역합니다. 아래의 [i18n](#i18n)을 참조하세요.
+  `LLM_API_KEY`는 백엔드를 로컬에서 실행하거나 커밋 시 자동으로 번역된 언어 환경 출력을 미리 보는 경우에만 필요합니다. 키가 없는 기여자도 영어 변경 사항을 커밋할 수 있습니다. GitHub Actions 워크플로가 PR 병합 후 `master`에서 번역을 수행합니다. 아래의 [국제화](#i18n)를 참조하세요.
 </Note>
 
-모든 것이 작동하는지 확인하세요:
+모든 항목이 정상적으로 작동하는지 확인합니다.
 
 ```bash
 uv run pytest tests/ -x -q                # tests
@@ -92,20 +92,20 @@ mypy strict 모드가 적용됩니다. 전체 코드베이스는 오류 없이 �
 
 ## pre-commit 훅 파이프라인
 
-훅은 모든 커밋에서 자동으로 실행됩니다. 각 단계와 관련된 스테이징된 파일만 처리하므로, Python 파일만 변경한 경우 i18n 단계가 건너뛰어지고 그 반대의 경우도 마찬가지입니다.
+훅은 모든 커밋에서 자동으로 실행됩니다. 각 단계와 관련된 스테이징된 파일만 처리하므로, Python 파일만 변경한 경우 i18n 단계는 건너뛰며 그 반대의 경우도 마찬가지입니다.
 
 | 순서 | 단계 | 트리거 | 수행 작업 |
 |---|---|---|---|
-| 0 | 언어 환경 편집 가드 | `messages/{locale}/`, `docs/{locale}/` 또는 `README.{locale}.md` 아래의 스테이징된 파일 | 커밋을 중단합니다. 대신 `scripts/translation-glossary.md`를 통해 번역을 수정하세요. 유일한 예외는 영어 변경 사항이 이미 커밋된 경우 `scripts/translate.py`의 출력 결과를 커밋하기 위한 `TRANSLATION_REPAIR=1`입니다. |
-| 1 | OpenAPI 사양 재생성 | `src/fim_one/web/**/*.py`가 변경됨 | FastAPI 라우트에서 `docs/openapi.json`을 다시 내보냅니다. |
+| 0 | 로케일 편집 보호 | `messages/{locale}/`, `docs/{locale}/` 또는 `README.{locale}.md` 아래의 스테이징된 파일 | 커밋을 중단합니다. 대신 `scripts/translation-glossary.md`를 통해 번역을 수정하세요. 유일한 예외는 영어 변경 사항이 이미 커밋된 후 `scripts/translate.py`의 출력을 커밋할 때 사용하는 `TRANSLATION_REPAIR=1`입니다. |
+| 1 | OpenAPI 스펙 재생성 | `src/fim_one/web/**/*.py`가 변경됨 | FastAPI 라우트에서 `docs/openapi.json`을 다시 내보냅니다. |
 | 2 | 문서 탐색 재생성 | `docs/nav.template.json`, `docs/docs.base.json`, `scripts/docs-nav-glossary.json` 또는 `docs/nav-overrides/*.json`이 변경됨 | `scripts/build-docs-nav.py`로 `docs/docs.json`을 다시 빌드합니다. |
-| 3 | i18n 번역 | `messages/en/*.json`, `docs/*.mdx` 또는 `README.md`가 변경됨(로컬 `LLM_API_KEY`가 필요하며, 없으면 CI가 병합 후 처리함) | 새 키 또는 변경된 키를 모든 대상 언어로 번역합니다. |
-| 4 | mypy 타입 검사 | `src/fim_one/**/*.py`가 변경됨 | 스테이징된 파일에 대해 전체 import 체인을 사용하여 mypy를 실행합니다. |
-| 5 | 동작 평가 최신성 검사 | `scripts/eval_stamp.py`의 감시 목록에 있는 파일이 스테이징됨(시스템 프롬프트, ReAct 루프, 기본 제공 도구) | 변경 사항에 대해 `uv run pytest evals/ -q`를 실행할 때까지 커밋을 거부합니다. `SKIP_EVALS=1`로 우회할 수 있습니다. |
-| 6 | Markdown 링크 게이트 | `.md` 또는 `.mdx` 파일이 스테이징됨 | `scripts/check_md_links.py`가 `docs/` 전체에서 존재하지 않는 페이지나 에셋으로 연결되는 링크와 어떤 제목과도 일치하지 않는 `#anchors`를 거부합니다(이름을 변경하면 스테이징하지 않은 파일의 링크도 손상됩니다). CI에서도 실행됩니다. |
+| 3 | 국제화 번역 | `messages/en/*.json`, `docs/*.mdx` 또는 `README.md`가 변경됨 (로컬 `LLM_API_KEY`가 필요하며, 없으면 CI가 병합 후 처리함) | 새 키와 변경된 키를 모든 대상 로케일로 번역합니다. |
+| 4 | mypy 타입 검사 | `src/fim_one/**/*.py` 아래의 파일이 변경됨 | 스테이징된 파일에 대해 전체 import 체인을 포함하여 mypy를 실행합니다. |
+| 5 | 동작 평가 최신성 검사 | `scripts/eval_stamp.py`의 감시 목록에 있는 스테이징된 파일 (시스템 프롬프트, ReAct 루프, 기본 제공 도구) | 변경 사항에 대해 `uv run pytest evals/ -q`를 실행할 때까지 커밋을 거부합니다. `SKIP_EVALS=1`로 우회할 수 있습니다. |
+| 6 | Markdown 링크 검사 | `.md` 또는 `.mdx` 파일이 스테이징됨 | `scripts/check_md_links.py`가 `docs/` 전체에서 존재하지 않는 페이지나 에셋으로 연결되는 링크와 어떤 제목과도 일치하지 않는 `#anchors`를 거부합니다 (이름을 변경하면 스테이징하지 않은 파일의 링크도 끊어집니다). CI에서도 실행됩니다. |
 | 7 | MDX 검증 | `.mdx` 파일이 스테이징됨 | Mintlify에 전달되기 전에 JSX/MDX 구문을 검증합니다. |
 
-단계 중 하나라도 실패하면 커밋이 중단됩니다. 보고된 오류를 수정한 후 다시 시도하세요.
+어느 단계에서든 실패하면 커밋이 중단됩니다. 보고된 오류를 수정한 후 다시 시도하세요.
 
 ---
 
@@ -117,18 +117,18 @@ FIM One은 6개의 언어 환경(EN, ZH, JA, KO, DE, FR)을 지원합니다. 번
 
 - `frontend/messages/en/{namespace}.json` -- UI 문자열
 - `docs/*.mdx` (로케일 하위 디렉터리가 아닌 루트 수준) -- 문서
-- `README.md` -- 프로젝트 README
+- `README.md` -- 프로젝트 readme
 
-다른 로케일 파일(`messages/zh/`, `docs/zh/`, `README.zh.md` 등)은 **자동 생성**되며, pre-commit hook은 이러한 파일을 수동으로 편집한 커밋을 거부합니다. 오역을 수정하려면 [`scripts/translation-glossary.md`](https://github.com/fim-ai/fim-one/blob/master/scripts/translation-glossary.md)를 편집하세요. 이 파일은 모든 번역 규칙에 주입되는 단일 기준 소스입니다. 그런 다음 `uv run scripts/translate.py --files <en-sources> --force`로 영향을 받는 파일을 다시 생성하세요. 모든 glossary 수정 사항은 영구적으로 5개 로케일에 모두 적용됩니다.
+다른 언어 환경 파일(`messages/zh/`, `docs/zh/`, `README.zh.md` 등)은 **자동 생성**되며, pre-commit hook은 이러한 파일을 수동으로 편집한 커밋을 거부합니다. 오역을 수정하려면 [`scripts/translation-glossary.md`](https://github.com/fim-ai/fim-one/blob/master/scripts/translation-glossary.md)를 편집하세요. 이 파일은 모든 번역 규칙에 주입되는 단일 진실 공급원입니다. 그런 다음 `uv run scripts/translate.py --files <en-sources> --force`를 사용하여 영향을 받는 파일을 다시 생성하세요. 모든 용어집 수정 사항은 영구적으로 5개 언어 환경 모두에 적용됩니다.
 
-**로케일 파일을 생성하는 두 가지 경로:**
+**언어 환경 파일을 생성하는 두 가지 방법:**
 
 1. **로컬 pre-commit hook** -- `.env`에 `LLM_API_KEY`가 설정되어 있으면 실행됩니다. push 전에 번역이 수행되므로 결과를 미리 확인할 수 있습니다.
-2. **CI 대체 경로** -- 로컬 hook에 키가 없어 건너뛴 경우, [`.github/workflows/i18n-sync.yml`](https://github.com/fim-ai/fim-one/blob/master/.github/workflows/i18n-sync.yml)이 병합 후 `master`에서 번역을 수행하고 결과를 자동으로 커밋합니다.
+2. **CI 대체 경로** -- 로컬 hook이 키 없이 실행을 건너뛴 경우, [`.github/workflows/i18n-sync.yml`](https://github.com/fim-ai/fim-one/blob/master/.github/workflows/i18n-sync.yml)이 merge 후 `master`에서 번역을 수행하고 결과를 자동으로 커밋합니다.
 
-API key가 없는 기여자도 EN 변경 사항을 자유롭게 커밋할 수 있습니다. CI 경로가 로케일 파일을 올바르게 반영합니다.
+API 키가 없는 기여자도 EN 변경 사항을 자유롭게 커밋할 수 있습니다. CI 경로가 언어 환경 파일을 올바르게 반영합니다.
 
-**새 i18n 네임스페이스 추가:** `messages/en/{ns}.json`을 생성하세요 -- 다른 로케일 파일은 다음 커밋 시 또는 병합 후 CI에서 생성됩니다.
+**새 i18n 네임스페이스 추가:** `messages/en/{ns}.json`을 생성하세요. 다른 언어 환경 파일은 다음 커밋 또는 merge 후 CI에서 생성됩니다.
 
 **전체 재번역 강제 실행:** `uv run scripts/translate.py --all` (로컬 `LLM_API_KEY` 필요).
 

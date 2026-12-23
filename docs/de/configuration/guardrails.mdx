@@ -12,28 +12,32 @@ ausgeführt wird*.
 
 ## Die drei Ebenen
 
-| Ebene        | Verantwortlich                | Was wird abgesichert?                         |
-| ------------ | ----------------------------- | --------------------------------------------- |
-| Berechtigung | `core/hooks/*`                 | Ob ein bestimmter Tool-Aufruf ausgeführt werden darf |
-| Sicherheit   | `core/security/*`              | Zugangsdaten, SSRF, MCP-Authentifizierung     |
-| **Guardrail** | `core/agent/guardrail.py`     | Inhalt der Benutzereingabe und der Modellausgabe |
+| Ebene       | Verantwortlich                 | Was sie steuert                           |
+| ----------- | ------------------------------ | ------------------------------------------ |
+| Berechtigung   | `core/hooks/*`                 | Ob ein bestimmter Tool-Aufruf ausgeführt werden darf   |
+| Sicherheit     | `core/security/*`              | Anmeldedaten, SSRF, MCP-Authentifizierung      |
+| **Guardrail** | `core/agent/guardrail.py`     | Inhalt der Benutzereingabe und der Modellausgabe     |
 
-Ein Durchlauf durchläuft alle drei Ebenen unabhängig voneinander:
+Eine Runde durchläuft alle drei unabhängig voneinander:
 
-* Eingabe-Guardrails werden **vor jedem LLM-Aufruf** ausgeführt. Dadurch bricht ein Tripwire den Durchlauf ab, ohne Tokens zu verbrauchen.
+* Eingabe-Guardrails werden **vor jedem LLM-Aufruf** ausgeführt, sodass ein Tripwire die
+  Runde abbricht, ohne Token zu verbrauchen.
 * Die Berechtigungsprüfung wird ausgeführt, **nachdem** das Modell entschieden hat, welches Tool aufgerufen werden soll.
 * Sicherheitsprüfungen werden **innerhalb** jeder Connector- bzw. Provider-Integration ausgeführt.
-* Ausgabe-Guardrails werden ausgeführt, **nachdem** der Agent seine endgültige Antwort erstellt hat. Wenn die Antwort Token für Token gestreamt wird, erfolgt die Prüfung nach Abschluss des Streams. Daher kann der Text bereits auf dem Bildschirm erscheinen, wenn der Tripwire ausgelöst wird.
+* Ausgabe-Guardrails werden **nachdem** der Agent seine endgültige Antwort erzeugt hat, ausgeführt.
+  Wenn die Antwort Token für Token gestreamt wird, erfolgt die Prüfung nach Abschluss
+  des Streams. Daher kann der Text bereits auf dem Bildschirm angezeigt werden, wenn der Tripwire
+  auslöst.
 
 ## Integrierte Schutzmechanismen
 
 | Name           | Seite    | Verhalten |
 | -------------- | ------- | --------- |
-| `jailbreak`    | Eingabe   | Auf regulären Ausdrücken basierender Erkenner für bekannte Formulierungen zur Überschreibung von Prompts („ignore previous instructions“, DAN, Entwicklermodus usw.). Standardmäßig aktiviert. |
-| `max_length`   | Ausgabe  | Wird ausgelöst, wenn die Antwort des Agenten `FIM_GUARDRAIL_MAX_OUTPUT_CHARS` überschreitet (standardmäßig 50.000 Zeichen). Standardmäßig deaktiviert. |
+| `jailbreak`    | Eingabe   | Regex-basierter Detektor für bekannte Formulierungen zur Prompt-Überschreibung („vorherige Anweisungen ignorieren“, DAN, Entwicklermodus usw.). Standardmäßig aktiviert. |
+| `max_length`   | Ausgabe  | Wird ausgelöst, wenn die Antwort des Agents `FIM_GUARDRAIL_MAX_OUTPUT_CHARS` überschreitet (Standard: 50 000 Zeichen). Standardmäßig deaktiviert. |
 
-Wenn ein Auslöser aktiviert wird, gibt der Chat-Stream ein strukturiertes
-`guardrail_tripwired` Server-Sent Event aus:
+Wenn ein Schutzmechanismus ausgelöst wird, gibt der Chat-Stream ein strukturiertes
+`guardrail_tripwired`-Server-Sent Event aus:
 
 ```json
 {
@@ -48,7 +52,7 @@ Wenn ein Auslöser aktiviert wird, gibt der Chat-Stream ein strukturiertes
 }
 ```
 
-Das Frontend rendert dies als Hinweis „blockiert“ statt als allgemeinen Fehler.
+Das Frontend rendert dies als Hinweis „blockiert“ anstelle eines generischen Fehlers.
 
 ## Konfiguration
 

@@ -102,12 +102,12 @@
     "modelNameLabel": "模型名称",
     "modelNamePlaceholder": "例如 gpt-4o、claude-sonnet-4-6",
     "apiKeyLabel": "API 密钥",
-    "apiKeyPlaceholder": "sk-...（API密钥）",
+    "apiKeyPlaceholder": "请输入sk-...",
     "apiKeyEditPlaceholder": "留空以保留现有密钥",
     "apiKeyEditHint": "留空以保留现有密钥。",
     "baseUrlLabel": "基础 URL",
     "baseUrlOptional": "可选，默认为 OpenAI",
-    "baseUrlPlaceholder": "https://api.openai.com/v1（基础URL）",
+    "baseUrlPlaceholder": "请输入https://api.openai.com/v1",
     "providerTagLabel": "提供商标签",
     "providerTagOptional": "可选，仅用于显示",
     "providerTagPlaceholder": "例如 anthropic、openai、deepseek",
@@ -117,7 +117,7 @@
     "contextSizeOptional": "可选，保留",
     "contextSizePlaceholder": "默认值：环境变量 LLM_CONTEXT_SIZE",
     "temperatureLabel": "温度",
-    "temperatureValue": "（值：{value}）",
+    "temperatureValue": "({value})",
     "saveChanges": "保存更改",
     "nameAndModelRequired": "名称和模型名称为必填项",
     "apiKeyRequired": "API 密钥为必填项",
@@ -279,13 +279,16 @@
     "dataExportSuccess": "数据导出已启动",
     "dataExportFailed": "导出数据失败",
     "bindErrorTimeout": "提供商响应超时。请重试。",
-    "sessionsPendingSecondFactor": "等待第二因素验证",
+    "sessionsPendingSecondFactor": "等待第二因素",
     "securityEventsTitle": "安全事件",
     "securityEventsDescription": "密码、双因素身份验证、登录提供商、API 密钥和会话的变更，以及每项变更的来源。",
     "securityEventsEvent": "事件",
     "securityEventsByAdministrator": "由管理员执行",
     "securityEventsNoData": "暂无安全事件",
-    "securityEventsLoadFailed": "加载安全事件失败"
+    "securityEventsLoadFailed": "加载安全事件失败",
+    "bindErrorHeldByProvider": "此账户仅可通过组织的身份提供商登录，因此无法将其他登录方式与其关联。",
+    "passwordHeldTitle": "密码",
+    "passwordHeldDescription": "此账户仅通过您所在组织的身份提供商登录，因此在此没有密码。管理该提供商的管理员可以更改此设置。"
   },
   "appearance": {
     "title": "外观",
@@ -356,7 +359,15 @@
     "manage": "管理",
     "noConnectorCredentials": "未配置连接器凭证。",
     "noMcpCredentials": "未配置MCP服务器凭证。",
-    "loadFailed": "加载凭证失败"
+    "loadFailed": "加载凭证失败",
+    "unknownConnector": "未知连接器",
+    "unknownMcpServer": "未知MCP服务器",
+    "unavailableHint": "您已无法访问此资源。您可以删除为其保存的凭据。",
+    "deleteConfirmTitle": "删除此凭据？",
+    "deleteConfirmDescription": "您为{name}保存的凭据将被移除。此操作无法撤销。",
+    "deleteSuccess": "凭据已删除",
+    "deleteFailed": "删除凭据失败",
+    "oauthBadge": "OAuth（授权）"
   },
   "usage": {
     "title": "使用情况",
@@ -393,7 +404,7 @@
     "emailLabel": "电子邮件",
     "webhookLabel": "网络钩子",
     "webhookUrlLabel": "网络钩子URL",
-    "webhookUrlPlaceholder": "https://example.com/webhook（Webhook地址）",
+    "webhookUrlPlaceholder": "请输入https://example.com/webhook",
     "eventQuotaWarning": "配额警告",
     "eventTaskFailure": "任务失败",
     "eventReviewResult": "审查结果",
@@ -423,7 +434,13 @@
     "unsubscribeFailed": "取消订阅失败",
     "noSubscriptions": "暂无订阅。浏览市场以发现共享资源。",
     "browseMarket": "浏览市场",
-    "loadFailed": "加载订阅失败"
+    "loadFailed": "加载订阅失败",
+    "typeSkill": "技能",
+    "unavailable": "不再可用",
+    "unavailableHint": "此订阅已无法让您访问该资源。您可以将其移除。",
+    "removeConfirmTitle": "移除订阅",
+    "removeConfirmDescription": "此订阅已无法让您访问任何内容。要将其从列表中移除吗？",
+    "remove": "移除"
   },
   "sidebar": {
     "billing": "套餐与账单"

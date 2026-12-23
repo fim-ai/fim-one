@@ -36,22 +36,31 @@ Both endpoints stream Server-Sent Events with the following event names:
 A keepalive comment (``": keepalive\\n\\n"``) is emitted every 15 seconds of
 inactivity to prevent proxy/browser timeouts during long LLM calls.
 
-When the SSE client disconnects, running agent tasks are cancelled promptly
-(checked every 0.5 s) so that LLM and tool work does not continue in the
-background.
+A turn that has a conversation runs in a task of its own; the response is
+one observer of it (``_drive_turn`` / ``_watch_turn``) and its run record is
+kept by :mod:`fim_one.web.services.chat_turns`. When the SSE client
+disconnects, the turn is cancelled promptly (checked every 0.5 s) so that
+LLM and tool work does not continue in the background, unless the request
+asked for ``keep_running``: the turn then runs to its end, its messages and
+events are stored as usual, and ``/chat/resume`` (with the turn's id, sent
+in the ``X-Turn-Id`` response header) follows it again.
 """
 
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 import base64
+import contextlib
+import contextvars
+import dataclasses
 import json
 import logging
 import os
+import re
 import time
 import uuid
-from collections.abc import AsyncGenerator, Coroutine, Sequence
+import weakref
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine, Sequence
 from contextlib import suppress
 from pathlib import Path
 from types import SimpleNamespace
@@ -63,16 +72,29 @@ if TYPE_CHECKING:
     from fim_one.core.model.openai_compatible import OpenAICompatibleLLM
 
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import select as sa_select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from fim_one.core.audit.events import Actor
 from fim_one.core.agent import ReActAgent
+from fim_one.core.agent.context.host_page import METADATA_KEY as HOST_PAGE_METADATA_KEY
+from fim_one.core.agent.context.host_page import HostPageContext
+from fim_one.core.agent.guardrail import (
+    InputGuardrailResult,
+    InputGuardrailTripwireTriggered,
+    OutputGuardrailResult,
+    OutputGuardrailTripwireTriggered,
+)
 from fim_one.core.agent.react import FINISH_SIGNAL_ENABLED
+from fim_one.core.agent.tuning import read_kb_top_k, read_tuning
+from fim_one.core.agent.workspace import AgentWorkspace
+from fim_one.core.assembly.errors import AGENT_UNAVAILABLE, AssemblyRefusal
 from fim_one.core.assembly.principal import (
     AuthMethod,
     CallContext,
     Entry,
+    HostGrant,
     Principal,
     provisional_principal,
     resolve_principal,
@@ -86,19 +108,23 @@ from fim_one.core.assembly.toolset import (
     kb_binding,
     mcp_tools,
 )
-from fim_one.core.assembly.errors import AGENT_UNAVAILABLE, AssemblyRefusal
 from fim_one.core.assembly.visibility import ResourceKind, authorize_use, list_usable
-from fim_one.core.agent.workspace import AgentWorkspace
-from fim_one.core.agent.guardrail import (
-    InputGuardrailResult,
-    InputGuardrailTripwireTriggered,
-    OutputGuardrailResult,
-    OutputGuardrailTripwireTriggered,
+from fim_one.core.conversation_events import (
+    INJECT_RECALLED,
+    MESSAGE_USER,
+    TURN_STARTED,
+    TurnEventRecorder,
+    enter_turn,
+    inject_is_waiting,
+    message_payload,
+    record_event,
+    tool_source,
 )
 from fim_one.core.memory.context_guard import ContextGuard
 from fim_one.core.model import BaseLLM
 from fim_one.core.model.fallback import FallbackLLM
 from fim_one.core.model.rate_limit import set_current_user_id as _rl_set_user
+from fim_one.core.model.registry import ModelRegistry
 from fim_one.core.model.structured import StructuredOutputError
 from fim_one.core.model.types import ChatMessage
 from fim_one.core.model.usage import UsageSummary, UsageTracker
@@ -119,11 +145,11 @@ from fim_one.core.utils import (
     spawn_background,
     strip_tool_protocol,
 )
-from fim_one.db import get_session
+from fim_one.db import get_session, release_session
+from fim_one.db.models import User
 from fim_one.web.auth import get_current_user
 from fim_one.web.exceptions import AppError
-from fim_one.web.services import agent_runtime
-from fim_one.db.models import User
+from fim_one.web.services import agent_runtime, chat_turns
 
 from ..deps import (
     get_dag_max_replan_rounds,
@@ -141,6 +167,7 @@ from ..deps import (
     get_react_max_turn_seconds,
     get_react_max_turn_tokens,
     get_tools,
+    refuse_limited_models,
     resolve_chat_context_budgets,
 )
 
@@ -204,6 +231,23 @@ async def _check_sensitive_words(text: str, db: AsyncSession) -> list[str]:
     return [w.word for w in words if w.word.lower() in text_lower]
 
 
+async def _refuse_sensitive_words(text: str) -> None:
+    """Refuse a turn whose message holds a blocked word (400
+    ``sensitive_word_blocked``). Every entry that admits a user's message
+    to a turn calls this before anything is spent: ReAct, plan and Auto,
+    and through them the published API and the MCP endpoint."""
+    from fim_one.db import create_session as _create_sw_session
+
+    async with _create_sw_session() as _sw_db:
+        matched = await _check_sensitive_words(text, _sw_db)
+    if matched:
+        raise AppError(
+            "sensitive_word_blocked",
+            status_code=400,
+            detail_args={"words": ", ".join(matched)},
+        )
+
+
 # ---------------------------------------------------------------------------
 # Interrupt broker
 # ---------------------------------------------------------------------------
@@ -224,6 +268,32 @@ router = APIRouter(prefix="/api")
 def _sse(event: str, data: Any) -> str:
     """Format a Server-Sent Event frame."""
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def _progress_has_room(queue: asyncio.Queue[Any]) -> bool:
+    """Whether a tool's progress frame may go on *queue*: only while it is
+    less than half full, so progress never takes the room a call's start
+    or end needs."""
+    return queue.maxsize <= 0 or queue.qsize() < queue.maxsize // 2
+
+
+class _ProgressFrame(str):
+    """The stream frame of a tool's progress report.
+
+    A frame of its own type, so the queues can tell it from the frames
+    that say a call started or ended without reading its text (whose
+    arguments may hold anything).
+    """
+
+
+def _progress_frame(event: str, data: Any) -> _ProgressFrame:
+    """The frame of one progress report."""
+    return _ProgressFrame(_sse(event, data))
+
+
+def _is_progress_frame(item: Any) -> bool:
+    """Whether *item* is the stream frame of a tool's progress report."""
+    return isinstance(item, _ProgressFrame)
 
 
 def _next_cursor(sse_events: list[dict[str, Any]]) -> int:
@@ -249,7 +319,156 @@ def _append_event(
     """
     entry = {"event": event, "data": data, "cursor": _next_cursor(sse_events)}
     sse_events.append(entry)
+    recorder = _turn_recorder(sse_events)
+    if recorder is not None:
+        recorder.observe_sse(event, data)
     return entry
+
+
+class _TurnEvents(list[dict[str, Any]]):
+    """A turn's stream events, with the conversation's event log behind them.
+
+    Everything appended through :func:`_append_event` is also offered to
+    the recorder, which keeps what belongs in the log.
+    """
+
+    recorder: TurnEventRecorder | None = None
+    # The write of the turn's user message, while it runs: the turn's close
+    # waits for it before it writes the turn's end.
+    pending_write: asyncio.Future[None] | None = None
+
+
+def _open_turn_events(
+    conversation_id: str | None,
+    mode: str,
+    agent_cfg: dict[str, Any] | None,
+    turn_id: str | None = None,
+) -> _TurnEvents:
+    """The event list of a turn that is starting; logged when it has a conversation.
+
+    ``turn.started`` names the organization the turn runs through, as its
+    ledger rows and call records do (:func:`_turn_org_id`).
+    """
+    events = _TurnEvents()
+    if conversation_id:
+        events.recorder = TurnEventRecorder(conversation_id, turn_id=turn_id)
+        events.recorder.record(
+            TURN_STARTED,
+            {
+                "mode": mode,
+                "agent_id": (agent_cfg or {}).get("agent_id"),
+                "org_id": _turn_org_id(agent_cfg),
+            },
+        )
+        # What the turn's tasks log on their own (a confirmation being
+        # requested) names this turn.
+        enter_turn(events.recorder.turn_id)
+    return events
+
+
+def _turn_org_id(agent_cfg: dict[str, Any] | None) -> str | None:
+    """The organization a turn runs through: its agent binding's, as
+    :func:`fim_one.web.services.agent_runtime.call_context` sets it (an agent
+    config without an owner binds nothing)."""
+    if not agent_cfg or not agent_cfg.get("owner_user_id"):
+        return None
+    org_id = agent_cfg.get("org_id")
+    return str(org_id) if org_id else None
+
+
+def _name_turn_on_meter(turn_meter: OpenMeter, turn_id: str) -> None:
+    """Have the ledger rows of the turn's meter name the turn (``usage_ledger.turn_id``)."""
+    scope = turn_meter.scope
+    if scope is not None:
+        turn_meter.bind(dataclasses.replace(scope, turn_id=turn_id))
+
+
+def _turn_recorder(sse_events: list[dict[str, Any]]) -> TurnEventRecorder | None:
+    return getattr(sse_events, "recorder", None)
+
+
+def _note_tool_sources(sse_events: list[dict[str, Any]], tools: ToolRegistry) -> None:
+    """Have the turn's tool call events say where each tool comes from.
+
+    Looked up when the call is logged: the agent adds tools of its own to
+    the same registry once it starts.
+    """
+    recorder = _turn_recorder(sse_events)
+    if recorder is not None:
+        recorder.tool_source = lambda name: tool_source(tools.get(name))
+
+
+def _end_turn_events(sse_events: list[dict[str, Any]]) -> None:
+    """Log how the turn ended. Does not wait for the write."""
+    recorder = _turn_recorder(sse_events)
+    if recorder is not None:
+        recorder.end()
+
+
+async def _flush_turn_events(sse_events: list[dict[str, Any]]) -> None:
+    """Wait for the turn's log to be written, at most ``_TURN_STOP_GRACE`` seconds.
+
+    The last step of a turn's clean-up, so that a client reading the log
+    when its stream closes finds the turn in it. The write is a task of
+    its own: when the database is slow, or the stream's task is being
+    cancelled, the wait ends and the write finishes by itself.
+    """
+    recorder = _turn_recorder(sse_events)
+    if recorder is None:
+        return
+    try:
+        if not await recorder.flush(timeout=_TURN_STOP_GRACE):
+            logger.info(
+                "The event log of conversation %s is still being written; not waiting for it",
+                recorder.conversation_id,
+            )
+    except Exception:
+        logger.warning("Failed to flush the event log of a turn", exc_info=True)
+
+
+async def _logged_turn(
+    turn: Callable[[list[dict[str, Any]]], AsyncGenerator[str, None]],
+    conversation_id: str | None,
+    mode: str,
+    agent_cfg: dict[str, Any] | None,
+    handle: chat_turns.TurnHandle | None = None,
+) -> AsyncGenerator[str, None]:
+    """A turn's stream, with the turn's start and end in the conversation's log.
+
+    The turn's own clean-up logs the end. It is logged here when the turn
+    never got that far: it failed before its first step (an MCP server
+    that could not be reached) or was closed there. Every ``turn.started``
+    has its ``turn.ended``. With *handle* the turn's events carry the id
+    of its run record, and the handle sees its stream events.
+    """
+    sse_events = _open_turn_events(
+        conversation_id, mode, agent_cfg, turn_id=handle.turn_id if handle else None
+    )
+    recorder = _turn_recorder(sse_events)
+    if handle is not None:
+        handle.events = sse_events
+        handle.recorder = recorder
+        if recorder is not None:
+            # The end is written by whoever closes the turn's record.
+            recorder.hold_end()
+            if handle.closed_elsewhere:
+                recorder.close_silently()
+    stream = turn(sse_events)
+    try:
+        async for frame in stream:
+            yield frame
+    except Exception as exc:
+        if recorder is not None and not recorder.ended:
+            recorder.error({"code": "turn_failed", "error": f"{type(exc).__name__}: {exc}"})
+        raise
+    finally:
+        try:
+            await stream.aclose()
+        finally:
+            enter_turn(None)
+            if recorder is not None and not recorder.ended:
+                recorder.end()
+                await _flush_turn_events(sse_events)
 
 
 def _emit(sse_events: list[dict[str, Any]], event: str, data: Any) -> str:
@@ -270,9 +489,9 @@ def _start_confirmation_pump(
     agent_id: str | None,
     conversation_id: str | None,
     user_id: str | None,
-    progress_queue: "asyncio.Queue[str]",
+    progress_queue: asyncio.Queue[str],
     sse_events: list[dict[str, Any]],
-) -> "asyncio.Task[None] | None":
+) -> asyncio.Task[None] | None:
     """Start the pump that puts this turn's confirmation and question cards on its stream.
 
     One entry for the ReAct and the DAG handler, so both listen on the
@@ -305,7 +524,7 @@ def _start_confirmation_pump(
 async def _pump_inline_confirmations(
     scope: str,
     user_id: str,
-    progress_queue: "asyncio.Queue[str]",
+    progress_queue: asyncio.Queue[str],
     sse_events: list[dict[str, Any]],
 ) -> None:
     """Forward confirmation / question events from the in-process queue.
@@ -401,20 +620,18 @@ def _chunk_answer(text: str, target_size: int = 30) -> list[str]:
     """Split answer text into word-boundary chunks for streaming effect.
 
     Produces chunks of approximately *target_size* characters, breaking
-    at word boundaries to avoid splitting words or markdown tokens.
+    at word boundaries to avoid splitting words or markdown tokens. The
+    client joins the chunks as they are, so together they are exactly *text*:
+    each word keeps the white space after it.
     """
-    if not text:
-        return []
-    words = text.split(" ")
     chunks: list[str] = []
     current = ""
-    for word in words:
-        candidate = current + " " + word if current else word
-        if current and len(candidate) > target_size:
+    for word in re.findall(r"\s*\S+\s*|\s+", text):
+        if current and len(current) + len(word.rstrip()) > target_size:
             chunks.append(current)
             current = word
         else:
-            current = candidate
+            current += word
     if current:
         chunks.append(current)
     return chunks
@@ -887,9 +1104,23 @@ async def _classify_deliverables(
 
 async def _resolve_user(
     token: str | None,
+    *,
+    allow_embed: bool = False,
+    allow_ticket: bool = False,
 ) -> tuple[Principal | None, str | None, str | None, str | None]:
     """Validate a JWT/API-key token and return
     ``(principal, system_instructions, preferred_language, timezone)``.
+
+    Which credentials are accepted is decided here, not by the routes:
+
+    - an access token (a signed-in session) and an API key holding the
+      ``chat`` scope: always;
+    - a stream ticket (``POST /api/chat/ticket``): only with *allow_ticket*,
+      which the chat stream endpoints pass and nothing else does. A ticket
+      minted with an API key acts as that key: its scopes as they are now,
+      refused once the key is switched off (``web/derived_credentials.py``);
+    - an embed token and an organization token: only with *allow_embed*;
+    - every other token type: never.
 
     The principal is who the turn acts as: the account, its organizations,
     how it authenticated and, for an API key, the key's scopes. Decoding
@@ -899,16 +1130,50 @@ async def _resolve_user(
     Returns ``(None, None, None, None)`` when *token* is not provided, the
     account is switched off, or the token was revoked.
     Raises HTTPException(401) on invalid/expired tokens.
+
+    An embed token (``web/embed.py``) is accepted only with *allow_embed*:
+    the ReAct endpoint, the one the embedded chat streams from. Its
+    principal carries the host system's grant. So is an organization token
+    (``web/org_tokens.py``), whose principal carries the token's grant.
     """
     if not token:
         return None, None, None, None
 
+    # -- Organization token (``web/org_tokens.py``) -------------------------
+    from fim_one.web.org_tokens import is_org_token
+
+    if is_org_token(token):
+        if not allow_embed:
+            # The ReAct endpoint is the one chat stream an organization token runs.
+            raise AppError(
+                "org_token_route_denied",
+                status_code=403,
+                detail="An organization token can only call the chat and conversation routes",
+            )
+        from fim_one.db import create_session as _org_cs
+        from fim_one.web.org_tokens import ORG_TOKEN_SCOPES, authenticate_org_token
+
+        async with _org_cs() as session:
+            org_user, org_session = await authenticate_org_token(token, session)
+            return (
+                await resolve_principal(
+                    session,
+                    user_id=org_user.id,
+                    auth=AuthMethod.ORG_TOKEN,
+                    scopes=ORG_TOKEN_SCOPES,
+                    user=org_user,
+                    host_grant=org_session.host_grant(),
+                ),
+                org_user.system_instructions,
+                org_user.preferred_language,
+                getattr(org_user, "timezone", None),
+            )
+
     # -- API key authentication (fim_-prefixed tokens) ----------------------
     if token.startswith("fim_"):
         from fim_one.db import create_session
-        from fim_one.web.auth import _authenticate_api_key
-
         from fim_one.web.api_key_scopes import enforce_scope
+        from fim_one.web.auth import _authenticate_api_key
 
         async with create_session() as session:
             user, scopes = await _authenticate_api_key(token, session)
@@ -940,18 +1205,73 @@ async def _resolve_user(
     except pyjwt.InvalidTokenError:
         raise AppError("invalid_token", status_code=401)
 
-    # Token-type confinement: the SSE endpoints accept either a normal access
-    # token (Authorization header) or a short-lived sse_ticket (query param).
-    # Every other token type (refresh / bind_ticket / oauth_state / 2fa temp
-    # token) shares the signing key and carries "sub", so without this check it
+    if allow_embed and payload.get("type") == "embed":
+        from fim_one.core.audit.context import request_auth
+        from fim_one.db import create_session as _embed_cs
+        from fim_one.web.embed import resolve_embed_token
+
+        async with _embed_cs() as session:
+            embed_user, embed_session = await resolve_embed_token(session, payload)
+            request_auth.set((AuthMethod.EMBED.value, embed_session.embed_key_id))
+            return (
+                await resolve_principal(
+                    session,
+                    user_id=embed_user.id,
+                    auth=AuthMethod.EMBED,
+                    scopes=frozenset({"embed"}),
+                    user=embed_user,
+                    host_grant=embed_session.host_grant(),
+                ),
+                embed_user.system_instructions,
+                embed_user.preferred_language,
+                getattr(embed_user, "timezone", None),
+            )
+
+    # Token-type confinement: an access token, or a stream ticket where the
+    # caller takes one (the chat stream endpoints). Every other token type
+    # (refresh / bind_ticket / oauth_state / 2fa temp token / artifact link)
+    # shares the signing key and carries "sub", so without this check it
     # could be replayed here as an access token.
-    if payload.get("type") not in ("access", "sse_ticket"):
+    from fim_one.web.derived_credentials import (
+        STREAM_TICKET_TYPE,
+        resolve_minting_api_key,
+        ticket_api_key_id,
+    )
+
+    token_type = payload.get("type")
+    if token_type != "access" and not (allow_ticket and token_type == STREAM_TICKET_TYPE):
         raise AppError("invalid_token_type", status_code=401)
 
     # SSE ticket or normal access token — both have "sub" as user_id
     user_id: str | None = payload.get("sub")
-    if not user_id:
+    if not user_id or not isinstance(user_id, str):
         raise AppError("invalid_token_payload", status_code=401)
+
+    ticket_key_id = ticket_api_key_id(payload) if token_type == STREAM_TICKET_TYPE else None
+    if ticket_key_id is not None:
+        # Minted with an API key: the turn runs as that key, read again now.
+        from fim_one.core.audit.context import request_auth as _ticket_auth
+        from fim_one.db import create_session as _ticket_cs
+        from fim_one.web.api_key_scopes import enforce_scope as _enforce_scope
+
+        async with _ticket_cs() as session:
+            key_user, key_scopes = await resolve_minting_api_key(
+                session, ticket_key_id, user_id
+            )
+            _enforce_scope(key_scopes, "chat")
+            _ticket_auth.set((AuthMethod.API_KEY.value, ticket_key_id))
+            return (
+                await resolve_principal(
+                    session,
+                    user_id=key_user.id,
+                    auth=AuthMethod.API_KEY,
+                    scopes=frozenset(key_scopes) if key_scopes is not None else None,
+                    user=key_user,
+                ),
+                key_user.system_instructions,
+                key_user.preferred_language,
+                getattr(key_user, "timezone", None),
+            )
 
     # -- Fetch full user record from DB ------------------------------------
     system_instructions: str | None = None
@@ -995,6 +1315,44 @@ async def _resolve_user(
     if principal is None:
         principal = provisional_principal(user_id)
     return principal, system_instructions, preferred_language, user_timezone
+
+
+def _bearer_token(request: Request) -> str | None:
+    scheme, _, credential = request.headers.get("authorization", "").partition(" ")
+    return credential.strip() or None if scheme.lower() == "bearer" else None
+
+
+async def _check_embedded_turn(
+    principal: Principal, conversation_id: str | None, agent_id: str | None
+) -> None:
+    """An embedded session's turn: one of its key's agents, in its own conversation.
+
+    The agent is named and is the conversation's: the embedded chat never
+    runs without an agent (which would offer every connector the account
+    can see) and never switches a conversation to another agent.
+    """
+    from fim_one.db import create_session
+    from fim_one.db.models import Conversation
+
+    grant = principal.host_grant
+    assert grant is not None
+    if not agent_id or agent_id not in grant.agent_ids:
+        raise AppError("resource_not_found", status_code=404, detail="Agent not found")
+    if not conversation_id:
+        raise AppError("embed_conversation_required", status_code=422)
+    async with create_session() as session:
+        row = (
+            await session.execute(
+                sa_select(Conversation.agent_id).where(
+                    Conversation.id == conversation_id,
+                    Conversation.user_id == principal.user_id,
+                )
+            )
+        ).one_or_none()
+    if row is None:
+        raise AppError("conversation_not_found", status_code=404)
+    if row[0] != agent_id:
+        raise AppError("embed_conversation_agent_mismatch", status_code=409)
 
 
 async def _validate_conversation_ownership(
@@ -1077,15 +1435,20 @@ def _use_context(
     *,
     conversation_id: str | None = None,
     entry: Entry | None = None,
+    host_grant: HostGrant | None = None,
 ) -> CallContext:
     """The assembly-layer context of a resource lookup made for a chat turn.
 
     The caller is the principal. A resource reached through an agent is
     judged by the agent owner's view (the binding is a delegation); with no
     agent, or an agent config that names no owner, by the caller's own.
+    *host_grant* is the embedded session's, which narrows what is usable.
     """
+    principal = provisional_principal(user_id or "")
+    if host_grant is not None:
+        principal = dataclasses.replace(principal, host_grant=host_grant)
     return agent_runtime.call_context(
-        provisional_principal(user_id or ""),
+        principal,
         agent_cfg,
         conversation_id=conversation_id,
         entry=entry,
@@ -1157,7 +1520,9 @@ async def _resolve_agent_config(
                 )
                 # The explicit agent and the conversation's own are told
                 # apart only now, so a turn that goes through costs no
-                # extra query.
+                # extra query. The lookup opens a session of its own: this
+                # one gives its connection back first (it is not used again).
+                await session.close()
                 if not agent_id or await _bound_agent_id() == resolved_id:
                     # The conversation's own agent: nothing the user can do
                     # in this conversation puts it back.
@@ -1208,15 +1573,70 @@ async def _admit_turn(
     """
     if conversation_id:
         await _validate_conversation_ownership(conversation_id, principal.user_id)
-    quota, agent_cfg = await asyncio.gather(
-        check_quota(principal),
-        agent_runtime.resolve_agent(
-            CallContext(principal=principal, binding=None, entry="chat"),
-            agent_id,
-            conversation_id=conversation_id,
-        ),
-    )
+    # A place among the user's turns at once, held from before the turn's
+    # first model call until ``_turn_response`` admits it.
+    _held_place.set(await chat_turns.reserve_turn(principal.user_id))
+    if conversation_id:
+        _preparing.set(chat_turns.begin_preparing(conversation_id, principal.user_id))
+    try:
+        preparing = _preparing.get()
+        if preparing is not None:
+            await chat_turns.wait_for_stopped_before(preparing)
+        quota, agent_cfg = await asyncio.gather(
+            check_quota(principal),
+            agent_runtime.resolve_agent(
+                CallContext(principal=principal, binding=None, entry="chat"),
+                agent_id,
+                conversation_id=conversation_id,
+            ),
+        )
+    except BaseException:
+        _give_up_place()
+        _done_preparing()
+        raise
     return agent_cfg, quota
+
+
+# The place among a user's turns at once that this request holds, from
+# ``_admit_turn`` until ``_turn_response`` admits the turn or the request
+# fails before that (``chat_turns.reserve_turn``).
+_held_place: contextvars.ContextVar[chat_turns.ReservedTurn | None] = contextvars.ContextVar(
+    "fim_one_chat_held_place", default=None
+)
+
+
+def _give_up_place() -> None:
+    """Give back the place this request holds, if it holds one."""
+    held = _held_place.get()
+    if held is not None:
+        _held_place.set(None)
+        chat_turns.release_reserved_turn(held)
+
+
+# This request's turn while it is prepared: from ``_admit_turn`` until the
+# turn has its record, or the request fails.
+_preparing: contextvars.ContextVar[chat_turns.PreparingTurn | None] = contextvars.ContextVar(
+    "fim_one_chat_preparing", default=None
+)
+
+
+def _done_preparing() -> Actor | None:
+    """The turn is prepared, or refused; who asked to stop it meanwhile, if anyone."""
+    turn = _preparing.get()
+    if turn is None:
+        return None
+    _preparing.set(None)
+    chat_turns.end_preparing(turn)
+    return turn.stopped_by
+
+
+def _quota_stopped_analysis() -> AnalysisResult:
+    """What stands in for a plan's analysis when the quota ran out before it."""
+    return AnalysisResult(
+        achieved=False,
+        confidence=0.0,
+        reasoning="The token quota was used up before the plan could be finished.",
+    )
 
 
 def _used_by_now(quota: QuotaStatus, turn_meter: OpenMeter) -> int:
@@ -1230,6 +1650,35 @@ def _used_by_now(quota: QuotaStatus, turn_meter: OpenMeter) -> int:
     turn's admission sees it.
     """
     return quota.used + turn_meter.used_so_far()
+
+
+async def _quota_stop(
+    quota: QuotaStatus, turn_meter: OpenMeter, user_id: str
+) -> dict[str, Any] | None:
+    """The ``error`` payload that ends a turn whose user has reached their
+    cap by now, or ``None`` while they have not.
+
+    Asked between the parts of a turn that call a model (the tool loop and
+    the answer; a plan's planning, execution and analysis): once the cap is
+    reached the next part is not started, and the turn ends the way the
+    answer stream's guard ends it, with this payload before ``done``.
+    """
+    if quota.unlimited:
+        return None
+    used = _used_by_now(quota, turn_meter)
+    if used < quota.cap:
+        return None
+    logger.info(
+        "Token quota exhausted during the turn for user=%s (used=%s, quota=%s)",
+        user_id,
+        used,
+        quota.cap,
+    )
+    return _build_quota_terminator_payload(
+        monthly_tokens=used,
+        user_quota=quota.cap,
+        reset_at=(await quota_reset_at(user_id)).isoformat(),
+    )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1348,11 +1797,396 @@ async def _metered_body(
             await turn_meter.close()
 
 
+async def _released_after(
+    body: AsyncGenerator[str, None], release: Callable[[], None]
+) -> AsyncGenerator[str, None]:
+    """*body*, then *release*, however the stream ends."""
+    try:
+        async for chunk in body:
+            yield chunk
+    finally:
+        try:
+            await body.aclose()
+        finally:
+            release()
+
+
+def _apply_agent_tuning(llm: BaseLLM, agent_cfg: dict[str, Any] | None) -> BaseLLM:
+    """*llm* with the agent's model parameters as its defaults.
+
+    Sampling (``temperature``, ``top_p``), the output cap and the reasoning
+    effort an agent's owner set; unset ones keep the model's own. The
+    shared instance is not changed. Parameters a model does not take are
+    dropped when its request is built.
+    """
+    from fim_one.core.model.base import REASONING_INHERIT
+    from fim_one.core.model.openai_compatible import OpenAICompatibleLLM
+
+    if not agent_cfg or not isinstance(llm, OpenAICompatibleLLM):
+        return llm
+    tuning = read_tuning(agent_cfg.get("model_config_json"))
+    effort: str | object | None = REASONING_INHERIT
+    if tuning.reasoning_effort == "off":
+        effort = None
+    elif tuning.reasoning_effort is not None:
+        effort = tuning.reasoning_effort
+    if (
+        tuning.temperature is None
+        and tuning.top_p is None
+        and tuning.max_output_tokens is None
+        and effort is REASONING_INHERIT
+    ):
+        return llm
+    # The agent may lower the model's output cap, not raise it: the
+    # context budget is computed from the model's own cap.
+    max_tokens = tuning.max_output_tokens
+    if max_tokens is not None and llm.max_output_tokens:
+        max_tokens = min(max_tokens, llm.max_output_tokens)
+    return llm.with_tuning(
+        temperature=tuning.temperature,
+        top_p=tuning.top_p,
+        max_tokens=max_tokens,
+        reasoning_effort=effort,
+    )
+
+
+_STREAM_HEADERS = {
+    "X-Accel-Buffering": "no",
+    "Cache-Control": "no-cache, no-store",
+}
+
+
+class _TurnClient:
+    """What a turn's stream asks whether its client is still there.
+
+    Asked before each model step and between the frames the turn sends.
+    A turn that keeps running does not care; any turn stops when it was
+    asked to stop (its user, the platform, a record closed elsewhere) and
+    when the server is stopping. Otherwise the request is asked, as before
+    turns had records.
+    """
+
+    def __init__(self, request: Request) -> None:
+        self._request = request
+        self.handle: chat_turns.TurnHandle | None = None
+
+    @property
+    def record_only(self) -> bool:
+        """Whether the turn was stopped before it started: it only stores the message."""
+        return self.handle is not None and self.handle.record_only
+
+    async def request_gone(self) -> bool:
+        """Whether the request's client went away (the request alone is asked)."""
+        return await self._request.is_disconnected()
+
+    async def is_disconnected(self) -> bool:
+        handle = self.handle
+        if handle is not None:
+            if handle.stop_requested or chat_turns.process_stopping():
+                return True
+            if handle.keep_running:
+                return False
+        return await self._request.is_disconnected()
+
+
+@dataclasses.dataclass(frozen=True)
+class _TurnEnd:
+    """The last item a turn's task puts on its response's queue."""
+
+    failure: BaseException | None = None
+
+
+@dataclasses.dataclass(frozen=True)
+class _Overflow:
+    """The response read too slowly: its stream ends, the turn goes on."""
+
+
+# Frames waiting for the response that started a turn. A turn tied to its
+# client waits for the client to read (as when the response pulled the
+# stream itself); a turn that keeps running does not wait: when its client
+# falls this far behind, the response ends and the client follows the
+# turn again through ``/chat/resume``.
+_OUTBOX_FRAMES = 2000
+
+_OutboxItem = str | _TurnEnd | _Overflow
+
+
+async def _drive_turn(
+    handle: chat_turns.TurnHandle,
+    stream: AsyncGenerator[str, None],
+    outbox: asyncio.Queue[_OutboxItem],
+    turn_meter: OpenMeter,
+) -> None:
+    """Run a turn to its end, whoever is watching; close its record.
+
+    The frames go to the response that started the turn for as long as it
+    reads them. Cancelled (its client went away from a turn that does not
+    keep running, its user stopped it, the server is stopping), the turn's
+    own clean-up runs and its record says how it ended.
+    """
+    handle.started = True
+    failure: BaseException | None = None
+    # Stopped, or left by its client, before this task got to run.
+    gone = not handle.keep_running and handle.observer_started and not handle.watched
+    try:
+        if handle.record_only or (not handle.stop_requested and not gone):
+            async for frame in stream:
+                if handle.record_only:
+                    # Nobody waits for the frames of a turn that was stopped.
+                    continue
+                if handle.watched:
+                    await _hand_over(handle, outbox, frame)
+                elif not handle.keep_running:
+                    # Its client went away. The cancel that says so can be
+                    # lost (``asyncio.wait_for`` drops one that races its
+                    # own result), so the turn is also ended here, at its
+                    # next frame: closing the stream runs its clean-up.
+                    break
+    except asyncio.CancelledError:
+        # Asked to stop: the stream has run its clean-up. What follows (the
+        # record, the meter) must still be written.
+        task = asyncio.current_task()
+        if task is not None:
+            task.uncancel()
+    except Exception as exc:
+        failure = exc
+        logger.warning("Turn %s failed", handle.turn_id, exc_info=not handle.watched)
+    finally:
+        handle.finishing = True
+        try:
+            await stream.aclose()
+        except Exception:
+            logger.debug("Closing the stream of turn %s failed", handle.turn_id, exc_info=True)
+        try:
+            # A stream that never started has not closed its meter.
+            await turn_meter.close()
+        finally:
+            await asyncio.shield(chat_turns.close_turn(handle))
+            if handle.watched:
+                # The last item: nothing follows it to wait for a read.
+                try:
+                    outbox.put_nowait(_TurnEnd(failure))
+                except asyncio.QueueFull:
+                    await _hand_over(handle, outbox, _TurnEnd(failure))
+
+
+async def _hand_over(
+    handle: chat_turns.TurnHandle, outbox: asyncio.Queue[_OutboxItem], item: _OutboxItem
+) -> None:
+    """Put *item* on the queue of the response that started the turn.
+
+    A turn tied to its client goes on only once the client asked for the
+    next frame, as when the response pulled the stream itself: a client
+    that leaves stops the turn where it is, not some steps further on.
+    """
+    if not handle.keep_running:
+        handle.taken.clear()
+        await outbox.put(item)
+        handle.waiting_since = time.monotonic()
+        try:
+            await _wait_for_read(handle)
+        finally:
+            handle.waiting_since = None
+        return
+    if _is_progress_frame(item) and not _progress_has_room(outbox):
+        # Progress is dropped first: a slow reader keeps the frames that
+        # say a call started and ended.
+        return
+    try:
+        outbox.put_nowait(item)
+    except asyncio.QueueFull:
+        logger.info("The client of turn %s reads too slowly; ending its stream", handle.turn_id)
+        handle.watched = False
+        while not outbox.empty():
+            outbox.get_nowait()
+        outbox.put_nowait(_Overflow())
+
+
+async def _wait_for_read(handle: chat_turns.TurnHandle) -> None:
+    """Until the client of a turn tied to it read the frame handed over, or left."""
+    while handle.watched and not handle.record_only and not handle.taken.is_set():
+        waiter = asyncio.ensure_future(handle.taken.wait())
+        try:
+            await asyncio.wait({waiter}, timeout=1.0)
+        finally:
+            waiter.cancel()
+        # A response abandoned while it waited to send (Auto mode's stream
+        # wrapping this one) is not closed until it is garbage collected:
+        # the request says whether its client is gone.
+        if (
+            not handle.taken.is_set()
+            and handle.client_gone is not None
+            and await handle.client_gone()
+        ):
+            handle.watched = False
+
+
+async def _watch_turn(
+    handle: chat_turns.TurnHandle,
+    outbox: asyncio.Queue[_OutboxItem],
+    start: Callable[[], None] | None = None,
+) -> AsyncGenerator[str, None]:
+    """The response of the request that started a turn: the turn's frames as they come.
+
+    When the client goes away from a turn that does not keep running, the
+    turn is cancelled and given ``_TURN_STOP_GRACE`` to wind down; one that
+    keeps running is left to finish on its own.
+    """
+    handle.observer_started = True
+    if start is not None:
+        start()
+    try:
+        if handle.task is None:
+            # Closed before its response began to be read: nothing to show.
+            return
+        while True:
+            item = await outbox.get()
+            if isinstance(item, _Overflow):
+                return
+            if isinstance(item, _TurnEnd):
+                if item.failure is not None:
+                    raise item.failure
+                return
+            yield item
+            # The client asked for the next frame.
+            handle.taken.set()
+    finally:
+        handle.watched = False
+        # Whatever waits for a read waits no longer.
+        handle.taken.set()
+        if not handle.keep_running and handle.cancel_task():
+            logger.info("Stream ended before turn %s finished — cancelling it", handle.turn_id)
+            task = handle.task
+            if task is not None:
+                try:
+                    await asyncio.wait({task}, timeout=_TURN_STOP_GRACE)
+                except asyncio.CancelledError:
+                    # This response's own task is being cancelled: the turn
+                    # winds down on its own.
+                    pass
+
+
+# The entries a turn's record names (the portal's own leave it empty).
+_RECORDED_ENTRIES = frozenset({"api", "mcp"})
+
+
+def _record_entry(turn_meter: OpenMeter) -> str | None:
+    """Where the turn was asked for, for its run record, when not the portal's chat."""
+    scope = turn_meter.scope
+    entry = scope.entry if scope is not None else None
+    return entry if entry in _RECORDED_ENTRIES else None
+
+
+async def _turn_response(
+    generate: Callable[[list[dict[str, Any]]], AsyncGenerator[str, None]],
+    client: _TurnClient,
+    *,
+    conversation_id: str | None,
+    user_id: str,
+    mode: str,
+    agent_cfg: dict[str, Any] | None,
+    turn_meter: OpenMeter,
+    keep_running: bool,
+    stores_message: bool = False,
+) -> StreamingResponse:
+    """The response of a ReAct or DAG turn, with the turn admitted and recorded.
+
+    A turn without a conversation has no record and streams from the
+    response itself, as before. One with a conversation gets its run
+    record (refused when the conversation already has a running turn) and
+    runs in a task of its own; the response watches it. *stores_message*:
+    the stream stores the user's message, and says so on the handle.
+    """
+    handle: chat_turns.TurnHandle | None = None
+    # The place held since ``_admit_turn`` becomes the turn's own count.
+    _give_up_place()
+    if conversation_id:
+        handle = await chat_turns.open_turn(
+            conversation_id=conversation_id,
+            user_id=user_id,
+            mode=mode,
+            keep_running=keep_running,
+            turn_id=str(uuid.uuid4()),
+            agent_id=(agent_cfg or {}).get("agent_id"),
+            entry=_record_entry(turn_meter),
+            message_pending=stores_message,
+        )
+    if (preparing := _preparing.get()) is not None:
+        preparing.handle = handle
+    # No wait since the record exists: a stop finds the turn one way or the other.
+    stopped_by = _done_preparing()
+    if handle is None:
+        # No record: counted in this process against the same limit.
+        release = await chat_turns.claim_unrecorded_turn(user_id)
+        response = StreamingResponse(
+            _released_after(
+                _metered_body(
+                    _logged_turn(generate, conversation_id, mode, agent_cfg), turn_meter
+                ),
+                release,
+            ),
+            media_type="text/event-stream",
+            headers=_STREAM_HEADERS,
+        )
+        # A response that is never read (its client went away before the
+        # first byte) never runs its stream: the claim goes back with it.
+        weakref.finalize(response, release)
+        return response
+    client.handle = handle
+    _name_turn_on_meter(turn_meter, handle.turn_id)
+    if not keep_running:
+        handle.client_gone = client.request_gone
+    outbox: asyncio.Queue[_OutboxItem] = asyncio.Queue(maxsize=_OUTBOX_FRAMES)
+    stream = _metered_body(
+        _logged_turn(generate, conversation_id, mode, agent_cfg, handle=handle), turn_meter
+    )
+
+    def start() -> None:
+        # Not once the turn was stopped or closed before its response was read.
+        if handle.task is None and not handle.finished.is_set():
+            handle.task = spawn_background(
+                _drive_turn(handle, stream, outbox, turn_meter),
+                name=f"chat-turn-{handle.turn_id}",
+            )
+
+    handle.start = start
+    if stopped_by is None and handle.stop_requested:
+        # Stopped by its id, or between its record and here.
+        start()
+    if stopped_by is not None:
+        # Its client may have left already: the message is stored all the same.
+        handle.record_only = True
+        handle.request_stop(actor=stopped_by)
+        start()
+
+    # A turn that keeps running starts now, whoever reads it. One tied to
+    # its client starts when its response begins to be read, as when the
+    # response ran the turn itself: a client gone before that costs nothing.
+    if keep_running:
+        start()
+    return StreamingResponse(
+        _watch_turn(handle, outbox, None if keep_running else start),
+        media_type="text/event-stream",
+        headers={**_STREAM_HEADERS, "X-Turn-Id": handle.turn_id},
+    )
+
+
 async def _resolve_llm(
     agent_cfg: dict[str, Any] | None,
     db: AsyncSession,
 ) -> BaseLLM:
-    """Build an LLM with priority: agent config id > inline config > system default > ENV."""
+    """Build an LLM with priority: agent config id > inline config > system default > ENV.
+
+    The agent's model parameters are applied to whichever is chosen.
+    """
+    return _apply_agent_tuning(await _resolve_untuned_llm(agent_cfg, db), agent_cfg)
+
+
+async def _resolve_untuned_llm(
+    agent_cfg: dict[str, Any] | None,
+    db: AsyncSession,
+) -> BaseLLM:
+    """The model an agent runs on, before its parameters are applied."""
     if agent_cfg:
         cfg = agent_cfg.get("model_config_json") or {}
         model_config_id = cfg.get("model_config_id") if isinstance(cfg, dict) else None
@@ -1399,6 +2233,37 @@ async def _resolve_fast_llm(
         return registry.get_by_role("fast")
     except KeyError:
         return registry.get_default()
+
+
+def _step_models(
+    platform: ModelRegistry,
+    agent_cfg: dict[str, Any] | None,
+    llm: BaseLLM,
+    fast_llm: BaseLLM,
+) -> ModelRegistry:
+    """The models a plan's steps choose from.
+
+    The platform's, unless the agent names its own: then a step runs on the
+    agent's fast model when it has one (what the form says it is for),
+    otherwise on its main model; a step planned as ``fast`` or ``reasoning``
+    gets the agent's fast or main model, where it names one.
+    """
+    cfg = (agent_cfg or {}).get("model_config_json") or {}
+    if not isinstance(cfg, dict):
+        return platform
+    own_fast = bool(cfg.get("fast_model_config_id"))
+    own_main = any(cfg.get(key) for key in ("model_config_id", "model_name", "model"))
+    if not own_fast and not own_main:
+        return platform
+    models = ModelRegistry()
+    reasoning = llm
+    if not own_main:
+        with contextlib.suppress(KeyError):
+            reasoning = platform.get_by_role("reasoning")
+    models.register("agent-main", llm, [] if own_fast else ["general"])
+    models.register("agent-reasoning", reasoning, ["reasoning"])
+    models.register("agent-fast", fast_llm, ["general", "fast"] if own_fast else ["fast"])
+    return models
 
 
 async def _resolve_model_supports_vision(
@@ -1506,8 +2371,8 @@ async def _resolve_vision_llm(
     it will still be picked up via the primary-LLM path, but this
     resolver does not actively rank it above fast/general.
     """
-    from fim_one.web.deps import _build_llm_from_group_model
     from fim_one.db.models.model_provider import ModelGroup
+    from fim_one.web.deps import _build_llm_from_group_model
 
     # Step 1 — Primary LLM if it advertises vision support.
     if await _resolve_model_supports_vision(agent_cfg, db):
@@ -1719,6 +2584,8 @@ async def _resolve_tools(
     _tool_ctx = ctx or _use_context(
         user_id, agent_cfg, conversation_id=conversation_id, entry=entry
     )
+    # An embedded session's host system narrows every lookup below.
+    _grant = _tool_ctx.principal.host_grant
     sandbox_config = agent_cfg.get("sandbox_config") if agent_cfg else None
     sandbox_root: Path | None
     uploads_root: Path | None = None
@@ -1817,6 +2684,7 @@ async def _resolve_tools(
                     user_id=user_id,
                     kb_ids=kb_ids,
                     kb_owner_map=kb_owner_map,
+                    top_k=read_kb_top_k((agent_cfg or {}).get("grounding_config")),
                 )
             )
         else:
@@ -1830,6 +2698,7 @@ async def _resolve_tools(
                     user_id=user_id,
                     kb_owner_map=kb_owner_map,
                     confidence_threshold=confidence_threshold,
+                    top_k=read_kb_top_k(grounding_config),
                 )
             )
     elif user_id:
@@ -1844,7 +2713,9 @@ async def _resolve_tools(
             async with _own_kb_cs() as _own_kb_db:
                 return await kb_binding(
                     _own_kb_db,
-                    _use_context(user_id, None, conversation_id=conversation_id),
+                    _use_context(
+                        user_id, None, conversation_id=conversation_id, host_grant=_grant
+                    ),
                     named_kb_ids,
                 )
 
@@ -1886,7 +2757,7 @@ async def _resolve_tools(
                 if _conn_user_id:
                     _conn_decision = await authorize_use(
                         session,
-                        _use_context(user_id, agent_cfg, conversation_id=conversation_id),
+                        _use_context(user_id, agent_cfg, conversation_id=conversation_id, host_grant=_grant),
                         ResourceKind.CONNECTOR,
                         connector_ids,
                         options=_conn_options,
@@ -1940,7 +2811,9 @@ async def _resolve_tools(
             async with create_session() as _ad_session:
                 _ad_connectors = await list_usable(
                     _ad_session,
-                    _use_context(user_id, None, conversation_id=conversation_id),
+                    _use_context(
+                        user_id, None, conversation_id=conversation_id, host_grant=_grant
+                    ),
                     ResourceKind.CONNECTOR,
                     options=(
                         selectinload(ConnectorModel.actions),
@@ -1971,9 +2844,13 @@ async def _resolve_tools(
     if user_id:
         from fim_one.db import create_session as _feat_cs
         from fim_one.web.services.feature_flags import (
-            is_feature_enabled as _is_feat,
             SETTING_FEATURE_SKILLS as _SK,
+        )
+        from fim_one.web.services.feature_flags import (
             SETTING_FEATURE_WORKFLOWS as _WF,
+        )
+        from fim_one.web.services.feature_flags import (
+            is_feature_enabled as _is_feat,
         )
 
         async with _feat_cs() as _feat_db:
@@ -1982,7 +2859,9 @@ async def _resolve_tools(
 
         if _skills_on:
             _all_skill_ids = await _resolve_user_skill_ids(user_id)
-            if _all_skill_ids and get_skill_tool_mode(agent_cfg) != "inline":
+            # Registered in inline mode too: inline content is capped, and
+            # read_skill serves the rest and the attached files.
+            if _all_skill_ids:
                 from fim_one.core.tool.builtin.read_skill import ReadSkillTool
 
                 tools.register(
@@ -2161,7 +3040,7 @@ async def _resolve_tools(
                     if _mcp_owner_id:
                         _mcp_decision = await authorize_use(
                             _mcp_db,
-                            _use_context(user_id, agent_cfg, conversation_id=conversation_id),
+                            _use_context(user_id, agent_cfg, conversation_id=conversation_id, host_grant=_grant),
                             ResourceKind.MCP_SERVER,
                             _agent_mcp_ids,
                         )
@@ -2170,7 +3049,9 @@ async def _resolve_tools(
                     # No-agent mode: load all visible active MCP servers
                     _user_servers = await list_usable(
                         _mcp_db,
-                        _use_context(user_id, None, conversation_id=conversation_id),
+                        _use_context(
+                        user_id, None, conversation_id=conversation_id, host_grant=_grant
+                    ),
                         ResourceKind.MCP_SERVER,
                     )
 
@@ -2194,7 +3075,9 @@ async def _resolve_tools(
             async with _cs_agents() as _cat_db:
                 _visible_agents = await list_usable(
                     _cat_db,
-                    _use_context(user_id, None, conversation_id=conversation_id),
+                    _use_context(
+                        user_id, None, conversation_id=conversation_id, host_grant=_grant
+                    ),
                     ResourceKind.AGENT,
                     where=(AgentModel.is_builder == False,),  # noqa: E712
                 )
@@ -2309,66 +3192,66 @@ def _kb_system_hint(agent_cfg: dict[str, Any]) -> str:
     return hint
 
 
-async def _resolve_skill_stubs(skill_ids: list[str]) -> str:
-    """Return a compact stub block for all bound skills."""
+async def _resolve_skill_stubs(skill_ids: list[str], user_id: str) -> str:
+    """Return a compact stub block for the skills *user_id* gets."""
+    from fim_one.core.agent.context import SkillCatalog
+    from fim_one.core.skills.runtime import skill_views
     from fim_one.db import create_session
-    from fim_one.db.models.skill import Skill
 
     try:
         async with create_session() as session:
-            result = await session.execute(
-                sa_select(Skill.name, Skill.description).where(
-                    Skill.id.in_(skill_ids),
-                    Skill.is_active == True,  # noqa: E712
-                )
-            )
-            rows = result.all()
-        if not rows:
-            return ""
-        lines = [
-            "\n\n## Available Skills",
-            "Call read_skill(name) to load full content before executing any of these:",
-        ]
-        for name, desc in rows:
-            if desc and len(desc) > _SKILL_STUB_DESC_LEN:
-                desc = desc[: _SKILL_STUB_DESC_LEN - 3] + "..."
-            stub = f"- **{name}**" + (f": {desc}" if desc else "")
-            lines.append(stub)
-        return "\n".join(lines)
+            views = await skill_views(session, skill_ids, user_id)
+        return SkillCatalog(views, desc_chars=_SKILL_STUB_DESC_LEN).render()
     except Exception:
+        logger.warning("Failed to resolve skill stubs", exc_info=True)
         return ""
 
 
 async def _resolve_skill_descriptors(
     skill_ids: list[str],
+    user_id: str,
 ) -> list[dict[str, str]]:
-    """Return ``[{"name": ..., "description": ...}]`` for planner skill discovery."""
+    """Return ``[{"name": ..., "description": ...}]`` for planner skill discovery.
+
+    Capped like the skill catalog: at most ``CATALOG_MAX_SKILLS`` skills and
+    ``CATALOG_TOTAL_CHARS`` characters, descriptions cut to ``CATALOG_DESC_CHARS``.
+    """
+    from fim_one.core.agent.context.skills import (
+        CATALOG_DESC_CHARS,
+        CATALOG_MAX_SKILLS,
+        CATALOG_TOTAL_CHARS,
+    )
+    from fim_one.core.skills.runtime import skill_views
     from fim_one.db import create_session
-    from fim_one.db.models.skill import Skill
 
     try:
         async with create_session() as session:
-            result = await session.execute(
-                sa_select(Skill.name, Skill.description).where(
-                    Skill.id.in_(skill_ids),
-                    Skill.is_active == True,  # noqa: E712
-                )
-            )
-            return [{"name": name, "description": desc or ""} for name, desc in result.all()]
+            views = await skill_views(session, skill_ids, user_id)
+        out: list[dict[str, str]] = []
+        used = 0
+        for v in views[:CATALOG_MAX_SKILLS]:
+            item = {"name": v.name[:200], "description": (v.description or "")[:CATALOG_DESC_CHARS]}
+            used += len(item["name"]) + len(item["description"]) + 8
+            if used > CATALOG_TOTAL_CHARS:
+                break
+            out.append(item)
+        return out
     except Exception:
         logger.warning("Failed to resolve skill descriptors", exc_info=True)
         return []
 
 
 async def _resolve_user_skill_ids(user_id: str) -> list[str]:
-    """Fetch all active, visible skill IDs for a user (own + org + subscribed).
+    """Fetch the skill IDs a user may use (own + org + subscribed, every switch on).
 
     Returns ``[]`` while the Skills module is shelved, so no caller can
     advertise skills (prompt stubs or inline content) that the disabled
-    module's ``read_skill`` tool is not there to serve.
+    module's ``read_skill`` tool is not there to serve. The platform,
+    organization and personal switches are decided in
+    :mod:`fim_one.core.skills.runtime`.
     """
+    from fim_one.core.skills.runtime import usable_skill_ids
     from fim_one.db import create_session
-    from fim_one.db.models.skill import Skill
     from fim_one.web.services.feature_flags import (
         SETTING_FEATURE_SKILLS,
         is_feature_enabled,
@@ -2378,10 +3261,7 @@ async def _resolve_user_skill_ids(user_id: str) -> list[str]:
         async with create_session() as session:
             if not await is_feature_enabled(session, SETTING_FEATURE_SKILLS):
                 return []
-            rows = await list_usable(
-                session, _use_context(user_id, None), ResourceKind.SKILL, columns=(Skill.id,)
-            )
-            return [row[0] for row in rows]
+            return await usable_skill_ids(session, _use_context(user_id, None))
     except Exception:
         logger.warning("Failed to resolve user skill IDs", exc_info=True)
         return []
@@ -2499,39 +3379,18 @@ def get_skill_tool_mode(agent_cfg: dict[str, Any] | None = None) -> str:
     return "progressive"
 
 
-async def _resolve_skill_inline(skill_ids: list[str]) -> str:
-    """Return full skill content for inline injection into system prompt."""
+async def _resolve_skill_inline(skill_ids: list[str], user_id: str) -> str:
+    """Return the skills' content for inline injection into the system prompt (capped)."""
+    from fim_one.core.agent.context import SkillInline
+    from fim_one.core.skills.runtime import skill_views
     from fim_one.db import create_session
-    from fim_one.db.models.skill import Skill
 
     try:
         async with create_session() as session:
-            result = await session.execute(
-                sa_select(Skill).where(
-                    Skill.id.in_(skill_ids),
-                    Skill.is_active == True,  # noqa: E712
-                )
-            )
-            skills = result.scalars().all()
-        if not skills:
-            return ""
-        parts = ["\n\n## Skills (inline)"]
-        for skill in skills:
-            parts.append(f"\n### {skill.name}")
-            if skill.description:
-                parts.append(skill.description)
-            parts.append(skill.content or "")
-            if skill.script and skill.script_type:
-                parts.append(f"\n```{skill.script_type}\n{skill.script}\n```")
-            if skill.resource_refs:
-                parts.append("\nResource References:")
-                for ref in skill.resource_refs:
-                    alias = ref.get("alias", "")
-                    rtype = ref.get("type", "unknown")
-                    rname = ref.get("name", "")
-                    parts.append(f'- {alias}: {rtype} "{rname}"')
-        return "\n".join(parts)
+            views = await skill_views(session, skill_ids, user_id)
+        return SkillInline(views).render()
     except Exception:
+        logger.warning("Failed to resolve inline skills", exc_info=True)
         return ""
 
 
@@ -2698,17 +3557,53 @@ async def issue_sse_ticket(
     """Generate a short-lived JWT ticket for SSE authentication.
 
     The ticket is valid for 60 seconds and can be passed as the ``token``
-    field in the JSON body of ``POST /api/react`` or ``POST /api/dag``.
+    field in the JSON body of ``POST /api/react``, ``POST /api/dag`` or
+    ``POST /api/auto``; nothing else accepts it. Asked for with an API key,
+    it acts as that key and stops working when the key does.
     """
-    from fim_one.web.auth import create_sse_ticket
+    from fim_one.web.derived_credentials import create_stream_ticket, minting_credential
 
-    generation = int(current_user.session_generation or 0)
-    return {"ticket": create_sse_ticket(str(current_user.id), session_generation=generation)}
+    _, api_key_id = minting_credential()
+    return {
+        "ticket": create_stream_ticket(
+            str(current_user.id),
+            api_key_id=api_key_id,
+            session_generation=int(current_user.session_generation or 0),
+        )
+    }
 
 
 # ---------------------------------------------------------------------------
 # Inject endpoint — mid-stream message injection
 # ---------------------------------------------------------------------------
+
+
+class PageContextIn(BaseModel):
+    """What a host page shows, sent with a message (ReAct only).
+
+    Plain fields and one text, nothing else: the server reads none of it,
+    and :class:`~fim_one.core.agent.context.HostPageContext` caps what the
+    model is shown. The bounds here only stop an oversized request.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    fields: dict[str, str | int | float | bool] | None = Field(default=None, max_length=200)
+    text: str | None = Field(default=None, max_length=20000)
+
+    @field_validator("fields")
+    @classmethod
+    def _bounded_fields(
+        cls, value: dict[str, str | int | float | bool] | None
+    ) -> dict[str, str | int | float | bool] | None:
+        for key, item in (value or {}).items():
+            if len(key) > 200:
+                raise ValueError("a page field name is longer than 200 characters")
+            if isinstance(item, str) and len(item) > 5000:
+                raise ValueError("a page field value is longer than 5000 characters")
+            if isinstance(item, int) and not isinstance(item, bool) and abs(item) >= 10**18:
+                raise ValueError("a page field number is too large")
+        return value
 
 
 class ChatStreamRequest(BaseModel):
@@ -2721,6 +3616,16 @@ class ChatStreamRequest(BaseModel):
     image_ids: str | None = None
     user_metadata: str | None = None
     doc_mode: str | None = None  # "vision" | "text" | None (auto)
+    page_context: PageContextIn | None = None
+    # The turn goes on when the client disconnects (stopped only through
+    # ``/chat/stop``). Off: a disconnect cancels the turn.
+    keep_running: bool = False
+
+    @model_validator(mode="after")
+    def _keep_running_needs_a_conversation(self) -> ChatStreamRequest:
+        if self.keep_running and not self.conversation_id:
+            raise ValueError("keep_running needs a conversation_id: the turn's results are kept there")
+        return self
 
 
 class InjectMessageRequest(BaseModel):
@@ -2763,6 +3668,11 @@ async def inject_message(
             detail_args={"words": ", ".join(matched)},
         )
 
+    # A turn that was asked to stop reads no further message.
+    here = chat_turns.local_turns_of([body.conversation_id])
+    if here and all(turn.stop_requested for turn in here):
+        raise AppError("no_active_execution", status_code=404)
+
     msg_id = uuid.uuid4().hex[:12]
     broker = get_broker()
     delivered = await broker.inject(
@@ -2776,7 +3686,9 @@ async def inject_message(
     try:
         from fim_one.db.models import Message as MessageModel
 
+        inject_row_id = str(uuid.uuid4())
         msg = MessageModel(
+            id=inject_row_id,
             conversation_id=body.conversation_id,
             role="user",
             content=body.content,
@@ -2784,6 +3696,19 @@ async def inject_message(
         )
         db.add(msg)
         await db.commit()
+        await record_event(
+            body.conversation_id,
+            MESSAGE_USER,
+            {
+                # The row's metadata is empty; the id the broker and
+                # ``inject.absorbed`` / ``inject.recalled`` know the
+                # message by sits beside it.
+                **message_payload(
+                    message_id=inject_row_id, content=body.content, message_type="inject"
+                ),
+                "inject_id": msg_id,
+            },
+        )
     except Exception:
         logger.warning(
             "Failed to persist injected message for conversation %s",
@@ -2819,7 +3744,58 @@ async def recall_inject(
         raise AppError("forbidden", status_code=403)
 
     recalled = await get_broker().recall(body.conversation_id, body.inject_id)
+    # A broker that passes the recall to another process cannot say whether
+    # the message was still waiting there; the log can.
+    if recalled and await inject_is_waiting(db, body.conversation_id, body.inject_id):
+        # The row of ``messages`` stays; the log says it never reached the agent.
+        await record_event(body.conversation_id, INJECT_RECALLED, {"inject_id": body.inject_id})
     return {"success": recalled}
+
+
+class StopTurnRequest(BaseModel):
+    """Request body for ``POST /chat/stop``."""
+
+    conversation_id: str
+    # The turn to stop. Without it, every running turn of the conversation.
+    turn_id: str | None = None
+
+
+@router.post("/chat/stop")
+async def stop_turn(
+    body: StopTurnRequest,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> dict[str, Any]:
+    """Stop a running turn of a conversation, whichever server process runs it.
+
+    ``turn_id`` names the turn; without it every running turn of the
+    conversation is stopped (two turns tied to their clients can run side
+    by side). Returns the ids of the turns this request stopped: their
+    records say ``cancelled``, their logs end with ``turn.ended``
+    ``cancelled`` and each has a ``chat.turn_cancelled`` record. A turn run
+    by another process stops at that process's next heartbeat. What a turn
+    had produced stays in the conversation's event log. 404
+    ``conversation_not_found`` for someone else's conversation, 404
+    ``no_active_execution`` when nothing was stopped (nothing was running,
+    or it ended before the stop reached it). Without ``turn_id`` a turn this
+    process is still preparing is stopped too; it has no id to return yet.
+    """
+    from fim_one.core.audit import writer as audit_writer
+    from fim_one.db.models import Conversation as _ConvModel
+
+    owner = (
+        await db.execute(sa_select(_ConvModel.user_id).where(_ConvModel.id == body.conversation_id))
+    ).scalar_one_or_none()
+    if owner is None or str(owner) != str(current_user.id):
+        raise AppError("conversation_not_found", status_code=404)
+    actor = audit_writer.actor_of(current_user)
+    user_id = str(current_user.id)
+    # The stop can wait for the turn to wind down; it holds no connection.
+    await release_session(db)
+    turn_ids = await chat_turns.stop_turn(
+        body.conversation_id, user_id, actor, turn_id=body.turn_id
+    )
+    return {"stopped": True, "turn_ids": turn_ids}
 
 
 # ---------------------------------------------------------------------------
@@ -2838,6 +3814,142 @@ class ResumeStreamRequest(BaseModel):
 
     conversation_id: str
     cursor: int = -1  # -1 replays the full event log
+    # The turn to follow. Without it, the conversation's running turn if it
+    # has one, else the most recent assistant message (as before turns had
+    # records).
+    turn_id: str | None = None
+
+
+# Following a turn this process runs: how often its new frames are looked for.
+FOLLOW_POLL_SECONDS = 0.25
+# Following a turn another process runs: how often its record is read, at
+# first and at most (the wait grows by half each time).
+REMOTE_POLL_SECONDS = 2.0
+REMOTE_POLL_MAX_SECONDS = 10.0
+# A comment line on a follow stream that has been quiet this long.
+_KEEPALIVE_SECONDS = 15.0
+
+
+def _replay_frame(evt: dict[str, Any]) -> str:
+    return _sse(str(evt.get("event", "message")), {"cursor": evt.get("cursor"), "data": evt.get("data")})
+
+
+async def _stored_turn_events(conversation_id: str, turn_id: str) -> list[dict[str, Any]]:
+    """The stream events stored with the assistant message of *turn_id* (none: ``[]``)."""
+    from fim_one.db import create_session
+    from fim_one.db.models import ConversationEvent
+    from fim_one.db.models import Message as MessageModel
+
+    async with create_session() as db:
+        payload = (
+            await db.execute(
+                sa_select(ConversationEvent.payload)
+                .where(
+                    ConversationEvent.conversation_id == conversation_id,
+                    ConversationEvent.turn_id == turn_id,
+                    ConversationEvent.type == "message.assistant",
+                )
+                .order_by(ConversationEvent.seq.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        message_id = payload.get("message_id") if isinstance(payload, dict) else None
+        if not message_id:
+            return []
+        message = (
+            await db.execute(
+                sa_select(MessageModel).where(
+                    MessageModel.id == message_id,
+                    MessageModel.conversation_id == conversation_id,
+                )
+            )
+        ).scalar_one_or_none()
+    meta = message.metadata_ if message is not None and isinstance(message.metadata_, dict) else {}
+    stored = meta.get("sse_events") if meta else None
+    return [evt for evt in stored if isinstance(evt, dict)] if isinstance(stored, list) else []
+
+
+async def _follow_turn(
+    record: chat_turns.TurnRecord, cursor: int, user_id: str
+) -> AsyncGenerator[str, None]:
+    """A turn's frames after *cursor*: what it has produced, then what it produces.
+
+    A turn this process runs is read from its frames in memory as they are
+    added. A turn another process runs is waited for (its record is read
+    every few seconds) and its frames are sent when it has ended, from its
+    stored assistant message. ``resume_caught_up`` separates what was there
+    when the follow began from what came after it; ``end`` closes a turn
+    that finished or failed; ``resume_done`` closes the stream.
+    """
+    turn_id = record.turn_id
+    replayed = 0
+    last = cursor
+    caught_up = False
+    quiet_since = time.monotonic()
+
+    def caught_up_frame(live: bool) -> str:
+        return _sse("resume_caught_up", {"turn_id": turn_id, "replayed": replayed, "live": live})
+
+    handle = chat_turns.local_turn(turn_id)
+    status = record.status
+    if handle is not None:
+        index = 0
+        # Held here: the handle lets go of the turn's frames when it ends.
+        events: list[dict[str, Any]] = []
+        while True:
+            frames: list[str] = []
+            if not events and handle.events is not None:
+                events = handle.events
+            while index < len(events):
+                evt = events[index]
+                index += 1
+                position = evt.get("cursor")
+                if isinstance(position, int) and position > cursor:
+                    frames.append(_replay_frame(evt))
+                    last = position
+            replayed += len(frames)
+            for frame in frames:
+                yield frame
+            if frames:
+                quiet_since = time.monotonic()
+            if not caught_up:
+                caught_up = True
+                yield caught_up_frame(True)
+            if handle.finished.is_set() and index >= len(events):
+                break
+            if time.monotonic() - quiet_since >= _KEEPALIVE_SECONDS:
+                quiet_since = time.monotonic()
+                yield ": keepalive\n\n"
+            waiter = asyncio.ensure_future(handle.finished.wait())
+            try:
+                await asyncio.wait({waiter}, timeout=FOLLOW_POLL_SECONDS)
+            finally:
+                waiter.cancel()
+        status = handle.status
+    else:
+        delay = REMOTE_POLL_SECONDS
+        current: chat_turns.TurnRecord | None = record
+        while current is not None and current.status == chat_turns.STATUS_RUNNING:
+            await asyncio.sleep(delay)
+            delay = min(delay * 1.5, REMOTE_POLL_MAX_SECONDS)
+            if time.monotonic() - quiet_since >= _KEEPALIVE_SECONDS:
+                quiet_since = time.monotonic()
+                yield ": keepalive\n\n"
+            current = await chat_turns.turn_record(turn_id, record.conversation_id, user_id)
+        status = current.status if current is not None else chat_turns.STATUS_INTERRUPTED
+        for evt in await _stored_turn_events(record.conversation_id, turn_id):
+            position = evt.get("cursor")
+            if isinstance(position, int) and position > cursor:
+                replayed += 1
+                last = position
+                yield _replay_frame(evt)
+        yield caught_up_frame(False)
+    if status in (chat_turns.STATUS_COMPLETED, chat_turns.STATUS_FAILED):
+        yield _sse("end", {})
+    yield _sse(
+        "resume_done",
+        {"replayed": replayed, "last_cursor": last, "turn_id": turn_id, "status": status},
+    )
 
 
 @router.post("/chat/resume")
@@ -2873,6 +3985,31 @@ async def resume_stream(
     ).scalar_one_or_none()
     if _owner is None or str(_owner) != str(current_user.id):
         raise AppError("conversation_not_found", status_code=404)
+    user_id = str(current_user.id)
+    # The turn's record is read on a session of its own: this request's
+    # gives its connection back first. A request that held one while it
+    # waited for a second would, with a pool's worth arriving together,
+    # wait for connections only those same requests could return.
+    await release_session(db)
+
+    # -- A turn with a run record: followed while it runs -----------------
+    record: chat_turns.TurnRecord | None
+    if body.turn_id:
+        record = await chat_turns.turn_record(
+            body.turn_id, body.conversation_id, user_id
+        )
+        if record is None:
+            raise AppError("turn_not_found", status_code=404)
+    else:
+        record = await chat_turns.active_turn(body.conversation_id, user_id)
+    if record is not None:
+        # Following lasts as long as the turn does; the request's session
+        # was released above and holds no connection meanwhile.
+        return StreamingResponse(
+            _follow_turn(record, body.cursor, user_id),
+            media_type="text/event-stream",
+            headers=_STREAM_HEADERS,
+        )
 
     # -- Load the most recent assistant message with persisted events ------
     stmt = (
@@ -2904,6 +4041,8 @@ async def resume_stream(
         cursor_val = raw_cursor if isinstance(raw_cursor, int) else idx
         if cursor_val > body.cursor:
             filtered.append({**evt, "cursor": cursor_val})
+    # Everything to replay is in memory: the stream holds no connection.
+    await release_session(db)
 
     async def _replay() -> AsyncGenerator[str, None]:
         for evt in filtered:
@@ -2966,6 +4105,8 @@ async def _react_turn(
     try:
         return await _react_turn_metered(request, body, admitted, turn_meter)
     except BaseException:
+        _give_up_place()
+        _done_preparing()
         await turn_meter.close()
         raise
 
@@ -2979,22 +4120,14 @@ async def _react_turn_metered(
     q = body.q
     conversation_id = body.conversation_id
     agent_id = body.agent_id
-    token = body.token
+    # The token in the body (an SSE ticket, an API key) or, for a caller
+    # that sends it as a header (the embedded chat), the bearer token.
+    token = body.token or _bearer_token(request)
     image_ids = body.image_ids
     user_metadata_str = body.user_metadata
     doc_mode = body.doc_mode
 
-    # Sensitive word check — block before starting the agent
     from fim_one.db import create_session as _create_sw_session
-
-    async with _create_sw_session() as _sw_db:
-        matched = await _check_sensitive_words(q, _sw_db)
-    if matched:
-        raise AppError(
-            "sensitive_word_blocked",
-            status_code=400,
-            detail_args={"words": ", ".join(matched)},
-        )
 
     # -- Pre-stream resolution (before StreamingResponse) -------------------
     principal: Principal | None
@@ -3009,10 +4142,56 @@ async def _react_turn_metered(
             user_system_instructions,
             preferred_language,
             user_timezone,
-        ) = await _resolve_user(token)
+        ) = await _resolve_user(token, allow_embed=True, allow_ticket=True)
     if principal is None:
         raise AppError("authentication_required", status_code=401)
+    # Sensitive word check: block before starting the agent, and only once
+    # the caller is known. Asked before, the answer would tell anyone
+    # whether a word is on the administrator's list.
+    await _refuse_sensitive_words(q)
     current_user_id: str = principal.user_id
+    if principal.auth is AuthMethod.ORG_TOKEN and body.keep_running:
+        # A turn that outlives its request would outlive the token's slot
+        # among its requests at once (``web/org_tokens.py``).
+        raise AppError(
+            "org_token_keep_running_unsupported",
+            status_code=422,
+            detail="An organization token's turn ends with its request; keep_running is not available",
+        )
+    if body.keep_running and principal.auth not in (AuthMethod.SESSION, AuthMethod.API_KEY):
+        # Only an account's own credentials start a turn that goes on
+        # without its connection. An embedded session's turn ends when the
+        # host page leaves: it would otherwise run on after the embed key
+        # is switched off, with nobody able to stop it.
+        raise AppError(
+            "embed_keep_running_unsupported",
+            status_code=422,
+            detail="An embedded chat's turn ends with its connection; keep_running is not available",
+        )
+    if principal.host_grant is not None:
+        await _check_embedded_turn(principal, conversation_id, agent_id)
+
+    # What the host page showed, for the model: capped and labelled here,
+    # appended to this turn's message, stored with it for later turns.
+    _page_fragment: str | None = None
+    if body.page_context is not None:
+        if principal.host_grant is None:
+            # Page content comes from a host page: the embedded chat only.
+            raise AppError("page_context_embed_only", status_code=422)
+        _page_ctx = HostPageContext.from_payload(
+            body.page_context.fields, body.page_context.text
+        )
+        _page_fragment = _page_ctx.render() if _page_ctx is not None else None
+        if _page_fragment:
+            # The same word list as the message itself.
+            async with _create_sw_session() as _pc_sw_db:
+                _page_matched = await _check_sensitive_words(_page_fragment, _pc_sw_db)
+            if _page_matched:
+                raise AppError(
+                    "sensitive_word_blocked",
+                    status_code=400,
+                    detail_args={"words": ", ".join(_page_matched)},
+                )
 
     # Bind the user id to the rate-limiter contextvar so per-user token
     # buckets can partition state without threading user_id through every
@@ -3030,6 +4209,9 @@ async def _react_turn_metered(
         agent_cfg, quota_at_start = admitted.agent_cfg, admitted.quota
     else:
         agent_cfg, quota_at_start = await _admit_turn(principal, conversation_id, agent_id)
+    # The turn may consume what was left of the quota when it was admitted:
+    # its agents stop starting model calls once that is used up.
+    turn_meter.limit(quota_at_start.remaining)
     # The context this turn's resources are used and recorded under.
     turn_ctx = agent_runtime.call_context(
         principal, agent_cfg, conversation_id=conversation_id
@@ -3042,10 +4224,11 @@ async def _react_turn_metered(
 
     try:
         async with _create_session() as _llm_db:
-            # One after the other: they share the session, which takes one
-            # operation at a time, and one that fails must not leave the
-            # others running on a session that is being closed.
-            llm, fast_llm = await agent_runtime.resolve_models(agent_cfg, _llm_db)
+            # One after another: an AsyncSession runs one statement at a
+            # time, and concurrent use of it fails or leaks its connection.
+            llm, fast_llm = await agent_runtime.resolve_models(
+                agent_cfg, _llm_db, acting_user_id=principal.user_id
+            )
             _context_budget = await get_effective_context_budget(_llm_db)
             model_supports_vision = await _resolve_model_supports_vision(agent_cfg, _llm_db)
             # Budget against the models this turn resolved, not the system
@@ -3082,19 +4265,21 @@ async def _react_turn_metered(
     # sees it: mid-plan questions don't fit a precomputed DAG.  Needs a
     # session factory independent of the request session because it polls
     # the confirmation_requests table while the response is streaming.
+    # The embedded chat has no question cards to answer it with.
     try:
         from fim_one.core.tool.builtin.ask_user_question import AskUserQuestionTool
         from fim_one.db import create_session as _auq_create_session
 
-        tools.register(
-            AskUserQuestionTool(
-                session_factory=_auq_create_session,
-                user_id=str(current_user_id),
-                agent_id=(agent_cfg or {}).get("agent_id"),
-                org_id=(agent_cfg or {}).get("org_id"),
-                conversation_id=conversation_id,
+        if principal.host_grant is None:
+            tools.register(
+                AskUserQuestionTool(
+                    session_factory=_auq_create_session,
+                    user_id=str(current_user_id),
+                    agent_id=(agent_cfg or {}).get("agent_id"),
+                    org_id=(agent_cfg or {}).get("org_id"),
+                    conversation_id=conversation_id,
+                )
             )
-        )
     except Exception:
         logger.warning(
             "Failed to register AskUserQuestionTool — agent cannot ask "
@@ -3131,9 +4316,9 @@ async def _react_turn_metered(
     if _react_skill_ids:
         _skill_mode = get_skill_tool_mode(agent_cfg)
         if _skill_mode == "inline":
-            _skill_block = await _resolve_skill_inline(_react_skill_ids)
+            _skill_block = await _resolve_skill_inline(_react_skill_ids, current_user_id)
         else:
-            _skill_block = await _resolve_skill_stubs(_react_skill_ids)
+            _skill_block = await _resolve_skill_stubs(_react_skill_ids, current_user_id)
         if _skill_block:
             extra_instructions = (extra_instructions or "") + _skill_block
 
@@ -3234,90 +4419,143 @@ async def _react_turn_metered(
                 "read_uploaded_file to access content:\n" + "\n".join(unhandled) + "]"
             )
 
-    async def generate() -> AsyncGenerator[str, None]:
-        t0 = time.time()
-        sse_events: list[dict[str, Any]] = []
-        yield _emit(sse_events, "step", {"type": "thinking", "status": "start", "iteration": 1})
+    # The message the model reads this turn: the query, then the page.
+    # With page content, the message is prepared once (it cannot carry a
+    # fragment of its own) and stored that way, so history replays it as sent.
+    if _page_fragment:
+        q = HostPageContext.prepare(q)
+    model_q = HostPageContext.join(q, _page_fragment)
 
-        # -- MCP connection (must happen inside generator for anyio cancel scope) --
-        user_mcp_client = await agent_runtime.connect_mcp(tools, agent_cfg)
+    # What the stream asks whether to go on; told about the turn's record below.
+    client = _TurnClient(request)
+
+    async def generate(sse_events: list[dict[str, Any]]) -> AsyncGenerator[str, None]:
+        t0 = time.time()
+        _note_tool_sources(sse_events, tools)
+        yield _emit(sse_events, "step", {"type": "thinking", "status": "start", "iteration": 1})
 
         # -- Optional persistence setup ------------------------------------
         db_session = None
-        if conversation_id:
-            try:
-                from fim_one.db import create_session
-                from fim_one.db.models import Message as MessageModel
 
-                db_session = create_session()
-                # Build final metadata by merging image info and caller-provided user_metadata
-                extra_meta: dict[str, Any] = {}
-                if user_metadata_str:
-                    try:
-                        parsed = json.loads(user_metadata_str)
-                        if isinstance(parsed, dict):
-                            extra_meta = parsed
-                    except json.JSONDecodeError:
-                        pass
-                final_metadata: dict[str, Any] = {}
-                all_images: list[dict[str, str]] = []
-                if image_data:
-                    all_images.extend(
-                        {
-                            "file_id": fid,
-                            "filename": fname,
-                            "mime_type": durl.split(";")[0].split(":", 1)[1] if ":" in durl else "application/octet-stream",
-                            "source": "upload",
-                        }
-                        for fid, fname, durl in image_data
+        async def _persist_user_message() -> None:
+            nonlocal db_session
+            if conversation_id:
+                try:
+                    from fim_one.db import create_session
+                    from fim_one.db.models import Message as MessageModel
+
+                    db_session = create_session()
+                    # Build final metadata by merging image info and caller-provided user_metadata
+                    extra_meta: dict[str, Any] = {}
+                    if user_metadata_str:
+                        try:
+                            parsed = json.loads(user_metadata_str)
+                            if isinstance(parsed, dict):
+                                extra_meta = parsed
+                        except json.JSONDecodeError:
+                            pass
+                    # Only the server writes what history replays to the model.
+                    extra_meta.pop(HOST_PAGE_METADATA_KEY, None)
+                    final_metadata: dict[str, Any] = {}
+                    all_images: list[dict[str, str]] = []
+                    if image_data:
+                        all_images.extend(
+                            {
+                                "file_id": fid,
+                                "filename": fname,
+                                "mime_type": durl.split(";")[0].split(":", 1)[1] if ":" in durl else "application/octet-stream",
+                                "source": "upload",
+                            }
+                            for fid, fname, durl in image_data
+                        )
+                    # Include document files that contributed vision content
+                    # so embedded images can be reconstructed in later turns.
+                    if doc_vision_urls and image_ids and current_user_id:
+                        from fim_one.web.api.files import _load_index as _dv_load_index
+
+                        _dv_index = _dv_load_index(current_user_id)
+                        _DOC_EXTS = {".pdf", ".docx", ".doc", ".pptx", ".ppt"}
+                        for _dfid in image_ids.split(","):
+                            _dfid = _dfid.strip()
+                            _dmeta = _dv_index.get(_dfid)
+                            if _dmeta:
+                                _dname = str(_dmeta.get("filename", ""))
+                                if Path(_dname).suffix.lower() in _DOC_EXTS:
+                                    all_images.append(
+                                        {
+                                            "file_id": _dfid,
+                                            "filename": _dname,
+                                            "mime_type": str(_dmeta.get("mime_type", "")),
+                                            "source": "document",
+                                        }
+                                    )
+                    if all_images:
+                        final_metadata["images"] = all_images
+                    if extra_meta:
+                        final_metadata.update(extra_meta)
+                    if _page_fragment:
+                        final_metadata[HOST_PAGE_METADATA_KEY] = _page_fragment
+                    user_msg_id = str(uuid.uuid4())
+                    user_msg = MessageModel(
+                        id=user_msg_id,
+                        conversation_id=conversation_id,
+                        role="user",
+                        content=q,
+                        message_type="text",
+                        metadata_=final_metadata if final_metadata else None,
                     )
-                # Include document files that contributed vision content
-                # so embedded images can be reconstructed in later turns.
-                if doc_vision_urls and image_ids and current_user_id:
-                    from fim_one.web.api.files import _load_index as _dv_load_index
-
-                    _dv_index = _dv_load_index(current_user_id)
-                    _DOC_EXTS = {".pdf", ".docx", ".doc", ".pptx", ".ppt"}
-                    for _dfid in image_ids.split(","):
-                        _dfid = _dfid.strip()
-                        _dmeta = _dv_index.get(_dfid)
-                        if _dmeta:
-                            _dname = str(_dmeta.get("filename", ""))
-                            if Path(_dname).suffix.lower() in _DOC_EXTS:
-                                all_images.append(
-                                    {
-                                        "file_id": _dfid,
-                                        "filename": _dname,
-                                        "mime_type": str(_dmeta.get("mime_type", "")),
-                                        "source": "document",
-                                    }
-                                )
-                if all_images:
-                    final_metadata["images"] = all_images
-                if extra_meta:
-                    final_metadata.update(extra_meta)
-                user_msg = MessageModel(
-                    conversation_id=conversation_id,
-                    role="user",
-                    content=q,
-                    message_type="text",
-                    metadata_=final_metadata if final_metadata else None,
-                )
-                db_session.add(user_msg)
-                await db_session.commit()
-                # Release connection back to pool immediately — the session
-                # is not needed during the long-running LLM execution phase.
-                await db_session.close()
-                db_session = None
-            except Exception:
-                logger.warning(
-                    "Failed to persist user message for conversation %s",
-                    conversation_id,
-                    exc_info=True,
-                )
-                if db_session:
+                    db_session.add(user_msg)
+                    await db_session.commit()
+                    _recorder = _turn_recorder(sse_events)
+                    if _recorder is not None:
+                        _recorder.message(
+                            "user",
+                            message_id=user_msg_id,
+                            content=q,
+                            message_type="text",
+                            metadata=final_metadata or None,
+                        )
+                    # Release connection back to pool immediately — the session
+                    # is not needed during the long-running LLM execution phase.
                     await db_session.close()
-                db_session = None
+                    db_session = None
+                except Exception:
+                    logger.warning(
+                        "Failed to persist user message for conversation %s",
+                        conversation_id,
+                        exc_info=True,
+                    )
+                    if db_session:
+                        await db_session.close()
+                    db_session = None
+                except BaseException:
+                    # Cancelled on the way (its client went away before the
+                    # first frame): the session is closed, not left holding
+                    # the database's write lock with its transaction open.
+                    if db_session:
+                        await asyncio.shield(db_session.close())
+                    db_session = None
+                    raise
+
+        # Shielded: a cancel that lands on the write (the client went away
+        # before the first frame) does not interrupt it. An interrupted
+        # commit can leave the connection checked out with its transaction
+        # open, holding SQLite's write lock. The write goes on; the turn's
+        # close waits for it (``chat_turns.close_turn``), so that the message
+        # is in the turn's log before the turn's end.
+        _persist = asyncio.ensure_future(_persist_user_message())
+        if client.handle is not None:
+            client.handle.message_pending = False
+        if isinstance(sse_events, _TurnEvents):
+            sse_events.pending_write = _persist
+        await asyncio.shield(_persist)
+        if client.record_only:
+            if db_session:
+                await db_session.close()
+            raise asyncio.CancelledError
+
+        # -- MCP connection (must happen inside generator for anyio cancel scope) --
+        user_mcp_client = await agent_runtime.connect_mcp(tools, agent_cfg)
 
         # Register interrupt queue for mid-stream injection.
         interrupt_queue: InterruptQueue | None = None
@@ -3482,6 +4720,25 @@ async def _react_turn_metered(
                     )
                 return
 
+            # -- Progress a running tool call reported --
+            # Streamed and logged (``tool.progress``), not kept with the
+            # message: a replay shows the finished call, not its progress.
+            if action.type == "tool_progress":
+                progress_payload: dict[str, Any] = {
+                    "type": "iteration",
+                    "status": "progress",
+                    "iteration": iteration,
+                    "tool_name": action.tool_name,
+                    "tool_call_id": action.tool_call_id,
+                    **(action.progress or {}),
+                }
+                progress_recorder = _turn_recorder(sse_events)
+                if progress_recorder is not None:
+                    progress_recorder.observe_sse("step", progress_payload)
+                if _progress_has_room(progress_queue):
+                    progress_queue.put_nowait(_progress_frame("step", progress_payload))
+                return
+
             # -- Tool call lifecycle --
             if action.type == "tool_call":
                 is_starting = observation is None and error is None
@@ -3513,19 +4770,26 @@ async def _react_turn_metered(
                     # record every call so order-of-first-use is stable.
                     if action.tool_name and action.tool_name not in tools_used_in_run:
                         tools_used_in_run.append(action.tool_name)
-                    _emit_step(
-                        {
-                            "type": "iteration",
-                            "status": "start",
-                            "iteration": iteration,
-                            "tool_name": action.tool_name,
-                            "tool_args": action.tool_args,
-                            "reasoning": action.reasoning,
-                        }
-                    )
+                    start_payload: dict[str, Any] = {
+                        "type": "iteration",
+                        "status": "start",
+                        "iteration": iteration,
+                        "tool_name": action.tool_name,
+                        "tool_args": action.tool_args,
+                        "reasoning": action.reasoning,
+                    }
+                    if getattr(action, "tool_call_id", None):
+                        start_payload["tool_call_id"] = action.tool_call_id
+                    _emit_step(start_payload)
                 else:
-                    # Emit iteration done
-                    iter_elapsed = round(time.time() - iter_start, 2)
+                    # Emit iteration done. Calls of one step can overlap, so
+                    # the call's own time is used when the loop measured it.
+                    own_elapsed = getattr(step_result, "elapsed", None)
+                    iter_elapsed = (
+                        round(own_elapsed, 2)
+                        if isinstance(own_elapsed, (int, float))
+                        else round(time.time() - iter_start, 2)
+                    )
                     payload: dict[str, Any] = {
                         "type": "iteration",
                         "status": "done",
@@ -3537,6 +4801,8 @@ async def _react_turn_metered(
                         "error": error,
                         "iter_elapsed": iter_elapsed,
                     }
+                    if step_result is not None and hasattr(step_result, "run_fields"):
+                        payload.update(step_result.run_fields())
                     if step_result is not None:
                         if getattr(step_result, "content_type", None):
                             payload["content_type"] = step_result.content_type
@@ -3635,7 +4901,11 @@ async def _react_turn_metered(
                 llm=llm,
                 tools=tools,
                 extra_instructions=extra_instructions,
-                max_iterations=get_react_max_iterations(),
+                max_iterations=min(
+                    read_tuning((agent_cfg or {}).get("model_config_json")).max_iterations
+                    or get_react_max_iterations(),
+                    get_react_max_iterations(),
+                ),
                 memory=memory,
                 context_guard=context_guard,
                 fast_llm=fast_llm,
@@ -3658,6 +4928,9 @@ async def _react_turn_metered(
                 # streamed turn.  Safe here because this path ALWAYS calls
                 # stream_answer after run(); kill switch REACT_FINISH_SIGNAL=0.
                 finish_signal=FINISH_SIGNAL_ENABLED,
+                tool_error_policy=read_tuning(
+                    (agent_cfg or {}).get("model_config_json")
+                ).tool_error_policy,
             )
 
             # Only send images as vision content when model supports it
@@ -3713,7 +4986,7 @@ async def _react_turn_metered(
                 nonlocal image_urls
                 try:
                     return await agent.run(
-                        q,
+                        model_q,
                         on_iteration=on_iteration,
                         image_urls=image_urls,
                         interrupt_queue=interrupt_queue,
@@ -3734,7 +5007,7 @@ async def _react_turn_metered(
                         else:
                             image_urls = None
                         return await agent.run(
-                            q,
+                            model_q,
                             on_iteration=on_iteration,
                             image_urls=image_urls,
                             interrupt_queue=interrupt_queue,
@@ -3751,7 +5024,7 @@ async def _react_turn_metered(
                 try:
                     item = await asyncio.wait_for(progress_queue.get(), timeout=0.5)
                 except TimeoutError:
-                    if await request.is_disconnected():
+                    if await client.is_disconnected():
                         logger.info("Client disconnected")
                         # The turn's task and the pump are cancelled in the
                         # outer ``finally``.
@@ -3789,15 +5062,29 @@ async def _react_turn_metered(
             # -- Stream answer to client (DAG-style) -----------------------
             yield _emit(sse_events, "answer", {"status": "start"})
             answer_chunks: list[str] = []
-            quota_exceeded_mid_stream = False
-            quota_terminator_payload: dict[str, Any] | None = None
+            # The tool loop may have used up the quota: the answer is then
+            # not asked of a model, the turn ends on what the loop returned.
+            quota_terminator_payload: dict[str, Any] | None = await _quota_stop(
+                quota_at_start, turn_meter, current_user_id
+            )
+            quota_exceeded_mid_stream = quota_terminator_payload is not None
+            _stopped_by_loop = quota_exceeded_mid_stream
             _streamed_chars_since_check = 0
-            try:
-                async for _token in agent.stream_answer(
-                    q,
+
+            async def _answer_tokens() -> AsyncIterator[str]:
+                if _stopped_by_loop:
+                    for _chunk in _chunk_answer(strip_tool_protocol(result.answer or "")):
+                        yield _chunk
+                    return
+                async for _piece in agent.stream_answer(
+                    model_q,
                     result,
                     language_directive=lang_directive,
                 ):
+                    yield _piece
+
+            try:
+                async for _token in _answer_tokens():
                     answer_chunks.append(_token)
                     yield _emit(
                         sse_events,
@@ -3812,7 +5099,7 @@ async def _react_turn_metered(
                     # When the quota is exhausted we emit a structured
                     # terminator instead of letting the connection drop
                     # into a generic network error on the client.
-                    if not quota_at_start.unlimited:
+                    if not quota_at_start.unlimited and not _stopped_by_loop:
                         _streamed_chars_since_check += len(_token)
                         if _streamed_chars_since_check >= 200:
                             _streamed_chars_since_check = 0
@@ -3878,7 +5165,8 @@ async def _react_turn_metered(
             all_artifacts_with_context = _dedupe_artifacts(all_artifacts_with_context)
 
             deliverables: list[dict[str, Any]] = []
-            if all_artifacts_with_context and fast_llm:
+            # Not after a quota stop: classifying is a further model call.
+            if all_artifacts_with_context and fast_llm and not quota_exceeded_mid_stream:
                 deliverables = await _classify_deliverables(
                     fast_llm,
                     answer,
@@ -3964,7 +5252,9 @@ async def _react_turn_metered(
                     }
                     if react_thinking is not None:
                         react_metadata["thinking"] = react_thinking
+                    assistant_msg_id = str(uuid.uuid4())
                     assistant_msg = MessageModel(
+                        id=assistant_msg_id,
                         conversation_id=conversation_id,
                         role="assistant",
                         content=answer,
@@ -3982,6 +5272,15 @@ async def _react_turn_metered(
                             if conv.model_name is None and llm.model_id:
                                 conv.model_name = llm.model_id
                     await db_session.commit()
+                    _recorder = _turn_recorder(sse_events)
+                    if _recorder is not None:
+                        _recorder.message(
+                            "assistant",
+                            message_id=assistant_msg_id,
+                            content=answer,
+                            message_type="done",
+                            metadata=react_metadata,
+                        )
                 except Exception:
                     logger.warning(
                         "Failed to persist assistant message for conversation %s",
@@ -4050,7 +5349,11 @@ async def _react_turn_metered(
             _suggest_usage_tracker = UsageTracker()
             _suggest_followups_on = _suggest_followups_enabled(agent_cfg)
             _react_suggestions: list[str] = []
-            if _suggest_followups_on and (result.answer or "").strip():
+            if (
+                _suggest_followups_on
+                and (result.answer or "").strip()
+                and not quota_exceeded_mid_stream
+            ):
                 yield _emit(sse_events, "post_processing", {})
                 try:
                     _react_suggestions = await _generate_suggestions(
@@ -4240,6 +5543,7 @@ async def _react_turn_metered(
                 _confirmation_pump_task.cancel()
                 with suppress(asyncio.CancelledError, Exception):
                     await _confirmation_pump_task
+            _end_turn_events(sse_events)
             # Each step runs whatever the one before it raised: closing the
             # connections of a turn that is being cancelled raises.
             try:
@@ -4250,16 +5554,22 @@ async def _react_turn_metered(
                     if conversation_id:
                         await get_broker().unregister(conversation_id)
                 finally:
-                    if db_session:
-                        await db_session.close()
+                    try:
+                        if db_session:
+                            await db_session.close()
+                    finally:
+                        await _flush_turn_events(sse_events)
 
-    return StreamingResponse(
-        _metered_body(generate(), turn_meter),
-        media_type="text/event-stream",
-        headers={
-            "X-Accel-Buffering": "no",
-            "Cache-Control": "no-cache, no-store",
-        },
+    return await _turn_response(
+        generate,
+        client,
+        conversation_id=conversation_id,
+        user_id=current_user_id,
+        mode="react",
+        agent_cfg=agent_cfg,
+        turn_meter=turn_meter,
+        keep_running=body.keep_running,
+        stores_message=True,
     )
 
 
@@ -4296,6 +5606,8 @@ async def _dag_turn(
     try:
         return await _dag_turn_metered(request, body, admitted, turn_meter)
     except BaseException:
+        _give_up_place()
+        _done_preparing()
         await turn_meter.close()
         raise
 
@@ -4309,10 +5621,13 @@ async def _dag_turn_metered(
     q = body.q
     conversation_id = body.conversation_id
     agent_id = body.agent_id
-    token = body.token
+    token = body.token or _bearer_token(request)
     image_ids = body.image_ids
     dag_user_metadata_str = body.user_metadata
     dag_doc_mode = body.doc_mode
+    if body.page_context is not None and admitted is None:
+        # Page content reaches the model through the ReAct turn only.
+        raise AppError("page_context_unsupported", status_code=422)
 
     # -- Pre-stream resolution ----------------------------------------------
     principal: Principal | None
@@ -4327,9 +5642,12 @@ async def _dag_turn_metered(
             user_system_instructions,
             preferred_language,
             user_timezone,
-        ) = await _resolve_user(token)
+        ) = await _resolve_user(token, allow_ticket=True)
     if principal is None:
         raise AppError("authentication_required", status_code=401)
+    # The same word list as a ReAct turn, before the planner is asked and
+    # after the caller is known.
+    await _refuse_sensitive_words(q)
     current_user_id: str = principal.user_id
 
     # Bind the user id to the rate-limiter contextvar (see ReAct handler
@@ -4345,6 +5663,9 @@ async def _dag_turn_metered(
         agent_cfg, quota_at_start = admitted.agent_cfg, admitted.quota
     else:
         agent_cfg, quota_at_start = await _admit_turn(principal, conversation_id, agent_id)
+    # The turn may consume what was left of the quota when it was admitted:
+    # its agents stop starting model calls once that is used up.
+    turn_meter.limit(quota_at_start.remaining)
     # The context this turn's resources are used and recorded under.
     turn_ctx = agent_runtime.call_context(
         principal, agent_cfg, conversation_id=conversation_id
@@ -4357,8 +5678,11 @@ async def _dag_turn_metered(
 
     try:
         async with _create_session() as _llm_db:
-            # One after the other, as in the ReAct turn: one session.
-            llm, fast_llm = await agent_runtime.resolve_models(agent_cfg, _llm_db)
+            # One after another: an AsyncSession runs one statement at a
+            # time, and concurrent use of it fails or leaks its connection.
+            llm, fast_llm = await agent_runtime.resolve_models(
+                agent_cfg, _llm_db, acting_user_id=principal.user_id
+            )
             _fast_context_budget = await get_effective_fast_context_budget(_llm_db)
             _context_budget = await get_effective_context_budget(_llm_db)
             dag_model_supports_vision = await _resolve_model_supports_vision(
@@ -4414,13 +5738,13 @@ async def _dag_turn_metered(
     if _dag_skill_ids:
         _skill_mode = get_skill_tool_mode(agent_cfg)
         if _skill_mode == "inline":
-            _skill_block = await _resolve_skill_inline(_dag_skill_ids)
+            _skill_block = await _resolve_skill_inline(_dag_skill_ids, current_user_id)
         else:
-            _skill_block = await _resolve_skill_stubs(_dag_skill_ids)
+            _skill_block = await _resolve_skill_stubs(_dag_skill_ids, current_user_id)
         if _skill_block:
             extra_instructions = (extra_instructions or "") + _skill_block
         # Also resolve compact descriptors for planner skill discovery.
-        _dag_skill_descs = await _resolve_skill_descriptors(_dag_skill_ids)
+        _dag_skill_descs = await _resolve_skill_descriptors(_dag_skill_ids, current_user_id)
 
     # Inject workflow stubs — static recipes, the deterministic twin of skills
     _dag_workflow_ids = (
@@ -4451,87 +5775,131 @@ async def _dag_turn_metered(
             model_supports_vision=dag_model_supports_vision,
         )
 
-    async def generate() -> AsyncGenerator[str, None]:
-        t0 = time.time()
-        sse_events: list[dict[str, Any]] = []
+    # What the stream asks whether to go on; told about the turn's record below.
+    client = _TurnClient(request)
 
-        # -- MCP connection (must happen inside generator for anyio cancel scope) --
-        dag_user_mcp_client = await agent_runtime.connect_mcp(tools, agent_cfg)
+    async def generate(sse_events: list[dict[str, Any]]) -> AsyncGenerator[str, None]:
+        t0 = time.time()
+        _note_tool_sources(sse_events, tools)
 
         # -- Optional persistence setup ------------------------------------
         db_session = None
-        if conversation_id:
-            try:
-                from fim_one.db import create_session
-                from fim_one.db.models import Message as MessageModel
 
-                db_session = create_session()
-                # Build final metadata by merging image info and caller-provided user_metadata
-                dag_extra_meta: dict[str, Any] = {}
-                if dag_user_metadata_str:
-                    try:
-                        parsed = json.loads(dag_user_metadata_str)
-                        if isinstance(parsed, dict):
-                            dag_extra_meta = parsed
-                    except json.JSONDecodeError:
-                        pass
-                dag_final_metadata: dict[str, Any] = {}
-                dag_all_images: list[dict[str, str]] = []
-                if dag_image_data:
-                    dag_all_images.extend(
-                        {
-                            "file_id": fid,
-                            "filename": fname,
-                            "mime_type": durl.split(";")[0].split(":", 1)[1] if ":" in durl else "application/octet-stream",
-                            "source": "upload",
-                        }
-                        for fid, fname, durl in dag_image_data
+        async def _persist_user_message() -> None:
+            nonlocal db_session
+            if conversation_id:
+                try:
+                    from fim_one.db import create_session
+                    from fim_one.db.models import Message as MessageModel
+
+                    db_session = create_session()
+                    # Build final metadata by merging image info and caller-provided user_metadata
+                    dag_extra_meta: dict[str, Any] = {}
+                    if dag_user_metadata_str:
+                        try:
+                            parsed = json.loads(dag_user_metadata_str)
+                            if isinstance(parsed, dict):
+                                dag_extra_meta = parsed
+                        except json.JSONDecodeError:
+                            pass
+                    # Only the server writes what history replays to the model.
+                    dag_extra_meta.pop(HOST_PAGE_METADATA_KEY, None)
+                    dag_final_metadata: dict[str, Any] = {}
+                    dag_all_images: list[dict[str, str]] = []
+                    if dag_image_data:
+                        dag_all_images.extend(
+                            {
+                                "file_id": fid,
+                                "filename": fname,
+                                "mime_type": durl.split(";")[0].split(":", 1)[1] if ":" in durl else "application/octet-stream",
+                                "source": "upload",
+                            }
+                            for fid, fname, durl in dag_image_data
+                        )
+                    if dag_doc_vision_urls and image_ids and current_user_id:
+                        from fim_one.web.api.files import _load_index as _dag_dv_load
+
+                        _dag_dv_idx = _dag_dv_load(current_user_id)
+                        _DAG_DOC_EXTS = {".pdf", ".docx", ".doc", ".pptx", ".ppt"}
+                        for _dag_fid in image_ids.split(","):
+                            _dag_fid = _dag_fid.strip()
+                            _dag_meta = _dag_dv_idx.get(_dag_fid)
+                            if _dag_meta:
+                                _dag_name = str(_dag_meta.get("filename", ""))
+                                if Path(_dag_name).suffix.lower() in _DAG_DOC_EXTS:
+                                    dag_all_images.append(
+                                        {
+                                            "file_id": _dag_fid,
+                                            "filename": _dag_name,
+                                            "mime_type": str(_dag_meta.get("mime_type", "")),
+                                            "source": "document",
+                                        }
+                                    )
+                    if dag_all_images:
+                        dag_final_metadata["images"] = dag_all_images
+                    if dag_extra_meta:
+                        dag_final_metadata.update(dag_extra_meta)
+                    user_msg_id = str(uuid.uuid4())
+                    user_msg = MessageModel(
+                        id=user_msg_id,
+                        conversation_id=conversation_id,
+                        role="user",
+                        content=q,
+                        message_type="text",
+                        metadata_=dag_final_metadata if dag_final_metadata else None,
                     )
-                if dag_doc_vision_urls and image_ids and current_user_id:
-                    from fim_one.web.api.files import _load_index as _dag_dv_load
-
-                    _dag_dv_idx = _dag_dv_load(current_user_id)
-                    _DAG_DOC_EXTS = {".pdf", ".docx", ".doc", ".pptx", ".ppt"}
-                    for _dag_fid in image_ids.split(","):
-                        _dag_fid = _dag_fid.strip()
-                        _dag_meta = _dag_dv_idx.get(_dag_fid)
-                        if _dag_meta:
-                            _dag_name = str(_dag_meta.get("filename", ""))
-                            if Path(_dag_name).suffix.lower() in _DAG_DOC_EXTS:
-                                dag_all_images.append(
-                                    {
-                                        "file_id": _dag_fid,
-                                        "filename": _dag_name,
-                                        "mime_type": str(_dag_meta.get("mime_type", "")),
-                                        "source": "document",
-                                    }
-                                )
-                if dag_all_images:
-                    dag_final_metadata["images"] = dag_all_images
-                if dag_extra_meta:
-                    dag_final_metadata.update(dag_extra_meta)
-                user_msg = MessageModel(
-                    conversation_id=conversation_id,
-                    role="user",
-                    content=q,
-                    message_type="text",
-                    metadata_=dag_final_metadata if dag_final_metadata else None,
-                )
-                db_session.add(user_msg)
-                await db_session.commit()
-                # Release connection back to pool immediately — the session
-                # is not needed during the long-running LLM/DAG execution.
-                await db_session.close()
-                db_session = None
-            except Exception:
-                logger.warning(
-                    "Failed to persist user message for conversation %s",
-                    conversation_id,
-                    exc_info=True,
-                )
-                if db_session:
+                    db_session.add(user_msg)
+                    await db_session.commit()
+                    _recorder = _turn_recorder(sse_events)
+                    if _recorder is not None:
+                        _recorder.message(
+                            "user",
+                            message_id=user_msg_id,
+                            content=q,
+                            message_type="text",
+                            metadata=dag_final_metadata or None,
+                        )
+                    # Release connection back to pool immediately — the session
+                    # is not needed during the long-running LLM/DAG execution.
                     await db_session.close()
-                db_session = None
+                    db_session = None
+                except Exception:
+                    logger.warning(
+                        "Failed to persist user message for conversation %s",
+                        conversation_id,
+                        exc_info=True,
+                    )
+                    if db_session:
+                        await db_session.close()
+                    db_session = None
+                except BaseException:
+                    # Cancelled on the way (its client went away before the
+                    # first frame): the session is closed, not left holding
+                    # the database's write lock with its transaction open.
+                    if db_session:
+                        await asyncio.shield(db_session.close())
+                    db_session = None
+                    raise
+
+        # Shielded: a cancel that lands on the write (the client went away
+        # before the first frame) does not interrupt it. An interrupted
+        # commit can leave the connection checked out with its transaction
+        # open, holding SQLite's write lock. The write goes on; the turn's
+        # close waits for it (``chat_turns.close_turn``), so that the message
+        # is in the turn's log before the turn's end.
+        _persist = asyncio.ensure_future(_persist_user_message())
+        if client.handle is not None:
+            client.handle.message_pending = False
+        if isinstance(sse_events, _TurnEvents):
+            sse_events.pending_write = _persist
+        await asyncio.shield(_persist)
+        if client.record_only:
+            if db_session:
+                await db_session.close()
+            raise asyncio.CancelledError
+
+        # -- MCP connection (must happen inside generator for anyio cancel scope) --
+        dag_user_mcp_client = await agent_runtime.connect_mcp(tools, agent_cfg)
 
         # Register interrupt queue for mid-stream injection.
         dag_interrupt_queue: InterruptQueue | None = None
@@ -4657,6 +6025,15 @@ async def _dag_turn_metered(
                     for a in data["artifacts"]
                 ]
             step_payload = {"step_id": step_id, "event": event, **data}
+            if event == "iteration" and data.get("status") == "progress":
+                # Logged (``tool.progress``) and streamed, not kept with the
+                # message: a replay shows the finished call.
+                progress_recorder = _turn_recorder(sse_events)
+                if progress_recorder is not None:
+                    progress_recorder.observe_sse("step_progress", step_payload)
+                if _progress_has_room(progress_queue):
+                    progress_queue.put_nowait(_progress_frame("step_progress", step_payload))
+                return
             _append_event(sse_events, "step_progress", step_payload)
             try:
                 progress_queue.put_nowait(_sse("step_progress", step_payload))
@@ -4691,6 +6068,10 @@ async def _dag_turn_metered(
             # Accumulate (plan, analysis) from every completed round so
             # the re-planner can see the full execution history.
             round_history: list[tuple[ExecutionPlan, AnalysisResult]] = []
+            # Set once the user's cap is reached: the part of the turn that
+            # would call a model next is not started, and the turn ends
+            # with this payload (see ``_quota_stop``).
+            dag_quota_stop: dict[str, Any] | None = None
 
             # -- Incremental replan carryover ---------------------------
             # Completed steps survive replan rounds (and crashes, via the
@@ -4723,7 +6104,13 @@ async def _dag_turn_metered(
 
             _domain_hint = await classify_domain(q, fast_llm)
 
-            while True:
+            dag_quota_stop = await _quota_stop(quota_at_start, turn_meter, current_user_id)
+            if dag_quota_stop is not None:
+                # Nothing left to plan with: the turn ends with no plan.
+                plan = ExecutionPlan(goal=enriched_query)
+                analysis = _quota_stopped_analysis()
+
+            while dag_quota_stop is None:
                 round_num += 1
                 inject_in_round = False
                 # -- Build replan context from ALL previous rounds ---------
@@ -4751,7 +6138,7 @@ async def _dag_turn_metered(
                     "phase",
                     {"name": "planning", "status": "start", "round": round_num},
                 )
-                if await request.is_disconnected():
+                if await client.is_disconnected():
                     logger.info("Client disconnected before planning round %d", round_num)
                     return
 
@@ -4807,6 +6194,12 @@ async def _dag_turn_metered(
                     },
                 )
 
+                dag_quota_stop = await _quota_stop(quota_at_start, turn_meter, current_user_id)
+                if dag_quota_stop is not None:
+                    # Planning used up the quota: nothing is executed.
+                    analysis = _quota_stopped_analysis()
+                    break
+
                 # Phase 2: Execute — fast LLM (with real-time step progress)
                 done_event.clear()
                 yield _emit(
@@ -4859,6 +6252,7 @@ async def _dag_turn_metered(
 
                 async with _create_registry_session() as _registry_db:
                     registry = await get_model_registry_with_group(_registry_db)
+                registry = _step_models(registry, agent_cfg, llm, fast_llm)
                 exec_stop_event = asyncio.Event()
                 executor = DAGExecutor(
                     agent=agent,
@@ -4889,7 +6283,7 @@ async def _dag_turn_metered(
                     try:
                         item = await asyncio.wait_for(progress_queue.get(), timeout=0.5)
                     except TimeoutError:
-                        if await request.is_disconnected():
+                        if await client.is_disconnected():
                             logger.info("Client disconnected")
                             # The exec task is cancelled in the outer ``finally``.
                             return
@@ -4944,9 +6338,21 @@ async def _dag_turn_metered(
                     },
                 )
 
-                if await request.is_disconnected():
+                if await client.is_disconnected():
                     logger.info("Client disconnected — skipping DAG analysis phase")
                     return
+
+                dag_quota_stop = await _quota_stop(quota_at_start, turn_meter, current_user_id)
+                if dag_quota_stop is not None:
+                    # The steps used up the quota: the plan is not analysed.
+                    analysis = _quota_stopped_analysis()
+                    if plan.total_usage is not None:
+                        cumulative_usage = (
+                            cumulative_usage + plan.total_usage
+                            if cumulative_usage is not None
+                            else plan.total_usage
+                        )
+                    break
 
                 # Drain any injected messages before analysis.
                 if dag_interrupt_queue is not None:
@@ -4967,7 +6373,7 @@ async def _dag_turn_metered(
                     "phase",
                     {"name": "analyzing", "status": "start", "round": round_num},
                 )
-                if await request.is_disconnected():
+                if await client.is_disconnected():
                     logger.info("Client disconnected before analysis round %d", round_num)
                     return
 
@@ -5013,6 +6419,11 @@ async def _dag_turn_metered(
 
                 # -- Check if goal achieved or confident enough ------------
                 if analysis.achieved:
+                    break
+
+                dag_quota_stop = await _quota_stop(quota_at_start, turn_meter, current_user_id)
+                if dag_quota_stop is not None:
+                    # No quota left to plan another round with.
                     break
 
                 if inject_in_round:
@@ -5075,11 +6486,16 @@ async def _dag_turn_metered(
             # -- Stream answer to client immediately --------------------
             yield _emit(sse_events, "answer", {"status": "start"})
 
-            dag_quota_exceeded_mid_stream = False
-            dag_quota_terminator_payload: dict[str, Any] | None = None
+            if dag_quota_stop is None:
+                # The analysis may have used up the quota: the answer is
+                # then its own draft, not a further model call.
+                dag_quota_stop = await _quota_stop(quota_at_start, turn_meter, current_user_id)
+            dag_quota_terminator_payload: dict[str, Any] | None = dag_quota_stop
+            dag_quota_exceeded_mid_stream = dag_quota_stop is not None
             _dag_streamed_chars_since_check = 0
+            answer = ""
 
-            if analysis.achieved:
+            if analysis.achieved and not dag_quota_exceeded_mid_stream:
                 # Real streaming synthesis from LLM
                 answer_chunks = []
                 try:
@@ -5135,9 +6551,13 @@ async def _dag_turn_metered(
                             {"status": "delta", "content": _ans_chunk},
                         )
             else:
+                if analysis.achieved:
+                    answer = strip_tool_protocol(analysis.final_answer or "")
                 # Goal not achieved — use fallback answer
                 completed = [s for s in plan.steps if s.status == "completed" and s.result]
-                if completed:
+                if answer:
+                    pass
+                elif completed:
                     answer = "\n\n---\n\n".join(f"**{s.id}**: {s.result}" for s in completed)
                 else:
                     answer = "The task could not be completed — none of the planned steps produced a result. You can try rephrasing the goal or breaking it into simpler steps."
@@ -5196,7 +6616,7 @@ async def _dag_turn_metered(
                 # 'rendered.html' next to the specifically named save) that
                 # the exact-hash dedup above cannot catch.  Falls back to
                 # the full list on any failure.
-                if len(dag_deliverables) > 1 and fast_llm:
+                if len(dag_deliverables) > 1 and fast_llm and not dag_quota_exceeded_mid_stream:
                     dag_deliverables = await _classify_deliverables(
                         fast_llm,
                         answer,
@@ -5280,7 +6700,9 @@ async def _dag_turn_metered(
                     }
                     if dag_thinking is not None:
                         dag_metadata["thinking"] = dag_thinking
+                    assistant_msg_id = str(uuid.uuid4())
                     assistant_msg = MessageModel(
+                        id=assistant_msg_id,
                         conversation_id=conversation_id,
                         role="assistant",
                         content=answer,
@@ -5298,6 +6720,15 @@ async def _dag_turn_metered(
                             if conv.model_name is None and llm.model_id:
                                 conv.model_name = llm.model_id
                     await db_session.commit()
+                    _recorder = _turn_recorder(sse_events)
+                    if _recorder is not None:
+                        _recorder.message(
+                            "assistant",
+                            message_id=assistant_msg_id,
+                            content=answer,
+                            message_type="done",
+                            metadata=dag_metadata,
+                        )
                 except Exception:
                     logger.warning(
                         "Failed to persist assistant message for conversation %s",
@@ -5365,7 +6796,11 @@ async def _dag_turn_metered(
             _dag_suggest_usage_tracker = UsageTracker()
             _dag_suggest_followups_on = _suggest_followups_enabled(agent_cfg)
             _dag_suggestions: list[str] = []
-            if _dag_suggest_followups_on and (answer or "").strip():
+            if (
+                _dag_suggest_followups_on
+                and (answer or "").strip()
+                and not dag_quota_exceeded_mid_stream
+            ):
                 yield _emit(sse_events, "post_processing", {})
                 try:
                     _dag_suggestions = await _generate_suggestions(
@@ -5537,6 +6972,9 @@ async def _dag_turn_metered(
             logger.warning(
                 "Structured output failed for model %s: %s", getattr(llm, "model_id", "?"), exc
             )
+            _recorder = _turn_recorder(sse_events)
+            if _recorder is not None:
+                _recorder.error({"code": "structured_output_failed", "error": str(exc)})
             elapsed = round(time.time() - t0, 2)
             yield _sse(
                 "done",
@@ -5565,6 +7003,7 @@ async def _dag_turn_metered(
                 _dag_confirmation_pump_task.cancel()
                 with suppress(asyncio.CancelledError, Exception):
                     await _dag_confirmation_pump_task
+            _end_turn_events(sse_events)
             # Each step runs whatever the one before it raised: closing the
             # connections of a turn that is being cancelled raises.
             try:
@@ -5575,16 +7014,22 @@ async def _dag_turn_metered(
                     if conversation_id:
                         await get_broker().unregister(conversation_id)
                 finally:
-                    if db_session:
-                        await db_session.close()
+                    try:
+                        if db_session:
+                            await db_session.close()
+                    finally:
+                        await _flush_turn_events(sse_events)
 
-    return StreamingResponse(
-        _metered_body(generate(), turn_meter),
-        media_type="text/event-stream",
-        headers={
-            "X-Accel-Buffering": "no",
-            "Cache-Control": "no-cache, no-store",
-        },
+    return await _turn_response(
+        generate,
+        client,
+        conversation_id=conversation_id,
+        user_id=current_user_id,
+        mode="dag",
+        agent_cfg=agent_cfg,
+        turn_meter=turn_meter,
+        keep_running=body.keep_running,
+        stores_message=True,
     )
 
 
@@ -5611,14 +7056,18 @@ async def auto_endpoint(
         JSON request body containing the query and optional parameters.
     """
     q = body.q
-    token = body.token
+    token = body.token or _bearer_token(request)
 
     # -- Pre-stream: resolve auth to get fast_llm for classification --------
     principal, system_instructions, preferred_language, user_timezone = await _resolve_user(
-        token
+        token, allow_ticket=True
     )
     if principal is None:
         raise AppError("authentication_required", status_code=401)
+    if body.page_context is not None:
+        # Auto mode never runs an embedded session, and page content comes
+        # from the embedded chat only: refused before anything is spent.
+        raise AppError("page_context_embed_only", status_code=422)
 
     # The admission of the endpoint this turn is routed to, before the
     # classification below spends a model call: the conversation is the
@@ -5651,6 +7100,8 @@ async def auto_endpoint(
             ),
         )
     except BaseException:
+        _give_up_place()
+        _done_preparing()
         await turn_meter.close()
         raise
 
@@ -5662,11 +7113,15 @@ async def _auto_turn(
     q = body.q
     agent_cfg = admitted.agent_cfg
 
+    # Before the routing model is asked: a blocked message spends nothing.
+    await _refuse_sensitive_words(q)
+
     # Determine execution mode
     from fim_one.core.planner.router import classify_execution_mode
     from fim_one.db import create_session as _create_session
 
     async with _create_session() as _llm_db:
+        await refuse_limited_models(_llm_db, agent_cfg, admitted.principal.user_id)
         fast_llm = await _resolve_fast_llm(agent_cfg, _llm_db)
 
     decision = await classify_execution_mode(q, fast_llm)
@@ -5677,6 +7132,7 @@ async def _auto_turn(
     # the correct label instead of "auto".
     if body.conversation_id and mode != "auto":
         from sqlalchemy import update as _sa_update_mode
+
         from fim_one.db.models import Conversation as _ConvModelAuto
 
         async with _create_session() as _mode_db:
@@ -5711,11 +7167,8 @@ async def _auto_turn(
             if close_inner is not None:
                 await close_inner()
 
-    return StreamingResponse(
-        auto_generate(),
-        media_type="text/event-stream",
-        headers={
-            "X-Accel-Buffering": "no",
-            "Cache-Control": "no-cache, no-store",
-        },
-    )
+    headers = dict(_STREAM_HEADERS)
+    turn_id = inner_response.headers.get("x-turn-id")
+    if turn_id:
+        headers["X-Turn-Id"] = turn_id
+    return StreamingResponse(auto_generate(), media_type="text/event-stream", headers=headers)

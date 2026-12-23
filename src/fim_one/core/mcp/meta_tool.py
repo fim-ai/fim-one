@@ -13,6 +13,7 @@ This reduces prompt size dramatically while keeping full functionality.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -20,12 +21,22 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from fim_one.core.tool.base import BaseTool
+from fim_one.core.tool.time_limit import time_limited
 
-from .adapter import MCPCallError, MCPToolAdapter
+from .adapter import MCPCallError, MCPCallTimeoutError, MCPToolAdapter
 
 logger = logging.getLogger(__name__)
 
 _DISCOVER_INDENT = int(os.getenv("MCP_DISCOVER_INDENT", "2"))
+
+
+def _loop_backstop_seconds() -> float:
+    """The agent loop's limit for a tool with none of its own.
+
+    The same setting, and default, as the ReAct loop reads
+    (``REACT_TOOL_TIMEOUT``, 180 seconds; 0 means no limit).
+    """
+    return float(os.getenv("REACT_TOOL_TIMEOUT", "180"))
 
 
 @dataclass(frozen=True)
@@ -77,6 +88,30 @@ class MCPServerMetaTool(BaseTool):
     @property
     def name(self) -> str:
         return "mcp"
+
+    @property
+    def timeout_seconds(self) -> float | None:
+        """How long the agent loop waits for one ``mcp`` call.
+
+        ``None`` (the loop's backstop, ``REACT_TOOL_TIMEOUT``) unless one of
+        the servers behind this tool has its own call limit: then the
+        largest of those limits and the backstop, so that a server allowed
+        longer than the backstop is not cut off at it. A call to a server
+        with no limit of its own is still held to the backstop, in
+        :meth:`_call`.
+        """
+        own = [
+            limit
+            for tools in self._adapters.values()
+            for adapter in tools.values()
+            if (limit := adapter.timeout_seconds) is not None
+        ]
+        backstop = _loop_backstop_seconds()
+        if not own or backstop <= 0:
+            # No limit of its own anywhere, or the loop sets none: the loop
+            # decides (each server's own limit still ends its calls in the SDK).
+            return None
+        return max([*own, backstop])
 
     @property
     def display_name(self) -> str:
@@ -247,27 +282,48 @@ class MCPServerMetaTool(BaseTool):
                 f"Available tools: {', '.join(tool_names)}"
             )
 
+        backstop: float | None = None
+        if adapter.timeout_seconds is None and self.timeout_seconds is not None:
+            # The loop waits as long as the slowest server is allowed; this
+            # server has no limit of its own and keeps the backstop (set,
+            # or ``timeout_seconds`` would be ``None``).
+            backstop = _loop_backstop_seconds()
+        limit = asyncio.timeout(backstop)
         try:
-            result = await adapter.run(**parameters)
-            return result
+            async with limit:
+                with time_limited(backstop):
+                    return await adapter.run(**parameters)
+        except MCPCallTimeoutError:
+            # The loop marks it as timed out, as it does its own limit.
+            raise
+        except TimeoutError as exc:
+            if limit.expired():
+                # The loop reports its own timeout as one, not as a failed call.
+                raise
+            return self._failed(server_name, tool_name, exc)
         except Exception as exc:
-            # The caller may not be the server's owner and is never shown
-            # its URL, which an error can quote, credential included.
-            from fim_one.core.assembly.mcp_address import (
-                error_without_url_secrets,
-                traceback_without_url_secrets,
-            )
+            return self._failed(server_name, tool_name, exc)
 
-            logger.warning(
-                "MCPServerMetaTool call failed: server=%s tool=%s\n%s",
-                server_name,
-                tool_name,
-                traceback_without_url_secrets(exc),
-            )
-            # The adapter has already named the original error where it
-            # had to rewrite it.
-            reason = str(exc) if isinstance(exc, MCPCallError) else error_without_url_secrets(exc)
-            return f"[Error] MCP call failed: {reason}"
+    @staticmethod
+    def _failed(server_name: str, tool_name: str, exc: Exception) -> str:
+        """What the model is told when a call raised *exc*."""
+        # The caller may not be the server's owner and is never shown its
+        # URL, which an error can quote, credential included.
+        from fim_one.core.assembly.mcp_address import (
+            error_without_url_secrets,
+            traceback_without_url_secrets,
+        )
+
+        logger.warning(
+            "MCPServerMetaTool call failed: server=%s tool=%s\n%s",
+            server_name,
+            tool_name,
+            traceback_without_url_secrets(exc),
+        )
+        # The adapter has already named the original error where it had to
+        # rewrite it.
+        reason = str(exc) if isinstance(exc, MCPCallError) else error_without_url_secrets(exc)
+        return f"[Error] MCP call failed: {reason}"
 
     # ------------------------------------------------------------------
     # Helpers

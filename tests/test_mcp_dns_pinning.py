@@ -101,7 +101,7 @@ class TestMcpClientUsesThePinnedClient:
             await client.connect_sse(name="remote", url="https://mcp.example.test/sse")
         await client.disconnect_all()
 
-        assert seen["httpx_client_factory"] is safe_mcp_http_client
+        assert seen["httpx_client_factory"].func is safe_mcp_http_client
 
     async def test_streamable_http_uses_the_pinned_transport(self) -> None:
         seen: dict[str, Any] = {}

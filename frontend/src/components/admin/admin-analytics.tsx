@@ -16,6 +16,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
+import { agentLabel } from "@/lib/agent-label"
 import { cn } from "@/lib/utils"
 import { adminApi } from "@/lib/api"
 import type {
@@ -379,6 +380,7 @@ function ByAgentSection({
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   tError: (key: string, args?: any) => string
 }) {
+  const tc = useTranslations("common")
   const [period, setPeriod] = useState<"7d" | "30d" | "90d">("7d")
   const [data, setData] = useState<AdminAnalyticsByAgent[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -433,7 +435,7 @@ function ByAgentSection({
             <tbody className="divide-y divide-border">
               {data.map((item, i) => (
                 <tr key={i} className="hover:bg-muted/20 transition-colors">
-                  <td className="px-4 py-3 font-medium text-foreground">{item.agent_name}</td>
+                  <td className="px-4 py-3 font-medium text-foreground">{agentLabel(item.agent_name, tc("aiBuilder"))}</td>
                   <td className="px-4 py-3 text-muted-foreground">{item.owner_username || "--"}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{(item.total_conversations ?? 0).toLocaleString()}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{formatTokens(item.total_tokens ?? 0)}</td>

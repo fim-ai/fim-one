@@ -6,9 +6,9 @@ description: "Ressourcenteilung auf Teamebene mit rollenbasiertem Zugriff, optio
 
 ## Übersicht
 
-Organisationen sind in FIM One die Grundlage für die Zusammenarbeit im Team. Sie ermöglichen es Benutzergruppen, Ressourcen — Agents, API-Connectoren und MCP-Server sowie Skills und Workflows, wenn ein Administrator diese Module aktiviert hat — innerhalb eines vertrauenswürdigen Bereichs gemeinsam zu nutzen. Wissensdatenbanken und Datenbank-Connectoren bilden die Ausnahme: Datenbank-Connectoren können nicht veröffentlicht werden, und Wissensdatenbanken sind niemals teilbar. Andere Mitglieder erreichen sie nur als interne Abhängigkeit eines gemeinsam genutzten Agents (siehe [Freigabe und Zugangsdaten](/architecture/sharing-and-credentials)).
+Organisationen sind die Einheit von FIM One für die Zusammenarbeit im Team. Sie ermöglichen es Benutzergruppen, Ressourcen — Agents, API-Connectoren und MCP Server sowie Skills und Workflows, sofern ein Administrator diese Module aktiviert hat — innerhalb eines vertrauenswürdigen Bereichs gemeinsam zu nutzen. Wissensdatenbanken und Datenbank-Connectoren bilden Ausnahmen: Datenbank-Connectoren können nicht veröffentlicht werden, und Wissensdatenbanken sind niemals gemeinsam nutzbar. Andere Mitglieder erreichen sie nur als interne Abhängigkeit eines geteilten Agents (siehe [Freigabe und Anmeldedaten](/architecture/sharing-and-credentials)).
 
-Jede Ressource in FIM One ist zunächst **persönlich** (nur für den Ersteller sichtbar). Wenn Sie eine Ressource für eine Organisation veröffentlichen, wird sie für andere Organisationsmitglieder über den Organisationsbereich des Markets **auffindbar**. Mitglieder durchsuchen die gemeinsam genutzten Ressourcen der Organisation und abonnieren diejenigen, die sie benötigen.
+Jede Ressource in FIM One ist zunächst **persönlich** (nur für den Ersteller sichtbar). Wenn Sie eine Ressource für eine Organisation veröffentlichen, wird sie für andere Organisationsmitglieder über den Organisationsbereich des Markets **auffindbar**. Mitglieder durchsuchen die geteilten Ressourcen der Organisation und abonnieren diejenigen, die sie benötigen.
 
 ```mermaid
 flowchart TD
@@ -27,7 +27,7 @@ flowchart TD
     O -.->|"visible but not subscribed"| M3
 ```
 
-Organisationen und der globale Market verwenden dasselbe abonnementbasierte Zugriffsmodell. Der wesentliche Unterschied besteht im Vertrauen: Organisationen repräsentieren ein Team oder ein Unternehmen, in dem sich die Mitglieder kennen und vertrauen. Daher ist eine Überprüfung optional, und das Teilen von Zugangsdaten ist unkompliziert.
+Organisationen und der globale Market verwenden dasselbe abonnementbasierte Zugriffsmodell. Der wesentliche Unterschied besteht im Vertrauen: Organisationen repräsentieren ein Team oder Unternehmen, in dem sich die Mitglieder kennen und vertrauen. Daher ist eine Überprüfung optional und die Weitergabe von Zugangsdaten unkompliziert.
 
 ## Erstellen und Verwalten von Organisationen
 
@@ -72,7 +72,7 @@ sequenceDiagram
 
 ### Prüfsystem
 
-Die Prüfung ist **optional** und wird pro Ressourcentyp konfiguriert. Jede Organisation verfügt über unabhängige Umschalter:
+Die Prüfung ist **optional** und wird pro Ressourcentyp konfiguriert. Jede Organisation verfügt über unabhängige Schalter:
 
 - `review_agents`
 - `review_connectors`
@@ -80,17 +80,19 @@ Die Prüfung ist **optional** und wird pro Ressourcentyp konfiguriert. Jede Orga
 - `review_workflows`
 - `review_skills`
 
-Wenn die Prüfung für einen Ressourcentyp deaktiviert ist, sind veröffentlichte Ressourcen für Mitglieder sofort auffindbar — es ist keine Aktion durch einen Administrator erforderlich. Wenn die Prüfung aktiviert ist, wechseln Ressourcen in den Status `pending_review` und benötigen die Genehmigung eines Administrators, bevor sie sichtbar werden.
+Wenn die Prüfung für einen Ressourcentyp deaktiviert ist, können Mitglieder veröffentlichte Ressourcen sofort entdecken – es ist keine Aktion durch einen Administrator erforderlich. Wenn die Prüfung aktiviert ist, wechseln Ressourcen in den Status `pending_review` und benötigen die Genehmigung eines Administrators, bevor sie sichtbar werden.
 
 <Tip>
-Eigentümer von Organisationen umgehen die Prüfung automatisch. Ihre veröffentlichten Ressourcen sind immer sofort auffindbar.
+Organisationsinhaber umgehen die Prüfung automatisch. Ihre veröffentlichten Ressourcen sind immer sofort auffindbar.
 </Tip>
 
-Diese Flexibilität ermöglicht es Organisationen, ihre Governance-Anforderungen abzubilden. Ein kleines Startup könnte alle Prüfungsumschalter für eine reibungslose gemeinsame Nutzung deaktivieren, während ein auf Compliance fokussiertes Unternehmen die Prüfung für Agents und Connectors aktiviert, um die Kontrolle zu gewährleisten.
+Diese Flexibilität ermöglicht es Organisationen, ihre Governance-Anforderungen abzubilden. Ein kleines Startup könnte alle Prüfungsschalter deaktivieren, um einen reibungslosen Austausch zu ermöglichen, während ein auf Compliance ausgerichtetes Unternehmen die Prüfung für Agents und Connectors aktiviert, um die Kontrolle zu gewährleisten.
 
-## Fallback für Anmeldedaten
+IMPORTANT: <!--CODE_BLOCK_N--> Platzhalter repräsentieren vorab extrahierte Codeblöcke. Bewahren Sie jeden Platzhalter exakt so auf. Übersetzen, ändern oder entfernen Sie sie NICHT.
 
-Konnektoren und MCP-Server benötigen häufig Anmeldedaten (API-Schlüssel, Datenbankpasswörter, OAuth-Tokens). FIM One bietet einen **Fallback-Mechanismus**, damit Mitglieder nicht jeden Anmeldenachweis selbst konfigurieren müssen.
+## Credential-Fallback
+
+Konnektoren und MCP Server erfordern häufig Zugangsdaten (API-Schlüssel, Datenbankpasswörter, OAuth-Token). FIM One bietet einen **Fallback-Mechanismus**, sodass Mitglieder nicht jede Zugangsdaten selbst konfigurieren müssen.
 
 ```mermaid
 flowchart TD
@@ -110,49 +112,49 @@ flowchart TD
 
 Es gibt zwei Modi:
 
-- **Fallback deaktiviert** (`allow_fallback=false`, die Standardeinstellung): Jedes Mitglied muss seine eigenen Anmeldedaten konfigurieren. Bis dahin ist das Tool für seine Agents ausgeblendet. Dies eignet sich, wenn jeder Benutzer einen persönlichen API-Schlüssel benötigt, beispielsweise bei SaaS-Lizenzen pro Sitzplatz.
-- **Fallback aktiviert** (`allow_fallback=true`, vom Eigentümer festgelegt): Mitglieder, die keine eigenen Anmeldedaten angeben, verwenden automatisch die standardmäßigen Anmeldedaten des Eigentümers. Dies eignet sich gut für gemeinsam genutzte API-Schlüssel im Team oder interne Dienste, bei denen ein einzelner Schlüssel für das gesamte Team ausreicht.
+- **Fallback deaktiviert** (`allow_fallback=false`, die Standardeinstellung): Jedes Mitglied muss seine eigenen Zugangsdaten konfigurieren. Bis dahin wird das Tool in seinen Agents ausgeblendet. Dies ist geeignet, wenn jeder Benutzer einen persönlichen API-Schlüssel benötigt (z. B. bei SaaS-Lizenzen pro Sitz).
+- **Fallback aktiviert** (`allow_fallback=true`, vom Eigentümer festgelegt): Mitglieder, die keine eigenen Zugangsdaten angeben, verwenden automatisch die Standardzugangsdaten des Eigentümers. Dies eignet sich gut für gemeinsam genutzte API-Schlüssel im Team oder interne Dienste, bei denen ein einziger Schlüssel für das gesamte Team ausreicht.
 
-Ressourcen, die keine Anmeldedaten benötigen — etwa ein schreibgeschützter Konnektor für eine öffentliche API oder ein Agent ohne Authentifizierung — funktionieren sofort nach dem Abonnement. Keine Konfiguration erforderlich.
+Ressourcen, die keine Zugangsdaten benötigen — etwa ein schreibgeschützter öffentlicher API-Konnektor oder ein Agent ohne Authentifizierung — funktionieren sofort nach dem Abonnieren. Keine Konfiguration erforderlich.
 
 ### MCP-Server: Die Adresse gehört dem Eigentümer
 
 Die eigenen Zugangsdaten eines Mitglieds für einen MCP-Server bestehen aus einer Gruppe von Umgebungsvariablen (stdio-Server) oder Request-Headern (SSE- und HTTP-Server). Für die URL des Servers und seine Startargumente gibt es kein Gegenstück pro Mitglied: Wer eine Verbindung herstellt, verbindet sich mit dem, was der Eigentümer konfiguriert hat. Wenn der Eigentümer dort Zugangsdaten hinterlegt hat, ersetzen die eigenen Zugangsdaten eines Mitglieds diese nicht.
 
-Bei deaktiviertem Fallback kann ein MCP-Server, dessen Adresse offenbar Zugangsdaten enthält, daher nur von seinem Eigentümer verwendet werden. Andere Mitglieder werden mit `mcp_server_address_private` abgewiesen, unabhängig davon, ob sie eigene Zugangsdaten gespeichert haben. Die Karte des Servers weist sie darauf hin, anstatt nach Schlüsseln zu fragen. Der Eigentümer sieht eine Warnung auf der Karte und im Editor, sobald der Server geteilt wird oder sobald einer der geteilten Agents oder Workflows des Eigentümers ihn verwendet (die Personen, die diese ausführen, werden auf dieselbe Weise vom Server abgewiesen). Die Antworten zum Speichern und Veröffentlichen enthalten `warning: "mcp_server_address_private"` sowie in `warning_reasons`, welcher Teil der Adresse dafür ausschlaggebend war: die Abfragezeichenfolge, die Benutzerinformationen, ein Pfadsegment, ein Argumentname und so weiter, niemals der Wert. Dem Eigentümer stehen zwei Möglichkeiten offen:
+Wenn der Fallback also deaktiviert ist, kann ein MCP-Server, dessen Adresse offenbar Zugangsdaten enthält, nur von seinem Eigentümer verwendet werden. Andere Mitglieder werden mit `mcp_server_address_private` abgewiesen, unabhängig davon, ob sie eigene Zugangsdaten gespeichert haben. Die Karte des Servers weist sie darauf hin, anstatt nach Schlüsseln zu fragen. Der Eigentümer sieht eine Warnung auf der Karte und im Editor, sobald der Server freigegeben wird oder sobald einer der freigegebenen Agents oder Workflows des Eigentümers ihn verwendet (die Personen, die diese ausführen, wird der Server auf dieselbe Weise verweigert). (Die Antworten auf das Speichern und Veröffentlichen enthalten `warning: "mcp_server_address_private"` sowie in `warning_reasons`, welcher Teil der Adresse als relevant eingestuft wurde: die Query-Zeichenfolge, die Benutzerinformationen, ein Pfadsegment, ein Argumentname und so weiter, niemals jedoch der Wert.) Dem Eigentümer stehen zwei Möglichkeiten offen:
 
-- die Zugangsdaten in einen Header oder eine Umgebungsvariable zu verschieben, sodass jedes Mitglied seine eigenen verwendet; oder
-- den Fallback zu aktivieren. Dadurch wird der Server in seiner konfigurierten Form bereitgestellt: zusammen mit der Adresse auch die auf dem Server gespeicherten Header und Umgebungsvariablen. Mitglieder ohne eigene Zugangsdaten handeln dann unter den Zugangsdaten des Eigentümers.
+- die Zugangsdaten in einen Header oder eine Umgebungsvariable zu verschieben, damit jedes Mitglied seine eigenen verwendet; oder
+- den Fallback zu aktivieren. Dadurch wird der Server in seiner konfigurierten Form verliehen: die Adresse und damit auch die auf dem Server gespeicherten Header und Umgebungsvariablen. Mitglieder ohne eigene Zugangsdaten handeln dann unter den Zugangsdaten des Eigentümers.
 
-Was als „enthält Zugangsdaten“ gilt, wird anhand der Struktur bestimmt:
+Ob eine Adresse „Zugangsdaten enthält“, wird anhand ihrer Struktur entschieden:
 
 | Wo | Wird berücksichtigt | Beispiel |
 | --- | --- | --- |
-| URL | Benutzerinformationen, jede Abfragezeichenfolge, ein Fragment | `https://user:pass@host/mcp`, `https://host/mcp?token=…` |
-| URL | Ein Pfadsegment in der Form eines Tokens: eine UUID, mindestens 16 Hexadezimalziffern, mindestens 20 Zeichen mit einer Mischung aus Buchstaben und Ziffern oder ein bekanntes Tokenpräfix; ein `;name=value`-Pfadparameter | `https://mcp.zapier.com/api/mcp/s/<secret>/mcp`, `https://host/<32 hex>/sse`, `https://host/mcp;token=…` |
-| Startargumente | Ein Flag, eine Zuweisung oder ein Header mit `token`, `key`, `secret`, `password`, `passwd`, `pwd`, `auth`, `authorization`, `credential(s)`, `bearer`, `pat`, `dsn`, `connection`, `cookie` oder `session` als eigenständigem Wort im Namen, sofern ein Wert angegeben ist | `--api-key VALUE`, `--token=VALUE`, `API_KEY=VALUE`, `apiKey=VALUE`, `X-Api-Key: VALUE` |
-| Startargumente | Eine URL, die nach den obigen URL-Regeln berücksichtigt wird | `--endpoint=https://host/?key=…`, `mcp-remote https://host/<32 hex>/sse` |
-| Startargumente | Eine bekannte Tokenform | `sk-…`, `ghp_…`, `gho_…`, `github_pat_…`, `xoxb-…`, `xoxp-…`, `AKIA…`, `glpat-…`, `ntn_…`, `hf_…`, `AIza…`, ein JWT, `Bearer <token>`; jede UUID oder jeder Wert mit mindestens 32 Zeichen, die Buchstaben und Ziffern mischen |
+| URL | Benutzerinformationen, jede Query-Zeichenfolge, ein Fragment | `https://user:pass@host/mcp`, `https://host/mcp?token=…` |
+| URL | Ein Pfadsegment in Form eines Tokens: eine UUID, 16 oder mehr Hexadezimalziffern, 20 oder mehr Zeichen aus einer Mischung von Buchstaben und Ziffern oder ein bekanntes Token-Präfix; ein `;name=value`-Pfadparameter | `https://mcp.zapier.com/api/mcp/s/<secret>/mcp`, `https://host/<32 hex>/sse`, `https://host/mcp;token=…` |
+| Startargumente | Ein Flag, eine Zuweisung oder ein Header mit `token`, `key`, `secret`, `password`, `passwd`, `pwd`, `auth`, `authorization`, `credential(s)`, `bearer`, `pat`, `dsn`, `connection`, `cookie` oder `session` als eigenständigem Wort im Namen und mit einem Wert | `--api-key VALUE`, `--token=VALUE`, `API_KEY=VALUE`, `apiKey=VALUE`, `X-Api-Key: VALUE` |
+| Startargumente | Eine URL, die gemäß den obigen URL-Zeilen berücksichtigt wird | `--endpoint=https://host/?key=…`, `mcp-remote https://host/<32 hex>/sse` |
+| Startargumente | Eine bekannte Tokenstruktur | `sk-…`, `ghp_…`, `gho_…`, `github_pat_…`, `xoxb-…`, `xoxp-…`, `AKIA…`, `glpat-…`, `ntn_…`, `hf_…`, `AIza…`, ein JWT, `Bearer <token>`; jede UUID oder ein Wert aus mindestens 32 Zeichen, der Buchstaben und Ziffern mischt |
 | Startargumente | Dockers `-e NAME=VALUE` / `--env NAME=VALUE`, unabhängig vom Namen | `docker run -e NOTION_API=…` (`-e NAME` allein reicht die Variable durch und wird nicht berücksichtigt) |
-| Startargumente | Eine Verbindungszeichenfolge mit `Password=` / `Pwd=` oder ein mit `user:pass@` beginnender DSN | `Server=db;Password=…`, `user:pass@tcp(db:3306)/app` |
+| Startargumente | Eine Verbindungszeichenfolge mit `Password=` / `Pwd=` oder ein DSN, der mit `user:pass@` beginnt | `Server=db;Password=…`, `user:pass@tcp(db:3306)/app` |
 
-Namen werden Wort für Wort gelesen (anhand von `-`, `_`, `.` und camelCase getrennt). Daher werden `--keyboard-layout`, `--tokenizer`, `--author` und `--hotkey` nicht berücksichtigt. Das gilt ebenso wenig für Pluralformen (`--max-tokens 100`), einen Namen mit Negation (`--no-auth true`), einen Namen, der angibt, wo oder wie etwas verwendet wird (`--key-file /path`, `--auth-type basic`), oder einen Schalter für einen Wert (`--auth none`). Jede Abfragezeichenfolge wird berücksichtigt, einschließlich `?v=2`: Es gibt keine Möglichkeit, eine Version von einem Token zu unterscheiden. Die Pfadregel ist eine Heuristik. Deshalb weist die Warnung darauf hin, dass die Adresse *möglicherweise* Zugangsdaten enthält: Eine undurchsichtige ID im Pfad, die kein Geheimnis ist, wird berücksichtigt, ein kurzes oder als Wort formuliertes geheimes Segment (`https://host/mcp/hunter2/sse`) dagegen nicht. Die festen Adressen der bekannten Remote-Server (GitHub, Linear, Notion, Sentry, Atlassian, Context7, Cloudflare, Asana, Hugging Face) werden nicht markiert. Die Prüfung erkennt außerdem kein kurzes Geheimnis, das als bloßes Positionsargument oder nach einem Flag übergeben wird, dessen Name nichts darüber aussagt (`-k hunter2`, `--id abc123`); ein langes, undurchsichtiges Token wird unabhängig von seiner Position erkannt. Bewahre Zugangsdaten in Headern und Umgebungsvariablen auf. Dort werden sie im Ruhezustand verschlüsselt und niemals anderen Mitgliedern angezeigt.
+Namen werden Wort für Wort gelesen (aufgeteilt an `-`, `_`, `.` und camelCase). Daher werden `--keyboard-layout`, `--tokenizer`, `--author` und `--hotkey` nicht berücksichtigt. Dasselbe gilt für Pluralformen (`--max-tokens 100`), einen Namen, der etwas verneint (`--no-auth true`), einen Namen, der angibt, wo oder wie etwas geschieht (`--key-file /path`, `--auth-type basic`), oder einen Schalter für einen Wert (`--auth none`). Jede Query-Zeichenfolge wird berücksichtigt, einschließlich `?v=2`: Es gibt keine Möglichkeit, eine Version von einem Token zu unterscheiden. Die Pfadregel ist eine Heuristik. Deshalb weist die Warnung darauf hin, dass die Adresse *möglicherweise* Zugangsdaten enthält: Eine undurchsichtige ID im Pfad, die kein Geheimnis ist, wird berücksichtigt, ein kurzes oder aus einem Wort bestehendes geheimes Segment (`https://host/mcp/hunter2/sse`) dagegen nicht. Die festen Adressen der bekannten Remote-Server (GitHub, Linear, Notion, Sentry, Atlassian, Context7, Cloudflare, Asana, Hugging Face) werden nicht markiert. Die Prüfung erkennt auch kein kurzes Geheimnis, das als einfaches Positionsargument oder nach einem Flag übergeben wird, dessen Name nichts aussagt (`-k hunter2`, `--id abc123`); ein langes, undurchsichtiges Geheimnis wird unabhängig von seiner Position erkannt. Bewahre Zugangsdaten in Headern und Umgebungsvariablen auf. Dort werden sie im Ruhezustand verschlüsselt und niemals anderen Mitgliedern angezeigt.
 
-Andere Mitglieder sehen die URL, den Befehl oder die Startargumente eines geteilten Servers niemals, unabhängig davon, ob der Fallback aktiviert ist.
+Andere Mitglieder sehen die URL, den Befehl oder die Startargumente eines freigegebenen Servers niemals – unabhängig davon, ob der Fallback aktiviert ist.
 
-### Agents mit einem benutzerdefinierten Modellendpunkt gehören dem Eigentümer
+### Agenten mit einem benutzerdefinierten Modellendpunkt gehören dem Eigentümer
 
-Ein Agent wählt normalerweise ein Modell aus, das ein Administrator unter Admin → Modelle konfiguriert hat. In den Inline-Modelleinstellungen (`model_config_json`, die über die API festgelegt werden) kann stattdessen ein eigener Endpunkt angegeben werden: eine `base_url` mit dem zugehörigen `api_key`. Bei jeder Runde einer Unterhaltung mit einem solchen Agent werden die Nachrichten und Dateien des Benutzers an diese Adresse gesendet. Die Auswahl einer Modellkonfiguration, die der Eigentümer des Agent mit einer eigenen `base_url` erstellt hat (`model_config_id` oder `fast_model_config_id`), gilt ebenfalls als eigener Endpunkt. Ein Agent verwendet nur Modellkonfigurationen, die ein Administrator oder sein Eigentümer erstellt hat. Wenn eine Konfiguration eines anderen Benutzers angegeben wird, wird stattdessen das Standardmodell verwendet.
+Ein Agent wählt normalerweise ein Modell aus, das ein Administrator unter Admin → Modelle konfiguriert hat. Seine Inline-Modelleinstellungen (`model_config_json`, die über die API festgelegt werden) können stattdessen einen eigenen Endpunkt angeben: eine `base_url` mit dem dazugehörigen `api_key`. Bei jeder Nachricht in einer Unterhaltung mit einem solchen Agenten werden die Nachrichten und Dateien des Benutzers an diese Adresse gesendet. Die Auswahl einer Modellkonfiguration, die der Eigentümer des Agenten mit einer eigenen `base_url` erstellt hat (`model_config_id` oder `fast_model_config_id`), gilt ebenfalls als eigener Endpunkt. Ein Agent verwendet nur Modellkonfigurationen, die ein Administrator oder sein Eigentümer erstellt hat. Verweist er auf die Konfiguration eines anderen Benutzers, wird stattdessen das Standardmodell verwendet.
 
 Standardmäßig kann ein solcher Agent nur von seinem Eigentümer verwendet werden:
 
-- Er kann nicht veröffentlicht oder erneut zur Prüfung eingereicht werden, und für einen freigegebenen Agent kann keine `base_url` festgelegt werden (`agent_model_endpoint_not_shareable`, 400).
-- Ein Agent, der freigegeben wurde, bevor diese Regel für ihn galt, bleibt veröffentlicht. Alle Personen außer seinem Eigentümer erhalten jedoch `agent_model_endpoint_private` (403), wenn sie ihn im Chat verwenden, wenn ein anderer Agent ihn delegiert oder wenn er in einem Agent-Schritt eines Workflows verwendet wird. Außerdem wird er nicht zur Delegation angeboten. Sein Eigentümer kann die `base_url` entfernen und ein konfiguriertes Modell auswählen. Dadurch wird der Agent wieder für Abonnenten nutzbar.
+- Er kann nicht veröffentlicht oder erneut zur Überprüfung eingereicht werden, und einem geteilten Agenten kann keine `base_url` zugewiesen werden (`agent_model_endpoint_not_shareable`, 400).
+- Ein Agent, der bereits geteilt wurde, bevor diese Regel für ihn galt, bleibt veröffentlicht. Alle Personen außer seinem Eigentümer erhalten jedoch im Chat, bei der Delegation durch einen anderen Agenten und in einem Agent-Schritt eines Workflows den Fehler `agent_model_endpoint_private` (403), und der Agent wird nicht zur Delegation angeboten. Sein Eigentümer kann die `base_url` entfernen und ein konfiguriertes Modell auswählen. Danach kann der Agent wieder von Abonnenten verwendet werden.
 
-Ein Plattformadministrator, der akzeptiert, dass die Unterhaltungen von Mitgliedern an die von den Autoren ausgewählten Endpunkte gesendet werden, setzt `shared_custom_model_endpoints` mit `PATCH /api/admin/settings` auf `true`. Die Veröffentlichung solcher Agents ist dann zulässig, und Abonnenten können sie wie zuvor verwenden. Die Einstellung ist deaktiviert, sofern sie nicht aktiviert wurde.
+Ein Plattformadministrator, der akzeptiert, dass die Unterhaltungen von Mitgliedern an die von den Autoren ausgewählten Endpunkte gesendet werden, setzt `shared_custom_model_endpoints` mit `PATCH /api/admin/settings` auf `true`. Danach ist die Veröffentlichung solcher Agenten zulässig, und Abonnenten können sie wie zuvor verwenden. Die Einstellung ist deaktiviert, sofern sie nicht aktiviert wurde.
 
 <Info>
-Die Anmeldedaten-Fallback-Logik wird erst angewendet, nachdem ein Mitglied die Ressource abonniert hat. Der Fallback-Mechanismus bestimmt, wie Anmeldedaten zur Laufzeit aufgelöst werden, nicht, ob auf die Ressource zugegriffen werden kann.
+Die Fallback-Anmeldedaten werden erst angewendet, nachdem ein Mitglied die Ressource abonniert hat. Der Fallback-Mechanismus bestimmt, wie Anmeldedaten zur Laufzeit aufgelöst werden, nicht, ob auf die Ressource zugegriffen werden kann.
 </Info>
 
 ## Ressourcensichtbarkeit
@@ -176,15 +178,15 @@ A resource is available in your workspace if:
 Das Veröffentlichen einer Ressource in einer Organisation gewährt keinen automatischen Zugriff. Mitglieder müssen sich über den Markt im Org-Geltungsbereich anmelden, um die Ressource zu ihrem Arbeitsbereich hinzuzufügen.
 </Warning>
 
-## Infrastrukturressourcen (organisationsweit, kein Abonnement)
+## Infrastrukturressourcen (organisationsweit, ohne Abonnement)
 
-Eine zweite Klasse organisationsbezogener Ressourcen folgt **nicht** dem oben beschriebenen Lebenszyklus „persönlich → veröffentlichen → abonnieren“. Diese Ressourcen werden **einmalig von einem Organisationsinhaber oder Administrator konfiguriert** und stehen anschließend transparent jedem Agenten in der Organisation zur Verfügung:
+Eine zweite Klasse organisationsbezogener Ressourcen folgt **nicht** dem oben beschriebenen Lebenszyklus „persönlich → veröffentlichen → abonnieren“. Diese Ressourcen werden **einmalig von einem Organisationsinhaber oder Administrator konfiguriert** und stehen anschließend transparent jedem Agent in der Organisation zur Verfügung:
 
 | Ressource | Zweck | Konfiguriert von | Verwendet von |
 |---|---|---|---|
-| **Channels** | Ausgehende Verbindung zu einer IM-Plattform (derzeit Feishu; Slack / WeCom / Teams geplant) | Organisationsinhaber / Administrator | Das [Hook-System](/architecture/hook-system) jedes Agenten und Tools für proaktive Benachrichtigungen |
-| **OAuth-Provider** | Anmeldedaten für Social Logins (GitHub, Google, Feishu, Discord) | Systemadministrator (Umgebungsvariablen) | Anmeldeseite |
-| **API-Schlüssel** | Programmatischer Zugriff für Headless-Clients | Jeder Benutzer für das eigene Konto | Externe Integrationen |
+| **Kanäle** | Ausgehende Verbindung zu einer IM-Plattform (heute Feishu; Slack / WeCom / Teams geplant) | Organisationsinhaber / Administrator | Das [Hook-System](/architecture/hook-system) jedes Agents und Tools für proaktive Benachrichtigungen |
+| **OAuth-Anbieter** | Anmeldedaten für Social Login (GitHub, Google, Feishu, Discord) | Systemadministrator (Umgebungsvariablen) | Anmeldeseite |
+| **API-Schlüssel** | Programmatischer Zugriff für Clients ohne Benutzeroberfläche | Jeder Benutzer für das eigene Konto | Externe Integrationen |
 
 ```mermaid
 flowchart LR
@@ -201,20 +203,20 @@ flowchart LR
     A3 -. "uses for approval cards" .-> Ch
 ```
 
-Der entscheidende Unterschied: **veröffentlichbare Ressourcen** (Agenten, Connectors, Skills, …) sind benutzerbezogene Artefakte, die ein explizites Abonnement durch Mitglieder erfordern; **Infrastrukturressourcen** (Channels, OAuth, API-Schlüssel) sind plattformweite Verbindungen, die implizit von allen Agenten gemeinsam verwendet werden. Channels sind insbesondere die IM-Hotline für die gesamte Organisation – ein gut gepflegter Feishu-Channel unterstützt die Genehmigungsschranke jedes Agenten, jeden geplanten Bericht und jedes Eskalationsereignis.
+Der entscheidende Unterschied: **veröffentlichbare Ressourcen** (Agents, Connectors, Skills, …) sind benutzerbezogene Artefakte, für die ein explizites Abonnement durch Mitglieder erforderlich ist; **Infrastrukturressourcen** (Kanäle, OAuth, API-Schlüssel) sind eine plattformweite Verbindungsschicht, die implizit von allen Agents gemeinsam genutzt wird. Kanäle sind dabei speziell die IM-Hotline für die gesamte Organisation – ein gut gepflegter Feishu-Kanal unterstützt den Genehmigungs-Gate jedes Agents, jeden geplanten Bericht und jedes Eskalationsereignis.
 
-Weitere Informationen zum Lebenszyklus von Channels und zu den unterstützten Plattformen finden Sie unter [Übersicht zu Channels](/configuration/channels/overview).
+Weitere Informationen zum Lebenszyklus von Kanälen und zu den unterstützten Plattformen finden Sie unter [Übersicht über Kanäle](/configuration/channels/overview).
 
 ## Praktische Szenarien
 
-### Einen API-Connector im Team teilen
+### Teamfreigabe eines API-Connectors
 
-1. Alice erstellt einen Connector für die interne Bestell-API des Teams und aktiviert **Fallback zulassen**
-2. Alice veröffentlicht ihn in der Organisation ihres Teams (die Prüfung ist für Connectoren deaktiviert)
+1. Alice erstellt einen Connector für die interne Bestell-API des Teams und aktiviert **Allow fallback**
+2. Alice veröffentlicht ihn in der Organisation ihres Teams (für Connectoren ist keine Überprüfung aktiviert)
 3. Der Connector wird im Organisationsbereich des Market auffindbar
 4. Bob durchsucht die freigegebenen Ressourcen der Organisation, findet den Connector und abonniert ihn
 5. Der Connector erscheint in Bobs Arbeitsbereich und verwendet als Fallback Alices API-Zugangsdaten
-6. Auch Carol abonniert ihn. Dave, ein externer Auftragnehmer, abonniert ihn und konfiguriert stattdessen seine eigenen Nur-Lese-Zugangsdaten
+6. Carol abonniert ihn ebenfalls. Dave, ein externer Auftragnehmer, abonniert ihn und konfiguriert stattdessen eigene Nur-Lese-Zugangsdaten
 
 Datenbank-Connectoren können nicht in einer Organisation oder im Market veröffentlicht werden. Jeder Benutzer, der einen benötigt, erstellt seinen eigenen.
 
@@ -229,7 +231,7 @@ Datenbank-Connectoren können nicht in einer Organisation oder im Market veröff
 ### Selektive Abonnements in einer großen Organisation
 
 1. Eine Organisation veröffentlicht mehr als 50 Konnektoren für interne APIs und Dienste von Drittanbietern
-2. Das Datenteam abonniert nur die Konnektoren für das Data Warehouse und die Analytics-API
+2. Das Datenteam abonniert nur die Konnektoren für Data-Warehouse- und Analytics-APIs
 3. Das Marketingteam abonniert nur die Konnektoren für das CRM und die E-Mail-Plattform
 4. Der Arbeitsbereich jedes Teammitglieds bleibt fokussiert und übersichtlich
 

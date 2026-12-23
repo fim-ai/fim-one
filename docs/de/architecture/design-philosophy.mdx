@@ -14,13 +14,13 @@ FIM Ones DAG-Ausführungsmodul wurde mit bewusster Zurückhaltung entworfen. Meh
 
 Das Hinzufügen eines expliziten Handoff-Protokolls würde duplizieren, was Schrittabhängigkeiten bereits bieten, ohne zusätzliche Ausdruckskraft zu bringen.
 
-## Backflow — Nicht erforderlich
+## Rückfluss — nicht benötigt
 
-**Muster**: Nachgelagerte Schritte geben Ergebnisse an vorgelagerte Schritte zurück, damit diese erneut bewertet werden (auch als Backpropagation von Ergebnissen bezeichnet).
+**Muster**: Nachgelagerte Schritte führen Ergebnisse an vorgelagerte Schritte zurück, damit diese erneut bewertet werden (auch als Rückpropagation von Ergebnissen bezeichnet).
 
-**Warum ausgeschlossen**: Die Re-Plan-Schleife des PlanAnalyzer deckt diesen Anwendungsfall bereits ab. Nachdem alle Schritte abgeschlossen sind, bewertet der Analyzer, ob das ursprüngliche Ziel erreicht wurde. Falls nicht (und der Analyzer das Ziel nicht als unerreichbar einstuft), löst er eine Neuplanung der verbleibenden Aufgaben aus – mit dem Kontext aus den Ergebnissen der vorherigen Runde, einschließlich dessen, was schiefgelaufen ist und was gelernt wurde.
+**Warum ausgeschlossen**: Die Re-Plan-Schleife des PlanAnalyzer deckt diesen Anwendungsfall bereits ab. Nachdem alle Schritte abgeschlossen sind, bewertet der Analyzer, ob das ursprüngliche Ziel erreicht wurde. Falls nicht (und der Analyzer das Ziel nicht als unerreichbar einstuft), löst er eine Neuplanung der verbleibenden Arbeit aus und verwendet dabei den Kontext aus den Ergebnissen der vorherigen Runde — einschließlich dessen, was schiefgelaufen ist und was gelernt wurde.
 
-Dies ist ein gröberer, aber robusterer Ansatz als Backflow pro Schritt. Backflow pro Schritt erzeugt komplexe Feedbackschleifen, die schwer zu debuggen sind und zu Endlosschleifen führen können. Die Re-Plan-Schleife erzielt denselben korrigierenden Effekt mit einem übersichtlicheren Ausführungsmodell: planen, ausführen, bewerten und bei Bedarf neu planen.
+Dies ist ein gröberer, aber robusterer Ansatz als ein Rückfluss pro Schritt. Ein Rückfluss pro Schritt erzeugt komplexe Rückkopplungsschleifen, die schwer zu debuggen sind und zu Endlosschleifen führen können. Die Re-Plan-Schleife erzielt denselben korrigierenden Effekt mit einem übersichtlicheren Ausführungsmodell: planen, ausführen, bewerten und bei Bedarf neu planen.
 
 ## Teams (Agent-Kommunikation) — Nicht erforderlich
 

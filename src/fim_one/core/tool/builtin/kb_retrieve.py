@@ -8,6 +8,9 @@ from typing import Any
 
 from fim_one.core.tool.base import BaseTool
 
+# The most passages a call may ask for when the agent sets no limit.
+_MAX_TOP_K = 50
+
 
 def _source_name(doc: Any) -> str:
     """Human-readable origin of a retrieved chunk.
@@ -35,8 +38,12 @@ class KBRetrieveTool(BaseTool):
         kb_ids: list[str] | None = None,
         kb_owner_map: dict[str, str] | None = None,
         kb_resolver: Callable[[Sequence[str]], Awaitable[dict[str, str]]] | None = None,
+        top_k: int | None = None,
     ) -> None:
         self._user_id = user_id
+        # The agent's setting: the default number of passages and the most
+        # a call may ask for. ``None`` leaves both to the model (default 5).
+        self._top_k = top_k
         self._bound_kb_ids = kb_ids or []
         self._kb_owner_map = kb_owner_map or {}
         # With no bound knowledge bases the model names one per call. The
@@ -85,10 +92,15 @@ class KBRetrieveTool(BaseTool):
             }
             required.append("kb_id")
 
+        default_top_k = self._top_k or 5
         props["top_k"] = {
             "type": "integer",
-            "description": "Number of results to return (default: 5).",
-            "default": 5,
+            "description": (
+                f"Number of results to return (default: {default_top_k}"
+                + (f", at most {self._top_k}" if self._top_k else "")
+                + ")."
+            ),
+            "default": default_top_k,
         }
 
         return {
@@ -108,8 +120,15 @@ class KBRetrieveTool(BaseTool):
         if not kb_ids:
             return "[Error] kb_id is required (no bound knowledge bases)"
 
-        top_k: int = int(kwargs.get("top_k", 5))
+        top_k: int = int(kwargs.get("top_k", self._top_k or 5))
+        # The agent's setting caps it; without one, at most _MAX_TOP_K.
+        top_k = max(1, min(top_k, self._top_k or _MAX_TOP_K))
         user_id = self._user_id or os.environ.get("_TOOL_USER_ID", "default")
+        # Whose search this is: the person the tool was built for (not the
+        # owner whose namespace is read). Documents limited to others are
+        # left out; with nobody known, only unlimited ones are returned. The
+        # process-wide fallback above is never a viewer.
+        viewer_id = self._user_id or None
 
         if not self._bound_kb_ids and self._kb_resolver is not None:
             try:
@@ -124,6 +143,7 @@ class KBRetrieveTool(BaseTool):
             kb_ids = [kb_id for kb_id in kb_ids if kb_id in readable]
 
         try:
+            from fim_one.rag.retrieval_log import merge_by_score
             from fim_one.web.deps import get_kb_manager
 
             manager = get_kb_manager()
@@ -135,15 +155,11 @@ class KBRetrieveTool(BaseTool):
                 # falling back to current user for self-owned KBs.
                 _kb_user = self._kb_owner_map.get(kb_id, user_id)
                 documents = await manager.retrieve(
-                    query, kb_id=kb_id, user_id=_kb_user, top_k=top_k
+                    query, kb_id=kb_id, user_id=_kb_user, top_k=top_k, viewer_id=viewer_id
                 )
                 all_docs.extend(documents)
 
-            # Sort by score descending, take top_k
-            all_docs.sort(
-                key=lambda d: d.score if d.score is not None else 0, reverse=True
-            )
-            all_docs = all_docs[:top_k]
+            all_docs = merge_by_score([(doc, doc) for doc in all_docs], top_k)
 
             if not all_docs:
                 return "No relevant documents found."

@@ -14,19 +14,19 @@ Le mode vision est automatique par défaut. Si le modèle que vous avez configur
 
 ## Matrice de prise en charge des formats
 
-Chaque format de document dispose d’un pipeline de traitement dédié. Le comportement varie selon que le modèle prend en charge la vision ou non.
+Chaque format de document dispose d’un pipeline de traitement dédié. Le comportement varie selon que le modèle prend en charge la vision.
 
-| Format | Extraction du texte | Mode vision (`supports_vision=ON`) | Solution de repli (`supports_vision=OFF`) |
-|--------|---------------------|--------------------------------------|-----------------------------------|
-| **PDF** | pdfplumber (texte extrait page par page) | Traitement intelligent : les pages riches en texte extraient le texte et les images intégrées (économique en tokens) ; les pages numérisées ou composées uniquement d’images sont rendues au format PNG pleine page via PyMuPDF | Extraction du texte uniquement ; l’agent lit le contenu via l’outil `read_uploaded_file` |
+| Format | Extraction du texte | Mode vision (`supports_vision=ON`) | Repli (`supports_vision=OFF`) |
+|--------|---------------------|------------------------------------|-------------------------------|
+| **PDF** | pdfplumber (texte page par page) | Traitement intelligent : les pages riches en texte extraient le texte et les images intégrées (économe en tokens) ; les pages numérisées ou contenant uniquement des images sont rendues au format PNG pleine page via PyMuPDF | Extraction du texte uniquement ; l’agent lit le document via l’outil `read_uploaded_file` |
 | **DOCX / DOC** | markitdown (conversion en Markdown) | Images intégrées extraites avec des marqueurs de position `[Figure N]` via python-docx | Extraction du texte uniquement ; les images sont perdues |
 | **PPTX / PPT** | markitdown (texte de chaque diapositive) | Images intégrées extraites avec des marqueurs `[Figure N]` et des séparateurs de diapositives via python-pptx | Extraction du texte uniquement ; les éléments visuels des diapositives sont perdus |
 | **XLSX / XLS** | markitdown (structure des tableaux préservée) | Identique au mode texte (les tableaux ne bénéficient pas de la vision) | Identique |
-| **Images** (JPG, PNG, GIF, WebP) | N/A | Envoyées sous forme de blocs de contenu de vision `image_url` | Annotées comme `[Attached images (text-only model, not displayed): filename (file_id: ...)]` — le modèle en est informé, mais ne peut pas voir le contenu |
+| **Images** (JPG, PNG, GIF, WebP) | N/A | Envoyées sous forme de blocs de contenu de vision `image_url` | Annotées comme suit : `[Attached images (text-only model, not displayed): filename (file_id: ...)]` — le modèle en est informé, mais ne peut pas voir leur contenu |
 | **Fichiers texte** (TXT, MD, PY, JS, HTML, CSV, JSON) | Lecture / analyse directe | N/A (le texte reste du texte) | Identique |
 
 <Tip>
-**Pour une fidélité visuelle maximale**, exportez les fichiers DOCX ou PPTX au format PDF avant de les importer. Le mode vision des PDF restitue la mise en page complète — texte, images, graphiques et formatage — en une seule image.
+**Pour une fidélité visuelle maximale**, exportez les fichiers DOCX ou PPTX au format PDF avant de les importer. Le mode vision des PDF restitue la mise en page complète — texte, images, graphiques et mise en forme — dans une seule image.
 </Tip>
 
 ## Fonctionnement
@@ -79,7 +79,7 @@ DOCUMENT_PROCESSING_MODE=text
 
 ### 3. Paramètre par requête
 
-Transmettez le paramètre `doc_mode` dans la chat API pour contrôler le traitement d’une seule requête :
+Transmettez le paramètre `doc_mode` dans l’API de chat pour contrôler le traitement d’une seule requête :
 
 ```json
 {
@@ -179,11 +179,11 @@ Cela aide les utilisateurs à comprendre et à résoudre les problèmes de trait
 
 ### Pour les administrateurs
 
-- **Activez la vision de manière sélective.** Activez `supports_vision` uniquement sur les modèles qui prennent réellement en charge les entrées d’images. Une mauvaise configuration consomme inutilement des tokens lors du cycle de nouvelle tentative de secours.
-- **Commencez par le mode `auto`.** Le comportement par défaut convient à la plupart des déploiements : la vision est utilisée lorsqu’elle est utile et disponible.
+- **Activez la vision de manière sélective.** N’activez `supports_vision` que sur les modèles qui prennent réellement en charge l’entrée d’images. Une mauvaise configuration gaspille des tokens lors du cycle de nouvelle tentative de secours.
+- **Commencez par le mode `auto`.** Le comportement par défaut convient à la plupart des déploiements : la vision est utilisée lorsqu’elle est avantageuse et disponible.
 - **Surveillez l’utilisation des tokens.** Après avoir activé la vision, surveillez le tableau de bord de consommation des tokens. Si les coûts augmentent de manière inattendue, ajustez `DOCUMENT_VISION_MAX_PAGES` ou `DOCUMENT_VISION_DPI`.
 
-- **Utilisez l’image sandbox préconfigurée.** Le fichier `Dockerfile.sandbox` inclut les packages courants de data science (pdfplumber, Pillow, pandas, etc.) nécessaires à l’exécution de code IA sur des documents. Construisez-la avec `docker compose` ou manuellement avec `docker build -f Dockerfile.sandbox -t fim-sandbox:python .` afin de garantir que l’exécution du code fonctionne dans des conteneurs `--network=none`.
+- **Utilisez l’image sandbox préconstruite.** Le `Dockerfile.sandbox` inclut les packages courants de data science (pdfplumber, Pillow, pandas, etc.) nécessaires à l’exécution de code IA sur des documents. Construisez-la via `docker compose` ou manuellement avec `docker build -f Dockerfile.sandbox -t fim-sandbox:python .` afin de garantir que l’exécution du code fonctionne dans des conteneurs `--network=none`.
 
 ### Pour les utilisateurs finaux
 

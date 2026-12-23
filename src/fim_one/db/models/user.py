@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
-import sqlalchemy as sa
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+import sqlalchemy as sa
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from fim_one.core.security.encryption import EncryptedString
@@ -17,11 +26,11 @@ if TYPE_CHECKING:
     from .billing import BillingPlan, Subscription
     from .connector import Connector
     from .conversation import Conversation
+    from .identity import ExternalIdentity
     from .knowledge_base import KnowledgeBase
     from .mcp_server import MCPServer
     from .model_config import ModelConfig
     from .notification_preference import NotificationPreference
-    from .oauth_binding import UserOAuthBinding
     from .skill import Skill
     from .workflow import Workflow
 
@@ -122,7 +131,7 @@ class User(UUIDPKMixin, TimestampMixin, Base):
     mcp_servers: Mapped[list[MCPServer]] = relationship(
         back_populates="user", lazy="raise", cascade="all, delete-orphan"
     )
-    oauth_bindings: Mapped[list[UserOAuthBinding]] = relationship(
+    oauth_bindings: Mapped[list[ExternalIdentity]] = relationship(
         back_populates="user", lazy="raise", cascade="all, delete-orphan"
     )
     workflows: Mapped[list[Workflow]] = relationship(

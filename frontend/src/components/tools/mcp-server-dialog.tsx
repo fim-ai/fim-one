@@ -34,6 +34,14 @@ import {
 } from "@/lib/mcp-server-notice"
 import { useAddressPrivateWarning } from "@/hooks/use-address-private-warning"
 import { toast } from "sonner"
+import { getErrorMessage } from "@/lib/error-utils"
+import {
+  EMPTY_OAUTH_FORM,
+  OAuthClientFields,
+  oauthFormFrom,
+  oauthInputFrom,
+  type OAuthClientForm,
+} from "@/components/oauth/oauth-client-fields"
 import type { MCPServerResponse, MCPServerCreate, MCPServerUpdate } from "@/types/mcp-server"
 
 export interface MCPServerInitialValues {
@@ -67,6 +75,8 @@ export function MCPServerDialog({
   stdioReason = null,
 }: MCPServerDialogProps) {
   const t = useTranslations("tools")
+  const to = useTranslations("oauth")
+  const tError = useTranslations("errors")
   const addressWarning = useAddressPrivateWarning()
   const tc = useTranslations("common")
   const isEdit = !!server
@@ -83,6 +93,9 @@ export function MCPServerDialog({
   const [headerPairs, setHeaderPairs] = useState<Array<{ key: string; value: string }>>([])
   const [isActive, setIsActive] = useState(false)
   const [allowFallback, setAllowFallback] = useState(false)
+  const [useOAuth, setUseOAuth] = useState(false)
+  const [oauthForm, setOauthForm] = useState<OAuthClientForm>({ ...EMPTY_OAUTH_FORM })
+  const [toolTimeout, setToolTimeout] = useState("")
   const [isSaving, setIsSaving] = useState(false)
   const [showCloseConfirm, setShowCloseConfirm] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
@@ -134,6 +147,9 @@ export function MCPServerDialog({
         )
         setIsActive(server.is_active)
         setAllowFallback(server.allow_fallback ?? false)
+        setUseOAuth(server.auth_type === "oauth2")
+        setOauthForm(oauthFormFrom(server.oauth_config))
+        setToolTimeout(server.tool_timeout_seconds ? String(server.tool_timeout_seconds) : "")
       } else {
         setName(initialValues?.name ?? "")
         setDescription(initialValues?.description ?? "")
@@ -153,7 +169,10 @@ export function MCPServerDialog({
         )
         setHeaderPairs([])
         setIsActive(true)
-        setAllowFallback(true)
+        setAllowFallback(false)
+        setUseOAuth(false)
+        setOauthForm({ ...EMPTY_OAUTH_FORM })
+        setToolTimeout("")
       }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -175,7 +194,10 @@ export function MCPServerDialog({
       ) ||
       JSON.stringify(headerPairs) !== JSON.stringify(
         server.headers ? Object.entries(server.headers).map(([key, value]) => ({ key, value })) : []
-      )
+      ) ||
+      useOAuth !== (server.auth_type === "oauth2") ||
+      JSON.stringify(oauthForm) !== JSON.stringify(oauthFormFrom(server.oauth_config)) ||
+      toolTimeout !== (server.tool_timeout_seconds ? String(server.tool_timeout_seconds) : "")
     : name !== (initialValues?.name ?? "") ||
       description !== (initialValues?.description ?? "") ||
       command !== (initialValues?.command ?? "") ||
@@ -187,7 +209,9 @@ export function MCPServerDialog({
           ? Object.entries(initialValues.env).map(([k, v]) => ({ key: k, value: v }))
           : []
       ) ||
-      headerPairs.length > 0
+      headerPairs.length > 0 ||
+      useOAuth ||
+      toolTimeout.trim().length > 0
 
   const handleClose = (open: boolean) => {
     if (!open && isDirty) {
@@ -228,6 +252,13 @@ export function MCPServerDialog({
     if ((transport === "sse" || transport === "streamable_http") && !url.trim()) {
       errors.url = t("urlRequired")
     }
+    const timeoutValue = toolTimeout.trim() ? Number(toolTimeout.trim()) : null
+    if (
+      timeoutValue !== null &&
+      (!Number.isInteger(timeoutValue) || timeoutValue < 1 || timeoutValue > 3600)
+    ) {
+      errors.toolTimeout = t("toolTimeoutInvalid")
+    }
     if (Object.keys(errors).length > 0) {
       setFieldErrors(prev => ({ ...prev, ...errors }))
       return
@@ -258,6 +289,13 @@ export function MCPServerDialog({
             )
           : null
 
+      const oauthOn = useOAuth && transport !== "stdio"
+      const authFields = {
+        auth_type: oauthOn ? ("oauth2" as const) : ("none" as const),
+        oauth_config: oauthOn ? oauthInputFrom(oauthForm) : null,
+        tool_timeout_seconds: timeoutValue,
+      }
+
       let saved: MCPServerResponse
       if (isEdit && server) {
         const body: MCPServerUpdate = {
@@ -272,6 +310,7 @@ export function MCPServerDialog({
           headers: headersObj,
           is_active: isActive,
           allow_fallback: allowFallback,
+          ...authFields,
         }
         const updated = await mcpServerApi.update(server.id, body)
         onSuccess(updated)
@@ -289,6 +328,7 @@ export function MCPServerDialog({
           headers: headersObj,
           is_active: isActive,
           allow_fallback: allowFallback,
+          ...authFields,
         }
         const created = await mcpServerApi.create(body)
         onSuccess(created)
@@ -300,8 +340,8 @@ export function MCPServerDialog({
         toast.warning(addressWarning(saved), { duration: 15000 })
       }
       onOpenChange(false)
-    } catch {
-      toast.error(t("failedToSaveMcpServer"))
+    } catch (err) {
+      toast.error(getErrorMessage(err, tError) || t("failedToSaveMcpServer"))
     } finally {
       setIsSaving(false)
     }
@@ -522,8 +562,43 @@ export function MCPServerDialog({
                 ))}
                 <p className="text-xs text-muted-foreground">{t("httpHeadersHint")}</p>
               </div>
+              <div className="flex items-center justify-between rounded-md border border-border px-3 py-2">
+                <div className="space-y-0.5 pr-3">
+                  <p className="text-sm font-medium">{to("useOAuth")}</p>
+                  <p className="text-xs text-muted-foreground">{to("useOAuthHint")}</p>
+                </div>
+                <Switch checked={useOAuth} onCheckedChange={setUseOAuth} />
+              </div>
+              {useOAuth && (
+                <OAuthClientFields
+                  value={oauthForm}
+                  onChange={setOauthForm}
+                  stored={server?.oauth_config}
+                  discoverable
+                />
+              )}
             </>
           )}
+
+          {/* Time one tool call may take */}
+          <div className="grid gap-1.5">
+            <label className="text-sm font-medium" htmlFor="mcp-tool-timeout">
+              {t("toolTimeout")} <span className="text-muted-foreground font-normal">({tc("optional")})</span>
+            </label>
+            <Input
+              id="mcp-tool-timeout"
+              inputMode="numeric"
+              placeholder="120"
+              value={toolTimeout}
+              onChange={(e) => { setToolTimeout(e.target.value); clearFieldError("toolTimeout") }}
+              aria-invalid={!!fieldErrors.toolTimeout}
+            />
+            {fieldErrors.toolTimeout ? (
+              <p className="text-sm text-destructive">{fieldErrors.toolTimeout}</p>
+            ) : (
+              <p className="text-xs text-muted-foreground">{t("toolTimeoutHint")}</p>
+            )}
+          </div>
 
           {/* Smithery docs link */}
           {smitheryUrl && (

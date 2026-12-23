@@ -343,28 +343,28 @@ darum, das, was bereits in der Codebasis vorhanden ist, fertigzustellen und korr
 nicht darum, neue Funktionsbereiche zu eröffnen. Alles, was unten nicht aufgeführt ist, ist nicht
 geplant; siehe den abschließenden Hinweis.
 
-### v0.9.5 — Unfertiges abschließen
+### v0.9.5 — Abschluss des Vorhandenen
 
-**Ziel**: Die bereits im Code vorhandenen, halb fertigen Pfade abschließen.
+**Ziel**: Die bereits im Code vorhandenen, halbfertigen Pfade abschließen.
 
-- [x] Chunk-basierte Komprimierungseingaben und modellabhängige Budgets im Haupt-Chatpfad, damit jede Modellkombination innerhalb des Kontextfensters bleibt
-- [x] Eine Zugangsdatenregel und ein Aufrufdatensatz für Chat, delegierte Agenten und Workflow-Schritte; MCP-Aufrufe werden aufgezeichnet
-- [x] Ein gemeinsam genutzter MCP-Server mit Zugangsdaten in seiner URL oder seinen Startargumenten ist nur für den Eigentümer verfügbar, solange Fallback deaktiviert ist
-- [x] Schreibgeschützte Datenbank-Connectoren werden durch eine schreibgeschützte Transaktion erzwungen (PostgreSQL-Familie, MySQL), nicht nur durch eine Schlüsselwortprüfung
-- [x] Workflow-Datenbankschritte binden `{{variable}}`-Werte als Abfrageparameter; Triggerantworten enthalten einen Fehlercode statt Schrittdetails
-- [x] Workflow-Genehmigungen halten die Ausführung an und setzen sie nach der Entscheidung fort, auch über Neustarts hinweg; Genehmigungs-Posteingang; Absturz-Wiederherstellung für unterbrochene Ausführungen
+- [x] Chunked-Compaction-Eingaben und modellbewusste Budgets im zentralen Chat-Pfad, damit jede Modellkombination innerhalb des Kontextfensters bleibt
+- [x] Eine Berechtigungsregel und ein Aufrufdatensatz für Chat, delegierte Agenten und Workflow-Schritte; MCP-Aufrufe werden aufgezeichnet
+- [x] Ein gemeinsam genutzter MCP-Server mit einer Berechtigung in seiner URL oder seinen Startargumenten ist nur für den Eigentümer verfügbar, solange der Fallback deaktiviert ist
+- [x] Schreibgeschützte Datenbank-Connectoren werden durch eine schreibgeschützte Transaktion erzwungen (PostgreSQL-Familie, MySQL), nicht allein durch eine Schlüsselwortprüfung
+- [x] Datenbankschritte in Workflows binden `{{variable}}`-Werte als Abfrageparameter; Trigger-Antworten enthalten einen Fehlercode statt Schrittdetails
+- [x] Workflow-Genehmigungen unterbrechen die Ausführung und setzen sie nach der Entscheidung fort, auch über Neustarts hinweg; Genehmigungs-Posteingang; Absturzbehebung für unterbrochene Ausführungen
 - [x] Eingabetypen des Workflow-Startschritts werden vor Beginn einer Ausführung geprüft; Connector-Aktionen, die eine Bestätigung erfordern, können in Workflows verwendet werden
-- [x] Ein Audit-Eintrag für Konto-, Organisations-, Zugangsdaten-, Ressourcen- und Genehmigungsaktionen mit IP-Adresse und Ergebnis; OAuth-Anmeldungen werden protokolliert
-- [x] Nutzung wird aus einem nur anhängbaren Ledger gelesen: Durch das Löschen wird „verwendet“ nicht verringert; gestoppte und fehlgeschlagene Durchläufe sowie KI-Hilfsfunktionen werden mitgezählt
-- [x] Audit-Aufbewahrung mit täglicher Bereinigung; Organisationsadministratoren und Benutzer können ihre eigenen Audits lesen; gelöschte Benutzer werden in aufbewahrten Datensätzen deidentifiziert
-- [x] In einem Container wird die Codeausführung in der Sandbox ausgeführt, sofern nicht `ALLOW_LOCAL_CODE_EXEC=true` gesetzt ist; ein übrig gebliebenes `local` in `.env` hat keine Wirkung
-- [x] Passwortänderungen, Abmeldung und Deaktivierung eines Kontos weisen bereits ausgestellte Tokens zurück, einschließlich solcher aus derselben Sekunde
-- [x] Für den ersten Administrator ist `FIM_SETUP_TOKEN` erforderlich, und nur eine Einrichtung kann erfolgreich abgeschlossen werden
+- [x] Ein Audit-Datensatz für Konto-, Organisations-, Berechtigungs-, Ressourcen- und Genehmigungsaktionen, einschließlich IP-Adresse und Ergebnis; OAuth-Anmeldungen werden protokolliert
+- [x] Die Nutzung wird aus einem Ledger gelesen, an das nur angehängt wird: Das Löschen verringert den Wert „verbraucht“ nicht; gestoppte und fehlgeschlagene Durchläufe sowie die AI-Hilfsfunktionen werden gezählt
+- [x] Aufbewahrung von Audit-Daten mit täglicher Bereinigung; Organisationsadministratoren und Benutzer können ihre eigenen Audits lesen; gelöschte Benutzer werden in aufbewahrten Datensätzen de-identifiziert
+- [x] In einem Container wird die Codeausführung in der Sandbox durchgeführt, sofern nicht `ALLOW_LOCAL_CODE_EXEC=true` gesetzt ist; ein verbliebenes `local` in `.env` hat keine Wirkung
+- [x] Passwortänderungen, Abmeldungen und die Deaktivierung eines Kontos lehnen bereits ausgestellte Token ab, einschließlich solcher aus derselben Sekunde
+- [x] Der erste Administrator benötigt `FIM_SETUP_TOKEN`, und nur eine Einrichtung kann erfolgreich sein
 - [x] MCP-HTTP- und SSE-Verbindungen prüfen die Hostadresse bei jeder Anfrage erneut
-- [ ] Streaming-Nutzungszahlen der Responses-Bridge beim nächsten LiteLLM-Upgrade überprüfen (fehlerhafte Zuordnung im Upstream vermutet)
-- [ ] Die LiteLLM-Chat→Responses-Bridge außer Betrieb nehmen, sobald der native GPT-5.x-Pfad einen vollständigen Release durchlaufen hat
-- [ ] Stripe-Abrechnung produktiv schalten — nächtlicher Abgleich mit Stripe auf verpasste Webhooks, vollständige Regressionstests über den gesamten Stack, aktive Preis-ID
-- [x] Pull Requests ohne signierte CLA werden nach 7 Tagen ohne vorherige Erinnerung geschlossen; der Branch bleibt erhalten
+- [ ] Die Streaming-Nutzungszahlen der Responses-Bridge beim nächsten LiteLLM-Upgrade überprüfen (eine fehlerhafte Zuordnung im Upstream wird vermutet)
+- [ ] Die LiteLLM-Chat→Responses-Bridge außer Betrieb nehmen, sobald der native GPT-5.x-Pfad eine vollständige Veröffentlichung durchlaufen hat
+- [ ] Stripe-Abrechnung produktiv schalten — nächtlicher Abgleich mit Stripe auf verpasste Webhooks, vollständige Full-Stack-Regressionstests, produktive Preis-ID
+- [x] Pull Requests ohne signiertes CLA werden nach 7 Tagen ohne vorherige Erinnerung geschlossen; der Branch bleibt erhalten
 
 ### Aus dem Pre-Replan-Plan v0.9 ausgeliefert
 

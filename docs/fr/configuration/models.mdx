@@ -13,12 +13,12 @@ FIM One utilise trois rôles de modèles :
 | Rôle | Variable d’environnement | Utilisé pour |
 |---|---|---|
 | **Général** | `LLM_MODEL` | Planification, analyse, agent ReAct, raisonnement complexe |
-| **Rapide** | `FAST_LLM_MODEL` | Étapes du DAG marquées comme `fast` par le planificateur, itérations de décision des outils ReAct, condensation du contexte (moins coûteux, plus rapide) |
+| **Rapide** | `FAST_LLM_MODEL` | Étapes DAG que le planificateur marque comme `fast`, itérations de décision des outils ReAct, compression du contexte (moins coûteuse et plus rapide) |
 | **Raisonnement** | `REASONING_LLM_MODEL` | Analyse approfondie, planification complexe, démonstrations mathématiques |
 
-Les modèles Rapide et Raisonnement utilisent le modèle Général comme solution de repli s’ils ne sont pas configurés. Pour les déploiements en production, l’utilisation d’au moins deux modèles (Général + Rapide) offre le meilleur équilibre entre coût et qualité.
+Les modèles Rapide et Raisonnement utilisent le modèle Général comme solution de repli s’ils ne sont pas configurés. Pour les déploiements en production, séparer au moins deux modèles (Général + Rapide) offre le meilleur équilibre entre coût et qualité.
 
-Ces rôles peuvent être configurés via des variables d’environnement ou depuis la fonctionnalité **Groupes de modèles** de l’interface d’administration, qui permet de basculer en un clic entre différents ensembles de modèles. Consultez [Gestion des modèles](/configuration/model-management) pour accéder au guide complet de l’interface d’administration.
+Ces rôles peuvent être configurés via des variables ENV ou dans l’interface d’administration grâce à la fonctionnalité **Groupes de modèles**, qui permet de basculer en un clic entre différents ensembles de modèles. Consultez [Gestion des modèles](/configuration/model-management) pour accéder au guide complet de l’interface d’administration.
 
 ---
 
@@ -121,15 +121,15 @@ Si vous utilisez un modèle qui pense toujours (MiniMax M2.7, `deepseek-reasoner
 
 ### OpenAI
 
-L’option la plus éprouvée. Les modèles OpenAI offrent la meilleure prise en charge native de l’appel de fonctions (tool-calling), ce qui a un impact direct sur la fiabilité des agents. La famille GPT-5 (à partir d’août 2025) constitue un bond générationnel majeur par rapport à GPT-4.
+L’option la plus éprouvée. Les modèles OpenAI offrent la meilleure prise en charge native de l’appel de fonctions (appel d’outils), ce qui a un impact direct sur la fiabilité des agents. La famille GPT-5 (août 2025 et versions ultérieures) représente un bond générationnel majeur par rapport à GPT-4.
 
 **Modèles recommandés :**
 - Principal : `gpt-5.4` (dernier modèle phare, mars 2026 — contexte de plus d’un million de tokens, utilisation de l’ordinateur) ou `o3` (meilleure précision en matière de raisonnement)
-- Rapide : `gpt-5.4-mini` (0,75 $/4,50 $ par MTok) ou `gpt-5.4-nano` (le moins cher, à 0,20 $/1,25 $ par MTok)
-- Rapide économique : `gpt-5-mini` (0,25 $/2,00 $) et `gpt-5-nano` (0,05 $/0,40 $) restent disponibles à des tarifs inférieurs
+- Rapide : `gpt-5.4-mini` ($0.75/$4.50 par MTok) ou `gpt-5.4-nano` (le moins cher à $0.20/$1.25 par MTok)
+- Rapide économique : `gpt-5-mini` ($0.25/$2.00) et `gpt-5-nano` ($0.05/$0.40) restent disponibles à des prix inférieurs
 - Hérité : `gpt-4.1` (toujours disponible dans l’API, contexte d’un million de tokens, adapté au codage)
 
-**Raisonnement :** définissez `LLM_REASONING_EFFORT=medium` — cette configuration fonctionne nativement avec les modèles de la série o et GPT-5.x. GPT-5.4 prend en charge `reasoning_effort` avec les niveaux `none`, `low`, `medium`, `high` et `xhigh`. La série o exige `max_completion_tokens` au lieu de `max_tokens`, ce que LiteLLM gère automatiquement. Remarque : `/v1/chat/completions` rejette les requêtes GPT-5.x qui combinent des outils avec le raisonnement. FIM One utilise donc directement l’API Responses pour GPT-5.x, où ces deux fonctionnalités peuvent être utilisées ensemble. Ce chemin transmet également le raisonnement chiffré de chaque tour au tour suivant : ainsi, un agent qui construit une réponse en plusieurs étapes conserve ce qu’il a déjà déduit au lieu de tout recalculer à chaque appel d’outil. Les points de terminaison sans route `/v1/responses` reviennent aux chat completions avec un `reasoning_effort: "none"` explicite pendant les étapes d’utilisation d’outils par l’agent, et `FIM_GPT5_RESPONSES_MODE` permet de forcer manuellement ce mode de repli. Les autres familles de modèles sur les points de terminaison compatibles avec OpenAI restent sur les chat completions : Responses ne leur apporte aucun avantage, et les couches d’adaptation proxy qui l’implémentent peuvent fortement mettre en mémoire tampon la diffusion en continu. GPT-5 et les versions ultérieures n’acceptent que la température par défaut ; FIM One supprime toute autre valeur de la requête et envoie `max_completion_tokens` au lieu de `max_tokens`.
+**Raisonnement :** définissez `LLM_REASONING_EFFORT=medium` — cette option fonctionne nativement avec les modèles de la série o et GPT-5.x. GPT-5.4 prend en charge `reasoning_effort` avec les niveaux `none`, `low`, `medium`, `high` et `xhigh`. La série o nécessite `max_completion_tokens` au lieu de `max_tokens`, ce que LiteLLM gère automatiquement. Remarque : `/v1/chat/completions` rejette les requêtes GPT-5.x qui combinent des outils et le raisonnement. FIM One utilise donc directement l’API Responses pour GPT-5.x, où ces deux fonctionnalités peuvent être utilisées conjointement. Cette voie transmet également le raisonnement chiffré de chaque tour au suivant, de sorte qu’un agent qui construit une réponse en plusieurs étapes conserve ce qu’il a déjà déduit au lieu de devoir le recalculer à chaque appel d’outil. Les endpoints sans route `/v1/responses` utilisent comme solution de secours les complétions de chat avec un `reasoning_effort: "none"` explicite pendant les étapes d’utilisation des outils par l’agent, et `FIM_GPT5_RESPONSES_MODE` permet de forcer manuellement cette solution de secours. Les autres familles de modèles sur les endpoints compatibles avec OpenAI restent sur les complétions de chat : elles ne tirent aucun bénéfice de Responses, et les couches proxy qui l’émulent peuvent fortement mettre en tampon le streaming. GPT-5 et les versions ultérieures n’acceptent que la température par défaut ; FIM One supprime toute autre valeur de la requête et envoie `max_completion_tokens` au lieu de `max_tokens`.
 
 | Modèle | Entrée $/MTok | Sortie $/MTok | Contexte |
 |---|---|---|---|
@@ -172,9 +172,9 @@ Claude excelle dans le raisonnement nuancé et les tâches complexes en plusieur
 
 **URL de base :** `https://api.anthropic.com/v1/`
 
-Opus 4.6 et Sonnet 4.6 disposent d’une fenêtre de contexte de 1 M (disponibles de manière générale depuis le 13 mars 2026 — aucun en-tête bêta requis). Haiku 4.5 dispose d’une fenêtre de contexte de 200 K.
+Opus 4.6 et Sonnet 4.6 disposent d’une fenêtre de contexte de 1 M (disponible de manière générale depuis le 13 mars 2026 — aucun en-tête bêta requis). Haiku 4.5 dispose d’une fenêtre de contexte de 200 K.
 
-**Raisonnement :** définissez `LLM_REASONING_EFFORT=medium`. LiteLLM achemine les modèles Anthropic via l’API native, de sorte que `reasoning_content` (raisonnement étendu) est entièrement renvoyé et visible dans l’interface, à l’étape « thinking ». Claude 4.6 et les versions ultérieures utilisent le raisonnement adaptatif (`thinking: {type: "adaptive"}` ainsi que `output_config.effort`) à la place d’un paramètre `budget_tokens` manuel. FIM One l’émet directement au lieu de s’appuyer sur le mappage de LiteLLM. Anthropic exige `temperature=1` lorsque le raisonnement est actif, et le système s’en charge pour vous : lorsque le raisonnement est activé, Claude 4.5 et les versions antérieures reçoivent `temperature=1.0`, tandis que les modèles utilisant le raisonnement adaptatif (4.6 et versions ultérieures) voient `temperature` supprimé de la requête ; pour les modèles qui rejettent entièrement les paramètres d’échantillonnage, ce paramètre est supprimé, que le raisonnement soit activé ou non. Ne définissez pas `LLM_TEMPERATURE=1` manuellement. Consultez [Raisonnement étendu](/configuration/environment-variables#extended-thinking-reasoning) pour plus de détails.
+**Raisonnement :** définissez `LLM_REASONING_EFFORT=medium`. LiteLLM achemine les modèles Anthropic via l’API native. Ainsi, `reasoning_content` (réflexion étendue) est entièrement renvoyé et visible dans l’interface utilisateur, à l’étape « réflexion ». Claude 4.6 et les versions ultérieures utilisent la réflexion adaptative (`thinking: {type: "adaptive"}` ainsi que `output_config.effort`) à la place d’un paramètre `budget_tokens` manuel. FIM One l’émet directement plutôt que de s’appuyer sur le mappage de LiteLLM. Anthropic exige `temperature=1` lorsque la réflexion est active, et le système applique automatiquement cette règle : lorsque la réflexion est activée, Claude 4.5 et les versions antérieures reçoivent `temperature=1.0`, tandis que les modèles à réflexion adaptative (4.6 et versions ultérieures) voient leur paramètre `temperature` supprimé de la requête. Pour les modèles qui rejettent entièrement les paramètres d’échantillonnage, celui-ci est supprimé, que la réflexion soit activée ou non. Ne définissez pas `LLM_TEMPERATURE=1` manuellement. Consultez la page [Extended Thinking](/configuration/environment-variables#extended-thinking-reasoning) pour plus de détails.
 
 ```bash
 # .env — Anthropic Claude
@@ -496,30 +496,30 @@ LLM_REASONING_EFFORT=medium
 Si l'URL du relais était `https://my-relay.example.com/v1` à la place, l'indice `/claude` serait manquant — FIM One reviendrait au protocole compatible OpenAI, envoyant des requêtes `/v1/chat/completions` à un point de terminaison natif Claude, ce qui échouerait. **Le chemin URL est important.**
 </Warning>
 
-### Pourquoi c'est important
+### Pourquoi c’est important
 
-- **Le point de terminaison natif Anthropic** vous offre une prise en charge correcte de `reasoning_content` (la réflexion étendue visible dans l'interface), un format correct pour les appels d'outils et l'authentification `x-api-key` — des fonctionnalités perdues lors de l'utilisation de la traduction compatible avec OpenAI.
-- **Le point de terminaison natif Google** vous offre les paramètres natifs de Gemini et l'authentification `x-goog-api-key`.
-- **OpenAI compatible** constitue le mécanisme de secours universel et fonctionne avec n'importe quel relais, mais les fonctionnalités propres à chaque fournisseur (comme la sortie de réflexion étendue) peuvent être indisponibles.
+- **Le point de terminaison natif Anthropic** vous offre une prise en charge correcte de `reasoning_content` (la réflexion approfondie est visible dans l’interface), un format correct pour les appels d’outils et l’authentification `x-api-key` — des fonctionnalités perdues lors de l’utilisation de la traduction compatible avec OpenAI.
+- **Le point de terminaison natif Google** vous offre les paramètres natifs de Gemini et l’authentification `x-goog-api-key`.
+- **Le protocole compatible avec OpenAI** constitue le fallback universel et fonctionne avec n’importe quel relais, mais les fonctionnalités propres au fournisseur (comme la sortie de réflexion approfondie) peuvent être indisponibles.
 
 <Note>
-Si votre plateforme de relais utilise des conventions de chemin non standard (par exemple, sans `/claude` ni `/anthropic` dans l'URL), FIM One revient au protocole compatible avec OpenAI — qui fonctionne dans la plupart des cas d'utilisation. Pour bénéficier de la prise en charge complète du protocole natif, utilisez une URL de base dont l'hôte ou le chemin identifie le protocole (`/claude`, `/anthropic`, `/gemini`) ; l'interface d'administration des modèles ne propose aucun sélecteur de protocole.
+Si votre plateforme de relais utilise des conventions de chemin non standard (par exemple, sans `/claude` ni `/anthropic` dans l’URL), FIM One utilise le protocole compatible avec OpenAI — ce qui fonctionne pour la plupart des cas d’utilisation. Pour bénéficier d’une prise en charge complète du protocole natif, utilisez une URL de base dont l’hôte ou le chemin identifie le protocole (`/claude`, `/anthropic`, `/gemini`) ; l’interface d’administration des modèles ne propose pas de sélecteur de protocole.
 </Note>
 
-Les relais échouent également d'une manière dont un fournisseur direct ne le ferait pas, et la plupart de ces échecs sont silencieux : un paramètre ignoré, un point de rupture du cache supprimé, un flux mis en mémoire tampon qui ne génère jamais d'erreur. La liste organisée par symptôme se trouve dans [Pièges liés aux relais/proxy](/architecture/llm-provider-guide#relayproxy-gotchas).
+Les relais échouent également de façons qu’un fournisseur direct ne connaît pas, et la plupart de ces échecs sont silencieux : un paramètre supprimé, un point de rupture du cache retiré, un flux mis en mémoire tampon qui ne génère jamais d’erreur. La liste des symptômes est disponible dans [Pièges des relais/proxys](/architecture/llm-provider-guide#relayproxy-gotchas).
 
 <Note>
-**Les relais fonctionnent au mieux de leurs possibilités.** Le comportement documenté de FIM One est garanti pour les points de terminaison propriétaires, c'est-à-dire OpenAI, Anthropic, Google et les autres fournisseurs qui servent directement leurs propres modèles. Les relais fonctionnent et sont largement utilisés, notamment pour les modèles qui ne sont accessibles que de cette manière, mais les modifications apportées par un relais à une requête échappent à notre contrôle ; elles ne bénéficient donc d'aucune garantie de ce type. Rien n'est bloqué en fonction du nom d'hôte : les fonctionnalités sont testées pour chaque point de terminaison et les comportements non pris en charge font l'objet d'un repli autonome. Avant de signaler un bug au niveau du modèle, reproduisez-le avec le point de terminaison propriétaire.
+**Les relais fonctionnent au mieux de leurs possibilités.** Le comportement documenté de FIM One est garanti pour les points de terminaison propriétaires, c’est-à-dire OpenAI, Anthropic, Google et les autres fournisseurs qui servent directement leurs propres modèles. Les relais fonctionnent et sont largement utilisés, notamment pour les modèles uniquement accessibles de cette manière, mais les transformations qu’un relais applique à une requête échappent à notre contrôle ; elles ne bénéficient donc d’aucune garantie de ce type. Rien n’est bloqué en fonction du nom d’hôte : les capacités sont testées pour chaque point de terminaison, et les comportements non pris en charge font automatiquement l’objet d’un fallback. Avant de signaler un bug au niveau du modèle, reproduisez-le avec le point de terminaison propriétaire.
 </Note>
 
 ---
 
 ## Stratégie de Configuration
 
-### Modèle principal ou rapide : quand les séparer
+### Principal vs rapide : quand séparer
 
-- **Séparez-les** lorsque votre modèle principal est coûteux ou lent (par exemple, `gpt-5.4` + `gpt-5.4-nano`). Les itérations de décision concernant les outils, le compactage et les étapes du DAG que le planificateur marque comme `fast` s’exécutent avec le modèle rapide — en utiliser un moins coûteux permet de réaliser des économies significatives.
-- **Utilisez le même modèle** lorsque votre modèle est déjà économique (par exemple, `deepseek-chat` pour les deux). La gestion de deux modèles ne justifie pas la complexité supplémentaire.
+- **Séparez-les** lorsque votre modèle principal est coûteux ou lent (par exemple, `gpt-5.4` + `gpt-5.4-nano`). Les itérations de décision d’outil, la compaction et les étapes du DAG que le planificateur marque comme `fast` s’exécutent avec le modèle rapide : en utiliser un moins coûteux permet de réaliser des économies significatives.
+- **Utilisez le même modèle** lorsque votre modèle est déjà peu coûteux (par exemple, `deepseek-chat` pour les deux). La gestion de deux modèles n’en vaut pas la peine.
 
 ### Quand activer le raisonnement
 

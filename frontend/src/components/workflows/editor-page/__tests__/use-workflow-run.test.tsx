@@ -71,7 +71,7 @@ describe("useWorkflowRun", () => {
       "node_completed",
       "run_completed",
     ])
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/workflows/wf1/run")
+    expect(fetchMock.mock.calls[0][0]).toBe("http://localhost:8000/api/workflows/wf1/run")
   })
 
   it("forgets the count when the panel goes back to its input form", async () => {
@@ -290,7 +290,7 @@ describe("useWorkflowRun", () => {
       const { result } = renderHook(() => useWorkflowRun("wf1"))
       await act(() => result.current.startRun({}))
       await flush()
-      expect(requests()).toEqual(["POST /api/workflows/wf1/run", "GET /api/workflows/wf1/runs/r1"])
+      expect(requests()).toEqual(["POST http://localhost:8000/api/workflows/wf1/run", "GET /api/workflows/wf1/runs/r1"])
       expect(result.current.isRunning).toBe(false)
       expect(result.current.runStatus).toBe("failed")
       expect(result.current.finalError).toBe("Model unreachable")
@@ -316,6 +316,29 @@ describe("useWorkflowRun", () => {
       const before = fetchMock.mock.calls.length
       await tick()
       expect(fetchMock.mock.calls.length).toBe(before)
+    })
+
+    it("stays cancelled while the server winds the run down", async () => {
+      let reads = 0
+      fetchMock.mockImplementation(async (url: string, init?: { method?: string }) => {
+        if (String(url).endsWith("/run")) return waitingStream()
+        if (init?.method === "POST") return runRecord({ status: "running" })
+        reads += 1
+        return runRecord({ status: reads < 3 ? "running" : "cancelled" })
+      })
+      const { result } = renderHook(() => useWorkflowRun("wf1"))
+      await act(() => result.current.startRun({}))
+      await flush()
+      reads = 0
+      act(() => result.current.cancelRun())
+      await flush()
+      expect(reads).toBe(1)
+      expect(result.current.runStatus).toBe("cancelled")
+      expect(result.current.isRunning).toBe(false)
+      await tick()
+      await tick()
+      expect(reads).toBe(3)
+      expect(result.current.runStatus).toBe("cancelled")
     })
 
     it("cancels a run that is cancelled before the server has named it, once it is named", async () => {
@@ -347,7 +370,7 @@ describe("useWorkflowRun", () => {
       await flush()
       act(() => result.current.cancelRun())
       expect(result.current.isRunning).toBe(false)
-      expect(requests()).toEqual(["POST /api/workflows/wf1/run"])
+      expect(requests()).toEqual(["POST http://localhost:8000/api/workflows/wf1/run"])
       await act(async () => {
         release()
         await vi.advanceTimersByTimeAsync(0)

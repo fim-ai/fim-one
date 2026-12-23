@@ -44,9 +44,11 @@ from urllib.parse import unquote, urlsplit
 
 __all__ = [
     "SECRET_NAME_WORDS",
+    "TOKEN_IN_TEXT",
     "address_carries_secret",
     "address_secret_reasons",
     "error_without_url_secrets",
+    "has_token_shape",
     "launch_arg_reasons",
     "launch_args_carry_secret",
     "names_a_secret",
@@ -60,8 +62,10 @@ __all__ = [
 
 # A URL inside free text: scheme://… up to white space. A URL has no white
 # space; anything else can be part of it, a quote or a bracket in a password
-# included, so nothing else ends the match.
-_URL_IN_TEXT = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*://\S+")
+# included, so nothing else ends the match. The scheme is at most 32
+# characters: unbounded, a long run of letters with no ``://`` after it is
+# scanned to its end from every one of its characters.
+_URL_IN_TEXT = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]{0,31}://\S+")
 # What follows a URL in a sentence rather than belonging to it. Only looked
 # for at the very end of a match.
 _TRAILING_PUNCTUATION = ".,;:!?)]}>'\"`"
@@ -259,6 +263,8 @@ _TOKEN_BODY = (
     r")"
 )
 _TOKEN_SHAPES = re.compile(_NOT_AFTER_TOKEN_CHAR + _TOKEN_BODY)
+# The same shapes, for callers that mask tokens in running text.
+TOKEN_IN_TEXT = _TOKEN_SHAPES
 # In a launch argument a ``/`` before the prefix means a file path
 # (``/data/sk-archive-2024``); a URL in an argument is judged segment by
 # segment by the URL rule instead.
@@ -395,25 +401,30 @@ def _name_words(name: str) -> list[str]:
     return [word.lower() for word in _NAME_WORDS.findall(name)]
 
 
-def _names_a_secret(name: str) -> bool:
+def _names_a_secret(name: str, extra_words: Sequence[str] = ()) -> bool:
     """Whether *name* says its value is a secret (see :data:`SECRET_NAME_WORDS`)."""
     words = _name_words(name)
     # ``conn-str`` is ``connstr`` in two words.
     joined = [first + second for first, second in pairwise(words)]
-    if not any(word in SECRET_NAME_WORDS for word in (*words, *joined)):
+    if not any(
+        word in SECRET_NAME_WORDS or word in extra_words for word in (*words, *joined)
+    ):
         return False
     return words[0] not in _NEGATING_WORDS and words[-1] not in _DESCRIBING_WORDS
 
 
-def names_a_secret(name: str) -> bool:
+def names_a_secret(name: str, extra_words: Sequence[str] = ()) -> bool:
     """Whether a field, flag, variable or header called *name* holds a secret.
 
     The same reading of a name the launch-argument rule uses
     (:data:`SECRET_NAME_WORDS`), for callers outside this module that must
     decide whether a value may be printed: ``api_key``, ``webhookSecret``
     and ``Authorization`` are, ``key_file`` and ``no_auth`` are not.
+
+    *extra_words* widens the vocabulary for one caller (lower-case whole
+    words) without changing what the address rule itself flags.
     """
-    return bool(name) and _names_a_secret(name)
+    return bool(name) and _names_a_secret(name, extra_words)
 
 
 def value_is_secret_shaped(text: str | None) -> bool:
@@ -423,6 +434,16 @@ def value_is_secret_shaped(text: str | None) -> bool:
     connection string with a password, or a URL that carries a secret.
     """
     return bool(text) and bool(_value_reasons(str(text)))
+
+
+def has_token_shape(text: str | None) -> bool:
+    """Whether *text* holds a known token shape (:data:`_TOKEN_BODY`) anywhere.
+
+    Only the shapes that are a credential by their prefix (``sk-…``,
+    ``ghp_…``, ``xoxb-…``, ``AKIA…``, a JWT); unlike
+    :func:`value_is_secret_shaped`, not a UUID or any long opaque string.
+    """
+    return bool(text) and bool(_TOKEN_SHAPES.search(str(text)))
 
 
 def _holds_a_secret(name: str, value: str) -> bool:

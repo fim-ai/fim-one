@@ -87,6 +87,9 @@ class UsageScope:
     entry: str
     agent_id: str | None = None
     workflow_id: str | None = None
+    # A chat turn: the event log's ``turn_id``, so the turn's rows can be
+    # found from its events.
+    turn_id: str | None = None
 
 
 def scope_from_context(
@@ -98,11 +101,19 @@ def scope_from_context(
     workflow_id: str | None = None,
 ) -> UsageScope:
     """The scope of a use made under *ctx*: its principal pays, its binding's
-    organization is the one it ran through."""
+    organization is the one it ran through. An embedded session's use is
+    its embed key's organization's."""
     binding = ctx.binding
+    grant = ctx.principal.host_grant
     return UsageScope(
         user_id=ctx.principal.user_id,
-        org_id=binding.org_id if binding is not None else None,
+        org_id=(
+            grant.org_id
+            if grant is not None
+            else binding.org_id
+            if binding is not None
+            else None
+        ),
         source_type=source_type,
         source_id=source_id,
         entry=entry,
@@ -122,6 +133,7 @@ def _entries(scope: UsageScope, items: list[ModelUsage]) -> list[UsageEntry]:
             entry=scope.entry,
             agent_id=scope.agent_id,
             workflow_id=scope.workflow_id,
+            turn_id=scope.turn_id,
             model=item.model,
             prompt_tokens=item.prompt_tokens,
             completion_tokens=item.completion_tokens,
@@ -168,6 +180,20 @@ class OpenMeter:
         """:meth:`total`, plus an estimate of what the scope's streams in
         flight have produced: the figure to hold against a quota mid-turn."""
         return self.meter.total() + self.meter.in_flight()
+
+    def limit(self, tokens: int | None) -> None:
+        """Let the scope consume at most *tokens* more (``None``: no limit).
+
+        Set by the entry point from the quota the scope was admitted on
+        (``QuotaStatus.remaining``): the agent loop and the plan executor
+        stop starting model calls once it is used up
+        (``core.model.usage.scope_budget_spent``).
+        """
+        self.meter.set_budget(tokens)
+
+    def budget_spent(self) -> bool:
+        """Whether the limit set with :meth:`limit` is used up."""
+        return self.meter.over_budget()
 
     def enter(self) -> OpenMeter:
         """Make this the scope model calls report to, from here on in this context."""

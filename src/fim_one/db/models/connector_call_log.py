@@ -9,19 +9,29 @@ from fim_one.db.base import Base, TimestampMixin, UUIDPKMixin
 
 
 class ConnectorCallLog(UUIDPKMixin, TimestampMixin, Base):
-    """A call to an API connector, a database connector or an MCP server.
+    """A call to an API connector, a database connector or an MCP server,
+    or a request sent by a workflow's HTTP Request step.
 
     The table keeps its original name. ``resource_kind`` says what was
     called: a connector row (``connector`` / ``database``) carries
     ``connector_id``; an MCP row (``mcp``) carries ``mcp_server_id`` and has
     no ``connector_id``. ``connector_name`` and ``action_name`` hold the
-    resource's and the action's (or MCP tool's) name for either.
+    resource's and the action's (or MCP tool's) name for either. An HTTP
+    Request row (``http``) names no resource: ``connector_name`` is
+    ``HTTP Request``, ``action_name`` the id of the step on the canvas, and
+    ``request_url`` the address without its query string.
     """
 
     __tablename__ = "connector_call_logs"
     # Created by migration b2d4e6f8a901; declared so that a database built
     # with ``create_all`` has it too. The retention sweep reads by age.
-    __table_args__ = (Index("ix_connector_call_logs_created_at", "created_at"),)
+    __table_args__ = (
+        Index("ix_connector_call_logs_created_at", "created_at"),
+        # The latest call of an MCP server: one row read from the index's end.
+        Index("ix_connector_call_logs_mcp_created", "mcp_server_id", "created_at"),
+        # The newest calls of a connector: the repeated-failure alert check.
+        Index("ix_connector_call_logs_connector_created", "connector_id", "created_at"),
+    )
 
     # ``connector_id``, ``conversation_id`` and ``user_id`` are plain ids, not
     # foreign keys: a call record is an activity record, and it stays when
@@ -44,7 +54,7 @@ class ConnectorCallLog(UUIDPKMixin, TimestampMixin, Base):
     # {"read_only": true, "redacted_columns": ["salary"]}. Null for callers
     # that record no fence state.
     scope_rules_applied: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # "connector", "database" or "mcp". Rows written before the column
+    # "connector", "database", "mcp" or "http". Rows written before the column
     # existed read "connector"; the migration relabelled the database calls
     # among them whose connector still existed.
     resource_kind: Mapped[str | None] = mapped_column(

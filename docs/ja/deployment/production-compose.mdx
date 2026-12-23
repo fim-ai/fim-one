@@ -1,23 +1,23 @@
 ---
-title: "本番用 Compose ファイル"
+title: "本番環境用 Compose ファイル"
 icon: "server"
-description: "リバースプロキシの背後で FIM One を共有 Docker ネットワーク上で `docker-compose.prod.yml` とともに実行します。ホストポートは使用せず、コンテナ名を固定し、デフォルトファイルと同じサンドボックスおよびキーストアのレイアウトを使用します。"
+description: "共有 Docker ネットワーク上でリバースプロキシの背後に FIM One を配置する `docker-compose.prod.yml`：ホストポート、固定コンテナ名を使用せず、デフォルトファイルと同じサンドボックスおよびキーストアのレイアウトを使用します。"
 ---
 
-`docker-compose.prod.yml` は、リバースプロキシ（Caddy、Nginx、Traefik）が別の Compose プロジェクトのコンテナとして実行され、両方のプロジェクトが参加する Docker ネットワーク経由で FIM One にアクセスするホスト向けの、自己完結型の 2 つ目の Compose ファイルです。オーバーレイとしてではなく、`docker-compose.yml` **の代わりに**使用してください。
+`docker-compose.prod.yml` は、リバースプロキシ（Caddy、Nginx、Traefik）が別の Compose プロジェクトのコンテナとして実行され、両方のプロジェクトが参加する Docker ネットワーク経由で FIM One に接続するホスト向けの、自己完結型の 2 つ目の Compose ファイルです。`docker-compose.yml` のオーバーレイとしてではなく、**代わりに** 使用してください。
 
-## 使用するケース
+## 使用する場合
 
 | | `docker-compose.yml` | `docker-compose.prod.yml` |
 |---|---|---|
-| アクセス方法 | ホストポート `3000` と `8000` 経由 | 共有外部ネットワーク（`FIM_EDGE_NETWORK`）経由。ホストポートは使用しない |
+| アクセス方法 | ホストポート `3000` と `8000` 経由 | 共有外部ネットワーク（`FIM_EDGE_NETWORK`）経由。ホストポートなし |
 | コンテナ名 | `<project>-<service>-1` | `fim-one`、`fim-one-db`、`fim-one-redis`、`fim-one-docker-socket-proxy` |
 | データベース / キャッシュサービス | `postgres`、`redis` | `fim-one-db`、`fim-one-redis` |
-| `POSTGRES_PASSWORD` | `fim` がデフォルト値 | 必須。指定しない場合、compose はエラーで停止する |
+| `POSTGRES_PASSWORD` | デフォルト値は `fim` | 必須。指定しない場合、Compose はエラーで停止します |
 
-その他はデフォルトファイルと同じです。アプリケーションは権限を持たないユーザーとして、Docker ソケットなしで実行されます。サンドボックスは `docker-socket-proxy` サービスによって起動され、生成されたキーは `/var/lib/fim-one/secrets` の `app_secrets` ボリュームに保持されます。[セキュリティ → コード実行と Docker ソケット](/security#code-execution-and-the-docker-socket)を参照してください。
+それ以外はデフォルトファイルと同じです。アプリケーションは特権なしで、Docker socket にアクセスせずに実行されます。サンドボックスは `docker-socket-proxy` サービスによって起動され、生成されたキーは `/var/lib/fim-one/secrets` の `app_secrets` ボリュームに保持されます。[セキュリティ → コード実行と Docker socket](/security#code-execution-and-the-docker-socket) を参照してください。
 
-共有ネットワークに参加するのは `fim-one` サービスだけです。データベース、キャッシュ、サンドボックスプロキシはプロジェクト固有のネットワークにとどまるため、共有ネットワーク上の他のスタックからアクセスすることはできません。アプリケーションはコンテナ名を使用してこれらにアクセスします。コンテナ名はホスト上で一意であるため、共有ネットワーク上にある別のスタックの `postgres` のような汎用名のサービスが、これらの代わりに応答することはありません。
+共有ネットワークに参加するのは `fim-one` サービスだけです。データベース、キャッシュ、サンドボックスプロキシはプロジェクト固有のネットワークにとどまるため、共有ネットワーク上の他のスタックからアクセスすることはできません。アプリケーションはコンテナ名を使用してこれらにアクセスします。コンテナ名はホスト上で一意であるため、共有ネットワーク上にある別のスタックの `postgres` のような汎用名のサービスが、それらの代わりに応答することはありません。
 
 ## `.env` の設定
 
@@ -30,30 +30,30 @@ CREDENTIAL_ENCRYPTION_KEY=<64 hex characters>
 FORWARDED_ALLOW_IPS=127.0.0.1,172.16.0.0/12      # the shared network's range
 ```
 
-`.env` の `COMPOSE_FILE` により、通常の `docker compose …` コマンドと `./deploy.sh` はこのディレクトリ内のこのファイルを使用します。オプションとして、`DOCKER_HOST_DATA_DIR`（`./data` のホストパス。デフォルトは `$PWD/data`）や、[環境変数 → コード実行](/configuration/environment-variables) の変数を指定できます。
+`.env` の `COMPOSE_FILE` により、通常の `docker compose …` コマンドと `./deploy.sh` はこのディレクトリにあるこのファイルを使用します。オプションとして、`DOCKER_HOST_DATA_DIR`（`./data` のホストパス。デフォルトは `$PWD/data`）と、[環境変数 → コード実行](/configuration/environment-variables) にある変数を指定できます。
 
-リバースプロキシの接続先を `fim-one:3000`（フロントエンド。`/api/*` をプロキシします）に設定します。API に SSE ストリームを直接送信する場合に限り、`fim-one:8000` も接続先として設定してください。
+リバースプロキシの接続先を `fim-one:3000`（フロントエンド。`/api/*` をプロキシします）に設定します。API に SSE ストリームを直接送信する場合に限り、`fim-one:8000` にも接続するよう設定します。
 
-キーについては、`.env` に両方のキーがある場合、キーストアは空のままとなり、何も生成されません。キーがない場合は、初回起動時（データベースが空の場合）にキーが `app_secrets` ボリュームへ生成されます。このボリュームは `./data` とともにバックアップしてください。
+キー：`.env` に両方のキーがある場合、キーストアは空のままで、何も生成されません。キーがない場合、初回起動時（データベースが空の場合）にキーが `app_secrets` ボリュームへ生成されます。このボリュームは `./data` とともにバックアップしてください。
 
 ## 新規インストール
 
 ```bash
-cp example.env .env        # set LLM_API_KEY and the settings above
+cp example.env .env        # set LLM_API_KEY, FIM_SETUP_TOKEN and the settings above
 DEPLOY_DRY_RUN=1 ./deploy.sh   # prints what it would remove and run; changes nothing
 ./deploy.sh
 ```
 
-## 既存のデプロイを切り替える（1回のみ）
+## 既存のデプロイメントを切り替える（1 回のみ）
 
-Compose プロジェクトのボリューム名は `<project>_<volume>` です。プロジェクト名は、`COMPOSE_PROJECT_NAME` で指定されていない限り、チェックアウトディレクトリの名前になります。同じディレクトリで、同じプロジェクト名を使用して切り替えてください。既存の `postgres_data`、`redis_data`、`./data`、`./uploads` は再利用されます。切り替えの前後に、`docker volume ls | grep _postgres_data` と `docker compose config` の `volumes:` セクションを確認してください。
+compose プロジェクトのボリューム名は `<project>_<volume>` です。プロジェクト名は、`COMPOSE_PROJECT_NAME` で別途指定されていない限り、チェックアウトしたディレクトリの名前になります。同じプロジェクト名で同じディレクトリから切り替えると、既存の `postgres_data`、`redis_data`、`./data`、`./uploads` が再利用されます。切り替えの前後に、`docker volume ls | grep _postgres_data` と `docker compose config` の `volumes:` セクションを確認してください。
 
-1. **キー。** `.env` に `JWT_SECRET_KEY` と `CREDENTIAL_ENCRYPTION_KEY` の両方がない場合は、まず実行中のコンテナから（`docker exec fim-one cat /app/.env`）コピーして `.env` に追加します。古いイメージでは不足しているキーがコンテナ内で生成されていたため、コンテナを置き換えると失われます。新しいイメージは、キーが不足している場合、データが存在するデータベースに対して新しいキーを生成するのではなく、起動を拒否します。
-2. **バックアップ。** データベース（`docker exec <db container> pg_dump -U fim -d fim_one -Fc > fim_one.dump`）、`.env`、および追跡対象ファイルへのローカル変更（`git diff > local.diff`）をバックアップします。
-3. `docker-compose.yml` と `deploy.sh` へのローカル編集を削除し（`git checkout -- docker-compose.yml deploy.sh`）、`git pull` が成功するようにして、同梱の `deploy.sh` を使用します。`docker-compose.override.yml` をディレクトリの外へ移動します。`COMPOSE_FILE` が設定されている場合、Compose はこのファイルを読み込まなくなります。また、`fim-one` のボリュームを置き換える override が誰かによって `COMPOSE_FILE` に再追加されると、キーストアとトークンのマウントが削除されます。
-4. **デフォルトファイルから移行する場合**（サービスが `postgres` と `redis`）：最初のデプロイ前に、これら2つのコンテナを停止して削除します（`docker compose -f docker-compose.yml rm -s -f postgres redis`）。新しいサービスは同じボリュームを使用します。また、`deploy.sh` は使用中のファイルに記載されていないサービスのコンテナを削除しないため、削除しない場合、古いデータベースコンテナが同じデータディレクトリ上で稼働し続けます。
-5. **設定。** 上記の `.env` の値を設定し、リリースを pull して、`DEPLOY_DRY_RUN=1 ./deploy.sh` を実行します。"recreating" の下に `fim-one`、`sandbox`、`docker-socket-proxy` のみが一覧表示される必要があります。データベースとキャッシュのコンテナは削除も再作成もされません。
-6. **デプロイ。** `./deploy.sh` を実行します。初回起動時に、`./data` と `./uploads` の所有者が uid 10001 に変更されます（[セキュリティ → 既存のデプロイをアップグレードする](/security#upgrading-an-existing-deployment) を参照）。
+1. **キー。** `.env` に `JWT_SECRET_KEY` と `CREDENTIAL_ENCRYPTION_KEY` の両方が設定されていない場合は、まず実行中のコンテナから (`docker exec fim-one cat /app/.env`) コピーして `.env` に追加します。古いイメージでは、欠落しているキーがコンテナ内で生成されていたため、コンテナを置き換えるとキーも失われます。新しいイメージは、キーが欠落している場合、データが存在するデータベースに対して新しいキーを生成するのではなく、起動を拒否します。
+2. **バックアップ。** データベース (`docker exec <db container> pg_dump -U fim -d fim_one -Fc > fim_one.dump`)、`.env`、および追跡対象ファイルに対するローカル変更 (`git diff > local.diff`) をバックアップします。
+3. **ローカル編集を破棄。** `docker-compose.yml` と `deploy.sh` に対するローカル編集を削除し (`git checkout -- docker-compose.yml deploy.sh`)、`git pull` が成功するようにして、同梱の `deploy.sh` を使用します。`docker-compose.override.yml` はディレクトリの外に移動します。`COMPOSE_FILE` が設定されている場合、compose はこのファイルを読み込まなくなります。また、`fim-one` のボリュームを置き換える override が `COMPOSE_FILE` に再び追加されると、キーの保存先とトークンのマウントが失われます。
+4. **デフォルトファイルから切り替える場合**（サービスが `postgres` と `redis`）：最初のデプロイ前に、これら 2 つのコンテナを停止して削除します (`docker compose -f docker-compose.yml rm -s -f postgres redis`)。新しいサービスは同じボリュームを使用します。また、`deploy.sh` は、使用中のファイルに記載されていないサービスのコンテナを削除しないため、削除しない場合、古いデータベースコンテナが同じデータディレクトリ上で実行され続けます。
+5. **設定。** 上記の `.env` の値を設定し、リリースを pull して、`DEPLOY_DRY_RUN=1 ./deploy.sh` を実行します。「recreating」には `fim-one`、`sandbox`、`docker-socket-proxy` のみが表示される必要があります。データベースとキャッシュのコンテナは削除も再作成もされません。
+6. **デプロイ。** `./deploy.sh` を実行します。初回起動時に `./data` と `./uploads` の所有者が uid 10001 に変更されます（[セキュリティ → 既存のデプロイメントのアップグレード](/security#upgrading-an-existing-deployment) を参照）。
 
 ## デプロイ後の確認
 

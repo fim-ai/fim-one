@@ -26,7 +26,7 @@ FIM One 围绕一组精简的抽象基类构建——每个可交换组件对应
 
 ## 自定义 LLM 提供商
 
-`BaseLLM` 有两个必需方法——`chat` 和 `stream_chat`——以及一个可选的 `abilities` 属性，用于告知系统的其余部分模型能够执行哪些操作。
+`BaseLLM` 有两个必需方法——`chat` 和 `stream_chat`——以及一个可选的 `abilities` 属性，用于告知系统的其他部分该模型能够执行哪些操作。
 
 ```python
 from collections.abc import AsyncIterator
@@ -84,11 +84,9 @@ class MyLLM(BaseLLM):
         yield  # make type-checker happy
 ```
 
-。
-
 ### 通过 ModelRegistry 注册
 
-`ModelRegistry` 将名称映射到 `BaseLLM` 实例，并按角色进行解析。系统会查找三个角色：`general`、`fast` 和 `reasoning`。你也可以添加自己的角色。
+`ModelRegistry` 将名称映射到 `BaseLLM` 实例，并按角色进行解析。系统会查找三个角色：`general`、`fast` 和 `reasoning`。你也可以添加自定义角色。
 
 ```python
 from fim_one.core.model.registry import ModelRegistry
@@ -198,7 +196,7 @@ async def run(self, **kwargs: Any) -> ToolResult:
 
 ## 自定义记忆
 
-`BaseMemory` 是对话历史的持久化层，包含三个方法：`add_message`、`get_messages` 和 `clear`。
+`BaseMemory` 是对话历史的持久化层。包含三个方法：`add_message`、`get_messages`、`clear`。
 
 ```python
 import redis.asyncio as redis

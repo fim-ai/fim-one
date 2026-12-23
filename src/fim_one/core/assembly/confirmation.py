@@ -52,6 +52,9 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, cast
 
+from sqlalchemy import event as sa_event
+from sqlalchemy.orm import object_session
+
 from fim_one.core.agent.hooks import HookContext, HookResult
 from fim_one.core.audit import actions
 from fim_one.core.audit import writer as audit
@@ -59,8 +62,17 @@ from fim_one.core.audit.events import Actor, EventContext
 from fim_one.core.audit.refusals import record_refusal
 from fim_one.core.channels import ApprovalCarrier, ApprovalRequestSummary, build_channel
 from fim_one.core.channels.resolve import resolve_org_channel
+from fim_one.core.conversation_events import (
+    CONFIRMATION_REQUESTED,
+    CONFIRMATION_RESOLVED,
+    QUESTION_ANSWERED,
+    QUESTION_ASKED,
+    record_after_commit,
+    record_event_soon,
+)
 from fim_one.core.hooks.base import PreToolUseHook
 from fim_one.core.hooks.inline_confirmation import emit_inline_confirmation
+from fim_one.db.models.channel import ConfirmationRequest
 
 from .errors import (
     APPROVAL_ASSIGNEE_NOT_IN_ORG,
@@ -305,6 +317,7 @@ class ConfirmationService:
             # Defaults (``created_at``) are read back before the row is
             # handed to a listener outside this session.
             await session.refresh(row)
+        _log_requested(row)
         return row
 
     # ------------------------------------------------------------------
@@ -711,12 +724,9 @@ async def close_requests_of_runs(db: Any, run_ids: Any) -> int:
     ``select`` of them. Called before the delete, in the caller's
     transaction (the caller commits). Returns how many were closed.
     """
-    from sqlalchemy import CursorResult, update
+    from sqlalchemy import update
 
-    from fim_one.db.models.channel import ConfirmationRequest
-
-    result = cast(
-        CursorResult[Any],
+    closed = (
         await db.execute(
             update(ConfirmationRequest)
             .where(
@@ -724,10 +734,120 @@ async def close_requests_of_runs(db: Any, run_ids: Any) -> int:
                 ConfirmationRequest.status == "pending",
             )
             .values(status="expired", responded_at=datetime.now(UTC))
+            .returning(
+                ConfirmationRequest.id,
+                ConfirmationRequest.kind,
+                ConfirmationRequest.conversation_id,
+            )
             .execution_options(synchronize_session=False)
-        ),
+        )
+    ).all()
+    for confirmation_id, kind, conversation_id in closed:
+        _log_expired(db, str(confirmation_id), str(kind), conversation_id)
+    return len(closed)
+
+
+# ---------------------------------------------------------------------------
+# The conversation's event log
+# ---------------------------------------------------------------------------
+
+
+def _conversation_of(row: Any) -> str | None:
+    """The conversation a request was raised in, if it was raised in one."""
+    payload = row.payload if isinstance(row.payload, dict) else {}
+    found = row.conversation_id or payload.get("conversation_id")
+    return str(found) if found else None
+
+
+def _log_requested(row: Any) -> None:
+    """Log a request that was just stored, in the conversation it names.
+
+    Here and not where the card is put on a stream: a stream is found by
+    agent and user, which two conversations of one user share.
+    """
+    payload = row.payload if isinstance(row.payload, dict) else {}
+    expires_at = _aware(row.expires_at).isoformat() if row.expires_at else None
+    if row.kind == "user_question":
+        record_event_soon(
+            _conversation_of(row),
+            QUESTION_ASKED,
+            {
+                "question_id": row.id,
+                "questions": payload.get("questions") or [],
+                "timeout_at": expires_at,
+                "agent_id": row.agent_id,
+            },
+        )
+        return
+    record_event_soon(
+        _conversation_of(row),
+        CONFIRMATION_REQUESTED,
+        {
+            "confirmation_id": row.id,
+            "kind": row.kind,
+            "tool_name": payload.get("tool_name"),
+            "arguments": payload.get("tool_args"),
+            "title": row.title,
+            "mode": row.mode,
+            "channel_label": payload.get("channel_label") or None,
+            "approver_scope": row.eligible_scope,
+            "timeout_at": expires_at,
+            "agent_id": row.agent_id,
+        },
     )
-    return int(result.rowcount or 0)
+
+
+def _log_expired(db: Any, confirmation_id: str, kind: str, conversation_id: str | None) -> None:
+    """Log, once *db* commits, that a request was closed with nobody deciding it.
+
+    The one place every way of expiring a request reports to: the audit
+    record of an expiry (:func:`record_expired`), the requests of a
+    deleted workflow run (:func:`close_requests_of_runs`), and a row whose
+    ``status`` is set on the object (:func:`_status_set`).
+    """
+    if kind == "user_question":
+        record_after_commit(
+            db,
+            conversation_id,
+            QUESTION_ANSWERED,
+            {"question_id": confirmation_id, "status": "expired", "answers": {}, "notes": {}},
+        )
+        return
+    record_after_commit(
+        db,
+        conversation_id,
+        CONFIRMATION_RESOLVED,
+        {
+            "confirmation_id": confirmation_id,
+            "status": "expired",
+            "decided_by": None,
+            "kind": kind,
+        },
+    )
+
+
+def _status_set(target: Any, value: Any, oldvalue: Any, _initiator: Any) -> None:
+    """A pending request set to ``expired`` on its object, not by an ``UPDATE``.
+
+    The ask_user_question tool and the Approval Playground close their own
+    request this way when its time is up. Runs inside the assignment: a
+    failure here is logged and never stops the status from being set.
+    """
+    if value != "expired" or oldvalue != "pending":
+        return
+    try:
+        session = object_session(target)
+        if session is not None:
+            _log_expired(session, str(target.id), str(target.kind), _conversation_of(target))
+    except Exception:
+        logger.warning(
+            "Could not log the expiry of confirmation request %s",
+            getattr(target, "id", None),
+            exc_info=True,
+        )
+
+
+sa_event.listen(ConfirmationRequest.status, "set", _status_set)
 
 
 # ---------------------------------------------------------------------------
@@ -828,6 +948,7 @@ async def record_expired(db: Any, confirmation_ids: Any) -> None:
             actor=audit.system_actor("confirmation expiry"),
             via="timeout",
         )
+        _log_expired(db, str(row.id), str(row.kind), _conversation_of(row))
 
 
 async def _notify_decided(row: Any) -> None:
@@ -949,6 +1070,21 @@ async def record_decision(
     if row is None:
         return (None, False, None)
     payload = dict(row.payload) if isinstance(row.payload, dict) else None
+    if newly_applied:
+        # After the commit, and written in the background: the decision
+        # stands whether or not the conversation's log takes the entry, and
+        # *db* holds a connection again (the read above), which must not
+        # wait here for a second one.
+        record_event_soon(
+            _conversation_of(row),
+            CONFIRMATION_RESOLVED,
+            {
+                "confirmation_id": confirmation_id,
+                "status": str(row.status),
+                "decided_by": decided_by,
+                "kind": str(row.kind),
+            },
+        )
     return (str(row.status), newly_applied, payload)
 
 
@@ -1082,7 +1218,19 @@ class ApprovalGateHook(PreToolUseHook):
                 side_effects=[f"approval_gate: {refusal.error_code}"],
             )
 
-        outcome = await self._service.wait(row.id, poll_seconds=self._poll_interval_seconds)
+        try:
+            outcome = await self._service.wait(row.id, poll_seconds=self._poll_interval_seconds)
+        except asyncio.CancelledError:
+            # The call was cancelled while it waited (its turn stopped, or a
+            # sibling failed under the ``cancel`` policy): close the request,
+            # so a later click finds it expired rather than approving a call
+            # that will never run. Shielded: the cancel must not cut it short.
+            try:
+                await asyncio.shield(self._service._mark_expired(str(row.id)))
+            except Exception:
+                # The cancel is what the caller must see, not this.
+                logger.exception("Could not close confirmation %s on cancel", row.id)
+            raise
         return self._result_for(str(row.id), outcome, mode=str(row.mode))
 
     def _spec_without_agent(self, context: HookContext) -> ConfirmationSpec:

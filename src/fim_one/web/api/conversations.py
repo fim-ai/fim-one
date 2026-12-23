@@ -7,23 +7,29 @@ import logging
 import os
 import math
 import shutil
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from fim_one.db import get_session
+from fim_one.db import get_session, release_session
 from fim_one.web.exceptions import AppError
 from fim_one.web.auth import get_current_user
-from fim_one.db.models import Agent, Conversation, Message, User
+from fim_one.core.conversation_events import ended_seqs, load_events
+from fim_one.db.models import Agent, ChatTurnRun, Conversation, ConversationEvent, Message, User
+from fim_one.web.services import chat_turns
 from fim_one.web.schemas.common import ApiResponse, PaginatedResponse
+from fim_one.web.services import turn_traces
+from fim_one.web.timestamps import utc_iso
 from fim_one.web.schemas.conversation import (
     BatchDeleteRequest,
     ConversationCreate,
     ConversationDetail,
+    ConversationEventResponse,
     ConversationResponse,
     ConversationUpdate,
     MessageResponse,
@@ -43,6 +49,10 @@ _UPLOADS_CONVERSATIONS_DIR = (
 _logger = logging.getLogger(__name__)
 
 
+def _utc_iso(moment: datetime | None) -> str:
+    return utc_iso(moment) if moment is not None else ""
+
+
 def _conv_to_response(conv: Conversation) -> ConversationResponse:
     return ConversationResponse(
         id=conv.id,
@@ -54,7 +64,7 @@ def _conv_to_response(conv: Conversation) -> ConversationResponse:
         model_name=conv.model_name,
         total_tokens=conv.total_tokens,
         business_ref=conv.business_ref,
-        created_at=conv.created_at.isoformat() if conv.created_at else "",
+        created_at=_utc_iso(conv.created_at),
         updated_at=conv.updated_at.isoformat() if conv.updated_at else None,
     )
 
@@ -87,7 +97,7 @@ def _msg_to_response(msg: Message) -> MessageResponse:
         content=msg.content,
         message_type=msg.message_type,
         metadata=msg.metadata_,
-        created_at=msg.created_at.isoformat() if msg.created_at else "",
+        created_at=_utc_iso(msg.created_at),
     )
 
 
@@ -248,6 +258,16 @@ async def batch_delete_conversations(
     )
     conversations = result.scalars().all()
     count = 0
+    await db.execute(
+        delete(ConversationEvent).where(
+            ConversationEvent.conversation_id.in_([conv.id for conv in conversations])
+        )
+    )
+    await db.execute(
+        delete(ChatTurnRun).where(
+            ChatTurnRun.conversation_id.in_([conv.id for conv in conversations])
+        )
+    )
     for conv in conversations:
         await db.delete(conv)
         sandbox_dir = _CONVERSATIONS_DIR / conv.id
@@ -267,6 +287,9 @@ async def batch_delete_conversations(
         )
         count += 1
     await db.commit()
+    # A turn still running in one of them stops (one in another process
+    # stops at its next heartbeat, when it finds its record gone).
+    chat_turns.stop_local_turns_of([conv.id for conv in conversations])
     return ApiResponse(data={"deleted": count})
 
 
@@ -299,11 +322,156 @@ async def get_conversation(
         model_name=conv.model_name,
         total_tokens=conv.total_tokens,
         business_ref=conv.business_ref,
-        created_at=conv.created_at.isoformat() if conv.created_at else "",
+        created_at=_utc_iso(conv.created_at),
         updated_at=conv.updated_at.isoformat() if conv.updated_at else None,
         messages=[_msg_to_response(m) for m in messages_sorted],
     )
     return ApiResponse(data=detail.model_dump())
+
+
+# Most events one read of the log returns.
+_EVENTS_PAGE_MAX = 500
+# The largest value the ``seq`` column holds; a larger ``after_seq`` is
+# refused instead of being handed to the database.
+_SEQ_MAX = 2**31 - 1
+
+
+@router.get("/{conversation_id}/events", response_model=ApiResponse)
+async def list_conversation_events(
+    conversation_id: str,
+    after_seq: int = Query(0, ge=0, le=_SEQ_MAX),
+    limit: int = Query(200, ge=1, le=_EVENTS_PAGE_MAX),
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """The conversation's event log after *after_seq*, oldest first.
+
+    For its owner only. A client that lost its stream asks again with the
+    last ``seq`` it saw; ``has_more`` says whether to ask once more with
+    ``next_after_seq``.
+    """
+    await _get_owned_conversation(conversation_id, current_user.id, db)
+    # One more than asked for, to know whether anything follows.
+    rows = await load_events(db, conversation_id, after_seq=after_seq, limit=limit + 1)
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    # A turn's events written after its ``turn.ended`` (by a process that
+    # had not yet learned the turn was closed elsewhere) are left out; the
+    # page still advances past them.
+    ended = await ended_seqs(
+        db,
+        conversation_id,
+        {row.turn_id for row in rows if row.turn_id},
+        up_to=rows[-1].seq if rows else None,
+    )
+    shown = [
+        row for row in rows if not (row.turn_id in ended and row.seq > ended[row.turn_id])
+    ]
+    events = [
+        ConversationEventResponse(
+            seq=row.seq,
+            type=row.type,
+            turn_id=row.turn_id,
+            payload=row.payload if isinstance(row.payload, dict) else None,
+            truncated=bool(row.truncated),
+            created_at=_utc_iso(row.created_at),
+        ).model_dump()
+        for row in shown
+    ]
+    return ApiResponse(
+        data={
+            "events": events,
+            "next_after_seq": rows[-1].seq if rows else after_seq,
+            "has_more": has_more,
+        }
+    )
+
+
+# Most turns one read of a conversation's turn list returns.
+_TURNS_PAGE_MAX = 200
+
+
+@router.get("/{conversation_id}/turns", response_model=ApiResponse)
+async def list_conversation_turns(
+    conversation_id: str,
+    limit: int = Query(100, ge=1, le=_TURNS_PAGE_MAX),
+    message_id: str | None = Query(None, max_length=64, pattern=r"^[^\x00]*$"),
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """The conversation's turns, newest first, each with its counts and tokens.
+
+    For its owner only, as the event log is. ``message_ids`` are the
+    assistant messages the turn wrote; ``message_id`` lists only the turn
+    that wrote that message (none when no turn of the log did), however
+    long ago it was.
+    """
+    if "\x00" in conversation_id:
+        raise AppError("conversation_not_found", status_code=404)
+    await _get_owned_conversation(conversation_id, current_user.id, db)
+    if message_id is not None:
+        turn_id = await turn_traces.turn_of_message(db, conversation_id, message_id)
+        if turn_id is None:
+            return ApiResponse(data={"items": [], "total": 0, "has_more": False})
+        found = await turn_traces.list_turns(
+            db,
+            turn_traces.TurnFilter(conversation_id=conversation_id, turn_id=turn_id),
+            offset=0,
+            limit=1,
+        )
+    else:
+        found = await turn_traces.list_turns(
+            db, turn_traces.TurnFilter(conversation_id=conversation_id), offset=0, limit=limit
+        )
+    messages = await turn_traces.assistant_messages(db, [i["turn_id"] for i in found.items])
+    for item in found.items:
+        item["message_ids"] = messages.get(item["turn_id"], [])
+    return ApiResponse(
+        data={"items": found.items, "total": found.total, "has_more": found.total > limit}
+    )
+
+
+@router.get("/{conversation_id}/turns/{turn_id}", response_model=ApiResponse)
+async def get_conversation_turn_trace(
+    conversation_id: str,
+    turn_id: str,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """One turn as a tree of timed steps, with the previews the event log holds.
+
+    For the conversation's owner only.
+    """
+    if "\x00" in conversation_id or "\x00" in turn_id:
+        raise AppError("turn_not_found", status_code=404)
+    await _get_owned_conversation(conversation_id, current_user.id, db)
+    trace = await turn_traces.load_turn_trace(db, conversation_id, turn_id, with_content=True)
+    if trace is None:
+        raise AppError("turn_not_found", status_code=404)
+    return ApiResponse(data=trace)
+
+
+@router.get("/{conversation_id}/active-turn", response_model=ApiResponse)
+async def get_active_turn(
+    conversation_id: str,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Whether a turn of the conversation is running now, and which.
+
+    For its owner only. A client that comes back to the conversation
+    follows a running turn with ``POST /api/chat/resume`` and its
+    ``turn_id``; what the turn logged so far is also in ``/events``.
+    """
+    await _get_owned_conversation(conversation_id, current_user.id, db)
+    # The turn's record is read on a session of its own: this one gives its
+    # connection back first, so the request never waits for a second
+    # connection while holding one.
+    await release_session(db)
+    record = await chat_turns.active_turn(conversation_id, current_user.id)
+    return ApiResponse(
+        data={"running": record is not None, "turn": record.as_dict() if record else None}
+    )
 
 
 @router.patch("/{conversation_id}", response_model=ApiResponse)
@@ -350,8 +518,15 @@ async def delete_conversation(
     conv = result.scalar_one_or_none()
     if conv is None:
         raise AppError("conversation_not_found", status_code=404)
+    # The event log goes with the conversation (not left to the FK cascade,
+    # which a database that does not enforce foreign keys skips).
+    await db.execute(
+        delete(ConversationEvent).where(ConversationEvent.conversation_id == conversation_id)
+    )
+    await db.execute(delete(ChatTurnRun).where(ChatTurnRun.conversation_id == conversation_id))
     await db.delete(conv)
     await db.commit()
+    chat_turns.stop_local_turns_of([conversation_id])
 
     # Clean up per-conversation sandbox directory (workspace, sandbox, exec).
     sandbox_dir = _CONVERSATIONS_DIR / conversation_id

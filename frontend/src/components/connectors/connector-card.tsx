@@ -1,8 +1,12 @@
 "use client"
 
+import { useState } from "react"
 import Link from "next/link"
-import { Building2, Clock, Lock, MoreHorizontal, PackageMinus, Pencil, Plug, Trash2, Globe, GlobeLock, RotateCw, Database, Download, Copy, ShoppingBag, XCircle } from "lucide-react"
+import { Building2, Clock, Lock, MoreHorizontal, PackageMinus, Pencil, Plug, Trash2, Globe, GlobeLock, KeyRound, RotateCw, Database, Download, Copy, ShoppingBag, XCircle } from "lucide-react"
 import { useTranslations } from "next-intl"
+import { BarChart3 } from "lucide-react"
+import { MyCredentialsDialog } from "@/components/connectors/my-credentials-dialog"
+import { AssetUsageDialog } from "@/components/usage/asset-usage-dialog"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -55,6 +59,10 @@ export function ConnectorCard({
   const authLabel = AUTH_LABELS[connector.auth_type]
   const authDisplay = authLabel === "noAuth" ? t("noAuth") : (authLabel || connector.auth_type)
   const isOwner = currentUserId ? connector.user_id === currentUserId : true
+  const tu = useTranslations("assetUsage")
+  const [usageOpen, setUsageOpen] = useState(false)
+  const [credentialsOpen, setCredentialsOpen] = useState(false)
+  const takesCredentials = !isOwner && !isDatabase && connector.auth_type !== "none"
   const isOrgResource = connector.visibility === "org" || connector.visibility === "global"
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const source = (connector as any).source as string | undefined
@@ -109,6 +117,10 @@ export function ConnectorCard({
                   {t("forkConnector")}
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem onClick={() => setUsageOpen(true)}>
+                <BarChart3 className="h-4 w-4" />
+                {tu("menuItem")}
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
               {/* Publish / Unpublish */}
               {onPublish && onUnpublish && (
@@ -148,6 +160,15 @@ export function ConnectorCard({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              {takesCredentials && (
+                <>
+                  <DropdownMenuItem onClick={() => setCredentialsOpen(true)}>
+                    <KeyRound className="h-4 w-4" />
+                    {t("myCredentials")}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                </>
+              )}
               <DropdownMenuItem variant="destructive" onClick={() => onUninstall(connector.id)}>
                 <PackageMinus className="h-4 w-4" />
                 {tc("uninstall")}
@@ -322,6 +343,18 @@ export function ConnectorCard({
       <p className="flex-1 text-xs text-muted-foreground line-clamp-2">
         {connector.description || t("noDescription")}
       </p>
+      {takesCredentials && (
+        <MyCredentialsDialog connector={connector} open={credentialsOpen} onOpenChange={setCredentialsOpen} />
+      )}
+      {isOwner && (
+        <AssetUsageDialog
+          open={usageOpen}
+          onOpenChange={setUsageOpen}
+          resourceType="connector"
+          resourceId={connector.id}
+          name={connector.name}
+        />
+      )}
     </div>
   )
 }

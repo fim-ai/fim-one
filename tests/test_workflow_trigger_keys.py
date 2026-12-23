@@ -245,6 +245,50 @@ class TestTriggerRoutes:
         assert (r1.status_code, r2.status_code) == (401, 401)
 
 
+    @pytest.mark.asyncio
+    async def test_suspended_key_is_answered_as_an_unknown_key(
+        self,
+        factory: async_sessionmaker[AsyncSession],
+        client: httpx.AsyncClient,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        from datetime import UTC, datetime
+
+        from fim_one.web.services.workflow_trigger_keys import (
+            TriggerKeyRejectedError,
+            resolve_trigger_key,
+        )
+
+        owner, wf = await _owner_and_workflow(factory)
+        raw = await _generate(factory, owner, wf)
+        async with factory() as s:
+            row = await s.get(Workflow, wf.id)
+            assert row is not None
+            row.access_suspended_at = datetime.now(UTC)
+            await s.commit()
+        unknown = await client.post(
+            "/api/workflows/trigger",
+            json={"inputs": {}},
+            headers={"Authorization": "Bearer wf_not-a-real-key"},
+        )
+        with caplog.at_level("INFO"):
+            suspended = await client.post(
+                "/api/workflows/trigger",
+                json={"inputs": {}},
+                headers={"Authorization": f"Bearer {raw}"},
+            )
+        legacy = await client.post(f"/api/workflows/trigger/{raw}", json={"inputs": {}})
+        assert suspended.status_code == unknown.status_code == legacy.status_code == 401
+        assert suspended.json() == unknown.json() == legacy.json()
+        # The real reason stays on the server.
+        assert "workflow_trigger_suspended" in caplog.text
+        async with factory() as s:
+            with pytest.raises(TriggerKeyRejectedError) as refused:
+                await resolve_trigger_key(raw, s)
+        assert refused.value.error_code == "workflow_trigger_suspended"
+        assert refused.value.public_code == "invalid_api_key"
+
+
 class TestConstantTimeComparison:
     @pytest.mark.asyncio
     async def test_hash_compared_with_compare_digest(

@@ -26,7 +26,7 @@ FIM One est construit autour d'un ensemble de classes de base abstraites minces 
 
 ## Fournisseur LLM personnalisé
 
-`BaseLLM` possède deux méthodes obligatoires — `chat` et `stream_chat` — ainsi qu’une propriété facultative `abilities` qui indique au reste du système ce que le modèle peut faire.
+`BaseLLM` possède deux méthodes obligatoires — `chat` et `stream_chat` — ainsi qu’une propriété facultative `abilities` qui indique au reste du système les capacités du modèle.
 
 ```python
 from collections.abc import AsyncIterator
@@ -86,7 +86,7 @@ class MyLLM(BaseLLM):
 
 ### Enregistrement via ModelRegistry
 
-`ModelRegistry` associe des noms à des instances de `BaseLLM` et les résout selon leur rôle. Le système recherche trois rôles : `general`, `fast` et `reasoning`. Vous pouvez en ajouter d’autres.
+`ModelRegistry` associe des noms à des instances de `BaseLLM` et les résout par rôle. Le système recherche trois rôles : `general`, `fast` et `reasoning`. Vous pouvez en ajouter d’autres.
 
 ```python
 from fim_one.core.model.registry import ModelRegistry

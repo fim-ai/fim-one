@@ -13,15 +13,20 @@ import math
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from fim_one.core.assembly.visibility import is_shared_clause
+from fim_one.core.assembly.visibility import shared_with_clause, subscribable_clause
 from fim_one.core.audit import actions
 from fim_one.core.audit import writer as audit
 from fim_one.db import get_session
 from fim_one.web.auth import get_current_user
-from fim_one.web.dependency_analyzer import resolve_solution_dependencies
+from fim_one.web.dependency_analyzer import (
+    ConnectionDep,
+    ContentDep,
+    resolve_dependencies_for,
+    resolve_solution_dependencies,
+)
 from fim_one.web.exceptions import AppError
 from fim_one.db.models.agent import Agent
 from fim_one.db.models.connector import Connector
@@ -150,17 +155,9 @@ async def _module_enabled(resource_type: str, db: AsyncSession) -> bool:
     from the listing while still honouring a subscribe call for one left the
     module reachable to anyone holding a resource id.
     """
-    from fim_one.web.services.feature_flags import (
-        SETTING_FEATURE_SKILLS,
-        SETTING_FEATURE_WORKFLOWS,
-        is_feature_enabled,
-    )
+    from fim_one.web.services.feature_flags import resource_module_enabled
 
-    if resource_type == "skill":
-        return await is_feature_enabled(db, SETTING_FEATURE_SKILLS)
-    if resource_type == "workflow":
-        return await is_feature_enabled(db, SETTING_FEATURE_WORKFLOWS)
-    return True
+    return await resource_module_enabled(db, resource_type)
 
 
 @router.get("", response_model=ApiResponse)
@@ -251,8 +248,9 @@ async def browse_market(
         model_cls, info_fn, active_status = model_map[rtype]
         q = select(model_cls).where(
             model_cls.org_id == browse_org_id,
-            # Only show shared resources: approved or no review needed
-            is_shared_clause(model_cls),
+            # Only show shared resources: approved or no review needed, and
+            # limited to no department or to one the user is in.
+            shared_with_clause(model_cls, current_user.id),
         )
         if active_status:
             q = q.where(model_cls.status == active_status)
@@ -328,33 +326,26 @@ async def get_resource_dependencies(
     if resource_type not in SOLUTION_TYPES:
         return ApiResponse(data={"content_deps": [], "connection_deps": []})
 
-    # The manifest names what the solution references, so it is shown only
-    # for a solution the caller could subscribe to (or owns).
+    # Only of a resource the caller owns or could subscribe to.
     model_cls = _RESOURCE_MODELS[resource_type]
-    row = await db.get(model_cls, resource_id)
-    if row is None or not await _may_view_solution(db, row, current_user.id):
+    row = (
+        await db.execute(
+            select(model_cls).where(
+                model_cls.id == resource_id,
+                or_(
+                    model_cls.user_id == current_user.id,
+                    subscribable_clause(model_cls, current_user.id),
+                ),
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
         raise AppError("resource_not_found", status_code=404)
 
-    manifest = await resolve_solution_dependencies(resource_type, resource_id, db)
-    return ApiResponse(data=manifest.to_dict())
-
-
-async def _may_view_solution(db: AsyncSession, row: Any, user_id: str) -> bool:
-    """Owner, or a shared solution in the Market or in one of the user's organizations."""
-    if row.user_id == user_id:
-        return True
-    shared = row.visibility == "org" and row.publish_status in (None, "approved")
-    if not shared or not row.org_id:
-        return False
-    if row.org_id == MARKET_ORG_ID:
-        return True
-    membership = await db.execute(
-        select(OrgMembership.id).where(
-            OrgMembership.org_id == row.org_id,
-            OrgMembership.user_id == user_id,
-        )
+    manifest = await resolve_dependencies_for(
+        resource_type, resource_id, db, viewer_id=current_user.id
     )
-    return membership.first() is not None
+    return ApiResponse(data=manifest.to_dict())
 
 
 # ---------------------------------------------------------------------------
@@ -370,33 +361,6 @@ _RESOURCE_MODELS: dict[str, Any] = {
     "skill": Skill,
     "workflow": Workflow,
 }
-
-
-async def _dependency_may_follow(
-    db: AsyncSession,
-    resource_type: str,
-    resource_id: str,
-    publisher_id: str,
-    org_id: str,
-) -> bool:
-    """Whether subscribing to a solution may also subscribe to this dependency.
-
-    A dependency comes along only if the solution's publisher owns it, or it
-    is shared in the same organization the solution was subscribed from
-    (where the subscriber could reach it on their own). A solution's
-    references are written by its author, so a reference to a resource
-    shared in some other organization grants nothing: subscribing would
-    otherwise reach across organizations the subscriber does not belong to.
-    """
-    model_cls = _RESOURCE_MODELS.get(resource_type)
-    if model_cls is None:
-        return False
-    row = await db.get(model_cls, resource_id)
-    if row is None:
-        return False
-    if row.user_id == publisher_id:
-        return True
-    return bool(row.org_id == org_id)
 
 
 @router.post("/subscribe", response_model=ApiResponse)
@@ -421,23 +385,8 @@ async def subscribe_resource(
     if not await _module_enabled(body.resource_type, db):
         raise AppError("resource_not_found", status_code=404)
 
-    if body.org_id == MARKET_ORG_ID:
-        # Market: no membership check needed, just validate resource.
-        # ``visibility`` is checked here as well as in the org branch — an
-        # unpublished resource keeps no share state, and subscribing to one
-        # by id used to succeed while the listing already hid it.
-        res_result = await db.execute(
-            select(model_cls).where(
-                model_cls.id == body.resource_id,
-                model_cls.org_id == MARKET_ORG_ID,
-                is_shared_clause(model_cls),
-            )
-        )
-        resource = res_result.scalar_one_or_none()
-        if resource is None:
-            raise AppError("resource_not_found", status_code=404)
-    else:
-        # Org subscription: validate membership + resource exists and is approved
+    if body.org_id != MARKET_ORG_ID:
+        # Said first, so a non-member is told why rather than "not found".
         membership = await db.execute(
             select(OrgMembership).where(
                 OrgMembership.org_id == body.org_id,
@@ -447,16 +396,18 @@ async def subscribe_resource(
         if membership.scalar_one_or_none() is None:
             raise AppError("not_org_member", status_code=403)
 
-        res_result = await db.execute(
-            select(model_cls).where(
-                model_cls.id == body.resource_id,
-                model_cls.org_id == body.org_id,
-                is_shared_clause(model_cls),
-            )
+    # The one condition for a subscription (``subscribable_clause``): shared,
+    # within the user's department, in the Market or an organization of
+    # theirs. Dependencies below are held to the same condition.
+    res_result = await db.execute(
+        select(model_cls).where(
+            model_cls.id == body.resource_id,
+            model_cls.org_id == body.org_id,
+            subscribable_clause(model_cls, current_user.id),
         )
-        resource = res_result.scalar_one_or_none()
-        if resource is None:
-            raise AppError("resource_not_found", status_code=404)
+    )
+    if res_result.scalar_one_or_none() is None:
+        raise AppError("resource_not_found", status_code=404)
 
     existing = await db.execute(
         select(ResourceSubscription).where(
@@ -492,22 +443,24 @@ async def subscribe_resource(
         existing_sub.source = "direct"
         await db.commit()
 
-    # Auto-subscribe content dependencies for Solutions.
-    # NOTE: knowledge_base deps are intentionally skipped — the agent
-    # accesses bound KBs via owner delegation (chat.py resolves KB owners
-    # at runtime), so creating a subscription would only leak the KB into
-    # the subscriber's KB list without adding functional value.
+    # Subscribe the solution's dependencies along with it: each one the user
+    # could have subscribed to directly, and no other. What the solution
+    # names beyond that comes back as a number (``unavailable``).
+    # Knowledge bases are never subscribed to: the agent reaches a bound KB
+    # on its owner's access.
     manifest = None
     if body.resource_type in SOLUTION_TYPES:
-        manifest = await resolve_solution_dependencies(
-            body.resource_type, body.resource_id, db
+        manifest = await resolve_dependencies_for(
+            body.resource_type, body.resource_id, db, viewer_id=current_user.id
         )
-        for dep in manifest.content_deps:
-            if dep.resource_type == "knowledge_base":
-                continue  # black-box: accessed via owner delegation
-            if not await _dependency_may_follow(
-                db, dep.resource_type, dep.resource_id, resource.user_id, body.org_id
-            ):
+        # Connection dependencies (connector, MCP server) appear in the
+        # subscriber's resource list so they can save their own credentials.
+        deps: list[ContentDep | ConnectionDep] = [
+            *manifest.content_deps,
+            *manifest.connection_deps,
+        ]
+        for dep in deps:
+            if dep.resource_type == "knowledge_base" or dep.own:
                 continue
             existing_dep = await db.execute(
                 select(ResourceSubscription).where(
@@ -517,39 +470,17 @@ async def subscribe_resource(
                 )
             )
             if existing_dep.scalar_one_or_none() is None:
-                dep_sub = ResourceSubscription(
-                    user_id=current_user.id,
-                    resource_type=dep.resource_type,
-                    resource_id=dep.resource_id,
-                    org_id=body.org_id,
-                    source="auto",
+                db.add(
+                    ResourceSubscription(
+                        user_id=current_user.id,
+                        resource_type=dep.resource_type,
+                        resource_id=dep.resource_id,
+                        # Where the dependency itself is shared, which need
+                        # not be where the solution is.
+                        org_id=dep.org_id or body.org_id,
+                        source="auto",
+                    )
                 )
-                db.add(dep_sub)
-
-        # Auto-subscribe connection dependencies (Connector, MCP Server).
-        # This makes them appear in the subscriber's resource list so they
-        # can configure credentials via the existing MyCredentials forms.
-        for conn_dep in manifest.connection_deps:
-            if not await _dependency_may_follow(
-                db, conn_dep.resource_type, conn_dep.resource_id, resource.user_id, body.org_id
-            ):
-                continue
-            existing_dep = await db.execute(
-                select(ResourceSubscription).where(
-                    ResourceSubscription.user_id == current_user.id,
-                    ResourceSubscription.resource_type == conn_dep.resource_type,
-                    ResourceSubscription.resource_id == conn_dep.resource_id,
-                )
-            )
-            if existing_dep.scalar_one_or_none() is None:
-                dep_sub = ResourceSubscription(
-                    user_id=current_user.id,
-                    resource_type=conn_dep.resource_type,
-                    resource_id=conn_dep.resource_id,
-                    org_id=body.org_id,
-                    source="auto",
-                )
-                db.add(dep_sub)
 
         await db.commit()
 
@@ -648,6 +579,24 @@ async def purge_resource_subscriptions(
         delete(ResourceSubscription).where(
             ResourceSubscription.resource_type == resource_type,
             ResourceSubscription.resource_id == resource_id,
+        )
+    )
+    # Its department limits name it by id too.
+    from fim_one.db.models.organization import OrgUnitGrant
+
+    await db.execute(
+        delete(OrgUnitGrant).where(
+            OrgUnitGrant.subject_type == resource_type,
+            OrgUnitGrant.subject_id == resource_id,
+        )
+    )
+    # The review requests sent out for it (``fim_one.web.review_webhook``).
+    from fim_one.db.models.review_webhook_delivery import ReviewWebhookDelivery
+
+    await db.execute(
+        delete(ReviewWebhookDelivery).where(
+            ReviewWebhookDelivery.resource_type == resource_type,
+            ReviewWebhookDelivery.resource_id == resource_id,
         )
     )
 

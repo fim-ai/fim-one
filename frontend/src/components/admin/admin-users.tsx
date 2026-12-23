@@ -389,6 +389,11 @@ export function AdminUsers() {
                             {t("you")}
                           </Badge>
                         )}
+                        {u.is_org_token_account && (
+                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-normal">
+                            {t("orgTokenAccount")}
+                          </Badge>
+                        )}
                       </div>
                     </td>
                     <td className="px-4 py-3">

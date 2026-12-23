@@ -1,10 +1,10 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { Suspense, useState, useEffect, useCallback } from "react"
 import { useParams, useRouter } from "next/navigation"
 import Link from "next/link"
 import { useTranslations } from "next-intl"
-import { ArrowLeft, Loader2, Bot, MessageSquare } from "lucide-react"
+import { ArrowLeft, Loader2, Bot, History, MessageSquare, Waypoints } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import {
@@ -21,11 +21,15 @@ import { useAuth } from "@/contexts/auth-context"
 import { agentApi } from "@/lib/api"
 import { AgentSettingsForm } from "@/components/agents/agent-settings-form"
 import { AgentAIPanel } from "@/components/agents/agent-ai-panel"
+import { AgentVersionsSheet } from "@/components/agents/agent-versions-sheet"
 import type { AgentResponse } from "@/types/agent"
 import { usePageTitle } from "@/hooks/use-page-title"
+import { useLeaveGuard } from "@/hooks/use-leave-guard"
+import { ACCESS_PARAM, AccessDialog } from "@/components/shared/access-dialog"
 
 export default function AgentEditorPage() {
   const t = useTranslations("agents")
+  const tp = useTranslations("publishing")
   const params = useParams()
   const router = useRouter()
   const { user, isLoading: authLoading } = useAuth()
@@ -37,16 +41,9 @@ export default function AgentEditorPage() {
 
   usePageTitle(isNew ? t("newAgent") : agent?.name)
   const [formDirty, setFormDirty] = useState(false)
-  const [showLeaveDialog, setShowLeaveDialog] = useState(false)
+  const leaveGuard = useLeaveGuard(formDirty)
   const [builderActive, setBuilderActive] = useState(false)
-
-  // Warn on browser refresh / tab close
-  useEffect(() => {
-    if (!formDirty) return
-    const handler = (e: BeforeUnloadEvent) => { e.preventDefault() }
-    window.addEventListener("beforeunload", handler)
-    return () => window.removeEventListener("beforeunload", handler)
-  }, [formDirty])
+  const [versionsOpen, setVersionsOpen] = useState(false)
 
   // Auth guard
   useEffect(() => {
@@ -120,7 +117,7 @@ export default function AgentEditorPage() {
               <Button
                 variant="ghost"
                 size="icon-xs"
-                onClick={() => setShowLeaveDialog(true)}
+                onClick={() => leaveGuard.ask("/agents")}
               >
                 <ArrowLeft className="h-4 w-4" />
               </Button>
@@ -143,6 +140,48 @@ export default function AgentEditorPage() {
           {isNew ? t("newAgent") : agent?.name || t("agent")}
         </h1>
         <div className="flex-1" />
+        {agent && !isNew && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="gap-1.5 text-muted-foreground hover:text-primary"
+            disabled={builderActive}
+            onClick={() => setVersionsOpen(true)}
+          >
+            <History className="h-4 w-4" />
+            {t("versions.button")}
+          </Button>
+        )}
+        {agent && !isNew && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              {builderActive ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="gap-1.5 text-muted-foreground"
+                  disabled
+                >
+                  <Waypoints className="h-4 w-4" />
+                  {tp("accessButton")}
+                </Button>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="gap-1.5 text-muted-foreground hover:text-primary"
+                  asChild
+                >
+                  <Link href={`/agents/${agent.id}?${ACCESS_PARAM}=api`} scroll={false}>
+                    <Waypoints className="h-4 w-4" />
+                    {tp("accessButton")}
+                  </Link>
+                </Button>
+              )}
+            </TooltipTrigger>
+            <TooltipContent>{tp("accessTooltip")}</TooltipContent>
+          </Tooltip>
+        )}
         {agent && !isNew && (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -179,15 +218,32 @@ export default function AgentEditorPage() {
 
         {/* Right: Settings Form (2/3 → 1/2 in builder mode) */}
         <div className={`${builderActive ? "w-1/2" : "w-2/3"} flex flex-col min-h-0 px-4 py-4 transition-all duration-300`}>
-          <AgentSettingsForm
-            agent={agent}
-            onSaved={handleAgentSaved}
-            onDirtyChange={setFormDirty}
-          />
+          <Suspense fallback={null}>
+            <AgentSettingsForm
+              agent={agent}
+              onSaved={handleAgentSaved}
+              onDirtyChange={setFormDirty}
+            />
+          </Suspense>
         </div>
       </div>
 
-      <AlertDialog open={showLeaveDialog} onOpenChange={setShowLeaveDialog}>
+      {agent && !isNew && (
+        <AgentVersionsSheet
+          agentId={agent.id}
+          open={versionsOpen}
+          onOpenChange={setVersionsOpen}
+          formDirty={formDirty}
+          onRestored={(restored) => setAgent(restored)}
+        />
+      )}
+      {agent && !isNew && (
+        <Suspense fallback={null}>
+          <AccessDialog kind="agents" id={agent.id} name={agent.name} />
+        </Suspense>
+      )}
+
+      <AlertDialog open={leaveGuard.pending !== null} onOpenChange={(open) => !open && leaveGuard.stay()}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("unsavedChangesTitle")}</AlertDialogTitle>
@@ -197,7 +253,7 @@ export default function AgentEditorPage() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("stay")}</AlertDialogCancel>
-            <AlertDialogAction onClick={() => router.push("/agents")}>
+            <AlertDialogAction onClick={leaveGuard.leave}>
               {t("discardAndLeave")}
             </AlertDialogAction>
           </AlertDialogFooter>

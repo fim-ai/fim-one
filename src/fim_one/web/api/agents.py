@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import math
 from datetime import UTC, datetime
 from typing import Any
@@ -31,7 +32,19 @@ from fim_one.db.models.connector import Connector
 from fim_one.db.models.knowledge_base import KnowledgeBase
 from fim_one.db.models.mcp_server import MCPServer
 from fim_one.db.models.resource_subscription import ResourceSubscription
-from fim_one.web.schemas.agent import AgentCreate, AgentForkRequest, AgentResponse, AgentUpdate
+from fim_one.core.agent.tuning import TuningError, check_tuning, tuning_values
+from fim_one.db.models.agent_version import AgentVersion
+from fim_one.web.schemas.agent import (
+    AgentCopyToOrgRequest,
+    AgentCreate,
+    AgentForkRequest,
+    AgentResponse,
+    AgentUpdate,
+    AgentVersionDetail,
+    AgentVersionDiff,
+    AgentVersionSummary,
+)
+from fim_one.web.services import agent_versions
 from fim_one.web.schemas.common import ApiResponse, PaginatedResponse, PublishRequest
 from fim_one.web.visibility import build_visibility_filter
 
@@ -388,6 +401,46 @@ async def _refuse_shared_custom_endpoint(db: AsyncSession, model_config_json: An
         )
 
 
+def _model_choice(model_config_json: Any) -> tuple[Any, ...]:
+    """What in an agent's settings decides which model it uses."""
+    if not isinstance(model_config_json, dict):
+        return ()
+    return tuple(
+        model_config_json.get(key)
+        for key in (
+            "model_config_id",
+            "fast_model_config_id",
+            "model_name",
+            "model",
+            "provider",
+            "base_url",
+        )
+    )
+
+
+async def _refuse_limited_model(db: AsyncSession, model_config_json: Any, user_id: str) -> Any:
+    """Refuse a model an organization of the user limits to other departments,
+    and, in such an organization, an inline model name that does not match
+    exactly one configuration the platform has; return the settings to store
+    (an inline name replaced by the configuration's own, see
+    :func:`fim_one.core.assembly.org_units.check_model_choice`)."""
+    from fim_one.core.assembly.org_units import UNKNOWN_MODEL, check_model_choice
+    from fim_one.web.deps import UNKNOWN_MODEL_MESSAGE
+
+    choice = await check_model_choice(db, model_config_json, user_id)
+    if choice.refused is not None:
+        raise AppError(
+            "model_not_available",
+            status_code=403,
+            detail=(
+                UNKNOWN_MODEL_MESSAGE
+                if choice.refused == UNKNOWN_MODEL
+                else "This model is not available to your department"
+            ),
+        )
+    return choice.settings
+
+
 async def _validate_model_endpoint(model_config_json: Any) -> None:
     """Refuse inline model settings that break the custom-endpoint rules.
 
@@ -404,6 +457,29 @@ async def _validate_model_endpoint(model_config_json: Any) -> None:
         # Resolves the host; keep it off the event loop.
         await asyncio.to_thread(check_inline_model_config, model_config_json, resolve=True)
     except InlineModelConfigError as exc:
+        raise AppError(
+            "agent_config_error",
+            status_code=400,
+            detail=str(exc),
+            detail_args={"reason": str(exc).rstrip(".")},
+        ) from exc
+
+
+def _check_tuning(
+    model_config_json: Any, grounding_config: Any, *, stored: Agent | None = None
+) -> None:
+    """Refuse model parameters out of bounds (400 ``agent_config_error``).
+
+    For an update, only when the parameters change: an agent saved before
+    the bounds existed stays editable.
+    """
+    if stored is not None and tuning_values(model_config_json, grounding_config) == tuning_values(
+        stored.model_config_json, stored.grounding_config
+    ):
+        return
+    try:
+        check_tuning(model_config_json, grounding_config)
+    except TuningError as exc:
         raise AppError(
             "agent_config_error",
             status_code=400,
@@ -430,6 +506,10 @@ async def create_agent(
         db, connector_ids=body.connector_ids, mcp_server_ids=body.mcp_server_ids
     )
     await _validate_model_endpoint(body.model_config_json)
+    _check_tuning(body.model_config_json, body.grounding_config)
+    body.model_config_json = await _refuse_limited_model(
+        db, body.model_config_json, current_user.id
+    )
     agent = Agent(
         user_id=current_user.id,
         name=body.name,
@@ -451,10 +531,13 @@ async def create_agent(
         require_confirmation_for_all=body.require_confirmation_for_all,
         approval_channel_id=body.approval_channel_id,
         suggest_followups=body.suggest_followups,
+        is_active=body.is_active,
         status="draft",
     )
     db.add(agent)
     await record_resource(db, current_user, actions.AGENT_CREATE, "agent", agent)
+    await db.flush()
+    await agent_versions.record_version(db, agent, source=agent_versions.SOURCE_CREATE)
     await db.commit()
     result = await db.execute(select(Agent).where(Agent.id == agent.id))
     agent = result.scalar_one()
@@ -535,17 +618,23 @@ async def get_agent(
     return ApiResponse(data=_agent_to_response(agent, is_owner=_is_owner).model_dump())
 
 
-@router.put("/{agent_id}", response_model=ApiResponse)
-async def update_agent(
-    agent_id: str,
-    body: AgentUpdate,
-    current_user: User = Depends(get_current_user),  # noqa: B008
-    db: AsyncSession = Depends(get_session),  # noqa: B008
-) -> ApiResponse:
-    agent = await _get_owned_agent(agent_id, current_user.id, db)
-    before = agent_state(agent)
+async def _apply_update(
+    agent: Agent,
+    update_data: dict[str, Any],
+    current_user: User,
+    db: AsyncSession,
+    *,
+    source: str = agent_versions.SOURCE_UPDATE,
+    restored_from: int | None = None,
+) -> bool:
+    """Check and apply *update_data* to *agent*, record it, and keep a version.
 
-    update_data = body.model_dump(exclude_unset=True)
+    Returns whether the change sent a published agent back to review. The
+    caller commits.
+    """
+    before = agent_state(agent)
+    before_version = agent_versions.agent_snapshot(agent)
+
     # Checked when the endpoint settings change: the settings form sends the
     # whole model config with every save, and an agent whose stored endpoint
     # no longer passes must stay editable otherwise (it is refused at run time).
@@ -555,6 +644,18 @@ async def update_agent(
         await _validate_model_endpoint(update_data["model_config_json"])
         if agent.visibility != "personal" or agent.org_id:
             await _refuse_shared_custom_endpoint(db, update_data["model_config_json"])
+    if "model_config_json" in update_data or "grounding_config" in update_data:
+        _check_tuning(
+            update_data.get("model_config_json", agent.model_config_json),
+            update_data.get("grounding_config", agent.grounding_config),
+            stored=agent,
+        )
+    if "model_config_json" in update_data and _model_choice(
+        update_data["model_config_json"]
+    ) != _model_choice(agent.model_config_json):
+        update_data["model_config_json"] = await _refuse_limited_model(
+            db, update_data["model_config_json"], current_user.id
+        )
     # Checked when it changes: the settings form sends the whole model config
     # with every save, and a channel that was deleted since must not block
     # saving something else (it is skipped at send time).
@@ -599,16 +700,152 @@ async def update_agent(
         from fim_one.web.publish_review import check_edit_revert
 
         reverted = await check_edit_revert(agent, db)
+        await agent_versions.record_version(
+            db, agent, source=source, before=before_version, restored_from=restored_from
+        )
     else:
         reverted = False
 
     await record_resource_change(
-        db, current_user, actions.AGENT_UPDATE, "agent", agent, before, after=agent_state(agent)
+        db,
+        current_user,
+        actions.AGENT_UPDATE,
+        "agent",
+        agent,
+        before,
+        after=agent_state(agent),
+        detail=f"restored version {restored_from}" if restored_from is not None else None,
+    )
+    return reverted
+
+
+@router.put("/{agent_id}", response_model=ApiResponse)
+async def update_agent(
+    agent_id: str,
+    body: AgentUpdate,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    agent = await _get_owned_agent(agent_id, current_user.id, db)
+    reverted = await _apply_update(agent, body.model_dump(exclude_unset=True), current_user, db)
+    await db.commit()
+    result = await db.execute(select(Agent).where(Agent.id == agent.id))
+    agent = result.scalar_one()
+    data = _agent_to_response(agent, is_owner=True).model_dump()
+    if reverted:
+        data["publish_status_reverted"] = True
+    return ApiResponse(data=data)
+
+
+# ---------------------------------------------------------------------------
+# Versions
+# ---------------------------------------------------------------------------
+
+
+def _version_summary(version: AgentVersion) -> AgentVersionSummary:
+    return AgentVersionSummary(
+        id=version.id,
+        version_number=version.version_number,
+        source=version.source,
+        restored_from=version.restored_from,
+        changed_fields=list(version.changed_fields or []),
+        created_at=version.created_at.isoformat() if version.created_at else "",
+    )
+
+
+async def _get_version(db: AsyncSession, agent_id: str, version_id: str) -> AgentVersion:
+    result = await db.execute(
+        select(AgentVersion).where(
+            AgentVersion.id == version_id, AgentVersion.agent_id == agent_id
+        )
+    )
+    version = result.scalar_one_or_none()
+    if version is None:
+        raise AppError("agent_version_not_found", status_code=404)
+    return version
+
+
+@router.get("/{agent_id}/versions", response_model=ApiResponse)
+async def list_agent_versions(
+    agent_id: str,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """The kept versions of an agent of the caller's, newest first.
+
+    ``current_version`` is the number of the version the agent's settings
+    match now, or ``null`` when they were changed without one being kept
+    (the next save keeps both).
+    """
+    agent = await _get_owned_agent(agent_id, current_user.id, db)
+    result = await db.execute(
+        select(AgentVersion)
+        .where(AgentVersion.agent_id == agent.id)
+        .order_by(AgentVersion.version_number.desc())
+    )
+    versions = list(result.scalars().all())
+    now = agent_versions.agent_snapshot(agent)
+    current = versions[0].version_number if versions and versions[0].snapshot == now else None
+    return ApiResponse(
+        data={
+            "items": [_version_summary(v).model_dump() for v in versions],
+            "current_version": current,
+            "max_versions": agent_versions.MAX_VERSIONS,
+        }
+    )
+
+
+@router.get("/{agent_id}/versions/{version_id}", response_model=ApiResponse)
+async def get_agent_version(
+    agent_id: str,
+    version_id: str,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """One version's settings and, field by field, how they differ from the current ones."""
+    agent = await _get_owned_agent(agent_id, current_user.id, db)
+    version = await _get_version(db, agent.id, version_id)
+    detail = AgentVersionDetail(
+        **_version_summary(version).model_dump(),
+        snapshot=version.snapshot,
+        diff=[
+            AgentVersionDiff(**entry)
+            for entry in agent_versions.diff_against(version.snapshot, agent)
+        ],
+    )
+    return ApiResponse(data=detail.model_dump())
+
+
+@router.post("/{agent_id}/versions/{version_id}/restore", response_model=ApiResponse)
+async def restore_agent_version(
+    agent_id: str,
+    version_id: str,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Put an agent's settings back to a version; the result is kept as a new version.
+
+    Checked as a save is: a knowledge base, connector or channel that is
+    gone or no longer the caller's refuses the restore. Publication and
+    the on/off switch are left as they are; a published agent goes back to
+    review as after any edit.
+    """
+    agent = await _get_owned_agent(agent_id, current_user.id, db)
+    version = await _get_version(db, agent.id, version_id)
+    values = agent_versions.restore_values(version.snapshot, agent)
+    reverted = await _apply_update(
+        agent,
+        values,
+        current_user,
+        db,
+        source=agent_versions.SOURCE_RESTORE,
+        restored_from=version.version_number,
     )
     await db.commit()
     result = await db.execute(select(Agent).where(Agent.id == agent.id))
     agent = result.scalar_one()
     data = _agent_to_response(agent, is_owner=True).model_dump()
+    data["restored_from"] = version.version_number
     if reverted:
         data["publish_status_reverted"] = True
     return ApiResponse(data=data)
@@ -632,45 +869,46 @@ async def delete_agent(
     return ApiResponse(data={"deleted": agent_id})
 
 
-@router.post("/{agent_id}/publish", response_model=ApiResponse)
-async def publish_agent(
-    agent_id: str,
-    body: PublishRequest,
-    current_user: User = Depends(get_current_user),  # noqa: B008
-    db: AsyncSession = Depends(get_session),  # noqa: B008
-) -> ApiResponse:
-    """Publish agent to personal, org, or global scope."""
-    agent = await _get_owned_agent(agent_id, current_user.id, db)
-    await _refuse_shared_custom_endpoint(db, agent.model_config_json)
+async def _publish_to_org(
+    agent: Agent,
+    org_id: str,
+    current_user: User,
+    db: AsyncSession,
+    *,
+    unit_ids: list[str] | None = None,
+) -> list[str]:
+    """Share *agent* with an organization (or the Market) as its owner.
 
-    if body.scope == "org":
-        if not body.org_id:
-            raise AppError("org_id_required", status_code=400)
-        from fim_one.web.auth import require_org_member
-        if not is_market_org(body.org_id):
-            await require_org_member(body.org_id, current_user, db)
-        agent.visibility = "org"
-        agent.org_id = body.org_id
-        from fim_one.web.publish_review import apply_publish_status
-        await apply_publish_status(agent, body.org_id, db, resource_type="agent", publisher_id=current_user.id)
-    else:
-        raise AppError("invalid_scope", status_code=400)
+    The caller has checked that the owner may publish there. *unit_ids*
+    is the department scope (see ``org_structure.publish_scope``). Returns
+    the warnings about private resources the agent uses. The caller commits.
+    """
+    agent.visibility = "org"
+    agent.org_id = org_id
+    from fim_one.web.api.org_structure import publish_scope
+    from fim_one.web.publish_review import apply_publish_status
 
+    await apply_publish_status(
+        agent, org_id, db, resource_type="agent", publisher_id=current_user.id
+    )
+    await publish_scope(
+        db, current_user, org_id=org_id, resource_type="agent",
+        resource=agent, unit_ids=unit_ids,
+    )
     agent.published_at = datetime.now(UTC)
     agent.status = "published"
 
-    # Audit log: submitted (org scope only — org_id is set at this point)
-    if body.scope == "org" and body.org_id:
-        from fim_one.web.api.reviews import log_review_event
-        await log_review_event(
-            db=db,
-            org_id=body.org_id,
-            resource_type="agent",
-            resource_id=agent.id,
-            resource_name=agent.name,
-            action="submitted",
-            actor=current_user,
-        )
+    from fim_one.web.api.reviews import log_review_event
+
+    await log_review_event(
+        db=db,
+        org_id=org_id,
+        resource_type="agent",
+        resource_id=agent.id,
+        resource_name=agent.name,
+        action="submitted",
+        actor=current_user,
+    )
 
     # Check referenced resources and warn about private dependencies
     warnings: list[str] = []
@@ -695,6 +933,32 @@ async def publish_agent(
                 warnings.append(
                     f"Connector '{conn.name}' is private — will be accessed via owner delegation"
                 )
+    return warnings
+
+
+@router.post("/{agent_id}/publish", response_model=ApiResponse)
+async def publish_agent(
+    agent_id: str,
+    body: PublishRequest,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Publish agent to personal, org, or global scope."""
+    agent = await _get_owned_agent(agent_id, current_user.id, db)
+    await _refuse_shared_custom_endpoint(db, agent.model_config_json)
+
+    if body.scope != "org":
+        raise AppError("invalid_scope", status_code=400)
+    if not body.org_id:
+        raise AppError("org_id_required", status_code=400)
+    from fim_one.core import org_permissions as perms
+    from fim_one.web.auth import require_org_permission
+
+    if not is_market_org(body.org_id):
+        await require_org_permission(body.org_id, current_user, db, perms.RESOURCES_PUBLISH)
+    warnings = await _publish_to_org(
+        agent, body.org_id, current_user, db, unit_ids=body.unit_ids
+    )
 
     await db.commit()
     await db.refresh(agent)
@@ -714,6 +978,9 @@ async def resubmit_agent(
     agent = await _get_owned_agent(agent_id, current_user.id, db)
     if agent.publish_status != "rejected":
         raise AppError("not_rejected", status_code=400)
+    from fim_one.web.publish_review import require_may_resubmit
+
+    await require_may_resubmit(agent, current_user, db)
     await _refuse_shared_custom_endpoint(db, agent.model_config_json)
     agent.publish_status = "pending_review"
     agent.reviewed_by = None
@@ -722,6 +989,9 @@ async def resubmit_agent(
 
     if agent.org_id:
         from fim_one.web.api.reviews import log_review_event
+        from fim_one.web.review_webhook import announce_after_commit
+
+        announce_after_commit(db, agent, "agent")
         await log_review_event(
             db=db,
             org_id=agent.org_id,
@@ -754,9 +1024,12 @@ async def unpublish_agent(
     is_org_admin = False
 
     if agent.visibility == "org" and agent.org_id and not is_owner:
-        from fim_one.web.auth import user_is_org_admin
+        from fim_one.core import org_permissions as perms
+        from fim_one.web.auth import user_has_org_permission
 
-        is_org_admin = await user_is_org_admin(agent.org_id, current_user, db)
+        is_org_admin = await user_has_org_permission(
+            agent.org_id, current_user, db, perms.RESOURCES_UNPUBLISH
+        )
 
     if not (is_owner or is_admin or is_org_admin):
         raise AppError("unpublish_denied", status_code=403)
@@ -777,6 +1050,9 @@ async def unpublish_agent(
             actor=current_user,
         )
 
+    from fim_one.web.api.org_structure import clear_scope
+
+    await clear_scope(db, "agent", agent.id)
     agent.visibility = "personal"
     agent.org_id = None
     agent.published_at = None
@@ -791,6 +1067,63 @@ async def unpublish_agent(
 # ---------------------------------------------------------------------------
 # Fork (clone)
 # ---------------------------------------------------------------------------
+
+
+async def _drop_foreign_channels(db: AsyncSession, agent: Agent, org_id: str) -> None:
+    """Clear the approval and completion channels of *agent* that are not *org_id*'s."""
+    from fim_one.db.models.channel import Channel
+
+    ids = [
+        cid
+        for cid in (agent.approval_channel_id, completion_channel_id(agent.model_config_json))
+        if cid
+    ]
+    if not ids:
+        return
+    rows = await db.execute(select(Channel.id).where(Channel.id.in_(ids), Channel.org_id == org_id))
+    own = set(rows.scalars().all())
+    if agent.approval_channel_id and agent.approval_channel_id not in own:
+        agent.approval_channel_id = None
+    on_complete_id = completion_channel_id(agent.model_config_json)
+    if on_complete_id and on_complete_id not in own:
+        cfg = copy.deepcopy(agent.model_config_json)
+        cfg["notifications"]["on_complete"]["channel_id"] = None
+        cfg["notifications"]["on_complete"]["enabled"] = False
+        agent.model_config_json = cfg
+
+
+def _copy_of(source: Agent, owner_id: str, name: str) -> Agent:
+    """A new, personal, unpublished agent of *owner_id*'s with *source*'s settings."""
+    return Agent(
+        user_id=owner_id,
+        name=name[:200],
+        description=source.description,
+        icon=source.icon,
+        instructions=source.instructions,
+        execution_mode=source.execution_mode,
+        model_config_json=copy.deepcopy(source.model_config_json),
+        tool_categories=copy.deepcopy(source.tool_categories),
+        suggested_prompts=copy.deepcopy(source.suggested_prompts),
+        connector_ids=copy.deepcopy(source.connector_ids),
+        kb_ids=copy.deepcopy(source.kb_ids),
+        mcp_server_ids=copy.deepcopy(source.mcp_server_ids),
+        skill_ids=copy.deepcopy(source.skill_ids),
+        compact_instructions=source.compact_instructions,
+        grounding_config=copy.deepcopy(source.grounding_config),
+        sandbox_config=copy.deepcopy(source.sandbox_config),
+        confirmation_mode=source.confirmation_mode or "auto",
+        confirmation_approver_scope=source.confirmation_approver_scope or "initiator",
+        require_confirmation_for_all=bool(source.require_confirmation_for_all),
+        approval_channel_id=source.approval_channel_id,
+        suggest_followups=bool(source.suggest_followups),
+        is_active=True,
+        is_builder=False,
+        forked_from=source.id,
+        visibility="personal",
+        org_id=None,
+        publish_status=None,
+        status="draft",
+    )
 
 
 @router.post("/{agent_id}/fork", response_model=ApiResponse)
@@ -810,37 +1143,14 @@ async def fork_agent(
     if source.user_id != current_user.id:
         raise AppError("fork_denied", status_code=403, detail="Only the owner can fork this resource")
 
-    fork_name = (body.name if body and body.name else f"{source.name} (Copy)")[:200]
-
-    forked = Agent(
-        user_id=current_user.id,
-        name=fork_name,
-        description=source.description,
-        icon=source.icon,
-        instructions=source.instructions,
-        execution_mode=source.execution_mode,
-        model_config_json=source.model_config_json,
-        tool_categories=source.tool_categories,
-        suggested_prompts=source.suggested_prompts,
-        connector_ids=source.connector_ids,
-        kb_ids=source.kb_ids,
-        mcp_server_ids=source.mcp_server_ids,
-        skill_ids=source.skill_ids,
-        compact_instructions=source.compact_instructions,
-        grounding_config=source.grounding_config,
-        sandbox_config=source.sandbox_config,
-        is_active=True,
-        is_builder=False,
-        forked_from=source.id,
-        visibility="personal",
-        org_id=None,
-        publish_status=None,
-        status="draft",
-    )
+    fork_name = body.name if body and body.name else f"{source.name} (Copy)"
+    forked = _copy_of(source, current_user.id, fork_name)
     db.add(forked)
     await record_resource(
         db, current_user, actions.AGENT_CREATE, "agent", forked, detail=f"fork of {source.id}"
     )
+    await db.flush()
+    await agent_versions.record_version(db, forked, source=agent_versions.SOURCE_COPY)
     await db.commit()
 
     result = await db.execute(
@@ -848,3 +1158,66 @@ async def fork_agent(
     )
     forked = result.scalar_one()
     return ApiResponse(data=_agent_to_response(forked, is_owner=True).model_dump())
+
+
+@router.post("/{agent_id}/copy-to-org", response_model=ApiResponse)
+async def copy_agent_to_org(
+    agent_id: str,
+    body: AgentCopyToOrgRequest,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ApiResponse:
+    """Copy an agent of the caller's and publish the copy to an organization.
+
+    The caller must own the agent and hold ``resources.publish`` in the
+    organization; the copy goes through the organization's review and takes
+    the department scope *unit_ids* as a publish does. The original stays
+    as it is, wherever it is published. The Market is not a target: publish
+    there instead. The copy uses the same knowledge bases, connectors and
+    MCP servers, which stay the caller's; approval and notification
+    channels of another organization are not carried over.
+    """
+    source = await _get_owned_agent(agent_id, current_user.id, db)
+    if is_market_org(body.org_id):
+        raise AppError(
+            "copy_target_is_market",
+            status_code=400,
+            detail="An agent is shared to the Market by publishing it, not by copying.",
+        )
+    from fim_one.core import org_permissions as perms
+    from fim_one.web.auth import require_org_permission
+
+    await require_org_permission(body.org_id, current_user, db, perms.RESOURCES_PUBLISH)
+    if source.org_id == body.org_id:
+        raise AppError(
+            "copy_target_same_org",
+            status_code=400,
+            detail="The agent is already published to this organization.",
+        )
+    await _refuse_shared_custom_endpoint(db, source.model_config_json)
+    copied_settings = await _refuse_limited_model(db, source.model_config_json, current_user.id)
+
+    copied = _copy_of(source, current_user.id, body.name or source.name)
+    copied.model_config_json = copied_settings
+    await _drop_foreign_channels(db, copied, body.org_id)
+    db.add(copied)
+    await record_resource(
+        db,
+        current_user,
+        actions.AGENT_CREATE,
+        "agent",
+        copied,
+        detail=f"copy of {source.id} for organization {body.org_id}",
+    )
+    await db.flush()
+    await agent_versions.record_version(db, copied, source=agent_versions.SOURCE_COPY)
+    warnings = await _publish_to_org(
+        copied, body.org_id, current_user, db, unit_ids=body.unit_ids
+    )
+    await db.commit()
+
+    result = await db.execute(select(Agent).where(Agent.id == copied.id))
+    copied = result.scalar_one()
+    data = _agent_to_response(copied, is_owner=True).model_dump()
+    data["warnings"] = warnings
+    return ApiResponse(data=data)

@@ -4,6 +4,7 @@ import { useState, useEffect } from "react"
 import { useTranslations } from "next-intl"
 import { Loader2, BarChart3 } from "lucide-react"
 import { toast } from "sonner"
+import { agentLabel } from "@/lib/agent-label"
 import { cn } from "@/lib/utils"
 import { apiFetch } from "@/lib/api"
 
@@ -48,6 +49,7 @@ function formatNumber(n: number): string {
 
 export function UsageSettings() {
   const t = useTranslations("settings.usage")
+  const tc = useTranslations("common")
   const [data, setData] = useState<UsageData | null>(null)
   const [loading, setLoading] = useState(true)
 
@@ -231,7 +233,7 @@ export function UsageSettings() {
                           className="hover:bg-muted/20 transition-colors"
                         >
                           <td className="px-4 py-2 font-medium text-foreground">
-                            {a.origin ? t(`origins.${a.origin}`) : a.agent_name}
+                            {a.origin ? t(`origins.${a.origin}`) : agentLabel(a.agent_name, tc("aiBuilder"))}
                           </td>
                           <td className="px-4 py-2 text-right tabular-nums text-muted-foreground">
                             {formatNumber(a.tokens ?? 0)}

@@ -14,6 +14,7 @@ for ``httpx``.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 
 import httpx2
 
@@ -55,6 +56,8 @@ def safe_mcp_http_client(
     headers: dict[str, str] | None = None,
     timeout: httpx2.Timeout | None = None,
     auth: httpx2.Auth | None = None,
+    *,
+    on_response: Callable[[httpx2.Response], Awaitable[None]] | None = None,
 ) -> httpx2.AsyncClient:
     """An ``httpx2.AsyncClient`` for an MCP server at a user-supplied URL.
 
@@ -64,7 +67,8 @@ def safe_mcp_http_client(
 
     Proxy settings and ``.netrc`` credentials from the environment are not
     used (``trust_env=False``): a request sent through a proxy would be
-    resolved by the proxy, past the address check.
+    resolved by the proxy, past the address check. *on_response* is called
+    with every response.
     """
     return httpx2.AsyncClient(
         transport=SSRFSafeHttpx2Transport(),
@@ -72,4 +76,5 @@ def safe_mcp_http_client(
         headers=headers or {},
         timeout=timeout if timeout is not None else _DEFAULT_TIMEOUT,
         auth=auth,
+        event_hooks={"response": [on_response]} if on_response is not None else None,
     )

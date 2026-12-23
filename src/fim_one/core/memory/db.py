@@ -36,9 +36,17 @@ from __future__ import annotations
 import base64
 import logging
 import os
+import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+from fim_one.core.conversation_events import (
+    DIRECT_WRITE_WAIT_SECONDS,
+    MESSAGE_TOOL,
+    drain,
+    message_payload,
+    record_event_soon,
+)
 from fim_one.core.model.types import ChatMessage
 
 from .base import BaseMemory
@@ -199,9 +207,11 @@ async def _persist_synthetic_tool_results(
         return 0
 
     try:
+        from sqlalchemy import select as sa_select
+        from sqlalchemy import text as sa_text
+
         from fim_one.db import create_session
         from fim_one.db.models import Message as MessageModel
-        from sqlalchemy import select as sa_select, text as sa_text
 
         async with create_session() as session:
             bind = session.get_bind()
@@ -223,20 +233,32 @@ async def _persist_synthetic_tool_results(
             existing: set[str] = {str(row[0]) for row in result.all() if row[0] is not None}
 
             inserted = 0
+            logged: list[dict[str, Any]] = []
             for synth in synthesized:
                 tc_id = synth.tool_call_id
                 if not tc_id or tc_id in existing:
                     continue
+                row_id = str(uuid.uuid4())
+                row_metadata = {
+                    "synthetic": True,
+                    "reason": "interrupted",
+                    "tool_call_id": tc_id,
+                }
+                logged.append(
+                    message_payload(
+                        message_id=row_id,
+                        content=_INTERRUPTED_TOOL_RESULT,
+                        message_type="tool_result",
+                        metadata=row_metadata,
+                    )
+                )
                 row = MessageModel(
+                    id=row_id,
                     conversation_id=conversation_id,
                     role="tool",
                     content=_INTERRUPTED_TOOL_RESULT,
                     message_type="tool_result",
-                    metadata_={
-                        "synthetic": True,
-                        "reason": "interrupted",
-                        "tool_call_id": tc_id,
-                    },
+                    metadata_=row_metadata,
                 )
                 session.add(row)
                 existing.add(tc_id)
@@ -244,6 +266,11 @@ async def _persist_synthetic_tool_results(
 
             if inserted:
                 await session.commit()
+                # Behind what the conversation's turn has recorded so far;
+                # a failure is logged there and does not reach this caller.
+                for payload in logged:
+                    record_event_soon(conversation_id, MESSAGE_TOOL, payload)
+                await drain(conversation_id, timeout=DIRECT_WRITE_WAIT_SECONDS)
                 logger.info(
                     "DbMemory: persisted %d synthetic tool_result row(s) for conversation %s",
                     inserted,
@@ -391,9 +418,10 @@ class DbMemory(BaseMemory):
             A list of ``ChatMessage`` objects fitting within the token budget.
         """
         try:
+            from sqlalchemy import select as sa_select
+
             from fim_one.db import create_session
             from fim_one.db.models import Message as MessageModel
-            from sqlalchemy import select as sa_select
 
             async with create_session() as session:
                 # Include ``role="tool"`` so previously-persisted
@@ -430,6 +458,24 @@ class DbMemory(BaseMemory):
                                     row.content or "",
                                     image_urls,
                                 )
+                    # The host page content a turn was sent with is part of
+                    # what the model read then; replayed as it was stored.
+                    if row.role == "user" and meta:
+                        from fim_one.core.agent.context.host_page import (
+                            METADATA_KEY as _PAGE_KEY,
+                        )
+                        from fim_one.core.agent.context.host_page import (
+                            HostPageContext,
+                        )
+
+                        page = meta.get(_PAGE_KEY)
+                        if isinstance(page, str) and page:
+                            content = (
+                                # Stored prepared: joined, not scanned again.
+                                HostPageContext.join(content, page)
+                                if isinstance(content, str)
+                                else HostPageContext.attach_parts(content, page)
+                            )
                     raw_role = row.role
                     if raw_role not in ("system", "user", "assistant", "tool"):
                         continue

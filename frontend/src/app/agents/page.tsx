@@ -1,11 +1,11 @@
 "use client"
 
-import { useState, useEffect, useCallback, Suspense, useMemo } from "react"
+import { useState, useEffect, useCallback, useRef, Suspense, useMemo } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { useTranslations } from "next-intl"
 import { toast } from "sonner"
-import { Plus, Bot, Trash2, Search, LayoutTemplate } from "lucide-react"
+import { Plus, Bot, Trash2, Search, LayoutTemplate, Loader2, Upload } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -39,11 +39,30 @@ import type { AgentResponse } from "@/types/agent"
 import { useScopeFilter } from "@/hooks/use-scope-filter"
 import { ScopeFilter } from "@/components/shared/scope-filter"
 import { AgentTemplateGallery } from "@/components/agents/agent-template-gallery"
+import { BundleImportResultDialog } from "@/components/agents/bundle-import-result-dialog"
+import { CopyToOrgDialog } from "@/components/agents/copy-to-org-dialog"
+import {
+  MAX_BUNDLE_MB,
+  type BundleImportResult,
+  bundleFileName,
+  bundleForDownload,
+  bundleTypeLabelKey,
+  exportAgentBundle,
+  importAssetBundle,
+  isBundleTooLarge,
+  reviewFieldLabelKey,
+} from "@/lib/asset-bundle"
+import { getErrorMessage } from "@/lib/error-utils"
 
 function AgentsPageInner() {
   const t = useTranslations("agents")
   const to = useTranslations("organizations")
   const tc = useTranslations("common")
+  const tb = useTranslations("assetBundle")
+  const tError = useTranslations("errors")
+  const bundleInputRef = useRef<HTMLInputElement>(null)
+  const [isImportingBundle, setIsImportingBundle] = useState(false)
+  const [bundleResult, setBundleResult] = useState<BundleImportResult | null>(null)
   const { user, isLoading: authLoading } = useAuth()
   const router = useRouter()
   const { scope, setScope, filterByScope } = useScopeFilter()
@@ -59,6 +78,7 @@ function AgentsPageInner() {
   const [pendingUnpublishId, setPendingUnpublishId] = useState<string | null>(null)
   const [publishOrgId, setPublishOrgId] = useState<string>("")
   const [userOrgs, setUserOrgs] = useState<UserOrg[]>([])
+  const [copyAgent, setCopyAgent] = useState<AgentResponse | null>(null)
   const [orgsLoading, setOrgsLoading] = useState(false)
 
   // Auth guard
@@ -68,13 +88,16 @@ function AgentsPageInner() {
     }
   }, [authLoading, user, router])
 
-  const loadAgents = useCallback(async () => {
+  /** Resolves to whether the list was loaded; a failure is logged, not thrown. */
+  const loadAgents = useCallback(async (): Promise<boolean> => {
     try {
       setIsLoading(true)
       const data = await agentApi.list()
       setAgents((data.items as AgentResponse[]).filter((a) => !a.is_builder))
+      return true
     } catch (err) {
       console.error("Failed to load agents:", err)
+      return false
     } finally {
       setIsLoading(false)
     }
@@ -119,6 +142,68 @@ function AgentsPageInner() {
 
   const handleUninstall = (id: string) => setPendingUninstallId(id)
 
+  const handleExportBundle = async (id: string) => {
+    try {
+      const bundle = await exportAgentBundle(id)
+      const blob = new Blob([JSON.stringify(bundleForDownload(bundle), null, 2)], { type: "application/json" })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement("a")
+      a.href = url
+      a.download = bundleFileName(bundle.agent.name)
+      a.click()
+      URL.revokeObjectURL(url)
+      const omitted = bundle.omitted.length
+      toast.success(omitted > 0 ? tb("exportedWithOmitted", { count: omitted }) : tb("exported"))
+      const review = bundle.review ?? []
+      if (review.length > 0) {
+        toast.warning(tb("reviewTitle"), {
+          duration: 30_000,
+          closeButton: true,
+          description: (
+            <ul className="mt-1 space-y-0.5">
+              {review.map((entry, index) => {
+                const typeKey = bundleTypeLabelKey(entry.type)
+                const fieldKey = reviewFieldLabelKey(entry.field)
+                return (
+                  <li key={index}>
+                    {tb("reviewLine", {
+                      type: typeKey ? tb(typeKey) : entry.type,
+                      name: entry.name,
+                      field: fieldKey ? tb(fieldKey) : entry.field,
+                    })}
+                  </li>
+                )
+              })}
+            </ul>
+          ),
+        })
+      }
+    } catch (err) {
+      toast.error(getErrorMessage(err, tError))
+    }
+  }
+
+  const onBundleFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    // The same file can be chosen again after a failed attempt.
+    event.target.value = ""
+    if (!file) return
+    if (isBundleTooLarge(file.size)) {
+      toast.error(tb("fileTooLarge", { limit: MAX_BUNDLE_MB }))
+      return
+    }
+    setIsImportingBundle(true)
+    try {
+      const result = await importAssetBundle(await file.text())
+      setBundleResult(result)
+      if (!(await loadAgents())) toast.error(tb("listRefreshFailed"))
+    } catch (err) {
+      toast.error(getErrorMessage(err, tError))
+    } finally {
+      setIsImportingBundle(false)
+    }
+  }
+
   const confirmUninstall = async () => {
     if (!pendingUninstallId) return
     const id = pendingUninstallId
@@ -145,7 +230,7 @@ function AgentsPageInner() {
     }
   }
 
-  const confirmPublish = async () => {
+  const confirmPublish = async (unitIds: string[] = []) => {
     if (!pendingPublishId || !publishOrgId) return
     const id = pendingPublishId
     setPendingPublishId(null)
@@ -153,6 +238,7 @@ function AgentsPageInner() {
       const updated = await agentApi.publish(id, {
         scope: "org",
         org_id: publishOrgId,
+        ...(unitIds.length > 0 ? { unit_ids: unitIds } : {}),
       })
       setAgents((prev) => prev.map((a) => (a.id === id ? updated : a)))
       toast.success(t("agentPublished"))
@@ -217,6 +303,24 @@ function AgentsPageInner() {
           </p>
         </div>
         <div className="flex items-center gap-1.5">
+          <Button
+            size="sm"
+            variant="outline"
+            className="gap-1.5"
+            disabled={isImportingBundle}
+            onClick={() => bundleInputRef.current?.click()}
+          >
+            {isImportingBundle ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+            {isImportingBundle ? tb("importing") : tb("importButton")}
+          </Button>
+          <input
+            ref={bundleInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            aria-label={tb("importButton")}
+            onChange={onBundleFile}
+          />
           <Button
             size="sm"
             variant="outline"
@@ -291,6 +395,8 @@ function AgentsPageInner() {
                     onFork={handleFork}
                     onUninstall={handleUninstall}
                     onResubmit={handleResubmit}
+                    onExportBundle={handleExportBundle}
+                    onCopyToOrg={(id) => setCopyAgent(agents.find((a) => a.id === id) ?? null)}
                   />
                 </StaggerItem>
               ))}
@@ -382,6 +488,12 @@ function AgentsPageInner() {
       <AgentTemplateGallery
         open={templateGalleryOpen}
         onOpenChange={setTemplateGalleryOpen}
+      />
+      <BundleImportResultDialog result={bundleResult} onClose={() => setBundleResult(null)} />
+      <CopyToOrgDialog
+        agent={copyAgent}
+        onClose={() => setCopyAgent(null)}
+        onCopied={(copy) => setAgents((prev) => [copy, ...prev])}
       />
     </div>
   )

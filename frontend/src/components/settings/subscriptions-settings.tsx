@@ -36,7 +36,10 @@ import { apiFetch } from "@/lib/api"
 interface SubItem {
   id: string
   resource_type: string
-  resource_name: string
+  // null: the subscription no longer grants its resource (unpublished,
+  // moved, deleted, or the user left the organization). Listed so it can
+  // be removed.
+  resource_name: string | null
   resource_id: string
   org_id: string
   publisher: string | null
@@ -51,6 +54,7 @@ const TYPE_LABEL_KEYS: Record<string, string> = {
   mcp_server: "typeMcp",
   mcp: "typeMcp",
   workflow: "typeWorkflow",
+  skill: "typeSkill",
 }
 
 const TYPE_COLORS: Record<string, string> = {
@@ -61,6 +65,7 @@ const TYPE_COLORS: Record<string, string> = {
   mcp_server: "border-green-500/30 bg-green-50 text-green-700 dark:bg-green-950/20 dark:text-green-400",
   mcp: "border-green-500/30 bg-green-50 text-green-700 dark:bg-green-950/20 dark:text-green-400",
   workflow: "border-pink-500/30 bg-pink-50 text-pink-700 dark:bg-pink-950/20 dark:text-pink-400",
+  skill: "border-cyan-500/30 bg-cyan-50 text-cyan-700 dark:bg-cyan-950/20 dark:text-cyan-400",
 }
 
 function getResourceUrl(type: string, id: string): string {
@@ -72,6 +77,7 @@ function getResourceUrl(type: string, id: string): string {
     case "mcp_server":
     case "mcp": return `/connectors?tab=mcp`
     case "workflow": return `/workflows/${id}`
+    case "skill": return `/skills/${id}`
     default: return "#"
   }
 }
@@ -167,7 +173,13 @@ export function SubscriptionsSettings() {
                       {t(TYPE_LABEL_KEYS[item.resource_type] || item.resource_type)}
                     </Badge>
                   </td>
-                  <td className="px-4 py-3 font-medium text-foreground">{item.resource_name}</td>
+                  {item.resource_name !== null ? (
+                    <td className="px-4 py-3 font-medium text-foreground">{item.resource_name}</td>
+                  ) : (
+                    <td className="px-4 py-3 text-muted-foreground italic" title={t("unavailableHint")}>
+                      {t("unavailable")}
+                    </td>
+                  )}
                   <td className="px-4 py-3 text-muted-foreground">
                     {item.publisher || "--"}
                   </td>
@@ -180,19 +192,23 @@ export function SubscriptionsSettings() {
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
-                        <DropdownMenuItem asChild>
-                          <Link href={getResourceUrl(item.resource_type, item.resource_id)}>
-                            <ExternalLink className="mr-2 h-4 w-4" />
-                            {tc("view")}
-                          </Link>
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
+                        {item.resource_name !== null && (
+                          <>
+                            <DropdownMenuItem asChild>
+                              <Link href={getResourceUrl(item.resource_type, item.resource_id)}>
+                                <ExternalLink className="mr-2 h-4 w-4" />
+                                {tc("view")}
+                              </Link>
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                          </>
+                        )}
                         <DropdownMenuItem
                           variant="destructive"
                           onClick={() => setUnsubTarget(item)}
                         >
                           <Unlink className="mr-2 h-4 w-4" />
-                          {t("unsubscribe")}
+                          {item.resource_name !== null ? t("unsubscribe") : t("remove")}
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
@@ -208,9 +224,13 @@ export function SubscriptionsSettings() {
       <AlertDialog open={unsubTarget !== null} onOpenChange={(open) => { if (!open) setUnsubTarget(null) }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t("unsubscribeConfirmTitle")}</AlertDialogTitle>
+            <AlertDialogTitle>
+              {unsubTarget?.resource_name === null ? t("removeConfirmTitle") : t("unsubscribeConfirmTitle")}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              {t("unsubscribeConfirmDescription", { name: unsubTarget?.resource_name ?? "" })}
+              {unsubTarget?.resource_name === null
+                ? t("removeConfirmDescription")
+                : t("unsubscribeConfirmDescription", { name: unsubTarget?.resource_name ?? "" })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -221,7 +241,7 @@ export function SubscriptionsSettings() {
               disabled={unsubbing}
             >
               {unsubbing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {t("unsubscribe")}
+              {unsubTarget?.resource_name === null ? t("remove") : t("unsubscribe")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
