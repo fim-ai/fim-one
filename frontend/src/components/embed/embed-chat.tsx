@@ -37,9 +37,11 @@ interface ChatLine {
   role: "user" | "assistant"
   content: string
   failed?: boolean
+  /** The answer of the running turn. */
+  pending?: boolean
 }
 
-type Phase = "starting" | "not_embeddable" | "waiting" | "ready" | "expired"
+type Phase = "starting" | "not_embeddable" | "waiting" | "failed" | "ready" | "expired"
 
 // Ask the host for a new token this long before the current one runs out.
 const RENEW_BEFORE_MS = 60_000
@@ -58,6 +60,7 @@ function hasPageContext(ctx: PageContext | null): boolean {
  */
 export function EmbedChat({ embedKey }: { embedKey: string | null }) {
   const t = useTranslations("embed")
+  const tc = useTranslations("common")
   const tError = useTranslations("errors")
 
   const [phase, setPhase] = useState<Phase>("starting")
@@ -74,6 +77,10 @@ export function EmbedChat({ embedKey }: { embedKey: string | null }) {
   const [busy, setBusy] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const [waitingApproval, setWaitingApproval] = useState(false)
+  // A conversation is being fetched; a message sent now could go to the wrong one.
+  const [opening, setOpening] = useState(false)
+  const [sessionAttempt, setSessionAttempt] = useState(0)
   // Set once the first session is read; a renewed token does not start over.
   const [started, setStarted] = useState(false)
 
@@ -82,6 +89,15 @@ export function EmbedChat({ embedKey }: { embedKey: string | null }) {
   const tokenRef = useRef<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const bottomRef = useRef<HTMLDivElement | null>(null)
+  const startedRef = useRef(false)
+  // Only the latest request of each kind may set the state; an older answer is dropped.
+  const openSeq = useRef(0)
+  const listSeq = useRef(0)
+  // Read by a turn that ends after the business object changed.
+  const businessRefRef = useRef(businessRef)
+  useEffect(() => {
+    businessRefRef.current = businessRef
+  }, [businessRef])
 
   const post = useCallback((message: FrameMessage) => {
     const target = hostOriginRef.current
@@ -141,7 +157,9 @@ export function EmbedChat({ embedKey }: { embedKey: string | null }) {
         setBusinessRef(message.businessRef)
         setPageContext(message.pageContext)
       } else if (message.type === "token") {
-        if (adoptToken(message.token)) setPhase((p) => (p === "expired" ? "ready" : p))
+        if (adoptToken(message.token)) {
+          setPhase((p) => (p !== "expired" ? p : startedRef.current ? "ready" : "waiting"))
+        }
       } else if (message.type === "context") {
         setPageContext(message.pageContext)
       } else if (message.type === "business_ref") {
@@ -178,13 +196,25 @@ export function EmbedChat({ embedKey }: { embedKey: string | null }) {
           current && info.agents.some((a) => a.id === current) ? current : (info.agents[0]?.id ?? null),
         )
         setPhase("ready")
+        startedRef.current = true
         setStarted(true)
       })
-      .catch((err) => !cancelled && failed(err))
+      .catch((err) => {
+        if (cancelled) return
+        // Without a first session there is no chat to show the notice in.
+        if (!startedRef.current) setPhase("failed")
+        failed(err)
+      })
     return () => {
       cancelled = true
     }
-  }, [token, failed])
+  }, [token, failed, sessionAttempt])
+
+  const retrySession = () => {
+    setNotice(null)
+    setPhase("waiting")
+    setSessionAttempt((n) => n + 1)
+  }
 
   useEffect(() => {
     if (!expiresAt) return
@@ -196,30 +226,47 @@ export function EmbedChat({ embedKey }: { embedKey: string | null }) {
   const loadConversations = useCallback(async () => {
     const current = tokenRef.current
     if (!current) return
+    const seq = ++listSeq.current
     try {
-      setConversations(await embedApi.list(current, businessRef))
+      const items = await embedApi.list(current, businessRefRef.current)
+      if (seq === listSeq.current) setConversations(items)
     } catch (err) {
-      failed(err)
+      if (seq === listSeq.current) failed(err)
     }
-  }, [businessRef, failed])
+  }, [failed])
+
+  /** Leaves the open conversation: its turn stops and its late answers are dropped. */
+  const clearView = useCallback((): number => {
+    abortRef.current?.abort()
+    abortRef.current = null
+    setBusy(false)
+    setNotice(null)
+    setWaitingApproval(false)
+    setOpening(false)
+    setConversationId(null)
+    setLines([])
+    return ++openSeq.current
+  }, [])
 
   const openConversation = useCallback(
     async (conv: EmbedConversation | null) => {
-      abortRef.current?.abort()
-      setNotice(null)
+      const seq = clearView()
       setConversationId(conv?.id ?? null)
       if (conv?.agent_id) setAgentId(conv.agent_id)
-      setLines([])
       const current = tokenRef.current
       if (!conv || !current) return
+      setOpening(true)
       try {
         const messages = await embedApi.messages(current, conv.id)
+        if (seq !== openSeq.current) return
         setLines(messages.map((m) => ({ id: m.id, role: m.role, content: m.content })))
       } catch (err) {
-        failed(err)
+        if (seq === openSeq.current) failed(err)
+      } finally {
+        if (seq === openSeq.current) setOpening(false)
       }
     },
-    [failed],
+    [clearView, failed],
   )
 
   // The business object changed (or was cleared): its conversations, and
@@ -228,23 +275,22 @@ export function EmbedChat({ embedKey }: { embedKey: string | null }) {
     if (!started) return
     const current = tokenRef.current
     if (!current) return
-    let cancelled = false
+    const seq = clearView()
+    setConversations([])
     void loadConversations()
-    if (businessRef) {
-      embedApi
-        .latest(current, businessRef)
-        .then((conv) => {
-          if (!cancelled) void openConversation(conv)
-        })
-        .catch((err) => {
-          if (!cancelled) failed(err)
-        })
-    } else {
-      void openConversation(null)
-    }
-    return () => {
-      cancelled = true
-    }
+    if (!businessRef) return
+    setOpening(true)
+    embedApi
+      .latest(current, businessRef)
+      .then((conv) => {
+        // The user may have opened another conversation meanwhile.
+        if (seq === openSeq.current) void openConversation(conv)
+      })
+      .catch((err) => {
+        if (seq !== openSeq.current) return
+        setOpening(false)
+        failed(err)
+      })
     // Only the first session or a new reference starts over, not a new token.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [started, businessRef])
@@ -257,7 +303,18 @@ export function EmbedChat({ embedKey }: { embedKey: string | null }) {
   const send = async () => {
     const q = input.trim()
     const current = tokenRef.current
-    if (!q || !current || !agentId || busy) return
+    if (!q || !current || !agentId || busy || opening) return
+    // Set before the conversation is created, so leaving it or Stop ends the turn there too.
+    const controller = new AbortController()
+    abortRef.current = controller
+    const seq = openSeq.current
+    // Leaving the conversation has already released these for the next turn.
+    const release = () => {
+      if (abortRef.current !== controller) return
+      abortRef.current = null
+      setBusy(false)
+      setWaitingApproval(false)
+    }
     setBusy(true)
     setNotice(null)
     let convId = conversationId
@@ -266,11 +323,15 @@ export function EmbedChat({ embedKey }: { embedKey: string | null }) {
         // A new conversation keeps the business object it was started on.
         const conv = await embedApi.create(current, agentId, businessRef)
         convId = conv.id
-        setConversationId(conv.id)
+        if (seq === openSeq.current) setConversationId(conv.id)
       }
     } catch (err) {
-      failed(err)
-      setBusy(false)
+      if (!controller.signal.aborted) failed(err)
+      release()
+      return
+    }
+    if (controller.signal.aborted) {
+      release()
       return
     }
     const answerId = `a-${Date.now()}`
@@ -278,28 +339,39 @@ export function EmbedChat({ embedKey }: { embedKey: string | null }) {
     setLines((prev) => [
       ...prev,
       { id: `u-${Date.now()}`, role: "user", content: q },
-      { id: answerId, role: "assistant", content: "" },
+      { id: answerId, role: "assistant", content: "", pending: true },
     ])
-    const controller = new AbortController()
-    abortRef.current = controller
     const sentContext = hasPageContext(pageContext) ? pageContext : null
+    let hasText = false
     try {
       await streamTurn(
         current,
         { q, conversation_id: convId, agent_id: agentId, page_context: sentContext },
         {
-          onWaiting: () => setNotice(t("waitingApproval")),
-          onDelta: (text) =>
+          onWaiting: () => {
+            if (!controller.signal.aborted) setWaitingApproval(true)
+          },
+          onDelta: (text) => {
+            if (controller.signal.aborted) return
+            hasText = true
+            setWaitingApproval(false)
             setLines((prev) =>
               prev.map((l) => (l.id === answerId ? { ...l, content: l.content + text } : l)),
-            ),
-          onDone: (answer) =>
+            )
+          },
+          onDone: (answer) => {
+            if (controller.signal.aborted) return
+            if (answer === null) {
+              // The stream was cut: a partial answer would look complete.
+              if (hasText) setNotice(t("failed"))
+              return
+            }
             setLines((prev) =>
-              prev.map((l) =>
-                l.id === answerId && answer !== null && !l.content ? { ...l, content: answer } : l,
-              ),
-            ),
+              prev.map((l) => (l.id === answerId && !l.content ? { ...l, content: answer } : l)),
+            )
+          },
           onError: (err) => {
+            if (controller.signal.aborted) return
             setLines((prev) =>
               prev.map((l) => (l.id === answerId ? { ...l, content: t("failed"), failed: true } : l)),
             )
@@ -309,10 +381,17 @@ export function EmbedChat({ embedKey }: { embedKey: string | null }) {
         controller.signal,
       )
     } catch (err) {
-      if (!(err instanceof DOMException && err.name === "AbortError")) failed(err)
+      if (!controller.signal.aborted) failed(err)
     } finally {
-      abortRef.current = null
-      setBusy(false)
+      const stopped = controller.signal.aborted
+      setLines((prev) =>
+        prev.map((l) => {
+          if (l.id !== answerId) return l
+          if (l.content) return { ...l, pending: false }
+          return { ...l, pending: false, content: t(stopped ? "stopped" : "failed"), failed: !stopped }
+        }),
+      )
+      release()
       void loadConversations()
     }
   }
@@ -330,6 +409,20 @@ export function EmbedChat({ embedKey }: { embedKey: string | null }) {
       <div className="flex h-screen items-center justify-center bg-background text-sm text-muted-foreground">
         <Loader2 className="mr-2 h-4 w-4 animate-spin" />
         {t("connecting")}
+      </div>
+    )
+  }
+  if (phase === "failed") {
+    return (
+      <div
+        role="alert"
+        className="flex h-screen flex-col items-center justify-center gap-3 bg-background px-6 text-center text-sm"
+      >
+        <p>{t("connectFailed")}</p>
+        {notice && <p className="text-xs text-destructive">{notice}</p>}
+        <Button variant="outline" size="sm" onClick={retrySession}>
+          {tc("retry")}
+        </Button>
       </div>
     )
   }
@@ -450,7 +543,10 @@ export function EmbedChat({ embedKey }: { embedKey: string | null }) {
         </div>
       ) : (
         <div className="flex-1 space-y-3 overflow-y-auto px-3 py-3">
-          {lines.length === 0 && (
+          {opening && (
+            <Loader2 className="mx-auto mt-8 h-4 w-4 animate-spin text-muted-foreground" aria-label={tc("loading")} />
+          )}
+          {lines.length === 0 && !opening && (
             <p className="pt-8 text-center text-muted-foreground">{t("emptyChat")}</p>
           )}
           {lines.map((line) => (
@@ -468,8 +564,10 @@ export function EmbedChat({ embedKey }: { embedKey: string | null }) {
                 {line.role === "assistant" ? (
                   line.content ? (
                     <MarkdownContent content={line.content} localImagesOnly />
-                  ) : (
+                  ) : line.pending ? (
                     <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                  ) : (
+                    <span className="text-muted-foreground">{t("failed")}</span>
                   )
                 ) : (
                   line.content
@@ -479,6 +577,12 @@ export function EmbedChat({ embedKey }: { embedKey: string | null }) {
           ))}
           <div ref={bottomRef} />
         </div>
+      )}
+
+      {waitingApproval && (
+        <p role="status" className="shrink-0 px-3 pb-1 text-xs text-muted-foreground">
+          {t("waitingApproval")}
+        </p>
       )}
 
       {notice && (
@@ -516,7 +620,7 @@ export function EmbedChat({ embedKey }: { embedKey: string | null }) {
               size="sm"
               className="h-9 w-9 p-0"
               aria-label={t("send")}
-              disabled={!input.trim() || phase !== "ready" || !agentId}
+              disabled={!input.trim() || opening || phase !== "ready" || !agentId}
               onClick={() => void send()}
             >
               <Send className="h-4 w-4" />

@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { useState } from "react"
 import { NextIntlClientProvider } from "next-intl"
 
 import traces from "../../../../messages/en/traces.json"
@@ -14,6 +15,7 @@ import {
   filtersFromParams,
   filtersToParams,
   filtersToQuery,
+  type TurnFilters,
 } from "@/components/traces/turn-list-panel"
 import type { TraceNode, TurnTrace } from "@/types/trace"
 
@@ -256,5 +258,100 @@ describe("turn list filters", () => {
     expect(screen.getByText("More than 10,000 turns")).toBeTruthy()
     expect(screen.getByText("No data")).toBeTruthy()
     expect(screen.getByText("Failed")).toBeTruthy()
+  })
+})
+
+describe("turn list filters applied through the address", () => {
+  const APPLY_MS = 150
+
+  /** Applies filters the way the admin page does: later, and as the address keeps them. */
+  function Page() {
+    const [filters, setFilters] = useState<TurnFilters>(DEFAULT_FILTERS)
+    return (
+      <>
+        <TurnListPanel
+          listUrl="/api/admin/traces"
+          traceUrl={() => "/x"}
+          filters={filters}
+          onFiltersChange={(next) =>
+            setTimeout(() => setFilters(filtersFromParams(filtersToParams(next, new URLSearchParams()))), APPLY_MS)
+          }
+          selected={null}
+          onSelect={() => {}}
+          description="d"
+        />
+        <button onClick={() => setFilters({ ...DEFAULT_FILTERS, user: "from-link" })}>link</button>
+        <button onClick={() => setFilters({ ...DEFAULT_FILTERS, days: "90" })}>90 days</button>
+        <button onClick={() => setFilters({ ...DEFAULT_FILTERS, days: "1" })}>1 day</button>
+      </>
+    )
+  }
+  const box = (label: string) => screen.getByLabelText(label) as HTMLInputElement
+  const type = (label: string, value: string) => fireEvent.change(box(label), { target: { value } })
+  const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    api.apiFetch.mockReset()
+    api.apiFetch.mockResolvedValue({ items: [], total: 0, pages: 1 })
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it("keep what is typed while an earlier text is applied", async () => {
+    wrap(<Page />)
+    type(traces.filterUser, "jo")
+    await pass(410)
+    type(traces.filterUser, "joh")
+    await pass(APPLY_MS)
+    expect(box(traces.filterUser).value).toBe("joh")
+    await pass(600)
+    expect(box(traces.filterUser).value).toBe("joh")
+    expect(api.apiFetch).toHaveBeenLastCalledWith(expect.stringContaining("user=joh"))
+  })
+
+  it("keep a space typed at the end", async () => {
+    wrap(<Page />)
+    type(traces.filterAgent, "Sales ")
+    await pass(1000)
+    expect(box(traces.filterAgent).value).toBe("Sales ")
+    expect(api.apiFetch).toHaveBeenLastCalledWith(expect.stringContaining("agent=Sales"))
+  })
+
+  it("take a value that came from elsewhere, also one typed before", async () => {
+    wrap(<Page />)
+    type(traces.filterUser, "from-link")
+    await pass(1000)
+    fireEvent.click(screen.getByText("90 days"))
+    await pass(0)
+    expect(box(traces.filterUser).value).toBe("")
+    fireEvent.click(screen.getByText("link"))
+    await pass(0)
+    expect(box(traces.filterUser).value).toBe("from-link")
+  })
+
+  it("list the turns of the current filters when an earlier answer arrives last", async () => {
+    const turn = (id: string, agent: string) => ({
+      items: [{
+        conversation_id: "c", turn_id: id, started_at: "2026-11-17T10:00:00+00:00", ended_at: null,
+        duration_ms: 1, mode: "react", outcome: "completed", user_id: "u", user_label: "u", agent_id: "a",
+        agent_name: agent, model_steps: 1, plan_steps: 0, tool_calls: 0, tool_errors: 0, errored: false, total_tokens: 1,
+      }],
+      total: 1,
+      pages: 1,
+    })
+    let answer90!: (value: unknown) => void
+    api.apiFetch.mockImplementation((url: string) => {
+      if (url.includes("days=90")) return new Promise((resolve) => { answer90 = resolve })
+      return Promise.resolve(turn("t1", "one-day agent"))
+    })
+    wrap(<Page />)
+    await pass(0)
+    fireEvent.click(screen.getByText("90 days"))
+    await pass(0)
+    fireEvent.click(screen.getByText("1 day"))
+    await pass(0)
+    await act(async () => answer90(turn("t90", "ninety-day agent")))
+    expect(screen.getByText("one-day agent")).toBeTruthy()
+    expect(screen.queryByText("ninety-day agent")).toBeNull()
   })
 })

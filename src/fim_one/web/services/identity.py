@@ -7,6 +7,8 @@ directory sync. This module is the only place that reads or writes it.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -63,6 +65,41 @@ async def ensure_builtin_provider(db: AsyncSession, provider_type: str) -> Ident
         if provider is None:
             raise
     return provider
+
+
+# The settings that decide whom a provider's answer names: who gives it, and
+# for a directory where and by what the person is looked up.
+_SOURCE_KEYS: dict[str, tuple[str, ...]] = {
+    "oidc": ("issuer",),
+    "cas": ("server_url",),
+    "ldap": (
+        "server_url",
+        "start_tls",
+        "user_base_dn",
+        "user_filter",
+        "subject_attr",
+        "username_attr",
+    ),
+}
+
+
+def source_digest(provider_type: str, config: dict[str, Any] | None) -> str:
+    """A digest of the settings that decide who a sign-in through the provider is."""
+    config = config or {}
+    named = [provider_type, *(str(config.get(k) or "") for k in _SOURCE_KEYS.get(provider_type, ()))]
+    return hashlib.sha256(json.dumps(named).encode("utf-8")).hexdigest()
+
+
+def source_approved(provider: IdentityProvider) -> bool:
+    """Whether the accounts linked to *provider* may sign in through it.
+
+    Not after someone other than a platform administrator pointed it
+    somewhere else, until one of them approves that or the change is undone:
+    whoever runs the new address could name any linked account.
+    """
+    return provider.approved_source is None or provider.approved_source == source_digest(
+        provider.provider_type, provider.config
+    )
 
 
 async def find_identity(

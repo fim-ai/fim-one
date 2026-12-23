@@ -93,6 +93,7 @@ from fim_one.core.assembly.mcp_address import (
 )
 from fim_one.core.assembly.visibility import resolve_visibility
 from fim_one.core.audit import actions
+from fim_one.core.oauth2.config import OAuthClientConfig
 from fim_one.db.models.agent import Agent
 from fim_one.db.models.connector import Connector, ConnectorAction
 from fim_one.db.models.knowledge_base import KnowledgeBase
@@ -269,6 +270,8 @@ class BundleConnector(_Asset):
     base_url: str | None = Field(default=None, max_length=500)
     auth_type: str = Field(default="none", max_length=20)
     auth_config: dict[str, Any] | None = None
+    # With ``auth_type`` "oauth2": the endpoints and scope, no client.
+    oauth_config: dict[str, Any] | None = None
     actions: list[BundleAction] = Field(default_factory=list, max_length=MAX_ACTIONS_PER_CONNECTOR)
     needs_configuration: list[str] = Field(default_factory=list, max_length=20)
 
@@ -284,6 +287,8 @@ class BundleMCPServer(_Asset):
     # Names only: the values are the importer's to supply.
     env_keys: list[str] = Field(default_factory=list, max_length=100)
     header_keys: list[str] = Field(default_factory=list, max_length=100)
+    auth_type: Literal["none", "oauth2"] = "none"
+    oauth_config: dict[str, Any] | None = None
     needs_configuration: list[str] = Field(default_factory=list, max_length=20)
 
 
@@ -931,6 +936,46 @@ def _carried_auth_config(auth_type: str | None, auth_config: Any) -> tuple[dict[
     return kept, left
 
 
+_OAUTH_KEYS = (
+    "authorization_endpoint",
+    "token_endpoint",
+    "revocation_endpoint",
+    "issuer",
+    "scope",
+    "token_endpoint_auth_method",
+)
+
+
+def _carried_oauth(value: Any) -> dict[str, str] | None:
+    """What of an ``oauth_config`` travels: the endpoints and the scope.
+
+    The client id and secret stay behind, and so does everything of a client
+    that was registered automatically: the importing instance registers its own.
+    """
+    cfg = OAuthClientConfig.from_stored(value)
+    if cfg.registered:
+        return {"scope": cfg.scope} if cfg.scope else None
+    kept: dict[str, str] = {}
+    for key in _OAUTH_KEYS:
+        item = getattr(cfg, key)
+        if not item or (key == "issuer" and cfg.issuer_defaulted):
+            continue
+        cleaned, hit = _clean_base_url(item) if key.endswith("endpoint") else (item, False)
+        if cleaned and not hit:
+            kept[key] = cleaned
+    return kept or None
+
+
+def _imported_oauth(auth_type: str | None, value: Any, where: str) -> dict[str, Any] | None:
+    """The ``oauth_config`` to store for one that came in a bundle."""
+    if auth_type != "oauth2":
+        return None
+    try:
+        return OAuthClientConfig.from_owner_input(_carried_oauth(value)).to_stored() or None
+    except ValueError as exc:
+        raise _invalid(f"{where}.oauth_config: {exc}") from None
+
+
 def _clean_path(path: str) -> tuple[str, bool]:
     """An action's request path without the credential it carries (:func:`_cut_url`)."""
     if not path:
@@ -1233,6 +1278,9 @@ def _connector_part(connector: Connector, ref: str, found: _Found) -> dict[str, 
         "base_url": base_url,
         "auth_type": connector.auth_type,
         "auth_config": auth_config or None,
+        "oauth_config": (
+            _carried_oauth(connector.oauth_config) if connector.auth_type == "oauth2" else None
+        ),
         "actions": action_parts,
         "needs_configuration": needs,
         "cut": found.cut,
@@ -1251,6 +1299,9 @@ def _mcp_part(server: MCPServer, ref: str, found: _Found) -> dict[str, Any]:
         needs.append("env")
     if server.headers:
         needs.append("headers")
+    oauth = server.auth_type == "oauth2"
+    if oauth:
+        needs.append("credentials")
     # What a transport does not use is not written: a URL server's stale
     # command line, a stdio server's stale URL.
     url, args, command, cut = _clean_mcp_address(
@@ -1274,6 +1325,8 @@ def _mcp_part(server: MCPServer, ref: str, found: _Found) -> dict[str, Any]:
         "url": url,
         "env_keys": env_keys,
         "header_keys": header_keys,
+        "auth_type": "oauth2" if oauth else "none",
+        "oauth_config": _carried_oauth(server.oauth_config) if oauth else None,
         "needs_configuration": needs,
         "cut": found.cut,
     }
@@ -2099,6 +2152,9 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
             base_url=base_url,
             auth_type=body.auth_type,
             auth_config=clean_auth_config or None,
+            oauth_config=_imported_oauth(
+                body.auth_type, conn.oauth_config, f"connector {conn.name!r}"
+            ),
             status="draft",
         )
         await add(
@@ -2151,6 +2207,7 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
             url=clean_url,
             env=dict.fromkeys(env_keys, "") or None,
             headers=dict.fromkeys(header_keys, "") or None,
+            auth_type=srv.auth_type,
         )
         _enforce_stdio_policy(body.transport, user)
         _validate_mcp_url(body.transport, body.url)
@@ -2175,6 +2232,8 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
             needs.append("env")
         if (body.headers or headers_cut) and "headers" not in needs:
             needs.append("headers")
+        if body.auth_type == "oauth2":
+            needs.append("credentials")
         await add(
             "mcp_server",
             actions.MCP_SERVER_CREATE,
@@ -2190,6 +2249,10 @@ async def _import_parsed(db: AsyncSession, user: User, bundle: BundleFile) -> Im
                 env=body.env,
                 url=body.url,
                 headers=body.headers,
+                auth_type=body.auth_type,
+                oauth_config=_imported_oauth(
+                    body.auth_type, srv.oauth_config, f"MCP server {srv.name!r}"
+                ),
                 # Switched off until it is configured: an agent would only fail on it.
                 is_active=not needs,
                 allow_fallback=False,

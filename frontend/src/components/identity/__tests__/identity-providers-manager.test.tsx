@@ -19,7 +19,7 @@ const api = vi.hoisted(() => ({
   test: vi.fn(),
   sync: vi.fn(),
 }))
-const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }))
 
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
@@ -38,6 +38,7 @@ const provider = (over: Partial<IdentityProvider> = {}): IdentityProvider => ({
   is_active: true,
   allow_signup: false,
   email_trusted: false,
+  source_approved: true,
   config_fingerprint: "fp-1",
   callback_url: "https://api.example.test/api/auth/sso/idp1/callback",
   linked_users: 3,
@@ -196,6 +197,49 @@ describe("IdentityProvidersManager", () => {
       allow_signup: true,
       config_fingerprint: "fp-1",
     })
+  })
+
+  it("asks for the secret again when the address moved to another host", async () => {
+    api.update.mockRejectedValue(
+      new ApiError(400, "secret", "identity_provider_secret_required", { field: "secret" }),
+    )
+    show()
+    await edit()
+    await screen.findByLabelText("Client secret")
+    save()
+
+    expect(await screen.findByText(/The address changed\. Enter the secret again/)).toBeTruthy()
+    expect(field("Client secret").getAttribute("aria-invalid")).toBe("true")
+  })
+
+  it("lets a platform administrator approve a changed address, naming what they read", async () => {
+    api.list.mockResolvedValue([provider({ source_approved: false })])
+    show({ platformAdmin: true })
+
+    expect(await screen.findByText("Needs approval")).toBeTruthy()
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Actions" }), { button: 0 })
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Approve address" }))
+    const dialog = await screen.findByRole("alertdialog")
+    expect(dialog.textContent).toContain("https://idp.example.test/realms/acme")
+    expect(dialog.textContent).toContain("3 accounts")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Approve address" }))
+
+    await waitFor(() =>
+      expect(api.update).toHaveBeenCalledWith("idp1", {
+        approve_source: true,
+        config_fingerprint: "fp-1",
+      }),
+    )
+  })
+
+  it("shows the organization that the address waits, without the approval", async () => {
+    api.list.mockResolvedValue([provider({ source_approved: false })])
+    show()
+
+    expect(await screen.findByText("Needs approval")).toBeTruthy()
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Actions" }), { button: 0 })
+    await screen.findByRole("menuitem", { name: "Edit" })
+    expect(screen.queryByRole("menuitem", { name: "Approve address" })).toBeNull()
   })
 
   it("says so and reloads when the provider changed while it was open", async () => {

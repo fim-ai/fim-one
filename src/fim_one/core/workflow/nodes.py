@@ -970,6 +970,14 @@ def _finite(number: str) -> float:
     return value
 
 
+def strict_json(text: str) -> Any:
+    """*text* parsed as JSON; :class:`ValueError` for ``NaN``, ``Infinity`` and ``1e999``.
+
+    ``json.loads`` accepts them, and PostgreSQL refuses to store them.
+    """
+    return json.loads(text, parse_constant=_not_json, parse_float=_finite)
+
+
 def _json_value(text: str) -> Any:
     """The value *text* is the JSON of, or ``_UNFIT``.
 
@@ -977,7 +985,7 @@ def _json_value(text: str) -> Any:
     large to be one once read (``1e999``): such text stays text.
     """
     try:
-        return json.loads(text, parse_constant=_not_json, parse_float=_finite)
+        return strict_json(text)
     except (ValueError, RecursionError):
         return _UNFIT
 

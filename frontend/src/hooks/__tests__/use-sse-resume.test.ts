@@ -649,5 +649,60 @@ describe("useSseResume", () => {
       await waitFor(() => expect(result.current.resumeState).toBe("idle"))
       expect(result.current.messages.map((m) => m.event)).toEqual(["resume_done"])
     })
+
+    /** follow() of a turn whose every connection breaks once caught up. */
+    async function breakRepeatedly(times: number, live: boolean) {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+      const streams: StreamHandle[] = []
+      const fetchMock = vi.fn().mockImplementation(async () => {
+        const stream = makeSseStream()
+        streams.push(stream)
+        return stream.response
+      })
+      global.fetch = fetchMock as unknown as typeof fetch
+      const { result } = renderHook(() =>
+        useSseResume({
+          conversationId: "conv-d",
+          maxRetries: 3,
+          backoffMs: () => 10,
+          apiBaseUrl: "http://test",
+          getAccessToken: () => null,
+        }),
+      )
+      act(() => {
+        result.current.follow("turn-d")
+      })
+      for (let i = 0; i < times; i++) {
+        await act(flush)
+        if (streams.length <= i) break // gave up
+        await act(async () => {
+          await flush()
+          streams.at(-1)?.push(frame("step", { cursor: 0, data: { type: "thinking", status: "start" } }))
+          streams.at(-1)?.push(frame("resume_caught_up", { turn_id: "turn-d", replayed: 1, live }))
+          await flush()
+        })
+        if (live) expect(result.current.resumeState).toBe("following")
+        await act(async () => {
+          streams.at(-1)?.error(new Error("proxy timeout"))
+          await flush()
+          await vi.advanceTimersByTimeAsync(15)
+          await flush()
+        })
+      }
+      return { result, fetchMock }
+    }
+
+    it("keeps following a running turn however often a caught-up connection drops", async () => {
+      const { result, fetchMock } = await breakRepeatedly(6, true)
+      expect(fetchMock).toHaveBeenCalledTimes(7)
+      expect(result.current.resumeState).toBe("reconnecting")
+      expect(result.current.resumeAttempt).toBe(1)
+    })
+
+    it("gives up on an ended turn whose replay keeps breaking", async () => {
+      const { result, fetchMock } = await breakRepeatedly(6, false)
+      expect(fetchMock).toHaveBeenCalledTimes(4)
+      expect(result.current.resumeState).toBe("failed")
+    })
   })
 })

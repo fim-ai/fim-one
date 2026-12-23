@@ -17,5 +17,7 @@
   "waitingApproval": "이 단계는 FIM One에서 승인을 기다립니다. 결정이 내려지면 답변이 계속됩니다.",
   "placeholder": "질문을 입력하세요…",
   "send": "보내기",
-  "stop": "중지"
+  "stop": "중지",
+  "connectFailed": "채팅에 연결할 수 없습니다.",
+  "stopped": "답변이 중지되었습니다."
 }

@@ -91,7 +91,8 @@ function toMessages(frames: SseFrame[]): SSEMessage[] {
  * the hook fires ``POST /api/chat/resume`` with the last seen cursor,
  * merges replayed frames back into ``messages`` in order, and exits the
  * reconnecting state upon a ``resume_done`` frame. After
- * ``maxRetries`` consecutive failures it surfaces ``resumeState="failed"``.
+ * ``maxRetries`` consecutive failures it surfaces ``resumeState="failed"``;
+ * a reconnect that caught up with a running turn ends such a run of failures.
  *
  * Server-side dedup is authoritative: we send ``lastCursor`` and trust
  * the backend to only replay frames with ``cursor > lastCursor``.
@@ -175,7 +176,7 @@ export function useSseResume(
   )
 
   const performResume = useCallback(
-    async (): Promise<"ok" | "retry" | "aborted"> => {
+    async (): Promise<"ok" | "retry" | "dropped" | "aborted"> => {
       if (!conversationId) return "aborted"
       if (abortedRef.current) return "aborted"
       // A turn known by its id is replayed from its first frame and then
@@ -193,6 +194,10 @@ export function useSseResume(
       const token = tokenGetter()
       const fetchImpl = fetchFn ?? (typeof fetch !== "undefined" ? fetch : null)
       if (!fetchImpl) return "retry"
+      // Caught up with a turn that still runs: a break after that is a new
+      // disconnect, not one more failed attempt. A turn that has ended does not
+      // count, or a replay cut at the same place would repeat without end.
+      let followedLive = false
 
       try {
         const res = await fetchImpl(`${base}/api/chat/resume`, {
@@ -231,7 +236,9 @@ export function useSseResume(
             return false
           }
           replay.push(...msgs.slice(0, at))
-          const replayed = (msgs[at].data as { replayed?: number } | null)?.replayed ?? 0
+          const caughtUp = msgs[at].data as { replayed?: number; live?: boolean } | null
+          followedLive = caughtUp?.live === true
+          const replayed = caughtUp?.replayed ?? 0
           // A turn with nothing to replay (it ended before producing
           // anything kept) leaves what is shown alone.
           if (replayed > 0) replaceMessages(replay)
@@ -265,7 +272,7 @@ export function useSseResume(
           sawResumeDone = true
         }
         // The stream broke off before the follow caught up or finished.
-        if (turnId && !sawResumeDone) return "retry"
+        if (turnId && !sawResumeDone) return followedLive ? "dropped" : "retry"
 
         // If the server produced no events and no resume_done marker
         // (shouldn't happen — the endpoint always closes with one) we
@@ -274,7 +281,7 @@ export function useSseResume(
         return "ok"
       } catch (err: unknown) {
         if ((err as { name?: string })?.name === "AbortError") return "aborted"
-        return "retry"
+        return followedLive ? "dropped" : "retry"
       } finally {
         if (resumeAbortRef.current === controller) {
           resumeAbortRef.current = null
@@ -321,8 +328,7 @@ export function useSseResume(
           setResumeAttempt(0)
           return
         }
-        // "retry"
-        scheduleResume(attempt + 1)
+        scheduleResume(outcome === "dropped" ? 1 : attempt + 1)
       }, delay)
     },
     [backoffMs, conversationId, maxRetries, performResume],
@@ -364,7 +370,7 @@ export function useSseResume(
         if (outcome === "ok") {
           setResumeState("idle")
           setResumeAttempt(0)
-        } else if (outcome === "retry") {
+        } else if (outcome !== "aborted") {
           scheduleResume(1)
         }
       })

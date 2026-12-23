@@ -799,6 +799,45 @@ class TestStopping:
         assert list(stored) == [first_id, second_id]
         assert chat_turns._PREPARING == []
 
+    async def test_one_that_never_finishes_preparing_is_waited_for_once(
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(chat_turns, "PREPARED_WAIT_SECONDS", 0.05)
+        lost = chat_turns.begin_preparing("c", alice.id)
+        lost.stopped_by = _actor(alice)
+        after = chat_turns.begin_preparing("c", alice.id)
+        try:
+            await chat_turns.wait_for_stopped_before(after)
+            assert chat_turns._PREPARING == [after]
+        finally:
+            chat_turns.end_preparing(after)
+
+    async def test_the_title_comes_with_the_first_answer(
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
+    ) -> None:
+        """A first message stopped before it was answered is stored too."""
+        from fim_one.db.models import Message
+
+        conversation = await usage.conversation(alice)
+
+        async def said(role: str) -> bool:
+            await usage.add(
+                Message(conversation_id=conversation.id, role=role, content="x", message_type="text")
+            )
+            async with create_session() as db:
+                return await chat._is_first_answer(db, conversation.id)
+
+        assert [await said(r) for r in ("user", "user", "assistant", "user", "assistant")] == [
+            True, True, True, True, False,
+        ]
+
     async def test_a_turn_that_is_stopping_takes_no_message(
         self,
         usage: Usage,

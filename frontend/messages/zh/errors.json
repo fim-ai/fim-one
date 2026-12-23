@@ -305,5 +305,7 @@
   "setup_token_not_configured": "服务器未设置安装令牌。请设置FIM_SETUP_TOKEN并重启，然后在此处输入该令牌。",
   "setup_token_invalid": "安装令牌不匹配。",
   "session_invalidated": "此会话已失效。请重新登录。",
-  "mcp_credential_refused": "服务器拒绝了凭据。请检查其请求头或授权信息。"
+  "mcp_credential_refused": "服务器拒绝了凭据。请检查其请求头或授权信息。",
+  "sso_provider_unapproved": "此登录方式已更改，正在等待平台管理员审批。",
+  "identity_provider_secret_required": "请重新输入密钥，以使用其他地址。"
 }

@@ -1,5 +1,6 @@
 {
   "connecting": "Connecting…",
+  "connectFailed": "The chat could not connect.",
   "notEmbeddable": "This chat opens only inside an application that is allowed to embed it.",
   "agent": "Agent",
   "noAgents": "No agent available",
@@ -13,6 +14,7 @@
   "emptyChat": "Ask a question to start.",
   "untitled": "Untitled conversation",
   "failed": "The reply could not be completed.",
+  "stopped": "The reply was stopped.",
   "contextAttached": "Details of the current page are sent with your message.",
   "waitingApproval": "This step waits for an approval in FIM One. The reply continues once it is decided.",
   "placeholder": "Ask a question…",

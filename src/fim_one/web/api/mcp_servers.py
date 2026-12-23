@@ -180,6 +180,28 @@ def _oauth_config_from_input(
     return cfg.to_stored()
 
 
+def _without_registered(
+    submitted: dict[str, Any] | None, previous: Any
+) -> tuple[dict[str, Any] | None, Any]:
+    """What the owner's form says for a new address, without the old server's own.
+
+    The form sends back everything it was shown. When the client was
+    registered automatically, the endpoints and the client id in it are the
+    old server's: they are dropped, and the new address is discovered and
+    registered with. Anything the owner typed over stays, and so does a
+    client the owner supplied, with its endpoints.
+    """
+    before = OAuthClientConfig.from_stored(previous)
+    if not before.registered:
+        return submitted, previous
+    kept = {
+        key: value
+        for key, value in (submitted or {}).items()
+        if key == "scope" or value != getattr(before, key, None)
+    }
+    return kept, None
+
+
 # What an audit record compares of an MCP server: whether it is on, how and
 # where it is reached, and whether others may borrow the owner's credential.
 # The launch arguments, the environment and the headers can hold the
@@ -659,8 +681,11 @@ async def update_mcp_server(
         if "oauth_config" in update_data or server.oauth_config is not None:
             update_data["oauth_config"] = None
     elif "oauth_config" in update_data:
+        submitted = update_data["oauth_config"]
+        if url_changed:
+            submitted, previous_oauth = _without_registered(submitted, previous_oauth)
         update_data["oauth_config"] = _oauth_config_from_input(
-            update_data["oauth_config"],
+            submitted,
             url=new_url,
             previous=previous_oauth,
             url_changed=url_changed,

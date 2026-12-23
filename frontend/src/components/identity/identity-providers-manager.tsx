@@ -13,6 +13,7 @@ import {
   PowerOff,
   Network,
   RefreshCw,
+  ShieldCheck,
   Trash2,
 } from "lucide-react"
 import { toast } from "sonner"
@@ -298,8 +299,9 @@ function ProviderFormDialog({
     setSaving(true)
     try {
       if (initial) {
-        await identityProviderApi.update(initial.id, body)
+        const saved = await identityProviderApi.update(initial.id, body)
         toast.success(t("updated"))
+        if (saved?.source_approved === false) toast.warning(t("sourceUnapprovedHint"))
       } else {
         await identityProviderApi.create({
           ...body,
@@ -329,6 +331,11 @@ function ProviderFormDialog({
                   ? t("urlInsecure")
                   : t("urlBlocked"),
         })
+      } else if (
+        err instanceof ApiError &&
+        err.errorCode === "identity_provider_secret_required"
+      ) {
+        setFieldErrors({ secret: t("secretAgain") })
       } else if (
         err instanceof ApiError &&
         err.errorCode === "identity_provider_config_changed"
@@ -609,6 +616,7 @@ export function IdentityProvidersManager({
   const [formOpen, setFormOpen] = useState(false)
   const [editTarget, setEditTarget] = useState<IdentityProvider | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<IdentityProvider | null>(null)
+  const [approveTarget, setApproveTarget] = useState<IdentityProvider | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [syncTarget, setSyncTarget] = useState<IdentityProvider | null>(null)
   const [directoryTarget, setDirectoryTarget] = useState<IdentityProvider | null>(null)
@@ -637,6 +645,26 @@ export function IdentityProvidersManager({
     } catch (err) {
       toast.error(getErrorMessage(err, tError))
     }
+  }
+
+  const handleApproveSource = async () => {
+    if (!approveTarget) return
+    const target = approveTarget
+    setApproveTarget(null)
+    try {
+      await identityProviderApi.update(target.id, {
+        approve_source: true,
+        config_fingerprint: target.config_fingerprint,
+      })
+      toast.success(t("sourceApproved"))
+    } catch (err) {
+      toast.error(
+        err instanceof ApiError && err.errorCode === "identity_provider_config_changed"
+          ? t("configChanged")
+          : getErrorMessage(err, tError),
+      )
+    }
+    load()
   }
 
   const handleTest = async (provider: IdentityProvider) => {
@@ -822,6 +850,15 @@ export function IdentityProvidersManager({
                     <Badge variant={provider.is_active ? "default" : "secondary"}>
                       {provider.is_active ? tc("active") : tc("inactive")}
                     </Badge>
+                    {provider.source_approved === false && (
+                      <Badge
+                        variant="destructive"
+                        className="ml-1.5"
+                        title={t("sourceUnapprovedHint")}
+                      >
+                        {t("sourceUnapproved")}
+                      </Badge>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">
                     {provider.allow_signup ? t("yes") : t("no")}
@@ -873,6 +910,12 @@ export function IdentityProvidersManager({
                           <DropdownMenuItem onClick={() => setDirectoryTarget(provider)}>
                             <Network className="mr-2 h-4 w-4" />
                             {tOrg("directorySync")}
+                          </DropdownMenuItem>
+                        )}
+                        {platformAdmin && provider.source_approved === false && (
+                          <DropdownMenuItem onClick={() => setApproveTarget(provider)}>
+                            <ShieldCheck className="mr-2 h-4 w-4" />
+                            {t("approveSource")}
                           </DropdownMenuItem>
                         )}
                         <DropdownMenuItem onClick={() => handleToggle(provider)}>
@@ -962,6 +1005,25 @@ export function IdentityProvidersManager({
             >
               {tOrg("directorySyncMassConfirm")}
             </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={!!approveTarget} onOpenChange={(open) => !open && setApproveTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("approveSourceTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("approveSourceDescription", {
+                name: approveTarget?.name ?? "",
+                address: approveTarget?.config.issuer ?? approveTarget?.config.server_url ?? "",
+                count: approveTarget?.linked_users ?? 0,
+              })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction onClick={handleApproveSource}>{t("approveSource")}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

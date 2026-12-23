@@ -88,7 +88,7 @@
   "fieldEmailTrustedHint": "開啟：提供者回報的使用者若擁有已驗證的電子郵件地址，便會登入使用該電子郵件地址的現有帳戶。",
   "configChanged": "此提供者的設定在您開啟期間已變更，因此沒有任何項目被開啟。清單已重新載入：請檢查提供者後再次儲存。",
   "orgNoEmailMatch": "組織的提供者會讓其建立的帳戶登入。系統絕不會透過電子郵件將它與現有帳戶比對；若使用者的電子郵件地址已屬於其他帳戶，登入會遭拒。",
-  "adminOnlySwitch": "只有平台管理員可以開啟此項目。若其他人變更提供者的位址、用戶端或密鑰，此項目會再次關閉。",
+  "adminOnlySwitch": "只有平台管理員可以啟用此功能。若由其他人變更提供商的位址、用戶端或密鑰，此功能會再次關閉。變更位址也會暫停透過此提供商登入，直到平台管理員核准為止。",
   "required": "此欄位為必填。",
   "urlBlockedLdap": "不允許使用此位址。請使用 ldaps://，或在可從網際網路連線的主機上，搭配將 StartTLS 設為 true 的 ldap://；也可以要求操作人員允許此主機。",
   "urlBlocked": "此網址不允許使用。請使用可從網際網路連線的 https 網址，或請操作者允許此主機。",
@@ -100,5 +100,12 @@
   "deleted": "身分提供者已刪除。",
   "deleteTitle": "要刪除此身分提供者嗎？",
   "deleteDescription": "「{name}」將不再提供登入，而與其連結的{count, plural, =0 {沒有使用者} one {# 位使用者} other {# 位使用者}}也會被移除。這些使用者的帳戶會保留；沒有密碼的帳戶必須透過電子郵件重設密碼，才能再次登入。",
-  "urlInsecure": "此網址必須使用 https。只有 localhost 才接受純 http。"
+  "urlInsecure": "此網址必須使用 https。只有 localhost 才接受純 http。",
+  "secretAgain": "位址已變更。請再次輸入密鑰：已儲存的密鑰只會傳送至儲存時所用的位址。",
+  "sourceUnapproved": "需要核准",
+  "sourceUnapprovedHint": "位址或目錄搜尋已由非平台管理員變更。在平台管理員核准變更或復原變更之前，任何人都無法透過此提供商登入。",
+  "approveSource": "核准位址",
+  "approveSourceTitle": "要核准變更後的位址嗎？",
+  "approveSourceDescription": "執行 {address} 的人將決定與 {name} 連結的每個{count, plural, one {# 個帳戶} other {# 個帳戶}}要以誰的身分登入。請只核准您信任的位址。",
+  "sourceApproved": "位址已核准。已連結的帳戶現在可以再次登入。"
 }

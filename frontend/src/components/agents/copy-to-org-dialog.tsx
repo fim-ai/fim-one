@@ -26,7 +26,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { UnitChecklist, useOrgUnits } from "@/components/settings/org-structure"
+import { UnitChecklist, UnitsPending, useOrgUnits } from "@/components/settings/org-structure"
 import { agentApi, orgApi, orgCan, type UserOrg } from "@/lib/api"
 import { MARKET_ORG_ID } from "@/lib/constants"
 import { getErrorMessage } from "@/lib/error-utils"
@@ -62,7 +62,12 @@ export function CopyToOrgDialog({ agent, onClose, onCopied }: CopyToOrgDialogPro
   const [isCopying, setIsCopying] = useState(false)
   const [unitIds, setUnitIds] = useState<string[]>([])
   const [confirmDiscard, setConfirmDiscard] = useState(false)
-  const { units } = useOrgUnits(agent && orgId ? orgId : null, agent !== null && orgId !== "")
+  const {
+    units,
+    ready: unitsReady,
+    failed: unitsFailed,
+    reload: reloadUnits,
+  } = useOrgUnits(agent && orgId ? orgId : null, agent !== null && orgId !== "")
 
   // A department choice belongs to one organization.
   useEffect(() => {
@@ -154,7 +159,10 @@ export function CopyToOrgDialog({ agent, onClose, onCopied }: CopyToOrgDialogPro
                 <p className="text-xs text-muted-foreground">{t("requiresReview")}</p>
               )}
             </div>
-            {units.length > 0 && (
+            {orgId && !unitsReady && (
+              <UnitsPending failed={unitsFailed} onRetry={() => void reloadUnits()} />
+            )}
+            {unitsReady && units.length > 0 && (
               <div className="space-y-1.5">
                 <Label>{to("publishScopeLabel")}</Label>
                 <p className="text-xs text-muted-foreground">
@@ -178,7 +186,8 @@ export function CopyToOrgDialog({ agent, onClose, onCopied }: CopyToOrgDialogPro
           <Button variant="ghost" onClick={requestClose} disabled={isCopying}>
             {tc("cancel")}
           </Button>
-          <Button onClick={confirm} disabled={isCopying || !orgId || orgs.length === 0}>
+          {/* No department chosen means the whole organization, so the choice must be on screen first. */}
+          <Button onClick={confirm} disabled={isCopying || !orgId || orgs.length === 0 || !unitsReady}>
             {isCopying && <Loader2 className="h-4 w-4 animate-spin" />}
             {t("confirm")}
           </Button>

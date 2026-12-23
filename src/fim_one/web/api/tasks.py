@@ -21,7 +21,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, literal, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.core.audit import writer as audit
@@ -53,8 +53,6 @@ _GROUP_MODES: dict[str, tuple[str, ...]] = {
 }
 # Statuses of an item that is still going.
 _ACTIVE = frozenset({"running", "pending", "waiting"})
-# Rows read from each table for one page, at most.
-_MAX_WINDOW = 1000
 
 
 def _iso(value: Any) -> str | None:
@@ -90,7 +88,6 @@ async def list_tasks(
     ``async`` (runs and turns that run without a client: published-API
     runs, background and API/MCP chat turns); none for all.
     """
-    window = min(page * size, _MAX_WINDOW)
     include_chat = group in (None, "async")
 
     wf_where = _workflow_filter(current_user.id, group)
@@ -99,24 +96,47 @@ async def list_tasks(
         wf_where.append(WorkflowRun.status == status)
         chat_where.append(ChatTurnRun.status == status)
 
-    items: list[dict[str, Any]] = []
-    total = 0
-    total += (
+    total = (
         await db.execute(select(func.count()).select_from(WorkflowRun).where(*wf_where))
     ).scalar_one()
-    wf_rows = (
+    if include_chat:
+        total += (
+            await db.execute(select(func.count()).select_from(ChatTurnRun).where(*chat_where))
+        ).scalar_one()
+
+    # Which tasks are on the page, over both tables; then the rows of those.
+    refs = select(
+        literal("workflow_run").label("kind"),
+        WorkflowRun.id.label("ref"),
+        func.coalesce(WorkflowRun.started_at, WorkflowRun.created_at).label("at"),
+    ).where(*wf_where)
+    listed = (
+        union_all(
+            refs,
+            select(literal("chat_turn"), ChatTurnRun.id, ChatTurnRun.started_at).where(*chat_where),
+        )
+        if include_chat
+        else refs
+    ).subquery()
+    on_page = (
         await db.execute(
-            select(WorkflowRun, Workflow.name)
-            .join(Workflow, Workflow.id == WorkflowRun.workflow_id)
-            .where(*wf_where)
-            .order_by(WorkflowRun.created_at.desc(), WorkflowRun.id.desc())
-            .limit(window)
+            select(listed.c.kind, listed.c.ref)
+            .order_by(listed.c.at.desc(), listed.c.ref.desc())
+            .offset((page - 1) * size)
+            .limit(size)
         )
     ).all()
-    for run, name in wf_rows:
-        started = run.started_at or run.created_at
-        items.append(
-            {
+
+    found: dict[tuple[str, str], dict[str, Any]] = {}
+    run_ids = [ref for kind, ref in on_page if kind == "workflow_run"]
+    if run_ids:
+        wf_rows = await db.execute(
+            select(WorkflowRun, Workflow.name)
+            .join(Workflow, Workflow.id == WorkflowRun.workflow_id)
+            .where(WorkflowRun.id.in_(run_ids))
+        )
+        for run, name in wf_rows.all():
+            found["workflow_run", run.id] = {
                 "id": run.id,
                 "kind": "workflow_run",
                 "trigger": _WORKFLOW_TRIGGERS.get(run.mode or "", "manual"),
@@ -125,55 +145,36 @@ async def list_tasks(
                 "conversation_id": None,
                 "status": run.status,
                 "error_code": "workflow_run_failed" if run.status == "failed" else None,
-                "started_at": _iso(started),
+                "started_at": _iso(run.started_at or run.created_at),
                 "ended_at": _iso(run.completed_at),
                 "can_stop": run.status in _ACTIVE,
                 "can_retry": run.status not in _ACTIVE,
-                "_sort": started,
             }
+    turn_ids = [ref for kind, ref in on_page if kind == "chat_turn"]
+    if turn_ids:
+        chat_rows = await db.execute(
+            select(ChatTurnRun, Conversation.title, Agent.name)
+            .join(Conversation, Conversation.id == ChatTurnRun.conversation_id)
+            .outerjoin(Agent, Agent.id == Conversation.agent_id)
+            .where(ChatTurnRun.id.in_(turn_ids))
         )
-    if include_chat:
-        total += (
-            await db.execute(select(func.count()).select_from(ChatTurnRun).where(*chat_where))
-        ).scalar_one()
-        chat_rows = (
-            await db.execute(
-                select(ChatTurnRun, Conversation.title, Agent.name)
-                .join(Conversation, Conversation.id == ChatTurnRun.conversation_id)
-                .outerjoin(Agent, Agent.id == Conversation.agent_id)
-                .where(*chat_where)
-                .order_by(ChatTurnRun.started_at.desc(), ChatTurnRun.id.desc())
-                .limit(window)
-            )
-        ).all()
-        for turn, title, agent_name in chat_rows:
-            items.append(
-                {
-                    "id": turn.turn_id,
-                    "kind": "chat_turn",
-                    "trigger": _chat_trigger(turn.entry),
-                    "name": agent_name or title or "",
-                    "workflow_id": None,
-                    "conversation_id": turn.conversation_id,
-                    "status": turn.status,
-                    "error_code": turn.error_code,
-                    "started_at": _iso(turn.started_at),
-                    "ended_at": _iso(turn.ended_at),
-                    "can_stop": turn.status == "running",
-                    "can_retry": turn.status != "running",
-                    "_sort": turn.started_at,
-                }
-            )
-
-    def _key(item: dict[str, Any]) -> tuple[str, str]:
-        moment = item["_sort"]
-        return (moment.isoformat() if moment is not None else "", item["id"])
-
-    items.sort(key=_key, reverse=True)
-    start = (page - 1) * size
-    page_items = [
-        {k: v for k, v in item.items() if k != "_sort"} for item in items[start : start + size]
-    ]
+        for turn, title, agent_name in chat_rows.all():
+            found["chat_turn", turn.id] = {
+                "id": turn.turn_id,
+                "kind": "chat_turn",
+                "trigger": _chat_trigger(turn.entry),
+                "name": agent_name or title or "",
+                "workflow_id": None,
+                "conversation_id": turn.conversation_id,
+                "status": turn.status,
+                "error_code": turn.error_code,
+                "started_at": _iso(turn.started_at),
+                "ended_at": _iso(turn.ended_at),
+                "can_stop": turn.status == "running",
+                "can_retry": turn.status != "running",
+            }
+    # A task deleted between the two reads is left out.
+    page_items = [found[kind, ref] for kind, ref in on_page if (kind, ref) in found]
     return PaginatedResponse(
         items=page_items,
         total=total,

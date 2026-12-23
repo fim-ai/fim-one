@@ -88,7 +88,7 @@
   "fieldEmailTrustedHint": "Ein: Eine vom Anbieter mit verifizierter E-Mail-Adresse gemeldete Person wird bei der Anmeldung mit dem bestehenden Konto mit dieser E-Mail-Adresse verknüpft.",
   "configChanged": "Die Konfiguration dieses Anbieters wurde geändert, während Sie ihn geöffnet hatten, daher wurde nichts aktiviert. Die Liste wurde neu geladen: Überprüfen Sie den Anbieter und speichern Sie erneut.",
   "orgNoEmailMatch": "Über den Anbieter einer Organisation werden die von ihm erstellten Konten angemeldet. Eine Zuordnung zu einem bestehenden Konto anhand der E-Mail-Adresse erfolgt niemals; eine Person, deren E-Mail-Adresse bereits zu einem anderen Konto gehört, wird abgewiesen.",
-  "adminOnlySwitch": "Nur ein Plattformadministrator kann dies aktivieren. Es wird wieder deaktiviert, wenn die Adresse, der Client oder das Secret des Anbieters von einer anderen Person geändert wird.",
+  "adminOnlySwitch": "Nur ein Plattformadministrator kann dies aktivieren. Es wird wieder deaktiviert, wenn die Adresse, der Client oder das Geheimnis des Anbieters von einer anderen Person geändert wird. Durch eine Änderung der Adresse wird die Anmeldung über diesen Anbieter ebenfalls beendet, bis ein Plattformadministrator sie genehmigt.",
   "required": "Dieses Feld ist erforderlich.",
   "urlBlockedLdap": "Diese Adresse ist nicht zulässig. Verwenden Sie ldaps:// oder ldap:// mit auf true gesetztem StartTLS auf einem Host, der aus dem Internet erreichbar ist, oder bitten Sie den Betreiber, den Host zuzulassen.",
   "urlBlocked": "Diese Adresse ist nicht zulässig. Verwenden Sie eine über das Internet erreichbare HTTPS-Adresse oder bitten Sie den Betreiber, den Host freizugeben.",
@@ -100,5 +100,12 @@
   "deleted": "Identitätsanbieter gelöscht.",
   "deleteTitle": "Diesen Identitätsanbieter löschen?",
   "deleteDescription": "\"{name}\" wird nicht mehr zur Anmeldung angeboten, und die Verknüpfungen von {count, plural, =0 {keinen Benutzern} one {# Benutzer} other {# Benutzern}} mit ihm werden entfernt. Ihre Konten bleiben bestehen; ein Konto ohne Passwort benötigt eine per E-Mail angeforderte Passwortzurücksetzung, um sich erneut anzumelden.",
-  "urlInsecure": "Diese Adresse muss HTTPS verwenden. Unverschlüsseltes HTTP ist nur für localhost zulässig."
+  "urlInsecure": "Diese Adresse muss HTTPS verwenden. Unverschlüsseltes HTTP ist nur für localhost zulässig.",
+  "secretAgain": "Die Adresse wurde geändert. Geben Sie das Geheimnis erneut ein: Das gespeicherte Geheimnis wird nur an die Adresse gesendet, unter der es gespeichert wurde.",
+  "sourceUnapproved": "Genehmigung erforderlich",
+  "sourceUnapprovedHint": "Die Adresse oder die Verzeichnissuche wurde von einer Person geändert, die kein Plattformadministrator ist. Niemand kann sich über diesen Anbieter anmelden, bis ein Plattformadministrator die Änderung genehmigt oder sie rückgängig gemacht wird.",
+  "approveSource": "Adresse genehmigen",
+  "approveSourceTitle": "Geänderte Adresse genehmigen?",
+  "approveSourceDescription": "Wer auch immer {address} betreibt, entscheidet, wer sich als eines der {count, plural, one {# Konto} other {# Konten}} anmeldet, die mit {name} verknüpft sind. Genehmigen Sie nur eine Adresse, die Sie kennen.",
+  "sourceApproved": "Adresse genehmigt. Verknüpfte Konten können sich wieder anmelden."
 }

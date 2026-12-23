@@ -70,6 +70,11 @@ class IdentityProvider(UUIDPKMixin, TimestampMixin, Base):
     email_trusted: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=sa.text("FALSE")
     )
+    # The digest of what decides who a sign-in is (the address, the directory
+    # search) as a platform administrator last let it stand; the accounts
+    # linked before a change by anyone else do not sign in through what it
+    # points at now. ``None``: never changed since the column exists.
+    approved_source: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
     @property

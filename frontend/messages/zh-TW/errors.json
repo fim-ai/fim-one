@@ -305,5 +305,7 @@
   "setup_token_not_configured": "伺服器沒有設定安裝權杖。請設定 FIM_SETUP_TOKEN 並重新啟動，然後在此輸入。",
   "setup_token_invalid": "安裝權杖不相符。",
   "session_invalidated": "此工作階段已無效。請重新登入。",
-  "mcp_credential_refused": "伺服器拒絕了憑證。請檢查其標頭或授權。"
+  "mcp_credential_refused": "伺服器拒絕了憑證。請檢查其標頭或授權。",
+  "sso_provider_unapproved": "此登入方式已變更，正在等待平台管理員審批。",
+  "identity_provider_secret_required": "請重新輸入密鑰，以使用其他地址。"
 }

@@ -139,6 +139,21 @@ class TestTokenEndpoint:
         assert caught.value.code == "oauth_invalid_grant"
         assert code not in str(caught.value)
 
+    @pytest.mark.parametrize(
+        ("error", "code"),
+        [("bad_refresh_token", "oauth_invalid_grant"), ("slow_down", "oauth_provider_error")],
+    )
+    async def test_a_refusal_with_status_200_is_a_refusal(
+        self, monkeypatch: pytest.MonkeyPatch, error: str, code: str
+    ) -> None:
+        provider = install(monkeypatch, FakeProvider())
+        monkeypatch.setattr(
+            provider, "handle", lambda _request: httpx.Response(200, json={"error": error})
+        )
+        with pytest.raises(OAuth2Error) as caught:
+            await refresh_tokens(_cfg(), "old")
+        assert (caught.value.code, caught.value.provider_error) == (code, error)
+
     async def test_client_secret_post_sends_the_secret_in_the_form(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

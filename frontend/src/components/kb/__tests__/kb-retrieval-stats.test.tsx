@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { NextIntlClientProvider } from "next-intl"
 
 import kb from "../../../../messages/en/kb.json"
@@ -160,5 +160,28 @@ describe("KBRetrievalStatsPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }))
     expect(await screen.findByText("75.0%")).toBeTruthy()
     expect(api.retrievalStats).toHaveBeenCalledTimes(2)
+  })
+
+  it("shows the chosen period when an earlier period's answer arrives last", async () => {
+    let answer90!: (value: KBRetrievalStats) => void
+    api.retrievalStats.mockImplementation((_id: string, days: number) =>
+      days === 90
+        ? new Promise((resolve) => { answer90 = resolve })
+        : Promise.resolve(stats({ total: 7 })),
+    )
+    const messages = { kb, common, errors }
+    const ui = () => (
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <KBRetrievalStatsPanel kbId="kb1" />
+      </NextIntlClientProvider>
+    )
+    const total = () => screen.getByText("Searches").nextElementSibling?.textContent
+    nav.search = "tab=stats&days=90"
+    const { rerender } = render(ui())
+    nav.search = "tab=stats&days=7"
+    rerender(ui())
+    await waitFor(() => expect(total()).toBe("7"))
+    await act(async () => answer90(stats({ total: 900 })))
+    expect(total()).toBe("7")
   })
 })

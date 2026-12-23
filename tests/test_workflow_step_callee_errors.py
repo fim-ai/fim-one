@@ -518,7 +518,9 @@ class TestAConnectorStepIsRetriedOnlyWhenThatCanHelp:
             "action_id": scene.actions["api_bearer"]["ping"],
             "parameters": {},
         }
-        with m.outside_world(factory):
+        # Patched inside, undone inside: undone later, it would put back the
+        # address check that lets everything through, for every later test.
+        with m.outside_world(factory), pytest.MonkeyPatch.context() as inside:
             checked: list[str] = []
 
             def _refuse_requests(url: str) -> None:
@@ -536,9 +538,9 @@ class TestAConnectorStepIsRetriedOnlyWhenThatCanHelp:
                 return _Open()
 
             if kind == "refused":
-                monkeypatch.setattr(adapter_module, "validate_url", _refuse_requests)
+                inside.setattr(adapter_module, "validate_url", _refuse_requests)
             if kind == "circuit_open":
-                monkeypatch.setattr(adapter_module, "get_circuit_breaker_registry", _registry)
+                inside.setattr(adapter_module, "get_circuit_breaker_registry", _registry)
             with patch(
                 "fim_one.core.tool.connector.adapter.get_safe_async_client", _answering(handler)
             ):

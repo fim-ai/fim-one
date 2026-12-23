@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslations } from "next-intl"
 import { agentLabel } from "@/lib/agent-label"
 import { ArrowLeft, Activity, Loader2, MoreHorizontal, RefreshCw } from "lucide-react"
@@ -111,6 +111,31 @@ export interface SelectedTurn {
 }
 
 /**
+ * The text of a filter box over the applied *value*. A value the box itself
+ * sent comes back later, when more may have been typed: it is not written
+ * back. Any other change of *value* (Back, a link) replaces the text.
+ */
+function useFilterText(value: string) {
+  const [text, setText] = useState(value)
+  const sent = useRef<string[]>([])
+  useEffect(() => {
+    const at = sent.current.lastIndexOf(value)
+    if (at >= 0) {
+      sent.current.splice(0, at + 1)
+      return
+    }
+    sent.current = []
+    setText(value)
+  }, [value])
+  const pending = text.trim() !== value.trim()
+  const take = useCallback(() => {
+    if (pending) sent.current.push(text.trim())
+    return text.trim()
+  }, [pending, text])
+  return { text, setText, pending, take }
+}
+
+/**
  * A list of turns with filters, and the trace of the selected one in its
  * place. *listUrl* takes the filters' query string; *traceUrl* names the
  * detail endpoint of one turn.
@@ -139,29 +164,30 @@ export function TurnListPanel({
   const [data, setData] = useState<Page | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   // Typed text is applied after a pause, not on every key.
-  const [userText, setUserText] = useState(filters.user)
-  const [agentText, setAgentText] = useState(filters.agent)
+  const { text: userText, setText: setUserText, pending: userPending, take: takeUser } = useFilterText(filters.user)
+  const { text: agentText, setText: setAgentText, pending: agentPending, take: takeAgent } = useFilterText(filters.agent)
 
-  useEffect(() => setUserText(filters.user), [filters.user])
-  useEffect(() => setAgentText(filters.agent), [filters.agent])
   useEffect(() => {
-    if (userText === filters.user && agentText === filters.agent) return
+    if (!userPending && !agentPending) return
     const timer = setTimeout(() => {
-      onFiltersChange({ ...filters, user: userText, agent: agentText, page: 1 })
+      onFiltersChange({ ...filters, user: takeUser(), agent: takeAgent(), page: 1 })
     }, 400)
     return () => clearTimeout(timer)
-  }, [userText, agentText, filters, onFiltersChange])
+  }, [userPending, agentPending, takeUser, takeAgent, filters, onFiltersChange])
 
   const query = filtersToQuery(filters)
+  // Only the latest request may set the state; an older answer is dropped.
+  const requestSeq = useRef(0)
   const load = useCallback(async () => {
+    const seq = ++requestSeq.current
     setIsLoading(true)
     try {
       const res = await apiFetch<Page>(`${listUrl}?${query}`)
-      setData(res)
+      if (seq === requestSeq.current) setData(res)
     } catch (err) {
-      toast.error(getErrorMessage(err, tError))
+      if (seq === requestSeq.current) toast.error(getErrorMessage(err, tError))
     } finally {
-      setIsLoading(false)
+      if (seq === requestSeq.current) setIsLoading(false)
     }
   }, [listUrl, query, tError])
 

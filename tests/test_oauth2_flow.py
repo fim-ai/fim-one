@@ -305,6 +305,69 @@ class TestMcpServer:
         await mcp_api.delete_mcp_server(server2.id, current_user=_as(OWNER), db=session)
         assert await _token_row(session, OWNER, server2.id) is None
 
+    async def test_the_form_with_a_new_address_leaves_the_old_authorization_server(
+        self, session: AsyncSession, provider: FakeProvider
+    ) -> None:
+        """The form sends back the endpoints it was shown; they were discovered
+        for the old address, and so was the client registered there."""
+        from unittest.mock import patch
+
+        server = await _mcp_server(session)
+        await _authorize(session, provider, "mcp_server", server.id, OWNER)
+        shown = (await mcp_api.get_mcp_server(server.id, current_user=_as(OWNER), db=session)).data
+        assert shown["oauth_config"]["token_endpoint"]
+        form = {**shown["oauth_config"], "scope": "mine"}
+        with patch.object(mcp_api, "_validate_mcp_url"):
+            await mcp_api.update_mcp_server(
+                server.id,
+                MCPServerUpdate(
+                    url="https://other.example.com/mcp", auth_type="oauth2", oauth_config=form
+                ),
+                current_user=_as(OWNER),
+                db=session,
+            )
+        await session.refresh(server)
+        assert server.oauth_config == {
+            "scope": "mine",
+            "resource": "https://other.example.com/mcp",
+        }
+
+    async def test_a_new_address_keeps_the_client_the_owner_entered(
+        self, session: AsyncSession, provider: FakeProvider
+    ) -> None:
+        from unittest.mock import patch
+
+        typed = {
+            "client_id": "ours",
+            "client_secret": "s3cret",
+            "authorization_endpoint": "https://auth.example.com/authorize",
+            "token_endpoint": "https://auth.example.com/token",
+        }
+        server = await _mcp_server(session, oauth_config=typed)
+        form = {k: v for k, v in typed.items() if k != "client_secret"}
+        with patch.object(mcp_api, "_validate_mcp_url"):
+            await mcp_api.update_mcp_server(
+                server.id,
+                MCPServerUpdate(url="https://other.example.com/mcp", oauth_config=form),
+                current_user=_as(OWNER),
+                db=session,
+            )
+        await session.refresh(server)
+        assert {k: server.oauth_config[k] for k in typed} == typed
+
+    async def test_purging_a_resource_forgets_every_users_token(
+        self, session: AsyncSession, provider: FakeProvider
+    ) -> None:
+        """What every deletion runs, an administrator's batch included."""
+        from fim_one.web.api.market import purge_resource_subscriptions
+
+        server = await _mcp_server(session)
+        await _callback(session, OWNER, **await _authorize(session, provider, "mcp_server", server.id, OWNER))
+        await purge_resource_subscriptions(
+            session, resource_type="mcp_server", resource_id=server.id
+        )
+        assert await _token_row(session, OWNER, server.id) is None
+
     async def test_saving_the_form_unchanged_keeps_every_token(
         self, session: AsyncSession, provider: FakeProvider
     ) -> None:

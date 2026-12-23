@@ -17,5 +17,7 @@
   "waitingApproval": "此步骤正在等待FIM One中的审批。审批结果确定后，回复将继续。",
   "placeholder": "提问……",
   "send": "发送",
-  "stop": "停止"
+  "stop": "停止",
+  "connectFailed": "聊天无法连接。",
+  "stopped": "回复已停止。"
 }

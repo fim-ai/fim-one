@@ -305,5 +305,7 @@
   "setup_token_not_configured": "서버에 설정 토큰이 없습니다. FIM_SETUP_TOKEN을 설정하고 다시 시작한 다음 여기에 입력하세요.",
   "setup_token_invalid": "설정 토큰이 일치하지 않습니다.",
   "session_invalidated": "이 세션은 더 이상 유효하지 않습니다. 다시 로그인하세요.",
-  "mcp_credential_refused": "서버에서 자격 증명을 거부했습니다. 헤더 또는 인증 정보를 확인하세요."
+  "mcp_credential_refused": "서버에서 자격 증명을 거부했습니다. 헤더 또는 인증 정보를 확인하세요.",
+  "sso_provider_unapproved": "이 로그인 방식이 변경되어 플랫폼 관리자의 승인을 기다리고 있습니다.",
+  "identity_provider_secret_required": "다른 주소를 사용하려면 시크릿을 다시 입력하세요."
 }

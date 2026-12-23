@@ -88,7 +88,7 @@
   "fieldEmailTrustedHint": "开启：如果提供商报告某人员的电子邮件已验证，该人员将登录到使用此电子邮件的现有帐户。",
   "configChanged": "此提供商的配置在你打开期间已发生更改，因此没有任何设置被开启。列表已重新加载：请检查提供商并再次保存。",
   "orgNoEmailMatch": "组织的提供商会为其创建的帐户提供登录服务。系统绝不会通过电子邮件将其与现有帐户匹配；如果某人的电子邮件已属于其他帐户，该人员将被拒绝登录。",
-  "adminOnlySwitch": "只有平台管理员才能开启此设置。如果其他人员更改了提供商的地址、客户端或密钥，此设置会再次关闭。",
+  "adminOnlySwitch": "只有平台管理员可以启用此功能。任何其他人更改提供商的地址、客户端或密钥后，此功能会再次关闭。更改地址还会停止通过此提供商登录，直到平台管理员审批通过。",
   "required": "此字段为必填项。",
   "urlBlockedLdap": "不允许使用此地址。请使用 ldaps://，或在可从互联网访问的主机上使用将 StartTLS 设置为 true 的 ldap://；也可以请求操作员允许此主机。",
   "urlBlocked": "此地址不被允许。请使用可从互联网访问的https地址，或请求操作员允许该主机。",
@@ -100,5 +100,12 @@
   "deleted": "已删除身份提供商。",
   "deleteTitle": "删除此身份提供商？",
   "deleteDescription": "“{name}”将不再提供登录，且与其关联的{count, plural, =0 {没有用户} one {# 位用户} other {# 位用户}}将被移除。他们的帐户会保留；没有密码的帐户需要通过电子邮件重置密码才能再次登录。",
-  "urlInsecure": "此地址必须使用https。纯http地址仅适用于localhost。"
+  "urlInsecure": "此地址必须使用https。纯http地址仅适用于localhost。",
+  "secretAgain": "地址已更改。请再次输入密钥：已存储的密钥只会发送到保存该密钥时使用的地址。",
+  "sourceUnapproved": "需要审批",
+  "sourceUnapprovedHint": "地址或目录搜索已由非平台管理员更改。在平台管理员审批通过或撤销更改之前，任何人都无法通过此提供商登录。",
+  "approveSource": "批准地址",
+  "approveSourceTitle": "批准已更改的地址？",
+  "approveSourceDescription": "运行{address}的人将决定与{name}关联的{count, plural, one {# account} other {# accounts}}分别以谁的身份登录。仅批准你确认无误的地址。",
+  "sourceApproved": "地址已批准。关联账户现在可以重新登录。"
 }

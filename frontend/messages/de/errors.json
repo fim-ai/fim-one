@@ -305,5 +305,7 @@
   "setup_token_not_configured": "Auf dem Server ist kein Einrichtungstoken konfiguriert. Legen Sie FIM_SETUP_TOKEN fest, starten Sie den Server neu und geben Sie das Token anschließend hier ein.",
   "setup_token_invalid": "Das Einrichtungstoken stimmt nicht überein.",
   "session_invalidated": "Diese Sitzung ist nicht mehr gültig. Melden Sie sich erneut an.",
-  "mcp_credential_refused": "Der Server hat die Anmeldedaten abgelehnt. Überprüfen Sie die Header oder die Autorisierung."
+  "mcp_credential_refused": "Der Server hat die Anmeldedaten abgelehnt. Überprüfen Sie die Header oder die Autorisierung.",
+  "sso_provider_unapproved": "Diese Anmeldemethode wurde geändert und wartet auf die Genehmigung eines Plattformadministrators.",
+  "identity_provider_secret_required": "Geben Sie das Secret erneut ein, um eine andere Adresse zu verwenden."
 }

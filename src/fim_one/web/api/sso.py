@@ -65,6 +65,7 @@ from fim_one.web.services.identity import (
     find_identity,
     identity_of_user,
     link_identity,
+    source_approved,
 )
 from fim_one.web.services.user_deletion import is_reserved_username
 from fim_one.web.services.verification_codes import claim_from_window, release_to_window
@@ -318,6 +319,9 @@ async def authorize(
     provider = await _sign_in_provider(db, provider_id)
     if provider is None or provider.provider_type not in REDIRECT_PROVIDER_TYPES:
         return _failed("sso_provider_unavailable", status_code=303)
+    if not source_approved(provider):
+        # Nobody is sent to an address no platform administrator approved.
+        return _failed("sso_provider_unapproved", status_code=303)
     config = dict(provider.config or {})
     state = secrets.token_urlsafe(32)
     flow = {"provider": provider.id, "state": state}
@@ -388,6 +392,8 @@ async def callback(
     provider = await _sign_in_provider(db, provider_id)
     if provider is None or provider.provider_type not in REDIRECT_PROVIDER_TYPES:
         return _failed("sso_provider_unavailable")
+    if not source_approved(provider):
+        return _failed("sso_provider_unapproved")
     if error:
         logger.warning("SSO provider %s answered with an error: %s", provider.id, error[:200])
         return _failed()
@@ -475,6 +481,8 @@ async def resolve_user(
     administrator, and anyone can be one. It signs in the accounts it
     created and nothing else; an address another account already holds is
     refused, not merged and not given a second account.
+    Nobody is signed in while a change of where the provider points waits for
+    a platform administrator (:func:`fim_one.web.services.identity.source_approved`).
     Otherwise :class:`SignInRefused`. Nothing is committed here.
     """
     try:
@@ -483,6 +491,8 @@ async def resolve_user(
         identity = checked_identity(identity)
     except SSOError as exc:
         raise SignInRefused(exc.code) from exc
+    if not source_approved(provider):
+        raise SignInRefused("sso_provider_unapproved")
     now = datetime.now(UTC)
     link = await find_identity(db, provider.id, identity.subject)
     if link is not None:
@@ -971,6 +981,13 @@ async def ldap_sign_in(
             await release_to_window(db, ip_unit)
             await db.commit()
         require_ldap_client()
+    if not source_approved(provider):
+        # Before the directory is asked: whoever runs the new one would be
+        # handed the password. Not an attempt either.
+        if ip_unit is not None:
+            await release_to_window(db, ip_unit)
+            await db.commit()
+        raise AppError("sso_provider_unapproved", status_code=403)
     method = sign_in_method(provider)
     username = body.username.strip()
     config = dict(provider.config or {})

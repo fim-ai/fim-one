@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useTranslations } from "next-intl"
@@ -62,21 +62,29 @@ export function TaskCenter() {
   const [isLoading, setIsLoading] = useState(true)
   const [busy, setBusy] = useState<string | null>(null)
 
+  // Only the latest request may set the state; an older answer is dropped.
+  const requestSeq = useRef(0)
+
   const load = useCallback(async () => {
+    const seq = ++requestSeq.current
     setIsLoading(true)
     try {
       const group: TaskGroup | undefined = tab === "all" ? undefined : tab
       const data = await taskApi.list({ group, page, size: PAGE_SIZE })
+      if (seq !== requestSeq.current) return
       setItems(data.items)
       setPages(Math.max(1, data.pages))
     } catch (err: unknown) {
-      toast.error(getErrorMessage(err, tError))
+      if (seq === requestSeq.current) toast.error(getErrorMessage(err, tError))
     } finally {
-      setIsLoading(false)
+      if (seq === requestSeq.current) setIsLoading(false)
     }
   }, [tab, page, tError])
 
+  // Stop and Retry reload the tab open when they finish, not the one they began on.
+  const loadRef = useRef(load)
   useEffect(() => {
+    loadRef.current = load
     load()
   }, [load])
 
@@ -99,7 +107,7 @@ export function TaskCenter() {
         await taskApi.retry(item.id)
         toast.success(t("retried"))
       }
-      await load()
+      await loadRef.current()
     } catch (err: unknown) {
       toast.error(getErrorMessage(err, tError))
     } finally {

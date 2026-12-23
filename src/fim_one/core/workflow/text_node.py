@@ -13,7 +13,7 @@ import time
 from typing import Any
 
 from .limits import TEXT_MAX_CHARS, TEXT_MAX_PARTS
-from .nodes import _as_text, _ms_since, _StepFailed, _store_output
+from .nodes import _as_text, _ms_since, _StepFailed, _store_output, strict_json
 from .types import ExecutionContext, NodeResult, NodeStatus, WorkflowNodeDef
 from .variable_store import VARIABLE_REFERENCE, VariableStore, _lookup
 
@@ -171,7 +171,7 @@ class TextProcessExecutor:
             return text[:max_length]
         if operation == "json_parse":
             try:
-                return json.loads(text)
+                return strict_json(text)
             except ValueError as invalid:
                 raise _StepFailed(f"The input is not valid JSON: {invalid}") from None
             except RecursionError:

@@ -43,6 +43,7 @@ from fim_one.core.usage.meter import UsageScope, open_meter, wait_for_writes
 from fim_one.db import create_session, init_db, shutdown_db
 from fim_one.db.base import Base
 from fim_one.db.models import Agent, ApiKey, Conversation, User
+from fim_one.db.models import ConversationEvent as ce_model
 from fim_one.db.models.organization import Organization, OrgMembership
 from fim_one.db.models.usage_ledger import UsageLedger
 from fim_one.web import create_app
@@ -569,6 +570,41 @@ class TestPlatformAdmin:
         _private(trace)
         assert trace["usage"]["total_tokens"] == 9
         assert [n["kind"] for n in trace["nodes"]] == ["model", "tool", "answer"]
+
+    async def test_a_tool_result_postgresql_has_no_text_for(self, app: FastAPI, world: World) -> None:
+        """A NUL, half a surrogate pair and a NaN in what a tool returned."""
+        t0 = datetime.now(UTC) - timedelta(minutes=5)
+        turn_id = str(uuid.uuid4())
+        await append_events(
+            world.conversation,
+            [
+                EventDraft(ce.TURN_STARTED, {"mode": "react", "org_id": None}, at=t0),
+                EventDraft(
+                    ce.TOOL_FINISHED,
+                    {
+                        "tool_name": "python_exec",
+                        "observation": "a\x00b\ud83d",
+                        "error": None,
+                        "score": float("nan"),
+                    },
+                    at=t0,
+                ),
+                EventDraft(ce.TURN_ENDED, {"reason": "completed"}, at=t0 + timedelta(seconds=1)),
+            ],
+            turn_id=turn_id,
+        )
+        for params in ({}, {"errored": "false"}, {"errored": "true"}):
+            answer = await _get(app, "/api/admin/traces", world.h("admin"), **params)
+            assert answer.status_code == 200, answer.text
+        async with create_session() as db:
+            stored = (
+                await db.execute(
+                    select(ce_model.payload).where(
+                        ce_model.turn_id == turn_id, ce_model.type == ce.TOOL_FINISHED
+                    )
+                )
+            ).scalar_one()
+        assert (stored["observation"], stored["score"]) == ("a\ufffdb\ufffd", "NaN")
 
     async def test_filters(self, app: FastAPI, world: World) -> None:
         old = await _write_turn(world.conversation, org_id=world.org_a, started=datetime.now(UTC) - timedelta(days=10))

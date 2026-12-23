@@ -8,11 +8,16 @@ Two switches decide what a provider's word is worth across the whole
 instance, so only a platform administrator may turn them on:
 ``allow_signup`` (a first sign-in creates an account) and ``email_trusted``
 (a verified address is matched to an existing account). When anyone else
-changes where the provider points, both are switched off again.
+changes where the provider points, both are switched off again, and the
+accounts already linked to it cannot sign in through it until a platform
+administrator approves the new address (``approve_source``) or the change is
+undone.
 ``email_trusted`` exists for instance-wide providers only: an organization's
 provider is never matched to an existing account by address.
 
 The stored secret is never returned; a response says only whether one is set.
+It goes only to the host it was saved for: moving the provider to another one
+takes the secret again.
 """
 
 from __future__ import annotations
@@ -25,6 +30,7 @@ import logging
 import os
 from datetime import UTC, datetime
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -54,7 +60,11 @@ from fim_one.web.api.oauth import _require_session_user
 from fim_one.web.auth import require_org_permission
 from fim_one.web.exceptions import AppError
 from fim_one.web.schemas.common import ApiResponse
-from fim_one.web.services.identity import end_provider_access
+from fim_one.web.services.identity import (
+    end_provider_access,
+    source_approved,
+    source_digest,
+)
 from fim_one.web.sso import (
     SSOError,
     cas_probe,
@@ -136,8 +146,12 @@ class IdentityProviderUpdate(BaseModel):
     is_active: bool | None = None
     allow_signup: bool | None = None
     email_trusted: bool | None = None
+    # ``true``: a platform administrator lets the linked accounts sign in
+    # through the provider as it points now.
+    approve_source: bool | None = None
     # The ``config_fingerprint`` of the provider as the caller read it.
-    # Required to switch ``allow_signup`` or ``email_trusted`` on.
+    # Required to switch ``allow_signup`` or ``email_trusted`` on and for
+    # ``approve_source``.
     config_fingerprint: str | None = Field(None, max_length=128)
 
 
@@ -305,6 +319,19 @@ def _check_ldap_config(cleaned: dict[str, str]) -> None:
         raise refuse("start_tls", "start_tls is true or false")
 
 
+def _moves(provider: IdentityProvider, config: dict[str, str]) -> bool:
+    """Whether *config* would take the stored secret to another host, or off TLS."""
+    before = provider.config or {}
+
+    def origins(settings: dict[str, Any]) -> list[tuple[str, str]]:
+        parts = [urlsplit(str(settings.get(key) or "")) for key in _URL_KEYS]
+        return [(part.scheme.lower(), part.netloc.lower()) for part in parts]
+
+    return origins(before) != origins(config) or (
+        before.get("start_tls") == "true" and config.get("start_tls") != "true"
+    )
+
+
 def _refuse_org_email_trust(org_id: str | None, email_trusted: bool | None) -> None:
     """An organization's provider cannot be trusted for addresses, by anyone."""
     if org_id is not None and email_trusted:
@@ -446,6 +473,7 @@ def _out(
         "is_active": provider.is_active,
         "allow_signup": provider.allow_signup,
         "email_trusted": provider.email_trusted,
+        "source_approved": source_approved(provider),
         "config_fingerprint": config_fingerprint(provider),
         "callback_url": callback_url(provider.id),
         "linked_users": linked,
@@ -460,6 +488,7 @@ def _audited(provider: IdentityProvider) -> dict[str, Any]:
         "is_active": provider.is_active,
         "allow_signup": provider.allow_signup,
         "email_trusted": provider.email_trusted,
+        "source_approved": source_approved(provider),
         **{f"config.{k}": v for k, v in (provider.config or {}).items()},
     }
 
@@ -546,6 +575,7 @@ async def create_identity_provider(
         is_active=body.is_active,
         allow_signup=body.allow_signup,
         email_trusted=body.email_trusted,
+        approved_source=source_digest(body.provider_type, config),
         created_by=current_user.id,
     )
     db.add(provider)
@@ -584,7 +614,7 @@ async def update_identity_provider(
         switching_on = any(
             getattr(body, flag) and not getattr(provider, flag)
             for flag in ("allow_signup", "email_trusted")
-        )
+        ) or bool(body.approve_source)
         # Trust is given to the provider the administrator looked at. If
         # someone changed where it points since, the request says so and
         # nothing is switched on.
@@ -600,12 +630,30 @@ async def update_identity_provider(
                 ),
             )
 
+    elif body.approve_source:
+        raise AppError("identity_provider_flag_requires_admin", status_code=403)
+
     repointed = False
+    # Written whatever this request read of it, like the switches below.
+    approved_source: str | None = None
     if body.config is not None:
         cleaned = await _clean_config(
             provider.provider_type, body.config, instance_wide=internal_ok(provider)
         )
         if cleaned != (provider.config or {}):
+            if provider.secret and body.secret is None and _moves(provider, cleaned):
+                raise AppError(
+                    "identity_provider_secret_required",
+                    detail=(
+                        "The stored secret is kept for the address it was saved with. "
+                        "Enter the secret again to use another one."
+                    ),
+                    detail_args={"field": "secret"},
+                )
+            standing = source_digest(provider.provider_type, provider.config)
+            moved = source_digest(provider.provider_type, cleaned)
+            if moved != standing:
+                approved_source = moved if is_admin else (provider.approved_source or standing)
             provider.config = cleaned
             repointed = True
     secret_changed = False
@@ -626,7 +674,12 @@ async def update_identity_provider(
     if body.is_active is not None:
         provider.is_active = body.is_active
 
-    switched_off: dict[str, bool] = {}
+    if switching_on:
+        approved_source = source_digest(provider.provider_type, provider.config)
+    written: dict[str, Any] = {}
+    if approved_source is not None:
+        provider.approved_source = approved_source
+        written["approved_source"] = approved_source
     for flag in ("allow_signup", "email_trusted"):
         wanted = getattr(body, flag)
         if is_admin:
@@ -639,15 +692,15 @@ async def update_identity_provider(
             # Anyone may switch these off; and what a platform administrator
             # approved was the provider as it pointed then.
             setattr(provider, flag, False)
-            switched_off[flag] = False
-    if switched_off:
+            written[flag] = False
+    if written:
         # Written whatever this request read: an approval that was committed
         # after the row was read does not survive the change.
         await db.flush()
         await db.execute(
             update(IdentityProvider)
             .where(IdentityProvider.id == provider.id)
-            .values(**switched_off)
+            .values(**written)
             .execution_options(synchronize_session=False)
         )
     if switching_on:

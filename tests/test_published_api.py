@@ -102,6 +102,33 @@ async def service(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Any:
 # ---------------------------------------------------------------------------
 
 
+class TestARefusedCall:
+    async def test_leaves_nothing_for_a_later_turn_to_wait_for(
+        self,
+        usage: Usage,
+        alice: User,
+        provider: Provider,  # noqa: F811
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from fim_one.web.exceptions import AppError
+        from fim_one.web.services import chat_turns
+
+        async def refuse(*_args: Any, **_kwargs: Any) -> None:
+            raise AppError("turn_already_running", status_code=409)
+
+        agent = await usage.agent(alice)
+        key = await _key(usage, alice)
+        monkeypatch.setattr("fim_one.web.services.published_runs._refuse_early", refuse)
+        await usage.call(
+            "POST",
+            f"/api/v1/agents/{agent.id}/invoke/async",
+            json={"input": "say pong"},
+            headers=_bearer(key),
+            expect=409,
+        )
+        assert chat_turns._PREPARING == []
+
+
 class TestAgentInvoke:
     async def test_sync_invoke_answers_and_records_the_call_as_api(
         self, usage: Usage, alice: User, provider: Provider  # noqa: F811
@@ -671,3 +698,54 @@ class TestTaskCenter:
             await usage.call("GET", f"/api/v1/runs/{turn['run_id']}", headers=_bearer(key))
         ).json()
         assert status["status"] == "cancelled"
+
+
+class TestTaskPages:
+    async def test_every_task_is_on_one_page_across_both_tables(
+        self, usage: Usage, alice: User  # noqa: F811
+    ) -> None:
+        from datetime import UTC, datetime, timedelta
+
+        workflow = await _workflow(usage, alice)
+        conversation = await usage.conversation(alice)
+        t0 = datetime(2026, 1, 1, tzinfo=UTC)
+        await usage.add(
+            *(
+                WorkflowRun(
+                    id=f"run-{i:02d}",
+                    workflow_id=workflow.id,
+                    user_id=alice.id,
+                    blueprint_snapshot={},
+                    status="completed",
+                    mode="api",
+                    started_at=t0 + timedelta(minutes=2 * i),
+                )
+                for i in range(6)
+            ),
+            *(
+                ChatTurnRun(
+                    turn_id=f"turn-{i:02d}",
+                    conversation_id=conversation.id,
+                    user_id=alice.id,
+                    entry="api",
+                    mode="react",
+                    status="completed",
+                    started_at=t0 + timedelta(minutes=2 * i + 1),
+                    heartbeat_at=t0,
+                    worker_id="w",
+                )
+                for i in range(6)
+            ),
+        )
+        expected = [f"{kind}-{i:02d}" for i in reversed(range(6)) for kind in ("turn", "run")]
+
+        pages = [
+            (await usage.call("GET", f"/api/tasks?size=5&page={n}", by=alice)).json()
+            for n in (1, 2, 3, 4)
+        ]
+
+        assert [len(p["items"]) for p in pages] == [5, 5, 2, 0]
+        assert [item["id"] for p in pages for item in p["items"]] == expected
+        assert {(p["total"], p["pages"]) for p in pages} == {(12, 3)}
+        scheduled = (await usage.call("GET", "/api/tasks?group=scheduled", by=alice)).json()
+        assert (scheduled["total"], scheduled["items"]) == (0, [])

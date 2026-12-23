@@ -549,8 +549,13 @@ async def deliver_signed(
         retry = False
         try:
             async with asyncio.timeout(ATTEMPT_TIMEOUT_SECONDS):
-                async with client_factory() as client:
-                    response = await client.post(url, content=body, headers=sent_headers)
+                async with (
+                    client_factory() as client,
+                    # The status is all that is read. The body stays unread: it
+                    # is as long as the receiver likes, and longer unpacked.
+                    client.stream("POST", url, content=body, headers=sent_headers) as response,
+                ):
+                    status = response.status_code
         except TimeoutError:
             status, error, retry = None, ERROR_TIMED_OUT, True
         except httpx.InvalidURL:
@@ -570,7 +575,6 @@ async def deliver_signed(
             logger.warning("Alert delivery failed unexpectedly: %s", type(exc).__name__)
             return DeliveryResult(False, attempt + 1, None, ERROR_UNEXPECTED)
         else:
-            status = response.status_code
             if 200 <= status < 300:
                 return DeliveryResult(True, attempt + 1, status, None)
             if 300 <= status < 400:

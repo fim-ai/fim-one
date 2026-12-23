@@ -17,5 +17,7 @@
   "waitingApproval": "このステップはFIM Oneでの承認を待機しています。決定されると返信が続行されます。",
   "placeholder": "質問してください…",
   "send": "送信",
-  "stop": "停止"
+  "stop": "停止",
+  "connectFailed": "チャットに接続できませんでした。",
+  "stopped": "返信を停止しました。"
 }
