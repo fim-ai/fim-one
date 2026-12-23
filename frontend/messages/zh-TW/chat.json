@@ -1,0 +1,12 @@
+{
+  "quota": {
+    "title": "已達每月 Token 配額",
+    "body": "您已用完目前方案包含的所有 Token，因此我們在回應進行到一半時暫停了回應。您的對話已儲存——配額重設後即可繼續，或立即升級以取得更多使用空間。",
+    "usageLabel": "已使用的 Token",
+    "quotaLabel": "每月配額",
+    "resetLabel": "重設日期",
+    "planLabel": "目前方案",
+    "ctaUpgrade": "立即升級",
+    "ctaWait": "等待重設"
+  }
+}

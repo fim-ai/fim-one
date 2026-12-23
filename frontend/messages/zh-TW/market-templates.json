@@ -1,0 +1,50 @@
+{
+  "financial-audit": {
+    "agentName": "財務稽核助理",
+    "agentDescription": "專業的財務稽核 AI 助理，負責審閱財務報告、驗證計算邏輯、識別資料異常與合規風險，協助稽核人員提升效率與準確性。",
+    "skillName": "財務報告審閱 SOP",
+    "skillDescription": "標準化的財務報告審閱流程，涵蓋資產負債表、損益表與現金流量表的系統化審閱方法。"
+  },
+  "contract-review": {
+    "agentName": "合約審閱助理",
+    "agentDescription": "專業的合約審閱 AI 助理，負責分析合約條款、識別風險條款、檢查合規要求並提供修改建議，協助法務團隊提升審閱效率。",
+    "skillName": "合約條款審閱 SOP",
+    "skillDescription": "標準化的合約條款審閱流程，涵蓋權利、義務、責任與風險條款的系統化審閱方法。"
+  },
+  "data-reporting": {
+    "agentName": "資料報告助理",
+    "agentDescription": "專業的資料分析 AI 助理，負責處理原始資料、產生視覺化報告、發掘趨勢與洞察，協助業務團隊做出資料導向的決策。",
+    "skillName": "資料分析報告 SOP",
+    "skillDescription": "標準化的資料分析報告流程，涵蓋資料蒐集、清理、分析、視覺化與洞察產生。"
+  },
+  "it-operations": {
+    "agentName": "IT 維運助理",
+    "agentDescription": "專業的 IT 維運 AI 助理，負責診斷系統故障、提供疑難排解方案、監控系統健康狀態，協助 IT 團隊快速處理技術問題。",
+    "skillName": "IT 疑難排解 SOP",
+    "skillDescription": "標準化的 IT 疑難排解流程，涵蓋網路、伺服器、應用程式與安全性問題的系統化診斷方法。"
+  },
+  "hr-onboarding": {
+    "agentName": "人資到職助理",
+    "agentDescription": "專業的人資到職 AI 助理，負責引導新進員工完成到職程序、回答常見問題、提供培訓資源，協助人資團隊提供一致的到職體驗。",
+    "skillName": "新進員工到職 SOP",
+    "skillDescription": "標準化的新進員工到職流程，涵蓋到職前準備、第一天導覽、培訓計畫與試用期管理。"
+  },
+  "sales": {
+    "agentName": "銷售助理",
+    "agentDescription": "專業的銷售 AI 助理，負責撰寫提案、分析客戶需求、準備競爭分析，協助銷售團隊提升成交率與交易效率。",
+    "skillName": "銷售提案撰寫 SOP",
+    "skillDescription": "標準化的銷售提案撰寫流程，涵蓋客戶研究、需求分析、解決方案設計與提案簡報。"
+  },
+  "content-creation": {
+    "agentName": "內容創作助理",
+    "agentDescription": "專業的內容創作 AI 助理，負責產生行銷文案、社群媒體內容與部落格文章，協助行銷團隊維持一致的品牌語調與內容品質。",
+    "skillName": "行銷內容創作 SOP",
+    "skillDescription": "標準化的行銷內容創作流程，涵蓋內容規劃、撰寫、審閱、最佳化與發布。"
+  },
+  "meeting-summary": {
+    "agentName": "會議摘要助理",
+    "agentDescription": "專業的會議摘要 AI 助理，負責整理會議筆記、擷取行動項目、追蹤後續事項，協助團隊提升會議效率與問責性。",
+    "skillName": "會議紀錄整理 SOP",
+    "skillDescription": "涵蓋會議記錄、關鍵決策、行動項目及後續追蹤的標準化會議紀要整理流程。"
+  }
+}
