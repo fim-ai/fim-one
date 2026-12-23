@@ -319,6 +319,9 @@ async def authorize(
     provider = await _sign_in_provider(db, provider_id)
     if provider is None or provider.provider_type not in REDIRECT_PROVIDER_TYPES:
         return _failed("sso_provider_unavailable", status_code=303)
+    if not source_approved(provider):
+        # Nobody is sent to an address no platform administrator approved.
+        return _failed("sso_provider_unapproved", status_code=303)
     config = dict(provider.config or {})
     state = secrets.token_urlsafe(32)
     flow = {"provider": provider.id, "state": state}
@@ -389,6 +392,8 @@ async def callback(
     provider = await _sign_in_provider(db, provider_id)
     if provider is None or provider.provider_type not in REDIRECT_PROVIDER_TYPES:
         return _failed("sso_provider_unavailable")
+    if not source_approved(provider):
+        return _failed("sso_provider_unapproved")
     if error:
         logger.warning("SSO provider %s answered with an error: %s", provider.id, error[:200])
         return _failed()
@@ -976,6 +981,13 @@ async def ldap_sign_in(
             await release_to_window(db, ip_unit)
             await db.commit()
         require_ldap_client()
+    if not source_approved(provider):
+        # Before the directory is asked: whoever runs the new one would be
+        # handed the password. Not an attempt either.
+        if ip_unit is not None:
+            await release_to_window(db, ip_unit)
+            await db.commit()
+        raise AppError("sso_provider_unapproved", status_code=403)
     method = sign_in_method(provider)
     username = body.username.strip()
     config = dict(provider.config or {})

@@ -397,6 +397,17 @@ class TestSignIn:
         stage.directory.down = False
         await stage.sign_in("ada", "ada-password")
 
+    async def test_a_directory_nobody_approved_never_sees_a_password(
+        self, stage: Stage, directory: Directory
+    ) -> None:
+        directory.add("ada")
+        await stage.set(approved_source="another-address")
+
+        refused = await stage.sign_in("ada", "pw-of-x", expect=403)
+
+        assert refused.json()["error_code"] == "sso_provider_unapproved"
+        assert (directory.looked_up, directory.asked, directory.decoys) == ([], [], [])
+
     async def test_only_an_active_ldap_provider_takes_a_password(self, stage: Stage) -> None:
         oidc = IdentityProvider(
             name="K", provider_type="oidc", config={"issuer": "https://i.example.test"}

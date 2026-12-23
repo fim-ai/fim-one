@@ -7,7 +7,6 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import pytest
-from httpx import Response
 
 from fim_one.db.models import User
 from fim_one.db.models.identity import IdentityProvider
@@ -42,8 +41,9 @@ async def _patch(stage: Stage, by: User, expect: Any = 200, **body: Any) -> dict
     return parsed.get("data") or parsed
 
 
-def _refusal(response: Response) -> str:
-    located = urlparse(response.headers["location"])
+def _refusal(location: str) -> str:
+    located = urlparse(location)
+    assert located.path == "/auth/callback", location
     found = {**parse_qs(located.query), **parse_qs(located.fragment)}
     assert "access_token" not in found
     return str(next(iter(found["error"])))
@@ -55,22 +55,32 @@ class TestLinkedAccounts:
     ) -> None:
         _signed_in(await stage.cas_sign_in())
         genuine = stage.cas.server_url
+        # A sign-in that was under way when she changed it.
+        service, ticket = stage.cas.login(await stage.leave(stage.campus))
 
         moved = await _patch(stage, mallory, config={"server_url": _ROGUE})
         assert moved["source_approved"] is False
         # Her server answers with the same name the real one gave.
-        stage.cas = FakeCAS(_ROGUE)
-        with serving(stage.cas):
-            assert _refusal(await stage.cas_sign_in()) == "sso_provider_unapproved"
+        rogue = FakeCAS(_ROGUE)
+        with serving(rogue):
+            back = await stage.world.call(
+                "GET",
+                f"/api/auth/sso/{stage.campus.id}/callback",
+                params={"ticket": ticket, "state": parse_qs(urlparse(service).query)["state"][0]},
+                expect=302,
+            )
+            assert _refusal(back.headers["location"]) == "sso_provider_unapproved"
+            # The browser is not sent to her server.
+            assert _refusal(await stage.leave(stage.campus)) == "sso_provider_unapproved"
             # Another harmless change does not lift it, nor does she herself.
             await _patch(stage, mallory, name="Campus")
             refused = await _patch(stage, mallory, 403, approve_source=True)
             assert refused["error_code"] == "identity_provider_flag_requires_admin"
-            assert _refusal(await stage.cas_sign_in()) == "sso_provider_unapproved"
+            assert _refusal(await stage.leave(stage.campus)) == "sso_provider_unapproved"
 
         # Undone: as before, without an administrator.
-        back = await _patch(stage, mallory, config={"server_url": genuine})
-        assert back["source_approved"] is True
+        undone = await _patch(stage, mallory, config={"server_url": genuine})
+        assert undone["source_approved"] is True
         stage.cas = FakeCAS(genuine)
         with serving(stage.cas):
             _signed_in(await stage.cas_sign_in())
