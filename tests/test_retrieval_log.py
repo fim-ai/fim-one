@@ -583,6 +583,38 @@ class _FixedEmbedding:
         return self.query
 
 
+class TestTheModeTheKnowledgeBaseIsSetTo:
+    @pytest.mark.parametrize("mode", ["dense", "fts", "hybrid"])
+    async def test_a_search_that_names_none_uses_it(
+        self, db_env: str, tmp_path: Path, mode: str
+    ) -> None:
+        """What agents, grounded search and workflow steps do."""
+        from fim_one.rag.store.lancedb import LanceDBVectorStore
+
+        owner, _ = await _user()
+        kb_id = await _kb(owner)
+        async with create_session() as db:
+            kb = await db.get(KnowledgeBase, kb_id)
+            assert kb is not None
+            kb.retrieval_mode = mode
+            await db.commit()
+        store = LanceDBVectorStore(base_dir=str(tmp_path / "vs"), embedding_dim=8)
+        await store.add_documents(
+            ["annual leave"],
+            [[1.0, 0, 0, 0, 0, 0, 0, 0]],
+            [{"chunk_index": 0}],
+            kb_id=kb_id,
+            user_id=owner.id,
+            document_id="d1",
+        )
+        manager = KnowledgeBaseManager(store=store, embedding=_FixedEmbedding())  # type: ignore[arg-type]
+
+        assert len(await manager.retrieve("leave", kb_id=kb_id, user_id=owner.id)) == 1
+
+        (event,) = await _events(kb_id)
+        assert event.score_source == mode
+
+
 class TestRealStoreScores:
     """The rule against the scores the vector store really returns."""
 

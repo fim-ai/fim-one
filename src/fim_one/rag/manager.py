@@ -251,6 +251,20 @@ class KnowledgeBaseManager:
             )
         return owner_id, hidden
 
+    @staticmethod
+    async def _mode_of(kb_id: str) -> str:
+        """The retrieval mode the knowledge base is set to."""
+        from sqlalchemy import select
+
+        from fim_one.db import create_session
+        from fim_one.db.models.knowledge_base import KnowledgeBase
+
+        async with create_session() as db:
+            mode = await db.scalar(
+                select(KnowledgeBase.retrieval_mode).where(KnowledgeBase.id == kb_id)
+            )
+        return mode or "hybrid"
+
     async def retrieve(
         self,
         query: str,
@@ -258,7 +272,7 @@ class KnowledgeBaseManager:
         kb_id: str,
         user_id: str,
         top_k: int = 5,
-        mode: str = "hybrid",
+        mode: str | None = None,
         entry: str = "agent",
         viewer_id: str | None = None,
     ) -> list[Document]:
@@ -276,7 +290,8 @@ class KnowledgeBaseManager:
                 read is resolved from ``kb_id`` internally and gated by this
                 caller's access (owner only — KBs are not shareable).
             top_k: Number of results.
-            mode: Retrieval mode ("hybrid", "dense", or "fts").
+            mode: Retrieval mode ("hybrid", "dense", or "fts"); the one the
+                knowledge base is set to when not given.
             entry: Where the search came from, for the retrieval event:
                 ``agent`` (a retrieval tool), ``workflow``, ``kb_test`` or
                 ``kb_chat``.
@@ -294,6 +309,8 @@ class KnowledgeBaseManager:
         if owner_id is None:
             return []
 
+        if mode is None:
+            mode = await self._mode_of(kb_id)
         retriever: BaseRetriever
         if mode == "dense":
             retriever = DenseRetriever(
