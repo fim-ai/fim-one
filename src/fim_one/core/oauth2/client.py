@@ -244,11 +244,11 @@ async def _token_request(cfg: OAuthClientConfig, form: dict[str, str], what: str
     provider_error: str | None = None
     try:
         parsed = json.loads(body.decode("utf-8"))
-        if isinstance(parsed, dict) and isinstance(parsed.get("error"), str):
-            # Some providers (GitHub) refuse with status 200 and an error
-            # in the body; an answer with a token is not a refusal.
-            if status >= 400 or not parsed.get("access_token"):
-                provider_error = parsed["error"][:100] or None
+        # Some providers (GitHub) refuse with status 200 and an error in the
+        # body; an answer with a token is not a refusal.
+        refused = isinstance(parsed, dict) and (status >= 400 or not parsed.get("access_token"))
+        if refused and isinstance(parsed.get("error"), str):
+            provider_error = parsed["error"][:100] or None
     except (UnicodeDecodeError, ValueError):
         pass
     if status >= 400 or provider_error:
