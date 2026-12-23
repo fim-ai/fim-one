@@ -2004,7 +2004,7 @@ async def _hand_over(
 
 async def _wait_for_read(handle: chat_turns.TurnHandle) -> None:
     """Until the client of a turn tied to it read the frame handed over, or left."""
-    while handle.watched and not handle.taken.is_set():
+    while handle.watched and not handle.record_only and not handle.taken.is_set():
         waiter = asyncio.ensure_future(handle.taken.wait())
         try:
             await asyncio.wait({waiter}, timeout=1.0)

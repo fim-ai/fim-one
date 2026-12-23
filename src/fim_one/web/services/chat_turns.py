@@ -245,6 +245,8 @@ class TurnHandle:
         """Cancel the task that runs the turn, if it is running it; whether it was."""
         if self.message_pending and not self.closed_elsewhere:
             self.record_only = True
+            # It waits no longer for its client to read a frame.
+            self.taken.set()
         if self.record_only:
             # Ends on its own once the message is stored; a cancel would lose it.
             return False

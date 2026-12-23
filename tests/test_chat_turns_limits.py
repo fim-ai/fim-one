@@ -646,7 +646,7 @@ class TestAnOutsideClose:
 
 
 class TestStoppingATurnThatNeverStarted:
-    async def test_its_record_is_closed_at_once_and_nothing_is_logged(
+    async def test_it_ends_at_once_and_keeps_only_the_message(
         self,
         usage: Usage,
         provider: Provider,  # noqa: F811
@@ -668,7 +668,8 @@ class TestStoppingATurnThatNeverStarted:
         assert stopped == [turn_id] and took < 10
         assert chat_turns.local_turn(turn_id) is None
         assert (await record(turn_id)).status == "cancelled"
-        assert await turn_events(conversation.id, turn_id) == []
+        kinds = [kind for kind, _ in await turn_events(conversation.id, turn_id)]
+        assert "message.user" in kinds and kinds[-1] == "turn.ended"
         # Its response, read now, has nothing to show and starts nothing.
         calls = provider.calls
         assert await asyncio.wait_for(_read_all(body), 10) == []
