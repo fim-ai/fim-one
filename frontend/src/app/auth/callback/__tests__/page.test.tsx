@@ -71,6 +71,20 @@ describe("auth callback", () => {
     expect(replace).toHaveBeenCalledWith(null, "", "/auth/callback")
   })
 
+  it("keeps the reason when dropping the fragment runs the page again", async () => {
+    vi.spyOn(window.history, "replaceState").mockImplementation(() => {
+      window.location.hash = ""
+    })
+    arrive(tokens)
+    const { rerender } = render(<AuthCallbackPage />)
+    await waitFor(() => expect(sentTo).toBe("/login?error=sign_in_not_started"))
+
+    // Next.js hands out new search params after replaceState.
+    rerender(<AuthCallbackPage />)
+
+    expect(sentTo).toBe("/login?error=sign_in_not_started")
+  })
+
   it("takes the marker once: the same link again is refused", async () => {
     vi.spyOn(window.history, "replaceState").mockImplementation(() => {})
     markSignInStarted()

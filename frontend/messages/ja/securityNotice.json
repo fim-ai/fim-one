@@ -5,7 +5,7 @@
   "hideDetails": "詳細を非表示",
   "signInPassword": "パスワードが削除されました。設定 → アカウントで新しいパスワードを設定してください。",
   "signInSecondFactor": "2要素認証が削除されました。設定 → アカウントで再登録してください。",
-  "signInProviders": "サインインプロバイダーの連携を解除しました: {providers}。設定 → アカウントで再度連携してください。",
+  "signInProviders": "サインインプロバイダーのリンクが解除されました：{providers}。ソーシャルアカウントは［設定］→［アカウント］で再度リンクできますが、組織のサインインは再リンクできません。",
   "signInApiKeys": "APIキーを無効化しました: {names}。",
   "kind_workflow_schedules": "ワークフローのスケジュールを無効にしました: {names}。各ワークフローのスケジュール設定で再度有効にしてください。",
   "kind_workflow_access": "ワークフローのWebhookとトリガーキーを一時停止しました。URLとキーは保持されています: {names}。",

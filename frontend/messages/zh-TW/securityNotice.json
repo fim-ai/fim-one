@@ -5,7 +5,7 @@
   "hideDetails": "隱藏詳細資料",
   "signInPassword": "密碼已移除。請前往「設定」→「帳戶」設定新的密碼。",
   "signInSecondFactor": "雙因素驗證已移除。請前往「設定」→「帳戶」重新註冊。",
-  "signInProviders": "登入提供者已解除連結：{providers}。請前往「設定」→「帳戶」重新連結。",
+  "signInProviders": "登入提供者已解除連結：{providers}。您可以在「設定」→「帳戶」中重新連結社群帳戶，但無法重新連結組織的登入方式。",
   "signInApiKeys": "API 金鑰已停用：{names}。",
   "kind_workflow_schedules": "工作流程排程已關閉：{names}。請在各工作流程的排程設定中重新啟用。",
   "kind_workflow_access": "工作流程 Webhook 和觸發金鑰已暫停，但其 URL 和金鑰仍予以保留：{names}。",

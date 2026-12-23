@@ -5,7 +5,7 @@
   "hideDetails": "Details ausblenden",
   "signInPassword": "Passwort entfernt. Legen Sie unter Einstellungen → Konto ein neues fest.",
   "signInSecondFactor": "Zwei-Faktor-Authentifizierung entfernt. Richten Sie sie unter Einstellungen → Konto erneut ein.",
-  "signInProviders": "Anmeldeanbieter getrennt: {providers}. Verknüpfen Sie sie unter Einstellungen → Konto erneut.",
+  "signInProviders": "Anmeldeanbieter nicht verknüpft: {providers}. Soziale Konten können unter Einstellungen → Konto erneut verknüpft werden; die Anmeldung einer Organisation kann dies nicht.",
   "signInApiKeys": "API-Schlüssel deaktiviert: {names}.",
   "kind_workflow_schedules": "Workflow-Zeitpläne deaktiviert: {names}. Aktivieren Sie jeden Zeitplan in den Zeitplaneinstellungen des Workflows wieder.",
   "kind_workflow_access": "Workflow-Webhooks und Trigger-Schlüssel ausgesetzt, wobei die zugehörige URL und der Schlüssel beibehalten wurden: {names}.",

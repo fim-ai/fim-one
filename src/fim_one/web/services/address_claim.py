@@ -76,17 +76,112 @@ def _off(stmt: Any) -> Any:
     return stmt.execution_options(synchronize_session=False)
 
 
+async def remove_subscriptions(
+    db: AsyncSession, user: User, now: datetime
+) -> tuple[dict[str, Any] | None, dict[str, dict[str, Any]]]:
+    """Remove *user*'s subscriptions made before *now*.
+
+    Returns the notice's item for them (``None`` when there were none) and
+    the entries kept for subscribing again. A caller that also takes the
+    account out of an organization calls this first: leaving deletes the
+    subscriptions held through it, and their names can be read only while
+    the account is a member. Not committed here.
+    """
+    from fim_one.db.models import Agent, Workflow
+    from fim_one.db.models.connector import Connector
+    from fim_one.db.models.knowledge_base import KnowledgeBase
+    from fim_one.db.models.mcp_server import MCPServer
+    from fim_one.db.models.resource_subscription import ResourceSubscription
+    from fim_one.db.models.skill import Skill
+
+    subs = (
+        await db.execute(
+            select(
+                ResourceSubscription.id,
+                ResourceSubscription.resource_type,
+                ResourceSubscription.resource_id,
+                ResourceSubscription.org_id,
+                ResourceSubscription.source,
+            ).where(
+                ResourceSubscription.user_id == user.id,
+                ResourceSubscription.created_at <= now,
+            )
+        )
+    ).all()
+    subs_saved: dict[str, dict[str, Any]] = {}
+    item: dict[str, Any] | None = None
+    if subs:
+        sub_models: dict[str, Any] = {
+            "agent": Agent,
+            "knowledge_base": KnowledgeBase,
+            "skill": Skill,
+            "workflow": Workflow,
+            "connector": Connector,
+            "mcp_server": MCPServer,
+        }
+        names: dict[tuple[str, str], str] = {}
+        for rtype in {r.resource_type for r in subs}:
+            sub_model = sub_models.get(rtype)
+            if sub_model is None:
+                continue
+            ids = [r.resource_id for r in subs if r.resource_type == rtype]
+            # A row that no longer grants anything (the resource moved to
+            # an organization the account is not in) keeps its id in the
+            # notice, not the resource's name.
+            try:
+                kind = ResourceKind(rtype)
+            except ValueError:
+                continue
+            found = await db.execute(
+                select(sub_model.id, sub_model.name).where(
+                    sub_model.id.in_(ids), await visible_clause_for(db, kind, user.id)
+                )
+            )
+            for rid, name in found.all():
+                names[(rtype, rid)] = name
+        org_names = await _org_names(db, {r.org_id for r in subs if r.org_id})
+        shown: list[dict[str, Any]] = []
+        for r in subs:
+            entry = {
+                "type": r.resource_type,
+                "id": r.resource_id,
+                "name": names.get((r.resource_type, r.resource_id)) or r.resource_id,
+                "org_id": r.org_id,
+                "org_name": org_names.get(r.org_id),
+                "source": r.source,
+            }
+            if (r.resource_type, r.resource_id) in names:
+                # Offered back only when the row granted something: for one
+                # that did not, subscribing again would be refused, and the
+                # notice has only an id to offer it under.
+                subs_saved[saved_key(r.resource_type, r.resource_id)] = entry
+            if len(shown) < _NAMES_SHOWN:
+                shown.append(entry)
+        await db.execute(
+            _off(
+                delete(ResourceSubscription).where(
+                    ResourceSubscription.id.in_([r.id for r in subs])
+                )
+            )
+        )
+        item = {"kind": "subscriptions", "count": len(subs), "items": shown}
+    return item, subs_saved
+
+
 async def switch_off_earlier_setup(
     db: AsyncSession,
     user: User,
     now: datetime,
     *,
     sign_in: dict[str, Any],
+    subscriptions: tuple[dict[str, Any] | None, dict[str, dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """Switch off what *user* set up before *now*; store and return the notice.
 
     *sign_in* says which ways in were closed by the caller (password, second
     factor, provider bindings, API keys); it goes into the notice as given.
+    *subscriptions* is what :func:`remove_subscriptions` returned, when the
+    caller had to run it first; otherwise it is run here.
     Not committed here.
     """
     from fim_one.core.assembly.confirmation import close_requests_of_runs
@@ -325,73 +420,11 @@ async def switch_off_earlier_setup(
         items.append({"kind": "shared", "count": len(shared_rows), "items": shown})
 
     # Subscriptions to what others published: removed, kept in the notice.
-    from fim_one.db.models.resource_subscription import ResourceSubscription
-
-    subs = (
-        await db.execute(
-            select(
-                ResourceSubscription.id,
-                ResourceSubscription.resource_type,
-                ResourceSubscription.resource_id,
-                ResourceSubscription.org_id,
-                ResourceSubscription.source,
-            ).where(
-                ResourceSubscription.user_id == user.id,
-                ResourceSubscription.created_at <= now,
-            )
-        )
-    ).all()
-    subs_saved: dict[str, dict[str, Any]] = {}
-    if subs:
-        sub_models: dict[str, Any] = {
-            **shared_models, "connector": Connector, "mcp_server": MCPServer,
-        }
-        names: dict[tuple[str, str], str] = {}
-        for rtype in {r.resource_type for r in subs}:
-            sub_model = sub_models.get(rtype)
-            if sub_model is None:
-                continue
-            ids = [r.resource_id for r in subs if r.resource_type == rtype]
-            # A row that no longer grants anything (the resource moved to
-            # an organization the account is not in) keeps its id in the
-            # notice, not the resource's name.
-            try:
-                kind = ResourceKind(rtype)
-            except ValueError:
-                continue
-            found = await db.execute(
-                select(sub_model.id, sub_model.name).where(
-                    sub_model.id.in_(ids), await visible_clause_for(db, kind, user.id)
-                )
-            )
-            for rid, name in found.all():
-                names[(rtype, rid)] = name
-        org_names = await _org_names(db, {r.org_id for r in subs if r.org_id})
-        shown = []
-        for r in subs:
-            entry = {
-                "type": r.resource_type,
-                "id": r.resource_id,
-                "name": names.get((r.resource_type, r.resource_id)) or r.resource_id,
-                "org_id": r.org_id,
-                "org_name": org_names.get(r.org_id),
-                "source": r.source,
-            }
-            if (r.resource_type, r.resource_id) in names:
-                # Offered back only when the row granted something: for one
-                # that did not, subscribing again would be refused, and the
-                # notice has only an id to offer it under.
-                subs_saved[saved_key(r.resource_type, r.resource_id)] = entry
-            if len(shown) < _NAMES_SHOWN:
-                shown.append(entry)
-        await db.execute(
-            _off(
-                delete(ResourceSubscription).where(
-                    ResourceSubscription.id.in_([r.id for r in subs])
-                )
-            )
-        )
-        items.append({"kind": "subscriptions", "count": len(subs), "items": shown})
+    if subscriptions is None:
+        subscriptions = await remove_subscriptions(db, user, now)
+    subs_item, subs_saved = subscriptions
+    if subs_item is not None:
+        items.append(subs_item)
 
     # The account's credentials stored on others' tools: deleted.
     removed: list[tuple[str, str | None]] = []

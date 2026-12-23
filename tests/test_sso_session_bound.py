@@ -615,6 +615,11 @@ class TestLeavingAnOrganizationsProviderByEmailedCode:
             await stage.world.call("GET", "/api/auth/me", headers=_bearer(claimed))
         ).json()["data"]["security_notice"]
         assert notice["sign_in"]["organizations_left"] == [{"id": stage.acme.id, "name": "Acme"}]
+        # What was held through the organization is listed by name.
+        (subs,) = [i for i in notice["items"] if i["kind"] == "subscriptions"]
+        assert [(e["type"], e["name"], e["org_name"]) for e in subs["items"]] == [
+            ("agent", "org agent", "Acme")
+        ]
         assert [k["name"] for k in notice["sign_in"]["api_keys"]] == ["k"]
         (event,) = await stage.world.events("org.member_remove")
         assert (event.org_id, event.target_id) == (stage.acme.id, created)

@@ -661,3 +661,23 @@ class TestIssuanceAndCheckWindows:
     async def test_limits_can_be_switched_off(self, env: _Env, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("AUTH_CODE_SEND_COOLDOWN_MAX_MINUTES", "0")
         assert [await self._send(env, self._SEND["login"]) for _ in range(8)] == [200] * 8
+
+
+class TestOneAccountPerAddress:
+    async def test_simultaneous_registrations_make_one_account(
+        self, env: _Env, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def _open(db: Any, key: str, default: str = "") -> str:
+            return {"registration_mode": "open"}.get(key, default)
+
+        monkeypatch.setattr(auth_api, "get_setting", _open)
+        email = "twice@example.com"
+
+        outcome = await env.burst(
+            "/api/auth/register", [{"email": email, "password": "new-password-1"}] * 8
+        )
+
+        assert outcome == {"accepted": 1, "email_already_registered": 7}
+        async with env.sessions() as s:
+            held = await s.scalar(select(func.count(User.id)).where(User.email == email))
+        assert held == 1

@@ -5,7 +5,7 @@
   "hideDetails": "세부 정보 숨기기",
   "signInPassword": "비밀번호가 삭제되었습니다. 설정 → 계정에서 새 비밀번호를 설정하세요.",
   "signInSecondFactor": "2단계 인증이 삭제되었습니다. 설정 → 계정에서 다시 등록하세요.",
-  "signInProviders": "로그인 제공업체의 연결이 해제되었습니다: {providers}. 설정 → 계정에서 다시 연결하세요.",
+  "signInProviders": "연결 해제된 로그인 제공업체: {providers}. 소셜 계정은 설정 → 계정에서 다시 연결할 수 있지만, 조직의 로그인은 다시 연결할 수 없습니다.",
   "signInApiKeys": "API 키가 비활성화되었습니다: {names}.",
   "kind_workflow_schedules": "워크플로 일정이 해제되었습니다: {names}. 각 워크플로의 일정 설정에서 다시 켜세요.",
   "kind_workflow_access": "워크플로 웹훅과 트리거 키가 일시 중지되었으며 URL과 키는 유지됩니다: {names}.",

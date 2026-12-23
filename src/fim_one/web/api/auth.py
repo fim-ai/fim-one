@@ -14,7 +14,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -472,7 +472,10 @@ async def _first_proof_of_address(
     from fim_one.db.models import ApiKey
     from fim_one.db.models.organization import Organization
     from fim_one.web.api.org_structure import _lock_org
-    from fim_one.web.services.address_claim import switch_off_earlier_setup
+    from fim_one.web.services.address_claim import (
+        remove_subscriptions,
+        switch_off_earlier_setup,
+    )
     from fim_one.web.services.identity import drop_org_membership, remove_legacy_bindings
 
     now = datetime.now(UTC)
@@ -540,6 +543,9 @@ async def _first_proof_of_address(
     # What an organization's provider gave the account goes with its link:
     # the address is the code holder's, the place in the organization was
     # the provider's to give. Leaving a provider this way is worth nothing.
+    # Leaving deletes the subscriptions held through the organization, so
+    # they are taken down for the notice first.
+    subscriptions = await remove_subscriptions(db, user, now)
     left: list[dict[str, str]] = []
     for org_id in leaving_orgs:
         role = await drop_org_membership(db, org_id, user.id)
@@ -575,6 +581,7 @@ async def _first_proof_of_address(
             "organizations_left": left,
             "api_keys": [{"id": k.id, "name": k.name} for k in api_keys],
         },
+        subscriptions=subscriptions,
     )
     switched = ", ".join(f"{i['kind']}={i['count']}" for i in notice["items"]) or "nothing"
     await record_account(
@@ -621,6 +628,21 @@ async def _emailed_code_is_refused(db: AsyncSession, user: User) -> bool:
         .limit(1)
     )
     return instance_wide is not None
+
+
+async def _lock_address(db: AsyncSession, email: str) -> None:
+    """Let one transaction at a time create an account for *email*.
+
+    Held until this session commits or rolls back. PostgreSQL: an advisory
+    lock on the address. SQLite: the database's write lock, taken by a
+    statement that writes nothing.
+    """
+    connection = await db.connection()
+    if connection.dialect.name == "postgresql":
+        key = f"register:{email}"
+        await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+    else:
+        await db.execute(text("UPDATE users SET email = email WHERE 1 = 0"))
 
 
 def _by_email(email: str) -> Any:
@@ -800,8 +822,16 @@ async def register(
     # on a missing seed row, in which case the backfill migration (or
     # admin activation) will catch it later.
     default_plan_id = await get_default_plan_id(db)
+    # Hashed before the lock below, which on SQLite is the only writer's.
+    password_hash = await hash_password_async(body.password)
+    # Two registrations of one address at the same moment both pass the check
+    # above. From here to the commit they go one after the other, and the
+    # second finds the first's account.
+    await _lock_address(db, body.email)
+    if (await db.execute(_by_email(body.email).limit(1))).scalars().first() is not None:
+        raise AppError("email_already_registered", status_code=409)
     user = User(
-        password_hash=await hash_password_async(body.password),
+        password_hash=password_hash,
         email=body.email,
         # Proven only by the emailed code checked above.  A deployment that
         # registers without one accepts the address at face value for

@@ -5,7 +5,7 @@
   "hideDetails": "Hide details",
   "signInPassword": "Password removed. Set a new one in Settings → Account.",
   "signInSecondFactor": "Two-factor authentication removed. Enroll again in Settings → Account.",
-  "signInProviders": "Sign-in providers unlinked: {providers}. Link them again in Settings → Account.",
+  "signInProviders": "Sign-in providers unlinked: {providers}. Social accounts can be linked again in Settings → Account; an organization's sign-in cannot.",
   "signInOrganizations": "No longer a member of: {names}. The membership came with the organization's sign-in, which was unlinked; an administrator of the organization can add you again.",
   "signInApiKeys": "API keys deactivated: {names}.",
   "kind_workflow_schedules": "Workflow schedules turned off: {names}. Turn each back on in the workflow's schedule settings.",

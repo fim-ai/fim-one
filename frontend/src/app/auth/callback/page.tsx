@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
 import { useSearchParams } from "next/navigation"
 import { Suspense } from "react"
 import { ACCESS_TOKEN_KEY, OAUTH_2FA_TOKEN_KEY, REFRESH_TOKEN_KEY, USER_KEY } from "@/lib/constants"
@@ -11,7 +11,15 @@ import { Loader2 } from "lucide-react"
 function CallbackHandler() {
   const searchParams = useSearchParams()
 
+  const handled = useRef(false)
+
   useEffect(() => {
+    // Once per arrival: dropping the fragment below changes the URL, which
+    // runs this effect again before the page has left, and the second run
+    // would replace the reason with "no tokens in the link".
+    if (handled.current) return
+    handled.current = true
+
     // Errors still arrive as query params (server can't set fragments on error redirects easily)
     // Whether this tab started the sign-in that is coming back. Taken once,
     // whatever the outcome.

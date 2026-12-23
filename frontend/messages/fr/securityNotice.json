@@ -5,7 +5,7 @@
   "hideDetails": "Masquer les détails",
   "signInPassword": "Mot de passe supprimé. Définissez-en un nouveau dans Paramètres → Compte.",
   "signInSecondFactor": "L’authentification à deux facteurs a été supprimée. Réinscrivez-vous dans Paramètres → Compte.",
-  "signInProviders": "Fournisseurs de connexion dissociés : {providers}. Associez-les de nouveau dans Paramètres → Compte.",
+  "signInProviders": "Fournisseurs de connexion dissociés : {providers}. Les comptes de réseaux sociaux peuvent être associés à nouveau dans Paramètres → Compte ; la connexion d’une organisation ne le peut pas.",
   "signInApiKeys": "Clés API désactivées : {names}.",
   "kind_workflow_schedules": "Planifications de workflows désactivées : {names}. Réactivez chacune d’elles dans les paramètres de planification du workflow.",
   "kind_workflow_access": "Webhooks et clés de déclenchement des workflows suspendus, avec leur URL et leur clé conservées : {names}.",

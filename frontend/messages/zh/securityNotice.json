@@ -5,7 +5,7 @@
   "hideDetails": "隐藏详细信息",
   "signInPassword": "密码已移除。请前往设置→账户设置新密码。",
   "signInSecondFactor": "双因素身份验证已移除。请前往设置→账户重新注册。",
-  "signInProviders": "登录提供商已取消关联：{providers}。请前往设置→账户重新关联。",
+  "signInProviders": "登录提供商已取消关联：{providers}。社交账户可以在设置→账户中重新关联；组织的登录方式无法重新关联。",
   "signInApiKeys": "API密钥已停用：{names}。",
   "kind_workflow_schedules": "工作流计划已关闭：{names}。请在每个工作流的计划设置中重新开启。",
   "kind_workflow_access": "工作流Webhook和触发器密钥已暂停，同时保留其URL和密钥：{names}。",
