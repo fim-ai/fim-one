@@ -7,6 +7,7 @@ import logging
 import os
 import math
 import shutil
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -47,6 +48,14 @@ _UPLOADS_CONVERSATIONS_DIR = (
 _logger = logging.getLogger(__name__)
 
 
+def _utc_iso(moment: datetime | None) -> str:
+    """*moment* with its offset; SQLite returns UTC times without one, which
+    a browser would read as local time."""
+    if moment is None:
+        return ""
+    return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)).isoformat()
+
+
 def _conv_to_response(conv: Conversation) -> ConversationResponse:
     return ConversationResponse(
         id=conv.id,
@@ -58,7 +67,7 @@ def _conv_to_response(conv: Conversation) -> ConversationResponse:
         model_name=conv.model_name,
         total_tokens=conv.total_tokens,
         business_ref=conv.business_ref,
-        created_at=conv.created_at.isoformat() if conv.created_at else "",
+        created_at=_utc_iso(conv.created_at),
         updated_at=conv.updated_at.isoformat() if conv.updated_at else None,
     )
 
@@ -91,7 +100,7 @@ def _msg_to_response(msg: Message) -> MessageResponse:
         content=msg.content,
         message_type=msg.message_type,
         metadata=msg.metadata_,
-        created_at=msg.created_at.isoformat() if msg.created_at else "",
+        created_at=_utc_iso(msg.created_at),
     )
 
 
@@ -316,7 +325,7 @@ async def get_conversation(
         model_name=conv.model_name,
         total_tokens=conv.total_tokens,
         business_ref=conv.business_ref,
-        created_at=conv.created_at.isoformat() if conv.created_at else "",
+        created_at=_utc_iso(conv.created_at),
         updated_at=conv.updated_at.isoformat() if conv.updated_at else None,
         messages=[_msg_to_response(m) for m in messages_sorted],
     )
@@ -368,7 +377,7 @@ async def list_conversation_events(
             turn_id=row.turn_id,
             payload=row.payload if isinstance(row.payload, dict) else None,
             truncated=bool(row.truncated),
-            created_at=row.created_at.isoformat() if row.created_at else "",
+            created_at=_utc_iso(row.created_at),
         ).model_dump()
         for row in shown
     ]

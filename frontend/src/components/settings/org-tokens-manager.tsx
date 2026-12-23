@@ -657,7 +657,7 @@ export function OrgTokensManager({ orgId }: OrgTokensManagerProps) {
           <AlertDialogHeader>
             <AlertDialogTitle>{t("rotateTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t("rotateDescription", { name: rotateTarget?.name ?? "" })}
+              {t("rotateDescription", { name: rotateTarget?.name ?? rotateTarget?.key_prefix ?? "" })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -672,7 +672,7 @@ export function OrgTokensManager({ orgId }: OrgTokensManagerProps) {
           <AlertDialogHeader>
             <AlertDialogTitle>{t("deleteTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t("deleteDescription", { name: deleteTarget?.name ?? "" })}
+              {t("deleteDescription", { name: deleteTarget?.name ?? deleteTarget?.key_prefix ?? "" })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

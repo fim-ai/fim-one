@@ -55,7 +55,7 @@ class DashboardConnectorHealth(BaseModel):
     name: str
     icon: str | None = None
     type: str
-    status: str  # "active" | "inactive" | "error"
+    status: str  # "active" | "inactive"
     call_count_today: int
 
 
@@ -356,7 +356,7 @@ async def get_dashboard_stats(
             Connector.name,
             Connector.icon,
             Connector.type,
-            Connector.status,
+            Connector.is_active,
         )
         .where(build_visibility_filter(Connector, current_user.id, user_org_ids, subscribed_ids=subscribed_connector_ids))
         .limit(10)
@@ -387,7 +387,7 @@ async def get_dashboard_stats(
             name=r.name,
             icon=r.icon,
             type=r.type,
-            status=r.status,
+            status="active" if r.is_active else "inactive",
             call_count_today=call_count_map.get(r.id, 0),
         )
         for r in connector_list

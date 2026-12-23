@@ -350,6 +350,10 @@ def _connector_answer(
 _HEADER_TRANSPORTS = frozenset({"sse", "streamable_http"})
 
 
+def _has_value(values: Mapping[str, Any] | None) -> bool:
+    return any(v is not None and str(v).strip() for v in (values or {}).values())
+
+
 def personal_credential_fits(
     transport: str | None,
     env: Mapping[str, Any] | None,
@@ -358,12 +362,13 @@ def personal_credential_fits(
     """Whether a personal credential supplies what *transport* reads.
 
     stdio reads ``env``; SSE and streamable HTTP read ``headers``.  Any other
-    transport cannot be connected, so nothing fits it.
+    transport cannot be connected, so nothing fits it.  Values that are all
+    blank supply nothing.
     """
     if transport == "stdio":
-        return bool(env)
+        return _has_value(env)
     if transport in _HEADER_TRANSPORTS:
-        return bool(headers)
+        return _has_value(headers)
     return False
 
 

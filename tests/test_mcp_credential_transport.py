@@ -94,6 +94,9 @@ class TestPersonalCredentialFits:
             ("streamable_http", {"K": "v"}, {}, False),
             ("websocket", {"K": "v"}, {"H": "v"}, False),
             (None, {"K": "v"}, {"H": "v"}, False),
+            ("sse", None, {"Authorization": " "}, False),
+            ("streamable_http", None, {"Authorization": "", "X": "v"}, True),
+            ("stdio", {"K": ""}, None, False),
         ],
     )
     def test_table(

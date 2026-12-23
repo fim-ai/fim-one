@@ -89,8 +89,8 @@ beforeEach(() => {
 
 afterEach(cleanup)
 
-async function openMenu() {
-  await screen.findByText("ERP")
+async function openMenu(label = "ERP") {
+  await screen.findByText(label)
   fireEvent.pointerDown(screen.getByRole("button", { name: common.actions }), { button: 0 })
 }
 
@@ -172,6 +172,16 @@ describe("organization tokens", () => {
     fireEvent.click(screen.getByRole("button", { name: orgTokens.rotate }))
     await waitFor(() => expect(api.rotate).toHaveBeenCalledWith("t1"))
     expect(await screen.findByText("fimorg_ROTATED")).toBeTruthy()
+  })
+
+  it("names a token whose name is hidden by its prefix", async () => {
+    api.list.mockResolvedValue([token({ name: null, out_of_reach: true })])
+    show()
+    await openMenu(orgTokens.nameHidden)
+    fireEvent.click(await screen.findByRole("menuitem", { name: orgTokens.rotate }))
+    expect(
+      await screen.findByText(orgTokens.rotateDescription.replace("{name}", "fimorg_abcdef")),
+    ).toBeTruthy()
   })
 
   it("switches a token off from the menu", async () => {
