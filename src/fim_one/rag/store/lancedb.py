@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import threading
 import re
 import uuid
 from collections.abc import Collection
@@ -28,6 +29,8 @@ def _validate_id(value: str, name: str = "id") -> str:
     return value
 
 _TABLE_NAME = "chunks"
+# Knowledge bases share these by path; opening a table is short.
+_TABLE_LOCKS = tuple(threading.Lock() for _ in range(32))
 
 
 def _search_filter(user_id: str, kb_id: str, exclude_document_ids: Collection[str]) -> str:
@@ -122,11 +125,15 @@ class LanceDBVectorStore:
         back-filled with null values so that subsequent inserts succeed.
         """
         schema = self._expected_schema()
-        if _TABLE_NAME in _list_table_names(db):
-            table = db.open_table(_TABLE_NAME)
-            self._migrate_schema(table, schema)
-            return table
-        return db.create_table(_TABLE_NAME, schema=schema)
+        # Several first documents of one knowledge base arrive in threads of
+        # their own: without the lock two of them create the table, or one
+        # opens it while another is still writing it.
+        with _TABLE_LOCKS[hash(db.uri) % len(_TABLE_LOCKS)]:
+            if _TABLE_NAME in _list_table_names(db):
+                table = db.open_table(_TABLE_NAME)
+                self._migrate_schema(table, schema)
+                return table
+            return db.create_table(_TABLE_NAME, schema=schema)
 
     def _migrate_schema(
         self, table: lancedb.table.Table, expected: pa.Schema
