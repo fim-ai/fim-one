@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import time
@@ -24,6 +25,23 @@ class MCPCallError(RuntimeError):
     with that part cut.
     """
 
+    timed_out = False
+
+
+class MCPCallTimeoutError(MCPCallError):
+    """The server did not answer within the time limit set for it."""
+
+    timed_out = True
+
+
+# ``REQUEST_TIMEOUT`` of the MCP SDK: the code of the error it raises when a
+# call's read timeout passes. mcp 1.x uses the same number.
+_REQUEST_TIMEOUT_CODES = frozenset({-32001, 408})
+
+# The recorded error of a call its caller gave up on (Stop, a closed page, a
+# cancelled batch). The server did not fail; the hub leaves such calls out.
+CANCELLED_MESSAGE = "Cancelled by the caller"
+
 
 # What the text of an error result starts with.
 ERROR_PREFIX = "[MCP Error] "
@@ -45,6 +63,11 @@ class MCPCallOutcome:
     def error_text(self) -> str:
         """The error result's text without :data:`ERROR_PREFIX`."""
         return self.text.removeprefix(ERROR_PREFIX)
+
+
+def _is_request_timeout(exc: BaseException) -> bool:
+    error = getattr(exc, "error", None)
+    return getattr(error, "code", None) in _REQUEST_TIMEOUT_CODES
 
 
 # How much of a failed call's output is kept in its record.
@@ -231,6 +254,9 @@ class MCPToolAdapter(BaseTool):
                 output = strip_url_secrets(output) or ""
                 error_message = output[:_ERROR_MESSAGE_MAX_CHARS]
             return MCPCallOutcome(text=truncate_tool_output(output), is_error=not success)
+        except asyncio.CancelledError:
+            error_message = CANCELLED_MESSAGE
+            raise
         except Exception as exc:
             # Whoever called is shown this text (the model, the chat, a
             # workflow step) and may not be the server's owner; the error
@@ -239,6 +265,8 @@ class MCPToolAdapter(BaseTool):
             text = str(exc)
             safe = strip_url_secrets(text) or ""
             error_message = f"{type(exc).__name__}: {safe}"[:_ERROR_MESSAGE_MAX_CHARS]
+            if _is_request_timeout(exc):
+                raise MCPCallTimeoutError(f"{type(exc).__name__}: {safe}") from None
             if safe == text:
                 raise
             # The original is not chained: its message is what was cut.

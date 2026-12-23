@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslations } from "next-intl"
 
 import { ApiError, workflowApi } from "@/lib/api"
-import { ACCESS_TOKEN_KEY, getApiBaseUrl } from "@/lib/constants"
+import { ACCESS_TOKEN_KEY, getApiDirectUrl } from "@/lib/constants"
 import { getErrorMessage } from "@/lib/error-utils"
 import type {
   NodeRunResult,
@@ -273,7 +273,7 @@ export function useWorkflowRun(workflowId: string | null, beforeRun?: () => Prom
         if (token) headers["Authorization"] = `Bearer ${token}`
 
         const res = await fetch(
-          `${getApiBaseUrl()}/api/workflows/${workflowId}/run`,
+          `${getApiDirectUrl()}/api/workflows/${workflowId}/run`,
           {
             method: "POST",
             headers,

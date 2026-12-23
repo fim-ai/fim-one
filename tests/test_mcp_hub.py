@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from fim_one.core.mcp.adapter import CANCELLED_MESSAGE
 from fim_one.db.models import User
 from fim_one.db.models.connector_call_log import ConnectorCallLog
 from fim_one.db.models.mcp_server import MCPServer
@@ -182,6 +183,27 @@ class TestPlatformAdministrator:
 
         files = (await _servers(world, "/api/admin/mcp-hub", scene.root))["Files"]
         assert (files["health"], files["last_call_ok"]) == ("healthy", False)
+
+    async def test_a_call_its_caller_stopped_is_neither_a_failure_nor_the_latest(
+        self, world: World, scene: Scene  # noqa: F811
+    ) -> None:
+        await world.add(
+            _call(
+                scene.files,
+                org=None,
+                ok=False,
+                error=CANCELLED_MESSAGE,
+                at=datetime.now(UTC) + timedelta(seconds=5),
+            )
+        )
+
+        files = (await _servers(world, "/api/admin/mcp-hub", scene.root))["Files"]
+        assert (files["calls"], files["failures"]) == (2, 0)
+        assert (files["health"], files["last_call_ok"], files["last_error"]) == (
+            "healthy",
+            True,
+            None,
+        )
 
     async def test_the_state_of_each_server(self, world: World, scene: Scene) -> None:  # noqa: F811
         servers = await _servers(world, "/api/admin/mcp-hub", scene.root)

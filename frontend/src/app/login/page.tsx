@@ -18,6 +18,7 @@ import { safeRedirectPath } from "@/lib/safe-redirect"
 import { markSignInStarted } from "@/lib/sign-in-marker"
 import { startSsoSignIn } from "@/lib/sso"
 import { authApi, ApiError, type SignInProvider } from "@/lib/api"
+import { keepLoginLanguage, takeLoginLanguage } from "@/lib/login-language"
 import { getErrorMessage } from "@/lib/error-utils"
 import { toast } from "sonner"
 import { useTheme } from "next-themes"
@@ -138,7 +139,18 @@ function LoginPageInner() {
       const redirect = searchParams.get("redirect")
       const target = !user.onboarding_completed ? "/onboarding" : safeRedirectPath(redirect)
       const preferred = user.preferred_language
-      if (preferred && preferred !== "auto" && preferred !== locale) {
+      const picked = takeLoginLanguage()
+      if (picked && (!preferred || preferred === "auto")) {
+        // An account without a language of its own takes the one picked here.
+        authApi
+          .updateProfile({ preferred_language: picked })
+          .catch(() => undefined)
+          .finally(() => {
+            // Signing in cleared the cookie; the next page is rendered by it.
+            document.cookie = `NEXT_LOCALE=${picked}; path=/; max-age=${60 * 60 * 24 * 365}`
+            window.location.replace(target)
+          })
+      } else if (preferred && preferred !== "auto" && preferred !== locale) {
         // Account locale differs from the one this page was server-rendered with.
         // The NEXT_LOCALE cookie was just synced on login; a soft navigation would
         // keep the stale messages, so force a full load to apply it.
@@ -557,6 +569,7 @@ function LoginPageInner() {
     : "auto"
 
   const handleLanguageSwitch = (lang: string) => {
+    keepLoginLanguage(lang)
     const cookieValue = lang === "auto" ? "" : lang
     document.cookie = cookieValue
       ? `NEXT_LOCALE=${cookieValue}; path=/; max-age=${60 * 60 * 24 * 365}`

@@ -20,6 +20,17 @@ import { QueryPlayground } from "@/components/connectors/query-playground"
 import { AIActionPanel } from "@/components/connectors/ai-action-panel"
 import type { ConnectorResponse } from "@/types/connector"
 import { usePageTitle } from "@/hooks/use-page-title"
+import { useLeaveGuard } from "@/hooks/use-leave-guard"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 
 function ConnectorEditorPageInner() {
   const params = useParams()
@@ -27,6 +38,7 @@ function ConnectorEditorPageInner() {
   const searchParams = useSearchParams()
   const { user, isLoading: authLoading } = useAuth()
   const t = useTranslations("connectors")
+  const tc = useTranslations("common")
 
   const id = params.id as string
   const [connector, setConnector] = useState<ConnectorResponse | null>(null)
@@ -37,6 +49,7 @@ function ConnectorEditorPageInner() {
   const activeTab = searchParams.get("tab") || "connector"
   const [isLoading, setIsLoading] = useState(id !== "new")
   const [formDirty, setFormDirty] = useState(false)
+  const leaveGuard = useLeaveGuard(formDirty)
   const [builderActive, setBuilderActive] = useState(false)
   const [schemaRefreshKey, setSchemaRefreshKey] = useState(0)
 
@@ -263,6 +276,19 @@ function ConnectorEditorPageInner() {
           </Tabs>
         </div>
       </div>
+
+      <AlertDialog open={leaveGuard.pending !== null} onOpenChange={(open) => !open && leaveGuard.stay()}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{tc("unsavedChangesTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{tc("unsavedChanges")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{tc("keepEditing")}</AlertDialogCancel>
+            <AlertDialogAction onClick={leaveGuard.leave}>{tc("discardChanges")}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

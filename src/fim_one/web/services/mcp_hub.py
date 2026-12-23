@@ -24,11 +24,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import case, func, select
+from sqlalchemy import and_, case, func, not_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.core.assembly.stdio import stdio_refusals
-from fim_one.core.mcp.adapter import ERROR_PREFIX
+from fim_one.core.mcp.adapter import CANCELLED_MESSAGE, ERROR_PREFIX
 from fim_one.db.models.connector_call_log import ConnectorCallLog
 from fim_one.db.models.mcp_server import MCPServer
 from fim_one.db.models.organization import Organization
@@ -109,13 +109,15 @@ async def list_mcp_hub(
         await db.execute(select(func.count()).select_from(MCPServer).where(*conditions))
     ).scalar_one()
 
+    # A call its caller stopped says nothing about the server.
+    given_up = func.coalesce(ConnectorCallLog.error_message, "") == CANCELLED_MESSAGE
     stats = (
         select(
             ConnectorCallLog.mcp_server_id.label("server_id"),
             func.count(ConnectorCallLog.id).label("calls"),
-            func.sum(case((ConnectorCallLog.success == False, 1), else_=0)).label(  # noqa: E712
-                "failures"
-            ),
+            func.sum(
+                case((and_(ConnectorCallLog.success == False, not_(given_up)), 1), else_=0)  # noqa: E712
+            ).label("failures"),
             func.avg(ConnectorCallLog.response_time_ms).label("avg_ms"),
         )
         .where(*call_conditions, ConnectorCallLog.created_at >= since)
@@ -142,7 +144,7 @@ async def list_mcp_hub(
     # looked up per server, not every call of the listed servers ranked.
     latest_id = (
         select(ConnectorCallLog.id)
-        .where(*call_conditions, ConnectorCallLog.mcp_server_id == MCPServer.id)
+        .where(*call_conditions, ConnectorCallLog.mcp_server_id == MCPServer.id, not_(given_up))
         .order_by(ConnectorCallLog.created_at.desc(), ConnectorCallLog.id.desc())
         .limit(1)
         .correlate(MCPServer)

@@ -71,6 +71,8 @@ SUSPEND_STATE_VERSION = 1
 
 # Maximum size for trace detail values (e.g. HTTP response body)
 _TRACE_MAX_BYTES = 10 * 1024  # 10 KB
+# How long a running step can delay noticing that the run was asked to stop.
+_STOP_CHECK_SECONDS = 0.5
 
 
 def _truncate(value: str, max_len: int = _TRACE_MAX_BYTES) -> str:
@@ -828,10 +830,12 @@ class WorkflowEngine:
                     # Wait for at least one task to complete.
                     # If a workflow timeout is set, cap the wait so the loop
                     # can re-check the timeout at the top of the next iteration.
-                    wait_timeout: float | None = None
+                    # Likewise for a stop: nothing here wakes up when one is
+                    # asked for while a long step runs.
+                    wait_timeout = _STOP_CHECK_SECONDS
                     if self._workflow_timeout_ms > 0:
                         remaining_ms = self._workflow_timeout_ms - _active_elapsed_ms()
-                        wait_timeout = max(remaining_ms / 1000.0, 0.01)
+                        wait_timeout = min(wait_timeout, max(remaining_ms / 1000.0, 0.01))
 
                     done, _ = await asyncio.wait(
                         running_tasks.keys(),
@@ -840,7 +844,8 @@ class WorkflowEngine:
                     )
 
                     # If wait timed out (no tasks finished), loop back to
-                    # check the workflow timeout at the top of the loop.
+                    # check the workflow timeout and a stop at the top of
+                    # the loop.
                     if not done:
                         continue
 

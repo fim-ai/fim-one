@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import contextvars
 import dataclasses
 import json
@@ -122,6 +123,7 @@ from fim_one.core.memory.context_guard import ContextGuard
 from fim_one.core.model import BaseLLM
 from fim_one.core.model.fallback import FallbackLLM
 from fim_one.core.model.rate_limit import set_current_user_id as _rl_set_user
+from fim_one.core.model.registry import ModelRegistry
 from fim_one.core.model.structured import StructuredOutputError
 from fim_one.core.model.types import ChatMessage
 from fim_one.core.model.usage import UsageSummary, UsageTracker
@@ -2182,6 +2184,37 @@ async def _resolve_fast_llm(
         return registry.get_by_role("fast")
     except KeyError:
         return registry.get_default()
+
+
+def _step_models(
+    platform: ModelRegistry,
+    agent_cfg: dict[str, Any] | None,
+    llm: BaseLLM,
+    fast_llm: BaseLLM,
+) -> ModelRegistry:
+    """The models a plan's steps choose from.
+
+    The platform's, unless the agent names its own: then a step runs on the
+    agent's fast model when it has one (what the form says it is for),
+    otherwise on its main model; a step planned as ``fast`` or ``reasoning``
+    gets the agent's fast or main model, where it names one.
+    """
+    cfg = (agent_cfg or {}).get("model_config_json") or {}
+    if not isinstance(cfg, dict):
+        return platform
+    own_fast = bool(cfg.get("fast_model_config_id"))
+    own_main = any(cfg.get(key) for key in ("model_config_id", "model_name", "model"))
+    if not own_fast and not own_main:
+        return platform
+    models = ModelRegistry()
+    reasoning = llm
+    if not own_main:
+        with contextlib.suppress(KeyError):
+            reasoning = platform.get_by_role("reasoning")
+    models.register("agent-main", llm, [] if own_fast else ["general"])
+    models.register("agent-reasoning", reasoning, ["reasoning"])
+    models.register("agent-fast", fast_llm, ["general", "fast"] if own_fast else ["fast"])
+    return models
 
 
 async def _resolve_model_supports_vision(
@@ -6149,6 +6182,7 @@ async def _dag_turn_metered(
 
                 async with _create_registry_session() as _registry_db:
                     registry = await get_model_registry_with_group(_registry_db)
+                registry = _step_models(registry, agent_cfg, llm, fast_llm)
                 exec_stop_event = asyncio.Event()
                 executor = DAGExecutor(
                     agent=agent,

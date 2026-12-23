@@ -24,6 +24,7 @@ import { AgentAIPanel } from "@/components/agents/agent-ai-panel"
 import { AgentVersionsSheet } from "@/components/agents/agent-versions-sheet"
 import type { AgentResponse } from "@/types/agent"
 import { usePageTitle } from "@/hooks/use-page-title"
+import { useLeaveGuard } from "@/hooks/use-leave-guard"
 import { ACCESS_PARAM, AccessDialog } from "@/components/shared/access-dialog"
 
 export default function AgentEditorPage() {
@@ -40,17 +41,9 @@ export default function AgentEditorPage() {
 
   usePageTitle(isNew ? t("newAgent") : agent?.name)
   const [formDirty, setFormDirty] = useState(false)
-  const [showLeaveDialog, setShowLeaveDialog] = useState(false)
+  const leaveGuard = useLeaveGuard(formDirty)
   const [builderActive, setBuilderActive] = useState(false)
   const [versionsOpen, setVersionsOpen] = useState(false)
-
-  // Warn on browser refresh / tab close
-  useEffect(() => {
-    if (!formDirty) return
-    const handler = (e: BeforeUnloadEvent) => { e.preventDefault() }
-    window.addEventListener("beforeunload", handler)
-    return () => window.removeEventListener("beforeunload", handler)
-  }, [formDirty])
 
   // Auth guard
   useEffect(() => {
@@ -124,7 +117,7 @@ export default function AgentEditorPage() {
               <Button
                 variant="ghost"
                 size="icon-xs"
-                onClick={() => setShowLeaveDialog(true)}
+                onClick={() => leaveGuard.ask("/agents")}
               >
                 <ArrowLeft className="h-4 w-4" />
               </Button>
@@ -250,7 +243,7 @@ export default function AgentEditorPage() {
         </Suspense>
       )}
 
-      <AlertDialog open={showLeaveDialog} onOpenChange={setShowLeaveDialog}>
+      <AlertDialog open={leaveGuard.pending !== null} onOpenChange={(open) => !open && leaveGuard.stay()}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("unsavedChangesTitle")}</AlertDialogTitle>
@@ -260,7 +253,7 @@ export default function AgentEditorPage() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("stay")}</AlertDialogCancel>
-            <AlertDialogAction onClick={() => router.push("/agents")}>
+            <AlertDialogAction onClick={leaveGuard.leave}>
               {t("discardAndLeave")}
             </AlertDialogAction>
           </AlertDialogFooter>

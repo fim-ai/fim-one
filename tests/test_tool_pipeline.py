@@ -256,6 +256,23 @@ class TestRunWithRetries:
             await tp.run_with_retries(attempt, retries=3, stats=stats)
         assert attempts == 1 and stats.timed_out is True and stats.retries == 0
 
+    async def test_an_error_that_says_it_timed_out_counts_as_a_timeout(self) -> None:
+        # An MCP server keeps its own time limit and raises its own error.
+        class OwnLimitError(RuntimeError):
+            timed_out = True
+
+        attempts = 0
+
+        async def attempt() -> str:
+            nonlocal attempts
+            attempts += 1
+            raise OwnLimitError("no answer")
+
+        stats = tp.CallStats()
+        with pytest.raises(OwnLimitError):
+            await tp.run_with_retries(attempt, retries=3, stats=stats)
+        assert attempts == 1 and stats.timed_out is True and stats.retries == 0
+
 
 class TestProgressThrottle:
     def test_caps_thins_clips_and_closes(self, monkeypatch: pytest.MonkeyPatch) -> None:

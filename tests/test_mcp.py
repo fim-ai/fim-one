@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 import types
 from contextlib import asynccontextmanager
@@ -11,7 +12,12 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from fim_one.core.mcp.adapter import MCPToolAdapter
+from fim_one.core.mcp.adapter import (
+    CANCELLED_MESSAGE,
+    MCPCallError,
+    MCPCallTimeoutError,
+    MCPToolAdapter,
+)
 from fim_one.core.mcp.client import MCPClient
 from fim_one.core.tool import Tool, ToolRegistry
 
@@ -167,6 +173,49 @@ class TestMCPToolAdapter:
         r = repr(adapter)
         assert "test_server__read_file" in r
         assert "read_file" in r
+
+
+class TestCallsThatEndWithoutAnAnswer:
+    @staticmethod
+    def _recorded(call_fn: Any) -> tuple[MCPToolAdapter, AsyncMock]:
+        adapter = MCPToolAdapter(server_name="s", tool_def={"name": "slow"}, call_fn=call_fn)
+        record = AsyncMock()
+        adapter.record_calls(record, server_id="srv")
+        return adapter, record
+
+    @pytest.mark.parametrize("code", [-32001, 408])
+    async def test_the_servers_time_limit_is_reported_as_a_timeout(self, code: int) -> None:
+        exc = RuntimeError("Timed out while waiting for response")
+        exc.error = types.SimpleNamespace(code=code)  # type: ignore[attr-defined]
+        adapter, record = self._recorded(AsyncMock(side_effect=exc))
+        with pytest.raises(MCPCallTimeoutError, match="Timed out") as caught:
+            await adapter.run()
+        assert caught.value.timed_out is True
+        assert "Timed out" in record.await_args.kwargs["error_message"]
+
+    async def test_another_error_is_not_a_timeout(self) -> None:
+        exc = RuntimeError("no such tool")
+        exc.error = types.SimpleNamespace(code=-32601)  # type: ignore[attr-defined]
+        adapter, _ = self._recorded(AsyncMock(side_effect=exc))
+        with pytest.raises(RuntimeError) as caught:
+            await adapter.run()
+        assert not isinstance(caught.value, MCPCallTimeoutError)
+        assert MCPCallError.timed_out is False
+
+    async def test_a_call_its_caller_stopped_is_recorded_as_that(self) -> None:
+        started = asyncio.Event()
+
+        async def hang(*_: Any, **__: Any) -> None:
+            started.set()
+            await asyncio.sleep(60)
+
+        adapter, record = self._recorded(hang)
+        task = asyncio.create_task(adapter.run())
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert record.await_args.kwargs["error_message"] == CANCELLED_MESSAGE
 
 
 # ======================================================================

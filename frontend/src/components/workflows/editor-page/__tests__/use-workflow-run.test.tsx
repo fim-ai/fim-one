@@ -71,7 +71,7 @@ describe("useWorkflowRun", () => {
       "node_completed",
       "run_completed",
     ])
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/workflows/wf1/run")
+    expect(fetchMock.mock.calls[0][0]).toBe("http://localhost:8000/api/workflows/wf1/run")
   })
 
   it("forgets the count when the panel goes back to its input form", async () => {
@@ -290,7 +290,7 @@ describe("useWorkflowRun", () => {
       const { result } = renderHook(() => useWorkflowRun("wf1"))
       await act(() => result.current.startRun({}))
       await flush()
-      expect(requests()).toEqual(["POST /api/workflows/wf1/run", "GET /api/workflows/wf1/runs/r1"])
+      expect(requests()).toEqual(["POST http://localhost:8000/api/workflows/wf1/run", "GET /api/workflows/wf1/runs/r1"])
       expect(result.current.isRunning).toBe(false)
       expect(result.current.runStatus).toBe("failed")
       expect(result.current.finalError).toBe("Model unreachable")
@@ -347,7 +347,7 @@ describe("useWorkflowRun", () => {
       await flush()
       act(() => result.current.cancelRun())
       expect(result.current.isRunning).toBe(false)
-      expect(requests()).toEqual(["POST /api/workflows/wf1/run"])
+      expect(requests()).toEqual(["POST http://localhost:8000/api/workflows/wf1/run"])
       await act(async () => {
         release()
         await vi.advanceTimersByTimeAsync(0)

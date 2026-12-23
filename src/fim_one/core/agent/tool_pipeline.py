@@ -181,7 +181,8 @@ async def run_with_retries(
     """Await ``attempt()``; when it raises, run it again up to *retries* times.
 
     A :class:`TimeoutError` and a cancellation are not retried and
-    propagate at once (``stats.timed_out`` marks the first). The last
+    propagate at once (``stats.timed_out`` marks the first), and so does
+    an error whose ``timed_out`` is true. The last
     exception propagates when every attempt raised, or when the attempts
     so far have taken *time_limit* seconds (no retry then). ``stats.retries``
     counts the attempts after the first.
@@ -195,6 +196,10 @@ async def run_with_retries(
             stats.timed_out = True
             raise
         except Exception as exc:
+            if getattr(exc, "timed_out", False):
+                # The tool kept a time limit of its own (an MCP server's).
+                stats.timed_out = True
+                raise
             if tries >= retries:
                 raise
             if time_limit and time_limit > 0 and time.monotonic() - began >= time_limit:

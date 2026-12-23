@@ -1910,7 +1910,8 @@ async def run_workflow(
         media_type="text/event-stream",
         headers={
             "X-Accel-Buffering": "no",
-            "Cache-Control": "no-cache, no-store",
+            # no-transform: a proxy that compresses the stream holds it back.
+            "Cache-Control": "no-cache, no-store, no-transform",
         },
     )
 

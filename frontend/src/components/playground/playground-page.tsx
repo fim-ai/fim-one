@@ -90,6 +90,8 @@ const ALLOWED_EXTENSIONS = new Set([
 
 // Where the "keep running when I leave" choice is kept.
 const KEEP_RUNNING_KEY = "fim.chat.keepRunning"
+/** How long Stop waits for the server before it closes the stream itself. */
+const STOP_REQUEST_WAIT_MS = 2000
 
 const MAX_UPLOAD_SIZE_MB = Number(process.env.NEXT_PUBLIC_MAX_UPLOAD_SIZE_MB || "50")
 const MAX_UPLOAD_SIZE_BYTES = MAX_UPLOAD_SIZE_MB * 1024 * 1024
@@ -596,16 +598,27 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
     [isRunning, mode, start, activeId, createConversation, deleteConversation, clearActive, selectConversation, selectedAgent, setInjectedMessages, isPostProcessing, keepRunning, embedded],
   )
 
-  // Stop: a turn tied to its stream stops when the stream closes; one that
-  // keeps running is stopped on the server.
+  // Stop: asked of the server, whose record then says the turn was stopped;
+  // a stream that only closes counts as an interruption. A turn that keeps
+  // running needs the request to stop at all. For one tied to its stream,
+  // closing the stream still ends it when the request fails or is slow.
   const handleAbort = useCallback(() => {
     const convId = activeIdRef.current
+    const turn = currentTurnId()
     if (detachedTurnRef.current && convId) {
-      chatApi.stopTurn(convId, currentTurnId() ?? undefined).catch((err) => {
+      chatApi.stopTurn(convId, turn ?? undefined).catch((err) => {
         // Already over: there is nothing left to stop.
         if (err instanceof ApiError && err.status === 404) return
         toast.error(getErrorMessage(err, tError))
       })
+    } else if (convId && turn) {
+      const stopped = chatApi.stopTurn(convId, turn).catch(() => undefined)
+      const slow = new Promise((resolve) => setTimeout(resolve, STOP_REQUEST_WAIT_MS))
+      void Promise.race([stopped, slow]).then(() => {
+        // By then the stream may be the next message's.
+        if (currentTurnId() === turn) abort()
+      })
+      return
     }
     detachedTurnRef.current = false
     abort()
