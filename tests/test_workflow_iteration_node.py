@@ -713,11 +713,15 @@ class _Spending:
 
     def __init__(self) -> None:
         self.seen: list[Any] = []
+        # Holds each item until this many have started.
+        self.together: asyncio.Barrier | None = None
 
     async def execute(
         self, node: WorkflowNodeDef, store: VariableStore, context: ExecutionContext
     ) -> NodeResult:
         self.seen.append(await store.get("index"))
+        if self.together is not None:
+            await self.together.wait()
         await asyncio.sleep(0.01)
         await context.usage_tracker.record(
             {"prompt_tokens": 50, "completion_tokens": 0, "total_tokens": 50}
@@ -778,7 +782,9 @@ class TestQuotaBetweenItems:
     async def test_items_in_progress_finish(
         self, spending: _Spending, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        self._quota(monkeypatch, used=900, cap=1000)
+        # The first item to finish uses up what is left.
+        self._quota(monkeypatch, used=960, cap=1000)
+        spending.together = asyncio.Barrier(5)
         context = self._tracked()
         result, _, _ = await _run(_node(concurrency=5), list(range(100)), context)
         assert result.status == NodeStatus.FAILED
