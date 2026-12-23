@@ -97,22 +97,22 @@ FIM One ist bewusst keine iPaaS, und dieser Unterschied ist nicht kosmetisch. iP
 
 <CardGroup cols={2}>
   <Card title="Anbieterunabhängig" icon="shuffle">
-    Jedes OpenAI-kompatible LLM — OpenAI, Anthropic, DeepSeek, Qwen, lokales Ollama und Xinchuang-zertifizierte Modelle. Die Modellwahl ist eine Bereitstellungsvariable und keine architektonische Festlegung.
+    Jedes OpenAI-kompatible LLM — OpenAI, Anthropic, DeepSeek, Qwen, lokales Ollama und Xinchuang-zertifizierte Modelle. Die Modellwahl ist eine Deployment-Variable und keine architektonische Festlegung.
   </Card>
   <Card title="Protokollorientiert" icon="network-wired">
-    Jeder Konnektor veröffentlicht ein typisiertes Schema. Der Agent sieht Aktionen, Parameter und Rückgabetypen — niemals rohes HTTP. OpenAPI, MCP und direkte Datenbankverbindungen sind gleichberechtigte Bestandteile.
+    Jeder Connector veröffentlicht ein typisiertes Schema. Der Agent sieht Aktionen, Parameter und Rückgabetypen — niemals rohes HTTP. OpenAPI, MCP und direkte Datenbankverbindungen sind gleichberechtigt.
   </Card>
   <Card title="Drei Ausführungs-Engines" icon="sitemap">
-    **ReAct** für explorative Aufgaben, **DAG** für strukturierte Pipelines, **Workflow** (visueller Editor, 9 Knotentypen, optionales Modul) für deterministische, von Menschen entworfene Pipelines. Ein einziger Agent-Kern wählt die Engine pro Aufgabe aus.
+    **ReAct** für explorative Aufgaben, **DAG** für strukturierte Pipelines, **Workflow** (visueller Editor, 15 Knotentypen, ein optionales Modul) für deterministische, von Menschen entworfene Pipelines. Ein einziger Agent-Kern wählt die Engine je nach Aufgabe.
   </Card>
   <Card title="Schemaorientiertes Laden von Tools" icon="bolt">
-    Tool-Schemas werden mit jeweils etwa 30 Token vorab geladen; der Agent erweitert sie bei Bedarf. Der Prompt-Overhead pro Sitzung sinkt um etwa 80 %, und die Plattform skaliert auf **10.000+ APIs**, ohne das Kontextfenster zu überschreiten.
+    Tool-Schemas werden mit jeweils etwa 30 Tokens vorab geladen; der Agent erweitert sie bei Bedarf. Der Prompt-Overhead pro Sitzung sinkt um etwa 80 %, und die Plattform skaliert auf **10.000+ APIs**, ohne das Kontextfenster zu überschreiten.
   </Card>
-  <Card title="Hook-gesteuert" icon="shield-halved">
-    Jeder Tool-Aufruf durchläuft eine konfigurierbare Hook-Kette: Audit, Richtlinienprüfung und Genehmigung durch Menschen. Hooks laufen außerhalb der LLM-Schleife — deterministisch und auditierbar.
+  <Card title="Durch Hooks gesteuert" icon="shield-halved">
+    Jeder Tool-Aufruf durchläuft eine konfigurierbare Hook-Kette: Audit, Richtlinien und Genehmigung durch Menschen. Hooks laufen außerhalb der LLM-Schleife — deterministisch und revisionssicher.
   </Card>
-  <Card title="Speicherbewusst" icon="brain">
-    Kurzfristige Konversationen, eine langfristige Wissensdatenbank und sitzungsübergreifender Speicher sind grundlegende Bausteine und keine nachträglich hinzugefügten Erweiterungen.
+  <Card title="Gedächtnisbewusst" icon="brain">
+    Kurzfristige Konversation, langfristige Wissensdatenbank und sitzungsübergreifendes Gedächtnis sind grundlegende Primitiven und keine nachträglich hinzugefügten Erweiterungen.
   </Card>
 </CardGroup>
 
@@ -153,23 +153,23 @@ flowchart LR
   C --> Reports
 ```
 
-## 6. Ausrichtungsmodell für Konnektoren
+## 6. Connector-Ausrichtungsmodell
 
-Ein Konnektor ist eine typisierte Aktionsschnittstelle, die auf einer Authentifizierungsstrategie basiert. FIM One definiert drei Authentifizierungsstufen, die den weit überwiegenden Teil der Unternehmenssysteme abdecken.
+Ein Connector ist eine typisierte Aktionsschnittstelle, die von einer Authentifizierungsstrategie unterstützt wird. FIM One definiert drei Authentifizierungsstufen, die den Großteil der Unternehmenssysteme abdecken.
 
 <AccordionGroup>
-  <Accordion title="Stufe 1 — Datenbank-Konnektoren">
-    Direkte Verbindung zu einer relationalen Datenbank. Der Agent schreibt SQL-Abfragen auf Basis des inspizierten Schemas; ein Konnektor ist standardmäßig schreibgeschützt, bleibt für seinen Besitzer privat, und als personenbezogene Daten markierte Spalten werden maskiert zurückgegeben. Native Unterstützung für **Xinchuang-konforme Datenbanken — Dameng (DM8), KingbaseES, HighGo** — neben PostgreSQL und MySQL. Kunden aus zentralen bzw. staatlichen Unternehmen sowie regulierte Kunden erfüllen die Compliance-Anforderungen der Beschaffung ab dem ersten Tag.
+  <Accordion title="Stufe 1 — Datenbank-Connectoren">
+    Direkte Verbindung zu einer relationalen Datenbank. Der Agent schreibt SQL für das introspektierte Schema; ein Connector ist standardmäßig schreibgeschützt, bleibt für seinen Besitzer privat, und als personenbezogene Daten markierte Spalten werden maskiert zurückgegeben. Native Unterstützung für **Xinchuang-konforme Datenbanken — Dameng (DM8), KingbaseES, HighGo** — neben PostgreSQL und MySQL. Zentralstaatliche und regulierte Kunden erfüllen die Compliance-Anforderungen bereits ab dem ersten Tag der Beschaffung.
   </Accordion>
-  <Accordion title="Stufe 2 — OpenAPI-Konnektoren (Benutzerschlüssel)">
-    Jede REST API mit einer OpenAPI-Spezifikation. Der Agent liest die Spezifikation, wählt den Endpunkt aus und ruft ihn mit dem Schlüssel des angemeldeten Benutzers auf. Deckt moderne SaaS-Anwendungen (Slack, Linear, GitHub) sowie gut dokumentierte interne APIs ab.
+  <Accordion title="Stufe 2 — OpenAPI-Connectoren (Benutzerschlüssel)">
+    Jede REST API mit einer OpenAPI-Spezifikation. Der Agent liest die Spezifikation, wählt den Endpunkt aus und ruft ihn mit dem Schlüssel des angemeldeten Benutzers auf. Dies deckt moderne SaaS-Systeme (Slack, Linear, GitHub) sowie gut dokumentierte interne APIs ab.
   </Accordion>
-  <Accordion title="Stufe 3 — Login-Ticket-/Legacy-Konnektoren (geplant)">
-    Für Systeme — insbesondere solche, die auf dem chinesischen Markt verbreitet sind — die sich über einen Login-Ticket-Dienst statt über OAuth2 authentifizieren. Der Konnektor verwaltet den Lebenszyklus des Tickets (Abruf, Aktualisierung, Ungültigmachung) und stellt nach oben eine normale typisierte Schnittstelle bereit. Noch nicht ausgeliefert: API-Konnektoren authentifizieren sich heute mit einem Bearer-Token, einem API-Schlüssel oder einer Basic-Authentifizierung.
+  <Accordion title="Stufe 3 — Login-Ticket-/Legacy-Connectoren (geplant)">
+    Für Systeme — insbesondere solche, die auf dem chinesischen Markt verbreitet sind —, die sich über einen Login-Ticket-Dienst statt über OAuth2 authentifizieren. Der Connector verwaltet den Lebenszyklus des Tickets (Abrufen, Aktualisieren, Ungültigmachen) und stellt nach außen eine normale typisierte Schnittstelle bereit. Noch nicht verfügbar: API-Connectoren authentifizieren sich derzeit mit einem Bearer-Token, einem API-Schlüssel, Basic Auth oder OAuth 2.0.
   </Accordion>
 </AccordionGroup>
 
-Jeder Konnektor definiert außerdem eine **Kanal-/Integrations-Dualität**: Dasselbe zugrunde liegende System kann sowohl als *Kanal* (Benachrichtigungsziel, Genehmigungsoberfläche) als auch als *Integration* (Datenquelle, Aktionsziel) auftreten. Feishu ist sowohl ein Benachrichtigungskanal als auch eine Datenquelle für Gruppenchats; DingTalk und WeCom folgen demselben Muster.
+Jeder Connector definiert außerdem eine **Kanal-/Integrationsdualität**: Dasselbe zugrunde liegende System kann sowohl als *Kanal* (Benachrichtigungsziel, Oberfläche für Genehmigungen) als auch als *Integration* (Datenquelle, Ziel für Aktionen) erscheinen. Feishu ist sowohl ein Benachrichtigungskanal als auch eine Datenquelle für Gruppenchats; DingTalk und WeCom folgen demselben Muster.
 
 ## 7. Vertrauenswürdige Enterprise-KI — Drei Säulen
 
@@ -193,21 +193,21 @@ Wenn ein Operator einen Werkzeugaufruf ablehnt, stoppt der Agent — er formulie
 
 ## 8. Bereitstellung und Geschäftsmodell
 
-FIM One wird mit öffentlich verfügbarem Quellcode unter der FIM One Source Available License (FIM-SAL) ausgeliefert — quellcodeverfügbar, aber keine von der OSI anerkannte Open-Source-Lizenz — und bietet drei Bereitstellungsvarianten sowie drei Editionen.
+FIM One wird mit öffentlich zugänglichem Quellcode unter der FIM One Source Available License (FIM-SAL) ausgeliefert — quelloffen verfügbar, aber keine von der OSI anerkannte Open-Source-Software — und bietet drei Bereitstellungsvarianten sowie drei Edition-Stufen.
 
 <CardGroup cols={3}>
   <Card title="Community" icon="code">
-    Für immer kostenlos. Selbst gehostet. Für Entwickler und Teams zur Evaluierung.
+    Für immer kostenlos. Selbst gehostet. Für Entwickler und Evaluierungsteams.
   </Card>
   <Card title="Cloud" icon="cloud">
-    Von FIM.AI gehostet auf cloud.one.fim.ai. Abonnement pro Benutzer und pro Connector. Die Gesellschaft in Singapur wickelt Verträge im Ausland ab.
+    Von FIM.AI in der Cloud auf cloud.one.fim.ai gehostet. Abonnement pro Benutzer und pro Connector. Die Gesellschaft in Singapur wickelt Verträge mit Kunden außerhalb des Landes ab.
   </Card>
   <Card title="Enterprise" icon="briefcase">
-    Private Bereitstellung, individuelle Preisgestaltung, Compliance-Tools und dedizierter technischer Support. Für große Unternehmen sowie staatliche und staatsnahe Kunden.
+    Private Bereitstellung, individuelle Preisgestaltung, Compliance-Tools und dedizierter technischer Support. Für Großunternehmen sowie staatliche und staatsnahe Kunden.
   </Card>
 </CardGroup>
 
-Das Backend umfasst ~106.000 Python-Zeilen in mehr als 440 Modulen, mehr als 230 Testdateien und integrierte Unterstützung für 6 UI-Sprachen. Der Quellcode ist unter FIM-SAL öffentlich verfügbar — Unternehmen können die Sicherheit selbst prüfen. Die dominanten Laufzeitkosten entfallen auf LLM-Tokens, nicht auf die Infrastruktur. Dank Anbieterunabhängigkeit profitieren Sie davon, wenn der Fortschritt bei den führenden Modellen die Preise weiter senkt, ohne dass eine Migration erforderlich ist.
+Das Backend umfasst etwa 175.000 Python-Zeilen in rund 500 Modulen, mehr als 480 Testdateien und integrierte Unterstützung für 7 UI-Sprachen. Der Quellcode ist unter FIM-SAL öffentlich verfügbar — Unternehmen können die Sicherheit selbst prüfen. Der größte Teil der Laufzeitkosten entfällt auf LLM-Tokens, nicht auf die Infrastruktur. Dank der Anbieterunabhängigkeit profitieren Sie davon, wenn die Preise der führenden Modelle sinken, ohne migrieren zu müssen.
 
 ## 9. Bereitstellungspfad
 

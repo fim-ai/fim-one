@@ -20,14 +20,15 @@ cd fim-one
 # Configure — only LLM_API_KEY is required
 cp example.env .env
 # Edit .env: set LLM_API_KEY (and optionally LLM_BASE_URL, LLM_MODEL)
+echo "FIM_SETUP_TOKEN=$(openssl rand -hex 16)" >> .env   # asked for when you create the admin account
 
 # Build and run (first time, or after pulling new code)
 docker compose up --build -d
 ```
 
-http://localhost:3000 を開くと、初回起動時に管理者アカウントの作成が案内されます。これで完了です。
+http://localhost:3000 を開くと、初回起動時に管理者アカウントの作成が案内されます。ページでセットアップトークンを求められたら、`grep FIM_SETUP_TOKEN .env` を実行します。
 
-初回のビルド後は、以降の起動時には次のコマンドだけで済みます。
+初回のビルド後は、次回以降の起動で必要なのは次のコマンドだけです。
 
 ```bash
 docker compose up -d          # start (skip rebuild if image unchanged)
@@ -35,13 +36,13 @@ docker compose down           # stop
 docker compose logs -f        # view logs
 ```
 
-データはバインドマウントされた `./data` と `./uploads` ディレクトリ、および `postgres_data` / `redis_data` の名前付きボリュームに永続化され、コンテナを再起動しても保持されます。
+データはバインドマウントされた `./data` および `./uploads` ディレクトリと、名前付きボリューム `postgres_data` / `redis_data` に永続化され、コンテナを再起動しても保持されます。
 
 **注:** Docker モードはホットリロードに対応していません。コードを変更した場合は、イメージを再ビルドする必要があります（`docker compose up --build -d`）。ライブリロードを使用したアクティブな開発には、以下の **オプション B** を使用してください。
 
-## オプション B：ローカル開発
+## オプション B: ローカル開発
 
-前提条件：Python 3.11.5 以降、[uv](https://docs.astral.sh/uv/)、Node.js 18 以降、pnpm。
+前提条件: Python 3.11.5 以降、[uv](https://docs.astral.sh/uv/)、Node.js 18 以降、pnpm。
 
 ```bash
 git clone https://github.com/fim-ai/fim-one.git
@@ -49,6 +50,7 @@ cd fim-one
 
 cp example.env .env
 # Edit .env: set LLM_API_KEY
+echo "FIM_SETUP_TOKEN=$(openssl rand -hex 16)" >> .env   # asked for when you create the admin account
 
 # Install
 uv sync --all-extras
@@ -58,10 +60,10 @@ cd frontend && pnpm install && cd ..
 ./start.sh dev
 ```
 
-| コマンド          | 起動内容                                             | URL                                      |
+| Command          | 起動するもの                                             | URL                                      |
 | ---------------- | ------------------------------------------------------- | ---------------------------------------- |
-| `./start.sh`         | Next.js + FastAPI                                       | http://localhost:3000（UI）+ :8000（API） |
-| `./start.sh dev`     | 同じ構成でホットリロード（Python の `--reload` + Next.js HMR） | 同じ                                     |
+| `./start.sh`         | Next.js + FastAPI                                       | http://localhost:3000 (UI) + :8000 (API) |
+| `./start.sh dev`     | 同じ構成でホットリロードを有効化（Python `--reload` + Next.js HMR） | Same                                     |
 | `./start.sh dev:api` | API のみ、開発モード（`--reload`）                         | http://localhost:8000/api                |
 | `./start.sh dev:ui`  | Next.js のみ、開発モード（HMR）                           | http://localhost:3000                    |
 | `./start.sh api`     | FastAPI のみ（ヘッドレス、統合またはテスト用）     | http://localhost:8000/api                |
@@ -112,18 +114,18 @@ docker compose down            # stop all services
 
 #### ARM64 ホスト
 
-イメージは、同じ `Dockerfile` と `Dockerfile.sandbox` から `linux/amd64` と `linux/arm64`（Kunpeng サーバーなど）の両方向けにビルドされます。すべてのベースイメージはマルチアーキテクチャ対応で、`uv.lock` 内のすべての Python 依存関係には Linux ARM64 用の wheel が含まれているため、ソースからコンパイルする必要はありません。ARM64 ホストでは、`docker compose up --build -d` または `./deploy.sh` を実行するだけで、追加の手順なしに ARM64 イメージがビルドされます。
+イメージは、同じ `Dockerfile` と `Dockerfile.sandbox` から `linux/amd64` と `linux/arm64`（Kunpeng サーバーなど）の両方用にビルドされます。すべてのベースイメージはマルチアーキテクチャ対応で、`uv.lock` に含まれるすべての Python 依存関係には Linux ARM64 用の wheel が用意されているため、ソースからコンパイルされるものはありません。ARM64 ホストでは、`docker compose up --build -d` または `./deploy.sh` を実行するだけで、追加の手順なしに ARM64 イメージがビルドされます。
 
-あるマシンでビルドして別のマシンで実行する場合（たとえばオフラインサーバー用の ARM64 イメージを作成する場合）は、`scripts/build-images.sh` を使用します（`docker buildx` が必要です）。
+あるマシンでビルドして別のマシンで実行する場合、たとえばオフラインサーバー用の ARM64 イメージを作成するには、`scripts/build-images.sh` を使用します（`docker buildx` が必要です）。
 
 ```bash
 scripts/build-images.sh --platform arm64 --save ./images   # or amd64, or all
 # → fim-one:latest-arm64, fim-sandbox:python-arm64, ./images/fim-one-latest-arm64.tar
 ```
 
-非ネイティブアーキテクチャ向けのビルドは QEMU エミュレーション上で実行されるため、数倍の時間がかかります。Docker Desktop には QEMU が含まれています。Linux では、`docker run --privileged --rm tonistiigi/binfmt --install arm64`（または `amd64`）を一度実行して登録します。ホストカーネルにエミュレーターを登録するため、コンテナには特権が必要です。
+非ネイティブアーキテクチャ向けのビルドは QEMU エミュレーション上で実行されるため、通常の数倍の時間がかかります。Docker Desktop には QEMU が含まれています。Linux では、`docker run --privileged --rm tonistiigi/binfmt --install arm64`（または `amd64`）を使って一度だけ登録してください。コンテナが特権モードで実行されるのは、ホストのカーネルにエミュレーターを登録するためです。
 
-ターゲットホストでは、アーカイブを読み込み、Docker Compose が使用する名前をイメージに付けてから、再ビルドせずに起動します。`docker compose config --images` でそれらの名前を確認できます。アプリイメージは `<project>-fim-one` です。ここで `<project>` は Compose プロジェクト名（チェックアウトディレクトリ名を小文字化し、ドットなどの文字を除いたもの）です。
+ターゲットホストでは、アーカイブを読み込み、Docker Compose が使用する名前をイメージに付けてから、再ビルドせずに起動します。`docker compose config --images` を実行するとそれらの名前が表示されます。アプリイメージは `<project>-fim-one` です。ここで `<project>` は Compose プロジェクト名（チェックアウトディレクトリ名を小文字に変換し、ドットなどの文字を除去したもの）です。
 
 ```bash
 docker load -i fim-one-latest-arm64.tar
@@ -134,11 +136,11 @@ docker tag fim-sandbox:python-arm64 fim-sandbox:python
 docker compose up -d --no-build
 ```
 
-インターネットにアクセスできないホストでは、代わりにオフラインバンドルを使用してください。オフラインバンドルには、以下のすべてのイメージ、Compose ファイル、プルを実行しないインストーラーが含まれています。[オフラインインストールと Kubernetes](/deployment/offline-install) を参照してください。イメージを手動で転送する場合は、次の点に注意してください。
+インターネットにアクセスできないホストでは、代わりにオフラインバンドルを使用してください。オフラインバンドルには、以下のすべてのイメージ、compose ファイル、および pull を実行しないインストーラーが含まれています。[オフラインインストールと Kubernetes](/deployment/offline-install) を参照してください。イメージを手動で転送するには、次の手順を行います。
 
-- `postgres:16-alpine` と `redis:7-alpine` はアーカイブに含まれていません。接続済みのマシンでターゲットアーキテクチャ用にプルし、`docker save` / `docker load` を使用して転送してください。
-- `CODE_EXEC_BACKEND=docker` の場合、JavaScript の実行には `node:20-slim` が使用されます。これもアーカイブには含まれていません。同じ方法で転送するか、最初の JavaScript 実行時にイメージのプルに失敗します。
-- そこで `./deploy.sh` を使用しないでください。常に `up -d --build` を実行するため、ネットワークが必要になります。代わりに `docker compose up -d --no-build` を使用してください。
+- `postgres:16-alpine` と `redis:7-alpine` はアーカイブに含まれていません。接続されたマシンでターゲットアーキテクチャ用に pull し、`docker save` / `docker load` を使って転送してください。
+- `CODE_EXEC_BACKEND=docker` の場合、JavaScript の実行には `node:20-slim` が使用されます。これもアーカイブには含まれていません。同じ方法で転送してください。転送しない場合、最初の JavaScript 実行時にイメージの pull に失敗します。
+- その環境では `./deploy.sh` を使用しないでください。常にイメージを再ビルドするため、ネットワーク接続が必要です。代わりに `docker compose up -d --no-build` を使用してください。
 
 #### ワーカーによるスケーリング
 

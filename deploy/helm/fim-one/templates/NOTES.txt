@@ -11,11 +11,19 @@ NOTE: /api goes to the API port directly and forwardedFor.trustedProxies is empt
 {{- end }}
 {{- else }}
 Reach it without an Ingress:
-  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "fim-one.fullname" . }} 3000:{{ .Values.service.webPort }}
-  then open http://localhost:3000/
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "fim-one.fullname" . }} 3000:{{ .Values.service.webPort }} 8000:{{ .Values.service.apiPort }}
+  then open http://localhost:3000/ (chat streams go to port 8000)
 {{- end }}
 
-The first account registered becomes the administrator.
+Create the administrator on that page. It asks for the setup token, FIM_SETUP_TOKEN:
+{{- if and .Values.secrets.existingSecret (not .Values.secrets.setupToken) }}
+  kubectl -n {{ .Release.Namespace }} get secret {{ .Values.secrets.existingSecret }} -o jsonpath='{.data.FIM_SETUP_TOKEN}' | base64 -d
+  If that prints nothing, add the key to the Secret and restart the deployment: without it no account can be created.
+{{- else if or .Values.secrets.setupToken .Values.secrets.generate }}
+  kubectl -n {{ .Release.Namespace }} get secret {{ include "fim-one.secretName" . }} -o jsonpath='{.data.FIM_SETUP_TOKEN}' | base64 -d
+{{- else }}
+  it is not set (secrets.setupToken), and without it no account can be created.
+{{- end }}
 {{- if ne .Values.service.type "ClusterIP" }}
 
 WARNING: service.type={{ .Values.service.type }} exposes the portal port (3000) outside the cluster. A request sent there directly sets its own client address (X-Forwarded-For is passed on to the API unchecked), so IP rules, the sign-in history and per-address limits do not hold for it. Use ClusterIP behind the Ingress (README.md "Client addresses").

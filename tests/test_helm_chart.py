@@ -90,6 +90,7 @@ class TestChartRenders:
         assert env["FORWARDED_ALLOW_IPS"] == "127.0.0.1"
         assert env["WORKERS"] == "1"
         assert env["CODE_EXEC_BACKEND"] == "docker"
+        assert env["ALLOW_LOCAL_CODE_EXEC"] == "false"
         assert env["DOCKER_HOST"] == ""
         secret = _kind(docs, "Secret")
         assert "annotations" not in secret["metadata"]
@@ -110,6 +111,18 @@ class TestChartRenders:
     def test_allow_any_forwarded_is_explicit(self) -> None:
         result = _template(*KEYS, "forwardedFor.allowAny=true")
         assert _app_env(_docs(result))["FORWARDED_ALLOW_IPS"] == "*"
+
+    def test_local_code_execution_is_let_through_by_the_image(self) -> None:
+        env = _app_env(_docs(_template(
+            *KEYS, "codeExecution.mode=local", "codeExecution.acknowledgeLocal=true"
+        )))
+        assert (env["CODE_EXEC_BACKEND"], env["ALLOW_LOCAL_CODE_EXEC"]) == ("local", "true")
+
+    def test_the_setup_token_reaches_the_application(self) -> None:
+        given = _kind(_docs(_template(*KEYS, "secrets.setupToken=once")), "Secret")
+        assert given["stringData"]["FIM_SETUP_TOKEN"] == "once"
+        generated = _kind(_docs(_template("secrets.generate=true")), "Secret")
+        assert re.fullmatch(r"[0-9a-f]{64}", generated["stringData"]["FIM_SETUP_TOKEN"])
 
     def test_generate_is_opt_in_and_kept(self) -> None:
         docs = _docs(_template("secrets.generate=true"))

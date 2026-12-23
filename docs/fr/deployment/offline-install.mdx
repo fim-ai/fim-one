@@ -38,7 +38,7 @@ Contenu d’un bundle :
 
 ## Installer avec Docker Compose
 
-Sur l’hôte cible (Docker Engine 20.10 ou version ultérieure, Docker Compose v2.17 ou version ultérieure, et la même architecture CPU que le bundle) :
+Sur l’hôte cible (Docker Engine 20.10 ou version ultérieure, Docker Compose v2.17 ou version ultérieure, et la même architecture de processeur que le bundle) :
 
 ```bash
 sha256sum -c fim-one-offline-<version>-<arch>.tar.sha256
@@ -48,19 +48,21 @@ cd fim-one-offline-<version>-<arch>
 sudo ./install.sh
 ```
 
-`install.sh` vérifie les versions de Docker et de Compose, vérifie `SHA256SUMS` (avant de lire quoi que ce soit d’autre dans le bundle), vérifie l’architecture, charge chaque image sous son nom `fim-offline/…` et démarre les services avec `docker compose up -d --no-build`. Rien n’est récupéré ni téléchargé, et aucune balise d’image existante sur l’hôte n’est modifiée. Options : `--no-start` (charger et préparer uniquement), `--skip-load` (images déjà chargées).
+`install.sh` vérifie les versions de Docker et de Compose, vérifie `SHA256SUMS` (avant de lire quoi que ce soit d’autre dans le bundle), vérifie l’architecture, charge chaque image sous son nom `fim-offline/…` et démarre les services avec `docker compose up -d --no-build`. Rien n’est récupéré ni téléchargé, et aucun tag d’image existant sur l’hôte n’est modifié. Options : `--no-start` (charge et prépare uniquement), `--skip-load` (images déjà chargées).
 
 Lors de la première installation, le script copie `example.env` vers `.env` et ajoute :
 
-- de nouvelles valeurs aléatoires pour `JWT_SECRET_KEY`, `CREDENTIAL_ENCRYPTION_KEY` et `POSTGRES_PASSWORD`. Sauvegardez `.env` : les identifiants stockés ne peuvent être déchiffrés qu’avec cette valeur `CREDENTIAL_ENCRYPTION_KEY` ;
-- `COMPOSE_PROJECT_NAME=fim-one` (le volume de base de données est `fim-one_postgres_data`, quel que soit le nom du répertoire) et `COMPOSE_FILE=docker-compose.yml:docker-compose.offline.yml`, afin que les commandes `docker compose …` exécutées dans ce répertoire utilisent les deux fichiers ;
+- de nouvelles valeurs aléatoires pour `JWT_SECRET_KEY`, `CREDENTIAL_ENCRYPTION_KEY`, `POSTGRES_PASSWORD` et `FIM_SETUP_TOKEN`. Sauvegardez `.env` : les identifiants enregistrés ne peuvent être déchiffrés qu’avec cette valeur `CREDENTIAL_ENCRYPTION_KEY` ;
+- `COMPOSE_PROJECT_NAME=fim-one` (le volume de la base de données est `fim-one_postgres_data`, quel que soit le nom du répertoire) et `COMPOSE_FILE=docker-compose.yml:docker-compose.offline.yml`, afin que les commandes `docker compose …` simples exécutées dans ce répertoire utilisent les deux fichiers ;
 - `LITELLM_LOCAL_MODEL_COST_MAP=True` et `WEB_FETCH_PROVIDER=httpx` (voir le tableau ci-dessous).
 
-Un fichier `.env` existant n’est jamais modifié. Définissez ensuite `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` et les paramètres `EMBEDDING_*` avec les points de terminaison de vos modèles internes dans `.env`, puis exécutez `docker compose up -d --no-build`. Le portail écoute sur le port 3000 ; le premier compte créé devient l’administrateur.
+Un fichier `.env` existant n’est jamais modifié. Définissez ensuite `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` et les paramètres `EMBEDDING_*` sur les points de terminaison de vos modèles internes dans `.env`, puis exécutez `docker compose up -d --no-build`. Le portail écoute sur le port 3000. Ouvrez-le et créez le compte administrateur ; la page demande le jeton de configuration, `FIM_SETUP_TOKEN` dans `.env`.
+
+Pour ouvrir le portail à une autre adresse que `http://localhost:3000`, par exemple `http://10.0.0.5:3000`, définissez d’abord `CORS_ORIGINS=http://10.0.0.5:3000` dans `.env` : lorsqu’il est ouvert sur le port 3000, le portail envoie les conversations au port 8000, et l’API refuse les origines qu’elle ne connaît pas. Cela n’est pas nécessaire derrière un proxy inverse sur les ports 80 et 443.
 
 Le répertoire du bundle est le répertoire d’installation : `./data`, `./uploads` et `.env` sont créés à côté de `install.sh`. N’utilisez pas `./deploy.sh` sur un hôte hors ligne : il reconstruit les images, ce qui nécessite le réseau.
 
-**Ports.** Voici la configuration du `docker-compose.yml` par défaut : les ports 3000 (portail) et 8000 (API) sont publiés sur toutes les interfaces réseau de l’hôte. En production, placez un proxy inverse avec HTTPS devant ces services et cessez de publier ces ports, comme décrit dans [Fichier Compose de production](/deployment/production-compose). Une requête envoyée directement au port 3000 peut définir sa propre adresse client avec un en-tête `X-Forwarded-For` (le portail transmet l’en-tête à l’API sans le vérifier) ; les règles IP, l’historique des connexions et les limites de connexion par adresse ne s’appliquent donc pas à ces requêtes. Elles s’appliquent en revanche derrière le proxy inverse de la configuration de production.
+**Ports.** Voici la configuration du fichier `docker-compose.yml` par défaut : les ports 3000 (portail) et 8000 (API) sont publiés sur toutes les interfaces réseau de l’hôte. En production, placez un proxy inverse avec HTTPS devant ces services et cessez de publier ces ports, comme décrit dans [Fichier Compose de production](/deployment/production-compose). Une requête envoyée directement au port 3000 peut définir sa propre adresse client avec un en-tête `X-Forwarded-For` (le portail transmet l’en-tête à l’API sans le vérifier) ; les règles IP, l’historique des connexions et les limites de connexion par adresse ne s’appliquent donc pas à ces requêtes. Elles s’appliquent en revanche derrière le proxy inverse de la configuration de production.
 
 ### Mise à niveau
 
@@ -75,19 +77,20 @@ Si le nouveau répertoire ne contient pas de fichier `.env` alors que des volume
 
 ## Installer sur Kubernetes
 
-Chargez les images sur une machine qui peut accéder à votre registre interne, puis envoyez-les :
+Chargez les images sur une machine pouvant accéder à votre registre interne, puis envoyez-les :
 
 ```bash
 ./install.sh push registry.example.local/fim
 ```
 
-`push` vérifie les sommes de contrôle, charge les images et envoie les trois images utilisées par le chart sous les noms `registry.example.local/fim/fim-one:<version>`, `…/postgres:16-alpine` et `…/redis:7-alpine`. Créez ensuite les clés et les mots de passe — le chart ne les génère pas — puis installez :
+`push` vérifie les sommes de contrôle, charge les images et envoie les trois images utilisées par le chart sous les noms `registry.example.local/fim/fim-one:<version>`, `…/postgres:16-alpine` et `…/redis:7-alpine`. Créez ensuite les clés et les mots de passe — le chart ne les génère pas — puis procédez à l’installation :
 
 ```bash
 kubectl create namespace fim-one
 kubectl -n fim-one create secret generic fim-one-keys \
   --from-literal=JWT_SECRET_KEY=$(openssl rand -hex 32) \
-  --from-literal=CREDENTIAL_ENCRYPTION_KEY=$(openssl rand -hex 32)
+  --from-literal=CREDENTIAL_ENCRYPTION_KEY=$(openssl rand -hex 32) \
+  --from-literal=FIM_SETUP_TOKEN=$(openssl rand -hex 16)
 kubectl -n fim-one create secret generic fim-one-db --from-literal=POSTGRES_PASSWORD=$(openssl rand -hex 24)
 kubectl -n fim-one create secret generic fim-one-redis --from-literal=REDIS_PASSWORD=$(openssl rand -hex 24)
 helm install fim-one ./helm/fim-one -n fim-one \
@@ -96,9 +99,9 @@ helm install fim-one ./helm/fim-one -n fim-one \
   --set postgresql.auth.existingSecret=fim-one-db --set redis.auth.existingSecret=fim-one-redis
 ```
 
-Le chart ne dépend d'aucun autre chart ; il s'installe donc depuis le bundle sans accès réseau. Il exécute exactement un pod d'application — les pods supplémentaires ne sont pas pris en charge — avec PostgreSQL et Redis intégrés. Lors d'une mise à niveau, l'ancien pod est arrêté avant le démarrage du nouveau ; FIM One est donc indisponible jusqu'à ce que le nouveau pod soit prêt. Les clés, les adresses des clients derrière un Ingress, les mises à niveau, les bases de données externes, l'exécution de code et la raison pour laquelle un seul pod est utilisé sont décrites dans le [README](https://github.com/fim-ai/fim-one/blob/master/deploy/helm/fim-one/README.md) du chart.
+`FIM_SETUP_TOKEN` est demandé lors de la création du premier administrateur. Le chart n’a aucune dépendance envers d’autres charts : il s’installe donc à partir du bundle sans accès réseau. Il exécute exactement un pod d’application — plusieurs pods ne sont pas pris en charge — avec PostgreSQL et Redis intégrés. Lors d’une mise à niveau, l’ancien pod est arrêté avant le démarrage du nouveau : FIM One est donc indisponible jusqu’à ce que le nouveau pod soit prêt. Les clés, les adresses client derrière un Ingress, les mises à niveau, les bases de données externes, l’exécution de code et les raisons pour lesquelles un seul pod est utilisé sont décrites dans le [README](https://github.com/fim-ai/fim-one/blob/master/deploy/helm/fim-one/README.md) du chart.
 
-Dans le cluster, l'exécution de code (`python_exec`, `node_exec`, `shell_exec`) est désactivée par défaut : son bac à sable nécessite un démon Docker, et le chart ne monte pas le socket Docker du nœud. Désactivez les trois outils dans **Administration → Outils** afin que les agents ne tentent pas de les utiliser.
+Dans le cluster, l’exécution de code (`python_exec`, `node_exec`, `shell_exec`) est désactivée par défaut : son sandbox nécessite un daemon Docker, et le chart ne monte pas le socket Docker du nœud. Désactivez les trois outils sous **Administration → Outils** afin que les agents n’essaient pas de les utiliser.
 
 ## Accès réseau à l’exécution
 

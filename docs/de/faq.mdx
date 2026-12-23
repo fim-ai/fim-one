@@ -149,53 +149,53 @@ description: "Häufig gestellte Fragen zu FIM One — Setup, Funktionen, Lizenzi
     | | ReAct (Standard) | DAG (Planner) |
     |---|---|---|
     | **Funktionsweise** | Einzelne Denkschleife: Reason, Act, Observe, wiederholen | Das LLM zerlegt das Ziel in einen Abhängigkeitsgraphen; unabhängige Schritte werden parallel ausgeführt |
-    | **Am besten geeignet für** | Fokussierte Abfragen, Abfragen in einem einzelnen System, dialogorientierte Aufgaben | Mehrstufige Aufgaben, systemübergreifende Orchestrierung, paralleles Erfassen von Daten |
-    | **Nebenläufigkeit** | Sequenziell (jeweils ein Tool) | Nebenläufig (unabhängige Schritte werden gleichzeitig über asyncio ausgeführt) |
-    | **Neuplanung** | N/A | Insgesamt bis zu 3 Durchläufe (der erste Plan plus 2 automatische Neuplanungen), wenn die Ziele nicht erreicht wurden |
+    | **Am besten geeignet für** | Fokussierte Abfragen, Abfragen in einem einzelnen System, konversationelle Aufgaben | Mehrstufige Aufgaben, systemübergreifende Orchestrierung, paralleles Sammeln von Daten |
+    | **Nebenläufigkeit** | Sequenziell (jeweils ein Tool) | Nebenläufig (unabhängige Schritte werden über asyncio gleichzeitig ausgeführt) |
+    | **Neuplanung** | Nicht zutreffend | Insgesamt bis zu 3 Durchläufe (der erste Plan plus 2 automatische Neuplanungen), wenn die Ziele nicht erreicht werden |
 
-    Chats und neue Agents starten im **Standard**-Modus (ReAct). Der **Auto-Modus** verwendet einen schnellen LLM-Klassifikator, um jede eingehende Abfrage zu analysieren und sie automatisch an die optimale Engine weiterzuleiten. Wählen Sie den Modus über den dreistufigen Umschalter in der Chat-Oberfläche aus (Auto / Standard / Planner).
+    Chats und neue Agenten starten im **Standard**-Modus (ReAct). Der **Auto-Modus** verwendet einen schnellen LLM-Klassifikator, um jede eingehende Abfrage zu analysieren und sie automatisch an die optimale Engine weiterzuleiten. Wähle den Modus über den dreistufigen Umschalter in der Chat-Oberfläche (Auto / Standard / Planner).
 
-    Eine ausführliche Erläuterung finden Sie unter [Ausführungsmodi](/concepts/execution-modes).
+    Eine ausführliche Erläuterung findest du unter [Ausführungsmodi](/concepts/execution-modes).
   </Accordion>
 
-  <Accordion title="Wie füge ich einen neuen Connector hinzu?">
-    FIM One bietet drei Möglichkeiten zum Erstellen von Connectors — ganz ohne Python-Code:
+  <Accordion title="Wie füge ich einen neuen Konnektor hinzu?">
+    FIM One bietet drei Möglichkeiten zum Erstellen von Konnektoren — ganz ohne Python-Code:
 
-    **1. Eine OpenAPI-Spezifikation importieren** — Laden Sie eine YAML- oder JSON-Datei beziehungsweise eine URL hoch, die auf eine OpenAPI-Spezifikation verweist. FIM One analysiert die Spezifikation und generiert automatisch Connectors mit allen Aktionen.
+    **1. OpenAPI-Spezifikation importieren** — Lade eine YAML- oder JSON-Datei oder eine URL hoch, die auf eine OpenAPI-Spezifikation verweist. FIM One analysiert die Spezifikation und generiert automatisch Konnektoren mit allen Aktionen.
 
-    **2. KI-Chat-Builder** — Beschreiben Sie in natürlicher Sprache die API, die Sie verbinden möchten. Die KI generiert die Connector-Konfiguration im Dialog, verbessert sie iterativ und verwendet dafür 10 spezialisierte Builder-Tools für Einstellungen, Aktionen, Tests und die Agent-Anbindung.
+    **2. KI-Chat-Builder** — Beschreibe die API, mit der du eine Verbindung herstellen möchtest, in natürlicher Sprache. Die KI generiert und überarbeitet die Konfiguration des Konnektors im Gespräch und verwendet dafür 10 spezialisierte Builder-Tools für Einstellungen, Aktionen, Tests und die Agentenverknüpfung.
 
-    **3. MCP-Protokoll** — Verbinden Sie jeden MCP-Server (Model Context Protocol) direkt. Das MCP-Ökosystem von Drittanbietern funktioniert sofort ohne zusätzliche Einrichtung.
+    **3. MCP-Protokoll** — Verbinde jeden MCP-Server (Model Context Protocol) direkt. Das MCP-Ökosystem von Drittanbietern funktioniert sofort ohne weitere Einrichtung.
 
-    Konfigurieren Sie bei Datenbank-Connectors die Verbindungsdetails (Host, Port, Zugangsdaten). FIM One generiert dann automatisch Tools zur Schema-Inspektion und zum Ausführen von Abfragen.
+    Konfiguriere bei Datenbankkonnektoren die Verbindungsdetails (Host, Port, Zugangsdaten). FIM One generiert dann automatisch Tools zur Schema-Inspektion und für Abfragen.
 
-    Eine schrittweise Anleitung finden Sie in der Dokumentation zum [KI-Builder](/concepts/ai-builder) und im [Erweiterungsleitfaden](/extension-guide).
+    Eine schrittweise Anleitung findest du in der Dokumentation zum [KI-Builder](/concepts/ai-builder) und im [Erweiterungshandbuch](/extension-guide).
   </Accordion>
 
   <Accordion title="Kann ich FIM One in mein bestehendes System einbetten?">
-    Ja. Der **Copilot-Modus** von FIM One ermöglicht es, den Agent in die Benutzeroberfläche eines Host-Systems einzubetten:
+    Ja. Der **Copilot-Modus** von FIM One bedeutet, dass der Agent in die Benutzeroberfläche eines Host-Systems eingebettet wird:
 
-    - **iframe / Widget** — Ein Organisationsadministrator erstellt einen Einbettungsschlüssel (Einstellungen → Organisationen → Einbettungsschlüssel) für die gemeinsam genutzten Agents der Organisation und die Websites, auf denen sie angezeigt werden dürfen. Die Host-Seite lädt `/embed/fim-embed-v1.js`; das Backend des Hosts tauscht das Geheimnis des Schlüssels für jeden angemeldeten Benutzer gegen ein kurzlebiges Token aus (`POST /api/embed/token`). Der eingebettete Chat führt Unterhaltungen pro Geschäftsdatensatz und erhält mit jeder Nachricht die Details der aktuellen Seite. Zum Erstellen von Konten für die Benutzer des Hosts ist die Genehmigung eines Plattformadministrators erforderlich. Diese Genehmigung gilt für die Agents und erlaubten Ursprünge des Schlüssels in dem genehmigten Zustand, nicht für spätere Änderungen an der jeweiligen Konfiguration dieser Agents. Durch das Ändern der Agents oder Ursprünge des Schlüssels wird die Genehmigung zurückgezogen. Auf einer Instanz, die den Zugriff nach Tarif verkauft (`paid_only`), erstellt ein Einbettungsschlüssel keine Konten: Erstellen Sie die Konten und weisen Sie ihnen zuerst einen Tarif zu.
-    - **API** — Rufen Sie das FastAPI-Backend (`POST /api/react`, `/api/dag`, `/api/auto`, über SSE gestreamt) von Ihrer eigenen Seite oder Ihrem eigenen Widget aus auf.
+    - **iframe / Widget** — Ein Organisationsadministrator erstellt einen Embed-Schlüssel (Settings → Organizations → Embed Keys) für die gemeinsam genutzten Agenten der Organisation und die Websites, auf denen sie angezeigt werden dürfen. Die Host-Seite lädt `/embed/fim-embed-v1.js`; das Backend des Hosts tauscht das Schlüsselgeheimnis für jeden seiner angemeldeten Benutzer gegen ein kurzlebiges Token aus (`POST /api/embed/token`). Der eingebettete Chat verwaltet Unterhaltungen pro Geschäftsdatenobjekt und erhält mit jeder Nachricht die Details der aktuellen Seite. Das Erstellen von Konten für die Benutzer des Hosts erfordert die Genehmigung eines Plattformadministrators. Diese Genehmigung gilt für die Agenten und erlaubten Ursprünge des Schlüssels zum Zeitpunkt der Genehmigung, nicht für spätere Änderungen an der jeweiligen Konfiguration dieser Agenten; Änderungen an den Agenten oder Ursprüngen des Schlüssels entziehen die Genehmigung. Bei einer Instanz, die den Zugriff über einen Tarif verkauft (`paid_only`), werden durch einen Embed-Schlüssel keine Konten erstellt: Erstelle die Konten und weise ihnen zuerst einen Tarif zu.
+    - **API** — Rufe das FastAPI-Backend (`POST /api/react`, `/api/dag`, `/api/auto`, über SSE gestreamt) von deiner eigenen Seite oder deinem eigenen Widget aus auf.
 
-    Im Copilot-Modus arbeitet die KI direkt neben den Benutzern in deren vertrauter Oberfläche — sie fragt Daten ab, erstellt Berichte und orchestriert Aktionen, ohne dass Benutzer zwischen Anwendungen wechseln müssen.
+    Im Copilot-Modus arbeitet die KI direkt neben den Benutzern in ihrer vertrauten Oberfläche — sie fragt Daten ab, erstellt Berichte und orchestriert Aktionen, ohne dass die Benutzer zwischen Anwendungen wechseln müssen.
 
-    Unter [Ausführungsmodi](/concepts/execution-modes) finden Sie Informationen zu den Bereitstellungsmodi Standalone, Copilot und Hub. Einen Überblick über die Streaming-Endpunkte bietet die [API-Übersicht](/api/overview).
+    Unter [Ausführungsmodi](/concepts/execution-modes) findest du Informationen zu den Bereitstellungsmodi Standalone, Copilot und Hub. Die [API-Übersicht](/api/overview) beschreibt die Streaming-Endpunkte.
   </Accordion>
 
   <Accordion title="Wie funktioniert das Übersetzungssystem?">
-    FIM One unterstützt 6 Sprachen (Englisch, Chinesisch, Japanisch, Koreanisch, Deutsch und Französisch) mit einer vollständig automatisierten Übersetzungspipeline:
+    FIM One unterstützt 7 Sprachen (Englisch, vereinfachtes und traditionelles Chinesisch, Japanisch, Koreanisch, Deutsch und Französisch) mit einer vollständig automatisierten Übersetzungspipeline:
 
-    1. **Bearbeiten Sie ausschließlich englische Quelldateien** — UI-Strings befinden sich in `frontend/messages/en/*.json`, die Dokumentation in `docs/*.mdx` (auf der Stammebene) und in `README.md`.
-    2. **Automatische Übersetzung beim Commit** — Ein Pre-Commit-Hook erkennt Änderungen an englischen Dateien und übersetzt sie über das Fast LLM des Projekts. Übersetzungen werden inkrementell erstellt: Nur neue, geänderte oder gelöschte Inhalte werden verarbeitet.
-    3. **Übersetzte Dateien niemals manuell bearbeiten** — Dateien in `messages/zh/`, `messages/ja/`, `docs/zh/`, `docs/ja/` usw. werden automatisch generiert und überschrieben.
+    1. **Bearbeite nur die englischen Quelldateien** — UI-Texte in `frontend/messages/en/*.json`, Dokumentation in `docs/*.mdx` (Stammebene) und `README.md`.
+    2. **Automatische Übersetzung beim Commit** — Ein Pre-Commit-Hook erkennt Änderungen an englischen Dateien und übersetzt sie über das Fast LLM des Projekts. Übersetzungen erfolgen inkrementell: Nur neue, geänderte oder gelöschte Inhalte werden verarbeitet.
+    3. **Bearbeite übersetzte Dateien niemals manuell** — Dateien in `messages/zh/`, `messages/ja/`, `docs/zh/`, `docs/ja/` usw. werden vollständig automatisch generiert und überschrieben.
 
-    So richten Sie den Übersetzungs-Hook nach dem Klonen ein:
+    So richtest du den Übersetzungs-Hook nach dem Klonen ein:
     ```bash
     bash scripts/setup-hooks.sh
     ```
 
-    So erzwingen Sie eine vollständige Neuübersetzung:
+    So erzwingst du eine vollständige Neuübersetzung:
     ```bash
     uv run scripts/translate.py --all
     ```

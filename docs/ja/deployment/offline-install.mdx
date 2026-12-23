@@ -38,7 +38,7 @@ scripts/build-offline-bundle.sh --platform amd64      # or arm64, or all
 
 ## Docker Compose でインストールする
 
-対象ホスト（Docker Engine 20.10 以降、Docker Compose v2.17 以降、バンドルと同じ CPU アーキテクチャ）で実行します。
+対象ホスト（Docker Engine 20.10 以降、Docker Compose v2.17 以降、およびバンドルと同じ CPU アーキテクチャ）で実行します。
 
 ```bash
 sha256sum -c fim-one-offline-<version>-<arch>.tar.sha256
@@ -48,19 +48,21 @@ cd fim-one-offline-<version>-<arch>
 sudo ./install.sh
 ```
 
-`install.sh` は Docker と Compose のバージョンを確認し、`SHA256SUMS` を検証し（バンドル内の他のものを読み取る前に実行）、アーキテクチャを確認して、`fim-offline/…` 名義のすべてのイメージを読み込み、`docker compose up -d --no-build` でサービスを起動します。何も pull またはダウンロードされず、ホスト上の既存のイメージタグも変更されません。オプション：`--no-start`（読み込みと準備のみ）、`--skip-load`（イメージは読み込み済み）。
+`install.sh` は Docker と Compose のバージョンを確認し、バンドル内の他の情報を読み取る前に `SHA256SUMS` を検証し、アーキテクチャを確認して、`fim-offline/…` という名前のすべてのイメージを読み込み、`docker compose up -d --no-build` でサービスを起動します。何も pull またはダウンロードされず、ホスト上の既存のイメージタグも変更されません。オプション: `--no-start`（読み込みと準備のみ）、`--skip-load`（イメージはすでに読み込み済み）。
 
 初回のインストールでは、`example.env` を `.env` にコピーし、次の内容を追加します。
 
-- 新しいランダムな `JWT_SECRET_KEY`、`CREDENTIAL_ENCRYPTION_KEY`、`POSTGRES_PASSWORD`。`.env` をバックアップしてください。保存された認証情報は、この `CREDENTIAL_ENCRYPTION_KEY` でのみ復号できます。
-- `COMPOSE_PROJECT_NAME=fim-one`（データベースボリュームは、ディレクトリ名に関係なく `fim-one_postgres_data`）および `COMPOSE_FILE=docker-compose.yml:docker-compose.offline.yml`。これにより、このディレクトリで実行する通常の `docker compose …` コマンドが両方のファイルを使用します。
-- `LITELLM_LOCAL_MODEL_COST_MAP=True` および `WEB_FETCH_PROVIDER=httpx`（下の表を参照）。
+- 新しいランダムな `JWT_SECRET_KEY`、`CREDENTIAL_ENCRYPTION_KEY`、`POSTGRES_PASSWORD`、`FIM_SETUP_TOKEN`。`.env` をバックアップしてください。保存された認証情報は、この `CREDENTIAL_ENCRYPTION_KEY` でのみ復号できます。
+- `COMPOSE_PROJECT_NAME=fim-one`（データベースボリュームは、ディレクトリ名にかかわらず `fim-one_postgres_data`）と `COMPOSE_FILE=docker-compose.yml:docker-compose.offline.yml`。これにより、このディレクトリで通常の `docker compose …` コマンドを実行すると、両方のファイルが使用されます。
+- `LITELLM_LOCAL_MODEL_COST_MAP=True` と `WEB_FETCH_PROVIDER=httpx`（下の表を参照）。
 
-既存の `.env` が変更されることはありません。その後、`.env` の `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`、`EMBEDDING_*` 設定を内部のモデルエンドポイントに設定し、`docker compose up -d --no-build` を実行します。ポータルはポート 3000 で待ち受けます。最初に登録されたアカウントが管理者になります。
+既存の `.env` が変更されることはありません。次に、`.env` で `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`、`EMBEDDING_*` 設定を内部のモデルエンドポイントに設定し、`docker compose up -d --no-build` を実行します。ポータルはポート 3000 で待ち受けます。ポータルを開いて管理者を作成します。ページではセットアップトークンとして、`.env` の `FIM_SETUP_TOKEN` が求められます。
 
-バンドルのディレクトリがインストールディレクトリです。`./data`、`./uploads`、`.env` は `install.sh` と同じ場所に作成されます。オフラインホストでは `./deploy.sh` を使用しないでください。イメージを再ビルドするため、ネットワーク接続が必要になります。
+`http://localhost:3000` 以外のアドレス（例: `http://10.0.0.5:3000`）でポータルを開くには、まず `.env` で `CORS_ORIGINS=http://10.0.0.5:3000` を設定します。ポート 3000 で開いたポータルはチャットをポート 8000 に送信し、API は認識していないオリジンからのリクエストを拒否するためです。ポート 80 と 443 のリバースプロキシの背後に配置する場合、これは必要ありません。
 
-**ポート。** これはデフォルトの `docker-compose.yml` の構成です。ポート 3000（ポータル）と 8000（API）は、ホストのすべてのネットワークインターフェースで公開されます。本番環境では、[Production Compose File](/deployment/production-compose) の説明に従い、前段に HTTPS 対応のリバースプロキシを配置して、これらのポートの公開を停止してください。ポート 3000 に直接送信されたリクエストでは、`X-Forwarded-For` ヘッダーを使用して独自のクライアントアドレスを設定できます（ポータルはこのヘッダーを検証せずに API へ渡します）。そのため、このようなリクエストでは IP ルール、サインイン履歴、アドレスごとのサインイン制限は機能しません。本番構成のリバースプロキシの背後では、これらは機能します。
+バンドルのディレクトリがインストールディレクトリになります。`./data`、`./uploads`、`.env` は `install.sh` の隣に作成されます。オフラインホストでは `./deploy.sh` を使用しないでください。イメージが再ビルドされるため、ネットワークが必要になります。
+
+**ポート。** これはデフォルトの `docker-compose.yml` の構成です。ポート 3000（ポータル）と 8000（API）は、ホストのすべてのネットワークインターフェイスで公開されます。本番環境では、[Production Compose File](/deployment/production-compose) の説明に従い、HTTPS を使用するリバースプロキシを前段に配置して、これらのポートの公開を停止してください。ポート 3000 に直接送信されたリクエストでは、`X-Forwarded-For` ヘッダーを使って独自のクライアントアドレスを設定できます（ポータルはこのヘッダーを検証せずに API へ渡します）。そのため、このようなリクエストでは IP ルール、サインイン履歴、アドレスごとのサインイン制限は機能しません。本番構成のリバースプロキシの背後では機能します。
 
 ### アップグレード
 
@@ -75,19 +77,20 @@ sudo ./install.sh
 
 ## Kubernetes へのインストール
 
-内部レジストリにアクセスできるマシンにイメージを読み込み、プッシュします。
+内部レジストリにアクセスできるマシンでイメージを読み込み、プッシュします。
 
 ```bash
 ./install.sh push registry.example.local/fim
 ```
 
-`push` はチェックサムを検証し、イメージを読み込んで、チャートが実行する次の 3 つのイメージをプッシュします：`registry.example.local/fim/fim-one:<version>`、`…/postgres:16-alpine`、`…/redis:7-alpine`。次に、キーとパスワードを作成します（チャートはこれらを生成しません）。その後、インストールします。
+`push` はチェックサムを検証し、イメージを読み込んで、チャートが実行する次の 3 つのイメージを `registry.example.local/fim/fim-one:<version>`、`…/postgres:16-alpine`、`…/redis:7-alpine` としてプッシュします。次に、キーとパスワードを作成して（チャートはこれらを生成しません）、インストールします。
 
 ```bash
 kubectl create namespace fim-one
 kubectl -n fim-one create secret generic fim-one-keys \
   --from-literal=JWT_SECRET_KEY=$(openssl rand -hex 32) \
-  --from-literal=CREDENTIAL_ENCRYPTION_KEY=$(openssl rand -hex 32)
+  --from-literal=CREDENTIAL_ENCRYPTION_KEY=$(openssl rand -hex 32) \
+  --from-literal=FIM_SETUP_TOKEN=$(openssl rand -hex 16)
 kubectl -n fim-one create secret generic fim-one-db --from-literal=POSTGRES_PASSWORD=$(openssl rand -hex 24)
 kubectl -n fim-one create secret generic fim-one-redis --from-literal=REDIS_PASSWORD=$(openssl rand -hex 24)
 helm install fim-one ./helm/fim-one -n fim-one \
@@ -96,9 +99,9 @@ helm install fim-one ./helm/fim-one -n fim-one \
   --set postgresql.auth.existingSecret=fim-one-db --set redis.auth.existingSecret=fim-one-redis
 ```
 
-チャートは他のチャートに依存しないため、ネットワークにアクセスできない環境でもバンドルからインストールできます。バンドルされた PostgreSQL と Redis とともに、アプリケーション Pod を正確に 1 つ実行します（複数はサポートされていません）。アップグレード時には新しい Pod の起動前に古い Pod が停止するため、新しい Pod の準備が完了するまで FIM One は利用できません。キー、Ingress 経由のクライアントアドレス、アップグレード、外部データベース、コード実行、Pod が 1 つである理由については、チャートの [README](https://github.com/fim-ai/fim-one/blob/master/deploy/helm/fim-one/README.md) を参照してください。
+最初の管理者を作成するときに `FIM_SETUP_TOKEN` の入力を求められます。チャートは他のチャートに依存しないため、ネットワークにアクセスできない環境でもバンドルからインストールできます。バンドルされた PostgreSQL と Redis とともに、アプリケーション Pod を正確に 1 つ実行します（複数はサポートされません）。アップグレード時には新しい Pod の起動前に古い Pod が停止するため、新しい Pod の準備が完了するまで FIM One は利用できません。キー、Ingress の背後にあるクライアントアドレス、アップグレード、外部データベース、コード実行、Pod が 1 つである理由については、チャートの [README](https://github.com/fim-ai/fim-one/blob/master/deploy/helm/fim-one/README.md) を参照してください。
 
-クラスターでは、コード実行（`python_exec`、`node_exec`、`shell_exec`）はデフォルトで無効になっています。サンドボックスには Docker デーモンが必要ですが、チャートはノードの Docker ソケットをマウントしません。エージェントがこれらを実行しようとしないように、**管理者 → ツール** で 3 つのツールを無効にしてください。
+クラスターでは、コード実行（`python_exec`、`node_exec`、`shell_exec`）はデフォルトで無効になっています。サンドボックスには Docker デーモンが必要ですが、チャートはノードの Docker ソケットをマウントしないためです。エージェントがこれらを試行しないように、**管理者 → ツール** で 3 つのツールをオフにしてください。
 
 ## 実行時のネットワークアクセス
 

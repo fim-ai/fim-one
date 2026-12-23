@@ -96,23 +96,23 @@ FIM One n'est délibérément pas une iPaaS, et cette distinction n'est pas cosm
 ## 4. Principes d’architecture
 
 <CardGroup cols={2}>
-  <Card title="Agnostique vis-à-vis du fournisseur" icon="shuffle">
-    Tout LLM compatible avec OpenAI — OpenAI, Anthropic, DeepSeek, Qwen, Ollama en local, modèles certifiés Xinchuang. Le choix du modèle est une variable de déploiement, et non un engagement architectural.
+  <Card title="Indépendant du fournisseur" icon="shuffle">
+    Tout LLM compatible avec OpenAI — OpenAI, Anthropic, DeepSeek, Qwen, Ollama en local et modèles certifiés Xinchuang. Le choix du modèle est une variable de déploiement, et non un engagement architectural.
   </Card>
   <Card title="Priorité aux protocoles" icon="network-wired">
-    Chaque connecteur publie un schéma typé. L’agent voit les actions, les paramètres et les types de retour — jamais du HTTP brut. OpenAPI, MCP et les connexions directes aux bases de données sont pris en charge nativement.
+    Chaque connecteur publie un schéma typé. L’agent voit les actions, les paramètres et les types de retour, jamais du HTTP brut. OpenAPI, MCP et les connexions directes aux bases de données sont pris en charge nativement.
   </Card>
   <Card title="Trois moteurs d’exécution" icon="sitemap">
-    **ReAct** pour les tâches exploratoires, **DAG** pour les pipelines structurés, **Workflow** (éditeur visuel, 9 types de nœuds, module facultatif) pour les pipelines déterministes conçus par des humains. Un seul cœur d’agent choisit le moteur pour chaque tâche.
+    **ReAct** pour les tâches exploratoires, **DAG** pour les pipelines structurés, **flux de travail** (éditeur visuel, 15 types de nœuds, module facultatif) pour les pipelines déterministes conçus par des humains. Un seul cœur d’agent sélectionne le moteur pour chaque tâche.
   </Card>
-  <Card title="Chargement des outils basé sur le schéma" icon="bolt">
-    Les schémas des outils sont préchargés à raison d’environ 30 tokens chacun ; l’agent les développe à la demande. La surcharge du prompt par session diminue d’environ 80 %, et la plateforme peut gérer **plus de 10 000 API** sans saturer la fenêtre de contexte.
+  <Card title="Chargement des outils basé sur les schémas" icon="bolt">
+    Les schémas des outils sont préchargés avec environ 30 tokens chacun ; l’agent les développe à la demande. La surcharge de prompt par session diminue d’environ 80 %, et la plateforme peut gérer **10 000+ API** sans dépasser la fenêtre de contexte.
   </Card>
   <Card title="Gouverné par des hooks" icon="shield-halved">
-    Chaque appel d’outil passe par une chaîne de hooks configurable : audit, politiques et approbation humaine dans la boucle. Les hooks s’exécutent en dehors de la boucle du LLM — de manière déterministe et auditable.
+    Chaque appel d’outil passe par une chaîne de hooks configurable : audit, règles et approbation avec intervention humaine. Les hooks s’exécutent en dehors de la boucle du LLM, de manière déterministe et auditable.
   </Card>
   <Card title="Conscient de la mémoire" icon="brain">
-    La conversation à court terme, la base de connaissances à long terme et la mémoire intersessions sont des primitives de première classe, et non des extensions ajoutées après coup.
+    La conversation à court terme, la base de connaissances à long terme et la mémoire intersessions sont des primitives de premier ordre, et non des extensions ajoutées après coup.
   </Card>
 </CardGroup>
 
@@ -155,21 +155,21 @@ flowchart LR
 
 ## 6. Modèle d’alignement des connecteurs
 
-Un connecteur est une surface d’action typée, reposant sur une stratégie d’authentification. FIM One définit trois niveaux d’authentification qui couvrent la grande majorité des systèmes d’entreprise.
+Un connecteur est une surface d’actions typée, adossée à une stratégie d’authentification. FIM One définit trois niveaux d’authentification qui couvrent la grande majorité des systèmes d’entreprise.
 
 <AccordionGroup>
-  <Accordion title="Tier 1 — Database Connectors">
-    Connexion directe à une base de données relationnelle. L’agent écrit des requêtes SQL à partir du schéma introspecté ; un connecteur est en lecture seule par défaut, reste privé pour son propriétaire, et les colonnes marquées comme contenant des données personnelles sont renvoyées masquées. Prise en charge native des **bases de données conformes à Xinchuang — Dameng (DM8), KingbaseES, HighGo** — ainsi que de PostgreSQL et MySQL. Les clients du secteur public, les entreprises d’État et les clients soumis à la réglementation peuvent satisfaire aux exigences de conformité dès le premier jour des achats.
+  <Accordion title="Niveau 1 — Connecteurs de bases de données">
+    Connexion directe à une base de données relationnelle. L’agent écrit des requêtes SQL à partir du schéma introspecté ; un connecteur est en lecture seule par défaut, reste privé pour son propriétaire et les colonnes marquées comme contenant des données personnelles sont renvoyées masquées. Prise en charge native des **bases de données conformes à Xinchuang — Dameng (DM8), KingbaseES, HighGo** — ainsi que de PostgreSQL et MySQL. Les clients centraux, les entreprises d’État et les organisations réglementées peuvent satisfaire aux exigences de conformité dès le premier jour des achats.
   </Accordion>
-  <Accordion title="Tier 2 — OpenAPI Connectors (User-Key)">
-    Toute API REST disposant d’une spécification OpenAPI. L’agent lit la spécification, sélectionne le endpoint, puis l’appelle avec la clé de l’utilisateur connecté. Cela couvre les SaaS modernes (Slack, Linear, GitHub) ainsi que les API internes correctement documentées.
+  <Accordion title="Niveau 2 — Connecteurs OpenAPI (clé utilisateur)">
+    Toute API REST disposant d’une spécification OpenAPI. L’agent lit la spécification, sélectionne le point de terminaison et l’appelle avec la clé de l’utilisateur connecté. Cette catégorie couvre les SaaS modernes (Slack, Linear, GitHub) ainsi que les API internes bien documentées.
   </Accordion>
-  <Accordion title="Tier 3 — Login-Ticket / Legacy Connectors (planned)">
-    Pour les systèmes — particulièrement courants sur le marché chinois — qui s’authentifient via un service de ticket de connexion plutôt que par OAuth2. Le connecteur gérera le cycle de vie du ticket (acquisition, actualisation, invalidation) et présentera une surface typée standard en amont. Pas encore disponible : aujourd’hui, les connecteurs API s’authentifient avec un bearer token, une clé API ou une authentification basique.
+  <Accordion title="Niveau 3 — Connecteurs de ticket de connexion / legacy (prévu)">
+    Pour les systèmes — particulièrement courants sur le marché chinois — qui s’authentifient via un service de tickets de connexion plutôt que par OAuth2. Le connecteur gérera le cycle de vie du ticket (acquisition, actualisation, invalidation) et présentera une surface typée standard en amont. Pas encore disponible : aujourd’hui, les connecteurs d’API s’authentifient avec un token bearer, une clé API, une authentification basique ou OAuth 2.0.
   </Accordion>
 </AccordionGroup>
 
-Chaque connecteur déclare également une **dualité canal/intégration** : un même système sous-jacent peut apparaître à la fois comme un *canal* (récepteur de notifications, interface d’approbation) et comme une *intégration* (source de données, cible d’action). Feishu est à la fois un canal de notification et une source de données de discussions de groupe ; DingTalk et WeCom suivent le même modèle.
+Chaque connecteur déclare également une **dualité canal/intégration** : un même système sous-jacent peut apparaître à la fois comme un *canal* (récepteur de notifications, surface d’approbation) et comme une *intégration* (source de données, cible d’actions). Feishu est à la fois un canal de notifications et une source de données de discussions de groupe ; DingTalk et WeCom suivent le même modèle.
 
 ## 7. IA d’entreprise fiable — trois piliers
 
@@ -200,14 +200,14 @@ FIM One est distribué avec un code source public sous la licence FIM One Source
     Gratuit pour toujours. Auto-hébergé. Pour les développeurs et les équipes d’évaluation.
   </Card>
   <Card title="Cloud" icon="cloud">
-    Hébergé par FIM.AI sur cloud.one.fim.ai. Abonnement par utilisateur et par connecteur. L’entité singapourienne gère les contrats internationaux.
+    Hébergé par FIM.AI sur cloud.one.fim.ai. Abonnement par utilisateur et par connecteur. L’entité de Singapour gère les contrats internationaux.
   </Card>
   <Card title="Enterprise" icon="briefcase">
-    Déploiement privé, tarification personnalisée, outils de conformité et support technique dédié. Pour les grandes entreprises et les clients gouvernementaux ou les entreprises publiques.
+    Déploiement privé, tarification personnalisée, outils de conformité et support technique dédié. Pour les grandes entreprises et les clients gouvernementaux ou appartenant à l’État.
   </Card>
 </CardGroup>
 
-Le backend compte environ 106 000 lignes de Python réparties sur plus de 440 modules, avec plus de 230 fichiers de test et une prise en charge intégrée de 6 langues d’interface utilisateur. Le code source est disponible publiquement sous FIM-SAL — les entreprises peuvent auditer elles-mêmes la sécurité. Le coût d’exécution dominant provient des tokens LLM, et non de l’infrastructure ; l’indépendance vis-à-vis des fournisseurs vous permet de bénéficier de la baisse des prix à mesure que les modèles de pointe deviennent moins chers, sans migration.
+Le back-end compte environ 175 000 lignes de Python réparties sur près de 500 modules, avec plus de 480 fichiers de test et une prise en charge intégrée de 7 langues d’interface. Le code source est disponible publiquement sous FIM-SAL : les entreprises peuvent auditer elles-mêmes la sécurité. Le principal coût d’exécution provient des tokens LLM, et non de l’infrastructure ; l’indépendance vis-à-vis des fournisseurs signifie que vous bénéficiez de la baisse des prix à mesure que les modèles de pointe progressent, sans migration.
 
 ## 9. Parcours de déploiement
 

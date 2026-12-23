@@ -60,17 +60,17 @@ Chaque couche possède une responsabilité distincte :
 | **Adaptateurs d’intégration** | Communication avec un type de système | Un nouveau protocole ou pilote de base de données est ajouté |
 | **Système existant** | Données et logique métier | Jamais (c’est tout l’intérêt) |
 
-## Trois types d’intégrations
+## Trois types d’intégration
 
-Dans le portail, ces intégrations se trouvent sous **Intégrations**, avec un onglet pour chacune :
+Dans le portail, ces éléments se trouvent sous **Intégrations**, avec un onglet pour chacun :
 
-| Type | Description | S’exécute comme |
+| Type | Description | S’exécute sous |
 |---|---|---|
-| **Connecteur API** | Une URL de base, une méthode d’authentification (aucune, bearer, clé API ou basic) et une liste d’actions (méthode, chemin et schéma des paramètres). Créé manuellement, par importation d’une spécification OpenAPI ou avec le générateur IA | `ConnectorToolAdapter`, un client HTTP exécuté dans le processus qui injecte les identifiants de l’appelant |
+| **Connecteur API** | Une URL de base, une méthode d’authentification (aucune, bearer, clé API, basic, OAuth 2.0) et une liste d’actions (méthode, chemin, schéma des paramètres). Créé manuellement, par importation d’une spécification OpenAPI ou avec le générateur IA | `ConnectorToolAdapter`, un client HTTP intégré au processus qui injecte les identifiants de l’appelant |
 | **Connecteur de base de données** | Une connexion à PostgreSQL, MySQL, DM, KingbaseES ou HighGo, avec un schéma introspecté et annotable | `DatabaseToolAdapter` utilisant le pilote correspondant ; SQL est validé et en lecture seule par défaut |
-| **Serveur MCP** | Tout serveur utilisant le Model Context Protocol, via stdio ou HTTP | Un processus distinct (stdio) ou un point de terminaison distant, adapté au même protocole `Tool` |
+| **Serveur MCP** | Tout serveur parlant le Model Context Protocol, via stdio ou HTTP | Un processus distinct (stdio) ou un point de terminaison distant, adapté au même protocole `Tool` |
 
-Les connecteurs API et de base de données sont des enregistrements dans la base de données. Un connecteur créé ou modifié dans le portail est pris en compte lors de la prochaine requête de chat ; aucun redéploiement ni redémarrage n’est nécessaire. MCP est la solution pour les serveurs d’outils tiers et les adaptateurs qui ont besoin de leur propre processus.
+Les connecteurs API et de base de données sont des enregistrements dans la base de données. Un connecteur créé ou modifié dans le portail est pris en compte lors de la prochaine requête de chat ; aucun redéploiement ni redémarrage n’est nécessaire. MCP est la solution destinée aux serveurs d’outils tiers et aux adaptateurs qui nécessitent leur propre processus.
 
 ### Ce que la couche de gouvernance ajoute
 

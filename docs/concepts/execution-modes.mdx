@@ -81,7 +81,7 @@ Each connector is an independent bridge. Adding or removing one doesn't affect t
 |----------|-------------|-------------|
 | **Portal (Web UI)** | Built-in Next.js interface | Standalone, Hub |
 | **API (headless)** | HTTP/SSE endpoints (`POST /api/react`, `/api/dag`, `/api/auto`) | Hub (programmatic access), Copilot |
-| **iframe / Embed** | Injected into host system pages (planned, not shipped) | Copilot |
+| **Embed script** | Injected into host system pages | Copilot |
 
 Delivery and mode are related but not locked: you can access a Hub via API, or use a standalone agent through the Portal. But the typical pattern is Portal for Hub and the API for Copilot.
 

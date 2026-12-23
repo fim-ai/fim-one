@@ -52,11 +52,13 @@ sudo ./install.sh
 
 On the first install it copies `example.env` to `.env` and appends:
 
-- new random `JWT_SECRET_KEY`, `CREDENTIAL_ENCRYPTION_KEY` and `POSTGRES_PASSWORD`. Back `.env` up: stored credentials can only be decrypted with this `CREDENTIAL_ENCRYPTION_KEY`;
+- new random `JWT_SECRET_KEY`, `CREDENTIAL_ENCRYPTION_KEY`, `POSTGRES_PASSWORD` and `FIM_SETUP_TOKEN`. Back `.env` up: stored credentials can only be decrypted with this `CREDENTIAL_ENCRYPTION_KEY`;
 - `COMPOSE_PROJECT_NAME=fim-one` (the database volume is `fim-one_postgres_data`, whatever the directory is called) and `COMPOSE_FILE=docker-compose.yml:docker-compose.offline.yml`, so plain `docker compose …` commands in this directory use both files;
 - `LITELLM_LOCAL_MODEL_COST_MAP=True` and `WEB_FETCH_PROVIDER=httpx` (see the table below).
 
-An existing `.env` is never changed. Then set `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` and the `EMBEDDING_*` settings to your internal model endpoints in `.env` and run `docker compose up -d --no-build`. The portal listens on port 3000; the first account registered becomes the administrator.
+An existing `.env` is never changed. Then set `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` and the `EMBEDDING_*` settings to your internal model endpoints in `.env` and run `docker compose up -d --no-build`. The portal listens on port 3000. Open it and create the administrator; the page asks for the setup token, `FIM_SETUP_TOKEN` in `.env`.
+
+To open the portal at another address than `http://localhost:3000`, for example `http://10.0.0.5:3000`, set `CORS_ORIGINS=http://10.0.0.5:3000` in `.env` first: opened on port 3000 the portal sends chat to port 8000, and the API refuses origins it does not know. Behind a reverse proxy on ports 80 and 443 this is not needed.
 
 The bundle directory is the installation directory: `./data`, `./uploads` and `.env` are created next to `install.sh`. Do not use `./deploy.sh` on an offline host: it rebuilds the images, which needs the network.
 
@@ -87,7 +89,8 @@ Load the images on a machine that can reach your internal registry and push them
 kubectl create namespace fim-one
 kubectl -n fim-one create secret generic fim-one-keys \
   --from-literal=JWT_SECRET_KEY=$(openssl rand -hex 32) \
-  --from-literal=CREDENTIAL_ENCRYPTION_KEY=$(openssl rand -hex 32)
+  --from-literal=CREDENTIAL_ENCRYPTION_KEY=$(openssl rand -hex 32) \
+  --from-literal=FIM_SETUP_TOKEN=$(openssl rand -hex 16)
 kubectl -n fim-one create secret generic fim-one-db --from-literal=POSTGRES_PASSWORD=$(openssl rand -hex 24)
 kubectl -n fim-one create secret generic fim-one-redis --from-literal=REDIS_PASSWORD=$(openssl rand -hex 24)
 helm install fim-one ./helm/fim-one -n fim-one \
@@ -96,7 +99,7 @@ helm install fim-one ./helm/fim-one -n fim-one \
   --set postgresql.auth.existingSecret=fim-one-db --set redis.auth.existingSecret=fim-one-redis
 ```
 
-The chart has no dependencies on other charts, so it installs from the bundle without network access. It runs exactly one application pod (more are not supported) with a bundled PostgreSQL and Redis; an upgrade stops the old pod before the new one starts, so FIM One is unavailable until the new pod is ready. Keys, client addresses behind an Ingress, upgrades, external databases, code execution and why there is one pod are described in the chart's [README](https://github.com/fim-ai/fim-one/blob/master/deploy/helm/fim-one/README.md).
+`FIM_SETUP_TOKEN` is asked for when the first administrator is created. The chart has no dependencies on other charts, so it installs from the bundle without network access. It runs exactly one application pod (more are not supported) with a bundled PostgreSQL and Redis; an upgrade stops the old pod before the new one starts, so FIM One is unavailable until the new pod is ready. Keys, client addresses behind an Ingress, upgrades, external databases, code execution and why there is one pod are described in the chart's [README](https://github.com/fim-ai/fim-one/blob/master/deploy/helm/fim-one/README.md).
 
 In the cluster, code execution (`python_exec`, `node_exec`, `shell_exec`) is off by default: its sandbox needs a Docker daemon, and the chart does not mount the node's Docker socket. Switch the three tools off under **Admin → Tools** so agents do not try them.
 

@@ -62,15 +62,15 @@ flowchart TB
 
 ## 三种集成类型
 
-在门户中，这些集成位于**集成**下，每种类型各有一个标签页：
+在门户中，这些内容位于**集成**下，每种类型各有一个选项卡：
 
 | 类型 | 说明 | 运行方式 |
 |---|---|---|
-| **API 连接器** | 包含基础 URL、身份验证方式（无、bearer、API key、basic）以及操作列表（方法、路径、参数架构）。可以手动创建、导入 OpenAPI 规范创建，或使用 AI 构建器创建 | `ConnectorToolAdapter`，一种进程内 HTTP 客户端，会注入调用方的凭据 |
+| **API连接器** | 包含基础URL、认证方式（无、Bearer、API密钥、Basic、OAuth 2.0）以及操作列表（方法、路径、参数架构）。可以手动创建、导入OpenAPI规范，或使用AI构建器创建 | `ConnectorToolAdapter`，一种进程内HTTP客户端，会注入调用方的凭据 |
 | **数据库连接器** | 连接到 PostgreSQL、MySQL、DM、KingbaseES 或 HighGo，并包含经过内省且可添加注释的架构 | 基于匹配驱动程序的 `DatabaseToolAdapter`；SQL 默认经过验证且为只读 |
-| **MCP 服务器** | 任何通过 stdio 或 HTTP 说话的 Model Context Protocol 服务器 | 一个独立进程（stdio）或远程端点，并适配为相同的 `Tool` 协议 |
+| **MCP服务器** | 任何通过 stdio 或 HTTP 使用 Model Context Protocol 的服务器 | 独立进程（stdio）或远程端点，并适配为相同的 `Tool` 协议 |
 
-API 和数据库连接器都是数据库中的记录。在门户中创建或编辑的连接器会在下一次聊天请求时被读取；无需重新部署或重启。MCP 是第三方工具服务器以及需要使用独立进程的适配器所采用的途径。
+API和数据库连接器是数据库中的记录。在门户中创建或编辑的连接器会在下一次聊天请求时被获取；无需重新部署或重启。MCP适用于第三方工具服务器，以及需要使用独立进程的适配器。
 
 ### 治理层新增的功能
 

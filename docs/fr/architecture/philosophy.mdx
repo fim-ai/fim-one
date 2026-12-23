@@ -28,17 +28,17 @@ C’est la phrase dont découle tout le reste de FIM One. Une fois que le modèl
 
 ## Pourquoi ne pas reproduire l’éditeur de workflows de Dify
 
-Une question naturelle se pose : si le DAG couvre le cas flexible, ne devrions-nous pas également créer un éditeur de workflows statique pour le cas déterministe ?
+Une question naturelle se pose : si le DAG couvre le cas flexible, ne devrions-nous pas également créer un éditeur de workflows statiques pour le cas déterministe ?
 
-Pas comme fonctionnalité principale. FIM One propose bien un éditeur visuel de workflows (9 types de nœuds, déclencheurs cron et API), mais sous la forme d’un module optionnel désactivé par défaut. Voici pourquoi nous le maintenons au second plan :
+Pas comme élément central. FIM One propose bien un éditeur de workflows visuel (15 types de nœuds, déclencheurs cron et API), mais sous la forme d’un module optionnel désactivé par défaut. Voici pourquoi nous le gardons au second plan :
 
-1. **Les workflows existent déjà ailleurs.** Les processus fixes des clients gouvernementaux et des entreprises résident dans leurs systèmes OA, ERP et legacy. Ils ne veulent pas reconstruire ces flux dans une plateforme supplémentaire : ils veulent une IA capable de se connecter aux systèmes où ces flux s’exécutent déjà. La Connector Platform (v0.6) répond directement à ce besoin.
+1. **Les workflows existent déjà ailleurs.** Les processus fixes des clients gouvernementaux et des entreprises résident dans leurs systèmes OA, ERP et legacy. Ils ne veulent pas recréer ces flux dans une plateforme supplémentaire : ils veulent une IA capable de se connecter aux systèmes où ces flux s’exécutent déjà. La Connector Platform (v0.6) répond directement à ce besoin.
 
-2. **Les fonctionnalités existantes peuvent être combinées pour former des pipelines fixes.** Les Scheduled Jobs (v1.0) déclenchent un agent DAG avec un prompt fixe ; le DAG planifie dynamiquement les étapes ; les Connectors (v0.6) se connectent aux systèmes cibles. L’ensemble est équivalent à un pipeline statique, mais plus flexible, car le LLM peut adapter son plan en fonction des données rencontrées. Il n’est donc pas nécessaire de disposer d’un DSL de pipeline distinct.
+2. **Les fonctionnalités existantes peuvent être combinées pour créer des pipelines fixes.** Les Scheduled Jobs (v1.0) déclenchent un agent DAG avec un prompt fixe ; le DAG planifie dynamiquement les étapes ; les Connectors (v0.6) se connectent aux systèmes cibles. L’ensemble est équivalent à un pipeline statique, mais plus flexible, car le LLM peut ajuster son plan en fonction des données qu’il rencontre. Aucun DSL de pipeline distinct n’est nécessaire.
 
-3. **Un investissement disproportionné.** Un éditeur visuel de workflows prêt pour la production (canvas, types de nœuds, transmission de variables, débogage et relecture) représente plusieurs mois d’efforts dédiés. Le résultat serait une copie peu différenciée de ce que la communauté de Dify, forte de 120 k étoiles, maintient déjà. Cet effort est mieux investi dans l’architecture des Connectors, une capacité qu’aucun concurrent ne propose.
+3. **Un investissement disproportionné.** Un éditeur de workflows visuel de qualité production (canvas, types de nœuds, transmission de variables, débogage et rejeu) nécessite plusieurs mois d’efforts dédiés. Le résultat serait une copie moins aboutie de ce que la communauté de Dify, qui compte déjà 120 k étoiles, maintient. Cet effort serait mieux consacré à l’architecture des Connectors — une capacité qu’aucun concurrent ne propose.
 
-Le pari stratégique : **ne pas chercher à rivaliser sur la visualisation des workflows, mais sur notre capacité à être la plateforme d’agents où les systèmes rencontrent l’IA**. Laissons Dify s’approprier « construire visuellement des workflows d’IA ». FIM One s’approprie « la plateforme d’agents tout-en-un pour les entreprises Global × China ».
+Le pari stratégique : **ne rivalisez pas sur la visualisation des workflows ; rivalisez en étant la plateforme d’agents où les systèmes rencontrent l’IA**. Laissons Dify s’approprier « créer visuellement des workflows d’IA ». FIM One s’approprie « la plateforme d’agents tout-en-un pour les entreprises Global × Chine ».
 
 ## Positionnement de FIM One
 

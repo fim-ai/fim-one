@@ -48,19 +48,21 @@ cd fim-one-offline-<version>-<arch>
 sudo ./install.sh
 ```
 
-`install.sh`는 Docker 및 Compose 버전을 확인하고, 번들의 다른 내용을 읽기 전에 `SHA256SUMS`를 검증하며, 아키텍처를 확인하고, `fim-offline/…` 이름으로 지정된 모든 이미지를 로드한 다음 `docker compose up -d --no-build`로 서비스를 시작합니다. 어떤 항목도 가져오거나 다운로드하지 않으며, 호스트에 있는 기존 이미지 태그도 변경하지 않습니다. 옵션: `--no-start`(로드 및 준비만 수행), `--skip-load`(이미 로드된 이미지 사용).
+`install.sh`는 Docker 및 Compose 버전을 확인하고, 번들의 다른 내용을 읽기 전에 `SHA256SUMS`를 검증하며, 아키텍처를 확인하고, `fim-offline/…` 이름으로 모든 이미지를 로드한 다음 `docker compose up -d --no-build`로 서비스를 시작합니다. 어떤 항목도 가져오거나 다운로드하지 않으며, 호스트에 있는 기존 이미지 태그도 변경하지 않습니다. 옵션: `--no-start`(로드하고 준비만 수행), `--skip-load`(이미 로드된 이미지 사용).
 
-처음 설치할 때는 `example.env`를 `.env`로 복사하고 다음 항목을 추가합니다.
+처음 설치할 때는 `example.env`를 `.env`에 복사하고 다음 항목을 추가합니다.
 
-- 새로 생성된 무작위 `JWT_SECRET_KEY`, `CREDENTIAL_ENCRYPTION_KEY` 및 `POSTGRES_PASSWORD`. `.env`를 백업하세요. 저장된 자격 증명은 이 `CREDENTIAL_ENCRYPTION_KEY`로만 복호화할 수 있습니다.
+- 새로 생성된 무작위 `JWT_SECRET_KEY`, `CREDENTIAL_ENCRYPTION_KEY`, `POSTGRES_PASSWORD` 및 `FIM_SETUP_TOKEN`. `.env`를 백업하세요. 저장된 자격 증명은 이 `CREDENTIAL_ENCRYPTION_KEY`로만 복호화할 수 있습니다.
 - `COMPOSE_PROJECT_NAME=fim-one`(데이터베이스 볼륨은 디렉터리 이름과 관계없이 `fim-one_postgres_data`) 및 `COMPOSE_FILE=docker-compose.yml:docker-compose.offline.yml`. 따라서 이 디렉터리에서 일반 `docker compose …` 명령을 실행하면 두 파일을 모두 사용합니다.
-- `LITELLM_LOCAL_MODEL_COST_MAP=True` 및 `WEB_FETCH_PROVIDER=httpx`(아래 표 참고).
+- `LITELLM_LOCAL_MODEL_COST_MAP=True` 및 `WEB_FETCH_PROVIDER=httpx`(아래 표 참조).
 
-기존 `.env`는 절대 변경되지 않습니다. 그런 다음 `.env`에서 `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` 및 `EMBEDDING_*` 설정을 내부 모델 엔드포인트로 지정하고 `docker compose up -d --no-build`를 실행합니다. 포털은 포트 3000에서 수신 대기하며, 처음 등록된 계정이 관리자가 됩니다.
+기존 `.env`는 절대 변경되지 않습니다. 그런 다음 `.env`에서 `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` 및 `EMBEDDING_*` 설정을 내부 모델 엔드포인트로 지정하고 `docker compose up -d --no-build`를 실행합니다. 포털은 포트 3000에서 수신 대기합니다. 포털을 열고 관리자를 생성합니다. 페이지에서 설정 토큰인 `.env`의 `FIM_SETUP_TOKEN`을 입력하라는 메시지가 표시됩니다.
 
-번들 디렉터리가 설치 디렉터리입니다. `./data`, `./uploads` 및 `.env`는 `install.sh`와 같은 위치에 생성됩니다. 오프라인 호스트에서는 `./deploy.sh`를 사용하지 마세요. 이미지를 다시 빌드하므로 네트워크가 필요합니다.
+`http://localhost:3000`이 아닌 다른 주소(예: `http://10.0.0.5:3000`)에서 포털을 열려면 먼저 `.env`에서 `CORS_ORIGINS=http://10.0.0.5:3000`으로 설정합니다. 포트 3000에서 열린 포털은 채팅 요청을 포트 8000으로 보내며, API는 허용 목록에 없는 출처의 요청을 거부합니다. 포트 80 및 443에서 리버스 프록시 뒤에 배치하는 경우에는 이 설정이 필요하지 않습니다.
 
-**포트.** 기본 `docker-compose.yml`의 구성은 다음과 같습니다. 호스트의 모든 네트워크 인터페이스에서 포트 3000(포털)과 8000(API)이 공개됩니다. 프로덕션 환경에서는 [프로덕션 Compose 파일](/deployment/production-compose)에 설명된 대로 앞단에 HTTPS를 사용하는 리버스 프록시를 배치하고 포트 공개를 중지하세요. 포트 3000으로 직접 전송된 요청은 `X-Forwarded-For` 헤더를 사용해 자체 클라이언트 주소를 설정할 수 있습니다(포털은 이 헤더를 확인 없이 API로 전달합니다). 따라서 이러한 요청에는 IP 규칙, 로그인 기록 및 주소별 로그인 제한이 적용되지 않지만, 프로덕션 구성의 리버스 프록시 뒤에서는 적용됩니다.
+번들 디렉터리가 설치 디렉터리입니다. `./data`, `./uploads` 및 `.env`는 `install.sh` 옆에 생성됩니다. 오프라인 호스트에서는 `./deploy.sh`를 사용하지 마세요. 이미지를 다시 빌드하므로 네트워크가 필요합니다.
+
+**포트.** 기본 `docker-compose.yml`의 구성은 다음과 같습니다. 포트 3000(포털)과 8000(API)은 호스트의 모든 네트워크 인터페이스에 게시됩니다. 프로덕션 환경에서는 [프로덕션 Compose 파일](/deployment/production-compose)에 설명된 대로 HTTPS를 사용하는 리버스 프록시를 앞에 배치하고 포트 게시를 중지하세요. 포트 3000으로 직접 전송된 요청은 `X-Forwarded-For` 헤더를 사용해 자체 클라이언트 주소를 설정할 수 있습니다(포털은 헤더를 확인하지 않고 API로 전달합니다). 따라서 이러한 요청에는 IP 규칙, 로그인 기록 및 주소별 로그인 제한이 적용되지 않습니다. 프로덕션 구성의 리버스 프록시 뒤에서는 이러한 기능이 정상적으로 적용됩니다.
 
 ### 업그레이드
 
@@ -75,19 +77,20 @@ sudo ./install.sh
 
 ## Kubernetes에 설치
 
-내부 레지스트리에 연결할 수 있는 머신에서 이미지를 로드한 다음 푸시합니다.
+내부 레지스트리에 연결할 수 있는 머신에서 이미지를 로드하고 푸시합니다.
 
 ```bash
 ./install.sh push registry.example.local/fim
 ```
 
-`push`는 체크섬을 확인하고 이미지를 로드한 후, 차트가 실행하는 세 개의 이미지를 `registry.example.local/fim/fim-one:<version>`, `…/postgres:16-alpine`, `…/redis:7-alpine`으로 푸시합니다. 그런 다음 키와 비밀번호를 생성하고(차트에서 생성하지 않음) 설치합니다.
+`push`는 체크섬을 확인하고 이미지를 로드한 다음, 차트에서 실행하는 세 이미지를 `registry.example.local/fim/fim-one:<version>`, `…/postgres:16-alpine`, `…/redis:7-alpine`으로 푸시합니다. 그런 다음 키와 비밀번호를 생성하고(차트에서는 이를 생성하지 않음) 설치합니다.
 
 ```bash
 kubectl create namespace fim-one
 kubectl -n fim-one create secret generic fim-one-keys \
   --from-literal=JWT_SECRET_KEY=$(openssl rand -hex 32) \
-  --from-literal=CREDENTIAL_ENCRYPTION_KEY=$(openssl rand -hex 32)
+  --from-literal=CREDENTIAL_ENCRYPTION_KEY=$(openssl rand -hex 32) \
+  --from-literal=FIM_SETUP_TOKEN=$(openssl rand -hex 16)
 kubectl -n fim-one create secret generic fim-one-db --from-literal=POSTGRES_PASSWORD=$(openssl rand -hex 24)
 kubectl -n fim-one create secret generic fim-one-redis --from-literal=REDIS_PASSWORD=$(openssl rand -hex 24)
 helm install fim-one ./helm/fim-one -n fim-one \
@@ -96,9 +99,9 @@ helm install fim-one ./helm/fim-one -n fim-one \
   --set postgresql.auth.existingSecret=fim-one-db --set redis.auth.existingSecret=fim-one-redis
 ```
 
-이 차트는 다른 차트에 대한 종속성이 없으므로 네트워크에 연결하지 않고 번들에서 설치할 수 있습니다. 번들로 제공되는 PostgreSQL 및 Redis와 함께 애플리케이션 pod를 정확히 하나 실행합니다(여러 개는 지원되지 않음). 업그레이드 시 새 pod가 시작되기 전에 기존 pod가 중지되므로 새 pod가 준비될 때까지 FIM One을 사용할 수 없습니다. 키, Ingress 뒤의 클라이언트 주소, 업그레이드, 외부 데이터베이스, 코드 실행, 그리고 pod가 하나인 이유는 차트의 [README](https://github.com/fim-ai/fim-one/blob/master/deploy/helm/fim-one/README.md)에 설명되어 있습니다.
+첫 번째 관리자를 생성할 때 `FIM_SETUP_TOKEN`을 입력하라는 메시지가 표시됩니다. 이 차트는 다른 차트에 대한 종속성이 없으므로 네트워크에 연결하지 않고 번들에서 설치할 수 있습니다. 번들로 포함된 PostgreSQL 및 Redis와 함께 정확히 하나의 애플리케이션 pod를 실행합니다(여러 pod는 지원되지 않음). 업그레이드할 때는 새 pod가 시작되기 전에 이전 pod를 중지하므로 새 pod가 준비될 때까지 FIM One을 사용할 수 없습니다. 키, Ingress 뒤의 클라이언트 주소, 업그레이드, 외부 데이터베이스, 코드 실행, 그리고 pod가 하나인 이유에 대한 설명은 차트의 [README](https://github.com/fim-ai/fim-one/blob/master/deploy/helm/fim-one/README.md)를 참조하세요.
 
-클러스터에서 코드 실행(`python_exec`, `node_exec`, `shell_exec`)은 기본적으로 비활성화되어 있습니다. 샌드박스에 Docker 데몬이 필요하지만 차트에서 노드의 Docker 소켓을 마운트하지 않기 때문입니다. 에이전트가 이 도구를 시도하지 않도록 **관리자 → 도구**에서 세 도구를 모두 끄세요.
+클러스터에서 코드 실행(`python_exec`, `node_exec`, `shell_exec`)은 기본적으로 비활성화되어 있습니다. 샌드박스에 Docker 데몬이 필요하지만 차트에서는 노드의 Docker 소켓을 마운트하지 않기 때문입니다. 에이전트가 이 도구를 사용하려고 시도하지 않도록 **Admin → Tools**에서 세 도구를 끄세요.
 
 ## 런타임 네트워크 액세스
 

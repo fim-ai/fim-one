@@ -39,7 +39,7 @@ FORWARDED_ALLOW_IPS=127.0.0.1,172.16.0.0/12      # the shared network's range
 ## 新安装
 
 ```bash
-cp example.env .env        # set LLM_API_KEY and the settings above
+cp example.env .env        # set LLM_API_KEY, FIM_SETUP_TOKEN and the settings above
 DEPLOY_DRY_RUN=1 ./deploy.sh   # prints what it would remove and run; changes nothing
 ./deploy.sh
 ```

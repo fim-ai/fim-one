@@ -26,19 +26,19 @@ Das Endziel: **Modelle bestimmen das „Was“ (die Planungsintelligenz wird im 
 
 Dies ist der Satz, von dem der Rest von FIM One abhängt. Sobald das Modell das „Was“ bestimmt, verlagert sich der dauerhafte Wert auf die Steuerung des „Wie“ – und das wertvollste „Wie“ in jedem Unternehmen ist der *Zugriff* auf die Systeme, die sich weigern, miteinander zu kommunizieren. Die Integrationsschicht ist nur einen Schlussfolgerungsschritt von hier entfernt, und die Geschichte bestätigt es: Das Projekt begann als DAG-Orchestrierungsframework (`fim-agent`) und wurde innerhalb einer einzigen Woche zu einer Connector-Plattform – nicht durch eine Neuentwicklung, sondern weil diese Grundannahme dies bereits erforderlich machte.
 
-## Warum nicht den Workflow-Editor von Dify nachbilden
+## Warum wir nicht den Workflow-Editor von Dify nachbauen
 
 Eine naheliegende Frage lautet: Wenn DAG den flexiblen Anwendungsfall abdeckt, sollten wir dann nicht auch einen statischen Workflow-Editor für den deterministischen Anwendungsfall entwickeln?
 
-Nicht als Kernfunktion. FIM One verfügt bereits über einen visuellen Workflow-Editor (9 Knotentypen sowie Cron- und API-Trigger), dieser ist jedoch ein optionales Modul und standardmäßig deaktiviert. Die Gründe dafür, ihn nachrangig zu behandeln:
+Nicht als Kernkomponente. FIM One bietet zwar einen visuellen Workflow-Editor (15 Knotentypen sowie cron- und API-Trigger), dieser ist jedoch ein optionales, standardmäßig deaktiviertes Modul. Die Gründe, warum wir ihn nachrangig behandeln:
 
-1. **Die Workflows existieren bereits an anderer Stelle.** Die festen Prozesse von Behörden und Unternehmenskunden befinden sich in ihren OA-, ERP- und Legacy-Systemen. Sie wollen diese Abläufe nicht auf einer weiteren Plattform neu erstellen – sie wollen AI, die sich mit den Systemen verbinden kann, auf denen diese Abläufe bereits ausgeführt werden. Die Connector Platform (v0.6) löst genau dieses Problem.
+1. **Die Workflows existieren bereits an anderer Stelle.** Die festen Prozesse von Behörden und Unternehmenskunden befinden sich in deren OA-, ERP- und Legacy-Systemen. Sie wollen diese Abläufe nicht auf einer weiteren Plattform neu erstellen – sie wollen KI, die sich mit den Systemen verbinden kann, in denen diese Abläufe bereits ausgeführt werden. Die Connector Platform (v0.6) löst genau dieses Problem.
 
-2. **Bestehende Funktionen lassen sich zu festen Pipelines kombinieren.** Scheduled Jobs (v1.0) lösen einen DAG-Agenten mit einem festen Prompt aus; der DAG plant die Schritte dynamisch; Connectors (v0.6) verbinden sich mit den Zielsystemen. Diese Kombination entspricht einer statischen Pipeline – ist aber flexibler, weil das LLM seinen Plan auf Grundlage der Daten anpassen kann, auf die es trifft. Eine separate Pipeline-DSL ist nicht erforderlich.
+2. **Vorhandene Funktionen lassen sich zu festen Pipelines kombinieren.** Scheduled Jobs (v1.0) lösen einen DAG-Agenten mit einem festen Prompt aus; der DAG plant die Schritte dynamisch; Connectors (v0.6) stellen die Verbindung zu den Zielsystemen her. Diese Kombination entspricht einer statischen Pipeline – ist aber flexibler, weil das LLM seinen Plan anhand der vorgefundenen Daten anpassen kann. Eine separate Pipeline-DSL ist nicht erforderlich.
 
-3. **Fehlende Übereinstimmung bei den Investitionen.** Ein visueller Workflow-Editor in Produktionsqualität (Canvas, Knotentypen, Variablenübergabe, Debugging/Wiederholung) erfordert monatelange dedizierte Arbeit. Das Ergebnis wäre eine wenig originalgetreue Kopie dessen, was die Community von Dify mit 120.000 Sternen bereits pflegt. Diese Arbeit ist besser in die Connector-Architektur investiert – eine Fähigkeit, die kein Wettbewerber anbietet.
+3. **Ungleichgewicht bei den Investitionen.** Ein hochwertiger visueller Workflow-Editor für den Produktionseinsatz (Canvas, Knotentypen, Variablenübergabe, Debugging und Replay) erfordert monatelange dedizierte Arbeit. Das Ergebnis wäre eine Lösung mit geringerer Detailtreue als das, was die Community von Dify mit 120.000 Sternen bereits pflegt. Diese Arbeit ist besser in die Connector-Architektur investiert – eine Fähigkeit, die kein Wettbewerber anbietet.
 
-Die strategische Wette: **Nicht mit Workflow-Visualisierung konkurrieren, sondern mit der Agent-Plattform, auf der Systeme und AI zusammenkommen.** Dify kann „AI-Workflows visuell erstellen“ für sich beanspruchen. FIM One steht für „die All-in-One-Agent-Plattform für Unternehmen in Global × China“.
+Die strategische Entscheidung lautet: **Nicht mit Workflow-Visualisierung konkurrieren, sondern mit einer Agent-Plattform, auf der Systeme und KI zusammenkommen.** Dify kann „KI-Workflows visuell erstellen“ für sich beanspruchen. FIM One steht für „die All-in-one-Agent-Plattform für globale und chinesische Unternehmen“.
 
 ## Wo FIM One steht
 

@@ -86,6 +86,9 @@ spec:
             # so every code run is refused. local: in the pod (values.yaml).
             - name: CODE_EXEC_BACKEND
               value: {{ ternary "local" "docker" (eq .Values.codeExecution.mode "local") | quote }}
+            # The image runs code in the application only with this as well.
+            - name: ALLOW_LOCAL_CODE_EXEC
+              value: {{ ternary "true" "false" (eq .Values.codeExecution.mode "local") | quote }}
             # No container runtime, whatever a Secret says.
             - name: DOCKER_HOST
               value: ""

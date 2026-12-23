@@ -11,7 +11,7 @@ description: "几分钟内运行 FIM One——或立即试用云端版本。"
 
 ## 选项 A：Docker（推荐）
 
-无需本地安装 Python 或 Node.js——所有内容都在容器内构建。
+无需本地安装 Python 或 Node.js——所有内容都会在容器内构建。
 
 ```bash
 git clone https://github.com/fim-ai/fim-one.git
@@ -20,12 +20,13 @@ cd fim-one
 # Configure — only LLM_API_KEY is required
 cp example.env .env
 # Edit .env: set LLM_API_KEY (and optionally LLM_BASE_URL, LLM_MODEL)
+echo "FIM_SETUP_TOKEN=$(openssl rand -hex 16)" >> .env   # asked for when you create the admin account
 
 # Build and run (first time, or after pulling new code)
 docker compose up --build -d
 ```
 
-打开 http://localhost:3000——首次启动时，系统会引导你创建管理员账户。就是这么简单。
+打开 http://localhost:3000——首次启动时，系统会引导你创建管理员账户。页面会要求输入设置令牌：`grep FIM_SETUP_TOKEN .env`。
 
 初始构建完成后，后续启动只需执行：
 
@@ -35,13 +36,13 @@ docker compose down           # stop
 docker compose logs -f        # view logs
 ```
 
-数据会持久化存储在绑定挂载的 `./data` 和 `./uploads` 目录，以及名为 `postgres_data` / `redis_data` 的卷中，并且在容器重启后仍会保留。
+数据会持久化到绑定挂载的 `./data` 和 `./uploads` 目录，以及名为 `postgres_data` / `redis_data` 的卷中，并且会在容器重启后保留。
 
-**注意：** Docker 模式不支持热重载。代码变更需要重新构建镜像（`docker compose up --build -d`）。如需进行支持实时重载的活跃开发，请使用下方的**选项 B**。
+**注意：** Docker 模式不支持热重载。代码更改需要重新构建镜像（`docker compose up --build -d`）。如需在开发过程中使用实时重载，请使用下方的**选项 B**。
 
 ## 选项 B：本地开发
 
-先决条件：Python 3.11.5+、[uv](https://docs.astral.sh/uv/)、Node.js 18+、pnpm。
+前置条件：Python 3.11.5+、[uv](https://docs.astral.sh/uv/)、Node.js 18+、pnpm。
 
 ```bash
 git clone https://github.com/fim-ai/fim-one.git
@@ -49,6 +50,7 @@ cd fim-one
 
 cp example.env .env
 # Edit .env: set LLM_API_KEY
+echo "FIM_SETUP_TOKEN=$(openssl rand -hex 16)" >> .env   # asked for when you create the admin account
 
 # Install
 uv sync --all-extras
@@ -58,13 +60,13 @@ cd frontend && pnpm install && cd ..
 ./start.sh dev
 ```
 
-| 命令               | 启动内容                                                  | URL                                      |
-| ------------------ | --------------------------------------------------------- | ---------------------------------------- |
-| `./start.sh`       | Next.js + FastAPI                                        | http://localhost:3000（UI）+ :8000（API） |
-| `./start.sh dev`   | 相同内容，并启用热重载（Python `--reload` + Next.js HMR） | 相同                                     |
-| `./start.sh dev:api` | 仅 API，开发模式（`--reload`）                            | http://localhost:8000/api                |
-| `./start.sh dev:ui`  | 仅 Next.js，开发模式（HMR）                              | http://localhost:3000                    |
-| `./start.sh api`   | 仅 FastAPI（无头模式，用于集成或测试）                    | http://localhost:8000/api                |
+| 命令              | 启动内容                                                   | URL                                      |
+| ----------------- | ---------------------------------------------------------- | ---------------------------------------- |
+| `./start.sh`         | Next.js + FastAPI                                       | http://localhost:3000（UI）+ :8000（API） |
+| `./start.sh dev`     | 相同内容，并启用热重载（Python `--reload` + Next.js HMR） | 相同                                     |
+| `./start.sh dev:api` | 仅 API，开发模式（`--reload`）                         | http://localhost:8000/api                |
+| `./start.sh dev:ui`  | 仅 Next.js，开发模式（HMR）                           | http://localhost:3000                    |
+| `./start.sh api`     | 仅 FastAPI（无头模式，用于集成或测试）                 | http://localhost:8000/api                |
 
 ## 配置
 
@@ -112,18 +114,18 @@ docker compose down            # stop all services
 
 #### ARM64 主机
 
-这些镜像使用同一个 `Dockerfile` 和 `Dockerfile.sandbox`，同时构建 `linux/amd64` 和 `linux/arm64` 镜像（例如用于鲲鹏服务器）。所有基础镜像都支持多架构，`uv.lock` 中的每个 Python 依赖都提供 Linux ARM64 wheel，因此无需从源代码编译任何内容。在 ARM64 主机上，`docker compose up --build -d` 或 `./deploy.sh` 会直接构建 ARM64 镜像，无需额外步骤。
+这些镜像使用同一个 `Dockerfile` 和 `Dockerfile.sandbox`，同时构建用于 `linux/amd64` 和 `linux/arm64` 的镜像（例如鲲鹏服务器）。所有基础镜像都支持多架构，并且 `uv.lock` 中的每个 Python 依赖都提供 Linux ARM64 wheel，因此无需从源代码编译任何内容。在 ARM64 主机上，`docker compose up --build -d` 或 `./deploy.sh` 会直接构建 ARM64 镜像，无需额外步骤。
 
-如果要在一台机器上构建、在另一台机器上运行，例如为离线服务器构建 ARM64 镜像，请使用 `scripts/build-images.sh`（需要 `docker buildx`）：
+如果要在一台机器上构建并在另一台机器上运行，例如为离线服务器构建 ARM64 镜像，请使用 `scripts/build-images.sh`（需要 `docker buildx`）：
 
 ```bash
 scripts/build-images.sh --platform arm64 --save ./images   # or amd64, or all
 # → fim-one:latest-arm64, fim-sandbox:python-arm64, ./images/fim-one-latest-arm64.tar
 ```
 
-非原生架构会在 QEMU 模拟下构建，耗时会增加数倍。Docker Desktop 已包含 QEMU；在 Linux 上，请运行一次 `docker run --privileged --rm tonistiigi/binfmt --install arm64`（或 `amd64`）进行注册。容器需要特权，因为它会在主机内核中注册模拟器。
+非原生架构的构建会在 QEMU 模拟下进行，耗时会长数倍。Docker Desktop 已包含 QEMU；在 Linux 上，请使用 `docker run --privileged --rm tonistiigi/binfmt --install arm64`（或 `amd64`）注册一次。容器需要特权，因为它会在主机内核中注册模拟器。
 
-在目标主机上，加载归档并为镜像指定 Docker Compose 使用的名称，然后在不重新构建的情况下启动。`docker compose config --images` 会打印这些名称；应用镜像为 `<project>-fim-one`，其中 `<project>` 是 Compose 项目名称，即检出目录名称转换为小写并移除点号等字符后的结果。
+在目标主机上，加载归档并为镜像设置 Docker Compose 使用的名称，然后在不重新构建的情况下启动。`docker compose config --images` 会输出这些名称；应用镜像为 `<project>-fim-one`，其中 `<project>` 是 Compose 项目名称，即检出目录名称转换为小写并移除点号等字符后的结果。
 
 ```bash
 docker load -i fim-one-latest-arm64.tar
@@ -134,11 +136,11 @@ docker tag fim-sandbox:python-arm64 fim-sandbox:python
 docker compose up -d --no-build
 ```
 
-在无法访问互联网的主机上，请改用离线套餐：其中包含以下所有镜像、Compose 文件以及不会执行拉取操作的安装程序。请参阅[离线安装和 Kubernetes](/deployment/offline-install)。如需手动传输镜像：
+在无法访问互联网的主机上，请改用离线包：其中包含以下所有镜像、Compose 文件，以及不会拉取镜像的安装程序。请参阅[离线安装和 Kubernetes](/deployment/offline-install)。如需手动传输镜像：
 
 - `postgres:16-alpine` 和 `redis:7-alpine` 不在归档中。请在联网机器上为目标架构拉取它们，然后使用 `docker save` / `docker load` 进行传输。
-- 使用 `CODE_EXEC_BACKEND=docker` 时，JavaScript 执行会使用 `node:20-slim`，该镜像也不在归档中。请以相同方式传输它，否则首次运行 JavaScript 时会因拉取镜像失败。
-- 请勿在此处使用 `./deploy.sh`：它始终会重新构建（`up -d --build`），因此需要网络。请使用 `docker compose up -d --no-build`。
+- 使用 `CODE_EXEC_BACKEND=docker` 时，JavaScript 执行会使用 `node:20-slim`，该镜像也不在归档中。请以相同方式传输，否则首次运行 JavaScript 时会因拉取镜像失败而失败。
+- 不要在此处使用 `./deploy.sh`：它始终会重新构建镜像，而这需要网络。请使用 `docker compose up -d --no-build`。
 
 #### 使用工作进程扩展
 

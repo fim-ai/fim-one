@@ -81,11 +81,12 @@ cd fim-one
 
 cp example.env .env
 # Edit .env: set LLM_API_KEY (and optionally LLM_BASE_URL, LLM_MODEL)
+echo "FIM_SETUP_TOKEN=$(openssl rand -hex 16)" >> .env   # asked for when you create the admin account
 
 docker compose up --build -d
 ```
 
-Öffnen Sie http://localhost:3000 — beim ersten Start erstellen Sie ein Admin-Konto. Das war's.
+Öffne http://localhost:3000 — beim ersten Start erstellst du ein Administratorkonto mit dem Einrichtungstoken (`grep FIM_SETUP_TOKEN .env`).
 
 ```bash
 docker compose up -d          # start
@@ -147,24 +148,24 @@ cd frontend && pnpm install && cd ..
 - **Tool-Artefakte** — Umfangreiche Ausgaben (HTML-Vorschauen, Dateien) werden direkt im Chat dargestellt.
 
 #### Messaging-Kanäle (v0.8)
-- **Organisationsweiter IM-Bridge** — Abstraktion von `BaseChannel` für ausgehende Nachrichten über Slack, Microsoft Teams, Discord, Feishu (Lark), WeCom und DingTalk. Die erste ausgelieferte Implementierung ist Feishu; Slack / Teams / WeCom / E-Mail sind geplant.
+- **Organisationsweiter IM-Bridge** — Abstraktion `BaseChannel` für ausgehende Nachrichten mit Implementierungen für Feishu, Lark, Slack, WeCom und E-Mail.
 - **Mit Fernet verschlüsselte Zugangsdaten** — App-Secrets und Verschlüsselungsschlüssel werden im Ruhezustand verschlüsselt; jede eingehende Callback-Signatur wird verifiziert.
-- **Interaktive Genehmigungskarten** — Der kanaleigene `GateHook` (heute Feishu, als Nächstes Slack/Teams) veröffentlicht eine Karte mit den Optionen „Genehmigen“ / „Ablehnen“ in deiner Gruppe, sobald ein sensibler Werkzeugaufruf ausgelöst wird; das Werkzeug wird blockiert, bis ein Gruppenmitglied eine Entscheidung trifft. Genehmigungen durch Menschen im Prozess – ganz ohne eigene Workflow-Engine.
-- **Konfigurierbare Genehmigungsweiterleitung pro Agent** — Drei Modi (Automatisch / Nur Inline / Nur Kanal) mit einer Auswahl des Genehmigungsbereichs (Initiator / Agent-Eigentümer / beliebiges Organisationsmitglied). Ein zentraler Auditpfad erfasst `approver_user_id` und `decided_at`, unabhängig davon, ob die Entscheidung im Chat oder im Kanal getroffen wurde. Im automatischen Modus wird auf Inline zurückgegriffen, wenn kein Kanal verknüpft ist, sodass Agents immer eine echte Genehmigungs-UX erhalten.
-- **Benachrichtigungen bei Aufgabenabschluss** — Lang laufende ReAct- oder DAG-Agents können nach Abschluss der Arbeit eine Zusammenfassungskarte an den Kanal der Organisation senden. Pro Agent konfigurierbar unter Einstellungen → Agent → Benachrichtigungen.
-- **UI zum Durchsuchen und Auswählen** — Keine manuelle Übernahme roher Kanal-IDs aus der Herstellerkonsole; das Portal ruft die API der IM-Plattform auf und zeigt eine Gruppenauswahl an.
+- **Interaktive Genehmigungskarten** — Der kanaleigene `GateHook` (heute Feishu, als Nächstes Slack/Teams) veröffentlicht eine Karte mit „Genehmigen“ / „Ablehnen“ in Ihrer Gruppe, sobald ein sensibler Tool-Aufruf ausgelöst wird; das Tool bleibt blockiert, bis ein Gruppenmitglied eine Entscheidung trifft. Genehmigungen mit Human-in-the-loop – ganz ohne eigene Workflow-Engine.
+- **Konfigurierbare Genehmigungsweiterleitung pro Agent** — Drei Modi („Automatisch“ / „Nur inline“ / „Nur Kanal“) mit einer Auswahl des Genehmigerbereichs (Initiator / Eigentümer des Agents / jedes Organisationsmitglied). Ein einheitlicher Auditpfad versieht die Entscheidung unabhängig davon, ob sie aus dem Chat oder über den Kanal stammt, mit `approver_user_id` und `decided_at`. Im automatischen Modus wird auf Inline zurückgefallen, wenn kein Kanal verknüpft ist, sodass Agents immer eine echte Genehmigungsoberfläche erhalten.
+- **Benachrichtigungen zum Abschluss von Aufgaben** — Lang laufende ReAct- oder DAG-Agents können nach Abschluss der Arbeit eine Zusammenfassungskarte in den Kanal der Organisation senden. Pro Agent konfigurierbar unter Einstellungen → Agent → Benachrichtigungen.
+- **UI zum Durchsuchen und Auswählen** — Keine manuelle Übernahme roher Kanal-IDs aus der Anbieter-Konsole; das Portal ruft die API der IM-Plattform auf und zeigt eine Gruppenauswahl an.
 
 #### Plattform
 - **Mandantenfähigkeit** — JWT-Authentifizierung, Organisationsisolierung, Admin-Panel mit Nutzungsanalysen und Connector-Metriken. Unterstützung mehrerer Worker über `WORKERS=N` mit einem Redis-Interrupt-Broker zur Weiterleitung zwischen Workern.
-- **Marktplatz** — Veröffentlichen und Abonnieren von Agenten, API-Connectors und MCP-Servern sowie von Skills und Workflows, sofern diese Module aktiviert sind. Wissensdatenbanken und Datenbank-Connectors bleiben für ihre jeweiligen Besitzer privat.
-- **Globale Skills (SOPs)** — Wiederverwendbare Betriebsabläufe, die für jeden Benutzer geladen werden; der progressive Modus reduziert den Token-Verbrauch um etwa 80 %. Optionales Modul, standardmäßig deaktiviert.
-- **Stripe-Abrechnung und Kontingente pro Benutzer** — Optionales Upgrade auf den Pro-Tarif über Stripe Checkout + Customer Portal. Kontingentkette (benutzerdefinierte Überschreibung → Tarifstufe → Systemstandard) mit `0` für unbegrenzt. Ein Admin-Feature-Flag steuert die gesamte Pipeline; private Deployments ohne Stripe bleiben schlank.
-- **Evaluationszentrum** — Verwaltung von Testdatensätzen, parallele Evaluationsläufe mit durch LLM bewerteten Ergebnissen sowie eine Ergebnisansicht pro Fall für bestanden/nicht bestanden, Latenz und Token mit automatischer Aktualisierung.
-- **Unterhaltungswiederherstellung** — Synthetische `tool_result`-Zeilen bleiben nach unterbrochenen Durchläufen erhalten; Clients stellen getrennte SSE-Streams über `/chat/resume` mit exponentiellem Backoff und einem Hinweis „Verbindung wird wiederhergestellt …“ automatisch wieder her.
-- **6 Sprachen** — EN, ZH, JA, KO, DE, FR. Übersetzungen werden [vollständig automatisiert](https://docs.one.fim.ai/contributing#i18n) — ein einzelnes Glossar steuert jeden LLM-Übersetzungsaufruf (JSON, MDX, README), und der Pre-Commit-Hook lehnt manuelle Änderungen an generierten Sprachdateien ab.
-- **Einrichtungsassistent beim ersten Start**, Hell-/Dunkelmodus, Befehlspalette, SSE-Streaming, DAG-Visualisierung.
+- **Marketplace** — Veröffentlichen und Abonnieren von Agents, API-Connectors und MCP-Servern sowie Skills und Workflows, wenn diese Module aktiviert sind. Wissensdatenbanken und Datenbank-Connectors bleiben für ihre Eigentümer privat.
+- **Globale Skills (SOPs)** — Wiederverwendbare Betriebsabläufe, die für jeden Benutzer geladen werden; der progressive Modus reduziert die Anzahl der Token um etwa 80 %. Optionales Modul, standardmäßig deaktiviert.
+- **Stripe-Abrechnung und Kontingente pro Benutzer** — Optionales Upgrade auf den Pro-Tarif über Stripe Checkout und Customer Portal. Kontingentkette (benutzerspezifische Überschreibung → Tarifstufe → Systemstandard) mit `0` für unbegrenzt. Ein Admin-Feature-Flag steuert die gesamte Pipeline; private Bereitstellungen ohne Stripe bleiben schlank.
+- **Evaluierungszentrum** — Verwaltung von Testdatensätzen, parallele Evaluierungsläufe mit von LLM bewerteten Beurteilungen sowie eine Ergebnisansicht pro Fall für bestanden/nicht bestanden, Latenz und Token mit automatischer Abfrage.
+- **Wiederherstellung von Konversationen** — Synthetische `tool_result`-Zeilen werden nach unterbrochenen Durchläufen persistiert; Clients verbinden getrennte SSE-Streams über `/chat/resume` automatisch mit exponentiellem Backoff und einem Hinweis „Wird erneut verbunden …“.
+- **7 Sprachen** — EN, ZH, ZH-TW, JA, KO, DE, FR. Die Übersetzungen sind [vollständig automatisiert](https://docs.one.fim.ai/contributing#i18n) — ein einziges Glossar steuert jeden LLM-Übersetzungsaufruf (JSON, MDX, README), und ein Pre-Commit-Hook lehnt manuelle Änderungen an generierten Sprachdateien ab.
+- **Einrichtungsassistent beim ersten Start**, Hell-/Dunkelmodus, Befehlspalette, SSE-Streaming und DAG-Visualisierung.
 
-> Mehr Details: [Architektur](https://docs.one.fim.ai/architecture/system-overview) · [Hook-System](https://docs.one.fim.ai/architecture/hook-system) · [Kanäle](https://docs.one.fim.ai/configuration/channels/overview) · [Ausführungsmodi](https://docs.one.fim.ai/concepts/execution-modes) · [Warum FIM One](https://docs.one.fim.ai/why) · [Wettbewerbslandschaft](https://docs.one.fim.ai/strategy/competitive-landscape)
+> Mehr Details: [Architektur](https://docs.one.fim.ai/architecture/system-overview) · [Hook-System](https://docs.one.fim.ai/architecture/hook-system) · [Channels](https://docs.one.fim.ai/configuration/channels/overview) · [Ausführungsmodi](https://docs.one.fim.ai/concepts/execution-modes) · [Warum FIM One](https://docs.one.fim.ai/why) · [Wettbewerbslandschaft](https://docs.one.fim.ai/strategy/competitive-landscape)
 
 ## Architektur
 

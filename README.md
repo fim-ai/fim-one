@@ -81,11 +81,12 @@ cd fim-one
 
 cp example.env .env
 # Edit .env: set LLM_API_KEY (and optionally LLM_BASE_URL, LLM_MODEL)
+echo "FIM_SETUP_TOKEN=$(openssl rand -hex 16)" >> .env   # asked for when you create the admin account
 
 docker compose up --build -d
 ```
 
-Open http://localhost:3000 — on first launch you'll create an admin account. That's it.
+Open http://localhost:3000 — on first launch you'll create an admin account with the setup token (`grep FIM_SETUP_TOKEN .env`).
 
 ```bash
 docker compose up -d          # start
@@ -147,7 +148,7 @@ cd frontend && pnpm install && cd ..
 - **Tool artifacts** — Rich outputs (HTML previews, files) rendered in-chat.
 
 #### Messaging Channels (v0.8)
-- **Org-scoped IM bridge** — `BaseChannel` abstraction for outbound messaging across Slack, Microsoft Teams, Discord, Feishu (Lark), WeCom, and DingTalk. First shipping implementation is Feishu; Slack / Teams / WeCom / Email are planned.
+- **Org-scoped IM bridge** — `BaseChannel` abstraction for outbound messaging with implementations for Feishu, Lark, Slack, WeCom and email.
 - **Fernet-encrypted credentials** — App secrets and encrypt keys encrypted at rest; every inbound callback signature-verified.
 - **Interactive approval cards** — Channel-native `GateHook` (Feishu today, Slack/Teams next) posts an Approve / Reject card to your group when a sensitive tool call fires; the tool blocks until a group member taps a verdict. Human-in-the-loop approval without a custom workflow engine.
 - **Configurable approval routing per agent** — Three modes (Auto / Inline only / Channel only) with an approver-scope selector (initiator / agent owner / any org member). One audit path stamps `approver_user_id` and `decided_at` whether the verdict came from chat or from the channel. Auto mode falls back to inline if no channel is linked, so agents always get a real approval UX.
@@ -161,7 +162,7 @@ cd frontend && pnpm install && cd ..
 - **Stripe billing & per-user quotas** — Optional Pro-plan upgrade via Stripe Checkout + Customer Portal. Quota chain (per-user override → plan tier → system default) with `0` for unlimited. Admin feature flag gates the entire pipeline; private deployments without Stripe stay clean.
 - **Evaluation Center** — Test-dataset management, parallel eval runs with LLM-graded judgments, per-case pass/fail/latency/token results viewer with auto-polling.
 - **Conversation recovery** — Synthetic `tool_result` rows persist after interrupted turns; clients auto-reconnect dropped SSE streams via `/chat/resume` with exponential backoff and a "Reconnecting…" indicator.
-- **6 languages** — EN, ZH, JA, KO, DE, FR. Translations are [fully automated](https://docs.one.fim.ai/contributing#i18n) — single glossary drives every LLM translation call (JSON, MDX, README), pre-commit hook refuses manual edits to generated locale files.
+- **7 languages** — EN, ZH, ZH-TW, JA, KO, DE, FR. Translations are [fully automated](https://docs.one.fim.ai/contributing#i18n) — single glossary drives every LLM translation call (JSON, MDX, README), pre-commit hook refuses manual edits to generated locale files.
 - **First-run setup wizard**, dark/light theme, command palette, streaming SSE, DAG visualization.
 
 > Deep dive: [Architecture](https://docs.one.fim.ai/architecture/system-overview) · [Hook System](https://docs.one.fim.ai/architecture/hook-system) · [Channels](https://docs.one.fim.ai/configuration/channels/overview) · [Execution Modes](https://docs.one.fim.ai/concepts/execution-modes) · [Why FIM One](https://docs.one.fim.ai/why) · [Competitive Landscape](https://docs.one.fim.ai/strategy/competitive-landscape)

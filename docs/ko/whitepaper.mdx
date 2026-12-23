@@ -96,23 +96,23 @@ FIM One은 의도적으로 iPaaS가 아니며, 이 구분은 단순한 용어의
 ## 4. 아키텍처 원칙
 
 <CardGroup cols={2}>
-  <Card title="Provider-Agnostic" icon="shuffle">
-    모든 OpenAI 호환 LLM — OpenAI, Anthropic, DeepSeek, Qwen, 로컬 Ollama, Xinchuang 인증 모델을 지원합니다. 모델 선택은 배포 변수이며 아키텍처에 대한 약정이 아닙니다.
+  <Card title="프로바이더에 구애받지 않음" icon="shuffle">
+    모든 OpenAI 호환 LLM — OpenAI, Anthropic, DeepSeek, Qwen, 로컬 Ollama, Xinchuang 인증 모델을 지원합니다. 모델 선택은 배포 변수이며 아키텍처에 대한 결정이 아닙니다.
   </Card>
-  <Card title="Protocol-First" icon="network-wired">
-    모든 커넥터는 타입이 지정된 스키마를 게시합니다. 에이전트는 원시 HTTP가 아닌 작업, 매개변수, 반환 타입을 확인합니다. OpenAPI, MCP, 직접 데이터베이스 연결을 기본적으로 지원합니다.
+  <Card title="프로토콜 우선" icon="network-wired">
+    모든 커넥터는 타입이 지정된 스키마를 게시합니다. 에이전트에는 원시 HTTP가 아니라 작업, 매개변수, 반환 타입이 표시됩니다. OpenAPI, MCP 및 직접 데이터베이스 연결을 기본적으로 지원합니다.
   </Card>
-  <Card title="Three Execution Engines" icon="sitemap">
-    탐색적 작업에는 **ReAct**, 구조화된 파이프라인에는 **DAG**, 결정론적인 사용자 설계 파이프라인에는 **Workflow**(비주얼 편집기, 9가지 노드 유형, 선택적 모듈)를 사용합니다. 하나의 에이전트 코어가 작업별로 실행 엔진을 선택합니다.
+  <Card title="세 가지 실행 엔진" icon="sitemap">
+    탐색적 작업에는 **ReAct**, 구조화된 파이프라인에는 **DAG**, 결정론적인 사용자 설계 파이프라인에는 **Workflow**(비주얼 편집기, 15개 노드 유형, 선택적 모듈)를 사용합니다. 하나의 에이전트 코어가 작업별로 엔진을 선택합니다.
   </Card>
-  <Card title="Schema-First Tool Loading" icon="bolt">
-    도구 스키마는 도구당 약 30개 토큰으로 미리 시드되며, 에이전트가 필요에 따라 확장합니다. 세션별 프롬프트 오버헤드는 약 80% 감소하고, 컨텍스트 윈도우를 초과하지 않으면서 플랫폼을 **10,000+ APIs** 규모로 확장할 수 있습니다.
+  <Card title="스키마 우선 도구 로딩" icon="bolt">
+    도구 스키마는 각각 약 30개 토큰으로 사전 시드되며, 에이전트가 필요할 때 확장합니다. 세션별 프롬프트 오버헤드가 약 80% 감소하고, 컨텍스트 윈도우를 초과하지 않으면서 플랫폼을 **10,000개 이상의 API**로 확장할 수 있습니다.
   </Card>
-  <Card title="Hook-Governed" icon="shield-halved">
-    모든 도구 호출은 구성 가능한 훅 체인(감사, 정책, 휴먼 인 더 루프 승인)을 통과합니다. 훅은 LLM 루프 외부에서 실행되므로 결정론적이고 감사할 수 있습니다.
+  <Card title="훅으로 제어" icon="shield-halved">
+    모든 도구 호출은 구성 가능한 훅 체인(감사, 정책, 휴먼 인 더 루프 승인)을 거칩니다. 훅은 LLM 루프 외부에서 실행되므로 결정론적이며 감사할 수 있습니다.
   </Card>
-  <Card title="Memory-Aware" icon="brain">
-    단기 대화, 장기 지식 베이스, 세션 간 메모리는 추가 기능이 아닌 기본 프리미티브입니다.
+  <Card title="메모리 인식" icon="brain">
+    단기 대화, 장기 지식 베이스, 세션 간 메모리는 나중에 추가하는 기능이 아니라 기본 프리미티브입니다.
   </Card>
 </CardGroup>
 
@@ -155,21 +155,21 @@ flowchart LR
 
 ## 6. 커넥터 정렬 모델
 
-커넥터는 인증 전략을 기반으로 하는 타입이 지정된 작업 인터페이스입니다. FIM One은 대부분의 엔터프라이즈 시스템을 포괄하는 세 가지 인증 계층을 정의합니다.
+커넥터는 인증 전략을 기반으로 하는 타입이 지정된 작업 인터페이스입니다. FIM One은 대부분의 엔터프라이즈 시스템을 지원하는 세 가지 인증 계층을 정의합니다.
 
 <AccordionGroup>
   <Accordion title="계층 1 — 데이터베이스 커넥터">
-    관계형 데이터베이스에 직접 연결합니다. 에이전트는 introspection된 스키마를 기준으로 SQL을 작성합니다. 커넥터는 기본적으로 읽기 전용이며 소유자에게만 공개되고, 개인 데이터로 표시된 열은 마스킹되어 반환됩니다. PostgreSQL 및 MySQL과 함께 **Xinchuang 호환 데이터베이스 — Dameng (DM8), KingbaseES, HighGo**를 기본 지원합니다. 중앙 및 국유 기업과 규제 대상 고객은 첫날부터 규정 준수 조달을 통과할 수 있습니다.
+    관계형 데이터베이스에 직접 연결합니다. 에이전트는 introspection된 스키마를 대상으로 SQL을 작성합니다. 커넥터는 기본적으로 읽기 전용이며 소유자만 사용할 수 있고, 개인 데이터로 표시된 열은 마스킹되어 반환됩니다. PostgreSQL 및 MySQL과 함께 **Xinchuang 규정을 준수하는 데이터베이스 — Dameng (DM8), KingbaseES, HighGo**를 기본 지원합니다. 중앙 및 국유 기업과 규제 대상 고객은 첫날부터 컴플라이언스 조달 요건을 충족할 수 있습니다.
   </Accordion>
   <Accordion title="계층 2 — OpenAPI 커넥터(사용자 키)">
-    OpenAPI 사양이 있는 모든 REST API를 지원합니다. 에이전트가 사양을 읽고 엔드포인트를 선택한 다음 로그인한 사용자의 키로 호출합니다. 최신 SaaS(Slack, Linear, GitHub)와 문서화가 잘 된 내부 API를 지원합니다.
+    OpenAPI 사양을 갖춘 모든 REST API를 지원합니다. 에이전트는 사양을 읽고 엔드포인트를 선택한 다음 로그인한 사용자의 키로 호출합니다. 최신 SaaS(Slack, Linear, GitHub)와 문서화가 잘 된 내부 API를 지원합니다.
   </Accordion>
   <Accordion title="계층 3 — 로그인 티켓 / 레거시 커넥터(예정)">
-    OAuth2 대신 로그인 티켓 서비스를 통해 인증하는 시스템을 위한 계층으로, 특히 중국 시장에서 일반적입니다. 커넥터가 티켓 수명 주기(획득, 갱신, 무효화)를 관리하고 상위 계층에는 일반적인 타입 지정 인터페이스를 제공합니다. 아직 출시되지 않았습니다. 현재 API 커넥터는 bearer token, API key 또는 기본 인증으로 인증합니다.
+    OAuth2 대신 로그인 티켓 서비스를 통해 인증하는 시스템을 위한 계층입니다. 이러한 시스템은 특히 중국 시장에서 흔히 볼 수 있습니다. 커넥터가 티켓 수명 주기(획득, 갱신, 무효화)를 관리하고 상위 계층에 일반적인 타입 지정 인터페이스를 제공합니다. 아직 출시되지 않았습니다. 현재 API 커넥터는 bearer token, API key, basic auth 또는 OAuth 2.0으로 인증합니다.
   </Accordion>
 </AccordionGroup>
 
-각 커넥터는 **Channel/Integration 이중성**도 선언합니다. 동일한 기반 시스템이 *channel*(알림 수신 대상, 승인 인터페이스)과 *integration*(데이터 소스, 작업 대상)으로 모두 표시될 수 있습니다. Feishu는 알림 channel이자 그룹 채팅 데이터 소스이며, DingTalk와 WeCom도 동일한 패턴을 따릅니다.
+각 커넥터는 **채널/통합 이중성**도 선언합니다. 동일한 기반 시스템이 *채널*(알림 수신 대상, 승인 인터페이스)과 *통합*(데이터 소스, 작업 대상)으로 모두 나타날 수 있습니다. Feishu는 알림 채널이자 그룹 채팅 데이터 소스이며, DingTalk와 WeCom도 동일한 패턴을 따릅니다.
 
 ## 7. 신뢰할 수 있는 엔터프라이즈 AI — 세 가지 핵심 요소
 
@@ -193,21 +193,21 @@ flowchart LR
 
 ## 8. 배포 및 비즈니스 모델
 
-FIM One은 FIM One Source Available License(FIM-SAL)에 따라 공개 소스로 제공됩니다. 이는 소스를 사용할 수 있지만 OSI 승인을 받은 오픈 소스는 아닙니다. 또한 세 가지 배포 방식과 세 가지 에디션 등급을 제공합니다.
+FIM One은 FIM One Source Available License(FIM-SAL)에 따라 공개 소스로 제공됩니다. 이는 소스를 사용할 수 있지만 OSI가 승인한 오픈 소스는 아닙니다. 또한 세 가지 배포 형태와 세 가지 에디션 등급으로 제공됩니다.
 
 <CardGroup cols={3}>
-  <Card title="커뮤니티" icon="code">
-    영구 무료입니다. 자체 호스팅 방식입니다. 개발자와 평가 팀을 위한 에디션입니다.
+  <Card title="Community" icon="code">
+    영구 무료입니다. 셀프 호스팅 방식입니다. 개발자와 평가 팀을 위한 에디션입니다.
   </Card>
-  <Card title="클라우드" icon="cloud">
-    cloud.one.fim.ai에서 FIM.AI가 호스팅합니다. 사용자별 + 커넥터별 구독 요금이 적용됩니다. 싱가포르 법인이 해외 계약을 담당합니다.
+  <Card title="Cloud" icon="cloud">
+    cloud.one.fim.ai에서 FIM.AI가 호스팅합니다. 사용자별 요금과 커넥터별 구독 요금이 적용됩니다. 싱가포르 법인이 해외 계약을 처리합니다.
   </Card>
-  <Card title="엔터프라이즈" icon="briefcase">
-    프라이빗 배포, 맞춤형 가격 책정, 규정 준수 도구, 전담 기술 지원을 제공합니다. 대기업 및 정부·국유 기업 고객을 위한 에디션입니다.
+  <Card title="Enterprise" icon="briefcase">
+    프라이빗 배포, 맞춤형 가격 책정, 컴플라이언스 도구, 전담 기술 지원을 제공합니다. 대기업 및 정부·국유 기업 고객을 위한 에디션입니다.
   </Card>
 </CardGroup>
 
-백엔드는 440개 이상의 모듈에 걸쳐 약 106,000줄의 Python 코드로 구성되어 있으며, 230개 이상의 테스트 파일과 6개 UI 언어에 대한 기본 지원을 제공합니다. 소스는 FIM-SAL에 따라 공개되어 있으므로 기업은 직접 보안을 감사할 수 있습니다. 주요 런타임 비용은 인프라가 아니라 LLM 토큰입니다. 또한 제공업체에 구애받지 않으므로 최첨단 모델의 가격이 낮아질 때 마이그레이션 없이 그 혜택을 누릴 수 있습니다.
+백엔드는 약 500개 모듈에 걸쳐 약 175,000줄의 Python 코드로 구성되어 있으며, 480개가 넘는 테스트 파일과 7개 UI 언어에 대한 기본 지원을 제공합니다. 소스는 FIM-SAL에 따라 공개되어 있으므로 기업은 직접 보안을 감사할 수 있습니다. 주요 런타임 비용은 인프라가 아니라 LLM 토큰입니다. 제공업체에 종속되지 않으므로, 마이그레이션 없이 프런티어 모델의 가격이 낮아질수록 그 혜택을 누릴 수 있습니다.
 
 ## 9. 배포 경로
 

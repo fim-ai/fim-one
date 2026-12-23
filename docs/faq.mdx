@@ -184,7 +184,7 @@ description: "Frequently asked questions about FIM One — setup, features, lice
   </Accordion>
 
   <Accordion title="How does the translation system work?">
-    FIM One supports 6 languages (English, Chinese, Japanese, Korean, German, French) with a fully automated translation pipeline:
+    FIM One supports 7 languages (English, Simplified and Traditional Chinese, Japanese, Korean, German, French) with a fully automated translation pipeline:
 
     1. **Only edit English source files** — UI strings in `frontend/messages/en/*.json`, documentation in `docs/*.mdx` (root level), and `README.md`.
     2. **Auto-translate on commit** — A pre-commit hook detects changes to English files and translates them via the project's Fast LLM. Translations are incremental: only new, modified, or deleted content is processed.

@@ -79,11 +79,11 @@ flowchart LR
 
 | 제공 방식 | 설명 | 일반적인 모드 |
 |----------|-------------|-------------|
-| **포털 (Web UI)** | 내장된 Next.js 인터페이스 | 독립 실행형, Hub |
-| **API (헤드리스)** | HTTP/SSE 엔드포인트 (`POST /api/react`, `/api/dag`, `/api/auto`) | Hub (프로그래밍 방식 액세스), Copilot |
-| **iframe / 임베드** | 호스트 시스템 페이지에 삽입 (계획 중이며 아직 출시되지 않음) | Copilot |
+| **Portal (Web UI)** | 내장된 Next.js 인터페이스 | 독립형, Hub |
+| **API (headless)** | HTTP/SSE 엔드포인트 (`POST /api/react`, `/api/dag`, `/api/auto`) | Hub(프로그래밍 방식 액세스), Copilot |
+| **Embed script** | 호스트 시스템 페이지에 주입 | Copilot |
 
-제공 방식과 모드는 서로 관련되어 있지만 고정된 것은 아닙니다. API를 통해 Hub에 액세스하거나, 포털을 통해 독립 실행형 에이전트를 사용할 수 있습니다. 하지만 일반적으로 Hub에는 포털을, Copilot에는 API를 사용합니다.
+제공 방식과 모드는 서로 관련되어 있지만 고정된 것은 아닙니다. API를 통해 Hub에 액세스하거나 Portal을 통해 독립형 에이전트를 사용할 수 있습니다. 하지만 일반적으로 Hub에는 Portal을, Copilot에는 API를 사용합니다.
 
 ## 실행 엔진(내부 구현)
 

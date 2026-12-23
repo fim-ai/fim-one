@@ -62,15 +62,15 @@ Jede Schicht hat eine klar abgegrenzte Zuständigkeit:
 
 ## Drei Integrationstypen
 
-Im Portal sind diese unter **Integrationen** zu finden, jeweils mit einem eigenen Tab:
+Im Portal befinden sie sich unter **Integrationen**, jeweils mit einem eigenen Tab:
 
 | Typ | Beschreibung | Wird ausgeführt als |
 |---|---|---|
-| **API-Connector** | Eine Basis-URL, eine Authentifizierungsmethode (keine, Bearer, API-Key, Basic) und eine Liste von Aktionen (Methode, Pfad, Parameterschema). Wird manuell, durch den Import einer OpenAPI-Spezifikation oder mit dem KI-Builder erstellt | `ConnectorToolAdapter`, ein HTTP-Client innerhalb desselben Prozesses, der die Zugangsdaten des Aufrufers einfügt |
-| **Datenbank-Connector** | Eine Verbindung zu PostgreSQL, MySQL, DM, KingbaseES oder HighGo mit einem automatisch erfassten und annotierbaren Schema | `DatabaseToolAdapter` über den jeweils passenden Treiber; SQL wird standardmäßig validiert und ist schreibgeschützt |
-| **MCP-Server** | Jeder Server, der das Model Context Protocol über stdio oder HTTP unterstützt | Ein separater Prozess (stdio) oder ein Remote-Endpunkt, der in dasselbe `Tool`-Protokoll adaptiert wird |
+| **API-Connector** | Eine Basis-URL, eine Authentifizierungsmethode (keine, Bearer, API-Key, Basic, OAuth 2.0) und eine Liste von Aktionen (Methode, Pfad, Parameterschema). Wird manuell, durch den Import einer OpenAPI-Spezifikation oder mit dem KI-Builder erstellt | `ConnectorToolAdapter`, ein HTTP-Client innerhalb des Prozesses, der die Zugangsdaten des Aufrufers injiziert |
+| **Datenbank-Connector** | Eine Verbindung zu PostgreSQL, MySQL, DM, KingbaseES oder HighGo mit einem automatisch ermittelten und kommentierbaren Schema | `DatabaseToolAdapter` über den passenden Treiber; SQL wird standardmäßig validiert und ist schreibgeschützt |
+| **MCP-Server** | Jeder Server, der das Model Context Protocol über stdio oder HTTP unterstützt | Ein separater Prozess (stdio) oder ein Remote-Endpunkt, angepasst an dasselbe `Tool`-Protokoll |
 
-API- und Datenbank-Connectoren sind Datensätze in der Datenbank. Ein Connector, der im Portal erstellt oder bearbeitet wird, wird bei der nächsten Chat-Anfrage übernommen; es muss nichts neu bereitgestellt oder gestartet werden. MCP ist der Weg für Tool-Server von Drittanbietern und für Adapter, die einen eigenen Prozess benötigen.
+API- und Datenbank-Connectoren sind Datensätze in der Datenbank. Ein Connector, der im Portal erstellt oder bearbeitet wird, wird bei der nächsten Chat-Anfrage übernommen; es muss nichts neu bereitgestellt oder neu gestartet werden. MCP ist der Weg für Tool-Server von Drittanbietern und für Adapter, die einen eigenen Prozess benötigen.
 
 ### Was die Governance-Schicht ergänzt
 

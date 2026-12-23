@@ -75,15 +75,15 @@ Exemples :
 
 Chaque connecteur est un pont indépendant. L'ajout ou la suppression d'un ne affecte pas les autres.
 
-## Méthodes de diffusion
+## Modes de diffusion
 
-| Mode de diffusion | Description | Mode habituel |
+| Diffusion | Description | Mode typique |
 |----------|-------------|-------------|
-| **Portail (interface Web)** | Interface Next.js intégrée | Autonome, Hub |
+| **Portail (interface Web)** | Interface Next.js intégrée | Standalone, Hub |
 | **API (sans interface)** | Points de terminaison HTTP/SSE (`POST /api/react`, `/api/dag`, `/api/auto`) | Hub (accès programmatique), Copilot |
-| **iframe / intégration** | Injecté dans les pages du système hôte (prévu, non livré) | Copilot |
+| **Script d’intégration** | Injecté dans les pages du système hôte | Copilot |
 
-La diffusion et le mode sont liés, mais ne sont pas indissociables : vous pouvez accéder à un Hub via l’API ou utiliser un agent autonome via le Portail. Toutefois, le schéma habituel consiste à utiliser le Portail pour le Hub et l’API pour Copilot.
+La diffusion et le mode sont liés, mais ne sont pas indissociables : vous pouvez accéder à un Hub via l’API ou utiliser un agent autonome via le Portail. Toutefois, le schéma le plus courant est d’utiliser le Portail pour le Hub et l’API pour Copilot.
 
 ## Moteurs d’exécution (implémentation interne)
 

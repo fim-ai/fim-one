@@ -143,27 +143,27 @@ description: "Questions fréquemment posées sur FIM One — configuration, fonc
 ## Fonctionnalités
 
 <AccordionGroup>
-  <Accordion title="Quelle est la différence entre les modes ReAct et DAG ?">
-    FIM One propose deux moteurs d’exécution, chacun adapté à différents types de tâches :
+  <Accordion title="Quelle est la différence entre les modes ReAct et DAG ?">
+    FIM One propose deux moteurs d’exécution, chacun adapté à différents types de tâches :
 
-    | | ReAct (standard) | DAG (planificateur) |
+    | | ReAct (Standard) | DAG (Planner) |
     |---|---|---|
-    | **Fonctionnement** | Boucle de raisonnement unique : raisonner, agir, observer, puis recommencer | Le LLM décompose l’objectif en graphe de dépendances ; les étapes indépendantes s’exécutent en parallèle |
+    | **Fonctionnement** | Boucle de raisonnement unique : raisonner, agir, observer, puis recommencer | Le LLM décompose l’objectif en graphe de dépendances ; les étapes indépendantes s’exécutent en parallèle |
     | **Idéal pour** | Requêtes ciblées, recherches dans un système unique, tâches conversationnelles | Tâches en plusieurs étapes, orchestration intersystèmes, collecte de données en parallèle |
     | **Concurrence** | Séquentielle (un outil à la fois) | Concurrente (les étapes indépendantes s’exécutent simultanément via asyncio) |
-    | **Replanification** | N/A | Jusqu’à 3 cycles au total (le premier plan suivi de 2 replanifications automatiques) si les objectifs ne sont pas atteints |
+    | **Nouvelle planification** | N/A | Jusqu’à 3 cycles au total (le plan initial et 2 nouvelles planifications automatiques) si les objectifs ne sont pas atteints |
 
-    Les conversations et les nouveaux agents démarrent en mode **Standard** (ReAct). Le **mode Auto** utilise un classificateur LLM rapide pour analyser chaque requête entrante et la diriger automatiquement vers le moteur optimal. Sélectionnez le mode à l’aide du sélecteur à trois options dans l’interface de conversation (Auto / Standard / Planner).
+    Le chat et les nouveaux agents démarrent en mode **Standard** (ReAct). Le **mode Auto** utilise un classificateur LLM rapide pour analyser chaque requête entrante et la diriger automatiquement vers le moteur optimal. Sélectionnez le mode à l’aide du sélecteur à trois options dans l’interface de chat (Auto / Standard / Planner).
 
-    Pour en savoir plus, consultez [Modes d’exécution](/concepts/execution-modes).
+    Pour une présentation approfondie, consultez [Modes d’exécution](/concepts/execution-modes).
   </Accordion>
 
-  <Accordion title="Comment ajouter un nouveau connecteur ?">
-    FIM One propose trois façons de créer des connecteurs — sans écrire de code Python :
+  <Accordion title="Comment ajouter un nouveau connecteur ?">
+    FIM One propose trois façons de créer des connecteurs, sans nécessiter de code Python :
 
     **1. Importer une spécification OpenAPI** — Importez un fichier YAML, JSON ou une URL pointant vers une spécification OpenAPI. FIM One analyse la spécification et génère automatiquement les connecteurs avec toutes leurs actions.
 
-    **2. Générateur par conversation avec l’IA** — Décrivez en langage naturel l’API à laquelle vous souhaitez vous connecter. L’IA génère et fait évoluer la configuration du connecteur au fil de la conversation, en utilisant 10 outils spécialisés pour la configuration, les actions, les tests et le raccordement aux agents.
+    **2. Générateur par chat IA** — Décrivez en langage naturel l’API à laquelle vous souhaitez vous connecter. L’IA génère et fait évoluer la configuration du connecteur au fil de la conversation, à l’aide de 10 outils spécialisés pour les paramètres, les actions, les tests et la configuration des agents.
 
     **3. Protocole MCP** — Connectez directement n’importe quel serveur MCP (Model Context Protocol). L’écosystème MCP tiers fonctionne immédiatement.
 
@@ -172,30 +172,30 @@ description: "Questions fréquemment posées sur FIM One — configuration, fonc
     Consultez la documentation [Générateur IA](/concepts/ai-builder) et le [Guide des extensions](/extension-guide) pour obtenir des instructions détaillées.
   </Accordion>
 
-  <Accordion title="Puis-je intégrer FIM One à mon système existant ?">
-    Oui. Le **mode Copilot** de FIM One consiste à placer l’agent dans l’interface utilisateur d’un système hôte :
+  <Accordion title="Puis-je intégrer FIM One à mon système existant ?">
+    Oui. Le **mode Copilot** de FIM One permet d’intégrer l’agent à l’interface utilisateur d’un système hôte :
 
-    - **iframe / Widget** — Un administrateur de l’organisation crée une clé d’intégration (Paramètres → Organisations → Clés d’intégration) pour les agents partagés de l’organisation et les sites autorisés à les afficher. La page hôte charge `/embed/fim-embed-v1.js` ; le backend de l’hôte échange le secret de la clé contre un token à courte durée de validité pour chacun de ses utilisateurs connectés (`POST /api/embed/token`). La conversation intégrée conserve les conversations par enregistrement métier et reçoit les détails de la page actuelle avec chaque message. La création de comptes pour les utilisateurs de l’hôte nécessite l’approbation d’un administrateur de la plateforme, qui couvre les agents de la clé et les origines autorisées telles qu’elles ont été approuvées, mais pas les modifications ultérieures de la configuration de ces agents ; toute modification des agents ou des origines de la clé la révoque. Sur une instance qui vend l’accès par forfait (`paid_only`), une clé d’intégration ne crée pas de comptes : créez d’abord les comptes et attribuez-leur un forfait.
-    - **API** — Appelez le backend FastAPI (`POST /api/react`, `/api/dag`, `/api/auto`, streamed over SSE) depuis votre propre page ou widget.
+    - **iframe / Widget** — Un administrateur d’organisation crée une clé d’intégration (Settings → Organizations → Embed Keys) pour les agents partagés de l’organisation et les sites autorisés à les afficher. La page hôte charge `/embed/fim-embed-v1.js` ; le backend de l’hôte échange le secret de la clé contre un token de courte durée pour chacun de ses utilisateurs connectés (`POST /api/embed/token`). Le chat intégré conserve les conversations par enregistrement métier et reçoit les détails de la page actuelle avec chaque message. La création de comptes pour les utilisateurs de l’hôte nécessite l’approbation d’un administrateur de la plateforme ; cette approbation couvre les agents et les origines autorisées de la clé tels qu’ils ont été approuvés, et non les modifications ultérieures de leur propre configuration. La modification des agents ou des origines de la clé la révoque. Sur une instance qui vend l’accès par forfait (`paid_only`), une clé d’intégration ne crée pas de comptes : créez d’abord les comptes et attribuez-leur un forfait.
+    - **API** — Appelez le backend FastAPI (`POST /api/react`, `/api/dag`, `/api/auto`, diffusé via SSE) depuis votre propre page ou widget.
 
-    En mode Copilot, l’IA travaille aux côtés des utilisateurs dans leur interface habituelle : elle interroge les données, génère des rapports et orchestre des actions sans les obliger à changer d’application.
+    En mode Copilot, l’IA travaille aux côtés des utilisateurs dans leur interface habituelle : elle interroge les données, génère des rapports et orchestre des actions sans les obliger à changer d’application.
 
-    Consultez [Modes d’exécution](/concepts/execution-modes) pour en savoir plus sur les modes de diffusion Standalone, Copilot et Hub, ainsi que la [Vue d’ensemble de l’API](/api/overview) pour les points de terminaison de streaming.
+    Consultez [Modes d’exécution](/concepts/execution-modes) pour découvrir les modes de diffusion Standalone, Copilot et Hub, ainsi que la [Vue d’ensemble de l’API](/api/overview) pour les points de terminaison de diffusion.
   </Accordion>
 
-  <Accordion title="Comment fonctionne le système de traduction ?">
-    FIM One prend en charge 6 langues (anglais, chinois, japonais, coréen, allemand et français) grâce à un pipeline de traduction entièrement automatisé :
+  <Accordion title="Comment fonctionne le système de traduction ?">
+    FIM One prend en charge 7 langues (anglais, chinois simplifié et traditionnel, japonais, coréen, allemand et français) grâce à un pipeline de traduction entièrement automatisé :
 
-    1. **Modifiez uniquement les fichiers sources en anglais** — Les chaînes de l’interface utilisateur se trouvent dans `frontend/messages/en/*.json`, la documentation dans `docs/*.mdx` (à la racine) et `README.md`.
-    2. **Traduction automatique lors de la validation** — Un hook pre-commit détecte les modifications apportées aux fichiers anglais et les traduit via le LLM rapide du projet. Les traductions sont incrémentielles : seuls les contenus nouveaux, modifiés ou supprimés sont traités.
-    3. **Ne modifiez jamais manuellement les fichiers traduits** — Les fichiers dans `messages/zh/`, `messages/ja/`, `docs/zh/`, `docs/ja/`, etc. sont tous générés automatiquement et seront remplacés.
+    1. **Modifiez uniquement les fichiers source anglais** — Les chaînes de l’interface utilisateur se trouvent dans `frontend/messages/en/*.json`, la documentation dans `docs/*.mdx` (à la racine) et dans `README.md`.
+    2. **Traduction automatique lors de la validation** — Un hook pre-commit détecte les modifications apportées aux fichiers anglais et les traduit via le Fast LLM du projet. Les traductions sont incrémentielles : seuls les contenus nouveaux, modifiés ou supprimés sont traités.
+    3. **Ne modifiez jamais manuellement les fichiers traduits** — Les fichiers situés dans `messages/zh/`, `messages/ja/`, `docs/zh/`, `docs/ja/`, etc. sont tous générés automatiquement et seront écrasés.
 
-    Pour configurer le hook de traduction après le clonage :
+    Pour configurer le hook de traduction après le clonage :
     ```bash
     bash scripts/setup-hooks.sh
     ```
 
-    Pour forcer une retraduction complète :
+    Pour forcer une retraduction complète :
     ```bash
     uv run scripts/translate.py --all
     ```

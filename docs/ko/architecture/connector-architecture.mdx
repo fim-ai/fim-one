@@ -62,12 +62,12 @@ flowchart TB
 
 ## 세 가지 통합 유형
 
-포털에서는 각 유형이 하나의 탭으로 **Integrations** 아래에 표시됩니다.
+포털에서는 이러한 통합이 각각 하나의 탭을 가진 **통합** 아래에 표시됩니다.
 
 | 유형 | 설명 | 실행 방식 |
 |---|---|---|
-| **API 커넥터** | 기본 URL, 인증 방식(없음, bearer, API 키, basic) 및 작업 목록(메서드, 경로, 매개변수 스키마)입니다. 직접 생성하거나 OpenAPI 사양을 가져오거나 AI 빌더를 사용해 생성할 수 있습니다. | `ConnectorToolAdapter`: 호출자의 자격 증명을 주입하는 프로세스 내 HTTP 클라이언트 |
-| **데이터베이스 커넥터** | PostgreSQL, MySQL, DM, KingbaseES 또는 HighGo에 연결하며, 스키마를 검사하고 주석을 추가할 수 있습니다. | 일치하는 드라이버를 사용하는 `DatabaseToolAdapter`; SQL은 기본적으로 검증되며 읽기 전용입니다. |
+| **API 커넥터** | 기본 URL, 인증 방식(none, bearer, API key, basic, OAuth 2.0) 및 작업 목록(method, path, parameter schema)으로 구성됩니다. 직접 만들거나 OpenAPI 사양을 가져오거나 AI 빌더를 사용해 생성할 수 있습니다. | 호출자의 자격 증명을 주입하는 프로세스 내 HTTP 클라이언트인 `ConnectorToolAdapter` |
+| **데이터베이스 커넥터** | PostgreSQL, MySQL, DM, KingbaseES 또는 HighGo에 연결하며, 스키마를 introspection하고 주석을 추가할 수 있습니다. | 해당 드라이버를 사용하는 `DatabaseToolAdapter`; SQL은 기본적으로 검증되며 읽기 전용입니다. |
 | **MCP 서버** | stdio 또는 HTTP를 통해 Model Context Protocol을 사용하는 모든 서버입니다. | 별도의 프로세스(stdio) 또는 원격 엔드포인트이며, 동일한 `Tool` 프로토콜에 맞게 조정됩니다. |
 
 API 및 데이터베이스 커넥터는 데이터베이스의 레코드입니다. 포털에서 커넥터를 생성하거나 편집하면 다음 채팅 요청에서 반영되며, 재배포하거나 다시 시작할 필요가 없습니다. MCP는 서드파티 도구 서버와 자체 프로세스가 필요한 어댑터를 위한 경로입니다.

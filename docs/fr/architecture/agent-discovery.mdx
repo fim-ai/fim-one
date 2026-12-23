@@ -174,7 +174,7 @@ Pour éviter la récursion infinie, les agents délégués ne reçoivent pas l'o
 
 ### Exécution parallèle
 
-En mode d'appel de fonction natif, le LLM peut invoquer plusieurs appels `call_agent` en un seul tour. Ceux-ci s'exécutent simultanément via `asyncio.gather`, permettant des modèles comme « rechercher trois sources simultanément ».
+En mode d’appel de fonctions natif, le LLM peut invoquer plusieurs appels `call_agent` en un seul tour. Ceux-ci s’exécutent simultanément via `asyncio.gather`, ce qui permet des modèles tels que « rechercher trois sources simultanément ».
 
 ```mermaid
 flowchart TD
@@ -193,10 +193,6 @@ flowchart TD
 
     SYN --> ANS["Final Answer"]
 ```
-
-IMPORTANT : <!--CODE_BLOCK_N--> les espaces réservés représentent des blocs de code préextraits. Préservez chaque espace réservé exactement tel quel. Ne les traduisez pas, ne les modifiez pas et ne les supprimez pas.
-
-IMPORTANT : <!--CODE_BLOCK_N--> les espaces réservés représentent des blocs de code pré-extraits. Préservez chaque espace réservé exactement tel quel. Ne les traduisez pas, ne les modifiez pas et ne les supprimez pas.
 
 ## Modèle de visibilité
 
@@ -271,16 +267,16 @@ Points clés du diagramme :
 
 ## Moteur de workflows — l’autre paradigme d’exécution
 
-Bien que ce document se concentre sur l’exécution de conversations pilotée par des Agents, FIM One inclut un **Moteur de workflows** complet — un éditeur visuel de DAG avec 9 types de nœuds pour l’automatisation de processus fixes. Il s’agit d’un module facultatif, désactivé par défaut.
+Bien que ce document se concentre sur l’exécution de conversations pilotée par un Agent, FIM One inclut un **moteur de workflows** complet — un éditeur visuel de DAG avec 15 types de nœuds pour l’automatisation de processus fixes. Il s’agit d’un module facultatif, désactivé par défaut.
 
 | Aspect | Agent (chat) | Workflow |
 |---|---|---|
-| Orchestration | Le LLM détermine dynamiquement l’étape suivante | DAG fixe défini au moment de la conception |
+| Orchestration | Le LLM décide dynamiquement de l’étape suivante | DAG fixe défini au moment de la conception |
 | Idéal pour | Tâches exploratoires, conversations, raisonnement flexible | Chaînes d’approbation, ETL planifié, automatisations en plusieurs étapes |
-| Peut appeler | Connecteurs, base de connaissances, MCP, outils intégrés, Agents délégués, compétences, Workflows (`run_workflow`) | Agents, connecteurs, base de connaissances, MCP, LLM, approbation humaine |
-| Déclencheur | Message utilisateur dans le chat | Manuel, planification cron ou API/webhook |
-| Imbrication | Délégation à un seul niveau (mode automatique → Agent délégué) | Aucune imbrication de sous-workflows |
+| Peut appeler | Connecteurs, base de connaissances, MCP, outils intégrés, Agents délégués, compétences, workflows (`run_workflow`) | Agents, connecteurs, base de connaissances, MCP, LLM, approbation humaine |
+| Déclencheur | Message utilisateur dans le chat | Déclenchement manuel, planification cron ou API/webhook |
+| Imbrication | Délégation à un seul niveau (mode Auto → Agent délégué) | Aucune imbrication de sous-workflows |
 
-Les deux paradigmes sont complémentaires. Utilisez les Agents lorsque la tâche est ouverte (« analysez les données de ventes de ce trimestre et recommandez des actions »). Utilisez les Workflows lorsque le processus est connu (« chaque lundi, récupérez les nouvelles factures depuis l’ERP, effectuez les contrôles de conformité et acheminez les exceptions vers un réviseur humain »). Un Workflow peut appeler un Agent pour toute étape nécessitant un raisonnement flexible au sein d’un pipeline par ailleurs fixe.
+Les deux paradigmes sont complémentaires. Utilisez les Agents lorsque la tâche est ouverte (« analysez les données commerciales de ce trimestre et recommandez des actions »). Utilisez les workflows lorsque le processus est connu (« chaque lundi, récupérez les nouvelles factures depuis l’ERP, effectuez les contrôles de conformité et transmettez les exceptions à un réviseur humain »). Un workflow peut appeler un Agent pour toute étape nécessitant un raisonnement flexible au sein d’un pipeline par ailleurs fixe.
 
-Pour plus d’informations sur les modes d’exécution des Agents et les types de nœuds des Workflows, consultez [Modes d’exécution](/concepts/execution-modes).
+Pour plus d’informations sur les modes d’exécution des Agents et les types de nœuds des workflows, consultez [Modes d’exécution](/concepts/execution-modes).

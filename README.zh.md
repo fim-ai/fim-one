@@ -81,11 +81,12 @@ cd fim-one
 
 cp example.env .env
 # Edit .env: set LLM_API_KEY (and optionally LLM_BASE_URL, LLM_MODEL)
+echo "FIM_SETUP_TOKEN=$(openssl rand -hex 16)" >> .env   # asked for when you create the admin account
 
 docker compose up --build -d
 ```
 
-打开 http://localhost:3000 — 首次启动时，你需要创建一个管理员账户。就这么简单。
+打开 http://localhost:3000——首次启动时，您将使用设置令牌（`grep FIM_SETUP_TOKEN .env`）创建管理员账户。
 
 ```bash
 docker compose up -d          # start
@@ -147,22 +148,22 @@ cd frontend && pnpm install && cd ..
 - **工具产物** —— 在聊天中渲染丰富的输出内容（HTML预览、文件）。
 
 #### 消息通道（v0.8）
-- **组织范围的 IM 桥接** —— 使用 `BaseChannel` 抽象，为 Slack、Microsoft Teams、Discord、Feishu（Lark）、WeCom 和 DingTalk 提供出站消息传递。首个发布的实现是 Feishu；Slack、Teams、WeCom 和 Email 计划后续支持。
-- **Fernet 加密凭据** —— 应用密钥和加密密钥以静态加密方式存储；每个入站回调都会进行签名验证。
-- **交互式审批卡片** —— 原生于通道的 `GateHook`（目前支持 Feishu，接下来支持 Slack/Teams）会在敏感工具调用触发时向你的群组发送“审批/拒绝”卡片；工具会阻塞，直到群组成员点击作出决定。无需自定义工作流引擎，即可实现人在回路中的审批。
-- **按智能体配置审批路由** —— 提供三种模式（自动／仅内联／仅通道），以及审批人范围选择器（发起人／智能体所有者／任意组织成员）。无论决定来自聊天还是通道，统一的审计路径都会记录 `approver_user_id` 和 `decided_at`。如果未关联通道，自动模式会回退到内联模式，因此智能体始终能获得真实的审批体验。
-- **任务完成通知** —— 长时间运行的 ReAct 或 DAG 智能体可以在工作完成后，向组织的通道推送摘要卡片。可在设置 → 智能体 → 通知中按智能体进行配置。
-- **浏览并选择界面** —— 无需从供应商控制台复制原始通道 ID；门户会调用 IM 平台的 API 并显示群组选择器。
+- **组织级即时消息桥接**——用于发送消息的`BaseChannel`抽象，已实现对Feishu、Lark、Slack、WeCom和电子邮件的支持。
+- **使用Fernet加密的凭据**——应用密钥和加密密钥在静态存储时均经过加密；每个传入回调都会进行签名验证。
+- **交互式审批卡片**——通道原生的`GateHook`（目前支持Feishu，后续支持Slack/Teams）会在敏感工具调用触发时向群组发送“通过/拒绝”卡片；在群组成员点击裁决前，工具调用会一直阻塞。无需自定义工作流引擎，即可实现人工参与的审批。
+- **按智能体配置审批路由**——提供三种模式（自动／仅内联／仅通道）以及审批人范围选择器（发起人／智能体所有者／任意组织成员）。无论裁决来自聊天还是通道，统一的审计路径都会记录`approver_user_id`和`decided_at`。如果未关联通道，自动模式会回退到内联审批，确保智能体始终获得真实的审批体验。
+- **任务完成通知**——长时间运行的ReAct或DAG智能体可以在工作完成时，向组织的通道推送摘要卡片。可在“设置 → 智能体 → 通知”中按智能体进行配置。
+- **浏览并选择界面**——无需从供应商控制台复制原始通道ID；门户会调用即时消息平台的API并显示群组选择器。
 
 #### 平台
-- **多租户** —— JWT身份验证、组织隔离，以及包含使用情况分析和连接器指标的管理员面板。通过`WORKERS=N`支持多工作进程，并使用Redis中断代理在工作进程之间转发中断信号。
-- **市场** —— 发布和订阅智能体、API连接器和MCP服务器；启用相应模块后，还可发布和订阅技能与工作流。知识库和数据库连接器仍对其所有者保持私有。
-- **全局技能（SOP）** —— 为每位用户加载的可复用操作流程；渐进模式可减少约80%的token消耗。可选模块，默认关闭。
-- **Stripe计费与每用户配额** —— 可选通过Stripe Checkout + Customer Portal升级到Pro方案。配额链（每用户覆盖值 → 方案层级 → 系统默认值）支持使用`0`表示不受限制。管理员功能开关控制整个流程；不使用Stripe的私有部署保持简洁。
-- **评测中心** —— 测试数据集管理、由LLM评判的并行评测运行，以及按案例查看通过/失败、延迟和token结果，并支持自动轮询。
-- **对话恢复** —— 中断的轮次完成后会持久化合成的`tool_result`行；客户端会通过`/chat/resume`自动重新连接断开的SSE流，并采用指数退避策略，同时显示“正在重新连接……”指示器。
-- **6种语言** —— EN、ZH、JA、KO、DE、FR。翻译[完全自动化](https://docs.one.fim.ai/contributing#i18n)——单一术语表驱动每次LLM翻译调用（JSON、MDX、README），提交前钩子会拒绝手动编辑生成的语言环境文件。
-- **首次运行设置向导**、深色/浅色主题、命令面板、SSE流式传输、DAG可视化。
+- **多租户** —— JWT身份验证、组织隔离、带有使用情况分析和连接器指标的管理员面板。通过`WORKERS=N`支持多工作进程，并使用Redis中断代理实现跨工作进程中继。
+- **市场** —— 发布和订阅智能体、API连接器和MCP服务器；启用相应模块后，还可发布和订阅技能及工作流。知识库和数据库连接器始终对其所有者保持私有。
+- **全局技能（SOP）** —— 为每位用户加载的可复用操作规程；渐进模式可减少约80%的token消耗。可选模块，默认关闭。
+- **Stripe计费和每用户配额** —— 可选通过Stripe Checkout+Customer Portal升级Pro套餐。配额链（每用户覆盖值→套餐层级→系统默认值）中，`0`表示无限制。管理员功能标志控制整个流程；不使用Stripe的私有部署也能保持简洁。
+- **评估中心** —— 测试数据集管理、带有LLM评分判断的并行评估运行，以及支持自动轮询的逐案例通过/失败、延迟和token结果查看器。
+- **对话恢复** —— 中断轮次后会持久化合成的`tool_result`行；客户端通过`/chat/resume`以指数退避机制自动重新连接断开的SSE流，并显示“正在重新连接……”指示器。
+- **7种语言** —— EN、ZH、ZH-TW、JA、KO、DE、FR。翻译[完全自动化](https://docs.one.fim.ai/contributing#i18n)——单一术语表驱动每次LLM翻译调用（JSON、MDX、README），提交前钩子会拒绝手动修改生成的语言环境文件。
+- **首次运行设置向导**、深色/浅色主题、命令面板、流式SSE、DAG可视化。
 
 > 深入了解：[架构](https://docs.one.fim.ai/architecture/system-overview) · [钩子系统](https://docs.one.fim.ai/architecture/hook-system) · [通道](https://docs.one.fim.ai/configuration/channels/overview) · [执行模式](https://docs.one.fim.ai/concepts/execution-modes) · [为什么选择FIM One](https://docs.one.fim.ai/why) · [竞争格局](https://docs.one.fim.ai/strategy/competitive-landscape)
 

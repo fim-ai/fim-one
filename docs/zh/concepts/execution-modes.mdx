@@ -79,11 +79,11 @@ flowchart LR
 
 | 交付方式 | 描述 | 典型模式 |
 |----------|-------------|-------------|
-| **门户（Web UI）** | 内置的 Next.js 界面 | 独立模式、Hub |
-| **API（无头模式）** | HTTP/SSE 端点（`POST /api/react`、`/api/dag`、`/api/auto`） | Hub（程序化访问）、Copilot |
-| **iframe / 嵌入** | 注入宿主系统页面（计划中，尚未发布） | Copilot |
+| **门户（Web UI）** | 内置的Next.js界面 | 独立模式、Hub |
+| **API（无头）** | HTTP/SSE端点（`POST /api/react`、`/api/dag`、`/api/auto`） | Hub（程序化访问）、Copilot |
+| **嵌入脚本** | 注入宿主系统页面 | Copilot |
 
-交付方式和模式相关，但并非严格绑定：你可以通过 API 访问 Hub，也可以通过门户使用独立智能体。不过，典型模式是 Hub 使用门户，Copilot 使用 API。
+交付方式和模式相关，但并非固定绑定：你可以通过API访问Hub，也可以通过门户使用独立智能体。但典型模式是通过门户使用Hub，通过API使用Copilot。
 
 ## 执行引擎（内部实现）
 

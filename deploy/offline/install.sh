@@ -30,8 +30,9 @@
 # >= 2.17 (`docker compose`), and the bundle's CPU architecture.
 #
 # .env: on the first install, example.env is copied to .env and a block is
-# appended with new random JWT_SECRET_KEY, CREDENTIAL_ENCRYPTION_KEY and
-# POSTGRES_PASSWORD, COMPOSE_PROJECT_NAME=fim-one, COMPOSE_FILE (both compose
+# appended with new random JWT_SECRET_KEY, CREDENTIAL_ENCRYPTION_KEY,
+# POSTGRES_PASSWORD and FIM_SETUP_TOKEN (asked for when the first
+# administrator is created), COMPOSE_PROJECT_NAME=fim-one, COMPOSE_FILE (both compose
 # files) and the settings that avoid network access at runtime. An existing
 # .env is never changed. Without a .env, if Docker already has volumes of
 # the compose project fim-one (an earlier installation), the script stops:
@@ -54,7 +55,7 @@ dry_run=0
 start=1
 load=1
 
-usage() { sed -n '2,45p' "${script}"; }
+usage() { sed -n '2,42p' "${script}"; }
 log() { printf '[install] %s\n' "$*"; }
 die() { printf '[install] ERROR: %s\n' "$*" >&2; exit 1; }
 
@@ -224,6 +225,8 @@ COMPOSE_FILE=docker-compose.yml:docker-compose.offline.yml
 JWT_SECRET_KEY=$(random_hex)
 CREDENTIAL_ENCRYPTION_KEY=$(random_hex)
 POSTGRES_PASSWORD=$(random_hex)
+# Asked for once, on the page that creates the first administrator.
+FIM_SETUP_TOKEN=$(random_hex)
 # No network access at runtime: litellm's price table from the image,
 # web_fetch without the Jina reader.
 LITELLM_LOCAL_MODEL_COST_MAP=True
@@ -231,7 +234,7 @@ WEB_FETCH_PROVIDER=httpx
 "
   if [[ "${dry_run}" == "1" ]]; then
     log "would create .env from example.env and append:"
-    printf '%s\n' "${block}" | sed -E 's/^((JWT_SECRET_KEY|CREDENTIAL_ENCRYPTION_KEY|POSTGRES_PASSWORD)=).*/\1<random>/'
+    printf '%s\n' "${block}" | sed -E 's/^((JWT_SECRET_KEY|CREDENTIAL_ENCRYPTION_KEY|POSTGRES_PASSWORD|FIM_SETUP_TOKEN)=).*/\1<random>/'
   else
     umask 077
     cp example.env .env
@@ -253,4 +256,8 @@ if [[ "${start}" == "0" ]]; then
 fi
 log "Starting the services..."
 run docker compose -f docker-compose.yml -f docker-compose.offline.yml up -d --no-build
-log "Done. The portal listens on port 3000 of this host; the first account registered becomes the administrator."
+log "Done. The portal listens on port 3000 of this host. Create the administrator there; the page asks for the setup token:"
+log "  grep '^FIM_SETUP_TOKEN=' .env"
+if ! grep -qE '^CORS_ORIGINS=.' "$( [[ -f .env ]] && echo .env || echo example.env )"; then
+  log "NOTE: to open the portal at another address than http://localhost:3000, set CORS_ORIGINS in .env to that address (http://<this host>:3000) and run: docker compose up -d --no-build"
+fi

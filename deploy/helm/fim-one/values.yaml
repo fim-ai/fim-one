@@ -141,14 +141,18 @@ ingress:
 # Stored credentials can only be decrypted with the CREDENTIAL_ENCRYPTION_KEY
 # they were written with, so the key must never change once data exists.
 secrets:
-  # Name of an existing Secret with JWT_SECRET_KEY and
-  # CREDENTIAL_ENCRYPTION_KEY (it may hold other settings too, e.g.
+  # Name of an existing Secret with JWT_SECRET_KEY,
+  # CREDENTIAL_ENCRYPTION_KEY and FIM_SETUP_TOKEN (see setupToken; it may hold other settings too, e.g.
   # LLM_API_KEY). Loaded with envFrom. Recommended.
   existingSecret: ""
   # Or the two keys here (they end up in the chart's Secret). Any string of
   # 32 or more characters; `openssl rand -hex 32` gives 64.
   jwtSecretKey: ""
   credentialEncryptionKey: ""
+  # Asked for on the page that creates the first administrator
+  # (FIM_SETUP_TOKEN). Without it no account can be created. Not used once
+  # an administrator exists.
+  setupToken: ""
   # Trial installs only: generate every key and password the chart needs
   # (these two, and the bundled PostgreSQL and Redis passwords) on the first
   # install, read them back from the cluster on upgrades, keep the Secret on
@@ -168,8 +172,8 @@ extraEnvFromSecrets: []
 # Non-secret settings of the application (see example.env and
 # docs/configuration/environment-variables.mdx), as NAME: "value". Stored
 # in a ConfigMap. Values must be strings. The settings the chart decides
-# (FORWARDED_ALLOW_IPS, WORKERS, CODE_EXEC_BACKEND, HOSTNAME, PORT,
-# DOCKER_HOST, DATABASE_URL, REDIS_URL, POSTGRES_PASSWORD, REDIS_PASSWORD)
+# (FORWARDED_ALLOW_IPS, WORKERS, CODE_EXEC_BACKEND, ALLOW_LOCAL_CODE_EXEC,
+# HOSTNAME, PORT, DOCKER_HOST, DATABASE_URL, REDIS_URL, POSTGRES_PASSWORD, REDIS_PASSWORD)
 # are refused here, in secrets.env and in extraEnv, and a Secret loaded
 # with envFrom cannot override them.
 config:

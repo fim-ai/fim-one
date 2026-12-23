@@ -146,56 +146,56 @@ description: "关于 FIM One 的常见问题 — 设置、功能、许可等。"
   <Accordion title="ReAct 模式和 DAG 模式有什么区别？">
     FIM One 提供两种执行引擎，分别适用于不同类型的任务：
 
-    | | ReAct（Standard） | DAG（Planner） |
+    | | ReAct（标准） | DAG（规划器） |
     |---|---|---|
-    | **工作原理** | 单一推理循环：推理、执行、观察，重复此过程 | LLM 将目标分解为依赖关系图；独立步骤并行运行 |
+    | **工作方式** | 单一推理循环：推理、行动、观察，循环往复 | LLM 将目标分解为依赖图；独立步骤并行运行 |
     | **最适合** | 聚焦查询、单系统查找、对话任务 | 多步骤任务、跨系统编排、并行数据收集 |
-    | **并发性** | 顺序执行（一次执行一个工具） | 并发执行（独立步骤通过 asyncio 同时运行） |
-    | **重新规划** | 不适用 | 如果未达成目标，最多总共执行3轮（首次规划加2次自动重新规划） |
+    | **并发性** | 顺序执行（一次调用一个工具） | 并发执行（独立步骤通过asyncio同时运行） |
+    | **重新规划** | 不适用 | 如果未达成目标，最多总共进行3轮（首次规划加上2次自动重新规划） |
 
-    聊天和新建的智能体默认以 **Standard**（ReAct）模式启动。**Auto** 模式使用快速 LLM 分类器分析每个传入查询，并自动将其路由到最合适的引擎。通过聊天界面中的三向切换控件选择模式（Auto / Standard / Planner）。
+    聊天和新建的智能体默认以**标准**（ReAct）模式启动。**自动**模式使用快速LLM分类器分析每个传入查询，并自动将其路由到最合适的引擎。通过聊天界面中的三向切换控件选择模式（自动／标准／规划器）。
 
     如需深入了解，请参阅[执行模式](/concepts/execution-modes)。
   </Accordion>
 
   <Accordion title="如何添加新的连接器？">
-    FIM One 提供三种创建连接器的方式——无需编写 Python 代码：
+    FIM One 提供三种创建连接器的方式——无需编写Python代码：
 
-    **1. 导入 OpenAPI 规范**——上传 YAML、JSON 文件，或指向 OpenAPI 规范的 URL。FIM One 会解析该规范，并自动生成包含所有操作的连接器。
+    **1. 导入OpenAPI规范**——上传YAML、JSON文件，或提供指向OpenAPI规范的URL。FIM One 会解析该规范，并自动生成包含所有操作的连接器。
 
-    **2. AI 聊天构建器**——用自然语言描述要连接的 API。AI 会在对话中生成并迭代连接器配置，并使用10个专用构建器工具完成设置、操作、测试和智能体接入。
+    **2. AI聊天构建器**——用自然语言描述要连接的API。AI 会在对话中生成并迭代连接器配置，并使用10个专用构建器工具完成设置、操作、测试和智能体连接。
 
-    **3. MCP 协议**——直接连接任意 MCP（Model Context Protocol）服务器。第三方 MCP 生态开箱即用。
+    **3. MCP协议**——直接连接任意MCP（Model Context Protocol）服务器。第三方MCP生态系统开箱即用。
 
-    对于数据库连接器，请配置连接详细信息（主机、端口、凭据），FIM One 会自动生成架构 introspection 和查询工具。
+    对于数据库连接器，请配置连接详细信息（主机、端口、凭据），FIM One 会自动生成架构内省和查询工具。
 
-    请参阅 [AI Builder](/concepts/ai-builder) 文档和[扩展指南](/extension-guide)以获取分步说明。
+    请参阅[AI构建器](/concepts/ai-builder)文档和[扩展指南](/extension-guide)了解分步说明。
   </Accordion>
 
-  <Accordion title="我可以将 FIM One 嵌入现有系统吗？">
-    可以。FIM One 的 **Copilot 模式**意味着将智能体置于宿主系统的 UI 中：
+  <Accordion title="可以将 FIM One 嵌入现有系统吗？">
+    可以。FIM One 的**Copilot模式**意味着将智能体置于宿主系统的UI中：
 
-    - **iframe / Widget**——组织管理员为组织共享的智能体以及允许显示这些智能体的网站创建嵌入密钥（设置 → 组织 → 嵌入密钥）。宿主页面加载 `/embed/fim-embed-v1.js`；宿主后端为每个已登录用户使用密钥 secret 换取短时令牌（`POST /api/embed/token`）。嵌入式聊天会按业务记录保留对话，并在每条消息中接收当前页面的详细信息。为宿主系统的用户创建账户需要平台管理员审批；该审批涵盖审批时密钥所对应的智能体和允许的来源，不涵盖之后这些智能体自身配置的变更；更改密钥对应的智能体或来源会撤销该密钥。在按套餐销售访问权限的实例（`paid_only`）上，嵌入密钥不会创建账户：请先创建账户并为其分配套餐。
-    - **API**——从你自己的页面或 Widget 调用 FastAPI 后端（`POST /api/react`、`/api/dag`、`/api/auto`，通过 SSE 流式传输）。
+    - **iframe／Widget**——组织管理员为组织共享的智能体以及允许显示这些智能体的网站创建嵌入密钥（设置→组织→嵌入密钥）。宿主页面加载`/embed/fim-embed-v1.js`；宿主后端为每个已登录用户使用密钥机密交换短期令牌（`POST /api/embed/token`）。嵌入式聊天会按业务记录保留对话，并在每条消息中接收当前页面的详细信息。为宿主用户创建账户需要平台管理员审批；该审批涵盖密钥所关联的智能体和获准来源，且不涵盖之后对这些智能体自身配置的更改；更改密钥关联的智能体或来源会使密钥失效。在按套餐销售访问权限的实例（`paid_only`）上，嵌入密钥不会创建账户：请先创建账户并为其分配套餐。
+    - **API**——从自有页面或Widget调用FastAPI后端（`POST /api/react`、`/api/dag`、`/api/auto`，通过SSE进行流式传输）。
 
-    在 Copilot 模式下，AI 会在用户熟悉的界面中与用户协同工作——查询数据、生成报告并编排操作，无需用户切换应用程序。
+    在Copilot模式下，AI 会在用户熟悉的界面中与其协作——查询数据、生成报告并编排操作，无需用户切换应用。
 
-    请参阅[执行模式](/concepts/execution-modes)，了解 Standalone、Copilot 和 Hub 交付模式；请参阅 [API 概览](/api/overview) 了解流式端点。
+    请参阅[执行模式](/concepts/execution-modes)了解独立、Copilot和Hub交付模式，并参阅[API概览](/api/overview)了解流式端点。
   </Accordion>
 
   <Accordion title="翻译系统如何工作？">
-    FIM One 支持6种语言（英语、中文、日语、韩语、德语和法语），并提供完全自动化的翻译流水线：
+    FIM One 支持7种语言（英语、简体中文和繁体中文、日语、韩语、德语、法语），并配备全自动翻译流水线：
 
-    1. **仅编辑英文源文件**——UI 字符串位于 `frontend/messages/en/*.json`，文档位于 `docs/*.mdx`（根目录）和 `README.md`。
-    2. **提交时自动翻译**——pre-commit 钩子会检测英文文件的变更，并通过项目的 Fast LLM 进行翻译。翻译采用增量方式：仅处理新增、修改或删除的内容。
-    3. **切勿手动编辑已翻译文件**——`messages/zh/`、`messages/ja/`、`docs/zh/`、`docs/ja/` 等目录中的文件均为自动生成，后续会被覆盖。
+    1. **仅编辑英语源文件**——UI字符串位于`frontend/messages/en/*.json`，文档位于`docs/*.mdx`（根目录）和`README.md`。
+    2. **提交时自动翻译**——pre-commit钩子检测英语文件的更改，并通过项目的Fast LLM进行翻译。翻译采用增量方式：仅处理新增、修改或删除的内容。
+    3. **绝不要手动编辑翻译文件**——`messages/zh/`、`messages/ja/`、`docs/zh/`、`docs/ja/`等目录中的文件均为自动生成文件，后续会被覆盖。
 
-    克隆后设置翻译钩子：
+    克隆后如需设置翻译钩子：
     ```bash
     bash scripts/setup-hooks.sh
     ```
 
-    强制完整重新翻译：
+    如需强制完整重新翻译：
     ```bash
     uv run scripts/translate.py --all
     ```

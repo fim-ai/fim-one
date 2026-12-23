@@ -127,13 +127,13 @@ secrets.existingSecret, extraEnvFromSecrets), and may not be given in
 config, secrets.env or extraEnv.
 */}}
 {{- define "fim-one.reservedEnv" -}}
-FORWARDED_ALLOW_IPS WORKERS CODE_EXEC_BACKEND HOSTNAME PORT DOCKER_HOST DATABASE_URL REDIS_URL POSTGRES_PASSWORD REDIS_PASSWORD
+FORWARDED_ALLOW_IPS WORKERS CODE_EXEC_BACKEND ALLOW_LOCAL_CODE_EXEC HOSTNAME PORT DOCKER_HOST DATABASE_URL REDIS_URL POSTGRES_PASSWORD REDIS_PASSWORD
 {{- end }}
 
 {{/* Fail early on combinations that cannot work or are not supported. */}}
 {{- define "fim-one.validate" -}}
 {{- $v := .Values -}}
-{{- $howto := "see deploy/helm/fim-one/README.md \"Keys\": kubectl create secret generic fim-one-keys --from-literal=JWT_SECRET_KEY=$(openssl rand -hex 32) --from-literal=CREDENTIAL_ENCRYPTION_KEY=$(openssl rand -hex 32), then --set secrets.existingSecret=fim-one-keys" -}}
+{{- $howto := "see deploy/helm/fim-one/README.md \"Keys\": kubectl create secret generic fim-one-keys --from-literal=JWT_SECRET_KEY=$(openssl rand -hex 32) --from-literal=CREDENTIAL_ENCRYPTION_KEY=$(openssl rand -hex 32) --from-literal=FIM_SETUP_TOKEN=$(openssl rand -hex 16), then --set secrets.existingSecret=fim-one-keys" -}}
 {{- if hasKey $v "replicaCount" -}}
 {{- if ne (int $v.replicaCount) 1 -}}
 {{- fail "replicaCount: more than one application pod is not supported (README.md \"Replicas\"); the chart always runs one" -}}

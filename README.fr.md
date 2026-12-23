@@ -81,11 +81,12 @@ cd fim-one
 
 cp example.env .env
 # Edit .env: set LLM_API_KEY (and optionally LLM_BASE_URL, LLM_MODEL)
+echo "FIM_SETUP_TOKEN=$(openssl rand -hex 16)" >> .env   # asked for when you create the admin account
 
 docker compose up --build -d
 ```
 
-Ouvrez http://localhost:3000 — au premier lancement, vous créerez un compte administrateur. C'est tout.
+Ouvrez http://localhost:3000 — lors du premier lancement, vous créerez un compte administrateur avec le jeton de configuration (`grep FIM_SETUP_TOKEN .env`).
 
 ```bash
 docker compose up -d          # start
@@ -147,22 +148,22 @@ cd frontend && pnpm install && cd ..
 - **Artefacts des outils** — Les sorties enrichies (aperçus HTML, fichiers) sont affichées directement dans le chat.
 
 #### Canaux de messagerie (v0.8)
-- **Passerelle IM à l’échelle de l’organisation** — abstraction `BaseChannel` pour la messagerie sortante via Slack, Microsoft Teams, Discord, Feishu (Lark), WeCom et DingTalk. La première implémentation disponible est Feishu ; Slack / Teams / WeCom / Email sont prévus.
-- **Identifiants chiffrés avec Fernet** — les secrets d’application et les clés de chiffrement sont chiffrés au repos ; chaque signature de callback entrant est vérifiée.
-- **Cartes d’approbation interactives** — le `GateHook` natif du canal (Feishu aujourd’hui, Slack/Teams ensuite) publie une carte Approuver / Rejeter dans votre groupe lorsqu’un appel d’outil sensible est déclenché ; l’outil reste bloqué jusqu’à ce qu’un membre du groupe sélectionne une décision. Une approbation avec intervention humaine, sans moteur de workflow personnalisé.
-- **Routage des approbations configurable par agent** — trois modes (Automatique / Inline uniquement / Canal uniquement), avec un sélecteur de périmètre de l’approbateur (initiateur / propriétaire de l’agent / tout membre de l’organisation). Un même parcours d’audit renseigne `approver_user_id` et `decided_at`, que la décision provienne du chat ou du canal. En mode Automatique, le système revient au mode inline si aucun canal n’est associé, afin que les agents disposent toujours d’une véritable interface d’approbation.
-- **Notifications de fin de tâche** — les agents ReAct ou DAG de longue durée peuvent envoyer une carte récapitulative dans le canal de l’organisation lorsque le travail est terminé. Configuration par agent dans Paramètres → Agent → Notifications.
-- **Interface de navigation et de sélection** — plus besoin de copier des identifiants de canal bruts depuis la console du fournisseur ; le portail appelle l’API de la plateforme IM et affiche un sélecteur de groupe.
+- **Pont de messagerie au niveau de l’organisation** — abstraction `BaseChannel` pour la messagerie sortante, avec des implémentations pour Feishu, Lark, Slack, WeCom et les e-mails.
+- **Identifiants chiffrés avec Fernet** — les secrets d’application et les clés de chiffrement sont chiffrés au repos ; la signature de chaque callback entrant est vérifiée.
+- **Cartes d’approbation interactives** — `GateHook` natif du canal (Feishu aujourd’hui, Slack/Teams ensuite) publie une carte Approuver / Rejeter dans votre groupe lorsqu’un appel d’outil sensible est déclenché ; l’outil reste bloqué jusqu’à ce qu’un membre du groupe sélectionne une décision. Une approbation avec intervention humaine, sans moteur de workflow personnalisé.
+- **Routage des approbations configurable par agent** — trois modes (Automatique / Inline uniquement / Canal uniquement), avec un sélecteur de périmètre des approbateurs (initiateur / propriétaire de l’agent / tout membre de l’organisation). Un même chemin d’audit renseigne `approver_user_id` et `decided_at`, que la décision provienne du chat ou du canal. En mode automatique, le système revient au mode inline si aucun canal n’est associé, afin que les agents disposent toujours d’une véritable expérience d’approbation.
+- **Notifications de fin de tâche** — les agents ReAct ou DAG exécutant des tâches longues peuvent envoyer une carte récapitulative au canal de l’organisation lorsque le travail est terminé. Configuration par agent dans Paramètres → Agent → Notifications.
+- **Interface de sélection par exploration** — plus besoin de copier des identifiants de canaux bruts depuis la console du fournisseur ; le portail appelle l’API de la plateforme de messagerie instantanée et affiche un sélecteur de groupes.
 
 #### Plateforme
-- **Multi-tenant** — Authentification JWT, isolation des organisations, panneau d’administration avec analyses d’utilisation et métriques des connecteurs. Prise en charge de plusieurs workers via `WORKERS=N`, avec un broker d’interruptions Redis pour le relais entre workers.
-- **Marketplace** — Publiez et abonnez-vous à des agents, des connecteurs API et des serveurs MCP, ainsi qu’à des compétences et des workflows lorsque ces modules sont activés. Les bases de connaissances et les connecteurs de bases de données restent privés et réservés à leur propriétaire.
-- **Compétences globales (SOP)** — Procédures opérationnelles réutilisables chargées pour chaque utilisateur ; le mode progressif réduit l’utilisation de tokens d’environ 80 %. Module facultatif, désactivé par défaut.
-- **Facturation Stripe et quotas par utilisateur** — Mise à niveau facultative vers le forfait Pro via Stripe Checkout et le Customer Portal. Chaîne de quotas (remplacement par utilisateur → niveau du forfait → valeur par défaut du système), avec `0` pour un nombre illimité. Un feature flag d’administration contrôle l’ensemble du pipeline ; les déploiements privés sans Stripe restent épurés.
-- **Centre d’évaluation** — Gestion des jeux de données de test, exécutions d’évaluation parallèles avec jugements évalués par un LLM, et interface de consultation des résultats réussite/échec, latence et tokens par cas, avec interrogation automatique.
-- **Récupération des conversations** — Des lignes synthétiques `tool_result` sont conservées après les tours interrompus ; les clients se reconnectent automatiquement aux flux SSE interrompus via `/chat/resume`, avec un délai exponentiel et un indicateur « Reconnexion… ».
-- **6 langues** — EN, ZH, JA, KO, DE, FR. Les traductions sont [entièrement automatisées](https://docs.one.fim.ai/contributing#i18n) : un glossaire unique pilote chaque appel de traduction LLM (JSON, MDX, README), et le hook de pré-commit refuse les modifications manuelles des fichiers de langue générés.
-- **Assistant de configuration au premier démarrage**, thème sombre/clair, palette de commandes, SSE en streaming, visualisation des DAG.
+- **Multi-locataire** — Authentification JWT, isolation des organisations, panneau d’administration avec analyses d’utilisation et métriques des connecteurs. Prise en charge de plusieurs workers via `WORKERS=N`, avec un broker d’interruptions Redis pour le relais entre workers.
+- **Marketplace** — Publiez et abonnez-vous à des agents, des connecteurs d’API et des serveurs MCP, ainsi qu’à des compétences et des workflows lorsque ces modules sont activés. Les bases de connaissances et les connecteurs de bases de données restent privés et appartiennent à leur propriétaire.
+- **Compétences globales (SOP)** — Procédures opérationnelles réutilisables chargées pour chaque utilisateur ; le mode progressif réduit le nombre de tokens d’environ 80 %. Module facultatif, désactivé par défaut.
+- **Facturation Stripe et quotas par utilisateur** — Mise à niveau facultative vers le forfait Pro via Stripe Checkout + Customer Portal. Chaîne de quotas (remplacement par utilisateur → niveau de forfait → valeur par défaut du système), avec `0` pour un quota illimité. Un feature flag d’administration contrôle l’ensemble du pipeline ; les déploiements privés sans Stripe restent propres.
+- **Centre d’évaluation** — Gestion des jeux de données de test, exécutions d’évaluation en parallèle avec des jugements évalués par un LLM, visualiseur des résultats réussite/échec, latence et tokens par cas, avec interrogation automatique.
+- **Récupération des conversations** — Les lignes synthétiques `tool_result` sont conservées après les tours interrompus ; les clients se reconnectent automatiquement aux flux SSE interrompus via `/chat/resume`, avec une temporisation exponentielle et un indicateur « Reconnexion… ».
+- **7 langues** — EN, ZH, ZH-TW, JA, KO, DE, FR. Les traductions sont [entièrement automatisées](https://docs.one.fim.ai/contributing#i18n) : un glossaire unique pilote chaque appel de traduction LLM (JSON, MDX, README), et le hook de pre-commit refuse les modifications manuelles des fichiers de langue générés.
+- **Assistant de configuration initiale**, thème sombre/clair, palette de commandes, flux SSE, visualisation des DAG.
 
 > Pour aller plus loin : [Architecture](https://docs.one.fim.ai/architecture/system-overview) · [Système de hooks](https://docs.one.fim.ai/architecture/hook-system) · [Canaux](https://docs.one.fim.ai/configuration/channels/overview) · [Modes d’exécution](https://docs.one.fim.ai/concepts/execution-modes) · [Pourquoi FIM One](https://docs.one.fim.ai/why) · [Paysage concurrentiel](https://docs.one.fim.ai/strategy/competitive-landscape)
 

@@ -79,11 +79,11 @@ Jeder Konnektor ist eine unabhängige Brücke. Das Hinzufügen oder Entfernen ei
 
 | Bereitstellung | Beschreibung | Typischer Modus |
 |----------|-------------|-------------|
-| **Portal (Web UI)** | Integrierte Next.js-Oberfläche | Eigenständig, Hub |
+| **Portal (Web-UI)** | Integrierte Next.js-Oberfläche | Eigenständig, Hub |
 | **API (headless)** | HTTP/SSE-Endpunkte (`POST /api/react`, `/api/dag`, `/api/auto`) | Hub (programmatischer Zugriff), Copilot |
-| **iframe / Embed** | In Seiten des Host-Systems eingebettet (geplant, noch nicht veröffentlicht) | Copilot |
+| **Embed-Skript** | In Seiten des Hostsystems injiziert | Copilot |
 
-Bereitstellung und Modus hängen zusammen, sind aber nicht fest miteinander verknüpft: Sie können über die API auf einen Hub zugreifen oder einen eigenständigen Agent über das Portal verwenden. Das typische Muster ist jedoch das Portal für den Hub und die API für Copilot.
+Bereitstellung und Modus hängen zusammen, sind aber nicht fest miteinander verknüpft: Sie können über die API auf einen Hub zugreifen oder einen eigenständigen Agenten über das Portal verwenden. Das typische Muster ist jedoch das Portal für den Hub und die API für Copilot.
 
 ## Ausführungs-Engines (interne Implementierung)
 

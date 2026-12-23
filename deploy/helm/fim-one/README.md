@@ -51,7 +51,8 @@ Create them once, in the namespace of the release:
 kubectl create namespace fim-one
 kubectl -n fim-one create secret generic fim-one-keys \
   --from-literal=JWT_SECRET_KEY=$(openssl rand -hex 32) \
-  --from-literal=CREDENTIAL_ENCRYPTION_KEY=$(openssl rand -hex 32)
+  --from-literal=CREDENTIAL_ENCRYPTION_KEY=$(openssl rand -hex 32) \
+  --from-literal=FIM_SETUP_TOKEN=$(openssl rand -hex 16)
 kubectl -n fim-one create secret generic fim-one-db \
   --from-literal=POSTGRES_PASSWORD=$(openssl rand -hex 24)
 kubectl -n fim-one create secret generic fim-one-redis \
@@ -62,8 +63,12 @@ and pass `--set secrets.existingSecret=fim-one-keys
 --set postgresql.auth.existingSecret=fim-one-db
 --set redis.auth.existingSecret=fim-one-redis`. Alternatives:
 `secrets.jwtSecretKey` / `secrets.credentialEncryptionKey` (32 characters or
-more) and `postgresql.auth.password` / `redis.auth.password` in your values
+more), `secrets.setupToken` and `postgresql.auth.password` / `redis.auth.password` in your values
 file; they are then stored in the chart's Secret `<release>-fim-one-secrets`.
+
+`FIM_SETUP_TOKEN` is asked for on the page that creates the first
+administrator; without it no account can be created. It is not used once an
+administrator exists.
 
 Passwords go into connection URLs unescaped: use letters, digits and
 `- . _ ~` only, at least 16 characters (`openssl rand -hex 24` qualifies).
@@ -102,11 +107,13 @@ Settings that are not secret go under `config` (a ConfigMap); secret ones
 (`LLM_API_KEY`, ...) into `fim-one-keys`, another Secret named in
 `extraEnvFromSecrets`, or `secrets.env`. The names are those of
 `example.env`. The first start runs every database migration and can take a
-few minutes; the first account registered becomes the administrator.
+few minutes. Then open the portal and create the administrator with the
+setup token (`FIM_SETUP_TOKEN`, see [Keys](#keys)).
 
 To reach it without an Ingress:
-`kubectl -n fim-one port-forward svc/fim-one 3000:3000`, then
-<http://localhost:3000/>. With `ingress.enabled=true`, `/` goes to the portal
+`kubectl -n fim-one port-forward svc/fim-one 3000:3000 8000:8000`, then
+<http://localhost:3000/> (opened on port 3000, the portal sends chat to port
+8000 of the same host). With `ingress.enabled=true`, `/` goes to the portal
 and, with `ingress.apiDirect` (default), `/api` and `/uploads` go to the API
 port directly. For ingress-nginx, turn off response buffering and raise the
 read timeout for chat streams (see the `ingress.annotations` comment).
@@ -131,7 +138,8 @@ from `X-Forwarded-For` only when the request comes from a trusted proxy
   (IPv4) or `/16` (IPv6) are refused; `forwardedFor.allowAny=true` allows
   any source on purpose.
 
-`FORWARDED_ALLOW_IPS`, `WORKERS`, `CODE_EXEC_BACKEND`, `HOSTNAME`, `PORT`,
+`FORWARDED_ALLOW_IPS`, `WORKERS`, `CODE_EXEC_BACKEND`,
+`ALLOW_LOCAL_CODE_EXEC`, `HOSTNAME`, `PORT`,
 `DOCKER_HOST`, `DATABASE_URL`, `REDIS_URL`, `POSTGRES_PASSWORD` and
 `REDIS_PASSWORD` are set by the chart in the container's `env`, which
 takes precedence over every Secret loaded with `envFrom`; `config`,

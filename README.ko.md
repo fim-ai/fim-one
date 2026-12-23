@@ -81,11 +81,12 @@ cd fim-one
 
 cp example.env .env
 # Edit .env: set LLM_API_KEY (and optionally LLM_BASE_URL, LLM_MODEL)
+echo "FIM_SETUP_TOKEN=$(openssl rand -hex 16)" >> .env   # asked for when you create the admin account
 
 docker compose up --build -d
 ```
 
-http://localhost:3000 을 열어주세요 — 처음 실행할 때 관리자 계정을 만들게 됩니다. 끝입니다.
+http://localhost:3000을 여세요. 처음 실행할 때 설정 토큰(`grep FIM_SETUP_TOKEN .env`)으로 관리자 계정을 생성합니다.
 
 ```bash
 docker compose up -d          # start
@@ -147,24 +148,24 @@ cd frontend && pnpm install && cd ..
 - **도구 아티팩트** — 풍부한 출력(HTML 미리보기, 파일)을 채팅 내에서 렌더링합니다.
 
 #### 메시징 채널 (v0.8)
-- **조직 범위 IM 브리지** — Slack, Microsoft Teams, Discord, Feishu (Lark), WeCom, DingTalk에서 아웃바운드 메시징을 지원하는 `BaseChannel` 추상화입니다. 첫 번째 제공 구현은 Feishu이며, Slack / Teams / WeCom / Email은 지원 예정입니다.
-- **Fernet로 암호화된 자격 증명** — 앱 시크릿과 암호화 키는 저장 시 암호화되며, 모든 인바운드 콜백은 서명 검증을 거칩니다.
-- **대화형 승인 카드** — 채널 네이티브 `GateHook`(현재 Feishu 지원, 다음은 Slack/Teams)이 민감한 도구 호출이 발생하면 그룹에 승인 / 거부 카드를 게시합니다. 그룹 구성원이 결정을 선택할 때까지 도구 실행이 차단됩니다. 별도의 워크플로 엔진 없이도 사람의 검토가 포함된 승인 절차를 구현할 수 있습니다.
-- **에이전트별 구성 가능한 승인 라우팅** — 세 가지 모드(Auto / Inline only / Channel only)와 승인자 범위 선택기(시작자 / 에이전트 소유자 / 모든 조직 구성원)를 제공합니다. 채팅에서 결정했든 채널에서 결정했든 하나의 감사 경로에서 `approver_user_id`와 `decided_at`을 기록합니다. 채널이 연결되지 않은 경우 Auto 모드는 인라인으로 대체되므로 에이전트는 항상 실제 승인 UX를 사용할 수 있습니다.
-- **작업 완료 알림** — 장시간 실행되는 ReAct 또는 DAG 에이전트는 작업이 완료되면 조직의 채널에 요약 카드를 보낼 수 있습니다. Settings → Agent → Notifications에서 에이전트별로 구성할 수 있습니다.
+- **조직 단위 IM 브리지** — Feishu, Lark, Slack, WeCom 및 이메일을 지원하는 아웃바운드 메시징용 `BaseChannel` 추상화입니다.
+- **Fernet 암호화 자격 증명** — 앱 시크릿과 암호화 키를 저장 시 암호화하며, 모든 인바운드 콜백의 서명을 검증합니다.
+- **대화형 승인 카드** — 채널 네이티브 `GateHook`(현재 Feishu 지원, Slack/Teams는 다음 지원 예정)이 민감한 도구 호출이 발생하면 그룹에 승인 / 거부 카드를 게시합니다. 그룹 구성원이 결정을 선택할 때까지 도구가 차단됩니다. 별도의 워크플로 엔진 없이도 휴먼 인 더 루프 승인을 제공합니다.
+- **에이전트별 승인 라우팅 구성** — 세 가지 모드(자동 / 인라인만 / 채널만)와 승인자 범위 선택기(시작자 / 에이전트 소유자 / 조직 구성원 누구나)를 제공합니다. 결정이 채팅에서 내려졌는지 채널에서 내려졌는지와 관계없이 하나의 감사 경로에 `approver_user_id`와 `decided_at`이 기록됩니다. 연결된 채널이 없으면 자동 모드가 인라인으로 대체되므로 에이전트는 항상 실제 승인 UX를 사용할 수 있습니다.
+- **작업 완료 알림** — 장시간 실행되는 ReAct 또는 DAG 에이전트는 작업이 완료되면 조직의 채널에 요약 카드를 전송할 수 있습니다. 설정 → 에이전트 → 알림에서 에이전트별로 구성할 수 있습니다.
 - **찾아보기 및 선택 UI** — 공급업체 콘솔에서 원시 채널 ID를 복사할 필요가 없습니다. 포털이 IM 플랫폼의 API를 호출하고 그룹 선택기를 표시합니다.
 
 #### 플랫폼
-- **멀티 테넌트** — JWT 인증, 조직 격리, 사용량 분석 및 커넥터 지표를 제공하는 관리자 패널. 교차 워커 릴레이를 위한 Redis 인터럽트 브로커와 `WORKERS=N`을 통한 멀티 워커 지원.
+- **멀티 테넌트** — JWT 인증, 조직 격리, 사용량 분석 및 커넥터 지표를 제공하는 관리자 패널. 교차 워커 릴레이를 위한 Redis 인터럽트 브로커와 `WORKERS=N`을 통한 멀티 워커를 지원합니다.
 - **마켓플레이스** — 에이전트, API 커넥터 및 MCP 서버를 게시하고 구독할 수 있으며, 해당 모듈이 활성화된 경우 스킬과 워크플로도 지원합니다. 지식 베이스와 데이터베이스 커넥터는 소유자에게 비공개로 유지됩니다.
-- **전역 스킬(SOP)** — 모든 사용자에게 로드되는 재사용 가능한 운영 절차입니다. 프로그레시브 모드를 사용하면 토큰을 약 80% 절감할 수 있습니다. 선택적 모듈이며 기본적으로 비활성화되어 있습니다.
-- **Stripe 결제 및 사용자별 할당량** — Stripe Checkout + Customer Portal을 통한 선택적 Pro 플랜 업그레이드. 할당량 적용 순서는 사용자별 재정의 → 플랜 등급 → 시스템 기본값이며, `0`은 무제한을 의미합니다. 관리자 기능 플래그로 전체 파이프라인을 제어하며, Stripe가 없는 프라이빗 배포 환경에서도 불필요한 요소가 노출되지 않습니다.
-- **평가 센터** — 테스트 데이터셋 관리, LLM이 평가한 판정을 사용하는 병렬 평가 실행, 케이스별 통과/실패/지연 시간/토큰 결과 뷰어와 자동 폴링을 제공합니다.
-- **대화 복구** — 중단된 턴 이후에도 합성 `tool_result` 행이 유지됩니다. 클라이언트는 `/chat/resume`을 통해 연결이 끊긴 SSE 스트림에 지수 백오프로 자동 재연결하며, “다시 연결 중…” 표시를 제공합니다.
-- **6개 언어** — EN, ZH, JA, KO, DE, FR. 번역은 [완전히 자동화](https://docs.one.fim.ai/contributing#i18n)되어 있으며, 단일 용어집이 모든 LLM 번역 호출(JSON, MDX, README)을 관리합니다. pre-commit 훅은 생성된 로케일 파일을 수동으로 수정하는 작업을 거부합니다.
+- **글로벌 스킬(SOP)** — 모든 사용자에게 로드되는 재사용 가능한 운영 절차이며, 프로그레시브 모드에서는 토큰을 약 80% 절감합니다. 선택적 모듈이며 기본적으로 비활성화되어 있습니다.
+- **Stripe 결제 및 사용자별 할당량** — Stripe Checkout + Customer Portal을 통한 선택적 Pro 플랜 업그레이드. 할당량 적용 순서(사용자별 재정의 → 플랜 등급 → 시스템 기본값)에서 `0`은 무제한을 의미합니다. 관리자 기능 플래그가 전체 파이프라인을 제어하므로 Stripe를 사용하지 않는 프라이빗 배포 환경도 불필요한 구성 없이 사용할 수 있습니다.
+- **평가 센터** — 테스트 데이터셋 관리, LLM이 평가한 결과를 사용하는 병렬 평가 실행, 케이스별 통과/실패/지연 시간/토큰 결과 뷰어 및 자동 폴링을 제공합니다.
+- **대화 복구** — 중단된 턴 이후에도 합성 `tool_result` 행이 유지됩니다. 클라이언트는 지수 백오프와 "재연결 중…" 표시기를 사용해 `/chat/resume`을 통해 끊어진 SSE 스트림에 자동으로 다시 연결합니다.
+- **7개 언어** — EN, ZH, ZH-TW, JA, KO, DE, FR. 번역은 [완전히 자동화](https://docs.one.fim.ai/contributing#i18n)되어 있으며, 단일 용어집이 모든 LLM 번역 호출(JSON, MDX, README)을 관리합니다. pre-commit hook은 생성된 로케일 파일을 수동으로 편집하지 못하도록 차단합니다.
 - **최초 실행 설정 마법사**, 다크/라이트 테마, 명령 팔레트, 스트리밍 SSE, DAG 시각화.
 
-> 자세히 보기: [아키텍처](https://docs.one.fim.ai/architecture/system-overview) · [훅 시스템](https://docs.one.fim.ai/architecture/hook-system) · [채널](https://docs.one.fim.ai/configuration/channels/overview) · [실행 모드](https://docs.one.fim.ai/concepts/execution-modes) · [Why FIM One](https://docs.one.fim.ai/why) · [경쟁 환경](https://docs.one.fim.ai/strategy/competitive-landscape)
+> 자세히 알아보기: [아키텍처](https://docs.one.fim.ai/architecture/system-overview) · [Hook 시스템](https://docs.one.fim.ai/architecture/hook-system) · [채널](https://docs.one.fim.ai/configuration/channels/overview) · [실행 모드](https://docs.one.fim.ai/concepts/execution-modes) · [Why FIM One](https://docs.one.fim.ai/why) · [경쟁 환경](https://docs.one.fim.ai/strategy/competitive-landscape)
 
 ## 아키텍처
 

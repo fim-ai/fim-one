@@ -24,7 +24,7 @@ Dify / Manus are **replacement products** — they ask users to move work into a
 | **Planning** | Human-designed static DAGs | Multi-agent Chain-of-Thought | Static workflows + dynamic agents | LLM DAG planning + ReAct loops |
 | **Legacy system integration** | API nodes (manual wiring) | None | Plugin marketplace | Connector Platform (standardized) |
 | **Cross-system orchestration** | No | No | No | Yes (one agent across several systems) |
-| **Embeddable** | iframe + script embed | API only | Chat SDK + 10+ channels | API (iframe / widget planned) |
+| **Embeddable** | iframe + script embed | API only | Chat SDK + 10+ channels | Embed script + API |
 | **Human confirmation** | No | No | No | Yes (pre-execution gate) |
 | **Self-hosted** | Yes (Docker Compose) | No | Yes (Coze Studio, Apache 2.0) | Yes (Docker Compose) |
 | **License** | Apache 2.0 | Proprietary | Apache 2.0 (Coze Studio) | Source Available |
@@ -69,9 +69,9 @@ Embedded:    an embed script opens the agent's chat in an iframe, with
 
 Connector actions marked as requiring confirmation need explicit user approval. Implemented as a pre-execution hook -- does not modify the agent loop. SSE event `awaiting_confirmation` pauses execution until user responds.
 
-### 4. Page Context Injection (planned)
+### 4. Page Context Injection
 
-Not shipped; it depends on the embed. When embedded, the widget will read context from the host page (current contract ID, page URL, DOM selectors) and inject it into the agent's context. The agent understands *where* the user is, not just *what* they asked.
+A page that embeds the chat can pass what it shows (fields such as the current contract ID, and a text) with each message, and the agent reads it as context. The agent understands *where* the user is, not just *what* they asked.
 
 ## Category Durability Analysis
 

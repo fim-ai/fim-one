@@ -38,7 +38,7 @@ scripts/build-offline-bundle.sh --platform amd64      # or arm64, or all
 
 ## 使用 Docker Compose 安装
 
-在目标主机上（Docker Engine 20.10 或更高版本、Docker Compose v2.17 或更高版本，且 CPU 架构必须与软件包相同）：
+在目标主机上（Docker Engine 20.10 或更高版本、Docker Compose v2.17 或更高版本，并且 CPU 架构与软件包相同）：
 
 ```bash
 sha256sum -c fim-one-offline-<version>-<arch>.tar.sha256
@@ -48,19 +48,21 @@ cd fim-one-offline-<version>-<arch>
 sudo ./install.sh
 ```
 
-`install.sh` 会检查 Docker 和 Compose 的版本，在读取软件包中的任何其他内容之前验证 `SHA256SUMS`，检查架构，使用 `fim-offline/…` 名称加载每个镜像，并通过 `docker compose up -d --no-build` 启动服务。不会拉取或下载任何内容，也不会更改主机上现有的镜像标签。选项：`--no-start`（仅加载并准备）、`--skip-load`（镜像已加载）。
+`install.sh` 会检查 Docker 和 Compose 版本，验证 `SHA256SUMS`（在读取软件包中的任何其他内容之前），检查架构，加载所有使用 `fim-offline/…` 名称的镜像，并通过 `docker compose up -d --no-build` 启动服务。不会拉取或下载任何内容，也不会更改主机上现有的镜像标签。选项：`--no-start`（仅加载并准备）、`--skip-load`（镜像已加载）。
 
-首次安装时，它会将 `example.env` 复制为 `.env`，并追加：
+首次安装时，它会将 `example.env` 复制到 `.env`，并追加：
 
-- 新生成的随机 `JWT_SECRET_KEY`、`CREDENTIAL_ENCRYPTION_KEY` 和 `POSTGRES_PASSWORD`。请备份 `.env`：存储的凭据只能使用此 `CREDENTIAL_ENCRYPTION_KEY` 解密；
-- `COMPOSE_PROJECT_NAME=fim-one`（数据库卷为 `fim-one_postgres_data`，与目录名称无关）以及 `COMPOSE_FILE=docker-compose.yml:docker-compose.offline.yml`，这样此目录中的普通 `docker compose …` 命令会同时使用这两个文件；
-- `LITELLM_LOCAL_MODEL_COST_MAP=True` 和 `WEB_FETCH_PROVIDER=httpx`（请参阅下表）。
+- 新的随机 `JWT_SECRET_KEY`、`CREDENTIAL_ENCRYPTION_KEY`、`POSTGRES_PASSWORD` 和 `FIM_SETUP_TOKEN`。请备份 `.env`：存储的凭据只能使用此 `CREDENTIAL_ENCRYPTION_KEY` 解密；
+- `COMPOSE_PROJECT_NAME=fim-one`（数据库卷为 `fim-one_postgres_data`，与目录名称无关）以及 `COMPOSE_FILE=docker-compose.yml:docker-compose.offline.yml`，因此在此目录中运行普通的 `docker compose …` 命令时会同时使用这两个文件；
+- `LITELLM_LOCAL_MODEL_COST_MAP=True` 和 `WEB_FETCH_PROVIDER=httpx`（参见下表）。
 
-现有的 `.env` 永远不会被更改。然后在 `.env` 中将 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` 和 `EMBEDDING_*` 设置为内部模型端点，并运行 `docker compose up -d --no-build`。门户监听端口 3000；首个注册的账户将成为管理员。
+已有的 `.env` 永远不会被修改。然后在 `.env` 中将 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` 和 `EMBEDDING_*` 设置为内部模型端点，并运行 `docker compose up -d --no-build`。门户监听 3000 端口。打开门户并创建管理员；页面会要求输入设置令牌，即 `.env` 中的 `FIM_SETUP_TOKEN`。
+
+如需通过不同于 `http://localhost:3000` 的地址打开门户，例如 `http://10.0.0.5:3000`，请先在 `.env` 中设置 `CORS_ORIGINS=http://10.0.0.5:3000`：门户在 3000 端口打开时，会将聊天请求发送到 8000 端口，而 API 会拒绝它不认识的来源。在 80 和 443 端口上使用反向代理时，则不需要此设置。
 
 软件包目录就是安装目录：`./data`、`./uploads` 和 `.env` 会在 `install.sh` 旁边创建。不要在离线主机上使用 `./deploy.sh`：它会重新构建镜像，而这需要网络。
 
-**端口。** 这是默认 `docker-compose.yml` 的布局：端口 3000（门户）和 8000（API）会发布到主机的每个网络接口。对于生产环境，请按照[生产环境 Compose 文件](/deployment/production-compose)中的说明，在前面配置带 HTTPS 的反向代理，并停止发布这些端口。直接发送到端口 3000 的请求可以通过 `X-Forwarded-For` 标头设置自己的客户端地址（门户会未经检查地将该标头传递给 API），因此此类请求不受 IP 规则、登录历史记录和按地址限制的登录次数约束；在生产环境布局的反向代理之后则会受到这些约束。
+**端口。** 这是默认 `docker-compose.yml` 的布局：3000 端口（门户）和 8000 端口（API）会发布到主机的所有网络接口。对于生产环境，请按照[生产环境 Compose 文件](/deployment/production-compose)中的说明，在前面设置使用 HTTPS 的反向代理，并停止发布这些端口。直接发送到 3000 端口的请求可以通过 `X-Forwarded-For` 标头设置自己的客户端地址（门户会未经检查地将该标头传递给 API），因此 IP 规则、登录历史记录和每个地址的登录限制不会对这类请求生效；而在生产环境布局的反向代理之后，这些机制会生效。
 
 ### 升级
 
@@ -75,19 +77,20 @@ sudo ./install.sh
 
 ## 在 Kubernetes 上安装
 
-在一台可以访问内部注册表的机器上加载镜像并推送：
+在能够访问内部 registry 的机器上加载镜像并推送：
 
 ```bash
 ./install.sh push registry.example.local/fim
 ```
 
-`push` 会验证校验和，加载镜像并推送这三个镜像。Chart 将它们运行于 `registry.example.local/fim/fim-one:<version>`、`…/postgres:16-alpine` 和 `…/redis:7-alpine`。然后创建密钥和密码（Chart 不会生成这些内容）并进行安装：
+`push` 会验证校验和，加载镜像，并将 chart 运行所需的三个镜像推送为 `registry.example.local/fim/fim-one:<version>`、`…/postgres:16-alpine` 和 `…/redis:7-alpine`。然后创建密钥和密码（chart 不会生成这些内容）并进行安装：
 
 ```bash
 kubectl create namespace fim-one
 kubectl -n fim-one create secret generic fim-one-keys \
   --from-literal=JWT_SECRET_KEY=$(openssl rand -hex 32) \
-  --from-literal=CREDENTIAL_ENCRYPTION_KEY=$(openssl rand -hex 32)
+  --from-literal=CREDENTIAL_ENCRYPTION_KEY=$(openssl rand -hex 32) \
+  --from-literal=FIM_SETUP_TOKEN=$(openssl rand -hex 16)
 kubectl -n fim-one create secret generic fim-one-db --from-literal=POSTGRES_PASSWORD=$(openssl rand -hex 24)
 kubectl -n fim-one create secret generic fim-one-redis --from-literal=REDIS_PASSWORD=$(openssl rand -hex 24)
 helm install fim-one ./helm/fim-one -n fim-one \
@@ -96,9 +99,9 @@ helm install fim-one ./helm/fim-one -n fim-one \
   --set postgresql.auth.existingSecret=fim-one-db --set redis.auth.existingSecret=fim-one-redis
 ```
 
-Chart 不依赖其他 Chart，因此无需网络访问即可从捆绑包安装。它恰好运行一个应用 Pod（不支持更多 Pod），并捆绑 PostgreSQL 和 Redis；升级时会先停止旧 Pod，再启动新 Pod，因此在新 Pod 就绪之前，FIM One 将不可用。密钥、Ingress 后的客户端地址、升级、外部数据库、代码执行以及为何只有一个 Pod，都在 Chart 的 [README](https://github.com/fim-ai/fim-one/blob/master/deploy/helm/fim-one/README.md) 中进行了说明。
+创建第一个管理员时，系统会要求输入 `FIM_SETUP_TOKEN`。该 chart 不依赖其他 chart，因此无需网络访问即可从软件包安装。它只会运行一个应用 Pod（不支持更多 Pod），并附带 PostgreSQL 和 Redis；升级时会先停止旧 Pod，再启动新 Pod，因此在新 Pod 准备就绪之前，FIM One 将不可用。有关密钥、Ingress 后的客户端地址、升级、外部数据库、代码执行以及为何只有一个 Pod 的说明，请参阅 chart 的 [README](https://github.com/fim-ai/fim-one/blob/master/deploy/helm/fim-one/README.md)。
 
-在集群中，代码执行（`python_exec`、`node_exec`、`shell_exec`）默认处于关闭状态：其沙箱需要 Docker 守护进程，而 Chart 不会挂载节点的 Docker 套接字。在 **Admin → Tools** 下关闭这三个工具，以免智能体尝试使用它们。
+在集群中，代码执行（`python_exec`、`node_exec`、`shell_exec`）默认处于关闭状态：其沙箱需要 Docker 守护进程，而 chart 不会挂载节点的 Docker socket。请在**管理员 → 工具**下关闭这三个工具，以避免智能体尝试使用它们。
 
 ## 运行时的网络访问
 

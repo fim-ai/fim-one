@@ -174,7 +174,7 @@ Um unendliche Rekursion zu verhindern, erhalten delegierte Agenten das Tool `cal
 
 ### Parallele Ausführung
 
-Im nativen Funktionsaufrufs-Modus kann das LLM mehrere `call_agent`-Aufrufe in einer einzelnen Runde aufrufen. Diese werden gleichzeitig über `asyncio.gather` ausgeführt, was Muster wie "drei Quellen gleichzeitig durchsuchen" ermöglicht.
+Im nativen Funktionsaufrufmodus kann das LLM mehrere `call_agent`-Aufrufe in einem Durchgang ausführen. Diese werden über `asyncio.gather` gleichzeitig ausgeführt und ermöglichen Muster wie die gleichzeitige Suche in „drei Quellen“.
 
 ```mermaid
 flowchart TD
@@ -193,8 +193,6 @@ flowchart TD
 
     SYN --> ANS["Final Answer"]
 ```
-
-WICHTIG: <!--CODE_BLOCK_N--> Platzhalter stellen vorab extrahierte Codeblöcke dar. Bewahren Sie jeden Platzhalter exakt so auf. Übersetzen, ändern oder entfernen Sie sie NICHT.
 
 ## Sichtbarkeitsmodell
 
@@ -267,18 +265,18 @@ Wichtige Erkenntnisse aus dem Diagramm:
 - **Skills werden nur in Agents injiziert.** Skills sind System-Prompt-Texte — sie steuern das Verhalten des Agents. Workflows verwenden keine Skills, da Workflow-Knoten deterministische Logik ausführen und kein LLM-gestütztes Reasoning.
 - **Gemeinsame Ressourcen, unterschiedliche Zugriffsmuster.** Ein Connector kann von einem Agent (über `ConnectorToolAdapter`), von einem Workflow (über den `CONNECTOR`-Knoten) oder von beiden im selben Geschäftsprozess aufgerufen werden — beispielsweise kann ein Workflow einen Agent auslösen, der denselben Connector abfragt, den der Workflow in einem späteren Schritt ebenfalls verwendet.
 
-## Workflow Engine — das andere Ausführungsparadigma
+## Workflow-Engine — das andere Ausführungsparadigma
 
-Während sich dieses Dokument auf die agentengesteuerte Chat-Ausführung konzentriert, umfasst FIM One eine vollständige **Workflow Engine** — einen visuellen DAG-Editor mit 9 Knotentypen für die prozessgebundene Automatisierung. Sie ist ein optionales Modul und standardmäßig deaktiviert.
+Während sich dieses Dokument auf die chatbasierte Ausführung durch Agents konzentriert, enthält FIM One eine vollständige **Workflow-Engine** — einen visuellen DAG-Editor mit 15 Knotentypen für die Automatisierung festgelegter Prozesse. Dieses Modul ist optional und standardmäßig deaktiviert.
 
 | Aspekt | Agent (Chat) | Workflow |
 |---|---|---|
-| Orchestrierung | Das LLM entscheidet dynamisch über den nächsten Schritt | Zur Entwurfszeit definierter fester DAG |
-| Am besten geeignet für | Explorative Aufgaben, Unterhaltungen, flexibles Schlussfolgern | Genehmigungsketten, geplante ETL-Prozesse, mehrstufige Automatisierungen |
-| Kann aufrufen | Connectors, KB, MCP, integrierte Tools, delegierte Agents, Skills, Workflows (`run_workflow`) | Agents, Connectors, KB, MCP, LLM, menschliche Genehmigung |
-| Auslöser | Benutzernachricht im Chat | Manuell, Cron-Zeitplan oder API/Webhook |
-| Verschachtelung | Delegierung auf eine Ebene (Auto-Modus → delegierter Agent) | Keine Verschachtelung von Sub-Workflows |
+| Orchestrierung | Der LLM entscheidet dynamisch über den nächsten Schritt | Fester DAG, der zum Entwurfszeitpunkt definiert wird |
+| Am besten geeignet für | Explorative Aufgaben, Konversationen, flexibles Schlussfolgern | Genehmigungsketten, geplante ETL-Prozesse, mehrstufige Automatisierungen |
+| Kann aufrufen | Konnektoren, Wissensbasis, MCP, integrierte Tools, delegierte Agents, Skills, Workflows (`run_workflow`) | Agents, Konnektoren, Wissensbasis, MCP, LLM, menschliche Genehmigung |
+| Auslöser | Benutzernachricht im Chat | Manuell, per Cron-Zeitplan oder API/Webhook |
+| Verschachtelung | Delegation auf einer Ebene (Auto-Modus → delegierter Agent) | Keine Verschachtelung von Sub-Workflows |
 
-Die beiden Paradigmen ergänzen sich. Verwenden Sie Agents, wenn die Aufgabe offen ist („Analysiere die Verkaufsdaten dieses Quartals und empfehle Maßnahmen“). Verwenden Sie Workflows, wenn der Prozess bekannt ist („Jeden Montag neue Rechnungen aus dem ERP abrufen, Compliance-Prüfungen durchführen und Ausnahmen an einen menschlichen Prüfer weiterleiten“). Ein Workflow kann für jeden Schritt, der innerhalb einer ansonsten festen Pipeline flexibles Schlussfolgern erfordert, einen Agent aufrufen.
+Die beiden Paradigmen ergänzen sich. Verwende Agents, wenn die Aufgabe offen ist („Analysiere die Verkaufsdaten dieses Quartals und empfehle Maßnahmen“). Verwende Workflows, wenn der Prozess bekannt ist („Rufe jeden Montag neue Rechnungen aus dem ERP ab, führe Compliance-Prüfungen durch und leite Ausnahmen an einen menschlichen Prüfer weiter“). Ein Workflow kann für jeden Schritt, der innerhalb einer ansonsten festen Pipeline flexibles Schlussfolgern erfordert, einen Agent aufrufen.
 
-Details zu den Ausführungsmodi von Agents und den Workflow-Knotentypen finden Sie unter [Ausführungsmodi](/concepts/execution-modes).
+Details zu den Ausführungsmodi von Agents und den Workflow-Knotentypen findest du unter [Ausführungsmodi](/concepts/execution-modes).

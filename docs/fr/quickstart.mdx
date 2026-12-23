@@ -9,9 +9,9 @@ description: "Lancez FIM One en quelques minutes — ou essayez instantanément 
   Vous ne souhaitez pas l’auto-héberger ? Essayez FIM One instantanément sur [**cloud.one.fim.ai**](https://cloud.one.fim.ai/) — sans Docker, sans clés API et sans configuration. Connectez-vous et vous êtes prêt à commencer. _Accès anticipé._
 </Tip>
 
-## Option A : Docker (recommandé)
+## Option A : Docker (recommandée)
 
-Aucun environnement Python ou Node.js local n'est requis — tout est compilé à l'intérieur du conteneur.
+Aucun environnement Python ou Node.js local n’est requis : tout est construit à l’intérieur du conteneur.
 
 ```bash
 git clone https://github.com/fim-ai/fim-one.git
@@ -20,14 +20,15 @@ cd fim-one
 # Configure — only LLM_API_KEY is required
 cp example.env .env
 # Edit .env: set LLM_API_KEY (and optionally LLM_BASE_URL, LLM_MODEL)
+echo "FIM_SETUP_TOKEN=$(openssl rand -hex 16)" >> .env   # asked for when you create the admin account
 
 # Build and run (first time, or after pulling new code)
 docker compose up --build -d
 ```
 
-Ouvrez http://localhost:3000 — lors du premier lancement, vous serez guidé pour créer un compte administrateur. C'est tout.
+Ouvrez http://localhost:3000 — au premier démarrage, vous serez guidé pour créer un compte administrateur. La page vous demande le token de configuration : `grep FIM_SETUP_TOKEN .env`.
 
-Après la compilation initiale, les lancements suivants nécessitent uniquement :
+Après la première compilation, les démarrages suivants nécessitent uniquement :
 
 ```bash
 docker compose up -d          # start (skip rebuild if image unchanged)
@@ -35,9 +36,9 @@ docker compose down           # stop
 docker compose logs -f        # view logs
 ```
 
-Les données sont conservées dans les répertoires montés `./data` et `./uploads`, ainsi que dans les volumes nommés `postgres_data` / `redis_data`, et persistent après les redémarrages du conteneur.
+Les données sont conservées dans les répertoires montés `./data` et `./uploads`, ainsi que dans les volumes nommés `postgres_data` / `redis_data`, et persistent après le redémarrage des conteneurs.
 
-**Remarque :** le mode Docker ne prend pas en charge le rechargement à chaud. Les modifications du code nécessitent de reconstruire l'image (`docker compose up --build -d`). Pour un développement actif avec rechargement en direct, utilisez l'**Option B** ci-dessous.
+**Remarque :** le mode Docker ne prend pas en charge le rechargement à chaud. Les modifications du code nécessitent de reconstruire l’image (`docker compose up --build -d`). Pour un développement actif avec rechargement en direct, utilisez l’**Option B** ci-dessous.
 
 ## Option B : Développement local
 
@@ -49,6 +50,7 @@ cd fim-one
 
 cp example.env .env
 # Edit .env: set LLM_API_KEY
+echo "FIM_SETUP_TOKEN=$(openssl rand -hex 16)" >> .env   # asked for when you create the admin account
 
 # Install
 uv sync --all-extras
@@ -58,13 +60,13 @@ cd frontend && pnpm install && cd ..
 ./start.sh dev
 ```
 
-| Commande          | Ce qui démarre                                         | URL                                      |
-| ----------------- | ------------------------------------------------------ | ---------------------------------------- |
+| Commande          | Ce qui démarre                                             | URL                                      |
+| ---------------- | ------------------------------------------------------- | ---------------------------------------- |
 | `./start.sh`         | Next.js + FastAPI                                       | http://localhost:3000 (interface) + :8000 (API) |
-| `./start.sh dev`     | Même chose, avec rechargement à chaud (Python `--reload` + HMR de Next.js) | Même URL                                     |
-| `./start.sh dev:api` | API uniquement, en mode développement (`--reload`)     | http://localhost:8000/api                |
-| `./start.sh dev:ui`  | Next.js uniquement, en mode développement (HMR)         | http://localhost:3000                    |
-| `./start.sh api`     | FastAPI uniquement (sans interface, pour l’intégration ou les tests) | http://localhost:8000/api                |
+| `./start.sh dev`     | Même chose, avec rechargement à chaud (Python `--reload` + Next.js HMR) | Même URL                                     |
+| `./start.sh dev:api` | API uniquement, mode développement (`--reload`)                         | http://localhost:8000/api                |
+| `./start.sh dev:ui`  | Next.js uniquement, mode développement (HMR)                           | http://localhost:3000                    |
+| `./start.sh api`     | FastAPI uniquement (sans interface, pour l’intégration ou les tests)     | http://localhost:8000/api                |
 
 ## Configuration
 
@@ -112,7 +114,7 @@ docker compose down            # stop all services
 
 #### Hôtes ARM64
 
-Les images sont compilées pour `linux/amd64` et `linux/arm64` (par exemple, pour les serveurs Kunpeng) à partir du même `Dockerfile` et de `Dockerfile.sandbox`. Toutes les images de base sont multi-architecture et chaque dépendance Python dans `uv.lock` fournit une wheel Linux ARM64, si bien que rien n’est compilé depuis les sources. Sur un hôte ARM64, `docker compose up --build -d` ou `./deploy.sh` génère des images ARM64 sans étape supplémentaire.
+Les images sont compilées pour `linux/amd64` et `linux/arm64` (par exemple, pour les serveurs Kunpeng) à partir des mêmes fichiers `Dockerfile` et `Dockerfile.sandbox`. Toutes les images de base sont multi-architecture et chaque dépendance Python dans `uv.lock` fournit une wheel Linux ARM64. Rien n’est donc compilé depuis les sources. Sur un hôte ARM64, `docker compose up --build -d` ou `./deploy.sh` compile les images ARM64 sans étape supplémentaire.
 
 Pour compiler sur une machine et exécuter sur une autre, par exemple pour créer des images ARM64 destinées à un serveur hors ligne, utilisez `scripts/build-images.sh` (nécessite `docker buildx`) :
 
@@ -121,9 +123,9 @@ scripts/build-images.sh --platform arm64 --save ./images   # or amd64, or all
 # → fim-one:latest-arm64, fim-sandbox:python-arm64, ./images/fim-one-latest-arm64.tar
 ```
 
-Une architecture non native est compilée sous émulation QEMU et prend plusieurs fois plus de temps. Docker Desktop inclut QEMU ; sous Linux, enregistrez-le une fois avec `docker run --privileged --rm tonistiigi/binfmt --install arm64` (ou `amd64`). Le conteneur est privilégié, car il enregistre l’émulateur dans le noyau de l’hôte.
+Une architecture non native est compilée sous émulation QEMU, ce qui prend plusieurs fois plus de temps. Docker Desktop inclut QEMU ; sous Linux, enregistrez-le une fois avec `docker run --privileged --rm tonistiigi/binfmt --install arm64` (ou `amd64`). Le conteneur est privilégié, car il enregistre l’émulateur dans le noyau de l’hôte.
 
-Sur l’hôte cible, chargez l’archive et attribuez aux images les noms utilisés par Docker Compose, puis démarrez sans recompilation. `docker compose config --images` affiche ces noms ; le nom de l’image de l’application est `<project>-fim-one`, où `<project>` correspond au nom du projet Compose (le nom du répertoire de travail, converti en minuscules et sans caractères tels que les points).
+Sur l’hôte cible, chargez l’archive et attribuez aux images les noms utilisés par Docker Compose, puis démarrez sans recompiler. `docker compose config --images` affiche ces noms ; le nom de l’image de l’application est `<project>-fim-one`, où `<project>` correspond au nom du projet Compose (le nom du répertoire de travail, converti en minuscules et sans caractères tels que les points).
 
 ```bash
 docker load -i fim-one-latest-arm64.tar
@@ -136,9 +138,9 @@ docker compose up -d --no-build
 
 Sur un hôte sans accès à Internet, utilisez plutôt un bundle hors ligne : il contient toutes les images ci-dessous, les fichiers Compose et un programme d’installation qui n’effectue aucun téléchargement. Consultez [Installation hors ligne et Kubernetes](/deployment/offline-install). Pour transférer les images manuellement :
 
-- `postgres:16-alpine` et `redis:7-alpine` ne sont pas inclus dans l’archive. Téléchargez-les pour l’architecture cible sur une machine connectée, puis transférez-les avec `docker save` / `docker load`.
-- Avec `CODE_EXEC_BACKEND=docker`, l’exécution JavaScript utilise `node:20-slim`, qui n’est pas inclus dans l’archive non plus. Transférez-le de la même manière, sinon la première exécution JavaScript échouera lors du téléchargement de l’image.
-- N’utilisez pas `./deploy.sh` dans ce cas : il reconstruit toujours les images (`up -d --build`), ce qui nécessite le réseau. Utilisez `docker compose up -d --no-build`.
+- `postgres:16-alpine` et `redis:7-alpine` ne se trouvent pas dans l’archive. Téléchargez-les pour l’architecture cible sur une machine connectée, puis transférez-les avec `docker save` / `docker load`.
+- Avec `CODE_EXEC_BACKEND=docker`, l’exécution JavaScript utilise `node:20-slim`, qui ne se trouve pas non plus dans l’archive. Transférez-le de la même manière ; sinon, la première exécution JavaScript échoue lors du téléchargement de l’image.
+- N’utilisez pas `./deploy.sh` dans ce cas : ce script recompile toujours les images, ce qui nécessite le réseau. Utilisez `docker compose up -d --no-build`.
 
 #### Mise à l’échelle avec des workers
 

@@ -19,16 +19,16 @@ Dify / Manus sont des **produits de remplacement** — ils demandent aux utilisa
 
 | Dimension | Dify | Manus | Coze | FIM One |
 |-----------|------|-------|------|-----------|
-| **Approche** | Générateur visuel de workflows DAG | Agent grand public autonome | Générateur visuel + espace d’agent | Plateforme d’agents transfrontalière |
-| **Mode de mise à disposition** | Plateforme autonome | SaaS cloud + API | SaaS cloud + auto-hébergé (Coze Studio) | Plateforme / API / script intégrable |
-| **Planification** | DAG statiques conçus par des humains | Chaîne de raisonnement multi-agents | Workflows statiques + agents dynamiques | Planification de DAG par LLM + boucles ReAct |
+| **Approche** | Créateur visuel de workflows DAG | Agent autonome grand public | Créateur visuel + espace d’agents | Plateforme d’agents transfrontalière |
+| **Distribution** | Plateforme autonome | SaaS cloud + API | SaaS cloud + auto-hébergement (Coze Studio) | Plateforme / API / script d’intégration |
+| **Planification** | DAG statiques conçus par des humains | Raisonnement en chaîne multi-agents | Workflows statiques + agents dynamiques | Planification de DAG par LLM + boucles ReAct |
 | **Intégration des systèmes existants** | Nœuds API (câblage manuel) | Aucune | Marketplace de plugins | Connector Platform (standardisée) |
-| **Orchestration inter-systèmes** | Non | Non | Non | Oui (un agent sur plusieurs systèmes) |
-| **Intégrable** | Intégration iframe + script | API uniquement | Chat SDK + plus de 10 canaux | API (iframe / widget prévu) |
-| **Confirmation humaine** | Non | Non | Non | Oui (contrôle avant exécution) |
+| **Orchestration intersystèmes** | Non | Non | Non | Oui (un agent sur plusieurs systèmes) |
+| **Intégrable** | iframe + script d’intégration | API uniquement | Chat SDK + plus de 10 canaux | Script d’intégration + API |
+| **Confirmation humaine** | Non | Non | Non | Oui (gate avant exécution) |
 | **Auto-hébergé** | Oui (Docker Compose) | Non | Oui (Coze Studio, Apache 2.0) | Oui (Docker Compose) |
-| **Licence** | Apache 2.0 | Propriétaire | Apache 2.0 (Coze Studio) | Source disponible |
-| **Adoption** | Plus de 121 K étoiles | Acquis par Meta (plus de 2 milliards de dollars, examen réglementaire en Chine) | Soutenu par ByteDance, plus de 20 K étoiles (Studio) | Premiers stades |
+| **Licence** | Apache 2.0 | Propriétaire | Apache 2.0 (Coze Studio) | Code source disponible |
+| **Adoption** | Plus de 121 k étoiles | Racheté par Meta (plus de 2 Md$, examen réglementaire en Chine) | Soutenu par ByteDance, plus de 20 k étoiles (Studio) | Premiers stades |
 
 ## Stratégie d'analyse comparative
 
@@ -69,9 +69,9 @@ Embedded:    an embed script opens the agent's chat in an iframe, with
 
 Les actions du connecteur qui nécessitent une confirmation doivent faire l’objet d’une approbation explicite de l’utilisateur. Implémentée sous forme de hook de pré-exécution, elle ne modifie pas la boucle de l’agent. L’événement SSE `awaiting_confirmation` met l’exécution en pause jusqu’à la réponse de l’utilisateur.
 
-### 4. Injection du contexte de la page (prévue)
+### 4. Injection du contexte de la page
 
-Pas encore disponible ; elle dépend de l’intégration. Une fois intégré, le widget lira le contexte de la page hôte (ID du contrat actuel, URL de la page, sélecteurs DOM) et l’injectera dans le contexte de l’agent. L’agent comprend *où* se trouve l’utilisateur, et pas seulement *ce* qu’il a demandé.
+Une page qui intègre le chat peut transmettre ce qu’elle affiche (des champs tels que l’ID du contrat actuel et un texte) avec chaque message, et l’agent le lit comme contexte. L’agent comprend *où* se trouve l’utilisateur, et pas seulement *ce qu’* il a demandé.
 
 ## Analyse de durabilité des catégories
 

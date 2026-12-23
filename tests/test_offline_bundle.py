@@ -299,6 +299,8 @@ class TestInstall:
         assert ("compose -f docker-compose.yml -f docker-compose.offline.yml "
                 "up -d --no-build") in calls
         assert not any(c.split()[0] in ("pull", "tag", "push") for c in calls)
+        # How to create the first account, and to open it by the host's address.
+        assert "FIM_SETUP_TOKEN" in result.stdout and "CORS_ORIGINS" in result.stdout
 
     def test_first_install_writes_env_with_new_keys(self, built: tuple[Path, list[str]], tmp_path: Path) -> None:
         result, bundle, _ = _install(built, tmp_path, "--no-start")
@@ -306,11 +308,12 @@ class TestInstall:
         env = (bundle / ".env").read_text()
         assert env.startswith((bundle / "example.env").read_text())
         keys = {}
-        for name in ("JWT_SECRET_KEY", "CREDENTIAL_ENCRYPTION_KEY", "POSTGRES_PASSWORD"):
+        for name in ("JWT_SECRET_KEY", "CREDENTIAL_ENCRYPTION_KEY", "POSTGRES_PASSWORD",
+                     "FIM_SETUP_TOKEN"):
             found = re.findall(rf"^{name}=([0-9a-f]{{64}})$", env, re.M)
             assert len(found) == 1, name
             keys[name] = found[0]
-        assert len(set(keys.values())) == 3
+        assert len(set(keys.values())) == 4
         assert "COMPOSE_PROJECT_NAME=fim-one" in env.splitlines()
         assert "COMPOSE_FILE=docker-compose.yml:docker-compose.offline.yml" in env
         assert "LITELLM_LOCAL_MODEL_COST_MAP=True" in env
