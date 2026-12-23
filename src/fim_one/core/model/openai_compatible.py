@@ -17,6 +17,7 @@ from typing import Any
 
 import httpx
 import litellm
+import openai
 from litellm.exceptions import BadRequestError, NotFoundError
 
 from fim_one.core.prompt.reasoning import reasoning_replay_policy
@@ -299,7 +300,16 @@ class UntrustedEndpointCallError(RuntimeError):
     """A call to a user-supplied endpoint failed.
 
     The message names the kind of failure and the HTTP status only.
+    ``status_code`` carries that status for the retry and fallback layers.
     """
+
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class UntrustedEndpointConnectionError(UntrustedEndpointCallError, ConnectionError):
+    """The user-supplied endpoint could not be reached, or the link dropped."""
 
 
 def _describe_endpoint_failure(exc: BaseException) -> str:
@@ -308,6 +318,20 @@ def _describe_endpoint_failure(exc: BaseException) -> str:
     if isinstance(status, int):
         return f"The custom model endpoint answered HTTP {status} ({kind})."
     return f"The custom model endpoint could not be used ({kind})."
+
+
+def _endpoint_call_error(exc: BaseException) -> UntrustedEndpointCallError:
+    """Build the error raised in place of *exc*, without its response body."""
+    message = _describe_endpoint_failure(exc)
+    # The SDK also reports a refused address as APIConnectionError, so look at
+    # what it wraps: only a transport failure is worth another attempt.
+    cause = exc.__cause__ if isinstance(exc, openai.APIConnectionError) else exc
+    if isinstance(cause, httpx.TransportError):
+        return UntrustedEndpointConnectionError(message)
+    status = getattr(exc, "status_code", None)
+    return UntrustedEndpointCallError(
+        message, status_code=status if isinstance(status, int) else None
+    )
 
 
 # The chat-completions parameters passed on to a user-supplied endpoint.
@@ -1611,23 +1635,23 @@ class OpenAICompatibleLLM(BaseLLM):
         # The failure is described here and raised outside the handler, so
         # the SDK's exception (which quotes the response body) is neither
         # the cause nor the context of what propagates.
-        failure: str | None = None
+        failure: UntrustedEndpointCallError | None = None
         result: Any = None
         try:
             result = await self._pinned_client().chat.completions.create(**params)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            failure = _describe_endpoint_failure(exc)
+            failure = _endpoint_call_error(exc)
         if failure is not None:
-            raise UntrustedEndpointCallError(failure)
+            raise failure
         if not params.get("stream"):
             return result
 
         async def _chunks() -> AsyncIterator[Any]:
             iterator = result.__aiter__()
             while True:
-                broken: str | None = None
+                broken: UntrustedEndpointCallError | None = None
                 try:
                     chunk = await iterator.__anext__()
                 except StopAsyncIteration:
@@ -1635,9 +1659,9 @@ class OpenAICompatibleLLM(BaseLLM):
                 except (asyncio.CancelledError, GeneratorExit):
                     raise
                 except Exception as exc:
-                    broken = _describe_endpoint_failure(exc)
+                    broken = _endpoint_call_error(exc)
                 if broken is not None:
-                    raise UntrustedEndpointCallError(broken)
+                    raise broken
                 yield chunk
 
         return _chunks()

@@ -242,6 +242,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 ### Fixed
 
+- **Agents and workflows search a knowledge base in the mode it is set to.** A knowledge base set to vector or full-text search was searched in hybrid mode everywhere except its own test page.
+- **Two sign-ups with one address at the same moment create one account.** The second is told the address is already registered.
+- **The notice shown after an address is first verified lists the subscriptions lost with an organization**, and no longer suggests linking the organization's sign-in again in Settings, which is not possible.
+- **A sign-in link that was not started in this browser tab says so** instead of showing a general sign-in error.
+- **The dashboard shows which connectors are on.** Every connector was labelled inactive.
+- **All Chats shows the right age for conversations on SQLite.** Times were read as local time, so a new conversation could appear hours old.
+- **Blank personal credentials for an MCP server are refused.** The tool was offered and then called with an empty header.
 - **Deploying with `deploy.sh` keeps the site up while images build.** The old containers were removed before the build, so the site was down for the whole build; images are now built first, and a second deploy started meanwhile waits for the first.
 - **A refused tool call no longer marks a working MCP server as failing.** An error the server itself returned, such as a wrong argument, still counts as a failed call but the hub shows the server as healthy.
 - **A streamed answer keeps its spaces.** Answers sent in pieces after the model finished (for example the notice that the token quota is used up) lost the space between two pieces.
@@ -280,6 +287,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 - **A refused chat attachment shows why.** When `/api/files/upload` refuses a file (for example `document_archive_limit`, `file_too_large` or `unsupported_file_type`), the attachment now shows the server's message, translated where a translation exists, and a toast names the file and the reason. A refusal answered with a 4xx status is not offered for retry, since the same file would be refused again; network failures, server errors, 401, 408 and 429 keep the retry button. `document_archive_limit` now has German, French, Japanese, Korean and Chinese messages.
 - **Restoring the default agent from the address-verification notice checks that the agent can still be used.** `POST /api/auth/me/security-notice/restore` with `default_agent` now puts the agent back only while it exists, is visible to the account and is switched on. Otherwise nothing changes and the answer lists it under `skipped` with the reason (`resource_not_found` or `resource_inactive`); the agent stays restorable, so it can be restored after it is turned back on. Successful answers carry `skipped: []`.
 - **A password sign-in to one of two accounts that share an address counts as a failed attempt at the other.** Where two accounts hold one address, each password attempt is compared with every candidate account until one matches. A comparison that did not match now counts as a wrong password at that account, and can lock it, even when another account matched; the client address's hourly attempt is then not handed back either. Before, the client address got its attempt back on any successful sign-in, so whoever held one of the accounts could change its password to each guess at the other account's password and sign in with it, counted only against the other account's per-account limit and never locking it. Signing in to the account compared second still uses one attempt of the first.
+- **Your own model endpoint is retried when it is briefly unavailable.** A rate limit, server error, timeout or failed connection from a user-supplied endpoint ended the turn at once; it now goes through the same retry and fallback handling as other models.
 - Search treats `%` and `_` as literal characters.
 - A late Stripe `customer.subscription.updated` event no longer reactivates a subscription that is already canceled. If that event carries a new plan, the plan still updates.
 - Localized docs pages no longer include translator placeholder comments that broke the Mintlify docs build.
