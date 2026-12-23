@@ -32,7 +32,7 @@
   "blockedStdioDisabled": "此伺服器會執行本機命令（stdio），而此執行個體已停用 stdio MCP 伺服器。",
   "blockedOwnerNotAdmin": "此伺服器會執行本機命令（stdio），且其擁有者不是啟用中的管理員，因此永遠不會啟動。",
   "never": "從未",
-  "failureRateValue": "{rate}%",
+  "failureRateValue": "失敗率：{rate}%",
   "durationSeconds": "{seconds} 秒",
   "durationMilliseconds": "{ms} 毫秒",
   "noServers": "找不到 MCP 伺服器。",

@@ -210,7 +210,7 @@
       "custom": "カスタム",
       "default": "モデルのデフォルト"
     },
-    "topP": "Top P",
+    "topP": "Top P（トップP）",
     "topPDescription": "確率の合計がこの値に達するまで、最も可能性の高い単語だけを考慮します。温度またはTop Pのどちらか一方だけを受け付けるモデルには、温度のみが渡されます。",
     "maxOutputTokens": "最大出力Token数",
     "maxOutputTokensDescription": "1回の呼び出しでモデルが生成できる回答の最大長です。空欄にするとモデルの設定が使用されます。",

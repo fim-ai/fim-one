@@ -377,7 +377,7 @@
     "description": "監控您的 Token 使用量與配額。",
     "monthlyUsage": "每月使用量",
     "currentUsage": "目前使用量",
-    "tokens": "tokens",
+    "tokens": "Token",
     "unlimited": "無限制",
     "noQuota": "未設定配額上限",
     "unentitled": "訂閱以繼續",

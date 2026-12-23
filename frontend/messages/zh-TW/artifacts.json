@@ -4,7 +4,7 @@
   "count": "{count, plural, one {# 個產出物} other {# 個產出物}}",
   "filterAll": "全部",
   "filterImages": "圖片",
-  "filterHtml": "HTML",
+  "filterHtml": "HTML格式",
   "filterCode": "程式碼",
   "filterFiles": "檔案",
   "noArtifacts": "尚無產出物",

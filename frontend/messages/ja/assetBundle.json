@@ -42,7 +42,7 @@
   "needsChannels": "通知および承認チャンネル",
   "needsGrounding": "削除されたグラウンディング値",
   "needsCommand": "起動コマンド",
-  "needsOther": "{name}",
+  "needsOther": "その他の{name}",
   "warningsTitle": "注記",
   "warningSkillReferenceMissing": "スキル「{skill}」は、バンドルに含まれていないアセット（{type}「{name}」）を指定しています。",
   "warningSkillReferenceMissingUnnamed": "スキル「{skill}」は、バンドルに含まれていないアセット（{type}）を指定しています。",

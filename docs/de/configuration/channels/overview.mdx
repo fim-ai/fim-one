@@ -82,22 +82,20 @@ Jeder Kanaltyp hat eine eigene Struktur für Anmeldedaten und einen eigenen Abla
 - Der Callback-Endpunkt (`/api/channels/{id}/callback`) **überprüft jede Signatur** anhand des gespeicherten `encrypt_key`, bevor das Ereignis verarbeitet wird. Ein Push ohne Signatur (der URL-Verifizierungs-Handshake von Feishu) wird nur akzeptiert, wenn sich sein verschlüsselter Umschlag mit dem Encrypt Key des Kanals öffnen lässt und sein Token mit dem Verification Token übereinstimmt, sofern eines festgelegt ist; ein nicht signierter, unverschlüsselter Inhalt wird abgelehnt.
 - Ein Klick auf eine Karte zählt nur, wenn das Feishu-Konto der klickenden Person mit einem FIM One-Benutzer verknüpft ist, den der Genehmigungsbereich des Agents zulässt (der Initiator, der Eigentümer des Agents oder ein beliebiges Mitglied der Organisation). Andere Mitglieder der Gruppe können die Karte sehen, aber nicht darüber entscheiden.
 
-## Plattform-Alert-Webhooks
+## Webhooks für Plattformwarnungen
 
-Kanäle gehören zu einer Organisation. Alerts über die Plattform selbst werden an anderer Stelle verarbeitet: Ein Plattformadministrator fügt Alert-Webhooks unter **Admin → Notifications → Alert Webhooks** hinzu. Jeder Webhook verfügt über einen Namen, eine https-URL, ein optionales Signiergeheimnis, die Alert-Kategorien, die er empfängt, sowie einen Ein-/Ausschalter. Nur im Portal angemeldete Plattformadministratoren können sie auflisten oder ändern; API-Schlüssel werden unabhängig von ihren Berechtigungen abgewiesen. Das Hinzufügen, Ändern, Löschen und Testen eines Webhooks wird im Audit-Log protokolliert, ohne URL oder Geheimnis.
+Channels gehören zu einer Organisation. Warnungen zur Plattform selbst werden an anderer Stelle versendet: Ein Plattformadministrator fügt unter **Admin → Notifications → Alert Webhooks** Warnungs-Webhooks hinzu. Jeder Webhook verfügt über einen Namen, eine https-URL, ein optionales Signaturgeheimnis, die Warnungskategorien, die er empfängt, sowie einen Ein-/Ausschalter. Nur Plattformadministratoren, die im Portal angemeldet sind, können sie auflisten oder ändern; API-Schlüssel werden unabhängig von ihren Berechtigungen abgewiesen. Das Hinzufügen, Ändern, Löschen und Testen eines Webhooks wird im Audit-Log erfasst, ohne URL oder Geheimnis.
 
 | Kategorie | Wird gesendet, wenn | Höchstens |
 |---|---|---|
 | `quota_exhausted` | Ein Modellaufruf abgelehnt wird, weil das Token-Kontingent des Benutzers aufgebraucht ist | einmal täglich pro Benutzer |
 | `call_failures` | Die letzten 5 aufgezeichneten Aufrufe an einen Connector, Datenbank-Connector oder MCP-Server alle fehlgeschlagen sind | einmal stündlich pro Ressource |
-| `login_locked` | Die Passwortanmeldung eines Kontos nach wiederholter Eingabe falscher Passwörter gesperrt wurde | einmal stündlich pro Konto |
-| `retention_sweep` | Die tägliche Bereinigung der Audit-Aufbewahrung abgeschlossen ist | einmal alle 20 Stunden |
-| `background_task_exited` | Eine Hintergrundschleife des Dienstes (Scheduler, Ausführungsüberwachung, Aufbewahrungsbereinigung und andere) beendet wurde, während der Dienst ausgeführt wurde | einmal stündlich pro Schleife |
-| `mcp_unreachable` | Die Verbindung zu einem MCP-Server `MCP_CONNECT_FAILURE_ALERT_THRESHOLD`-mal in Folge fehlgeschlagen ist (Standardwert: 3) | einmal stündlich pro Server |
+| `login_locked` | Die Anmeldung eines Kontos per Passwort nach wiederholter Eingabe falscher Passwörter gesperrt wurde | einmal stündlich pro Konto |
+| `retention_sweep` | Die tägliche Aufbewahrungsbereinigung des Audit-Logs abgeschlossen ist | einmal alle 20 Stunden |
+| `background_task_exited` | Eine Hintergrundschleife des Dienstes (Scheduler, Ausführungsüberwachung, Aufbewahrungsbereinigung und andere) während des Betriebs des Dienstes angehalten wurde | einmal stündlich pro Schleife |
+| `mcp_unreachable` | Die Verbindung zu einem MCP-Server `MCP_CONNECT_FAILURE_ALERT_THRESHOLD`-mal in Folge fehlgeschlagen ist (Standardwert 3) | einmal stündlich pro Server |
 
 Die Zeitfenster sind an die Uhrzeit (UTC) ausgerichtet und werden von jedem Serverprozess gemeinsam verwendet.
-
-WICHTIG: <!--CODE_BLOCK_N--> Platzhalter stellen vorab extrahierte Codeblöcke dar. Jeden Platzhalter exakt so beibehalten. Nicht übersetzen, ändern oder entfernen.
 
 ### Anfrageformat
 

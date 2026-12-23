@@ -199,7 +199,7 @@
   "overviewIndexSubtitle": "{count}份文档，编号与关联图中的编号一致。",
   "overviewNoSummary": "未为此文档生成描述。",
   "overviewLinkedTo": "关联至",
-  "overviewLinkShared": "#{number}{filename}：{terms}",
+  "overviewLinkShared": "#{number} {filename}：{terms}",
   "overviewGraphTitle": "关联图",
   "overviewGraphSubtitle": "当两个文档中提取出相同的关键术语时，它们会建立关联。每份文档保留其{count}条最强关联；线条越粗，表示共享的术语越多。选择一个编号以突出显示其关联。",
   "overviewGraphEmpty": "没有关联：没有任何两个文档共享关键术语。",

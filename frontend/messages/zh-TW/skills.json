@@ -45,7 +45,7 @@
   "fieldScriptHint": "可選的可執行指令碼，會與內容一併傳回",
   "fieldScriptType": "指令碼類型",
   "scriptTypePython": "Python",
-  "scriptTypeShell": "Shell",
+  "scriptTypeShell": "殼層",
   "scriptTypeNone": "無",
   "scriptComingSoonTitle": "指令碼執行——即將推出",
   "scriptComingSoonDescription": "將可執行的 Python 或 Shell 指令碼附加至技能。推出後，智能體可在傳回技能內容的同時自動呼叫指令碼。",

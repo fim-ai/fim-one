@@ -234,7 +234,7 @@
   "importList": "목록 가져오기",
   "importListTitle": "MCP 서버 가져오기",
   "importListDescription": "MCP 레지스트리의 server.json, 레지스트리 목록 ({\"servers\": [...]}) 또는 mcpServers 파일을 붙여넣거나 업로드하세요. 아무것도 다운로드되지 않습니다. 가져온 서버는 비활성화된 상태로 생성되며 비밀 값은 입력되지 않습니다.",
-  "importListPlaceholder": "{\"mcpServers\": {\"name\": {\"url\": \"https://…/mcp\"}}}",
+  "importListPlaceholder": "가져오기 형식: {\"mcpServers\": {\"name\": {\"url\": \"https://…/mcp\"}}}",
   "importListFile": "파일 선택",
   "importListSubmit": "가져오기",
   "importListResult": "{count, plural, one {#개 서버를 가져옴} other {#개 서버를 가져옴}} (비활성화됨)",

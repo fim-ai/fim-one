@@ -234,7 +234,7 @@
   "importList": "インポート一覧",
   "importListTitle": "MCP サーバーをインポート",
   "importListDescription": "MCP レジストリの server.json、レジストリ一覧（{\"servers\": [...]}）、または mcpServers ファイルを貼り付けるかアップロードします。ダウンロードは行われません。インポートされたサーバーは無効化された状態で作成され、シークレット値は入力されません。",
-  "importListPlaceholder": "{\"mcpServers\": {\"name\": {\"url\": \"https://…/mcp\"}}}",
+  "importListPlaceholder": "{\"mcpServers\":{\"名前\":{\"url\":\"https://…/mcp\"}}}",
   "importListFile": "ファイルを選択",
   "importListSubmit": "インポート",
   "importListResult": "{count, plural, one {# server imported} other {# servers imported}}（無効化済み）",

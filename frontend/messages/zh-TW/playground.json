@@ -206,7 +206,7 @@
     "expiredHint": "智能體未等待答案便繼續執行。",
     "unansweredWarning": "部分問題尚未回答。",
     "errorToast": "無法提交答案",
-    "questionProgress": "{current}/{total}",
+    "questionProgress": "{current}／{total}",
     "prevButton": "返回",
     "nextButton": "下一步",
     "noteButton": "新增備註",

@@ -199,7 +199,7 @@
   "overviewIndexSubtitle": "{count}件のドキュメント。リンクマップと同じ番号が付いています。",
   "overviewNoSummary": "このドキュメントの説明は生成されませんでした。",
   "overviewLinkedTo": "リンク先",
-  "overviewLinkShared": "#{number} {filename}：{terms}",
+  "overviewLinkShared": "#{number} {filename}: {terms}",
   "overviewGraphTitle": "リンクマップ",
   "overviewGraphSubtitle": "2つのドキュメントから同じ重要語が抽出されると、それらのドキュメントはリンクされます。各ドキュメントには最も強いリンクが{count}件保持されます。線が太いほど共通する語が多いことを示します。番号を選択すると、そのリンクが強調表示されます。",
   "overviewGraphEmpty": "リンクはありません。共通する重要語を持つドキュメントが2つ以上ありません。",

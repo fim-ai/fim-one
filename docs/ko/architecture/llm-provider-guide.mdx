@@ -211,16 +211,14 @@ The conversation must end with a user message.
 
 Bedrock에서 Level 1(`native_fc`)과 Level 2(`json_mode`)가 모두 실패하면 시스템은 Level 3(`plain_text`)에서 복구합니다. 아래에 설명된 `json_mode_enabled` 플래그를 사용하면 불필요한 Level 2 호출을 방지할 수 있습니다.
 
-### 수정 사항: json_mode_enabled
+### 해결 방법: json_mode_enabled
 
-모델별 `json_mode_enabled` 플래그는 Level 2(json_mode)를 시도할지 여부를 제어합니다.
+모델별 `json_mode_enabled` 플래그는 Level 2(`json_mode`)를 시도할지 여부를 제어합니다.
 
-- **DB로 구성된 모델**: Admin → 모델 → 고급 설정에서 전환합니다. 이 플래그는 `ModelProviderModel.json_mode_enabled`에 저장되며 기본값은 `TRUE`입니다.
-- **ENV로 구성된 모델**: 환경 변수에 `LLM_JSON_MODE_ENABLED=false`를 설정합니다.
-- **효과**: 비활성화하면 `abilities["json_mode"]`가 `False`를 반환하므로 `response_format`이 전달되지 않고, 프리필도 수행되지 않아 Bedrock이 작동합니다. 성능 저하 체인은 `native_fc → plain_text`가 되며, 문제가 발생하는 json_mode 호출을 완전히 건너뜁니다.
-- **건너뛰기의 비용**: 시스템 프롬프트에서 JSON을 요청하고 최신 모델에서는 `extract_json()`이 자유 형식 콘텐츠를 안정적으로 파싱하므로, 실제로 모델은 여전히 유효한 JSON을 반환합니다. 손실되는 것은 출력 자체가 아니라 보장입니다. 이제 체인은 T4에서 종료되며, 결과를 제한하는 것은 프롬프트뿐입니다. `anthropic/` 경로에서는 에뮬레이션된 JSON 모드도 디코더 수준의 보장을 제공하지 않았으므로 이러한 손실이 보이는 것보다 작습니다.
-
-중요: <!--CODE_BLOCK_N--> 플레이스홀더는 미리 추출된 코드 블록을 나타냅니다. 각 플레이스홀더를 있는 그대로 정확히 보존하세요. 번역하거나 수정하거나 삭제하지 마세요.
+- **DB로 구성된 모델**: 관리자 → 모델 → 고급 설정에서 토글합니다. 이 플래그는 `ModelProviderModel.json_mode_enabled`에 저장되며 기본값은 `TRUE`입니다.
+- **ENV로 구성된 모델**: 환경에 `LLM_JSON_MODE_ENABLED=false`를 설정합니다.
+- **효과**: 비활성화하면 `abilities["json_mode"]`가 `False`를 반환하고 → `response_format`이 전달되지 않으며 → 프리필이 수행되지 않으므로 → Bedrock이 정상적으로 작동합니다. 성능 저하 체인은 `native_fc` → `plain_text`가 되어, 문제가 발생하는 `json_mode` 호출을 완전히 건너뜁니다.
+- **건너뛰기의 비용**: 시스템 프롬프트가 JSON을 요청하고 최신 모델에서는 `extract_json()`이 자유 형식 콘텐츠를 안정적으로 파싱하므로, 실제로 모델은 여전히 유효한 JSON을 반환합니다. 손실되는 것은 출력이 아니라 보장입니다. 이제 체인은 T4에서 종료되며, 결과를 제약하는 것은 프롬프트뿐입니다. `anthropic/` 경로에서는 에뮬레이트된 JSON 모드도 디코더 수준의 보장을 제공한 적이 없으므로 이러한 손실이 보이는 것보다 작습니다.
 
 ## 사고 모델 + 강제 tool_choice
 

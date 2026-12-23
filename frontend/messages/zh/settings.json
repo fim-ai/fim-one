@@ -117,7 +117,7 @@
     "contextSizeOptional": "可选，保留",
     "contextSizePlaceholder": "默认值：环境变量 LLM_CONTEXT_SIZE",
     "temperatureLabel": "温度",
-    "temperatureValue": "({value})",
+    "temperatureValue": "（{value}）",
     "saveChanges": "保存更改",
     "nameAndModelRequired": "名称和模型名称为必填项",
     "apiKeyRequired": "API 密钥为必填项",

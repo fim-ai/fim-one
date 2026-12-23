@@ -3,7 +3,7 @@
   "exported": "资源包已下载。凭据不会包含在内。智能体的指令以及每项技能的内容和脚本均按原样包含。",
   "exportedWithOmitted": "资源包已下载。凭据不会包含在内，其中还{count, plural, one {有#个不属于你的引用资源} other {有#个不属于你的引用资源}}。智能体的指令以及每项技能的内容和脚本均按原样包含。",
   "reviewTitle": "分享前请检查这些内容：其中包含疑似密钥的文本或可能是密钥的长值",
-  "reviewLine": "{type}“{name}”：{field}",
+  "reviewLine": "{type} \"{name}\": {field}",
   "reviewFieldInstructions": "指令",
   "reviewFieldContent": "内容",
   "reviewFieldScript": "脚本",

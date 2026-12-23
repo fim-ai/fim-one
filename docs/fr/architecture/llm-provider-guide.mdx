@@ -211,16 +211,14 @@ Cela n’affecte pas les appels d’outils natifs (`tool_choice="auto"` avec le 
 
 Si le niveau 1 (`native_fc`) et le niveau 2 (`json_mode`) échouent tous deux sur Bedrock, le système récupère au niveau 3 (`plain_text`). L’indicateur `json_mode_enabled` décrit ci-dessous élimine l’appel inutile du niveau 2.
 
-### Le correctif : `json_mode_enabled`
+### Le correctif : json_mode_enabled
 
-Un indicateur `json_mode_enabled` par modèle contrôle si le niveau 2 (`json_mode`) est tenté ou non :
+Un indicateur `json_mode_enabled` propre à chaque modèle contrôle si le niveau 2 (`json_mode`) est tenté :
 
-- **Modèles configurés dans la base de données** : activez ou désactivez cette option dans Admin → Modèles → Paramètres avancés. L’indicateur est stocké dans `ModelProviderModel.json_mode_enabled` (`TRUE` par défaut).
+- **Modèles configurés dans la base de données** : activez ou désactivez l’option dans Administration → Modèles → Paramètres avancés. L’indicateur est enregistré dans `ModelProviderModel.json_mode_enabled` (`TRUE` par défaut).
 - **Modèles configurés via ENV** : définissez `LLM_JSON_MODE_ENABLED=false` dans votre environnement.
 - **Effet** : lorsqu’il est désactivé, `abilities["json_mode"]` renvoie `False` → `response_format` n’est jamais transmis → aucun préremplissage → Bedrock fonctionne. La chaîne de dégradation devient `native_fc → plain_text`, en ignorant entièrement l’appel `json_mode` voué à l’échec.
-- **Coût de cette omission** : en pratique, le modèle renvoie toujours un JSON valide, car le prompt système le lui demande et `extract_json()` analyse de manière fiable le contenu libre des modèles modernes. Ce qui est perdu, c’est la garantie plutôt que le résultat : la chaîne s’arrête désormais au niveau T4, où seul le prompt contraint la sortie. Sur une route `anthropic/`, cette perte est moins importante qu’il n’y paraît, puisque le mode JSON émulé n’offrait de toute façon pas de garantie au niveau du décodeur.
-
-IMPORTANT : <!--CODE_BLOCK_N--> Les espaces réservés représentent des blocs de code pré-extraits. Préservez chaque espace réservé exactement tel quel. Ne les traduisez pas, ne les modifiez pas et ne les supprimez pas.
+- **Coût de cette omission** : en pratique, le modèle renvoie toujours un JSON valide, car le prompt système le demande et `extract_json()` analyse de manière fiable le contenu en texte libre avec les modèles modernes. Ce qui est perdu, c’est la garantie plutôt que la sortie : la chaîne s’arrête désormais à T4, où seul le prompt contraint le résultat. Sur une route `anthropic/`, cette perte est moins importante qu’il n’y paraît, puisque le mode JSON émulé n’a jamais constitué une garantie au niveau du décodeur.
 
 ## Modèles de raisonnement + tool_choice forcé
 

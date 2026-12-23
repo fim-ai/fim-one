@@ -211,16 +211,14 @@ Dies betrifft nicht das native Tool Calling (`tool_choice="auto"` mit dem Parame
 
 Wenn sowohl Level 1 (native_fc) als auch Level 2 (json_mode) unter Bedrock fehlschlagen, stellt das System auf Level 3 (plain_text) wiederher. Das unten beschriebene Flag `json_mode_enabled` verhindert den unnötigen Aufruf von Level 2.
 
-### Die Lösung: `json_mode_enabled`
+### Die Lösung: json_mode_enabled
 
 Ein modellbezogenes `json_mode_enabled`-Flag steuert, ob Level 2 (`json_mode`) überhaupt versucht wird:
 
-- **In der DB konfigurierte Modelle**: Aktivieren Sie die Option unter „Admin → Models → Advanced settings“. Das Flag wird in `ModelProviderModel.json_mode_enabled` gespeichert (Standardwert: `TRUE`).
-- **Über ENV konfigurierte Modelle**: Setzen Sie `LLM_JSON_MODE_ENABLED=false` in Ihrer Umgebung.
-- **Auswirkung**: Wenn die Option deaktiviert ist, gibt `abilities["json_mode"]` den Wert `False` zurück → `response_format` wird nie übergeben → kein Prefill → Bedrock funktioniert. Die Fallback-Kette wird zu `native_fc → plain_text` und überspringt den zum Scheitern verurteilten `json_mode`-Aufruf vollständig.
-- **Kosten des Überspringens**: Das Modell gibt in der Praxis weiterhin gültiges JSON zurück, da der System-Prompt dies anfordert und `extract_json()` freiformatierte Inhalte bei modernen Modellen zuverlässig analysiert. Verloren geht nicht das Ergebnis, sondern die Garantie: Die Kette endet nun bei T4, wo ausschließlich der Prompt das Ergebnis einschränkt. Bei einer `anthropic/`-Route fällt dieser Verlust geringer aus, als es scheint, da der emulierte JSON-Modus ohnehin keine Garantie auf Decoder-Ebene bot.
-
-WICHTIG: <!--CODE_BLOCK_N--> Platzhalter stehen für vorab extrahierte Codeblöcke. Jeden Platzhalter exakt unverändert beibehalten. Nicht übersetzen, ändern oder entfernen.
+- **Modelle mit DB-Konfiguration**: Aktivieren oder deaktivieren Sie die Option unter Admin → Models → Advanced settings. Das Flag wird in `ModelProviderModel.json_mode_enabled` gespeichert (Standardwert: `TRUE`).
+- **Modelle mit ENV-Konfiguration**: Setzen Sie `LLM_JSON_MODE_ENABLED=false` in Ihrer Umgebung.
+- **Auswirkung**: Wenn die Option deaktiviert ist, gibt `abilities["json_mode"]` den Wert `False` zurück → `response_format` wird nie übergeben → kein Prefill → Bedrock funktioniert. Die Degradationskette wird zu `native_fc → plain_text` und überspringt den zum Scheitern verurteilten `json_mode`-Aufruf vollständig.
+- **Kosten des Überspringens**: Das Modell gibt in der Praxis weiterhin gültiges JSON zurück, da der System-Prompt dies anfordert und `extract_json()` frei formatierte Inhalte bei modernen Modellen zuverlässig analysiert. Verloren geht also nicht die Ausgabe, sondern die Garantie: Die Kette endet nun bei T4, wo nur noch der Prompt das Ergebnis einschränkt. Bei einer `anthropic/`-Route ist dieser Verlust geringer als er zunächst scheint, da der emulierte JSON-Modus ohnehin keine Garantie auf Decoderebene bot.
 
 ## Denkmodelle + erzwungene tool_choice
 
