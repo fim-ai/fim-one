@@ -63,9 +63,9 @@ from fim_one.web.services.default_plan import get_default_plan_id
 from fim_one.web.services.identity import (
     end_local_sessions,
     find_identity,
-    source_approved,
     identity_of_user,
     link_identity,
+    source_approved,
 )
 from fim_one.web.services.user_deletion import is_reserved_username
 from fim_one.web.services.verification_codes import claim_from_window, release_to_window

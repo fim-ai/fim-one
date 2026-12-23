@@ -84,8 +84,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from fim_one.core.oauth2.config import OAuthClientConfig
-
 from fim_one.core.assembly.mcp_address import (
     has_token_shape,
     launch_args_carry_secret,
@@ -95,6 +93,7 @@ from fim_one.core.assembly.mcp_address import (
 )
 from fim_one.core.assembly.visibility import resolve_visibility
 from fim_one.core.audit import actions
+from fim_one.core.oauth2.config import OAuthClientConfig
 from fim_one.db.models.agent import Agent
 from fim_one.db.models.connector import Connector, ConnectorAction
 from fim_one.db.models.knowledge_base import KnowledgeBase
