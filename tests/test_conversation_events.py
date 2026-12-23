@@ -2295,3 +2295,23 @@ def test_an_answer_is_masked_when_its_question_names_a_secret(question: str, mas
     from fim_one.core.conversation_events import _mask_named_fields
 
     assert _mask_named_fields({question: ["Blue"]}) == {question: "****" if masked else ["Blue"]}
+
+
+class TestAnswersInAToolResult:
+    def test_only_answers_to_questions_about_a_secret_are_masked(self) -> None:
+        from fim_one.core.tool.builtin.ask_user_question import format_answers
+
+        names = ["What is the password?", "Which colour?", "您的密码是什么？"]
+        observation = format_answers(
+            [{"question": name} for name in names],
+            {names[0]: 'Bl"ue; x', names[1]: "Red", names[2]: ["hush"]},
+            {names[0]: "the old one is Green", names[1]: "dark"},
+        )
+        payload, _ = clamp_payload(
+            "tool.finished", {"tool_name": "ask_user_question", "observation": observation}
+        )
+        text = payload["observation"]
+        assert not any(secret in text for secret in ("Bl", "ue; x", "Green", "hush"))
+        assert '"Which colour?" = "Red" (user note: dark)' in text
+        assert text.count('= "****"') == 2
+        assert text.endswith("answers in mind.")

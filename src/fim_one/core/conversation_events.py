@@ -488,6 +488,28 @@ def _snapshot(payload: Mapping[str, Any]) -> tuple[dict[str, Any], int]:
     return data, len(text)
 
 
+# One answered question in what ``ask_user_question`` returns
+# (``format_answers``), up to the next one or the closing sentence.
+_ANSWERED = re.compile(
+    r'"(?P<question>[^"]{1,2000})" = (?P<answer>".*?"(?: \(user note: .*?\))?)'
+    r'(?=; "[^"]{1,2000}" = |\. You can now continue|$)',
+    re.DOTALL,
+)
+
+
+def _mask_answers(data: dict[str, Any]) -> dict[str, Any]:
+    """Mask the answers to questions that ask for a secret in a tool's result."""
+    text = data.get("observation")
+    if data.get("tool_name") != "ask_user_question" or not isinstance(text, str):
+        return data
+
+    def masked(match: re.Match[str]) -> str:
+        question = match.group("question")
+        return f'"{question}" = "{MASK}"' if _names_a_secret(question) else match.group(0)
+
+    return {**data, "observation": _ANSWERED.sub(masked, text)}
+
+
 def _finish_payload(event_type: str, data: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     """Redact and cut a payload that is already a plain copy."""
     truncated = False
@@ -496,7 +518,7 @@ def _finish_payload(event_type: str, data: dict[str, Any]) -> tuple[dict[str, An
         if event_type not in _VERBATIM_TYPES:
             # Before the cut: half a URL or half a JSON document is not
             # recognised for what it is.
-            data, truncated = _redact(data)
+            data, truncated = _redact(_mask_answers(data))
         data, clipped = _clip_strings(data)
         truncated = truncated or clipped
     if _size(data) <= MAX_PAYLOAD_BYTES:

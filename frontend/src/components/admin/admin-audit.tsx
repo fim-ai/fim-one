@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react"
 import { useTranslations } from "next-intl"
+import { agentLabel } from "@/lib/agent-label"
 import { format } from "date-fns"
 import { Loader2, RefreshCw, Download, CalendarIcon, MoreHorizontal, FileText } from "lucide-react"
 import { useDateFormatter } from "@/hooks/use-date-formatter"
@@ -754,7 +755,7 @@ export function AdminAudit() {
                     </td>
                     <td className="px-4 py-2.5 text-muted-foreground text-xs">
                       {entry.target_label
-                        ? <span className="font-medium text-foreground">{entry.target_label}</span>
+                        ? <span className="font-medium text-foreground">{agentLabel(entry.target_label, tc("aiBuilder"))}</span>
                         : <span className="text-muted-foreground/50">&mdash;</span>}
                     </td>
                     <td className="px-4 py-2.5 text-xs text-muted-foreground">
@@ -826,7 +827,7 @@ export function AdminAudit() {
 
               <span className="text-muted-foreground">{t("targetColumn")}</span>
               <span className="font-medium">
-                {selected.target_label || "\u2014"}
+                {agentLabel(selected.target_label ?? null, tc("aiBuilder")) || "\u2014"}
               </span>
 
               {selected.target_id && (

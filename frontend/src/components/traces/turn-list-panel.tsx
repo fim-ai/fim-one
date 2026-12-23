@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react"
 import { useTranslations } from "next-intl"
+import { agentLabel } from "@/lib/agent-label"
 import { ArrowLeft, Activity, Loader2, MoreHorizontal, RefreshCw } from "lucide-react"
 import { toast } from "sonner"
 
@@ -305,7 +306,7 @@ export function TurnListPanel({
                         )}
                       </td>
                       <td className="px-4 py-2.5 text-foreground">
-                        {item.agent_name ?? <span className="text-muted-foreground/70">{t("noAgent")}</span>}
+                        {agentLabel(item.agent_name ?? null, tc("aiBuilder")) || <span className="text-muted-foreground/70">{t("noAgent")}</span>}
                       </td>
                       <td className="px-4 py-2.5 text-xs text-muted-foreground">{item.mode ?? "—"}</td>
                       <td className="px-4 py-2.5 text-right tabular-nums">{formatMs(item.duration_ms)}</td>

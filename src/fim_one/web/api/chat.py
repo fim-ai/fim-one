@@ -1579,6 +1579,9 @@ async def _admit_turn(
     if conversation_id:
         _preparing.set(chat_turns.begin_preparing(conversation_id, principal.user_id))
     try:
+        preparing = _preparing.get()
+        if preparing is not None:
+            await chat_turns.wait_for_stopped_before(preparing)
         quota, agent_cfg = await asyncio.gather(
             check_quota(principal),
             agent_runtime.resolve_agent(
@@ -2084,13 +2087,15 @@ async def _turn_response(
     agent_cfg: dict[str, Any] | None,
     turn_meter: OpenMeter,
     keep_running: bool,
+    stores_message: bool = False,
 ) -> StreamingResponse:
     """The response of a ReAct or DAG turn, with the turn admitted and recorded.
 
     A turn without a conversation has no record and streams from the
     response itself, as before. One with a conversation gets its run
     record (refused when the conversation already has a running turn) and
-    runs in a task of its own; the response watches it.
+    runs in a task of its own; the response watches it. *stores_message*:
+    the stream stores the user's message, and says so on the handle.
     """
     handle: chat_turns.TurnHandle | None = None
     # The place held since ``_admit_turn`` becomes the turn's own count.
@@ -2104,7 +2109,10 @@ async def _turn_response(
             turn_id=str(uuid.uuid4()),
             agent_id=(agent_cfg or {}).get("agent_id"),
             entry=_record_entry(turn_meter),
+            message_pending=stores_message,
         )
+    if (preparing := _preparing.get()) is not None:
+        preparing.handle = handle
     # No wait since the record exists: a stop finds the turn one way or the other.
     stopped_by = _done_preparing()
     if handle is None:
@@ -2141,6 +2149,10 @@ async def _turn_response(
                 name=f"chat-turn-{handle.turn_id}",
             )
 
+    handle.start = start
+    if stopped_by is None and handle.stop_requested:
+        # Stopped by its id, or between its record and here.
+        start()
     if stopped_by is not None:
         # Its client may have left already: the message is stored all the same.
         handle.record_only = True
@@ -4422,11 +4434,6 @@ async def _react_turn_metered(
         _note_tool_sources(sse_events, tools)
         yield _emit(sse_events, "step", {"type": "thinking", "status": "start", "iteration": 1})
 
-        # -- MCP connection (must happen inside generator for anyio cancel scope) --
-        user_mcp_client = (
-            None if client.record_only else await agent_runtime.connect_mcp(tools, agent_cfg)
-        )
-
         # -- Optional persistence setup ------------------------------------
         db_session = None
 
@@ -4537,6 +4544,8 @@ async def _react_turn_metered(
         # close waits for it (``chat_turns.close_turn``), so that the message
         # is in the turn's log before the turn's end.
         _persist = asyncio.ensure_future(_persist_user_message())
+        if client.handle is not None:
+            client.handle.message_pending = False
         if isinstance(sse_events, _TurnEvents):
             sse_events.pending_write = _persist
         await asyncio.shield(_persist)
@@ -4544,6 +4553,9 @@ async def _react_turn_metered(
             if db_session:
                 await db_session.close()
             raise asyncio.CancelledError
+
+        # -- MCP connection (must happen inside generator for anyio cancel scope) --
+        user_mcp_client = await agent_runtime.connect_mcp(tools, agent_cfg)
 
         # Register interrupt queue for mid-stream injection.
         interrupt_queue: InterruptQueue | None = None
@@ -5557,6 +5569,7 @@ async def _react_turn_metered(
         agent_cfg=agent_cfg,
         turn_meter=turn_meter,
         keep_running=body.keep_running,
+        stores_message=True,
     )
 
 
@@ -5769,11 +5782,6 @@ async def _dag_turn_metered(
         t0 = time.time()
         _note_tool_sources(sse_events, tools)
 
-        # -- MCP connection (must happen inside generator for anyio cancel scope) --
-        dag_user_mcp_client = (
-            None if client.record_only else await agent_runtime.connect_mcp(tools, agent_cfg)
-        )
-
         # -- Optional persistence setup ------------------------------------
         db_session = None
 
@@ -5880,6 +5888,8 @@ async def _dag_turn_metered(
         # close waits for it (``chat_turns.close_turn``), so that the message
         # is in the turn's log before the turn's end.
         _persist = asyncio.ensure_future(_persist_user_message())
+        if client.handle is not None:
+            client.handle.message_pending = False
         if isinstance(sse_events, _TurnEvents):
             sse_events.pending_write = _persist
         await asyncio.shield(_persist)
@@ -5887,6 +5897,9 @@ async def _dag_turn_metered(
             if db_session:
                 await db_session.close()
             raise asyncio.CancelledError
+
+        # -- MCP connection (must happen inside generator for anyio cancel scope) --
+        dag_user_mcp_client = await agent_runtime.connect_mcp(tools, agent_cfg)
 
         # Register interrupt queue for mid-stream injection.
         dag_interrupt_queue: InterruptQueue | None = None
@@ -7016,6 +7029,7 @@ async def _dag_turn_metered(
         agent_cfg=agent_cfg,
         turn_meter=turn_meter,
         keep_running=body.keep_running,
+        stores_message=True,
     )
 
 

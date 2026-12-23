@@ -171,6 +171,9 @@ PENDING_WRITE_SECONDS = 10.0
 # How long a stop waits for a turn of this process to wind down before it
 # closes the record itself.
 STOP_WAIT_SECONDS = 10.0
+# How long a turn waits for one stopped before it, while that was prepared,
+# to store its message.
+PREPARED_WAIT_SECONDS = 60.0
 
 
 # ---------------------------------------------------------------------------
@@ -212,6 +215,11 @@ class TurnHandle:
     # Stopped while it was being prepared: it stores the user's message and
     # ends, without running an agent.
     record_only: bool = False
+    # The turn stores the user's message, and has not begun to: a stop, or a
+    # client that leaves, lets it do that first.
+    message_pending: bool = False
+    # Starts the task, once the response of the turn is set up.
+    start: Callable[[], None] | None = None
     # The record was closed by someone else (a stop that could not wait,
     # the shutdown, the sweep, the conversation deleted): this process
     # writes nothing more of the turn.
@@ -235,6 +243,8 @@ class TurnHandle:
 
     def cancel_task(self) -> bool:
         """Cancel the task that runs the turn, if it is running it; whether it was."""
+        if self.message_pending and not self.closed_elsewhere:
+            self.record_only = True
         if self.record_only:
             # Ends on its own once the message is stored; a cancel would lose it.
             return False
@@ -604,11 +614,14 @@ async def open_turn(
     turn_id: str,
     agent_id: str | None = None,
     entry: str | None = None,
+    message_pending: bool = False,
 ) -> TurnHandle | None:
     """Insert the running record of a turn that is about to start.
 
     *entry* names where the turn was asked for when it is not the portal's
-    chat (``api``, ``mcp``); it is stored on the record.
+    chat (``api``, ``mcp``); it is stored on the record. *message_pending*:
+    the turn stores the user's message once it runs
+    (:attr:`TurnHandle.message_pending`).
 
     Refuses with 429 ``too_many_concurrent_turns`` when the user already
     runs :data:`MAX_TURNS_PER_USER` turns of any kind, with 409
@@ -636,6 +649,7 @@ async def open_turn(
             turn_id=turn_id,
             agent_id=agent_id,
             entry=entry,
+            message_pending=message_pending,
         )
     )
     try:
@@ -667,6 +681,7 @@ async def _admit(
     turn_id: str,
     agent_id: str | None,
     entry: str | None = None,
+    message_pending: bool = False,
 ) -> TurnHandle | None:
     """The body of :func:`open_turn`."""
     from sqlalchemy import func, insert, select
@@ -682,6 +697,7 @@ async def _admit(
         mode=mode,
         keep_running=keep_running,
         agent_id=agent_id,
+        message_pending=message_pending,
     )
     # Asked for through a published entry and tied to its connection: it
     # counts against the user's limit of such turns.
@@ -1178,6 +1194,9 @@ class PreparingTurn:
     conversation_id: str
     user_id: str
     stopped_by: Actor | None = None
+    # Set once it is prepared or refused; ``handle`` is its turn, if it has one.
+    prepared: asyncio.Event = field(default_factory=asyncio.Event)
+    handle: TurnHandle | None = None
 
 
 _PREPARING: list[PreparingTurn] = []
@@ -1194,6 +1213,36 @@ def end_preparing(turn: PreparingTurn) -> None:
     """The turn has its record now, or was refused."""
     if turn in _PREPARING:
         _PREPARING.remove(turn)
+    turn.prepared.set()
+
+
+async def wait_for_stopped_before(turn: PreparingTurn) -> None:
+    """Wait until the turns stopped while they were prepared have stored their messages.
+
+    The user stopped one and sent the next message: the messages are kept in
+    the order they were sent. Waits at most :data:`PREPARED_WAIT_SECONDS`.
+    """
+    before = [
+        other
+        for other in _PREPARING[: _PREPARING.index(turn)]
+        if other.conversation_id == turn.conversation_id
+        and other.user_id == turn.user_id
+        and other.stopped_by is not None
+    ]
+
+    async def stored(other: PreparingTurn) -> None:
+        await other.prepared.wait()
+        if other.handle is not None:
+            await other.handle.finished.wait()
+
+    if not before:
+        return
+    try:
+        async with asyncio.timeout(PREPARED_WAIT_SECONDS):
+            for other in before:
+                await stored(other)
+    except TimeoutError:
+        logger.warning("A stopped turn of %s is still being prepared", turn.conversation_id)
 
 
 async def stop_turn(
@@ -1228,7 +1277,13 @@ async def stop_turn(
     stopped: list[str] = []
     for record in records:
         handle = _TURNS.get(record.turn_id)
-        if handle is not None and handle.task is None:
+        if handle is not None and handle.task is None and handle.message_pending:
+            # Admitted and not started: it stores the message and ends. Without
+            # ``start`` its response is being set up, and starts it.
+            handle.request_stop(STATUS_CANCELLED, actor=actor)
+            if handle.start is not None:
+                handle.start()
+        elif handle is not None and handle.task is None:
             # Admitted, and its response never began to be read: it has not
             # started and has logged nothing. Its record is closed here,
             # with no end in a log that has no start.

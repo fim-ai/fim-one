@@ -709,6 +709,96 @@ class TestStopping:
         assert provider.calls <= 1
         assert chat_turns._PREPARING == []
 
+    @pytest.mark.parametrize("endpoint", ["react_endpoint", "dag_endpoint"])
+    async def test_a_stop_at_once_keeps_the_message(
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
+        endpoint: str,
+    ) -> None:
+        conversation = await usage.conversation(alice)
+        # Admitted; nobody has read the response yet.
+        turn_id, body = await start(
+            usage, alice, conversation.id, endpoint=endpoint, keep_running=False
+        )
+        before = provider.calls
+        response = await usage.call(
+            "POST", "/api/chat/stop", by=alice, json={"conversation_id": conversation.id}
+        )
+        assert response.json()["turn_ids"] == [turn_id]
+        await body.aclose()
+
+        assert (await record(turn_id)).status == "cancelled"
+        events = await turn_events(conversation.id, turn_id)
+        assert "message.user" in [kind for kind, _ in events]
+        assert events[-1] == ("turn.ended", {"reason": "cancelled"})
+        assert provider.calls == before
+
+    async def test_a_client_that_leaves_at_once_does_not_lose_the_message(
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
+    ) -> None:
+        conversation = await usage.conversation(alice)
+        turn_id, body = await start(usage, alice, conversation.id, keep_running=False)
+        await anext(body)
+        await body.aclose()
+
+        await finished(turn_id)
+        assert (await record(turn_id)).status == "interrupted"
+        events = await turn_events(conversation.id, turn_id)
+        assert "message.user" in [kind for kind, _ in events]
+
+    async def test_the_next_message_waits_for_the_one_stopped_before_it(
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        conversation = await usage.conversation(alice)
+        preparing, go_on = asyncio.Event(), asyncio.Event()
+        resolve = chat.agent_runtime.resolve_models
+
+        async def slow_once(*args: Any, **kwargs: Any) -> Any:
+            if not preparing.is_set():
+                preparing.set()
+                await go_on.wait()
+            return await resolve(*args, **kwargs)
+
+        monkeypatch.setattr(chat.agent_runtime, "resolve_models", slow_once)
+        first = asyncio.create_task(start(usage, alice, conversation.id, keep_running=True))
+        await asyncio.wait_for(preparing.wait(), 30)
+        await usage.call(
+            "POST", "/api/chat/stop", by=alice, json={"conversation_id": conversation.id}
+        )
+        second = asyncio.create_task(start(usage, alice, conversation.id, keep_running=True))
+        await until(lambda: len(chat_turns._PREPARING) == 2, "the second turn")
+        await asyncio.sleep(0.2)
+        assert not second.done()
+        go_on.set()
+        first_id, _ = await asyncio.wait_for(first, 30)
+        second_id, _ = await asyncio.wait_for(second, 30)
+        await finished(second_id)
+
+        assert (await record(first_id)).status == "cancelled"
+        assert (await record(second_id)).status == "completed"
+        async with create_session() as db:
+            stored = (
+                await db.execute(
+                    select(ConversationEvent.turn_id)
+                    .where(
+                        ConversationEvent.conversation_id == conversation.id,
+                        ConversationEvent.type == "message.user",
+                    )
+                    .order_by(ConversationEvent.seq)
+                )
+            ).scalars()
+        assert list(stored) == [first_id, second_id]
+        assert chat_turns._PREPARING == []
+
     async def test_a_turn_that_is_stopping_takes_no_message(
         self,
         usage: Usage,
