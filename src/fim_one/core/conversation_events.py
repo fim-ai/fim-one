@@ -484,8 +484,29 @@ def _snapshot(payload: Mapping[str, Any]) -> tuple[dict[str, Any], int]:
     what was recorded.
     """
     text = json.dumps(dict(payload), ensure_ascii=False, default=str)
-    data: dict[str, Any] = json.loads(text)
+    data: dict[str, Any] = json.loads(text, parse_constant=str)
+    if "\\u0000" in text or _LONE_SURROGATE.search(text):
+        data = _storable(data)
     return data, len(text)
+
+
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+_UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
+
+
+def _storable(value: Any) -> Any:
+    """*value* with the characters PostgreSQL has no text for replaced by U+FFFD.
+
+    It stores a NUL or half a surrogate pair in a ``json`` column, and then
+    fails every query that reads any field of that row as text.
+    """
+    if isinstance(value, str):
+        return _UNSTORABLE.sub("\ufffd", value)
+    if isinstance(value, list):
+        return [_storable(item) for item in value]
+    if isinstance(value, dict):
+        return {_storable(key): _storable(item) for key, item in value.items()}
+    return value
 
 
 # One answered question in what ``ask_user_question`` returns

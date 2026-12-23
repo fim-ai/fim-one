@@ -1245,6 +1245,10 @@ async def wait_for_stopped_before(turn: PreparingTurn) -> None:
                 await stored(other)
     except TimeoutError:
         logger.warning("A stopped turn of %s is still being prepared", turn.conversation_id)
+        # Waited for once: the turns after this one do not wait for it again.
+        for other in before:
+            if other in _PREPARING:
+                _PREPARING.remove(other)
 
 
 async def stop_turn(

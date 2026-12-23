@@ -75,6 +75,36 @@ class Receiver:
         return [json.loads(r.content) for r in self.requests]
 
 
+class _Endless(httpx.AsyncByteStream):
+    """A body that never ends; counts what is read of it."""
+
+    def __init__(self) -> None:
+        self.read = 0
+
+    async def __aiter__(self) -> Any:
+        while True:
+            self.read += 1
+            yield b"x" * 65536
+
+
+async def test_the_body_of_an_answer_is_not_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    body = _Endless()
+    monkeypatch.setattr(alerts, "ATTEMPT_TIMEOUT_SECONDS", 2.0)
+    monkeypatch.setattr(
+        alerts,
+        "client_factory",
+        lambda: httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _: httpx.Response(200, stream=body))
+        ),
+    )
+
+    result = await alerts.deliver_signed(
+        "https://hook.example/", None, b"{}", headers={}, user_agent="t", attempts=1
+    )
+
+    assert (result.ok, result.status_code, body.read) == (True, 200, 0)
+
+
 @pytest.fixture()
 def receiver(monkeypatch: pytest.MonkeyPatch) -> Receiver:
     rx = Receiver()

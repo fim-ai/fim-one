@@ -827,6 +827,24 @@ async def _generate_suggestions(
 # ---------------------------------------------------------------------------
 
 
+async def _is_first_answer(db: AsyncSession, conversation_id: str) -> bool:
+    """Whether the conversation has at most one answer: the turn that names it.
+
+    Answers are counted, not messages: a first message that was stopped
+    before it was answered is stored too, and the title is still to come.
+    """
+    from sqlalchemy import func
+
+    from fim_one.db.models import Message
+
+    answers = await db.scalar(
+        sa_select(func.count())
+        .select_from(Message)
+        .where(Message.conversation_id == conversation_id, Message.role == "assistant")
+    )
+    return (answers or 0) <= 1
+
+
 async def _generate_title(
     fast_llm: BaseLLM,
     query: str,
@@ -5427,21 +5445,9 @@ async def _react_turn_metered(
 
                     gen_title: str | None = None
                     try:
-                        from sqlalchemy import func as _sa_func
-
-                        from fim_one.db.models import (
-                            Message as _MsgModel,
-                        )
-
                         async with _bg_create_session() as _cnt_db:
-                            msg_count = (
-                                await _cnt_db.execute(
-                                    sa_select(_sa_func.count())
-                                    .select_from(_MsgModel)
-                                    .where(_MsgModel.conversation_id == _bg_conversation_id)
-                                )
-                            ).scalar() or 0
-                        if msg_count <= 2:
+                            untitled = await _is_first_answer(_cnt_db, _bg_conversation_id)
+                        if untitled:
                             gen_title = await _generate_title(
                                 _bg_fast_llm,
                                 _bg_query,
@@ -6870,21 +6876,9 @@ async def _dag_turn_metered(
 
                     dag_gen_title: str | None = None
                     try:
-                        from sqlalchemy import func as _sa_func
-
-                        from fim_one.db.models import (
-                            Message as _MsgModel,
-                        )
-
                         async with _bg_create_session() as _cnt_db:
-                            msg_count = (
-                                await _cnt_db.execute(
-                                    sa_select(_sa_func.count())
-                                    .select_from(_MsgModel)
-                                    .where(_MsgModel.conversation_id == _dag_bg_conversation_id)
-                                )
-                            ).scalar() or 0
-                        if msg_count <= 2:
+                            untitled = await _is_first_answer(_cnt_db, _dag_bg_conversation_id)
+                        if untitled:
                             dag_gen_title = await _generate_title(
                                 _dag_bg_fast_llm,
                                 _dag_bg_query,

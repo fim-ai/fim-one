@@ -87,6 +87,23 @@ UNFINISHED_STATUSES = ("pending", "running", "waiting")
 # record so that someone who opens it sees progress (seconds).
 PROGRESS_SAVE_INTERVAL = 1.0
 
+def _json_storable(value: Any) -> Any:
+    """*value* with ``NaN`` and the infinities as ``null``, which is what JSON has for them.
+
+    A step can compute one; PostgreSQL refuses the whole record over it.
+    """
+    try:
+        json.dumps(value, allow_nan=False)
+    except ValueError:
+        try:
+            return json.loads(json.dumps(value), parse_constant=lambda _: None)
+        except (TypeError, ValueError, RecursionError):
+            return value
+    except (TypeError, RecursionError):
+        return value
+    return value
+
+
 def db_now(dialect: str) -> Any:
     """The database's clock, as an SQL expression.
 
@@ -2006,12 +2023,12 @@ class WorkflowRunService:
 
         values: dict[str, Any] = {
             "status": out.status,
-            "outputs": out.outputs or None,
-            "node_results": out.node_results or None,
+            "outputs": _json_storable(out.outputs) or None,
+            "node_results": _json_storable(out.node_results) or None,
             "duration_ms": out.duration_ms,
             "error": out.error,
             "total_tokens": out.total_tokens,
-            "suspend_state": suspend_state,
+            "suspend_state": _json_storable(suspend_state),
             "waiting_on": waiting_on if suspend_state is not None else None,
             "queued_at": None,
         }

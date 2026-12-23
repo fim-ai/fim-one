@@ -456,6 +456,49 @@ class TestImport:
         assert agent.id != scene.agent.id
         assert agent.instructions == "Help with refunds."
 
+    async def test_oauth_travels_without_its_client(
+        self, world: World, scene: Scene  # noqa: F811
+    ) -> None:
+        endpoints = {
+            "authorization_endpoint": "https://auth.example.test/authorize",
+            "token_endpoint": "https://auth.example.test/token",
+            "scope": "read",
+        }
+        client = {"client_id": "our-client-id", "client_secret": "our-client-secret"}
+        async with world.factory() as db:
+            crm = await db.get(Connector, scene.connector.id)
+            mcp = await db.get(MCPServer, scene.mcp.id)
+            assert crm is not None and mcp is not None
+            crm.auth_type, crm.oauth_config = "oauth2", {**endpoints, **client}
+            # Registered automatically: the endpoints are found again as well.
+            mcp.auth_type = "oauth2"
+            mcp.oauth_config = {**endpoints, **client, "registered": True}
+            mcp.env = mcp.headers = None
+            await db.commit()
+
+        bundle = await _export(world, scene)
+        assert "our-client" not in json.dumps(bundle)
+        result = (await _import(world, bundle, scene.gus))["data"]
+
+        connectors = {c.name: c for c in await _owned(world, Connector, scene.gus)}
+        (server,) = await _owned(world, MCPServer, scene.gus)
+        imported = connectors["CRM"]
+        assert imported.auth_type == "oauth2"
+        assert {k: imported.oauth_config.get(k) for k in endpoints} == endpoints
+        assert (server.auth_type, server.oauth_config) == ("oauth2", {"scope": "read"})
+        needs = {a["name"]: a["needs_configuration"] for a in result["created"]}
+        assert "credentials" in needs["CRM"] and "credentials" in needs["Search"]
+        assert server.is_active is False
+
+    async def test_an_endpoint_that_is_no_address_is_refused(
+        self, world: World, scene: Scene  # noqa: F811
+    ) -> None:
+        bundle = await _export(world, scene)
+        bundle["connectors"][0].update(
+            auth_type="oauth2", oauth_config={"token_endpoint": "http://auth.example.test/token"}
+        )
+        await _import(world, bundle, scene.gus, expect=422)
+
     async def test_the_copies_name_each_other_not_the_originals(
         self, world: World, scene: Scene  # noqa: F811
     ) -> None:
@@ -687,7 +730,7 @@ class TestAHandEditedBundle:
         bundle["mcp_servers"][0]["url"] = "http://169.254.169.254/latest/meta-data"
         before = await _count_all(world)
 
-        refused = await _import(world, bundle, scene.gus, expect=400)
+        refused = await _import(world, bundle, scene.gus, expect=422)
         assert refused["error_code"] == "mcp_url_blocked"
         assert await _count_all(world) == before
 
@@ -703,7 +746,7 @@ class TestAHandEditedBundle:
         assert await _count_all(world) == before
 
         bundle["workflows"][0]["blueprint"] = {"nodes": []}
-        empty = await _import(world, bundle, scene.gus, expect=400)
+        empty = await _import(world, bundle, scene.gus, expect=422)
         assert empty["error_code"] == "import_invalid_blueprint"
 
 
@@ -717,7 +760,7 @@ class TestTheFileItself:
         bundle = await _export(world, scene)
         for version in (2, 0, "1", None, True):
             bundle["version"] = version
-            refused = await _import(world, bundle, scene.gus, expect=400)
+            refused = await _import(world, bundle, scene.gus, expect=422)
             assert refused["error_code"] == "bundle_unsupported_version"
 
     async def test_too_large(self, world: World, scene: Scene) -> None:  # noqa: F811
@@ -797,7 +840,7 @@ class TestAModuleThatIsSwitchedOff:
         before = await _count_all(world)
 
         await self._switch_off(world, "workflows")
-        refused = await _import(world, bundle, scene.gus, expect=400)
+        refused = await _import(world, bundle, scene.gus, expect=422)
         assert refused["error_code"] == "bundle_module_disabled"
         assert refused["error_args"] == {"module": "workflows"}
         assert await _count_all(world) == before

@@ -855,6 +855,18 @@ class TestACancelIsRecordedWhenTheRunEndsCancelled:
         )
         return alice, started
 
+    def test_what_json_has_no_number_for_is_stored_as_null(self) -> None:
+        from fim_one.core.workflow.run_service import _json_storable
+
+        assert _json_storable({"a": [float("nan"), 1], "b": float("-inf"), "c": "NaN"}) == {
+            "a": [None, 1],
+            "b": None,
+            "c": "NaN",
+        }
+        kept = {"a": 1}
+        assert _json_storable(kept) is kept
+        assert _json_storable(None) is None
+
     async def test_asking_three_times_is_one_record(
         self, world: World, service: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -875,9 +887,16 @@ class TestACancelIsRecordedWhenTheRunEndsCancelled:
         await asyncio.wait_for(reached.wait(), timeout=5)
 
         try:
-            for _ in range(3):
+            await world.call(
+                "POST", f"/api/workflows/wf-1/runs/{started.run_id}/cancel", by=alice
+            )
+            for _ in range(2):
+                # 409 when the first one has ended the run by now.
                 await world.call(
-                    "POST", f"/api/workflows/wf-1/runs/{started.run_id}/cancel", by=alice
+                    "POST",
+                    f"/api/workflows/wf-1/runs/{started.run_id}/cancel",
+                    by=alice,
+                    expect=(200, 409),
                 )
         finally:
             release.set()

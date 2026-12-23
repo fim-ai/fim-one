@@ -128,6 +128,12 @@ class TestOperations:
             {"llm_1.output": '{"rows": [1, 2]}'},
         )
         assert output == {"rows": [1, 2]}
+
+    @pytest.mark.parametrize("text", ['{"score": NaN}', "[Infinity]", '{"n": 1e999}'])
+    async def test_json_parse_refuses_what_no_json_document_holds(self, text: str) -> None:
+        result, _ = await _run({"operation": "json_parse", "input": text})
+        assert result.status == NodeStatus.FAILED
+        assert "not valid JSON" in (result.error or "")
         result, _ = await _run({"operation": "json_parse", "input": "not json"})
         assert result.status == NodeStatus.FAILED
         assert "not valid JSON" in (result.error or "")

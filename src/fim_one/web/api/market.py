@@ -566,7 +566,10 @@ async def unsubscribe_resource(
 async def purge_resource_subscriptions(
     db: AsyncSession, *, resource_type: str, resource_id: str
 ) -> None:
-    """Drop every subscription pointing at a resource that is being deleted.
+    """Drop what names a resource that is being deleted by its id alone.
+
+    Its subscriptions, department limits, review requests and the OAuth
+    tokens its users hold for it.
 
     ``resource_subscriptions`` carries no foreign keys, so the database
     clears nothing on its own and these rows would outlive the resource they
@@ -590,6 +593,11 @@ async def purge_resource_subscriptions(
             OrgUnitGrant.subject_id == resource_id,
         )
     )
+    # What its users authorized (``oauth_tokens`` names it by id as well).
+    if resource_type in ("connector", "mcp_server"):
+        from fim_one.core.oauth2.store import forget_resource
+
+        await forget_resource(db, resource_type, resource_id)
     # The review requests sent out for it (``fim_one.web.review_webhook``).
     from fim_one.db.models.review_webhook_delivery import ReviewWebhookDelivery
 

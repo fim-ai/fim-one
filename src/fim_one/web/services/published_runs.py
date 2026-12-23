@@ -463,6 +463,7 @@ async def start_agent_turn(
         # starting: the place it held is free again at once (not when the
         # reservation would lapse), and nothing made for it stays.
         chat._give_up_place()
+        chat._done_preparing()
         try:
             if meter is not None:
                 await meter.close()

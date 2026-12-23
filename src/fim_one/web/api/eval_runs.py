@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.core.agent import ReActAgent
@@ -63,10 +63,13 @@ def _max_runs_per_user() -> int:
         return 2
 
 
-# A run still ``pending`` or ``running`` this long after it was created was
-# being run by a process that is gone (nothing closes such a run): it no
-# longer counts against the limit.
-_RUN_COUNTED_FOR = timedelta(hours=2)
+# How often the process that runs an evaluation stamps its record, and how
+# long a record may go without a stamp before that process is taken to be
+# gone (a restart): the run is closed then, and no longer counts against the
+# limit.
+_STAMP_SECONDS = 30.0
+_RUN_DEAD_AFTER = timedelta(minutes=3)
+_RUN_INTERRUPTED = "Interrupted: the server restarted while this evaluation was running."
 # The count and the insert of a new run are one step in this process.
 _run_admission = asyncio.Lock()
 
@@ -235,7 +238,50 @@ async def _execute_eval_run(
             # started, plus what the run has consumed since by its meter.
             return quota is not None and quota.exhausted_after(opened.used_so_far())
 
-        await _run_cases(run_id, agent_instructions, cases, llm, grader_llm, _over_quota)
+        stamping = asyncio.create_task(_stamp_run(run_id))
+        try:
+            await _run_cases(run_id, agent_instructions, cases, llm, grader_llm, _over_quota)
+        finally:
+            stamping.cancel()
+
+
+async def _stamp_run(run_id: str) -> None:
+    """Say that the run is alive, until cancelled."""
+    while True:
+        await asyncio.sleep(_STAMP_SECONDS)
+        try:
+            async with create_session() as db:
+                await db.execute(
+                    update(EvalRun)
+                    .where(EvalRun.id == run_id)
+                    .values(updated_at=datetime.now(UTC))
+                )
+                await db.commit()
+        except Exception:
+            logger.warning("Eval run %s could not be stamped", run_id, exc_info=True)
+
+
+async def _close_dead_runs(db: AsyncSession, user_id: str) -> None:
+    """Close the user's runs whose process is gone. Commits when there were any."""
+    now = datetime.now(UTC)
+    dead = (
+        await db.scalars(
+            select(EvalRun.id).where(
+                EvalRun.user_id == user_id,
+                EvalRun.status.in_(("pending", "running")),
+                func.coalesce(EvalRun.updated_at, EvalRun.created_at) < now - _RUN_DEAD_AFTER,
+            )
+        )
+    ).all()
+    if not dead:
+        return
+    await db.execute(
+        update(EvalRun)
+        .where(EvalRun.id.in_(dead), EvalRun.status.in_(("pending", "running")))
+        .values(status="failed", error_message=_RUN_INTERRUPTED, completed_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    await db.commit()
 
 
 async def _quota_at_start(user_id: str | None) -> QuotaStatus | None:
@@ -437,13 +483,13 @@ async def create_run(
     # they may at once.
     limit = _max_runs_per_user()
     async with _run_admission:
+        await _close_dead_runs(db, current_user.id)
         if limit > 0:
             running = (
                 await db.execute(
                     select(func.count(EvalRun.id)).where(
                         EvalRun.user_id == current_user.id,
                         EvalRun.status.in_(("pending", "running")),
-                        EvalRun.created_at >= datetime.now(UTC) - _RUN_COUNTED_FOR,
                     )
                 )
             ).scalar_one()
@@ -501,6 +547,7 @@ async def list_runs(
     current_user: User = Depends(get_current_user),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> PaginatedResponse:
+    await _close_dead_runs(db, current_user.id)
     offset = (page - 1) * size
 
     total_result = await db.execute(

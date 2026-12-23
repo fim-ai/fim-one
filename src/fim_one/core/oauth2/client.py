@@ -230,24 +230,30 @@ def _expires_at(value: Any, now: datetime) -> datetime | None:
     return now + timedelta(seconds=min(seconds, 10 * 365 * 24 * 3600))
 
 
+# What a provider answers when the grant itself is no longer good: only
+# authorizing again helps. ``bad_refresh_token`` is GitHub's.
+_GRANT_GONE = ("invalid_grant", "invalid_token", "bad_refresh_token")
+
+
 async def _token_request(cfg: OAuthClientConfig, form: dict[str, str], what: str) -> dict[str, Any]:
     if not cfg.token_endpoint or not cfg.client_id:
         raise OAuth2Error("oauth_not_configured", "the OAuth client is not configured")
     sent, auth = _client_auth(cfg, form)
     status, _, body = await _send("POST", cfg.token_endpoint, data=sent, auth=auth)
     where = f"{what} at {_where(cfg.token_endpoint)}"
-    if status >= 400:
-        provider_error: str | None = None
-        try:
-            parsed = json.loads(body.decode("utf-8"))
-            if isinstance(parsed, dict) and isinstance(parsed.get("error"), str):
-                provider_error = parsed["error"][:100]
-        except (UnicodeDecodeError, ValueError):
-            pass
+    provider_error: str | None = None
+    try:
+        parsed = json.loads(body.decode("utf-8"))
+        if isinstance(parsed, dict) and isinstance(parsed.get("error"), str):
+            # Some providers (GitHub) refuse with status 200 and an error
+            # in the body; an answer with a token is not a refusal.
+            if status >= 400 or not parsed.get("access_token"):
+                provider_error = parsed["error"][:100] or None
+    except (UnicodeDecodeError, ValueError):
+        pass
+    if status >= 400 or provider_error:
         code = (
-            "oauth_invalid_grant"
-            if provider_error in ("invalid_grant", "invalid_token")
-            else "oauth_provider_error"
+            "oauth_invalid_grant" if provider_error in _GRANT_GONE else "oauth_provider_error"
         )
         raise OAuth2Error(
             code, f"{where}: HTTP {status}" + (f" ({provider_error})" if provider_error else ""),

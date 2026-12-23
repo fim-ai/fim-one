@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -90,7 +91,7 @@ class TestEvalRunsAtOnce:
             await db.execute(
                 update(EvalRun)
                 .where(EvalRun.user_id == owner.id)
-                .values(created_at=datetime.now(UTC) - timedelta(hours=3))
+                .values(updated_at=datetime.now(UTC) - timedelta(minutes=4))
             )
             await db.commit()
 
@@ -98,6 +99,56 @@ class TestEvalRunsAtOnce:
             "POST", "/api/eval/runs", by=owner, json={"agent_id": agent.id, "dataset_id": dataset_id}
         )
         await usage.settle()
+        # They are closed, and say why.
+        async with create_session() as db:
+            left = [await db.get(EvalRun, f"run-owner-{i}") for i in range(2)]
+        assert [run and run.status for run in left] == ["failed", "failed"]
+        assert all(run and "restarted" in (run.error_message or "") for run in left)
+
+    async def test_the_run_list_closes_what_a_dead_process_left(
+        self, usage: Usage, provider: Provider  # noqa: F811
+    ) -> None:
+        owner = await usage.user("owner")
+        agent = await usage.agent(owner)
+        dataset_id = await _dataset(usage, owner)
+        await _unfinished(usage, owner, agent.id, dataset_id, 2)
+        async with create_session() as db:
+            await db.execute(
+                update(EvalRun)
+                .where(EvalRun.id == "run-owner-0")
+                .values(updated_at=datetime.now(UTC) - timedelta(minutes=4))
+            )
+            await db.commit()
+
+        listed = (await usage.call("GET", "/api/eval/runs", by=owner)).json()["items"]
+
+        assert {r["id"]: r["status"] for r in listed} == {
+            "run-owner-0": "failed",
+            "run-owner-1": "running",
+        }
+
+    async def test_a_run_in_progress_is_stamped(
+        self, usage: Usage, provider: Provider, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+    ) -> None:
+        from fim_one.web.api import eval_runs
+
+        owner = await usage.user("owner")
+        agent = await usage.agent(owner)
+        dataset_id = await _dataset(usage, owner)
+        await _unfinished(usage, owner, agent.id, dataset_id, 1)
+        monkeypatch.setattr(eval_runs, "_STAMP_SECONDS", 0.01)
+
+        stamping = asyncio.create_task(eval_runs._stamp_run("run-owner-0"))
+        try:
+            for _ in range(500):
+                await asyncio.sleep(0.01)
+                async with create_session() as db:
+                    run = await db.get(EvalRun, "run-owner-0")
+                if run is not None and run.updated_at is not None:
+                    break
+        finally:
+            stamping.cancel()
+        assert run is not None and run.updated_at is not None
 
     async def test_the_limit_can_be_lifted(
         self, usage: Usage, provider: Provider, monkeypatch: pytest.MonkeyPatch  # noqa: F811

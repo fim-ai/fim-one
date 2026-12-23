@@ -52,6 +52,7 @@ from .nodes import (
     _step_call_context,
     _StepFailed,
     _store_output,
+    strict_json,
 )
 from .types import ExecutionContext, NodeResult, NodeStatus, WorkflowNodeDef
 from .variable_store import VARIABLE_REFERENCE, VariableStore
@@ -244,7 +245,7 @@ def _decoded(raw: bytes, response: httpx.Response) -> Any:
         text = raw.decode("utf-8", errors="replace")
     if "json" in response.headers.get("content-type", "").lower():
         try:
-            return json.loads(text)
+            return strict_json(text)
         except ValueError:
             return text
     return text
