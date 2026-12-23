@@ -63,6 +63,7 @@ from fim_one.web.services.default_plan import get_default_plan_id
 from fim_one.web.services.identity import (
     end_local_sessions,
     find_identity,
+    source_approved,
     identity_of_user,
     link_identity,
 )
@@ -475,6 +476,8 @@ async def resolve_user(
     administrator, and anyone can be one. It signs in the accounts it
     created and nothing else; an address another account already holds is
     refused, not merged and not given a second account.
+    Nobody is signed in while a change of where the provider points waits for
+    a platform administrator (:func:`fim_one.web.services.identity.source_approved`).
     Otherwise :class:`SignInRefused`. Nothing is committed here.
     """
     try:
@@ -483,6 +486,8 @@ async def resolve_user(
         identity = checked_identity(identity)
     except SSOError as exc:
         raise SignInRefused(exc.code) from exc
+    if not source_approved(provider):
+        raise SignInRefused("sso_provider_unapproved")
     now = datetime.now(UTC)
     link = await find_identity(db, provider.id, identity.subject)
     if link is not None:

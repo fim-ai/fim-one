@@ -88,7 +88,7 @@
   "fieldEmailTrustedHint": "Activé : une personne que le fournisseur signale avec une adresse e-mail vérifiée se connecte au compte existant associé à cette adresse.",
   "configChanged": "La configuration de ce fournisseur a été modifiée pendant que vous l’aviez ouverte ; aucune option n’a donc été activée. La liste a été rechargée : vérifiez le fournisseur et enregistrez-le à nouveau.",
   "orgNoEmailMatch": "Le fournisseur d’une organisation connecte les comptes qu’il a créés. Il n’est jamais associé à un compte existant par adresse e-mail ; une personne dont l’adresse e-mail appartient déjà à un autre compte est refusée.",
-  "adminOnlySwitch": "Seul un administrateur de la plateforme peut activer cette option. Elle est à nouveau désactivée lorsque l’adresse, le client ou le secret du fournisseur est modifié par une autre personne.",
+  "adminOnlySwitch": "Seul un administrateur de la plateforme peut activer cette option. Elle est de nouveau désactivée si l’adresse, le client ou le secret du fournisseur est modifié par une autre personne. La modification de l’adresse interrompt également la connexion via ce fournisseur jusqu’à ce qu’un administrateur de la plateforme l’approuve.",
   "required": "Ce champ est obligatoire.",
   "urlBlockedLdap": "Cette adresse n’est pas autorisée. Utilisez ldaps://, ou ldap:// avec StartTLS défini sur true, sur un hôte accessible depuis Internet, ou demandez à l’opérateur d’autoriser l’hôte.",
   "urlBlocked": "Cette adresse n’est pas autorisée. Utilisez une adresse https accessible depuis Internet ou demandez à l’opérateur d’autoriser l’hôte.",
@@ -100,5 +100,12 @@
   "deleted": "Fournisseur d’identité supprimé.",
   "deleteTitle": "Supprimer ce fournisseur d’identité ?",
   "deleteDescription": "\"{name}\" ne sera plus proposé pour la connexion, et les associations de {count, plural, =0 {aucun utilisateur} one {# utilisateur} other {# utilisateurs}} avec celui-ci seront supprimées. Leurs comptes sont conservés ; un compte sans mot de passe nécessite une réinitialisation du mot de passe par e-mail pour pouvoir se connecter à nouveau.",
-  "urlInsecure": "Cette adresse doit utiliser https. Le protocole http simple est accepté uniquement pour localhost."
+  "urlInsecure": "Cette adresse doit utiliser https. Le protocole http simple est accepté uniquement pour localhost.",
+  "secretAgain": "L’adresse a été modifiée. Saisissez à nouveau le secret : le secret enregistré n’est envoyé qu’à l’adresse avec laquelle il a été enregistré.",
+  "sourceUnapproved": "Approbation requise",
+  "sourceUnapprovedHint": "L’adresse ou la recherche dans l’annuaire a été modifiée par une personne qui n’est pas administrateur de la plateforme. Personne ne peut se connecter via ce fournisseur jusqu’à ce qu’un administrateur de la plateforme approuve la modification ou qu’elle soit annulée.",
+  "approveSource": "Approuver l’adresse",
+  "approveSourceTitle": "Approuver l’adresse modifiée ?",
+  "approveSourceDescription": "La personne qui gère {address} décidera qui se connecte avec chacun des {count, plural, one {# account} other {# accounts}} associés à {name}. N’approuvez qu’une adresse que vous connaissez.",
+  "sourceApproved": "Adresse approuvée. Les comptes associés peuvent à nouveau se connecter."
 }

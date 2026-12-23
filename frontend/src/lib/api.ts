@@ -3151,6 +3151,8 @@ export interface IdentityProvider {
   is_active: boolean
   allow_signup: boolean
   email_trusted: boolean
+  /** Off after someone other than a platform administrator changed the address: nobody signs in through it. */
+  source_approved: boolean
   /** A digest of the configuration and secret; sent back to switch trust on. */
   config_fingerprint: string
   callback_url: string
@@ -3166,6 +3168,8 @@ export interface IdentityProviderInput {
   is_active?: boolean
   allow_signup?: boolean
   email_trusted?: boolean
+  /** Platform administrators: let the linked accounts sign in through the changed address. */
+  approve_source?: boolean
   /** The fingerprint of the provider as it was read: required to switch a trust flag on. */
   config_fingerprint?: string
 }

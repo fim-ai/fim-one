@@ -619,6 +619,30 @@ async def _dissolve_org_sharing(db: AsyncSession, org_id: str) -> None:
     )
 
 
+async def _end_provider_access(db: AsyncSession, org_id: str) -> str:
+    """End the sessions and API keys of the accounts linked to the organization's
+    identity providers, which go with it; what to add to the audit entry.
+
+    As when such a provider is deleted (``web/api/identity_providers.py``).
+    To be called while the links are still there. Not committed.
+    """
+    from fim_one.db.models.identity import ExternalIdentity, IdentityProvider
+    from fim_one.web.services.identity import end_provider_access
+
+    linked = (
+        await db.scalars(
+            select(ExternalIdentity.user_id)
+            .join(IdentityProvider, IdentityProvider.id == ExternalIdentity.provider_id)
+            .where(IdentityProvider.org_id == org_id)
+            .distinct()
+        )
+    ).all()
+    if not linked:
+        return ""
+    keys = await end_provider_access(db, linked)
+    return f"; accounts signed out: {len(linked)}; API keys deactivated: {keys}"
+
+
 @router.delete("/{org_id}", response_model=ApiResponse)
 async def delete_org(
     org_id: str,
@@ -632,6 +656,7 @@ async def delete_org(
     await require_org_owner(org_id, current_user, db)
     # Before the organization is loaded: the accounts' memberships go first.
     purged = await purge_org_token_accounts(db, org_id)
+    signed_out = await _end_provider_access(db, org_id)
 
     result = await db.execute(
         select(Organization)
@@ -644,7 +669,7 @@ async def delete_org(
 
     await _dissolve_org_sharing(db, org_id)
     await _record_org(
-        db, current_user, actions.ORG_DELETE, org, detail=f"members={len(org.memberships)}"
+        db, current_user, actions.ORG_DELETE, org, detail=f"members={len(org.memberships)}{signed_out}"
     )
     await db.delete(org)
     await db.commit()
@@ -1230,6 +1255,7 @@ async def admin_delete_org(
         raise AppError("cannot_delete_market_org", status_code=403)
     # Before the organization is loaded: the accounts' memberships go first.
     purged = await purge_org_token_accounts(db, org_id)
+    signed_out = await _end_provider_access(db, org_id)
     result = await db.execute(
         select(Organization)
         .options(selectinload(Organization.memberships))
@@ -1245,7 +1271,7 @@ async def admin_delete_org(
         _admin,
         actions.ORG_ADMIN_DELETE,
         org,
-        detail=f"owner={org.owner_id}; members={len(org.memberships)}",
+        detail=f"owner={org.owner_id}; members={len(org.memberships)}{signed_out}",
     )
     await db.delete(org)
     await db.commit()

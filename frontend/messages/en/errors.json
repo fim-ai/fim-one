@@ -144,6 +144,8 @@
   "sso_email_required": "The identity provider did not share an email address.",
   "sso_ldap_unavailable": "LDAP sign-in is not available on this deployment. Ask the operator to install the LDAP client library.",
   "sso_origin_refused": "Single sign-on has to be started from the sign-in page.",
+  "sso_provider_unapproved": "This sign-in method was changed and is waiting for a platform administrator's approval.",
+  "identity_provider_secret_required": "Enter the secret again to use another address.",
   "sso_signup_limited": "This sign-in method has created as many accounts as it may this hour. Try again later.",
   "sso_email_taken": "An account with this email already exists. This organization's sign-in cannot be used for it.",
   "identity_provider_config_changed": "The provider's configuration has changed since it was read. Review it and save again.",

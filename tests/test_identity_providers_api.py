@@ -233,6 +233,7 @@ class TestTrustSwitches:
                 path,
                 by=cast.ann,
                 json={
+                    "secret": _SECRET,
                     "config": {
                         "issuer": "https://rogue.example.test/realms/x",
                         "client_id": "fim-one",
@@ -267,6 +268,7 @@ class TestTrustSwitches:
                 f"{_BASE}/{created['id']}",
                 by=cast.root,
                 json={
+                    "secret": _SECRET,
                     "config": {
                         "issuer": "https://idp2.example.test/realms/acme",
                         "client_id": "fim-one",
@@ -308,7 +310,7 @@ class TestTrustIsForTheProviderThatWasRead:
         are off; the platform administrator then approves what they read."""
         created = await _create(world, cast.ann, _oidc(cast.acme.id))
         path = f"{_BASE}/{created['id']}"
-        await world.call("PATCH", path, by=cast.ann, json={"config": self._ROGUE})
+        await world.call("PATCH", path, by=cast.ann, json={"config": self._ROGUE, "secret": _SECRET})
 
         refused = await world.call(
             "PATCH",
@@ -352,9 +354,9 @@ class TestTrustIsForTheProviderThatWasRead:
         monkeypatch.setattr(identity_providers, "_load", load)
         approve = {"allow_signup": True, "config_fingerprint": created["config_fingerprint"]}
         first, second = (
-            (cast.ann, {"config": self._ROGUE}) if held is cast.ann else (cast.root, approve)
+            (cast.ann, {"config": self._ROGUE, "secret": _SECRET}) if held is cast.ann else (cast.root, approve)
         )
-        other = (cast.root, approve) if held is cast.ann else (cast.ann, {"config": self._ROGUE})
+        other = (cast.root, approve) if held is cast.ann else (cast.ann, {"config": self._ROGUE, "secret": _SECRET})
         waiting = asyncio.create_task(
             world.client.patch(path, json=second, headers=world.auth(first))
         )
@@ -479,6 +481,7 @@ class TestTrustIsForTheProviderThatWasRead:
                 path,
                 by=cast.root,
                 json={
+                    "secret": _SECRET,
                     "config": {
                         "issuer": "https://idp2.example.test/realms/acme",
                         "client_id": "fim-one",
