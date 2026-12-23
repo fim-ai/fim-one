@@ -935,6 +935,42 @@ class TestDepartmentScope:
 
 
 class TestModelLimits:
+    async def test_a_limit_says_nothing_about_other_models(self, world: World) -> None:
+        alice, bea, sam = (
+            await world.user("alice"),
+            await world.user("bea"),
+            await world.user("sam"),
+        )
+        acme = await world.org("Acme", alice, member=bea)
+        await world.add(OrgMembership(org_id=acme.id, user_id=sam.id, role="member"))
+        eng = await _unit(world, acme, alice, "Eng")
+        sales = await _unit(world, acme, alice, "Sales")
+        await _place(world, acme, alice, bea, eng)
+        await _place(world, acme, alice, sam, sales)
+        for_eng, for_sales, free = (
+            ModelConfig(id=_id(), name=n, provider="openai", model_name=n, category="llm")
+            for n in ("eng", "sales", "free")
+        )
+        await world.add(for_eng, for_sales, free)
+        await _enable_model_limits(world, acme)
+
+        async def limit(model: ModelConfig, unit: str) -> None:
+            await world.call(
+                "PUT",
+                f"/api/orgs/{acme.id}/model-limits/{model.id}",
+                by=alice,
+                json={"unit_ids": [unit]},
+            )
+
+        # One limited: the others stay with everybody.
+        await limit(for_eng, eng)
+        assert await _models(world, bea) == {for_eng.id, for_sales.id, free.id}
+        assert await _models(world, sam) == {for_sales.id, free.id}
+        # Two limited apart: neither department sees the other's.
+        await limit(for_sales, sales)
+        assert await _models(world, bea) == {for_eng.id, free.id}
+        assert await _models(world, sam) == {for_sales.id, free.id}
+
     async def test_a_limited_model_is_hidden_and_refused_outside_its_departments(
         self, world: World
     ) -> None:

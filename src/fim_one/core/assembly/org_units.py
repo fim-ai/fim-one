@@ -82,6 +82,12 @@ def resource_type_of(model: Any) -> str | None:
     return _TABLE_TO_TYPE.get(getattr(model, "__tablename__", "") or "")
 
 
+def _own_table(value: Any) -> list[Any]:
+    """The table or alias a column belongs to, for ``correlate``; empty for a value."""
+    table = getattr(value, "table", None)
+    return [] if table is None else [table]
+
+
 def _listed_member_reached(
     subject_type: str, subject_id: Any, org_id: Any, user_id: Any
 ) -> Any:
@@ -111,6 +117,7 @@ def _listed_member_reached(
             granted.is_active == True,  # noqa: E712
             granted.unit_type.in_(MEMBER_SET_TYPES),
         )
+        .correlate(*_own_table(subject_id), *_own_table(org_id))
     )
 
 
@@ -169,10 +176,18 @@ def model_scope_clause(config_id: Any, user_id: str) -> Any:
     g = aliased(OrgUnitGrant)
     granted = aliased(OrgUnit)
     placed = aliased(OrgUnit)
-    limited_here = exists().where(
-        limit.org_id == member.org_id,
-        limit.subject_type == MODEL_CONFIG,
-        limit.subject_id == config_id,
+    # Named, not left to SQLAlchemy: it correlates a subquery only with the
+    # query directly around it, and *config_id* is a column two levels out.
+    # Left out, each subquery would ask about any model instead of this row's.
+    outer = [member, *_own_table(config_id)]
+    limited_here = exists(
+        select(limit.id)
+        .where(
+            limit.org_id == member.org_id,
+            limit.subject_type == MODEL_CONFIG,
+            limit.subject_id == config_id,
+        )
+        .correlate(*outer)
     )
     reached_here = or_(
         exists(
@@ -187,6 +202,7 @@ def model_scope_clause(config_id: Any, user_id: str) -> Any:
                 granted.unit_type == UNIT_DEPARTMENT,
                 placed.path.like(granted.path.concat("%")),
             )
+            .correlate(*outer)
         ),
         _listed_member_reached(MODEL_CONFIG, config_id, member.org_id, user_id),
     )
