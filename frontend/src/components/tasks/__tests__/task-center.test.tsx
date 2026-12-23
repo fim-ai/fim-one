@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { NextIntlClientProvider } from "next-intl"
 
 import common from "../../../../messages/en/common.json"
@@ -88,5 +88,27 @@ describe("TaskCenter", () => {
     await waitFor(() =>
       expect(nav.replace).toHaveBeenCalledWith("/tasks?tab=scheduled", { scroll: false }),
     )
+  })
+
+  it("shows the open tab when an earlier tab's answer arrives last", async () => {
+    let answerAll!: (value: unknown) => void
+    api.taskApi.list.mockImplementation(({ group }: { group?: string }) =>
+      group === undefined
+        ? new Promise((resolve) => { answerAll = resolve })
+        : Promise.resolve({ items: [{ ...RUNNING, name: "Nightly" }], total: 1, page: 1, size: 20, pages: 1 }),
+    )
+    const messages = { common, errors, tasks }
+    const ui = () => (
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <TaskCenter />
+      </NextIntlClientProvider>
+    )
+    const { rerender } = render(ui())
+    nav.params = new URLSearchParams("tab=scheduled")
+    rerender(ui())
+    expect(await screen.findByText("Nightly")).toBeTruthy()
+    await act(async () => answerAll({ items: [RUNNING], total: 1, page: 1, size: 20, pages: 1 }))
+    expect(screen.getByText("Nightly")).toBeTruthy()
+    expect(screen.queryByText("Helper")).toBeNull()
   })
 })

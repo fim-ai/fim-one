@@ -17,5 +17,7 @@
   "waitingApproval": "Dieser Schritt wartet auf eine Genehmigung in FIM One. Die Antwort wird fortgesetzt, sobald darüber entschieden wurde.",
   "placeholder": "Stellen Sie eine Frage …",
   "send": "Senden",
-  "stop": "Stopp"
+  "stop": "Stopp",
+  "connectFailed": "Die Verbindung zum Chat konnte nicht hergestellt werden.",
+  "stopped": "Die Antwort wurde angehalten."
 }

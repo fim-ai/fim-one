@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useTranslations } from "next-intl"
 import { toast } from "sonner"
@@ -88,16 +88,22 @@ export function KBRetrievalStatsPanel({ kbId }: { kbId: string }) {
   const [isLoading, setIsLoading] = useState(true)
   const [failed, setFailed] = useState(false)
 
+  // Only the latest request may set the state; an older answer is dropped.
+  const requestSeq = useRef(0)
+
   const load = useCallback(async () => {
+    const seq = ++requestSeq.current
     setIsLoading(true)
     setFailed(false)
     try {
-      setStats(await kbApi.retrievalStats(kbId, days))
+      const result = await kbApi.retrievalStats(kbId, days)
+      if (seq === requestSeq.current) setStats(result)
     } catch (err) {
+      if (seq !== requestSeq.current) return
       setFailed(true)
       toast.error(getErrorMessage(err, tError))
     } finally {
-      setIsLoading(false)
+      if (seq === requestSeq.current) setIsLoading(false)
     }
   }, [kbId, days, tError])
 

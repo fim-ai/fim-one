@@ -420,6 +420,7 @@ export function AgentSettingsForm({
         return
       }
       setFieldErrors((prev) => ({ ...prev, notifyChannel: t("notifications.missingChannelError") }))
+      if (!advanced) setAdvanced(true)
       return
     }
 
@@ -436,6 +437,7 @@ export function AgentSettingsForm({
         ...prev,
         approvalChannel: t("approval.channelOnlyNoChannelsError"),
       }))
+      if (!advanced) setAdvanced(true)
       return
     }
 

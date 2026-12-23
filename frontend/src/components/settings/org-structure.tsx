@@ -1,10 +1,11 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslations } from "next-intl"
 import {
   ArrowRightLeft,
   FolderPlus,
+  Loader2,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -19,6 +20,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import { LoadFailed } from "@/components/usage/asset-usage-panel"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -159,28 +161,66 @@ export function UnitChecklist({ units, value, onChange, disabled }: UnitChecklis
   )
 }
 
-/** Loads an organization's units (one kind, or all); an empty list while none or on failure. */
+const NO_UNITS: OrgUnit[] = []
+
+/**
+ * Loads an organization's units (one kind, or all).
+ *
+ * ``units`` is also empty while loading and after a failure, so a caller for
+ * which "no units" means "the whole organization" must wait for ``ready``:
+ * the list of this very organization has arrived.
+ */
 export function useOrgUnits(orgId: string | null, enabled = true, unitType?: OrgUnitType) {
-  const [units, setUnits] = useState<OrgUnit[]>([])
+  const [loaded, setLoaded] = useState<{ orgId: string; units: OrgUnit[] } | null>(null)
   const [loading, setLoading] = useState(false)
+  const [failed, setFailed] = useState(false)
+  // Only the latest request may set the state; an older answer is dropped.
+  const requestSeq = useRef(0)
   const reload = useCallback(async () => {
+    const seq = ++requestSeq.current
+    setFailed(false)
     if (!orgId) {
-      setUnits([])
+      setLoaded(null)
+      setLoading(false)
       return
     }
     setLoading(true)
     try {
-      setUnits(await orgApi.listUnits(orgId, unitType))
+      const units = await orgApi.listUnits(orgId, unitType)
+      if (seq === requestSeq.current) setLoaded({ orgId, units })
     } catch {
-      setUnits([])
+      if (seq !== requestSeq.current) return
+      setLoaded(null)
+      setFailed(true)
     } finally {
-      setLoading(false)
+      if (seq === requestSeq.current) setLoading(false)
     }
   }, [orgId, unitType])
   useEffect(() => {
     if (enabled) void reload()
   }, [enabled, reload])
-  return { units, loading, reload }
+  const current = loaded !== null && loaded.orgId === orgId
+  return {
+    units: current ? loaded.units : NO_UNITS,
+    loading,
+    failed,
+    ready: current && !loading,
+    reload,
+  }
+}
+
+/** Shown in place of a unit choice until the list is ready. */
+export function UnitsPending({ failed, onRetry }: { failed: boolean; onRetry: () => void }) {
+  const t = useTranslations("organizations")
+  const tc = useTranslations("common")
+  if (failed) {
+    return <LoadFailed message={t("departmentLoadFailed")} retryLabel={tc("retry")} onRetry={onRetry} />
+  }
+  return (
+    <div role="status" aria-label={tc("loading")} className="flex items-center py-1 text-muted-foreground">
+      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+    </div>
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -1115,7 +1155,12 @@ interface ModelLimitsSheetProps {
 export function OrgModelLimitsSheet({ open, onClose, org }: ModelLimitsSheetProps) {
   const t = useTranslations("organizations")
   const tc = useTranslations("common")
-  const { units } = useOrgUnits(org?.id ?? null, open)
+  const {
+    units,
+    ready: unitsReady,
+    failed: unitsFailed,
+    reload: reloadUnits,
+  } = useOrgUnits(org?.id ?? null, open)
   const enabled = !!org?.model_limits_enabled
   const [models, setModels] = useState<OrgModelLimit[]>([])
   const [loading, setLoading] = useState(false)
@@ -1234,7 +1279,9 @@ export function OrgModelLimitsSheet({ open, onClose, org }: ModelLimitsSheetProp
             <DialogDescription>{t("modelLimitDialogDescription")}</DialogDescription>
           </DialogHeader>
           <div className="py-2">
-            {units.length === 0 ? (
+            {!unitsReady ? (
+              <UnitsPending failed={unitsFailed} onRetry={() => void reloadUnits()} />
+            ) : units.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t("needDepartmentsFirst")}</p>
             ) : (
               <UnitChecklist units={units} value={selection} onChange={(ids) => { setSelection(ids); setDirty(true) }} />
@@ -1242,7 +1289,7 @@ export function OrgModelLimitsSheet({ open, onClose, org }: ModelLimitsSheetProp
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={requestClose} disabled={saving}>{tc("cancel")}</Button>
-            <Button onClick={save} disabled={saving}>{saving ? tc("saving") : tc("save")}</Button>
+            <Button onClick={save} disabled={saving || !unitsReady}>{saving ? tc("saving") : tc("save")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

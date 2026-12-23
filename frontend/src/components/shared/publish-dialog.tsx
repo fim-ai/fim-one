@@ -23,7 +23,7 @@ import {
 import { marketApi } from "@/lib/api"
 import type { UserOrg, DependencyManifest } from "@/lib/api"
 import { MARKET_ORG_ID } from "@/lib/constants"
-import { UnitChecklist, useOrgUnits } from "@/components/settings/org-structure"
+import { UnitChecklist, UnitsPending, useOrgUnits } from "@/components/settings/org-structure"
 
 type PublishTarget = "organization" | "marketplace"
 
@@ -83,7 +83,12 @@ export function PublishDialog({
     open && publishTarget === "organization" && selectedOrgId && selectedOrgId !== MARKET_ORG_ID
       ? selectedOrgId
       : null
-  const { units } = useOrgUnits(scopeOrgId, scopeOrgId !== null)
+  const {
+    units,
+    ready: unitsReady,
+    failed: unitsFailed,
+    reload: reloadUnits,
+  } = useOrgUnits(scopeOrgId, scopeOrgId !== null)
 
   // A department choice belongs to one organization.
   useEffect(() => {
@@ -128,7 +133,8 @@ export function PublishDialog({
   const effectiveRequiresReview = isMarketplace ? true : requiresReview
   const canConfirm = isMarketplace
     ? true
-    : (!orgsLoading && filteredOrgs.length > 0 && !!selectedOrgId)
+    : // No department chosen means the whole organization, so the choice must be on screen first.
+      (!orgsLoading && filteredOrgs.length > 0 && !!selectedOrgId && unitsReady)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -201,7 +207,10 @@ export function PublishDialog({
                     </Select>
 
                     {/* Department scope: only when the organization has departments */}
-                    {scopeOrgId && units.length > 0 && (
+                    {scopeOrgId && !unitsReady && (
+                      <UnitsPending failed={unitsFailed} onRetry={() => void reloadUnits()} />
+                    )}
+                    {scopeOrgId && unitsReady && units.length > 0 && (
                       <div className="space-y-1.5">
                         <Label className="text-sm font-medium">{to("publishScopeLabel")}</Label>
                         <p className="text-xs text-muted-foreground">

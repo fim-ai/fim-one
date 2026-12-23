@@ -17,5 +17,7 @@
   "waitingApproval": "Cette étape attend une approbation dans FIM One. La réponse continuera une fois la décision prise.",
   "placeholder": "Posez une question…",
   "send": "Envoyer",
-  "stop": "Arrêter"
+  "stop": "Arrêter",
+  "connectFailed": "Impossible de se connecter au chat.",
+  "stopped": "La réponse a été interrompue."
 }
