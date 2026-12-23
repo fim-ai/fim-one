@@ -80,7 +80,7 @@ class ConnectorCreate(BaseModel):
     icon: str | None = None
     type: str = Field(default="api", pattern=r"^(api|database)$")
     base_url: str | None = Field(default=None, max_length=500)
-    auth_type: str = "none"
+    auth_type: str = Field(default="none", min_length=1)
     auth_config: dict[str, Any] | None = None
     db_config: dict[str, Any] | None = None
     # With ``auth_type == "oauth2"``: client id / secret and endpoints
@@ -104,7 +104,7 @@ class ConnectorUpdate(BaseModel):
     icon: str | None = None
     type: str | None = None
     base_url: str | None = None
-    auth_type: str | None = None
+    auth_type: str | None = Field(default=None, min_length=1)
     auth_config: dict[str, Any] | None = None
     db_config: dict[str, Any] | None = None
     oauth_config: dict[str, Any] | None = None

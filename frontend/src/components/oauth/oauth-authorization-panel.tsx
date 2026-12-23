@@ -24,10 +24,12 @@ interface OAuthAuthorizationPanelProps {
   resourceType: OAuthResourceType
   resourceId: string
   name: string
+  /** Changes when the resource is saved, which can delete the authorization. */
+  revision?: string | null
 }
 
 /** The current user's OAuth authorization of one resource: authorize, refresh, revoke. */
-export function OAuthAuthorizationPanel({ resourceType, resourceId, name }: OAuthAuthorizationPanelProps) {
+export function OAuthAuthorizationPanel({ resourceType, resourceId, name, revision }: OAuthAuthorizationPanelProps) {
   const t = useTranslations("oauth")
   const tError = useTranslations("errors")
   const tc = useTranslations("common")
@@ -46,7 +48,7 @@ export function OAuthAuthorizationPanel({ resourceType, resourceId, name }: OAut
 
   useEffect(() => {
     void load()
-  }, [load])
+  }, [load, revision])
 
   const authorize = async () => {
     setBusy(true)

@@ -73,7 +73,7 @@ export function ConnectorSettingsForm({
       setIcon(connector.icon || null)
       setDescription(connector.description || "")
       setBaseUrl(connector.base_url || "")
-      setAuthType(connector.auth_type)
+      setAuthType(connector.auth_type || "none")
       const cfg = connector.auth_config || {}
       setTokenPrefix(typeof cfg.token_prefix === "string" ? cfg.token_prefix : "Bearer")
       setHeaderName(typeof cfg.header_name === "string" ? cfg.header_name : "X-API-Key")

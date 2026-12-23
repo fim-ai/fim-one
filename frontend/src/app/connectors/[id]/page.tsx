@@ -235,6 +235,7 @@ function ConnectorEditorPageInner() {
                   resourceType="connector"
                   resourceId={connector.id}
                   name={connector.name}
+                  revision={connector.updated_at}
                 />
               )}
             </TabsContent>

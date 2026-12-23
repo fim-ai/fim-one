@@ -12,10 +12,11 @@ import { connectorApi } from "@/lib/api"
 import type { ConnectorResponse, MyCredentialStatus } from "@/types/connector"
 
 interface MyCredentialsFormProps {
+  onDirtyChange?: (dirty: boolean) => void
   connector: ConnectorResponse
 }
 
-export function MyCredentialsForm({ connector }: MyCredentialsFormProps) {
+export function MyCredentialsForm({ connector, onDirtyChange }: MyCredentialsFormProps) {
   const t = useTranslations("connectors")
   const tc = useTranslations("common")
 
@@ -29,6 +30,12 @@ export function MyCredentialsForm({ connector }: MyCredentialsFormProps) {
   const [apiKey, setApiKey] = useState("")
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
+
+  const dirty = [token, apiKey, username, password].some((v) => v !== "")
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+    return () => onDirtyChange?.(false)
+  }, [dirty, onDirtyChange])
 
   useEffect(() => {
     connectorApi.getMyCredentials(connector.id)
