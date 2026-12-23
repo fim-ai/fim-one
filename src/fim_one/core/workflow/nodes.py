@@ -1860,7 +1860,8 @@ class HumanInterventionExecutor:
     ) -> NodeResult:
         # Extract node configuration
         title_template = node.data.get("title", "Approval required")
-        description_template = node.data.get("description", "")
+        # The editor's message field is ``prompt_message``.
+        description_template = node.data.get("description") or node.data.get("prompt_message", "")
         assignee_template = node.data.get("assignee", "")
         timeout_hours = float(
             node.data.get("timeout_hours", self.DEFAULT_TIMEOUT_HOURS)

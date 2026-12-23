@@ -123,7 +123,7 @@
   "changelog": "更新日志",
   "roadmap": "路线图",
   "website": "网站",
-  "discord": "Discord",
+  "discord": "Discord社区",
   "orgShared": "组织",
   "publishedMarket": "已发布 · 市场",
   "publishedOrg": "已发布 · 组织",
@@ -144,5 +144,6 @@
   "aboutModelFast": "快速",
   "aboutModelReasoning": "推理",
   "aboutContext": "上下文",
-  "aboutMaxOutput": "最大输出"
+  "aboutMaxOutput": "最大输出",
+  "aiBuilder": "AI 构建器"
 }

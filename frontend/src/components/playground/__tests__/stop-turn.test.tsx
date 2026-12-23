@@ -5,6 +5,7 @@ import { NextIntlClientProvider } from "next-intl"
 import playground from "../../../../messages/en/playground.json"
 import common from "../../../../messages/en/common.json"
 import errors from "../../../../messages/en/errors.json"
+import { ApiError } from "@/lib/api"
 import { PlaygroundPage } from "@/components/playground/playground-page"
 
 /**
@@ -17,6 +18,8 @@ const sse = vi.hoisted(() => ({
   start: vi.fn(),
   reset: vi.fn(),
   abort: vi.fn(),
+  follow: vi.fn(),
+  running: true,
   turn: "t1" as string | null,
 }))
 const stopTurn = vi.hoisted(() => vi.fn())
@@ -28,7 +31,10 @@ const conv = vi.hoisted(() => ({
 }))
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }))
 // What the conversation context reports as active.
-const active = vi.hoisted(() => ({ id: null as string | null }))
+const active = vi.hoisted(() => ({
+  id: null as string | null,
+  turn: null as { running: boolean; turn: { turn_id: string; mode: string } } | null,
+}))
 
 vi.mock("sonner", () => ({ toast }))
 vi.mock("next/navigation", () => ({
@@ -41,7 +47,7 @@ vi.mock("@/contexts/auth-context", () => ({
 }))
 vi.mock("@/contexts/conversation-context", () => ({
   useConversation: () => ({
-    activeConversation: null,
+    activeConversation: active.turn ? { id: active.id, messages: [] } : null,
     activeId: active.id,
     createConversation: conv.create,
     deleteConversation: conv.delete,
@@ -54,10 +60,10 @@ vi.mock("@/contexts/conversation-context", () => ({
 vi.mock("@/hooks/use-sse-resume", () => ({
   useSseResume: () => ({
     messages: [],
-    isRunning: true,
+    isRunning: sse.running,
     isError: false,
     start: sse.start,
-    follow: vi.fn(),
+    follow: sse.follow,
     currentTurnId: () => sse.turn,
     reset: sse.reset,
     abort: sse.abort,
@@ -73,17 +79,21 @@ vi.mock("@/lib/api", async (importOriginal) => {
     agentApi: { ...real.agentApi, list: empty, get: () => Promise.reject(new Error("none")) },
     modelApi: new Proxy({}, { get: () => empty }),
     chatApi: new Proxy({}, {
-      get: (_, name) => (name === "stopTurn" ? stopTurn : () => Promise.resolve(null)),
+      get: (_, name) => name === "stopTurn" ? stopTurn
+        : name === "activeTurn" ? () => Promise.resolve(active.turn ?? { running: false, turn: null })
+        : () => Promise.resolve(null),
     }),
   }
 })
 
 function show() {
-  render(
+  const page = () => (
     <NextIntlClientProvider locale="en" messages={{ playground, common, errors }} timeZone="UTC">
       <PlaygroundPage />
-    </NextIntlClientProvider>,
+    </NextIntlClientProvider>
   )
+  const view = render(page())
+  return () => view.rerender(page())
 }
 
 beforeAll(() => {
@@ -107,7 +117,9 @@ beforeAll(() => {
 beforeEach(() => {
   vi.clearAllMocks()
   active.id = "c1"
+  active.turn = null
   sse.turn = "t1"
+  sse.running = true
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -143,6 +155,32 @@ describe("Stop", () => {
     sse.turn = "t2"
     await act(async () => answer())
     expect(sse.abort).not.toHaveBeenCalled()
+  })
+
+  it("asks for a turn that has no id yet by its conversation", async () => {
+    sse.turn = null
+    stopTurn.mockImplementation(async () => { sse.turn = "t1" })
+    await stop()
+    expect(stopTurn).toHaveBeenCalledWith("c1", undefined)
+    await waitFor(() => expect(sse.abort).toHaveBeenCalledTimes(1))
+  })
+
+  it("asks again for a turn it followed and that has no id yet", async () => {
+    sse.turn = null
+    active.turn = { running: true, turn: { turn_id: "t9", mode: "react" } }
+    const missing = new ApiError(404, "none", "no_active_execution")
+    stopTurn
+      .mockRejectedValueOnce(missing)
+      .mockRejectedValueOnce(missing)
+      .mockResolvedValue(undefined)
+    sse.running = false
+    const again = show()
+    await waitFor(() => expect(sse.follow).toHaveBeenCalledWith("t9"))
+    sse.running = true
+    again()
+    fireEvent.click(await screen.findByRole("button", { name: /stop/i }))
+    await waitFor(() => expect(stopTurn).toHaveBeenCalledTimes(3), { timeout: 4000 })
+    expect(toast.error).not.toHaveBeenCalled()
   })
 
   it("does not wait for a server that stays silent", async () => {

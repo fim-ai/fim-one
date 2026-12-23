@@ -33,7 +33,7 @@
   "importReplaceTitle": "要取代此工作流程嗎？",
   "importReplaceDescription": "畫布上的所有內容都會由檔案內容取代。復原記錄會被清除，且變更會在幾秒後自動儲存。",
   "importReplaceConfirm": "取代",
-  "importUnresolvedWarning": "工作流程已匯入，但有 {count} 個參照無法解析。部分節點可能參照了此環境中不存在的智能體、連接器或知識庫。",
+  "importUnresolvedWarning": "匯入工作流程時有{count}個無法解析的參照。部分節點可能參照了此處不存在或已停用的智能體、連接器或知識庫。",
   "publishDialogTitle": "要發布工作流程嗎？",
   "publishDialogDescription": "發布後，此工作流程將可供組織成員使用。",
   "publishSelectOrg": "選取組織",

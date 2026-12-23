@@ -633,7 +633,7 @@
   "successRate": "{rate}% Erfolgsquote",
   "lastRunAt": "Letzte Ausführung {time}",
   "noRuns": "Noch keine Ausführungen",
-  "importUnresolvedWarning": "Workflow mit {count} ungelöster(n) Referenz(en) importiert. Einige Knoten können auf Agenten, Konnektoren oder Wissensdatenbanken verweisen, die in dieser Umgebung nicht vorhanden sind.",
+  "importUnresolvedWarning": "Workflow mit {count} ungelösten Referenzen importiert. Einige Knoten verweisen möglicherweise auf Agenten, Konnektoren oder Wissensdatenbanken, die hier nicht vorhanden oder deaktiviert sind.",
   "testNode": "Testknoten",
   "testNodeTitle": "Test: {name}",
   "testNodeVariables": "Eingabevariablen",

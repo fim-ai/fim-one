@@ -159,7 +159,7 @@
     "channelPlaceholder": "选择频道…",
     "emptyState": "此组织中没有活跃频道。",
     "emptyStateAction": "在组织设置 → 频道中配置一个",
-    "helperText": "当此智能体完成对话轮次时，摘要卡片将发布到选定的频道。审批卡片（阻止）仍由智能体的钩子控制。",
+    "helperText": "当此智能体完成一轮对话后，系统会将摘要卡片发布到所选通道。审批卡片需在下方的审批部分单独设置。",
     "missingChannelError": "请选择一个频道。",
     "loading": "加载频道中…",
     "personalAgentHint": "频道代表组织在外部系统（Feishu、Slack 等）中的身份，而不是个人的身份。将此智能体发布到组织以将其连接到该组织的频道。",

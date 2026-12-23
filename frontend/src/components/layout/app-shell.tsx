@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl"
 import { BookOpen, Bot, Equal, FlaskConical, GitBranch, LayoutDashboard, Layers, Library, ListChecks, Loader2, Monitor, Moon, PanelLeftClose, Plug, Plus, Search, ShoppingBag, Sun, Wrench, X } from "lucide-react"
 import { getApiBaseUrl } from "@/lib/constants"
 import { setMaintenanceCallback } from "@/lib/api"
+import { mayLeaveFor } from "@/lib/leave-request"
 import { cn } from "@/lib/utils"
 import { APP_NAME } from "@/lib/constants"
 import { Separator } from "@/components/ui/separator"
@@ -69,6 +70,7 @@ function SidebarNewChat({ collapsed }: { collapsed: boolean }) {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "o") {
         e.preventDefault()
+        if (!mayLeaveFor("/new")) return
         clearActive()
         router.push("/new")
       }

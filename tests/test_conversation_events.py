@@ -2276,3 +2276,22 @@ def test_the_model_and_the_migration_agree() -> None:
     (model_fk,) = model.c.conversation_id.foreign_keys
     assert model_fk.ondelete == "CASCADE"
     assert migration.down_revision == "t04m2e1b2c3d"
+
+
+@pytest.mark.parametrize(
+    ("question", "masked"),
+    [
+        ("What is the password?", True),
+        ("password?", True),
+        ("What is the API token?", True),
+        ("Which API key (production)?", True),
+        ("请输入数据库密码：", True),
+        ("What is your favourite colour?", False),
+        ("Which token type?", False),
+        ("请选择颜色", False),
+    ],
+)
+def test_an_answer_is_masked_when_its_question_names_a_secret(question: str, masked: bool) -> None:
+    from fim_one.core.conversation_events import _mask_named_fields
+
+    assert _mask_named_fields({question: ["Blue"]}) == {question: "****" if masked else ["Blue"]}

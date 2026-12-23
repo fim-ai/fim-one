@@ -18,6 +18,7 @@ from fim_one.core.audit import actions
 from fim_one.core.audit import query as audit_query
 from fim_one.core.audit import writer as audit
 from fim_one.core.audit.events import RequestMeta
+from fim_one.db import create_session
 from fim_one.db.models import ConnectorCallLog, User
 from fim_one.db.models.organization import Organization
 from fim_one.db.models.review_log import ReviewLog
@@ -140,6 +141,22 @@ class TestThePlatformAdministrator:
         assert addresses == {ANN_IP, BOB_IP, ROOT_IP}
         orgs = {item["org_id"] for item in body["items"]}
         assert orgs == {None, cast.acme.id, cast.globex.id}
+
+
+    async def test_reads_who_called_and_no_credential_in_an_actions_name(
+        self,
+        world: World,  # noqa: F811
+        cast: Cast,
+    ) -> None:
+        async with create_session() as db:
+            db.add(_call(user_id=cast.bob.id, action_name="GET /plain?token=SECRET", connector_name="Old"))
+            await db.commit()
+            found = await audit_query.list_events(
+                db, scope="platform", filters=audit_query.EventFilter(source="call")
+            )
+        rows = {row.target_label: row for row in found.items}
+        assert rows["Old"].extra["action_name"] == "GET /plain"
+        assert rows["Old"].actor_label == (cast.bob.username or cast.bob.email)
 
 
 class TestAnOrganizationsAdministrators:

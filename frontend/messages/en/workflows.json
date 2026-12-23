@@ -34,7 +34,7 @@
   "importReplaceTitle": "Replace this workflow?",
   "importReplaceDescription": "Everything on the canvas is replaced by the content of the file. Undo history is cleared, and the change is saved automatically after a few seconds.",
   "importReplaceConfirm": "Replace",
-  "importUnresolvedWarning": "Workflow imported with {count} unresolved reference(s). Some nodes may reference agents, connectors, or knowledge bases that don't exist in this environment.",
+  "importUnresolvedWarning": "Workflow imported with {count} unresolved reference(s). Some nodes may reference agents, connectors, or knowledge bases that don't exist here or are switched off.",
 
   "publishDialogTitle": "Publish workflow?",
   "publishDialogDescription": "Once published, this workflow will be available to organization members.",

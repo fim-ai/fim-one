@@ -144,5 +144,6 @@
   "aboutModelFast": "빠름",
   "aboutModelReasoning": "추론",
   "aboutContext": "컨텍스트",
-  "aboutMaxOutput": "최대 출력"
+  "aboutMaxOutput": "최대 출력",
+  "aiBuilder": "AI 빌더"
 }

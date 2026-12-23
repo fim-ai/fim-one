@@ -144,5 +144,6 @@
   "aboutModelFast": "Rapide",
   "aboutModelReasoning": "Raisonnement",
   "aboutContext": "Contexte",
-  "aboutMaxOutput": "Sortie maximale"
+  "aboutMaxOutput": "Sortie maximale",
+  "aiBuilder": "Créateur d’IA"
 }

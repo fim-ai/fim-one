@@ -92,6 +92,9 @@ const ALLOWED_EXTENSIONS = new Set([
 const KEEP_RUNNING_KEY = "fim.chat.keepRunning"
 /** How long Stop waits for the server before it closes the stream itself. */
 const STOP_REQUEST_WAIT_MS = 2000
+/** How often, and how many times, Stop asks for a turn that has no id yet. */
+const STOP_RETRY_MS = 500
+const STOP_ATTEMPTS = 20
 
 const MAX_UPLOAD_SIZE_MB = Number(process.env.NEXT_PUBLIC_MAX_UPLOAD_SIZE_MB || "50")
 const MAX_UPLOAD_SIZE_BYTES = MAX_UPLOAD_SIZE_MB * 1024 * 1024
@@ -192,6 +195,11 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
   const [injectedMessages, setInjectedMessages] = useState<{id?: string; content: string; ts: number}[]>([])
   const failedInjectRef = useRef<string | null>(null)
   const pendingNextTurnRef = useRef<string | null>(null)
+  // Stop was pressed and the turn is still winding down: it reads no
+  // further message, so what is sent now waits for the next turn.
+  const stoppingRef = useRef(false)
+  // Counts the turns started from this page.
+  const turnSeqRef = useRef(0)
   // Synchronous guard against duplicate submissions (React state is async)
   const sendingRef = useRef(false)
   const autoSendingRef = useRef(false)
@@ -391,6 +399,7 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
       sseJustFinishedRef.current = true
     } else if (sseJustFinishedRef.current) {
       sseJustFinishedRef.current = false
+      stoppingRef.current = false
       setInjectedMessages([])
       // Extract auto-generated title from title event (new) or done event (backward compat)
       const titleMsg = messages.find((m) => m.event === "title")
@@ -456,7 +465,7 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
       if (isRunning && activeId) {
         // During post-processing, the agent is done — don't inject,
         // queue message for the next turn instead.
-        if (isPostProcessing) {
+        if (isPostProcessing || stoppingRef.current) {
           setQuery("")
           pendingNextTurnRef.current = trimmed
           setInjectedMessages(prev => [...prev, { content: trimmed, ts: Date.now() }])
@@ -486,6 +495,8 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
 
       if (isRunning || sendingRef.current || autoSendingRef.current) return
       sendingRef.current = true
+      stoppingRef.current = false
+      turnSeqRef.current += 1
       setRefusal(null)
 
       // Clear input and show user message immediately
@@ -605,18 +616,35 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
   const handleAbort = useCallback(() => {
     const convId = activeIdRef.current
     const turn = currentTurnId()
+    stoppingRef.current = true
     if (detachedTurnRef.current && convId) {
-      chatApi.stopTurn(convId, turn ?? undefined).catch((err) => {
-        // Already over: there is nothing left to stop.
-        if (err instanceof ApiError && err.status === 404) return
-        toast.error(getErrorMessage(err, tError))
-      })
-    } else if (convId && turn) {
-      const stopped = chatApi.stopTurn(convId, turn).catch(() => undefined)
+      const seq = turnSeqRef.current
+      const ask = (attempt: number) => {
+        chatApi.stopTurn(convId, turn ?? undefined).catch((err) => {
+          if (err instanceof ApiError && err.status === 404) {
+            // A turn with an id is over. One without is still being
+            // prepared, perhaps by another server process, and would run on
+            // unwatched: it is asked for again until it is there.
+            if (turn === null && attempt < STOP_ATTEMPTS && turnSeqRef.current === seq) {
+              setTimeout(() => {
+                if (turnSeqRef.current === seq) ask(attempt + 1)
+              }, STOP_RETRY_MS)
+            }
+            return
+          }
+          toast.error(getErrorMessage(err, tError))
+        })
+      }
+      ask(1)
+    } else if (convId) {
+      // Without an id the turn is still being prepared: the server finds it
+      // by its conversation.
+      const seq = turnSeqRef.current
+      const stopped = chatApi.stopTurn(convId, turn ?? undefined).catch(() => undefined)
       const slow = new Promise((resolve) => setTimeout(resolve, STOP_REQUEST_WAIT_MS))
       void Promise.race([stopped, slow]).then(() => {
         // By then the stream may be the next message's.
-        if (currentTurnId() === turn) abort()
+        if (currentTurnId() === turn || (turn === null && turnSeqRef.current === seq)) abort()
       })
       return
     }

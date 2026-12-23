@@ -159,7 +159,7 @@
     "channelPlaceholder": "Wählen Sie einen Kanal…",
     "emptyState": "Keine aktiven Kanäle in dieser Organisation.",
     "emptyStateAction": "Konfigurieren Sie einen in Organisationseinstellungen → Kanäle",
-    "helperText": "Wenn dieser Agent einen Gesprächsturn beendet, wird eine Zusammenfassungskarte an den ausgewählten Kanal gesendet. Genehmigungskarten (blockierend) werden weiterhin durch die Hooks des Agenten gesteuert.",
+    "helperText": "Wenn dieser Agent einen Gesprächsabschnitt beendet, wird eine Zusammenfassungskarte im ausgewählten Kanal veröffentlicht. Genehmigungskarten werden weiter unten im Abschnitt „Genehmigung“ separat konfiguriert.",
     "missingChannelError": "Bitte wählen Sie einen Kanal aus.",
     "loading": "Kanäle werden geladen…",
     "personalAgentHint": "Kanäle stellen die Identität einer Organisation in externen Systemen dar (Feishu, Slack, …), nicht die eines Einzelnen. Veröffentlichen Sie diesen Agent in einer Organisation, um ihn mit den Kanälen dieser Organisation zu verbinden.",

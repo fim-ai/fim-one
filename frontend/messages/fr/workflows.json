@@ -633,7 +633,7 @@
   "successRate": "{rate}% de réussite",
   "lastRunAt": "Dernière exécution {time}",
   "noRuns": "Aucune exécution pour le moment",
-  "importUnresolvedWarning": "Workflow importé avec {count} référence(s) non résolue(s). Certains nœuds peuvent référencer des agents, connecteurs ou bases de connaissances qui n'existent pas dans cet environnement.",
+  "importUnresolvedWarning": "Workflow importé avec {count} référence(s) non résolue(s). Certains nœuds peuvent faire référence à des agents, des connecteurs ou des bases de connaissances qui n’existent pas ici ou qui sont désactivés.",
   "testNode": "Nœud de test",
   "testNodeTitle": "Test : {name}",
   "testNodeVariables": "Variables d'entrée",

@@ -69,6 +69,14 @@ class MCPCallOutcome:
 
 
 def _is_request_timeout(exc: BaseException) -> bool:
+    """Whether the SDK gave up waiting for the answer.
+
+    The code alone does not say: a server may answer with the same number
+    (``-32001`` is also "Session not found"). The SDK's own error says
+    "timed out" (mcp 1.x: "Timed out while waiting").
+    """
+    if "timed out" not in str(exc).lower():
+        return False
     error = getattr(exc, "error", None)
     return getattr(error, "code", None) in _REQUEST_TIMEOUT_CODES
 

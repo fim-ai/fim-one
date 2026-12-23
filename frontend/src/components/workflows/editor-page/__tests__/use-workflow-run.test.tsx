@@ -318,6 +318,29 @@ describe("useWorkflowRun", () => {
       expect(fetchMock.mock.calls.length).toBe(before)
     })
 
+    it("stays cancelled while the server winds the run down", async () => {
+      let reads = 0
+      fetchMock.mockImplementation(async (url: string, init?: { method?: string }) => {
+        if (String(url).endsWith("/run")) return waitingStream()
+        if (init?.method === "POST") return runRecord({ status: "running" })
+        reads += 1
+        return runRecord({ status: reads < 3 ? "running" : "cancelled" })
+      })
+      const { result } = renderHook(() => useWorkflowRun("wf1"))
+      await act(() => result.current.startRun({}))
+      await flush()
+      reads = 0
+      act(() => result.current.cancelRun())
+      await flush()
+      expect(reads).toBe(1)
+      expect(result.current.runStatus).toBe("cancelled")
+      expect(result.current.isRunning).toBe(false)
+      await tick()
+      await tick()
+      expect(reads).toBe(3)
+      expect(result.current.runStatus).toBe("cancelled")
+    })
+
     it("cancels a run that is cancelled before the server has named it, once it is named", async () => {
       let release!: () => void
       const gate = new Promise<void>((resolve) => (release = resolve))

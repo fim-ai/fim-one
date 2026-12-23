@@ -1309,6 +1309,15 @@ async def update_workflow(
         )
         old_blueprint = wf.blueprint or {"nodes": [], "edges": [], "viewport": {}}
 
+    # An editor sends every field with each save: only those with another
+    # value than the stored one count as an edit.
+    # The schemas are taken from the blueprint when one is sent.
+    derived = {"input_schema", "output_schema"} if old_blueprint is not None else set()
+    changed = {
+        field
+        for field, value in update_data.items()
+        if field not in derived and (getattr(wf, field) or None) != (value or None)
+    }
     for field, value in update_data.items():
         setattr(wf, field, value)
 
@@ -1342,9 +1351,11 @@ async def update_workflow(
         )
         latest_ver = latest_result.scalar_one_or_none()
 
-        # Compare blueprints — only version if different (or no version yet)
-        should_version = latest_ver is None or _graph_of(latest_ver.blueprint) != _graph_of(
-            new_bp
+        # Only an edit makes a version: the first one, or one unlike the latest.
+        should_version = (
+            not view_only
+            if latest_ver is None
+            else _graph_of(latest_ver.blueprint) != _graph_of(new_bp)
         )
 
         if should_version:
@@ -1360,9 +1371,7 @@ async def update_workflow(
             )
             db.add(ver)
 
-    content_changed = bool(
-        update_data.keys() - {"is_active"} - ({"blueprint"} if view_only else set())
-    )
+    content_changed = bool(changed - {"is_active"} - ({"blueprint"} if view_only else set()))
     if content_changed:
         from fim_one.web.publish_review import check_edit_revert
 

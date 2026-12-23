@@ -11,11 +11,12 @@ run (and which organization's), and with whose credential.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
-from .mcp_address import strip_url_secrets
+from .mcp_address import strip_path_secrets, strip_url_secrets
 
 if TYPE_CHECKING:
     from .credentials import CredentialSource
@@ -62,6 +63,23 @@ def _where_it_went(url: Any) -> Any:
 
 _SYNTHETIC = ("db://", "mcp://")
 _ASSUMED = "https://"
+
+
+# How an action without a description is named: its method and path.
+_METHOD_AND_PATH = re.compile(r"[A-Z]{3,10} /\S*")
+
+
+def recorded_action_name(name: Any) -> str:
+    """*name* as a call's record says it.
+
+    An action without a description is named by its method and path, and the
+    path may carry a credential like the address does (:func:`_where_it_went`).
+    """
+    text = str(name or "")
+    if not _METHOD_AND_PATH.fullmatch(text):
+        return text
+    method, path = text.split(" ", 1)
+    return f"{method} {strip_path_secrets(path)}"
 
 
 def _fit(value: Any, limit: int) -> str:
@@ -116,7 +134,7 @@ def call_recorder(
                         mcp_server_id=mcp_server_id,
                         connector_name=_fit(call.get("connector_name"), 200),
                         action_id=call.get("action_id"),
-                        action_name=_fit(call.get("action_name"), 200),
+                        action_name=_fit(recorded_action_name(call.get("action_name")), 200),
                         conversation_id=ctx.conversation_id,
                         user_id=user_id,
                         org_id=org_id,

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 
+import { LEAVE_REQUEST } from "@/lib/leave-request"
+
 /**
  * Asks before unsaved edits are left behind: on a closed or reloaded tab
  * (the browser's own prompt) and on a click on any link to another page of
- * the portal, the sidebar's included. The page shows its dialog while
+ * the portal, the sidebar's included, and on a shortcut that opens one. The page shows its dialog while
  * `pending` is set and calls `leave` or `stay`.
  *
  * The browser's Back button is not covered: the App Router offers no way to
@@ -31,11 +33,17 @@ export function useLeaveGuard(dirty: boolean) {
       e.stopPropagation()
       setPending(`${url.pathname}${url.search}${url.hash}`)
     }
+    const onRequest = (e: Event) => {
+      e.preventDefault()
+      setPending((e as CustomEvent<string>).detail)
+    }
     window.addEventListener("beforeunload", onUnload)
+    document.addEventListener(LEAVE_REQUEST, onRequest)
     document.addEventListener("click", onClick, true)
     return () => {
       window.removeEventListener("beforeunload", onUnload)
       document.removeEventListener("click", onClick, true)
+      document.removeEventListener(LEAVE_REQUEST, onRequest)
     }
   }, [dirty])
 

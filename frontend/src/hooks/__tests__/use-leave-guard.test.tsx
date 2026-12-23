@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 
 import { useLeaveGuard } from "@/hooks/use-leave-guard"
+import { mayLeaveFor } from "@/lib/leave-request"
 
 const push = vi.hoisted(() => vi.fn())
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }))
@@ -50,6 +51,15 @@ describe("useLeaveGuard", () => {
     click("leave")
     expect(push).toHaveBeenCalledWith("/kb?tab=files")
     expect(pending()).toBe("none")
+  })
+
+  it("holds a shortcut that opens another page", () => {
+    const { rerender } = render(<Page dirty />)
+    act(() => expect(mayLeaveFor("/new")).toBe(false))
+    expect(pending()).toBe("/new")
+    click("stay")
+    rerender(<Page dirty={false} />)
+    expect(mayLeaveFor("/new")).toBe(true)
   })
 
   it("stays on the page when asked to", () => {

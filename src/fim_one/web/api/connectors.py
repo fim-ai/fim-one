@@ -366,6 +366,7 @@ async def create_connector(
             _oauth_config_from_input(body.oauth_config) if body.auth_type == "oauth2" else None
         ),
         allow_fallback=body.allow_fallback,
+        is_active=body.is_active,
         status="published",
     )
     db.add(connector)

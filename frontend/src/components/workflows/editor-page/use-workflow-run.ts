@@ -99,6 +99,9 @@ export function useWorkflowRun(workflowId: string | null, beforeRun?: () => Prom
     }
   }, [stopFollowing])
 
+  // The run the user cancelled, while the server winds it down.
+  const cancellingRef = useRef<string | null>(null)
+
   const clearRun = useCallback(() => {
     setNodeResults(null)
     setFinalOutputs(null)
@@ -117,6 +120,8 @@ export function useWorkflowRun(workflowId: string | null, beforeRun?: () => Prom
   /** Show a run record in the panel. Returns whether the run can still change. */
   const showRecord = useCallback((record: WorkflowRunResponse): boolean => {
     const state = panelStateOfRun(record)
+    // Asked to cancel and winding down: it stays shown as cancelled.
+    if (cancellingRef.current === record.id && state.isActive) return true
     setRunStatus(state.status)
     setIsRunning(state.status === "running" || state.status === "pending")
     setWaitingFor(state.waitingFor)
@@ -430,10 +435,12 @@ export function useWorkflowRun(workflowId: string | null, beforeRun?: () => Prom
     }
     setRunStatus("cancelled")
     if (!workflowId) return
+    cancellingRef.current = id
     workflowApi
       .cancelRun(workflowId, id)
       .catch(() => {
         // Refused (the run had just ended): its record says how.
+        cancellingRef.current = null
       })
       .then(() => {
         if (mountedRef.current && runIdRef.current === id) followRun(id)

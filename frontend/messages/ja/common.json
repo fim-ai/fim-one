@@ -144,5 +144,6 @@
   "aboutModelFast": "高速",
   "aboutModelReasoning": "推論",
   "aboutContext": "コンテキスト",
-  "aboutMaxOutput": "最大出力"
+  "aboutMaxOutput": "最大出力",
+  "aiBuilder": "AIビルダー"
 }

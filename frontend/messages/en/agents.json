@@ -186,7 +186,7 @@
     "personalAgentHint": "Channels represent an organization's identity in external systems (Feishu, Slack, …), not an individual's. Publish this agent to an organization to connect it to that organization's channels.",
     "personalAgentBlockedSave": "Publish this agent to an organization before enabling completion notifications.",
     "emptyChannelsBlockedSave": "No active channels in this org. Add one in Organization Settings → Channels, then try again.",
-    "helperText": "When this agent finishes a conversation turn, a summary card is posted to the selected channel. Approval cards (blocking) remain controlled by the agent's hooks.",
+    "helperText": "When this agent finishes a conversation turn, a summary card is posted to the selected channel. Approval cards are set separately, in the approval section below.",
     "missingChannelError": "Please select a channel.",
     "loading": "Loading channels…"
   },

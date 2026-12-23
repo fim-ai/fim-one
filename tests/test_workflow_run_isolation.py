@@ -429,7 +429,9 @@ class TestSavingTheViewIsNotAnEdit:
             "viewport": {"x": x, "y": 0, "zoom": 1},
         }
 
-    async def _save(self, world: World, session: AsyncSession, blueprint: dict[str, Any]) -> Any:
+    async def _save(
+        self, world: World, session: AsyncSession, blueprint: dict[str, Any], **fields: Any
+    ) -> Any:
         from fim_one.web.schemas.workflow import WorkflowUpdate
 
         with patch(
@@ -437,7 +439,7 @@ class TestSavingTheViewIsNotAnEdit:
         ):
             return await wf_api.update_workflow(
                 world.wf.id,
-                WorkflowUpdate(blueprint=blueprint),
+                WorkflowUpdate(blueprint=blueprint, **fields),
                 current_user=world.author,
                 db=session,
             )
@@ -472,6 +474,30 @@ class TestSavingTheViewIsNotAnEdit:
         assert saved.data["publish_status"] == "approved"
         assert "publish_status_reverted" not in saved.data
         assert saved.data["change_summary"] == summary
+
+    @pytest.mark.asyncio
+    async def test_a_pan_saved_by_the_editor_is_no_edit(
+        self, world: World, session: AsyncSession
+    ) -> None:
+        """The editor sends the name, description, icon and schemas with every save."""
+        await self._save(world, session, self._blueprint(0))
+        world.wf.publish_status = "approved"
+        await session.commit()
+        versions = await self._versions(world, session)
+        same: dict[str, Any] = {
+            "name": world.wf.name,
+            "description": world.wf.description or "",
+            "icon": world.wf.icon,
+            "input_schema": None,
+            "output_schema": None,
+        }
+
+        saved = await self._save(world, session, self._blueprint(250), **same)
+        assert await self._versions(world, session) == versions
+        assert saved.data["publish_status"] == "approved"
+
+        saved = await self._save(world, session, self._blueprint(250), **{**same, "name": "New"})
+        assert saved.data["publish_status"] == "pending_review"
 
     @pytest.mark.asyncio
     async def test_an_edit_still_makes_a_version_and_goes_back_to_review(

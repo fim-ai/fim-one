@@ -633,7 +633,7 @@
   "successRate": "{rate}% 成功率",
   "lastRunAt": "最后运行于 {time}",
   "noRuns": "暂无运行记录",
-  "importUnresolvedWarning": "工作流导入时存在 {count} 个未解析的引用。某些节点可能引用了此环境中不存在的智能体、连接器或知识库。",
+  "importUnresolvedWarning": "工作流已导入，但有{count}个引用未解析。某些节点可能引用了此处不存在或已关闭的智能体、连接器或知识库。",
   "testNode": "测试节点",
   "testNodeTitle": "测试: {name}",
   "testNodeVariables": "输入变量",

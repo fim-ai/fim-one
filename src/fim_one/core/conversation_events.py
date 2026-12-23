@@ -41,6 +41,7 @@ import weakref
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from itertools import pairwise
 from typing import Any, Protocol
 
 from fim_one.core.assembly.mcp_address import TOKEN_IN_TEXT
@@ -190,6 +191,11 @@ _VERBATIM_TYPES = frozenset({"suggestions.generated"})
 # The words of a field's name: split on ``_``, ``-``, ``.``, white space and
 # camelCase, as :func:`fim_one.core.security.redact.is_secret_key` splits them.
 _NAME_WORDS = re.compile(r"[_\-.\s]+|(?<=[a-z0-9])(?=[A-Z])")
+# A name can be a question ("What is the password?"): its punctuation is not
+# part of its words.
+_NAME_PUNCTUATION = re.compile(r"[^\w.\-]+")
+# Languages written without spaces, or with endings on the word.
+_SECRET_IN_OTHER_SCRIPTS = re.compile("密码|密碼|口令|密钥|密鑰|令牌|權杖|パスワード|トークン|비밀번호|암호|토큰")
 # A name that ends in one of these says what kind of value it holds, not a
 # secret: ``token_url``, ``authorization_url``, ``token_count``,
 # ``api_key_id``, ``token_type``, ``key_name``.
@@ -226,6 +232,9 @@ def _names_a_secret(name: str) -> bool:
     :data:`_DESCRIBING_LAST_WORDS` and a paging token are not secrets.
     ``api_key``, ``secret_key`` and ``access_key`` still are.
     """
+    if _SECRET_IN_OTHER_SCRIPTS.search(name):
+        return True
+    name = _NAME_PUNCTUATION.sub(" ", name).strip()
     words = [word.lower() for word in _NAME_WORDS.split(name) if word]
     if not words or words == ["key"]:
         return False
@@ -233,6 +242,8 @@ def _names_a_secret(name: str) -> bool:
         return False
     if "token" in words and _PAGING_WORDS.intersection(words):
         return False
+    if ("api", "key") in pairwise(words):
+        return True
     return is_secret_key(name)
 
 

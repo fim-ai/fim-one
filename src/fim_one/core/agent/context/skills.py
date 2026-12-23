@@ -43,7 +43,10 @@ CATALOG_NAME_CHARS = 200
 CATALOG_TOTAL_CHARS = 8000
 INLINE_SKILL_CHARS = 3000
 INLINE_TOTAL_CHARS = 9000
-READ_PAGE_CHARS = 9000
+# Below the size at which a tool result is moved to a workspace file
+# (``WORKSPACE_OFFLOAD_THRESHOLD``, 8000): the model would see the start of the
+# page and not the line that says how to read on.
+READ_PAGE_CHARS = 7500
 READ_MAX_FILES_LISTED = 60
 READ_PATH_CHARS = 120
 READ_FILES_LIST_CHARS = 2000

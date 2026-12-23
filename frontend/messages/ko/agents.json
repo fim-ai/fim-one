@@ -159,7 +159,7 @@
     "channelPlaceholder": "채널 선택…",
     "emptyState": "이 조직에 활성 채널이 없습니다.",
     "emptyStateAction": "조직 설정 → 채널에서 구성",
-    "helperText": "이 에이전트가 대화 턴을 완료하면 요약 카드가 선택된 채널에 게시됩니다. 승인 카드(차단)는 에이전트의 훅으로 제어됩니다.",
+    "helperText": "이 에이전트가 대화 턴을 완료하면 선택한 채널에 요약 카드가 게시됩니다. 승인 카드는 아래 승인 섹션에서 별도로 설정합니다.",
     "missingChannelError": "채널을 선택해주세요.",
     "loading": "채널 로드 중…",
     "personalAgentHint": "채널은 조직의 정체성을 외부 시스템(Feishu, Slack 등)에서 나타내며, 개인의 정체성이 아닙니다. 이 agent를 조직에 게시하여 해당 조직의 채널에 연결하세요.",

@@ -664,6 +664,73 @@ class TestStopping:
         assert (await record(turn_id)).status == "cancelled"
 
 
+    @pytest.mark.parametrize("endpoint", ["react_endpoint", "dag_endpoint"])
+    @pytest.mark.parametrize("keep_running", [True, False])
+    async def test_a_turn_stopped_while_it_is_prepared_only_keeps_the_message(
+        self,
+        usage: Usage,
+        provider: Provider,
+        alice: User,  # noqa: F811
+        monkeypatch: pytest.MonkeyPatch,
+        endpoint: str,
+        keep_running: bool,
+    ) -> None:
+        conversation = await usage.conversation(alice)
+        preparing, go_on = asyncio.Event(), asyncio.Event()
+
+        resolve = chat.agent_runtime.resolve_models
+
+        async def slow(*args: Any, **kwargs: Any) -> Any:
+            preparing.set()
+            await go_on.wait()
+            return await resolve(*args, **kwargs)
+
+        monkeypatch.setattr(chat.agent_runtime, "resolve_models", slow)
+        starting = asyncio.create_task(
+            start(usage, alice, conversation.id, endpoint=endpoint, keep_running=keep_running)
+        )
+        await asyncio.wait_for(preparing.wait(), 30)
+
+        response = await usage.call(
+            "POST", "/api/chat/stop", by=alice, json={"conversation_id": conversation.id}
+        )
+        assert response.json() == {"stopped": True, "turn_ids": []}
+        go_on.set()
+        turn_id, body = await starting
+        # Its client is gone: nobody reads the response.
+        await body.aclose()
+
+        await finished(turn_id)
+        assert (await record(turn_id)).status == "cancelled"
+        events = await turn_events(conversation.id, turn_id)
+        assert "message.user" in [kind for kind, _ in events]
+        assert events[-1] == ("turn.ended", {"reason": "cancelled"})
+        # At most the question's domain was asked; no agent ran.
+        assert provider.calls <= 1
+        assert chat_turns._PREPARING == []
+
+    async def test_a_turn_that_is_stopping_takes_no_message(
+        self,
+        usage: Usage,
+        alice: User,  # noqa: F811
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        conversation = await usage.conversation(alice)
+        handle = chat_turns.TurnHandle(
+            turn_id="t", conversation_id=conversation.id, user_id=alice.id, mode="react", keep_running=True
+        )
+        monkeypatch.setitem(chat_turns._TURNS, "t", handle)
+        handle.request_stop()
+        response = await usage.call(
+            "POST",
+            "/api/chat/inject",
+            by=alice,
+            json={"conversation_id": conversation.id, "content": "more"},
+            expect=404,
+        )
+        assert response.json()["error_code"] == "no_active_execution"
+
+
 # ---------------------------------------------------------------------------
 # One turn at a time; only the owner's
 # ---------------------------------------------------------------------------

@@ -209,6 +209,9 @@ class TurnHandle:
     stop_status: str = STATUS_CANCELLED
     stop_error: str | None = None
     stop_actor: Actor | None = None
+    # Stopped while it was being prepared: it stores the user's message and
+    # ends, without running an agent.
+    record_only: bool = False
     # The record was closed by someone else (a stop that could not wait,
     # the shutdown, the sweep, the conversation deleted): this process
     # writes nothing more of the turn.
@@ -232,6 +235,9 @@ class TurnHandle:
 
     def cancel_task(self) -> bool:
         """Cancel the task that runs the turn, if it is running it; whether it was."""
+        if self.record_only:
+            # Ends on its own once the message is stored; a cancel would lose it.
+            return False
         if not self.started or self.finishing or self.task is None or self.task.done():
             return False
         self.task.cancel()
@@ -1161,6 +1167,35 @@ async def turn_record(turn_id: str, conversation_id: str, user_id: str) -> TurnR
     return _record_of(row) if row is not None else None
 
 
+@dataclass(eq=False)
+class PreparingTurn:
+    """A turn this process prepares: admitted, and without a record yet.
+
+    Its domain or its route may be asked of a model first, which takes
+    seconds. ``stopped_by``: who asked to stop it meanwhile.
+    """
+
+    conversation_id: str
+    user_id: str
+    stopped_by: Actor | None = None
+
+
+_PREPARING: list[PreparingTurn] = []
+
+
+def begin_preparing(conversation_id: str, user_id: str) -> PreparingTurn:
+    """Name a turn that is about to be prepared, so that a stop finds it."""
+    turn = PreparingTurn(conversation_id=conversation_id, user_id=user_id)
+    _PREPARING.append(turn)
+    return turn
+
+
+def end_preparing(turn: PreparingTurn) -> None:
+    """The turn has its record now, or was refused."""
+    if turn in _PREPARING:
+        _PREPARING.remove(turn)
+
+
 async def stop_turn(
     conversation_id: str, user_id: str, actor: Actor, turn_id: str | None = None
 ) -> list[str]:
@@ -1175,7 +1210,18 @@ async def stop_turn(
     ``turn.ended`` and ``chat.turn_cancelled``. A turn that finished before
     the stop reached it is not counted. 404 ``no_active_execution`` when
     nothing was stopped.
+
+    Without *turn_id*, turns this process is still preparing are stopped
+    too: each ends as ``cancelled`` as soon as it has a record. They have no
+    id to return yet.
     """
+    preparing = [
+        turn
+        for turn in _PREPARING
+        if turn_id is None and turn.conversation_id == conversation_id and turn.user_id == user_id
+    ]
+    for turn in preparing:
+        turn.stopped_by = turn.stopped_by or actor
     records = await running_turns(conversation_id, user_id)
     if turn_id is not None:
         records = [r for r in records if r.turn_id == turn_id]
@@ -1215,7 +1261,7 @@ async def stop_turn(
             keep_running=record.keep_running,
         ):
             stopped.append(record.turn_id)
-    if not stopped:
+    if not stopped and not preparing:
         raise AppError("no_active_execution", status_code=404)
     return stopped
 

@@ -159,7 +159,7 @@
     "channelPlaceholder": "チャネルを選択…",
     "emptyState": "このOrganizationにアクティブなチャネルがありません。",
     "emptyStateAction": "Organization Settings → Channelsで設定してください",
-    "helperText": "このエージェントが会話ターンを終了すると、サマリーカードが選択されたチャネルに投稿されます。承認カード（ブロッキング）はエージェントのhooksによって制御されたままです。",
+    "helperText": "このエージェントが会話ターンを完了すると、選択したチャンネルに概要カードが投稿されます。承認カードは、下の承認セクションで個別に設定します。",
     "missingChannelError": "チャネルを選択してください。",
     "loading": "チャネルを読み込み中…",
     "personalAgentHint": "チャネルは個人ではなく、組織の外部システム（Feishu、Slack など）での身元を表します。このエージェントを組織に公開して、その組織のチャネルに接続します。",

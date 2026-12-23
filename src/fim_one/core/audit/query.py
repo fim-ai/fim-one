@@ -494,6 +494,8 @@ def _call_query(
 
 
 def _call_row(r: Any, scope: Scope) -> EventRow:
+    from fim_one.core.assembly.calls import recorded_action_name
+
     kind = r.resource_kind or "connector"
     # The error text is the start of what the other system answered. A
     # platform administrator is shown it; an organization is told that the
@@ -517,7 +519,8 @@ def _call_row(r: Any, scope: Scope) -> EventRow:
         ip_address=None,
         user_agent=None,
         extra={
-            "action_name": r.action_name,
+            # Rows written before the name was cleaned are cleaned here.
+            "action_name": recorded_action_name(r.action_name),
             "request_method": r.request_method,
             "request_url": r.request_url,
             "response_status": r.response_status,
@@ -534,6 +537,25 @@ def _call_row(r: Any, scope: Scope) -> EventRow:
 # ---------------------------------------------------------------------------
 # The query
 # ---------------------------------------------------------------------------
+
+
+async def _with_callers_named(db: AsyncSession, items: list[EventRow]) -> list[EventRow]:
+    """*items*, those that name their actor by id alone with a name (call records)."""
+    from sqlalchemy import select
+
+    from fim_one.db.models.user import User
+
+    unnamed = {row.actor_id for row in items if row.actor_id and not row.actor_label}
+    if not unnamed:
+        return items
+    found = await db.execute(
+        select(User.id, User.username, User.email).where(User.id.in_(unnamed))
+    )
+    names = {uid: username or email for uid, username, email in found.all()}
+    return [
+        row if row.actor_label else replace(row, actor_label=names.get(row.actor_id or ""))
+        for row in items
+    ]
 
 
 async def list_events(
@@ -612,7 +634,9 @@ async def list_events(
     else:
         items = [_call_row(r, scope) for r in rows]
 
-    if scope == "org":
+    if scope == "platform":
+        items = await _with_callers_named(db, items)
+    elif scope == "org":
         items = [_for_org(row) for row in items]
     elif scope == "self":
         assert user_id is not None

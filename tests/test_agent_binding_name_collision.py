@@ -141,6 +141,12 @@ class TestTheNormalisationIsTheOneToolNamesUse:
 
 
 class TestCreate:
+    async def test_an_agent_can_be_created_switched_off(self, client: AsyncClient) -> None:
+        resp = await client.post("/api/agents", json={"name": "A", "is_active": False})
+
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["data"]["is_active"] is False
+
     async def test_two_connectors_with_the_same_normalised_name_are_refused(
         self, client: AsyncClient
     ) -> None:

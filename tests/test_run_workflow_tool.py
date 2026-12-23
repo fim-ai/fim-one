@@ -8,6 +8,7 @@ caller is the author (decision 2026-11-04).
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
@@ -278,3 +279,31 @@ async def test_depth_limit_enforced(db: async_sessionmaker[AsyncSession]) -> Non
     finally:
         _active_workflows.reset(token)
     assert "nesting too deep" in out
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_caller_cancels_the_run(db: async_sessionmaker[AsyncSession]) -> None:
+    """The agent's turn was stopped: the workflow it waits for does not run on."""
+    _, caller, wf_id = await _setup(db)
+    under_way = asyncio.Event()
+
+    class _Waiting(_FakeEngine):
+        async def execute_streaming(
+            self, _parsed: Any, _inputs: Any, context: Any = None
+        ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+            under_way.set()
+            await context.cancel_event.wait()
+            yield "run_completed", {"error": "Execution cancelled", "status": "cancelled"}
+
+    svc = rs.WorkflowRunService(engine_factory=_Waiting)
+    with patch.object(rs, "_default_service", svc):
+        tool = RunWorkflowTool(workflow_ids=[wf_id], user_id=caller)
+        task = asyncio.create_task(tool.run(name="nightly_reconcile"))
+        await asyncio.wait_for(under_way.wait(), 10)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        async with asyncio.timeout(10):
+            while svc._active_runs:
+                await asyncio.sleep(0.02)
+    assert (await _runs(db))[0].status == "cancelled"

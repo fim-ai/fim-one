@@ -251,7 +251,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 - **The OAuth panel, approval card times and webhook errors show what is true.** The panel is read again after the connector is saved, an approval keeps its time after the turn ends (SQLite), and the workflow webhook dialog shows why an address was refused.
 - **A plan's steps use the models of the agent that runs them.** An agent with its own fast or main model had its steps run on the platform's.
 - **Stop ends the running step of a workflow** within a second instead of after the step (a synchronous call whose client disconnects still lets it finish), and a run shows its steps as they happen behind a proxy that compresses responses.
-- **A chat turn stopped with Stop says so** instead of "Interrupted".
+- **A chat turn stopped with Stop says so** instead of "Interrupted". Stop also works while a turn is still being prepared, which ran on unnoticed before; it ends a workflow the agent started; and a message sent right after Stop starts the next turn instead of getting lost.
+- **An agent created through the API with `is_active: false` is created switched off.**
+- **The answer to a question that asks for a password, token or key is masked in the event log** also when the question ends with a question mark or is asked in Chinese, Japanese or Korean.
+- **Call records no longer show a token or query string from the path of an action without a description**, and the platform's call records name the caller.
+- **A new installation can create its first account.** The offline installer writes `FIM_SETUP_TOKEN` and says where to find it, the Helm chart takes it (`secrets.setupToken`, or a key of the existing Secret), and the installation pages name it; without the token the setup page refused to create the administrator.
+- **`codeExecution.mode=local` of the Helm chart runs code.** The image ignored the setting without `ALLOW_LOCAL_CODE_EXEC`, which the chart now sets.
+- **Moving the canvas no longer sends an approved workflow back to review**; saving a workflow counts as an edit only when something in it changed.
+- **The message of an approval step reaches the approver**, on the Approvals page and in the notification, instead of only "Approval required".
+- **Long skill files can be read to the end.** A page of `read_skill` was longer than what the model is shown of one result, which cut the line that says how to continue.
+- **The New chat shortcut asks before it drops unsaved edits**, as links do.
+- **An error an MCP server answers with is no longer labelled "timed out"** because of its code.
 - **An MCP call that runs past its server's time limit is shown as timed out and is not repeated,** and a call the user stopped no longer counts against the server in the MCP Hub.
 - **Leaving an agent or connector with unsaved changes through the sidebar asks first.** Before, only the back arrow and closing the tab did.
 - **The language picked on the sign-in page stays after signing in** for an account that has none set.

@@ -194,6 +194,14 @@ class TestCallsThatEndWithoutAnAnswer:
         assert caught.value.timed_out is True
         assert "Timed out" in record.await_args.kwargs["error_message"]
 
+    async def test_a_servers_own_error_with_the_same_code_is_not_a_timeout(self) -> None:
+        exc = RuntimeError("Session not found")
+        exc.error = types.SimpleNamespace(code=-32001)  # type: ignore[attr-defined]
+        adapter, _ = self._recorded(AsyncMock(side_effect=exc))
+        with pytest.raises(RuntimeError, match="Session not found") as caught:
+            await adapter.run()
+        assert not isinstance(caught.value, MCPCallTimeoutError)
+
     async def test_another_error_is_not_a_timeout(self) -> None:
         exc = RuntimeError("no such tool")
         exc.error = types.SimpleNamespace(code=-32601)  # type: ignore[attr-defined]

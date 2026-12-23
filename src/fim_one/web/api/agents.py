@@ -531,6 +531,7 @@ async def create_agent(
         require_confirmation_for_all=body.require_confirmation_for_all,
         approval_channel_id=body.approval_channel_id,
         suggest_followups=body.suggest_followups,
+        is_active=body.is_active,
         status="draft",
     )
     db.add(agent)

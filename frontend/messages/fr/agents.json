@@ -159,7 +159,7 @@
     "channelPlaceholder": "Sélectionner un canal…",
     "emptyState": "Aucun canal actif dans cette organisation.",
     "emptyStateAction": "Configurer un dans Paramètres de l'Organisation → Canaux",
-    "helperText": "Lorsque cet agent termine un tour de conversation, une carte de résumé est publiée sur le canal sélectionné. Les cartes d'approbation (bloquantes) restent contrôlées par les hooks de l'agent.",
+    "helperText": "Lorsque cet agent termine un tour de conversation, une carte récapitulative est publiée dans le canal sélectionné. Les cartes d’approbation sont configurées séparément, dans la section d’approbation ci-dessous.",
     "missingChannelError": "Veuillez sélectionner un canal.",
     "loading": "Chargement des canaux…",
     "personalAgentHint": "Les canaux représentent l'identité d'une organisation dans les systèmes externes (Feishu, Slack, …), pas celle d'un individu. Publiez cet agent dans une organisation pour le connecter aux canaux de cette organisation.",
