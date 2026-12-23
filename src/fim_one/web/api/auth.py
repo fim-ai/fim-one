@@ -106,6 +106,7 @@ from fim_one.web.schemas.auth import (
 )
 from fim_one.web.schemas.common import ApiResponse
 from fim_one.web.services.address_claim import notice_for_display, turned_back_on
+from fim_one.web.services.address_lock import lock_address
 from fim_one.web.services.bootstrap import (
     locked_user_count,
     setup_token_configured,
@@ -630,21 +631,6 @@ async def _emailed_code_is_refused(db: AsyncSession, user: User) -> bool:
     return instance_wide is not None
 
 
-async def _lock_address(db: AsyncSession, email: str) -> None:
-    """Let one transaction at a time create an account for *email*.
-
-    Held until this session commits or rolls back. PostgreSQL: an advisory
-    lock on the address. SQLite: the database's write lock, taken by a
-    statement that writes nothing.
-    """
-    connection = await db.connection()
-    if connection.dialect.name == "postgresql":
-        key = f"register:{email}"
-        await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
-    else:
-        await db.execute(text("UPDATE users SET email = email WHERE 1 = 0"))
-
-
 def _by_email(email: str) -> Any:
     """Accounts holding *email*, the one whose address is proven first.
 
@@ -827,7 +813,7 @@ async def register(
     # Two registrations of one address at the same moment both pass the check
     # above. From here to the commit they go one after the other, and the
     # second finds the first's account.
-    await _lock_address(db, body.email)
+    await lock_address(db, body.email)
     if (await db.execute(_by_email(body.email).limit(1))).scalars().first() is not None:
         raise AppError("email_already_registered", status_code=409)
     user = User(

@@ -58,6 +58,7 @@ from fim_one.web.auth import (
 )
 from fim_one.web.exceptions import AppError
 from fim_one.web.schemas.auth import TokenResponse
+from fim_one.web.services.address_lock import lock_address
 from fim_one.web.services.default_plan import get_default_plan_id
 from fim_one.web.services.identity import (
     end_local_sessions,
@@ -492,6 +493,11 @@ async def resolve_user(
             link.display_name = identity.display_name[:100]
         _stamp(link, identity, now, source)
         return user
+
+    if provider.allow_signup and identity.email:
+        # A registration or another first sign-in for the address may be
+        # under way; whoever comes second finds the first one's account.
+        await lock_address(db, identity.email)
 
     address_counts = (
         provider.org_id is None

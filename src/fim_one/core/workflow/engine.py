@@ -116,6 +116,10 @@ class WorkflowEngine:
         self._workflow_id = workflow_id
         self._workflow_timeout_ms = workflow_timeout_ms  # 0 = no limit
         self._trace_level = trace_level
+        # Set by whoever cancels the run: the step under way runs to its end
+        # (steps beside it are stopped once the first has ended). Otherwise a
+        # cancel stops the running steps at once.
+        self.finish_step_on_cancel = False
         from fim_one.core.model.usage import UsageTracker
 
         # One tracker shared by every node of this run so LLM/Agent token usage
@@ -685,6 +689,8 @@ class WorkflowEngine:
             """Main orchestration loop — runs until all nodes are done."""
             _workflow_timed_out = False
             _cancelled = False
+            # Whether the last wait saw a step end.
+            step_ended = False
             _suspended = False
             try:
                 # Continuing a suspended run: the steps that were waiting
@@ -732,7 +738,10 @@ class WorkflowEngine:
 
                     # Check for cancellation (asked for here, or the run's
                     # record was closed from elsewhere)
-                    if abandoned["run"] or (self._cancel_event and self._cancel_event.is_set()):
+                    if abandoned["run"] or (
+                        _cancel_requested()
+                        and (step_ended or not running_tasks or not self.finish_step_on_cancel)
+                    ):
                         for nid in sorted(pending):
                             node_status[nid] = NodeStatus.SKIPPED
                             await _emit(
@@ -849,6 +858,7 @@ class WorkflowEngine:
                     # If wait timed out (no tasks finished), loop back to
                     # check the workflow timeout and a stop at the top of
                     # the loop.
+                    step_ended = bool(done)
                     if not done:
                         continue
 

@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { connectorApi } from "@/lib/api"
+import { getErrorMessage } from "@/lib/error-utils"
 import type { ConnectorResponse, MyCredentialStatus } from "@/types/connector"
 
 interface MyCredentialsFormProps {
@@ -19,6 +20,7 @@ interface MyCredentialsFormProps {
 export function MyCredentialsForm({ connector, onDirtyChange }: MyCredentialsFormProps) {
   const t = useTranslations("connectors")
   const tc = useTranslations("common")
+  const tError = useTranslations("errors")
 
   const [status, setStatus] = useState<MyCredentialStatus | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -60,8 +62,8 @@ export function MyCredentialsForm({ connector, onDirtyChange }: MyCredentialsFor
       setApiKey("")
       setUsername("")
       setPassword("")
-    } catch {
-      toast.error(t("myCredentialsSaveFailed"))
+    } catch (err) {
+      toast.error(getErrorMessage(err, tError))
     } finally {
       setIsSaving(false)
     }
@@ -134,6 +136,7 @@ export function MyCredentialsForm({ connector, onDirtyChange }: MyCredentialsFor
                 id="my-username"
                 value={username}
                 onChange={e => setUsername(e.target.value)}
+                placeholder={status?.has_credentials ? "••••••••" : ""}
               />
             </div>
             <div className="space-y-1.5">
@@ -150,7 +153,7 @@ export function MyCredentialsForm({ connector, onDirtyChange }: MyCredentialsFor
         )}
 
         <div className="flex gap-2">
-          <Button onClick={handleSave} disabled={isSaving} size="sm">
+          <Button onClick={handleSave} disabled={isSaving || !dirty} size="sm">
             {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {tc("save")}
           </Button>

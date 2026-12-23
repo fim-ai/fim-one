@@ -139,6 +139,19 @@ class TestSaveChecksTransport:
             session, HTTP_ID, env={"ANYTHING": "x"}, headers={"Authorization": "Bearer mine"}
         ) == {"saved": True}
 
+    async def test_a_blank_header_beside_a_filled_one_is_left_out(
+        self, session: AsyncSession
+    ) -> None:
+        await _save(session, HTTP_ID, headers={"Authorization": "Bearer mine", "X-Tenant": " "})
+
+        resp = await get_my_mcp_credentials(HTTP_ID, current_user=_user(SUBSCRIBER), db=session)
+        assert resp.data["headers"] == {"Authorization": "Bearer mine"}
+
+    async def test_only_blank_headers_are_refused(self, session: AsyncSession) -> None:
+        with pytest.raises(AppError) as exc:
+            await _save(session, HTTP_ID, headers={"Authorization": ""})
+        assert exc.value.error_code == "mcp_credential_needs_headers"
+
     async def test_empty_body_still_clears(self, session: AsyncSession) -> None:
         await _save(session, HTTP_ID, headers={"Authorization": "Bearer mine"})
 

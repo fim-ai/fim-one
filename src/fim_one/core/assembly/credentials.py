@@ -79,6 +79,7 @@ __all__ = [
     "address_is_private",
     "must_bring_own_credential",
     "personal_credential_fits",
+    "saved_connector_credential",
     "resolve_credential",
     "resolve_credentials",
 ]
@@ -316,6 +317,33 @@ async def _connector_credentials(
     return answers
 
 
+_CONNECTOR_FIELDS = {
+    "bearer": ("default_token", "token"),
+    "api_key": ("default_api_key", "api_key"),
+    "basic": ("default_username", "username", "default_password", "password"),
+}
+
+
+def connector_credential_fits(auth_type: str | None, stored: Mapping[str, Any]) -> bool:
+    """Whether a saved credential holds what a request of *auth_type* sends.
+
+    One saved before the owner changed the type does not: its owner is
+    treated as having saved none. An empty one is the user's own choice and
+    fits any type.
+    """
+    fields = _CONNECTOR_FIELDS.get(auth_type or "")
+    return not stored or fields is None or any(stored.get(name) for name in fields)
+
+
+def saved_connector_credential(auth_type: str | None, blob: str) -> dict[str, Any] | None:
+    """A personal credential as saved, ``None`` when it cannot be read or used."""
+    try:
+        stored = _read(blob)
+    except _UnreadableError:
+        return None
+    return stored if connector_credential_fits(auth_type, stored) else None
+
+
 def _connector_answer(
     principal: Principal, conn: Any, personal_blob: str | None, default_blob: str | None
 ) -> ResolvedCredential:
@@ -324,6 +352,8 @@ def _connector_answer(
     # A row of the user's own decides, even a blank one: the owner's is not
     # tried in its place. (One that cannot be read at all raises.)
     personal = _read(personal_blob) if personal_blob is not None else None
+    if personal and not connector_credential_fits(conn.auth_type, personal):
+        personal = None
     if personal:
         return ResolvedCredential(source=CredentialSource.PERSONAL, connector=personal)
     if not may_borrow:

@@ -834,13 +834,13 @@ async def run_workflow_to_end(request: Request, started: Any) -> Any:
         done, _ = await asyncio.wait({waiting, leaving}, return_when=asyncio.FIRST_COMPLETED)
         if waiting not in done:
             logger.info("Workflow run %s: its caller went away; cancelling it", started.run_id)
-            get_run_service().cancel_run(started.run_id)
+            get_run_service().cancel_run(started.run_id, finish_step=True)
         return await waiting
     finally:
         leaving.cancel()
         if not waiting.done():
             # This request's own task is being cancelled.
-            get_run_service().cancel_run(started.run_id)
+            get_run_service().cancel_run(started.run_id, finish_step=True)
             waiting.cancel()
 
 

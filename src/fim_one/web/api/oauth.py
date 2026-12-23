@@ -40,6 +40,7 @@ from fim_one.web.oauth import (
     get_configured_providers,
     get_provider,
 )
+from fim_one.web.services.address_lock import lock_address
 from fim_one.web.services.default_plan import get_default_plan_id
 from fim_one.web.services.identity import (
     ensure_builtin_provider,
@@ -460,6 +461,10 @@ async def _handle_login(
         #      created from an unverified OAuth address (step 3 below) is
         #      unproven and never receives another provider's sign-in.
         user = None
+        if user_info.email:
+            # Until the commit, no other sign-up for the address gets past
+            # its own check; whoever comes second finds the first's account.
+            await lock_address(db, user_info.email)
         if user_info.email and user_info.email_verified:
             email_result = await db.execute(
                 select(User)

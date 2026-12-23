@@ -188,7 +188,6 @@
   "myCredentialsHelpWithFallback": "Set your own credentials for this connector. If not set, the owner's default credentials will be used.",
   "myCredentialsHelpRequired": "This connector requires you to provide your own credentials to use it.",
   "myCredentialsSaved": "Credentials saved successfully",
-  "myCredentialsSaveFailed": "Failed to save credentials",
   "myCredentialsDeleted": "Credentials deleted",
   "credentialsHelpOwner": "Stored securely. Leave blank to keep existing credentials.",
   "publishTitle": "Publish Connector",

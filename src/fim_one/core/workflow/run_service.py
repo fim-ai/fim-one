@@ -451,11 +451,15 @@ class StartedRun:
         """True once the run has been persisted and its slot released."""
         return self._driver is not None and self._driver.done()
 
-    def cancel(self, *, by: Any = None) -> None:
+    def cancel(self, *, by: Any = None, finish_step: bool = False) -> None:
         """Ask the engine to stop; the run is persisted as cancelled.
 
-        *by* is the audit actor asking; the first one is kept.
+        *by* is the audit actor asking; the first one is kept. With
+        *finish_step* the step under way runs to its end, unless the run is
+        cancelled again without it.
         """
+        if not (finish_step and self.cancel_event.is_set()):
+            self._engine.finish_step_on_cancel = finish_step
         if by is not None and self.cancelled_by is None:
             from fim_one.core.audit.context import current_request_meta
 
@@ -812,17 +816,18 @@ class WorkflowRunService:
             weakref.WeakValueDictionary()
         )
 
-    def cancel_run(self, run_id: str, *, by: Any = None) -> bool:
+    def cancel_run(self, run_id: str, *, by: Any = None, finish_step: bool = False) -> bool:
         """Signal a run executing in this process to stop; False if not here.
 
         *by* (an audit actor) is recorded with ``workflow.run_cancelled``
         when the run is then stored as cancelled; a run that ends some other
-        way first is not recorded as cancelled.
+        way first is not recorded as cancelled. *finish_step*: see
+        :meth:`StartedRun.cancel`.
         """
         started = self._active_runs.get(run_id)
         if started is None:
             return False
-        started.cancel(by=by)
+        started.cancel(by=by, finish_step=finish_step)
         return True
 
     @staticmethod

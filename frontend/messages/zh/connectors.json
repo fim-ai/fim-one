@@ -178,7 +178,6 @@
   "myCredentialsHelpWithFallback": "为此 connector 设置您自己的凭证。如果未设置，将使用所有者的默认凭证。",
   "myCredentialsHelpRequired": "此 connector 要求您提供自己的凭证才能使用。",
   "myCredentialsSaved": "凭证保存成功",
-  "myCredentialsSaveFailed": "保存凭证失败",
   "myCredentialsDeleted": "凭证已删除",
   "credentialsHelpOwner": "安全存储。留空以保留现有凭证。",
   "publishTitle": "发布 Connector",

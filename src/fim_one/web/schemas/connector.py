@@ -19,6 +19,16 @@ def _check_base_url_scheme(v: str | None) -> str | None:
     return v
 
 
+def _not_null(value: Any) -> Any:
+    """Refuse a field sent as null whose column always holds a value.
+
+    Runs only for a field that was sent; leaving it out keeps it unchanged.
+    """
+    if value is None:
+        raise ValueError("must not be null; leave the field out to keep it unchanged")
+    return value
+
+
 # --- Action Schemas ---
 
 
@@ -42,6 +52,8 @@ class ActionUpdate(BaseModel):
     request_body_template: dict[str, Any] | None = None
     response_extract: str | None = None
     requires_confirmation: bool | None = None
+
+    _no_null = field_validator("name", "method", "path", "requires_confirmation")(_not_null)
 
 
 class ActionResponse(BaseModel):
@@ -102,7 +114,7 @@ class ConnectorUpdate(BaseModel):
     name: str | None = None
     description: str | None = None
     icon: str | None = None
-    type: str | None = None
+    type: str | None = Field(default=None, pattern=r"^(api|database)$")
     base_url: str | None = None
     auth_type: str | None = Field(default=None, min_length=1)
     auth_config: dict[str, Any] | None = None
@@ -110,6 +122,8 @@ class ConnectorUpdate(BaseModel):
     oauth_config: dict[str, Any] | None = None
     allow_fallback: bool | None = None
     is_active: bool | None = None
+
+    _no_null = field_validator("name", "type", "auth_type", "is_active")(_not_null)
 
     @field_validator("base_url")
     @classmethod
@@ -263,6 +277,12 @@ class ConnectorImportRequest(BaseModel):
     oauth_config: dict[str, Any] | None = None
     actions: list[ActionExportData] = Field(default_factory=list)
     _meta: dict[str, Any] | None = None
+
+    @field_validator("auth_type")
+    @classmethod
+    def blank_auth_type_is_none(cls, v: str) -> str:
+        """Files exported from a connector that had lost its type hold ""."""
+        return v or "none"
 
     @field_validator("base_url")
     @classmethod

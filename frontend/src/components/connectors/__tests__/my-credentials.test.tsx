@@ -14,8 +14,10 @@ import type { ConnectorResponse } from "@/types/connector"
 
 const { oauth2Api, connectorApi } = vi.hoisted(() => ({
   oauth2Api: { status: vi.fn(), authorize: vi.fn() },
-  connectorApi: { getMyCredentials: vi.fn() },
+  connectorApi: { getMyCredentials: vi.fn(), upsertMyCredentials: vi.fn() },
 }))
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+vi.mock("sonner", () => ({ toast }))
 vi.mock("@/lib/api", () => ({ oauth2Api, connectorApi, ApiError: class extends Error {} }))
 
 const shared = (auth_type: string, over: object = {}) =>
@@ -63,6 +65,17 @@ describe("a subscriber's own credentials for a connector", () => {
     fireEvent.change(await screen.findByLabelText("Token"), { target: { value: "x" } })
     fireEvent.keyDown(screen.getByLabelText("Token"), { key: "Escape" })
     expect(await screen.findByText(common.unsavedChangesTitle)).toBeTruthy()
+  })
+
+  it("can be saved once something is typed, and shows the server's reason", async () => {
+    connectorApi.upsertMyCredentials.mockRejectedValue(new Error("The reason"))
+    await openMenu(shared("basic"))
+    fireEvent.click(screen.getByRole("menuitem", { name: connectors.myCredentials }))
+    const save = await screen.findByRole("button", { name: common.save })
+    expect((save as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "p" } })
+    fireEvent.click(save)
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("The reason"))
   })
 
   it("offers nothing where no credential is used", async () => {

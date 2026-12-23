@@ -244,10 +244,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 - **Saving a connector no longer drops its authentication type.** Opened from the list or right after it was created, the form could show the type blank, and the next save removed it, so calls went out without a credential. A connector this happened to needs its type chosen again.
 - **People who subscribe to a connector can give their own credentials for it.** "My Credentials" in the connector card's menu takes a token, API key or password, or starts the OAuth authorization; before, only the owner could open the page these were on.
+- **A connector or MCP server created in the portal does not share its owner's credential unless that is switched on.** The switch started on in the create form, against its description and the API's default. Existing connectors and servers keep their setting; check those created in the portal.
+- **A personal credential saved before a connector's authentication type changed no longer counts.** Calls went out without a credential; the person is now asked for a new one. For Basic authentication, saving a new password keeps the saved user name.
+- **An API update that sets a connector's type to null is refused.** It was stored, and every connector list containing it failed.
 - **Testing an MCP server that refuses the credential says so** instead of "Server returned an error response".
 - **The OAuth panel, approval card times and webhook errors show what is true.** The panel is read again after the connector is saved, an approval keeps its time after the turn ends (SQLite), and the workflow webhook dialog shows why an address was refused.
 - **A plan's steps use the models of the agent that runs them.** An agent with its own fast or main model had its steps run on the platform's.
-- **Stop ends the running step of a workflow** within a second instead of after the step, and a run shows its steps as they happen behind a proxy that compresses responses.
+- **Stop ends the running step of a workflow** within a second instead of after the step (a synchronous call whose client disconnects still lets it finish), and a run shows its steps as they happen behind a proxy that compresses responses.
 - **A chat turn stopped with Stop says so** instead of "Interrupted".
 - **An MCP call that runs past its server's time limit is shown as timed out and is not repeated,** and a call the user stopped no longer counts against the server in the MCP Hub.
 - **Leaving an agent or connector with unsaved changes through the sidebar asks first.** Before, only the back arrow and closing the tab did.
@@ -256,7 +259,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 - **The model list is right when an organization limits a model.** Limiting one model hid the others from members outside its departments, and with several limited models each department saw the other's; using a model was always checked correctly.
 - **Several first documents uploaded together to a new knowledge base are all stored,** with several workers too. One of them could fail with "Table 'chunks' already exists".
 - **Text taken from PowerPoint files has line breaks.** It contained the characters `\n` instead. Files already in a knowledge base keep the old text until they are uploaded again.
-- **Two sign-ups with one address at the same moment create one account.** The second is told the address is already registered.
+- **Two sign-ups with one address at the same moment create one account,** also when one of them is a provider sign-in or an administrator creating the user. The second is told the address is already registered.
 - **The notice shown after an address is first verified lists the subscriptions lost with an organization**, and no longer suggests linking the organization's sign-in again in Settings, which is not possible.
 - **A sign-in link that was not started in this browser tab says so** instead of showing a general sign-in error.
 - **The dashboard shows which connectors are on.** Every connector was labelled inactive.

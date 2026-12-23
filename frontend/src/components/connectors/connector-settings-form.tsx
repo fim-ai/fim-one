@@ -97,7 +97,7 @@ export function ConnectorSettingsForm({
       setDefaultApiKey("")
       setDefaultUsername("")
       setDefaultPassword("")
-      setAllowFallback(true)
+      setAllowFallback(false)
       setOauthForm({ ...EMPTY_OAUTH_FORM })
     }
   }, [connector])
@@ -116,14 +116,14 @@ export function ConnectorSettingsForm({
       icon !== (connector.icon || null) ||
       description !== (connector.description || "") ||
       baseUrl !== connector.base_url ||
-      authType !== connector.auth_type ||
+      authType !== (connector.auth_type || "none") ||
       tokenPrefix !== (typeof cfg.token_prefix === "string" ? cfg.token_prefix : "Bearer") ||
       headerName !== (typeof cfg.header_name === "string" ? cfg.header_name : "X-API-Key") ||
       defaultToken !== (typeof cfg.default_token === "string" ? cfg.default_token : "") ||
       defaultApiKey !== (typeof cfg.default_api_key === "string" ? cfg.default_api_key : "") ||
       defaultUsername !== (typeof cfg.default_username === "string" ? cfg.default_username : "") ||
       defaultPassword !== (typeof cfg.default_password === "string" ? cfg.default_password : "") ||
-      allowFallback !== (connector.allow_fallback ?? true) ||
+      allowFallback !== (connector.allow_fallback ?? false) ||
       JSON.stringify(oauthForm) !== JSON.stringify(oauthFormFrom(connector.oauth_config))
     onDirtyChange(dirty)
   }, [connector, name, icon, description, baseUrl, authType, tokenPrefix, headerName, defaultToken, defaultApiKey, defaultUsername, defaultPassword, allowFallback, oauthForm, onDirtyChange])

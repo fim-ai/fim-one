@@ -24,6 +24,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 import fim_one.db.models  # noqa: F401
 from fim_one.db.base import Base
+from fim_one.core.assembly.confirmed_call import credential_source
+from fim_one.core.security.encryption import decrypt_credential
 from fim_one.db.models.connector import Connector
 from fim_one.db.models.connector_credential import ConnectorCredential
 from fim_one.db.models.organization import OrgMembership
@@ -123,6 +125,44 @@ class TestSubscriberCredentials:
             )
         ).scalar_one()
         assert row.connector_id == connector_id
+
+    @pytest.mark.asyncio
+    async def test_a_credential_saved_for_another_type_is_asked_for_again(
+        self, db: AsyncSession
+    ) -> None:
+        connector_id = await _shared_connector(db)
+        me = _user(SUBSCRIBER)
+        await api.upsert_my_credentials(
+            connector_id, CredentialUpsertRequest(token="sub-token"), current_user=me, db=db
+        )
+        assert await credential_source(db, connector_id, SUBSCRIBER) == "own"
+        connector = await db.get(Connector, connector_id)
+        assert connector is not None
+        connector.auth_type = "api_key"
+        await db.commit()
+
+        status = await api.get_my_credentials(connector_id, current_user=me, db=db)
+        assert status.data["has_credentials"] is False
+        assert await credential_source(db, connector_id, SUBSCRIBER) == "owner"
+
+    @pytest.mark.asyncio
+    async def test_a_new_password_alone_keeps_the_user_name(self, db: AsyncSession) -> None:
+        connector_id = await _shared_connector(db)
+        connector = await db.get(Connector, connector_id)
+        assert connector is not None
+        connector.auth_type = "basic"
+        await db.commit()
+        for body in (
+            CredentialUpsertRequest(username="bob", password="old"),
+            CredentialUpsertRequest(password="new"),
+        ):
+            await api.upsert_my_credentials(
+                connector_id, body, current_user=_user(SUBSCRIBER), db=db
+            )
+
+        blob = await db.scalar(select(ConnectorCredential.credentials_blob))
+        assert blob is not None
+        assert decrypt_credential(blob) == {"default_username": "bob", "default_password": "new"}
 
     @pytest.mark.asyncio
     async def test_non_subscriber_still_404s(self, db: AsyncSession) -> None:

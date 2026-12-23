@@ -131,6 +131,25 @@ class TestApiConnector:
         assert got.source is CredentialSource.NONE
         assert got.connector == {}
 
+    async def test_a_credential_saved_for_another_auth_type_counts_as_none(
+        self, session: AsyncSession
+    ) -> None:
+        """The owner changed the type after it was saved."""
+        await _store(session, None, {"default_api_key": "owner"})
+        await _store(session, OTHER, {"default_token": "mine"})
+
+        refusal = await _refusal(
+            session, OTHER, _connector(allow_fallback=False, auth_type="api_key")
+        )
+        assert refusal.error_code == "credential_required"
+
+        got = await resolve_credential(
+            session,
+            provisional_principal(OTHER),
+            _connector(allow_fallback=True, auth_type="api_key"),
+        )
+        assert got.source is CredentialSource.OWNER_FALLBACK
+
     async def test_a_blank_row_of_ones_own_does_not_borrow_the_owners(
         self, session: AsyncSession
     ) -> None:

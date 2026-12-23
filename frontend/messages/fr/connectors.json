@@ -178,7 +178,6 @@
   "myCredentialsHelpWithFallback": "Définissez vos propres identifiants pour ce connecteur. S'ils ne sont pas définis, les identifiants par défaut du propriétaire seront utilisés.",
   "myCredentialsHelpRequired": "Ce connecteur vous oblige à fournir vos propres identifiants pour l'utiliser.",
   "myCredentialsSaved": "Identifiants enregistrés avec succès",
-  "myCredentialsSaveFailed": "Échec de l'enregistrement des identifiants",
   "myCredentialsDeleted": "Identifiants supprimés",
   "credentialsHelpOwner": "Stockés de manière sécurisée. Laissez vide pour conserver les identifiants existants.",
   "publishTitle": "Publier le connecteur",

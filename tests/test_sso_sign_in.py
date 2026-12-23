@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from collections.abc import AsyncIterator
@@ -18,6 +19,7 @@ from fim_one.db.models import User
 from fim_one.db.models.identity import ExternalIdentity, IdentityProvider
 from fim_one.db.models.organization import Organization, OrgMembership
 from fim_one.web import sso
+from fim_one.web.services.address_lock import lock_address
 from tests.audit.harness import World, world  # noqa: F401
 from tests.sso_fakes import FakeCAS, FakeOIDC, from_sign_in_page, serving, signing_key
 from tests.totp import current_code
@@ -714,6 +716,21 @@ class TestCasSignIn:
 
         assert _refused(await stage.cas_sign_in()) == "sso_email_taken"
         assert len(await stage.users()) == 2
+
+    async def test_an_address_being_registered_at_the_same_moment_is_taken(
+        self, stage: Stage
+    ) -> None:
+        stage.cas.attributes["mail"] = "Ada@example.test"
+        async with stage.world.factory() as registering:
+            await lock_address(registering, "ada@example.test")
+            registering.add(User(username="ada-r", email="ada@example.test"))
+            await registering.flush()
+            signing_in = asyncio.create_task(stage.cas_sign_in())
+            await asyncio.sleep(0.5)
+            await registering.commit()
+
+        assert _refused(await signing_in) == "sso_email_taken"
+        assert await stage.links() == []
 
     async def test_an_organizations_provider_signs_in_the_account_it_created(
         self, stage: Stage

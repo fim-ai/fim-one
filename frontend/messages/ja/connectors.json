@@ -178,7 +178,6 @@
   "myCredentialsHelpWithFallback": "このコネクタの独自の認証情報を設定してください。設定されていない場合は、所有者のデフォルト認証情報が使用されます。",
   "myCredentialsHelpRequired": "このコネクタを使用するには、独自の認証情報を提供する必要があります。",
   "myCredentialsSaved": "認証情報が正常に保存されました",
-  "myCredentialsSaveFailed": "認証情報の保存に失敗しました",
   "myCredentialsDeleted": "認証情報が削除されました",
   "credentialsHelpOwner": "安全に保存されています。既存の認証情報を保持するには空白のままにしてください。",
   "publishTitle": "コネクタを公開",

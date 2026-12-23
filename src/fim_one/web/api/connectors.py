@@ -25,6 +25,7 @@ from fim_one.core.tool.connector.openapi_parser import (
 )
 from fim_one.core.tool.connector.semantic_tags import get_all_semantic_tags
 from fim_one.web.exceptions import AppError
+from fim_one.core.assembly.credentials import saved_connector_credential
 from fim_one.core.audit import actions
 from fim_one.core.audit.resources import (
     ACTION_AUDITED_FIELDS,
@@ -831,7 +832,8 @@ async def get_my_credentials(
     row = result.scalar_one_or_none()
     return ApiResponse(
         data=MyCredentialStatus(
-            has_credentials=row is not None,
+            has_credentials=row is not None
+            and saved_connector_credential(connector.auth_type, row.credentials_blob) is not None,
             auth_type=connector.auth_type,
             allow_fallback=getattr(connector, "allow_fallback", True),
         ).model_dump()
@@ -865,8 +867,6 @@ async def upsert_my_credentials(
 
     from fim_one.core.security.encryption import encrypt_credential
 
-    encrypted = encrypt_credential(cred_blob)
-
     existing = await db.execute(
         select(ConnectorCredential).where(
             ConnectorCredential.connector_id == connector_id,
@@ -875,6 +875,13 @@ async def upsert_my_credentials(
     )
     row = existing.scalar_one_or_none()
     replaced = row is not None
+    if row and connector.auth_type == "basic":
+        # The half left empty keeps what was saved; the form cannot show it.
+        saved = saved_connector_credential("basic", row.credentials_blob) or {}
+        for name in ("default_username", "default_password"):
+            if name not in cred_blob and saved.get(name):
+                cred_blob[name] = saved[name]
+    encrypted = encrypt_credential(cred_blob)
     if row:
         row.credentials_blob = encrypted
     else:

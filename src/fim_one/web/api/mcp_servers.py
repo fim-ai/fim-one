@@ -1225,7 +1225,10 @@ async def upsert_my_mcp_credentials(
     server = await _get_accessible_server(server_id, current_user.id, db)
 
     env_data: dict[str, str] = body.env or {}
-    headers_data: dict[str, str] = body.headers or {}
+    # A blank header is one the person left empty; it would be sent as such.
+    headers_data = {name: value for name, value in (body.headers or {}).items() if value.strip()}
+    if body.headers and not headers_data:
+        headers_data = body.headers  # refused below, not read as "nothing given"
 
     # The environment of a stdio server decides what its command loads
     # (PATH, NODE_OPTIONS, PYTHONPATH, LD_PRELOAD, ...). Somebody who is

@@ -43,6 +43,7 @@ from fim_one.web.schemas.billing import (
 )
 from fim_one.web.schemas.common import ApiResponse, PaginatedResponse
 from fim_one.web.schemas.model_config import ModelConfigResponse
+from fim_one.web.services.address_lock import lock_address
 from fim_one.web.services.call_log_stats import any_database, is_mcp, kind_of, not_http
 from fim_one.web.services.quota_window import calendar_month_window
 from fim_one.web.services.user_deletion import is_reserved_username, purge_user_data
@@ -700,14 +701,17 @@ async def create_user(
         result = await db.execute(select(User).where(User.username == body.username))
         if result.scalar_one_or_none() is not None:
             raise AppError("username_taken", status_code=409)
+    # Hashed before the lock below, which the other requests wait for.
+    password_hash = await hash_password_async(body.password)
     # Check email uniqueness
+    await lock_address(db, body.email)
     result = await db.execute(select(User).where(User.email == body.email).limit(1))
     if result.scalars().first() is not None:
         raise AppError("email_already_registered", status_code=409)
 
     user = User(
         username=body.username,
-        password_hash=await hash_password_async(body.password),
+        password_hash=password_hash,
         email=body.email,
         display_name=body.display_name,
         # An admin typing the address in is this system asserting it, the

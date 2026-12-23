@@ -178,7 +178,6 @@
   "myCredentialsHelpWithFallback": "Legen Sie Ihre eigenen Anmeldedaten für diese Verbindung fest. Falls nicht gesetzt, werden die Standardanmeldedaten des Inhabers verwendet.",
   "myCredentialsHelpRequired": "Diese Verbindung erfordert, dass Sie Ihre eigenen Anmeldedaten bereitstellen.",
   "myCredentialsSaved": "Anmeldedaten erfolgreich gespeichert",
-  "myCredentialsSaveFailed": "Fehler beim Speichern der Anmeldedaten",
   "myCredentialsDeleted": "Anmeldedaten gelöscht",
   "credentialsHelpOwner": "Sicher gespeichert. Lassen Sie das Feld leer, um vorhandene Anmeldedaten beizubehalten.",
   "publishTitle": "Verbindung veröffentlichen",

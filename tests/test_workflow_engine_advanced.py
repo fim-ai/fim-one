@@ -442,6 +442,34 @@ class TestEngineRetry:
         assert events[-1][1]["status"] == "cancelled"
 
     @pytest.mark.asyncio
+    async def test_a_cancel_can_let_the_running_step_finish(self):
+        """A caller that went away: the step ends by itself, no other starts."""
+        cancel_event = asyncio.Event()
+        finished = asyncio.Event()
+
+        async def slow(node, store, ctx):
+            asyncio.get_running_loop().call_later(0.05, cancel_event.set)
+            await asyncio.sleep(1.2)
+            finished.set()
+            return NodeResult(node_id=node.id, status=NodeStatus.COMPLETED, output="ok")
+
+        from fim_one.core.workflow.nodes import get_executor as real_get
+
+        engine = WorkflowEngine(max_concurrency=1, cancel_event=cancel_event)
+        engine.finish_step_on_cancel = True
+        with patch("fim_one.core.workflow.engine.get_executor") as mock_get:
+            executor = AsyncMock()
+            executor.execute = slow
+            mock_get.side_effect = lambda t: executor if t == NodeType.LLM else real_get(t)
+            events = await _collect_events(
+                engine, parse_blueprint(self._make_flaky_blueprint(retry_count=0))
+            )
+
+        assert finished.is_set()
+        assert events[-1][1]["status"] == "cancelled"
+        assert "end_1" not in [d.get("node_id") for name, d in events if name == "node_started"]
+
+    @pytest.mark.asyncio
     async def test_retry_respects_cancellation(self):
         """Retry loop should stop if the cancel event is set."""
         call_count = 0

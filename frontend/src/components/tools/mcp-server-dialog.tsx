@@ -169,7 +169,7 @@ export function MCPServerDialog({
         )
         setHeaderPairs([])
         setIsActive(true)
-        setAllowFallback(true)
+        setAllowFallback(false)
         setUseOAuth(false)
         setOauthForm({ ...EMPTY_OAUTH_FORM })
         setToolTimeout("")
