@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react"
 import { useSearchParams } from "next/navigation"
 import { Suspense } from "react"
 import { ACCESS_TOKEN_KEY, OAUTH_2FA_TOKEN_KEY, REFRESH_TOKEN_KEY, USER_KEY } from "@/lib/constants"
+import { giveLoginLanguage } from "@/lib/login-language"
 import { safeRedirectPath } from "@/lib/safe-redirect"
 import { takeSignInMarker } from "@/lib/sign-in-marker"
 import { Loader2 } from "lucide-react"
@@ -77,7 +78,9 @@ function CallbackHandler() {
         sessionStorage.removeItem("fim_oauth_redirect")
         const target = safeRedirectPath(redirect)
         // Full page reload to re-initialize AuthProvider
-        window.location.href = target
+        void giveLoginLanguage(user).finally(() => {
+          window.location.href = target
+        })
       } catch {
         window.location.href = "/login?error=oauth_failed"
       }

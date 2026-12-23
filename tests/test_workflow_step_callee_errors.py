@@ -42,6 +42,7 @@ from fim_one.core.workflow.types import (
 )
 from fim_one.core.workflow.variable_store import VariableStore
 from fim_one.db.base import Base
+from fim_one.rag.base import Document
 from tests.assembly import matrix as m
 
 pytestmark = pytest.mark.timeout(60)
@@ -315,7 +316,7 @@ class _Manager:
     async def retrieve(self, _query: str, **_: Any) -> list[Any]:
         if self.exc is not None:
             raise self.exc
-        return [SimpleNamespace(content="a chunk", score=0.9)]
+        return [Document(content="a chunk", score=0.9)]
 
 
 async def _run_kb(scene: m.Scene, manager: _Manager) -> tuple[NodeResult, VariableStore]:

@@ -16,6 +16,8 @@ from collections.abc import AsyncIterator, Iterable
 from datetime import datetime, timezone
 from typing import Any, Literal
 
+from fim_one.core.tool.time_limit import time_limited
+
 from .masking import masked
 from .nodes import EXECUTOR_REGISTRY, get_executor
 from .parser import topological_sort
@@ -443,10 +445,11 @@ class WorkflowEngine:
             """
             timeout_sec = node.timeout_ms / 1000
             try:
-                return await asyncio.wait_for(
-                    executor.execute(node, store, ctx),
-                    timeout=timeout_sec,
-                )
+                with time_limited(timeout_sec):
+                    return await asyncio.wait_for(
+                        executor.execute(node, store, ctx),
+                        timeout=timeout_sec,
+                    )
             except asyncio.TimeoutError:
                 return NodeResult(
                     node_id=node.id,

@@ -49,6 +49,7 @@ from fim_one.rag.retrieval_log import (
     TOP_ZERO_HIT_QUERIES,
     ZERO_HIT_MIN_SCORE,
     is_zero_hit,
+    merge_by_score,
     record_retrieval,
     relevance,
     retrieval_stats,
@@ -274,6 +275,23 @@ class TestZeroHitRule:
 # ---------------------------------------------------------------------------
 # Recording
 # ---------------------------------------------------------------------------
+
+
+class TestResultsOfSeveralKnowledgeBases:
+    def test_different_modes_are_compared_by_relevance(self) -> None:
+        hybrid = Document(content="best", score=0.03, vector_score=0.9, rank_fused=True)
+        dense = [Document(content=f"d{i}", score=0.5 - i / 10) for i in range(3)]
+        found = [(doc.content, doc) for doc in [*dense, hybrid]]
+        assert merge_by_score(found, 2) == ["best", "d0"]
+
+    def test_hybrid_results_alone_keep_their_fused_order(self) -> None:
+        first = Document(content="a", score=0.033, vector_score=0.4, rank_fused=True)
+        second = Document(content="b", score=0.031, vector_score=0.9, rank_fused=True)
+        assert merge_by_score([("b", second), ("a", first)], 5) == ["a", "b"]
+
+    def test_a_result_without_a_score_comes_last(self) -> None:
+        found = [("none", Document(content="n")), ("low", Document(content="l", score=0.1))]
+        assert merge_by_score(found, 5) == ["low", "none"]
 
 
 class TestRecording:

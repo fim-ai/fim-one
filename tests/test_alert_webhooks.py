@@ -19,6 +19,7 @@ import httpx
 import pytest
 from sqlalchemy import select, text
 
+from fim_one.core.mcp.adapter import CANCELLED_MESSAGE
 from fim_one.db.models import AlertWebhook, ApiKey, AuditLog, User
 from fim_one.web import alerts
 from tests.audit.harness import World, backends, world  # noqa: F401
@@ -737,6 +738,19 @@ class TestSignals:
         for _ in range(alerts.CONSECUTIVE_CALL_FAILURES):
             await record(**call, success=False)
         assert [(a["subject_type"], a["subject_id"]) for a in raised] == [("mcp_server", "m1")]
+
+    async def test_calls_their_caller_stopped_are_left_out_of_a_streak(
+        self, world: World, raised: list[dict[str, Any]]  # noqa: F811
+    ) -> None:
+        alerts._subscriptions.loaded_at = time.monotonic()
+        alerts._subscriptions.categories = frozenset({alerts.CALL_FAILURES})
+        record = self._recorder("mcp")
+        call = {**self.CALL, "connector_id": None, "mcp_server_id": "m1"}
+        stopped = {**call, "error_message": CANCELLED_MESSAGE, "alert_on_failure": False}
+        for _ in range(alerts.CONSECUTIVE_CALL_FAILURES):
+            await record(**stopped, success=False)
+        await record(**call, success=False)
+        assert raised == []
 
     async def test_a_sign_in_lock_raises_login_locked(
         self, world: World, raised: list[dict[str, Any]]  # noqa: F811

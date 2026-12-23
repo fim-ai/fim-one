@@ -29,13 +29,15 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from typing import Any
+from typing import Any, TypeVar
 
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.core.audit.retention import KB_SEARCH_RETENTION_DAYS
 from fim_one.rag.base import Document
+
+T = TypeVar("T")
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +85,22 @@ def relevance(doc: Document) -> float | None:
         return doc.score
     known = [s for s in (doc.vector_score, doc.fts_score) if s is not None]
     return max(known) if known else None
+
+
+def merge_by_score(found: Sequence[tuple[T, Document]], top_k: int) -> list[T]:
+    """The best *top_k* of what several knowledge bases returned.
+
+    Knowledge bases searched in different modes score on different scales:
+    a rank-fusion value is always below a dense or full-text score. When
+    both kinds are present the results are compared by :func:`relevance`.
+    """
+    fused = {doc.rank_fused for _, doc in found}
+
+    def key(pair: tuple[T, Document]) -> float:
+        doc = pair[1]
+        return (relevance(doc) if len(fused) > 1 else doc.score) or 0.0
+
+    return [item for item, _ in sorted(found, key=key, reverse=True)[:top_k]]
 
 
 def _top_score(documents: Sequence[Document]) -> float | None:

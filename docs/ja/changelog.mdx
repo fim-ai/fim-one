@@ -242,149 +242,149 @@ description: "FIM One のすべての主な変更。"
 
 ### 修正
 
-- **コネクタを保存しても認証タイプが失われなくなりました。** 一覧から開いた場合や作成直後に開いた場合、フォームでタイプが空欄になることがあり、そのまま次に保存するとタイプが削除され、認証情報なしで呼び出しが送信されていました。この問題が発生したコネクタでは、タイプをもう一度選択する必要があります。
-- **コネクタを購読しているユーザーが、自分の認証情報を指定できるようになりました。** コネクタカードのメニューにある「My Credentials」から、token、API key、passwordを入力するか、OAuth認証を開始できます。以前は、これらが設定されているページを開けるのは所有者だけでした。
-- **認証情報を拒否するMCPサーバーをテストしたとき、その理由が表示されるようになりました。** 以前は「Server returned an error response」と表示されていました。
-- **OAuthパネル、承認カードの時刻、webhookエラーが正しい内容を表示するようになりました。** コネクタの保存後にパネルを再読み込みし、承認の時刻はターン終了後も保持されます（SQLite）。また、ワークフローのwebhookダイアログに、アドレスが拒否された理由が表示されます。
-- **プランのステップで、そのプランを実行するagentのモデルが使われるようになりました。** 独自のfast modelまたはmain modelを持つagentでも、以前はプラットフォームのモデルでステップが実行されていました。
-- **Stopでワークフローの実行中ステップが1秒以内に終了するようになりました。** ステップ終了後まで待つ必要はありません。また、レスポンスを圧縮するproxy経由の実行でも、実行中のステップが表示されます。
-- **Stopで停止したchat turnが、その状態を表示するようになりました。** 以前は「Interrupted」と表示されていました。
-- **サーバーの時間制限を超えたMCP呼び出しがタイムアウトとして表示され、再実行されなくなりました。** ユーザーが停止した呼び出しも、MCP Hubでサーバーの失敗としてカウントされなくなりました。
-- **サイドバーから未保存の変更があるagentまたはconnectorを離れると、確認されるようになりました。** 以前は戻る矢印とタブを閉じる操作だけが対象でした。
-- **サインインページで選択した言語が、サインイン後も保持されるようになりました。** アカウントに言語設定がない場合が対象です。
-- **Agentsとworkflowsが、設定されたモードでknowledge baseを検索するようになりました。** vectorまたはfull-text searchに設定されたknowledge baseが、独自のテストページ以外では常にhybrid modeで検索されていました。
-- **organizationがモデルを制限した場合のモデル一覧が正しくなりました。** 1つのモデルを制限すると、対象部門外のメンバーから他のモデルまで非表示になり、複数の制限モデルがあると部門ごとに別のモデルが隠れていました。モデルの使用可否自体は正しくチェックされていました。
-- **新しいknowledge baseに複数の最初のドキュメントを同時にアップロードした場合、すべて保存されるようになりました。** 以前は1つが「Table 'chunks' already exists」で失敗することがありました。
-- **PowerPointファイルから取得したテキストで改行が正しく処理されるようになりました。** 以前は文字列 `\n` がそのまま含まれていました。knowledge baseに既にあるファイルの古いテキストは、再アップロードするまで変更されません。
-- **同じアドレスで同時に行われた2件のサインアップが、1つのアカウントを作成するようになりました。** 2件目には、そのアドレスが既に登録済みであることが通知されます。
-- **アドレスを初めて認証した後の通知に、organizationによって失われた購読が表示されるようになりました。** また、Settingsでorganizationのサインインを再リンクするよう促さなくなりました。これは実行できない操作でした。
-- **このブラウザータブで開始されていないサインインリンクが、そのことを表示するようになりました。** 以前は一般的なサインインエラーが表示されていました。
-- **dashboardに、どのconnectorが有効か表示されるようになりました。** 以前はすべてのconnectorがinactiveと表示されていました。
-- **SQLiteで、All Chatsが会話の正しい経過時間を表示するようになりました。** 時刻がローカル時刻として読み取られ、新しい会話が数時間前のものとして表示されることがありました。
+- **コネクタを保存しても、認証タイプが失われなくなりました。** 一覧から開いた場合や作成直後の場合、フォームにタイプが表示されず、次回の保存で削除されることがありました。そのため、認証情報なしで呼び出しが送信されていました。この問題が発生したコネクタでは、タイプをもう一度選択する必要があります。
+- **コネクタを購読しているユーザーが、自分の認証情報を登録できるようになりました。** コネクタカードのメニューにある「My Credentials」から、トークン、APIキー、パスワードを登録したり、OAuth認証を開始したりできます。以前は、これらの情報があるページを開けるのは所有者だけでした。
+- **認証情報を拒否するMCPサーバーのテストで、その理由が表示されるようになりました。** 以前は「Server returned an error response」と表示されていました。
+- **OAuthパネル、承認カードの時刻、Webhookエラーが正しい状態を表示するようになりました。** コネクタの保存後にパネルを再読み込みし、承認の時刻はターン終了後も保持されます（SQLite）。また、ワークフローのWebhookダイアログに、アドレスが拒否された理由が表示されます。
+- **プランのステップで、そのプランを実行するエージェントのモデルが使われるようになりました。** 独自の高速モデルまたはメインモデルを持つエージェントでも、以前はプラットフォームのモデルでステップが実行されていました。
+- **Stopでワークフローの実行中のステップが1秒以内に終了するようになりました。** 以前はステップの完了後に終了していました。また、レスポンスを圧縮するプロキシ経由の実行でも、実行中のステップが表示されます。
+- **Stopで停止したチャットターンに、そのことが表示されるようになりました。** 以前は「Interrupted」と表示されていました。
+- **サーバーの制限時間を超えたMCP呼び出しはタイムアウトとして表示され、再実行されなくなりました。** ユーザーが停止した呼び出しも、MCP Hubでサーバーの失敗として数えられなくなりました。
+- **サイドバーから未保存の変更があるエージェントまたはコネクタを離れると、確認されるようになりました。** 以前は戻る矢印とタブを閉じる操作だけが対象でした。
+- **サインインページで選択した言語が、サインイン後も保持されるようになりました。** 言語設定がないアカウントが対象です。
+- **エージェントとワークフローが、ナレッジベースに設定された検索モードを使うようになりました。** ベクトル検索または全文検索に設定したナレッジベースが、専用のテストページ以外では常にハイブリッド検索されていました。異なるモードのナレッジベースの結果も、同じ尺度で比較されます。
+- **組織がモデルを制限している場合も、モデル一覧が正しく表示されるようになりました。** 1つのモデルを制限すると、対象部署外のメンバーから他のモデルまで非表示になり、複数の制限モデルがあると各部署に別部署のモデルが表示されていました。モデル使用時のチェックは常に正しく行われていました。
+- **新しいナレッジベースに最初の複数ドキュメントを同時にアップロードした場合、すべて保存されるようになりました。** 複数のワーカーを使う場合も同様です。以前は、いずれかが「Table 'chunks' already exists」で失敗することがありました。
+- **PowerPointファイルから取得したテキストに改行が入るようになりました。** 以前は文字列 `\n` がそのまま含まれていました。すでにナレッジベースにあるファイルのテキストは、再アップロードするまで以前のままです。
+- **同じアドレスで同時に2回サインアップしても、アカウントが1つだけ作成されるようになりました。** 2回目には、アドレスがすでに登録されていることが通知されます。
+- **アドレスを初めて確認した後の通知に、組織によって失われたサブスクリプションが一覧表示されるようになりました。** また、Settingsで組織のサインインを再リンクするよう提案されなくなりました。これは実行できない操作でした。
+- **このブラウザタブで開始されていないサインインリンクが、そのことを表示するようになりました。** 以前は一般的なサインインエラーが表示されていました。
+- **ダッシュボードに、どのコネクタが有効かが表示されるようになりました。** 以前はすべてのコネクタに非アクティブのラベルが付いていました。
+- **SQLite上のAll Chatsで、会話の経過時間が正しく表示されるようになりました。** 時刻がローカル時刻として読み取られ、新しい会話が数時間前のものとして表示されることがありました。
 - **MCPサーバーの空の個人認証情報が拒否されるようになりました。** 以前はツールが提示され、空のヘッダーで呼び出されていました。
-- **`deploy.sh`でデプロイしても、イメージのビルド中にサイトが利用可能なままになりました。** 以前はビルド前に古いコンテナが削除され、ビルド中ずっとサイトが停止していました。現在は先にイメージをビルドし、その間に開始された2回目のデプロイは1回目の完了を待ちます。
-- **拒否されたtool callが、正常なMCPサーバーをfailureとして記録しなくなりました。** サーバー自身が返したエラー（引数の誤りなど）はfailed callとしてカウントされますが、Hubではサーバーがhealthyと表示されます。
-- **ストリーミングされた回答でスペースが保持されるようになりました。** モデルの処理完了後に分割して送信された回答（token quotaを使い切った通知など）で、分割部分の間のスペースが失われていました。
-- **sensitive-wordチェックで最初のメッセージがブロックされた場合、composerに正しく戻るようになりました。** 以前は新しいchatの空の下書きに置き換えられていました。
-- **Settingsで、identity providerだけがアカウントにサインインできる場合に、GitHub、Googleなどのアカウント接続を提案しなくなりました。** サーバー側ではリンクが拒否されていました。
-- **Settings → Subscriptionsで、購読によって利用できなくなったものが表示され、削除できるようになりました。** resourceが非公開、別のorganizationへ移動、削除された場合や、organizationを離れた場合、以前は名前が空の行と機能しないViewリンクが表示されていました。現在は「No longer available」と表示され、Removeを選択できます。購読済みのskillsとworkflowsは名前付きで表示され、モジュールが無効な間は除外されます。`GET /api/me/subscriptions`はこのような行を`resource_name: null`で返し、`total`は返された行数を数えます。
-- **MCPサーバーを編集しても、無効にしたツールが再び有効にならなくなりました。** call timeout、名前、アドレスなど、他の設定を保存すると、Manage Toolsで無効にしたツールがクリアされ、どこでも再び提示されていました。現在は、リクエストでツールが指定された場合にのみ変更されます。
-- **すべての項目が失敗したBatchステップが、何が起きたかを表示するようになりました。** エラーは「All N items failed. First error (item 0): …」と表示されます。また、各項目について実行され、確認を必要とするactionでは、ワークフロー自体を実行するよう促す代わりに、BatchまたはLoopステップ内のステップはユーザーを待機できないことが表示されます。
-- **無効にされたMCPツールを使うworkflow MCP stepが、そのことを表示するようになりました。** 「Tool '…' of MCP server '…' is switched off by the server's owner」と表示され、ツールが見つからないとは報告されなくなりました。
-- **接続できないMCPサーバーがMCP Hubでfailingと表示されるようになりました。** chat、agent、workflow stepがサーバーを開く際の接続失敗が、そのサーバーのfailed callとして記録されます。エラーの種類も記録され、接続が再び成功するまで、サーバーごとに最大1分に1回です。以前はcall recordが作成されず、状態が「unknown」のままでした。これらの記録は「Repeated call failures」alertを送信またはカウントしません。「MCP server unreachable」alertが停止を扱うためです。また、ユーザー自身の認証情報に対する401または403はサーバーの記録に含まれません。
-- **呼び出し先が失敗した場合に、workflow stepも失敗するようになりました。** ツールがエラーを返すMCP step、4xxまたは5xx応答、接続失敗、タイムアウト、connectorのcircuit breakerが開いている場合のconnector step、検索でエラーが発生したknowledge-retrieval stepは、最大500文字のエラー本文をstepに表示して失敗します。これによりstepのエラー戦略が適用されます。以前はエラー本文または検索結果なしを出力としてstepが完了していました。stepのretryは、役立つ可能性がある場合（5xx、タイムアウト、network error、circuit breakerが開いている場合、到達できないMCPサーバー）のみ再実行し、4xx、拒否されたアドレス、大きすぎて読めない応答、MCPツールのエラー結果の後は再実行しません。また、ユーザーが承認したactionは再実行しません。
-- **MCPサーバーのtool call timeoutをchat tool limitより長く設定できるようになりました。** サーバーがより長い時間を許可していても、以前は180秒（`REACT_TOOL_TIMEOUT`）で切断されていました。`mcp` tool経由も対象です。独自のtimeoutがないサーバーには180秒の制限が適用されます。
-- **sensitive-wordチェックでブロックされた最初のメッセージが、メッセージ名の空の会話を残さなくなりました。** メッセージ用に開かれた会話は削除され、テキストはcomposerに戻ります。
-- **adminページの未知の`tab`値でoverviewが表示されるようになりました。** `/admin?tab=identity-providers`のような誤記または古いリンクで、空のパネルが表示されていました。
-- **通常のhttpアドレスで保存されたOIDCまたはCAS providerが、https必須であることを表示するようになりました。** 以前は一般的な「address not allowed」メッセージでした。通常のhttpはlocalhostでのみ許可されます。
-- **見えなくなったconnectorまたはMCPサーバーの個人認証情報を削除できるようになりました。** Settings → Credentialsでは、unknown connectorまたはMCP serverとして表示され、削除方法がありませんでした。サーバー独自のcredential routeも404を返していました。OAuth tokenも一覧に表示されます。各行に確認付きのDelete actionがあり、`DELETE /api/me/credentials/{connector|mcp}/{id}`で保存済みcredentialとそのresourceのOAuth tokenを削除します。自分のものであることだけを確認し、resourceは開示しません。
-- **departmentに制限されたmanagerが、権限外のtoken名とembed key名を読めなくなりました。** organization tokenとembed keyの一覧には、対象エントリのprefix、status、数値は表示されますが、名前とdepartmentは表示されません。ownerとadministratorには従来どおりすべて表示されます。
-- **organization tokenの更新またはローテーションが、実際の使用量を返すようになりました。** `PATCH /api/org-tokens/{id}`の応答とローテーションの応答では、`tokens_this_month`が0になっていました。現在は一覧と同じ値を返します。
-- **organization tokenはdepartmentにのみ配置できるようになりました。** user groupやworkspaceをtokenのdepartmentとして指定すると、memberの場合と同様に`400 unit_not_a_department`で拒否され、フォームにもdepartmentだけが表示されます。groupまたはworkspaceに既に配置されたtokenは動作し続けます。次にdepartmentを編集するときは、departmentまたは未指定にする必要があります。
-- **chat turnが、残りのtoken quotaを使い切ると停止するようになりました。** tool loop、planのstep、Auto modeは、turn開始時に残っていた分を使い切った時点でmodel callの開始を停止します。以前は生成中の回答だけがチェックされていました。turnは残りのquotaと実行中のmodel callを合わせた分まで消費します。quota通知で終了し、生成内容を保持し、使用量を記録します。turnが委譲したagentは予算を共有し、evaluation runのcaseも同じように停止します。
-- **model providerが誤って報告したtoken数によって、使用量が失われたり減少したりしなくなりました。** 合計がpromptとcompletionの合計より小さい場合は、その合計まで引き上げます。負数、有限でない値、数値でない値は0として読み取り、ログに記録します。保存可能な最大値を超える値は最大保存値に切り詰めます。また、データベースが拒否したusage rowによって、同じ書き込みの他の行まで失敗しなくなりました。
-- **administratorのユーザー一覧とquota reset時刻がUTCの月に従うようになりました。** UTCより進んだサーバーでは、月初の数時間、一覧にその月のtokenが0と表示され、reset時刻が翌々月を示していました。現在はusage ledgerと同じUTCの月を使います。
-- **アドレス初回認証後の通知が、再び有効になっているものを正しく追跡するようになりました。** 通知または各自のページから再有効化した項目は、再読み込み後も有効として表示され、再度提案されなくなりました。
-- **MCPサーバーの個人キーを保存するとき、空の行で停止しなくなりました。** ownerが使うすべてのheaderまたはvariableがフォームに表示され、値のない行はスキップされます。フォーム全体に値がない場合のみ拒否されます。
-- **workflow run内で作成されたaudit recordに、runが表示されるようになりました。** administratorのaudit一覧で、recordが属するrun、conversation、agentが`extra`に返され、recordの詳細にはrun IDが表示されます。
-- **migrationsで構築されたSQLite databaseで、メールコードによるサインインが失敗しなくなりました。** `users.password_hash`にNOT NULLが残っていたため、パスワードをクリアする操作（アドレスの初回認証やパスワードなしのアカウント）がserver errorになっていました。migrationにより、SQLiteでもPostgreSQLと同じくcolumnがnullableになります。
-- **実行中のturnを追跡したりworkflow runを待機したりしても、database connectionを保持しなくなりました。** `POST /api/chat/resume`、workflowのrun stream、batch run、single-step test、trigger endpointは、streamまたは待機する前にconnectionを返します。以前はopen followerが増えるとconnection poolを使い切り、他のリクエストが待機していました。
-- **実行中のturnに多数のclientが同時再接続しても、serverが停止しなくなりました。** `POST /api/chat/resume`はconversation確認に1つのdatabase connectionを使い、turn読み取りに2つ目を要求していました。poolが保持できる数だけ同時に到着すると、すべてがpoolの30秒timeout後に失敗し、他のリクエストも同じ時間待機していました。現在は一度に1つのconnectionだけを使います。
-- **同時リクエストの急増で、2つ目のdatabase sessionを読むrouteのconnection poolが停止しなくなりました。** requestの認証中にconnectionを保持したまま、複数のrouteが2つ目を要求していました。対象には、conversationのartifact一覧、リンク経由のartifact表示、turn実行中かどうかの確認、knowledge base検索のテスト、MCP endpointまたは公開API経由のworkflow呼び出し、taskのretry、workflow runのcancel、audit recordを残すexport、channelのtest message、agent unavailableによる拒否されたturnが含まれます。現在は認証がroute実行前にconnectionを返し、これらのrouteは一度に1つのconnectionを使います。artifactのダウンロードまたはpreview中も、ファイル送信中にconnectionを保持しません。
-- **checkoutの開始やbilling portalの表示中に、Stripeの応答が他のリクエストを妨げなくなりました。** Stripeへの呼び出しがdatabase connectionを保持したままserverのevent loopで実行されていたため、Stripeの応答が遅いと同じserver processの他のリクエストも停止していました。現在はworker threadで実行し、connectionを返します。
-- **同期agent callがcallerの切断時に停止し、上限が適用されるようになりました。** `POST /api/v1/agents/{id}/invoke`とagentのMCP `tools/call`は、clientが切断するとturnを停止します。以前はturnが最後まで実行され、timeoutしたclientがretryするたびに再実行されていました。また`PUBLISHED_INVOKE_MAX_SECONDS`（600）後にも停止します。ユーザーごとに`PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER`（10）件まで接続中のcallを同時実行でき、超過分は`429 too_many_concurrent_invokes`で拒否されます。
-- **同期workflow callがcallerの切断時にキャンセルされるようになりました。** `POST /api/v1/workflows/{id}/invoke`とworkflowのMCP `tools/call`は、clientが切断するとrunをキャンセルします。新しいstepは開始されないため、timeoutしたclientがretryしても後続stepは繰り返されません。実行中のstepは自身のtimeoutとrunの10分制限内で終了し、並列実行中のstepは最初のstepが終了した時点で停止します。stream、async run、trigger keyは従来どおりです。
-- **blocked wordによって拒否された公開またはMCP callが、conversationを残さなくなりました。** チェックがconversation作成前に実行されます。以前は拒否されたメッセージがconversationのタイトルとして残っていました。
-- **workspaceに保存できない長いtool resultでも、call全体が失敗しなくなりました。** 結果の先頭がモデルに提示され、残りを保存できなかったことが注記されます。workspaceに保存される結果は`WORKSPACE_OFFLOAD_MAX_CHARS`で切り詰められます。
-- **`.env`の`SANDBOX_PROXY_ALLOW_PULL`が有効になりました。** 同梱のcompose fileが値をsandbox proxyに渡すようになりました。以前はproxyが値を受け取らず、存在しないsandbox imageのpullが常に許可されていました。
-- **拒否されたchat attachmentに理由が表示されるようになりました。** `/api/files/upload`がファイルを拒否した場合（`document_archive_limit`、`file_too_large`、`unsupported_file_type`など）、attachmentにserverのメッセージが表示され、翻訳があれば翻訳されます。toastにはファイル名と理由が表示されます。4xxで拒否されたファイルは同じ理由で再度拒否されるためretry対象にならず、network failure、server error、401、408、429ではretry buttonが表示されます。`document_archive_limit`にはGerman、French、Japanese、Korean、Chineseのメッセージが追加されました。
-- **アドレス認証通知からdefault agentを復元するとき、agentがまだ利用可能か確認されるようになりました。** `POST /api/auth/me/security-notice/restore`に`default_agent`を指定した場合、agentが存在し、アカウントから見え、有効な場合のみ復元されます。それ以外は変更されず、回答の`skipped`に理由（`resource_not_found`または`resource_inactive`）が追加されます。agentは復元可能なままなので、再有効化後に復元できます。成功時の回答には`skipped: []`が含まれます。
-- **同じアドレスを共有する2つのアカウントの一方へのパスワードサインインが、もう一方でも失敗としてカウントされるようになりました。** 2つのアカウントが1つのアドレスを持つ場合、パスワード試行は候補アカウントごとに一致するまで比較されます。一致しなかった比較は、そのアカウントで誤ったパスワードとしてカウントされ、別のアカウントで一致した場合でもロックされる可能性があります。client addressの1時間あたりの試行回数も返却されません。以前は、どれかのアカウントでサインインに成功するとclient addressの試行回数が戻され、片方のアカウントを持つユーザーがもう片方のパスワードを推測して変更し、もう片方のアカウントにサインインできました。2番目に比較されるアカウントへのサインインでも、最初のアカウントの試行回数を1つ使用します。
-- **ユーザー独自のmodel endpointが一時的に利用できない場合、retryされるようになりました。** rate limit、server error、timeout、接続失敗がturnを即時終了させていましたが、他のモデルと同じretryおよびfallback処理を行います。
-- 検索で`%`と`_`がリテラル文字として扱われるようになりました。
-- 遅れて到着したStripeの`customer.subscription.updated` eventによって、既にキャンセル済みのsubscriptionが再有効化されなくなりました。そのeventに新しいplanが含まれている場合、planは引き続き更新されます。
-- ローカライズされたdocs pageに、Mintlify docs buildを壊すtranslator placeholder commentが含まれなくなりました。
-- httpx status errorとして発生したHTTP 429と5xx responseがretryされるようになりました。
-- モデルがリクエストを拒否した場合、OpenAI refusal textが削除されず保持されるようになりました。
-- 空のimage-generationおよびreranker environment variableが、default URLとmodelにfallbackするようになりました。
-- **container key-store databaseのチェックがSQLiteをread-onlyで開くようになりました。** schemaの存在確認にdatabase fileへの書き込み権限が不要になりました。
-- Cloudおよびdocumentation linkを現在のFIM One domainに更新しました。
-- **接続後に応答を停止するMCPサーバーがchatを停止させなくなりました。** handshakeとtool listingにはそれぞれ120秒（`MCP_CONNECT_TIMEOUT`）の制限があります。超過すると接続が閉じられ、サーバーは到達不能として扱われます。
-- **streaming Responses API answerの途中で発生したmodel errorが報告されるようになりました。** providerがstream途中で`error` event（rate limitやserver errorなど）を送ると、以前は回答もエラーもなくturnが静かに終了していました。現在はproviderのメッセージで失敗します。
-- **中国語、アクセント付き文字、emojiを含む大きなファイルの読み取りで「File is not valid UTF-8 text」が発生しなくなりました。** 50 KBの読み取り制限がmulti-byte characterの途中に来ると、以前はファイル全体が拒否されていました。現在は先頭50 KBを返し、途中で切れた文字だけを削除します。
-- **sandbox proxyの拒否理由がclientに届くようになりました。** Docker sandbox proxyがリクエストを読む前に接続を拒否した場合、clientがapplicationでない、tokenがないまたは誤っている、空きがない、リクエスト形式が不正などの理由でも、リクエストを未読のまま接続を閉じていたため、clientには401、403、503ではなくconnection resetが返ることがありました。現在は閉じる前にclientの送信完了を最大0.25秒待ちます。拒否された接続は先にスロットを返すため、applicationが必要とするスロットを待機中に保持しません。
-- **Plan & Billingに、アカウントが実際に持つtoken quotaが表示されるようになりました。** Current Plan cardにはplan標準のquotaが表示され、administratorがアカウントに別のlimitを設定していても、usage cardの「Unlimited」と異なる「5M」などが表示されていました。現在は適用されるquota（usage cardと同じ値）が表示され、planと異なる場合はそのことが注記されます。
-- **tool listを無限にページングするMCPサーバーが接続を停止させなくなりました。** `tools/list`は最大100ページまで読み取り、その時点で収集したtoolsを保持してwarningをログに記録します。
-- **非Latin名のworkflowをexportしても失敗しなくなりました。** Chinese、Cyrillicなどの名前でexport responseがHTTP 500になっていましたが、現在はdownloadに名前が含まれます。
-- **tool listをページ分割して返すMCPサーバーで、すべてのtoolが利用可能になりました。** 以前は`tools/list`の最初のページだけが読み込まれ、残りのtoolがagentsとworkflowsから欠落していました。
-- **API keyなしで保存したOllamaおよびvLLM providerを使用できるようになりました。** OpenAI互換のcustom endpointへのcallで、keyが設定されていないと「The api_key client option must be set」と失敗していました。現在はplaceholder keyが渡され、環境変数の`OPENAI_API_KEY`は渡されません。
-- **開始前に失敗したchat turnがdatabase connectionを保持しなくなりました。** turnのmodelを解決できない場合（modelが削除されたagent、model未設定など）、errorを返した後もserverのgarbage collectorが回収するまでconnectionがcheckoutされたままでした。現在は回答と同時にconnectionが返されます。
-- **DeepSeek V4 / flashとKimi K2のagentが、最初のtool call後に失敗しなくなりました。** これらのモデルがtool callとともに返すreasoning textがhistoryから削除され、DeepSeekはそれなしのリクエストに400を返していました。現在は`deepseek-v4*`、`deepseek-flash`、`kimi-k2*` modelの後続turnに送信されます。
-- **stdio MCP serverの「Test connection」で、拒否理由が表示されるようになりました。** administratorでないownerのstdio serverに対し、endpointは`stdio_mcp_admin_only`を返していましたが、server listと起動時の拒否は`stdio_mcp_owner_not_admin`を返していました。現在は`stdio_mcp_owner_not_admin`（stdioが無効なら`stdio_mcp_disabled`）を返し、cardの結果行にも拒否理由が表示されます。以前はエラーがbrowser consoleに出るだけでした。
-- **1分以内にverification codeを再要求しても、その日のコード数を消費しなくなりました。** 1分に1コードのルールで拒否されたrequestもアドレスの使用数にカウントされ、1分以内の4回のrequestで、待機なしに発行される1日3コードを使い切っていました。現在は発行されたcodeだけがカウントされ、1分ルールの適用と同じatomic stepで処理されます。同時到着時には1件だけcodeを受け取ります。アドレスにアカウントがあるかどうかにかかわらず回答は同じです。
-- **API connectorがinternal hostと解決不能なhostを同じメッセージで拒否するようになりました。** internal hostを指定したconnectorは`Configuration error: Connector base URL blocked by SSRF policy: SSRF blocked: …`、解決不能なhostは`SSRF blocked: SSRF blocked: …`を返し、後者だけがtoolとして提示されていました。現在はtool構築時とcall時の両方で、`http_request`が返す`SSRF blocked: the host '…' does not resolve to a public address.`というメッセージで拒否されます。名前が解決したアドレスはserver logにのみ記録されます。
-- **archive limitを超えるchat attachmentが、明確なエラーで拒否されるようになりました。** archiveを展開すると256 MB、5000ファイル、3階層のいずれかを超えるdocumentのuploadはserver errorになり、upload directoryにファイルが残っていました。現在は`422 document_archive_limit`とknowledge-base ingestが報告するlimitで拒否され、何も保持されません。既に保存されたlimit超過のOffice documentに対するVision extractionも、展開せず画像なしを返します。
-- **PostgreSQLでconversation listの検索が動作するようになりました。** `GET /api/conversations?q=`（sidebar search）がserver errorになっていました。現在は一致するconversationをそれぞれ1回ずつ返します。
-- **call recordに実行時刻が入り、期間別statisticsに表示されるようになりました。** migrationsで構築したdatabase（SQLiteまたはPostgreSQL）では、`connector_call_logs.created_at`にdefaultがなく、すべてのcall recordが時刻なしで保存されていました。そのためAdmin → Analytics → By Connector、calls-today、dashboardのconnector usageにcallが表示されず、retention sweepもrecordを削除できませんでした。現在はcolumnに現在時刻のdefaultがあり、必須です。既存recordにはcallより前にならない時刻が設定されます。workflow runの終了時刻、なければconversationの最終変更時刻、さらにそれもなければupgrade時刻（migration `c2p4a1b2c3d4`）が使われます。
-- **background job停止後のshutdownでserverが停止しなくなる問題を修正しました。** service停止時にprocessがkillされるまで残ることがありました。workflow run supervisorがdatabaseにheartbeatを書き込んでいる途中でshutdownすると、database driverが割り込みを通常のerrorに変換し、supervisorがfailed passとして記録して処理を続けていました。SQLiteでは、その時点で閉じられたconnectionが永久に待機していました。現在はsupervisorに現在のpassを完了して停止するよう依頼し、15秒後も停止しない場合のみcancelします。run cleaner、audit retention sweep、approval expiry sweep、subscription sweep、workflow schedulerも、pass内で捕捉された割り込みを含め、割り込みがerrorとして届いた時点で停止します。各処理を一定時間待ち、停止しないものを待たずに続行します。server停止時にapproval後の継続中だったrunも、読み取り不能としてfailedにならず、他のserver process停止runと同様にrecovery sweepでinterruptedとして閉じられます。
-- **Analytics → By Agent、By Workflow、Cost Projectionに数値が表示されるようになりました。** pageがAPIから送られないfield名を読んでいました。By Agentではownerが空でconversationsとAvg Tokens/Convが0、By Workflowではownerが空、Cost Projectionでは3つすべての数値が0でした。
-- **audit logのaction filterが、記録可能なすべてのactionを提示するようになりました。** 固定の26 actionだけを提示し、そのうち2つは記録されないため、多くのentryをfilterできませんでした。現在はserverから取得し、Users、Organizations、Connectors、Approvalsなどのareaごとにグループ化します。
-- **途中で切れたaudit exportが、そのことを表示するようになり、一覧でdeniedまたはfailedが示されるようになりました。** CSV exportはfilterに一致する最新10,000件を保持します。大量のlogでは不完全なexportになっても表示がありませんでした。現在はファイル末尾に、全体の何件中何件をexportしたかを示す行が追加され、pageにもnoticeが表示されます。responseには`X-Export-Truncated`、`X-Export-Rows`、`X-Export-Total`が含まれます。残りはdate filterを使ってexportしてください。一覧ではoutcomeがdeniedまたはfailedのentryにbadgeが表示されます。
-- **user削除が確定する前にファイルを削除しなくなりました。** administratorによるuser削除と、ユーザー自身のアカウント削除では、uploads、avatar、knowledge base file、conversation workspaceを先に削除し、その後で削除をcommitしていました。最後のstepで失敗すると、ファイルのないアカウントが残っていました。現在は削除とaudit entryのcommit後にファイルを削除します。
-- **存在しないアカウントへのサインイン失敗で、入力内容をそのまま保存しなくなりました。** sign-in historyにemail fieldへの入力がそのまま保存され、パスワードを入力する人がその欄を使う場合に問題でした。現在は厳密にemail addressの場合のみ保持します（`@`前は英字、数字、`._%+-`、domain末尾は2文字以上の英字。`P@ssw0rd.2024`は該当しません）。それ以外は、別のものが入力されたことと長さを保存します。sign-in formのemail fieldは255文字に制限されます。10分間にアドレスごと最大10件まで記録し、それ以外はカウントして1つのaudit entryで報告します。
-- **無効なアカウントがprovider sign-inを完了できなくなりました。** 無効なアカウントでGitHub、Google、Discord、Feishuからサインインするとsession tokenが返されましたが、そのtokenを使うrequestは拒否され、保存済みrefresh tokenも置き換えられていました。現在はpassword sign-inと同様に`account_disabled`で拒否され、何も発行または保存されず、providerもリンクされません。sign-in historyにはfailedとして記録されます。
-- **CSV exportがspreadsheetのformulaとして実行されなくなりました。** `=`、`+`、`-`、`@`、tab、carriage returnで始まるcell（例：`=HYPERLINK(...)`という名前のresource）がそのまま書き込まれ、administratorが開いたときにspreadsheet programが実行する可能性がありました。現在はaudit log export、user export、conversation export、chat answer内のtableのCSV downloadで、先頭にapostropheが付与されます。通常の符号付き数値はそのままです。East Asian localeで同じように解釈される全角の`＝`、`＋`、`－`、`＠`も対象です。
-- **URL pathの名前に連結されたtokenや、connector action pathのkeyがrecordに到達しなくなりました。** Telegram形式のアドレス（`/bot<id>:<token>/…`）やquery string付きのaction path（`/v1/send?api_key=…`）はaudit entryにそのまま保存され、前者はcall-record error textとlogにも含まれていました。現在はtoken部分を`***`に置き換え、query stringを削除します。schemeとhostの有無は問いません。このようなsegmentを含むMCP server addressはsecretを含むものとして扱われ、fallbackが無効な場合はownerのみ利用できます。
-- **Admin → Audit Logのすべてのactionに、読みやすい名前が表示されるようになりました。** 既に記録されていた42 action（model groupとprovider、billing plan、batch operation、workflow template、eval cleanup、Market moderationなど）が、`model_group.deactivate_all`のような内部名で表示されていました。
-- **Workflow editorで、右クリックのDuplicateがクリックしたstepを複製するようになりました。** 以前は選択中のstepを複製し、何も選択されていない場合は何も複製しませんでした。
-- **Workflow editorで、クリックや選択がundo stepにならなくなりました。** 以前は選択操作までundoされ、workflowを開いた直後からundoが有効でした。
-- **Workflow editorでpanとzoomが記憶されるようになりました。** canvasは毎回graph全体にfitした状態で開いていました。現在は表示位置がworkflowとともに保存されます。表示だけを移動してもversionは作成されず、公開済みworkflowがreviewに戻ることもありません。
-- **Workflow editorのTest NodeとBatch Runがcanvas上の内容を使うようになりました。** Runと同様、以前は最後に保存された内容がserverに送られ、直近数秒の編集は実行されませんでした。現在は先に保存し、保存に失敗した場合は開始しません。
-- **schedule dialogに保存したscheduleが表示されるようになりました。** 再度開くとempty expression、default time zone、inputsなしになり、toolbarもactive scheduleを示していませんでした。
-- **Workflow editorのRunがcanvas上の内容を使うようになりました。** 編集直後数秒以内にRunをクリックすると、以前に保存したgraphが実行されていました。現在は先に保存し、保存に失敗した場合は開始しません。
-- **作成直後の項目が「about 8 hours ago」と表示される問題を修正しました。** databaseがzoneなしのtimestampを返すinstanceでは、version history、run historyなどがbrowserのlocal timeで読み取られていました。現在はUTCとして読み取ります。
-- **中止されたdatabase queryが、MySQL server上でも停止するようになりました。** MySQLまたはMariaDB connectorへのqueryがclient側でtimeoutするかrequestがcancelされると、connectionは破棄されてもserver上ではstatementが完了まで実行され続けていました。現在は短時間の専用connectionから`KILL QUERY`を送信し、serverが停止を報告するまで（またはquery timeoutの10倍が経過するまで）statementをconnectorの5つのconnectionの1つとして数えます。5つすべてが使用中の場合、新しいqueryは自身のtimeoutまで待機し、その後「all 5 connections of this connector are busy」と返されます。いくつかのstatement（大きな`information_schema` scanなど）はkillしてもMySQLで停止に時間がかかります。PostgreSQLでは以前からserver上でcancelされていました。
-- **MCP Tool stepを開くたびにMCP serverへtoolを要求しなくなりました。** editorはstepを選択するたびにserverへ問い合わせ、APIはserverの応答（最大30秒）までdatabase connectionを保持していました。現在はserverへ接続する前にconnectionを解放します。listingは30秒間再利用され、同じuserで、server settingsと使用credentialが変わらない場合のみ有効です。その間に同じstepを再選択すると即座にtoolが表示され、Retryは常にserverへ問い合わせます。userごとに同時に3件のlistingを実行でき、4件目は`mcp_tools_busy`（HTTP 429）になります。
-- **Agent、Knowledge Retrieval、MCP Tool stepで、dropdownからresourceを選択できるようになりました。** 以前は内部idを入力するfieldがあり、別ページからコピーする必要がありました。Agent stepには使用可能なagent（なしの場合は「No agent (plain model)」）、Knowledge Retrieval stepには自分のknowledge base、MCP Tool stepには使用可能なMCP serverが一覧表示されます。無効なものは一覧に含まれません。既に一覧外のresourceを参照しているstepは、その表示を維持します。以前保存したworkflowは変更されません。別のMCP serverを選択するとstepのtoolがクリアされます。
-- **workflowのimport時に、stepが使用できないすべてのresourceについて警告されるようになりました。** 以前はresourceが見えるだけでreferenceを有効と判定していました。無効なconnector、MCP server、agent、knowledge base、他人が所有するdatabase connectorはcheckを通過して、最初のrunで失敗していました。現在は実行時にstepへ適用されるルールでcheckするため、これらは「unresolved references」に数えられ、import responseの`unresolved_references`と`warnings`に理由（「is disabled」「can only be used by its owner」）とともに表示されます。workflow自体はimportされます。
-- **agentを、tool nameが衝突する2つのconnectorまたは2つのMCP serverに紐付けられなくなりました。** tool nameはresource nameから生成されます。connectorでは小文字化し、英字と数字以外をすべて`_`に変換します。MCP serverでは英字、数字、`_`、`-`以外を`_`に変換します。`CRM`と`crm!`、または同名の`docs`など、同じ結果になるresourceを2つ紐付けると、agent実行時に衝突し、どちらが通常名を保持するかが紐付け順で決まっていたため、別のsystemにcallが届くことがありました。現在はこの組み合わせでagentを保存すると、HTTP 400の`agent_connector_names_collide`または`agent_mcp_server_names_collide`で拒否され、両方の名前が示されます。片方の名前を変更するか、片方だけを紐付けてください。API connectorとdatabase connectorは同じ名前でも構いません。checkはagent作成時とconnectorまたはMCP server list変更時に実行されます。既存の衝突を持つagentは従来どおり実行でき、他の編集も可能ですが、そのlistを変更するには衝突を解消する必要があります。
-- **Plan modeが、`DAG_MAX_REPLAN_ROUNDS`で指定された回数のroundを実行するようになりました。** この設定は、最初のplanとN−1回の自律的なre-planを合わせた計画round数を数えます。以前は未達成のgoalがその回数より1回少なくre-planされ、default 3で2 round（re-plan 1回）、値2ではre-planなしでした。現在のdefaultでは3 round（re-plan 2回）になります。goal未達成のrunは、以前よりmodel callを1 round多く消費します。以前と同じ回数にするには`DAG_MAX_REPLAN_ROUNDS=2`を設定してください。run中に送信したmessageによるre-planは以前からカウントされず、現在もカウントされません。
-- **organization agentに選択したchannelが、agentのorganizationに対してチェックされるようになりました。** organization所属agentのcompletion notificationとapproval requestは、そのorganizationのchannelからのみ送信されます。以前は、所属している任意のorganizationのchannelを保存でき、別organizationのchannelが保存されても使用されませんでした。現在は`completion_channel_not_in_agent_org`または`approval_channel_not_in_agent_org`で拒否されます。organizationなしagentは従来どおりmembershipに対してチェックされます。以前保存したbindingは、他の編集を妨げません。
-- **approvalを送信できないchannelをapproval channelとしてagentに保存できなくなりました。** agent formではFeishu app channelのみが提示されますが、APIはwebhookやemail channelを含むorganizationの任意のchannelを受け付けていました。そのようなchannelでは判断を返せないため、実行時にはchannelなしとして扱われていました。現在は`approval_channel_type_unsupported`で拒否されます。既に保存されたbindingは編集できますが、同種の別channelへ変更する際は拒否されます。
-- **改行を含むnotification titleまたはmail subjectが1行で送信されるようになりました。** `send_notification`のtitleや`email_send`のsubjectに改行があると、email channel経由の配信がheader errorで失敗していました。現在はすべてのchannel typeで、改行とcontrol characterを1つのspaceにまとめます。
-- **completion emailでmessageとanswerがテキストとして表示されるようになりました。** email channelのcompletion notificationはHTML mailで、user messageとfinal answerがescapeされていなかったため、`<`と`&`が失われ、markup（linkやimageを含む）がmail clientで実行されていました。現在は両方ともescapeされ、`**Duration**`などのlabelはasteriskではなくboldで表示されます。
-- **Usage cardのquota行が、limitと同じくworkflow runをカウントするようになりました。** workflow runで消費したtokenはquotaに含まれますが、Settings → UsageとBilling tabのused値および割合はconversationだけを合計していました。そのためquota超過で拒否されてもcardには余裕が表示されていました。現在はlimitの判定に使う数値が表示されます。その上にあるtotal、daily、per-agentの数値は引き続きconversationのみです。
-- **workflow Agent step内のagentがMCP serverを使用でき、callがrunの下に記録されるようになりました。** 以前はconnectorとknowledge baseは使用できましたが、agentに紐付いたMCP serverには接続していませんでした。現在はstep中に接続され、workflow実行者のcredentialを使い、終了時に解放されます。agentが行うconnector、database、MCP callには所属するworkflow runがcall logに記録されます。
-- **agentなしのchatから委譲されたagentがMCP serverを使用できるようになりました。** agentを選択していないchatでは、modelがタスクを自分のagentに委譲できます。以前はconnectorとknowledge baseだけで実行され、MCP serverは使用できませんでした。現在はMCP serverを含め、agentとのchatと同じ構成で実行されます。server用に自分の保存済みcredentialがあれば使用します。chat開始後に無効化または非公開になったagentは実行されず、unavailableと報告されます。
-- **存在しないtransportを指定したMCP serverを保存できなくなりました。** APIはtransportに任意のtextを受け付けていたため、`http`や`SSE`などで作成したserverは保存されても接続できず、personal credentialもrequest headerに関するメッセージで拒否されていました。現在は作成・更新時に`stdio`、`sse`、`streamable_http`のみ受け付けます。
-- **Plan（DAG）modeでapproval cardが表示されるようになりました。** plan step内でapprovalが必要なtool callに、agentの有無にかかわらずchatでcardが表示されず、stepが2分待機してcallが拒否されていました。現在はReAct modeと同じapproval cardが表示され、approveまたはrejectできます。cardは後からtranscriptにも残ります。前のturnで未回答だったrequestは、次のturnにcardとして再表示されません。
-- **2種類のapproval messageが、何が起きたか説明するようになりました。** agentが「Channel only」に設定されていて使用可能なapproval channelがないためtool callが拒否された場合、保存値`channel_only`を表示する代わりに、agent editorと同じ文言で設定箇所を案内します。linked accountが無効になった状態でFeishu approval cardをクリックすると、「no longer exists」ではなく「Your linked FIM One account is disabled」と表示されます。
-- **workflow runを削除すると、残されたapprovalが閉じられるようになりました。** runの削除（手動、「clear runs」、retention cleanup、workflowまたはuserと同時の削除）時に待機中だったapprovalが、assigneeのpending listに残っていました。現在はrun削除時にexpiredとして閉じられます。
-- **長いtaskを複数回中断しても、元のrequestが保持されるようになりました。** requestとrun中に送られたinterruptの合計がcontext budgetの半分を超えると、compactionで元のrequestがsummaryにまとめられ、最新のinterruptだけが逐語的に残っていました。現在は元のrequestと最新のinterruptの両方を保持し、中間のinterruptだけを要約します。
+- **`deploy.sh`でデプロイしても、イメージのビルド中にサイトが停止しなくなりました。** 以前はビルド前に古いコンテナが削除され、ビルド全体の間サイトが停止していました。現在は先にイメージをビルドし、その間に開始された2回目のデプロイは1回目の完了を待ちます。
+- **拒否されたツール呼び出しで、正常なMCPサーバーが失敗状態にならなくなりました。** 間違った引数など、サーバー自身が返したエラーは失敗した呼び出しとして数えられますが、Hubではサーバーが正常と表示されます。
+- **ストリーミングされた回答のスペースが保持されるようになりました。** モデルの完了後に複数の部分に分けて送信された回答（トークン上限を使い切ったことを知らせる通知など）で、部分間のスペースが失われていました。
+- **センシティブワードチェックでブロックされた最初のメッセージが、正しく入力欄に戻るようになりました。** 以前は新しいチャットの空の下書きに置き換えられていました。
+- **Settingsで、IDプロバイダーだけがアカウントにサインインできる場合に、GitHubやGoogleなどのアカウント接続を提案しなくなりました。** サーバー側では接続が拒否されていました。
+- **Settings → Subscriptionsに、サブスクリプションで利用できなくなったものが表示され、削除できるようになりました。** リソースの非公開、別組織への移動、削除、組織からの脱退によって利用できなくなったサブスクリプションは、名前が空の行と機能しないViewリンクとして表示されていました。現在は「No longer available」と表示され、Removeを選べます。購読しているスキルとワークフローは名前付きで表示され、モジュールが無効な間は表示されません。`GET /api/me/subscriptions` は、このような行を `resource_name: null` として返します。`total` は返された行数を数えます。
+- **MCPサーバーを編集しても、ツールが再び有効にならなくなりました。** 呼び出しタイムアウト、名前、アドレスなど、その他の設定を保存すると、Manage Toolsで無効にしたツールが解除され、あらゆる場所で再び提示されていました。現在は、リクエストでツールが指定された場合のみ、無効化されたツールが変更されます。
+- **Batchステップのすべての項目が失敗した場合、その内容が表示されるようになりました。** エラーは「All N items failed. First error (item 0): …」と表示されます。また、各項目で承認を必要とするアクションでは、ワークフロー自体の実行を提案する代わりに、BatchまたはLoopステップ内のステップはユーザーを待機できないことが表示されます。
+- **ツールが無効になっているワークフローMCPステップで、そのことが表示されるようになりました。** 「Tool '…' of MCP server '…' is switched off by the server's owner」と表示され、「ツールが見つかりません」とは報告されなくなりました。
+- **接続できないMCPサーバーが、MCP Hubで失敗状態として表示されるようになりました。** チャット、エージェント、ワークフローステップがサーバーを開く際に接続に失敗すると、サーバーの失敗した呼び出しとして記録されます。エラー種別も記録され、接続が再び成功するまでサーバーごとに最大1分に1回記録されます。以前は呼び出し記録が残らず、状態が「unknown」のままでした。これらの記録は「Repeated call failures」アラートの送信や集計には使われません。「MCP server unreachable」アラートが障害を対象にするためです。ユーザー自身の認証情報に対する401または403も、サーバーの失敗として記録されません。
+- **呼び出し先が失敗した場合、ワークフローステップも失敗するようになりました。** ツールがエラーを返すMCPステップ、4xxまたは5xxを返すコネクタステップ、接続不能、タイムアウト、サーキットブレーカーが開いている場合、検索でエラーになるナレッジ取得ステップは、最大500文字のエラーテキスト付きで失敗します。そのため、ステップのエラー戦略が適用されます。以前はエラーテキストまたは結果なしを出力として、ステップが完了していました。ステップの再試行は、役立つ場合（5xx、タイムアウト、ネットワークエラー、サーキットブレーカーが開いている場合、到達不能なMCPサーバー）にのみ再度呼び出します。4xx、拒否されたアドレス、大きすぎて読み取れない応答、MCPツールのエラー結果の後は再試行しません。ユーザーが承認したアクションも再試行しません。
+- **MCPサーバーのツール呼び出しタイムアウトを、チャットツールの制限より長く設定できるようになりました。** 以前はサーバー側で長い時間が許可されていても、`mcp`ツール経由を含め、180秒（`REACT_TOOL_TIMEOUT`）で打ち切られていました。独自のタイムアウトを持たないサーバーには、引き続き180秒の制限が適用されます。
+- **センシティブワードチェックでブロックされた最初のメッセージが、メッセージ名の空の会話を残さなくなりました。** メッセージ用に開かれた会話は削除され、テキストは入力欄に戻されます。
+- **管理ページで未知の `tab` 値を指定すると、概要が表示されるようになりました。** `/admin?tab=identity-providers` のような誤ったリンクや古いリンクでは、空のパネルが表示されていました。
+- **OIDCまたはCASプロバイダーを通常のhttpアドレスで保存すると、httpsが必要であることが表示されるようになりました。** 以前は「アドレスが許可されていません」という一般的なメッセージでした。通常のhttpはlocalhostでのみ許可されます。
+- **見えなくなったコネクタまたはMCPサーバーの個人認証情報を削除できるようになりました。** Settings → Credentialsでは、未知のコネクタまたはMCPサーバーとして表示され、削除手段がありませんでした。サーバー固有の認証情報ルートも404を返していました。認証したOAuthトークンもここに表示されます。各行に確認付きのDeleteアクションが追加され、`DELETE /api/me/credentials/{connector|mcp}/{id}` によって保存済み認証情報とそのリソースのOAuthトークンが削除されます。自分の認証情報であることだけを確認し、リソースの情報は開示しません。
+- **部署に制限されたマネージャーが、権限外のトークン名や埋め込みキー名を読めなくなりました。** 組織トークンと埋め込みキーの一覧には、接頭辞、状態、数値のみが表示され、名前や部署は表示されません。所有者と管理者には従来どおりすべてが表示されます。
+- **組織トークンの更新またはローテーションで、実際の使用量が返されるようになりました。** `PATCH /api/org-tokens/{id}` のレスポンスとローテーションのレスポンスで、`tokens_this_month` が0になっていました。現在は一覧と同じ値が返されます。
+- **組織トークンは部署にのみ配置できるようになりました。** ユーザーグループやワークスペースをトークンの部署として指定すると、メンバーの場合と同様に `400 unit_not_a_department` で拒否され、フォームにも部署だけが表示されます。すでにグループやワークスペースに配置されたトークンは引き続き動作しますが、部署を編集する際は部署または未指定にする必要があります。
+- **チャットターンが、残りのトークン上限を使い切ると停止するようになりました。** ツールループ、プランのステップ、Autoモードでは、ターン開始時点の残りを使い切った後にモデル呼び出しを開始しなくなりました。以前は生成中の回答だけがチェックされていました。1ターンで消費できるのは、開始時の残りと実行中のモデル呼び出し分までです。ターンは上限通知で終了し、生成内容を保持し、消費量を記録します。ターンから委譲されたエージェントは同じ予算を共有し、評価実行のケースも同様に停止します。
+- **モデルプロバイダーが誤って報告したトークン数によって、使用量が失われたり減少したりしなくなりました。** 合計がプロンプト数と完了数の合計より小さい場合は合計値が引き上げられます。負数、有限でない値、数値でない値は0として読み取り、ログに記録します。保存可能な最大値を超える値は、保存可能な最大値に切り詰められます。データベースが拒否した使用量行によって、同じ書き込みの他の行まで失敗することもなくなりました。
+- **管理者のユーザー一覧とクォータリセット時刻がUTCの月に従うようになりました。** UTCより進んだサーバーでは、月初の数時間に一覧の当月トークン数が0になり、リセット時刻が翌々月を示していました。現在はどちらも使用量台帳と同じUTCの月を使います。
+- **アドレスを初めて確認した後の通知が、再び有効になった項目を追跡するようになりました。** 通知または各項目のページから再有効化した項目は、再読み込み後も有効として表示され、再び提示されることはありません。
+- **MCPサーバーの個人キーを保存する際、空の行で処理が止まらなくなりました。** フォームには所有者が使用するすべてのヘッダーまたは変数が表示されます。値のない行はスキップされ、値が1つもないフォームだけが拒否されます。
+- **ワークフロー実行中に書き込まれた監査記録に、実行が表示されるようになりました。** 管理者の監査一覧は、記録が属する実行、会話、エージェントを `extra` で返し、記録の詳細には実行IDが表示されます。
+- **メールで送信されたコードによるサインインが、マイグレーションで作成されたSQLiteデータベースで失敗しなくなりました。** そのデータベースでは `users.password_hash` にNOT NULLが残っており、パスワードを消去するとサーバーエラーになっていました。SQLiteでも列がnullableになるマイグレーションが追加されました。PostgreSQLではすでにnullableでした。
+- **実行中のターンを追跡したりワークフロー実行を待機したりしても、データベース接続を保持しなくなりました。** `POST /api/chat/resume`、ワークフローの実行ストリーム、バッチ実行、単一ステップテスト、トリガーエンドポイントは、ストリームまたは待機の前に接続を返します。以前は、追跡接続が増えると接続プールを使い切り、他のリクエストが待機していました。
+- **実行中のターンに多数のクライアントが同時に再接続しても、サーバーが停止しなくなりました。** `POST /api/chat/resume` は会話の確認とターンの読み取りに別々の接続を使っていました。接続プール数と同じ数のリクエストが同時に来ると、すべてがプールの30秒タイムアウト後に失敗していました。現在は一度に1接続だけを使います。
+- **2つ目のデータベースセッションで読み取るルートに、同時リクエストが集中しても接続プールが停止しなくなりました。** リクエスト認証が全体を通して1接続を保持し、その後いくつかのルートが2つ目の接続を要求していました。対象は、会話のアーティファクト一覧、リンク経由でのアーティファクト表示、ターン実行中かどうかの確認、ナレッジベース検索テスト、MCPエンドポイントまたは公開API経由のワークフロー呼び出し、タスクの再試行、ワークフロー実行のキャンセル、監査記録を残すエクスポート、チャンネルのテストメッセージ、エージェントが利用できず拒否されたターンなどです。現在は認証がルート実行前に接続を返し、これらのルートは一度に1接続だけを使います。アーティファクトのダウンロードやプレビューでも、ファイル送信中に接続を保持しなくなりました。
+- **チェックアウトの開始や請求ポータルの表示で、Stripeの応答中に他のリクエストが遅延しなくなりました。** 以前はStripeへの呼び出しがサーバーのイベントループ上で実行され、データベース接続も保持していました。現在はワーカースレッドで実行され、接続が返されます。
+- **同期エージェント呼び出しが、呼び出し元の切断で停止し、上限も適用されるようになりました。** `POST /api/v1/agents/{id}/invoke` と、エージェントのMCP `tools/call` は、クライアントが切断するとターンを停止します。以前はターンが最後まで実行され、タイムアウトしたクライアントが再試行するたびに再実行されていました。また、`PUBLISHED_INVOKE_MAX_SECONDS`（600）を超えると停止します。1ユーザーあたり、接続に紐づいた呼び出しを `PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER`（10）件まで同時実行できます。超過分は `429 too_many_concurrent_invokes` で拒否されます。
+- **同期ワークフロー呼び出しが、呼び出し元の切断時にキャンセルされるようになりました。** `POST /api/v1/workflows/{id}/invoke` とワークフローのMCP `tools/call` は、クライアントが切断すると実行をキャンセルします。後続ステップは開始されないため、タイムアウト後の再試行で後続ステップが繰り返されることはありません。実行中のステップは自身のタイムアウトと実行全体の10分制限内で完了します。並列実行中のステップは、最初のステップが終了した時点で停止します。ストリーミング実行、非同期実行、トリガーキーは従来どおりです。
+- **公開呼び出しまたはMCP呼び出しがブロックワードで拒否された場合、会話が残らなくなりました。** チェックが会話作成前に実行されるようになりました。以前は拒否されたメッセージが会話タイトルとして残っていました。
+- **ワークスペースに保存できない長いツール結果でも、呼び出し全体が失敗しなくなりました。** モデルには結果の先頭と、残りを保存できなかった旨が表示されます。ワークスペースに保存される結果は `WORKSPACE_OFFLOAD_MAX_CHARS` で切り詰められます。
+- **`.env` の `SANDBOX_PROXY_ALLOW_PULL` が有効になるようになりました。** 同梱のcomposeファイルがこの値をサンドボックスプロキシに渡します。以前はプロキシに届かず、存在しないサンドボックスイメージの取得が常に許可されていました。
+- **拒否されたチャット添付ファイルに理由が表示されるようになりました。** `/api/files/upload` がファイルを拒否した場合（`document_archive_limit`、`file_too_large`、`unsupported_file_type` など）、添付ファイルにサーバーのメッセージが表示され、翻訳がある場合は翻訳されます。トーストにはファイル名と理由が表示されます。4xxで拒否されたファイルは再試行できません。同じファイルが再び拒否されるためです。ネットワークエラー、サーバーエラー、401、408、429では再試行ボタンが表示されます。`document_archive_limit` にドイツ語、フランス語、日本語、韓国語、中国語のメッセージが追加されました。
+- **アドレス確認通知からデフォルトエージェントを復元する際、そのエージェントがまだ使用可能か確認するようになりました。** `POST /api/auth/me/security-notice/restore` に `default_agent` を指定すると、エージェントが存在し、アカウントから見えて、かつ有効な場合のみ復元されます。それ以外では変更せず、`skipped` に理由（`resource_not_found` または `resource_inactive`）を含めます。エージェントは復元可能なままなので、再有効化後に復元できます。成功時のレスポンスには `skipped: []` が含まれます。
+- **同じアドレスを共有する2つのアカウントの一方にパスワードでサインインすると、もう一方にも失敗試行として記録されるようになりました。** 2つのアカウントが1つのアドレスを持つ場合、パスワード試行は候補アカウントすべてと照合され、一致するまで続きます。一致しなかった照合は、そのアカウントでの誤ったパスワードとして数えられ、別のアカウントで一致した場合でもロックされる可能性があります。クライアントアドレスの1時間あたりの試行回数も返却されません。以前は、どれかのアカウントでサインインに成功するとアドレスの試行回数が戻され、片方のアカウントを持つ人がもう片方のパスワードを推測し続け、アカウント単位の制限だけで試行してロックを回避できました。2番目に照合されるアカウントへのサインインでも、最初のアカウントの試行回数を1回消費します。
+- **ユーザーが指定したモデルエンドポイントが一時的に利用できない場合、再試行されるようになりました。** レート制限、サーバーエラー、タイムアウト、接続失敗が即座にターンを終了させていました。現在は他のモデルと同じ再試行およびフォールバック処理を通ります。
+- 検索で `%` と `_` がリテラル文字として扱われるようになりました。
+- すでにキャンセルされたサブスクリプションを、遅れて届いたStripeの `customer.subscription.updated` イベントが再有効化しなくなりました。このイベントに新しいプランが含まれている場合は、プランは引き続き更新されます。
+- ローカライズされたドキュメントページに、Mintlifyのビルドを壊す翻訳者用プレースホルダーコメントが含まれなくなりました。
+- httpxのステータスエラーとして発生したHTTP 429および5xxレスポンスが再試行されるようになりました。
+- OpenAIがリクエストを拒否した場合も、拒否テキストが破棄されず保持されるようになりました。
+- 画像生成とリランカーの空の環境変数が、デフォルトのURLとモデルにフォールバックするようになりました。
+- **コンテナのキーストアデータベースチェックが、SQLiteを読み取り専用で開くようになりました。** スキーマの存在確認に、データベースファイルへの書き込み権限が不要になりました。
+- Cloudとドキュメントのリンクを、現在のFIM Oneドメインに更新しました。
+- **接続を受け付けた後に応答しなくなるMCPサーバーが、チャットをハングさせなくなりました。** ハンドシェイクとツール一覧取得にそれぞれ120秒（`MCP_CONNECT_TIMEOUT`）の制限が追加されました。制限を超えると接続が閉じられ、サーバーは到達不能として扱われます。
+- **ストリーミング中のResponses APIで発生したモデルエラーが報告されるようになりました。** プロバイダーがストリーム途中で `error` イベント（レート制限やサーバーエラーなど）を送信すると、以前は回答もエラーもなくターンが静かに終了していました。現在はプロバイダーのメッセージ付きで失敗します。
+- **中国語、アクセント付き文字、絵文字を含む大きなファイルの読み取りが、「File is not valid UTF-8 text」で失敗しなくなりました。** 50 KBの読み取り上限がマルチバイト文字の途中に達するとファイル全体が拒否されていました。現在は最初の50 KBを返し、途中で切れた文字だけを削除します。
+- **サンドボックスプロキシの拒否理由がクライアントに届くようになりました。** Dockerサンドボックスプロキシがリクエストを読む前に接続を拒否した場合、クライアント（アプリケーション以外、トークンの欠落や誤り、空き枠なし、不正なリクエストなど）は接続リセットを受け、理由を示す401、403、503を受け取れないことがありました。現在は、接続を閉じる前にクライアントが送信を終えるのを最大0.25秒待ちます。拒否された接続は先に枠を解放するため、アプリケーションが必要とする枠を待機中に占有しません。
+- **Plan & Billingに、アカウントが実際に持つトークン上限が表示されるようになりました。** Current Planカードには、管理者がアカウントに別の制限を設定していても、プランの標準上限が表示されていました。そのため、使用量カードが「Unlimited」でも隣に「5M」と表示されることがありました。現在は使用量カードと同じ適用上限を表示し、プランとの差異も示します。
+- **ツール一覧のページングを停止しないMCPサーバーが、接続をハングさせなくなりました。** `tools/list` は最大100ページまで読み取られ、その時点までに収集されたツールが保持され、警告がログに記録されます。
+- **非ラテン文字の名前を持つワークフローをエクスポートしても失敗しなくなりました。** 中国語、キリル文字などの名前でエクスポートするとHTTP 500になっていました。現在はダウンロードに名前が含まれます。
+- **ツール一覧をページ単位で返すMCPサーバーが、すべてのツールを公開するようになりました。** 以前は `tools/list` の最初のページだけが読み込まれ、残りのツールがエージェントとワークフローから見えませんでした。
+- **APIキーなしで保存したOllamaおよびvLLMプロバイダーを使用できるようになりました。** OpenAI互換のカスタムエンドポイントでキーが設定されていない場合、「The api_key client option must be set」で失敗しなくなりました。このようなエンドポイントにはプレースホルダーキーが渡され、環境変数の `OPENAI_API_KEY` は渡されません。
+- **開始前に失敗したチャットターンが、データベース接続を保持しなくなりました。** ターンのモデルを解決できない場合（モデルが削除されたエージェント、モデル未設定など）、エラーは返されるものの、サーバーのガベージコレクターが回収するまで接続が残っていました。現在は回答とともに接続が返されます。
+- **DeepSeek V4 / flashおよびKimi K2エージェントが、最初のツール呼び出し後に失敗しなくなりました。** これらのモデルがツール呼び出しとともに返す推論テキストが履歴から削除され、DeepSeekがそのテキストなしでリクエストに回答すると400を返していました。現在は `deepseek-v4*`、`deepseek-flash`、`kimi-k2*` モデルについて、後続ターンに推論テキストが送信されます。
+- **stdio MCPサーバーの「Test connection」に、拒否理由が表示されるようになりました。** 管理者でない所有者のstdioサーバーに対して、エンドポイントは `stdio_mcp_admin_only` を返す一方、サーバー一覧と起動時の拒否は `stdio_mcp_owner_not_admin` を返していました。現在は `stdio_mcp_owner_not_admin`（stdioが無効な場合は `stdio_mcp_disabled`）を返し、カードの結果行にも拒否理由が表示されます。
+- **1分以内に検証コードを再要求しても、その日のコード数を消費しなくなりました。** 1分に1コードというルールで拒否されたリクエストもアドレスに対して数えられ、待機なしで発行できる1日3コードを1分以内に使い切ることがありました。現在は発行されたコードだけが数えられ、1分ルールの適用と同じアトミックな処理で記録されます。同時に届いたリクエストのうち、コードを受け取るのは1つだけです。アドレスにアカウントがあるかどうかにかかわらず、応答は同じです。
+- **APIコネクタが、内部ホストと名前解決できないホストを同じメッセージで拒否するようになりました。** 内部ホストを指定したコネクタは `Configuration error: Connector base URL blocked by SSRF policy: SSRF blocked: …` を返し、名前解決できないホストは `SSRF blocked: SSRF blocked: …` を返していました。また、後者だけがツールとして提示されていました。現在はツール構築時と呼び出し時の両方で、`http_request` が返す `SSRF blocked: the host '…' does not resolve to a public address.` というメッセージで拒否されます。名前が解決したアドレスはサーバーログにのみ記録されます。
+- **アーカイブ上限を超えるチャット添付ファイルが、明確なエラーで拒否されるようになりました。** 展開後のドキュメントが256 MB、5000ファイル、または3階層の上限を超えると、サーバーエラーになりアップロードディレクトリにファイルが残っていました。現在は `422 document_archive_limit` とナレッジベース取り込みが報告する上限を返し、何も保持しません。すでに保存された上限超過のOfficeドキュメントをVisionで抽出する場合も、展開せず画像を返しません。
+- **PostgreSQLで会話一覧の検索が動作するようになりました。** `GET /api/conversations?q=`（サイドバー検索）がサーバーエラーになっていました。現在は一致する会話をそれぞれ1回ずつ返します。
+- **呼び出し記録に作成時刻が入り、期間別統計に表示されるようになりました。** マイグレーションで設定されたSQLiteまたはPostgreSQLデータベースでは、`connector_call_logs.created_at` にデフォルト値がなく、すべての呼び出し記録が時刻なしで保存されていました。そのため、Admin → Analytics → By Connector、当日の呼び出し数、ダッシュボードのコネクタ使用量に呼び出しが表示されず、保持期間の削除も行われませんでした。現在は列に現在時刻のデフォルト値があり、必須になっています。既存記録には呼び出し時刻以降の時刻が設定されます。ワークフロー実行の終了時刻、会話の最終変更時刻、アップグレード時刻の順で使用されます（マイグレーション `c2p4a1b2c3d4`）。
+- **バックグラウンドジョブを停止した後も、サーバーがシャットダウン時にハングしなくなりました。** サービス停止後もプロセスが強制終了されるまで残ることがありました。現在は、ワークフロー実行監督が現在の処理を完了して停止するよう要求され、15秒後も停止しない場合のみキャンセルされます。実行のクリーンアップ、監査保持期間の削除、承認期限の削除、サブスクリプションの削除、ワークフロースケジューラーも、中断がエラーとして届いた場合（処理中に捕捉された場合を含む）に停止します。各処理を有限時間だけ待ち、停止しないものを待たずに続行します。サーバー停止時に承認後の継続中だった実行は、読み取り不能として失敗せず、サーバープロセス停止時の実行と同様、復旧処理で中断として終了します。
+- **Analytics → By Agent、By Workflow、Cost Projectionに数値が表示されるようになりました。** ページがAPIで送信されないフィールド名を読み取っていました。By Agentでは所有者と会話数、Avg Tokens/Convが表示されず、By Workflowでは所有者が表示されず、Cost Projectionでは3つの数値がすべて0でした。
+- **監査ログのアクションフィルターが、記録可能なすべてのアクションを提示するようになりました。** 固定された26アクションのうち2つは記録されないため、多くのエントリをフィルターできませんでした。現在はサーバーから一覧を取得し、Users、Organizations、Connectors、Approvalsなどの領域別にグループ化します。
+- **途中で切り詰められた監査エクスポートに、そのことが表示されるようになりました。** CSVエクスポートはフィルターに一致する最新10,000件を保持します。大きなログは不完全なまま出力されていましたが、現在はファイル末尾に、全体の何件中何件を出力したかを示す行が追加されます。ページにも通知が表示され、レスポンスには `X-Export-Truncated`、`X-Export-Rows`、`X-Export-Total` が含まれます。残りを出力するには日付フィルターを使用します。一覧では、結果がdeniedまたはfailedのエントリに、開かなくてもバッジが表示されます。
+- **ユーザー削除で、削除確定前にファイルが削除されなくなりました。** 管理者によるユーザー削除でも、ユーザー自身によるアカウント削除でも、アップロード、アバター、ナレッジベースファイル、会話ワークスペースが先に削除され、最後の削除処理が失敗するとファイルだけがないアカウントが残っていました。現在は削除と監査記録がコミットされた後にファイルが削除されます。
+- **存在しないアカウントへのサインイン失敗で、入力内容がそのまま保存されなくなりました。** サインイン履歴にはメール欄に入力した文字列が保存されており、そこにパスワードを入力する人もいました。現在は厳密にメールアドレスの場合のみ保存されます（`@` の前に英字、数字、`._%+-`、ドメイン末尾に2文字以上の英字が必要で、`P@ssw0rd.2024` は該当しません）。それ以外は、別の内容が入力されたことと長さだけが記録されます。サインインフォームのメール欄は255文字に制限されます。10分間にアドレスごとに最大10件まで記録され、残りは集計して1件の監査記録で報告されます。
+- **無効化されたアカウントが、プロバイダーサインインを完了できなくなりました。** 無効化されたアカウントでGitHub、Google、Discord、Feishuからサインインするとセッショントークンが返され、（そのトークンを使うリクエストは拒否されるにもかかわらず）保存済みのリフレッシュトークンが置き換えられていました。現在はパスワードサインインと同様に `account_disabled` で拒否され、何も発行・保存されず、プロバイダーもリンクされません。試行はサインイン履歴に失敗として表示されます。
+- **CSVエクスポートがスプレッドシートの数式として実行されなくなりました。** `=`、`+`、`-`、`@`、タブ、キャリッジリターンで始まるセル（たとえば `=HYPERLINK(...)` という名前のリソース）がそのまま書き込まれ、管理者が開いたときに実行される可能性がありました。現在は監査ログ、ユーザー、会話の各エクスポートと、チャット回答内の表のCSVダウンロードで、先頭にアポストロフィが追加されます。通常の符号付き数値はそのままです。東アジア圏のスプレッドシートが同じように解釈する全角の `＝`、`＋`、`－`、`＠` も対象です。
+- **URLパス内の名前に連結されたトークンや、コネクタアクションのパス内のキーが、記録に残らなくなりました。** Telegram形式のアドレス（`/bot<id>:<token>/…`）とクエリ文字列を含むアクションパス（`/v1/send?api_key=…`）が監査エントリにそのまま保存され、前者は呼び出し記録のエラー文やログにも含まれていました。現在はトークン部分が `***` に置き換えられ、クエリ文字列は削除されます。スキームやホストの有無にかかわらず適用されます。このような部分を含むMCPサーバーのアドレスは秘密情報を含むものとみなされ、フォールバックが無効な場合は所有者のみが使用できます。
+- **Admin → Audit Logのすべてのアクションに、読みやすい名前が表示されるようになりました。** すでに記録されていた42アクション（モデルグループとプロバイダー、請求プラン、バッチ処理、ワークフローテンプレート、評価のクリーンアップ、Marketモデレーションなど）が、`model_group.deactivate_all` のような内部名ではなく読みやすい名前で表示されます。
+- **ワークフローエディターで、右クリックのDuplicateがクリックしたステップを複製するようになりました。** 以前は選択されている別のステップが複製され、何も選択されていない場合は何も複製されませんでした。
+- **ワークフローエディターで、クリックや選択がUndoの対象にならなくなりました。** 以前は選択操作を遡ってUndoでき、ワークフローを開いた直後からUndoが有効でした。
+- **ワークフローエディターで、パンとズームが記憶されるようになりました。** 以前は毎回キャンバスがグラフ全体にフィットして開いていました。現在は表示位置がワークフローとともに保存されます。表示だけを移動してもバージョンは作成されず、公開済みワークフローがレビューに戻されることもありません。
+- **ワークフローエディターのTest NodeとBatch Runが、キャンバス上の内容を使うようになりました。** Runと同様、以前は最後に保存された内容がサーバーに送られ、直前の編集が実行に反映されませんでした。現在はどちらも先に保存し、保存に失敗した場合は開始しません。
+- **スケジュールダイアログに、保存したスケジュールが表示されるようになりました。** 再度開くと、式が空、デフォルトのタイムゾーン、入力なしになっており、ツールバーも有効なスケジュールを示していませんでした。
+- **ワークフローエディターのRunが、キャンバス上の内容を使うようになりました。** 編集直後の数秒以内にRunをクリックすると、以前は保存済みのグラフが実行されていました。現在は先に保存し、保存に失敗した場合は開始しません。
+- **作成直後の項目が「約8時間前」と表示されることがなくなりました。** データベースがタイムゾーンなしのタイムスタンプを返す環境では、バージョン履歴、実行履歴などの一覧がブラウザのローカル時刻として読み取られていました。現在はUTCとして読み取ります。
+- **中断されたデータベースクエリが、MySQLサーバー上でも停止するようになりました。** MySQLまたはMariaDBコネクタへのクエリがクライアント側でタイムアウトしたりリクエストがキャンセルされたりすると、接続は破棄されてもサーバー上では処理が続き、タイムアウトを繰り返すと無制限にクエリが残っていました。現在は短期間だけ使う専用接続から、放棄された文に `KILL QUERY` を送ります。サーバーが終了を報告するまで、またはクエリタイムアウトの10倍が経過するまで、その文はコネクタの5接続の1つとして数えられます。5接続がすべて使用中の場合、新しいクエリは自身のタイムアウトまで待機し、その後「all 5 connections of this connector are busy」と返されます。大規模な `information_schema` スキャンなど、一部の文はkill後も停止に時間がかかります。PostgreSQLでは以前からサーバー上でキャンセルされていました。
+- **MCP Toolステップを開くたびにMCPサーバーへツール一覧を要求しなくなりました。** エディターはステップを選択するたびにサーバーへ問い合わせ、APIはサーバーの応答（最大30秒）までデータベース接続を保持していました。現在はサーバーへの接続前に接続を解放します。一覧は同じユーザーに対して、サーバー設定と使用認証情報が変わらない間、30秒間再利用されます。同じステップをその時間内に再選択するとすぐにツールが表示され、Retryでは常にサーバーへ再問い合わせます。ユーザーごとに同時に実行できる一覧取得は3件までで、追加分にはHTTP 429と `mcp_tools_busy` が返されます。
+- **Agent、Knowledge Retrieval、MCP Toolステップで、ドロップダウンからリソースを選べるようになりました。** 以前は内部IDを別ページからコピーしてテキスト欄に入力する必要がありました。Agentステップには使用可能なエージェント（未指定の場合は「No agent (plain model)」）、Knowledge Retrievalステップには自分のナレッジベース、MCP Toolステップには使用可能なMCPサーバーが表示されます。無効なものは表示されません。すでに一覧から消えたリソースを参照しているステップは、その参照を表示し続けます。以前保存したワークフローは変更されません。別のMCPサーバーを選ぶと、そのステップのツールは消去されます。
+- **ワークフローのインポートで、ステップが使用できないすべてのリソースが警告されるようになりました。** 以前はリソースが見えるだけで参照が有効と判定されていました。無効なコネクタ、MCPサーバー、エージェント、ナレッジベースや、他人が所有するデータベースコネクタもチェックを通過し、初回実行時に失敗していました。現在は実行時のステップと同じルールでチェックし、「未解決の参照」に数え、インポートレスポンスの `unresolved_references` と `warnings` に理由（「is disabled」「can only be used by its owner」）付きで一覧表示します。ワークフロー自体はインポートされます。
+- **エージェントに、ツール名が重複する2つのコネクタまたは2つのMCPサーバーを紐付けられなくなりました。** ツール名はリソース名から生成されます。コネクタでは小文字化し、英数字以外をすべて `_` に変換します。MCPサーバーでは英数字、`_`、`-` 以外を `_` に変換します。同じ結果になるリソース（`CRM` と `crm!`、または名前がどちらも `docs` のMCPサーバー）があると、実行時に衝突し、紐付け順によって通常名を維持する側が決まるため、呼び出しが別システムに届く可能性がありました。現在はそのような組み合わせでエージェントを保存すると、HTTP 400と `agent_connector_names_collide` または `agent_mcp_server_names_collide` が返され、両方の名前が示されます。どちらかの名前を変更するか、片方だけを紐付けてください。APIコネクタとデータベースコネクタは、引き続き同じ名前を共有できます。エージェント作成時とコネクタまたはMCPサーバー一覧の変更時にチェックされます。すでにそのような組み合わせを持つエージェントは従来どおり動作し、他の編集もできますが、組み合わせを解消するまで一覧の変更は拒否されます。
+- **Planモードが、`DAG_MAX_REPLAN_ROUNDS` で指定された回数のラウンドを実行するようになりました。** この設定は計画ラウンド全体を数えます。最初の計画と、N−1回の自動再計画です。目標に到達しなかった場合、以前は指定回数より1回少なく再計画されていました。デフォルトの3では2ラウンド（再計画1回）、2では再計画なしでした。現在のデフォルトでは3ラウンド（再計画2回）です。目標未達の実行では、以前よりモデル呼び出しが1ラウンド増えます。以前の回数を維持するには `DAG_MAX_REPLAN_ROUNDS=2` を設定してください。実行中にユーザーが送信したメッセージによる再計画は、以前から数えられておらず、現在も数えられません。
+- **組織エージェントに選択したチャンネルが、その組織に属するか保存時に確認されるようになりました。** 組織に属するエージェントでは、完了通知と承認リクエストはその組織のチャンネルからのみ送信できます。以前は、所属する別組織のチャンネルも保存でき、その後使用されませんでした。現在は `completion_channel_not_in_agent_org` または `approval_channel_not_in_agent_org` で拒否されます。組織に属さないエージェントは、従来どおりユーザーの所属組織を基準に確認されます。以前に保存された紐付けは、他の編集を妨げません。
+- **承認を運べないチャンネルを、エージェントの承認チャンネルとして保存できなくなりました。** エージェントフォームではFeishuアプリチャンネルのみが提示されますが、APIはWebhookやメールを含む組織内の任意のチャンネルを受け付けていました。そのようなチャンネルでは判断を返せないため、実行時にはチャンネル未指定として扱われていました。現在は `approval_channel_type_unsupported` で拒否されます。以前保存された紐付けは編集できますが、同種の別チャンネルへの変更時には拒否されます。
+- **改行を含む通知タイトルやメール件名が、1行で送信されるようになりました。** `send_notification` のタイトルや `email_send` の件名に改行があると、メールチャンネルへの配信がヘッダーエラーで失敗していました。現在はすべてのチャンネル種別で、改行と制御文字が単一スペースに置換されます。
+- **完了メールで、メッセージと回答がテキストとして表示されるようになりました。** メールチャンネルの完了通知はHTMLメールで、ユーザーメッセージと最終回答がエスケープされていませんでした。そのため `<` と `&` が失われ、リンクや画像を含むマークアップがメールクライアントで表示されていました。現在は両方がエスケープされ、`**Duration**` などのラベルはアスタリスクではなく太字で表示されます。
+- **Usageカードのクォータ行が、制限と同じようにワークフロー実行を数えるようになりました。** ワークフロー実行で消費したトークンはクォータに含まれますが、Settings → UsageとBillingタブの使用量と割合は会話だけを合計していました。そのため、クォータ超過で拒否されてもカードには余裕が表示されることがありました。現在は制限チェックと同じ値を表示します。上部の合計、日次、エージェント別の値は引き続き会話のみを対象とします。
+- **ワークフローのAgentステップ内のエージェントが、紐付けられたMCPサーバーを使用でき、呼び出しが実行単位で記録されるようになりました。** 以前はコネクタとナレッジベースだけが設定され、MCPサーバーには接続されていませんでした。現在はワークフロー実行者の認証情報でMCPサーバーに接続し、ステップ終了時に解放します。エージェントが行ったコネクタ、データベース、MCP呼び出しには、所属するワークフロー実行が呼び出しログに記録されます。
+- **エージェントなしのチャットから委譲されたエージェントが、MCPサーバーを使用できるようになりました。** エージェントが選択されていないチャットでは、モデルがユーザーのエージェントにタスクを委譲できます。以前はコネクタとナレッジベースだけが設定され、MCPサーバーは設定されていませんでした。現在はMCPサーバーを含め、通常そのエージェントとチャットする場合と同じように設定されます。サーバーについて自分の保存済み認証情報がある場合はそれが使われます。チャット開始後に無効化または非公開になったエージェントは実行されず、使用不可として報告されます。
+- **存在しないトランスポートを指定したMCPサーバーを保存できなくなりました。** APIは任意の文字列をトランスポートとして受け付けていたため、`http` や `SSE` のような値で作成されたサーバーは保存されても接続できず、個人認証情報もリクエストヘッダーに関するエラーで拒否されていました。現在、サーバー作成・更新で受け付けるのは `stdio`、`sse`、`streamable_http` のみです。
+- **Plan（DAG）モードで承認カードが表示されるようになりました。** プランステップ内で承認が必要なツール呼び出しがあっても、エージェントの有無にかかわらずチャットにカードが表示されず、2分後に呼び出しが拒否されていました。現在はReActモードと同じ承認カードが表示され、承認または拒否できます。カードはその後もトランスクリプトに残ります。前のターンで未回答だったリクエストが、次のターンにカードとして再表示されることもなくなりました。
+- **2種類の承認メッセージで、何が起きたかが表示されるようになりました。** エージェントが「Channel only」に設定されていて使用可能な承認チャンネルがないためにツール呼び出しが拒否された場合、保存値 `channel_only` を表示する代わりに、エージェントエディターの文言で理由を示し、設定を案内します。無効化されたアカウントにリンクされたFeishu承認カードをクリックした場合は、「no longer exists」ではなく「Your linked FIM One account is disabled」と表示されます。
+- **ワークフロー実行を削除すると、残っていた承認が閉じられるようになりました。** 手動、「clear runs」、保持期間のクリーンアップ、ワークフローやユーザーと同時の削除などで実行が削除された際、待機中の承認が担当者の保留一覧に残っていました。現在は実行の削除時に期限切れとして閉じられます。
+- **長いタスクを複数回中断しても、最初のリクエストが保持されるようになりました。** リクエストと実行中の中断メッセージの合計がコンテキスト予算の半分を超えると、以前は最新の中断だけが逐語的に残り、最初のリクエストは要約に折り込まれていました。現在は最初のリクエストと最新の中断の両方が保持され、中間の中断だけが要約されます。
 
-- **workflow editorで、より多くの失敗理由がserverの内容で表示されるようになりました。** status変更、export、delete、publish、unpublish、resubmit、validate、workflowを開く操作では、serverの応答にかかわらず固定文が表示されていました。現在は理由付きの拒否ならその理由を表示し、理由のない失敗（接続切断など）は固定文を表示します。organizationを読み込めない場合、Publish dialogは公開先がないと誤表示せず、読み込み失敗を示します。
-- **workflow run resultにstep名が表示されるようになりました。** run panel、run history、Node Stats、Analyticsでは、stepが内部id（`llm_1731…`）だけで表示され、run panelには進行状況もありませんでした。現在はidの横にstep typeが表示され、run panelには完了したstep数とtotalが表示されます。
-- **workflow editorが作業中に自動reloadされなくなりました。** session refresh（約2時間ごと）やprofile更新時にworkflowを再取得し、canvas、undo history、開いているsettings panelが失われ、直近数秒の編集も失われていました。workflowを開く際にも2回loadされていました。現在は1回だけloadします。
-- **restore中だったworkflow versionが、進行中のsaveで上書きされなくなりました。** 編集から5秒以内、またはsave進行中にversionをrestoreすると、canvasはrestore版でもtoolbarが「Saved」と表示され、serverにはrestore前のversionが残ることがありました。現在はrestoreを要求する前にsaveを停止し、restore版をloadした後に再開します。
-- **workflow versionのrestoreとeditor内のImportがcanvasを変更するようになりました。** 以前はworkflow自体だけが変更され、canvasには古いgraphが残っていました。restore後のgraphが次のcanvas clickで古いgraphに戻ったり、import済みと表示されても何も変わらないことがありました。現在はrestoreまたはimportしたworkflowがcanvasに表示されます。workflow exportでないfileは無視せず、message付きで拒否されます。importはcanvas全体を置き換えるため、stepまたは未保存の編集がある場合は先に確認されます。
-- **未保存の変更がある状態でworkflow editorを離れると、確認されるようになりました。** 「Back to Workflows」やsidebar linkで即座にeditorを離れ、直近5秒の編集が失われていました。現在はstayまたはdiscardして離れるかを確認します。
-- **workflowのrenameが保存され、自動保存で元に戻らなくなりました。** 名前、description、iconの変更がunsavedと表示されてもmanual saveまで送信されず、step移動後5秒以内のrenameがautomatic saveで古い名前に戻っていました。現在は他の編集と同じ5秒の待機後に保存されます。
-- **save中に行った編集がSavedと表示されなくなりました。** server応答時のcanvas内容に対してSavedと表示され、その後の編集が次の編集まで送信されませんでした。現在はunsavedのままになり、通常の待機後に保存されます。Duplicateは複製前に未保存の編集を保存します。
-- **workflowのsaveに直前の編集が含まれるようになりました。** Save、Cmd+S、automatic saveが、最大0.3秒前のcanvasを送信していたため、保存直前に描いたconnectionや入力したfieldが次のsaveまで含まれていませんでした。
-- **canvas変更時にworkflow variableが削除されなくなりました。** Variables panelで定義したvariableが、stepの移動、選択、編集の次に削除され、既にvariableを持つworkflowも開いた時点でunsavedになり、次のautomatic saveで失われていました。現在はVariables panelで削除するまで保持されます。
-- **workflow内のConnector stepでconnectorを指定できるようになりました。** 2つのdropdownにはplaceholderしかなく、editorでconnectorもactionも選べませんでした。現在は自分のconnectorと選択したconnectorのactionが一覧表示されます。別connectorを選択するとactionがクリアされます。無効なconnectorと、他人が所有するdatabase connectorはConnector stepで実行できないため表示されません。
-- **agentが異なるmodelを混在させても、長いconversationがcontext window内に収まるようになりました。** chat context budgetはsystem default modelではなく、turnが使用するmodel（agent独自のmodelとfast model、またはactive model group）から決まり、両方のmodelが読むため、2つのwindowの小さい方にconversationを収めます。圧縮対象のhistoryがfast modelのwindowより大きい場合は連続する複数部分に分けて要約します。以前は1つの大きすぎるrequestとして送信されproviderに拒否され、その後older turnがsummaryなしで削除されていました。context size未設定のmodelは、そのroleのsystem model（default 128,000の`LLM_CONTEXT_SIZE`）として予算計算されます。`CONTEXT_GUARD_MAX_COMPACT_CHUNKS`（default 8）は、1回のcompactionあたりのsummary request数を制限します。
-- **credentialを必要としないshared connectorがfallback switchで隠されなくなりました。** authenticationが「None」のconnectorにはownerから借りるcredentialがありません。以前は「allow fallback」がoffだと、owner以外には、connectorが使用しないcredentialを保存している場合を除いて表示されませんでした。現在は利用権限のある全員（subscriberと、それをbindしたagentのuser）に提示されます。MCP serverは従来どおりです。fallbackがoffの場合、owner以外は、serverに保存されている内容にかかわらず、自分のcredentialで接続するか接続できません。serverのURLとcommand argumentもownerのものだからです。
-- **call recordを持つconversationまたはconnectorを削除できるようになりました。** connectorが呼び出されたconversationの削除（個別、bulk、administratorによる削除）や、呼び出し済みconnectorの削除は、call recordが参照を保持してdeleteを妨げていたためserver errorになっていました。別のuserがconnectorを呼び出したaccountの削除も同様でした。現在は削除が完了し、call recordはそのまま残ります。conversationとconnector名も保持され、呼び出し履歴を維持します。account削除時には、そのaccount自身のcall recordは引き続き削除されます。
-- **action descriptionが長いconnector callがPostgreSQLで記録されるようになりました。** 200文字を超えるdescriptionをPostgreSQLが拒否し、call record自体が残っていませんでした。現在は収まる長さに短縮します。
-- **自分の所有でないknowledge baseをagentにbindすると、保存時に拒否されるようになりました。** knowledge baseは共有できず、agentはownerでないbound knowledge baseを既に無視していました。古いsubscriptionが残っている場合はbinding保存が受け付けられ、agentは設定済みに見えるのに使用されませんでした。現在は`kb_ownership_denied`を返します。
-- **無効にしたknowledge baseがchatから検索されなくなりました。** agentなし、またはknowledge baseをbindしていないagentのconversationでは、assistantがidを使って自分のknowledge baseを検索できます。以前はon/off switchを無視していたため、無効にしたknowledge baseも読み取られていました。現在はassistantにknowledge baseが利用できないことが通知されます。agentにbindされたknowledge baseは以前からswitchに従っていました。
-- **Admin → Sessionsが、serverのtime zoneにかかわらず未expiredのsessionを表示するようになりました。** PostgreSQLではcut-offがAPI serverのUTC offset分ずれていました。UTCより進んだserverでは直近数時間にexpiredしたsessionが残り、遅れたserverではまもなくexpireするsessionが除外されていました。UTCで動作するserverには影響ありませんでした。
-- **workflow errorが問題の内容を表示するようになりました。** 無効な設定のためserverがworkflow保存を拒否すると、editorが問題のstepとfieldをnoticeとstepのbadgeに表示します。automatic saveでも同様です。以前はmanual saveで「Failed to save workflow」だけが表示され、automatic saveでは何も表示されず、編集が理由なく失われていました。import、duplicate、restore、run、batch-run、testの拒否（run数超過、実行中、無効、owner account disabledなど）もgeneric failureではなく理由を表示します。
-- **翻訳メッセージがないerrorで、serverのtextが表示されるようになりました。** アプリ全体で、`errors.some_code`のようなinternal keyが表示されていました。
-- **workflow dry runが、実際には拒否されるworkflowを「valid」と報告しなくなりました。** `POST /api/workflows/{id}/run`に`dry_run`を指定した場合、以前はworkflow structureだけをチェックしていました。現在はcallerによる実行が拒否される理由（accountまたはworkflow ownerのdisabled、token quota、plan、無効なHuman Intervention stepなど）も返します。`valid`は`false`、`errors`に理由、`error_code`にrunが返すcodeが入ります。dry runは何も開始せずrate-limit budgetも使用しないため、同時run数やruns-per-minute limitは予測しません。
-- **workflow trigger keyが、同時にrequestが来ても一度に1つのrunだけを開始するようになりました。** 同時に届いたtrigger requestが同じworkflowのrunをそれぞれ開始できていました。現在は1つだけが実行され、他は`429 workflow_already_running`になります。
-- **API keyまたはorganization tokenを使った多数の同時requestが、互いに停止させなくなりました。** database poolのconnection数を超えるrequestが同時に進行すると、互いに待機してpool timeout後に一斉に失敗していました。現在はkeyまたはtokenのrequest countとlast-used timeを各requestではなく数秒ごとに書き込みます（`API_KEY_USAGE_FLUSH_SEC`、default 5）。そのため一覧に表示される2つの値は最大その時間だけ遅れます。keyまたはtokenの有効性、scope、limitは引き続き各requestでチェックされます。
+- **ワークフローエディターで、より多くの失敗理由がサーバーから表示されるようになりました。** ステータス変更、エクスポート、削除、公開、非公開化、再提出、検証、ワークフローのオープンでは、サーバーの応答にかかわらず固定文が表示されていました。理由付きの拒否ではその理由が表示され、理由のない失敗（接続切断など）では固定文が維持されます。組織を読み込めない場合、Publishダイアログには公開先がないのではなく、組織を読み込めないことが表示されます。
+- **ワークフロー実行結果で、ステップ名が表示されるようになりました。** 実行パネル、実行履歴、Node Stats、Analyticsでは、ステップが内部ID（`llm_1731…`）だけで表示され、実行パネルには進捗が表示されていませんでした。現在はIDの横にステップ種別が表示され、実行パネルには完了したステップ数と総数が表示されます。
+- **ワークフローエディターが、作業中に再読み込みされなくなりました。** セッション更新（約2時間ごと）やプロフィール更新のたびにワークフローを再取得していたため、キャンバス、Undo履歴、開いていた設定パネルが失われ、直前の編集も失われていました。ワークフローを開いた際に二重に読み込まれることもありました。現在は1回だけ読み込みます。
+- **復元中のワークフローバージョンが、すでに開始されていた保存で上書きされなくなりました。** 編集から5秒以内、または保存中にバージョンを復元すると、キャンバスには復元版が表示され、ツールバーは「Saved」と表示される一方、サーバーには復元前の版が残ることがありました。現在は復元を要求する前に保存を停止し、復元版の読み込み後に保存を再開します。
+- **ワークフローバージョンの復元と、エディター内のImportがキャンバスを変更するようになりました。** 以前はワークフロー自体だけが変更され、キャンバスには以前のグラフが表示されていました。現在は復元またはインポートしたワークフローがキャンバスに表示されます。ワークフローエクスポートでないファイルは、無視されずメッセージ付きで拒否されます。インポートはキャンバス全体を置き換えるため、ステップまたは未保存の編集がある場合は確認を求めます。
+- **未保存の変更がある状態でワークフローエディターを離れると、確認されるようになりました。** 「Back to Workflows」やサイドバーリンクを選ぶとすぐにエディターを離れ、直前5秒間の編集が失われていました。現在は、変更を破棄して離れるか、留まるかを確認します。
+- **ワークフローの名前変更が保存され、自動保存で元に戻らなくなりました。** 新しい名前、説明、アイコンは未保存として表示されても手動保存まで送信されず、ステップ移動から5秒以内に名前を変更すると自動保存時に古い名前へ戻っていました。現在は他の編集と同じ5秒の待機後に保存されます。
+- **保存中に行った編集が、保存済みとして表示されなくなりました。** サーバーの応答時点のキャンバスに対して「Saved」と表示され、その後の編集が次の編集まで送信されませんでした。現在は未保存のまま表示され、通常の待機後に保存されます。複製前にも未保存の編集が保存されます。
+- **ワークフローの保存に、直前の編集が含まれるようになりました。** Save、Cmd+S、自動保存では、キャンバスが最大0.3秒前の状態で送信され、直前に描いた接続や入力したフィールドが次回保存まで反映されませんでした。
+- **キャンバス変更時にワークフロー変数が削除されなくなりました。** Variablesパネルで定義した変数が、ステップの移動、選択、編集の次回操作時に削除されていました。変数を持つワークフローは開いた時点で未保存になり、次の自動保存で失われていました。現在はVariablesパネルで削除するまで保持されます。
+- **ワークフローのConnectorステップで、コネクタを指定できるようになりました。** 2つのドロップダウンにはプレースホルダーしか表示されず、エディターでコネクタとアクションを選択できませんでした。現在はコネクタ一覧と、選択したコネクタのアクションが表示されます。別のコネクタを選ぶとアクションが消去されます。無効なコネクタと、他人が所有するデータベースコネクタは、Connectorステップで実行できないため表示されません。
+- **エージェントが混在させるモデルにかかわらず、長い会話がコンテキストウィンドウ内に収まるようになりました。** チャットのコンテキスト予算はシステムのデフォルトモデルではなく、ターンで実行されるモデル（エージェントのモデルと高速モデル、またはアクティブなモデルグループ）から決まります。両方のモデルが会話を読むため、2つのウィンドウの小さい方に収められます。要約対象の履歴が高速モデルのウィンドウより大きい場合は連続した部分に分けて要約されます。以前は1つの大きすぎるリクエストとして送られ、プロバイダーに拒否された後、古いターンが要約なしで削除されていました。コンテキストサイズ未設定のモデルは、その役割のシステムモデル（デフォルト128,000、`LLM_CONTEXT_SIZE`）として予算計算されます。`CONTEXT_GUARD_MAX_COMPACT_CHUNKS`（デフォルト8）が、1回の圧縮あたりの要約リクエスト数を制限します。
+- **認証情報を必要としない共有コネクタが、フォールバックスイッチによって非表示にならなくなりました。** 認証が「None」のコネクタには所有者から借りる認証情報がありません。以前はallow fallbackをオフにすると、コネクタを使わない認証情報を保存していても、所有者以外には表示されませんでした。現在は、購読者や、そのコネクタを紐付けたエージェントのユーザーなど、利用権限のある全員に提示されます。MCPサーバーは変更されません。フォールバックがオフの場合、所有者以外はサーバーに保存された内容にかかわらず、自分の認証情報を使うか、接続できません。
+- **呼び出し記録がある会話やコネクタを削除できるようになりました。** コネクタが呼び出された会話を削除する場合（個別、まとめて、管理者による削除）や、呼び出し済みコネクタを削除する場合、呼び出し記録が参照を保持しているためサーバーエラーになっていました。別ユーザーがコネクタを呼び出したアカウントの削除も同様でした。現在は削除でき、呼び出し記録は会話とコネクタを引き続き示したまま保持されます。アカウント削除では、そのアカウント自身の呼び出し記録は引き続き削除されます。
+- **長いアクション説明を持つコネクタ呼び出しが、PostgreSQLで記録されるようになりました。** 200文字を超える説明をPostgreSQLが拒否し、呼び出し記録全体が残らないことがありました。現在は収まる長さに短縮されます。
+- **自分の所有でないナレッジベースをエージェントに紐付けた場合、保存時に拒否されるようになりました。** ナレッジベースは共有できず、所有者が所有していない紐付け済みナレッジベースはエージェントがすでに無視していました。古い購読が残っている場合は保存だけ成功し、エージェントは設定済みのように見えても使用していませんでした。現在は `kb_ownership_denied` が返されます。
+- **無効にしたナレッジベースがチャットから検索されなくなりました。** エージェントなしの会話や、ナレッジベースを紐付けていないエージェントでは、アシスタントがIDでユーザーのナレッジベースを検索できます。以前は有効・無効の切り替えが無視され、無効化したナレッジベースも検索されていました。現在は利用できないことがアシスタントに伝えられます。エージェントに紐付けられたナレッジベースは、以前から切り替えに従っていました。
+- **Admin → Sessionsに、サーバーのタイムゾーンにかかわらず未期限切れのセッションが表示されるようになりました。** PostgreSQLでは、期限の判定がAPIサーバーのUTCオフセット分ずれていました。UTCより進んだサーバーでは直近数時間に期限切れになったセッションが残り、遅れたサーバーではまもなく期限切れになるセッションが除外されていました。UTCで動作するサーバーには影響ありませんでした。
+- **ワークフローエラーに、何が問題だったかが表示されるようになりました。** 無効な設定のため保存を拒否された場合、エディターが該当する各ステップとフィールドを通知とステップのバッジで示します。自動保存の場合も同様です。以前は手動保存で「Failed to save workflow」だけが表示され、自動保存では何も表示されず、編集が無言で失われていました。インポート、複製、復元、実行、バッチ実行、テストの拒否（実行数超過、実行中、無効、所有者アカウント無効など）も、一般的な失敗ではなく理由を表示します。
+- **翻訳メッセージがないエラーでは、サーバーのテキストが表示されるようになりました。** アプリ全体で、`errors.some_code` のような内部キーが表示されていました。
+- **ワークフローのドライランが、拒否されるワークフローを「valid」と報告しなくなりました。** `dry_run` を指定した `POST /api/workflows/{id}/run` は、以前は構造だけをチェックしていました。現在は呼び出し元による実行が拒否される理由（アカウントまたはワークフロー所有者の無効化、トークンクォータ、プラン、無効なHuman Interventionステップなど）も返します。`valid` は `false`、`errors` には理由、`error_code` には実行時のコードが入ります。ドライランは何も開始せず、レート制限の予算も消費しないため、同時実行数と1分あたりの実行数の制限は予測しません。
+- **ワークフローのトリガーキーが、同時に届いた場合も一度に1実行だけ開始するようになりました。** 同じ瞬間に届いたトリガーリクエストが、同じワークフローの実行をそれぞれ開始することがありました。現在は1つだけが実行され、他は `429 workflow_already_running` を受け取ります。
+- **APIキーまたは組織トークンを使った多数の同時リクエストが、互いに停止させなくなりました。** データベース接続プールの接続数を超えるリクエストが同時に実行されると、互いに待機し、プールのタイムアウト後にまとめて失敗していました。現在はキーまたはトークンのリクエスト数と最終使用時刻が、各リクエストではなく数秒ごとに書き込まれます（`API_KEY_USAGE_FLUSH_SEC`、デフォルト5）。そのため、一覧に表示される2つの値は最大でその秒数分遅れることがあります。キーまたはトークンの有効性、スコープ、制限は引き続きすべてのリクエストで確認されます。
 
 ## [v0.9.4] - 2026-11-09
 

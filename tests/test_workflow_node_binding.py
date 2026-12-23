@@ -98,10 +98,10 @@ class _Manager:
         self.read: list[tuple[str, str]] = []
 
     async def retrieve(self, _query: str, *, kb_id: str, user_id: str, **_: Any) -> list[Any]:
-        from types import SimpleNamespace
+        from fim_one.rag.base import Document
 
         self.read.append((kb_id, user_id))
-        return [SimpleNamespace(content="the leave policy", score=0.9)]
+        return [Document(content="the leave policy", score=0.9)]
 
 
 async def _kb(

@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from fim_one.core.assembly.principal import CallContext
     from fim_one.core.tool.base import BaseTool
     from fim_one.core.tool.registry import ToolRegistry
+    from fim_one.rag.base import Document
 
 logger = logging.getLogger(__name__)
 
@@ -1563,8 +1564,10 @@ class KnowledgeRetrievalExecutor:
                     duration_ms=_ms_since(t0),
                 )
 
+            from fim_one.rag.retrieval_log import merge_by_score
+
             kb_manager = get_kb_manager()
-            all_results: list[dict[str, Any]] = []
+            found: list[tuple[dict[str, Any], Document]] = []
 
             for kb_id in kb_ids:
                 try:
@@ -1577,11 +1580,9 @@ class KnowledgeRetrievalExecutor:
                         viewer_id=viewer_id,
                     )
                     for r in results:
-                        all_results.append({
-                            "kb_id": kb_id,
-                            "content": r.content if hasattr(r, "content") else str(r),
-                            "score": r.score if hasattr(r, "score") else 0,
-                        })
+                        found.append(
+                            ({"kb_id": kb_id, "content": r.content, "score": r.score}, r)
+                        )
                 except Exception as e:
                     # One knowledge base that cannot be searched fails the
                     # step: an empty result would read as "nothing found".
@@ -1599,9 +1600,7 @@ class KnowledgeRetrievalExecutor:
                         duration_ms=_ms_since(t0),
                     )
 
-            # Sort by score descending, limit to top_k
-            all_results.sort(key=lambda x: x.get("score", 0), reverse=True)
-            all_results = all_results[:top_k]
+            all_results = merge_by_score(found, top_k)
 
             # Combine into text
             combined = "\n\n".join(

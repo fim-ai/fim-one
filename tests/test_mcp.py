@@ -14,6 +14,7 @@ import pytest
 
 from fim_one.core.mcp.adapter import (
     CANCELLED_MESSAGE,
+    CUT_OFF_MESSAGE,
     MCPCallError,
     MCPCallTimeoutError,
     MCPToolAdapter,
@@ -216,6 +217,40 @@ class TestCallsThatEndWithoutAnAnswer:
         with pytest.raises(asyncio.CancelledError):
             await task
         assert record.await_args.kwargs["error_message"] == CANCELLED_MESSAGE
+
+    async def test_a_call_its_caller_stopped_raises_no_alert(self) -> None:
+        adapter, record = self._recorded(AsyncMock(side_effect=asyncio.CancelledError))
+        with pytest.raises(asyncio.CancelledError):
+            await adapter.run()
+        assert record.await_args.kwargs["alert_on_failure"] is False
+
+    async def test_a_call_cut_off_by_the_agent_loops_limit_is_a_failure(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fim_one.core.agent import react
+
+        async def hang(*_: Any, **__: Any) -> None:
+            await asyncio.sleep(60)
+
+        adapter, record = self._recorded(hang)
+        monkeypatch.setattr(react, "_TOOL_TIMEOUT_SECONDS", 0.1)
+        with pytest.raises(TimeoutError):
+            await react.ReActAgent._run_tool_guarded(adapter, "s__slow", {})
+        assert record.await_args.kwargs["error_message"] == CUT_OFF_MESSAGE
+        assert "alert_on_failure" not in record.await_args.kwargs
+
+    async def test_the_meta_tool_passes_a_timeout_on(self) -> None:
+        from fim_one.core.mcp.meta_tool import MCPServerMetaTool, MCPServerStub, MCPToolStub
+
+        exc = RuntimeError("Timed out while waiting for response")
+        exc.error = types.SimpleNamespace(code=-32001)  # type: ignore[attr-defined]
+        adapter, _ = self._recorded(AsyncMock(side_effect=exc))
+        stub = MCPServerStub(
+            name="s", description="", tool_count=1, tools=[MCPToolStub(name="slow", description="", input_schema={})]
+        )
+        tool = MCPServerMetaTool(stubs=[stub], adapters={"s": {"slow": adapter}})
+        with pytest.raises(MCPCallTimeoutError):
+            await tool.run(subcommand="call", server="s", tool="slow", parameters={})
 
 
 # ======================================================================

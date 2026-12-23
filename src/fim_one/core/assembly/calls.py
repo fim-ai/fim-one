@@ -88,7 +88,7 @@ def call_recorder(
     logged and dropped: it never fails the call it describes. A failed
     call passed with ``alert_on_failure=False`` (a server that could not be
     connected, which has an alert of its own) does not count towards
-    ``call_failures``.
+    ``call_failures``; neither does one its caller stopped.
     """
     user_id = ctx.principal.user_id or None
     org_id = ctx.binding.org_id if ctx.binding is not None else None
@@ -175,7 +175,7 @@ async def _alert_on_repeated_failures(
     ``(connector_id | mcp_server_id, created_at)`` index. The alert names
     the resource, never the call's arguments or error text.
     """
-    from sqlalchemy import select
+    from sqlalchemy import func, select
 
     from fim_one.core.alerts import (
         CALL_FAILURES,
@@ -183,6 +183,7 @@ async def _alert_on_repeated_failures(
         emit_alert,
         wants_alert,
     )
+    from fim_one.core.mcp.adapter import CANCELLED_MESSAGE
     from fim_one.db.models.connector_call_log import ConnectorCallLog
 
     resource_id = mcp_server_id if kind == "mcp" else connector_id
@@ -195,7 +196,11 @@ async def _alert_on_repeated_failures(
         recent = (
             await session.scalars(
                 select(ConnectorCallLog.success)
-                .where(column == resource_id, ConnectorCallLog.action_name != CONNECT_ACTION_NAME)
+                .where(
+                    column == resource_id,
+                    ConnectorCallLog.action_name != CONNECT_ACTION_NAME,
+                    func.coalesce(ConnectorCallLog.error_message, "") != CANCELLED_MESSAGE,
+                )
                 .order_by(ConnectorCallLog.created_at.desc())
                 .limit(CONSECUTIVE_CALL_FAILURES)
             )

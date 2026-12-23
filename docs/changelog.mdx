@@ -252,9 +252,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 - **An MCP call that runs past its server's time limit is shown as timed out and is not repeated,** and a call the user stopped no longer counts against the server in the MCP Hub.
 - **Leaving an agent or connector with unsaved changes through the sidebar asks first.** Before, only the back arrow and closing the tab did.
 - **The language picked on the sign-in page stays after signing in** for an account that has none set.
-- **Agents and workflows search a knowledge base in the mode it is set to.** A knowledge base set to vector or full-text search was searched in hybrid mode everywhere except its own test page.
+- **Agents and workflows search a knowledge base in the mode it is set to.** A knowledge base set to vector or full-text search was searched in hybrid mode everywhere except its own test page. Results of knowledge bases in different modes are compared on one scale.
 - **The model list is right when an organization limits a model.** Limiting one model hid the others from members outside its departments, and with several limited models each department saw the other's; using a model was always checked correctly.
-- **Several first documents uploaded together to a new knowledge base are all stored.** One of them could fail with "Table 'chunks' already exists".
+- **Several first documents uploaded together to a new knowledge base are all stored,** with several workers too. One of them could fail with "Table 'chunks' already exists".
 - **Text taken from PowerPoint files has line breaks.** It contained the characters `\n` instead. Files already in a knowledge base keep the old text until they are uploaded again.
 - **Two sign-ups with one address at the same moment create one account.** The second is told the address is already registered.
 - **The notice shown after an address is first verified lists the subscriptions lost with an organization**, and no longer suggests linking the organization's sign-in again in Settings, which is not possible.

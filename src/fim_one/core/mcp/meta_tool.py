@@ -21,8 +21,9 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from fim_one.core.tool.base import BaseTool
+from fim_one.core.tool.time_limit import time_limited
 
-from .adapter import MCPCallError, MCPToolAdapter
+from .adapter import MCPCallError, MCPCallTimeoutError, MCPToolAdapter
 
 logger = logging.getLogger(__name__)
 
@@ -290,7 +291,11 @@ class MCPServerMetaTool(BaseTool):
         limit = asyncio.timeout(backstop)
         try:
             async with limit:
-                return await adapter.run(**parameters)
+                with time_limited(backstop):
+                    return await adapter.run(**parameters)
+        except MCPCallTimeoutError:
+            # The loop marks it as timed out, as it does its own limit.
+            raise
         except TimeoutError as exc:
             if limit.expired():
                 # The loop reports its own timeout as one, not as a failed call.

@@ -143,6 +143,7 @@ class KBRetrieveTool(BaseTool):
             kb_ids = [kb_id for kb_id in kb_ids if kb_id in readable]
 
         try:
+            from fim_one.rag.retrieval_log import merge_by_score
             from fim_one.web.deps import get_kb_manager
 
             manager = get_kb_manager()
@@ -158,11 +159,7 @@ class KBRetrieveTool(BaseTool):
                 )
                 all_docs.extend(documents)
 
-            # Sort by score descending, take top_k
-            all_docs.sort(
-                key=lambda d: d.score if d.score is not None else 0, reverse=True
-            )
-            all_docs = all_docs[:top_k]
+            all_docs = merge_by_score([(doc, doc) for doc in all_docs], top_k)
 
             if not all_docs:
                 return "No relevant documents found."

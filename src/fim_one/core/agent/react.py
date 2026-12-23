@@ -36,6 +36,7 @@ from fim_one.core.model.usage import UsageTracker, scope_budget_spent
 from fim_one.core.prompt import is_cache_capable
 from fim_one.core.tool import ToolRegistry
 from fim_one.core.tool.base import reset_progress_reporter, set_progress_reporter
+from fim_one.core.tool.time_limit import time_limited
 from fim_one.core.utils import extract_json, strip_tool_protocol
 
 from .builtin_guardrails import (
@@ -3706,7 +3707,8 @@ class ReActAgent:
             # push an instantly-finishing background tool past the point
             # where the loop drains its notifications.
             async with asyncio.timeout(timeout):
-                return await tool.run(**tool_args)
+                with time_limited(timeout):
+                    return await tool.run(**tool_args)
         except TimeoutError:
             logger.warning(
                 "Tool '%s' timed out after %.0fs", tool_name, timeout,

@@ -12,6 +12,7 @@ from typing import Any
 
 from fim_one.core.assembly.mcp_address import strip_url_secrets
 from fim_one.core.tool.base import BaseTool, progress_reporter
+from fim_one.core.tool.time_limit import time_limit_passed
 from fim_one.core.tool.truncation import truncate_tool_output
 
 logger = logging.getLogger(__name__)
@@ -41,6 +42,8 @@ _REQUEST_TIMEOUT_CODES = frozenset({-32001, 408})
 # The recorded error of a call its caller gave up on (Stop, a closed page, a
 # cancelled batch). The server did not fail; the hub leaves such calls out.
 CANCELLED_MESSAGE = "Cancelled by the caller"
+# The recorded error of a call cut off by a time limit of the caller's.
+CUT_OFF_MESSAGE = "Timed out: no answer within the caller's time limit"
 
 
 # What the text of an error result starts with.
@@ -255,7 +258,7 @@ class MCPToolAdapter(BaseTool):
                 error_message = output[:_ERROR_MESSAGE_MAX_CHARS]
             return MCPCallOutcome(text=truncate_tool_output(output), is_error=not success)
         except asyncio.CancelledError:
-            error_message = CANCELLED_MESSAGE
+            error_message = CUT_OFF_MESSAGE if time_limit_passed() else CANCELLED_MESSAGE
             raise
         except Exception as exc:
             # Whoever called is shown this text (the model, the chat, a
@@ -276,6 +279,9 @@ class MCPToolAdapter(BaseTool):
                 try:
                     # Named like a database call (``db://name/action``). The
                     # server's real URL is not recorded: it can carry a secret.
+                    # A call its caller stopped is not one of the server's
+                    # failures, so it raises no alert about them.
+                    given_up = error_message == CANCELLED_MESSAGE
                     await self._on_call_complete(
                         mcp_server_id=self._server_id,
                         connector_name=self._server_name,
@@ -285,6 +291,7 @@ class MCPToolAdapter(BaseTool):
                         response_time_ms=(time.monotonic_ns() - started) // 1_000_000,
                         success=success,
                         error_message=error_message,
+                        **({"alert_on_failure": False} if given_up else {}),
                     )
                 except Exception:
                     logger.debug("on_call_complete callback failed", exc_info=True)

@@ -5,10 +5,12 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
-import threading
 import re
+import sys
+import threading
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +18,9 @@ import lancedb  # type: ignore[import-untyped]
 import pyarrow as pa  # type: ignore[import-untyped]
 
 from fim_one.rag.base import Document
+
+if sys.platform != "win32":
+    import fcntl
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +36,17 @@ def _validate_id(value: str, name: str = "id") -> str:
 _TABLE_NAME = "chunks"
 # Knowledge bases share these by path; opening a table is short.
 _TABLE_LOCKS = tuple(threading.Lock() for _ in range(32))
+
+
+@contextmanager
+def _process_lock(directory: Path) -> Iterator[None]:
+    """Hold a lock on *directory* against the other processes of this host."""
+    if sys.platform == "win32":
+        yield
+        return
+    with open(directory / ".table.lock", "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield  # closing the file releases it
 
 
 def _search_filter(user_id: str, kb_id: str, exclude_document_ids: Collection[str]) -> str:
@@ -127,8 +143,9 @@ class LanceDBVectorStore:
         schema = self._expected_schema()
         # Several first documents of one knowledge base arrive in threads of
         # their own: without the lock two of them create the table, or one
-        # opens it while another is still writing it.
-        with _TABLE_LOCKS[hash(db.uri) % len(_TABLE_LOCKS)]:
+        # opens it while another is still writing it. The file does the same
+        # between worker processes.
+        with _TABLE_LOCKS[hash(db.uri) % len(_TABLE_LOCKS)], _process_lock(Path(db.uri)):
             if _TABLE_NAME in _list_table_names(db):
                 table = db.open_table(_TABLE_NAME)
                 self._migrate_schema(table, schema)
