@@ -1,224 +1,36 @@
-"""Local (in-process / subprocess) sandbox backend.
+"""Local (subprocess) sandbox backend.
 
-Python code runs in the same process via ``exec()`` with a restricted
+Python code runs in a child process (``python_runner.py``) with a restricted
 namespace.  Shell commands run via ``asyncio.create_subprocess_shell``.
-JavaScript runs via ``node -e`` if Node.js is available on PATH.
+JavaScript runs via ``node`` if Node.js is available on PATH.  All three get
+the cleaned environment from ``build_safe_env``.
 
-Security model: blocklists + restricted builtins (Python only).
-For proper OS-level isolation use :class:`DockerBackend` instead.
+Security model: the application's keys stay in the application process; the
+child processes run as the same user with no OS-level isolation.  For proper
+isolation use :class:`DockerBackend` instead.
 """
 
 from __future__ import annotations
 
-import ast
 import asyncio
-import importlib.abc
-import importlib.machinery
-import io
 import logging
 import os
+import os as _os
 import shutil
 import signal
 import subprocess
 import sys
-import threading
-import traceback
 import uuid
 from pathlib import Path
-from typing import Any
 
-from fim_one.core.security.host_access import local_execution_refusal
+from fim_one.core.security.host_access import local_backend_refusal
 
-from .protocol import SandboxResult
+from . import python_runner
 from ._env_utils import build_safe_env
-
-import os as _os
-
-# Serialises global-state mutation in _execute_python_sync so that concurrent
-# asyncio.to_thread calls don't race on os.chdir / sys.stdout / sys.stderr.
-_SANDBOX_EXEC_LOCK = threading.Lock()
+from .protocol import SandboxResult
+from .python_runner import _validate_python_ast  # noqa: F401 — re-exported for callers
 
 logger = logging.getLogger(__name__)
-
-# -----------------------------------------------------------------------
-# Python sandbox helpers (local mode only — Docker mode doesn't need these)
-# -----------------------------------------------------------------------
-
-
-def _safe_getattr(obj: object, name: str, *args: object) -> object:
-    """getattr wrapper that blocks dunder attribute access."""
-    if isinstance(name, str) and name.startswith("__") and name.endswith("__"):
-        raise AttributeError(f"Access to '{name}' is not allowed in sandbox")
-    return getattr(obj, name, *args)
-
-
-def _safe_setattr(obj: object, name: str, value: object) -> None:
-    """setattr wrapper that blocks dunder attribute access."""
-    if isinstance(name, str) and name.startswith("__") and name.endswith("__"):
-        raise AttributeError(f"Access to '{name}' is not allowed in sandbox")
-    setattr(obj, name, value)
-
-
-def _safe_delattr(obj: object, name: str) -> None:
-    """delattr wrapper that blocks dunder attribute access."""
-    if isinstance(name, str) and name.startswith("__") and name.endswith("__"):
-        raise AttributeError(f"Access to '{name}' is not allowed in sandbox")
-    delattr(obj, name)
-
-
-# Whitelisted builtins exposed to executed code.
-_SAFE_BUILTINS: dict[str, Any] = {
-    name: __builtins__[name] if isinstance(__builtins__, dict) else getattr(__builtins__, name)
-    for name in (
-        "print", "len", "range", "enumerate", "zip", "map", "filter",
-        "sorted", "reversed", "list", "dict", "set", "tuple", "frozenset",
-        "str", "int", "float", "bool", "complex", "bytes", "bytearray",
-        "memoryview", "abs", "round", "min", "max", "sum", "any", "all",
-        "isinstance", "issubclass", "type", "hasattr", "getattr", "setattr",
-        "delattr", "repr", "format", "iter", "next", "slice",
-        "chr", "ord", "hex", "oct", "bin", "pow", "divmod",
-        "hash", "id", "callable", "vars", "dir", "help",
-        # Needed for common patterns: exceptions, None/True/False, etc.
-        "None", "True", "False",
-        "Exception", "BaseException", "ValueError", "TypeError",
-        "KeyError", "IndexError", "AttributeError", "RuntimeError",
-        "StopIteration", "StopAsyncIteration", "ArithmeticError",
-        "ZeroDivisionError", "OverflowError", "FloatingPointError",
-        "LookupError", "FileNotFoundError", "FileExistsError",
-        "PermissionError", "OSError", "IOError", "EOFError",
-        "ImportError", "ModuleNotFoundError", "NameError",
-        "UnboundLocalError", "NotImplementedError", "RecursionError",
-        "UnicodeError", "UnicodeDecodeError", "UnicodeEncodeError",
-        # Comprehension / generator support
-        "property", "staticmethod", "classmethod", "super",
-        "object", "enumerate",
-        # String / number helpers the agent uses
-        "ascii",
-        # Internal helpers required by the interpreter for class/with/etc.
-        "__build_class__", "__name__",
-    )
-    if (isinstance(__builtins__, dict) and name in __builtins__)
-    or (not isinstance(__builtins__, dict) and hasattr(__builtins__, name))
-}
-
-# Override getattr/setattr/delattr with safe wrappers that block dunder access
-# (prevents bypass of AST-level dunder checks via getattr(obj, '__class__') etc.)
-_SAFE_BUILTINS["getattr"] = _safe_getattr
-_SAFE_BUILTINS["setattr"] = _safe_setattr
-_SAFE_BUILTINS["delattr"] = _safe_delattr
-
-# Whitelist of modules allowed to be imported by user code.
-_ALLOWED_MODULES: frozenset[str] = frozenset({
-    "math", "cmath", "json", "re", "datetime", "time", "collections", "itertools",
-    "functools", "string", "textwrap", "decimal", "fractions", "statistics", "random",
-    "hashlib", "base64", "urllib.parse", "dataclasses", "enum", "typing", "copy", "operator",
-    "pprint", "io", "csv", "struct", "array", "bisect", "heapq", "uuid", "html", "difflib",
-    "unicodedata", "numpy", "pandas", "matplotlib", "matplotlib.pyplot", "scipy", "sklearn",
-})
-
-_ALLOWED_TOP_MODULES: frozenset[str] = frozenset({m.split(".")[0] for m in _ALLOWED_MODULES})
-
-
-def _safe_import(
-    name: str,
-    globals: dict[str, Any] | None = None,
-    locals: dict[str, Any] | None = None,
-    fromlist: tuple[str, ...] = (),
-    level: int = 0,
-) -> Any:
-    """Whitelist-based import function for the sandbox."""
-    if level != 0:
-        raise ImportError("Relative imports are not allowed in the sandbox")
-    top = name.split(".")[0]
-    if name not in _ALLOWED_MODULES and top not in _ALLOWED_TOP_MODULES:
-        raise ImportError(f"Import of '{name}' is not allowed in the sandbox")
-    import builtins
-    return builtins.__import__(name, globals, locals, fromlist, level)
-
-
-def _make_safe_open(exec_dir: Path) -> Any:
-    """Create a sandbox-restricted ``open()`` that only allows access within *exec_dir*."""
-    def _safe_open(file: str | Path, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
-        file_path = (exec_dir / str(file)).resolve()
-        if not file_path.is_relative_to(exec_dir.resolve()):
-            raise PermissionError(
-                f"File access outside sandbox directory is not allowed: {file}"
-            )
-        return open(file_path, mode, *args, **kwargs)
-    return _safe_open
-
-
-def _validate_python_ast(code: str) -> str | None:
-    """Reject code that accesses dunder attributes (e.g. __class__, __bases__).
-
-    Returns an error message if dangerous patterns are found, None if safe.
-    """
-    try:
-        tree = ast.parse(code, mode="exec")
-    except SyntaxError:
-        return None  # Let exec() handle syntax errors with proper tracebacks
-
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node.attr.startswith("__") and node.attr.endswith("__"):
-            return (
-                f"Access to dunder attribute '{node.attr}' is not allowed. "
-                "Direct attribute access to double-underscore names is blocked for security."
-            )
-    return None
-
-
-# Modules that should never be importable from user code (local mode only).
-# Defense-in-depth: even though _safe_import uses a whitelist, the blocklist
-# prevents importation if user code somehow bypasses the whitelist check.
-_BLOCKED_MODULES: frozenset[str] = frozenset({
-    "subprocess",
-    "shutil",
-    "ctypes",
-    "multiprocessing",
-    "signal",
-    "resource",
-    "os",
-    "sys",
-    "socket",
-    "http",
-    "urllib",
-    "pathlib",
-    "importlib",
-    "pty",
-    "pickle",
-    "marshal",
-    "code",
-    "gc",
-    "inspect",
-    "threading",
-    "asyncio",
-    "webbrowser",
-    "_thread",
-    "select",
-    "tempfile",
-    "glob",
-    "sqlite3",
-    "smtplib",
-    "ftplib",
-    "telnetlib",
-})
-
-
-class _BlockedImportFinder(importlib.abc.MetaPathFinder):
-    """A sys.meta_path finder that raises ImportError for blocked modules."""
-
-    def find_module(self, fullname: str, path: Any = None) -> None:
-        top_level = fullname.split(".")[0]
-        if top_level in _BLOCKED_MODULES:
-            raise ImportError(f"Import of '{fullname}' is blocked in the sandbox.")
-        return None
-
-    def find_spec(self, fullname: str, path: Any, target: Any = None) -> None:
-        top_level = fullname.split(".")[0]
-        if top_level in _BLOCKED_MODULES:
-            raise ImportError(f"Import of '{fullname}' is blocked in the sandbox.")
-        return None
-
 
 # -----------------------------------------------------------------------
 # Process-group cleanup helper
@@ -289,7 +101,7 @@ class LocalBackend:
         cpu: float | None = None,
     ) -> SandboxResult:
         # Off the event loop: it may ask a network endpoint what it is.
-        refusal = await asyncio.to_thread(local_execution_refusal)
+        refusal = await asyncio.to_thread(local_backend_refusal)
         if refusal is not None:
             return SandboxResult(stdout="", stderr="", exit_code=-1, error=refusal)
         if language == "python":
@@ -316,7 +128,7 @@ class LocalBackend:
         # Not a word list: with the Docker socket in reach, no command is
         # started at all (core/security/host_access.py).
         # Off the event loop: it may ask a network endpoint what it is.
-        refusal = await asyncio.to_thread(local_execution_refusal)
+        refusal = await asyncio.to_thread(local_backend_refusal)
         if refusal is not None:
             return SandboxResult(stdout="", stderr="", exit_code=-1, error=refusal)
         sandbox_dir.mkdir(parents=True, exist_ok=True)
@@ -368,91 +180,63 @@ class LocalBackend:
     async def _run_python(
         self, code: str, *, exec_dir: Path, timeout: int
     ) -> SandboxResult:
-        """Run Python code in-process with restricted sandbox."""
+        """Run Python code in a child process with the restricted namespace.
+
+        The child gets the same cleaned environment as shell and Node
+        commands. The restrictions below (builtins, imports, dunder access)
+        help the model stay on track but are not a boundary; running the code
+        in a separate process keeps the application's own memory and
+        environment (its keys and database URL) out of reach even when they
+        are bypassed. The application marks itself non-dumpable at startup
+        (``harden_process``), so the child cannot read them from ``/proc``.
+        """
         logger.debug("local run_python: exec_dir=%s timeout=%ds pid=%d", exec_dir, timeout, _os.getpid())
         exec_dir.mkdir(parents=True, exist_ok=True)
         script = exec_dir / f"script_{uuid.uuid4().hex[:8]}.py"
         script.write_text(code, encoding="utf-8")
 
         try:
-            output: str = await asyncio.wait_for(
-                asyncio.to_thread(self._execute_python_sync, code, exec_dir),
-                timeout=timeout,
+            proc = await asyncio.create_subprocess_exec(
+                # -I: no PYTHON* variables, no user site, nothing from the
+                # working directory on sys.path. The runner is a plain file
+                # with stdlib imports only: importing fim_one here would run
+                # its import-time key handling with the cleaned environment.
+                sys.executable, "-I", python_runner.__file__, str(script),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                cwd=str(exec_dir),
+                env=build_safe_env(str(exec_dir)),
+                start_new_session=True,
             )
-        except TimeoutError:
-            return SandboxResult(
-                stdout="", stderr="", exit_code=124, timed_out=True
-            )
+            try:
+                stdout_bytes, stderr_bytes = await asyncio.wait_for(
+                    proc.communicate(), timeout=timeout
+                )
+            except TimeoutError:
+                _kill_proc_tree(proc)
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=5)
+                except TimeoutError:
+                    pass
+                return SandboxResult(
+                    stdout="", stderr="", exit_code=124, timed_out=True
+                )
+        except OSError as exc:
+            return SandboxResult(stdout="", stderr="", exit_code=-1, error=str(exc))
 
-        # _execute_python_sync returns either stdout or a traceback string
-        # (stderr is mixed into stdout for legacy compat; exit_code derived)
+        # The runner prints either the captured output or a traceback
+        # (stderr is mixed into stdout for legacy compat; exit_code derived).
+        output = stdout_bytes.decode("utf-8", errors="replace")
+        if proc.returncode != 0:
+            # The runner itself failed (killed, out of memory, crashed).
+            err = stderr_bytes.decode("utf-8", errors="replace")
+            return SandboxResult(
+                stdout=output, stderr=err, exit_code=proc.returncode or 1
+            )
         exit_code = 0 if not output.startswith("Traceback") else 1
         result = SandboxResult(stdout=output, stderr="", exit_code=exit_code)
         result.script_path = script
         return result
-
-    def _execute_python_sync(self, code: str, exec_dir: Path) -> str:
-        """Synchronous in-process Python execution (called from thread pool)."""
-        # Pre-configure matplotlib CJK fonts if available.
-        try:
-            import matplotlib  # type: ignore[import-not-found]
-            matplotlib.rcParams["font.sans-serif"] = [
-                "PingFang SC", "STHeiti", "SimHei", "Helvetica",
-            ]
-            matplotlib.rcParams["axes.unicode_minus"] = False
-        except ImportError:
-            pass
-
-        exec_dir.mkdir(parents=True, exist_ok=True)
-
-        stdout_capture = io.StringIO()
-        stderr_capture = io.StringIO()
-        # Build a restricted builtins dict with safe import and sandboxed open
-        _sandbox_builtins = {**_SAFE_BUILTINS, "__import__": _safe_import, "open": _make_safe_open(exec_dir)}
-        namespace: dict[str, Any] = {"__builtins__": _sandbox_builtins}
-
-        # AST validation — block dunder attribute access patterns
-        ast_error = _validate_python_ast(code)
-        if ast_error is not None:
-            return f"[Sandbox] {ast_error}"
-
-        import_blocker = _BlockedImportFinder()
-        sys.meta_path.insert(0, import_blocker)
-
-        _saved_modules: dict[str, Any] = {}
-        for mod_name in list(sys.modules):
-            top = mod_name.split(".")[0]
-            if top in _BLOCKED_MODULES:
-                _saved_modules[mod_name] = sys.modules.pop(mod_name)
-
-        try:
-            with _SANDBOX_EXEC_LOCK:
-                old_stdout = sys.stdout
-                old_stderr = sys.stderr
-                old_cwd = os.getcwd()
-                try:
-                    os.chdir(str(exec_dir))
-                    sys.stdout = stdout_capture
-                    sys.stderr = stderr_capture
-                    exec(code, namespace)
-                except Exception:
-                    return traceback.format_exc()
-                finally:
-                    sys.stdout = old_stdout
-                    sys.stderr = old_stderr
-                    os.chdir(old_cwd)
-        finally:
-            sys.modules.update(_saved_modules)
-            try:
-                sys.meta_path.remove(import_blocker)
-            except ValueError:
-                pass
-
-        output = stdout_capture.getvalue()
-        stderr_text = stderr_capture.getvalue()
-        if stderr_text:
-            output = output + "[stderr]\n" + stderr_text
-        return output
 
     async def _run_node(
         self, code: str, *, exec_dir: Path, timeout: int

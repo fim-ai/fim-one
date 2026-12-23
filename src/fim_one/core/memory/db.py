@@ -207,9 +207,11 @@ async def _persist_synthetic_tool_results(
         return 0
 
     try:
+        from sqlalchemy import select as sa_select
+        from sqlalchemy import text as sa_text
+
         from fim_one.db import create_session
         from fim_one.db.models import Message as MessageModel
-        from sqlalchemy import select as sa_select, text as sa_text
 
         async with create_session() as session:
             bind = session.get_bind()
@@ -416,9 +418,10 @@ class DbMemory(BaseMemory):
             A list of ``ChatMessage`` objects fitting within the token budget.
         """
         try:
+            from sqlalchemy import select as sa_select
+
             from fim_one.db import create_session
             from fim_one.db.models import Message as MessageModel
-            from sqlalchemy import select as sa_select
 
             async with create_session() as session:
                 # Include ``role="tool"`` so previously-persisted
@@ -460,6 +463,8 @@ class DbMemory(BaseMemory):
                     if row.role == "user" and meta:
                         from fim_one.core.agent.context.host_page import (
                             METADATA_KEY as _PAGE_KEY,
+                        )
+                        from fim_one.core.agent.context.host_page import (
                             HostPageContext,
                         )
 

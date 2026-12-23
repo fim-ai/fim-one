@@ -642,6 +642,10 @@ class OpenAICompatibleLLM(BaseLLM):
                 model,
                 provider,
             )
+            # Ollama / vLLM need no key, but the OpenAI SDK behind LiteLLM
+            # refuses an empty one before sending anything.
+            if not api_key and self._api_base and self._litellm_model.startswith("openai/"):
+                self._api_key = "not-needed"
         self._default_temperature = default_temperature
         self._default_max_tokens = default_max_tokens
         self._default_top_p = default_top_p
@@ -1922,6 +1926,10 @@ class OpenAICompatibleLLM(BaseLLM):
         # Strip <think>...</think> from content (providers like MiniMax embed
         # CoT this way instead of using an API-level reasoning field).
         content = msg.content
+        if not content:
+            refusal = getattr(msg, "refusal", None)
+            if isinstance(refusal, str) and refusal:
+                content = refusal
         if isinstance(content, str) and "<think>" in content:
             think_parts: list[str] = []
 

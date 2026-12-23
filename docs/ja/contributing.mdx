@@ -10,7 +10,7 @@ description: "FIM One貢献者向けの開発規約、型安全性、テスト�
 
 ## セットアップ
 
-前提条件: Python 3.11+、[uv](https://docs.astral.sh/uv/)、Node.js 18+、pnpm。
+前提条件: Python 3.11.5 以降、[uv](https://docs.astral.sh/uv/)、Node.js 18 以降、pnpm。
 
 ```bash
 git clone https://github.com/fim-ai/fim-one.git && cd fim-one
@@ -21,10 +21,10 @@ bash scripts/setup-hooks.sh                # pre-commit hooks (required)
 ```
 
 <Note>
-  `LLM_API_KEY` はバックエンドをローカルで実行するか、コミット時に自動翻訳されたロケール出力をプレビューするためにのみ必要です。キーを持たないコントリビューターは、EN の変更をコミットできます。GitHub Actions ワークフローが PR マージ後に `master` で翻訳します。下記の [i18n](#i18n) を参照してください。
+  `LLM_API_KEY` は、バックエンドをローカルで実行する場合、またはコミット時に自動翻訳されたロケール出力をプレビューする場合にのみ必要です。キーを持たないコントリビューターも EN の変更をコミットできます — PR のマージ後、GitHub Actions のワークフローが `master` 上で翻訳を実行します。以下の [国際化](#i18n) を参照してください。
 </Note>
 
-すべてが機能することを確認します:
+すべてが正常に動作することを確認します:
 
 ```bash
 uv run pytest tests/ -x -q                # tests

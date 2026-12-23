@@ -99,6 +99,10 @@ function OAuthBindingsSection({ user, onUnbind, onConnect }: { user: UserInfo; o
   const bindingMap = new Map(bindings.map((b) => [b.provider, b]))
   const hasPassword = user.has_password ?? false
   const canUnbindAny = hasPassword || bindings.length > 1
+  const isBuiltIn = (provider: string) => (SUPPORTED_PROVIDERS as readonly string[]).includes(provider)
+  // An account only a configured identity provider lets in: the server refuses
+  // to link a social sign-in to it, so none is offered.
+  const heldByProvider = !hasPassword && bindings.length > 0 && !bindings.some((b) => isBuiltIn(b.provider))
 
   return (
     <div className="space-y-4">
@@ -109,7 +113,7 @@ function OAuthBindingsSection({ user, onUnbind, onConnect }: { user: UserInfo; o
         </p>
       </div>
       <div className="space-y-3 max-w-md">
-        {SUPPORTED_PROVIDERS.map((provider) => {
+        {(heldByProvider ? [] : SUPPORTED_PROVIDERS).map((provider) => {
           const binding = bindingMap.get(provider)
           const isBound = !!binding
           // Disable unbind when: no password AND this is the only binding left
@@ -212,7 +216,7 @@ function OAuthBindingsSection({ user, onUnbind, onConnect }: { user: UserInfo; o
         {/* Links made by signing in through a configured identity provider.
             They are managed by whoever administers that provider. */}
         {bindings
-          .filter((b) => !(SUPPORTED_PROVIDERS as readonly string[]).includes(b.provider))
+          .filter((b) => !isBuiltIn(b.provider))
           .map((binding) => (
             <div key={binding.provider} className="flex items-center gap-3 rounded-md border p-3">
               <KeyRound className="h-5 w-5 text-muted-foreground" />

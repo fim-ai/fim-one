@@ -10,7 +10,7 @@ description: "Conventions de développement, sécurité des types, tests et norm
 
 ## Configuration
 
-Prérequis : Python 3.11+, [uv](https://docs.astral.sh/uv/), Node.js 18+, pnpm.
+Prérequis : Python 3.11.5+, [uv](https://docs.astral.sh/uv/), Node.js 18+, pnpm.
 
 ```bash
 git clone https://github.com/fim-ai/fim-one.git && cd fim-one
@@ -21,7 +21,7 @@ bash scripts/setup-hooks.sh                # pre-commit hooks (required)
 ```
 
 <Note>
-  `LLM_API_KEY` est requis uniquement pour exécuter le backend localement ou pour prévisualiser la sortie des paramètres régionaux traduits automatiquement lors de la validation. Les contributeurs sans clé peuvent toujours valider les modifications EN — un workflow GitHub Actions traduit sur `master` après la fusion de la PR. Voir [i18n](#i18n) ci-dessous.
+  `LLM_API_KEY` est uniquement requis pour exécuter le backend en local ou pour prévisualiser la sortie des locales traduites automatiquement lors d’un commit. Les contributeurs sans clé peuvent tout de même committer des modifications EN — un workflow GitHub Actions effectue la traduction sur `master` après la fusion de la PR. Consultez [i18n](#i18n) ci-dessous.
 </Note>
 
 Vérifiez que tout fonctionne :

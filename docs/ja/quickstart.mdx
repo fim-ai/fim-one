@@ -1,12 +1,12 @@
 ---
 title: "クイックスタート"
 icon: "bolt"
-description: "FIM Oneを数分で実行するか、クラウド版を今すぐお試しください。"
+description: "FIM Oneを数分で起動するか、クラウド版をすぐにお試しいただけます。"
 ---
 
 <Tip>
-  **☁️ オプション 0: クラウド（セットアップ不要）**
-  セルフホストしたくない場合は、[**cloud.fim.ai**](https://cloud.fim.ai/) で FIM One を今すぐお試しください — Docker、API キー、設定は不要です。サインインするだけで準備完了です。_アーリーアクセス。_
+  **☁️ オプション0：クラウド（セットアップ不要）**
+  セルフホストを希望しませんか？[**cloud.one.fim.ai**](https://cloud.one.fim.ai/)でFIM Oneをすぐにお試しいただけます。DockerもAPI keysも設定も必要ありません。サインインするだけで準備完了です。 _早期アクセス。_
 </Tip>
 
 ## オプション A: Docker（推奨）
@@ -41,7 +41,7 @@ docker compose logs -f        # view logs
 
 ## オプション B：ローカル開発
 
-前提条件：Python 3.11 以降、[uv](https://docs.astral.sh/uv/)、Node.js 18 以降、pnpm。
+前提条件：Python 3.11.5 以降、[uv](https://docs.astral.sh/uv/)、Node.js 18 以降、pnpm。
 
 ```bash
 git clone https://github.com/fim-ai/fim-one.git
@@ -58,10 +58,10 @@ cd frontend && pnpm install && cd ..
 ./start.sh dev
 ```
 
-| コマンド          | 起動するもの                                             | URL                                      |
+| コマンド          | 起動内容                                             | URL                                      |
 | ---------------- | ------------------------------------------------------- | ---------------------------------------- |
 | `./start.sh`         | Next.js + FastAPI                                       | http://localhost:3000（UI）+ :8000（API） |
-| `./start.sh dev`     | 同じ構成、ホットリロードあり（Python `--reload` + Next.js HMR） | 同じ                                     |
+| `./start.sh dev`     | 同じ構成でホットリロード（Python の `--reload` + Next.js HMR） | 同じ                                     |
 | `./start.sh dev:api` | API のみ、開発モード（`--reload`）                         | http://localhost:8000/api                |
 | `./start.sh dev:ui`  | Next.js のみ、開発モード（HMR）                           | http://localhost:3000                    |
 | `./start.sh api`     | FastAPI のみ（ヘッドレス、統合またはテスト用）     | http://localhost:8000/api                |

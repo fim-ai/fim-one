@@ -10,7 +10,7 @@ description: "FIM One 贡献者的开发规范、类型安全、测试和代码�
 
 ## 设置
 
-前置条件：Python 3.11+、[uv](https://docs.astral.sh/uv/)、Node.js 18+、pnpm。
+前置条件：Python 3.11.5+、[uv](https://docs.astral.sh/uv/)、Node.js 18+、pnpm。
 
 ```bash
 git clone https://github.com/fim-ai/fim-one.git && cd fim-one
@@ -21,10 +21,10 @@ bash scripts/setup-hooks.sh                # pre-commit hooks (required)
 ```
 
 <Note>
-  `LLM_API_KEY` 仅在本地运行后端或在提交时预览自动翻译的区域设置输出时需要。没有密钥的贡献者仍然可以提交英文更改 — GitHub Actions 工作流在 PR 合并后在 `master` 上进行翻译。请参阅下面的 [i18n](#i18n)。
+  仅在本地运行后端或在提交时预览自动翻译的语言环境输出时才需要 `LLM_API_KEY`。没有密钥的贡献者仍然可以提交英文更改——GitHub Actions 会在 PR 合并后于 `master` 上进行翻译。请参阅下方的[国际化](#i18n)。
 </Note>
 
-验证一切正常：
+验证一切是否正常：
 
 ```bash
 uv run pytest tests/ -x -q                # tests

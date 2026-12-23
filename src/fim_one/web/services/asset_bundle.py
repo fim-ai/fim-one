@@ -72,10 +72,10 @@ import re
 import shlex
 import uuid
 import weakref
-from itertools import pairwise
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
-from collections.abc import Callable
+from itertools import pairwise
 from typing import Annotated, Any, Literal
 from urllib.parse import unquote, urlsplit, urlunsplit
 
@@ -93,7 +93,6 @@ from fim_one.core.assembly.mcp_address import (
 )
 from fim_one.core.assembly.visibility import resolve_visibility
 from fim_one.core.audit import actions
-from fim_one.web.audit_events import record_resource
 from fim_one.db.models.agent import Agent
 from fim_one.db.models.connector import Connector, ConnectorAction
 from fim_one.db.models.knowledge_base import KnowledgeBase
@@ -101,6 +100,7 @@ from fim_one.db.models.mcp_server import MCPServer
 from fim_one.db.models.skill import Skill
 from fim_one.db.models.user import User
 from fim_one.db.models.workflow import Workflow
+from fim_one.web.audit_events import record_resource
 from fim_one.web.exceptions import AppError
 from fim_one.web.schemas.agent import AgentCreate
 from fim_one.web.schemas.connector import ConnectorImportRequest
@@ -122,9 +122,9 @@ __all__ = [
     "MAX_BUNDLE_BYTES",
     "MAX_ITEMS",
     "REMOVED",
-    "ImportedAsset",
     "ImportResult",
     "ImportWarning",
+    "ImportedAsset",
     "export_agent_bundle",
     "import_bundle",
 ]

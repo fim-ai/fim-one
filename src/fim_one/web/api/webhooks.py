@@ -202,6 +202,12 @@ async def _handle_subscription_updated(
     accordingly. ``cancel_at_period_end`` flips here when the user opts
     out via the Customer Portal — but we leave the user's plan_id alone
     until period_end (handled by the lifecycle sweep).
+
+    A canceled subscription never comes back in Stripe, and Stripe does
+    not guarantee event order: an older ``updated`` can arrive after
+    ``deleted``. Status and period fields from that event are ignored so
+    the row stays canceled. A newer price on the same event is still
+    applied, because ``deleted`` does not copy the plan.
     """
     obj = _event_obj(event)
     subscription_id = obj.get("id")
@@ -224,9 +230,21 @@ async def _handle_subscription_updated(
         )
         return
 
+    period_end = _from_stripe_ts(obj.get("current_period_end"))
+    if sub_row.status == "canceled":
+        # Keep the canceled status. A late plan-change ``updated`` can
+        # still carry a price that ``deleted`` never stored.
+        logger.info(
+            "customer.subscription.updated for already canceled sub %s — keeping canceled status",
+            subscription_id,
+        )
+        await _sync_subscription_plan(
+            obj, sub_row, db, period_end=sub_row.current_period_end
+        )
+        return
+
     sub_row.status = str(obj.get("status") or sub_row.status)
     period_start = _from_stripe_ts(obj.get("current_period_start"))
-    period_end = _from_stripe_ts(obj.get("current_period_end"))
     if period_start is not None:
         sub_row.current_period_start = period_start
     if period_end is not None:
@@ -235,33 +253,51 @@ async def _handle_subscription_updated(
     sub_row.canceled_at = _from_stripe_ts(obj.get("canceled_at"))
     sub_row.updated_at = _utcnow()
 
+    await _sync_subscription_plan(obj, sub_row, db, period_end=period_end)
+
+
+async def _sync_subscription_plan(
+    obj: dict[str, Any],
+    sub_row: Subscription,
+    db: AsyncSession,
+    *,
+    period_end: datetime | None,
+) -> None:
+    """Copy a price swap onto the subscription row and the owning user."""
     items = (obj.get("items") or {}).get("data") or []
     new_price_id = items[0]["price"]["id"] if items else ""
-    if new_price_id and new_price_id != sub_row.stripe_price_id:
-        sub_row.stripe_price_id = new_price_id
-        plan_row = (
-            await db.execute(
-                select(BillingPlan).where(
-                    BillingPlan.stripe_price_id == new_price_id
-                )
+    if not new_price_id or new_price_id == sub_row.stripe_price_id:
+        return
+
+    sub_row.stripe_price_id = new_price_id
+    sub_row.updated_at = _utcnow()
+    plan_row = (
+        await db.execute(
+            select(BillingPlan).where(
+                BillingPlan.stripe_price_id == new_price_id
             )
-        ).scalar_one_or_none()
-        if plan_row is not None:
-            sub_row.plan_id = plan_row.id
-            user = await db.get(User, sub_row.user_id)
-            if user is not None:
-                await record_plan_change(
-                    db,
-                    user,
-                    actions.BILLING_PLAN_CHANGE,
-                    plan_from=user.plan_id,
-                    plan_to=plan_row.id,
-                    source="stripe webhook",
-                    detail=f"subscription updated; plan={plan_row.slug}",
-                )
-                user.plan_id = plan_row.id
-                if period_end is not None:
-                    user.quota_reset_at = period_end
+        )
+    ).scalar_one_or_none()
+    if plan_row is None:
+        return
+
+    sub_row.plan_id = plan_row.id
+    user = await db.get(User, sub_row.user_id)
+    if user is None:
+        return
+
+    await record_plan_change(
+        db,
+        user,
+        actions.BILLING_PLAN_CHANGE,
+        plan_from=user.plan_id,
+        plan_to=plan_row.id,
+        source="stripe webhook",
+        detail=f"subscription updated; plan={plan_row.slug}",
+    )
+    user.plan_id = plan_row.id
+    if period_end is not None:
+        user.quota_reset_at = period_end
 
 
 async def _handle_subscription_deleted(

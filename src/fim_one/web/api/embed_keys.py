@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from fim_one.core import org_permissions as perms
 from fim_one.core.audit import actions
 from fim_one.core.audit import writer as audit
 from fim_one.core.audit.redact import diff_changes
@@ -34,7 +35,6 @@ from fim_one.db.models.identity import EMBED_PROVIDER_TYPE, ExternalIdentity, Id
 from fim_one.db.models.organization import Organization, OrgUnitGrant
 from fim_one.web.api.oauth import _require_session_user
 from fim_one.web.api.org_tokens import ManagerReach, agents_out_of_reach, manager_reach
-from fim_one.core import org_permissions as perms
 from fim_one.web.auth import require_org_permission
 from fim_one.web.embed import MAX_AGENTS, MAX_ALLOWED_ORIGINS, new_embed_secret, normalize_origin
 from fim_one.web.exceptions import AppError

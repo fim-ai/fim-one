@@ -37,9 +37,9 @@ from fim_one.rag.base import Document
 from fim_one.rag.document_access import (
     hidden_document_ids,
     normalize_scope,
-    unknown_scope_entries,
     scope_admits,
     scope_entries,
+    unknown_scope_entries,
     viewer_unit_ids,
 )
 from fim_one.rag.manager import KnowledgeBaseManager

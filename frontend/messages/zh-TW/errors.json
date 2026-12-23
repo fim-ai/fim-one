@@ -300,5 +300,9 @@
   "too_many_concurrent_eval_runs": "您已有{limit}個執行中的評估工作。請等待其中一個完成。",
   "cannot_unlink_last_admin": "這是唯一啟用中的平台管理員，而此連結是其唯一的登入方式。請為其設定密碼，或先新增其他管理員。",
   "credential_not_found": "找不到認證資料。",
-  "unit_not_a_department": "只能選擇部門作為隸屬單位；工作區和群組會列出其成員。"
+  "unit_not_a_department": "只能選擇部門作為隸屬單位；工作區和群組會列出其成員。",
+  "system_not_initialized": "系統管理員帳戶尚未建立。",
+  "setup_token_not_configured": "伺服器沒有設定安裝權杖。請設定 FIM_SETUP_TOKEN 並重新啟動，然後在此輸入。",
+  "setup_token_invalid": "安裝權杖不相符。",
+  "session_invalidated": "此工作階段已無效。請重新登入。"
 }

@@ -81,62 +81,62 @@ description: "FIM One についてのよくある質問 — セットアップ�
 ## デプロイ
 
 <AccordionGroup>
-  <Accordion title="システム要件を教えてください。">
+  <Accordion title="システム要件を教えてください">
     **最小要件:**
 
     | リソース | 要件 |
     |----------|-------------|
-    | **Python** | 3.11+ |
-    | **RAM** | 最低 2 GB |
-    | **ディスク** | 1 GB の空き容量（アップロードしたドキュメントとベクトルストア用の容量は別途必要） |
-    | **Node.js** | 18+（ローカル開発用） |
+    | **Python** | 3.11.5以降 |
+    | **RAM** | 最低2 GB |
+    | **ディスク** | 1 GBの空き容量（アップロードしたドキュメントとベクトルストア用の容量を除く） |
+    | **Node.js** | 18以降（ローカル開発用） |
 
     **本番環境での推奨要件:**
 
     | リソース | 推奨 |
     |----------|----------------|
-    | **RAM** | 4 GB 以上（特に埋め込みモデルをローカルで実行する場合） |
-    | **CPU** | 2 コア以上 |
-    | **データベース** | 複数ワーカーでのデプロイには PostgreSQL |
+    | **RAM** | 4 GB以上（特に埋め込みモデルをローカルで実行する場合） |
+    | **CPU** | 2コア以上 |
+    | **データベース** | マルチワーカー構成ではPostgreSQL |
 
-    **Docker の代替案:** Docker 20+ と Docker Compose v2。ローカルの Python や Node.js は不要です。すべてコンテナ内でビルドされます。
+    **Dockerの代替構成:** Docker 20以降とDocker Compose v2。ローカルのPythonやNode.jsは不要です — すべてコンテナ内でビルドされます。
   </Accordion>
 
-  <Accordion title="FIM One は ARM / Apple Silicon で動作しますか？">
-    はい。Docker とローカル開発のどちらも、Apple Silicon（M1/M2/M3/M4）搭載 Mac を含む ARM アーキテクチャで動作します。Docker イメージは `linux/arm64` 向けにネイティブでビルドされ、すべての Python と Node.js の依存関係に ARM 対応の wheel またはフォールバックが用意されています。
+  <Accordion title="FIM OneはARM / Apple Siliconで動作しますか？">
+    はい。Dockerとローカル開発のどちらも、Apple Silicon（M1/M2/M3/M4）搭載Macを含むARMアーキテクチャで動作します。Dockerイメージは`linux/arm64`向けにネイティブビルドされ、すべてのPythonおよびNode.js依存関係にはARM互換のwheelまたはフォールバックが用意されています。
   </Accordion>
 
   <Accordion title="どのデータベースがサポートされていますか？">
-    FIM One は、データベースを 2 つの異なる方法で使用します。
+    FIM Oneでは、データベースを2つの異なる用途で使用します。
 
-    **1. 内部データベース（FIM One 自身のデータ）:**
-    - **SQLite** — 設定不要のデフォルトで、開発環境や単一ワーカーでのデプロイに適しています。
-    - **PostgreSQL** — 本番環境に推奨され、複数ワーカーのセットアップ（`WORKERS > 1`）には必須です。
+    **1. 内部データベース（FIM One独自のデータ）:**
+    - **SQLite** — 設定不要のデフォルトで、開発環境やシングルワーカー構成に適しています。
+    - **PostgreSQL** — 本番環境に推奨され、マルチワーカー構成（`WORKERS > 1`）では必須です。
 
     **2. コネクタの接続先（接続するシステム）:**
 
-    FIM One は、Database Connectors を介して外部データベースにデータソースとして接続できます。
+    FIM Oneは、Database Connectorsを介して外部データベースにデータソースとして接続できます。
 
-    | データベース | ステータス |
+    | データベース | 状態 |
     |----------|--------|
-    | PostgreSQL | サポート対象 |
-    | MySQL | サポート対象 |
-    | DM (Dameng) | サポート対象 |
-    | KingbaseES | サポート対象 |
-    | Highgo | サポート対象 |
+    | PostgreSQL | 対応 |
+    | MySQL | 対応 |
+    | DM (Dameng) | 対応 |
+    | KingbaseES | 対応 |
+    | Highgo | 対応 |
 
-    データベースコネクタは、`list_tables`、`discover`、`query` 操作を備えた 1 つの `database` ツールを通じてエージェントに公開されます（`DATABASE_TOOL_MODE=legacy` を設定すると、コネクタごとに 3 つのツールへ戻ります）。スキーマのイントロスペクションと AI によるアノテーションが含まれており、クエリはデフォルトで読み取り専用です。データベースコネクタは所有者専用で、共有することはできません。
+    データベースコネクタは、`list_tables`、`discover`、`query`操作を備えた1つの`database`ツールを通じてエージェントに公開されます（`DATABASE_TOOL_MODE=legacy`を設定すると、コネクタごとに3つのツールへ戻ります）。スキーマのイントロスペクションとAIによるアノテーションが含まれており、クエリはデフォルトで読み取り専用です。データベースコネクタは所有者専用で、共有できません。
   </Accordion>
 
   <Accordion title="複数のユーザーで同じインスタンスを共有できますか？">
-    はい。FIM One は、最初からマルチテナントデプロイメント向けに構築されています。
+    はい。FIM Oneは、最初からマルチテナント構成向けに設計されています。
 
-    - **JWT 認証** — トークンベースの認証と、ユーザーごとのセッション分離。
-    - **組織分離** — リソース（エージェント、コネクタ、MCP サーバー）は組織単位でスコープされます。ナレッジベースは所有者専用で、直接共有されることはありません。
-    - **ロールベースのアクセス制御** — 適切な権限境界を持つ管理者ロールとユーザーロール。
-    - **リソース所有権** — 会話と設定はユーザーごとに分離されます。
+    - **JWT認証** — ユーザーごとにセッションを分離するトークンベースの認証。
+    - **組織分離** — リソース（エージェント、コネクタ、MCPサーバー）は組織単位でスコープされます。ナレッジベースは所有者専用で、直接共有されることはありません。
+    - **ロールベースのアクセス制御** — 適切な権限境界を備えた管理者ロールとユーザーロール。
+    - **リソースの所有権** — 会話と設定はユーザーごとに分離されます。
 
-    複数ユーザー向けの本番環境では、内部データベースとして PostgreSQL を使用し、想定される同時実行数に合わせて `WORKERS` を設定してください。
+    複数ユーザーで本番環境にデプロイする場合は、内部データベースとしてPostgreSQLを使用し、想定する同時実行数に合わせて`WORKERS`を設定してください。
   </Accordion>
 </AccordionGroup>
 
@@ -202,38 +202,38 @@ description: "FIM One についてのよくある質問 — セットアップ�
   </Accordion>
 </AccordionGroup>
 
-## 貢献
+## コントリビューション
 
 <AccordionGroup>
-  <Accordion title="FIM Oneにどのように貢献できますか？">
-    FIM Oneは、コード、ドキュメント、翻訳、バグレポート、機能提案など、あらゆる種類の貢献を歓迎しています。
+  <Accordion title="FIM One に貢献するにはどうすればよいですか？">
+    FIM One では、コード、ドキュメント、翻訳、バグ報告、機能のアイデアなど、あらゆる形の貢献を歓迎しています。
 
-    **はじめ方：**
-    1. [貢献ガイド](https://github.com/fim-ai/fim-one/blob/master/CONTRIBUTING.md)を読んで、セットアップ手順、コーディング規約、PRプロセスを確認してください。
-    2. [Good First Issues](https://github.com/fim-ai/fim-one/labels/good%20first%20issue)を参照して、初心者向けの厳選されたタスクを探してください。
-    3. [Open Issues](https://github.com/fim-ai/fim-one/issues)でバグと機能リクエストを確認してください。
+    **始めるには:**
+    1. セットアップ手順、コーディング規約、PR の進め方については、[コントリビューションガイド](https://github.com/fim-ai/fim-one/blob/master/CONTRIBUTING.md)をお読みください。
+    2. 初心者に適したタスクをまとめた[最初に取り組むのに適した Issue](https://github.com/fim-ai/fim-one/labels/good%20first%20issue)を確認してください。
+    3. バグや機能リクエストについては、[オープン Issue](https://github.com/fim-ai/fim-one/issues)を確認してください。
 
-    **パイオニアプログラム：** PRがマージされた最初の100人の貢献者は、**創設貢献者**として認識され、永続的なクレジット、プロフィールバッジ、優先的なイシューサポートが付与されます。
+    **パイオニアプログラム:** PR が初めてマージされた最初の 100 名のコントリビューターは、永続的なクレジット、プロフィールバッジ、Issue に関する優先サポートが提供される**創設コントリビューター**として認定されます。
   </Accordion>
 
-  <Accordion title="技術スタックは何ですか？">
+  <Accordion title="技術スタックはどのようなものですか？">
     | レイヤー | テクノロジー |
     |-------|-----------|
-    | **バックエンド** | Python 3.11+, FastAPI, SQLAlchemy, Alembic, asyncio |
-    | **フロントエンド** | Next.js, React, TypeScript, Tailwind CSS, shadcn/ui |
-    | **LLM統合** | OpenAI互換API（プロバイダー非依存） |
-    | **ベクトル検索** | LanceDB + Jina embeddings |
-    | **データベース** | SQLite（開発環境）/ PostgreSQL（本番環境） |
+    | **バックエンド** | Python 3.11.5+、FastAPI、SQLAlchemy、Alembic、asyncio |
+    | **フロントエンド** | Next.js、React、TypeScript、Tailwind CSS、shadcn/ui |
+    | **LLM 統合** | OpenAI 互換 API（プロバイダーに依存しない設計） |
+    | **ベクトル検索** | LanceDB + Jina の埋め込み |
+    | **データベース** | SQLite（開発） / PostgreSQL（本番） |
     | **パッケージマネージャー** | uv（Python）、pnpm（Node.js） |
-    | **デプロイメント** | Docker Compose、シングルプロセススクリプト |
+    | **デプロイ** | Docker Compose、単一プロセススクリプト |
 
-    コードベースは、非同期ファースト、プロトコルファーストのアーキテクチャに従い、ベンダーロックインはありません。
+    コードベースは、ベンダーロックインを完全に排除した、非同期優先・プロトコル優先のアーキテクチャに従っています。
   </Accordion>
 
-  <Accordion title="ヘルプはどこで受けられますか？">
-    - **ドキュメント** — ここです。[ガイド](/quickstart)、[コンセプト](/architecture/system-overview)、[設定](/configuration/environment-variables)セクションを参照してください。
-    - **Discord** — [FIM One Discord](https://discord.gg/z64czxdC7z)に参加して、リアルタイムサポートとコミュニティディスカッションを利用してください。
-    - **GitHub Issues** — [GitHub](https://github.com/fim-ai/fim-one/issues)でバグレポートと機能リクエストを報告してください。
-    - **Twitter/X** — [@FIM_One](https://x.com/FIM_One)をフォローして、更新とお知らせを受け取ってください。
+  <Accordion title="どこでサポートを受けられますか？">
+    - **ドキュメント** — ここがその場所です。[ガイド](/quickstart)、[コンセプト](/architecture/system-overview)、[設定](/configuration/environment-variables)の各セクションをご覧ください。
+    - **Discord** — [FIM One Discord](https://discord.gg/z64czxdC7z)に参加して、リアルタイムのサポートやコミュニティでの議論に参加してください。
+    - **GitHub Issues** — [GitHub](https://github.com/fim-ai/fim-one/issues)でバグ報告や機能リクエストを作成してください。
+    - **X** — [@FIM_Labs](https://x.com/FIM_Labs)をフォローして、最新情報やお知らせを確認してください。
   </Accordion>
 </AccordionGroup>

@@ -42,7 +42,7 @@ from fim_one.core.planner.checkpoint import DAGCheckpoint
 from fim_one.core.usage.meter import UsageScope, open_meter, wait_for_writes
 from fim_one.db import create_session, init_db, shutdown_db
 from fim_one.db.base import Base
-from fim_one.db.models import ApiKey, Agent, Conversation, User
+from fim_one.db.models import Agent, ApiKey, Conversation, User
 from fim_one.db.models.organization import Organization, OrgMembership
 from fim_one.db.models.usage_ledger import UsageLedger
 from fim_one.web import create_app

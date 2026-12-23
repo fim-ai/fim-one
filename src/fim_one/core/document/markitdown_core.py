@@ -138,7 +138,7 @@ _WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
 def convert_with_markitdown(
     path: str | Path,
     *,
-    vision_llm: "OpenAICompatibleLLM | None" = None,
+    vision_llm: OpenAICompatibleLLM | None = None,
 ) -> str:
     """Convert a **local file** into Markdown.
 
@@ -215,7 +215,7 @@ def convert_bytes_with_markitdown(
     mimetype: str | None = None,
     charset: str | None = None,
     url: str | None = None,
-    vision_llm: "OpenAICompatibleLLM | None" = None,
+    vision_llm: OpenAICompatibleLLM | None = None,
 ) -> str:
     """Convert already-downloaded content into Markdown.
 
@@ -272,7 +272,7 @@ def _convert(
     run: Callable[[Any], Any],
     *,
     label: str,
-    vision_llm: "OpenAICompatibleLLM | None",
+    vision_llm: OpenAICompatibleLLM | None,
 ) -> str:
     if vision_llm is not None:
         logger.info(
@@ -371,7 +371,7 @@ def _no_network_session() -> Any | None:
 
 
 def _build_vision_client(
-    vision_llm: "OpenAICompatibleLLM | None",
+    vision_llm: OpenAICompatibleLLM | None,
 ) -> tuple[Any | None, str | None]:
     """Adapt a FIM One LLM into an openai.OpenAI-shaped client.
 

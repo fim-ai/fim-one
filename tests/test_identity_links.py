@@ -150,6 +150,7 @@ class TestFeishuUnionId:
         )
 
     async def test_recorded_at_the_first_sign_in(self, session: AsyncSession) -> None:
+        await _user(session, "admin@example.com")  # a provider cannot create the first account
         await _handle_login(session, self._info("ou_1", "on_1"), "feishu", "http://frontend")
 
         link = await external_link_for(session, "feishu", "ou_1")
@@ -170,6 +171,7 @@ class TestFeishuUnionId:
     async def test_a_sign_in_without_one_keeps_what_is_recorded(
         self, session: AsyncSession
     ) -> None:
+        await _user(session, "admin@example.com")  # a provider cannot create the first account
         await _handle_login(session, self._info("ou_1", "on_1"), "feishu", "http://frontend")
         await _handle_login(session, self._info("ou_1", None), "feishu", "http://frontend")
 

@@ -20,13 +20,13 @@ _NOW = datetime(2026, 11, 30, 18, 0, tzinfo=UTC)
 
 class _Clock(datetime):
     @classmethod
-    def now(cls, tz: Any = None) -> "_Clock":
+    def now(cls, tz: Any = None) -> _Clock:
         return cls.fromtimestamp(_NOW.timestamp(), tz)
 
 
 class _LocalDate(date):
     @classmethod
-    def today(cls) -> "_LocalDate":
+    def today(cls) -> _LocalDate:
         return cls(2026, 12, 1)
 
 

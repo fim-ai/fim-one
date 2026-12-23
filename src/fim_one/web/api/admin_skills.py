@@ -11,13 +11,12 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.db import get_session
+from fim_one.db.models import Agent, Skill, User
+from fim_one.web.api.admin_utils import write_audit
 from fim_one.web.auth import get_current_admin
 from fim_one.web.exceptions import AppError
-from fim_one.db.models import Agent, Skill, User
 from fim_one.web.schemas.common import PaginatedResponse
 from fim_one.web.schemas.workflow import BatchOperationResponse
-
-from fim_one.web.api.admin_utils import write_audit
 from fim_one.web.services.feature_flags import require_skills_enabled
 
 logger = logging.getLogger(__name__)
@@ -127,8 +126,7 @@ async def list_all_skills(
     count_base = select(Skill)
 
     if q:
-        pattern = f"%{q}%"
-        filter_clause = Skill.name.ilike(pattern)
+        filter_clause = Skill.name.icontains(q, autoescape=True)
         stmt = stmt.where(filter_clause)
         count_base = count_base.where(filter_clause)
 

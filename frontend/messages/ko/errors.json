@@ -300,5 +300,9 @@
   "too_many_concurrent_eval_runs": "이미 {limit}개의 평가 실행을 진행하고 있습니다. 하나가 완료될 때까지 기다리세요.",
   "cannot_unlink_last_admin": "이 계정은 유일한 활성 플랫폼 관리자이며 링크가 유일한 로그인 수단입니다. 비밀번호를 설정하거나 먼저 다른 관리자를 추가하세요.",
   "credential_not_found": "자격 증명을 찾을 수 없습니다.",
-  "unit_not_a_department": "배치 위치로는 부서만 선택할 수 있습니다. 워크스페이스와 그룹에는 구성원이 나열됩니다."
+  "unit_not_a_department": "배치 위치로는 부서만 선택할 수 있습니다. 워크스페이스와 그룹에는 구성원이 나열됩니다.",
+  "system_not_initialized": "관리자 계정이 아직 생성되지 않았습니다.",
+  "setup_token_not_configured": "서버에 설정 토큰이 없습니다. FIM_SETUP_TOKEN을 설정하고 다시 시작한 다음 여기에 입력하세요.",
+  "setup_token_invalid": "설정 토큰이 일치하지 않습니다.",
+  "session_invalidated": "이 세션은 더 이상 유효하지 않습니다. 다시 로그인하세요."
 }

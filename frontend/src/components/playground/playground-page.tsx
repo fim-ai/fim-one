@@ -7,7 +7,7 @@ import { ComposerRow, ComposerSendButton, ComposerShell, ComposerTextarea } from
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Loader2, PanelRightOpen, PanelRightClose, ArrowDown, Zap, GitBranch, Bot, Paperclip, X, Plus, ChevronsUpDown, Check, Undo2, RotateCcw, Download, FileText, ChevronDown, ChevronUp, Sparkles, AlertTriangle, Activity } from "lucide-react"
+import { Loader2, PanelRightOpen, PanelRightClose, ArrowDown, Zap, GitBranch, Paperclip, X, Plus, ChevronsUpDown, Check, Undo2, RotateCcw, Download, FileText, ChevronDown, ChevronUp, Sparkles, AlertTriangle, Activity } from "lucide-react"
 import { TurnTraceSheet, type TraceSource } from "@/components/traces/turn-trace-sheet"
 import { UserAvatar } from "@/components/shared/user-avatar"
 import { toast } from "sonner"
@@ -28,7 +28,7 @@ import { useReactSteps } from "@/hooks/use-react-steps"
 import { useMediaQuery } from "@/hooks/use-media-query"
 import { useFaviconLoading } from "@/hooks/use-favicon-loading"
 import { useLocalStorage } from "@/hooks/use-local-storage"
-import { useChatDraft, NEW_CHAT_DRAFT_KEY, type ChatDraft } from "@/hooks/use-chat-draft"
+import { useChatDraft, saveDraft, NEW_CHAT_DRAFT_KEY, type ChatDraft } from "@/hooks/use-chat-draft"
 import { useStateWithRef } from "@/hooks/use-state-with-ref"
 import { useAuth } from "@/contexts/auth-context"
 import { useConversation } from "@/contexts/conversation-context"
@@ -324,6 +324,8 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
   // When user clicks a DIFFERENT conversation in sidebar, sync mode and reset SSE.
   // Skip if we just created this conversation ourselves (selfCreatedIdRef).
   const prevActiveIdRef = useRef<string | null>(null)
+  // Text of a refused first message, for the composer once its conversation is gone.
+  const giveBackRef = useRef<string | null>(null)
   useEffect(() => {
     if (activeConversation && activeConversation.id !== prevActiveIdRef.current) {
       // Skip reset if this is a conversation we just created via send
@@ -371,7 +373,8 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
     if (!activeId && prevActiveIdRef.current !== null) {
       reset()
       // Same as above: the new-chat draft is the composer's to restore.
-      if (!draftEnabled) setQuery("")
+      if (!draftEnabled) setQuery(giveBackRef.current ?? "")
+      giveBackRef.current = null
       setSourceMode(null)
       setPendingQuery(null)
 
@@ -562,6 +565,12 @@ export function PlaygroundPage({ isNewChat, embedded, initialAgentId, onTurnComp
                 if (activeIdRef.current !== blockedId) return
                 // The callback above may predate this conversation being
                 // the active one, so it is cleared here, not by it.
+                // Clearing it makes the composer load the new-chat draft, so
+                // the text to give back has to be that draft.
+                giveBackRef.current = trimmed
+                if (user && !embedded) {
+                  saveDraft(user.id, NEW_CHAT_DRAFT_KEY, { text: trimmed, clips: [], attachments: [] })
+                }
                 clearActive()
                 if (!embedded && window.location.search.includes(blockedId)) {
                   window.history.replaceState(null, "", "/")
@@ -1258,8 +1267,6 @@ function PlaygroundContent({
     const evt = messages.find((m) => m.event === "compact")
     return evt?.data as { original_messages: number; kept_messages: number } | null
   }, [messages, modeMatches])
-
-  const hasRichHistory = !hasLiveMessages && allHistoryTurns !== null
 
   // Sidebar only shown during live DAG streaming (React mode no longer uses sidebar)
   const showSidebar = hasLiveMessages && sidebarOpen && isWideScreen && resolvedLiveMode === "dag"

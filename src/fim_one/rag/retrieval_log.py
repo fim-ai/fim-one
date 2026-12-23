@@ -41,10 +41,10 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "ENTRIES",
-    "SCORE_SOURCES",
     "MAX_WINDOW_DAYS",
     "OWNER_ENTRIES",
     "QUERY_MAX_CHARS",
+    "SCORE_SOURCES",
     "TOP_ZERO_HIT_QUERIES",
     "ZERO_HIT_MIN_SCORE",
     "RetrievalStats",

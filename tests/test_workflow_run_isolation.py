@@ -41,10 +41,10 @@ from fim_one.db.base import Base
 from fim_one.db.models.organization import Organization, OrgMembership
 from fim_one.db.models.resource_subscription import ResourceSubscription
 from fim_one.db.models.user import User
-from fim_one.web.platform import MARKET_ORG_ID
 from fim_one.db.models.workflow import Workflow, WorkflowRun, WorkflowVersion
 from fim_one.web.api import workflows as wf_api
 from fim_one.web.exceptions import AppError
+from fim_one.web.platform import MARKET_ORG_ID
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -541,8 +541,8 @@ class TestVersionHistoryAuthorOnly:
 
 class TestAuthorEnvNotInjectedForOthers:
     def test_env_only_for_author(self) -> None:
-        from fim_one.core.security.encryption import encrypt_credential
         from fim_one.core.assembly.principal import CallContext, provisional_principal
+        from fim_one.core.security.encryption import encrypt_credential
         from fim_one.core.workflow.run_service import author_env_vars, workflow_binding
 
         wf = Workflow(id="wf", user_id="author", name="x", blueprint={})

@@ -18,10 +18,10 @@ import os
 import re
 import threading
 import uuid
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from html import unescape
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 

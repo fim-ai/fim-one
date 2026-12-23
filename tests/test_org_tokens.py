@@ -527,7 +527,6 @@ class TestCalling:
 
     def test_every_listed_route_exists(self, app: FastAPI) -> None:
         from fim_one.web.org_tokens import org_token_routes
-
         from tests.audit.coverage import all_routes
 
         declared = {route for route, _endpoint in all_routes(app)}

@@ -1,12 +1,12 @@
 ---
 title: "Démarrage rapide"
 icon: "bolt"
-description: "Lancez FIM One en quelques minutes — ou essayez la version cloud instantanément."
+description: "Lancez FIM One en quelques minutes — ou essayez instantanément la version cloud."
 ---
 
 <Tip>
-  **☁️ Option 0 : Cloud (Configuration zéro)**
-  Vous ne voulez pas auto-héberger ? Essayez FIM One instantanément sur [**cloud.fim.ai**](https://cloud.fim.ai/) — pas de Docker, pas de clés API, pas de configuration. Connectez-vous et vous êtes prêt. _Accès anticipé._
+  **☁️ Option 0 : Cloud (zéro configuration)**
+  Vous ne souhaitez pas l’auto-héberger ? Essayez FIM One instantanément sur [**cloud.one.fim.ai**](https://cloud.one.fim.ai/) — sans Docker, sans clés API et sans configuration. Connectez-vous et vous êtes prêt à commencer. _Accès anticipé._
 </Tip>
 
 ## Option A : Docker (recommandé)
@@ -41,7 +41,7 @@ Les données sont conservées dans les répertoires montés `./data` et `./uploa
 
 ## Option B : Développement local
 
-Prérequis : Python 3.11+, [uv](https://docs.astral.sh/uv/), Node.js 18+, pnpm.
+Prérequis : Python 3.11.5+, [uv](https://docs.astral.sh/uv/), Node.js 18+, pnpm.
 
 ```bash
 git clone https://github.com/fim-ai/fim-one.git
@@ -59,12 +59,12 @@ cd frontend && pnpm install && cd ..
 ```
 
 | Commande          | Ce qui démarre                                         | URL                                      |
-| ---------------- | ------------------------------------------------------- | ---------------------------------------- |
+| ----------------- | ------------------------------------------------------ | ---------------------------------------- |
 | `./start.sh`         | Next.js + FastAPI                                       | http://localhost:3000 (interface) + :8000 (API) |
-| `./start.sh dev`     | Même chose, avec rechargement à chaud (`--reload` Python + HMR Next.js) | Identique                                     |
-| `./start.sh dev:api` | API uniquement, mode développement (`--reload`)         | http://localhost:8000/api                |
-| `./start.sh dev:ui`  | Next.js uniquement, mode développement (HMR)           | http://localhost:3000                    |
-| `./start.sh api`     | FastAPI uniquement (sans interface, pour l’intégration ou les tests)     | http://localhost:8000/api                |
+| `./start.sh dev`     | Même chose, avec rechargement à chaud (Python `--reload` + HMR de Next.js) | Même URL                                     |
+| `./start.sh dev:api` | API uniquement, en mode développement (`--reload`)     | http://localhost:8000/api                |
+| `./start.sh dev:ui`  | Next.js uniquement, en mode développement (HMR)         | http://localhost:3000                    |
+| `./start.sh api`     | FastAPI uniquement (sans interface, pour l’intégration ou les tests) | http://localhost:8000/api                |
 
 ## Configuration
 

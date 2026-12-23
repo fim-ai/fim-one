@@ -29,9 +29,8 @@ from sqlalchemy.orm import sessionmaker
 
 import fim_one.db.models  # noqa: F401 — register all models with metadata
 from fim_one.db.base import Base
-from fim_one.web.app import create_app
 from fim_one.db.models import BillingPlan, Subscription, User
-
+from fim_one.web.app import create_app
 
 TEST_DB_URL = "sqlite+aiosqlite:///:memory:"
 

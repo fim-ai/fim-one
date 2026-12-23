@@ -49,9 +49,9 @@ from fim_one.db.models.identity import (
     IdentityProvider,
 )
 from fim_one.db.models.organization import Organization, OrgMembership
+from fim_one.web import sso_ldap
 from fim_one.web.api.identity_providers import callback_url, internal_ok, require_ldap_client
 from fim_one.web.api.oauth import _finish_sign_in, _get_frontend_url, _require_session_user
-from fim_one.web import sso_ldap
 from fim_one.web.audit_events import label_of, record_account
 from fim_one.web.auth import (
     start_session,
@@ -70,10 +70,10 @@ from fim_one.web.services.verification_codes import claim_from_window, release_t
 from fim_one.web.sso import (
     SSOError,
     SSOIdentity,
-    checked_identity,
     cas_login_url,
     cas_logout_url,
     cas_validate,
+    checked_identity,
     new_pkce_pair,
     oidc_authorize_url,
     oidc_discover,
@@ -1091,7 +1091,11 @@ async def ldap_sign_in(
         return JSONResponse(
             content={
                 "requires_2fa": True,
-                "temp_token": _create_2fa_temp_token(user.id, method=method),
+                "temp_token": _create_2fa_temp_token(
+                    user.id,
+                    method=method,
+                    session_generation=int(user.session_generation or 0),
+                ),
             }
         )
 

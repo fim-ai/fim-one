@@ -9,7 +9,9 @@ commit by dozens of wasted LLM calls.
 from __future__ import annotations
 
 import importlib.util
+import threading
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -97,7 +99,7 @@ class TestSectionReuseIsContentAddressed:
 class TestPlaceholderIntegrity:
     """Cover the JSX/CODE_BLOCK shield-restore contract.
 
-    Restore is positional: it swaps `<!--JSX_6-->` for `comments[6]` wherever
+    Restore is positional: it swaps `@@JSX_6@@` for `comments[6]` wherever
     that token landed. If the model moved the token, restore lands the right
     content on the wrong line and still emits valid MDX — nothing downstream
     catches it. `_check_placeholders` is the only guard against that, and it
@@ -105,15 +107,25 @@ class TestPlaceholderIntegrity:
     """
 
     def test_faithful_output_passes(self) -> None:
-        text = "- a <!--JSX_0-->\n- b <!--JSX_1-->\n"
+        text = "- a @@JSX_0@@\n- b @@JSX_1@@\n"
         assert translate._check_placeholders(text, "JSX", 2) is None
 
     def test_no_placeholders_expected_is_noop(self) -> None:
         assert translate._check_placeholders("plain prose", "JSX", 0) is None
 
+    def test_invented_placeholder_when_none_expected_is_caught(self) -> None:
+        issue = translate._check_placeholders("plain @@JSX_0@@ prose", "JSX", 0)
+        assert issue is not None and "invented [0]" in issue
+
+    def test_legacy_html_comment_placeholder_when_none_expected_is_caught(self) -> None:
+        issue = translate._check_placeholders(
+            "重要: <!--CODE_BLOCK_0--> leftover\n", "CODE_BLOCK", 0
+        )
+        assert issue is not None and "invented [0]" in issue
+
     def test_dropped_placeholder_is_caught(self) -> None:
         # Silent in the old code: the comment was simply lost.
-        issue = translate._check_placeholders("- a <!--JSX_0-->\n- b\n", "JSX", 2)
+        issue = translate._check_placeholders("- a @@JSX_0@@\n- b\n", "JSX", 2)
         assert issue is not None and "dropped [1]" in issue
 
     def test_reordered_placeholders_are_caught(self) -> None:
@@ -121,31 +133,31 @@ class TestPlaceholderIntegrity:
         # so MDX validation never sees it — this check is the only line of
         # defence.
         issue = translate._check_placeholders(
-            "- a <!--JSX_1-->\n- b <!--JSX_0-->\n", "JSX", 2
+            "- a @@JSX_1@@\n- b @@JSX_0@@\n", "JSX", 2
         )
         assert issue is not None and "reordered" in issue
 
     def test_duplicated_placeholder_is_caught(self) -> None:
         issue = translate._check_placeholders(
-            "- a <!--JSX_0-->\n- b <!--JSX_0-->\n", "JSX", 2
+            "- a @@JSX_0@@\n- b @@JSX_0@@\n", "JSX", 2
         )
         assert issue is not None
         assert "duplicated [0]" in issue and "dropped [1]" in issue
 
     def test_invented_placeholder_is_caught(self) -> None:
         issue = translate._check_placeholders(
-            "- a <!--JSX_0-->\n- b <!--JSX_7-->\n", "JSX", 2
+            "- a @@JSX_0@@\n- b @@JSX_7@@\n", "JSX", 2
         )
         assert issue is not None
         assert "invented [7]" in issue and "dropped [1]" in issue
 
     def test_whitespace_variants_are_tolerated(self) -> None:
-        # The model likes to pad the comment; that's cosmetic, not corruption.
-        text = "- a <!-- JSX_0 -->\n- b <!--JSX_1 -->\n"
+        # The model likes to pad the token; that's cosmetic, not corruption.
+        text = "- a @@ JSX_0 @@\n- b @@JSX_1 @@\n"
         assert translate._check_placeholders(text, "JSX", 2) is None
 
     def test_kinds_are_scored_independently(self) -> None:
-        text = "<!--CODE_BLOCK_0-->\n- a <!--JSX_0-->\n"
+        text = "@@CODE_BLOCK_0@@\n- a @@JSX_0@@\n"
         assert translate._check_placeholders(text, "JSX", 1) is None
         assert translate._check_placeholders(text, "CODE_BLOCK", 1) is None
 
@@ -158,25 +170,29 @@ class TestShieldRestoreRoundTrip:
         )
         shielded, comments = translate._shield_jsx_comments(src)
         assert "{/*" not in shielded
+        assert "<!--" not in shielded
+        assert "@@JSX_0@@" in shielded
         assert len(comments) == 2
         assert translate._restore_jsx_comments(shielded, comments) == src
 
     def test_restore_honours_whitespace_variants(self) -> None:
         _, comments = translate._shield_jsx_comments("a {/* dev: x.md */}\n")
-        out = translate._restore_jsx_comments("a <!-- JSX_0 -->\n", comments)
+        out = translate._restore_jsx_comments("a @@ JSX_0 @@\n", comments)
         assert out == "a {/* dev: x.md */}\n"
 
     def test_restore_leaves_out_of_range_token_alone(self) -> None:
         # Better a visible bare token (MDX validation trips) than an
         # IndexError crashing the whole translation run.
         _, comments = translate._shield_jsx_comments("a {/* dev: x.md */}\n")
-        out = translate._restore_jsx_comments("a <!--JSX_9-->\n", comments)
-        assert out == "a <!--JSX_9-->\n"
+        out = translate._restore_jsx_comments("a @@JSX_9@@\n", comments)
+        assert out == "a @@JSX_9@@\n"
 
     def test_code_block_round_trip(self) -> None:
         src = "before\n```bash\n# Configure\nls\n```\nafter\n"
         shielded, blocks = translate._shield_code_blocks(src)
         assert "```" not in shielded
+        assert "<!--" not in shielded
+        assert "@@CODE_BLOCK_0@@" in shielded
         assert len(blocks) == 1
         assert translate._restore_code_blocks(shielded, blocks) == src
 
@@ -184,8 +200,8 @@ class TestShieldRestoreRoundTrip:
         # A JSX restore must not consume a CODE_BLOCK token, or the two
         # restores would fight over the same text.
         _, comments = translate._shield_jsx_comments("a {/* dev: x.md */}\n")
-        out = translate._restore_jsx_comments("<!--CODE_BLOCK_0-->\n", comments)
-        assert out == "<!--CODE_BLOCK_0-->\n"
+        out = translate._restore_jsx_comments("@@CODE_BLOCK_0@@\n", comments)
+        assert out == "@@CODE_BLOCK_0@@\n"
 
 
 class TestFixMdEmphasisClosers:
@@ -290,3 +306,414 @@ class TestModelAcceptsTemperature:
         cfg["model"] = "gpt-4o-mini"
         translate._llm_chat_inner(cfg, "sys", "user", temperature=0.3)
         assert captured["temperature"] == 0.3
+
+
+class TestARefusedKeyStopsTheRun:
+    """A key the provider refuses is not a section that failed to translate."""
+
+    _CONFIG: ClassVar[dict[str, str]] = {
+        "api_key": "k",
+        "base_url": "https://llm.invalid/v1",
+        "model": "m",
+    }
+
+    @pytest.fixture(autouse=True)
+    def _fresh(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(translate, "_key_refused", threading.Event())
+        monkeypatch.setattr(translate, "_api_semaphore", None)
+        monkeypatch.setattr(translate.time, "sleep", lambda _seconds: None)
+
+    def _refusing(self, monkeypatch: pytest.MonkeyPatch) -> list[int]:
+        calls: list[int] = []
+
+        def completion(**_kwargs: object) -> object:
+            calls.append(1)
+            raise translate.litellm.AuthenticationError(
+                message="token unavailable", llm_provider="openai", model="m"
+            )
+
+        monkeypatch.setattr(translate.litellm, "completion", completion)
+        return calls
+
+    def test_the_refusal_is_not_retried(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        calls = self._refusing(monkeypatch)
+        with pytest.raises(translate.KeyRefused):
+            translate.llm_chat(self._CONFIG, "system", "text")
+        assert len(calls) == 1
+
+    def test_later_calls_do_not_ask_again(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        calls = self._refusing(monkeypatch)
+        for _ in range(3):
+            with pytest.raises(translate.KeyRefused):
+                translate.llm_chat(self._CONFIG, "system", "text")
+        assert len(calls) == 1
+
+    def test_another_error_is_still_retried(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        calls: list[int] = []
+
+        def completion(**_kwargs: object) -> object:
+            calls.append(1)
+            raise RuntimeError("upstream timed out")
+
+        monkeypatch.setattr(translate.litellm, "completion", completion)
+        with pytest.raises(RuntimeError):
+            translate.llm_chat(self._CONFIG, "system", "text")
+        assert len(calls) == 4
+        assert not translate._key_refused.is_set()
+
+    def test_no_english_is_saved_as_a_translation(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        self._refusing(monkeypatch)
+        docs = tmp_path / "docs"
+        (docs / "zh").mkdir(parents=True)
+        source = docs / "notes.mdx"
+        source.write_text(
+            "# Notes\n\nSome prose to translate.\n\n## More\n\nMore prose.\n", encoding="utf-8"
+        )
+        target = docs / "zh" / "notes.mdx"
+        target.write_text("# 说明\n\n已有的译文。\n", encoding="utf-8")
+        hashes = tmp_path / ".translation-hashes.json"
+        monkeypatch.setattr(translate, "ROOT", tmp_path)
+        monkeypatch.setattr(translate, "_HASHES_PATH", hashes)
+        monkeypatch.setattr(translate, "load_llm_config", lambda: dict(self._CONFIG))
+        monkeypatch.setattr(
+            "sys.argv", ["translate.py", "--files", str(source), "--locale", "zh"]
+        )
+
+        with pytest.raises(SystemExit) as stopped:
+            translate.main()
+
+        assert stopped.value.code == 1
+        assert "refused the API key" in capsys.readouterr().err
+        assert target.read_text(encoding="utf-8") == "# 说明\n\n已有的译文。\n"
+        assert not hashes.exists()
+
+
+class TestTranslatorInstructionLeaks:
+    """HTML-comment shield tokens and prompt echoes must not reach MDX."""
+
+    _JA_LEAK = (
+        "重要: <!--CODE_BLOCK_N--> プレースホルダーは、あらかじめ抽出された"
+        "コードブロックを表します。各プレースホルダーを完全にそのまま保持して"
+        "ください。翻訳、変更、削除はしないでください。\n"
+    )
+
+    def test_shield_tokens_are_not_html_comments(self) -> None:
+        shielded, _ = translate._shield_code_blocks("```\ncode\n```\n")
+        assert "<!--" not in shielded
+        jsx, _ = translate._shield_jsx_comments("x {/* dev: a.md */}\n")
+        assert "<!--" not in jsx
+
+    def test_prompt_no_longer_mentions_html_comment_placeholders(self) -> None:
+        prompt = translate._MDX_SYSTEM_PROMPT.format(locale="ja")
+        assert "<!--CODE_BLOCK" not in prompt
+        assert "<!--JSX" not in prompt
+        assert "@@CODE_BLOCK_0@@" in prompt
+
+    def test_ja_security_leak_is_detected(self) -> None:
+        issue = translate._translator_artifact_issue(self._JA_LEAK, allow_html_comments=False)
+        assert issue is not None
+
+    def test_strip_removes_leaked_instruction_line(self) -> None:
+        src = "| a | b |\n\n" + self._JA_LEAK + "\n## Next\n"
+        out = translate._strip_translator_leaks(src, mdx=True)
+        assert "CODE_BLOCK_N" not in out
+        assert "<!--" not in out
+        assert "| a | b |" in out
+        assert "## Next" in out
+
+    def test_strip_keeps_readme_html_comments(self) -> None:
+        src = (
+            "重要:`<!--CODE_BLOCK_N-->` 占位符表示预先提取的代码块。\n"
+            "<!-- ALL-CONTRIBUTORS-LIST:START -->\n"
+        )
+        out = translate._strip_translator_leaks(src, mdx=False)
+        assert "CODE_BLOCK_N" not in out
+        assert "<!-- ALL-CONTRIBUTORS-LIST:START -->" in out
+
+    def test_validate_mdx_rejects_html_comment_leak(self) -> None:
+        issues = translate._validate_mdx_section(
+            "## Hello\n\nBody.\n",
+            "## こんにちは\n\n" + self._JA_LEAK,
+        )
+        assert issues
+
+    def test_leaked_cached_section_is_not_reused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        en = "# A\n\nalpha prose with enough words\n"
+        committed = tmp_path / "out.md"
+        committed.write_text("# A\n\n" + self._JA_LEAK, encoding="utf-8")
+        sections = translate._split_sections(en)
+        translate._hashes_put_sections(
+            "test/leak-reuse", "ja", [translate._hash(s) for s in sections]
+        )
+        calls: list[str] = []
+
+        def fake_llm(
+            config: dict[str, str],
+            system: str,
+            content: str,
+            temperature: float = 0.3,
+        ) -> str:
+            calls.append(content)
+            return "# A\n\nアルファの説明文です。\n"
+
+        monkeypatch.setattr(translate, "llm_chat", fake_llm)
+        result = translate._translate_sections(
+            tmp_path / "src.mdx", en, "ja", {}, "sys",
+            cache_key="test/leak-reuse", target_path=committed,
+            validate_fn=translate._validate_mdx_section,
+        )
+        assert calls, "leaked cache entry must be retranslated"
+        assert "CODE_BLOCK_N" not in result
+        assert "アルファ" in result
+
+    def test_model_echo_of_instruction_is_retried_then_rejected(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        calls: list[str] = []
+
+        def fake_llm(
+            config: dict[str, str],
+            system: str,
+            content: str,
+            temperature: float = 0.3,
+        ) -> str:
+            calls.append(content)
+            return "# 見出し\n\n" + self._JA_LEAK
+
+        monkeypatch.setattr(translate, "llm_chat", fake_llm)
+        result = translate._translate_sections(
+            tmp_path / "src.mdx",
+            "# Title\n\nSome English prose here.\n",
+            "ja",
+            {},
+            "sys",
+            cache_key="test/leak-echo",
+            validate_fn=translate._validate_mdx_section,
+        )
+        assert len(calls) >= 2
+        # Failed translation falls back to the English source.
+        assert "Some English prose here." in result
+        assert "CODE_BLOCK_N" not in result
+
+    def test_source_html_comment_in_fenced_code_is_kept(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        en = (
+            "# Notes\n\n"
+            "Example markup:\n\n"
+            "```html\n"
+            "<!-- keep this comment -->\n"
+            "```\n"
+        )
+
+        def fake_llm(
+            config: dict[str, str],
+            system: str,
+            content: str,
+            temperature: float = 0.3,
+        ) -> str:
+            body = content.split("\n\n", 1)[-1] if "@@CODE_BLOCK_" in content else content
+            return body.replace("Example markup:", "マークアップ例:")
+
+        monkeypatch.setattr(translate, "llm_chat", fake_llm)
+        result = translate._translate_sections(
+            tmp_path / "src.mdx",
+            en,
+            "ja",
+            {},
+            "sys",
+            cache_key="test/source-html-fence",
+            validate_fn=translate._validate_mdx_section,
+        )
+        assert "マークアップ例:" in result
+        assert "<!-- keep this comment -->" in result
+        assert "Example markup:" not in result
+
+    def test_source_html_comment_in_inline_code_is_kept(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        en = "# Notes\n\nUse `<!-- keep -->` in the sample.\n"
+
+        def fake_llm(
+            config: dict[str, str],
+            system: str,
+            content: str,
+            temperature: float = 0.3,
+        ) -> str:
+            return "# ノート\n\nサンプルでは `<!-- keep -->` を使います。\n"
+
+        monkeypatch.setattr(translate, "llm_chat", fake_llm)
+        result = translate._translate_sections(
+            tmp_path / "src.mdx",
+            en,
+            "ja",
+            {},
+            "sys",
+            cache_key="test/source-html-inline",
+            validate_fn=translate._validate_mdx_section,
+        )
+        assert "サンプルでは" in result
+        assert "`<!-- keep -->`" in result
+
+    def test_cached_section_with_source_html_comment_is_reused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        en = "# Notes\n\nUse `<!-- keep -->` in the sample.\n"
+        committed = tmp_path / "out.mdx"
+        committed.write_text(
+            "# ノート\n\nサンプルでは `<!-- keep -->` を使います。\n",
+            encoding="utf-8",
+        )
+        sections = translate._split_sections(en)
+        translate._hashes_put_sections(
+            "test/source-html-reuse", "ja", [translate._hash(s) for s in sections]
+        )
+        calls: list[str] = []
+
+        def fake_llm(
+            config: dict[str, str],
+            system: str,
+            content: str,
+            temperature: float = 0.3,
+        ) -> str:
+            calls.append(content)
+            return "should not be called"
+
+        monkeypatch.setattr(translate, "llm_chat", fake_llm)
+        result = translate._translate_sections(
+            tmp_path / "src.mdx",
+            en,
+            "ja",
+            {},
+            "sys",
+            cache_key="test/source-html-reuse",
+            target_path=committed,
+            validate_fn=translate._validate_mdx_section,
+        )
+        assert calls == []
+        assert "`<!-- keep -->`" in result
+
+    def test_strip_does_not_close_fence_on_shorter_inner_line(self) -> None:
+        src = (
+            "````md\n"
+            "```\n"
+            "<!-- keep this comment -->\n"
+            "重要: <!--CODE_BLOCK_N--> プレースホルダーは残す。\n"
+            "```\n"
+            "````\n"
+            "\n"
+            + self._JA_LEAK
+        )
+        out = translate._strip_translator_leaks(src, mdx=True)
+        assert "<!-- keep this comment -->" in out
+        assert "重要: <!--CODE_BLOCK_N--> プレースホルダーは残す。" in out
+        assert out.count("CODE_BLOCK_N") == 1
+        assert self._JA_LEAK not in out
+
+    def test_strip_keeps_inline_code_html_comment(self) -> None:
+        src = "サンプルでは `<!-- keep -->` を使います。\n" + self._JA_LEAK
+        out = translate._strip_translator_leaks(src, mdx=True)
+        assert "サンプルでは `<!-- keep -->` を使います。" in out
+        assert self._JA_LEAK not in out
+
+    def test_source_code_comment_does_not_allow_prose_html_comment(self) -> None:
+        en = "# Notes\n\n```html\n<!-- keep -->\n```\n"
+        translated = (
+            "# ノート\n\n"
+            "See <!-- leaked --> in the prose.\n\n"
+            "```html\n<!-- keep -->\n```\n"
+        )
+        issues = translate._validate_mdx_section(en, translated)
+        assert issues
+        assert any("HTML comment" in issue for issue in issues)
+        issue = translate._translator_artifact_issue(
+            translated, allow_html_comments=False
+        )
+        assert issue == "HTML comment leaked into MDX"
+
+    def test_prose_html_comment_is_rejected_even_when_source_has_code_comment(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        en = "# Notes\n\n```html\n<!-- keep -->\n```\n"
+
+        def fake_llm(
+            config: dict[str, str],
+            system: str,
+            content: str,
+            temperature: float = 0.3,
+        ) -> str:
+            body = (
+                content.split("\n\n", 1)[-1]
+                if "@@CODE_BLOCK_" in content
+                else content
+            )
+            return body.replace(
+                "# Notes",
+                "# ノート\n\nSee <!-- leaked --> in the prose.",
+            )
+
+        monkeypatch.setattr(translate, "llm_chat", fake_llm)
+        result = translate._translate_sections(
+            tmp_path / "src.mdx",
+            en,
+            "ja",
+            {},
+            "sys",
+            cache_key="test/prose-html-despite-source-code",
+            validate_fn=translate._validate_mdx_section,
+        )
+        assert "See <!-- leaked -->" not in result
+        assert "<!-- keep -->" in result
+
+    def test_indented_fence_line_does_not_close_block(self) -> None:
+        fenced = (
+            "```md\n"
+            "    ```\n"
+            "<!-- keep this comment -->\n"
+            "```\n"
+        )
+        src = fenced + self._JA_LEAK
+        prose = translate._mdx_prose(src)
+        assert "<!-- keep this comment -->" not in prose
+        assert self._JA_LEAK in prose
+        assert (
+            translate._translator_artifact_issue(
+                fenced, allow_html_comments=False
+            )
+            is None
+        )
+        issue = translate._translator_artifact_issue(
+            src, allow_html_comments=False
+        )
+        assert issue is not None
+        out = translate._strip_translator_leaks(src, mdx=True)
+        assert "<!-- keep this comment -->" in out
+        assert self._JA_LEAK not in out
+
+    def test_nested_indented_fence_keeps_html_comment(self) -> None:
+        fenced = (
+            "<Step title=\"Example\">\n"
+            "    ```html\n"
+            "    <!-- keep this comment -->\n"
+            "    ```\n"
+            "</Step>\n"
+        )
+        src = fenced + self._JA_LEAK
+        prose = translate._mdx_prose(fenced)
+        assert "<!-- keep this comment -->" not in prose
+        assert (
+            translate._translator_artifact_issue(
+                fenced, allow_html_comments=False
+            )
+            is None
+        )
+        out = translate._strip_translator_leaks(src, mdx=True)
+        assert "<!-- keep this comment -->" in out
+        assert self._JA_LEAK not in out

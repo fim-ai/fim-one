@@ -300,5 +300,9 @@
   "too_many_concurrent_eval_runs": "您已有{limit}个评估运行正在进行。请等待其中一个完成。",
   "cannot_unlink_last_admin": "这是唯一一位活跃的平台管理员，而该管理员唯一的登录方式就是此关联。请为其设置密码，或先添加另一位管理员。",
   "credential_not_found": "未找到凭据。",
-  "unit_not_a_department": "只能选择部门作为归属单位；工作区和群组会列出其成员。"
+  "unit_not_a_department": "只能选择部门作为归属单位；工作区和群组会列出其成员。",
+  "system_not_initialized": "管理员账户尚未创建。",
+  "setup_token_not_configured": "服务器未设置安装令牌。请设置FIM_SETUP_TOKEN并重启，然后在此处输入该令牌。",
+  "setup_token_invalid": "安装令牌不匹配。",
+  "session_invalidated": "此会话已失效。请重新登录。"
 }

@@ -620,8 +620,10 @@ async def list_users(
     count_query = select(func.count()).select_from(User)
 
     if q:
-        pattern = f"%{q}%"
-        filter_clause = or_(User.username.ilike(pattern), User.email.ilike(pattern))
+        filter_clause = or_(
+            User.username.icontains(q, autoescape=True),
+            User.email.icontains(q, autoescape=True),
+        )
         query = query.where(filter_clause)
         count_query = count_query.where(filter_clause)
 
@@ -831,9 +833,9 @@ async def reset_password(
         raise AppError("user_not_found", status_code=404)
 
     target_user.password_hash = await hash_password_async(body.new_password)
-    target_user.refresh_token = None
-    target_user.refresh_token_expires_at = None
-    target_user.tokens_invalidated_at = datetime.now(timezone.utc)
+    from fim_one.web.auth import invalidate_login_sessions
+
+    invalidate_login_sessions(target_user)
     await clear_password_failures(db, user_id=target_user.id)
     await db.flush()
     await stage_audit(
@@ -854,7 +856,11 @@ async def toggle_user_active(
     current_user: User = Depends(get_current_admin),  # noqa: B008
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> AdminUserInfo:
-    """Enable or disable a user account. Requires admin privileges."""
+    """Enable or disable a user account. Requires admin privileges.
+
+    Disabling signs the account's sessions out. Enabling it again does not
+    bring those tokens back.
+    """
     if current_user.id == user_id and not body.is_active:
         raise AppError("cannot_disable_own_account")
 
@@ -865,11 +871,11 @@ async def toggle_user_active(
 
     target_user.is_active = body.is_active
     if not body.is_active:
-        # The refresh token and every access token issued so far: enabled
-        # again, the account signs in anew.
-        from fim_one.web.services.identity import end_local_sessions
+        # Sign every session out. Clearing the refresh token alone left an
+        # access token usable again as soon as the account was turned back on.
+        from fim_one.web.auth import invalidate_login_sessions
 
-        end_local_sessions(target_user)
+        invalidate_login_sessions(target_user)
     await db.flush()
     await stage_audit(
         db, current_user,
@@ -1269,14 +1275,13 @@ async def force_logout_all(
 ) -> dict[str, Any]:
     """Invalidate all refresh tokens and mark a force-logout timestamp,
     causing active access tokens to also be rejected immediately."""
-    now = datetime.now(timezone.utc)
+    from fim_one.web.auth import invalidate_login_sessions
+
     result = await db.execute(select(User).where(User.id != current_user.id))
     users = result.scalars().all()
     count = len(users)
     for u in users:
-        u.refresh_token = None
-        u.refresh_token_expires_at = None
-        u.tokens_invalidated_at = now
+        invalidate_login_sessions(u)
     await db.flush()
     await stage_audit(db, current_user, "auth.force_logout_all", detail=f"invalidated {count} sessions")
     await db.commit()
@@ -1579,9 +1584,9 @@ async def force_logout_user(
     user = result.scalar_one_or_none()
     if user is None:
         raise AppError("user_not_found", status_code=404)
-    user.refresh_token = None
-    user.refresh_token_expires_at = None
-    user.tokens_invalidated_at = datetime.now(timezone.utc)
+    from fim_one.web.auth import invalidate_login_sessions
+
+    invalidate_login_sessions(user)
     await db.flush()
     await stage_audit(
         db, current_user, "user.force_logout",
@@ -1926,8 +1931,13 @@ async def list_all_conversations(
     if user_id:
         stmt = stmt.where(Conversation.user_id == user_id)
     if q:
-        like = f"%{q}%"
-        stmt = stmt.where(or_(Conversation.title.ilike(like), User.username.ilike(like), User.email.ilike(like)))
+        stmt = stmt.where(
+            or_(
+                Conversation.title.icontains(q, autoescape=True),
+                User.username.icontains(q, autoescape=True),
+                User.email.icontains(q, autoescape=True),
+            )
+        )
 
     count_stmt = select(func.count()).select_from(stmt.subquery())
     total = (await db.execute(count_stmt)).scalar_one()
@@ -4206,9 +4216,9 @@ async def list_billing_subscriptions(
         base_stmt = base_stmt.where(BillingPlan.slug == plan_slug)
         count_stmt = count_stmt.where(BillingPlan.slug == plan_slug)
     if search:
-        pattern = f"%{search}%"
-        base_stmt = base_stmt.where(User.email.ilike(pattern))
-        count_stmt = count_stmt.where(User.email.ilike(pattern))
+        email_match = User.email.icontains(search, autoescape=True)
+        base_stmt = base_stmt.where(email_match)
+        count_stmt = count_stmt.where(email_match)
 
     total_result = await db.execute(count_stmt)
     total = int(total_result.scalar_one() or 0)

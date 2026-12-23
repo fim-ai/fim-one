@@ -17,8 +17,8 @@ import asyncio
 import logging
 import math
 import unicodedata
-import weakref
 import uuid
+import weakref
 from datetime import UTC, datetime
 from typing import Any
 

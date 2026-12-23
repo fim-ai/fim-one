@@ -50,6 +50,7 @@ def _call(
     *,
     org: str | None,
     ok: bool = True,
+    error: str = SECRET,
     ms: int = 100,
     at: datetime | None = None,
 ) -> ConnectorCallLog:
@@ -63,7 +64,7 @@ def _call(
         request_method="POST",
         request_url="mcp://lookup",
         success=ok,
-        error_message=None if ok else SECRET,
+        error_message=None if ok else error,
         response_time_ms=ms,
         user_id="somebody",
         org_id=org,
@@ -165,6 +166,22 @@ class TestPlatformAdministrator:
         ] == 6
         off = servers["Off"]
         assert (off["calls"], off["failure_rate"], off["last_call_ok"]) == (0, None, True)
+
+    async def test_an_error_the_server_answered_with_is_not_a_failing_server(
+        self, world: World, scene: Scene  # noqa: F811
+    ) -> None:
+        await world.add(
+            _call(
+                scene.files,
+                org=None,
+                ok=False,
+                error="[MCP Error] a must be an integer",
+                at=datetime.now(UTC) + timedelta(seconds=5),
+            )
+        )
+
+        files = (await _servers(world, "/api/admin/mcp-hub", scene.root))["Files"]
+        assert (files["health"], files["last_call_ok"]) == ("healthy", False)
 
     async def test_the_state_of_each_server(self, world: World, scene: Scene) -> None:  # noqa: F811
         servers = await _servers(world, "/api/admin/mcp-hub", scene.root)

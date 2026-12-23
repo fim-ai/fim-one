@@ -10,7 +10,8 @@
     "noPlan": "アクティブなプランなし",
     "monthlyQuota": "月間トークンクォータ",
     "unlimited": "無制限",
-    "currentBadge": "現在"
+    "currentBadge": "現在",
+    "accountOverride": "管理者によってアカウントに設定されています。プランの標準クォータとは異なります。"
   },
   "usage": {
     "title": "今期の使用状況",

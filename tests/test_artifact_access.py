@@ -22,8 +22,8 @@ import pytest
 from fim_one.core.tool import artifact_utils
 from fim_one.db.models import Conversation
 from fim_one.web.api import artifacts
-from fim_one.web.auth import ALGORITHM, SECRET_KEY
 from fim_one.web.api_key_scopes import required_scope
+from fim_one.web.auth import ALGORITHM, SECRET_KEY
 from fim_one.web.embed import embed_routes_allow
 from tests.audit.harness import World, world  # noqa: F401
 

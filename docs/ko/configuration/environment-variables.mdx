@@ -51,40 +51,40 @@ echo 'NEXT_PUBLIC_API_URL=http://localhost:9000' > frontend/.env.local
 
 | 변수 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `LLM_API_KEY` | **예** | — | LLM 제공업체의 API 키 |
-| `LLM_BASE_URL` | 아니요 | `https://api.openai.com/v1` | 모든 OpenAI 호환 API의 기본 URL |
-| `LLM_MODEL` | 아니요 | `gpt-4o` | 기본 모델 — 계획 수립, 분석 및 ReAct agent에 사용 |
-| `FAST_LLM_MODEL` | 아니요 | *(다음으로 대체: `LLM_MODEL`)* | 빠른 모델 — DAG 단계 실행에 사용(더 저렴하고 빠름) |
-| `LLM_TEMPERATURE` | 아니요 | `0.7` | 기본 샘플링 temperature |
-| `LLM_CONTEXT_SIZE` | 아니요 | `128000` | 기본 LLM의 context window 크기 |
-| `LLM_MAX_OUTPUT_TOKENS` | 아니요 | `64000` | 기본 LLM의 호출당 최대 출력 tokens |
-| `FAST_LLM_API_KEY` | 아니요 | *(다음으로 대체: `LLM_API_KEY`)* | 빠른 모델 제공업체의 API 키. 빠른 모델이 기본 모델과 다른 제공업체에서 호스팅되는 경우 사용 |
-| `FAST_LLM_BASE_URL` | 아니요 | *(다음으로 대체: `LLM_BASE_URL`)* | 빠른 모델 제공업체의 기본 URL |
-| `FAST_LLM_TEMPERATURE` | 아니요 | *(다음으로 대체: `LLM_TEMPERATURE`)* | 빠른 모델의 샘플링 temperature |
-| `FAST_LLM_CONTEXT_SIZE` | 아니요 | *(다음으로 대체: `LLM_CONTEXT_SIZE`)* | 빠른 LLM의 context window 크기 |
-| `FAST_LLM_MAX_OUTPUT_TOKENS` | 아니요 | *(다음으로 대체: `LLM_MAX_OUTPUT_TOKENS`)* | 빠른 LLM의 호출당 최대 출력 tokens |
-| `LLM_REASONING_EFFORT` | 아니요 | *(비활성화됨)* | 지원되는 모델(OpenAI o-series, Gemini 2.5+, Claude)의 확장 사고 수준. 값: `low`, `medium`, `high`. LiteLLM은 이를 각 제공업체의 기본 형식으로 자동 변환합니다. 모델의 chain-of-thought는 UI의 "thinking" 단계에 표시됩니다. |
-| `LLM_REASONING_BUDGET_TOKENS` | 아니요 | *(effort에서 자동 설정)* | Anthropic thinking을 위한 명시적 token 예산(최소 1024). OpenAI/Gemini에서는 effort 수준을 직접 사용합니다. `LLM_REASONING_EFFORT`가 설정된 경우에만 적용됩니다. |
-| `FIM_GPT5_RESPONSES_MODE` | 아니요 | `native` | GPT-5.x 모델에서 사용할 프로토콜. `native`는 OpenAI Responses API와 직접 통신하고 각 턴의 암호화된 reasoning을 재생하므로, 모델이 tool call 간에 chain of thought를 유지합니다. `bridge`는 LiteLLM의 chat-completions 변환을 사용합니다. 작동하지만 매 라운드마다 reasoning을 다시 도출합니다. `off`는 일반 chat completions를 강제하며, tool이 있으면 reasoning이 비활성화됩니다. 디버깅하는 경우가 아니면 설정하지 마세요. `/v1/responses` 경로가 없는 엔드포인트는 자체적으로 대체 동작을 사용합니다. GPT-5.x 이상(GPT-6, GPT-6.1)에 적용됩니다. `gpt-6.1-*` 및 `gpt-6-astra`는 reasoning을 끌 수 없으며, 어떤 effort 수준에서도 chat completions가 function tool을 거부합니다. 따라서 `native` 또는 `bridge`와 `/v1/responses`를 제공하는 엔드포인트가 필요하며, 그렇지 않으면 tool call이 실패합니다. |
-| `LLM_JSON_MODE_ENABLED` | 아니요 | `true` | `response_format=json_object`의 전역 토글. 제공업체가 LiteLLM의 assistant prefill 주입을 거부하는 경우(예: AWS Bedrock relay → 두 번째 agent 반복부터 발생하는 `ValidationException`) `false`로 설정하세요. 비활성화하면 구조화된 호출은 JSON mode를 건너뛰고 일반 텍스트 정규식 추출로 대체됩니다 — 품질 저하는 없습니다. 모든 모델(ENV로 구성된 모델 및 Admin으로 구성된 모델)에 적용됩니다. |
-| `LLM_TOOL_CHOICE_ENABLED` | 아니요 | `true` | 구조화된 출력 추출(Level 1 — Native Function Calling)에서 강제 `tool_choice`를 사용하기 위한 전역 토글. 모델이 강제 tool 선택으로 오류를 반환하는 경우(예: `tool_choice='specified'`를 거부하는 thinking-mode 모델) `false`로 설정하세요. 비활성화하면 구조화된 호출은 native FC를 건너뛰고 JSON Mode에서 시작합니다. Settings → Models → Advanced에서 모델별 재정의를 사용할 수 있습니다. |
-| `REASONING_LLM_MODEL` | 아니요 | *(다음으로 대체: `LLM_MODEL`)* | reasoning 계층의 모델 이름. 심층 분석이 필요한 작업(예: DAG 계획 수립, 계획 분석)에 사용 |
-| `REASONING_LLM_API_KEY` | 아니요 | *(다음으로 대체: `LLM_API_KEY`)* | reasoning 모델 제공업체의 API 키 |
-| `REASONING_LLM_BASE_URL` | 아니요 | *(다음으로 대체: `LLM_BASE_URL`)* | reasoning 모델 제공업체의 기본 URL |
-| `REASONING_LLM_TEMPERATURE` | 아니요 | *(다음으로 대체: `LLM_TEMPERATURE`)* | reasoning 모델의 샘플링 temperature |
-| `REASONING_LLM_CONTEXT_SIZE` | 아니요 | *(다음으로 대체: `LLM_CONTEXT_SIZE`)* | reasoning 모델의 context window 크기 |
-| `REASONING_LLM_MAX_OUTPUT_TOKENS` | 아니요 | *(다음으로 대체: `LLM_MAX_OUTPUT_TOKENS`)* | reasoning 모델의 호출당 최대 출력 tokens |
-| `REASONING_LLM_EFFORT` | 아니요 | *(다음으로 대체: `LLM_REASONING_EFFORT`)* | reasoning 모델 계층의 reasoning effort 수준. 값: `low`, `medium`, `high` |
-| `REASONING_LLM_BUDGET` | 아니요 | *(다음으로 대체: `LLM_REASONING_BUDGET_TOKENS`)* | reasoning을 위한 token 예산(주로 Anthropic). reasoning 계층에 대해 자동 계산된 예산을 재정의 |
-| `LLM_SUPPORTS_VISION` | 아니요 | `true` *(낙관적 기본값)* | ENV mode 문서 OCR(MarkItDown + `markitdown-ocr` 사용)을 시도할지 제어합니다. Admin → Models에 활성 model group이 **구성되어 있지 않은 경우**(순수 ENV mode)에만 적용됩니다. 기본값 `true`가 적용되면 `convert_to_markdown` 및 RAG 수집은 `LLM_MODEL`이 vision을 지원한다고 가정하고 이미지 OCR을 위해 해당 모델을 호출합니다 — 이는 일반적인 모든 선택지(`gpt-4o`, `claude-3-5-sonnet`, `gemini-1.5-pro/flash`)에 올바른 동작입니다. ENV로 구성된 `LLM_MODEL`이 vision을 지원하지 않는 경우(예: `deepseek-v3`, `qwen-chat`, `llama-3.1`, `gpt-3.5-turbo`, `o1-mini`) `false`로 설정하여 실패하는 vision 호출을 건너뛰고 텍스트 전용 추출로 바로 진행하세요. Admin → Models 패널에 활성 model group이 있으면 이 플래그는 무시되고 해당 group의 `supports_vision` 플래그가 적용됩니다 — DB mode에서는 관리자가 선별한 설정이 항상 기준입니다. |
-| `LLM_MAX_RETRIES` | 아니요 | `3` | 모든 LLM, 임베딩 및 reranker 호출에서 일시적인 오류(429, 5xx, 529, timeout)에 대한 재시도 횟수. 백오프는 지터가 포함된 지수 방식이며 `Retry-After`를 따릅니다. |
+| `LLM_API_KEY` | **예** | — | LLM 제공업체의 API 키입니다. `LLM_BASE_URL` 호스트로만 전송됩니다. Admin → Models에서 다른 base URL로 구성된 제공업체는 별도의 키가 필요합니다 |
+| `LLM_BASE_URL` | 아니요 | `https://api.openai.com/v1` | 모든 OpenAI 호환 API의 base URL |
+| `LLM_MODEL` | 아니요 | `gpt-4o` | 기본 모델 — 계획 수립, 분석 및 ReAct 에이전트에 사용됩니다 |
+| `FAST_LLM_MODEL` | 아니요 | *( `LLM_MODEL`로 대체됨)* | 빠른 모델 — DAG 단계 실행에 사용됩니다(더 저렴하고 빠름) |
+| `LLM_TEMPERATURE` | 아니요 | `0.7` | 기본 샘플링 온도 |
+| `LLM_CONTEXT_SIZE` | 아니요 | `128000` | 기본 LLM의 컨텍스트 창 크기 |
+| `LLM_MAX_OUTPUT_TOKENS` | 아니요 | `64000` | 기본 LLM의 호출당 최대 출력 토큰 수 |
+| `FAST_LLM_API_KEY` | 아니요 | *( `LLM_API_KEY`로 대체됨)* | 빠른 모델 제공업체의 API 키입니다. 빠른 모델이 기본 모델과 다른 제공업체에서 호스팅될 때 사용합니다 |
+| `FAST_LLM_BASE_URL` | 아니요 | *( `LLM_BASE_URL`로 대체됨)* | 빠른 모델 제공업체의 base URL |
+| `FAST_LLM_TEMPERATURE` | 아니요 | *( `LLM_TEMPERATURE`로 대체됨)* | 빠른 모델의 샘플링 온도 |
+| `FAST_LLM_CONTEXT_SIZE` | 아니요 | *( `LLM_CONTEXT_SIZE`로 대체됨)* | 빠른 LLM의 컨텍스트 창 크기 |
+| `FAST_LLM_MAX_OUTPUT_TOKENS` | 아니요 | *( `LLM_MAX_OUTPUT_TOKENS`로 대체됨)* | 빠른 LLM의 호출당 최대 출력 토큰 수 |
+| `LLM_REASONING_EFFORT` | 아니요 | *(비활성화됨)* | 지원되는 모델(OpenAI o-series, Gemini 2.5+, Claude)의 확장 사고 수준입니다. 값: `low`, `medium`, `high`. LiteLLM이 이를 각 제공업체의 기본 형식으로 자동 변환합니다. 모델의 사고 과정(chain-of-thought)은 UI의 "thinking" 단계에 표시됩니다. |
+| `LLM_REASONING_BUDGET_TOKENS` | 아니요 | *(effort에서 자동 설정됨)* | Anthropic 사고에 사용할 명시적 토큰 예산입니다(최소 1024). OpenAI/Gemini에서는 effort 수준을 직접 사용합니다. `LLM_REASONING_EFFORT`가 설정된 경우에만 적용됩니다. |
+| `FIM_GPT5_RESPONSES_MODE` | 아니요 | `native` | GPT-5.x 모델에서 사용할 프로토콜입니다. `native`는 OpenAI Responses API와 직접 통신하고 각 턴의 암호화된 추론을 재생하므로, 모델이 도구 호출 간에 사고 과정을 유지합니다. `bridge`는 LiteLLM의 chat-completions 변환을 사용합니다. 작동하지만 매 라운드마다 추론을 다시 수행합니다. `off`는 일반 chat completions를 강제하며, 도구가 있으면 추론이 비활성화됩니다. 디버깅 중이 아니라면 설정하지 마세요. `/v1/responses` 경로가 없는 엔드포인트는 자체적으로 대체 처리됩니다. GPT-5.x 이상(GPT-6, GPT-6.1)에 적용됩니다. `gpt-6.1-*` 및 `gpt-6-astra`는 추론을 끌 수 없으며, 어떤 effort 수준에서도 chat completions가 함수 도구를 거부합니다. 따라서 `native` 또는 `bridge`와 `/v1/responses`를 제공하는 엔드포인트가 필요하며, 그렇지 않으면 도구 호출이 실패합니다. |
+| `LLM_JSON_MODE_ENABLED` | 아니요 | `true` | `response_format=json_object`의 전역 토글입니다. 제공업체가 LiteLLM의 assistant 사전 입력 주입을 거부하는 경우(예: AWS Bedrock relay → 두 번째 이후 에이전트 반복에서 발생하는 `ValidationException`) `false`로 설정하세요. 비활성화하면 구조화된 호출에서 JSON 모드를 건너뛰고 일반 텍스트 정규식 추출로 대체됩니다. 품질 저하는 없습니다. 모든 모델(ENV로 구성된 모델 및 Admin으로 구성된 모델)에 적용됩니다. |
+| `LLM_TOOL_CHOICE_ENABLED` | 아니요 | `true` | 구조화된 출력 추출에서 강제 `tool_choice`를 사용하는 전역 토글입니다(Level 1 — Native Function Calling). 모델이 강제 도구 선택에 대한 오류를 반환하는 경우(예: 사고 모드 모델이 `tool_choice='specified'`를 거부하는 경우) `false`로 설정하세요. 비활성화하면 구조화된 호출에서 네이티브 FC를 건너뛰고 JSON Mode부터 시작합니다. 모델별 재정의는 Settings → Models → Advanced에서 사용할 수 있습니다. |
+| `REASONING_LLM_MODEL` | 아니요 | *( `LLM_MODEL`로 대체됨)* | 추론 계층에 사용할 모델 이름입니다. 심층 분석이 필요한 작업(예: DAG 계획 수립, 계획 분석)에 사용됩니다 |
+| `REASONING_LLM_API_KEY` | 아니요 | *( `LLM_API_KEY`로 대체됨)* | 추론 모델 제공업체의 API 키 |
+| `REASONING_LLM_BASE_URL` | 아니요 | *( `LLM_BASE_URL`로 대체됨)* | 추론 모델 제공업체의 base URL |
+| `REASONING_LLM_TEMPERATURE` | 아니요 | *( `LLM_TEMPERATURE`로 대체됨)* | 추론 모델의 샘플링 온도 |
+| `REASONING_LLM_CONTEXT_SIZE` | 아니요 | *( `LLM_CONTEXT_SIZE`로 대체됨)* | 추론 모델의 컨텍스트 창 크기 |
+| `REASONING_LLM_MAX_OUTPUT_TOKENS` | 아니요 | *( `LLM_MAX_OUTPUT_TOKENS`로 대체됨)* | 추론 모델의 호출당 최대 출력 토큰 수 |
+| `REASONING_LLM_EFFORT` | 아니요 | *( `LLM_REASONING_EFFORT`로 대체됨)* | 추론 모델 계층의 추론 effort 수준입니다. 값: `low`, `medium`, `high` |
+| `REASONING_LLM_BUDGET` | 아니요 | *( `LLM_REASONING_BUDGET_TOKENS`로 대체됨)* | 추론에 사용할 토큰 예산입니다(주로 Anthropic). 추론 계층에 대해 자동 계산된 예산을 재정의합니다 |
+| `LLM_SUPPORTS_VISION` | 아니요 | `true` *(낙관적 기본값)* | ENV 모드의 문서 OCR(MarkItDown + `markitdown-ocr` 사용)을 시도할지 제어합니다. Admin → Models에 활성 모델 그룹이 **구성되어 있지 않은 경우에만** 적용됩니다(순수 ENV 모드). 기본값 `true`가 적용되면 `convert_to_markdown` 및 RAG 수집은 `LLM_MODEL`이 비전을 지원한다고 가정하고 이미지 OCR을 위해 해당 모델을 호출합니다. 이는 일반적인 모든 선택(`gpt-4o`, `claude-3-5-sonnet`, `gemini-1.5-pro/flash`)에 올바른 동작입니다. ENV로 구성된 `LLM_MODEL`이 비전을 지원하지 않는 경우(예: `deepseek-v3`, `qwen-chat`, `llama-3.1`, `gpt-3.5-turbo`, `o1-mini`) `false`로 설정하여 실패하는 비전 호출을 건너뛰고 텍스트 전용 추출로 바로 진행하세요. Admin → Models 패널에 활성 모델 그룹이 있으면 이 플래그는 무시되고 그룹의 `supports_vision` 플래그가 적용됩니다. DB 모드에서는 관리자가 관리하는 선택이 항상 단일 진실 공급원입니다. |
+| `LLM_MAX_RETRIES` | 아니요 | `3` | 모든 LLM, 임베딩 및 리랭커 호출에서 일시적인 오류(429, 5xx, 529, 타임아웃)가 발생했을 때 재시도하는 횟수입니다. 백오프는 지터가 포함된 지수 방식이며 `Retry-After`를 준수합니다 |
 | `LLM_RETRY_BASE_DELAY` | 아니요 | `1.0` | 초기 백오프 지연 시간(초) |
 | `LLM_RETRY_MAX_DELAY` | 아니요 | `60.0` | 백오프 지연 시간의 상한(초) |
-| `LLM_HTTP_MAX_CONNECTIONS` | 아니요 | `100` | LLM, 임베딩 및 reranker 호출에 사용되는 공유 HTTP connection pool의 크기 |
-| `LLM_HTTP_MAX_KEEPALIVE` | 아니요 | `20` | 재사용을 위해 유지하는 유휴 연결 수. relay 또는 NAT가 유휴 연결을 삭제하는 경우 모든 호출마다 새 연결을 열도록 `0`으로 설정 |
-| `LLM_HTTP_KEEPALIVE_EXPIRY` | 아니요 | `5.0` | 유휴 연결을 삭제하기 전에 재사용할 수 있는 시간(초) |
+| `LLM_HTTP_MAX_CONNECTIONS` | 아니요 | `100` | LLM, 임베딩 및 리랭커 호출에 사용되는 공유 HTTP 연결 풀의 크기 |
+| `LLM_HTTP_MAX_KEEPALIVE` | 아니요 | `20` | 재사용을 위해 유지하는 유휴 연결 수입니다. relay 또는 NAT가 유휴 연결을 삭제하는 경우 호출마다 새 연결을 열도록 `0`으로 설정하세요 |
+| `LLM_HTTP_KEEPALIVE_EXPIRY` | 아니요 | `5.0` | 유휴 연결을 삭제하기 전 재사용할 수 있는 시간(초) |
 
-> **해결 순서**: User Preference → Admin Models (DB) → ENV Fallback. Admin → Models에서 "General" 역할의 admin model이 구성된 경우 이러한 ENV 변수는 fallback으로만 사용됩니다. 상태 확인에서는 두 소스를 모두 고려합니다.
+> **해결 순서**: 사용자 기본 설정 → Admin Models(DB) → ENV 대체. Admin → Models에서 "General" 역할의 관리자 모델을 구성한 경우 이 ENV 변수는 대체용으로만 사용됩니다. 상태 확인에서는 두 소스를 모두 고려합니다.
 
 ### 관리자 패널의 ENV 폴백을 최신 상태로 유지하기
 
@@ -351,32 +351,33 @@ ReAct 및 DAG 실행 모두에 **앞서** 실행되는 독립적인 LLM 기반 �
 
 | 변수 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `CODE_EXEC_BACKEND` | 아니요 | 번들로 제공되는 `docker-compose.yml` 사용 시 `docker`, 그 외에는 `local` | `docker`: 각 실행은 sandbox proxy를 통해 시작되는 일회용 sandbox 컨테이너에서 수행됩니다. `local`: 격리 없이 애플리케이션 프로세스 및 컨테이너 내부에서 수행됩니다 |
+| `CODE_EXEC_BACKEND` | 아니요 | 컨테이너 내부에서는 `docker`, 그 외에는 `local` | `docker`: 각 실행을 샌드박스 프록시를 통해 시작된 일회용 샌드박스 컨테이너에서 수행합니다. `local`: OS 격리 없이 애플리케이션의 자식 프로세스로 실행합니다. 컨테이너 내부에서는 `ALLOW_LOCAL_CODE_EXEC=true`가 아닌 한 남아 있는 `local` 값이 무시됩니다 |
+| `ALLOW_LOCAL_CODE_EXEC` | 아니요 | 꺼짐 | 컨테이너 내부에서 `CODE_EXEC_BACKEND=local`을 실행하려면 `true`로 설정합니다. 그러면 OS 격리 없이 애플리케이션의 자식 프로세스로 코드가 실행됩니다. 컨테이너 외부에서는 효과가 없습니다 |
 | `DOCKER_PYTHON_IMAGE` | 아니요 | `python:3.11-slim` | Python 실행에 사용할 Docker 이미지 |
 | `DOCKER_NODE_IMAGE` | 아니요 | `node:20-slim` | Node.js 실행에 사용할 Docker 이미지 |
 | `DOCKER_SHELL_IMAGE` | 아니요 | `python:3.11-slim` | 셸 실행에 사용할 Docker 이미지 |
-| `DOCKER_MEMORY` | 아니요 | `256m` | 컨테이너당 RAM 제한(예: `256m`, `512m`, `1g`) |
-| `DOCKER_CPUS` | 아니요 | `0.5` | 컨테이너당 CPU 할당량(예: `0.5`, `1.0`) |
+| `DOCKER_MEMORY` | 아니요 | `256m` | 컨테이너별 RAM 제한(예: `256m`, `512m`, `1g`) |
+| `DOCKER_CPUS` | 아니요 | `0.5` | 컨테이너별 CPU 할당량(예: `0.5`, `1.0`) |
 | `SANDBOX_TIMEOUT` | 아니요 | `120` | 기본 실행 제한 시간(초) |
-| `DOCKER_HOST_DATA_DIR` | 아니요 | *(설정되지 않음)* | `./data` 볼륨 마운트의 호스트 측 절대 경로입니다. 애플리케이션이 컨테이너에서 실행될 때 필요하며, `docker-compose.yml`에서는 `${PWD}/data`로 설정합니다. sandbox proxy는 `<this>/sandbox/<conversation>/workspace` 마운트만 허용합니다. |
-| `DOCKER_SANDBOX_USER` | 아니요 | root가 아닌 경우 애플리케이션의 `uid:gid`(`10001:10001`은 이미지에 설정된 값) | sandbox 컨테이너가 실행되는 `uid:gid`입니다. 번들 compose 파일은 동일한 값을 `SANDBOX_PROXY_USER`로 프록시에 전달하며, 프록시는 해당 사용자로 sandbox를 실행하고 다른 사용자는 거부합니다 |
-| `DOCKER_PIDS_LIMIT` | 아니요 | `256` | sandbox 컨테이너당 프로세스 제한 |
-| `DOCKER_SHELL_NETWORK` | 아니요 | *(설정되지 않음: 네트워크 없음)* | `shell_exec` 컨테이너가 참여할 Docker 네트워크입니다. `fim-one.sandbox-egress=filtered` 라벨이 지정된 bridge 네트워크여야 하며, `-o com.docker.network.bridge.enable_icc=false` 옵션과 자체 방화벽 규칙을 사용해 생성해야 합니다. [보안](/security#code-execution-and-the-docker-socket)을 참조하세요. 코드 실행에는 네트워크가 제공되지 않습니다 |
-| `DOCKER_HOST` | 아니요 | `docker-compose.yml`에서 `tcp://docker-socket-proxy:2375` | `tcp://…`: 애플리케이션이 Docker CLI 없이 직접 통신하는 sandbox proxy입니다. 데몬의 소켓을 사용해서는 안 됩니다 |
-| `SANDBOX_PROXY_TOKEN` | 아니요 | root 전용 볼륨에 프록시가 생성 | 프록시가 모든 클라이언트에 요구하는 비밀 값입니다. 직접 관리하는 경우에만 설정하세요(32자 이상이며 두 서비스에서 동일한 값이어야 함) |
-| `SANDBOX_PROXY_EXTRA_IMAGES` | 아니요 | — | `docker-socket-proxy` 서비스가 읽는 값입니다. 시작할 수 있는 추가 이미지를 쉼표로 구분해 지정합니다. 세 `DOCKER_*_IMAGE` 값은 항상 허용됩니다 |
-| `SANDBOX_PROXY_ALLOW_PULL` | 아니요 | `true` | 프록시가 설정된 이미지가 없을 때 해당 이미지를 가져올 수 있는지 여부를 프록시가 읽는 값입니다. 번들 compose 파일은 `.env`의 값을 `docker-socket-proxy` 서비스에 전달하며, 설정하지 않으면 기본값이 유지됩니다. 가져오기는 하나의 리포지토리와 하나의 태그를 지정합니다(이미지에 태그가 없으면 `latest`). 포트가 포함된 레지스트리도 사용할 수 있습니다. 다이제스트가 고정된 이미지(`repo@sha256:…`)와 레지스트리 인증 정보가 필요한 이미지는 프록시를 통해 가져오지 않습니다. 호스트에서 가져오세요 |
-| `SANDBOX_PROXY_USER` | 아니요 | `10001:10001` | 모든 sandbox 컨테이너가 실행되는 비root `uid:gid`를 프록시가 읽는 값입니다 |
-| `SANDBOX_PROXY_MAX_CONNECTIONS` | 아니요 | `64` | 토큰을 제시한 연결 중 동시에 처리되는 연결 수를 프록시가 읽는 값입니다(실행 중인 sandbox 하나가 두 개를 점유). 이 값을 초과하면 프록시는 `Retry-After`와 함께 `503`을 반환하고, 애플리케이션은 몇 차례 다시 요청합니다 |
-| `SANDBOX_PROXY_MAX_PENDING` | 아니요 | `16` | 아직 토큰이 확인되지 않은 연결 수를 프록시가 읽는 값입니다. 각 연결은 요청 헤더를 전송할 수 있는 시간이 5초이며, `SANDBOX_PROXY_MAX_CONNECTIONS`에는 포함되지 않습니다. 모든 슬롯이 사용 중이면 새 연결은 최소 250ms 동안 대기한 연결 하나를 대신합니다(`SANDBOX_PROXY_CLIENT_HOSTS` 외부의 피어에서 온 연결을 먼저 선택하고, 그렇지 않으면 연결 수가 가장 많은 피어 주소에서 가장 오래된 연결을 선택). 대체된 연결에는 503이 반환됩니다. 모든 대기 중인 연결이 해당 시간보다 짧게 대기한 경우에는 새 연결에 대신 503이 반환됩니다 |
-| `SANDBOX_PROXY_MAX_LIFETIME` | 아니요 | `1800` | 생성 후 프록시가 생성한 sandbox 컨테이너를 해당 Id로 중지하고 제거하기까지의 시간(초)을 프록시가 읽는 값입니다. 애플리케이션의 동작과 관계없이 적용됩니다(제거에 실패하면 세 번 다시 시도). 데몬이 생성을 수락한 경우, 5xx로 실패한 경우 또는 120초 이내에 응답하지 않은 경우의 생성 시점부터 계산하며, 4xx로 거부된 경우에는 계산하지 않습니다. 애플리케이션이 직접 제거한 컨테이너는 다시 제거하지 않습니다. `SANDBOX_TIMEOUT`에 이미지 가져오기 시간을 더한 값보다 크게 설정하세요. 프록시가 다시 시작될 때 대기 중인 제한은 이어지지 않습니다 |
-| `SANDBOX_PROXY_PROJECT` | 아니요 | 프록시 컨테이너의 compose 프로젝트 | 모든 sandbox 컨테이너에 프록시가 지정하는 `fim-one.project` 라벨의 값을 읽는 값입니다(`fim-one.sandbox=1`도 함께 지정). `deploy.sh`는 이 라벨을 사용해 자체 프로젝트의 sandbox를 제거합니다 |
-| `SANDBOX_MAX_OUTPUT_BYTES` | 아니요 | `10485760` | 도구 수준의 잘림이 적용되기 전에 sandbox 컨테이너의 stdout 및 stderr에서 보존되는 최대 크기 |
-| `SANDBOX_PROXY_MAX_MEMORY` / `SANDBOX_PROXY_MAX_CPUS` / `SANDBOX_PROXY_MAX_PIDS` | 아니요 | 4 GiB / `4` / `4096` | sandbox 컨테이너가 요청할 수 있는 최대값을 프록시가 읽는 값입니다. 에이전트의 `sandbox_config`에 더 큰 값이 필요한 경우 높이세요 |
-| `SANDBOX_PROXY_CLIENT_HOSTS` | 아니요 | `docker-compose.yml`에서 `fim-one` | 프록시에 연결할 수 있는 주소의 호스트 이름을 프록시가 읽는 값입니다 |
-| `FIM_EDGE_NETWORK` | `docker-compose.prod.yml` 사용 시 | 없음 | 리버스 프록시가 앱에 연결하는 데 사용하는 기존 외부 네트워크의 이름을 `docker-compose.prod.yml`이 읽는 값입니다. [Production compose file](/deployment/production-compose)을 참조하세요 |
+| `DOCKER_HOST_DATA_DIR` | 아니요 | *(설정되지 않음)* | `./data` 볼륨 마운트의 호스트 측 절대 경로입니다. 애플리케이션이 컨테이너에서 실행될 때 필요하며, `docker-compose.yml`은 이를 `${PWD}/data`로 설정합니다. 샌드박스 프록시는 `<this>/sandbox/<conversation>/workspace`에 대한 마운트만 허용합니다. |
+| `DOCKER_SANDBOX_USER` | 아니요 | root가 아닌 경우 애플리케이션의 `uid:gid`(이미지에서는 `10001:10001`) | 샌드박스 컨테이너를 실행할 `uid:gid`입니다. 번들된 compose 파일은 동일한 값을 `SANDBOX_PROXY_USER`로 프록시에 전달합니다. 프록시는 해당 사용자로 샌드박스를 실행하며 다른 사용자는 거부합니다 |
+| `DOCKER_PIDS_LIMIT` | 아니요 | `256` | 샌드박스 컨테이너별 프로세스 제한 |
+| `DOCKER_SHELL_NETWORK` | 아니요 | *(설정되지 않음: 네트워크 없음)* | `shell_exec` 컨테이너가 연결할 Docker 네트워크입니다. `fim-one.sandbox-egress=filtered` 레이블이 지정된 브리지 네트워크여야 하며, `-o com.docker.network.bridge.enable_icc=false`로 생성하고 자체 방화벽 규칙을 구성해야 합니다. 자세한 내용은 [보안](/security#code-execution-and-the-docker-socket)을 참조하세요. 코드 실행에는 네트워크가 제공되지 않습니다 |
+| `DOCKER_HOST` | 아니요 | `docker-compose.yml`에서 `tcp://docker-socket-proxy:2375` | `tcp://…`: 애플리케이션이 Docker CLI 없이 직접 통신하는 샌드박스 프록시입니다. 데몬의 소켓은 절대 사용하지 마세요 |
+| `SANDBOX_PROXY_TOKEN` | 아니요 | 프록시가 root 전용 볼륨에 생성 | 프록시가 모든 클라이언트에 요청하는 비밀 토큰입니다. 직접 관리하는 경우에만 설정하세요(두 서비스에 동일한 32자 이상의 값을 사용) |
+| `SANDBOX_PROXY_EXTRA_IMAGES` | 아니요 | — | `docker-socket-proxy` 서비스에서 읽습니다. 프록시가 추가로 시작할 수 있는 이미지를 쉼표로 구분해 지정합니다. 세 가지 `DOCKER_*_IMAGE` 값은 항상 허용됩니다 |
+| `SANDBOX_PROXY_ALLOW_PULL` | 아니요 | `true` | 프록시에서 읽습니다. 누락된 구성 이미지를 가져올 수 있는지 지정합니다. 번들된 compose 파일은 `.env`의 값을 `docker-socket-proxy` 서비스에 전달하며, 설정하지 않으면 기본값이 유지됩니다. 가져오기 작업은 하나의 리포지토리와 하나의 태그를 지정합니다(이미지에 태그가 없으면 `latest`). 포트가 있는 레지스트리도 사용할 수 있습니다. 다이제스트가 고정된 이미지(`repo@sha256:…`)와 레지스트리 자격 증명이 필요한 이미지는 프록시를 통해 가져오지 않습니다. 이러한 이미지는 호스트에서 가져오세요 |
+| `SANDBOX_PROXY_USER` | 아니요 | `10001:10001` | 프록시에서 읽습니다. 모든 샌드박스 컨테이너를 실행할 비root `uid:gid`입니다 |
+| `SANDBOX_PROXY_MAX_CONNECTIONS` | 아니요 | `64` | 프록시에서 읽습니다. 토큰을 제시한 연결을 동시에 처리할 수 있는 수입니다(실행 중인 샌드박스 하나가 두 개를 사용). 이 한도를 초과하면 프록시는 `Retry-After`와 함께 `503`을 응답하고, 애플리케이션은 몇 차례 다시 요청합니다 |
+| `SANDBOX_PROXY_MAX_PENDING` | 아니요 | `16` | 프록시에서 읽습니다. 아직 토큰이 확인되지 않은 연결 수입니다. 각 연결은 요청 헤드를 전송할 때까지 5초가 주어지며 `SANDBOX_PROXY_MAX_CONNECTIONS`에는 포함되지 않습니다. 모두 사용 중일 때 새 연결이 최소 250ms 동안 대기한 연결 하나를 대신합니다(`SANDBOX_PROXY_CLIENT_HOSTS` 외부의 피어에서 온 연결을 먼저 선택하고, 그렇지 않으면 가장 많은 연결을 보유한 피어 주소에서 가장 오래된 연결을 선택). 대체된 연결에는 `503`이 응답됩니다. 모든 대기 중인 연결이 250ms보다 짧게 대기한 경우 새 연결에도 `503`이 응답됩니다 |
+| `SANDBOX_PROXY_MAX_LIFETIME` | 아니요 | `1800` | 프록시에서 읽습니다. 샌드박스 생성 후 지정된 시간이 지나면 애플리케이션의 동작과 관계없이 프록시가 자신이 생성한 샌드박스 컨테이너를 해당 Id로 중지하고 제거할 때까지의 시간(초)입니다(제거에 실패하면 세 번 다시 시도). 데몬이 생성을 수락한 경우, 5xx로 실패한 경우 또는 120초 내에 응답하지 않은 경우의 생성 시점부터 계산하며, 4xx로 거부된 경우에는 계산하지 않습니다. 애플리케이션이 직접 제거한 컨테이너는 다시 제거하지 않습니다. `SANDBOX_TIMEOUT`에 이미지 가져오기 시간을 더한 값보다 크게 설정하세요. 프록시가 재시작될 때 이미 대기 중인 제한은 이어지지 않습니다 |
+| `SANDBOX_PROXY_PROJECT` | 아니요 | 프록시 컨테이너의 compose 프로젝트 | 프록시에서 읽습니다. 모든 샌드박스 컨테이너에(`fim-one.sandbox=1`과 함께) 지정하는 `fim-one.project` 레이블의 값입니다. `deploy.sh`는 이 레이블을 사용해 자체 프로젝트의 샌드박스를 제거합니다 |
+| `SANDBOX_MAX_OUTPUT_BYTES` | 아니요 | `10485760` | 도구 수준의 잘라내기가 적용되기 전에 샌드박스 컨테이너의 stdout 및 stderr에서 보존할 수 있는 최대 크기 |
+| `SANDBOX_PROXY_MAX_MEMORY` / `SANDBOX_PROXY_MAX_CPUS` / `SANDBOX_PROXY_MAX_PIDS` | 아니요 | 4 GiB / `4` / `4096` | 프록시에서 읽습니다. 샌드박스 컨테이너가 요청할 수 있는 최대값입니다. 에이전트의 `sandbox_config`에 더 많은 리소스가 필요하면 값을 늘리세요 |
+| `SANDBOX_PROXY_CLIENT_HOSTS` | 아니요 | `docker-compose.yml`에서 `fim-one` | 프록시에서 읽습니다. 해당 주소에서 프록시에 연결할 수 있는 호스트 이름입니다 |
+| `FIM_EDGE_NETWORK` | `docker-compose.prod.yml` 사용 시 | 없음 | `docker-compose.prod.yml`에서 읽습니다. 리버스 프록시가 앱에 연결하는 데 사용하는 기존 외부 네트워크의 이름입니다. [프로덕션 compose 파일](/deployment/production-compose)을 참조하세요 |
 
-> **보안**: `local`은 애플리케이션 사용자의 권한으로 AI가 생성한 코드를 애플리케이션 컨테이너 내부에서 실행합니다. 따라서 코드 도구를 사용할 수 있는 모든 사용자는 애플리케이션이 접근할 수 있는 내용을 읽고 변경할 수 있습니다. Python 제한 및 셸 단어 목록은 보안 경계가 아닙니다. 단일 사용자 또는 개발 환경에서만 사용하세요. 애플리케이션 컨테이너에는 Docker 소켓이 제공되지 않습니다. 하지만 컨테이너 런타임에 연결할 수 있는 방법이 있는 경우(Docker, Podman 또는 containerd 소켓, 또는 데몬을 가리키는 `DOCKER_HOST`), `local` 코드 실행과 stdio MCP 서버는 시작되지 않습니다. [보안 → 코드 실행 및 Docker 소켓](/security#code-execution-and-the-docker-socket)을 참조하세요.
+> **보안**: `local`은 애플리케이션 사용자로 애플리케이션 컨테이너 내부에서 AI가 생성한 코드를 실행합니다. 따라서 코드 도구를 사용할 수 있는 모든 사용자가 애플리케이션이 접근할 수 있는 내용을 읽고 변경할 수 있습니다. Python 제한과 셸 단어 목록은 보안 경계가 아닙니다. 단일 사용자 또는 개발 환경에서만 사용하세요. 애플리케이션 컨테이너에는 Docker 소켓이 절대 제공되지 않습니다. 그래도 컨테이너 런타임(Docker, Podman 또는 containerd 소켓, 혹은 데몬인 `DOCKER_HOST`)에 연결할 수 있는 경우 `local` 코드 실행과 stdio MCP 서버는 시작을 거부합니다. [보안 → 코드 실행 및 Docker 소켓](/security#code-execution-and-the-docker-socket)을 참조하세요.
 
 ---
 
@@ -486,16 +487,17 @@ ReAct 및 DAG 실행 모두에 **앞서** 실행되는 독립적인 LLM 기반 �
 |---|---|---|---|
 | `CONNECTOR_RESPONSE_MAX_CHARS` | 아니요 | `50000` | 배열이 아닌 JSON 또는 일반 텍스트 커넥터 응답의 최대 문자 수 |
 | `CONNECTOR_RESPONSE_MAX_ITEMS` | 아니요 | `10` | 커넥터 응답이 JSON 배열인 경우 유지할 최대 배열 항목 수 |
-| `CREDENTIAL_ENCRYPTION_KEY` | 아니요 | *(자동 생성됨)* | 커넥터 및 MCP 자격 증명 blob의 Fernet 키를 파생하는 데 사용되는 비밀 값입니다. 자격 증명은 저장 시 항상 암호화됩니다. 변수가 설정되지 않으면 첫 시작 시 임의의 키가 생성되어 `.env`에 기록됩니다. 다중 레플리카 배포에서는 이 키를 백업하고 명시적으로 설정하세요. 키를 변경하거나 잃어버리면 저장된 모든 자격 증명을 읽을 수 없게 됩니다. Docker 이미지에서는 생성된 키가 `.env` 대신 키 저장소(`/var/lib/fim-one/secrets`, `app_secrets` 볼륨)에 보관됩니다. 키는 데이터베이스가 비어 있을 때만 생성되며, 데이터베이스에 데이터가 있고 두 위치 어디에도 키가 없으면 컨테이너가 시작되지 않습니다. |
-| `CONNECTOR_TOOL_MODE` | 아니요 | `progressive` | 커넥터 도구를 에이전트에 노출하는 방식입니다. `progressive`: `discover`/`execute` 하위 명령을 제공하는 단일 `ConnectorMetaTool`(커넥터당 약 30개 토큰)입니다. `classic`: 작업별로 하나의 도구를 제공합니다(레거시 방식, 작업당 약 250개 토큰). |
-| `DATABASE_TOOL_MODE` | 아니요 | `progressive` | 데이터베이스 커넥터 도구를 에이전트에 노출하는 방식입니다. `progressive`: `list_tables`/`discover`/`query` 하위 명령을 제공하는 단일 `DatabaseMetaTool`입니다. `legacy`: 데이터베이스 커넥터별 작업마다 하나의 도구를 제공합니다(각 커넥터당 도구 3개). |
-| `DB_CONNECTOR_ALLOWED_HOSTS` | 아니요 | *(비어 있음)* | 데이터베이스 커넥터가 연결할 수 있는 내부 데이터베이스 호스트입니다. 기본적으로 데이터베이스 커넥터는 공개 주소에만 연결할 수 있습니다. 비공개, 루프백, 링크 로컬, 공유 주소 및 클라우드 메타데이터 범위는 모든 연결에서 호스트 이름이 확인되는 주소를 기준으로 거부됩니다. 배포에 필요한 내부 데이터베이스를 쉼표로 구분하여 입력하세요. IP 주소(`10.20.30.40`), CIDR 네트워크(`10.20.0.0/16`), 호스트 이름(`db.corp.internal`) 또는 와일드카드(`*.rds.internal`)를 사용할 수 있으며, 각각 포트를 제한할 수도 있습니다(`db.corp.internal:5432`, `[fd00::5]:5432`). 애플리케이션 자체 데이터베이스와 Redis(`DATABASE_URL`, `REDIS_URL`)의 호스트는 어떤 포트에서도 허용되지 않습니다. 구문을 분석할 수 없는 항목이 있으면 수정될 때까지 공개 대상까지 포함한 모든 데이터베이스 커넥터가 실패합니다. 해당 항목은 서버 로그에 기록되며 사용자에게는 표시되지 않습니다. `0.0.0.0/0` 또는 `::/0`을 사용하지 마세요. 이 값은 클라우드 메타데이터 주소와 모든 내부 서비스에 대한 액세스를 허용합니다. [내부 네트워크의 데이터베이스 커넥터](#database-connectors-on-internal-networks)를 참조하세요. |
-| `MCP_TOOL_MODE` | 아니요 | `progressive` | MCP 서버 도구를 에이전트에 노출하는 방식입니다. `progressive`: `discover`/`call` 하위 명령을 제공하는 단일 `MCPServerMetaTool`입니다. `legacy`: MCP 서버 작업마다 하나의 도구를 제공합니다(기존 개별 도구 방식). |
-| `SKILL_TOOL_MODE` | 아니요 | `progressive` | Skills가 에이전트에 도달하는 방식입니다. `progressive`: 시스템 프롬프트에 요약 목록을 제공하고 필요할 때 `read_skill`을 사용합니다. `inline`: 시스템 프롬프트에 전체 Skill 콘텐츠를 포함합니다. Skills 모듈이 활성화된 경우에만 적용됩니다 |
-| `CONNECTOR_DISCOVER_INDENT` | 아니요 | `2` | API 커넥터 메타 도구의 `discover` 출력에 사용할 JSON 들여쓰기입니다. 값이 낮을수록 사용하는 토큰 수가 줄어듭니다 |
-| `DATABASE_DISCOVER_INDENT` | 아니요 | `2` | 데이터베이스 메타 도구의 `discover` 출력에 사용할 JSON 들여쓰기입니다 |
-| `MCP_DISCOVER_INDENT` | 아니요 | `2` | MCP 메타 도구의 `discover` 출력에 사용할 JSON 들여쓰기입니다 |
-| `SKILL_STUB_DESC_LENGTH` | 아니요 | `120` | 시스템 프롬프트 스텁에 유지할 각 Skill 설명의 문자 수입니다. `0`은 자르기를 비활성화합니다 |
+| `CREDENTIAL_ENCRYPTION_KEY` | 아니요 | *(자동 생성)* | 커넥터 및 MCP 자격 증명 blob의 Fernet 키를 파생하는 데 사용되는 비밀 값입니다. 자격 증명은 저장 시 항상 암호화됩니다. 변수가 설정되지 않으면 첫 시작 시 임의의 키가 생성되어 `.env`에 기록됩니다. 다중 레플리카 배포에서는 이 키를 백업하고 명시적으로 설정하세요. 키를 변경하거나 분실하면 저장된 모든 자격 증명을 읽을 수 없게 됩니다. Docker 이미지에서는 생성된 키가 `.env` 대신 키 저장소(`/var/lib/fim-one/secrets`, `app_secrets` 볼륨)에 보관됩니다. 이 키는 데이터베이스가 비어 있을 때만 생성되며, 데이터베이스에 데이터가 있는데 두 위치 모두에 키가 없으면 컨테이너가 시작되지 않습니다. |
+| `CONNECTOR_TOOL_MODE` | 아니요 | `progressive` | 커넥터 도구를 에이전트에 노출하는 방식입니다. `progressive`: `discover`/`execute` 하위 명령을 포함하는 단일 `ConnectorMetaTool`입니다(커넥터당 약 30토큰). `classic`: 작업당 하나의 도구입니다(레거시 방식, 작업당 약 250토큰). |
+| `DATABASE_TOOL_MODE` | 아니요 | `progressive` | 데이터베이스 커넥터 도구를 에이전트에 노출하는 방식입니다. `progressive`: `list_tables`/`discover`/`query` 하위 명령을 포함하는 단일 `DatabaseMetaTool`입니다. `legacy`: 데이터베이스 커넥터별 작업당 하나의 도구입니다(각 커넥터당 도구 3개). |
+| `DB_CONNECTOR_ALLOWED_HOSTS` | 아니요 | *(비어 있음)* | 데이터베이스 커넥터가 연결할 수 있는 내부 데이터베이스 호스트입니다. 기본적으로 데이터베이스 커넥터는 공개 주소에만 연결할 수 있습니다. 비공개, 루프백, 링크 로컬, 공유 주소 및 클라우드 메타데이터 범위는 모든 연결에서 호스트 이름이 확인되는 주소를 기준으로 거부됩니다. 배포에 필요한 내부 데이터베이스를 쉼표로 구분된 항목으로 나열하세요. IP 주소(`10.20.30.40`), CIDR 네트워크(`10.20.0.0/16`), 호스트 이름(`db.corp.internal`) 또는 와일드카드(`*.rds.internal`)를 사용할 수 있으며, 각 항목에 포트를 선택적으로 지정할 수 있습니다(`db.corp.internal:5432`, `[fd00::5]:5432`). 애플리케이션 자체 데이터베이스와 Redis(`DATABASE_URL`, `REDIS_URL`)의 호스트는 어떤 포트에서도 허용되지 않습니다. 구문 분석할 수 없는 항목이 있으면 수정될 때까지 공개 대상까지 포함한 모든 데이터베이스 커넥터가 실패합니다. 해당 항목은 서버 로그에 기록되며 사용자에게 표시되지 않습니다. `0.0.0.0/0` 또는 `::/0`을 사용하지 마세요. 이러한 값은 클라우드 메타데이터 주소와 모든 내부 서비스에 대한 접근을 허용합니다. [내부 네트워크의 데이터베이스 커넥터](#database-connectors-on-internal-networks)를 참조하세요. |
+| `MCP_TOOL_MODE` | 아니요 | `progressive` | MCP 서버 도구를 에이전트에 노출하는 방식입니다. `progressive`: `discover`/`call` 하위 명령을 포함하는 단일 `MCPServerMetaTool`입니다. `legacy`: MCP 서버 작업당 하나의 도구입니다(기존 개별 도구 방식). |
+| `SKILL_TOOL_MODE` | 아니요 | `progressive` | Skills가 에이전트에 도달하는 방식입니다. `progressive`: 시스템 프롬프트에 요약 목록을 표시하고 필요할 때 `read_skill`을 사용합니다. `inline`: 시스템 프롬프트에 전체 Skill 콘텐츠를 포함합니다. Skills 모듈이 활성화된 경우에만 적용됩니다 |
+| `CONNECTOR_DISCOVER_INDENT` | 아니요 | `2` | API 커넥터 메타 도구의 `discover` 출력에 사용되는 JSON 들여쓰기입니다. 값이 낮을수록 토큰을 적게 사용합니다 |
+| `DATABASE_DISCOVER_INDENT` | 아니요 | `2` | 데이터베이스 메타 도구의 `discover` 출력에 사용되는 JSON 들여쓰기입니다 |
+| `MCP_DISCOVER_INDENT` | 아니요 | `2` | MCP 메타 도구의 `discover` 출력에 사용되는 JSON 들여쓰기입니다 |
+| `MCP_CONNECT_TIMEOUT` | 아니요 | `120` | 연결을 포기하고 서버를 건너뛰기 전에 MCP 서버가 `initialize` 핸드셰이크에 응답하고 전체 도구 목록을 반환할 때까지 각각 기다리는 시간(초)입니다. `0`은 제한을 비활성화합니다 |
+| `SKILL_STUB_DESC_LENGTH` | 아니요 | `120` | 시스템 프롬프트 스텁에 유지할 각 Skill 설명의 문자 수입니다. `0`은 잘라내기를 비활성화합니다 |
 | `COMPACT_CATALOG_DESC_LENGTH` | 아니요 | `80` | ReAct 도구 선택에 사용되는 카탈로그에서 각 도구 설명의 문자 수입니다 |
 | `COMPACT_SCHEMA_DESC_LENGTH` | 아니요 | `200` | 압축 도구 스키마에서 각 도구 설명의 문자 수입니다 |
 
@@ -528,46 +530,47 @@ DB_CONNECTOR_ALLOWED_HOSTS=10.20.0.0/16,erp-db.corp.internal:3306
 
 | 변수 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `DATABASE_URL` | 아니요 | `sqlite+aiosqlite:///./data/fim_one.db` | 데이터베이스 연결 문자열입니다. **SQLite** (구성 불필요): `sqlite+aiosqlite:///./data/fim_one.db`. **PostgreSQL** (프로덕션): `postgresql+asyncpg://user:pass@localhost:5432/fim_one`. Docker Compose가 PostgreSQL을 자동으로 설정합니다. |
-| `SQLITE_POOL_SIZE` | 아니요 | `10` | `DATABASE_URL`이 SQLite일 때의 연결 풀 크기 |
-| `SQLITE_MAX_OVERFLOW` | 아니요 | `5` | SQLite 풀 크기를 초과하여 허용되는 추가 연결 수 |
-| `API_KEY_USAGE_FLUSH_SEC` | 아니요 | `5` | API 키 및 조직 토큰의 사용 통계(요청 수, 마지막 사용 시간)를 기록하는 간격(초)입니다. 통계는 메모리에서 집계된 후 백그라운드에서 기록되므로 요청을 인증할 때 두 번째 데이터베이스 연결이 필요하지 않습니다. 따라서 두 값이 최대 이 시간만큼 지연될 수 있으며, 프로세스가 강제 종료되면 마지막 간격의 집계가 손실됩니다. 최솟값은 `1`이며, 이보다 작거나 숫자가 아닌 값은 대체되고 로그에 기록됩니다. |
-| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | 아니요 | `fim` / `fim` / `fim_one` | Docker Compose 전용입니다. 번들로 제공되는 PostgreSQL 서비스의 자격 증명이며, compose의 `DATABASE_URL`은 이 값에서 생성됩니다. 데이터베이스 포트를 외부에 노출하기 전에 비밀번호를 변경하세요. |
-| `JWT_SECRET_KEY` | 아니요 | `CHANGE_ME` | JWT 토큰 서명에 사용하는 비밀 키입니다. 자리 표시자 값 `CHANGE_ME`(또는 기존 기본값)를 사용하면 첫 시작 시 안전한 256비트 무작위 키가 자동으로 생성되고 `.env`에 다시 기록됩니다. 재시작 및 복제본 간에 토큰을 유효하게 유지하려면 프로덕션 환경에서 명시적으로 설정하세요. Docker 이미지에서는 `CREDENTIAL_ENCRYPTION_KEY`와 동일한 규칙이 적용됩니다. |
-| `FIM_ALLOW_NEW_KEYS` | 아니요 | *(설정되지 않음)* | Docker 이미지 전용입니다. `true`로 설정하면 데이터베이스에 이미 데이터가 있더라도 컨테이너가 누락된 키를 생성합니다. 이전 `CREDENTIAL_ENCRYPTION_KEY`로 암호화된 데이터는 계속 읽을 수 없습니다. 한 번 설정한 후 제거하세요. |
-| `FIM_ALLOW_UNMOUNTED_KEY_STORE` | 아니요 | *(설정되지 않음)* | Docker 이미지 전용입니다. 누락된 키는 자체 마운트된 키 저장소(`/var/lib/fim-one/secrets`, `app_secrets` 볼륨 또는 그 상위 디렉터리에 마운트된 영구 볼륨)에만 생성됩니다. tmpfs는 해당하지 않습니다. 이러한 마운트가 없으면 다음에 컨테이너를 다시 생성할 때 키가 삭제되므로 컨테이너는 키를 유지하는 대신 시작을 거부합니다. `true`로 설정하면 컨테이너 내부에 키를 생성합니다. 볼륨을 마운트하거나 `.env`에 키를 설정하는 방법을 권장합니다. |
-| `FIM_SECRETS_DIR` | 아니요 | `/var/lib/fim-one/secrets` | Docker 이미지 전용입니다. 애플리케이션 사용자가 읽을 수 없는 root 소유 디렉터리인 키 저장소입니다. 여기에 볼륨을 마운트하세요. 실제 경로 기준으로 `data/` 또는 업로드 디렉터리 내부나 그 하위에 있거나, 해당 마운트 지점과 이 디렉터리 사이의 디렉터리가 root 소유가 아니거나 그룹 또는 다른 사용자에게 쓰기 권한이 있으면 거부됩니다. |
-| `FIM_BCRYPT_COST` | 아니요 | `12` | 비밀번호 해싱에 사용하는 bcrypt 작업 인수이며, 4~31 범위로 제한됩니다. 기본값 12는 최신 CPU에서 해시당 대략 200ms가 소요됩니다. 성능이 낮은 하드웨어에서는 값을 낮추고, 보안이 강화된 배포 환경에서는 높이세요. |
-| `CORS_ORIGINS` | 아니요 | — | 기본 localhost 항목 외에 허용할 CORS origin의 쉼표로 구분된 목록입니다. 프런트엔드가 localhost가 아닌 도메인(예: `https://app.example.com`)에서 실행될 때 필요합니다. |
-| `IP_RULES_ENFORCED` | 아니요 | `true` | 관리자 Security에 설정된 IP 규칙을 API 요청에 적용합니다. 거부 규칙은 일치하는 클라이언트를 차단하고, 활성 허용 규칙이 하나라도 있으면 어떤 규칙과도 일치하지 않는 모든 클라이언트를 차단합니다. 관리자가 잠기는 규칙에서 복구하려면 규칙을 삭제하지 않고 `false`로 설정하세요. |
+| `DATABASE_URL` | 아니요 | `sqlite+aiosqlite:///./data/fim_one.db` | 데이터베이스 연결 문자열입니다. **SQLite**(설정 불필요): `sqlite+aiosqlite:///./data/fim_one.db`. **PostgreSQL**(프로덕션): `postgresql+asyncpg://user:pass@localhost:5432/fim_one`. Docker Compose가 PostgreSQL을 자동으로 설정합니다. |
+| `SQLITE_POOL_SIZE` | 아니요 | `10` | `DATABASE_URL`이 SQLite일 때 연결 풀 크기 |
+| `SQLITE_MAX_OVERFLOW` | 아니요 | `5` | SQLite 풀 크기를 초과해 허용되는 추가 연결 수 |
+| `API_KEY_USAGE_FLUSH_SEC` | 아니요 | `5` | API 키와 조직 토큰의 사용 통계(요청 수, 마지막 사용 시간)를 기록하는 간격(초)입니다. 통계는 메모리에서 집계되고 백그라운드에서 기록되므로 요청을 인증할 때 두 번째 데이터베이스 연결이 필요하지 않습니다. 따라서 두 값은 최대 이 시간만큼 지연될 수 있으며, 프로세스가 종료되면 마지막 간격의 집계가 손실됩니다. 최소값은 `1`이며, 더 낮거나 숫자가 아닌 값은 대체되고 로그에 기록됩니다. |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | 아니요 | `fim` / `fim` / `fim_one` | Docker Compose 전용: 번들로 제공되는 PostgreSQL 서비스의 자격 증명입니다. Compose의 `DATABASE_URL`은 이 값에서 파생됩니다. 데이터베이스 포트를 외부에 노출하기 전에 비밀번호를 변경하세요. |
+| `JWT_SECRET_KEY` | 아니요 | `CHANGE_ME` | JWT 토큰 서명을 위한 비밀 키입니다. 자리 표시자 값 `CHANGE_ME`(또는 기존 기본값)를 사용하면 첫 시작 시 보안 256비트 무작위 키가 자동으로 생성되고 `.env`에 다시 기록됩니다. 재시작 및 복제본 간에 토큰을 유효하게 유지하려면 프로덕션 환경에서 명시적으로 설정하세요. Docker 이미지에서도 `CREDENTIAL_ENCRYPTION_KEY`와 동일한 규칙이 적용됩니다. |
+| `FIM_SETUP_TOKEN` | 첫 번째 관리자가 생성될 때까지 예 | — | 설정 페이지에서 입력하여 첫 번째 관리자를 생성하는 비밀 토큰입니다. 길고 무작위인 값을 사용하세요. 회원가입 및 provider 로그인으로는 해당 계정을 생성할 수 없습니다. 관리자가 생성된 후에는 이 토큰을 사용하지 않습니다. |
+| `FIM_ALLOW_NEW_KEYS` | 아니요 | *(설정되지 않음)* | Docker 이미지 전용입니다. `true`로 설정하면 데이터베이스에 이미 데이터가 있더라도 컨테이너가 누락된 키를 생성할 수 있습니다. 이전 `CREDENTIAL_ENCRYPTION_KEY`로 암호화된 데이터는 계속 읽을 수 없습니다. 한 번 설정한 후 제거하세요. |
+| `FIM_ALLOW_UNMOUNTED_KEY_STORE` | 아니요 | *(설정되지 않음)* | Docker 이미지 전용입니다. 누락된 키는 자체 마운트된 키 저장소(`/var/lib/fim-one/secrets`, `app_secrets` 볼륨 또는 그 상위 디렉터리에 마운트된 영구 볼륨)에만 생성됩니다. tmpfs는 해당하지 않습니다. 키 저장소가 없으면 다음 재생성 시 삭제될 키를 유지하지 않도록 컨테이너가 시작을 거부합니다. `true`로 설정하면 컨테이너 내부에 키를 생성합니다. 볼륨을 마운트하거나 `.env`에 키를 설정하는 방법을 권장합니다. |
+| `FIM_SECRETS_DIR` | 아니요 | `/var/lib/fim-one/secrets` | Docker 이미지 전용입니다. 애플리케이션 사용자가 읽을 수 없는 root 소유 디렉터리인 키 저장소입니다. 여기에 볼륨을 마운트하세요. 실제 경로 기준으로 `data/` 또는 uploads 디렉터리 내부나 그 아래에 있거나, 마운트 지점과 해당 디렉터리 사이의 디렉터리가 root 소유가 아니거나 그룹 또는 다른 사용자에게 쓰기 권한이 있으면 거부됩니다. |
+| `FIM_BCRYPT_COST` | 아니요 | `12` | 비밀번호 해싱에 사용하는 bcrypt 작업 요소이며 4~31 범위로 제한됩니다. 기본값 12는 최신 CPU에서 해시 하나를 계산하는 데 대략 200ms가 걸립니다. 성능이 낮은 하드웨어에서는 값을 낮추고, 보안이 강화된 배포 환경에서는 높이세요. |
+| `CORS_ORIGINS` | 아니요 | — | 기본 localhost 항목 외에 허용할 CORS origin의 쉼표로 구분된 목록입니다. 프런트엔드가 localhost가 아닌 도메인(예: `https://app.example.com`)에서 실행되는 경우 필요합니다. |
+| `IP_RULES_ENFORCED` | 아니요 | `true` | 관리자 Security 아래의 IP 규칙을 API 요청에 적용합니다. 거부 규칙은 일치하는 클라이언트를 차단하고, 활성 허용 규칙이 하나라도 있으면 어떤 규칙과도 일치하지 않는 모든 클라이언트를 차단합니다. 관리자가 차단되는 규칙에서 복구하려면 규칙을 삭제하지 않고 `false`로 설정하세요. |
 | `ORG_TOKEN_RPM` | 아니요 | `60` | 자체 제한이 설정되지 않은 조직 토큰의 분당 요청 수입니다. 제한을 초과하면 요청에 `Retry-After`와 함께 429가 반환됩니다. |
-| `ORG_TOKEN_CONCURRENCY` | 아니요 | `5` | 자체 제한이 설정되지 않은 조직 토큰의 동시 요청 수입니다. |
-| `ORG_TOKEN_ORG_RPM` | 아니요 | `600` | 한 조직의 모든 토큰에 대한 총 분당 요청 수이며, 토큰 자체 제한에 설정할 수 있는 최대값이기도 합니다. |
-| `ORG_TOKEN_ORG_CONCURRENCY` | 아니요 | `20` | 한 조직의 모든 토큰에 대한 총 동시 요청 수이며, 토큰 자체 제한에 설정할 수 있는 최대값이기도 합니다. 네 가지 제한은 각 worker 프로세스의 메모리에 저장되므로 `WORKERS>1`이면 각 worker가 자체적으로 집계합니다. |
-| `FORWARDED_ALLOW_IPS` | 아니요 | `127.0.0.1` | uvicorn이 읽는 값으로, `X-Forwarded-For`를 신뢰할 프록시 주소 또는 CIDR입니다. Docker 네트워크를 통해 컨테이너에 연결되는 reverse proxy 뒤에서 실행할 때는 해당 네트워크를 추가하세요(예: `127.0.0.1,172.16.0.0/12`). 그렇지 않으면 모든 요청이 프록시에서 온 것으로 표시되고, IP 규칙이 프록시에 적용되며, 로그인 기록에도 프록시가 기록됩니다. |
+| `ORG_TOKEN_CONCURRENCY` | 아니요 | `5` | 자체 제한이 설정되지 않은 조직 토큰이 동시에 처리할 수 있는 요청 수입니다. |
+| `ORG_TOKEN_ORG_RPM` | 아니요 | `600` | 한 조직의 모든 토큰에 대한 통합 분당 요청 수이며, 토큰 자체 제한을 설정할 수 있는 최대값이기도 합니다. |
+| `ORG_TOKEN_ORG_CONCURRENCY` | 아니요 | `20` | 한 조직의 모든 토큰이 동시에 처리할 수 있는 통합 요청 수이며, 토큰 자체 제한을 설정할 수 있는 최대값이기도 합니다. 네 가지 제한은 각 worker 프로세스의 메모리에 저장되므로 `WORKERS>1`이면 각 worker가 개별적으로 집계합니다. |
+| `FORWARDED_ALLOW_IPS` | 아니요 | `127.0.0.1` | uvicorn이 읽습니다. `X-Forwarded-For`를 신뢰할 프록시 주소 또는 CIDR입니다. Docker 네트워크를 통해 컨테이너에 연결되는 reverse proxy 뒤에서 실행하는 경우 해당 네트워크를 추가하세요(예: `127.0.0.1,172.16.0.0/12`). 그렇지 않으면 모든 요청이 프록시에서 온 것으로 표시되고, IP 규칙이 프록시에 적용되며, 로그인 기록에도 프록시가 기록됩니다. |
 | `UPLOADS_DIR` | 아니요 | `./uploads` | 업로드된 파일을 저장하는 디렉터리 |
-| `EXPORT_FONT_DIR` | 아니요 | *(자동 감지)* | PDF 내보내기에 사용할 `NotoSansSC-Regular.ttf` / `NotoSansSC-Bold.ttf`가 있는 디렉터리입니다. `python scripts/fetch_export_fonts.py`로 가져올 수 있으며, Docker 이미지에는 이미 포함되어 있습니다. 삽입 가능한 TrueType CJK 글꼴이 없으면 PDF 내보내기가 삽입되지 않은 CID 글꼴로 대체되어 간격이 저하되고 굵은 글꼴을 사용할 수 없습니다. |
-| `MAX_UPLOAD_SIZE_MB` | 아니요 | `50` | 파일 업로드의 최대 크기(메가바이트, backend에서 적용) |
-| `NEXT_PUBLIC_MAX_UPLOAD_SIZE_MB` | 아니요 | `50` | 프런트엔드 UI에 표시되는 파일 업로드 최대 크기입니다. **빌드 시점 변수**이므로 `MAX_UPLOAD_SIZE_MB`와 일치해야 합니다. |
-| `MARKITDOWN_MAX_DOWNLOAD_BYTES` | 아니요 | `52428800` | `convert_to_markdown` 도구가 URL에서 다운로드하는 문서의 최대 크기(바이트)입니다. 더 큰 응답은 거부되며, 60초 후에도 완료되지 않은 다운로드는 중지됩니다. |
-| `MARKITDOWN_MAX_UNPACKED_BYTES` | 아니요 | `268435456` | Markdown으로 변환되는 ZIP 기반 문서(`.zip`, Word, Excel, PowerPoint, EPUB)의 압축 해제 후 총 최대 크기(바이트)입니다. 중첩된 모든 아카이브의 모든 항목을 합산합니다. `convert_to_markdown`, 지식 베이스 수집 및 업로드 미리보기에 적용되며, 더 큰 문서는 압축을 해제하기 전에 거부됩니다. |
-| `MARKITDOWN_MAX_ARCHIVE_MEMBERS` | 아니요 | `5000` | 중첩된 아카이브를 포함하여 ZIP 기반 문서에 포함할 수 있는 최대 파일 수입니다. |
-| `MARKITDOWN_MAX_ARCHIVE_DEPTH` | 아니요 | `3` | ZIP 기반 문서 안에 아카이브를 중첩할 수 있는 최대 깊이입니다. 외부 아카이브의 깊이는 1로 계산됩니다. |
-| `SSRF_ALLOW_FAKE_IP_RANGE` | 아니요 | `false` | 사용자 대신 실행되는 outbound 요청(web fetch, HTTP 요청, connector, URL 가져오기, 데이터베이스 connector)은 내부 주소를 거부합니다. `198.18.0.0/15`는 내부 주소로 간주됩니다. DNS 프록시(Surge, Clash 및 이와 유사한 "fake-IP" 모드)가 공용 호스트 이름을 해당 범위로 확인하는 컴퓨터에서만 `true`로 설정하세요. 그러면 해당 범위만 허용되고 다른 범위는 허용되지 않습니다. |
-| `SSO_INTERNAL_HOSTS` | 아니요 | — | 내부 주소에 있을 수 있는 인스턴스 전체 single sign-on identity provider(OIDC, CAS, LDAP)의 호스트입니다. `host` 또는 `host:port` 형식으로 쉼표로 구분합니다. LDAP의 경우 주소에 포트가 지정되지 않으면 `ldap://`는 389, `ldaps://`는 636으로 계산됩니다. 그 외 provider 주소에는 사용자 대신 실행되는 다른 요청과 동일한 outbound 검사가 적용되므로, 내부 네트워크의 provider는 해당 호스트가 여기에 나열될 때까지 거부됩니다. 나열된 호스트의 provider endpoint만 이 검사를 건너뜁니다. 이 목록은 전체 인스턴스에 구성된 provider에만 적용됩니다. 조직 자체의 provider는 목록에 있든 없든 항상 공용 주소만 사용할 수 있습니다. 목록에 있는 LDAP 호스트는 일반 `ldap://`로 연결할 수 있으며, 그 외 LDAP provider는 `ldaps://` 또는 StartTLS가 필요합니다. 목록에 있는 호스트의 OIDC 및 CAS 주소도 호스트가 `localhost` 또는 loopback 주소가 아닌 한 https가 필요합니다. |
-| `ALLOW_STDIO_MCP` | 아니요 | `false` | stdio MCP 서버를 허용합니다. stdio 서버는 애플리케이션 컨테이너 내부에서 실행되는 명령입니다. `true`로 설정하면 **시스템 관리자가 그곳에서 임의의 명령을 실행할 수 있습니다**. 관리자만 stdio 서버를 생성, 편집, 복사 또는 게시할 수 있으며, 소유자가 활성 관리자가 아닌 서버는 "Test connection"을 통해서도 시작되지 않습니다. 다른 사용자는 관리자가 공유한 stdio 서버를 사용할 수 있습니다. |
-| `ALLOWED_STDIO_COMMANDS` | 아니요 | `npx,uvx,node,python,python3,deno,bun` | 관리자가 stdio 서버의 명령으로 사용할 수 있는 기본 이름입니다. 오타를 방지하기 위한 장치일 뿐 **보안 경계가 아닙니다**. `python -c`, `node -e` 및 `npx <any package>`는 임의의 코드를 실행합니다. `ALLOW_STDIO_MCP=true`일 때만 적용됩니다. |
-| `MCP_CONNECT_FAILURE_ALERT_THRESHOLD` | 아니요 | `3` | 하나의 MCP 서버에 대한 연결 시도가 연속으로 실패한 횟수입니다. 이 횟수에 도달하면 플랫폼 알림 `mcp_unreachable`이 구독된 alert webhook으로 전송됩니다(서버별 최대 시간당 한 번). 연결에 성공하면 횟수가 초기화됩니다. |
+| `EXPORT_FONT_DIR` | 아니요 | *(자동 감지)* | PDF 내보내기에 사용할 `NotoSansSC-Regular.ttf` / `NotoSansSC-Bold.ttf`를 저장하는 디렉터리입니다. `python scripts/fetch_export_fonts.py`로 가져올 수 있으며, Docker 이미지에는 이미 포함되어 있습니다. 삽입 가능한 TrueType CJK 글꼴이 없으면 PDF 내보내기에서 삽입되지 않은 CID 글꼴로 대체되어 간격이 저하되고 굵은 글꼴을 사용할 수 없습니다. |
+| `MAX_UPLOAD_SIZE_MB` | 아니요 | `50` | 업로드할 수 있는 파일의 최대 크기(MB)입니다(백엔드에서 적용). |
+| `NEXT_PUBLIC_MAX_UPLOAD_SIZE_MB` | 아니요 | `50` | 프런트엔드 UI에 표시되는 최대 파일 업로드 크기입니다. **빌드 시 변수**이므로 `MAX_UPLOAD_SIZE_MB`와 일치해야 합니다. |
+| `MARKITDOWN_MAX_DOWNLOAD_BYTES` | 아니요 | `52428800` | `convert_to_markdown` 도구가 URL에서 다운로드하는 문서의 최대 크기(바이트)입니다. 더 큰 응답은 거부되며, 60초가 지나도 완료되지 않은 다운로드는 중지됩니다. |
+| `MARKITDOWN_MAX_UNPACKED_BYTES` | 아니요 | `268435456` | Markdown으로 변환되는 ZIP 기반 문서(`.zip`, Word, Excel, PowerPoint, EPUB)의 압축 해제 후 전체 크기 최대값(바이트)입니다. 중첩된 모든 아카이브의 모든 항목을 대상으로 계산됩니다. `convert_to_markdown`, 지식 베이스 수집 및 업로드 미리보기에 적용되며, 더 큰 문서는 압축을 해제하기 전에 거부됩니다. |
+| `MARKITDOWN_MAX_ARCHIVE_MEMBERS` | 아니요 | `5000` | ZIP 기반 문서에 포함될 수 있는 최대 파일 수입니다. 중첩된 아카이브도 포함됩니다. |
+| `MARKITDOWN_MAX_ARCHIVE_DEPTH` | 아니요 | `3` | ZIP 기반 문서 안에 아카이브를 중첩할 수 있는 최대 깊이입니다. 외부 아카이브는 깊이 1로 계산됩니다. |
+| `SSRF_ALLOW_FAKE_IP_RANGE` | 아니요 | `false` | 사용자 대신 수행되는 outbound 요청(web fetch, HTTP 요청, connector, URL 가져오기, 데이터베이스 connector)은 내부 주소를 거부합니다. `198.18.0.0/15`는 내부 주소로 간주됩니다. DNS 프록시(Surge, Clash 및 이와 유사한 "fake-IP" 모드)가 공용 호스트 이름을 해당 범위로 확인하는 시스템에서만 `true`로 설정하세요. 이 경우 해당 범위만 허용되며 다른 범위는 허용되지 않습니다. |
+| `SSO_INTERNAL_HOSTS` | 아니요 | — | 내부 주소에 있을 수 있는 인스턴스 전체 single sign-on identity provider(OIDC, CAS, LDAP)의 호스트입니다. 쉼표로 구분하며 `host` 또는 `host:port` 형식으로 지정합니다. LDAP의 경우 주소에 포트가 없으면 `ldap://`는 389, `ldaps://`는 636으로 계산됩니다. 그 외에는 provider 주소에도 사용자 대신 수행되는 다른 요청과 동일한 outbound 검사가 적용되므로, 내부 네트워크의 provider는 해당 호스트가 여기에 등록될 때까지 거부됩니다. 등록된 호스트의 provider endpoint만 검사를 건너뜁니다. 이 목록은 전체 인스턴스에 대해 구성된 provider에만 적용됩니다. 조직 자체의 provider는 목록에 있든 없든 항상 공용 주소로 제한됩니다. 목록에 있는 LDAP 호스트는 일반 `ldap://`로 연결할 수 있으며, 그 외의 LDAP provider는 `ldaps://` 또는 StartTLS가 필요합니다. 목록에 있는 호스트의 OIDC 및 CAS 주소도 호스트가 `localhost` 또는 loopback 주소가 아닌 한 https가 필요합니다. |
+| `ALLOW_STDIO_MCP` | 아니요 | `false` | stdio MCP 서버를 허용합니다. stdio 서버는 애플리케이션 컨테이너 내부에서 실행되는 명령입니다. `true`로 설정하면 **시스템 관리자가 해당 컨테이너에서 임의의 명령을 실행할 수 있습니다**. 관리자만 stdio 서버를 생성, 편집, 복사 또는 게시할 수 있으며, 소유자가 활성 관리자가 아닌 서버는 "Test connection"을 실행하더라도 절대 시작되지 않습니다. 다른 사용자는 관리자가 공유한 stdio 서버를 사용할 수 있습니다. |
+| `ALLOWED_STDIO_COMMANDS` | 아니요 | `npx,uvx,node,python,python3,deno,bun` | 관리자가 stdio 서버의 명령으로 사용할 수 있는 기본 이름입니다. 오타를 방지하기 위한 장치일 뿐이며, **보안 경계가 아닙니다**. `python -c`, `node -e`, `npx <any package>`는 임의의 코드를 실행합니다. `ALLOW_STDIO_MCP=true`일 때만 적용됩니다. |
+| `MCP_CONNECT_FAILURE_ALERT_THRESHOLD` | 아니요 | `3` | 하나의 MCP 서버에 대한 연결 시도가 연속으로 실패한 횟수입니다. 이 횟수에 도달하면 구독한 alert webhook으로 플랫폼 알림 `mcp_unreachable`이 전송됩니다(서버별 최대 시간당 한 번). 연결에 성공하면 횟수가 초기화됩니다. |
 | `LOG_LEVEL` | 아니요 | `INFO` | 로그 수준: `DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL` |
-| `REDIS_URL` | 아니요 | — | worker 간 interrupt relay에 사용하는 Redis 연결 URL입니다. **`WORKERS>1`일 때 필요합니다.** 이 값이 없으면 스트림 중간의 interrupt/inject 요청이 다른 worker로 전달되어 조용히 실패할 수 있습니다. Docker Compose가 자동으로 구성합니다. |
-| `WORKERS` | 아니요 | `1` | Uvicorn worker 프로세스 수입니다. `1`은 안전하며 외부 서비스가 필요하지 않습니다. 프로덕션에서 여러 worker를 사용하려면 PostgreSQL을 사용하세요(SQLite는 단일 writer만 지원). SQLite는 부하가 적은 로컬 개발 환경에서 사용할 수 있습니다. 인증, OAuth 및 파일 작업은 JWT 기반으로 완전한 멀티 worker를 지원합니다. Docker Compose가 PostgreSQL과 Redis를 모두 자동으로 구성합니다. |
+| `REDIS_URL` | 아니요 | — | worker 간 중단 relay를 위한 Redis 연결 URL입니다. **`WORKERS>1`인 경우 필요합니다**. 이 값이 없으면 스트리밍 중간의 중단 또는 주입 요청이 다른 worker로 전달되어 조용히 실패할 수 있습니다. Docker Compose가 자동으로 구성합니다. |
+| `WORKERS` | 아니요 | `1` | Uvicorn worker 프로세스 수입니다. `1`은 안전하며 외부 서비스가 필요하지 않습니다. 프로덕션에서 여러 worker를 사용하려면 PostgreSQL을 사용하세요(SQLite는 단일 writer만 지원). SQLite는 부하가 적은 로컬 개발 환경에서 사용할 수 있습니다. 인증, OAuth 및 파일 작업은 JWT 기반으로 여러 worker를 완전히 지원합니다. Docker Compose가 PostgreSQL과 Redis를 모두 자동으로 구성합니다. |
 
 <Warning>
-**멀티 worker 체크리스트** (`WORKERS>1`):
-- **Stop(스트리밍 중단)** — 항상 작동하며 추가 구성이 필요하지 않습니다(신호가 동일한 TCP 연결을 통해 전달됩니다).
-- **Inject(스트리밍 중 후속 요청)** — **`REDIS_URL`이 필요합니다**. Redis가 없으면 inject 요청이 실행 중인 실행 정보를 알지 못하는 다른 worker에 도착할 수 있어 조용히 실패합니다.
-- **프로덕션**: PostgreSQL(`DATABASE_URL`)을 사용하세요. SQLite의 단일 writer 잠금으로 인해 동시에 쓰기가 발생할 때 경합이 발생할 수 있습니다.
-- **로컬 개발**: 사용량이 적다면 SQLite + 멀티 worker 조합을 사용할 수 있습니다. inject 기능을 사용한다면 `REDIS_URL`만 추가하세요.
+**여러 worker 사용 체크리스트** (`WORKERS>1`):
+- **중지(스트리밍 중단)** — 항상 작동하며 추가 구성이 필요하지 않습니다(신호가 동일한 TCP 연결을 통해 전달됩니다).
+- **주입(스트리밍 중간 후속 요청)** — **`REDIS_URL`이 필요합니다**. Redis가 없으면 주입 요청이 실행 중인 실행을 인식하지 못하는 다른 worker에 전달되어 조용히 실패할 수 있습니다.
+- **프로덕션**: PostgreSQL(`DATABASE_URL`)을 사용하세요. SQLite의 단일 writer 잠금은 동시 쓰기에서 경합을 일으킬 수 있습니다.
+- **로컬 개발**: 사용량이 적다면 SQLite + 여러 worker를 사용해도 괜찮습니다. 주입 기능을 사용할 때만 `REDIS_URL`을 추가하면 됩니다.
 </Warning>
 
 ---

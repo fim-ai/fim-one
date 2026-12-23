@@ -32,8 +32,8 @@ import fim_one.db.models  # noqa: F401
 from fim_one.db import get_session
 from fim_one.db.base import Base
 from fim_one.db.models import User
-from fim_one.db.models.identity import ExternalIdentity
 from fim_one.db.models.email_verification import EmailVerification
+from fim_one.db.models.identity import ExternalIdentity
 from fim_one.web.api import auth as auth_api
 from fim_one.web.api.oauth import _handle_login
 from fim_one.web.exceptions import AppError
@@ -174,14 +174,15 @@ class TestRegistrationRecordsWhetherTheAddressWasProven:
         (user,) = await env.users()
         assert user.email_verified is True
 
-    async def test_the_first_account_is_the_installers(self, tmp_path: Path, env: _Env) -> None:
+    async def test_register_does_not_create_the_installer(self, tmp_path: Path, env: _Env) -> None:
         async with env.sessions() as s:
             for user in (await s.scalars(select(User))).all():
                 await s.delete(user)
             await s.commit()
-        assert (await env.register(email="root@example.com")).status_code == 200
-        (user,) = await env.users("root@example.com")
-        assert user.is_admin is True and user.email_verified is True
+        refused = await env.register(email="root@example.com")
+        assert refused.status_code == 403
+        assert refused.json()["error_code"] == "system_not_initialized"
+        assert await env.users("root@example.com") == []
 
 
 class TestProviderSignInIsNeitherMergedNorBlocked:
@@ -833,7 +834,10 @@ class TestFirstProofOfAnAddress:
         from fim_one.db.models import Agent, Workflow
         from fim_one.db.models.resource_subscription import ResourceSubscription
         from fim_one.db.models.system_setting import SystemSetting
-        from fim_one.web.services.feature_flags import SETTING_FEATURE_SKILLS, SETTING_FEATURE_WORKFLOWS
+        from fim_one.web.services.feature_flags import (
+            SETTING_FEATURE_SKILLS,
+            SETTING_FEATURE_WORKFLOWS,
+        )
 
         unproven = await self._unproven_with_every_way_in(env)
         async with env.sessions() as s:

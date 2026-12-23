@@ -46,15 +46,15 @@ from fim_one.db.models.identity import (
 # Managed elsewhere: built-in ones through the environment, an embed key's
 # through the key (``web/api/embed_keys.py``).
 _NOT_HERE = (*BUILTIN_PROVIDER_TYPES, EMBED_PROVIDER_TYPE)
+from fim_one.core import org_permissions as perms
 from fim_one.db.models.organization import Organization
 from fim_one.db.models.user import User
+from fim_one.web import sso_ldap
 from fim_one.web.api.oauth import _require_session_user
-from fim_one.core import org_permissions as perms
 from fim_one.web.auth import require_org_permission
 from fim_one.web.exceptions import AppError
 from fim_one.web.schemas.common import ApiResponse
 from fim_one.web.services.identity import end_provider_access
-from fim_one.web import sso_ldap
 from fim_one.web.sso import (
     SSOError,
     cas_probe,

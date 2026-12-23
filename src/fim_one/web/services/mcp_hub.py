@@ -28,6 +28,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fim_one.core.assembly.stdio import stdio_refusals
+from fim_one.core.mcp.adapter import ERROR_PREFIX
 from fim_one.db.models.connector_call_log import ConnectorCallLog
 from fim_one.db.models.mcp_server import MCPServer
 from fim_one.db.models.organization import Organization
@@ -75,14 +76,14 @@ class McpHubPage:
     total: int
 
 
-def _health(server: MCPServer, refusal_code: str | None, last_ok: bool | None) -> str:
+def _health(server: MCPServer, refusal_code: str | None, answered: bool | None) -> str:
     if not server.is_active:
         return "disabled"
     if refusal_code is not None:
         return "blocked"
-    if last_ok is None:
+    if answered is None:
         return "unknown"
-    return "healthy" if last_ok else "failing"
+    return "healthy" if answered else "failing"
 
 
 async def list_mcp_hub(
@@ -192,6 +193,11 @@ async def list_mcp_hub(
     for server, call_count, failure_count, avg_ms in rows:
         last = latest.get(server.id)
         last_ok = bool(last.success) if last is not None else None
+        # An error the server itself returned (a wrong argument, say) is an
+        # answer: the call failed, the server did not.
+        answered = last_ok or (
+            last is not None and str(last.error_message or "").startswith(ERROR_PREFIX.strip())
+        )
         refusal = refusals.get(server.id)
         code = refusal.error_code if refusal is not None else None
         error: str | None = None
@@ -213,7 +219,7 @@ async def list_mcp_hub(
                 publish_status=server.publish_status,
                 is_active=bool(server.is_active),
                 tool_count=int(server.tool_count or 0),
-                health=_health(server, code, last_ok),
+                health=_health(server, code, answered if last is not None else None),
                 health_code=code,
                 calls=count,
                 failures=failed,

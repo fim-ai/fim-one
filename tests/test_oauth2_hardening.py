@@ -599,6 +599,8 @@ class TestAnswersThatAreNotUnreachable:
         listener = await asyncio.start_server(handle, "127.0.0.1", 0)
         port = listener.sockets[0].getsockname()[1]
         monkeypatch.setattr("fim_one.core.mcp.client._validate_url", lambda url: None)
+        # The listener is on loopback, which the transport refuses as well.
+        monkeypatch.setattr("fim_one.core.mcp.safe_http.is_private_ip", lambda ip: False)
         server = MCPServer(
             user_id=OWNER, name="local", transport=transport, url=f"http://127.0.0.1:{port}/mcp"
         )

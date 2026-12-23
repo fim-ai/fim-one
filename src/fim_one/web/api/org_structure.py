@@ -40,8 +40,8 @@ from fim_one.core.audit import actions
 from fim_one.core.audit import writer as audit
 from fim_one.core.audit.redact import diff_changes
 from fim_one.db import get_session
-from fim_one.db.models.model_config import ModelConfig
 from fim_one.db.models.identity import IdentityProvider
+from fim_one.db.models.model_config import ModelConfig
 from fim_one.db.models.organization import (
     MEMBER_SET_TYPES,
     UNIT_DEPARTMENT,

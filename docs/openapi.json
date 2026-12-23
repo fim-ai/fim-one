@@ -934,7 +934,7 @@
           "published"
         ],
         "summary": "Invoke Agent",
-        "description": "Run one turn of the agent and answer with its result.\n\nThe connection is held for the whole turn; a client that goes away\nstops it. For long turns use ``/invoke/async``.",
+        "description": "Run one turn of the agent and answer with its result.\n\nThe connection is held for the whole turn; a client that goes away\nstops it, and so does the time limit of an invoke\n(``PUBLISHED_INVOKE_MAX_SECONDS``; the answer then says ``interrupted``,\n``time_limit``). Calls tied to their connection count against the\ncaller's limit (``429`` ``too_many_concurrent_invokes`` past it). For\nlong turns use ``/invoke/async``.",
         "operationId": "invoke_agent_api_v1_agents__agent_id__invoke_post",
         "parameters": [
           {
@@ -1091,7 +1091,7 @@
           "published"
         ],
         "summary": "Invoke Workflow",
-        "description": "Run the workflow and answer with its outputs once it ends.\n\nA run that stops at an approval step answers ``waiting``; it goes on\nonce the decision is made, and ``GET /api/v1/runs/{run_id}`` reports it.",
+        "description": "Run the workflow and answer with its outputs once it ends.\n\nA run that stops at an approval step answers ``waiting``; it goes on\nonce the decision is made, and ``GET /api/v1/runs/{run_id}`` reports it.\nThe connection is held for the whole run; a client that goes away\ncancels it (no further step starts; the step under way runs to its\nend). The limits are a workflow run's: the caller's runs at once and\nper minute, and the run's time limit. The limits of an agent invoke\n(``PUBLISHED_*``) do not apply. For long runs use ``/invoke/async``.",
         "operationId": "invoke_workflow_api_v1_workflows__workflow_id__invoke_post",
         "parameters": [
           {

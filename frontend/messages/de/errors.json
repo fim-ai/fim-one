@@ -300,5 +300,9 @@
   "too_many_concurrent_eval_runs": "Sie haben bereits {limit} Evaluierungsläufe ausgeführt. Warten Sie, bis einer abgeschlossen ist.",
   "cannot_unlink_last_admin": "Dies ist der einzige aktive Plattformadministrator, und die Verknüpfung ist seine einzige Anmeldemöglichkeit. Legen Sie ein Passwort für ihn fest oder erstellen Sie zuerst einen weiteren Administrator.",
   "credential_not_found": "Anmeldedaten nicht gefunden.",
-  "unit_not_a_department": "Als Zuordnung kann nur eine Abteilung ausgewählt werden; Arbeitsbereiche und Gruppen listen ihre Mitglieder auf."
+  "unit_not_a_department": "Als Zuordnung kann nur eine Abteilung ausgewählt werden; Arbeitsbereiche und Gruppen listen ihre Mitglieder auf.",
+  "system_not_initialized": "Das Administratorkonto wurde noch nicht erstellt.",
+  "setup_token_not_configured": "Auf dem Server ist kein Einrichtungstoken konfiguriert. Legen Sie FIM_SETUP_TOKEN fest, starten Sie den Server neu und geben Sie das Token anschließend hier ein.",
+  "setup_token_invalid": "Das Einrichtungstoken stimmt nicht überein.",
+  "session_invalidated": "Diese Sitzung ist nicht mehr gültig. Melden Sie sich erneut an."
 }

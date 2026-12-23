@@ -16,6 +16,10 @@ from fim_one.core.assembly.credentials import address_is_private, personal_crede
 from fim_one.core.assembly.errors import MCP_SERVER_ADDRESS_PRIVATE, AssemblyRefusal
 from fim_one.core.assembly.mcp_address import address_secret_reasons, error_without_url_secrets
 from fim_one.core.assembly.stdio import stdio_refusals
+from fim_one.core.audit import actions
+from fim_one.core.oauth2 import OAuthClientConfig
+from fim_one.core.oauth2.config import public_view as oauth_public_view
+from fim_one.core.oauth2.discovery import canonical_resource
 from fim_one.core.security import is_stdio_allowed, validate_stdio_command, validate_url
 from fim_one.core.security.mcp import (
     STDIO_ADMIN_ONLY_DETAIL,
@@ -24,12 +28,10 @@ from fim_one.core.security.mcp import (
     STDIO_MCP_ENV_NOT_ALLOWED,
     stdio_env_violations,
 )
-from fim_one.core.audit import actions
-from fim_one.core.oauth2 import OAuthClientConfig
-from fim_one.core.oauth2.config import public_view as oauth_public_view
-from fim_one.core.oauth2.discovery import canonical_resource
 from fim_one.db import get_session
-from fim_one.web.exceptions import AppError
+from fim_one.db.models.mcp_server import MCPServer
+from fim_one.db.models.resource_subscription import ResourceSubscription
+from fim_one.db.models.user import User
 from fim_one.web.audit_events import (
     record_resource,
     record_resource_change,
@@ -37,10 +39,8 @@ from fim_one.web.audit_events import (
     snapshot,
 )
 from fim_one.web.auth import get_current_user, get_user_org_ids
+from fim_one.web.exceptions import AppError
 from fim_one.web.platform import MARKET_ORG_ID, is_market_org
-from fim_one.db.models.mcp_server import MCPServer
-from fim_one.db.models.resource_subscription import ResourceSubscription
-from fim_one.db.models.user import User
 from fim_one.web.schemas.common import ApiResponse, PaginatedResponse, PublishRequest
 from fim_one.web.schemas.mcp_server import (
     MCPMyCredentialStatus,

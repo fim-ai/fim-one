@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
-import sqlalchemy as sa
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+import sqlalchemy as sa
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from fim_one.core.security.encryption import EncryptedString
@@ -17,11 +26,11 @@ if TYPE_CHECKING:
     from .billing import BillingPlan, Subscription
     from .connector import Connector
     from .conversation import Conversation
+    from .identity import ExternalIdentity
     from .knowledge_base import KnowledgeBase
     from .mcp_server import MCPServer
     from .model_config import ModelConfig
     from .notification_preference import NotificationPreference
-    from .identity import ExternalIdentity
     from .skill import Skill
     from .workflow import Workflow
 
@@ -40,6 +49,14 @@ class User(UUIDPKMixin, TimestampMixin, Base):
     refresh_token: Mapped[str | None] = mapped_column(String(500), nullable=True)
     refresh_token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     tokens_invalidated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Incremented whenever every existing session must stop. Access and refresh
+    # tokens carry the value as ``gen``. Comparison is exact, so a token issued
+    # in the same second as the increment does not stay valid.
+    # No Python-side default: an insert that names only the columns an older
+    # migration had must not mention this one. The database fills 0.
+    session_generation: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0"
+    )
     token_quota: Mapped[int | None] = mapped_column(Integer, nullable=True)
     system_instructions: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
     preferred_language: Mapped[str] = mapped_column(

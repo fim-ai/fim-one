@@ -55,14 +55,17 @@ FAST_LLM_MAX_OUTPUT_TOKENS : Max output tokens for the fast LLM
 
 from __future__ import annotations
 
-import os
 import logging
+import os
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from fim_one.core.embedding.openai_compatible import OpenAICompatibleEmbedding
 from fim_one.core.model import OpenAICompatibleLLM
+from fim_one.core.model.openai_compatible import KNOWN_DOMAINS
 from fim_one.core.model.registry import ModelRegistry
 from fim_one.core.reranker.base import BaseReranker
 from fim_one.core.tool import ToolRegistry
@@ -85,6 +88,47 @@ def _api_key() -> str:
 
 def _base_url() -> str:
     return os.environ.get("LLM_BASE_URL", "https://api.openai.com/v1")
+
+
+# Sent to a keyless endpoint that is not the platform's own (Ollama, vLLM):
+# the OpenAI SDK refuses an empty key, and an empty key would let LiteLLM
+# fall back to ``OPENAI_API_KEY`` from the environment.
+_KEYLESS_ENDPOINT_API_KEY = "not-needed"
+
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _endpoint_host(url: str) -> tuple[str, str, int | None]:
+    """The (scheme, host, port) an endpoint URL names, for comparing two."""
+    parts = urlsplit(url.strip())
+    scheme = parts.scheme.lower()
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    return scheme, (parts.hostname or "").lower(), port or _DEFAULT_PORTS.get(scheme)
+
+
+def _provider_credentials(api_key: str | None, base_url: str | None) -> tuple[str, str]:
+    """The ``(api_key, base_url)`` to call an operator-configured provider with.
+
+    ``LLM_API_KEY`` belongs to the endpoint ``LLM_BASE_URL`` names. A provider
+    with an endpoint of its own and no key of its own does not get it: the key
+    would be handed to whoever runs that endpoint.
+    """
+    key = api_key or ""
+    url = (base_url or "").strip()
+    if not url:
+        return key or _api_key(), _base_url()
+    if key:
+        return key, url
+    if _endpoint_host(url) == _endpoint_host(_base_url()):
+        return _api_key(), url
+    if any(domain in url for domain in KNOWN_DOMAINS):
+        # A vendor's own API: LiteLLM reads that vendor's key from the
+        # environment (``ANTHROPIC_API_KEY`` …) when none is passed.
+        return "", url
+    return _KEYLESS_ENDPOINT_API_KEY, url
 
 
 def _main_model() -> str:
@@ -418,9 +462,10 @@ def _build_llm_from_group_model(
         # No connection info at all — cannot build LLM
         return None
 
+    api_key, base_url = _provider_credentials(provider.api_key, provider.base_url)
     return OpenAICompatibleLLM(
-        api_key=provider.api_key or _api_key(),
-        base_url=provider.base_url or _base_url(),
+        api_key=api_key,
+        base_url=base_url,
         model=model.model_name,
         default_temperature=(
             model.temperature if model.temperature is not None else _temperature()
@@ -435,7 +480,7 @@ def _build_llm_from_group_model(
 
 
 async def _get_active_group_config(
-    db: "AsyncSession",
+    db: AsyncSession,
 ) -> dict[str, OpenAICompatibleLLM | None] | None:
     """Query the active model group and return resolved model configs.
 
@@ -444,6 +489,7 @@ async def _get_active_group_config(
     Returns None if no group is active.
     """
     from sqlalchemy import select
+
     from fim_one.db.models.model_provider import ModelGroup
 
     stmt = select(ModelGroup).where(
@@ -496,7 +542,7 @@ def _build_registry_from_group(group_config: dict[str, Any]) -> ModelRegistry:
 
 
 async def get_model_registry_with_group(
-    db: "AsyncSession",
+    db: AsyncSession,
 ) -> ModelRegistry:
     """Return a ModelRegistry that respects the active model group.
 
@@ -584,7 +630,7 @@ class ModelNotAvailableError(ValueError):
 
 
 async def refuse_limited_models(
-    db: "AsyncSession", agent_cfg: dict[str, Any] | None, acting_user_id: str | None
+    db: AsyncSession, agent_cfg: dict[str, Any] | None, acting_user_id: str | None
 ) -> Any:
     """Raise :class:`ModelNotAvailableError` when the agent's model is limited away
     from *acting_user_id*, who is running it; return the model settings to run with.
@@ -740,7 +786,7 @@ def get_llm_from_config(config: dict[str, Any]) -> OpenAICompatibleLLM | None:
 
 
 async def get_llm_by_config_id(
-    db: "AsyncSession",
+    db: AsyncSession,
     config_id: str,
     *,
     owner_id: str | None,
@@ -757,6 +803,7 @@ async def get_llm_by_config_id(
     nothing, and the address-checking client.
     """
     from sqlalchemy import select
+
     from fim_one.db.models.model_config import ModelConfig as ModelConfigORM
 
     stmt = select(ModelConfigORM).where(
@@ -792,16 +839,17 @@ async def get_llm_by_config_id(
             untrusted_endpoint=True,
             **common,
         )
+    api_key, base_url = _provider_credentials(cfg.api_key, cfg.base_url)
     return OpenAICompatibleLLM(
-        api_key=cfg.api_key or _api_key(),
-        base_url=cfg.base_url or _base_url(),
+        api_key=api_key,
+        base_url=base_url,
         provider=cfg.provider or None,
         **common,
     )
 
 
 async def get_system_default_llm(
-    db: "AsyncSession",
+    db: AsyncSession,
 ) -> OpenAICompatibleLLM | None:
     """Query the system-level default model config (user_id=NULL, is_default=True).
 
@@ -809,6 +857,7 @@ async def get_system_default_llm(
     Kept for backward compatibility.
     """
     from sqlalchemy import select
+
     from fim_one.db.models.model_config import ModelConfig as ModelConfigORM
 
     stmt = (
@@ -825,9 +874,10 @@ async def get_system_default_llm(
     cfg = result.scalar_one_or_none()
     if cfg is None:
         return None
+    api_key, base_url = _provider_credentials(cfg.api_key, cfg.base_url)
     return OpenAICompatibleLLM(
-        api_key=cfg.api_key or _api_key(),
-        base_url=cfg.base_url or _base_url(),
+        api_key=api_key,
+        base_url=base_url,
         model=cfg.model_name,
         default_temperature=cfg.temperature if cfg.temperature is not None else _temperature(),
         default_max_tokens=cfg.max_output_tokens or _main_max_output(),
@@ -841,15 +891,16 @@ async def get_system_default_llm(
 
 
 async def get_system_llm_by_role(
-    db: "AsyncSession",
+    db: AsyncSession,
     role: str,
-) -> "OpenAICompatibleLLM | None":
+) -> OpenAICompatibleLLM | None:
     """Query a system-level model config by role (user_id=NULL).
 
     Returns an :class:`OpenAICompatibleLLM` built from the matching config, or
     ``None`` if no active config with that role exists.
     """
     from sqlalchemy import select
+
     from fim_one.db.models.model_config import ModelConfig as ModelConfigORM
 
     stmt = (
@@ -865,9 +916,10 @@ async def get_system_llm_by_role(
     cfg = result.scalar_one_or_none()
     if cfg is None:
         return None
+    api_key, base_url = _provider_credentials(cfg.api_key, cfg.base_url)
     return OpenAICompatibleLLM(
-        api_key=cfg.api_key or _api_key(),
-        base_url=cfg.base_url or _base_url(),
+        api_key=api_key,
+        base_url=base_url,
         model=cfg.model_name,
         default_temperature=cfg.temperature if cfg.temperature is not None else _temperature(),
         default_max_tokens=cfg.max_output_tokens or _main_max_output(),
@@ -880,7 +932,7 @@ async def get_system_llm_by_role(
     )
 
 
-async def get_effective_llm(db: "AsyncSession") -> OpenAICompatibleLLM:
+async def get_effective_llm(db: AsyncSession) -> OpenAICompatibleLLM:
     """General model: DB role='general' -> DB is_default -> ENV fallback."""
     llm = await get_system_llm_by_role(db, "general")
     if llm is not None:
@@ -889,7 +941,7 @@ async def get_effective_llm(db: "AsyncSession") -> OpenAICompatibleLLM:
     return llm if llm is not None else get_llm()
 
 
-async def get_effective_fast_llm(db: "AsyncSession") -> OpenAICompatibleLLM:
+async def get_effective_fast_llm(db: AsyncSession) -> OpenAICompatibleLLM:
     """Fast model: DB role='fast' -> DB role='general' -> ENV fast fallback."""
     llm = await get_system_llm_by_role(db, "fast")
     if llm is not None:
@@ -899,12 +951,13 @@ async def get_effective_fast_llm(db: "AsyncSession") -> OpenAICompatibleLLM:
 
 
 async def _get_context_budget_for_role(
-    db: "AsyncSession",
+    db: AsyncSession,
     role: str,
     env_fallback_fn: Callable[[], int],
 ) -> int:
     """Return input token budget for the given role from DB config or ENV."""
     from sqlalchemy import select
+
     from fim_one.db.models.model_config import ModelConfig as ModelConfigORM
 
     stmt = (
@@ -924,12 +977,12 @@ async def _get_context_budget_for_role(
     return _compute_input_budget(cfg.context_size, max_out)
 
 
-async def get_effective_context_budget(db: "AsyncSession") -> int:
+async def get_effective_context_budget(db: AsyncSession) -> int:
     """Input token budget for the general model: DB context_size -> ENV."""
     return await _get_context_budget_for_role(db, "general", get_context_budget)
 
 
-async def _fast_input_capacity(db: "AsyncSession") -> int:
+async def _fast_input_capacity(db: AsyncSession) -> int:
     """Raw input capacity of the fast tier: ``context_size - max_output``.
 
     Unlike the budget helpers this applies NO safety factor — it is the
@@ -939,6 +992,7 @@ async def _fast_input_capacity(db: "AsyncSession") -> int:
     role=general → ENV.
     """
     from sqlalchemy import select
+
     from fim_one.db.models.model_config import ModelConfig as ModelConfigORM
 
     for role in ("fast", "general"):
@@ -963,7 +1017,7 @@ async def _fast_input_capacity(db: "AsyncSession") -> int:
     return int(ctx_raw) - _fast_max_output()
 
 
-async def warn_on_context_budget_mismatch(db: "AsyncSession") -> None:
+async def warn_on_context_budget_mismatch(db: AsyncSession) -> None:
     """Warn when the fast model cannot hold the general input budget.
 
     The ReAct loop sends the SAME message list to the general model and
@@ -992,9 +1046,10 @@ async def warn_on_context_budget_mismatch(db: "AsyncSession") -> None:
         )
 
 
-async def get_effective_fast_context_budget(db: "AsyncSession") -> int:
+async def get_effective_fast_context_budget(db: AsyncSession) -> int:
     """Input token budget for the fast model: DB role=fast -> role=general -> ENV."""
     from sqlalchemy import select
+
     from fim_one.db.models.model_config import ModelConfig as ModelConfigORM
 
     for role in ("fast", "general"):

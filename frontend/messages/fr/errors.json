@@ -300,5 +300,9 @@
   "too_many_concurrent_eval_runs": "Vous avez déjà {limit} évaluations en cours. Attendez que l’une d’elles se termine.",
   "cannot_unlink_last_admin": "Il s’agit du seul administrateur actif de la plateforme et ce lien est son seul moyen de connexion. Définissez-lui un mot de passe ou désignez d’abord un autre administrateur.",
   "credential_not_found": "Informations d’identification introuvables.",
-  "unit_not_a_department": "Seul un département peut être choisi comme unité de rattachement ; les espaces de travail et les groupes listent leurs membres."
+  "unit_not_a_department": "Seul un département peut être choisi comme unité de rattachement ; les espaces de travail et les groupes listent leurs membres.",
+  "system_not_initialized": "Le compte administrateur n’a pas encore été créé.",
+  "setup_token_not_configured": "Le serveur ne dispose d’aucun jeton de configuration. Définissez FIM_SETUP_TOKEN et redémarrez, puis saisissez-le ici.",
+  "setup_token_invalid": "Le jeton de configuration ne correspond pas.",
+  "session_invalidated": "Cette session n’est plus valide. Connectez-vous à nouveau."
 }

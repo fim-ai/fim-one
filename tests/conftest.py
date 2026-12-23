@@ -20,6 +20,47 @@ from fim_one.core.tool import BaseTool, ToolRegistry
 from .fake_llm import FakeLLM
 from .pool_guard import Nested, Watch, watch
 
+# ---------------------------------------------------------------------------
+# SQLite test databases use the same journal settings as the application.
+#
+# ``fim_one.db.engine.init_db`` puts every SQLite connection in WAL mode, but
+# most tests build their own engine and so ran in the default rollback-journal
+# mode, where every commit creates, writes and deletes a ``-journal`` file.
+# On macOS each of those is an FSEvents notification that fseventsd and
+# Spotlight must process; on the file-DB tests WAL cut them from about 46,800
+# to 3,400 per run.  The PRAGMAs mirror ``init_db`` (``foreign_keys`` aside,
+# which tests opt into themselves) so lock behaviour matches the app.
+# Postgres connections are left untouched.
+# ---------------------------------------------------------------------------
+
+
+def _sqlite_wal_for_tests(dbapi_conn: Any, _record: Any) -> None:
+    if "sqlite" not in type(dbapi_conn).__module__:
+        return
+    cur = dbapi_conn.cursor()
+    try:
+        cur.execute("PRAGMA busy_timeout=30000")
+        try:
+            cur.execute("PRAGMA journal_mode=WAL")
+            cur.execute("PRAGMA synchronous=NORMAL")
+        except Exception as exc:
+            # A read-only connection can run the schema check, but it cannot
+            # change journal mode. Leave that database as it is.
+            message = str(exc).lower()
+            if "readonly" not in message and "read-only" not in message:
+                raise
+    finally:
+        cur.close()
+
+
+try:  # SQLAlchemy ships with the optional ``web`` extra.
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+except ImportError:
+    pass
+else:
+    event.listen(Engine, "connect", _sqlite_wal_for_tests)
+
 
 # ---------------------------------------------------------------------------
 # FakeLLM -- the shared scripted LLM, re-exported so tests can keep importing
@@ -206,7 +247,8 @@ def _no_real_network() -> Iterator[None]:
     The operating system's proxy settings are ignored as well: httpx and
     urllib read them (on macOS and Windows) when no proxy variable is set,
     and a local proxy is a loopback address that would carry the request
-    out. ``NO_PROXY=*`` is set for the session so no client picks one up.
+    out. ``NO_PROXY=*`` is set for the session so no client picks one up,
+    and the proxy variables of the shell that started the tests are removed.
     """
     patch = pytest.MonkeyPatch()
     real_connect = socket.socket.connect
@@ -235,6 +277,11 @@ def _no_real_network() -> Iterator[None]:
     # with a proxy variable present the system settings are not consulted.
     patch.setenv("NO_PROXY", "*")
     patch.setenv("no_proxy", "*")
+    # A developer's own proxy (``HTTPS_PROXY=...`` in the shell) is bypassed
+    # by the line above, but is still configuration a client could read.
+    for scheme in ("http", "https", "all"):
+        patch.delenv(f"{scheme}_proxy", raising=False)
+        patch.delenv(f"{scheme.upper()}_PROXY", raising=False)
     patch.setattr(urllib.request, "getproxies", urllib.request.getproxies_environment)
     patch.setattr(socket.socket, "connect", connect)
     patch.setattr(socket.socket, "connect_ex", connect_ex)

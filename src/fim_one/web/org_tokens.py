@@ -69,10 +69,10 @@ __all__ = [
     "instance_limits",
     "is_org_token",
     "is_org_token_account",
-    "refuse_org_token_account",
     "new_org_token_secret",
     "org_token_routes",
     "org_token_routes_allow",
+    "refuse_org_token_account",
 ]
 
 #: The API key scopes an organization token's requests carry, for the

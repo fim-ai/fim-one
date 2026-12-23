@@ -21,7 +21,6 @@ import sqlalchemy as sa
 from sqlalchemy import func, select
 
 import fim_one
-
 from fim_one.db.models import Agent, AgentVersion
 from fim_one.web.platform import MARKET_ORG_ID
 from fim_one.web.services import agent_versions

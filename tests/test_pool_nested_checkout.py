@@ -17,7 +17,6 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
-
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import select
 from starlette.requests import Request

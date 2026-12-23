@@ -1111,9 +1111,11 @@ async def admin_list_orgs(
     """List all organizations (paginated). Admin only."""
     base = select(Organization)
     if search:
-        pattern = f"%{search}%"
         base = base.where(
-            or_(Organization.name.ilike(pattern), Organization.slug.ilike(pattern))
+            or_(
+                Organization.name.icontains(search, autoescape=True),
+                Organization.slug.icontains(search, autoescape=True),
+            )
         )
 
     count_result = await db.execute(

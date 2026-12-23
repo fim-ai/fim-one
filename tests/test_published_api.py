@@ -25,7 +25,7 @@ from fim_one.db import create_session
 from fim_one.db.models import ApiKey, ChatTurnRun, Conversation, User
 from fim_one.db.models.workflow import Workflow, WorkflowRun
 
-from .test_chat_turns import alice, usage, until  # noqa: F401
+from .test_chat_turns import alice, until, usage  # noqa: F401
 from .usage.harness import Usage, events
 from .usage.provider import Provider, provider  # noqa: F401
 

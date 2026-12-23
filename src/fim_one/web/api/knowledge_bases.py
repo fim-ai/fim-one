@@ -23,19 +23,18 @@ from fim_one.core.assembly.errors import TOKEN_QUOTA_EXCEEDED, AssemblyRefusal
 from fim_one.core.assembly.principal import provisional_principal
 from fim_one.core.assembly.quota import check_quota
 from fim_one.core.audit import actions
-from fim_one.core.security import ResponseTooLarge
 from fim_one.core.model.usage import current_meter
-from fim_one.db import get_session, release_session
+from fim_one.core.security import ResponseTooLarge
 from fim_one.core.utils import spawn_background
-from fim_one.web.audit_events import record_resource, record_resource_change, snapshot
-from fim_one.web.auth import get_current_user
-from fim_one.web.services.quota_enforcer import get_metered_user
-from fim_one.web.exceptions import AppError
-from fim_one.web.deps import get_embedding, get_kb_manager
+from fim_one.db import get_session, release_session
 from fim_one.db.models import KBDocument, KBOverview, KnowledgeBase, User
 from fim_one.rag import overview as kb_overview
 from fim_one.rag.document_access import normalize_scope, scope_entries, unknown_scope_entries
 from fim_one.rag.retrieval_log import MAX_WINDOW_DAYS, retrieval_stats
+from fim_one.web.audit_events import record_resource, record_resource_change, snapshot
+from fim_one.web.auth import get_current_user
+from fim_one.web.deps import get_embedding, get_kb_manager
+from fim_one.web.exceptions import AppError
 from fim_one.web.schemas.common import ApiResponse, PaginatedResponse
 from fim_one.web.schemas.knowledge_base import (
     ChunkResponse,
@@ -52,6 +51,7 @@ from fim_one.web.schemas.knowledge_base import (
     KBUpdate,
     UrlImportResult,
 )
+from fim_one.web.services.quota_enforcer import get_metered_user
 
 logger = logging.getLogger(__name__)
 
@@ -778,7 +778,7 @@ async def import_urls(
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> ApiResponse:
     """Fetch URLs via Jina Reader or direct download, then ingest each as a document."""
-    from fim_one.rag.url_importer import resolve_url, get_jina_api_key
+    from fim_one.rag.url_importer import get_jina_api_key, resolve_url
 
     kb = await _get_owned_kb(kb_id, current_user.id, db)
 

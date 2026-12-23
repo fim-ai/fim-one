@@ -122,8 +122,7 @@ async def list_all_agents(
     count_base = select(Agent)
 
     if q:
-        pattern = f"%{q}%"
-        filter_clause = Agent.name.ilike(pattern)
+        filter_clause = Agent.name.icontains(q, autoescape=True)
         stmt = stmt.where(filter_clause)
         count_base = count_base.where(filter_clause)
 
@@ -263,8 +262,7 @@ async def list_all_knowledge_bases(
     count_base = select(KnowledgeBase)
 
     if q:
-        pattern = f"%{q}%"
-        filter_clause = KnowledgeBase.name.ilike(pattern)
+        filter_clause = KnowledgeBase.name.icontains(q, autoescape=True)
         stmt = stmt.where(filter_clause)
         count_base = count_base.where(filter_clause)
 

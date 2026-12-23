@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import json
 import logging
 import os
+import secrets
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from urllib.parse import quote
 
 import httpx
@@ -22,10 +22,24 @@ from fim_one.core.audit import actions
 from fim_one.core.audit import writer as audit
 from fim_one.core.audit.events import Actor
 from fim_one.db import get_session
-from fim_one.web.audit_events import record_account
-from fim_one.web.exceptions import AppError
+from fim_one.db.models import User
 from fim_one.web.api.admin import SETTING_REGISTRATION_ENABLED, SETTING_REGISTRATION_MODE
 from fim_one.web.api.admin_utils import get_setting
+from fim_one.web.audit_events import record_account
+from fim_one.web.auth import (
+    ACCESS_TOKEN_EXPIRE_MINUTES,
+    get_current_user,
+    start_session,
+)
+from fim_one.web.exceptions import AppError
+from fim_one.web.oauth import (
+    OAuthUserInfo,
+    build_authorize_url,
+    exchange_code,
+    fetch_user_info,
+    get_configured_providers,
+    get_provider,
+)
 from fim_one.web.services.default_plan import get_default_plan_id
 from fim_one.web.services.identity import (
     ensure_builtin_provider,
@@ -35,20 +49,6 @@ from fim_one.web.services.identity import (
     provider_holding,
 )
 from fim_one.web.services.user_deletion import is_reserved_username
-from fim_one.web.auth import (
-    ACCESS_TOKEN_EXPIRE_MINUTES,
-    get_current_user,
-    start_session,
-)
-from fim_one.db.models import User
-from fim_one.web.oauth import (
-    OAuthUserInfo,
-    build_authorize_url,
-    exchange_code,
-    fetch_user_info,
-    get_configured_providers,
-    get_provider,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +63,45 @@ def _get_callback_url(provider_name: str) -> str:
 
 def _get_frontend_url() -> str:
     return os.environ.get("FRONTEND_URL", "http://localhost:3000")
+
+
+# Cookie that ties an OAuth flow to the browser that started it. ``authorize``
+# sets a random nonce here and signs its digest into the state; ``callback``
+# accepts the state only from a browser presenting the matching cookie. Without
+# it, a state minted in one browser could be completed in another (login CSRF,
+# or binding an attacker's provider identity to someone else's flow).
+#
+# Over HTTPS the cookie uses the ``__Host-`` prefix, which browsers accept only
+# with Secure, Path=/ and no Domain. A sibling subdomain or a plain-HTTP page
+# on the same host therefore cannot plant a nonce of its choosing. Plain-HTTP
+# development cannot set Secure cookies, so it keeps the unprefixed name.
+OAUTH_NONCE_COOKIE = "fim_oauth_nonce"
+OAUTH_NONCE_COOKIE_HOST = "__Host-fim_oauth_nonce"
+OAUTH_NONCE_COOKIE_PATH = "/api/auth/oauth"
+OAUTH_STATE_TTL_SECONDS = 300
+
+
+def _nonce_cookie_secure() -> bool:
+    return os.environ.get("API_BASE_URL", "http://localhost:8000").startswith("https://")
+
+
+def _nonce_cookie_name() -> str:
+    return OAUTH_NONCE_COOKIE_HOST if _nonce_cookie_secure() else OAUTH_NONCE_COOKIE
+
+
+def _nonce_cookie_path() -> str:
+    return "/" if _nonce_cookie_secure() else OAUTH_NONCE_COOKIE_PATH
+
+
+def _clear_nonce_cookie(resp: RedirectResponse) -> RedirectResponse:
+    resp.delete_cookie(
+        _nonce_cookie_name(),
+        path=_nonce_cookie_path(),
+        secure=_nonce_cookie_secure(),
+        httponly=True,
+        samesite="lax",
+    )
+    return resp
 
 
 @router.get("/providers")
@@ -171,22 +210,55 @@ async def authorize(
         action_value = "bind"
 
     from fim_one.web.auth import create_oauth_state
-    state = create_oauth_state(action=action_value, user_id=user_id)
+    nonce = secrets.token_urlsafe(32)
+    state = create_oauth_state(
+        action=action_value,
+        user_id=user_id,
+        nonce=nonce,
+        ttl=OAUTH_STATE_TTL_SECONDS,
+        provider=provider_name,
+    )
 
     redirect_uri = _get_callback_url(provider_name)
     url = build_authorize_url(provider, state, redirect_uri)
-    return RedirectResponse(url=url, status_code=302)
+    resp = RedirectResponse(url=url, status_code=302)
+    # SameSite=Lax: the provider's redirect back to the callback is a top-level
+    # GET navigation, so the cookie is sent; cross-site subrequests do not get it.
+    resp.set_cookie(
+        _nonce_cookie_name(),
+        nonce,
+        max_age=OAUTH_STATE_TTL_SECONDS,
+        path=_nonce_cookie_path(),
+        secure=_nonce_cookie_secure(),
+        httponly=True,
+        samesite="lax",
+    )
+    return resp
 
 
 @router.get("/{provider_name}/callback")
 async def callback(
     provider_name: str,
+    request: Request,
     code: str | None = None,
     state: str | None = None,
     error: str | None = None,
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> RedirectResponse:
     """Handle OAuth callback from provider."""
+    resp = await _callback(provider_name, request, code, state, error, db)
+    # The nonce is single-use whatever the outcome.
+    return _clear_nonce_cookie(resp)
+
+
+async def _callback(
+    provider_name: str,
+    request: Request,
+    code: str | None,
+    state: str | None,
+    error: str | None,
+    db: AsyncSession,
+) -> RedirectResponse:
     frontend_url = _get_frontend_url()
 
     # Handle provider-side errors
@@ -197,11 +269,15 @@ async def callback(
     if not code or not state:
         return RedirectResponse(url=f"{frontend_url}/auth/callback?error=oauth_failed")
 
-    # Validate CSRF state (JWT-signed)
+    # Validate CSRF state (JWT-signed) and that this browser started the flow.
     from fim_one.web.auth import verify_oauth_state
-    state_entry = verify_oauth_state(state)
+    nonce = request.cookies.get(_nonce_cookie_name())
+    if not nonce:
+        logger.warning("OAuth callback without the browser nonce cookie")
+        return RedirectResponse(url=f"{frontend_url}/auth/callback?error=oauth_failed")
+    state_entry = verify_oauth_state(state, nonce=nonce, provider=provider_name)
     if not state_entry:
-        logger.warning("Invalid or expired OAuth state")
+        logger.warning("Invalid, expired, foreign-browser or other-provider OAuth state")
         return RedirectResponse(url=f"{frontend_url}/auth/callback?error=oauth_failed")
 
     # Helper: error redirect based on action (bind → settings, login → auth/callback)
@@ -419,7 +495,26 @@ async def _handle_login(
                 user = matched
 
         if user is None:
-            # 3. No email match -- create new user, but check registration_mode first
+            # 3. No email match -- create new user, but check registration_mode first.
+            # An instance with no account yet has no administrator; creating one
+            # here would close /setup without ever granting that role.
+            from fim_one.web.services.bootstrap import locked_user_count, user_count
+
+            if await user_count(db) == 0 and await locked_user_count(db) == 0:
+                await audit.record_login(
+                    user_id=None,
+                    username=None,
+                    email=user_info.email,
+                    success=False,
+                    method=method,
+                    failure_reason="system_not_initialized",
+                    db=db,
+                )
+                await db.commit()
+                return RedirectResponse(
+                    url=f"{frontend_url}/auth/callback?error=system_not_initialized",
+                    status_code=302,
+                )
             reg_mode = await get_setting(db, SETTING_REGISTRATION_MODE, default="")
             if not reg_mode:
                 # Backward compat: fall back to legacy boolean
@@ -584,7 +679,12 @@ async def _finish_sign_in(
         return RedirectResponse(
             url=(
                 f"{frontend_url}/auth/callback"
-                f"#requires_2fa=1&temp_token={_create_2fa_temp_token(user.id, method=method)}"
+                "#requires_2fa=1&temp_token="
+                + _create_2fa_temp_token(
+                    user.id,
+                    method=method,
+                    session_generation=int(user.session_generation or 0),
+                )
             ),
             status_code=302,
         )

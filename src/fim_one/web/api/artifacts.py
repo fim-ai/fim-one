@@ -507,7 +507,7 @@ def _scan_conv_artifacts(conv_id: str, conv_title: str) -> list[dict[str, object
     for f in artifacts_dir.iterdir():
         if not f.is_file() or f.is_symlink():
             continue
-        file_ts = datetime.fromtimestamp(f.stat().st_mtime, tz=timezone.utc).isoformat()
+        file_ts = datetime.fromtimestamp(f.stat().st_mtime, tz=UTC).isoformat()
         results.append({
             **_artifact_entry(conv_id, f),
             "conversation_id": conv_id,

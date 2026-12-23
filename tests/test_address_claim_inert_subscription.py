@@ -12,9 +12,11 @@ from fim_one.db.models.organization import Organization
 from fim_one.db.models.resource_subscription import ResourceSubscription
 from tests.test_unverified_registration_oauth import (  # noqa: F401
     _ADDRESS,
-    TestFirstProofOfAnAddress as _FirstProof,
     _Env,
     env,
+)
+from tests.test_unverified_registration_oauth import (
+    TestFirstProofOfAnAddress as _FirstProof,
 )
 
 _NAME = "Quarterly forecast desk"

@@ -28,12 +28,12 @@ from dataclasses import dataclass
 from typing import Any
 
 __all__ = [
-    "METADATA_KEY",
     "MAX_FIELDS",
     "MAX_KEY_CHARS",
     "MAX_TEXT_CHARS",
     "MAX_TOTAL_CHARS",
     "MAX_VALUE_CHARS",
+    "METADATA_KEY",
     "HostPageContext",
 ]
 

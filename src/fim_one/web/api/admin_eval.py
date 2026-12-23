@@ -126,8 +126,7 @@ async def list_eval_datasets(
     count_base = select(EvalDataset)
 
     if q:
-        pattern = f"%{q}%"
-        filter_clause = EvalDataset.name.ilike(pattern)
+        filter_clause = EvalDataset.name.icontains(q, autoescape=True)
         stmt = stmt.where(filter_clause)
         count_base = count_base.where(filter_clause)
 

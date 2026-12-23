@@ -15,8 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 import fim_one.db.models  # noqa: F401
-from fim_one.core.assembly import mcp_health
-from fim_one.core.assembly import toolset
+from fim_one.core.assembly import mcp_health, toolset
 from fim_one.core.assembly.principal import CallContext, provisional_principal
 from fim_one.core.mcp.adapter import MCPToolAdapter
 from fim_one.db import engine as db_engine

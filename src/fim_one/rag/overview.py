@@ -31,11 +31,11 @@ from fim_one.core.model.types import ChatMessage
 __all__ = [
     "BATCH_SIZE",
     "CHARS_PER_DOCUMENT",
+    "GENERATION_TIMEOUT_SECONDS",
     "KEYWORDS_PER_DOCUMENT",
     "LINKS_PER_DOCUMENT",
     "MAX_DOCUMENTS",
     "SUMMARY_MAX_CHARS",
-    "GENERATION_TIMEOUT_SECONDS",
     "DocumentExcerpt",
     "Overview",
     "OverviewError",

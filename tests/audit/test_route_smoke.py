@@ -26,8 +26,8 @@ from fim_one.db.models.knowledge_base import KnowledgeBase
 from fim_one.db.models.mcp_server import MCPServer
 from fim_one.db.models.skill import Skill
 from fim_one.db.models.workflow import Workflow
-from tests.identity_links import link_external
 from tests.audit.harness import World, world  # noqa: F401
+from tests.identity_links import link_external
 
 pytestmark = pytest.mark.timeout(120)
 

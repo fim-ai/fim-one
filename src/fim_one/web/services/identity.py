@@ -190,11 +190,12 @@ def end_local_sessions(user: User, *, issues_session: bool = False) -> None:
     seconds and one issued in the second of the cut-off counts as older, so
     the cut-off is then set one second earlier.
     """
+    from fim_one.web.auth import invalidate_login_sessions
+
     now = datetime.now(UTC)
-    user.refresh_token = None
-    user.refresh_token_expires_at = None
-    user.tokens_invalidated_at = (
-        now.replace(microsecond=0) - timedelta(seconds=1) if issues_session else now
+    invalidate_login_sessions(
+        user,
+        now=now.replace(microsecond=0) - timedelta(seconds=1) if issues_session else now,
     )
 
 
@@ -223,6 +224,7 @@ async def end_provider_access(
         .values(
             refresh_token=None,
             refresh_token_expires_at=None,
+            session_generation=User.session_generation + 1,
             tokens_invalidated_at=now or datetime.now(UTC),
         )
         .execution_options(synchronize_session="fetch")

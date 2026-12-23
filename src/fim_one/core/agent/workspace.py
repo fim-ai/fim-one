@@ -20,7 +20,7 @@ import logging
 import os
 import threading
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -236,7 +236,7 @@ class AgentWorkspace:
         Returns:
             A ``workspace://`` URI pointing to the snapshot file.
         """
-        ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+        ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
         filename = f"transcript_{ts}_{uuid.uuid4().hex[:8]}.jsonl"
         lines: list[str] = []
         for msg in messages:
@@ -339,7 +339,7 @@ class AgentWorkspace:
                         "name": entry.name,
                         "size_bytes": entry.size,
                         "created_at": datetime.fromtimestamp(
-                            entry.mtime, tz=timezone.utc
+                            entry.mtime, tz=UTC
                         ).isoformat(),
                     })
         return sorted(files, key=lambda x: str(x["created_at"]), reverse=True)
@@ -360,7 +360,7 @@ class AgentWorkspace:
         Returns:
             A ``workspace://`` URI pointing to the handoff file.
         """
-        filename = f"HANDOFF_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.md"
+        filename = f"HANDOFF_{datetime.now(UTC).strftime('%Y%m%d_%H%M%S')}.md"
         filepath = self._dir / _INTERNAL_SUBDIR / filename
         with self._lock:
             safe_fs.write_text(self._dir, (_INTERNAL_SUBDIR, filename), summary)

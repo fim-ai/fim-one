@@ -10,7 +10,7 @@ description: "Entwicklungskonventionen, Typsicherheit, Tests und Code-Qualitäts
 
 ## Einrichtung
 
-Voraussetzungen: Python 3.11+, [uv](https://docs.astral.sh/uv/), Node.js 18+, pnpm.
+Voraussetzungen: Python 3.11.5+, [uv](https://docs.astral.sh/uv/), Node.js 18+, pnpm.
 
 ```bash
 git clone https://github.com/fim-ai/fim-one.git && cd fim-one
@@ -21,10 +21,10 @@ bash scripts/setup-hooks.sh                # pre-commit hooks (required)
 ```
 
 <Note>
-  `LLM_API_KEY` ist nur erforderlich, um das Backend lokal auszuführen oder eine automatisch übersetzte Locale-Ausgabe bei Commit in der Vorschau anzuzeigen. Mitwirkende ohne einen Schlüssel können weiterhin EN-Änderungen committen — ein GitHub Actions-Workflow übersetzt nach dem PR-Merge auf `master`. Siehe [i18n](#i18n) unten.
+  `LLM_API_KEY` ist nur erforderlich, um das Backend lokal auszuführen oder beim Commit eine Vorschau auf automatisch übersetzte Ausgaben für Sprachumgebungen anzuzeigen. Contributors ohne Schlüssel können weiterhin EN-Änderungen committen — ein GitHub-Actions-Workflow übersetzt sie nach dem Merge des PRs auf `master`. Siehe unten unter [Internationalisierung](#i18n).
 </Note>
 
-Überprüfen Sie, dass alles funktioniert:
+Überprüfe, ob alles funktioniert:
 
 ```bash
 uv run pytest tests/ -x -q                # tests

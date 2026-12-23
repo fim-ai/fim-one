@@ -10,7 +10,6 @@ import re
 from collections.abc import Coroutine
 from typing import Any
 
-
 logger = logging.getLogger(__name__)
 
 # Strong references to in-flight fire-and-forget background tasks.  asyncio only

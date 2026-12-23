@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import logging
 import os
 import re
@@ -26,12 +27,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fim_one.core.assembly.principal import AuthMethod
 from fim_one.core.audit.context import request_auth
 from fim_one.db import get_session
-
+from fim_one.db.engine import end_read
 from fim_one.db.models.api_key import ApiKey
 from fim_one.db.models.user import User
 from fim_one.web import api_key_usage
 from fim_one.web.api_key_scopes import enforce_api_key_scopes, parse_scopes
-from fim_one.db.engine import end_read
 from fim_one.web.org_tokens import (
     ORG_TOKEN_SCOPES,
     authenticate_org_token,
@@ -179,7 +179,7 @@ def hash_refresh_token(token: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def create_access_token(user_id: str, email: str) -> str:
+def create_access_token(user_id: str, email: str, *, session_generation: int = 0) -> str:
     now = datetime.now(UTC)
     expires = now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     payload = {
@@ -188,6 +188,7 @@ def create_access_token(user_id: str, email: str) -> str:
         "type": "access",
         "exp": expires,
         "iat": now,
+        "gen": session_generation,
     }
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
@@ -210,19 +211,25 @@ def held_by_provider(method: str | None) -> bool:
     return bool(method) and str(method).startswith(PROVIDER_SIGN_IN_PREFIX)
 
 
-def _refresh_lifetime(method: str | None) -> timedelta:
+def refresh_lifetime(method: str | None) -> timedelta:
+    """How long the refresh token of a session started by *method* is good for."""
     if held_by_provider(method):
         return timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     return timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
 
 
-def create_refresh_token(user_id: str, email: str, *, method: str | None = None) -> str:
+def create_refresh_token(
+    user_id: str, email: str, *, method: str | None = None, session_generation: int = 0
+) -> str:
     """A refresh token of a session started by *method* (see :func:`start_session`)."""
+    now = datetime.now(UTC)
     payload = {
         "sub": user_id,
         "email": email,
         "type": "refresh",
-        "exp": datetime.now(UTC) + _refresh_lifetime(method),
+        "exp": now + refresh_lifetime(method),
+        "iat": now,
+        "gen": session_generation,
         # jti 是必需的，不是装饰。exp 只精确到秒，同一秒内为同一用户签发的
         # refresh token 载荷完全一致，编码出来逐字节相同。于是 /refresh 的
         # 「轮转 + 旧 token 立即作废」静默失效：新旧 token 是同一个，
@@ -235,19 +242,81 @@ def create_refresh_token(user_id: str, email: str, *, method: str | None = None)
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
+def issue_session_tokens(user: User, *, method: str) -> tuple[str, str]:
+    """Access and refresh tokens for the user's current session generation."""
+    generation = int(user.session_generation or 0)
+    email = user.email or ""
+    return (
+        create_access_token(user.id, email, session_generation=generation),
+        create_refresh_token(user.id, email, method=method, session_generation=generation),
+    )
+
+
 def start_session(user: User, *, method: str) -> tuple[str, str]:
     """Issue the (access, refresh) pair of a session of *user* started by *method*.
 
-    Every place that signs someone in, or renews a session, issues its
-    tokens here, so that the rule in :func:`held_by_provider` cannot be
+    Every place that signs someone in issues its tokens here (``/refresh``
+    stores the renewed one itself, conditionally), so that the rule in :func:`held_by_provider` cannot be
     missed by a new one. The refresh token is stored on *user* by its
     digest; the caller commits.
     """
-    access = create_access_token(user.id, user.email)
-    refresh = create_refresh_token(user.id, user.email, method=method)
+    access, refresh = issue_session_tokens(user, method=method)
     user.refresh_token = hash_refresh_token(refresh)
-    user.refresh_token_expires_at = datetime.now(UTC) + _refresh_lifetime(method)
+    user.refresh_token_expires_at = datetime.now(UTC) + refresh_lifetime(method)
     return access, refresh
+
+
+def invalidate_login_sessions(user: User, *, now: datetime | None = None) -> None:
+    """Drop every session: refresh token, generation, and the legacy cutoff.
+
+    ``session_generation`` is what makes the cut precise. Tokens carry it as
+    ``gen``. A token from before this call, including one issued in the same
+    second, no longer matches. The next sign-in reads the new value and works
+    immediately. ``tokens_invalidated_at`` remains for tokens issued before
+    generations existed.
+    """
+    user.refresh_token = None
+    user.refresh_token_expires_at = None
+    user.session_generation = int(user.session_generation or 0) + 1
+    user.tokens_invalidated_at = now or datetime.now(UTC)
+
+
+def _issued_at_or_before_cutoff(user: User, payload: dict[str, Any]) -> bool:
+    """Legacy ``iat`` cutoff. ``iat`` is a whole second."""
+    cutoff = user.tokens_invalidated_at
+    if cutoff is None:
+        return False
+    iat = payload.get("iat")
+    if isinstance(iat, bool) or not isinstance(iat, (int, float, datetime)):
+        return True
+    issued = datetime.fromtimestamp(iat, tz=UTC) if isinstance(iat, (int, float)) else iat
+    return issued <= _as_utc(cutoff)
+
+
+def session_token_revoked(user: User, payload: dict[str, Any]) -> bool:
+    """Whether *payload* belongs to a session that has been signed out.
+
+    A ``gen`` claim must equal ``session_generation``. Tokens without one were
+    issued before that claim existed and count as generation 0; once the
+    account's generation has moved, they are rejected. While it is still 0,
+    the older ``tokens_invalidated_at`` comparison still applies, except for
+    a legacy refresh token that has no ``iat``.
+    """
+    current = int(user.session_generation or 0)
+    presented = payload.get("gen")
+    if isinstance(presented, int) and not isinstance(presented, bool):
+        return presented != current
+    if current != 0:
+        return True
+    # Refresh tokens issued before this version carry neither ``gen`` nor
+    # ``iat``. While the account is still at generation 0, the stored hash
+    # is what says the refresh token is current: logout and a password
+    # change clear that hash. A missing ``iat`` is therefore not itself a
+    # revocation for this legacy shape. Access tokens have always carried
+    # ``iat``, and a missing one stays revoked.
+    if payload.get("type") == "refresh" and payload.get("iat") is None:
+        return False
+    return _issued_at_or_before_cutoff(user, payload)
 
 
 # ---------------------------------------------------------------------------
@@ -255,11 +324,21 @@ def start_session(user: User, *, method: str) -> tuple[str, str]:
 # ---------------------------------------------------------------------------
 
 
-def create_sse_ticket(user_id: str, ttl: int = 60) -> str:
-    """Create a short-lived JWT ticket for SSE authentication."""
+def create_sse_ticket(user_id: str, ttl: int = 60, *, session_generation: int = 0) -> str:
+    """Create a short-lived JWT ticket for SSE authentication.
+
+    The ticket carries ``gen`` so a stream opened after a password change
+    or sign-out still authenticates, and a ticket from the previous
+    generation does not.
+    """
     now = datetime.now(UTC)
-    payload = {"sub": user_id, "type": "sse_ticket",
-               "exp": now + timedelta(seconds=ttl), "iat": now}
+    payload = {
+        "sub": user_id,
+        "type": "sse_ticket",
+        "exp": now + timedelta(seconds=ttl),
+        "iat": now,
+        "gen": session_generation,
+    }
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
@@ -271,23 +350,63 @@ def verify_sse_ticket(token: str) -> str:
     return str(payload["sub"])
 
 
-def create_oauth_state(action: str, user_id: str | None, ttl: int = 300) -> str:
-    """Create a JWT-signed OAuth CSRF state token."""
+def hash_oauth_nonce(nonce: str) -> str:
+    """Digest of the browser-binding nonce, as carried inside the OAuth state."""
+    return hashlib.sha256(nonce.encode()).hexdigest()
+
+
+def create_oauth_state(
+    action: str,
+    user_id: str | None,
+    nonce: str | None = None,
+    ttl: int = 300,
+    provider: str | None = None,
+) -> str:
+    """Create a JWT-signed OAuth CSRF state token.
+
+    ``nonce`` is the random value also set as a cookie on the browser that
+    started the flow. Only its digest goes into the state, which travels
+    through the provider and may end up in logs or Referer headers.
+    ``provider`` names the provider the flow was started for, so the state
+    cannot be redeemed at another provider's callback.
+    """
     now = datetime.now(UTC)
     payload: dict[str, object] = {"type": "oauth_state", "action": action,
                      "exp": now + timedelta(seconds=ttl), "iat": now}
     if user_id is not None:
         payload["sub"] = user_id
+    if nonce is not None:
+        payload["nh"] = hash_oauth_nonce(nonce)
+    if provider is not None:
+        payload["prov"] = provider
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
-def verify_oauth_state(token: str) -> dict[str, Any] | None:
-    """Verify an OAuth state JWT. Returns payload dict or None on failure."""
+def verify_oauth_state(
+    token: str, nonce: str | None = None, provider: str | None = None
+) -> dict[str, Any] | None:
+    """Verify an OAuth state JWT. Returns payload dict or None on failure.
+
+    When ``nonce`` is given (the callback passes the browser's nonce cookie),
+    the state must carry its digest; a state minted for another browser, or
+    one without a nonce, is rejected. When ``provider`` is given, the state
+    must have been minted for that provider.
+    """
     try:
         p = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        return p if p.get("type") == "oauth_state" else None
     except (jwt.ExpiredSignatureError, jwt.InvalidTokenError):
         return None
+    if p.get("type") != "oauth_state":
+        return None
+    if nonce is not None:
+        expected = p.get("nh")
+        if not isinstance(expected, str) or not hmac.compare_digest(
+            expected, hash_oauth_nonce(nonce)
+        ):
+            return None
+    if provider is not None and p.get("prov") != provider:
+        return None
+    return p
 
 
 def create_bind_ticket(user_id: str, ttl: int = 60) -> str:
@@ -516,20 +635,11 @@ async def _authenticate_request(
             detail="Account disabled",
         )
     # Check if this token was issued before a force-logout event
-    if user.tokens_invalidated_at is not None:
-        iat = payload.get("iat")
-        if iat is None:
-            # Token predates the iat claim — can't verify it post-dates invalidation, reject it
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Session invalidated",
-            )
-        token_issued = datetime.fromtimestamp(iat, tz=UTC) if isinstance(iat, (int, float)) else iat
-        if token_issued <= _as_utc(user.tokens_invalidated_at):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Session invalidated",
-            )
+    if session_token_revoked(user, payload):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session invalidated",
+        )
     # JWT users are unrestricted (no scope limitations)
     request.state.api_key_scopes = None
     request_auth.set((AuthMethod.SESSION.value, None))
@@ -610,13 +720,8 @@ async def _authenticate_request_optional(
     if user is not None and not user.is_active:
         return None
     # Check if this token was issued before a force-logout event
-    if user is not None and user.tokens_invalidated_at is not None:
-        iat = payload.get("iat")
-        if iat is None:
-            return None
-        token_issued = datetime.fromtimestamp(iat, tz=UTC) if isinstance(iat, (int, float)) else iat
-        if token_issued <= _as_utc(user.tokens_invalidated_at):
-            return None
+    if user is not None and session_token_revoked(user, payload):
+        return None
     if user is not None:
         request.state.api_key_scopes = None
     return user
@@ -652,7 +757,7 @@ async def get_user_org_ids(user_id: str, db: AsyncSession) -> list[str]:
 
 async def require_org_member(
     org_id: str, user: User, db: AsyncSession
-) -> "OrgMembership":
+) -> OrgMembership:
     """Return membership or raise 403."""
     from fim_one.db.models.organization import OrgMembership
 
@@ -671,7 +776,7 @@ async def require_org_member(
     return membership
 
 
-async def org_permissions_of(membership: "OrgMembership", db: AsyncSession) -> frozenset[str]:
+async def org_permissions_of(membership: OrgMembership, db: AsyncSession) -> frozenset[str]:
     """The permission points *membership* holds (:mod:`fim_one.core.org_permissions`).
 
     The owner holds the owner's points whatever else the row says. A custom
@@ -693,7 +798,7 @@ async def org_permissions_of(membership: "OrgMembership", db: AsyncSession) -> f
 
 async def require_org_permission(
     org_id: str, user: User, db: AsyncSession, permission: str
-) -> "OrgMembership":
+) -> OrgMembership:
     """Require the member to hold *permission*. Returns membership or raises 403.
 
     The refusal reads as the organization-admin check that preceded
@@ -721,7 +826,7 @@ async def user_has_org_permission(
 
 async def require_org_owner(
     org_id: str, user: User, db: AsyncSession
-) -> "OrgMembership":
+) -> OrgMembership:
     """Require owner role. Returns membership or raises 403."""
     membership = await require_org_member(org_id, user, db)
     if membership.role != "owner":

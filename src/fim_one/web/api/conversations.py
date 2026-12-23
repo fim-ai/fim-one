@@ -165,16 +165,16 @@ async def list_conversations(
     if q:
         # EXISTS rather than a join + DISTINCT: DISTINCT over the whole row
         # fails on PostgreSQL, which has no equality for the JSON ``kb_ids``.
-        pattern = f"%{q}%"
         message_matches = (
             select(Message.id)
             .where(
                 Message.conversation_id == Conversation.id,
-                Message.content.ilike(pattern),
+                Message.content.icontains(q, autoescape=True),
             )
             .exists()
         )
-        base = base.where(or_(Conversation.title.ilike(pattern), message_matches))
+        title_matches = Conversation.title.icontains(q, autoescape=True)
+        base = base.where(or_(title_matches, message_matches))
 
     count_result = await db.execute(
         select(func.count()).select_from(base.subquery())

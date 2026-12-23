@@ -1,33 +1,31 @@
 <div align="center">
 
-![Bannière FIM One](./assets/banner.jpg)
+![FIM One Banner](./assets/banner.jpg)
 
-![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
+![Python 3.11.5+](https://img.shields.io/badge/python-3.11.5%2B-blue)
 [![CI](https://github.com/fim-ai/fim-one/actions/workflows/test.yml/badge.svg)](https://github.com/fim-ai/fim-one/actions/workflows/test.yml)
 ![License](https://img.shields.io/badge/license-Source%20Available-orange)
 [![Discord](https://img.shields.io/discord/1480638265206771742?logo=discord&label=discord)](https://discord.gg/z64czxdC7z)
-[![Follow on X](https://img.shields.io/twitter/follow/FIM_One?style=social)](https://x.com/FIM_One)
+[![Follow on X](https://img.shields.io/twitter/follow/FIM_Labs?style=social)](https://x.com/FIM_Labs)
+
+**FIM One n’a émis ni autorisé aucune cryptomonnaie ni aucun token.**
 
 [🌐 English](README.md) | [🇨🇳 中文](README.zh.md) | [🇯🇵 日本語](README.ja.md) | [🇰🇷 한국어](README.ko.md) | [🇩🇪 Deutsch](README.de.md) | [🇫🇷 Français](README.fr.md)
 
-**Plateforme Agent tout-en-un pour les entreprises internationales et chinoises.**
-*Connectez tous les systèmes que vous utilisez déjà — des SaaS internationaux à l’écosystème chinois — via un seul cœur d’agent.*
+**Plateforme tout-en-un pour les entreprises internationales et chinoises.**
+*Connectez tous les systèmes que vous utilisez déjà — des SaaS internationaux aux solutions de la stack chinoise — via un cœur d’agent unique.*
 
-🌐 [Site web](https://one.fim.ai/) · 📖 [Documentation](https://docs.fim.ai) · 📋 [Journal des modifications](https://docs.fim.ai/changelog) · 🐛 [Signaler un bug](https://github.com/fim-ai/fim-one/issues) · 💬 [Discord](https://discord.gg/z64czxdC7z) · 🐦 [Twitter](https://x.com/FIM_One) · 🏆 [Product Hunt](https://www.producthunt.com/products/fim-one)
+🌐 [Site web](https://one.fim.ai/) · 📖 [Documentation](https://docs.one.fim.ai) · 📋 [Journal des modifications](https://docs.one.fim.ai/changelog) · 🐛 [Signaler un bug](https://github.com/fim-ai/fim-one/issues) · 💬 [Discord](https://discord.gg/z64czxdC7z) · 🐦 [X](https://x.com/FIM_Labs) · 🏆 [Product Hunt](https://www.producthunt.com/products/fim-one)
 
 </div>
 
 > [!TIP]
-> **☁️ Évitez la configuration — essayez FIM One sur le cloud.**
-> Une version gérée est disponible sur [cloud.fim.ai](https://cloud.fim.ai/) — sans Docker, sans clés API et sans configuration. Connectez-vous et commencez à connecter vos systèmes en quelques secondes. _Accès anticipé, vos retours sont les bienvenus._
+> **☁️ Évitez la configuration — essayez FIM One sur le Cloud.**
+> Une version gérée est disponible sur [cloud.one.fim.ai](https://cloud.one.fim.ai/) — sans Docker, sans clés API et sans configuration. Connectez-vous et commencez à connecter vos systèmes en quelques secondes. _Accès anticipé, vos retours sont les bienvenus._
 
 https://github.com/user-attachments/assets/8a0e1136-ffbc-4950-86bd-b2f8884214af
 
 ---
-
-。
-
-IMPORTANT : <!--CODE_BLOCK_N--> représente des blocs de code préextraits. Préservez chaque espace réservé exactement tel quel. Ne les traduisez pas, ne les modifiez pas et ne les supprimez pas.
 
 ## Vue d’ensemble
 
@@ -97,7 +95,7 @@ docker compose logs -f        # view logs
 
 ### Développement local
 
-Prérequis : Python 3.11+, [uv](https://docs.astral.sh/uv/), Node.js 18+, pnpm.
+Prérequis : Python 3.11.5+, [uv](https://docs.astral.sh/uv/), Node.js 18+, pnpm.
 
 ```bash
 git clone https://github.com/fim-ai/fim-one.git && cd fim-one
@@ -110,15 +108,15 @@ cd frontend && pnpm install && cd ..
 ./start.sh dev                # hot reload: Python --reload + Next.js HMR
 ```
 
-| Commande         | Ce qui démarre                    | URL                            |
+| Commande          | Ce qui démarre                  | URL                            |
 | ---------------- | --------------------------------- | ------------------------------ |
-| `./start.sh`         | Next.js + FastAPI                 | localhost:3000 (UI) + :8000    |
-| `./start.sh dev`     | Identique, avec rechargement à chaud | Identique                      |
-| `./start.sh dev:api` | API uniquement, mode dev (rechargement à chaud) | localhost:8000                 |
-| `./start.sh dev:ui`  | Frontend uniquement, mode dev (HMR) | localhost:3000                 |
-| `./start.sh api`     | FastAPI uniquement (sans interface) | localhost:8000/api             |
+| `./start.sh`         | Next.js + FastAPI                 | localhost:3000 (interface) + :8000    |
+| `./start.sh dev`     | Identique, avec rechargement à chaud             | Identique                           |
+| `./start.sh dev:api` | API uniquement, mode développement (rechargement à chaud)   | localhost:8000                 |
+| `./start.sh dev:ui`  | Frontend uniquement, mode développement (HMR)    | localhost:3000                 |
+| `./start.sh api`     | FastAPI uniquement (sans interface)           | localhost:8000/api             |
 
-> Pour le déploiement en production (Docker, proxy inverse, mises à jour sans interruption), consultez le [Guide de déploiement](https://docs.fim.ai/quickstart#production-deployment).
+> Pour le déploiement en production (Docker, proxy inverse, mises à jour sans interruption), consultez le [guide de déploiement](https://docs.one.fim.ai/quickstart#production-deployment).
 
 ## Fonctionnalités principales
 
@@ -157,16 +155,16 @@ cd frontend && pnpm install && cd ..
 - **Interface de navigation et de sélection** — plus besoin de copier des identifiants de canal bruts depuis la console du fournisseur ; le portail appelle l’API de la plateforme IM et affiche un sélecteur de groupe.
 
 #### Plateforme
-- **Multi-locataire** — Authentification JWT, isolation des organisations, panneau d’administration avec analyses d’utilisation et métriques des connecteurs. Prise en charge de plusieurs workers via `WORKERS=N`, avec un broker d’interruptions Redis pour le relais entre workers.
-- **Marketplace** — Publiez et abonnez-vous à des agents, des connecteurs API et des serveurs MCP, ainsi qu’à des compétences et des workflows lorsque ces modules sont activés. Les bases de connaissances et les connecteurs de bases de données restent privés pour leur propriétaire.
-- **Compétences globales (SOP)** — Procédures opérationnelles réutilisables chargées pour chaque utilisateur ; le mode progressif réduit les tokens d’environ 80 %. Module facultatif, désactivé par défaut.
-- **Facturation Stripe et quotas par utilisateur** — Mise à niveau facultative vers le forfait Pro via Stripe Checkout + Customer Portal. Chaîne de quotas (surcharge par utilisateur → niveau du forfait → valeur par défaut du système), avec `0` pour une valeur illimitée. Un indicateur de fonctionnalité administrateur contrôle l’ensemble du pipeline ; les déploiements privés sans Stripe restent épurés.
-- **Centre d’évaluation** — Gestion des jeux de données de test, exécutions d’évaluation parallèles avec jugements évalués par un LLM, et visualisation des résultats par cas (réussite/échec, latence et tokens) avec interrogation automatique.
-- **Récupération des conversations** — Des lignes synthétiques `tool_result` sont conservées après les tours interrompus ; les clients se reconnectent automatiquement aux flux SSE interrompus via `/chat/resume`, avec un backoff exponentiel et un indicateur « Reconnexion… ».
-- **6 langues** — EN, ZH, JA, KO, DE, FR. Les traductions sont [entièrement automatisées](https://docs.fim.ai/contributing#i18n) : un glossaire unique pilote chaque appel de traduction LLM (JSON, MDX, README), et le hook de pré-commit refuse les modifications manuelles des fichiers de langue générés.
-- **Assistant de première configuration**, thème sombre/clair, palette de commandes, SSE en streaming, visualisation des DAG.
+- **Multi-tenant** — Authentification JWT, isolation des organisations, panneau d’administration avec analyses d’utilisation et métriques des connecteurs. Prise en charge de plusieurs workers via `WORKERS=N`, avec un broker d’interruptions Redis pour le relais entre workers.
+- **Marketplace** — Publiez et abonnez-vous à des agents, des connecteurs API et des serveurs MCP, ainsi qu’à des compétences et des workflows lorsque ces modules sont activés. Les bases de connaissances et les connecteurs de bases de données restent privés et réservés à leur propriétaire.
+- **Compétences globales (SOP)** — Procédures opérationnelles réutilisables chargées pour chaque utilisateur ; le mode progressif réduit l’utilisation de tokens d’environ 80 %. Module facultatif, désactivé par défaut.
+- **Facturation Stripe et quotas par utilisateur** — Mise à niveau facultative vers le forfait Pro via Stripe Checkout et le Customer Portal. Chaîne de quotas (remplacement par utilisateur → niveau du forfait → valeur par défaut du système), avec `0` pour un nombre illimité. Un feature flag d’administration contrôle l’ensemble du pipeline ; les déploiements privés sans Stripe restent épurés.
+- **Centre d’évaluation** — Gestion des jeux de données de test, exécutions d’évaluation parallèles avec jugements évalués par un LLM, et interface de consultation des résultats réussite/échec, latence et tokens par cas, avec interrogation automatique.
+- **Récupération des conversations** — Des lignes synthétiques `tool_result` sont conservées après les tours interrompus ; les clients se reconnectent automatiquement aux flux SSE interrompus via `/chat/resume`, avec un délai exponentiel et un indicateur « Reconnexion… ».
+- **6 langues** — EN, ZH, JA, KO, DE, FR. Les traductions sont [entièrement automatisées](https://docs.one.fim.ai/contributing#i18n) : un glossaire unique pilote chaque appel de traduction LLM (JSON, MDX, README), et le hook de pré-commit refuse les modifications manuelles des fichiers de langue générés.
+- **Assistant de configuration au premier démarrage**, thème sombre/clair, palette de commandes, SSE en streaming, visualisation des DAG.
 
-> Pour aller plus loin : [Architecture](https://docs.fim.ai/architecture/system-overview) · [Système de hooks](https://docs.fim.ai/architecture/hook-system) · [Canaux](https://docs.fim.ai/configuration/channels/overview) · [Modes d’exécution](https://docs.fim.ai/concepts/execution-modes) · [Pourquoi FIM One](https://docs.fim.ai/why) · [Paysage concurrentiel](https://docs.fim.ai/strategy/competitive-landscape)
+> Pour aller plus loin : [Architecture](https://docs.one.fim.ai/architecture/system-overview) · [Système de hooks](https://docs.one.fim.ai/architecture/hook-system) · [Canaux](https://docs.one.fim.ai/configuration/channels/overview) · [Modes d’exécution](https://docs.one.fim.ai/concepts/execution-modes) · [Pourquoi FIM One](https://docs.one.fim.ai/why) · [Paysage concurrentiel](https://docs.one.fim.ai/strategy/competitive-landscape)
 
 ## Architecture
 
@@ -185,20 +183,20 @@ graph TB
     app --> mid --> biz
 ```
 
-Chaque connecteur et chaque canal constitue un pont standardisé : l’agent ne sait pas et ne se soucie pas de communiquer avec SAP, un système de gestion des contrats personnalisé ou un groupe Feishu. Le système de hooks exécute le code de la plateforme en dehors de la boucle LLM pour gérer les approbations, l’audit et les limites de débit ; les canaux transportent les notifications sortantes et les cartes d’approbation vers les plateformes de messagerie instantanée externes. Consultez [l’architecture des connecteurs](https://docs.fim.ai/architecture/connector-architecture), [le système de hooks](https://docs.fim.ai/architecture/hook-system) et [les canaux](https://docs.fim.ai/configuration/channels/overview) pour plus de détails.
+Chaque connecteur et chaque canal constituent un pont standardisé : l’agent ne sait pas et ne se soucie pas de savoir s’il communique avec SAP, un système de contrats personnalisé ou un groupe Feishu. Le système de hooks exécute le code de la plateforme en dehors de la boucle du LLM pour gérer les approbations, l’audit et les limites de débit ; les canaux acheminent les notifications sortantes et les cartes d’approbation vers les plateformes de messagerie instantanée externes. Consultez [Architecture des connecteurs](https://docs.one.fim.ai/architecture/connector-architecture), [Système de hooks](https://docs.one.fim.ai/architecture/hook-system) et [Canaux](https://docs.one.fim.ai/configuration/channels/overview) pour plus de détails.
 
 ## Configuration
 
-FIM One fonctionne avec **n'importe quel fournisseur compatible OpenAI** :
+FIM One fonctionne avec **n’importe quel fournisseur compatible avec OpenAI** :
 
-| Fournisseur        | `LLM_API_KEY` | `LLM_BASE_URL`                 | `LLM_MODEL`         |
-| ------------------ | ------------- | ------------------------------ | -------------------- |
-| **OpenAI**         | `sk-...`      | *(par défaut)*                 | `gpt-4o`             |
+| Fournisseur           | `LLM_API_KEY` | `LLM_BASE_URL`                 | `LLM_MODEL`         |
+| --------------------- | ------------- | ------------------------------ | ------------------- |
+| **OpenAI**         | `sk-...`      | *(par défaut)*                    | `gpt-4o`             |
 | **DeepSeek**       | `sk-...`      | `https://api.deepseek.com/v1`  | `deepseek-chat`      |
 | **Anthropic**      | `sk-ant-...`  | `https://api.anthropic.com/v1` | `claude-sonnet-4-6`  |
 | **Ollama** (local) | `ollama`      | `http://localhost:11434/v1`    | `qwen2.5:14b`        |
 
-Fichier `.env` minimal :
+`.env` minimal :
 
 ```bash
 LLM_API_KEY=sk-your-key
@@ -207,18 +205,18 @@ LLM_API_KEY=sk-your-key
 JINA_API_KEY=jina_...                       # unlocks web tools + RAG
 ```
 
-> Référence complète : [Variables d'environnement](https://docs.fim.ai/configuration/environment-variables)
+> Référence complète : [Variables d’environnement](https://docs.one.fim.ai/configuration/environment-variables)
 
 ## Stack technique
 
 | Couche      | Technologie                                                         |
 | ----------- | ------------------------------------------------------------------- |
-| Backend     | Python 3.11+, FastAPI, SQLAlchemy, Alembic, asyncio                |
-| Frontend    | Next.js 15, React 18, Tailwind CSS, shadcn/ui, React Flow v12      |
-| IA / RAG    | LLM compatibles avec OpenAI, Jina AI (intégration + recherche), LanceDB |
-| Base de données | SQLite (dev) / PostgreSQL (prod)                               |
-| Messagerie  | Abstraction `BaseChannel` (Feishu/Lark inclus), identifiants chiffrés avec Fernet, vérification de signature HMAC |
-| Infrastructure | Docker, uv, pnpm, streaming SSE                                  |
+| Backend     | Python 3.11.5+, FastAPI, SQLAlchemy, Alembic, asyncio              |
+| Frontend    | Next.js 15, React 18, Tailwind CSS, shadcn/ui, React Flow v12     |
+| IA / RAG    | LLM compatibles avec OpenAI, Jina AI (embed + search), LanceDB    |
+| Base de données | SQLite (dev) / PostgreSQL                                      |
+| Messagerie  | Abstraction `BaseChannel` (Feishu/Lark incluse), identifiants chiffrés avec Fernet, vérification de signature HMAC |
+| Infrastructure | Docker, uv, pnpm, diffusion SSE en continu                     |
 
 ## Développement
 
@@ -233,26 +231,26 @@ bash scripts/setup-hooks.sh    # install git hooks (enables auto i18n)
 
 ## Feuille de route
 
-Consultez la [Feuille de route](https://docs.fim.ai/roadmap) complète pour l'historique des versions et les fonctionnalités prévues.
+Consultez la [feuille de route](https://docs.one.fim.ai/roadmap) complète pour connaître l’historique des versions et les fonctionnalités prévues.
 
 ## FAQ
 
-Questions fréquemment posées sur le déploiement, les fournisseurs de LLM, la configuration système, et bien d'autres — consultez la [FAQ](https://docs.fim.ai/faq).
+Questions fréquentes sur le déploiement, les fournisseurs de LLM, la configuration système et bien plus encore — consultez la [FAQ](https://docs.one.fim.ai/faq).
 
 ## Contribuer
 
-Nous accueillons toutes sortes de contributions : code, documentation, traductions, rapports de bugs et idées.
+Nous accueillons les contributions de toutes sortes — code, documentation, traductions, rapports de bugs et idées.
 
-> **Programme Pioneer** : les 100 premiers contributeurs dont une PR est fusionnée sont reconnus comme **Contributeurs fondateurs**, avec une attribution permanente, un badge et un support prioritaire pour les problèmes. [En savoir plus &rarr;](CONTRIBUTING.md#-pioneer-program)
+> **Programme des pionniers** : les 100 premiers contributeurs dont la PR est fusionnée sont reconnus comme **contributeurs fondateurs**, avec des crédits permanents, un badge et un support prioritaire pour leurs problèmes. [En savoir plus &rarr;](CONTRIBUTING.md#-pioneer-program)
 
 **Liens rapides :**
 
 - [**Guide de contribution**](CONTRIBUTING.md) — configuration, conventions et processus des PR
-- [**Conventions de développement**](https://docs.fim.ai/contributing) — sécurité des types, tests et normes de qualité du code
-- [**Bons premiers tickets**](https://github.com/fim-ai/fim-one/labels/good%20first%20issue) — sélectionnés pour les nouveaux contributeurs
-- [**Tickets ouverts**](https://github.com/fim-ai/fim-one/issues) — bugs et demandes de fonctionnalités
+- [**Conventions de développement**](https://docs.one.fim.ai/contributing) — sûreté des types, tests et normes de qualité du code
+- [**Problèmes adaptés aux débutants**](https://github.com/fim-ai/fim-one/labels/good%20first%20issue) — sélectionnés pour les nouveaux contributeurs
+- [**Problèmes ouverts**](https://github.com/fim-ai/fim-one/issues) — bugs et demandes de fonctionnalités
 
-**Sécurité :** n’ouvrez pas de ticket public pour signaler une vulnérabilité sensible. Signalez-la en privé via les [avis de sécurité GitHub](https://github.com/fim-ai/fim-one/security/advisories/new) ou par e-mail à security@fim.ai. Consultez [SECURITY.md](SECURITY.md).
+**Sécurité :** n’ouvrez pas de problème public pour signaler une vulnérabilité sensible. Signalez-la en privé via les [avis de sécurité GitHub](https://github.com/fim-ai/fim-one/security/advisories/new) ou envoyez un e-mail à security@fim.ai. Consultez [SECURITY.md](SECURITY.md).
 
 ## Activité
 
@@ -260,7 +258,7 @@ Nous accueillons toutes sortes de contributions : code, documentation, traductio
 
 ## Contributeurs
 
-Merci à toutes ces merveilleuses personnes ([légende des emojis](https://allcontributors.org/docs/en/emoji-key)) :
+Merci à toutes ces merveilleuses personnes ([clé des emojis](https://allcontributors.org/docs/en/emoji-key)) :
 
 <!-- ALL-CONTRIBUTORS-LIST:START - Do not remove or modify this section -->
 <!-- prettier-ignore-start -->
@@ -268,14 +266,16 @@ Merci à toutes ces merveilleuses personnes ([légende des emojis](https://allco
 <table>
   <tbody>
     <tr>
-      <td align="center" valign="top" width="12.5%"><a href="https://github.com/tao-hpu"><img src="https://avatars.githubusercontent.com/u/1250043?v=4?s=80" width="80px;" alt="Tao An"/><br /><sub><b>Tao An</b></sub></a><br /><a href="https://github.com/fim-ai/fim-one/commits?author=tao-hpu" title="Code">💻</a> <a href="#maintenance-tao-hpu" title="Maintenance">🚧</a> <a href="#design-tao-hpu" title="Design">🎨</a> <a href="https://github.com/fim-ai/fim-one/commits?author=tao-hpu" title="Documentation">📖</a> <a href="#projectManagement-tao-hpu" title="Project Management">📆</a> <a href="#ideas-tao-hpu" title="Ideas, Planning, & Feedback">🤔</a> <a href="#infra-tao-hpu" title="Infrastructure (Hosting, Build-Tools, etc)">🚇</a> <a href="https://github.com/fim-ai/fim-one/issues?q=author%3Atao-hpu" title="Bug reports">🐛</a> <a href="https://github.com/fim-ai/fim-one/commits?author=tao-hpu" title="Tests">⚠️</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/tao-hpu"><img src="https://avatars.githubusercontent.com/u/1250043?v=4?s=80" width="80px;" alt="Tao An"/><br /><sub><b>Tao An</b></sub></a><br /><a href="https://github.com/fim-ai/fim-one/commits?author=tao-hpu" title="Code">💻</a> <a href="#maintenance-tao-hpu" title="Maintenance">🚧</a> <a href="#design-tao-hpu" title="Design">🎨</a> <a href="https://github.com/fim-ai/fim-one/commits?author=tao-hpu" title="Documentation">📖</a> <a href="#projectManagement-tao-hpu" title="Project Management">📆</a> <a href="#ideas-tao-hpu" title="Ideas, Planning, & Feedback">🤔</a> <a href="#infra-tao-hpu" title="Infrastructure (Hosting, Build-Tools, etc)">🚇</a> <a href="https://github.com/fim-ai/fim-one/issues?q=author%3Atao-hpu" title="Bug reports">🐛</a> <a href="https://github.com/fim-ai/fim-one/commits?author=tao-hpu" title="Tests">⚠️</a> <a href="#security-tao-hpu" title="Security">🛡️</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/tgonzalezc5"><img src="https://avatars.githubusercontent.com/u/102870299?v=4?s=80" width="80px;" alt="Teo Gonzalez Collazo"/><br /><sub><b>Teo Gonzalez Collazo</b></sub></a><br /><a href="https://github.com/fim-ai/fim-one/commits?author=tgonzalezc5" title="Code">💻</a> <a href="https://github.com/fim-ai/fim-one/commits?author=tgonzalezc5" title="Tests">⚠️</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/Houjiawei330"><img src="https://avatars.githubusercontent.com/u/49180524?v=4?s=80" width="80px;" alt="Houx."/><br /><sub><b>Houx.</b></sub></a><br /><a href="https://github.com/fim-ai/fim-one/commits?author=Houjiawei330" title="Code">💻</a> <a href="https://github.com/fim-ai/fim-one/issues?q=author%3AHoujiawei330" title="Bug reports">🐛</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/wcboy"><img src="https://avatars.githubusercontent.com/u/85050716?v=4?s=80" width="80px;" alt="Chenying Wang"/><br /><sub><b>Chenying Wang</b></sub></a><br /><a href="https://github.com/fim-ai/fim-one/commits?author=wcboy" title="Code">💻</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/Joshua-Medvinsky"><img src="https://avatars.githubusercontent.com/u/76570188?v=4?s=80" width="80px;" alt="Joshua Medvinsky"/><br /><sub><b>Joshua Medvinsky</b></sub></a><br /><a href="#security-Joshua-Medvinsky" title="Security">🛡️</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/Aryan-theccool"><img src="https://avatars.githubusercontent.com/u/146411259?v=4?s=80" width="80px;" alt="Aryan singh Bhadoria"/><br /><sub><b>Aryan singh Bhadoria</b></sub></a><br /><a href="https://github.com/fim-ai/fim-one/issues?q=author%3AAryan-theccool" title="Bug reports">🐛</a> <a href="https://github.com/fim-ai/fim-one/commits?author=Aryan-theccool" title="Documentation">📖</a> <a href="https://github.com/fim-ai/fim-one/commits?author=Aryan-theccool" title="Tests">⚠️</a> <a href="https://github.com/fim-ai/fim-one/commits?author=Aryan-theccool" title="Code">💻</a></td>
-      <td align="center" valign="top" width="12.5%"><a href="https://portfolio-alexgonzalez33.vercel.app/"><img src="https://avatars.githubusercontent.com/u/82875882?v=4?s=80" width="80px;" alt="alexcastgonz"/><br /><sub><b>alexcastgonz</b></sub></a><br /><a href="https://github.com/fim-ai/fim-one/issues?q=author%3Apcbeingused333" title="Bug reports">🐛</a> <a href="https://github.com/fim-ai/fim-one/commits?author=pcbeingused333" title="Documentation">📖</a> <a href="https://github.com/fim-ai/fim-one/commits?author=pcbeingused333" title="Tests">⚠️</a> <a href="https://github.com/fim-ai/fim-one/commits?author=pcbeingused333" title="Code">💻</a></td>
-      <td align="center" valign="top" width="12.5%"><a href="https://github.com/ryangoho"><img src="https://avatars.githubusercontent.com/u/320067612?v=4?s=80" width="80px;" alt="Ryan Goh"/><br /><sub><b>Ryan Goh</b></sub></a><br /><a href="https://github.com/fim-ai/fim-one/issues?q=author%3Aryangoho" title="Bug reports">🐛</a> <a href="https://github.com/fim-ai/fim-one/commits?author=ryangoho" title="Documentation">📖</a> <a href="https://github.com/fim-ai/fim-one/commits?author=ryangoho" title="Tests">⚠️</a> <a href="https://github.com/fim-ai/fim-one/commits?author=ryangoho" title="Code">💻</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://portfolio-alexgonzalez33.vercel.app/"><img src="https://avatars.githubusercontent.com/u/82875882?v=4?s=80" width="80px;" alt="alexcastgonz"/><br /><sub><b>alexcastgonz</b></sub></a><br /><a href="https://github.com/fim-ai/fim-one/issues?q=author%3Apcbeingused333" title="Bug reports">🐛</a> <a href="https://github.com/fim-ai/fim-one/commits?author=pcbeingused333" title="Documentation">📖</a> <a href="https://github.com/fim-ai/fim-one/commits?author=pcbeingused333" title="Tests">⚠️</a> <a href="#projectManagement-tao-hpu" title="Project Management">📆</a> <a href="#ideas-tao-hpu" title="Ideas, Planning, & Feedback">🤔</a> <a href="#infra-tao-hpu" title="Infrastructure (Hosting, Build-Tools, etc)">🚇</a> <a href="https://github.com/fim-ai/fim-one/issues?q=author%3Atao-hpu" title="Bug reports">🐛</a> <a href="https://github.com/fim-ai/fim-one/commits?author=tao-hpu" title="Tests">⚠️</a> <a href="#security-tao-hpu" title="Security">🛡️</a></td>
+    </tr>
+    <tr>
+      <td align="center" valign="top" width="12.5%"><a href="https://portfolio-alexgonzalez33.vercel.app/"><img src="https://avatars.githubusercontent.com/u/82875882?v=4?s=80" width="80px;" alt="Alex Castillo González"/><br /><sub><b>Alex Castillo González</b></sub></a><br /><a href="https://github.com/fim-ai/fim-one/issues?q=author%3Apcbeingused33" title="Bug reports">🐛</a> <a href="https://github.com/fim-ai/fim-one/commits?author=pcbeingused33" title="Documentation">📖</a> <a href="https://github.com/fim-ai/fim-one/commits?author=pcbeingused33" title="Tests">⚠️</a> <a href="https://github.com/fim-ai/fim-one/commits?author=pcbeingused33" title="Code">💻</a></td>
     </tr>
   </tbody>
 </table>
@@ -293,20 +293,20 @@ FIM One est développé par [FIM](https://fim.ai). FIM est une marque partagée 
 
 ## Licence
 
-Licence FIM One Source Available. Il ne s'agit **pas** d'une licence open source approuvée par l'OSI.
+FIM One Source Available License. Il ne s’agit **pas** d’une licence open source approuvée par l’OSI.
 
-**Autorisé** : utilisation interne, modification, distribution avec licence intacte, intégration dans des applications non concurrentes.
+**Autorisé** : utilisation interne, modification, distribution avec la licence intacte, intégration dans des applications non concurrentes.
 
-**Restreint** : SaaS multi-locataire, plateformes d'agents concurrentes, revente de marque blanche, suppression de la marque.
+**Restreint** : SaaS multi-tenant, plateformes d’agents concurrentes, personnalisation en marque blanche, suppression de la marque.
 
-Pour les demandes de licence commerciale, veuillez ouvrir un problème sur [GitHub](https://github.com/fim-ai/fim-one).
+Pour toute demande de licence commerciale, veuillez ouvrir une issue sur [GitHub](https://github.com/fim-ai/fim-one).
 
-Voir [LICENSE](LICENSE) pour les conditions complètes.
+Consultez [LICENSE](LICENSE) pour connaître l’intégralité des conditions.
 
 ---
 
 <div align="center">
 
-🌐 [Site web](https://one.fim.ai/) · 📖 [Documentation](https://docs.fim.ai) · 📋 [Journal des modifications](https://docs.fim.ai/changelog) · 🐛 [Signaler un bug](https://github.com/fim-ai/fim-one/issues) · 💬 [Discord](https://discord.gg/z64czxdC7z) · 🐦 [Twitter](https://x.com/FIM_One) · 🏆 [Product Hunt](https://www.producthunt.com/products/fim-one)
+🌐 [Site web](https://one.fim.ai/) · 📖 [Documentation](https://docs.one.fim.ai) · 📋 [Journal des modifications](https://docs.one.fim.ai/changelog) · 🐛 [Signaler un bug](https://github.com/fim-ai/fim-one/issues) · 💬 [Discord](https://discord.gg/z64czxdC7z) · 🐦 [X](https://x.com/FIM_Labs) · 🏆 [Product Hunt](https://www.producthunt.com/products/fim-one)
 
 </div>

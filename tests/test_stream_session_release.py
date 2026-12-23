@@ -23,8 +23,8 @@ from fim_one.db.models import SystemSetting, User
 from fim_one.db.models.workflow import Workflow
 from fim_one.web.api import workflows as wf_api
 from fim_one.web.schemas.common import ApiResponse
-from fim_one.web.services.feature_flags import SETTING_FEATURE_WORKFLOWS
 from fim_one.web.services import chat_turns
+from fim_one.web.services.feature_flags import SETTING_FEATURE_WORKFLOWS
 
 from .held_request import HeldRequest
 from .test_chat_turns import alice, start, until, usage  # noqa: F401

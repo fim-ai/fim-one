@@ -347,6 +347,24 @@ class TestMCPClient:
         httpx2_mod = types.ModuleType("httpx2")
         httpx2_mod.AsyncClient = _AsyncClient
         httpx2_mod.Timeout = _Timeout
+        # The client for a user-supplied URL comes from the SSRF-safe factory.
+        safe_mod = types.ModuleType("fim_one.core.mcp.safe_http")
+
+        def _safe_client(
+            headers: dict[str, str] | None = None,
+            timeout: object = None,
+            *,
+            on_response: object = None,
+        ) -> _AsyncClient:
+            captured["safe_client"] = True
+            return _AsyncClient(
+                headers=headers,
+                timeout=timeout,
+                trust_env=False,
+                event_hooks={"response": [on_response]},
+            )
+
+        safe_mod.safe_mcp_http_client = _safe_client
 
         client = MCPClient()
         with (
@@ -357,6 +375,7 @@ class TestMCPClient:
                     "mcp.client": client_mod,
                     "mcp.client.streamable_http": stream_mod,
                     "httpx2": httpx2_mod,
+                    "fim_one.core.mcp.safe_http": safe_mod,
                 },
             ),
             patch("fim_one.core.mcp.client._validate_url"),
@@ -369,9 +388,42 @@ class TestMCPClient:
 
         assert captured["url"] == "https://mcp.example.com/mcp"
         assert captured["headers"] == {"Authorization": "Bearer t"}
+        assert captured["safe_client"] is True
         assert captured["streams"] == ("read-stream", "write-stream")
         assert "get_session_id" not in captured["kwargs"]
         assert len(tools) == 1
         assert tools[0].name == "remote__echo"
         assert tools[0].parameters_schema["properties"]["q"]["type"] == "string"
         await client.disconnect_all()
+
+    async def test_sse_passes_the_pinned_client_factory(self) -> None:
+        from fim_one.core.mcp.safe_http import safe_mcp_http_client
+
+        captured: dict[str, Any] = {}
+
+        @asynccontextmanager
+        async def _sse(url: str, **kwargs: object):
+            captured["url"] = url
+            captured["factory"] = kwargs.get("httpx_client_factory")
+            raise RuntimeError("stop after recording the factory")
+            yield "read", "write"  # pragma: no cover
+
+        mcp_mod = types.ModuleType("mcp")
+        mcp_mod.ClientSession = object
+        client_mod = types.ModuleType("mcp.client")
+        sse_mod = types.ModuleType("mcp.client.sse")
+        sse_mod.sse_client = _sse
+
+        client = MCPClient()
+        with (
+            patch.dict(
+                sys.modules,
+                {"mcp": mcp_mod, "mcp.client": client_mod, "mcp.client.sse": sse_mod},
+            ),
+            patch("fim_one.core.mcp.client._validate_url"),
+            pytest.raises(RuntimeError, match="stop after recording"),
+        ):
+            await client.connect_sse("remote", "https://mcp.example.com/sse")
+
+        assert captured["url"] == "https://mcp.example.com/sse"
+        assert captured["factory"].func is safe_mcp_http_client

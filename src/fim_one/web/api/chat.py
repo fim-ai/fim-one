@@ -49,18 +49,18 @@ in the ``X-Turn-Id`` response header) follows it again.
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 import base64
 import contextvars
+import dataclasses
 import json
 import logging
 import os
+import re
 import time
 import uuid
 import weakref
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine, Sequence
 from contextlib import suppress
-from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -78,8 +78,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fim_one.core.agent import ReActAgent
 from fim_one.core.agent.context.host_page import METADATA_KEY as HOST_PAGE_METADATA_KEY
 from fim_one.core.agent.context.host_page import HostPageContext
+from fim_one.core.agent.guardrail import (
+    InputGuardrailResult,
+    InputGuardrailTripwireTriggered,
+    OutputGuardrailResult,
+    OutputGuardrailTripwireTriggered,
+)
 from fim_one.core.agent.react import FINISH_SIGNAL_ENABLED
 from fim_one.core.agent.tuning import read_kb_top_k, read_tuning
+from fim_one.core.agent.workspace import AgentWorkspace
+from fim_one.core.assembly.errors import AGENT_UNAVAILABLE, AssemblyRefusal
 from fim_one.core.assembly.principal import (
     AuthMethod,
     CallContext,
@@ -98,25 +106,17 @@ from fim_one.core.assembly.toolset import (
     kb_binding,
     mcp_tools,
 )
-from fim_one.core.assembly.errors import AGENT_UNAVAILABLE, AssemblyRefusal
 from fim_one.core.assembly.visibility import ResourceKind, authorize_use, list_usable
-from fim_one.core.agent.workspace import AgentWorkspace
 from fim_one.core.conversation_events import (
     INJECT_RECALLED,
     MESSAGE_USER,
     TURN_STARTED,
     TurnEventRecorder,
     enter_turn,
-    tool_source,
     inject_is_waiting,
     message_payload,
     record_event,
-)
-from fim_one.core.agent.guardrail import (
-    InputGuardrailResult,
-    InputGuardrailTripwireTriggered,
-    OutputGuardrailResult,
-    OutputGuardrailTripwireTriggered,
+    tool_source,
 )
 from fim_one.core.memory.context_guard import ContextGuard
 from fim_one.core.model import BaseLLM
@@ -143,11 +143,10 @@ from fim_one.core.utils import (
     strip_tool_protocol,
 )
 from fim_one.db import get_session, release_session
+from fim_one.db.models import User
 from fim_one.web.auth import get_current_user
 from fim_one.web.exceptions import AppError
-from fim_one.web.services import agent_runtime
-from fim_one.web.services import chat_turns
-from fim_one.db.models import User
+from fim_one.web.services import agent_runtime, chat_turns
 
 from ..deps import (
     get_dag_max_replan_rounds,
@@ -158,7 +157,6 @@ from ..deps import (
     get_effective_context_budget,
     get_effective_fast_context_budget,
     get_llm_by_config_id,
-    refuse_limited_models,
     get_llm_from_config,
     get_max_concurrency,
     get_model_registry_with_group,
@@ -166,6 +164,7 @@ from ..deps import (
     get_react_max_turn_seconds,
     get_react_max_turn_tokens,
     get_tools,
+    refuse_limited_models,
     resolve_chat_context_budgets,
 )
 
@@ -487,9 +486,9 @@ def _start_confirmation_pump(
     agent_id: str | None,
     conversation_id: str | None,
     user_id: str | None,
-    progress_queue: "asyncio.Queue[str]",
+    progress_queue: asyncio.Queue[str],
     sse_events: list[dict[str, Any]],
-) -> "asyncio.Task[None] | None":
+) -> asyncio.Task[None] | None:
     """Start the pump that puts this turn's confirmation and question cards on its stream.
 
     One entry for the ReAct and the DAG handler, so both listen on the
@@ -522,7 +521,7 @@ def _start_confirmation_pump(
 async def _pump_inline_confirmations(
     scope: str,
     user_id: str,
-    progress_queue: "asyncio.Queue[str]",
+    progress_queue: asyncio.Queue[str],
     sse_events: list[dict[str, Any]],
 ) -> None:
     """Forward confirmation / question events from the in-process queue.
@@ -618,20 +617,18 @@ def _chunk_answer(text: str, target_size: int = 30) -> list[str]:
     """Split answer text into word-boundary chunks for streaming effect.
 
     Produces chunks of approximately *target_size* characters, breaking
-    at word boundaries to avoid splitting words or markdown tokens.
+    at word boundaries to avoid splitting words or markdown tokens. The
+    client joins the chunks as they are, so together they are exactly *text*:
+    each word keeps the white space after it.
     """
-    if not text:
-        return []
-    words = text.split(" ")
     chunks: list[str] = []
     current = ""
-    for word in words:
-        candidate = current + " " + word if current else word
-        if current and len(candidate) > target_size:
+    for word in re.findall(r"\s*\S+\s*|\s+", text):
+        if current and len(current) + len(word.rstrip()) > target_size:
             chunks.append(current)
             current = word
         else:
-            current = candidate
+            current += word
     if current:
         chunks.append(current)
     return chunks
@@ -1172,9 +1169,8 @@ async def _resolve_user(
     # -- API key authentication (fim_-prefixed tokens) ----------------------
     if token.startswith("fim_"):
         from fim_one.db import create_session
-        from fim_one.web.auth import _authenticate_api_key
-
         from fim_one.web.api_key_scopes import enforce_scope
+        from fim_one.web.auth import _authenticate_api_key
 
         async with create_session() as session:
             user, scopes = await _authenticate_api_key(token, session)
@@ -1294,16 +1290,11 @@ async def _resolve_user(
             if not user.is_active:
                 return None, None, None, None
 
-            # Fix #11b: reject tokens issued before a force-logout event
-            if user.tokens_invalidated_at is not None:
-                iat = payload.get("iat")
-                if iat is None:
-                    return None, None, None, None
-                token_issued = (
-                    datetime.fromtimestamp(iat, tz=UTC) if isinstance(iat, (int, float)) else iat
-                )
-                if token_issued <= user.tokens_invalidated_at.replace(tzinfo=UTC):
-                    return None, None, None, None
+            # Reject a session signed out by password change, revoke, or force-logout.
+            from fim_one.web.auth import session_token_revoked
+
+            if session_token_revoked(user, payload):
+                return None, None, None, None
 
             system_instructions = user.system_instructions
             preferred_language = user.preferred_language
@@ -2298,8 +2289,8 @@ async def _resolve_vision_llm(
     it will still be picked up via the primary-LLM path, but this
     resolver does not actively rank it above fast/general.
     """
-    from fim_one.web.deps import _build_llm_from_group_model
     from fim_one.db.models.model_provider import ModelGroup
+    from fim_one.web.deps import _build_llm_from_group_model
 
     # Step 1 — Primary LLM if it advertises vision support.
     if await _resolve_model_supports_vision(agent_cfg, db):
@@ -2771,9 +2762,13 @@ async def _resolve_tools(
     if user_id:
         from fim_one.db import create_session as _feat_cs
         from fim_one.web.services.feature_flags import (
-            is_feature_enabled as _is_feat,
             SETTING_FEATURE_SKILLS as _SK,
+        )
+        from fim_one.web.services.feature_flags import (
             SETTING_FEATURE_WORKFLOWS as _WF,
+        )
+        from fim_one.web.services.feature_flags import (
+            is_feature_enabled as _is_feat,
         )
 
         async with _feat_cs() as _feat_db:
@@ -3487,7 +3482,13 @@ async def issue_sse_ticket(
     from fim_one.web.derived_credentials import create_stream_ticket, minting_credential
 
     _, api_key_id = minting_credential()
-    return {"ticket": create_stream_ticket(str(current_user.id), api_key_id=api_key_id)}
+    return {
+        "ticket": create_stream_ticket(
+            str(current_user.id),
+            api_key_id=api_key_id,
+            session_generation=int(current_user.session_generation or 0),
+        )
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -7025,6 +7026,7 @@ async def _auto_turn(
     # the correct label instead of "auto".
     if body.conversation_id and mode != "auto":
         from sqlalchemy import update as _sa_update_mode
+
         from fim_one.db.models import Conversation as _ConvModelAuto
 
         async with _create_session() as _mode_db:

@@ -1,12 +1,12 @@
 ---
 title: "빠른 시작"
 icon: "bolt"
-description: "몇 분 안에 FIM One을 실행하거나 클라우드 버전을 즉시 시도하세요."
+description: "몇 분 만에 FIM One을 실행하거나 클라우드 버전을 즉시 사용해 보세요."
 ---
 
 <Tip>
-  **☁️ Option 0: Cloud (Zero Setup)**
-  자체 호스팅을 원하지 않으신가요? [**cloud.fim.ai**](https://cloud.fim.ai/)에서 FIM One을 즉시 시도하세요 — Docker 없음, API 키 없음, 구성 없음. 로그인하면 바로 시작할 수 있습니다. _얼리 액세스._
+  **☁️ 옵션 0: 클라우드(설정 불필요)**
+  직접 호스팅하고 싶지 않으신가요? [**cloud.one.fim.ai**](https://cloud.one.fim.ai/)에서 FIM One을 즉시 사용해 보세요 — Docker, API 키, 구성 설정이 필요하지 않습니다. 로그인하면 바로 사용할 수 있습니다. _얼리 액세스._
 </Tip>
 
 ## 옵션 A: Docker(권장)
@@ -41,7 +41,7 @@ docker compose logs -f        # view logs
 
 ## 옵션 B: 로컬 개발
 
-사전 요구 사항: Python 3.11+, [uv](https://docs.astral.sh/uv/), Node.js 18+, pnpm.
+필수 조건: Python 3.11.5 이상, [uv](https://docs.astral.sh/uv/), Node.js 18 이상, pnpm.
 
 ```bash
 git clone https://github.com/fim-ai/fim-one.git
@@ -58,13 +58,13 @@ cd frontend && pnpm install && cd ..
 ./start.sh dev
 ```
 
-| 명령어          | 시작되는 항목                                             | URL                                      |
-| ---------------- | ------------------------------------------------------- | ---------------------------------------- |
+| 명령어              | 시작되는 항목                                           | URL                                      |
+| ------------------- | ------------------------------------------------------- | ---------------------------------------- |
 | `./start.sh`         | Next.js + FastAPI                                       | http://localhost:3000 (UI) + :8000 (API) |
-| `./start.sh dev`     | 핫 리로드가 적용된 동일한 환경 (Python `--reload` + Next.js HMR) | 동일                                     |
-| `./start.sh dev:api` | API만, 개발 모드 (`--reload`)                         | http://localhost:8000/api                |
-| `./start.sh dev:ui`  | Next.js만, 개발 모드 (HMR)                           | http://localhost:3000                    |
-| `./start.sh api`     | FastAPI만 (헤드리스, 통합 또는 테스트용)     | http://localhost:8000/api                |
+| `./start.sh dev`     | 동일한 항목, 핫 리로드 사용 (Python `--reload` + Next.js HMR) | 동일                                     |
+| `./start.sh dev:api` | API만, 개발 모드 (`--reload`)                           | http://localhost:8000/api                |
+| `./start.sh dev:ui`  | Next.js만, 개발 모드 (HMR)                             | http://localhost:3000                    |
+| `./start.sh api`     | FastAPI만 (헤드리스, 통합 또는 테스트용)               | http://localhost:8000/api                |
 
 ## 구성
 

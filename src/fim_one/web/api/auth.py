@@ -2,24 +2,75 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-from typing import Any
-
 import hmac
 import logging
 import os
 import secrets
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, Depends, File, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.engine import CursorResult
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
+from fim_one.core.audit import actions
+from fim_one.core.audit import context as audit_context
+from fim_one.core.audit import writer as audit
+from fim_one.core.audit.events import RequestMeta
+from fim_one.core.audit.redact import diff_changes
+from fim_one.core.audit.refusals import admit_refusal
 from fim_one.core.utils import spawn_background
+from fim_one.db import get_session, release_session
+from fim_one.db.models import LoginHistory, User
+from fim_one.db.models.agent import Agent
+from fim_one.db.models.api_key import ApiKey
+from fim_one.db.models.connector import Connector
+from fim_one.db.models.conversation import Conversation
+from fim_one.db.models.email_verification import EmailVerification
+from fim_one.db.models.eval import EvalCase, EvalDataset, EvalRun
+from fim_one.db.models.identity import (
+    CONFIGURED_PROVIDER_TYPES,
+    ExternalIdentity,
+    IdentityProvider,
+    builtin_provider_id,
+)
+from fim_one.db.models.invite_code import InviteCode
+from fim_one.db.models.knowledge_base import KnowledgeBase
+from fim_one.db.models.model_config import ModelConfig
+from fim_one.db.models.organization import OrgMembership
+from fim_one.db.models.skill import Skill
+from fim_one.db.models.workflow import Workflow
 from fim_one.web.admin_notify import notify_admins
 from fim_one.web.alerts import LOGIN_LOCKED, emit_alert
+from fim_one.web.api.admin import (
+    SETTING_ANNOUNCEMENT_ENABLED,
+    SETTING_ANNOUNCEMENT_TEXT,
+    SETTING_REGISTRATION_ENABLED,
+)
+from fim_one.web.api.admin_utils import get_setting
+from fim_one.web.audit_events import record_account
+from fim_one.web.auth import (
+    ACCESS_TOKEN_EXPIRE_MINUTES,
+    decode_token,
+    dummy_password_hash,
+    get_current_user,
+    hash_password,
+    hash_password_async,
+    hash_refresh_token,
+    held_by_provider,
+    issue_session_tokens,
+    refresh_lifetime,
+    session_token_revoked,
+    start_session,
+    verify_password,
+    verify_password_async,
+)
 from fim_one.web.avatars import (
     AVATAR_ALLOWED_EXTENSIONS,
     avatars_dir,
@@ -28,74 +79,9 @@ from fim_one.web.avatars import (
     uploaded_avatar_name,
     uploaded_avatar_path,
 )
-from fim_one.web.audit_events import record_account
 from fim_one.web.email import _smtp_configured, send_verification_email
 from fim_one.web.exceptions import AppError
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
-
-from fim_one.db import get_session, release_session
-from fim_one.web.api.admin import (
-    SETTING_ANNOUNCEMENT_ENABLED,
-    SETTING_ANNOUNCEMENT_TEXT,
-    SETTING_REGISTRATION_ENABLED,
-)
-from fim_one.web.api.admin_utils import get_setting
-from fim_one.web.services.address_claim import notice_for_display, turned_back_on
-from fim_one.web.services.default_plan import get_default_plan_id
-from fim_one.web.services.identity import end_local_sessions, provider_holding
-from fim_one.web.services.verification_codes import (
-    check_emailed_code,
-    window_seconds_left,
-    claim_from_window,
-    claim_password_attempt,
-    claim_second_factor_attempt,
-    clear_password_failures,
-    record_password_failure,
-    release_second_factor_attempt,
-    release_to_window,
-    take_after_cooldown,
-    take_from_window,
-)
-from fim_one.db.models.email_verification import EmailVerification
-from fim_one.db.models.invite_code import InviteCode
-from fim_one.web.auth import (
-    ACCESS_TOKEN_EXPIRE_MINUTES,
-    held_by_provider,
-    start_session,
-    decode_token,
-    dummy_password_hash,
-    get_current_user,
-    hash_password,
-    hash_password_async,
-    hash_refresh_token,
-    verify_password,
-    verify_password_async,
-)
-from fim_one.db.models import LoginHistory, User
-from fim_one.core.audit import actions
-from fim_one.core.audit import context as audit_context
-from fim_one.core.audit import writer as audit
-from fim_one.core.audit.redact import diff_changes
-from fim_one.core.audit.refusals import admit_refusal
-from fim_one.core.audit.events import RequestMeta
-from fim_one.db.models.agent import Agent
-from fim_one.db.models.api_key import ApiKey
-from fim_one.db.models.connector import Connector
-from fim_one.db.models.conversation import Conversation
-from fim_one.db.models.eval import EvalCase, EvalDataset, EvalRun
-from fim_one.db.models.knowledge_base import KnowledgeBase
-from fim_one.db.models.model_config import ModelConfig
-from fim_one.db.models.identity import (
-    CONFIGURED_PROVIDER_TYPES,
-    ExternalIdentity,
-    IdentityProvider,
-    builtin_provider_id,
-)
-from fim_one.db.models.organization import OrgMembership
-from fim_one.db.models.skill import Skill
-from fim_one.db.models.workflow import Workflow
-from fim_one.web.services.user_deletion import is_reserved_username, purge_user_data
+from fim_one.web.platform import ensure_market_org
 from fim_one.web.schemas.auth import (
     ChangePasswordRequest,
     ForgotPasswordRequest,
@@ -105,6 +91,7 @@ from fim_one.web.schemas.auth import (
     RefreshRequest,
     RegisterRequest,
     ResetPasswordRequest,
+    SecurityNoticeRestoreRequest,
     SendForgotCodeRequest,
     SendLoginCodeRequest,
     SendResetCodeRequest,
@@ -113,13 +100,34 @@ from fim_one.web.schemas.auth import (
     SetupRequest,
     TokenResponse,
     UpdateProfileRequest,
-    SecurityNoticeRestoreRequest,
     UserInfo,
-    normalize_email,
     VerifyForgotCodeRequest,
+    normalize_email,
 )
 from fim_one.web.schemas.common import ApiResponse
-from fim_one.web.platform import ensure_market_org
+from fim_one.web.services.address_claim import notice_for_display, turned_back_on
+from fim_one.web.services.bootstrap import (
+    locked_user_count,
+    setup_token_configured,
+    setup_token_matches,
+    user_count,
+)
+from fim_one.web.services.default_plan import get_default_plan_id
+from fim_one.web.services.identity import end_local_sessions, provider_holding
+from fim_one.web.services.user_deletion import is_reserved_username, purge_user_data
+from fim_one.web.services.verification_codes import (
+    check_emailed_code,
+    claim_from_window,
+    claim_password_attempt,
+    claim_second_factor_attempt,
+    clear_password_failures,
+    record_password_failure,
+    release_second_factor_attempt,
+    release_to_window,
+    take_after_cooldown,
+    take_from_window,
+    window_seconds_left,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -464,8 +472,8 @@ async def _first_proof_of_address(
     from fim_one.db.models import ApiKey
     from fim_one.db.models.organization import Organization
     from fim_one.web.api.org_structure import _lock_org
-    from fim_one.web.services.identity import drop_org_membership, remove_legacy_bindings
     from fim_one.web.services.address_claim import switch_off_earlier_setup
+    from fim_one.web.services.identity import drop_org_membership, remove_legacy_bindings
 
     now = datetime.now(UTC)
     linked = (
@@ -495,9 +503,11 @@ async def _first_proof_of_address(
         user.password_hash = None
     user.refresh_token = None
     user.refresh_token_expires_at = None
+    user.session_generation = int(user.session_generation or 0) + 1
     # Tokens carry their issue time in whole seconds and one issued in the
     # second of the cut-off counts as older.  A request that goes on to
-    # issue a session therefore cuts off one second earlier.
+    # issue a session therefore cuts off one second earlier.  ``gen`` is the
+    # precise cut; this timestamp remains for tokens that have no generation.
     user.tokens_invalidated_at = (
         now.replace(microsecond=0) - timedelta(seconds=1) if issues_session else now
     )
@@ -693,22 +703,26 @@ async def register(
     request: Request,
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> TokenResponse:
-    # Check if registration is enabled (first user is always allowed as bootstrap)
-    user_count_check = await db.execute(select(func.count(User.id)))
-    is_first_user_check = user_count_check.scalar_one() == 0
-    reg_mode = ""
-    if not is_first_user_check:
-        # Try new registration_mode first, fall back to legacy registration_enabled
-        reg_mode = await get_setting(db, "registration_mode", "")
-        if not reg_mode:
-            reg_enabled = await get_setting(db, SETTING_REGISTRATION_ENABLED, default="true")
-            reg_mode = "open" if reg_enabled.lower() != "false" else "disabled"
+    # The first administrator is created only by /setup. The lock is the
+    # same one /setup takes, so a registration cannot slip in as that account.
+    # Once any account exists, the unlocked count is enough and registration
+    # does not hold the instance lock through the rest of the request.
+    if await user_count(db) == 0 and await locked_user_count(db) == 0:
+        raise AppError(
+            "system_not_initialized",
+            status_code=403,
+            detail="Create the first administrator from the setup page.",
+        )
+    # Try new registration_mode first, fall back to legacy registration_enabled
+    reg_mode = await get_setting(db, "registration_mode", "")
+    if not reg_mode:
+        reg_enabled = await get_setting(db, SETTING_REGISTRATION_ENABLED, default="true")
+        reg_mode = "open" if reg_enabled.lower() != "false" else "disabled"
 
-        if reg_mode == "disabled":
-            raise AppError("registration_disabled", status_code=403)
-        elif reg_mode == "invite":
-            if not body.invite_code:
-                raise AppError("invite_code_required")
+    if reg_mode == "disabled":
+        raise AppError("registration_disabled", status_code=403)
+    if reg_mode == "invite" and not body.invite_code:
+        raise AppError("invite_code_required")
 
     # Check email uniqueness
     email_result = await db.execute(_by_email(body.email).limit(1))
@@ -720,7 +734,7 @@ async def register(
 
     # Validate email verification code if email verification is enabled AND SMTP is available
     email_verif_enabled = await get_setting(db, "email_verification_enabled", default="false")
-    if email_verif_enabled.lower() == "true" and _smtp_configured() and not is_first_user_check:
+    if email_verif_enabled.lower() == "true" and _smtp_configured():
         if not body.verification_code:
             raise AppError("email_verification_required")
         await _admit_code_check(db, request)
@@ -745,7 +759,7 @@ async def register(
 
     # The invite is consumed last, after the address has passed its own
     # check, so that a wrong verification code does not use up an invite.
-    if not is_first_user_check and reg_mode == "invite":
+    if reg_mode == "invite":
         # Atomic increment: the UPDATE only succeeds when the code exists,
         # is active, has not expired, and still has remaining uses.
         # This prevents the non-atomic read-modify-write race condition where
@@ -781,7 +795,6 @@ async def register(
                 raise AppError("invite_code_exhausted")
         await db.flush()
 
-    # First registered user automatically becomes admin.
     # Auto-bind to the default plan (Free, by convention) so the quota
     # resolver always finds a finite tier; the helper returns ``None``
     # on a missing seed row, in which case the backfill migration (or
@@ -795,40 +808,34 @@ async def register(
         # signing in, but an unproven address is never a match target for a
         # provider sign-in (see the auto-bind gate in ``web/api/oauth.py``),
         # so a provider sign-in for the address never lands in this account.
-        # The first account is the installer's own, as in ``/setup``.
-        email_verified=address_proven or is_first_user_check,
-        is_admin=is_first_user_check,
+        email_verified=address_proven,
+        is_admin=False,
         privacy_accepted_at=datetime.now(UTC) if body.privacy_accepted else None,
         plan_id=default_plan_id,
     )
     db.add(user)
     await db.flush()
 
-    # Create Market org on first user registration (admin becomes owner)
-    if is_first_user_check:
-        await ensure_market_org(db, owner_id=user.id)
-
     access, refresh = start_session(user, method="register")
     await record_account(
         db,
         user,
         actions.AUTH_REGISTER,
-        detail="first account, made administrator" if is_first_user_check else None,
+        detail=None,
     )
     await db.commit()
 
-    # Notify admins of new registration (fire-and-forget, skip for first user)
-    if not is_first_user_check:
-        spawn_background(
-            notify_admins(
-                "new_user_registration",
-                "New User Registered",
-                [
-                    f"Email: {body.email}",
-                ],
-                event_time=datetime.now(UTC),
-            )
+    # Notify admins of new registration (fire-and-forget).
+    spawn_background(
+        notify_admins(
+            "new_user_registration",
+            "New User Registered",
+            [
+                f"Email: {body.email}",
+            ],
+            event_time=datetime.now(UTC),
         )
+    )
 
     # Reload with oauth_bindings for response serialization
     result = await db.execute(
@@ -942,7 +949,11 @@ async def login(
 
     # 2FA check: if TOTP is enabled, return a temp token instead of full auth
     if user.totp_enabled:
-        temp_token = _create_2fa_temp_token(user.id, method="password")
+        temp_token = _create_2fa_temp_token(
+            user.id,
+            method="password",
+            session_generation=int(user.session_generation or 0),
+        )
         await _record_login(db, request, user, method="password", success=False, failure_reason=audit.PENDING_SECOND_FACTOR)
         return JSONResponse(content={"requires_2fa": True, "temp_token": temp_token})
 
@@ -1065,7 +1076,11 @@ async def login_with_code(
     # the second factor.
     if user.totp_enabled:
         await db.commit()
-        temp_token = _create_2fa_temp_token(user.id, method="email_code")
+        temp_token = _create_2fa_temp_token(
+            user.id,
+            method="email_code",
+            session_generation=int(user.session_generation or 0),
+        )
         await _record_login(db, request, user, method="email_code", success=False, failure_reason=audit.PENDING_SECOND_FACTOR)
         return JSONResponse(content={"requires_2fa": True, "temp_token": temp_token})
 
@@ -1107,8 +1122,12 @@ async def refresh_token(
     if not user.is_active:
         raise AppError("account_disabled", status_code=403)
 
-    if user.refresh_token != hash_refresh_token(body.refresh_token):
+    presented = hash_refresh_token(body.refresh_token)
+    if user.refresh_token != presented:
         raise AppError("refresh_token_mismatch", status_code=401)
+
+    if session_token_revoked(user, payload):
+        raise AppError("session_invalidated", status_code=401)
 
     if (
         user.refresh_token_expires_at is not None
@@ -1124,8 +1143,26 @@ async def refresh_token(
     if held_by_provider(renewed) or await provider_holding(db, user) is not None:
         raise AppError("sso_session_ended", status_code=401)
 
-    # Token rotation: issue new pair
-    access, refresh = start_session(user, method=renewed)
+    # Token rotation: issue new pair. The stored hash is replaced only when
+    # it is still the one just checked, so a revocation that committed in
+    # between is not overwritten by this rotation.
+    generation = int(user.session_generation or 0)
+    access, refresh = issue_session_tokens(user, method=renewed)
+    rotated = await db.execute(
+        update(User)
+        .where(
+            User.id == user.id,
+            User.refresh_token == presented,
+            User.session_generation == generation,
+        )
+        .values(
+            refresh_token=hash_refresh_token(refresh),
+            refresh_token_expires_at=datetime.now(UTC) + refresh_lifetime(renewed),
+        )
+    )
+    if not isinstance(rotated, CursorResult) or rotated.rowcount != 1:
+        await db.rollback()
+        raise AppError("refresh_token_mismatch", status_code=401)
     await db.commit()
 
     # Reload with oauth_bindings (commit expires loaded attributes)
@@ -2128,11 +2165,23 @@ async def setup(
     body: SetupRequest,
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> TokenResponse:
-    """First-time admin setup. Only works when no users exist yet."""
-    result = await db.execute(select(func.count(User.id)))
-    count = result.scalar_one()
-    if count > 0:
+    """First-time admin setup. Only works when no users exist yet.
+
+    Requires ``FIM_SETUP_TOKEN``. The user count is taken under the instance
+    lock, so two concurrent calls cannot both create an administrator.
+    Once any account exists, the unlocked count is enough and a later setup
+    request does not take that lock.
+    """
+    if await user_count(db) > 0 or await locked_user_count(db) > 0:
         raise AppError("system_already_initialized", status_code=403)
+    if not setup_token_configured():
+        raise AppError(
+            "setup_token_not_configured",
+            status_code=503,
+            detail="Set FIM_SETUP_TOKEN before creating the first administrator.",
+        )
+    if not setup_token_matches(body.setup_token):
+        raise AppError("setup_token_invalid", status_code=403)
 
     default_plan_id = await get_default_plan_id(db)
     user = User(
@@ -2146,6 +2195,7 @@ async def setup(
     )
     db.add(user)
     await db.flush()
+    await ensure_market_org(db, owner_id=user.id)
 
     access, refresh = start_session(user, method="setup")
     await record_account(db, user, actions.AUTH_SETUP_ADMIN)
@@ -2242,11 +2292,15 @@ _2FA_MAX_FAILURES = 5
 _2FA_FAILURE_WINDOW_MINUTES = 15
 
 
-def _create_2fa_temp_token(user_id: str, *, method: str | None = None) -> str:
+def _create_2fa_temp_token(
+    user_id: str, *, method: str | None = None, session_generation: int = 0
+) -> str:
     """Create a short-lived JWT for 2FA verification step.
 
     *method* is how the first step was passed (``password``, ``email_code``,
     ``oauth:<provider>``); the sign-in record of the second step repeats it.
+    ``gen`` ties the challenge to the session generation, so a password
+    change or sign-out after the first factor cannot be finished with it.
     """
     from fim_one.web.auth import ALGORITHM, SECRET_KEY
 
@@ -2257,12 +2311,13 @@ def _create_2fa_temp_token(user_id: str, *, method: str | None = None) -> str:
         **({"method": method} if method else {}),
         "exp": now + timedelta(minutes=_2FA_TEMP_TOKEN_EXPIRE_MINUTES),
         "iat": now,
+        "gen": session_generation,
     }
     return _jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
-def _decode_2fa_temp_token(token: str) -> str:
-    """Decode a 2FA temp token. Returns user_id or raises."""
+def _decode_2fa_temp_payload(token: str) -> dict[str, Any]:
+    """Decode a 2FA temp token. Returns the claims or raises."""
     from fim_one.web.auth import ALGORITHM, SECRET_KEY
 
     try:
@@ -2277,7 +2332,12 @@ def _decode_2fa_temp_token(token: str) -> str:
     user_id = payload.get("sub")
     if not user_id:
         raise AppError("2fa_token_invalid", status_code=401)
-    return str(user_id)
+    return payload
+
+
+def _decode_2fa_temp_token(token: str) -> str:
+    """Decode a 2FA temp token. Returns user_id or raises."""
+    return str(_decode_2fa_temp_payload(token)["sub"])
 
 
 def _2fa_token_method(token: str) -> str:
@@ -2413,7 +2473,8 @@ async def verify_2fa_login(
     db: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> TokenResponse:
     """Complete login with 2FA verification using TOTP code or backup code."""
-    user_id = _decode_2fa_temp_token(body.temp_token)
+    payload = _decode_2fa_temp_payload(body.temp_token)
+    user_id = str(payload["sub"])
     # The record of this step names the sign-in it completes.
     method = _2fa_token_method(body.temp_token)
 
@@ -2426,6 +2487,10 @@ async def verify_2fa_login(
 
     if not user.is_active:
         raise AppError("account_disabled", status_code=403)
+
+    # A password change or sign-out after the first factor ends this challenge.
+    if session_token_revoked(user, payload):
+        raise AppError("session_invalidated", status_code=401)
 
     if not user.totp_enabled or not user.totp_secret:
         raise AppError("2fa_not_enabled")

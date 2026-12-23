@@ -11,6 +11,7 @@ Usage:
     uv run scripts/translate.py --locale zh ja      # override target locales
     uv run scripts/translate.py --all --locale zh-TW  # backfill a newly added locale
     uv run scripts/translate.py --concurrency 10    # max parallel API calls (default: 3)
+    uv run scripts/translate.py --repair-leaks      # strip leaked translator instructions (no LLM)
 
 Environment (read from .env + os.environ):
     FAST_LLM_API_KEY   → fallback LLM_API_KEY
@@ -149,8 +150,18 @@ def _split_sections(content: str) -> list[str]:
     return sections
 
 
+def _placeholder_token(kind: str, index: int) -> str:
+    """Return an MDX-safe shield token.
+
+    HTML comments (`<!-- ... -->`) cannot be used: Mintlify's MDX parser
+    rejects them (`Unexpected character '!' before name`). `@@KIND_N@@`
+    survives MDX and is unlikely to appear in source prose.
+    """
+    return f"@@{kind}_{index}@@"
+
+
 def _shield_code_blocks(text: str) -> tuple[str, list[str]]:
-    """Extract fenced code blocks, replacing with <!--CODE_BLOCK_N--> placeholders.
+    """Extract fenced code blocks, replacing with @@CODE_BLOCK_N@@ placeholders.
 
     This prevents the LLM from translating or breaking code block content
     (e.g. turning bash comments like '# Configure' into markdown headings).
@@ -176,21 +187,32 @@ def _shield_code_blocks(text: str) -> tuple[str, list[str]]:
             # Closing fence: same char, at least 3, no other content
             if stripped.startswith(fence_char * 3) and stripped.rstrip(fence_char) == "":
                 blocks.append("".join(block_lines))
-                result.append(f"<!--CODE_BLOCK_{len(blocks) - 1}-->\n")
+                result.append(f"{_placeholder_token('CODE_BLOCK', len(blocks) - 1)}\n")
                 in_block = False
                 block_lines = []
 
     # Handle unclosed code block (shouldn't happen but be safe)
     if block_lines:
         blocks.append("".join(block_lines))
-        result.append(f"<!--CODE_BLOCK_{len(blocks) - 1}-->\n")
+        result.append(f"{_placeholder_token('CODE_BLOCK', len(blocks) - 1)}\n")
 
     return "".join(result), blocks
 
 
 #: Matches a shielded placeholder in either family, tolerating the whitespace
-#: the LLM likes to add inside the comment (``<!-- JSX_3 -->``).
-_PLACEHOLDER_RE = re.compile(r"<!--\s*(JSX|CODE_BLOCK)_(\d+)\s*-->")
+#: the LLM likes to add inside the token (``@@ JSX_3 @@``). Also accepts the
+#: legacy HTML-comment form so a mixed restore still works during repair.
+_PLACEHOLDER_RE = re.compile(
+    r"(?:@@\s*(JSX|CODE_BLOCK)_(\d+)\s*@@|<!--\s*(JSX|CODE_BLOCK)_(\d+)\s*-->)"
+)
+
+
+def _placeholder_match_kind_index(match: re.Match[str]) -> tuple[str, int]:
+    kind = match.group(1) or match.group(3)
+    index = match.group(2) or match.group(4)
+    if kind is None or index is None:
+        raise ValueError(f"malformed placeholder match: {match.group(0)!r}")
+    return kind, int(index)
 
 
 def _check_placeholders(text: str, kind: str, expected: int) -> str | None:
@@ -205,21 +227,31 @@ def _check_placeholders(text: str, kind: str, expected: int) -> str | None:
     a placeholder.
 
     Reordering is the dangerous one and the reason this check exists at all.
-    Restore is positional — it swaps ``<!--JSX_6-->`` for ``comments[6]``
+    Restore is positional — it swaps ``@@JSX_6@@`` for ``comments[6]``
     wherever that token now sits. If the model moved the token to another
     line, restore cheerfully lands the right content in the wrong place: a
     dev/ pointer ends up on a bullet it does not belong to. That output is
     still valid MDX, so nothing downstream catches it. Only a dropped or
-    invented token leaves a bare ``<!--JSX_N-->`` for MDX validation to trip
+    invented token leaves a bare placeholder for later validation to trip
     over, which is why the silent half of this bug survived so long.
+
+    ``expected == 0`` is not a no-op: an invented token in a section that
+    had none is still a leak, and the old HTML-comment form of that leak
+    is what broke Mintlify.
 
     Returns None when sound, else a human-readable reason.
     """
-    if expected == 0:
-        return None
     found = [
-        int(m.group(2)) for m in _PLACEHOLDER_RE.finditer(text) if m.group(1) == kind
+        idx
+        for m in _PLACEHOLDER_RE.finditer(text)
+        for found_kind, idx in [_placeholder_match_kind_index(m)]
+        if found_kind == kind
     ]
+    if expected == 0:
+        if not found:
+            return None
+        invented = sorted(set(found))
+        return f"{kind} invented {invented}"
     if found == list(range(expected)):
         return None
 
@@ -243,9 +275,9 @@ def _restore_code_blocks(text: str, blocks: list[str]) -> str:
     """Re-insert original code blocks from placeholders."""
 
     def _sub(match: re.Match[str]) -> str:
-        if match.group(1) != "CODE_BLOCK":
+        found_kind, idx = _placeholder_match_kind_index(match)
+        if found_kind != "CODE_BLOCK":
             return match.group(0)
-        idx = int(match.group(2))
         if idx >= len(blocks):
             return match.group(0)
         return blocks[idx].rstrip("\n")
@@ -257,7 +289,7 @@ _JSX_COMMENT_RE = re.compile(r"\{/\*.*?\*/\}", flags=re.DOTALL)
 
 
 def _shield_jsx_comments(text: str) -> tuple[str, list[str]]:
-    """Extract `{/* ... */}` JSX comments, replacing with <!--JSX_N--> placeholders.
+    """Extract `{/* ... */}` JSX comments, replacing with @@JSX_N@@ placeholders.
 
     JSX comments are used in MDX files (e.g. `docs/roadmap.mdx`) as invisible
     pointers to internal `dev/` companion files. Mintlify strips them at compile
@@ -271,7 +303,7 @@ def _shield_jsx_comments(text: str) -> tuple[str, list[str]]:
 
     def _sub(match: re.Match[str]) -> str:
         comments.append(match.group(0))
-        return f"<!--JSX_{len(comments) - 1}-->"
+        return _placeholder_token("JSX", len(comments) - 1)
 
     shielded = _JSX_COMMENT_RE.sub(_sub, text)
     return shielded, comments
@@ -286,14 +318,219 @@ def _restore_jsx_comments(text: str, comments: list[str]) -> str:
     """
 
     def _sub(match: re.Match[str]) -> str:
-        if match.group(1) != "JSX":
+        found_kind, idx = _placeholder_match_kind_index(match)
+        if found_kind != "JSX":
             return match.group(0)
-        idx = int(match.group(2))
         if idx >= len(comments):
             return match.group(0)
         return comments[idx]
 
     return _PLACEHOLDER_RE.sub(_sub, text)
+
+
+#: Generic prompt names the model sometimes copies into the translation.
+#: Numeric shield tokens are restored separately; the literal ``_N`` form
+#: is never a real placeholder and is the leak that broke Mintlify.
+_GENERIC_SHIELD_RE = re.compile(
+    r"(?:<!--\s*)?(?:JSX|CODE_BLOCK)_N(?:\s*-->)?"
+    r"|@@\s*(?:JSX|CODE_BLOCK)_N\s*@@"
+)
+
+#: Instruction sentences the translator prepends for the model. A faithful
+#: translation never contains these English (or echoed) prompt fragments.
+_INSTRUCTION_LEAK_RE = re.compile(
+    r"(?i)(?:"
+    r"placeholders? represent pre-extracted|"
+    r"pre-extracted (?:code blocks|JSX comments)|"
+    r"Preserve each placeholder exactly as-is|"
+    r"Do NOT translate, modify, or remove them|"
+    r"Never emit HTML comments"
+    r")"
+)
+
+def _source_allows_html_comments(src_path: Path, en_text: str) -> bool:
+    """README keeps source HTML comments; MDX may keep them only in prose from EN.
+
+    A source ``<!--`` inside fenced or inline code must not license a raw
+    comment in the translated prose. Mintlify still rejects that.
+    """
+    if src_path.name.startswith("README"):
+        return True
+    return "<!--" in _mdx_prose(en_text)
+
+
+def _translator_artifact_issue(text: str, *, allow_html_comments: bool) -> str | None:
+    """Return a reason if translator internals leaked into model output.
+
+    MDX rejects HTML comments in prose. Comments that appear only inside
+    fenced or inline code are kept. README files keep the All-Contributors
+    HTML comments from the English source, so ``allow_html_comments`` is
+    true there — the instruction leak is still rejected.
+    """
+    if _GENERIC_SHIELD_RE.search(text):
+        return "generic shield token leaked (CODE_BLOCK_N / JSX_N)"
+    if _INSTRUCTION_LEAK_RE.search(text):
+        return "translator instruction text leaked into output"
+    if _PLACEHOLDER_RE.search(text):
+        return "unrestored shield placeholder leaked into output"
+    if not allow_html_comments and "<!--" in _mdx_prose(text):
+        return "HTML comment leaked into MDX"
+    return None
+
+
+def _line_is_translator_leak(line: str, *, mdx: bool) -> bool:
+    stripped = line.strip()
+    if not stripped:
+        return False
+    if _GENERIC_SHIELD_RE.search(stripped) or _INSTRUCTION_LEAK_RE.search(stripped):
+        return True
+    if mdx and "<!--" in _strip_inline_code(stripped):
+        return True
+    return False
+
+
+def _leading_indent(line: str) -> int:
+    """Count leading spaces; a tab counts as four columns."""
+    indent = 0
+    for ch in line:
+        if ch == " ":
+            indent += 1
+        elif ch == "\t":
+            indent += 4
+        else:
+            break
+    return indent
+
+
+def _opening_fence(line: str) -> tuple[str, int, int] | None:
+    """Return ``(fence_char, length, indent)`` when ``line`` opens a fence.
+
+    Docs indent fences inside ``<Step>`` and ``<Accordion>``, so an opener
+    may start after four or more spaces. ``_shield_code_blocks`` already
+    treats those lines as fences.
+    """
+    body = line.strip()
+    if not body or body[0] not in "`~":
+        return None
+    char = body[0]
+    length = 0
+    for ch in body:
+        if ch != char:
+            break
+        length += 1
+    if length < 3:
+        return None
+    return char, length, _leading_indent(line)
+
+
+def _is_closing_fence(
+    line: str, char: str, open_length: int, open_indent: int
+) -> bool:
+    """A closer matches the opener and is not indented past the fence.
+
+    CommonMark allows at most three spaces. A nested fence opened at four
+    spaces may close at that same indent. A four-space fence line inside
+    an unindented block is code, not a closer.
+    """
+    if _leading_indent(line) > max(3, open_indent):
+        return False
+    body = line.strip()
+    if not body or body[0] != char:
+        return False
+    if body.rstrip(char) != "":
+        return False
+    return len(body) >= open_length
+
+
+def _strip_inline_code(text: str) -> str:
+    """Remove inline-code spans so HTML comments inside them are ignored."""
+    spans = _inline_code_spans(text)
+    if not spans:
+        return text
+    out: list[str] = []
+    last = 0
+    for start, end in spans:
+        out.append(text[last:start])
+        last = end
+    out.append(text[last:])
+    return "".join(out)
+
+
+def _mdx_prose(text: str) -> str:
+    """Return MDX text with fenced blocks and inline code removed."""
+    parts: list[str] = []
+    fence_char = ""
+    fence_length = 0
+    fence_indent = 0
+    for line in text.splitlines(keepends=True):
+        if fence_length == 0:
+            opener = _opening_fence(line)
+            if opener is not None:
+                fence_char, fence_length, fence_indent = opener
+                continue
+            parts.append(_strip_inline_code(line))
+        elif _is_closing_fence(line, fence_char, fence_length, fence_indent):
+            fence_char = ""
+            fence_length = 0
+            fence_indent = 0
+    return "".join(parts)
+
+
+def _strip_translator_leaks(text: str, *, mdx: bool) -> str:
+    """Drop leaked translator-instruction lines from a committed translation.
+
+    These lines are not translations of the English source. Incremental
+    reuse would otherwise keep them forever, because the EN section hash
+    does not change when the model echoed the prompt.
+    """
+    out: list[str] = []
+    fence_char = ""
+    fence_length = 0
+    fence_indent = 0
+    for line in text.splitlines(keepends=True):
+        opener = _opening_fence(line)
+        if fence_length == 0:
+            if opener is not None:
+                fence_char, fence_length, fence_indent = opener
+            elif _line_is_translator_leak(line, mdx=mdx):
+                continue
+        elif _is_closing_fence(line, fence_char, fence_length, fence_indent):
+            fence_char = ""
+            fence_length = 0
+            fence_indent = 0
+        out.append(line)
+    return "".join(out)
+
+
+def repair_translator_leaks(target_locales: list[str] | None = None) -> list[Path]:
+    """Strip leaked translator instructions from generated locale files.
+
+    Does not call the LLM and does not invent translations: it only removes
+    prompt echoes that were never in the English source. Safe to run when
+    FAST_LLM_API_KEY / LLM_API_KEY is missing.
+    """
+    locales = target_locales or discover_locales()
+    written: list[Path] = []
+    docs_dir = ROOT / "docs"
+    for locale in locales:
+        locale_dir = docs_dir / locale
+        if locale_dir.exists():
+            for path in sorted(locale_dir.rglob("*.mdx")):
+                original = path.read_text(encoding="utf-8")
+                repaired = _strip_translator_leaks(original, mdx=True)
+                if repaired != original:
+                    path.write_text(repaired, encoding="utf-8")
+                    written.append(path)
+                    tprint(f"  [{locale}] {path.relative_to(ROOT)}: stripped translator leak")
+        readme = ROOT / f"README.{locale}.md"
+        if readme.exists():
+            original = readme.read_text(encoding="utf-8")
+            repaired = _strip_translator_leaks(original, mdx=False)
+            if repaired != original:
+                readme.write_text(repaired, encoding="utf-8")
+                written.append(readme)
+                tprint(f"  [{locale}] {readme.name}: stripped translator leak")
+    return written
 
 
 # ---------------------------------------------------------------------------
@@ -459,10 +696,28 @@ def _resolve_litellm_model(base_url: str, model: str) -> tuple[str, str | None]:
 # LLM call via LiteLLM (handles Anthropic, OpenAI, etc. automatically)
 # ---------------------------------------------------------------------------
 
+class KeyRefused(BaseException):
+    """The provider refused the API key itself (wrong, expired, disabled).
+
+    Every further call will get the same answer, so the run stops: nothing
+    is retried and nothing is written. A ``BaseException`` on purpose: the
+    file and section workers catch ``Exception`` to fall back to English for
+    the one piece that failed, and a refused key must not be turned into
+    hundreds of English fallbacks saved as if they were translations.
+    """
+
+
+# Set by the first call the provider refuses; the calls still waiting for
+# their turn then stop without asking.
+_key_refused = threading.Event()
+
+
 def llm_chat(config: dict[str, str], system_prompt: str, user_content: str, temperature: float = 0.3) -> str:
     if _api_semaphore is not None:
         _api_semaphore.acquire()
     try:
+        if _key_refused.is_set():
+            raise KeyRefused("the API key was refused earlier in this run")
         return _llm_chat_inner(config, system_prompt, user_content, temperature)
     finally:
         if _api_semaphore is not None:
@@ -512,6 +767,13 @@ def _llm_chat_inner(config: dict[str, str], system_prompt: str, user_content: st
                 # rather than handing a None downstream.
                 raise RuntimeError("LLM returned no text content")
             return content
+        except (
+            litellm.exceptions.AuthenticationError,
+            litellm.exceptions.PermissionDeniedError,
+        ) as exc:
+            # Not a failure of this request: the key is what was refused.
+            _key_refused.set()
+            raise KeyRefused(str(exc)) from exc
         except Exception as exc:
             last_exc = exc
             continue
@@ -1000,6 +1262,13 @@ def _validate_mdx_section(en: str, translated: str) -> list[str]:
     if tr_braces > en_braces:
         issues.append(f"extra bare braces: EN={en_braces} vs translated={tr_braces}")
 
+    # 4. Translator internals / HTML comments. MDX cannot parse `<!--`.
+    artifact = _translator_artifact_issue(
+        translated, allow_html_comments="<!--" in _mdx_prose(en)
+    )
+    if artifact:
+        issues.append(artifact)
+
     return issues
 
 
@@ -1088,8 +1357,16 @@ def _translate_sections(
     cached: dict[int, str] = {}
     to_translate: dict[int, str] = {}
     for i, (section, h) in enumerate(zip(sections, hashes)):
-        if h in reuse_map:
-            cached[i] = reuse_map[h]   # reuse committed translation verbatim
+        reused = reuse_map.get(h)
+        if reused is not None and _translator_artifact_issue(
+            reused,
+            allow_html_comments=_source_allows_html_comments(src_path, section),
+        ):
+            # A previous run cached a prompt echo. Retranslate instead of
+            # shipping HTML comments that Mintlify cannot parse.
+            reused = None
+        if reused is not None:
+            cached[i] = reused   # reuse committed translation verbatim
         else:
             to_translate[i] = section
 
@@ -1112,18 +1389,20 @@ def _translate_sections(
                 notes: list[str] = []
                 if code_blocks:
                     notes.append(
-                        "<!--CODE_BLOCK_N--> placeholders represent pre-extracted code blocks"
+                        "@@CODE_BLOCK_N@@ tokens stand for pre-extracted code blocks"
                     )
                 if jsx_comments:
                     notes.append(
-                        "<!--JSX_N--> placeholders represent pre-extracted JSX comments "
+                        "@@JSX_N@@ tokens stand for pre-extracted JSX comments "
                         "(invisible MDX hints to internal dev/ docs — must stay verbatim "
                         "in the translated output)"
                     )
                 content_to_translate = (
                     "IMPORTANT: " + "; ".join(notes) + ". "
-                    "Preserve each placeholder exactly as-is. "
-                    "Do NOT translate, modify, or remove them.\n\n"
+                    "Copy each @@...@@ token through unchanged. "
+                    "Do NOT translate, modify, drop, or invent them. "
+                    "Do NOT repeat this instruction in the output. "
+                    "Never emit HTML comments (<!-- -->); MDX rejects them.\n\n"
                     + shielded
                 )
 
@@ -1166,6 +1445,18 @@ def _translate_sections(
                         translated = _restore_jsx_comments(translated, jsx_comments)
                     if code_blocks:
                         translated = _restore_code_blocks(translated, code_blocks)
+                    artifact = _translator_artifact_issue(
+                        translated,
+                        allow_html_comments=_source_allows_html_comments(
+                            src_path, section
+                        ),
+                    )
+                    if artifact:
+                        if attempt < attempts_allowed - 1:
+                            tprint(f"  [{locale}] {src_path.name}: section {idx} translator artifact leaked (attempt {attempt + 1}/{attempts_allowed}): {artifact} — retrying")
+                            continue
+                        tprint(f"  [{locale}] {src_path.name}: WARNING section {idx} translator artifact leaked after {attempts_allowed} attempts: {artifact} — using EN fallback")
+                        return idx, None
                     # Preserve trailing whitespace from original section.
                     # LLMs often strip trailing newlines, which causes sections
                     # to be glued together (e.g. "...value).## Next Heading").
@@ -1245,6 +1536,10 @@ _MDX_SYSTEM_PROMPT = (
     "`**句子。** 其余` bolds. Do not drop the space that follows `**` in the English source.\n"
     "8. Return ONLY the translated content — no extra commentary, no markdown fences "
     "wrapping the output.\n"
+    "9. NEVER emit HTML comments. MDX rejects them. Invisible "
+    "notes in the source use JSX comments. Shield tokens look like @@CODE_BLOCK_0@@ "
+    "and @@JSX_0@@ — copy those through unchanged and never repeat the translator "
+    "instructions in the output.\n"
     + _GLOSSARY
 )
 
@@ -1506,6 +1801,7 @@ def main() -> None:
     mode_group.add_argument("--all", action="store_true", help="Retranslate ALL EN source files.")
     mode_group.add_argument("--files", nargs="+", metavar="FILE", help="Translate specific files only.")
     mode_group.add_argument("--seed-hashes", action="store_true", dest="seed_hashes", help="Populate .translation-hashes.json from existing committed translations (no LLM).")
+    mode_group.add_argument("--repair-leaks", action="store_true", dest="repair_leaks", help="Strip leaked translator instructions from locale docs/README (no LLM).")
     parser.add_argument("--locale", nargs="+", metavar="LOCALE", help="Override target locale(s).")
     parser.add_argument("--force", action="store_true", help="Force retranslation (JSON: all keys; MDX/README: ignore cache).")
     parser.add_argument("--concurrency", type=int, default=3, help="Max concurrent API calls to the LLM (default: 3).")
@@ -1523,6 +1819,14 @@ def main() -> None:
     if args.seed_hashes:
         seed_hashes(target_locales)
         _flush_hashes()
+        sys.exit(0)
+
+    if args.repair_leaks:
+        repaired = repair_translator_leaks(target_locales)
+        git_hook = os.environ.get("GIT_HOOK") == "1"
+        if git_hook and repaired:
+            subprocess.run(["git", "add", "--"] + [str(p) for p in repaired], check=True, cwd=ROOT)
+        print(f"Repaired {len(repaired)} file(s).")
         sys.exit(0)
 
     config = load_llm_config()
@@ -1572,6 +1876,7 @@ def main() -> None:
             tasks.append(("readme", locale, src))
 
     output_files: list[Path] = []
+    refused: KeyRefused | None = None
 
     with ThreadPoolExecutor(max_workers=50) as executor:  # high ceiling; actual limit is _api_semaphore
         future_map = {}
@@ -1590,8 +1895,22 @@ def main() -> None:
                 out = future.result()
                 if out:
                     output_files.append(out)
+            except KeyRefused as exc:
+                refused = refused or exc
             except Exception as exc:
                 tprint(f"  [{locale}] {src.name}: UNEXPECTED ERROR — {exc}")
+
+    if refused is not None or _key_refused.is_set():
+        # Files finished before the refusal are left on disk but not staged,
+        # and the hash index is not written: the next run starts over.
+        print(
+            "ERROR: the LLM provider refused the API key, so nothing was translated.\n"
+            f"  {refused or 'see the first refusal above'}\n"
+            "  Check FAST_LLM_API_KEY / LLM_API_KEY and LLM_BASE_URL (locally: .env; "
+            "in CI: the repository's Actions secrets).",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
     # Git hook mode flag (must be set before first use)
     git_hook = os.environ.get("GIT_HOOK") == "1"

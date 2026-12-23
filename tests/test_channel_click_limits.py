@@ -7,9 +7,9 @@ platform administrator's right to decide any request."""
 
 from __future__ import annotations
 
-import pytest
-
 from typing import Any
+
+import pytest
 
 from fim_one.db.models import User
 from fim_one.db.models.channel import Channel, ConfirmationRequest

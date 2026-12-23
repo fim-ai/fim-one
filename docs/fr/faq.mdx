@@ -86,24 +86,24 @@ description: "Questions fréquemment posées sur FIM One — configuration, fonc
 
     | Ressource | Exigence |
     |----------|-------------|
-    | **Python** | 3.11+ |
+    | **Python** | 3.11.5+ |
     | **RAM** | 2 Go minimum |
     | **Disque** | 1 Go disponible (plus l’espace nécessaire pour les documents importés et le magasin vectoriel) |
     | **Node.js** | 18+ (pour le développement local) |
 
-    **Recommandations pour la production :**
+    **Recommandé pour la production :**
 
     | Ressource | Recommandation |
     |----------|----------------|
-    | **RAM** | 4 Go et plus (en particulier si des modèles d’intégration sont exécutés localement) |
+    | **RAM** | 4 Go+ (en particulier si des modèles d’intégration sont exécutés localement) |
     | **CPU** | 2 cœurs ou plus |
     | **Base de données** | PostgreSQL pour les déploiements avec plusieurs workers |
 
-    **Alternative Docker :** Docker 20+ et Docker Compose v2. Aucun Python ni Node.js local n’est requis — tout est compilé à l’intérieur du conteneur.
+    **Alternative avec Docker :** Docker 20+ et Docker Compose v2. Aucun Python ni Node.js local n’est requis : tout est compilé à l’intérieur du conteneur.
   </Accordion>
 
   <Accordion title="FIM One fonctionne-t-il sur ARM / Apple Silicon ?">
-    Oui. Docker et le développement local fonctionnent tous deux sur les architectures ARM, notamment sur les Mac équipés d’Apple Silicon (M1/M2/M3/M4). L’image Docker est compilée nativement pour `linux/arm64`, et toutes les dépendances Python et Node.js disposent de wheels compatibles ARM ou de solutions de secours.
+    Oui. Docker et le développement local fonctionnent tous deux sur les architectures ARM, notamment sur les Mac équipés d’Apple Silicon (M1/M2/M3/M4). L’image Docker est compilée nativement pour `linux/arm64`, et toutes les dépendances Python et Node.js disposent de wheels compatibles ARM ou de solutions de remplacement.
   </Accordion>
 
   <Accordion title="Quelles bases de données sont prises en charge ?">
@@ -111,13 +111,13 @@ description: "Questions fréquemment posées sur FIM One — configuration, fonc
 
     **1. Base de données interne (propres données de FIM One) :**
     - **SQLite** — valeur par défaut sans configuration, idéale pour le développement et les déploiements avec un seul worker.
-    - **PostgreSQL** — recommandée pour la production, obligatoire pour les configurations avec plusieurs workers (`WORKERS > 1`).
+    - **PostgreSQL** — recommandé pour la production, obligatoire pour les configurations avec plusieurs workers (`WORKERS > 1`).
 
     **2. Cibles des connecteurs (systèmes auxquels vous vous connectez) :**
 
-    FIM One peut se connecter à des bases de données externes comme sources de données via des connecteurs de base de données :
+    FIM One peut se connecter à des bases de données externes en tant que sources de données via les connecteurs de bases de données :
 
-    | Base de données | État |
+    | Base de données | Statut |
     |----------|--------|
     | PostgreSQL | Prise en charge |
     | MySQL | Prise en charge |
@@ -125,15 +125,15 @@ description: "Questions fréquemment posées sur FIM One — configuration, fonc
     | KingbaseES | Prise en charge |
     | Highgo | Prise en charge |
 
-    Les connecteurs de base de données sont exposés à l’agent via un seul outil `database` avec les opérations `list_tables`, `discover` et `query` (`DATABASE_TOOL_MODE=legacy` rétablit trois outils par connecteur). L’introspection des schémas et l’annotation assistée par l’IA sont incluses, et les requêtes sont en lecture seule par défaut. Un connecteur de base de données est privé pour son propriétaire et ne peut pas être partagé.
+    Les connecteurs de bases de données sont exposés à l’agent via un outil `database` avec les opérations `list_tables`, `discover` et `query` (`DATABASE_TOOL_MODE=legacy` rétablit trois outils par connecteur). L’introspection des schémas et l’annotation assistée par l’IA sont incluses, et les requêtes sont en lecture seule par défaut. Un connecteur de base de données est privé pour son propriétaire et ne peut pas être partagé.
   </Accordion>
 
   <Accordion title="Plusieurs utilisateurs peuvent-ils partager la même instance ?">
     Oui. FIM One est conçu dès le départ pour les déploiements multi-locataires :
 
     - **Authentification JWT** — authentification basée sur des tokens avec isolation des sessions par utilisateur.
-    - **Isolation des organisations** — les ressources (agents, connecteurs, serveurs MCP) sont limitées aux organisations. Les bases de connaissances restent privées pour leur propriétaire et ne sont jamais partagées directement.
-    - **Accès basé sur les rôles** — rôles d’administrateur et d’utilisateur avec des limites de permissions appropriées.
+    - **Isolation des organisations** — les ressources (agents, connecteurs, serveurs MCP) sont rattachées aux organisations. Les bases de connaissances restent privées pour leur propriétaire et ne sont jamais partagées directement.
+    - **Contrôle d’accès basé sur les rôles** — rôles d’administrateur et d’utilisateur avec des limites d’autorisation appropriées.
     - **Propriété des ressources** — les conversations et les configurations sont isolées par utilisateur.
 
     Pour les déploiements de production multi-utilisateurs, utilisez PostgreSQL comme base de données interne et définissez `WORKERS` en fonction de la concurrence attendue.
@@ -209,31 +209,31 @@ description: "Questions fréquemment posées sur FIM One — configuration, fonc
     FIM One accueille les contributions de toutes sortes — code, documentation, traductions, rapports de bugs et idées de fonctionnalités.
 
     **Pour commencer :**
-    1. Lisez le [Guide de contribution](https://github.com/fim-ai/fim-one/blob/master/CONTRIBUTING.md) pour les instructions de configuration, les conventions de codage et le processus de PR.
-    2. Parcourez les [Bons premiers problèmes](https://github.com/fim-ai/fim-one/labels/good%20first%20issue) pour trouver des tâches adaptées aux nouveaux contributeurs.
-    3. Consultez les [Problèmes ouverts](https://github.com/fim-ai/fim-one/issues) pour les bugs et les demandes de fonctionnalités.
+    1. Consultez le [Guide de contribution](https://github.com/fim-ai/fim-one/blob/master/CONTRIBUTING.md) pour les instructions de configuration, les conventions de codage et le processus de PR.
+    2. Parcourez les [premiers tickets recommandés](https://github.com/fim-ai/fim-one/labels/good%20first%20issue) pour trouver des tâches adaptées aux nouveaux contributeurs.
+    3. Consultez les [tickets ouverts](https://github.com/fim-ai/fim-one/issues) pour les bugs et les demandes de fonctionnalités.
 
-    **Programme Pioneer :** Les 100 premiers contributeurs dont la PR est fusionnée sont reconnus comme **Contributeurs fondateurs** avec des crédits permanents, un badge de profil et un support prioritaire des problèmes.
+    **Programme Pioneer :** Les 100 premiers contributeurs dont une PR est fusionnée sont reconnus comme **Contributeurs fondateurs**, avec des crédits permanents, un badge de profil et un support prioritaire pour les tickets.
   </Accordion>
 
-  <Accordion title="Quelle est la pile technologique ?">
+  <Accordion title="Quelle est la stack technique ?">
     | Couche | Technologie |
     |-------|-----------|
-    | **Backend** | Python 3.11+, FastAPI, SQLAlchemy, Alembic, asyncio |
+    | **Backend** | Python 3.11.5+, FastAPI, SQLAlchemy, Alembic, asyncio |
     | **Frontend** | Next.js, React, TypeScript, Tailwind CSS, shadcn/ui |
-    | **Intégration LLM** | API compatible OpenAI (agnostique du fournisseur) |
-    | **Recherche vectorielle** | LanceDB + embeddings Jina |
-    | **Base de données** | SQLite (dev) / PostgreSQL (production) |
+    | **Intégration LLM** | API compatible avec OpenAI (indépendante du fournisseur) |
+    | **Recherche vectorielle** | LanceDB + intégrations Jina |
+    | **Base de données** | SQLite (développement) / PostgreSQL (production) |
     | **Gestionnaires de paquets** | uv (Python), pnpm (Node.js) |
-    | **Déploiement** | Docker Compose, script mono-processus |
+    | **Déploiement** | Docker Compose, script à processus unique |
 
-    La base de code suit une architecture async-first, protocol-first sans verrouillage fournisseur.
+    La base de code suit une architecture donnant la priorité à l’asynchrone et aux protocoles, sans aucune dépendance à un fournisseur.
   </Accordion>
 
-  <Accordion title="Où puis-je obtenir de l'aide ?">
-    - **Documentation** — Vous êtes ici. Parcourez les sections [Guides](/quickstart), [Concepts](/architecture/system-overview) et [Configuration](/configuration/environment-variables).
-    - **Discord** — Rejoignez le [Discord FIM One](https://discord.gg/z64czxdC7z) pour obtenir de l'aide en temps réel et des discussions communautaires.
-    - **Problèmes GitHub** — Signalez les bugs et demandes de fonctionnalités sur [GitHub](https://github.com/fim-ai/fim-one/issues).
-    - **Twitter/X** — Suivez [@FIM_One](https://x.com/FIM_One) pour les mises à jour et annonces.
+  <Accordion title="Où puis-je obtenir de l’aide ?">
+    - **Documentation** — Vous y êtes. Parcourez les sections [Guides](/quickstart), [Concepts](/architecture/system-overview) et [Configuration](/configuration/environment-variables).
+    - **Discord** — Rejoignez le [Discord de FIM One](https://discord.gg/z64czxdC7z) pour obtenir de l’aide en temps réel et participer aux discussions de la communauté.
+    - **Tickets GitHub** — Signalez des bugs et demandez des fonctionnalités sur [GitHub](https://github.com/fim-ai/fim-one/issues).
+    - **X** — Suivez [@FIM_Labs](https://x.com/FIM_Labs) pour recevoir les actualités et les annonces.
   </Accordion>
 </AccordionGroup>

@@ -70,6 +70,7 @@ def create_stream_ticket(
     user_id: str,
     *,
     api_key_id: str | None = None,
+    session_generation: int = 0,
     ttl: int = STREAM_TICKET_TTL_SECONDS,
 ) -> str:
     """A ticket for the chat stream endpoints, bound to *api_key_id* when
@@ -82,6 +83,7 @@ def create_stream_ticket(
         "type": STREAM_TICKET_TYPE,
         "exp": now + timedelta(seconds=ttl),
         "iat": now,
+        "gen": session_generation,
     }
     if api_key_id:
         payload[_KEY_CLAIM] = api_key_id

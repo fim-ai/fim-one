@@ -8,7 +8,7 @@
     "og:image": "/og-image.png",
     "twitter:card": "summary_large_image",
     "twitter:image": "/og-image.png",
-    "twitter:site": "@FIM_One"
+    "twitter:site": "@FIM_Labs"
   },
   "openapi": "openapi.json",
   "api": {
@@ -1033,7 +1033,7 @@
       },
       {
         "label": "Cloud",
-        "href": "https://cloud.fim.ai"
+        "href": "https://cloud.one.fim.ai"
       }
     ],
     "primary": {

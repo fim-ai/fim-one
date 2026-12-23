@@ -6,6 +6,7 @@ import playground from "../../../../messages/en/playground.json"
 import common from "../../../../messages/en/common.json"
 import errors from "../../../../messages/en/errors.json"
 import { ApiError } from "@/lib/api"
+import { NEW_CHAT_DRAFT_KEY, readDraft } from "@/hooks/use-chat-draft"
 import { PlaygroundPage } from "@/components/playground/playground-page"
 
 /**
@@ -137,6 +138,8 @@ describe("a first message the sensitive-word check refuses", () => {
 
     await waitFor(() => expect(conv.delete).toHaveBeenCalledWith("c-new"))
     await waitFor(() => expect(conv.clearActive).toHaveBeenCalled())
+    // The composer that loads the new-chat draft next finds the text there.
+    expect(readDraft("u1", NEW_CHAT_DRAFT_KEY).text).toBe("say blockedword please")
     expect(toast.error).toHaveBeenCalled()
     await waitFor(() =>
       expect((screen.getAllByRole("textbox")[0] as HTMLTextAreaElement).value).toBe(
