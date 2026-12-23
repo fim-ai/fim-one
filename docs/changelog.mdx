@@ -121,6 +121,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 ### Security
 
+- **Accounts linked to an organization's identity provider no longer sign in through an address nobody approved.** When someone other than a platform administrator changes the issuer, the server address or the directory search of an OIDC, CAS or LDAP provider, sign-in through it is refused (`sso_provider_unapproved`) until a platform administrator chooses Approve address in the provider's menu, or the change is undone. Before, whoever ran the new address could sign in as any account linked to the provider, a platform administrator's included.
+- **An identity provider's stored secret stays with the host it was saved for.** Moving the provider to another host, or switching StartTLS off, asks for the client secret or bind password again (`identity_provider_secret_required`); before, the stored one was sent to the new address.
+- **Deleting an organization ends the sessions and API keys of the accounts its identity providers held,** as deleting the provider itself does.
+- **The answer of an alert or review webhook is no longer read,** only its status; a very large or highly compressed answer could exhaust the server's memory.
 - **The chat endpoints answer whether a message holds a blocked word only to a signed-in caller.** `/api/react` and `/api/dag` checked the administrator's sensitive-word list before the caller's token, so a request without a valid token got `sensitive_word_blocked` for a listed word and `401` otherwise, which told anyone what is on the list. Both now check the token first, as `/api/auto` already did; a request without a valid token is answered `401` whatever it says.
 - **Outbound fetches read a limited amount within a time limit.** The HTTP request and web fetch tools, connector actions, connector-builder test calls, OpenAPI imports from a URL, knowledge-base URL imports and webhook deliveries stop reading an answer at a size limit counted after decompression (200 KB for the HTTP request tool, 5 MB of a web page, 10 MB for a connector action, 20 MB for an OpenAPI spec, the upload limit for a knowledge-base import), and their timeout now also bounds the whole exchange, redirects included. A URL import longer than the upload limit fails with the same message as an upload.
 - **Saving a workflow webhook URL gives one answer for any address that may not be used.** A host name that does not resolve and one that resolves to an internal address are refused with the same message.
@@ -242,6 +246,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 ### Fixed
 
+- **Publishing to a department never falls back to the whole organization.** While the departments are loading, or when they cannot be loaded, the publish and copy dialogs say so and cannot be confirmed; before, the choice was missing and the resource was shared with everyone.
+- **An agent's Save button says what is wrong in the Simple view.** With an approval or notification channel missing it did nothing; it now opens the Advanced view at the field.
+- **Changing the address of an MCP server that uses OAuth finds the new server's authorization server.** The endpoints and the client registered for the old address were kept, so authorizing went to the old one. A client the owner entered is kept.
+- **A dead refresh token asks for authorization again** also when the provider reports it with status 200, as GitHub does, instead of "try again shortly" on every turn. Deleting a connector or MCP server as an administrator now deletes its users' OAuth tokens as well.
+- **An exported agent keeps the OAuth settings of its connectors and MCP servers** (endpoints and scope, never the client), and the import says that credentials are needed.
+- **Trace lists open again on PostgreSQL after a tool returned a NUL character,** which failed the whole list; stored records are repaired by the upgrade.
+- **A refused API call no longer delays later turns.** After a call refused because a turn was already running and one press of Stop, every later turn of that conversation waited a minute.
+- **A conversation whose first message was stopped early gets its title** with the first answer.
+- **Evaluations interrupted by a restart are closed after three minutes** and no longer block new ones for two hours.
+- **The task center lists every task;** pages past the 1000th were empty.
+- **The embedded chat recovers from errors.** A failed connection shows why with a Retry button, a stopped or interrupted reply is marked as such instead of showing a spinner, the approval notice goes when the reply continues, and switching conversations quickly no longer mixes them.
+- **Following a background turn keeps reconnecting while the turn runs,** instead of giving up after about four dropped connections in all. Filters in the trace list keep what is typed, and the trace list, task center and knowledge base statistics no longer show an earlier query's answer.
+- **A workflow result holding NaN or Infinity is saved** (as null), and parsing text that holds them as JSON fails the step; on PostgreSQL such a run was reported complete and later marked failed.
 - **Saving a connector no longer drops its authentication type.** Opened from the list or right after it was created, the form could show the type blank, and the next save removed it, so calls went out without a credential. A connector this happened to needs its type chosen again.
 - **People who subscribe to a connector can give their own credentials for it.** "My Credentials" in the connector card's menu takes a token, API key or password, or starts the OAuth authorization; before, only the owner could open the page these were on.
 - **A connector or MCP server created in the portal does not share its owner's credential unless that is switched on.** The switch started on in the create form, against its description and the API's default. Existing connectors and servers keep their setting; check those created in the portal.

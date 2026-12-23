@@ -121,276 +121,284 @@ description: "FIM One 的所有重要变更。"
 
 ### 安全
 
-- **聊天端点只向已登录调用者回答消息是否包含被屏蔽词。** `/api/react` 和 `/api/dag` 在检查调用者令牌之前检查管理员的敏感词列表，因此没有有效令牌的请求会针对列表中的词返回 `sensitive_word_blocked`，其他情况返回 `401`，从而让任何人都能获知列表内容。现在两者都会先检查令牌，就像 `/api/auto` 已经做的那样；没有有效令牌的请求无论内容是什么都返回 `401`。
-- **出站请求会在时间限制内读取有限数量的内容。** HTTP request 和 web fetch 工具、连接器操作、连接器构建器测试调用、从 URL 导入 OpenAPI、知识库 URL 导入以及 webhook 投递，都会在解压后按大小限制停止读取响应（HTTP request 工具为 200 KB，网页为 5 MB，连接器操作为 10 MB，OpenAPI 规范为 20 MB，知识库导入为上传限制）；其超时现在也会限制整个交互过程，包括重定向。超过上传限制的 URL 导入会以与上传相同的消息失败。
-- **保存工作流 webhook URL 时，任何可能无法使用的地址都会得到相同的响应。** 无法解析的主机名和解析到内部地址的主机名都会以相同消息被拒绝。
-- **Azure 的主机端点 `168.63.129.16` 会作为出站地址被拒绝**，与云元数据地址相同。
-- **流式票据只能打开聊天流端点，并且使用 API key 请求的票据会以该 key 的身份运行。** `POST /api/chat/ticket` 返回的票据只会被 `/api/react`、`/api/dag` 和 `/api/auto` 接受；已发布 API（`/api/v1/...`）和 MCP 端点（`/api/mcp`）会对其返回 `401`，因此作用域为 `chat` 的 key 不再能在没有 `agents:invoke` 的情况下访问它们。使用 API key 请求的票据会携带该 key 的作用域，并会在 key 被禁用、删除或过期后失效。
-- **受部门限制的组织令牌或嵌入 key 管理员只能管理其权限范围内的对象。** 轮换、修改、停用或启用，以及删除包含管理员无权访问的智能体或部门的令牌，都会返回 `403`（`org_token_out_of_reach`），创建令牌时已经如此；修改或删除管理员看不到的智能体所绑定的嵌入 key 也一样（`embed_key_out_of_reach`）。所有者、内置管理员和平台管理员仍可管理全部令牌和 key。
-- **停用 Workflows 模块也会关闭已发布工作流端点和任务中心的重试功能。** 模块停用时，`POST /api/v1/workflows/{id}/invoke`、`/invoke/stream`、`/invoke/async` 以及从 Tasks 重新提交工作流运行都会返回 `404`（`module_disabled`），与门户中的工作流页面相同。
-- **嵌入式聊天会随着连接断开而结束。** 使用嵌入令牌发送的 `keep_running` 会被 `422`（`embed_keep_running_unsupported`）拒绝，因此宿主页面离开或嵌入 key 被停用后，回合不会继续运行。
-- **使用 API key 请求的制品链接会随该 key 一起失效。** `POST /api/conversations/{id}/artifacts/{artifact_id}/link` 返回的链接会在请求它的 key 被禁用、删除、过期或不再拥有 `chat` 作用域后失效，而不会继续在其 5 分钟有效期内保持可用。
-- **敏感词列表适用于 plan 和 Auto 回合。** `/api/dag` 和 `/api/auto` 会像 `/api/react` 一样，在请求任何模型之前拒绝包含被屏蔽词的消息；对于以 plan 或 Auto 模式运行的智能体，通过已发布 API 和 MCP 端点发起的请求也同样适用。
-- **身份提供商每小时最多创建 30 个账户。** 超出后，通过该提供商首次登录会被拒绝（`sso_signup_limited`），并在审计日志中记录为 `auth.sso_signup_limited`；已关联账户的用户仍可正常登录。
-- **登录回调页面只接受由其所在标签页发起的登录。** 登录页面上的提供商按钮会在跳转浏览器前，在标签页中写入一次性标记；`/auth/callback` 只有在该标记存在时才会保存令牌。携带从其他位置取得的令牌访问回调页面的链接会被丢弃，并要求用户重新登录。
-- **在容器内，代码执行默认使用沙箱，除非明确选择其他方式。** 在容器中，未设置 `CODE_EXEC_BACKEND` 表示 `docker`（而 `./start.sh` 中仍表示 `local`）。容器中的 `.env` 若残留 `CODE_EXEC_BACKEND=local` 会被忽略，并使用沙箱后端，除非设置 `ALLOW_LOCAL_CODE_EXEC=true`。`local` 后端仍不提供隔离。参见 [Security](/security#code-execution-and-the-docker-socket)。
-- **修改密码、撤销会话或停用账户会退出所有会话。** 修改、设置或重置密码、Settings → revoke all sessions，以及管理员停用账户，都会丢弃 refresh token 并拒绝已签发的 access token，包括在同一时刻刷新的令牌。重新启用账户不会恢复这些令牌，必须重新登录。在此版本之前签发的令牌会持续有效，直到下一次退出登录、修改密码或停用，包括账户在更早的退出登录后重新登录时使用的旧 refresh token。使用票据认证的聊天流在下一次登录后仍会继续工作。正在等待第二因素的登录在上述变更后也会被拒绝。**升级：** 迁移 `g4c0e2f7a813` 会添加 `users.session_generation`。
-- **第一个管理员通过设置页面和令牌创建。** 在首次启动前设置 `FIM_SETUP_TOKEN`，并在设置页面输入它。注册和通过提供商登录都不能创建该账户，并且两个同时发起的设置请求不能都成为管理员。
-- **修复 HTML 选择和 trace-context 解析中的拒绝服务问题。** 文档和页面选择使用 soupsieve 4.1.3 或更高版本，入站 trace header 使用 OpenTelemetry API 1.45.2 或更高版本解析。FIM One 现在要求 Python 3.11.5 或更高版本，因为修复后的 soupsieve 版本无法安装在更早的 3.11 版本上。
-- **`python_exec` 在 `local` 后端中使用独立进程**（[GHSA-8fc7-58fm-rg55](https://github.com/fim-ai/fim-one/security/advisories/GHSA-8fc7-58fm-rg55)）。它此前运行在应用进程中，因此绕过导入和属性限制的代码可以读取应用的 `JWT_SECRET_KEY`、`CREDENTIAL_ENCRYPTION_KEY` 和数据库 URL。现在它会在子进程中运行，并使用与 `shell_exec` 和 `node_exec` 相同的清理后环境。`local` 仍不提供隔离；共享实例应使用 `CODE_EXEC_BACKEND=docker`。由 Wei Wang（CAICT，[[@curryadmin](https://github.com/curryadmin)]）报告。
-- **第三方登录必须在发起登录的浏览器中完成。** 登录状态此前未绑定浏览器，因此有人可以向他人发送链接，使对方登录到发送者的账户，或将对方的提供商身份关联到发送者账户。现在服务器会在登录开始时设置短期 cookie，并拒绝没有该 cookie 的提供商回调。在一个主机上开始、另一个主机上完成的登录现在会失败，因此 `NEXT_PUBLIC_API_URL` 和 `API_BASE_URL` 必须指向同一主机。状态也会绑定到发起登录的提供商；使用 HTTPS 时，cookie 会带有 `__Host-` 前缀，防止其他子域设置它。由 Zachariah Mithani（AploSec）报告。
-- **数据库构建器工具会检查你是否拥有该连接器**（[GHSA-8f8r-cj2j-6672](https://github.com/fim-ai/fim-one/security/advisories/GHSA-8f8r-cj2j-6672)）。数据库构建器的六个架构工具此前会对智能体指令中写入的任意连接器 id 执行操作，因此用户可以列出其他用户的表（包括隐藏表），并修改其可见性和描述。现在每个工具都会拒绝调用者不拥有的连接器。由 [@Subhan1794](https://github.com/Subhan1794) 报告。
-- **MCP 服务器连接无法通过 DNS 重绑定被重定向到内部地址**（[GHSA-v979-wqwc-p93p](https://github.com/fim-ai/fim-one/security/advisories/GHSA-v979-wqwc-p93p)）。SSE 或 Streamable HTTP 服务器的地址此前只检查一次，之后每次连接都会重新解析，因此一个名称可以先返回公共地址、再返回内部地址，从而访问内部主机。现在每个请求都会固定到已检查的地址。MCP 连接不再使用环境中的代理设置。由 [@Subhan1794](https://github.com/Subhan1794) 报告。
-- **订阅技能或工作流不再授予其他组织的资源**（[GHSA-jj7x-hp5r-4mfc](https://github.com/fim-ai/fim-one/security/advisories/GHSA-jj7x-hp5r-4mfc)）。技能可以通过 id 引用任意连接器、智能体或 MCP 服务器，订阅该技能时会订阅它们，无论这些资源由谁共享。现在只有在资源发布者拥有依赖项，或依赖项在同一组织中共享时，依赖项才会随资源加入；技能只能引用作者可以使用的资源；解决方案的依赖项列表只会显示给能看到该解决方案的用户。由 [@Subhan1794](https://github.com/Subhan1794) 报告。
-- **平台的 `LLM_API_KEY` 不再发送到提供商自己的端点。** 在 Admin → Models 中保存了自有 base URL 但未设置 API key 的提供商，此前会使用 `LLM_API_KEY` 调用，从而将该 key 交给端点运营者（例如 Ollama 或 vLLM 主机、转发服务）。现在这类提供商调用时不会携带该 key；没有 base URL 的提供商，或与 `LLM_BASE_URL` 位于同一主机的提供商，仍会使用它。若其他主机上的提供商依赖平台 key，请在 Admin → Models 中为其填写 key。
-- **只有系统管理员可以配置 stdio MCP 服务器，并且只有其拥有的服务器会启动。** stdio MCP 服务器是在应用容器内运行的命令。创建、编辑、复制、测试和发布都需要系统管理员权限；stdio 服务器只有在其所有者是活跃管理员时才会启动，无论它被用于聊天、工作流步骤、步骤编辑器的工具列表还是测试连接按钮。其他用户拥有的 stdio 服务器会被保留，并显示为 “Not started”；其所有者可以删除它们或将其转换为 HTTP 服务器。`ALLOWED_STDIO_COMMANDS` 的含义现在与文档一致：它只是命令名称列表，而不是安全边界。环境变量 `MCP_SERVERS` 不再读取。参见 [Security → Code execution and the Docker socket](/security#code-execution-and-the-docker-socket)。
-- **共享 stdio MCP 服务器的用户凭据只会填充管理员声明的变量。** 非管理员用户只能设置管理员在服务器上列出的环境变量，不能设置其他变量，也不能设置决定进程加载、获取或信任内容的变量（路径、加载器、代理和证书设置）。之前保存的不符合要求的凭据在使用服务器时会被拒绝。管理员应声明用户需要填写的每个变量。
-- **应用容器不再持有 Docker socket。** socket 属于 `docker-socket-proxy` 服务，该服务只会启动沙箱容器，并且仅使用已配置的镜像、作为唯一挂载的会话工作区、无网络、一个固定的非 root 用户、无 capabilities、受限的内存、CPU 和进程数，并在退出时删除容器。代理会根据已检查的值自行构造 Docker daemon 请求，并要求提供只有 API 进程持有的令牌。应用镜像不包含 Docker CLI。**运维人员必须更新 `docker-compose.yml`**；步骤见 [Security → Upgrading an existing deployment](/security#upgrading-an-existing-deployment)。
-- **在 Docker Compose 下，代码执行默认使用沙箱容器。** 捆绑的 compose 文件中，未设置 `CODE_EXEC_BACKEND` 现在表示 `docker`（此前为 `local`）。使用 `local` 时，只要应用容器能够访问容器运行时，代码执行和 stdio MCP 服务器就不会启动；`shell_exec` 不接受容器运行时命令；`node_exec` 脚本会获得清理后的环境。
-- **沙箱容器没有网络。** Shell 命令在无网络环境中运行，代码执行此前已经如此。需要出站访问的运维人员必须使用带标签且自行配置防火墙规则的网络（`DOCKER_SHELL_NETWORK`）；参见 [Security](/security#code-execution-and-the-docker-socket)。该网络还必须通过 `-o com.docker.network.bridge.enable_icc=false` 创建；未使用该参数创建的网络会被拒绝，必须重新创建。
-- **读取工作区内容时不会跟随符号链接。** 制品、卸载的工具输出、渲染模板、文件工具和生成的图像，只会在会话工作区下作为普通文件读取、列出和写入。文件工具也不再跟随工作区内的符号链接。
-- **应用在容器中以非特权用户运行。** API 以 `fim`（uid 10001）运行，前端以 `fimweb` 运行，并拥有不包含任何 key 的独立环境。首次启动时，entrypoint 会将 `./data` 和 `./uploads` 的所有权交给 uid 10001；在 Linux 主机上，这也会改变主机上的所有者。
-- **已有数据的实例不会生成 key。** 未设置 `JWT_SECRET_KEY` 或 `CREDENTIAL_ENCRYPTION_KEY` 时，容器会从独立卷中 root 所有的 key store 读取 key，并且只在首次启动（数据库为空）时生成 key，在使用前保存。若数据库已有数据且两个位置都没有 key，**容器会拒绝启动**并指出需要提供的 key；`FIM_ALLOW_NEW_KEYS=true` 可一次性覆盖此行为，但会放弃使用旧 key 加密的数据。key store 永远不会被删除或替换；外观不符合预期的 key store 会阻止启动，位于 `data/` 或 uploads 目录中的 key store 也会阻止启动；从挂载点向下的路径若不属于 root 或可被其他用户写入，同样会阻止启动；设置为此类位置的 `FIM_SECRETS_DIR` 必须移动。**升级前**，将实例使用的 key 写入 `.env`。
-- **docker 后端只挂载会话工作区，不挂载其上方或下方的任何内容。** 会在工作区内进入工作目录，而不是挂载该目录。
-- **沙箱容器在运行提前结束时会被删除。** 超时、步骤被拒绝、回合停止或创建请求没有收到响应，都不会再留下容器。应用关闭时，会先等待最多 10 秒以完成正在进行的删除，并在停止后台任务期间再为触发的删除等待最多 5 秒。独立于应用，代理会在创建请求未被 daemon 以 4xx 拒绝后的 `SANDBOX_PROXY_MAX_LIFETIME` 秒停止并删除每个沙箱容器（包括返回 5xx 或 120 秒内未返回的创建），除非应用已先将其删除（默认 1800；应大于 `SANDBOX_TIMEOUT`），并为其添加 `fim-one.sandbox=1` / `fim-one.project=<compose project>` 标签；`deploy.sh` 只会根据这些标签删除自身项目的沙箱。**升级说明：** 早期代理启动的沙箱没有标签，因此本版本在某目录中首次运行 `deploy.sh` 时，还会删除主机上所有既没有 `fim-one.project` 也没有 `fim-one.sandbox` 标签、名称匹配 `fim-sandbox-<hex>` 的容器，包括同一主机上尚未升级的其他 FIM One 部署的容器；这些部署中正在运行的任务会失败。删除成功后，`deploy.sh` 会在自身旁边写入 `.deploy-swept-unlabelled`，后续运行会跳过清理；`DEPLOY_SWEEP_UNLABELLED=1` 会再次运行，`=0` 则永不运行。`DEPLOY_DRY_RUN=1` 会列出将要删除的容器。
-- **key 只会生成到已挂载的 key store 中。** 当 `/var/lib/fim-one/secrets` 或其上方目录没有卷（例如自行编写的 compose 文件没有 `app_secrets` 卷；tmpfs 不算），且 `.env` 中缺少 key 时，容器会拒绝启动，而不是生成一个在下次重新创建时被删除的 key。请挂载该卷或设置 key；`FIM_ALLOW_UNMOUNTED_KEY_STORE=true` 可覆盖此行为。
-- **通过邮件发送的验证码会按地址和客户端限流。** 对于一个地址和用途，一天内前 3 个验证码会立即发送；之后每个验证码都要等待 1 分钟，再等待前一次的两倍，最多等待一小时，因此每天最多约发送 30 个；该等待时间由所有为该地址请求验证码的人共享。未登录时，一个客户端地址每小时可请求 30 个验证码并尝试 60 次，每个验证码最多尝试 3 次（`AUTH_CODE_SENDS_BEFORE_COOLDOWN`、`AUTH_CODE_SEND_COOLDOWN_MAX_MINUTES`、`AUTH_CODE_SENDS_PER_IP_HOUR`、`AUTH_CODE_CHECKS_PER_IP_HOUR`、`AUTH_CODE_TRIES_PER_CLIENT`）。地址比较时不区分大小写，也不考虑域名末尾的点，因此 `name@example.com.` 会按 `name@example.com` 计数、存储和查找。超过任一限制的请求，以及同一地址在一分钟内请求第二个验证码，都会返回 429 和剩余等待秒数（`error_args.seconds`），无论该地址是否拥有账户。已登录用户请求密码重置验证码时有独立计数。
-- **失败的密码登录会按账户和客户端地址限流。** 15 分钟内失败 5 次后，账户的密码登录会被拒绝 15 分钟；连续再次锁定时，每次锁定时间翻倍，最多 24 小时。客户端地址一小时内失败 20 次后会返回 429（`too_many_login_attempts`）。尝试次数会在比较密码前写入数据库，因此并发请求不能共用同一个计数。被锁定的账户会像密码错误一样响应，并且每次拒绝都会比较密码哈希。成功登录或任何密码重置（用户执行、通过忘记密码流程执行或管理员执行）都会清除计数；使用邮件验证码登录不受锁定影响（`AUTH_LOGIN_FAILURES_PER_ACCOUNT`、`AUTH_LOGIN_LOCK_MINUTES`、`AUTH_LOGIN_FAILURES_PER_IP_HOUR`；设置为 `0` 可关闭规则）。锁定会写入服务器日志和登录历史（`account_locked_now`、`account_locked`）。
-- **对登录或密码重置验证码的请求会对所有地址返回相同结果。** 只有活跃账户的地址会收到验证码；为不存在账户的地址验证验证码时，会像验证码错误一样响应：先检查验证码，再查找账户。
-- **密码登录会以非服务器错误的方式处理异常输入。** 长度超过 72 字节的密码只比较前 72 字节，与 bcrypt 的行为一致；没有密码的账户和格式错误的已存储哈希都会按凭据错误处理；包含无法存储字符的地址会返回 422。422 响应不会重复提交的值。
-- **更多地址形式会被视为出站请求的内部地址。** web fetch、HTTP requests、连接器、URL 导入、自定义模型端点和数据库连接器背后的地址检查，还会拒绝表示内部 IPv4 主机的 IPv4-compatible IPv6、NAT64 和 6to4 地址，以及 Teredo、site-local 地址和 `198.18.0.0/15`。如果机器的 DNS 代理在 fake-IP 模式下从 `198.18.0.0/15` 返回公共名称，则设置 `SSRF_ALLOW_FAKE_IP_RANGE=true`。解析到内部地址的主机名和无法解析的主机名会得到相同响应（“does not resolve to a public address”），出站请求和数据库连接器均如此；服务器日志会说明具体原因。
-- **被拒绝的出站请求不会指出主机解析到的地址。** web fetch、HTTP requests、连接器、自定义模型端点或数据库连接器拒绝内部网络主机时，消息只会说明地址是内部地址，不会显示具体地址；主机和解析结果会写入服务器日志。内部数据库连接器主机和无法解析的主机会得到相同消息。
-- **未通过验证码注册的邮箱地址不再视为已验证。** 未经过邮件验证码的注册（关闭验证或没有 SMTP 服务器）现在会将地址存为未验证。通过 GitHub、Google、Discord 或 Feishu 登录时，只有在已有账户的地址已验证的情况下，才会通过邮箱关联到该账户；否则会为其创建独立账户。两个账户拥有同一地址时，密码会登录到设置该密码的账户，邮件验证码会登录到地址已验证的账户。此变更前注册的账户保留原有状态；要使用同一账户登录密码和提供商，请在登录后通过 Settings → Account 关联提供商。
-- **未验证地址首次接受的验证码会使账户归该地址持有人独有。** 当登录验证码或密码重置验证码被账户接受，且账户地址尚未验证时，地址会变为已验证；此前进入该账户的方式会停止工作：其密码（除非同一请求设置了新密码）、已登录会话和 refresh token、已关联的 GitHub、Google、Discord 或 Feishu 登录，以及双因素认证；其 API keys 会被停用。此前为该账户运行或发送数据而配置的内容会被关闭但不会删除：工作流计划会被关闭；工作流完成 webhook 和触发器 key 会被暂停，但其 URL 和 key 会保留（`access_suspended_at`；被暂停 key 的调用者会得到与未知 key 相同的 `401 invalid_api_key`，而服务器日志和拒绝运行记录会写明真实原因）；模型设置指向自定义端点的智能体、自有 `base_url` 的模型配置，以及账户的连接器、MCP 服务器和通道都会被停用；智能体完成通知会被关闭但保留通道；个人系统指令和默认智能体会被清除并保留以供恢复；账户正在运行的工作流会被取消，未完成的审批请求会被关闭。唯一会被删除的是账户为属于其他用户或组织的连接器和 MCP 服务器保存的自有凭据，账户持有人需要重新授权。组织成员关系和角色不会改变。下次登录时，持有人会看到通知（`GET /api/auth/me` 中的 `security_notice`），列出所有变更，并在通知中提供可恢复项目的按钮：API keys、智能体、连接器、MCP 服务器、通道，以及工作流 webhook 和触发器 key（`POST /api/workflows/{id}/resume-access`）；系统指令和默认智能体通过 `POST /api/auth/me/security-notice/restore` 恢复。计划和完成通知需在工作流和智能体设置中重新启用，模型配置则需由平台管理员重新启用。通知会一直保留，直到被忽略（`POST /api/auth/me/security-notice/dismiss`）；审计日志会将此步骤记录为 `auth.sessions_revoke`。会话、文件、知识库、智能体和工作流仍归该账户所有。地址已验证的账户（包括所有未验证状态引入前注册的账户）不受影响。当审批步骤通过邮箱地址指定审批人，而两个账户拥有该地址时，会选择地址已验证的账户。**升级：** 迁移 `c2p5a1b2c3d4` 会添加 `workflows.access_suspended_at` 和 `users.security_notice`。
-- **未验证地址首次完成验证还会关闭账户的技能、内联工作流、共享和订阅。** 除上述内容外，在该时刻之前创建的记录还会进行以下变更：账户的技能会被停用（其内容仍会添加到每个聊天中）；状态为 `active`、可由智能体内联运行的工作流会退回 `draft`，直到持有人再次将其设为 active；账户向组织或 Market 共享的智能体、知识库、技能和工作流会退回个人状态，就像取消发布一样；通知会记录每个资源原本的共享位置，并将其以 `unpublished` 写入组织审核记录；账户对他人发布资源的订阅会被移除，因为在没有智能体的聊天中，每个已订阅的连接器、MCP 服务器、智能体、工作流和技能都会提供给模型，持有人的消息可能因此访问发布者选择的端点。通知会列出全部项目（`skills`、`workflows_inline`、`shared`、`subscriptions`）。持有人可通过 `POST /api/auth/me/security-notice/restore` 恢复技能和工作流、在原共享位置再次共享智能体、技能或工作流，以及重新订阅；对于 `shared` 或 `subscription`，还需提供 `resource_type` 和 `resource_id`。再次共享和订阅会执行当时的常规发布和订阅检查（成员资格、审核、资源是否仍在共享）；被拒绝的项目会列在 `skipped` 下，并保留在通知中；若账户已不再是组织成员，原因会是 `not_org_member`。同时运行的恢复操作会分别保留对通知所作的修改。`GET /api/auth/me` 会通过 `security_notice.restorable_shared` 和 `security_notice.restorable_subscriptions` 返回仍可恢复的项目。知识库已不能共享，因此会列出但不会提供恢复选项。无需迁移。
-- **向构建器助理显示智能体模型设置时会遮盖其 key。** 智能体构建器的指令和设置工具会将智能体内联模型设置中的 `api_key`，以及存储在名称类似 `token`、`secret` 或 `password` 的 key 下的其他值显示为 `****`。在此变更前已打开的构建器会在下次打开时刷新指令。
-- **模型设置指定自有端点的智能体只能由其所有者使用。** 内联模型设置带有 `base_url` 的智能体不能再发布或重新提交，共享智能体也不能被设置为此类配置（`agent_model_endpoint_not_shareable`）。**升级：** 已经共享的此类智能体会保持发布状态，但其订阅者和其他成员会收到 `agent_model_endpoint_private` 而无法使用，直到所有者选择已配置的模型，或平台管理员通过 `PATCH /api/admin/settings` 将 `shared_custom_model_endpoints` 设置为 `true`；后者允许发布此类智能体并让其他人使用它们。选择已配置模型的智能体不受影响。参见 [Agents with a custom model endpoint](/architecture/organization#agents-with-a-custom-model-endpoint-are-the-owners)。
-- **数据库连接器不会以任何端口访问应用自身数据库和 Redis 的主机。** `DATABASE_URL` 和 `REDIS_URL` 的主机（包括 `?host=` 参数和多主机 URL 中的每个主机）都会按解析后的地址与连接器目标比较，与端口无关；其中任何主机无法解析时，数据库连接器都会被拒绝，服务器日志会说明原因。无法解析的 `DB_CONNECTOR_ALLOWED_HOSTS` 条目会写入服务器日志；用户只会得知该设置无效。
-- **文档转换对归档和下载有固定限制。** ZIP 格式文档（`.zip`、Word、Excel、PowerPoint、EPUB）在解包前会被拒绝，若所有嵌套归档合计解包大小超过 256 MB、包含超过 5,000 个文件，或归档嵌套超过三层（`MARKITDOWN_MAX_UNPACKED_BYTES`、`MARKITDOWN_MAX_ARCHIVE_MEMBERS`、`MARKITDOWN_MAX_ARCHIVE_DEPTH`）；这适用于 `convert_to_markdown`、知识库摄取和上传预览。`convert_to_markdown` 的 URL 下载会在开始 60 秒后停止。读取 Word 文档的 `mammoth` 要求 1.11.0 或更高版本。**行为变更：** 经过出站地址检查的请求（web fetch、HTTP requests、连接器、URL 导入、自定义模型端点）不再使用服务器环境中的 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY` 或 `.netrc`；只能通过代理访问互联网的部署需要为这些请求配置透明代理。
-- **只读检查会列出会被上述规则拒绝的已存储记录。** `python -m fim_one.web.services.upgrade_check`（或 `--json`）会列出主机被拒绝的数据库连接器、具有自定义模型端点的智能体（以及其他人是否会被拒绝使用它们），以及其已存储头像不会显示的账户；该命令不会修改任何内容。参见 [Checking stored data before an upgrade](/security#checking-stored-data-before-an-upgrade)。
-- **验证码并发提交时也会遵守尝试次数限制。** 邮件验证码（登录、注册、密码重置）允许尝试五次；每次尝试现在都会在比较验证码前、通过单条数据库语句计数，因此并发请求不能共用一个计数。验证码只接受一次，即使正确验证码在同一时刻到达两次也如此。双因素步骤也会用相同方式按 15 分钟计算五次失败，身份验证器验证码和备用验证码均适用；备用验证码只会被消费一次。验证码使用恒定时间比较。注册时错误的验证码不再消耗邀请代码。
-- **数据库连接器只访问公共地址，除非管理员允许内部主机。** 应用会解析数据库连接器主机；若解析到私有、环回、链路本地、共享地址或元数据地址，就会拒绝连接。检查会在保存连接器、测试连接以及每次打开连接时运行，并适用于所有驱动和所有用户。管理员可以在新的 `DB_CONNECTOR_ALLOWED_HOSTS` 设置中列出内部数据库（地址、网络、主机名，可选端口）；应用自身的数据库和 Redis 永远不允许。主机字段必须是裸主机名或 IP 地址；用户名、密码、数据库、架构和字符集中的控制字符会被拒绝。**升级：** 指向内部主机的连接器会停止连接，直到将其主机加入 `DB_CONNECTOR_ALLOWED_HOSTS` 并重启应用。
-- **智能体上的自定义模型端点只会使用随端点提供的 key 调用。** 智能体的内联模型设置（通过 API 设置的 `model_config_json`）只有在同时提供自有 `api_key` 时才能指定自有 `base_url`；平台模型凭据只会用于平台端点。此类端点必须是公共 `http(s)` 地址（私有、环回、链路本地和元数据地址会在保存智能体时以及每次连接时被拒绝，且不会跟随重定向），并会按输入地址调用 OpenAI 兼容的 chat-completions API：模型名称会原样传递，不会选择其他路由；此类端点的错误只会报告 HTTP 状态，不会报告响应正文。未提供 key 或使用不支持的 `provider` 保存设置时，会返回 400。已有智能体若已存储带 `base_url` 但没有 `api_key` 的设置，或其 `base_url` 为内部地址，会停止响应并返回配置错误，直到所有者添加 key、移除 `base_url` 或选择管理员配置的模型；内部网络上的模型应放在 Admin → Models 中。选择已配置模型的智能体（包括 UI 创建智能体的默认设置）不受影响。
-- **文档转换工具只读取上传文件和 Web URL。** `convert_to_markdown` 接受调用用户上传文件的 `file_id`，或在与 `web_fetch` 相同的地址限制下下载的 `http(s)` URL（每次重定向都会拒绝私有、环回、链路本地和元数据地址）。不再接受本地文件路径、`file://`、`data:` 和其他 URI 方案；之前作为服务器路径传入的文档必须先上传，再通过 `file_id` 引用。下载大小受 `MARKITDOWN_MAX_DOWNLOAD_BYTES` 限制（默认 50 MB）。连接器操作也会拒绝会将请求发送到连接器自身主机以外主机的路径参数。
-- **头像只能是内置头像或用户上传的图像。** 更新个人资料时，可以接受内置头像或空头像值，其他值会返回 422；上传的图片只能通过头像上传设置。显示和移除图片只会操作该账户存储的图像文件。已存储头像值不属于这两类的账户不会显示头像，直到重新选择；无需数据迁移。制品下载链接会对非普通标识符的 id 返回 404。
-- **模板渲染工具只会基于提供的数据计算。** `template_render` 现在会在受限环境中评估模板：模板可以读取上下文变量、循环、分支、定义宏并使用内置过滤器，但不能访问服务器进程中的其他内容。只使用变量、循环、条件、宏和过滤器的模板行为不变；`attr` 过滤器和 `lipsum` 助手不再可用；超过 2,000,000 个字符的结果会被拒绝；每个模板都在独立进程中渲染，并在超过 `TEMPLATE_RENDER_TIMEOUT_SECONDS`（10 s）或 `TEMPLATE_RENDER_MEMORY_MB`（256 MB）后停止；`range` 限制为 100,000 项，渲染限制为 1,000,000 次循环迭代（`recursive` 循环的每一层都会计数）；工具留在会话工作区中的 HTML 文件始终会以普通文件名写入该工作区内。
-- **调用记录会存储被调用的地址，但不会存储其可能携带的凭据。** 用户信息、查询字符串和片段会被删除；形如 token 的路径段（bot token、`;jsessionid=` 参数、编码后的 `?api_key=`、UUID）会存为 `***`，即使地址没有 scheme 也一样。作为资源 id 的 UUID 也会被屏蔽，因为无法与 token 区分。组织管理员可以读取这些记录；`db://` 和 `mcp://` 地址保持原样。
-- **管理员取消发布他人的资源时，不再看到其内容。** 取消发布对资源所有者、资源共享组织的管理员以及平台管理员开放；此前三者都会看到所有者视图。组织管理员取消发布其他成员的 MCP 服务器时，会收到其 URL、命令、启动参数以及解密后的环境变量和 header；连接器会暴露 base URL、操作和配置；智能体会暴露指令和模型设置；工作流会暴露蓝图和 webhook URL；技能会暴露内容和脚本。现在只有所有者能收到这些内容，其他人会看到列表向其展示的精简视图。若共享 MCP 服务器曾被非所有者取消发布，请轮换其中保存的凭据。
-- **行为变更：当“Allow credential fallback”关闭时，地址或启动参数包含凭据的 MCP 服务器仅归其所有者使用。** 关闭 fallback 时，其他用户连接共享 MCP 服务器应使用自己的环境变量或 header，绝不会使用所有者的凭据。但服务器 URL 和 stdio 启动参数始终属于所有者，因此所有者放入其中的 token（例如 `https://host/mcp?token=…`、`https://user:pass@host/…`、`--api-key sk-…`）此前会发送给每个其他用户；这些用户只需保存任意自己的凭据即可进入。现在这类服务器会对除所有者外的所有人返回 `403`（`mcp_server_address_private`）：在聊天、委派智能体和工作流 Agent 步骤中，其工具不会出现；工作流 MCP 步骤会失败并给出原因；步骤编辑器的工具列表会返回该错误。若 URL 包含 user-info、查询字符串或片段，就算命中；启动参数在参数名的完整单词中包含 `token`、`key`、`secret`、`password`、`auth`、`credential` 或 `bearer` 的 flag、赋值或 header 也算（`--api-key`、`API_KEY=`、`X-Api-Key:`，但不包括 `--keyboard-layout`、`--max-tokens`、`--no-auth` 或 `--key-file`）；符合 URL 规则的 URL、已知 token 形状（`sk-…`、`ghp_…`、`xoxb-…`、AWS key id、JWT、`Bearer <token>`、任意 UUID 或较长的不透明值）、Docker 的 `-e NAME=VALUE`，以及带密码的连接字符串也算。URL 路径段若呈现 token 形状也算，例如托管自动化服务器使用的地址：`https://mcp.zapier.com/api/mcp/s/<secret>/mcp`、`https://host/<32 hex>/sse`；包括 UUID、16 个或更多十六进制字符、20 个或更多混合字母数字字符、已知 token 前缀或 `;name=value` 路径参数。知名服务器（GitHub、Linear、Notion、Sentry、Atlassian 等）的固定地址不会被标记。路径规则只是基于形状的猜测，因此消息会说地址“可能包含凭据”；短的或普通单词形式的 secret 路径段，以及单独的参数，不会被识别。所有者不受影响，fallback 开启的服务器也不受影响。其他用户会在卡片上看到“Only its owner can use this server”，而不是被要求配置 key；此类服务器不会提供“Configure My Keys”，Market 会在订阅前说明这一点，依赖此类服务器的解决方案会将其单独列出，而不是列在需要用户 key 的依赖项中。**升级说明：** 这种 fallback 关闭的共享服务器在升级后会对订阅者停止工作。其所有者会在服务器卡片、编辑器以及保存或发布服务器时看到警告（所有者共享的智能体或工作流使用的个人服务器也一样），警告会指出命中的部分（查询字符串、路径段、参数名，但绝不会显示值）。所有者可以将凭据移入 header 或环境变量（其他用户随后提供自己的凭据），或者打开 fallback（没有自己凭据的其他用户会使用所有者的凭据，即服务器上保存的地址、header 和环境变量）。参见 [Credential Fallback](/architecture/organization#credential-fallback)。
-- **HTTP 客户端请求日志不再打印 URL 中携带的凭据。** 默认日志级别下，HTTP 库会为每个请求写入包含完整 URL 的一行，MCP SDK 会在连接失败时写入包含 URL 的 traceback。因此，类似 `https://user:pass@host/mcp?token=…` 的 MCP 服务器地址、查询字符串中带 key 的连接器 base URL，或 secret 位于路径段中的 webhook URL，都会在每次调用时进入服务器日志。现在 `httpx`、`httpx2`、`httpcore` 和 MCP SDK 的记录在写入前都会删除 user-info、查询字符串、片段和形如 token 的路径段，且适用于每个 worker 进程。
-- **日志和错误消息不再引用 MCP 服务器 URL 或启动参数中的凭据。** 连接 MCP 服务器时此前会记录完整 URL 和启动参数；连接失败时，包含查询字符串和 user-info 的 URL 会进入服务器日志、失败的工作流 MCP 步骤，以及聊天中 MCP 工具的响应（无论工具通过 `mcp` 工具、作为独立工具还是提供给委派智能体）。所有者借给用户的服务器不会向用户显示地址，但用户可能从中读取 token。现在 URL 的日志和报告会删除 user-info、查询字符串和片段；启动参数会被计数但不会打印。形如 token 的路径段（`/api/mcp/s/<secret>/mcp`、webhook 的 `/hook/<uuid>`）会显示为 `***`，调用记录中也一样；token 通过点号或括号连接到短词的路径段（`/hook.sk-live-…`、`/v1/key.<32 hex>`）也会被屏蔽。“Test connection”仍会向所有者显示原始错误。
-- **只读 MySQL 或 MariaDB 连接器不再能利用检查器和服务器对语句的不同解析来写入文件。** MySQL 只有在 `--` 后出现 ASCII 空格或控制字符时才开始注释，并将 U+3000、U+00A0 和 U+0085 视为名称的一部分；只读检查器调用 Python，而 Python 会将这些字符视为空白，并且不会将 U+007F 视为空白。利用这种差异构造的语句（`SELECT 1 --<U+007F>' … IN
-TO OUTFILE '/tmp/x'`）可以隐藏 `INTO OUTFILE`，并被服务器执行。在全局 SQL mode 为 `NO_BACKSLASH_ESCAPES` 的服务器上，反斜杠置于引号前也能达到同样效果（`SELECT '\' , LOAD_FILE(…) , '\'`）。现在检查器遵循服务器的字节规则（只将 ASCII 字母、数字和空白作为相应字符；所有非 ASCII 字符都属于名称；名称只进行 ASCII 大小写折叠）；任何数据库上的只读连接器都会在引号外拒绝除 tab 和换行外的控制字符，以及任何非 ASCII 空白或不可见字符。注释内的非 ASCII 字符在 PostgreSQL 和 MySQL 上允许出现（例如中文注释中的全角空格、emoji 的连接符）；注释结束位置只由 ASCII 决定。所有只读 MySQL 会话都会设置为不使用 `NO_BACKSLASH_ESCAPES` 和 `ANSI_QUOTES` 的 SQL mode（以及隐含后者的组合模式，例如 `ANSI`），使字符串结束位置与检查器预期一致。对于运行在 `ANSI_QUOTES` 或 `NO_BACKSLASH_ESCAPES` 模式的服务器，只读连接器有行为变更：`"name"` 是字符串，反斜杠用于转义，与 MySQL 默认模式一致；如需写名称，请使用反引号。读写连接器保留服务器自己的模式，因此现有 SQL 的含义不变。
-- **在 MySQL 中，绑定的数字或布尔值不再匹配文本列的每一行。** MySQL 将数字与文本列比较时，会把每一行文本转换为数字，非数字文本会计为 0。因此工作流步骤的 `WHERE api_token = {{token}}` 在变量为数字 `0` 或 `false`（触发器调用者可以发送这些值）时会返回所有行。在 MySQL 和 MariaDB 中，现在每个绑定值都会作为文本发送（`0` 作为 `'0'`，`true` 作为 `'1'`）：与文本列比较时按文本比较，与数字列比较时 MySQL 仍按值比较。反方向仍使用 MySQL 自身的宽松行为，未改变：文本与数字列比较时由 MySQL 转换（`'5abc'` 计为 5，其他文本计为 0），因此若输入必须是数字，应在查询前通过 Condition 步骤验证；Start 步骤不会检查输入类型。唯一例外是 `LIMIT` 和 `OFFSET` 后面，此时 MySQL 只接受裸整数；该位置的值必须是非负整数，否则步骤失败。PostgreSQL 不受影响。
-- **MySQL 或 MariaDB 连接器不再将一个查询的会话状态带到下一个查询，绑定值也不再依赖会话字符集。** 连接使用连接池，一个连接会保留上一个查询留下的用户变量、命名锁、`sql_mode` 和客户端字符集。在读写连接器上执行 `SET NAMES gbk` 后，该连接上的下一个查询会以 gbk 运行，此时转义引号并不安全，绑定到工作流 SQL 的值可能跳出字符串（`縗' OR 1=1 -- ` 会返回所有行）。现在每个查询都会从重置后的会话开始（`COM_RESET_CONNECTION`，要求 MySQL 5.7.3+ 和 MariaDB 10.2.4+，之后设置连接器字符集；若未另行设置则为 `utf8mb4`）；较旧服务器上的连接完全不会复用。查询结束后会再次清理会话，因此命名锁（`GET_LOCK`）或临时表不会在连接池中等待时继续保留；只读连接器会完全拒绝锁函数（`GET_LOCK`、`RELEASE_LOCK`、`IS_FREE_LOCK`、`IS_USED_LOCK` 和 PostgreSQL 的 `pg_advisory_*`）。无论 checkout 到 release 期间发生什么（包括请求被取消），连接都会归还连接池；若重置过程中连接被切断，则关闭连接而不会复用。连接器选择的数据库也会再次设置：读写连接器中的 `USE other` 只影响该条语句，不会将池中连接后续查询永久切换到另一个数据库（只读连接器会拒绝 `USE`）。如需读取另一个数据库，请写 `other.table`。没有配置数据库的连接器没有可恢复的数据库：执行 `USE` 选择数据库后，该连接不会复用。绑定文本不再转义，而会写成十六进制字面量（`_utf8mb4 X'…'`），因此在任何字符集和 SQL mode 下读取结果都相同。
-- **只读 PostgreSQL 连接器会拒绝执行查询之外操作的函数。** 只读事务会阻止表写入，但不会阻止越过事务边界的函数。若数据库账户权限足够，`dblink_exec` 可以通过第二个连接写入，`pg_read_file` 和 `pg_ls_dir` 可以读取服务器文件，`lo_export` 可以写入文件，`pg_terminate_backend`、`pg_reload_conf`、`pg_switch_wal` 和 `pg_sleep_for` 也可以执行。只读连接器现在会拒绝调用 `dblink*`、`pg_read_*`、`pg_ls_*`、`lo_import`、`lo_export`、`pg_sleep*`、`pg_terminate_backend`、`pg_cancel_backend`、`pg_reload_conf`、`pg_switch_wal`、`pg_rotate_logfile`、`pg_stat_reset*`、`pg_create_restore_point`、`pg_logical_emit_message`、`pg_stat_file`、`pg_current_logfile`、`ts_stat`、`query_to_xml`/`table_to_xml`/`cursor_to_xml`/`database_to_xml`/`schema_to_xml` 系列函数（这些函数会运行自己的查询文本）、复制槽和复制源函数，以及 `set_config`，但 `set_config('<name>', value, true)` 除外（只对当前事务有效，而只读连接器会回滚该事务）。其中名称必须作为字符串写出，且只能是 `search_path`、`datestyle`、`timezone`、`intervalstyle` 或 `extra_float_digits`；会改变查询行为的设置（`statement_timeout`、`lock_timeout`、`role`、`session_authorization`、`row_security`、`transaction_*` 设置）仍会被拒绝。允许使用 `U&'…'` 字符串，但不允许 `U&"…"` 名称和 `UESCAPE` 子句。还会拒绝 `pg_notify`、`pg_export_snapshot`、`pg_promote`、备份函数（`pg_backup_start`/`pg_backup_stop`、`pg_start_backup`/`pg_stop_backup`）、`pg_wal_replay_pause`/`pg_wal_replay_resume`、`pg_import_system_collations` 和 `pg_log_backend_memory_contexts`。通过按 PostgreSQL 的实际方式读取语句，三种绕过列表的方法也被关闭：`--` 注释在回车和换行处结束，非 ASCII 字符属于名称（因此 emoji 后面的 `$$` 不会开始字符串，美元引号标签本身也可以是非 ASCII），并且只读连接器会拒绝使用 `\XXXX` 转义拼写名称的 `U&"…"`。查询超时现在也会在客户端强制执行；服务器因运行时间过长而停止的查询会报告为超时。只有调用会被拒绝，具有这些名称的列或字符串不会被拒绝。这是已知名称列表，数据库中还可能有其他函数；真正的边界是连接器数据库账户的权限。请使用只能 `SELECT` 连接器应看到内容、且没有超级用户、文件访问或复制权限的账户。
-- **只读 MySQL 或 MariaDB 连接器不再能通过 `/*! … */` 注释执行 DDL 和管理语句。** MySQL 会将这类注释内部作为 SQL 执行。只读检查此前将其跳过为注释，看到后面的 `SELECT`，因此会放行 `/*!CREATE TABLE x AS*/ SELECT …`、`/*!DROP TABLE …*/`、`TRUNCATE`、`RENAME`、`ALTER VIEW`、`CREATE USER`、`GRANT` 和 `SET GLOBAL`；MySQL 的只读事务不会阻止这些操作（DDL 前会提交事务，`SET` 在其中也被允许）。这适用于聊天、连接器页面上的查询框和工作流步骤。现在只读连接器会拒绝任何 `/*! … */` 或 `/*M! … */` 注释，并且所有检查规则（首个关键字、多条语句、`INTO`、被拒绝函数）都会针对连接器数据库实际读取的语句执行，在移除注释和字符串后检查，而不是检查原始文本。同一变更也取消了对普通读取的错误拒绝：名为 `update`、`delete` 或 `merge` 的列或别名；包含 `sleep(`、`benchmark(` 或 `load data` 的字符串；注释或字符串中的 `;`；反斜杠紧邻 `delete` 前的引号；`(SELECT …) UNION (SELECT …)`、`TABLE t` 和 `VALUES (…)`；MySQL 开头的 `#` 注释；以及 `WITH` 子句函数调用后的 `replace` 或 `create` 等别名。在 DM8 中，由于检查器后没有只读事务，`INSERT`、`UPDATE`、`DELETE` 和 `MERGE` 在引号外的任何位置仍会被拒绝，包括作为列名或别名。
-- **只读数据库连接器不再可能被写入。** 只读开关此前只检查 SQL 的第一个单词，因此三类以读取形式开始但会修改数据的语句仍可执行：`WITH` 子句中的写入（`WITH d AS (DELETE … RETURNING …) SELECT …`）、对写入语句执行的 `EXPLAIN ANALYZE`（会运行被解释的语句）以及 `SELECT … INTO`（会创建表）。这适用于聊天、连接器页面上的查询框和工作流步骤。现在只读连接器会在只读事务中运行每个查询，由数据库本身拒绝写入：PostgreSQL、KingbaseES 和 HighGo 使用始终回滚的 `READ ONLY` 事务；MySQL 和 MariaDB 使用 `START TRANSACTION READ ONLY` 与 `ROLLBACK`，拒绝行变更（MySQL 不会拒绝其中的 `CREATE`/`DROP`/`ALTER`，这些仍由首个关键字检查拒绝）。首先运行的检查也更严格，适用于所有数据库类型：只读连接器会拒绝查询中任何位置的 `INSERT`、`UPDATE`、`DELETE` 和 `MERGE`、`SELECT … INTO`，以及对非 `SELECT` 内容的 `EXPLAIN ANALYZE`；字符串和注释中的关键字不计入检查，注释也不能再隐藏它们。对于数据库在字符串或注释解析上的差异（`#`、`$$`、引号前反斜杠），SQL 会按连接器自身数据库的方式读取，并对反斜杠情况按两种方式读取。DM8 在此版本中没有只读事务，只依赖该检查。只读连接器的行为变更还包括：拒绝 `SELECT … FOR UPDATE`、`FOR SHARE`、`FOR KEY SHARE` 和 MySQL 的 `LOCK IN SHARE MODE`；拒绝 MySQL 中的 `:=`（它会设置会话变量）；调用会写入数据的函数（`nextval()`、插入审计行的函数）的查询也会失败；如需这些操作，请将连接器切换为读写。关闭只读的连接器不受影响。
-- **行为变更：使用触发器 key 启动的工作流会用代码和固定句子报告失败运行。** `POST /api/workflows/trigger` 此前会在 `error` 中返回引擎原始文本：失败步骤的 id，或内部异常消息。key 持有者不是已登录用户，因此响应现在会返回 `error_code`（`workflow_step_failed`、`workflow_run_timed_out`、`workflow_run_cancelled` 或 `workflow_run_failed`），并在 `error` 中返回该代码对应的固定句子。失败步骤及其消息（例如数据库错误消息）会放在运行历史中，工作流所有者可以读取。解析 `error` 中步骤 id 的集成应改为读取 `error_code`。若运行因已保存工作流无效而被拒绝，也会以相同方式响应：`invalid_blueprint` 和固定句子；此前响应会引用故障及其所在步骤。
-- **通知中的文本不再能通知聊天成员。** 完成摘要会引用用户消息和回答，`send_notification` 会发布模型写出的内容。此前这些文本会原样进入 Slack `mrkdwn` 和 Lark / Feishu 卡片 Markdown，因此 Slack 中的 `<!channel>`、`<!here>`、`<@U…>`，Lark / Feishu 中的 `<at id=all></at>`，以及 WeCom 中的 `<@userid>` 都可能触发通知；Slack 的 `<url|label>` 还可能以其他标签显示链接。现在 Slack 正文会转义（`&`、`<`、`>`），这些序列会按原文显示；依赖 `<url|label>` 的通知会原样显示该文本，普通 URL 仍会被 Slack 链接。在 Lark / Feishu（webhook 卡片，以及 Feishu 应用的文本通知、完成卡片和审批卡片）和 WeCom 中，mention 标签会作为文本显示，不再解析。
-- **发送到邮件通道的文本不再携带 HTML。** 发往邮件通道的通知此前会将正文原样作为 HTML 发送。该正文来自模型传给 `send_notification` 的内容，因此智能体读取的页面或文档可能让它向通道收件人发送带其他标签的链接、远程图像或表单；此前只有完成通知会转义正文。现在每条通知的正文都会像完成通知一样转义：标签会以输入的字符送达，`**bold**` 仍会渲染，并保留换行（此前换行会折叠成一个段落）。这适用于 `send_notification`、通道的 “Send Test Message” 和管理员通知端点；管理员通过 `POST /api/notifications/send` 向邮件提供商发布 HTML 时，收件人现在会看到文本。主题不变。
-- **邮件收件人 allowlist 不再能通过末尾带允许地址的文本绕过。** `SMTP_ALLOWED_DOMAINS` / `SMTP_ALLOWED_ADDRESSES` 此前会检查每个逗号分隔项最后一个 `@` 后的内容，因此 `<victim@other.com> a@allowed.com`、`x@other.com@allowed.com` 或 `x@other.com;a@allowed.com` 都会被视为允许，而邮件服务器实际会发送到另一个地址。这适用于 `email_send` 工具（`to`、`cc`、`bcc`）和邮件通道的收件人。现在每个收件人必须严格是一个普通地址（`name@example.com`）：显示名称、尖括号、空格、分号、括号、第二个 `@`、控制字符和非 ASCII 字符都会被拒绝；工具返回 “Not a valid email address”，通道返回 `channel_email_recipients_invalid`。此前保存了此类文本的邮件通道在修正收件人前不会发送任何内容。请将 `Name <a@b.com>` 写成 `a@b.com`。
-- **Feishu 应用通道只能调用 Feishu 自有 API 地址，或运维人员列出的地址。** Feishu 通道配置接受 `base_url`（可通过 API 设置，表单中不可设置）。此前不会检查该值，因此组织管理员可以将其指向服务器可访问的任意主机，包括内部主机；成员按下 Test 时，会将应用凭据发送到该主机，并在错误消息中返回主机响应。现在 `base_url` 必须为空、`https://open.feishu.cn` 或 `https://open.larksuite.com`；其他值在保存通道时会被拒绝（`feishu_channel_base_url_not_allowed`），之前保存了其他值的通道也不会发送，并会说明原因。Feishu 通道的错误消息现在只包含 Feishu 数字错误码，完整响应会写入服务器日志。**私有部署 Feishu 的升级说明：** 升级前，将其 API origin 写入新的 `FEISHU_ALLOWED_BASE_URLS`（逗号分隔，仅限 https，例如 `https://open.feishu.example.com`），否则其通道会停止发送，审批卡片也不会投递。
-- **Feishu 群组选择器会请求通道自身的 Feishu 地址。** Feishu 应用通道表单中的“Pick a group”此前始终调用 `https://open.feishu.cn`，无论通道的 `base_url` 是什么。对于私有部署的 Feishu，这会导致列表为空，并且每次尝试都会将该部署的 app ID 和 app secret 发送给 feishu.cn。现在选择器会调用通道自身使用的地址：编辑时使用已保存通道的 `base_url`；通过 API 创建通道时，使用发送给 `POST /api/channels/discover-chats` 的 `base_url`（表单没有该字段，仍使用 open.feishu.cn）。已保存的 app secret 只会发送到与其一同保存的地址。通道无法保存的地址会在发送任何内容前以 `feishu_channel_base_url_not_allowed` 被拒绝。如果曾经为私有部署通道打开过选择器，请考虑轮换该应用的 secret。
-- **智能体的完成通知只会发送到其所属组织的通道。** 智能体运行结束时可以将用户消息和最终回答发布到通道。此前保存智能体时不检查通道，发送时也只比较已发布到组织的智能体与通道组织，因此个人智能体可以通过 API 使用任意组织通道的 id。现在通知只会发送到智能体所属组织的活跃通道；对于属于某组织成员的个人智能体，也适用相同规则，审批通道已经如此。若保存的智能体完成通道来自你不是成员的组织，会返回 HTTP 403 `completion_channel_denied`。已经指向此类通道的智能体仍会运行，但不再发送通知。
-- **工作流运行、委派智能体和评估运行不再共用 shell、代码执行和文件工具的目录。** 工作流 Agent 步骤运行的智能体、通过 `call_agent` 委派的智能体和评估运行，此前会在一个所有用户和组织共用的回退目录中使用 `shell_exec`、`python_exec`、`node_exec` 和 `file_ops`；未配置 Docker 沙箱时，该目录甚至可能是主机目录，因此一个运行可以读取和修改另一个运行留下的文件。现在每个工作流运行和评估运行都有独立目录，并在运行结束时删除，无论运行完成、失败还是取消；一个 Agent 步骤写入的文件只会提供给同一运行后续 Agent 步骤，其他运行无法访问。从会话委派的智能体会使用该会话目录，并与该会话中的聊天看到相同文件。不带会话 id 的聊天请求不再获得这四个工具。
-- **未选择智能体的工作流 Agent 步骤不再获得 Shell、代码执行或文件工具。** “Select agent”字段为空的 Agent 步骤会运行带内置工具的普通模型。该工具集合此前包括 `shell_exec`、`python_exec`、`node_exec` 和 `file_ops`，并在每个此类运行共用的目录中执行（未配置 Docker 沙箱时位于主机本身），无人监管地处理触发器调用者提供的输入。现在该步骤会获得不包含这四个工具的内置工具，也不包含图像生成和知识库工具（`generate_image`、`kb_list`、`kb_retrieve`）、邮件和通知工具（`email_send`、`send_notification`），以及管理员禁用的任何工具。若要从工作流运行代码或发送消息，请选择包含相应工具的智能体。
-- **智能体无法使用时，工作流 Agent 步骤会失败，而不是在没有智能体的情况下运行。** 如果 Agent 步骤中的智能体已删除、取消发布或因其他原因不可用，步骤此前仍会作为普通模型运行，获得所有内置工具且没有审批闸门；即使所有者已将智能体停用，步骤也会继续运行。现在步骤会以具体原因失败（“not found or not accessible”、“is disabled”）。智能体是否可用会根据工作流作者判断，因此运行共享工作流的人不需要单独订阅其中的智能体；作者失去访问权限后，该步骤会对所有人失败。
-- **Auto 模式会先检查会话、配额和智能体，再请求模型决定路由。** Auto 模式此前会先将消息发送给快速模型，在 Standard 和 Plan 之间选择，之后才进行检查。超出 token 配额的用户（或在需要 plan 但没有 plan 的用户）会在被拒绝前白白消耗一次模型调用；向他人会话 id 发送消息时，响应会返回该会话智能体的状态，而不是“conversation not found”。现在检查会先执行，与另外两种模式一致。
-- **plan 或配额检查失败时，请求会被拒绝，而不会放行。** 读取用户 plan 失败（例如数据库错误）时，检查会将用户视为有资格；plan 配额查询失败时会回退到实例默认值，而未设置默认值时该值是无限。现在模型调用会返回 HTTP 503 `quota_unavailable`（“Your plan and token quota could not be checked. Try again shortly.”），直到查询恢复。
-- **智能体不再可用的会话会停止，而不会在没有它的情况下继续。** 会话开始时使用的智能体被取消发布、用户订阅被移除或智能体被停用后，下一条消息此前会作为无智能体聊天继续：智能体指令和绑定消失，所有可用连接器和 MCP 服务器都会附加进来，并且不会请求确认。现在在此类会话中发送消息会返回 `agent_unavailable`，并建议开始新会话；智能体所有者在智能体停用时也适用，就像其他资源一样。使用已无法访问的智能体开始新聊天时，会返回 `resource_not_found` 或 `resource_inactive`。
-- **在没有智能体的聊天中，标记为“requires confirmation”的操作会先请求确认。** 此类聊天会提供所有可用连接器；连接器所有者标记为需要确认的操作此前会立即运行，因为未选择智能体时确认闸门会被绕过。现在聊天中会显示相同的审批卡片，由用户自行决定；Approve 后运行，Reject 或两分钟未响应后拒绝。ReAct 和 Plan（DAG）模式均会显示卡片。
-- **Feishu 通道只能处理由其自身投递的审批请求。** 任何通道的回调此前都接受对任意请求的点击，因此只要知道请求 id 和审批人的 Feishu id，一个组织配置的通道就能处理另一个组织通道发送的请求。现在点击只有在请求由接收通道承载时才有效；其他情况卡片显示“Confirmation request not found”。仅显示在门户中的请求完全不能通过通道处理。
-- **不符合服务器传输方式的个人 MCP 凭据不再借用所有者凭据。** 所有者关闭共享 MCP 服务器的“allow fallback”后，其他用户应使用自己的凭据，否则无法连接。此前只包含环境变量的个人凭据会被 SSE 或 HTTP 服务器接受，但这些服务器读取 header，最终连接会带着所有者的 header（包括 access token）发出。现在个人凭据只有在提供服务器传输方式实际读取的内容时才算有效（stdio 为环境变量，SSE 和 HTTP 为 header）。没有有效凭据时，服务器不会出现在聊天中，工作流 MCP 步骤会失败并说明需要保存的内容。用户自己的值不再与所有者值合并；凭据查询失败时会拒绝连接，而不是使用所有者凭据。所有者和 fallback 开启的服务器不受影响。
+- **关联到组织身份提供商的账户不再通过未经任何人批准的地址登录。** 当平台管理员以外的人员更改 OIDC、CAS 或 LDAP 提供商的 issuer、服务器地址或目录搜索设置时，通过该提供商的登录会被拒绝（`sso_provider_unapproved`），直到平台管理员在提供商菜单中选择「批准地址」，或撤销该更改。此前，运行新地址的任何人都可以作为关联到该提供商的任意账户登录，包括平台管理员账户。
+- **身份提供商存储的机密信息会保留给保存它的主机。** 将提供商迁移到另一台主机，或关闭 StartTLS 时，会再次要求输入客户端机密或绑定密码（`identity_provider_secret_required`）；此前，存储的机密信息会被发送到新地址。
+- **删除组织会结束其身份提供商所持有账户的会话并删除其 API 密钥，** 与删除提供商本身的效果相同。
+- **不再读取警报或审查 webhook 的响应，** 只读取其状态；非常大或高度压缩的响应可能耗尽服务器内存。
+- **聊天端点只会向已登录的调用方回答消息是否包含屏蔽词。** `/api/react` 和 `/api/dag` 在检查调用方 token 之前就检查管理员的敏感词列表，因此没有有效 token 的请求对于列表中的词会收到 `sensitive_word_blocked`，否则收到 `401`，这会暴露列表内容。现在两者都会先检查 token，与 `/api/auto` 已有的行为一致；没有有效 token 的请求无论内容是什么都会收到 `401`。
+- **出站获取会在时间限制内读取有限大小的内容。** HTTP request 和 web fetch 工具、连接器操作、连接器构建器测试调用、从 URL 导入 OpenAPI、知识库 URL 导入以及 webhook 投递，会在解压后达到大小限制时停止读取响应（HTTP request 工具为 200 KB，网页为 5 MB，连接器操作为 10 MB，OpenAPI 规范为 20 MB，知识库导入为上传限制）；其超时现在也会限制整个交互过程，包括重定向。超过上传限制的 URL 导入会失败，并显示与上传相同的消息。
+- **保存工作流 webhook URL 时，任何可能无法使用的地址都会得到相同的响应。** 无法解析的主机名和解析到内部地址的主机名都会被拒绝，并显示相同的消息。
+- **Azure 的主机端点 `168.63.129.16` 会像云元数据地址一样被拒绝作为出站地址。**
+- **流 ticket 只能打开聊天流端点，使用 API 密钥请求的 ticket 会代表该密钥。** `POST /api/chat/ticket` 返回的 ticket 只会被 `/api/react`、`/api/dag` 和 `/api/auto` 接受；公开 API（`/api/v1/...`）和 MCP 端点（`/api/mcp`）会对其返回 `401`，因此限定为 `chat` 的密钥不再能够在没有 `agents:invoke` 的情况下访问它们。使用 API 密钥请求的 ticket 会携带该密钥的作用域，并在密钥被禁用、删除或过期后停止工作。
+- **受部门限制的组织 token 或嵌入密钥管理员只能管理自己可访问范围内的项目。** 轮换、更改、启用或禁用，以及删除引用了管理员范围之外的智能体或部门的 token，都会返回 `403`（`org_token_out_of_reach`），与创建 token 时一样；更改或删除绑定到管理员看不到的智能体的嵌入密钥时也一样（`embed_key_out_of_reach`）。所有者、内置管理员和平台管理员仍可管理所有 token 和密钥。
+- **关闭 Workflows 模块也会关闭公开的工作流端点和任务中心的重试功能。** 模块关闭时，`POST /api/v1/workflows/{id}/invoke`、`/invoke/stream`、`/invoke/async` 以及从 Tasks 重新提交工作流运行都会返回 `404`（`module_disabled`），与门户中的工作流页面一致。
+- **嵌入式聊天会在连接断开时结束当前轮次。** 使用嵌入 token 发送的 `keep_running` 会被拒绝，并返回 `422`（`embed_keep_running_unsupported`），因此主机页面离开或嵌入密钥被关闭后，轮次无法继续运行。
+- **使用 API 密钥请求的制品链接会随该密钥失效。** `POST /api/conversations/{id}/artifacts/{artifact_id}/link` 返回的链接会在请求它的密钥被禁用、删除、过期或不再具有 `chat` 作用域后失效，而不会继续在剩余的 5 分钟内有效。
+- **敏感词列表适用于 plan 和 Auto 轮次。** `/api/dag` 和 `/api/auto` 会像 `/api/react` 一样，在请求任何模型前拒绝包含屏蔽词的消息；对于通过公开 API 和 MCP 端点运行于 plan 或 Auto 模式的智能体也一样。
+- **身份提供商每小时最多创建 30 个账户。** 超过此数量后，通过提供商进行的首次登录会被拒绝（`sso_signup_limited`），并在审计日志中记录为 `auth.sso_signup_limited`；已经关联账户的人员仍可正常登录。
+- **登录回调页面只接受由其所在标签页发起的登录。** 登录页面上的提供商按钮会在将浏览器跳转出去前，在标签页中写入一次性标记；`/auth/callback` 只有在该标记存在时才会存储 token。携带其他来源 token 的回调页面链接会被丢弃，并要求用户重新登录。
+- **在容器中，代码执行默认使用沙箱，除非明确选择其他方式。** 未设置 `CODE_EXEC_BACKEND` 时，容器中的值为 `docker`（`./start.sh` 中仍为 `local`）。容器中的 `.env` 若残留 `CODE_EXEC_BACKEND=local`，会被忽略并使用沙箱后端，除非设置 `ALLOW_LOCAL_CODE_EXEC=true`。local 后端仍不具备隔离能力。请参阅 [Security](/security#code-execution-and-the-docker-socket)。
+- **更改密码、撤销会话或禁用账户会结束所有会话。** 更改、设置或重置密码、「Settings → revoke all sessions」，以及管理员禁用账户，都会删除 refresh token 并拒绝已经签发的 access token，包括同一时刻刷新出的 token。重新启用账户不会恢复这些 token，必须重新登录。在此版本之前签发的 token 会持续有效，直到下一次登出、更改密码或禁用账户；即使账户在较早登出后再次登录，之前版本的 refresh token 也一样。使用 ticket 进行身份验证的聊天流会在下一次登录后继续工作。正在等待第二因素的登录也会在该更改后被拒绝。**升级：** 迁移 `g4c0e2f7a813` 添加 `users.session_generation`。
+- **第一个管理员通过带 token 的设置页面创建。** 在首次启动前设置 `FIM_SETUP_TOKEN`，并在设置页面输入它。注册和提供商登录无法创建该账户，同时发起两个设置请求也不能让两者都成为管理员。
+- **修复 HTML 选择和 trace-context 解析中的拒绝服务问题。** 文档和页面选择使用 soupsieve 4.1.3 或更高版本，传入的 trace header 使用 OpenTelemetry API 1.45.2 或更高版本解析。FIM One 现在要求 Python 3.11.5 或更高版本，因为没有修复版 soupsieve 能安装在更早的 3.11 版本上。
+- **`python_exec` 在 `local` 后端中运行于独立进程**（[GHSA-8fc7-58fm-rg55](https://github.com/fim-ai/fim-one/security/advisories/GHSA-8fc7-58fm-rg55)）。此前它运行在应用进程中，因此绕过导入和属性限制的代码可以读取应用的 `JWT_SECRET_KEY`、`CREDENTIAL_ENCRYPTION_KEY` 和数据库 URL。现在它运行在子进程中，并使用与 `shell_exec` 和 `node_exec` 相同的清理后环境。`local` 仍不具备隔离能力；共享实例请使用 `CODE_EXEC_BACKEND=docker`。由 Wei Wang（CAICT，[`@curryadmin`](https://github.com/curryadmin)）报告。
+- **第三方登录必须在发起登录的浏览器中完成。** 以前登录状态未与浏览器绑定，因此有人可以向他人发送链接，使对方登录到发送者的账户，或将对方的提供商身份关联到发送者账户。现在服务器会在登录开始时设置短期 cookie，并拒绝没有该 cookie 的提供商回调。在一台主机开始、另一台主机完成的登录现在会失败，因此 `NEXT_PUBLIC_API_URL` 和 `API_BASE_URL` 必须指向同一台主机。状态还会绑定到发起登录的提供商；通过 HTTPS 时，cookie 会带有 `__Host-` 前缀，防止其他子域设置它。由 Zachariah Mithani（AploSec）报告。
+- **数据库构建器工具会检查你是否拥有该连接器**（[GHSA-8f8r-cj2j-6672](https://github.com/fim-ai/fim-one/security/advisories/GHSA-8f8r-cj2j-6672)）。数据库构建器的六个 schema 工具会对智能体指令中写入的任意连接器 ID 执行操作，因此用户可以列出其他用户的表，包括隐藏表，并修改其可见性和描述。现在每个工具都会拒绝调用者不拥有的连接器。由 [`@Subhan1794`](https://github.com/Subhan1794) 报告。
+- **MCP 服务器连接无法通过 DNS 重绑定重定向到内部地址**（[GHSA-v979-wqwc-p93p](https://github.com/fim-ai/fim-one/security/advisories/GHSA-v979-wqwc-p93p)）。SSE 或 Streamable HTTP 服务器的地址以前只检查一次，随后每次连接都会重新解析，因此名称第一次返回公共地址、下一次返回内部地址时就能访问内部主机。现在每个请求都会固定到已检查的地址。MCP 连接也不再使用环境中的代理设置。由 [`@Subhan1794`](https://github.com/Subhan1794) 报告。
+- **订阅技能或工作流不再授予其他组织的资源**（[GHSA-jj7x-hp5r-4mfc](https://github.com/fim-ai/fim-one/security/advisories/GHSA-jj7x-hp5r-4mfc)）。技能可以引用任意连接器、智能体或 MCP 服务器，订阅技能时会一并订阅这些资源，无论它们在哪里共享。现在只有当依赖项的发布者拥有它，或该依赖项在同一组织中共享时，依赖项才会随之加入；技能只能引用其作者可以使用的资源；解决方案的依赖列表只会展示给能看到该解决方案的人员。由 [`@Subhan1794`](https://github.com/Subhan1794) 报告。
+- **平台的 `LLM_API_KEY` 不再发送到提供商自己的端点。** 在 Admin → Models 中保存带有自定义 base URL 且没有 API 密钥的提供商时，以前会使用 `LLM_API_KEY` 调用它，从而把密钥交给运行该端点的人（例如 Ollama 或 vLLM 主机、转发服务）。现在此类提供商调用时不会携带该密钥；没有 base URL 的提供商，或与 `LLM_BASE_URL` 位于同一主机的提供商，仍会使用它。如果其他主机上的提供商依赖平台密钥，请在 Admin → Models 中输入该提供商自己的密钥。
+- **只有系统管理员可以配置 stdio MCP 服务器，并且只有管理员拥有的服务器会启动。** stdio MCP 服务器是在应用容器中运行的命令。创建、编辑、复制、测试和发布 stdio 服务器都需要系统管理员；只有当其所有者是活跃管理员时，服务器才会启动，无论它被用于聊天、工作流步骤、步骤编辑器的工具列表还是测试连接按钮。其他用户拥有的 stdio 服务器会保留并显示为「未启动」，其所有者可以删除它们或将其转换为 HTTP 服务器。`ALLOWED_STDIO_COMMANDS` 的含义现在与文档一致：它是命令名称列表，而不是安全边界。不再读取 `MCP_SERVERS` 环境变量。请参阅 [Security → Code execution and the Docker socket](/security#code-execution-and-the-docker-socket)。
+- **共享 stdio MCP 服务器中，用户自己的凭据只会填充管理员声明的变量。** 非管理员用户可以设置管理员在服务器上列出的环境变量，不能设置其他变量，也不能设置决定进程加载、获取或信任内容的变量（路径、加载器、代理和证书设置）。之前保存的不符合要求的凭据会在使用服务器时被拒绝。管理员应声明用户需要填写的每个变量。
+- **应用容器不再持有 Docker socket。** socket 属于 `docker-socket-proxy` 服务，该服务只负责启动沙箱容器：使用配置的镜像，仅挂载会话工作区，不使用网络，使用固定的非 root 用户，不授予 capabilities，并限制内存、CPU 和进程数量，退出时删除。代理会根据自身从已检查值中构建的请求向 Docker daemon 发出请求，并要求提供只有 API 进程持有的 token。应用镜像不包含 Docker CLI。**运维人员必须更新 `docker-compose.yml`**；步骤请参阅 [Security → Upgrading an existing deployment](/security#upgrading-an-existing-deployment)。
+- **在 Docker Compose 下，代码执行默认使用沙箱容器。** 未设置 `CODE_EXEC_BACKEND` 时，随附 compose 文件中的值现在为 `docker`（以前为 `local`）。使用 `local` 时，只要应用容器能够访问容器运行时，代码执行和 stdio MCP 服务器就不会启动；`shell_exec` 不接受容器运行时命令；`node_exec` 脚本会获得清理后的环境。
+- **沙箱容器没有网络。** Shell 命令在无网络环境中运行，代码执行本来就如此。需要出站访问的运维人员应使用自己的防火墙规则创建带标签的网络（`DOCKER_SHELL_NETWORK`）；请参阅 [Security](/security#code-execution-and-the-docker-socket)。网络还必须使用 `-o com.docker.network.bridge.enable_icc=false` 创建；未使用该选项创建的网络会被拒绝，必须重新创建。
+- **读取工作区内容时不会跟随符号链接。** 制品、卸载的工具输出、渲染后的模板、文件工具和生成的图像只会在会话工作区下以普通文件的形式读取、列出和写入。因此文件工具在工作区内也不再跟随符号链接。
+- **应用在容器中以非特权用户运行。** API 以 `fim`（uid 10001）运行，前端以 `fimweb` 运行，并使用不包含任何密钥的独立环境。首次启动时，入口点会将 `./data` 和 `./uploads` 的所有权交给 uid 10001；在 Linux 主机上，这也会改变主机上的所有者。
+- **已有数据的实例不会生成新密钥。** 未设置 `JWT_SECRET_KEY` 或 `CREDENTIAL_ENCRYPTION_KEY` 时，容器会从自身卷中 root 所有的密钥存储读取密钥，并且只在首次启动（空数据库）时生成密钥，在使用前保存它。如果数据库已有数据且两个位置都没有密钥，**容器会拒绝启动**并指出需要提供的密钥；`FIM_ALLOW_NEW_KEYS=true` 可一次性覆盖此行为，但会放弃使用旧密钥加密的数据。密钥存储永远不会被删除或替换；格式异常的密钥存储也会阻止启动，位于 `data/` 或 uploads 目录中、或位于从挂载点向下非 root 所有或可被其他用户写入的目录下时同样如此；设置为此类位置的 `FIM_SECRETS_DIR` 必须移动。**升级前**，请将实例使用的密钥放入 `.env`。
+- **docker 后端只挂载会话工作区，不挂载其上方或下方的任何内容。** 工作区内的工作目录会被进入，而不是被挂载。
+- **沙箱容器在运行提前结束时会被删除。** 超时、步骤被拒绝、轮次停止，或创建请求没有收到响应，都不会再留下容器。应用关闭时，会先等待正在进行的删除最多 10 秒，再为停止后台任务期间触发的删除额外等待最多 5 秒。独立于应用，代理会在创建请求未被 daemon 以 4xx 拒绝后的 `SANDBOX_PROXY_MAX_LIFETIME` 秒停止并删除每个沙箱容器，包括返回 5xx 或 120 秒内没有响应的请求，除非应用先将其删除（默认 1800；应大于 `SANDBOX_TIMEOUT`），并为其添加 `fim-one.sandbox=1` / `fim-one.project=<compose project>` 标签；`deploy.sh` 只会根据这些标签删除自身项目的沙箱。**升级说明：** 早期代理启动的沙箱没有标签，因此本版本在某个目录中首次运行 `deploy.sh` 时，也会删除主机上所有既没有 `fim-one.project` 也没有 `fim-one.sandbox` 标签的 `fim-sandbox-<hex>` 容器，包括同一主机上尚未升级的其他 FIM One 部署；其中仍在运行的任务会失败。删除成功后，`deploy.sh` 会在自身旁边写入 `.deploy-swept-unlabelled`，后续运行会跳过该操作；`DEPLOY_SWEEP_UNLABELLED=1` 会再次运行，`=0` 永不运行。`DEPLOY_DRY_RUN=1` 会列出将要删除的容器。
+- **密钥只会生成到已挂载的密钥存储中。** 如果 `/var/lib/fim-one/secrets` 或其上方目录没有卷（例如自行编写的 compose 文件没有 `app_secrets` 卷；tmpfs 不算），且 `.env` 中缺少密钥，容器会拒绝启动，而不是生成一个在下一次重新创建时会被删除的密钥。请挂载卷或设置密钥；`FIM_ALLOW_UNMOUNTED_KEY_STORE=true` 可覆盖此行为。
+- **电子邮件验证码会按地址和客户端分别限制。** 对于同一地址和用途，每天前 3 个验证码会立即发出；之后每个验证码都要等待一分钟，再将等待时间加倍，最多等待一小时，因此每天最多大约发出 30 个验证码；该地址的所有请求者共享等待时间。单个客户端地址在未登录时每小时可请求 30 个验证码并尝试 60 次，每个验证码的 5 次尝试中最多使用 3 次（`AUTH_CODE_SENDS_BEFORE_COOLDOWN`、`AUTH_CODE_SEND_COOLDOWN_MAX_MINUTES`、`AUTH_CODE_SENDS_PER_IP_HOUR`、`AUTH_CODE_CHECKS_PER_IP_HOUR`、`AUTH_CODE_TRIES_PER_CLIENT`）。地址比较时不区分大小写，也不考虑域名末尾的点，因此 `name@example.com.` 会按 `name@example.com` 计数、存储和查找。超过任一限制的请求，以及同一地址一分钟内的第二个验证码请求，都会返回 429 和剩余等待秒数（`error_args.seconds`），无论该地址是否拥有账户。已登录用户请求密码重置验证码时使用独立计数。
+- **失败的密码登录会按账户和客户端地址限制。** 15 分钟内失败 5 次后，账户的密码登录会被拒绝 15 分钟；连续再次锁定时，每次时长翻倍，最多 24 小时。客户端地址每小时失败 20 次后会收到 429（`too_many_login_attempts`）。尝试次数会在比较密码前写入数据库，因此并发请求无法共享同一个计数。锁定账户会像密码错误一样响应，并且每次拒绝都会比较密码哈希。成功登录或任何密码重置（用户自行重置、通过忘记密码流程重置或管理员重置）都会清除计数；使用电子邮件验证码登录不会受到锁定影响（`AUTH_LOGIN_FAILURES_PER_ACCOUNT`、`AUTH_LOGIN_LOCK_MINUTES`、`AUTH_LOGIN_FAILURES_PER_IP_HOUR`；设置为 `0` 可关闭对应规则）。锁定会写入服务器日志和登录历史（`account_locked_now`、`account_locked`）。
+- **对登录或密码重置验证码的请求会对所有地址以相同方式响应。** 只有活跃账户的地址会收到验证码；对没有账户的地址验证验证码时，会像错误验证码一样响应：先检查验证码，再查找账户。
+- **密码登录会在遇到异常输入时正常响应，而不是返回服务器错误。** 长于 72 字节的密码只比较前 72 字节，与 bcrypt 行为一致；没有密码的账户和格式错误的存储哈希都会按错误凭据处理；包含无法存储字符的地址会返回 422。422 响应不会重复提交的值。
+- **更多地址形式会被视为出站请求中的内部地址。** web fetch、HTTP 请求、连接器、URL 导入、自定义模型端点和数据库连接器背后的地址检查，还会拒绝代表内部 IPv4 主机的 IPv4-compatible IPv6、NAT64 和 6to4 地址，以及 Teredo、site-local 地址和 `198.18.0.0/15`。如果 DNS 代理在 fake-IP 模式下从 `198.18.0.0/15` 返回公共名称，应设置 `SSRF_ALLOW_FAKE_IP_RANGE=true`。解析到内部地址的主机名和无法解析的主机名会对出站请求及数据库连接器返回相同响应（「无法解析为公共地址」）；服务器日志会说明具体原因。
+- **拒绝出站请求时不会指出主机解析到的地址。** 当 web fetch、HTTP 请求、连接器、自定义模型端点或数据库连接器拒绝内部网络上的主机时，消息只会说地址是内部地址，不会指出具体地址；主机名和解析出的地址会写入服务器日志。内部数据库连接器主机和无法解析的主机也会显示相同消息。
+- **未通过验证码注册的电子邮件地址不再被视为已验证。** 未经过电子邮件验证码的注册（关闭验证或没有 SMTP 服务器）现在会将地址存储为未验证。只有当现有账户的地址已验证时，通过 GitHub、Google、Discord 或 Feishu 登录才会按电子邮件关联到该账户；否则会为该登录创建独立账户。当两个账户持有同一地址时，密码会登录到设置该密码的账户，电子邮件验证码会登录到地址已验证的账户。在此更改前注册的账户保留原有状态；若要使用同一账户的密码和提供商，请在登录后通过 Settings → Account 关联提供商。
+- **对未验证地址首次接受验证码时，账户会归该地址持有者独有。** 当登录验证码或密码重置验证码被某个地址未验证的账户接受时，该地址会变为已验证，之前进入该账户的方式会停止工作：账户密码（除非同一请求设置了新密码）、已登录会话和 refresh token、关联的 GitHub、Google、Discord 或 Feishu 登录以及双因素认证；其 API 密钥会被停用。此前为该账户设置的运行或发送数据的功能会被关闭但不会删除：工作流计划会被关闭；工作流完成 webhook 和触发器密钥会被暂停，但 URL 和密钥仍保留（`access_suspended_at`；暂停密钥的调用者会像未知密钥一样收到 `401 invalid_api_key`，服务器日志和拒绝运行记录会指出真实原因）；模型设置中指定了自定义端点的智能体、具有自有 `base_url` 的模型配置，以及该账户的连接器、MCP 服务器和通道都会被停用；智能体完成通知会关闭但保留通道；个人系统指令和默认智能体会被清除但保留以便恢复；账户未完成的工作流运行会被取消，未完成的审批请求会被关闭。只有一项会被删除：账户自己保存的、属于其他用户或组织的连接器和 MCP 服务器凭据，之后由持有者重新授权。组织成员资格和角色不会改变。下次登录时，持有者会看到通知（`GET /api/auth/me` 中的 `security_notice`），列出上述所有项目，并在通知中提供能够恢复的按钮：API 密钥、智能体、连接器、MCP 服务器、通道，以及工作流 webhook 和触发器密钥（`POST /api/workflows/{id}/resume-access`）；系统指令和默认智能体通过 `POST /api/auth/me/security-notice/restore` 恢复。计划和完成通知分别在工作流和智能体设置中重新启用，模型配置则由平台管理员重新启用。通知会一直保留，直到被关闭（`POST /api/auth/me/security-notice/dismiss`）；审计日志将该步骤记录为 `auth.sessions_revoke`。会话、文件、知识库、智能体和工作流仍归该账户所有。地址已验证的账户，包括所有未验证状态引入前注册的账户，不受影响。当审批步骤通过电子邮件地址指定审批人，而两个账户持有该地址时，会选择地址已验证的账户。**升级：** 迁移 `c2p5a1b2c3d4` 添加 `workflows.access_suspended_at` 和 `users.security_notice`。
+- **首次证明未验证地址时，也会关闭账户的技能、内联工作流、共享和订阅。** 除上述内容外，该时刻之前创建的记录还会发生以下变化。账户的技能会被停用（其内容仍会添加到每次聊天中）。账户状态为 `active`、可由智能体内联运行的工作流会恢复为 `draft`，直到持有者再次启用。账户与组织或 Market 共享的智能体、知识库、技能和工作流会恢复为个人资源，效果与取消发布相同；通知会记录每项资源之前共享的位置，各项资源也会像取消发布一样在组织审查记录中记录为 `unpublished`。账户对他人发布资源的订阅会被删除：在没有智能体的聊天中，每个已订阅的连接器、MCP 服务器、智能体、工作流和技能都会提供给模型，因此持有者的消息可能被发送到发布者选择的端点，而持有者并未主动选择这些端点。通知会列出所有这些项目（`skills`、`workflows_inline`、`shared`、`subscriptions`）。持有者可以从通知中重新启用技能和工作流，在原共享位置再次共享智能体、技能或工作流，并通过 `POST /api/auth/me/security-notice/restore` 携带 `item` 为 `shared` 或 `subscription`，以及 `resource_type` 和 `resource_id` 重新订阅。再次共享和订阅会执行当时正常的发布和订阅步骤及检查（成员资格、审查、资源是否仍然共享）；被拒绝的项目会列在 `skipped` 下并继续留在通知中，若账户不再是组织成员，原因会是 `not_org_member`。同时运行的恢复操作会分别保留对通知所做的更改。`GET /api/auth/me` 会将仍可恢复的项目返回为 `security_notice.restorable_shared` 和 `security_notice.restorable_subscriptions`。知识库已不能再共享，因此会被列出但不会提供恢复选项。无迁移。
+- **智能体模型设置会以掩码形式展示给构建器助理。** 智能体构建器的指令和设置工具会将智能体内联模型设置中的 `api_key`，以及存储在名称类似 `token`、`secret` 或 `password` 的键下的任何其他值显示为 `****`。在此更改前打开的构建器会在下次打开时刷新其指令。
+- **模型设置指定自有端点的智能体只能由其所有者使用。** 内联模型设置包含 `base_url` 的智能体不再能被发布或重新提交，共享智能体也不能被设置为此类配置（`agent_model_endpoint_not_shareable`）。**升级：** 已共享的此类智能体会继续保持发布状态，但其订阅者和其他成员会收到 `agent_model_endpoint_private` 并被拒绝，直到所有者选择已配置的模型，或平台管理员通过 `PATCH /api/admin/settings` 将 `shared_custom_model_endpoints` 设置为 `true`；后者允许发布此类智能体并让其他人使用它。选择已配置模型的智能体不受影响。请参阅 [Agents with a custom model endpoint](/architecture/organization#agents-with-a-custom-model-endpoint-are-the-owners)。
+- **数据库连接器永远不会访问应用自身数据库和 Redis 的主机，无论端口是什么。** `DATABASE_URL` 和 `REDIS_URL` 的主机，包括 `?host=` 参数和多主机 URL 中的每个主机，都会按解析后的地址与连接器目标进行比较，端口不影响比较；如果其中任何主机无法解析，数据库连接器会被拒绝，服务器日志会说明原因。无法解析的 `DB_CONNECTOR_ALLOWED_HOSTS` 条目会写入服务器日志；用户只会得知设置无效。
+- **文档转换对归档和下载有固定限制。** 基于 ZIP 的文档（`.zip`、Word、Excel、PowerPoint、EPUB）在解包前就会被拒绝，只要所有嵌套归档合计解包超过 256 MB、包含超过 5,000 个文件，或归档嵌套超过 3 层（`MARKITDOWN_MAX_UNPACKED_BYTES`、`MARKITDOWN_MAX_ARCHIVE_MEMBERS`、`MARKITDOWN_MAX_ARCHIVE_DEPTH`）；这适用于 `convert_to_markdown`、知识库摄取和上传预览。`convert_to_markdown` 的 URL 下载会在开始 60 秒后停止。读取 Word 文档的 `mammoth` 要求为 1.11.0 或更高版本。**行为变化：** 经过出站地址检查的请求（web fetch、HTTP 请求、连接器、URL 导入、自定义模型端点）不再使用服务器环境中的 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY` 或 `.netrc`；只能通过代理访问互联网的部署需要为这些请求配置透明代理。
+- **只读检查会列出上述规则拒绝的已存储记录。** `python -m fim_one.web.services.upgrade_check`（或 `--json`）会列出主机被拒绝的数据库连接器、具有自定义模型端点的智能体（以及其他人是否会被拒绝使用它们），以及存储的头像不会显示的账户；它不会修改任何内容。请参阅 [Checking stored data before an upgrade](/security#checking-stored-data-before-an-upgrade)。
+- **验证码在并发提交时也遵守尝试次数限制。** 电子邮件验证码（登录、注册、密码重置）允许尝试五次；每次尝试现在都会在比较验证码前通过单条数据库语句计数，因此并发请求无法共享同一个计数。验证码只会接受一次，即使正确验证码在同一时刻到达两次也一样。双因素步骤也会对验证器验证码和备用码以相同方式按 15 分钟计数五次，备用码只会被准确消费一次。验证码比较使用恒定时间。注册时错误的验证码不再消耗邀请代码。
+- **数据库连接器只访问公共地址，除非管理员允许内部主机。** 应用会解析数据库连接器的主机；如果解析到私有、环回、链路本地、共享地址或元数据地址，就会拒绝连接。检查会在保存连接器、测试连接以及每次打开连接时执行，适用于每个驱动和每个用户。管理员可以通过新的 `DB_CONNECTOR_ALLOWED_HOSTS` 设置允许内部数据库（地址、网络、主机名，可选端口）；应用自身的数据库和 Redis 永远不允许。主机字段只能填写裸主机名或 IP 地址；用户名、密码、数据库、schema 和字符集中的控制字符会被拒绝。**升级：** 指向内部主机的连接器会停止连接，直到将其主机加入 `DB_CONNECTOR_ALLOWED_HOSTS` 并重启应用。
+- **智能体上的自定义模型端点只会使用随端点提供的密钥调用。** 智能体的内联模型设置（通过 API 设置的 `model_config_json`）只有在同时提供自有 `api_key` 时才能指定自有 `base_url`；平台模型凭据只会与平台端点一起使用。该端点必须是公共 `http(s)` 地址（私有、环回、链路本地和元数据地址会在保存智能体时及每次连接时被拒绝，并且不会跟随重定向），并会在输入的地址上按 OpenAI 兼容的 chat-completions API 调用：模型名称会原样作为值传递，不会选择其他路由；该端点的错误只会报告 HTTP 状态，不会包含响应正文。没有密钥或 `provider` 不受支持的设置会返回 400。已有智能体若存储的设置包含 `base_url` 但没有 `api_key`，或 `base_url` 为内部地址，则会停止响应并返回配置错误，直到其所有者添加密钥、移除 `base_url` 或选择管理员配置的模型；内部网络上的模型应放在 Admin → Models 中。选择已配置模型的智能体（包括 UI 创建智能体的默认配置）不受影响。
+- **文档转换工具只读取上传文件和 Web URL。** `convert_to_markdown` 接受调用用户上传文件的 `file_id`，或在与 `web_fetch` 相同地址限制下下载的 `http(s)` URL（每次重定向都会拒绝私有、环回、链路本地和元数据地址）。不再接受本地文件路径、`file://`、`data:` 或其他 URI scheme；以前传入服务器路径的文档必须先上传，再通过 `file_id` 引用。下载受 `MARKITDOWN_MAX_DOWNLOAD_BYTES` 限制（默认 50 MB）。连接器操作也会拒绝会将请求发送到连接器自身主机以外主机的路径参数。
+- **头像只能是内置头像或用户上传的图片。** 头像更新只接受内置头像或空值，其他内容返回 422；上传的图片只能通过头像上传设置。显示和删除头像只会操作该账户存储的图像文件。存储的头像值既不是上述两种之一的账户不会显示头像，直到重新选择；无需数据迁移。制品下载链接会对不是普通标识符的 ID 返回 404。
+- **模板渲染工具只会对提供给它的数据进行计算。** `template_render` 现在在受限环境中评估模板：模板可以读取上下文变量、循环、分支、定义宏并使用内置过滤器，不能访问服务器进程中的其他内容。只使用变量、循环、条件、宏和过滤器的模板行为不变；`attr` 过滤器和 `lipsum` 辅助函数不再可用；超过 2,000,000 个字符的结果会被拒绝；每个模板在独立进程中渲染，并在超过 `TEMPLATE_RENDER_TIMEOUT_SECONDS`（10 秒）或 `TEMPLATE_RENDER_MEMORY_MB`（256 MB）时停止；`range` 限制为 100,000 项，渲染限制为 1,000,000 次循环（递归循环的每一层都会计入）；工具留在会话工作区中的 HTML 文件始终会以普通文件名写入该工作区内部。
+- **调用记录会保存被调用的地址，但不会保存其可能携带的凭据。** 用户信息、查询字符串和片段会被删除；形如 token 的路径段（bot token、`;jsessionid=` 参数、编码后的 `?api_key=`、UUID）会被存储为 `***`，即使地址没有 scheme 也一样。作为资源 ID 的 UUID 也会被掩码，因为无法区分它是 token 还是 ID。组织管理员可以读取这些记录；`db://` 和 `mcp://` 地址会原样保留。
+- **取消发布他人资源的管理员不再收到资源内容。** 取消发布对所有者、资源共享组织的管理员和平台管理员开放，之前三者都会收到所有者视图。组织管理员取消发布其他成员的 MCP 服务器时，会看到其 URL、命令、启动参数以及解密后的环境变量和 header；连接器的 base URL、操作和配置；智能体的指令和模型设置；工作流的蓝图和 webhook URL；技能的内容和脚本。现在只有所有者会收到这些内容，其他人会得到列表中显示的精简视图。若其他人曾取消发布共享 MCP 服务器，请轮换其中存储的任何凭据。
+- **行为变化：当「Allow credential fallback」关闭时，地址或启动参数包含凭据的 MCP 服务器仅属于其所有者。** 关闭回退后，其他用户会使用自己的环境变量或 header 连接共享 MCP 服务器，绝不会使用所有者的凭据。但服务器 URL 和 stdio 启动参数始终属于所有者，因此所有者放入其中的 token（`https://host/mcp?token=…`、`https://user:pass@host/…`、`--api-key sk-…`）以前会发送给每个其他用户；这些用户只需保存任意自己的凭据即可使用。现在此类服务器会对除所有者外的所有人拒绝，并返回 `mcp_server_address_private`（403）：聊天、委托智能体和工作流 Agent 步骤中不会提供其工具；工作流 MCP 步骤会失败并说明原因；步骤编辑器的工具列表会返回该错误。URL 在包含用户信息、查询字符串或片段时计入；启动参数在以下情况下计入：参数是名称中单独包含 `token`、`key`、`secret`、`password`、`auth`、`credential` 或 `bearer` 的标志、赋值或 header（如 `--api-key`、`API_KEY=`、`X-Api-Key:`，但不包括 `--keyboard-layout`、`--max-tokens`、`--no-auth` 或 `--key-file`）；参数是符合 URL 规则的 URL；参数具有已知 token 形态（`sk-…`、`ghp_…`、`xoxb-…`、AWS 密钥 ID、JWT、`Bearer <token>`、UUID 或长的不透明值）；参数是 Docker 的 `-e NAME=VALUE`；或参数是带密码的连接字符串。URL 的路径段形如 token 时也会计入，例如托管自动化服务器使用的形式（`https://mcp.zapier.com/api/mcp/s/<secret>/mcp`、`https://host/<32 hex>/sse`）：UUID、16 个或更多十六进制数字、20 个或更多混合字母数字的字符、已知 token 前缀，或 `;name=value` 路径参数。知名服务器（GitHub、Linear、Notion、Sentry、Atlassian 等）的固定地址不会被标记。路径规则只是根据形状进行推测，因此消息会说地址「可能包含凭据」；短的或由普通单词组成的机密段，以及裸参数，不会被识别。所有者不受影响，开启回退的服务器也不受影响。其他用户会在卡片上看到「只有所有者可以使用此服务器」，而不是被要求配置密钥。此类服务器不会提供「Configure My Keys」；Market 会在订阅前说明这一点；依赖此类服务器的解决方案会将其单独列出，而不是与需要用户密钥的依赖项混在一起。**升级说明：** 关闭回退的此类共享服务器会在升级后对订阅者停止工作。所有者会在服务器卡片、编辑器以及保存或发布时看到警告（包括所有者的共享智能体或工作流使用的个人服务器），警告会指出命中的部分（查询字符串、路径段、参数名，但绝不显示值）。所有者可以将凭据移入 header 或环境变量（其他用户随后提供自己的凭据），也可以开启回退（没有自己凭据的其他用户将使用所有者的凭据，包括地址以及服务器上保存的 header 和环境变量）。请参阅 [Credential Fallback](/architecture/organization#credential-fallback)。
+- **HTTP 客户端请求日志不再打印 URL 中携带的凭据。** 默认日志级别下，HTTP 库会为每个请求写入包含完整 URL 的一行，MCP SDK 会在连接失败时写入包含 URL 的 traceback。因此，诸如 `https://user:pass@host/mcp?token=…` 的 MCP 服务器地址、查询字符串中含密钥的连接器 base URL，或 secret 位于路径段中的 webhook URL，都会在每次调用时进入服务器日志。现在 `httpx`、`httpx2`、`httpcore` 和 MCP SDK 的记录在写入前都会删除用户信息、查询字符串、片段和形如 token 的路径段，适用于每个 worker 进程。
+- **日志和错误消息不再引用 MCP 服务器 URL 或启动参数中的凭据。** 连接 MCP 服务器时以前会记录完整 URL 和启动参数；连接失败时，包含查询字符串和用户信息的 URL 也会进入服务器日志、失败的工作流 MCP 步骤，以及 MCP 工具在聊天中的响应（无论工具通过 `mcp` 工具、作为独立工具还是提供给委托智能体）。服务器所有者借给用户使用时，用户虽然看不到地址，却可能从中读取 token。现在 URL 在记录和报告时会删除用户信息、查询字符串和片段；启动参数会被计数但不会被打印。形如 token 的路径段（`/api/mcp/s/<secret>/mcp`、webhook 的 `/hook/<uuid>`）会显示为 `***`，调用记录中也一样；token 通过点号或括号与短单词连接的路径段（`/hook.sk-live-…`、`/v1/key.<32 hex>`）也会被掩码。「Test connection」仍会向所有者显示原始错误。
+- **只读 MySQL 或 MariaDB 连接器仍可能在检查器和服务器以不同方式读取语句时写入文件。** MySQL 只有在 `--` 后面出现 ASCII 空格或控制字符时才开始注释，并将 U+3000、U+00A0 和 U+0085 视为名称的一部分；只读检查器使用 Python，而 Python 将这些字符视为空白，也不将 U+007F 视为空白。利用这种差异构造的语句（`SELECT 1 --<U+007F>' … `INTO OUTFILE '/tmp/x'`）可以隐藏 `INTO OUTFILE`，服务器却会执行它。在全局 SQL mode 启用 `NO_BACKSLASH_ESCAPES` 的服务器上，引号前的反斜杠也能达到同样效果（`SELECT '\' , LOAD_FILE(…) , '\'`）。现在检查器遵循服务器的字节规则（只允许 ASCII 字母、数字和空白；每个非 ASCII 字符都属于名称；名称只按 ASCII 折叠大小写）；任何数据库的只读连接器都会拒绝引号外除制表符和换行外的控制字符，以及任何非 ASCII 空白或不可见字符。在注释内，PostgreSQL 和 MySQL 会接受非 ASCII 字符（例如中文注释中的全角空格、emoji 的连接符）：注释结束位置只由 ASCII 决定。每个只读 MySQL 会话都会以不包含 `NO_BACKSLASH_ESCAPES` 和 `ANSI_QUOTES` 的 SQL mode 运行（包括隐含后者的组合模式，如 `ANSI`），因此字符串结束位置与检查器预期一致。仅对只读连接器而言，在使用 `ANSI_QUOTES` 或 `NO_BACKSLASH_ESCAPES` 的服务器上行为发生变化：`"name"` 是字符串，反斜杠用于转义，与 MySQL 默认模式一致；写名称时请使用反引号。读写连接器保留服务器自己的模式，因此现有 SQL 的含义不变。
+- **在 MySQL 上，绑定的数字或布尔值不再匹配文本列的每一行。** MySQL 将数字与文本列比较时，会把每行文本转换为数字，非数字文本会被视为 0。因此工作流步骤中的 `WHERE api_token = {{token}}` 在变量为数字 `0` 或 `false`（触发器调用者可以发送这些值）时会返回所有行。在 MySQL 和 MariaDB 中，现在所有绑定值都会按文本发送（`0` 为 `'0'`，`true` 为 `'1'`）：与文本列比较时按文本比较，与数字列比较时 MySQL 仍按值比较。反方向仍遵循 MySQL 自身的宽松规则，未改变：文本与数字列比较时由 MySQL 转换（`'5abc'` 按 5 计算，其他文本按 0 计算），因此必须是数字的输入应在查询前通过 Condition 步骤验证；Start 步骤不会检查输入类型。唯一例外是 `LIMIT` 和 `OFFSET` 后面，此处 MySQL 只接受裸整数：值必须是非负整数，否则步骤失败。PostgreSQL 不受影响。
+- **MySQL 或 MariaDB 连接器不再将会话状态从一个查询带到下一个查询，绑定值也不再依赖会话字符集。** 连接会被复用，而连接会保留上一个查询留下的用户变量、命名锁、`sql_mode` 和客户端字符集。执行 `SET NAMES gbk`（读写连接器上的普通语句）后，该连接的下一次查询会在 gbk 中运行；在这种模式下转义引号并不安全，绑定到工作流步骤 SQL 的值可能跳出字符串（`縗' OR 1=1 -- ` 会返回所有行）。现在每个查询都会从重置后的会话开始（`COM_RESET_CONNECTION`，要求 MySQL 5.7.3+ 或 MariaDB 10.2.4+，随后设置连接器字符集，除非设置中指定其他值，否则为 `utf8mb4`）；旧服务器完全不会复用连接。查询结束后会话也会再次清理，因此命名锁（`GET_LOCK`）或临时表不会在连接等待池中时继续保留；只读连接器会完全拒绝锁函数（`GET_LOCK`、`RELEASE_LOCK`、`IS_FREE_LOCK`、`IS_USED_LOCK` 以及 PostgreSQL 的 `pg_advisory_*`）。无论 checkout 到 release 期间发生什么，连接都会归还连接池，包括请求取消；重置中断的连接会被关闭而不会复用。连接器的数据库也会重新选择：读写连接器上的 `USE other` 只影响该条语句，不再将池化连接后续的所有查询移动到另一个数据库（只读连接器拒绝 `USE`）。如需读取其他数据库，请写 `other.table`。没有配置数据库的连接器没有可返回的数据库：在其上执行 `USE` 选定数据库的连接不会复用。绑定文本不再转义，而是写为十六进制字面量（`_utf8mb4 X'…'`），在任何字符集和 SQL mode 下读取结果都相同。
+- **只读 PostgreSQL 连接器会拒绝作用于查询之外的函数。** 只读事务会阻止表写入，但不会阻止越过事务边界的函数。具有足够权限的数据库账户可以通过 `dblink_exec` 使用第二个连接写入，通过 `pg_read_file` 和 `pg_ls_dir` 读取服务器文件，通过 `lo_export` 写入文件，并运行 `pg_terminate_backend`、`pg_reload_conf`、`pg_switch_wal` 和 `pg_sleep_for`。现在只读连接器会拒绝调用 `dblink*`、`pg_read_*`、`pg_ls_*`、`lo_import`、`lo_export`、`pg_sleep*`、`pg_terminate_backend`、`pg_cancel_backend`、`pg_reload_conf`、`pg_switch_wal`、`pg_rotate_logfile`、`pg_stat_reset*`、`pg_create_restore_point`、`pg_logical_emit_message`、`pg_stat_file`、`pg_current_logfile`、`ts_stat`、`query_to_xml`/`table_to_xml`/`cursor_to_xml`/`database_to_xml`/`schema_to_xml` 系列（它们会运行自己的查询文本）、复制槽和复制源函数，以及 `set_config`，但 `set_config('<name>', value, true)` 除外（仅作用于当前事务，而只读连接器会回滚该事务）；此时名称会作为字符串写出，并且只能是 `search_path`、`datestyle`、`timezone`、`intervalstyle` 或 `extra_float_digits`。会改变查询行为的设置（`statement_timeout`、`lock_timeout`、`role`、`session_authorization`、`row_security`、`transaction_*` 设置）仍会被拒绝。允许 `U&'…'` 字符串；拒绝 `U&"…"` 名称和 `UESCAPE` 子句。还会拒绝 `pg_notify`、`pg_export_snapshot`、`pg_promote`、备份函数（`pg_backup_start`/`pg_backup_stop`、`pg_start_backup`/`pg_stop_backup`）、`pg_wal_replay_pause`/`pg_wal_replay_resume`、`pg_import_system_collations` 和 `pg_log_backend_memory_contexts`。通过完全按照 PostgreSQL 的方式读取语句，另外三种绕过列表的方式也已关闭：`--` 注释在回车和换行处都会结束；非 ASCII 字符属于名称（因此 emoji 后的 `$$` 不会开始字符串，美元引用标签本身也可以是非 ASCII）；只读连接器拒绝使用 `\XXXX` 转义名称的 `U&"…"`。查询超时现在也在客户端执行，服务器因运行时间过长而停止的查询会报告为超时。只有调用会被拒绝，包含这些名称的列或字符串不会被拒绝。这是已知名称列表，数据库还可能有其他名称；真正的防线是连接器的数据库账户。请使用只能 `SELECT` 连接器应看到内容的账户，并且不要授予 superuser、文件访问或复制权限。
+- **只读 MySQL 或 MariaDB 连接器不再能通过 `/*! … */` 注释执行 DDL 和管理语句。** MySQL 会将此类注释内部作为 SQL 执行。只读检查器以前将其跳过并视为注释，看到后面的 `SELECT` 后就会放行 `/*!CREATE TABLE x AS*/ SELECT …`、`/*!DROP TABLE …*/`、`TRUNCATE`、`RENAME`、`ALTER VIEW`、`CREATE USER`、`GRANT` 和 `SET GLOBAL`；MySQL 的只读事务不会阻止这些操作（DDL 前会提交，`SET` 在事务中也被允许）。这适用于聊天、连接器页面上的查询框和工作流步骤。现在只读连接器拒绝任何 `/*! … */` 或 `/*M! … */` 注释，并按照连接器自身数据库读取语句的方式应用所有检查规则（首个关键字、多条语句、`INTO`、被拒绝的函数），检查对象是删除注释和字符串后的语句，而不是原始文本。同一更改也取消了对普通读取的误拒绝：名称为 `update`、`delete` 或 `merge` 的列或别名；包含 `sleep(`、`benchmark(` 或 `load data` 的字符串；注释或字符串中的 `;`；反斜杠紧邻 `delete` 前的引号；`(SELECT …) UNION (SELECT …)`、`TABLE t` 和 `VALUES (…)`；MySQL 开头的 `#` 注释；以及 `WITH` 子句中函数调用后的 `replace` 或 `create` 等别名。在没有只读事务保护的 DM8 上，`INSERT`、`UPDATE`、`DELETE` 和 `MERGE` 仍会在引号外的任何位置被拒绝，包括作为列名或别名。
+- **只读数据库连接器不再可能被写入。** 只读开关以前通过检查 SQL 的第一个单词实现，因此三类以读取形式开头的语句仍会修改数据：`WITH` 子句中的写入（`WITH d AS (DELETE … RETURNING …) SELECT …`）、对写入执行 `EXPLAIN ANALYZE`（会运行被解释的语句），以及 `SELECT … INTO`（会创建表）。这适用于所有查询连接器的地方：聊天、连接器页面上的查询框和工作流步骤。现在只读连接器会在只读事务中运行每个查询，让数据库自身拒绝写入：PostgreSQL、KingbaseES 和 HighGo 使用始终回滚的 `READ ONLY` 事务；MySQL 和 MariaDB 在 `START TRANSACTION READ ONLY` 与 `ROLLBACK` 之间运行，这会拒绝行更改（MySQL 不会在其中拒绝 `CREATE`/`DROP`/`ALTER`，这些仍由检查器根据语句首个单词拒绝）。预先执行的检查也更严格，适用于所有数据库类型：只读连接器会拒绝查询中任意位置的 `INSERT`、`UPDATE`、`DELETE` 和 `MERGE`，拒绝 `SELECT … INTO`，以及除 `SELECT` 外任何语句的 `EXPLAIN ANALYZE`；字符串和注释中的关键字不计入，注释也不能再隐藏关键字。数据库对字符串或注释的解析存在差异时（`#`、`$$`、引号前的反斜杠），SQL 会按连接器自身数据库的方式读取，反斜杠还会按两种方式读取。此版本的 DM8 没有只读事务，只依赖该检查器。只读连接器的行为变化：`SELECT … FOR UPDATE`、`FOR SHARE`、`FOR KEY SHARE` 和 MySQL 的 `LOCK IN SHARE MODE` 会被拒绝；MySQL 的 `:=` 也会被拒绝（它会设置会话变量）；调用写入函数的查询（`nextval()`、插入审计行的函数）也会失败；若需要这些行为，请将连接器切换为读写。关闭只读开关的连接器不受影响。
+- **行为变化：使用触发器密钥启动的工作流会用代码和固定句子报告失败运行。** `POST /api/workflows/trigger` 以前会在 `error` 中返回引擎自身的文本：失败步骤的 ID 或内部异常消息。密钥持有者不是已登录用户，因此响应现在会携带 `error_code`（`workflow_step_failed`、`workflow_run_timed_out`、`workflow_run_cancelled` 或 `workflow_run_failed`），并在 `error` 中为该代码返回固定句子。失败步骤及其消息（例如数据库错误消息）会写入运行历史，工作流所有者可以读取。解析 `error` 中步骤 ID 的集成应改为读取 `error_code`。如果因保存的工作流无效而拒绝运行，也会以同样方式响应：`invalid_blueprint` 和固定句子；之前响应会引用故障及其所在步骤。
+- **通知中的文本不再通知聊天成员。** 完成摘要会引用用户消息和回答，`send_notification` 会发布模型生成的内容。该文本以前原样进入 Slack `mrkdwn` 以及 Lark / Feishu 卡片 Markdown，因此 Slack 中的 `<!channel>`、`<!here>`、`<@U…>`，Lark / Feishu 中的 `<at id=all></at>`，以及 WeCom 中的 `<@userid>` 都会提醒人员；Slack 的 `<url|label>` 还可以在不同标签下显示链接。现在 Slack 正文会转义（`&`、`<`、`>`），这些序列会按原样显示；依赖 `<url|label>` 的通知会原样显示该文本，普通 URL 仍会被 Slack 链接。在 Lark / Feishu（webhook 卡片、Feishu 应用的文本通知、完成卡片和审批卡片）及 WeCom 中，提及标签会以文本显示，不再解析。
+- **发送到电子邮件通道的文本不再携带 HTML。** 发送到电子邮件通道的通知以前会将正文完全按原样作为 HTML 发送。该正文来自模型传给 `send_notification` 的内容，因此智能体读取的页面或文档可能让它向通道收件人发送带有其他标签的链接、远程图像或表单；只有完成通知会转义文本。现在所有通知正文都会像完成通知一样转义：标签会作为输入的字符到达，`**bold**` 仍会渲染，换行会保留（之前会合并成一个段落）。这适用于 `send_notification`、通道的「Send Test Message」和管理员通知端点；管理员通过 `POST /api/notifications/send` 向电子邮件提供商发送 HTML 时，收件人现在会以文本形式看到它。主题不变。
+- **电子邮件收件人允许列表不再能通过末尾带允许地址的文本绕过。** `SMTP_ALLOWED_DOMAINS` / `SMTP_ALLOWED_ADDRESSES` 以前会检查每个逗号分隔项目最后一个 `@` 后面的内容，因此 `<victim@other.com> a@allowed.com`、`x@other.com@allowed.com` 或 `x@other.com;a@allowed.com` 会被视为允许，而邮件服务器实际会投递给其他地址。这适用于 `email_send` 工具的 `to`、`cc`、`bcc`，以及电子邮件通道的收件人。现在每个收件人必须正好是一个普通地址（`name@example.com`）：显示名称、尖括号、空格、分号、括号、第二个 `@`、控制字符和非 ASCII 字符都会被拒绝；工具返回「Not a valid email address」，通道返回 `channel_email_recipients_invalid`。之前保存了此类文本的电子邮件通道在修正收件人前不会发送任何内容。请将 `Name <a@b.com>` 写为 `a@b.com`。
+- **Feishu 应用通道只会调用 Feishu 自身的 API 地址，或运维人员列出的地址。** Feishu 通道配置接受 `base_url`（可通过 API 设置，表单中不可设置）。此前没有检查该值，因此组织管理员可以将它指向服务器可访问的任意主机，包括内部主机；成员按下 Test 后，服务器会将应用凭据发送到该地址，主机响应也会出现在错误消息中。现在 `base_url` 必须为空、`https://open.feishu.cn` 或 `https://open.larksuite.com`；其他值在保存通道时会被拒绝（`feishu_channel_base_url_not_allowed`），之前保存了其他值的通道不会发送，并会说明原因。Feishu 通道错误消息现在只携带 Feishu 数字错误代码，完整响应会写入服务器日志。**私有部署 Feishu 的升级说明：** 升级前请将其 API origin 添加到新的 `FEISHU_ALLOWED_BASE_URLS`（逗号分隔，仅限 https，例如 `https://open.feishu.example.com`），否则其通道会停止发送，审批卡片也不会投递。
+- **Feishu 群组选择器会请求通道自己的 Feishu 地址。** Feishu 应用通道表单中的「Pick a group」以前无论通道的 `base_url` 是什么，都会调用 `https://open.feishu.cn`。因此私有部署 Feishu 不会列出任何内容，每次尝试还会将该部署的应用 ID 和应用 secret 发送到 feishu.cn。现在选择器会调用通道实际使用的地址：编辑时使用已保存通道的 `base_url`；通过 API 创建通道时，使用发送给 `POST /api/channels/discover-chats` 的 `base_url`（表单没有此字段，因此继续使用 open.feishu.cn）。已保存的应用 secret 只会发送到与其一同保存的地址。通道无法保存的地址会在发送任何内容前被拒绝，并返回 `feishu_channel_base_url_not_allowed`。如果你曾为私有部署通道打开过选择器，请考虑轮换该应用的 secret。
+- **智能体的完成通知只会发送到其所属组织的通道。** 智能体可以在运行结束时将用户消息和最终回答发布到通道。以前保存智能体时不检查通道，发送时也只比较发布到组织的智能体与通道的组织，因此个人智能体可以通过 API 使用任意组织的通道 ID。现在通知只会发送到智能体所属组织的活跃通道；对于属于某个组织的个人智能体，则发送到其所有者所属组织的通道，规则与审批通道已有的规则一致。将智能体保存为使用非成员组织的通道时，会返回 HTTP 403 `completion_channel_denied`。已经指向此类通道的智能体会继续运行，但停止发送通知。
+- **工作流运行、委托智能体和评估运行不再共享 shell、代码执行和文件工具的同一目录。** 工作流 Agent 步骤运行的智能体、通过 `call_agent` 委托的智能体以及评估运行，以前都在所有用户和组织共享的回退目录中使用 `shell_exec`、`python_exec`、`node_exec` 和 `file_ops`（未配置 Docker 沙箱时甚至是主机本身的目录），因此一次运行可以读取和修改另一次运行留下的文件。现在每个工作流运行和评估运行都有自己的目录，并在运行结束时删除，无论运行成功、失败还是取消；一个 Agent 步骤写入的文件只会提供给同一运行中后续 Agent 步骤。由对话委托的智能体会在该对话的目录中运行，与该处聊天所看到的文件相同。不带 conversation ID 的聊天请求不再获得这四个工具。
+- **未选择智能体的工作流 Agent 步骤不再获得 shell、代码执行或文件工具。** 「Select agent」字段为空的 Agent 步骤会运行带内置工具的普通模型。以前该工具集包括 `shell_exec`、`python_exec`、`node_exec` 和 `file_ops`，并在所有此类运行共享的目录中执行（未配置 Docker 沙箱时为主机本身的目录），无人看管地处理触发器调用者可以提供的输入。现在该步骤获得的内置工具不包括这四个工具，也不包括图像生成和知识库工具（`generate_image`、`kb_list`、`kb_retrieve`）、邮件和通知工具（`email_send`、`send_notification`），以及管理员禁用的任何工具。若要在工作流中运行代码或发送消息，请选择包含相应工具的智能体。
+- **智能体无法使用时，工作流 Agent 步骤会失败，而不是在没有智能体的情况下运行。** 如果 Agent 步骤中的智能体已删除、取消发布或因其他原因不可用，步骤以前仍会作为普通模型运行，并获得所有内置工具且没有审批闸门；所有者关闭的智能体也会继续运行。现在步骤会因相应原因失败（「not found or not accessible」「is disabled」）。智能体是否可用会根据工作流作者判断，因此运行共享工作流的人不需要自己订阅其中的智能体；但作者失去访问权限后，步骤会对所有人失败。
+- **Auto 模式会在请求模型决定路由前检查对话、配额和智能体。** Auto 模式以前会先将消息发送给快速模型，让它在 Standard 和 Plan 之间选择，然后才进行检查。超过 token 配额的用户（或在需要 plan 时没有 plan）会在被拒绝前消耗一次模型调用；向他人的 conversation ID 发送消息时，也会返回该对话智能体的状态，而不是「conversation not found」。现在检查会提前进行，与其他两种模式一致。
+- **plan 或配额检查失败时会拒绝请求，而不是放行。** 读取用户 plan 失败（数据库错误）时，检查会将用户视为有资格；plan 配额查询失败时会退回实例默认值，而未设置时默认值为无限。现在模型调用会被拒绝并返回 HTTP 503 `quota_unavailable`（「Your plan and token quota could not be checked. Try again shortly.」），直到查询恢复正常。
+- **智能体不再可用的对话会停止，而不是在没有智能体的情况下继续。** 对话开始时使用的智能体被取消发布、用户订阅被移除或智能体被关闭时，下一条消息以前会作为无智能体聊天发送：智能体指令和绑定消失，所有你可以使用的连接器和 MCP 服务器都会被附加，也不会请求确认。现在在此类对话中发送消息会被拒绝，并返回 `agent_unavailable`，建议开始新对话；即使是智能体所有者，在智能体被关闭时也一样。使用不再可用的智能体开始新聊天会返回 `resource_not_found` 或 `resource_inactive`。
+- **在没有智能体的聊天中，标记为「requires confirmation」的操作会先请求确认。** 此类聊天会提供所有你可以使用的连接器；以前，所有者标记为需要确认的连接器操作会立即运行，因为没有选择智能体时确认闸门被跳过。现在同样的审批卡片会出现在聊天中，由你自行决定；选择 Approve 后操作运行，选择 Reject 或两分钟内未回答则被拒绝。卡片会在 ReAct 和 Plan（DAG）模式中显示。
+- **Feishu 通道只能决定由该通道投递的审批请求。** 任何通道的回调以前都接受对任意请求的点击，因此只要知道请求 ID 和审批人的 Feishu ID，配置了自己通道的组织就能决定另一个组织通道发送的请求。现在点击只会对接收通道承载的请求生效；其他请求的卡片会显示「Confirmation request not found」。只在门户中显示的请求完全不能通过通道决定。
+- **与服务器传输方式不匹配的个人 MCP 凭据不再借用所有者凭据。** 共享 MCP 服务器所有者关闭「allow fallback」后，其他用户应当使用自己的凭据，否则无法连接。以前只包含环境变量的个人凭据也会被 SSE 或 HTTP 服务器接受，而这些服务器读取 header，因此连接会使用所有者的 header，包括 access token。现在个人凭据只有在提供服务器传输方式读取的内容时才计入（stdio 为环境变量，SSE 和 HTTP 为 header）。没有匹配凭据时，服务器会从聊天中排除；工作流 MCP 步骤会失败，并说明需要保存的内容。此类用户的值不再与所有者的值合并；凭据查询失败时也会拒绝连接，而不是使用所有者凭据。所有者和开启回退的服务器不受影响。
 
-- **SSE 或 HTTP MCP 服务器的个人凭据现在作为请求 header 输入。** “Configure My Keys”此前只提供环境变量，而这些服务器不会读取环境变量，因此门户无法为其提供个人凭据。现在表单会为 SSE 和 HTTP 服务器显示请求 header，为 stdio 服务器显示环境变量。保存服务器传输方式不会读取的凭据会被拒绝（`mcp_credential_needs_headers`、`mcp_credential_needs_env`）；已保存的凭据不符合要求时，服务器会再次显示“Configure keys to use this tool”。通过此方式保存的 header 会在所有服务器的聊天中使用，包括所有者和 fallback 开启的服务器；此前聊天会忽略仅包含 header 的凭据，并发送服务器自身的 header。
-
-- **无法再解密的已保存凭据会被拒绝，而不是视为空缺。** 无法解密的已存储连接器或 MCP 凭据（例如加密 key 发生变化后）此前会被读取为空。根据情况，请求可能不带凭据发出，或用所有者凭据代替用户凭据，且记录中不会显示异常。现在此类调用会被拒绝，并要求重试；在聊天中工具会被移除，在工作流步骤中步骤会失败，直到重新保存凭据。
-
-- **凭据查询失败时不再回退到所有者的 MCP 凭据。** 读取用户为 MCP 服务器保存的凭据失败（例如数据库错误）时，聊天和工作流 MCP 步骤此前会在用户是所有者或所有者允许 fallback 的情况下使用服务器保存的凭据，因此原本应以用户身份发出的调用可能以所有者身份发出。现在服务器会从该聊天回合中移除，工作流 MCP 步骤会失败并要求重试。
-
-- **运行工作流的人没有连接器凭据时，工作流连接器步骤会被拒绝。** 运行使用共享连接器的工作流时，如果用户没有保存自己的凭据，且所有者关闭了 fallback，步骤此前会不带凭据发送请求，并将结果交给远程服务决定。现在步骤会失败并要求用户保存自己的凭据，与聊天中的连接器行为一致。
-
-- **没有智能体的聊天也会使用连接器凭据，并记录其调用。** 未选择智能体时，连接器操作此前完全不带凭据发送：个人凭据和连接器上存储的凭据都会被忽略，因此要求认证的服务会拒绝调用，即使调用者是连接器所有者也一样。现在调用会使用与有智能体聊天相同的凭据：如果用户保存了自己的凭据，则使用自己的；否则在用户是所有者或所有者允许 fallback 时使用所有者的凭据。所有者关闭 fallback 的共享连接器，在用户保存自己的凭据前不会再出现在这类会话中；此前它会出现并以未认证方式调用。此类会话中的连接器和数据库调用现在会写入调用日志，数据库调用还会记录其执行时使用的只读和列屏蔽规则。
-
-- **智能体只能使用管理员或其所有者创建的模型配置。** 智能体的 `model_config_id` 或 `fast_model_config_id` 若指向其他用户的模型配置，会改用默认模型响应。选择所有者创建且自有 `base_url` 的模型配置会被视为自定义模型端点：此类智能体不能发布，共享智能体也会对其他用户返回 `agent_model_endpoint_private`，除非启用 `shared_custom_model_endpoints`；升级检查会列出此类智能体。
-- **启用邮件验证后，邮箱地址只会指向已确认该地址的账户。** 通过邮箱添加组织成员，以及通过邮箱指定工作流审批人时，不再找到地址未确认的账户（`user_not_found`、`approval_assignee_not_in_org`）；用户名或用户 id 仍可指向该账户。
-- **首次验证邮箱后的通知只会为实际授予访问权限的订阅提供“subscribe again”。** 移除时未授予访问权限的订阅仍会按 id 列出，但不再提供重新订阅选项。
-- **首次验证账户邮箱时，也会删除其针对其他用户连接器和 MCP 服务器的 OAuth 授权**，与此前删除其已存储凭据相同。通知会列出这些工具；下次使用时重新授权。
-
-- **通过 OIDC、CAS 或 LDAP 身份提供商开始的会话会在 120 分钟后结束，且不会在后台续期。** 浏览器会重新经过提供商，由提供商拒绝已被停用的用户。通过密码、邮件验证码或 GitHub、Google、Discord 和 Feishu 登录开始的会话仍会像以前一样续期。没有密码且唯一登录方式是这些提供商的账户只能通过提供商登录：为其设置密码、连接或匹配社交登录都会被拒绝；当地址已验证，或其提供商为实例范围提供商时，邮件登录验证码和通过邮件验证码重置密码也会被拒绝。账户不能自行移除这类链接，必须由提供商管理员执行（`DELETE /api/identity-providers/{id}/links/{user_id}`，该操作也会结束账户会话）。对于仅由组织提供商创建、地址未验证的账户，首次接受该地址的邮件验证码仍会将账户交给邮箱持有人：提供商链接会被删除，随之删除通过它获得的提供商组织成员资格、工作区、群组和部门归属，以及订阅。删除提供商会退出与其关联的账户。移除账户链接、删除提供商或 LDAP 同步发现用户已不存在时，也会停用账户的 API keys；key 会保留并显示为已禁用，账户或管理员可以逐个重新启用。退出登录（无论在此处还是提供商处）以及 120 分钟限制不会改变 API keys；若要切断已被 OIDC 或 CAS 提供商停用的用户，请移除链接或在 Admin、Users 中停用账户。
-- **移除账户的身份提供商链接会一并移除提供商授予的内容。** 对组织提供商执行 `DELETE /api/identity-providers/{id}/links/{user_id}` 现在还会移除账户在该组织中的成员资格，以及通过该成员资格持有的订阅、凭据、工作区、群组和部门归属（组织所有者仍保留成员资格）。被提供商持有的账户不能移除自己的链接（403 `account_held_by_provider`）；如果账户是唯一活跃的平台管理员，且没有密码或其他登录方式，则链接会保留（409 `cannot_unlink_last_admin`）。没有密码和其他登录方式的账户只能通过发送到其地址的验证码重新进入，因此移除链接会将账户交给能够读取该邮箱的人。当地址未验证时，移除链接还会移除平台管理员身份；对于实例范围提供商，还会移除该账户不拥有的所有组织成员资格。若要切断用户，请在 Admin、Users 中停用账户。
-- **通道中的审批点击只能处理该通道所属组织的请求，平台管理员在门户中处理任意请求的权限也只适用于门户。** 请求指定的审批人（发起者、智能体所有者、指派人或组织成员）仍可一键审批。
-
-- **OIDC 和 CAS 身份提供商必须使用 https。** issuer、发现文档列出的端点以及 CAS 服务器地址，如果使用普通 http 都会被拒绝，除非主机是本机（`localhost`、环回地址），包括 `SSO_INTERNAL_HOSTS` 中列出的主机。此前保存的 http 地址仍会保留在列表中，但通过该提供商登录会被拒绝，并显示“the identity provider's address does not use https”；其 Test 按钮也会返回相同消息，直到地址更改。**升级前**，检查每个 OIDC 和 CAS 提供商的地址，将 http 改为 https，并保留一个拥有密码的平台管理员：仅通过此类提供商登录且没有密码的账户，在地址修改前会被锁定在外。服务器启动时会记录警告，列出每个地址被拒绝的已存储提供商（id、名称、组织）。
-
-- **只有仍然具备订阅资格时，订阅才会授予访问权限。** 当智能体、技能、工作流、连接器或 MCP 服务器的所有者将其发布到你不属于的组织，或你离开该组织时，对其订阅会停止工作；取消发布和超出部门限制时本来就会如此。此前保留的订阅会被忽略而不是删除，并会列在你的订阅中，但不显示你已无法看到的资源名称。
-- **订阅技能或工作流时，只会带来你自己也能订阅的依赖。** 解决方案列出的资源只有在解决方案作者可以使用它，并且该资源已与你共享（在 Market 或你的组织中，且在你的部门范围内）时，才会随解决方案订阅。其他资源只会报告数量，不会报告名称、地址或其他细节，也不会授予访问权限。保存引用了你无法使用资源的技能时会被拒绝。
-- **组织只有在平台管理员允许时，才能为成员关闭 Market 技能。** Admin → Organizations 下允许模型限制的开关（现标记为 Limits on members）也允许执行此操作。其他情况下，切换 Market 技能会被拒绝，之前保存的开关也不会生效，因此你加入的组织不能从你这里移除 Market 技能。发布到组织本身的技能仍按原规则切换。Skill switches 列表只显示当前正在共享的技能，不显示等待审核、已拒绝或已取消发布的技能。
-- **重新提交被拒绝资源进行审核时，需要拥有该组织中的发布权限，并在重新提交时检查。** 已离开组织或角色不再允许发布的所有者，不能将智能体、连接器、MCP 服务器、技能或工作流重新提交给审核者。
-- **在将角色分配给成员的同时删除角色，不再让成员失去该角色。** 两个请求现在会互相看到：删除请求会返回角色正在使用，或分配请求会返回角色不存在。
-- **技能审核者只能下载当前版本和正在发布版本的文件。** 其他已存储版本的文件只对所有者可见，与版本列表本身相同。
-- **修改同时被删除的角色时，会返回角色不存在**，而不是服务器错误。
-- **凭据和订阅者数量会遵循订阅实际授予的权限。** 凭据列表不再显示你已无法看到的连接器或 MCP 服务器（凭据仍会列出，因此可以删除）；资源复用统计只会将订阅仍授予访问权限的用户计为订阅者。
+- **SSE 或 HTTP MCP 服务器的个人凭据应作为请求 header 输入。** 「Configure My Keys」以前只提供环境变量，而这些服务器不会读取环境变量，因此门户无法为其提供个人凭据。现在表单会为 SSE 和 HTTP 服务器显示请求 header，为 stdio 服务器显示环境变量。保存服务器传输方式不会读取的凭据会被拒绝（`mcp_credential_needs_headers`、`mcp_credential_needs_env`）；保存的凭据不匹配时，服务器会再次显示「Configure keys to use this tool」。通过此方式保存的 header 会在每个服务器的聊天中使用，包括所有者和开启回退的服务器；此前聊天会忽略只有 header 的凭据，并发送服务器自己的凭据。
+- **无法再解密的已保存凭据会被拒绝，而不是视为空凭据。** 无法解密的已存储连接器或 MCP 凭据（例如加密密钥更改后）以前会被读取为空。根据情况，调用可能不带凭据发出，或用所有者凭据代替你的凭据，记录中也不会显示异常。现在此类调用会被拒绝，并提示重试：聊天中工具会被排除，工作流步骤会失败，直到重新保存凭据。
+- **凭据查询失败时不再退回使用所有者的 MCP 凭据。** 读取你为 MCP 服务器保存的凭据失败（数据库错误）时，聊天和工作流 MCP 步骤以前会在你是所有者或所有者允许回退时使用服务器存储的凭据，因此原本应以你的账户发出的调用可能会使用所有者账户。现在服务器会从该聊天轮次中排除，工作流 MCP 步骤会失败并提示重试。
+- **运行工作流的人没有连接器凭据时，工作流连接器步骤会被拒绝。** 如果你运行的工作流包含共享连接器步骤，你没有保存自己的凭据，且所有者已关闭回退，步骤以前会不带凭据发送请求，将结果交给远程服务处理。现在步骤会失败，并提示你保存自己的凭据，与同一连接器在聊天中的行为一致。
+- **没有智能体的聊天会使用连接器凭据，并记录连接器调用。** 未选择智能体时，连接器操作以前完全不带凭据发送：个人凭据和连接器上存储的凭据都会被忽略，因此即使连接器所有者调用，需要身份验证的服务也会拒绝。现在调用会使用与有智能体聊天相同的凭据：如果你保存了自己的凭据则使用自己的；否则在你是所有者或所有者允许回退时使用所有者的凭据。所有者关闭回退的共享连接器，在你保存自己的凭据前不会提供给此类对话；以前它会被提供并以未验证身份调用。此类对话中的连接器和数据库调用现在会写入调用日志；数据库调用还会记录其运行时使用的只读和列掩码规则。
+- **智能体只使用管理员或其所有者创建的模型配置。** 智能体的 `model_config_id` 或 `fast_model_config_id` 如果指向其他用户的模型配置，会改用默认模型响应。选择所有者创建且带自有 `base_url` 的模型配置会被视为自定义模型端点：此类智能体无法发布，共享智能体也会对其他人拒绝（`agent_model_endpoint_private`），除非启用 `shared_custom_model_endpoints`；升级检查会列出此类智能体。
+- **启用电子邮件验证后，电子邮件地址只会指向已确认该地址的账户。** 通过电子邮件添加组织成员，以及通过电子邮件指定工作流审批人时，不再查找地址未确认的账户（`user_not_found`、`approval_assignee_not_in_org`）；用户名或用户 ID 仍可指向该账户。
+- **首次验证电子邮件地址后的通知，只会为实际授予访问权限的订阅提供「再次订阅」。** 被删除时没有授予访问权限的订阅仍会按 ID 列出，但不会提供恢复选项。
+- **首次验证账户电子邮件地址时，也会删除该账户针对其他用户连接器和 MCP 服务器的 OAuth 授权，** 与此前删除已存储凭据的行为一致。通知会列出这些工具；下次使用时重新授权。
+- **通过 OIDC、CAS 或 LDAP 身份提供商开始的会话会在 120 分钟后结束，且不会在后台续期。** 浏览器会重新通过提供商登录，而提供商会拒绝已被停用的人员。使用密码、电子邮件验证码或 GitHub、Google、Discord、Feishu 登录的会话仍会照常续期。没有密码且唯一登录方式是此类提供商的账户只能通过提供商登录：为其设置密码、连接或匹配社交登录都会被拒绝；当地址已验证或其中一个提供商是实例范围提供商时，电子邮件登录验证码和通过电子邮件验证码重置密码也会被拒绝。账户不能自行移除此类关联，必须由提供商管理员执行（`DELETE /api/identity-providers/{id}/links/{user_id}`，该操作也会结束账户会话）。如果账户仅由组织提供商创建且地址未验证，首次接受的电子邮件验证码仍会将账户交给该地址的所有者：提供商关联会被移除，同时移除该提供商组织的成员资格、工作区、群组和部门归属，以及通过该关联持有的订阅。删除提供商会登出与其关联的账户。移除账户关联、删除其提供商，或 LDAP 同步发现人员已不存在，也会停用账户的 API 密钥；密钥会保留并显示为已禁用，账户或管理员可以分别重新启用。此处或提供商处登出，以及 120 分钟限制，不会改变 API 密钥；若要切断已被 OIDC 或 CAS 提供商停用的人员，请在 Admin、Users 下移除关联或禁用账户。
+- **移除账户的身份提供商关联会移除该提供商授予的内容。** 对组织提供商执行 `DELETE /api/identity-providers/{id}/links/{user_id}` 现在还会移除账户在该组织中的成员资格，以及通过该成员资格持有的订阅、凭据、工作区、群组和部门归属（组织所有者仍保留成员身份）。被提供商持有的账户不能自行移除关联（403 `account_held_by_provider`）；如果该账户是唯一活跃的平台管理员，且没有密码或其他登录方式，则会保留关联（409 `cannot_unlink_last_admin`）。失去密码和其他登录方式的账户只能通过发送到其地址的验证码重新进入，因此移除关联会将账户交给能读取该邮箱的人。地址未验证时，移除关联还会移除平台管理员身份；对于实例范围提供商，还会移除账户不拥有的所有组织成员资格。若要切断人员访问，请在 Admin、Users 下禁用账户。
+- **通道中的审批点击只能决定该通道所属组织的请求，平台管理员决定任意请求的权限仅适用于门户。** 请求指定的审批人（发起者、智能体所有者、受指派人或组织成员）仍然可以一键审批。
+- **OIDC 和 CAS 身份提供商必须使用 https。** issuer、发现文档指定的端点以及 CAS 服务器地址都不能使用普通 http，除非主机是本机（`localhost`、环回地址），即使主机列在 `SSO_INTERNAL_HOSTS` 中也一样。之前保存的 http 提供商仍会保留在列表中，但通过它登录会被拒绝并显示「the identity provider's address does not use https」，其 Test 按钮也会返回相同消息，直到地址更改。**升级前**，请检查每个 OIDC 和 CAS 提供商的地址，并将 http 改为 https，同时保留至少一名拥有密码的平台管理员：只有密码且只能通过此类提供商登录的账户，在地址更改前会无法访问。启动时，服务器会为每个地址被拒绝的已存储提供商记录一条警告，包含其 ID、名称和组织。
+- **订阅只会在你仍有资格订阅时授予访问权限。** 智能体、技能、工作流、连接器或 MCP 服务器的订阅会在其所有者将资源发布到你不属于的组织，或你离开该组织时停止工作；取消发布和超出部门限制时本来就会如此。之前保留的订阅会被忽略而不会删除，并会列在你的订阅中，但不再显示你无法查看的资源名称。
+- **订阅技能或工作流时，只会带来你自己也可以订阅的资源。** 解决方案列出的资源只有在解决方案作者可以使用该资源，并且资源已与你共享（在 Market 或你的某个组织中，并且在你的部门范围内）时，才会随解决方案订阅。其他列出的内容只会报告数量，不会提供名称、地址或其他细节，也不会授予访问权限。保存引用了你无法使用资源的技能会被拒绝。
+- **组织只有在平台管理员允许时，才能为成员关闭 Market 技能。** Admin → Organizations 下允许模型限制的开关（现在名为 Limits on members）也会控制此功能。在其他情况下，关闭 Market 技能会被拒绝，之前保存的开关也不会生效，因此你加入的组织不能夺走你对 Market 技能的使用权。发布到组织本身的技能仍按以前的规则关闭。Skill switches 列表现在只显示当前共享的技能，不显示等待审查、被拒绝或已取消发布的技能。
+- **重新提交被拒绝资源进行审查时，需要在重新提交时检查该组织中的发布权限。** 已离开组织，或角色不再允许发布的所有者，不能将智能体、连接器、MCP 服务器、技能或工作流重新发送给审查人。
+- **在将角色授予成员的同时删除角色，不再使成员失去该角色。** 两个请求现在会互相看到：删除请求会返回角色正在使用，或分配请求会返回角色不存在。
+- **技能审查人只能下载当前版本和正在发布版本的文件。** 其他已存储版本的文件只对所有者可用，与版本列表本身一致。
+- **同时被删除的角色在更改时会返回角色不存在，** 而不是失败并返回服务器错误。
+- **凭据和订阅者数量会遵循订阅实际授予的权限。** 你的凭据列表不再列出你无法查看的连接器或 MCP 服务器（凭据仍会列出，因此可以删除），资产复用统计只会将订阅仍授予访问权限的人员计为订阅者。
 
 ### 修复
 
-- **保存连接器不再丢失其身份验证类型。** 从列表中打开或刚创建后打开时，表单可能显示类型为空；下一次保存会将其移除，导致调用不带凭据发出。受此影响的连接器需要重新选择类型。
-- **订阅连接器的人员可以为其提供自己的凭据。** 连接器卡片菜单中的“My Credentials”现在可以填写令牌、API 密钥或密码，或启动 OAuth 授权；此前只有所有者可以打开这些凭据所在的页面。
-- **在门户中创建的连接器或 MCP 服务器不会共享其所有者的凭据，除非启用该选项。** 创建表单中的开关此前默认开启，与其描述及 API 默认值不一致。现有连接器和服务器保留原设置；请检查在门户中创建的项目。
-- **连接器身份验证类型更改前保存的个人凭据不再有效。** 调用会在没有凭据的情况下发出；现在会要求用户提供新的凭据。对于 Basic 身份验证，保存新密码时会保留已保存的用户名。
-- **拒绝将连接器类型通过 API 更新为 null。** 此值此前会被存储，导致包含该连接器的每个连接器列表都失败。
-- **测试拒绝凭据的 MCP 服务器时会说明具体原因，** 而不是显示“Server returned an error response”。
-- **OAuth 面板、审批卡片时间和 webhook 错误现在反映真实状态。** 连接器保存后会重新读取面板；审批在轮次结束后仍会保留其时间（SQLite）；工作流 webhook 对话框会说明地址被拒绝的原因。
-- **计划步骤使用运行它们的智能体的模型。** 使用自有快速模型或主模型的智能体，其步骤此前却使用了平台模型。
-- **Stop 会在一秒内结束工作流正在运行的步骤，** 而不是等到步骤完成（同步调用的客户端断开时仍会让调用完成）；经过压缩响应的代理后运行时，也会显示步骤的实时进度。
-- **被 Stop 停止的聊天轮次会明确显示已停止，** 而不是“Interrupted”。轮次仍在准备时也可以使用 Stop；此前这类轮次会在用户不知情的情况下继续运行。Stop 还会结束智能体启动的工作流；Stop 后立即发送的消息会启动下一轮，而不会丢失。
+- **发布到部门时不会再回退到整个组织。** 部门加载期间或无法加载时，发布和复制对话框会明确提示，并且无法确认；此前部门选择会缺失，资源会被共享给所有人。
+- **智能体的保存按钮会在简单视图中说明问题。** 缺少审批通道或通知通道时，按钮此前不会执行任何操作；现在会打开高级视图并定位到相应字段。
+- **更改使用 OAuth 的 MCP 服务器地址后，会查找新服务器的授权服务器。** 此前会保留旧地址的端点和客户端注册信息，导致授权请求发送到旧服务器。所有者手动输入的客户端仍会保留。
+- **失效的刷新令牌会再次要求授权，** 即使提供商以状态码 200 报告失效（GitHub 就是如此），也不会在每一轮都提示“请稍后重试”。管理员删除连接器或 MCP 服务器时，现在也会删除其用户的 OAuth 令牌。
+- **导出的智能体会保留其连接器和 MCP 服务器的 OAuth 设置**（端点和 scope，但绝不包含客户端），导入时会提示需要凭据。
+- **工具返回 NUL 字符后，PostgreSQL 上的追踪列表可以再次打开，** 此前这会导致整个列表失败；升级过程会修复已存储的记录。
+- **被拒绝的 API 调用不再延迟后续轮次。** 此前，如果某轮已在运行，调用被拒绝，用户又按了一次停止，那么该对话后续的每一轮都会等待一分钟。
+- **第一条消息被提前停止的对话会使用第一条回答生成标题。**
+- **因重启而中断的评估会在三分钟后关闭，** 不再阻塞新评估两小时。
+- **任务中心会列出所有任务；** 此前第 1000 页之后的页面为空。
+- **嵌入式聊天可以从错误中恢复。** 连接失败时会说明原因并显示重试按钮；已停止或中断的回答会明确标记，而不是一直显示加载动画；回答继续后审批通知会消失；快速切换对话也不再导致内容混杂。
+- **跟随后台轮次时，只要轮次仍在运行就会持续重新连接，** 不再在总共约四次连接断开后放弃。追踪列表中的筛选条件会保留输入内容，追踪列表、任务中心和知识库统计也不再显示上一次查询的结果。
+- **包含 NaN 或 Infinity 的工作流结果会被保存**（保存为 null），而将包含这些值的文本解析为 JSON 时会使步骤失败；此前在 PostgreSQL 上此类运行会先报告完成，之后才标记为失败。
+- **保存连接器时不再丢失其身份验证类型。** 从列表打开或刚创建后，表单可能会显示空白类型；下一次保存会移除该类型，导致调用不带凭据发出。受此影响的连接器需要重新选择类型。
+- **连接器订阅者可以为连接器提供自己的凭据。** 连接器卡片菜单中的“My Credentials”现在可以接收令牌、API 密钥或密码，或者启动 OAuth 授权；此前只有所有者能打开凭据所在的页面。
+- **在门户中创建的连接器或 MCP 服务器不会共享其所有者的凭据，除非启用该设置。** 创建表单中的开关此前默认开启，与其说明和 API 默认值相矛盾。现有连接器和服务器保留原设置；请检查在门户中创建的资源。
+- **连接器身份验证类型更改前保存的个人凭据不再有效。** 此前调用会不带凭据发出；现在会要求用户提供新凭据。对于 Basic 身份验证，保存新密码时会保留已保存的用户名。
+- **将连接器类型设置为 null 的 API 更新会被拒绝。** 此前该值会被存储，导致包含该连接器的所有列表失败。
+- **测试拒绝凭据的 MCP 服务器时会明确说明原因，** 不再显示“服务器返回错误响应”。
+- **OAuth 面板、审批卡片时间和 webhook 错误现在会显示真实状态。** 连接器保存后会重新读取 OAuth 面板；在 SQLite 上，审批会在轮次结束后保留其时间；工作流 webhook 对话框会说明地址被拒绝的原因。
+- **计划中的步骤会使用运行该计划的智能体的模型。** 如果智能体拥有自己的快速模型或主模型，此前其步骤仍会使用平台模型。
+- **停止会在一秒内结束工作流正在运行的步骤，** 不再等到步骤完成（同步调用的客户端断开时仍会让该调用完成）；在压缩响应的代理后运行时，运行过程也会实时显示步骤。
+- **使用停止结束的聊天轮次会明确说明已停止，** 不再显示“已中断”。轮次仍在准备时也可以停止，此前该阶段会在用户不知情的情况下继续；停止还会结束智能体启动的工作流；停止后立即发送的消息会启动下一轮，不再丢失。
 - **通过 API 创建且 `is_active: false` 的智能体会以关闭状态创建。**
-- **要求密码、令牌或密钥的问题，其答案会在事件日志中遮盖，** 即使问题以问号结尾，或问题使用中文、日文或韩文。
-- **调用记录不再显示无描述操作的路径中的令牌或查询字符串，** 平台的调用记录也会标明调用方。
-- **新安装可以创建首个账户。** 离线安装程序会写入 `FIM_SETUP_TOKEN` 并说明查找位置；Helm chart 会接收它（`secrets.setupToken`，或现有 Secret 中的一个键），安装页面也会显示该名称；没有令牌时，设置页面此前无法创建管理员。
-- **Helm chart 的 `codeExecution.mode=local` 现在会运行代码。** 镜像此前忽略该设置，除非设置 `ALLOW_LOCAL_CODE_EXEC`；现在 chart 会设置它。
-- **移动画布不再让已审批的工作流返回审核状态；** 只有工作流内容实际发生变化时，保存工作流才算编辑。
-- **审批步骤的消息会发送给审批人，** 在 Approvals 页面和通知中都会显示，而不是只有“Approval required”。
-- **较长的技能文件可以读取到末尾。** `read_skill` 的页面可能超过模型可见的单个结果长度，导致其中说明如何继续的行被截断。
-- **New chat 快捷方式会在丢弃未保存编辑前询问，** 与链接的行为一致。
-- **MCP 服务器返回的错误不再因其错误代码被标记为“timed out”。**
-- **超过服务器时间限制的 MCP 调用会显示为超时且不会重试，** 用户停止的调用也不再计入 MCP Hub 中服务器的失败次数。
-- **通过侧边栏离开存在未保存更改的智能体或连接器时会先询问。** 此前只有返回箭头和关闭标签页会询问。
-- **登录页面选择的语言在登录后仍会保留，** 适用于尚未设置语言的账户。
-- **智能体和工作流会按知识库设置的模式搜索知识库。** 设置为向量或全文搜索的知识库此前在除自身测试页面外的所有地方都以混合模式搜索。不同模式知识库的结果现在会在同一尺度上比较。
-- **组织限制模型时，模型列表现在正确显示。** 限制一个模型此前会让组织部门以外的成员看不到其他模型；限制多个模型时，各部门还会看到其他部门的模型。模型使用检查一直是正确的。
-- **同时上传到新知识库的多个首批文档都会被保存，** 即使使用多个工作进程也一样。此前其中一个可能失败并显示“Table 'chunks' already exists”。
-- **从 PowerPoint 文件提取的文本现在包含换行。** 此前文本中实际包含字符 `\n`。知识库中已有文件会保留旧文本，直到重新上传。
-- **同一时刻使用一个地址注册的两次操作只会创建一个账户，** 即使其中一次是提供商登录，或由管理员创建用户。第二次操作会提示该地址已注册。
-- **地址首次验证后显示的通知会列出随组织丢失的订阅，** 并且不再建议在 Settings 中重新关联组织登录，因为该操作不可行。
-- **未在此浏览器标签页中发起的登录链接会明确说明这一点，** 而不是显示一般性的登录错误。
-- **仪表板会显示哪些连接器处于启用状态。** 此前所有连接器都标记为非活动。
-- **All Chats 会在 SQLite 上正确显示对话的时间。** 时间此前被当作本地时间读取，因此新对话可能显示为数小时前创建。
-- **拒绝空的 MCP 服务器个人凭据。** 此前工具会被提供，然后使用空标头调用。
-- **使用 `deploy.sh` 部署时，网站会在镜像构建期间保持运行。** 旧容器此前会在构建前移除，导致网站在整个构建期间不可用；现在会先构建镜像，同时启动的第二次部署会等待第一次完成。
+- **要求输入密码、令牌或密钥的问题，其回答会在事件日志中隐藏，** 即使问题以问号结尾，或使用中文、日文或韩文提问。
+- **调用记录不再显示没有描述的操作路径中的令牌或查询字符串，** 平台的调用记录也会标明调用者。
+- **新安装可以创建第一个账户。** 离线安装程序会写入 `FIM_SETUP_TOKEN` 并说明其位置；Helm chart 接收该令牌（`secrets.setupToken`，或现有 Secret 中的一个键），安装页面也会显示其名称；没有令牌时，设置页面此前会拒绝创建管理员。
+- **Helm chart 的 `codeExecution.mode=local` 会运行代码。** 镜像此前忽略该设置，除非设置 `ALLOW_LOCAL_CODE_EXEC`；现在 chart 会设置该变量。
+- **移动画布不再将已审批的工作流退回审核；** 只有工作流内容实际发生变化时，保存工作流才算编辑。
+- **审批步骤的消息会送达审批人，** 无论是在审批页面还是通知中，不再只显示“需要审批”。
+- **较长的技能文件可以读取到末尾。** `read_skill` 的一页内容可能超过模型可见的单个结果长度，导致说明如何继续的那一行被截断。
+- **新建聊天快捷方式会在丢弃未保存编辑前询问，** 与链接行为一致。
+- **MCP 服务器返回的错误不再因其错误代码而被标记为“超时”。**
+- **超过服务器时间限制的 MCP 调用会显示为超时且不会重复执行，** 用户停止的调用也不再计入 MCP Hub 中该服务器的失败次数。
+- **通过侧边栏离开有未保存更改的智能体或连接器时会先询问。** 此前只有返回箭头和关闭标签页会询问。
+- **登录页面选择的语言会在登录后保留，** 对于尚未设置语言的账户也是如此。
+- **智能体和工作流会按照知识库设置的模式搜索知识库。** 设置为向量搜索或全文搜索的知识库此前在除自身测试页面外的所有地方都以混合模式搜索。现在，不同模式知识库的结果会在同一尺度上比较。
+- **组织限制模型时，模型列表会正确显示。** 限制一个模型此前会对其部门之外的成员隐藏其他模型；限制多个模型时，各部门还会看到彼此的限制。模型使用权限此前一直检查正确。
+- **同时上传到新知识库的多份初始文档都会全部保存，** 即使有多个工作进程也一样。此前其中一份可能失败并显示“Table 'chunks' already exists”。
+- **从 PowerPoint 文件提取的文本包含换行。** 此前其中包含字符 `\n`。知识库中已有的文件会保留旧文本，直到重新上传。
+- **同一时间使用一个地址注册的两次操作只会创建一个账户，** 即使其中一次是提供商登录或管理员创建用户。第二次操作会提示该地址已注册。
+- **地址首次验证后显示的通知会列出随组织丢失的订阅，** 不再建议在设置中重新关联组织登录，因为该操作不可行。
+- **不是在当前浏览器标签页中发起的登录链接会明确说明这一点，** 不再显示通用登录错误。
+- **仪表板会显示哪些连接器处于启用状态。** 此前所有连接器都被标记为未启用。
+- **SQLite 上的“所有聊天”会显示对话的正确时间。** 此前时间被当作本地时间读取，因此新对话可能显示为几小时前创建。
+- **空白的 MCP 服务器个人凭据会被拒绝。** 此前工具会被提供出来，随后使用空请求头调用。
+- **使用 `deploy.sh` 部署时，镜像构建期间站点仍会保持运行。** 此前会在构建前移除旧容器，导致站点在整个构建期间不可用；现在会先构建镜像，同时启动的第二次部署会等待第一次完成。
 - **被拒绝的工具调用不再将正常工作的 MCP 服务器标记为失败。** 服务器自身返回的错误（例如参数错误）仍会计为失败调用，但 Hub 会将服务器显示为健康。
-- **流式答案会保留空格。** 模型完成后分段发送的答案（例如令牌配额已用尽的通知）此前会丢失两个片段之间的空格。
-- **首条被敏感词检查拦截的消息会真正返回编辑器。** 此前它会被替换为新聊天的空草稿。
-- **Settings 不再在仅允许通过身份提供商登录账户时，提供连接 GitHub、Google 等账户的选项。** 服务器本来也会拒绝该关联。
-- **Settings → Subscriptions 会显示订阅不再提供的内容，并允许移除订阅。** 资源被取消发布、移至其他组织或删除，或用户离开其组织后，该订阅此前会显示为空名称的行，View 链接也无效。现在会显示“No longer available”并提供 Remove。已订阅的技能和工作流会列出名称；模块关闭时不会列出它们。`GET /api/me/subscriptions` 会以 `resource_name: null` 返回这些行，`total` 会统计返回的行数。
-- **编辑 MCP 服务器不再重新启用其工具。** 保存服务器的其他设置（调用超时、名称或地址）此前会清除 Manage Tools 中关闭的工具，导致这些工具重新在所有地方提供；现在只有请求明确指定工具时，关闭的工具才会改变。
-- **所有 Batch 步骤项目都失败时会说明发生了什么。** 错误会显示“All N items failed. First error (item 0): …”；对于需要确认、且为每个项目运行的操作，会说明 Batch 或 Loop 步骤中的步骤不能等待人员，而不是建议运行整个工作流。
-- **工具已被关闭的工作流 MCP 步骤会明确说明。** 步骤会失败并显示“Tool '…' of MCP server '…' is switched off by the server's owner”，而不是报告找不到工具。
-- **无法连接的 MCP 服务器会在 MCP Hub 中显示为失败。** 聊天、智能体或工作流步骤打开服务器时发生的连接失败，现在会记录为该服务器的失败调用，并包含错误类型；在连接恢复前，每个服务器最多每分钟记录一次。此前这类服务器没有调用记录并保持“unknown”。这些记录不会发送或计入“Repeated call failures”警报，因为“MCP server unreachable”警报负责报告中断；用户自己的凭据返回 401 或 403 时，也不会将失败记录到服务器。
-- **工作流步骤调用失败时，步骤本身会失败。** MCP 步骤的工具返回错误、连接器步骤收到 4xx 或 5xx 响应、无法连接、超时或发现连接器断路器已打开，以及知识检索步骤的搜索抛出错误时，步骤现在都会失败，并在步骤上显示最多 500 个字符的错误文本，使步骤的错误策略生效。此前步骤会以错误文本或无结果作为输出完成。步骤重试仅在可能有帮助时再次调用：5xx 响应、超时、网络错误、断路器打开或无法访问 MCP 服务器；收到 4xx、地址被拒绝、响应过大无法读取或 MCP 工具返回错误结果时不会重试；人员已批准的操作也不会重试。
-- **MCP 服务器的工具调用超时可以长于聊天工具限制。** 服务器允许更长时间时，调用此前仍会在 180 秒后（`REACT_TOOL_TIMEOUT`）中断，包括通过 `mcp` 工具发起的调用；没有自定义超时的服务器仍使用 180 秒限制。
-- **首条被敏感词检查拦截的消息不再留下以该消息命名的空对话。** 为该消息打开的对话会被删除，文本会放回编辑器。
-- **管理页面中的未知 `tab` 值会显示概览。** 类似 `/admin?tab=identity-providers` 的拼写错误或过期链接此前会渲染空面板。
-- **使用普通 http 地址保存 OIDC 或 CAS 提供商时会说明必须使用 https。** 对话框此前只显示一般性的“address not allowed”；仅 localhost 接受普通 http。
-- **即使无法再看到连接器或 MCP 服务器，也可以删除为其保存的个人凭据。** Settings → Credentials 此前会将其列为未知连接器或 MCP 服务器，且无法删除；服务器自己的凭据路由也会返回 404。现在 OAuth 授权令牌也会列在这里。每行都有带确认步骤的 Delete 操作，由 `DELETE /api/me/credentials/{connector|mcp}/{id}` 支持；它会移除该资源的已保存凭据和 OAuth 令牌，仅检查资源是否属于当前用户，不会泄露资源信息。
-- **仅限某个部门的管理员不再读取其权限范围外令牌和嵌入密钥的名称。** 组织令牌和嵌入密钥列表仍会显示此前缀、状态和统计数字，但不会显示名称或部门；所有者和管理员仍像以前一样看到全部信息。
-- **更新或轮换组织令牌时会返回真实使用量。** `PATCH /api/org-tokens/{id}` 和轮换操作此前会将 `tokens_this_month` 报为 0；现在与列表显示相同的数值。
-- **组织令牌只能放置在部门中。** 将用户组或工作区指定为令牌部门会被拒绝，并返回 `400 unit_not_a_department`；成员也遵循相同规则，表单只提供部门。已经放置在组或工作区中的令牌仍可使用；下次编辑部门时必须指定部门或不指定。
-- **聊天轮次用完开始时剩余的令牌配额后会停止。** 工具循环、计划步骤和 Auto 模式现在会在轮次消耗完开始时剩余的配额后停止发起模型调用。此前只有正在生成的答案会被检查。一个轮次最多消耗开始时剩余的配额加上当前正在进行的模型调用。轮次会以配额通知结束，保留已生成内容并记录消耗量。轮次委派的智能体共享其预算，评估运行的案例也会以相同方式停止。
-- **模型提供商错误报告的令牌数量不再导致使用量丢失或缩小。** 小于提示词和补全数量之和的总数会提升为两者之和；负数、非有限数或非数值会读取为 0 并记录日志；过大而无法存储的数量会截断为可存储的最大值；数据库拒绝某条使用量记录时，不再连带影响同一次写入的其他记录。
-- **管理员用户列表和配额重置时间遵循 UTC 月份。** 服务器时钟领先 UTC 时，列表会在每月最初几小时显示本月令牌数为 0，重置时间也会显示为下下个月；现在两者都使用与使用量账本相同的 UTC 月份。
-- **地址首次验证后显示的通知会跟踪哪些项目已重新启用。** 从通知或项目自身页面重新启用的项目，重新加载后会显示为已启用，而不会再次被提供启用选项。
-- **保存 MCP 服务器个人密钥时不会因空行而停止。** 表单会列出所有者使用的每个标头或变量；没有值的行会被跳过，只有完全没有值的表单才会被拒绝。
-- **工作流运行中写入的审计记录会标明运行。** 管理员审计列表会在 `extra` 中返回记录所属的运行、对话和智能体；记录详情会显示运行 ID。
-- **在由迁移构建的 SQLite 数据库中，使用邮件代码登录不再失败。** 其中 `users.password_hash` 仍为 NOT NULL，因此清除密码（首次证明地址或没有密码的账户）会返回服务器错误；迁移现在会让 SQLite 上的该列允许 NULL，与 PostgreSQL 一致。
-- **跟踪正在运行的轮次或等待工作流运行不再占用数据库连接。** `POST /api/chat/resume`、工作流运行流、批量运行、单步测试和触发器端点会在开始流式传输或等待前归还连接；此前足够多的跟踪请求会耗尽连接池，导致其他请求等待。
-- **多个客户端同时重新连接正在运行的轮次时不再阻塞服务器。** `POST /api/chat/resume` 此前使用一个数据库连接检查对话，再请求第二个连接读取轮次；当同时到达的请求数达到连接池容量时，所有请求都会在连接池 30 秒超时后失败，其他请求也会等待这么久。现在会一次只使用一个连接。
-- **并发请求突发到达时，不再阻塞读取第二个数据库会话的路由的连接池。** 请求认证此前会在整个请求期间保留一个数据库连接，而多个路由随后又请求第二个连接，包括列出对话文件、通过链接打开文件、检查轮次是否运行、测试知识库搜索、通过 MCP 端点或已发布 API 调用工作流、重试任务、取消工作流运行、会写入审计记录的导出、通道测试消息，以及因智能体不可用而被拒绝的轮次。此类请求同时达到连接池容量时，会彼此等待直至 30 秒超时。现在认证会在路由运行前归还连接，这些路由一次只使用一个连接。下载或预览文件时也不再在发送文件期间保留连接。
-- **开始结账或打开计费门户时，不再因等待 Stripe 响应而阻塞其他请求。** Stripe 调用此前在服务器事件循环中执行，并持有数据库连接；Stripe 响应缓慢会暂停该服务器进程的所有其他请求。现在调用会在线程池中运行，并归还连接。
-- **同步智能体调用会在调用方断开连接时停止，并受到限制。** `POST /api/v1/agents/{id}/invoke` 和 MCP `tools/call` 对智能体的调用会在客户端离开时停止轮次；此前轮次会运行到结束，因此超时并重试的客户端会重复运行。调用还会在 `PUBLISHED_INVOKE_MAX_SECONDS`（600）后停止。用户最多可同时运行 `PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER`（10）个绑定其连接的调用；多出的调用会被拒绝并返回 `429 too_many_concurrent_invokes`。
-- **同步工作流调用会在调用方断开连接时取消。** `POST /api/v1/workflows/{id}/invoke` 和 MCP `tools/call` 对工作流的调用会在客户端离开时取消运行：不会再启动后续步骤，因此客户端超时重试不会重复后续步骤。当前步骤会运行到结束（受其自身超时和运行 10 分钟限制约束）；与其并行运行的步骤会在其中第一个结束后停止。流式和异步运行以及触发器密钥保持原行为。
-- **因敏感词被拒绝的已发布调用或 MCP 调用不会留下对话。** 检查现在会在创建对话前运行；此前被拒绝的消息会以对话标题的形式留下。
-- **无法保存到工作区的长工具结果不再导致调用失败。** 模型会看到结果开头，并收到其余内容无法保存的说明；保存到工作区的结果会在 `WORKSPACE_OFFLOAD_MAX_CHARS` 处截断。
-- **`.env` 中的 `SANDBOX_PROXY_ALLOW_PULL` 会生效。** 内置 compose 文件现在会将其传给沙箱代理；此前代理看不到该变量，因此总是允许拉取缺失的沙箱镜像。
-- **被拒绝的聊天附件会显示原因。** `/api/files/upload` 拒绝文件时（例如 `document_archive_limit`、`file_too_large` 或 `unsupported_file_type`），附件现在会显示服务器消息；存在翻译时会进行翻译，toast 会显示文件名和原因。4xx 响应的拒绝不会提供重试，因为同一文件仍会被拒绝；网络失败、服务器错误、401、408 和 429 仍会显示重试按钮。`document_archive_limit` 现在提供德语、法语、日语、韩语和中文消息。
-- **从地址验证通知恢复默认智能体时，会检查智能体是否仍可使用。** 使用 `default_agent` 调用 `POST /api/auth/me/security-notice/restore` 时，仅当智能体仍存在、账户可见且处于启用状态，才会恢复。否则不做任何更改，并在 `skipped` 中列出原因（`resource_not_found` 或 `resource_inactive`）；智能体仍可恢复，因此重新启用后可以再次恢复。成功响应包含 `skipped: []`。
-- **两个账户共享一个地址时，向其中一个账户进行密码登录失败会计入另一个账户的失败尝试。** 对于共享一个地址的两个账户，每次密码尝试都会与所有候选账户比较，直到匹配为止。未匹配的比较现在会计为该账户的错误密码，并可能锁定该账户，即使另一个账户匹配；客户端地址的每小时尝试次数也不会因此返还。此前只要任一账户登录成功，客户端地址的尝试次数就会返还，使持有其中一个账户的人可以通过不断猜测另一个账户的密码来修改密码并登录，且只计入另一个账户的账户级限制，不会锁定它。与第二个账户进行比较的登录仍会消耗第一个账户的一次尝试。
-- **用户提供的模型端点短暂不可用时会重试。** 用户提供的端点返回限流、服务器错误、超时或连接失败时，此前会立即结束轮次；现在会使用与其他模型相同的重试和回退处理。
-- 搜索会将 `%` 和 `_` 当作字面字符。
+- **流式回答会保留空格。** 模型完成后分段发送的回答（例如令牌配额已用尽的通知）此前会丢失分段之间的空格。
+- **被敏感词检查拦截的第一条消息会真正返回输入框。** 此前它会被替换为空的新聊天草稿。
+- **当账户只能通过身份提供商登录时，设置不再建议连接 GitHub、Google 等账户。** 服务器本来也会拒绝该关联。
+- **设置 → 订阅会显示订阅不再提供的内容，并允许移除订阅。** 资源被取消发布、移至其他组织或删除，或用户离开组织后，订阅此前会显示为空名称的行，查看链接也无法打开。现在会显示“No longer available”并提供移除操作。已订阅的技能和工作流会列出名称，在其模块关闭时则不会列出。`GET /api/me/subscriptions` 会以 `resource_name: null` 返回此类行；`total` 会统计返回的行数。
+- **编辑 MCP 服务器不再重新启用其工具。** 保存服务器的其他设置（调用超时、名称或地址）此前会清除“管理工具”中已关闭的工具，使其重新在各处可用；现在只有请求明确指定工具时，关闭的工具才会改变。
+- **所有项目都失败的 Batch 步骤会说明发生了什么。** 错误会显示“All N items failed. First error (item 0): …”；对每个项目运行且需要确认的操作会说明 Batch 或 Loop 步骤内的步骤不能等待人工确认，而不是建议运行整个工作流。
+- **工具被关闭的工作流 MCP 步骤会明确说明原因。** 步骤会失败并显示“Tool '…' of MCP server '…' is switched off by the server's owner”，不再报告工具不存在。
+- **无法连接的 MCP 服务器会在 MCP Hub 中显示为失败。** 聊天、智能体或工作流步骤打开服务器时连接失败，现在会记录为该服务器的一次失败调用，并记录错误类型；在连接恢复前，每台服务器最多每分钟记录一次。此前这类服务器没有调用记录且一直显示为“未知”。这些记录不会发送或计入“重复调用失败”警报，因为“MCP 服务器不可达”警报负责报告该中断；用户自己的凭据返回 401 或 403 时，也不会记在服务器名下。
+- **工作流步骤调用失败时，步骤本身会失败。** 工具返回错误的 MCP 步骤、收到 4xx 或 5xx 响应、无法连接、超时或连接器断路器打开的连接器步骤，以及搜索出错的知识检索步骤，现在都会以最多 500 个字符的错误文本失败，使步骤的错误策略生效。此前步骤会以错误文本或无结果作为输出并完成。步骤只会在重试可能有帮助时再次调用：5xx 响应、超时、网络错误、断路器打开或 MCP 服务器不可达；4xx 响应、地址被拒绝、响应过大无法读取、MCP 工具错误结果，以及人工已批准的操作都不会重试。
+- **MCP 服务器的工具调用超时时间可以超过聊天工具限制。** 当服务器允许更长时间时，调用此前仍会在 180 秒（`REACT_TOOL_TIMEOUT`）后中断，包括通过 `mcp` 工具的调用；未设置自身超时的服务器仍使用 180 秒限制。
+- **被敏感词检查拦截的第一条消息不再留下以消息命名的空对话。** 为该消息打开的对话会被删除，文本会放回输入框。
+- **管理员页面未知的 `tab` 值会显示概览。** 类似 `/admin?tab=identity-providers` 的拼写错误或过期链接此前会渲染空面板。
+- **使用普通 http 地址保存 OIDC 或 CAS 提供商时，会提示必须使用 https。** 此前对话框显示通用的“地址不允许”消息；只有 localhost 接受普通 http。
+- **即使不再能看到连接器或 MCP 服务器，也可以删除为其保存的个人凭据。** 设置 → 凭据此前会将其列为未知连接器或 MCP 服务器，且没有删除方式，服务器自身的凭据路由还会返回 404。现在授权的 OAuth 令牌也会列出。每行都有带确认的删除操作，由 `DELETE /api/me/credentials/{connector|mcp}/{id}` 支持；该操作会删除资源的已保存凭据和 OAuth 令牌，只检查它们是否属于当前用户，不会透露资源信息。
+- **仅限某个部门的管理员不再读取其权限范围之外的令牌和嵌入密钥名称。** 组织令牌和嵌入密钥列表仍会显示前缀、状态和统计数字，但不显示名称或部门；所有者和管理员仍可查看全部内容。
+- **更新或轮换组织令牌时，会返回真实用量。** `PATCH /api/org-tokens/{id}` 和轮换接口此前会返回 `tokens_this_month` 为 0；现在会返回与列表相同的数值。
+- **组织令牌只能放置在部门中。** 将用户组或工作区命名为令牌的部门会被拒绝并返回 `400 unit_not_a_department`，与成员的规则一致，表单也只提供部门。已经放置在用户组或工作区中的令牌仍可工作；下次编辑其部门时必须选择部门或不选择。
+- **聊天轮次用尽开始时剩余的令牌配额后会停止。** 工具循环、计划步骤和自动模式现在会在轮次消耗完开始时剩余的配额后停止发起模型调用；此前只检查正在生成的回答。一个轮次最多消耗该剩余量加上当前正在执行的模型调用。轮次会以配额通知结束，保留已生成内容并记录消耗量。轮次委派的智能体共享该预算，评估运行中的案例也遵循相同规则。
+- **模型提供商错误报告的令牌数量不再导致用量丢失或缩小。** 小于提示词和完成内容数量之和的总数会提升为两者之和；负数、非有限值或非数字会读取为 0 并记录日志；过大而无法存储的数量会截断为可存储的最大值；数据库拒绝某条用量记录时，不再连带影响同一次写入中的其他记录。
+- **管理员用户列表和配额重置时间遵循 UTC 月份。** 在时钟领先 UTC 的服务器上，每月最初几小时的用户列表会显示本月令牌数为 0，重置时间还会显示后下下个月；现在两者都使用用量账本所在的 UTC 月份。
+- **地址首次验证后的通知会正确跟踪重新启用的项目。** 从通知或项目自身页面重新启用的项目，重新加载后会显示为已启用，不会再次被推荐启用。
+- **保存 MCP 服务器个人密钥时，不会因空白行而中止。** 表单会列出所有者使用的每个请求头或变量；没有值的行会跳过，只有完全没有任何值的表单才会被拒绝。
+- **工作流运行中写入的审计记录会标明运行。** 管理员审计列表会通过 `extra` 返回记录所属的运行、对话和智能体，记录详情也会显示运行 ID。
+- **使用邮件代码登录不再在迁移创建的 SQLite 数据库上失败。** 其中 `users.password_hash` 仍保留 NOT NULL，清除密码时（地址首次验证或账户没有密码）会返回服务器错误；迁移现在会让 SQLite 上的该列允许 null，与 PostgreSQL 保持一致。
+- **跟随正在运行的轮次或等待工作流运行时，不再占用数据库连接。** `POST /api/chat/resume`、工作流运行流、批量运行、单步骤测试和触发端点会在开始流式传输或等待前归还连接；此前足够多的跟随者会耗尽连接池，使其他请求等待。
+- **多个客户端同时重新连接到正在运行的轮次时，不再阻塞服务器。** `POST /api/chat/resume` 此前使用一个数据库连接检查对话，再请求第二个连接读取轮次；当同时到达的请求数达到连接池容量时，所有请求都会在连接池 30 秒超时后失败，其他请求也会等待这么久。现在会一次只使用一个连接。
+- **同时请求突发到达时，不再阻塞使用第二个数据库会话读取数据的路由。** 请求认证此前会在整个请求期间占用一个数据库连接，多个路由随后又请求第二个连接，例如列出对话文件、通过链接打开文件、检查轮次是否运行、测试知识库搜索、通过 MCP 端点或已发布 API 调用工作流、重试任务、取消工作流运行、会写入审计记录的导出、通道测试消息，以及因智能体不可用而被拒绝的轮次。并发请求达到连接池容量时，会彼此等待直到 30 秒超时。现在认证会在路由执行前归还连接，这些路由一次只使用一个连接。下载或预览文件时也不再在传输期间占用连接。
+- **开始结账或打开账单门户时，不再因等待 Stripe 阻塞其他请求。** 之前 Stripe 调用在服务器事件循环中执行，并且持有数据库连接，因此 Stripe 响应缓慢会暂停该服务器进程的所有其他请求；现在会在线程池中运行，并归还连接。
+- **同步智能体调用会在调用方断开时停止，并受到限制。** `POST /api/v1/agents/{id}/invoke` 和 MCP `tools/call` 对智能体的调用会在客户端离开时停止轮次；此前轮次会运行到结束，导致超时客户端每次重试都再次运行。调用还会在 `PUBLISHED_INVOKE_MAX_SECONDS`（600 秒）后停止。一个用户最多可以同时运行 `PUBLISHED_MAX_CONCURRENT_INVOKES_PER_USER`（10）个与其连接绑定的调用；额外调用会以 `429 too_many_concurrent_invokes` 被拒绝。
+- **同步工作流调用会在调用方断开时取消。** `POST /api/v1/workflows/{id}/invoke` 和 MCP `tools/call` 对工作流的调用会在客户端离开时取消运行：不会再启动后续步骤，因此超时客户端重试不会重复后续步骤。正在执行的步骤会在自身超时和运行的 10 分钟限制内完成；与其并行运行的步骤会在其中第一个结束后停止。流式运行、异步运行和触发密钥保持原行为。
+- **因敏感词被拒绝的已发布调用或 MCP 调用不会留下对话。** 检查现在会在创建对话前执行；此前被拒绝的消息会以对话标题留下。
+- **无法保存到工作区的长工具结果不再导致调用失败。** 模型会看到结果开头，并收到其余内容无法保存的说明；保存到工作区的结果会截断为 `WORKSPACE_OFFLOAD_MAX_CHARS`。
+- **`.env` 中的 `SANDBOX_PROXY_ALLOW_PULL` 会生效。** 内置 compose 文件现在会将它传递给沙箱代理；此前代理看不到该变量，因此总是允许拉取缺失的沙箱镜像。
+- **被拒绝的聊天附件会说明原因。** 当 `/api/files/upload` 拒绝文件（例如 `document_archive_limit`、`file_too_large` 或 `unsupported_file_type`）时，附件会显示服务器消息，并在有翻译时进行翻译；toast 会列出文件名和原因。4xx 拒绝不会提供重试，因为同一文件仍会被拒绝；网络失败、服务器错误、401、408 和 429 仍会显示重试按钮。`document_archive_limit` 现在提供德语、法语、日语、韩语和中文消息。
+- **从地址验证通知恢复默认智能体时，会检查该智能体是否仍可用。** 使用 `default_agent` 调用 `POST /api/auth/me/security-notice/restore` 时，只有智能体仍存在、账户可见且处于启用状态，才会恢复。否则不会改变任何内容，响应会以 `skipped` 和原因（`resource_not_found` 或 `resource_inactive`）列出该智能体。智能体仍可恢复，因此重新启用后可以再次恢复。成功响应会包含 `skipped: []`。
+- **两个账户共享一个地址时，向其中一个账户进行密码登录会将失败尝试计入另一个账户。** 两个账户共用一个地址时，每次密码尝试都会与所有候选账户比较，直到匹配为止。未匹配的比较现在会在该账户上计为错误密码，并可能锁定该账户，即使另一个账户匹配成功；客户端地址的每小时尝试次数也不会返还。此前只要登录成功，客户端地址的尝试次数就会返还，因此拥有其中一个账户的人可以通过不断尝试另一个账户的密码来更改其密码并登录，只计入另一个账户的账户级限制，而且不会锁定它。与第二个账户比较时，仍会消耗第一个账户的一次尝试。
+- **自有模型端点暂时不可用时会重试。** 用户提供的端点遇到限流、服务器错误、超时或连接失败时，此前会立即结束轮次；现在会使用与其他模型相同的重试和回退处理。
+- 搜索会将 `%` 和 `_` 视为普通字符。
 - 延迟到达的 Stripe `customer.subscription.updated` 事件不再重新激活已经取消的订阅。如果该事件携带新套餐，套餐仍会更新。
-- 本地化文档页面不再包含会破坏 Mintlify 文档构建的翻译器占位符注释。
-- 以 httpx 状态错误抛出的 HTTP 429 和 5xx 响应会重试。
-- 模型拒绝请求时会保留 OpenAI 拒绝文本，而不是将其丢弃。
-- 空的图像生成和重排序器环境变量会回退到默认 URL 和模型。
-- **容器密钥存储数据库检查会以只读方式打开 SQLite。** 检查架构是否存在不再需要对数据库文件的写权限。
-- 更新 Cloud 和文档链接以使用当前 FIM One 域名。
-- **接受连接后停止响应的 MCP 服务器不再让聊天挂起。** 握手和工具列表读取各自都有 120 秒的时间限制（`MCP_CONNECT_TIMEOUT`）；超时后会关闭连接，并将服务器视为不可访问。
-- **流式 Responses API 答案中途发生的模型错误现在会被报告。** 提供商在流中发送 `error` 事件（例如限流或服务器错误）时，轮次此前会无声结束且没有答案或错误；现在会以提供商消息失败。
-- **读取包含中文、重音字符或 emoji 的大文件不再失败并显示“File is not valid UTF-8 text”。** 50 KB 读取限制落在多字节字符中间时，文件工具此前会拒绝整个文件；现在会返回前 50 KB，仅丢弃被截断的字符。
-- **沙箱代理的拒绝会传递到客户端。** Docker 沙箱代理在读取请求前拒绝连接时（客户端不是应用、令牌缺失或错误、没有空闲位置、请求格式错误），此前会在未读取请求的情况下关闭连接，客户端可能收到连接重置，而不是说明原因的 401、403 或 503。现在代理会短暂等待客户端完成发送，最多四分之一秒后再关闭。被拒绝的连接会先释放其位置，因此等待不会占用应用需要的位置。
-- **Plan & Billing 显示账户实际拥有的令牌配额。** Current Plan 卡片此前显示套餐标准配额，即使管理员为账户设置了不同限制，因此可能在使用量卡片显示“Unlimited”时仍显示“5M”。现在会显示实际强制执行的配额，与使用量卡片相同，并在其不同于套餐时注明。
-- **工具列表不断分页且永不停下的 MCP 服务器不再让连接挂起。** `tools/list` 最多读取 100 页；截至此时收集到的工具会被保留，并记录警告。
-- **导出包含非拉丁名称的工作流不再失败。** 中文、西里尔文或其他非拉丁文字名称此前会使导出响应返回 HTTP 500；现在下载会携带该名称。
-- **以分页形式返回工具列表的 MCP 服务器现在会暴露全部工具。** 此前只加载 `tools/list` 的第一页，因此其余工具不会提供给智能体和工作流。
-- **未配置 API 密钥保存的 Ollama 和 vLLM 提供商可以使用。** 调用 OpenAI 兼容自定义端点时，如果未配置密钥，不再因“The api_key client option must be set”失败。此类端点会收到占位密钥，绝不会收到环境中的 `OPENAI_API_KEY`。
-- **启动前失败的聊天轮次不再保留数据库连接。** 当无法解析轮次模型（例如智能体模型已被删除或未配置模型）时，轮次会返回错误，但此前会将一个数据库连接保持签出状态，直到服务器垃圾回收器回收；大量此类失败可能耗尽连接池。现在会在返回答案时归还连接。
-- **DeepSeek V4 / flash 和 Kimi K2 智能体在首次工具调用后不再失败。** 这些模型在工具调用旁返回的推理文本此前会从历史记录中丢失，而 DeepSeek 在没有该文本的情况下会以 400 响应。现在会在后续轮次中为 `deepseek-v4*`、`deepseek-flash` 和 `kimi-k2*` 模型传回该文本。
-- **stdio MCP 服务器上的“Test connection”会说明被拒绝的原因。** 对于所有者不是管理员的 stdio 服务器，端点此前返回 `stdio_mcp_admin_only`，而服务器列表和启动时拒绝都显示 `stdio_mcp_owner_not_admin`；现在会返回 `stdio_mcp_owner_not_admin`（stdio 关闭时返回 `stdio_mcp_disabled`），卡片也会在结果行显示拒绝原因，而不是空白（错误此前只写入浏览器控制台）。
-- **一分钟内再次请求验证代码不再消耗当天的代码额度。** 被每分钟一个代码规则拒绝的请求此前仍会计入地址，因此一分钟内四次请求会耗尽无需等待即可发出的每日 3 个代码。现在只有实际发出的代码才会计数，并在应用每分钟限制的同一原子步骤中完成；同时到达的请求中只有一个会获得代码。无论地址是否存在账户，响应都相同。
-- **API 连接器会以相同消息拒绝内部主机和无法解析的主机。** 基础 URL 指向内部主机的连接器此前返回 `Configuration error: Connector base URL blocked by SSRF policy: SSRF blocked: …`，主机无法解析的连接器返回 `SSRF blocked: SSRF blocked: …`，且只有后者会被提供为工具。现在两者都会在构建工具以及调用工具时被拒绝，并使用 `http_request` 返回的消息：`SSRF blocked: the host '…' does not resolve to a public address.`。解析到的地址只会写入服务器日志。
-- **超过归档限制的聊天附件会以清晰错误被拒绝。** 解压后超过归档限制（256 MB、5000 个文件或 3 层嵌套）的文档此前会返回服务器错误，并将文件留在上传目录；现在会以 `422 document_archive_limit` 拒绝，并报告知识库导入使用的限制，不会保留任何内容。对已存储且超过限制的 Office 文档进行视觉提取时，不再解压文档，而是返回无图像。
-- **PostgreSQL 上可以搜索对话列表。** `GET /api/conversations?q=`（侧边栏搜索）此前在 PostgreSQL 数据库上失败并返回服务器错误；现在会返回匹配的对话，且每个对话只出现一次。
-- **调用记录包含创建时间，因此按时间段统计会显示它们。** 在由迁移设置的数据库（SQLite 或 PostgreSQL）中，`connector_call_logs.created_at` 没有默认值，导致所有调用记录都没有时间：Admin → Analytics → By Connector、今日调用数和仪表板连接器使用量都显示没有调用，保留清理也从不删除记录。现在该列默认为当前时间且为必填。已写入的记录会获得不早于调用时间的时间，因此保留清理不会提前删除它们：优先使用所属工作流运行结束时间，其次使用对话最后修改时间，最后使用升级时间（迁移 `c2p4a1b2c3d4`）。
-- **停止后台任务后，服务器不再在关闭时挂起。** 停止服务后进程此前可能一直运行到被强制终止：关闭过程到达工作流运行监督器时，如果监督器正在向数据库写入心跳，数据库驱动会将中断转换为普通错误，监督器将其记录为失败并继续运行；在 SQLite 上，此时关闭的连接还可能永久等待。现在会要求监督器完成当前轮次后停止；如果 15 秒后仍未停止才会取消它。运行清理器、审计保留清理、审批过期清理、订阅清理和工作流调度器也会在中断以错误形式到达时停止，包括在轮次内部捕获到的中断，而不是先睡眠完整间隔。关闭过程会为每个任务等待有限时间，无法停止的任务不会阻碍关闭。服务器停止时正在审批后继续运行的运行不再被标记为不可读，而会像其他服务器进程停止的运行一样，由恢复清理标记为中断并关闭。
-- **Analytics → By Agent、By Workflow 和 Cost Projection 会显示统计数据。** 页面读取了 API 不会发送的字段：By Agent 没有所有者，conversation 和 Avg Tokens/Conv 为 0；By Workflow 没有所有者；Cost Projection 的三个数值都为 0。
-- **审计日志的操作筛选器会提供所有可记录的操作。** 此前它提供固定的 26 个操作，其中两个不会被记录，因此大多数条目无法筛选。现在列表由服务器提供，并按区域分组（Users、Organizations、Connectors、Approvals 等）。
-- **被截断的审计导出会说明这一点，列表也会显示被拒绝或失败的记录。** CSV 导出包含符合筛选条件的最新 10,000 条记录；日志较大时此前会导出不完整内容，却没有任何提示。现在文件末尾会给出导出了多少条以及总共有多少条，页面会显示通知，响应会包含 `X-Export-Truncated`、`X-Export-Rows` 和 `X-Export-Total`；可使用日期筛选器导出其余内容。列表中结果为 denied 或 failed 的条目会带有徽章，无需打开即可查看。
-- **删除用户时，不会在删除确定前移除其文件。** 管理员删除用户或用户删除自己的账户时，此前会先删除上传文件、头像、知识库文件和对话工作区，之后才提交删除；如果最后一步失败，账户就会失去文件。现在会在删除及其审计记录提交后再移除文件。
-- **不存在账户的登录失败不再存储用户输入的任意内容。** 登录历史此前会原样保存邮箱字段中的文本，而用户有时会在其中输入密码。现在只有严格符合邮箱地址格式的内容才会保留（`@` 前仅允许字母、数字和 `._%+-`，域名以至少两个字母结尾，因此 `P@ssw0rd.2024` 不算邮箱）；否则记录会说明输入了其他内容及其长度。登录表单的邮箱字段限制为 255 个字符。十分钟内每个地址最多写入十条此类记录，其余会计数并合并到一条审计记录中。
-- **已禁用账户无法再完成提供商登录。** 使用已禁用账户通过 GitHub、Google、Discord 或 Feishu 登录时，此前会返回会话令牌（之后每个请求都会被拒绝），并替换账户保存的刷新令牌。现在会像密码登录一样以 `account_disabled` 拒绝，不会签发或保存任何内容，不会将提供商关联到账户，且登录历史会将尝试记录为失败。
-- **CSV 导出无法在电子表格中作为公式运行。** 以 `=`、`+`、`-`、`@`、制表符或回车开头的单元格（例如资源名称为 `=HYPERLINK(...)`）此前会原样写入，管理员打开文件时电子表格程序可能执行它。现在审计日志导出、用户导出、对话导出以及聊天答案中表格的 CSV 下载都会为这类文本添加前导单引号；普通带符号数字不变。电子表格在东亚语言环境中以相同方式读取的全角形式 `＝`、`＋`、`－` 和 `＠` 也会处理。
-- **URL 路径中紧接名称的令牌，以及连接器操作路径中的密钥，不再到达记录。** Telegram 风格地址（`/bot<id>:<token>/…`）和带查询字符串的操作路径（`/v1/send?api_key=…`）此前会完整写入审计条目；前者还会出现在调用记录错误文本和日志中。现在令牌部分会写成 `***`，查询字符串会被截断，无论是否包含 scheme 和主机。地址带有此类片段的 MCP 服务器会被视为包含密钥，因此在关闭回退时仅所有者可用。
-- **Admin → Audit Log 中的每个操作都有可读名称。** 已记录的 42 个操作（模型组和提供商、计费套餐、批量操作、工作流模板、评估清理、Market 审核）此前显示内部名称，例如 `model_group.deactivate_all`；现在会显示可读名称。
-- **工作流编辑器：右键 Duplicate 会复制所点击的步骤。** 此前会复制当前选中的步骤；未选中时则什么也不复制。
-- **工作流编辑器：点击或选择不再成为撤销步骤。** Undo 此前会回退选择操作，并且打开工作流后立即可用。
-- **工作流编辑器：会记住平移和缩放位置。** 画布此前每次重新打开都会适应整个图。现在会将离开时的位置与工作流一起保存；仅移动视图不会创建版本，也不会让已发布工作流返回审核状态。
-- **工作流编辑器：Test Node 和 Batch Run 使用画布上的内容。** 与 Run 一样，两者此前会将最近保存的内容发送到服务器，几秒内的编辑不会包含在运行内容中。现在两者都会先保存，保存失败时不会启动。
-- **计划对话框会显示已保存的计划。** 重新打开后此前会显示空表达式、默认时区且没有输入，工具栏也不会标记计划处于启用状态。
-- **工作流编辑器：Run 使用画布上的内容。** 编辑后几秒内点击 Run 时，此前会运行之前保存的图。现在 Run 会先保存，保存失败时不会启动。
-- **刚创建的内容不再显示为“about 8 hours ago”。** 在数据库返回不带时区的时间戳的实例上，版本历史、运行历史和其他列表此前会按浏览器本地时间读取；现在按 UTC 读取。
-- **放弃的数据库查询也会在 MySQL 服务器上停止。** 对 MySQL 或 MariaDB 连接器的查询在客户端超时或请求被取消时，连接此前会断开，但语句会继续在服务器上运行；重复超时可能留下任意数量的运行查询。现在连接器会通过自己的短生命周期连接发送 `KILL QUERY`，并在服务器报告语句已消失前（或查询超时的十倍时间过去前）将其计入连接器的五个连接。五个连接全部占用时，新查询最多等待自身超时时间，之后会收到“all 5 connections of this connector are busy”，而不会继续堆积。某些语句（例如大型 `information_schema` 扫描）即使被终止，MySQL 仍可能需要很长时间才能中断。PostgreSQL 原本就会在服务器上取消此类查询。
-- **打开 MCP Tool 步骤时不再每次都向 MCP 服务器请求工具。** 编辑器此前每次选中该步骤都会请求服务器，API 还会在服务器响应期间（最长 30 秒）持续占用数据库连接，因此慢速服务器和少量打开的编辑器可能耗尽连接池。现在会在联系服务器前释放数据库连接。列表会缓存 30 秒，仅对同一用户有效，并且仅当服务器设置和打开它所用的凭据未改变时有效；在该时间内再次选择同一步骤会立即显示工具，Retry 始终会重新请求服务器。每个用户最多可同时进行三个列表请求；多出的请求返回 `mcp_tools_busy`（HTTP 429）。
-- **Agent、Knowledge Retrieval 和 MCP Tool 步骤现在通过下拉菜单选择资源。** 这些工作流步骤此前都有一个需要从其他页面复制内部 ID 的文本字段。Agent 步骤现在会列出可用智能体（无智能体时显示“No agent (plain model)”），Knowledge Retrieval 步骤会列出自己的知识库，MCP Tool 步骤会列出可用的 MCP 服务器；关闭的资源不会列出。已经指向不再列出的资源的步骤仍会显示该资源。之前保存的工作流打开后保持不变。选择其他 MCP 服务器时会清除步骤工具。
-- **导入工作流时会警告步骤无法使用的每个资源。** 导入检查此前只要用户能看到资源，就会认为引用有效。已关闭的连接器、MCP 服务器、智能体或知识库，以及由其他人拥有的数据库连接器，会通过检查，但首次运行时才失败。现在检查会应用步骤运行时使用的规则，因此这些资源会计入“unresolved references”通知，并列在导入响应的 `unresolved_references` 和 `warnings` 中，同时说明原因（“is disabled”或“can only be used by its owner”）。工作流仍会被导入。
-- **智能体不能再绑定两个会共享工具名称的连接器，或两个 MCP 服务器。** 工具名称由资源名称生成：连接器会转为小写，并将除字母和数字之外的字符替换为 `_`；MCP 服务器会将字母、数字、`_` 和 `-` 之外的字符替换为 `_`。两个绑定资源生成相同名称时（例如 `CRM` 和 `crm!`，或两个都叫 `docs` 的 MCP 服务器），智能体运行时会发生冲突；绑定顺序还会决定哪个资源保留普通名称，导致调用可能到达另一个系统。保存包含此类组合的智能体现在会被拒绝，并返回 HTTP 400 `agent_connector_names_collide` 或 `agent_mcp_server_names_collide`，同时指出两个资源；请重命名其中一个，或只绑定一个。API 连接器和数据库连接器仍可以同名。检查会在创建智能体以及更改连接器或 MCP 服务器列表时运行；已经存在此类组合的智能体仍可照常运行，也可以编辑其他内容，但在解决冲突前无法更改该列表。
-- **Plan mode 会运行 `DAG_MAX_REPLAN_ROUNDS` 指定的轮数。** 该设置统计总规划轮数：首次计划加上 N−1 次自主重新规划。目标未达成时，此前少重新规划一次，因此默认值 3 实际运行两轮（一轮重新规划），值为 2 时从不重新规划。现在默认值会运行三轮（两次重新规划）。因此目标仍未达成的运行会比以前多消耗一轮模型调用；若要保持之前的次数，请设置 `DAG_MAX_REPLAN_ROUNDS=2`。运行期间因用户发送消息触发的重新规划此前从不计数，现在仍不计数。
-- **为组织智能体选择的通道会在保存智能体时与该组织进行校验。** 对属于组织的智能体，完成通知（以及审批请求）只能通过该组织的通道发送。此前可以保存用户所属任意组织的通道，因此另一个组织的通道会被保存但永远不会使用。现在保存时会以 `completion_channel_not_in_agent_org` 或 `approval_channel_not_in_agent_org` 拒绝。没有组织的智能体仍按用户成员资格检查；此前保存的绑定不会阻止其他编辑。
-- **智能体不能保存无法承载审批的审批通道。** 智能体表单只提供 Feishu 应用通道用于审批，但 API 接受组织中的任意通道，包括 webhook 或邮件通道。这类通道无法带回决定，因此运行时会被当作没有通道。现在使用此类审批通道保存智能体会被拒绝，并返回 `approval_channel_type_unsupported`。之前已保存此类绑定的智能体仍可编辑；将其更改为同类通道时会被拒绝。
-- **包含换行的通知标题或邮件主题会以单行发送。** 传给 `send_notification` 的标题或传给 `email_send` 的主题包含换行时，通过邮件通道发送会因标头错误失败。现在所有通道类型都会将标题或主题中的换行和控制字符合并为空格。
-- **完成邮件会将消息和答案作为文本显示。** 通过邮件通道发送的完成通知是 HTML 邮件，用户消息和最终答案此前未转义，因此 `<` 和 `&` 会丢失，消息中的标记会被邮件客户端渲染，包括链接和图片。现在两者都会转义；标签（`**Duration**` 等）会以粗体显示，不再显示星号。
-- **Usage 卡片的配额行会统计工作流运行，与限制保持一致。** 工作流运行消耗的令牌计入令牌配额，但 Settings → Usage 和 Billing 标签中的“used”数值及百分比此前只累计对话，因此账户可能因超出配额被拒绝，而卡片仍显示有剩余空间。现在两者都会显示限制实际检查的数值。上方的总计、每日和每个智能体数值仍只统计对话。
-- **工作流 Agent 步骤中的智能体可以使用其 MCP 服务器，调用也会记录到运行中。** 该步骤此前会使用智能体的连接器和知识库运行智能体，却从未连接其绑定的 MCP 服务器。现在步骤会连接这些服务器（使用运行工作流者的凭据），并在结束时释放。智能体发起的连接器、数据库和 MCP 调用记录会包含所属工作流运行。
-- **在没有选定智能体的聊天中委派的智能体可以使用其 MCP 服务器。** 没有选定智能体时，模型可以将任务交给用户的某个智能体。该智能体此前使用连接器和知识库运行，但没有使用绑定的 MCP 服务器，因此需要其工具的任务无法完成。现在委派的智能体会像直接与其聊天一样完成配置，包括 MCP 服务器；如果用户有保存的服务器凭据，也会使用该凭据。聊天开始后被关闭或取消发布的智能体会报告为不可用，而不会运行。
-- **MCP 服务器不能保存不存在的传输类型。** API 此前接受任意文本作为传输类型，因此通过 API 创建的 `http` 或 `SSE` 服务器会被保存，却永远无法连接，并因请求标头问题拒绝所有个人凭据。现在创建或更新服务器时只接受 `stdio`、`sse` 和 `streamable_http`。
-- **Plan（DAG）模式会显示审批卡片。** 计划步骤中需要审批的工具调用此前不会在聊天中显示卡片，无论是否使用智能体，因此步骤会等待两分钟后拒绝调用。现在步骤会像 ReAct 模式一样显示审批卡片，可以批准或拒绝，卡片之后也会保留在记录中。先前轮次中未回答的请求不会再在下一轮显示为卡片。
-- **两类审批消息会说明实际发生的情况。** 智能体设置为“Channel only”但没有可用审批通道时，工具调用被拒绝的消息现在会使用智能体编辑器中的措辞并指向该设置，而不是显示存储值 `channel_only`。关联账户已被禁用的 Feishu 审批卡片被点击时，会回答“Your linked FIM One account is disabled”，而不是“no longer exists”。
-- **删除工作流运行会关闭其留下的审批。** 运行被手动删除、通过“clear runs”删除、被保留清理删除，或随工作流或用户一起删除时，仍在等待的审批此前会留在审批人的待处理列表中，但没有对应内容。现在运行删除时会将其关闭并标记为过期。
-- **多次中断长任务后仍会保留最初请求。** 当原始请求和运行中发送的中断合计超过一半上下文预算时，压缩此前只会逐字保留最新的中断，并将原始请求折叠进摘要。现在会同时保留原始请求和最新中断；中间的中断才会被摘要。
+- 本地化文档页面不再包含会破坏 Mintlify 文档构建的翻译占位符注释。
+- 以 httpx 状态错误形式抛出的 HTTP 429 和 5xx 响应会重试。
+- 模型拒绝请求时会保留 OpenAI 拒绝文本，不再丢弃。
+- 空白的图像生成和重排器环境变量会回退到默认 URL 和模型。
+- **容器密钥存储数据库检查会以只读方式打开 SQLite。** 检查架构是否存在不再需要数据库文件的写入权限。
+- 已更新 Cloud 和文档链接，改用当前 FIM One 域名。
+- **接受连接后停止响应的 MCP 服务器不再阻塞聊天。** 握手和工具列表读取各自有 120 秒的时间限制（`MCP_CONNECT_TIMEOUT`）；超时后连接会关闭，服务器会被视为不可达。
+- **流式 Responses API 回答中途出现的模型错误现在会被报告。** 提供商在流中发送 `error` 事件（例如限流或服务器错误）时，轮次此前会无声结束，没有回答也没有错误；现在会以提供商的消息失败。
+- **读取包含中文、重音符号或 emoji 的大文件时，不再失败并显示“File is not valid UTF-8 text”。** 50 KB 读取限制落在多字节字符中间时，文件工具此前会拒绝整个文件；现在会返回前 50 KB，只丢弃被截断的字符。
+- **沙箱代理的拒绝会传递给客户端。** Docker 沙箱代理在读取请求前拒绝连接（客户端不是应用程序、令牌缺失或错误、没有可用位置、请求格式错误）时，此前会在未读取请求的情况下关闭连接，客户端可能得到连接重置，而不是说明原因的 401、403 或 503。现在代理会短暂等待客户端完成发送，最长四分之一秒，然后再关闭。被拒绝的连接会先释放其位置，因此等待不会占用应用所需的位置。
+- **计划与账单会显示账户实际拥有的令牌配额。** 当前套餐卡此前显示套餐标准配额，即使管理员为账户设置了不同限制，也可能在显示“无限”的用量卡旁显示“5M”。现在会显示实际执行的配额，即用量卡使用的同一数值，并在其与套餐不同时注明。
+- **工具列表无限分页的 MCP 服务器不再阻塞连接。** `tools/list` 最多读取 100 页；到此为止收集的工具会保留，并记录警告日志。
+- **导出包含非拉丁字符名称的工作流不再失败。** 中文、西里尔文或其他非拉丁文字名称此前会使导出返回 HTTP 500；现在下载内容会携带该名称。
+- **分页返回工具列表的 MCP 服务器现在会公开全部工具。** 此前只加载 `tools/list` 的第一页，后续工具不会出现在智能体和工作流中。
+- **未保存 API 密钥的 Ollama 和 vLLM 提供商可以使用。** 调用 OpenAI 兼容的自定义端点时，如果未配置密钥，不再因“The api_key client option must be set”失败。这类端点会收到占位密钥，绝不会收到环境中的 `OPENAI_API_KEY`。
+- **启动前失败的聊天轮次不再占用数据库连接。** 无法解析轮次模型（例如智能体模型已被删除或未配置模型）时，轮次此前会返回错误，但会一直占用一个数据库连接，直到服务器垃圾回收；大量此类失败可能耗尽连接池。现在连接会随回答一起归还。
+- **DeepSeek V4 / flash 和 Kimi K2 智能体不再在第一次工具调用后失败。** 这些模型在工具调用旁返回的推理文本此前会从历史中丢失，而 DeepSeek 在没有该文本的情况下收到后续请求会返回 400。现在对于 `deepseek-v4*`、`deepseek-flash` 和 `kimi-k2*` 模型，会在后续轮次中再次发送该文本。
+- **stdio MCP 服务器上的“测试连接”会说明被拒绝的原因。** 对于所有者不是管理员的 stdio 服务器，端点此前返回 `stdio_mcp_admin_only`，而服务器列表和启动时拒绝使用 `stdio_mcp_owner_not_admin`；现在会返回 `stdio_mcp_owner_not_admin`（stdio 关闭时返回 `stdio_mcp_disabled`），卡片也会在结果行显示拒绝原因，而不是不显示任何内容。
+- **一分钟内再次请求验证码不再消耗当天的验证码额度。** 被每分钟一个验证码规则拒绝的请求此前仍会计入地址限制，因此一分钟内四次请求会耗尽无需等待即可发出的每日 3 个验证码。现在只有真正发出的验证码才会计数，并在应用每分钟规则的同一原子步骤中完成；同时到达的请求中只有一个会获得验证码。无论地址是否存在账户，响应都相同。
+- **API 连接器对内部主机和无法解析的主机会返回相同消息。** 基础 URL 指向内部主机的连接器此前返回 `Configuration error: Connector base URL blocked by SSRF policy: SSRF blocked: …`，无法解析主机的连接器返回 `SSRF blocked: SSRF blocked: …`，且只有后者会作为工具提供。现在两者在构建工具和调用工具时都会被拒绝，并返回 `http_request` 的消息：`SSRF blocked: the host '…' does not resolve to a public address.` 解析出的地址只会写入服务器日志。
+- **超过归档限制的聊天附件会以明确错误被拒绝。** 上传解包后超过归档限制（256 MB、5000 个文件或 3 层嵌套）的文档此前会返回服务器错误，并将文件留在上传目录；现在会返回 `422 document_archive_limit`，并显示知识库摄取使用的限制，不会保留任何文件。对已存储且超过限制的 Office 文档进行视觉提取时，也不会再解包，而是返回无图像。
+- **PostgreSQL 上可以搜索对话列表。** `GET /api/conversations?q=`（侧边栏搜索）此前会在 PostgreSQL 数据库上返回服务器错误；现在会返回匹配的对话，且每个只出现一次。
+- **调用记录包含调用时间，因此按时间段统计可以显示它们。** 由迁移创建的数据库（SQLite 或 PostgreSQL）中，`connector_call_logs.created_at` 没有默认值，所有调用记录都没有时间，导致管理员 → 分析 → 按连接器、今日调用数和仪表板连接器用量都显示为没有调用，保留清理也不会删除记录。现在该列默认为当前时间且为必填。已有记录会获得不早于调用时间的时间：优先使用所属工作流运行结束时间，其次使用对话最后修改时间，最后使用升级时间（迁移 `c2p4a1b2c3d4`）。
+- **停止后台任务后，服务器不再在关闭时挂起。** 停止服务可能使进程一直运行到被强制终止：关闭流程到达工作流运行监督器时，如果监督器正在向数据库写入心跳，数据库驱动会将中断转换为普通错误，监督器将其记录为失败的一轮并继续运行；在 SQLite 上，此时关闭的连接还会永久等待。现在会要求监督器完成当前轮次后停止，只有 15 秒后仍未停止才取消。运行清理器、审计保留清理、审批过期清理、订阅清理和工作流调度器在中断以错误形式到达时也会停止，包括在一轮内部捕获到的中断，而不会先睡眠整个间隔。关闭流程会为每个任务等待有限时间，未停止的任务不会阻塞关闭。服务器停止时正在审批后继续的运行不再被标记为不可读，而会像其他服务器进程停止的运行一样，由恢复清理标记为中断并关闭。
+- **分析 → 按智能体、按工作流和成本预测会显示统计数字。** 页面读取了 API 不发送的字段：按智能体此前不显示所有者，并将对话数和平均令牌数/对话显示为 0；按工作流不显示所有者；成本预测的三个数字都显示为 0。
+- **审计日志的操作筛选器会提供所有可记录的操作。** 此前使用固定的 26 个操作，其中两个从不会被记录，因此大多数条目无法筛选。现在列表来自服务器，并按区域分组（用户、组织、连接器、审批等）。
+- **审计导出被截断时会说明，列表也会显示被拒绝或失败的条目。** CSV 导出包含符合筛选条件的最新 10,000 条记录；日志较大时此前会静默导出不完整内容。现在文件末尾会写明导出的数量，页面会显示通知，响应会携带 `X-Export-Truncated`、`X-Export-Rows` 和 `X-Export-Total`；请使用日期筛选器导出其余记录。列表中结果为被拒绝或失败的条目会显示徽章，无需打开条目。
+- **删除用户时，不会在删除确定前移除其文件。** 管理员删除用户或用户删除自己的账户时，此前会先删除上传文件、头像、知识库文件和对话工作区，之后才提交删除，因此最后一步失败会留下没有文件的账户。现在会在删除及其审计记录提交后再移除文件。
+- **不存在账户的登录失败不再存储用户输入的任意内容。** 登录历史此前会原样保存邮箱字段内容，而用户有时会在其中输入密码。现在只有严格符合邮箱地址格式的内容才会保存；其他内容会记录为输入了其他内容及其长度。登录表单的邮箱字段限制为 255 个字符。十分钟内每个地址最多写入十条此类记录，剩余记录会计数并合并到一条审计记录中。
+- **已禁用账户无法再完成提供商登录。** 使用已禁用账户通过 GitHub、Google、Discord 或 Feishu 登录时，此前会返回会话令牌（之后所有带令牌的请求都会被拒绝），并替换账户存储的刷新令牌。现在登录会像密码登录一样以 `account_disabled` 被拒绝，不会签发或存储任何内容，也不会关联提供商，登录历史会将该尝试记录为失败。
+- **CSV 导出不能在电子表格中作为公式运行。** 以 `=`、`+`、`-`、`@`、制表符或回车开头的单元格（例如资源名称 `=HYPERLINK(...)`）此前会原样写入，管理员打开文件时电子表格程序可能执行它。现在审计日志导出、用户导出、对话导出以及聊天回答中的表格 CSV 下载都会为这类文本添加前导单引号；普通带符号数字保持不变。全角形式 `＝`、`＋`、`－` 和 `＠` 也会处理。
+- **URL 路径中与名称相连的令牌以及连接器操作路径中的密钥不再进入记录。** Telegram 风格地址（`/bot<id>:<token>/…`）和带查询字符串的操作路径（`/v1/send?api_key=…`）此前会完整保存在审计条目中；前者还会出现在调用记录错误文本和日志中。现在令牌部分会写成 `***`，查询字符串会被截断，无论是否包含协议和主机。地址带有此类片段的 MCP 服务器会被视为包含密钥，因此在关闭回退时仅所有者可用。
+- **管理员 → 审计日志中的每个操作都有可读名称。** 已记录的 42 个操作（模型组和提供商、账单套餐、批量操作、工作流模板、评估清理、Market 审核）此前显示内部名称，例如 `model_group.deactivate_all`。
+- **工作流编辑器：右键复制会复制你点击的步骤。** 此前会复制当前选中的步骤；没有选中时则什么都不复制。
+- **工作流编辑器：点击或选择不再成为撤销步骤。** 此前撤销会回退选择操作，打开工作流后也会立即启用撤销。
+- **工作流编辑器：平移和缩放会被记住。** 画布此前每次打开都会适配整个图。现在视图位置会随工作流保存；仅移动视图不会创建版本，也不会将已发布工作流退回审核。
+- **工作流编辑器：测试节点和批量运行使用画布上的内容。** 与运行操作一样，此前两者会将最后保存的内容发送到服务器，最近几秒的编辑不会参与运行。现在两者都会先保存，保存失败时不会启动。
+- **计划对话框会显示已保存的计划。** 重新打开时此前会显示空表达式、默认时区且没有输入项，工具栏也不会标记计划处于启用状态。
+- **工作流编辑器：运行使用画布上的内容。** 编辑后几秒内点击运行此前会运行之前保存的图。现在运行会先保存，保存失败时不会启动。
+- **刚创建的内容不再显示为“约 8 小时前”。** 在数据库返回无时区时间戳的实例上，版本历史、运行历史及其他列表此前会按浏览器本地时间读取；现在统一按 UTC 读取。
+- **放弃的数据库查询也会在 MySQL 服务器上停止。** MySQL 或 MariaDB 连接器查询在客户端超时或请求取消时，此前会断开连接，但语句仍会在服务器上运行到结束；重复超时可能留下任意数量的运行查询。现在连接器会通过自己的短连接为废弃语句发送 `KILL QUERY`，并在服务器确认语句消失前（或查询超时的十倍时间到达前）将其计入连接器的五个连接。五个连接全部占用时，新查询最多等待自身超时时间，随后会收到“all 5 connections of this connector are busy”，而不是继续堆积。部分语句（例如大型 `information_schema` 扫描）即使被终止，MySQL 也可能需要较长时间才能中断。PostgreSQL 已经会在服务器上取消此类查询。
+- **打开 MCP 工具步骤时，不再每次向 MCP 服务器请求工具。** 编辑器此前每次选中步骤都会请求服务器，API 还会在服务器响应期间（最长 30 秒）持续占用数据库连接，因此慢速服务器和少量打开的编辑器可能耗尽连接池。现在会在联系服务器前释放数据库连接。列表会缓存 30 秒，且只对同一用户有效，并且仅在服务器设置和打开时使用的凭据未改变时复用；在此期间再次选择相同步骤会立即显示工具，重试操作始终会重新请求服务器。一个用户最多可同时进行三个列表请求；额外请求会返回 `mcp_tools_busy`（HTTP 429）。
+- **智能体、知识检索和 MCP 工具步骤现在通过下拉菜单选择资源。** 这些工作流步骤此前都有一个需要从其他页面复制内部 ID 的文本字段。智能体步骤现在会列出可使用的智能体（无智能体时显示“No agent (plain model)”），知识检索步骤会列出自己的知识库，MCP 工具步骤会列出可使用的 MCP 服务器；关闭的资源不会列出。已经指向不再列出的资源的步骤仍会显示该资源。此前保存的工作流打开后保持不变。选择其他 MCP 服务器会清除步骤工具。
+- **导入工作流时，会警告步骤无法使用的每个资源。** 导入检查此前只要能看到资源就认为引用有效。关闭的连接器、MCP 服务器、智能体或知识库，以及由其他人所有的数据库连接器，会通过检查，却在第一次运行时失败。现在检查会应用步骤运行时使用的规则，因此这些资源会计入“未解析引用”通知，并列在导入响应的 `unresolved_references` 和 `warnings` 中，同时说明原因（“is disabled”“can only be used by its owner”）。工作流仍会导入。
+- **智能体不能再绑定两个会产生相同工具名称的连接器或两个 MCP 服务器。** 工具名称由资源名称派生：连接器会转为小写，并将非字母数字字符替换为 `_`；MCP 服务器会将字母、数字、`_` 和 `-` 之外的字符替换为 `_`。两个绑定资源产生相同结果时（例如 `CRM` 和 `crm!`，或两个名称都为 `docs` 的 MCP 服务器），智能体运行时会发生冲突，绑定顺序还会决定哪个资源保留普通名称，导致调用可能到达另一个系统。现在保存此类智能体会被拒绝，并返回 HTTP 400 `agent_connector_names_collide` 或 `agent_mcp_server_names_collide`，同时列出两个资源；请重命名其中一个，或只绑定一个。API 连接器和数据库连接器仍可以同名。检查会在创建智能体以及连接器或 MCP 服务器列表发生变化时执行；已有冲突的智能体仍按原方式运行，也可以编辑其他内容，但在解决冲突前无法修改该列表。
+- **计划模式会运行 `DAG_MAX_REPLAN_ROUNDS` 指定的轮数。** 该设置统计总计划轮数：初始计划加上 N−1 次自主重新计划。目标未达成时，此前会少重新计划一次，因此默认值 3 实际只运行两轮（一次重新计划），值为 2 时完全不重新计划。现在默认值会运行三轮（两次重新计划）。目标仍未达成的运行会比以前多消耗一轮模型调用；如需保持旧数量，请设置 `DAG_MAX_REPLAN_ROUNDS=2`。运行期间用户发送消息触发的重新计划此前从未计入，现在仍不计入。
+- **为组织智能体选择的通道会在保存时针对该组织检查。** 对属于某组织的智能体，完成通知（以及审批请求）只能通过该组织的通道发送。此前只要是用户所属任意组织的通道都能保存，因此来自其他组织的通道会被保存但永远不会使用。现在保存时会以 `completion_channel_not_in_agent_org` 或 `approval_channel_not_in_agent_org` 拒绝。没有组织的智能体仍按用户所属组织检查，之前保存的绑定不会阻止其他编辑。
+- **智能体不能保存无法承载审批的审批通道。** 智能体表单只为审批提供 Feishu 应用通道，但 API 接受组织中的任意通道，包括 webhook 或邮件通道。这类通道无法带回决定，因此运行时会被当作没有通道。现在保存此类审批通道会以 `approval_channel_type_unsupported` 拒绝。之前已保存此类绑定的智能体仍可编辑；只有将绑定改为另一种此类通道时才会拒绝。
+- **包含换行的通知标题或邮件主题会以单行发送。** 传给 `send_notification` 的标题或传给 `email_send` 的主题含有换行时，通过邮件通道投递会因请求头错误失败。现在所有通道类型都会将标题或主题中的换行和控制字符合并为空格。
+- **完成邮件会将消息和回答作为文本显示。** 通过邮件通道发送的完成通知是 HTML 邮件，用户消息和最终回答此前未经转义，导致 `<` 和 `&` 丢失，邮件客户端还会渲染其中的标记，包括链接和图像。现在两者都会转义；标签（`**Duration**` 等）会以粗体显示，不再显示星号。
+- **用量卡上的配额行会统计工作流运行，和限制保持一致。** 工作流运行消耗的令牌会计入令牌配额，但设置 → 用量和账单标签中的“已使用”数值及百分比此前只统计对话，因此账户可能因超出配额被拒绝，而卡片却显示仍有余量。现在两者都会显示限制检查所依据的数值。上方的总量、每日和每个智能体统计仍只覆盖对话。
+- **工作流智能体步骤中的智能体可以使用其 MCP 服务器，且调用会记录在运行下。** 该步骤此前会让智能体使用其连接器和知识库，却不会连接绑定的 MCP 服务器。现在步骤会连接这些服务器（使用工作流运行者的凭据），并在步骤结束时释放。智能体发起的连接器、数据库和 MCP 调用记录会携带所属工作流运行。
+- **从没有智能体的聊天中委派的智能体可以使用其 MCP 服务器。** 未选择智能体的聊天中，模型可以将任务委派给用户的某个智能体。此前该智能体会使用连接器和知识库，但不会使用绑定的 MCP 服务器，因此无法完成需要这些工具的任务。现在委派的智能体会按直接与其聊天的方式设置，包括 MCP 服务器；如果用户为服务器保存了自己的凭据，就会使用该凭据。聊天开始后被关闭或取消发布的智能体会报告为不可用，而不会运行。
+- **MCP 服务器不能保存不存在的传输方式。** API 此前接受任意文本作为传输方式，因此通过 API 创建的 `http` 或 `SSE` 服务器会被存储，却无法连接，并会因请求头问题拒绝所有个人凭据。现在创建或更新服务器时只接受 `stdio`、`sse` 和 `streamable_http`。
+- **计划（DAG）模式会显示审批卡片。** 计划步骤内需要审批的工具调用此前不会在聊天中显示卡片，无论是否有智能体，导致步骤等待两分钟后调用被拒绝。现在步骤会像 ReAct 模式一样显示审批卡片，用户可以批准或拒绝，卡片也会保留在记录中。早期轮次遗留的未回答请求不再显示为下一轮的卡片。
+- **两类审批消息会说明实际情况。** 智能体设置为“仅通道”但没有可用审批通道时，工具调用现在会使用智能体编辑器中的文字说明并指向该设置，不再显示存储值 `channel_only`。点击 Feishu 审批卡片时，如果关联账户已禁用，会显示“Your linked FIM One account is disabled”，不再显示“no longer exists”。
+- **删除工作流运行会关闭其遗留的审批。** 运行被手动删除、使用“清除运行”删除、被保留清理删除，或随工作流及用户一起删除时，仍在等待的审批此前会留在审批人的待处理列表中，且没有对应内容。现在运行删除时会将其关闭为已过期。
+- **多次中断长任务时，会保留最初的请求。** 请求和运行中发送的中断合计超过上下文预算一半时，压缩此前只会逐字保留最新的中断，并将原始请求折叠到摘要中。现在会同时保留原始请求和最新中断；中间的中断才会被摘要。
 
-- **工作流编辑器中更多失败会显示服务器原因。** 更改状态、导出、删除、发布、取消发布、重新提交、验证和打开工作流时，此前无论服务器返回什么都只显示一句固定消息。现在带有原因的拒绝会显示该原因；没有原因的失败（例如连接断开）仍显示固定消息。无法加载组织时，Publish 对话框会说明这一点，而不是说没有可发布的组织。
-- **工作流运行结果会标明步骤。** 运行面板、运行历史、Node Stats 和 Analytics 此前以内部 ID（`llm_1731…`）列出步骤，运行面板也不显示进度。现在会在 ID 旁显示步骤类型，运行面板还会显示已完成步骤数及总数。
-- **工作流编辑器不再在工作期间自行重新加载。** 会话刷新（约每两小时）或个人资料更新时，编辑器此前会重新获取工作流：画布、撤销历史和打开的设置面板都会丢失，最近几秒的编辑也会丢失。打开工作流还会加载两次。现在只加载一次。
-- **已恢复的工作流版本不会被已在途中的保存覆盖。** 在编辑后五秒内恢复版本，或保存正在进行时恢复版本，可能导致画布显示恢复版本、工具栏显示“Saved”，但服务器仍保存恢复前的版本。现在编辑器会在请求恢复前停止保存，并在恢复版本加载后继续保存。
-- **恢复工作流版本和编辑器内 Import 会更新画布。** 两者此前会更改编辑器背后的工作流，却让画布继续显示旧图：恢复版本会在下次点击画布后几秒被旧图再次覆盖，导入文件也会显示已导入但画布不变。现在画布会显示恢复或导入的工作流。非工作流导出文件会被拒绝并显示消息，而不是被忽略。由于导入会替换画布上的全部内容，当画布包含步骤或未保存编辑时，编辑器会先请求确认。
-- **离开存在未保存更改的工作流编辑器时会先询问。** “Back to Workflows”或侧边栏链接此前会立即离开编辑器，最近五秒的编辑会丢失。现在存在未保存更改时，编辑器会询问是留下还是丢弃更改并离开。
-- **重命名工作流会被保存，且不再被自动保存撤销。** 新名称、描述或图标此前会将工作流标记为未保存，但只有下一次手动保存才会发送；移动步骤后五秒内重命名时，自动保存还可能用旧名称覆盖新名称。现在这些更改会像其他编辑一样，在五秒暂停后自动保存。
-- **保存进行期间的编辑不会被报告为已保存。** 服务器响应时，编辑器此前会对画布上当时的内容显示“Saved”，包括请求发出后进行的编辑；这些编辑要等到下一次编辑才会发送。现在这类编辑会继续标记为未保存，并在通常的暂停后保存。复制操作前也会先保存未保存的编辑。
-- **保存工作流会包含刚刚进行的编辑。** Save、Cmd+S 和自动保存此前会发送最多落后 0.3 秒的画布内容，因此刚绘制的连接或刚输入的字段会被遗漏，直到下一次保存。现在会包含最新编辑。
-- **画布更改时不再丢弃工作流变量。** Variables 面板中定义的变量此前会在移动、选择或编辑步骤后从工作流中移除；已有变量的工作流在打开时还会被标记为未保存，并在下一次自动保存时丢失。现在变量会一直保留，直到在 Variables 面板中移除。
-- **工作流中的 Connector 步骤可以指向连接器。** 步骤的两个下拉菜单此前只有占位符，因此无法在编辑器中选择连接器和操作。现在会列出用户的连接器以及所选连接器的操作；选择其他连接器时会清除操作。关闭的连接器不会列出，因为 Connector 步骤无法运行它们；属于其他人的数据库连接器也不会列出。
-- **混合使用不同模型的智能体，其长对话仍会保持在上下文窗口内。** 聊天上下文预算现在根据轮次实际运行的模型（智能体自己的模型和快速模型，或活动模型组）计算，而不是系统默认模型；由于两个模型都会读取对话，因此会保持在两个窗口中较小者以内。需要压缩的历史大于快速模型窗口时，会分成连续部分进行摘要；此前会作为一个过大的请求发送，导致提供商拒绝，之后旧轮次会在没有摘要的情况下丢失。未配置上下文大小的模型会按其角色使用系统模型的预算（`LLM_CONTEXT_SIZE`，默认 128,000）。`CONTEXT_GUARD_MAX_COMPACT_CHUNKS`（默认 8）限制每次压缩的摘要请求数。
-- **不需要凭据的共享连接器不再被回退开关隐藏。** 身份验证为“None”的连接器没有所有者凭据可供借用。回退关闭时，该连接器此前仍会对所有者之外的用户隐藏，除非用户保存了连接器并不使用的凭据。现在所有可使用它的人都能看到，包括订阅者和绑定它的智能体用户。MCP 服务器保持不变：回退关闭时，所有者之外的用户必须使用自己的凭据，否则无法连接，不论服务器保存了什么，因为服务器 URL 和命令参数同样属于所有者。
-- **包含调用记录的对话或连接器可以删除。** 删除曾调用连接器的对话（逐个、批量或由管理员删除），或删除曾被调用的连接器时，此前会因调用记录仍指向它们而返回服务器错误。删除账户时，如果其他用户调用过该账户的连接器，也会以相同方式失败。现在删除可以完成，调用记录保持不变，仍会标明对话和连接器，以保留调用历史。删除账户仍会移除该账户自己的调用记录。
-- **包含较长操作描述的连接器调用可以在 PostgreSQL 上记录。** 记录此前保存操作描述，而 PostgreSQL 会拒绝超过 200 个字符的描述，导致调用完全没有记录。现在文本会缩短到可接受长度。
-- **保存时会拒绝将不属于自己的知识库绑定到智能体。** 知识库不能共享，智能体此前也会忽略其所有者不拥有的绑定知识库。旧的知识库订阅残留时，保存此类绑定仍会被接受，因此智能体看似已配置却从不使用该知识库。现在保存会返回 `kb_ownership_denied`。
-- **关闭的知识库不再从聊天中搜索。** 在没有智能体的对话中，或智能体未绑定知识库时，助手可以通过 ID 搜索用户的知识库。该搜索此前跳过启用/关闭开关，因此关闭的知识库仍会被读取。现在助手会收到知识库不可用的提示。绑定到智能体的知识库原本就遵循该开关。
-- **Admin → Sessions 会在任何服务器时区下列出未过期会话。** PostgreSQL 上的截止时间此前受到 API 服务器 UTC 偏移影响：服务器领先 UTC 时，最近几小时已过期的会话仍会列出；落后 UTC 时，即将过期的会话会被遗漏。运行在 UTC 的服务器不受影响。
-- **工作流错误会说明出错原因。** 服务器因设置无效而拒绝保存工作流时，编辑器现在会在通知中以及步骤徽章上指出出错的每个步骤和字段，自动保存也一样。手动保存此前只显示“Failed to save workflow”，自动保存则不显示任何内容，导致编辑无声丢失。拒绝导入、复制、恢复、运行、批量运行或测试工作流时（运行数过多、已在运行、已关闭、所有者账户已禁用等），现在也会显示原因而不是通用失败消息。
-- **没有翻译消息的错误会显示服务器文本。** 应用此前会将此类错误显示为内部键，例如 `errors.some_code`。
-- **工作流 dry run 不再将实际会被拒绝的工作流报告为“valid”。** 带有 `dry_run` 的 `POST /api/workflows/{id}/run` 此前只检查工作流结构。现在还会返回调用者实际运行时会被拒绝的原因（账户或工作流所有者被禁用、令牌配额、套餐、关闭的 Human Intervention 步骤）：`valid` 为 `false`，`errors` 给出原因，新的 `error_code` 字段携带实际运行会返回的代码。dry run 仍不会启动运行，也不会消耗限流额度，因此不会预测并发运行数和每分钟运行数限制。
-- **工作流触发器密钥一次只启动一个运行，即使请求同时到达。** 同一时刻到达的触发请求此前可能各自启动同一工作流的运行。现在只有一个会运行，其余会收到 `429 workflow_already_running`。
-- **使用 API 密钥或组织令牌的许多并发请求不再彼此阻塞。** 同时进行的请求数超过数据库连接池容量时，此前会彼此等待，直到连接池超时后一起失败。现在会每隔几秒写入密钥或令牌的请求数和最后使用时间，而不是每次请求都写入（`API_KEY_USAGE_FLUSH_SEC`，默认 5），因此列表中的这两个数值最多会延迟该时长。密钥或令牌是否有效、其作用域和限制仍会在每次请求中检查。
+- **工作流编辑器中的更多失败会显示服务器原因。** 更改状态、导出、删除、发布、取消发布、重新提交、验证和打开工作流时，此前无论服务器返回什么都显示同一句固定消息。现在有原因的拒绝会显示该原因；没有原因的失败（例如连接断开）仍显示固定消息。组织无法加载时，发布对话框会说明这一点，而不再说没有可发布的组织。
+- **工作流运行结果会标明步骤。** 运行面板、运行历史、节点统计和分析此前会用内部 ID（`llm_1731…`）列出步骤，运行面板也不会显示进度。现在会在 ID 旁显示步骤类型，运行面板还会显示已完成步骤数和总步骤数。
+- **工作流编辑器不再在工作期间自行重新加载。** 会话刷新（约每两小时）或个人资料更新时，编辑器此前会重新获取工作流，导致画布重建、撤销历史和打开的设置面板丢失，最近几秒的编辑也会丢失。打开工作流时还会加载两次。现在只加载一次。
+- **已恢复的工作流版本不会被已在进行中的保存覆盖。** 编辑后五秒内恢复版本，或在保存进行中恢复版本时，最终可能出现画布显示恢复版本、工具栏显示“已保存”，但服务器保存的是恢复前的版本。现在编辑器会在请求恢复前停止保存，并在加载恢复版本后继续保存。
+- **恢复工作流版本和编辑器中的导入都会更新画布。** 两者此前会在编辑器背后更改工作流，但画布仍显示旧图：恢复版本会在下一次点击画布后几秒被旧图覆盖，导入文件会显示已导入但画布不变。现在画布会显示恢复或导入的工作流。不是工作流导出文件的文件会被拒绝并显示消息，而不是被忽略。由于导入会替换画布上的全部内容，当画布已有步骤或未保存编辑时，编辑器会先要求确认。
+- **离开有未保存更改的工作流编辑器时会先询问。** “返回工作流”或侧边栏链接此前会立即离开编辑器，最近五秒的编辑会丢失。现在存在未保存更改时，编辑器会询问是留下还是丢弃更改并离开。
+- **重命名工作流会保存，不再被自动保存撤销。** 新名称、描述或图标会将工作流标记为未保存，但此前只有下一次手动保存才会发送；移动步骤后五秒内重命名时，自动保存还会用旧名称覆盖新名称。现在这些内容会像其他编辑一样，在五秒暂停后自动保存。
+- **保存进行期间的编辑不会被报告为已保存。** 服务器响应时，编辑器此前会对画布当前内容显示“已保存”，包括请求发出后进行的编辑，而这些编辑要到下一次编辑才会发送。现在这类编辑会继续标记为未保存，并在通常的暂停后保存。复制前会先保存未保存的编辑。
+- **保存工作流会包含刚刚进行的编辑。** 保存、Cmd+S 和自动保存此前会发送最多落后 0.3 秒的画布内容，因此刚画出的连接或刚输入的字段会被遗漏，直到下一次保存。
+- **画布变化时不再丢失工作流变量。** 变量面板中定义的变量此前会在移动、选择或编辑步骤后从工作流中删除；已有变量的工作流打开时还会被标记为未保存，并在下一次自动保存时丢失。现在变量会一直保留，直到在变量面板中删除。
+- **工作流中的连接器步骤可以指向连接器。** 该步骤的两个下拉菜单此前只有占位符，无法在编辑器中选择连接器和操作。现在会列出用户的连接器以及所选连接器的操作；选择其他连接器会清除操作。关闭的连接器不会列出，因为连接器步骤无法运行它们；属于其他人的数据库连接器也不会列出。
+- **无论智能体混用哪些模型，长对话都会保持在上下文窗口内。** 聊天上下文预算现在来自轮次实际运行的模型（智能体自己的模型和快速模型，或当前模型组），而不是系统默认模型；由于两个模型都会读取对话，因此会将对话保持在两个窗口中较小的一个以内。待压缩历史超过快速模型窗口时，会分段连续摘要；此前会作为一个超大请求发送并被提供商拒绝，之后旧轮次会在没有摘要的情况下丢失。未配置上下文大小的模型会按其角色使用系统模型的预算（`LLM_CONTEXT_SIZE`，默认 128,000）。`CONTEXT_GUARD_MAX_COMPACT_CHUNKS`（默认 8）限制每次压缩的摘要请求数。
+- **不需要凭据的共享连接器不再被回退开关隐藏。** 身份验证为“None”的连接器没有所有者凭据可供借用。回退关闭时，此前除所有者外的用户仍看不到它，除非保存了该连接器并不使用的凭据。现在所有有权使用它的用户都能看到，包括订阅者和绑定该连接器的智能体用户。MCP 服务器保持不变：回退关闭时，除所有者外的任何人都必须使用自己的凭据连接，或无法连接，无论服务器存储了什么，因为服务器 URL 和命令参数同样属于所有者。
+- **有调用记录的对话或连接器可以删除。** 删除曾调用连接器的对话（逐个、批量或管理员操作），或删除曾被调用的连接器时，此前会因调用记录仍指向它而返回服务器错误。其他用户调用过某个连接器时，删除其账户也会以同样方式失败。现在删除可以继续，调用记录保持不变，仍会标明对话和连接器，从而保留调用历史。删除账户仍会移除该账户自己的调用记录。
+- **包含较长操作描述的连接器调用会在 PostgreSQL 上记录。** 记录会保存操作描述，PostgreSQL 会拒绝超过 200 个字符的描述，因此调用完全不会留下记录。现在文本会缩短到符合限制。
+- **保存时会拒绝将不属于自己的知识库绑定到智能体。** 知识库不能共享，智能体此前也会忽略其所有者不拥有的绑定知识库。旧知识库订阅残留时，此类绑定仍会被保存，使智能体看似已配置却从未使用。现在保存会返回 `kb_ownership_denied`。
+- **关闭的知识库不再从聊天中搜索。** 在没有智能体的对话中，或智能体未绑定知识库时，助手可以通过 ID 搜索用户的某个知识库。此前搜索会跳过启用开关，因此关闭的知识库仍会被读取。现在助手会收到知识库不可用的提示。绑定到智能体的知识库此前已经遵循该开关。
+- **管理员 → 会话会列出尚未过期的会话，与服务器时区无关。** PostgreSQL 上的截止时间此前会受到 API 服务器 UTC 偏移影响：服务器领先 UTC 时，最近几小时已过期的会话仍会列出；落后 UTC 时，即将过期的会话会被排除。运行在 UTC 的服务器不受影响。
+- **工作流错误会说明原因。** 服务器因设置无效而拒绝保存工作流时，编辑器现在会在通知和步骤徽章中指出出错的每个步骤和字段，自动保存失败时也一样。手动保存此前只显示“保存工作流失败”，自动保存则完全不显示，因此编辑会无提示丢失。导入、复制、恢复、运行、批量运行或测试工作流被拒绝时（运行过多、已在运行、已关闭、所有者账户已禁用等），现在也会显示具体原因，而不是通用失败消息。
+- **没有翻译消息的错误会显示服务器文本。** 此前应用各处会显示诸如 `errors.some_code` 的内部键。
+- **工作流试运行不再对实际会被拒绝的工作流报告“有效”。** `POST /api/workflows/{id}/run` 携带 `dry_run` 时此前只检查工作流结构。现在还会返回调用者进行真实运行时会被拒绝的原因（账户或工作流所有者已禁用、令牌配额、套餐、关闭的人工干预步骤）：`valid` 为 `false`，`errors` 提供原因，新的 `error_code` 字段携带真实运行会返回的代码。试运行仍不会启动任何内容，也不会消耗速率限制额度，因此不会预测并发运行和每分钟运行次数限制。
+- **工作流触发密钥一次只会启动一个运行，即使请求同时到达。** 同一时间到达的触发请求此前可能各自启动同一工作流的运行。现在只有一个会运行，其余请求会得到 `429 workflow_already_running`。
+- **使用 API 密钥或组织令牌的多个并发请求不再互相阻塞。** 同时进行的此类请求数量超过数据库连接池容量时，此前会彼此等待，直到连接池超时并一起失败。现在会每隔几秒写入密钥或令牌的请求计数和最后使用时间，而不是每次请求都写入（`API_KEY_USAGE_FLUSH_SEC`，默认 5）；列表中显示的两个数值最多会延迟该时长。密钥或令牌是否有效、其作用域和限制仍会在每次请求中检查。
 
 ## [v0.9.4] - 2026-11-09
 
