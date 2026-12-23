@@ -304,5 +304,6 @@
   "system_not_initialized": "管理员账户尚未创建。",
   "setup_token_not_configured": "服务器未设置安装令牌。请设置FIM_SETUP_TOKEN并重启，然后在此处输入该令牌。",
   "setup_token_invalid": "安装令牌不匹配。",
-  "session_invalidated": "此会话已失效。请重新登录。"
+  "session_invalidated": "此会话已失效。请重新登录。",
+  "mcp_credential_refused": "服务器拒绝了凭据。请检查其请求头或授权信息。"
 }

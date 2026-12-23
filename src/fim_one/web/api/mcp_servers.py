@@ -751,7 +751,11 @@ async def test_mcp_server(
     except ImportError:
         return ApiResponse(data={"ok": False, "error": "mcp package not installed"})
 
-    from fim_one.core.assembly.mcp_health import last_http_status, record_connect_result
+    from fim_one.core.assembly.mcp_health import (
+        is_auth_refusal,
+        last_http_status,
+        record_connect_result,
+    )
 
     try:
         headers = await _owner_headers(db, server, current_user)
@@ -795,7 +799,13 @@ async def test_mcp_server(
             "MCP test failed for server %r: %s", server.name, error_without_url_secrets(exc)
         )
         error = str(exc) if server.auth_type != "oauth2" else error_without_url_secrets(exc)
-        return ApiResponse(data={"ok": False, "error": error})
+        answer: dict[str, Any] = {"ok": False, "error": error}
+        if server.transport != "stdio" and is_auth_refusal(
+            exc, last_http_status(client, server.name)
+        ):
+            # The transport's own words do not always say it was a 401 or 403.
+            answer["error_code"] = "mcp_credential_refused"
+        return ApiResponse(data=answer)
     finally:
         await client.disconnect_all()
 

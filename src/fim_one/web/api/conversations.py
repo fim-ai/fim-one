@@ -7,7 +7,7 @@ import logging
 import os
 import math
 import shutil
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +24,7 @@ from fim_one.db.models import Agent, ChatTurnRun, Conversation, ConversationEven
 from fim_one.web.services import chat_turns
 from fim_one.web.schemas.common import ApiResponse, PaginatedResponse
 from fim_one.web.services import turn_traces
+from fim_one.web.timestamps import utc_iso
 from fim_one.web.schemas.conversation import (
     BatchDeleteRequest,
     ConversationCreate,
@@ -49,11 +50,7 @@ _logger = logging.getLogger(__name__)
 
 
 def _utc_iso(moment: datetime | None) -> str:
-    """*moment* with its offset; SQLite returns UTC times without one, which
-    a browser would read as local time."""
-    if moment is None:
-        return ""
-    return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)).isoformat()
+    return utc_iso(moment) if moment is not None else ""
 
 
 def _conv_to_response(conv: Conversation) -> ConversationResponse:

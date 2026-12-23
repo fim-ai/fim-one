@@ -618,3 +618,40 @@ class TestAnswersThatAreNotUnreachable:
         assert tools == []
         await session.refresh(server)
         assert server.connect_failures == counted
+
+    @pytest.mark.parametrize(("status", "code"), [(401, "mcp_credential_refused"), (404, None)])
+    @pytest.mark.parametrize("transport", ["streamable_http", "sse"])
+    async def test_the_connection_test_names_a_refused_credential(
+        self,
+        session: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+        status: int,
+        code: str | None,
+        transport: str,
+    ) -> None:
+        from fim_one.db.models.mcp_server import MCPServer
+        from fim_one.web.api.mcp_servers import test_mcp_server as run_test
+
+        async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            await reader.read(4096)
+            writer.write(f"HTTP/1.1 {status} X\r\nContent-Length: 0\r\n\r\n".encode())
+            await writer.drain()
+            writer.close()
+
+        listener = await asyncio.start_server(handle, "127.0.0.1", 0)
+        port = listener.sockets[0].getsockname()[1]
+        monkeypatch.setattr("fim_one.core.mcp.client._validate_url", lambda url: None)
+        monkeypatch.setattr("fim_one.core.mcp.safe_http.is_private_ip", lambda ip: False)
+        server = MCPServer(
+            user_id=OWNER, name="local", transport=transport, url=f"http://127.0.0.1:{port}/mcp"
+        )
+        session.add(server)
+        await session.commit()
+        try:
+            answer = await asyncio.wait_for(
+                run_test(server.id, current_user=_as(OWNER), db=session), timeout=20
+            )
+        finally:
+            listener.close()
+        assert answer.data["ok"] is False
+        assert answer.data.get("error_code") == code

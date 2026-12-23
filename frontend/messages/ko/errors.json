@@ -304,5 +304,6 @@
   "system_not_initialized": "관리자 계정이 아직 생성되지 않았습니다.",
   "setup_token_not_configured": "서버에 설정 토큰이 없습니다. FIM_SETUP_TOKEN을 설정하고 다시 시작한 다음 여기에 입력하세요.",
   "setup_token_invalid": "설정 토큰이 일치하지 않습니다.",
-  "session_invalidated": "이 세션은 더 이상 유효하지 않습니다. 다시 로그인하세요."
+  "session_invalidated": "이 세션은 더 이상 유효하지 않습니다. 다시 로그인하세요.",
+  "mcp_credential_refused": "서버에서 자격 증명을 거부했습니다. 헤더 또는 인증 정보를 확인하세요."
 }

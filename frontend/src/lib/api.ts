@@ -2482,7 +2482,7 @@ export const mcpServerApi = {
     }>("/api/mcp-servers/capabilities"),
 
   test: (id: string) =>
-    apiFetch<ApiResponse<{ ok: boolean; tool_count?: number; tools?: string[]; error?: string }>>(
+    apiFetch<ApiResponse<{ ok: boolean; tool_count?: number; tools?: string[]; error?: string; error_code?: string }>>(
       `/api/mcp-servers/${id}/test`,
       { method: "POST" },
     ).then((r) => r.data),

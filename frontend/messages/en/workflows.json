@@ -721,9 +721,7 @@
   "webhookTestSuccess": "Webhook test succeeded (status {statusCode})",
   "webhookTestFailed": "Webhook test failed",
   "webhookSaved": "Webhook saved",
-  "webhookSaveFailed": "Failed to save webhook",
   "webhookCleared": "Webhook removed",
-  "webhookClearFailed": "Failed to remove webhook",
   "webhookClearButton": "Clear",
 
   "canvasSearchPlaceholder": "Search nodes...",

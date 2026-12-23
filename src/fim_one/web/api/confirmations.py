@@ -34,6 +34,7 @@ from fim_one.core.conversation_events import QUESTION_ANSWERED, record_event
 from fim_one.core.assembly.principal import AuthMethod, Principal, resolve_principal
 from fim_one.db import get_session
 from fim_one.web.auth import get_current_user
+from fim_one.web.timestamps import utc_iso
 from fim_one.web.exceptions import AppError
 from fim_one.db.models.channel import ConfirmationRequest
 from fim_one.db.models.user import User
@@ -374,10 +375,10 @@ async def get_confirmation(
             tool_name="ask_user_question",
             arguments={},
             created_at=(
-                request.created_at.isoformat() if request.created_at else ""
+                utc_iso(request.created_at) if request.created_at else ""
             ),
             decided_at=(
-                request.responded_at.isoformat() if request.responded_at else None
+                utc_iso(request.responded_at) if request.responded_at else None
             ),
             approver_user_id=request.approver_user_id,
             questions=payload.get("questions") or [],
@@ -392,9 +393,9 @@ async def get_confirmation(
         kind=kind,
         tool_name=str(payload.get("tool_name") or ""),
         arguments=payload.get("arguments") or {},
-        created_at=request.created_at.isoformat() if request.created_at else "",
+        created_at=utc_iso(request.created_at) if request.created_at else "",
         decided_at=(
-            request.responded_at.isoformat() if request.responded_at else None
+            utc_iso(request.responded_at) if request.responded_at else None
         ),
         approver_user_id=request.approver_user_id,
     )

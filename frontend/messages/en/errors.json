@@ -157,6 +157,7 @@
 
   "mcp_credential_needs_env": "This MCP server reads environment variables. Enter your credentials as environment variables.",
   "mcp_credential_needs_headers": "This MCP server reads request headers. Enter your credentials as request headers.",
+  "mcp_credential_refused": "The server refused the credential. Check its headers or authorization.",
   "mcp_server_not_found": "MCP server not found.",
   "stdio_mcp_disabled": "Stdio MCP servers are switched off on this instance.",
   "stdio_mcp_admin_only": "A stdio MCP server runs a command inside the application. Only a system administrator can create, edit, copy or publish one.",

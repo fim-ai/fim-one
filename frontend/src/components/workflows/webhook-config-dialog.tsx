@@ -14,7 +14,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { workflowApi } from "@/lib/api"
+import { ApiError, workflowApi } from "@/lib/api"
+import { getErrorMessage } from "@/lib/error-utils"
 
 interface WebhookConfigDialogProps {
   workflowId: string
@@ -33,10 +34,19 @@ export function WebhookConfigDialog({
 }: WebhookConfigDialogProps) {
   const t = useTranslations("workflows")
   const tc = useTranslations("common")
+  const tError = useTranslations("errors")
 
   const [url, setUrl] = useState(webhookUrl ?? "")
   const [fieldError, setFieldError] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
+
+  /** A refused address belongs to the field; anything else is a toast. */
+  const showSaveError = (err: unknown) => {
+    const message = getErrorMessage(err, tError)
+    if (err instanceof ApiError && err.errorCode === "invalid_webhook_url") setFieldError(message)
+    else toast.error(message)
+  }
+
   const [isTesting, setIsTesting] = useState(false)
   const [isClearing, setIsClearing] = useState(false)
 
@@ -98,8 +108,8 @@ export function WebhookConfigDialog({
       toast.success(t("webhookSaved"))
       onSaved(updated.webhook_url)
       onOpenChange(false)
-    } catch {
-      toast.error(t("webhookSaveFailed"))
+    } catch (err) {
+      showSaveError(err)
     } finally {
       setIsSaving(false)
     }
@@ -114,8 +124,8 @@ export function WebhookConfigDialog({
       toast.success(t("webhookCleared"))
       onSaved(updated.webhook_url)
       onOpenChange(false)
-    } catch {
-      toast.error(t("webhookClearFailed"))
+    } catch (err) {
+      toast.error(getErrorMessage(err, tError))
     } finally {
       setIsClearing(false)
     }
@@ -134,8 +144,8 @@ export function WebhookConfigDialog({
           webhook_url: trimmed,
         })
         onSaved(updated.webhook_url)
-      } catch {
-        toast.error(t("webhookSaveFailed"))
+      } catch (err) {
+        showSaveError(err)
         setIsSaving(false)
         return
       } finally {

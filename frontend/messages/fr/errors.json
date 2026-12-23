@@ -304,5 +304,6 @@
   "system_not_initialized": "Le compte administrateur n’a pas encore été créé.",
   "setup_token_not_configured": "Le serveur ne dispose d’aucun jeton de configuration. Définissez FIM_SETUP_TOKEN et redémarrez, puis saisissez-le ici.",
   "setup_token_invalid": "Le jeton de configuration ne correspond pas.",
-  "session_invalidated": "Cette session n’est plus valide. Connectez-vous à nouveau."
+  "session_invalidated": "Cette session n’est plus valide. Connectez-vous à nouveau.",
+  "mcp_credential_refused": "Le serveur a refusé les identifiants. Vérifiez ses en-têtes ou son autorisation."
 }

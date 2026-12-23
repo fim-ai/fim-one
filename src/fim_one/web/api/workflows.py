@@ -162,6 +162,13 @@ async def _validate_webhook_url(url: str) -> None:
     # answers would tell a user which internal names exist.
     try:
         await asyncio.to_thread(resolve_and_check, hostname)
+    except UnicodeError:
+        # A name no resolver takes, such as one with a label over 63 characters.
+        raise AppError(
+            "invalid_webhook_url",
+            status_code=400,
+            detail="Webhook URL must include a valid hostname",
+        ) from None
     except ValueError as exc:
         raise AppError(
             "invalid_webhook_url",

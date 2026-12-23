@@ -43,7 +43,7 @@ import {
 } from "@/components/ui/dialog"
 import { mcpServerApi, oauth2Api } from "@/lib/api"
 import { startOAuthAuthorization } from "@/lib/oauth-authorize"
-import { getErrorMessage } from "@/lib/error-utils"
+import { getErrorMessage, translateErrorCode } from "@/lib/error-utils"
 import { MARKET_ORG_ID } from "@/lib/constants"
 import { canConfigureOwnKeys, mcpServerNotice, stdioBlockedMessageKey } from "@/lib/mcp-server-notice"
 import { useAddressPrivateWarning } from "@/hooks/use-address-private-warning"
@@ -55,7 +55,7 @@ interface MCPServerCardProps {
   onEdit: () => void
   onDelete: () => void
   onToggleActive: (isActive: boolean) => void
-  onTest: () => Promise<{ ok: boolean; tool_count?: number; error?: string }>
+  onTest: () => Promise<{ ok: boolean; tool_count?: number; error?: string; error_code?: string }>
   onPublish?: (id: string) => void
   onUnpublish?: (id: string) => void
   onResubmit?: (id: string) => void
@@ -112,6 +112,8 @@ export function MCPServerCard({
     toolsOff.size !== toolsOffAtOpen.size || [...toolsOff].some((name) => !toolsOffAtOpen.has(name))
 
   const isOwner = !currentUserId || server.user_id === currentUserId
+  const offCount = isOwner ? (server.disabled_tools?.length ?? 0) : 0
+  const offNote = offCount > 0 ? <> · {t("toolsOffCount", { count: offCount })}</> : null
   const isOAuth = server.auth_type === "oauth2"
   const authorized = !!server.my_oauth_authorized
   const connectFailures = isOwner ? server.connect_failures ?? 0 : 0
@@ -141,7 +143,8 @@ export function MCPServerCard({
     setTestResult(null)
     try {
       const result = await onTest()
-      setTestResult(result)
+      const known = result.error_code ? translateErrorCode(result.error_code, tError) : null
+      setTestResult(known ? { ...result, error: known } : result)
     } catch (err) {
       // A refusal (403 stdio_mcp_owner_not_admin, …) arrives as an ApiError,
       // not as `{ ok: false }`: show it on the same result line.
@@ -687,16 +690,14 @@ export function MCPServerCard({
       {testResult ? (
         <p className={`text-xs mb-1 flex items-center gap-1 ${testResult.ok ? "text-green-600 dark:text-green-400" : "text-destructive"}`}>
           {testResult.ok
-            ? <><CheckCircle2 className="h-3 w-3" />{t("toolsFound", { count: testResult.tool_count ?? 0 })}</>
+            ? <><CheckCircle2 className="h-3 w-3" />{t("toolsFound", { count: testResult.tool_count ?? 0 })}{offNote}</>
             : <><XCircle className="h-3 w-3" /><span className="truncate" title={testResult.error}>{testResult.error}</span></>
           }
         </p>
       ) : server.tool_count > 0 ? (
         <p className="text-xs text-muted-foreground mb-1">
           {t("toolCount", { count: server.tool_count })}
-          {isOwner && (server.disabled_tools?.length ?? 0) > 0 && (
-            <> · {t("toolsOffCount", { count: server.disabled_tools?.length ?? 0 })}</>
-          )}
+          {offNote}
         </p>
       ) : null}
 

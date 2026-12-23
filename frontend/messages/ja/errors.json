@@ -304,5 +304,6 @@
   "system_not_initialized": "管理者アカウントがまだ作成されていません。",
   "setup_token_not_configured": "サーバーにセットアップトークンがありません。FIM_SETUP_TOKENを設定して再起動し、ここに入力してください。",
   "setup_token_invalid": "セットアップトークンが一致しません。",
-  "session_invalidated": "このセッションは無効になりました。もう一度サインインしてください。"
+  "session_invalidated": "このセッションは無効になりました。もう一度サインインしてください。",
+  "mcp_credential_refused": "サーバーが認証情報を拒否しました。ヘッダーまたは認証を確認してください。"
 }
