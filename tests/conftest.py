@@ -6,6 +6,7 @@ import ipaddress
 import json
 import os
 import socket
+import sys
 import urllib.request
 from collections import Counter
 from collections.abc import Iterator
@@ -463,3 +464,13 @@ def pytest_terminal_summary(terminalreporter: Any) -> None:
     terminalreporter.write_line("tests:")
     for nodeid, count in _nested_by_test.most_common():
         terminalreporter.write_line(f"{count:6d}  {nodeid}")
+
+
+@pytest.fixture(autouse=True)
+def _no_model_registry_from_another_test(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The model registry is cached per process: one built from another test's
+    environment (no key, another model) would be used here."""
+    deps = sys.modules.get("fim_one.web.deps")
+    if deps is not None:
+        monkeypatch.setattr(deps, "_cached_registry", None)
+        monkeypatch.setattr(deps, "_cached_registry_version", -1)
