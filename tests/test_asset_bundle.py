@@ -730,7 +730,7 @@ class TestAHandEditedBundle:
         bundle["mcp_servers"][0]["url"] = "http://169.254.169.254/latest/meta-data"
         before = await _count_all(world)
 
-        refused = await _import(world, bundle, scene.gus, expect=422)
+        refused = await _import(world, bundle, scene.gus, expect=400)
         assert refused["error_code"] == "mcp_url_blocked"
         assert await _count_all(world) == before
 
@@ -746,7 +746,7 @@ class TestAHandEditedBundle:
         assert await _count_all(world) == before
 
         bundle["workflows"][0]["blueprint"] = {"nodes": []}
-        empty = await _import(world, bundle, scene.gus, expect=422)
+        empty = await _import(world, bundle, scene.gus, expect=400)
         assert empty["error_code"] == "import_invalid_blueprint"
 
 
@@ -760,7 +760,7 @@ class TestTheFileItself:
         bundle = await _export(world, scene)
         for version in (2, 0, "1", None, True):
             bundle["version"] = version
-            refused = await _import(world, bundle, scene.gus, expect=422)
+            refused = await _import(world, bundle, scene.gus, expect=400)
             assert refused["error_code"] == "bundle_unsupported_version"
 
     async def test_too_large(self, world: World, scene: Scene) -> None:  # noqa: F811
@@ -840,7 +840,7 @@ class TestAModuleThatIsSwitchedOff:
         before = await _count_all(world)
 
         await self._switch_off(world, "workflows")
-        refused = await _import(world, bundle, scene.gus, expect=422)
+        refused = await _import(world, bundle, scene.gus, expect=400)
         assert refused["error_code"] == "bundle_module_disabled"
         assert refused["error_args"] == {"module": "workflows"}
         assert await _count_all(world) == before
