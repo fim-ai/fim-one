@@ -19,7 +19,7 @@ from sqlalchemy.orm import selectinload
 from fim_one.core.audit import actions as audit_actions
 from fim_one.core.audit import resources as audited
 from fim_one.core.security import fetch_capped, get_safe_async_client
-from fim_one.core.tool.connector.openapi_parser import OPENAPI_SPEC_MAX_BYTES
+from fim_one.core.tool.connector.openapi_parser import OPENAPI_SPEC_MAX_BYTES, parse_openapi_spec
 
 from ..base import BaseTool
 
@@ -837,92 +837,6 @@ class ConnectorTestConnectionTool(_ConnectorBuilderBase):
 _MAX_IMPORT_ACTIONS = 50
 
 
-def _extract_param_schema(parameters: list[dict[str, Any]]) -> dict[str, Any]:
-    """Convert OpenAPI parameter list to a simple flat schema dict."""
-    props: dict[str, Any] = {}
-    for p in parameters:
-        if p.get("in") in ("path", "query"):
-            schema = p.get("schema") or {}
-            props[p["name"]] = {
-                "type": schema.get("type", "string"),
-                "description": p.get("description") or schema.get("description") or "",
-                "required": p.get("required", p.get("in") == "path"),
-            }
-    return props
-
-
-def _parse_openapi_spec(spec: dict[str, Any]) -> list[dict[str, Any]]:
-    """Parse an OpenAPI 2.x or 3.x spec into a list of action dicts."""
-    actions: list[dict[str, Any]] = []
-    paths = spec.get("paths") or {}
-    is_v2 = "swagger" in spec  # Swagger 2.x has 'swagger' key; OpenAPI 3.x has 'openapi'
-
-    _http_methods = {"get", "post", "put", "patch", "delete"}
-
-    for path, path_item in paths.items():
-        if not isinstance(path_item, dict):
-            continue
-        # Path-level parameters (inherited by all operations)
-        path_params = path_item.get("parameters") or []
-
-        for method, operation in path_item.items():
-            if method not in _http_methods:
-                continue
-            if not isinstance(operation, dict):
-                continue
-
-            # Merge path-level params with operation-level params (operation wins)
-            op_params = operation.get("parameters") or []
-            all_params = {p["name"]: p for p in path_params if isinstance(p, dict) and "name" in p}
-            all_params.update({p["name"]: p for p in op_params if isinstance(p, dict) and "name" in p})
-            non_body_params = [p for p in all_params.values() if p.get("in") != "body"]
-            param_schema = _extract_param_schema(non_body_params) or None
-
-            # Derive action name: prefer operationId, then slug from method+path
-            op_id: str = operation.get("operationId") or ""
-            if not op_id:
-                slug = path.strip("/").replace("/", "_").replace("{", "").replace("}", "")
-                op_id = f"{method}_{slug}" if slug else method
-
-            # Name must be a valid identifier
-            import re as _re
-            op_id = _re.sub(r"[^a-zA-Z0-9_]", "_", op_id)[:80]
-
-            summary = operation.get("summary") or operation.get("description") or ""
-            summary = summary[:200] if summary else None
-
-            # Request body (v3: requestBody; v2: parameters[in=body])
-            body_template: dict[str, Any] | None = None
-            if is_v2:
-                body_param = next(
-                    (p for p in all_params.values() if p.get("in") == "body"), None
-                )
-                if body_param:
-                    body_schema = (body_param.get("schema") or {}).get("properties") or {}
-                    if body_schema:
-                        body_template = {k: f"<{k}>" for k in body_schema}
-            else:
-                req_body = operation.get("requestBody") or {}
-                content = req_body.get("content") or {}
-                json_content = content.get("application/json") or {}
-                body_schema_props = (json_content.get("schema") or {}).get("properties") or {}
-                if body_schema_props:
-                    body_template = {k: f"<{k}>" for k in body_schema_props}
-
-            actions.append(
-                {
-                    "name": op_id,
-                    "method": method.upper(),
-                    "path": path,
-                    "description": summary,
-                    "parameters_schema": param_schema,
-                    "request_body_template": body_template,
-                }
-            )
-
-    return actions
-
-
 class ConnectorImportOpenAPITool(_ConnectorBuilderBase):
     """Import actions from an OpenAPI 2.x or 3.x specification."""
 
@@ -1010,7 +924,7 @@ class ConnectorImportOpenAPITool(_ConnectorBuilderBase):
 
         # Parse spec into action candidates
         try:
-            candidates = _parse_openapi_spec(spec)
+            candidates = parse_openapi_spec(spec)
         except Exception as exc:
             return f"[Error] Failed to parse OpenAPI spec: {exc}"
 
@@ -1051,6 +965,7 @@ class ConnectorImportOpenAPITool(_ConnectorBuilderBase):
                     description=c.get("description"),
                     parameters_schema=c.get("parameters_schema"),
                     request_body_template=c.get("request_body_template"),
+                    requires_confirmation=c.get("requires_confirmation", False),
                 )
                 db.add(action)
                 created_names.append(c["name"])
