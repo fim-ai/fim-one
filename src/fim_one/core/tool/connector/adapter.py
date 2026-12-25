@@ -8,7 +8,7 @@ import logging
 import os
 import re
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -67,6 +67,11 @@ def _origin(url: str) -> tuple[str, str, int | None] | None:
         return None
     return parts.scheme.lower(), host.lower(), port
 
+
+# ``{{param}}`` in a request body template.
+_PLACEHOLDER = re.compile(r"\{\{([^{}]+)\}\}")
+# A body field with no value: it is left out of the request.
+_OMITTED: Any = object()
 
 # Why a connector call failed (``ConnectorCallOutcome.failure``):
 # ``circuit_open``: the circuit breaker refused it, nothing was sent;
@@ -238,6 +243,9 @@ class ConnectorToolAdapter(BaseTool):
                 failure="circuit_open",
             )
 
+        # A body template may name a path parameter too.
+        arguments = dict(kwargs)
+
         # 1. Build URL with path parameters
         path = self._path
         path_params = re.findall(r"\{(\w+)\}", path)
@@ -286,7 +294,11 @@ class ConnectorToolAdapter(BaseTool):
             query_params = {k: v for k, v in kwargs.items() if v is not None}
         else:
             if self._request_body_template:
-                body = self._render_template(self._request_body_template, kwargs)
+                body = self._render_template(
+                    self._request_body_template,
+                    arguments,
+                    self._parameters_schema_val.get("properties") or {},
+                )
             else:
                 body = kwargs if kwargs else None
             headers["Content-Type"] = "application/json"
@@ -445,18 +457,43 @@ class ConnectorToolAdapter(BaseTool):
                 headers["Authorization"] = f"Basic {encoded}"
 
     @staticmethod
-    def _render_template(template: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
-        """Replace ``{{param}}`` placeholders in body template with actual values."""
-        raw = json.dumps(template)
-        for key, value in params.items():
-            placeholder = f"{{{{{key}}}}}"
-            if isinstance(value, str):
-                raw = raw.replace(f'"{placeholder}"', json.dumps(value))
-                escaped = json.dumps(value)[
-                    1:-1
-                ]  # JSON-escaped interior without surrounding quotes
-                raw = raw.replace(placeholder, escaped)
-            else:
-                raw = raw.replace(f'"{placeholder}"', json.dumps(value))
-        result: dict[str, Any] = json.loads(raw)
+    def _render_template(
+        template: dict[str, Any],
+        params: dict[str, Any],
+        declared: Collection[str] = (),
+    ) -> dict[str, Any]:
+        """Replace ``{{param}}`` placeholders in body template with actual values.
+
+        A value that is one placeholder becomes the argument itself, with its
+        type; inside a longer text the argument is written as text. When the
+        call left out a parameter in *declared* (the action's own parameters),
+        a field that is only its placeholder is dropped, and a longer text has
+        nothing in its place. Any other ``{{...}}`` stays as it is written.
+        """
+
+        def text(match: re.Match[str]) -> str:
+            name = match.group(1)
+            if name not in params and name not in declared:
+                return match.group(0)
+            value = params.get(name)
+            if value is None:
+                return ""
+            return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+
+        def fill(node: Any) -> Any:
+            if isinstance(node, dict):
+                filled = ((_PLACEHOLDER.sub(text, key), fill(item)) for key, item in node.items())
+                return {key: item for key, item in filled if item is not _OMITTED}
+            if isinstance(node, list):
+                return [item for item in map(fill, node) if item is not _OMITTED]
+            if not isinstance(node, str):
+                return node
+            whole = _PLACEHOLDER.fullmatch(node)
+            if whole and whole.group(1) in params:
+                return params[whole.group(1)]
+            if whole and whole.group(1) in declared:
+                return _OMITTED
+            return _PLACEHOLDER.sub(text, node)
+
+        result: dict[str, Any] = fill(template)
         return result
