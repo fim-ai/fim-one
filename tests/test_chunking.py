@@ -146,3 +146,25 @@ async def test_get_chunker_factory_exceeds_max():
     """Factory function propagates the ValueError from the chunker."""
     with pytest.raises(ValueError, match="exceeds MAX_CHUNK_SIZE"):
         get_chunker("fixed", chunk_size=MAX_CHUNK_SIZE + 1, overlap=0)
+
+
+# ------------------------------------------------------------------
+# Text without any separator
+# ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("strategy", ["recursive", "markdown"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "原材料、半成品、产成品、包装物、低值易耗品、" * 20,
+        "".join(f"{i:04d}" for i in range(120)),
+    ],
+    ids=["cjk-list", "long-identifier"],
+)
+async def test_text_without_separators_is_kept(strategy: str, text: str) -> None:
+    """A run longer than chunk_size with no separator is split, not dropped."""
+    chunker = get_chunker(strategy, chunk_size=100, overlap=0)
+    parts = [chunk.text for chunk in await chunker.chunk(text)]
+    assert "".join(parts) == text
+    assert max(len(part) for part in parts) <= 100
