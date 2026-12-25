@@ -286,6 +286,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 - **The model list is right when an organization limits a model.** Limiting one model hid the others from members outside its departments, and with several limited models each department saw the other's; using a model was always checked correctly.
 - **Several first documents uploaded together to a new knowledge base are all stored,** with several workers too. One of them could fail with "Table 'chunks' already exists".
 - **Text taken from PowerPoint files has line breaks.** It contained the characters `\n` instead. Files already in a knowledge base keep the old text until they are uploaded again.
+- **HTML files in a knowledge base keep table cells, table rows and nested list items apart.** They were run together (`PlanPriceBasic10`), and entities such as `&eacute;` were left undecoded, so a full-text search did not find those words. Files already in a knowledge base keep the old text until they are uploaded again.
 - **Two sign-ups with one address at the same moment create one account,** also when one of them is a provider sign-in or an administrator creating the user. The second is told the address is already registered.
 - **The notice shown after an address is first verified lists the subscriptions lost with an organization**, and no longer suggests linking the organization's sign-in again in Settings, which is not possible.
 - **A sign-in link that was not started in this browser tab says so** instead of showing a general sign-in error.

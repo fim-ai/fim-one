@@ -44,6 +44,98 @@ async def test_html_loader_strips_script(tmp_path: Path):
     assert "Safe" in docs[0].content
 
 
+async def _html_lines(tmp_path: Path, html: str) -> list[str]:
+    f = tmp_path / "test.html"
+    f.write_text(html, encoding="utf-8")
+    docs = await HTMLLoader().load(f)
+    assert len(docs) == 1
+    return [line.strip() for line in docs[0].content.splitlines() if line.strip()]
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        "<table><tr><th>Plan</th><th>Price</th></tr><tr><td>Basic</td><td>10</td></tr></table>",
+        # Each cell on its own line of the source
+        "<table>\n  <tr>\n    <th>Plan</th>\n    <th>Price</th>\n  </tr>\n"
+        "  <tr>\n    <td>Basic</td>\n    <td>10</td>\n  </tr>\n</table>",
+        # The text of each cell on its own line too, as formatters write it
+        "<table>\n<tr>\n  <th>\n    Plan\n  </th>\n  <th>\n    Price\n  </th>\n</tr>\n"
+        "<tr>\n  <td>\n    Basic\n  </td>\n  <td>\n    10\n  </td>\n</tr>\n</table>",
+        "<table><tr><th>\n<b>\nPlan\n</b>\n</th>\n<th>\n<b>\nPrice\n</b>\n</th></tr>"
+        "<tr><td>\n<div>\nBasic\n</div>\n</td>\n<td>\n<div>\n10\n</div>\n</td></tr></table>",
+        # Cells that hold blocks, as wikis export them
+        "<table><thead><tr><th><p>Plan</p></th><th><p>Price</p></th></tr></thead>"
+        "<tbody><tr><td><div><p>Basic</p></div></td><td><p>10</p></td></tr></tbody></table>",
+    ],
+    ids=["compact", "indented", "text_on_own_line", "tags_on_own_line", "blocks_in_cells"],
+)
+async def test_html_loader_keeps_table_rows_and_cells_apart(tmp_path: Path, html: str):
+    assert await _html_lines(tmp_path, html) == ["Plan | Price", "Basic | 10"]
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        "<tr><td>Basic</td><td></td><td>10</td></tr>",
+        "<tr>\n<td>\nBasic\n</td>\n<td>\n</td>\n<td>\n10\n</td>\n</tr>",
+    ],
+    ids=["compact", "own_line"],
+)
+async def test_html_loader_keeps_the_place_of_an_empty_cell(tmp_path: Path, row: str):
+    (line,) = await _html_lines(tmp_path, f"<table>{row}</table>")
+    assert [cell.strip() for cell in line.split("|")] == ["Basic", "", "10"]
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        "address",
+        "article",
+        "aside",
+        "blockquote",
+        "figcaption",
+        "footer",
+        "header",
+        "main",
+        "nav",
+        "section",
+        "summary",
+    ],
+)
+async def test_html_loader_ends_the_line_after_a_block(tmp_path: Path, tag: str):
+    assert await _html_lines(tmp_path, f"<{tag}>Quote</{tag}>Text") == ["Quote", "Text"]
+
+
+@pytest.mark.parametrize(
+    ("html", "lines"),
+    [
+        ("<title>Prices</title><h1>Plans</h1>", ["Prices", "Plans"]),
+        ("<ul><li>Fruit<ul><li>Apple</li></ul></li></ul>", ["Fruit", "Apple"]),
+        ("<dl><dt>Plan</dt><dd>Basic</dd><dt>Price</dt></dl>", ["Plan", "Basic", "Price"]),
+        ("Basic<hr>Pro", ["Basic", "Pro"]),
+        (
+            "<div>Prices<table><caption>2026</caption><tr><td>10</td></tr></table></div>",
+            ["Prices", "2026", "10"],
+        ),
+    ],
+    ids=["title", "nested_list", "description_list", "rule", "table_after_text"],
+)
+async def test_html_loader_does_not_join_blocks(tmp_path: Path, html: str, lines: list[str]):
+    assert await _html_lines(tmp_path, html) == lines
+
+
+async def test_html_loader_decodes_entities(tmp_path: Path):
+    html = "<p>AT&amp;T&nbsp;caf&eacute; &#8212; use &lt;b&gt;</p>"
+    assert await _html_lines(tmp_path, html) == ["AT&T café — use <b>"]
+
+
+async def test_html_loader_blank_page(tmp_path: Path):
+    f = tmp_path / "test.html"
+    f.write_text("<html><body><p>&nbsp;</p></body></html>", encoding="utf-8")
+    assert await HTMLLoader().load(f) == []
+
+
 async def test_csv_loader(tmp_path: Path):
     f = tmp_path / "test.csv"
     f.write_text("name,age\nAlice,30\nBob,25", encoding="utf-8")
