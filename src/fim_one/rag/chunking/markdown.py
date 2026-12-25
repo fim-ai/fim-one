@@ -172,16 +172,11 @@ class MarkdownChunker(BaseChunker):
         result: list[str] = []
         current = ""
         for split in splits:
-            piece = (
-                split
-                if not separator
-                else (current + separator + split if current else split)
-            )
-
             if not current:
                 current = split
                 continue
 
+            piece = current + separator + split
             if len(piece) <= self._chunk_size:
                 current = piece
             else:
