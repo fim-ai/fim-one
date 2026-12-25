@@ -246,6 +246,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 ### Fixed
 
+- **Actions the connector builder imports from an OpenAPI document send the values of the call.** A body field was sent as the text `<name>`, or was missing when the document refers to its schema with `$ref`. Imported actions that write or delete now ask for confirmation, as they do when imported from the Connectors page, and both imports read the request body of Swagger 2.0 documents. Actions imported before need to be imported again.
 - **Publishing to a department never falls back to the whole organization.** While the departments are loading, or when they cannot be loaded, the publish and copy dialogs say so and cannot be confirmed; before, the choice was missing and the resource was shared with everyone.
 - **An agent's Save button says what is wrong in the Simple view.** With an approval or notification channel missing it did nothing; it now opens the Advanced view at the field.
 - **Changing the address of an MCP server that uses OAuth finds the new server's authorization server.** The endpoints and the client registered for the old address were kept, so authorizing went to the old one. A client the owner entered is kept.
