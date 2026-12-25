@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import math
 import re
 import sys
 import threading
 import uuid
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -70,6 +72,63 @@ def _list_table_names(db: lancedb.DBConnection) -> list[str]:
     if hasattr(resp, "tables"):
         return list(resp.tables)
     return list(resp)
+
+
+# Chinese and Japanese put no spaces between words and Korean attaches particles
+# to them, so the full-text index holds a whole clause or a longer word and does
+# not find the word itself.
+_CJK_RE = re.compile("[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7a3]")
+
+
+def _cjk_terms(query_text: str) -> list[str]:
+    """Patterns for the character pairs of the query that have CJK text, or a single character.
+
+    A number or a Latin word written against CJK text is kept whole: in ``2024年`` the
+    pair ``4年`` alone does not tell one year from another. It has to be a word of its
+    own in the text too, so the ``IT`` of ``IT部门`` does not match ``wait``.
+    """
+    terms: dict[str, None] = {}
+    for run in re.findall(r"[^\W_]+", query_text.lower()):
+        pairs = [a + b for a, b in pairwise(run)] or [run]
+        terms.update(dict.fromkeys(pair for pair in pairs if _CJK_RE.search(pair)))
+        if _CJK_RE.search(run):
+            words = [word for word in _CJK_RE.split(run) if len(word) > 1]
+            terms.update(dict.fromkeys(f"(?:^|[^a-z0-9]){w}(?:$|[^a-z0-9])" for w in words))
+    return list(terms)
+
+
+def _add_cjk_matches(
+    table: lancedb.table.Table, where: str, terms: list[str], found: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Add the chunks that have any of *terms* to those *found* in the index, best first.
+
+    They are scored with BM25 like the index does, so the two scores of a chunk add up.
+    """
+    total = table.count_rows()
+    rows = (
+        table.search()
+        .where(f"{where} AND regexp_like(text, '(?i){'|'.join(terms)}')")
+        .select(["id", "document_id", "text", "metadata_json"])
+        .limit(max(total, 1))
+        .to_list()
+    )
+    texts = [row["text"].lower() for row in rows]
+    average_length = sum(map(len, texts)) / max(len(texts), 1)
+    scores = [0.0] * len(rows)
+    for term in terms:
+        counts = [len(re.findall(term, text)) for text in texts]
+        having = sum(1 for count in counts if count)
+        rarity = math.log(1 + (total - having + 0.5) / (having + 0.5))
+        for i, count in enumerate(counts):
+            if count:
+                length = 0.25 + 0.75 * len(texts[i]) / average_length
+                scores[i] += rarity * count * 2.2 / (count + 1.2 * length)
+
+    merged = {row["id"]: row for row in found}
+    for row, score in zip(rows, scores, strict=True):
+        known = merged.setdefault(row["id"], row)
+        known["_score"] = known.get("_score", 0.0) + score
+    return sorted(merged.values(), key=lambda row: row["_score"], reverse=True)
 
 
 def _content_hash(text: str) -> str:
@@ -446,13 +505,18 @@ class LanceDBVectorStore:
         except Exception:
             pass  # Index may already exist
 
+        where = _search_filter(user_id, kb_id, exclude_document_ids)
+        terms = _cjk_terms(query_text)
         try:
             results = (
                 table.search(query_text, query_type="fts")
-                .where(_search_filter(user_id, kb_id, exclude_document_ids), prefilter=True)
-                .limit(top_k)
+                .where(where, prefilter=True)
+                # A chunk further down can come first once its CJK matches are added
+                .limit(max(top_k, 100) if terms else top_k)
                 .to_list()
             )
+            if terms:
+                results = _add_cjk_matches(table, where, terms, results)[:top_k]
         except Exception:
             logger.warning("FTS search failed, returning empty", exc_info=True)
             return []
