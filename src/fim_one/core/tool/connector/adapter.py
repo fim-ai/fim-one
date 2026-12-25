@@ -99,6 +99,45 @@ class ConnectorCallOutcome:
         return self.failure is not None
 
 
+def connector_auth_headers(
+    auth_type: str, cfg: dict[str, Any], creds: dict[str, Any], name: str
+) -> dict[str, str]:
+    """The headers a request of the connector called *name* signs in with.
+
+    The secret comes only from *creds*, which the caller resolved
+    (``core/assembly/credentials``). *cfg*, the connector's ``auth_config``,
+    supplies the non-secret settings: token prefix, header name.
+    """
+    headers: dict[str, str] = {}
+    if auth_type == "oauth2":
+        # The access token of whoever authorized (core/assembly/credentials).
+        token = creds.get("token")
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+    elif auth_type == "bearer":
+        token = creds.get("default_token") or creds.get("token")
+        if token:
+            prefix = cfg.get("token_prefix", "Bearer")
+            headers["Authorization"] = f"{prefix} {token}"
+        else:
+            logger.warning(
+                "Bearer connector %s has no resolvable token — sending unauthenticated request",
+                name,
+            )
+    elif auth_type == "api_key":
+        header_name = cfg.get("header_name", "X-API-Key")
+        key = creds.get("default_api_key") or creds.get("api_key")
+        if key:
+            headers[header_name] = key
+    elif auth_type == "basic":
+        username = creds.get("default_username") or creds.get("username") or ""
+        password = creds.get("default_password") or creds.get("password") or ""
+        if username or password:
+            encoded = base64.b64encode(f"{username}:{password}".encode()).decode()
+            headers["Authorization"] = f"Basic {encoded}"
+    return headers
+
+
 class ConnectorToolAdapter(BaseTool):
     """Wraps a single ConnectorAction as a BaseTool.
 
@@ -407,42 +446,12 @@ class ConnectorToolAdapter(BaseTool):
                     logger.debug("on_call_complete callback failed", exc_info=True)
 
     def _inject_auth(self, headers: dict[str, str]) -> None:
-        """Inject authentication into request headers.
-
-        The secret comes only from ``auth_credentials``, which whoever built
-        this tool resolved for the caller (``core/assembly/credentials``).
-        ``auth_config`` supplies the non-secret settings: token prefix,
-        header name.
-        """
-        creds = self._auth_credentials
-        cfg = self._auth_config
-
-        if self._auth_type == "oauth2":
-            # The access token of whoever authorized (core/assembly/credentials).
-            token = creds.get("token")
-            if token:
-                headers["Authorization"] = f"Bearer {token}"
-        elif self._auth_type == "bearer":
-            token = creds.get("default_token") or creds.get("token")
-            if token:
-                prefix = cfg.get("token_prefix", "Bearer")
-                headers["Authorization"] = f"{prefix} {token}"
-            else:
-                logger.warning(
-                    "Bearer connector %s has no resolvable token — sending unauthenticated request",
-                    self._name,
-                )
-        elif self._auth_type == "api_key":
-            header_name = cfg.get("header_name", "X-API-Key")
-            key = creds.get("default_api_key") or creds.get("api_key")
-            if key:
-                headers[header_name] = key
-        elif self._auth_type == "basic":
-            username = creds.get("default_username") or creds.get("username") or ""
-            password = creds.get("default_password") or creds.get("password") or ""
-            if username or password:
-                encoded = base64.b64encode(f"{username}:{password}".encode()).decode()
-                headers["Authorization"] = f"Basic {encoded}"
+        """Add the headers this connector signs in with."""
+        headers.update(
+            connector_auth_headers(
+                self._auth_type, self._auth_config, self._auth_credentials, self._name
+            )
+        )
 
     @staticmethod
     def _render_template(template: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:

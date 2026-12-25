@@ -16,6 +16,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
+from fim_one.core.assembly.errors import AssemblyRefusal
 from fim_one.core.audit import actions as audit_actions
 from fim_one.core.audit import resources as audited
 from fim_one.core.security import fetch_capped, get_safe_async_client
@@ -55,6 +56,30 @@ class _ConnectorBuilderBase(BaseTool, ABC):
             )
         )
         return result.scalar_one_or_none()
+
+    async def _auth_headers(self, db: Any, connector: Any) -> dict[str, str]:
+        """The headers a call of *connector* by its owner signs in with.
+
+        Raises :class:`AssemblyRefusal` when that call would be refused.
+        """
+        from fim_one.core.assembly.credentials import resolve_credential
+        from fim_one.core.assembly.principal import provisional_principal
+        from fim_one.core.tool.connector.adapter import connector_auth_headers
+
+        auth_type = connector.auth_type or "none"
+        config = connector.auth_config or {}
+        resolved = await resolve_credential(db, provisional_principal(self.user_id), connector)
+        credentials = resolved.connector
+        if not credentials:
+            # Nothing is saved: what an assistant wrote into the settings.
+            credentials = {
+                "token": config.get("token"),
+                "api_key": config.get("key"),
+                "username": config.get("username"),
+                "password": config.get("password"),
+            }
+            config = {"header_name": config.get("header") or "X-API-Key", **config}
+        return connector_auth_headers(auth_type, config, credentials, connector.name)
 
 
 # ------------------------------------------------------------------
@@ -553,21 +578,10 @@ class ConnectorTestActionTool(_ConnectorBuilderBase):
 
             # Build headers with auth
             headers: dict[str, str] = {"User-Agent": "FIM-One/1.0 (connector_test)"}
-            auth = None
-            auth_config = connector.auth_config or {}
-
-            if connector.auth_type == "bearer":
-                token = auth_config.get("token", "")
-                headers["Authorization"] = f"Bearer {token}"
-            elif connector.auth_type == "api_key":
-                header_name = auth_config.get("header", "X-API-Key")
-                key = auth_config.get("key", "")
-                headers[header_name] = key
-            elif connector.auth_type == "basic":
-                auth = httpx.BasicAuth(
-                    username=auth_config.get("username", ""),
-                    password=auth_config.get("password", ""),
-                )
+            try:
+                headers.update(await self._auth_headers(db, connector))
+            except AssemblyRefusal as refusal:
+                return f"[Error] {refusal.detail}"
 
             # SSRF guard
             from urllib.parse import urlparse as _urlparse
@@ -576,7 +590,7 @@ class ConnectorTestActionTool(_ConnectorBuilderBase):
 
             # Send request
             try:
-                async with get_safe_async_client(timeout=30, auth=auth) as client:
+                async with get_safe_async_client(timeout=30) as client:
                     # Only the start of the answer is shown; 30 s in all.
                     resp = await fetch_capped(
                         client,
@@ -772,6 +786,10 @@ class ConnectorTestConnectionTool(_ConnectorBuilderBase):
             connector = result.scalar_one_or_none()
             if connector is None:
                 return "[Error] Connector not found or access denied."
+            try:
+                auth_headers = await self._auth_headers(db, connector)
+            except AssemblyRefusal as refusal:
+                return f"[Error] {refusal.detail}"
 
         base = (connector.base_url or "").rstrip("/")
         url = f"{base}/{probe_path}" if probe_path else base
@@ -783,22 +801,11 @@ class ConnectorTestConnectionTool(_ConnectorBuilderBase):
             return f"[Error] Unsafe URL scheme '{_p.scheme}'."
 
         headers: dict[str, str] = {"User-Agent": "FIM-One/1.0 (connection_test)"}
-        auth = None
-        auth_config = connector.auth_config or {}
-
-        if connector.auth_type == "bearer":
-            headers["Authorization"] = f"Bearer {auth_config.get('token', '')}"
-        elif connector.auth_type == "api_key":
-            headers[auth_config.get("header", "X-API-Key")] = auth_config.get("key", "")
-        elif connector.auth_type == "basic":
-            auth = httpx.BasicAuth(
-                username=auth_config.get("username", ""),
-                password=auth_config.get("password", ""),
-            )
+        headers.update(auth_headers)
 
         t0 = time.monotonic()
         try:
-            async with get_safe_async_client(timeout=10, auth=auth) as client:
+            async with get_safe_async_client(timeout=10) as client:
                 # Only a snippet is shown; 10 s in all.
                 resp = await fetch_capped(
                     client,
