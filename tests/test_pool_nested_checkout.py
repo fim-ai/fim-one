@@ -33,11 +33,18 @@ from .usage.harness import Usage
 from .usage.provider import Provider, provider  # noqa: F401
 
 # Nothing here holds one connection while it asks for another (tests/pool_guard.py).
-pytestmark = pytest.mark.usefixtures("nested_checkouts")
+# The waits below are longer than the suite-wide 30s cap: a nested checkout
+# waits out POOL_TIMEOUT, and that timeout has to sit well above a noisy runner.
+pytestmark = [
+    pytest.mark.usefixtures("nested_checkouts"),
+    pytest.mark.timeout(90),
+]
 
 # The pool's connections, overflow included, and how long a checkout waits.
 POOL = 4
-POOL_TIMEOUT = 4.0
+# CI runners have taken ~3.7s for the unrelated request below; a nested
+# checkout still waits out this timeout, so the two stay distinguishable.
+POOL_TIMEOUT = 12.0
 # More requests at once than the pool has connections.
 SIMULTANEOUS = POOL + 3
 # An unrelated request is answered well inside the pool's timeout.
