@@ -282,6 +282,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 - **An MCP call that runs past its server's time limit is shown as timed out and is not repeated,** and a call the user stopped no longer counts against the server in the MCP Hub.
 - **Leaving an agent or connector with unsaved changes through the sidebar asks first.** Before, only the back arrow and closing the tab did.
 - **The language picked on the sign-in page stays after signing in** for an account that has none set.
+- **Full-text search in a knowledge base finds Chinese, Japanese and Korean words.** A word inside a longer run of text was not found, so full-text mode returned nothing and hybrid mode used only the vector results.
 - **Agents and workflows search a knowledge base in the mode it is set to.** A knowledge base set to vector or full-text search was searched in hybrid mode everywhere except its own test page. Results of knowledge bases in different modes are compared on one scale.
 - **The model list is right when an organization limits a model.** Limiting one model hid the others from members outside its departments, and with several limited models each department saw the other's; using a model was always checked correctly.
 - **Several first documents uploaded together to a new knowledge base are all stored,** with several workers too. One of them could fail with "Table 'chunks' already exists".
