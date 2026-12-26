@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
+from email.utils import formataddr
 
 logger = logging.getLogger(__name__)
 
@@ -42,3 +43,13 @@ def warn_plaintext(host: str, port: int) -> None:
         host,
         port,
     )
+
+
+def from_header(address: str) -> str:
+    """Format the From header for *address* using ``SMTP_FROM_NAME``.
+
+    Uses ``email.utils.formataddr`` so non-ASCII display names are RFC 2047
+    encoded separately from the address and names containing commas or other
+    specials are quoted instead of splitting the header.
+    """
+    return formataddr((os.getenv("SMTP_FROM_NAME", ""), address))
