@@ -20,7 +20,7 @@ from email.mime.text import MIMEText
 from typing import Any
 
 from .base import BaseChannel, ChannelSendResult, CompletionSummary, completion_notice
-from .smtp import resolve_ssl_mode, warn_plaintext
+from .smtp import from_header, resolve_ssl_mode, warn_plaintext
 
 __all__ = ["EmailChannel", "smtp_configured"]
 
@@ -190,10 +190,9 @@ class EmailChannel(BaseChannel):
         user = os.environ["SMTP_USER"]
         password = os.environ["SMTP_PASS"]
         from_addr = os.getenv("SMTP_FROM") or user
-        from_name = os.getenv("SMTP_FROM_NAME", "")
 
         msg = MIMEMultipart("alternative")
-        msg["From"] = f"{from_name} <{from_addr}>" if from_name else from_addr
+        msg["From"] = from_header(from_addr)
         msg["To"] = to
         msg["Subject"] = subject
         reply_to = os.getenv("SMTP_REPLY_TO")

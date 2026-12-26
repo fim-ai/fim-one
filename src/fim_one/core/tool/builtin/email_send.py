@@ -11,6 +11,8 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from typing import Any
 
+from fim_one.core.channels.smtp import from_header
+
 from ..base import BaseTool
 
 
@@ -254,10 +256,9 @@ class EmailSendTool(BaseTool):
         user = os.environ["SMTP_USER"]
         password = os.environ["SMTP_PASS"]
         from_addr = os.getenv("SMTP_FROM") or user
-        from_name = os.getenv("SMTP_FROM_NAME", "")
 
         msg = MIMEMultipart("alternative" if is_html else "mixed")
-        msg["From"] = f"{from_name} <{from_addr}>" if from_name else from_addr
+        msg["From"] = from_header(from_addr)
         msg["To"] = to
         msg["Subject"] = subject
         if cc:
