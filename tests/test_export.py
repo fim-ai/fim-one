@@ -1146,3 +1146,150 @@ class TestPdfTypography:
 
         # A referenced-but-not-embedded CID font produces no FontFile entry.
         assert b"/FontFile2" in pdf_bytes
+
+
+class TestExportNumberedLists:
+    """Numbered lists in Word and PDF exports."""
+
+    @staticmethod
+    def _docx(text: str) -> list[str]:
+        from docx import Document
+
+        from fim_one.web.api.export import _configure_docx_styles
+
+        doc = Document()
+        _configure_docx_styles(doc, "en")
+        _md_to_docx(doc, text)
+        shared = doc.styles["List Number"].element.pPr.numPr.numId.val
+        numbering = doc.part.numbering_part.element
+        starts: dict[int, int] = {}
+        for num in numbering.num_lst:
+            start = 1
+            for override in num.lvlOverride_lst:
+                if override.ilvl == 0 and override.startOverride is not None:
+                    start = int(override.startOverride.val)
+            starts[int(num.numId)] = start
+        counts: dict[int, int] = {}
+        shown = []
+        for p in doc.paragraphs:
+            prefix = {"List Bullet": "\u2022 "}.get(p.style.name, "")
+            if p.style.name == "List Number":
+                own = p._p.pPr.numPr
+                num_id = int(own.numId.val) if own is not None else int(shared)
+                counts[num_id] = counts.get(num_id, starts.get(num_id, 1) - 1) + 1
+                prefix = f"{counts[num_id]}. "
+            shown.append(prefix + p.text.strip())
+        return shown
+
+    @staticmethod
+    def _pdf(text: str) -> list[str]:
+        from fim_one.web.api.export import _build_pdf_styles, _md_to_pdf_flowables
+        from fim_one.web.export_fonts import resolve_pdf_fonts
+
+        fonts = resolve_pdf_fonts()
+        flowables = _md_to_pdf_flowables(text, _build_pdf_styles(fonts), fonts)
+        return [f.getPlainText().strip() for f in flowables]
+
+    @pytest.mark.parametrize("renderer", ["_docx", "_pdf"])
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("1. Open\n\n2. Save\n\n3. Close\n", ["1. Open", "2. Save", "3. Close"]),
+            (
+                "1. Open\n    - now\n    - later\n2. Save\n",
+                ["1. Open", "\u2022 now", "\u2022 later", "2. Save"],
+            ),
+            (
+                "1. a\n2. b\n\nThen:\n\n1. c\n2. d\n",
+                ["1. a", "2. b", "Then:", "1. c", "2. d"],
+            ),
+            (
+                "1. Run\n\n    More about it\n\n2. Done\n",
+                ["1. Run", "More about it", "2. Done"],
+            ),
+            (
+                "3. Third\n4. Fourth\n",
+                ["3. Third", "4. Fourth"],
+            ),
+            (
+                "1. A\n\nMid\n\n2. B\n",
+                ["1. A", "Mid", "2. B"],
+            ),
+            (
+                '<ol start="3"><li>Third</li><li>Fourth</li></ol>',
+                ["3. Third", "4. Fourth"],
+            ),
+            ("", []),
+        ],
+    )
+    def test_items_keep_their_numbers(
+        self, renderer: str, text: str, expected: list[str]
+    ) -> None:
+        render = getattr(self, renderer)
+        assert render(text) == expected
+
+    def test_docx_block_element_in_list_item_preserves_order(self) -> None:
+        from docx import Document
+
+        from fim_one.web.api.export import _configure_docx_styles
+
+        doc = Document()
+        _configure_docx_styles(doc, "en")
+        _md_to_docx(doc, "1. ### Titulo\n\n    Texto explicativo\n\n2. Guardar\n")
+        actual = [(p.style.name, p.text.strip()) for p in doc.paragraphs]
+        assert actual == [
+            ("List Number", ""),
+            ("Heading 5", "Titulo"),
+            ("List Continue", "Texto explicativo"),
+            ("List Number", "Guardar"),
+        ]
+        assert self._docx("1. ### Titulo\n2. Guardar\n") == [
+            "1. ",
+            "Titulo",
+            "2. Guardar",
+        ]
+
+    def test_pdf_block_element_in_list_item_consumes_prefix(self) -> None:
+        from fim_one.web.api.export import _build_pdf_styles, _md_to_pdf_flowables
+        from fim_one.web.export_fonts import resolve_pdf_fonts
+
+        fonts = resolve_pdf_fonts()
+        styles = _build_pdf_styles(fonts)
+        flowables = _md_to_pdf_flowables(
+            "1. ### Titulo\n\n    Texto explicativo\n", styles, fonts
+        )
+        assert [f.getPlainText().strip() for f in flowables] == [
+            "1. Titulo",
+            "Texto explicativo",
+        ]
+
+    def test_pdf_blockquote_in_list_item_keeps_quote_style(self) -> None:
+        from fim_one.web.api.export import (
+            _build_pdf_styles,
+            _md_to_pdf_flowables,
+            _pdf_style,
+        )
+        from fim_one.web.export_fonts import resolve_pdf_fonts
+
+        fonts = resolve_pdf_fonts()
+        styles = _build_pdf_styles(fonts)
+        flowables = _md_to_pdf_flowables("1. Paso\n\n    > Nota\n", styles, fonts)
+        assert [f.getPlainText().strip() for f in flowables] == ["1. Paso", "Nota"]
+        assert flowables[1].style.name == _pdf_style(styles, "quote", "Nota").name
+
+    @pytest.mark.parametrize("renderer", ["_docx", "_pdf"])
+    @pytest.mark.parametrize(
+        "text",
+        [
+            '<ol start="abc"><li>One</li><li>Two</li></ol>',
+            "20240115001. Pedido enviado\n20240115002. Pedido entregado\n",
+            '<ol start="-2147483649"><li>One</li><li>Two</li></ol>',
+        ],
+    )
+    def test_invalid_or_out_of_range_ol_start_falls_back_to_one(
+        self, renderer: str, text: str
+    ) -> None:
+        render = getattr(self, renderer)
+        result = render(text)
+        assert result[0].startswith("1. ")
+        assert result[1].startswith("2. ")

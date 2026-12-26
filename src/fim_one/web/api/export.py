@@ -792,7 +792,9 @@ def _md_to_html(text: str) -> str:
     """Convert markdown to HTML using the markdown library."""
     import markdown  # type: ignore[import-untyped]
 
-    return str(markdown.markdown(text, extensions=["fenced_code", "tables", "nl2br"]))
+    md = markdown.Markdown(extensions=["fenced_code", "tables", "nl2br"])
+    md.parser.blockprocessors["olist"].LAZY_OL = False
+    return str(md.convert(text))
 
 
 # ---------------------------------------------------------------------------
@@ -937,6 +939,36 @@ def _docx_content_heading_level(markdown_level: int) -> int:
 # ---------------------------------------------------------------------------
 
 
+_OL_START_MIN = -(2**31)
+_OL_START_MAX = 2**31 - 1
+
+
+def _parse_ol_start(attrs_dict: dict[str, str | None]) -> int:
+    raw = attrs_dict.get("start")
+    if raw is None:
+        return 1
+    try:
+        value = int(raw)
+    except ValueError:
+        return 1
+    if not (_OL_START_MIN <= value <= _OL_START_MAX):
+        return 1
+    return value
+
+
+def _docx_new_numbering(doc: Any, start: int) -> int:
+    """A numbering of its own for one ordered list, counting from *start*.
+
+    Every "List Number" paragraph otherwise shares the style's numbering, and
+    a second list goes on counting where the first one ended.
+    """
+    numbering = doc.part.numbering_part.element
+    shared = doc.styles["List Number"].element.pPr.numPr.numId.val
+    num = numbering.add_num(numbering.num_having_numId(shared).abstractNumId.val)
+    num.add_lvlOverride(ilvl=0).add_startOverride(start)
+    return int(num.numId)
+
+
 class _DocxMarkdownRenderer(HTMLParser):
     """Parse HTML (converted from Markdown) and emit python-docx elements."""
 
@@ -955,6 +987,10 @@ class _DocxMarkdownRenderer(HTMLParser):
         self._in_blockquote = False
         self._list_style: str | None = None
         self._list_stack: list[str] = []
+        # One per open list: the numbering of an ``ol``, ``None`` for a ``ul``.
+        self._list_num_ids: list[int | None] = []
+        # The current item's paragraph, until something is written in it.
+        self._empty_item = False
         self._in_table = False
         self._table_rows: list[list[str]] = []
         self._current_row: list[str] = []
@@ -970,6 +1006,7 @@ class _DocxMarkdownRenderer(HTMLParser):
 
     def _finish_paragraph(self) -> None:
         self._paragraph = None
+        self._empty_item = False
 
     def _add_run(self, text: str) -> None:
         from docx.shared import Pt, RGBColor
@@ -996,12 +1033,14 @@ class _DocxMarkdownRenderer(HTMLParser):
         attrs_dict = dict(attrs)
 
         if tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
+            self._finish_paragraph()
             self._heading_level = int(tag[1])
             self._heading_text = ""
         elif tag == "p":
-            style = None
-            if self._list_stack:
-                style = self._list_stack[-1]
+            if self._empty_item:
+                return  # ``<li><p>``: the item's paragraph is already there
+            # A further paragraph of an item is not an item of its own.
+            style = "List Continue" if self._list_stack else None
             self._paragraph = self._doc.add_paragraph(style=style)
             if self._in_blockquote:
                 from docx.shared import Inches
@@ -1017,18 +1056,31 @@ class _DocxMarkdownRenderer(HTMLParser):
             else:
                 self._code_inline = True
         elif tag == "pre":
+            self._finish_paragraph()
             self._in_pre = True
             self._pre_text = ""
         elif tag == "ul":
+            self._finish_paragraph()
             self._list_stack.append("List Bullet")
+            self._list_num_ids.append(None)
         elif tag == "ol":
+            self._finish_paragraph()
             self._list_stack.append("List Number")
+            self._list_num_ids.append(
+                _docx_new_numbering(self._doc, _parse_ol_start(attrs_dict))
+            )
         elif tag == "li":
             if self._list_stack:
                 self._paragraph = self._doc.add_paragraph(style=self._list_stack[-1])
+                if (num_id := self._list_num_ids[-1]) is not None:
+                    num_pr = self._paragraph._p.get_or_add_pPr().get_or_add_numPr()
+                    num_pr.get_or_add_ilvl().val = 0
+                    num_pr.get_or_add_numId().val = num_id
             else:
                 self._paragraph = self._doc.add_paragraph(style="List Bullet")
+            self._empty_item = True
         elif tag == "table":
+            self._finish_paragraph()
             self._in_table = True
             self._table_rows = []
         elif tag == "tr":
@@ -1086,10 +1138,13 @@ class _DocxMarkdownRenderer(HTMLParser):
         elif tag == "ul":
             if self._list_stack:
                 self._list_stack.pop()
+                self._list_num_ids.pop()
         elif tag == "ol":
             if self._list_stack:
                 self._list_stack.pop()
+                self._list_num_ids.pop()
         elif tag == "li":
+            self._empty_item = False
             self._finish_paragraph()
         elif tag in ("td", "th"):
             self._current_row.append(self._current_cell_text.strip())
@@ -1128,6 +1183,9 @@ class _DocxMarkdownRenderer(HTMLParser):
         elif self._in_table:
             pass  # ignore whitespace between table elements
         else:
+            if self._empty_item and not data.strip():
+                return
+            self._empty_item = False
             if data.strip() or self._paragraph:
                 self._add_run(data)
 
@@ -1476,7 +1534,8 @@ class _PdfMarkdownRenderer(HTMLParser):
         self._heading_level = 0
         self._heading_text = ""
         self._in_blockquote = False
-        self._in_li = False
+        # One per open item: its number or bullet, until its first text is out.
+        self._item_prefixes: list[str] = []
         self._list_stack: list[str] = []  # "ul" or "ol"
         self._ol_counters: list[int] = []
         self._in_table = False
@@ -1495,9 +1554,14 @@ class _PdfMarkdownRenderer(HTMLParser):
 
         from reportlab.platypus import Paragraph  # type: ignore[import-untyped]
 
+        text = self._text_buf
         key = "quote" if self._in_blockquote else "body"
-        style = _pdf_style(self._styles, key, self._text_buf)
-        self.flowables.append(Paragraph(self._text_buf, style))
+        if self._item_prefixes:
+            if not self._in_blockquote:
+                key = "bullet"
+            text = self._item_prefixes[-1] + text.strip()
+            self._item_prefixes[-1] = ""
+        self.flowables.append(Paragraph(text, _pdf_style(self._styles, key, text)))
         self._text_buf = ""
 
     def _wrap_inline(self, text: str) -> str:
@@ -1543,9 +1607,13 @@ class _PdfMarkdownRenderer(HTMLParser):
         elif tag == "ol":
             self._flush_text()
             self._list_stack.append("ol")
-            self._ol_counters.append(0)
+            self._ol_counters.append(_parse_ol_start(attrs_dict) - 1)
         elif tag == "li":
-            self._in_li = True
+            prefix = "\u2022 "
+            if self._list_stack and self._list_stack[-1] == "ol":
+                self._ol_counters[-1] += 1
+                prefix = f"{self._ol_counters[-1]}. "
+            self._item_prefixes.append(prefix)
             self._text_buf = ""
         elif tag == "table":
             self._flush_text()
@@ -1580,6 +1648,9 @@ class _PdfMarkdownRenderer(HTMLParser):
             style_key = f"content_h{min(self._heading_level, 4)}"
             # Escape XML entities in heading text
             safe = self._heading_text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            if self._item_prefixes and self._item_prefixes[-1]:
+                safe = self._item_prefixes[-1] + safe
+                self._item_prefixes[-1] = ""
             self.flowables.append(Paragraph(safe, _pdf_style(self._styles, style_key, safe)))
             self._heading_level = 0
             self._heading_text = ""
@@ -1594,6 +1665,13 @@ class _PdfMarkdownRenderer(HTMLParser):
                 self._code_inline = False
         elif tag == "pre":
             self._in_pre = False
+            if self._item_prefixes and self._item_prefixes[-1]:
+                prefix = self._item_prefixes[-1].strip()
+                self._item_prefixes[-1] = ""
+                if prefix:
+                    self.flowables.append(
+                        Paragraph(prefix, _pdf_style(self._styles, "bullet", prefix))
+                    )
             safe = self._pre_text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             code_key = "code_cjk" if _has_cjk(safe) else "code"
             self.flowables.append(Preformatted(safe, self._styles[code_key]))
@@ -1607,18 +1685,9 @@ class _PdfMarkdownRenderer(HTMLParser):
             if self._ol_counters:
                 self._ol_counters.pop()
         elif tag == "li":
-            self._in_li = False
-            text = self._text_buf.strip()
-            self._text_buf = ""
-            if text:
-                prefix = "\u2022 "
-                if self._list_stack and self._list_stack[-1] == "ol":
-                    if self._ol_counters:
-                        self._ol_counters[-1] += 1
-                        prefix = f"{self._ol_counters[-1]}. "
-                self.flowables.append(
-                    Paragraph(f"{prefix}{text}", _pdf_style(self._styles, "bullet", text))
-                )
+            self._flush_text()
+            if self._item_prefixes:
+                self._item_prefixes.pop()
         elif tag in ("td", "th"):
             self._current_row.append(self._current_cell_text.strip())
             self._in_td = False
@@ -1630,6 +1699,13 @@ class _PdfMarkdownRenderer(HTMLParser):
         elif tag == "table":
             self._in_table = False
             if self._table_rows:
+                if self._item_prefixes and self._item_prefixes[-1]:
+                    prefix = self._item_prefixes[-1].strip()
+                    self._item_prefixes[-1] = ""
+                    if prefix:
+                        self.flowables.append(
+                            Paragraph(prefix, _pdf_style(self._styles, "bullet", prefix))
+                        )
                 self._emit_table()
         elif tag == "blockquote":
             self._flush_text()
@@ -1656,8 +1732,6 @@ class _PdfMarkdownRenderer(HTMLParser):
             self._current_cell_text += data
         elif self._in_table:
             pass
-        elif self._in_li:
-            self._text_buf += self._wrap_inline(data)
         else:
             self._text_buf += self._wrap_inline(data)
 
