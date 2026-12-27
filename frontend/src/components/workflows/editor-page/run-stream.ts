@@ -25,7 +25,8 @@ export function createSseParser(onEvent: (event: string, data: string) => void) 
     buffer += chunk
     const lines = buffer.split("\n")
     buffer = lines.pop() ?? ""
-    for (const line of lines) {
+    for (const rawLine of lines) {
+      const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine
       if (line.startsWith("event:")) {
         currentEvent = line.slice(6).trim()
       } else if (line.startsWith("data:")) {

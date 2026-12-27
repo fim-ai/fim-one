@@ -44,7 +44,8 @@ export function createSseParser(): SseParser {
 
   const consume = (lines: string[]): SseFrame[] => {
     const frames: SseFrame[] = []
-    for (const line of lines) {
+    for (const rawLine of lines) {
+      const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine
       if (line.startsWith("event:")) {
         event = line.slice(6).trim()
       } else if (line.startsWith("data:")) {
