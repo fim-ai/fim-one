@@ -36,6 +36,7 @@ from fim_one.web.schemas.connector import (
     ConnectorImportRequest,
     ConnectorUpdate,
     CredentialUpsertRequest,
+    OpenAPIImportRequest,
 )
 
 OWNER = "owner-1"
@@ -248,3 +249,48 @@ class TestBaseUrlScheme:
         assert ConnectorUpdate(base_url="https://a.example").base_url == "https://a.example"
         assert ConnectorUpdate().base_url is None
         assert ConnectorImportRequest(name="x", connector_type="database").base_url is None
+
+
+class TestImportOpenAPINonDict:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("raw_spec", ["[1, 2, 3]", '"hello"', "123", "null", "true"])
+    async def test_resolve_openapi_spec_rejects_non_dict_json(self, raw_spec: str) -> None:
+        with pytest.raises(AppError) as exc:
+            await api._resolve_openapi_spec(OpenAPIImportRequest(spec_raw=raw_spec))
+
+        assert exc.value.status_code == 422
+        assert exc.value.error_code == "spec_parse_failed"
+
+    @pytest.mark.asyncio
+    async def test_import_openapi_rejects_non_dict_json(self, db: AsyncSession) -> None:
+        with pytest.raises(AppError) as exc:
+            await api.import_openapi(
+                OpenAPIImportRequest(spec_raw="[1, 2, 3]"),
+                current_user=_user(OWNER),
+                db=db,
+            )
+
+        assert exc.value.status_code == 422
+        assert exc.value.error_code == "spec_parse_failed"
+
+    @pytest.mark.asyncio
+    async def test_import_openapi_actions_rejects_non_dict_json(self, db: AsyncSession) -> None:
+        connector_id = await _shared_connector(db)
+
+        with pytest.raises(AppError) as exc:
+            await api.import_openapi_actions(
+                connector_id,
+                OpenAPIImportRequest(spec_raw='"not-an-object"'),
+                current_user=_user(OWNER),
+                db=db,
+            )
+
+        assert exc.value.status_code == 422
+        assert exc.value.error_code == "spec_parse_failed"
+
+    @pytest.mark.asyncio
+    async def test_resolve_openapi_spec_accepts_json_object(self) -> None:
+        parsed = await api._resolve_openapi_spec(
+            OpenAPIImportRequest(spec_raw='{"openapi": "3.0.0"}')
+        )
+        assert parsed == {"openapi": "3.0.0"}
