@@ -36,12 +36,17 @@ class TavilySearch(BaseWebSearch):
             resp.raise_for_status()
             data = resp.json()
 
+        if not isinstance(data, dict):
+            return []
+        results = data.get("results") or []
+
         return [
             SearchResult(
-                title=item.get("title", ""),
-                url=item.get("url", ""),
-                snippet=item.get("content", "")[:800],
-                score=float(item.get("score", 0.0)),
+                title=item.get("title") or "",
+                url=item.get("url") or "",
+                snippet=(item.get("content") or "")[:800],
+                score=float(item.get("score") or 0.0),
             )
-            for item in data.get("results", [])
+            for item in results
+            if isinstance(item, dict)
         ]

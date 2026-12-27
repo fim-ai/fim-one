@@ -69,17 +69,21 @@ class GoogleImageGen(BaseImageGen):
             data = resp.json()
 
         # Response: candidates[0].content.parts[] — find the IMAGE part
-        candidates = data.get("candidates", [])
-        if not candidates:
+        candidates = (data.get("candidates") or []) if isinstance(data, dict) else []
+        if not candidates or not isinstance(candidates[0], dict):
             raise ValueError("Gemini API returned no candidates")
 
         image_b64: str | None = None
         mime_type: str = "image/png"
-        for part in candidates[0].get("content", {}).get("parts", []):
+        content = candidates[0].get("content") or {}
+        parts = content.get("parts") or [] if isinstance(content, dict) else []
+        for part in parts:
+            if not isinstance(part, dict):
+                continue
             inline = part.get("inlineData")
-            if inline:
-                image_b64 = inline.get("data", "")
-                mime_type = inline.get("mimeType", "image/png")
+            if isinstance(inline, dict):
+                image_b64 = inline.get("data") or ""
+                mime_type = inline.get("mimeType") or "image/png"
                 break
 
         if not image_b64:

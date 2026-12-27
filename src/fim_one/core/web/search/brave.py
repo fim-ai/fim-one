@@ -35,11 +35,17 @@ class BraveSearch(BaseWebSearch):
             resp.raise_for_status()
             data = resp.json()
 
+        if not isinstance(data, dict):
+            return []
+        web = data.get("web") or {}
+        results = web.get("results") or []
+
         return [
             SearchResult(
-                title=item.get("title", ""),
-                url=item.get("url", ""),
-                snippet=item.get("description", "")[:800],
+                title=item.get("title") or "",
+                url=item.get("url") or "",
+                snippet=(item.get("description") or "")[:800],
             )
-            for item in data.get("web", {}).get("results", [])
+            for item in results
+            if isinstance(item, dict)
         ]
