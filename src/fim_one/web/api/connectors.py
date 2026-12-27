@@ -1125,7 +1125,9 @@ async def _resolve_openapi_spec(body: OpenAPIImportRequest) -> dict[str, Any]:
 
     # Try JSON first, then YAML
     try:
-        return json.loads(raw)  # type: ignore[no-any-return]
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict):
+            return parsed
     except (json.JSONDecodeError, ValueError):
         pass
     try:
