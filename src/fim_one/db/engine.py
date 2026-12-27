@@ -59,8 +59,8 @@ async def init_db() -> None:
     if is_sqlite:
         connect_args["check_same_thread"] = False
         connect_args["timeout"] = 30
-        kwargs["pool_size"] = int(os.environ.get("SQLITE_POOL_SIZE", "10"))
-        kwargs["max_overflow"] = int(os.environ.get("SQLITE_MAX_OVERFLOW", "5"))
+        kwargs["pool_size"] = int(os.environ.get("SQLITE_POOL_SIZE") or "10")
+        kwargs["max_overflow"] = int(os.environ.get("SQLITE_MAX_OVERFLOW") or "5")
         db_path = url.split("///", 1)[-1] if "///" in url else None
         if db_path and db_path != ":memory:":
             Path(db_path).parent.mkdir(parents=True, exist_ok=True)

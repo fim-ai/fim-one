@@ -18,7 +18,7 @@ from fim_one.core.model.types import ChatMessage
 logger = logging.getLogger(__name__)
 
 # Max chars of step result sent to the verification prompt.
-_VERIFY_TRUNCATION = int(os.getenv("DAG_VERIFY_TRUNCATION", "2000"))
+_VERIFY_TRUNCATION = int(os.getenv("DAG_VERIFY_TRUNCATION") or "2000")
 
 _VERIFICATION_PROMPT = """\
 You are a quality-assurance judge. A task was given to an AI agent and it \

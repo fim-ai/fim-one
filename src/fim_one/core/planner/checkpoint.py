@@ -30,10 +30,10 @@ logger = logging.getLogger(__name__)
 
 # Evidence is capped per step in the checkpoint file to keep it small;
 # the summary is stored in full.
-_CHECKPOINT_EVIDENCE_CHARS = int(os.getenv("DAG_CHECKPOINT_EVIDENCE_CHARS", "4000"))
+_CHECKPOINT_EVIDENCE_CHARS = int(os.getenv("DAG_CHECKPOINT_EVIDENCE_CHARS") or "4000")
 
 # Checkpoints older than this are ignored on load (stale crash leftovers).
-_CHECKPOINT_MAX_AGE_SECONDS = int(os.getenv("DAG_CHECKPOINT_MAX_AGE_HOURS", "24")) * 3600
+_CHECKPOINT_MAX_AGE_SECONDS = int(os.getenv("DAG_CHECKPOINT_MAX_AGE_HOURS") or "24") * 3600
 
 
 def _goal_hash(goal: str) -> str:
