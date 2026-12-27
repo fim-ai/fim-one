@@ -57,6 +57,23 @@ describe("createSseParser", () => {
     feed(": keepalive\n\nevent: ping\n\nevent: end\ndata: {}\n\n")
     expect(events).toEqual([["end", "{}"]])
   })
+
+  it("emits events when lines end with CRLF", () => {
+    const { events, feed } = collect()
+    feed('event: node_started\r\ndata: {"node_id":"a"}\r\n\r\nevent: end\r\ndata: {}\r\n\r\n')
+    expect(events).toEqual([
+      ["node_started", '{"node_id":"a"}'],
+      ["end", "{}"],
+    ])
+  })
+
+  it("survives a chunk split between CR and LF", () => {
+    const { events, feed } = collect()
+    feed('event: node_started\r\ndata: {"node_id":"a"}\r\n\r')
+    expect(events).toEqual([])
+    feed("\n")
+    expect(events).toEqual([["node_started", '{"node_id":"a"}']])
+  })
 })
 
 describe("run events", () => {

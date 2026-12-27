@@ -79,6 +79,22 @@ describe("createSseParser", () => {
       { event: "message", data: "1" },
     ])
   })
+
+  it("parses frames with CRLF line endings", () => {
+    const p = createSseParser()
+    expect(
+      p.push('event: step\r\ndata: {"a":1}\r\n\r\nevent: done\r\ndata: {"b":2}\r\n\r\n'),
+    ).toEqual([
+      { event: "step", data: '{"a":1}' },
+      { event: "done", data: '{"b":2}' },
+    ])
+  })
+
+  it("survives a chunk split between CR and LF", () => {
+    const p = createSseParser()
+    expect(p.push('event: step\r\ndata: {"a":1}\r\n\r')).toEqual([])
+    expect(p.push("\n")).toEqual([{ event: "step", data: '{"a":1}' }])
+  })
 })
 
 describe("unwrapPayload", () => {
