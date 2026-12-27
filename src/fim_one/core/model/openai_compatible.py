@@ -862,16 +862,26 @@ class OpenAICompatibleLLM(BaseLLM):
             self._report_cancelled_call(report_usage, messages, tools)
             raise
 
-        choice = response.choices[0]
-        assistant_msg = self._parse_choice_message(choice)
+        choices = getattr(response, "choices", None)
+        if not choices:
+            logger.warning(
+                "OpenAI-compatible provider returned empty choices for model=%s",
+                self._model,
+            )
+            assistant_msg = ChatMessage(role="assistant", content=None)
+            finish_reason = None
+            truncated_tool_call = False
+        else:
+            choice = choices[0]
+            assistant_msg = self._parse_choice_message(choice)
 
-        # Same truncation guard as the streaming and Responses paths: a
-        # ``length`` stop makes the whole batch untrustworthy, so none of it
-        # runs.  See :func:`_drop_truncated_tool_calls`.
-        finish_reason = getattr(choice, "finish_reason", None)
-        truncated_tool_call = self._drop_truncated_tool_calls(
-            assistant_msg, finish_reason
-        )
+            # Same truncation guard as the streaming and Responses paths: a
+            # ``length`` stop makes the whole batch untrustworthy, so none of it
+            # runs.  See :func:`_drop_truncated_tool_calls`.
+            finish_reason = getattr(choice, "finish_reason", None)
+            truncated_tool_call = self._drop_truncated_tool_calls(
+                assistant_msg, finish_reason
+            )
 
         usage: dict[str, int] = {}
         if response.usage is not None:
