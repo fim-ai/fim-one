@@ -364,6 +364,56 @@ class TestRefResolution:
 
 
 # ---------------------------------------------------------------------------
+# Tests — Swagger 2.0
+# ---------------------------------------------------------------------------
+
+
+class TestSwagger2:
+    def test_body_and_inline_parameter_types_are_read(self) -> None:
+        status = {"type": "string", "enum": ["available", "sold"], "description": "New status"}
+        category = {"type": "object", "properties": {"id": {"type": "integer"}}}
+        pet = {
+            "type": "object",
+            "required": ["name"],
+            "properties": {
+                "name": {"type": "string"},
+                "category": {"$ref": "#/definitions/Category"},
+            },
+        }
+        spec = {
+            "swagger": "2.0",
+            "definitions": {"Category": category, "Pet": pet},
+            "paths": {
+                "/pets/{petId}": {
+                    "parameters": [
+                        {"name": "petId", "in": "path", "required": True, "type": "integer"}
+                    ],
+                    "put": {
+                        "operationId": "updatePet",
+                        "parameters": [
+                            {"name": "pet", "in": "body", "schema": {"$ref": "#/definitions/Pet"}},
+                            {"name": "status", "in": "query", **status},
+                        ],
+                    },
+                }
+            },
+        }
+
+        (action,) = parse_openapi_spec(spec)
+
+        assert action["parameters_schema"] == {
+            "type": "object",
+            "properties": {
+                "petId": {"type": "integer"},
+                "status": status,
+                "name": {"type": "string"},
+                "category": category,
+            },
+            "required": ["petId", "name"],
+        }
+
+
+# ---------------------------------------------------------------------------
 # Tests — YAML input (parsed externally, parser takes dict)
 # ---------------------------------------------------------------------------
 
@@ -402,6 +452,32 @@ class TestEdgeCases:
         spec = {"openapi": "3.0.0", "info": {"title": "Empty", "version": "1"}}
         actions = parse_openapi_spec(spec)
         assert actions == []
+
+    def test_empty_sections_written_as_null(self) -> None:
+        """YAML gives ``None`` for a key with nothing under it."""
+        operation = {
+            "operationId": "addItem",
+            "parameters": None,
+            "requestBody": {"content": None},
+        }
+        spec = {
+            "openapi": "3.0.0",
+            "components": None,
+            "paths": {"/items": {"parameters": None, "post": operation}},
+        }
+        (action,) = parse_openapi_spec(spec)
+        assert action["name"] == "addItem"
+        assert action["parameters_schema"] is None
+
+    def test_body_with_properties_and_no_type(self) -> None:
+        schema = {"required": ["name"], "properties": {"name": {"type": "string"}}}
+        content = {"application/json": {"schema": schema}}
+        spec = {
+            "openapi": "3.0.0",
+            "paths": {"/items": {"post": {"requestBody": {"content": content}}}},
+        }
+        (action,) = parse_openapi_spec(spec)
+        assert action["parameters_schema"] == {"type": "object", **schema}
 
     def test_no_operation_id_generates_name(self) -> None:
         spec = {

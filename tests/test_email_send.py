@@ -192,3 +192,61 @@ class TestSubject:
         with patch.dict(os.environ, _SMTP):
             result = await EmailSendTool().run(to="a@allowed.com", subject="\r\n \n", body="b")
         assert result == "[Error] 'subject' is required."
+
+
+class TestBcc:
+    async def test_bcc_recipients_are_in_envelope_only(self) -> None:
+        """Bcc recipients receive the mail without being exposed in headers."""
+        import email as email_lib
+
+        server = MagicMock()
+        with (
+            patch.dict(os.environ, _SMTP),
+            patch("fim_one.core.tool.builtin.email_send.smtplib.SMTP_SSL") as secure,
+        ):
+            secure.return_value.__enter__ = MagicMock(return_value=server)
+            secure.return_value.__exit__ = MagicMock(return_value=False)
+            result = await EmailSendTool().run(
+                to="a@allowed.com",
+                cc="c@allowed.com",
+                bcc="hidden@allowed.com, secret@allowed.com",
+                subject="Update",
+                body="hello",
+            )
+        assert result == "Email sent to a@allowed.com, cc: c@allowed.com."
+        assert server.sendmail.call_args.args[1] == [
+            "a@allowed.com",
+            "c@allowed.com",
+            "hidden@allowed.com",
+            "secret@allowed.com",
+        ]
+        raw_message = server.sendmail.call_args.args[2]
+        message = email_lib.message_from_string(raw_message)
+        assert message["To"] == "a@allowed.com"
+        assert message["Cc"] == "c@allowed.com"
+        assert message["Bcc"] is None
+        assert "hidden@allowed.com" not in raw_message
+        assert "secret@allowed.com" not in raw_message
+
+    @pytest.mark.parametrize("bcc", ["", None])
+    async def test_empty_or_none_bcc_sends_normally(self, bcc: Any) -> None:
+        import email as email_lib
+
+        server = MagicMock()
+        with (
+            patch.dict(os.environ, _SMTP),
+            patch("fim_one.core.tool.builtin.email_send.smtplib.SMTP_SSL") as secure,
+        ):
+            secure.return_value.__enter__ = MagicMock(return_value=server)
+            secure.return_value.__exit__ = MagicMock(return_value=False)
+            result = await EmailSendTool().run(
+                to="a@allowed.com",
+                cc="c@allowed.com",
+                bcc=bcc,
+                subject="Update",
+                body="hello",
+            )
+        assert result == "Email sent to a@allowed.com, cc: c@allowed.com."
+        assert server.sendmail.call_args.args[1] == ["a@allowed.com", "c@allowed.com"]
+        message = email_lib.message_from_string(server.sendmail.call_args.args[2])
+        assert message["Bcc"] is None
