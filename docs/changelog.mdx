@@ -246,6 +246,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 ### Fixed
 
+- **Empty integer environment variables no longer crash startup or planning.** Values such as `CONTEXT_GUARD_DEFAULT_BUDGET=` or `SQLITE_POOL_SIZE=` now fall back to the documented defaults instead of raising an error.
+- **An agent that sets temperature to 0 now uses deterministic sampling.** Inline model config previously treated `0` as unset and fell back to the default temperature.
 - **The email send tool refuses unrecognized SMTP_SSL values instead of falling back to plaintext.** Whitespace-padded values such as ` ssl ` and ` tls ` now use encrypted transport, and an explicit `none` logs a cleartext warning before connecting.
 - **Knowledge-base ingest of text, Markdown, CSV, and HTML files no longer crashes on non-UTF-8 content.** Bytes that are not valid UTF-8 are replaced so the rest of the document can still be indexed.
 - **Importing an OpenAPI document that is valid JSON but not an object is refused with a client error.** Arrays, strings, numbers, booleans, and null no longer cause a server error during connector import.
