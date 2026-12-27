@@ -11,10 +11,9 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from typing import Any
 
-from fim_one.core.channels.smtp import from_header
+from fim_one.core.channels.smtp import from_header, resolve_ssl_mode, warn_plaintext
 
 from ..base import BaseTool
-
 
 # One address: ``local@domain`` and nothing else. No display name, angle
 # brackets, comment, quoted local part, whitespace or second ``@``: the SMTP
@@ -252,7 +251,6 @@ class EmailSendTool(BaseTool):
     ) -> str:
         host = os.environ["SMTP_HOST"]
         port = int(os.getenv("SMTP_PORT", "465"))
-        ssl_mode = os.getenv("SMTP_SSL", "ssl").lower()  # ssl | tls | "" (none)
         user = os.environ["SMTP_USER"]
         password = os.environ["SMTP_PASS"]
         from_addr = os.getenv("SMTP_FROM") or user
@@ -274,6 +272,7 @@ class EmailSendTool(BaseTool):
         recipients = [r for r in recipients if r]
 
         try:
+            ssl_mode = resolve_ssl_mode()
             if ssl_mode == "ssl":
                 ctx = ssl.create_default_context()
                 with smtplib.SMTP_SSL(host, port, context=ctx) as server:
@@ -286,6 +285,7 @@ class EmailSendTool(BaseTool):
                     server.login(user, password)
                     server.sendmail(from_addr, recipients, msg.as_string())
             else:
+                warn_plaintext(host, port)
                 with smtplib.SMTP(host, port) as server:
                     server.login(user, password)
                     server.sendmail(from_addr, recipients, msg.as_string())
