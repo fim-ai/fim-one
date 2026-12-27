@@ -329,30 +329,26 @@ def _fit_parameter(kind: str, value: Any) -> Any:
 
 def _serialize_rows(rows: list[list[Any]]) -> list[list[Any]]:
     """Convert non-JSON-serializable types to strings."""
+    return [[_serialize_value(val) for val in row] for row in rows]
+
+
+def _serialize_value(val: Any) -> Any:
     from datetime import time, timedelta
     from uuid import UUID
 
-    result: list[list[Any]] = []
-    for row in rows:
-        new_row: list[Any] = []
-        for val in row:
-            if val is None:
-                new_row.append(None)
-            elif isinstance(val, (str, int, float, bool)):
-                new_row.append(val)
-            elif isinstance(val, decimal.Decimal):
-                new_row.append(float(val))
-            elif isinstance(val, (datetime, date, time)):
-                new_row.append(val.isoformat())
-            elif isinstance(val, timedelta):
-                new_row.append(str(val))
-            elif isinstance(val, UUID):
-                new_row.append(str(val))
-            elif isinstance(val, bytes):
-                new_row.append(f"<binary {len(val)} bytes>")
-            elif isinstance(val, (list, dict)):
-                new_row.append(val)
-            else:
-                new_row.append(str(val))
-        result.append(new_row)
-    return result
+    if val is None or isinstance(val, (str, int, float, bool)):
+        return val
+    if isinstance(val, decimal.Decimal):
+        return float(val)
+    if isinstance(val, (datetime, date, time)):
+        return val.isoformat()
+    if isinstance(val, (timedelta, UUID)):
+        return str(val)
+    if isinstance(val, bytes):
+        return f"<binary {len(val)} bytes>"
+    if isinstance(val, (list, tuple)):
+        # An array column or array_agg(): its items have the column's type.
+        return [_serialize_value(item) for item in val]
+    if isinstance(val, dict):
+        return val
+    return str(val)
