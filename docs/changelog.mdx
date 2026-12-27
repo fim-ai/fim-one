@@ -246,6 +246,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 ### Fixed
 
+- **The email send tool refuses unrecognized SMTP_SSL values instead of falling back to plaintext.** Whitespace-padded values such as ` ssl ` and ` tls ` now use encrypted transport, and an explicit `none` logs a cleartext warning before connecting.
+- **Knowledge-base ingest of text, Markdown, CSV, and HTML files no longer crashes on non-UTF-8 content.** Bytes that are not valid UTF-8 are replaced so the rest of the document can still be indexed.
+- **Importing an OpenAPI document that is valid JSON but not an object is refused with a client error.** Arrays, strings, numbers, booleans, and null no longer cause a server error during connector import.
+- **Knowledge-base search and chunk lookup continue when a stored metadata value is corrupt.** A malformed or non-object metadata record is treated as empty instead of failing the whole request.
+- **Web search and Google image generation no longer crash when a provider returns JSON null fields.** Brave and Tavily searches skip missing result lists and empty descriptions, and image generation treats a missing candidate payload as no image.
+- **Chat and workflow event streams keep working when a proxy rewrites line endings to CRLF.** Streamed events are no longer dropped because the blank separator line kept a trailing carriage return.
 - **Word and PDF conversation exports keep numbered lists in order.** Each numbered list starts again from its first number, or from the start number given, a later paragraph of an item stays with that item, and a heading inside an item no longer drops the number.
 - **PostgreSQL queries that return array values no longer fail when an item is not JSON.** Array columns and `array_agg` results convert UUIDs, decimals, dates and similar items the same way as other cells, so the query result can be returned.
 - **Outgoing email keeps a valid From address when the sender name is not ASCII or contains a comma.** Login codes, the email channel and `email_send` now format the display name separately from the address, so a name such as `飞目科技` or `Acme, Inc.` no longer breaks delivery.
