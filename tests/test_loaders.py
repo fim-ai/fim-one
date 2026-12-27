@@ -180,3 +180,37 @@ async def test_loader_for_extension_case_insensitive():
 async def test_loader_for_extension_unsupported():
     with pytest.raises(ValueError, match="Unsupported"):
         loader_for_extension(".xyz")
+
+
+async def test_text_loader_non_utf8(tmp_path: Path):
+    f = tmp_path / "latin1.txt"
+    f.write_bytes(b"Hello caf\xe9 world")
+    docs = await TextLoader().load(f)
+    assert len(docs) == 1
+    assert "Hello" in docs[0].content
+    assert "world" in docs[0].content
+
+
+async def test_markdown_loader_non_utf8(tmp_path: Path):
+    f = tmp_path / "latin1.md"
+    f.write_bytes(b"# Caf\xe9\n\nMenu")
+    docs = await MarkdownLoader().load(f)
+    assert len(docs) == 1
+    assert "Menu" in docs[0].content
+
+
+async def test_csv_loader_non_utf8(tmp_path: Path):
+    f = tmp_path / "latin1.csv"
+    f.write_bytes(b"name,city\nAlice,M\xfcnchen\n")
+    docs = await CSVLoader().load(f)
+    assert len(docs) == 1
+    assert "Alice" in docs[0].content
+    assert docs[0].metadata["row_count"] == 1
+
+
+async def test_html_loader_non_utf8(tmp_path: Path):
+    f = tmp_path / "latin1.html"
+    f.write_bytes(b"<html><body><p>Caf\xe9 menu</p></body></html>")
+    docs = await HTMLLoader().load(f)
+    assert len(docs) == 1
+    assert "menu" in docs[0].content

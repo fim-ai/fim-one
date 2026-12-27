@@ -21,7 +21,7 @@ class HTMLLoader(BaseLoader):
     _MULTI_NEWLINE_RE = re.compile(r"\n{3,}")
 
     async def load(self, path: Path) -> list[LoadedDocument]:
-        raw = await asyncio.to_thread(path.read_text, encoding="utf-8")
+        raw = await asyncio.to_thread(path.read_text, encoding="utf-8", errors="replace")
         text = self._strip_tags(raw)
         if not text.strip():
             return []

@@ -17,7 +17,7 @@ class CSVLoader(BaseLoader):
         return await asyncio.to_thread(self._load_sync, path)
 
     def _load_sync(self, path: Path) -> list[LoadedDocument]:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8", errors="replace")
         reader = csv.DictReader(io.StringIO(text))
 
         rows: list[str] = []

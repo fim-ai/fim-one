@@ -12,7 +12,7 @@ class MarkdownLoader(BaseLoader):
     """Load Markdown files as plain text."""
 
     async def load(self, path: Path) -> list[LoadedDocument]:
-        content = await asyncio.to_thread(path.read_text, encoding="utf-8")
+        content = await asyncio.to_thread(path.read_text, encoding="utf-8", errors="replace")
         if not content.strip():
             return []
         return [
