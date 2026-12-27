@@ -521,37 +521,56 @@ class TestConfig:
         a request made meanwhile is answered at once."""
         import asyncio
         import socket
+        import threading
         import time
 
         from fim_one.web.api import identity_providers
 
         real = socket.getaddrinfo
+        entered = threading.Event()
+        release = threading.Event()
 
         def getaddrinfo(name: Any, *args: Any, **kwargs: Any) -> Any:
             if name == "slow.example.test":
-                time.sleep(1.5)
+                entered.set()
+                # Held until the test releases it: neither request may wait
+                # for the lookup to finish.
+                release.wait(timeout=20)
             return real(name, *args, **kwargs)
 
         monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
-        monkeypatch.setattr(identity_providers, "_ADDRESS_CHECK_SECONDS", 0.5)
+        # Longer than a noisy concurrent GET, short enough that a serialized
+        # request would still be waiting when that GET is measured.
+        monkeypatch.setattr(identity_providers, "_ADDRESS_CHECK_SECONDS", 5.0)
         body = _oidc(
             cast.acme.id, config={"issuer": "https://slow.example.test/x", "client_id": "fim-one"}
         )
 
-        started = time.perf_counter()
         saving = asyncio.create_task(
             world.client.post(_BASE, json=body, headers=world.auth(cast.ann))
         )
-        await asyncio.sleep(0.1)
-        meanwhile = time.perf_counter()
-        other = await world.client.get("/api/auth/sso/providers")
-        answered_in = time.perf_counter() - meanwhile
-        saved = await saving
+        try:
+            wait_until = time.monotonic() + 10
+            while not entered.is_set():
+                if time.monotonic() > wait_until:
+                    raise AssertionError("the save never started resolving the host name")
+                await asyncio.sleep(0.01)
+            meanwhile = time.perf_counter()
+            other = await world.client.get("/api/auth/sso/providers")
+            answered_in = time.perf_counter() - meanwhile
+            # Still in flight: the other request did not queue behind the save.
+            assert not saving.done()
+            saved = await asyncio.wait_for(saving, 12.0)
 
-        assert other.status_code == 200 and answered_in < 0.3
-        assert saved.status_code == 400
-        assert saved.json()["error_code"] == "identity_provider_url_blocked"
-        assert time.perf_counter() - started < 1.2
+            assert other.status_code == 200 and answered_in < 2.0
+            assert saved.status_code == 400
+            assert saved.json()["error_code"] == "identity_provider_url_blocked"
+            # Still blocked: the save returned on its deadline, not on DNS.
+            assert not release.is_set()
+        finally:
+            release.set()
+            if not saving.done():
+                await asyncio.wait_for(saving, 12.0)
 
     async def test_an_internal_host_the_operator_named_is_accepted_for_the_instance(
         self, world: World, cast: Cast, monkeypatch: pytest.MonkeyPatch
