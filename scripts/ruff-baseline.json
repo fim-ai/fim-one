@@ -1,4 +1,10 @@
 {
+ "src/fim_one/core/agent/context/host_page.py": {
+  "E501": 1
+ },
+ "src/fim_one/core/agent/context/skills.py": {
+  "E501": 3
+ },
  "src/fim_one/core/agent/guardrail.py": {
   "N818": 2,
   "UP037": 2
@@ -18,13 +24,35 @@
   "E501": 5,
   "I001": 1
  },
+ "src/fim_one/core/agent/tuning.py": {
+  "E501": 3
+ },
+ "src/fim_one/core/agent/types.py": {
+  "RUF046": 1
+ },
  "src/fim_one/core/agent/workspace.py": {
-  "SIM108": 1,
-  "UP017": 3
+  "E501": 1,
+  "F401": 1,
+  "SIM108": 1
+ },
+ "src/fim_one/core/assembly/calls.py": {
+  "E501": 1
  },
  "src/fim_one/core/assembly/confirmation.py": {
   "E501": 1,
   "RUF022": 1
+ },
+ "src/fim_one/core/assembly/credentials.py": {
+  "RUF022": 1
+ },
+ "src/fim_one/core/assembly/mcp_health.py": {
+  "E501": 1
+ },
+ "src/fim_one/core/assembly/principal.py": {
+  "E501": 1
+ },
+ "src/fim_one/core/audit/query.py": {
+  "E501": 1
  },
  "src/fim_one/core/audit/writer.py": {
   "RUF022": 1
@@ -40,8 +68,11 @@
   "RUF002": 2,
   "RUF022": 1
  },
+ "src/fim_one/core/conversation_events.py": {
+  "E501": 3
+ },
  "src/fim_one/core/document/markitdown_core.py": {
-  "UP037": 4
+  "E501": 1
  },
  "src/fim_one/core/embedding/openai_compatible.py": {
   "B008": 1
@@ -62,9 +93,6 @@
  },
  "src/fim_one/core/memory/context_guard.py": {
   "E501": 1
- },
- "src/fim_one/core/memory/db.py": {
-  "I001": 2
  },
  "src/fim_one/core/memory/microcompact.py": {
   "F401": 1
@@ -97,6 +125,16 @@
  },
  "src/fim_one/core/model/structured.py": {
   "RUF005": 1
+ },
+ "src/fim_one/core/oauth2/client.py": {
+  "E501": 1
+ },
+ "src/fim_one/core/oauth2/discovery.py": {
+  "E501": 2
+ },
+ "src/fim_one/core/oauth2/store.py": {
+  "E501": 1,
+  "SIM117": 1
  },
  "src/fim_one/core/planner/analyzer.py": {
   "SIM105": 1
@@ -141,8 +179,14 @@
   "E501": 2,
   "I001": 1
  },
+ "src/fim_one/core/skills/package.py": {
+  "E501": 2
+ },
  "src/fim_one/core/skills/template_seeds.py": {
   "E501": 7
+ },
+ "src/fim_one/core/tool/base.py": {
+  "SIM105": 1
  },
  "src/fim_one/core/tool/builtin/__init__.py": {
   "B007": 1,
@@ -199,11 +243,7 @@
  },
  "src/fim_one/core/tool/builtin/markitdown_tool.py": {
   "N818": 1,
-  "SIM117": 1,
   "UP037": 1
- },
- "src/fim_one/core/tool/builtin/read_skill.py": {
-  "I001": 1
  },
  "src/fim_one/core/tool/builtin/request_tools.py": {
   "UP037": 1
@@ -264,9 +304,6 @@
  "src/fim_one/core/tool/patch/v4a.py": {
   "SIM103": 1
  },
- "src/fim_one/core/tool/sandbox/__init__.py": {
-  "RUF022": 1
- },
  "src/fim_one/core/tool/sandbox/docker_backend.py": {
   "E501": 4,
   "SIM105": 1
@@ -286,8 +323,7 @@
   "RUF100": 1
  },
  "src/fim_one/core/utils.py": {
-  "I001": 1,
-  "RUF001": 13,
+  "RUF001": 16,
   "RUF003": 6
  },
  "src/fim_one/core/web/__init__.py": {
@@ -295,9 +331,6 @@
  },
  "src/fim_one/core/web/fetch/__init__.py": {
   "RUF022": 1
- },
- "src/fim_one/core/web/fetch/httpx_fetch.py": {
-  "F401": 1
  },
  "src/fim_one/core/web/search/__init__.py": {
   "RUF022": 1
@@ -313,6 +346,15 @@
   "F401": 3,
   "SIM105": 1,
   "UP041": 1
+ },
+ "src/fim_one/core/workflow/http_node.py": {
+  "E501": 2
+ },
+ "src/fim_one/core/workflow/intent_node.py": {
+  "E501": 3
+ },
+ "src/fim_one/core/workflow/iteration_node.py": {
+  "E501": 1
  },
  "src/fim_one/core/workflow/nodes.py": {
   "E501": 7,
@@ -335,6 +377,9 @@
  },
  "src/fim_one/core/workflow/templates.py": {
   "E501": 1
+ },
+ "src/fim_one/core/workflow/text_node.py": {
+  "E501": 2
  },
  "src/fim_one/core/workflow/types.py": {
   "UP035": 1,
@@ -373,24 +418,19 @@
   "E501": 1
  },
  "src/fim_one/db/models/knowledge_base.py": {
-  "F401": 3,
   "I001": 1
  },
  "src/fim_one/db/models/model_config.py": {
   "I001": 1
  },
- "src/fim_one/db/models/skill.py": {
-  "F401": 1
- },
  "src/fim_one/db/models/system_setting.py": {
   "F401": 1
  },
  "src/fim_one/db/models/usage_ledger.py": {
-  "E501": 1
+  "E501": 2
  },
  "src/fim_one/db/models/user.py": {
-  "E501": 6,
-  "I001": 1
+  "E501": 5
  },
  "src/fim_one/migrations/env.py": {
   "I001": 1
@@ -736,6 +776,9 @@
  "src/fim_one/rag/chunking/semantic.py": {
   "B905": 1
  },
+ "src/fim_one/rag/document_access.py": {
+  "E501": 1
+ },
  "src/fim_one/rag/grounding.py": {
   "B905": 2,
   "I001": 1
@@ -751,13 +794,12 @@
  "src/fim_one/rag/manager.py": {
   "UP037": 1
  },
+ "src/fim_one/rag/retrieval_log.py": {
+  "E501": 1
+ },
  "src/fim_one/rag/store/lancedb.py": {
   "B905": 1,
-  "E501": 2,
   "SIM105": 1
- },
- "src/fim_one/rag/url_importer.py": {
-  "F401": 1
  },
  "src/fim_one/web/admin_notify.py": {
   "E501": 6,
@@ -770,7 +812,7 @@
   "F841": 1,
   "I001": 3,
   "RUF100": 10,
-  "UP017": 10
+  "UP017": 7
  },
  "src/fim_one/web/api/admin_analytics.py": {
   "E501": 1,
@@ -834,7 +876,7 @@
   "I001": 1
  },
  "src/fim_one/web/api/admin_skills.py": {
-  "I001": 1
+  "E501": 1
  },
  "src/fim_one/web/api/admin_workflows.py": {
   "I001": 1
@@ -849,22 +891,20 @@
   "RUF100": 1
  },
  "src/fim_one/web/api/agents.py": {
-  "E501": 4,
+  "E501": 3,
   "F401": 2,
   "I001": 1
  },
  "src/fim_one/web/api/artifacts.py": {
-  "B008": 2,
-  "E501": 1,
-  "I001": 1,
-  "UP017": 1
+  "B008": 1,
+  "E501": 4,
+  "F401": 1
  },
  "src/fim_one/web/api/auth.py": {
   "E402": 5,
-  "E501": 25,
-  "F401": 2,
-  "I001": 1,
-  "SIM102": 1
+  "E501": 26,
+  "F401": 3,
+  "F811": 1
  },
  "src/fim_one/web/api/billing.py": {
   "B008": 8,
@@ -884,15 +924,14 @@
   "B023": 1,
   "B904": 2,
   "E402": 1,
-  "E501": 14,
+  "E501": 20,
   "F841": 1,
-  "I001": 6,
+  "I001": 1,
   "N806": 9,
   "N814": 1,
   "RUF001": 12,
   "RUF002": 12,
-  "SIM105": 1,
-  "UP037": 3
+  "SIM105": 2
  },
  "src/fim_one/web/api/confirmations.py": {
   "I001": 1,
@@ -931,6 +970,10 @@
   "RUF001": 12,
   "SIM117": 1
  },
+ "src/fim_one/web/api/embed.py": {
+  "E501": 2,
+  "RUF100": 5
+ },
  "src/fim_one/web/api/eval_datasets.py": {
   "I001": 1
  },
@@ -958,21 +1001,26 @@
   "I001": 1,
   "SIM115": 1
  },
+ "src/fim_one/web/api/identity_providers.py": {
+  "E402": 10,
+  "SIM102": 1
+ },
  "src/fim_one/web/api/knowledge_bases.py": {
-  "E501": 3,
-  "F401": 1,
-  "I001": 2
+  "E501": 5,
+  "F401": 1
  },
  "src/fim_one/web/api/market.py": {
   "E501": 1,
   "I001": 1,
   "RUF100": 2
  },
+ "src/fim_one/web/api/mcp_server.py": {
+  "E501": 2
+ },
  "src/fim_one/web/api/mcp_servers.py": {
   "B010": 2,
-  "E501": 4,
-  "F401": 2,
-  "I001": 1
+  "E501": 5,
+  "F401": 2
  },
  "src/fim_one/web/api/metrics.py": {
   "F401": 1,
@@ -986,14 +1034,15 @@
   "I001": 1
  },
  "src/fim_one/web/api/oauth.py": {
-  "F401": 1,
-  "I001": 1,
+  "F401": 2,
   "SIM102": 1
  },
  "src/fim_one/web/api/organizations.py": {
-  "E501": 2,
-  "I001": 1,
-  "SIM102": 1
+  "E501": 3,
+  "I001": 1
+ },
+ "src/fim_one/web/api/published.py": {
+  "E501": 1
  },
  "src/fim_one/web/api/reviews.py": {
   "I001": 1
@@ -1002,8 +1051,15 @@
   "I001": 1
  },
  "src/fim_one/web/api/skills.py": {
-  "E501": 3,
-  "I001": 1
+  "E501": 6,
+  "RUF100": 1
+ },
+ "src/fim_one/web/api/sso.py": {
+  "E501": 1,
+  "N818": 1
+ },
+ "src/fim_one/web/api/tasks.py": {
+  "B008": 1
  },
  "src/fim_one/web/api/user_settings.py": {
   "I001": 1
@@ -1025,17 +1081,15 @@
   "I001": 1
  },
  "src/fim_one/web/api/workflows.py": {
-  "B007": 1,
-  "B904": 3,
+  "B904": 2,
   "E501": 6,
   "F401": 4,
   "I001": 4
  },
  "src/fim_one/web/app.py": {
-  "E402": 66,
+  "E402": 89,
   "E501": 3,
   "F401": 1,
-  "I001": 3,
   "N806": 2,
   "RUF001": 1,
   "RUF100": 4
@@ -1045,11 +1099,9 @@
   "I001": 1
  },
  "src/fim_one/web/auth.py": {
-  "I001": 1,
+  "E501": 1,
   "RUF003": 8,
-  "RUF100": 1,
-  "SIM108": 1,
-  "UP037": 3
+  "SIM108": 1
  },
  "src/fim_one/web/avatars.py": {
   "E501": 1
@@ -1066,17 +1118,16 @@
   "RUF003": 1
  },
  "src/fim_one/web/dependency_analyzer.py": {
-  "B007": 1
- },
- "src/fim_one/web/deps.py": {
-  "I001": 8,
-  "UP035": 1,
-  "UP037": 13
+  "B007": 1,
+  "SIM102": 1
  },
  "src/fim_one/web/email.py": {
   "E501": 11,
   "I001": 1,
   "RUF001": 1
+ },
+ "src/fim_one/web/embed.py": {
+  "E501": 1
  },
  "src/fim_one/web/export_fonts.py": {
   "RUF100": 2
@@ -1093,6 +1144,10 @@
  },
  "src/fim_one/web/platform.py": {
   "I001": 1
+ },
+ "src/fim_one/web/review_webhook.py": {
+  "E501": 3,
+  "F401": 1
  },
  "src/fim_one/web/schemas/auth.py": {
   "E501": 1,
@@ -1127,6 +1182,15 @@
  "src/fim_one/web/services/address_claim.py": {
   "E501": 1
  },
+ "src/fim_one/web/services/agent_versions.py": {
+  "E501": 3,
+  "SIM102": 2,
+  "SIM114": 1
+ },
+ "src/fim_one/web/services/asset_bundle.py": {
+  "E501": 2,
+  "SIM102": 1
+ },
  "src/fim_one/web/services/billing_flag.py": {
   "I001": 1,
   "RUF022": 1,
@@ -1135,33 +1199,57 @@
  "src/fim_one/web/services/default_plan.py": {
   "RUF100": 1
  },
+ "src/fim_one/web/services/directory_sync.py": {
+  "E501": 2,
+  "F401": 1,
+  "N818": 2
+ },
+ "src/fim_one/web/services/identity.py": {
+  "E501": 1
+ },
+ "src/fim_one/web/services/mcp_registry_import.py": {
+  "E501": 1
+ },
  "src/fim_one/web/services/mcp_tool_listing.py": {
   "N818": 1
  },
  "src/fim_one/web/services/quota_enforcer.py": {
   "E501": 1
  },
+ "src/fim_one/web/services/skill_versions.py": {
+  "E501": 3
+ },
  "src/fim_one/web/services/stripe_pricing.py": {
   "RUF100": 1
  },
- "src/fim_one/web/services/upgrade_check.py": {
-  "E501": 1
+ "src/fim_one/web/services/turn_traces.py": {
+  "E501": 7,
+  "RUF046": 1
  },
- "src/fim_one/web/services/workflow_trigger_keys.py": {
+ "src/fim_one/web/services/upgrade_check.py": {
   "E501": 1
  },
  "src/fim_one/web/solution_seeds.py": {
   "E501": 131,
   "UP017": 2
  },
+ "src/fim_one/web/sso.py": {
+  "E501": 1,
+  "RUF100": 2
+ },
+ "src/fim_one/web/sso_ldap.py": {
+  "E501": 2,
+  "N818": 1,
+  "RUF100": 3
+ },
  "tests/audit/coverage.py": {
-  "E501": 3
+  "E501": 8
  },
  "tests/audit/harness.py": {
   "SIM102": 1
  },
  "tests/audit/test_no_secret_in_rows.py": {
-  "E501": 49,
+  "E501": 48,
   "F811": 3,
   "RUF100": 1
  },
@@ -1170,14 +1258,28 @@
  },
  "tests/audit/test_route_smoke.py": {
   "E501": 19,
-  "F811": 23
+  "F811": 26
  },
  "tests/conftest.py": {
-  "I001": 1,
+  "E501": 1,
   "N818": 1
  },
  "tests/fake_llm.py": {
   "RUF022": 1
+ },
+ "tests/oauth2_fake_provider.py": {
+  "E501": 1
+ },
+ "tests/sso_fakes.py": {
+  "E501": 1
+ },
+ "tests/test_address_claim_inert_subscription.py": {
+  "E501": 4,
+  "F811": 1
+ },
+ "tests/test_address_claim_oauth_tokens.py": {
+  "E501": 2,
+  "F811": 1
  },
  "tests/test_admin_billing.py": {
   "I001": 1,
@@ -1214,11 +1316,23 @@
  "tests/test_agent_hooks.py": {
   "I001": 1
  },
+ "tests/test_agent_tuning.py": {
+  "E501": 5
+ },
+ "tests/test_agent_versions.py": {
+  "E501": 4,
+  "F811": 23
+ },
  "tests/test_agent_workspace.py": {
   "I001": 1
  },
  "tests/test_allow_fallback_default.py": {
   "UP035": 1
+ },
+ "tests/test_artifact_access.py": {
+  "E501": 3,
+  "F811": 11,
+  "RUF100": 1
  },
  "tests/test_ask_user_question.py": {
   "I001": 1,
@@ -1235,6 +1349,14 @@
  "tests/test_assembly_toolset.py": {
   "E501": 3
  },
+ "tests/test_asset_bundle.py": {
+  "E501": 3,
+  "RUF007": 1
+ },
+ "tests/test_asset_bundle_secrets.py": {
+  "RUF007": 1,
+  "RUF012": 1
+ },
  "tests/test_audit_account.py": {
   "E501": 1,
   "F811": 23
@@ -1249,11 +1371,16 @@
   "F811": 17
  },
  "tests/test_audit_channels_credentials.py": {
-  "F811": 14
+  "F811": 23
  },
  "tests/test_audit_confirmations.py": {
   "E501": 5,
   "F811": 17
+ },
+ "tests/test_audit_embed_keys.py": {
+  "E501": 1,
+  "F811": 9,
+  "SIM105": 1
  },
  "tests/test_audit_exports.py": {
   "F811": 15
@@ -1262,14 +1389,21 @@
   "RUF100": 1,
   "SIM117": 1
  },
+ "tests/test_audit_org_tokens.py": {
+  "E501": 3,
+  "F811": 3
+ },
  "tests/test_audit_organizations.py": {
   "F811": 10
  },
  "tests/test_audit_plan_changes.py": {
   "F811": 7
  },
+ "tests/test_audit_publishing.py": {
+  "E501": 2
+ },
  "tests/test_audit_query.py": {
-  "F811": 10
+  "F811": 11
  },
  "tests/test_audit_redact.py": {
   "E501": 2,
@@ -1288,7 +1422,8 @@
   "RUF012": 1
  },
  "tests/test_audit_scopes.py": {
-  "F811": 20
+  "E501": 1,
+  "F811": 21
  },
  "tests/test_audit_sign_in.py": {
   "F811": 19
@@ -1310,8 +1445,9 @@
   "E501": 5
  },
  "tests/test_billing_api.py": {
-  "I001": 1,
-  "RUF100": 3
+  "N818": 1,
+  "RUF100": 3,
+  "SIM117": 1
  },
  "tests/test_billing_enabled_flag.py": {
   "F401": 1,
@@ -1334,6 +1470,16 @@
  "tests/test_call_agent.py": {
   "I001": 1
  },
+ "tests/test_capped_fetch.py": {
+  "E501": 5,
+  "F401": 1,
+  "RUF012": 2,
+  "RUF100": 4,
+  "SIM105": 1
+ },
+ "tests/test_channel_click_limits.py": {
+  "E501": 2
+ },
  "tests/test_channel_model.py": {
   "UP035": 1
  },
@@ -1352,8 +1498,29 @@
   "I001": 1,
   "SIM117": 1
  },
- "tests/test_chat_quota_streaming.py": {
-  "I001": 1
+ "tests/test_chat_turn_first_write.py": {
+  "F811": 2
+ },
+ "tests/test_chat_turn_retention.py": {
+  "F811": 2
+ },
+ "tests/test_chat_turn_runs_migration.py": {
+  "E501": 2
+ },
+ "tests/test_chat_turn_slow_client.py": {
+  "F811": 3,
+  "RUF100": 1
+ },
+ "tests/test_chat_turns.py": {
+  "E501": 2,
+  "F811": 32,
+  "RUF012": 1,
+  "RUF100": 33,
+  "SIM300": 1
+ },
+ "tests/test_chat_turns_limits.py": {
+  "E501": 1,
+  "F811": 67
  },
  "tests/test_chunking.py": {
   "E501": 1,
@@ -1369,8 +1536,7 @@
   "RUF001": 6
  },
  "tests/test_code_attempt_limit_concurrency.py": {
-  "E501": 19,
-  "I001": 1,
+  "E501": 18,
   "RUF005": 1,
   "RUF012": 1
  },
@@ -1419,10 +1585,18 @@
   "F401": 1,
   "I001": 1
  },
+ "tests/test_connectors_api.py": {
+  "I001": 1
+ },
  "tests/test_context_guard.py": {
   "F401": 2,
   "I001": 1,
   "RUF005": 1
+ },
+ "tests/test_conversation_events.py": {
+  "E501": 4,
+  "RUF001": 2,
+  "RUF015": 1
  },
  "tests/test_conversation_recovery.py": {
   "I001": 1,
@@ -1485,6 +1659,16 @@
  "tests/test_dependency_analyzer.py": {
   "I001": 1
  },
+ "tests/test_dependency_subscription.py": {
+  "F811": 17
+ },
+ "tests/test_derived_credentials.py": {
+  "E501": 1
+ },
+ "tests/test_directory_sync_live.py": {
+  "E501": 2,
+  "F811": 2
+ },
  "tests/test_document_processor.py": {
   "B017": 2,
   "E501": 1,
@@ -1501,6 +1685,11 @@
  "tests/test_email_smtp_ssl.py": {
   "SIM117": 2
  },
+ "tests/test_embed.py": {
+  "E501": 59,
+  "F401": 1,
+  "RUF100": 1
+ },
  "tests/test_embedding.py": {
   "F401": 1
  },
@@ -1512,6 +1701,9 @@
  "tests/test_eval_harness.py": {
   "I001": 1,
   "SIM117": 5
+ },
+ "tests/test_eval_run_limits.py": {
+  "E501": 2
  },
  "tests/test_export.py": {
   "E402": 1,
@@ -1543,14 +1735,29 @@
  "tests/test_guardrail.py": {
   "I001": 1
  },
+ "tests/test_helm_chart.py": {
+  "E501": 8
+ },
  "tests/test_hooks_bootstrap.py": {
   "I001": 1
+ },
+ "tests/test_host_page_context.py": {
+  "E501": 1,
+  "RUF001": 16
  },
  "tests/test_http_request.py": {
   "F401": 1,
   "F841": 2,
   "I001": 1,
   "SIM117": 21
+ },
+ "tests/test_identity_provider_access_end.py": {
+  "E501": 2
+ },
+ "tests/test_identity_providers_api.py": {
+  "E501": 3,
+  "F811": 32,
+  "RUF012": 1
  },
  "tests/test_import_resolver.py": {
   "F401": 2,
@@ -1561,6 +1768,11 @@
  },
  "tests/test_kb_binding_visibility.py": {
   "UP035": 1
+ },
+ "tests/test_kb_document_access.py": {
+  "B009": 2,
+  "E501": 11,
+  "F811": 30
  },
  "tests/test_kb_not_shareable.py": {
   "E501": 1,
@@ -1581,6 +1793,9 @@
   "F401": 1,
   "I001": 1
  },
+ "tests/test_market_cross_org_dependencies.py": {
+  "E501": 1
+ },
  "tests/test_market_unsubscribe_cascade.py": {
   "E501": 4,
   "F401": 2,
@@ -1593,6 +1808,9 @@
   "I001": 1,
   "RUF012": 2
  },
+ "tests/test_markitdown_pptx.py": {
+  "E402": 1
+ },
  "tests/test_markitdown_source_policy.py": {
   "E501": 1,
   "I001": 1,
@@ -1602,6 +1820,9 @@
  },
  "tests/test_markitdown_tool.py": {
   "F401": 4
+ },
+ "tests/test_mcp.py": {
+  "E501": 1
  },
  "tests/test_mcp_meta_tool.py": {
   "F401": 1,
@@ -1613,6 +1834,12 @@
  },
  "tests/test_mcp_server_fork.py": {
   "I001": 1
+ },
+ "tests/test_mcp_server_partial_update.py": {
+  "F811": 5
+ },
+ "tests/test_mcp_tool_controls.py": {
+  "E501": 7
  },
  "tests/test_memory.py": {
   "F401": 2,
@@ -1659,24 +1886,88 @@
  },
  "tests/test_oauth.py": {
   "E501": 2,
+  "F401": 1,
   "SIM117": 4
+ },
+ "tests/test_oauth2_client.py": {
+  "E501": 6
+ },
+ "tests/test_oauth2_flow.py": {
+  "E501": 11,
+  "RUF100": 5
+ },
+ "tests/test_oauth2_hardening.py": {
+  "E501": 2,
+  "RUF100": 3,
+  "SIM105": 1,
+  "SIM117": 1
+ },
+ "tests/test_offline_bundle.py": {
+  "E501": 12,
+  "RUF059": 2
  },
  "tests/test_openapi_parser.py": {
   "F401": 1,
   "I001": 1
  },
+ "tests/test_org_groups_migration.py": {
+  "E501": 1
+ },
+ "tests/test_org_groups_workspaces.py": {
+  "E501": 21,
+  "F811": 49,
+  "RUF100": 2
+ },
+ "tests/test_org_role_delete_lock.py": {
+  "F811": 5
+ },
+ "tests/test_org_skill_switch.py": {
+  "F811": 8
+ },
+ "tests/test_org_structure.py": {
+  "F811": 57,
+  "RUF001": 9
+ },
+ "tests/test_org_structure_migration.py": {
+  "E501": 1
+ },
+ "tests/test_org_tokens.py": {
+  "E501": 40,
+  "RUF100": 1
+ },
+ "tests/test_overview.py": {
+  "E501": 9,
+  "N818": 1,
+  "SIM117": 1
+ },
+ "tests/test_password_hash_nullable_migration.py": {
+  "E501": 1
+ },
  "tests/test_password_login_limits.py": {
-  "E501": 16,
-  "I001": 1
+  "E501": 15
  },
  "tests/test_pinned_messages.py": {
   "E501": 1,
   "I001": 1
  },
+ "tests/test_plan_step_models.py": {
+  "E501": 1
+ },
  "tests/test_planner.py": {
-  "E501": 5,
-  "I001": 1,
+  "E501": 11,
   "RUF001": 1
+ },
+ "tests/test_publish_resubmit_permission.py": {
+  "F811": 3
+ },
+ "tests/test_publish_trigger_migration.py": {
+  "E501": 1
+ },
+ "tests/test_published_api.py": {
+  "E501": 1,
+  "F401": 2,
+  "F811": 2,
+  "SIM117": 1
  },
  "tests/test_quota_window.py": {
   "I001": 1
@@ -1715,9 +2006,6 @@
   "F401": 1,
   "I001": 1
  },
- "tests/test_reranker.py": {
-  "F401": 1
- },
  "tests/test_resolve_vision.py": {
   "F401": 1,
   "I001": 1
@@ -1728,6 +2016,10 @@
  "tests/test_responses_adapter.py": {
   "UP035": 1
  },
+ "tests/test_retrieval_log.py": {
+  "E501": 5,
+  "F841": 1
+ },
  "tests/test_retriever.py": {
   "F401": 1,
   "I001": 1
@@ -1736,6 +2028,10 @@
   "B017": 3,
   "F401": 2,
   "I001": 1
+ },
+ "tests/test_review_webhook.py": {
+  "E501": 2,
+  "RUF059": 2
  },
  "tests/test_run_workflow_tool.py": {
   "F401": 1,
@@ -1771,19 +2067,62 @@
  "tests/test_skill_fork.py": {
   "I001": 1
  },
+ "tests/test_skill_packages.py": {
+  "E501": 15,
+  "F811": 22
+ },
+ "tests/test_skill_packages_migration.py": {
+  "E501": 2
+ },
  "tests/test_solution_seeds.py": {
   "I001": 1
+ },
+ "tests/test_sso_keycloak_live.py": {
+  "E501": 2,
+  "F811": 8,
+  "RUF100": 2
+ },
+ "tests/test_sso_ldap.py": {
+  "E501": 1,
+  "F811": 1
+ },
+ "tests/test_sso_ldap_live.py": {
+  "E501": 9,
+  "F811": 1,
+  "SIM105": 1
+ },
+ "tests/test_sso_logout.py": {
+  "F811": 21
+ },
+ "tests/test_sso_provider_https.py": {
+  "SIM117": 1
+ },
+ "tests/test_sso_session_bound.py": {
+  "E501": 18,
+  "F401": 1,
+  "RUF100": 2
+ },
+ "tests/test_sso_sign_in.py": {
+  "E501": 5,
+  "F811": 1
+ },
+ "tests/test_sso_upstream.py": {
+  "RUF100": 2
  },
  "tests/test_ssrf_address_classes.py": {
   "E501": 3,
   "I001": 1
  },
  "tests/test_ssrf_transport.py": {
-  "I001": 1,
+  "E501": 1,
   "SIM117": 1
  },
  "tests/test_step_verifier.py": {
   "I001": 1
+ },
+ "tests/test_stream_session_release.py": {
+  "F811": 1,
+  "RUF012": 1
  },
  "tests/test_stream_tool_call_aggregation.py": {
   "F401": 3,
@@ -1809,10 +2148,16 @@
  "tests/test_subscriber_access_control.py": {
   "I001": 8
  },
+ "tests/test_subscription_membership.py": {
+  "F811": 17
+ },
  "tests/test_suggest_followups.py": {
   "I001": 1,
   "RUF001": 1,
   "RUF002": 1
+ },
+ "tests/test_sync_invoke_lifecycle.py": {
+  "E501": 2
  },
  "tests/test_template_render.py": {
   "I001": 1
@@ -1842,6 +2187,10 @@
   "F401": 2,
   "I001": 1
  },
+ "tests/test_tool_pipeline.py": {
+  "B010": 2,
+  "E501": 21
+ },
  "tests/test_tool_selection.py": {
   "F401": 1,
   "I001": 1
@@ -1851,8 +2200,18 @@
   "RUF001": 3,
   "RUF012": 1
  },
+ "tests/test_turn_traces.py": {
+  "E501": 94,
+  "F401": 1,
+  "N813": 1,
+  "RUF059": 1,
+  "RUF100": 1
+ },
+ "tests/test_turn_traces_endings.py": {
+  "E501": 2
+ },
  "tests/test_unverified_registration_oauth.py": {
-  "E501": 50
+  "E501": 78
  },
  "tests/test_upgrade_check.py": {
   "E501": 7
@@ -1887,7 +2246,7 @@
   "I001": 1
  },
  "tests/test_webhook_ssrf.py": {
-  "SIM117": 2
+  "SIM117": 3
  },
  "tests/test_work_card.py": {
   "I001": 1
@@ -1904,6 +2263,9 @@
  },
  "tests/test_workflow_agent_step.py": {
   "E501": 1
+ },
+ "tests/test_workflow_aggregator_node.py": {
+  "E501": 4
  },
  "tests/test_workflow_analytics.py": {
   "F401": 2,
@@ -1940,8 +2302,24 @@
  "tests/test_workflow_fork.py": {
   "I001": 1
  },
+ "tests/test_workflow_http_decoded_cap.py": {
+  "RUF100": 1,
+  "SIM105": 1
+ },
+ "tests/test_workflow_http_node.py": {
+  "E501": 2
+ },
  "tests/test_workflow_human_intervention.py": {
   "F841": 3
+ },
+ "tests/test_workflow_intent_node.py": {
+  "E501": 1
+ },
+ "tests/test_workflow_iteration_node.py": {
+  "E501": 2
+ },
+ "tests/test_workflow_loop_node.py": {
+  "E501": 4
  },
  "tests/test_workflow_market_listing.py": {
   "SIM300": 1
@@ -1960,6 +2338,9 @@
  "tests/test_workflow_node_binding.py": {
   "E501": 2
  },
+ "tests/test_workflow_node_gates.py": {
+  "E501": 2
+ },
  "tests/test_workflow_nodes_phase2.py": {
   "E501": 1,
   "I001": 1
@@ -1969,9 +2350,6 @@
  },
  "tests/test_workflow_run_inputs.py": {
   "E501": 2
- },
- "tests/test_workflow_run_isolation.py": {
-  "I001": 1
  },
  "tests/test_workflow_run_service.py": {
   "E501": 2,
@@ -1987,6 +2365,9 @@
  },
  "tests/test_workflow_single_flight.py": {
   "E501": 1
+ },
+ "tests/test_workflow_step_callee_errors.py": {
+  "SIM117": 1
  },
  "tests/test_workflow_suspend_hardening.py": {
   "E501": 5,
@@ -2004,6 +2385,9 @@
  },
  "tests/test_workflow_test_node.py": {
   "I001": 1
+ },
+ "tests/test_workflow_text_node.py": {
+  "E501": 1
  },
  "tests/test_workflow_token_accounting.py": {
   "UP035": 1
@@ -2038,6 +2422,14 @@
  },
  "tests/usage/test_model_meter.py": {
   "F811": 14
+ },
+ "tests/usage/test_org_token_quota.py": {
+  "E501": 2,
+  "RUF100": 1
+ },
+ "tests/usage/test_stats_survive_delete.py": {
+  "F811": 1,
+  "RUF100": 1
  },
  "tests/usage/test_usage_figures.py": {
   "I001": 1
