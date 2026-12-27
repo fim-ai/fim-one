@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import math
 import re
@@ -34,6 +35,21 @@ def _validate_id(value: str, name: str = "id") -> str:
     if not _SAFE_ID_RE.match(value):
         raise ValueError(f"Invalid {name}: contains unsafe characters")
     return value
+
+
+def _parse_metadata(raw: Any, chunk_id: str = "") -> dict[str, Any]:
+    """Parse a row's ``metadata_json`` string into a dict, falling back to ``{}``."""
+    if not isinstance(raw, str) or not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        logger.warning("Corrupt metadata_json for chunk %s; using empty metadata", chunk_id)
+        return {}
+    if not isinstance(parsed, dict):
+        logger.warning("Non-dict metadata_json for chunk %s; using empty metadata", chunk_id)
+        return {}
+    return parsed
 
 _TABLE_NAME = "chunks"
 # Knowledge bases share these by path; opening a table is short.
@@ -421,8 +437,6 @@ class LanceDBVectorStore:
         top_k: int = 20,
         exclude_document_ids: Collection[str] = (),
     ) -> list[Document]:
-        import json
-
         db = self._get_db(user_id, kb_id)
         if _TABLE_NAME not in _list_table_names(db):
             return []
@@ -441,9 +455,10 @@ class LanceDBVectorStore:
 
         docs: list[Document] = []
         for row in results:
-            meta = json.loads(row.get("metadata_json", "{}"))
+            chunk_id = row.get("id", "")
+            meta = _parse_metadata(row.get("metadata_json"), chunk_id)
             meta["document_id"] = row.get("document_id", "")
-            meta["chunk_id"] = row.get("id", "")
+            meta["chunk_id"] = chunk_id
             # LanceDB returns _distance (lower is better), convert to similarity
             distance = row.get("_distance", 0.0)
             score = 1.0 / (1.0 + distance)
@@ -491,8 +506,6 @@ class LanceDBVectorStore:
         top_k: int = 20,
         exclude_document_ids: Collection[str] = (),
     ) -> list[Document]:
-        import json
-
         db = self._get_db(user_id, kb_id)
         if _TABLE_NAME not in _list_table_names(db):
             return []
@@ -523,9 +536,10 @@ class LanceDBVectorStore:
 
         docs: list[Document] = []
         for row in results:
-            meta = json.loads(row.get("metadata_json", "{}"))
+            chunk_id = row.get("id", "")
+            meta = _parse_metadata(row.get("metadata_json"), chunk_id)
             meta["document_id"] = row.get("document_id", "")
-            meta["chunk_id"] = row.get("id", "")
+            meta["chunk_id"] = chunk_id
             # Normalize FTS score to [0, 1)
             raw_score = row.get("_score", 0.0)
             score = raw_score / (1.0 + raw_score) if raw_score > 0 else 0.0
@@ -643,8 +657,6 @@ class LanceDBVectorStore:
         limit: int = 20,
         query: str = "",
     ) -> tuple[list[dict[str, Any]], int]:
-        import json
-
         db = self._get_db(user_id, kb_id)
         if _TABLE_NAME not in _list_table_names(db):
             return [], 0
@@ -685,20 +697,15 @@ class LanceDBVectorStore:
 
         # Parse chunk_index for sorting, optionally filter by query text
         query_lower = query.lower() if query else ""
-        indexed: list[tuple[int, dict[str, Any]]] = []
+        indexed: list[tuple[int, dict[str, Any], dict[str, Any]]] = []
         for row in all_rows:
             # Filter by text content when query is provided
             if query_lower and query_lower not in row.get("text", "").lower():
                 continue
 
-            raw_meta = row.get("metadata_json", "{}")
-            # Fast extraction: only parse chunk_index for sorting
-            try:
-                meta = json.loads(raw_meta)
-                idx = meta.get("chunk_index", 0)
-            except Exception:
-                idx = 0
-            indexed.append((idx, row))
+            meta = _parse_metadata(row.get("metadata_json"), row.get("id", ""))
+            idx = meta.get("chunk_index", 0)
+            indexed.append((idx, row, meta))
 
         # When filtering, total_count comes from filtered list
         if query:
@@ -708,8 +715,7 @@ class LanceDBVectorStore:
         page_slice = indexed[offset : offset + limit]
 
         parsed: list[dict[str, Any]] = []
-        for idx, row in page_slice:
-            meta = json.loads(row.get("metadata_json", "{}"))
+        for idx, row, meta in page_slice:
             parsed.append({
                 "id": row["id"],
                 "text": row["text"],
@@ -741,8 +747,6 @@ class LanceDBVectorStore:
     def _get_chunk_sync(
         self, *, kb_id: str, user_id: str, chunk_id: str
     ) -> dict[str, Any] | None:
-        import json
-
         db = self._get_db(user_id, kb_id)
         if _TABLE_NAME not in _list_table_names(db):
             return None
@@ -764,7 +768,7 @@ class LanceDBVectorStore:
             return None
 
         row = rows[0]
-        meta = json.loads(row.get("metadata_json", "{}"))
+        meta = _parse_metadata(row.get("metadata_json"), row.get("id", ""))
         return {
             "id": row["id"],
             "text": row["text"],
