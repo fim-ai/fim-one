@@ -262,8 +262,7 @@ class EmailSendTool(BaseTool):
         msg["Subject"] = subject
         if cc:
             msg["Cc"] = cc
-        if bcc:
-            msg["Bcc"] = bcc
+        # Bcc goes in the SMTP envelope only: sendmail() transmits headers verbatim.
         msg.attach(MIMEText(body, "html" if is_html else "plain", "utf-8"))
 
         recipients = [a.strip() for a in to.split(",")]
