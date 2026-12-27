@@ -757,11 +757,15 @@ def get_llm_from_config(config: dict[str, Any]) -> OpenAICompatibleLLM | None:
         return None
     check_inline_model_config(config)
     ctx_size = config.get("context_size")
+    raw_temp = config.get("temperature")
+    default_temperature = (
+        float(raw_temp) if raw_temp is not None and raw_temp != "" else _temperature()
+    )
     user_base_url = str(config.get("base_url") or "").strip()
     user_api_key = str(config.get("api_key") or "").strip()
     common: dict[str, Any] = dict(
         model=str(model_name),
-        default_temperature=float(config.get("temperature", 0) or _temperature()),
+        default_temperature=default_temperature,
         default_max_tokens=int(config.get("max_output_tokens", 0) or _main_max_output()),
         reasoning_effort=_reasoning_effort(),
         reasoning_budget_tokens=_reasoning_budget_tokens(),
