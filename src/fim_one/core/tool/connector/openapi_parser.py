@@ -1,4 +1,4 @@
-"""Parse OpenAPI 3.x specs into ConnectorAction-compatible dicts."""
+"""Parse OpenAPI 3.x and Swagger 2.0 specs into ConnectorAction-compatible dicts."""
 
 from __future__ import annotations
 
@@ -9,20 +9,27 @@ from typing import Any
 # large public specs are around 10 MB.
 OPENAPI_SPEC_MAX_BYTES = 20 * 1024 * 1024
 
+# Where a local ``$ref`` finds its schema: OpenAPI 3.x, then Swagger 2.0.
+_SCHEMA_REF_PREFIXES = ("#/components/schemas/", "#/definitions/")
+
+# Swagger 2.0 writes these on the parameter itself, not under ``schema``.
+_INLINE_SCHEMA_KEYS = ("type", "format", "enum", "items", "default")
+
 
 def parse_openapi_spec(spec: dict[str, Any]) -> list[dict[str, Any]]:
-    """Extract actions from an OpenAPI 3.x specification.
+    """Extract actions from an OpenAPI 3.x or Swagger 2.0 specification.
 
     Each path+method combination becomes one action dict compatible with
     ``ActionCreate``.  The parser resolves local ``$ref`` pointers
-    (``#/components/schemas/...``) but ignores external refs.
+    (``#/components/schemas/...``, ``#/definitions/...``) but ignores
+    external refs.
 
     Returns a list of dicts with keys:
         name, description, method, path, parameters_schema,
         request_body_template, requires_confirmation
     """
-    components = spec.get("components", {})
-    schemas = components.get("schemas", {})
+    components = spec.get("components") or {}
+    schemas = components.get("schemas") or spec.get("definitions") or {}
 
     actions: list[dict[str, Any]] = []
     paths = spec.get("paths") or {}
@@ -31,7 +38,7 @@ def parse_openapi_spec(spec: dict[str, Any]) -> list[dict[str, Any]]:
         if not isinstance(path_item, dict):
             continue
         # Path-level parameters apply to all operations
-        path_level_params = path_item.get("parameters", [])
+        path_level_params = path_item.get("parameters") or []
 
         for method in ("get", "post", "put", "patch", "delete", "head", "options"):
             operation = path_item.get(method)
@@ -78,7 +85,7 @@ def _parse_operation(
     requires_confirmation = method in _MUTATING_METHODS
 
     # Merge path-level and operation-level parameters (operation wins)
-    merged_params = _merge_parameters(path_level_params, operation.get("parameters", []))
+    merged_params = _merge_parameters(path_level_params, operation.get("parameters") or [])
 
     # Build the unified parameters_schema
     parameters_schema = _build_parameters_schema(merged_params, operation, path, schemas)
@@ -138,6 +145,7 @@ def _build_parameters_schema(
     """
     properties: dict[str, Any] = {}
     required: list[str] = []
+    body_schema: dict[str, Any] | None = None
 
     # 1. Path and query parameters
     for param in params:
@@ -145,10 +153,16 @@ def _build_parameters_schema(
         if not p_name:
             continue
         p_in = param.get("in", "query")
+        if p_in == "body":  # Swagger 2.0 request body
+            body_schema = param.get("schema")
+            continue
         if p_in not in ("path", "query", "header"):
             continue
 
-        p_schema = _resolve_schema(param.get("schema", {"type": "string"}), schemas)
+        inline_schema = {k: param[k] for k in _INLINE_SCHEMA_KEYS if k in param}
+        p_schema = _resolve_schema(
+            param.get("schema") or inline_schema or {"type": "string"}, schemas
+        )
         prop: dict[str, Any] = {**p_schema}
         if param.get("description"):
             prop["description"] = param["description"]
@@ -161,12 +175,12 @@ def _build_parameters_schema(
     # 2. Request body
     request_body = operation.get("requestBody", {})
     if isinstance(request_body, dict):
-        content = request_body.get("content", {})
-        json_media = content.get("application/json", {})
-        body_schema = json_media.get("schema")
-        if body_schema:
-            body_schema = _resolve_schema(body_schema, schemas)
-            _flatten_body_schema(body_schema, properties, required, schemas)
+        content = request_body.get("content") or {}
+        json_media = content.get("application/json") or {}
+        body_schema = json_media.get("schema") or body_schema
+    if body_schema:
+        body_schema = _resolve_schema(body_schema, schemas)
+        _flatten_body_schema(body_schema, properties, required, schemas)
 
     return {
         "type": "object",
@@ -186,7 +200,7 @@ def _flatten_body_schema(
     For object schemas, each property becomes a top-level param.
     For non-object schemas (array, primitive), add as ``body``.
     """
-    if body_schema.get("type") == "object" and "properties" in body_schema:
+    if body_schema.get("type", "object") == "object" and "properties" in body_schema:
         for prop_name, prop_schema in body_schema["properties"].items():
             resolved = _resolve_schema(prop_schema, schemas)
             if prop_name not in properties:
@@ -205,7 +219,7 @@ def _resolve_schema(
     schemas: dict[str, Any],
     _depth: int = 0,
 ) -> dict[str, Any]:
-    """Resolve local ``$ref`` pointers (``#/components/schemas/...``).
+    """Resolve local ``$ref`` pointers (see ``_SCHEMA_REF_PREFIXES``).
 
     Only resolves local refs up to 10 levels deep to avoid infinite loops.
     External refs and deeply nested refs are returned as-is minus the $ref key.
@@ -215,10 +229,9 @@ def _resolve_schema(
 
     ref = schema.get("$ref")
     if ref and isinstance(ref, str):
-        prefix = "#/components/schemas/"
-        if ref.startswith(prefix):
-            ref_name = ref[len(prefix):]
-            if ref_name in schemas:
+        for prefix in _SCHEMA_REF_PREFIXES:
+            ref_name = ref.removeprefix(prefix)
+            if ref_name != ref and ref_name in schemas:
                 resolved = schemas[ref_name]
                 return _resolve_schema(dict(resolved), schemas, _depth + 1)
         # External or unresolvable ref -- return a generic object

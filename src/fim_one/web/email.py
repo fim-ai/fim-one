@@ -10,7 +10,7 @@ import ssl
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
-from fim_one.core.channels.smtp import resolve_ssl_mode, warn_plaintext
+from fim_one.core.channels.smtp import from_header, resolve_ssl_mode, warn_plaintext
 
 logger = logging.getLogger(__name__)
 
@@ -30,10 +30,9 @@ def _send_email(to: str, subject: str, body_html: str) -> None:
     user = os.environ["SMTP_USER"]
     password = os.environ["SMTP_PASS"]
     from_addr = os.getenv("SMTP_FROM") or user
-    from_name = os.getenv("SMTP_FROM_NAME", "")
 
     msg = MIMEMultipart("alternative")
-    msg["From"] = f"{from_name} <{from_addr}>" if from_name else from_addr
+    msg["From"] = from_header(from_addr)
     msg["To"] = to
     msg["Subject"] = subject
     reply_to = os.getenv("SMTP_REPLY_TO")
