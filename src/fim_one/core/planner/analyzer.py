@@ -23,7 +23,7 @@ from .types import AnalysisResult, ExecutionPlan
 logger = logging.getLogger(__name__)
 
 # Max chars per step result in the analyzer prompt.
-_ANALYZER_TRUNCATION = int(os.getenv("DAG_ANALYZER_TRUNCATION", "10000"))
+_ANALYZER_TRUNCATION = int(os.getenv("DAG_ANALYZER_TRUNCATION") or "10000")
 
 _ANALYSIS_SCHEMA = {
     "type": "object",

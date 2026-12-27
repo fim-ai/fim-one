@@ -25,7 +25,7 @@ from .types import ExecutionPlan, PlanStep
 
 logger = logging.getLogger(__name__)
 
-_PLANNER_DESC_LEN = int(os.getenv("DAG_PLANNER_DESC_LENGTH", "120"))
+_PLANNER_DESC_LEN = int(os.getenv("DAG_PLANNER_DESC_LENGTH") or "120")
 
 _PLANNING_PROMPT = """\
 You are a task-planning assistant.  Given a high-level goal (and optional \

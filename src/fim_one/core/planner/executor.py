@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 # Max chars of raw tool-observation evidence retained per step so downstream
 # synthesis / the analyzer can verify the answer's factual claims against the
 # source instead of trusting the sub-agent's (lossy) summary.  0 disables it.
-_STEP_EVIDENCE_CHARS = int(os.getenv("DAG_STEP_EVIDENCE_CHARS", "16000"))
+_STEP_EVIDENCE_CHARS = int(os.getenv("DAG_STEP_EVIDENCE_CHARS") or "16000")
 
 # System prompt for llm_direct steps: a single tool-less LLM call used for
 # pure transformation/synthesis steps that only consume dependency outputs.
@@ -70,12 +70,12 @@ class DAGExecutor:
     def __init__(
         self,
         agent: ReActAgent,
-        max_concurrency: int = int(os.getenv("DAG_MAX_CONCURRENCY", "8")),
+        max_concurrency: int = int(os.getenv("DAG_MAX_CONCURRENCY") or "8"),
         model_registry: ModelRegistry | None = None,
         context_guard: ContextGuard | None = None,
         original_goal: str | None = None,
         stop_event: asyncio.Event | None = None,
-        step_timeout: float = int(os.getenv("DAG_STEP_TIMEOUT", "600")),
+        step_timeout: float = int(os.getenv("DAG_STEP_TIMEOUT") or "600"),
         enable_tool_cache: bool = True,
         verify_llm: BaseLLM | None = None,
         enable_citation_verification: bool | None = None,

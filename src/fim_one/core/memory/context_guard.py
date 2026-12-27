@@ -153,9 +153,9 @@ class ContextGuard:
     """
 
     # Module-level defaults, configurable via environment variables.
-    _DEFAULT_BUDGET = int(os.getenv("CONTEXT_GUARD_DEFAULT_BUDGET", "32000"))
-    _MAX_MSG_CHARS = int(os.getenv("CONTEXT_GUARD_MAX_MSG_CHARS", "50000"))
-    _KEEP_RECENT = int(os.getenv("CONTEXT_GUARD_KEEP_RECENT", "4"))
+    _DEFAULT_BUDGET = int(os.getenv("CONTEXT_GUARD_DEFAULT_BUDGET") or "32000")
+    _MAX_MSG_CHARS = int(os.getenv("CONTEXT_GUARD_MAX_MSG_CHARS") or "50000")
+    _KEEP_RECENT = int(os.getenv("CONTEXT_GUARD_KEEP_RECENT") or "4")
 
     def __init__(
         self,
