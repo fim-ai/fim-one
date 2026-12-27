@@ -14,6 +14,7 @@ import pytest
 
 from fim_one.core.channels.email import EmailChannel
 from fim_one.core.channels.smtp import resolve_ssl_mode
+from fim_one.core.tool.builtin.email_send import EmailSendTool
 from fim_one.web.email import _send_email
 
 
@@ -112,5 +113,52 @@ class TestEmailChannelTransport:
                 EmailChannel._send_sync(
                     to="user@example.com", subject="hi", body="<p>hi</p>"
                 )
+        plain.assert_called_once()
+        assert "cleartext" in caplog.text
+
+
+class TestEmailSendToolTransport:
+    """EmailSendTool._send must share the same fail-closed SMTP_SSL rules."""
+
+    def test_typo_never_opens_a_plaintext_connection(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("SMTP_SSL", "true")
+        with patch("smtplib.SMTP") as plain, patch("smtplib.SMTP_SSL") as secure:
+            result = EmailSendTool()._send("user@example.com", "hi", "body", False, "", "")
+        assert result.startswith("[Error] ValueError:")
+        assert "SMTP_SSL must be one of" in result
+        plain.assert_not_called()
+        secure.assert_not_called()
+
+    def test_whitespace_padded_ssl_uses_encrypted_transport(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("SMTP_SSL", " ssl ")
+        with patch("smtplib.SMTP_SSL") as secure, patch("smtplib.SMTP") as plain:
+            secure.return_value.__enter__.return_value = MagicMock()
+            result = EmailSendTool()._send("user@example.com", "hi", "body", False, "", "")
+        assert result == "Email sent to user@example.com."
+        secure.assert_called_once()
+        plain.assert_not_called()
+
+    def test_whitespace_padded_tls_uses_starttls(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("SMTP_SSL", " tls ")
+        with patch("smtplib.SMTP") as plain, patch("smtplib.SMTP_SSL") as secure:
+            server = MagicMock()
+            plain.return_value.__enter__.return_value = server
+            result = EmailSendTool()._send("user@example.com", "hi", "body", False, "", "")
+        assert result == "Email sent to user@example.com."
+        plain.assert_called_once()
+        server.starttls.assert_called_once()
+        secure.assert_not_called()
+
+    def test_explicit_none_still_sends_but_warns(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        monkeypatch.setenv("SMTP_SSL", "none")
+        with patch("smtplib.SMTP") as plain:
+            plain.return_value.__enter__.return_value = MagicMock()
+            with caplog.at_level(logging.WARNING, logger="fim_one.core.channels.smtp"):
+                result = EmailSendTool()._send("user@example.com", "hi", "body", False, "", "")
+        assert result == "Email sent to user@example.com."
         plain.assert_called_once()
         assert "cleartext" in caplog.text
