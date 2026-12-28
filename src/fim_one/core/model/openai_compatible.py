@@ -862,35 +862,35 @@ class OpenAICompatibleLLM(BaseLLM):
             self._report_cancelled_call(report_usage, messages, tools)
             raise
 
+        usage: dict[str, int] = {}
+        response_usage = getattr(response, "usage", None)
+        if response_usage is not None:
+            usage = {
+                "prompt_tokens": response_usage.prompt_tokens,
+                "completion_tokens": response_usage.completion_tokens,
+                "total_tokens": response_usage.total_tokens,
+            }
+            _merge_cache_usage(usage, response_usage)
+
         choices = getattr(response, "choices", None)
         if not choices:
-            logger.warning(
-                "OpenAI-compatible provider returned empty choices for model=%s",
-                self._model,
-            )
-            assistant_msg = ChatMessage(role="assistant", content=None)
-            finish_reason = None
-            truncated_tool_call = False
-        else:
-            choice = choices[0]
-            assistant_msg = self._parse_choice_message(choice)
+            # Nothing to return, but a count the provider sent is still billed.
+            if usage.get("total_tokens"):
+                report_usage(self._model, usage)
+                if self._rate_limiter is not None:
+                    await self._rate_limiter.report_usage(usage["total_tokens"])
+            raise RuntimeError(f"Model {self._model} returned empty or missing choices")
 
-            # Same truncation guard as the streaming and Responses paths: a
-            # ``length`` stop makes the whole batch untrustworthy, so none of it
-            # runs.  See :func:`_drop_truncated_tool_calls`.
-            finish_reason = getattr(choice, "finish_reason", None)
-            truncated_tool_call = self._drop_truncated_tool_calls(
-                assistant_msg, finish_reason
-            )
+        choice = choices[0]
+        assistant_msg = self._parse_choice_message(choice)
 
-        usage: dict[str, int] = {}
-        if response.usage is not None:
-            usage = {
-                "prompt_tokens": response.usage.prompt_tokens,
-                "completion_tokens": response.usage.completion_tokens,
-                "total_tokens": response.usage.total_tokens,
-            }
-            _merge_cache_usage(usage, response.usage)
+        # Same truncation guard as the streaming and Responses paths: a
+        # ``length`` stop makes the whole batch untrustworthy, so none of it
+        # runs.  See :func:`_drop_truncated_tool_calls`.
+        finish_reason = getattr(choice, "finish_reason", None)
+        truncated_tool_call = self._drop_truncated_tool_calls(
+            assistant_msg, finish_reason
+        )
 
         result = LLMResult(
             message=assistant_msg,
