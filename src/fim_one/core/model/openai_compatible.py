@@ -862,7 +862,26 @@ class OpenAICompatibleLLM(BaseLLM):
             self._report_cancelled_call(report_usage, messages, tools)
             raise
 
-        choice = response.choices[0]
+        usage: dict[str, int] = {}
+        response_usage = getattr(response, "usage", None)
+        if response_usage is not None:
+            usage = {
+                "prompt_tokens": response_usage.prompt_tokens,
+                "completion_tokens": response_usage.completion_tokens,
+                "total_tokens": response_usage.total_tokens,
+            }
+            _merge_cache_usage(usage, response_usage)
+
+        choices = getattr(response, "choices", None)
+        if not choices:
+            # Nothing to return, but a count the provider sent is still billed.
+            if usage.get("total_tokens"):
+                report_usage(self._model, usage)
+                if self._rate_limiter is not None:
+                    await self._rate_limiter.report_usage(usage["total_tokens"])
+            raise RuntimeError(f"Model {self._model} returned empty or missing choices")
+
+        choice = choices[0]
         assistant_msg = self._parse_choice_message(choice)
 
         # Same truncation guard as the streaming and Responses paths: a
@@ -872,15 +891,6 @@ class OpenAICompatibleLLM(BaseLLM):
         truncated_tool_call = self._drop_truncated_tool_calls(
             assistant_msg, finish_reason
         )
-
-        usage: dict[str, int] = {}
-        if response.usage is not None:
-            usage = {
-                "prompt_tokens": response.usage.prompt_tokens,
-                "completion_tokens": response.usage.completion_tokens,
-                "total_tokens": response.usage.total_tokens,
-            }
-            _merge_cache_usage(usage, response.usage)
 
         result = LLMResult(
             message=assistant_msg,
