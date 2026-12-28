@@ -246,6 +246,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 ### Fixed
 
+- **Chat completions now fail clearly when a provider returns no choices.** A completed reply with empty or missing `choices` raises an error that names the model, instead of looking like a successful empty answer.
 - **Empty integer environment variables no longer crash startup or planning.** Values such as `CONTEXT_GUARD_DEFAULT_BUDGET=` or `SQLITE_POOL_SIZE=` now fall back to the documented defaults instead of raising an error.
 - **An agent that sets temperature to 0 now uses deterministic sampling.** Inline model config previously treated `0` as unset and fell back to the default temperature.
 - **The email send tool refuses unrecognized SMTP_SSL values instead of falling back to plaintext.** Whitespace-padded values such as ` ssl ` and ` tls ` now use encrypted transport, and an explicit `none` logs a cleartext warning before connecting.
