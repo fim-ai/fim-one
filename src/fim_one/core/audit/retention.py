@@ -351,11 +351,9 @@ class AuditRetentionSweeper:
 
         if self.retention.audit_days > 0:
             cutoff = moment - timedelta(days=self.retention.audit_days)
-            # ``review_log.created_at`` carries no timezone; it is written in UTC.
-            naive = cutoff.replace(tzinfo=None)
             await step("audit_logs", self._delete_older(AuditLog, cutoff, tally=counts))
             await step("login_history", self._delete_older(LoginHistory, cutoff, tally=counts))
-            await step("review_log", self._delete_older(ReviewLog, naive, tally=counts))
+            await step("review_log", self._delete_older(ReviewLog, cutoff, tally=counts))
             await step("confirmation_payloads", self._clear_payloads(cutoff, tally=counts))
         if self.retention.call_log_days > 0:
             cutoff = moment - timedelta(days=self.retention.call_log_days)

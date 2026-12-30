@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import DateTime, func, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -123,7 +123,7 @@ def _login(days: float, **fields: Any) -> LoginHistory:
 def _review(days: float) -> ReviewLog:
     return ReviewLog(
         org_id="org-a", resource_type="agent", resource_id="a1", resource_name="Helper",
-        action="approved", created_at=_ago(days).replace(tzinfo=None),
+        action="approved", created_at=_ago(days),
     )  # fmt: skip
 
 
@@ -713,14 +713,13 @@ class TestTimeZones:
     async def test_a_moment_given_in_another_zone_cuts_where_utc_does(
         self, factory: Factory
     ) -> None:
-        """The review trail's timestamps carry no zone and are UTC; a cutoff
-        taken from a local moment's wall clock was eight hours off."""
+        """A cutoff taken from a local moment's wall clock was eight hours off."""
         from zoneinfo import ZoneInfo
 
         younger = ReviewLog(
             org_id="org-a", resource_type="agent", resource_id="a1", resource_name="Helper",
             action="approved",
-            created_at=(NOW - timedelta(days=365) + timedelta(hours=4)).replace(tzinfo=None),
+            created_at=NOW - timedelta(days=365) + timedelta(hours=4),
         )  # fmt: skip
         await _add(factory, younger, _review(366))
         local = NOW.astimezone(ZoneInfo("Asia/Shanghai"))
@@ -746,8 +745,23 @@ class TestTimeZones:
 
         async with factory() as db:
             stamp = await db.scalar(select(ReviewLog.created_at))
-        assert stamp is not None and stamp.tzinfo is None
-        assert abs(stamp - datetime.now(UTC).replace(tzinfo=None)) < timedelta(minutes=5)
+        assert stamp is not None
+        if stamp.tzinfo is None:  # SQLite hands it back without its zone
+            stamp = stamp.replace(tzinfo=UTC)
+        assert abs(stamp - datetime.now(UTC)) < timedelta(minutes=5)
+
+
+def test_every_timestamp_the_models_declare_has_a_time_zone() -> None:
+    """Migration ``m5o7q9s1u234`` gives every column one on PostgreSQL. A model
+    that says otherwise writes a time shifted by the database's own zone."""
+    assert "review_log" in Base.metadata.tables
+    naive = [
+        f"{table.name}.{column.name}"
+        for table in Base.metadata.tables.values()
+        for column in table.columns
+        if isinstance(column.type, DateTime) and not column.type.timezone
+    ]
+    assert naive == []
 
 
 def test_a_database_built_from_the_models_has_the_call_records_age_index() -> None:

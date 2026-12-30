@@ -342,8 +342,6 @@ async def record_review(
             actor_id=actor.user_id if actor else None,
             actor_username=actor.label if actor else None,
             note=note,
-            # The column has no zone, and ``CURRENT_TIMESTAMP`` would give
-            # the database session's wall clock: stamped here, in UTC.
-            created_at=datetime.now(UTC).replace(tzinfo=None),
+            created_at=datetime.now(UTC),
         )
     )

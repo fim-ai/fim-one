@@ -165,22 +165,21 @@ class EventPage:
 
 
 def _day_bounds(
-    date_from: date | None, date_to: date | None, *, aware: bool
+    date_from: date | None, date_to: date | None
 ) -> tuple[datetime | None, datetime | None]:
-    """``[start, end)`` in UTC for the two days, for an aware or a naive column."""
-    tz = UTC if aware else None
+    """``[start, end)`` in UTC for the two days."""
     start = (
-        datetime(date_from.year, date_from.month, date_from.day, tzinfo=tz) if date_from else None
+        datetime(date_from.year, date_from.month, date_from.day, tzinfo=UTC) if date_from else None
     )
     end = None
     if date_to:
         after = date_to + timedelta(days=1)
-        end = datetime(after.year, after.month, after.day, tzinfo=tz)
+        end = datetime(after.year, after.month, after.day, tzinfo=UTC)
     return start, end
 
 
-def _between(column: Any, filters: EventFilter, *, aware: bool = True) -> list[Any]:
-    start, end = _day_bounds(filters.date_from, filters.date_to, aware=aware)
+def _between(column: Any, filters: EventFilter) -> list[Any]:
+    start, end = _day_bounds(filters.date_from, filters.date_to)
     clauses = []
     if start is not None:
         clauses.append(column >= start)
@@ -403,8 +402,7 @@ def _review_query(
 
     if filters.ip_address or (filters.outcome and filters.outcome != "success"):
         return None  # a review entry has no address and is never a failure
-    # ``created_at`` of this table carries no timezone.
-    clauses: list[Any] = _between(ReviewLog.created_at, filters, aware=False)
+    clauses: list[Any] = _between(ReviewLog.created_at, filters)
     if filters.action:
         if not filters.action.startswith(REVIEW_PREFIX):
             return None

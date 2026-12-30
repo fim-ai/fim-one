@@ -26,6 +26,7 @@ from .conversation import Conversation
 from .conversation_event import ConversationEvent
 from .email_verification import EmailVerification
 from .embed import EmbedGrant, EmbedKey
+from .review_log import ReviewLog
 from .review_webhook_delivery import ReviewWebhookDelivery
 from .instance_guard import InstanceGuard
 from .invite_code import InviteCode
@@ -78,6 +79,7 @@ __all__ = [
     "EmailVerification",
     "EmbedGrant",
     "EmbedKey",
+    "ReviewLog",
     "ReviewWebhookDelivery",
     "InstanceGuard",
     "InviteCode",
