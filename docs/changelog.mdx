@@ -246,6 +246,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions corresp
 
 ### Fixed
 
+- **Review log entries show the right time on PostgreSQL servers that do not run in UTC.** They were stored shifted by the server's offset, eight hours early in Asia/Shanghai. Entries already stored keep that time.
 - **Chat completions now fail clearly when a provider returns no choices.** A completed reply with empty or missing `choices` raises an error that names the model, instead of looking like a successful empty answer.
 - **Empty integer environment variables no longer crash startup or planning.** Values such as `CONTEXT_GUARD_DEFAULT_BUDGET=` or `SQLITE_POOL_SIZE=` now fall back to the documented defaults instead of raising an error.
 - **An agent that sets temperature to 0 now uses deterministic sampling.** Inline model config previously treated `0` as unset and fell back to the default temperature.

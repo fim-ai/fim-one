@@ -26,5 +26,5 @@ class ReviewLog(Base):
     actor_username: Mapped[str | None] = mapped_column(sa.String, nullable=True)
     note: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
-        sa.DateTime, server_default=sa.text("(CURRENT_TIMESTAMP)")
+        sa.DateTime(timezone=True), server_default=sa.text("(CURRENT_TIMESTAMP)")
     )
